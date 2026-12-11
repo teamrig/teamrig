@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { text } from 'node:stream/consumers';
 import { nodeTranscriptSource } from "../budget/discover.js";
 import { HOST_PROGRAM_TIMEOUT_MS, loadHostPorts, loadShippedHosts } from "../composition/host-ports.js";
-import { nodeTerminalPrograms } from "../composition/terminal-kit.js";
+import { nodeTerminalPrograms } from "../composition/terminal-programs.js";
 import { resolveKitHome } from "../core/home.js";
 import { nodeFileBytes } from "../core/file-bytes.js";
 import { nodeFiles } from "../core/files.js";

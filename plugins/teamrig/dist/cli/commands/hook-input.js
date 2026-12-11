@@ -5,10 +5,10 @@ import { ENV } from "../../core/home.js";
 import { resolveTeam } from "../../core/team.js";
 import { OwnPaths, tasksSearched, TeamFolders } from "../../hooks/lead-boundary.js";
 import { indexMarks } from "../../inbox/marks.js";
+import { inboxMarkLogOf } from "../../inbox/store.js";
 import { JsonlEventLog } from "../../register/store.js";
 import { hooksOf, identityOf, pathsIfKnown } from "../host.js";
 import { openKit, rosterOf, teamFolders } from "../kit.js";
-import { inboxDepsOf } from "./inbox.js";
 /** A hook's stdin as JSON; undefined when it is not JSON, which every hook treats as nothing to do. */
 export function parseJson(text) {
     try {
@@ -64,7 +64,7 @@ export async function markedSessionOf(runtime, kit, roster, hostSession) {
     if (hostSession === null) {
         return undefined;
     }
-    const { marks } = await inboxDepsOf(runtime, kit.paths).marks.read();
+    const { marks } = await inboxMarkLogOf(runtime.files, kit.paths.inboxMarks).read();
     const area = indexMarks(marks).areaBySession.get(hostSession);
     return area !== undefined && roster.ids.includes(area) ? area : undefined;
 }

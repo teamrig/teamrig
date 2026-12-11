@@ -16,7 +16,7 @@ import { sendOwnerPage } from "../login-page.js";
 import { postLine } from "../../inbox/inbox.js";
 import { GITHUB_ACTOR } from "../../register/policy.js";
 import { postUrgentLine } from "../urgent-line.js";
-import { inboxDepsOf } from "./inbox.js";
+import { inboxDepsOf } from "../inbox-deps.js";
 import { fileLockOf } from "../file-locks.js";
 import { githubWatcher } from "../../sync/watcher.js";
 import { githubState } from "../github-state.js";

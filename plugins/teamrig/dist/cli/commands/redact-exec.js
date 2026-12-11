@@ -109,6 +109,8 @@ export async function redactExec(args, runtime) {
             tool: 'redact-exec',
             kinds: redaction.classes,
             accounts: redaction.accounts,
+            // A shell's output names no file it came from, so no hit in it is ever taken for a test fixture (T5803 N2).
+            fixtures: new Set(),
         });
         runtime.out.stderr(redactedLine(redaction, rotationText(rotatorOf(guard?.load), rotations)));
     }

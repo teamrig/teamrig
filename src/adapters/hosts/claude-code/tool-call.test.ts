@@ -60,11 +60,18 @@ describe("Claude Code's file tools", () => {
 
   it('search by content or by name', () => {
     const grep = { pattern: 'key', path: '/repo', glob: '*.env', output_mode: 'content' };
-    assert.deepEqual(call('Grep', grep), { kind: 'search', name: 'Grep', input: grep, path: '/repo', glob: '*.env', showsContent: true });
+    assert.deepEqual(call('Grep', grep), { kind: 'search', name: 'Grep', input: grep, path: '/repo', glob: '*.env', showsContent: true, linesNamePaths: true });
     const names = { pattern: 'key' };
-    assert.deepEqual(call('Grep', names), { kind: 'search', name: 'Grep', input: names, path: undefined, glob: undefined, showsContent: false });
+    assert.deepEqual(call('Grep', names), { kind: 'search', name: 'Grep', input: names, path: undefined, glob: undefined, showsContent: false, linesNamePaths: false });
     const glob = { pattern: '**/*.ts', path: '/repo' };
-    assert.deepEqual(call('Glob', glob), { kind: 'search', name: 'Glob', input: glob, path: '/repo', glob: '**/*.ts', showsContent: false });
+    assert.deepEqual(call('Glob', glob), { kind: 'search', name: 'Glob', input: glob, path: '/repo', glob: '**/*.ts', showsContent: false, linesNamePaths: false });
+  });
+
+  it('says a content search opens its match lines with path and number only while the numbers are on', () => {
+    const numbered = call('Grep', { pattern: 'key', output_mode: 'content', '-n': true });
+    const bare = call('Grep', { pattern: 'key', output_mode: 'content', '-n': false });
+    assert.equal(numbered.kind === 'search' && numbered.linesNamePaths, true);
+    assert.equal(bare.kind === 'search' && bare.linesNamePaths, false);
   });
 });
 

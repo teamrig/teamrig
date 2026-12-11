@@ -2020,6 +2020,7 @@ function parseSecretGuard(read, raw) {
         envNames: read.stringList(raw, 'envNames', path, defaults.envNames, shortLine(secretEnvNames.maxLength, keepablePattern('keep a variable printable')), secretEnvNames.maxItems),
         commands: read.stringList(raw, 'commands', path, defaults.commands, shortLine(secretCommands.maxLength, keepablePattern('let a command print')), secretCommands.maxItems),
         redact: read.boolean(raw, 'redact', path, defaults.redact),
+        fixtureSkip: read.boolean(raw, 'fixtureSkip', path, defaults.fixtureSkip),
     };
 }
 /** A glob with something to match after its `!`. */

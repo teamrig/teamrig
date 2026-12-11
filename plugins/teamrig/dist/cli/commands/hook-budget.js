@@ -29,7 +29,7 @@ import { transcriptsOf, usageOf } from "../host.js";
 import { teamZone } from "../kit.js";
 import { peerStatesOf } from "../stored-week.js";
 import { liftNamesOf } from "./budget.js";
-import { inboxDepsOf } from "./inbox.js";
+import { inboxDepsOf } from "../inbox-deps.js";
 const TRANSCRIPT = '.jsonl';
 /** A tab's subagent transcripts, `<project>/<claude session>/subagents/*.jsonl`, by name so each run reads them in the same order. */
 async function subagentsOf(folders, transcript) {

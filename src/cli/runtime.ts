@@ -1,6 +1,6 @@
 import type { TranscriptSource } from '../budget/discover.ts';
 import type { HostSource, ShippedHosts } from '../composition/host-ports.ts';
-import type { TerminalPrograms } from '../composition/terminal-kit.ts';
+import type { TerminalPrograms } from '../composition/terminal-programs.ts';
 import type { ConfigFormat } from '../config/migrate.ts';
 import type { HostCpu } from '../delivery/cpu.ts';
 import type { OwnerProofAdapters } from '../owner-proof/port.ts';

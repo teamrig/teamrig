@@ -41,7 +41,7 @@ import { callerOf, instantOf, listOf, taskIdOf } from '../inputs.ts';
 import { findTeam, openKit, requireConfig, rosterOf, sessionIdOf, teamZone, type Access, type Kit } from '../kit.ts';
 import { liveRunOf } from '../live-run.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
-import { inboxDepsOf } from './inbox.ts';
+import { inboxDepsOf } from '../inbox-deps.ts';
 import { focusLine, openSession } from './open.ts';
 import { ownRegister } from './register.ts';
 import { sessionProjectOf } from './setup.ts';

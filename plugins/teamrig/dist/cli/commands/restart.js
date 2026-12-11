@@ -16,7 +16,7 @@ import { onePositional, requiredFlag, UsageError } from "../args.js";
 import { hostProgramsOf, leadLaunchOf, sessionProcessCheckOf, transcriptsOf } from "../host.js";
 import { openKit, reloadTeamConfig, requireConfig, rosterOf } from "../kit.js";
 import { EXIT } from "../runtime.js";
-import { inboxDepsOf } from "./inbox.js";
+import { inboxDepsOf } from "../inbox-deps.js";
 import { idFlag, openSessionTab } from "./open.js";
 /** What the session must know about its restart, as an inbox line: why none happened, or what failed after it. */
 function inboxLineOf(result) {

@@ -51,9 +51,14 @@ async function rotateEach(runtime, team, session, call, leak) {
     for (const kind of leak.kinds) {
         const accounts = leak.accounts.get(kind);
         const named = accounts === undefined ? {} : { accounts };
-        const rotation = session === undefined ? { kind, problem: "this tab's session is not known" } : await rotationOf(runtime, team, { session, tool: leak.tool, kind, ...named }, incidents, zone);
+        const rotation = leak.fixtures.has(kind)
+            ? { kind, fixture: true }
+            : session === undefined
+                ? { kind, problem: "this tab's session is not known" }
+                : await rotationOf(runtime, team, { session, tool: leak.tool, kind, ...named }, incidents, zone);
         rotations.push(rotation);
-        const incident = { at: now.toISOString(), ...(session === undefined ? {} : { session }), tool: leak.tool, ...call, kind, ...named, ...('task' in rotation ? { task: rotation.task } : {}) };
+        const outcome = 'task' in rotation ? { task: rotation.task } : 'fixture' in rotation ? { fixture: true } : {};
+        const incident = { at: now.toISOString(), ...(session === undefined ? {} : { session }), tool: leak.tool, ...call, kind, ...named, ...outcome };
         // The task is filed either way; a lost line only lets the next incident that day try again, which the register
         // refuses as a copy of the open task.
         await log.append(incident).catch(() => undefined);

@@ -62,7 +62,7 @@ import { hostSessionLookup } from '../session-process.ts';
 import { projectRulesOf } from '../project-rules.ts';
 import { keptRulesAboveOf, readTeamRules } from '../team-rules.ts';
 import { loadTree } from '../tree.ts';
-import { inboxDepsOf } from './inbox.ts';
+import { inboxDepsOf } from '../inbox-deps.ts';
 import { bindAfterClear, bindHintOnce, bindNamedTab, bindTab, inboxLinesFor, readTitle, type TitleRead } from './hook-bind.ts';
 import { helperGateReply, promptBudgetLine, stopBudgetLines } from './hook-budget.ts';
 import { ensureWatch } from './issue-watch.ts';
@@ -80,17 +80,6 @@ import { helperContextOf } from './hook-helper-start.ts';
 import { restrictionLine, restrictionOfEvent, restrictionStopLines } from './hook-restriction.ts';
 import { turnEndWeekReading } from './hook-turn-end-week.ts';
 import { promptSecretBlock } from './hook-prompt-secret.ts';
-import { guardLoadOf, hookTeam } from './hook-guard-load.ts';
-import {
-  dbWriteGuardReplyOf,
-  execGuardReplyOf,
-  installGuardReplyOf,
-  packageGuardReplyOf,
-  passRecordGuardReplyOf,
-  pushGuardReplyOf,
-  secretGuardReplyOf,
-  serviceRoleGuardReplyOf,
-} from './hook-guard-outputs.ts';
 import { checkHooklessTabs } from './hook-hookless.ts';
 import { dueFactsAt, inMeetingNow } from './hook-refresh-mod.ts';
 import { recordSessionStart } from './hook-session-record.ts';
@@ -109,122 +98,6 @@ import { verifyByLinesOf, verifyStartNoteOf } from './verify-queue.ts';
  * enabled for the user fires in every project, so outside a team's projects each hook prints
  * nothing at all.
  */
-
-/** PreToolUse on Bash and PowerShell: asks before a push to a protected branch, refuses a force-push of one. */
-export async function pushGuard(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
-  noPositionals(args);
-  const { event } = await readHookInput(runtime);
-  const guard = await guardLoadOf(event?.cwd, runtime);
-  if (guard === undefined || event === undefined) {
-    return EXIT.ok;
-  }
-  writeReply(runtime, 'tool-start', await pushGuardReplyOf(runtime, guard, event));
-  return EXIT.ok;
-}
-
-/**
- * PreToolUse on Bash and PowerShell: refuses, or asks about, a package runner that would fetch and run a package ad hoc,
- * and an install of a version the registry does not vouch for (too young, with an advisory, or not exact); refuses a
- * package-manager call that would rewrite node_modules through a link (a worktree's junction to the main checkout's).
- */
-export async function packageGuard(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
-  noPositionals(args);
-  const { event } = await readHookInput(runtime);
-  const guard = await guardLoadOf(event?.cwd, runtime);
-  if (guard === undefined || event === undefined) {
-    return EXIT.ok;
-  }
-  writeReply(runtime, 'tool-start', await packageGuardReplyOf(runtime, guard, event));
-  return EXIT.ok;
-}
-
-/**
- * PreToolUse on Bash and PowerShell: asks about, or refuses as the team set, a line that writes to a database by hand
- * (a SQL client, a database program or Node client module the team names, a team entrypoint run with its apply flag).
- */
-export async function dbWriteGuard(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
-  noPositionals(args);
-  const { event } = await readHookInput(runtime);
-  const guard = await guardLoadOf(event?.cwd, runtime);
-  if (guard === undefined || event === undefined) {
-    return EXIT.ok;
-  }
-  writeReply(runtime, 'tool-start', await dbWriteGuardReplyOf(runtime, guard, event));
-  return EXIT.ok;
-}
-
-/**
- * PreToolUse on Bash, PowerShell, Read, Grep and the file-writing tools: refuses, or asks about, a call that would print
- * a secret into the conversation, or whose line or written text holds one.
- */
-export async function secretGuard(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
-  noPositionals(args);
-  const { event } = await readHookInput(runtime);
-  const guard = await guardLoadOf(event?.cwd, runtime);
-  if (guard === undefined || event === undefined) {
-    return EXIT.ok;
-  }
-  writeReply(runtime, 'tool-start', secretGuardReplyOf(runtime, guard, event));
-  return EXIT.ok;
-}
-
-/** PreToolUse on Bash, PowerShell and the file-writing tools: asks the owner before a session's `roles grant` or `revoke`, and refuses its own write of `serviceRoles`. */
-export async function serviceRoleGuard(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
-  noPositionals(args);
-  const { event } = await readHookInput(runtime);
-  const guard = await guardLoadOf(event?.cwd, runtime);
-  if (guard === undefined || event === undefined) {
-    return EXIT.ok;
-  }
-  writeReply(runtime, 'tool-start', await serviceRoleGuardReplyOf(runtime, guard, event));
-  return EXIT.ok;
-}
-
-/**
- * PreToolUse on Bash, PowerShell and the file-writing tools: refuses a session's own write of a tree's pass record,
- * a file tool's write of the delivery queue's own files (T4265), files only teamrig's tools write, and a file tool's
- * write of a handover not the tab's own (T6385). The delivery and handover checks ride this hook, already on the file
- * tools, so an edit starts no extra hook process; only a file tool's call opens the team config.
- */
-export async function passRecordGuard(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
-  noPositionals(args);
-  const { event } = await readHookInput(runtime);
-  if (event === undefined || (await hookTeam(event.cwd, runtime)).kind === 'none') {
-    return EXIT.ok;
-  }
-  writeReply(runtime, 'tool-start', await passRecordGuardReplyOf(runtime, event, () => guardLoadOf(event.cwd, runtime)));
-  return EXIT.ok;
-}
-
-/**
- * PreToolUse on Bash, PowerShell and the file-writing tools: refuses a session's own write of teamrig's install in the
- * kit home and of the hook files a host starts every guard from (T5278).
- */
-export async function installGuard(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
-  noPositionals(args);
-  const { event } = await readHookInput(runtime);
-  if (event === undefined || (await hookTeam(event.cwd, runtime)).kind === 'none') {
-    return EXIT.ok;
-  }
-  writeReply(runtime, 'tool-start', await installGuardReplyOf(runtime, event));
-  return EXIT.ok;
-}
-
-/**
- * PreToolUse on Bash and PowerShell: refuses a `teamrig exec` review (approve, refuse, escalate) run as anyone but the
- * tab's own session, any `teamrig exec` call through a client that is no install of this plugin, or one whose files
- * differ from its build, and every `teamrig owner` call, which acts as the owner.
- */
-export async function execGuard(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
-  noPositionals(args);
-  const { event } = await readHookInput(runtime);
-  const guard = await guardLoadOf(event?.cwd, runtime);
-  if (guard === undefined || event === undefined) {
-    return EXIT.ok;
-  }
-  writeReply(runtime, 'tool-start', await execGuardReplyOf(runtime, guard, event));
-  return EXIT.ok;
-}
 
 /**
  * A Claude Code rename (`--name`, `/rename`) of the session becomes its new team name: recorded in

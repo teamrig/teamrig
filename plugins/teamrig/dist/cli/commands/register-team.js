@@ -13,7 +13,7 @@ import { openTeamKit, requireConfig, rosterOf, teamZone } from "../kit.js";
 import { leadAboveOf } from "../tree.js";
 import { teamRegister } from "../team-register.js";
 import { askWake } from "../urgent-line.js";
-import { inboxDepsOf } from "./inbox.js";
+import { inboxDepsOf } from "../inbox-deps.js";
 export async function teamOf(runtime, kit, access) {
     const config = requireConfig(kit, runtime, access);
     const above = await leadAboveOf(runtime, kit.paths.team, config);

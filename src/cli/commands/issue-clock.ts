@@ -13,7 +13,7 @@ import type { Task } from '../../register/fold.ts';
 import { fileLockOf } from '../file-locks.ts';
 import { teamZone, type Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
-import { inboxDepsOf } from './inbox.ts';
+import { inboxDepsOf } from '../inbox-deps.ts';
 import { githubState } from '../github-state.ts';
 import { readReplies } from '../replies-state.ts';
 import { postUrgentLine } from '../urgent-line.ts';

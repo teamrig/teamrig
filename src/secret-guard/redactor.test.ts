@@ -23,6 +23,7 @@ describe('ToolOutputRedactor', () => {
       classes: ['GitHub token'],
       accounts: new Map(),
       cut: false,
+      secrets: [{ value: TOKEN, kind: 'GitHub token', shapes: ['github-token'] }],
     });
   });
 
@@ -62,6 +63,7 @@ describe('ToolOutputRedactor', () => {
       classes: ['credentials in a URL'],
       accounts: new Map([['credentials in a URL', ['a login at github.com']]]),
       cut: false,
+      secrets: [{ value: login, kind: 'credentials in a URL', shapes: ['url-login-token'] }],
     });
   });
 
@@ -118,6 +120,14 @@ describe('ToolOutputRedactor', () => {
     const { response, classes } = new ToolOutputRedactor([first, second]).redact({ stdout: PASSWORD, count: 3, nested: [{ note: null }] });
     assert.deepEqual(response, { stdout: '[redacted first kind]', count: 3, nested: [{ note: null }] });
     assert.deepEqual(classes, ['first kind']);
+  });
+
+  it('names every shape that found a value, once each, under the kind it was kept as', () => {
+    const one: SecretFinder = { hitsIn: (text) => (text.includes(PASSWORD) ? [{ id: 'one', description: 'first kind', value: PASSWORD }] : []) };
+    const two: SecretFinder = { hitsIn: (text) => (text.includes(PASSWORD) ? [{ id: 'two', description: 'second kind', value: PASSWORD }] : []) };
+    const { secrets } = new ToolOutputRedactor([one, two, one]).redact({ stdout: PASSWORD, stderr: PASSWORD });
+    assert.deepEqual(secrets, [{ value: PASSWORD, kind: 'first kind', shapes: ['one', 'two'] }]);
+    assert.deepEqual(redactor.redact({ stdout: 'ok' }).secrets, []);
   });
 });
 

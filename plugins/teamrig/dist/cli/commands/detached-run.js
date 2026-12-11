@@ -9,7 +9,7 @@ import { UsageError } from "../args.js";
 import { childEnvOf } from "../host.js";
 import { EXIT } from "../runtime.js";
 import { postUrgentLine } from "../urgent-line.js";
-import { inboxDepsOf } from "./inbox.js";
+import { inboxDepsOf } from "../inbox-deps.js";
 import { parkStep } from "./queue-dispatch.js";
 export const UNREPORTED = { started: async () => undefined, opened: async () => undefined, ended: async () => undefined };
 /** Writes the detached run's record; a record that cannot be written is said in the log, never failing the step. */

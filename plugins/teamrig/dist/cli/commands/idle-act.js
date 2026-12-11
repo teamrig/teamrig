@@ -13,7 +13,7 @@ import { agedLogOf } from "../aged-logs.js";
 import { openKit, requireConfig, rosterOf, teamZone } from "../kit.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { installStateOf, settleWaitText } from "../settled-install.js";
-import { inboxDepsOf } from "./inbox.js";
+import { inboxDepsOf } from "../inbox-deps.js";
 import { idFlag, openSession } from "./open.js";
 /** Who the session log names as the closer of a session the idle pass closed. */
 export const IDLE_PASS_CLOSER = 'idle-pass';

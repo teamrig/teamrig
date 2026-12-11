@@ -90,7 +90,7 @@ import { readSizeBase, readTaskSpend } from "../task-spend.js";
 import { taskFilesLine } from "../task-files.js";
 import { teamRanking } from "../team-ranking.js";
 import { readContextInput, readSecretDeny } from "./doctor.js";
-import { inboxDepsOf } from "./inbox.js";
+import { inboxDepsOf } from "../inbox-deps.js";
 import { markBoundary } from "./refresh.js";
 import { markKeepWorkingAsk } from "./keep-working.js";
 import { markLastTaskAsk } from "./last-task-ask.js";

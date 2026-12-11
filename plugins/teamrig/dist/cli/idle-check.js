@@ -21,7 +21,7 @@ import { startableTasks } from "../wake/day-start.js";
 import { waitedOnByOthers } from "../register/waited-on.js";
 import { startsNow } from "../wake/start-gate.js";
 import { queuedTasksOf } from "../wake/rush-poke.js";
-import { inboxDepsOf } from "./commands/inbox.js";
+import { inboxDepsOf } from "./inbox-deps.js";
 import { readStartGate } from "./start-gate.js";
 import { readIdlePassState } from "./idle-pass-check.js";
 import { measureTranscript } from "./commands/rehire.js";

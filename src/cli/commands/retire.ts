@@ -14,7 +14,7 @@ import { callerOf } from '../inputs.ts';
 import { checkedNextConfig, configFileJson, configLockOf, openTeamKit, requireConfig, rosterOf, sessionIdOf, type Kit } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { teamRegister } from '../team-register.ts';
-import { inboxDepsOf } from './inbox.ts';
+import { inboxDepsOf } from '../inbox-deps.ts';
 
 /**
  * `retire`: a lead over a session takes it off the team once the team no longer needs it: the lead, or a

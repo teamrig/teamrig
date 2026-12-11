@@ -13,7 +13,7 @@ import { EXIT } from "../runtime.js";
 import { hostSessionRunOf } from "../session-process.js";
 import { teamRegister } from "../team-register.js";
 import { readHookInput, readModRequest } from "./hook-input.js";
-import { wakeScopeOf } from "./hook-wake.js";
+import { wakeScopeOf } from "./hook-wake-scope.js";
 /** How soon a mod showing asks asks again: the hand's tick (src/mod/needs-you-hand.ts NEEDS_YOU_TICK_MS). */
 export const ASKS_RECHECK_MS = 10_000;
 /** The files a found tab's answer read: see NeedsYouLook. */

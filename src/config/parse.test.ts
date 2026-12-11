@@ -2000,7 +2000,7 @@ describe('parseConfig', () => {
   });
 
   it('reads the secret guard, refusing with the default secrets alone and redacting unless the team says otherwise', () => {
-    const none = { secretReads: 'deny', writes: 'deny', paths: [], envNames: [], commands: [], redact: true };
+    const none = { secretReads: 'deny', writes: 'deny', paths: [], envNames: [], commands: [], redact: true, fixtureSkip: true };
     assert.deepEqual(parseConfig(ROSTER).config.secretGuard, none);
     const own = {
       secretReads: 'ask',
@@ -2009,11 +2009,12 @@ describe('parseConfig', () => {
       envNames: ['^STRIPE_', '!^GIT_AUTHOR'],
       commands: ['^vault\\s+read\\s', '!--minify'],
       redact: false,
+      fixtureSkip: false,
     };
     const set = parseConfig({ ...ROSTER, secretGuard: own });
     assert.deepEqual(set.issues, []);
     assert.deepEqual(set.config.secretGuard, own);
-    const bad = parseConfig({ ...ROSTER, secretGuard: { secretReads: 'never', writes: 'off', paths: ['!'], envNames: ['(', '!'], commands: ['!', '[', 'x'.repeat(201)], redact: 'off' } });
+    const bad = parseConfig({ ...ROSTER, secretGuard: { secretReads: 'never', writes: 'off', paths: ['!'], envNames: ['(', '!'], commands: ['!', '[', 'x'.repeat(201)], redact: 'off', fixtureSkip: 'no' } });
     assert.deepEqual(paths(bad.issues), [
       'secretGuard.secretReads',
       'secretGuard.writes',
@@ -2024,6 +2025,7 @@ describe('parseConfig', () => {
       'secretGuard.commands[1]',
       'secretGuard.commands[2]',
       'secretGuard.redact',
+      'secretGuard.fixtureSkip',
     ]);
     assert.match(bad.issues.find(({ path }) => path === 'secretGuard.commands[0]')?.message ?? '', /leading ! to let a command print/);
     assert.deepEqual(bad.config.secretGuard, none);

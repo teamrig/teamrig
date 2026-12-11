@@ -58,6 +58,7 @@ async function restoreTeamsOf(runtime, teams) {
             teamWindow: config.open.teamWindow,
             areaBySession: indexMarks(marks).areaBySession,
             closed: new Set(roster.ids.flatMap((id) => closedOf(records, id)?.hostSession ?? [])),
+            moved: config.team?.moved,
             efforts: new Map(roster.ids.flatMap((id) => {
                 const { effort } = ownLaunchOf(config, id);
                 return effort === undefined ? [] : [[id, effort]];

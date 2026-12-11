@@ -1,33 +1,56 @@
+#!/usr/bin/env node
 /**
  * teamrig's host-neutral install, for an AI CLI that loads no teamrig plugin: a person downloads this one file from the
- * release branch and runs `node install-teamrig.ts [--host <name>]... [--yes]`. It keeps a shallow clone of the public
- * release branch at `<teamrig home>/install/teamrig` (TEAMRIG_HOME, else ~/.teamrig); a later run clones afresh and
+ * release branch and runs `node install-teamrig.ts [--host <name>]... [--yes]`, or runs `npx teamrig install`, whose
+ * npm package holds this file beside a package.json naming the release it was cut from. It keeps a shallow clone of the
+ * public release branch at `<teamrig home>/install/teamrig` (TEAMRIG_HOME, else ~/.teamrig), the package's release by
+ * its tag, the commit checked against the tag's, else the branch's head; a later run clones afresh and
  * swaps the new clone in, keeping the old one aside, and a folder there that is no git clone is refused. Then it runs
  * that install's own `teamrig kit install`, which copies it into the kit home as the release its tag and commit name
  * (the kit home a host's hook lines run from) and puts `teamrig` on the user's PATH as a plugin's session start does
- * (the kit home's bin folder added, every entry kept), and for each `--host` its `teamrig setup hooks --host <name>`
- * and then `teamrig setup skills --host <name>`, so a host that loads no teamrig plugin also reads teamrig's skills,
- * the guided team setup among them (T5641); each previews and, with --yes, writes.
+ * (the kit home's bin folder added, every entry kept), then its `teamrig setup hosts`, which sets up the hooks and
+ * skills of every AI CLI found on PATH, or for each `--host` its `teamrig setup hooks --host <name>` and then
+ * `teamrig setup skills --host <name>`, so a host that loads no teamrig plugin also reads teamrig's skills, the guided
+ * team setup among them (T5641); each previews and, with --yes, writes. The npm package's run clones nothing when the
+ * kit home runs its release already (it only sets up the hosts, through the kit's own launcher), and refuses a kit home
+ * running a newer one: an install never moves the kit down.
  *
  * The file imports only Node's own modules, since it runs before any teamrig is on the machine; for the same reason it
  * names no host: each host's words come from its adapter, through `setup hooks` and `setup skills`.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, realpathSync, renameSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, renameSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { posix, win32 } from 'node:path';
+import { dirname, join, posix, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 /** The public repository and the branch the release workflow publishes, with its built dist. */
 export const RELEASE_REPO = 'https://github.com/teamrig/teamrig.git';
 export const RELEASE_BRANCH = 'release';
 /** The names Windows would start for a bare `git` found in the current folder. */
 const WINDOWS_PROGRAM_SUFFIXES = ['.exe', '.com', '.bat', '.cmd'];
-export const USAGE = 'usage: node install-teamrig.ts [--host <name>]... [--yes]';
-/** The script's arguments: each `--host <name>`, and `--yes`; anything else is a usage problem. */
+/** The release channels the kit follows: stable is the release branch's, preview the one `kit update` reaches. */
+export const INSTALL_CHANNELS = ['stable', 'preview'];
+function isInstallChannel(name) {
+    return INSTALL_CHANNELS.some((channel) => channel === name);
+}
+/** The word the npm package's `npx teamrig install` puts first; the script run by its path takes it too. */
+export const INSTALL_WORD = 'install';
+export const USAGE = 'usage: npx teamrig install [--host <name>]... [--yes] [--channel stable|preview [--no-attestation]]   (or: node install-teamrig.ts with the same arguments)';
+/**
+ * The script's arguments: an optional first word `install`, each `--host <name>`, `--yes`, `--channel <name>` and, with
+ * the preview channel, `--no-attestation`. Any other first word is a teamrig command the installed teamrig runs;
+ * anything else is a usage problem.
+ */
 export function parseInstallArgs(argv) {
     const hosts = [];
     let write = false;
-    for (let index = 0; index < argv.length; index += 1) {
+    let channel = 'stable';
+    let attestation = true;
+    const first = argv[0];
+    if (first !== undefined && !first.startsWith('-') && first !== INSTALL_WORD) {
+        return { kind: 'elsewhere', word: first };
+    }
+    for (let index = first === INSTALL_WORD ? 1 : 0; index < argv.length; index += 1) {
         const word = argv[index];
         if (word === '--yes') {
             write = true;
@@ -40,11 +63,25 @@ export function parseInstallArgs(argv) {
             hosts.push(name);
             index += 1;
         }
+        else if (word === '--channel') {
+            const name = argv[index + 1];
+            if (name === undefined || !isInstallChannel(name)) {
+                return { kind: 'usage', problem: `--channel takes ${INSTALL_CHANNELS.join(' or ')}` };
+            }
+            channel = name;
+            index += 1;
+        }
+        else if (word === '--no-attestation') {
+            attestation = false;
+        }
         else {
             return { kind: 'usage', problem: `unknown argument ${word ?? ''}` };
         }
     }
-    return { kind: 'args', hosts, write };
+    if (!attestation && channel !== 'preview') {
+        return { kind: 'usage', problem: '--no-attestation goes only with --channel preview, whose update checks the attestation' };
+    }
+    return { kind: 'args', hosts, write, channel, attestation };
 }
 class InstallStop extends Error {
 }
@@ -75,6 +112,26 @@ export function installTeamrig(input, run) {
     const fresh = `${clone}.new-${input.stamp}`;
     const aside = `${clone}.old-${input.stamp}`;
     const cliIn = (folder) => path.join(folder, 'plugins', 'teamrig', 'dist', 'cli', 'main.js');
+    const yes = input.write ? ['--yes'] : [];
+    const setUpHosts = (cli) => {
+        if (input.hosts.length === 0) {
+            // Every AI CLI found on PATH, each set up the way its own adapter says; one line per CLI, a missing one skipped.
+            lines.push(must('setup hosts', input.nodePath, [...cli, 'setup', 'hosts', ...yes]));
+        }
+        for (const host of input.hosts) {
+            for (const step of ['hooks', 'skills']) {
+                lines.push(must(`setup ${step} --host ${host}`, input.nodePath, [...cli, 'setup', step, '--host', host, ...yes]));
+            }
+        }
+    };
+    const updateToPreview = (cli) => {
+        if (input.channel === 'preview') {
+            // The kit's own update finds the preview release, checks its attestation unless the person turned that off, and
+            // never moves the kit down.
+            const unchecked = input.attestation ? [] : ['--no-attestation'];
+            lines.push(must('kit update --channel preview', input.nodePath, [...cli, 'kit', 'update', '--channel', 'preview', ...unchecked, ...yes]));
+        }
+    };
     try {
         if (input.platform === 'win32') {
             // Windows starts a bare program from the current folder before PATH, so a downloaded git.exe would run.
@@ -83,16 +140,50 @@ export function installTeamrig(input, run) {
                 refuse(`REFUSED ${planted} would run as git; run this from your home folder (cd ~) instead`);
             }
         }
+        const launcher = path.join(input.kitHome, 'bin', 'teamrig.mjs');
+        const inUse = input.pinned === undefined || !input.exists(launcher) ? undefined : kitVersionOf(input.readText(path.join(input.kitHome, 'current')));
+        if (input.pinned !== undefined && inUse !== undefined) {
+            const order = compareReleases(inUse, input.pinned);
+            if (order > 0 && input.channel === 'stable') {
+                refuse(`REFUSED the kit home runs teamrig ${inUse}, newer than this installer's ${input.pinned}; an install never moves it down (teamrig kit use <version> does); nothing changed`);
+            }
+            if (order >= 0) {
+                // The release is in the kit home already: no clone, only the hosts (so a CLI installed since is set up too),
+                // after the kit's own preview update when that channel is asked for.
+                lines.push(`UNCHANGED teamrig ${inUse} is installed in ${input.kitHome} already; nothing cloned`);
+                updateToPreview([launcher]);
+                setUpHosts([launcher]);
+                lines.push('', nextStep(input));
+                return { ok: true, lines };
+            }
+        }
         must('git is needed: install it from https://git-scm.com', 'git', ['--version']);
         const present = input.exists(clone);
         if (present && !input.exists(path.join(clone, '.git'))) {
             refuse(`REFUSED ${clone} exists and is not a teamrig install; move it away and run this again`);
         }
-        must('clone the release branch', 'git', ['clone', '-q', '--depth', '1', '--branch', RELEASE_BRANCH, RELEASE_REPO, fresh]);
-        const version = must(`run the new teamrig (it stays in ${fresh}; the install in use is unchanged)`, input.nodePath, [cliIn(fresh), '--version']);
-        const tag = releaseTagOf(version) ?? refuse(`FAILED the new teamrig printed no version (${version}); it stays in ${fresh}; the install in use is unchanged`);
+        const kept = `it stays in ${fresh}; the install in use is unchanged`;
+        const pinnedTag = input.pinned === undefined ? undefined : `v${input.pinned}`;
+        let tagCommit;
+        if (pinnedTag === undefined) {
+            must('clone the release branch', 'git', ['clone', '-q', '--depth', '1', '--branch', RELEASE_BRANCH, RELEASE_REPO, fresh]);
+        }
+        else {
+            const listing = must(`list the release tag ${pinnedTag}`, 'git', ['ls-remote', RELEASE_REPO, `refs/tags/${pinnedTag}`]);
+            tagCommit = tagCommitOf(listing, pinnedTag) ?? refuse(`FAILED ${RELEASE_REPO} has no tag ${pinnedTag}, the release this installer was cut from; nothing changed`);
+            must(`clone the release ${pinnedTag}`, 'git', ['-c', 'advice.detachedHead=false', 'clone', '-q', '--depth', '1', '--branch', pinnedTag, RELEASE_REPO, fresh]);
+        }
+        const version = must(`run the new teamrig (${kept})`, input.nodePath, [cliIn(fresh), '--version']);
+        const tag = releaseTagOf(version) ?? refuse(`FAILED the new teamrig printed no version (${version}); ${kept}`);
+        if (pinnedTag !== undefined && tag !== pinnedTag) {
+            refuse(`FAILED the new teamrig printed ${version.trim()}, not ${pinnedTag}, the release this installer was cut from; ${kept}`);
+        }
         // The new clone is this run's own, so git runs in it; never in an install already there.
-        const commit = must(`read the new clone's commit (it stays in ${fresh}; the install in use is unchanged)`, 'git', ['-C', fresh, 'rev-parse', 'HEAD']);
+        const commit = must(`read the new clone's commit (${kept})`, 'git', ['-C', fresh, 'rev-parse', 'HEAD']).trim();
+        if (tagCommit !== undefined && commit !== tagCommit) {
+            // The tag moved between the listing and the clone: what was cloned is not the release the listing named.
+            refuse(`FAILED the clone of ${pinnedTag ?? ''} is at ${commit}, not the tag's commit ${tagCommit}; ${kept}`);
+        }
         if (present) {
             moveOrStop(input, clone, aside, lines);
         }
@@ -105,7 +196,7 @@ export function installTeamrig(input, run) {
             }
             refuse(`FAILED move ${fresh} to ${clone}: ${String(error)}; the install in use is unchanged`);
         }
-        lines.push(`${present ? 'UPDATED' : 'CLONED'} ${RELEASE_REPO} (${RELEASE_BRANCH}) into ${clone}`, version);
+        lines.push(`${present ? 'UPDATED' : 'CLONED'} ${RELEASE_REPO} (${pinnedTag ?? RELEASE_BRANCH}) into ${clone}`, version);
         if (present) {
             lines.push(`KEPT the old install at ${aside}: delete it once this one works`);
         }
@@ -113,11 +204,8 @@ export function installTeamrig(input, run) {
         const cli = cliIn(clone);
         // Before any host's hooks: a host whose lines run the kit launcher needs the kit home to hold this teamrig first.
         lines.push(must('kit install', input.nodePath, [cli, 'kit', 'install', '--tag', tag, '--commit', commit, ...(input.write ? ['--yes'] : [])]));
-        for (const host of input.hosts) {
-            for (const step of ['hooks', 'skills']) {
-                lines.push(must(`setup ${step} --host ${host}`, input.nodePath, [cli, 'setup', step, '--host', host, ...(input.write ? ['--yes'] : [])]));
-            }
-        }
+        updateToPreview([cli]);
+        setUpHosts([cli]);
         lines.push('', `teamrig is installed at ${plugin}.`, nextStep(input));
         return { ok: true, lines };
     }
@@ -132,6 +220,73 @@ export function installTeamrig(input, run) {
 export function releaseTagOf(printed) {
     const version = /^teamrig (\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/u.exec(printed.trim())?.[1];
     return version === undefined ? undefined : `v${version}`;
+}
+/**
+ * The commit `tag` names in a `git ls-remote` listing: an annotated tag's peeled `^{}` line, else the tag's own line;
+ * undefined when the listing names no such tag.
+ */
+export function tagCommitOf(listing, tag) {
+    const commits = new Map();
+    for (const line of listing.split(/\r?\n/u)) {
+        const match = /^([0-9a-f]{40})\s+(\S+)$/u.exec(line.trim());
+        if (match?.[1] !== undefined && match[2] !== undefined) {
+            commits.set(match[2], match[1]);
+        }
+    }
+    return commits.get(`refs/tags/${tag}^{}`) ?? commits.get(`refs/tags/${tag}`);
+}
+/** The release version a kit home's `current` line names (MAJOR.MINOR.PATCH, as the kit writes it), else undefined. */
+export function kitVersionOf(text) {
+    const line = text?.trim();
+    return line !== undefined && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.test(line) ? line : undefined;
+}
+/**
+ * Negative when release `a` comes before `b`, zero when the same, positive after: MAJOR.MINOR.PATCH compared as numbers,
+ * a prerelease before its release, two prereleases of one release by their dot-separated parts (numbers as numbers).
+ */
+export function compareReleases(a, b) {
+    const split = (version) => {
+        const dash = version.indexOf('-');
+        const core = (dash === -1 ? version : version.slice(0, dash)).split('.').map(Number);
+        return { core, pre: dash === -1 ? undefined : version.slice(dash + 1) };
+    };
+    const left = split(a);
+    const right = split(b);
+    for (let index = 0; index < 3; index += 1) {
+        const step = (left.core[index] ?? 0) - (right.core[index] ?? 0);
+        if (step !== 0)
+            return step;
+    }
+    if (left.pre === right.pre)
+        return 0;
+    if (left.pre === undefined)
+        return 1;
+    if (right.pre === undefined)
+        return -1;
+    return left.pre.localeCompare(right.pre, 'en', { numeric: true });
+}
+/** The package name whose package.json, beside the script, pins the release it installs. */
+export const PACKAGE_NAME = 'teamrig';
+/**
+ * The version a package.json text names when it is this npm package's (named `teamrig`, a release version), else
+ * undefined: a file that does not parse or names another package pins nothing.
+ */
+export function pinnedVersionOf(text) {
+    if (text === undefined)
+        return undefined;
+    let parsed;
+    try {
+        parsed = JSON.parse(text);
+    }
+    catch {
+        return undefined;
+    }
+    if (typeof parsed !== 'object' || parsed === null || !('name' in parsed) || !('version' in parsed))
+        return undefined;
+    const { name, version } = parsed;
+    if (name !== PACKAGE_NAME || typeof version !== 'string')
+        return undefined;
+    return releaseTagOf(`teamrig ${version}`) === undefined ? undefined : version;
 }
 /** Moves a folder, or stops the install naming the move that failed. */
 function moveOrStop(input, from, to, lines) {
@@ -148,9 +303,6 @@ export function folderStamp(now) {
     return now.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
 }
 function nextStep(input) {
-    if (input.hosts.length === 0) {
-        return 'Connect your AI CLI: run this again with --host <name> (teamrig setup hooks names the hosts it knows).';
-    }
     return input.write
         ? 'Then open each host and trust teamrig\'s hooks where it asks. Run this script again after each teamrig release.'
         : 'Nothing was written to the kit home or the hosts yet: run it again with --yes to write them.';
@@ -165,6 +317,28 @@ export function runProgram(command, args) {
 export function kitHomeOf(named, platform, home = homedir()) {
     return named !== undefined && named.trim() !== '' ? named : (platform === 'win32' ? win32 : posix).join(home, '.teamrig');
 }
+/**
+ * What a run naming a teamrig command prints: this script only installs, and the installed teamrig, on PATH from the kit
+ * home's bin folder, runs the command. A package installed globally puts this script on PATH as `teamrig` too, where
+ * it can come before the kit home's, so the text names the real one's folder.
+ */
+export function elsewhereText(word, kitHome, platform) {
+    const bin = (platform === 'win32' ? win32 : posix).join(kitHome, 'bin');
+    return [
+        `teamrig ${word}: this is teamrig's installer, which runs no teamrig command; it only installs (npx teamrig ${INSTALL_WORD}).`,
+        `The installed teamrig runs ${word}: it is in ${bin}, which the install puts on your PATH; open a new terminal and run teamrig ${word}.`,
+        `If this installer comes first on your PATH (a global npm install of teamrig), remove it with npm uninstall -g teamrig.`,
+    ].join('\n');
+}
+/** A file's text, or undefined when it cannot be read (most often: there is none). */
+export function textOrNone(path) {
+    try {
+        return readFileSync(path, 'utf8');
+    }
+    catch {
+        return undefined;
+    }
+}
 function isEntry() {
     const started = process.argv[1];
     return started !== undefined && existsSync(started) && realpathSync(started) === realpathSync(fileURLToPath(import.meta.url));
@@ -176,8 +350,13 @@ export function runInstall(argv, env) {
         env.printError(`${parsed.problem}\n${USAGE}`);
         return 2;
     }
+    const kitHome = kitHomeOf(env.teamrigHome, env.platform, env.home);
+    if (parsed.kind === 'elsewhere') {
+        env.printError(elsewhereText(parsed.word, kitHome, env.platform));
+        return 2;
+    }
     const report = installTeamrig({
-        kitHome: kitHomeOf(env.teamrigHome, env.platform, env.home),
+        kitHome,
         platform: env.platform,
         nodePath: env.nodePath,
         hosts: parsed.hosts,
@@ -186,6 +365,10 @@ export function runInstall(argv, env) {
         rename: env.rename,
         cwd: env.cwd,
         stamp: folderStamp(env.now),
+        pinned: pinnedVersionOf(env.packageText),
+        readText: env.readText,
+        channel: parsed.channel,
+        attestation: parsed.attestation,
     }, env.run);
     report.lines.forEach((line) => (report.ok ? env.print(line) : env.printError(line)));
     return report.ok ? 0 : 1;
@@ -203,5 +386,7 @@ if (isEntry()) {
         run: runProgram,
         print: (line) => console.log(line),
         printError: (line) => console.error(line),
+        packageText: textOrNone(join(dirname(fileURLToPath(import.meta.url)), 'package.json')),
+        readText: textOrNone,
     }));
 }

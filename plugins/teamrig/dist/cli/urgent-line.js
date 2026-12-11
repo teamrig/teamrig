@@ -3,7 +3,7 @@ import { SecretScanner } from "../core/secrets.js";
 import { inboxLineOf, postLine } from "../inbox/inbox.js";
 import { lineHash } from "../inbox/line-hash.js";
 import { WakeAsks } from "../wake/asks.js";
-import { inboxDepsOf } from "./commands/inbox.js";
+import { inboxDepsOf } from "./inbox-deps.js";
 import { closedByTeamrig, closedWakeLine, wakeClosedSession } from "./closed-wake.js";
 import { wakeHostedSessions } from "./hosted-wake.js";
 import { rosterOf } from "./kit.js";

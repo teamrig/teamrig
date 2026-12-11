@@ -19,7 +19,7 @@ import { closableText, idleFactsOf, idleVerdictOf } from "./idle-check.js";
 import { RefusedError } from "./runtime.js";
 import { installStateOf, settleWaitText } from "./settled-install.js";
 import { unseenLinesOf } from "../inbox/inbox.js";
-import { inboxDepsOf } from "./commands/inbox.js";
+import { inboxDepsOf } from "./inbox-deps.js";
 /** A session the budget neither holds nor puts in quiet hours. */
 const AWAKE = { held: false, quiet: false };
 /** The session's folder; one refused holds only its own session, so the pass goes on for the rest. */

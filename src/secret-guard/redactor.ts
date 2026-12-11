@@ -21,6 +21,20 @@ export interface Redaction {
   readonly accounts: ReadonlyMap<string, readonly string[]>;
   /** True when the result held more text than the cap: the rest was not scanned. */
   readonly cut: boolean;
+  /**
+   * Each value found, in the order found, for the fixture judge (T5803), which reads them in memory: no caller writes a
+   * value anywhere.
+   */
+  readonly secrets: readonly FoundSecret[];
+}
+
+/** One secret value a result held: the kind it was kept as, and the id of every shape that matched it. */
+export interface FoundSecret {
+  readonly value: string;
+  /** The description of the kind it was kept as: the first shape's that found it. */
+  readonly kind: string;
+  /** The ids of every shape that found it, once each (`assigned-secret`, `env-assignment`). */
+  readonly shapes: readonly string[];
 }
 
 /** The text one result is scanned for at most, in characters; past it the rest stays as it is. */
@@ -45,16 +59,20 @@ export class ToolOutputRedactor {
   }
 
   redact(response: ToolAnswer): Redaction {
-    const { found, accounts, cut } = this.scan(stringsOf(response));
-    if (found.size === 0) return { response, classes: [], accounts, cut };
+    const { found, accounts, cut } = this.scan(answerTexts(response));
+    const secrets = [...found].map(([value, { kind, shapes }]): FoundSecret => ({ value, kind, shapes: [...shapes] }));
+    if (found.size === 0) return { response, classes: [], accounts, cut, secrets };
     const longestFirst = [...found].sort(([a], [b]) => b.length - a.length);
-    const replace = (text: string): string => longestFirst.reduce((out, [value, description]) => out.split(value).join(`[redacted ${description}]`), text);
-    return { response: mapAnswer(response, replace), classes: [...new Set(found.values())], accounts, cut };
+    const replace = (text: string): string => longestFirst.reduce((out, [value, { kind }]) => out.split(value).join(`[redacted ${kind}]`), text);
+    return { response: mapAnswer(response, replace), classes: [...new Set(secrets.map(({ kind }) => kind))], accounts, cut, secrets };
   }
 
-  /** Each secret value in `texts` with its description, the first one found kept, and each kept kind's accounts; scanned up to the cap. */
-  private scan(texts: readonly string[]): { found: Map<string, string>; accounts: Map<string, string[]>; cut: boolean } {
-    const found = new Map<string, string>();
+  /**
+   * Each secret value in `texts` with its kind, the first shape's that found it, and every shape that did; and each kept
+   * kind's accounts; scanned up to the cap.
+   */
+  private scan(texts: readonly string[]): { found: Map<string, Found>; accounts: Map<string, string[]>; cut: boolean } {
+    const found = new Map<string, Found>();
     const accounts = new Map<string, string[]>();
     let room = this.cap;
     let cut = false;
@@ -63,18 +81,25 @@ export class ToolOutputRedactor {
       cut ||= text.length < whole.length;
       room -= text.length;
       for (const finder of this.finders) {
-        for (const { value, description, account } of finder.hitsIn(text)) {
-          let kind = found.get(value);
-          if (kind === undefined) {
-            kind = description;
-            found.set(value, kind);
+        for (const { id, value, description, account } of finder.hitsIn(text)) {
+          let kept = found.get(value);
+          if (kept === undefined) {
+            kept = { kind: description, shapes: new Set() };
+            found.set(value, kept);
           }
-          if (account !== undefined) noteAccount(accounts, kind, account);
+          kept.shapes.add(id);
+          if (account !== undefined) noteAccount(accounts, kept.kind, account);
         }
       }
     }
     return { found, accounts, cut };
   }
+}
+
+/** A value's kind as kept, and the ids of the shapes that found it so far. */
+interface Found {
+  readonly kind: string;
+  readonly shapes: Set<string>;
 }
 
 /** Adds `account` to the accounts named for `kind`, once, up to `MAX_ACCOUNTS`. */
@@ -87,11 +112,11 @@ function isList(value: unknown): value is readonly unknown[] {
   return Array.isArray(value);
 }
 
-/** Every string value in `value`, depth first; keys are not values. */
-function stringsOf(value: unknown): string[] {
+/** Every string value in `value`, a tool's answer, depth first, as the redactor scans them; keys are not values. */
+export function answerTexts(value: unknown): string[] {
   if (typeof value === 'string') return [value];
-  if (isList(value)) return value.flatMap(stringsOf);
-  return isRecord(value) ? Object.values(value).flatMap(stringsOf) : [];
+  if (isList(value)) return value.flatMap(answerTexts);
+  return isRecord(value) ? Object.values(value).flatMap(answerTexts) : [];
 }
 
 /** The answer in its own shape, each string in it changed. */

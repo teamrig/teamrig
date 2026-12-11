@@ -2,7 +2,7 @@ import type { KitConfig } from '../config/types.ts';
 import { formatAddress, type SessionAddress } from '../core/address.ts';
 import { SecretScanner } from '../core/secrets.ts';
 import { postLine } from '../inbox/inbox.ts';
-import { inboxDepsOf } from './commands/inbox.ts';
+import { inboxDepsOf } from './inbox-deps.ts';
 import { openKit, type Kit } from './kit.ts';
 import type { CliRuntime } from './runtime.ts';
 import type { UrgentLine } from './urgent-line.ts';

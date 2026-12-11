@@ -64,16 +64,20 @@ export function posixWord(word) {
 function cmdWord(word) {
     return word !== '' && !CMD_SPECIAL.test(word) ? word : `"${word.replaceAll('"', '\\"')}"`;
 }
+/** The real group signal: `process.kill` with the group's negative id. */
+export const nodeGroupSignal = (pid, signal) => {
+    process.kill(-pid, signal);
+};
 /** A POSIX kill that sends the held process's group SIGTERM, and `kill`s it only when it is still there `graceMs` later. */
-function termFirst(kill, graceMs) {
+export function termFirst(kill, graceMs, send = nodeGroupSignal) {
     return async (held) => {
-        if (!signalGroup(held, 'SIGTERM')) {
+        if (!signalGroup(send, held, 'SIGTERM')) {
             return;
         }
         const until = Date.now() + graceMs;
         while (Date.now() < until) {
             await new Promise((done) => setTimeout(done, TERM_POLL_MS));
-            if (!signalGroup(held, 0)) {
+            if (!signalGroup(send, held, 0)) {
                 return;
             }
         }
@@ -81,12 +85,12 @@ function termFirst(kill, graceMs) {
     };
 }
 /** Sends the held process's group `signal` (0 only looks); whether the group is still there. */
-function signalGroup(held, signal) {
+function signalGroup(send, held, signal) {
     if (held.pid === undefined) {
         return false;
     }
     try {
-        process.kill(-held.pid, signal);
+        send(held.pid, signal);
         return true;
     }
     catch (error) {
@@ -109,7 +113,7 @@ export function nodeShellRunner(options = {}) {
     const platform = options.platform ?? process.platform;
     const graceMs = options.graceMs ?? HELD_OUTPUT_GRACE_MS;
     const treeKill = options.kill ?? nodeTreeKill(platform);
-    const kill = platform === 'win32' ? treeKill : termFirst(treeKill, options.termGraceMs ?? TERM_GRACE_MS);
+    const kill = platform === 'win32' ? treeKill : termFirst(treeKill, options.termGraceMs ?? TERM_GRACE_MS, options.groupSignal);
     const cpu = options.cpu ?? silenceHostCpu();
     const signals = options.signals ?? process;
     const grouped = platform !== 'win32';

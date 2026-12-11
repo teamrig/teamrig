@@ -8,7 +8,7 @@ import { RECEIVER_TABS, tabsOf } from '../../inbox/marks.ts';
 import type { HookReply } from '../../ports/host/index.ts';
 import type { Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
-import { inboxDepsOf } from './inbox.ts';
+import { inboxDepsOf } from '../inbox-deps.ts';
 
 /**
  * The cold-send hold for a message a call sends, as the hook's reply; undefined lets the message go: a

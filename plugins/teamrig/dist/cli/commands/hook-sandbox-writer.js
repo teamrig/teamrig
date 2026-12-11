@@ -11,7 +11,7 @@ import { hooksOf } from "../host.js";
 import { openKit, rosterOf } from "../kit.js";
 import { EXIT } from "../runtime.js";
 import { markedSessionOf, teamSessionOf } from "./hook-input.js";
-import { inboxDepsOf } from "./inbox.js";
+import { inboxDepsOf } from "../inbox-deps.js";
 import { loadTree } from "../tree.js";
 import { restrictionOfEvent } from "./hook-restriction.js";
 import { looserThan, pinnedRestrictionOf } from "../../hooks/restriction-order.js";

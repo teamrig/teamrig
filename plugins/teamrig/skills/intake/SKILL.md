@@ -32,9 +32,13 @@ tool's own way of doing it, run `teamrig skills step <id>` and follow what it pr
 2. Labels come only from the repository's own list: one type, one priority, an area. A form left half empty gets a
    comment naming the missing section. Work the team takes on gets the accept label its config names, which
    `teamrig issue sync` imports as a task.
-3. Talk about how something should work, with nothing agreed yet, is a design issue: label it `design` and run it
+3. A type the contributing guide keeps for maintainers (such as task or design) on an issue from outside them is
+   relabelled to the type an outsider asks with (such as feature), with a comment saying that maintainers open
+   those issues and that this one waits for triage like any feature request (`teamrig issue label`, then `teamrig
+   issue reply`).
+4. Talk about how something should work, with nothing agreed yet, is a design issue: label it `design` and run it
    as below.
-4. A newcomer label goes only on a small issue whose body alone lets a newcomer finish it; rewrite the body by the
+5. A newcomer label goes only on a small issue whose body alone lets a newcomer finish it; rewrite the body by the
    [write-issue skill](../write-issue/SKILL.md) first when it does not.
 
 ## A change request from outside

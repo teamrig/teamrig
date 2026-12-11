@@ -4,7 +4,6 @@ import { errorMessage } from "../../core/guards.js";
 import { KIT_NAME } from "../../core/home.js";
 import { isHostSessionId } from "../../core/host-session.js";
 import { NAME_RULE } from "../../core/ids.js";
-import { PlainLogFile } from "../../core/log-file.js";
 import { SecretScanner } from "../../core/secrets.js";
 import { priorityText } from "../../register/model.js";
 import { groupIds, parseTo, taskGroupOf, treeLeadsOf } from "../../inbox/groups.js";
@@ -15,14 +14,13 @@ import { reachOf } from "../../inbox/reach.js";
 import { asksNothing } from "../../inbox/asks-nothing.js";
 import { actorsOf, blockerNamedIn } from "../../inbox/blocker-named.js";
 import { routeReminderOf } from "../../inbox/route.js";
-import { InboxDir, JsonlMarkLog } from "../../inbox/store.js";
 import { WAKE_AT_ONCE, WAKE_NOW, wakeByOf, wakeRefusal, wakesLine } from "../../inbox/wake-now.js";
 import { WakeAsks } from "../../wake/asks.js";
 import { wakeCost } from "../../wake/decide.js";
 import { refuseUnlessPerson, runBy, untoldRefusal } from "../agent-run.js";
 import { noPositionals, requiredFlag, UsageError } from "../args.js";
 import { closedByTeamrig, closedTimedWakeLine, closedWakeLine, wakeClosedSession } from "../closed-wake.js";
-import { agedLogOf } from "../aged-logs.js";
+import { inboxDepsOf } from "../inbox-deps.js";
 import { wakeHostedSessions } from "../hosted-wake.js";
 import { identityOf, sessionTranscriptsIfKnown } from "../host.js";
 import { callerOf, instantOf, sessionRef } from "../inputs.js";
@@ -32,13 +30,6 @@ import { readMeasuredTurns, readTodayWPerPct } from "../stored-week.js";
 import { TreeTasks } from "../tree-tasks.js";
 import { loadTree } from "../tree.js";
 import { verifyNoteOf } from "./verify-queue.js";
-export function inboxDepsOf(runtime, paths) {
-    return {
-        inboxes: new InboxDir(runtime.files, paths.inbox),
-        marks: new JsonlMarkLog(new PlainLogFile(runtime.files, paths.inboxMarks)),
-        shown: new JsonlMarkLog(agedLogOf(runtime, paths, 'inbox-shown')),
-    };
-}
 /** The host's session running the command, as its host tells it, so the reminder hook can follow it; null outside one. */
 function hostSessionOf(runtime) {
     const id = identityOf(runtime).sessionId;

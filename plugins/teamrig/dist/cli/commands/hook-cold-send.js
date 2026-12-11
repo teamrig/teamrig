@@ -3,7 +3,7 @@ import { KIT_NAME } from "../../core/home.js";
 import { decideColdSend, JsonlColdSendLog } from "../../hooks/cold-send.js";
 import { refusal } from "../../hooks/permission.js";
 import { RECEIVER_TABS, tabsOf } from "../../inbox/marks.js";
-import { inboxDepsOf } from "./inbox.js";
+import { inboxDepsOf } from "../inbox-deps.js";
 /**
  * The cold-send hold for a message a call sends, as the hook's reply; undefined lets the message go: a
  * receiver that is not a team session (a helper, a pipe), the sender's own session, a receiver with

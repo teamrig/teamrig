@@ -1,17 +1,7 @@
-import { join } from 'node:path';
 import { protocolTerminal } from "../adapters/terminals/protocol/client.js";
 import { kitLeaks, kitWorld } from "../adapters/terminals/protocol/kit.js";
-import { pinnedTransport, PROTOCOL_OUTPUT_CAP_BYTES, PROTOCOL_TIME_LIMIT_MS } from "../adapters/terminals/protocol/spawn.js";
-import { privateStage } from "../adapters/terminals/protocol/stage.js";
+import { pinnedTransport } from "../adapters/terminals/protocol/spawn.js";
 import { bind, runCases, TERMINAL_CONTRACT } from "../conformance/index.js";
-import { nodeProgramRunner } from "../core/program-runner.js";
-/** The real ones: copies staged under `<kitHome>/terminal-programs`, each run held to the protocol's time and output limits. */
-export function nodeTerminalPrograms(kitHome, pid) {
-    return {
-        stage: privateStage(join(kitHome, 'terminal-programs'), String(pid)),
-        run: nodeProgramRunner(PROTOCOL_TIME_LIMIT_MS, PROTOCOL_OUTPUT_CAP_BYTES),
-    };
-}
 /**
  * Runs the terminal contract on an outside program over the protocol. The program runs once per request, so each case
  * gets a kit world of a new name (`KIT_MODE_ENV`), which the program keeps apart from every other. Last, the program

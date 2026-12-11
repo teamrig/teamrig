@@ -4,7 +4,7 @@ import { noPositionals } from "../args.js";
 import { agedLogOf } from "../aged-logs.js";
 import { EXIT } from "../runtime.js";
 import { readModRequest } from "./hook-input.js";
-import { wakeScopeOf } from "./hook-wake.js";
+import { wakeScopeOf } from "./hook-wake-scope.js";
 /** How long a hand's name may be in the log; the mod's hands have one-word names. */
 const HAND_CHARS = 40;
 /**

@@ -1,7 +1,7 @@
 import { formatAddress } from "../core/address.js";
 import { SecretScanner } from "../core/secrets.js";
 import { postLine } from "../inbox/inbox.js";
-import { inboxDepsOf } from "./commands/inbox.js";
+import { inboxDepsOf } from "./inbox-deps.js";
 import { openKit } from "./kit.js";
 /**
  * The team of a role's holder (roleHolderOf): the posting team itself, or a team above it that a child team leaves

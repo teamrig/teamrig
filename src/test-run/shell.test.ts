@@ -6,10 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { endOf } from '../core/shell-end.ts';
 import { CpuGate } from '../delivery/cpu.ts';
-import { nodeTreeKill } from '../delivery/tree-kill.ts';
+import { nodeTreeKill, type HeldProcess, type TreeKill } from '../delivery/tree-kill.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
-import { commandLine, hasLineStarting, nodeShellRunner, unrunnableReason } from './shell.ts';
+import { commandLine, hasLineStarting, nodeShellRunner, termFirst, unrunnableReason, type GroupSignal } from './shell.ts';
 
 const DIR = mkdtempSync(join(tmpdir(), 'teamrig-shell-'));
 const ENV = { ...process.env, TEAMRIG_PROBE: 'probe value' };
@@ -242,23 +242,114 @@ process.exitCode = end.kind === 'stopped' ? 1 : 0;
 `,
     );
 
-  const posix = { skip: process.platform === 'win32' ? 'a Windows step runs in no group of its own' : false };
-
-  it('ends a queued step with the run, though the step runs in a process group of its own', posix, async () => {
-    const pidFile = join(DIR, 'queued-step.pid');
-    const idleMs = 10_000;
-    const { end } = await nodeShellRunner({ cpu: calm }).run({ command: queueing(pidFile), cwd: DIR, env: ENV, idleMs });
-    assert.deepEqual(end, { kind: 'idle', silentMs: idleMs });
-    const pid = Number(readFileSync(pidFile, 'utf8'));
-    assert.ok(pid > 0);
-    assert.equal(await gone(pid, 5_000), true, "the queued step's own process is ended with the run");
+  it('runs the POSIX group stop on any OS through its ports: SIGTERM to the group, then the kill once the grace is over', async () => {
+    const signals = new EventEmitter();
+    const sent: Array<NodeJS.Signals | 0> = [];
+    const killed: Array<number | undefined> = [];
+    // The group still answers, so the grace runs out; the real kill then ends the command, on every OS.
+    const groupSignal: GroupSignal = (_pid, signal) => void sent.push(signal);
+    const command = script('posix-stop.mjs', "process.stdout.write('ready\\n');\nsetInterval(() => {}, 1000);\n");
+    const runner = nodeShellRunner({
+      platform: 'linux',
+      cpu: calm,
+      signals,
+      groupSignal,
+      termGraceMs: 150,
+      kill: async (held) => {
+        killed.push(held.pid);
+        await kill(held);
+      },
+    });
+    const run = runner.run({ command, cwd: DIR, env: ENV, idleMs: 0 });
+    assert.deepEqual(['SIGINT', 'SIGTERM', 'SIGHUP'].map((signal) => signals.listenerCount(signal)), [1, 1, 1]);
+    await new Promise((done) => setTimeout(done, 200));
+    signals.emit('SIGTERM');
+    await run;
+    assert.equal(sent[0], 'SIGTERM');
+    assert.ok(sent.length > 1 && sent.slice(1).every((signal) => signal === 0), `looked at the group during the grace: ${sent.join(',')}`);
+    assert.equal(killed.length, 1);
+    assert.ok(Number(killed[0]) > 0);
+    assert.deepEqual(['SIGINT', 'SIGTERM', 'SIGHUP'].map((signal) => signals.listenerCount(signal)), [0, 0, 0]);
   });
 
-  it('kills a group that ignores SIGTERM once the grace is over', posix, async () => {
-    const command = script('stubborn.mjs', "process.on('SIGTERM', () => {});\nprocess.stdout.write(`pid ${process.pid}\\n`);\nsetInterval(() => {}, 1000);\n");
-    const idleMs = 10_000;
-    const { end, output } = await nodeShellRunner({ cpu: calm, termGraceMs: 300 }).run({ command, cwd: DIR, env: ENV, idleMs });
-    assert.deepEqual(end, { kind: 'idle', silentMs: idleMs });
-    assert.equal(await gone(Number(/pid (\d+)/.exec(output)?.[1]), 5_000), true);
+  // A Windows step runs in no process group of its own, so these two run the real group signals on POSIX only.
+  if (process.platform !== 'win32') {
+    it('ends a queued step with the run, though the step runs in a process group of its own', async () => {
+      const pidFile = join(DIR, 'queued-step.pid');
+      const idleMs = 10_000;
+      const { end } = await nodeShellRunner({ cpu: calm }).run({ command: queueing(pidFile), cwd: DIR, env: ENV, idleMs });
+      assert.deepEqual(end, { kind: 'idle', silentMs: idleMs });
+      const pid = Number(readFileSync(pidFile, 'utf8'));
+      assert.ok(pid > 0);
+      assert.equal(await gone(pid, 5_000), true, "the queued step's own process is ended with the run");
+    });
+
+    it('kills a group that ignores SIGTERM once the grace is over', async () => {
+      const command = script('stubborn.mjs', "process.on('SIGTERM', () => {});\nprocess.stdout.write(`pid ${process.pid}\\n`);\nsetInterval(() => {}, 1000);\n");
+      const idleMs = 10_000;
+      const { end, output } = await nodeShellRunner({ cpu: calm, termGraceMs: 300 }).run({ command, cwd: DIR, env: ENV, idleMs });
+      assert.deepEqual(end, { kind: 'idle', silentMs: idleMs });
+      assert.equal(await gone(Number(/pid (\d+)/.exec(output)?.[1]), 5_000), true);
+    });
+  }
+});
+
+describe('termFirst (#1532)', () => {
+  const held = (pid: number | undefined): HeldProcess => ({ pid, kill: () => true });
+  const osError = (code: string): Error => Object.assign(new Error(`kill ${code}`), { code });
+
+  /** A group signal that answers each look with the next of `looks` (undefined: still there), recording what it got. */
+  function groupOf(looks: ReadonlyArray<string | undefined>, onTerm?: string): { send: GroupSignal; sent: Array<[number, NodeJS.Signals | 0]> } {
+    const sent: Array<[number, NodeJS.Signals | 0]> = [];
+    let look = 0;
+    const send: GroupSignal = (pid, signal) => {
+      sent.push([pid, signal]);
+      const code = signal === 0 ? looks[Math.min(look++, looks.length - 1)] : onTerm;
+      if (code !== undefined) {
+        throw osError(code);
+      }
+    };
+    return { send, sent };
+  }
+
+  /** A tree kill that only counts its calls. */
+  function countingKill(): { kill: TreeKill; calls: Array<number | undefined> } {
+    const calls: Array<number | undefined> = [];
+    return { kill: async (target) => void calls.push(target.pid), calls };
+  }
+
+  it('sends the group SIGTERM and stops there once the group is gone, with no kill', async () => {
+    const group = groupOf(['ESRCH']);
+    const tree = countingKill();
+    await termFirst(tree.kill, 5_000, group.send)(held(42));
+    assert.deepEqual(group.sent, [[42, 'SIGTERM'], [42, 0]]);
+    assert.deepEqual(tree.calls, []);
+  });
+
+  it('kills the group once the grace is over while it is still there', async () => {
+    const group = groupOf([undefined]);
+    const tree = countingKill();
+    await termFirst(tree.kill, 120, group.send)(held(42));
+    assert.equal(group.sent[0]?.[1], 'SIGTERM');
+    assert.ok(group.sent.length > 1, 'looked at the group during the grace');
+    assert.deepEqual(tree.calls, [42]);
+  });
+
+  it('takes a group it may not signal (EPERM) as still there, as macOS says of one ended and not yet reaped', async () => {
+    const group = groupOf(['EPERM']);
+    const tree = countingKill();
+    await termFirst(tree.kill, 120, group.send)(held(42));
+    assert.deepEqual(tree.calls, [42]);
+  });
+
+  it('does nothing more when SIGTERM finds no group, or the process never started', async () => {
+    const missing = groupOf([], 'ESRCH');
+    const tree = countingKill();
+    await termFirst(tree.kill, 5_000, missing.send)(held(42));
+    assert.deepEqual(missing.sent, [[42, 'SIGTERM']]);
+    const unstarted = groupOf([]);
+    await termFirst(tree.kill, 5_000, unstarted.send)(held(undefined));
+    assert.deepEqual(unstarted.sent, []);
+    assert.deepEqual(tree.calls, []);
   });
 });

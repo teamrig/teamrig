@@ -10,8 +10,8 @@ import { otherTeamsMeetingsOf } from "../tree-meetings.js";
 import { noPositionals } from "../args.js";
 import { EXIT } from "../runtime.js";
 import { readHookInput } from "./hook-input.js";
-import { inboxDepsOf } from "./inbox.js";
-import { wakeScopeOf } from "./hook-wake.js";
+import { inboxDepsOf } from "../inbox-deps.js";
+import { wakeScopeOf } from "./hook-wake-scope.js";
 import { fileLockOf } from "../file-locks.js";
 function answer(runtime, value) {
     runtime.out.stdout(JSON.stringify(value));

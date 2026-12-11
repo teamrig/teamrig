@@ -212,10 +212,14 @@ export class MemoryFiles implements Files {
     return [...this.links.keys()].filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));
   }
 
+  /**
+   * Where `path` leads with every link on the way resolved, or undefined when nothing is held there. The first name
+   * stands as written (`C:` of a drive path, `''` of a root one), so a Windows path resolves to itself.
+   */
   async realPath(path: string): Promise<string | undefined> {
     let resolved = '';
-    for (const part of normalisePath(path).split('/')) {
-      const next = resolved === '' && part === '' ? '' : `${resolved}/${part}`;
+    for (const [index, part] of normalisePath(path).split('/').entries()) {
+      const next = index === 0 ? part : `${resolved}/${part}`;
       resolved = this.links.get(next) ?? next;
     }
     return this.holds(resolved) ? resolved : undefined;

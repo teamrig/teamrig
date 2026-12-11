@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { legacyHostSessionRecord } from "../core/host-session.js";
 import { toJsonlLine } from "../core/jsonl.js";
+import { PlainLogFile } from "../core/log-file.js";
 import { SESSION_NAME } from "../register/model.js";
 import { readMarks } from "./marks.js";
 import { inboxLines } from "./unread.js";
@@ -39,6 +40,14 @@ export class InboxDir {
     pathOf(area) {
         return join(this.dir, `${area}${SUFFIX}`).replaceAll('\\', '/');
     }
+}
+/**
+ * The team's read marks (`inbox-marks.jsonl`, at the path a team's paths name): which host session last read which
+ * inbox. Built here, beside its log, so a hook that only asks which session a tab runs as never loads the inbox
+ * command (T6807).
+ */
+export function inboxMarkLogOf(files, path) {
+    return new JsonlMarkLog(new PlainLogFile(files, path));
 }
 /** Marks as one JSONL line each, in the log they are given: `inbox-marks.jsonl` or `inbox-shown.jsonl`. */
 export class JsonlMarkLog {

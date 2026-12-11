@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { sha256Of } from '../../adapters/terminals/protocol/spawn.ts';
-import type { TerminalPrograms } from '../../composition/terminal-kit.ts';
+import type { TerminalPrograms } from '../../composition/terminal-programs.ts';
 import { referenceTerminal, TERMINAL_CONTRACT, yesTerminal } from '../../conformance/index.ts';
 import type { ProgramRunner } from '../../plugin-api/index.ts';
 import { CliHarness } from '../../testing/cli-harness.ts';

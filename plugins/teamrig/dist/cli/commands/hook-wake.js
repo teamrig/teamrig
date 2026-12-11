@@ -29,7 +29,7 @@ import { loginRetryPrompt, loginRetryToast } from "../../wake/login-retry.js";
 import { WakePrompts } from "../../wake/prompts.js";
 import { logWake, WakeStore } from "../../wake/store.js";
 import { noPositionals } from "../args.js";
-import { openKit, rosterOf, teamZone } from "../kit.js";
+import { teamZone } from "../kit.js";
 import { startDailyRollup } from "../rollup-start.js";
 import { EXIT } from "../runtime.js";
 import { readMeasuredTurns, readTodayWPerPct } from "../stored-week.js";
@@ -37,11 +37,12 @@ import { teamRegister } from "../team-register.js";
 import { mayWeekStopHold } from "../../budget/team-week-file.js";
 import { BLOCKER_PRIORITY_ID } from "../../register/model.js";
 import { budgetFactsOf } from "./hook-budget.js";
-import { inboxDepsOf } from "./inbox.js";
+import { inboxDepsOf } from "../inbox-deps.js";
 import { runIdlePass } from "./hook-idle-pass.js";
 import { runTreeIdlePasses } from "./hook-tree-idle-pass.js";
 import { sessionFoldersOf } from "./setup.js";
-import { readHookInput, readModRequest, sessionTeam, teamSessionOf } from "./hook-input.js";
+import { readHookInput, readModRequest } from "./hook-input.js";
+import { wakeScopeOf } from "./hook-wake-scope.js";
 import { armParkedRestart, parkedHere, rearmDeadRestart } from "./hook-restart.js";
 import { agedLogOf } from "../aged-logs.js";
 import { fileLockOf } from "../file-locks.js";
@@ -87,28 +88,6 @@ function loginWatchOf(login) {
 /** The login as the day's moments see it before the probe: expired while the marker holds them (`loginHoldsDayStart`). */
 async function dayLoginOf(runtime, login) {
     return loginHoldsDayStart(await login.store.read(), await credentialsAtOf(runtime, login)) ? { kind: 'expired' } : { kind: 'ok' };
-}
-/** The scope of the call `origin` names: the hook event's, or the mod's own request; undefined when the input was no JSON record. */
-export async function wakeScopeOf(runtime, origin, needsWake) {
-    const tab = origin?.session;
-    if (origin === undefined || tab === undefined) {
-        return { kind: 'off', why: 'no session id' };
-    }
-    const found = await sessionTeam(origin.cwd, runtime);
-    if (found.kind !== 'team') {
-        return { kind: 'off', why: 'not in a team' };
-    }
-    const kit = await openKit(runtime, found.team);
-    if (kit.load.status !== 'loaded') {
-        return { kind: 'off', why: 'the team config does not load' };
-    }
-    const { config } = kit.load;
-    if (needsWake && !config.wake.enabled) {
-        return { kind: 'off', why: 'wake.enabled is false' };
-    }
-    const roster = await rosterOf(runtime, kit, config);
-    const id = await teamSessionOf(runtime, kit, roster, tab);
-    return id === undefined ? { kind: 'off', why: 'this tab is not a team session' } : { kind: 'found', kit, config, roster, id, tab, from: found.from };
 }
 /** The W of the turn a wake would start in a tab whose last turn was at `lastTurnAt` (undefined: unknown, counted cold). */
 function wakeWOf(config, lastTurnAt, now) {

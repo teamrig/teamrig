@@ -4,13 +4,8 @@ import { refusalOf } from "../../ports/host/index.js";
 import { EXIT } from "../runtime.js";
 import { guardLoadOf } from "./hook-guard-load.js";
 import { membersNamed } from "./hook-set-names.js";
-import { dbWriteGuardReplyOf, execGuardReplyOf, installGuardReplyOf, packageGuardReplyOf, passRecordGuardReplyOf, pushGuardReplyOf, secretGuardReplyOf, serviceRoleGuardReplyOf } from "./hook-guard-outputs.js";
 import { readHookInput } from "./hook-input.js";
 import { writeReply } from "../hook-reply.js";
-import { pickerGuardReplyOf } from "./hook-picker-guard.js";
-import { readonlyAllowReplyOf } from "./hook-readonly-allow.js";
-import { routeAllowReplyOf } from "./hook-route-allow.js";
-import { sandboxBootstrapReplyOf, sandboxWriterReplyOf } from "./hook-sandbox-writer.js";
 const guardMember = (reply) => ({ reply, onThrow: 'refuse' });
 const passMember = (reply) => ({ reply, onThrow: 'pass' });
 /**
@@ -19,24 +14,27 @@ const passMember = (reply) => ({ reply, onThrow: 'pass' });
  */
 export function setMembersOf(deps) {
     return new Map([
-        ['push-guard', guardMember(pushGuardReplyOf)],
-        ['package-guard', guardMember(packageGuardReplyOf)],
-        ['secret-guard', guardMember(secretGuardReplyOf)],
-        ['db-write-guard', guardMember(dbWriteGuardReplyOf)],
-        ['exec-guard', guardMember(execGuardReplyOf)],
-        ['pass-record-guard', guardMember((runtime, guard, event) => passRecordGuardReplyOf(runtime, event, () => Promise.resolve(guard)))],
-        ['install-guard', guardMember((runtime, _guard, event) => installGuardReplyOf(runtime, event))],
-        ['service-role-guard', guardMember(serviceRoleGuardReplyOf)],
-        ['picker-guard', passMember((runtime, _guard, event) => pickerGuardReplyOf(runtime, event))],
-        ['readonly-allow', passMember((runtime, _guard, event) => readonlyAllowReplyOf(runtime, event))],
-        ['route-allow', passMember((runtime, _guard, event) => routeAllowReplyOf(runtime, event, deps))],
+        ['push-guard', guardMember(async (...call) => (await import("./hook-push-guard.js")).pushGuardReplyOf(...call))],
+        ['package-guard', guardMember(async (...call) => (await import("./hook-package-guard.js")).packageGuardReplyOf(...call))],
+        ['secret-guard', guardMember(async (...call) => (await import("./hook-secret-guard.js")).secretGuardReplyOf(...call))],
+        ['db-write-guard', guardMember(async (...call) => (await import("./hook-db-write-guard.js")).dbWriteGuardReplyOf(...call))],
+        ['exec-guard', guardMember(async (...call) => (await import("./hook-exec-guard.js")).execGuardReplyOf(...call))],
+        [
+            'pass-record-guard',
+            guardMember(async (runtime, guard, event) => (await import("./hook-pass-record-guard.js")).passRecordGuardReplyOf(runtime, event, () => Promise.resolve(guard))),
+        ],
+        ['install-guard', guardMember(async (runtime, _guard, event) => (await import("./hook-install-guard.js")).installGuardReplyOf(runtime, event))],
+        ['service-role-guard', guardMember(async (...call) => (await import("./hook-service-role-guard.js")).serviceRoleGuardReplyOf(...call))],
+        ['picker-guard', passMember(async (runtime, _guard, event) => (await import("./hook-picker-guard.js")).pickerGuardReplyOf(runtime, event))],
+        ['readonly-allow', passMember(async (runtime, _guard, event) => (await import("./hook-readonly-allow.js")).readonlyAllowReplyOf(runtime, event))],
+        ['route-allow', passMember(async (runtime, _guard, event) => (await import("./hook-route-allow.js")).routeAllowReplyOf(runtime, event, deps))],
         [
             'sandbox-writer',
             {
-                reply: (runtime, guard, event) => sandboxWriterReplyOf(runtime, guard, event, deps),
+                reply: async (runtime, guard, event) => (await import("./hook-sandbox-writer.js")).sandboxWriterReplyOf(runtime, guard, event, deps),
                 onThrow: 'refuse',
                 stage: 'after',
-                outside: (runtime, event) => sandboxBootstrapReplyOf(runtime, event, deps),
+                outside: async (runtime, event) => (await import("./hook-sandbox-writer.js")).sandboxBootstrapReplyOf(runtime, event, deps),
             },
         ],
     ]);

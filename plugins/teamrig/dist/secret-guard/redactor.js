@@ -17,14 +17,18 @@ export class ToolOutputRedactor {
         this.cap = cap;
     }
     redact(response) {
-        const { found, accounts, cut } = this.scan(stringsOf(response));
+        const { found, accounts, cut } = this.scan(answerTexts(response));
+        const secrets = [...found].map(([value, { kind, shapes }]) => ({ value, kind, shapes: [...shapes] }));
         if (found.size === 0)
-            return { response, classes: [], accounts, cut };
+            return { response, classes: [], accounts, cut, secrets };
         const longestFirst = [...found].sort(([a], [b]) => b.length - a.length);
-        const replace = (text) => longestFirst.reduce((out, [value, description]) => out.split(value).join(`[redacted ${description}]`), text);
-        return { response: mapAnswer(response, replace), classes: [...new Set(found.values())], accounts, cut };
+        const replace = (text) => longestFirst.reduce((out, [value, { kind }]) => out.split(value).join(`[redacted ${kind}]`), text);
+        return { response: mapAnswer(response, replace), classes: [...new Set(secrets.map(({ kind }) => kind))], accounts, cut, secrets };
     }
-    /** Each secret value in `texts` with its description, the first one found kept, and each kept kind's accounts; scanned up to the cap. */
+    /**
+     * Each secret value in `texts` with its kind, the first shape's that found it, and every shape that did; and each kept
+     * kind's accounts; scanned up to the cap.
+     */
     scan(texts) {
         const found = new Map();
         const accounts = new Map();
@@ -35,14 +39,15 @@ export class ToolOutputRedactor {
             cut ||= text.length < whole.length;
             room -= text.length;
             for (const finder of this.finders) {
-                for (const { value, description, account } of finder.hitsIn(text)) {
-                    let kind = found.get(value);
-                    if (kind === undefined) {
-                        kind = description;
-                        found.set(value, kind);
+                for (const { id, value, description, account } of finder.hitsIn(text)) {
+                    let kept = found.get(value);
+                    if (kept === undefined) {
+                        kept = { kind: description, shapes: new Set() };
+                        found.set(value, kept);
                     }
+                    kept.shapes.add(id);
                     if (account !== undefined)
-                        noteAccount(accounts, kind, account);
+                        noteAccount(accounts, kept.kind, account);
                 }
             }
         }
@@ -58,13 +63,13 @@ function noteAccount(accounts, kind, account) {
 function isList(value) {
     return Array.isArray(value);
 }
-/** Every string value in `value`, depth first; keys are not values. */
-function stringsOf(value) {
+/** Every string value in `value`, a tool's answer, depth first, as the redactor scans them; keys are not values. */
+export function answerTexts(value) {
     if (typeof value === 'string')
         return [value];
     if (isList(value))
-        return value.flatMap(stringsOf);
-    return isRecord(value) ? Object.values(value).flatMap(stringsOf) : [];
+        return value.flatMap(answerTexts);
+    return isRecord(value) ? Object.values(value).flatMap(answerTexts) : [];
 }
 /** The answer in its own shape, each string in it changed. */
 function mapAnswer(answer, change) {

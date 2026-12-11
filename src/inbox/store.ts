@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import type { Files } from '../core/files.ts';
 import { legacyHostSessionRecord } from '../core/host-session.ts';
 import { toJsonlLine } from '../core/jsonl.ts';
-import type { LogFile } from '../core/log-file.ts';
+import { PlainLogFile, type LogFile } from '../core/log-file.ts';
 import { SESSION_NAME } from '../register/model.ts';
 import type { Inboxes, MarkLog } from './inbox.ts';
 import { readMarks, type InboxMark, type MarkLogRead } from './marks.ts';
@@ -49,6 +49,15 @@ export class InboxDir implements Inboxes {
   pathOf(area: string): string {
     return join(this.dir, `${area}${SUFFIX}`).replaceAll('\\', '/');
   }
+}
+
+/**
+ * The team's read marks (`inbox-marks.jsonl`, at the path a team's paths name): which host session last read which
+ * inbox. Built here, beside its log, so a hook that only asks which session a tab runs as never loads the inbox
+ * command (T6807).
+ */
+export function inboxMarkLogOf(files: Files, path: string): JsonlMarkLog {
+  return new JsonlMarkLog(new PlainLogFile(files, path));
 }
 
 /** Marks as one JSONL line each, in the log they are given: `inbox-marks.jsonl` or `inbox-shown.jsonl`. */

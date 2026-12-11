@@ -6,7 +6,7 @@ import { RestoreRegistry, restoreSessionsDir } from "../../restore/registry.js";
 import { postToHolder, sessionNameOn } from "../holder-team.js";
 import { stepsOf, transcriptsOf } from "../host.js";
 import { teamZone } from "../kit.js";
-import { inboxDepsOf } from "./inbox.js";
+import { inboxDepsOf } from "../inbox-deps.js";
 import { fileLockOf } from "../file-locks.js";
 async function readState(runtime, kit) {
     return parseHooklessState((await runtime.files.read(kit.paths.hookless)) ?? '');

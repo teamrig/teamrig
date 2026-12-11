@@ -57,8 +57,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   team moved <team> --to <machine> [--yes]
       the lead's dry run of freezing its team, or one below it with no team below, once it was
       imported on another machine: every write of the team here is then refused, naming the
-      machine, while its files stay for a rollback; exit 2 on a refusal; --yes, the owner's alone,
-      writes team.moved into its config
+      machine, and no launch, idle reopen, logon restore or issue watch starts its sessions or
+      imports for it (close still runs), while its files stay for a rollback; exit 2 on a refusal;
+      --yes, the owner's alone, writes team.moved into its config
   team unmove <team> [--yes]
       the lead's dry run of thawing a team marked moved, so it takes writes here again; exit 2 on
       a refusal; --yes, the owner's alone, drops team.moved from its config
@@ -955,8 +956,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       pass it) and --task (default the first task id in --what, else for a ship tool's step the task its worktree's branch
       names); once the shell that started it ends, it kills a running step (exit 129); a
       waiting one goes on as a detached run that keeps its place in line while the tab's AI CLI runs (not a git hook's
-      step), its session told, else stops; REFUSED from delivery.schedule.queueCutoffUtc to midnight UTC and once its line has not
-      moved for delivery.queue.waitMinutes; exit 0 when the command passed, 1 when it failed or was killed. The
+      step), its session told, else stops; REFUSED from delivery.schedule.queueCutoffUtc to midnight UTC (a step already in
+      line then is held in its place until midnight) and once its line has not moved for delivery.queue.waitMinutes;
+      exit 0 when the command passed, 1 when it failed or was killed. The
       command after -- is read as test reads it: one quoted word runs as a shell line, several as one command
       with each word passed as is. Its processes get $TEAMRIG_HOST_LOCK: a queued step started under a live lock (a git hook's checks
       under queue, merge or deploy) runs at once under it. No --session: $TEAMRIG_SESSION, the

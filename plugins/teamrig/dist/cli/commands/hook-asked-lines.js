@@ -8,8 +8,8 @@ import { asksNowOf, WakeAsks } from "../../wake/asks.js";
 import { WakeStore } from "../../wake/store.js";
 import { teamZone } from "../kit.js";
 import { EXIT } from "../runtime.js";
-import { wakeScopeOf } from "./hook-wake.js";
-import { inboxDepsOf } from "./inbox.js";
+import { wakeScopeOf } from "./hook-wake-scope.js";
+import { inboxDepsOf } from "../inbox-deps.js";
 import { fileLockOf } from "../file-locks.js";
 /**
  * A busy session's side of a wake ask (src/wake/asks.ts): at a tool's end on its main thread, once an ask waits for

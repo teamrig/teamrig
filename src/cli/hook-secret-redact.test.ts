@@ -7,6 +7,7 @@ import { formatConfig } from '../config/load.ts';
 import { isRecord } from '../core/guards.ts';
 import { hostDeps } from '../testing/adapter-deps.ts';
 import { readEvents } from '../register/snapshot.ts';
+import { SECRET_INCIDENTS_FORMAT } from '../secret-guard/incidents.ts';
 import { APP, CLAUDE_SESSION, CliHarness, contextOf, EVENTS_PATH, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { holdFileLock } from '../testing/held-file-lock.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
@@ -66,7 +67,7 @@ describe('teamrig hook secret-redact: rotation tasks', () => {
     });
     assert.deepEqual(createdIn(kit.files.get(EVENTS_PATH)), [['T1', 'bravo', 'alpha', 1, 'Rotate the GitHub token a Bash result showed alpha on 2030-01-08']]);
     assert.equal(kit.files.get(teamInboxOf('app', 'bravo')), '- 2030-01-08 10:00 alpha: T1 is yours (p1): Rotate the GitHub token a Bash result showed alpha on 2030-01-08\n');
-    assert.deepEqual(incidentsIn(kit.files.get(INCIDENTS)), [{ v: 3, at: '2030-01-08T10:00:00.000Z', session: 'alpha', tool: 'Bash', ...CALL_FIELDS, kind: 'GitHub token', task: 'T1' }]);
+    assert.deepEqual(incidentsIn(kit.files.get(INCIDENTS)), [{ v: SECRET_INCIDENTS_FORMAT, at: '2030-01-08T10:00:00.000Z', session: 'alpha', tool: 'Bash', ...CALL_FIELDS, kind: 'GitHub token', task: 'T1' }]);
     for (const path of [EVENTS_PATH, INCIDENTS, teamInboxOf('app', 'bravo')]) {
       assert.ok(!(kit.files.get(path) ?? '').includes(TOKEN), `${path} holds the token`);
     }
@@ -94,7 +95,7 @@ describe('teamrig hook secret-redact: rotation tasks', () => {
     assert.equal(descriptions.length, 1);
     assert.match(descriptions[0] ?? '', /found a credentials in a URL \(login app at example\.com\) in a Bash result of session alpha/);
     assert.deepEqual(incidentsIn(kit.files.get(INCIDENTS)), [
-      { v: 3, at: '2030-01-08T10:00:00.000Z', session: 'alpha', tool: 'Bash', ...CALL_FIELDS, kind: 'credentials in a URL', accounts: ['login app at example.com'], task: 'T1' },
+      { v: SECRET_INCIDENTS_FORMAT, at: '2030-01-08T10:00:00.000Z', session: 'alpha', tool: 'Bash', ...CALL_FIELDS, kind: 'credentials in a URL', accounts: ['login app at example.com'], task: 'T1' },
     ]);
     for (const path of [EVENTS_PATH, INCIDENTS]) {
       assert.ok(!(kit.files.get(path) ?? '').includes(PASSWORD), `${path} holds the password`);
@@ -163,7 +164,7 @@ describe('teamrig hook secret-redact: rotation tasks', () => {
     const line = lineOf(await kit.run(['hook', 'secret-redact'], { stdin: ran(TOKEN) }));
     assert.equal(line, leakLine("ask bravo to rotate it with a register task (filing one failed: this tab's session is not known)."));
     assert.equal(kit.files.get(EVENTS_PATH), undefined);
-    assert.deepEqual(incidentsIn(kit.files.get(INCIDENTS)), [{ v: 3, at: '2030-01-08T10:00:00.000Z', tool: 'Bash', ...CALL_FIELDS, kind: 'GitHub token' }]);
+    assert.deepEqual(incidentsIn(kit.files.get(INCIDENTS)), [{ v: SECRET_INCIDENTS_FORMAT, at: '2030-01-08T10:00:00.000Z', tool: 'Bash', ...CALL_FIELDS, kind: 'GitHub token' }]);
   });
 
   it("names a helper's call by the helper's id, and a call its payload does not name by nothing", async () => {
@@ -171,8 +172,8 @@ describe('teamrig hook secret-redact: rotation tasks', () => {
     lineOf(await kit.run(['hook', 'secret-redact'], { stdin: ran(TOKEN, { ...CALL, agent_id: 'a1b2' }), ...AS_ALPHA }));
     lineOf(await kit.run(['hook', 'secret-redact'], { stdin: ran(TOKEN, {}), ...AS_ALPHA }));
     assert.deepEqual(incidentsIn(kit.files.get(INCIDENTS)), [
-      { v: 3, at: '2030-01-08T10:00:00.000Z', session: 'alpha', tool: 'Bash', ...CALL_FIELDS, agent: 'a1b2', kind: 'GitHub token', task: 'T1' },
-      { v: 3, at: '2030-01-08T10:00:00.000Z', session: 'alpha', tool: 'Bash', kind: 'GitHub token', task: 'T1' },
+      { v: SECRET_INCIDENTS_FORMAT, at: '2030-01-08T10:00:00.000Z', session: 'alpha', tool: 'Bash', ...CALL_FIELDS, agent: 'a1b2', kind: 'GitHub token', task: 'T1' },
+      { v: SECRET_INCIDENTS_FORMAT, at: '2030-01-08T10:00:00.000Z', session: 'alpha', tool: 'Bash', kind: 'GitHub token', task: 'T1' },
     ]);
   });
 
@@ -194,6 +195,110 @@ describe('teamrig hook secret-redact: rotation tasks', () => {
     assert.equal(kit.files.get(INCIDENTS), undefined);
     const again = lineOf(await kit.run(['hook', 'secret-redact'], { stdin: ran(TOKEN), ...AS_ALPHA }));
     assert.equal(again, leakLine('ask bravo to rotate it with a register task (filing one failed: T1 already tracks this (open, owner bravo)).'));
+  });
+});
+
+describe('teamrig hook secret-redact: likely test fixtures (T5803)', () => {
+  const ASSIGNED = 'literal value assigned to a secret-like name';
+  const FAKE = ['fake', 'P4ssw0rd', 'Value9'].join('');
+  const REAL = ['s3cret', 'P4ssw0rd', 'Value9'].join('');
+  const SPEC = join(APP, 'src', 'login.spec.ts');
+  const assigned = (value: string): string => `const login = { password: "${value}" };`;
+  const fixtureNote = leakLine(
+    'the literal value assigned to a secret-like name was masked as a likely test fixture read from a test file, so no task was filed; if it is a real secret, ask bravo for a rotation task.',
+    ASSIGNED,
+  );
+
+  /** A hook payload, with the file its call read when it read one: a real Read only ever shows a file on the disk. */
+  interface Call {
+    readonly stdin: string;
+    readonly read?: { readonly path: string; readonly content: string };
+  }
+
+  /** A Read call's PostToolUse payload: the file at `path`, as the model asked for it, holding `content`. */
+  const readOf = (path: string, content: string): Call => ({
+    stdin: JSON.stringify({ session_id: CLAUDE_SESSION, cwd: APP, ...CALL, tool_name: 'Read', tool_input: { file_path: path }, tool_response: { type: 'text', file: { filePath: path, content, numLines: 1, startLine: 1, totalLines: 1 } } }),
+    read: { path, content },
+  });
+
+  /** A Grep call's PostToolUse payload whose content output is `content`. */
+  const grepOf = (content: string): Call => ({
+    stdin: JSON.stringify({ session_id: CLAUDE_SESSION, cwd: APP, ...CALL, tool_name: 'Grep', tool_input: { pattern: 'password', output_mode: 'content' }, tool_response: { mode: 'content', numFiles: 1, filenames: [], content, numLines: 1 } }),
+  });
+
+  /** The hook's run on `call` as alpha, with the file a Read showed put on the disk first, where the fixture judge resolves it. */
+  const redact = async (kit: CliHarness, call: Call): Promise<CliResult> => {
+    if (call.read !== undefined) {
+      await kit.files.write(call.read.path, call.read.content);
+    }
+    return kit.run(['hook', 'secret-redact'], { stdin: call.stdin, ...AS_ALPHA });
+  };
+
+  /** The line for the model after a run that masked every value given, none of them left in its reply. */
+  const maskedLine = (result: CliResult, ...values: readonly string[]): string => {
+    assert.equal(result.code, EXIT.ok);
+    for (const value of values) {
+      assert.ok(!(result.stdout[0] ?? '').includes(value), 'the reply still holds a value');
+    }
+    return contextOf(result);
+  };
+
+  it('masks a marked short value a Read of a spec file showed, files no task and logs one fixture line', async () => {
+    const kit = new CliHarness(REVIEWED);
+    assert.equal(maskedLine(await redact(kit, readOf(SPEC, assigned(FAKE))), FAKE), fixtureNote);
+    assert.equal(createdIn(kit.files.get(EVENTS_PATH)).length, 0);
+    assert.deepEqual(incidentsIn(kit.files.get(INCIDENTS)), [{ v: SECRET_INCIDENTS_FORMAT, at: '2030-01-08T10:00:00.000Z', session: 'alpha', tool: 'Read', ...CALL_FIELDS, kind: ASSIGNED, fixture: true }]);
+    assert.ok(!(kit.files.get(INCIDENTS) ?? '').includes(FAKE));
+  });
+
+  it("masks a search's marked value only its own test file's line holds, and files no task", async () => {
+    const kit = new CliHarness(REVIEWED);
+    assert.equal(maskedLine(await redact(kit, grepOf(`src/login.spec.ts:3:${assigned(FAKE)}`)), FAKE), fixtureNote);
+    assert.equal(createdIn(kit.files.get(EVENTS_PATH)).length, 0);
+  });
+
+  const filed: readonly (readonly [string, Call, readonly string[]])[] = [
+    ['a Bash result naming a spec path', { stdin: ran(`${SPEC}: ${assigned(FAKE)}`) }, [FAKE]],
+    ['a Read of a test folder .env', readOf(join(APP, 'test', '.env'), assigned(FAKE)), [FAKE]],
+    ['a marker only inside a longer word', readOf(SPEC, assigned(['attest', 'P4ssw0rd', 'Value9'].join(''))), []],
+    ['a Read of a path that is no test', readOf(join(APP, 'src', 'login.ts'), assigned(FAKE)), [FAKE]],
+    ['a value past 40 characters', readOf(SPEC, assigned(`${FAKE}${'x'.repeat(23)}`)), []],
+    ['a value another shape also found', readOf(SPEC, `DB_PASSWORD=${FAKE}\n${assigned(FAKE)}`), [FAKE]],
+    ['one qualifying and one other hit of the kind', readOf(SPEC, `${assigned(FAKE)}\n${assigned(REAL)}`), [FAKE, REAL]],
+    ['a search line naming a spec path only after its own prefix', grepOf(`notes.md:3: see src/login.spec.ts: ${assigned(FAKE)}`), [FAKE]],
+  ];
+  for (const [what, call, values] of filed) {
+    it(`still files the rotation task for ${what}`, async () => {
+      const kit = new CliHarness(REVIEWED);
+      const line = maskedLine(await redact(kit, call), ...values);
+      assert.match(line, /bravo rotates it in T1\./);
+      assert.equal(createdIn(kit.files.get(EVENTS_PATH)).length, 1);
+      const lines = incidentsIn(kit.files.get(INCIDENTS));
+      assert.equal(lines.filter((incident) => isRecord(incident) && incident['fixture'] === true).length, 0);
+    });
+  }
+
+  it('files the rotation task for a marked value a spec file showed when secretGuard.fixtureSkip is off', async () => {
+    const kit = new CliHarness({ ...REVIEWED, secretGuard: { fixtureSkip: false } });
+    const line = maskedLine(await redact(kit, readOf(SPEC, assigned(FAKE))), FAKE);
+    assert.equal(line, leakLine('bravo rotates it in T1.', ASSIGNED));
+    assert.equal(createdIn(kit.files.get(EVENTS_PATH)).length, 1);
+    assert.equal(incidentsIn(kit.files.get(INCIDENTS)).filter((incident) => isRecord(incident) && incident['fixture'] === true).length, 0);
+  });
+
+  it('files a new task for a real hit of the kind the same day after a fixture line', async () => {
+    const kit = new CliHarness(REVIEWED);
+    assert.equal(maskedLine(await redact(kit, readOf(SPEC, assigned(FAKE))), FAKE), fixtureNote);
+    const real = maskedLine(await redact(kit, readOf(join(APP, 'src', 'login.ts'), assigned(REAL))), REAL);
+    assert.equal(real, leakLine('bravo rotates it in T1.', ASSIGNED));
+    assert.deepEqual(createdIn(kit.files.get(EVENTS_PATH)).map(([id]) => id), ['T1']);
+    assert.deepEqual(
+      incidentsIn(kit.files.get(INCIDENTS)).map((incident) => (isRecord(incident) ? [incident['fixture'], incident['task']] : [])),
+      [
+        [true, undefined],
+        [undefined, 'T1'],
+      ],
+    );
   });
 });
 

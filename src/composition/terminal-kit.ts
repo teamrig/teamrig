@@ -1,25 +1,12 @@
-import { join } from 'node:path';
 import { protocolTerminal } from '../adapters/terminals/protocol/client.ts';
 import { kitLeaks, kitWorld, type KitLeak } from '../adapters/terminals/protocol/kit.ts';
-import { pinnedTransport, PROTOCOL_OUTPUT_CAP_BYTES, PROTOCOL_TIME_LIMIT_MS, type PinnedRunPorts, type ProgramPin } from '../adapters/terminals/protocol/spawn.ts';
-import { privateStage } from '../adapters/terminals/protocol/stage.ts';
+import { pinnedTransport, type PinnedRunPorts, type ProgramPin } from '../adapters/terminals/protocol/spawn.ts';
 import { bind, runCases, TERMINAL_CONTRACT, type BoundCase, type CaseResult } from '../conformance/index.ts';
-import { nodeProgramRunner } from '../core/program-runner.ts';
 import type { Env, Os } from '../plugin-api/index.ts';
+import type { TerminalPrograms } from './terminal-programs.ts';
 
 export type { KitLeak } from '../adapters/terminals/protocol/kit.ts';
 export type { ProgramPin } from '../adapters/terminals/protocol/spawn.ts';
-
-/** How the kit stages and runs a pinned terminal program: the real ones wired by the CLI, a spec's fakes. */
-export type TerminalPrograms = Pick<PinnedRunPorts, 'stage' | 'run'>;
-
-/** The real ones: copies staged under `<kitHome>/terminal-programs`, each run held to the protocol's time and output limits. */
-export function nodeTerminalPrograms(kitHome: string, pid: number): TerminalPrograms {
-  return {
-    stage: privateStage(join(kitHome, 'terminal-programs'), String(pid)),
-    run: nodeProgramRunner(PROTOCOL_TIME_LIMIT_MS, PROTOCOL_OUTPUT_CAP_BYTES),
-  };
-}
 
 export interface TerminalKitRun {
   readonly pin: ProgramPin;

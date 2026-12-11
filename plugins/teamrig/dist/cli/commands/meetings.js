@@ -24,7 +24,7 @@ import { callerOf, instantOf, listOf, taskIdOf } from "../inputs.js";
 import { findTeam, openKit, requireConfig, rosterOf, sessionIdOf, teamZone } from "../kit.js";
 import { liveRunOf } from "../live-run.js";
 import { EXIT, RefusedError } from "../runtime.js";
-import { inboxDepsOf } from "./inbox.js";
+import { inboxDepsOf } from "../inbox-deps.js";
 import { focusLine, openSession } from "./open.js";
 import { ownRegister } from "./register.js";
 import { sessionProjectOf } from "./setup.js";

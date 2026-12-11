@@ -12,7 +12,7 @@ import { callerOf } from "../inputs.js";
 import { checkedNextConfig, configFileJson, configLockOf, openTeamKit, requireConfig, rosterOf, sessionIdOf } from "../kit.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { teamRegister } from "../team-register.js";
-import { inboxDepsOf } from "./inbox.js";
+import { inboxDepsOf } from "../inbox-deps.js";
 /**
  * `retire`: a lead over a session takes it off the team once the team no longer needs it: the lead, or a
  * sub-lead the session is under, who hands its tasks only within its group (T509); a session never retires

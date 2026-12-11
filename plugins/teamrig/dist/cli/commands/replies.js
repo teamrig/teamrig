@@ -11,7 +11,7 @@ import { callerOf } from "../inputs.js";
 import { openTeamKit, requireConfig, rosterOf, sessionIdOf, teamZone } from "../kit.js";
 import { readReplies } from "../replies-state.js";
 import { EXIT, RefusedError } from "../runtime.js";
-import { inboxDepsOf } from "./inbox.js";
+import { inboxDepsOf } from "../inbox-deps.js";
 /**
  * `replies [--all]`: the replies the caller owes on the team's trackers, apart from its task list, by when each falls
  * due; `--all` every session's (the lead's view). Reads the replies file the sync keeps; writes nothing.

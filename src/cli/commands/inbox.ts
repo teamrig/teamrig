@@ -6,26 +6,24 @@ import { errorMessage } from '../../core/guards.ts';
 import { KIT_NAME, type TeamPaths } from '../../core/home.ts';
 import { isHostSessionId } from '../../core/host-session.ts';
 import { NAME_RULE } from '../../core/ids.ts';
-import { PlainLogFile } from '../../core/log-file.ts';
 import { SecretScanner } from '../../core/secrets.ts';
 import { priorityText } from '../../register/model.ts';
 import type { TimeZone } from '../../core/zone.ts';
 import { groupIds, parseTo, taskGroupOf, treeLeadsOf, type ToItem } from '../../inbox/groups.ts';
-import { formatRead, formatStatus, inboxLineOf, inboxStatus, lineOnClock, postLines, readInbox, type InboxDeps } from '../../inbox/inbox.ts';
+import { formatRead, formatStatus, inboxLineOf, inboxStatus, lineOnClock, postLines, readInbox } from '../../inbox/inbox.ts';
 import { lineHash } from '../../inbox/line-hash.ts';
 import { boundElsewhereOf, RECEIVER_TABS, tabsOf, type InboxMark } from '../../inbox/marks.ts';
 import { reachOf } from '../../inbox/reach.ts';
 import { asksNothing } from '../../inbox/asks-nothing.ts';
 import { actorsOf, blockerNamedIn } from '../../inbox/blocker-named.ts';
 import { routeReminderOf } from '../../inbox/route.ts';
-import { InboxDir, JsonlMarkLog } from '../../inbox/store.ts';
 import { WAKE_AT_ONCE, WAKE_NOW, wakeByOf, wakeRefusal, wakesLine, type ReceiverWake, type WakeSender, type WakeTarget, type WakeWhen } from '../../inbox/wake-now.ts';
 import { WakeAsks } from '../../wake/asks.ts';
 import { wakeCost } from '../../wake/decide.ts';
 import { refuseUnlessPerson, runBy, untoldRefusal } from '../agent-run.ts';
 import { noPositionals, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { closedByTeamrig, closedTimedWakeLine, closedWakeLine, wakeClosedSession } from '../closed-wake.ts';
-import { agedLogOf } from '../aged-logs.ts';
+import { inboxDepsOf } from '../inbox-deps.ts';
 import { wakeHostedSessions } from '../hosted-wake.ts';
 import { identityOf, sessionTranscriptsIfKnown } from '../host.ts';
 import { callerOf, instantOf, sessionRef } from '../inputs.ts';
@@ -35,14 +33,6 @@ import { readMeasuredTurns, readTodayWPerPct } from '../stored-week.ts';
 import { TreeTasks, type TreeRegister } from '../tree-tasks.ts';
 import { loadTree, type KitTree, type TreeTeam } from '../tree.ts';
 import { verifyNoteOf } from './verify-queue.ts';
-
-export function inboxDepsOf(runtime: CliRuntime, paths: TeamPaths): InboxDeps {
-  return {
-    inboxes: new InboxDir(runtime.files, paths.inbox),
-    marks: new JsonlMarkLog(new PlainLogFile(runtime.files, paths.inboxMarks)),
-    shown: new JsonlMarkLog(agedLogOf(runtime, paths, 'inbox-shown')),
-  };
-}
 
 /** The host's session running the command, as its host tells it, so the reminder hook can follow it; null outside one. */
 function hostSessionOf(runtime: CliRuntime): string | null {

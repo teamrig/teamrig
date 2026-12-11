@@ -70,8 +70,8 @@ describe('callShownOf', () => {
 
   it('shows the path a read or a search takes, else the search glob', () => {
     assert.equal(callShownOf({ kind: 'read', name: 'Read', input: {}, path: '/x/.env' }), '/x/.env');
-    assert.equal(callShownOf({ kind: 'search', name: 'Grep', input: {}, path: '/x', glob: '*.ts', showsContent: true }), '/x');
-    assert.equal(callShownOf({ kind: 'search', name: 'Glob', input: {}, path: undefined, glob: '**/.env', showsContent: false }), '**/.env');
+    assert.equal(callShownOf({ kind: 'search', name: 'Grep', input: {}, path: '/x', glob: '*.ts', showsContent: true, linesNamePaths: true }), '/x');
+    assert.equal(callShownOf({ kind: 'search', name: 'Glob', input: {}, path: undefined, glob: '**/.env', showsContent: false, linesNamePaths: false }), '**/.env');
   });
 
   it('shows every file an edit names', () => {

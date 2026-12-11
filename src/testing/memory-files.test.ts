@@ -10,6 +10,16 @@ describe('MemoryFiles reads', () => {
   });
 });
 
+describe('MemoryFiles realPath', () => {
+  it('resolves a drive, root or relative path held on the disk to itself, through a link to its target', async () => {
+    const files = new MemoryFiles({ 'C:/work/app/a.spec.ts': 'x', '/work/app/b.ts': 'y', 'work/c.ts': 'z' });
+    files.link('C:/work/app/test/real.ts', 'C:/work/app/a.spec.ts');
+    const paths = ['C:\\work\\app\\a.spec.ts', '/work/app/b.ts', 'work/c.ts', 'C:/work/app/test/real.ts', 'C:/work/app/none.ts'];
+    const resolved = await Promise.all(paths.map((path) => files.realPath(path)));
+    assert.deepEqual(resolved, ['C:/work/app/a.spec.ts', '/work/app/b.ts', 'work/c.ts', 'C:/work/app/a.spec.ts', undefined]);
+  });
+});
+
 describe('MemoryFiles folders', () => {
   it('lists a made folder before any file is in it, and probes it as a folder', async () => {
     const files = new MemoryFiles();

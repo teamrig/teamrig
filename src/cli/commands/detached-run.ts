@@ -14,7 +14,7 @@ import { childEnvOf } from '../host.ts';
 import type { Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { postUrgentLine } from '../urgent-line.ts';
-import { inboxDepsOf } from './inbox.ts';
+import { inboxDepsOf } from '../inbox-deps.ts';
 import { parkStep } from './queue-dispatch.ts';
 
 /** Who hears of a step besides its shell: a detached run's session, which no shell waits for; nobody otherwise. */

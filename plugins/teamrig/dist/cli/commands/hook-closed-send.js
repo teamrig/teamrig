@@ -5,7 +5,7 @@ import { closedOf, SessionLog } from "../../sessions/log.js";
 import { SessionRecordStore } from "../../sessions/record.js";
 import { teamZone } from "../kit.js";
 import { postUrgentLine } from "../urgent-line.js";
-import { inboxDepsOf } from "./inbox.js";
+import { inboxDepsOf } from "../inbox-deps.js";
 /**
  * The closed-send hold for a message a call sends (T1100), as the hook's reply; undefined lets the message go. A message
  * to a session teamrig closed reaches no tab, so while the idle pass reopens sessions (`open.idle.mode` on) the hook

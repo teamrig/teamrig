@@ -26,6 +26,14 @@ const repliesCommands = () => import("./commands/replies.js");
 const configCommands = () => import("./commands/config.js");
 const stepsCommands = () => import("./commands/steps.js");
 const hookCommands = () => import("./commands/hook.js");
+const pushGuardCommand = () => import("./commands/hook-push-guard.js");
+const packageGuardCommand = () => import("./commands/hook-package-guard.js");
+const secretGuardCommand = () => import("./commands/hook-secret-guard.js");
+const dbWriteGuardCommand = () => import("./commands/hook-db-write-guard.js");
+const execGuardCommand = () => import("./commands/hook-exec-guard.js");
+const passRecordGuardCommand = () => import("./commands/hook-pass-record-guard.js");
+const installGuardCommand = () => import("./commands/hook-install-guard.js");
+const serviceRoleGuardCommand = () => import("./commands/hook-service-role-guard.js");
 const loopNudgeCommand = () => import("./commands/hook-loop-nudge.js");
 const secretRedactCommand = () => import("./commands/hook-secret-redact.js");
 const refreshWakeCommand = () => import("./commands/hook-refresh-wake.js");
@@ -238,7 +246,7 @@ const COMMANDS = {
     'owner later': { effect: 'write', flags: ['until'], load: async () => (await ownerCommands()).ownerLater },
     'owner wake': { effect: 'write', flags: ['terminal', 'project'], load: async () => (await ownerWakeCommands()).ownerWake },
     'owner enrol': { effect: 'write', flags: ['adapter', 'key'], switches: ['yes'], load: async () => (await ownerEnrolCommands()).ownerEnrol },
-    launch: { effect: 'internal', flags: ['team', 'project', 'home', 'encoded-prompt', 'resume', 'effort', 'ended', 'started-at'], switches: ['no-prompt', 'step'], load: async () => (await openCommands()).launch },
+    launch: { effect: 'internal', startsSession: true, flags: ['team', 'project', 'home', 'encoded-prompt', 'resume', 'effort', 'ended', 'started-at'], switches: ['no-prompt', 'step'], load: async () => (await openCommands()).launch },
     restore: { effect: 'read', flags: [], load: async () => (await restoreCommands()).restorePreview },
     'restore run': { effect: 'write', flags: ['since', 'terminal', 'home'], switches: ['tab'], load: async () => (await restoreCommands()).restoreRun },
     'restore check': { effect: 'write', flags: ['terminal', 'home'], load: async () => (await restoreCommands()).restoreCheck },
@@ -256,7 +264,7 @@ const COMMANDS = {
     'kit sweep': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await kitSweepCommands()).kitSweep },
     restart: { effect: 'internal', flags: ['team', 'at', 'project'], load: async () => (await restartCommands()).restart },
     'idle-close': { effect: 'internal', flags: ['team', 'project'], load: async () => (await idleActCommands()).idleClose },
-    'idle-open': { effect: 'internal', flags: ['team', 'project'], load: async () => (await idleActCommands()).idleOpen },
+    'idle-open': { effect: 'internal', startsSession: true, flags: ['team', 'project'], load: async () => (await idleActCommands()).idleOpen },
     who: { effect: 'read', flags: [], load: async () => (await teamCommands()).who },
     read: { effect: 'read', flags: ['session', 'team', 'owner', 'since', 'conversation', 'unless', 'interface', 'task', 'range', 'max-bytes', 'after', 'finished-within'], switches: ['json'], load: async () => (await readCommand()).read },
     // A follower a program starts and reads until one of the two ends: `/teamrig` would wait on it for good, so it is no `read`.
@@ -395,14 +403,14 @@ const COMMANDS = {
     'deploy-status': { effect: 'read', flags: [], load: async () => (await deployStatusCommand()).deployStatus },
     'hook guards': { effect: 'internal', flags: [], load: async () => (await guardSetCommand()).guardSet({ table: COMMAND_TABLE, run: runCli }) },
     'hook after': { effect: 'internal', flags: [], load: async () => (await afterSetCommand()).hookAfter },
-    'hook push-guard': { effect: 'internal', flags: [], load: async () => (await hookCommands()).pushGuard },
-    'hook package-guard': { effect: 'internal', flags: [], load: async () => (await hookCommands()).packageGuard },
-    'hook secret-guard': { effect: 'internal', flags: [], load: async () => (await hookCommands()).secretGuard },
-    'hook db-write-guard': { effect: 'internal', flags: [], load: async () => (await hookCommands()).dbWriteGuard },
-    'hook exec-guard': { effect: 'internal', flags: [], load: async () => (await hookCommands()).execGuard },
-    'hook pass-record-guard': { effect: 'internal', flags: [], load: async () => (await hookCommands()).passRecordGuard },
-    'hook install-guard': { effect: 'internal', flags: [], load: async () => (await hookCommands()).installGuard },
-    'hook service-role-guard': { effect: 'internal', flags: [], load: async () => (await hookCommands()).serviceRoleGuard },
+    'hook push-guard': { effect: 'internal', flags: [], load: async () => (await pushGuardCommand()).pushGuard },
+    'hook package-guard': { effect: 'internal', flags: [], load: async () => (await packageGuardCommand()).packageGuard },
+    'hook secret-guard': { effect: 'internal', flags: [], load: async () => (await secretGuardCommand()).secretGuard },
+    'hook db-write-guard': { effect: 'internal', flags: [], load: async () => (await dbWriteGuardCommand()).dbWriteGuard },
+    'hook exec-guard': { effect: 'internal', flags: [], load: async () => (await execGuardCommand()).execGuard },
+    'hook pass-record-guard': { effect: 'internal', flags: [], load: async () => (await passRecordGuardCommand()).passRecordGuard },
+    'hook install-guard': { effect: 'internal', flags: [], load: async () => (await installGuardCommand()).installGuard },
+    'hook service-role-guard': { effect: 'internal', flags: [], load: async () => (await serviceRoleGuardCommand()).serviceRoleGuard },
     'hook cold-send': { effect: 'internal', flags: [], load: async () => (await hookCommands()).coldSend },
     'hook failed-send': { effect: 'internal', flags: [], load: async () => (await hookCommands()).failedSend },
     'hook missing-cli': { effect: 'internal', flags: [], load: async () => (await missingCliCommand()).missingCli },
@@ -502,8 +510,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   team moved <team> --to <machine> [--yes]
       the lead's dry run of freezing its team, or one below it with no team below, once it was
       imported on another machine: every write of the team here is then refused, naming the
-      machine, while its files stay for a rollback; exit 2 on a refusal; --yes, the owner's alone,
-      writes team.moved into its config
+      machine, and no launch, idle reopen, logon restore or issue watch starts its sessions or
+      imports for it (close still runs), while its files stay for a rollback; exit 2 on a refusal;
+      --yes, the owner's alone, writes team.moved into its config
   team unmove <team> [--yes]
       the lead's dry run of thawing a team marked moved, so it takes writes here again; exit 2 on
       a refusal; --yes, the owner's alone, drops team.moved from its config
@@ -1400,8 +1409,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       pass it) and --task (default the first task id in --what, else for a ship tool's step the task its worktree's branch
       names); once the shell that started it ends, it kills a running step (exit 129); a
       waiting one goes on as a detached run that keeps its place in line while the tab's AI CLI runs (not a git hook's
-      step), its session told, else stops; REFUSED from delivery.schedule.queueCutoffUtc to midnight UTC and once its line has not
-      moved for delivery.queue.waitMinutes; exit 0 when the command passed, 1 when it failed or was killed. The
+      step), its session told, else stops; REFUSED from delivery.schedule.queueCutoffUtc to midnight UTC (a step already in
+      line then is held in its place until midnight) and once its line has not moved for delivery.queue.waitMinutes;
+      exit 0 when the command passed, 1 when it failed or was killed. The
       command after -- is read as test reads it: one quoted word runs as a shell line, several as one command
       with each word passed as is. Its processes get $TEAMRIG_HOST_LOCK: a queued step started under a live lock (a git hook's checks
       under queue, merge or deploy) runs at once under it. No --session: $TEAMRIG_SESSION, the
@@ -1717,6 +1727,10 @@ export async function runCli(given, runtime) {
         // run without --yes (a team export's line naming its --out folder would stop the next export as a loose path).
         const preview = isSettingsWriter(args.command) && !args.switches.has(WRITE_SWITCH);
         if (spec.effect !== 'write' || args.switches.has('dry-run') || preview) {
+            if (spec.startsSession === true) {
+                // A session a frozen team's launch would start works that team here, beside its moved copy (T6844).
+                await (await import("./moved-guard.js")).refuseMovedTeam(args, hosted);
+            }
             return await execute(hosted);
         }
         // Every write is an act the team's log keeps, its refusals too (T4813); loaded only for a write, so a hook or a

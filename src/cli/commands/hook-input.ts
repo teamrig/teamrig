@@ -8,13 +8,13 @@ import { ENV } from '../../core/home.ts';
 import { resolveTeam, type TeamResolution } from '../../core/team.ts';
 import { OwnPaths, tasksSearched, TeamFolders, type LeadPaths, type SubTeamPlace } from '../../hooks/lead-boundary.ts';
 import { indexMarks } from '../../inbox/marks.ts';
+import { inboxMarkLogOf } from '../../inbox/store.ts';
 import type { HookEvent } from '../../ports/host/index.ts';
 import { JsonlEventLog } from '../../register/store.ts';
 import { hooksOf, identityOf, pathsIfKnown } from '../host.ts';
 import { openKit, rosterOf, teamFolders, type Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
 import type { KitTree } from '../tree.ts';
-import { inboxDepsOf } from './inbox.ts';
 
 /** A hook's stdin as JSON; undefined when it is not JSON, which every hook treats as nothing to do. */
 export function parseJson(text: string): unknown {
@@ -94,7 +94,7 @@ export async function markedSessionOf(runtime: CliRuntime, kit: Kit, roster: Ros
   if (hostSession === null) {
     return undefined;
   }
-  const { marks } = await inboxDepsOf(runtime, kit.paths).marks.read();
+  const { marks } = await inboxMarkLogOf(runtime.files, kit.paths.inboxMarks).read();
   const area = indexMarks(marks).areaBySession.get(hostSession);
   return area !== undefined && roster.ids.includes(area) ? area : undefined;
 }

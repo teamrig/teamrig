@@ -29,7 +29,7 @@ import type { RestExemption } from '../wake/exempt.ts';
 import { waitedOnByOthers } from '../register/waited-on.ts';
 import { startsNow, type StartGate } from '../wake/start-gate.ts';
 import { queuedTasksOf } from '../wake/rush-poke.ts';
-import { inboxDepsOf } from './commands/inbox.ts';
+import { inboxDepsOf } from './inbox-deps.ts';
 import { readStartGate } from './start-gate.ts';
 import { readIdlePassState } from './idle-pass-check.ts';
 import type { WokenMark } from './idle-pass-log.ts';

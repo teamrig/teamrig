@@ -26,7 +26,7 @@ import { pageCheckOf } from "../login-page.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { readTeamRules } from "../team-rules.js";
 import { loadTree } from "../tree.js";
-import { inboxDepsOf } from "./inbox.js";
+import { inboxDepsOf } from "../inbox-deps.js";
 /**
  * What the context findings weigh (`ContextInput`): the instruction files, memory index and skill listing of `project`
  * against `budgets`, read from the places the run's host names, and the lists of the project's newest session, its

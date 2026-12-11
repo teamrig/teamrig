@@ -70,6 +70,7 @@ function facts(overrides: Partial<JudgeFacts> = {}): JudgeFacts {
     placeOf: placeByEntry(testSessionPlace()),
     unread: new Map(),
     closedByTeamrig: new Set(),
+    movedTo: new Map(),
     ...overrides,
   };
 }
@@ -137,6 +138,15 @@ describe('judgeEntry', () => {
     assert.equal(judgeEntry(ended, facts()).verdict, 'closed', 'a tab the person closed is offered as before');
     assert.deepEqual(judgeEntry(entry(), facts()), { verdict: 'restore', reason: 'killed without exiting' }, 'a crash restores as before');
     assert.equal(judgeEntry(entry(), facts({ closedByTeamrig, running: new Set([SESSION]) })).verdict, 'keep', 'reopened and running');
+  });
+
+  it('discards a session of a team that moved to another machine, killed or closed (T6844)', () => {
+    const movedTo = new Map([[SESSION, 'new-box']]);
+    const moved = { verdict: 'discard', reason: 'its team moved to new-box' };
+    assert.deepEqual(judgeEntry(entry(), facts({ movedTo })), moved, 'killed without exiting');
+    const ended = entry({ endedAt: SHUTDOWN - 1_800_000, updatedAt: SHUTDOWN - 1_800_000, endReason: 'other' });
+    assert.deepEqual(judgeEntry(ended, facts({ movedTo })), moved, 'closed outside a shutdown');
+    assert.deepEqual(judgeEntry(entry(), facts()), { verdict: 'restore', reason: 'killed without exiting' }, 'a team that has not moved');
   });
 
   it('discards an end the person chose', () => {

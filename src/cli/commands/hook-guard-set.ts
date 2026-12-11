@@ -3,15 +3,13 @@ import { combinedGuardReply, type GuardAnswer } from '../../hooks/guard-set.ts';
 import { refusalOf, type HookEvent, type HookReply } from '../../ports/host/index.ts';
 import type { ParsedArgs } from '../args.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
-import { guardLoadOf, type GuardLoad } from './hook-guard-load.ts';
+import { guardLoadOf } from './hook-guard-load.ts';
+import type { GuardReplyOf } from './hook-guard-command.ts';
 import { membersNamed } from './hook-set-names.ts';
-import { dbWriteGuardReplyOf, execGuardReplyOf, installGuardReplyOf, packageGuardReplyOf, passRecordGuardReplyOf, pushGuardReplyOf, secretGuardReplyOf, serviceRoleGuardReplyOf } from './hook-guard-outputs.ts';
 import { readHookInput } from './hook-input.ts';
 import { writeReply } from '../hook-reply.ts';
-import { pickerGuardReplyOf } from './hook-picker-guard.ts';
-import { readonlyAllowReplyOf } from './hook-readonly-allow.ts';
-import { routeAllowReplyOf, type RouteAllowDeps } from './hook-route-allow.ts';
-import { sandboxBootstrapReplyOf, sandboxWriterReplyOf, type SandboxWriterDeps } from './hook-sandbox-writer.ts';
+import type { RouteAllowDeps } from './hook-route-allow.ts';
+import type { SandboxWriterDeps } from './hook-sandbox-writer.ts';
 
 /**
  * `hook guards <name> ...` (T5553, T5821): the PreToolUse hooks a host runs on one tool call, in one process and one CLI
@@ -19,10 +17,12 @@ import { sandboxBootstrapReplyOf, sandboxWriterReplyOf, type SandboxWriterDeps }
  * and the same config load, run side by side, and answer as one reply, combined as the host combines separate hooks
  * (hooks/guard-set.ts), so any refusal beats any allow. A guard that throws refuses the call, naming it; a member that
  * only ever allows, or that prints nothing on an error when it runs alone, gives no answer when it throws, as alone.
+ * Each member imports its own module only when the set runs it (T6807), so a set loads the code of the members it
+ * names and no other; a module that fails to load is that member's throw.
  */
 
 /** One member's reply to the call, built as its own `hook <name>` builds it. */
-type MemberReplyOf = (runtime: CliRuntime, guard: GuardLoad, event: HookEvent) => Promise<HookReply | undefined> | HookReply | undefined;
+type MemberReplyOf = GuardReplyOf;
 
 /**
  * What a member's throw means: `refuse` for a guard, which must not let a call through when it cannot answer; `pass`
@@ -61,24 +61,27 @@ const passMember = (reply: MemberReplyOf): SetMember => ({ reply, onThrow: 'pass
  */
 export function setMembersOf(deps: GuardSetDeps): ReadonlyMap<string, SetMember> {
   return new Map<string, SetMember>([
-    ['push-guard', guardMember(pushGuardReplyOf)],
-    ['package-guard', guardMember(packageGuardReplyOf)],
-    ['secret-guard', guardMember(secretGuardReplyOf)],
-    ['db-write-guard', guardMember(dbWriteGuardReplyOf)],
-    ['exec-guard', guardMember(execGuardReplyOf)],
-    ['pass-record-guard', guardMember((runtime, guard, event) => passRecordGuardReplyOf(runtime, event, () => Promise.resolve(guard)))],
-    ['install-guard', guardMember((runtime, _guard, event) => installGuardReplyOf(runtime, event))],
-    ['service-role-guard', guardMember(serviceRoleGuardReplyOf)],
-    ['picker-guard', passMember((runtime, _guard, event) => pickerGuardReplyOf(runtime, event))],
-    ['readonly-allow', passMember((runtime, _guard, event) => readonlyAllowReplyOf(runtime, event))],
-    ['route-allow', passMember((runtime, _guard, event) => routeAllowReplyOf(runtime, event, deps))],
+    ['push-guard', guardMember(async (...call) => (await import('./hook-push-guard.ts')).pushGuardReplyOf(...call))],
+    ['package-guard', guardMember(async (...call) => (await import('./hook-package-guard.ts')).packageGuardReplyOf(...call))],
+    ['secret-guard', guardMember(async (...call) => (await import('./hook-secret-guard.ts')).secretGuardReplyOf(...call))],
+    ['db-write-guard', guardMember(async (...call) => (await import('./hook-db-write-guard.ts')).dbWriteGuardReplyOf(...call))],
+    ['exec-guard', guardMember(async (...call) => (await import('./hook-exec-guard.ts')).execGuardReplyOf(...call))],
+    [
+      'pass-record-guard',
+      guardMember(async (runtime, guard, event) => (await import('./hook-pass-record-guard.ts')).passRecordGuardReplyOf(runtime, event, () => Promise.resolve(guard))),
+    ],
+    ['install-guard', guardMember(async (runtime, _guard, event) => (await import('./hook-install-guard.ts')).installGuardReplyOf(runtime, event))],
+    ['service-role-guard', guardMember(async (...call) => (await import('./hook-service-role-guard.ts')).serviceRoleGuardReplyOf(...call))],
+    ['picker-guard', passMember(async (runtime, _guard, event) => (await import('./hook-picker-guard.ts')).pickerGuardReplyOf(runtime, event))],
+    ['readonly-allow', passMember(async (runtime, _guard, event) => (await import('./hook-readonly-allow.ts')).readonlyAllowReplyOf(runtime, event))],
+    ['route-allow', passMember(async (runtime, _guard, event) => (await import('./hook-route-allow.ts')).routeAllowReplyOf(runtime, event, deps))],
     [
       'sandbox-writer',
       {
-        reply: (runtime, guard, event) => sandboxWriterReplyOf(runtime, guard, event, deps),
+        reply: async (runtime, guard, event) => (await import('./hook-sandbox-writer.ts')).sandboxWriterReplyOf(runtime, guard, event, deps),
         onThrow: 'refuse',
         stage: 'after',
-        outside: (runtime, event) => sandboxBootstrapReplyOf(runtime, event, deps),
+        outside: async (runtime, event) => (await import('./hook-sandbox-writer.ts')).sandboxBootstrapReplyOf(runtime, event, deps),
       },
     ],
   ]);

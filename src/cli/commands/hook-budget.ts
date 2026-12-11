@@ -33,7 +33,7 @@ import { teamZone, type Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { peerStatesOf } from '../stored-week.ts';
 import { liftNamesOf } from './budget.ts';
-import { inboxDepsOf } from './inbox.ts';
+import { inboxDepsOf } from '../inbox-deps.ts';
 
 /**
  * The budget's part of the hooks: a session's use today against its daily budget and the team's pace,

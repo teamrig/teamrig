@@ -3116,7 +3116,10 @@ DETACH   left behind: team acme's T88 waits on T97
 Prints what freezing a team of your tree here would do, once the team was imported on another machine; it writes
 nothing yet. The team is yours or one below it, and it has no team below it: mark each team below first, so no team
 below a frozen one still works. Once marked, every write of the team on this machine is refused, naming the machine it
-moved to, while its files stay here for a rollback. Marking a team marked before names the mark it replaces.
+moved to, while its files stay here for a rollback. Nothing here starts its sessions or works for it either: `launch`
+and the idle pass's reopen are refused, the logon restore drops its sessions with "its team moved to <machine>", and
+its issue watch does not start, a running one stopping at its next round; `close` still runs, to shut its tabs.
+Marking a team marked before names the mark it replaces.
 
 It is refused, exit 2, when the caller is not the lead, for a team that is neither the caller's nor below it, and for a
 team with teams below it; a missing or malformed `--to` is a usage error. The write is the owner's step: `--yes` is
@@ -5829,7 +5832,7 @@ session start does: the `teamrig` and `teamrig.cmd` launchers in that `bin` fold
 (on Windows the user `Path` value, elsewhere a block in `~/.profile` and the shells' start files), every entry kept;
 only terminals opened after it find `teamrig`. A session start of the teamrig plugin does the same on
 its own; this is that install for a host with no teamrig plugin, and the install script (`install-teamrig.ts`) runs it
-before `teamrig setup hooks`, so you rarely type it. Without `--yes` it shows the copy and the PATH steps and writes
+before `teamrig setup hosts` or `teamrig setup hooks`, so you rarely type it. Without `--yes` it shows the copy and the PATH steps and writes
 nothing. It moves the
 code every host's guards run, so only the person writes it: `--yes` is refused where an agent runs it. Like `kit use`,
 it waits up to 30 s while a session start copies a release and is `REFUSED` past that.
@@ -7074,7 +7077,8 @@ to make, so it is refused where an agent runs it; the preview stays open.
 On a host with no teamrig plugin, the person installs teamrig with the one file `install-teamrig.ts` from the release
 branch (`node install-teamrig.ts --host <name> --yes`, README "An AI CLI with no teamrig plugin"): it clones the
 release into `~/.teamrig/install/teamrig`, runs its `teamrig kit install` (the kit home a host's lines run from) and then
-this command from there for each `--host`. A host whose lines run the kit launcher previews them before the kit home
+this command from there for each `--host`; with no `--host` it runs `teamrig setup hosts` instead, for every AI CLI
+found on PATH. With `--channel preview` it first moves the kit on through `teamrig kit update --channel preview`. A host whose lines run the kit launcher previews them before the kit home
 holds teamrig, with a `NOTE` naming why `--yes` would be refused; `--yes` is refused until it does.
 
 Flags:
@@ -7724,7 +7728,10 @@ run leaves a `refusal` record instead: when it began to wait and ended, how (`ou
 programs holding memory), its waits by cause, the last thing it waited on (`lastWait`), and the host's free memory at
 both ends (`queueFreeMb`, `endFreeMb`); a detached step a teamrig guard refuses before it waits leaves one too, with
 no `lastWait`. Exit 0 when the command passed, 1 when it failed or was killed. REFUSED (exit 2) from
-`delivery.schedule.queueCutoffUtc` to midnight UTC, also when the wait for the lock ran past it, and when the lock
+`delivery.schedule.queueCutoffUtc` to midnight UTC for a new step; one already waiting in line then (a detached run
+too) is held in its place until midnight UTC (`waiting for the host lock: the queue cutoff 00:30-02:00 IST, held in
+its place until 02:00 IST`, its wait cause `cutoff`) and takes its turn after, its wait not running out meanwhile.
+REFUSED too when the lock
 (or, for a small step, the memory it needs) is still held after the wait. It is REFUSED too while a
 [pipeline freeze](#teamrig-pipeline-freeze) holds its `--kind`, looked at before `--detach` returns, before the lock
 and once more after the wait (`REFUSED the pipeline is frozen until 2030-01-08 14:00 IST by po (PC down; F2); ...

@@ -70,6 +70,17 @@ describe('similarIssues', () => {
     assert.deepEqual(scores, [...scores].sort((a, b) => b - a));
   });
 
+  it('names an issue two tasks mirror once, at its best score, so it takes one of the `top` places (T6612)', () => {
+    const mirrored = [doc(1, 'hook crash on start'), doc(1, 'hook crash'), doc(2, 'hook crash on exit'), doc(3, 'hook crash at commit'), doc(4, 'unrelated words')];
+    const matches = similarIssues(doc(9, 'hook crash'), mirrored, 0.1);
+    assert.deepEqual(
+      matches.map((match) => match.ref),
+      ['gh:acme/kit#1', 'gh:acme/kit#2', 'gh:acme/kit#3'],
+    );
+    const [first] = matches;
+    assert.equal(first?.title, 'hook crash');
+  });
+
   it('breaks an equal score by ref, whatever the corpus order', () => {
     const tied = [doc(3, 'hook crash'), doc(1, 'hook crash'), doc(2, 'hook crash')];
     assert.deepEqual(

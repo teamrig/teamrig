@@ -5,7 +5,7 @@ import { onePositional, UsageError } from "../args.js";
 import { callerOf, listOf } from "../inputs.js";
 import { checkedNextConfig, configFileJson, configLockOf, openTeamKit, requireConfig, rosterOf, sessionIdOf } from "../kit.js";
 import { EXIT, RefusedError } from "../runtime.js";
-import { inboxDepsOf } from "./inbox.js";
+import { inboxDepsOf } from "../inbox-deps.js";
 /**
  * `promote` and `demote` (T781): a leader (the lead, or a sub-lead) makes one of the sessions it leads directly the
  * sub-lead of others it leads directly, or takes a sub-lead's group back. A sub-lead answers its members' decision and

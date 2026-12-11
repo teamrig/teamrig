@@ -46,6 +46,10 @@ export function judgeEntry(entry, facts) {
     if (place === 'background') {
         return { verdict: 'discard', reason: 'background session' };
     }
+    const movedTo = facts.movedTo.get(session);
+    if (movedTo !== undefined) {
+        return { verdict: 'discard', reason: `its team moved to ${movedTo}` };
+    }
     if (entry.restoredAt !== undefined && entry.restoredAt >= entry.updatedAt && facts.now - entry.restoredAt < RESTORE_IN_FLIGHT_MS) {
         return { verdict: 'keep', reason: 'reopened, not started yet' };
     }

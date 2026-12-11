@@ -1,4 +1,4 @@
-import type { EffortLevel, TerminalChoice } from '../config/types.ts';
+import type { EffortLevel, TeamMoved, TerminalChoice } from '../config/types.ts';
 import type { RestoreEntry } from './entry.ts';
 
 /** A team as the restore sees it: its sessions and names, its lead, its terminal and who last read each inbox. */
@@ -24,6 +24,11 @@ export interface RestoreTeam {
    * session-log record is a close (src/sessions/log.ts `closedOf`). The restore leaves their tabs closed (#767).
    */
   readonly closed: ReadonlySet<string>;
+  /**
+   * Set once the team moved to another machine (`team.moved`): its sessions run there now, so the restore reopens none
+   * of them here (T6844). Undefined for a team that has not moved.
+   */
+  readonly moved: TeamMoved | undefined;
 }
 
 /** The team session a Claude Code session ran as. */

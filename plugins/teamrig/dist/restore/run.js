@@ -60,11 +60,27 @@ async function factsOf(deps, entries, since) {
         }
     }
     const closedByTeamrig = new Set(deps.teams.flatMap((team) => [...team.closed]));
+    const movedTo = movedToOf(entries, deps.teams);
     const placeOf = (entry) => {
         const host = deps.hostOf(entry);
         return host.kind === 'read' ? placeByEntry(host.placeOf)(entry) : undefined;
     };
-    return { now, since, shutdown: await deps.shutdowns.lastShutdown(), running, stalled, transcripts, kinds, placeOf, unread, closedByTeamrig };
+    return { now, since, shutdown: await deps.shutdowns.lastShutdown(), running, stalled, transcripts, kinds, placeOf, unread, closedByTeamrig, movedTo };
+}
+/**
+ * Each entry's host session whose team moved to another machine, with where it moved. A moved team stays in the
+ * teams read: dropped, its sessions would read as no team's and be reopened like any tab (T6844).
+ */
+function movedToOf(entries, teams) {
+    const movedTo = new Map();
+    for (const entry of entries) {
+        const teamId = teamSessionOf(entry, teams)?.team;
+        const moved = teams.find((team) => team.team === teamId)?.moved;
+        if (moved !== undefined) {
+            movedTo.set(entry.hostSession, moved.to);
+        }
+    }
+    return movedTo;
 }
 /** Whether the transcript was last written HUNG_AFTER_MS ago or more: a live turn writes it at each step. */
 async function stalledSince(deps, transcript, now) {

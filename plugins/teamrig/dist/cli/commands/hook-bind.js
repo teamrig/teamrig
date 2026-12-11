@@ -9,7 +9,7 @@ import { agedLogOf } from "../aged-logs.js";
 import { hostNameOf, transcriptsIfKept } from "../host.js";
 import { hostSessionAbove } from "../session-process.js";
 import { loadTree } from "../tree.js";
-import { inboxDepsOf } from "./inbox.js";
+import { inboxDepsOf } from "../inbox-deps.js";
 /**
  * Reads the title once for everything a hook does with it; it never throws. On a host that keeps no transcript
  * teamrig can read, only the event's own title counts.

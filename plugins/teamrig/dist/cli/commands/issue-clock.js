@@ -6,7 +6,7 @@ import { postLine } from "../../inbox/inbox.js";
 import { GITHUB_ACTOR } from "../../register/policy.js";
 import { fileLockOf } from "../file-locks.js";
 import { teamZone } from "../kit.js";
-import { inboxDepsOf } from "./inbox.js";
+import { inboxDepsOf } from "../inbox-deps.js";
 import { githubState } from "../github-state.js";
 import { readReplies } from "../replies-state.js";
 import { postUrgentLine } from "../urgent-line.js";

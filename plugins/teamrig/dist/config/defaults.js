@@ -163,7 +163,7 @@ export const DEFAULT_PROMPTS = {
     refusalTriage: 'on',
 };
 /** Refused by default: a secret printed into a session lands in its transcript and every later prompt (T660, 10-19). */
-export const DEFAULT_SECRET_GUARD = { secretReads: 'deny', writes: 'deny', paths: [], envNames: [], commands: [], redact: true };
+export const DEFAULT_SECRET_GUARD = { secretReads: 'deny', writes: 'deny', paths: [], envNames: [], commands: [], redact: true, fixtureSkip: true };
 /**
  * `ask` by default: a hand-run write is sometimes the right step, once the owner has seen its counts or preview, so
  * its refusal names the count or dry run to show the owner first (T661); no teamrig hook asks a person (T3356). The SQL clients are built in; no other program, Node

@@ -1,14 +1,22 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
+  compareReleases,
   folderStamp,
   installTeamrig,
+  kitVersionOf,
   kitHomeOf,
   parseInstallArgs,
   releaseTagOf,
   RELEASE_REPO,
   runInstall,
   runProgram,
+  USAGE,
+  elsewhereText,
+  pinnedVersionOf,
+  tagCommitOf,
+  textOrNone,
   type InstallEnvironment,
   type InstallInput,
   type InstallRun,
@@ -47,6 +55,8 @@ const KIT = '/home/user/.teamrig';
 const CLONE = '/home/user/.teamrig/install/teamrig';
 const CLI = `${CLONE}/plugins/teamrig/dist/cli/main.js`;
 
+const LAUNCHER = `${KIT}/bin/teamrig.mjs`;
+
 const STAMP = '20261125T183005Z';
 const FRESH = `${CLONE}.new-${STAMP}`;
 const ASIDE = `${CLONE}.old-${STAMP}`;
@@ -74,9 +84,15 @@ function input(overrides: Partial<InstallInput> = {}, present: readonly string[]
     rename: fakeRename().rename,
     cwd: '/home/user',
     stamp: STAMP,
+    pinned: undefined,
+    channel: 'stable',
+    attestation: true,
+    readText: () => undefined,
     ...overrides,
   };
 }
+
+const TAG_LISTING: Rule = { when: (call) => call.args[0] === 'ls-remote', give: { code: 0, out: `${SHA}\trefs/tags/v1.2.3` } };
 
 const words = (call: Call): string => [call.command, ...call.args].join(' ');
 
@@ -91,6 +107,7 @@ describe('installTeamrig', () => {
       `/usr/bin/node ${FRESH}/plugins/teamrig/dist/cli/main.js --version`,
       `git -C ${FRESH} rev-parse HEAD`,
       `/usr/bin/node ${CLI} kit install --tag v1.2.3 --commit ${SHA}`,
+      `/usr/bin/node ${CLI} setup hosts`,
     ]);
     assert.ok(report.lines.includes('teamrig 1.2.3'));
     assert.ok(report.lines.includes(`CLONED ${RELEASE_REPO} (release) into ${CLONE}`));
@@ -242,8 +259,170 @@ describe('installTeamrig', () => {
     assert.ok(report.lines.includes('teamrig is installed at D:\\people\\you\\.teamrig\\install\\teamrig\\plugins\\teamrig.'), report.lines.join('\n'));
   });
 
-  it('tells a run with no --host how to connect one', () => {
-    assert.match(installTeamrig(input(), fakeRunner().run).lines.at(-1) ?? '', /run this again with --host <name>/);
+  it('sets up every AI CLI found through setup hosts when no --host is named, writing only with --yes', () => {
+    const hosts = 'INSTALLED one: teamrig plugin\nSKIPPED two: two not found on PATH';
+    const preview = fakeRunner([{ when: (call) => call.args.includes('hosts'), give: { code: 0, out: hosts } }]);
+    const previewed = installTeamrig(input(), preview.run);
+    assert.equal(words(preview.calls.at(-1) ?? { command: '', args: [] }), `/usr/bin/node ${CLI} setup hosts`);
+    assert.ok(previewed.lines.includes(hosts));
+    assert.match(previewed.lines.at(-1) ?? '', /run it again with --yes/);
+    const written = fakeRunner();
+    installTeamrig(input({ write: true }), written.run);
+    assert.equal(words(written.calls.at(-1) ?? { command: '', args: [] }), `/usr/bin/node ${CLI} setup hosts --yes`);
+    assert.equal(written.calls.some((call) => call.args.includes('hooks')), false);
+  });
+
+  it("clones the release a package was cut from by its tag, never the branch head, checking the clone is the tag's commit", () => {
+    const { calls, run } = fakeRunner([TAG_LISTING]);
+    const report = installTeamrig(input({ pinned: '1.2.3' }), run);
+    assert.equal(report.ok, true, report.lines.join('\n'));
+    assert.deepEqual(calls.map(words), [
+      'git --version',
+      `git ls-remote ${RELEASE_REPO} refs/tags/v1.2.3`,
+      `git -c advice.detachedHead=false clone -q --depth 1 --branch v1.2.3 ${RELEASE_REPO} ${FRESH}`,
+      `/usr/bin/node ${FRESH}/plugins/teamrig/dist/cli/main.js --version`,
+      `git -C ${FRESH} rev-parse HEAD`,
+      `/usr/bin/node ${CLI} kit install --tag v1.2.3 --commit ${SHA}`,
+      `/usr/bin/node ${CLI} setup hosts`,
+    ]);
+    assert.ok(report.lines.includes(`CLONED ${RELEASE_REPO} (v1.2.3) into ${CLONE}`));
+  });
+
+  it('refuses a pinned release the repository has no tag for, cloning nothing', () => {
+    const { calls, run } = fakeRunner([{ when: (call) => call.args[0] === 'ls-remote', give: { code: 0, out: '' } }]);
+    const report = installTeamrig(input({ pinned: '1.2.3' }), run);
+    assert.equal(report.ok, false);
+    assert.equal(report.lines.at(-1), `FAILED ${RELEASE_REPO} has no tag v1.2.3, the release this installer was cut from; nothing changed`);
+    assert.equal(calls.some((call) => call.args.includes('clone')), false);
+  });
+
+  it('refuses a pinned clone whose teamrig or commit is not the release, moving nothing', () => {
+    const cases: readonly { readonly name: string; readonly rule: Rule; readonly line: string }[] = [
+      {
+        name: 'version',
+        rule: { when: (call) => call.command === '/usr/bin/node' && call.args.at(-1) === '--version', give: { code: 0, out: 'teamrig 1.2.4' } },
+        line: `FAILED the new teamrig printed teamrig 1.2.4, not v1.2.3, the release this installer was cut from; it stays in ${FRESH}; the install in use is unchanged`,
+      },
+      {
+        name: 'commit',
+        rule: { when: (call) => call.args.includes('rev-parse'), give: { code: 0, out: 'b'.repeat(40) } },
+        line: `FAILED the clone of v1.2.3 is at ${'b'.repeat(40)}, not the tag's commit ${SHA}; it stays in ${FRESH}; the install in use is unchanged`,
+      },
+    ];
+    for (const { name, rule, line } of cases) {
+      const { calls, run } = fakeRunner([TAG_LISTING, rule]);
+      const { moves, rename } = fakeRename();
+      const report = installTeamrig(input({ pinned: '1.2.3', rename }, [CLONE, `${CLONE}/.git`]), run);
+      assert.equal(report.ok, false, name);
+      assert.equal(report.lines.at(-1), line, name);
+      assert.deepEqual(moves, [], name);
+      assert.equal(calls.some((call) => call.args.includes('kit')), false, name);
+    }
+  });
+
+  it("clones nothing when the kit home runs the package's release already, setting up the hosts through the kit launcher", () => {
+    const current = (path: string): string | undefined => (path === `${KIT}/current` ? '1.2.3\n' : undefined);
+    const preview = fakeRunner();
+    const previewed = installTeamrig(input({ pinned: '1.2.3', readText: current }, [LAUNCHER]), preview.run);
+    assert.equal(previewed.ok, true, previewed.lines.join('\n'));
+    assert.deepEqual(preview.calls.map(words), [`/usr/bin/node ${LAUNCHER} setup hosts`]);
+    assert.equal(previewed.lines[0], `UNCHANGED teamrig 1.2.3 is installed in ${KIT} already; nothing cloned`);
+    assert.match(previewed.lines.at(-1) ?? '', /run it again with --yes/);
+    const written = fakeRunner();
+    installTeamrig(input({ pinned: '1.2.3', readText: current, hosts: ['one'], write: true }, [LAUNCHER]), written.run);
+    assert.deepEqual(written.calls.map(words), [
+      `/usr/bin/node ${LAUNCHER} setup hooks --host one --yes`,
+      `/usr/bin/node ${LAUNCHER} setup skills --host one --yes`,
+    ]);
+  });
+
+  it('refuses a kit home running a newer release than the package, running nothing', () => {
+    const { calls, run } = fakeRunner();
+    const report = installTeamrig(input({ pinned: '1.2.3', readText: () => '1.10.0' }, [LAUNCHER]), run);
+    assert.equal(report.ok, false);
+    assert.deepEqual(calls, []);
+    assert.equal(
+      report.lines.at(-1),
+      "REFUSED the kit home runs teamrig 1.10.0, newer than this installer's 1.2.3; an install never moves it down (teamrig kit use <version> does); nothing changed",
+    );
+  });
+
+  it('clones the release when the kit home runs an older one, has no launcher, names no version, or the run pins nothing', () => {
+    const cases: readonly { readonly name: string; readonly pinned: string | undefined; readonly current: string; readonly present: readonly string[] }[] = [
+      { name: 'older', pinned: '1.2.3', current: '1.2.2', present: [LAUNCHER] },
+      { name: 'no launcher', pinned: '1.2.3', current: '1.2.3', present: [] },
+      { name: 'no version', pinned: '1.2.3', current: 'garbage', present: [LAUNCHER] },
+      { name: 'not pinned', pinned: undefined, current: '1.2.3', present: [LAUNCHER] },
+    ];
+    for (const { name, pinned, current, present } of cases) {
+      const { calls, run } = fakeRunner([TAG_LISTING]);
+      const report = installTeamrig(input({ pinned, readText: () => current }, present), run);
+      assert.equal(report.ok, true, name);
+      assert.ok(calls.some((call) => call.args.includes('clone')), name);
+      assert.equal(report.lines.some((line) => line.startsWith('UNCHANGED')), false, name);
+    }
+  });
+
+  it("moves a fresh install to the preview channel through the clone's own kit update, before the hosts", () => {
+    const preview = fakeRunner();
+    installTeamrig(input({ channel: 'preview' }), preview.run);
+    assert.deepEqual(preview.calls.slice(4).map(words), [
+      `/usr/bin/node ${CLI} kit install --tag v1.2.3 --commit ${SHA}`,
+      `/usr/bin/node ${CLI} kit update --channel preview`,
+      `/usr/bin/node ${CLI} setup hosts`,
+    ]);
+    const written = fakeRunner();
+    installTeamrig(input({ channel: 'preview', attestation: false, write: true }), written.run);
+    assert.equal(words(written.calls[5] ?? { command: '', args: [] }), `/usr/bin/node ${CLI} kit update --channel preview --no-attestation --yes`);
+  });
+
+  it('updates a kit home at or past the pinned release to preview through its launcher, cloning nothing', () => {
+    for (const current of ['1.2.3', '1.10.0']) {
+      const { calls, run } = fakeRunner();
+      const report = installTeamrig(input({ pinned: '1.2.3', channel: 'preview', readText: () => current }, [LAUNCHER]), run);
+      assert.equal(report.ok, true, current);
+      assert.deepEqual(calls.map(words), [`/usr/bin/node ${LAUNCHER} kit update --channel preview`, `/usr/bin/node ${LAUNCHER} setup hosts`], current);
+    }
+  });
+
+  it('sets up no host when the preview update fails', () => {
+    const { calls, run } = fakeRunner([{ when: (call) => call.args.includes('update'), give: { code: 1, out: 'REFUSED gh is not on PATH' } }]);
+    const report = installTeamrig(input({ channel: 'preview', write: true }), run);
+    assert.equal(report.ok, false);
+    assert.equal(report.lines.at(-1), 'FAILED kit update --channel preview (exit 1):\nREFUSED gh is not on PATH');
+    assert.equal(calls.some((call) => call.args.includes('setup')), false);
+  });
+
+  it('stops naming setup hosts when a CLI it found failed, after the kit install', () => {
+    const { run } = fakeRunner([{ when: (call) => call.args.includes('hosts'), give: { code: 1, out: 'FAILED one: plugin install exited 1' } }]);
+    const report = installTeamrig(input({ write: true }), run);
+    assert.equal(report.ok, false);
+    assert.equal(report.lines.at(-1), 'FAILED setup hosts (exit 1):\nFAILED one: plugin install exited 1');
+  });
+});
+
+describe('kitVersionOf', () => {
+  it("gives the release a kit home's current line names, and none for no file or any other text", () => {
+    assert.deepEqual(
+      [kitVersionOf('0.535.0\r\n'), kitVersionOf(undefined), kitVersionOf('0.535.0-preview.1'), kitVersionOf('../1.2.3'), kitVersionOf('01.2.3')],
+      ['0.535.0', undefined, undefined, undefined, undefined],
+    );
+  });
+});
+
+describe('compareReleases', () => {
+  it('orders releases by number, a prerelease before its release, prereleases by their numbered parts', () => {
+    assert.deepEqual(
+      [
+        Math.sign(compareReleases('1.10.0', '1.9.9')),
+        compareReleases('1.2.3', '1.2.3'),
+        Math.sign(compareReleases('1.2.3-preview.1', '1.2.3')),
+        Math.sign(compareReleases('1.2.3', '1.2.3-preview.1')),
+        Math.sign(compareReleases('1.2.3-preview.10', '1.2.3-preview.2')),
+        Math.sign(compareReleases('0.9.0', '1.0.0')),
+      ],
+      [1, 0, -1, 1, 1, -1],
+    );
   });
 });
 
@@ -265,13 +444,31 @@ describe('folderStamp', () => {
 
 describe('parseInstallArgs', () => {
   it('takes repeated --host and --yes', () => {
-    assert.deepEqual(parseInstallArgs(['--host', 'one', '--yes', '--host', 'two']), { kind: 'args', hosts: ['one', 'two'], write: true });
+    assert.deepEqual(parseInstallArgs(['--host', 'one', '--yes', '--host', 'two']), { kind: 'args', hosts: ['one', 'two'], write: true, channel: 'stable', attestation: true });
+  });
+
+  it('takes a first word install, as npx teamrig install gives it', () => {
+    assert.deepEqual(parseInstallArgs(['install', '--yes']), { kind: 'args', hosts: [], write: true, channel: 'stable', attestation: true });
+    assert.deepEqual(parseInstallArgs(['install']), { kind: 'args', hosts: [], write: false, channel: 'stable', attestation: true });
+  });
+
+  it('gives any other first word to the installed teamrig, and install past the first word is a usage problem', () => {
+    assert.deepEqual(parseInstallArgs(['list', '--session', 'x']), { kind: 'elsewhere', word: 'list' });
+    assert.deepEqual(parseInstallArgs(['--yes', 'install']), { kind: 'usage', problem: 'unknown argument install' });
   });
 
   it('refuses --host with no name and an unknown word', () => {
     assert.deepEqual(parseInstallArgs(['--host']), { kind: 'usage', problem: '--host needs a host name' });
     assert.deepEqual(parseInstallArgs(['--host', '--yes']), { kind: 'usage', problem: '--host needs a host name' });
     assert.deepEqual(parseInstallArgs(['--force']), { kind: 'usage', problem: 'unknown argument --force' });
+  });
+
+  it('takes --channel stable or preview, and --no-attestation only with preview', () => {
+    assert.deepEqual(parseInstallArgs(['install', '--channel', 'preview', '--no-attestation', '--yes']), { kind: 'args', hosts: [], write: true, channel: 'preview', attestation: false });
+    assert.deepEqual(parseInstallArgs(['--channel', 'stable']), { kind: 'args', hosts: [], write: false, channel: 'stable', attestation: true });
+    const channelProblem = { kind: 'usage', problem: '--channel takes stable or preview' };
+    assert.deepEqual([parseInstallArgs(['--channel']), parseInstallArgs(['--channel', 'nightly'])], [channelProblem, channelProblem]);
+    assert.deepEqual(parseInstallArgs(['--no-attestation']), { kind: 'usage', problem: '--no-attestation goes only with --channel preview, whose update checks the attestation' });
   });
 });
 
@@ -290,6 +487,8 @@ function environment(run: InstallEnvironment['run']) {
     run,
     print: (line) => out.push(line),
     printError: (line) => err.push(line),
+    packageText: undefined,
+    readText: () => undefined,
   };
   return { env, out, err };
 }
@@ -299,8 +498,20 @@ describe('runInstall', () => {
     const { calls, run } = fakeRunner();
     const { env, out, err } = environment(run);
     assert.equal(runInstall(['--force'], env), 2);
-    assert.deepEqual(err, ['unknown argument --force\nusage: node install-teamrig.ts [--host <name>]... [--yes]']);
+    assert.deepEqual(err, [`unknown argument --force\n${USAGE}`]);
+    assert.match(USAGE, /^usage: npx teamrig install \[--host <name>\]\.\.\. \[--yes\] \[--channel stable\|preview \[--no-attestation\]\]/);
     assert.deepEqual([out, calls], [[], []]);
+  });
+
+  it('points a teamrig command at the installed teamrig in the kit home, giving 2 and running nothing', () => {
+    const { calls, run } = fakeRunner();
+    const { env, out, err } = environment(run);
+    assert.equal(runInstall(['list'], { ...env, teamrigHome: '/kits/mine' }), 2);
+    assert.deepEqual([out, calls], [[], []]);
+    assert.equal(err.length, 1);
+    assert.match(err[0] ?? '', /^teamrig list: this is teamrig's installer, which runs no teamrig command/);
+    assert.match(err[0] ?? '', /The installed teamrig runs list: it is in \/kits\/mine\/bin,/);
+    assert.match(err[0] ?? '', /npm uninstall -g teamrig/);
   });
 
   it('installs under the home folder\'s .teamrig, printing to out and giving 0', () => {
@@ -310,6 +521,30 @@ describe('runInstall', () => {
     assert.equal(calls[1]?.args.at(-1), FRESH);
     assert.ok(out.some((line) => line.startsWith('CLONED ')));
     assert.deepEqual(err, []);
+  });
+
+  it('pins the release the package.json beside it names', () => {
+    const { calls, run } = fakeRunner([TAG_LISTING]);
+    const { env } = environment(run);
+    assert.equal(runInstall(['install'], { ...env, packageText: '{"name":"teamrig","version":"1.2.3"}' }), 0);
+    assert.equal(calls[1]?.args.join(' '), `ls-remote ${RELEASE_REPO} refs/tags/v1.2.3`);
+  });
+
+  it('passes the channel asked for on to the install', () => {
+    const { calls, run } = fakeRunner();
+    const { env } = environment(run);
+    assert.equal(runInstall(['install', '--channel', 'preview', '--no-attestation'], env), 0);
+    assert.ok(calls.some((call) => call.args.join(' ').endsWith('kit update --channel preview --no-attestation')));
+  });
+
+  it("reads the kit home's current version, cloning nothing when it is the pinned release", () => {
+    const { calls, run } = fakeRunner();
+    const { env, out } = environment(run);
+    const kit = '/home/user/.teamrig';
+    const pinned = { packageText: '{"name":"teamrig","version":"1.2.3"}', exists: (path: string) => path === `${kit}/bin/teamrig.mjs` };
+    assert.equal(runInstall([], { ...env, ...pinned, readText: (path) => (path === `${kit}/current` ? '1.2.3' : undefined) }), 0);
+    assert.deepEqual(calls.map(words), [`/usr/bin/node ${kit}/bin/teamrig.mjs setup hosts`]);
+    assert.match(out[0] ?? '', /^UNCHANGED teamrig 1\.2\.3/);
   });
 
   it('prints a failed step to err and gives 1', () => {
@@ -334,10 +569,56 @@ describe('runProgram', () => {
   });
 });
 
+describe('tagCommitOf', () => {
+  it("takes an annotated tag's peeled commit over the tag object's, in either order", () => {
+    const peeled = 'c'.repeat(40);
+    assert.equal(tagCommitOf(`${SHA}\trefs/tags/v1.2.3\n${peeled}\trefs/tags/v1.2.3^{}\n`, 'v1.2.3'), peeled);
+    assert.equal(tagCommitOf(`${peeled}\trefs/tags/v1.2.3^{}\r\n${SHA}\trefs/tags/v1.2.3`, 'v1.2.3'), peeled);
+  });
+
+  it("gives a lightweight tag's own commit, and none for another tag or a malformed line", () => {
+    assert.equal(tagCommitOf(`${SHA}\trefs/tags/v1.2.3`, 'v1.2.3'), SHA);
+    assert.equal(tagCommitOf(`${SHA}\trefs/tags/v1.2.30`, 'v1.2.3'), undefined);
+    assert.equal(tagCommitOf(`abc\trefs/tags/v1.2.3`, 'v1.2.3'), undefined);
+  });
+});
+
+describe('pinnedVersionOf', () => {
+  it("gives the teamrig package's release version", () => {
+    assert.equal(pinnedVersionOf('{"name":"teamrig","version":"0.540.0"}'), '0.540.0');
+    assert.equal(pinnedVersionOf('{"name":"teamrig","version":"0.540.0-preview.1"}'), '0.540.0-preview.1');
+  });
+
+  it('pins nothing for no file, text that does not parse, another package, or no release version', () => {
+    const texts = [undefined, '{', '[]', 'null', '{"name":"other","version":"1.0.0"}', '{"name":"teamrig"}', '{"name":"teamrig","version":1}', '{"name":"teamrig","version":"0.0.0 x"}'];
+    assert.deepEqual(texts.map(pinnedVersionOf), texts.map(() => undefined));
+  });
+});
+
+describe('textOrNone', () => {
+  it("gives a file's text, and none for a missing file", () => {
+    assert.match(textOrNone(fileURLToPath(import.meta.url)) ?? '', /describe\('textOrNone'/);
+    assert.equal(textOrNone('teamrig-install-no-such-file.json'), undefined);
+  });
+});
+
+describe('elsewhereText', () => {
+  it("names the kit home's bin folder with the platform's own separators", () => {
+    assert.match(elsewhereText('start', 'D:\\people\\you\\.teamrig', 'win32'), /it is in D:\\people\\you\\\.teamrig\\bin,/);
+  });
+});
+
 describe('kitHomeOf', () => {
   it('takes TEAMRIG_HOME when set, else .teamrig under the home folder', () => {
     assert.equal(kitHomeOf('/kits/mine', 'linux', '/home/user'), '/kits/mine');
     assert.equal(kitHomeOf('  ', 'linux', '/home/user'), '/home/user/.teamrig');
     assert.equal(kitHomeOf(undefined, 'win32', 'D:\\people\\you'), 'D:\\people\\you\\.teamrig');
+  });
+});
+
+describe('the script file', () => {
+  it('starts with a node line, so the npm package\'s bin runs where a shell starts it (Linux and macOS)', () => {
+    const source = textOrNone(fileURLToPath(new URL('./install-teamrig.ts', import.meta.url))) ?? '';
+    assert.equal(source.split('\n')[0], '#!/usr/bin/env node');
   });
 });

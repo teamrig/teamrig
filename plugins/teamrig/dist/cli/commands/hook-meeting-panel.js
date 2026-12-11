@@ -7,7 +7,7 @@ import { subtreeOf } from "../roll-up.js";
 import { EXIT } from "../runtime.js";
 import { loadTree } from "../tree.js";
 import { readHookInput } from "./hook-input.js";
-import { wakeScopeOf } from "./hook-wake.js";
+import { wakeScopeOf } from "./hook-wake-scope.js";
 import { agendaRegisterOf, decidedByOf, decisionAgendaOf } from "./meeting-registers.js";
 function answer(runtime, value) {
     runtime.out.stdout(JSON.stringify(value));
