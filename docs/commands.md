@@ -41,7 +41,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       it sets that the parent would supply, kept unless --drop-keys names them (budget.<key>); exit 2
       on any refusal, an AI CLI file already there too; --yes, the owner's alone, writes the teams of
       the bundle whose manifest has the sha256 team export printed, each staged first, then moved
-      into place with its import record, then the AI CLIs' files, never over one; in the
+      into place with its import record, then the AI CLIs' files, never over one, then the
+      .teamrig.json of each --map project:<name> folder, tying it to its team (MARKER on the dry
+      run; one already there stays, another team's a WARN); in the
       person's own terminal it and --undo need no session or team here, as on a fresh machine
   team import --undo <team> [--yes]
       the lead's dry run of taking an import back by the record it left in the team's folder: lists

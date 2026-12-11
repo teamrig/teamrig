@@ -3058,7 +3058,11 @@ new parent would supply, with both values: it keeps its own unless `--drop-keys`
 Each AI CLI file the bundle carries goes to that AI CLI's folder here, one `HOST` line per folder with its count; an
 AI CLI this teamrig does not ship or that keeps no such folder here, a file outside the teams' own skill names, a
 file already at its place (the import never overwrites one: move it aside first) and a link below the AI CLI's
-folder are refused. It stops with exit 2, naming each refusal.
+folder are refused. Each project folder a `--map project:<name>=<dir>` places gets a `MARKER` line: the
+`.teamrig.json` the import writes there, `{"team": "<team>"}` for the team whose config names that repo (the topmost
+one when several do), so `open` finds the team in that folder. One already there naming the same team is kept; one
+naming another team, or one it cannot read, is never written over: a `WARN` line names it, and the import goes on. It
+stops with exit 2, naming each refusal.
 
 The write is the owner's step: `--yes` is refused where an agent runs it, so the owner types `/teamrig team import ...
 --yes --manifest-sha <sha256>` in a tab or runs it in their own terminal, with the sha256 `team export --yes`
@@ -3066,7 +3070,8 @@ printed; a bundle whose `bundle.json` has another sha256 is refused before anyth
 team into a staging folder under the kit home first, each file read back against its sha256, then moves each team's
 folder into place, never over a folder already there, each with `state/imported.json`, the record of what it wrote.
 Then it writes the AI CLIs' files, each read back against its sha256; the first team's record lists them, so when a
-write stops partway, `team import --undo <team>` for that team takes back what was written. On a fresh machine no
+write stops partway, `team import --undo <team>` for that team takes back what was written. Last it writes each
+project's `.teamrig.json`, never over one, and keeps it out of git as `team create` does; `--undo` leaves it. On a fresh machine no
 team is here yet, so the owner runs the import, its dry run and `--undo` in their own terminal with no `--session`.
 
 `--undo <team>` takes an import back by that record, with no bundle: its dry run lists each file the import wrote,
@@ -3104,6 +3109,7 @@ TEAM shop: root, into /home/you/.teamrig/teams/shop
 TOKEN kitHome = /home/you/.teamrig (machine)
 TOKEN project:shop = /home/you/code/shop (map)
 TOKEN team:shop = /home/you/.teamrig/teams/shop (team)
+MARKER /home/you/code/shop/.teamrig.json: writes {"team": "shop"} for project shop
 GATED shop: budget.weeklyLimitW: owner-gated keys, shown for the owner's check
 ```
 
