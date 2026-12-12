@@ -20,13 +20,15 @@ import {
   type SessionLauncher,
   type SessionTranscripts,
   type SessionVariables,
+  type ModesOnResume,
+  type StartKind,
   type StatusLine,
   type TranscriptReader,
   type UsageMeter,
 } from '../ports/host/index.ts';
 import { DEFAULT_HOST } from '../composition/adapters.ts';
 import type { HostSource } from '../composition/host-ports.ts';
-import { modesOf, type HostModes } from '../open/host-modes.ts';
+import { modesOf, startModesOf, type HostModes, type StartModes } from '../open/host-modes.ts';
 import type { RunningHost } from '../requirements/requirements.ts';
 import type { SessionRecord } from '../sessions/record.ts';
 import type { LaunchHost } from '../config/launch.ts';
@@ -236,6 +238,20 @@ export function modeVariablesOf(runtime: Pick<CliRuntime, 'host' | 'env' | 'plat
 export function recordedModesOf(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'>): HostModes | undefined {
   const names = modeVariablesOf(runtime);
   return names.length === 0 ? undefined : modesOf(runtime.env, names, runtime.platform);
+}
+
+/**
+ * The modes host session start `kind` of this run's host runs with (`startModesOf`), by the modes this environment
+ * sets, the host's word on which ones a resume runs in (`childEnv.modesOnResume`, `environment` when it gives none)
+ * and those the session's record kept for the same host session.
+ */
+export function hostStartModesOf(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'>, kind: StartKind | undefined, kept: HostModes | undefined): StartModes {
+  return startModesOf(recordedModesOf(runtime), hostModesOnResume(runtime), kind, kept);
+}
+
+/** Which modes a resumed or compacted session of this run's host runs in (`childEnv.modesOnResume`), `environment` when it gives none. */
+export function hostModesOnResume(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'>): ModesOnResume {
+  return launcherIfTold(runtime)?.childEnv.modesOnResume ?? 'environment';
 }
 
 /**

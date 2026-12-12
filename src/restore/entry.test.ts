@@ -157,12 +157,33 @@ describe('formatEntry and parseEntry', () => {
     const started = written(applyEvent(undefined, { kind: 'start' }, facts({ modes })));
     assert.deepEqual(started.modes, modes);
     assert.deepEqual(written(applyEvent(started, { kind: 'ready' }, facts({ at: T1 + TOOL_END_WRITE_MS }))).modes, modes, 'an event naming none keeps them');
-    assert.deepEqual(written(applyEvent(started, { kind: 'start' }, facts({ modes: {} }))).modes, {}, 'a start in none of them records none');
+    const kept = 'kept';
+    assert.deepEqual(written(applyEvent(started, { kind: 'start' }, facts({ modes: {}, modesOnResume: kept }))).modes, modes, 'a resume keeps the ones it began with (T6500)');
+    const plain = written(applyEvent(undefined, { kind: 'start' }, facts({ modes: {} })));
+    assert.deepEqual(written(applyEvent(plain, { kind: 'start' }, facts({ modes, modesOnResume: kept }))).modes, {}, 'whatever the resuming environment sets (T6500)');
+    const unknown = written(applyEvent(undefined, { kind: 'start' }, facts()));
+    assert.equal('modes' in written(applyEvent(unknown, { kind: 'working' }, facts({ modes, modesOnResume: kept }))), false, 'an entry that knows none takes no later guess (T6500)');
+    const firstSeen = written(applyEvent(undefined, { kind: 'working' }, facts({ modes, modesOnResume: kept })));
+    assert.equal('modes' in firstSeen, false, 'a first event that is no start, of a session begun before teamrig saw it, records none (T6500)');
+    assert.deepEqual(written(applyEvent(undefined, { kind: 'start' }, facts({ modes, modesOnResume: kept }))).modes, modes, "a first start records the modes its kind's hook read (T6500)");
     assert.equal('modes' in written(applyEvent(undefined, { kind: 'start' }, facts())), false, 'a host that declares none records none');
     const moded: RestoreEntry = { ...ENTRY, modes };
     assert.match(formatEntry(moded), /"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1"/);
     assert.deepEqual(parseEntry(formatEntry(moded)), moded);
     assert.deepEqual(parseEntry(formatEntry(moded).replace('"1"', '7')), ENTRY, 'a damaged set costs only the modes');
+  });
+
+  it("records each event's modes on a host whose resumes run in the environment's, and keeps them for an event naming none (T6500)", () => {
+    const modes = { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' };
+    for (const modesOnResume of ['environment', undefined] as const) {
+      const plain = written(applyEvent(undefined, { kind: 'start' }, facts({ modes: {}, modesOnResume })));
+      const resumed = written(applyEvent(plain, { kind: 'start' }, facts({ modes, modesOnResume })));
+      assert.deepEqual(resumed.modes, modes, `${String(modesOnResume)}: a resume runs in its environment's modes`);
+      assert.deepEqual(written(applyEvent(resumed, { kind: 'start' }, facts({ modes: {}, modesOnResume }))).modes, {}, String(modesOnResume));
+      assert.deepEqual(written(applyEvent(resumed, { kind: 'ready' }, facts({ at: T1 + TOOL_END_WRITE_MS, modesOnResume }))).modes, modes, 'an event naming none keeps them');
+      const unknown = written(applyEvent(undefined, { kind: 'start' }, facts({ modesOnResume })));
+      assert.deepEqual(written(applyEvent(unknown, { kind: 'working' }, facts({ modes, modesOnResume }))).modes, modes, 'an entry that knows none takes them');
+    }
   });
 
   it('writes an entry as the very text every installed teamrig reads (T4762)', () => {

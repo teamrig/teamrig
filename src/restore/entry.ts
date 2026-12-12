@@ -4,6 +4,7 @@ import { ID_PATTERN } from '../core/ids.ts';
 import { parseObject } from '../core/jsonl.ts';
 import { MS_PER_MINUTE } from '../core/time.ts';
 import { hostModesField, type HostModes } from '../open/host-modes.ts';
+import type { ModesOnResume } from '../ports/host/index.ts';
 
 /**
  * A Claude Code session as the restore after a reboot sees it: where it runs and what it was doing at its
@@ -63,8 +64,8 @@ export interface RestoreEntry {
   readonly host?: string | undefined;
   /**
    * The host's mode variables the session ran with (src/open/host-modes.ts), so a restore resumes it in them (T6048);
-   * left out for a host that declares none and in an entry written before they were kept, which then resumes in the
-   * restoring command's environment.
+   * left out for a host that declares none, for a resume of a host session no entry held (T6500) and in an entry
+   * written before they were kept, which then resumes in the restoring command's environment.
    */
   readonly modes?: HostModes | undefined;
   /**
@@ -124,8 +125,10 @@ export interface TrackFacts {
   readonly session: string | undefined;
   /** The shipped host the hook ran for; undefined for the default host. */
   readonly host?: string | undefined;
-  /** The host's mode variables the session runs with; undefined for a host that declares none. */
+  /** The host's mode variables the session runs with; undefined for a host that declares none, or a resume that cannot tell them. */
   readonly modes?: HostModes | undefined;
+  /** Which modes a resumed or compacted session of the host runs in (the host port's `childEnv.modesOnResume`); left out, `environment`. */
+  readonly modesOnResume?: ModesOnResume | undefined;
 }
 
 export type TrackChange = { readonly kind: 'write'; readonly entry: RestoreEntry } | { readonly kind: 'remove' } | { readonly kind: 'none' };
@@ -138,6 +141,23 @@ function hostOf(host: string | undefined): Pick<RestoreEntry, 'host'> {
 /** The entry's `modes` field, left out for none. */
 function entryModes(modes: HostModes | undefined): Pick<RestoreEntry, 'modes'> {
   return modes === undefined ? {} : { modes };
+}
+
+/**
+ * The modes an entry records at an event. On a host whose sessions keep the modes they began with through a resume
+ * (`modesOnResume` `kept`), the entry's first start sets them, whatever a resuming environment sets; a first event that
+ * is no start (a session begun before teamrig saw it) records none, and an entry that knows none (a resume no entry
+ * held) never takes a later event's guess (T6500). On any other host a session runs in its latest environment's modes,
+ * so each event that names them records them, and one naming none keeps the entry's.
+ */
+function eventModes(existing: RestoreEntry | undefined, event: TrackEvent, facts: TrackFacts): HostModes | undefined {
+  if (facts.modesOnResume !== 'kept') {
+    return facts.modes ?? existing?.modes;
+  }
+  if (existing !== undefined) {
+    return existing.modes;
+  }
+  return event.kind === 'start' ? facts.modes : undefined;
 }
 
 /** `entry` with its failed turn's state, left out when there is none. */
@@ -201,7 +221,7 @@ export function applyEvent(existing: RestoreEntry | undefined, event: TrackEvent
     endedAt: undefined,
     endReason: undefined,
     ...hostOf(facts.host ?? existing?.host),
-    ...entryModes(facts.modes ?? existing?.modes),
+    ...entryModes(eventModes(existing, event, facts)),
   }, prompts.ownerPromptAt, prompts.lastPromptByKit);
   const kept = existing?.apiError;
   switch (event.kind) {

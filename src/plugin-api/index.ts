@@ -127,6 +127,7 @@ export {
   type ChannelAnswer,
   type ChannelPlan,
   type ChildEnvironment,
+  type ModesOnResume,
   type CompactEntry,
   type ConfigEffort,
   type ConfigPins,

@@ -1,8 +1,10 @@
 import { errorMessage } from '../../core/guards.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import { DEFAULT_HOST } from '../../composition/adapters.ts';
+import { modesText, type HostModes } from '../../open/host-modes.ts';
+import type { StartKind } from '../../ports/host/index.ts';
 import { SessionRecordStore, type SessionRecord } from '../../sessions/record.ts';
-import { hostIdOf, hostNameOf, recordedModesOf, recordHostNameOf } from '../host.ts';
+import { hostIdOf, hostNameOf, hostStartModesOf, recordHostNameOf } from '../host.ts';
 import type { Kit } from '../kit.ts';
 import { isLiveRunOwn, liveRunOf, type LiveRun } from '../live-run.ts';
 import type { CliRuntime } from '../runtime.ts';
@@ -14,9 +16,20 @@ export interface StartRecordNotes {
   readonly failure: string | undefined;
   /** For the user and the session: this Claude Code is a second one of a session that runs in another, so it stops. */
   readonly duplicate: string | undefined;
+  /** For the user: the tab was opened with modes its host session does not run in, as a resume keeps the ones it began with. */
+  readonly modes?: string | undefined;
 }
 
 const RECORDED: StartRecordNotes = { failure: undefined, duplicate: undefined };
+
+/** The note for a host session that runs in `modes` (undefined: unknown) while this start's environment set `unapplied`. */
+function unappliedModesText(id: string, host: string, modes: HostModes | undefined, unapplied: HostModes): string {
+  const runs = modes === undefined ? `${KIT_NAME} cannot tell which modes it runs in, as no record holds its first start` : `it runs with ${modesText(modes)}, as it began`;
+  return (
+    `Session ${id} resumed a ${host} session that keeps the modes it began with, so ${modesText(unapplied)} from this start's environment does not apply: ${runs}. ` +
+    `To run in them, start a fresh one: ${KIT_NAME} open ${id} --fresh.`
+  );
+}
 
 /**
  * Records where session `id`, of a team whose sessions are `ids`, started (src/sessions/record.ts): the tab's Claude
@@ -36,6 +49,7 @@ export async function recordSessionStart(
   id: string,
   hostSession: string,
   transcript: string | undefined,
+  kind: StartKind | undefined,
 ): Promise<StartRecordNotes> {
   try {
     const sessionPid = await hookSession(runtime);
@@ -57,7 +71,10 @@ export async function recordSessionStart(
       };
     }
     const host = hostIdOf(runtime);
-    const modes = recordedModesOf(runtime);
+    const store = new SessionRecordStore(runtime.files, kit.paths);
+    const prior = await store.read(id);
+    const kept = prior?.hostSession === hostSession ? prior.modes : undefined;
+    const { modes, unapplied } = hostStartModesOf(runtime, kind, kept);
     const record: SessionRecord = {
       claudePid: sessionPid,
       hostSession,
@@ -65,11 +82,11 @@ export async function recordSessionStart(
       ...(transcript === undefined ? {} : { transcript }),
       // The default host is left out, so a record reads the same to a teamrig that keeps no host.
       ...(host === DEFAULT_HOST ? {} : { host }),
-      // A resume of this host session sets them again (T6048); a host that declares none records none.
+      // A resume of this host session sets them again (T6048); kept from its first start (T6500); none on a host that declares none.
       ...(modes === undefined ? {} : { modes }),
     };
-    await new SessionRecordStore(runtime.files, kit.paths).write(id, record);
-    return RECORDED;
+    await store.write(id, record);
+    return unapplied === undefined ? RECORDED : { ...RECORDED, modes: unappliedModesText(id, hostNameOf(runtime), modes, unapplied) };
   } catch (error) {
     return { failure: `${KIT_NAME} could not record the ${hostNameOf(runtime)} process of session ${id} (${errorMessage(error)}).`, duplicate: undefined };
   }

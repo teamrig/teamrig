@@ -26,7 +26,7 @@ import { noPositionals, type ParsedArgs } from '../args.ts';
 import { fileLockOf } from '../file-locks.ts';
 import { openKit } from '../kit.ts';
 import { DEFAULT_HOST } from '../../composition/adapters.ts';
-import { hostIdOf, identityOf, recordedModesOf, transcriptsIfKept } from '../host.ts';
+import { hostIdOf, hostModesOnResume, hostStartModesOf, identityOf, transcriptsIfKept } from '../host.ts';
 import { loginPageLogLine, loginPageOf, sendLoginPage, type LoginPage } from '../login-page.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { hookParentSession, hookSession } from '../session-process.ts';
@@ -427,7 +427,8 @@ export async function trackRestore(hook: HookEvent, runtime: CliRuntime): Promis
   }
   const told = identityOf(runtime);
   const host = hostIdOf(runtime);
-  const modes = recordedModesOf(runtime);
+  // A resume of a host session no entry holds runs in modes this environment cannot tell (T6500): none is recorded.
+  const { modes } = hostStartModesOf(runtime, reported.kind === 'start' ? hook.start : undefined, undefined);
   const facts: TrackFacts = {
     hostSession,
     at: runtime.clock.now(),
@@ -445,6 +446,7 @@ export async function trackRestore(hook: HookEvent, runtime: CliRuntime): Promis
     ...(host === DEFAULT_HOST ? {} : { host }),
     // So a restore resumes it in the modes it ran in (T6048), whatever the restoring command's environment.
     ...(modes === undefined ? {} : { modes }),
+    modesOnResume: hostModesOnResume(runtime),
   };
   const lookup = teamLookupOf(runtime, hook);
   const kitHome = resolveKitHome(runtime.env, runtime.userHome);

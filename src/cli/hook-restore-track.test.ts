@@ -42,7 +42,7 @@ import type { Files } from '../core/files.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { holdFileLock } from '../testing/held-file-lock.ts';
 import { DEFAULT_HOST } from '../composition/adapters.ts';
-import { hostHooking, hostReadingLines, hostTelling, NO_SESSION_HOST, SHIPPED_HOST, SHIPPED_HOST_NAME, shippedHost } from '../testing/host.ts';
+import { hostHooking, hostNaming, hostReadingLines, hostTelling, NO_SESSION_HOST, SHIPPED_HOST, SHIPPED_HOST_NAME, shippedHost, testChildEnv, testSessionVariables } from '../testing/host.ts';
 import { quietHost } from '../testing/quiet-host.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { kitReleaseLauncher, kitReleaseMain, writeKitRelease } from '../testing/kit-release.ts';
@@ -169,12 +169,55 @@ describe('hook restore-track', () => {
   });
 
   it('records the host modes the session runs in, so a restore resumes it in them, and none for a plain session (T6048)', async () => {
+    // Its start names them: a session teamrig first sees mid-run records none (T6500).
+    const begin = (kit: CliHarness, env: Env): Promise<CliResult> =>
+      kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'startup' }), env, sessionProcesses: new FakeSessionProcesses(7000) });
+    const codeModeEnv = { ...LAUNCHED, CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' };
     const codeMode = new CliHarness();
-    await track(codeMode, payload('UserPromptSubmit'), { ...LAUNCHED, CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' });
+    await begin(codeMode, codeModeEnv);
+    await track(codeMode, payload('UserPromptSubmit'), codeModeEnv);
     assert.deepEqual((await entryOf(codeMode))?.modes, { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' });
     const plain = new CliHarness();
+    await begin(plain, LAUNCHED);
     await track(plain, payload('UserPromptSubmit'));
     assert.deepEqual((await entryOf(plain))?.modes, {}, 'ran in none, so a restore resumes it without the mode');
+    const midRun = new CliHarness();
+    await track(midRun, payload('UserPromptSubmit'), codeModeEnv);
+    assert.equal((await entryOf(midRun))?.modes, undefined, 'first seen mid-run: its modes are unknown');
+  });
+
+  it('keeps the modes a host session began with through a resume, and records none for a resume no entry holds (T6500)', async () => {
+    const codeMode = { ...LAUNCHED, CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' };
+    const startAs = (kit: CliHarness, source: string, env: Env): Promise<CliResult> =>
+      kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source }), env, sessionProcesses: new FakeSessionProcesses(7000) });
+    const kit = new CliHarness();
+    await startAs(kit, 'startup', LAUNCHED);
+    await startAs(kit, 'resume', codeMode);
+    await track(kit, payload('UserPromptSubmit'), codeMode);
+    assert.deepEqual((await entryOf(kit))?.modes, {});
+    const unheld = new CliHarness();
+    await startAs(unheld, 'resume', codeMode);
+    const entry = await entryOf(unheld);
+    assert.ok(entry !== undefined, 'the resume writes its entry');
+    assert.equal('modes' in entry, false, 'its modes are unknown, so a restore resumes it in the restoring environment');
+    unheld.clock.advance(MS_PER_HOUR);
+    await track(unheld, payload('UserPromptSubmit'), codeMode);
+    const later = await entryOf(unheld);
+    assert.deepEqual([later?.state, later?.modes], ['working', undefined], 'a later event never guesses them');
+  });
+
+  it("records the resuming environment's modes on a host that declares modes but not that a resume keeps them (T6500)", async () => {
+    const { session, parked, login } = testChildEnv();
+    const host = hostNaming(testSessionVariables(), {}, { session, parked, login, modes: ['CLAUDE_CODE_EXPERIMENTAL_CODE_MODE'] });
+    const kit = new CliHarness();
+    const codeMode = { ...LAUNCHED, CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' };
+    await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'resume' }), env: codeMode, sessionProcesses: new FakeSessionProcesses(7000), host });
+    assert.deepEqual((await entryOf(kit))?.modes, { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' });
+    const held = new CliHarness();
+    for (const [source, env] of [['startup', LAUNCHED], ['resume', codeMode]] as const) {
+      await held.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source }), env, sessionProcesses: new FakeSessionProcesses(7000), host });
+    }
+    assert.deepEqual((await entryOf(held))?.modes, { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' }, 'a resume of a held entry too');
   });
 
   it('names a tab opened by hand in its log lines by the session that read its inbox there, and keeps that out of its entry (#820)', async () => {

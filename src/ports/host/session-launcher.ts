@@ -81,7 +81,15 @@ export interface ChildEnvironment {
    * in a file, so none is a secret. Left out, the host has no such mode.
    */
   readonly modes?: readonly string[];
+  /**
+   * Which of `modes` a resumed or compacted session runs in: `kept`, the ones it began with, whatever the environment
+   * of the command that resumes it; `environment`, the ones that command's environment sets. Left out, `environment`.
+   */
+  readonly modesOnResume?: ModesOnResume;
 }
+
+/** Which modes a resumed or compacted host session runs in (`ChildEnvironment.modesOnResume`). */
+export type ModesOnResume = 'kept' | 'environment';
 
 /** A running process as the system describes it, by what tells whose program it is. */
 export interface RunningProgram {
