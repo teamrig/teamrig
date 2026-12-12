@@ -107,6 +107,16 @@ export function kindOf(task: Pick<Task, 'after' | 'type'>, labels: readonly stri
   return task.type === 'bug' ? 'bug' : 'task';
 }
 
+/**
+ * The type a task's issue labelled `labels` takes in `repo`, whose enabled types are `types`, as the field push picks it
+ * (typeFor), with the notes it would print: undefined when the kind's list is empty or the repository has none of it.
+ */
+export function issueTypeFor(task: Pick<Task, 'after' | 'type'>, labels: readonly string[], config: IssueFieldsConfig, types: readonly string[], repo: string): { readonly type: string | undefined; readonly notes: readonly string[] } {
+  const notes = new Set<string>();
+  const type = typeFor(kindOf(task, labels), config, types, repo, notes);
+  return { type, notes: [...notes] };
+}
+
 /** One line for each planned write, as the push prints it. */
 export function fieldWriteLine(write: FieldWrite): string {
   const issue = `${write.target.repo}#${write.target.number} (${write.task})`;

@@ -4,13 +4,15 @@ import type { JsonRecord } from '../core/guards.ts';
 import { withStampFooter } from '../core/stamp.ts';
 import { foldEvents, type Task } from '../register/fold.ts';
 import { readEvents } from '../register/snapshot.ts';
-import { CliHarness, EVENTS_PATH, TEAM } from '../testing/cli-harness.ts';
+import { CliHarness, EVENTS_PATH, OVERSEEN_ROLES, TEAM } from '../testing/cli-harness.ts';
 import { FakeCredentials } from '../testing/fake-credentials.ts';
 import { FakeGh, sentBody, sentOf } from '../testing/fake-gh.ts';
 import { EXIT } from './runtime.ts';
 
-const AT_ADD_TEAM: JsonRecord = { ...TEAM, github: { repos: ['acme/web', 'acme/api'], issueAtAdd: 'acme/web' } };
-const OPEN_TEAM: JsonRecord = { ...TEAM, github: { repos: ['acme/web', 'acme/api'] } };
+/** Field push off, so a spec about opening sees only the open; one spec below types with it on (T3349). */
+const NO_FIELDS = { push: false };
+const AT_ADD_TEAM: JsonRecord = { ...TEAM, github: { repos: ['acme/web', 'acme/api'], issueAtAdd: 'acme/web', fields: NO_FIELDS } };
+const OPEN_TEAM: JsonRecord = { ...TEAM, github: { repos: ['acme/web', 'acme/api'], fields: NO_FIELDS } };
 const AS_LEAD = { env: { TEAMRIG_SESSION: 'lead' } };
 const TASK = ['add', '--title', 'Private health check', '--description', 'private what and why', '--priority', 'p2'];
 const ISSUE = ['--issue', 'Add a health check', '--issue-body', 'A probe the load balancer reads.'];
@@ -45,11 +47,20 @@ describe('teamrig add with its issue', () => {
   });
 
   it('opens the issue with its body as given, with no footer, for a team that turned github.stamp off', async () => {
-    const kit = new CliHarness({ ...AT_ADD_TEAM, github: { repos: ['acme/web', 'acme/api'], issueAtAdd: 'acme/web', stamp: false } });
+    const kit = new CliHarness({ ...AT_ADD_TEAM, github: { repos: ['acme/web', 'acme/api'], issueAtAdd: 'acme/web', stamp: false, fields: NO_FIELDS } });
     const gh = new FakeGh().holds('acme/web', []);
     const result = await kit.run([...TASK, ...ISSUE], { ...AS_LEAD, gh, credentials: withToken() });
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
     assert.deepEqual(gh.ran.map(sentBody), ['A probe the load balancer reads.']);
+  });
+
+  it('types the issue just opened through the shipped call with github.fields.push on, its default (T3349)', async () => {
+    const kit = new CliHarness({ ...TEAM, github: { repos: ['acme/web'], issueAtAdd: 'acme/web' } });
+    const gh = new FakeGh().holds('acme/web', []).holdsFields('acme/web', { fields: [], types: [{ name: 'Bug', isEnabled: true }], issues: [] });
+    const result = await kit.run([...TASK, '--type', 'bug', ...ISSUE], { ...AS_LEAD, gh, credentials: withToken() });
+    assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+    assert.ok(result.stdout.includes('TYPED T1 gh:acme/web#1 as Bug'), result.stdout.join('\n'));
+    assert.deepEqual(gh.ran.at(-1)?.args, ['api', 'repos/acme/web/issues/1', '-X', 'PATCH', '-f', 'type=Bug']);
   });
 
   it('opens in --issue-repo when it names another of github.repos', async () => {
@@ -94,6 +105,22 @@ describe('teamrig add with its issue', () => {
     assert.match([...result.stdout, ...result.stderr].join('\n'), /the new task: the title or body names the task id T12/u);
     assert.deepEqual(gh.ran, []);
     assert.equal(tasksOf(kit).size, 0);
+  });
+
+  it("refuses an issue for the security reviewer's task or a critical bug, opening nothing and writing no task (T3349)", async () => {
+    const cases: readonly (readonly [readonly string[], RegExp])[] = [
+      [['--owner', 'alpha'], /the new task gets no public issue: the security reviewer \(alpha\) owns it; add it with --local <reason>/u],
+      [['--type', 'bug', '--critical'], /the new task gets no public issue: it is critical, and its issue could tell a security hole; add it with --local <reason>/u],
+    ];
+    for (const [flags, refusal] of cases) {
+      const kit = new CliHarness({ ...AT_ADD_TEAM, roles: OVERSEEN_ROLES });
+      const gh = new FakeGh().holds('acme/web', []);
+      const result = await kit.run([...TASK, ...flags, ...ISSUE], { ...AS_LEAD, gh, credentials: withToken() });
+      assert.equal(result.code, EXIT.refused, [...result.stdout, ...result.stderr].join('\n'));
+      assert.match([...result.stdout, ...result.stderr].join('\n'), refusal);
+      assert.deepEqual(gh.ran, []);
+      assert.equal(tasksOf(kit).size, 0);
+    }
   });
 
   it('adds as before with issueAtAdd unset and no issue flag', async () => {
