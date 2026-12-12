@@ -132,8 +132,8 @@ describe('C6: a worktree removal the route lets run', () => {
       {
         top: '/w/t4',
         worktrees: [
-          { path: '/w/main', branch: 'main', locked: undefined },
-          { path: '/w/t4', branch: 't1-canary', locked: undefined },
+          { path: '/w/main', branch: 'main', locked: undefined, head: undefined },
+          { path: '/w/t4', branch: 't1-canary', locked: undefined, head: undefined },
         ],
         changes: [],
         tracked: ['src/index.ts'],

@@ -3,22 +3,43 @@ import type { KitConfig } from '../../config/types.ts';
 import type { TeamPaths } from '../../core/home.ts';
 import { overlapFlags } from '../../overlap/overlap-flags.ts';
 import { OPEN_WORK, overlapsOf, sharedText, sharingWork, type Overlap, type WorkFiles } from '../../overlap/overlap.ts';
-import { taskFilesOf, teamReposOf } from '../../overlap/task-files.ts';
+import { CommittedPathsCache } from '../../overlap/committed-cache.ts';
+import { taskFilesOf, teamReposOf, type TaskFiles, type TaskFilesAsk, type TaskRepo } from '../../overlap/task-files.ts';
 import type { Flag } from '../../register/check.ts';
 import type { Task } from '../../register/fold.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { tellLine, type Team } from './register-team.ts';
 
+/** No task's uncommitted paths: a check or an intake reads only what is committed, a start only its own task's worktree. */
+const COMMITTED_ONLY: ReadonlySet<string> = new Set();
+
+/**
+ * `taskFilesOf` over the team's cache of committed paths in `paths.taskFilesCache`, written back when it changed. The
+ * cache only saves git reads: one that cannot be written is a WARN, and the next read does those git reads again.
+ */
+async function readTaskFiles(runtime: Pick<CliRuntime, 'taskFiles' | 'files' | 'out'>, paths: Pick<TeamPaths, 'taskFilesCache'>, repos: readonly TaskRepo[], ask: TaskFilesAsk): Promise<TaskFiles> {
+  const cache = CommittedPathsCache.parse(await runtime.files.read(paths.taskFilesCache));
+  const found = taskFilesOf(repos, ask, runtime.taskFiles, cache);
+  if (cache.changed) {
+    try {
+      await runtime.files.write(paths.taskFilesCache, cache.format());
+    } catch (error) {
+      runtime.out.stderr(`WARN the cache of task files was not written: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return found;
+}
+
 /**
  * The OVERLAP flags of a team's in-progress tasks (overlap-flags.ts), read from the branches named for each in the
  * worktrees of its `delivery.repos`. A repository or worktree it cannot read gives no flag: each start warns of it.
  */
-export function teamOverlapFlags(runtime: Pick<CliRuntime, 'taskFiles'>, config: Pick<KitConfig, 'delivery'> & AreaConfig, paths: Pick<TeamPaths, 'home'>, tasks: readonly Task[]): Flag[] {
+export async function teamOverlapFlags(runtime: Pick<CliRuntime, 'taskFiles' | 'files' | 'out'>, config: Pick<KitConfig, 'delivery'> & AreaConfig, paths: Pick<TeamPaths, 'home' | 'taskFilesCache'>, tasks: readonly Task[]): Promise<Flag[]> {
   const started = tasks.filter((task) => task.status === 'in-progress');
   if (started.length < 2) {
     return [];
   }
-  const { files } = taskFilesOf(teamReposOf(config.delivery.repos, paths), new Set(started.map((task) => task.id)), runtime.taskFiles);
+  const { files } = await readTaskFiles(runtime, paths, teamReposOf(config.delivery.repos, paths), { ids: new Set(started.map((task) => task.id)), withUncommitted: COMMITTED_ONLY });
   return overlapFlags(started, files, AreaMap.of(config));
 }
 
@@ -34,7 +55,7 @@ export async function openWorkSharing(runtime: CliRuntime, team: Team, work: rea
   }
   const { state } = await team.register.snapshot();
   const open = [...state.tasks.values()].filter((task) => OPEN_WORK.has(task.status));
-  const { files, unread } = taskFilesOf(repos, new Set(open.map((task) => task.id)), runtime.taskFiles);
+  const { files, unread } = await readTaskFiles(runtime, team.paths, repos, { ids: new Set(open.map((task) => task.id)), withUncommitted: COMMITTED_ONLY });
   for (const problem of unread) {
     runtime.out.stderr(`WARN open work not read for ${problem}`);
   }
@@ -54,7 +75,9 @@ export async function noteOverlaps(runtime: CliRuntime, team: Team, by: string, 
   }
   const { state } = await team.register.snapshot();
   const others = [...state.tasks.values()].filter((other) => other.id !== task.id && OPEN_WORK.has(other.status));
-  const { files, unread } = taskFilesOf(repos, new Set([task.id, ...others.map((other) => other.id)]), runtime.taskFiles);
+  // Only the starting task's own worktree is read for uncommitted work: the others' would cost a `git status` each.
+  const ask = { ids: new Set([task.id, ...others.map((other) => other.id)]), withUncommitted: new Set([task.id]) };
+  const { files, unread } = await readTaskFiles(runtime, team.paths, repos, ask);
   for (const problem of unread) {
     runtime.out.stderr(`WARN overlap with ${task.id} not read for ${problem}`);
   }

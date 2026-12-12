@@ -134,6 +134,8 @@ export interface TeamPaths {
   readonly decisionsAsked: string;
   /** The candidate lines `rules clear` recorded as not conflicting with a core rule (src/rules/verdicts.ts). */
   readonly ruleVerdicts: string;
+  /** The paths each worktree head commits, by head and base (src/overlap/committed-cache.ts): a cache a start or a check rewrites. */
+  readonly taskFilesCache: string;
   /** The append-only log of session renames, so every name a session has had still finds it. */
   readonly renames: string;
   readonly renamesLock: string;
@@ -357,6 +359,7 @@ export function teamPaths(kitHome: string, team: string, hostSkills: string | un
     daySchedule: join(state, 'day-schedule.json'),
     decisionsAsked: join(state, 'decisions-asked.json'),
     ruleVerdicts: join(state, 'rule-verdicts.json'),
+    taskFilesCache: join(state, 'task-files.json'),
     renames: join(state, 'renames.jsonl'),
     renamesLock: join(state, 'renames.lock'),
     stepBackups: join(state, 'step-backups.jsonl'),

@@ -34,14 +34,19 @@ describe('parseWorktreeList', () => {
       '',
     ].join('\r\n');
     assert.deepEqual(parseWorktreeList(text), [
-      { path: 'C:/src/app', branch: 'main', locked: undefined },
-      { path: 'C:/src/app-t4', branch: 't4-parser', locked: '' },
-      { path: 'C:/src/app-spike', branch: undefined, locked: 'on a laptop' },
+      { path: 'C:/src/app', branch: 'main', locked: undefined, head: '1111111111111111111111111111111111111111' },
+      { path: 'C:/src/app-t4', branch: 't4-parser', locked: '', head: '2222222222222222222222222222222222222222' },
+      { path: 'C:/src/app-spike', branch: undefined, locked: 'on a laptop', head: '3333333333333333333333333333333333333333' },
     ]);
   });
 
+  it('reads no head for a branch with no commit yet, which git lists as all zeros', () => {
+    const text = `worktree /w/new\nHEAD ${'0'.repeat(40)}\nbranch refs/heads/t9\n`;
+    assert.deepEqual(parseWorktreeList(text), [{ path: '/w/new', branch: 't9', locked: undefined, head: undefined }]);
+  });
+
   it('reads a bare main repository, and skips a block with no worktree line', () => {
-    assert.deepEqual(parseWorktreeList('worktree /srv/app.git\nbare\n\nprunable gone\n'), [{ path: '/srv/app.git', branch: undefined, locked: undefined }]);
+    assert.deepEqual(parseWorktreeList('worktree /srv/app.git\nbare\n\nprunable gone\n'), [{ path: '/srv/app.git', branch: undefined, locked: undefined, head: undefined }]);
   });
 });
 

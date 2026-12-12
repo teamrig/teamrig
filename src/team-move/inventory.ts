@@ -58,6 +58,7 @@ export const TEAM_FILES: Readonly<Record<TeamFileKey, FileKind>> = {
   daySchedule: team(),
   decisionsAsked: team(),
   ruleVerdicts: team(),
+  taskFilesCache: machine(),
   renames: team(),
   renamesLock: machine(),
   stepBackups: machine(),

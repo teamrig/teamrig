@@ -8,8 +8,8 @@ const MAIN = '/src/app';
 const ORIGIN = 'https://forge.test/acme/app.git';
 const REQUEST: HelperRequest = { mainDir: MAIN, node: '/opt/node/bin/node', execArgv: ['--no-warnings'], script: '/opt/teamrig/main.js', platform: 'linux' };
 const WORKTREES: FakeGitAnswers['worktrees'] = [
-  { path: MAIN, branch: 'main', locked: undefined },
-  { path: '/src/app-t4', branch: 't4', locked: undefined },
+  { path: MAIN, branch: 'main', locked: undefined, head: undefined },
+  { path: '/src/app-t4', branch: 't4', locked: undefined, head: undefined },
 ];
 const SCOPE: HelperScope = { urlPrefix: 'https://forge.test', owner: 'acme' };
 

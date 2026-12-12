@@ -56,8 +56,8 @@ function world(answers: FakeGitAnswers = {}, nodes: Readonly<Record<string, Fake
     {
       top: TOP,
       worktrees: [
-        { path: MAIN, branch: 'main', locked: undefined },
-        { path: TOP, branch: 't4', locked: undefined },
+        { path: MAIN, branch: 'main', locked: undefined, head: undefined },
+        { path: TOP, branch: 't4', locked: undefined, head: undefined },
       ],
       changes: [],
       tracked: ['src/index.ts'],
@@ -142,8 +142,8 @@ describe('planRemoval and carryOut', () => {
 
   it('names a bundle by the branch, its characters a file name may not hold made dashes, and its tip (T5506)', async () => {
     const { ports } = world({ commitsNotOn: 1, subjectsNotOn: 0, tip: TIP, worktrees: [
-      { path: MAIN, branch: 'main', locked: undefined },
-      { path: TOP, branch: 'fix/t4-a:b', locked: undefined },
+      { path: MAIN, branch: 'main', locked: undefined, head: undefined },
+      { path: TOP, branch: 'fix/t4-a:b', locked: undefined, head: undefined },
     ] });
     const plan = planOf(await planRemoval(request({ deleteBranch: true, branchArchive: ARCHIVE }), ports));
     assert.equal(plan.branch?.bundle, join(ARCHIVE, 'fix-t4-a-b-abc1234.bundle'));
@@ -193,8 +193,8 @@ describe('planRemoval and carryOut', () => {
 
   describe('on a detached HEAD, tells whether the default branch holds every commit of it (T1856)', () => {
     const DETACHED = [
-      { path: MAIN, branch: 'main', locked: undefined },
-      { path: TOP, branch: undefined, locked: undefined },
+      { path: MAIN, branch: 'main', locked: undefined, head: undefined },
+      { path: TOP, branch: undefined, locked: undefined, head: undefined },
     ];
 
     it('names the default branch when it holds them all, as teamrig merge leaves the worktree it merged from', async () => {
@@ -250,12 +250,12 @@ describe('planRemoval and carryOut', () => {
     it('when git lists no worktrees, or not this one', async () => {
       assert.match(await refusal(planRemoval(request(), world({ worktrees: undefined }).ports)), /git cannot list the worktrees/);
       assert.match(await refusal(planRemoval(request(), world({ worktrees: [] }).ports)), /git cannot list the worktrees/);
-      const onlyMain = world({ worktrees: [{ path: MAIN, branch: 'main', locked: undefined }] });
+      const onlyMain = world({ worktrees: [{ path: MAIN, branch: 'main', locked: undefined, head: undefined }] });
       assert.match(await refusal(planRemoval(request(), onlyMain.ports)), /git does not list \/w\/t4 as a worktree/);
     });
 
     it('a locked worktree, with its reason when it has one', async () => {
-      const locked = (reason: string): World => world({ worktrees: [{ path: MAIN, branch: 'main', locked: undefined }, { path: TOP, branch: 't4', locked: reason }] });
+      const locked = (reason: string): World => world({ worktrees: [{ path: MAIN, branch: 'main', locked: undefined, head: undefined }, { path: TOP, branch: 't4', locked: reason, head: undefined }] });
       assert.equal(await refusal(planRemoval(request(), locked('').ports)), `${TOP} is locked: unlock it with git worktree unlock first`);
       assert.equal(await refusal(planRemoval(request(), locked('on a laptop').ports)), `${TOP} is locked (on a laptop): unlock it with git worktree unlock first`);
     });
@@ -291,12 +291,12 @@ describe('planRemoval and carryOut', () => {
     });
 
     it('a branch delete with no branch, no base, a base git reads as an option or the base itself', async () => {
-      const detached = world({ worktrees: [{ path: MAIN, branch: 'main', locked: undefined }, { path: TOP, branch: undefined, locked: undefined }] });
+      const detached = world({ worktrees: [{ path: MAIN, branch: 'main', locked: undefined, head: undefined }, { path: TOP, branch: undefined, locked: undefined, head: undefined }] });
       assert.match(await refusal(planRemoval(request({ deleteBranch: true }), detached.ports)), /has no branch checked out \(a detached HEAD\)/);
       assert.match(await refusal(planRemoval(request({ deleteBranch: true }), world({ defaultBase: undefined }).ports)), /origin\/HEAD names no branch: give the branch it merged into with --base <ref>/);
       assert.match(await refusal(planRemoval(request({ deleteBranch: true, base: '--all' }), world().ports)), /--base --all reads as an option to git/);
       assert.match(await refusal(planRemoval(request({ deleteBranch: true, base: 't4' }), world().ports)), /t4 is the branch it merges into \(t4\): it is kept/);
-      const onMain = world({ worktrees: [{ path: '/w/bare.git', branch: undefined, locked: undefined }, { path: TOP, branch: 'main', locked: undefined }] }, { '/w/bare.git/HEAD': { kind: 'file' } });
+      const onMain = world({ worktrees: [{ path: '/w/bare.git', branch: undefined, locked: undefined, head: undefined }, { path: TOP, branch: 'main', locked: undefined, head: undefined }] }, { '/w/bare.git/HEAD': { kind: 'file' } });
       assert.match(await refusal(planRemoval(request({ deleteBranch: true }), onMain.ports)), /main is the branch it merges into \(origin\/main\)/);
     });
 
@@ -475,8 +475,8 @@ describe('carryOut puts back every link it unlinked when the removal stops', () 
 
   describe('but not when git stopped partway, past dropping its record of the worktree (T1051)', () => {
     const LISTED: readonly WorktreeEntry[] = [
-      { path: MAIN, branch: 'main', locked: undefined },
-      { path: TOP, branch: 't4', locked: undefined },
+      { path: MAIN, branch: 'main', locked: undefined, head: undefined },
+      { path: TOP, branch: 't4', locked: undefined, head: undefined },
     ];
 
     it('puts no link back, proves each target untouched and says why the folder is left and to run it again', async () => {
@@ -554,7 +554,7 @@ function leftoverWorld(answers: FakeGitAnswers = {}, nodes: Readonly<Record<stri
     [WEB]: { kind: 'folder' },
     ...nodes,
   });
-  const git = new FakeWorktreeGit({ worktrees: [{ path: MAIN, branch: 'main', locked: undefined }], tracked: [], ...answers });
+  const git = new FakeWorktreeGit({ worktrees: [{ path: MAIN, branch: 'main', locked: undefined, head: undefined }], tracked: [], ...answers });
   return { files, git, ports: { git, files } };
 }
 
@@ -591,7 +591,7 @@ describe('the leftover of a removal git stopped partway (T1051)', () => {
 
   it('counts the folders under it, and names a lone folder an empty one', async () => {
     const one = new FakeWorktreeFiles({ [`${HUSK}/src`]: { kind: 'folder' } });
-    const git = new FakeWorktreeGit({ worktrees: [{ path: MAIN, branch: 'main', locked: undefined }] });
+    const git = new FakeWorktreeGit({ worktrees: [{ path: MAIN, branch: 'main', locked: undefined, head: undefined }] });
     assert.deepEqual(describeLeftover(leftoverOf(await planRemoval(leftoverRequest(), { git, files: one }))), [`would remove ${HUSK} and the 1 empty folder under it`]);
     const lone = new FakeWorktreeFiles({ [HUSK]: { kind: 'folder' } });
     const plan = leftoverOf(await planRemoval(leftoverRequest(), { git, files: lone }));
@@ -616,7 +616,7 @@ describe('the leftover of a removal git stopped partway (T1051)', () => {
     const NOT_IN_GIT = `${HUSK} is not in a git worktree`;
 
     it('one git still lists, or when git cannot list its worktrees', async () => {
-      const listed = leftoverWorld({ worktrees: [{ path: MAIN, branch: 'main', locked: undefined }, { path: HUSK, branch: 't5', locked: undefined }] });
+      const listed = leftoverWorld({ worktrees: [{ path: MAIN, branch: 'main', locked: undefined, head: undefined }, { path: HUSK, branch: 't5', locked: undefined, head: undefined }] });
       assert.equal(await refusal(planRemoval(leftoverRequest(), listed.ports)), NOT_IN_GIT);
       assert.equal(await refusal(planRemoval(leftoverRequest(), leftoverWorld({ worktrees: undefined }).ports)), NOT_IN_GIT);
     });
@@ -634,7 +634,7 @@ describe('the leftover of a removal git stopped partway (T1051)', () => {
 
     it('one inside a linked worktree, which is that worktree\'s own', async () => {
       const inLinked = `${TOP}/.claude/worktrees/t5`;
-      const { ports } = leftoverWorld({ top: TOP, worktrees: [{ path: MAIN, branch: 'main', locked: undefined }, { path: TOP, branch: 't4', locked: undefined }] }, { [inLinked]: { kind: 'folder' } });
+      const { ports } = leftoverWorld({ top: TOP, worktrees: [{ path: MAIN, branch: 'main', locked: undefined, head: undefined }, { path: TOP, branch: 't4', locked: undefined, head: undefined }] }, { [inLinked]: { kind: 'folder' } });
       const folders: readonly WorktreeFolder[] = [{ folder: `${TOP}/.claude/worktrees`, mainDir: MAIN }];
       assert.equal(await refusal(planRemoval(request({ path: inLinked, worktreeFolders: folders }), ports)), `${inLinked} is inside the worktree ${TOP}: give its top folder`);
     });

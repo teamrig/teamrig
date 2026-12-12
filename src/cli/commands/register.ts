@@ -1363,7 +1363,7 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   const { overSizeMultiple } = own.config.register.check;
   const spent = overSizeMultiple > 0 ? await readTaskSpend(runtime, own.paths, own.config, now.getTime()) : undefined;
   // OVERLAP reads the own team's branches, in the worktrees of its own delivery repos.
-  const overlaps = teamOverlapFlags(runtime, own.config, own.paths, [...own.snapshot.state.tasks.values()]);
+  const overlaps = await teamOverlapFlags(runtime, own.config, own.paths, [...own.snapshot.state.tasks.values()]);
   const runFiles = await readRunFiles(
     runtime,
     teams.flatMap((rolled) => [...rolled.snapshot.state.tasks.values()]),

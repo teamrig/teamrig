@@ -22,8 +22,8 @@ function worktrees(answers: FakeGitAnswers = {}): { files: FakeWorktreeFiles; gi
     {
       top: '/w/t4',
       worktrees: [
-        { path: '/w/main', branch: 'main', locked: undefined },
-        { path: '/w/t4', branch: 't4', locked: undefined },
+        { path: '/w/main', branch: 'main', locked: undefined, head: undefined },
+        { path: '/w/t4', branch: 't4', locked: undefined, head: undefined },
       ],
       changes: [],
       tracked: ['src/index.ts'],
@@ -131,8 +131,8 @@ describe('runCli: worktree remove in a team removes only what the caller may (T1
     assert.equal(added.code, EXIT.ok, added.stdout.join('\n'));
     const { git, ports } = worktrees({
       worktrees: [
-        { path: '/w/main', branch: 'main', locked: undefined },
-        { path: '/w/t4', branch: 't1-parser', locked: undefined },
+        { path: '/w/main', branch: 'main', locked: undefined, head: undefined },
+        { path: '/w/t4', branch: 't1-parser', locked: undefined, head: undefined },
       ],
     });
     return { kit, git, ports };
@@ -156,8 +156,8 @@ describe('runCli: worktree remove in a team removes only what the caller may (T1
     const { kit } = await teamWorld();
     const { files, git, ports } = worktrees({
       worktrees: [
-        { path: '/w/main', branch: 'main', locked: undefined },
-        { path: '/w/t4', branch: 't1-parser', locked: undefined },
+        { path: '/w/main', branch: 'main', locked: undefined, head: undefined },
+        { path: '/w/t4', branch: 't1-parser', locked: undefined, head: undefined },
       ],
       commitsNotOn: 1,
       subjectsNotOn: 0,
@@ -182,8 +182,8 @@ describe('runCli: worktree remove in a team removes only what the caller may (T1
 
   describe('a worktree teamrig merge left on a detached HEAD (T1856)', () => {
     const DETACHED = [
-      { path: '/w/main', branch: 'main', locked: undefined },
-      { path: '/w/t4', branch: undefined, locked: undefined },
+      { path: '/w/main', branch: 'main', locked: undefined, head: undefined },
+      { path: '/w/t4', branch: undefined, locked: undefined, head: undefined },
     ];
     const BRAVO = { TEAMRIG_SESSION: 'bravo', CLAUDE_CODE_SESSION_ID: CLAUDE_SESSION };
 
@@ -240,7 +240,7 @@ describe('runCli: worktree remove clears the leftover of a removal git stopped p
       [`${MODULES}/keep.txt`]: { kind: 'file' },
       [`${husk}/node_modules`]: { kind: 'link', target: MODULES },
     });
-    const git = new FakeWorktreeGit({ top, worktrees: [{ path: '/w/main', branch: 'main', locked: undefined }], tracked: [] });
+    const git = new FakeWorktreeGit({ top, worktrees: [{ path: '/w/main', branch: 'main', locked: undefined, head: undefined }], tracked: [] });
     return { files, git, ports: { git, files } };
   }
 
