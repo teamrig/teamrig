@@ -8,6 +8,12 @@ import { isRecord } from '../core/guards.ts';
 import { parseVersion } from '../core/release-version.ts';
 import type { PluginInstall } from '../ports/host/index.ts';
 
+/**
+ * The docked task pane's plugin names, the one it has now first: `teamrig-pane` is its name before the rename to
+ * `teamrig-ui`, which a machine installed earlier still holds.
+ */
+export const PANE_PLUGINS: readonly string[] = ['teamrig-ui', 'teamrig-pane'];
+
 /** The plugins the update notice tells of: teamrig's own, each from its own marketplace. */
 export const TRACKED_PLUGINS: readonly string[] = ['teamrig', 'teamrig-pane'];
 

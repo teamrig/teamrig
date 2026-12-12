@@ -6320,7 +6320,8 @@ every session of the team (retired ones left out) has opened a tab once; fix `te
 `budget`: the daily budget is on; fix `teamrig budget setup --session <lead> --over ask-lead`, then the same line with
 `--yes`. `rules-settled`: the team's local rules were judged against the core rules; once a scan recorded a verdict or
 a conflict, a line added later is the next scan's and not a step left undone; fix: the lead runs `teamrig rules scan`.
-`task-ui`: the released task UI of this version is installed (ok when the version ships none); fix `teamrig ui`. A
+`task-ui`: the docked pane is installed as a plugin of the AI CLI (`teamrig-ui`, or `teamrig-pane` from before its
+rename), else the released task UI of this version is installed (ok when the version ships none); fix `teamrig ui`. A
 missing setup step counts as a problem on the `STATUS` line, so a session opens naming the first one with its fix.
 
 The first line, `STATUS`, is the same line a session opens with ([teamrig hook session-start](#teamrig-hook-session-start)):

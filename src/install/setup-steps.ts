@@ -7,8 +7,15 @@ import { INSTALL_CHECK_BASELINE, type InstallStep, type StepState } from './step
  * setup flow is older than the check, so each step carries the install check's baseline: no update names one as new.
  */
 
-/** What the released task UI of this teamrig looks like on this machine. */
-export type UiLook = { readonly kind: 'unreleased' } | { readonly kind: 'installed'; readonly version: string } | { readonly kind: 'missing'; readonly version: string; readonly why: string };
+/**
+ * What the task UI looks like on this machine: the docked pane the host installed as a plugin (`version` empty where
+ * the plugin list names none), else the released standalone UI of this teamrig.
+ */
+export type UiLook =
+  | { readonly kind: 'docked'; readonly plugin: string; readonly version: string }
+  | { readonly kind: 'unreleased' }
+  | { readonly kind: 'installed'; readonly version: string }
+  | { readonly kind: 'missing'; readonly version: string; readonly why: string };
 
 /** What the setup steps read, each a narrow port so a spec gives fakes and the CLI the team's stores. */
 export interface SetupStepDeps {
@@ -70,6 +77,8 @@ export const TASK_UI_STEP: InstallStep<SetupStepDeps> = {
   probe: async (deps): Promise<StepState> => {
     const ui = await deps.ui();
     switch (ui.kind) {
+      case 'docked':
+        return { kind: 'ok', detail: `the docked pane ${[ui.plugin, ui.version].filter((word) => word !== '').join(' ')} installed` };
       case 'unreleased':
         return { kind: 'ok', detail: 'no released task UI in this version' };
       case 'installed':

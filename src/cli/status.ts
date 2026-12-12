@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import type { Roster } from '../config/roster.ts';
 import type { KitConfig } from '../config/types.ts';
 import { KIT_NAME, resolveKitHome } from '../core/home.ts';
@@ -13,8 +14,9 @@ import { SessionRecordStore } from '../sessions/record.ts';
 import type { StatusReport, StatusSeat, StatusTeam } from '../status/report.ts';
 import { installedEntry, uiFolder } from '../ui/install.ts';
 import type { UiPin } from '../ui/released.ts';
+import { PANE_PLUGINS } from '../update/sources.ts';
 import { openRuleLines } from './commands/rule-conflicts.ts';
-import { hostNameOf } from './host.ts';
+import { hostNameOf, pathsIfKnown, pluginIfKept } from './host.ts';
 import { rosterOf, type Kit } from './kit.ts';
 import type { CliRuntime } from './runtime.ts';
 
@@ -51,6 +53,32 @@ async function unjudgedRulesOf(runtime: CliRuntime, kit: Kit, config: KitConfig)
   return openRuleLines(runtime, kit, config);
 }
 
+/**
+ * The task UI on this machine: the docked pane where the run's host lists it among its plugins (by either of its
+ * names), else the standalone UI `teamrig ui` installs. A host that keeps no plugin list, or lists no pane, is held to
+ * the standalone UI only.
+ */
+export async function taskUiLookOf(runtime: Pick<CliRuntime, 'files' | 'host' | 'env' | 'platform' | 'userHome'>, kitHome: string, pin: UiPin | undefined): Promise<UiLook> {
+  return (await dockedPaneOf(runtime)) ?? uiLookOf(runtime, kitHome, pin);
+}
+
+async function dockedPaneOf(runtime: Pick<CliRuntime, 'files' | 'host' | 'env' | 'platform' | 'userHome'>): Promise<UiLook | undefined> {
+  const plugin = pluginIfKept(runtime);
+  const pluginsFolder = pathsIfKnown(runtime)?.pluginsFolder(runtime.userHome);
+  if (plugin === undefined || pluginsFolder === undefined) {
+    return undefined;
+  }
+  const text = await runtime.files.read(join(pluginsFolder, plugin.listFile));
+  const installs = text === undefined ? [] : (plugin.installs(text) ?? []);
+  for (const name of PANE_PLUGINS) {
+    const install = installs.find((each) => each.plugin === name);
+    if (install !== undefined) {
+      return { kind: 'docked', plugin: name, version: install.version };
+    }
+  }
+  return undefined;
+}
+
 /** The pinned task UI's folder under the kit home, held to the pin as `teamrig ui` holds it before it starts it. */
 export async function uiLookOf(runtime: Pick<CliRuntime, 'files'>, kitHome: string, pin: UiPin | undefined): Promise<UiLook> {
   if (pin === undefined) {
@@ -79,7 +107,7 @@ export async function setupResults(runtime: CliRuntime, kit: Kit, config: KitCon
     budgetOn: config.budget.enabled,
     unopened: () => unopenedOf(runtime, kit, roster, self),
     unjudgedRules: () => unjudgedRulesOf(runtime, kit, config),
-    ui: () => uiLookOf(runtime, kit.paths.kitHome, runtime.releasedUi),
+    ui: () => taskUiLookOf(runtime, kit.paths.kitHome, runtime.releasedUi),
   };
   return checkInstall(SETUP_STEPS, deps, { timeoutMs: PROBE_TIMEOUT_MS, sleep: runtime.idleSleep });
 }
