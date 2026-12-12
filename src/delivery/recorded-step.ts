@@ -55,10 +55,17 @@ export interface StepRecordSetup {
  */
 export interface StepOwner extends ProcessRequest {
   readonly session: string;
+  /** The detached queue run the step runs in (`teamrig queue --detach`); recorded as `run`. */
+  readonly run?: string;
 }
 
 /** A queued step as the ledger names it. */
 export interface StepMark extends StepOwner {
+  /**
+   * The id its start and end records take: the host lock's ticket for its step (`teamrig queue`), so a reader joins a
+   * running step's share, its records and its status file by one id; a new one when unset.
+   */
+  readonly id?: string;
   readonly what: string;
   /** When the step began to wait for the host lock, in ms; recorded as `queuedAt`. */
   readonly queuedAt?: number;
@@ -85,9 +92,9 @@ export function marksOfTaking(owner: StepOwner, waited: Waited): (what: string) 
   };
 }
 
-/** An owner's request as its records store it: `kind`, and `task` and its `priority` when it names them. */
-function requestFieldsOf(owner: StepOwner): Pick<QueuedStepRecord, 'kind' | 'task' | 'priority'> {
-  return processRequest(owner.kind, owner.task, owner.priority);
+/** An owner's request as its records store it: `kind`, and `task` and its `priority` when it names them, then its `run`. */
+function requestFieldsOf(owner: StepOwner): Pick<QueuedStepRecord, 'kind' | 'task' | 'priority' | 'run'> {
+  return { ...processRequest(owner.kind, owner.task, owner.priority), ...(owner.run === undefined ? {} : { run: owner.run }) };
 }
 
 /** A mark's wait as the start record stores it: `queuedAt` as an ISO time, `waits` only when any cause took time. */
@@ -133,7 +140,7 @@ async function recordWatched<T>(ports: StepRecordPorts, setup: StepRecordSetup, 
   const sampleMs = setup.delivery.queue.memorySampleSeconds * 1_000;
   const start: QueuedStepRecord = {
     type: 'heavy',
-    id: ports.newId(),
+    id: mark.id ?? ports.newId(),
     session: mark.session,
     what: mark.what,
     ...requestFieldsOf(mark),

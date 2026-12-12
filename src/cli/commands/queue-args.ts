@@ -4,4 +4,4 @@
  */
 export const QUEUE_FLAGS: readonly string[] = ['session', 'what', 'max-minutes', 'kind', 'task', 'memory-mb', 'detached-run', 'arrived-at'];
 
-export const QUEUE_SWITCHES: readonly string[] = ['small', 'exclusive', 'pre-push', 'detach', 'dispatch'];
+export const QUEUE_SWITCHES: readonly string[] = ['small', 'exclusive', 'pre-push', 'detach', 'dispatch', 'json'];

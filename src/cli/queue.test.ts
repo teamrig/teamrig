@@ -125,11 +125,11 @@ describe('teamrig queue', () => {
     });
     const result = await kit.run(BUILD, { steps });
     assert.deepEqual(result, { code: 0, stdout: [heavyShared('2030-01-08 10:00:02 UTC'), '2030-01-08 10:00:02 UTC running: build api (killed after 45m)', 'DONE exit 0'], stderr: [] });
-    const request = { kind: 'build', class: 'Improvements', classPct: 15, needMb: 2048, heavy: true, exclusive: false };
+    const request = { kind: 'build', class: 'Improvements', classPct: 15, needMb: 2048, heavy: true, exclusive: false, maxRunMinutes: 45 };
     const share = { id: 'id-1', pid: 4242, session: 'alpha', purpose: 'heavy: build api', kit: KIT_VERSION, acquiredAt: '2030-01-08T10:00:02.000Z', expiresAt: '2030-01-08T12:30:02.000Z', reserveMb: 2048, heavy: true, request };
     assert.deepEqual(whileRunning, [undefined, share]);
     assert.equal(kit.files.get(`${SHARED}/id-1.json`), undefined, 'the share is released');
-    const start = { type: 'heavy', id: 'id-2', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: null, exitCode: null };
+    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: null, exitCode: null };
     assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:05:02.000Z', exitCode: 0 }], 'a heavy share is not recorded as shared: that marks a small step');
   });
 
@@ -178,7 +178,7 @@ describe('teamrig queue', () => {
       expiresAt: '2030-01-08T12:30:02.000Z',
     });
     assert.equal(kit.files.get(LOCK), undefined, 'the lock is released');
-    const start = { type: 'heavy', id: 'id-2', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: null, exitCode: null };
+    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: null, exitCode: null };
     assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:05:02.000Z', exitCode: 0 }]);
   });
 
@@ -236,7 +236,7 @@ describe('teamrig queue', () => {
       ],
       stderr: [],
     });
-    assert.deepEqual(ledgerOf(kit)[1], { type: 'heavy', id: 'id-2', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: '2030-01-08T10:45:02.000Z', exitCode: 124, endFreeMb: ROOMY_FREE_MB });
+    assert.deepEqual(ledgerOf(kit)[1], { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: '2030-01-08T10:45:02.000Z', exitCode: 124, endFreeMb: ROOMY_FREE_MB });
   });
 
   it('prints FAILED for a step a signal stopped, recorded as exit 1', async () => {
@@ -305,7 +305,7 @@ describe('teamrig queue', () => {
       ],
       stderr: [],
     });
-    const start = { type: 'heavy', id: 'id-2', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', waits: { lock: 30 * MINUTE, cutoff: 13.5 * 60 * MINUTE + FIRST_IN_LINE_POLL_MS }, queueFreeMb: ROOMY_FREE_MB, cwd: APP, startedAt: '2030-01-09T00:00:02.000Z', endedAt: null, exitCode: null };
+    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', waits: { lock: 30 * MINUTE, cutoff: 13.5 * 60 * MINUTE + FIRST_IN_LINE_POLL_MS }, queueFreeMb: ROOMY_FREE_MB, cwd: APP, startedAt: '2030-01-09T00:00:02.000Z', endedAt: null, exitCode: null };
     assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-09T00:01:02.000Z', exitCode: 0 }]);
   });
 
@@ -378,7 +378,7 @@ describe('teamrig queue', () => {
     await kit.files.write(LOCK, heldBy('2030-01-08T10:03:00.000Z'));
     assert.equal((await kit.run(BUILD, { steps, memory, sessionProcesses: otherRuns() })).code, 0);
     assert.deepEqual(memory.watches, [{ root: FakeSteps.PID, intervalMs: 15_000, stopped: true }], "the step's own process's tree, not the dispatcher's (T4291), every 15 s");
-    const start = { type: 'heavy', id: 'id-2', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', waits: { lock: 3 * MINUTE + 2_000 }, queueFreeMb: ROOMY_FREE_MB, cwd: APP, startedAt: '2030-01-08T10:03:02.000Z', endedAt: null, exitCode: null };
+    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', waits: { lock: 3 * MINUTE + 2_000 }, queueFreeMb: ROOMY_FREE_MB, cwd: APP, startedAt: '2030-01-08T10:03:02.000Z', endedAt: null, exitCode: null };
     assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:08:02.000Z', exitCode: 0, peakTreeMb: 1900, ownPeak: true, lowFreeMb: 6400 }]);
   });
 
@@ -427,7 +427,7 @@ describe('teamrig queue', () => {
       stderr: [],
     });
     assert.equal(steps.ran[0]?.stop?.aborted, true);
-    const start = { type: 'heavy', id: 'id-2', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: null, exitCode: null };
+    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: null, exitCode: null };
     assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:00:02.000Z', exitCode: 129, endFreeMb: ROOMY_FREE_MB }]);
     assert.deepEqual([kit.files.get(LOCK), starters.openWatches], [undefined, 0]);
   });
@@ -498,10 +498,11 @@ describe('teamrig queue', () => {
     assert.deepEqual([result.code, result.stdout.at(-1), kit.files.get(LOCK)], [0, 'DONE exit 0', undefined]);
   });
 
-  it("gives its command the lock's id, so a queued step the command starts runs under this lock", async () => {
+  it("gives its command the lock's id, so a queued step the command starts runs under this lock, and the file it may write its status to", async () => {
     const { kit, steps } = harness();
     await kit.run(BUILD, { steps });
     assert.equal(steps.ran[0]?.env['TEAMRIG_HOST_LOCK'], 'id-1');
+    assert.equal(steps.ran[0]?.env['TEAMRIG_STEP_STATUS'], join(`${LOCK}.status`, 'id-1.json'), 'the file it may write its status to, for teamrig queue --json (T3364)');
   });
 
   it("runs a step its parent's live lock covers at once, in the parent's session, without a ledger record", async () => {
@@ -663,7 +664,7 @@ describe('teamrig queue', () => {
       const { kit, steps } = harness();
       steps.ends(0, MINUTE);
       assert.equal((await kit.run(['queue', '--session', 'alpha', '--what', what, ...flags, '--', ...command], { steps })).code, 0);
-      const start = { type: 'heavy', id: 'id-2', session: 'alpha', what, ...request, kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: null, exitCode: null };
+      const start = { type: 'heavy', id: 'id-1', session: 'alpha', what, ...request, kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: null, exitCode: null };
       assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:01:02.000Z', exitCode: 0 }]);
     });
   }
@@ -674,7 +675,7 @@ describe('teamrig queue', () => {
     assert.equal(added.code, EXIT.ok, added.stderr.join('\n'));
     steps.ends(0, MINUTE);
     assert.equal((await kit.run(['queue', '--session', 'alpha', '--what', 'T1 build', '--', 'npm', 'run', 'build'], { steps })).code, 0);
-    const start = { type: 'heavy', id: 'id-2', session: 'alpha', what: 'T1 build', kind: 'build', task: 'T1', priority: 2, kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: null, exitCode: null };
+    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'T1 build', kind: 'build', task: 'T1', priority: 2, kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: null, exitCode: null };
     assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:01:02.000Z', exitCode: 0 }]);
   });
 
@@ -690,7 +691,7 @@ describe('teamrig queue', () => {
     };
     const result = await kit.run(['queue', '--session', 'alpha', '--what', 'T1 build', '--', 'npm', 'run', 'build'], { steps, sessionProcesses: otherRuns(), sleep });
     assert.equal(result.code, 2, 'po holds the lock past the wait');
-    const request = { kind: 'build', task: 'T1', priority: 2, class: 'Maintenance', classPct: 25, needMb: 2048, heavy: true, exclusive: false };
+    const request = { kind: 'build', task: 'T1', priority: 2, class: 'Maintenance', classPct: 25, needMb: 2048, heavy: true, exclusive: false, maxRunMinutes: 45 };
     assert.deepEqual([requests.length > 0, requests.filter((seen) => !isDeepStrictEqual(seen, request))], [true, []]);
   });
 
@@ -755,11 +756,11 @@ describe('teamrig queue --small', () => {
     const result = await kit.run(SPECS, { steps });
     const lines = [`2030-01-08 10:00:02 UTC sharing the host: 2048 MB held for it (${ROOMY_FREE_MB} MB free, 0 other small steps)`, '2030-01-08 10:00:02 UTC running: specs (killed after 10m)', 'DONE exit 0'];
     assert.deepEqual(result, { code: 0, stdout: lines, stderr: [] });
-    const request = { kind: 'test', class: 'Improvements', classPct: 15, needMb: 2048, heavy: false, exclusive: false };
+    const request = { kind: 'test', class: 'Improvements', classPct: 15, needMb: 2048, heavy: false, exclusive: false, maxRunMinutes: 10 };
     const share = { id: 'id-1', pid: 4242, session: 'alpha', purpose: 'small: specs', kit: KIT_VERSION, acquiredAt: '2030-01-08T10:00:02.000Z', expiresAt: '2030-01-08T12:30:02.000Z', reserveMb: 2048, request };
     assert.deepEqual(whileRunning, [undefined, share], 'a step whose label names no task asks at the default class, with no priority');
     assert.equal(kit.files.get(`${SHARED}/id-1.json`), undefined, 'the share is released');
-    const start = { type: 'heavy', id: 'id-2', session: 'alpha', what: 'specs', kind: 'test', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, shared: true, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: null, exitCode: null };
+    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'specs', kind: 'test', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, shared: true, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: null, exitCode: null };
     assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:05:02.000Z', exitCode: 0 }]);
   });
 
@@ -876,7 +877,7 @@ describe('teamrig queue --small', () => {
     assert.equal((await kit.run(BUILD, { steps, memory })).code, 0);
     const [start] = ledgerOf(kit);
     const short = 3 * FIRST_IN_LINE_POLL_MS;
-    assert.deepEqual(start, { type: 'heavy', id: 'id-2', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', waits: { memory: short }, queueFreeMb: 5000, cwd: APP, startedAt: new Date(Date.parse('2030-01-08T10:00:00Z') + short).toISOString(), endedAt: null, exitCode: null }, 'it waits two short looks of the first in line, then its last look before it takes the lock');
+    assert.deepEqual(start, { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', waits: { memory: short }, queueFreeMb: 5000, cwd: APP, startedAt: new Date(Date.parse('2030-01-08T10:00:00Z') + short).toISOString(), endedAt: null, exitCode: null }, 'it waits two short looks of the first in line, then its last look before it takes the lock');
   });
 
   it('holds for a heavy step its latest runs\' peak with a quarter more when that passes delivery.queue.heavyReserveMb (T2192)', async () => {
@@ -953,7 +954,7 @@ describe('teamrig queue --exclusive', () => {
     const lock = { id: 'id-1', pid: 4242, session: 'alpha', purpose: 'heavy: build api', kit: KIT_VERSION, acquiredAt: '2030-01-08T10:00:02.000Z', expiresAt: '2030-01-08T12:30:02.000Z' };
     assert.deepEqual(whileRunning, [lock, undefined]);
     assert.equal(kit.files.get(LOCK), undefined, 'the lock is released');
-    const start = { type: 'heavy', id: 'id-2', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: null, exitCode: null };
+    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, cwd: APP, startedAt: '2030-01-08T10:00:02.000Z', endedAt: null, exitCode: null };
     assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:05:02.000Z', exitCode: 0 }]);
   });
 
@@ -969,7 +970,7 @@ describe('teamrig queue --exclusive', () => {
     const held = '1 small step: po (heavy: specs) since 2030-01-08 09:50 UTC';
     assert.deepEqual(result, { code: 2, stdout: [`2030-01-08 10:00:02 UTC waiting for the host lock: ${held}`, `REFUSED host lock still held by ${held}`], stderr: [] });
     assert.deepEqual([steps.ran, kit.files.get(LOCK), kit.files.get(`${SHARED}/other.json`)], [[], undefined, sharedBy()]);
-    const request = { kind: 'build', class: 'Improvements', classPct: 15, needMb: 2048, heavy: true, exclusive: true };
+    const request = { kind: 'build', class: 'Improvements', classPct: 15, needMb: 2048, heavy: true, exclusive: true, maxRunMinutes: 45 };
     assert.deepEqual([requests.length > 0, requests.filter((seen) => !isDeepStrictEqual(seen, request))], [true, []]);
   });
 
@@ -1182,6 +1183,23 @@ describe('teamrig queue --detach (T2227)', () => {
     });
   });
 
+  it('records its step under its host lock ticket id, naming its run, so one id joins the lock, the ledger and the run (T3364)', async () => {
+    const { kit, steps } = harness();
+    const held: string[][] = [];
+    steps.ends(0, MINUTE).whileRunning(async () => {
+      held.push(await kit.files.list(SHARED));
+    });
+    assert.equal((await kit.run(DETACHED_BUILD, { steps })).code, 0);
+    const ids = ledgerOf(kit).map((record) => (isRecord(record) ? [record['id'], record['run']] : []));
+    assert.deepEqual([held, ids], [
+      [['id-1.json']],
+      [
+        ['id-1', DETACHED_ID],
+        ['id-1', DETACHED_ID],
+      ],
+    ]);
+  });
+
   it('refuses under a pipeline freeze on its kind, starting nothing', async () => {
     const { kit, steps } = harness();
     await kit.files.write(PIPELINE_FREEZES, pipelineFreezes({ from: '2030-01-08T09:00:00.000Z' }));
@@ -1282,6 +1300,21 @@ describe('teamrig queue --detached-run (T2227)', () => {
     assert.deepEqual(trees.ranLooks, ['/wt', '/wt'], 'the start and the step both read the tree moved to');
     const start = parseQueuedStep(ledgerOf(kit)[0]);
     assert.deepEqual([start?.cwd, start?.gitTop], ['/wt', '/wt']);
+  });
+
+  it('names its run on its ticket, for a reader of the line to find its log where one dispatcher runs many steps (T3364)', async () => {
+    const { kit, steps } = harness({ ...TEAM, delivery: { queue: { waitMinutes: 1, admission: 'pipeline' }, wait: { pollSeconds: 30 } } });
+    await kit.files.write(LOCK, heldBy());
+    const runs: unknown[] = [];
+    const sleep = async (ms: number): Promise<void> => {
+      for (const request of await lineRequests(kit.files, LOCK)) {
+        runs.push(isRecord(request) ? request['run'] : undefined);
+      }
+      await kit.clock.sleep(ms);
+    };
+    const result = await kit.run(DETACHED_BUILD, { steps, sessionProcesses: otherRuns(), sleep });
+    assert.equal(result.code, 2, 'po holds the lock past the wait');
+    assert.deepEqual([runs.length > 0, runs.filter((run) => run !== DETACHED_ID)], [true, []]);
   });
 
   it("says nothing more of an unchanged tree, and a step that runs in the caller's shell prints no header", async () => {

@@ -85,6 +85,13 @@ export interface TicketRequest extends LineRequest {
   readonly needMb: number;
   readonly heavy: boolean;
   readonly exclusive: boolean;
+  /** The minutes its step may run before it is killed (`--max-minutes`), when its asker says, for a reader to show when that comes. */
+  readonly maxRunMinutes?: number;
+  /**
+   * The detached run its step runs in, when it runs in one, for a reader to name its run and log: a dispatcher runs many
+   * steps in one process, so its pid names no one step (T3364).
+   */
+  readonly run?: string;
 }
 
 /**
@@ -199,6 +206,10 @@ export interface StepAsk {
   readonly need?: StepNeed;
   readonly exclusive?: boolean;
   readonly request?: LineRequest;
+  /** The minutes the step may run, carried by its ticket and share as `maxRunMinutes`. */
+  readonly maxRunMinutes?: number;
+  /** The detached run the step runs in, carried by its ticket and share as `run`. */
+  readonly run?: string;
   readonly arrivedAt?: number;
   readonly back?: StepBack;
   readonly cutoffUtc?: string;
@@ -232,7 +243,7 @@ interface Holding {
 }
 
 /** A share set aside, as `<lock>.away/<id>.json` keeps it: `awayAt`, when it was set aside; left out by an older teamrig. */
-interface AwayShare extends HostShare {
+export interface AwayShare extends HostShare {
   readonly awayAt?: string;
 }
 
@@ -536,7 +547,15 @@ function isLockWaiter(value: unknown): value is LockWaiter {
 }
 
 function isTicketRequest(value: unknown): value is TicketRequest {
-  return isLineRequest(value) && isRecord(value) && isNonNegativeInteger(value['needMb']) && typeof value['heavy'] === 'boolean' && typeof value['exclusive'] === 'boolean';
+  return (
+    isLineRequest(value) &&
+    isRecord(value) &&
+    isNonNegativeInteger(value['needMb']) &&
+    typeof value['heavy'] === 'boolean' &&
+    typeof value['exclusive'] === 'boolean' &&
+    (value['maxRunMinutes'] === undefined || isNonNegativeInteger(value['maxRunMinutes'])) &&
+    (value['run'] === undefined || typeof value['run'] === 'string')
+  );
 }
 
 function isWaitCause(value: unknown): value is WaitCause {
@@ -972,6 +991,7 @@ export class HostLock {
   private readonly turns: string;
   private readonly ended: string;
   private readonly away: string;
+  private readonly status: string;
   private readonly ttlMs: number;
   private readonly ports: HostLockPorts;
 
@@ -980,6 +1000,7 @@ export class HostLock {
     this.queue = `${path}.queue`;
     this.shared = `${path}.shared`;
     this.away = `${path}.away`;
+    this.status = `${path}.status`;
     this.admit = new AdmitFile(`${path}.admit`, ports);
     this.turns = `${path}.turns.json`;
     this.ended = `${path}.ended`;
@@ -1068,10 +1089,38 @@ export class HostLock {
    */
   async release(lock: HostLockInfo): Promise<boolean> {
     const name = `${lock.id}.json`;
-    if (SHARE_NAME.test(name) && (await this.ports.files.remove(join(this.away, name)))) {
-      return true;
+    if (!SHARE_NAME.test(name)) {
+      return this.dropHeld(lock.id);
     }
-    return this.dropHeld(lock.id);
+    // The step's status file goes with it: a reader shows one only for a step that runs or waits.
+    await this.ports.files.remove(join(this.status, name));
+    return (await this.ports.files.remove(join(this.away, name))) || this.dropHeld(lock.id);
+  }
+
+  /**
+   * The file the step holding `id` may write its status to (`$TEAMRIG_STEP_STATUS`), one JSON object such as a merge's
+   * read of its pull request's checks, for `teamrig queue --json` to show; removed when the step releases its hold.
+   */
+  statusPathOf(id: string): string {
+    return join(this.status, `${id}.json`);
+  }
+
+  /**
+   * The shares set aside while their steps wait on a remote service ({@link setAside}), oldest first, one whose step's
+   * process is gone or that cannot be read left out; takes and removes nothing. Each names when it was set aside
+   * (`awayAt`), for a reader to stop its run limit's clock meanwhile (T4218).
+   */
+  async asideShares(): Promise<AwayShare[]> {
+    const { files } = this.ports;
+    const found: AwayShare[] = [];
+    for (const name of (await files.list(this.away)).filter((entry) => SHARE_NAME.test(entry))) {
+      const text = await files.read(join(this.away, name));
+      const share = text === undefined ? undefined : parseAway(text);
+      if (share !== undefined && this.ports.alive(share.pid)) {
+        found.push(share);
+      }
+    }
+    return found.sort(byAcquiredAt);
   }
 
   /** Marks the end of the step holding `id` and removes its lock file or share; false when it holds neither. */
@@ -1808,7 +1857,9 @@ export class HostLock {
       return undefined;
     }
     const hold = this.holdOf(ask, rules);
-    return { ...request, needMb: this.heldMbOf(need), heavy: hold.kind !== 'small', exclusive: hold.kind === 'whole' };
+    const limit = ask.maxRunMinutes === undefined ? {} : { maxRunMinutes: ask.maxRunMinutes };
+    const run = ask.run === undefined ? {} : { run: ask.run };
+    return { ...request, needMb: this.heldMbOf(need), heavy: hold.kind !== 'small', exclusive: hold.kind === 'whole', ...limit, ...run };
   }
 
   /**
