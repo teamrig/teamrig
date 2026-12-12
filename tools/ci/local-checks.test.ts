@@ -50,9 +50,12 @@ describe('localChecks', () => {
     }
   });
 
-  it("runs the plugin's own tests after the build, in an empty home", () => {
+  it("runs the plugin's own tests after the build, in an empty home, skippable only where Claude Code is absent (T6787)", () => {
     const at = checks.findIndex((check) => check.name === 'plugin tests');
-    assert.deepEqual(checks[at], { name: 'plugin tests', argv: ['claude', 'plugin', 'test', 'plugins/teamrig'], isolatedHome: true });
+    const { skipWhenAbsent, ...rest } = checks[at] ?? { name: '', argv: [''] };
+    assert.deepEqual(rest, { name: 'plugin tests', argv: ['claude', 'plugin', 'test', 'plugins/teamrig'], isolatedHome: true });
+    assert.match(skipWhenAbsent ?? '', /npm run check/);
+    assert.ok(checks.filter((check) => check.skipWhenAbsent !== undefined).length === 1, 'no other check may be skipped');
     assert.ok(at > checks.findIndex((check) => check.name === 'build: compile'), 'the mod loads the built dist');
   });
 

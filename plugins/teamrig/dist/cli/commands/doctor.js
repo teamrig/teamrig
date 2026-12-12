@@ -27,6 +27,7 @@ import { EXIT, RefusedError } from "../runtime.js";
 import { readTeamRules } from "../team-rules.js";
 import { loadTree } from "../tree.js";
 import { inboxDepsOf } from "../inbox-deps.js";
+import { autoModeInstallFindings } from "../automode-install-check.js";
 /**
  * What the context findings weigh (`ContextInput`): the instruction files, memory index and skill listing of `project`
  * against `budgets`, read from the places the run's host names, and the lists of the project's newest session, its
@@ -76,7 +77,7 @@ export async function readSecretDeny(runtime, project) {
     const rules = permissions.denyRules;
     return {
         files: await readDenyRules(rules, runtime.files, runtime.userHome, project),
-        lines: permissions.denyLines(runtime.platform),
+        lines: permissions.denyLines(runtime.platform, runtime.userHome),
         unreadableDropsAll: rules.unreadableDropsAll,
         addTo: rules.addTo(runtime.userHome),
         howToAdd: (file, lines) => rules.howToAdd(file, lines),
@@ -190,6 +191,7 @@ export async function doctor(args, runtime) {
         routingOverrides: modelsIfKnown(runtime)?.routingOverrides ?? [],
         settingsEnv: await readSettingsEnv(runtime.files, sessionSettingsOf(runtime, project)),
         settingsDeny: await readSecretDeny(runtime, project),
+        autoModeInstall: await autoModeInstallFindings(runtime, paths, config),
         wideAllow: await readWideAllow(runtime, { paths, config, project }),
         launches: sessionLaunches(config, roster.ids, launchHostOf(runtime)),
         projects: await configuredProjects(runtime.probe, config, roster.ids),

@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { activeBurst, activeRush, type Rush } from '../../budget/burst.ts';
 import { parseLedger } from '../../delivery/ledger.ts';
 import { liveRunsOf } from '../../delivery/detached-runs.ts';
@@ -19,6 +20,10 @@ import { LOGIN_LOCK, loginHoldsDayStart, loginMarkerPath, loginRetryLine, type L
 import { LoginStore } from '../../restore/login-store.ts';
 import { apiRetryLine, claimApiRetry } from '../../restore/api-error.ts';
 import { PromptMarks, promptMarksDir } from '../../restore/prompt-marks.ts';
+import { claimLimitResume, limitResumeLine } from '../../restore/limit-resume.ts';
+import { parseSnapshot, snapshotDirOf } from '../../budget/snapshot.ts';
+import type { RateLimits } from '../../ports/host/index.ts';
+import { isHostSessionId } from '../../core/host-session.ts';
 import { RestoreRegistry, restoreLogPath, restoreSessionsDir } from '../../restore/registry.ts';
 import type { Task } from '../../register/fold.ts';
 import { unfinishedAfter, waitContext } from '../../register/waits.ts';
@@ -39,6 +44,7 @@ import {
 import { decideWake, effectivePriority, HELD_PRIORITY, wakeCost, wakeRestOf, type WakeDecision, type WakeInput, type WakeState, type WakeVerdict } from '../../wake/decide.ts';
 import { isExemptFromRest, restExemptionOf } from '../../wake/exempt.ts';
 import { apiRetryPrompt, apiRetryToast, type ApiRetryFacts } from '../../wake/api-retry.ts';
+import { limitResumePrompt, limitResumeToast, type LimitResumeFacts } from '../../wake/limit-resume.ts';
 import { loginRetryPrompt, loginRetryToast } from '../../wake/login-retry.ts';
 import { WakePrompts } from '../../wake/prompts.ts';
 import { logWake, WakeStore } from '../../wake/store.ts';
@@ -289,6 +295,7 @@ type CheckVerdict =
   | { readonly kind: 'moments'; readonly moments: readonly DayMoment[]; readonly tasks: readonly Task[]; readonly lastTurnAt: number | undefined }
   | { readonly kind: 'login'; readonly why: LoginRetryWhy; readonly failAt: number }
   | { readonly kind: 'api'; readonly retry: ApiRetryFacts }
+  | { readonly kind: 'limit'; readonly resume: LimitResumeFacts }
   | { readonly kind: 'fresh' }
   | { readonly kind: 'poke'; readonly rush: Rush; readonly task: Task; readonly idleMs: number; readonly plannedAfter: string | undefined; readonly lastTurnAt: number }
   | { readonly kind: 'wait'; readonly recheckAt: number | null; readonly watch: readonly string[] };
@@ -380,6 +387,20 @@ async function momentsOf(
 }
 
 /**
+ * The plan's windows as the tab's status line last read them (its snapshot, src/budget/snapshot.ts); null when the tab
+ * has no snapshot, its host reads no windows, or its id cannot name a file. A tab stopped on the limit replies no more,
+ * so this is the reading from its last good turn: it still names the window's reset.
+ */
+async function tabRateLimitsOf(runtime: CliRuntime, scope: WakeTarget): Promise<RateLimits | null> {
+  const { config, kit, tab } = scope;
+  if (!isHostSessionId(tab)) {
+    return null;
+  }
+  const text = await runtime.files.read(join(snapshotDirOf(config.budget, kit.paths), `${tab}.json`));
+  return (text === undefined ? undefined : parseSnapshot(text))?.rateLimits ?? null;
+}
+
+/**
  * Decides under the session's wake lock, so two tabs of one session never wake it twice. Urgent lines due wake it
  * with any work due as well; the asks a wake takes, and spent ones (damaged, or timed with their line seen), are
  * removed under the lock. A timed ask stays until its time. With a restart held back for work in this tab (`fresh`
@@ -391,7 +412,8 @@ async function momentsOf(
  * handed work wakes the tab once that turn ends. The budget does not hold it (the turn was spent on before it failed),
  * and no parked restart can stand in for it: a turn that failed ran no Stop hook to park one. A tab whose turn ended
  * on a transient API error (src/restore/api-error.ts) is retried next, the same way, its retry counted in its restore
- * entry.
+ * entry. A tab whose turn stopped on the plan's usage limit (src/restore/limit-resume.ts) is sent on once the limit
+ * resets, and until then nothing else wakes it: any turn would fail on the same limit (T6892).
  */
 async function decide(
   runtime: CliRuntime,
@@ -409,9 +431,17 @@ async function decide(
     if (retry.kind === 'retry') {
       return { kind: 'login', why: retry.why, failAt: retry.failAt };
     }
-    const api = await claimApiRetry(new RestoreRegistry(files, restoreSessionsDir(kit.paths.kitHome)), tab, now);
+    const registry = new RestoreRegistry(files, restoreSessionsDir(kit.paths.kitHome));
+    const api = await claimApiRetry(registry, tab, now);
     if (api.kind === 'retry') {
       return { kind: 'api', retry: { code: api.code, failAt: api.failedAt, n: api.n } };
+    }
+    const limit = await claimLimitResume(registry, tab, await tabRateLimitsOf(runtime, scope), now);
+    if (limit.kind === 'resume') {
+      return { kind: 'limit', resume: { code: limit.code, failAt: limit.failedAt, resetAt: limit.resetAt } };
+    }
+    if (limit.kind === 'later') {
+      return { kind: 'wait', recheckAt: limit.at, watch: [] };
     }
     const { snapshot, elsewhere } = await teamRegister(runtime, kit.paths, config).snapshotWithElsewhere();
     const { tasks } = snapshot.state;
@@ -570,6 +600,13 @@ export async function wakeAnswerOf(runtime: CliRuntime, scope: WakeTarget, cwd: 
     await runtime.files.append(login.log, `${new Date(now).toISOString()} ${apiRetryLine(`${kit.paths.team}/${id} (${tab})`, retry.code, retry.n)}\n`);
     const text = apiRetryPrompt(id, retry, cost, teamZone(config, runtime));
     return rememberWake(runtime, scope, { kind: 'wake', ids: [], text, toast: apiRetryToast(retry, cost) });
+  }
+  if (verdict.kind === 'limit') {
+    const { resume } = verdict;
+    await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'wake', at: now, session: id, tab, ids: [], cost, retry: 'limit' });
+    await runtime.files.append(login.log, `${new Date(now).toISOString()} ${limitResumeLine(`${kit.paths.team}/${id} (${tab})`, resume.code)}\n`);
+    const text = limitResumePrompt(id, resume, cost, teamZone(config, runtime));
+    return rememberWake(runtime, scope, { kind: 'wake', ids: [], text, toast: limitResumeToast(resume, cost) });
   }
   if (verdict.kind === 'poke') {
     const { rush, task, idleMs, plannedAfter } = verdict;

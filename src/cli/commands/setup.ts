@@ -9,6 +9,7 @@ import { applySetupTask, setupTaskDryLines, setupTaskLines, setupTaskStep } from
 import { tabStatusLine } from '../../setup/tab-status-note.ts';
 import { applyTeamSetup, planTeamSetup, teamSpecOf, type FileStep, type SetupPlan, type TeamSpec } from '../../setup/team-create.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
+import { autoModeInstallFindings } from '../automode-install-check.ts';
 import { pointerTeam, resolveTeam } from '../../core/team.ts';
 import { hostIdOf, hostNameIfKnown, identityOf, launcherIfTold, pathsIfKnown } from '../host.ts';
 import { unpassedRestriction } from '../../open/session-start.ts';
@@ -87,7 +88,7 @@ function nextLine(team: string, lead: string, parent: string | undefined): strin
   return `Next: ${parent}'s lead runs ${KIT_NAME} add --team ${team} --priority p<n> --title "<first task>" --description "<what and why>", then ${KIT_NAME} open ${team}/${lead}: ${team}'s lead hands its sessions their parts and opens them.`;
 }
 
-function summaryLines(plan: SetupPlan, ignore: IgnoreStep, tabStatus: string, setupTask: readonly string[], dryRun: boolean): string[] {
+function summaryLines(plan: SetupPlan, ignore: IgnoreStep, tabStatus: string, setupTask: readonly string[], autoMode: readonly string[], dryRun: boolean): string[] {
   const { team, lead, sessions, parent } = plan.spec;
   const workers = sessions.filter((id) => id !== lead);
   const lines = [...stepLines(plan.config, dryRun), ...stepLines(plan.pointer, dryRun), ...ignoreLines(ignore, dryRun), tabStatus, ...setupTask];
@@ -95,7 +96,21 @@ function summaryLines(plan: SetupPlan, ignore: IgnoreStep, tabStatus: string, se
     return ['DRY RUN nothing is written', ...lines];
   }
   const under = parent === undefined ? '' : `, under team ${parent}`;
-  return [...lines, `Team ${team}${under}: lead ${lead}, sessions ${workers.join(', ')}.`, nextLine(team, lead, parent)];
+  return [...lines, `Team ${team}${under}: lead ${lead}, sessions ${workers.join(', ')}.`, ...autoMode, nextLine(team, lead, parent)];
+}
+
+/**
+ * The new team's auto mode step (T6902): its lines and teamrig's allow rules reach the AI CLI's settings only through
+ * `automode install`, which changes the person's permission settings and so is never run here; until it is, a
+ * session's teamrig commands stop at a prompt or auto mode's classifier, so team create names the line to type. None
+ * on a dry run, or once the machine holds them.
+ */
+async function autoModeStepOf(runtime: CliRuntime, team: string, dryRun: boolean): Promise<string[]> {
+  if (dryRun) {
+    return [];
+  }
+  const kit = await openKit(runtime, team);
+  return autoModeInstallFindings(runtime, kit.paths, requireConfig(kit, runtime, 'read'));
 }
 
 /**
@@ -220,6 +235,7 @@ export async function teamCreate(args: ParsedArgs, runtime: CliRuntime): Promise
     settingsPath: pathsIfKnown(runtime)?.userSettings(runtime.userHome),
   });
   const setupTask = await setupTaskOf(runtime, spec.value, dryRun);
-  summaryLines(done.value, ignore, tabStatus, setupTask, dryRun).forEach((line) => runtime.out.stdout(line));
+  const autoMode = await autoModeStepOf(runtime, team, dryRun);
+  summaryLines(done.value, ignore, tabStatus, setupTask, autoMode, dryRun).forEach((line) => runtime.out.stdout(line));
   return EXIT.ok;
 }

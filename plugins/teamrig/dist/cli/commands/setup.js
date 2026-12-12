@@ -9,6 +9,7 @@ import { applySetupTask, setupTaskDryLines, setupTaskLines, setupTaskStep } from
 import { tabStatusLine } from "../../setup/tab-status-note.js";
 import { applyTeamSetup, planTeamSetup, teamSpecOf } from "../../setup/team-create.js";
 import { onePositional, requiredFlag, UsageError } from "../args.js";
+import { autoModeInstallFindings } from "../automode-install-check.js";
 import { pointerTeam, resolveTeam } from "../../core/team.js";
 import { hostIdOf, hostNameIfKnown, identityOf, launcherIfTold, pathsIfKnown } from "../host.js";
 import { unpassedRestriction } from "../../open/session-start.js";
@@ -70,7 +71,7 @@ function nextLine(team, lead, parent) {
     }
     return `Next: ${parent}'s lead runs ${KIT_NAME} add --team ${team} --priority p<n> --title "<first task>" --description "<what and why>", then ${KIT_NAME} open ${team}/${lead}: ${team}'s lead hands its sessions their parts and opens them.`;
 }
-function summaryLines(plan, ignore, tabStatus, setupTask, dryRun) {
+function summaryLines(plan, ignore, tabStatus, setupTask, autoMode, dryRun) {
     const { team, lead, sessions, parent } = plan.spec;
     const workers = sessions.filter((id) => id !== lead);
     const lines = [...stepLines(plan.config, dryRun), ...stepLines(plan.pointer, dryRun), ...ignoreLines(ignore, dryRun), tabStatus, ...setupTask];
@@ -78,7 +79,20 @@ function summaryLines(plan, ignore, tabStatus, setupTask, dryRun) {
         return ['DRY RUN nothing is written', ...lines];
     }
     const under = parent === undefined ? '' : `, under team ${parent}`;
-    return [...lines, `Team ${team}${under}: lead ${lead}, sessions ${workers.join(', ')}.`, nextLine(team, lead, parent)];
+    return [...lines, `Team ${team}${under}: lead ${lead}, sessions ${workers.join(', ')}.`, ...autoMode, nextLine(team, lead, parent)];
+}
+/**
+ * The new team's auto mode step (T6902): its lines and teamrig's allow rules reach the AI CLI's settings only through
+ * `automode install`, which changes the person's permission settings and so is never run here; until it is, a
+ * session's teamrig commands stop at a prompt or auto mode's classifier, so team create names the line to type. None
+ * on a dry run, or once the machine holds them.
+ */
+async function autoModeStepOf(runtime, team, dryRun) {
+    if (dryRun) {
+        return [];
+    }
+    const kit = await openKit(runtime, team);
+    return autoModeInstallFindings(runtime, kit.paths, requireConfig(kit, runtime, 'read'));
 }
 /**
  * A root team's setup task, the lead's first (setup-task.ts): added and started on a team with no tasks yet, kept on
@@ -198,6 +212,7 @@ export async function teamCreate(args, runtime) {
         settingsPath: pathsIfKnown(runtime)?.userSettings(runtime.userHome),
     });
     const setupTask = await setupTaskOf(runtime, spec.value, dryRun);
-    summaryLines(done.value, ignore, tabStatus, setupTask, dryRun).forEach((line) => runtime.out.stdout(line));
+    const autoMode = await autoModeStepOf(runtime, team, dryRun);
+    summaryLines(done.value, ignore, tabStatus, setupTask, autoMode, dryRun).forEach((line) => runtime.out.stdout(line));
     return EXIT.ok;
 }

@@ -5,6 +5,8 @@ import type { Burst } from '../budget/burst.ts';
 import { BurstLog } from '../budget/burst-log.ts';
 import { projectTranscriptPath } from '../adapters/hosts/claude-code/transcript-layout.ts';
 import { MeterLog } from '../budget/calibration.ts';
+import { defaultSnapshotDir, formatSnapshot } from '../budget/snapshot.ts';
+import type { RateLimits } from '../ports/host/index.ts';
 import { formatConfig } from '../config/load.ts';
 import type { Files } from '../core/files.ts';
 import { formatRunRecord, RUN_RECORD_FORMAT, runRecordPathOf } from '../delivery/detached-runs.ts';
@@ -1678,19 +1680,13 @@ describe('hook wake-check API error retry', () => {
     assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: now + 5 * MINUTE });
   });
 
-  it('leaves a tab after its last retry, and never retries a rate limit', async () => {
-    const cases: ReadonlyArray<readonly [string, number]> = [
-      ['server_error', 3],
-      ['rate_limit', 0],
-    ];
-    for (const [code, retries] of cases) {
-      const kit = await teamWithAlphaTab();
-      await failedTab(kit, kit.clock.now() - 60 * MINUTE, code, retries);
-      const before = await alphaEntryOf(kit);
-      assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null }, code);
-      assert.deepEqual(await alphaEntryOf(kit), before, `${code}: nothing claimed`);
-      assert.deepEqual(await logLines(kit), [], code);
-    }
+  it('leaves a tab after its last retry', async () => {
+    const kit = await teamWithAlphaTab();
+    await failedTab(kit, kit.clock.now() - 60 * MINUTE, 'server_error', 3);
+    const before = await alphaEntryOf(kit);
+    assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null });
+    assert.deepEqual(await alphaEntryOf(kit), before, 'nothing claimed');
+    assert.deepEqual(await logLines(kit), []);
   });
 
   it('keeps the login retry first for a tab the login marker holds', async () => {
@@ -1708,6 +1704,72 @@ describe('hook wake-check API error retry', () => {
     kit.clock.advance(MINUTE);
     assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), apiRetryAnswer('overloaded', 1, '10:00'));
     assert.deepEqual(idsOf(answerOf(await checkTab(kit, ALPHA_TAB))), ['T1'], 'the retry took nothing from the wake state');
+  });
+});
+
+/** Writes ALPHA_TAB's status snapshot: the plan's windows as its last good turn read them. */
+async function alphaSnapshot(kit: CliHarness, rateLimits: RateLimits): Promise<void> {
+  const ts = new Date(kit.clock.now()).toISOString();
+  const snapshot = formatSnapshot({
+    ts,
+    sessionId: ALPHA_TAB,
+    cwd: APP,
+    agentName: null,
+    model: null,
+    effort: null,
+    hostVersion: null,
+    rateLimits,
+    rateLimitsSince: ts,
+    rateLimitsAfter: null,
+    costUsd: null,
+    contextUsedPct: null,
+    contextInputTokens: null,
+  });
+  await kit.files.write(join(defaultSnapshotDir(KIT), `${ALPHA_TAB}.json`), snapshot);
+}
+
+/** Alpha's resume after its turn stopped on `rate_limit` at `failedAt` (UTC), the limit reset at `resetAt` (UTC). */
+function limitResumeAnswer(failedAt: string, reset: string): unknown {
+  const cost = 'at least about 210k W for the first call, cold; whole turns usually cost more';
+  return {
+    kind: 'wake',
+    ids: [],
+    text:
+      `Your last turn stopped on the usage limit (rate_limit) at ${failedAt} UTC, and ${reset}. ` +
+      `Go on with that turn's work (if a wake started it: \`teamrig start --session alpha\`). This resume costs ${cost}.`,
+    toast: `teamrig resumed this tab's turn that stopped on the usage limit (rate_limit) (${cost})`,
+  };
+}
+
+describe('hook wake-check usage limit resume (T6892)', () => {
+  it('holds a tab stopped on the usage limit, handed work too, until the full window resets, then sends the turn on once', async () => {
+    const kit = await teamWithAlphaTab({ ...TEAM, wake: { batchSeconds: 0 } });
+    const failedAt = kit.clock.now();
+    const resetAt = failedAt + 2 * 60 * MINUTE;
+    await alphaSnapshot(kit, { fiveHour: { usedPct: 100, resetsAt: resetAt }, sevenDay: { usedPct: 40, resetsAt: failedAt + 3 * 24 * 60 * MINUTE } });
+    // The tab's idle checks before the turn that stopped: a tab's first check only takes the register in as known.
+    await checkTab(kit, ALPHA_TAB);
+    await failedTab(kit, failedAt, 'rate_limit');
+    await hand(kit, 'Fix the outage', 'p1');
+    assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: resetAt + MINUTE });
+    kit.clock.advance(2 * 60 * MINUTE);
+    assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: resetAt + MINUTE }, 'not at the reset itself');
+    assert.deepEqual(await logLines(kit), [], 'nothing woke it before');
+    kit.clock.advance(MINUTE);
+    const now = kit.clock.now();
+    assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), limitResumeAnswer('10:00', 'the limit reset at 12:00 UTC'));
+    assert.deepEqual(await logLines(kit), [{ v: 1, at: new Date(now).toISOString(), kind: 'wake', session: 'alpha', tab: ALPHA_TAB, ids: [], w: 210_000, cold: true, retry: 'limit' }]);
+    assert.deepEqual((await alphaEntryOf(kit))?.apiError, { code: 'rate_limit', failedAt, retries: 0, retriedAt: now });
+    assert.deepEqual(idsOf(answerOf(await checkTab(kit, ALPHA_TAB))), ['T1'], 'resumed once: the handed work wakes it next');
+  });
+
+  it('tries an hour after the stop when no window reading resets after it', async () => {
+    const kit = await teamWithAlphaTab();
+    const failedAt = kit.clock.now();
+    await failedTab(kit, failedAt, 'rate_limit');
+    assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: failedAt + 60 * MINUTE });
+    kit.clock.advance(60 * MINUTE);
+    assert.deepEqual(answerOf(await checkTab(kit, ALPHA_TAB)), limitResumeAnswer('10:00', 'an hour has passed'));
   });
 });
 

@@ -114,7 +114,8 @@ const CASES = [
         features: ['permissions.deny-lines'],
         run: ({ port, world }) => {
             for (const platform of PLATFORMS) {
-                const lines = port.denyLines(platform);
+                const home = platform === 'win32' ? 'C:\\people\\sam' : '/people/sam';
+                const lines = port.denyLines(platform, home);
                 assert.ok(lines.length > 0, `${platform} has no deny line`);
                 assert.equal(new Set(lines).size, lines.length, `${platform} names a line twice`);
                 assert.deepEqual(port.read(world.settings({ deny: lines })).deny, lines, platform);
@@ -184,6 +185,27 @@ const CASES = [
             }
         },
     },
+    {
+        id: 'permissions.lists-block-rules',
+        title: "lists each rule that stops a program's command with its setting, and none in settings without one or for another program",
+        features: ['permissions.deny-lines'],
+        run: ({ port, world }) => {
+            const { blockRules } = port;
+            if (world.blocking === undefined) {
+                assert.deepEqual(blockRules?.(world.settings(FIRST), 'kit') ?? [], [], 'the port lists block rules the host has no place for');
+                return;
+            }
+            assert.ok(blockRules !== undefined, 'the port cannot list the rules that block a command');
+            const listed = blockRules(world.blocking('kit queue'), 'kit');
+            assert.ok(listed.length > 0, 'a rule on kit queue is not listed');
+            for (const rule of listed) {
+                assert.notEqual(rule.setting.trim(), '', 'a listed rule names no setting');
+                assert.notEqual(rule.rule.trim(), '', 'a listed rule is empty');
+            }
+            assert.deepEqual(blockRules(world.settings(FIRST), 'kit'), [], 'settings with no rule on kit list one');
+            assert.deepEqual(blockRules(world.blocking('other queue'), 'kit'), [], "a rule on another program is listed as kit's");
+        },
+    },
 ];
 function listOf(settings, key) {
     const list = settings[key];
@@ -200,6 +222,7 @@ const WORLD = {
     routes: (lines) => (lines === undefined ? {} : { routes: [...lines] }),
     routesOf: (settings) => listOf(settings, 'routes'),
     allowRules: { wide: 'Tool', exact: 'Tool(x)' },
+    blocking: (command) => ({ deny: [command] }),
 };
 const NAMES = { allowSetting: 'allow', denySetting: 'deny' };
 const ROUTES_SETTING = 'routes';
@@ -238,6 +261,7 @@ export function nothingPermissions() {
             routes: { routesSetting: ROUTES_SETTING, installRoutes: unchanged, uninstallRoutes: unchanged },
             programPins: undefined,
             bypassFiles: undefined,
+            blockRules: () => [],
         },
     };
 }
@@ -258,6 +282,7 @@ export function yesPermissions() {
             routes: { routesSetting: ROUTES_SETTING, installRoutes: emptied, uninstallRoutes: emptied },
             programPins: undefined,
             bypassFiles: undefined,
+            blockRules: () => [{ setting: 'deny', rule: 'rule', effect: 'deny' }],
         },
     };
 }

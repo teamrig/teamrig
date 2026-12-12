@@ -304,7 +304,8 @@ export function folderStamp(now) {
 }
 function nextStep(input) {
     return input.write
-        ? 'Then open each host and trust teamrig\'s hooks where it asks. Run this script again after each teamrig release.'
+        ? 'Then open each host and trust teamrig\'s hooks where it asks. Once a team is set up, type `teamrig automode install --yes` once on this machine, ' +
+            'so its sessions run teamrig commands without a prompt, in auto mode too. Run this script again after each teamrig release.'
         : 'Nothing was written to the kit home or the hosts yet: run it again with --yes to write them.';
 }
 /** Runs a program to its end with no shell and no window, giving its exit code and both output streams. */

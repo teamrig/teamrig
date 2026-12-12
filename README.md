@@ -40,6 +40,16 @@ Set up a team to <what you want done>.
 Approve the team it proposes and that session becomes your lead. From there you set the direction; the team does
 the rest.
 
+Once on each machine, auto mode too, let the team's own commands run without a prompt:
+
+```sh
+teamrig automode install --yes
+```
+
+It adds teamrig's allow rules, and the team's auto mode lines where your AI CLI has them, to your own settings,
+keeping a backup; without `--yes` it only shows the change. `teamrig doctor` and each session start say when they
+are missing, gone after something rewrote your settings, or blocked by a rule of yours.
+
 Not sure teamrig is running? Run `teamrig doctor` in a terminal: it checks every install step and prints the fix
 for any that is missing. The first session start lists the secret deny lines your Claude settings lack, for you to
 paste: teamrig never writes your permissions.

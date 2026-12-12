@@ -423,7 +423,7 @@ describe('runCli: the task register', () => {
 
   it('checks the week plan and the skills, and skips the week checks before any plan', async () => {
     const kit = new CliHarness(OVERSEEN_TEAM);
-    await kit.holdSecretDeny();
+    await kit.holdSetUpMachine();
     await kit.run(['add', '--title', 'Ship the CLI', '--description', 'what and why', '--priority', 'p2', '--due', '2030-01-10', '--class', 'Improvements', '--session', 'alpha']);
     // Owned by a session on the team, so its flag stays under SKILLS; an ownerless skill's go to the lead (context-check.test.ts).
     await kit.files.write(join(SKILLS_DIR, 'alpha-demo', 'SKILL.md'), '---\nname: alpha-demo\ndescription: A demo skill never verified.\n---\nOwner: alpha\n');
@@ -450,14 +450,14 @@ describe('runCli: the task register', () => {
     assert.match(short.stdout[3] ?? '', /^SKILLS [1-9]\d* flag\(s\) in /);
     assert.match(short.stdout[4] ?? '', /^ {2}SKILL \S+ \(.*\) alpha alpha-demo$/);
     const empty = new CliHarness(OVERSEEN_TEAM);
-    await empty.holdSecretDeny();
+    await empty.holdSetUpMachine();
     const nothing = await empty.run(['check', '--session', 'alpha']);
     assert.deepEqual(nothing.stdout[0], 'CHECK 0 flag(s), no week plan tagged yet, so the week checks are skipped');
   });
 
   it('flags a grant a script makes that the SKILL.md runs from outside its folder, and its imports (T1401)', async () => {
     const kit = new CliHarness();
-    await kit.holdSecretDeny();
+    await kit.holdSetUpMachine();
     const skill = '---\nname: alpha-ship\ndescription: Ship a change.\n---\nOwner: alpha\nLast verified: 2030-01-05\n\nRun `node ~/tools/ship.ts`.\n';
     await kit.files.write(join(SKILLS_DIR, 'alpha-ship', 'SKILL.md'), skill);
     await kit.files.write(join(USER_HOME, 'tools', 'ship.ts'), "import { token } from './token.ts';\n");

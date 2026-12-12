@@ -138,9 +138,9 @@ export class WakeStore {
 /**
  * One line of the wake log: a wake submitted, for work handed to the session, with `asks` for that many urgent lines
  * (src/wake/asks.ts), with `moments` for the day's moments (src/wake/day-start.ts), or with `retry` for a turn sent
- * again after it ended on an expired login (src/wake/login-retry.ts) or a transient API error (src/wake/api-retry.ts);
- * or one Claude Code dropped. `api` joined `retry` within format 1: a reader that knows only `login` sees a retry all
- * the same.
+ * again after it ended on an expired login (src/wake/login-retry.ts), a transient API error (src/wake/api-retry.ts)
+ * or the plan's usage limit once it reset (src/wake/limit-resume.ts); or one Claude Code dropped. `api` and `limit`
+ * joined `retry` within format 1: a reader that knows only `login` sees a retry all the same.
  */
 export type WakeRecord =
   | {
@@ -152,7 +152,7 @@ export type WakeRecord =
       readonly cost: WakeCost;
       readonly asks?: number;
       readonly moments?: readonly DayMomentKind[];
-      readonly retry?: 'login' | 'api';
+      readonly retry?: 'login' | 'api' | 'limit';
       /** A rush poke (src/wake/rush-poke.ts) of a tab idle with work left; `ids` holds the task it names. */
       readonly poke?: true;
     }

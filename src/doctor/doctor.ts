@@ -97,6 +97,7 @@ export type FindingKind =
   | 'allow-wide'
   | 'quiet-ask'
   | 'deny-missing'
+  | 'automode-install'
   | 'project-missing'
   | 'shell-history'
   | 'page-webhook'
@@ -226,6 +227,8 @@ export interface DoctorInput {
   readonly settingsEnv: readonly SettingsEnv[];
   /** The deny rules of every file a session reads them from (`readDenyRules`); undefined on a host that keeps no permission rule. */
   readonly settingsDeny: SecretDeny | undefined;
+  /** How teamrig's auto mode install stands for the team and the host rules that stop teamrig, as flag lines (`autoModeInstallTexts`, T6902); none when both are fine or the host keeps no permission rule. */
+  readonly autoModeInstall: readonly string[];
   /** Each session on the team and the model and effort it starts on. */
   readonly launches: readonly SessionLaunch[];
   /** The project folders the config names, `team.project` first, then each `launch.<id>.project`. */
@@ -696,6 +699,7 @@ export function doctorFindings(input: DoctorInput): Finding[] {
     ...allowFindings(input.wideAllow),
     ...quietHoursFindings(input),
     ...denyFindings(input.settingsDeny),
+    ...input.autoModeInstall.map((detail): Finding => ({ kind: 'automode-install', detail })),
     ...projectFindings(input),
     ...shellHistoryFindings(input),
     ...pageFindings(input),

@@ -411,6 +411,7 @@ export function doctorFindings(input) {
         ...allowFindings(input.wideAllow),
         ...quietHoursFindings(input),
         ...denyFindings(input.settingsDeny),
+        ...input.autoModeInstall.map((detail) => ({ kind: 'automode-install', detail })),
         ...projectFindings(input),
         ...shellHistoryFindings(input),
         ...pageFindings(input),

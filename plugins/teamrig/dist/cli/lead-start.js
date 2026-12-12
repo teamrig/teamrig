@@ -33,6 +33,7 @@ export async function readLeadStart(runtime, kit, kitTree, config, renames) {
         duplicateNote: undefined,
         worktreeNote: undefined,
         treeNote: undefined,
+        autoModeNote: undefined,
         session: lead,
         sessionInEnv: true,
         platform: runtime.platform,

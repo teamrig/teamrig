@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { decodePrompt } from "../open/prompt.js";
 import { longOption, OPTION_TABLES, shortArgument } from "./option-tables.js";
+import { processStartWords } from "./process-start.js";
 import { splitEnvString } from "./program-split.js";
 import { assignedWords, isExpressionHead, parseShell } from "./tokenizer.js";
 /** PowerShell: an assignment target in the env drive, `$env:NAME` or `${env:NAME}`, naming the variable. */
@@ -297,6 +298,13 @@ class LaunchReader {
         if (this.dialect === 'powershell' && !head.dynamic && (head.text === '&' || head.text === '.') && !this.called) {
             this.called = true;
             return { kind: 'next', words: words.slice(1) };
+        }
+        if (this.dialect === 'powershell' && !this.called) {
+            const started = processStartWords(words);
+            if (started !== undefined) {
+                this.called = true;
+                return started.length === 0 ? NOTHING : { kind: 'next', words: started };
+            }
         }
         if (head.dynamic || (this.dialect === 'powershell' && !this.called && isExpressionHead(head))) {
             return this.dynamicHead(words, head);

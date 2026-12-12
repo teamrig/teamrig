@@ -23,6 +23,7 @@ import { helperOf } from "../../hooks/helper-start.js";
 import { opensSession, sessionStartContext, sessionStartReply } from "../../hooks/session-start.js";
 import { treeNoteOf } from "../../hooks/tree-note.js";
 import { worktreeNoteOf } from "../../hooks/worktree-note.js";
+import { autoModeStartNote } from "../automode-install-check.js";
 import { stopModelNotices } from "../../hooks/stop-model.js";
 import { leadStopLine, leadTallyOf } from "../../hooks/lead-boundary.js";
 import { turnToolsOf } from "../../hooks/loop-nudge.js";
@@ -411,6 +412,8 @@ async function teamPartsOf(runtime, kit, config, start) {
         verifyNote: await verifyStartNoteOf(runtime, kit.paths, id),
         worktreeNote: worktreeNoteOf(start.cwd, pathsIfKnown(runtime)),
         treeNote: treeNoteOf(kitTree.tree, kit.paths.team, KIT_NAME),
+        // As logStart: a start never fails for a read of the person's settings; the flags then wait for doctor and check.
+        autoModeNote: await autoModeStartNote(runtime, kit.paths, config).catch(() => undefined),
         session,
         sessionInEnv: fromEnv !== undefined,
         tree: kitTree.tree.placeOf(kit.paths.team),
@@ -887,6 +890,7 @@ export async function sessionStart(args, runtime) {
             duplicateNote: undefined,
             worktreeNote: undefined,
             treeNote: undefined,
+            autoModeNote: undefined,
             session: undefined,
             sessionInEnv: false,
             tree: undefined,

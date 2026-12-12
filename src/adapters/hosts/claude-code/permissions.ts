@@ -1,4 +1,4 @@
-import { isRecord, isStringArray, jsonSettingsDenyRules, jsonSettingsDocument, type HostPaths, type HostPermissions, type JsonRecord, type PermissionsAnswer, type PermissionsReading, type TrustedRoutesPlan } from '../../../plugin-api/index.ts';
+import { isRecord, isStringArray, jsonSettingsDenyRules, jsonSettingsDocument, type HostBlockRule, type HostPaths, type HostPermissions, type JsonRecord, type PermissionsAnswer, type PermissionsReading, type TrustedRoutesPlan } from '../../../plugin-api/index.ts';
 import { claudeAllowGrammar } from './allow-grammar.ts';
 
 /**
@@ -174,6 +174,68 @@ function currentOf(settings: JsonRecord): PermissionsAnswer<Current> {
   return { ok: true, value: { autoMode, environment } };
 }
 
+const ASK_KEY = 'ask';
+const SOFT_DENY_KEY = 'soft_deny';
+
+/** The texts of a list setting, none when it is missing or not a list; a rule is only ever read here, never rewritten. */
+function textsOf(record: unknown, key: string): readonly string[] {
+  const list = isRecord(record) ? record[key] : undefined;
+  return Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string') : [];
+}
+
+/** `Bash(teamrig queue:*)`: the shell tool and the command line rule it holds; a bare `Bash` holds every line. */
+const SHELL_RULE = /^(\w+)(?:\((.*)\))?$/su;
+
+/** A glob word of a rule's body as a pattern for a whole program name: `*` any run of characters, the rest as written. */
+function globMatches(glob: string, name: string): boolean {
+  const pattern = glob
+    .split('*')
+    .map((part) => part.replace(/[.+?^${}()|[\]\\]/gu, '\\$&'))
+    .join('.*');
+  return new RegExp(`^${pattern}$`, 'iu').test(name);
+}
+
+/**
+ * Whether a permission rule stops a shell line starting with `program`: a shell tool rule with no body or `*`, or one
+ * whose first word (up to a space or the legacy `:`) matches the program as Claude Code matches it, a `*` matching any
+ * run of characters (`Bash(teamrig queue:*)`, `Bash(team* *)`, `PowerShell(*teamrig*)`).
+ */
+function ruleReaches(rule: string, program: string): boolean {
+  const match = SHELL_RULE.exec(rule.trim());
+  if (match === null || !SHELL_TOOLS.includes(match[1] ?? '')) {
+    return false;
+  }
+  const body = (match[2] ?? '').trim();
+  if (body === '') {
+    return true;
+  }
+  const [first = ''] = body.split(/[\s:]/u);
+  return globMatches(first, program);
+}
+
+/** A prose rule auto mode's classifier reads that names the program as a word of its own. */
+function proseNames(rule: string, program: string): boolean {
+  const word = program.replace(/[.+?^${}()|[\]\\*]/gu, '\\$&');
+  return new RegExp(`(?<![\\w-])${word}(?![\\w-])`, 'iu').test(rule);
+}
+
+/**
+ * The rules that stop or ask before a shell line starting with `program`: `permissions.deny` and `permissions.ask`
+ * rules of the shell tools that reach it, then `autoMode.soft_deny` lines naming it, which auto mode's classifier reads
+ * as a reason to refuse (T6902: a soft_deny on `teamrig queue` stalled every session's queue while doctor saw nothing).
+ */
+function blockRules(settings: JsonRecord, program: string): readonly HostBlockRule[] {
+  const permissions = settings[PERMISSIONS_KEY];
+  const listed = (key: string, effect: HostBlockRule['effect']): HostBlockRule[] =>
+    textsOf(permissions, key)
+      .filter((rule) => ruleReaches(rule, program))
+      .map((rule) => ({ setting: `${PERMISSIONS_KEY}.${key}`, rule, effect }));
+  const soft = textsOf(settings[AUTO_MODE_KEY], SOFT_DENY_KEY)
+    .filter((rule) => proseNames(rule, program))
+    .map((rule): HostBlockRule => ({ setting: `${AUTO_MODE_KEY}.${SOFT_DENY_KEY}`, rule, effect: 'soft-deny' }));
+  return [...listed(DENY_KEY, 'deny'), ...listed(ASK_KEY, 'ask'), ...soft];
+}
+
 function without(record: JsonRecord, key: string): JsonRecord {
   return Object.fromEntries(Object.entries(record).filter(([name]) => name !== key));
 }
@@ -201,4 +263,5 @@ export const hostPermissions = (paths: Pick<HostPaths, 'userSettings' | 'folderS
   programPins: undefined,
   /** `permissions.defaultMode` in the same settings file turns its prompts off (`read`'s `bypass`). */
   bypassFiles: undefined,
+  blockRules,
 });

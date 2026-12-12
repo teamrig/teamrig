@@ -47,6 +47,7 @@ export async function rules(args, runtime) {
         duplicateNote: undefined,
         worktreeNote: undefined,
         treeNote: undefined,
+        autoModeNote: undefined,
         session: flag ?? (inEnv ? fromEnv : undefined),
         sessionInEnv: inEnv,
         tree: kitTree.tree.placeOf(team),

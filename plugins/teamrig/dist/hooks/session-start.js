@@ -128,6 +128,9 @@ export function sessionStartContext(input) {
     if (input.duplicateNote !== undefined) {
         notes.push(input.duplicateNote);
     }
+    if (input.autoModeNote !== undefined) {
+        notes.push(input.autoModeNote);
+    }
     if (input.refreshNote !== undefined) {
         notes.push(input.refreshNote);
     }

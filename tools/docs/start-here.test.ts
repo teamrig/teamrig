@@ -48,7 +48,9 @@ describe('docs/guides/start-here.md', () => {
     const requirements = section('### Requirements').trim();
     assert.match(requirements, /^Claude Code 2\.1\.139 or later and Node\.js 22\.18 or later\./);
     assert.match(requirements, /teamrig checks for anything else when you set up a team and\nwhen a session starts/);
-    assert.match(requirements, /in default mode, `teamrig automode install` allows the commands that touch only the team's files\n\(\[permissions\]\(\.\.\/\.\.\/plugins\/teamrig\/skills\/teamrig-guide\/hooks\.md#permissions\)\)/);
+    assert.match(requirements, /Run\n`teamrig automode install --yes` once on each machine, in auto mode too: it allows the commands that touch only the\nteam's files/);
+    assert.match(requirements, /\(\[permissions\]\(\.\.\/\.\.\/plugins\/teamrig\/skills\/teamrig-guide\/hooks\.md#permissions\)\)/);
+    assert.match(requirements, /say when that install is missing or was wiped/, 'names the install check (T6902)');
     assert.match(requirements, /Windows and Linux: a fresh install, a\nfirst team and every hook pass on both; /, 'names the systems it is proven on (T1175, T1176)');
     assert.match(requirements, /`teamrig doctor`/, 'says how to check an install');
   });

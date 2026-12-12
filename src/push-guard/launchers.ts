@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { decodePrompt } from '../open/prompt.ts';
 import { longOption, OPTION_TABLES, shortArgument, type OptionArgument, type OptionTable } from './option-tables.ts';
+import { processStartWords } from './process-start.ts';
 import { splitEnvString } from './program-split.ts';
 import { assignedWords, isExpressionHead, parseShell, type ShellDialect, type ShellWord } from './tokenizer.ts';
 
@@ -442,6 +443,13 @@ class LaunchReader {
     if (this.dialect === 'powershell' && !head.dynamic && (head.text === '&' || head.text === '.') && !this.called) {
       this.called = true;
       return { kind: 'next', words: words.slice(1) };
+    }
+    if (this.dialect === 'powershell' && !this.called) {
+      const started = processStartWords(words);
+      if (started !== undefined) {
+        this.called = true;
+        return started.length === 0 ? NOTHING : { kind: 'next', words: started };
+      }
     }
     if (head.dynamic || (this.dialect === 'powershell' && !this.called && isExpressionHead(head))) {
       return this.dynamicHead(words, head);

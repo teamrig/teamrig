@@ -149,13 +149,13 @@ describe('codexPermissions rules', () => {
   });
 
   it('gives command deny lines only, no bare env, and the PowerShell ones on Windows alone', () => {
-    const linux = permissions.denyLines('linux');
-    const windows = permissions.denyLines('win32');
+    const linux = permissions.denyLines('linux', '/people/sam');
+    const windows = permissions.denyLines('win32', '/people/sam');
     assert.ok(linux.includes('printenv'));
     assert.ok(!linux.includes('env') && !windows.includes('env'), 'a bare env prefix would refuse env NAME=value command');
     assert.ok(windows.includes('Get-ChildItem env:'));
     assert.ok(!linux.includes('Get-ChildItem env:'));
-    assert.deepEqual(permissions.denyLines('darwin'), linux);
+    assert.deepEqual(permissions.denyLines('darwin', '/people/sam'), linux);
     for (const line of windows) {
       assert.ok(!/[()*~]/.test(line), `${line} is not a command prefix`);
     }
@@ -224,7 +224,7 @@ describe('codexPermissions deny rules (T6173)', () => {
   });
 
   it("reads the forbidden rules of teamrig's own file back", () => {
-    const lines = permissions.denyLines('win32');
+    const lines = permissions.denyLines('win32', 'C:\\people\\sam');
     assert.deepEqual(valueOf(denyRules.read(document.format({ allow: ['teamrig list'], deny: [...lines] }))), lines);
   });
 });

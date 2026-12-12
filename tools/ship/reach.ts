@@ -58,9 +58,22 @@ export function parseReach(value: string): ReachParse {
 
 /** Whether the note names a plugin carrier in one of its two forms: an issue number, or none with its reason. */
 export function hasCarrier(note: string): boolean {
+  return carrierGap(note) === null;
+}
+
+/**
+ * What the note's plugin carrier lacks, or null when a line starts with it in one of its two forms. The line is read
+ * only at a line's start, so prose that mentions it is never taken for it; a carrier wrapped into the middle of a line
+ * is named with its line number (T6542: T3442's note was refused as naming none, with nothing saying why).
+ */
+export function carrierGap(note: string): string | null {
   const lines = note.split(/\r?\n/).map(line => line.trim());
   const value = lines.map(line => /^Plugin carrier:(.*)$/.exec(line)?.[1]?.trim()).find(found => found !== undefined);
-  return value !== undefined && (/^#\d+\b/.test(value) || /^none:\s*\S/.test(value));
+  if (value !== undefined) {
+    return /^#\d+\b/.test(value) || /^none:\s*\S/.test(value) ? null : `its "Plugin carrier:" line reads "${value}", neither form`;
+  }
+  const midLine = lines.findIndex(line => line.includes('Plugin carrier:'));
+  return midLine === -1 ? 'it names no plugin carrier' : `its "Plugin carrier:" sits mid-line on line ${midLine + 1}`;
 }
 
 /**
@@ -74,8 +87,10 @@ export function reachRefusal(note: string, files: readonly string[]): string | n
   if (parsed.kind === 'refused') return `the pull request note cannot open the pull request: ${parsed.why}`;
   if (parsed.reach !== 'dev-only') return null;
   const tooling = files.find(carriesToUsers);
-  if (tooling === undefined || hasCarrier(note)) return null;
-  return `the pull request note is dev-only and the change touches ${tooling}, but it names no plugin carrier: add ${CARRIER_FORMS}`;
+  if (tooling === undefined) return null;
+  const gap = carrierGap(note);
+  if (gap === null) return null;
+  return `the pull request note is dev-only and the change touches ${tooling}, but ${gap}: add ${CARRIER_FORMS}, at a line's start`;
 }
 
 /**

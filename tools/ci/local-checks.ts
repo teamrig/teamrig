@@ -76,8 +76,17 @@ const BUILD: readonly LocalCheck[] = [
   { name: 'build: integrity', argv: ['node', 'tools/build/integrity.ts'] },
 ];
 
-/** The plugin's own tests, in an empty home: no account, settings or other plugins. */
-const PLUGIN_TESTS: LocalCheck = { name: 'plugin tests', argv: ['claude', 'plugin', 'test', 'plugins/teamrig'], isolatedHome: true };
+/**
+ * The plugin's own tests, in an empty home: no account, settings or other plugins. They need Claude Code, which a
+ * contributor on another AI CLI does not have, and CI does not run them: a light proof without it skips them with a
+ * note, and a full proof (`npm run check`, the maintainers' gate) still runs them (T6787).
+ */
+const PLUGIN_TESTS: LocalCheck = {
+  name: 'plugin tests',
+  argv: ['claude', 'plugin', 'test', 'plugins/teamrig'],
+  isolatedHome: true,
+  skipWhenAbsent: "Claude Code is needed to run them; a maintainer's full checks (npm run check) run them",
+};
 
 /** The checks that hold the docs to the code: the pictures, the configuration reference, the parity page and the links. */
 const DOC_CHECKS: readonly LocalCheck[] = [

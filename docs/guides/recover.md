@@ -63,7 +63,10 @@ teamrig restore run      # reopen the sessions the last shutdown killed
 - After a passing API error: a turn that ends on `server_error` or `overloaded` (once Claude Code's own retries within
   the turn failed) is sent on by itself, 1 minute later, then 5 and 15 minutes after that, each with an
   `api-error: retried` line in the same log. A good turn ends the retries; if the turn fails a fourth time,
-  `api-error: gave up on <tab>` says the tab waits for your prompt. A rate limit or any other error is not retried.
+  `api-error: gave up on <tab>` says the tab waits for your prompt. Any other error is not retried.
+- After the usage limit: a turn that stops on the plan's five-hour or weekly limit (`rate_limit`) is sent on by itself
+  a minute after that limit resets, read from the tab's last status line (an hour after the stop when no reading
+  names the reset), with a `usage-limit: resumed` line in the same log. Until then nothing else wakes that tab.
 - Where they come back: with `open.teamWindow: true` in a team's config, its sessions reopen in a Windows Terminal
   window of the team's own (`teamrig-<team>`), so two teams' tabs never mix; without it, and for sessions outside a
   team, they open in the most recent window.

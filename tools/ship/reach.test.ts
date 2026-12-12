@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { carriesToUsers, hasCarrier, parseReach, REACH_VALUES, reachGate, reachRefusal, reachValueOf } from './reach.ts';
+import { CARRIER_FORMS, carrierGap, carriesToUsers, hasCarrier, parseReach, REACH_VALUES, reachGate, reachRefusal, reachValueOf } from './reach.ts';
 
 describe('reachValueOf', () => {
   it('reads a Reach line anywhere in the note', () => {
@@ -85,8 +85,21 @@ describe('reachRefusal', () => {
     const refusal = reachRefusal('Reach: dev-only (the release host only)', ['docs/a.md', '.claude/skills/dev-x/SKILL.md', 'tools/b.ts']);
     assert.equal(
       refusal,
-      'the pull request note is dev-only and the change touches .claude/skills/dev-x/SKILL.md, but it names no plugin carrier: add "Plugin carrier: #<n>" (the issue that brings it to every user) or "Plugin carrier: none: <why no user needs it>"'
+      'the pull request note is dev-only and the change touches .claude/skills/dev-x/SKILL.md, but it names no plugin carrier: add "Plugin carrier: #<n>" (the issue that brings it to every user) or "Plugin carrier: none: <why no user needs it>", at a line\'s start'
     );
+  });
+
+  it('names the line of a carrier wrapped mid-line, so the fix is to start a line with it (T6542)', () => {
+    // T3442's note wrapped its carrier onto the end of a prose line and was refused as naming none.
+    const note = '## Reach\n\ndev-only (the ship tool) and the scrub runs first. Plugin carrier:\nnone: only maintainers ship';
+    assert.equal(
+      reachRefusal(note, ['tools/ship/merge.ts']),
+      `the pull request note is dev-only and the change touches tools/ship/merge.ts, but its "Plugin carrier:" sits mid-line on line 3: add ${CARRIER_FORMS}, at a line's start`
+    );
+  });
+
+  it('quotes a carrier line in neither form', () => {
+    assert.equal(carrierGap('Reach: dev-only (x)\nPlugin carrier: none'), 'its "Plugin carrier:" line reads "none", neither form');
   });
 
   it('passes a dev-only change of the tooling with its carrier, and one that touches no tooling', () => {

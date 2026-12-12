@@ -20,7 +20,7 @@ import {
   writeTextFile,
 } from './local-gate.ts';
 import { parsePassRecord, passRecordPath } from '../../src/push-guard/pass-record.ts';
-import { shortRecordPath } from './check-scope.ts';
+import { recordPathOf, shortRecordPath } from './check-scope.ts';
 
 const TREE = 'a'.repeat(40);
 const HEAD = 'b'.repeat(40);
@@ -146,6 +146,39 @@ describe('proveHead', () => {
     assert.equal(moved.files.size, 0);
   });
 
+  describe('a check whose program is not installed (T6787)', () => {
+    const OPTIONAL: readonly LocalCheck[] = [
+      { name: 'lint', argv: ['node', 'lint.ts'] },
+      { name: 'plugin', argv: ['claude', 'plugin'], skipWhenAbsent: 'the full checks run it' },
+    ];
+    const absent: CheckRun = { status: null, missing: true, output: 'claude did not start: spawnSync claude ENOENT\n', ms: 5 };
+
+    it('is skipped with its note by a light or short proof, whose record lists only the checks that ran', async () => {
+      for (const scope of ['light', 'short'] as const) {
+        const { deps, out, files } = fixture({ results: { plugin: absent } });
+        assert.deepEqual(await proveHead(OPTIONAL, deps, scope), { passed: true }, scope);
+        const path = recordPathOf(scope, ROOT, '.git', TREE);
+        assert.deepEqual(out.slice(1, 2), ['skip: plugin (claude is not installed): the full checks run it']);
+        assert.match(out.at(-1) ?? '', /: 1 passed, 1 skipped on tree aaaaaaa, recorded in /);
+        assert.deepEqual(parsePassRecord(files.get(path), TREE)?.checks, ['lint']);
+      }
+    });
+
+    it('fails a full proof, which records nothing', async () => {
+      const { deps, out, files } = fixture({ results: { plugin: absent } });
+      assert.deepEqual(await proveHead(OPTIONAL, deps), { passed: false, reason: 'plugin failed on tree aaaaaaa' });
+      assert.equal(out[1], 'FAIL: plugin (exit none: it did not start or was killed, 0s)');
+      assert.equal(files.size, 0);
+    });
+
+    it('fails a light proof when it is installed but fails, or when a check without the note is absent', async () => {
+      const failing = fixture({ results: { plugin: { status: 1, output: 'boom', ms: 1 } } });
+      assert.equal((await proveHead(OPTIONAL, failing.deps, 'light')).passed, false);
+      const required = fixture({ results: { lint: absent } });
+      assert.deepEqual(await proveHead(OPTIONAL, required.deps, 'light'), { passed: false, reason: 'lint failed on tree aaaaaaa' });
+    });
+  });
+
   it('refuses an empty list of checks', async () => {
     assert.deepEqual(await proveHead([], fixture().deps), { passed: false, reason: 'no checks are listed: nothing would prove the tree' });
   });
@@ -251,7 +284,10 @@ describe('spawnChecks', () => {
     withRoot((root) => {
       const result = spawnChecks(root, process.env)({ name: 'n', argv: ['teamrig-no-such-program'] });
       assert.equal(result.status, null);
+      assert.equal(result.missing, true, 'a program not found is reported as not installed (T6787)');
       assert.match(result.output, /^teamrig-no-such-program did not start: /);
+      const ran = spawnChecks(root, process.env)({ name: 'n', argv: ['node', '-e', 'process.exit(2)'] });
+      assert.equal(ran.missing, undefined);
     });
   });
 

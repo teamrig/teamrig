@@ -84,7 +84,7 @@ export const HELD_DENY: JsonRecord = { permissions: { deny: heldDenyLines() } };
 
 function heldDenyLines(): string[] {
   const permissions = shippedPermissions();
-  return [...new Set([...permissions.denyLines('linux'), ...permissions.denyLines('win32')])];
+  return [...new Set([...permissions.denyLines('linux', USER_HOME), ...permissions.denyLines('win32', USER_HOME)])];
 }
 /** The project folder the CLI runs in, tied to team `app` by its pointer. */
 export const APP = resolve('/', 'work', 'app');
@@ -330,11 +330,22 @@ export class CliHarness {
   }
 
   /**
-   * Writes the user's Claude Code settings with every secret deny line, as on a machine whose owner pasted the lines
-   * doctor prints: a spec of another doctor or check finding then starts with no `deny-missing`.
+   * Sets the machine up as its owner would: the user's Claude Code settings with every secret deny line doctor prints,
+   * then the team's auto mode lines and teamrig's allow rules (`automode install --yes`, T6902). A spec of another
+   * doctor or check finding then starts with no `deny-missing` and no `AUTOMODE-MISSING`.
    */
-  async holdSecretDeny(): Promise<void> {
+  async holdSetUpMachine(): Promise<void> {
     await this.files.write(USER_SETTINGS, formatConfig(HELD_DENY));
+    await this.installAutoMode();
+  }
+
+  /**
+   * Runs `automode install --yes` for the team `env` picks, the harness team by default: a spec that writes the user's
+   * settings itself, or runs doctor for another team, then starts with no `AUTOMODE-MISSING` (T6902).
+   */
+  async installAutoMode(env: Record<string, string> = {}): Promise<void> {
+    const install = await this.run(['automode', 'install', '--yes'], { env });
+    assert.equal(install.code, 0, install.stderr.join('\n'));
   }
 
   /** Writes a session record for each of `ids`, as each one's first tab start does: the setup check counts them opened (T6213). */
