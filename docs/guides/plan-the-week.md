@@ -97,8 +97,8 @@ Week: 31.0% used at 12:00 IDT (status line); the pace line is at 28.6%: 2.4 poin
   many it has queued does not raise its part), plus a step for each answer another session waits on it for, up to
   5: a reviewer with review asks queued gets a bigger part, so the asks are not held behind its budget. The asks
   count across the team tree: waits in its own register, waits in a team below it that name it by `<team>/<id>`
-  or wait on its task, and the `teamrig exec` requests waiting on its review; past the daily stop they go on as p0
-  work does.
+  or wait on its task, and the requests (`teamrig exec request`) waiting on its review; past the daily stop they
+  go on as p0 work does.
 - No session waits while the team has room: everyone's use today, the use outside the team included, below the
   team's in-day pace. With `budget.enabled` on, the Stop hook shows a Budget line as a session passes each of
   `budget.warnAtPct` (80 and 100) of its daily budget, then every 25 points more; once the team has no room left
