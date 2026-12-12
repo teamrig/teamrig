@@ -1217,6 +1217,20 @@ describe('teamrig queue --detach (T2227)', () => {
     assert.ok(gaps.every((gap) => gap >= LINE_SAMPLE_EVERY_MS), `samples sit at least a minute apart, got gaps ${gaps.join(', ')} ms`);
   });
 
+  it('runs a parked line holding || and ( ) on Windows exactly as written, as an attached step runs it (T4359)', async () => {
+    const line = 'cd /d C:\\work && npm run build && (git diff --cached --quiet || git commit -s -q -F msg.txt)';
+    const detach = ['queue', '--what', 'commit build', '--max-minutes', '90', '--detach', '--', line];
+    const { kit, steps } = harness();
+    assert.equal((await kit.run(detach, { steps, processes: new FakeProcesses(), env: { TEAMRIG_SESSION: 'alpha' }, platform: 'win32' })).code, 0);
+    assert.deepEqual(parkedOf(kit, DETACHED_ID)?.argv.slice(-2), ['--', line], 'the line is parked as one word');
+    assert.equal((await kit.run(['queue', '--dispatch'], { steps, platform: 'win32' })).code, 0);
+    assert.deepEqual(
+      steps.ran.map((request) => request.command),
+      [line],
+      'the shell gets the line itself, never a re-quoted copy whose ( ) and || cmd reads apart',
+    );
+  });
+
   it("parks the session variables a host lets a step keep and every host's mark of an agent's run, and no credential a host names", async () => {
     const { kit, steps } = harness();
     const host = hostNaming({ marks: ['AGENT_RUN'], identity: ['AGENT_SESSION'] }, {}, { session: ['AGENT_SOCKET', 'AGENT_TAB'], parked: ['AGENT_TAB', 'GH_TOKEN'], login: [] });
