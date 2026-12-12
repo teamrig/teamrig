@@ -316,7 +316,7 @@ const PRIORITIES_RENAMES: readonly KeyRename[] = [
 /** v10 to v11: `focus` became `priorities` and `focus.wip` `priorities.startHold`, PRIORITIES_RENAMES; values kept. */
 export const RENAME_TO_PRIORITIES: ConfigMigration = {
   from: 10,
-  firstRelease: '0.556.0',
+  firstRelease: '0.559.0',
   apply: (config) => renameKeys(config, PRIORITIES_RENAMES, 10),
 };
 
