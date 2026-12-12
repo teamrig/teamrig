@@ -492,12 +492,20 @@ describe('parseConfig', () => {
   });
 
   it('reads wake, on for p1 by default, and refuses a priority under 1 or waits past their bounds', () => {
-    assert.deepEqual(parseConfig(ROSTER).config.wake, { enabled: true, priority: 1, batchSeconds: 120, minGapMinutes: 15, maxGapMinutes: 30 });
-    const own = { enabled: false, priority: 2, batchSeconds: 0, minGapMinutes: 0, maxGapMinutes: 0 };
+    assert.deepEqual(parseConfig(ROSTER).config.wake, { enabled: true, priority: 1, batchSeconds: 120, minGapMinutes: 15, maxGapMinutes: 30, pileUpTasks: 3, pileUpHours: 2 });
+    const own = { enabled: false, priority: 2, batchSeconds: 0, minGapMinutes: 0, maxGapMinutes: 0, pileUpTasks: 0, pileUpHours: 0 };
     assert.deepEqual(parseConfig({ ...ROSTER, wake: own }).config.wake, own);
-    const { config, issues } = parseConfig({ ...ROSTER, wake: { priority: 0, batchSeconds: 3601, minGapMinutes: 1441, maxGapMinutes: 1441 } });
-    assert.deepEqual(paths(issues), ['wake.priority', 'wake.batchSeconds', 'wake.minGapMinutes', 'wake.maxGapMinutes']);
+    const { config, issues } = parseConfig({ ...ROSTER, wake: { priority: 0, batchSeconds: 3601, minGapMinutes: 1441, maxGapMinutes: 1441, pileUpTasks: 51, pileUpHours: 169 } });
+    assert.deepEqual(paths(issues), ['wake.priority', 'wake.batchSeconds', 'wake.minGapMinutes', 'wake.maxGapMinutes', 'wake.pileUpTasks', 'wake.pileUpHours']);
     assert.deepEqual(config.wake, DEFAULT_WAKE);
+  });
+
+  it('reads wake.pileUpTasks and wake.pileUpHours, 3 tasks and 2 hours by default, 0 turning either off (T6895)', () => {
+    assert.deepEqual(parseConfig({ ...ROSTER, wake: { pileUpTasks: 5, pileUpHours: 0 } }).config.wake, { ...DEFAULT_WAKE, pileUpTasks: 5, pileUpHours: 0 });
+    const { config, issues } = parseConfig({ ...ROSTER, wake: { pileUpTasks: -1, pileUpHours: 'soon' } });
+    assert.deepEqual(paths(issues), ['wake.pileUpTasks', 'wake.pileUpHours']);
+    assert.equal(config.wake.pileUpTasks, 3);
+    assert.equal(config.wake.pileUpHours, 2);
   });
 
   it('reads wake.maxGapMinutes, at least the least gap, and reads one below it as the least (T4852)', () => {

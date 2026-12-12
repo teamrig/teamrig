@@ -234,6 +234,24 @@ export interface WakeInput {
   /** The gap once {@link FULL_GAP_LOAD} tasks or more are due (`wake.maxGapMinutes`); never below `minGapMs`. */
   readonly maxGapMs: number;
   readonly previous: WakeState | undefined;
+  /**
+   * When work below `maxPriority` wakes the session all the same ({@link pileOf}); absent while its budget holds it
+   * or in quiet hours, where only urgent work wakes it.
+   */
+  readonly pileUp?: PileUp | undefined;
+}
+
+/** When unseen work below `wake.priority` piles up enough to wake a session (`wake.pileUpTasks`, `wake.pileUpHours`). */
+export interface PileUp {
+  /** How many such tasks wake it; 0: no count does. */
+  readonly tasks: number;
+  /** How long the oldest may wait unseen before it wakes it, in ms; 0: no age does. */
+  readonly waitMs: number;
+}
+
+/** The pile-up rule a wake check reads from `wake`, or none when both keys are 0. */
+export function pileUpOf(wake: { readonly pileUpTasks: number; readonly pileUpHours: number }): PileUp | undefined {
+  return wake.pileUpTasks === 0 && wake.pileUpHours === 0 ? undefined : { tasks: wake.pileUpTasks, waitMs: wake.pileUpHours * 3_600_000 };
 }
 
 /** How many tasks due stretch the gap between wakes to its most: the number a wake names. */
@@ -270,12 +288,46 @@ export function byUrgency(a: Task, b: Task): number {
 }
 
 /** What picks the tasks that could wake a session at a moment. */
-export type WorthyInput = Pick<WakeInput, 'tasks' | 'elsewhere' | 'session' | 'now' | 'zone' | 'maxPriority' | 'exemption' | 'parking'>;
+export type WorthyInput = Pick<WakeInput, 'tasks' | 'elsewhere' | 'session' | 'now' | 'zone' | 'maxPriority' | 'exemption' | 'parking' | 'pileUp'>;
 
-/** The session's tasks that could wake it at `now` ({@link isWakeWorthy}), in the register's order. */
+/**
+ * The session's tasks that could wake it at `now`: those urgent enough ({@link isWakeWorthy}), in the register's
+ * order, then a pile of less urgent ones once it is big or old enough ({@link pileOf}).
+ */
 export function worthyTasksOf(input: WorthyInput): Task[] {
   const context = wakeContext(input.tasks, input.elsewhere, input.now, input.zone, input.parking, input.exemption);
-  return [...input.tasks.values()].filter((task) => isWakeWorthy(task, input.session, input.maxPriority, context));
+  const urgent = [...input.tasks.values()].filter((task) => isWakeWorthy(task, input.session, input.maxPriority, context));
+  return input.pileUp === undefined ? urgent : [...urgent, ...pileOf(input, input.pileUp, context)];
+}
+
+/** When the session last had news of the task: handed to it, raised or its status set by someone. */
+function newsAt(task: Task): number {
+  return Math.max(timeOf(task.assignedAt), timeOf(task.priorityAt), timeOf(task.statusAt));
+}
+
+/**
+ * The session's tasks below `maxPriority` it can go on with now, not parked, and not seen since they last changed
+ * ({@link isNews}), when there are `pileUp.tasks` or more of them or the oldest has waited `pileUp.waitMs` (T6895);
+ * else none. Only unseen work counts: work the session already read waits for its next turn, so a pile wakes it once,
+ * not at every check. Each task of the pile is then known (`WakeState.known`) like an urgent one, so it never wakes
+ * the session twice.
+ */
+export function pileOf(input: WorthyInput, pileUp: PileUp, context: WakeContext): Task[] {
+  const { tasks, elsewhere, session, zone, now } = input;
+  const below = [...tasks.values()].filter(
+    (task) =>
+      task.owner === session &&
+      task.priority > input.maxPriority &&
+      canGoOn(task, context) &&
+      !context.isParked(task) &&
+      isNews(task, session, tasks, elsewhere, zone),
+  );
+  if (below.length === 0) {
+    return [];
+  }
+  const many = pileUp.tasks > 0 && below.length >= pileUp.tasks;
+  const old = pileUp.waitMs > 0 && now - Math.min(...below.map(newsAt)) >= pileUp.waitMs;
+  return many || old ? below : [];
 }
 
 /** A tab teamrig opened on a Claude Code session the session ran in before, and the session's last wake state. */

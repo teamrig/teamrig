@@ -69,6 +69,8 @@ export const CONFIG_LIMITS = {
   wakeBatchSeconds: { min: 0, max: 3600 },
   wakeMinGapMinutes: { min: 0, max: 1440 },
   wakeMaxGapMinutes: { min: 0, max: 1440 },
+  wakePileUpTasks: { min: 0, max: 50 },
+  wakePileUpHours: { min: 0, max: 168 },
   maxFailureChars: { min: 500, max: 50_000 },
   stepBackupDays: { min: 1, max: 365 },
   idleStopSeconds: { min: 0, max: 86_400 },
