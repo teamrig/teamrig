@@ -7206,7 +7206,7 @@ tokens a turn applying it saves:
   a transcript read started in this project or a folder below it; until then the UNUSED line counts it as not judged.
 
 Under the SCAN line, `BACKUP <stamp>, made <age> ago` names the newest finished `setup backup` of the same setup
-(Claude Code's folder, the project and the team's own skills folder) and the `setup restore` that previews putting it
+(the same AI CLI and its own folder, the project and the team's own skills folder) and the `setup restore` that previews putting it
 back; `NO BACKUP of this setup` means none holds it yet, so change nothing in it before `teamrig setup backup`.
 
 The last line, SAVINGS, adds up what applying every CONTEXT, DUPLICATE and UNUSED finding saves each turn. A busy
@@ -7256,14 +7256,21 @@ SAVINGS ~451 tokens/turn if every CONTEXT, DUPLICATE and UNUSED finding is appli
 
 ### teamrig setup backup
 
-Copies your Claude Code setup byte for byte into a new folder `teamrig/setup-backups/<UTC second>/` under your state
-folder (`%LOCALAPPDATA%` on Windows, else `$XDG_STATE_HOME` or `~/.local/state`), outside the kit home every session
-reads, with a manifest of each file's size and sha256. The setup is Claude Code's own folder (`$CLAUDE_CONFIG_DIR`,
-else `~/.claude`): its `CLAUDE.md`, `settings.json` and `settings.local.json` and its `rules`, `skills`,
-`skills-parked`, `agents`, `commands` and `output-styles` folders; the project's `CLAUDE.md`, `CLAUDE.local.md`,
-`.claude/CLAUDE.md`, `.claude/settings.json` and `.claude/settings.local.json`, its `.claude` folders `rules`,
-`skills`, `skills-parked`, `agents` and `commands`, and the CLAUDE.md files of its own folders that `rules scan`
-finds; the CLAUDE.md files of each folder above the project; and the project's memory folder. When the project's
+Copies your setup of the AI CLI it runs in byte for byte into a new folder `teamrig/setup-backups/<UTC second>/`
+under your state folder (`%LOCALAPPDATA%` on Windows, else `$XDG_STATE_HOME` or `~/.local/state`), outside the kit
+home every session reads, with a manifest naming that AI CLI and each file's size and sha256. The setup is each place
+the AI CLI reads it from: your own instruction file, settings, `rules`, `skills`, the `skills-parked` folder beside
+them, agent types and its other setup places; the project's instruction files, settings, rules, skills, parked
+skills, agent types and other places, and the instruction files of its own folders that `rules scan` finds; the
+instruction files of each folder above the project; and the project's memory folder where the AI CLI keeps one. On
+Claude Code that is its own folder (`$CLAUDE_CONFIG_DIR`, else `~/.claude`): its `CLAUDE.md`, `settings.json` and
+`settings.local.json` and its `rules`, `skills`, `skills-parked`, `agents`, `commands` and `output-styles` folders;
+the project's `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, `.claude/settings.json` and
+`.claude/settings.local.json` and its `.claude` folders `rules`, `skills`, `skills-parked`, `agents` and `commands`;
+the CLAUDE.md files above and below the project; and its memory folder. On Antigravity CLI it is `~/.gemini/GEMINI.md`,
+`~/.gemini/antigravity-cli/settings.json` and the `rules` and `skills` folders of `~/.gemini/config`, the project's
+`AGENTS.md` and `GEMINI.md` and its `.agents` folders `rules`, `skills` and `agents`. On an AI CLI whose folders
+teamrig does not know yet, such as Codex CLI, it refuses and writes nothing. When the project's
 team keeps its skills in its own folder (`paths.skills`), it also keeps that folder and the `skills-parked` folder
 beside it, which a team setup's slimming edits, and a `team-skills` line counts them; the team is found as `setup
 scan` finds it. It skips `node_modules` and `.git` folders and folders more than 12 deep, and the manifest names
@@ -7297,7 +7304,11 @@ Without a stamp, lists the setup backups: `BACKUPS <n> in <folder>`, then each b
 writes: each file changed since the backup (`RESTORE`), deleted since (`RECREATE`), and each file in the setup's
 places made since (`NEW`, kept unless `--remove-new`); the files that match count as one `UNCHANGED` line. A copy in
 the backup that no longer matches its sha256 in the manifest is `DAMAGED` and never written. It writes only where the
-backup's files came from: a manifest edited to name any other path is refused, and nothing is written. Its `--yes` changes a permission, the owner's to make, so it is refused where an agent runs it (an agent's tool call, a `!` line, a script it runs or a hook: `$CLAUDECODE` is set there), and the [exec guard](hooks.md#before-a-shell-command-the-exec-guard) refuses a tool call that runs it; its preview stays open. The owner types `/teamrig setup restore --yes` in a tab, or runs it in their own terminal.
+backup's files came from, as the AI CLI the backup names reads them, whichever AI CLI the restore runs in; a backup of
+one this teamrig does not ship, or whose folders it does not know, is refused, and a manifest edited to name a path
+that is not in one of the setup's places, a file beside them in the same folder too, is refused, and nothing is
+written. A backup made before backups named their AI CLI is read as one of Claude
+Code's setup. Its `--yes` changes a permission, the owner's to make, so it is refused where an agent runs it (an agent's tool call, a `!` line, a script it runs or a hook: `$CLAUDECODE` is set there), and the [exec guard](hooks.md#before-a-shell-command-the-exec-guard) refuses a tool call that runs it; its preview stays open. The owner types `/teamrig setup restore --yes` in a tab, or runs it in their own terminal.
 
 Without `--yes` it writes nothing. With `--yes` it first backs the setup up as `setup backup` does, then writes each
 file from the backup, checking the copy's sha256 again as it writes and reading each file back, and prints
