@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.558.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.557.1...teamrig-v0.558.0) (2026-12-12)
+
+
+### Features
+
+* **permissions:** Antigravity CLI lists the rules that block teamrig's commands (T6904) ([147ba26](https://github.com/teamrig/teamrig/commit/147ba2623645b67e5384f275435f88922f0120f5))
+* **team-move:** team export --reviewed carries a file read and found holding no secret, pinned to its sha256 (T6652) ([8d45b9d](https://github.com/teamrig/teamrig/commit/8d45b9d4acb7635d3ca604f4387ae6238fc91306))
+
+
+### Bug Fixes
+
+* **ci:** the coverage gate names the failing tests in its finding (T6849) ([727c40a](https://github.com/teamrig/teamrig/commit/727c40a5ca78e295a097ea6699e0ea10e7d6b844))
+* **core:** printable escapes every invisible format character ([95499aa](https://github.com/teamrig/teamrig/commit/95499aaf170dd613cc34f71e6aa0d8c3a5c9f9b6))
+
 ## [0.557.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.557.0...teamrig-v0.557.1) (2026-12-12)
 
 
