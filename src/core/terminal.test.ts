@@ -1,6 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { nodeTerminal } from './terminal.ts';
+import { bothTerminals, nodeTerminal } from './terminal.ts';
+
+describe('bothTerminals', () => {
+  it('is true only when stdin and stdout are both terminals', () => {
+    assert.equal(bothTerminals({ isTTY: true }, { isTTY: true }), true);
+    assert.equal(bothTerminals({ isTTY: true }, { isTTY: false }), false);
+    assert.equal(bothTerminals({}, { isTTY: true }), false);
+  });
+});
 
 describe('nodeTerminal', () => {
   it('is interactive only when both stdin and stdout are terminals', () => {

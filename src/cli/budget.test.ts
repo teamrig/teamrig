@@ -19,7 +19,8 @@ import { formatConfig } from '../config/load.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import { formatUtcDay, MS_PER_DAY, MS_PER_MINUTE } from '../core/time.ts';
 import { formatMeeting, type Meeting } from '../meeting/state.ts';
-import { APP, CliHarness, EVENTS_PATH, KIT, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
+import { contextPathOf, isContextFresh, parseContext } from '../statusline/context.ts';
+import { APP, CliHarness, CONFIG_PATH, EVENTS_PATH, KIT, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { bareHost } from '../testing/bare-host.ts';
 import { NO_PATHS_HOST, SHIPPED_HOST, shippedHost } from '../testing/host.ts';
@@ -1096,6 +1097,18 @@ describe('teamrig statusline', () => {
     assert.match(kit.files.get(join(LIVE, WEEK_SUMMARY_FILE)) ?? '', /^\{"v":2,"reading":\{"used_percentage":30,"resets_at":1894582800,"at":"2030-01-08T10:00:00\.000Z","after":/);
   });
 
+  it('keeps what it read from the team, fresh until a file it read changes', async () => {
+    const kit = new CliHarness(LIMITED);
+    assert.equal((await kit.run(['statusline'], { stdin: status(APP) })).code, EXIT.ok);
+    const context = parseContext(kit.files.get(contextPathOf(KIT, ALPHA_TAB)) ?? '');
+    assert.ok(context !== undefined);
+    // Fresh right after the run: the line writes none of the files it read, or every later run would miss.
+    assert.equal(await isContextFresh(kit.files, context, APP, kit.clock.now()), true);
+    assert.equal(await isContextFresh(kit.files, context, `${APP}-other`, kit.clock.now()), false);
+    await kit.files.write(CONFIG_PATH, `${kit.files.get(CONFIG_PATH) ?? ''}\n`);
+    assert.equal(await isContextFresh(kit.files, context, APP, kit.clock.now()), false);
+  });
+
   it('saves nothing on a host that draws no status line: it prints the reason, or with --pass the input, and exits 0', async () => {
     const kit = new CliHarness(LIMITED);
     const result = await kit.run(['statusline'], { stdin: status(APP), host: bareHost });
@@ -1259,6 +1272,16 @@ describe('teamrig statusline', () => {
     ]);
     assert.deepEqual(repo.branch.mock.calls.map((call) => call.arguments), [[APP]]);
     assert.deepEqual(repo.head.mock.calls.map((call) => call.arguments), [[APP]]);
+  });
+
+  it('reads the branch from the checkout, never asking git, so a refresh starts no git process (T6808)', async () => {
+    const repo = countedRepo('main', undefined);
+    const checkout = countedRepo('feat/x', undefined);
+    const kit = new CliHarness(LIMITED);
+    assert.deepEqual(ok(await kit.run(['statusline'], { stdin: status(APP), git: repo, checkout })), [
+      `Opus 5.5, ${basename(APP)} on feat/x, week 30% (pace 20%), 5h 6%`,
+    ]);
+    assert.equal(repo.branch.mock.callCount() + repo.head.mock.callCount(), 0);
   });
 
   it('shows no branch or commit when git did not answer the branch read, asking it nothing more (T3384)', async () => {

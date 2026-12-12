@@ -7,8 +7,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
-/** The entry and the module it ends a hook with, copied beside a stand-in `node-main.ts`. */
-const COPIED = ['main.ts', 'hook-exit.ts'];
+/** The entry, the module it ends a hook with and its stdio, copied beside a stand-in `node-main.ts`. */
+const COPIED = ['main.ts', 'hook-exit.ts', 'closed-pipe.ts'];
 const DENY = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message: 'no' } } });
 /** How long the stand-in's dropped work holds the event loop: past any hook timeout, so only an exit ends the run. */
 const HELD_MS = 30_000;
@@ -19,13 +19,7 @@ const KILL_MS = 20_000;
  * A `node-main.ts` whose run prints its answer and returns at once, leaving a live timer behind as a dropped refusal
  * report leaves its pending file I/O; argv's last word is how long that timer holds the loop.
  */
-const NODE_MAIN = `export function processOutput(closed) {
-  return { stdout: (line) => process.stdout.write(line + '\\n'), stderr: (line) => process.stderr.write(line + '\\n'), closed };
-}
-export function ignoreClosedPipe() {
-  return new AbortController().signal;
-}
-export async function runWithNode(argv, entry) {
+const NODE_MAIN = `export async function runWithNode(argv, entry) {
   setTimeout(() => entry.out.stdout('late'), Number(argv.at(-1)));
   entry.out.stdout(${JSON.stringify(DENY)});
   return argv[0] === 'hook' ? 2 : 0;
