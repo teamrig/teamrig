@@ -259,6 +259,8 @@ class LaunchReader {
     called = false;
     /** True once a teamrig runner is read: what it starts runs under the host lock. */
     runner = false;
+    /** The last teamrig runner's words up to its `--`; see {@link Surroundings.runnerArgs}. */
+    runnerArgs;
     /** True once a PowerShell assignment is read: its right side's output goes into a variable. */
     captured = false;
     constructor(dialect, stdin) {
@@ -400,7 +402,7 @@ class LaunchReader {
         if (name === 'teamrig') {
             return this.teamrig(args, head);
         }
-        return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, captured: this.captured };
+        return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured };
     }
     /**
      * The command su, runuser, flock or script runs from its words, or undefined to read the program as usual (a
@@ -526,10 +528,10 @@ class LaunchReader {
         return { kind: 'next', words: end === -1 ? rest : rest.slice(0, end) };
     }
     script(script, dialect, sameShell, from) {
-        return { kind: 'script', script, dialect, sameShell, from, env: this.env, chdirs: this.chdirs, runner: this.runner, captured: this.captured };
+        return { kind: 'script', script, dialect, sameShell, from, env: this.env, chdirs: this.chdirs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured };
     }
     file(file, dialect, command) {
-        return { kind: 'file', file, dialect, command, env: this.env, chdirs: this.chdirs, runner: this.runner, captured: this.captured };
+        return { kind: 'file', file, dialect, command, env: this.env, chdirs: this.chdirs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured };
     }
     /**
      * A shell that reads its commands from stdin runs the heredoc or here-string the line gives it, in a shell
@@ -845,7 +847,7 @@ class LaunchReader {
             return { kind: 'opaque', reason: 'where the command teamrig runs starts is only known when it runs', gated: true, command: { program: head, args } };
         }
         if (!runner) {
-            return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, captured: this.captured };
+            return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured };
         }
         const shell = subcommand.text === 'redact-exec' ? redactExecShell(args) : SPAWN_SHELL;
         if (shell === undefined) {
@@ -859,11 +861,12 @@ class LaunchReader {
                     return { kind: 'opaque', reason: 'the encoded command redact-exec runs cannot be decoded', gated: true, command: { program: head, args } };
                 }
                 this.runner = true;
+                this.runnerArgs = args;
                 return this.script({ text: decoded, dynamic: false }, shell, false, [encoded]);
             }
         }
         if (end === -1) {
-            return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, captured: this.captured };
+            return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured };
         }
         const words = args.slice(end + 1);
         const [only] = words;
@@ -874,6 +877,7 @@ class LaunchReader {
             return { kind: 'opaque', reason: 'redact-exec with --shell takes the command as one quoted word', gated: true, command: { program: head, args } };
         }
         this.runner = true;
+        this.runnerArgs = args.slice(0, end);
         if (words.length === 1) {
             return this.script(only, shell, false, [only]);
         }

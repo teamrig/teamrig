@@ -3938,7 +3938,9 @@ with an urgent line waiting to wake it or work it can start (unless the idle pas
 quiet; a task whose own run waits in the host queue does not count) or a time wait of its own ending within 30
 minutes, one quiet under
 `open.headroom.closeIdleMinutes` (60) since its transcript's last entry of the person or the model (a slash command,
-an away summary or a file change with no entry is no activity). Once its refresh is ready (its context is in its
+an away summary or a file change with no entry is no activity), its tab's start, or teamrig's newest reopen of it in
+`state/session-log.jsonl`, whichever is latest: a tab reopened moments ago is never closed as quiet since before its
+close. Once its refresh is ready (its context is in its
 handover, and the close says `teamrig open <name> starts it fresh on its handover`), the lead's close skips the urgent
 line, the work and the quiet minutes, a restart that loses nothing: the line wakes its fresh start and the work stays
 in the register; the idle pass still holds all three. It refuses any session in a turn, at a tool call (running, or waiting on a permission or an answer), waiting on a decision it put to the

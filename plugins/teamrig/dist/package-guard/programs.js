@@ -7,7 +7,7 @@ import { resolveLiteralVariables } from "../push-guard/variables.js";
 /** The outlet of the line's own commands: the screen. */
 const SCREEN = { pipe: undefined, substitution: undefined };
 /** The scope of the line's own commands: its shell starts them. */
-const TOP = { runner: false, packageRunner: undefined };
+const TOP = { runner: false, runnerArgs: undefined, packageRunner: undefined };
 /** Nested scripts deeper than this are not read, as in the push guard. */
 const MAX_SCRIPT_DEPTH = 8;
 /** A separator that pipes a command's output into the next one: `|`, `|&`, `)|` after a group, or `|(` before a subshell, not `||`. */
@@ -100,7 +100,7 @@ function visitCommand(command, inlet, outlet, dialect, location, depth, scope, r
     if (launched.kind === 'script') {
         const inner = location.child();
         launched.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
-        visitScript(launched.script, launched.dialect, inner, depth + 1, { ...scope, runner: scope.runner || launched.runner }, runs, outlet, inlet.fed);
+        visitScript(launched.script, launched.dialect, inner, depth + 1, { ...scope, runner: scope.runner || launched.runner, runnerArgs: launched.runnerArgs ?? scope.runnerArgs }, runs, outlet, inlet.fed);
         if (launched.sameShell) {
             location.adopt(inner);
         }
@@ -119,6 +119,7 @@ function visitCommand(command, inlet, outlet, dialect, location, depth, scope, r
             piped: inlet.fromPipe,
             stdinArgs: launched.stdinArgs,
             runner: scope.runner || launched.runner,
+            runnerArgs: launched.runnerArgs ?? scope.runnerArgs,
             packageRunner: scope.packageRunner,
             pipe: outlet.pipe,
             captured: launched.captured,
@@ -156,7 +157,7 @@ function visitCommand(command, inlet, outlet, dialect, location, depth, scope, r
  */
 function visitPackaged(run, env, command, inlet, outlet, location, depth, runs) {
     const starts = depth < MAX_SCRIPT_DEPTH ? packagedStartOf(run.name, run.args, env) : [];
-    const scope = { runner: run.runner, packageRunner: run.packageRunner ?? run.program };
+    const scope = { runner: run.runner, runnerArgs: run.runnerArgs, packageRunner: run.packageRunner ?? run.program };
     for (const start of starts) {
         switch (start.kind) {
             case 'words':

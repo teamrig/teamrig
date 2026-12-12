@@ -1,5 +1,6 @@
 import { formatUtcDay } from "../core/time.js";
 import { stopFeedbackOf, transcriptLineOf } from "./line.js";
+import { NO_REASON_CONTEXT, reasonsOf } from "./reason.js";
 import { TASK_WORK_CLASSES } from "./rollup-file.js";
 import { TASKS_PER_TURN, tasksNamedBy } from "./tasks.js";
 import { isCoordinationTool } from "./use-class.js";
@@ -36,6 +37,9 @@ function coordinationOf(calls) {
         previous = call.tools.length === 0 ? previous : call.tools.every(isCoordinationTool);
         return previous;
     });
+}
+function openingOf(start) {
+    return start === undefined ? 'none' : start.continuation ? 'continuation' : start.pushed ? 'pushed' : 'prompt';
 }
 /** Each call's class. A call before any prompt answers nothing the rollup can read, so it is work, a lead's too. */
 function classesOf(calls, source, start) {
@@ -79,7 +83,11 @@ function compareText(a, b) {
     return left < right ? -1 : left > right ? 1 : 0;
 }
 function compareRows(a, b) {
-    return compareText(a.session, b.session) || compareText(a.useClass, b.useClass) || compareText(a.model, b.model) || compareText(a.effort, b.effort);
+    return (compareText(a.session, b.session) ||
+        compareText(a.useClass, b.useClass) ||
+        compareText(a.reason, b.reason) ||
+        compareText(a.model, b.model) ||
+        compareText(a.effort, b.effort));
 }
 function compareTasks(a, b) {
     return compareText(a.session, b.session) || compareText(a.task, b.task);
@@ -89,8 +97,8 @@ class DayTally {
     rows = new Map();
     tasks = new Map();
     /** A call's use, with its W and seconds as whole numbers; `opensTurn` for the first call of a turn. */
-    call(session, useClass, call, w, seconds, opensTurn) {
-        const row = this.rowOf(session, useClass, call);
+    call(session, kind, call, w, seconds, opensTurn) {
+        const row = this.rowOf(session, kind, call);
         row.w += w;
         row.input += call.input;
         row.cacheWrite += call.cacheWrite;
@@ -110,10 +118,10 @@ class DayTally {
     rollup() {
         return { rows: [...this.rows.values()].sort(compareRows), tasks: [...this.tasks.values()].sort(compareTasks) };
     }
-    rowOf(session, useClass, call) {
+    rowOf(session, { useClass, reason }, call) {
         const { model, effort } = call;
-        const key = JSON.stringify([session, useClass, model, effort]);
-        const row = this.rows.get(key) ?? { session, useClass, model, effort, w: 0, input: 0, cacheWrite: 0, cacheRead: 0, output: 0, turns: 0, calls: 0, seconds: 0 };
+        const key = JSON.stringify([session, useClass, reason, model, effort]);
+        const row = this.rows.get(key) ?? { session, useClass, reason, model, effort, w: 0, input: 0, cacheWrite: 0, cacheRead: 0, output: 0, turns: 0, calls: 0, seconds: 0 };
         this.rows.set(key, row);
         return row;
     }
@@ -126,9 +134,11 @@ export class TranscriptFold {
     calls = [];
     start;
     usage;
-    constructor(source, usage, seen, dayOf) {
+    reasons;
+    constructor(source, usage, seen, dayOf, reasons) {
         this.source = source;
         this.usage = usage;
+        this.reasons = reasons;
         this.seen = seen;
         this.dayOf = dayOf;
     }
@@ -138,7 +148,7 @@ export class TranscriptFold {
         }
         else if (line.kind === 'prompt') {
             this.flush();
-            this.start = { at: line.at, pushed: line.pushed === true };
+            this.start = { at: line.at, pushed: line.pushed === true, continuation: line.trigger === 'continuation' };
         }
     }
     /** The transcript ended: its last turn closes with it. */
@@ -168,19 +178,22 @@ export class TranscriptFold {
         this.calls = [];
         const classes = classesOf(calls, source, start);
         const seconds = secondsOf(calls, source, start);
+        const tasks = turnTasksOf(calls);
+        const reasons = reasonsOf({ opening: openingOf(start), calls: calls.map((call) => call.tools), tasks }, this.reasons);
         const taskWork = new Map();
         calls.forEach((call, index) => {
             const useClass = classes[index] ?? 'work';
+            const reason = reasons[index] ?? 'work';
             const day = formatUtcDay(new Date(call.at));
             const w = Math.round(call.w);
             const callSeconds = seconds[index] ?? 0;
-            this.dayOf(day).call(source.session, useClass, call, w, callSeconds, index === 0 && !source.side);
+            this.dayOf(day).call(source.session, { useClass, reason }, call, w, callSeconds, index === 0 && !source.side);
             if (TASK_WORK_CLASSES.has(useClass)) {
                 const held = taskWork.get(day) ?? { w: 0, seconds: 0 };
                 taskWork.set(day, { w: held.w + w, seconds: held.seconds + callSeconds });
             }
         });
-        this.chargeTasks(taskWork, turnTasksOf(calls));
+        this.chargeTasks(taskWork, tasks);
     }
     /** A turn's task work splits equally over the tasks it named, on the days it fell on; with none named it stays a null row. */
     chargeTasks(taskWork, tasks) {
@@ -200,11 +213,14 @@ export class RollupFold {
     days = new Map();
     /** The host's price of one call. */
     usage;
-    constructor(usage) {
+    /** What the reasons read from the register, the tracker's sync and the queue ledger. */
+    reasons;
+    constructor(usage, reasons = NO_REASON_CONTEXT) {
         this.usage = usage;
+        this.reasons = reasons;
     }
     transcript(source) {
-        return new TranscriptFold(source, this.usage, this.seen, (day) => this.dayTally(day));
+        return new TranscriptFold(source, this.usage, this.seen, (day) => this.dayTally(day), this.reasons);
     }
     /** The folded days, oldest first. */
     rollups() {

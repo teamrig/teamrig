@@ -1150,9 +1150,9 @@ its holder does not stall on a prompt for a job the owner gave it, such as closi
 With `prompts.routeAllow` on (its default), whatever `prompts.hookAsks` says, `hook route-allow` lets a Bash line run
 with no permission check when all of these hold:
 
-- **it is one role call, as written**: `teamrig issue close <owner/name#n> [--comment "<text>"]` or `teamrig issue
-  comment <owner/name#n> --body "<text>"` or `teamrig issue migrate <rows file> --yes`, through this install's own launcher, with `--session <you>`, required, the
-  only other flag, as one plain command (an output redirect such as `2>&1` aside). The issue's repository is on
+- **it is one role call, as written**: `teamrig issue close <owner/name#n> [--reason completed|not-planned|duplicate]
+  [--duplicate-of <owner/name#n>] [--comment "<text>"]` or `teamrig issue migrate <rows file> --yes`, through this
+  install's own launcher, with `--session <you>`, required, and no flag but these, as one plain command (an output redirect such as `2>&1` aside). The issue's repository is on
   `github.repos`. A text is double-quoted with no `"`, `\`, `$`, backtick or line break inside, and the line has no
   single quote or backslash outside one, so bash runs the text as written. Every text the Bash tool's shell may run
   reads as the same call. A ship is `teamrig queue --kind test --session <you> --what "<text>" [--task
@@ -1742,7 +1742,9 @@ and a failure once until its error changes; records over 14 days old move to `st
 starts, hidden, the [`idle-close`](commands.md#teamrig-idle-close) of each session it would close and the
 [`idle-open`](commands.md#teamrig-idle-open) of the one it would reopen (urgent lines first); each weighs its session again and logs its
 own outcome; a close tells no one. A session in the owner's open booked meeting stays open however long it is
-quiet, as [`teamrig close`](commands.md#teamrig-close) refuses it. The pass marks each act it started pending in `state/idle-pass.json` and starts none on that session
+quiet, as [`teamrig close`](commands.md#teamrig-close) refuses it. A session it reopened counts as quiet from that
+reopen at the earliest, even while its resumed tab has written nothing yet, so it is not closed again before it has
+been quiet `open.headroom.closeIdleMinutes` since. The pass marks each act it started pending in `state/idle-pass.json` and starts none on that session
 while the mark holds: 5 minutes, or until the session's step no longer asks for that act. An act that did not start
 is logged as `FAILED to start` and held the same way. A failure of the pass never costs the tab its wake answer; a pass 15 minutes old or failed shows in `teamrig check` as
 FLEET-STALE, a warning for the lead; a pass that never ran shows nothing, as a new team waits for its first idle tab.

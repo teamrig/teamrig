@@ -13,6 +13,7 @@ import { waitContext, waitSpelling } from "../register/waits.js";
 import { lastTurnAtOf, soonTimeWaitOf, tabActivityOf, TIME_WAIT_GUARD_MINUTES } from "../sessions/idle.js";
 import { leaderHoldOf, leadNeverCloses } from "../sessions/leader-hold.js";
 import { measureSessions, runningPlaces } from "../sessions/measure.js";
+import { lastReopenAtOf, SessionLog } from "../sessions/log.js";
 import { SessionRecordStore } from "../sessions/record.js";
 import { REPLY_TAIL_BYTES } from "../turn-log/reply.js";
 import { seenLinesOf, unseenLinesOf } from "../inbox/inbox.js";
@@ -67,8 +68,13 @@ export async function idleFactsOf(runtime, kit, config, roster) {
     const runs = await liveRunsOf({ files: runtime.files, alive: (pid) => runtime.sessionProcesses.alive(pid) }, detachedDirOf(config.delivery, kit.paths), kit.paths.team);
     const queued = new Map(roster.ids.map((id) => [id, queuedTasksOf(runs, id)]));
     const woken = (await readIdlePassState(runtime.files, kit.paths))?.woken ?? {};
+    const { records: logged } = await new SessionLog(runtime.files, kit.paths.sessionLog).read();
+    const reopenedAt = new Map(roster.ids.flatMap((id) => {
+        const at = lastReopenAtOf(logged, id);
+        return at === undefined ? [] : [[id, at]];
+    }));
     const startGate = await readStartGate(runtime, kit.paths, config, snapshot.state.tasks, now);
-    return { records, places: measureSessions(records, rows), tasks: snapshot.state.tasks, elsewhere, asks, meetings, readyHandovers, queued, woken, startGate, now, zone: teamZone(config, runtime) };
+    return { records, places: measureSessions(records, rows), tasks: snapshot.state.tasks, elsewhere, asks, meetings, readyHandovers, queued, woken, reopenedAt, startGate, now, zone: teamZone(config, runtime) };
 }
 /**
  * The transcript of `record`'s host session, measured: the one its start recorded while a file is there, else
@@ -173,7 +179,8 @@ export function startableOf(config, facts, id, cap) {
  * open.idle.leaders keeps, open.idle.keepOpen or a started booked owner meeting it is in that keeps it, not running in
  * the host's process list, an urgent line waiting to wake it (closed, it would
  * reopen at the next pass for it), as a leader a task waiting on its answer or a session it leads that runs (T3387), a
- * time wait of its own ending soon, quiet too briefly since its last own transcript entry, a
+ * time wait of its own ending soon, quiet too briefly since the latest of its last own transcript entry, its tab's
+ * start (its record's time) and teamrig's newest reopen of it in the session log (T6922), a
  * transcript in a project folder no folder `open` could resume it in has (`resumeFolderOf`: the project, or a folder
  * it ran in, which its close records), a turn not ended (under way, at a tool call, or a decision put to the person),
  * work running in the background, work it can start within `maxPriority`, a last session too big or old to resume
@@ -231,7 +238,10 @@ export async function idleVerdictOf(runtime, config, roster, facts, id, options)
     // A tail with no timed own entry falls back to the file's last change, which is never earlier. `now` is read before
     // the transcript, so an entry the tab wrote meanwhile (or a clock ahead of this host's) is stamped after it: quiet 0 min.
     const lastTurnAt = lastTurnAtOf(reader, tail, cut) ?? last.changedAt;
-    const idleMinutes = Math.max(0, Math.floor((now - lastTurnAt) / MINUTE_MS));
+    // A tab started or reopened since its last turn is quiet only from then (T6922): a resumed tab may write nothing for
+    // minutes, and read from its old transcript alone it was closed at the next pass, reopened, closed again, 50 times.
+    const quietSince = Math.max(lastTurnAt, Date.parse(record.at), facts.reopenedAt.get(id) ?? lastTurnAt);
+    const idleMinutes = Math.max(0, Math.floor((now - quietSince) / MINUTE_MS));
     const needed = config.open.headroom.closeIdleMinutes;
     if (idleMinutes < needed && !restart) {
         return keep(`has been quiet ${idleMinutes} min; it closes after ${needed} (open.headroom.closeIdleMinutes)`);

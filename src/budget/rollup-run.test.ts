@@ -159,7 +159,7 @@ describe('foldTeam', () => {
 });
 
 const ROLLUP: DayRollup = {
-  rows: [{ session: 'alpha', useClass: 'work', model: 'model-a', effort: null, w: 10, input: 10, cacheWrite: 0, cacheRead: 0, output: 0, turns: 1, calls: 1, seconds: 5 }],
+  rows: [{ session: 'alpha', useClass: 'work', reason: 'work', model: 'model-a', effort: null, w: 10, input: 10, cacheWrite: 0, cacheRead: 0, output: 0, turns: 1, calls: 1, seconds: 5 }],
   tasks: [{ session: 'alpha', task: 'T1', w: 10, seconds: 5 }],
 };
 const OTHER: DayRollup = { rows: ROLLUP.rows, tasks: [] };

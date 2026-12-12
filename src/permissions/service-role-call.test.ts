@@ -38,6 +38,26 @@ describe('service-role call: the shapes', () => {
     assert.deepEqual(await roleCallOf('teamrig issue close acme/web#12 --session gh --comment "Landed" 2>&1', CONTEXT), { command: 'issue close', target: 'acme/web#12', session: 'gh' });
   });
 
+  it('reads a close naming its --reason, and a duplicate close naming --duplicate-of, as every real close does (T6950)', async () => {
+    const call = { command: 'issue close', target: 'acme/web#7', session: 'gh' };
+    assert.deepEqual(await roleCallOf('teamrig issue close acme/web#7 --reason completed --session gh', CONTEXT), call);
+    assert.deepEqual(await roleCallOf('teamrig issue close acme/web#7 --reason not-planned --comment "Out of scope" --session gh', CONTEXT), call);
+    assert.deepEqual(await roleCallOf('teamrig issue close acme/web#7 --reason duplicate --duplicate-of acme/web#3 --comment "Same as #3" --session gh', CONTEXT), call);
+    assert.deepEqual(await roleCallOf('teamrig issue close acme/web#7 --duplicate-of acme/web#3 --session gh', CONTEXT), call);
+  });
+
+  it('reads no close carrying a flag its shape does not list, nor a --duplicate-of the mask cannot prove literal (T6950)', async () => {
+    for (const line of [
+      'teamrig issue close acme/web#7 --reason completed --lock --session gh',
+      'teamrig issue close acme/web#7 --state-reason completed --session gh',
+      'teamrig issue close acme/web#7 --duplicate-of=acme/web#3 --session gh',
+      'teamrig issue close acme/web#7 --duplicate-of $DUP --session gh',
+      'teamrig issue close acme/web#7 --reason $(cat r) --session gh',
+    ]) {
+      assert.equal(await roleCallOf(line, CONTEXT), undefined, line);
+    }
+  });
+
   it('reads no bare comment, which no role holds (T3169)', async () => {
     assert.equal(await roleCallOf('teamrig issue comment acme/web#12 --session gh --body "Looking at it"', CONTEXT), undefined);
     assert.equal(await roleCallOf('teamrig issue reply acme/web#12 --session gh --body-file reply.md', CONTEXT), undefined);

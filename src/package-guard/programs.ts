@@ -34,6 +34,11 @@ export interface ProgramRun {
   /** True when `teamrig queue` or `teamrig test` starts it, at any depth, so it runs under the host lock. */
   readonly runner: boolean;
   /**
+   * The words of the innermost teamrig runner that starts it, from its subcommand up to its `--`, such as
+   * `queue --what check --task T1`; undefined with no runner. The runner itself is no run of its own.
+   */
+  readonly runnerArgs: readonly ShellWord[] | undefined;
+  /**
    * The program word of the outermost package runner or version manager that starts it (`npx` in
    * `npx bash -c "teamrig ..."`), whose own folders lead its PATH; undefined when the line's own shell starts it.
    */
@@ -165,6 +170,8 @@ export interface ProgramsContext {
 interface Scope {
   /** True when `teamrig queue` or `teamrig test` starts it, at any depth. */
   readonly runner: boolean;
+  /** The innermost teamrig runner's words; see {@link ProgramRun.runnerArgs}. */
+  readonly runnerArgs: readonly ShellWord[] | undefined;
   /** The outermost package runner or version manager that starts it; see {@link ProgramRun.packageRunner}. */
   readonly packageRunner: ShellWord | undefined;
 }
@@ -172,7 +179,7 @@ interface Scope {
 /** The outlet of the line's own commands: the screen. */
 const SCREEN: Outlet = { pipe: undefined, substitution: undefined };
 /** The scope of the line's own commands: its shell starts them. */
-const TOP: Scope = { runner: false, packageRunner: undefined };
+const TOP: Scope = { runner: false, runnerArgs: undefined, packageRunner: undefined };
 
 /** Nested scripts deeper than this are not read, as in the push guard. */
 const MAX_SCRIPT_DEPTH = 8;
@@ -278,7 +285,7 @@ function visitCommand(
   if (launched.kind === 'script') {
     const inner = location.child();
     launched.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
-    visitScript(launched.script, launched.dialect, inner, depth + 1, { ...scope, runner: scope.runner || launched.runner }, runs, outlet, inlet.fed);
+    visitScript(launched.script, launched.dialect, inner, depth + 1, { ...scope, runner: scope.runner || launched.runner, runnerArgs: launched.runnerArgs ?? scope.runnerArgs }, runs, outlet, inlet.fed);
     if (launched.sameShell) {
       location.adopt(inner);
     }
@@ -296,6 +303,7 @@ function visitCommand(
       piped: inlet.fromPipe,
       stdinArgs: launched.stdinArgs,
       runner: scope.runner || launched.runner,
+      runnerArgs: launched.runnerArgs ?? scope.runnerArgs,
       packageRunner: scope.packageRunner,
       pipe: outlet.pipe,
       captured: launched.captured,
@@ -331,7 +339,7 @@ function visitCommand(
  */
 function visitPackaged(run: ProgramRun, env: readonly Assignment[], command: ShellCommand, inlet: Inlet, outlet: Outlet, location: Location, depth: number, runs: LineRuns): void {
   const starts = depth < MAX_SCRIPT_DEPTH ? packagedStartOf(run.name, run.args, env) : [];
-  const scope: Scope = { runner: run.runner, packageRunner: run.packageRunner ?? run.program };
+  const scope: Scope = { runner: run.runner, runnerArgs: run.runnerArgs, packageRunner: run.packageRunner ?? run.program };
   for (const start of starts) {
     switch (start.kind) {
       case 'words':

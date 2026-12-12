@@ -1,6 +1,7 @@
 import { isRecord, numberField, stringField, type JsonRecord } from '../core/guards.ts';
 import { parseObject, recordVersion, VERSION_FIELD } from '../core/jsonl.ts';
 import { parseUtcDay } from '../core/time.ts';
+import { REASONS } from './reasons.ts';
 
 /**
  * The team's usage rollup: what each session spent in a closed UTC day, by what the use was for, written once a day by
@@ -12,15 +13,22 @@ import { parseUtcDay } from '../core/time.ts';
  * - `v`: `ROLLUP_FORMAT`;
  * - `day`: the UTC day, `YYYY-MM-DD`;
  * - `team`: the team's id;
- * - `rows`: per session, class, model and effort: `w` (raw, before `budget.subagentWeight` and `budget.modelWeights`),
- *   the four token counts, `turns`, `calls` and `seconds`;
+ * - `rows`: per session, class, reason (`reason.ts`), model and effort: `w` (raw, before `budget.subagentWeight` and
+ *   `budget.modelWeights`), the four token counts, `turns`, `calls` and `seconds`. A format 1 file has no reason, so
+ *   its rows read as reason `unknown`;
  * - `tasks`: per session and task, a null task for a turn that named none: `w` and `seconds` of task work only, so
  *   coordination stays its own class and the `w` here adds up to the rows of `work`, `lead-work` and `helper`.
  */
 export const ROLLUP_IN_STATE = ['usage', 'rollup'] as const;
 
 /** The rollup's format; a field added to it raises this. */
-export const ROLLUP_FORMAT = 1;
+export const ROLLUP_FORMAT = 2;
+/** The format before rows had a reason (T4411), still read. */
+const ROLLUP_FORMAT_NO_REASON = 1;
+
+/** A row's reason: what the classifier found, or `unknown` for a day written before it ran. */
+export const USE_REASONS = [...REASONS, 'unknown'] as const;
+export type UseReason = (typeof USE_REASONS)[number];
 
 export const USE_CLASSES = ['coordination-turn', 'coordination-call', 'lead-coordination', 'lead-work', 'work', 'helper'] as const;
 export type UseClass = (typeof USE_CLASSES)[number];
@@ -28,10 +36,11 @@ export type UseClass = (typeof USE_CLASSES)[number];
 /** The classes that do a task's work, so the only ones charged to a task: coordination stays its own class (T2077). */
 export const TASK_WORK_CLASSES: ReadonlySet<UseClass> = new Set<UseClass>(['work', 'lead-work', 'helper']);
 
-/** One session's use of a class on a model and effort, in a day. */
+/** One session's use of a class for a reason on a model and effort, in a day. */
 export interface UseRow {
   readonly session: string;
   readonly useClass: UseClass;
+  readonly reason: UseReason;
   readonly model: string | null;
   readonly effort: string | null;
   readonly w: number;
@@ -89,17 +98,31 @@ function isUseClass(value: string | undefined): value is UseClass {
   return USE_CLASSES.some((useClass) => useClass === value);
 }
 
+function isUseReason(value: string | undefined): value is UseReason {
+  return USE_REASONS.some((reason) => reason === value);
+}
+
+/** A row's reason in a file of `format`: none in format 1, which reads as `unknown`. */
+function reasonOf(record: JsonRecord, format: number): UseReason | undefined {
+  if (format === ROLLUP_FORMAT_NO_REASON) {
+    return record['reason'] === undefined ? 'unknown' : undefined;
+  }
+  const reason = stringField(record, 'reason');
+  return isUseReason(reason) ? reason : undefined;
+}
+
 /** A field that holds a text or null; undefined when it holds neither. */
 function textOrNull(record: JsonRecord, name: string): string | null | undefined {
   return record[name] === null ? null : stringField(record, name);
 }
 
-function parseUseRow(value: unknown): UseRow | undefined {
+function parseUseRow(value: unknown, format: number): UseRow | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
   const session = stringField(value, 'session');
   const useClass = stringField(value, 'useClass');
+  const reason = reasonOf(value, format);
   const model = textOrNull(value, 'model');
   const effort = textOrNull(value, 'effort');
   const w = numberField(value, 'w');
@@ -113,6 +136,7 @@ function parseUseRow(value: unknown): UseRow | undefined {
   if (
     session === undefined ||
     !isUseClass(useClass) ||
+    reason === undefined ||
     model === undefined ||
     effort === undefined ||
     w === undefined ||
@@ -126,7 +150,7 @@ function parseUseRow(value: unknown): UseRow | undefined {
   ) {
     return undefined;
   }
-  return { session, useClass, model, effort, w, input, cacheWrite, cacheRead, output, turns, calls, seconds };
+  return { session, useClass, reason, model, effort, w, input, cacheWrite, cacheRead, output, turns, calls, seconds };
 }
 
 function parseTaskRow(value: unknown): TaskRow | undefined {
@@ -155,12 +179,13 @@ function parseAll<T>(value: unknown, parse: (entry: unknown) => T | undefined): 
 /** The rollup file's text; undefined when it is damaged or in a format this teamrig cannot read. */
 export function parseRollup(text: string): TeamDayRollup | undefined {
   const parsed = parseObject(text);
-  if (parsed === undefined || recordVersion(parsed) !== ROLLUP_FORMAT) {
+  const format = parsed === undefined ? undefined : recordVersion(parsed);
+  if (parsed === undefined || (format !== ROLLUP_FORMAT && format !== ROLLUP_FORMAT_NO_REASON)) {
     return undefined;
   }
   const day = stringField(parsed, 'day');
   const team = stringField(parsed, 'team');
-  const rows = parseAll(parsed['rows'], parseUseRow);
+  const rows = parseAll(parsed['rows'], (entry) => parseUseRow(entry, format));
   const tasks = parseAll(parsed['tasks'], parseTaskRow);
   if (day === undefined || !ROLLUP_DAY.test(day) || team === undefined || rows === undefined || tasks === undefined) {
     return undefined;

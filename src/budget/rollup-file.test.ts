@@ -5,6 +5,7 @@ import { formatRollup, parseRollup, rollupDayOf, rollupFileName, type TaskRow, t
 const ROW: UseRow = {
   session: 'alpha',
   useClass: 'work',
+  reason: 'review:own-pr',
   model: 'model-a',
   effort: null,
   w: 120,
@@ -22,7 +23,7 @@ const ROLLUP: TeamDayRollup = { day: '2026-11-02', team: 'alpha-team', rows: [RO
 
 /** The rollup's file with `fields` over its top level, as a damaged or older file would hold them. */
 function fileWith(fields: Readonly<Record<string, unknown>>): string {
-  return JSON.stringify({ v: 1, day: ROLLUP.day, team: ROLLUP.team, rows: ROLLUP.rows, tasks: ROLLUP.tasks, ...fields });
+  return JSON.stringify({ v: 2, day: ROLLUP.day, team: ROLLUP.team, rows: ROLLUP.rows, tasks: ROLLUP.tasks, ...fields });
 }
 
 describe('rollupDayOf', () => {
@@ -46,13 +47,28 @@ describe('rollup file', () => {
     assert.equal(formatRollup(parsed), first);
   });
 
+  it('writes the reason format', () => {
+    assert.match(formatRollup(ROLLUP), /^\{"v":2,/);
+  });
+
+  it('reads a day written before rows had a reason, its rows as reason unknown', () => {
+    const { reason, ...before } = ROW;
+    assert.equal(reason, 'review:own-pr');
+    const parsed = parseRollup(fileWith({ v: 1, rows: [before] }));
+    assert.deepEqual(parsed?.rows, [{ ...ROW, reason: 'unknown' }]);
+  });
+
+  it('refuses a format 1 row that holds a reason, which no format 1 writer wrote', () => {
+    assert.equal(parseRollup(fileWith({ v: 1, rows: [ROW] })), undefined);
+  });
+
   it('names a file by its day', () => {
     assert.equal(rollupFileName('2026-11-02'), '2026-11-02.json');
   });
 
   it('refuses a file it cannot read', () => {
     assert.equal(parseRollup('not json'), undefined);
-    assert.equal(parseRollup(fileWith({ v: 2 })), undefined, 'a newer format');
+    assert.equal(parseRollup(fileWith({ v: 3 })), undefined, 'a newer format');
     assert.equal(parseRollup(fileWith({ day: 'monday' })), undefined, 'no day');
     assert.equal(parseRollup(fileWith({ team: 7 })), undefined, 'no team');
     assert.equal(parseRollup(fileWith({ rows: 'many' })), undefined, 'rows that are no list');
@@ -62,6 +78,8 @@ describe('rollup file', () => {
   it('refuses a whole file for one damaged row, as half a day would read as a low day', () => {
     assert.equal(parseRollup(fileWith({ rows: [ROW, 'torn'] })), undefined);
     assert.equal(parseRollup(fileWith({ rows: [{ ...ROW, useClass: 'gaming' }] })), undefined, 'a class it does not know');
+    assert.equal(parseRollup(fileWith({ rows: [{ ...ROW, reason: 'boredom' }] })), undefined, 'a reason it does not know');
+    assert.equal(parseRollup(fileWith({ rows: [{ ...ROW, reason: undefined }] })), undefined, 'a row with no reason');
     assert.equal(parseRollup(fileWith({ rows: [{ ...ROW, w: '120' }] })), undefined, 'a W that is no number');
     assert.equal(parseRollup(fileWith({ rows: [{ ...ROW, model: 7 }] })), undefined, 'a model that is neither text nor null');
     assert.equal(parseRollup(fileWith({ tasks: [{ ...TASK, seconds: undefined }] })), undefined, 'a task row short of a field');

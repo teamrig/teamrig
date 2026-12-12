@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { toolUseFrom, type CallLine, type PromptLine, type ToolUse, type TranscriptLine } from './line.ts';
 import type { CallUsage, UsageMeter } from '../ports/host/index.ts';
 import { shippedTranscripts } from '../testing/shipped-transcripts.ts';
+import { FakeReasonContext } from '../testing/fake-reason-context.ts';
 import { shippedUsage } from '../testing/shipped-usage.ts';
 import { RollupFold, rollupLineOf, type RollupSource } from './rollup.ts';
 import type { DayRollup, TaskRow, UseClass, UseRow } from './rollup-file.ts';
@@ -43,8 +44,13 @@ function tasksOf(rollups: ReadonlyMap<string, DayRollup>, day: string = DAY): re
   return rollups.get(day)?.tasks ?? [];
 }
 
+/** Each class's calls, summed over its rows: a class now splits into a row per reason. */
 function classCalls(rollups: ReadonlyMap<string, DayRollup>): Readonly<Partial<Record<UseClass, number>>> {
-  return Object.fromEntries(rowsOf(rollups).map((row) => [row.useClass, row.calls]));
+  const calls: Partial<Record<UseClass, number>> = {};
+  for (const row of rowsOf(rollups)) {
+    calls[row.useClass] = (calls[row.useClass] ?? 0) + row.calls;
+  }
+  return calls;
 }
 
 describe('RollupFold classes', () => {
@@ -189,6 +195,30 @@ describe('RollupFold days and seconds', () => {
       return rowsOf(fold.rollups());
     };
     assert.deepEqual(twice(['b', 'a']).map((row) => row.session), twice(['a', 'b']).map((row) => row.session));
+  });
+});
+
+describe('RollupFold reasons', () => {
+  const reasonCalls = (rollups: ReadonlyMap<string, DayRollup>): readonly (readonly [string, string, number])[] =>
+    rowsOf(rollups).map((row) => [row.useClass, row.reason, row.calls]);
+
+  it('keys a row by its reason too, a review apart from the work around it', () => {
+    const rollups = foldOf(WORKER, [prompt(NOON), call(NOON, [shell('teamrig approve T1')]), call(NOON + 1, [RUN_BUILD]), prompt(NOON + 2), call(NOON + 2, [RUN_BUILD])]);
+    assert.deepEqual(reasonCalls(rollups), [['coordination-call', 'review:lead-approval', 1], ['work', 'review:lead-approval', 1], ['work', 'work', 1]]);
+  });
+
+  it('opens a pushed turn as a wake and a compaction\'s summary as a refresh', () => {
+    const summary: PromptLine = { kind: 'prompt', at: NOON + 2, trigger: 'continuation', commands: [], pushed: true };
+    const rollups = foldOf(WORKER, [prompt(NOON, true), call(NOON, [READ_LIST]), summary, call(NOON + 2, [READ_LIST])]);
+    assert.deepEqual(reasonCalls(rollups), [['coordination-turn', 'refresh', 1], ['coordination-turn', 'wake', 1]]);
+  });
+
+  it('reads the register through the context it is given', () => {
+    const fold = new RollupFold(shippedUsage(), new FakeReasonContext({ waiting: ['T1'] }));
+    const transcript = fold.transcript(WORKER);
+    [prompt(NOON, true), call(NOON, [shell('teamrig show T1')])].forEach((line) => transcript.line(line));
+    transcript.end();
+    assert.deepEqual(reasonCalls(fold.rollups()), [['coordination-turn', 'wait', 1]]);
   });
 });
 

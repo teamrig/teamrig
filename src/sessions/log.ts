@@ -39,7 +39,10 @@ export interface CloseRecord {
    * room on the host, which starts home, never having run, and opens as a new hire does.
    */
   readonly hostSession?: string;
-  /** How long its transcript had been quiet, in whole minutes; 0 in a home close. */
+  /**
+   * How long the session had been quiet, in whole minutes, from the latest of its last turn, its tab's start and its
+   * last reopen (T6922); 0 in a home close.
+   */
   readonly idleMinutes: number;
   /** What its Claude Code's process tree held, freed by the close; 0 in a home close. */
   readonly freedMb: number;
@@ -112,6 +115,16 @@ function recordOf(record: SessionLogRecord): JsonRecord {
 export function closedOf(records: readonly SessionLogRecord[], session: string): CloseRecord | undefined {
   const newest = records.findLast((record) => record.session === session);
   return newest?.kind === 'close' ? newest : undefined;
+}
+
+/**
+ * When teamrig last reopened `session` (its newest reopen record), as epoch ms; undefined when it never did. The idle
+ * check counts a reopened tab quiet from here at the earliest (T6922): a resumed tab may write nothing for minutes, and
+ * its old transcript's last turn would read it quiet since before its close.
+ */
+export function lastReopenAtOf(records: readonly SessionLogRecord[], session: string): number | undefined {
+  const reopen = records.findLast((record): record is ReopenRecord => record.kind === 'reopen' && record.session === session);
+  return reopen === undefined ? undefined : Date.parse(reopen.at);
 }
 
 /** Each session's records, oldest first, by session id: what a reader shows of one session's closes and reopens. */

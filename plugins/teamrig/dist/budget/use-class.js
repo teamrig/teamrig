@@ -34,7 +34,7 @@ const NEUTRAL_PROGRAMS = new Set(['echo', 'date', 'printf', 'true', 'export', 'w
 /** Programs that count as coordination only on a handover, which is the session's own hand-off, not a file of the work. */
 const HANDOVER_PROGRAMS = new Set(['cat', 'sed', 'head', 'tail', 'type', 'get-content', 'cp', 'tee', 'mv']);
 const HANDOVER_TOOLS = new Set(['Read', 'Edit', 'Write']);
-const HANDOVER_PATH = /[\\/]handover[\\/]/;
+export const HANDOVER_PATH = /[\\/]handover[\\/]/;
 const MESSAGE_TOOLS = new Set(['SendMessage', 'ListAgents']);
 const COORDINATION_SKILLS = new Set([
     'team-start-of-block',
@@ -48,7 +48,7 @@ const COORDINATION_SKILLS = new Set([
 /** teamrig run from its own sources, as a session working on teamrig does; `teamrigArgsOf` knows only the build. */
 const TEAMRIG_SOURCE = /(?:^|[\\/])cli[\\/]main\.ts$/;
 /** A teamrig command's own arguments, from the build or the sources; undefined for any other program. */
-function teamrigWordsOf(run) {
+export function teamrigWordsOf(run) {
     const built = teamrigArgsOf(run);
     if (built !== undefined || run.name !== 'node') {
         return built;
@@ -57,7 +57,7 @@ function teamrigWordsOf(run) {
     return script !== undefined && TEAMRIG_SOURCE.test(script.text) ? args : undefined;
 }
 /** Whether `run` reads or writes a handover: named as an argument, or as the file a redirection opens. */
-function touchesHandover(run) {
+export function touchesHandover(run) {
     const targets = run.redirections.flatMap(({ target }) => (target === undefined ? [] : [target]));
     return [...run.args, ...targets].some((word) => HANDOVER_PATH.test(word.text));
 }
