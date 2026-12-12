@@ -1822,7 +1822,10 @@ team, a target that is not `owner/name#number`, a repository not in `github.repo
 read or that changed since (`teamrig issue read` it again), and a text (the body file, the
 follow-up's title and body) that is empty, past 65,536 characters, looks like it holds a secret, holds private data
 (a path inside a home folder, an e-mail address, an IPv4 address or an internal host name: the refusal names the
-shape, never the text), or names a task id (`T12`: ids are the team's own, so link issues by `#number`). The text
+shape, never the text), names a task id (`T12`: ids are the team's own, so link issues by `#number`), or names a
+session of the team (an id or name holding a `-`, `_` or digit) or a phrase only the team's inside means ("the lead",
+"lead session", "security reviewer", "security session", "delivery owner", "our side"): a reply speaks as the
+maintainers, "we", and says what the reader does next and when. The text
 comes from a file, so a reply of many lines survives the shell; a file the secret guard keeps is never read. No
 saved token, or one the store cannot read, stops it, never the `gh` login in its place. `TEAMRIG_GITHUB=off` prints
 an `OFF` line and writes nothing. Exit 1 when it failed, 2 when refused, else 0.
