@@ -4,7 +4,7 @@ import { isAssignment, launch, programName, staticWord, type Assignment, type La
 import { bashNativeWord, Location, resolveDir } from './location.ts';
 import { splitGitAlias } from './program-split.ts';
 import { redirectsInput, stdinUse } from './stdin.ts';
-import { parseHeldText, parseShell, type ShellCommand, type ShellDialect, type ShellParse, type ShellWord } from './tokenizer.ts';
+import { parseHeldText, parseShell, splitCommands, type ShellCommand, type ShellDialect, type ShellParse, type ShellWord } from './tokenizer.ts';
 import { resolveLiteralVariables } from './variables.ts';
 
 /** One git config value: set, unset (git exits 1), or unreadable (git failed or is missing). */
@@ -505,15 +505,23 @@ function joinedLine(words: readonly ShellWord[], quote: boolean): ShellWord {
   return { text: words.map((word) => (quote ? shellQuote(word) : word.text)).join(' '), dynamic: words.some((word) => word.dynamic) };
 }
 
-/** Why `parsed` may not hold every command its line runs; undefined when it does. */
+/**
+ * Why `parsed` may not hold every command its line runs; undefined when it does. Readings that differ but each read to
+ * the end hold every command between them, so they are weighed command by command instead (see {@link SPLIT_READINGS}).
+ */
 function unreadReason(parsed: ShellParse): string | undefined {
-  if (parsed.complete) {
+  if (parsed.complete || parsed.readings?.every((reading) => reading.complete) === true) {
     return undefined;
   }
-  return parsed.readings?.every((reading) => reading.complete) === true
-    ? "its words differ by the shell's version, its host or how it is started"
-    : 'part of it cannot be read, as a quote, bracket or substitution never closes';
+  return 'part of it cannot be read, as a quote, bracket or substitution never closes';
 }
+
+/**
+ * The doubt on a line whose readings differ (see `parseShell`), raised only where a command they split runs git or
+ * leaves the guard a doubt of its own: a program only known when it runs, a launcher or a shell. A fixed program that
+ * runs no git, such as `teamrig set` with a quoted note 5.1 splits otherwise than pwsh, pushes in no reading (T6857).
+ */
+const SPLIT_READINGS = "its words differ by the shell's version, its host or how it is started";
 
 /** Splits `--option=value` into its name and attached value. */
 function splitOption(text: string): readonly [string, string | undefined] {
@@ -607,27 +615,40 @@ class GitInvocationFinder {
     // line's own shell has the user's HOME; a script it starts may be handed another (`HOME=x bash -c`).
     const commands = dialect === 'bash' ? resolveLiteralVariables(parsed, depth === 0 ? location.home : undefined) : parsed.commands;
     const rereading = dialect === 'bash' ? this.rereading(commands) : [];
-    let piped: { readonly body: ShellWord; readonly nesting: number } | undefined;
+    // Which commands the readings differ on, aligned with `commands`, and whether one of them runs git or leaves a doubt.
+    // A command fed by a pipe or a passed body from one they differ on counts as split too, as what it reads differs.
+    const split = splitCommands(parsed);
+    const splitAt = this.doubts.length;
+    let splitRuns = false;
+    let piped: { readonly body: ShellWord; readonly nesting: number; readonly split: boolean } | undefined;
     let pipeAt: number | undefined;
     // What a static echo or printf before the pipe writes into it.
     let pipeText: ShellWord | undefined;
+    let pipeSplit = false;
     for (const [index, command] of commands.entries()) {
+      const found = { invocations: this.invocations.length, doubts: this.doubts.length };
+      let splitHere = split[index] === true;
       command.words.forEach((word) => this.mention(word.text));
       let stdin = command.stdin;
       // A substitution's commands, read before the command that holds them, sit between a pipe's two ends.
       if (piped !== undefined && command.nesting <= piped.nesting) {
-        stdin ??= command.nesting === piped.nesting && !redirectsInput(command) ? piped.body : undefined;
+        const handed = stdin === undefined && command.nesting === piped.nesting && !redirectsInput(command) ? piped : undefined;
+        stdin ??= handed?.body;
+        splitHere ||= handed?.split === true;
         piped = undefined;
       }
       const fedByPipe = pipeAt === command.nesting && !redirectsInput(command);
       const fedText = fedByPipe ? pipeText : undefined;
+      splitHere ||= fedByPipe && pipeSplit;
       if (pipeAt !== undefined && command.nesting <= pipeAt) {
         pipeAt = undefined;
         pipeText = undefined;
+        pipeSplit = false;
       }
       if (PIPE_TERMINATOR.test(command.terminator)) {
         pipeAt = command.nesting;
         pipeText = command.redirections.some((redirection) => WRITE_REDIRECTION.test(redirection.operator)) ? undefined : echoedText(command.words);
+        pipeSplit = splitHere;
       }
       location.enter(command.subshells);
       if (dialect === 'bash') {
@@ -640,8 +661,14 @@ class GitInvocationFinder {
         if (use !== 'stored') {
           this.mention(stdin.text);
         }
-        piped = use === 'passed' ? { body: stdin, nesting: command.nesting } : undefined;
+        piped = use === 'passed' ? { body: stdin, nesting: command.nesting, split: splitHere } : undefined;
       }
+      splitRuns ||= splitHere && (this.invocations.length > found.invocations || this.doubts.length > found.doubts);
+    }
+    if (splitRuns) {
+      // Ahead of the doubts its commands raised, as the first one a line shows is the cause it reads first.
+      this.doubts.splice(splitAt, 0, { reason: SPLIT_READINGS, gated: true });
+      this.mention(source);
     }
   }
 

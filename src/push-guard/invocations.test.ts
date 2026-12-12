@@ -403,11 +403,33 @@ describe('findGitInvocations: scripts and shells', () => {
     expectDoubt('pwsh -c "$CMD"', 'g:it hands PowerShell a command line built from bash variables');
     expectDoubt('echo "unclosed', 'g:part of it cannot be read, as a quote, bracket or substitution never closes');
     expectDoubt('echo "a`0b', 'g:part of it cannot be read, as a quote, bracket or substitution never closes', 'powershell');
-    expectDoubt('echo a`0b', "g:its words differ by the shell's version, its host or how it is started", 'powershell');
-    expectDoubt('echo "a`u{2d}b"', "g:its words differ by the shell's version, its host or how it is started", 'powershell');
-    expectDoubt('echo a\rb', "g:its words differ by the shell's version, its host or how it is started");
-    expectDoubt('echo a^\nb', "g:its words differ by the shell's version, its host or how it is started", 'cmd');
+    expectDoubt('git log a`0b', "g:its words differ by the shell's version, its host or how it is started", 'powershell');
+    expectDoubt('git log "a`u{2d}b"', "g:its words differ by the shell's version, its host or how it is started", 'powershell');
+    expectDoubt('git log a\rb', "g:its words differ by the shell's version, its host or how it is started");
+    expectDoubt('git log a^\nb', "g:its words differ by the shell's version, its host or how it is started", 'cmd');
     expectDoubt(`${'eval '.repeat(9)}git push`, '!:scripts nest too deep to read');
+  });
+
+  it('doubts words the readings split only where the command they split runs git or leaves a doubt (T6857)', () => {
+    const split = "g:its words differ by the shell's version, its host or how it is started";
+    // A fixed program that runs no git runs the same in every reading, so its split words are no doubt.
+    for (const [command, dialect] of [
+      ['echo a`0b', 'powershell'],
+      ['echo "a`u{2d}b"', 'powershell'],
+      [`teamrig set T1 --status done --note 'proof: the push "went through" fine'`, 'powershell'],
+      ['echo a\rb', 'bash'],
+      ['echo a^\nb', 'cmd'],
+    ] as const) {
+      assert.deepEqual(doubts(command, dialect), [], command);
+    }
+    // A program only known when it runs, a shell that runs the split text, or git itself still doubts, the split first.
+    for (const command of [`& $tool set --note 'the push "went through" fine'`, 'Invoke-Expression "echo a`0; git log"', `git commit -m 'the push "went through" fine'`]) {
+      assert.equal(doubts(command, 'powershell')[0], split, command);
+    }
+    // A program every reading names alike still doubts when a command they split feeds it what it runs.
+    assert.equal(doubts('echo "a\rb" | xargs git log')[0], split);
+    // A command every reading holds as it is reads with confidence beside one they split.
+    assert.deepEqual(doubts(`git status; teamrig set T1 --note 'the push "went through" fine'`, 'powershell'), []);
   });
 
   it('says whether a word the line runs, or a script, alias or heredoc it reads, names a push', () => {

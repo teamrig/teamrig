@@ -471,6 +471,22 @@ describe('evaluatePushes: where a push hides', () => {
     );
   });
 
+  it('weighs words 5.1 splits otherwise than pwsh only for a program that may push (T6857)', () => {
+    expectRows(
+      [
+        // A fixed program that runs no git pushes in no reading, whatever its quoted note says.
+        [`teamrig set T6847 --status done --note 'proof: the push "went through" fine'`, 'allow'],
+        [`teamrig inbox add tr-x 'the "push" landed'`, 'allow'],
+        [`git push origin main; teamrig set T1 --note 'the push "went through" fine'`, 'ask'],
+        // git, or a program only known when it runs, handed the same split text still asks.
+        [`git push origin feat -o 'the push "went through" fine'`, 'ask', 'doubt'],
+        [`& $tool set --note 'the push "went through" fine'`, 'ask', 'doubt'],
+        ["Invoke-Expression \"teamrig set T1 --note 'a push'`0; git log\"", 'ask', 'doubt'],
+      ],
+      { dialect: 'powershell' },
+    );
+  });
+
   it('reads cmd lines', () => {
     expectRows(
       [
