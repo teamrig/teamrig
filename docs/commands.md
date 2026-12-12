@@ -566,6 +566,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       hold), closed or never recorded; then the host's free memory and commit charge. --pass: what an
       idle pass would close and reopen (one reopen a pass, with room on the host) and why it keeps or
       leaves each other session; it changes nothing
+  hold [<leader>] --until <HH:MM|date> --reason "<why>" | hold [<leader>] --end --reason "<why>"
+      (the leader or a leader above it) holds the leader's group, the lead's by default (the whole team
+      but the lead): the idle pass neither wakes nor reopens its sessions for work until --until, an
+      urgent line still reopening one; a newer hold of the same group replaces it; --end ends it now
   close <id|name> [--project <dir>] [--yes]   (the lead) ends an idle session's AI CLI and its tab
       to free the host, logged, so teamrig open resumes it; it refuses the lead, the delivery owner,
       a session with an urgent line waiting to wake it or work it can start (until a wake by the

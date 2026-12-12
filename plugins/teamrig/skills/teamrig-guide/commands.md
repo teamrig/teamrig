@@ -3931,6 +3931,7 @@ It refuses a hold with no end or an end that has passed, and a session that lead
 
 Flags:
 
+- `--session <id|name>`: the caller, the group's leader or a leader above it.
 - `--until <HH:MM|date>`: when the hold ends, on the team's clock.
 - `--end`: ends the group's hold now; it takes no `--until`.
 - `--reason "<why>"`: why, shown on each held session's line.
