@@ -1,4 +1,5 @@
 import type { DbClientVocabulary, DbWriteGuardConfig } from '../config/types.ts';
+import { sqlRunTexts, type SqlClient } from './sql-run-text.ts';
 
 /**
  * The writes a piece of database code names: document-shell code, Node code that loads a client the team names, key-value
@@ -101,9 +102,18 @@ export function luaWritesIn(script: string): string[] {
   return namesOf(script, LUA_CALL, (command) => command.toUpperCase()).filter(isKeyValueWrite);
 }
 
-/** The SQL writes a statement list names, upper case: `DROP` in `DROP TABLE t`. */
-export function sqlWritesIn(sql: string): string[] {
-  return namesOf(sql, SQL_WRITE, (keyword) => keyword.toUpperCase());
+/**
+ * The SQL writes the texts one run of `client` reads name, upper case: `DROP` in `DROP TABLE t`. A write word only in
+ * a comment names nothing; a write any of the client's readings runs counts (see {@link sqlRunTexts}).
+ */
+export function sqlWritesIn(sqls: readonly string[], client: SqlClient): string[] {
+  const found = new Set<string>();
+  for (const text of sqlRunTexts(sqls, client)) {
+    for (const name of namesOf(text, SQL_WRITE, (keyword) => keyword.toUpperCase())) {
+      found.add(name);
+    }
+  }
+  return [...found];
 }
 
 /** The vocabularies of the team's clients Node code loads: a module by its name, or a `module/sub` path under it. */

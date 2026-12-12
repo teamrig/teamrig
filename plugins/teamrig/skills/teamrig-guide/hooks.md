@@ -817,7 +817,18 @@ writes, naming the counts or preview to show the owner first:
 
 - **SQL through a built-in client**: `psql` (`-c`, a `-f` file, stdin), `mysql` and `mariadb` (`-e`, stdin) and
   `sqlite3` (the SQL after its database file, `-cmd`, stdin), with a statement that changes data or its schema:
-  `INSERT`, `UPDATE`, `DELETE`, `DROP`, `TRUNCATE`, `ALTER`, `CREATE`, `GRANT`, `REVOKE`, `REPLACE INTO`, `MERGE INTO`;
+  `INSERT`, `UPDATE`, `DELETE`, `DROP`, `TRUNCATE`, `ALTER`, `CREATE`, `GRANT`, `REVOKE`, `REPLACE INTO`, `MERGE INTO`.
+  Such a word only in a `--` or `/* */` comment is no write. The text of `\echo`, `\qecho` and `\warn` still counts,
+  since psql can send its output on to something that runs it, and so does a comment in a `psql` run that echoes its
+  input (`-a`, `-e`, `-b`, their `--echo-` names, or `ECHO` set by `-v`, `--set` or `\set`); a psqlrc that sets
+  `ECHO` is not read. One in a string (`\gexec` runs it), a dollar-quoted body or a block comment MySQL or MariaDB
+  runs (`/*! */`, `/*M! */`) still is. Each client's comments and quotes are read its own
+  way (MySQL's `--` needs a blank after it and its `#` opens one too, only PostgreSQL nests block comments), with
+  backslash escapes both on and off. SQL is matched whole, comments included, wherever the guard cannot follow how the
+  client reads it: a client's own command (any other psql backslash command, a sqlite3 line that starts with `.` or
+  `#`, a mysql line such as `source` or `system`), a psql variable, a setting that changes how strings end, text a pipe
+  hands on, a file it cannot read or the line may change first, a word only known when it runs, and a program the team
+  lists below, whose shape names no server. One such text makes all that run reads match whole;
 - **a database program the team names**: `dbWriteGuard.programs` lists each by its `name` and the shape it `reads`
   its code in:
   - `document-shell`: `--eval` code, `-f` files and a script file named as a word (`fix.js`), calling a method that
