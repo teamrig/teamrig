@@ -119,7 +119,7 @@ export const declaration: HostDeclaration = {
     'hooks.permission-refuse': NO_HOST_SUPPORT('PermissionRequest hook'),
     'hooks.output-redact': {
       kind: 'partial',
-      missing: 'any redaction on agy older than 1.5.22, and agy keeps an MCP tool’s raw answer in its own step file',
+      missing: 'any redaction on agy older than 1.5.22, and agy keeps the raw answer of an MCP tool in its own step file',
       notice:
         'agy 1.5.22 replaces a built-in or MCP tool result through PostToolUse overwriteResult; agy still writes an MCP answer raw to brain/<id>/.system_generated/steps/<n>/output.txt, and agy 1.5.14 redacted nothing',
       proofs: [
