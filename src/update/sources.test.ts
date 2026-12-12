@@ -23,6 +23,11 @@ describe('trackedInstallsOf', () => {
     ]);
   });
 
+  it('reads the pane under its name after the rename, teamrig-ui, too (T6964)', () => {
+    const text = pluginList({ 'teamrig-ui@pane': [user('0.9.0')] });
+    assert.deepEqual(trackedInstallsOf(text), [{ plugin: 'teamrig-ui', marketplace: 'pane', version: '0.9.0' }]);
+  });
+
   it('takes the user-scope install over a project one listed first', () => {
     const text = pluginList({ 'teamrig@kit': [project('0.2.0'), user('0.3.0')] });
     assert.deepEqual(trackedInstallsOf(text), [{ plugin: 'teamrig', marketplace: 'kit', version: '0.3.0' }]);

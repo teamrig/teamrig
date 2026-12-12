@@ -15,7 +15,7 @@ import type { PluginInstall } from '../ports/host/index.ts';
 export const PANE_PLUGINS: readonly string[] = ['teamrig-ui', 'teamrig-pane'];
 
 /** The plugins the update notice tells of: teamrig's own, each from its own marketplace. */
-export const TRACKED_PLUGINS: readonly string[] = ['teamrig', 'teamrig-pane'];
+export const TRACKED_PLUGINS: readonly string[] = ['teamrig', ...PANE_PLUGINS];
 
 /** The file in a marketplace that lists its plugins. */
 export const MARKETPLACE_FILE = '.claude-plugin/marketplace.json';
