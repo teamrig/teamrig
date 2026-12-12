@@ -3,13 +3,15 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { APP, CLAUDE_SESSION, CliHarness, contextOf, TEAM, USER_HOME } from '../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
-import { NO_PATHS_HOST } from '../testing/host.ts';
+import type { HostSource } from '../composition/host-ports.ts';
+import { isUnsupported, type HostBlockRule, type HostRulesPlace, type PermissionsAnswer } from '../ports/host/index.ts';
+import { NO_PATHS_HOST, SHIPPED_HOST } from '../testing/host.ts';
 import { EXIT } from './runtime.ts';
 
 const SETTINGS = join(USER_HOME, '.claude', 'settings.json');
 
 /** The lead's AUTOMODE install rows of `check --all`, each cut to its flag word and file. */
-async function installRows(kit: CliHarness, host?: typeof NO_PATHS_HOST): Promise<string[]> {
+async function installRows(kit: CliHarness, host?: HostSource): Promise<string[]> {
   const result = await kit.run(['check', '--all'], { env: { TEAMRIG_SESSION: 'lead' }, ...(host === undefined ? {} : { host }) });
   assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
   return result.stdout.filter((line) => /AUTOMODE-(WIPED|MISSING|BLOCKED)/u.test(line));
@@ -57,7 +59,7 @@ describe('check AUTOMODE-WIPED, AUTOMODE-MISSING and AUTOMODE-BLOCKED (T6902)', 
     await kit.files.write(SETTINGS, JSON.stringify({ ...settings, autoMode: { ...autoMode, soft_deny: ['Never run teamrig queue'] }, permissions: { ...(typeof settings['permissions'] === 'object' ? settings['permissions'] : {}), deny: ['Bash(teamrig merge:*)'] } }));
     const rows = await installRows(kit);
     assert.equal(rows.length, 1, rows.join('\n'));
-    assert.match(rows[0] ?? '', /AUTOMODE-BLOCKED .* holds 2 rule\(s\) that stop or ask before teamrig commands \(permissions\.deny deny: Bash\(teamrig merge:\*\); autoMode\.soft_deny soft-deny: Never run teamrig queue\)/u);
+    assert.match(rows[0] ?? '', /AUTOMODE-BLOCKED 2 rule\(s\) stop or ask before teamrig commands \(permissions\.deny deny: Bash\(teamrig merge:\*\) in \S+settings\.json; autoMode\.soft_deny soft-deny: Never run teamrig queue in \S+settings\.json\)/u);
   });
 
   it('says nothing on a host whose settings teamrig does not know', async () => {
@@ -79,6 +81,69 @@ describe('the session start and the auto mode install (T6902)', () => {
     const result = await kit.run(['hook', 'session-start'], { stdin: start, files });
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
     assert.doesNotMatch(contextOf(result), /AUTOMODE-/u);
+  });
+});
+
+const USER_RULES = join(USER_HOME, 'block.rules');
+const PROJECT_RULES = join(APP, 'block.rules');
+
+/** A rules file's block lines as the fake host words them: `stop <program> ...` denies, `ask <program> ...` asks. */
+function fakeBlocks(text: string, program: string): PermissionsAnswer<readonly HostBlockRule[]> {
+  if (text.startsWith('garbage')) {
+    return { ok: false, problem: 'is no rules file' };
+  }
+  return {
+    ok: true,
+    value: text.split('\n').flatMap((line): HostBlockRule[] => {
+      const [verb, first] = line.split(' ');
+      return first === program && (verb === 'stop' || verb === 'ask') ? [{ setting: 'rule', rule: line, effect: verb === 'stop' ? 'deny' : 'ask' }] : [];
+    }),
+  };
+}
+
+/**
+ * The shipped host whose block rules sit in every rules file, as Codex CLI's do: the person's own file and the
+ * project's, each read through `denyRules.blockRules`; every other port the shipped one.
+ */
+const PER_FILE_BLOCKS_HOST: HostSource = (given) => {
+  const ports = SHIPPED_HOST(given);
+  const { permissions } = ports;
+  if (isUnsupported(permissions)) {
+    return ports;
+  }
+  const places = (_home: string, project: string): readonly HostRulesPlace[] => [
+    { kind: 'file', path: USER_RULES, loads: 'always' },
+    { kind: 'file', path: join(project, 'block.rules'), loads: 'trusted-project' },
+  ];
+  return { ...ports, permissions: { ...permissions, denyRules: { ...permissions.denyRules, places, blockRules: fakeBlocks } } };
+};
+
+describe('the auto mode install check on a host whose block rules sit in every rules file (T6903)', () => {
+  it("names each rule in any file a session reads with its file, and leaves the rules document's own unread", async () => {
+    const kit = await installed();
+    const settings = settingsOf(kit);
+    await kit.files.write(SETTINGS, JSON.stringify({ ...settings, permissions: { ...(typeof settings['permissions'] === 'object' ? settings['permissions'] : {}), deny: ['Bash(teamrig merge:*)'] } }));
+    await kit.files.write(USER_RULES, 'stop teamrig merge\nstop other queue');
+    await kit.files.write(PROJECT_RULES, 'ask teamrig queue');
+    const rows = await installRows(kit, PER_FILE_BLOCKS_HOST);
+    assert.equal(rows.length, 1, rows.join('\n'));
+    const named = `AUTOMODE-BLOCKED 2 rule(s) stop or ask before teamrig commands (rule deny: stop teamrig merge in ${USER_RULES}; rule ask: ask teamrig queue in ${PROJECT_RULES}): remove them in the AI CLI's settings; teamrig never edits them.`;
+    assert.ok(rows[0]?.includes(named), rows.join('\n'));
+  });
+
+  it('leaves out a file the host cannot read, still naming the rules of the others', async () => {
+    const kit = await installed();
+    await kit.files.write(USER_RULES, 'garbage\nstop teamrig merge');
+    await kit.files.write(PROJECT_RULES, 'ask teamrig queue');
+    const rows = await installRows(kit, PER_FILE_BLOCKS_HOST);
+    assert.equal(rows.length, 1, rows.join('\n'));
+    assert.match(rows[0] ?? '', /AUTOMODE-BLOCKED 1 rule\(s\) .*\(rule ask: ask teamrig queue in \S+block\.rules\)/u);
+  });
+
+  it('is quiet while no rules file holds a rule on teamrig', async () => {
+    const kit = await installed();
+    await kit.files.write(USER_RULES, 'stop other queue');
+    assert.deepEqual(await installRows(kit, PER_FILE_BLOCKS_HOST), []);
   });
 });
 

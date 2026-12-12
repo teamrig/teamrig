@@ -135,6 +135,13 @@ export interface HostDenyRules {
   addTo(userHome: string): string;
   /** What the person does to add these lines to `file`, with the lines as they paste them, in one line of text. */
   howToAdd(file: string, lines: readonly string[]): string;
+  /**
+   * The rules in one file's text that stop or ask before a shell line starting with `program`, in file order, none
+   * when no rule reaches it; a problem, never quoting the text, when the host could not read it. Present on a host
+   * whose such rules sit in any file `places` names, not only in its rules document, so the core reads every one of
+   * them through it in place of `HostPermissions.blockRules` (T6903). Added in plugin API 2.x as optional.
+   */
+  readonly blockRules?: (text: string, program: string) => PermissionsAnswer<readonly HostBlockRule[]>;
 }
 
 /**
