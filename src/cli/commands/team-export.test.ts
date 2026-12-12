@@ -257,6 +257,47 @@ describe('teamrig team export', () => {
     assert.match(printed(result), /--skip-file .*skip\.txt could not be read: /);
   });
 
+  describe('--reviewed', () => {
+    const TEXT = 'a note about the shape zz-secret-12345\n';
+    const SHA = sha256Of(Buffer.from(TEXT));
+
+    async function withNote(): Promise<{ kit: CliHarness; note: string }> {
+      const kit = await treeHarness({ register: { secretPatterns: ['zz-secret-[0-9]+'] } });
+      const note = join(TEAM_HOME, 'notes', 'key.md');
+      await kit.files.write(note, TEXT);
+      return { kit, note };
+    }
+
+    it('names the --reviewed entry in the refusal, then carries the file it pins and prints it, never its text', async () => {
+      const { kit, note } = await withNote();
+      const refused = await exportOf(kit, ['app']);
+      assert.match(startingWith(refused, 'REFUSED app/notes/key.md')[0] ?? '', new RegExp(`--reviewed .*key\\.md@${SHA} carries it as it is$`));
+      const result = await exportOf(kit, ['app', '--reviewed', `${note}@${SHA.toUpperCase()}`]);
+      assert.equal(result.code, EXIT.ok, printed(result));
+      assert.deepEqual(startingWith(result, 'REVIEWED '), [`REVIEWED app/notes/key.md: a secret shape (secret pattern from the team config) on line 1, carried as reviewed at sha256 ${SHA}`]);
+      assert.deepEqual(startingWith(result, 'REFUSED '), []);
+      assert.doesNotMatch(printed(result), /zz-secret-12345/);
+    });
+
+    it('refuses an entry that is not <file>@<sha256>, before it reads a team', async () => {
+      const { kit, note } = await withNote();
+      for (const entry of [note, `${note}@abc`, `@${SHA}`]) {
+        const result = await exportOf(kit, ['app', '--reviewed', entry]);
+        assert.equal(result.code, EXIT.refused, printed(result));
+        assert.match(printed(result), /is not <file>@<sha256>/);
+        assert.deepEqual(startingWith(result, 'BUNDLE '), []);
+      }
+    });
+
+    it('refuses a review that names no file a secret shape matches', async () => {
+      const { kit, note } = await withNote();
+      const typo = join(TEAM_HOME, 'notes', 'typo.md');
+      const result = await exportOf(kit, ['app', '--reviewed', `${note}@${SHA},${typo}@${SHA}`]);
+      assert.equal(result.code, EXIT.refused, printed(result));
+      assert.match(printed(result), /--reviewed names no file of the teams exported that a secret shape matches: .*typo\.md; check the path/);
+    });
+  });
+
   it('refuses an entry that is no file, folder or link, as one it cannot read', async () => {
     const kit = await treeHarness();
     const notes = join(TEAM_HOME, 'notes');

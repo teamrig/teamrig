@@ -1,10 +1,12 @@
 /**
- * The characters a terminal may act on or draw out of order: the C0 controls, DEL and the C1 controls (ESC and CSI
- * start escape sequences), and the bidi format marks (ALM, LRM, RLM, the embeddings, overrides and isolates), around
- * which a line is drawn in another order, so it can read as something it does not hold.
+ * The characters a terminal may act on, draw out of order or not draw at all: the controls (C0, DEL and C1; ESC and
+ * CSI start escape sequences), every format character (the bidi marks ALM, LRM, RLM, the embeddings, overrides and
+ * isolates, around which a line is drawn in another order; the zero-width space, joiners and word joiner, the byte
+ * order mark, the soft hyphen and the tag characters, which draw as nothing), and the line and paragraph separators.
+ * Each can make a line read as something it does not hold, or hide text a reader passes on.
  */
-const UNPRINTABLE = /[\u0000-\u001f\u007f-\u009f؜‎‏‪-‮⁦-⁩]/gu;
-/** The short escapes a reader knows; every other control prints as `\xNN`, a bidi mark as `\uNNNN`. */
+const UNPRINTABLE = /[\p{Cc}\p{Cf}\u2028\u2029]/gu;
+/** The short escapes a reader knows; every other control prints as `\xNN`, a format character as `\uNNNN`. */
 const NAMED = new Map([
     ['\n', '\\n'],
     ['\r', '\\r'],
@@ -13,21 +15,28 @@ const NAMED = new Map([
 /** Hex digits in a `\xNN` escape, and in a `\uNNNN` one. */
 const HEX_WIDTH = 2;
 const UNICODE_HEX_WIDTH = 4;
-/** The last code point a `\xNN` escape writes. */
+/** The last code point a `\xNN` escape writes, and the last a `\uNNNN` one does; past it, `\u{NNNNN}`. */
 const LAST_BYTE = 0xff;
+const LAST_BMP = 0xffff;
 function escapeOf(mark) {
     const named = NAMED.get(mark);
     if (named !== undefined) {
         return named;
     }
-    const code = mark.charCodeAt(0);
-    return code <= LAST_BYTE ? `\\x${code.toString(16).padStart(HEX_WIDTH, '0')}` : `\\u${code.toString(16).padStart(UNICODE_HEX_WIDTH, '0')}`;
+    // The pattern's `u` flag matches a whole code point: an astral one (a tag character) is two UTF-16 units, read as one.
+    const code = mark.codePointAt(0) ?? 0;
+    const hex = code.toString(16);
+    if (code <= LAST_BYTE) {
+        return `\\x${hex.padStart(HEX_WIDTH, '0')}`;
+    }
+    return code <= LAST_BMP ? `\\u${hex.padStart(UNICODE_HEX_WIDTH, '0')}` : `\\u{${hex}}`;
 }
 /**
- * `text` with every control character and bidi format mark written as an escape (`\n`, `\t`, `\x1b`, `‮`), so
- * text from outside, such as a file name an outside pull request chose, prints on the one line it was given, in the
- * order it was given: it cannot add lines of its own to output a session reads, send escape sequences to the
- * terminal, nor reorder what is drawn around it. Other text is left as it is.
+ * `text` with every control and format character written as an escape (`\n`, `\t`, `\x1b`, `\u202e`, `\u200b`,
+ * `\u{e0041}`), so text from outside, such as a file name an outside pull request chose, prints on the one line it was
+ * given, in the order it was given, with nothing in it unseen: it cannot add lines of its own to output a session
+ * reads, send escape sequences to the terminal, reorder what is drawn around it, nor carry text a reader cannot see.
+ * Other text is left as it is.
  */
 export function printable(text) {
     return text.replace(UNPRINTABLE, escapeOf);
@@ -36,7 +45,7 @@ export function printable(text) {
 export function plainLine(text) {
     return text.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').replace(/\s+/g, ' ').trim();
 }
-/** Whether `text` holds a control character or bidi format mark, which `printable` would escape. */
+/** Whether `text` holds a control or format character, which `printable` would escape. */
 export function hasUnprintable(text) {
     return printable(text) !== text;
 }

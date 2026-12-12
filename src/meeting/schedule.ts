@@ -203,7 +203,7 @@ export const MEETING_TITLE_MAX = 24;
 
 /**
  * A meeting's short title for a status line: what it is about, cut to MEETING_TITLE_MAX with an ellipsis. Written
- * through printable, so a control or bidi mark in a record (one written before --about refused them) reaches no
+ * through printable, so a control or format character in a record (one written before --about refused them) reaches no
  * terminal (security T3007 F1).
  */
 export function meetingTitleOf(meeting: ScheduledMeeting): string {

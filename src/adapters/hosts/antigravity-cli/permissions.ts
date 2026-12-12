@@ -4,6 +4,7 @@ import {
   isStringArray,
   jsonSettingsDenyRules,
   jsonSettingsDocument,
+  type HostBlockRule,
   type HostPaths,
   type HostPermissions,
   type JsonRecord,
@@ -62,10 +63,7 @@ function bypassOf(settings: JsonRecord, allow: PermissionsAnswer<readonly string
 }
 
 function read(settings: JsonRecord): PermissionsReading {
-  const permissions = settings[PERMISSIONS_KEY];
-  const rules = isRecord(permissions) ? permissions : {};
-  const list = rules[DENY_KEY];
-  const deny = Array.isArray(list) ? list.filter((rule): rule is string => typeof rule === 'string') : [];
+  const deny = permissionTexts(settings, DENY_KEY);
   const held = permissionsOf(settings);
   const allow = held.ok ? allowOf(held.value) : held;
   return { allow, deny, bypass: bypassOf(settings, allow) };
@@ -75,6 +73,48 @@ function writeAllow(settings: JsonRecord, allow: readonly string[]): Permissions
   const permissions = permissionsOf(settings);
   if (!permissions.ok) return permissions;
   return { ok: true, value: { ...settings, [PERMISSIONS_KEY]: { ...permissions.value, [ALLOW_KEY]: [...allow] } } };
+}
+
+const ASK_KEY = 'ask';
+
+/** `command(<line>)`: the one tool whose rules reach a shell line. */
+const COMMAND_RULE = /^command\((.*)\)$/su;
+
+/** The texts of a list under `permissions`, none when it or the list is missing or of another shape. */
+function permissionTexts(settings: JsonRecord, key: string): readonly string[] {
+  const permissions = settings[PERMISSIONS_KEY];
+  const list = isRecord(permissions) ? permissions[key] : undefined;
+  return Array.isArray(list) ? list.filter((rule): rule is string => typeof rule === 'string') : [];
+}
+
+/**
+ * Whether a rule stops a shell line starting with `program`, as `agy 1.5.14` matched rules live
+ * (docs/proofs/antigravity-cli.md, `permissions.deny-lines`): `command(*)` reaches every command, any other `*` never
+ * fired, so `command(teamrig *)` reaches nothing, and an exact `command(teamrig queue)` reaches that line. Case is
+ * ignored: agy's case matching is unproven and a shell on Windows runs `Teamrig` as `teamrig`.
+ */
+function ruleReaches(rule: string, program: string): boolean {
+  const target = COMMAND_RULE.exec(rule.trim())?.[1]?.trim();
+  if (target === undefined) {
+    return false;
+  }
+  if (target === '*') {
+    return true;
+  }
+  const [first = ''] = target.split(/\s/u);
+  return !target.includes('*') && first.toLowerCase() === program.toLowerCase();
+}
+
+/**
+ * The `permissions.deny` then `permissions.ask` rules that stop or ask before a shell line starting with `program`
+ * (T6904, on T6902's port). Antigravity has no prose rule its automatic approval reads, so no soft-deny is listed.
+ */
+function blockRules(settings: JsonRecord, program: string): readonly HostBlockRule[] {
+  const listed = (key: string, effect: HostBlockRule['effect']): HostBlockRule[] =>
+    permissionTexts(settings, key)
+      .filter((rule) => ruleReaches(rule, program))
+      .map((rule) => ({ setting: `${PERMISSIONS_KEY}.${key}`, rule, effect }));
+  return [...listed(DENY_KEY, 'deny'), ...listed(ASK_KEY, 'ask')];
 }
 
 /** The name the person's settings are backed up under before a change, apart from other hosts' backups. */
@@ -117,4 +157,5 @@ export const antigravityPermissions = (paths: Pick<HostPaths, 'userSettings' | '
   programPins: undefined,
   /** `toolPermission` in the same settings file turns its prompts off (`read`'s `bypass`). */
   bypassFiles: undefined,
+  blockRules,
 });

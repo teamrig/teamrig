@@ -41,7 +41,7 @@ export { allReady, isReady, unfinishedAfter, WAIT_KINDS, waitContext, waitsText,
 // owner marker is the config's `register.ownerSource`, `requireGate` its `register.requireDecisionCard`.
 export { asksOwner, deferredUntil, isProofAsk, isUngated, ownerCardsBySession, ownerLater, waitsOnOwner, } from "../register/owner-waits.js";
 // A card's security verdict line in teamrig's words, whether the verdict still reads the card as it asks now, and the
-// escape teamrig prints outside text with (control characters and bidi marks), so a reader draws a card as teamrig does.
+// escape teamrig prints outside text with (control and format characters), so a reader draws a card as teamrig does.
 export { securityLine } from "../register/card.js";
 export { verdictIsCurrent } from "../register/security-verdict.js";
 export { printable } from "../core/printable.js";

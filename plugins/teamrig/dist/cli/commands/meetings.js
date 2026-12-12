@@ -147,15 +147,16 @@ export function startMeetingLine(meetings, zone, now, session, lead) {
 function detailLines(meeting) {
     return [...(meeting.brief === null ? [] : [`    brief: ${meeting.brief}`]), ...(meeting.note === null ? [] : [`    note: ${meeting.note}`])];
 }
-/** A text flag that is one line of plain text (no control or bidi mark), at most ABOUT_MAX characters and no secret. */
+/** A text flag that is one line of plain text (no control or format character), at most ABOUT_MAX characters, no secret. */
 function lineOf(flag, text, secrets) {
     const line = text.trim();
     if (line === '' || /[\r\n]/.test(line)) {
         throw new UsageError(`${flag} is one non-empty line`);
     }
-    // It is printed in every tab of the meeting, the status line too, where a control or bidi mark would act (T3016).
+    // It is printed in every tab of the meeting, the status line too, where a control or bidi mark would act and a
+    // zero-width character would hide text (T3016).
     if (hasUnprintable(line)) {
-        throw new UsageError(`${flag} holds a control character or bidi mark: type it as plain text`);
+        throw new UsageError(`${flag} holds a control character or invisible format character: type it as plain text`);
     }
     const length = [...line].length;
     if (length > ABOUT_MAX) {

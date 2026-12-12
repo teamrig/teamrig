@@ -164,6 +164,7 @@ function planLines(plan, out, reads, hosts, highestId, writes) {
         ...looseLines(plan.loosePaths),
         ...plan.skipped.map((file) => `SKIPPED ${file.team}/${file.path}: named in --skip`),
         ...plan.unknown.map((file) => `UNKNOWN ${file.team}/${file.path}: no file teamrig knows, left out; copy it by hand if the new machine needs it`),
+        ...plan.reviewed.map((file) => `REVIEWED ${file.team}/${file.path}: a secret shape (${file.description})${file.line === undefined ? '' : ` on line ${file.line}`}, carried as reviewed at sha256 ${file.sha256}`),
         ...plan.refusals.map((refusal) => `REFUSED ${refusal.team}/${refusal.path}: ${refusal.reason}`),
     ];
 }
@@ -213,6 +214,20 @@ async function skipFileLines(runtime, flag) {
         .map((line) => line.replace(/(^|\s)#.*$/, '').trim())
         .filter((line) => line !== '');
 }
+const SHA256 = /^[0-9a-f]{64}$/i;
+/**
+ * One `--reviewed <file>@<sha256>` entry: split at the last `@`, since a path may hold one and a sha256 never does;
+ * the path resolved from the working folder, the sha256 lowercased as the plan writes it.
+ */
+function reviewedFileOf(entry, cwd) {
+    const at = entry.lastIndexOf('@');
+    const path = at === -1 ? '' : entry.slice(0, at);
+    const sha256 = at === -1 ? '' : entry.slice(at + 1);
+    if (path === '' || !SHA256.test(sha256)) {
+        throw new RefusedError(`--reviewed ${entry} is not <file>@<sha256>: the file you read, then the 64 hex digits of its bytes' sha256 the refusal names`);
+    }
+    return { path: resolve(cwd, path), sha256: sha256.toLowerCase() };
+}
 export async function teamExport(args, runtime) {
     const names = listOf('<team>', onePositional(args, 'team'));
     const caller = await moveCallerOf(args, runtime, 'exports a team');
@@ -225,6 +240,8 @@ export async function teamExport(args, runtime) {
         ...(skipFlag === undefined ? [] : listOf('--skip', skipFlag)),
         ...(await skipFileLines(runtime, args.flags.get('skip-file'))),
     ].map((path) => resolve(runtime.cwd, path));
+    const reviewedFlag = args.flags.get('reviewed');
+    const reviewed = reviewedFlag === undefined ? [] : listOf('--reviewed', reviewedFlag).map((entry) => reviewedFileOf(entry, runtime.cwd));
     const loaded = await loadTree(runtime);
     const chosen = chosenTeams(names, args.switches.has('subtree'), loaded, reachOf(caller, args.flags.get('team'), loaded));
     const reads = [];
@@ -244,6 +261,7 @@ export async function teamExport(args, runtime) {
         namings: hostFolderNamings(runtime),
         includePrivate: args.switches.has('include-private'),
         skip,
+        reviewed,
         scanner: new SecretScanner([...patterns]),
         highestId,
     });
@@ -251,6 +269,9 @@ export async function teamExport(args, runtime) {
     planLines(plan, out, reads, hosts, highestId, writes).forEach((line) => runtime.out.stdout(line));
     if (plan.unusedSkips.length > 0) {
         throw new RefusedError(`--skip or --skip-file names no file of the teams exported: ${plan.unusedSkips.join(', ')}; check the path`);
+    }
+    if (plan.unusedReviews.length > 0) {
+        throw new RefusedError(`--reviewed names no file of the teams exported that a secret shape matches: ${plan.unusedReviews.join(', ')}; check the path`);
     }
     if (plan.refusals.length > 0) {
         throw new RefusedError(`the export stops: ${plan.refusals.length} file(s) refused`);

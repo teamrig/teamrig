@@ -75,7 +75,7 @@ function withoutRepeats(bySource) {
 }
 /**
  * An entry as it may be shown: a commit subject, a note or a release's text comes from whoever wrote it, an outside
- * contributor too, so every control character and bidi mark in it is escaped (core/printable.ts), and it cannot send
+ * contributor too, so every control and format character in it is escaped (core/printable.ts), and it cannot send
  * escape sequences to the reader's terminal nor add lines of its own. The text keeps its own lines, each escaped.
  */
 function shownEntry(entry) {

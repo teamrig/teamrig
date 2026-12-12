@@ -91,9 +91,45 @@ const permissionsWorld: PermissionsWorld = {
   routes: () => ({ theme: 'dark' }),
   routesOf: () => undefined,
   allowRules: { wide: 'command(*)', exact: 'command(git status)' },
-  /** Its deny and ask rules on a teamrig command come with its blockRules (T6904). */
-  blocking: undefined,
+  blocking: (command) => ({ theme: 'dark', permissions: { deny: [`command(${command})`] } }),
 };
+
+describe('antigravityPermissions: the rules that block a teamrig command (T6904)', () => {
+  const { blockRules } = antigravityPermissions;
+  if (blockRules === undefined) throw new Error('Antigravity CLI lists no block rules');
+
+  /** The rules found, as effect, setting and rule. */
+  const found = (settings: JsonRecord): string[] =>
+    blockRules(settings, 'teamrig').map((rule) => `${rule.effect} ${rule.setting}: ${rule.rule}`);
+
+  it('lists deny then ask rules on teamrig or one of its lines, and command(*), which reaches every command', () => {
+    const settings = {
+      permissions: {
+        ask: ['command(teamrig merge)', 'command(*)'],
+        deny: ['read_file(.env)', 'command(teamrig queue)', ' command( Teamrig ) '],
+        allow: ['command(teamrig list)'],
+      },
+    };
+    assert.deepEqual(found(settings), [
+      'deny permissions.deny: command(teamrig queue)',
+      'deny permissions.deny:  command( Teamrig ) ',
+      'ask permissions.ask: command(teamrig merge)',
+      'ask permissions.ask: command(*)',
+    ]);
+  });
+
+  it('lists no rule with a * past the bare command(*): agy 1.5.14 never fired one', () => {
+    assert.deepEqual(found({ permissions: { deny: ['command(teamrig *)', 'command(*teamrig*)', 'command(team* queue)'] } }), []);
+  });
+
+  it('lists nothing for other programs, other tools, an allow rule or a setting of another shape', () => {
+    assert.deepEqual(found({ permissions: { deny: ['command(git push)', 'command(teamrigx queue)', 'read_file(teamrig)', 'command'] } }), []);
+    assert.deepEqual(found({ permissions: { allow: ['command(teamrig queue)'] } }), []);
+    assert.deepEqual(found({ permissions: { deny: 'command(teamrig queue)', ask: [42] } }), []);
+    assert.deepEqual(found({ permissions: [] }), []);
+    assert.deepEqual(found({}), []);
+  });
+});
 
 describe('antigravityPermissions conformance', () => {
   for (const one of PERMISSIONS_CONTRACT.cases.filter((c) => c.features.includes('permissions.deny-lines'))) {

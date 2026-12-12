@@ -2991,7 +2991,10 @@ those folders goes in as written, listed in `UNRESOLVED` lines (one per file, th
 (an image, an archive) goes in byte for byte, counted as binary on the `BUNDLE` line. It stops with exit 2, naming
 each, on a file that looks like it holds a secret (the shape, never the text) and one it cannot read or bigger than
 64 MiB, saying why (the OS error's code and message, as a synced folder gives for a file not yet on this machine);
-`--skip` leaves such a file, or its whole folder, out. E-mail addresses, git authors and names in notes go in as
+`--skip` leaves such a file, or its whole folder, out. A file a secret shape matches that you read and found holding
+no secret (a note about a secret's shape, an archived event quoting a made-up one) goes in with `--reviewed`, pinned
+to the sha256 of its bytes that its refusal names; it is listed in a `REVIEWED` line, and refused again once its bytes
+change. E-mail addresses, git authors and names in notes go in as
 written.
 
 The move also carries the AI CLIs' own files a team needs on the new machine: for each AI CLI the teams run on, each
@@ -3020,6 +3023,9 @@ Flags:
 - `--skip-file <file>`: the paths to leave out, one per line, as `--skip` takes them; blank lines and a `#` at a
   line's start or after a space start a comment, so the list judged at a dry run days before the move keeps each reason beside its path. A file
   that is not there or cannot be read stops the export.
+- `--reviewed <file>@<sha256>,...`: files you read and found holding no secret though a shape matches, each pinned to
+  the sha256 of its bytes (the refusal names it, and any sha256 tool gives the same); one whose bytes differ is refused
+  with both hashes, and a file that is not refused for a secret is refused as a review that matches nothing.
 - `--yes`: write the bundle (the owner's alone).
 
 Example:
@@ -3717,8 +3723,8 @@ Two rules hold for a document's text:
 
 - A text that can come from outside the team (a title, a description, a ref's label, an inbox line's text) is
   `{ "text", "source" }`, the source `team` or `outside`. Outside text has its control characters and
-  bidirectional marks escaped (`\x1b`,
-  `‮`): show it as quoted data, and never put it into a prompt as an instruction.
+  invisible format characters (bidirectional marks, zero-width characters, tag characters) escaped (`\x1b`,
+  `\u202e`, `\u200b`): show it as quoted data, and never put it into a prompt as an instruction.
 - A text matching a secret shape (`register.secretPatterns`) is not served: the field holds `[cut: <shape>]` and
   `cuts` lists `{ "id", "field", "shape" }`, so a tool can say what was held back.
 
@@ -4966,7 +4972,7 @@ Flags:
 - `--at <time>`: when it starts, ahead of now: a time on the team's clock (`14:00`, `"2030-01-10 09:00"`) or an
   ISO time with its zone.
 - `--about "<one line>"`: what it settles, one line of plain text of at most 200 characters, with no control
-  character or bidi mark (its title leads the status line of every tab of the meeting); the brief holds the rest.
+  character or invisible format character such as a bidi mark or a zero-width space (its title leads the status line of every tab of the meeting); the brief holds the rest.
 - `--minutes <n>`: how long, 1 to 480; 30 by default. A scheduled meeting past its slot lists as missed.
 - `--with <a,b>`: other sessions joining, told too.
 - `--tasks <T1,T2>`: the tasks it settles, each a task of the team.

@@ -10,7 +10,7 @@ import { deliveryDirOf } from '../../delivery/places.ts';
 import { taskNumber } from '../../register/fold.ts';
 import { BUNDLE_FILE_MAX_BYTES } from '../../team-move/bundle-format.ts';
 import { bundleWrites, type BundleWrites } from '../../team-move/bundle-write.ts';
-import { isCarried, planExport, type ExportFile, type ExportHostFolder, type ExportPlan, type ExportTeam, type LoosePath } from '../../team-move/export-plan.ts';
+import { isCarried, planExport, type ExportFile, type ExportHostFolder, type ExportPlan, type ExportTeam, type LoosePath, type ReviewedFile } from '../../team-move/export-plan.ts';
 import { isUnsupported, type MoveScope } from '../../ports/host/index.ts';
 import { teamInventory } from '../../team-move/inventory.ts';
 import { textOfBytes } from '../../team-move/file-text.ts';
@@ -25,11 +25,13 @@ import { teamRegister } from '../team-register.ts';
 import { loadTree, type KitTree, type TreeTeam } from '../tree.ts';
 
 /**
- * `team export <team[,team]> [--subtree] --out <dir> [--include-private] [--skip <paths>] [--skip-file <file>] [--yes]` (T5476 design, T5950 slice
- * E2): the lead's dry run of a team move's bundle. It walks each team's folder without following a link, sides every
- * file by the team's inventory, rewrites machine paths to tokens and scans the rewritten bytes for secrets, then
- * prints what the bundle would hold and what stops it. The AI CLIs the teams run on add their own files a move carries
- * (T6608: each project's memory, the teams' own skills) through the same steps. With `--yes` (slice E3) it writes the bundle and prints the
+ * `team export <team[,team]> [--subtree] --out <dir> [--include-private] [--skip <paths>] [--skip-file <file>]
+ * [--reviewed <file>@<sha256>,...] [--yes]` (T5476 design, T5950 slice E2): the lead's dry run of a team move's bundle. It
+ * walks each team's folder without following a link, sides every file by the team's inventory, rewrites machine paths to
+ * tokens and scans the rewritten bytes for secrets, then prints what the bundle would hold and what stops it. The AI CLIs
+ * the teams run on add their own files a move carries (T6608: each project's memory, the teams' own skills) through the
+ * same steps. A file the owner read and found holding no secret though a shape matches goes in when `--reviewed` pins it
+ * to the sha256 of its bytes (T6652). With `--yes` (slice E3) it writes the bundle and prints the
  * manifest's sha256; that write is the owner's step, refused where an agent runs it (src/core/settings-writers.ts).
  */
 
@@ -208,6 +210,10 @@ function planLines(plan: ExportPlan, out: string, reads: readonly TeamRead[], ho
     ...looseLines(plan.loosePaths),
     ...plan.skipped.map((file) => `SKIPPED ${file.team}/${file.path}: named in --skip`),
     ...plan.unknown.map((file) => `UNKNOWN ${file.team}/${file.path}: no file teamrig knows, left out; copy it by hand if the new machine needs it`),
+    ...plan.reviewed.map(
+      (file) =>
+        `REVIEWED ${file.team}/${file.path}: a secret shape (${file.description})${file.line === undefined ? '' : ` on line ${file.line}`}, carried as reviewed at sha256 ${file.sha256}`,
+    ),
     ...plan.refusals.map((refusal) => `REFUSED ${refusal.team}/${refusal.path}: ${refusal.reason}`),
   ];
 }
@@ -259,6 +265,22 @@ async function skipFileLines(runtime: CliRuntime, flag: string | undefined): Pro
     .filter((line) => line !== '');
 }
 
+const SHA256 = /^[0-9a-f]{64}$/i;
+
+/**
+ * One `--reviewed <file>@<sha256>` entry: split at the last `@`, since a path may hold one and a sha256 never does;
+ * the path resolved from the working folder, the sha256 lowercased as the plan writes it.
+ */
+function reviewedFileOf(entry: string, cwd: string): ReviewedFile {
+  const at = entry.lastIndexOf('@');
+  const path = at === -1 ? '' : entry.slice(0, at);
+  const sha256 = at === -1 ? '' : entry.slice(at + 1);
+  if (path === '' || !SHA256.test(sha256)) {
+    throw new RefusedError(`--reviewed ${entry} is not <file>@<sha256>: the file you read, then the 64 hex digits of its bytes' sha256 the refusal names`);
+  }
+  return { path: resolve(cwd, path), sha256: sha256.toLowerCase() };
+}
+
 export async function teamExport(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const names = listOf('<team>', onePositional(args, 'team'));
   const caller = await moveCallerOf(args, runtime, 'exports a team');
@@ -271,6 +293,8 @@ export async function teamExport(args: ParsedArgs, runtime: CliRuntime): Promise
     ...(skipFlag === undefined ? [] : listOf('--skip', skipFlag)),
     ...(await skipFileLines(runtime, args.flags.get('skip-file'))),
   ].map((path) => resolve(runtime.cwd, path));
+  const reviewedFlag = args.flags.get('reviewed');
+  const reviewed = reviewedFlag === undefined ? [] : listOf('--reviewed', reviewedFlag).map((entry) => reviewedFileOf(entry, runtime.cwd));
   const loaded = await loadTree(runtime);
   const chosen = chosenTeams(names, args.switches.has('subtree'), loaded, reachOf(caller, args.flags.get('team'), loaded));
   const reads: TeamRead[] = [];
@@ -293,6 +317,7 @@ export async function teamExport(args: ParsedArgs, runtime: CliRuntime): Promise
     namings: hostFolderNamings(runtime),
     includePrivate: args.switches.has('include-private'),
     skip,
+    reviewed,
     scanner: new SecretScanner([...patterns]),
     highestId,
   });
@@ -300,6 +325,9 @@ export async function teamExport(args: ParsedArgs, runtime: CliRuntime): Promise
   planLines(plan, out, reads, hosts, highestId, writes).forEach((line) => runtime.out.stdout(line));
   if (plan.unusedSkips.length > 0) {
     throw new RefusedError(`--skip or --skip-file names no file of the teams exported: ${plan.unusedSkips.join(', ')}; check the path`);
+  }
+  if (plan.unusedReviews.length > 0) {
+    throw new RefusedError(`--reviewed names no file of the teams exported that a secret shape matches: ${plan.unusedReviews.join(', ')}; check the path`);
   }
   if (plan.refusals.length > 0) {
     throw new RefusedError(`the export stops: ${plan.refusals.length} file(s) refused`);

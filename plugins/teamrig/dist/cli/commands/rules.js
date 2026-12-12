@@ -78,10 +78,11 @@ export async function write(args, runtime) {
     if (text.length > TEAM_RULES_MAX_CHARS) {
         throw new RefusedError(`the text is ${text.length} characters, over the ${TEAM_RULES_MAX_CHARS} a session start shows in full; shorten it`);
     }
-    // Every session reads rules.md and the owner reviews it at the meeting: an escape or bidi mark could make the text a
-    // model reads differ from the lines the owner sees (security T6132 C1). Line breaks and tabs are the text's own.
+    // Every session reads rules.md and the owner reviews it at the meeting: an escape, a bidi mark or a character that
+    // draws as nothing could make the text a model reads differ from the lines the owner sees (security T6132 C1). Line
+    // breaks and tabs are the text's own.
     if (text.split(/[\r\n\t]/).some(hasUnprintable)) {
-        throw new RefusedError('the text holds a control character or bidi mark besides line breaks and tabs; write it as plain text');
+        throw new RefusedError('the text holds a control character or invisible format character (a bidi mark, a zero-width character) besides line breaks and tabs; write it as plain text');
     }
     const secret = new SecretScanner(config.register.secretPatterns).find(text);
     if (secret !== undefined) {
