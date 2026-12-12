@@ -215,9 +215,9 @@ describe('the requirements in the guide', () => {
   });
 
   it('name the command that writes the allow rules default mode needs, wherever a new user looks', () => {
-    const install = '`teamrig automode install`';
+    const install = /`teamrig automode install( --yes)?`/;
     for (const [name, text] of [['requirements.md', requirements], ['setup-by-hand.md', read('docs/setup-by-hand.md')], ['start-here.md', read('docs/guides/start-here.md')]] as const) {
-      assert.ok(text.includes(install), `${name} names ${install}`);
+      assert.match(text, install, `${name} names \`teamrig automode install\``);
     }
     const permissions = guideText('hooks.md').split('## Permissions\n')[1] ?? '';
     assert.match(permissions, /`Bash\(teamrig <command> \*\)` and `PowerShell\(teamrig <command> \*\)`/);
