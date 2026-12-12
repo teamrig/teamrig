@@ -6,7 +6,7 @@ import { followersOf, parseFollows } from '../../sync/follows.ts';
 import { issueMarkStep, type IssueAudience, type IssueChangeRoute, type IssueMark } from '../../sync/issue-marks.ts';
 import { GITHUB_TRACKER, importRules, issueOwner, issueRef } from '../../sync/map.ts';
 import { matchMoved } from '../../sync/moved.ts';
-import { importedTasks, planSync, refHolders, type SyncStep } from '../../sync/plan.ts';
+import { planSync, refHolders, type SyncStep } from '../../sync/plan.ts';
 import { historyOnce, syncHolders } from '../../sync/retired.ts';
 import { withCiExcerpts } from '../../sync/ci-excerpt.ts';
 import {
@@ -217,11 +217,11 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
     }
     matched.lines.forEach(say);
     const { tasks } = matched;
-    const imported = importedTasks(tasks, GITHUB_SOURCE);
+    const planHolders = await syncHolders(read.issues, tasks, rules, GITHUB_TRACKER, history);
+    const imported = planHolders.imported;
     const active = [...imported.values()].filter((task) => ACTIVE_STATUSES.includes(task.status));
     // GitHub names the team's people by the logins of github.owners, so the request carries them itself.
     const request: ScopeRequest = { ...scopeRequestOf(config.sync.scope, rules.acceptLabel, heldAt(repo, active, parseRef)), people: [...ours] };
-    const planHolders = await syncHolders(read.issues, tasks, GITHUB_SOURCE, rules, GITHUB_TRACKER, history);
     const scoped = scopePlace(
       { kind: runKind, source: GITHUB_SOURCE, target: repo, sync: config.sync, request, taken: places.get(repo), active: active.length, plannedAdds: planned.adds, refOf: (issue) => issueRef(repo, issue.number), cut: read.cut === true },
       read.issues,

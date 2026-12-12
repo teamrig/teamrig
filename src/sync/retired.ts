@@ -35,7 +35,8 @@ export function historyOnce(read: () => Promise<Iterable<Task>>): HistoryTasks {
  * and adds it again, naming that task, once it has: a retired task cannot be changed (only the working set's can), so
  * a reopened or commented issue needs a task in the working set to reach anyone.
  */
-export async function syncHolders(issues: readonly HostIssue[], working: readonly Task[], source: ImportSource, rules: ImportRules, tracker: ImportTracker, history: HistoryTasks): Promise<SyncHolders> {
+export async function syncHolders(issues: readonly HostIssue[], working: readonly Task[], rules: ImportRules, tracker: ImportTracker, history: HistoryTasks): Promise<SyncHolders> {
+  const source = tracker.source;
   const imported = importedTasks(working, source);
   const linked = linkedRefs(working);
   const adds = new Set(planSync(issues, imported, rules, tracker, linked).steps.flatMap((step) => (step.kind === 'add' ? [step.ref] : [])));
