@@ -199,7 +199,8 @@ sequenceDiagram
 - How often: each task wakes a session once. The first new task starts a batch of `wake.batchSeconds` (120 s), and
   one wake names every task handed meanwhile; wakes of one session are at least
   `wake.minGapMinutes` (15) apart for one task due, up to `wake.maxGapMinutes` (30) at five or more; a blocker waits
-  for no gap.
+  for no gap. Work below `wake.priority` wakes it too once it piles up unseen: `wake.pileUpTasks` (3) tasks or more,
+  or the oldest waiting `wake.pileUpHours` (2) hours; never while its budget holds it or in quiet hours.
   Work that was there when the tab started, or before a `/clear`, is seen at its first prompt, as before. A closed
   session that `teamrig open` (or the idle pass) resumes counts that open as its wake: only work handed after it
   wakes it.

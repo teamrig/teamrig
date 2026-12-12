@@ -10819,7 +10819,9 @@ it, and logs each wake with its cost (W, and the share of the week at today's W 
 session's, open or in progress, at `wake.priority` or more urgent (p1 by default; p0 only while the session's
 budget holds it, past its daily budget with no room left in the team's day, or a short day pauses it, and p0 and p1
 only in quiet hours), with every task it comes after finished, and changed by someone else
-since the session last touched it. Tasks handed within `wake.batchSeconds` wake it once, and wakes are
+since the session last touched it. Work below `wake.priority` the session can start and has not seen wakes it once all
+the same when it piles up: `wake.pileUpTasks` (3) such tasks or more, or the oldest unseen `wake.pileUpHours` (2)
+hours, never while its budget holds it or in quiet hours (T6895). Tasks handed within `wake.batchSeconds` wake it once, and wakes are
 `wake.minGapMinutes` apart for one task due, stepping evenly to `wake.maxGapMinutes` at five or more, and a blocker
 waits for no gap. An [urgent line](hooks.md#urgent-lines) posted for the session wakes it once the oldest
 is `wake.batchSeconds` old, held by neither that gap nor its budget, and the wake is logged with `asks`. The first check in a tab takes the work already there as seen. With
