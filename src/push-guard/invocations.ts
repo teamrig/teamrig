@@ -299,8 +299,11 @@ const STDIN_PATH = /^(?:-|\/dev\/stdin|\/dev\/fd\/0|\/proc\/(?:self|thread-self|
 /** GNU make's short options that take a value (`C:E:f:I:o:W:`) and those whose value can only be attached (`j::l::O::`). */
 const MAKE_VALUED_LETTERS = 'CEfIoW';
 const MAKE_ATTACHED_LETTERS = 'jlO';
-/** `--file` and `--makefile`, and the prefixes getopt_long takes for them. */
-const MAKE_FILE_OPTION = /^--(?:fi|fil|file|makef|makefi|makefil|makefile)(?:=(.*))?$/s;
+/**
+ * `--file` and `--makefile`, and every prefix getopt_long takes for them: from `--f`, as no other option starts so,
+ * and from `--mak`, as `--max-load` parts from `--makefile` only at the third letter.
+ */
+const MAKE_FILE_OPTION = /^--(?:f|fi|fil|file|mak|make|makef|makefi|makefil|makefile)(?:=(.*))?$/s;
 /**
  * The makefiles a `make` line names: `-f F`, `-fF`, `-sf F` (a bundle of short options, as getopt reads it),
  * `--file F`, `--file=F` and their prefixes. A word with a variable in it stands for its unknown value.
@@ -329,12 +332,15 @@ function makefileWords(args: readonly ShellWord[]): ShellWord[] {
   return files;
 }
 
-/** docker and podman options before the subcommand that take a value as the next word. */
+/**
+ * docker and podman options before the subcommand that take a value as the next word. Podman's `--remote` (`-r`) is a
+ * flag, so it is not here: read as valued, it would take the command after it as its value.
+ */
 const CONTAINER_GLOBAL_VALUED: ReadonlySet<string> = new Set([
   ...['--config', '-c', '--context', '-H', '--host', '-l', '--log-level', '--tlscacert', '--tlscert', '--tlskey'],
   ...['--connection', '--url', '--identity', '--root', '--runroot', '--storage-driver', '--storage-opt', '--runtime'],
   ...['--cgroup-manager', '--tmpdir', '--events-backend', '--hooks-dir', '--module', '--network-cmd-path', '--conmon'],
-  ...['--imagestore', '--ssh', '--volumepath', '--out', '--db-backend', '--cni-config-dir', '--remote'],
+  ...['--imagestore', '--ssh', '--volumepath', '--out', '--db-backend', '--cni-config-dir'],
 ]);
 /**
  * docker and podman commands that read stdin as data only: an image or tar stream, a password, a secret's or
