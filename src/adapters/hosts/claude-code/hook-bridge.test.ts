@@ -56,10 +56,10 @@ describe("Claude Code's hook input", () => {
   });
 
   it('names each start word as teamrig does, and no start for a word it has no name for', () => {
-    const words = ['startup', 'resume', 'clear', 'compact', 'fork'];
+    const words = ['startup', 'resume', 'clear', 'compact', 'fork', 'restart'];
     assert.deepEqual(
       words.map((source) => parse({ hook_event_name: 'SessionStart', source })?.start),
-      ['new', 'resumed', 'cleared', 'compacted', undefined],
+      ['new', 'resumed', 'cleared', 'compacted', 'forked', undefined],
     );
   });
 

@@ -46,6 +46,8 @@ const START_KINDS_BY_WORD: ReadonlyMap<string, StartKind> = new Map<string, Star
   ['resume', 'resumed'],
   ['clear', 'cleared'],
   ['compact', 'compacted'],
+  // A /branch: Claude Code writes the fork's own title (`<title> (Branch)`) before this start fires.
+  ['fork', 'forked'],
 ]);
 
 /** A Claude Code session id, as hook stdin carries it: any other text is no session. */

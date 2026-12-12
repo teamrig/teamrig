@@ -5,7 +5,9 @@ import type { TimeZone } from '../../core/zone.ts';
 import { sessionTitleOf, type TitleSource } from '../../names/title.ts';
 import { bindByEnv, bindByProcess, bindByTitle, bindHint, hintReason, processBoundNote, refreshedIn, type BindOutcome, type TeamRoster } from '../../hooks/bind.ts';
 import { firstHint, JsonlHintLog } from '../../hooks/hint-log.ts';
+import { isHostTitle, recordHostTitle } from '../../hooks/host-title.ts';
 import { injectFor } from '../../inbox/inject.ts';
+import type { StartKind } from '../../ports/host/index.ts';
 import type { RefreshState } from '../../refresh/state.ts';
 import { RefreshStore } from '../../refresh/store.ts';
 import { agedLogOf } from '../aged-logs.ts';
@@ -34,6 +36,37 @@ export async function readTitle(runtime: CliRuntime, source: TitleSource): Promi
     return { kind: 'read', title: await sessionTitleOf(transcriptsIfKept(runtime), source, runtime.files) };
   } catch (error) {
     return { kind: 'failed', error: errorMessage(error) };
+  }
+}
+
+const NO_TITLE: TitleRead = { kind: 'read', title: undefined };
+
+/**
+ * The title read at a session's start, with one the host gave a fork read as none (hooks/host-title.ts): recorded,
+ * so the prompts after read it as none too, and the tab gets its session's name back instead of a rename. A log that
+ * cannot be written leaves the title as read.
+ */
+export async function titleAtStart(runtime: CliRuntime, kit: Kit, start: StartKind | undefined, hostSession: string | undefined, read: TitleRead): Promise<TitleRead> {
+  if (start !== 'forked' || hostSession === undefined || read.kind === 'failed' || read.title === undefined) {
+    return read;
+  }
+  try {
+    await recordHostTitle(new JsonlHintLog(agedLogOf(runtime, kit.paths, 'bind-hints')), hostSession, read.title, new Date(runtime.clock.now()));
+    return NO_TITLE;
+  } catch {
+    return read;
+  }
+}
+
+/** The title read at a prompt, with the one the host gave the session at its fork (titleAtStart) read as none. */
+export async function titleAtPrompt(runtime: CliRuntime, kit: Kit, hostSession: string, read: TitleRead): Promise<TitleRead> {
+  if (read.kind === 'failed' || read.title === undefined) {
+    return read;
+  }
+  try {
+    return (await isHostTitle(new JsonlHintLog(agedLogOf(runtime, kit.paths, 'bind-hints')), hostSession, read.title)) ? NO_TITLE : read;
+  } catch {
+    return read;
   }
 }
 

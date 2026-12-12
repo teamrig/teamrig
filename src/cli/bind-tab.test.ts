@@ -256,6 +256,25 @@ describe('runCli: the prompt hook titles a bound tab after its session (T407)', 
     assert.ok(text.includes('You are the `bravo` session of team `app`'), text);
   });
 
+  it('gives a forked tab its name back over the title its host gave the fork, and keeps a later rename (T6890)', async () => {
+    const kit = new CliHarness();
+    const env = { TEAMRIG_SESSION: 'alpha' };
+    const fork = { session_id: '9f8e7d6c-1111-2222-3333-444455556666', session_title: 'Fix the build (Branch)' };
+    const text = contextOf(await kit.run(['hook', 'session-start'], { stdin: prompt({ ...fork, source: 'fork' }), env }));
+    assert.ok(text.includes('You are the `alpha` session of team `app` (name `app-alpha`)'), text);
+    assert.ok(!text.includes('renamed'), text);
+    assert.equal(titledPromptOf(await kit.run(['hook', 'inbox-reminder'], { stdin: prompt(fork), env })).title, 'app-alpha');
+    assert.equal(await kit.files.read(RENAMES_PATH), undefined);
+    const renamed = await kit.run(['hook', 'inbox-reminder'], { stdin: prompt({ ...fork, session_title: 'scout' }), env });
+    assert.deepEqual(renamed.stdout, ["teamrig: this session's team name is now `scout` (was `app-alpha`), from its Claude Code title; the old name still finds it."]);
+  });
+
+  it("still reads the title a resumed tab starts with as its person's (T6890)", async () => {
+    const kit = new CliHarness();
+    const text = contextOf(await kit.run(['hook', 'session-start'], { stdin: prompt({ source: 'resume', session_title: 'scout' }), env: { TEAMRIG_SESSION: 'alpha' } }));
+    assert.ok(text.includes('its team name is now `scout`'), text);
+  });
+
   it('never titles a tab with a title, one with no session, or one whose title it cannot read', async () => {
     const kit = new CliHarness();
     const env = { TEAMRIG_SESSION: 'alpha' };
