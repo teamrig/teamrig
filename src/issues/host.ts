@@ -444,6 +444,12 @@ export interface PullRequests {
    * host that cannot list them leaves it out, and issue intake asks every area owner and the security reviewer instead.
    */
   readonly changedFiles?: PullFileRead;
+  /**
+   * A capability (feature `codehost.branch-pulls`, T6932): the pull requests each branch of a repository heads. A code
+   * host that cannot read them leaves it out, and `branch prune` keeps every branch on the remote, as none can be
+   * shown to have no open pull request.
+   */
+  readonly headPulls?: BranchPullRead;
 }
 
 /** A code host's read of the paths a pull request changes. */
@@ -453,6 +459,21 @@ export interface PullFileRead {
    * owning its area. Fails for an issue that is no pull request, or one the host does not show.
    */
   pullFiles(target: IssueTarget): Promise<HostPullFiles>;
+}
+
+/**
+ * The states of the pull requests each asked branch of a repository heads, by branch name, a branch no pull request
+ * heads mapping to an empty list (T6932); or why they could not be read, in which case nothing of them was.
+ */
+export type HostBranchPulls = { readonly kind: 'read'; readonly states: ReadonlyMap<string, readonly PullState[]> } | { readonly kind: 'failed'; readonly reason: string };
+
+/** A code host's read of the pull requests a repository's branches head. */
+export interface BranchPullRead {
+  /**
+   * The states of the pull requests of `repo` whose head is each of `branches` in `repo` itself: a pull request from a
+   * fork's branch of the same name heads no branch of `repo`, so it is not counted.
+   */
+  branchPulls(repo: string, branches: readonly string[]): Promise<HostBranchPulls>;
 }
 
 /** A code host's CI checks: a failed job's log, read, and a whole run started again. */
@@ -594,4 +615,14 @@ export interface HostLists {
 /** The host whose config list names `repo`, or undefined when none does. */
 export function hostKindOf(repo: string, lists: HostLists): HostKind | undefined {
   return lists.github.repos.includes(repo) ? GITHUB_REPOS_HOST : undefined;
+}
+
+/**
+ * The `owner/name` a git remote's URL ends on (`https://<host>/owner/name.git`, `git@<host>:owner/name`,
+ * `ssh://git@<host>/owner/name`), lower case, as hostKindOf takes it; undefined when it ends on no two names.
+ */
+export function repoPathOf(url: string): string | undefined {
+  const match = /[/:]([^/:\s]+)\/([^/:\s]+?)(?:\.git)?\/?$/u.exec(url.trim());
+  const [, owner, name] = match ?? [];
+  return owner === undefined || name === undefined ? undefined : `${owner}/${name}`.toLowerCase();
 }

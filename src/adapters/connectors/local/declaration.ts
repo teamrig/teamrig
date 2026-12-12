@@ -42,6 +42,7 @@ export const declaration: ConnectorDeclaration = {
     'codehost.review-posts': NONE,
     'codehost.linked-pulls': NONE,
     'codehost.pull-files': NONE,
+    'codehost.branch-pulls': NONE,
     'chat.send': NONE,
     'chat.split': NONE,
     'chat.start': NONE,

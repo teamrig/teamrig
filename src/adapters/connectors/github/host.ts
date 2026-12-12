@@ -33,6 +33,8 @@ import {
   type HostPullWork,
   type HostPullFiles,
   type PullFileRead,
+  type BranchPullRead,
+  type HostBranchPulls,
   type HostReach,
   type HostRepoName,
   type HostRerun,
@@ -115,6 +117,7 @@ import {
 import { type ProbeAnswer, probeAnswerOf } from './probe.ts';
 import { createdNumber, failureText, ghFailureKind, ISSUE_LIMIT, type IssueList, latestIssues, listIssues, readCommentsIn, readPullFilesIn, type ReadKind, runRead, startFailureText, unreachableText } from './issues.ts';
 import { readFields } from './fields.ts';
+import { readBranchPulls } from './branch-pulls.ts';
 import { searchIn } from './search.ts';
 import { failedLogExcerpt } from './job-log.ts';
 import { listLinks } from './links.ts';
@@ -523,6 +526,14 @@ export class GitHubIssueHost implements IssueHost {
 
   /** Its posts marked for the response clock (tracker.clocks): the team's by its logins or the tie to the repository. */
   readonly clocks: PostMarks = githubPostMarks;
+
+  /** The pull requests a repository's branches head (codehost.branch-pulls), read as branch-pulls.ts reads them with the access of `repo`. */
+  readonly headPulls: BranchPullRead = { branchPulls: (repo, branches) => this.branchPulls(repo, branches) };
+
+  private async branchPulls(repo: string, branches: readonly string[]): Promise<HostBranchPulls> {
+    const access = await this.tokens.accessFor(repo);
+    return access instanceof NoAccessError ? { kind: 'failed', reason: access.message } : readBranchPulls(this.gh, access, repo, branches);
+  }
 
   /** The changed files of a pull request (codehost.pull-files), read as pullFiles reads them. */
   readonly changedFiles: PullFileRead = { pullFiles: (target) => this.pullFiles(target) };

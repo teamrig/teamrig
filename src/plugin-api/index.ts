@@ -334,6 +334,8 @@ export {
   type HostPulls,
   type HostPullFiles,
   type PullFileRead,
+  type BranchPullRead,
+  type HostBranchPulls,
   type HostPullStand,
   type HostPullWork,
   type HostReach,

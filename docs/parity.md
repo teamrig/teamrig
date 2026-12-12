@@ -201,6 +201,7 @@ The outside tools holding a team's issues (the `tracker` rows) or its code and p
 | `codehost.review-posts` | review comments and reviews in the mention scan | supported, built, not proven live | unsupported: Jira is a tracker: pull requests, their checks and their reviews need a code host connector | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
 | `codehost.linked-pulls` | how many open pull requests close an issue | supported, built, not proven live | unsupported: Jira is a tracker: pull requests, their checks and their reviews need a code host connector | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
 | `codehost.pull-files` | the paths a pull request changes, so issue intake asks only the owners of its areas | supported, built, not proven live | unsupported: Jira is a tracker: pull requests, their checks and their reviews need a code host connector | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
+| `codehost.branch-pulls` | the pull requests each branch heads, so `branch prune` deletes a branch on the remote only with none open | supported, built, not proven live | unsupported: Jira is a tracker: pull requests, their checks and their reviews need a code host connector | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
 
 ### chat
 

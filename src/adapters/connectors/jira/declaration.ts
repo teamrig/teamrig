@@ -90,6 +90,7 @@ export const declaration: ConnectorDeclaration = {
     'codehost.review-posts': NOT_A_CODE_HOST,
     'codehost.linked-pulls': NOT_A_CODE_HOST,
     'codehost.pull-files': NOT_A_CODE_HOST,
+    'codehost.branch-pulls': NOT_A_CODE_HOST,
     'chat.send': NOT_A_CHAT_APP,
     'chat.split': NOT_A_CHAT_APP,
     'chat.start': NOT_A_CHAT_APP,

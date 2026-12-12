@@ -57,7 +57,7 @@ import { MENTION_PAGE_SIZE } from '../issues/scan-caps.ts';
 import { nodesOf } from '../adapters/connectors/github/issues.ts';
 import { FAKE_VIEWER } from './fake-issue-host.ts';
 import type { PullMark } from '../issues/thread-read.ts';
-import { CLOSED_ISSUES_QUERY, ISSUE_FIELDS_QUERY, ISSUE_LINKS_QUERY, ISSUE_PAGE_SIZE, OPEN_ISSUES_QUERY, OPEN_PULLS_QUERY, PULL_PAGE_SIZE, PULL_REQUESTS_QUERY, RAW_FIELD } from '../adapters/connectors/github/queries.ts';
+import { BRANCH_PULLS_QUERY, HEAD_VARIABLES, CLOSED_ISSUES_QUERY, ISSUE_FIELDS_QUERY, ISSUE_LINKS_QUERY, ISSUE_PAGE_SIZE, OPEN_ISSUES_QUERY, OPEN_PULLS_QUERY, PULL_PAGE_SIZE, PULL_REQUESTS_QUERY, RAW_FIELD } from '../adapters/connectors/github/queries.ts';
 
 /** What a test sets on an issue; the rest takes a plain default. */
 export interface IssueSpec {
@@ -886,6 +886,9 @@ export class FakeGh implements GhRunner {
       return canned;
     }
     const query = fieldOf(request.args, 'query');
+    if (query === BRANCH_PULLS_QUERY) {
+      return this.branchPullsRead(repo, request.args);
+    }
     const pulled = query === PULL_REQUESTS_QUERY || query === OPEN_PULLS_QUERY;
     const pullFailure = pulled ? this.pullFailures.get(repo) : undefined;
     if (pullFailure !== undefined) {
@@ -920,6 +923,29 @@ export class FakeGh implements GhRunner {
     const pageInfo = { hasNextPage: offset + nodes.length < held.length, endCursor: nodes.length === 0 ? null : String(offset + nodes.length) };
     const connection = pulled ? 'pullRequests' : 'issues';
     return { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify({ data: { repository: { [connection]: { pageInfo, nodes } } } }), stderr: '' };
+  }
+
+  /**
+   * A read of the pull requests branches head (T6932), from the pull requests `repo` holds: each variable's connection
+   * lists those whose head is the branch it names, newest change first, as GitHub answers it; a failing pull request
+   * query fails it too, and a repository holding no pull requests answers as one GitHub does not show.
+   */
+  private branchPullsRead(repo: string, args: readonly string[]): GhResult {
+    const failure = this.pullFailures.get(repo);
+    if (failure !== undefined) {
+      return failure;
+    }
+    const pulls = this.pulls.get(repo);
+    if (pulls === undefined) {
+      return notVisible(repo);
+    }
+    const repository = Object.fromEntries(
+      HEAD_VARIABLES.map((head) => {
+        const headed = pulls.filter((pull) => pull['headRefName'] === fieldOf(args, head));
+        return [head, { totalCount: headed.length, nodes: headed.map((pull) => ({ state: pull['state'], isCrossRepository: pull['isCrossRepository'] })) }];
+      }),
+    );
+    return { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify({ data: { repository } }), stderr: '' };
   }
 
   /**
