@@ -5,9 +5,10 @@ import { redeployTargets } from '../../deploy/deploy.ts';
 import { registerTaskOf } from '../register-task.ts';
 import { deployRepo, type DeployRequest } from '../../deploy/run.ts';
 import { requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
-import { hostLockOf, logLineOf, nextResetFrom, teamAdmissionOf } from '../delivery-ports.ts';
+import { hostLockOf, logLineOf, nextResetFrom } from '../delivery-ports.ts';
+import { lineAdmissionOf } from '../line-admission.ts';
 import { callerOf, commandWordsOf, listOf } from '../inputs.ts';
-import { findTeam, openKit, reloadTeamConfig, requireConfig, rosterOf, sessionIdOf, teamZone } from '../kit.ts';
+import { findTeam, openKit, requireConfig, rosterOf, sessionIdOf, teamZone } from '../kit.ts';
 import { ownerProofReader, teamProofState } from '../owner-proof-act.ts';
 import { refuseUnderParentLock } from '../parent-lock.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
@@ -56,7 +57,7 @@ export async function deploy(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
   const { delivery, budget } = config;
   const places = deliveryPlaces(delivery, kit.paths);
   const say = logLineOf(runtime, zone);
-  const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config.open.headroom, teamAdmissionOf(config, () => reloadTeamConfig(runtime, kit)), zone);
+  const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config.open.headroom, lineAdmissionOf(runtime, kit, config), zone);
   await refuseUnderParentLock(runtime, lock, say, zone, 'teamrig deploy');
   const watching = await watchStarters(runtime, say);
   try {

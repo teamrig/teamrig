@@ -11,9 +11,10 @@ import { MergeLog } from "../../merge/merge-log.js";
 import { ReviewHolds } from "../../merge/review-holds.js";
 import { registerTaskOf } from "../register-task.js";
 import { UsageError } from "../args.js";
-import { hostLockOf, logLineOf, nextResetFrom, teamAdmissionOf } from "../delivery-ports.js";
+import { hostLockOf, logLineOf, nextResetFrom } from "../delivery-ports.js";
+import { lineAdmissionOf } from "../line-admission.js";
 import { callerOf } from "../inputs.js";
-import { openTeamKit, reloadTeamConfig, requireConfig, rosterOf, sessionIdOf, teamZone } from "../kit.js";
+import { openTeamKit, requireConfig, rosterOf, sessionIdOf, teamZone } from "../kit.js";
 import { ownerProofReader, teamProofState } from "../owner-proof-act.js";
 import { refuseUnderParentLock } from "../parent-lock.js";
 import { EXIT, RefusedError } from "../runtime.js";
@@ -50,7 +51,7 @@ export async function merge(args, runtime) {
     const places = deliveryPlaces(delivery, kit.paths);
     const say = logLineOf(runtime, zone);
     const tree = new LeadTree(config);
-    const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config.open.headroom, teamAdmissionOf(config, () => reloadTeamConfig(runtime, kit)), zone, teamRequestsOf(runtime.files, kit.paths, config.focus));
+    const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config.open.headroom, lineAdmissionOf(runtime, kit, config), zone, teamRequestsOf(runtime.files, kit.paths, config.focus));
     await refuseUnderParentLock(runtime, lock, say, zone, 'teamrig merge');
     const branch = runtime.mergeGit.checkoutOf(runtime.cwd)?.branch;
     if (detach) {

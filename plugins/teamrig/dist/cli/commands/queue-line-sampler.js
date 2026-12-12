@@ -1,8 +1,9 @@
 import { lineSampleOf } from "../../delivery/line-sample.js";
 import { LineSamples } from "../../delivery/line-samples.js";
 import { deliveryPlaces } from "../../delivery/places.js";
-import { hostLockOf, teamAdmissionOf } from "../delivery-ports.js";
-import { reloadTeamConfig, teamZone } from "../kit.js";
+import { hostLockOf } from "../delivery-ports.js";
+import { lineAdmissionOf } from "../line-admission.js";
+import { teamZone } from "../kit.js";
 /** A sampler that reads the lock's state, shares and line, in that order as `teamrig pipeline` does, and stores their sample. */
 export function lineSamplerOver(ports) {
     return async () => {
@@ -19,7 +20,7 @@ export function lineSamplerOver(ports) {
 export function teamLineSampler(runtime, kit, config) {
     const places = deliveryPlaces(config.delivery, kit.paths);
     const { queue } = config.delivery;
-    const admission = teamAdmissionOf(config, () => reloadTeamConfig(runtime, kit));
+    const admission = lineAdmissionOf(runtime, kit, config);
     return lineSamplerOver({
         lock: hostLockOf(runtime, places.hostLock, queue, config.open.headroom, admission, teamZone(config, runtime)),
         samples: new LineSamples(runtime.files, places.lineSamples, places.lineSamplesRolled),

@@ -11,9 +11,10 @@ import { MergeLog } from '../../merge/merge-log.ts';
 import { ReviewHolds } from '../../merge/review-holds.ts';
 import { registerTaskOf } from '../register-task.ts';
 import { UsageError, type ParsedArgs } from '../args.ts';
-import { hostLockOf, logLineOf, nextResetFrom, teamAdmissionOf } from '../delivery-ports.ts';
+import { hostLockOf, logLineOf, nextResetFrom } from '../delivery-ports.ts';
+import { lineAdmissionOf } from '../line-admission.ts';
 import { callerOf } from '../inputs.ts';
-import { openTeamKit, reloadTeamConfig, requireConfig, rosterOf, sessionIdOf, teamZone } from '../kit.ts';
+import { openTeamKit, requireConfig, rosterOf, sessionIdOf, teamZone } from '../kit.ts';
 import { ownerProofReader, teamProofState } from '../owner-proof-act.ts';
 import { refuseUnderParentLock } from '../parent-lock.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
@@ -51,7 +52,7 @@ export async function merge(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const places = deliveryPlaces(delivery, kit.paths);
   const say = logLineOf(runtime, zone);
   const tree = new LeadTree(config);
-  const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config.open.headroom, teamAdmissionOf(config, () => reloadTeamConfig(runtime, kit)), zone, teamRequestsOf(runtime.files, kit.paths, config.focus));
+  const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config.open.headroom, lineAdmissionOf(runtime, kit, config), zone, teamRequestsOf(runtime.files, kit.paths, config.focus));
   await refuseUnderParentLock(runtime, lock, say, zone, 'teamrig merge');
   const branch = runtime.mergeGit.checkoutOf(runtime.cwd)?.branch;
   if (detach) {

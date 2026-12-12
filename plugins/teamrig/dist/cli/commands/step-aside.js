@@ -2,8 +2,9 @@ import { busyText, holderText, waitText } from "../../delivery/host-lock.js";
 import { deliveryPlaces } from "../../delivery/places.js";
 import { ENV } from "../../core/home.js";
 import { UsageError } from "../args.js";
-import { hostLockOf, logLineOf, teamAdmissionOf } from "../delivery-ports.js";
-import { openTeamKit, reloadTeamConfig, requireConfig, teamZone } from "../kit.js";
+import { hostLockOf, logLineOf } from "../delivery-ports.js";
+import { lineAdmissionOf } from "../line-admission.js";
+import { openTeamKit, requireConfig, teamZone } from "../kit.js";
 import { EXIT } from "../runtime.js";
 const MINUTE_MS = 60_000;
 /** The id of the host share the queued step running this command holds (`$TEAMRIG_HOST_LOCK`); refused outside a queued step. */
@@ -19,7 +20,7 @@ async function openLock(runtime) {
     const config = requireConfig(kit, runtime, 'read');
     const zone = teamZone(config, runtime);
     const { delivery } = config;
-    const lock = hostLockOf(runtime, deliveryPlaces(delivery, kit.paths).hostLock, delivery.queue, config.open.headroom, teamAdmissionOf(config, () => reloadTeamConfig(runtime, kit)), zone);
+    const lock = hostLockOf(runtime, deliveryPlaces(delivery, kit.paths).hostLock, delivery.queue, config.open.headroom, lineAdmissionOf(runtime, kit, config), zone);
     return { lock, zone, waitMs: delivery.queue.waitMinutes * MINUTE_MS, pollMs: delivery.wait.pollSeconds * 1_000 };
 }
 /**

@@ -45,18 +45,18 @@ export function admissionRulesOf(queue, focus) {
     };
 }
 /**
- * The admission rules of the team's config as `reload` reads it at each look, starting from `config`'s, the one the
- * command launched on (T2942): a step waits in line for hours, and one that kept its launch's rules never saw a
- * raised `maxHeavyParallel`. A read that finds no config, or one that does not parse (mid-edit), keeps the last rules
- * read, so a bad edit never reorders the line.
+ * The admission rules of the config `reload` reads at each look, starting from `config`'s, the one the command
+ * launched on (T2942): a step waits in line for hours, and one that kept its launch's rules never saw a raised
+ * `maxHeavyParallel`. A read that gives no config (none found, or one that does not parse mid-edit) keeps the last
+ * rules read, so a bad edit never reorders the line.
  */
 export function teamAdmissionOf(config, reload) {
     let last = admissionRulesOf(config.delivery.queue, config.focus);
     return {
         async rules() {
-            const load = await reload();
-            if (load.status === 'loaded') {
-                last = admissionRulesOf(load.config.delivery.queue, load.config.focus);
+            const read = await reload();
+            if (read !== undefined) {
+                last = admissionRulesOf(read.delivery.queue, read.focus);
             }
             return last;
         },
