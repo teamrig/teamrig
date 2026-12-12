@@ -40,6 +40,7 @@ import { goalsSource } from './read-goals.ts';
 import { historySource } from './read-history.ts';
 import { decisionsSource } from './read-decisions.ts';
 import { repliesSource } from './read-replies.ts';
+import { usageSource } from './read-usage.ts';
 import { statsSource } from './read-stats.ts';
 import { stepsSource } from './read-steps.ts';
 import { rangeOf } from './stats.ts';
@@ -102,6 +103,7 @@ const SOURCES: Record<DocumentName, (scope: ReadScope) => DocumentSource> = {
   steps: stepsSource,
   replies: repliesSource(DOCUMENT_CONNECTORS),
   decisions: decisionsSource(DOCUMENT_CONNECTORS),
+  usage: usageSource,
 };
 
 /** The documents a run with no team is still answered: what a setup screen reads before there is a team to read. */
@@ -278,12 +280,12 @@ function taskOf(typed: string | undefined, documents: readonly DocumentName[]): 
 }
 
 /**
- * `--range`: the calendar days `stats` counts over, `7d` when the run gives none, as `teamrig stats` reads it. It is
- * refused on a run that does not ask for `stats`, as `--task` is without `history`.
+ * `--range`: the days `stats` and `usage` count over, `7d` when the run gives none, as `teamrig stats` reads it. It
+ * is refused on a run that asks for neither, as `--task` is without `history`.
  */
 function statsRangeOf(typed: string | undefined, documents: readonly DocumentName[]): StatsRange {
-  if (typed !== undefined && !documents.includes('stats')) {
-    throw new UsageError('--range names the days stats is counted over, and this run does not ask for stats');
+  if (typed !== undefined && !documents.includes('stats') && !documents.includes('usage')) {
+    throw new UsageError('--range names the days stats and usage are counted over, and this run asks for neither');
   }
   return rangeOf(typed);
 }
@@ -381,7 +383,8 @@ export async function sourcesOf(request: ReadRequest, runtime: CliRuntime): Prom
 /**
  * The documents `events --publish` writes for the whole team (T5655), so each tab reads one built copy instead of
  * spawning a `read` of its own. Each is the team-wide view: no owner, no conversation. `inbox` is one session's and
- * `meetings`, `goals`, `history`, `stats`, `replies` and `decisions` are read on demand, so none of them is published.
+ * `meetings`, `goals`, `history`, `stats`, `replies`, `decisions` and `usage` are read on demand, so none of them is
+ * published.
  */
 export const PUBLISHED_DOCUMENTS = ['tasks', 'sessions', 'config', 'plan', 'steps'] as const satisfies readonly DocumentName[];
 

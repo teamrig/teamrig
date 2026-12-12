@@ -107,7 +107,8 @@ event, a team import that carried the task to this machine and cleared what was 
 the published index's `at` for each document, when its file was built, since the publisher builds a document past its
 `validUntil` again with no revision moved; 1.17 added `tasks`' `decided.of` and `history`'s update `decidedOf`, the
 leader whose own decision wait a Decided answered, absent on the owner's; 1.18 added `tasks`' `card.securityVerdict`,
-the security reviewer's verdict, who gave it, when, and whether the card still asks what it read; 1.19: `replies`; 1.20: `decisions`); [the commands page](../commands.md) has its usage and the plugin's guide describes every field. What
+the security reviewer's verdict, who gave it, when, and whether the card still asks what it read; 1.19: `replies`; 1.20: `decisions`;
+1.21: `usage`); [the commands page](../commands.md) has its usage and the plugin's guide describes every field. What
 the design above left open is settled this way:
 
 - **One line a document.** Each document asked is one JSON object on one line of stdout, in the order asked, and
@@ -197,6 +198,12 @@ the design above left open is settled this way:
   same rows. Nothing new is written for it. `meetingEnded` lets a reader show "since the meeting" or the last day
   from one document. Only the asked team's register is read: a parent team's lead counts as a leader there, and a
   team below is read by its own run.
+- **`usage` (1.21).** Where a range's W went was only printed by `teamrig budget --usage`, one cut a run. `usage`
+  serves the same rows from the team's daily rollups, cut by session, project folder and task at once, so a view
+  switches cuts with no second read. W per percent of one account's week is served beside the rows on a range of up
+  to 7 days, `null` past that, and the reader prices with it. The clock moves the range at the UTC day's end, given
+  in `validUntil`; the revision covers the config, the rollup files of the range and the days before, and the
+  account's meter log.
 
 ## Act
 

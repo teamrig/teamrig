@@ -189,7 +189,7 @@ describe('teamrig events', () => {
     ['an inbox with no session to serve', ['events', '--json'], /inbox is one session's/],
     ['history named with no task', ['events', '--json', '--documents', 'history'], /history is one task's: name it with --task T<id>/],
     ['a --task with no history followed', ['events', '--json', '--documents', 'tasks', '--task', 'T1'], /--task names the task history is asked of, and this run does not ask for history/],
-    ['a --range with no stats followed', ['events', '--json', '--documents', 'tasks', '--range', '30d'], /--range names the days stats is counted over, and this run does not ask for stats/],
+    ['a --range with no stats followed', ['events', '--json', '--documents', 'tasks', '--range', '30d'], /--range names the days stats and usage are counted over, and this run asks for neither/],
   ] as const) {
     it(`takes ${what} as a usage error, with no frame`, async () => {
       const kit = new CliHarness();
