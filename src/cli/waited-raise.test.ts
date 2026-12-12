@@ -65,7 +65,7 @@ describe('a task another session waits on rises to p1 (T6896)', () => {
 
   it('leaves a set --ask task at the priority it takes from its waiter, with no raise line', async () => {
     const kit = await reviewAndMerge();
-    await ok(kit, ['set', 'T2', '--status', 'waiting', '--ask', 'alpha', '--text', 'review branch t2', '--session', 'bravo']);
+    await ok(kit, ['set', 'T2', '--status', 'waiting', '--ask', 'alpha', '--text', 'second look at the migration', '--session', 'bravo']);
     assert.equal(await priorityOf(kit, 'T3'), 'p1');
     assert.doesNotMatch(await inboxOf(kit, 'alpha'), /Raised to/);
   });
