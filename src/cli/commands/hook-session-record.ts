@@ -95,7 +95,7 @@ export async function recordSessionStart(
 /** The line that stops process `sessionPid` of the `hosts.own` host, a second one of session `id`, which runs in `live`, a process of `hosts.live`. */
 function duplicateText(id: string, sessionPid: number, live: LiveRun, hosts: { live: string; own: string }): string {
   return (
-    `STOP: session ${id} already runs in ${hosts.live} process ${live.claudePid}, so this ${hosts.own} (process ${sessionPid}) is a second one, ` +
+    `STOP: session ${id} already runs in ${hosts.live} process ${live.pid}, so this ${hosts.own} (process ${sessionPid}) is a second one, ` +
     `which would work beside it on the same tasks; ${KIT_NAME} kept the session's record on the first. Do no work here: tell the user to use that tab and close this one.`
   );
 }

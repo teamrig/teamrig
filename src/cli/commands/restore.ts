@@ -272,7 +272,7 @@ async function teamSessionRunOf(runtime: CliRuntime, teams: ReadonlyMap<string, 
   }
   const look = await liveRunOf(runtime, loaded.kit.paths, loaded.roster.ids, team.session, own);
   if (look.kind === 'running') {
-    return `${team.name} already runs in process ${look.run.claudePid}`;
+    return `${team.name} already runs in process ${look.run.pid}`;
   }
   return look.kind === 'unknown' ? `${team.name} may still run in process ${look.pid}: ${look.why}` : undefined;
 }
