@@ -200,6 +200,8 @@ const LIMIT_PATHS: { readonly [Name in keyof typeof CONFIG_LIMITS]: string } = {
   wakeBatchSeconds: 'wake.batchSeconds',
   wakeMinGapMinutes: 'wake.minGapMinutes',
   wakeMaxGapMinutes: 'wake.maxGapMinutes',
+  wakePileUpTasks: 'wake.pileUpTasks',
+  wakePileUpHours: 'wake.pileUpHours',
   maxFailureChars: 'tests.maxFailureChars',
   stepBackupDays: 'steps.backupDays',
   idleStopSeconds: 'tests.idleStopSeconds',

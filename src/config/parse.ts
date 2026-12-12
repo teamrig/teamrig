@@ -911,7 +911,9 @@ function parseWake(read: ConfigReader, raw: JsonRecord, quietHours: QuietHours |
   if (maxGapMinutes < minGapMinutes) {
     read.report('wake.maxGapMinutes', `is less than wake.minGapMinutes (${minGapMinutes}); read as ${minGapMinutes}`);
   }
-  const wake: WakeConfig = { enabled, priority, batchSeconds, minGapMinutes, maxGapMinutes: Math.max(maxGapMinutes, minGapMinutes) };
+  const pileUpTasks = read.integer(raw, 'pileUpTasks', 'wake', DEFAULT_WAKE.pileUpTasks, CONFIG_LIMITS.wakePileUpTasks);
+  const pileUpHours = read.integer(raw, 'pileUpHours', 'wake', DEFAULT_WAKE.pileUpHours, CONFIG_LIMITS.wakePileUpHours);
+  const wake: WakeConfig = { enabled, priority, batchSeconds, minGapMinutes, maxGapMinutes: Math.max(maxGapMinutes, minGapMinutes), pileUpTasks, pileUpHours };
   const dayStartUtc = read.optionalString(raw, 'dayStartUtc', 'wake', isUtcTime);
   if (dayStartUtc === undefined) {
     return wake;

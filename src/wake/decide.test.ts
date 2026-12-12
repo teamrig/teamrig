@@ -17,6 +17,7 @@ import {
   isWakeWorthy,
   NO_SETTLED_MOMENTS,
   openedWakeState,
+  pileUpOf,
   quietPriorityOf,
   taskListText,
   FULL_GAP_LOAD,
@@ -597,5 +598,52 @@ describe('wake text', () => {
     assert.match(prompt, /This wake costs at least about 27k W for the first call, warm cache; whole turns usually cost more\.$/);
     assert.equal(wakeToast(many, cost), 'teamrig woke this tab for T1, T2, T3, T4, T5 and 2 more (at least about 27k W for the first call, warm cache; whole turns usually cost more)');
     assert.equal(wakeToast(many.slice(0, 1), cost), 'teamrig woke this tab for T1 (at least about 27k W for the first call, warm cache; whole turns usually cost more)');
+  });
+});
+
+describe('decideWake pile-up below wake.priority (T6895)', () => {
+  const HOUR = 60 * MINUTE;
+  const PILE = { tasks: 3, waitMs: 2 * HOUR };
+  const since = (ms: number): string => new Date(NOW - ms).toISOString();
+  /** A p2 task handed to alpha `ageMs` ago, unseen since. */
+  const p2 = (id: string, ageMs = 30 * MINUTE, overrides: Partial<Task> = {}): Task =>
+    testTask({ id, priority: 2, assignedAt: since(ageMs), statusAt: since(ageMs), priorityAt: since(ageMs), ...overrides });
+  const pileInput = (tasks: ReadonlyMap<string, Task>, previous: WakeState, pileUp = PILE): WakeInput => input(tasks, previous, { batchMs: 0, pileUp });
+
+  it('wakes once for a pile of wake.pileUpTasks unseen p2 tasks, and not again for the same pile', () => {
+    const pile = tasksOf(p2('T1'), p2('T2'), p2('T3'));
+    const first = decideWake(pileInput(pile, QUIET));
+    assert.deepEqual(first.verdict.kind === 'wake' ? first.verdict.tasks.map((task) => task.id) : first.verdict, ['T1', 'T2', 'T3']);
+    const later = { ...pileInput(pile, first.state), now: NOW + HOUR };
+    assert.deepEqual(decideWake(later).verdict, { kind: 'none' });
+  });
+
+  it('does not wake for one task fewer, all of them young', () => {
+    assert.deepEqual(decideWake(pileInput(tasksOf(p2('T1'), p2('T2')), QUIET)).verdict, { kind: 'none' });
+  });
+
+  it('wakes for one task once it has waited wake.pileUpHours unseen, and not before', () => {
+    assert.deepEqual(decideWake(pileInput(tasksOf(p2('T1', 2 * HOUR - MINUTE)), QUIET)).verdict, { kind: 'none' });
+    const old = decideWake(pileInput(tasksOf(p2('T1', 2 * HOUR)), QUIET)).verdict;
+    assert.equal(old.kind, 'wake');
+  });
+
+  it('counts no task the session saw since it last changed, nor one it cannot start', () => {
+    const seen = p2('T1', 30 * MINUTE, { ownerSeenAt: since(MINUTE) });
+    const waiting = p2('T2', 30 * MINUTE, { status: 'waiting', waits: [ON_LEAD] });
+    assert.deepEqual(decideWake(pileInput(tasksOf(seen, waiting, p2('T3')), QUIET)).verdict, { kind: 'none' });
+  });
+
+  it('wakes for no pile while a rest holds the session (no pileUp), nor with both keys 0', () => {
+    const pile = tasksOf(p2('T1', 3 * HOUR), p2('T2'), p2('T3'));
+    assert.deepEqual(decideWake(input(pile, QUIET, { batchMs: 0 })).verdict, { kind: 'none' });
+    assert.equal(pileUpOf({ pileUpTasks: 0, pileUpHours: 0 }), undefined);
+    assert.deepEqual(pileUpOf({ pileUpTasks: 3, pileUpHours: 2 }), PILE);
+  });
+
+  it('waits out the gap after the last wake like any wake', () => {
+    const pile = tasksOf(p2('T1'), p2('T2'), p2('T3'));
+    const verdict = decideWake(pileInput(pile, { ...QUIET, lastWakeAt: NOW - MINUTE })).verdict;
+    assert.equal(verdict.kind, 'later');
   });
 });

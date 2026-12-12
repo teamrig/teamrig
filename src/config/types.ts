@@ -786,6 +786,17 @@ export interface WakeConfig {
   /** The gap once five tasks or more are due, stepped evenly from `minGapMinutes`; read as that when it is less. */
   readonly maxGapMinutes: number;
   /**
+   * How many tasks below `priority` the session can start and has not seen yet wake it all the same, once (T6895):
+   * a pile of p2 work never waits for the day start. 0: no count wakes it. Never while its budget holds it or in
+   * quiet hours.
+   */
+  readonly pileUpTasks: number;
+  /**
+   * How long, in hours, the oldest such task may wait unseen before it wakes the session, once, however few there
+   * are (T6895). 0: no age wakes it. Never while its budget holds it or in quiet hours.
+   */
+  readonly pileUpHours: number;
+  /**
    * The day's start (`HH:MM` UTC, outside the budget's quiet hours): from then each session with work it can start,
    * of any priority, that has had no turn since gets one wake that day, and a burst wakes its sessions the same way
    * once it starts. Unset: no day-start wake, and a burst wakes no one. The root lead's `teamrig schedule set` overrides
