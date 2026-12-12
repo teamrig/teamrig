@@ -19,7 +19,7 @@ const HOUR = 60 * MINUTE;
 const NOW = Date.parse('2030-01-08T10:00:00.000Z');
 const UTC = TimeZone.UTC;
 const AWAKE = { held: false, quiet: false };
-const { focus, register } = testConfig();
+const { priorities: focus, register } = testConfig();
 /** The WIP rule as a start judges it, no class past its share. */
 const OPEN_GATE: StartGate = { focus, ownerSource: register.ownerSource, spentClasses: new Set(), goals: undefined };
 /** After every change `testTask` makes, so a task carrying it is no news to its owner. */
