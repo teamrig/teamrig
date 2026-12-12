@@ -17,9 +17,9 @@ import { inboxDepsOf } from '../inbox-deps.ts';
  * `hook meeting-press` (T2776, design T2773 A): a press in the meeting agenda pane's header or on one of its cards, run
  * by the mod as the update band runs its presses, so the owner stops or trims the meeting with no dialog and no words
  * in the chat. End and Postpone run `meeting end` and `meeting postpone` in this process, as the lead, so they do and
- * print exactly what the lead's own command would; Next meeting moves one open card out of this meeting
- * (Meeting.moved), to be asked again at the next. Each press tells the lead by one inbox line, so its chat confirms it
- * in words.
+ * print exactly what the lead's own command would, with `--owner-left` since the owner pressed; Next meeting moves one
+ * open card out of this meeting (Meeting.moved), to be asked again at the next. Each press tells the lead by one inbox
+ * line, so its chat confirms it in words.
  */
 
 /** When a postponed meeting goes on: in an hour, at a Later today slot (its ISO instant), or at tomorrow's daily meeting. */
@@ -146,7 +146,9 @@ async function stopMeeting(deps: MeetingPressDeps, runtime: CliRuntime, open: Op
     readStdin: () => Promise.resolve(''),
     out: { stdout: (line) => lines.push(line), stderr: (line) => lines.push(line) },
   };
-  const code = await deps.run(['meeting', verb, '--session', id, ...(postponed?.argv ?? [])], asLead);
+  // The press is the owner's own act in the meeting, so the owner-left check (#921), which holds a turn teamrig started
+  // while the owner is still in it, does not apply: a wake that started the lead's last turn must not refuse it.
+  const code = await deps.run(['meeting', verb, '--owner-left', '--session', id, ...(postponed?.argv ?? [])], asLead);
   const said = lines.map((line) => line.trim()).filter((line) => line !== '');
   if (code !== EXIT.ok) {
     return refused(said.join(' ') || `meeting ${verb} exited ${code}`);

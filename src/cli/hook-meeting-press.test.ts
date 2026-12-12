@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { MS_PER_MINUTE } from '../core/time.ts';
+import { PromptMarks, promptMarksDir } from '../restore/prompt-marks.ts';
 import { TEST_OWNER_CARD_FLAGS } from '../testing/card.ts';
-import { APP, CliHarness, type CliResult } from '../testing/cli-harness.ts';
+import { APP, CliHarness, KIT, type CliResult } from '../testing/cli-harness.ts';
+import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { pressOf } from './commands/hook-meeting-press.ts';
 import { EXIT } from './runtime.ts';
 
@@ -34,6 +37,15 @@ async function press(kit: CliHarness, value: unknown, options: { tab?: string; s
   ok(result);
   assert.equal(result.stdout.length, 1);
   return JSON.parse(result.stdout[0] ?? '');
+}
+
+const WAKE = 'New work was handed to you while this tab was idle.';
+
+/** A prompt submitted in the lead's tab, as Claude Code's prompt hook reports it to `hook restore-track`. */
+async function promptIn(kit: CliHarness, text: string): Promise<void> {
+  const stdin = JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: LEAD_TAB, cwd: APP, prompt: text });
+  const env = { CLAUDE_PROJECT_DIR: APP, CLAUDE_CODE_ENTRYPOINT: 'cli', TEAMRIG_TEAM: 'app', TEAMRIG_SESSION: 'lead' };
+  ok(await kit.run(['hook', 'restore-track'], { stdin, env, sessionProcesses: new FakeSessionProcesses(7000) }));
 }
 
 async function leadInbox(kit: CliHarness): Promise<readonly string[]> {
@@ -91,6 +103,23 @@ describe('runCli: hook meeting-press', () => {
     const at = await press(slot, { kind: 'postpone', to: { kind: 'at', at: '2030-01-08T14:00:00.000Z' } });
     assert.ok(typeof at === 'object' && at !== null && 'summary' in at);
     assert.equal(at.summary, 'Postponed 10:25 · 1 decided · 1 carried · the rest at 14:00');
+  });
+
+  it("ends or postpones the meeting while a turn teamrig started holds the lead's tab: the press is the owner's own (#921)", async () => {
+    for (const value of [{ kind: 'end' }, { kind: 'postpone', to: { kind: 'tomorrow' } }]) {
+      const kit = await openMeeting();
+      await promptIn(kit, 'next card');
+      kit.clock.advance(MS_PER_MINUTE);
+      await new PromptMarks(kit.files, promptMarksDir(KIT)).mark({ tab: LEAD_TAB }, WAKE, kit.clock.now());
+      await promptIn(kit, WAKE);
+      const stdin = JSON.stringify({ session_id: LEAD_TAB, cwd: APP, startedAt: STARTED, press: value });
+      const result = await kit.run(['hook', 'meeting-press'], { stdin, env: { CLAUDE_CODE_SESSION_ID: LEAD_TAB } });
+      ok(result);
+      const done: unknown = JSON.parse(result.stdout[0] ?? '');
+      assert.ok(typeof done === 'object' && done !== null && 'kind' in done && done.kind === 'done', JSON.stringify(done));
+      const byHand = await kit.run(['meeting', 'end', '--session', 'lead']);
+      assert.equal(byHand.code, EXIT.refused, 'the meeting is over');
+    }
   });
 
   it('refuses a slot the panel no longer offers, and keeps the meeting open', async () => {
