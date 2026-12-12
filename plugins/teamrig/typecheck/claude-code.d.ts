@@ -50,9 +50,13 @@ declare module 'claude-code' {
   export type RenderNode = RenderElement | string
   /** What a component takes as `children`: nodes, numbers, dropped values, or lists of them. */
   export type RenderChildren = RenderNode | number | boolean | null | undefined | readonly RenderChildren[]
-  /** A row or column of the bands and the agenda pane; `round` boxes the card on the table. */
+  /**
+   * A row or column of the bands and the agenda pane; `round` boxes the card on the table; `wrap` carries a row's
+   * children to the next line when the pane is narrow (as the teamrig-pane plugin's agenda rows run in the engine).
+   */
   export type BoxProps = {
     readonly flexDirection?: 'row' | 'column'
+    readonly flexWrap?: 'wrap' | 'nowrap'
     readonly gap?: number
     readonly paddingX?: number
     readonly paddingY?: number
@@ -66,12 +70,16 @@ declare module 'claude-code' {
     readonly dimColor?: boolean
     readonly wrap?: 'wrap'
   }
-  /** A band's button by `key`: `label`, `plain` with no frame, `hotkey` the digit that presses it from an empty prompt box. */
+  /**
+   * A band's button by `key`: `label`, `plain` with no frame, `hotkey` the digit that presses it from an empty prompt
+   * box, `variant` `primary` for the one press a row leads with.
+   */
   export type ButtonProps = {
     readonly key: string
     readonly label: string
     readonly hotkey?: string
     readonly plain?: true
+    readonly variant?: 'primary' | 'secondary'
     readonly onPress: () => void
   }
   /** One of the surface's components: props plus `children`, to an element. */
