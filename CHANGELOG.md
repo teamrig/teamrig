@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.560.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.559.0...teamrig-v0.560.0) (2026-12-12)
+
+
+### Features
+
+* **plugin-api:** a host declares which modes a resumed session runs in (T6500) ([6e133c2](https://github.com/teamrig/teamrig/commit/6e133c2ef7c0c92cde56b54d9db3a53b88c50ba7))
+
+
+### Bug Fixes
+
+* **budget:** a guessed start past its latest reading is kept, so a reset in that read is seen ([#3328](https://github.com/teamrig/teamrig/issues/3328)) ([4f31099](https://github.com/teamrig/teamrig/commit/4f31099348cba0502a43f67c3ee951ab36d3694f))
+* **printable:** refusal checks pass a lone ZWNJ or ZWJ that joins letters or emoji (T6968) ([2966ce7](https://github.com/teamrig/teamrig/commit/2966ce77a10294b4648ef7ff1dfa7678aa424312))
+* **push-guard:** doubt words the shell's readings split only where the split command runs git (T6857) ([0dc5406](https://github.com/teamrig/teamrig/commit/0dc5406b41b0232b2f4379bf178fe2aeb434e3dc))
+* **restore:** a first event that is no start records no modes on a host whose resumes keep them (T6500) ([5bf403b](https://github.com/teamrig/teamrig/commit/5bf403b7e66d933d2ab879c940d7692f075fc881))
+* **restore:** a restore entry keeps the modes its host session began with (T6500) ([418fbc5](https://github.com/teamrig/teamrig/commit/418fbc52ef01b6e51def2518609aa3dca880c27f))
+* **restore:** a restore entry takes a resume's modes by the host's modesOnResume (T6500) ([b52f70c](https://github.com/teamrig/teamrig/commit/b52f70ce949430af0aaf59024ae49b6c432e6fc3))
+* **secret-guard:** a refused Grep glob says it overrides ripgrep's skips, and how to narrow it (T2799) ([1004703](https://github.com/teamrig/teamrig/commit/100470310d8202418242a67f91c11a626d68c559))
+* **sessions:** a resumed session's record keeps the modes its host session began with (T6500) ([1522b5f](https://github.com/teamrig/teamrig/commit/1522b5fd1cc7589fcf0845a9bfabc3c664f798ae))
+* **sessions:** a session record names a resumed tab's modes by the host's modesOnResume (T6500) ([1a3bc7a](https://github.com/teamrig/teamrig/commit/1a3bc7af8c8e66d1bf996f7f554f30dc87e717ee))
+
 ## [0.559.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.558.0...teamrig-v0.559.0) (2026-12-12)
 
 
