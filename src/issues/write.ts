@@ -104,7 +104,7 @@ export async function editPostedComment(host: HostAccess & Assignees & CommentEd
   if (posted.kind === 'missing') {
     return failed(`it holds no comment ${id} the access can see`);
   }
-  // Logins differ only in case on GitHub; a tracker whose ids are case-exact never gives two that fold together.
+  // Some trackers fold logins by case; a tracker whose ids are case-exact never gives two that fold together.
   if (posted.author.toLowerCase() !== viewer.login.toLowerCase()) {
     return { kind: 'refused', reason: `comment ${id} of ${shown} was written by ${posted.author}, not ${viewer.login} whose access writes: only a comment that access posted is edited` };
   }
