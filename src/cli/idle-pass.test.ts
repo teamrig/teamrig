@@ -5,7 +5,7 @@ import { Roster } from '../config/roster.ts';
 import { TimeZone } from '../core/zone.ts';
 import type { Task } from '../register/fold.ts';
 import { testTask } from '../testing/task.ts';
-import { byReopenOrder, passLineOf, passTotalOf, type PassStep, type ReopenWish } from './idle-pass.ts';
+import { byReopenOrder, heldStepOf, passLineOf, passTotalOf, type JudgedStep, type PassStep, type ReopenWish } from './idle-pass.ts';
 
 const ROSTER = new Roster({ sessions: ['lead', 'alpha', 'bravo'], names: { alpha: 'api' }, roles: { lead: 'lead' } }, 'app');
 const APP = resolve('/', 'work', 'app');
@@ -39,6 +39,35 @@ describe('byReopenOrder', () => {
     const asked = wish('lead', ASKED, undefined);
     const handedP0 = wish('bravo', HANDED, testTask({ id: 'T5', priority: 0 }));
     assert.deepEqual([asked, handedP0].sort(byReopenOrder).map((step) => step.id), ['bravo', 'lead']);
+  });
+});
+
+describe('heldStepOf', () => {
+  const CLAUSE = 'held by lead until 12:00 UTC: repo move';
+  const LABEL = 'api (session alpha)';
+
+  it('keeps a running session it would wake for work, saying the hold and the work (T6838)', () => {
+    const step = heldStepOf({ kind: 'wake', id: 'alpha', ids: ['T5', 'T7'], why: 'api has work' }, LABEL, CLAUSE);
+    assert.deepEqual(step, { kind: 'keep', id: 'alpha', why: `${LABEL}: ${CLAUSE}; not woken for T5, T7` });
+  });
+
+  it('leaves for later a reopen for work, right-now work too, and lets one for urgent lines go (T6838)', () => {
+    for (const reopening of [HANDED, NEEDED, DAY_START]) {
+      assert.deepEqual(heldStepOf(wish('alpha', reopening, P0), LABEL, CLAUSE), { kind: 'later', id: 'alpha', reopening, why: CLAUSE });
+    }
+    const asked = wish('alpha', ASKED, undefined);
+    assert.equal(heldStepOf(asked, LABEL, CLAUSE), asked);
+  });
+
+  it('changes no close, keep or closed step (T6838)', () => {
+    const steps: readonly JudgedStep[] = [
+      { kind: 'close', id: 'alpha', closable: CLOSABLE, project: APP },
+      { kind: 'keep', id: 'alpha', why: 'in a turn' },
+      { kind: 'closed', id: 'alpha' },
+    ];
+    for (const step of steps) {
+      assert.equal(heldStepOf(step, LABEL, CLAUSE), step);
+    }
   });
 });
 
