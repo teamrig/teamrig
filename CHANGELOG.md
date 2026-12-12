@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.557.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.557.0...teamrig-v0.557.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **queue:** every team on its tree root's host lock orders the line by the root's admission rules (T3046) ([36d415e](https://github.com/teamrig/teamrig/commit/36d415ef2be9ce1beaba144cc303a960d4b0d24e))
+
 ## [0.557.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.556.0...teamrig-v0.557.0) (2026-12-12)
 
 
