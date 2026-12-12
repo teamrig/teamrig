@@ -5,6 +5,7 @@ import { identityOf } from '../host.ts';
 import { sessionRef } from '../inputs.ts';
 import { openKit, rosterOf, sessionIdOf, teamFolders, type Kit } from '../kit.ts';
 import { RefusedError, type CliRuntime } from '../runtime.ts';
+import { loadTree } from '../tree.ts';
 import { envSession, markedSessionOf } from './hook-input.ts';
 
 /**
@@ -29,7 +30,8 @@ export async function tabSessionOf(args: ParsedArgs, runtime: CliRuntime, kit: K
  * Refuses a write that names, by `--session` or `$TEAMRIG_SESSION`, a session other than the one this Claude Code tab
  * is bound to (T3082), so a session's writes, its approvals and audits too, carry its own name. run.ts calls it for
  * every write before the command loads, so no command can miss it. It checks nothing outside a Claude Code tab (the
- * host tells no session id: the owner's own shell), in a tab bound to no session yet, or where no team is found or
+ * host tells no session id: the owner's own shell), in a tab bound to no session yet in any team of the kit home (a tab
+ * bound in another team writes in this one as none of its sessions, T3127), or where no team is found or
  * its config does not load: a command that needs the team refuses those itself. It rests on the tab's binding.
  */
 export async function refuseAnotherTabSession(args: ParsedArgs, runtime: CliRuntime): Promise<void> {
@@ -47,13 +49,42 @@ export async function refuseAnotherTabSession(args: ParsedArgs, runtime: CliRunt
     return;
   }
   const roster = await rosterOf(runtime, kit, kit.load.config);
-  const bound = await markedSessionOf(runtime, kit, roster, hostSession);
-  if (bound === undefined) {
-    return;
-  }
   const lookup = roster.lookup(sessionRef('--session', named));
   const session = lookup.ok ? lookup.id : named;
-  if (session !== bound) {
-    throw new RefusedError(`this tab is ${bound}'s: a session runs teamrig's writes only as itself, not as ${session}`);
+  const bound = await markedSessionOf(runtime, kit, roster, hostSession);
+  if (bound !== undefined) {
+    if (session !== bound) {
+      throw new RefusedError(`this tab is ${bound}'s: a session runs teamrig's writes only as itself, not as ${session}`);
+    }
+    return;
   }
+  const elsewhere = await bindingElsewhere(runtime, found.team, hostSession);
+  if (elsewhere !== undefined) {
+    throw new RefusedError(
+      `this tab is ${elsewhere.team}'s ${elsewhere.session}: a session runs teamrig's writes only as itself, in its own team, not as ${found.team}'s ${session}`,
+    );
+  }
+}
+
+/** A tab's binding in one team of the kit home: the team, and its session's id there. */
+interface TabBinding {
+  readonly team: string;
+  readonly session: string;
+}
+
+/**
+ * The tab's binding in a team of the kit home other than `resolved` (T3127): `$TEAMRIG_TEAM` or a project's pointer
+ * picks a command's team, and each team keeps its own tab marks, so a tab bound in one team looked unbound in another
+ * and wrote there as any of its sessions. Read in team name order; a team whose config does not load is left out, as
+ * its marks name no session of a roster.
+ */
+async function bindingElsewhere(runtime: CliRuntime, resolved: string, hostSession: string): Promise<TabBinding | undefined> {
+  const { teams } = await loadTree(runtime);
+  for (const [team, { kit, roster }] of teams) {
+    const session = team === resolved ? undefined : await markedSessionOf(runtime, kit, roster, hostSession);
+    if (session !== undefined) {
+      return { team, session };
+    }
+  }
+  return undefined;
 }
