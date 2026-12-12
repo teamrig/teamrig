@@ -8,7 +8,7 @@ import type { MeetingPanel } from '../../meeting/panel.ts';
 import { withMoved } from '../../meeting/state.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { teamZone } from '../kit.ts';
-import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { EXIT, type CliRuntime, type ExitCode, type ProcessExit } from '../runtime.ts';
 import { openMeetingOf, panelOfOpen, slotsOfOpen, type OpenMeeting } from './hook-meeting-panel.ts';
 import { readModRequest } from './hook-input.ts';
 import { inboxDepsOf } from '../inbox-deps.ts';
@@ -37,7 +37,7 @@ export type MeetingPressAnswer =
 
 /** What `hook meeting-press` takes from the CLI: its runner, given so this module never imports run.ts back. */
 export interface MeetingPressDeps {
-  readonly run: (argv: readonly string[], runtime: CliRuntime) => Promise<ExitCode>;
+  readonly run: (argv: readonly string[], runtime: CliRuntime) => Promise<ProcessExit>;
 }
 
 function choiceOf(value: unknown): PostponeChoice | undefined {
