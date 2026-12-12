@@ -460,6 +460,13 @@
           "maxItems": 128,
           "items": { "type": "string", "maxLength": 200 },
           "default": ["tools/**", ".github/**", "**/.githooks/**", "**/*guard*/**", "*guard*", "**/hooks/**", "*hook*", "**/merge/**", "*merge*", "**/permissions/**", "*permission*", "**/github/**", "*github*", "**/issues/**", "issue*", "package.json", "**/config/**", "*config*", "*secret*", "*approval*", "AGENTS.md", "**/skills/**"]
+        },
+        "trustedScripts": {
+          "description": "Script files an interpreter (python, node, perl, ruby, php...) runs that the push guard trusts: it reads no push in their text, so a team's own tool or test run is never refused for its text. A glob with no slash names a file at any depth, one with a slash is read from the session's folder or is absolute; case is ignored. Empty: every script file an interpreter runs is read.",
+          "type": "array",
+          "maxItems": 64,
+          "items": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "default": []
         }
       }
     },
@@ -837,7 +844,7 @@
                 "default": ".claude/worktrees"
               },
               "shipTool": {
-                "description": "The ship tool a service role may run through teamrig queue with no permission check, a run without --merge as --kind test and a merge as --kind ship or merge: its script, in a checkout of this repository kept clean at main's current code, checked at every allow, as a queued step that runs it is queued and again when it starts; at the start, a checkout moved on along main's history runs too when no file the tool runs (its relative imports, followed, the files it opens beside itself, and the files its <tool>.roots.json beside it names, such as a CLI it spawns, with no import() followed in the modules it names as staticOnly, such as a CLI's command table whose other commands the tool never runs) changed. A relative path is in the main checkout. Unset: no role runs a ship.",
+                "description": "The ship tool a service role may run through teamrig queue with no permission check, a run without --merge as --kind test and a merge as --kind ship or merge: its script, in a checkout of this repository kept clean at main's current code, checked at every allow, as a queued step that runs it is queued and again when it starts; at the start, a checkout moved on along main's history runs too when no file the tool runs (its relative imports, followed, the files it opens beside itself, and the files its <tool>.roots.json beside it names, such as a CLI it spawns, with no import() followed in the modules it names as staticOnly, such as a CLI's command table whose other commands the tool never runs) changed. The push guard does not read its text, since it pushes by design: a line that runs this file, at this path, is never refused for it. A relative path is in the main checkout. Unset: no role runs a ship.",
                 "type": "string",
                 "minLength": 1
               },
