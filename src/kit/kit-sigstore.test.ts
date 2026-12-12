@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
-import { derUtf8String, exactly, releasePolicy, verifyListBundle, type SignerPolicy } from './kit-sigstore.ts';
+import { checkStatement, derUtf8String, exactly, IN_TOTO_PAYLOAD_TYPE, KIT_PROVENANCE_PREDICATE, releasePolicy, verifyListBundle, type SignerPolicy } from './kit-sigstore.ts';
 import { SIGSTORE_TRUSTED_ROOT } from './sigstore-trusted-root.ts';
 
 // A real attestation: the bundle the attestations API served for teamrig 0.550.0's integrity list, signed by the
@@ -93,6 +93,44 @@ describe('releasePolicy', () => {
         { oid: { id: [1, 3, 6, 1, 4, 1, 57264, 1, 14] }, value: utf8('refs/heads/main') },
       ],
     });
+  });
+});
+
+describe('checkStatement', () => {
+  const envelope = (statement: unknown, payloadType = IN_TOTO_PAYLOAD_TYPE) => ({ payloadType, payload: Buffer.from(typeof statement === 'string' ? statement : JSON.stringify(statement)) });
+  const subject = (name: string, sha256: string) => ({ name, digest: { sha256 } });
+  const statement = (subjects: unknown) => ({ predicateType: KIT_PROVENANCE_PREDICATE, subject: subjects });
+
+  it('verifies a provenance statement of the list alone, skipping a subject entry that is no record', () => {
+    assert.deepEqual(checkStatement(envelope(statement([7, subject(LIST.name, LIST.sha256)])), LIST), { kind: 'verified', sha256: LIST.sha256 });
+  });
+
+  it('fails a bare message, another payload type, a payload that is no JSON, another predicate or no subject list', () => {
+    const cases: [ReturnType<typeof envelope> | undefined, RegExp][] = [
+      [undefined, /signs a message/u],
+      [envelope(statement([subject(LIST.name, LIST.sha256)]), 'text/plain'), /payload is text\/plain/u],
+      [envelope('{not json'), /no .* provenance/u],
+      [envelope({ predicateType: 'other', subject: [subject(LIST.name, LIST.sha256)] }), /no .* provenance/u],
+      [envelope({ predicateType: KIT_PROVENANCE_PREDICATE, subject: 'one' }), /no .* provenance/u],
+    ];
+    for (const [given, why] of cases) {
+      const check = checkStatement(given, LIST);
+      assert.equal(check.kind, 'failed');
+      assert.match(check.kind === 'failed' ? check.why : '', why);
+    }
+  });
+
+  it('fails a statement of no subject, of two, or of another name or digest', () => {
+    const cases: [unknown[], RegExp][] = [
+      [[], /0 subjects/u],
+      [[subject(LIST.name, LIST.sha256), subject('other', LIST.sha256)], /2 subjects/u],
+      [[subject('other', LIST.sha256)], /attests no subject/u],
+      [[subject(LIST.name, 'f'.repeat(64))], /attests no subject/u],
+    ];
+    for (const [subjects, why] of cases) {
+      const check = checkStatement(envelope(statement(subjects)), LIST);
+      assert.match(check.kind === 'failed' ? check.why : 'verified', why);
+    }
   });
 });
 
