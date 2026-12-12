@@ -97,6 +97,7 @@ const refreshModCommands = () => import('./commands/hook-refresh-mod.ts');
 const teamCommands = () => import('./commands/team.ts');
 const sessionsCommands = () => import('./commands/sessions.ts');
 const closeCommands = () => import('./commands/close.ts');
+const holdCommands = () => import('./commands/hold.ts');
 const commitsCommands = () => import('./commands/commits.ts');
 const changesCommands = () => import('./commands/changes.ts');
 const secretsCommands = () => import('./commands/secrets.ts');
@@ -325,6 +326,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   // The local service the app reads, which runs until it is ended: like `events`, no `read` a slash command could wait on.
   serve: { effect: 'internal', flags: ['port'], switches: ['open'], load: async () => (await serveCommand()).serve },
   sessions: { effect: 'read', flags: ['project'], switches: ['pass'], load: async () => (await sessionsCommands()).sessions },
+  hold: { effect: 'write', flags: ['session', 'until', 'reason'], switches: ['end'], load: async () => (await holdCommands()).hold },
   close: { effect: 'write', flags: ['session', 'project'], switches: ['yes'], load: async () => (await closeCommands()).close },
   'cleanup launchers': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await cleanupCommands()).cleanupLaunchers },
   rename: { effect: 'write', flags: ['session'], load: async () => (await teamCommands()).rename },
@@ -1121,6 +1123,10 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       hold), closed or never recorded; then the host's free memory and commit charge. --pass: what an
       idle pass would close and reopen (one reopen a pass, with room on the host) and why it keeps or
       leaves each other session; it changes nothing
+  hold [<leader>] --until <HH:MM|date> --reason "<why>" | hold [<leader>] --end --reason "<why>"
+      (the leader or a leader above it) holds the leader's group, the lead's by default (the whole team
+      but the lead): the idle pass neither wakes nor reopens its sessions for work until --until, an
+      urgent line still reopening one; a newer hold of the same group replaces it; --end ends it now
   close <id|name> [--project <dir>] [--yes]   (the lead) ends an idle session's AI CLI and its tab
       to free the host, logged, so teamrig open resumes it; it refuses the lead, the delivery owner,
       a session with an urgent line waiting to wake it or work it can start (until a wake by the
