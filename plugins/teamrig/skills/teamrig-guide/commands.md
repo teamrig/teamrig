@@ -3919,6 +3919,35 @@ AWAY shop-site (session web): not running, and teamrig did not close it
 PASS 3 session(s): 0 to close, 0 to wake, 1 to reopen, 0 to reopen later, 1 kept open, 0 closed, 1 away; nothing changed
 ```
 
+### teamrig hold
+
+Holds a leader's group, every session under it at any depth, the lead's by default (the whole team but the lead), so
+[the idle pass](hooks.md#the-idle-pass) neither wakes nor reopens those sessions for work until the end it names: a
+freeze, such as a repository move, that holds whatever the budget settings. A session it would have woken stays
+`KEEP`, one it would have reopened `LATER`, each saying the hold; an [urgent line](hooks.md#urgent-lines) still
+reopens a held session. A hold always has an end, so a forgotten one never keeps a team asleep; a newer hold of the
+same group replaces the older one. Given by the leader itself or a leader above it, and logged in `state/holds.jsonl`.
+It refuses a hold with no end or an end that has passed, and a session that leads no one.
+
+Flags:
+
+- `--until <HH:MM|date>`: when the hold ends, on the team's clock.
+- `--end`: ends the group's hold now; it takes no `--until`.
+- `--reason "<why>"`: why, shown on each held session's line.
+
+Example:
+
+```sh
+teamrig hold --until 22:00 --reason "repo move"
+teamrig hold --end --reason "moved"
+```
+
+Output:
+
+```text
+HELD shop-lead's group until 22:00 IST: the idle pass neither wakes nor reopens its sessions for work, an urgent line still reopens one, and `teamrig hold shop-lead --end` ends it sooner.
+```
+
 ### teamrig close
 
 Ends an idle session's AI CLI and its tab to free the host, and logs it in `state/session-log.jsonl`, so
