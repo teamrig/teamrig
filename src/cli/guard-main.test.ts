@@ -4,7 +4,9 @@ import { spawn } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { runGuard, type GuardHost } from './guard-runner.ts';
+import { threadGuardLoad } from './guard-thread.ts';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const GUARD_MAIN = join(HERE, 'guard-main.ts');
@@ -16,8 +18,9 @@ const HANG_LIMIT_MS = 500;
  * The limit a copy runs with when its spec waits for an answer, a crash or an exit: just under the kill time, since
  * such a copy ends at its outcome and the longer limit costs no time. The limit counts the guard thread's load too,
  * which took past 0.5 s on a loaded host (T2433) and past 5 s on one running many queued gates, where a copy ending
- * with exit 1 took 16.6 s (#1505). The real CLI's specs run at it too: loading the whole CLI took 26.7 s beside a
- * ship's suite, and 12.9 to 16.9 s in queued gates, past the 12 s production limit (T2867).
+ * with exit 1 took 16.6 s (#1505). The real CLI's specs run in-process with no limit instead: loading the whole CLI
+ * took 26.7 s beside a ship's suite, 12.9 to 16.9 s in queued gates (T2867) and 46.4 s beside parallel push gates
+ * (T6874).
  */
 const ANSWER_LIMIT_MS = 45_000;
 /**
@@ -195,9 +198,58 @@ describe('guard-main, on broken copies of the CLI', () => {
   });
 });
 
+/** The keys `inTempHome` points at its temp team; a guard thread reads them from this process's environment. */
+const TEAM_KEYS = ['TEAMRIG_HOME', 'TEAMRIG_TEAM'] as const;
+
+function setEnv(key: string, value: string | undefined): void {
+  if (value === undefined) {
+    delete process.env[key];
+  } else {
+    process.env[key] = value;
+  }
+}
+
+/**
+ * Runs `args` through runGuard in this process, as guard-main.ts wires it but on a host whose limit never fires and
+ * whose writes and exit are kept, with `env`'s team keys set while the guard thread starts and runs.
+ */
+async function inProcess(args: readonly string[], input: string, env: NodeJS.ProcessEnv): Promise<Ended> {
+  const started = Date.now();
+  const saved = TEAM_KEYS.map((key) => [key, process.env[key]] as const);
+  let stdout = '';
+  let stderr = '';
+  let status: number | null = null;
+  const host: GuardHost = {
+    onFatal: () => undefined,
+    startLimit: () => ({ release: () => undefined }),
+    write: (text) => {
+      stdout += text;
+    },
+    writeError: (text) => {
+      stderr += text;
+    },
+    exit: (code) => {
+      status = code;
+    },
+    setExitCode: (code) => {
+      status = code;
+    },
+    readStdin: () => Promise.resolve(input),
+  };
+  for (const key of TEAM_KEYS) {
+    setEnv(key, env[key]);
+  }
+  try {
+    await runGuard(args, join(HERE, 'main.ts'), threadGuardLoad(new URL('./guard-worker.ts', import.meta.url)), host);
+  } finally {
+    for (const [key, value] of saved) {
+      setEnv(key, value);
+    }
+  }
+  return { status, stdout, stderr, ms: Date.now() - started };
+}
+
 describe('guard-main, on the real CLI', () => {
-  /** The stand-in that hands the copy's thread the real CLI, so the entry runs it as it runs the build's. */
-  const REAL_NODE_MAIN = `export { runWithNode } from ${JSON.stringify(pathToFileURL(join(HERE, 'node-main.ts')).href)};\n`;
 
   /**
    * Runs `start` in a fixed team in an empty kit home, which keeps the run off any team pointer above the temp folder
@@ -217,11 +269,13 @@ describe('guard-main, on the real CLI', () => {
   }
 
   /**
-   * Runs the real CLI through a copy of the entry at ANSWER_LIMIT_MS, so a loaded host's slow load is no failure; the
-   * 12 s limit itself is proven by the copies that hang or spin.
+   * Runs the real CLI as the entry does, the runner loading it on guard-worker.ts's thread, but in this process with a
+   * limit that never fires: a copy at any limit failed on a host loaded by parallel push gates, where the answer took
+   * 46.4 s (T6874). The 12 s limit itself is proven by the copies that hang or spin, and the entry as a process by the
+   * spec run from its own path.
    */
   function realCli(args: readonly string[], input: string, config?: object): Promise<Ended> {
-    return inTempHome((env) => throughCopy(REAL_NODE_MAIN, ANSWER_LIMIT_MS, { args, input, env }), config);
+    return inTempHome((env) => inProcess(args, input, env), config);
   }
 
   /** Runs guard-main.ts from its own path at the real limit, so the coverage gate sees the file and its host's writes. */
