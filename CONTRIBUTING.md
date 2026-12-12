@@ -33,8 +33,10 @@ by `node tools/ci/terminal-words-cli.ts` against `tools/ci/terminal-words.json` 
 copy, so a count is raised only by a baseline change of its own. The words for teamrig's parts (port, adapter,
 connector, plugin) keep the one meaning [the glossary](docs/glossary.md) gives each: `node tools/ci/term-words-cli.ts`
 fails on any phrase that gives a word another part's meaning, such as an outside service named as an adapter, with no
-baseline. The sections below
-give the test and sign-off rules.
+baseline. No text file of the repo may hold a raw invisible format character (Unicode Cf, Zl or Zp: a zero-width,
+direction or line-separator mark), which hides from every reader and diff: `node tools/ci/invisible-chars-cli.ts`
+names each one with its line and column, and a string, template or regex literal spells it as its escape instead. The
+sections below give the test and sign-off rules.
 
 ## How we work
 Every contributor, and every Claude Code session opened in this repo, works the same way. [CLAUDE.md](CLAUDE.md) holds
