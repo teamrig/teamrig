@@ -71,6 +71,18 @@ describe('antigravityPermissions', () => {
     }
     assert.deepEqual(antigravityPermissions.prefixAllowRules('teamrig list'), []);
   });
+
+  it('denies every default ssh private key name in the home folder, ecdsa and dsa too (T6452)', () => {
+    for (const platform of ['linux', 'darwin', 'win32'] as const) {
+      const home = platform === 'win32' ? 'C:\\people\\sam' : '/people/sam';
+      const sep = platform === 'win32' ? '\\' : '/';
+      const lines = antigravityPermissions.denyLines(platform, home);
+      for (const key of ['id_rsa', 'id_ecdsa', 'id_ed25519', 'id_dsa']) {
+        const line = `read_file(${home}${sep}.ssh${sep}${key})`;
+        assert.equal(lines.includes(line), true, `${platform} denyLines lack ${line}`);
+      }
+    }
+  });
 });
 
 const permissionsWorld: PermissionsWorld = {
