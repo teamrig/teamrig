@@ -122,8 +122,9 @@ two edit one skill at once, Claude Code refuses the later edit: the file changed
 edit anchors on is gone. The refusal is right; the lesson is lost only when the session then ends as if it landed.
 
 So at the end of each turn, and when a helper is about to hand back, teamrig reads the turn (or the helper's whole
-run). When an `Edit`, `MultiEdit` or `Write` of a file under `.claude/skills/<name>/` was refused and not redone, it
-sends the session back once:
+run). When an edit of a file in a skill folder was refused and not redone, it sends the session back once. The host
+says which calls edit which files (Claude Code's `Edit`, `MultiEdit` and `Write`; a patch of several files names each)
+and which folder is a skill's (Claude Code's `.claude/skills/<name>/`, its own one moved by `CLAUDE_CONFIG_DIR` too):
 
 ```text
 teamrig: a skill edit was refused and never redone, so the file lacks it: web-deploy (/home/you/.claude/skills/web-deploy/SKILL.md: String to replace not found in file.). Another session may have changed the file since you read it: read it again and redo the change on its current text, or say why you dropped it.

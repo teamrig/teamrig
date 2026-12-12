@@ -1,10 +1,10 @@
-import { transcriptLineOf, type ToolUse } from '../budget/line.ts';
-import type { TranscriptReader } from '../ports/host/index.ts';
+import { transcriptLineOf } from '../budget/line.ts';
+import type { ToolCallShape, TranscriptReader } from '../ports/host/index.ts';
 
 /**
- * A skill edit Claude Code refused and the turn never redid. Skills are plain files that every session
+ * A skill edit the host refused and the turn never redid. Skills are plain files that every session
  * of a team edits (a trap it hit, a date it verified), outside any branch or review, so when two edit one
- * at once Claude Code refuses the later edit (the file changed since it was read, or its anchor text is
+ * at once the host refuses the later edit (the file changed since it was read, or its anchor text is
  * gone). That refusal is correct; the loss comes after it, when the agent ends its turn as if the edit
  * landed. These read the turn from its transcript, so the turn's end can send the agent back.
  */
@@ -20,19 +20,24 @@ export interface DroppedEdit {
 /** Whose calls a transcript's turn counts: the session's main thread, or a helper's (its own file is all sidechain). */
 export type TranscriptThread = 'main' | 'helper';
 
-/** The tools that change a file in place. A shell edit is left out: a failed shell call is seldom a lost edit. */
-const EDIT_TOOLS: ReadonlySet<string> = new Set(['Edit', 'MultiEdit', 'Write']);
+/**
+ * What reads a turn's skill edits, all from the host: its transcript reader, the shape that names the files a call
+ * edits (a shell edit is left out: a failed shell call is seldom a lost edit) and the skill a file is in.
+ */
+export interface SkillEditReading {
+  readonly reader: TranscriptReader;
+  readonly toolCall: ToolCallShape;
+  readonly skillOf: (path: string) => string | undefined;
+}
 
-/** A file in a skill folder Claude Code loads: `.claude/skills/<name>/`, the user's or a project's. */
-const SKILL_FILE = /(?:^|\/)\.claude\/skills\/([^/]+)\/[^/]/;
+/** A skill file a call edits. */
+interface SkillFileEdit {
+  readonly skill: string;
+  readonly path: string;
+}
 
 /** The longest refusal kept, in characters: its first line says why. */
 const ERROR_CHARS = 160;
-
-/** The skill a path is in, from forward or back slashes; undefined outside a skill folder. */
-export function skillOf(path: string): string | undefined {
-  return SKILL_FILE.exec(path.replaceAll('\\', '/'))?.[1];
-}
 
 /** One key per file however the tool spelled its path: slashes and letter case vary on Windows. */
 function fileKey(path: string): string {
@@ -44,41 +49,48 @@ function errorLine(text: string): string {
   return line.length > ERROR_CHARS ? `${line.slice(0, ERROR_CHARS - 3)}...` : line;
 }
 
+/** The skill files among those a call edits, in the call's order. */
+function skillFilesOf(edits: readonly string[], skillOf: SkillEditReading['skillOf']): SkillFileEdit[] {
+  return edits.flatMap((path) => {
+    const skill = skillOf(path);
+    return skill === undefined ? [] : [{ skill, path }];
+  });
+}
+
 /**
  * The skill edits the current turn had refused and never redid, from transcript text (`cut`: a tail that
  * may start mid-line, so its first line is skipped). A later edit of the same file that went through
- * counts as redone; a prompt starts a new turn, but a compaction's summary does not: the turn goes on, with
- * the refusal now out of the agent's context. A tail without any error result is not parsed at all.
+ * counts as redone; a refused call that edits several skill files (a patch) drops each. A prompt starts a new
+ * turn, but a compaction's summary does not: the turn goes on, with the refusal now out of the agent's context.
+ * A tail without any error result is not parsed at all.
  */
-export function droppedEditsOf(reader: TranscriptReader, text: string, cut: boolean, thread: TranscriptThread): DroppedEdit[] {
+export function droppedEditsOf(host: SkillEditReading, text: string, cut: boolean, thread: TranscriptThread): DroppedEdit[] {
   if (!text.includes('"is_error":true')) {
     return [];
   }
-  const edits = new Map<string, ToolUse>();
+  const edits = new Map<string, readonly SkillFileEdit[]>();
   const dropped = new Map<string, DroppedEdit>();
   const lines = text.split('\n');
   for (const raw of cut ? lines.slice(1) : lines) {
-    const line = transcriptLineOf(reader, raw);
+    const line = transcriptLineOf(host.reader, raw, host.toolCall);
     if (line?.kind === 'prompt' && line.trigger !== 'continuation') {
       edits.clear();
       dropped.clear();
     } else if (line?.kind === 'call' && line.mainThread === (thread === 'main')) {
       for (const tool of line.tools) {
-        if (EDIT_TOOLS.has(tool.name) && tool.path !== undefined && skillOf(tool.path) !== undefined) {
-          edits.set(tool.id, tool);
+        const files = skillFilesOf(tool.edits ?? [], host.skillOf);
+        if (files.length > 0) {
+          edits.set(tool.id, files);
         }
       }
     } else if (line?.kind === 'results') {
       for (const result of line.results) {
-        const path = edits.get(result.id)?.path;
-        const skill = path === undefined ? undefined : skillOf(path);
-        if (path === undefined || skill === undefined) {
-          continue;
-        }
-        if (result.isError) {
-          dropped.set(fileKey(path), { skill, path, error: errorLine(result.text) });
-        } else {
-          dropped.delete(fileKey(path));
+        for (const { skill, path } of edits.get(result.id) ?? []) {
+          if (result.isError) {
+            dropped.set(fileKey(path), { skill, path, error: errorLine(result.text) });
+          } else {
+            dropped.delete(fileKey(path));
+          }
         }
       }
     }

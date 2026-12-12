@@ -1,10 +1,10 @@
 import { KIT_NAME } from '../../core/home.ts';
-import { droppedEditReason, droppedEditsOf, type TranscriptThread } from '../../hooks/dropped-edit.ts';
+import { droppedEditReason, droppedEditsOf, type SkillEditReading, type TranscriptThread } from '../../hooks/dropped-edit.ts';
 import { blockReply } from '../../hooks/stop.ts';
 import { TRANSCRIPT_TAIL_BYTES } from '../../names/title.ts';
 import type { HookEvent } from '../../ports/host/index.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
-import { transcriptsOf } from '../host.ts';
+import { skillOfIfTold, toolCallIfShaped, transcriptsIfKept } from '../host.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { readHookInput, sessionTeam } from './hook-input.ts';
 import { writeReply } from '../hook-reply.ts';
@@ -25,10 +25,25 @@ export async function droppedEditReasonOf(runtime: CliRuntime, event: HookEvent,
   if (event.stopActive || transcript === undefined) {
     return undefined;
   }
+  const host = skillEditReadingOf(runtime);
+  if (host === undefined) {
+    return undefined;
+  }
   const bytes = thread === 'main' ? TRANSCRIPT_TAIL_BYTES : HELPER_TRANSCRIPT_BYTES;
   const text = await runtime.files.readTail(transcript, bytes);
-  const dropped = text === undefined ? [] : droppedEditsOf(transcriptsOf(runtime), text, Buffer.byteLength(text, 'utf8') >= bytes, thread);
+  const dropped = text === undefined ? [] : droppedEditsOf(host, text, Buffer.byteLength(text, 'utf8') >= bytes, thread);
   return dropped.length === 0 ? undefined : droppedEditReason(dropped, KIT_NAME);
+}
+
+/**
+ * What reads a turn's skill edits on the run's host; undefined on one that keeps no readable transcript, shapes no
+ * tool call or tells no skill folder, where no edit can be told dropped.
+ */
+function skillEditReadingOf(runtime: CliRuntime): SkillEditReading | undefined {
+  const reader = transcriptsIfKept(runtime);
+  const toolCall = toolCallIfShaped(runtime);
+  const skillOf = skillOfIfTold(runtime);
+  return reader === undefined || toolCall === undefined || skillOf === undefined ? undefined : { reader, toolCall, skillOf };
 }
 
 /** The SubagentStop's reason for this event; none outside a team. */

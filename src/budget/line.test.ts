@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { blockStartLines } from '../hooks/live-tasks.ts';
 import { FolderNames } from '../testing/folder-names.ts';
 import { loadRecording } from '../testing/recorded.ts';
-import { shippedTranscripts } from '../testing/shipped-transcripts.ts';
+import { shippedToolCall, shippedTranscripts } from '../testing/shipped-transcripts.ts';
 import { compactLine, promptLine, replyLine, resultsLine, sessionStartNoteLine, systemLine } from '../testing/transcript-lines.ts';
 import { stopFeedbackOf, tasksIn, transcriptLineOf, type PromptLine, type TranscriptLine } from './line.ts';
 
@@ -58,6 +58,14 @@ describe('transcriptLineOf', () => {
         { id: 't2', name: 'Read', command: undefined },
       ],
     });
+  });
+
+  it("lists the files each call edits only when read with the host's tool-call shape (T5588)", () => {
+    const raw = replyLine({ id: 'm', at: AT, usage: {}, tools: [{ id: 'e', name: 'Edit', path: '/a.md' }, { id: 'b', name: 'Bash', command: 'ls' }] });
+    const shaped = transcriptLineOf(reader, raw, shippedToolCall());
+    assert.deepEqual(shaped?.kind === 'call' ? shaped.tools.map((tool) => tool.edits) : 'no call', [['/a.md'], []]);
+    const plain = lineOf(raw);
+    assert.deepEqual(plain?.kind === 'call' ? plain.tools.map((tool) => tool.edits) : 'no call', [undefined, undefined]);
   });
 
   it('keys a reply without a request id by its message id, and leaves one without a message id unkeyed', () => {

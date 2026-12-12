@@ -21,6 +21,7 @@ import {
   type SessionTranscripts,
   type SessionVariables,
   type StatusLine,
+  type ToolCallShape,
   type TranscriptReader,
   type UsageMeter,
 } from '../ports/host/index.ts';
@@ -127,6 +128,23 @@ export function usageOf(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'>):
 export function pathsIfKnown(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'>): HostPaths | undefined {
   const { paths } = hostOf(runtime);
   return isUnsupported(paths) ? undefined : paths;
+}
+
+/**
+ * How the run's host shapes a tool call, or undefined on a host whose calls teamrig cannot read: for a caller that
+ * goes on without what a call would tell, such as the files it edits.
+ */
+export function toolCallIfShaped(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'>): ToolCallShape | undefined {
+  const { toolCall } = hostOf(runtime);
+  return isUnsupported(toolCall) ? undefined : toolCall;
+}
+
+/**
+ * The skill whose folder holds a file, as the run's host tells it (its paths' `skillOf`), or undefined on a host that
+ * tells none: a caller then counts no skill edit.
+ */
+export function skillOfIfTold(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'>): ((path: string) => string | undefined) | undefined {
+  return pathsIfKnown(runtime)?.skillOf;
 }
 
 /**
