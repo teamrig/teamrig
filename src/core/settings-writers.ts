@@ -20,7 +20,9 @@ export const SETTINGS_WRITERS: ReadonlyMap<string, ReadonlySet<string>> = new Ma
   ['kit', new Set(['use', 'install', 'update', 'uninstall', 'auto-update'])],
   ['permissions', new Set(['trim'])],
   ['restore', new Set(['install'])],
-  ['setup', new Set(['restore', 'hooks'])],
+  // hosts installs teamrig's plugin through each AI CLI's own program, or writes a host's hooks as `setup hooks` does
+  // (T6961); `setup skills` stays out: it copies the installed plugin's own skills, no hook, setting or permission.
+  ['setup', new Set(['restore', 'hooks', 'hosts'])],
   ['statusline', new Set(['install'])],
   ['steps', new Set(['run'])],
   // Export copies whole registers, notes and memory to any folder, so a session could carry a team's data off the

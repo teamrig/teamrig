@@ -7238,7 +7238,8 @@ already installed it prints `UNCHANGED` and a `NOTE` naming the update step, and
 plugin gets `setup hooks` and `setup skills` for it, their lines indented under a `SETUP` line, so their refusals and
 notes hold here too, and the run must come from the installed plugin. A CLI not on PATH, or one whose sessions teamrig
 is not told of, prints `SKIPPED` with why. A CLI whose step fails prints `FAILED` with the step and what it said; the
-others still run, and the run exits 1.
+others still run, and the run exits 1. Its `--yes` installs a plugin or writes a host's hooks, a permission the owner's
+to make, so it is refused where an agent runs it; the preview stays open.
 
 Flags:
 
