@@ -101,9 +101,86 @@ export function luaWritesIn(script: string): string[] {
   return namesOf(script, LUA_CALL, (command) => command.toUpperCase()).filter(isKeyValueWrite);
 }
 
-/** The SQL writes a statement list names, upper case: `DROP` in `DROP TABLE t`. */
+/**
+ * The SQL writes a statement list names, upper case: `DROP` in `DROP TABLE t`.
+ *
+ * A line goes unread only when every server agrees it is prose (#2536). Rather than model each dialect's lexer — a `'`
+ * inside a quote another server does not have shifts the state of the whole statement list — the guard blanks a line
+ * only when nothing on it can start or end a quote or a comment under any reading. A line it cannot clear stays read,
+ * which is the conservative direction: a write named there is still found, and prose that names one costs a report.
+ */
 export function sqlWritesIn(sql: string): string[] {
-  return namesOf(sql, SQL_WRITE, (keyword) => keyword.toUpperCase());
+  const first = new Map<string, number>();
+  for (const match of proseCleared(sql).matchAll(SQL_WRITE)) {
+    const keyword = match[1];
+    if (keyword === undefined) continue;
+    const name = keyword.toUpperCase();
+    const at = match.index ?? 0;
+    // The order the words were first met in, so a report reads like the statement list.
+    const seen = first.get(name);
+    if (seen === undefined || at < seen) first.set(name, at);
+  }
+  return [...first.entries()].sort((a, b) => a[1] - b[1]).map(([name]) => name);
+}
+
+/** The psql meta-commands whose text is prose for the reader, never SQL the server runs. */
+const PSQL_ECHO = /^\\(?:echo|qecho|warn)(?![A-Za-z])/;
+
+/** Any character that opens, closes or escapes a quote, or starts a block comment, in some server's lexer. */
+const QUOTE_OR_COMMENT = /['"`\[\]$#]|\/\*|\r/;
+
+/** Text rebuilt at run time from a shell substitution, so no static reading of it is complete. */
+const DYNAMIC_TEXT = /\$\(|`|\$\{|\$[A-Za-z_]/;
+
+// `sql` with prose replaced by spaces: whole `--` and `#` lines it can prove are prose, and block-comment bodies.
+function proseCleared(sql: string): string {
+  const lines = sql.split('\n').map((line) => (isProseLine(line) ? ' '.repeat(line.length) : line));
+  return clearBlockComments(lines.join('\n'));
+}
+
+// A block comment body is prose under every server, so its text is blanked. The markers stay, and a body that opens
+// another comment or starts with `!` (MySQL) or `M!` (MariaDB) is left read, because there it is code.
+function clearBlockComments(sql: string): string {
+  const out = sql.split('');
+  let i = 0;
+  while (i < sql.length - 1) {
+    if (sql[i] !== '/' || sql[i + 1] !== '*') {
+      i += 1;
+      continue;
+    }
+    const bodyStart = i + 2;
+    const end = sql.indexOf('*/', bodyStart);
+    if (end === -1) break;
+    const body = sql.slice(bodyStart, end);
+    // MySQL runs `/*!` and MariaDB `/*M!`, so a body starting that way is code; a nested opener keeps its reading open.
+    if (body.startsWith('!') || body.startsWith('M!') || body.includes('/*')) {
+      i = bodyStart;
+      continue;
+    }
+    for (let j = bodyStart; j < end; j += 1) if (out[j] !== '\n') out[j] = ' ';
+    i = end + 2;
+  }
+  return out.join('');
+}
+
+/**
+ * True when every server reads this line as prose: a `--` comment whose text holds nothing that could be a quote,
+ * escape or opener under another dialect, or a psql echo line of the same kind. A line holding a `'`, `"`, backtick,
+ * `[`, `\`, `$`, `#`, a block comment or a carriage return is not prose under every dialect, so it stays read.
+ */
+function isProseLine(line: string): boolean {
+  const trimmed = line.trimStart();
+  if (trimmed === '') return true;
+  // `#` is a MySQL comment and a plain character to the others, so a line starting with one is not prose everywhere.
+  if (trimmed.startsWith('#')) return false;
+  const body = trimmed.startsWith('--') ? trimmed.slice(2) : null;
+  const echo = PSQL_ECHO.exec(trimmed);
+  if (body === null && echo === null) return false;
+  const text = body ?? trimmed.slice(echo![0].length);
+  // A doubled backslash ends echo text, and the rest of the line runs as SQL, so that line is not prose either.
+  if (echo !== null && text.includes('\\\\')) return false;
+  if (QUOTE_OR_COMMENT.test(text) || DYNAMIC_TEXT.test(text)) return false;
+  return true;
 }
 
 /** The vocabularies of the team's clients Node code loads: a module by its name, or a `module/sub` path under it. */
