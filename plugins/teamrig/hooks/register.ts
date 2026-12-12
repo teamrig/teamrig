@@ -811,13 +811,13 @@ export const register: Register = (on) => {
         lines.push(Text({ wrap: 'wrap', children: `Decided: ${card.decision}` }));
       }
       const open = (card.mark === 'current' || card.mark === 'next') && !ended && view.presses !== null;
-      // A dim plain button, so the card's own text stays what the eye reads first.
+      // A plain button with no frame beside the dim id, so the card's own text stays what the eye reads first.
       lines.push(
         open
           ? Box({
               flexDirection: 'row',
               gap: 2,
-              children: [Text({ dimColor: true, children: card.id }), Button({ key: `next-meeting:${card.id}`, label: 'Next meeting', plain: true, dimColor: true, onPress: () => run({ kind: 'next-meeting', card: card.id }) })],
+              children: [Text({ dimColor: true, children: card.id }), Button({ key: `next-meeting:${card.id}`, label: 'Next meeting', plain: true, onPress: () => run({ kind: 'next-meeting', card: card.id }) })],
             })
           : Text({ dimColor: true, children: card.id }),
       );
