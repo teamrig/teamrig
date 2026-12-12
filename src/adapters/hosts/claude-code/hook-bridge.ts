@@ -79,10 +79,11 @@ function effortOf(payload: JsonRecord): string | undefined {
 }
 
 /**
- * Claude Code's permission_mode words that a recording holds (src/testing/recorded/claude-code, 2.1.329): only these
- * are mapped, and any other word stays unmapped until a recording shows the hook input really carries it.
+ * Claude Code's permission_mode words that a recording holds: `default` (src/testing/recorded/claude-code, 2.1.329)
+ * and `bypassPermissions` (src/testing/recorded/claude-code-bypass, 2.1.332). Only these are mapped, and any other
+ * word stays unmapped until a recording shows the hook input really carries it.
  */
-const PERMISSION_WORDS: Readonly<Record<string, MappedPermissionMode>> = { default: 'ask' };
+const PERMISSION_WORDS: Readonly<Record<string, MappedPermissionMode>> = { default: 'ask', bypassPermissions: 'bypass' };
 
 /** The permission mode, which Claude Code 2.1.329 gives its prompt, tool and stop hooks, and not SessionStart, SessionEnd, SubagentStart or a compaction. */
 function permissionModeOf(payload: JsonRecord): ObservedPermission | undefined {

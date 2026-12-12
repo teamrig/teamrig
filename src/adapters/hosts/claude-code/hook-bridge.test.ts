@@ -459,6 +459,16 @@ describe("the permission mode in Claude Code's hook input", () => {
     assert.deepEqual(parse({ hook_event_name: 'PreToolUse', permission_mode: 'default' })?.permission, { mode: 'ask', hostWord: 'default' });
   });
 
+  it('reads bypassPermissions as bypass, as the session recorded in that mode carries it on every tool, prompt and stop hook', () => {
+    const bypass = loadRecording('claude-code-bypass', new FolderNames({ cwd: resolve('/', 'work', 'app'), temp: resolve('/', 'tmp'), home: resolve('/', 'u') }));
+    const carried = bypass.inputs.filter(({ input }) => stringField(input, 'permission_mode') !== undefined);
+    assert.ok(carried.length > 0);
+    for (const { event, input } of carried) {
+      assert.deepEqual(parse(input)?.permission, { mode: 'bypass', hostWord: 'bypassPermissions' }, event);
+    }
+    assert.deepEqual(parse(inputsOf(bypass, 'PreToolUse')[0]?.input ?? {})?.permission, { mode: 'bypass', hostWord: 'bypassPermissions' });
+  });
+
   it('keeps a word no recording holds as unmapped, until one shows the hook input carries it', () => {
     for (const word of ['auto', 'manual', 'Default', 'defaultish']) {
       assert.deepEqual(parse({ hook_event_name: 'PreToolUse', permission_mode: word })?.permission, { mode: 'unmapped', hostWord: word }, word);
