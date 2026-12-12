@@ -109,6 +109,30 @@ describe('release.yml', () => {
     assert.ok(text.indexOf('id: gate') < text.indexOf('id: token'), 'the gate runs before the mint');
   });
 
+  it("stamps the release pull request before the revoke, pushing with the App's token, with no build, as the Actions bot (#1768)", () => {
+    const text = job('release-please');
+    const stamp = text.indexOf('node tools/release/stamp-cli.ts --root "$RUNNER_TEMP/release"\n');
+    assert.ok(stamp > text.indexOf('id: release'), 'runs the stamp tool after release-please');
+    assert.ok(text.indexOf('name: push the stamps') < text.indexOf('app-token-cli.ts revoke'), "pushes before the revoke, so the push still holds the App's token");
+    assert.doesNotMatch(text, /npm (ci|run|install)/);
+    assert.match(text, /commit --quiet --all --signoff -m "chore\(release\): stamp next as \$version"\n/);
+    assert.match(text, /user\.email='41898282\+github-actions\[bot\]@users\.noreply\.github\.com'/);
+    assert.equal(text.match(/if: \$\{\{ steps\.release\.outputs\.pr != '' \}\}$/gm)?.length, 1, 'only when a release pull request is open');
+  });
+
+  it("stamps with main's own tool, and gives the App's token to the push alone (#1768)", () => {
+    const text = job('release-please');
+    const step = (name: string): string => text.split(/^(?= {6}(?:- |#))/m).find((part) => part.startsWith(`      - name: ${name}\n`)) ?? '';
+    const stamp = step('stamp the release pull request');
+    assert.match(stamp, /^ {10}git worktree add --quiet --detach "\$RUNNER_TEMP\/release" FETCH_HEAD$/m, "the branch's files in a worktree, main's own checkout kept");
+    assert.doesNotMatch(stamp, /git checkout|TOKEN/);
+    const push = step('push the stamps');
+    assert.match(push, /^ {8}run: git -C "\$RUNNER_TEMP\/release" -c credential\.helper= -c 'credential\.helper=!gh auth git-credential' push --quiet origin "HEAD:\$BRANCH"$/m);
+    assert.match(push, /^ {10}GH_TOKEN: \$\{\{ steps\.token\.outputs\.token \}\}$/m);
+    assert.doesNotMatch(push, /node /, 'runs no code beside the token');
+    assert.doesNotMatch(text, /gh auth setup-git/, 'no helper left in the git config for a later step');
+  });
+
   it('revokes the App token after release-please, even when it failed', () => {
     const text = job('release-please');
     assert.match(text, /^ {6}- if: \$\{\{ always\(\) && steps\.token\.outputs\.token != '' \}\}\n {8}run: node tools\/release\/app-token-cli\.ts revoke\n {8}env:\n {10}TOKEN: \$\{\{ steps\.token\.outputs\.token \}\}\n/m);
