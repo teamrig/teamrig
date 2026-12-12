@@ -229,6 +229,15 @@ describe('Register', () => {
     assert.deepEqual([cleared.event.type === 'update' ? cleared.event.sizeBase : 'not an update', cleared.task.sizeBase], [undefined, null], 'clearing the size writes no base');
   });
 
+  it("passes --why to the policy: a top task's late due lands with its reason in the note, and none without (T6721)", async () => {
+    const { register } = setup();
+    written(await register.add('lead', { title: 'Ship it', description: 'what and why', owner: 'alpha', source: 'owner', priority: 1, due: '2030-01-08' }));
+    const refused = await register.update('alpha', 'T1', { due: '2030-01-12' }, undefined);
+    assert.match(refused.ok ? 'written' : refused.error, /^T1 is p1: a due more than a day later than 2030-01-08 UTC needs --why/);
+    const later = written(await register.update('alpha', 'T1', { due: '2030-01-12' }, 'moved', undefined, 'the owner is away'));
+    assert.deepEqual([later.task.due, later.event.type === 'update' ? later.event.note : 'not an update'], ['2030-01-12', 'moved Later because: the owner is away']);
+  });
+
   it("keeps one pin per owner: a new pin first unpins the owner's earlier one, in the same append (T637)", async () => {
     const { files, register } = setup();
     for (const title of ['First', 'Second', 'Third']) {
