@@ -4,6 +4,7 @@ import { chatDepsOf, type ChatDeps, type ConnectorAdapter, type ConnectorDeclara
 import { FakeCredentials } from './fake-credentials.ts';
 import { FakeHttp } from './fake-http.ts';
 import { FakeProcesses } from './fake-processes.ts';
+import { FakeSignIn } from './fake-sign-in.ts';
 
 const noProgram: ProgramRunner = () => Promise.reject(new Error('no program runs here'));
 
@@ -25,9 +26,12 @@ export function secretScanner(extra: readonly string[] = []): SecretScanner {
   return new SecretScanner(extra);
 }
 
-/** What a loader hands a connector adapter, with no credential stored, no program to run and no API that answers; `over` replaces fields. */
+/**
+ * What a loader hands a connector adapter, with no credential stored, no program to run, no API that answers and a
+ * sign-in whose listener times out; `over` replaces fields.
+ */
 export function connectorDeps(over: Partial<ConnectorDeps> = {}): ConnectorDeps {
-  return { run: noProgram, http: new FakeHttp(), credentials: new FakeCredentials(), env: {}, scanner: secretScanner(), stamp: true, ...over };
+  return { run: noProgram, http: new FakeHttp(), credentials: new FakeCredentials(), env: {}, scanner: secretScanner(), stamp: true, signIn: new FakeSignIn(), ...over };
 }
 
 /** What a chat connector is handed (C2 of #2473's review), as the loader's deps narrow to; `over` replaces fields. */

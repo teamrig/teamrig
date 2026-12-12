@@ -60,24 +60,27 @@ class LateFirstRead extends FaultyFiles {
   }
 }
 
-/** Files whose first removal of `path` starts only once `until` settles: a waiter slower to remove than another to read. */
-class LateFirstRemove extends FaultyFiles {
+/**
+ * Files whose first move of `path` runs `before` first, then moves: a waiter slower to take a stale lock aside than
+ * another process is to act.
+ */
+class LateFirstMove extends FaultyFiles {
   private readonly path: string;
-  private pending: Promise<void> | undefined;
+  private pending: (() => Promise<void>) | undefined;
 
-  constructor(inner: Files, path: string, until: Promise<void>) {
+  constructor(inner: Files, path: string, before: () => Promise<void>) {
     super(inner);
     this.path = path;
-    this.pending = until;
+    this.pending = before;
   }
 
-  override async remove(path: string): Promise<boolean> {
-    const until = path === this.path ? this.pending : undefined;
-    if (until !== undefined) {
+  override async move(from: string, to: string): Promise<boolean> {
+    const before = from === this.path ? this.pending : undefined;
+    if (before !== undefined) {
       this.pending = undefined;
-      await until;
+      await before();
     }
-    return super.remove(path);
+    return super.move(from, to);
   }
 }
 
@@ -198,8 +201,8 @@ describe('FileLock', () => {
       await then;
       inside -= 1;
     };
-    // Both read the stale lock before A removes it; B goes on only once A took it over and holds it.
-    const aFiles = new LateFirstRemove(files, PATH, bRead.promise);
+    // Both read the stale lock before A takes it aside; B goes on only once A took it over and holds it.
+    const aFiles = new LateFirstMove(files, PATH, () => bRead.promise);
     const bFiles = new LateFirstRead(files, PATH, bRead.settle, aHolds.promise);
     const bSleep: Sleep = async (ms) => {
       bMoved.settle();
@@ -217,6 +220,38 @@ describe('FileLock', () => {
     assert.equal(most, 1, 'never two holders at once');
     assert.equal(files.get(PATH), undefined);
     assert.equal(files.get(GUARD), undefined);
+  });
+
+  it('puts back, never removes, a lock taken between judging the old one stale and taking it aside', async () => {
+    const clock = new FakeClock(0);
+    const files = new MemoryFiles({ [PATH]: lockText(9, 0) });
+    const fresh = lockText(7, 0);
+    // The stale holder's lock goes and another process takes the lock while this waiter is about to take it aside.
+    const late = new LateFirstMove(files, PATH, async () => {
+      await files.remove(PATH);
+      assert.equal(await files.createExclusive(PATH, fresh), true);
+    });
+    assert.equal(await lockWith(late, clock).hold(), undefined, 'the live holder keeps the lock');
+    assert.equal(files.get(PATH), fresh);
+    assert.deepEqual(
+      [...files.paths()].filter((path) => path !== PATH),
+      [],
+      'no lock left aside and no takeover guard',
+    );
+  });
+
+  it('takes a stale lock aside under a name of its own taking and leaves nothing there', async () => {
+    const files = new MemoryFiles({ [PATH]: lockText(9, 0) });
+    const moves: string[] = [];
+    const watched = new (class extends FaultyFiles {
+      override async move(from: string, to: string): Promise<boolean> {
+        moves.push(`${from} -> ${to}`);
+        return super.move(from, to);
+      }
+    })(files);
+    assert.equal(await lockWith(watched, new FakeClock(0)).run(async () => 'ran'), 'ran');
+    assert.deepEqual(moves, [`${PATH} -> ${PATH}.stale-take-42`]);
+    assert.equal(files.get(`${PATH}.stale-take-42`), undefined);
   });
 
   it('clears the takeover guard a waiter that died mid-takeover left, then takes the stale lock (T1584)', async () => {

@@ -83,8 +83,8 @@ interface Holder {
  * A cross-process lock: an exclusively created file holding `{pid, at, id}`, the id new at each taking; the file
  * appears whole or not at all (`Files.createExclusive`). A lock is stale once its process is gone, it is older than
  * `ttlMs` or it cannot be read, and a waiter then takes it over; a live holder is waited for. Waiters take over one at
- * a time, each while it holds `<lock>.takeover`, and remove the lock only while it still reads as the one they
- * judged, so a lock another waiter took meanwhile stays. A holder releases the lock only while it still holds its own
+ * a time, each while it holds `<lock>.takeover`, and take a stale lock by renaming it aside before reading it again,
+ * never by removing it then creating one, so a lock another process took meanwhile is put back, not removed. A holder releases the lock only while it still holds its own
  * taking. A takeover guard is stale as a lock is; it is held for milliseconds, so one is stale only when its waiter
  * died mid-takeover.
  */
@@ -183,11 +183,32 @@ export class FileLock implements Mutex {
       return false;
     }
     try {
-      await this.removeIf(this.path, (text) => text === seen);
-      return true;
+      return await this.moveAsideIf(seen, id);
     } finally {
       await this.removeIf(this.guard, (text) => holderOf(text)?.id === id);
     }
+  }
+
+  /**
+   * Takes the stale lock `seen` out of the way in one rename to a name of this taking's own, then judges what moved,
+   * so no lock written between the judging and the taking is ever removed unread. True when the lock is free to take:
+   * what moved was `seen`, or nothing was there. A lock that is no longer `seen` (its holder released it and another
+   * took it meanwhile) is put back with an exclusive create and the takeover yields; if a third took the lock in that
+   * moment, the one put back is lost, and its holder's release and refresh, which match their own id, change nothing.
+   */
+  private async moveAsideIf(seen: string, id: string): Promise<boolean> {
+    const { files } = this.deps;
+    const aside = `${this.path}.stale-${id}`;
+    if (!(await files.move(this.path, aside))) {
+      return true;
+    }
+    const moved = await files.read(aside);
+    const stale = moved === undefined || moved === seen;
+    if (!stale) {
+      await files.createExclusive(this.path, moved);
+    }
+    await files.remove(aside);
+    return stale;
   }
 
   /** Creates the file `path` naming this process and the taking `id`; false when it exists. */

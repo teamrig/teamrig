@@ -6,6 +6,7 @@ import { ENV, type Env } from '../../core/home.ts';
 import type { HttpClient } from '../../core/http.ts';
 import { ID_PATTERN } from '../../core/ids.ts';
 import type { ProgramRunner } from '../../core/program-runner.ts';
+import type { SignInPorts } from '../../core/sign-in.ts';
 import type { ChatWebhook } from '../../core/webhook.ts';
 import type { ShellRunner } from '../../test-run/shell.ts';
 import { UsageError, type ParsedArgs } from '../args.ts';
@@ -116,11 +117,17 @@ const NO_HTTP: HttpClient = { send: async () => ({ kind: 'failed', reason: 'a sc
 const NO_WEBHOOK: ChatWebhook = { post: async () => 'a scripted team posts to no chat' };
 const NO_PROGRAM: ProgramRunner = async () => await Promise.reject(shut('program'));
 const NO_SHELL: ShellRunner = { run: async () => await Promise.reject(shut('shell')) };
-export const SHUT_PORTS: Pick<CliRuntime, 'http' | 'webhook' | 'run' | 'shell'> = {
+const NO_SIGN_IN: SignInPorts = {
+  lock: { hold: async () => await Promise.reject(shut('sign-in')) },
+  listen: { listen: async () => await Promise.reject(shut('sign-in')) },
+  open: { open: async () => await Promise.reject(shut('sign-in')) },
+};
+export const SHUT_PORTS: Pick<CliRuntime, 'http' | 'webhook' | 'run' | 'shell' | 'signIn'> = {
   http: NO_HTTP,
   webhook: NO_WEBHOOK,
   run: NO_PROGRAM,
   shell: NO_SHELL,
+  signIn: NO_SIGN_IN,
 };
 
 /**
