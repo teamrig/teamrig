@@ -4,7 +4,8 @@ import { join, resolve } from 'node:path';
 import { FakeWorktreeFiles, FakeWorktreeGit, type FakeGitAnswers } from '../testing/fake-worktrees.ts';
 import { bundleName } from './branch-delete.ts';
 import type { LoggedCommit } from './git.ts';
-import { applyPrune, describePrune, planPrune, pruneSummary, type PrunePlan, type PruneRequest } from './prune.ts';
+import type { PullState } from '../issues/pull.ts';
+import { applyPrune, describePrune, planPrune, planRemotePrune, pruneSummary, type PrunePlan, type PruneRequest, type PullLookup, type RemotePruneRequest } from './prune.ts';
 
 const MAIN = '/repo/main';
 const ARCHIVE = join('/team', 'archive', 'branches');
@@ -187,5 +188,49 @@ describe('applyPrune', () => {
     assert.equal(await applyPrune(plan, { git, files: new FakeWorktreeFiles() }, (line) => told.push(line)), 2);
     assert.ok(!git.steps.includes(`branch -D by-subject in ${MAIN}`), 'a branch whose save failed is kept');
     assert.deepEqual(told, [`FAILED cannot save by-subject to ${join(ARCHIVE, 'by-subject-x1.bundle')}: disk full; the branch is kept`, 'FAILED git branch -D merged: not found']);
+  });
+});
+
+describe('planRemotePrune (T6932)', () => {
+  const remote: FakeGitAnswers = {
+    ...WORLD,
+    remoteBranches: [
+      { name: 'main', tip: 'm4' },
+      { name: 'merged', tip: 'm2' },
+      { name: 'unlanded', tip: 'u1' },
+    ],
+    remoteOffBase: OFF_BASE,
+  };
+  const request = (pulls: PullLookup): RemotePruneRequest => ({ mainDir: MAIN, remote: 'origin', base: undefined, branchArchive: ARCHIVE, protectedBranches: ['main'], pulls });
+  const reading = (states: Readonly<Record<string, readonly PullState[]>>): PullLookup => ({ kind: 'host', read: () => Promise.resolve({ kind: 'read', states: new Map(Object.entries(states)) }) });
+
+  it('fetches first, and asks the code host only of branches not kept before their commits count', async () => {
+    const git = new FakeWorktreeGit(remote);
+    const asked: (readonly string[])[] = [];
+    const decision = await planRemotePrune(git, request({
+        kind: 'host',
+        read: (branches) => {
+          asked.push(branches);
+          return Promise.resolve({ kind: 'read', states: new Map<string, readonly PullState[]>([['merged', []], ['unlanded', ['merged']]]) });
+        },
+      }));
+    assert.equal(decision.kind, 'ready');
+    assert.deepEqual(git.steps, [`fetch --prune origin in ${MAIN}`]);
+    assert.deepEqual(asked, [['merged', 'unlanded']]);
+    assert.deepEqual(decision.kind === 'ready' ? decision.plan.deletions.map((branch) => `${branch.name} ${branch.why}`) : [], ['merged landed', 'unlanded merged']);
+  });
+
+  it('keeps a branch the answer leaves out, as no read showed it heads no open pull request', async () => {
+    const decision = await planRemotePrune(new FakeWorktreeGit(remote), request(reading({ unlanded: [] })));
+    assert.deepEqual(decision.kind === 'ready' ? decision.plan.kept : [], [
+      { name: 'main', why: 'base' },
+      { name: 'merged', why: 'pulls-unread' },
+      { name: 'unlanded', why: 'unlanded' },
+    ]);
+  });
+
+  it('refuses, changing nothing on the remote, when git cannot list its branches', async () => {
+    const decision = await planRemotePrune(new FakeWorktreeGit({ ...remote, remoteBranches: undefined }), request(reading({})));
+    assert.equal(decision.kind, 'refused');
   });
 });

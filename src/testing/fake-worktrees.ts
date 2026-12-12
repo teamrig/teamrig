@@ -207,6 +207,12 @@ export interface FakeGitAnswers {
   /** The patch id of each commit that changes anything, by id; `patchIds` answers from it, undefined as git that cannot tell. */
   readonly patches?: Readonly<Record<string, string>> | undefined;
   readonly fetching?: GitOutcome;
+  /** Every branch of the remote with its tip, as its remote-tracking refs hold them. */
+  readonly remoteBranches?: readonly LocalBranch[] | undefined;
+  /** The commits the remote's branches hold and the base does not. */
+  readonly remoteOffBase?: readonly LoggedCommit[] | undefined;
+  /** How each remote branch's delete ends, by name; one left out is deleted. */
+  readonly remoteDeletion?: Readonly<Record<string, GitOutcome>>;
   readonly adding?: GitOutcome;
   /** The URL of the remote `origin`. */
   readonly origin?: string | undefined;
@@ -322,6 +328,30 @@ export class FakeWorktreeGit implements WorktreeGit {
   fetch(dir: string, remote: string, branch: string): GitOutcome {
     this.steps.push(`fetch ${remote} ${branch} in ${dir}`);
     return this.answers.fetching ?? { ok: true };
+  }
+
+  fetchRemote(dir: string, remote: string): GitOutcome {
+    this.steps.push(`fetch --prune ${remote} in ${dir}`);
+    return this.answers.fetching ?? { ok: true };
+  }
+
+  remoteBranches(): readonly LocalBranch[] | undefined {
+    return this.answers.remoteBranches;
+  }
+
+  remoteCommitsOffBase(): readonly LoggedCommit[] | undefined {
+    return this.answers.remoteOffBase;
+  }
+
+  bundleRemote(mainDir: string, remote: string, branch: string, base: string, file: string): GitOutcome {
+    this.steps.push(`bundle create ${file} ${remote}/${branch} ^${base} in ${mainDir}`);
+    return this.answers.bundling ?? { ok: true };
+  }
+
+  deleteRemoteBranch(mainDir: string, remote: string, branch: string, tip: string): GitOutcome {
+    this.steps.push(`push ${remote} --delete ${branch} (lease ${tip}) in ${mainDir}`);
+    const deletions = this.answers.remoteDeletion ?? {};
+    return (Object.hasOwn(deletions, branch) ? deletions[branch] : undefined) ?? { ok: true };
   }
 
   addWorktree(mainDir: string, path: string, branch: string, base: string): GitOutcome {

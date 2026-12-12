@@ -1455,15 +1455,19 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       partway, as a rerun no longer knows the branch; in a team, one on --base by subject alone (a
       rebase merge changed a patch) is saved as a git bundle in the state archive first; --dry-run:
       prints the steps
-  branch prune [--repo <name>] [--base <ref>] [--yes]   deletes the local branches whose work is on --base
-      (default the branch origin/HEAD names) in the repository --repo names, else the one it runs in:
-      a branch with no commit off the base as it is; one whose every commit the base gained after the
-      branch parted from it under the same subject and patch (a rebase merge) saved as a git bundle in
-      the state archive first, kept outside a team. Always kept: the base, a branch checked out in any
-      worktree, one with a commit whose subject the base lacks, one on the base by subject but not by
-      patch, one sharing no history with it. A dry
-      run by default: lists each delete and the counts; --yes deletes them. REFUSED when git cannot
-      list the branches and history; FAILED when a delete failed, the rest carried out
+  branch prune [--repo <name>] [--base <ref>] [--yes]   deletes the branches whose work is on --base
+      (default the branch origin/HEAD names), local and on origin, in the repository --repo names, else
+      the one it runs in: a branch with no commit off the base as it is; one whose every commit the base
+      gained after the branch parted from it under the same subject and patch (a rebase merge) saved as
+      a git bundle in the state archive first, kept outside a team. Always kept: the base, a branch
+      checked out in any worktree, one with a commit whose subject the base lacks, one on the base by
+      subject but not by patch, one sharing no history with it. On origin, fetched first, the same rule,
+      plus a branch whose pull request merged or closed goes, saved first; kept there too: a protected
+      branch [pushGuard.protectedBranches], one heading an open pull request, and every branch while the
+      code host cannot read its pull requests; each delete is pushed with git's credentials, leased to
+      the tip it was judged at. A dry run by default: lists each delete and the counts; --yes deletes
+      them. REFUSED when git cannot list the local branches and history; FAILED when a delete failed,
+      the rest carried out
   queue --what <label> [--session <id|name>] [--max-minutes <n>] [--kind <kind>] [--task <T id>] [--memory-mb <MB>] [--small] [--exclusive] [--pre-push] [--detach] -- <command ...>   runs one queued step
       (a build, a test run, a database script) in its turn under the host lock, so the host runs only what its memory allows, and at
       below-normal CPU priority (nice 10 on POSIX), which every process it starts inherits, so your
