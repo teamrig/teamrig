@@ -332,6 +332,23 @@ function mergedParse(parses: readonly ShellParse[]): ShellParse {
 }
 
 /**
+ * For each of `parsed.commands`, whether the readings differ on it: true for a command not every reading holds as it is,
+ * its words, redirections, stdin and separator alike, false for one they all share. A line read one way shares them all.
+ * A guard weighs the doubt a split brings only for the commands it splits: a fixed program that never runs git, as in
+ * `teamrig set --note 'a "b" push'`, runs the same whichever reading holds (T6857).
+ */
+export function splitCommands(parsed: ShellParse): readonly boolean[] {
+  const readings = parsed.readings;
+  if (readings === undefined) {
+    return parsed.commands.map(() => false);
+  }
+  // Each reading's commands sit in a subshell of their own (see mergedParse), which the key leaves out.
+  const key = (command: ShellCommand): string => JSON.stringify({ ...command, subshells: command.subshells.slice(1) });
+  const keys = readings.map((reading) => new Set(reading.commands.map(key)));
+  return readings.flatMap((reading) => reading.commands.map((command) => !keys.every((held) => held.has(key(command)))));
+}
+
+/**
  * Splits a command line into simple commands the way `dialect` would; see {@link Scanner}. Where the same text means
  * different words in different hosts or versions of the shell, the parse holds the commands of every reading.
  */
