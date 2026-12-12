@@ -73,6 +73,7 @@ export const HOOK_COMMANDS: ReadonlySet<string> = new Set([
   'loop-nudge',
   'meeting-due',
   'meeting-panel',
+  'meeting-press',
   'missing-cli',
   'needs-you',
   'needs-you-focus',
