@@ -39,7 +39,10 @@ export interface CloseRecord {
    * room on the host, which starts home, never having run, and opens as a new hire does.
    */
   readonly hostSession?: string;
-  /** How long its transcript had been quiet, in whole minutes; 0 in a home close. */
+  /**
+   * How long the session had been quiet, in whole minutes, from the latest of its last turn, its tab's start and its
+   * last reopen (T6922); 0 in a home close.
+   */
   readonly idleMinutes: number;
   /** What its Claude Code's process tree held, freed by the close; 0 in a home close. */
   readonly freedMb: number;
