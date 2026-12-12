@@ -275,7 +275,7 @@ async function syncTarget(run: TrackerSyncRun, on: TrackerRun, target: string, s
   }
   read.notes.forEach((note) => say(`NOTE ${target}: ${note}`));
   const refOf = (issue: HostIssue): string | undefined => on.tracker.refOf({ repo: target, number: issue.number });
-  const planHolders = await syncHolders(read.issues, tasks, on.tracker.source, on.rules, on.tracker, run.history);
+  const planHolders = await syncHolders(read.issues, tasks, on.rules, on.tracker, run.history);
   const scoped = scopePlace(
     { kind: run.kind, source: on.tracker.source, target, sync: run.config.sync, request: { ...request, people: read.people ?? [], ...(read.pick === undefined ? {} : { pick: read.pick }) }, taken: on.places.get(target), active: active.length, plannedAdds: on.planned.adds, refOf, cut: read.cut === true },
     read.issues,
