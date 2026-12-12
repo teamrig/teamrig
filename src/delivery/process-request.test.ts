@@ -9,6 +9,7 @@ import {
   STEP_KINDS,
   takesShipSlot,
   taskOfLabel,
+  type LineRush,
   type LineTask,
   type RequestFocus,
   type StepKind,
@@ -128,7 +129,7 @@ describe('lineRequestOf (T2210)', () => {
 
     it('adds the time its task was put at the front, while the task is active', async () => {
       const register = registerOf(new Map([['T5', { priority: 2, workClass: 'Improvements', status: 'in-progress' }]]));
-      assert.deepEqual(await lineRequestOf(processRequest('merge', 'T5'), register.taskOf, FOCUS, FRONT), { kind: 'merge', task: 'T5', priority: 2, class: 'Improvements', classPct: 15, frontAt: AT });
+      assert.deepEqual(await lineRequestOf(processRequest('merge', 'T5'), register.taskOf, FOCUS, { front: FRONT }), { kind: 'merge', task: 'T5', priority: 2, class: 'Improvements', classPct: 15, frontAt: AT });
     });
 
     it('adds none for a done or dropped task, a task the register lacks, or a front on another task', async () => {
@@ -140,15 +141,58 @@ describe('lineRequestOf (T2210)', () => {
         ]),
       );
       const requests = await Promise.all([
-        lineRequestOf(processRequest('test', 'T5'), register.taskOf, FOCUS, FRONT),
-        lineRequestOf(processRequest('test', 'T6'), register.taskOf, FOCUS, { ...FRONT, task: 'T6' }),
-        lineRequestOf(processRequest('test', 'T9'), register.taskOf, FOCUS, { ...FRONT, task: 'T9' }),
-        lineRequestOf(processRequest('test', 'T7'), register.taskOf, FOCUS, FRONT),
+        lineRequestOf(processRequest('test', 'T5'), register.taskOf, FOCUS, { front: FRONT }),
+        lineRequestOf(processRequest('test', 'T6'), register.taskOf, FOCUS, { front: { ...FRONT, task: 'T6' } }),
+        lineRequestOf(processRequest('test', 'T9'), register.taskOf, FOCUS, { front: { ...FRONT, task: 'T9' } }),
+        lineRequestOf(processRequest('test', 'T7'), register.taskOf, FOCUS, { front: FRONT }),
       ]);
       assert.deepEqual(
         requests.map((request) => request.frontAt),
         [undefined, undefined, undefined, undefined],
       );
+    });
+  });
+
+  describe('a rush (T2839)', () => {
+    const MARK = { goal: 'G1', endsAt: Date.parse('2026-12-02T22:00:00.000Z') };
+    const RUSH: LineRush = { mark: MARK, serves: (task) => (task.goals ?? []).includes('G1') };
+
+    it("adds the rush's mark to a step whose active task serves its goal", async () => {
+      const register = registerOf(new Map([['T5', { priority: 2, workClass: 'Improvements', status: 'in-progress', goals: ['G1'] }]]));
+      assert.deepEqual(await lineRequestOf(processRequest('test', 'T5'), register.taskOf, FOCUS, { rush: RUSH }), {
+        kind: 'test',
+        task: 'T5',
+        priority: 2,
+        class: 'Improvements',
+        classPct: 15,
+        rush: MARK,
+      });
+    });
+
+    it('adds none for a task of another goal, a done task, a task the register lacks, or a request that names no task', async () => {
+      const register = registerOf(
+        new Map<string, LineTask>([
+          ['T5', { priority: 2, workClass: 'Improvements', status: 'open', goals: ['G2'] }],
+          ['T6', { priority: 2, workClass: 'Improvements', status: 'done', goals: ['G1'] }],
+        ]),
+      );
+      const requests = await Promise.all([
+        lineRequestOf(processRequest('test', 'T5'), register.taskOf, FOCUS, { rush: RUSH }),
+        lineRequestOf(processRequest('test', 'T6'), register.taskOf, FOCUS, { rush: RUSH }),
+        lineRequestOf(processRequest('test', 'T9'), register.taskOf, FOCUS, { rush: RUSH }),
+        lineRequestOf(processRequest('build', undefined), register.taskOf, FOCUS, { rush: RUSH }),
+      ]);
+      assert.deepEqual(
+        requests.map((request) => request.rush),
+        [undefined, undefined, undefined, undefined],
+      );
+    });
+
+    it('carries a front and a rush mark together on a fronted rush task', async () => {
+      const at = '2026-12-02T20:00:00.000Z';
+      const register = registerOf(new Map([['T5', { priority: 2, workClass: 'Improvements', status: 'open', goals: ['G1'] }]]));
+      const request = await lineRequestOf(processRequest('merge', 'T5'), register.taskOf, FOCUS, { front: { task: 'T5', at, by: 'lead' }, rush: RUSH });
+      assert.deepEqual([request.frontAt, request.rush], [at, MARK]);
     });
   });
 });
@@ -184,6 +228,10 @@ describe('isLineRequest (T2210)', () => {
       { ...good, classPct: Number.POSITIVE_INFINITY },
       { ...good, frontAt: 5 },
       { ...good, frontAt: 'soon' },
+      { ...good, rush: 'PROD' },
+      { ...good, rush: { goal: 'PROD' } },
+      { ...good, rush: { goal: 5, endsAt: 1 } },
+      { ...good, rush: { goal: 'PROD', endsAt: Number.NaN } },
     ];
     assert.deepEqual(bad.filter(isLineRequest), []);
   });

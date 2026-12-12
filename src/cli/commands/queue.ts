@@ -4,6 +4,7 @@ import type { QueueConfig } from '../../config/types.ts';
 import { busyText, holderText, isHeavyShare, underLock, waitText, type HostLock, type HostLockInfo, type StepNeed, type Taking } from '../../delivery/host-lock.ts';
 import { parseLedger } from '../../delivery/ledger.ts';
 import { teamRequestsOf } from '../../delivery/line-requests.ts';
+import { burstRushOf } from '../../delivery/line-rush.ts';
 import { pipelineFrozenRefusal } from '../../delivery/pipeline-freezes.ts';
 import { runRecordPathOf } from '../../delivery/detached-runs.ts';
 import { deliveryPlaces, detachedDirOf, detachedLogOf } from '../../delivery/places.ts';
@@ -641,7 +642,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const exclusive = exclusiveOf(args, small);
   const maxRunMinutes = maxRunMinutesOf(args, delivery.queue, small);
   const places = deliveryPlaces(delivery, kit.paths);
-  const requests = teamRequestsOf(runtime.files, kit.paths, config.focus);
+  const requests = teamRequestsOf(runtime.files, kit.paths, config.focus, burstRushOf(runtime.files, kit.paths.bursts, runtime.clock));
   const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config.open.headroom, lineAdmissionOf(runtime, kit, config), zone, requests);
   const parent = await parentLockOf(runtime, lock, say);
   const session = await sessionOf(args, runtime, kit, await rosterOf(runtime, kit, config), parent);
