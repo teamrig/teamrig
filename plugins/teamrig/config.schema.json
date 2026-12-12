@@ -1496,6 +1496,20 @@
           "maximum": 1440,
           "default": 30
         },
+        "pileUpTasks": {
+          "description": "How many tasks below priority a session can start and has not seen yet wake it all the same, once, so a pile of lower-priority work never waits for the day start; inside minGapMinutes and maxGapMinutes, and never while its budget holds it or in the budget's quiet hours. 0: no count wakes it.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50,
+          "default": 3
+        },
+        "pileUpHours": {
+          "description": "How long, in hours, the oldest task below priority a session can start may wait unseen before it wakes the session, once, however few there are; inside minGapMinutes and maxGapMinutes, and never while its budget holds it or in the budget's quiet hours. 0: no age wakes it.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 168,
+          "default": 2
+        },
         "dayStartUtc": {
           "description": "The day's start (HH:MM UTC, outside the budget's quiet hours): from then each session with work it can start, of any priority, that has had no turn since gets one wake that day, and a burst wakes its sessions the same way once it starts. Unset: no day-start wake, and a burst wakes no one. The root lead's `teamrig schedule set` overrides it for a day, per team or session.",
           "type": "string",
