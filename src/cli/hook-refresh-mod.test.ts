@@ -13,6 +13,8 @@ const STATE = join(TEAM_HOME, 'state', 'refresh', 'alpha.json');
 const HANDOVER = join(TEAM_HOME, 'handover', 'alpha.md');
 /** Filed under a folder that is not the project's slug, so the hook finds it by its session id. */
 const TRANSCRIPT = join(USER_HOME, '.claude', 'projects', 'app', `${CLAUDE_SESSION}.jsonl`);
+/** Another tab of the same session: a host session of its own. */
+const OTHER_TAB = '0123abcd-0000-4000-8000-00000000000b';
 const AS_ALPHA: Readonly<Record<string, string>> = { TEAMRIG_SESSION: 'alpha' };
 const OFF = { kind: 'wait', nextAt: null };
 const GO = { kind: 'go' };
@@ -88,6 +90,12 @@ async function finishTask(kit: CliHarness): Promise<string> {
 }
 
 /** The hook's one JSON line. */
+/** A transcript whose last reply read a context of `tokens`. */
+function contextOf(tokens: number): string {
+  const reply = { type: 'assistant', isSidechain: false, message: { usage: { input_tokens: 2, cache_read_input_tokens: tokens - 2, output_tokens: 9 } } };
+  return `${JSON.stringify({ type: 'user', isSidechain: false, message: { content: 'go' } })}\n${JSON.stringify(reply)}\n`;
+}
+
 function answerOf(result: CliResult): unknown {
   assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
   assert.equal(result.stdout.length, 1, result.stdout.join('\n'));
@@ -125,13 +133,66 @@ describe('runCli: hook refresh-mid', () => {
     assert.equal(((await tab.mid(146_000)) as { kind: string }).kind, 'ask');
   });
 
-  it('reads no window an older mod sends: a 1M one asks at 120k as a 200k one does', async () => {
+  it('asks at the team threshold whatever window the mod reports: a 1M one asks at 120k as a 200k one does', async () => {
     for (const window of [1_000_000, 200_000]) {
       const tab = new Tab();
       await tab.transcript('{}\n');
       assert.equal((answerOf(await tab.run('refresh-mid', { tokens: 130_000, window })) as { kind: string }).kind, 'ask', String(window));
       assert.doesNotMatch((await tab.state()) ?? '', /largeWindow/);
     }
+  });
+
+  it("caps a session's own limit at 80% of the window the mod reports, or of 200k before one is (#1543)", async () => {
+    const team = { ...TEAM, refresh: { tabTitle: false, sessionContextTokens: { alpha: 500_000 } } };
+    const large = new Tab(team);
+    await large.transcript('{}\n');
+    assert.deepEqual(answerOf(await large.run('refresh-mid', { tokens: 300_000, window: 1_000_000 })), { kind: 'wait', nextAt: 500_000 });
+    assert.deepEqual(await large.mid(400_000), { kind: 'wait', nextAt: 500_000 }, 'on the window kept when the mod sends none');
+    assert.match(JSON.stringify(await large.mid(500_000)), /^\{"kind":"ask"/);
+    const small = new Tab(team);
+    await small.transcript('{}\n');
+    assert.deepEqual(answerOf(await small.run('refresh-mid', { tokens: 100_000, window: 200_000 })), { kind: 'wait', nextAt: 160_000 });
+    const unreported = new Tab(team);
+    await unreported.transcript('{}\n');
+    assert.deepEqual(await unreported.mid(100_000), { kind: 'wait', nextAt: 160_000 });
+  });
+
+  it("counts a window as unreported for another tab of the session, at its turn end and within a turn (#1543)", async () => {
+    const tab = new Tab({ ...TEAM, refresh: { tabTitle: false, sessionContextTokens: { alpha: 900_000 } } });
+    await tab.transcript(contextOf(160_000));
+    assert.deepEqual(answerOf(await tab.run('refresh-mid', { tokens: 100_000, window: 1_000_000 })), { kind: 'wait', nextAt: 800_000 });
+    const stop = async (session: string): Promise<string> => {
+      const result = await tab.kit.run(['hook', 'stop'], { env: AS_ALPHA, stdin: JSON.stringify({ session_id: session, cwd: APP, transcript_path: TRANSCRIPT, stop_hook_active: false }) });
+      assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+      return result.stdout.join('\n');
+    };
+    assert.doesNotMatch(await stop(CLAUDE_SESSION), /refresh at/, 'the tab that reported 1M');
+    assert.deepEqual(answerOf(await tab.run('refresh-mid', { session_id: OTHER_TAB, tokens: 100_000 })), { kind: 'wait', nextAt: 160_000 });
+    assert.match(await stop(OTHER_TAB), /your context is 160k \(refresh at 160k\)/);
+  });
+
+  it('leaves the window unrecorded in a state file a newer teamrig wrote, and decides by the one reported (#1543)', async () => {
+    const tab = new Tab({ ...TEAM, refresh: { tabTitle: false, sessionContextTokens: { alpha: 500_000 } } });
+    await tab.transcript('{}\n');
+    const newer = '{"v":4,"phase":"boundary","task":"T3","at":"x","finished":1,"ask":null,"later":true}\n';
+    await tab.kit.files.write(STATE, newer);
+    assert.deepEqual(answerOf(await tab.run('refresh-mid', { tokens: 100_000, window: 1_000_000 })), { kind: 'wait', nextAt: 500_000 });
+    assert.equal(tab.kit.files.get(STATE), newer);
+  });
+
+  it('records the window the mod reports, before any phase too, and keeps it when a mod sends none (#1543)', async () => {
+    const tab = new Tab();
+    await tab.transcript('{}\n');
+    const store = new RefreshStore(tab.kit.files, { refresh: join(TEAM_HOME, 'state', 'refresh'), handover: join(TEAM_HOME, 'handover') });
+    assert.deepEqual(answerOf(await tab.run('refresh-mid', { tokens: 40_000, window: 1_000_000 })), { kind: 'wait', nextAt: 120_000 });
+    assert.deepEqual([await store.state('alpha'), await store.window('alpha', CLAUDE_SESSION)], [undefined, { window: 1_000_000, windowHostSession: CLAUDE_SESSION }]);
+    assert.deepEqual(await tab.mid(50_000), { kind: 'wait', nextAt: 120_000 });
+    assert.deepEqual(await store.window('alpha', CLAUDE_SESSION), { window: 1_000_000, windowHostSession: CLAUDE_SESSION }, 'a mod that sends none leaves it');
+    assert.match(JSON.stringify(answerOf(await tab.run('refresh-mid', { tokens: 130_000, window: 200_000 }))), /^\{"kind":"ask"/);
+    assert.deepEqual(await store.window('alpha', CLAUDE_SESSION), { window: 200_000, windowHostSession: CLAUDE_SESSION }, 'a new window replaces it');
+    assert.equal((await store.state('alpha'))?.phase, 'asked', 'beside the ask');
+    assert.deepEqual(answerOf(await tab.run('refresh-mid', { tokens: 131_000, window: 'large' })), { kind: 'wait', nextAt: 154_000 });
+    assert.deepEqual(await store.window('alpha', CLAUDE_SESSION), { window: 200_000, windowHostSession: CLAUDE_SESSION }, 'a window it cannot read is none');
   });
 
   it('asks within the turn once the context reaches the threshold, and the turn end asks once more until the handover is written', async () => {

@@ -9,6 +9,9 @@ import { RefreshStore } from './store.ts';
 const PATHS = { refresh: join('/', 'team', 'state', 'refresh'), handover: join('/', 'team', 'handover') };
 const AT = '2030-01-08T10:00:00.000Z';
 
+/** The host session of a tab that reported its window. */
+const TAB = 'a-tab';
+
 describe('RefreshStore', () => {
   it("keeps each session's state, and has none before the first write", async () => {
     const files = new MemoryFiles();
@@ -31,6 +34,46 @@ describe('RefreshStore', () => {
     await files.write(path, '{"v":1,"phase":"boundary","task":"T3","at":"x","finished":1,"ask":null}\n');
     await store.setState('alpha', { phase: 'boundary', task: 'T3', at: AT, finished: 2, ask: null });
     assert.match(files.get(path) ?? '', /^\{"v":3,/);
+  });
+
+  it('keeps the context window the mod reported across state writes, and the state across window writes (#1543)', async () => {
+    const files = new MemoryFiles();
+    const store = new RefreshStore(files, PATHS);
+    const boundary = { phase: 'boundary', task: 'T3', at: AT, finished: 1, ask: null } as const;
+    assert.deepEqual(await store.window('alpha', TAB), {}, 'none before any write');
+    await store.setWindow('alpha', { window: 1_000_000, windowHostSession: TAB });
+    assert.equal(await store.state('alpha'), undefined, 'a window alone is no state');
+    assert.deepEqual(await store.window('alpha', TAB), { window: 1_000_000, windowHostSession: TAB });
+    await store.setState('alpha', boundary);
+    assert.deepEqual([await store.state('alpha'), await store.window('alpha', TAB)], [boundary, { window: 1_000_000, windowHostSession: TAB }]);
+    await store.setWindow('alpha', { windowWarned: 200_000 });
+    assert.deepEqual([await store.state('alpha'), await store.window('alpha', TAB)], [boundary, { window: 1_000_000, windowHostSession: TAB, windowWarned: 200_000 }]);
+    await store.setWindow('alpha', { window: 200_000, windowHostSession: TAB });
+    assert.deepEqual(await store.window('alpha', TAB), { window: 200_000, windowHostSession: TAB, windowWarned: 200_000 });
+    assert.deepEqual(await store.window('bravo', TAB), {});
+    assert.equal(files.paths().length, 1);
+  });
+
+  it('holds a window in the tab it was reported for alone, and the one last warned on in every tab (#1543)', async () => {
+    const files = new MemoryFiles();
+    const store = new RefreshStore(files, PATHS);
+    await store.setWindow('alpha', { window: 1_000_000, windowHostSession: TAB, windowWarned: 200_000 });
+    for (const other of ['another-tab', undefined]) {
+      assert.deepEqual(await store.window('alpha', other), { windowWarned: 200_000 }, String(other));
+    }
+    await files.write(join(PATHS.refresh, 'bravo.json'), '{"v":3,"window":1000000}\n');
+    assert.deepEqual(await store.window('bravo', TAB), {}, 'a window with no tab named holds in none');
+    assert.deepEqual(await store.window('bravo', undefined), {});
+  });
+
+  it('refuses to write a window over a state file a newer teamrig wrote', async () => {
+    const files = new MemoryFiles();
+    const store = new RefreshStore(files, PATHS);
+    const path = join(PATHS.refresh, 'alpha.json');
+    await files.write(path, '{"v":4,"phase":"boundary","task":"T3","at":"x","finished":1,"ask":null,"later":true}\n');
+    await assert.rejects(store.setWindow('alpha', { window: 1_000_000 }), NewerDataError);
+    assert.match(files.get(path) ?? '', /"later":true/);
+    assert.deepEqual(await store.window('alpha', TAB), {});
   });
 
   it("keeps the lead's request in a file of its own, so neither write overwrites the other", async () => {
