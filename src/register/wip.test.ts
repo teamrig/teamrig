@@ -230,7 +230,7 @@ describe('wipHold: a class past its share, under allocationPolicy work-conservin
 
     it('still holds a task no one else waits on', () => {
       assert.match(waitedHoldOf(TOOLING, [FIX], new Set(['T8'])) ?? '', /has spent its share of the week, and alpha holds/);
-      assert.match(waitedHoldOf(TOOLING, [], new Set(['T8']), FIXED) ?? '', /has spent its share of the week \[focus\.allocation\]/);
+      assert.match(waitedHoldOf(TOOLING, [], new Set(['T8']), FIXED) ?? '', /has spent its share of the week \[priorities\.allocation\]/);
     });
 
     it('still waits behind Roadmap work that can move and at the in-progress limit', () => {
