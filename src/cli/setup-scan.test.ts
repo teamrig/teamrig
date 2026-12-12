@@ -156,12 +156,15 @@ describe('setup scan', () => {
 
   it("names the newest backup of the setup it scans, the team's own skills folder too, and NO BACKUP until there is one", async () => {
     const harness = await world(new CliHarness({ ...TEAM, paths: { skills: 'skills' } }));
-    const probe = new MemoryPathProbe(harness.files);
-    assert.equal(okLines(await scan(harness, ['--project', APP]))[1], 'NO BACKUP of this setup: change nothing in it before teamrig setup backup makes one');
+    // The platform this spec runs on, not the test world's Linux: the AI CLI's places are spelled by it, and a backup
+    // compares them by its rules.
+    const onThisPlatform = { env: {}, platform: process.platform, probe: new MemoryPathProbe(harness.files), transcripts: new MemoryTranscripts(), hooks: new FakeHooks() };
+    const scanned = async (): Promise<string | undefined> => okLines(await harness.run(['setup', 'scan', '--project', APP], onThisPlatform))[1];
+    assert.equal(await scanned(), 'NO BACKUP of this setup: change nothing in it before teamrig setup backup makes one');
     const stamp = backupStamp(harness.clock.now());
-    okLines(await harness.run(['setup', 'backup', '--project', APP], { env: {}, probe }));
+    okLines(await harness.run(['setup', 'backup', '--project', APP], onThisPlatform));
     harness.clock.advance(3 * HOUR_MS);
-    assert.equal(okLines(await scan(harness, ['--project', APP]))[1], `BACKUP ${stamp}, made 3 h ago: teamrig setup restore ${stamp} previews putting the setup back`);
+    assert.equal(await scanned(), `BACKUP ${stamp}, made 3 h ago: teamrig setup restore ${stamp} previews putting the setup back`);
   });
 
   it('reads only the transcripts written in the last --days days', async () => {
