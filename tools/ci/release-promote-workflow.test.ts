@@ -92,7 +92,9 @@ describe('release-promote.yml', () => {
 
   it('watches with a read-only token alone: no environment, no secret, no OIDC token', () => {
     assert.deepEqual(permissionsOf(watch), ['contents: read', 'attestations: read']);
-    assert.doesNotMatch(watch, /^ {4}environment:|secrets\.|id-token/m);
+    assert.doesNotMatch(watch, /^ {4}environment:/m);
+    assert.doesNotMatch(watch, /secrets\./);
+    assert.doesNotMatch(watch, /id-token/);
   });
 
   it("runs main's own watch tool over a checkout holding every tag, keeping no credential", () => {
