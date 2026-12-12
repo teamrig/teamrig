@@ -4974,7 +4974,7 @@ Flags:
 - `--at <time>`: when it starts, ahead of now: a time on the team's clock (`14:00`, `"2030-01-10 09:00"`) or an
   ISO time with its zone.
 - `--about "<one line>"`: what it settles, one line of plain text of at most 200 characters, with no control
-  character or invisible format character such as a bidi mark or a zero-width space (its title leads the status line of every tab of the meeting); the brief holds the rest.
+  character or invisible format character such as a bidi mark or a zero-width space (its title leads the status line of every tab of the meeting); a lone zero-width joiner or non-joiner inside a word or an emoji sequence, as Persian, Hindi and joined emoji write them, passes; the brief holds the rest.
 - `--minutes <n>`: how long, 1 to 480; 30 by default. A scheduled meeting past its slot lists as missed.
 - `--with <a,b>`: other sessions joining, told too.
 - `--tasks <T1,T2>`: the tasks it settles, each a task of the team.
