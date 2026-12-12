@@ -237,7 +237,7 @@ export interface TeamPaths {
   readonly handTraceLog: string;
   /** Taken by every write of `handTraceLog`, which archives its records older than a week (core/aged-log.ts). */
   readonly handTraceLock: string;
-  /** The settings `teamrig launch` passes each session's Claude Code (src/cli/skill-listing.ts), `<id>.settings.json` each. */
+  /** The settings `teamrig launch` passes each session's host (src/cli/skill-listing.ts): its attribution and skill listing, `<id>.settings.json` each. */
   readonly launchSettings: string;
   /** Each permission prompt the prompt refusal answered and how (hooks/prompt-refuse.ts); records over a week old move to the archive. */
   readonly promptAnswers: string;

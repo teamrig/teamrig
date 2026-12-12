@@ -292,6 +292,7 @@ export const DEFAULT_COMMITS: CommitsConfig = {
   sourcePatterns: ['\\.([cm]?[jt]sx?|py|go|rs|java|kt|cs|c|cc|cpp|h|hpp|rb|swift|vue|svelte|sh|ps1)$'],
   gate: 'warn',
   stamp: true,
+  coAuthor: 'keep',
 };
 
 /**
