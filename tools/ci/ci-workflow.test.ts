@@ -289,6 +289,13 @@ describe('ci.yml', () => {
     }
   });
 
+  it('scans the tree for raw invisible format characters in the gates job, right after its scrub (T6971)', () => {
+    const steps = stepsOf(jobs.get('gates') ?? '').map((step) => step.does);
+    const scrub = steps.indexOf('node tools/scrub/cli.ts --tree');
+    assert.ok(scrub >= 0, steps.join(', '));
+    assert.equal(steps[scrub + 1], 'node tools/ci/invisible-chars-cli.ts', steps.join(', '));
+  });
+
   it('builds the plugin before each job runs the specs, which load the built dist (T4355)', () => {
     for (const [id, specs] of [['coverage', '- run: node tools/ci/coverage-cli.ts'], ['test', `- run: ${SUITE}\n`]] as const) {
       const job = jobs.get(id) ?? '';

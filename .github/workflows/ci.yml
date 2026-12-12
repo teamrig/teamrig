@@ -82,6 +82,8 @@ jobs:
         with:
           node-version: 24
       - run: node tools/scrub/cli.ts --tree
+      # A raw format character hides from every reader and diff; it needs no install, so it runs on every change.
+      - run: node tools/ci/invisible-chars-cli.ts
       - run: node tools/scrub/cli.ts --github
       - run: node tools/dco/cli.ts --github
 
