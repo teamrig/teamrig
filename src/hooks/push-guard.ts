@@ -1,6 +1,8 @@
 import { DEFAULT_COMMIT_GUARD, DEFAULT_COMMITS, DEFAULT_PUSH_GUARD } from '../config/defaults.ts';
 import type { ConfigLoad } from '../config/load.ts';
 import type { CommitsConfig, PushToProtected, SkipHooks } from '../config/types.ts';
+import type { TeamPaths } from '../core/home.ts';
+import { shipToolPathOf } from '../delivery/places.ts';
 import type { HookEvent, HookReply } from '../ports/host/index.ts';
 import { describeLargeCommits, largeCommits, type CommitLog, type CommitStat, type LargeCommit } from '../push-guard/commit-size.ts';
 import { hookSkips, type HookSkip } from '../push-guard/hook-skips.ts';
@@ -27,6 +29,10 @@ export interface PushGuardEnv {
   readonly protectedBranches: readonly string[];
   /** What a normal push to a protected branch gets: a question, or a note while it goes through. */
   readonly pushToProtected: PushToProtected;
+  /** The script files whose text the guard does not read (`pushGuard.trustedScripts`); absent trusts none. */
+  readonly trustedScripts?: readonly string[];
+  /** The script files the guard trusts by absolute path: each configured ship tool (`shipToolsOf`); absent trusts none. */
+  readonly trustedTools?: readonly string[];
   /** The small-commits rule; its gate decides whether an asked or allowed push lists or refuses large commits. */
   readonly commits: CommitsConfig;
   readonly commitLog: CommitLog;
@@ -64,6 +70,23 @@ export function protectedBranchesOf(load: ConfigLoad | undefined): readonly stri
 /** What a normal push to a protected branch gets, with the same fallback as the protected branches: a broken config asks. */
 export function pushToProtectedOf(load: ConfigLoad | undefined): PushToProtected {
   return load?.status === 'loaded' ? load.config.pushGuard.pushToProtected : DEFAULT_PUSH_GUARD.pushToProtected;
+}
+
+/** The script files the push guard trusts (`pushGuard.trustedScripts`); a broken config trusts none. */
+export function trustedScriptsOf(load: ConfigLoad | undefined): readonly string[] {
+  return load?.status === 'loaded' ? load.config.pushGuard.trustedScripts : DEFAULT_PUSH_GUARD.trustedScripts;
+}
+
+/**
+ * The ship tools the push guard trusts by path (T6456): each `delivery.repos.<name>.shipTool`, read from its main
+ * checkout (`shipToolPathOf`), since the team named it in owner-gated config and it pushes by design. No team folder or a
+ * broken config trusts none.
+ */
+export function shipToolsOf(paths: Pick<TeamPaths, 'home'> | undefined, load: ConfigLoad | undefined): readonly string[] {
+  if (paths === undefined || load?.status !== 'loaded') {
+    return [];
+  }
+  return Object.values(load.config.delivery.repos).flatMap((repo) => shipToolPathOf(paths, repo) ?? []);
 }
 
 /** The small-commits rule, with the same fallback as the protected branches. */
@@ -221,6 +244,8 @@ export async function pushGuardReply(event: HookEvent, env: PushGuardEnv): Promi
     protectedBranches: env.protectedBranches,
     pushToProtected: env.pushToProtected,
     repo: env.repo,
+    trustedScripts: env.trustedScripts ?? [],
+    trustedTools: env.trustedTools ?? [],
   };
   const readings = call.readings.map((text) => {
     const found = findGitInvocations(text, finderContextOf(context));

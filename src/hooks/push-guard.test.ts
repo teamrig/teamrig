@@ -19,6 +19,7 @@ import {
   pushGuardReply,
   pushToProtectedOf,
   skipHooksHold,
+  shipToolsOf,
   skipHooksOf,
   skipHooksReason,
   unclearedPushReason,
@@ -291,6 +292,26 @@ describe('protectedBranchesOf', () => {
   });
 });
 
+describe('shipToolsOf (T6456)', () => {
+  it("is each configured repository's ship tool from its main checkout, and none without a team folder or a loaded config", () => {
+    const home = resolve('kit', 'teams', 'app');
+    const main = resolve('work', 'app');
+    const config = testConfig({
+      delivery: {
+        repos: {
+          app: { mainCheckout: main, shipTool: '../.ship/tools/ship/ship.ts' },
+          site: { mainCheckout: 'site' },
+        },
+      },
+    });
+    const loaded = { status: 'loaded' as const, path: 'c.json', config, issues: [], warnings: [] };
+    assert.deepEqual(shipToolsOf({ home }, loaded), [resolve('work', '.ship', 'tools', 'ship', 'ship.ts')]);
+    assert.deepEqual(shipToolsOf(undefined, loaded), []);
+    assert.deepEqual(shipToolsOf({ home }, { status: 'missing', path: 'c.json' }), []);
+    assert.deepEqual(shipToolsOf({ home }, { status: 'unreadable', path: 'c.json', issue: { path: '', message: 'bad' } }), []);
+  });
+});
+
 describe('pushGuardOutput: the commits gate', () => {
   const big = { sha: 'b'.repeat(40), subject: 'Rewrite the store', body: '', files: [{ path: 'src/store.ts', added: 900, deleted: 0 }] };
   const small = { sha: 's'.repeat(40), subject: 'Fix a typo', body: '', files: [{ path: 'src/a.ts', added: 1, deleted: 1 }] };
@@ -495,5 +516,31 @@ describe('skipHooksOf', () => {
     assert.equal(skipHooksOf({ status: 'missing', path: 'c.json' }), 'deny');
     assert.equal(skipHooksOf({ status: 'unreadable', path: 'c.json', issue: { path: '', message: 'bad' } }), 'deny');
     assert.equal(skipHooksOf(undefined), 'deny');
+  });
+});
+
+describe('pushGuardOutput on interpreter scripts', () => {
+  it('lets a python heredoc that posts a message through, quoted or not', async () => {
+    const post = "python3 - <<'PY'\nimport json,urllib.request\nbody='pushed as PR #61; push your branch'\nurllib.request.urlopen(urllib.request.Request('http://localhost:1/x', data=body.encode()))\nPY";
+    assert.equal(await pushGuardOutput(payload(post), env()), '');
+    assert.equal(await pushGuardOutput(payload("python3 - <<'EOF'\nbody=\"head `$X` push\"\nEOF"), env()), '');
+  });
+
+  it('refuses, as on main, when an unquoted heredoc runs a program only known when it runs and the script names a push (T3356)', async () => {
+    assert.equal(decisionOf(await pushGuardOutput(payload('python3 - <<EOF\nbody="head `$X` push"\nEOF'), env())), 'deny');
+  });
+
+  it('refuses a script that may push, and still refuses a push to main however the shell runs it (T3356)', async () => {
+    for (const command of [
+      "python3 - <<'PY'\nimport subprocess\nsubprocess.run(['git', 'push', 'origin', 'main'])\nPY",
+      'python3 -c \'import os; os.system("git push origin main")\'',
+    ]) {
+      const refused = hookOutput(await pushGuardOutput(payload(command), env()));
+      assert.equal(refused.decision, 'deny');
+      assert.match(refused.reason, /script that may run git push/);
+    }
+    for (const command of ['git push origin main', 'git -C /work/app push origin main', "bash <<'X'\ngit push origin main\nX", "cat <<'X' | sh\ngit push origin main\nX", "bash -c 'git push origin main'"]) {
+      assert.equal(decisionOf(await pushGuardOutput(payload(command), env())), 'deny', command);
+    }
   });
 });

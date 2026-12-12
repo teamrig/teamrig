@@ -281,6 +281,12 @@ export interface PushGuardConfig {
    * host's declared repository globs (`HostDeclaration.repoGlobs`) stay sensitive whatever this list says.
    */
   readonly sensitivePaths: readonly string[];
+  /**
+   * Globs of script files an interpreter runs that the push guard trusts: it does not read their text for a push, so a
+   * team's own tool run (`node tools/ship/ship.ts`) or test run is never refused for its text. A glob with no slash
+   * names a file at any depth; one with a slash is read from the session's folder (or is absolute); case is ignored.
+   */
+  readonly trustedScripts: readonly string[];
 }
 
 /**
@@ -1365,8 +1371,9 @@ export interface DeliveryRepoConfig {
    * The ship tool a service role may run through `teamrig queue` with no permission check (T2984), a run without
    * --merge as `--kind test` and a merge as `--kind ship|merge` (T3414):
    * its script, in a checkout of this repository kept clean at main's current code, checked at every allow, as a queued
-   * step that runs it is queued and again when it starts (T3223). A relative path is in the main checkout; unset: no
-   * role runs a ship.
+   * step that runs it is queued and again when it starts (T3223). The push guard does not read its text, since it
+   * pushes by design: a line that runs this file, at this path, is never refused for it (T6456). A relative path is in
+   * the main checkout; unset: no role runs a ship.
    */
   readonly shipTool?: string;
   /**
