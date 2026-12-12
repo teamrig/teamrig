@@ -46,6 +46,7 @@ export const HOOK_TIMEOUT_MS: Readonly<Record<string, number>> = {
   'wake-lines': 30_000,
   'meeting-due': 30_000,
   'meeting-panel': 30_000,
+  'meeting-press': 30_000,
   'needs-you': 30_000,
   'needs-you-focus': 30_000,
   'update-check': 90_000,

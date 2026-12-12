@@ -53,6 +53,7 @@ describe('HOOK_TIMEOUT_MS (#737)', () => {
       'wake-dropped': WAKE_TIMEOUT_MS,
       'meeting-due': MEETING_TIMEOUT_MS,
       'meeting-panel': MEETING_PANEL_TIMEOUT_MS,
+      'meeting-press': MEETING_PANEL_TIMEOUT_MS,
       'needs-you': NEEDS_YOU_TIMEOUT_MS,
       'needs-you-focus': NEEDS_YOU_TIMEOUT_MS,
       'refresh-mid': REFRESH_TIMEOUT_MS,
