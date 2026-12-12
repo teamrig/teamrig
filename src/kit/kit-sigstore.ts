@@ -113,21 +113,36 @@ function statementSubjects(payload: Buffer): readonly Subject[] | undefined {
  * statement of more than one subject (which release it is would stay unsaid) is a failure, with what failed named.
  */
 export function verifyListBundle(bundleJson: unknown, trustedRoot: unknown, signer: SignerPolicy, list: AttestedList): BundleCheck {
-  const { sha256 } = list;
-  let payload: Buffer;
+  let envelope: SignedEnvelope | undefined;
   try {
     const bundle = bundleFromJSON(bundleJson);
     const verifier = new Verifier(toTrustMaterial(TrustedRoot.fromJSON(trustedRoot)));
     verifier.verify(toSignedEntity(bundle), releasePolicy(signer));
-    if (bundle.content.$case !== 'dsseEnvelope') return { kind: 'failed', why: 'the bundle signs a message, not an attestation statement' };
-    if (bundle.content.dsseEnvelope.payloadType !== IN_TOTO_PAYLOAD_TYPE) {
-      return { kind: 'failed', why: `the bundle's payload is ${bundle.content.dsseEnvelope.payloadType}, not an in-toto statement` };
-    }
-    payload = bundle.content.dsseEnvelope.payload;
+    envelope = bundle.content.$case === 'dsseEnvelope' ? bundle.content.dsseEnvelope : undefined;
   } catch (error) {
     return { kind: 'failed', why: `the bundle did not verify: ${errorMessage(error)}` };
   }
-  const subjects = statementSubjects(payload);
+  return checkStatement(envelope, list);
+}
+
+/** The signed content of a bundle that verified: its DSSE envelope's payload and its type. */
+export interface SignedEnvelope {
+  readonly payloadType: string;
+  readonly payload: Buffer;
+}
+
+/**
+ * Whether a verified bundle's `envelope` (undefined: the bundle signs a bare message) is an in-toto provenance
+ * statement of `list` and nothing else. Apart from the signature check, as only a signed bundle reaches it and a
+ * spec cannot sign one for each wrong statement.
+ */
+export function checkStatement(envelope: SignedEnvelope | undefined, list: AttestedList): BundleCheck {
+  const { sha256 } = list;
+  if (envelope === undefined) return { kind: 'failed', why: 'the bundle signs a message, not an attestation statement' };
+  if (envelope.payloadType !== IN_TOTO_PAYLOAD_TYPE) {
+    return { kind: 'failed', why: `the bundle's payload is ${envelope.payloadType}, not an in-toto statement` };
+  }
+  const subjects = statementSubjects(envelope.payload);
   if (subjects === undefined) return { kind: 'failed', why: `the statement is no ${KIT_PROVENANCE_PREDICATE} provenance` };
   if (subjects.length !== 1) {
     return { kind: 'failed', why: `the statement has ${String(subjects.length)} subjects, not exactly one, so which release it is stays unsaid` };
