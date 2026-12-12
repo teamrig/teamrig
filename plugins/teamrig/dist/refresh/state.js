@@ -15,7 +15,9 @@ export const REFRESH_RESTART_NEXT_FORMAT = 2;
  * raised the threshold on a large context window. One threshold holds for every window since (T4083), so this code
  * writes no `largeWindow` and ignores one a file still has; the format stays 3, so a tab on an older release still
  * reads what this one writes. A format 1 or 2 file reads as it did, without a baseline; a file in a newer format reads
- * as absent and is never overwritten (`RefreshStore.setState`).
+ * as absent and is never overwritten (`RefreshStore.setState`). The `RefreshWindow` fields ride beside the phase in
+ * format 3 too: optional, so a release from before them reads the phase as it did and drops them on its next write,
+ * which only makes the window count as unreported.
  */
 export const REFRESH_STATE_FORMAT = 3;
 /** The format before `largeWindow`, still read. */
@@ -31,7 +33,7 @@ function restartRecordOf(text) {
     const format = record?.[VERSION_FIELD];
     return format === REFRESH_FORMAT || format === REFRESH_RESTART_NEXT_FORMAT ? record : undefined;
 }
-/** A state file's record: format 1 or 2; undefined for a damaged file or another format. */
+/** A state file's record: format 1, 2 or 3; undefined for a damaged file or another format. */
 function stateRecordOf(text) {
     const record = parseObject(text.trim());
     const version = record === undefined ? undefined : recordVersion(record);
@@ -153,8 +155,23 @@ function phaseOf(record, task, at, base) {
             return undefined;
     }
 }
-export function formatRefreshState(state) {
-    return toJsonlLine({ [VERSION_FIELD]: REFRESH_STATE_FORMAT, ...state });
+/** A positive whole number of tokens as a field to spread: none when absent or damaged, which counts as unreported. */
+function windowField(record, key) {
+    const value = record[key];
+    return isNonNegativeInteger(value) && value > 0 ? { [key]: value } : {};
+}
+/** The window fields of a state file's content; none for a file without them, a damaged one or another format. */
+export function parseRefreshWindow(text) {
+    const record = stateRecordOf(text);
+    if (record === undefined) {
+        return {};
+    }
+    const windowHostSession = stringField(record, 'windowHostSession');
+    return { ...windowField(record, 'window'), ...(windowHostSession === undefined ? {} : { windowHostSession }), ...windowField(record, 'windowWarned') };
+}
+/** The state file's line: the phase, when there is one, then the window fields given. */
+export function formatRefreshState(state, window = {}) {
+    return toJsonlLine({ [VERSION_FIELD]: REFRESH_STATE_FORMAT, ...state, ...window });
 }
 /** A request file's content; undefined when it is damaged or from another format. */
 export function parseRefreshRequest(text) {

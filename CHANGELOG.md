@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.561.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.560.0...teamrig-v0.561.0) (2026-12-12)
+
+
+### Features
+
+* **config:** refresh.sessionContextTokens, a refresh limit per session ([#1543](https://github.com/teamrig/teamrig/issues/1543)) ([74b438c](https://github.com/teamrig/teamrig/commit/74b438c24c166eefe63abcac8edd3e79094237b5))
+* **mod:** the refresh hand sends the context window again, and refresh-mid keeps it ([#1543](https://github.com/teamrig/teamrig/issues/1543)) ([aa8cc5b](https://github.com/teamrig/teamrig/commit/aa8cc5b0f01ac406d339f9871b788e0650b1886f))
+* **refresh:** cap a session's own limit at 80% of its reported context window, and say so once per window ([#1543](https://github.com/teamrig/teamrig/issues/1543)) ([c0ecee1](https://github.com/teamrig/teamrig/commit/c0ecee10c45f94e488d33b81d0cd663c0f698ce8))
+* **refresh:** the state file keeps the context window the mod last reported ([#1543](https://github.com/teamrig/teamrig/issues/1543)) ([b1e3d5f](https://github.com/teamrig/teamrig/commit/b1e3d5fd33c01c2cdf4797568b1da18c3d58347f))
+* **register:** an import's new task can carry a note, written as an update after its create (T6771) ([af79ce4](https://github.com/teamrig/teamrig/commit/af79ce4c2bee5e797279061db628a1c2bf8f9009))
+
+
+### Bug Fixes
+
+* **refresh:** a kept context window holds in the tab that reported it, and is unreported in another ([#1543](https://github.com/teamrig/teamrig/issues/1543)) ([3c41871](https://github.com/teamrig/teamrig/commit/3c41871a497348810d90a963f657e860e85318e9))
+* **refresh:** a window is left unrecorded in a newer teamrig's state file, and the decision goes on ([#1543](https://github.com/teamrig/teamrig/issues/1543)) ([07d8b8c](https://github.com/teamrig/teamrig/commit/07d8b8c08f127bd9b161151d004e4e20acfbdec3))
+* **sync:** an archived task holds its issue only until the issue changes after it; then the sync adds a task naming it (T6771) ([b1f98ef](https://github.com/teamrig/teamrig/commit/b1f98efc3ca3aa579e8dfc99afeed5ebb24d6306))
+* **sync:** hold the issues of tasks a rotation archived, adding no second task (T6771) ([fb0f129](https://github.com/teamrig/teamrig/commit/fb0f1294e759e80a5824985a3246d83cf600ce6d))
+
 ## [0.560.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.559.0...teamrig-v0.560.0) (2026-12-12)
 
 

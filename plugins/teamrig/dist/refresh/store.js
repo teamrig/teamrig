@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { writableObject } from "../core/jsonl.js";
 import { formatCarriedJobs, parseCarriedJobs } from "./carry.js";
 import { RestartLog } from "./restart-log.js";
-import { formatParkedRestart, formatRefreshRequest, formatRefreshState, formatRestartCancel, formatRestartRequest, parseParkedRestart, parseRefreshRequest, parseRefreshState, parseRestartCancel, parseRestartRequest, REFRESH_STATE_FORMAT, } from "./state.js";
+import { formatParkedRestart, formatRefreshRequest, formatRefreshState, formatRestartCancel, formatRestartRequest, parseParkedRestart, parseRefreshRequest, parseRefreshState, parseRefreshWindow, parseRestartCancel, parseRestartRequest, REFRESH_STATE_FORMAT, } from "./state.js";
 /**
  * Each session's refresh files. The state (`<id>.json`) is written only by the session itself, from
  * its commands and hooks; the lead's request (`<id>.request.json`) is a file of its own, so neither
@@ -45,11 +45,36 @@ export class RefreshStore {
         const text = await this.files.read(this.statePath(id));
         return text === undefined ? undefined : parseRefreshState(text);
     }
-    /** Throws NewerDataError when a newer teamrig wrote the file: an older one never overwrites what it cannot read. */
+    /**
+     * Writes the session's state, keeping the window fields the file holds: a phase change says nothing of the window.
+     * Throws NewerDataError when a newer teamrig wrote the file: an older one never overwrites what it cannot read.
+     */
     async setState(id, state) {
         const path = this.statePath(id);
-        writableObject(path, await this.files.read(path), REFRESH_STATE_FORMAT);
-        await this.files.write(path, formatRefreshState(state));
+        const text = await this.files.read(path);
+        writableObject(path, text, REFRESH_STATE_FORMAT);
+        await this.files.write(path, formatRefreshState(state, text === undefined ? {} : parseRefreshWindow(text)));
+    }
+    /**
+     * What the session's state file keeps of the context window of its tab on `hostSession`: none when it has no file or
+     * the file holds none. A window another tab of the session reported is left out, so it counts as unreported here.
+     */
+    async window(id, hostSession) {
+        const text = await this.files.read(this.statePath(id));
+        const { window, windowHostSession, ...kept } = text === undefined ? {} : parseRefreshWindow(text);
+        return window === undefined || windowHostSession === undefined || windowHostSession !== hostSession ? kept : { window, windowHostSession, ...kept };
+    }
+    /**
+     * Writes the window fields given over the file's, keeping its state; throws NewerDataError as `setState` does. Both
+     * read, merge and write with no lock, so of two hooks writing at one moment the later drops the other's field, which
+     * heals itself at the next tick.
+     */
+    async setWindow(id, window) {
+        const path = this.statePath(id);
+        const text = await this.files.read(path);
+        writableObject(path, text, REFRESH_STATE_FORMAT);
+        const state = text === undefined ? undefined : parseRefreshState(text);
+        await this.files.write(path, formatRefreshState(state, { ...(text === undefined ? {} : parseRefreshWindow(text)), ...window }));
     }
     async request(id) {
         const text = await this.files.read(this.requestPath(id));

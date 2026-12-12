@@ -5,7 +5,8 @@ import { addsOf, heldAt, scopePlace, scopeRequestOf } from "./import-scope.js";
 import { connectorState } from "../connector-state.js";
 import { GITHUB_SOURCE, isImportSource } from "../../register/model.js";
 import { addedTasks } from "../../sync/auto.js";
-import { importedTasks, linkedRefs, planSync } from "../../sync/plan.js";
+import { importedTasks, planSync } from "../../sync/plan.js";
+import { syncHolders } from "../../sync/retired.js";
 import { formatReportersFile, insideReporters, parseReportersFile, reporterLines } from "../../sync/reporters.js";
 import { ACTIVE_STATUSES } from "../../register/model.js";
 import { plainLine } from "../../core/printable.js";
@@ -177,7 +178,8 @@ async function syncTarget(run, on, target, say) {
     }
     read.notes.forEach((note) => say(`NOTE ${target}: ${note}`));
     const refOf = (issue) => on.tracker.refOf({ repo: target, number: issue.number });
-    const scoped = scopePlace({ kind: run.kind, source: on.tracker.source, target, sync: run.config.sync, request: { ...request, people: read.people ?? [], ...(read.pick === undefined ? {} : { pick: read.pick }) }, taken: on.places.get(target), active: active.length, plannedAdds: on.planned.adds, refOf, cut: read.cut === true }, read.issues, (issues) => planSync(issues, imported, on.rules, on.tracker, linkedRefs(tasks)));
+    const planHolders = await syncHolders(read.issues, tasks, on.rules, on.tracker, run.history);
+    const scoped = scopePlace({ kind: run.kind, source: on.tracker.source, target, sync: run.config.sync, request: { ...request, people: read.people ?? [], ...(read.pick === undefined ? {} : { pick: read.pick }) }, taken: on.places.get(target), active: active.length, plannedAdds: on.planned.adds, refOf, cut: read.cut === true }, read.issues, (issues) => planSync(issues, planHolders.imported, on.rules, on.tracker, planHolders.linked, planHolders.archived));
     if (scoped.place !== undefined) {
         on.places.set(target, scoped.place);
     }

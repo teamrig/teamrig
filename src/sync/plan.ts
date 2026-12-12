@@ -100,12 +100,15 @@ export function linkedRefs(tasks: Iterable<Task>): Set<string> {
  * notes and plans stay the team's. The title and description follow only while the issue is trusted or
  * accepted, so an outsider's edit after the accept stays on the tracker until someone accepts the issue again;
  * the task keeps the text of the last accept, and stays when its issue stops qualifying. An issue at a place the
- * tracker's config does not name has no ref, so it is neither written nor counted.
+ * tracker's config does not name has no ref, so it is neither written nor counted. An open issue whose only task the
+ * register archived (`archived`, from retired.ts) stays that task's while the tracker has not changed it since the
+ * task's last change, as a closed task's issue does (statusChange); changed after, it is added again, the new task's
+ * note naming the archived one.
  */
-export function planSync(issues: readonly HostIssue[], imported: ReadonlyMap<string, Task>, rules: ImportRules, tracker: ImportTracker, linked: ReadonlySet<string> = new Set()): SyncPlan {
+export function planSync(issues: readonly HostIssue[], imported: ReadonlyMap<string, Task>, rules: ImportRules, tracker: ImportTracker, linked: ReadonlySet<string> = new Set(), archived: ReadonlyMap<string, Task> = new Map()): SyncPlan {
   const perIssue = issues.flatMap((issue) => {
     const wanted = issueTask(issue, rules, tracker);
-    return wanted === undefined ? [] : [issueSteps(issue, wanted, imported, rules, tracker, linked)];
+    return wanted === undefined ? [] : [issueSteps(issue, wanted, { imported, linked, archived }, rules, tracker)];
   });
   const count = (known: boolean, writes: boolean): number => perIssue.filter((one) => one.known === known && (one.steps.length > 0) === writes).length;
   return {
@@ -124,20 +127,38 @@ interface IssueSteps {
   readonly leftOut?: number;
 }
 
-function issueSteps(issue: HostIssue, wanted: IssueTask, imported: ReadonlyMap<string, Task>, rules: ImportRules, tracker: ImportTracker, linked: ReadonlySet<string>): IssueSteps {
-  const task = imported.get(wanted.ref);
+/** What planSync matches an issue against: the import's tasks and the linked refs of the working set, and the archived holders. */
+interface PlanHolders {
+  readonly imported: ReadonlyMap<string, Task>;
+  readonly linked: ReadonlySet<string>;
+  readonly archived: ReadonlyMap<string, Task>;
+}
+
+function issueSteps(issue: HostIssue, wanted: IssueTask, holders: PlanHolders, rules: ImportRules, tracker: ImportTracker): IssueSteps {
+  const task = holders.imported.get(wanted.ref);
   const followsText = issueTrust(issue, rules.acceptLabel) !== 'untrusted';
-  if (linked.has(wanted.ref) && (task === undefined || finishedImport(task))) {
+  if (holders.linked.has(wanted.ref) && (task === undefined || finishedImport(task))) {
     return { known: true, steps: [] };
   }
   if (task === undefined) {
+    const earlier = holders.archived.get(wanted.ref);
+    if (earlier !== undefined && !changedSince(issue, earlier.updatedAt)) {
+      return { known: true, steps: [] };
+    }
     if (wanted.outcome !== 'open') {
       return { known: false, steps: [] };
     }
     if (!followsText) {
       return { known: false, steps: [], leftOut: issue.number };
     }
-    const input: ImportInput = { title: wanted.title, description: wanted.description, owner: wanted.owner, ref: wanted.ref, priority: wanted.priority };
+    const input: ImportInput = {
+      title: wanted.title,
+      description: wanted.description,
+      owner: wanted.owner,
+      ref: wanted.ref,
+      priority: wanted.priority,
+      ...(earlier === undefined ? {} : { note: `follows ${earlier.id}, archived ${earlier.status}: the issue changed on ${tracker.name} after that task's last change` }),
+    };
     return { known: false, steps: [{ kind: 'add', ref: wanted.ref, input }] };
   }
   const steps: SyncStep[] = [];

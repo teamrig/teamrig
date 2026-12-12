@@ -1291,20 +1291,21 @@ export class RegisterPolicy {
      * never writes a `gh:` task). The import keys its tasks on their ref, so a second one for the same issue is
      * refused, and so is one for an issue a team task already links to in its ref (an issue the team opened for
      * its own task, issue migrate): that task tracks it. Two issues may share a title, so the duplicate-title rule
-     * does not apply.
+     * does not apply. A note it comes with is judged as any note is.
      */
     importAdd(source, input, state) {
         const prefix = IMPORT_SOURCES[source];
         if (!input.ref.startsWith(prefix)) {
             return refuse(`ref ${input.ref} is not a ${source} ref: it starts with ${prefix}`);
         }
-        const fields = { ...input, source, due: input.due ?? null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null };
+        const { note, due, ...given } = input;
+        const fields = { ...given, source, due: due ?? null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null };
         const holder = [...state.tasks.values()].find((task) => task.ref === input.ref);
         if (holder !== undefined) {
             return refuse(`${holder.id} already has ref ${input.ref}`);
         }
-        const problem = this.checkFields(fields, importSource(source));
-        return problem === undefined ? ok(fields) : refuse(problem);
+        const problem = this.checkFields(fields, importSource(source)) ?? (note === undefined ? undefined : this.checkText('note', note));
+        return problem === undefined ? ok({ fields, note: note ?? null }) : refuse(problem);
     }
     /**
      * A title, description or priority the tracker changed, on the import's own task only. A field the task already has

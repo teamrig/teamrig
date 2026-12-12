@@ -4,10 +4,16 @@ export function autoRestartOf(config, id) {
     const { autoRestart } = config.refresh;
     return autoRestart === AUTO_RESTART_LEAD ? config.roles.lead === id : autoRestart;
 }
+/** The refresh limit `refresh.sessionContextTokens` sets for session `id`; undefined when it names none for it. */
+export function ownContextTokensOf(config, id) {
+    return Object.hasOwn(config.refresh.sessionContextTokens, id) ? config.refresh.sessionContextTokens[id] : undefined;
+}
 /**
- * The refresh settings of session `id`: one threshold, `contextTokens`, for every session whatever its context window
- * (T4083), as a 1M window's larger one left a tab that never reached it unrefreshed.
+ * The refresh settings of session `id`: its own limit from `refresh.sessionContextTokens` when it has one (#1543),
+ * else the one threshold, `contextTokens`, for every session whatever its context window, as a 1M window's
+ * larger one left a tab that never reached it unrefreshed.
  */
-export function sessionRefreshOf(config, _id) {
-    return config.refresh;
+export function sessionRefreshOf(config, id) {
+    const own = ownContextTokensOf(config, id);
+    return own === undefined ? config.refresh : { ...config.refresh, contextTokens: own };
 }

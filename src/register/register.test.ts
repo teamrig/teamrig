@@ -549,6 +549,20 @@ describe('Register, the GitHub import', () => {
     assert.equal(readEvents(files.get(LOG) ?? '').events.length, 3);
   });
 
+  it('writes a note an add comes with as an update after the create, both as github (T6771)', async () => {
+    const { files, register } = setup();
+    const { task, events } = written(await register.importAdd('github', { ...ISSUE, note: 'follows T9' }));
+    assert.deepEqual(
+      events.map((event) => [event.type, event.by, event.type === 'update' ? event.note : null, event.type === 'create' ? 'note' in event.task : null]),
+      [
+        ['create', 'github', null, false],
+        ['update', 'github', 'follows T9', null],
+      ],
+    );
+    assert.equal(task.ref, 'gh:acme/web#7');
+    assert.equal(readEvents(files.get(LOG) ?? '').events.length, 2);
+  });
+
   it('leaves a team task alone, and is no session that may write through the team path', async () => {
     const { files, register } = setup();
     written(await register.add('lead', { title: 'Ship login', description: 'what and why', owner: 'alpha', source: 'lead', priority: 1, ref: 'gh:acme/web#7' }));

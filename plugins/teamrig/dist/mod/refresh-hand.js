@@ -82,8 +82,11 @@ export class RefreshHand {
     constructor(host) {
         this.host = host;
     }
-    /** At a tool result of the main conversation, with the context the last reply read; never rejects. */
-    async afterTool(tokens) {
+    /**
+     * At a tool result of the main conversation, with the context the last reply read and the context window reported
+     * with it, which the CLI checks a session's own refresh limit against (#1543); never rejects.
+     */
+    async afterTool(tokens, window) {
         if (this.looking) {
             return { kind: 'overlap' };
         }
@@ -98,7 +101,7 @@ export class RefreshHand {
         }
         this.looking = true;
         try {
-            return await this.look(now, tokens);
+            return await this.look(now, tokens, window);
         }
         catch (error) {
             // Not asked again at every tool result while the CLI fails: only at the recheck.
@@ -120,8 +123,8 @@ export class RefreshHand {
             return { kind: 'failed', error: messageOf(error) };
         }
     }
-    async look(now, tokens) {
-        const run = await this.run('refresh-mid', { tokens });
+    async look(now, tokens, window) {
+        const run = await this.run('refresh-mid', window === undefined ? { tokens } : { tokens, window });
         const answer = run.exitCode === 0 ? parseMidTurnAnswer(run.stdout) : undefined;
         if (answer === undefined) {
             throw new Error(`hook refresh-mid exited ${run.exitCode}: ${run.stdout.trim().slice(0, 200)}`);

@@ -363,6 +363,7 @@ export const DEFAULT_SYNC = { scope: DEFAULT_SCOPE, ...DEFAULT_CAPS };
 export const DEFAULT_REFRESH = {
     enabled: true,
     contextTokens: 120_000,
+    sessionContextTokens: {},
     everyTasks: 3,
     everyTasksMinTokens: 80_000,
     tabTitle: true,
