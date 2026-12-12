@@ -83,6 +83,18 @@ describe("Claude Code's paths", () => {
     }
   });
 
+  it("names a person's local settings, commands and output styles, and a project's commands, as its other setup places", () => {
+    const project = join('/', 'work', 'app');
+    assert.deepEqual(pathsIn({}).userSetupExtras(USER_HOME), [
+      join(USER_HOME, '.claude', 'settings.local.json'),
+      join(USER_HOME, '.claude', 'commands'),
+      join(USER_HOME, '.claude', 'output-styles'),
+    ]);
+    const moved = pathsIn({ CLAUDE_CONFIG_DIR: join('/', 'cfg') });
+    assert.deepEqual(moved.userSetupExtras(USER_HOME), [join('/', 'cfg', 'settings.local.json'), join('/', 'cfg', 'commands'), join('/', 'cfg', 'output-styles')]);
+    assert.deepEqual(moved.projectSetupExtras(project), [join(project, '.claude', 'commands')], 'the variable moves no project folder');
+  });
+
   it("keeps a project's memory in a folder named by the project's path, each character but a letter or digit a dash", () => {
     const moved = pathsIn({ CLAUDE_CONFIG_DIR: join('/', 'cfg') });
     assert.equal(pathsIn({}).memoryFolder(USER_HOME, 'C:\\Work\\my_app.v2'), join(USER_HOME, '.claude', 'projects', 'C--Work-my-app-v2', 'memory'));

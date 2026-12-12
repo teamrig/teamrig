@@ -68,6 +68,9 @@ export function hostPaths(env: HostDeps['env'], platform: HostDeps['platform']):
     projectSkills: (project) => join(project, PROJECT_DIR, 'skills'),
     userAgents: (userHome) => join(home(userHome), 'agents'),
     projectAgents: (project) => join(project, PROJECT_DIR, 'agents'),
+    // A person's own local settings beside the shared ones, their slash commands and output styles.
+    userSetupExtras: (userHome) => ['settings.local.json', 'commands', 'output-styles'].map((name) => join(home(userHome), name)),
+    projectSetupExtras: (project) => [join(project, PROJECT_DIR, 'commands')],
     memoryFolder,
     memoryIndex: (userHome, project) => join(memoryFolder(userHome, project), MEMORY_INDEX),
     memoryFolders: (userHome) => join(home(userHome), 'projects', '*', 'memory'),
