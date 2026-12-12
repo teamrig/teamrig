@@ -169,12 +169,21 @@ describe('hook restore-track', () => {
   });
 
   it('records the host modes the session runs in, so a restore resumes it in them, and none for a plain session (T6048)', async () => {
+    // Its start names them: a session teamrig first sees mid-run records none (T6500).
+    const begin = (kit: CliHarness, env: Env): Promise<CliResult> =>
+      kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'startup' }), env, sessionProcesses: new FakeSessionProcesses(7000) });
+    const codeModeEnv = { ...LAUNCHED, CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' };
     const codeMode = new CliHarness();
-    await track(codeMode, payload('UserPromptSubmit'), { ...LAUNCHED, CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' });
+    await begin(codeMode, codeModeEnv);
+    await track(codeMode, payload('UserPromptSubmit'), codeModeEnv);
     assert.deepEqual((await entryOf(codeMode))?.modes, { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' });
     const plain = new CliHarness();
+    await begin(plain, LAUNCHED);
     await track(plain, payload('UserPromptSubmit'));
     assert.deepEqual((await entryOf(plain))?.modes, {}, 'ran in none, so a restore resumes it without the mode');
+    const midRun = new CliHarness();
+    await track(midRun, payload('UserPromptSubmit'), codeModeEnv);
+    assert.equal((await entryOf(midRun))?.modes, undefined, 'first seen mid-run: its modes are unknown');
   });
 
   it('keeps the modes a host session began with through a resume, and records none for a resume no entry holds (T6500)', async () => {
