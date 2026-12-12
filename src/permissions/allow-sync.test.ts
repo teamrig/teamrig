@@ -12,8 +12,8 @@ import { READ_ROUTE_COMMANDS } from './route-read.ts';
 const PERMISSIONS = shippedPermissions();
 
 /**
- * The synced set as the security reviewer read it (verdict T5156). A route command joining the S1 route lands here
- * only after that review: either list changing fails this spec until it does.
+ * The synced set as the security reviewer read it (verdict T5156; overview by T6901). A route command joining the S1
+ * route lands here only after that review: either list changing fails this spec until it does.
  */
 const REVIEWED: readonly string[] = [
   'start',
@@ -49,6 +49,7 @@ const REVIEWED: readonly string[] = [
   'secrets staged',
   'stable-periods',
   'deploy-status',
+  'overview',
 ];
 
 function settings(allow: readonly string[]): JsonRecord {
