@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { isStringArray, type HostDenyRules, type HostPermissions, type HostTrustedRoutes, type JsonRecord, type PermissionsAnswer, type PermissionsDocument, type PermissionsReading, type TrustedRoutesPlan } from '../../plugin-api/index.ts';
+import { isStringArray, type HostBlockRule, type HostDenyRules, type HostPermissions, type HostTrustedRoutes, type JsonRecord, type PermissionsAnswer, type PermissionsDocument, type PermissionsReading, type TrustedRoutesPlan } from '../../plugin-api/index.ts';
 import { defineContract, type ContractCase, type Subject } from '../contract.ts';
 
 /** The permission rules a case has the host's settings hold; a list left out is one the settings do not have. */
@@ -237,9 +237,17 @@ const CASES: readonly PermissionsCase[] = [
     features: ['permissions.deny-lines'],
     run: ({ port, world }) => {
       const { blockRules } = port;
+      const perFile = port.denyRules.blockRules;
+      const fileRules = (settings: JsonRecord): readonly HostBlockRule[] => (perFile === undefined ? [] : valueOf(perFile(port.document.format(settings), 'kit'), 'the block rules read'));
       if (world.blocking === undefined) {
         assert.deepEqual(blockRules?.(world.settings(FIRST), 'kit') ?? [], [], 'the port lists block rules the host has no place for');
+        assert.deepEqual(fileRules(world.settings(FIRST)), [], 'the deny rules list block rules the host has no place for');
         return;
+      }
+      if (perFile !== undefined) {
+        assert.ok(fileRules(world.blocking('kit queue')).length > 0, "a rule on kit queue in the rules document's text is not listed");
+        assert.deepEqual(fileRules(world.settings(FIRST)), [], 'a rules text with no rule on kit lists one');
+        assert.deepEqual(fileRules(world.blocking('other queue')), [], "a rule on another program in a rules text is listed as kit's");
       }
       assert.ok(blockRules !== undefined, 'the port cannot list the rules that block a command');
       const listed = blockRules(world.blocking('kit queue'), 'kit');

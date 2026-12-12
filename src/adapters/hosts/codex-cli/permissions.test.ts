@@ -229,6 +229,45 @@ describe('codexPermissions deny rules (T6173)', () => {
   });
 });
 
+describe('codexPermissions block rules (T6903)', () => {
+  const perFile = permissions.denyRules.blockRules;
+  if (perFile === undefined) throw new Error('Codex CLI reads no block rules from its rules files');
+  const shown = (text: string, program = 'teamrig', on = perFile): string[] => valueOf(on(text, program)).map((rule) => `${rule.effect} ${rule.setting}: ${rule.rule}`);
+
+  it('lists the forbidden and prompt rules on the program in any file, in any spelling, and none that allow or name another', () => {
+    const text = [
+      "prefix_rule(pattern = ['teamrig', 'merge'], decision = 'forbidden')",
+      'prefix_rule(pattern=[["teamrig", "npx"], "queue"], decision="prompt")',
+      'prefix_rule(pattern = ["teamrig", "list"])',
+      'prefix_rule(pattern = ["git", "push"], decision = "forbidden")',
+    ].join('\n');
+    assert.deepEqual(shown(text), [
+      'deny prefix_rule decision "forbidden": prefix_rule(pattern = ["teamrig", "merge"], decision = "forbidden")',
+      'ask prefix_rule decision "prompt": prefix_rule(pattern = [["teamrig","npx"], "queue"], decision = "prompt")',
+    ]);
+  });
+
+  it('matches the program as Codex does on Windows: case and a program suffix aside', () => {
+    const windows = codexPermissions({}, 'win32').denyRules.blockRules;
+    assert.ok(windows !== undefined);
+    assert.equal(shown('prefix_rule(pattern = ["TeamRig.cmd", "merge"], decision = "forbidden")', 'teamrig', windows).length, 1);
+    assert.deepEqual(shown('prefix_rule(pattern = ["TeamRig.cmd", "merge"], decision = "forbidden")'), []);
+  });
+
+  it('answers a problem for a file Codex could not read, never its text', () => {
+    const answer = perFile('prefix_rule(pattern = ["teamrig"', 'teamrig');
+    assert.equal(answer.ok, false);
+  });
+
+  it("lists the forbidden rules of teamrig's own file on the program", () => {
+    const { blockRules } = permissions;
+    assert.ok(blockRules !== undefined);
+    assert.deepEqual(blockRules({ allow: ['teamrig list'], deny: ['teamrig merge', 'printenv'] }, 'teamrig'), [
+      { setting: 'prefix_rule decision "forbidden"', rule: 'prefix_rule(pattern = ["teamrig", "merge"], decision = "forbidden")', effect: 'deny' },
+    ]);
+  });
+});
+
 describe('codexPermissions bypass files (T6163)', () => {
   function bypassFilesOf(env: Record<string, string>, platform: NodeJS.Platform) {
     const files = codexPermissions(env, platform).bypassFiles;
