@@ -73,7 +73,9 @@ export const UNREAD_INBOX_DAYS = 7;
  * - `cli-path`: the kit home's bin folder is not on the user's PATH, so `teamrig` runs in no terminal of the user's
  *   own (T5095: the owner's `teamrig ui` was not found in PowerShell);
  * - `handover-long`: a session's handover past `refresh.handoverWarnBytes`, which its every fresh start reads whole,
- *   most often as it holds how-tos or code maps that belong in skills and reference files (T2537).
+ *   most often as it holds how-tos or code maps that belong in skills and reference files (T2537);
+ * - `restore-missing`: no logon entry starts the restore while nobody ran `restore uninstall`, so a restart of this
+ *   machine brings no session back, as on a machine a team was moved or imported to (T6908).
  */
 export type FindingKind =
   | 'requirement'
@@ -102,7 +104,8 @@ export type FindingKind =
   | 'shell-history'
   | 'page-webhook'
   | 'cli-path'
-  | 'handover-long';
+  | 'handover-long'
+  | 'restore-missing';
 
 /** A session's handover file and its size in bytes, as `doctor` weighs it against `refresh.handoverWarnBytes`. */
 export interface HandoverSize {
