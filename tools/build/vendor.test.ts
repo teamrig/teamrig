@@ -76,6 +76,32 @@ describe('vendor', () => {
     assert.match(result.stderr, /a needs b, which package\.json's dependencies do not list/);
   });
 
+  it('fails on a package.json or an installed manifest it cannot read a pinned dependency from', () => {
+    const cases: readonly { what: string; root: string; installed?: string; error: RegExp }[] = [
+      { what: 'a root that is no object', root: '[]', error: /package\.json is not a JSON object/ },
+      { what: 'dependencies that are no object', root: '{"dependencies":"a"}', error: /package\.json: dependencies is not an object/ },
+      { what: 'a dependency with no version', root: '{"dependencies":{"a":1}}', error: /package\.json: a names no version/ },
+      { what: 'an installed manifest that is no object', root: '{"dependencies":{"a":"1.0.0"}}', installed: '[]', error: /a: package\.json pins 1\.0\.0, node_modules holds undefined/ },
+    ];
+    for (const { what, root, installed, error } of cases) {
+      repo.write('package.json', `${root}\n`);
+      if (installed !== undefined) repo.write('node_modules/a/package.json', `${installed}\n`);
+      const result = repo.run(CLI);
+      assert.notEqual(result.status, 0, what);
+      assert.match(result.stderr, error, what);
+      assert.equal(repo.has(VENDOR), false, what);
+    }
+  });
+
+  it('fails on a package that ships no license file and names no license', () => {
+    repo.write('package.json', `${JSON.stringify({ dependencies: { a: '1.0.0' } })}\n`);
+    repo.write('node_modules/a/package.json', `${JSON.stringify({ name: 'a', version: '1.0.0' })}\n`);
+
+    const result = repo.run(CLI);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /a ships no license file and names no license/);
+  });
+
   it('copies nothing when package.json lists no runtime dependency', () => {
     repo.write('package.json', `${JSON.stringify({ devDependencies: { typescript: '6.0.0' } })}\n`);
 
