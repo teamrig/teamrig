@@ -21,6 +21,14 @@ const WIN_PERM_PROOF = {
   evidence: 'proofs/antigravity-cli.md#permissionsdeny-lines',
 } as const;
 
+/** The home-folder lines' run: full paths deny in any case, with either separator and through a relative path. */
+const WIN_HOME_DENY_PROOF = {
+  os: 'windows',
+  toolVersion: '1.5.22',
+  date: '2026-12-12',
+  evidence: 'proofs/antigravity-cli.md#permissionsdeny-lines',
+} as const;
+
 const WIN_TRANSCRIPT_PROOF = {
   os: 'windows',
   toolVersion: '1.5.14',
@@ -148,7 +156,7 @@ export const declaration: HostDeclaration = {
       kind: 'partial',
       missing: 'pattern wildcards in read_file() and command(), subfolder globbing, and ~ expansion in read_file()',
       notice: 'agy 1.5.14 blocks root/full-path read_file(<file>) and exact command(<cmd>); bare command(*) matches in allow, but path/pattern wildcards (*, **), ~, and trailing-* rules do not fire on 1.5.14',
-      proofs: [WIN_PERM_PROOF],
+      proofs: [WIN_PERM_PROOF, WIN_HOME_DENY_PROOF],
     },
     'permissions.allow-sync': {
       kind: 'unsupported',

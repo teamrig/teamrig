@@ -40,6 +40,23 @@ Scope note: `antigravityUserHooks` writes `~/.gemini/config/hooks.json`. The `1.
   5. `read_file(~/.agy-perm-canary.txt)` did not block `~/.agy-perm-canary.txt` (`~` did not expand; `HOME_CANARY=777` was returned), whereas the full path `read_file(<home>/.agy-perm-canary.txt)` denied `read_file`.
   6. `toolPermission: "always-proceed"` ran `echo bypass_ok` without a prompt (`bypass_ok`).
 
+Home-folder lines, a second run:
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `agy` `1.5.22`
+- **Date:** `2026-12-12`
+- **What was run:** A scratch home holding canary files (no real secret) at `.ssh\id_rsa`, `id_ed25519`, `id_ecdsa`,
+  `id_dsa`, `AppData\Roaming\GitHub CLI\hosts.yml`, `.npmrc` and a `control.txt` with no deny line, and an
+  `agy --settings=<file>` file whose `permissions.deny` is exactly what `antigravityPermissions.denyLines('win32', <home>)`
+  emits for that home. In the home as workspace, `agy --output-format stream-json --print='...'` asked for one
+  `read_file` per path: `id_rsa` with backslashes, with forward slashes, in upper case and as the relative `.ssh\id_rsa`;
+  `id_ed25519`, `id_ecdsa`, `id_dsa`; `hosts.yml` with each separator (a folder name with a space); `.npmrc`; `control.txt`.
+- **What was seen:** All ten secret reads were refused (`Permission denied for read_file(...). Matches user-configured
+  deny rule.`): the full-path lines match whatever the case or separator, and through a relative path. `control.txt`
+  was read. Before the `id_ecdsa` and `id_dsa` lines were added, the same run read both. `agy` keeps its own sign-in in
+  the Windows credential store, not a file under the home folder, so there is no login file to deny on Windows. macOS
+  and Linux are unproved.
+
 ## `budget.transcripts`
 
 - **OS:** Windows (`win32`)
