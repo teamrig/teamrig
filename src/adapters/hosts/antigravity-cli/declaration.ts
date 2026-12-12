@@ -111,13 +111,20 @@ export const declaration: HostDeclaration = {
     'hooks.permission-refuse': NO_HOST_SUPPORT('PermissionRequest hook'),
     'hooks.output-redact': {
       kind: 'partial',
-      missing: 'redaction of an MCP tool answer, and any redaction on agy older than 1.5.22',
-      notice: 'agy 1.5.22 replaces a built-in tool result through PostToolUse overwriteResult; an MCP tool answer is not proved, and agy 1.5.14 redacted nothing',
+      missing: 'any redaction on agy older than 1.5.22, and agy keeps an MCP tool’s raw answer in its own step file',
+      notice:
+        'agy 1.5.22 replaces a built-in or MCP tool result through PostToolUse overwriteResult; agy still writes an MCP answer raw to brain/<id>/.system_generated/steps/<n>/output.txt, and agy 1.5.14 redacted nothing',
       proofs: [
         {
           os: 'windows',
           toolVersion: '1.5.22',
           date: '2026-12-04',
+          evidence: 'proofs/antigravity-cli.md#hooksoutput-redact',
+        },
+        {
+          os: 'windows',
+          toolVersion: '1.5.22',
+          date: '2026-12-12',
           evidence: 'proofs/antigravity-cli.md#hooksoutput-redact',
         },
       ],

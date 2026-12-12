@@ -136,6 +136,17 @@ Second run, on a newer `agy`:
   3. Every tool result in `transcript.jsonl`, `transcript_full.jsonl` and `chunks/` is the redacted one; the marker stays only where it was typed (the prompt and the `run_command` command line).
   4. An MCP tool's answer was not probed.
 
+Third run, an MCP tool's answer:
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `agy` `1.5.22`
+- **Date:** `2026-12-12`
+- **What was run:** A stdio MCP server with one tool, `get_marker`, whose answer holds a marker, set up in `mcp_config.json` under a scratch profile (`HOME` and `USERPROFILE` pointed at it); in the project's `.agents/hooks.json`, a `PostToolUse` hook on `*` that logs its input and a probe hook that answers `{"overwriteResult": "<result>"}` with the marker replaced by `[REDACTED-BY-PROBE]`; `agy --dangerously-skip-permissions --print="Call the get_marker tool of the probe MCP server once and quote its answer verbatim..."`, first with the probe hook's matcher `mcp_.*`, then `call_mcp_tool`.
+- **What was seen:**
+  1. `agy` makes every MCP call through its one tool `call_mcp_tool`, the server and tool in its arguments: `{"name":"call_mcp_tool","args":{"ServerName":"probe","ToolName":"get_marker","Arguments":{}}}`. A matcher of `mcp_.*` never fires, and the model quoted the raw marker.
+  2. With the matcher `call_mcp_tool`, the model quoted `[REDACTED-BY-PROBE]`, and `transcript.jsonl`, `transcript_full.jsonl` and `chunks/` hold only the redacted answer.
+  3. `agy` also writes the MCP tool's raw answer to `brain/<id>/.system_generated/steps/<n>/output.txt` before the hook runs; a built-in `read_file` call in the same setup left no such file.
+
 ## `hooks.prompt-secret`
 
 - **OS:** Windows (`win32`)
