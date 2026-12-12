@@ -76,6 +76,11 @@ export interface RegisterCheckConfig {
    * OVER-SIZE; 0 turns the flag off.
    */
   readonly overSizeMultiple: number;
+  /**
+   * More than this many branches, local and on origin as last fetched, of a repository in delivery.repos look landed
+   * on its base (no commit off it, or each commit's subject on it) is BRANCH-LEFTOVER; 0 turns the flag off (T6932).
+   */
+  readonly leftoverBranches: number;
   readonly weekLengthDays: number;
   /**
    * The files `check` scans for `stopgap T<id>` tags besides every skill: paths relative to the team's project

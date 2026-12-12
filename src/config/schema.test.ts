@@ -166,6 +166,7 @@ const LIMIT_PATHS: { readonly [Name in keyof typeof CONFIG_LIMITS]: string } = {
   maxSelfMadePerDay: 'register.check.maxSelfMadePerDay',
   goalProgressDays: 'register.check.goalProgressDays',
   overSizeMultiple: 'register.check.overSizeMultiple',
+  leftoverBranches: 'register.check.leftoverBranches',
   stopgapFiles: 'register.check.stopgapFiles',
   persistentFailureHours: 'alerts.persistentFailureHours',
   slicesPerSession: 'focus.slicesPerSession',
