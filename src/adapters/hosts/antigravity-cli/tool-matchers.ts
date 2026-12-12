@@ -9,14 +9,15 @@
  * naming a tool this table does not know is refused, since a guess would either miss calls or guard the wrong tool.
  *
  * A few matchers name a family of tools by pattern rather than one tool: Claude Code and Codex name an MCP server's
- * tool `mcp__<server>__<tool>`, agy names it with one underscore (the host study's ToolCallShape row), so the pattern
- * is rewritten from the table below rather than refused, and a hook on MCP results (secret-redact) still loads there.
+ * tool `mcp__<server>__<tool>`, while agy 1.5.22 runs every MCP tool through its one tool `call_mcp_tool`, the server
+ * and tool in its `ServerName` and `ToolName` arguments (T6554 live probe). So the pattern is rewritten from the table
+ * below rather than refused, and a hook on MCP results (secret-redact) still loads there.
  */
 
 import type { AntigravityToolName } from './tool-call.ts';
 
 const AGY_PATTERN_OF: Readonly<Record<string, string>> = {
-  'mcp__.*': 'mcp_.*',
+  'mcp__.*': 'call_mcp_tool',
 };
 
 const AGY_TOOLS_OF: Readonly<Record<string, readonly AntigravityToolName[]>> = {

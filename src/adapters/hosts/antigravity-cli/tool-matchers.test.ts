@@ -21,9 +21,9 @@ describe('agyMatcherOf', () => {
     assert.deepEqual(agyMatcherOf('*'), { ok: true, matcher: '*' });
   });
 
-  it('rewrites the MCP tool pattern in agy’s single-underscore names, alone or in a list (T6171)', () => {
-    assert.deepEqual(agyMatcherOf('mcp__.*'), { ok: true, matcher: 'mcp_.*' });
-    assert.deepEqual(agyMatcherOf('Read|mcp__.*'), { ok: true, matcher: 'view_file|read_file|mcp_.*' });
+  it('rewrites the MCP tool pattern as agy’s one MCP tool, call_mcp_tool, alone or in a list (T6554)', () => {
+    assert.deepEqual(agyMatcherOf('mcp__.*'), { ok: true, matcher: 'call_mcp_tool' });
+    assert.deepEqual(agyMatcherOf('Read|mcp__.*'), { ok: true, matcher: 'view_file|read_file|call_mcp_tool' });
     assert.deepEqual(agyMatcherOf('mcp_.*'), { ok: false, reason: 'the matcher mcp_.* names the tool mcp_.*, which has no rule for an Antigravity tool' });
   });
 

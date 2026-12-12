@@ -112,9 +112,9 @@ describe('antigravityHooksFile on the shipped hooks file', () => {
     assert.ok(group?.PostToolUse?.some((entry) => entry.matcher === '*'));
   });
 
-  it("runs secret-redact after agy's MCP tools, named with one underscore (T6171)", () => {
-    const after = (group?.PostToolUse ?? []).filter((entry) => entry.matcher !== '*' && new RegExp(`^(?:${entry.matcher})$`, 'u').test('mcp_docs_search'));
-    assert.deepEqual(after.map((entry) => entry.matcher), ['mcp_.*']);
+  it("runs secret-redact after agy's MCP calls, all made through its tool call_mcp_tool (T6554)", () => {
+    const after = (group?.PostToolUse ?? []).filter((entry) => entry.matcher !== '*' && new RegExp(`^(?:${entry.matcher})$`, 'u').test('call_mcp_tool'));
+    assert.deepEqual(after.map((entry) => entry.matcher), ['call_mcp_tool']);
     assert.deepEqual(after.flatMap((entry) => entry.hooks.flatMap((hook) => hooksOf(hook.command))), ['secret-redact']);
   });
 
