@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { FileBytes } from '../core/file-bytes.ts';
 import { MANIFEST } from '../permissions/trim.ts';
-import { readManifest } from '../setup/backup-manifest.ts';
+import { isRecord } from '../core/guards.ts';
 import { CliHarness, APP, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { MemoryPathProbe } from '../testing/memory-files.ts';
 import { textFileBytes } from '../testing/text-file-bytes.ts';
@@ -33,7 +33,9 @@ async function seeded(): Promise<CliHarness> {
 }
 
 function optionsOf(kit: CliHarness, extra: RunOptions = {}): RunOptions {
-  return { platform: 'linux', env: { XDG_STATE_HOME: STATE }, probe: new MemoryPathProbe(kit.files), ...extra };
+  // The platform this spec runs on, not the test world's Linux: the AI CLI's places are spelled by it, and a backup
+  // compares them by its rules.
+  return { platform: process.platform, env: { XDG_STATE_HOME: STATE }, probe: new MemoryPathProbe(kit.files), ...extra };
 }
 
 /** A backup at STAMP, then the settings edited, the skill deleted and a new skill made. */
@@ -81,8 +83,8 @@ describe('teamrig setup backup', () => {
     const result = await kit.run(['setup', 'backup', '--project', APP], optionsOf(kit));
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
     assert.ok(result.stdout.includes('  team-skills: 2 file(s)'), result.stdout.join('\n'));
-    const read = await readManifest(kit.files, join(ROOT, STAMP));
-    assert.equal(read.kind === 'read' ? read.manifest.teamSkills : undefined, join(TEAM_HOME, 'skills'));
+    const written: unknown = JSON.parse(kit.files.get(join(ROOT, STAMP, MANIFEST)) ?? 'null');
+    assert.equal(isRecord(written) ? written['teamSkills'] : undefined, join(TEAM_HOME, 'skills'));
     await kit.files.remove(teamSkill);
     kit.clock.advance(1000);
     const restored = await kit.run(['setup', 'restore', STAMP, '--yes'], optionsOf(kit));
@@ -217,5 +219,32 @@ describe('teamrig setup restore', () => {
     assert.equal(unreadable.code, EXIT.failed);
     assert.deepEqual(unreadable.stderr, [`FAILED the manifest of setup backup ${STAMP} is not one this teamrig wrote; nothing written`]);
     assert.deepEqual((await kit.run(['setup', 'restore'], optionsOf(kit))).stdout, [`BACKUPS 1 in ${ROOT}`, `  ${STAMP}  unreadable manifest`]);
+  });
+
+  it('restores a format 2 backup, made before a backup named its AI CLI, as one of Claude Code in its claudeDir (T6969)', async () => {
+    const kit = await changedSince();
+    const manifestPath = join(ROOT, STAMP, MANIFEST);
+    const written: unknown = JSON.parse(kit.files.get(manifestPath) ?? 'null');
+    assert.ok(isRecord(written));
+    const { host, hostHome, ...rest } = written;
+    assert.deepEqual([host, hostHome], ['claude-code', CLAUDE], "a new backup names its AI CLI and that one's own folder");
+    await kit.files.write(manifestPath, JSON.stringify({ ...rest, format: 2, claudeDir: hostHome }));
+    const restored = await kit.run(['setup', 'restore', STAMP, '--yes'], optionsOf(kit));
+    assert.equal(restored.code, EXIT.ok, restored.stderr.join('\n'));
+    assert.equal(kit.files.get(SETTINGS), '{"model": "opus"}');
+    assert.equal(kit.files.get(SKILL), 'deploy');
+  });
+
+  it('refuses a backup of an AI CLI this teamrig does not ship, writing nothing, and lists it with why (T6969)', async () => {
+    const kit = await changedSince();
+    const manifestPath = join(ROOT, STAMP, MANIFEST);
+    const written: unknown = JSON.parse(kit.files.get(manifestPath) ?? 'null');
+    assert.ok(isRecord(written));
+    await kit.files.write(manifestPath, JSON.stringify({ ...written, host: 'other-cli' }));
+    const refused = await kit.run(['setup', 'restore', STAMP, '--yes'], optionsOf(kit));
+    assert.deepEqual([refused.code, refused.stdout], [EXIT.refused, [`REFUSED setup backup ${STAMP} is of other-cli, whose folders this run cannot name: teamrig ships no AI CLI "other-cli"; nothing written`]]);
+    assert.equal(kit.files.get(SETTINGS), '{"model": "haiku"}');
+    const listed = await kit.run(['setup', 'restore'], optionsOf(kit));
+    assert.ok(listed.stdout.includes(`  ${STAMP}  of other-cli: teamrig ships no AI CLI "other-cli"`), listed.stdout.join('\n'));
   });
 });

@@ -1,8 +1,13 @@
 import { errorMessage } from '../core/guards.ts';
 import { pathKey } from '../core/paths.ts';
 import type { BackupEntry, BackupManifest } from './backup-manifest.ts';
-import { findSetupPlaces } from './backup-places.ts';
+import { findSetupPlaces, type SetupHost, type SetupLocations } from './backup-places.ts';
 import { sha256Of, storedPath, type SetupPorts } from './backup.ts';
+
+/** Where the setup a backup was made of lives, as its manifest recorded. */
+export function locationsOf(manifest: BackupManifest): SetupLocations {
+  return { host: manifest.host, hostHome: manifest.hostHome, project: manifest.project, teamSkills: manifest.teamSkills };
+}
 
 /**
  * What a restore does with one file the backup keeps: put its copy back over a changed file or a deleted one, leave
@@ -49,13 +54,13 @@ async function actionOf(ports: SetupPorts, dir: string, entry: BackupEntry): Pro
  * Compares the setup the backup in `dir` was made of with its manifest, one file at a time so no more than two
  * files are read at once, and finds the setup files made since, the same way the backup found its own.
  */
-export async function planRestore(ports: SetupPorts, dir: string, manifest: BackupManifest): Promise<RestorePlan> {
+export async function planRestore(ports: SetupPorts, host: SetupHost, dir: string, manifest: BackupManifest): Promise<RestorePlan> {
   const files: PlannedFile[] = [];
   for (const entry of manifest.files) {
     files.push({ entry, action: await actionOf(ports, dir, entry) });
   }
   const kept = new Set(manifest.files.map((entry) => pathKey(entry.source)));
-  const places = await findSetupPlaces(ports, { claudeDir: manifest.claudeDir, project: manifest.project, teamSkills: manifest.teamSkills });
+  const places = await findSetupPlaces(ports, host, locationsOf(manifest));
   const added = places.files.filter((file) => !kept.has(pathKey(file.source))).map((file) => file.source);
   return { files, added };
 }

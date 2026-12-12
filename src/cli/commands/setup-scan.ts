@@ -18,7 +18,8 @@ import { scanSetup } from '../../setup/scan.ts';
 import { claudeSkillDoctor } from '../../setup/skill-doctor.ts';
 import { projectsSettingsScope, teamSettingsScope } from '../allow-scope.ts';
 import { noPositionals, UsageError, type ParsedArgs } from '../args.ts';
-import { launcherIfTold, pathsOf, permissionsOf, pluginIfKept, sessionTranscriptsIfKnown, transcriptsOf } from '../host.ts';
+import { hostIdOf, launcherIfTold, pathsOf, permissionsOf, pluginIfKept, sessionTranscriptsIfKnown, transcriptsOf } from '../host.ts';
+import { setupHostOf } from '../setup-host.ts';
 import { teamFolders, teamProjectOf } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { teamRulesPathsOf } from '../team-rules.ts';
@@ -109,8 +110,8 @@ export async function scan(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
     conflicts: team?.config.ruleConflicts ?? [],
     cleared: await clearedOf(runtime, team),
   });
-  const backups = await listBackups({ files: runtime.files, probe: runtime.probe }, setupBackupsDir(runtime.env, runtime.userHome, runtime.platform));
-  const backup = latestBackupOf(backups, { claudeDir, project, teamSkills: teamSkillsOf(team?.kit.paths.skills, claudeDir) });
+  const backups = await listBackups({ files: runtime.files, probe: runtime.probe }, setupBackupsDir(runtime.env, runtime.userHome, runtime.platform), setupHostOf(runtime));
+  const backup = latestBackupOf(backups, { host: hostIdOf(runtime), hostHome: claudeDir, project, teamSkills: teamSkillsOf(team?.kit.paths.skills, host.skills(runtime.userHome)) });
   const lines = scanReport(found, { project, paths: host, team: team?.name, days, now: runtime.clock.now(), maxMb, userHome: runtime.userHome, secrets, backup });
   lines.forEach((line) => runtime.out.stdout(line));
   return EXIT.ok;

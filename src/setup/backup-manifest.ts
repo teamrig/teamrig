@@ -1,14 +1,24 @@
 import { isAbsolute, join } from 'node:path';
 import type { Files } from '../core/files.ts';
 import { isNonNegativeInteger, isRecord, isStringArray, stringField } from '../core/guards.ts';
-import { pathKey } from '../core/paths.ts';
+import { samePath } from '../core/paths.ts';
 import { MANIFEST } from '../permissions/trim.ts';
-import { sourceOfStored, type SetupLocations, type SkippedFolder } from './backup-places.ts';
+import { sourceOfStored, type SetupHost, type SetupLocations, type SkippedFolder } from './backup-places.ts';
 
-/** The manifest format this teamrig writes: 2 added `teamSkills` and the files kept under `files/team-skills/`. */
-export const BACKUP_FORMAT = 2;
+/** The manifest format this teamrig writes: 3 names the AI CLI (`host`) and its own folder (`hostHome`, was `claudeDir`). */
+export const BACKUP_FORMAT = 3;
+/** The format that added `teamSkills` and the files kept under `files/team-skills/`, still read. */
+const TEAM_SKILLS_FORMAT = 2;
 /** The format before `teamSkills`, still read: a backup made of a setup with no team skills folder of its own. */
 const NO_TEAM_SKILLS_FORMAT = 1;
+/** Formats 1 and 2 named no AI CLI: teamrig made them of Claude Code's setup alone, in Claude Code's folder `claudeDir`. */
+const BEFORE_HOST_FORMATS_HOST = 'claude-code';
+
+/** The AI CLI a backup names, as this run reads its places, or why this run cannot (an id it does not ship, or one whose folders it does not know). */
+export type SetupHostLookup = { readonly kind: 'known'; readonly host: SetupHost } | { readonly kind: 'unknown'; readonly why: string };
+
+/** Finds the AI CLI a backup names by its id. */
+export type SetupHostOf = (id: string) => SetupHostLookup;
 
 /** One file a setup backup keeps: where it was, its copy's path in the backup folder, its size and its SHA-256. */
 export interface BackupEntry {
@@ -28,11 +38,17 @@ export interface BackupManifest extends SetupLocations {
   readonly skipped: readonly SkippedFolder[];
 }
 
-/** A manifest as the backup folder holds it. */
-export type ManifestRead =
-  | { readonly kind: 'missing' }
+/**
+ * A manifest's text as read: `host` when it names an AI CLI whose places this run cannot read, with why; once read,
+ * with that AI CLI as this run reads its places.
+ */
+export type ParsedManifest =
   | { readonly kind: 'unreadable' }
-  | { readonly kind: 'read'; readonly manifest: BackupManifest };
+  | { readonly kind: 'host'; readonly host: string; readonly why: string }
+  | { readonly kind: 'read'; readonly manifest: BackupManifest; readonly host: SetupHost };
+
+/** A manifest as the backup folder holds it. */
+export type ManifestRead = { readonly kind: 'missing' } | ParsedManifest;
 
 const SHA256 = /^[0-9a-f]{64}$/;
 
@@ -57,7 +73,7 @@ function listOf<T>(value: unknown, item: (value: unknown) => T | undefined): T[]
 }
 
 /** An entry whose `source` is where its `stored` path belongs for the setup at `at`; any other is refused. */
-function entryOf(value: unknown, at: SetupLocations): BackupEntry | undefined {
+function entryOf(value: unknown, host: SetupHost, at: SetupLocations): BackupEntry | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
@@ -65,8 +81,8 @@ function entryOf(value: unknown, at: SetupLocations): BackupEntry | undefined {
   const stored = stringField(value, 'stored');
   const sha256 = stringField(value, 'sha256');
   const bytes = value['bytes'];
-  const belongs = stored === undefined ? undefined : sourceOfStored(at, stored);
-  if (source === undefined || stored === undefined || belongs === undefined || pathKey(source) !== pathKey(belongs)) {
+  const belongs = stored === undefined ? undefined : sourceOfStored(host, at, stored);
+  if (source === undefined || stored === undefined || belongs === undefined || !samePath(source, belongs, host.platform)) {
     return undefined;
   }
   return sha256 !== undefined && SHA256.test(sha256) && isNonNegativeInteger(bytes) ? { source: belongs, stored, bytes, sha256 } : undefined;
@@ -83,47 +99,59 @@ function skippedOf(value: unknown): SkippedFolder | undefined {
 
 /** A manifest's `teamSkills`: an absolute path, or absent, as format 1 always is. */
 function teamSkillsReads(value: unknown, format: unknown): value is string | undefined {
-  return value === undefined || (format === BACKUP_FORMAT && typeof value === 'string' && isAbsolute(value));
+  return value === undefined || (format !== NO_TEAM_SKILLS_FORMAT && typeof value === 'string' && isAbsolute(value));
 }
 
+/** The AI CLI a manifest names and its own folder: format 3's own fields, else Claude Code's in `claudeDir`. */
+function hostFieldsOf(value: Readonly<Record<string, unknown>>): Pick<SetupLocations, 'host' | 'hostHome'> | undefined {
+  const named = value['format'] === BACKUP_FORMAT;
+  const host = named ? stringField(value, 'host') : BEFORE_HOST_FORMATS_HOST;
+  const hostHome = stringField(value, named ? 'hostHome' : 'claudeDir');
+  return host === undefined || host === '' || hostHome === undefined || !isAbsolute(hostHome) ? undefined : { host, hostHome };
+}
+
+const UNREADABLE = { kind: 'unreadable' } as const;
+
 /**
- * The manifest in `text`, or undefined when it is not one this teamrig wrote (another format, a field missing or
- * edited). A format 1 manifest reads as the current format with no team skills folder.
+ * The manifest in `text`, unreadable when it is not one this teamrig wrote (another format, a field missing or
+ * edited). A format 1 or 2 manifest reads as the current format of Claude Code's setup, format 1 with no team skills
+ * folder. Each entry is checked against the places of the AI CLI the manifest names, found by `hostOf`.
  */
-export function parseManifest(text: string): BackupManifest | undefined {
+export function parseManifest(text: string, hostOf: SetupHostOf): ParsedManifest {
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
-    return undefined;
+    return UNREADABLE;
   }
-  if (!isRecord(value) || (value['format'] !== BACKUP_FORMAT && value['format'] !== NO_TEAM_SKILLS_FORMAT)) {
-    return undefined;
+  const format = isRecord(value) ? value['format'] : undefined;
+  if (!isRecord(value) || (format !== BACKUP_FORMAT && format !== TEAM_SKILLS_FORMAT && format !== NO_TEAM_SKILLS_FORMAT)) {
+    return UNREADABLE;
   }
   const createdAt = stringField(value, 'createdAt');
-  const claudeDir = stringField(value, 'claudeDir');
+  const located = hostFieldsOf(value);
   const project = stringField(value, 'project');
   const teamSkills = value['teamSkills'];
   const absent = value['absent'];
-  if (createdAt === undefined || claudeDir === undefined || !isAbsolute(claudeDir) || project === undefined || !isAbsolute(project) || !isStringArray(absent)) {
-    return undefined;
+  if (createdAt === undefined || located === undefined || project === undefined || !isAbsolute(project) || !isStringArray(absent)) {
+    return UNREADABLE;
   }
   // setup scan tells a backup's age from when it was made.
   if (Number.isNaN(Date.parse(createdAt)) || !teamSkillsReads(teamSkills, value['format'])) {
-    return undefined;
+    return UNREADABLE;
   }
-  const at: SetupLocations = { claudeDir, project, teamSkills };
-  const files = listOf(value['files'], (entry) => entryOf(entry, at));
+  const lookup = hostOf(located.host);
+  if (lookup.kind === 'unknown') {
+    return { kind: 'host', host: located.host, why: lookup.why };
+  }
+  const at: SetupLocations = { ...located, project, teamSkills };
+  const files = listOf(value['files'], (entry) => entryOf(entry, lookup.host, at));
   const skipped = listOf(value['skipped'], skippedOf);
-  return files === undefined || skipped === undefined ? undefined : { format: BACKUP_FORMAT, createdAt, claudeDir, project, teamSkills, files, absent, skipped };
+  return files === undefined || skipped === undefined ? UNREADABLE : { kind: 'read', manifest: { format: BACKUP_FORMAT, createdAt, ...at, files, absent, skipped }, host: lookup.host };
 }
 
 /** The manifest of the setup backup in `dir`. */
-export async function readManifest(files: Files, dir: string): Promise<ManifestRead> {
+export async function readManifest(files: Files, dir: string, hostOf: SetupHostOf): Promise<ManifestRead> {
   const text = await files.read(join(dir, MANIFEST));
-  if (text === undefined) {
-    return { kind: 'missing' };
-  }
-  const manifest = parseManifest(text);
-  return manifest === undefined ? { kind: 'unreadable' } : { kind: 'read', manifest };
+  return text === undefined ? { kind: 'missing' } : parseManifest(text, hostOf);
 }
