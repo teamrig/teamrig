@@ -10,7 +10,7 @@ import { SessionLog } from '../../sessions/log.ts';
 import { SessionRecordStore } from '../../sessions/record.ts';
 import { postToHolder, sessionNameOn } from '../holder-team.ts';
 import { sessionProcessCheckOf, stepsIfKnown } from '../host.ts';
-import { hooklessReopenLine, hooklessReopensOf, runningReopensOf, type HooklessReopen } from '../hookless-reopen.ts';
+import { hooklessReopenLine, hooklessReopensOf, runningReopensOf, type RunningReopen } from '../hookless-reopen.ts';
 import { idlePassOf, passLineOf, type PassStep, type SessionFolderOf } from '../idle-pass.ts';
 import { readIdlePassState } from '../idle-pass-check.ts';
 import {
@@ -41,7 +41,7 @@ import { wakeHostedSessions } from '../hosted-wake.ts';
 
 /** The pass's steps and the hookless reopens now, or the error it failed with. */
 type PassRun =
-  | { readonly kind: 'ran'; readonly steps: readonly PassStep[]; readonly hookless: readonly HooklessReopen[] }
+  | { readonly kind: 'ran'; readonly steps: readonly PassStep[]; readonly hookless: readonly RunningReopen[] }
   | { readonly kind: 'failed'; readonly error: string };
 
 /**
@@ -49,11 +49,11 @@ type PassRun =
  * those whose host session no process runs any more (`runningReopensOf`). The host's processes are listed only when
  * the log names such a reopen, so most passes list none.
  */
-async function hooklessReopensNow(runtime: CliRuntime, kit: Kit, roster: Roster, now: number): Promise<HooklessReopen[]> {
+async function hooklessReopensNow(runtime: CliRuntime, kit: Kit, roster: Roster, now: number): Promise<RunningReopen[]> {
   const { records } = await new SessionLog(runtime.files, kit.paths.sessionLog).read();
   const hookless = hooklessReopensOf(records, await new SessionRecordStore(runtime.files, kit.paths).readEach(roster.ids), roster.ids, now);
   if (hookless.length === 0) {
-    return hookless;
+    return [];
   }
   const listed = await runtime.sessionProcesses.list();
   return runningReopensOf(hookless, listed?.map(({ info }) => info), sessionProcessCheckOf(runtime));
@@ -80,7 +80,7 @@ async function runPass(runtime: CliRuntime, kit: Kit, config: KitConfig, roster:
  * refusing inbox gets no line a minute. Returns each hookless reopen's time by session, for the next pass to skip.
  * A host that names no steps gets no line, as it has no restart to name: the pass's acts go on without it.
  */
-async function tellHookless(runtime: CliRuntime, kit: Kit, config: KitConfig, roster: Roster, hookless: readonly HooklessReopen[], previous: IdlePassState | undefined, now: number): Promise<Record<string, number>> {
+async function tellHookless(runtime: CliRuntime, kit: Kit, config: KitConfig, roster: Roster, hookless: readonly RunningReopen[], previous: IdlePassState | undefined, now: number): Promise<Record<string, number>> {
   const steps = stepsIfKnown(runtime);
   if (steps === undefined) {
     return {};
@@ -96,7 +96,7 @@ async function tellHookless(runtime: CliRuntime, kit: Kit, config: KitConfig, ro
     const to = hooklessReader({ session: reopen.id }, config.roles, kit.paths.team);
     const line = hooklessReopenLine(reopen, sessionNameOn(to.team, kit.paths.team, reopen.id), roster, steps, zone, now);
     const problem = mode === 'on' ? await postToHolder(runtime, { kit, config }, to, { from: KIT_NAME, text: line }, postUrgentLine) : undefined;
-    await agedLogOf(runtime, kit.paths, 'idle-pass').append(formatIdlePassRecord({ kind: 'hookless', at: now, mode, id: reopen.id, line, problem }));
+    await agedLogOf(runtime, kit.paths, 'idle-pass').append(formatIdlePassRecord({ kind: 'hookless', at: now, mode, id: reopen.id, line, seen: reopen.seen, problem }));
   }
   return told;
 }

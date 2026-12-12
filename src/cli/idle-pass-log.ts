@@ -3,6 +3,7 @@ import type { CommitCharge } from '../delivery/memory.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { parseObject, toJsonlLine, VERSION_FIELD } from '../core/jsonl.ts';
 import { MS_PER_HOUR, MS_PER_MINUTE } from '../core/time.ts';
+import type { ReopenSeen } from './hookless-reopen.ts';
 import type { PassStep } from './idle-pass.ts';
 
 /**
@@ -374,8 +375,8 @@ export interface IdleActRecord {
 }
 
 /**
- * A reopened tab no hook started in, as a pass told of it: its line, and why the line was not posted (in dry-run,
- * which posts none, undefined too).
+ * A reopened tab no hook started in, as a pass told of it: its line, what kept it as a tab that may still run (T6979),
+ * and why the line was not posted (in dry-run, which posts none, undefined too).
  */
 export interface HooklessRecord {
   readonly kind: 'hookless';
@@ -383,6 +384,7 @@ export interface HooklessRecord {
   readonly mode: IdleMode;
   readonly id: string;
   readonly line: string;
+  readonly seen: ReopenSeen;
   readonly problem: string | undefined;
 }
 
@@ -423,6 +425,7 @@ export function formatIdlePassRecord(record: IdlePassRecord): string {
     case 'act':
       return toJsonlLine({ ...base, act: record.act, id: record.id, outcome: record.outcome, line: record.line, ...commitField('before', record.before), ...commitField('after', record.after) });
     case 'hookless':
+      return toJsonlLine({ ...base, id: record.id, line: record.line, seen: record.seen, ...(record.problem === undefined ? {} : { problem: record.problem }) });
     case 'wake':
       return toJsonlLine({ ...base, id: record.id, line: record.line, ...(record.problem === undefined ? {} : { problem: record.problem }) });
     case 'pass':

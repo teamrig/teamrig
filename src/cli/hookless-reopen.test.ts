@@ -6,7 +6,7 @@ import type { SessionLogRecord } from '../sessions/log.ts';
 import type { SessionRecord } from '../sessions/record.ts';
 import { OTHER_STEPS, shippedSteps } from '../testing/shipped-steps.ts';
 import type { RunningProgram } from '../ports/host/index.ts';
-import { FIRST_HOOK_MS, hooklessReopenLine, hooklessReopensOf, runningReopensOf, type HooklessReopen } from './hookless-reopen.ts';
+import { FIRST_HOOK_MS, hooklessReopenLine, hooklessReopensOf, runningReopensOf, type HooklessReopen, type RunningReopen } from './hookless-reopen.ts';
 
 const STEPS = shippedSteps();
 const ROSTER = new Roster({ sessions: ['lead', 'alpha', 'bravo'], names: { alpha: 'api' }, roles: { lead: 'lead' } }, 'app');
@@ -59,27 +59,44 @@ describe('hooklessReopensOf', () => {
 });
 
 describe('hooklessReopenLine', () => {
+  const NAMED: RunningReopen = { id: 'alpha', at: REOPEN, resumed: 'c-alpha', seen: 'named' };
+  const FRESH_BRAVO: RunningReopen = { id: 'bravo', at: REOPEN, resumed: undefined, seen: 'fresh' };
+
   it('asks a resumed tab to resume again in its terminal, and a fresh one to open again', () => {
     const now = REOPEN + 7 * 60_000 + 59_000;
     assert.equal(
-      hooklessReopenLine({ id: 'alpha', at: REOPEN, resumed: 'c-alpha' }, 'alpha', ROSTER, STEPS, TimeZone.UTC, now),
+      hooklessReopenLine(NAMED, 'alpha', ROSTER, STEPS, TimeZone.UTC, now),
       'HOOKLESS api (session alpha): reopened 01-08 10:00 UTC, and no teamrig hook has started in its tab in the 7 min since, so it gets no inbox, guards or tab status: /exit that tab and run claude --resume c-alpha in its terminal',
     );
-    assert.match(hooklessReopenLine({ id: 'bravo', at: REOPEN, resumed: undefined }, 'bravo', ROSTER, STEPS, TimeZone.UTC, now), /^HOOKLESS app-bravo \(session bravo\): .*: \/exit that tab and run teamrig open bravo$/);
+    assert.match(
+      hooklessReopenLine(FRESH_BRAVO, 'bravo', ROSTER, STEPS, TimeZone.UTC, now),
+      /^HOOKLESS app-bravo \(session bravo\): .*: teamrig cannot tell whether that tab still runs \(it opened fresh, so no process names it\): if it does, \/exit it and run teamrig open bravo; if no tab of it is open, run teamrig open bravo$/,
+    );
   });
 
   it("asks for the exit and resume in the host's own words", () => {
     const now = REOPEN + 6 * 60_000;
-    assert.match(hooklessReopenLine({ id: 'alpha', at: REOPEN, resumed: 'c-alpha' }, 'alpha', ROSTER, OTHER_STEPS, TimeZone.UTC, now), /: :quit that tab and run other --continue c-alpha in its terminal$/);
-    assert.match(hooklessReopenLine({ id: 'bravo', at: REOPEN, resumed: undefined }, 'bravo', ROSTER, OTHER_STEPS, TimeZone.UTC, now), /: :quit that tab and run teamrig open bravo$/);
+    assert.match(hooklessReopenLine(NAMED, 'alpha', ROSTER, OTHER_STEPS, TimeZone.UTC, now), /: :quit that tab and run other --continue c-alpha in its terminal$/);
+    assert.match(hooklessReopenLine(FRESH_BRAVO, 'bravo', ROSTER, OTHER_STEPS, TimeZone.UTC, now), /: if it does, :quit it and run teamrig open bravo; if no tab of it is open, run teamrig open bravo$/);
   });
 
   it("names the session by its address for a reader on a team above, which open takes there too (T1143)", () => {
     const now = REOPEN + 6 * 60_000;
     assert.match(
-      hooklessReopenLine({ id: 'lead', at: REOPEN, resumed: undefined }, 'app/lead', ROSTER, STEPS, TimeZone.UTC, now),
-      /^HOOKLESS app-lead \(session app\/lead\): .*: \/exit that tab and run teamrig open app\/lead$/,
+      hooklessReopenLine({ id: 'lead', at: REOPEN, resumed: undefined, seen: 'fresh' }, 'app/lead', ROSTER, STEPS, TimeZone.UTC, now),
+      /^HOOKLESS app-lead \(session app\/lead\): .*: if it does, \/exit it and run teamrig open app\/lead; if no tab of it is open, run teamrig open app\/lead$/,
     );
+  });
+
+  it('names both routes, and why, when nothing proves a resumed tab still runs (T6979)', () => {
+    const now = REOPEN + 6 * 60_000;
+    for (const [seen, why] of [['hidden', "a session process's command line is hidden from this user"], ['unlisted', "the host's processes could not be listed"]] as const) {
+      assert.match(
+        hooklessReopenLine({ ...NAMED, seen }, 'alpha', ROSTER, STEPS, TimeZone.UTC, now),
+        new RegExp(`: teamrig cannot tell whether that tab still runs \\(${why}\\): if it does, /exit it and run claude --resume c-alpha in its terminal; if no tab of it is open, run teamrig open alpha$`),
+        seen,
+      );
+    }
   });
 });
 
@@ -98,13 +115,14 @@ describe('runningReopensOf (T6038)', () => {
 
   it('keeps a resumed reopen a session process still names, a flag value and a fork of it included', () => {
     for (const line of ['claude --resume c-alpha', 'claude --resume=c-alpha', 'claude\0-r\0c-alpha', 'claude --resume c-alpha --fork-session']) {
-      assert.deepEqual(runningReopensOf([RESUMED], [claude(line)], isSession), [RESUMED], line);
+      assert.deepEqual(runningReopensOf([RESUMED], [claude(line)], isSession), [{ ...RESUMED, seen: 'named' }], line);
     }
   });
 
   it('keeps what it cannot rule out: an unlisted host, a fresh open, and a session process whose command line is hidden', () => {
-    assert.deepEqual(runningReopensOf([RESUMED, FRESH], undefined, isSession), [RESUMED, FRESH], 'unlisted');
-    assert.deepEqual(runningReopensOf([RESUMED, FRESH], [], isSession), [FRESH], 'a fresh open has no id to look for');
-    assert.deepEqual(runningReopensOf([RESUMED], [claude('')], isSession), [RESUMED], 'hidden command line');
+    assert.deepEqual(runningReopensOf([RESUMED, FRESH], undefined, isSession), [{ ...RESUMED, seen: 'unlisted' }, { ...FRESH, seen: 'unlisted' }], 'unlisted');
+    assert.deepEqual(runningReopensOf([RESUMED, FRESH], [], isSession), [{ ...FRESH, seen: 'fresh' }], 'a fresh open has no id to look for');
+    assert.deepEqual(runningReopensOf([RESUMED], [claude('')], isSession), [{ ...RESUMED, seen: 'hidden' }], 'hidden command line');
+    assert.deepEqual(runningReopensOf([RESUMED], [claude(''), claude('claude --resume c-alpha')], isSession), [{ ...RESUMED, seen: 'named' }], 'named beside a hidden one: proven');
   });
 });
