@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.559.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.558.0...teamrig-v0.559.0) (2026-12-12)
+
+
+### Features
+
+* **budget:** name why a turn's use happened (T4411) ([26c1799](https://github.com/teamrig/teamrig/commit/26c17990a2b4772cb7ebb68d0198d22177b8f60d))
+* **budget:** rollup format 2 keeps each use row's reason (T4411) ([e956e70](https://github.com/teamrig/teamrig/commit/e956e70c93fe5a173fb086ddb25163f0e50b67ad))
+* **package-guard:** a parsed run keeps the innermost teamrig runner's own words (T4411) ([05e94a9](https://github.com/teamrig/teamrig/commit/05e94a986af477caf41a1cac8e70f159302c7843))
+
+
+### Bug Fixes
+
+* **budget:** a queued step run again reads as a rerun, a status read keeps a wake (T4411) ([0e02fa4](https://github.com/teamrig/teamrig/commit/0e02fa4def2e9654b09e4d15f64c362c11b31a85))
+* **budget:** an outside review is read from the plugin's intake skill alone, never a repository's own skill (T4411) ([3c5d811](https://github.com/teamrig/teamrig/commit/3c5d811096fa796815a7936366465f8096572287))
+* **budget:** the reason names sit apart from their reader, so the read entry reaches no node: module (T4411) ([4eab48b](https://github.com/teamrig/teamrig/commit/4eab48b6f1ec130fff48f32e4821cf22febb4058))
+* **idle:** a tab reopened moments ago is not closed as quiet from before its close (T6922) ([0526365](https://github.com/teamrig/teamrig/commit/0526365f253fa41faa64e6dfa081048e3c10d6b6))
+* **permissions:** the GitHub role's issue close takes --reason and --duplicate-of (T6950) ([4b40bcb](https://github.com/teamrig/teamrig/commit/4b40bcb4c66426044fe0c6343ab5fe31433ca5d7))
+
 ## [0.558.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.557.1...teamrig-v0.558.0) (2026-12-12)
 
 
