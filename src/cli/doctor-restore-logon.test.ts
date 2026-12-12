@@ -15,7 +15,7 @@ async function team(): Promise<CliHarness> {
   return kit;
 }
 
-async function doctorLines(kit: CliHarness, logon: FakeLogonEntry | undefined): Promise<string[]> {
+async function doctorLines(kit: CliHarness, logon: FakeLogonEntry | undefined): Promise<readonly string[]> {
   return findingLines((await kit.run(['doctor'], { restore: { ...quietRestore(), userPath: ON_PATH, logon } })).stdout);
 }
 
