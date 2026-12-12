@@ -77,7 +77,9 @@ export const UNREAD_INBOX_DAYS = 7;
  * - `kit-home-open`: an account besides the user's can read the kit home, or teamrig cannot tell who can, so `serve`
  *   refuses to record its token there and the register, inboxes and handovers are readable to them (T7185, F2);
  * - `handover-long`: a session's handover past `refresh.handoverWarnBytes`, which its every fresh start reads whole,
- *   most often as it holds how-tos or code maps that belong in skills and reference files (T2537).
+ *   most often as it holds how-tos or code maps that belong in skills and reference files (T2537);
+ * - `restore-missing`: no logon entry starts the restore while nobody ran `restore uninstall`, so a restart of this
+ *   machine brings no session back, as on a machine a team was moved or imported to (T6908).
  */
 export type FindingKind =
   | 'requirement'
@@ -109,7 +111,8 @@ export type FindingKind =
   | 'page-webhook'
   | 'cli-path'
   | 'kit-home-open'
-  | 'handover-long';
+  | 'handover-long'
+  | 'restore-missing';
 
 /** A session's handover file and its size in bytes, as `doctor` weighs it against `refresh.handoverWarnBytes`. */
 export interface HandoverSize {
