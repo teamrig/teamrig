@@ -276,6 +276,32 @@ jobs:
       - run: node tools/docs/doc-check-cli.ts
         if: ${{ !contains(matrix.part, '/') }}
 
+  node-floor:
+    name: node floor
+    # teamrig runs on Node >=22.18 (package.json engines), while @sigstore/verify declares ^22.22.2: a policy line,
+    # its code calls only crypto and util functions older Nodes have. This job holds the release check that uses it
+    # (src/kit, and its wiring in src/composition) to the floor teamrig promises (T6917). .npmrc sets engine-strict,
+    # which would refuse the install here, so the install alone turns it off. A docs or design change has no code:
+    # every step skips and it passes.
+    needs: changes
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ needs.changes.outputs.kind == 'code' }}
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: ${{ needs.changes.outputs.kind == 'code' }}
+        with:
+          node-version: 22.18.0
+          cache: npm
+      - run: npm ci --ignore-scripts --engine-strict=false
+        if: ${{ needs.changes.outputs.kind == 'code' }}
+      - run: node --test src/kit/kit-sigstore.test.ts src/kit/kit-attestation.test.ts src/composition/release-attestations.test.ts
+        if: ${{ needs.changes.outputs.kind == 'code' }}
+
   summary:
     name: every check passed
     # The one check main's ruleset requires, so a grown test matrix or a new job here (added to needs, which
@@ -283,7 +309,7 @@ jobs:
     # failed, was cancelled or skipped; always() runs it after a failed one, where a job would skip, which
     # a required check reads as a pass.
     if: ${{ always() && !github.event.repository.private }}
-    needs: [changes, gates, dependency-review, size-rule, commit-subjects, coverage, test]
+    needs: [changes, gates, dependency-review, size-rule, commit-subjects, coverage, test, node-floor]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # actions: read lists this run's jobs; a job's permissions replace the workflow's, so contents: read is restated.

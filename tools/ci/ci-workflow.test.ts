@@ -206,6 +206,20 @@ describe('ci.yml', () => {
     }
   });
 
+  it("runs the release check's specs on the Node floor package.json promises, its install alone past engine-strict (T6917)", () => {
+    const floor = jobs.get('node-floor') ?? '';
+    const engines = /"node": ">=(\d+\.\d+)"/.exec(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))?.[1];
+    assert.ok(engines !== undefined, 'package.json names a Node floor');
+    assert.match(floor, new RegExp(`^ {10}node-version: ${engines.replace('.', '\\.')}\\.0$`, 'm'), 'the job runs the lowest Node teamrig promises');
+    assert.match(floor, /^ {4}needs: changes$/m);
+    assert.deepEqual(stepsOf(floor), [
+      { does: 'actions/checkout', when: CODE },
+      { does: 'actions/setup-node', when: CODE },
+      { does: 'npm ci --ignore-scripts --engine-strict=false', when: CODE },
+      { does: 'node --test src/kit/kit-sigstore.test.ts src/kit/kit-attestation.test.ts src/composition/release-attestations.test.ts', when: CODE },
+    ]);
+  });
+
   it('tests a code change on every OS, and a docs or design change on ubuntu alone with only its own steps', () => {
     const test = jobs.get('test') ?? '';
     assert.match(test, /^ {8}os: \$\{\{ fromJSON\(needs\.changes\.outputs\.systems\) \}\}$/m, 'the runners change-kind-cli.ts names (testSystems)');

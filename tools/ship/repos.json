@@ -15,6 +15,7 @@
       "test (windows-latest, node 22, 2/2)",
       "test (windows-latest, node 22, checks)",
       "test (macos-latest, node 22)",
+      "node floor",
       "every check passed"
     ],
     "summary": "every check passed",
