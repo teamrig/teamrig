@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.559.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.559.0...teamrig-v0.559.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **budget:** a guessed start past its latest reading is kept, so a reset in that read is seen ([#3328](https://github.com/teamrig/teamrig/issues/3328)) ([4f31099](https://github.com/teamrig/teamrig/commit/4f31099348cba0502a43f67c3ee951ab36d3694f))
+* **secret-guard:** a refused Grep glob says it overrides ripgrep's skips, and how to narrow it (T2799) ([1004703](https://github.com/teamrig/teamrig/commit/100470310d8202418242a67f91c11a626d68c559))
+
 ## [0.559.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.558.0...teamrig-v0.559.0) (2026-12-12)
 
 
