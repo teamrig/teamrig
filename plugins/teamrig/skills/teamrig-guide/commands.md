@@ -2504,6 +2504,10 @@ Flags:
   to wake, so it is never counted in `WAKES`: its reopen starts at once through the idle pass's own reopen, judged and
   limited as the pass does, and `REOPENS <id>` says so, or `CLOSED: <id> was not woken: <why>` when the host has no room,
   an install is not settled or the idle pass is off; the next pass tries again each minute, or `teamrig open <id>`.
+  A receiver whose tab ran once but runs no more, which teamrig did not close (its tab was exited by hand), has nothing
+  to take the wake and the idle pass never reopens it, so it is not counted in `WAKES` either: `AWAY: <id> has no
+  running tab` says so, its line stays posted, and `teamrig open <id>` starts it. A receiver in a host woken through its
+  own program (its session record names the host), or one whose host processes cannot be listed, is counted as before.
   A line sent with neither `--wake now` nor `--wake-by` that names a blocker by id (an open, in-progress, verifying
   or waiting task at priority blocker, read as `teamrig show` reads the id) wakes as `--wake now`, since a blocker
   never waits for a prompt, and a `NOTE` on stderr says so; where `--wake now` would be refused (a group from a

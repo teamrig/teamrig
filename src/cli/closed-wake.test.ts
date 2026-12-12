@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { formatConfig } from '../config/load.ts';
 import type { JsonRecord } from '../core/guards.ts';
-import type { CommitCharge } from '../delivery/memory.ts';
+import type { CommitCharge, ProcessRow } from '../delivery/memory.ts';
 import { SessionLog, type CloseRecord } from '../sessions/log.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
 import { APP, CLAUDE_SESSION, CliHarness, TEAM, TEAM_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
@@ -40,9 +40,25 @@ async function teamWithClosedAlpha(closed = true, config: JsonRecord = TEAM): Pr
   return kit;
 }
 
-async function run(kit: CliHarness, argv: readonly string[], charge: CommitCharge = ROOM, processes = new FakeProcesses()): Promise<Run> {
-  const options: RunOptions = { processes, memory: new FakeHostMemory().lists([], charge), probe: new FakePathProbe({ folders: [APP] }) };
+/** The host's process list a run reads; undefined when it cannot be listed. */
+type Rows = readonly ProcessRow[] | undefined;
+
+/** The list wrapped, so a run told the host cannot list (`rows: undefined`) is not taken for one given no list at all. */
+interface Listed {
+  readonly rows: Rows;
+}
+
+async function run(kit: CliHarness, argv: readonly string[], charge: CommitCharge = ROOM, processes = new FakeProcesses(), listed: Listed = { rows: [] }): Promise<Run> {
+  const options: RunOptions = { processes, memory: new FakeHostMemory().lists(listed.rows, charge), probe: new FakePathProbe({ folders: [APP] }) };
   return { result: await kit.run(argv, options), processes };
+}
+
+const SESSIONS = { sessions: join(TEAM_HOME, 'state', 'sessions') };
+/** Alpha's tab started by hand at 08:30, its Claude Code process started a minute before. */
+const ALPHA_TAB: ProcessRow = { pid: 4100, parent: 1, bytes: 1, startedMs: Date.parse('2030-01-08T08:29:00.000Z') };
+
+async function recordAlpha(kit: CliHarness, extra: { readonly host?: string } = {}): Promise<void> {
+  await new SessionRecordStore(kit.files, SESSIONS).write('alpha', { hostSession: CLAUDE_SESSION, claudePid: ALPHA_TAB.pid, at: '2030-01-08T08:30:00.000Z', ...extra });
 }
 
 /** The idle-pass reopens the run started, as `[session, team, project]`. */
@@ -93,8 +109,8 @@ describe('inbox add --wake now to a session teamrig closed (#1581)', () => {
 
   it('a tab started by hand since the close (busy or not) counts as open: WAKES as before, nothing started', async () => {
     const kit = await teamWithClosedAlpha();
-    await new SessionRecordStore(kit.files, { sessions: join(TEAM_HOME, 'state', 'sessions') }).write('alpha', { hostSession: CLAUDE_SESSION, claudePid: 4100, at: '2030-01-08T08:30:00.000Z' });
-    const { result, processes } = await run(kit, WAKE_NOW);
+    await recordAlpha(kit);
+    const { result, processes } = await run(kit, WAKE_NOW, ROOM, new FakeProcesses(), { rows: [ALPHA_TAB] });
     assert.match(result.stdout.join('\n'), /^WAKES alpha if its tab is idle/m);
     assert.deepEqual(reopensStarted(processes), []);
   });
@@ -114,6 +130,57 @@ describe('inbox add --wake now to a session teamrig closed (#1581)', () => {
     const { result, processes } = await run(kit, WAKE_NOW);
     assert.match(result.stdout.join('\n'), /^CLOSED: alpha was not woken: open\.idle\.mode is off, so the idle pass reopens nothing; .* teamrig open alpha$/m);
     assert.deepEqual(reopensStarted(processes), []);
+  });
+});
+
+// T6979: a session teamrig did not close whose tab is not running has nothing to take a wake ask, and the idle pass
+// never reopens it, so the sender is told AWAY, never WAKES.
+describe('inbox add --wake to a session with no running tab that teamrig did not close (T6979)', () => {
+  it('a recorded tab no longer running: says AWAY, never WAKES, starts nothing and keeps the ask', async () => {
+    for (const argv of [WAKE_NOW, ['inbox', 'add', '--session', 'lead', '--to', 'alpha', '--text', 'Later.', '--wake-by', '2030-01-09 09:00']]) {
+      const kit = await teamWithClosedAlpha(false);
+      await recordAlpha(kit);
+      const { result, processes } = await run(kit, argv);
+      assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+      const out = result.stdout.join('\n');
+      assert.match(out, /^AWAY: alpha has no running tab and teamrig did not close it, so nothing takes this wake until a tab of it starts; its line stays posted, or run: teamrig open alpha$/m, argv.join(' '));
+      assert.doesNotMatch(out, /WAKES|REOPENS|CLOSED/, argv.join(' '));
+      assert.deepEqual(reopensStarted(processes), []);
+      assert.equal(await asksOf(kit), 1, 'the ask stays for its tab');
+    }
+  });
+
+  it('its tab running, never started, or no process list: WAKES as before', async () => {
+    const cases: readonly (readonly [string, boolean, Rows])[] = [
+      ['running', true, [ALPHA_TAB]],
+      ['never started', false, []],
+      ['no process list', true, undefined],
+    ];
+    for (const [name, recorded, rows] of cases) {
+      const kit = await teamWithClosedAlpha(false);
+      if (recorded) {
+        await recordAlpha(kit);
+      }
+      const { result } = await run(kit, WAKE_NOW, ROOM, new FakeProcesses(), { rows });
+      const out = result.stdout.join('\n');
+      assert.doesNotMatch(out, /AWAY/, name);
+      assert.match(out, /^WAKES alpha if its tab is idle/m, name);
+    }
+  });
+
+  it('a session of a hosted host (its record names one) is woken through its host program, never AWAY', async () => {
+    const kit = await teamWithClosedAlpha(false);
+    await recordAlpha(kit, { host: 'codex' });
+    const { result } = await run(kit, WAKE_NOW);
+    assert.doesNotMatch(result.stdout.join('\n'), /AWAY/);
+  });
+
+  it('its process taken by a later record of another session (a /clear onto it): AWAY', async () => {
+    const kit = await teamWithClosedAlpha(false);
+    await recordAlpha(kit);
+    await new SessionRecordStore(kit.files, SESSIONS).write('bravo', { hostSession: CLAUDE_SESSION, claudePid: ALPHA_TAB.pid, at: '2030-01-08T08:40:00.000Z' });
+    const { result } = await run(kit, WAKE_NOW, ROOM, new FakeProcesses(), { rows: [ALPHA_TAB] });
+    assert.match(result.stdout.join('\n'), /^AWAY: alpha has no running tab/m);
   });
 });
 
