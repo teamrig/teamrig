@@ -111,6 +111,11 @@ export interface RestoreDeps {
   /** Whether the session's recorded process still runs Claude Code. */
   stillRunning(entry: RestoreEntry): Promise<boolean>;
   /**
+   * Why team session `team` already runs, or may, in a process other than `own` (the entry's own, which a hung tab's
+   * end stops); undefined when it runs in none. Its launch would refuse a second run, and leave the tab open on that.
+   */
+  teamSessionRun(team: TeamSession, own: number | undefined): Promise<string | undefined>;
+  /**
    * The host the session ran in (`RestoreEntry.host`), as the restore reads its sessions, whatever host the restore
    * itself runs in: a Codex CLI session is read by Codex CLI's reader, a Claude Code one by Claude Code's.
    */
@@ -496,6 +501,14 @@ async function reopenItem(deps: RestoreDeps, facts: JudgeFacts, item: RestoreIte
   if (current === undefined || recheck.verdict === 'keep' || recheck.verdict === 'discard') {
     deps.print(`Skipped ${item.label} (${recheck.reason})`);
     await deps.log(`run: skipped ${id} (${recheck.reason})`);
+    return 'skipped';
+  }
+  // Its team session may run in another conversation, opened by hand or by this run: a tab for this one would be a
+  // second run its launch refuses, left open on the refusal (T6992).
+  const running = item.team === undefined ? undefined : await deps.teamSessionRun(item.team, current.pid);
+  if (running !== undefined) {
+    deps.print(`Skipped ${item.label} (${running})`);
+    await deps.log(`run: skipped ${id} (${running})`);
     return 'skipped';
   }
   if (recheck.verdict === 'hung') {

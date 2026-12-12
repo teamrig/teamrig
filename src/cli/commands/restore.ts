@@ -21,13 +21,14 @@ import type { RestoreEntry } from '../../restore/entry.ts';
 import { RestoreRegistry, restoreLogPath, restoreSessionsDir } from '../../restore/registry.ts';
 import { isUnsupported } from '../../ports/host/index.ts';
 import { checkRestore, previewRestore, runRestore, type ReopenOutcome, type ReopenTab, type RestoreDeps, type RestoreHost, type RestoreRun, type UnreadHost } from '../../restore/run.ts';
-import type { RestoreTeam } from '../../restore/teams.ts';
+import type { RestoreTeam, TeamSession } from '../../restore/teams.ts';
 import type { SessionTranscripts } from '../../ports/host/transcript-files.ts';
 import { noRoomText } from '../../sessions/headroom.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { admitBusyText, admitTab, dropTabHold } from '../headroom.ts';
 import { cacheBinOf, childEnvOf, hostPortsById, launcherOf, modeVariablesOf, NO_TRANSCRIPTS_FOLDER } from '../host.ts';
+import { liveRunOf } from '../live-run.ts';
 import { hostSessionRunOf } from '../session-process.ts';
 import { loadTree, type TreeTeam } from '../tree.ts';
 import { handStep, hostExit, hostSessionArg, effortFlag, encodedPromptFlag, homeArgs, homeRuntimeOf, hostProgramOf, openSessionTab, stepFlagsOf, tabScriptOf, terminalFlag } from './open.ts';
@@ -259,6 +260,23 @@ function restoreHostsOf(runtime: CliRuntime): (entry: RestoreEntry) => RestoreHo
   };
 }
 
+/**
+ * Why a team session already runs, or may, in a process other than `own`, as `launch` reads it before it refuses a
+ * second run (src/cli/live-run.ts); undefined when it runs in none, or its team is not loaded here, where no launch
+ * of it can refuse either.
+ */
+async function teamSessionRunOf(runtime: CliRuntime, teams: ReadonlyMap<string, TreeTeam>, team: TeamSession, own: number | undefined): Promise<string | undefined> {
+  const loaded = teams.get(team.team);
+  if (loaded === undefined) {
+    return undefined;
+  }
+  const look = await liveRunOf(runtime, loaded.kit.paths, loaded.roster.ids, team.session, own);
+  if (look.kind === 'running') {
+    return `${team.name} already runs in process ${look.run.claudePid}`;
+  }
+  return look.kind === 'unknown' ? `${team.name} may still run in process ${look.pid}: ${look.why}` : undefined;
+}
+
 /** The restore over this machine: the kit home's sessions folder, every team on it, its processes and terminals. */
 async function restoreDepsOf(runtime: CliRuntime, terminal: TerminalChoice | undefined): Promise<RestoreDeps> {
   const kitHome = resolveKitHome(runtime.env, runtime.userHome);
@@ -277,6 +295,7 @@ async function restoreDepsOf(runtime: CliRuntime, terminal: TerminalChoice | und
     platform: runtime.platform,
     roomWaitMs: roomWaitMsOf(teams),
     stillRunning: async (entry) => (await hostSessionRunOf(runtime, entry.pid)) !== 'other',
+    teamSessionRun: (team, own) => teamSessionRunOf(runtime, teams, team, own),
     hostOf: restoreHostsOf(runtime),
     modifiedAt: (path) => runtime.files.modifiedAt(path),
     end: (entry) => endSession(runtime, entry),
