@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.557.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.556.0...teamrig-v0.557.0) (2026-12-12)
+
+
+### Features
+
+* **antigravity:** pass userHome to denyLines for absolute home credential rules ([987ddf9](https://github.com/teamrig/teamrig/commit/987ddf945929e6889c2624fbec481787453b504d))
+* **automode:** flag a missing, wiped or blocked auto mode install (T6902) ([4bda378](https://github.com/teamrig/teamrig/commit/4bda3786e61629fa2f9381c75ee8d37d70d9fc47)), closes [#3330](https://github.com/teamrig/teamrig/issues/3330)
+* **permissions:** a host reports the rules that block teamrig's commands (T6902) ([5caa90f](https://github.com/teamrig/teamrig/commit/5caa90fed77a5e56d9b8991c67542faed79668ac))
+* **restore:** a tab stopped on the usage limit resumes once the limit resets (T6892) ([791b391](https://github.com/teamrig/teamrig/commit/791b391cde6214c2cefd994020e1dc61ace42432))
+
+
+### Bug Fixes
+
+* **ci:** light checks skip the plugin's tests, with a note, where Claude Code is not installed (T6787) ([583ad87](https://github.com/teamrig/teamrig/commit/583ad874364d2f8652e6cbbd9230c75b6fc72b79))
+* **guards:** a Process Start argument the program splits by its own quote rules is a doubt (T2018) ([2204a36](https://github.com/teamrig/teamrig/commit/2204a36ed0fc8f7cbef81d4ad1a12582326bdf78))
+* **guards:** read PowerShell's [Diagnostics.Process]::Start as the program it starts (T2018) ([ef9356a](https://github.com/teamrig/teamrig/commit/ef9356a6a80338b9de60abde6096ea96367094fb))
+* **ports:** require userHome in HostPermissions.denyLines ([3119d85](https://github.com/teamrig/teamrig/commit/3119d8581c631998db2608263b5a80cb861812bc))
+* **push-guard:** Process.Start asks on a quoted or dotted program name and a joined argument array (T2018) ([46d2689](https://github.com/teamrig/teamrig/commit/46d2689ede2811edb2376c88787efd3d9f84e3ae))
+* **ship:** the plugin carrier refusal names a carrier wrapped mid-line and a line in neither form (T6542) ([74707e9](https://github.com/teamrig/teamrig/commit/74707e9ccbbbc3c43f95db056b9ca007229427d0))
+
 ## [0.556.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.555.1...teamrig-v0.556.0) (2026-12-11)
 
 
