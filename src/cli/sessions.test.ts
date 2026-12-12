@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { projectTranscriptPath } from '../adapters/hosts/claude-code/transcript-layout.ts';
 import type { JsonRecord } from '../core/guards.ts';
+import { HoldLog } from '../sessions/hold.ts';
 import { SessionLog } from '../sessions/log.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
@@ -271,6 +272,45 @@ describe('teamrig sessions --pass', () => {
       'REOPEN app-alpha (session alpha): work handed to it since its close: T1',
       'LATER app-bravo (session bravo): work handed to it since its close: T2; app-alpha reopens first, one a pass',
       'PASS 3 session(s): 0 to close, 0 to wake, 1 to reopen, 1 to reopen later, 0 kept open, 0 closed, 1 away; nothing changed',
+    ]);
+  });
+
+  it("reopens no session under a leader's hold for work, gives the one reopen to an urgent line, and reopens again once the hold ends (T6838)", async () => {
+    const kit = await closedTeam();
+    await hand(kit, 'alpha', 'p1');
+    await hand(kit, 'bravo', 'p1');
+    const holds = new HoldLog(kit.files, join(TEAM_HOME, 'state', 'holds.jsonl'));
+    await holds.append({ leader: 'lead', endsAt: NOW + 120 * MINUTE_MS, reason: 'repo move', by: 'lead', at: NOW - MINUTE_MS });
+    await new WakeAsks(kit.files, join(TEAM_HOME, 'state', 'wake-asks')).post('bravo', { from: 'lead', text: 'the build broke', at: NOW - MINUTE_MS });
+    const options = { probe: new FakePathProbe({ folders: [APP] }), memory: new FakeHostMemory().lists([]) };
+    const held = await kit.run(['sessions', '--pass'], options);
+    assertOk(held);
+    assert.deepEqual(held.stdout.slice(1, 3), [
+      'LATER app-alpha (session alpha): work handed to it since its close: T1; held by app-lead until 12:00 UTC: repo move',
+      'REOPEN app-bravo (session bravo): an urgent line from lead',
+    ]);
+
+    const quiet = await closedTeam();
+    await hand(quiet, 'alpha', 'p1');
+    const quietHolds = new HoldLog(quiet.files, join(TEAM_HOME, 'state', 'holds.jsonl'));
+    await quietHolds.append({ leader: 'lead', endsAt: NOW + 120 * MINUTE_MS, reason: 'repo move', by: 'lead', at: NOW - 2 * MINUTE_MS });
+    const none = await quiet.run(['sessions', '--pass'], options);
+    assertOk(none);
+    assert.equal(none.stdout[1], 'LATER app-alpha (session alpha): work handed to it since its close: T1; held by app-lead until 12:00 UTC: repo move', 'a held wish takes no reopen');
+    await quietHolds.append({ leader: 'lead', endsAt: NOW - MINUTE_MS, reason: 'moved', by: 'lead', at: NOW - MINUTE_MS });
+    assert.equal((await quiet.run(['sessions', '--pass'], options)).stdout[1], 'REOPEN app-alpha (session alpha): work handed to it since its close: T1');
+  });
+
+  it("holds only the sessions under the held leader: a sub-lead's hold leaves the rest (T6838)", async () => {
+    const kit = await closedTeam({ ...TEAM, leads: { alpha: ['bravo'] } });
+    await hand(kit, 'alpha', 'p1');
+    await hand(kit, 'bravo', 'p1');
+    await new HoldLog(kit.files, join(TEAM_HOME, 'state', 'holds.jsonl')).append({ leader: 'alpha', endsAt: NOW + 30 * MINUTE_MS, reason: 'api freeze', by: 'alpha', at: NOW - MINUTE_MS });
+    const result = await kit.run(['sessions', '--pass'], { probe: new FakePathProbe({ folders: [APP] }), memory: new FakeHostMemory().lists([]) });
+    assertOk(result);
+    assert.deepEqual(result.stdout.slice(1, 3), [
+      'REOPEN app-alpha (session alpha): work handed to it since its close: T1',
+      'LATER app-bravo (session bravo): work handed to it since its close: T2; held by app-alpha until 10:30 UTC: api freeze',
     ]);
   });
 
