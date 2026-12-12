@@ -25,6 +25,8 @@ export interface CheckedRepo {
   readonly caller: string;
   readonly config: KitConfig;
   readonly kind: HostKind;
+  /** The team's repositories on that host (`owner/name`), whose owners and names every post there may name. */
+  readonly repos: readonly string[];
 }
 
 /**
@@ -39,17 +41,18 @@ export async function checkedRepo(args: ParsedArgs, runtime: CliRuntime, repo: s
     throw new RefusedError(notOnTeam);
   }
   const kind = hostKindOf(repo, team.config);
+  const repos = team.config.github.repos;
   if (kind === undefined) {
-    const listed = team.config.github.repos.join(', ');
+    const listed = repos.join(', ');
     throw new RefusedError(`${repo} is not one of the team's repositories: list it under github.repos in the team config${listed === '' ? '' : ` (now ${listed})`}`);
   }
-  return { team, caller, config: team.config, kind };
+  return { team, caller, config: team.config, kind, repos };
 }
 
 /** The session ids and names of `checked`'s team that nothing it posts may name (issues/voice.ts, T6877). */
 export function teamWordsOf(checked: CheckedRepo): ReadonlySet<string> {
   const { roster } = checked.team;
-  return insideWordsOf(roster.ids.map((id) => ({ id, name: roster.nameOf(id) })), checked.config.github.repos);
+  return insideWordsOf(roster.ids.map((id) => ({ id, name: roster.nameOf(id) })), checked.repos);
 }
 
 /** Whether a command reads its host or writes to it, which the OFF line says it did not do. */
