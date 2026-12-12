@@ -239,6 +239,55 @@ describe('selectRestorePlan', () => {
     assert.deepEqual(plan.keep, []);
     assert.deepEqual(plan.hung, []);
   });
+
+  it('reopens only the newest conversation of a team session, discarding the older ones as superseded (T6992)', () => {
+    const older = '22222222-2222-4333-8444-555555555555';
+    const oldest = '33333333-2222-4333-8444-555555555555';
+    const loner = '44444444-2222-4333-8444-555555555555';
+    const inTeam = { team: 'shop', session: 'shop-web' };
+    const entries = [
+      entry({ ...inTeam, hostSession: oldest, createdAt: SHUTDOWN - 9_000_000, updatedAt: SHUTDOWN - 8_000_000, endedAt: SHUTDOWN - 7_900_000, endReason: 'other' }),
+      entry({ ...inTeam, hostSession: older, createdAt: SHUTDOWN - 7_000_000, updatedAt: SHUTDOWN - 6_000_000 }),
+      entry({ ...inTeam, hostSession: SESSION, updatedAt: SHUTDOWN - 60_000 }),
+      entry({ team: 'shop', session: 'shop-api', hostSession: loner }),
+    ];
+    const plan = selectRestorePlan(entries, facts({ transcripts: new Map(entries.map((one) => [one.hostSession, 't'])) }));
+    assert.deepEqual(plan.restore.map((judged) => judged.entry.hostSession), [SESSION, loner]);
+    assert.deepEqual(plan.closed, []);
+    assert.deepEqual(
+      plan.discard.map((judged) => [judged.entry.hostSession, judged.reason]),
+      [
+        [oldest, "superseded by 11111111, the same team session's newer conversation"],
+        [older, "superseded by 11111111, the same team session's newer conversation"],
+      ],
+    );
+  });
+
+  it('supersedes an older conversation even when the newest is kept, and leaves entries outside a team alone', () => {
+    const older = '22222222-2222-4333-8444-555555555555';
+    const outside = '55555555-2222-4333-8444-555555555555';
+    const entries = [
+      entry({ team: 'shop', session: 'shop-web', hostSession: older }),
+      entry({ team: 'shop', session: 'shop-web', updatedAt: LOGON + 1 }),
+      entry({ hostSession: outside }),
+      entry({ hostSession: '66666666-2222-4333-8444-555555555555' }),
+    ];
+    const plan = selectRestorePlan(entries, facts({ transcripts: new Map(entries.map((one) => [one.hostSession, 't'])) }));
+    assert.deepEqual(plan.keep.map((judged) => [judged.entry.hostSession, judged.reason]), [[SESSION, 'active since logon']]);
+    assert.deepEqual(plan.discard.map((judged) => judged.entry.hostSession), [older]);
+    assert.equal(plan.restore.length, 2);
+  });
+
+  it('keeps an older conversation of a team session that still runs: its own verdict holds', () => {
+    const older = '22222222-2222-4333-8444-555555555555';
+    const entries = [
+      entry({ team: 'shop', session: 'shop-web', hostSession: older, updatedAt: SHUTDOWN - 120_000 }),
+      entry({ team: 'shop', session: 'shop-web' }),
+    ];
+    const plan = selectRestorePlan(entries, facts({ running: new Set([older]), transcripts: new Map(entries.map((one) => [one.hostSession, 't'])) }));
+    assert.deepEqual(plan.keep.map((judged) => [judged.entry.hostSession, judged.reason]), [[older, 'still running']]);
+    assert.deepEqual(plan.restore.map((judged) => judged.entry.hostSession), [SESSION]);
+  });
 });
 
 describe('diedAt', () => {
