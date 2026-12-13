@@ -161,10 +161,15 @@ async function reportCheck(runtime: KeyRuntime, scope: KeyScope, secret: string)
   }
 }
 
+/** The `github.repos` of the team the run stands in: none outside a team, unknown where its config does not load. */
+export async function teamGithubRepos(runtime: CliRuntime): Promise<GithubRepos> {
+  const guard = await guardLoadOf(runtime.cwd, runtime);
+  return guard === undefined ? { kind: 'none' } : githubReposOf(guard.load);
+}
+
 /** The team's scopes from its `github.repos`, refused when that list cannot be read. */
 async function teamScopes(runtime: CliRuntime, verb: 'list' | 'check'): Promise<readonly KeyScope[]> {
-  const guard = await guardLoadOf(runtime.cwd, runtime);
-  const github: GithubRepos = guard === undefined ? { kind: 'none' } : githubReposOf(guard.load);
+  const github = await teamGithubRepos(runtime);
   if (github.kind === 'unknown') {
     throw new RefusedError(`teamrig key ${verb}: ${github.why}`);
   }

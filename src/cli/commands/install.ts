@@ -9,6 +9,7 @@ import { hostNameIfKnown } from '../host.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { askYes, mayAskYes } from '../terminal-yes.ts';
 import { indentedRun } from './install-indent.ts';
+import { inputsStep, type InputsMode } from './install-inputs.ts';
 import { autoModeStep } from './install-automode.ts';
 import { restoreStep } from './install-restore.ts';
 import { statusLineStep } from './install-status-line.ts';
@@ -26,9 +27,10 @@ import { hostSetup } from './setup-hosts.ts';
  * status line in each of them that draws one (install-status-line.ts), then teamrig's allow rules in each that keeps
  * permission rules (install-automode.ts), then the switch in each that leaves the tab's title to teamrig
  * (install-tab-title.ts), then the logon check and shortcut that restore the sessions after a
- * crash or reboot, once for the machine (install-restore.ts). Without --yes it shows what each step would do
- * and writes nothing; in the person's own terminal it then asks one yes and goes on with it, so a person types one
- * command and answers once. A failed prerequisite is named and the rest still runs; a failed
+ * crash or reboot, once for the machine (install-restore.ts), then the inputs a person chooses or holds: kit
+ * auto-update, the team's GitHub keys and owner key (install-inputs.ts). Without --yes it shows what each step would do
+ * and writes nothing; in the person's own terminal it then asks one yes and goes on with it, asking each input left
+ * open, so a person types one command and answers there; --yes asks nothing and leaves a PENDING line per open input. A failed prerequisite is named and the rest still runs; a failed
  * kit step skips the steps after it, which run on the kit. Any failure exits 1; a run with nothing left to do
  * says UNCHANGED.
  * Its write is a settings writer's (src/core/settings-writers.ts): it installs the code every host's guards run and
@@ -37,11 +39,11 @@ import { hostSetup } from './setup-hosts.ts';
 export async function install(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   noPositionals(args);
   const source = args.flags.has('tag') || args.flags.has('commit') ? releaseSourceOf(args, 'install') : undefined;
-  const run = (write: boolean): Promise<ExitCode> => installSteps(args, runtime, source, write);
+  const run = (mode: InputsMode): Promise<ExitCode> => installSteps(args, runtime, source, mode);
   if (args.switches.has(WRITE_SWITCH)) {
-    return run(true);
+    return run('defaults');
   }
-  const previewed = await run(false);
+  const previewed = await run('preview');
   if (!mayAskYes(runtime)) {
     runtime.out.stdout(`NOTE nothing written: run ${KIT_NAME} install --${WRITE_SWITCH} in your own terminal to install`);
     return previewed;
@@ -50,10 +52,12 @@ export async function install(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
     runtime.out.stdout('NOTE nothing written: no yes was typed');
     return previewed;
   }
-  return run(true);
+  return run('ask');
 }
 
-async function installSteps(args: ParsedArgs, runtime: CliRuntime, source: KitSource | undefined, write: boolean): Promise<ExitCode> {
+/** Every step in order; `mode` says whether it writes (any but `preview`) and whether the inputs step may ask. */
+async function installSteps(args: ParsedArgs, runtime: CliRuntime, source: KitSource | undefined, mode: InputsMode): Promise<ExitCode> {
+  const write = mode !== 'preview';
   const prerequisites = await prerequisitesStep(runtime);
   const kit = await kitStep(runtime, source, write);
   const hosts = kit === EXIT.ok ? await hostsStep(args, runtime, write) : skippedHosts(runtime);
@@ -62,7 +66,8 @@ async function installSteps(args: ParsedArgs, runtime: CliRuntime, source: KitSo
   const autoMode = kit === EXIT.ok ? await autoModeStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'auto mode');
   const tabTitle = kit === EXIT.ok ? await tabTitleStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'tab title');
   const restore = kit === EXIT.ok ? await restoreStep(runtime, write) : skippedOnKit(runtime, 'restore');
-  return [prerequisites, kit, hosts, taskUi, statusLine, autoMode, tabTitle, restore].every((code) => code === EXIT.ok) ? EXIT.ok : EXIT.failed;
+  const inputs = kit === EXIT.ok ? await inputsStep(runtime, mode) : skippedOnKit(runtime, 'inputs');
+  return [prerequisites, kit, hosts, taskUi, statusLine, autoMode, tabTitle, restore, inputs].every((code) => code === EXIT.ok) ? EXIT.ok : EXIT.failed;
 }
 
 /** A step that runs on the kit, skipped as the kit's step failed. */
