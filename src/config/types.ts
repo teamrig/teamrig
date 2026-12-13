@@ -107,8 +107,9 @@ export interface RegisterConfig {
   /** Whether `add` needs `--description`, what the task is and why in plain words, and `update` refuses to clear one. */
   readonly requireDescription: boolean;
   /**
-   * Whether a task another session's waiting task names (a `task` wait) rises to p1, or to the waiter's priority when
-   * that is more urgent, in the write that sets the wait (register/waited-raise.ts), so a review holding a merge wakes.
+   * Whether a task another session's waiting task names (a `task` wait) rises to the waiter's priority, and a review
+   * or approval ask to p1 at least, in the write that sets the wait (register/waited-raise.ts), so a review holding a
+   * merge wakes.
    */
   readonly raiseWaitedOn: boolean;
   /**

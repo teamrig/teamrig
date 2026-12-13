@@ -236,7 +236,7 @@
           "default": true
         },
         "raiseWaitedOn": {
-          "description": "Whether a task another session's task waits on (teamrig set --status waiting --waits task:<id>, or --ask) rises to p1, or to the waiting task's priority when that is more urgent, in the same write: a review or approval that holds a merge wakes its owner. A session's wait on its own task changes nothing, and a task of another team is never touched.",
+          "description": "Whether a task another session's task waits on (teamrig set --status waiting --waits task:<id>, or --ask) rises to the waiting task's priority in the same write, and to p1 at least when it is a review or approval ask (owned by the waiter's leader or the security reviewer), so the review that holds a merge wakes its owner. A session's wait on its own task changes nothing, and a task of another team is never touched.",
           "type": "boolean",
           "default": true
         },

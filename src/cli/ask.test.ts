@@ -10,10 +10,7 @@ async function inboxOf(kit: CliHarness, session: string): Promise<string[]> {
   return read.stdout.filter((line) => line.startsWith('- '));
 }
 
-/**
- * A harness where alpha has started T1, a p2 task the lead gave it. A task T1 asks of another session starts at p1:
- * a task another session waits on is p1 at least (`register.raiseWaitedOn`, T6896).
- */
+/** A harness where alpha has started T1, a p2 task the lead gave it. */
 async function startedTask(): Promise<CliHarness> {
   const kit = new CliHarness();
   const added = await kit.run(['add', '--title', 'Ship the release', '--description', 'what and why', '--priority', 'p2', '--owner', 'alpha', '--session', 'lead']);
@@ -30,11 +27,11 @@ describe('runCli: set --ask asks a peer for work by a task', () => {
     const asked = await kit.run(['set', 'T1', '--status', 'waiting', '--ask', 'bravo', '--text', 'Land the schema change', '--due', '2030-01-10', '--session', 'alpha']);
     assert.equal(asked.code, EXIT.ok, asked.stderr.join('\n'));
     assert.deepEqual(asked.stdout, [
-      'ADDED T2 open, p1, owner bravo, due 01-10, from alpha | Land the schema change · needed by T1 (alpha)',
+      'ADDED T2 open, p2, owner bravo, due 01-10, from alpha | Land the schema change · needed by T1 (alpha)',
       'SET T1 waiting, p2, owner alpha, from lead | Ship the release (waiting: on T2; Land the schema change)',
     ]);
-    assert.deepEqual(asked.stderr, ['NOTE bravo has an inbox line: T2 is yours (p1, due 2030-01-10): Land the schema change']);
-    assert.deepEqual(await inboxOf(kit, 'bravo'), ['- 2030-01-08 10:00 UTC alpha: T2 is yours (p1, due 2030-01-10): Land the schema change']);
+    assert.deepEqual(asked.stderr, ['NOTE bravo has an inbox line: T2 is yours (p2, due 2030-01-10): Land the schema change']);
+    assert.deepEqual(await inboxOf(kit, 'bravo'), ['- 2030-01-08 10:00 UTC alpha: T2 is yours (p2, due 2030-01-10): Land the schema change']);
     const shown = await kit.run(['show', 'T2', '--session', 'bravo']);
     assert.match(shown.stdout.join('\n'), /description: Asked by alpha for T1 \(Ship the release\), which waits on this task\./);
   });
@@ -52,7 +49,7 @@ describe('runCli: set --ask asks a peer for work by a task', () => {
     assert.equal(kit.files.get(EVENTS_PATH), before);
     const asked = await kit.run(['set', 'T1', '--status', 'waiting', '--ask', 'bravo', '--text', 'Run the build tonight', '--session', 'alpha']);
     assert.equal(asked.code, EXIT.ok, asked.stderr.join('\n'));
-    assert.deepEqual(asked.stderr, ['NOTE bravo has an inbox line: T2 is yours (p1): Run the build tonight']);
+    assert.deepEqual(asked.stderr, ['NOTE bravo has an inbox line: T2 is yours (p2): Run the build tonight']);
     assert.match(asked.stdout.join('\n'), /SET T1 waiting, .* \(waiting: on T2; Run the build tonight\)/);
   });
 
@@ -110,7 +107,7 @@ describe('runCli: a wait on the lead or the owner tells the lead', () => {
     const kit = await startedTask();
     const asked = await kit.run(['set', 'T1', '--status', 'waiting', '--waits', 'decision:owner', '--ask', 'bravo', '--text', 'Land it', ...TEST_OWNER_CARD_FLAGS, '--session', 'alpha']);
     assert.equal(asked.code, EXIT.ok, asked.stderr.join('\n'));
-    assert.deepEqual(asked.stderr, ['NOTE bravo has an inbox line: T2 is yours (p1): Land it', `NOTE lead has an inbox line: T1 waits on the owner's decision: ${TEST_CARD.question} | asked in the next batch at the daily meeting`]);
+    assert.deepEqual(asked.stderr, ['NOTE bravo has an inbox line: T2 is yours (p2): Land it', `NOTE lead has an inbox line: T1 waits on the owner's decision: ${TEST_CARD.question} | asked in the next batch at the daily meeting`]);
   });
 
   it("tells a sub-lead of a wait on its approval and of one on the owner, which the lead asks in its batch", async () => {

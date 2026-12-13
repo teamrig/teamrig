@@ -520,12 +520,17 @@ export class RegisterPolicy {
   }
 
   /**
-   * The tasks a waiting status raises (waited-raise.ts): another session's task it waits on rises to p1, or to its
-   * priority when more urgent, so the review or approval that holds it wakes its owner. None with
-   * `register.raiseWaitedOn` off, or for any status but waiting: a verifying task's proof wait is a run, not an ask.
+   * The tasks a waiting status raises (waited-raise.ts): another session's task it waits on rises to its priority, and
+   * a review or approval ask (a task of one who answers its owner's approvals, `waitAnswerersOf`) to p1 at least, so
+   * it wakes its owner. None with `register.raiseWaitedOn` off, or for any status but waiting: a verifying task's
+   * proof wait is a run, not an ask.
    */
   waitedRaises(task: Task, change: StatusChange, state: RegisterState): WaitedRaise[] {
-    return this.config.register.raiseWaitedOn && change.status === 'waiting' ? waitedRaises(task, change.waits ?? [], state.tasks) : [];
+    if (!this.config.register.raiseWaitedOn || change.status !== 'waiting') {
+      return [];
+    }
+    const reviewers = waitAnswerersOf(this.tree, approvalRolesOf(this.config), task.owner).approval;
+    return waitedRaises({ id: task.id, owner: task.owner, priority: task.priority, reviewers }, change.waits ?? [], state.tasks);
   }
 
   setStatus(task: Task, caller: string, input: StatusInput, context: StatusContext): Verdict<StatusChange> {

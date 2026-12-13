@@ -113,9 +113,9 @@ async function reopenForUrgent(runtime: CliRuntime, team: Team, adder: { readonl
 
 /**
  * The owners of the tasks a waiting status raised (T6896, `register.raiseWaitedOn`): each hears, in one line per task,
- * which of its tasks rose and which wait raised it, as the note on the raise says. No wake ask is posted: the raised
- * task is p1 or more urgent, which the idle pass wakes an idle owner for like any such task, and a right-now waiter's
- * ask comes from {@link wakeWaitedOn}. Never the writer, nor a session `told` already heard of the task (an asked
+ * which of its tasks rose and which wait raised it, as the note on the raise says. No wake ask is posted: a raised
+ * review or approval ask is p1 or more urgent, which the idle pass wakes an idle owner for like any such task, a peer's
+ * task wakes as its new priority does, and a right-now waiter's ask comes from {@link wakeWaitedOn}. Never the writer, nor a session `told` already heard of the task (an asked
  * session hears of its new task, at its raised priority). The sessions told.
  */
 export async function tellRaised(runtime: CliRuntime, team: Team, by: string, verdict: Verdict<WriteResult>, told: readonly string[]): Promise<readonly string[]> {
