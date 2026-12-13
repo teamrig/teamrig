@@ -117,6 +117,7 @@ const EXPECTED = {
   'job end': 'write',
   'deploy-status': 'read',
   hire: 'write',
+  install: 'write',
   retire: 'write',
   promote: 'write',
   demote: 'write',

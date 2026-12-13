@@ -4,6 +4,7 @@ import { TEAM_POINTER } from '../core/team.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { isSettingsWriter, settingsWriteRefusal, WRITE_SWITCH } from '../core/settings-writers.ts';
 import { refuseUnlessPerson } from './agent-run.ts';
+import { mayAskYes } from './terminal-yes.ts';
 import { cutLineMessage, shimArgs } from './cmd-shim.ts';
 import { MERGE_FLAGS, MERGE_SWITCHES } from './commands/merge-args.ts';
 import { QUEUE_FLAGS, QUEUE_SWITCHES } from './commands/queue-args.ts';
@@ -38,6 +39,11 @@ interface CommandSpec {
    * it refused like a write (T6844).
    */
   readonly startsSession?: boolean;
+  /**
+   * The settings writer asks its person a yes in their own terminal after its preview (src/cli/terminal-yes.ts), so a
+   * run there without --yes may write: it is logged and checked as a write, not run as a preview.
+   */
+  readonly terminalYes?: true;
   /** Commands load on first use, so a hook that runs on every tool call loads only its own code. */
   readonly load: () => Promise<Command>;
 }
@@ -181,6 +187,7 @@ const setupBackupCommands = () => import('./commands/setup-backup.ts');
 const setupHooksCommand = () => import('./commands/setup-hooks.ts');
 const setupSkillsCommand = () => import('./commands/setup-skills.ts');
 const setupHostsCommand = () => import('./commands/setup-hosts.ts');
+const installCommand = () => import('./commands/install.ts');
 const auditCommand = () => import('./commands/audit.ts');
 const readCommand = () => import('./commands/read.ts');
 const eventsCommand = () => import('./commands/events.ts');
@@ -388,6 +395,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'setup hooks': { effect: 'write', flags: ['host'], switches: ['yes'], load: async () => (await setupHooksCommand()).hooks },
   'setup skills': { effect: 'write', flags: ['host'], switches: ['yes'], load: async () => (await setupSkillsCommand()).skills },
   'setup hosts': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await setupHostsCommand()).hosts },
+  install: { effect: 'write', flags: ['tag', 'commit'], switches: ['yes'], terminalYes: true, load: async () => (await installCommand()).install },
   'config get': { effect: 'read', flags: ['team'], switches: ['json'], load: async () => (await configCommands()).get },
   'config set': { effect: 'write', flags: ['session'], switches: ['unset', 'yes'], load: async () => (await configCommands()).set },
   'config validate': { effect: 'read', flags: ['team'], load: async () => (await configCommands()).validate },
@@ -1367,6 +1375,12 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       loads no plugin's skills (an unknown name lists those that do), a folder teamrig alone writes, so run
       it again after every teamrig update; without --yes it counts the files it would insert, keep, change
       and remove and writes nothing; --yes moves the old folder into the backups folder first
+  install [--tag <tag> --commit <sha>] [--host <id>] [--yes]   sets teamrig up on this machine in one run:
+      checks the prerequisites (Node.js, git, each AI CLI's version), installs the kit as kit install does
+      (the running release when it is current, else the release --tag and --commit name), then sets up every
+      AI CLI as setup hosts does, or only the one --host names; without --yes it shows each step and writes
+      nothing, then in your own terminal asks one yes and goes on; a failed step is named and the run exits 1;
+      a failed kit step skips the AI CLIs; only the person writes it, never an agent's tool call
   setup hosts [--yes]   sets teamrig up in every AI CLI it ships an adapter for and finds on PATH: one that
       installs plugins gets teamrig's plugin through its own program (one where teamrig is installed is left
       as it is), one that loads none gets setup hooks and setup skills; a CLI not on PATH is skipped; without
@@ -1777,8 +1791,10 @@ export async function runCli(given: readonly string[], runtime: CliRuntime): Pro
       return await command(args, hookRuntime);
     };
     // A dry run is no act: it promises to write nothing, the act log included; so is a settings writer's preview, its
-    // run without --yes (a team export's line naming its --out folder would stop the next export as a loose path).
-    const preview = isSettingsWriter(args.command) && !args.switches.has(WRITE_SWITCH);
+    // run without --yes (a team export's line naming its --out folder would stop the next export as a loose path),
+    // unless it may ask its person's yes and go on to write.
+    const asks = spec.terminalYes === true && mayAskYes(hosted);
+    const preview = isSettingsWriter(args.command) && !args.switches.has(WRITE_SWITCH) && !asks;
     if (spec.effect !== 'write' || args.switches.has('dry-run') || preview) {
       if (spec.startsSession === true) {
         // A session a frozen team's launch would start works that team here, beside its moved copy (T6844).
