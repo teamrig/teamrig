@@ -33,8 +33,9 @@ a secret needs the audited file below.
 1. Get the facts yourself first, read-only: read the settings, config or guard file; resolve the exact version of a
    package and check it against advisories (the `security` skill); count the rows a data change touches. The file
    then changes only what you saw.
-2. Write the file in the task's folder (`teamrig files T<n>`): a `.ps1` (PowerShell), a `.sh` (bash) or a `.md`
-   (steps the human follows by hand); any other kind is refused. ASCII only. Its header says who wrote it, the date,
+2. Write the file in the task's folder (`teamrig files T<n>`): a `.ps1` (PowerShell), a `.sh` (bash), a `.md`
+   (steps the human follows by hand), a `.py` (Python, run isolated) or a Node step (`.mjs`, `.mts`, `.js`, `.ts`)
+   that loads only `node:` built-ins, each by a literal; any other kind is refused. ASCII only. Its header says who wrote it, the date,
    what it changes and why the human runs it, then the numbered guide above. It runs whole, every step in order, never pasted step by step. Every
    path in it is absolute, from the drive or root, and a web file is its full URL: the human runs it
    from any folder, so a repo-relative path like `.github/rulesets/main.json` leads nowhere (core rule 9).

@@ -86,8 +86,10 @@ One that does none of those goes ahead, and you tell your leader.
 A step the human runs by hand that changes anything or touches a secret (core rule 11) reaches the owner only as a
 file its auditor read, never as code or a paste typed into a card: the security reviewer [roles.securityReviewer],
 never the task's owner, reads it and pins it on the task at its sha256 (`teamrig audit T3 --file <path>`), and the
-card hands it with `--run <path>`, a `.ps1`, `.sh` or `.md` file, refused unless that pin holds the sha256 the file
-has now. The card prints the line that runs it (`& '<path>'`, `bash '<path>'` or `follow the steps in <path>`) with
+card hands it with `--run <path>`, a `.ps1`, `.sh`, `.md`, `.py` or Node (`.mjs`, `.mts`, `.js`, `.ts`) file,
+refused unless that pin holds the sha256 the file has now. The card prints the line that runs it (`& '<path>'`,
+`bash '<path>'`, `follow the steps in <path>`, `py -3 -I '<path>'` or `python3 -I '<path>'`, or `node '<path>'`
+after clearing `NODE_OPTIONS` and `NODE_PATH`) with
 its short sha256 and its auditor. Every print hashes the file again: one that changed or went since its audit
 prints `CHANGED since its audit` or `MISSING since its audit` and `do not run` in place of the run line, and
 `check` flags it `RUN-CHANGED`. A card asking the owner that types the step into a part instead (a backticked span,

@@ -244,8 +244,8 @@ Flags:
   short sha is refused, since it could name another commit; upper case is lowered). The card prints it as
   `commit: <sha>`, so the owner approves one head, not a branch; once no wait is on the owner's approval, the part is
   dropped.
-- `--run <path>`: allowed only with a wait on the owner's decision or approval: the hand step file (`.ps1`, `.sh`
-  or `.md`) the card hands the owner to run (core rule 11), refused unless an audit on the task (`teamrig audit`)
+- `--run <path>`: allowed only with a wait on the owner's decision or approval: the hand step file (`.ps1`, `.sh`,
+  `.md`, `.py`, or `.mjs`, `.mts`, `.js`, `.ts` run by Node) the card hands the owner to run (core rule 11), refused unless an audit on the task (`teamrig audit`)
   pins it at the sha256 its bytes have now, so an edit needs a new audit. The card prints the line that runs it,
   with its short sha256 and its auditor; once no wait is on the owner, the part is dropped. Every print hashes the
   file again, and one that changed or went since its audit prints `do not run` in place of the run line (`check`
@@ -640,9 +640,18 @@ its bytes now, and the task's owner gets one inbox line naming the pin. An edit 
 latest audit of a path wins.
 Who audits: the security reviewer (`roles.securityReviewer`); on a task the reviewer owns, a leader above it; with
 no reviewer set (or a reviewer that is the root lead, on its own task), any session of the team but the task's
-owner. The task's own owner never audits its own hand step. Only a `.ps1`, `.sh` or `.md` file is audited (the
-kinds with a run line), only for a task still to finish; a missing file, another kind, a done or dropped task and
-any other caller are refused, writing nothing.
+owner. The task's own owner never audits its own hand step. Only a `.ps1`, `.sh`, `.md`, `.py`, `.mjs`, `.mts`, `.js` or
+`.ts` file is audited (the kinds with a run line), only for a task still to finish; a missing file, another kind, a
+done or dropped task and any other caller are refused, writing nothing.
+
+A Node step (`.mjs`, `.mts`, `.js`, `.ts`) must be one self-contained file: every `import`, `export ... from`,
+`import()`, `require()` and `import.meta.resolve()` names a `node:` built-in by one literal string, so the audited file
+is all that runs; a package, another file, a `#name`, a URL, a built-in without `node:` or a computed name is
+refused, naming each load (a step that needs a package runs from a repository with its own lockfile, through
+`teamrig queue`). A use that runs other code (`node:child_process`, `node:vm`, `node:module`, `eval`, `new Function`,
+`createRequire`) passes, printed as `NOTE the reader must clear: ...` for the reviewer's read. Its run line clears
+`NODE_OPTIONS` and `NODE_PATH`; a `.py` step runs isolated (`py -3 -I` on Windows, `python3 -I` elsewhere), so a
+module planted beside it is not loaded.
 
 In a tree of teams, a child team's reviewer may sit on a team above (`roles.securityReviewer: app/security`): it
 audits from its own team with `--team web`, and the audit lands in that team's register by `app/security`. A team
