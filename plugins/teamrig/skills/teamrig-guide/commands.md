@@ -7746,8 +7746,8 @@ does; elsewhere it says `n/a` and names `teamrig restore run`. An AI CLI a step 
 a changed settings file is kept in the backups folder first.
 
 Last, `STEP inputs` asks what only a person chooses or holds, after the yes: kit auto-update (`on` by default, then
-the `stable` or `preview` channel), as `teamrig kit auto-update` sets it; in a team's project, a GitHub key for each
-owner of the team's `github.repos` with none saved, by `teamrig key add`'s route (your system key store's own hidden
+the `stable` or `preview` channel), as `teamrig kit auto-update` sets it; in a team's project, a key for each
+owner of the team's repositories with none saved, by `teamrig key add`'s route (your system key store's own hidden
 prompt, so the key never passes teamrig); and the owner key, where the team has none on record and your system's
 owner proof adapter can make one, as `teamrig owner enrol --yes` does. Outside a team one `NOTE` names the key and
 owner commands for later. An input chosen before is `UNCHANGED` and never asked again; one you skip or leave
@@ -7809,7 +7809,7 @@ STEP restore
   n/a this machine: teamrig can set up the logon check on Windows only so far, not on linux; after a crash or reboot, run teamrig restore run
 STEP inputs
   ASK kit auto-update: whether a session start installs each new verified release itself, on (the stable channel) by default
-  NOTE no team here: a team's GitHub keys and owner key are asked by teamrig key add <owner> and teamrig owner enrol in its project
+  NOTE no team here: a team's repository keys and owner key are asked by teamrig key add <owner> and teamrig owner enrol in its project
 Install teamrig 0.510.0 as shown? [y/N]
 ```
 
