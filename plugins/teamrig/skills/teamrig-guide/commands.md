@@ -7757,11 +7757,11 @@ branches, worktrees and history; a delete that fails ends `FAILED` (exit 1), nam
 carried out.
 
 On origin it fetches first (pruning the remote-tracking branches of branches deleted there) and judges each branch
-there by the same rule from its remote-tracking ref; a branch whose pull request merged or closed goes too, even when
+there by the same rule from its remote-tracking ref; a branch whose change request merged or closed goes too, even when
 its commits are not on the base (a squash merge, or work given up), saved as a bundle
 (`archive/branches/origin-<branch>-<tip>.bundle`) first. Kept there too: a protected branch
-[pushGuard.protectedBranches], a branch heading an open pull request, a branch checked out in a worktree, and every
-branch while the code host cannot read its pull requests (outside a team, a repository no host list names, the
+[pushGuard.protectedBranches], a branch heading an open change request, a branch checked out in a worktree, and every
+branch while the code host cannot read its change requests (outside a team, a repository no host list names, the
 connector off on this machine, or a failed read), as none can be shown to have no open one. Each delete is a push with
 git's own credentials, leased to the tip it was judged at, so a branch someone pushed to since is kept. A repository
 with no origin is pruned locally alone, and one whose fetch fails says so and prunes its local branches.
