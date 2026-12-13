@@ -54,11 +54,31 @@ describe('pushScope', () => {
     assert.equal(pushScope(PROFILES, 'https://github.com/Owner/Full.git', branch), 'light');
   });
 
+  it("takes a contributor's fork, named like a listed repo or its alias, as that repo, its main push included (T6977)", () => {
+    assert.equal(pushScope(PROFILES, 'https://github.com/contributor/Short.git', branch), 'short');
+    assert.equal(pushScope(PROFILES, 'git@github.com:contributor/short-old.git', branch), 'short');
+    assert.equal(pushScope(PROFILES, 'https://github.com/contributor/full', branch), 'light');
+    assert.equal(pushScope(PROFILES, 'https://github.com/contributor/Short.git', ['refs/heads/trunk']), 'full');
+    assert.equal(pushScope(PROFILES, 'https://github.com/contributor/Local.git', branch), 'full');
+  });
+
+  it('takes no fork scope when two listed repos share its name', () => {
+    const twins = parseProfiles(
+      JSON.stringify({
+        'One/Same': { main: 'main', gate: 'ci', checks: ['a'] },
+        'Two/Same': { main: 'main', gate: 'ci', checks: ['a'] },
+      }),
+    );
+    assert.equal(pushScope(twins, 'https://github.com/One/Same.git', branch), 'light');
+    assert.equal(pushScope(twins, 'https://github.com/contributor/Same.git', branch), 'full');
+  });
+
   it("is full when a push goes to the repo's main, the repo has the local gate, or the remote is not a listed GitHub repo", () => {
     assert.equal(pushScope(PROFILES, 'https://github.com/Owner/Short.git', ['refs/heads/topic', 'refs/heads/trunk']), 'full');
     assert.equal(pushScope(PROFILES, 'https://github.com/Owner/Full.git', ['refs/heads/main']), 'full');
     assert.equal(pushScope(PROFILES, 'https://github.com/Owner/Local.git', branch), 'full');
     assert.equal(pushScope(PROFILES, 'https://github.com/Owner/Other.git', branch), 'full');
+    assert.equal(pushScope(PROFILES, 'https://github.com/contributor/Other.git', branch), 'full');
     assert.equal(pushScope(PROFILES, 'https://example.com/Owner/Short.git', branch), 'full');
     assert.equal(pushScope(PROFILES, undefined, branch), 'full');
   });

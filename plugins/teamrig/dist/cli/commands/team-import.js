@@ -16,7 +16,10 @@ import { planHostImport } from "../../team-move/import-host-plan.js";
 import { planImport } from "../../team-move/import-plan.js";
 import { applyUndo, planUndo } from "../../team-move/import-undo.js";
 import { IMPORT_RECORD_PATH, importWrites } from "../../team-move/import-writes.js";
+import { applyMarkers, markerLines, planMarkers } from "../../team-move/import-markers.js";
 import { moveScopeOf } from "../../team-move/move-scope.js";
+import { namedProjects } from "../../team-move/project-names.js";
+import { applyIgnore, ignoreLines, ignoreStep } from "../../setup/pointer-ignore.js";
 import { suppliedKeyPath } from "../../team-move/parent-supply.js";
 import { onePositional, UsageError } from "../args.js";
 import { TimeZone } from "../../core/zone.js";
@@ -37,7 +40,9 @@ import { configSchemaPathOf } from "./config.js";
  * place (src/team-move/import-apply.ts); that write is the owner's step, refused where an agent runs it
  * (src/core/settings-writers.ts), and only of the bundle whose manifest the export's printed sha256 pins. The AI CLIs'
  * own files the bundle carries (T6608) are planned below the folders each host's move files port names here and
- * written after the teams (src/team-move/import-host-apply.ts), listed in the first team's record.
+ * written after the teams (src/team-move/import-host-apply.ts), listed in the first team's record. Each project
+ * folder a `--map project:<name>=<dir>` places gets its team pointer last, never over one already there (T6842,
+ * src/team-move/import-markers.ts), kept out of git as `team create` keeps it (src/setup/pointer-ignore.ts).
  * `team import --undo <team> [--yes]` (T6036) takes an import back by the record it left in the team's folder
  * (src/team-move/import-undo.ts), the AI CLIs' files too: a dry run first, the owner's `--yes` to remove.
  */
@@ -163,17 +168,27 @@ function placesOf(runtime, manifest, scope) {
     }
     return places;
 }
+/** The imported teams with their configs, each at its folder here, parent first as the checks read them. */
+function scopeTeamsOf(plan, checks) {
+    const folders = new Map(plan.teams.map((team) => [team.name, team.folder]));
+    return checks.configs.flatMap(({ team, config }) => {
+        const folder = folders.get(team);
+        return folder === undefined ? [] : [{ team, folder, config }];
+    });
+}
+async function planProjectMarkers(runtime, plan, checks) {
+    const teams = scopeTeamsOf(plan, checks);
+    const projects = namedProjects(teams.map(({ team, folder, config }) => ({ team, folder, repos: config.delivery.repos })));
+    const steps = await planMarkers(runtime.files, plan.tokens, projects);
+    const ignores = steps.flatMap((step) => (step.kind === 'write' ? [ignoreStep(runtime.pointerGit, step.path)] : []));
+    return { steps, ignores };
+}
 /**
  * The plan of the AI CLIs' own files (T6608), for the scope of the imported teams as their configs name it here: a
  * target already there refuses, since the import never overwrites a file of an AI CLI.
  */
 async function planHosts(runtime, manifest, entries, plan, checks) {
-    const folders = new Map(plan.teams.map((team) => [team.name, team.folder]));
-    const teams = checks.configs.flatMap(({ team, config }) => {
-        const folder = folders.get(team);
-        return folder === undefined ? [] : [{ team, folder, config }];
-    });
-    const scope = moveScopeOf(runtime.userHome, teams);
+    const scope = moveScopeOf(runtime.userHome, scopeTeamsOf(plan, checks));
     const hosts = planHostImport({
         plan,
         hostFiles: manifest.hostFiles,
@@ -200,7 +215,7 @@ function hostLines(hosts) {
     }
     return [...counts].map(([line, count]) => `${line}: ${count} file(s)`);
 }
-export function importLines(dir, manifest, plan, checks, hosts, writes = false) {
+export function importLines(dir, manifest, plan, checks, hosts, markers, writes = false) {
     const bytes = plan.files.reduce((sum, file) => sum + file.size, 0);
     const writer = manifest.writer === undefined ? '' : `, written by teamrig ${manifest.writer}`;
     const highest = plan.highestId === 0 ? 'none' : `T${plan.highestId}`;
@@ -210,6 +225,8 @@ export function importLines(dir, manifest, plan, checks, hosts, writes = false) 
         ...plan.teams.map((team) => `TEAM ${team.name}: ${placeOf(team)}, into ${team.folder}`),
         ...plan.tokens.map((token) => `TOKEN ${token.name} = ${token.path} (${token.from})`),
         ...hostLines(hosts),
+        ...markerLines(markers.steps),
+        ...(writes ? [] : markers.ignores.flatMap((ignore) => ignoreLines(ignore, true))),
         ...checks.configs
             .filter((config) => config.gatedKeys.length > 0)
             .map((config) => `GATED ${config.team}: ${config.gatedKeys.join(', ')}: owner-gated keys, shown for the owner's check`),
@@ -312,7 +329,8 @@ export async function teamImport(args, runtime) {
     const day = (caller.kind === 'lead' ? teamZone(caller.config, runtime) : TimeZone.resolve(undefined, runtime.timeZone)).day(now);
     const checks = await checkImport({ plan, schema, day, budgetsHere: await budgetsHereOf(runtime, plan), drops: dropsOf(args.flags.get('drop-keys')) });
     const hosts = await planHosts(runtime, manifest, entries, plan, checks);
-    importLines(dir, manifest, plan, checks, hosts, writes).forEach((line) => runtime.out.stdout(line));
+    const markers = await planProjectMarkers(runtime, plan, checks);
+    importLines(dir, manifest, plan, checks, hosts, markers, writes).forEach((line) => runtime.out.stdout(line));
     const refused = plan.refusals.length + checks.refusals.length + hosts.refusals.length;
     if (refused > 0) {
         throw new RefusedError(`the import stops: ${refused} refusal(s); nothing was written`);
@@ -321,8 +339,19 @@ export async function teamImport(args, runtime) {
         const writesOfTeams = importWrites({ plan, checks, hostFiles: hosts.files, manifestSha256: sha256, at: now.toISOString(), by: importedByOf(caller) });
         await writeTeams(runtime, kitHome, join(kitHome, STAGING_FOLDER, stampOf(now)), plan, writesOfTeams);
         await writeHosts(runtime, plan, hosts);
+        await writeMarkers(runtime, markers);
     }
     return EXIT.ok;
+}
+/** Writes the mapped projects' pointers once the teams and the AI CLIs' files are in, each written one kept out of git. */
+async function writeMarkers(runtime, markers) {
+    const applied = await applyMarkers(runtime.files, markers.steps);
+    markerLines(applied, true).forEach((line) => runtime.out.stdout(line));
+    const written = new Set(applied.flatMap((step) => (step.kind === 'write' ? [step.path] : [])));
+    for (const ignore of markers.ignores.filter((step) => step.kind !== 'none' && written.has(step.pointer))) {
+        await applyIgnore(runtime.files, ignore);
+        ignoreLines(ignore, false).forEach((line) => runtime.out.stdout(line));
+    }
 }
 /** Who the import's records name as running it: the lead's session, or the owner for the person's own run. */
 function importedByOf(caller) {

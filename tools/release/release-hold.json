@@ -1,3 +1,5 @@
 {
-  "v0.506.0": "its preview commit's catalog installs from ref preview, so promoted it would move stable installs onto preview builds; the next release's catalog names no branch (T5224)"
+  "v0.506.0": "its preview commit's catalog installs from ref preview, so promoted it would move stable installs onto preview builds; the next release's catalog names no branch (T5224)",
+  "v0.562.0": "its kit launcher counts the runtime dependencies the build vendors into dist/node_modules as strays, so every teamrig call through the kit home is refused; fixed by #3405 (T7063, T7065)",
+  "v0.563.0": "its kit launcher counts the runtime dependencies the build vendors into dist/node_modules as strays, so every teamrig call through the kit home is refused; fixed by #3405 (T7063, T7065)"
 }
