@@ -6,6 +6,7 @@ import { HOST_PROGRAM_TIMEOUT_MS, loadHostPorts, loadShippedHosts } from '../com
 import { resolveKitHome } from '../core/home.ts';
 import { nodeFileBytes } from '../core/file-bytes.ts';
 import { nodeFiles } from '../core/files.ts';
+import { runGit } from '../core/git-run.ts';
 import { nodeLineReader } from '../core/line-reader.ts';
 import { nodeFolderSignals } from '../core/folder-signals.ts';
 import { GIT_TREES } from '../delivery/git-tree.ts';
@@ -38,6 +39,7 @@ import { httpPackageRegistry } from '../package-guard/registry.ts';
 import { GIT_CLI, GIT_COMMIT_LOG } from '../push-guard/git.ts';
 import { GIT_CHANGES } from '../changes/git.ts';
 import { gitSecrets } from '../secret-guard/secrets-git.ts';
+import { gitHooksOf } from '../git-hooks/hooks-place.ts';
 import { GIT_POINTER } from '../setup/pointer-git.ts';
 import { HEAD_FILE_CHECKOUT } from '../statusline/head-file.ts';
 import { requirementsCheck } from '../requirements/requirements.ts';
@@ -114,6 +116,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     pointerGit: GIT_POINTER,
     commitLog: GIT_COMMIT_LOG,
     secretsGit: gitSecrets(process.env),
+    gitHooks: gitHooksOf(runGit),
     out: entry.out,
     interactive: bothTerminals(process.stdin, process.stdout),
     platform: process.platform,
