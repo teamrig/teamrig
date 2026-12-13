@@ -15,6 +15,7 @@ import { findTeam, openKit, type Access, type Kit } from '../kit.ts';
 import { proveOwnerAct, proveRefusalText, teamProofState } from '../owner-proof-act.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { postUrgentLine } from '../urgent-line.ts';
+import { endDailyIfAnswered } from './meeting.ts';
 import { report } from './register.ts';
 import { teamOf, tellLine, type Team } from './register-team.ts';
 
@@ -268,6 +269,7 @@ export async function ownerDecide(args: ParsedArgs, runtime: CliRuntime): Promis
     const { task } = written.value;
     const owner = team.config.register.ownerSource;
     await wakeLine(runtime, target, task.owner, ownerDecideLine(owner, names.task(task.id), task.decided?.note ?? ''));
+    await endDailyIfAnswered(runtime, { kind: 'owner' });
   }
   return code;
 }
@@ -293,6 +295,7 @@ export async function ownerLater(args: ParsedArgs, runtime: CliRuntime): Promise
     const shown = names.session(task.owner);
     const line = ownerLaterLine(owner, names.task(task.id), storedText(until, team.zone));
     await tellLine(runtime, team, owner, task.owner, line, `${shown} was not told ${owner} put off ${names.task(task.id)}`, shown);
+    await endDailyIfAnswered(runtime, { kind: 'owner' });
   }
   return code;
 }

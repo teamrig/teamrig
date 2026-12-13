@@ -848,11 +848,27 @@ async function noteBelow(args: ParsedArgs, runtime: CliRuntime, caller: string, 
   const by = formatAddress(from);
   if (decided !== undefined) {
     const proof = await teamProofState(runtime, target.paths, target.config);
-    return report(runtime, await target.register.decideFrom(by, id, note, proof.kind, decided.answers), 'UPDATED', target, below);
+    const code = report(runtime, await target.register.decideFrom(by, id, note, proof.kind, decided.answers), 'UPDATED', target, below);
+    await endMeetingIfAnswered(runtime, caller);
+    return code;
   }
   const later = laterOf(args, typedTimes(runtime, target.zone));
-  const written = later === undefined ? await target.register.noteFrom(by, id, note) : await target.register.deferFrom(by, id, later, note);
-  return report(runtime, written, 'UPDATED', target, below);
+  if (later === undefined) {
+    return report(runtime, await target.register.noteFrom(by, id, note), 'UPDATED', target, below);
+  }
+  const code = report(runtime, await target.register.deferFrom(by, id, later, note), 'UPDATED', target, below);
+  await endMeetingIfAnswered(runtime, caller);
+  return code;
+}
+
+/**
+ * After the lead records an owner's answer (a Decided or a Later; report throws on a refused write, so it stands), the
+ * daily meeting ends by itself once every card it asked has one (T6995). meeting.ts imports this module, so it is
+ * reached by a dynamic import.
+ */
+async function endMeetingIfAnswered(runtime: CliRuntime, caller: string): Promise<void> {
+  const { endDailyIfAnswered } = await import('./meeting.ts');
+  await endDailyIfAnswered(runtime, { kind: 'session', caller });
 }
 
 export async function update(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
@@ -867,11 +883,15 @@ export async function update(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
   const decided = decidedOf(args);
   if (decided !== undefined) {
     const proof = await teamProofState(runtime, team.paths, team.config);
-    return report(runtime, await team.register.decide(by, id, args.flags.get('note'), proof.kind, decided.answers), 'UPDATED', team);
+    const code = report(runtime, await team.register.decide(by, id, args.flags.get('note'), proof.kind, decided.answers), 'UPDATED', team);
+    await endMeetingIfAnswered(runtime, caller);
+    return code;
   }
   const later = laterOf(args, typedTimes(runtime, team.zone));
   if (later !== undefined) {
-    return report(runtime, await team.register.defer(by, id, later, args.flags.get('note')), 'UPDATED', team);
+    const code = report(runtime, await team.register.defer(by, id, later, args.flags.get('note')), 'UPDATED', team);
+    await endMeetingIfAnswered(runtime, caller);
+    return code;
   }
   const changes = { ...changesOf(args.flags, typedTimes(runtime, team.zone)), ...criticalOf(args.switches), ...pinOf(args.switches, by), ...exemptOf(args.switches, by) };
   const sizeBase = typeof changes.size === 'number' ? await readSizeBase(runtime, team.paths, team.config.sessions, id, runtime.clock.now()) : undefined;
