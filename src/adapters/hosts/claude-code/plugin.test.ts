@@ -157,6 +157,12 @@ describe("Claude Code's plugin store", () => {
     });
   });
 
+  describe('uninstallSteps', () => {
+    it('uninstalls the plugin under its key from the user scope its install took', () => {
+      assert.deepEqual(hostPlugin.uninstallSteps?.('teamrig-pane', 'teamrig-pane'), [['plugin', 'uninstall', 'teamrig-pane@teamrig-pane']]);
+    });
+  });
+
   describe('channelPlan', () => {
     const known = (source: Record<string, string>): string => JSON.stringify({ kit: { source, installLocation: '/clones/kit' } });
     const settingsWith = (source: Record<string, string>) => ({ model: 'opus', extraKnownMarketplaces: { kit: { source, autoUpdate: true }, other: { source: { source: 'github', repo: 'o/o' } } } });
