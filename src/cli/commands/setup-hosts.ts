@@ -52,34 +52,62 @@ function skipped(name: string, why: string): HostOutcome {
  * person's own files are set up all the same, and only a host that keeps none is skipped.
  */
 export async function hostSetup(runtime: CliRuntime, name: string, ports: HostPorts, write: boolean, team: string | undefined): Promise<HostOutcome> {
-  const { launcher, plugin } = ports;
-  if (isUnsupported(launcher)) {
-    if (!isUnsupported(ports.userHooks) || !isUnsupported(ports.pluginSkills)) {
+  const presence = await hostPresence(runtime, ports);
+  switch (presence.kind) {
+    case 'absent':
+      return skipped(name, presence.why);
+    case 'own files':
+      return ownFilesSetup(runtime, name, ports, write, team);
+    case 'program': {
+      const { plugin } = ports;
+      if (!isUnsupported(plugin) && plugin.installSteps !== undefined) {
+        return pluginSetup(runtime, name, ports, plugin, presence.program, write);
+      }
       return ownFilesSetup(runtime, name, ports, write, team);
     }
-    return skipped(name, `${launcher.notice}; set it up by hand with setup hooks --host and setup skills --host where it keeps those files`);
   }
-  const found = await findProgram({ env: runtime.env, platform: runtime.platform, probe: runtime.probe, files: runtime.files, node: runtime.self.node }, launcher.program);
-  if (found.kind === 'missing') {
-    return skipped(name, `${launcher.program} is not on PATH`);
-  }
-  const program: FoundProgram = { found: found.program, name: launcher.program };
-  if (!isUnsupported(plugin) && plugin.installSteps !== undefined) {
-    return pluginSetup(runtime, name, ports, plugin, program, write);
-  }
-  return ownFilesSetup(runtime, name, ports, write, team);
 }
 
 /** The host's program as this machine runs it, and its name as a person types it. */
-interface FoundProgram {
+export interface FoundProgram {
   readonly found: HostProgram;
   readonly name: string;
 }
 
+/**
+ * How a host is on this machine: its program found on PATH; no launcher but its own hooks file or skills folder,
+ * which teamrig sets up all the same; or absent, and why.
+ */
+export type HostPresence =
+  | { readonly kind: 'program'; readonly program: FoundProgram }
+  | { readonly kind: 'own files' }
+  | { readonly kind: 'absent'; readonly why: string };
+
+/** Where `ports`' host is on this machine, as `setup hosts` and `install` find it. */
+export async function hostPresence(runtime: CliRuntime, ports: HostPorts): Promise<HostPresence> {
+  const { launcher } = ports;
+  if (isUnsupported(launcher)) {
+    if (!isUnsupported(ports.userHooks) || !isUnsupported(ports.pluginSkills)) {
+      return { kind: 'own files' };
+    }
+    return { kind: 'absent', why: `${launcher.notice}; set it up by hand with setup hooks --host and setup skills --host where it keeps those files` };
+  }
+  const found = await findProgram({ env: runtime.env, platform: runtime.platform, probe: runtime.probe, files: runtime.files, node: runtime.self.node }, launcher.program);
+  if (found.kind === 'missing') {
+    return { kind: 'absent', why: `${launcher.program} is not on PATH` };
+  }
+  return { kind: 'program', program: { found: found.program, name: launcher.program } };
+}
+
+/** The text of `file` in the host's plugins folder; empty when the host names no folder or the file is not there. */
+export async function pluginFileText(runtime: CliRuntime, ports: HostPorts, file: string): Promise<string> {
+  const folder = isUnsupported(ports.paths) ? undefined : ports.paths.pluginsFolder(runtime.userHome);
+  return folder === undefined ? '' : ((await runtime.files.read(join(folder, file))) ?? '');
+}
+
 /** Installs teamrig's plugin through the host's own program, unless its plugin list already holds teamrig. */
 async function pluginSetup(runtime: CliRuntime, name: string, ports: HostPorts, plugin: HostPlugin, program: FoundProgram, write: boolean): Promise<HostOutcome> {
-  const folder = isUnsupported(ports.paths) ? undefined : ports.paths.pluginsFolder(runtime.userHome);
-  const read = async (file: string): Promise<string> => (folder === undefined ? '' : ((await runtime.files.read(join(folder, file))) ?? ''));
+  const read = (file: string): Promise<string> => pluginFileText(runtime, ports, file);
   const install = (plugin.installs(await read(plugin.listFile)) ?? []).find((each) => each.plugin === KIT_NAME);
   const runLine = (step: readonly string[]): string => [program.name, ...step].join(' ');
   if (install !== undefined) {
