@@ -361,29 +361,64 @@ function tomlList(items: readonly string[]): string {
 
 /** `text` with `table.key` set to `value`, every other line kept. */
 export function withBooleanKey(text: string, table: string, key: string, value: boolean): TomlEdit {
+  const word = String(value);
+  return withKeyValue(text, table, key, word, (current) => reads(current, word));
+}
+
+/**
+ * `text` with `table.key` set to `value`, a TOML value as written after `=` (`[]`, `true`, `"x"`), every other line
+ * kept; undefined when the line already setting it reads as `holds` says. A key set nowhere is added under the
+ * table's header, else beside the root dotted keys into the table, else in a new table at the end. An inline table is
+ * refused, as the key cannot be added to it line by line.
+ */
+export function withKeyValue(text: string, table: string, key: string, value: string, holds: (current: string) => boolean): TomlEdit {
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const lines = text.split(/\r?\n/u);
   const found = scan(lines, table, key);
-  const word = String(value);
   if (found.key !== undefined) {
-    if (reads(found.key.value, word)) return { ok: true, text: undefined };
+    if (holds(found.key.value)) return { ok: true, text: undefined };
     const edited = [...lines];
-    edited[found.key.line] = `${found.key.indent}${found.key.written} = ${word}`;
+    edited[found.key.line] = `${found.key.indent}${found.key.written} = ${value}`;
     return { ok: true, text: edited.join(eol) };
   }
   if (found.inline !== undefined) {
-    return { ok: false, problem: `it sets ${table} as an inline table, which teamrig cannot add ${key} to line by line: set ${table}.${key} = ${word} in it by hand` };
+    return { ok: false, problem: `it sets ${table} as an inline table, which teamrig cannot add ${key} to line by line: set ${table}.${key} = ${value} in it by hand` };
   }
   const edited = [...lines];
   if (found.header !== undefined) {
-    edited.splice(found.header + 1, 0, `${key} = ${word}`);
+    edited.splice(found.header + 1, 0, `${key} = ${value}`);
   } else if (found.rootDotted !== undefined) {
-    edited.splice(found.rootDotted + 1, 0, `${table}.${key} = ${word}`);
+    edited.splice(found.rootDotted + 1, 0, `${table}.${key} = ${value}`);
   } else {
     const ended = edited.at(-1) === '';
     if (ended) edited.pop();
     const empty = edited.length === 0 || (edited.length === 1 && edited[0] === '');
-    return { ok: true, text: [...(empty ? [] : [...edited, '']), `[${table}]`, `${key} = ${word}`, ''].join(eol) };
+    return { ok: true, text: [...(empty ? [] : [...edited, '']), `[${table}]`, `${key} = ${value}`, ''].join(eol) };
   }
   return { ok: true, text: edited.join(eol) };
+}
+
+/**
+ * `text` without each line setting `table.key`, under the table's header or as a root dotted key, every other line
+ * kept, the header too; undefined when no line sets it. An inline table that may hold the key is refused, as its keys
+ * cannot be taken out line by line.
+ */
+export function withoutKey(text: string, table: string, key: string): TomlEdit {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = text.split(/\r?\n/u);
+  const target = `${table}.${key}`;
+  const dropped = new Set<number>();
+  let inline: string | undefined;
+  walk(
+    lines,
+    () => undefined,
+    ({ line, value, table: current, path }) => {
+      if (path === target) dropped.add(line);
+      if (current === '' && path === table && value.trimStart().startsWith('{') && inlineMayHold(value, key)) inline ??= value;
+    },
+  );
+  if (inline !== undefined) {
+    return { ok: false, problem: `it sets ${table} as an inline table that may hold ${key}, which teamrig cannot edit line by line: take ${key} out of it by hand` };
+  }
+  return { ok: true, text: dropped.size === 0 ? undefined : lines.filter((_line, index) => !dropped.has(index)).join(eol) };
 }
