@@ -101,6 +101,8 @@ const INSTALL_RECORD = join(KIT_HOME, 'install-record.json');
 const PREVIEW_DENY = ['STEP deny lines', `  PREVIEW nothing written (add --yes to write) Claude Code: ${DENY_WHAT} join ${SETTINGS}`, ...DENY_STEPS];
 const INSTALLED_DENY = ['STEP deny lines', `  INSTALLED Claude Code: ${DENY_WHAT} are in ${SETTINGS}; the old file is at ${DENY_BACKUP}`, ...DENY_STEPS];
 const SKIPPED_DENY = ['STEP deny lines', '  SKIPPED the deny lines: it runs on the kit, whose step failed'];
+const NO_TEAM_HOOKS = ['STEP git hooks', "  NOTE no team here: a team's repositories get teamrig's hook lines from teamrig install in its project"];
+const SKIPPED_HOOKS = ['STEP git hooks', '  SKIPPED the git hooks: it runs on the kit, whose step failed'];
 const TITLE_VARIABLE = 'CLAUDE_CODE_DISABLE_TERMINAL_TITLE';
 /** The second old settings file one run keeps: named by the harness's clock, as the first took the plain name. */
 const SECOND_BACKUP = join(KIT_HOME, 'backups', 'claude-settings.203001081000.json');
@@ -227,7 +229,7 @@ describe('teamrig install', () => {
     const hooks = new FakeHooks();
     const result = await run(kit, [], { hooks, interactive: false });
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
-    assert.deepEqual(result.stdout, [...READY, ...PREVIEW_HOST, ...PREVIEW_UI, ...PREVIEW_STATUS, ...PREVIEW_AUTO, ...PREVIEW_DENY, ...PREVIEW_TITLE, ...NA_RESTORE, ...PREVIEW_INPUTS, 'NOTE nothing written: run teamrig install --yes in your own terminal to install']);
+    assert.deepEqual(result.stdout, [...READY, ...PREVIEW_HOST, ...PREVIEW_UI, ...PREVIEW_STATUS, ...PREVIEW_AUTO, ...PREVIEW_DENY, ...NO_TEAM_HOOKS, ...PREVIEW_TITLE, ...NA_RESTORE, ...PREVIEW_INPUTS, 'NOTE nothing written: run teamrig install --yes in your own terminal to install']);
     assert.deepEqual(hooks.ran, []);
   });
 
@@ -244,6 +246,7 @@ describe('teamrig install', () => {
       ...INSTALLED_STATUS,
       ...INSTALLED_AUTO,
       ...INSTALLED_DENY,
+      ...NO_TEAM_HOOKS,
       ...INSTALLED_TITLE,
       ...NA_RESTORE,
       ...DEFAULT_INPUTS,
@@ -265,6 +268,7 @@ describe('teamrig install', () => {
       ...SKIPPED_STATUS,
       ...SKIPPED_AUTO,
       ...SKIPPED_DENY,
+      ...SKIPPED_HOOKS,
       ...SKIPPED_TITLE,
       ...SKIPPED_RESTORE,
       ...SKIPPED_INPUTS,
@@ -303,7 +307,7 @@ describe('teamrig install', () => {
       const result = await run(kit, [...RELEASE, '--yes'], { hooks, self: source });
       assert.equal(result.code, EXIT.failed);
       assert.match(result.stdout[3] ?? '', /^ {2}FAILED teamrig install: .* holds no integrity list/u);
-      assert.deepEqual(result.stdout.slice(4), ['STEP hosts', '  SKIPPED every AI CLI: their hooks run the kit, whose step failed', ...SKIPPED_UI, ...SKIPPED_STATUS, ...SKIPPED_AUTO, ...SKIPPED_DENY, ...SKIPPED_TITLE, ...SKIPPED_RESTORE, ...SKIPPED_INPUTS]);
+      assert.deepEqual(result.stdout.slice(4), ['STEP hosts', '  SKIPPED every AI CLI: their hooks run the kit, whose step failed', ...SKIPPED_UI, ...SKIPPED_STATUS, ...SKIPPED_AUTO, ...SKIPPED_DENY, ...SKIPPED_HOOKS, ...SKIPPED_TITLE, ...SKIPPED_RESTORE, ...SKIPPED_INPUTS]);
       assert.deepEqual([hooks.ran, kit.files.get(kitCurrentPath(KIT_HOME))], [[], undefined]);
     });
   });
