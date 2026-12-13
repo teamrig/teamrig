@@ -195,6 +195,8 @@ export interface TeamPaths {
   readonly bursts: string;
   /** The team's hires and retires, an append-only log. */
   readonly hires: string;
+  /** The security reviewer's stack-check runs, an append-only log (src/security/stack-check.ts). */
+  readonly stackChecks: string;
   /**
    * The team config's lock (src/config/config-lock.ts), also held while a hire or a retire writes the hire log, so no
    * two changes interleave. Still named `hires.lock` from when only those took it, so an older teamrig mid-run shares it.
@@ -382,6 +384,7 @@ export function teamPaths(kitHome: string, team: string, hostSkills: string | un
     cuts: join(state, 'usage', 'cuts.jsonl'),
     bursts: join(state, 'usage', 'bursts.jsonl'),
     hires: join(state, 'hires.jsonl'),
+    stackChecks: join(state, 'stack-checks.jsonl'),
     configLock: join(state, 'hires.lock'),
     lastTaskAsks: join(state, 'last-task-asks'),
     keepWorkingAsks: join(state, 'keep-working-asks'),

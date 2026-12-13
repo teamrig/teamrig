@@ -100,6 +100,7 @@ describe('teamPaths', () => {
     assert.equal(paths.sessionsWeek, join(TEAM_HOME, 'state', ...SESSIONS_WEEK_IN_STATE), "where the read side says the sessions' week summary is");
     assert.equal(paths.tasksWeek, join(TEAM_HOME, 'state', ...TASKS_WEEK_IN_STATE), "where the read side says the tasks' week summary is");
     assert.equal(paths.hires, join(TEAM_HOME, 'state', 'hires.jsonl'));
+    assert.equal(paths.stackChecks, join(TEAM_HOME, 'state', 'stack-checks.jsonl'));
     assert.equal(paths.configLock, join(TEAM_HOME, 'state', 'hires.lock'));
     assert.equal(paths.lastTaskAsks, join(TEAM_HOME, 'state', 'last-task-asks'));
     assert.equal(paths.keepWorkingAsks, join(TEAM_HOME, 'state', 'keep-working-asks'));
