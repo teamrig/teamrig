@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
-import type { ShippedHosts } from '../../composition/host-ports.ts';
+import { loadShippedHosts, type ShippedHosts } from '../../composition/host-ports.ts';
 import { VERSION_FIELD } from '../../core/jsonl.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import { KIT_CURRENT_FORMAT, kitCurrentPath, kitCurrentRecordPath } from '../../kit/kit-versions.ts';
 import type { RequirementProblem } from '../../requirements/requirements.ts';
+import { hostDeps } from '../../testing/adapter-deps.ts';
 import { CliHarness, TEAM, type RunOptions } from '../../testing/cli-harness.ts';
 import { FakeHooks } from '../../testing/fake-hooks.ts';
 import { writeKitRelease } from '../../testing/kit-release.ts';
@@ -45,6 +46,9 @@ interface InstallRun {
   readonly interactive?: boolean;
   /** An agent's mark in the run's environment. */
   readonly agent?: boolean;
+  /** An environment variable a shipped AI CLI sets in its agent's runs, set in the run's environment. */
+  readonly mark?: string;
+  readonly shippedHosts?: ShippedHosts;
   readonly stdin?: string;
   readonly problems?: readonly RequirementProblem[];
   /** The script of the running teamrig, whose folder a release install copies. */
@@ -56,9 +60,9 @@ function run(kit: CliHarness, argv: readonly string[], given: InstallRun = {}): 
   const options: RunOptions = {
     hooks: given.hooks ?? new FakeHooks(),
     platform: 'linux',
-    env: { PATH: '/bin', TEAMRIG_HOME: KIT_HOME, ...(given.agent === true ? { CLAUDECODE: '1' } : {}) },
+    env: { PATH: '/bin', TEAMRIG_HOME: KIT_HOME, ...(given.agent === true ? { CLAUDECODE: '1' } : {}), ...(given.mark === undefined ? {} : { [given.mark]: '1' }) },
     probe: new MemoryPathProbe(kit.files),
-    shippedHosts: SHIPPED,
+    shippedHosts: given.shippedHosts ?? SHIPPED,
     interactive: given.interactive ?? true,
     requirements: { problems: async () => problems },
     ...(given.stdin === undefined ? {} : { stdin: given.stdin }),
@@ -178,5 +182,26 @@ describe('teamrig install', () => {
     const written = await run(kit, ['--yes'], { hooks, agent: true });
     assert.notEqual(written.code, EXIT.ok);
     assert.deepEqual(hooks.ran, []);
+  });
+
+  it("never asks under the agent's mark of any AI CLI teamrig ships, though a y is typed in a terminal (T7051 G1)", async () => {
+    // Each shipped AI CLI's own marks, over the spec's ports: the marks decide who runs it, not the machine's files.
+    const loaded = Object.entries(await loadShippedHosts(hostDeps().run));
+    const shippedHosts: ShippedHosts = Object.fromEntries(loaded.map(([id, host]) => [id, { ...host, ports: SHIPPED_HOST }]));
+    const hosts = Object.entries(shippedHosts);
+    assert.ok(hosts.length >= 3, 'every shipped AI CLI is loaded');
+    for (const [id, host] of hosts) {
+      assert.ok(host.sessionVariables.marks.length > 0, `${id} names a mark of its agent's runs`);
+      for (const mark of host.sessionVariables.marks) {
+        const kit = await machine();
+        const hooks = new FakeHooks();
+        const before = new Map(kit.files.paths().map((path) => [path, kit.files.get(path)]));
+        const result = await run(kit, [], { hooks, mark, shippedHosts, stdin: 'y\n' });
+        assert.equal(result.code, EXIT.ok, `${id} ${mark}: ${result.stderr.join('\n')}`);
+        assert.ok(!result.stdout.some((line) => line.includes('[y/N]')), `${id} ${mark}: ${result.stdout.join('\n')}`);
+        assert.deepEqual(hooks.ran, [], `${id} ${mark}`);
+        assert.deepEqual(new Map(kit.files.paths().map((path) => [path, kit.files.get(path)])), before, `${id} ${mark} wrote nothing`);
+      }
+    }
   });
 });

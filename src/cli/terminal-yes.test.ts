@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { HostSource } from '../composition/host-ports.ts';
+import { loadShippedHosts, type HostSource } from '../composition/host-ports.ts';
+import { hostDeps } from '../testing/adapter-deps.ts';
 import { bareHost } from '../testing/bare-host.ts';
 import { SHIPPED_HOST } from '../testing/host.ts';
 import { quietWorld } from '../testing/quiet-world.ts';
@@ -31,6 +32,16 @@ describe('mayAskYes', () => {
     assert.equal(asking(true, { CLAUDECODE: '1' }), false);
     assert.equal(asking(false, {}), false);
     assert.equal(asking(true, {}, bare), false);
+  });
+
+  it("never asks under the agent's mark of any AI CLI teamrig ships, each on its own (T7051 G1)", async () => {
+    const shippedHosts = await loadShippedHosts(hostDeps().run);
+    for (const [id, shipped] of Object.entries(shippedHosts)) {
+      assert.ok(shipped.sessionVariables.marks.length > 0, `${id} names a mark of its agent's runs`);
+      for (const mark of shipped.sessionVariables.marks) {
+        assert.equal(mayAskYes({ interactive: true, host: SHIPPED_HOST, shippedHosts, env: { [mark]: '1' }, platform: 'linux' }), false, `${id} ${mark}`);
+      }
+    }
   });
 });
 
