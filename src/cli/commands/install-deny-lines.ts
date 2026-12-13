@@ -36,6 +36,11 @@ export async function denyLinesStep(runtime: CliRuntime, hosts: readonly Shipped
   return outcomes.some((outcome) => outcome.failed) ? EXIT.failed : EXIT.ok;
 }
 
+/** The name a file's old copy is kept under in the kit's backups folder when its deny lines change, by install or uninstall. */
+export function denyBackupName(permissions: HostPermissions): string {
+  return `${permissions.document.backupName}-deny`;
+}
+
 async function hostOutcome(runtime: CliRuntime, name: string, permissions: HostPermissions, write: boolean): Promise<HostOutcome> {
   const { denyRules: rules } = permissions;
   const { files, userHome } = runtime;
@@ -54,7 +59,7 @@ async function hostOutcome(runtime: CliRuntime, name: string, permissions: HostP
     return { lines: [`PENDING ${name}: ${rules.howToAdd(file, missing)}`], failed: false };
   }
   try {
-    return await addLines(runtime, { name, file, edit: rules.edit, backupName: `${permissions.document.backupName}-deny` }, missing, write);
+    return await addLines(runtime, { name, file, edit: rules.edit, backupName: denyBackupName(permissions) }, missing, write);
   } catch (error) {
     if (error instanceof RefusedError) {
       return failed(name, error.message);
