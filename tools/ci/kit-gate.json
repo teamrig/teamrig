@@ -1,0 +1,7 @@
+{
+  "$comment": "The older releases the kit gate (tools/ci/kit-gate.ts) upgrades from and rolls back to, each pinned by its tag's commit: the current stable release and the oldest one a user may still run. Move it when stable moves.",
+  "from": [
+    { "version": "0.561.0", "commit": "a6b7e38621d9218a053a32c9368711700c8fb8c4" },
+    { "version": "0.559.0", "commit": "5fed91b27865f1ce51b075cb9a4bdca7a72ecd3f" }
+  ]
+}

@@ -1,0 +1,165 @@
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { teamConfigFile } from '../../src/core/home.ts';
+import type { RunRequest, RunResult } from './dist-smoke.ts';
+import { callSteps, freshRun, gateEnv, gateRuns, homeLayout, pinnedReleases, runGate, taskTitle, upgradeRun, type GateInput } from './kit-gate.ts';
+
+const ROOT = '/scratch/kit-gate-1';
+const NODE = '/usr/bin/node';
+const BUILT = { version: '0.564.0', commit: 'b'.repeat(40), plugin: '/checkout/plugins/teamrig' };
+const OLD = { version: '0.561.0', commit: 'a'.repeat(40), plugin: `${ROOT}/release-0.561.0/plugins/teamrig` };
+const INPUT: GateInput = { root: ROOT, nodePath: NODE, built: BUILT, from: [OLD], hosts: ['claude-code', 'codex-cli'], path: '/usr/bin' };
+
+const ok = (stdout: string = ''): RunResult => ({ status: 0, stdout, stderr: '' });
+
+/**
+ * A kit home in memory: `kit install` of a release moves current to it unless a newer one is current, `kit use` moves
+ * it to the version named (or the newest installed with --latest), `--version` says current, and `list` lists every
+ * title added. `broken` names a step label that fails instead.
+ */
+function fakeKit(broken?: (request: RunRequest) => RunResult | undefined): { readonly run: (request: RunRequest, cwd: string, home: string) => RunResult; readonly ran: string[] } {
+  const ran: string[] = [];
+  const homes = new Map<string, { installed: string[]; titles: string[]; current: string }>();
+  const newer = (a: string, b: string): boolean => a.localeCompare(b, undefined, { numeric: true }) > 0;
+  const run = (request: RunRequest, _cwd: string, home: string): RunResult => {
+    const kit = homes.get(home) ?? { installed: [], titles: [], current: '' };
+    homes.set(home, kit);
+    const { installed, titles } = kit;
+    const failed = broken?.(request);
+    const args = request.args.slice(1);
+    ran.push(`${request.file === NODE ? '' : `${request.file} `}${args.join(' ')}`);
+    if (failed !== undefined) return failed;
+    if (request.file !== NODE) return ok();
+    const [first, second, third] = args;
+    if (first === 'kit' && second === 'install') {
+      const version = (args[3] ?? '').slice(1);
+      installed.push(version);
+      if (kit.current === '' || newer(version, kit.current)) kit.current = version;
+      return ok();
+    }
+    if (first === 'kit' && second === 'use') {
+      kit.current = third === '--latest' ? installed.reduce((a, b) => (newer(b, a) ? b : a)) : (third ?? '');
+      return ok();
+    }
+    if (first === '--version') return ok(`teamrig ${kit.current}\n`);
+    if (first === 'add') {
+      titles.push(args[args.indexOf('--title') + 1] ?? '');
+      return ok('ADDED');
+    }
+    if (first === 'list') return ok(titles.join('\n'));
+    if (first === 'doctor') return { status: 1, stdout: 'teamrig doctor: 2 findings', stderr: '' };
+    return ok();
+  };
+  return { run, ran };
+}
+
+describe('kit gate', () => {
+  it('runs fresh first, then one upgrade and rollback per older release, skipping one the built release equals', () => {
+    const runs = gateRuns({ ...INPUT, from: [OLD, { ...OLD, version: BUILT.version }] });
+    assert.deepEqual(
+      runs.map((run) => run.name),
+      ['fresh 0.564.0', '0.561.0 -> 0.564.0 -> back'],
+    );
+    assert.deepEqual(
+      runs.map((run) => run.home),
+      [join(ROOT, 'fresh'), join(ROOT, 'from-0.561.0')],
+    );
+  });
+
+  it("installs the built release by its own CLI, then makes every call through the kit home's launcher", () => {
+    const run = freshRun(INPUT);
+    const install = run.steps.find((step) => step.label === "0.564.0's kit install");
+    assert.deepEqual(install?.request.args, [join(BUILT.plugin, 'dist', 'cli', 'main.js'), 'kit', 'install', '--tag', 'v0.564.0', '--commit', BUILT.commit, '--yes']);
+    const { launcher } = homeLayout(run.home);
+    const calls = run.steps.slice(run.steps.findIndex((step) => step.label === "0.564.0's kit install") + 1);
+    assert.deepEqual(calls[1]?.request.args.slice(2), [teamConfigFile(homeLayout(run.home).kit, 'gate'), '["claude-code","codex-cli"]']);
+    const rest = calls.slice(2);
+    for (const step of rest) assert.equal(step.request.args[0], launcher, step.label);
+    assert.equal(calls[0]?.request.args[0], launcher);
+    assert.ok(rest.length > 0);
+  });
+
+  it("runs each shipped AI CLI's guard hook entry through the launcher with a harmless tool call", () => {
+    const steps = callSteps(INPUT, '/h', BUILT.version, ['t']);
+    const hooks = steps.filter((step) => step.label.includes('guard hook'));
+    assert.deepEqual(
+      hooks.map((step) => step.request.args.at(-1)),
+      ['claude-code', 'codex-cli'],
+    );
+    assert.deepEqual(hooks[0]?.request.args.slice(1, 5), ['--launcher-entry', 'guard-main', '--launcher-event', 'PreToolUse']);
+    assert.match(hooks[0]?.request.input ?? '', /"tool_name":"Bash"/u);
+  });
+
+  it('passes a kit that installs, upgrades, rolls back and keeps the register through every move', () => {
+    const kit = fakeKit();
+    const report = runGate(gateRuns(INPUT), kit.run);
+    assert.deepEqual(report.findings, []);
+    const moves = kit.ran.filter((line) => line.startsWith('kit '));
+    assert.deepEqual(moves, [
+      `kit install --tag v0.564.0 --commit ${BUILT.commit} --yes`,
+      `kit install --tag v0.561.0 --commit ${OLD.commit} --yes`,
+      `kit install --tag v0.564.0 --commit ${BUILT.commit} --yes`,
+      'kit use 0.561.0 --yes',
+      'kit use --latest --yes',
+      `kit install --tag v0.561.0 --commit ${OLD.commit} --yes`,
+    ]);
+  });
+
+  it('fails a move that leaves the old version running, naming the version that runs', () => {
+    // A kit use --latest that moves nothing: the version after it is still the one rolled back to.
+    const kit = fakeKit((request) => (request.args.includes('--latest') ? ok() : undefined));
+    const report = runGate(gateRuns(INPUT), kit.run);
+    assert.deepEqual(report.findings, ['0.561.0 -> 0.564.0 -> back: --version on 0.564.0: runs teamrig 0.561.0, not 0.564.0']);
+  });
+
+  it('fails a launcher that refuses every call, and stops that run at its first failed step', () => {
+    const refusing: RunResult = { status: 1, stdout: '', stderr: 'teamrig: refused: dist/node_modules/x.js is not in the list' };
+    const kit = fakeKit((request) => (request.args[1] === '--version' ? refusing : undefined));
+    const report = runGate([freshRun(INPUT)], kit.run);
+    assert.equal(report.findings.length, 1);
+    assert.match(report.findings[0] ?? '', /^fresh 0\.564\.0: --version on 0\.564\.0: exit 1: teamrig: refused/u);
+    assert.equal(report.log.at(-1), '  exit 1 --version on 0.564.0');
+  });
+
+  it('fails a register that no longer reads after the rollback', () => {
+    const kit = fakeKit();
+    let rolledBack = false;
+    const report = runGate([upgradeRun(INPUT, OLD)], (request, cwd, home) => {
+      if (request.args.includes('0.561.0') && request.args.includes('use')) rolledBack = true;
+      const result = kit.run(request, cwd, home);
+      return rolledBack && request.args[1] === 'list' ? ok(taskTitle(OLD.version, 1)) : result;
+    });
+    assert.deepEqual(report.findings, [`0.561.0 -> 0.564.0 -> back: list on 0.561.0: the register no longer holds ${taskTitle(BUILT.version, 2)}, ${taskTitle(OLD.version, 3)}`]);
+  });
+
+  it('takes doctor exit 1 as its report, but not a refusal or a crash', () => {
+    const doctor = callSteps(INPUT, '/h', BUILT.version, ['t']).find((step) => step.label.startsWith('doctor'));
+    assert.equal(doctor?.check({ status: 1, stdout: 'teamrig doctor: 2 findings', stderr: '' }), undefined);
+    assert.match(doctor?.check({ status: 1, stdout: '', stderr: 'teamrig files changed since install' }) ?? '', /^doctor on 0\.564\.0: exit 1/u);
+    assert.match(doctor?.check({ status: 70, stdout: '', stderr: 'TypeError' }) ?? '', /exit 70/u);
+  });
+
+  it("gives each home its own kit home and no agent's mark, team or session from the runner", () => {
+    const env = gateEnv(INPUT, '/h', { PATH: '/x', CLAUDECODE: '1', TEAMRIG_SESSION: 'lead', TEAMRIG_HOME: '/real', SystemRoot: 'C:\\Windows' });
+    assert.equal(env['TEAMRIG_HOME'], join('/h', '.teamrig'));
+    assert.equal(env['HOME'], '/h');
+    assert.equal(env['PATH'], '/usr/bin');
+    assert.equal(env['SystemRoot'], 'C:\\Windows');
+    for (const name of ['CLAUDECODE', 'TEAMRIG_SESSION', 'TEAMRIG_TEAM']) assert.equal(env[name], undefined, name);
+  });
+
+  it('reads the pinned releases, refusing an entry with no exact version or full commit', () => {
+    assert.deepEqual(pinnedReleases(JSON.stringify({ from: [{ version: '0.561.0', commit: 'a'.repeat(40) }] })), [{ version: '0.561.0', commit: 'a'.repeat(40) }]);
+    assert.equal(pinnedReleases('{'), 'kit-gate.json is no JSON');
+    assert.equal(pinnedReleases('{"from":[]}'), 'kit-gate.json lists no "from" releases');
+    assert.match(String(pinnedReleases(JSON.stringify({ from: [{ version: '0.561', commit: 'a'.repeat(40) }] }))), /is no \{version/u);
+    assert.match(String(pinnedReleases(JSON.stringify({ from: [{ version: '0.561.0', commit: 'abc' }] }))), /is no \{version/u);
+  });
+
+  it('pins releases that kit-gate.json lists, each a real release before the built one', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const pins = pinnedReleases(await readFile(new URL('./kit-gate.json', import.meta.url), 'utf8'));
+    assert.ok(Array.isArray(pins) && pins.length >= 2, String(pins));
+  });
+});
