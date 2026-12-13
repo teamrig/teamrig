@@ -82,9 +82,15 @@ function byHook(hookLines: readonly HookLine[]): ReadonlyMap<string, readonly Ho
   return grouped;
 }
 
-/** Each hook line named with the script to add it to, as a PENDING line words it. */
+/**
+ * Where a line that reads git's stdin goes in a script the person edits: before any line of theirs that reads it, as
+ * one added below a `while read` loop, or at the end, scans nothing and passes every push (T7055 F1).
+ */
+const STDIN_PLACE = "right after its #! line, before any line that reads stdin (git's ref lines: added after one, it scans nothing)";
+
+/** Each hook line named with the script to add it to, as a PENDING line words it; one reading stdin with its place. */
 function addsOf(hookLines: readonly HookLine[]): string {
-  return hookLines.map((hookLine) => `\`${hookLine.line}\` to ${hookLine.hook}`).join(', ');
+  return hookLines.map((hookLine) => `\`${hookLine.line}\` to ${hookLine.hook}${hookLine.readsStdin === true ? ` ${STDIN_PLACE}` : ''}`).join(', ');
 }
 
 async function repoOutcome(runtime: CliRuntime, repo: Repo, hookLines: readonly HookLine[], write: boolean): Promise<HostOutcome> {
