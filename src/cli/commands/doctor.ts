@@ -88,6 +88,7 @@ export async function readSecretDeny(runtime: CliRuntime, project: string): Prom
     lines: permissions.denyLines(runtime.platform, runtime.userHome),
     unreadableDropsAll: rules.unreadableDropsAll,
     addTo: rules.addTo(runtime.userHome),
+    installAdds: rules.edit !== undefined,
     howToAdd: (file, lines) => rules.howToAdd(file, lines),
   };
 }

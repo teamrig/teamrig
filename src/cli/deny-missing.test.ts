@@ -17,7 +17,7 @@ const MISSING = ['Bash(env)', 'Read(//**/*.pem)'];
 const NO_FOLDERS_HOST: HostSource = (given) => ({ ...SHIPPED_HOST(given), paths: unsupported('no folder of the host is known') });
 const FLAG =
   `WARN deny-missing 2 of ${SECRET_DENY_LINES.length} secret deny line(s) are in no file a session reads deny rules from (read: ${USER}, ${LOCAL}), ` +
-  "so a hook's allow or the AI CLI's automatic approval can approve reading a credential file or printing the environment; a deny line beats both, and teamrig never writes permissions: " +
+  "so a hook's allow or the AI CLI's automatic approval can approve reading a credential file or printing the environment; a deny line beats both: `teamrig install --yes` adds the missing ones, or " +
   `paste these into the permissions.deny list of ${USER} yourself: ${JSON.stringify(MISSING)}`;
 
 /** Every secret deny line but two, split between the user's settings and the project's local ones. */
