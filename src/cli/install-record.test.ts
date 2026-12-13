@@ -6,7 +6,9 @@ import { MemoryFiles } from '../testing/memory-files.ts';
 import {
   EMPTY_INSTALL_RECORD as EMPTY,
   installRecordPath,
+  namesNothing,
   readInstallRecord,
+  saveInstallRecord,
   sameDenyLines,
   sameHookBlocks,
   withDenyLines,
@@ -63,6 +65,19 @@ describe('install record', () => {
     for (const text of wrong) {
       await assert.rejects(readInstallRecord(new MemoryFiles({ [RECORD]: text }), RECORD), RefusedError, text);
     }
+  });
+
+  it('keeps the record while it names a hook block, a deny line or a key it does not read, and removes it once it names nothing', async () => {
+    const files = new MemoryFiles();
+    const kept = [withHookBlock(EMPTY, HOOK, BLOCK), withDenyLines(EMPTY, SETTINGS, ['A']), { ...EMPTY, rest: { sandbox: true } }];
+    for (const record of kept) {
+      assert.ok(!namesNothing(record));
+      await saveInstallRecord(files, RECORD, record);
+      assert.notEqual(await files.read(RECORD), undefined);
+    }
+    assert.ok(namesNothing(EMPTY));
+    await saveInstallRecord(files, RECORD, EMPTY);
+    assert.equal(await files.read(RECORD), undefined);
   });
 
   it('drops a file left with no lines, and names each line once', () => {
