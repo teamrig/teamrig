@@ -120,14 +120,18 @@ describe('runCli: hook meeting-panel', () => {
     await bindTabs(kit);
     ok(await kit.run(['add', '--title', 'Pick the login provider', '--description', 'which provider ships', '--priority', 'p1', '--session', 'front'], AS_WEB));
     ok(await kit.run(['set', 'T1', '--status', 'waiting', '--waits', 'decision:owner', '--note', 'two providers', ...TEST_OWNER_CARD_FLAGS, '--session', 'front'], AS_WEB));
+    // A second card keeps the meeting open once the first is answered: the last answer ends it by itself (T6995).
+    ok(await kit.run(['add', '--title', 'Pick the login copy', '--description', 'which copy ships', '--priority', 'p2', '--session', 'front'], AS_WEB));
+    ok(await kit.run(['set', 'T2', '--status', 'waiting', '--waits', 'decision:owner', '--note', 'two drafts', ...TEST_OWNER_CARD_FLAGS, '--session', 'front'], AS_WEB));
     ok(await kit.run(['meeting', 'start', '--session', 'lead']));
     const watch = [MEETING_PATH, MEETINGS_PATH, EVENTS_PATH, teamEventsOf('ops'), teamEventsOf('web'), teamEventsOf('ui')];
     const card = { id: 'web/T1', title: 'Pick the login provider', summary: SUMMARY, settled: false, decision: null };
-    assert.deepEqual(answerOf(await panel(kit)), { kind: 'open', startedAt: STARTED, items: [card], current: 'web/T1', left: 1, watch });
+    const second = { id: 'web/T2', title: 'Pick the login copy', summary: SUMMARY, settled: false, decision: null };
+    assert.deepEqual(answerOf(await panel(kit)), { kind: 'open', startedAt: STARTED, items: [card, second], current: 'web/T1', left: 2, watch });
     kit.clock.advance(60_000);
     ok(await kit.run(['update', 'web/T1', '--decided', '--note', 'owner decided: the first one', '--session', 'lead']));
     const settled = { ...card, settled: true, decision: 'the first one' };
-    assert.deepEqual(answerOf(await panel(kit)), { kind: 'open', startedAt: STARTED, items: [settled], current: null, left: 0, watch });
+    assert.deepEqual(answerOf(await panel(kit)), { kind: 'open', startedAt: STARTED, items: [settled, second], current: 'web/T2', left: 1, watch });
   });
 
   it("shows a sub-team's lead the panel of its own meeting with the owner, over its subtree's cards (T2985)", async () => {
