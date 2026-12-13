@@ -29,6 +29,8 @@ export type BlockAdd =
   | {
       readonly kind: 'changed';
       readonly text: string;
+      /** The hook lines the block holds, in order. */
+      readonly lines: readonly string[];
       /** The block's digest, which `kit uninstall` checks before it takes the block out. */
       readonly digest: string;
       /** True when there was no script and this is a new one. */
@@ -112,7 +114,7 @@ function notShScript(text: string, lines: readonly string[]): string | undefined
 export function withBlock(script: string | undefined, hookLines: readonly HookLine[]): BlockAdd {
   if (script === undefined) {
     const block = blockLines(hookLines);
-    return { kind: 'changed', text: joinScript([NEW_SCRIPT_SHEBANG, ...block], '\n', true), digest: blockDigest(block), created: true, newlineAdded: false };
+    return { kind: 'changed', text: joinScript([NEW_SCRIPT_SHEBANG, ...block], '\n', true), lines: hookLines.map((hookLine) => hookLine.line), digest: blockDigest(block), created: true, newlineAdded: false };
   }
   const { eol, lines, endsWithEol } = splitScript(script);
   const problem = notShScript(script, lines);
@@ -131,19 +133,20 @@ export function withBlock(script: string | undefined, hookLines: readonly HookLi
   }
   const block = blockLines(needed);
   const digest = blockDigest(block);
+  const neededLines = needed.map((hookLine) => hookLine.line);
   if (found !== undefined) {
     if (blockDigest(lines.slice(found.start, found.end + 1)) === digest) {
       return { kind: 'unchanged' };
     }
     const replaced = [...lines.slice(0, found.start), ...block, ...lines.slice(found.end + 1)];
-    return { kind: 'changed', text: joinScript(replaced, eol, endsWithEol), digest, created: false, newlineAdded: false };
+    return { kind: 'changed', text: joinScript(replaced, eol, endsWithEol), lines: neededLines, digest, created: false, newlineAdded: false };
   }
   const at = lines.findIndex((line, index) => index > 0 && ENDS_SHELL.test(line));
   if (at !== -1) {
     const inserted = [...lines.slice(0, at), ...block, ...lines.slice(at)];
-    return { kind: 'changed', text: joinScript(inserted, eol, endsWithEol), digest, created: false, newlineAdded: false };
+    return { kind: 'changed', text: joinScript(inserted, eol, endsWithEol), lines: neededLines, digest, created: false, newlineAdded: false };
   }
-  return { kind: 'changed', text: joinScript([...lines, ...block], eol, true), digest, created: false, newlineAdded: !endsWithEol };
+  return { kind: 'changed', text: joinScript([...lines, ...block], eol, true), lines: neededLines, digest, created: false, newlineAdded: !endsWithEol };
 }
 
 /**
