@@ -71,7 +71,7 @@ export async function keyAdd(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
 
 /**
  * Saves the key for `scope` by the store's own save command at the person's terminal, then reads it back and checks it
- * with GitHub: `key add`'s route once a person is known to be there, which `teamrig install`'s inputs step reuses.
+ * with its host: `key add`'s route once a person is known to be there, which `teamrig install`'s inputs step reuses.
  */
 export async function saveKey(runtime: KeyRuntime, scope: KeyScope): Promise<ExitCode> {
   const before = await runtime.credentials.read(scope.credential);
@@ -161,19 +161,19 @@ async function reportCheck(runtime: KeyRuntime, scope: KeyScope, secret: string)
   }
 }
 
-/** The `github.repos` of the team the run stands in: none outside a team, unknown where its config does not load. */
-export async function teamGithubRepos(runtime: CliRuntime): Promise<GithubRepos> {
+/** The repositories of the team the run stands in: none outside a team, unknown where its config does not load. */
+export async function teamRepos(runtime: CliRuntime): Promise<GithubRepos> {
   const guard = await guardLoadOf(runtime.cwd, runtime);
   return guard === undefined ? { kind: 'none' } : githubReposOf(guard.load);
 }
 
 /** The team's scopes from its `github.repos`, refused when that list cannot be read. */
 async function teamScopes(runtime: CliRuntime, verb: 'list' | 'check'): Promise<readonly KeyScope[]> {
-  const github = await teamGithubRepos(runtime);
-  if (github.kind === 'unknown') {
-    throw new RefusedError(`teamrig key ${verb}: ${github.why}`);
+  const repos = await teamRepos(runtime);
+  if (repos.kind === 'unknown') {
+    throw new RefusedError(`teamrig key ${verb}: ${repos.why}`);
   }
-  return github.kind === 'none' ? [] : scopesOf([...github.repos]);
+  return repos.kind === 'none' ? [] : scopesOf([...repos.repos]);
 }
 
 /**

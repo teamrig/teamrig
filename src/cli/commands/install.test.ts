@@ -105,7 +105,7 @@ const INSTALLED_TITLE = [
 const SKIPPED_TITLE =['STEP tab title', '  SKIPPED the tab title: it runs on the kit, whose step failed'];
 const NA_RESTORE = ['STEP restore', '  n/a this machine: teamrig can set up the logon check on Windows only so far, not on linux; after a crash or reboot, run teamrig restore run'];
 const SKIPPED_RESTORE = ['STEP restore', '  SKIPPED the restore: it runs on the kit, whose step failed'];
-const NO_TEAM_INPUTS = "  NOTE no team here: a team's GitHub keys and owner key are asked by teamrig key add <owner> and teamrig owner enrol in its project";
+const NO_TEAM_INPUTS = "  NOTE no team here: a team's repository keys and owner key are asked by teamrig key add <owner> and teamrig owner enrol in its project";
 const PREVIEW_INPUTS = ['STEP inputs', '  ASK kit auto-update: whether a session start installs each new verified release itself, on (the stable channel) by default', NO_TEAM_INPUTS];
 const DEFAULT_INPUTS = ['STEP inputs', '  WROTE auto-update on, the stable channel (was off, never chosen)', NO_TEAM_INPUTS];
 const SKIPPED_INPUTS = ['STEP inputs', '  SKIPPED the inputs: it runs on the kit, whose step failed'];
@@ -773,16 +773,16 @@ describe('teamrig install', () => {
       });
     });
 
-    describe("the team's GitHub keys", () => {
+    describe("the team's repository keys", () => {
       it('names a key for each owner of github.repos in a preview, and leaves each PENDING with --yes', async () => {
         const kit = await teamMachine(REPOS_TEAM);
         const preview = await inputLines(kit, [], { interactive: false, credentials: new FakeCredentials() });
         assert.deepEqual(preview.lines.slice(2, 4), [
-          `  ASK a GitHub key for acme, saved as ${ACME} by the test store's own prompt`,
-          `  ASK a GitHub key for globex, saved as ${GLOBEX} by the test store's own prompt`,
+          `  ASK a key for acme, saved as ${ACME} by the test store's own prompt`,
+          `  ASK a key for globex, saved as ${GLOBEX} by the test store's own prompt`,
         ]);
         const written = await inputLines(kit, ['--yes'], { credentials: new FakeCredentials() });
-        assert.deepEqual(written.lines.slice(2, 4), ['  PENDING GitHub key for acme: teamrig key add acme', '  PENDING GitHub key for globex: teamrig key add globex']);
+        assert.deepEqual(written.lines.slice(2, 4), ['  PENDING key for acme: teamrig key add acme', '  PENDING key for globex: teamrig key add globex']);
       });
 
       it("saves the key a person says yes to by the store's own prompt, and leaves the other PENDING", async () => {
@@ -794,12 +794,12 @@ describe('teamrig install', () => {
         assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
         assert.deepEqual(terminal.ran, [FakeCredentials.saving(ACME)]);
         const lines = writtenInputs(result.stdout);
-        assert.ok(lines.includes('Save a GitHub key for acme now? [y/N]'), lines.join('\n'));
+        assert.ok(lines.includes('Save a key for acme now? [y/N]'), lines.join('\n'));
         assert.ok(lines.some((line) => /^ {2}.*saving a key for acme/u.test(line)), lines.join('\n'));
-        assert.ok(lines.includes('  PENDING GitHub key for globex: teamrig key add globex'), lines.join('\n'));
+        assert.ok(lines.includes('  PENDING key for globex: teamrig key add globex'), lines.join('\n'));
         assert.doesNotMatch(result.stdout.join('\n'), /typed-key/u);
         const again = await inputLines(kit, ['--yes'], { credentials: store });
-        assert.equal(again.lines[2], `  UNCHANGED GitHub key for acme is saved as ${ACME}`);
+        assert.equal(again.lines[2], `  UNCHANGED key for acme is saved as ${ACME}`);
       });
 
       it('fails the run where the store refuses the save a person said yes to, saving nothing', async () => {
@@ -811,22 +811,22 @@ describe('teamrig install', () => {
         assert.equal(result.code, EXIT.failed, result.stdout.join('\n'));
         assert.deepEqual(terminal.ran, []);
         assert.equal((await store.read(ACME)).kind, 'missing');
-        assert.ok(writtenInputs(result.stdout).includes('  PENDING GitHub key for globex: teamrig key add globex'));
+        assert.ok(writtenInputs(result.stdout).includes('  PENDING key for globex: teamrig key add globex'));
       });
 
       it('asks no key where no person can type at the store\'s prompt', async () => {
         const kit = await teamMachine(REPOS_TEAM);
         const { lines } = await inputLines(kit, [], { stdin: 'y\n', credentials: new FakeCredentials() });
-        assert.equal(lines[2], '  PENDING GitHub key for acme: teamrig key add acme');
+        assert.equal(lines[2], '  PENDING key for acme: teamrig key add acme');
       });
 
       it('says so where the team names no repository, and notes a github.repos it cannot read', async () => {
         const none = await inputLines(await teamMachine(), ['--yes']);
-        assert.equal(none.lines[2], '  UNCHANGED GitHub keys: the team names no repository in github.repos');
+        assert.equal(none.lines[2], '  UNCHANGED repository keys: the team names no repository');
         const broken = await machine(true, true);
         await broken.files.write(join(KIT_HOME, 'teams', 'app', 'config.json'), '{');
         const unread = await inputLines(broken, ['--yes']);
-        assert.match(unread.lines[2] ?? '', /^ {2}NOTE GitHub keys: .*so the team's repositories are not known; teamrig key add <owner> saves one$/u);
+        assert.match(unread.lines[2] ?? '', /^ {2}NOTE repository keys: .*so the team's repositories are not known; teamrig key add <owner> saves one$/u);
       });
     });
 

@@ -28,7 +28,7 @@ import { hostSetup } from './setup-hosts.ts';
  * permission rules (install-automode.ts), then the switch in each that leaves the tab's title to teamrig
  * (install-tab-title.ts), then the logon check and shortcut that restore the sessions after a
  * crash or reboot, once for the machine (install-restore.ts), then the inputs a person chooses or holds: kit
- * auto-update, the team's GitHub keys and owner key (install-inputs.ts). Without --yes it shows what each step would do
+ * auto-update, the team's repository keys and owner key (install-inputs.ts). Without --yes it shows what each step would do
  * and writes nothing; in the person's own terminal it then asks one yes and goes on with it, asking each input left
  * open, so a person types one command and answers there; --yes asks nothing and leaves a PENDING line per open input. A failed prerequisite is named and the rest still runs; a failed
  * kit step skips the steps after it, which run on the kit. Any failure exits 1; a run with nothing left to do
