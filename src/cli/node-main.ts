@@ -8,6 +8,7 @@ import { nodeTerminalPrograms } from '../composition/terminal-programs.ts';
 import { resolveKitHome } from '../core/home.ts';
 import { nodeFileBytes } from '../core/file-bytes.ts';
 import { nodeFiles } from '../core/files.ts';
+import { nodeLineReader } from '../core/line-reader.ts';
 import { nodeFolderSignals } from '../core/folder-signals.ts';
 import { GIT_TREES } from '../delivery/git-tree.ts';
 import { nodeHostCpu } from '../delivery/cpu.ts';
@@ -205,6 +206,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     ownerProof: systemOwnerProof({ platform: process.platform, runner: nodeProgramRunner, loadedModules: nodeLoadedModules }),
     cmdShimLine,
     readStdin: entry.readStdin,
+    readLine: nodeLineReader(process.stdin),
     newId: () => randomUUID(),
   });
 }

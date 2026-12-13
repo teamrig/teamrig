@@ -26,9 +26,17 @@ export async function hosts(args, runtime) {
 function skipped(name, why) {
     return { lines: [`SKIPPED ${name}: ${why}`], failed: false };
 }
-async function hostSetup(runtime, name, ports, write, team) {
+/**
+ * Sets teamrig up in one host: through its plugin where it installs one, else in the person's own files it keeps. A
+ * host with no session launcher yet names no program to look for on PATH, so the hooks and skills it keeps in the
+ * person's own files are set up all the same, and only a host that keeps none is skipped.
+ */
+export async function hostSetup(runtime, name, ports, write, team) {
     const { launcher, plugin } = ports;
     if (isUnsupported(launcher)) {
+        if (!isUnsupported(ports.userHooks) || !isUnsupported(ports.pluginSkills)) {
+            return ownFilesSetup(runtime, name, ports, write, team);
+        }
         return skipped(name, `${launcher.notice}; set it up by hand with setup hooks --host and setup skills --host where it keeps those files`);
     }
     const found = await findProgram({ env: runtime.env, platform: runtime.platform, probe: runtime.probe, files: runtime.files, node: runtime.self.node }, launcher.program);

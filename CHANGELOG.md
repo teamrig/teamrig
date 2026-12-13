@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.563.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.562.0...teamrig-v0.563.0) (2026-12-13)
+
+
+### Features
+
+* **cli:** a run in the person's own terminal can ask them a yes (T7017) ([d9c371c](https://github.com/teamrig/teamrig/commit/d9c371ce9163a3c5d959724ab6f4512b1ad92014))
+* **cli:** teamrig install sets the kit and every AI CLI up in one run (T7017) ([0fda81e](https://github.com/teamrig/teamrig/commit/0fda81e4780fbb7663b0de2989373263cc79cf14))
+* **install:** npx teamrig install previews with no clone and sets the hosts up through the kit's own install (T7017) ([124ca31](https://github.com/teamrig/teamrig/commit/124ca31dbe11f61d5d9ad4f8a9acd92cc470b277))
+* **setup:** setup hosts writes the own files of a host with no session launcher (T7017) ([670f3e2](https://github.com/teamrig/teamrig/commit/670f3e2530a70196df5272fef7ee177c8a728641))
+
+
+### Bug Fixes
+
+* **install:** install reads its own --host, not the host the run goes under (T7017) ([8ad0f10](https://github.com/teamrig/teamrig/commit/8ad0f10adbd4bcfc5c3487779653ae2aa9b25f7f))
+
 ## [0.562.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.561.0...teamrig-v0.562.0) (2026-12-13)
 
 

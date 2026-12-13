@@ -880,6 +880,12 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       loads no plugin's skills (an unknown name lists those that do), a folder teamrig alone writes, so run
       it again after every teamrig update; without --yes it counts the files it would insert, keep, change
       and remove and writes nothing; --yes moves the old folder into the backups folder first
+  install [--tag <tag> --commit <sha>] [--host <id>] [--yes]   sets teamrig up on this machine in one run:
+      checks the prerequisites (Node.js, git, each AI CLI's version), installs the kit as kit install does
+      (the running release when it is current, else the release --tag and --commit name), then sets up every
+      AI CLI as setup hosts does, or only the one --host names; without --yes it shows each step and writes
+      nothing, then in your own terminal asks one yes and goes on; a failed step is named and the run exits 1;
+      a failed kit step skips the AI CLIs; only the person writes it, never an agent's tool call
   setup hosts [--yes]   sets teamrig up in every AI CLI it ships an adapter for and finds on PATH: one that
       installs plugins gets teamrig's plugin through its own program (one where teamrig is installed is left
       as it is), one that loads none gets setup hooks and setup skills; a CLI not on PATH is skipped; without

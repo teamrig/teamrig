@@ -179,15 +179,15 @@ async function cliPutOnPath(runtime, kitHome, write) {
     runtime.out.stdout(NEW_TERMINAL_NOTE);
     return EXIT.ok;
 }
-/** The release `kit install` records: `--tag`, which must name this client's own version, and its 40-hex `--commit`. */
-function releaseSourceOf(args) {
+/** The release `command` records: `--tag`, which must name this client's own version, and its 40-hex `--commit`. */
+export function releaseSourceOf(args, command) {
     const tag = requiredFlag(args.flags, 'tag');
     const commit = requiredFlag(args.flags, 'commit');
     if (tag !== `v${KIT_VERSION}`) {
-        throw new UsageError(`teamrig kit install: --tag ${tag} is not this teamrig's release tag v${KIT_VERSION}`);
+        throw new UsageError(`teamrig ${command}: --tag ${tag} is not this teamrig's release tag v${KIT_VERSION}`);
     }
     if (!COMMIT.test(commit)) {
-        throw new UsageError(`teamrig kit install: --commit ${commit} is not a 40-character git commit`);
+        throw new UsageError(`teamrig ${command}: --commit ${commit} is not a 40-character git commit`);
     }
     return { kind: 'github-release', tag, commit };
 }
@@ -202,11 +202,17 @@ function releaseSourceOf(args) {
  */
 export async function kitInstall(args, runtime) {
     noPositionals(args);
-    const source = releaseSourceOf(args);
+    return installKitRelease(runtime, releaseSourceOf(args, 'kit install'), args.switches.has(WRITE_SWITCH), 'kit install');
+}
+/**
+ * Installs the running teamrig as the release `source` names, as `kit install` does (`command` names the command
+ * that runs it in its refusals), or with `write` false shows that install and writes nothing.
+ */
+export async function installKitRelease(runtime, source, write, command) {
     const kitHome = kitHomeOf(runtime);
     const clientRoot = clientRootOf(runtime.self.script);
     const release = `teamrig ${KIT_VERSION} (${sourceText({ source })})`;
-    if (!args.switches.has(WRITE_SWITCH)) {
+    if (!write) {
         const current = await readKitCurrent(runtime.files, kitHome);
         runtime.out.stdout(`PREVIEW nothing written (add --${WRITE_SWITCH} to write): copy ${release} from ${clientRoot} to ${kitVersionFolder(kitHome, KIT_VERSION)}; ` +
             `current ${current?.version ?? 'no version'} -> ${KIT_VERSION} unless a pin or a newer version holds it; ` +
@@ -224,11 +230,11 @@ export async function kitInstall(args, runtime) {
     });
     if (outcome.kind === 'skipped') {
         if (outcome.why === 'no-integrity-list') {
-            throw new RefusedError(`teamrig kit install: ${clientRoot} holds no integrity list, so it is no built release; nothing written`);
+            throw new RefusedError(`teamrig ${command}: ${clientRoot} holds no integrity list, so it is no built release; nothing written`);
         }
         runtime.out.stdout(`UNCHANGED ${release} runs from the kit home already`);
     }
-    const written = outcome.kind === 'skipped' ? await launcherWritten(runtime, kitHome) : await installReported('kit install', outcome, release, runtime, kitHome);
+    const written = outcome.kind === 'skipped' ? await launcherWritten(runtime, kitHome) : await installReported(command, outcome, release, runtime, kitHome);
     return written === EXIT.ok ? cliPutOnPath(runtime, kitHome, true) : written;
 }
 /**

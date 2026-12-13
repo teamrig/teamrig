@@ -1,5 +1,5 @@
 import { ENV } from "../core/home.js";
-import { SETTINGS_WRITERS, settingsWriteRefusal, WRITE_SWITCH } from "../core/settings-writers.js";
+import { SETTINGS_WRITER_WORDS, SETTINGS_WRITERS, settingsWriteRefusal, WRITE_SWITCH } from "../core/settings-writers.js";
 import { placeProgram, placeScript } from "../exec/client-launch.js";
 import { PACKAGE_STARTERS } from "../package-guard/packaged.js";
 import { runsOf } from "../package-guard/programs.js";
@@ -123,12 +123,18 @@ function startsOwner(words) {
  */
 function settingsWriteOf(words) {
     const [group, action, ...tail] = words;
+    if (group !== undefined && !group.dynamic && SETTINGS_WRITER_WORDS.has(group.text)) {
+        return words.slice(1).some(writesWord) ? group.text : undefined;
+    }
     const actions = group === undefined || group.dynamic ? undefined : SETTINGS_WRITERS.get(group.text);
     if (group === undefined || actions === undefined || action === undefined || !(action.dynamic || actions.has(action.text))) {
         return undefined;
     }
-    const writes = tail.some((word) => word.dynamic || word.text === `--${WRITE_SWITCH}`);
-    return writes ? (action.dynamic ? group.text : `${group.text} ${action.text}`) : undefined;
+    return tail.some(writesWord) ? (action.dynamic ? group.text : `${group.text} ${action.text}`) : undefined;
+}
+/** True when a word after a settings writer's command turns its preview into its write: `--yes`, or one only known when it runs. */
+function writesWord(word) {
+    return word.dynamic || word.text === `--${WRITE_SWITCH}`;
 }
 /** True when the words read as a settings writer's write. */
 function writesSettings(words) {
@@ -222,7 +228,12 @@ function guardedStartOf(program, args, from, guarded) {
         const client = all[index - 1];
         const words = all.slice(index);
         const writtenOut = words[1]?.dynamic === false;
-        if (client !== undefined && guarded(words) && (writtenOut || client.dynamic || TEAMRIG_SPEC.test(programName(client.text)))) {
+        const named = client !== undefined && !client.dynamic && TEAMRIG_SPEC.test(programName(client.text));
+        // A one-word command is every package manager's too (`apt-get install --yes`, `"$PM" install "$PKG"`), so it is
+        // read only after a client named teamrig.
+        const oneWord = words[0] !== undefined && !words[0].dynamic && SETTINGS_WRITER_WORDS.has(words[0].text);
+        const reads = oneWord ? named : writtenOut || client?.dynamic === true || named;
+        if (client !== undefined && guarded(words) && reads) {
             return { client, words, own: index === 1 };
         }
     }

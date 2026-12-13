@@ -8,15 +8,15 @@
  * swaps the new clone in, keeping the old one aside, and a folder there that is no git clone is refused. Then it runs
  * that install's own `teamrig kit install`, which copies it into the kit home as the release its tag and commit name
  * (the kit home a host's hook lines run from) and puts `teamrig` on the user's PATH as a plugin's session start does
- * (the kit home's bin folder added, every entry kept), then its `teamrig setup hosts`, which sets up the hooks and
- * skills of every AI CLI found on PATH, or for each `--host` its `teamrig setup hooks --host <name>` and then
- * `teamrig setup skills --host <name>`, so a host that loads no teamrig plugin also reads teamrig's skills, the guided
- * team setup among them (T5641); each previews and, with --yes, writes. The npm package's run clones nothing when the
- * kit home runs its release already (it only sets up the hosts, through the kit's own launcher), and refuses a kit home
- * running a newer one: an install never moves the kit down.
+ * (the kit home's bin folder added, every entry kept), then the kit launcher's `teamrig install`, which checks the
+ * prerequisites and sets up the hooks and skills of every AI CLI found, or of each `--host` named, so a host that loads
+ * no teamrig plugin also reads teamrig's skills, the guided team setup among them (T5641). Without --yes it writes
+ * nothing and clones nothing: it checks git, the install folder and the release's tag, and says what --yes would do.
+ * The npm package's run clones nothing when the kit home runs its release already (it only runs the kit launcher's
+ * `install`, a preview without --yes), and refuses a kit home running a newer one: an install never moves the kit down.
  *
  * The file imports only Node's own modules, since it runs before any teamrig is on the machine; for the same reason it
- * names no host: each host's words come from its adapter, through `setup hooks` and `setup skills`.
+ * names no host: each host's words come from its adapter, through the kit's own `install`.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, renameSync } from 'node:fs';
@@ -113,15 +113,13 @@ export function installTeamrig(input, run) {
     const aside = `${clone}.old-${input.stamp}`;
     const cliIn = (folder) => path.join(folder, 'plugins', 'teamrig', 'dist', 'cli', 'main.js');
     const yes = input.write ? ['--yes'] : [];
-    const setUpHosts = (cli) => {
-        if (input.hosts.length === 0) {
-            // Every AI CLI found on PATH, each set up the way its own adapter says; one line per CLI, a missing one skipped.
-            lines.push(must('setup hosts', input.nodePath, [...cli, 'setup', 'hosts', ...yes]));
-        }
-        for (const host of input.hosts) {
-            for (const step of ['hooks', 'skills']) {
-                lines.push(must(`setup ${step} --host ${host}`, input.nodePath, [...cli, 'setup', step, '--host', host, ...yes]));
-            }
+    const launcher = path.join(input.kitHome, 'bin', 'teamrig.mjs');
+    const setUpHosts = () => {
+        // The kit's own `install`, run by its launcher: the release the kit home runs (the preview one after a preview
+        // update) checks the prerequisites and sets up every AI CLI, each the way its own adapter says, or each one named.
+        const named = input.hosts.length === 0 ? [[]] : input.hosts.map((host) => ['--host', host]);
+        for (const host of named) {
+            lines.push(must([INSTALL_WORD, ...host].join(' '), input.nodePath, [launcher, INSTALL_WORD, ...host, ...yes]));
         }
     };
     const updateToPreview = (cli) => {
@@ -140,7 +138,6 @@ export function installTeamrig(input, run) {
                 refuse(`REFUSED ${planted} would run as git; run this from your home folder (cd ~) instead`);
             }
         }
-        const launcher = path.join(input.kitHome, 'bin', 'teamrig.mjs');
         const inUse = input.pinned === undefined || !input.exists(launcher) ? undefined : kitVersionOf(input.readText(path.join(input.kitHome, 'current')));
         if (input.pinned !== undefined && inUse !== undefined) {
             const order = compareReleases(inUse, input.pinned);
@@ -152,7 +149,7 @@ export function installTeamrig(input, run) {
                 // after the kit's own preview update when that channel is asked for.
                 lines.push(`UNCHANGED teamrig ${inUse} is installed in ${input.kitHome} already; nothing cloned`);
                 updateToPreview([launcher]);
-                setUpHosts([launcher]);
+                setUpHosts();
                 lines.push('', nextStep(input));
                 return { ok: true, lines };
             }
@@ -165,12 +162,21 @@ export function installTeamrig(input, run) {
         const kept = `it stays in ${fresh}; the install in use is unchanged`;
         const pinnedTag = input.pinned === undefined ? undefined : `v${input.pinned}`;
         let tagCommit;
+        if (pinnedTag !== undefined) {
+            const listing = must(`list the release tag ${pinnedTag}`, 'git', ['ls-remote', RELEASE_REPO, `refs/tags/${pinnedTag}`]);
+            tagCommit = tagCommitOf(listing, pinnedTag) ?? refuse(`FAILED ${RELEASE_REPO} has no tag ${pinnedTag}, the release this installer was cut from; nothing changed`);
+        }
+        if (!input.write) {
+            // A preview writes nothing, a clone included: the release's own install previews its hosts once it is the kit's.
+            lines.push(`WOULD ${present ? 'update' : 'clone'} ${RELEASE_REPO} (${pinnedTag ?? RELEASE_BRANCH}) into ${clone}, install it into the kit home ${input.kitHome}` +
+                `${input.channel === 'preview' ? ', update the kit to the preview release' : ''} and set up ${input.hosts.length === 0 ? 'every AI CLI found' : input.hosts.join(', ')}`);
+            lines.push('', nextStep(input));
+            return { ok: true, lines };
+        }
         if (pinnedTag === undefined) {
             must('clone the release branch', 'git', ['clone', '-q', '--depth', '1', '--branch', RELEASE_BRANCH, RELEASE_REPO, fresh]);
         }
         else {
-            const listing = must(`list the release tag ${pinnedTag}`, 'git', ['ls-remote', RELEASE_REPO, `refs/tags/${pinnedTag}`]);
-            tagCommit = tagCommitOf(listing, pinnedTag) ?? refuse(`FAILED ${RELEASE_REPO} has no tag ${pinnedTag}, the release this installer was cut from; nothing changed`);
             must(`clone the release ${pinnedTag}`, 'git', ['-c', 'advice.detachedHead=false', 'clone', '-q', '--depth', '1', '--branch', pinnedTag, RELEASE_REPO, fresh]);
         }
         const version = must(`run the new teamrig (${kept})`, input.nodePath, [cliIn(fresh), '--version']);
@@ -202,10 +208,10 @@ export function installTeamrig(input, run) {
         }
         const plugin = path.join(clone, 'plugins', 'teamrig');
         const cli = cliIn(clone);
-        // Before any host's hooks: a host whose lines run the kit launcher needs the kit home to hold this teamrig first.
-        lines.push(must('kit install', input.nodePath, [cli, 'kit', 'install', '--tag', tag, '--commit', commit, ...(input.write ? ['--yes'] : [])]));
+        // Before any host's hooks: the hosts are set up by the kit launcher, whose release this puts in the kit home.
+        lines.push(must('kit install', input.nodePath, [cli, 'kit', 'install', '--tag', tag, '--commit', commit, ...yes]));
         updateToPreview([cli]);
-        setUpHosts([cli]);
+        setUpHosts();
         lines.push('', `teamrig is installed at ${plugin}.`, nextStep(input));
         return { ok: true, lines };
     }

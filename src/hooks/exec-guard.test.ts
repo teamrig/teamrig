@@ -501,6 +501,11 @@ describe('execGuardReply', () => {
       [bash('teamrig team moved ops --to office-pc --yes'), 'team moved'],
       [powershell('teamrig team unmove ops --yes'), 'team unmove'],
       [bash('teamrig team "$X" --yes'), 'team'],
+      [bash('teamrig install --yes'), 'install'],
+      [bash('npx teamrig install --yes'), 'install'],
+      [powershell('teamrig install --host codex --yes'), 'install'],
+      [bash('echo teamrig install "$FLAG"'), 'install'],
+      [bash(`node ${INSTALL}/dist/cli/main.js install --yes`), 'install'],
     ] as const) {
       const found = await verdict(payload, quiet);
       assert.equal(found?.decision, 'deny', JSON.stringify(payload));
@@ -522,6 +527,13 @@ describe('execGuardReply', () => {
       'teamrig setup backup',
       '$T permissions trim',
       'echo "teamrig permissions trim --yes"',
+      'teamrig install',
+      'npx teamrig install --tag v1.2.3 --commit 0a1b',
+      // A one-word writer is read only after a client named teamrig: every package manager installs too.
+      'apt-get install --yes git',
+      'pnpm install --yes',
+      '"$PM" install "$PKG"',
+      '$T install --yes',
     ]) {
       assert.equal(await verdict(bash(line), quiet), undefined, line);
     }

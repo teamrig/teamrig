@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { isSettingsWriter, SETTINGS_WRITERS, settingsWriteRefusal, WRITE_SWITCH } from '../core/settings-writers.ts';
+import { isSettingsWriter, SETTINGS_WRITER_WORDS, SETTINGS_WRITERS, settingsWriteRefusal, WRITE_SWITCH } from '../core/settings-writers.ts';
 import { CliHarness } from '../testing/cli-harness.ts';
 import { hostNaming, NO_MARK_HOST, NO_SESSION_HOST } from '../testing/host.ts';
 import { COMMAND_EFFECTS, COMMAND_SWITCHES } from './run.ts';
@@ -10,12 +10,14 @@ const UNDER_CLAUDE_CODE = { env: { CLAUDECODE: '1' } };
 /** A host that is not shipped, naming a mark of its own. */
 const OTHER_HOST = hostNaming({ marks: ['OTHER_AGENT'], identity: [] });
 
-/** Every settings writer, as its words: `permissions trim`. */
-const WRITERS = [...SETTINGS_WRITERS].flatMap(([group, actions]) => [...actions].map((action) => `${group} ${action}`));
+/** Every settings writer, as its words: `permissions trim`, or its one word: `install`. */
+const WRITERS = [...[...SETTINGS_WRITERS].flatMap(([group, actions]) => [...actions].map((action) => `${group} ${action}`)), ...SETTINGS_WRITER_WORDS];
 
 describe('settings writers where an agent runs them (T3083)', () => {
   it('names only write commands of the CLI that take --yes, and knows none else', () => {
-    assert.equal(WRITERS.length, 20);
+    assert.equal(WRITERS.length, 21);
+    // install runs kit install's and setup hosts' writes in one (T7017).
+    assert.ok(isSettingsWriter('install'));
     // setup hosts installs the plugin or writes a host's hooks, as setup hooks does (T6961); setup skills writes neither.
     assert.ok(isSettingsWriter('setup hosts'));
     assert.equal(isSettingsWriter('setup skills'), false);
@@ -24,7 +26,7 @@ describe('settings writers where an agent runs them (T3083)', () => {
       assert.ok(COMMAND_SWITCHES[command]?.includes(WRITE_SWITCH), command);
       assert.ok(isSettingsWriter(command), command);
     }
-    for (const command of ['permissions', 'automode status', 'config get', 'setup', 'permissions trim --yes', 'statusline install extra']) {
+    for (const command of ['permissions', 'automode status', 'config get', 'setup', 'permissions trim --yes', 'statusline install extra', 'install extra', 'kit']) {
       assert.equal(isSettingsWriter(command), false, command);
     }
   });

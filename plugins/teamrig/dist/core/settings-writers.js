@@ -30,6 +30,11 @@ export const SETTINGS_WRITERS = new Map([
     // and unmove decide which machine's copy of a team works (T6037), so a session could thaw a frozen copy beside the live one.
     ['team', new Set(['export', 'import', 'detach', 'moved', 'unmove'])],
 ]);
+/**
+ * The settings writers that are a command of one word: `install` sets the kit and every AI CLI's hooks and plugin up
+ * in one run (T7017), the writes of `kit install` and `setup hosts` together.
+ */
+export const SETTINGS_WRITER_WORDS = new Set(['install']);
 const TEAM_MOVE_EFFECT = "copies whole teams' registers, notes and memory out to a bundle folder or in from one, a move of team data only the owner makes";
 /**
  * What a settings writer's write changes, said in its refusal, by the whole command, else by its group, so a refusal
@@ -40,6 +45,10 @@ const WRITE_EFFECTS = new Map([
     ['team moved', "freezes a team's copy on this machine so its writes are refused, a choice of which machine's copy works only the owner makes"],
     ['team unmove', "thaws a team's frozen copy so it takes writes beside the copy it moved to, a choice of which machine's copy works only the owner makes"],
     ['team', TEAM_MOVE_EFFECT],
+    [
+        'install',
+        "installs the teamrig version every host's hooks run and sets teamrig up in each AI CLI found (its plugin, hooks and skills), a change only the owner makes",
+    ],
 ]);
 /** What `command`'s write changes, by the whole command, else its group. */
 function writeEffectOf(command) {
@@ -48,10 +57,13 @@ function writeEffectOf(command) {
 const SETTINGS_EFFECT = "changes Claude Code's settings, a host's hooks, the team config's format, the teamrig version the hooks run or what runs at login, permissions only the owner changes";
 /** The switch that turns a settings writer's preview into its write. */
 export const WRITE_SWITCH = 'yes';
-/** True when the command (its words joined, `permissions trim`) is a settings writer. */
+/** True when the command (its words joined, `permissions trim`, or one word, `install`) is a settings writer. */
 export function isSettingsWriter(command) {
     const [group, action, ...more] = command.split(' ');
-    return group !== undefined && action !== undefined && more.length === 0 && (SETTINGS_WRITERS.get(group)?.has(action) ?? false);
+    if (group === undefined || more.length > 0) {
+        return false;
+    }
+    return action === undefined ? SETTINGS_WRITER_WORDS.has(group) : (SETTINGS_WRITERS.get(group)?.has(action) ?? false);
 }
 /**
  * Why a settings writer's write is refused where an agent runs it, and the routes the owner runs it by. `mark` is

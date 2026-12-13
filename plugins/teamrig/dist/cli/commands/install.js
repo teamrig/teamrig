@@ -1,0 +1,121 @@
+import { KIT_NAME, resolveKitHome } from "../../core/home.js";
+import { WRITE_SWITCH } from "../../core/settings-writers.js";
+import { KIT_VERSION } from "../../core/version.js";
+import { readKitCurrent } from "../../kit/kit-versions.js";
+import { describeRequirement } from "../../requirements/requirements.js";
+import { noPositionals } from "../args.js";
+import { hostNameIfKnown } from "../host.js";
+import { EXIT, RefusedError } from "../runtime.js";
+import { askYes, mayAskYes } from "../terminal-yes.js";
+import { installKitRelease, releaseSourceOf } from "./kit.js";
+import { hostSetup } from "./setup-hosts.js";
+/**
+ * `teamrig install [--tag <tag> --commit <sha>] [--host <id>] [--yes]`: sets teamrig up on this machine in one run, in
+ * three steps: the prerequisites teamrig needs (Node.js, git, each AI CLI's version), the kit (the running release
+ * copied into the kit home, its launcher written and `teamrig` put on PATH, as `kit install` does), then each AI CLI
+ * teamrig ships an adapter for, or only the one `--host` names, as `setup hosts` does. Without --yes it shows what
+ * each step would do and writes nothing; in the person's own terminal it then asks one yes and goes on with it, so a
+ * person types one command and answers once. A failed prerequisite is named and the rest still runs; a failed kit
+ * step skips the hosts, whose hooks run the kit. Any failure exits 1; a run with nothing left to do says UNCHANGED.
+ * Its write is a settings writer's (src/core/settings-writers.ts): it installs the code every host's guards run and
+ * writes their hooks, so only the person runs it.
+ */
+export async function install(args, runtime) {
+    noPositionals(args);
+    const source = args.flags.has('tag') || args.flags.has('commit') ? releaseSourceOf(args, 'install') : undefined;
+    const run = (write) => installSteps(args, runtime, source, write);
+    if (args.switches.has(WRITE_SWITCH)) {
+        return run(true);
+    }
+    const previewed = await run(false);
+    if (!mayAskYes(runtime)) {
+        runtime.out.stdout(`NOTE nothing written: run ${KIT_NAME} install --${WRITE_SWITCH} in your own terminal to install`);
+        return previewed;
+    }
+    if (!(await askYes(runtime, `Install ${KIT_NAME} ${KIT_VERSION} as shown?`))) {
+        runtime.out.stdout('NOTE nothing written: no yes was typed');
+        return previewed;
+    }
+    return run(true);
+}
+async function installSteps(args, runtime, source, write) {
+    const prerequisites = await prerequisitesStep(runtime);
+    const kit = await kitStep(runtime, source, write);
+    const hosts = kit === EXIT.ok ? await hostsStep(args, runtime, write) : skippedHosts(runtime);
+    return prerequisites === EXIT.ok && kit === EXIT.ok && hosts === EXIT.ok ? EXIT.ok : EXIT.failed;
+}
+/** What teamrig needs on the machine: each problem named with its fix; none stops the other steps. */
+async function prerequisitesStep(runtime) {
+    runtime.out.stdout('STEP prerequisites');
+    const problems = await runtime.requirements.problems();
+    if (problems.length === 0) {
+        runtime.out.stdout('  UNCHANGED every prerequisite is met');
+        return EXIT.ok;
+    }
+    problems.forEach((problem) => runtime.out.stdout(`  FAILED ${describeRequirement(problem, { command: KIT_NAME, host: hostNameIfKnown(runtime) })}`));
+    return EXIT.failed;
+}
+/**
+ * The running release in the kit home: installed from the release the run names, else taken as it is when the kit
+ * home already runs this version, else failed, naming the run that names the release.
+ */
+async function kitStep(runtime, source, write) {
+    runtime.out.stdout('STEP kit');
+    if (source !== undefined) {
+        return indentedRun(runtime, async (indented) => {
+            try {
+                return await installKitRelease(indented, source, write, 'install');
+            }
+            catch (error) {
+                if (error instanceof RefusedError) {
+                    indented.out.stdout(`FAILED ${error.message}`);
+                    return EXIT.failed;
+                }
+                throw error;
+            }
+        });
+    }
+    const kitHome = resolveKitHome(runtime.env, runtime.userHome);
+    const current = await readKitCurrent(runtime.files, kitHome);
+    if (current?.version === KIT_VERSION) {
+        runtime.out.stdout(`  UNCHANGED ${KIT_NAME} ${KIT_VERSION} is current in ${kitHome}`);
+        return EXIT.ok;
+    }
+    runtime.out.stdout(`  FAILED ${KIT_NAME} ${KIT_VERSION} is not installed in ${kitHome}, and this run names no release to install: ` +
+        `run npx ${KIT_NAME} install, which names it`);
+    return EXIT.failed;
+}
+/** Each AI CLI teamrig ships an adapter for, or only the one the run's --host names. */
+async function hostsStep(args, runtime, write) {
+    runtime.out.stdout('STEP hosts');
+    const team = args.common.get('team');
+    let failed = false;
+    for (const shipped of chosenHosts(args, runtime)) {
+        const ports = shipped.ports({ env: runtime.env, platform: runtime.platform });
+        const outcome = await hostSetup(runtime, shipped.name, ports, write, team);
+        outcome.lines.forEach((line) => runtime.out.stdout(`  ${line}`));
+        failed ||= outcome.failed;
+    }
+    return failed ? EXIT.failed : EXIT.ok;
+}
+function skippedHosts(runtime) {
+    runtime.out.stdout('STEP hosts');
+    runtime.out.stdout(`  SKIPPED every AI CLI: their hooks run the kit, whose step failed`);
+    return EXIT.ok;
+}
+function chosenHosts(args, runtime) {
+    const name = args.flags.get('host');
+    if (name === undefined) {
+        return Object.values(runtime.shippedHosts);
+    }
+    const named = runtime.shippedHosts[name];
+    if (named === undefined) {
+        throw new RefusedError(`teamrig install: --host ${name} names no AI CLI teamrig ships an adapter for`);
+    }
+    return [named];
+}
+/** Runs `step` with its lines indented under its step's line. */
+function indentedRun(runtime, step) {
+    const { out } = runtime;
+    return step({ ...runtime, out: { stdout: (line) => out.stdout(`  ${line}`), stderr: (line) => out.stderr(line) } });
+}
