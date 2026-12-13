@@ -110,9 +110,13 @@ function prefixNamed(node: ts.Node, file: ts.SourceFile): string | undefined {
   return text !== undefined && REF_TEXT.test(text) ? text : undefined;
 }
 
+/** A source that matches none of these cannot contain the prefix, its constant, or an escape spelling them. */
+const MAY_NAME_PREFIX = /(?:gh:|ISSUE_REF_PREFIX|\\[uxgh:\r\n])/;
+
 /** The places a source names the prefix; comments are no tokens, so an example ref in one is not a use. */
 function prefixUses(fileName: string, source: string): PrefixUse[] {
-  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
+  if (!MAY_NAME_PREFIX.test(source)) return [];
+  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, false);
   const found: PrefixUse[] = [];
   const visit = (node: ts.Node): void => {
     const text = prefixNamed(node, file);
@@ -132,10 +136,11 @@ describe('prefixUses', () => {
       "const isRef = ref.startsWith('gh:');",
       'const made = `gh:${repo}#${number}`;',
       'const number = /^gh:[^#]+#(\\d+)$/.exec(ref);',
+      "const escaped = '\\u0067h:acme/web#7';",
     ].join('\n');
     assert.deepEqual(
       prefixUses('a.ts', source).map((use) => use.line),
-      [1, 2, 3, 4],
+      [1, 2, 3, 4, 5],
     );
   });
 
