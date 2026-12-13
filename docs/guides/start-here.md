@@ -56,7 +56,9 @@ to delete once the new one works), copies it into the kit home through `teamrig 
 `teamrig install`, which checks git, Node.js and each AI CLI's version, writes each host's hooks file through
 `teamrig setup hooks` (the hooks run from the kit home), gives each host teamrig's skills, the
 guided team setup among them, through `teamrig setup skills`, gives each the task UI (docked where the AI CLI
-installs plugins, else the standalone UI `teamrig ui` starts), and puts `teamrig` on your PATH itself
+installs plugins, else the standalone UI `teamrig ui` starts), makes teamrig its status line and syncs teamrig's
+allow rules where it keeps them, leaves the tab title to teamrig where the AI CLI writes its own, on Windows sets up
+the logon check that brings the sessions back after a reboot, and puts `teamrig` on your PATH itself
 (`~/.teamrig/bin`, added to the Windows user Path or to `~/.profile` and your shell's start files, every entry kept):
 open a new terminal after it to run `teamrig`, and trust teamrig's hooks in your AI CLI's `/hooks`. Without `--yes` it
 clones and writes nothing, only shows what it would do. It needs git and Node.js 22.18 or later.
