@@ -41,6 +41,14 @@ export async function readKitAutoUpdate(files: Pick<Files, 'read'>, kitHome: str
   return on === true && channel !== undefined && isKitChannel(channel) ? { kind: 'on', channel } : { kind: 'malformed', path };
 }
 
+/**
+ * Whether the person ever chose: a record is there, whatever it holds. No record reads as off, but `teamrig install`
+ * asks only a person who never chose, so a person's own off is kept and never asked again.
+ */
+export async function kitAutoUpdateChosen(files: Pick<Files, 'read'>, kitHome: string): Promise<boolean> {
+  return (await files.read(kitAutoUpdatePath(kitHome))) !== undefined;
+}
+
 /** Two choices are the same. */
 export function sameKitAutoUpdate(a: KitAutoUpdateState, b: KitAutoUpdate): boolean {
   return a.kind === b.kind && (a.kind !== 'on' || b.kind !== 'on' || a.channel === b.channel);
@@ -54,7 +62,8 @@ function recordText(setting: KitAutoUpdate): string {
 
 /** What a write of the choice did. */
 export type KitAutoUpdateWrite =
-  | { readonly kind: 'written'; readonly previous: KitAutoUpdateState }
+  /** `chosenBefore` is false where no record was there, so `previous` is the off that no record reads as. */
+  | { readonly kind: 'written'; readonly previous: KitAutoUpdateState; readonly chosenBefore: boolean }
   | { readonly kind: 'unchanged' }
   /** Another process held the install lock past its wait; nothing written. */
   | { readonly kind: 'busy' };
@@ -66,19 +75,28 @@ export interface KitAutoUpdatePorts {
   readonly lock: Mutex;
 }
 
-/** Writes the choice under the install lock, unless the record already holds it. */
+/**
+ * Writes the choice under the install lock, unless the record already holds it. An off with no record is written too:
+ * it reads the same, but it is the person's choice now, which `teamrig install` then never asks again.
+ */
 export async function writeKitAutoUpdate(ports: KitAutoUpdatePorts, setting: KitAutoUpdate): Promise<KitAutoUpdateWrite> {
   try {
     return await ports.lock.run(async () => {
+      const chosenBefore = await kitAutoUpdateChosen(ports.files, ports.kitHome);
       const previous = await readKitAutoUpdate(ports.files, ports.kitHome);
-      if (sameKitAutoUpdate(previous, setting)) return { kind: 'unchanged' };
+      if (chosenBefore && sameKitAutoUpdate(previous, setting)) return { kind: 'unchanged' };
       await ports.files.write(kitAutoUpdatePath(ports.kitHome), recordText(setting));
-      return { kind: 'written', previous };
+      return { kind: 'written', previous, chosenBefore };
     });
   } catch (error) {
     if (error instanceof LockBusyError) return { kind: 'busy' };
     throw error;
   }
+}
+
+/** How a line names what was held before a write: the choice, or the off no record reads as. */
+export function kitAutoUpdateHeldText(state: KitAutoUpdateState, chosen: boolean): string {
+  return chosen ? kitAutoUpdateText(state) : 'off, never chosen';
 }
 
 /** How a line names a choice: `on, the preview channel`, `off`, or a malformed record read as off. */

@@ -7,7 +7,7 @@ import type { Mutex } from '../../core/lock.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import { clientRootOf } from '../../exec/client-integrity.ts';
 import { hookLauncher, launcherFollowing, syncKitLauncher, type KitLauncherSync } from '../../kit/hook-launcher.ts';
-import { kitAutoUpdateText, readKitAutoUpdate, sameKitAutoUpdate, writeKitAutoUpdate, type KitAutoUpdate } from '../../kit/kit-auto-update.ts';
+import { kitAutoUpdateChosen, kitAutoUpdateHeldText, kitAutoUpdateText, readKitAutoUpdate, sameKitAutoUpdate, writeKitAutoUpdate, type KitAutoUpdate } from '../../kit/kit-auto-update.ts';
 import { recordKitAutoInstalled } from '../../kit/kit-auto-install.ts';
 import { kitInstallMutex } from '../../kit/speed-cache-seed.ts';
 import { isKitChannel, KIT_CHANNELS, type KitChannel } from '../../kit/kit-release.ts';
@@ -51,7 +51,7 @@ import { readUserSettings } from '../user-settings.ts';
 
 const LATEST = 'latest';
 
-type KitRuntime = Pick<CliRuntime, 'kitTree' | 'installMark' | 'launcherFiles' | 'env' | 'userHome' | 'out'> & FileLockRuntime;
+export type KitRuntime = Pick<CliRuntime, 'kitTree' | 'installMark' | 'launcherFiles' | 'env' | 'userHome' | 'out'> & FileLockRuntime;
 
 function kitHomeOf(runtime: KitRuntime): string {
   return resolveKitHome(runtime.env, runtime.userHome);
@@ -501,14 +501,25 @@ export async function kitAutoUpdate(args: ParsedArgs, runtime: KitRuntime): Prom
     return EXIT.ok;
   }
   const wanted = kitAutoUpdateText(choice);
-  if (sameKitAutoUpdate(held, choice)) {
+  const chosen = await kitAutoUpdateChosen(runtime.files, kitHome);
+  if (chosen && sameKitAutoUpdate(held, choice)) {
     runtime.out.stdout(`UNCHANGED auto-update is ${wanted} already`);
     return EXIT.ok;
   }
   if (!args.switches.has(WRITE_SWITCH)) {
-    runtime.out.stdout(`PREVIEW nothing written (add --${WRITE_SWITCH} to write): auto-update ${kitAutoUpdateText(held)} -> ${wanted}`);
+    runtime.out.stdout(`PREVIEW nothing written (add --${WRITE_SWITCH} to write): auto-update ${kitAutoUpdateHeldText(held, chosen)} -> ${wanted}`);
     return EXIT.ok;
   }
+  return chooseKitAutoUpdate(runtime, choice);
+}
+
+/**
+ * Writes the person's auto-update choice under the kit home's install lock and says what it did: the write half of
+ * `kit auto-update on|off --yes`, which `teamrig install`'s inputs step reuses once the person answered its question.
+ */
+export async function chooseKitAutoUpdate(runtime: KitRuntime, choice: KitAutoUpdate): Promise<ExitCode> {
+  const kitHome = kitHomeOf(runtime);
+  const wanted = kitAutoUpdateText(choice);
   const outcome = await writeKitAutoUpdate({ files: runtime.files, kitHome, lock: commandLockOf(runtime, kitHome) }, choice);
   switch (outcome.kind) {
     case 'busy':
@@ -517,7 +528,7 @@ export async function kitAutoUpdate(args: ParsedArgs, runtime: KitRuntime): Prom
       runtime.out.stdout(`UNCHANGED auto-update is ${wanted} already`);
       return EXIT.ok;
     case 'written':
-      runtime.out.stdout(`WROTE auto-update ${wanted} (was ${kitAutoUpdateText(outcome.previous)})`);
+      runtime.out.stdout(`WROTE auto-update ${wanted} (was ${kitAutoUpdateHeldText(outcome.previous, outcome.chosenBefore)})`);
       return EXIT.ok;
   }
 }
