@@ -6465,7 +6465,7 @@ teamrig kit auto-update on --channel preview --yes
 Output:
 
 ```text
-WROTE auto-update on, the preview channel (was off)
+WROTE auto-update on, the preview channel (was off, never chosen)
 ```
 
 ### teamrig kit auto-install

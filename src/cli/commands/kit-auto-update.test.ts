@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import { settingsWriteRefusal } from '../../core/settings-writers.ts';
-import { kitAutoUpdatePath, readKitAutoUpdate } from '../../kit/kit-auto-update.ts';
+import { kitAutoUpdateChosen, kitAutoUpdatePath, readKitAutoUpdate } from '../../kit/kit-auto-update.ts';
 import { kitInstallLockPath } from '../../kit/kit-self-install.ts';
 import { KIT_LOCK_BUSY } from '../../kit/kit-versions.ts';
 import { CliHarness, KIT } from '../../testing/cli-harness.ts';
@@ -24,13 +24,13 @@ describe('teamrig kit auto-update (T6180)', () => {
 
   it('shows the change and writes nothing without --yes', async () => {
     const result = await kit.run(['kit', 'auto-update', 'on', '--channel', 'preview']);
-    assert.deepEqual([result.code, result.stdout], [EXIT.ok, ['PREVIEW nothing written (add --yes to write): auto-update off -> on, the preview channel']]);
+    assert.deepEqual([result.code, result.stdout], [EXIT.ok, ['PREVIEW nothing written (add --yes to write): auto-update off, never chosen -> on, the preview channel']]);
     assert.equal(kit.files.get(kitAutoUpdatePath(KIT)), undefined);
   });
 
   it('turns on for the stable channel by default, then reads it back', async () => {
     const result = await kit.run(['kit', 'auto-update', 'on', '--yes']);
-    assert.deepEqual([result.code, result.stdout], [EXIT.ok, ['WROTE auto-update on, the stable channel (was off)']]);
+    assert.deepEqual([result.code, result.stdout], [EXIT.ok, ['WROTE auto-update on, the stable channel (was off, never chosen)']]);
     assert.deepEqual(await readKitAutoUpdate(kit.files, KIT), { kind: 'on', channel: 'stable' });
     const status = await kit.run(['kit', 'auto-update']);
     assert.deepEqual(status.stdout, ['auto-update on, the stable channel']);
@@ -45,6 +45,12 @@ describe('teamrig kit auto-update (T6180)', () => {
     const off = await kit.run(['kit', 'auto-update', 'off', '--yes']);
     assert.deepEqual(off.stdout, ['WROTE auto-update off (was on, the preview channel)']);
     assert.deepEqual(await readKitAutoUpdate(kit.files, KIT), { kind: 'off' });
+  });
+
+  it('tells a person who chose off apart from one who never chose', async () => {
+    assert.equal(await kitAutoUpdateChosen(kit.files, KIT), false);
+    await kit.run(['kit', 'auto-update', 'off', '--yes']);
+    assert.deepEqual([await kitAutoUpdateChosen(kit.files, KIT), await readKitAutoUpdate(kit.files, KIT)], [true, { kind: 'off' }]);
   });
 
   it('reads a malformed record as off and says so, and on replaces it', async () => {
