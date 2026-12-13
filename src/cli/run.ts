@@ -713,8 +713,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       restore log
   kit uninstall [--yes]        takes teamrig's handlers out of each hooks file of yours whose host runs the
       kit launcher, only those running this kit home's (your own and another kit home's stay, the old file is
-      backed up) and the secret deny lines the install record says install added, only those, then removes
-      the launcher, its shims, the current records and every kept version, and last
+      backed up), then the secret deny lines and git hook blocks the install record says install added,
+      only those (a block you changed stays), then removes the launcher, its shims, the current records and every kept version, and last
       takes the bin folder off your PATH; teams, backups and the install clone stay; without --yes it counts
       what would go and removes nothing; a hooks file it cannot edit refuses the run first; only the person
       runs it; a file a running process holds stays (exit 1)
@@ -1479,7 +1479,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       fetched into the kit home; then makes teamrig the status line and syncs its allow rules in each AI CLI
       that draws or keeps them, as statusline install and automode install do, adds the secret deny lines
       each one that keeps permission rules lacks to your own file (named in the kit home's install record,
-      so kit uninstall takes out only those), turns off the tab title of its own where one writes it, and on Windows sets up the logon check and shortcut as restore install
+      so kit uninstall takes out only those), adds the secret scan and stamp lines to the hook scripts of
+      each repository the team merges into as a marked block (recorded too; a core.hooksPath folder or a
+      script that is not sh is left to you, named), turns off the tab title of its own where one writes it, and on Windows sets up the logon check and shortcut as restore install
       does; last it asks what a person chooses or holds: kit auto-update, a key per owner of the team's
       repositories and the owner key, each saved by the system's own prompt, one chosen before left
       as it is; without --yes it shows each step and writes nothing, then in your own terminal asks one yes
