@@ -17,7 +17,7 @@ import { cliLauncherFolder, cliLauncherPath } from '../../restore/cli-launcher.t
 import { cliOnPathSteps } from '../../restore/cli-on-path.ts';
 import { restoreLogPath } from '../../restore/registry.ts';
 import type { UserPath } from '../../restore/user-path.ts';
-import { installRunningKit, keptAsideNote, KIT_COMMAND_LOCK, kitInstallLockPath, kitRepairNote, kitRepairOf } from '../../kit/kit-self-install.ts';
+import { installRunningKit, keptAsideNote, KIT_COMMAND_LOCK, kitInstallLockPath, kitInstallOutcomeText, kitRepairNote, kitRepairOf } from '../../kit/kit-self-install.ts';
 import {
   damagedPreviewWhy,
   KIT_LOCK_BUSY,
@@ -55,6 +55,26 @@ type KitRuntime = Pick<CliRuntime, 'kitTree' | 'installMark' | 'env' | 'userHome
 
 function kitHomeOf(runtime: KitRuntime): string {
   return resolveKitHome(runtime.env, runtime.userHome);
+}
+
+/** Writes one line of a kit command to the restore log. */
+type KitLog = (line: string) => Promise<void>;
+
+/**
+ * The restore log's writer for `command`: each line `<time> <command>: <line>`, beside a session start's own `kit:`
+ * lines, so the log names who moved current or wrote the launcher, a person's command or a session start (#3399: a
+ * `kit use` with no line read as a start's pin). A line that cannot be written is told on stderr, never failed: the
+ * change it names did happen.
+ */
+function kitLogOf(runtime: Pick<CliRuntime, 'files' | 'clock' | 'out'>, kitHome: string, command: string): KitLog {
+  const path = restoreLogPath(kitHome);
+  return async (line) => {
+    try {
+      await runtime.files.append(path, `${new Date(runtime.clock.now()).toISOString()} ${command}: ${line}\n`);
+    } catch (error) {
+      runtime.out.stderr(`NOTE ${path} is not written: ${errorMessage(error)}`);
+    }
+  };
 }
 
 /**
@@ -136,15 +156,18 @@ export async function kitUse(args: ParsedArgs, runtime: KitRuntime): Promise<Exi
   // keeps running the version `kit use` moved away from.
   const following = launcherFollowing(commandLockOf(runtime, ports.kitHome), runtime.files, ports.kitHome);
   const outcome = await useKitVersion({ ...ports, lock: following.lock }, target);
+  const log = kitLogOf(runtime, ports.kitHome, 'kit use');
   if (outcome.kind === 'refused') {
+    await log(`refused: ${outcome.why}`);
     throw new RefusedError(`teamrig kit use: ${outcome.why}`);
   }
+  await log(`${outcome.previous ?? 'none'} -> ${outcome.version}: current, ${outcome.pinned ? 'pinned' : 'no pin'}`);
   const from = outcome.previous === undefined ? '' : ` (was ${outcome.previous})`;
   const pin = outcome.pinned ? `pinned: a session start of a newer plugin leaves it in use until teamrig kit use --${LATEST}` : 'no pin';
   runtime.out.stdout(`WROTE current ${outcome.version}${from}, ${pin}`);
   // The lock run that moved current synced the launcher; with no such run on record, the sync takes its own.
   const launcher = following.synced() ?? (await syncKitLauncher(runtime.files, ports.kitHome, commandLockOf(runtime, ports.kitHome)));
-  return launcherReported(runtime, launcher);
+  return launcherReported(runtime, launcher, log);
 }
 
 /** A count, then the names when there are any: `2: a, b`, or `0`. */
@@ -275,14 +298,22 @@ export async function installKitRelease(runtime: KitInstallRuntime, source: KitS
     source,
     lock: commandLockOf(runtime, kitHome),
   });
+  const log = kitLogOf(runtime, kitHome, command);
   if (outcome.kind === 'skipped') {
     if (outcome.why === 'no-integrity-list') {
       throw new RefusedError(`teamrig ${command}: ${clientRoot} holds no integrity list, so it is no built release; nothing written`);
     }
     runtime.out.stdout(`UNCHANGED ${release} runs from the kit home already`);
   }
-  const written = outcome.kind === 'skipped' ? await launcherWritten(runtime, kitHome) : await installReported(command, outcome, release, runtime, kitHome);
+  const written = outcome.kind === 'skipped' ? await launcherWritten(runtime, kitHome, log) : await installLogged(command, outcome, release, runtime, kitHome, log);
   return written === EXIT.ok ? cliPutOnPath(runtime, kitHome, true) : written;
+}
+
+/** Logs what an install the person ran changed or refused, then reports it as installReported does. */
+async function installLogged(command: string, outcome: KitInstallOutcome, release: string, runtime: KitRuntime, kitHome: string, log: KitLog): Promise<ExitCode> {
+  const text = kitInstallOutcomeText(outcome);
+  if (text !== undefined) await log(text);
+  return installReported(command, outcome, release, runtime, kitHome, log);
 }
 
 /**
@@ -290,7 +321,7 @@ export async function installKitRelease(runtime: KitInstallRuntime, source: KitS
  * the version current names: refused for a held lock or a release the install would not take, failed when no launcher
  * could be written.
  */
-async function installReported(command: string, outcome: KitInstallOutcome, release: string, runtime: KitRuntime & Pick<CliRuntime, 'files'>, kitHome: string): Promise<ExitCode> {
+async function installReported(command: string, outcome: KitInstallOutcome, release: string, runtime: KitRuntime, kitHome: string, log: KitLog): Promise<ExitCode> {
   const repaired = kitRepairOf(outcome);
   if (repaired !== undefined) {
     runtime.out.stdout(`NOTE ${kitRepairNote(repaired)}`);
@@ -311,25 +342,33 @@ async function installReported(command: string, outcome: KitInstallOutcome, rele
       runtime.out.stdout(`NOTE ${keptAsideNote(outcome)}`);
       break;
   }
-  return launcherWritten(runtime, kitHome);
+  return launcherWritten(runtime, kitHome, log);
 }
 
 /**
  * Writes the kit launcher of the version current names under the install lock, saying whether it changed: refused
  * while another process holds the lock, failed when none could be written.
  */
-async function launcherWritten(runtime: KitRuntime & Pick<CliRuntime, 'files'>, kitHome: string): Promise<ExitCode> {
-  return launcherReported(runtime, await syncKitLauncher(runtime.files, kitHome, commandLockOf(runtime, kitHome)));
+async function launcherWritten(runtime: KitRuntime, kitHome: string, log: KitLog): Promise<ExitCode> {
+  return launcherReported(runtime, await syncKitLauncher(runtime.files, kitHome, commandLockOf(runtime, kitHome)), log);
 }
 
-/** Says what a launcher sync did: refused when the lock was busy, failed when no launcher could be written. */
-function launcherReported(runtime: Pick<CliRuntime, 'out'>, launcher: KitLauncherSync): ExitCode {
+/**
+ * Says what a launcher sync did, and logs a launcher written or not written (an unchanged one changed nothing to
+ * log): refused when the lock was busy, failed when no launcher could be written.
+ */
+async function launcherReported(runtime: Pick<CliRuntime, 'out'>, launcher: KitLauncherSync, log: KitLog): Promise<ExitCode> {
   if (launcher.kind === 'busy') {
+    await log(`the kit launcher is not written: ${KIT_LOCK_BUSY}`);
     throw new RefusedError(`teamrig kit: the kit launcher is not written: ${KIT_LOCK_BUSY}`);
   }
   if (launcher.kind === 'missing') {
+    await log(`the kit launcher is not written: ${launcher.why}`);
     runtime.out.stdout(`NOTE the kit launcher is not written: ${launcher.why}`);
     return EXIT.failed;
+  }
+  if (launcher.kind === 'written') {
+    await log(`wrote the kit launcher of teamrig ${launcher.version}`);
   }
   runtime.out.stdout(`${launcher.kind === 'written' ? 'WROTE' : 'UNCHANGED'} ${launcher.path}: the kit launcher of teamrig ${launcher.version}`);
   return EXIT.ok;
@@ -416,13 +455,15 @@ export async function kitUpdate(args: ParsedArgs, runtime: KitUpdateRuntime): Pr
     { git, attestation, files: runtime.files, tree: runtime.kitTree, kitHome, pid: runtime.pid, lock: commandLockOf(runtime, kitHome) },
     release,
   );
+  const log = kitLogOf(runtime, kitHome, 'kit update');
   if (applied.kind === 'failed') {
+    await log(`failed: ${applied.why}; nothing written`);
     throw new RefusedError(`teamrig kit update: ${applied.why}; nothing written`);
   }
   runtime.out.stdout(
     applied.sha256 === undefined ? `NOTE ${skipped}` : `VERIFIED ${release.tag}: the release workflow attested its integrity list, sha256 ${applied.sha256}`,
   );
-  return installReported('kit update', applied.outcome, text, runtime, kitHome);
+  return installLogged('kit update', applied.outcome, text, runtime, kitHome, log);
 }
 
 const AUTO_UPDATE_USAGE = 'teamrig kit auto-update [on [--channel stable|preview] | off] [--yes]';
@@ -483,13 +524,8 @@ export async function kitAutoUpdate(args: ParsedArgs, runtime: KitRuntime): Prom
 
 type KitAutoInstallRuntime = KitUpdateRuntime & Pick<CliRuntime, 'clock'>;
 
-/** Logs what a run did to the restore log, where the person and the drift check read a session start's kit changes. */
-async function autoInstallLogged(runtime: KitAutoInstallRuntime, kitHome: string, line: string): Promise<void> {
-  await runtime.files.append(restoreLogPath(kitHome), `${new Date(runtime.clock.now()).toISOString()} kit auto-install: ${line}\n`);
-}
-
-async function autoInstallFailed(runtime: KitAutoInstallRuntime, kitHome: string, why: string): Promise<ExitCode> {
-  await autoInstallLogged(runtime, kitHome, `failed: ${why}; nothing written`);
+async function autoInstallFailed(runtime: KitAutoInstallRuntime, log: KitLog, why: string): Promise<ExitCode> {
+  await log(`failed: ${why}; nothing written`);
   runtime.out.stdout(`FAILED teamrig kit auto-install: ${why}; nothing written`);
   return EXIT.failed;
 }
@@ -511,13 +547,15 @@ export async function kitAutoInstall(args: ParsedArgs, runtime: KitAutoInstallRu
     return EXIT.ok;
   }
   const { channel } = choice;
+  // The restore log is where the person and the drift check read a session start's kit changes.
+  const log = kitLogOf(runtime, kitHome, 'kit auto-install');
   const git = await programOf(runtime, 'git');
-  if (git === undefined) return autoInstallFailed(runtime, kitHome, 'no git program is on PATH');
+  if (git === undefined) return autoInstallFailed(runtime, log, 'no git program is on PATH');
   const ports = { git: { git, run: runtime.run }, attestation: attestationPortsOf(runtime), files: runtime.files, tree: runtime.kitTree, kitHome, pid: runtime.pid };
   const found = await findKitUpdate(ports, channel);
   switch (found.kind) {
     case 'failed':
-      return autoInstallFailed(runtime, kitHome, found.why);
+      return autoInstallFailed(runtime, log, found.why);
     case 'older':
     case 'current':
       runtime.out.stdout(`UNCHANGED current ${found.current} is at or past the ${channel} channel's newest release ${found.release.tag}`);
@@ -527,14 +565,14 @@ export async function kitAutoInstall(args: ParsedArgs, runtime: KitAutoInstallRu
   }
   const { release } = found;
   const applied = await applyKitUpdate({ ...ports, lock: commandLockOf(runtime, kitHome) }, release);
-  if (applied.kind === 'failed') return autoInstallFailed(runtime, kitHome, applied.why);
+  if (applied.kind === 'failed') return autoInstallFailed(runtime, log, applied.why);
   const { outcome } = applied;
   if (outcome.kind === 'installed') {
     await recordKitAutoInstalled(runtime.files, kitHome, outcome.previous === undefined ? { version: outcome.version } : { version: outcome.version, previous: outcome.previous });
-    await autoInstallLogged(runtime, kitHome, `installed ${outcome.version}${outcome.previous === undefined ? '' : ` (was ${outcome.previous})`} from ${release.tag}, attested sha256 ${applied.sha256 ?? 'none'}`);
+    await log(`installed ${outcome.version}${outcome.previous === undefined ? '' : ` (was ${outcome.previous})`} from ${release.tag}, attested sha256 ${applied.sha256 ?? 'none'}`);
   }
   const text = `teamrig ${release.version} (${sourceText({ source: releaseSource(release) })})`;
-  return installReported('kit auto-install', outcome, text, runtime, kitHome);
+  return installReported('kit auto-install', outcome, text, runtime, kitHome, log);
 }
 
 /** One host's hooks file as `kit uninstall` found it: the file with teamrig's lines out, undefined when it holds none. */

@@ -121,25 +121,32 @@ export function kitCopyLogLine(copy: KitCopyStart): string {
 }
 
 /**
- * The restore log's line for a self-copy that changed, repaired or refused something; undefined for one that did
- * nothing. A repair is always named, even on a start that left `current` as it was.
+ * What an install changed, repaired or refused, as the restore log says it after the name of what ran it (a session
+ * start's `kit:`, or a person's `kit install:`); undefined for one that did nothing. A repair is always named, even on
+ * an install that left `current` as it was.
  */
-export function kitSelfInstallLogLine(outcome: KitSelfInstallOutcome): string | undefined {
+export function kitInstallOutcomeText(outcome: KitSelfInstallOutcome): string | undefined {
   const why = kitRepairOf(outcome);
   const repair = why === undefined ? '' : `; ${kitRepairNote(why)}`;
   switch (outcome.kind) {
     case 'installed':
-      return `kit: ${outcome.previous ?? 'none'} -> ${outcome.version}: current${repair}`;
+      return `${outcome.previous ?? 'none'} -> ${outcome.version}: current${repair}`;
     case 'pinned':
-      return `kit: ${outcome.version} kept; current pinned at ${outcome.pinned}${repair}`;
+      return `${outcome.version} kept; current pinned at ${outcome.pinned}${repair}`;
     case 'older':
-      return `kit: ${outcome.version} kept; current ${outcome.current} is newer${repair}`;
+      return `${outcome.version} kept; current ${outcome.current} is newer${repair}`;
     case 'current':
-      return why === undefined ? undefined : `kit: ${outcome.version} current${repair}`;
+      return why === undefined ? undefined : `${outcome.version} current${repair}`;
     case 'refused':
-      return `kit: refused: ${outcome.why}`;
+      return `refused: ${outcome.why}`;
     case 'skipped':
     case 'busy':
       return undefined;
   }
+}
+
+/** The restore log's line for a session start's self-copy that changed, repaired or refused something. */
+export function kitSelfInstallLogLine(outcome: KitSelfInstallOutcome): string | undefined {
+  const text = kitInstallOutcomeText(outcome);
+  return text === undefined ? undefined : `kit: ${text}`;
 }

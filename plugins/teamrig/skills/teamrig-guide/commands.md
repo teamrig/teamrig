@@ -5875,7 +5875,9 @@ Moves which kept version the kit home names current; hosts run it once their hoo
 version is pinned, so a session start of a newer plugin leaves it current; `--latest` moves to the newest kept version
 and clears the pin. Then it writes the kit launcher of the version it moved to (`<kit home>/bin/teamrig.mjs`), so
 `teamrig` on your PATH runs that version; it fails, saying why, when that version's copy holds no launcher it can
-write. Without `--yes` it shows the move and writes nothing. Only you write it, in your terminal or by
+write. With `--yes` it adds `kit use:` lines to the restore log (`<kit home>/restore/restore.log`): the move and its
+pin, the launcher it wrote or could not write, or why it refused, so the log tells your move from a session start's
+`kit:` lines. Without `--yes` it shows the move and writes nothing. Only you write it, in your terminal or by
 typing `/teamrig`: it names the code behind every host's guards once their hooks point there, so an agent's tool call
 is refused. It waits up to 30 s while a session start copies a release, and is `REFUSED` past that: `another teamrig
 process holds the kit install lock (a session start copying a release); retry`.
@@ -5940,7 +5942,8 @@ session start does: the `teamrig` and `teamrig.cmd` launchers in that `bin` fold
 (on Windows the user `Path` value, elsewhere a block in `~/.profile` and the shells' start files), every entry kept;
 only terminals opened after it find `teamrig`. A session start of the teamrig plugin does the same on
 its own; this is that install for a host with no teamrig plugin, and `teamrig install` (or the install script
-`install-teamrig.ts` that `npx teamrig install` runs) does it as its kit step, so you rarely type it. Without `--yes` it shows the copy and the PATH steps and writes
+`install-teamrig.ts` that `npx teamrig install` runs) does it as its kit step, so you rarely type it. What it changed
+or refused, and the launcher it wrote, go to the restore log as `kit install:` lines. Without `--yes` it shows the copy and the PATH steps and writes
 nothing. It moves the
 code every host's guards run, so only the person writes it: `--yes` is refused where an agent runs it. Like `kit use`,
 it waits up to 30 s while a session start copies a release and is `REFUSED` past that.
@@ -5985,7 +5988,8 @@ that the repository's release workflow attested the release's integrity list (th
 under the tag's name, and copies it in as `kit install` does, the launcher too; the clone is removed after. The
 attestation is read from the repository host's public API and its signature verified by teamrig itself, so no
 command-line tool or sign-in is needed. It never moves current down (`teamrig kit use` does)
-and changes no hooks file, so the hook lines and the trust a host gave them stay. Without `--yes` it shows the release
+and changes no hooks file, so the hook lines and the trust a host gave them stay. What it installed or why it failed,
+and the launcher it wrote, go to the restore log as `kit update:` lines. Without `--yes` it shows the release
 and writes nothing. It moves the code every host's guards run, so only the person writes it: `--yes` is refused where
 an agent runs it.
 

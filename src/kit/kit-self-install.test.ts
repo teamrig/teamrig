@@ -7,7 +7,7 @@ import { writeKitRelease } from '../testing/kit-release.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { MemoryKitTree } from '../testing/memory-kit-tree.ts';
 import { CLIENT_MANIFEST } from '../exec/client-integrity.ts';
-import { installRunningKit, keptAsideNote, kitCopyLogLine, kitRepairNote, kitSelfInstallLogLine, kitSelfInstallNote, planRunningKit } from './kit-self-install.ts';
+import { installRunningKit, keptAsideNote, kitCopyLogLine, kitInstallOutcomeText, kitRepairNote, kitSelfInstallLogLine, kitSelfInstallNote, planRunningKit } from './kit-self-install.ts';
 import { kitCurrentPath, kitVersionFolder, readKitCurrent, useKitVersion, type KitSource } from './kit-versions.ts';
 
 const KIT = '/home/user/.teamrig';
@@ -116,6 +116,18 @@ describe('installRunningKit', () => {
         `kit: 0.508.0 kept; current 0.509.0 is newer${tail}`,
         undefined,
       ],
+    );
+  });
+
+  it("says each outcome without a session start's kit: prefix, for the name of the command that ran it (T7060)", () => {
+    assert.deepEqual(
+      [
+        kitInstallOutcomeText({ kind: 'installed', version: '0.509.0' }),
+        kitInstallOutcomeText({ kind: 'pinned', version: '0.509.0', pinned: '0.508.0' }),
+        kitInstallOutcomeText({ kind: 'refused', why: 'the copy is not whole' }),
+        kitInstallOutcomeText({ kind: 'busy' }),
+      ],
+      ['none -> 0.509.0: current', '0.509.0 kept; current pinned at 0.508.0', 'refused: the copy is not whole', undefined],
     );
   });
 
