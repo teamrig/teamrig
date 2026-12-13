@@ -12,6 +12,39 @@ export function mayAskYes(runtime: Asking): boolean {
   return runtime.interactive && runBy(runtime).kind === 'person';
 }
 
+/** How many times {@link askWord} asks before it gives up on a word it does not know. */
+export const WORD_TRIES = 3;
+
+/**
+ * Asks `question` for one of `words`, the first being the default an empty line takes; any case, spaces around it
+ * ignored. A word not among them is asked again, up to WORD_TRIES in all; the input's end, or a last unknown word,
+ * answers undefined, so the caller leaves the input for later and nothing is chosen for the person.
+ */
+export async function askWord<Word extends string>(
+  runtime: Pick<CliRuntime, 'out' | 'readLine'>,
+  question: string,
+  words: readonly [Word, ...Word[]],
+): Promise<Word | undefined> {
+  const [fallback] = words;
+  for (let tries = 0; tries < WORD_TRIES; tries++) {
+    runtime.out.stdout(`${question} (${words.join('/')}) [${fallback}]`);
+    const answer = await runtime.readLine();
+    if (answer === undefined) {
+      return undefined;
+    }
+    const typed = answer.trim().toLowerCase();
+    if (typed === '') {
+      return fallback;
+    }
+    const word = words.find((known) => known === typed);
+    if (word !== undefined) {
+      return word;
+    }
+    runtime.out.stdout(`"${typed}" is not one of ${words.join(', ')}`);
+  }
+  return undefined;
+}
+
 /**
  * Asks `question` and reads the person's answer: only `y` or `yes`, any case, spaces around it ignored, is a yes; an
  * empty line, any other word or the input's end is a no, so nothing changes without a typed yes.
