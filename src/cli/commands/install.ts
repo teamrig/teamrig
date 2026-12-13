@@ -8,7 +8,9 @@ import { noPositionals, type ParsedArgs } from '../args.ts';
 import { hostNameIfKnown } from '../host.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { askYes, mayAskYes } from '../terminal-yes.ts';
+import { indentedRun } from './install-indent.ts';
 import { autoModeStep } from './install-automode.ts';
+import { restoreStep } from './install-restore.ts';
 import { statusLineStep } from './install-status-line.ts';
 import { taskUiStep } from './install-task-ui.ts';
 import { installKitRelease, releaseSourceOf } from './kit.ts';
@@ -16,12 +18,13 @@ import { hostSetup } from './setup-hosts.ts';
 
 /**
  * `teamrig install [--tag <tag> --commit <sha>] [--host <id>] [--yes]`: sets teamrig up on this machine in one run, in
- * five steps: the prerequisites teamrig needs (Node.js, git, each AI CLI's version), the kit (the running release
+ * steps: the prerequisites teamrig needs (Node.js, git, each AI CLI's version), the kit (the running release
  * copied into the kit home, its launcher written and `teamrig` put on PATH, as `kit install` does), then each AI CLI
  * teamrig ships an adapter for, or only the one `--host` names, as `setup hosts` does, then the task UI for those AI
  * CLIs (install-task-ui.ts): docked where the AI CLI installs plugins, else the pinned standalone UI, then teamrig's
  * status line in each of them that draws one (install-status-line.ts), then teamrig's allow rules in each that keeps
- * permission rules (install-automode.ts). Without --yes it shows what each step would do
+ * permission rules (install-automode.ts), then the logon check and shortcut that restore the sessions after a
+ * crash or reboot, once for the machine (install-restore.ts). Without --yes it shows what each step would do
  * and writes nothing; in the person's own terminal it then asks one yes and goes on with it, so a person types one
  * command and answers once. A failed prerequisite is named and the rest still runs; a failed
  * kit step skips the steps after it, which run on the kit. Any failure exits 1; a run with nothing left to do
@@ -55,7 +58,8 @@ async function installSteps(args: ParsedArgs, runtime: CliRuntime, source: KitSo
   const taskUi = kit === EXIT.ok ? await taskUiStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'task UI');
   const statusLine = kit === EXIT.ok ? await statusLineStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'status line');
   const autoMode = kit === EXIT.ok ? await autoModeStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'auto mode');
-  return [prerequisites, kit, hosts, taskUi, statusLine, autoMode].every((code) => code === EXIT.ok) ? EXIT.ok : EXIT.failed;
+  const restore = kit === EXIT.ok ? await restoreStep(runtime, write) : skippedOnKit(runtime, 'restore');
+  return [prerequisites, kit, hosts, taskUi, statusLine, autoMode, restore].every((code) => code === EXIT.ok) ? EXIT.ok : EXIT.failed;
 }
 
 /** A step that runs on the kit, skipped as the kit's step failed. */
@@ -139,10 +143,4 @@ function chosenHosts(args: ParsedArgs, runtime: CliRuntime): readonly ShippedHos
     throw new RefusedError(`teamrig install: --host ${name} names no AI CLI teamrig ships an adapter for`);
   }
   return [named];
-}
-
-/** Runs `step` with its lines indented under its step's line. */
-function indentedRun(runtime: CliRuntime, step: (indented: CliRuntime) => Promise<ExitCode>): Promise<ExitCode> {
-  const { out } = runtime;
-  return step({ ...runtime, out: { stdout: (line) => out.stdout(`  ${line}`), stderr: (line) => out.stderr(line) } });
 }
