@@ -259,7 +259,8 @@ an allow hook would approve reading a secret. `teamrig doctor` and `check` flag 
 Kubernetes secret) that no file a session reads deny rules from holds (`deny-missing`), on each AI CLI where it keeps
 them (Codex CLI: every `.rules` file of each config layer's rules folder, a project's only where you trust it), and print what to add to your own file in that AI CLI's form;
 they also name a rules file the AI CLI could not read, as it skips that file's rules (Codex CLI drops them all);
-teamrig never writes permissions itself
+`teamrig install` adds the missing ones to your own file, naming each in its install record so `teamrig kit uninstall`
+takes out only those
 ([doctor](../../plugins/teamrig/skills/teamrig-guide/commands.md#teamrig-doctor)).
 
 Your own terminal keeps what you type too: PowerShell saves each line typed in its console to its history file, a
