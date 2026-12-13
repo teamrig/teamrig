@@ -12,6 +12,7 @@ import { indentedRun } from './install-indent.ts';
 import { autoModeStep } from './install-automode.ts';
 import { restoreStep } from './install-restore.ts';
 import { statusLineStep } from './install-status-line.ts';
+import { tabTitleStep } from './install-tab-title.ts';
 import { taskUiStep } from './install-task-ui.ts';
 import { installKitRelease, releaseSourceOf } from './kit.ts';
 import { hostSetup } from './setup-hosts.ts';
@@ -23,7 +24,8 @@ import { hostSetup } from './setup-hosts.ts';
  * teamrig ships an adapter for, or only the one `--host` names, as `setup hosts` does, then the task UI for those AI
  * CLIs (install-task-ui.ts): docked where the AI CLI installs plugins, else the pinned standalone UI, then teamrig's
  * status line in each of them that draws one (install-status-line.ts), then teamrig's allow rules in each that keeps
- * permission rules (install-automode.ts), then the logon check and shortcut that restore the sessions after a
+ * permission rules (install-automode.ts), then the switch in each that leaves the tab's title to teamrig
+ * (install-tab-title.ts), then the logon check and shortcut that restore the sessions after a
  * crash or reboot, once for the machine (install-restore.ts). Without --yes it shows what each step would do
  * and writes nothing; in the person's own terminal it then asks one yes and goes on with it, so a person types one
  * command and answers once. A failed prerequisite is named and the rest still runs; a failed
@@ -58,8 +60,9 @@ async function installSteps(args: ParsedArgs, runtime: CliRuntime, source: KitSo
   const taskUi = kit === EXIT.ok ? await taskUiStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'task UI');
   const statusLine = kit === EXIT.ok ? await statusLineStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'status line');
   const autoMode = kit === EXIT.ok ? await autoModeStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'auto mode');
+  const tabTitle = kit === EXIT.ok ? await tabTitleStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'tab title');
   const restore = kit === EXIT.ok ? await restoreStep(runtime, write) : skippedOnKit(runtime, 'restore');
-  return [prerequisites, kit, hosts, taskUi, statusLine, autoMode, restore].every((code) => code === EXIT.ok) ? EXIT.ok : EXIT.failed;
+  return [prerequisites, kit, hosts, taskUi, statusLine, autoMode, tabTitle, restore].every((code) => code === EXIT.ok) ? EXIT.ok : EXIT.failed;
 }
 
 /** A step that runs on the kit, skipped as the kit's step failed. */
