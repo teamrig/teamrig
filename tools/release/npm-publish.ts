@@ -2,10 +2,10 @@ import { isAbsolute, join, relative } from 'node:path';
 import type { Files } from '../../src/core/files.ts';
 import type { ProgramRequest, ProgramRunner } from '../../src/core/program-runner.ts';
 import { CLIENT_MANIFEST, clientFileHash, parseClientManifest } from '../../src/exec/client-integrity.ts';
-import { checkAttestation } from '../../src/kit/kit-attestation.ts';
 import { runFailure } from '../../src/kit/kit-release.ts';
 import { EXIT_CLEAN, EXIT_FINDINGS } from '../lib/exit.ts';
 import { isRecord, stringField } from '../lib/guards.ts';
+import { checkReleaseAttestation } from './gh-attestation.ts';
 
 /**
  * Publishes the npm package `teamrig`, whose one program is the install script, at the release stable installs read
@@ -229,7 +229,7 @@ async function checkNpm(ports: NpmPublishPorts, input: NpmPublishInput): Promise
 async function attestedScript(ports: NpmPublishPorts, input: NpmPublishInput, version: string): Promise<string> {
   const pluginRoot = join(input.stableRoot, 'plugins', 'teamrig');
   const commit = await runOrRefuse(ports, 'git rev-parse HEAD', { program: ports.git, args: ['-C', input.stableRoot, 'rev-parse', 'HEAD'] });
-  const check = await checkAttestation({ gh: ports.gh, run: ports.run, files: ports.files }, { tag: `v${version}`, commit, version }, pluginRoot, join(input.scratch, 'attest'));
+  const check = await checkReleaseAttestation({ gh: ports.gh, run: ports.run, files: ports.files }, { tag: `v${version}`, commit, version }, pluginRoot, join(input.scratch, 'attest'));
   if (check.kind === 'failed') throw new Refusal(check.why);
   ports.print(`npm-publish: v${version} (${commit}): its integrity list is attested by the release workflow (sha256 ${check.sha256})`);
   const manifest = parseClientManifest(await readOrRefuse(ports, join(pluginRoot, CLIENT_MANIFEST)));

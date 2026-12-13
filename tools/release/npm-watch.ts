@@ -3,10 +3,11 @@ import type { Files } from '../../src/core/files.ts';
 import type { HttpClient } from '../../src/core/http.ts';
 import type { ProgramRequest, ProgramRunner } from '../../src/core/program-runner.ts';
 import { CLIENT_MANIFEST, clientFileHash, parseClientManifest } from '../../src/exec/client-integrity.ts';
-import { checkAttestation, KIT_PROVENANCE_PREDICATE, KIT_RELEASE_REF, releaseSlugOf } from '../../src/kit/kit-attestation.ts';
+import { KIT_RELEASE_REF } from '../../src/kit/kit-attestation.ts';
 import { KIT_RELEASE_REPO, runFailure } from '../../src/kit/kit-release.ts';
 import { EXIT_CLEAN, EXIT_FINDINGS } from '../lib/exit.ts';
 import { isRecord, recordField, stringField } from '../lib/guards.ts';
+import { checkReleaseAttestation, PROVENANCE_PREDICATE, repositorySlug } from './gh-attestation.ts';
 import { INSTALL_SCRIPT, NPM_REGISTRY, PACKAGE_BIN, PACKAGE_NAME, PACKED_FILES, packedTarballOf, versionParts } from './npm-publish.ts';
 
 /**
@@ -177,7 +178,7 @@ export function provenanceBundleOf(text: string): string | undefined {
   }
   const listed: unknown = isRecord(value) ? value['attestations'] : undefined;
   if (!Array.isArray(listed)) return undefined;
-  const found = listed.find((entry: unknown) => isRecord(entry) && stringField(entry, 'predicateType') === KIT_PROVENANCE_PREDICATE);
+  const found = listed.find((entry: unknown) => isRecord(entry) && stringField(entry, 'predicateType') === PROVENANCE_PREDICATE);
   const bundle = isRecord(found) ? recordField(found, 'bundle') : undefined;
   return bundle === undefined ? undefined : JSON.stringify(bundle);
 }
@@ -198,7 +199,7 @@ function npmRequest(ports: NpmWatchPorts, args: readonly string[]): ProgramReque
 }
 
 function releaseSlug(): string {
-  const slug = releaseSlugOf(KIT_RELEASE_REPO);
+  const slug = repositorySlug(KIT_RELEASE_REPO);
   if (slug === undefined) throw new Finding(`the release repository ${KIT_RELEASE_REPO} is no repository gh can check an attestation in`);
   return slug;
 }
@@ -219,7 +220,7 @@ async function checkProvenance(ports: NpmWatchPorts, version: string, tarball: s
   if (answer.kind === 'failed') throw new Finding(`${PACKAGE_NAME}@${version}: the registry's attestations could not be read (${answer.reason})`);
   if (answer.status !== 200) throw new Finding(`${PACKAGE_NAME}@${version} has no provenance on the registry (${url} answered ${String(answer.status)})`);
   const bundle = provenanceBundleOf(answer.body);
-  if (bundle === undefined) throw new Finding(`${PACKAGE_NAME}@${version}'s attestations hold no ${KIT_PROVENANCE_PREDICATE} provenance`);
+  if (bundle === undefined) throw new Finding(`${PACKAGE_NAME}@${version}'s attestations hold no ${PROVENANCE_PREDICATE} provenance`);
   const bundlePath = join(folder, 'provenance.json');
   await ports.files.write(bundlePath, bundle);
   const slug = releaseSlug();
@@ -239,7 +240,7 @@ async function checkProvenance(ports: NpmWatchPorts, version: string, tarball: s
       KIT_RELEASE_REF,
       '--deny-self-hosted-runners',
       '--predicate-type',
-      KIT_PROVENANCE_PREDICATE,
+      PROVENANCE_PREDICATE,
       '--format',
       'json',
     ],
@@ -258,7 +259,7 @@ async function checkContent(ports: NpmWatchPorts, input: NpmWatchInput, version:
   const list = await runOrFind(ports, `git show ${tag}:${CLIENT_MANIFEST}`, { program: ports.git, args: ['-C', input.repoRoot, 'show', `${commit}:plugins/teamrig/${CLIENT_MANIFEST}`] });
   const pluginRoot = join(folder, 'release');
   await ports.files.write(join(pluginRoot, CLIENT_MANIFEST), list);
-  const attested = await checkAttestation({ gh: ports.gh, run: ports.run, files: ports.files }, { tag, commit, version }, pluginRoot, folder);
+  const attested = await checkReleaseAttestation({ gh: ports.gh, run: ports.run, files: ports.files }, { tag, commit, version }, pluginRoot, folder);
   if (attested.kind === 'failed') throw new Finding(attested.why);
   const listed = parseClientManifest(list)?.get(INSTALL_SCRIPT);
   if (listed === undefined) throw new Finding(`${tag}'s integrity list holds no ${INSTALL_SCRIPT}`);

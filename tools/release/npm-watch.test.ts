@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { beforeEach, describe, it } from 'node:test';
 import type { ProgramRequest, ProgramResult } from '../../src/core/program-runner.ts';
 import { CLIENT_MANIFEST, clientFileHash } from '../../src/exec/client-integrity.ts';
-import { attestedListName, KIT_PROVENANCE_PREDICATE, KIT_RELEASE_REF } from '../../src/kit/kit-attestation.ts';
+import { attestedListName, KIT_RELEASE_REF } from '../../src/kit/kit-attestation.ts';
+import { PROVENANCE_PREDICATE } from './gh-attestation.ts';
 import { FakeHttp } from '../../src/testing/fake-http.ts';
 import { MemoryFiles } from '../../src/testing/memory-files.ts';
 import { EXIT_CLEAN, EXIT_FINDINGS } from '../lib/exit.ts';
@@ -104,7 +105,7 @@ describe('npm watch', () => {
   /** Scripts every read one good release `version` answers with, its tag, list, tarball and both attestations. */
   async function release(version: string, script: string = SCRIPT): Promise<void> {
     rule('npm', ['pack', `teamrig@${version}`], exited(0, packOutput(version)));
-    http.answers('GET', attestationsUrl(version), 200, attestationsText([{ predicateType: KIT_PROVENANCE_PREDICATE, bundle: BUNDLE }]));
+    http.answers('GET', attestationsUrl(version), 200, attestationsText([{ predicateType: PROVENANCE_PREDICATE, bundle: BUNDLE }]));
     rule('gh', ['attestation', 'verify', tarballOf(version)], exited(0, verifyOutput([{ name: npmSubjectName(version), sha256: OTHER_HASH }])));
     rule('git', ['-C', REPO, 'rev-parse', '--verify', '--quiet', `refs/tags/v${version}^{commit}`], exited(0, `${COMMIT}\n`));
     rule('git', ['-C', REPO, 'show', `${COMMIT}:plugins/teamrig/${CLIENT_MANIFEST}`], exited(0, listText(SCRIPT)));
@@ -168,7 +169,7 @@ describe('npm watch', () => {
       KIT_RELEASE_REF,
       '--deny-self-hosted-runners',
       '--predicate-type',
-      KIT_PROVENANCE_PREDICATE,
+      PROVENANCE_PREDICATE,
       '--format',
       'json',
     ]);
@@ -231,7 +232,7 @@ describe('npm watch', () => {
 
     const result = await watchNpm(ports(), input);
 
-    assert.deepEqual(result.findings, [`teamrig@${VERSION}'s attestations hold no ${KIT_PROVENANCE_PREDICATE} provenance`]);
+    assert.deepEqual(result.findings, [`teamrig@${VERSION}'s attestations hold no ${PROVENANCE_PREDICATE} provenance`]);
   });
 
   it('finds provenance gh does not verify as signed by the publish workflow on main', async () => {
@@ -400,8 +401,8 @@ describe('npm watch: what it reads', () => {
   });
 
   it("takes the SLSA bundle from npm's attestations answer, and nothing from any other text", () => {
-    assert.equal(provenanceBundleOf(attestationsText([{ predicateType: KIT_PROVENANCE_PREDICATE, bundle: BUNDLE }])), JSON.stringify(BUNDLE));
-    assert.equal(provenanceBundleOf(attestationsText([{ predicateType: KIT_PROVENANCE_PREDICATE }])), undefined);
+    assert.equal(provenanceBundleOf(attestationsText([{ predicateType: PROVENANCE_PREDICATE, bundle: BUNDLE }])), JSON.stringify(BUNDLE));
+    assert.equal(provenanceBundleOf(attestationsText([{ predicateType: PROVENANCE_PREDICATE }])), undefined);
     assert.equal(provenanceBundleOf('{"attestations":"none"}'), undefined);
     assert.equal(provenanceBundleOf('not json'), undefined);
   });
