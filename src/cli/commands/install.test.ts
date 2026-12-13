@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import type { ShippedHosts } from '../../composition/host-ports.ts';
 import { VERSION_FIELD } from '../../core/jsonl.ts';
@@ -8,6 +8,7 @@ import { KIT_CURRENT_FORMAT, kitCurrentPath, kitCurrentRecordPath } from '../../
 import type { RequirementProblem } from '../../requirements/requirements.ts';
 import { CliHarness, TEAM, type RunOptions } from '../../testing/cli-harness.ts';
 import { FakeHooks } from '../../testing/fake-hooks.ts';
+import { writeKitRelease } from '../../testing/kit-release.ts';
 import { SHIPPED_HOST } from '../../testing/host.ts';
 import { MemoryPathProbe } from '../../testing/memory-files.ts';
 import { EXIT } from '../runtime.ts';
@@ -46,6 +47,8 @@ interface InstallRun {
   readonly agent?: boolean;
   readonly stdin?: string;
   readonly problems?: readonly RequirementProblem[];
+  /** The script of the running teamrig, whose folder a release install copies. */
+  readonly self?: string;
 }
 
 function run(kit: CliHarness, argv: readonly string[], given: InstallRun = {}): ReturnType<CliHarness['run']> {
@@ -59,6 +62,7 @@ function run(kit: CliHarness, argv: readonly string[], given: InstallRun = {}): 
     interactive: given.interactive ?? true,
     requirements: { problems: async () => problems },
     ...(given.stdin === undefined ? {} : { stdin: given.stdin }),
+    ...(given.self === undefined ? {} : { self: { node: '/usr/bin/node', script: given.self, execArgv: [] } }),
   };
   return kit.run(['install', ...argv], options);
 }
@@ -108,6 +112,32 @@ describe('teamrig install', () => {
     assert.equal(result.stdout[0], 'STEP prerequisites');
     assert.match(result.stdout[1] ?? '', /^ {2}FAILED .*git/);
     assert.deepEqual(hooks.commands, [ADD, INSTALL]);
+  });
+
+  describe('with the release --tag and --commit name', () => {
+    const CLONE = join('/', 'srv', 'install', 'teamrig', 'plugins', 'teamrig');
+    const RELEASE = ['--tag', `v${KIT_VERSION}`, '--commit', 'c'.repeat(40)];
+
+    it("previews the kit step as kit install does, its lines under the step, and writes nothing", async () => {
+      const kit = await machine(false);
+      await writeKitRelease(kit.files, CLONE, KIT_VERSION);
+      const result = await run(kit, RELEASE, { interactive: false, self: join(CLONE, 'dist', 'cli', 'main.js') });
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      assert.equal(result.stdout[2], 'STEP kit');
+      assert.match(result.stdout[3] ?? '', new RegExp(`^ {2}PREVIEW nothing written .*github-release v${KIT_VERSION}`, 'u'));
+      assert.equal(kit.files.get(kitCurrentPath(KIT_HOME)), undefined);
+    });
+
+    it('fails the kit step on a refused release, naming why, and skips the AI CLIs', async () => {
+      const kit = await machine(false);
+      const hooks = new FakeHooks();
+      const source = join('/', 'srv', 'src', 'teamrig', 'plugins', 'teamrig', 'dist', 'cli', 'main.js');
+      const result = await run(kit, [...RELEASE, '--yes'], { hooks, self: source });
+      assert.equal(result.code, EXIT.failed);
+      assert.match(result.stdout[3] ?? '', /^ {2}FAILED teamrig install: .* holds no integrity list/u);
+      assert.deepEqual(result.stdout.slice(4), ['STEP hosts', '  SKIPPED every AI CLI: their hooks run the kit, whose step failed']);
+      assert.deepEqual([hooks.ran, kit.files.get(kitCurrentPath(KIT_HOME))], [[], undefined]);
+    });
   });
 
   it('refuses a --host that names no AI CLI teamrig ships', async () => {
