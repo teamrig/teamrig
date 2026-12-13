@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { TempRepo } from '../lib/temp-repo.ts';
@@ -70,6 +70,18 @@ describe('holdHead', () => {
     repo.write('c.txt', 'c\n');
     repo.git('add', '-A');
     repo.git('commit', '-q', '-m', 'c');
+    held.restore();
+    assert.equal(repo.git('rev-parse', 'HEAD').trim(), head);
+    assert.equal(repo.git('status', '--porcelain'), '');
+  });
+
+  it('handles a clean tree whose tracked file timestamp differs from the index stat cache', () => {
+    const head = repo.git('rev-parse', 'HEAD').trim();
+    const stale = new Date(Date.now() - 60_000);
+    utimesSync(join(repo.dir, 'a.txt'), stale, stale);
+    const held = holdHead(deps);
+    assert.equal(held.head, head);
+    assert.deepEqual(logs, []);
     held.restore();
     assert.equal(repo.git('rev-parse', 'HEAD').trim(), head);
     assert.equal(repo.git('status', '--porcelain'), '');
