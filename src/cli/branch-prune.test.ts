@@ -198,6 +198,21 @@ describe('runCli: branch prune on origin (T6932)', () => {
     assert.ok(!git.steps.some((step) => step.startsWith('push')), git.steps.join('\n'));
   });
 
+  it('keeps every branch on origin, saying why, outside a team, for an origin naming no owner/name, and with the connector off here', async () => {
+    const cases: readonly { harness: CliHarness; origin: string; env: Record<string, string>; why: string }[] = [
+      { harness: new CliHarness(null, null), origin: ORIGIN, env: {}, why: 'outside a team no code host is read' },
+      { harness: new CliHarness(HOSTED), origin: 'web', env: {}, why: 'origin web is no repository the team config lists for a code host' },
+      { harness: new CliHarness(HOSTED), origin: ORIGIN, env: { TEAMRIG_CONNECTOR_GITHUB: ' Off ' }, why: 'TEAMRIG_CONNECTOR_GITHUB=off turns the github connector off on this machine' },
+    ];
+    for (const { harness, origin, env, why } of cases) {
+      const { ports, gh } = hosted({ origin });
+      const result = await harness.run(['branch', 'prune', '--base', 'origin/main'], { worktrees: ports, gh, env });
+      assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+      assert.ok(result.stdout.includes(`origin: no pull request was read (${why}), so every branch there is kept`), result.stdout.join('\n'));
+      assert.equal(gh.ran.length, 0, why);
+    }
+  });
+
   it('prunes the local branches alone, saying why, when origin cannot be fetched', async () => {
     const { git, ports, gh } = hosted({ fetching: { ok: false, reason: 'could not resolve host' } });
     const result = await new CliHarness(HOSTED).run(['branch', 'prune', '--yes'], { worktrees: ports, gh });

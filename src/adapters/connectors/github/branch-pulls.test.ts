@@ -38,6 +38,11 @@ describe('readBranchPulls (codehost.branch-pulls, T6932)', () => {
     assert.equal((await readBranchPulls(gh, TOKEN, 'acme/web', ['t1'])).kind, 'failed');
     assert.deepEqual(await readBranchPulls(new FakeGh(), TOKEN, 'acme', ['t1']), { kind: 'failed', reason: 'acme is not owner/name: check github.repos' });
   });
+
+  it('fails as one line when gh answers with no repository', async () => {
+    const gh = new FakeGh().failsPulls('acme/web', { end: { kind: 'exited', code: 0 }, stdout: '{"data":{"repository":null}}', stderr: '' });
+    assert.deepEqual(await readBranchPulls(gh, TOKEN, 'acme/web', ['t1']), { kind: 'failed', reason: 'gh printed no answer of the pull requests the branches of acme/web head' });
+  });
 });
 
 describe('branchPullsIn', () => {
@@ -51,6 +56,20 @@ describe('branchPullsIn', () => {
     assert.equal(branchPullsIn('not json', ['t1']), undefined);
     assert.equal(branchPullsIn(JSON.stringify({ data: { repository: {} } }), ['t1']), undefined);
     assert.equal(branchPullsIn(answer({ totalCount: 1, nodes: [{ state: 'DRAFT', isCrossRepository: false }] }), ['t1']), undefined);
+  });
+
+  it('reads no answer from an answer with no data, a connection that is no record, or nodes or a count of the wrong type', () => {
+    assert.equal(branchPullsIn('[]', ['t1']), undefined);
+    assert.equal(branchPullsIn(JSON.stringify({ data: null }), ['t1']), undefined);
+    assert.equal(branchPullsIn(answer('open'), ['t1']), undefined);
+    assert.equal(branchPullsIn(answer({ totalCount: 1, nodes: 'none' }), ['t1']), undefined);
+    assert.equal(branchPullsIn(answer({ totalCount: '1', nodes: [] }), ['t1']), undefined);
+    assert.equal(branchPullsIn(answer({ totalCount: 1, nodes: ['MERGED'] }), ['t1']), undefined);
+  });
+
+  it('reads a branch heading no pull request, and one heading only a closed one', () => {
+    const two = JSON.stringify({ data: { repository: { [HEAD_VARIABLES[0] ?? '']: { totalCount: 0, nodes: [] }, [HEAD_VARIABLES[1] ?? '']: { totalCount: 1, nodes: [{ state: 'CLOSED' }] } } } });
+    assert.deepEqual(Object.fromEntries(branchPullsIn(two, ['t1', 't2']) ?? []), { t1: [], t2: ['closed'] });
   });
 });
 
