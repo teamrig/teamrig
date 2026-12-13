@@ -50,8 +50,9 @@ export function recordPathsFor(scope: CheckScope, root: string, gitCommonDir: st
 /**
  * The scope the pre-push hook proves a push with. For a remote repos.json lists with the `ci` gate and no update to its
  * main, it is short when the repo says `"mergeChecks": "changed"`, else light: GitHub's required checks run the rest
- * before anything lands. Every other push is full: a repo with the local gate, which has no CI behind it, a push to
- * main, a remote repos.json does not list, one not on GitHub, and a hook given no remote URL.
+ * before anything lands. A contributor's fork counts as the repo it forks (`profileOfRemote`), since its pull request
+ * runs those same required checks (T6977). Every other push is full: a repo with the local gate, which has no CI behind
+ * it, a push to main, a remote repos.json does not list, one not on GitHub, and a hook given no remote URL.
  */
 export function pushScope(profiles: ReadonlyMap<string, RepoProfile>, remoteUrl: string | undefined, remoteRefs: readonly string[]): CheckScope {
   const profile = remoteUrl === undefined ? undefined : profileOfRemote(profiles, remoteUrl);
@@ -60,11 +61,26 @@ export function pushScope(profiles: ReadonlyMap<string, RepoProfile>, remoteUrl:
   return profile.mergeChecks === 'changed' ? 'short' : 'light';
 }
 
-/** The profile of the repo a remote URL names; undefined when it is not a GitHub remote or repos.json does not list it. */
+/**
+ * The profile of the repo a remote URL names: the one repos.json lists under that slug or an alias, else the one whose
+ * repo name it shares, which is how a fork names itself (`<contributor>/teamrig`), as listing every fork would not
+ * scale. Undefined when it is not a GitHub remote, or no listed repo, or more than one, carries that name.
+ */
 function profileOfRemote(profiles: ReadonlyMap<string, RepoProfile>, remoteUrl: string): RepoProfile | undefined {
+  let slug: string;
   try {
-    return profiles.get(slugOf(remoteUrl).toLowerCase());
+    slug = slugOf(remoteUrl).toLowerCase();
   } catch {
     return undefined;
   }
+  const listed = profiles.get(slug);
+  if (listed !== undefined) return listed;
+  const name = repoNameOf(slug);
+  const forked = new Set([...profiles].filter(([key]) => repoNameOf(key) === name).map(([, profile]) => profile));
+  return forked.size === 1 ? [...forked][0] : undefined;
+}
+
+/** The repo part of an `<owner>/<repo>` slug, lower-cased as profile keys are. */
+function repoNameOf(slug: string): string {
+  return slug.slice(slug.indexOf('/') + 1).toLowerCase();
 }
