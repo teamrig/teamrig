@@ -16,7 +16,7 @@ import { FakeUserPath, quietRestore } from '../../testing/fake-restore.ts';
 import { holdFileLock } from '../../testing/held-file-lock.ts';
 import { seedKitHome } from '../../testing/kit-home.ts';
 import { MemoryKitTree } from '../../testing/memory-kit-tree.ts';
-import { installRecordPath, withDenyLines, writeInstallRecord } from '../install-record.ts';
+import { EMPTY_INSTALL_RECORD, installRecordPath, withDenyLines, writeInstallRecord } from '../install-record.ts';
 import { EXIT } from '../runtime.ts';
 
 const PLUGIN_HOOKS_TEXT = readFileSync(new URL('../../../plugins/teamrig/hooks/hooks.json', import.meta.url), 'utf8');
@@ -242,7 +242,7 @@ describe('teamrig kit uninstall', () => {
       const added = edit.add(PERSONS_RULES, lines);
       assert.ok(added.ok);
       await kit.files.write(file, added.value);
-      const deny = withDenyLines({ deny: new Map(), rest }, file, recorded);
+      const deny = withDenyLines({ ...EMPTY_INSTALL_RECORD, rest }, file, recorded);
       await writeInstallRecord(kit.files, installRecordPath(KIT_HOME), deny);
       return file;
     }
@@ -278,10 +278,10 @@ describe('teamrig kit uninstall', () => {
 
     it('keeps the keys of the record it does not read, the deny lines dropped', async () => {
       const { lines } = denyPorts();
-      await recordedInstall(lines.slice(0, 1), { hooks: { kept: true } });
+      await recordedInstall(lines.slice(0, 1), { sandbox: { kept: true } });
       const result = await kit.run(['kit', 'uninstall', '--yes'], options());
       assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
-      assert.deepEqual(JSON.parse(kit.files.get(installRecordPath(KIT_HOME)) ?? 'null'), { hooks: { kept: true } });
+      assert.deepEqual(JSON.parse(kit.files.get(installRecordPath(KIT_HOME)) ?? 'null'), { sandbox: { kept: true } });
     });
 
     it('says a file holding none of the recorded lines stays, and drops it from the record', async () => {
