@@ -1,5 +1,3 @@
-import type { Cut as BudgetCut } from '../budget/cut.ts';
-import type { Lift } from '../budget/lift.ts';
 import type { CallCategory, CallKind, CallRow } from '../register/calls.ts';
 import type { Task } from '../register/fold.ts';
 import type { TaskStatus } from '../register/model.ts';
@@ -84,6 +82,32 @@ export interface DecisionsBody {
   readonly cuts: readonly Cut[];
 }
 
+/**
+ * The fields of a budget cut record that `decisions` reads, times in epoch ms. Declared here rather than imported, so
+ * the interface reaches none of the budget's log code and its Node built-ins; the budget's own `Cut` has them all.
+ */
+export interface BudgetCut {
+  readonly session: string;
+  readonly endsAt: number;
+  /** A stop: held whatever its use, not only past its part. */
+  readonly stop: boolean;
+  readonly reason: string;
+  readonly by: string;
+  readonly at: number;
+}
+
+/** The fields of a budget lift record that `decisions` reads, as `BudgetCut` is: the budget's own `Lift` has them all. */
+export interface BudgetLift {
+  readonly session: string;
+  readonly group: boolean;
+  readonly partPct: number;
+  readonly stopPct: number;
+  readonly endsAt: number;
+  readonly reason: string;
+  readonly by: string;
+  readonly at: number;
+}
+
 export interface DecisionsInput {
   /** The window, epoch milliseconds. */
   readonly since: number;
@@ -94,7 +118,7 @@ export interface DecisionsInput {
   readonly tasks: ReadonlyMap<string, Task>;
   /** The budget's cut and lift logs, whole: those given in the window are served. */
   readonly budgetCuts: readonly BudgetCut[];
-  readonly lifts: readonly Lift[];
+  readonly lifts: readonly BudgetLift[];
   /** The trackers whose imports wrote tasks: such a task's title is its author's, served as outside text. */
   readonly connectors: readonly ConnectorName[];
   readonly shapes: SecretShapes;
@@ -132,11 +156,11 @@ interface HoldRecord {
   readonly at: number;
   readonly by: string;
   readonly endsAt: number;
-  readonly lift: Lift | null;
+  readonly lift: BudgetLift | null;
   readonly reason: string;
 }
 
-function holdOf(given: BudgetCut | Lift, kind: HoldKind, lift: Lift | null): HoldRecord {
+function holdOf(given: BudgetCut | BudgetLift, kind: HoldKind, lift: BudgetLift | null): HoldRecord {
   return { session: given.session, group: lift?.group ?? false, kind, at: given.at, by: given.by, endsAt: given.endsAt, lift, reason: given.reason };
 }
 
