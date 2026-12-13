@@ -7568,7 +7568,7 @@ WROTE /home/me/<host home>/skills/teamrig: inserted 15, unchanged 0, changed 0, 
 
 ### teamrig install
 
-Sets teamrig up on this machine in one run, in eight steps, each under its own `STEP` line: the prerequisites
+Sets teamrig up on this machine in one run, in nine steps, each under its own `STEP` line: the prerequisites
 (Node.js, git, each AI CLI's version), each problem a `FAILED` line naming its fix while the other steps still run;
 the kit, as `teamrig kit install` does (the release `--tag` and `--commit` name copied into the kit home, its launcher
 written and `teamrig` put on your PATH), or `UNCHANGED` when the kit home already runs this version; then every AI CLI
@@ -7589,7 +7589,16 @@ its user settings (an `env` switch such as `CLAUDE_CODE_DISABLE_TERMINAL_TITLE`,
 state; it turns off that AI CLI's own title in every tab, teamrig's or not. `STEP restore`: on Windows, the logon
 check and the Start-menu shortcut that bring the sessions back after a crash or reboot, as `teamrig restore install`
 does; elsewhere it says `n/a` and names `teamrig restore run`. An AI CLI a step does not apply to says `n/a` with why;
-a changed settings file is kept in the backups folder first. A kit step that fails skips every step after it, which
+a changed settings file is kept in the backups folder first.
+
+Last, `STEP inputs` asks what only a person chooses or holds, after the yes: kit auto-update (`on` by default, then
+the `stable` or `preview` channel), as `teamrig kit auto-update` sets it; in a team's project, a GitHub key for each
+owner of the team's `github.repos` with none saved, by `teamrig key add`'s route (your system key store's own hidden
+prompt, so the key never passes teamrig); and the owner key, where the team has none on record and your system's
+owner proof adapter can make one, as `teamrig owner enrol --yes` does. Outside a team one `NOTE` names the key and
+owner commands for later. An input chosen before is `UNCHANGED` and never asked again; one you skip or leave
+unanswered is a `PENDING` line naming the command that does it. With `--yes` nobody is asked: kit auto-update is
+turned on (`stable`) and the keys are `PENDING`. A kit step that fails skips every step after it, which
 run on the kit. Any failure exits 1; a run with nothing left to do prints only `UNCHANGED` and `n/a` lines. Without `--yes` it shows each step and writes nothing; in your own terminal it then asks one yes
 (`Install teamrig <version> as shown?`) and goes on with it, so you type one command and answer once. It installs the
 code every host's guards run and writes their hooks, so only the person writes it: `--yes` is refused where an agent
@@ -7637,6 +7646,9 @@ STEP tab title
   n/a <name>: it writes no tab title of its own, so teamrig's always shows
 STEP restore
   n/a this machine: teamrig can set up the logon check on Windows only so far, not on linux; after a crash or reboot, run teamrig restore run
+STEP inputs
+  ASK kit auto-update: whether a session start installs each new verified release itself, on (the stable channel) by default
+  NOTE no team here: a team's GitHub keys and owner key are asked by teamrig key add <owner> and teamrig owner enrol in its project
 Install teamrig 0.510.0 as shown? [y/N]
 ```
 
