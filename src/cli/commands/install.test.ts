@@ -16,13 +16,15 @@ import type { UiPin } from '../../ui/released.ts';
 import { writeKitRelease } from '../../testing/kit-release.ts';
 import { isUnsupported } from '../../ports/host/index.ts';
 import { launcherPath } from '../../statusline/launcher.ts';
-import { SHIPPED_HOST, testPaths } from '../../testing/host.ts';
+import { SHIPPED_HOST, testHooks, testPaths } from '../../testing/host.ts';
 import { MemoryPathProbe } from '../../testing/memory-files.ts';
 import { shippedPermissions } from '../../testing/shipped-permissions.ts';
 import { ALLOW_COMMANDS, allowRulesOf } from '../../permissions/allow-sync.ts';
 import { formatConfig } from '../../config/load.ts';
+import { isRecord } from '../../core/guards.ts';
 import type { RestorePorts } from '../../restore/ports.ts';
 import { FakeLogonEntry, quietRestore } from '../../testing/fake-restore.ts';
+import type { TitleSwitch } from '../../ports/host/index.ts';
 import { EXIT } from '../runtime.ts';
 
 const ADD = '/bin/claude plugin marketplace add teamrig/teamrig';
@@ -80,6 +82,17 @@ const INSTALLED_AUTO = [
   NO_TEAM_NOTE,
 ];
 const SKIPPED_AUTO = ['STEP auto mode', '  SKIPPED the auto mode: it runs on the kit, whose step failed'];
+const TITLE_VARIABLE = 'CLAUDE_CODE_DISABLE_TERMINAL_TITLE';
+/** The second old settings file one run keeps: named by the harness's clock, as the first took the plain name. */
+const SECOND_BACKUP = join(KIT_HOME, 'backups', 'claude-settings.203001081000.json');
+const TITLE_CHANGE = `    CHANGE ${SETTINGS} env.${TITLE_VARIABLE}: (none) -> 1`;
+const PREVIEW_TITLE = ['STEP tab title', "  PREVIEW nothing written (add --yes to write) Claude Code: its own tab title gives way to teamrig's", TITLE_CHANGE];
+const INSTALLED_TITLE = [
+  'STEP tab title',
+  `  INSTALLED Claude Code: teamrig's tab title stays, env.${TITLE_VARIABLE} is on in ${SETTINGS}; the old settings file is at ${SECOND_BACKUP}; a new session shows it`,
+  TITLE_CHANGE,
+];
+const SKIPPED_TITLE =['STEP tab title', '  SKIPPED the tab title: it runs on the kit, whose step failed'];
 const NA_RESTORE = ['STEP restore', '  n/a this machine: teamrig can set up the logon check on Windows only so far, not on linux; after a crash or reboot, run teamrig restore run'];
 const SKIPPED_RESTORE = ['STEP restore', '  SKIPPED the restore: it runs on the kit, whose step failed'];
 
@@ -183,7 +196,7 @@ describe('teamrig install', () => {
     const hooks = new FakeHooks();
     const result = await run(kit, [], { hooks, interactive: false });
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
-    assert.deepEqual(result.stdout, [...READY, ...PREVIEW_HOST, ...PREVIEW_UI, ...PREVIEW_STATUS, ...PREVIEW_AUTO, ...NA_RESTORE, 'NOTE nothing written: run teamrig install --yes in your own terminal to install']);
+    assert.deepEqual(result.stdout, [...READY, ...PREVIEW_HOST, ...PREVIEW_UI, ...PREVIEW_STATUS, ...PREVIEW_AUTO, ...PREVIEW_TITLE, ...NA_RESTORE, 'NOTE nothing written: run teamrig install --yes in your own terminal to install']);
     assert.deepEqual(hooks.ran, []);
   });
 
@@ -199,6 +212,7 @@ describe('teamrig install', () => {
       ...INSTALLED_UI,
       ...INSTALLED_STATUS,
       ...INSTALLED_AUTO,
+      ...INSTALLED_TITLE,
       ...NA_RESTORE,
     ]);
     assert.deepEqual(hooks.commands, EVERY_COMMAND);
@@ -217,6 +231,7 @@ describe('teamrig install', () => {
       ...SKIPPED_UI,
       ...SKIPPED_STATUS,
       ...SKIPPED_AUTO,
+      ...SKIPPED_TITLE,
       ...SKIPPED_RESTORE,
     ]);
     assert.deepEqual(hooks.ran, []);
@@ -253,7 +268,7 @@ describe('teamrig install', () => {
       const result = await run(kit, [...RELEASE, '--yes'], { hooks, self: source });
       assert.equal(result.code, EXIT.failed);
       assert.match(result.stdout[3] ?? '', /^ {2}FAILED teamrig install: .* holds no integrity list/u);
-      assert.deepEqual(result.stdout.slice(4), ['STEP hosts', '  SKIPPED every AI CLI: their hooks run the kit, whose step failed', ...SKIPPED_UI, ...SKIPPED_STATUS, ...SKIPPED_AUTO, ...SKIPPED_RESTORE]);
+      assert.deepEqual(result.stdout.slice(4), ['STEP hosts', '  SKIPPED every AI CLI: their hooks run the kit, whose step failed', ...SKIPPED_UI, ...SKIPPED_STATUS, ...SKIPPED_AUTO, ...SKIPPED_TITLE, ...SKIPPED_RESTORE]);
       assert.deepEqual([hooks.ran, kit.files.get(kitCurrentPath(KIT_HOME))], [[], undefined]);
     });
   });
@@ -515,6 +530,53 @@ describe('teamrig install', () => {
       await kit.files.remove('/bin/claude');
       const none = await run(kit, ['--yes']);
       assert.deepEqual(stepLines(none.stdout, 'auto mode'), ['STEP auto mode', '  SKIPPED auto mode: no AI CLI was found on this machine']);
+    });
+  });
+
+  describe('the tab title step', () => {
+    /** Claude Code with its hook port giving `titleSwitch` in place of its own. */
+    function titledBy(titleSwitch: TitleSwitch | undefined): ShippedHosts {
+      return { 'claude-code': { name: 'Claude Code', sessionVariables: NO_VARIABLES, repoGlobs: [], ports: (given) => ({ ...SHIPPED_HOST(given), hooks: { ...testHooks(given.platform), titleSwitch } }) } };
+    }
+
+    it('leaves the switch as it is on a rerun', async () => {
+      const kit = await machine();
+      assert.equal((await run(kit, ['--yes'])).code, EXIT.ok);
+      const again = await run(kit, ['--yes']);
+      assert.deepEqual(stepLines(again.stdout, 'tab title'), ['STEP tab title', `  UNCHANGED Claude Code: env.${TITLE_VARIABLE} is already on in ${SETTINGS}`]);
+    });
+
+    it('turns an off switch on and keeps the rest of the environment', async () => {
+      const kit = await machine();
+      await kit.files.write(SETTINGS, JSON.stringify({ env: { KEEP: 'x', [TITLE_VARIABLE]: '0' } }));
+      const result = await run(kit, ['--yes'], { shippedHosts: titledBy({ variable: TITLE_VARIABLE, value: '1', on: (env) => env[TITLE_VARIABLE] === '1', settingsEnv: 'env' }) });
+      assert.equal(stepLines(result.stdout, 'tab title')[2], `    CHANGE ${SETTINGS} env.${TITLE_VARIABLE}: "0" -> 1`);
+      const written: unknown = JSON.parse(kit.files.get(SETTINGS) ?? '{}');
+      assert.deepEqual(isRecord(written) ? written['env'] : undefined, { KEEP: 'x', [TITLE_VARIABLE]: '1' });
+    });
+
+    it('fails that AI CLI, writing nothing, where its environment setting is not an object', async () => {
+      const kit = await machine();
+      await kit.files.write(SETTINGS, JSON.stringify({ env: 'x' }));
+      const result = await run(kit, [], { interactive: false });
+      assert.equal(result.code, EXIT.failed);
+      assert.deepEqual(stepLines(result.stdout, 'tab title'), ['STEP tab title', `  FAILED Claude Code: ${SETTINGS} env is not a JSON object; nothing written`]);
+    });
+
+    it('says n/a for an AI CLI that writes no title, and names the variable where no settings hold it', async () => {
+      const none = await run(await machine(), [], { interactive: false, shippedHosts: titledBy(undefined) });
+      assert.deepEqual(stepLines(none.stdout, 'tab title'), ['STEP tab title', "  n/a Claude Code: it writes no tab title of its own, so teamrig's always shows"]);
+      const bare = await run(await machine(), [], { interactive: false, shippedHosts: titledBy({ variable: 'NO_TITLE', value: 'on', on: () => false }) });
+      assert.deepEqual(stepLines(bare.stdout, 'tab title'), ['STEP tab title', "  n/a Claude Code: it keeps no settings that set a session's environment; set NO_TITLE=on where it starts"]);
+    });
+
+    it('says n/a for an AI CLI with no hooks, and skips where no AI CLI is on the machine', async () => {
+      const kit = await machine();
+      const bare = stepLines((await run(kit, [], { interactive: false, shippedHosts: STANDALONE })).stdout, 'tab title');
+      assert.match(bare[1] ?? '', /^ {2}n\/a Some CLI: /u);
+      await kit.files.remove('/bin/claude');
+      const result = await run(kit, [], { interactive: false });
+      assert.deepEqual(stepLines(result.stdout, 'tab title'), ['STEP tab title', '  SKIPPED the tab title: no AI CLI was found on this machine']);
     });
   });
 
