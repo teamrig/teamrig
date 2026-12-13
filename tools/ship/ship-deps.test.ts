@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, it } from 'node:test';
+import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { TempRepo } from '../lib/temp-repo.ts';
 import { profileFor, readProfiles } from './repos.ts';
 import { shipCommits } from './ship-commits.ts';
@@ -12,18 +12,25 @@ const ORIGIN = 'https://github.com/teamrig/teamrig.git';
 /** Runs only the deps that stay inside a temp repo; sync, mainMove, proveTree, push and merge reach origin or run the checks. */
 describe('realShipDeps', () => {
   let repo: TempRepo;
+  let template: TempRepo;
   let base: string;
 
+  before(() => {
+    const made = new TempRepo('ship-deps-template').init();
+    made.write('a.txt', 'a\n');
+    made.git('add', '-A');
+    made.git('commit', '-q', '-m', 'a');
+    base = made.head();
+    made.git('update-ref', 'refs/remotes/origin/main', base);
+    made.git('remote', 'add', 'origin', ORIGIN);
+    template = made;
+  });
+
   beforeEach(() => {
-    repo = new TempRepo('ship-deps').init();
-    repo.write('a.txt', 'a\n');
-    repo.git('add', '-A');
-    repo.git('commit', '-q', '-m', 'a');
-    base = repo.git('rev-parse', 'HEAD').trim();
-    repo.git('update-ref', 'refs/remotes/origin/main', base);
-    repo.git('remote', 'add', 'origin', ORIGIN);
+    repo = new TempRepo('ship-deps').copyFrom(template);
   });
   afterEach(() => repo.remove());
+  after(() => template.remove());
 
   it("takes the repo's profile by its origin: its merge checks", () => {
     assert.equal(realShipDeps(repo.dir, null).mergeChecks, profileFor(readProfiles(), 'teamrig/teamrig').mergeChecks);
@@ -56,6 +63,21 @@ describe('realShipDeps', () => {
     assert.deepEqual(realShipDeps(repo.dir, null).buildSteps(), [['a.ts'], ['b.ts', '--x']]);
   });
 
+  /** Creates a local bare origin beside `repo` sharing its object store and points `origin` at it without spawning git config/push. */
+  const attachBareOrigin = (target: TempRepo): { readonly origin: string; readonly publishMain: (sha?: string) => void } => {
+    const origin = join(target.outside, 'origin.git');
+    target.git('init', '-q', '--template=', '--bare', origin);
+    mkdirSync(join(origin, 'objects', 'info'), { recursive: true });
+    writeFileSync(join(origin, 'objects', 'info', 'alternates'), '../../../repo/.git/objects\n');
+    appendFileSync(join(target.dir, '.git', 'config'), '\n[core]\n\thooksPath = ../outside/no-hooks\n[commit]\n\tgpgsign = false\n');
+    target.git('remote', 'set-url', 'origin', origin);
+    const publishMain = (sha: string = target.head()): void => {
+      mkdirSync(join(origin, 'refs', 'heads'), { recursive: true });
+      writeFileSync(join(origin, 'refs', 'heads', 'main'), `${sha}\n`);
+    };
+    return { origin, publishMain };
+  };
+
   it('syncs, sees main move and pushes the branch against origin, here a bare repo beside the temp repo', () => {
     repo.write('plugins/teamrig/.claude-plugin/plugin.json', '{ "version": "0.1.0" }\n');
     repo.git('add', '-A');
@@ -63,20 +85,17 @@ describe('realShipDeps', () => {
     // The profile is read from origin's URL once, when the deps are made: origin then moves to a bare repo, so the
     // fetches and the push stay on this machine. A global core.hooksPath must not run a real hook on the push.
     const deps = realShipDeps(repo.dir, null);
-    const origin = join(repo.outside, 'origin.git');
-    repo.git('init', '-q', '--bare', origin);
-    repo.git('config', 'core.hooksPath', join(repo.outside, 'no-hooks'));
-    repo.git('remote', 'set-url', 'origin', origin);
-    repo.git('push', '-q', 'origin', 'HEAD:refs/heads/main');
+    const { origin, publishMain } = attachBareOrigin(repo);
+    publishMain();
     repo.git('checkout', '-q', '-b', 'feat/change');
 
     assert.deepEqual(deps.sync(), { kind: 'current', sets: '0.1.0' });
     assert.equal(deps.mainMove(), null);
     assert.equal(deps.push(), 'feat/change');
-    assert.equal(repo.git('ls-remote', origin, 'refs/heads/feat/change').split('\t')[0], repo.git('rev-parse', 'HEAD').trim());
+    assert.equal(repo.git('--git-dir', origin, 'rev-parse', 'refs/heads/feat/change').trim(), repo.head());
 
     repo.git('commit', '-q', '--allow-empty', '-m', 'main moves');
-    repo.git('push', '-q', 'origin', 'HEAD:refs/heads/main');
+    publishMain();
     repo.git('reset', '-q', '--hard', 'HEAD~1');
     assert.match(deps.mainMove()?.reason ?? '', /^origin\/main moved to [0-9a-f]{7}, which the branch does not contain$/);
   });
@@ -87,16 +106,12 @@ describe('realShipDeps', () => {
     repo.git('add', '-A');
     repo.git('commit', '-q', '-m', 'version');
     const deps = realShipDeps(repo.dir, null);
-    const origin = join(repo.outside, 'origin.git');
-    repo.git('init', '-q', '--bare', origin);
-    repo.git('config', 'core.hooksPath', join(repo.outside, 'no-hooks'));
-    repo.git('config', 'commit.gpgsign', 'false');
-    repo.git('remote', 'set-url', 'origin', origin);
-    repo.git('push', '-q', 'origin', 'HEAD:refs/heads/main');
+    const { publishMain } = attachBareOrigin(repo);
+    publishMain();
     repo.write('m.txt', 'm\n');
     repo.git('add', '-A');
     repo.git('commit', '-q', '-m', 'main moves');
-    repo.git('push', '-q', 'origin', 'HEAD:refs/heads/main');
+    publishMain();
     repo.git('reset', '-q', '--hard', 'HEAD~1');
     repo.git('checkout', '-q', '-b', 'feat/change');
     // The earlier run's commit of the plan's first chunk, the head an approver reviewed; the second chunk has nothing
@@ -104,7 +119,7 @@ describe('realShipDeps', () => {
     repo.write('b.txt', 'b\n');
     repo.git('add', '-A');
     repo.git('commit', '-q', '-m', 'core: b');
-    const start = repo.git('rev-parse', 'HEAD').trim();
+    const start = repo.head();
     const plan = [
       { files: ['b.txt'], subject: 'core: b', body: 'why b' },
       { files: ['c.txt'], subject: 'core: c', body: 'why c' },
@@ -128,16 +143,12 @@ describe('realShipDeps', () => {
     repo.git('commit', '-q', '-m', 'version');
     // As in the spec above: the profile is read from origin's URL once, then origin moves to a bare repo here.
     const deps = realShipDeps(repo.dir, null);
-    const origin = join(repo.outside, 'origin.git');
-    repo.git('init', '-q', '--bare', origin);
-    repo.git('config', 'core.hooksPath', join(repo.outside, 'no-hooks'));
-    repo.git('config', 'commit.gpgsign', 'false');
-    repo.git('remote', 'set-url', 'origin', origin);
+    const { publishMain } = attachBareOrigin(repo);
     repo.git('checkout', '-q', '-b', 'feat/change');
     repo.write(MANIFEST, manifest('0.2.0'));
     repo.write(VERSION_TS, versionTs('0.2.0'));
     repo.git('commit', '-q', '-am', 'plugin: version 0.2.0');
-    repo.git('push', '-q', 'origin', 'HEAD:refs/heads/main');
+    publishMain();
     repo.git('reset', '-q', '--hard', 'HEAD~1');
     repo.write(MANIFEST, manifest('0.1.1'));
     repo.write(VERSION_TS, versionTs('0.1.1'));

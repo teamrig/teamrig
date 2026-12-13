@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, it, test } from 'node:test';
+import { after, afterEach, before, describe, it, test } from 'node:test';
 import { TempRepo } from '../lib/temp-repo.ts';
 import { mainMovedPast, mentionsIn, type SyncDeps, type SyncOptions, syncToMain } from './sync.ts';
 import { TEAMRIG_VERSION_FILES, versionMention } from './version-bump.ts';
@@ -247,23 +247,22 @@ test('the rebuilt dist is dropped before the rebase, staged and new files too: t
 /** The guide on the clone's base: main's move changes its first line, far enough from its end for the plan to add lines there. */
 const GUIDE = 'one\n2\n3\n4\n5\n6\nend\n';
 
+function depsOf(repo: TempRepo): SyncDeps {
+  return {
+    git: (...args) => repo.git(...args).trim(),
+    readText: (path) => readFileSync(join(repo.dir, path), 'utf8'),
+    writeText: (path, text) => repo.write(path, text),
+    log: () => undefined,
+  };
+}
+
 /**
  * A real clone: main holds the version files, a guide and a built dist; the branch `change` adds src/a.ts; then main
  * moves, changing the guide's first line and the dist, and raising the version to `mainVersion` when given (naming it
  * in that line). origin is the repo itself, so `fetch origin main` reads its own main.
  */
-function movedClone(mainVersion?: string): { repo: TempRepo; head: string; deps: SyncDeps } {
-  const repo = new TempRepo('sync').init();
-  const files: Record<string, string> = { [JSON_PATH]: pluginJson('0.88.0'), [KIT_PATH]: kitVersion('0.88.0'), 'docs/guide.md': GUIDE, 'plugins/teamrig/dist/teamrig.js': 'a\n' };
-  for (const [path, text] of Object.entries(files)) repo.write(path, text);
-  repo.git('add', '-A');
-  repo.git('commit', '-q', '-m', 'base');
-  repo.git('branch', '-M', 'main');
-  repo.git('remote', 'add', 'origin', '.');
-  repo.git('checkout', '-q', '-b', 'change');
-  repo.write('src/a.ts', 'export const a = 1;\n');
-  repo.git('add', '-A');
-  repo.git('commit', '-q', '-m', 'core: a');
+function buildMovedClone(baseTemplate: TempRepo, mainVersion?: string): { repo: TempRepo; head: string; deps: SyncDeps } {
+  const repo = new TempRepo('sync').copyFrom(baseTemplate);
   repo.git('checkout', '-q', 'main');
   repo.write('docs/guide.md', GUIDE.replace('one', mainVersion === undefined ? 'two' : `two, since ${mainVersion}`));
   if (mainVersion !== undefined) {
@@ -273,24 +272,49 @@ function movedClone(mainVersion?: string): { repo: TempRepo; head: string; deps:
   repo.write('plugins/teamrig/dist/teamrig.js', 'b\n');
   repo.git('commit', '-q', '-am', 'docs: two');
   repo.git('checkout', '-q', 'change');
-  const head = repo.git('rev-parse', 'HEAD').trim();
+  const head = repo.head();
   // The plan's raise, and a dist an earlier run built and took back.
   repo.write(JSON_PATH, pluginJson('0.88.1'));
   repo.write(KIT_PATH, kitVersion('0.88.1'));
   repo.write('plugins/teamrig/dist/teamrig.js', 'c\n');
   repo.write('plugins/teamrig/dist/new.js', 'new\n');
-  const deps: SyncDeps = {
-    git: (...args) => repo.git(...args).trim(),
-    readText: (path) => readFileSync(join(repo.dir, path), 'utf8'),
-    writeText: (path, text) => repo.write(path, text),
-    log: () => undefined,
-  };
-  return { repo, head, deps };
+  return { repo, head, deps: depsOf(repo) };
 }
 
 describe('on a real clone', () => {
   let repo: TempRepo | null = null;
+  let baseTemplate: TempRepo;
+  let unraisedTemplate: { readonly repo: TempRepo; readonly head: string };
+
+  before(() => {
+    baseTemplate = new TempRepo('sync-base-template').init();
+    const files: Record<string, string> = { [JSON_PATH]: pluginJson('0.88.0'), [KIT_PATH]: kitVersion('0.88.0'), 'docs/guide.md': GUIDE, 'plugins/teamrig/dist/teamrig.js': 'a\n' };
+    for (const [path, text] of Object.entries(files)) baseTemplate.write(path, text);
+    baseTemplate.git('add', '-A');
+    baseTemplate.git('commit', '-q', '-m', 'base');
+    baseTemplate.git('branch', '-M', 'main');
+    baseTemplate.git('remote', 'add', 'origin', '.');
+    baseTemplate.git('checkout', '-q', '-b', 'change');
+    baseTemplate.write('src/a.ts', 'export const a = 1;\n');
+    baseTemplate.git('add', '-A');
+    baseTemplate.git('commit', '-q', '-m', 'core: a');
+    const built = buildMovedClone(baseTemplate);
+    unraisedTemplate = { repo: built.repo, head: built.head };
+  });
+
   afterEach(() => repo?.remove());
+  after(() => {
+    unraisedTemplate.repo.remove();
+    baseTemplate.remove();
+  });
+
+  const movedClone = (mainVersion?: string): { repo: TempRepo; head: string; deps: SyncDeps } => {
+    if (mainVersion === undefined) {
+      const copy = new TempRepo('sync').copyFrom(unraisedTemplate.repo);
+      return { repo: copy, head: unraisedTemplate.head, deps: depsOf(copy) };
+    }
+    return buildMovedClone(baseTemplate, mainVersion);
+  };
 
   it('a plan that conflicts with the moved main leaves no stash entry, the branch where it was and the plan on it (T2696)', () => {
     const clone = movedClone();
