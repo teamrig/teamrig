@@ -209,11 +209,11 @@ jobs:
       # Before the tests: specs load the built plugin (its hooks, launcher and integrity list).
       - run: npm run build
         if: ${{ needs.changes.outputs.kind != 'design' }}
-      # On ubuntu the coverage gate runs the whole suite on the same Node and fails on any failing test, so this leg
-      # leaves it there rather than run it twice (T5027). suite-cli.ts runs npm test's own suite a test file a core at
-      # once, as the runner's VM runs this job alone; node --test keeps cores - 1, two on a 3-core macOS runner (T5027).
+      # The coverage gate runs shared-isolation shards, so ubuntu-latest still runs suite-cli.ts process-isolated here to
+      # catch cross-file state leaks on Linux. suite-cli.ts runs npm test's own suite a test file a core at once, as the
+      # runner's VM runs this job alone; node --test keeps cores - 1, two on a 3-core macOS runner (T5027).
       - run: node tools/ci/suite-cli.ts
-        if: ${{ needs.changes.outputs.kind == 'code' && matrix.os != 'ubuntu-latest' && matrix.part == 'all' }}
+        if: ${{ needs.changes.outputs.kind == 'code' && matrix.part == 'all' }}
       # The same suite, only this leg's shard of it (T5030).
       - run: node tools/ci/suite-cli.ts --shard ${{ matrix.part }}
         if: ${{ needs.changes.outputs.kind == 'code' && contains(matrix.part, '/') }}

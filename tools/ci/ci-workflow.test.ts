@@ -54,7 +54,7 @@ const PUBLIC_ONLY = '    if: ${{ !github.event.repository.private }}\n';
 const CODE = "${{ needs.changes.outputs.kind == 'code' }}";
 const NOT_DESIGN = "${{ needs.changes.outputs.kind != 'design' }}";
 const DOCS = "${{ needs.changes.outputs.kind == 'docs' }}";
-const WHOLE_SUITE = "${{ needs.changes.outputs.kind == 'code' && matrix.os != 'ubuntu-latest' && matrix.part == 'all' }}";
+const WHOLE_SUITE = "${{ needs.changes.outputs.kind == 'code' && matrix.part == 'all' }}";
 const SHARD = "${{ needs.changes.outputs.kind == 'code' && contains(matrix.part, '/') }}";
 const NOT_SHARD = "!contains(matrix.part, '/')";
 const CODE_CHECK = `\${{ needs.changes.outputs.kind == 'code' && ${NOT_SHARD} }}`;
@@ -239,7 +239,7 @@ describe('ci.yml', () => {
     assert.doesNotMatch(test, /run: [^\n]*\$\{\{[^\n]*base/, 'a run line never interpolates the base commit');
   });
 
-  it('runs the suite once on ubuntu, in the coverage gate on the test leg Node, which fails a failing test (T5027)', () => {
+  it('runs the suite process-isolated on ubuntu as well as in the coverage gate on the test leg Node (T5027)', () => {
     const nodeOf = (job: string): string | undefined => /^ {10}node-version: (.+)$/m.exec(job)?.[1];
     const test = jobs.get('test') ?? '';
     assert.equal(nodeOf(jobs.get('coverage') ?? ''), '22');

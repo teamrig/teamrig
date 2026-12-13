@@ -191,15 +191,24 @@ Every change ships tests, so the next change cannot break it unnoticed:
   `importWorld()`: its cases file open and closed issues past one page and hold the list to them, whole or scoped.
 
 `npm run check` runs every gate CI runs on the tree; the local gate also checks each pushed commit's sign-off and scrubs it,
-which the git hooks `npm run setup` sets do before each commit. Its coverage gate (`npm run coverage`) fails when:
+which the git hooks `npm run setup` sets do before each commit. Its coverage gate (`npm run coverage`) runs test files
+in weight-balanced shared-isolation shards (`--experimental-test-isolation=none` on Node 22, `--test-isolation=none` on
+Node 24+), merges every shard's raw V8 coverage files in a single post-shard collector pass (`tools/ci/coverage-collect-run.ts`),
+and fails when:
 - any test fails, or is skipped or todo;
 - a source file under `src/` or `tools/` is loaded by no test, new and uncommitted files included;
 - a file, or the total, falls below the floors in `tools/ci/coverage.json`;
 - a test file is named or placed so `npm test` would never run it;
-- the run prints nothing for `suiteIdleSeconds` in `tools/ci/coverage.json` (300 when unset): it is stopped with every
-  process it started, so a test that never ends cannot hold the host. On a busy host (under 25% of its CPU idle when
-  the limit passes) the run gets the limit again, up to three limits in all, as other steps' test runs can slow it
-  that long.
+- any batch prints nothing for `suiteIdleSeconds` in `tools/ci/coverage.json` (300 when unset): that batch and every
+  other running batch are stopped with every process they started, so a test that never ends cannot hold the host. On a
+  busy host (under 25% of its CPU idle when the limit passes) a batch gets the limit again, up to three limits in all,
+  as other steps' test runs can slow it that long.
+
+Files with top-level lifecycle hooks (`before`, `after`, `beforeEach`, `afterEach` outside any `describe`) are
+automatically run in their own process so hooks cannot wrap or defer past sibling files in a shared shard. A test file
+that inspects process-wide state a sibling file could disturb (for example its own child processes in the host process
+table, or global process/module state without top-level hooks) belongs under `isolatedTests` in `tools/ci/coverage.json`
+with a short reason.
 
 `npm test` and the coverage gate both end their output with the 30 slowest test files and tests
 (`tools/ci/slowest-reporter.ts`), in CI too, so a slow test shows where it lands. One file runs its tests one after
@@ -249,10 +258,10 @@ review) and, on ubuntu alone, the build, the docs' specs, the pictures, the conf
 `design` change runs the commit checks and the doc links; a `code` change runs everything on every OS (the test
 matrix's systems come from `change kind`, `TEST_SYSTEMS` in that file). A pull request push that only rebased commits whose macOS leg passed, the same
 patches on a newer base, leaves macOS out (`tools/ci/rebase-only.ts`); merge queue groups and pushes to main always run
-it. On ubuntu the suite runs once, in the coverage
-gate, which fails on any failing test, so the ubuntu test leg runs every other step but not `npm test`. Windows, the
+it. On ubuntu, the coverage gate runs the sharded suite with coverage, while the ubuntu test leg still runs
+`tools/ci/suite-cli.ts` process-isolated so a test that leaks state across files is caught on Linux too. Windows, the
 slowest leg, runs as three: the suite in two shards (`test (windows-latest, node 22, 1/2)` and `2/2`) and every other
-step (`checks`). The macOS leg and the Windows shards run npm test's suite through `tools/ci/suite-cli.ts`, a test file a
+step (`checks`). The ubuntu and macOS legs and the Windows shards run npm test's suite through `tools/ci/suite-cli.ts`, a test file a
 core at once, as each runner's VM runs its job alone. Each job still runs and skips only its steps,
 so `every check passed` reads a pass from each. Before that, the
 `pre-push` hook that `npm run setup` sets proves the commit being pushed (`tools/ci/local.ts`; the lists are
