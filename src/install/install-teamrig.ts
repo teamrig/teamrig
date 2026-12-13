@@ -42,8 +42,8 @@ export interface InstallInput {
   /** The node program running this script, which also runs the installed teamrig. */
   readonly nodePath: string;
   /**
-   * The hosts to connect, as `setup hooks --host` and `setup skills --host` take them; none sets up every AI CLI found,
-   * through `setup hosts`.
+   * The hosts to connect, as the kit launcher's `install --host` takes them, one run each; none runs one `install`, which
+   * sets up every AI CLI teamrig ships an adapter for.
    */
   readonly hosts: readonly string[];
   readonly write: boolean;
