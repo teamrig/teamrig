@@ -281,10 +281,10 @@ describe('teamrig kit uninstall', () => {
 
     it('keeps the keys of the record it does not read, the deny lines dropped', async () => {
       const { lines } = denyPorts();
-      await recordedInstall(lines.slice(0, 1), { sandbox: { kept: true } });
+      await recordedInstall(lines.slice(0, 1), { later: { kept: true } });
       const result = await kit.run(['kit', 'uninstall', '--yes'], options());
       assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
-      assert.deepEqual(JSON.parse(kit.files.get(installRecordPath(KIT_HOME)) ?? 'null'), { sandbox: { kept: true } });
+      assert.deepEqual(JSON.parse(kit.files.get(installRecordPath(KIT_HOME)) ?? 'null'), { later: { kept: true } });
     });
 
     it('says a file holding none of the recorded lines stays, and drops it from the record', async () => {
@@ -430,10 +430,10 @@ describe('teamrig kit uninstall', () => {
     });
 
     it('keeps the keys of the record it does not read, the hook blocks dropped', async () => {
-      await installedBlock(PRE_COMMIT, PERSONS_SCRIPT, { sandbox: { kept: true } });
+      await installedBlock(PRE_COMMIT, PERSONS_SCRIPT, { later: { kept: true } });
       const result = await kit.run(['kit', 'uninstall', '--yes'], withHooks());
       assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
-      assert.deepEqual(JSON.parse(kit.files.get(installRecordPath(KIT_HOME)) ?? 'null'), { sandbox: { kept: true } });
+      assert.deepEqual(JSON.parse(kit.files.get(installRecordPath(KIT_HOME)) ?? 'null'), { later: { kept: true } });
     });
   });
 

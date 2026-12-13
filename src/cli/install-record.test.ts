@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { RecordedBlock } from '../git-hooks/hook-block.ts';
+import type { ConfigPinChange } from '../ports/host/index.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import {
   EMPTY_INSTALL_RECORD as EMPTY,
@@ -13,6 +14,8 @@ import {
   sameHookBlocks,
   withDenyLines,
   withHookBlock,
+  withoutSandboxChanges,
+  withSandboxChanges,
   writeInstallRecord,
 } from './install-record.ts';
 import { RefusedError } from './runtime.ts';
@@ -21,6 +24,8 @@ const RECORD = installRecordPath('/kit');
 const SETTINGS = '/user/.claude/settings.json';
 const HOOK = '/repo/.git/hooks/pre-commit';
 const BLOCK: RecordedBlock = { digest: 'a'.repeat(64), created: false, newlineAdded: true };
+const CODEX = '/user/.codex/config.toml';
+const ROOTS: ConfigPinChange = { key: 'sandbox_workspace_write.writable_roots', old: undefined, new: '[]' };
 
 describe('install record', () => {
   it('lives in the kit home', () => {
@@ -44,11 +49,11 @@ describe('install record', () => {
   });
 
   it('keeps the keys it does not read on every write', async () => {
-    const files = new MemoryFiles({ [RECORD]: JSON.stringify({ sandbox: { file: 'x' }, deny: { [SETTINGS]: ['A'] }, hooks: { [HOOK]: BLOCK } }) });
+    const files = new MemoryFiles({ [RECORD]: JSON.stringify({ later: { file: 'x' }, deny: { [SETTINGS]: ['A'] }, hooks: { [HOOK]: BLOCK } }) });
     const record = await readInstallRecord(files, RECORD);
-    assert.deepEqual(record.rest, { sandbox: { file: 'x' } });
+    assert.deepEqual(record.rest, { later: { file: 'x' } });
     await writeInstallRecord(files, RECORD, withHookBlock(withDenyLines(record, SETTINGS, []), HOOK, undefined));
-    assert.deepEqual(JSON.parse((await files.read(RECORD)) ?? ''), { sandbox: { file: 'x' } });
+    assert.deepEqual(JSON.parse((await files.read(RECORD)) ?? ''), { later: { file: 'x' } });
   });
 
   it('refuses a record that is not JSON, not an object, or whose deny or hooks is not of its shape', async () => {
@@ -61,6 +66,10 @@ describe('install record', () => {
       JSON.stringify({ hooks: { [HOOK]: { ...BLOCK, digest: 'not hex' } } }),
       JSON.stringify({ hooks: { [HOOK]: { digest: BLOCK.digest, created: 'no', newlineAdded: false } } }),
       JSON.stringify({ hooks: { [HOOK]: { digest: BLOCK.digest, created: false } } }),
+      JSON.stringify({ sandbox: [] }),
+      JSON.stringify({ sandbox: { [CODEX]: [] } }),
+      JSON.stringify({ sandbox: { [CODEX]: { 'a.b': { old: null } } } }),
+      JSON.stringify({ sandbox: { [CODEX]: { 'a.b': { old: 1, new: 'true' } } } }),
     ];
     for (const text of wrong) {
       await assert.rejects(readInstallRecord(new MemoryFiles({ [RECORD]: text }), RECORD), RefusedError, text);
@@ -69,7 +78,7 @@ describe('install record', () => {
 
   it('keeps the record while it names a hook block, a deny line or a key it does not read, and removes it once it names nothing', async () => {
     const files = new MemoryFiles();
-    const kept = [withHookBlock(EMPTY, HOOK, BLOCK), withDenyLines(EMPTY, SETTINGS, ['A']), { ...EMPTY, rest: { sandbox: true } }];
+    const kept = [withHookBlock(EMPTY, HOOK, BLOCK), withDenyLines(EMPTY, SETTINGS, ['A']), withSandboxChanges(EMPTY, CODEX, [ROOTS]), { ...EMPTY, rest: { later: true } }];
     for (const record of kept) {
       assert.ok(!namesNothing(record));
       await saveInstallRecord(files, RECORD, record);
@@ -110,5 +119,30 @@ describe('install record', () => {
     assert.ok(!sameHookBlocks(record, withHookBlock(EMPTY, HOOK, { ...BLOCK, newlineAdded: false })));
     assert.ok(!sameHookBlocks(record, withHookBlock(EMPTY, '/other', BLOCK)));
     assert.ok(!sameHookBlocks(record, EMPTY));
+  });
+
+  it('reads back the sandbox settings it writes, an old value never set as null in the file', async () => {
+    const files = new MemoryFiles();
+    const network: ConfigPinChange = { key: 'sandbox_workspace_write.network_access', old: 'false', new: 'true' };
+    await writeInstallRecord(files, RECORD, withSandboxChanges(EMPTY, CODEX, [ROOTS, network]));
+    const text = (await files.read(RECORD)) ?? '';
+    assert.deepEqual(JSON.parse(text), { sandbox: { [CODEX]: { [ROOTS.key]: { old: null, new: '[]' }, [network.key]: { old: 'false', new: 'true' } } } });
+    assert.deepEqual((await readInstallRecord(files, RECORD)).sandbox.get(CODEX), [ROOTS, network]);
+  });
+
+  it("keeps a key's first old value while the file still holds what install set, and takes the person's value once they changed it", () => {
+    const first = withSandboxChanges(EMPTY, CODEX, [{ ...ROOTS, old: '["/data"]' }]);
+    const again = withSandboxChanges(first, CODEX, [{ key: ROOTS.key, old: '[]', new: '["/x"]' }]);
+    assert.deepEqual(again.sandbox.get(CODEX), [{ key: ROOTS.key, old: '["/data"]', new: '["/x"]' }]);
+    const changedSince = withSandboxChanges(first, CODEX, [{ key: ROOTS.key, old: '["/mine"]', new: '[]' }]);
+    assert.deepEqual(changedSince.sandbox.get(CODEX), [{ key: ROOTS.key, old: '["/mine"]', new: '[]' }]);
+  });
+
+  it('keeps the keys a run did not change, and drops a file only when asked', () => {
+    const slash: ConfigPinChange = { key: 'sandbox_workspace_write.exclude_slash_tmp', old: undefined, new: 'true' };
+    const record = withSandboxChanges(withSandboxChanges(EMPTY, CODEX, [ROOTS]), CODEX, [slash]);
+    assert.deepEqual(record.sandbox.get(CODEX), [ROOTS, slash]);
+    assert.equal(withSandboxChanges(EMPTY, CODEX, []).sandbox.size, 0);
+    assert.equal(withoutSandboxChanges(record, CODEX).sandbox.size, 0);
   });
 });
