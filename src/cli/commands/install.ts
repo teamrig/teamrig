@@ -113,12 +113,13 @@ function skippedHosts(runtime: CliRuntime): ExitCode {
 }
 
 function chosenHosts(args: ParsedArgs, runtime: CliRuntime): readonly ShippedHost[] {
-  if (args.host === undefined) {
+  const name = args.flags.get('host');
+  if (name === undefined) {
     return Object.values(runtime.shippedHosts);
   }
-  const named = runtime.shippedHosts[args.host];
+  const named = runtime.shippedHosts[name];
   if (named === undefined) {
-    throw new RefusedError(`teamrig install: --host ${args.host} names no AI CLI teamrig ships an adapter for`);
+    throw new RefusedError(`teamrig install: --host ${name} names no AI CLI teamrig ships an adapter for`);
   }
   return [named];
 }
