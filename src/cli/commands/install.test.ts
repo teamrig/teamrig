@@ -14,7 +14,9 @@ import { FakeHttp } from '../../testing/fake-http.ts';
 import { ARCHIVE_FORMAT, sha256Hex } from '../../ui/archive.ts';
 import type { UiPin } from '../../ui/released.ts';
 import { writeKitRelease } from '../../testing/kit-release.ts';
-import { SHIPPED_HOST } from '../../testing/host.ts';
+import { isUnsupported } from '../../ports/host/index.ts';
+import { launcherPath } from '../../statusline/launcher.ts';
+import { SHIPPED_HOST, testPaths } from '../../testing/host.ts';
 import { MemoryPathProbe } from '../../testing/memory-files.ts';
 import { EXIT } from '../runtime.ts';
 
@@ -42,6 +44,39 @@ const PREVIEW_UI = [
 ];
 const INSTALLED_UI = ['STEP task UI', '  INSTALLED Claude Code: the task UI teamrig-ui is docked; a new session shows it'];
 const SKIPPED_UI = ['STEP task UI', '  SKIPPED the task UI: it runs on the kit, whose step failed'];
+const SKIPPED_STATUS = ['STEP status line', '  SKIPPED the status line: it runs on the kit, whose step failed'];
+const SETTINGS = testPaths().userSettings(USER_HOME);
+const LAUNCHER = launcherPath(KIT_HOME);
+const STATUS_COMMAND = statusCommandOf(LAUNCHER);
+const PREVIEW_STATUS = [
+  'STEP status line',
+  '  PREVIEW nothing written (add --yes to write) the status line launcher every AI CLI runs',
+  `    WRITE ${LAUNCHER}`,
+  '  PREVIEW nothing written (add --yes to write) Claude Code: teamrig becomes the status line',
+  `    CHANGE ${SETTINGS} statusLine.command: (none) -> ${STATUS_COMMAND}`,
+];
+const INSTALLED_STATUS = [
+  'STEP status line',
+  '  WROTE the status line launcher every AI CLI runs',
+  `    WRITE ${LAUNCHER}`,
+  `  INSTALLED Claude Code: teamrig is the status line in ${SETTINGS}; a new session shows it`,
+];
+
+/** The status line command the shipped host makes of the launcher at `launcher`, with no status line before it. */
+function statusCommandOf(launcher: string): string {
+  const { statusLine } = SHIPPED_HOST({ env: {}, platform: 'linux' });
+  if (isUnsupported(statusLine)) throw new Error(`the shipped host draws no status line: ${statusLine.notice}`);
+  const planned = statusLine.install({}, launcher);
+  if (!planned.ok || planned.value.after === undefined) throw new Error('the shipped host plans no status line');
+  return planned.value.after;
+}
+
+/** The lines of the step `step`, up to the next step. */
+function stepLines(stdout: readonly string[], step: string): readonly string[] {
+  const from = stdout.indexOf(`STEP ${step}`);
+  const next = stdout.findIndex((line, at) => at > from && line.startsWith('STEP '));
+  return stdout.slice(from, next === -1 ? undefined : next);
+}
 const PLUGIN_LIST = join(USER_HOME, '.claude', 'plugins', 'installed_plugins.json');
 const UI_URL = 'https://releases.example/pane/teamrig-ui.json';
 const UI_ARCHIVE = `${JSON.stringify({
@@ -115,7 +150,7 @@ describe('teamrig install', () => {
     const hooks = new FakeHooks();
     const result = await run(kit, [], { hooks, interactive: false });
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
-    assert.deepEqual(result.stdout, [...READY, ...PREVIEW_HOST, ...PREVIEW_UI, 'NOTE nothing written: run teamrig install --yes in your own terminal to install']);
+    assert.deepEqual(result.stdout, [...READY, ...PREVIEW_HOST, ...PREVIEW_UI, ...PREVIEW_STATUS, 'NOTE nothing written: run teamrig install --yes in your own terminal to install']);
     assert.deepEqual(hooks.ran, []);
   });
 
@@ -129,6 +164,7 @@ describe('teamrig install', () => {
       'STEP hosts',
       '  INSTALLED Claude Code: teamrig from the teamrig marketplace (teamrig/teamrig); a new session runs it',
       ...INSTALLED_UI,
+      ...INSTALLED_STATUS,
     ]);
     assert.deepEqual(hooks.commands, EVERY_COMMAND);
   });
@@ -144,6 +180,7 @@ describe('teamrig install', () => {
       'STEP hosts',
       '  SKIPPED every AI CLI: their hooks run the kit, whose step failed',
       ...SKIPPED_UI,
+      ...SKIPPED_STATUS,
     ]);
     assert.deepEqual(hooks.ran, []);
   });
@@ -179,7 +216,7 @@ describe('teamrig install', () => {
       const result = await run(kit, [...RELEASE, '--yes'], { hooks, self: source });
       assert.equal(result.code, EXIT.failed);
       assert.match(result.stdout[3] ?? '', /^ {2}FAILED teamrig install: .* holds no integrity list/u);
-      assert.deepEqual(result.stdout.slice(4), ['STEP hosts', '  SKIPPED every AI CLI: their hooks run the kit, whose step failed', ...SKIPPED_UI]);
+      assert.deepEqual(result.stdout.slice(4), ['STEP hosts', '  SKIPPED every AI CLI: their hooks run the kit, whose step failed', ...SKIPPED_UI, ...SKIPPED_STATUS]);
       assert.deepEqual([hooks.ran, kit.files.get(kitCurrentPath(KIT_HOME))], [[], undefined]);
     });
   });
@@ -254,7 +291,7 @@ describe('teamrig install', () => {
 
     /** The lines from the task UI step on. */
     function taskUiLines(stdout: readonly string[]): readonly string[] {
-      return stdout.slice(stdout.indexOf('STEP task UI'));
+      return stepLines(stdout, 'task UI');
     }
 
     it('leaves the docked task UI as it is when the plugin list holds it', async () => {
@@ -387,6 +424,57 @@ describe('teamrig install', () => {
       const result = await run(kit, ['--ask', '--yes'], { hooks, stdin: 'y\n' });
       assert.equal(result.code, EXIT.usage);
       assert.deepEqual(hooks.ran, []);
+    });
+  });
+
+  describe('the status line step', () => {
+    it('writes the launcher once and the settings, then leaves both as they are on a rerun', async () => {
+      const kit = await machine();
+      const first = await run(kit, ['--yes']);
+      assert.deepEqual(stepLines(first.stdout, 'status line'), INSTALLED_STATUS);
+      assert.ok((kit.files.get(LAUNCHER) ?? '') !== '');
+      const again = await run(kit, ['--yes']);
+      assert.equal(again.code, EXIT.ok, again.stdout.join('\n'));
+      assert.deepEqual(stepLines(again.stdout, 'status line'), ['STEP status line', `  UNCHANGED Claude Code: teamrig is already the status line in ${SETTINGS}`]);
+    });
+
+    it("chains the person's own status line behind teamrig's and keeps the old settings file", async () => {
+      const kit = await machine();
+      await kit.files.write(SETTINGS, JSON.stringify({ statusLine: { type: 'command', command: 'my-line' } }));
+      const result = await run(kit, ['--yes']);
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      assert.match(stepLines(result.stdout, 'status line').at(-1) ?? '', /^ {2}INSTALLED Claude Code: .*; the old settings file is at /u);
+      assert.match(kit.files.get(SETTINGS) ?? '', /my-line/u);
+    });
+
+    it('leaves a status line the host cannot chain to the person in a NOTE, writing nothing', async () => {
+      const kit = await machine();
+      const own = JSON.stringify({ statusLine: { type: 'command', command: 'a && b' } });
+      await kit.files.write(SETTINGS, own);
+      const result = await run(kit, ['--yes']);
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      const lines = stepLines(result.stdout, 'status line');
+      assert.equal(lines.length, 2, lines.join('\n'));
+      assert.match(lines[1] ?? '', /^ {2}NOTE Claude Code: .*&&.*; teamrig's status line is left to you$/u);
+      assert.deepEqual([kit.files.get(SETTINGS), kit.files.get(LAUNCHER)], [own, undefined]);
+    });
+
+    it('fails on settings that are not JSON, naming the file', async () => {
+      const kit = await machine();
+      await kit.files.write(SETTINGS, '{ nope');
+      const result = await run(kit, ['--yes']);
+      assert.equal(result.code, EXIT.failed);
+      assert.match(stepLines(result.stdout, 'status line')[1] ?? '', /^ {2}FAILED Claude Code: .*is not valid JSON/u);
+    });
+
+    it('says n/a for an AI CLI that draws no status line, and skips when none is on the machine', async () => {
+      const kit = await machine();
+      const bare = await run(kit, ['--yes'], { shippedHosts: STANDALONE });
+      assert.deepEqual(stepLines(bare.stdout, 'status line'), ['STEP status line', '  n/a Some CLI: no status line is drawn']);
+      assert.equal(kit.files.get(LAUNCHER), undefined);
+      await kit.files.remove('/bin/claude');
+      const none = await run(kit, ['--yes']);
+      assert.deepEqual(stepLines(none.stdout, 'status line'), ['STEP status line', '  SKIPPED the status line: no AI CLI was found on this machine']);
     });
   });
 });
