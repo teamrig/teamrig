@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { formatConfig, writeConfigWithBackup } from '../config/load.ts';
 import { errorMessage, isRecord, type JsonRecord } from '../core/guards.ts';
 import { resolveKitHome } from '../core/home.ts';
+import type { HostPaths } from '../ports/host/index.ts';
 import type { Checked } from '../setup/team-create.ts';
 import { pathsOf } from './host.ts';
 import { RefusedError, type CliRuntime } from './runtime.ts';
@@ -33,9 +34,14 @@ export interface UserSettings {
  * reason, before anything is read or written.
  */
 export function settingsTargetOf(runtime: CliRuntime): SettingsTarget {
+  return settingsTargetFor(runtime, pathsOf(runtime));
+}
+
+/** The settings target of the host whose folders `paths` tells: one run may change several hosts' files. */
+export function settingsTargetFor(runtime: Pick<CliRuntime, 'env' | 'userHome'>, paths: HostPaths): SettingsTarget {
   const kitHome = resolveKitHome(runtime.env, runtime.userHome);
   return {
-    settingsPath: pathsOf(runtime).userSettings(runtime.userHome),
+    settingsPath: paths.userSettings(runtime.userHome),
     backupsDir: join(kitHome, 'backups'),
     allowRecordPath: join(kitHome, 'synced-allow-rules.json'),
   };
