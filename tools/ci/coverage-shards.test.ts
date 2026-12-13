@@ -13,11 +13,13 @@ import {
   TIMING_REPORTER,
   collectArgs,
   fileWeight,
+  hasTopLevelHooks,
   isolationFlag,
   mergeShardsRun,
   mergeTapSummaries,
   parseBatchTimings,
   planBatches,
+  runBatchPool,
   shardArgs,
   testFilesOf,
 } from './coverage-shards.ts';
@@ -232,5 +234,64 @@ describe('timingReporter and parseBatchTimings', () => {
     assert.deepEqual(parseBatchTimings('[{"name":123}, null, {"name":"ok","nesting":0,"durationMs":1,"suite":false}]'), [
       { name: 'ok', nesting: 0, durationMs: 1, suite: false },
     ]);
+  });
+});
+
+describe('hasTopLevelHooks', () => {
+  it('flags module-level before/after/beforeEach/afterEach calls (bare or property access) for auto-isolation', () => {
+    assert.equal(hasTopLevelHooks("import { beforeEach } from 'node:test';\nbeforeEach(() => {});\n"), true);
+    assert.equal(hasTopLevelHooks("import { after } from 'node:test';\nafter(() => {});\n"), true);
+    assert.equal(hasTopLevelHooks("import test from 'node:test';\ntest.afterEach(() => {});\n"), true);
+  });
+
+  it('ignores hooks scoped inside describe, comments, strings, or unrelated calls', () => {
+    assert.equal(hasTopLevelHooks("describe('s', () => { beforeEach(() => {}); after(() => {}); });\n"), false);
+    assert.equal(hasTopLevelHooks("// beforeEach(() => {});\nconst s = 'after(() => {})';\n"), false);
+    assert.equal(hasTopLevelHooks("it('plain', () => {});\n"), false);
+    assert.equal(hasTopLevelHooks("const x = 1;\nfoo();\n"), false);
+  });
+});
+
+describe('runBatchPool', () => {
+  it('aborts the shared controller when a worker rejects and waits for sibling workers before rethrowing', async () => {
+    const controller = new AbortController();
+    let siblingSettled = false;
+    let siblingSawAbort = false;
+    let workerId = 0;
+    await assert.rejects(
+      runBatchPool(
+        2,
+        async (signal) => {
+          const id = workerId++;
+          if (id === 0) {
+            throw new Error('spawn failed');
+          }
+          await new Promise<void>((resolve) => {
+            const done = (): void => {
+              siblingSawAbort = signal.aborted;
+              setTimeout(() => {
+                siblingSettled = true;
+                resolve();
+              }, 15);
+            };
+            if (signal.aborted) done();
+            else signal.addEventListener('abort', done, { once: true });
+          });
+        },
+        controller,
+      ),
+      /spawn failed/,
+    );
+    assert.equal(controller.signal.aborted, true);
+    assert.equal(siblingSawAbort, true);
+    assert.equal(siblingSettled, true);
+  });
+
+  it('resolves cleanly when all workers succeed', async () => {
+    let count = 0;
+    await runBatchPool(3, async () => {
+      count += 1;
+    });
+    assert.equal(count, 3);
   });
 });

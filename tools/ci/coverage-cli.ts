@@ -26,9 +26,11 @@ import { COLLECT_FROM_ENV } from './coverage-collect.ts';
 import {
   collectArgs,
   fileWeight,
+  hasTopLevelHooks,
   mergeShardsRun,
   parseBatchTimings,
   planBatches,
+  runBatchPool,
   shardArgs,
   testFilesOf,
   type BatchOutput,
@@ -65,9 +67,15 @@ async function main(args: readonly string[]): Promise<number> {
   const listed = await createGit(root).text(['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...SOURCE_DIRS]);
   const listing = listed.split('\0').filter((path) => path !== '' && existsSync(join(root, path)));
   const testFiles = testFilesOf(listing);
-  const weights = new Map(testFiles.map((file) => [file, fileWeight(readFileSync(join(root, file), 'utf8'))]));
+  const weights = new Map<string, number>();
+  const isolated = new Set<string>(policy.isolatedTests.keys());
+  for (const file of testFiles) {
+    const source = readFileSync(join(root, file), 'utf8');
+    weights.set(file, fileWeight(source));
+    if (hasTopLevelHooks(source)) isolated.add(file);
+  }
   const workers = suiteWorkers(availableParallelism(), options.host);
-  const batches = planBatches(testFiles, weights, new Set(policy.isolatedTests.keys()), workers);
+  const batches = planBatches(testFiles, weights, isolated, workers);
 
   const base = coverageTempBase(process.env, homedir());
   mkdirSync(base, { recursive: true });
@@ -123,7 +131,7 @@ async function main(args: readonly string[]): Promise<number> {
     };
 
     const concurrency = Math.min(workers, batches.length);
-    await Promise.all(Array.from({ length: concurrency }, () => runWorker()));
+    await runBatchPool(concurrency, () => runWorker(), abort);
 
     if (hung !== undefined) {
       console.log(`coverage: ${hangFinding(hung.silentMs, process.versions.node)}`);

@@ -270,38 +270,11 @@ export function coverageOptions(rest: readonly string[]): CoverageOptions {
 export const MAX_SUITE_WORKERS = 10;
 
 /**
- * The reporter that ends the run's output with its slowest files and tests (T5027), named by its own URL, as the
- * suite runs from a `--root` that need not hold this file.
- */
-export const SLOWEST_REPORTER = new URL('./slowest-reporter.ts', import.meta.url).href;
-
-/**
  * The module each process of the run loads first, so a coverage file a test's child leaves cut short is dropped
- * instead of costing the run its whole report (T5551); named by its URL for the same reason as the reporter.
+ * instead of costing the run its whole report (T5551); named by its URL, as the suite runs from a `--root` that need
+ * not hold this file.
  */
 export const CHILD_COVERAGE_PRELOAD = new URL('./child-coverage-preload.ts', import.meta.url).href;
-
-/** The `node --test` arguments for one coverage run with `workers` test files at once, writing lcov and TAP to the given files. */
-export function suiteArgs(policy: CoveragePolicy, lcovPath: string, tapPath: string, workers: number): string[] {
-  return [
-    '--test',
-    `--test-concurrency=${workers}`,
-    '--experimental-test-coverage',
-    `--import=${CHILD_COVERAGE_PRELOAD}`,
-    ...SOURCE_DIRS.map((dir) => `--test-coverage-include=${dir}/**`),
-    '--test-coverage-exclude=**/*.test.ts',
-    ...policy.testSupport.map((entry) => `--test-coverage-exclude=${entry.endsWith('/') ? `${entry}**` : entry}`),
-    '--test-reporter=spec',
-    '--test-reporter-destination=stdout',
-    '--test-reporter=lcov',
-    `--test-reporter-destination=${lcovPath}`,
-    '--test-reporter=tap',
-    `--test-reporter-destination=${tapPath}`,
-    `--test-reporter=${SLOWEST_REPORTER}`,
-    '--test-reporter-destination=stdout',
-    ...TEST_FILES,
-  ];
-}
 
 /**
  * The environment for the suite run. A run started from inside a test (the gate's own test does)
@@ -551,23 +524,6 @@ export interface CoverageRun {
   readonly listing: readonly string[];
   readonly summary: TestSummary | undefined;
   readonly status: number | null;
-}
-
-/** What the suite run left behind: each report's text (undefined when the run never wrote it) and the exit status. */
-export interface SuiteOutput {
-  readonly lcov: string | undefined;
-  readonly tap: string | undefined;
-  readonly status: number | null;
-}
-
-/** The run the floors judge. A report the suite never wrote counts as no coverage and no summary, which fails the gate. */
-export function coverageRun(output: SuiteOutput, listing: readonly string[], toRepoPath: (path: string) => string): CoverageRun {
-  return {
-    report: output.lcov === undefined ? [] : parseLcov(output.lcov, toRepoPath),
-    listing,
-    summary: output.tap === undefined ? undefined : parseTapSummary(output.tap),
-    status: output.status,
-  };
 }
 
 function fileFindings(path: string, file: FileCoverage | undefined, policy: CoveragePolicy): string[] {

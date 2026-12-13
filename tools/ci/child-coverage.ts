@@ -86,12 +86,13 @@ export interface ProcessView {
   readonly stderr: { write(text: string): unknown };
 }
 
-/** The routing deps of a process: its env and pid, the test file it runs, its exit event and its stderr. */
+/** The routing deps of a process: its env and pid, the test file (or shard) it runs, its exit event and its stderr. */
 export function processDeps(proc: ProcessView): RouteDeps {
+  const file = proc.env[SHARD_COVERAGE_ENV] === '1' ? 'a shared test shard' : (proc.argv[1] ?? '(no file)');
   return {
     env: proc.env,
     pid: proc.pid,
-    file: proc.argv[1] ?? '(no file)',
+    file,
     onExit: (listener) => {
       proc.on('exit', listener);
     },

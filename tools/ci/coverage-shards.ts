@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { isRecord } from '../lib/guards.ts';
 import { CHILD_COVERAGE_PRELOAD, SOURCE_DIRS, parseLcov, parseTapSummary, type CoveragePolicy, type CoverageRun, type TestSummary } from './coverage.ts';
 import type { Finished } from './slowest-reporter.ts';
@@ -15,8 +16,52 @@ export const MAX_BATCH_CHARS = 16_000;
  */
 export const TIMING_REPORTER = new URL('./timing-reporter.ts', import.meta.url).href;
 
-/** The collector script run once after all shards exit so Node merges every shard's raw V8 coverage files with byte-offset accuracy. */
-export const COVERAGE_COLLECTOR = fileURLToPath(new URL('./coverage-collect.ts', import.meta.url));
+/** The collector entry script run once after all shards exit so Node merges every shard's raw V8 coverage files with byte-offset accuracy. */
+export const COVERAGE_COLLECTOR = fileURLToPath(new URL('./coverage-collect-run.ts', import.meta.url));
+
+/** Top-level `node:test` hook names whose effects leak into sibling files under `--test-isolation=none`. */
+const TOP_LEVEL_HOOKS = new Set(['before', 'after', 'beforeEach', 'afterEach']);
+const HOOK_CANDIDATE = /\b(?:before|after|beforeEach|afterEach)\s*\(/;
+
+/**
+ * Whether `source` calls a `node:test` lifecycle hook (`before`, `after`, `beforeEach`, `afterEach`) at module top
+ * level (outside any `describe`). Under shared-process isolation, top-level hooks wrap or defer past later files in
+ * the same shard, so those files are automatically isolated.
+ */
+export function hasTopLevelHooks(source: string): boolean {
+  if (!HOOK_CANDIDATE.test(source)) return false;
+  const file = ts.createSourceFile('check.ts', source, ts.ScriptTarget.Latest, false);
+  for (const statement of file.statements) {
+    if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) continue;
+    const callee = statement.expression.expression;
+    const name = ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text : undefined;
+    if (name !== undefined && TOP_LEVEL_HOOKS.has(name)) return true;
+  }
+  return false;
+}
+
+/**
+ * Runs `workers` concurrent tasks sharing `controller`; if any rejects, aborts `controller` at once and waits for every
+ * sibling worker to settle before rethrowing the first error (so callers' `finally` cleanup never races live children).
+ */
+export async function runBatchPool(
+  workers: number,
+  run: (signal: AbortSignal) => Promise<void>,
+  controller: AbortController = new AbortController(),
+): Promise<void> {
+  const results = await Promise.allSettled(
+    Array.from({ length: workers }, async () => {
+      try {
+        await run(controller.signal);
+      } catch (error) {
+        controller.abort();
+        throw error;
+      }
+    }),
+  );
+  const rejected = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+  if (rejected !== undefined) throw rejected.reason;
+}
 
 /** One scheduled `node --test` batch: either shared-process isolation (`isolated: false`) or process-per-file (`isolated: true`). */
 export interface ShardBatch {

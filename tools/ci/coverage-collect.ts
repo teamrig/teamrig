@@ -22,7 +22,3 @@ export function collectCoverageFiles(from: string | undefined, to: string | unde
   }
   return moved;
 }
-
-if (process.env[COLLECT_FROM_ENV] !== undefined) {
-  collectCoverageFiles(process.env[COLLECT_FROM_ENV], process.env['NODE_V8_COVERAGE']);
-}

@@ -1,16 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { CHECK_TIME_SCALE } from '../../src/core/time-limit.ts';
 import { SHARD_COVERAGE_ENV } from './child-coverage.ts';
 import {
-  CHILD_COVERAGE_PRELOAD,
-  SLOWEST_REPORTER,
   coverageFindings,
   coverageOptions,
-  coverageRun,
   coverageTotals,
   DEFAULT_SUITE_IDLE_SECONDS,
   NO_COVERAGE_REPORT,
@@ -22,7 +17,6 @@ import {
   POLICY_FILE,
   sourceFiles,
   strayTests,
-  suiteArgs,
   suiteWorkers,
   suiteEnv,
   coverageTempBase,
@@ -166,39 +160,6 @@ describe('sourceFiles and strayTests', () => {
       ['src/b.spec.ts', 'test/c.test.ts', 'tools/d.test.js'],
     );
     assert.match(stray[0] ?? '', /name a test <name>\.test\.ts under src\/ or tools\//);
-  });
-});
-
-describe('suiteArgs', () => {
-  it('measures src and tools, excludes tests and test support, and writes lcov and TAP', () => {
-    const args = suiteArgs(POLICY, 'out.lcov', 'out.tap', 10);
-    assert.deepEqual(args.slice(0, 3), ['--test', '--test-concurrency=10', '--experimental-test-coverage']);
-    for (const arg of [
-      '--test-coverage-include=src/**',
-      '--test-coverage-include=tools/**',
-      '--test-coverage-exclude=**/*.test.ts',
-      '--test-coverage-exclude=src/testing/**',
-      '--test-coverage-exclude=tools/lib/fake-git.ts',
-      '--test-reporter-destination=out.lcov',
-      '--test-reporter-destination=out.tap',
-    ]) {
-      assert.ok(args.includes(arg), arg);
-    }
-    assert.deepEqual(args.slice(-2), ['tools/**/*.test.ts', 'src/**/*.test.ts']);
-  });
-
-  it('ends its output with the slowest files and tests, from the reporter beside it at any root (T5027)', () => {
-    const args = suiteArgs(POLICY, 'out.lcov', 'out.tap', 10);
-    const at = args.indexOf(`--test-reporter=${SLOWEST_REPORTER}`);
-    assert.ok(at >= 0, args.join(' '));
-    assert.equal(args[at + 1], '--test-reporter-destination=stdout');
-    assert.ok(existsSync(fileURLToPath(SLOWEST_REPORTER)), SLOWEST_REPORTER);
-  });
-
-  it('loads the child coverage router beside it in every process of the run (T5551)', () => {
-    const args = suiteArgs(POLICY, 'out.lcov', 'out.tap', 10);
-    assert.equal(args[3], `--import=${CHILD_COVERAGE_PRELOAD}`);
-    assert.ok(existsSync(fileURLToPath(CHILD_COVERAGE_PRELOAD)), CHILD_COVERAGE_PRELOAD);
   });
 });
 
@@ -380,34 +341,6 @@ describe('parseTapSummary', () => {
       { name: 'noisy.test.mjs', exitCode: 4, signal: undefined, durationMs: 57.5054 },
       { name: 'signalled.test.mjs', exitCode: undefined, signal: 'SIGKILL', durationMs: 12 },
     ]);
-  });
-});
-
-describe('coverageRun', () => {
-  it('reads the reports the suite wrote, with repo paths', () => {
-    const lcov = ['SF:/srv/repo/src/a.ts', 'LF:4', 'LH:3', 'end_of_record', ''].join('\n');
-    const run = coverageRun({ lcov, tap: '# tests 2\n', status: 0 }, ['src/a.ts'], (absolute) => absolute.replace('/srv/repo/', ''));
-    assert.deepEqual(run, {
-      report: [{ path: 'src/a.ts', lines: { found: 4, hit: 3 }, branches: { found: 0, hit: 0 }, functions: { found: 0, hit: 0 } }],
-      listing: ['src/a.ts'],
-      summary: { tests: 2, fail: 0, cancelled: 0, skipped: 0, todo: 0, notOk: [], exits: [] },
-      status: 0,
-    });
-  });
-
-  it('counts a report the suite never wrote as no coverage and no summary, which fails the gate', () => {
-    const run = coverageRun({ lcov: undefined, tap: undefined, status: null }, ['src/a.ts'], (absolute) => absolute);
-    assert.deepEqual(run, { report: [], listing: ['src/a.ts'], summary: undefined, status: null });
-    assert.deepEqual(coverageFindings(run, POLICY), [
-      'the test run wrote no TAP summary (exit status null); it crashed or found no test files',
-      NO_COVERAGE_REPORT,
-    ]);
-  });
-
-  it('fails a run whose tests all passed but that reported no coverage with one line, not one per untested file', () => {
-    // As Node ends a run when it cannot read a coverage file: every test passed, exit status 1, an empty lcov report.
-    const run = coverageRun({ lcov: '', tap: '# tests 3\n# pass 3\n', status: 1 }, ['src/a.ts', 'src/b.ts', 'tools/c.ts'], (absolute) => absolute);
-    assert.deepEqual(coverageFindings(run, POLICY), ['the test run exited with status 1 with no failing test', NO_COVERAGE_REPORT]);
   });
 });
 

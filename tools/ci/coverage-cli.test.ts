@@ -121,7 +121,7 @@ describe('coverage-cli', () => {
     try {
       const { status, output } = gate({ 'src/sign.test.ts': `${FULL_TEST}${cutByChild}` }, { ...process.env, NODE_V8_COVERAGE: coverage });
       assert.equal(status, 0, output);
-      assert.match(output, /coverage: dropped coverage-1-1700000000000-1\.json, a coverage file a child of .*sign\.test\.ts left cut short/);
+      assert.match(output, /coverage: dropped coverage-1-1700000000000-1\.json, a coverage file a child of a shared test shard left cut short/);
       assert.doesNotMatch(output, /Could not report code coverage/);
       assert.match(output, /coverage: 1 tests; 1 files: lines 100%/);
     } finally {

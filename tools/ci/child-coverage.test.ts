@@ -88,6 +88,17 @@ describe('processDeps', () => {
     const deps = processDeps({ env: {}, pid: 1, argv: ['node'], on: () => undefined, stderr: { write: () => true } });
     assert.equal(deps.file, '(no file)');
   });
+
+  it('names a shared test shard when running in shard mode rather than argv[1]', () => {
+    const deps = processDeps({
+      env: { [SHARD_COVERAGE_ENV]: '1' },
+      pid: 2,
+      argv: ['node', 'src/first.test.ts'],
+      on: () => undefined,
+      stderr: { write: () => true },
+    });
+    assert.equal(deps.file, 'a shared test shard');
+  });
 });
 
 describe('routeChildCoverage', () => {
