@@ -64,6 +64,9 @@ describe('TempRepo.copyFrom (T5032)', () => {
       writeFileSync(join(template.outside, 'event.json'), '{}');
       copy.copyFrom(template);
       assert.equal(copy.git('rev-parse', 'HEAD'), template.git('rev-parse', 'HEAD'));
+      assert.equal(copy.head(), template.head());
+      assert.equal(copy.head(), copy.git('rev-parse', 'HEAD').trim());
+      assert.equal(existsSync(join(template.dir, '.git', 'hooks', 'pre-commit.sample')), false);
       assert.equal(copy.git('status', '--porcelain'), '');
       assert.equal(readFileSync(join(copy.outside, 'event.json'), 'utf8'), '{}');
       copy.write('app.txt', 'two\n');

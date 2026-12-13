@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -15,6 +15,19 @@ export interface CliRun {
 
 /** Variables a git hook or a CI runner sets, which must never steer git or a CLI under test. */
 const INHERITED_GIT = /^GIT(?:HUB)?_/i;
+
+/** Reads HEAD's commit sha directly from `.git` when loose so fixture setup skips a git spawn. */
+export function readHeadSha(dir: string, fallback: () => string): string {
+  const gitDir = join(dir, '.git');
+  try {
+    const head = readFileSync(join(gitDir, 'HEAD'), 'utf8').trim();
+    const sha = head.startsWith('ref: ') ? readFileSync(join(gitDir, ...head.slice(5).split('/')), 'utf8').trim() : head;
+    if (/^[0-9a-f]{40}$/.test(sha)) return sha;
+  } catch {
+    // Packed ref or non-standard gitdir: fall back to git.
+  }
+  return fallback();
+}
 
 /**
  * A throwaway folder for one test, where the repo tools run as their own process.
@@ -56,12 +69,16 @@ export class TempRepo {
     };
   }
 
-  /** Makes `dir` a repo that commits as AUTHOR. */
+  /** Makes `dir` a repo that commits as AUTHOR, with no default sample hooks to copy or delete. */
   init(): this {
-    this.git('init', '-q');
-    this.git('config', 'user.name', AUTHOR.name);
-    this.git('config', 'user.email', AUTHOR.email);
+    this.git('init', '-q', '--template=');
+    appendFileSync(join(this.dir, '.git', 'config'), `\n[user]\n\tname = ${AUTHOR.name}\n\temail = ${AUTHOR.email}\n`);
     return this;
+  }
+
+  /** The commit sha HEAD points at, read from `.git` when loose so setup helpers skip a git spawn. */
+  head(): string {
+    return readHeadSha(this.dir, () => this.git('rev-parse', 'HEAD').trim());
   }
 
   /**
