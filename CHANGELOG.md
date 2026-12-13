@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.564.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.563.2...teamrig-v0.564.0) (2026-12-13)
+
+
+### Features
+
+* **branch:** branch prune prunes the branches on origin too, by the same rule plus a merged or closed pull request (T6932) ([db6a406](https://github.com/teamrig/teamrig/commit/db6a4066c717b1d2a298abbee902dc1845036dcc))
+* **check:** BRANCH-LEFTOVER flags a repository past register.check.leftoverBranches landed branches (T6932) ([dc694e4](https://github.com/teamrig/teamrig/commit/dc694e4aa2242ddc81d552ec8315df4fd35b6a30))
+* **connector:** codehost.branch-pulls reads the pull requests each branch heads (T6932) ([0f30b65](https://github.com/teamrig/teamrig/commit/0f30b65f87505c234bc88936459d8c59266a5618))
+
+
+### Bug Fixes
+
+* **ci:** the invisible-character check reads no symbolic link, and only the file it checked (T7068) ([a5f19ae](https://github.com/teamrig/teamrig/commit/a5f19ae741924c4591e4dca34f365da3304d9683)), closes [#3410](https://github.com/teamrig/teamrig/issues/3410)
+* **kit:** kit use writes the kit launcher of the version it moves to (T7072) ([e123721](https://github.com/teamrig/teamrig/commit/e123721af3d53c7a1e591d3304e4aa278ae8d2bd))
+* **queue:** a merge, ship or deploy step takes the whole host, as teamrig merge does (T7013) ([40096ab](https://github.com/teamrig/teamrig/commit/40096abc12efd7015e0a1986069240d3a0327cfa))
+
 ## [0.563.2](https://github.com/teamrig/teamrig/compare/teamrig-v0.563.1...teamrig-v0.563.2) (2026-12-13)
 
 
