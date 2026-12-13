@@ -7716,8 +7716,9 @@ lines for the scan and gives them back to the script's own lines), in the hooks 
 folder only (a new script starts `#!/bin/sh` and is made executable; an old one keeps its mode). Each block is first
 named in the install record, so `teamrig kit uninstall` takes out only it. A repository whose `core.hooksPath` names
 another folder (husky's included), a script that is not sh, or one that is a symbolic link gets a `PENDING` line
-naming what to add, and nothing written; a repository git cannot read
-fails the step. Outside a team, or a team naming no repository, a `NOTE` says so. `STEP tab title`:
+naming what to add, and nothing written (pre-push's line named to go right after the `#!` line, before any line
+that reads stdin, as one below a `while read` loop scans nothing); a repository git cannot read fails the step.
+Outside a team, or a team naming no repository, a `NOTE` says so. `STEP tab title`:
 each AI CLI that writes a tab title of its own gets the switch that leaves the title to teamrig's hooks turned on in
 its user settings (an `env` switch such as `CLAUDE_CODE_DISABLE_TERMINAL_TITLE`, named by its adapter), so a tab shows its session's task and
 state; it turns off that AI CLI's own title in every tab, teamrig's or not. `STEP restore`: on Windows, the logon
