@@ -202,17 +202,17 @@ parses each line with teamrig's own `parseEntry` (from `src/read/index.ts`, in
 ## A kit that will not start
 
 teamrig on your PATH runs the kit launcher (`bin/teamrig.mjs` in the kit home, `~/.teamrig`, or `$TEAMRIG_HOME` when
-set), which checks the current version's files before it runs them. The launcher of 0.559.0, 0.562.0 and 0.563.0
-refuses a version that holds `dist/node_modules`, and 0.562.0 and later ship one. So a kit whose launcher is one of
-those three while its current version is 0.562.0 or later answers every command, `kit use` and `kit install` too,
-with this and exit code 1:
+set), which checks the current version's files before it runs them. The launcher of every release before 0.563.1
+refuses a version that holds `dist/node_modules`, and 0.562.0 and later ship one. So a kit whose launcher comes from a
+release before 0.563.1 while its current version is 0.562.0 or later answers every command, `kit use` and
+`kit install` too, with this and exit code 1:
 
 ```text
 teamrig: teamrig files changed: dist/node_modules, ... not in the list; run teamrig kit install, or teamrig kit use <version>
 ```
 
-You get there by installing 0.562.0 or 0.563.0, or by moving a 0.559.0 kit to a later version with `kit use`. The
-0.563.1 launcher and later accept these versions, so `kit update` from 0.559.0 is safe.
+You get there by installing 0.562.0 or 0.563.0, or by moving an older kit, 0.561.0 say, to a later version with
+`kit use`. The 0.563.1 launcher and later accept these versions, so `kit update` from an older kit is safe.
 
 - Claude Code: its hooks and guards run the plugin's own copy of teamrig, so only `teamrig` in a shell fails. Start a
   new session with the plugin at 0.563.1 or later: its start writes the current version's launcher, and `teamrig`
@@ -245,6 +245,6 @@ alike; in cmd.exe write `%USERPROFILE%` for `$HOME`, and with `$TEAMRIG_HOME` se
    ```
 
    In Claude Code a new session with the plugin at `<new>` writes the launcher in place of the last line. Releases
-   after 0.563.2 write it in `kit use` itself, so there the second line is enough. To go back instead, with 0.559.0
-   kept: `node $HOME/.teamrig/versions/0.559.0/dist/cli/main.js kit use 0.559.0 --yes`.
+   after 0.563.2 write it in `kit use` itself, so there the second line is enough. To go back instead to a kept
+   version before 0.562.0, `<old>`: `node $HOME/.teamrig/versions/<old>/dist/cli/main.js kit use <old> --yes`.
 4. Check: `teamrig --version` prints the version you moved to.
