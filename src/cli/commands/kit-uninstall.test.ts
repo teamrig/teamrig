@@ -3,19 +3,20 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { beforeEach, describe, it } from 'node:test';
 import { loadShippedHosts, type HostSource } from '../../composition/host-ports.ts';
-import { isRecord } from '../../core/guards.ts';
+import { isRecord, type JsonRecord } from '../../core/guards.ts';
 import { settingsWriteRefusal } from '../../core/settings-writers.ts';
 import { kitAutoUpdatePath } from '../../kit/kit-auto-update.ts';
 import { kitInstallLockPath } from '../../kit/kit-self-install.ts';
 import { KIT_LOCK_BUSY, kitCurrentPath, kitCurrentRecordPath, kitVersionFolder, kitVersionsFolder } from '../../kit/kit-versions.ts';
-import { isUnsupported } from '../../ports/host/index.ts';
+import { isUnsupported, type HostDenyEdit } from '../../ports/host/index.ts';
 import { CMD_SHIM_SCRIPT, cliLauncherFolder, cliLauncherPath, cmdShimPath, SH_SHIM_SCRIPT, shShimPath } from '../../restore/cli-launcher.ts';
 import { hostDeps } from '../../testing/adapter-deps.ts';
-import { CliHarness, type RunOptions } from '../../testing/cli-harness.ts';
+import { CliHarness, USER_HOME, type RunOptions } from '../../testing/cli-harness.ts';
 import { FakeUserPath, quietRestore } from '../../testing/fake-restore.ts';
 import { holdFileLock } from '../../testing/held-file-lock.ts';
 import { seedKitHome } from '../../testing/kit-home.ts';
 import { MemoryKitTree } from '../../testing/memory-kit-tree.ts';
+import { installRecordPath, withDenyLines, writeInstallRecord } from '../install-record.ts';
 import { EXIT } from '../runtime.ts';
 
 const PLUGIN_HOOKS_TEXT = readFileSync(new URL('../../../plugins/teamrig/hooks/hooks.json', import.meta.url), 'utf8');
@@ -222,6 +223,100 @@ describe('teamrig kit uninstall', () => {
     assert.equal(result.stdout.at(-1), `REFUSED teamrig kit uninstall: ${KIT_LOCK_BUSY}; the hooks files above no longer run it: run this again to remove the kit home`);
     assert.deepEqual(handlerCommands(kit.files.get(CODEX_HOOKS)), ['echo done']);
     assert.deepEqual([installed(), userPath.folders], [before, [PERSONS_FOLDER, BIN]]);
+  });
+
+  describe('the deny lines install added (T7021)', () => {
+    const PERSONS_RULES = '# the person\'s own notes\n';
+
+    function denyPorts(): { readonly file: string; readonly edit: HostDenyEdit; readonly lines: readonly string[] } {
+      assert.ok(codex);
+      const { permissions } = codex(hostDeps({ env: { CODEX_HOME } }));
+      assert.ok(!isUnsupported(permissions) && permissions.denyRules.edit !== undefined, 'the Codex host edits no deny lines');
+      const lines = permissions.denyLines('linux', USER_HOME);
+      return { file: permissions.denyRules.addTo(USER_HOME), edit: permissions.denyRules.edit, lines };
+    }
+
+    /** The person's rules file with every deny line in, as install leaves it, and a record naming `recorded`, plus `rest`. */
+    async function recordedInstall(recorded: readonly string[], rest: JsonRecord = {}): Promise<string> {
+      const { file, edit, lines } = denyPorts();
+      const added = edit.add(PERSONS_RULES, lines);
+      assert.ok(added.ok);
+      await kit.files.write(file, added.value);
+      const deny = withDenyLines({ deny: new Map(), rest }, file, recorded);
+      await writeInstallRecord(kit.files, installRecordPath(KIT_HOME), deny);
+      return file;
+    }
+
+    it('counts the recorded lines it would take out and writes nothing without --yes', async () => {
+      const { lines } = denyPorts();
+      const file = await recordedInstall(lines.slice(0, 2));
+      const before = [kit.files.get(file), kit.files.get(installRecordPath(KIT_HOME))];
+      const result = await kit.run(['kit', 'uninstall'], options());
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      assert.ok(result.stdout.includes(`${PREVIEW} ${file}: deny lines removed 2`), result.stdout.join('\n'));
+      assert.deepEqual([kit.files.get(file), kit.files.get(installRecordPath(KIT_HOME))], before);
+    });
+
+    it("takes out only the recorded lines, keeping the person's and the old file, then the record", async () => {
+      const { lines, edit } = denyPorts();
+      const file = await recordedInstall(lines.slice(0, 2));
+      const before = kit.files.get(file) ?? '';
+      const result = await kit.run(['kit', 'uninstall', '--yes'], options());
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      const wrote = result.stdout.find((line) => line.startsWith(`WROTE ${file}: `)) ?? '';
+      assert.match(wrote, /: deny lines removed 2; the old file is at .*codex-rules-deny.*\.rules$/u);
+      const expected = edit.remove(before, lines.slice(0, 2));
+      assert.ok(expected.ok);
+      assert.equal(kit.files.get(file), expected.value);
+      assert.ok(expected.value.startsWith(PERSONS_RULES));
+      assert.notEqual(expected.value, before);
+      const kept = edit.remove(expected.value, lines.slice(2));
+      assert.ok(kept.ok);
+      assert.notEqual(kept.value, expected.value, 'a line install did not record was taken out');
+      assert.equal(kit.files.get(installRecordPath(KIT_HOME)), undefined);
+    });
+
+    it('keeps the keys of the record it does not read, the deny lines dropped', async () => {
+      const { lines } = denyPorts();
+      await recordedInstall(lines.slice(0, 1), { hooks: { kept: true } });
+      const result = await kit.run(['kit', 'uninstall', '--yes'], options());
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      assert.deepEqual(JSON.parse(kit.files.get(installRecordPath(KIT_HOME)) ?? 'null'), { hooks: { kept: true } });
+    });
+
+    it('says a file holding none of the recorded lines stays, and drops it from the record', async () => {
+      const { file } = denyPorts();
+      await recordedInstall(['a rule install never added']);
+      const before = kit.files.get(file);
+      const preview = await kit.run(['kit', 'uninstall'], options());
+      assert.ok(preview.stdout.includes(`UNCHANGED ${file}: it holds none of the deny lines install added`), preview.stdout.join('\n'));
+      const result = await kit.run(['kit', 'uninstall', '--yes'], options());
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      assert.equal(kit.files.get(file), before);
+      assert.equal(kit.files.get(installRecordPath(KIT_HOME)), undefined);
+    });
+
+    it('drops a file the person removed from the record', async () => {
+      const { lines, file } = denyPorts();
+      await recordedInstall(lines.slice(0, 1));
+      await kit.files.remove(file);
+      const result = await kit.run(['kit', 'uninstall', '--yes'], options());
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      assert.equal(kit.files.get(installRecordPath(KIT_HOME)), undefined);
+    });
+
+    it('refuses a rules file Codex CLI cannot read before anything is removed', async () => {
+      const { lines, file } = denyPorts();
+      await recordedInstall(lines.slice(0, 1));
+      await kit.files.write(file, 'prefix_rule(\n');
+      const hooks = kit.files.get(CODEX_HOOKS);
+      const before = installed();
+      const result = await kit.run(['kit', 'uninstall', '--yes'], options());
+      assert.equal(result.code, EXIT.refused);
+      assert.match(result.stdout[0] ?? '', new RegExp(`^REFUSED teamrig kit uninstall: ${escaped(file)}: .*; nothing removed$`, 'u'));
+      assert.deepEqual([kit.files.get(CODEX_HOOKS), kit.files.get(file)], [hooks, 'prefix_rule(\n']);
+      assert.deepEqual(installed(), before);
+    });
   });
 
   it('fails naming the versions folder a running process holds, having removed the rest', async () => {
