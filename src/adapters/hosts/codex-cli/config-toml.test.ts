@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { rootString, tomlEntries, tomlUnreadLines, withBooleanKey, withBooleanKeyInEach, withBooleanKeyWhereSet, withStringsInRootList, type TomlEdit } from './config-toml.ts';
+import { rootString, tomlEntries, tomlUnreadLines, withBooleanKey, withBooleanKeyInEach, withBooleanKeyWhereSet, withKeyValue, withoutKey, withStringsInRootList, type TomlEdit } from './config-toml.ts';
 
 describe("Codex CLI's config.toml: strings added to a root list", () => {
   const KEY = 'project_doc_fallback_filenames';
@@ -105,6 +105,45 @@ describe("Codex CLI's config.toml: one boolean key set by lines", () => {
     const answer = off('features = { web_search = true }\n');
     assert.equal(answer.ok, false);
     assert.match(answer.ok ? '' : answer.problem, /inline table.*set features\.unified_exec_tty = false in it by hand/);
+  });
+});
+
+/** Whether a key's text after `=` is an empty list, a trailing comment aside. */
+const EMPTY_LIST = (current: string): boolean => /^\[\s*\]\s*(?:#.*)?$/u.test(current.trim());
+
+describe("Codex CLI's config.toml: one key set to any value by lines", () => {
+  it('writes the value as given into a new table, under the header, or beside the root dotted keys', () => {
+    assert.deepEqual(withKeyValue('', 'sandbox_workspace_write', 'writable_roots', '[]', EMPTY_LIST), { ok: true, text: '[sandbox_workspace_write]\nwritable_roots = []\n' });
+    assert.deepEqual(withKeyValue('[s]\nx = 1\n', 's', 'roots', '[]', EMPTY_LIST), { ok: true, text: '[s]\nroots = []\nx = 1\n' });
+    assert.deepEqual(withKeyValue('s.x = 1\n', 's', 'roots', '[]', EMPTY_LIST), { ok: true, text: 's.x = 1\ns.roots = []\n' });
+  });
+
+  it("replaces a value the check does not hold, keeping the key as written, and leaves one it holds", () => {
+    assert.deepEqual(withKeyValue('[s]\n  "roots" = ["/a"] # mine\n', 's', 'roots', '[]', EMPTY_LIST), { ok: true, text: '[s]\n  "roots" = []\n' });
+    assert.deepEqual(withKeyValue('[s]\nroots = [ ] # none\n', 's', 'roots', '[]', EMPTY_LIST), { ok: true, text: undefined });
+  });
+
+  it('refuses an inline table, naming the value to set by hand', () => {
+    const answer = withKeyValue('s = { x = 1 }\n', 's', 'roots', '[]', EMPTY_LIST);
+    assert.match(answer.ok ? '' : answer.problem, /inline table.*set s\.roots = \[\] in it by hand/);
+  });
+});
+
+describe("Codex CLI's config.toml: one key taken out by lines", () => {
+  it('takes out each line setting the key, under its header or as a root dotted key, every other line and the header kept', () => {
+    assert.deepEqual(withoutKey('[s]\nroots = []\nx = 1\n', 's', 'roots'), { ok: true, text: '[s]\nx = 1\n' });
+    assert.deepEqual(withoutKey('s.roots = []\nmodel = "m"\r\n', 's', 'roots'), { ok: true, text: 'model = "m"\r\n' });
+  });
+
+  it("changes nothing where no line sets it, nor for another table's same-named key or a line inside a multi-line string", () => {
+    assert.deepEqual(withoutKey('[t]\nroots = []\n', 's', 'roots'), { ok: true, text: undefined });
+    assert.deepEqual(withoutKey('note = """\n[s]\nroots = []\n"""\n', 's', 'roots'), { ok: true, text: undefined });
+  });
+
+  it('refuses an inline table that may hold the key, and passes one that cannot', () => {
+    const answer = withoutKey('s = { roots = [] }\n', 's', 'roots');
+    assert.match(answer.ok ? '' : answer.problem, /inline table that may hold roots.*by hand/);
+    assert.deepEqual(withoutKey('s = { x = 1 }\n', 's', 'roots'), { ok: true, text: undefined });
   });
 });
 
