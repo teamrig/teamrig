@@ -172,6 +172,10 @@ with its brief and records each answer: record nothing for them here.
 
 ## 5. End
 
+Once every card you asked has its answer, the `update` that records the last one ends the meeting by itself
+(`MEETING every card asked has an answer, so it ends by itself`), with the same lines as below: you need not end it.
+End it yourself only when the human leaves with cards still open:
+
 ```sh
 teamrig meeting end --session lead
 ```

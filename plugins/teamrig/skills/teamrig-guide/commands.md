@@ -4797,7 +4797,7 @@ DECISIONS 1 waiting on owner (decision or approval)
   Read each card to owner as it stands, each figure explained; where one says no card yet, ask its owner for it (check flags it NO-CARD). Never point to a doc; `teamrig show <id>` prints a task whole.
   Ask in plain text, never with the question picker: each card's options numbered, your recommendation first; owner answers in their own words.
   A question a card does not answer is its task owner's to find: teamrig add --owner <id> --due <date> --session lead, then relay the answer; never look it up yourself.
-  Record each answer in the same turn: teamrig update <id> --decided --note "owner decided: <decision>" --session lead; the card leaves the agenda, and meeting end tells each task's owner.
+  Record each answer in the same turn: teamrig update <id> --decided --note "owner decided: <decision>" --session lead; the card leaves the agenda, and once every card has its answer the meeting ends by itself and tells each task's owner.
   A card owner puts off to a date: teamrig update <id> --later <date> --note "owner put it off: <why>" --session lead; it waits in LATER until then.
 LATE 1 past their due date
   T4 open, Improvements, score 30, p2, owner api, due 10-14 | Retry the signup call
@@ -4874,6 +4874,11 @@ Every card the agenda asked that got no answer carries over: the meeting records
 asks it first, under `Carried over <n>, asked at the last meeting and still open, first:`, then
 `New since the last meeting <n>:` before the rest. A carried card whose wait on the owner cleared meanwhile is asked
 no more.
+
+The daily meeting ends by itself once every card it asked has an answer (T6995): the lead's `update --decided` or
+`--later` that answers the last card, or the owner's own `owner decide` or `owner later`, prints
+`MEETING every card asked has an answer, so it ends by itself` and ends it as `meeting end` would, each session told.
+Run `meeting end` only to close it with cards still open, which carry over.
 
 With a meeting id, `meeting end M3` ends a scheduled meeting instead: one booked with
 `meeting schedule`, scheduled or started, is done; `--note` records what came of it. The lead or the session met
