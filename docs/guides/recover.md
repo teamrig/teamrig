@@ -3,11 +3,13 @@
 A session's work outlives the session. Its tasks, notes and handover are files on disk, so a reboot that kills every
 tab, or a context grown too long to work in, costs a restart, never the thread. This guide is how a session comes
 back: reopened after a crash or a reboot, started fresh at a task boundary with its handover, and the turn log that
-keeps what a tab showed. Each feature's keys in the [team config](../configuration.md) set what it does.
+keeps what a tab showed. Each feature's keys in the [team config](../configuration.md) set what it does. The last
+section gets teamrig itself running again when its kit launcher refuses every command.
 
 - [After a crash or a reboot](#after-a-crash-or-a-reboot)
 - [A fresh context](#a-fresh-context)
 - [The turn log](#the-turn-log)
+- [A kit that will not start](#a-kit-that-will-not-start)
 
 Every command is in [commands](../../plugins/teamrig/skills/teamrig-guide/commands.md), and what each hook does in
 [hooks and permissions](../../plugins/teamrig/skills/teamrig-guide/hooks.md).
@@ -196,3 +198,53 @@ and each session start removes the hour files wholly past `turnLog.keepHours` (2
 busy session keeps a day's worth and no file is ever rewritten. `turnLog.enabled: false` writes nothing. A reader
 parses each line with teamrig's own `parseEntry` (from `src/read/index.ts`, in
 [room for other tools](../how-it-works.md#room-for-other-tools)).
+
+## A kit that will not start
+
+teamrig on your PATH runs the kit launcher (`bin/teamrig.mjs` in the kit home, `~/.teamrig`, or `$TEAMRIG_HOME` when
+set), which checks the current version's files before it runs them. The launcher of 0.559.0, 0.562.0 and 0.563.0
+refuses a version that holds `dist/node_modules`, and 0.562.0 and later ship one. So a kit whose launcher is one of
+those three while its current version is 0.562.0 or later answers every command, `kit use` and `kit install` too,
+with this and exit code 1:
+
+```text
+teamrig: teamrig files changed: dist/node_modules, ... not in the list; run teamrig kit install, or teamrig kit use <version>
+```
+
+You get there by installing 0.562.0 or 0.563.0, or by moving a 0.559.0 kit to a later version with `kit use`. The
+0.563.1 launcher and later accept these versions, so `kit update` from 0.559.0 is safe.
+
+- Claude Code: its hooks and guards run the plugin's own copy of teamrig, so only `teamrig` in a shell fails. Start a
+  new session with the plugin at 0.563.1 or later: its start writes the current version's launcher, and `teamrig`
+  runs again. A kit pinned to 0.562.0 or 0.563.0 (below) stays as it is: take the steps first.
+- Codex CLI, Antigravity CLI and any AI CLI whose hooks run `teamrig`: every hook goes through the broken launcher, so
+  every tool call is refused and no session start can repair it. Take the steps in a terminal of your own.
+
+The steps run a kept version's CLI with Node, past the launcher. They are written for a POSIX shell and PowerShell
+alike; in cmd.exe write `%USERPROFILE%` for `$HOME`, and with `$TEAMRIG_HOME` set use it for `$HOME/.teamrig`.
+`<v>` is any version folder in `$HOME/.teamrig/versions` (the broken one works).
+
+1. See where you stand: `node $HOME/.teamrig/versions/<v>/dist/cli/main.js kit versions` names the current version
+   and says whether `kit use` pinned it.
+2. Not pinned: install the newest release, which writes its own launcher. If it says the stable release is older than
+   yours, add `--channel preview`.
+
+   ```sh
+   node $HOME/.teamrig/versions/<v>/dist/cli/main.js kit update --yes
+   ```
+
+3. Pinned (you ran `kit use <version>`): a pin holds the current version against `kit update`, `kit install` and a
+   session start, so rerunning the install script leaves the kit broken too. Fetch the newest release, move the pin
+   to it with its own CLI, then have that CLI write its launcher. `<new>` is the version the first line installs, and
+   `<sha>` its tag's commit, which `git ls-remote --tags https://github.com/teamrig/teamrig v<new>` prints.
+
+   ```sh
+   node $HOME/.teamrig/versions/<v>/dist/cli/main.js kit update --yes
+   node $HOME/.teamrig/versions/<new>/dist/cli/main.js kit use <new> --yes
+   node $HOME/.teamrig/versions/<new>/dist/cli/main.js kit install --tag v<new> --commit <sha> --yes
+   ```
+
+   In Claude Code a new session with the plugin at `<new>` writes the launcher in place of the last line. Releases
+   after 0.563.2 write it in `kit use` itself, so there the second line is enough. To go back instead, with 0.559.0
+   kept: `node $HOME/.teamrig/versions/0.559.0/dist/cli/main.js kit use 0.559.0 --yes`.
+4. Check: `teamrig --version` prints the version you moved to.

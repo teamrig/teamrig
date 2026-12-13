@@ -324,7 +324,7 @@ question, no prompt while nobody answers, notes between sessions and waking on u
 ## Recovering a session
 
 How a session comes back has its own guide, [Recover from a crash or a full context](guides/recover.md): after a
-crash or a reboot, a fresh context and the turn log.
+crash or a reboot, a fresh context, the turn log and a kit whose launcher refuses every command.
 
 ## Keeping it safe
 
