@@ -5,15 +5,20 @@ import { describe, it } from 'node:test';
 import { parseVersion } from '../core/release-version.ts';
 import { CLIENT_MANIFEST, clientFileHash } from '../exec/client-integrity.ts';
 import { MemoryLauncherFiles } from '../testing/memory-launcher-files.ts';
-import { kitCurrentPath, kitCurrentRecordPath, kitVersionFolder, kitVersionsFolder } from './kit-versions.ts';
+import { kitCurrentPath, kitCurrentRecordPath, kitSourcePath, kitVersionFolder, kitVersionsFolder } from './kit-versions.ts';
 import {
   checkInstall,
+  checkKept,
   ENTRY_FLAG,
   EVENT_FLAG,
   failureExit,
   folderFault,
   isHookAnswer,
   isRelease,
+  keptFix,
+  keptSourcePath,
+  keptVersionAsked,
+  keptVersions,
   launch,
   LAUNCHER_ENTRIES,
   type LauncherProcess,
@@ -63,6 +68,31 @@ function installedWith(shipped: Readonly<Record<string, string>>): MemoryLaunche
   return files;
 }
 
+const KEPT = '1.2.0';
+const KEPT_FOLDER = join(KIT, 'versions', KEPT);
+
+/** Keeps `version` of SHIPPED beside the current one, as `kit use` leaves it: its folder, list and source record. */
+function keep(files: MemoryLauncherFiles, version: string, record: string | undefined = undefined): string {
+  const folder = join(KIT, 'versions', version);
+  const list: Record<string, string> = {};
+  for (const [path, text] of Object.entries(SHIPPED)) {
+    files.put(join(folder, path), text);
+    list[path] = textHash(text);
+  }
+  const listText = `${JSON.stringify({ files: list }, null, 2)}\n`;
+  files.put(join(folder, LIST_PATH), listText);
+  files.put(keptSourcePath(KIT, version), record ?? JSON.stringify({ source: { kind: 'claude-code-plugin' }, listHash: textHash(listText) }));
+  return folder;
+}
+
+/** An install whose current is broken (a changed main.js), with KEPT kept intact. */
+function brokenWithKept(): MemoryLauncherFiles {
+  const files = installed();
+  files.put(join(FOLDER, MAIN), 'changed');
+  keep(files, KEPT);
+  return files;
+}
+
 describe('the launcher repeats what teamrig holds', () => {
   it('hashes a file as the build lists it, CRLF read as LF', () => {
     for (const text of ['a\r\nb\n', '', 'x']) assert.equal(textHash(text), clientFileHash(text));
@@ -77,6 +107,7 @@ describe('the launcher repeats what teamrig holds', () => {
     assert.equal(join(KIT, 'current.json'), kitCurrentRecordPath(KIT));
     assert.equal(FOLDER, kitVersionFolder(KIT, VERSION));
     assert.equal(join(KIT, 'versions'), kitVersionsFolder(KIT));
+    assert.equal(keptSourcePath(KIT, VERSION), kitSourcePath(KIT, VERSION));
   });
 
   it('takes the versions the release parser takes', () => {
@@ -240,6 +271,69 @@ describe('folderFault', () => {
   });
 });
 
+describe('checkKept', () => {
+  it('gives the entry of an intact kept version, whatever current holds', async () => {
+    assert.deepEqual(await checkKept(brokenWithKept(), KIT, KEPT, MAIN, LAUNCHER_HASH), { kind: 'intact', entry: join(KEPT_FOLDER, MAIN) });
+  });
+
+  it('refuses a word that is no release, and a version with no source record or a broken one', async () => {
+    const noRecord = brokenWithKept();
+    noRecord.remove(keptSourcePath(KIT, KEPT));
+    const badRecord = installed();
+    keep(badRecord, KEPT, '{');
+    assert.deepEqual(await checkKept(brokenWithKept(), KIT, '../1.2.3', MAIN, LAUNCHER_HASH), { kind: 'broken', why: '../1.2.3 is no release version' });
+    for (const files of [noRecord, badRecord]) assert.deepEqual(await checkKept(files, KIT, KEPT, MAIN, LAUNCHER_HASH), { kind: 'broken', why: `${KEPT} is not kept` });
+  });
+
+  it('refuses a kept version whose list is not the one its record holds, or whose files changed', async () => {
+    const otherList = installed();
+    keep(otherList, KEPT, JSON.stringify({ source: { kind: 'claude-code-plugin' }, listHash: 'b'.repeat(64) }));
+    const changed = brokenWithKept();
+    changed.put(join(KEPT_FOLDER, 'dist/core/words.js'), 'export const words = 9;\n');
+    assert.deepEqual(await checkKept(otherList, KIT, KEPT, MAIN, LAUNCHER_HASH), { kind: 'broken', why: 'install record changed' });
+    assert.deepEqual(await checkKept(changed, KIT, KEPT, MAIN, LAUNCHER_HASH), { kind: 'broken', why: 'teamrig files changed: dist/core/words.js' });
+  });
+});
+
+describe('keptVersions', () => {
+  it('lists each kept release newest first, current and folders with no source record left out', async () => {
+    const files = installed();
+    files.put(keptSourcePath(KIT, VERSION), '{}');
+    for (const version of ['1.2.0', '0.9.10', '1.10.0', '0.10.1']) keep(files, version);
+    files.addFolder(join(KIT, 'versions', '1.1.0'));
+    files.addFolder(join(KIT, 'versions', 'scratch'));
+    files.put(keptSourcePath(KIT, 'scratch'), '{}');
+    assert.deepEqual(await keptVersions(files, KIT), ['1.10.0', '1.2.0', '0.10.1', '0.9.10']);
+  });
+
+  it('lists none when versions/ is missing', async () => {
+    assert.deepEqual(await keptVersions(new MemoryLauncherFiles(), KIT), []);
+  });
+});
+
+describe('keptVersionAsked', () => {
+  const asked = (rest: readonly string[]): string | undefined => keptVersionAsked({ entry: MAIN, event: undefined, rest });
+
+  it('reads the version of a kit use that names one', () => {
+    assert.equal(asked(['kit', 'use', KEPT, '--yes']), KEPT);
+    assert.equal(asked(['kit', 'use', KEPT]), KEPT);
+  });
+
+  it('reads no version from any other call', () => {
+    for (const rest of [['kit', 'use', '--latest', '--yes'], ['kit', 'use'], ['kit', 'use', '../1.2.0'], ['kit', 'install', KEPT], ['list'], ['hook', 'kit', 'use', KEPT], []]) {
+      assert.equal(asked(rest), undefined, rest.join(' '));
+    }
+  });
+});
+
+describe('keptFix', () => {
+  it('names the kept versions, the versions command when none were read, and a new install when none is kept', () => {
+    assert.equal(keptFix(['1.2.0', '1.1.0']), 'run teamrig kit use <version> --yes naming a kept version: 1.2.0, 1.1.0');
+    assert.equal(keptFix(undefined), 'run teamrig kit use <version> --yes naming a kept version (teamrig kit versions lists them)');
+    assert.equal(keptFix([]), 'no other version is kept, so install teamrig again');
+  });
+});
+
 describe('readWords', () => {
   it('takes the launcher flags off the front and keeps the CLI words', () => {
     assert.deepEqual(readWords([ENTRY_FLAG, 'guard-main', EVENT_FLAG, 'PreToolUse', 'hook', 'exec-guard', '--host', 'codex-cli']), {
@@ -271,6 +365,11 @@ describe('failureExit', () => {
 
   it('blocks a prompt, a guard event, and an unknown or missing event', () => {
     for (const event of ['UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'Something', undefined]) assert.equal(failureExit(hook(event), 'why').code, 2, String(event));
+  });
+
+  it('says why and the way out, the kept versions named when read', () => {
+    assert.equal(failureExit({ entry: MAIN, event: undefined, rest: ['list'] }, 'why', [KEPT]).note, `teamrig: why; ${keptFix([KEPT])}`);
+    assert.equal(failureExit({ entry: MAIN, event: undefined, rest: ['list'] }, 'why').note, `teamrig: why; ${keptFix(undefined)}`);
   });
 
   it('reads only 0 and 2 as hook answers', () => {
@@ -341,6 +440,43 @@ describe('launch', () => {
     const context = fakeProcess([EVENT_FLAG, 'Stop', 'hook', 'stop'], installed());
     await launch(context);
     assert.equal(context.fix?.(1), 0);
+  });
+
+  it('on a broken current, names the kept versions in the refusal', async () => {
+    const host = fakeProcess(['list'], brokenWithKept());
+    await launch(host);
+    assert.deepEqual([host.runs, host.exits], [[], [1]]);
+    assert.equal(host.errors.join(''), `teamrig: teamrig files changed: ${MAIN}; ${keptFix([KEPT])}\n`);
+  });
+
+  it('on a broken current, runs a shell kit use of an intact kept version from that version', async () => {
+    const host = fakeProcess(['kit', 'use', KEPT, '--yes'], brokenWithKept());
+    await launch(host);
+    assert.deepEqual(host.runs, [[join(KEPT_FOLDER, MAIN), ['kit', 'use', KEPT, '--yes']]]);
+    assert.deepEqual(host.exits, []);
+  });
+
+  it('runs a kit use of a kept version from current while current is intact', async () => {
+    const files = installed();
+    keep(files, KEPT);
+    const host = fakeProcess(['kit', 'use', KEPT, '--yes'], files);
+    await launch(host);
+    assert.deepEqual(host.runs, [[join(FOLDER, MAIN), ['kit', 'use', KEPT, '--yes']]]);
+  });
+
+  it('on a broken current, refuses a kit use of a broken kept version, naming both faults', async () => {
+    const files = brokenWithKept();
+    files.put(join(KEPT_FOLDER, MAIN), 'changed too');
+    const host = fakeProcess(['kit', 'use', KEPT, '--yes'], files);
+    await launch(host);
+    assert.deepEqual([host.runs, host.exits], [[], [1]]);
+    assert.match(host.errors.join(''), new RegExp(`^teamrig: teamrig files changed: ${MAIN}, and kept ${KEPT.replaceAll('.', '\\.')}: teamrig files changed: ${MAIN}; `));
+  });
+
+  it('on a broken current, still blocks a hook call that names a kept version', async () => {
+    const host = fakeProcess([EVENT_FLAG, 'PreToolUse', 'hook', 'kit', 'use', KEPT], brokenWithKept());
+    await launch(host);
+    assert.deepEqual([host.runs, host.exits], [[], [2]]);
   });
 
   it('leaves a shell call’s exit to the CLI', async () => {
