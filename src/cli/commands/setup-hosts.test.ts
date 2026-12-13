@@ -174,7 +174,18 @@ describe('teamrig setup hosts: a host that loads no plugin', () => {
     assert.match(result.stdout[0] ?? '', /^FAILED Codex: the plugin's hooks file .* is missing; nothing written$/u);
   });
 
-  it('skips a host whose sessions teamrig is not told of, naming the commands to run by hand', async () => {
+  it("sets up the own files of a host whose sessions teamrig is not told of, with no program to look for on PATH", async () => {
+    const kit = await machine();
+    await kit.files.write(`${PLUGIN_ROOT}/skills/teamrig-guide/SKILL.md`, '---\nname: teamrig-guide\ndescription: the guide\n---\n');
+    const source = codexSource();
+    const noLauncher: HostSource = (given) => ({ ...source(given), launcher: unsupported('no session of the host is told'), userHooks: unsupported('no hooks file of the person is kept') });
+    const result = await run(kit, [], { agy: { name: 'Antigravity', ports: noLauncher, sessionVariables: NO_VARIABLES, repoGlobs: [] } });
+    assert.equal(result.code, EXIT.ok, result.stdout.concat(result.stderr).join('\n'));
+    assert.equal(result.stdout[0], "SETUP Antigravity: teamrig's hooks and skills in your own files");
+    assert.ok(result.stdout.some((line) => line.startsWith(`  PREVIEW nothing written (add --yes to write) ${CODEX_HOME}/skills/teamrig: inserted 1,`)), result.stdout.join('\n'));
+  });
+
+  it('skips a host whose sessions teamrig is not told of and that keeps no own files, naming the commands to run by hand', async () => {
     const kit = await machine();
     const result = await run(kit, ['--yes'], { bare: { name: 'Bare CLI', ports: bareHost, sessionVariables: NO_VARIABLES, repoGlobs: [] } });
     assert.equal(result.code, EXIT.ok);

@@ -7246,8 +7246,9 @@ that installs plugins gets teamrig's plugin through its own program: the teamrig
 lacks it, then the plugin is installed (`PREVIEW` names each `RUN` line; `INSTALLED` once done); where teamrig is
 already installed it prints `UNCHANGED` and a `NOTE` naming the update step, and runs nothing. A CLI that loads no
 plugin gets `setup hooks` and `setup skills` for it, their lines indented under a `SETUP` line, so their refusals and
-notes hold here too, and the run must come from the installed plugin. A CLI not on PATH, or one whose sessions teamrig
-is not told of, prints `SKIPPED` with why. A CLI whose step fails prints `FAILED` with the step and what it said; the
+notes hold here too, and the run must come from the installed plugin. A CLI not on PATH prints `SKIPPED` with why;
+one whose sessions teamrig is not told of names no program to look for, so it gets its hooks and skills in your own
+files all the same, and prints `SKIPPED` only when it keeps neither. A CLI whose step fails prints `FAILED` with the step and what it said; the
 others still run, and the run exits 1. Its `--yes` installs a plugin or writes a host's hooks, a permission the owner's
 to make, so it is refused where an agent runs it; the preview stays open.
 
