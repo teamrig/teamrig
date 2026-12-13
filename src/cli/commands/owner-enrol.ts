@@ -4,10 +4,10 @@ import type { JsonRecord } from '../../core/guards.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import { enrolmentOnRecord } from '../../owner-proof/enrolment.ts';
 import type { PinnedKey } from '../../owner-proof/pin.ts';
-import { isOwnerProofAdapterId, OWNER_PROOF_ADAPTERS, type OwnerProofAdapterId } from '../../owner-proof/port.ts';
+import { isOwnerProofAdapterId, OWNER_PROOF_ADAPTERS, type OwnerProofAdapter, type OwnerProofAdapterId } from '../../owner-proof/port.ts';
 import { refuseUnlessPerson } from '../agent-run.ts';
 import { noPositionals, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
-import { checkedNextConfig, configFileJson, configLockOf, openTeamKit, requireConfig, rewritableConfig } from '../kit.ts';
+import { checkedNextConfig, configFileJson, configLockOf, openTeamKit, requireConfig, rewritableConfig, type Kit, type LoadedConfig } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 
 /** The key name `owner enrol` makes when `--key` names none. */
@@ -95,6 +95,28 @@ export async function ownerEnrol(args: ParsedArgs, runtime: CliRuntime): Promise
   noPositionals(args);
   const adapterId = adapterOf(requiredFlag(args.flags, 'adapter'));
   const keyId = keyIdOf(args.flags.get('key'));
+  const ready = await readyEnrolment(runtime, adapterId);
+  if (!yes) {
+    runtime.out.stdout(enrolPreviewLine(keyId, adapterId));
+    return EXIT.ok;
+  }
+  return enrolOwner(runtime, ready, keyId);
+}
+
+/** A team an owner key may be enrolled for, as {@link readyEnrolment} found it. */
+export interface ReadyEnrolment {
+  readonly kit: Kit;
+  readonly config: KitConfig;
+  readonly load: LoadedConfig;
+  readonly adapterId: OwnerProofAdapterId;
+  readonly adapter: OwnerProofAdapter;
+}
+
+/**
+ * The run's team, read for an enrol: refused on a config that cannot be rewritten, when a key is pinned already or was
+ * ever enrolled, and when the adapter cannot make a key on this system. Nothing is asked or written.
+ */
+export async function readyEnrolment(runtime: CliRuntime, adapterId: OwnerProofAdapterId): Promise<ReadyEnrolment> {
   const kit = await openTeamKit(runtime);
   const config: KitConfig = requireConfig(kit, runtime, 'read');
   const load = rewritableConfig(kit);
@@ -104,10 +126,15 @@ export async function ownerEnrol(args: ParsedArgs, runtime: CliRuntime): Promise
   if (!(await adapter.available())) {
     throw new RefusedError(`the ${adapterId} owner proof adapter cannot make a key on this system`);
   }
-  if (!yes) {
-    runtime.out.stdout(enrolPreviewLine(keyId, adapterId));
-    return EXIT.ok;
-  }
+  return { kit, config, load, adapterId, adapter };
+}
+
+/**
+ * The owner's gesture makes the key, then it is pinned under the config lock: `owner enrol --yes`'s write, which
+ * `teamrig install`'s inputs step reuses once the person said yes. The caller has made sure a person runs it.
+ */
+export async function enrolOwner(runtime: CliRuntime, ready: ReadyEnrolment, keyId: string): Promise<ExitCode> {
+  const { kit, config, load, adapterId, adapter } = ready;
   const outcome = await adapter.enrol(keyId);
   if (outcome.kind === 'declined') {
     throw new RefusedError(`the owner declined ${adapterId}'s prompt, so no key was made and nothing was written`);
