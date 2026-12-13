@@ -644,7 +644,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   kit use <version>|--latest [--yes]   moves which kept version the kit home names current (hosts run it once
       their hooks point at the kit home), refusing one whose files no longer match its integrity list; a named
       version is pinned, so a newer plugin's session start leaves it current, and --latest moves to the newest
-      kept one and clears the pin; without --yes it shows the move and writes nothing; only the person writes
+      kept one and clears the pin; then it writes the kit launcher of the version it moved to, so teamrig on
+      PATH runs that version; without --yes it shows the move and writes nothing; only the person writes
       it, never an agent's tool call; it waits up to 30 s for a session start's copy and is refused past that
   kit prune [--yes]            removes the kept versions past the rollback window (all but the current one,
       the newest newer one and the two before it) and what stopped installs left; without --yes it names

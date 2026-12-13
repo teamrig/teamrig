@@ -5870,7 +5870,9 @@ program that lifts it as teamrig does.
 
 Moves which kept version the kit home names current; hosts run it once their hooks point at the kit home. A named
 version is pinned, so a session start of a newer plugin leaves it current; `--latest` moves to the newest kept version
-and clears the pin. Without `--yes` it shows the move and writes nothing. Only you write it, in your terminal or by
+and clears the pin. Then it writes the kit launcher of the version it moved to (`<kit home>/bin/teamrig.mjs`), so
+`teamrig` on your PATH runs that version; it fails, saying why, when that version's copy holds no launcher it can
+write. Without `--yes` it shows the move and writes nothing. Only you write it, in your terminal or by
 typing `/teamrig`: it names the code behind every host's guards once their hooks point there, so an agent's tool call
 is refused. It waits up to 30 s while a session start copies a release, and is `REFUSED` past that: `another teamrig
 process holds the kit install lock (a session start copying a release); retry`.
@@ -5890,6 +5892,7 @@ Output:
 
 ```text
 WROTE current 0.502.1 (was 0.503.0), pinned: a session start of a newer plugin leaves it in use until teamrig kit use --latest
+WROTE /srv/ada/.teamrig/bin/teamrig.mjs: the kit launcher of teamrig 0.502.1
 ```
 
 It is `REFUSED` for a version that is not kept (it names the kept ones), one whose files no longer match its
