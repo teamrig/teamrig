@@ -33,6 +33,7 @@ import type { CommitLog } from '../push-guard/commit-size.ts';
 import type { ChangeGit } from '../changes/source.ts';
 import type { RepoState } from '../push-guard/push.ts';
 import type { Checkout } from '../statusline/head-file.ts';
+import type { GitHooks } from '../git-hooks/hooks-place.ts';
 import type { SecretsGit } from '../secret-guard/secrets-git.ts';
 import type { CredentialStore } from '../core/credentials.ts';
 import type { KeyPorts } from '../core/terminal.ts';
@@ -222,6 +223,8 @@ export interface RunOptions {
   readonly commitLog?: CommitLog;
   /** The repository `teamrig secrets` scans, such as a `FakeSecretsGit`; default none it can read. */
   readonly secretsGit?: SecretsGit;
+  /** Where each repository's hook scripts live and their modes, such as a `FakeGitHooks`; default git reads no repository. */
+  readonly gitHooks?: GitHooks;
   /** The operating system the CLI sees; default Linux. */
   readonly platform?: NodeJS.Platform;
   /** The machine's time zone; default UTC. */
@@ -411,6 +414,7 @@ export class CliHarness {
       ...(options.commitLog === undefined ? {} : { commitLog: options.commitLog }),
       ...(options.changeGit === undefined ? {} : { changeGit: options.changeGit }),
       ...(options.secretsGit === undefined ? {} : { secretsGit: options.secretsGit }),
+      ...(options.gitHooks === undefined ? {} : { gitHooks: options.gitHooks }),
       ...(options.platform === undefined ? {} : { platform: options.platform }),
       ...(options.processes === undefined ? {} : { processes: options.processes }),
       ...(options.stepHandoff === undefined ? {} : { stepHandoff: options.stepHandoff }),
