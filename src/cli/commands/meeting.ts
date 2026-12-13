@@ -260,8 +260,9 @@ async function goalBoard(runtime: CliRuntime, mk: MeetingKit, { own, teams }: Ro
 
 /**
  * The agenda: the register's part (the goal scoreboard, then decisions and incidents, with those of every team under
- * the lead's, then late and done), the leaders' calls since the meeting before (agendaCallLines), the stats' top lines over the lead's tree (Health, flow, the days at the usage limit;
- * statsTopLines, the fold `stats` and the pane's Stats tab print), today's scheduled meetings and the missed ones, the
+ * the lead's, then late and done), the leaders' calls since the meeting before (agendaCallLines), the stats' top lines
+ * over the lead's tree (Health, flow, the days at the usage limit; statsTopLines, the fold `stats` and the pane's Stats
+ * tab print), today's scheduled meetings and the missed ones, the
  * self-merges since the meeting before, the lead's inbox marked read, then the week's use and, under it, the planned
  * week's fit (as `plan` gives it).
  */
