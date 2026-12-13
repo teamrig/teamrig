@@ -66,8 +66,20 @@ export async function refuseAnotherTabSession(args: ParsedArgs, runtime: CliRunt
   }
 }
 
+/**
+ * The tab's binding in another team of the kit home, when `team`'s own marks name no session for it (T3127): the one
+ * lookup both the write gate above and `inbox read`'s bind gate take, so a tab bound in one team neither writes nor
+ * binds in another. Undefined when the tab is bound in `team`, whose own check then holds, or nowhere.
+ */
+export async function tabBoundInAnotherTeam(runtime: CliRuntime, team: string, kit: Kit, roster: Roster, hostSession: string): Promise<TabBinding | undefined> {
+  if ((await markedSessionOf(runtime, kit, roster, hostSession)) !== undefined) {
+    return undefined;
+  }
+  return bindingElsewhere(runtime, team, hostSession);
+}
+
 /** A tab's binding in one team of the kit home: the team, and its session's id there. */
-interface TabBinding {
+export interface TabBinding {
   readonly team: string;
   readonly session: string;
 }

@@ -129,6 +129,17 @@ describe('runCli: a tab bound in one team writes in no other (T3127)', () => {
     assert.deepEqual(ops.stdout, ["REFUSED this tab is web's front: a session runs teamrig's writes only as itself, in its own team, not as ops's run"]);
   });
 
+  it('binds a tab bound in one team in no other team from a tool call, so its writes there stay refused', async () => {
+    const kit = await frontTab();
+    const before = await t1Of(kit);
+    const bind = await kit.run(['inbox', 'read', '--session', 'lead'], { env: { ...FRONT, TEAMRIG_TEAM: 'app', CLAUDECODE: '1' } });
+    assert.equal(bind.code, EXIT.refused);
+    assert.match(bind.stdout.join('\n'), /this tab is web's front: a tab bound in one team binds in no other team from a tool call/);
+    const approve = await kit.run(['approve', 'T1', '--note', 'looks fine', '--session', 'lead'], { env: FRONT });
+    assert.equal(approve.code, EXIT.refused, 'app holds no mark for the tab, so the any-team check still refuses');
+    assert.equal(await t1Of(kit), before, 'T1 still waits, unapproved');
+  });
+
   it("lets the tab write in its own team and read in any, and leaves a tab bound in the command's team to that team's check", async () => {
     const kit = await frontTab();
     assert.equal((await kit.run(['inbox', 'add', '--to', 'lead', '--text', 'front is ready', '--session', 'front'], { env: { ...FRONT, TEAMRIG_TEAM: 'web' } })).code, EXIT.ok);
