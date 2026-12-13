@@ -7,7 +7,7 @@ import { lookForTeam } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { askWord, askYes } from '../terminal-yes.ts';
 import { indentedRun } from './install-indent.ts';
-import { scopesOf, saveKey, teamGithubRepos } from './key.ts';
+import { scopesOf, saveKey, teamRepos } from './key.ts';
 import { chooseKitAutoUpdate } from './kit.ts';
 import { DEFAULT_OWNER_KEY, enrolOwner, readyEnrolment, type EnrolmentLook } from './owner-enrol.ts';
 
@@ -25,8 +25,8 @@ const [DEFAULT_CHANNEL] = CHANNELS;
 
 /**
  * `teamrig install`'s inputs step: what a person chooses or holds, asked once after the yes rather than left for them
- * to find. Kit auto-update (on, the stable channel, by default) is the person's on every machine; a GitHub key per
- * owner of the team's `github.repos` and the owner key belong to the team the run stands in, so outside one they are
+ * to find. Kit auto-update (on, the stable channel, by default) is the person's on every machine; a key per
+ * owner of the team's repositories and the owner key belong to the team the run stands in, so outside one they are
  * a NOTE naming the command for later. A key is saved by the system store's own hidden prompt and the owner key made
  * by the system's own gesture, as `key add` and `owner enrol` do: no secret passes teamrig. Anything chosen before is
  * UNCHANGED and never asked again; an input skipped or left unanswered is a PENDING line with the command that does it.
@@ -36,10 +36,10 @@ export async function inputsStep(runtime: CliRuntime, mode: InputsMode): Promise
   const codes = [await autoUpdateInput(runtime, mode)];
   const found = await lookForTeam(runtime);
   if (found.kind === 'team') {
-    codes.push(await githubKeyInputs(runtime, mode), await ownerKeyInput(runtime, mode));
+    codes.push(await repoKeyInputs(runtime, mode), await ownerKeyInput(runtime, mode));
   } else {
     const why = found.kind === 'none' ? 'no team here' : `${found.from} ${found.problem}`;
-    runtime.out.stdout(`  NOTE ${why}: a team's GitHub keys and owner key are asked by ${KIT_NAME} key add <owner> and ${KIT_NAME} owner enrol in its project`);
+    runtime.out.stdout(`  NOTE ${why}: a team's repository keys and owner key are asked by ${KIT_NAME} key add <owner> and ${KIT_NAME} owner enrol in its project`);
   }
   return codes.every((code) => code === EXIT.ok) ? EXIT.ok : EXIT.failed;
 }
@@ -78,35 +78,35 @@ async function askedAutoUpdate(runtime: CliRuntime): Promise<KitAutoUpdate | und
   return channel === undefined ? undefined : { kind: 'on', channel };
 }
 
-/** A GitHub key for each owner of the team's `github.repos` that has none saved. */
-async function githubKeyInputs(runtime: CliRuntime, mode: InputsMode): Promise<ExitCode> {
-  const github = await teamGithubRepos(runtime);
-  if (github.kind === 'unknown') {
-    runtime.out.stdout(`  NOTE GitHub keys: ${github.why}, so the team's repositories are not known; ${KIT_NAME} key add <owner> saves one`);
+/** A key for each owner of the team's repositories that has none saved. */
+async function repoKeyInputs(runtime: CliRuntime, mode: InputsMode): Promise<ExitCode> {
+  const repos = await teamRepos(runtime);
+  if (repos.kind === 'unknown') {
+    runtime.out.stdout(`  NOTE repository keys: ${repos.why}, so the team's repositories are not known; ${KIT_NAME} key add <owner> saves one`);
     return EXIT.ok;
   }
-  if (github.kind === 'none') {
-    runtime.out.stdout('  UNCHANGED GitHub keys: the team names no repository in github.repos');
+  if (repos.kind === 'none') {
+    runtime.out.stdout('  UNCHANGED repository keys: the team names no repository');
     return EXIT.ok;
   }
-  const owners = scopesOf([...github.repos]).filter((scope) => !scope.scope.includes('/'));
+  const owners = scopesOf([...repos.repos]).filter((scope) => !scope.scope.includes('/'));
   let code: ExitCode = EXIT.ok;
   for (const owner of owners) {
     const later = `${KIT_NAME} key add ${owner.scope}`;
     if ((await runtime.credentials.read(owner.credential)).kind === 'found') {
-      runtime.out.stdout(`  UNCHANGED GitHub key for ${owner.scope} is saved as ${owner.credential}`);
+      runtime.out.stdout(`  UNCHANGED key for ${owner.scope} is saved as ${owner.credential}`);
       continue;
     }
     if (mode === 'preview') {
-      runtime.out.stdout(`  ASK a GitHub key for ${owner.scope}, saved as ${owner.credential} by ${runtime.keys.keeper.label}'s own prompt`);
+      runtime.out.stdout(`  ASK a key for ${owner.scope}, saved as ${owner.credential} by ${runtime.keys.keeper.label}'s own prompt`);
       continue;
     }
     if (mode === 'defaults' || !runtime.keys.terminal.interactive) {
-      runtime.out.stdout(`  PENDING GitHub key for ${owner.scope}: ${later}`);
+      runtime.out.stdout(`  PENDING key for ${owner.scope}: ${later}`);
       continue;
     }
-    if (!(await askYes(runtime, `Save a GitHub key for ${owner.scope} now?`))) {
-      runtime.out.stdout(`  PENDING GitHub key for ${owner.scope}: ${later}`);
+    if (!(await askYes(runtime, `Save a key for ${owner.scope} now?`))) {
+      runtime.out.stdout(`  PENDING key for ${owner.scope}: ${later}`);
       continue;
     }
     if ((await indentedRun(runtime, (indented) => saveKey(indented, owner))) !== EXIT.ok) {
