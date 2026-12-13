@@ -3,6 +3,7 @@ import { ADMISSION_MODES, isAdmissionMode } from '../delivery/admission.ts';
 import { ASSIGNED_SCOPES, isAssignedScope } from '../sync/scope.ts';
 import { CHANGE_SOURCE_IDS, isChangeSourceId } from '../changes/ids.ts';
 import { deployTargetsOf } from '../delivery/targets.ts';
+import { isStepKind, STEP_KINDS, type StepKind } from '../delivery/process-request.ts';
 import { ADDRESS_PATTERN, splitAddress } from '../core/address.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { isHomePath } from './home-path.ts';
@@ -911,7 +912,9 @@ function parseWake(read: ConfigReader, raw: JsonRecord, quietHours: QuietHours |
   if (maxGapMinutes < minGapMinutes) {
     read.report('wake.maxGapMinutes', `is less than wake.minGapMinutes (${minGapMinutes}); read as ${minGapMinutes}`);
   }
-  const wake: WakeConfig = { enabled, priority, batchSeconds, minGapMinutes, maxGapMinutes: Math.max(maxGapMinutes, minGapMinutes) };
+  const pileUpTasks = read.integer(raw, 'pileUpTasks', 'wake', DEFAULT_WAKE.pileUpTasks, CONFIG_LIMITS.wakePileUpTasks);
+  const pileUpHours = read.integer(raw, 'pileUpHours', 'wake', DEFAULT_WAKE.pileUpHours, CONFIG_LIMITS.wakePileUpHours);
+  const wake: WakeConfig = { enabled, priority, batchSeconds, minGapMinutes, maxGapMinutes: Math.max(maxGapMinutes, minGapMinutes), pileUpTasks, pileUpHours };
   const dayStartUtc = read.optionalString(raw, 'dayStartUtc', 'wake', isUtcTime);
   if (dayStartUtc === undefined) {
     return wake;
@@ -1649,6 +1652,10 @@ function parseQueue(read: ConfigReader, raw: JsonRecord): QueueConfig {
     read.report(`${path}.smallMaxRunMinutes`, `must be at most maxRunMinutes (${longestRun})`);
   }
   const admission = read.string(raw, 'admission', path, DEFAULT_QUEUE.admission, oneOf(ADMISSION_MODES));
+  const stepKind = (value: unknown, itemPath: string): StepKind | undefined => {
+    const text = read.stringItem(value, itemPath, oneOf(STEP_KINDS));
+    return text !== undefined && isStepKind(text) ? text : undefined;
+  };
   return {
     ...(lockPath === undefined ? {} : { lockPath }),
     lockTtlMinutes,
@@ -1666,6 +1673,7 @@ function parseQueue(read: ConfigReader, raw: JsonRecord): QueueConfig {
     maxHeavyParallel: read.integer(raw, 'maxHeavyParallel', path, DEFAULT_QUEUE.maxHeavyParallel, CONFIG_LIMITS.queueMaxHeavyParallel),
     maxSmallParallel: read.integer(raw, 'maxSmallParallel', path, DEFAULT_QUEUE.maxSmallParallel, CONFIG_LIMITS.queueMaxSmallParallel),
     heavyIdleCpuPct: read.integer(raw, 'heavyIdleCpuPct', path, DEFAULT_QUEUE.heavyIdleCpuPct, CONFIG_LIMITS.queueHeavyIdleCpuPct),
+    allCoreKinds: read.list(raw, 'allCoreKinds', path, DEFAULT_QUEUE.allCoreKinds, stepKind, STEP_KINDS.length),
   };
 }
 

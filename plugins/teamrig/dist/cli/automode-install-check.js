@@ -2,6 +2,7 @@ import { installStateOf } from "../automode/install-state.js";
 import { autoModeFactsOf, kitLines, kitTag } from "../automode/lines.js";
 import { homeRelative } from "../core/paths.js";
 import { ALLOW_COMMANDS, allowRulesOf, allowRulesProbe } from "../permissions/allow-sync.js";
+import { readPlacedTexts } from "../doctor/deny-lines.js";
 import { readAllowRecord } from "./allow-record.js";
 import { permissionsIfKept } from "./host.js";
 import { permissionsTargetOf } from "./permissions-file.js";
@@ -23,10 +24,27 @@ async function ownedRules(runtime, recordPath, settingsPath) {
     }
 }
 /**
- * Reads how team `paths.team`'s install stands (T6902). Reads only; undefined on a host whose settings teamrig does not
+ * The rules that stop or ask before a teamrig command in a session started in `project`. Where the host words them
+ * per file (`denyRules.blockRules`), from every file its places name, a file it cannot read left out (doctor's deny
+ * check names that one); else from the rules document alone (T6903).
+ */
+async function blocksOf(runtime, permissions, document, project) {
+    const { denyRules } = permissions;
+    const perFile = denyRules.blockRules;
+    if (perFile === undefined) {
+        return permissions.blockRules?.(document.settings, PROGRAM).map((block) => ({ ...block, file: document.path }));
+    }
+    const texts = await readPlacedTexts(denyRules, runtime.files, runtime.userHome, project);
+    return texts.flatMap(({ path, text }) => {
+        const read = perFile(text, PROGRAM);
+        return read.ok ? read.value.map((block) => ({ ...block, file: path })) : [];
+    });
+}
+/**
+ * Reads how team `paths.team`'s install stands (T6902), and the rules that stop teamrig in a session started in `project`. Reads only; undefined on a host whose settings teamrig does not
  * know or a settings file it cannot read, where doctor's other findings speak.
  */
-export async function readAutoModeInstall(runtime, paths, config) {
+export async function readAutoModeInstall(runtime, paths, config, project) {
     const permissions = permissionsIfKept(runtime);
     if (permissions === undefined) {
         return undefined;
@@ -51,7 +69,7 @@ export async function readAutoModeInstall(runtime, paths, config) {
         owned,
         allow: allow.ok ? allow.value : [],
     });
-    return { path: target.settingsPath, state, blocks: permissions.blockRules?.(settings, PROGRAM) };
+    return { path: target.settingsPath, state, blocks: await blocksOf(runtime, permissions, { path: target.settingsPath, settings }, project) };
 }
 /** The flag line of an install that does not stand, or of host rules that stop teamrig; none while both are fine. */
 export function autoModeInstallTexts(install, team) {
@@ -71,14 +89,14 @@ export function autoModeInstallTexts(install, team) {
             `Type \`${INSTALL_LINE}\` once on this machine (${owners}).`);
     }
     if (blocks !== undefined && blocks.length > 0) {
-        const named = blocks.map((block) => `${block.setting} ${block.effect}: ${block.rule}`).join('; ');
-        texts.push(`AUTOMODE-BLOCKED ${path} holds ${String(blocks.length)} rule(s) that stop or ask before teamrig commands (${named}): remove them in the AI CLI's settings; teamrig never edits them.`);
+        const named = blocks.map((block) => `${block.setting} ${block.effect}: ${block.rule} in ${block.file}`).join('; ');
+        texts.push(`AUTOMODE-BLOCKED ${String(blocks.length)} rule(s) stop or ask before teamrig commands (${named}): remove them in the AI CLI's settings; teamrig never edits them.`);
     }
     return texts;
 }
 /** The lead's flags for `check`, one per kind, so each is told once while it stands. */
-export async function autoModeInstallWarnings(runtime, paths, config) {
-    const install = await readAutoModeInstall(runtime, paths, config);
+export async function autoModeInstallWarnings(runtime, paths, config, project) {
+    const install = await readAutoModeInstall(runtime, paths, config, project);
     if (install === undefined) {
         return [];
     }
@@ -89,12 +107,12 @@ export async function autoModeInstallWarnings(runtime, paths, config) {
     }));
 }
 /** Doctor's lines for the team's install and the host rules that stop teamrig; none while both are fine. */
-export async function autoModeInstallFindings(runtime, paths, config) {
-    const install = await readAutoModeInstall(runtime, paths, config);
+export async function autoModeInstallFindings(runtime, paths, config, project) {
+    const install = await readAutoModeInstall(runtime, paths, config, project);
     return install === undefined ? [] : autoModeInstallTexts(install, paths.team);
 }
 /** The session start's note: the flag lines on one line each, undefined while the install stands and no host rule stops teamrig. */
-export async function autoModeStartNote(runtime, paths, config) {
-    const texts = await autoModeInstallFindings(runtime, paths, config);
+export async function autoModeStartNote(runtime, paths, config, project) {
+    const texts = await autoModeInstallFindings(runtime, paths, config, project);
     return texts.length === 0 ? undefined : texts.join('\n');
 }

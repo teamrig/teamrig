@@ -64,35 +64,73 @@ function namesSession(commandLine: string, session: string): boolean {
 }
 
 /**
+ * What kept a hookless reopen as one whose tab may still run, kept in its line and its log record (T6979), so a line
+ * naming a tab that was not there shows which route held it: `named`, a session process names its host session;
+ * `fresh`, it opened fresh, with no session id to look for; `hidden`, a session process's command line is hidden from
+ * this user; `unlisted`, the host's processes could not be listed. Only `named` proves the tab runs.
+ */
+export type ReopenSeen = 'named' | 'fresh' | 'hidden' | 'unlisted';
+
+/** A hookless reopen whose tab may still run, and what kept it ({@link ReopenSeen}). */
+export interface RunningReopen extends HooklessReopen {
+  readonly seen: ReopenSeen;
+}
+
+/**
  * The hookless reopens whose tab may still run (T6038). A reopen that resumed a host session runs only while one of
  * the host's session processes (`isSessionProcess`) names that session on its command line, a fork of it included;
  * with none, its tab ended and there is no tab to exit: the pass already calls such a session AWAY, with the reopen
  * as its route, so a HOOKLESS line would hand the reader a wrong step. Kept, as it cannot be ruled out: every reopen
  * when the processes could not be listed (`listed` undefined), one that opened fresh (no session id to look for),
- * and one while a session process's command line is hidden from this user.
+ * and one while a session process's command line is hidden from this user; each says which (`seen`).
  */
-export function runningReopensOf(hookless: readonly HooklessReopen[], listed: readonly RunningProgram[] | undefined, isSessionProcess: (process: RunningProgram) => boolean): HooklessReopen[] {
+export function runningReopensOf(hookless: readonly HooklessReopen[], listed: readonly RunningProgram[] | undefined, isSessionProcess: (process: RunningProgram) => boolean): RunningReopen[] {
   if (listed === undefined) {
-    return [...hookless];
+    return hookless.map((reopen) => ({ ...reopen, seen: 'unlisted' }));
   }
   const sessions = listed.filter(isSessionProcess);
-  if (sessions.some((process) => process.commandLine === '')) {
-    return [...hookless];
+  const hidden = sessions.some((process) => process.commandLine === '');
+  return hookless.flatMap((reopen): RunningReopen[] => {
+    const { resumed } = reopen;
+    if (resumed === undefined) {
+      return [{ ...reopen, seen: 'fresh' }];
+    }
+    if (sessions.some((process) => namesSession(process.commandLine, resumed))) {
+      return [{ ...reopen, seen: 'named' }];
+    }
+    return hidden ? [{ ...reopen, seen: 'hidden' }] : [];
+  });
+}
+
+/** Why teamrig cannot tell whether a kept reopen's tab runs; undefined when a session process names it. */
+function unsureWhy(seen: ReopenSeen): string | undefined {
+  switch (seen) {
+    case 'named':
+      return undefined;
+    case 'fresh':
+      return 'it opened fresh, so no process names it';
+    case 'hidden':
+      return "a session process's command line is hidden from this user";
+    case 'unlisted':
+      return "the host's processes could not be listed";
   }
-  return hookless.filter(({ resumed }) => resumed === undefined || sessions.some((process) => namesSession(process.commandLine, resumed)));
 }
 
 /**
  * The line naming a hookless reopen, written at `now`: a tab that resumed its host session resumes it again in the
  * same terminal once the plugins settled, and one that opened fresh lost nothing, so it opens again. The exit and the
  * resume are what the host's person types there (`steps`). It names the session as `session`, as the reader's team
- * writes it (`app/lead` on a team above), which `open` takes there too.
+ * writes it (`app/lead` on a team above), which `open` takes there too. When nothing proves its tab still runs
+ * (`seen` other than `named`), it says why and names both routes, as exiting a tab that is not open is a wrong step.
  */
-export function hooklessReopenLine(reopen: HooklessReopen, session: string, roster: Roster, steps: HostSteps, zone: TimeZone, now: number): string {
+export function hooklessReopenLine(reopen: RunningReopen, session: string, roster: Roster, steps: HostSteps, zone: TimeZone, now: number): string {
   const minutes = Math.floor((now - reopen.at) / MS_PER_MINUTE);
-  const restart = reopen.resumed === undefined ? `run ${KIT_NAME} open ${session}` : `run ${steps.resume(reopen.resumed)} in its terminal`;
+  const open = `run ${KIT_NAME} open ${session}`;
+  const restart = reopen.resumed === undefined ? open : `run ${steps.resume(reopen.resumed)} in its terminal`;
+  const unsure = unsureWhy(reopen.seen);
+  const route = unsure === undefined ? `${steps.exit} that tab and ${restart}` : `${KIT_NAME} cannot tell whether that tab still runs (${unsure}): if it does, ${steps.exit} it and ${restart}; if no tab of it is open, ${open}`;
   return (
     `HOOKLESS ${roster.nameOf(reopen.id) ?? session} (session ${session}): reopened ${zone.shortMinute(new Date(reopen.at))}, and no teamrig hook ` +
-    `has started in its tab in the ${minutes} min since, so it gets no inbox, guards or tab status: ${steps.exit} that tab and ${restart}`
+    `has started in its tab in the ${minutes} min since, so it gets no inbox, guards or tab status: ${route}`
   );
 }

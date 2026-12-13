@@ -833,7 +833,8 @@ wrote there (its record in teamrig's home names them) nor any of the team's line
 whole and teamrig commands stop at a prompt or auto mode's classifier, AUTOMODE-MISSING: install never ran on this
 machine or part of it is gone, AUTOMODE-BLOCKED: a rule in the AI CLI's settings stops or asks before a teamrig
 command (a `permissions.deny` or `permissions.ask` rule on `teamrig` or one of its subcommands, an
-`autoMode.soft_deny` line naming it), listed with its setting for you to remove, as teamrig never edits it; the first
+`autoMode.soft_deny` line naming it, on Codex CLI a `forbidden` or `prompt` `prefix_rule` on `teamrig` in any rules
+file it loads), listed with its setting and file for you to remove, as teamrig never edits it; the first
 two name `teamrig automode install --yes`, which `doctor` and the session start say too, FIVE-HOUR: the account's five-hour
 window has reached 80% [budget.fiveHourWarnPct] or rises fast enough to fill before it resets, and at 100% every
 session stalls until that reset; it is raised once a window, and a plan with no such window never shows it,
@@ -2503,6 +2504,10 @@ Flags:
   to wake, so it is never counted in `WAKES`: its reopen starts at once through the idle pass's own reopen, judged and
   limited as the pass does, and `REOPENS <id>` says so, or `CLOSED: <id> was not woken: <why>` when the host has no room,
   an install is not settled or the idle pass is off; the next pass tries again each minute, or `teamrig open <id>`.
+  A receiver whose tab ran once but runs no more, which teamrig did not close (its tab was exited by hand), has nothing
+  to take the wake and the idle pass never reopens it, so it is not counted in `WAKES` either: `AWAY: <id> has no
+  running tab` says so, its line stays posted, and `teamrig open <id>` starts it. A receiver in a host woken through its
+  own program (its session record names the host), or one whose host processes cannot be listed, is counted as before.
   A line sent with neither `--wake now` nor `--wake-by` that names a blocker by id (an open, in-progress, verifying
   or waiting task at priority blocker, read as `teamrig show` reads the id) wakes as `--wake now`, since a blocker
   never waits for a prompt, and a `NOTE` on stderr says so; where `--wake now` would be refused (a group from a
@@ -2669,6 +2674,10 @@ APPROVALS 1: T9
 ```
 
 With no call it prints one line, `NO DECISIONS since ...: neither the owner nor a leader made a call`.
+
+The daily meeting's agenda lists the same leaders' calls since the meeting before, as `LEADERS' CALLS`, `!` ones
+first. A leader's `update` with no `--note` that makes such a call on a task the owner asked for prints a
+`WARN` line, as the owner reads it with `why: none given`; the write stands.
 
 ### teamrig replies assign
 
@@ -5962,8 +5971,8 @@ repository (`release` for stable, `preview` for preview), takes the release tag 
 commit deep into a folder of the kit home's `install/`, checks the clone is at the tag's commit, checks
 that the repository's release workflow attested the release's integrity list (the sha256 of every file it runs)
 under the tag's name, and copies it in as `kit install` does, the launcher too; the clone is removed after. The
-attestation check runs the repository host's command-line tool, which must be on PATH and signed in; a refusal names
-the tool and its sign-in command. It never moves current down (`teamrig kit use` does)
+attestation is read from the repository host's public API and its signature verified by teamrig itself, so no
+command-line tool or sign-in is needed. It never moves current down (`teamrig kit use` does)
 and changes no hooks file, so the hook lines and the trust a host gave them stay. Without `--yes` it shows the release
 and writes nothing. It moves the code every host's guards run, so only the person writes it: `--yes` is refused where
 an agent runs it.
@@ -5971,7 +5980,7 @@ an agent runs it.
 Flags:
 
 - `--channel <stable|preview>`: the release line to follow, stable by default; another name is a usage error.
-- `--no-attestation`: install without the attestation check, where that tool cannot be installed; it prints a `NOTE` that
+- `--no-attestation`: install without the attestation check, where the API cannot be reached; it prints a `NOTE` that
   only the tag names the release. Type it yourself; never let an agent add it.
 - `--yes`: clone and install it; without it, only show the release.
 
@@ -5991,10 +6000,10 @@ WROTE /srv/ada/.teamrig/bin/teamrig.mjs: the kit launcher of teamrig 0.510.0
 
 When current is the channel's newest release it prints `UNCHANGED`, and a pin prints a `NOTE` naming it, the new
 version kept beside it. It is `REFUSED`, nothing written, for a release older than current, a branch head not tagged
-yet (run it again once the release is tagged), a clone at another commit than the tag's, no git on PATH, no
-attestation tool on PATH without `--no-attestation`, an attestation the tool cannot verify (the tool signed out, a
-release from before attestations, a signature from another workflow or branch, or of no build provenance), one
-under another release's name or naming more than one subject, and a failed listing or clone.
+yet (run it again once the release is tagged), a clone at another commit than the tag's, no git on PATH, an
+attestation API that cannot be read without `--no-attestation`, no attestation that verifies (a release from before
+attestations, a signature from another workflow or branch, or of no build provenance), one under another release's
+name or naming more than one subject, more than one that verifies, and a failed listing or clone.
 
 ### teamrig kit auto-update
 
@@ -6315,7 +6324,8 @@ every session of the team (retired ones left out) has opened a tab once; fix `te
 `budget`: the daily budget is on; fix `teamrig budget setup --session <lead> --over ask-lead`, then the same line with
 `--yes`. `rules-settled`: the team's local rules were judged against the core rules; once a scan recorded a verdict or
 a conflict, a line added later is the next scan's and not a step left undone; fix: the lead runs `teamrig rules scan`.
-`task-ui`: the released task UI of this version is installed (ok when the version ships none); fix `teamrig ui`. A
+`task-ui`: the docked pane is installed as a plugin of the AI CLI (`teamrig-ui`, or `teamrig-pane` from before its
+rename), else the released task UI of this version is installed (ok when the version ships none); fix `teamrig ui`. A
 missing setup step counts as a problem on the `STATUS` line, so a session opens naming the first one with its fix.
 
 The first line, `STATUS`, is the same line a session opens with ([teamrig hook session-start](#teamrig-hook-session-start)):
@@ -7238,7 +7248,8 @@ already installed it prints `UNCHANGED` and a `NOTE` naming the update step, and
 plugin gets `setup hooks` and `setup skills` for it, their lines indented under a `SETUP` line, so their refusals and
 notes hold here too, and the run must come from the installed plugin. A CLI not on PATH, or one whose sessions teamrig
 is not told of, prints `SKIPPED` with why. A CLI whose step fails prints `FAILED` with the step and what it said; the
-others still run, and the run exits 1.
+others still run, and the run exits 1. Its `--yes` installs a plugin or writes a host's hooks, a permission the owner's
+to make, so it is refused where an agent runs it; the preview stays open.
 
 Flags:
 
@@ -7790,7 +7801,10 @@ heavy steps run and host memory lets it in with every running step's MB counted;
 Beside another heavy step it also needs `delivery.queue.heavyIdleCpuPct` (25) of the host's CPU idle over two reads 2 s
 apart, since two test runs each fanning out over every core slow both until their time limits fire; while less is
 idle it waits (`host CPU 10% idle, 25% needed (delivery.queue.heavyIdleCpuPct) beside 1 heavy step: ...`, refused
-with `host CPU still busy: ...`). A heavy step alone on the host, and a small step, never wait on the CPU; 0 turns
+with `host CPU still busy: ...`). A heavy step of one of `delivery.queue.allCoreKinds` (`test`, `push`, `merge`,
+`ship`: a runner that starts a worker per core) waits while another such step shares the host, whatever the idle CPU,
+since a suite still starting its workers reads idle (`every core taken (delivery.queue.allCoreKinds) by ...`, refused
+with `every core still taken by ...`); `[]` turns that off. A heavy step alone on the host, and a small step, never wait on the CPU; 0 turns
 the check off. With `serial`, or with `--exclusive`, it
 takes the lock instead and holds it while it waits for every step sharing the host to end, so a step that must run
 alone still does, and no new share is let in meanwhile; a merge and a deploy always take the whole host this way. It
@@ -10820,7 +10834,9 @@ it, and logs each wake with its cost (W, and the share of the week at today's W 
 session's, open or in progress, at `wake.priority` or more urgent (p1 by default; p0 only while the session's
 budget holds it, past its daily budget with no room left in the team's day, or a short day pauses it, and p0 and p1
 only in quiet hours), with every task it comes after finished, and changed by someone else
-since the session last touched it. Tasks handed within `wake.batchSeconds` wake it once, and wakes are
+since the session last touched it. Work below `wake.priority` the session can start and has not seen wakes it once all
+the same when it piles up: `wake.pileUpTasks` (3) such tasks or more, or the oldest unseen `wake.pileUpHours` (2)
+hours, never while its budget holds it or in quiet hours (T6895). Tasks handed within `wake.batchSeconds` wake it once, and wakes are
 `wake.minGapMinutes` apart for one task due, stepping evenly to `wake.maxGapMinutes` at five or more, and a blocker
 waits for no gap. An [urgent line](hooks.md#urgent-lines) posted for the session wakes it once the oldest
 is `wake.batchSeconds` old, held by neither that gap nor its budget, and the wake is logged with `asks`. The first check in a tab takes the work already there as seen. With

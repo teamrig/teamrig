@@ -24,13 +24,14 @@ interface RulesFile {
   readonly loads: HostRulesPlace['loads'];
 }
 
-async function readOne(rules: HostDenyRules, files: Files, { path, loads }: RulesFile): Promise<SettingsDeny | undefined> {
-  const text = await files.read(path);
-  if (text === undefined) {
-    return undefined;
-  }
-  const read = rules.read(text);
-  return read.ok ? { kind: 'deny', path, loads, deny: read.value } : { kind: 'unreadable', path, loads, problem: read.problem };
+/** A file a session reads rules from, with its text as it stands. */
+export interface PlacedText extends RulesFile {
+  readonly text: string;
+}
+
+async function textOf(files: Files, file: RulesFile): Promise<PlacedText | undefined> {
+  const text = await files.read(file.path);
+  return text === undefined ? undefined : { ...file, text };
 }
 
 /** The files of one place: the file itself, or each file of the folder the host loads, by name order. */
@@ -61,13 +62,21 @@ function onceEach(found: readonly RulesFile[]): RulesFile[] {
 }
 
 /**
- * The deny rules of each file a session started in `project` reads, in the order the host's places give, each file
- * once. A missing file or folder is left out; it only reads.
+ * The text of each file a session started in `project` reads rules from, in the order the host's places give, each
+ * file once. A missing file or folder is left out; it only reads.
  */
-export async function readDenyRules(rules: HostDenyRules, files: Files, userHome: string, project: string): Promise<SettingsDeny[]> {
+export async function readPlacedTexts(rules: Pick<HostDenyRules, 'places'>, files: Files, userHome: string, project: string): Promise<PlacedText[]> {
   const found = onceEach((await Promise.all(rules.places(userHome, project).map((place) => filesOf(place, files)))).flat());
-  const read = await Promise.all(found.map((file) => readOne(rules, files, file)));
-  return read.filter((settings): settings is SettingsDeny => settings !== undefined);
+  const read = await Promise.all(found.map((file) => textOf(files, file)));
+  return read.filter((placed): placed is PlacedText => placed !== undefined);
+}
+
+/** The deny rules of each file a session started in `project` reads, as {@link readPlacedTexts} finds them. */
+export async function readDenyRules(rules: HostDenyRules, files: Files, userHome: string, project: string): Promise<SettingsDeny[]> {
+  return (await readPlacedTexts(rules, files, userHome, project)).map(({ path, loads, text }): SettingsDeny => {
+    const read = rules.read(text);
+    return read.ok ? { kind: 'deny', path, loads, deny: read.value } : { kind: 'unreadable', path, loads, problem: read.problem };
+  });
 }
 
 /**

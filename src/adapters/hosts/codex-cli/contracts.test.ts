@@ -108,8 +108,8 @@ const permissionsWorld: PermissionsWorld = {
   routesOf: () => undefined,
   /** The person's own approvals sit in `default.rules`, which teamrig never rewrites. */
   allowRules: undefined,
-  /** Its forbidden and prompt rules on a teamrig prefix come with its blockRules (T6903). */
-  blocking: undefined,
+  /** A forbidden rule on the command, as teamrig's own file would hold it (T6903). */
+  blocking: (command) => ({ allow: [], deny: [command] }),
 };
 
 /** Two models Codex CLI lists, and one of another provider's that it cannot place. */

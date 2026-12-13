@@ -87,12 +87,12 @@ function summaryLines(plan, ignore, tabStatus, setupTask, autoMode, dryRun) {
  * session's teamrig commands stop at a prompt or auto mode's classifier, so team create names the line to type. None
  * on a dry run, or once the machine holds them.
  */
-async function autoModeStepOf(runtime, team, dryRun) {
+async function autoModeStepOf(runtime, team, project, dryRun) {
     if (dryRun) {
         return [];
     }
     const kit = await openKit(runtime, team);
-    return autoModeInstallFindings(runtime, kit.paths, requireConfig(kit, runtime, 'read'));
+    return autoModeInstallFindings(runtime, kit.paths, requireConfig(kit, runtime, 'read'), project);
 }
 /**
  * A root team's setup task, the lead's first (setup-task.ts): added and started on a team with no tasks yet, kept on
@@ -212,7 +212,7 @@ export async function teamCreate(args, runtime) {
         settingsPath: pathsIfKnown(runtime)?.userSettings(runtime.userHome),
     });
     const setupTask = await setupTaskOf(runtime, spec.value, dryRun);
-    const autoMode = await autoModeStepOf(runtime, team, dryRun);
+    const autoMode = await autoModeStepOf(runtime, team, project, dryRun);
     summaryLines(done.value, ignore, tabStatus, setupTask, autoMode, dryRun).forEach((line) => runtime.out.stdout(line));
     return EXIT.ok;
 }

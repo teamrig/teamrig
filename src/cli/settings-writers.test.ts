@@ -15,7 +15,10 @@ const WRITERS = [...SETTINGS_WRITERS].flatMap(([group, actions]) => [...actions]
 
 describe('settings writers where an agent runs them (T3083)', () => {
   it('names only write commands of the CLI that take --yes, and knows none else', () => {
-    assert.equal(WRITERS.length, 19);
+    assert.equal(WRITERS.length, 20);
+    // setup hosts installs the plugin or writes a host's hooks, as setup hooks does (T6961); setup skills writes neither.
+    assert.ok(isSettingsWriter('setup hosts'));
+    assert.equal(isSettingsWriter('setup skills'), false);
     for (const command of WRITERS) {
       assert.equal(COMMAND_EFFECTS[command], 'write', command);
       assert.ok(COMMAND_SWITCHES[command]?.includes(WRITE_SWITCH), command);

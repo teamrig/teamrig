@@ -39,6 +39,9 @@ import { decidedByOf, decisionAgendaOf } from "./meeting-registers.js";
 import { agendaMeetingLines, bookDailyRest, clearForDailyStart, meetingEndScheduled, meetingPostponeScheduled, meetingStartNow, meetingStartScheduled, ownMeetingIdOf, postponeTimeOf, postponeToOf } from "./meetings.js";
 import { taskTreeOf, weekFitOf } from "./register.js";
 import { foldStats, statsTopLines } from "./stats.js";
+import { agendaCallLines } from "./overview.js";
+import { readDecisions } from "./read-decisions.js";
+import { DOCUMENT_CONNECTORS } from "../../composition/document-connectors.js";
 /** The caller's team, refused unless the caller is its lead: the meeting is the lead's with the owner, over its subtree. */
 async function meetingKit(args, runtime, access) {
     noPositionals(args);
@@ -181,7 +184,7 @@ async function goalBoard(runtime, mk, { own, teams }) {
 }
 /**
  * The agenda: the register's part (the goal scoreboard, then decisions and incidents, with those of every team under
- * the lead's, then late and done), the stats' top lines over the lead's tree (Health, flow, the days at the usage limit;
+ * the lead's, then late and done), the leaders' calls since the meeting before (agendaCallLines), the stats' top lines over the lead's tree (Health, flow, the days at the usage limit;
  * statsTopLines, the fold `stats` and the pane's Stats tab print), today's scheduled meetings and the missed ones, the
  * self-merges since the meeting before, the lead's inbox marked read, then the week's use and, under it, the planned
  * week's fit (as `plan` gives it).
@@ -201,6 +204,10 @@ async function printAgenda(args, runtime, mk, phase) {
         runFiles: await readRunFiles(runtime, teams.flatMap((rolled) => [...rolled.snapshot.state.tasks.values()])),
     });
     lines.forEach((line) => runtime.out.stdout(line));
+    // The same window as DONE, so a call heard in the meeting before is not heard again.
+    const calls = await readDecisions({ runtime, kit: mk.kit, config: mk.config }, DOCUMENT_CONNECTORS, () => since);
+    agendaCallLines(calls.body.calls, mk.zone, KIT_NAME).forEach((line) => runtime.out.stdout(line));
+    calls.problems.forEach((problem) => runtime.out.stdout(`PROBLEM ${problem}`));
     statsTopLines(await foldStats(runtime, rolled, AGENDA_STATS_RANGE), own.team, teams.map((team) => team.team)).forEach((line) => runtime.out.stdout(line));
     runtime.out.stdout(`  each other section: ${KIT_NAME} stats --tree --session ${mk.lead} (new work, speed, delays, waits, bugs, people, goals, areas)`);
     const scheduled = await new MeetingSchedule(runtime.files, mk.kit.paths.meetings).read();

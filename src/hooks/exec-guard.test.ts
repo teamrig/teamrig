@@ -476,6 +476,8 @@ describe('execGuardReply', () => {
       [bash('teamrig automode uninstall --yes'), 'automode uninstall'],
       [bash('git status && teamrig statusline install --yes'), 'statusline install'],
       [bash('teamrig setup restore --yes --remove-new'), 'setup restore'],
+      [bash('teamrig setup hosts --yes'), 'setup hosts'],
+      [powershell('teamrig setup hosts --team app --yes'), 'setup hosts'],
       [bash('teamrig config migrate --yes'), 'config migrate'],
       [bash('teamrig steps run config-format --yes'), 'steps run'],
       [powershell('teamrig steps run config-format --yes'), 'steps run'],

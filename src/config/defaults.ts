@@ -369,7 +369,7 @@ export const DEFAULT_MEETING_NOTICES: MeetingNoticesConfig = {
  * caps a session at 4 an hour however much is handed. No day start: waking every session each morning costs up to
  * 210k W each, so a team opts in with `wake.dayStartUtc`.
  */
-export const DEFAULT_WAKE: WakeConfig = { enabled: true, priority: 1, batchSeconds: 120, minGapMinutes: 15, maxGapMinutes: 30 };
+export const DEFAULT_WAKE: WakeConfig = { enabled: true, priority: 1, batchSeconds: 120, minGapMinutes: 15, maxGapMinutes: 30, pileUpTasks: 3, pileUpHours: 2 };
 
 /**
  * The agenda panel is on: it shows only in the lead's tab while a meeting is open, so it costs no other tab anything.
@@ -565,6 +565,7 @@ export const DEFAULT_QUEUE: QueueConfig = {
   maxHeavyParallel: 2,
   maxSmallParallel: 4,
   heavyIdleCpuPct: 25,
+  allCoreKinds: ['test', 'push', 'merge', 'ship'],
 };
 
 /** A waiting delivery step looks again every 30 seconds; a deploy step waits up to an hour for freezes and the host lock. */

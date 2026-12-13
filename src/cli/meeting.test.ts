@@ -73,6 +73,17 @@ describe('runCli: the daily meeting', () => {
   });
 
   // T1278, T2256: the lead asks the cards only in plain text.
+  it("lists the leaders' calls since the meeting before under DONE, before the stats (T5682)", async () => {
+    const kit = await teamBeforeTheMeeting();
+    const raised = await kit.run(['update', 'T2', '--priority', 'p1', '--note', 'the docs ship first', '--session', 'lead']);
+    assert.equal(raised.code, EXIT.ok, raised.stderr.join('\n'));
+    const { stdout } = await kit.run(['meeting', 'start', '--session', 'lead']);
+    const calls = stdout.indexOf("LEADERS' CALLS 1 since the meeting before, 0 on what the owner set (!)");
+    assert.ok(calls > stdout.findIndex((line) => line.startsWith('DONE ')), stdout.join('\n'));
+    assert.equal(stdout[calls + 1], '  Tue 01-08 10:00 UTC T2 "Ship the docs" priority p2 -> p1 by lead, why: "the docs ship first" -> open');
+    assert.equal(stdout[calls + 2], 'STATS app, 7 d: 01-02 to 01-08');
+  });
+
   it('tells the lead to ask in plain text', async () => {
     const { stdout } = await (await teamBeforeTheMeeting(TEAM)).run(['meeting', 'start', '--session', 'lead']);
     assert.deepEqual(

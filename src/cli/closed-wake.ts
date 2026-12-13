@@ -7,6 +7,7 @@ import { fileLockOf } from './file-locks.ts';
 import { readIdlePassState } from './idle-pass-check.ts';
 import { formatIdlePassState, IDLE_ACT_HOLD_MS, IDLE_PASS_EVERY_MS, type IdlePassState } from './idle-pass-log.ts';
 import { closedOf, SessionLog } from '../sessions/log.ts';
+import { measureSessions, runningPlaces } from '../sessions/measure.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
 import type { Kit } from './kit.ts';
 import type { CliRuntime } from './runtime.ts';
@@ -110,6 +111,35 @@ export async function closedByTeamrig(runtime: CliRuntime, kit: Pick<Kit, 'paths
   } catch {
     return false;
   }
+}
+
+/**
+ * Whether `id`, of a team whose sessions are `ids`, is away (T6979): a tab of it ran once (it has a session record), it
+ * runs in the default host (a record naming a host is woken through that host's program, src/cli/hosted-wake.ts), and
+ * no process of it runs now, though teamrig did not close it, so the idle pass never reopens it and its wake check is
+ * not there to take a wake ask. Never away when it never started, or when the host's processes cannot be listed, as
+ * nothing then tells it from a running one; never throws. `idsOf` is read only for a session that may be away, since
+ * a later record of another session on the same process (a /clear that bound the tab to it) takes that process.
+ */
+export async function awayFromTeamrig(runtime: Pick<CliRuntime, 'files' | 'memory'>, kit: Pick<Kit, 'paths'>, idsOf: () => Promise<readonly string[]>, id: string): Promise<boolean> {
+  try {
+    const store = new SessionRecordStore(runtime.files, kit.paths);
+    const record = await store.read(id);
+    if (record === undefined || record.host !== undefined) {
+      return false;
+    }
+    const ids = await idsOf();
+    const records = await store.readEach(ids.includes(id) ? ids : [...ids, id]);
+    const rows = await runtime.memory.processes();
+    return rows !== undefined && !runningPlaces(measureSessions(records, rows)).some((place) => place.id === id);
+  } catch {
+    return false;
+  }
+}
+
+/** The line a sender is shown for an away session's wake (see {@link awayFromTeamrig}), never WAKES. */
+export function awayWakeLine(label: string, id: string): string {
+  return `AWAY: ${label} has no running tab and ${KIT_NAME} did not close it, so nothing takes this wake until a tab of it starts; its line stays posted, or run: ${KIT_NAME} open ${id}`;
 }
 
 /** The line a timed wake (`--wake-by`) of a closed session gets: the line waits, and the idle pass reopens it once due. */

@@ -6,8 +6,13 @@
  */
 import { isRecord } from "../core/guards.js";
 import { parseVersion } from "../core/release-version.js";
+/**
+ * The docked task pane's plugin names, the one it has now first: `teamrig-pane` is its name before the rename to
+ * `teamrig-ui`, which a machine installed earlier still holds.
+ */
+export const PANE_PLUGINS = ['teamrig-ui', 'teamrig-pane'];
 /** The plugins the update notice tells of: teamrig's own, each from its own marketplace. */
-export const TRACKED_PLUGINS = ['teamrig', 'teamrig-pane'];
+export const TRACKED_PLUGINS = ['teamrig', ...PANE_PLUGINS];
 /** The file in a marketplace that lists its plugins. */
 export const MARKETPLACE_FILE = '.claude-plugin/marketplace.json';
 /** The file in a plugin's folder that holds its version. */

@@ -1,10 +1,9 @@
 import type { PermissionsAnswer } from '../../../plugin-api/index.ts';
 
 /**
- * The `forbidden` prefix rules of a Codex CLI `.rules` file, in any spelling Starlark allows: the person's own files
- * and Codex's `default.rules` are not written by teamrig's one fixed grammar (permissions.ts), so doctor reads them
- * here only to see which secret deny lines they hold. A rule counts only when its pattern is a plain list of words; one
- * with alternatives (a list inside the list) holds no single line, so it is passed over, never guessed at.
+ * The prefix rules of a Codex CLI `.rules` file, in any spelling Starlark allows: the person's own files and Codex's
+ * `default.rules` are not written by teamrig's one fixed grammar (permissions.ts), so doctor reads them here to see
+ * which secret deny lines they hold, and the auto mode check which rules stop or prompt before teamrig (T6903).
  */
 
 type Token =
@@ -131,16 +130,24 @@ function keywordValue(arg: readonly Token[], name: string): readonly Token[] | u
   return key?.kind === 'name' && key.value === name && equals?.kind === 'mark' && equals.value === '=' ? value : undefined;
 }
 
-/** The words of a list of plain strings, `["a", "b"]` with an optional trailing comma; undefined for any other value. */
-function plainWords(value: readonly Token[]): readonly string[] | undefined {
+/** The items of a bracketed list, `[a, b]` with an optional trailing comma, each as its tokens; undefined for any other value. */
+function listItems(value: readonly Token[]): Token[][] | undefined {
   const first = value[0];
   const last = value.at(-1);
   if (first?.kind !== 'mark' || first.value !== '[' || last?.kind !== 'mark' || last.value !== ']') {
     return undefined;
   }
+  return argumentsOf(value.slice(1, -1));
+}
+
+/** The words of a list of plain strings, `["a", "b"]`; undefined for any other value or an empty list. */
+function plainWords(value: readonly Token[]): readonly string[] | undefined {
+  const items = listItems(value);
+  if (items === undefined) {
+    return undefined;
+  }
   const words: string[] = [];
-  for (const item of argumentsOf(value.slice(1, -1))) {
-    const [word, ...rest] = item;
+  for (const [word, ...rest] of items) {
     if (word?.kind !== 'string' || rest.length > 0) {
       return undefined;
     }
@@ -149,32 +156,58 @@ function plainWords(value: readonly Token[]): readonly string[] | undefined {
   return words.length === 0 ? undefined : words;
 }
 
-/** The rule's text, its words joined by one space as teamrig words a rule, when the call is a forbidden plain rule. */
-function forbiddenRule(args: readonly (readonly Token[])[]): string | undefined {
-  let words: readonly string[] | undefined;
+/**
+ * A pattern's tokens: each a plain string, one alternative, or a list of strings, any of which matches that word
+ * (`execpolicy` `parser.rs` `PatternToken`); undefined for any other value.
+ */
+function patternTokens(value: readonly Token[]): readonly (readonly string[])[] | undefined {
+  const items = listItems(value);
+  if (items === undefined || items.length === 0) {
+    return undefined;
+  }
+  const pattern: (readonly string[])[] = [];
+  for (const item of items) {
+    const [word, ...rest] = item;
+    const alternatives = word?.kind === 'string' && rest.length === 0 ? [word.value] : plainWords(item);
+    if (alternatives === undefined) {
+      return undefined;
+    }
+    pattern.push(alternatives);
+  }
+  return pattern;
+}
+
+/** One `prefix_rule` call of a `.rules` file: its pattern, each word's alternatives, and its decision. */
+export interface PrefixRule {
+  readonly pattern: readonly (readonly string[])[];
+  readonly decision: string;
+}
+
+/** The rule a call's arguments make, when its pattern is a list Codex reads. */
+function prefixRule(args: readonly (readonly Token[])[]): PrefixRule | undefined {
+  let pattern: readonly (readonly string[])[] | undefined;
   let decision = DEFAULT_DECISION;
   for (const arg of args) {
-    const pattern = keywordValue(arg, PATTERN_ARG);
-    if (pattern !== undefined) {
-      words = plainWords(pattern);
+    const value = keywordValue(arg, PATTERN_ARG);
+    if (value !== undefined) {
+      pattern = patternTokens(value);
     }
-    const value = keywordValue(arg, DECISION_ARG);
-    const [word, ...rest] = value ?? [];
+    const [word, ...rest] = keywordValue(arg, DECISION_ARG) ?? [];
     if (word?.kind === 'string' && rest.length === 0) {
       decision = word.value;
     }
   }
-  return decision === FORBIDDEN && words !== undefined ? words.join(WORD_SEPARATOR) : undefined;
+  return pattern === undefined ? undefined : { pattern, decision };
 }
 
-/** The forbidden plain prefix rules of a `.rules` file's text, each as its words joined by one space, in their order. */
-export function forbiddenPrefixRules(text: string): PermissionsAnswer<readonly string[]> {
+/** The prefix rules of a `.rules` file's text, in their order; a rule whose pattern Codex would not read is passed over. */
+export function prefixRules(text: string): PermissionsAnswer<readonly PrefixRule[]> {
   const tokenized = tokenize(text);
   if (!tokenized.ok) {
     return tokenized;
   }
   const tokens = tokenized.value;
-  const rules: string[] = [];
+  const rules: PrefixRule[] = [];
   let index = 0;
   while (index < tokens.length) {
     const token = tokens[index];
@@ -184,7 +217,7 @@ export function forbiddenPrefixRules(text: string): PermissionsAnswer<readonly s
       if (end === undefined) {
         return { ok: false, problem: `a ${RULE_FUNCTION} call is never closed, so Codex CLI would drop every rules file` };
       }
-      const rule = forbiddenRule(argumentsOf(tokens.slice(index + 2, end - 1)));
+      const rule = prefixRule(argumentsOf(tokens.slice(index + 2, end - 1)));
       if (rule !== undefined) rules.push(rule);
       index = end;
       continue;
@@ -192,4 +225,22 @@ export function forbiddenPrefixRules(text: string): PermissionsAnswer<readonly s
     index += 1;
   }
   return { ok: true, value: rules };
+}
+
+/**
+ * The forbidden plain prefix rules of a `.rules` file's text, each as its words joined by one space, in their order. A
+ * rule with alternatives holds no single line, so it is passed over, never guessed at.
+ */
+export function forbiddenPrefixRules(text: string): PermissionsAnswer<readonly string[]> {
+  const rules = prefixRules(text);
+  if (!rules.ok) {
+    return rules;
+  }
+  return {
+    ok: true,
+    value: rules.value.flatMap(({ pattern, decision }) => {
+      const words = pattern.map((alternatives) => (alternatives.length === 1 ? alternatives[0] : undefined));
+      return decision === FORBIDDEN && words.every((word): word is string => word !== undefined) ? [words.join(WORD_SEPARATOR)] : [];
+    }),
+  };
 }

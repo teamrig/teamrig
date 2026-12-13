@@ -209,7 +209,7 @@ export async function doctor(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
     routingOverrides: modelsIfKnown(runtime)?.routingOverrides ?? [],
     settingsEnv: await readSettingsEnv(runtime.files, sessionSettingsOf(runtime, project)),
     settingsDeny: await readSecretDeny(runtime, project),
-    autoModeInstall: await autoModeInstallFindings(runtime, paths, config),
+    autoModeInstall: await autoModeInstallFindings(runtime, paths, config, project),
     wideAllow: await readWideAllow(runtime, { paths, config, project }),
     launches: sessionLaunches(config, roster.ids, launchHostOf(runtime)),
     projects: await configuredProjects(runtime.probe, config, roster.ids),

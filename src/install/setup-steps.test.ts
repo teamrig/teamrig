@@ -65,6 +65,11 @@ describe('SETUP_STEPS (T6213)', () => {
     });
   });
 
+  it('passes the UI step on the docked pane, naming it, its version left out where the list names none (T6964)', async () => {
+    assert.deepEqual(await TASK_UI_STEP.probe(deps({ ui: { kind: 'docked', plugin: 'teamrig-ui', version: '0.9.0' } })), { kind: 'ok', detail: 'the docked pane teamrig-ui 0.9.0 installed' });
+    assert.deepEqual(await TASK_UI_STEP.probe(deps({ ui: { kind: 'docked', plugin: 'teamrig-pane', version: '' } })), { kind: 'ok', detail: 'the docked pane teamrig-pane installed' });
+  });
+
   it('passes the UI step where this version ships no released UI', async () => {
     assert.deepEqual(await TASK_UI_STEP.probe(deps({ ui: { kind: 'unreleased' } })), { kind: 'ok', detail: 'no released task UI in this version' });
   });

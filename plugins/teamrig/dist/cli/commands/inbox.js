@@ -19,7 +19,7 @@ import { WakeAsks } from "../../wake/asks.js";
 import { wakeCost } from "../../wake/decide.js";
 import { refuseUnlessPerson, runBy, untoldRefusal } from "../agent-run.js";
 import { noPositionals, requiredFlag, UsageError } from "../args.js";
-import { closedByTeamrig, closedTimedWakeLine, closedWakeLine, wakeClosedSession } from "../closed-wake.js";
+import { awayFromTeamrig, awayWakeLine, closedByTeamrig, closedTimedWakeLine, closedWakeLine, wakeClosedSession } from "../closed-wake.js";
 import { inboxDepsOf } from "../inbox-deps.js";
 import { wakeHostedSessions } from "../hosted-wake.js";
 import { identityOf, sessionTranscriptsIfKnown } from "../host.js";
@@ -324,7 +324,8 @@ function wakeTargetOf(own, recipient) {
  * recipient whose team has `wake.enabled` false gets no ask. A `--wake-by` ask carries its time and the hash of the
  * line posted at `now`, so it wakes only while that line is unseen. Each wake's cost runs from the recipient's last
  * write to its latest tabs' transcripts until the wake, as the wake check reckons it. A recipient teamrig closed is
- * never counted in WAKES: its line says REOPENS or CLOSED in its place (#1581).
+ * never counted in WAKES: its line says REOPENS or CLOSED in its place (#1581); nor is one away, with no running tab
+ * that teamrig did not close: its line says AWAY (T6979).
  */
 async function postWakes(runtime, own, recipients, text, now, when) {
     const wPerPct = await readTodayWPerPct(runtime, own.paths, own.config, now);
@@ -369,12 +370,15 @@ async function postWakes(runtime, own, recipients, text, now, when) {
 }
 /**
  * The line for a recipient teamrig closed, in place of WAKES (#1581): `--wake now` starts its reopen at once
- * (src/cli/closed-wake.ts), REOPENS or CLOSED with why; `--wake-by` says the line waits for the pass. Undefined for a
- * recipient that is not closed, which the WAKES line counts as before.
+ * (src/cli/closed-wake.ts), REOPENS or CLOSED with why; `--wake-by` says the line waits for the pass. AWAY for one
+ * with no running tab that teamrig did not close. Undefined for a recipient that runs, never started or is hosted,
+ * which the WAKES line counts as before.
  */
 async function closedWakeLineOf(runtime, recipient, when) {
     if (!(await closedByTeamrig(runtime, recipient, recipient.id))) {
-        return undefined;
+        // Not closed by teamrig and not running: the idle pass never reopens it, so the sender is told, never WAKES (T6979).
+        const idsOf = async () => (await rosterOf(runtime, await openKit(runtime, recipient.team), recipient.config)).ids;
+        return (await awayFromTeamrig(runtime, recipient, idsOf, recipient.id)) ? awayWakeLine(recipient.label, recipient.id) : undefined;
     }
     if (when.kind === 'by') {
         return closedTimedWakeLine(recipient.label, recipient.id, when.clock);

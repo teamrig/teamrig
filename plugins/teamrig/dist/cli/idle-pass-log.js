@@ -266,6 +266,7 @@ export function formatIdlePassRecord(record) {
         case 'act':
             return toJsonlLine({ ...base, act: record.act, id: record.id, outcome: record.outcome, line: record.line, ...commitField('before', record.before), ...commitField('after', record.after) });
         case 'hookless':
+            return toJsonlLine({ ...base, id: record.id, line: record.line, seen: record.seen, ...(record.problem === undefined ? {} : { problem: record.problem }) });
         case 'wake':
             return toJsonlLine({ ...base, id: record.id, line: record.line, ...(record.problem === undefined ? {} : { problem: record.problem }) });
         case 'pass':

@@ -38,6 +38,8 @@ export const TASK_UI_STEP = {
     probe: async (deps) => {
         const ui = await deps.ui();
         switch (ui.kind) {
+            case 'docked':
+                return { kind: 'ok', detail: `the docked pane ${[ui.plugin, ui.version].filter((word) => word !== '').join(' ')} installed` };
             case 'unreleased':
                 return { kind: 'ok', detail: 'no released task UI in this version' };
             case 'installed':

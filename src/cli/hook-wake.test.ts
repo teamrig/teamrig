@@ -249,6 +249,26 @@ describe('hook wake-check', () => {
     assert.equal((await check(kit)).stdout[0]?.includes('"kind":"wake","ids":["T2"]'), true);
   });
 
+  it('wakes once for a pile of wake.pileUpTasks p2 tasks below wake.priority, and not for one fewer (T6895)', async () => {
+    const kit = await teamWithAlphaTab({ ...TEAM, wake: { priority: 1, batchSeconds: 0, pileUpTasks: 3, pileUpHours: 0 } });
+    await check(kit);
+    await hand(kit, 'Tidy the page', 'p2');
+    await hand(kit, 'Tidy the menu', 'p2');
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null });
+    await hand(kit, 'Tidy the footer', 'p2');
+    assert.equal((await check(kit)).stdout[0]?.includes('"kind":"wake","ids":["T1","T2","T3"]'), true);
+  });
+
+  it('wakes for no pile below wake.priority in quiet hours, where only urgent work wakes (T6895)', async () => {
+    const budget = { enabled: true, overAction: 'ask', quietHours: { startUtc: '09:00', endUtc: '11:00', action: 'ask' } };
+    const kit = await teamWithAlphaTab({ ...TEAM, wake: { priority: 1, batchSeconds: 0, pileUpTasks: 3, pileUpHours: 0 }, budget });
+    await check(kit);
+    for (const title of ['Tidy the page', 'Tidy the menu', 'Tidy the footer']) {
+      await hand(kit, title, 'p2');
+    }
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null });
+  });
+
   it('wakes for p0 only in quiet hours that block, since a woken p1 turn chain would run on until the morning (T2504)', async () => {
     const budget = { enabled: true, overAction: 'ask', quietHours: { startUtc: '09:00', endUtc: '11:00', action: 'block' } };
     const kit = await teamWithAlphaTab({ ...TEAM, wake: { priority: 2, batchSeconds: 0 }, budget });
@@ -1288,7 +1308,7 @@ describe('hook wake-check runs the idle pass', () => {
       kit.clock.advance(5 * MINUTE);
       await passCheck(kit);
       const line = 'HOOKLESS app-bravo (session bravo): reopened 01-08 10:00 UTC, and no teamrig hook has started in its tab in the 5 min since, so it gets no inbox, guards or tab status: /exit that tab and run claude --resume claude-bravo in its terminal';
-      const hookless = { v: 1, at: new Date(kit.clock.now()).toISOString(), kind: 'hookless', mode, id: 'bravo', line };
+      const hookless = { v: 1, at: new Date(kit.clock.now()).toISOString(), kind: 'hookless', mode, id: 'bravo', line, seen: 'named' };
       const hooklessLines = async (): Promise<unknown[]> => (await logLines(kit, PASS_LOG)).filter((record) => JSON.stringify(record).includes('"kind":"hookless"'));
       assert.deepEqual(await hooklessLines(), [hookless], mode);
       const asks = (await new WakeAsks(kit.files, ASKS).read('lead')).map((stored) => stored.ask?.text);

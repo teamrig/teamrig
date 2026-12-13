@@ -463,7 +463,7 @@ async function teamPartsOf(runtime: CliRuntime, kit: Kit, config: KitConfig, sta
     worktreeNote: worktreeNoteOf(start.cwd, pathsIfKnown(runtime)),
     treeNote: treeNoteOf(kitTree.tree, kit.paths.team, KIT_NAME),
     // As logStart: a start never fails for a read of the person's settings; the flags then wait for doctor and check.
-    autoModeNote: await autoModeStartNote(runtime, kit.paths, config).catch(() => undefined),
+    autoModeNote: await autoModeStartNote(runtime, kit.paths, config, start.cwd ?? runtime.cwd).catch(() => undefined),
     session,
     sessionInEnv: fromEnv !== undefined,
     tree: kitTree.tree.placeOf(kit.paths.team),

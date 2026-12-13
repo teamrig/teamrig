@@ -21,6 +21,7 @@ export function causeOfLockWait(wait) {
         case 'cpu':
         case 'shipSlot':
         case 'cutoff':
+        case 'allCore':
             return wait.kind;
     }
 }

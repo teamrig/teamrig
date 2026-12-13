@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { KIT_NAME, resolveKitHome } from "../core/home.js";
 import { KIT_VERSION } from "../core/version.js";
 import { HiringLog } from "../hiring/log.js";
@@ -9,8 +10,9 @@ import { cliLauncherFolder } from "../restore/cli-launcher.js";
 import { VerdictStore } from "../rules/verdicts.js";
 import { SessionRecordStore } from "../sessions/record.js";
 import { installedEntry, uiFolder } from "../ui/install.js";
+import { PANE_PLUGINS } from "../update/sources.js";
 import { openRuleLines } from "./commands/rule-conflicts.js";
-import { hostNameOf } from "./host.js";
+import { hostNameOf, pathsIfKnown, pluginIfKept } from "./host.js";
 import { rosterOf } from "./kit.js";
 /**
  * The install steps every host shares (install/core-steps.ts), each probed under `PROBE_TIMEOUT_MS`, side by side:
@@ -42,6 +44,30 @@ async function unjudgedRulesOf(runtime, kit, config) {
     }
     return openRuleLines(runtime, kit, config);
 }
+/**
+ * The task UI on this machine: the docked pane where the run's host lists it among its plugins (by either of its
+ * names), else the standalone UI `teamrig ui` installs. A host that keeps no plugin list, or lists no pane, is held to
+ * the standalone UI only.
+ */
+export async function taskUiLookOf(runtime, kitHome, pin) {
+    return (await dockedPaneOf(runtime)) ?? uiLookOf(runtime, kitHome, pin);
+}
+async function dockedPaneOf(runtime) {
+    const plugin = pluginIfKept(runtime);
+    const pluginsFolder = pathsIfKnown(runtime)?.pluginsFolder(runtime.userHome);
+    if (plugin === undefined || pluginsFolder === undefined) {
+        return undefined;
+    }
+    const text = await runtime.files.read(join(pluginsFolder, plugin.listFile));
+    const installs = text === undefined ? [] : (plugin.installs(text) ?? []);
+    for (const name of PANE_PLUGINS) {
+        const install = installs.find((each) => each.plugin === name);
+        if (install !== undefined) {
+            return { kind: 'docked', plugin: name, version: install.version };
+        }
+    }
+    return undefined;
+}
 /** The pinned task UI's folder under the kit home, held to the pin as `teamrig ui` holds it before it starts it. */
 export async function uiLookOf(runtime, kitHome, pin) {
     if (pin === undefined) {
@@ -69,7 +95,7 @@ export async function setupResults(runtime, kit, config, self) {
         budgetOn: config.budget.enabled,
         unopened: () => unopenedOf(runtime, kit, roster, self),
         unjudgedRules: () => unjudgedRulesOf(runtime, kit, config),
-        ui: () => uiLookOf(runtime, kit.paths.kitHome, runtime.releasedUi),
+        ui: () => taskUiLookOf(runtime, kit.paths.kitHome, runtime.releasedUi),
     };
     return checkInstall(SETUP_STEPS, deps, { timeoutMs: PROBE_TIMEOUT_MS, sleep: runtime.idleSleep });
 }

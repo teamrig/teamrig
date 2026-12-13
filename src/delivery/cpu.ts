@@ -1,5 +1,6 @@
 import { cpus } from 'node:os';
 import type { Sleep } from '../core/lock.ts';
+import type { StepKind } from './process-request.ts';
 
 /** The CPU time the host's cores have spent since it started, summed over every core, in ms: idle, and in all. */
 export interface CpuTimes {
@@ -42,16 +43,27 @@ export const CPU_READ_GAP_MS = 2_000;
  * `CPU_READ_GAP_MS` apart is at least `needPct` (`delivery.queue.heavyIdleCpuPct`). Two heavy steps each fanning a test
  * run out over every core slow both until their wall-clock limits fire, which memory alone does not show. A `needPct`
  * of 0 lets every step in unread, and so does a host whose CPU time did not move between the reads (nothing to judge by).
+ *
+ * A step of one of `allCoreKinds` (`delivery.queue.allCoreKinds`, T6513) runs a runner that starts a worker per core,
+ * so it takes the whole host's CPU share: a second such step waits for it, whatever the idle reading, which a suite
+ * still starting up (its workers not yet busy) would pass.
  */
 export class CpuGate {
   readonly needPct: number;
   private readonly cpu: HostCpu;
   private readonly sleep: Sleep;
+  private readonly allCoreKinds: ReadonlySet<StepKind>;
 
-  constructor(cpu: HostCpu, sleep: Sleep, needPct: number) {
+  constructor(cpu: HostCpu, sleep: Sleep, needPct: number, allCoreKinds: readonly StepKind[]) {
     this.cpu = cpu;
     this.sleep = sleep;
     this.needPct = needPct;
+    this.allCoreKinds = new Set(allCoreKinds);
+  }
+
+  /** Whether a step of `kind` takes every core (one of `allCoreKinds`); a step with no known kind does not. */
+  takesEveryCore(kind: StepKind | undefined): boolean {
+    return kind !== undefined && this.allCoreKinds.has(kind);
   }
 
   async look(): Promise<CpuLook> {

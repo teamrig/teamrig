@@ -12,7 +12,7 @@ export const BUSY_STRETCH = 3;
  * (`delivery.queue.heavyIdleCpuPct`'s default): the coverage gate runs in CI too, where no team config is read.
  */
 export function silenceHostCpu() {
-    return new CpuGate(nodeHostCpu(), realSleep, DEFAULT_QUEUE.heavyIdleCpuPct);
+    return new CpuGate(nodeHostCpu(), realSleep, DEFAULT_QUEUE.heavyIdleCpuPct, DEFAULT_QUEUE.allCoreKinds);
 }
 /**
  * Hands on the run's output and kills it with every process it started once it prints nothing for `idleMs` (0: never); settles

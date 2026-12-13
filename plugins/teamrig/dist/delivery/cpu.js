@@ -23,15 +23,25 @@ export const CPU_READ_GAP_MS = 2_000;
  * `CPU_READ_GAP_MS` apart is at least `needPct` (`delivery.queue.heavyIdleCpuPct`). Two heavy steps each fanning a test
  * run out over every core slow both until their wall-clock limits fire, which memory alone does not show. A `needPct`
  * of 0 lets every step in unread, and so does a host whose CPU time did not move between the reads (nothing to judge by).
+ *
+ * A step of one of `allCoreKinds` (`delivery.queue.allCoreKinds`, T6513) runs a runner that starts a worker per core,
+ * so it takes the whole host's CPU share: a second such step waits for it, whatever the idle reading, which a suite
+ * still starting up (its workers not yet busy) would pass.
  */
 export class CpuGate {
     needPct;
     cpu;
     sleep;
-    constructor(cpu, sleep, needPct) {
+    allCoreKinds;
+    constructor(cpu, sleep, needPct, allCoreKinds) {
         this.cpu = cpu;
         this.sleep = sleep;
         this.needPct = needPct;
+        this.allCoreKinds = new Set(allCoreKinds);
+    }
+    /** Whether a step of `kind` takes every core (one of `allCoreKinds`); a step with no known kind does not. */
+    takesEveryCore(kind) {
+        return kind !== undefined && this.allCoreKinds.has(kind);
     }
     async look() {
         if (this.needPct === 0) {

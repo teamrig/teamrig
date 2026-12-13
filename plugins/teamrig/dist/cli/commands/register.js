@@ -32,6 +32,7 @@ import { readGoals } from "../../register/goals.js";
 import { noProgressFlag } from "../../register/progress.js";
 import { sliceLateFlags } from "../../register/slice-late.js";
 import { overSizeFlags } from "../../register/over-size.js";
+import { notelessOwnerCalls } from "../../register/calls.js";
 import { ACTIVE_STATUSES, BLOCKER_PRIORITY_ID } from "../../register/model.js";
 import { layoutPaths } from "../../register/layout.js";
 import { lacksEventsOf } from "../../register/snapshot.js";
@@ -349,6 +350,22 @@ function noteRegisterOnly(runtime, team, by, note, verdict, told) {
     const leaders = new Set([lead, ...new LeadTree(team.config, team.above).chainOf(by)]);
     if (!told.some((who) => leaders.has(who))) {
         runtime.out.stderr(REGISTER_ONLY_LINE);
+    }
+}
+/**
+ * After a leader's `update` with no note that changed the priority, dates, scope or budget of a task the
+ * owner asked for and the leader does not own (notelessOwnerCalls, T5682): one WARN line on stderr, as the owner
+ * overview and the meeting's agenda show that call with `why: none given`. The write stands.
+ */
+function warnNotelessOwnerCall(runtime, team, verdict) {
+    if (!verdict.ok || verdict.value.before === null) {
+        return;
+    }
+    const tree = new LeadTree(team.config, team.above);
+    const { ownerSource } = team.config.register;
+    const [call] = notelessOwnerCalls({ before: verdict.value.before, events: verdict.value.events }, ownerSource, (by) => tree.isLeader(by));
+    if (call !== undefined) {
+        runtime.out.stderr(`WARN ${call.task} is a task ${ownerSource} asked for, and this ${call.category} change gave no --note: say why on such a change, as ${ownerSource}'s overview and meeting agenda show it with why: none given`);
     }
 }
 /**
@@ -770,6 +787,7 @@ export async function update(args, runtime) {
     const sizeBase = typeof changes.size === 'number' ? await readSizeBase(runtime, team.paths, team.config.sessions, id, runtime.clock.now()) : undefined;
     const verdict = await team.register.update(by, id, changeIds(team.roster, changes), args.flags.get('note'), sizeBase);
     const code = report(runtime, verdict, 'UPDATED', team);
+    warnNotelessOwnerCall(runtime, team, verdict);
     const told = [...(await tellNewOwner(runtime, team, by, verdict)), ...(await tellLeadersOfBlocker(runtime, team, by, verdict))];
     noteRegisterOnly(runtime, team, by, args.flags.get('note'), verdict, [...told, ...(await wakeWaitedOn(runtime, team, by, verdict, told))]);
     return code;
@@ -1200,7 +1218,7 @@ export async function checkReport(args, runtime) {
     // A tab the system would not describe may still run: the warning stays, since leaving it out hides a stalled tab.
     const sessionRuns = async (pid) => (await hostSessionRunOf(runtime, pid)) !== 'other';
     const stalled = await restartStalledWarnings(transcriptsIfKept(runtime), runtime.files, sessionRuns, own.paths, own.config, zone, now.getTime());
-    const autoMode = [...(await autoModeStaleWarnings(runtime, own.paths, own.config)), ...(await autoModeInstallWarnings(runtime, own.paths, own.config))];
+    const autoMode = [...(await autoModeStaleWarnings(runtime, own.paths, own.config)), ...(await autoModeInstallWarnings(runtime, own.paths, own.config, project))];
     const roles = oversightRoleWarnings(loaded.tree, own.team, own.config.hiring.policy);
     const lead = own.config.roles.lead;
     return { sections, scope, skills, skillsDir: own.paths.skills, hires, unowned: [...unowned, ...idle, ...hooks, ...stamps, ...off, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...stalled, ...roles], lead, decisions };

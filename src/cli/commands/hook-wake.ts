@@ -41,7 +41,7 @@ import {
   type DayStartLogin,
   type DayStartVerdict,
 } from '../../wake/day-start.ts';
-import { decideWake, effectivePriority, HELD_PRIORITY, wakeCost, wakeRestOf, type WakeDecision, type WakeInput, type WakeState, type WakeVerdict } from '../../wake/decide.ts';
+import { decideWake, effectivePriority, HELD_PRIORITY, pileUpOf, wakeCost, wakeRestOf, type WakeDecision, type WakeInput, type WakeState, type WakeVerdict } from '../../wake/decide.ts';
 import { isExemptFromRest, restExemptionOf } from '../../wake/exempt.ts';
 import { apiRetryPrompt, apiRetryToast, type ApiRetryFacts } from '../../wake/api-retry.ts';
 import { limitResumePrompt, limitResumeToast, type LimitResumeFacts } from '../../wake/limit-resume.ts';
@@ -177,12 +177,18 @@ async function restCappedDecision(runtime: CliRuntime, scope: WakeTarget, input:
   const lastTurnAt = await sessionTranscriptsIfKnown(runtime)?.lastWriteOf([scope.tab]);
   const rest = wakeRestOf(facts, config.budget, input.now, wakeWOf(config, lastTurnAt, input.now));
   const maxPriority = effectivePriority(input.maxPriority, rest, config.budget.quietHours);
+  // Unheld and outside quiet hours, the cap is the configured one, and a pile below it (T6895) wakes as decided. A rest
+  // is read from the rest itself: quiet hours cap at p1, which may equal a configured cap and lower nothing.
+  if (!rest.held && !rest.quiet && rest.weekStopped !== true) {
+    return decision;
+  }
   const exemption = restExemptionOf(rest, input.maxPriority, input.tasks, input.elsewhere);
   const cut = new Set(dueTasks.filter((task) => task.priority > maxPriority && !isExemptFromRest(task, exemption)).map((task) => task.id));
   if (cut.size === 0) {
     return decision;
   }
-  const capped = decideWake({ ...input, maxPriority, exemption });
+  // A rest wakes for urgent work alone: no pile below the configured cap either.
+  const capped = decideWake({ ...input, maxPriority, exemption, pileUp: undefined });
   return { verdict: capped.verdict, state: { ...capped.state, known: decision.state.known.filter((id) => !cut.has(id)) } };
 }
 
@@ -462,6 +468,7 @@ async function decide(
       minGapMs: config.wake.minGapMinutes * MINUTE_MS,
       maxGapMs: config.wake.maxGapMinutes * MINUTE_MS,
       previous: await store.read(id),
+      pileUp: pileUpOf(config.wake),
     });
     const handed = decision.verdict.kind === 'wake' || asked.kind === 'wake';
     const started = handed && fresh !== undefined && (await fresh());

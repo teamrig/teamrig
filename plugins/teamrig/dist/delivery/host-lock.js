@@ -220,6 +220,8 @@ export function holderText(holder, zone) {
             return `${stepsText(holder.running.length, 'small ')} running, the cap ${holder.cap} (delivery.queue.maxSmallParallel): ${heldText(holder.running, zone)}`;
         case 'cpu':
             return `host CPU ${holder.idlePct}% idle, ${holder.needPct}% needed (delivery.queue.heavyIdleCpuPct) beside ${stepsText(holder.running.length, 'heavy ')}: ${heldText(holder.running, zone)}`;
+        case 'allCore':
+            return `every core taken (delivery.queue.allCoreKinds) by ${heldText(holder.running, zone)}`;
         case 'shipSlot':
             return `the ship slot, held by ${heldText(holder.running, zone)}`;
         case 'admitting':
@@ -243,6 +245,7 @@ const CAUSE_WORDS = {
     shipSlot: 'the ship slot',
     smallCap: 'the small cap',
     cutoff: 'the queue cutoff',
+    allCore: 'an all-core step',
 };
 /**
  * What the waiter next in line waits on, as its ticket last said: `waiting on host memory since <minute>`, or `waiting
@@ -329,6 +332,8 @@ export function busyText(holder, zone) {
             return `small cap still reached: ${holderText(holder, zone)}`;
         case 'cpu':
             return `host CPU still busy: ${holderText(holder, zone)}`;
+        case 'allCore':
+            return `every core still taken by ${heldText(holder.running, zone)}`;
         case 'shipSlot':
             return `ship slot still held: ${heldText(holder.running, zone)}`;
         case 'held':
@@ -362,6 +367,7 @@ function waitKey(holder, ahead) {
         case 'heavyCap':
         case 'smallCap':
         case 'cpu':
+        case 'allCore':
         case 'shipSlot':
             return `${holder.kind} ${idsOf(holder.running)} ${ahead}`;
         case 'admitting':
@@ -425,6 +431,7 @@ function standingBehind(ahead, holder) {
         case 'heavyCap':
         case 'smallCap':
         case 'cpu':
+        case 'allCore':
         case 'shipSlot':
             for (const info of holder.running) {
                 ids.add(info.id);
@@ -1191,9 +1198,17 @@ export class HostLock {
             if (running.length >= hold.cap) {
                 return { kind: 'busy', holder: { kind: 'heavyCap', cap: hold.cap, running } };
             }
+            const cpuGate = this.ports.cpu;
+            // Read before the idle CPU: a suite still starting its workers leaves the CPU idle enough to let a second in.
+            if (cpuGate?.takesEveryCore(waiter.request?.kind) === true) {
+                const allCore = running.filter((share) => cpuGate.takesEveryCore(share.request?.kind));
+                if (allCore.length > 0) {
+                    return { kind: 'busy', holder: { kind: 'allCore', running: allCore } };
+                }
+            }
             // A heavy step alone on the host is never held on CPU: a host the day's other work keeps busy would never ship.
-            if (running.length > 0 && this.ports.cpu !== undefined) {
-                const cpu = await this.ports.cpu.look();
+            if (running.length > 0 && cpuGate !== undefined) {
+                const cpu = await cpuGate.look();
                 if (cpu.kind === 'cpu') {
                     return { kind: 'busy', holder: { ...cpu, running } };
                 }

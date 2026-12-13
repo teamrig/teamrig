@@ -2,6 +2,7 @@ import { posix, win32 } from 'node:path';
 import {
   isRecord,
   isStringArray,
+  type HostBlockRule,
   type HostBypassFiles,
   type HostDenyRules,
   type HostDeps,
@@ -15,7 +16,7 @@ import {
 } from '../../../plugin-api/index.ts';
 import { CODEX_CONFIG_FILE, CODEX_PROJECT_FOLDER, codexHomeOf, isCodexProfileFile } from './codex-home.ts';
 import { rootString } from './config-toml.ts';
-import { forbiddenPrefixRules } from './rules-deny.ts';
+import { forbiddenPrefixRules, prefixRules, type PrefixRule } from './rules-deny.ts';
 
 /**
  * Codex CLI's command approvals: Starlark `prefix_rule` lines in `*.rules` files under `<CODEX_HOME>/rules/`, every
@@ -35,9 +36,10 @@ import { forbiddenPrefixRules } from './rules-deny.ts';
 
 const ALLOW_KEY = 'allow';
 const DENY_KEY = 'deny';
-/** Codex's decision words: `allow` runs with no prompt, `forbidden` refuses the call. */
+/** Codex's decision words: `allow` runs with no prompt, `forbidden` refuses the call, `prompt` asks the person first. */
 const ALLOW_DECISION = 'allow';
 const FORBIDDEN_DECISION = 'forbidden';
+const PROMPT_DECISION = 'prompt';
 const RULES_FOLDER = 'rules';
 const RULES_FILE = 'teamrig.rules';
 /** The person's own file for deny lines doctor finds missing; teamrig never writes it. */
@@ -246,6 +248,56 @@ function rulesDocument(env: HostDeps['env'], platform: HostDeps['platform']): Pe
   };
 }
 
+/** How a decision stops a command: `forbidden` refuses it, `prompt` asks first; undefined for one that lets it run. */
+function blockEffect(decision: string): HostBlockRule['effect'] | undefined {
+  if (decision === FORBIDDEN_DECISION) return 'deny';
+  return decision === PROMPT_DECISION ? 'ask' : undefined;
+}
+
+/** Whether a rule's program word matches a command run as `program`, compared as Codex compares them (`lookupKey`). */
+function namesProgram(word: string, program: string, platform: NodeJS.Platform): boolean {
+  return lookupKey(word, platform) === lookupKey(program, platform);
+}
+
+/** The forbidden rules of teamrig's own rules file whose program is `program`, in its order. */
+function recordBlockRules(platform: NodeJS.Platform): (settings: JsonRecord, program: string) => readonly HostBlockRule[] {
+  return (settings, program) =>
+    listIn(settings, DENY_KEY)
+      .filter((rule) => namesProgram(wordsOf(rule)[0] ?? '', program, platform))
+      .map((rule) => ({ setting: `prefix_rule decision "${FORBIDDEN_DECISION}"`, rule: ruleLine(rule, FORBIDDEN_DECISION), effect: 'deny' }));
+}
+
+/** A rule as a person finds it in a file: its pattern, a word's alternatives as a list, and its decision. */
+function shownRule({ pattern, decision }: PrefixRule): string {
+  const words = pattern.map((alternatives) => JSON.stringify(alternatives.length === 1 ? alternatives[0] : alternatives));
+  return `prefix_rule(pattern = [${words.join(', ')}], decision = "${decision}")`;
+}
+
+/**
+ * The rules of any `.rules` file's text, in any spelling Starlark allows, that refuse or prompt before a command run
+ * as `program`: a `forbidden` or `prompt` rule whose first word, or one of its alternatives, is the program. Codex
+ * loads such rules from every rules folder (`denyRules.places`), the person's `default.rules` among them, so
+ * teamrig's own file alone would miss them (T6903).
+ */
+function placedBlockRules(platform: NodeJS.Platform): (text: string, program: string) => PermissionsAnswer<readonly HostBlockRule[]> {
+  return (text, program) => {
+    const rules = prefixRules(text);
+    if (!rules.ok) {
+      return rules;
+    }
+    return {
+      ok: true,
+      value: rules.value.flatMap((rule): HostBlockRule[] => {
+        const effect = blockEffect(rule.decision);
+        const first = rule.pattern[0] ?? [];
+        return effect !== undefined && first.some((word) => namesProgram(word, program, platform))
+          ? [{ setting: `prefix_rule decision "${rule.decision}"`, rule: shownRule(rule), effect }]
+          : [];
+      }),
+    };
+  };
+}
+
 /** Where Windows keeps machine-wide program data when `ProgramData` is unset, as Codex falls back to it. */
 const WINDOWS_PROGRAM_DATA = 'C:\\ProgramData';
 const PROGRAM_DATA_VAR = 'ProgramData';
@@ -300,6 +352,7 @@ function denyRules(env: HostDeps['env'], platform: HostDeps['platform']): HostDe
     // core/src/exec_policy.rs `load_exec_policy_with_warning`); a read error fails the load outright.
     unreadableDropsAll: true,
     read: forbiddenPrefixRules,
+    blockRules: placedBlockRules(platform),
     addTo: (userHome) => path.join(folder(userHome), DENY_RULES_FILE),
     howToAdd: (file, lines) =>
       `add this line to ${file} yourself (Codex CLI loads every ${RULES_EXTENSION} file beside it, and one it cannot read makes it drop them all): ` +
@@ -372,4 +425,6 @@ export const codexPermissions = (env: HostDeps['env'], platform: HostDeps['platf
   routes: undefined,
   programPins: programPins(platform),
   bypassFiles: bypassFiles(env, platform),
+  /** The core reads every rules file through `denyRules.blockRules`; this reads teamrig's own file, as the port asks. */
+  blockRules: recordBlockRules(platform),
 });

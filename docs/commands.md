@@ -159,18 +159,18 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       the copy and the PATH steps and writes nothing; only the person writes it
   kit update [--channel stable|preview] [--no-attestation] [--yes]   installs the newest release of the
       channel (default stable): the release tag at the head of its branch, cloned by that tag and checked to
-      be the tag's commit, its integrity list checked with gh attestation verify to be one the release
-      workflow attested under the tag's name, then copied in as kit install does; refuses without gh on PATH
-      unless --no-attestation, which says what it skips; refuses a release older than current (only kit use
-      goes down) and changes no hooks file; without --yes it shows the release and writes nothing; only the
-      person writes it
+      be the tag's commit, its integrity list checked to be one the release workflow attested under the tag's
+      name (the attestation read from the repository host's API and verified by teamrig itself, no gh needed),
+      then copied in as kit install does; --no-attestation skips that check and says what it skips; refuses a
+      release older than current (only kit use goes down) and changes no hooks file; without --yes it shows the
+      release and writes nothing; only the person writes it
   kit auto-update [on [--channel stable|preview] | off] [--yes]   whether a session start installs the
       channel's newest release by itself (default off; on takes stable unless --channel names preview), held
       to the same tag and attestation checks as kit update, never moving current down nor past a kit use pin;
       bare, it says the choice; without --yes it shows the change and writes nothing; only the person writes it
   kit auto-install   started hidden by a session start while kit auto-update is on, at most every 6 hours: installs
       the chosen channel's newest release as kit update --yes does, always with the attestation check (fails
-      without gh), never moving current down nor past a kit use pin, logs the outcome to the restore log, and
+      when it cannot be read or verified), never moving current down nor past a kit use pin, logs the outcome to the restore log, and
       the next session start says what it installed and how to go back
   kit uninstall [--yes]        takes teamrig's handlers out of each hooks file of yours whose host runs the
       kit launcher, only those running this kit home's (your own and another kit home's stay, the old file is
@@ -216,8 +216,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       the owner: start holds messages to the lead until its end (one starting CRITICAL goes; the hook
       tells each sender, so no session is told) and prints the agenda: the stats' Health, flow and
       limit lines over the last 7 days, the owner's decisions as card facts, the late tasks, what
-      finished since the last meeting, the branches merged with no approval (under pushToProtected
-      gated), the lead's inbox and the week's use and fit; agenda prints it again; end tells each
+      finished since the last meeting, the leaders' calls since then (as overview lists them), the
+      branches merged with no approval (under pushToProtected gated), the lead's inbox and the
+      week's use and fit; agenda prints it again; end tells each
       session the owner's answers recorded on its tasks (update --decided or --later) by one inbox
       line, and no other session, and carries each card asked with no answer to the next meeting, whose
       agenda asks it first; in a tree of teams each team's lead holds its own, and its stats,
@@ -850,8 +851,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       rules it wrote that are no longer synced (on a host with no auto mode setting, only the allow
       rules); run it again after a config change or an upgrade (check flags AUTOMODE-STALE until
       then; check, doctor and the session start flag AUTOMODE-MISSING before it ever ran here,
-      AUTOMODE-WIPED once the settings file lost them, AUTOMODE-BLOCKED for a rule there that stops
-      teamrig's commands); without --yes it shows the change and writes nothing
+      AUTOMODE-WIPED once the settings file lost them, AUTOMODE-BLOCKED for a rule that stops
+      teamrig's commands, named with the settings or rules file holding it); without --yes it
+      shows the change and writes nothing
   automode uninstall [--yes]   takes the team's lines back out, leaving every other line and teamrig's
       allow rules
   permissions trim [--all] [--yes]   removes the local allow rules off the config's permissions.keepAllow
@@ -990,7 +992,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       under pipeline at most delivery.queue.maxSmallParallel at once, and is killed after
       delivery.queue.smallMaxRunMinutes (--max-minutes up to it). A step without --small shares the host as a heavy step under
       delivery.queue.admission pipeline (the default), at most delivery.queue.maxHeavyParallel at once,
-      joining another only while delivery.queue.heavyIdleCpuPct of the host's CPU is idle; under serial, or with --exclusive (a step that must run alone; never with --small), it takes the whole host and waits for every
+      joining another only while delivery.queue.heavyIdleCpuPct of the host's CPU is idle, and one of delivery.queue.allCoreKinds never another such step; under serial, or with --exclusive (a step that must run alone; never with --small), it takes the whole host and waits for every
       step sharing it to end, and a step waiting behind it is told which. --pre-push (a git pre-push hook's checks): on a clean tree
       it reuses their pass of the last 24 hours (DONE at once, even from the cutoff on) and records one
       when they pass; when they waited over a minute for the lock it declines the push (REFUSED), whose

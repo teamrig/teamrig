@@ -30,8 +30,8 @@ function cwdOf(payload) {
 /**
  * The call of a tool hook, with its answer after the call: from agy 1.5.22 a PostToolUse carries `result`, the text
  * the model reads of the answer, and a reply's `overwriteResult` replaces that text whole, for any tool (T6334 probe:
- * read_file and run_command seen replaced; an MCP tool's not yet probed). An older agy sends no `result`, so nothing
- * is replaceable there.
+ * read_file and run_command seen replaced; T6554: an MCP tool's, through call_mcp_tool). An older agy sends no
+ * `result`, so nothing is replaceable there.
  */
 function callOf(payload, shape) {
     const toolCall = recordField(payload, 'toolCall');

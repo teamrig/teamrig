@@ -120,6 +120,14 @@ function blockRules(settings: JsonRecord, program: string): readonly HostBlockRu
 /** The name the person's settings are backed up under before a change, apart from other hosts' backups. */
 const BACKUP_NAME = 'antigravity-settings';
 
+/** The default ssh private key names, every one `ssh-keygen` writes, so no key type is left readable. */
+const SSH_KEY_NAMES = ['id_rsa', 'id_ecdsa', 'id_ed25519', 'id_dsa'] as const;
+
+/**
+ * Full-path `read_file` lines for the secrets in the home folder: agy does not expand `~` or match wildcards, but a
+ * full path denies, on Windows in any case and with either separator (docs/proofs/antigravity-cli.md,
+ * `permissions.deny-lines`; macOS and Linux unproved).
+ */
 function homeDenyLines(platform: NodeJS.Platform, userHome: string): readonly string[] {
   const path = platform === 'win32' ? win32 : posix;
   const ghHosts =
@@ -128,8 +136,7 @@ function homeDenyLines(platform: NodeJS.Platform, userHome: string): readonly st
       : path.join(userHome, '.config', 'gh', 'hosts.yml');
   return [
     `read_file(${path.join(userHome, '.npmrc')})`,
-    `read_file(${path.join(userHome, '.ssh', 'id_rsa')})`,
-    `read_file(${path.join(userHome, '.ssh', 'id_ed25519')})`,
+    ...SSH_KEY_NAMES.map((key) => `read_file(${path.join(userHome, '.ssh', key)})`),
     `read_file(${path.join(userHome, '.aws', 'credentials')})`,
     `read_file(${path.join(userHome, '.kube', 'config')})`,
     `read_file(${path.join(userHome, '.docker', 'config.json')})`,

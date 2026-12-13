@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PermissionsAnswer } from '../../../plugin-api/index.ts';
-import { forbiddenPrefixRules } from './rules-deny.ts';
+import { forbiddenPrefixRules, prefixRules, type PrefixRule } from './rules-deny.ts';
 
 function rulesOf(answer: PermissionsAnswer<readonly string[]>): readonly string[] {
   assert.ok(answer.ok, answer.ok ? '' : answer.problem);
@@ -72,5 +72,43 @@ describe('forbiddenPrefixRules', () => {
     const unclosed = forbiddenPrefixRules('prefix_rule(pattern = ["printenv"], decision = "forbidden"');
     assert.ok(!unclosed.ok);
     assert.match(unclosed.problem, /never closed/);
+  });
+});
+
+describe('prefixRules', () => {
+  function readRules(text: string): readonly PrefixRule[] {
+    const answer = prefixRules(text);
+    assert.ok(answer.ok, answer.ok ? '' : answer.problem);
+    return answer.value;
+  }
+
+  it('reads every decision, a missing one as allow, and each word of a pattern with its alternatives (T6903)', () => {
+    const text = [
+      'prefix_rule(pattern = ["teamrig", "queue"], decision = "forbidden")',
+      "prefix_rule(pattern=[['teamrig', 'tr'], 'add'], decision='prompt',)",
+      'prefix_rule(pattern = ["ls"])',
+    ].join('\n');
+    assert.deepEqual(readRules(text), [
+      { pattern: [['teamrig'], ['queue']], decision: 'forbidden' },
+      { pattern: [['teamrig', 'tr'], ['add']], decision: 'prompt' },
+      { pattern: [['ls']], decision: 'allow' },
+    ]);
+  });
+
+  it('passes over a pattern Codex would not read: an empty one, a word that is no string, a list inside an alternative', () => {
+    const text = [
+      'prefix_rule(pattern = [], decision = "forbidden")',
+      'prefix_rule(pattern = [teamrig], decision = "forbidden")',
+      'prefix_rule(pattern = [["teamrig", ["tr"]]], decision = "forbidden")',
+      'prefix_rule(pattern = "teamrig", decision = "forbidden")',
+      'host_executable(name = "teamrig", paths = ["/usr/bin/teamrig"])',
+    ].join('\n');
+    assert.deepEqual(readRules(text), []);
+  });
+
+  it('answers a call never closed as a problem that never quotes the text', () => {
+    const unclosed = prefixRules('prefix_rule(pattern = ["sk-secret-value"], decision = "prompt"');
+    assert.ok(!unclosed.ok);
+    assert.ok(!unclosed.problem.includes('sk-secret-value'), unclosed.problem);
   });
 });

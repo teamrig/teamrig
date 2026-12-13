@@ -3,6 +3,7 @@ import { ADMISSION_MODES, isAdmissionMode } from "../delivery/admission.js";
 import { ASSIGNED_SCOPES, isAssignedScope } from "../sync/scope.js";
 import { CHANGE_SOURCE_IDS, isChangeSourceId } from "../changes/ids.js";
 import { deployTargetsOf } from "../delivery/targets.js";
+import { isStepKind, STEP_KINDS } from "../delivery/process-request.js";
 import { ADDRESS_PATTERN, splitAddress } from "../core/address.js";
 import { isRecord } from "../core/guards.js";
 import { isHomePath } from "./home-path.js";
@@ -573,7 +574,9 @@ function parseWake(read, raw, quietHours) {
     if (maxGapMinutes < minGapMinutes) {
         read.report('wake.maxGapMinutes', `is less than wake.minGapMinutes (${minGapMinutes}); read as ${minGapMinutes}`);
     }
-    const wake = { enabled, priority, batchSeconds, minGapMinutes, maxGapMinutes: Math.max(maxGapMinutes, minGapMinutes) };
+    const pileUpTasks = read.integer(raw, 'pileUpTasks', 'wake', DEFAULT_WAKE.pileUpTasks, CONFIG_LIMITS.wakePileUpTasks);
+    const pileUpHours = read.integer(raw, 'pileUpHours', 'wake', DEFAULT_WAKE.pileUpHours, CONFIG_LIMITS.wakePileUpHours);
+    const wake = { enabled, priority, batchSeconds, minGapMinutes, maxGapMinutes: Math.max(maxGapMinutes, minGapMinutes), pileUpTasks, pileUpHours };
     const dayStartUtc = read.optionalString(raw, 'dayStartUtc', 'wake', isUtcTime);
     if (dayStartUtc === undefined) {
         return wake;
@@ -1274,6 +1277,10 @@ function parseQueue(read, raw) {
         read.report(`${path}.smallMaxRunMinutes`, `must be at most maxRunMinutes (${longestRun})`);
     }
     const admission = read.string(raw, 'admission', path, DEFAULT_QUEUE.admission, oneOf(ADMISSION_MODES));
+    const stepKind = (value, itemPath) => {
+        const text = read.stringItem(value, itemPath, oneOf(STEP_KINDS));
+        return text !== undefined && isStepKind(text) ? text : undefined;
+    };
     return {
         ...(lockPath === undefined ? {} : { lockPath }),
         lockTtlMinutes,
@@ -1291,6 +1298,7 @@ function parseQueue(read, raw) {
         maxHeavyParallel: read.integer(raw, 'maxHeavyParallel', path, DEFAULT_QUEUE.maxHeavyParallel, CONFIG_LIMITS.queueMaxHeavyParallel),
         maxSmallParallel: read.integer(raw, 'maxSmallParallel', path, DEFAULT_QUEUE.maxSmallParallel, CONFIG_LIMITS.queueMaxSmallParallel),
         heavyIdleCpuPct: read.integer(raw, 'heavyIdleCpuPct', path, DEFAULT_QUEUE.heavyIdleCpuPct, CONFIG_LIMITS.queueHeavyIdleCpuPct),
+        allCoreKinds: read.list(raw, 'allCoreKinds', path, DEFAULT_QUEUE.allCoreKinds, stepKind, STEP_KINDS.length),
     };
 }
 /** The budget block; a key of the account's week it leaves unset is `above`'s, the team above's (`AccountBudget`). */

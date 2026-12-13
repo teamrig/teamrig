@@ -4,6 +4,7 @@ import type { TaskStatus } from '../register/model.ts';
 import type { ItemType } from '../register/events.ts';
 import type { CoreRuleKey } from '../rules/keys.ts';
 import type { AdmissionMode } from '../delivery/admission.ts';
+import type { StepKind } from '../delivery/process-request.ts';
 import type { NeedKind } from '../tabs/need-kind.ts';
 import type { ServiceCommand } from '../permissions/service-commands.ts';
 import type { ChangeSourceId } from '../changes/ids.ts';
@@ -786,6 +787,17 @@ export interface WakeConfig {
   /** The gap once five tasks or more are due, stepped evenly from `minGapMinutes`; read as that when it is less. */
   readonly maxGapMinutes: number;
   /**
+   * How many tasks below `priority` the session can start and has not seen yet wake it all the same, once (T6895):
+   * a pile of p2 work never waits for the day start. 0: no count wakes it. Never while its budget holds it or in
+   * quiet hours.
+   */
+  readonly pileUpTasks: number;
+  /**
+   * How long, in hours, the oldest such task may wait unseen before it wakes the session, once, however few there
+   * are (T6895). 0: no age wakes it. Never while its budget holds it or in quiet hours.
+   */
+  readonly pileUpHours: number;
+  /**
    * The day's start (`HH:MM` UTC, outside the budget's quiet hours): from then each session with work it can start,
    * of any priority, that has had no turn since gets one wake that day, and a burst wakes its sessions the same way
    * once it starts. Unset: no day-start wake, and a burst wakes no one. The root lead's `teamrig schedule set` overrides
@@ -1298,6 +1310,13 @@ export interface QueueConfig {
    * other until their time limits fire; a heavy step alone on the host never waits on CPU; 0 reads no CPU.
    */
   readonly heavyIdleCpuPct: number;
+  /**
+   * The kinds of queued step (`teamrig queue --kind`) whose runner starts a worker per core, such as a test suite or a
+   * push or merge running the local gate: in `pipeline` admission a heavy step of one of them waits while another
+   * shares the host, whatever the idle CPU, since each would get half the cores its per-test time limits assume;
+   * empty turns the check off.
+   */
+  readonly allCoreKinds: readonly StepKind[];
 }
 
 /** How a delivery step waits. */

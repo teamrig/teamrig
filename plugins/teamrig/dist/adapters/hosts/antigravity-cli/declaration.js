@@ -17,6 +17,13 @@ const WIN_PERM_PROOF = {
     date: '2026-11-24',
     evidence: 'proofs/antigravity-cli.md#permissionsdeny-lines',
 };
+/** The home-folder lines' run: full paths deny in any case, with either separator and through a relative path. */
+const WIN_HOME_DENY_PROOF = {
+    os: 'windows',
+    toolVersion: '1.5.22',
+    date: '2026-12-12',
+    evidence: 'proofs/antigravity-cli.md#permissionsdeny-lines',
+};
 const WIN_TRANSCRIPT_PROOF = {
     os: 'windows',
     toolVersion: '1.5.14',
@@ -103,13 +110,19 @@ export const declaration = {
         'hooks.permission-refuse': NO_HOST_SUPPORT('PermissionRequest hook'),
         'hooks.output-redact': {
             kind: 'partial',
-            missing: 'redaction of an MCP tool answer, and any redaction on agy older than 1.5.22',
-            notice: 'agy 1.5.22 replaces a built-in tool result through PostToolUse overwriteResult; an MCP tool answer is not proved, and agy 1.5.14 redacted nothing',
+            missing: 'any redaction on agy older than 1.5.22, and agy keeps the raw answer of an MCP tool in its own step file',
+            notice: 'agy 1.5.22 replaces a built-in or MCP tool result through PostToolUse overwriteResult; agy still writes an MCP answer raw to brain/<id>/.system_generated/steps/<n>/output.txt, and agy 1.5.14 redacted nothing',
             proofs: [
                 {
                     os: 'windows',
                     toolVersion: '1.5.22',
                     date: '2026-12-04',
+                    evidence: 'proofs/antigravity-cli.md#hooksoutput-redact',
+                },
+                {
+                    os: 'windows',
+                    toolVersion: '1.5.22',
+                    date: '2026-12-12',
                     evidence: 'proofs/antigravity-cli.md#hooksoutput-redact',
                 },
             ],
@@ -133,7 +146,7 @@ export const declaration = {
             kind: 'partial',
             missing: 'pattern wildcards in read_file() and command(), subfolder globbing, and ~ expansion in read_file()',
             notice: 'agy 1.5.14 blocks root/full-path read_file(<file>) and exact command(<cmd>); bare command(*) matches in allow, but path/pattern wildcards (*, **), ~, and trailing-* rules do not fire on 1.5.14',
-            proofs: [WIN_PERM_PROOF],
+            proofs: [WIN_PERM_PROOF, WIN_HOME_DENY_PROOF],
         },
         'permissions.allow-sync': {
             kind: 'unsupported',

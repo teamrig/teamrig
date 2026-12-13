@@ -42,8 +42,8 @@ export function kitUpdateCloneFolder(kitHome, pid) {
     return join(kitHome, 'install', `kit-update-${pid}`);
 }
 /**
- * Clones `release` by its tag, checks its attestation unless `gh` is undefined, and installs it: current moves to it
- * unless a pin holds it. The clone is removed however it ends.
+ * Clones `release` by its tag, checks its attestation unless the person skipped it, and installs it: current moves to
+ * it unless a pin holds it. The clone is removed however it ends.
  */
 export async function applyKitUpdate(ports, release) {
     const folder = kitUpdateCloneFolder(ports.kitHome, ports.pid);
@@ -53,8 +53,8 @@ export async function applyKitUpdate(ports, release) {
         if (clone.kind === 'failed')
             return clone;
         let sha256;
-        if (ports.gh !== undefined) {
-            const check = await checkAttestation({ gh: ports.gh, run: ports.run, files: ports.files }, release, clone.pluginRoot, folder);
+        if (ports.attestation !== undefined) {
+            const check = await checkAttestation({ ...ports.attestation, files: ports.files }, release, clone.pluginRoot);
             if (check.kind === 'failed')
                 return check;
             sha256 = check.sha256;

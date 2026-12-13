@@ -28,7 +28,7 @@ async function hooklessReopensNow(runtime, kit, roster, now) {
     const { records } = await new SessionLog(runtime.files, kit.paths.sessionLog).read();
     const hookless = hooklessReopensOf(records, await new SessionRecordStore(runtime.files, kit.paths).readEach(roster.ids), roster.ids, now);
     if (hookless.length === 0) {
-        return hookless;
+        return [];
     }
     const listed = await runtime.sessionProcesses.list();
     return runningReopensOf(hookless, listed?.map(({ info }) => info), sessionProcessCheckOf(runtime));
@@ -70,7 +70,7 @@ async function tellHookless(runtime, kit, config, roster, hookless, previous, no
         const to = hooklessReader({ session: reopen.id }, config.roles, kit.paths.team);
         const line = hooklessReopenLine(reopen, sessionNameOn(to.team, kit.paths.team, reopen.id), roster, steps, zone, now);
         const problem = mode === 'on' ? await postToHolder(runtime, { kit, config }, to, { from: KIT_NAME, text: line }, postUrgentLine) : undefined;
-        await agedLogOf(runtime, kit.paths, 'idle-pass').append(formatIdlePassRecord({ kind: 'hookless', at: now, mode, id: reopen.id, line, problem }));
+        await agedLogOf(runtime, kit.paths, 'idle-pass').append(formatIdlePassRecord({ kind: 'hookless', at: now, mode, id: reopen.id, line, seen: reopen.seen, problem }));
     }
     return told;
 }

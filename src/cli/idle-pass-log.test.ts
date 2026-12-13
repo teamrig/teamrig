@@ -270,8 +270,8 @@ describe('formatIdlePassRecord', () => {
   });
 
   it('logs a hookless reopen with its line, and why the line was not posted where it was not', () => {
-    const hookless = { kind: 'hookless', at: AT, mode: 'on', id: 'bravo', line: 'HOOKLESS app-bravo (session bravo): reopened 01-08 09:54 UTC' } as const;
-    const base = { v: 1, at: '2030-01-08T10:00:00.000Z', kind: 'hookless', mode: 'on', id: 'bravo', line: hookless.line };
+    const hookless = { kind: 'hookless', at: AT, mode: 'on', id: 'bravo', line: 'HOOKLESS app-bravo (session bravo): reopened 01-08 09:54 UTC', seen: 'hidden' } as const;
+    const base = { v: 1, at: '2030-01-08T10:00:00.000Z', kind: 'hookless', mode: 'on', id: 'bravo', line: hookless.line, seen: 'hidden' };
     assert.deepEqual(JSON.parse(formatIdlePassRecord({ ...hookless, problem: undefined })), base);
     assert.deepEqual(JSON.parse(formatIdlePassRecord({ ...hookless, problem: 'not posted: EACCES' })), { ...base, problem: 'not posted: EACCES' });
   });
