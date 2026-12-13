@@ -143,6 +143,12 @@ export interface TitleSwitch {
   readonly value: string;
   /** Whether `env` has the switch on, read the way the host reads it. */
   on(env: Readonly<Record<string, string | undefined>>): boolean;
+  /**
+   * The key of the host's user settings (its paths port's `userSettings`) whose object sets each session's
+   * environment, where `teamrig install` turns the switch on. Added in plugin API 2.x as optional: left out, the host
+   * keeps no such object, and the person sets the variable themselves.
+   */
+  readonly settingsEnv?: string | undefined;
 }
 
 /** The port that turns a host's hook call into a {@link HookEvent} and a {@link HookReply} into what the host reads. */
