@@ -191,8 +191,9 @@ export type PinnedStart = Pick<SessionStart, 'sandbox' | 'approval' | 'network' 
 /**
  * The person's own config file of the host, and whether it already holds the settings `launchArgs` pins for a start's
  * sandbox, for a host where passing them costs the session a feature: a Codex CLI tab started with its workspace-write
- * pins runs outside the shared server its wake reaches. teamrig only reads the file, and writes none: the settings
- * change every session of the person's, so holding them is the person's choice.
+ * pins runs outside the shared server its wake reaches. The settings change every session of the person's, so holding
+ * them is the person's choice: a start only reads the file, and only `teamrig install` writes it, after a preview that
+ * names each change and the person's yes (security condition T6953 C6).
  */
 export interface ConfigPins {
   /** The person's own config file of the host, their home folder being `userHome`. */
@@ -202,7 +203,37 @@ export interface ConfigPins {
    * sets it, with nothing teamrig cannot read that could set another; false when in doubt, so the start passes its pins.
    */
   holds(text: string, pinned: PinnedStart): boolean;
+  /**
+   * The file's `text` (undefined when there is none) set to hold the pins of a start under `pinned`, so that `holds`
+   * answers true on the new text, every other line kept; each setting it changes named with the value it had. Text
+   * undefined when it holds them already; a problem when it cannot be made to, nothing then written. Left out, a host
+   * whose file teamrig cannot edit leaves the person to set it.
+   */
+  write?(text: string | undefined, pinned: PinnedStart): ConfigPinsWrite;
+  /**
+   * The file's `text` with each of `changes`, which `write` made, put back to its old value (a setting it added taken
+   * out) where it still reads as `write` set it; a setting the person changed since stays and is named in `kept`.
+   */
+  restore?(text: string, changes: readonly ConfigPinChange[]): ConfigPinsRestore;
 }
+
+/** One setting `ConfigPins.write` changes: its key as the host names it, the value the file held, and the pin's. */
+export interface ConfigPinChange {
+  readonly key: string;
+  /** The value as written after `=`, undefined when the file did not set it. */
+  readonly old: string | undefined;
+  readonly new: string;
+}
+
+/** What `ConfigPins.write` makes of the file. */
+export type ConfigPinsWrite =
+  | { readonly ok: true; readonly text: string | undefined; readonly changes: readonly ConfigPinChange[] }
+  | { readonly ok: false; readonly problem: string };
+
+/** What `ConfigPins.restore` makes of the file: undefined text when nothing changes. */
+export type ConfigPinsRestore =
+  | { readonly ok: true; readonly text: string | undefined; readonly kept: readonly string[] }
+  | { readonly ok: false; readonly problem: string };
 
 /**
  * Where the effort a session starts at with none passed comes from: the person's own config file of the host, and the
