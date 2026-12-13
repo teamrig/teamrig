@@ -201,7 +201,7 @@ describe('teamrig install: the git hooks step', () => {
     assert.deepEqual(none, { code: EXIT.ok, stdout: ['STEP git hooks', "  NOTE no team here: a team's repositories get teamrig's hook lines from teamrig install in its project"] });
     const broken = await step(new CliHarness('{ nope'), apiGit(), true);
     assert.equal(broken.code, EXIT.ok);
-    assert.match(broken.stdout[1] ?? '', /^ {2}NOTE team app's repositories are left out \(.*\): a team's repositories get /u);
+    assert.match(broken.stdout[1] ?? '', /^ {2}NOTE team app is left out \(.*\): a team's repositories get /u);
     const empty = await step(new CliHarness(TEAM), apiGit(), true);
     assert.deepEqual(empty, { code: EXIT.ok, stdout: ['STEP git hooks', '  NOTE team app names no repository in delivery.repos, so no hook script is changed'] });
   });
