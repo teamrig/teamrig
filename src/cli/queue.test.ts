@@ -980,6 +980,29 @@ describe('teamrig queue --exclusive', () => {
     assert.match(result.stderr.join('\n'), /--exclusive takes the whole host and --small shares it: give one of them/);
     assert.deepEqual([steps.ran, kit.files.get(LOCK), kit.files.get(LEDGER)], [[], undefined, undefined]);
   });
+
+  for (const kind of ['merge', 'ship', 'deploy']) {
+    it(`takes the whole host for a --kind ${kind} step without the flag under pipeline, so its gate never runs beside another heavy step (T7013)`, async () => {
+      const { kit, steps } = harness(PIPELINE);
+      let whileRunning: (string | undefined)[] = [];
+      steps.ends(0, 5 * MINUTE).whileRunning(async () => {
+        whileRunning = [kit.files.get(LOCK), kit.files.get(`${SHARED}/id-1.json`)];
+      });
+      const result = await kit.run(['queue', '--session', 'alpha', '--what', 'land it', '--kind', kind, '--', 'npm', 'run', 'build'], { steps });
+      assert.deepEqual(result, { code: 0, stdout: ['2030-01-08 10:00:02 UTC running: land it (killed after 45m)', 'DONE exit 0'], stderr: [] });
+      const [lock, share] = whileRunning;
+      assert.match(lock ?? '', /"session":"alpha","purpose":"heavy: land it"/, 'the step holds the lock file');
+      assert.equal(share, undefined, 'and no share');
+    });
+  }
+
+  it('refuses a --kind merge step with --small as a usage error, before it waits or records anything (T7013)', async () => {
+    const { kit, steps } = harness();
+    const result = await kit.run(['queue', '--session', 'alpha', '--what', 'land it', '--kind', 'merge', '--small', '--', 'npm', 'run', 'build'], { steps });
+    assert.equal(result.code, EXIT.usage);
+    assert.match(result.stderr.join('\n'), /a --kind merge step moves a main branch, so it takes the whole host and --small shares it/);
+    assert.deepEqual([steps.ran, kit.files.get(LOCK), kit.files.get(LEDGER)], [[], undefined, undefined]);
+  });
 });
 
 
@@ -1867,16 +1890,30 @@ describe("teamrig queue gives a ship step the task its worktree's branch names (
     });
   }
 
-  /** The repository the share of a step queued with `args` records, its folder APP read through `git`. */
+  /**
+   * The repository a step queued with `args` records, its folder APP read through `git`: on its share when it shares
+   * the host, else on its line ticket, read while it drains another step's small share before it takes the whole host
+   * (a ship-slot kind, T7013), as its lock file names no request.
+   */
   async function heldRepo(team: Readonly<Record<string, unknown>>, args: readonly string[], git: FakeMergeGit, platform: NodeJS.Platform = 'linux'): Promise<unknown> {
     const { kit, steps } = harness(team);
-    let held: unknown;
-    steps.ends(0, MINUTE).whileRunning(async () => {
-      const share: unknown = JSON.parse(kit.files.get(`${SHARED}/id-1.json`) ?? kit.files.get(LOCK) ?? '{}');
-      const request = isRecord(share) ? share['request'] : undefined;
+    const other = `${SHARED}/other.json`;
+    await kit.files.append(other, sharedBy());
+    let held: unknown = 'no request';
+    const sleep = async (ms: number): Promise<void> => {
+      const [request] = await lineRequests(kit.files, LOCK);
       held = isRecord(request) ? request['repo'] : 'no request';
+      await kit.files.remove(other);
+      await kit.clock.sleep(ms);
+    };
+    steps.ends(0, MINUTE).whileRunning(async () => {
+      const share: unknown = JSON.parse(kit.files.get(`${SHARED}/id-1.json`) ?? 'null');
+      if (isRecord(share)) {
+        const request = share['request'];
+        held = isRecord(request) ? request['repo'] : 'no request';
+      }
     });
-    const result = await kit.run(['queue', '--session', 'alpha', '--what', 'step', ...args], { steps, mergeGit: git, platform });
+    const result = await kit.run(['queue', '--session', 'alpha', '--what', 'step', ...args], { steps, mergeGit: git, platform, sessionProcesses: otherRuns(), sleep });
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
     return held;
   }
