@@ -11,6 +11,7 @@ import {
   ENTRY_FLAG,
   EVENT_FLAG,
   failureExit,
+  folderFault,
   isHookAnswer,
   isRelease,
   launch,
@@ -203,6 +204,39 @@ describe('checkInstall', () => {
     await checkInstall(files, KIT, MAIN, LAUNCHER_HASH);
     files.put(join(FOLDER, 'dist/late.js'), 'x');
     assert.equal((await checkInstall(files, KIT, MAIN, LAUNCHER_HASH)).kind, 'broken');
+  });
+});
+
+describe('folderFault', () => {
+  it('passes a built folder whose every dist file, vendored ones too, its list names', async () => {
+    assert.equal(await folderFault(installedWith({ ...SHIPPED, ...VENDORED }), FOLDER), undefined);
+  });
+
+  it('names what the launcher would refuse: a stray file, a node_modules outside dist/, a changed file', async () => {
+    const stray = installedWith({ ...SHIPPED, ...VENDORED });
+    stray.put(join(FOLDER, 'dist/node_modules/@scope/dep/unlisted.js'), 'x');
+    const modules = installed();
+    modules.addFolder(join(FOLDER, 'node_modules'));
+    const changed = installed();
+    changed.put(join(FOLDER, MAIN), 'export const changed = 1;\n');
+    assert.equal(await folderFault(stray, FOLDER), 'teamrig files changed: dist/node_modules/@scope/dep/unlisted.js not in the list');
+    assert.equal(await folderFault(modules, FOLDER), 'teamrig files changed: node_modules not in the list');
+    assert.equal(await folderFault(changed, FOLDER), `teamrig files changed: ${MAIN}`);
+  });
+
+  it('refuses a folder with no list, or one that is no list of hashes', async () => {
+    const missing = installed();
+    missing.remove(join(FOLDER, LIST_PATH));
+    const broken = installed();
+    broken.put(join(FOLDER, LIST_PATH), '{"files":{}}');
+    for (const files of [missing, broken]) assert.equal(await folderFault(files, FOLDER), `${LIST_PATH} is missing or not a list of file hashes`);
+  });
+
+  it('hashes every file and writes no speed cache', async () => {
+    const files = installed();
+    assert.equal(await folderFault(files, FOLDER), undefined);
+    assert.equal(files.text(join(FOLDER, VERIFIED_NAME)), undefined);
+    for (const path of Object.keys(SHIPPED)) assert.ok(files.reads.includes(join(FOLDER, path)), path);
   });
 });
 

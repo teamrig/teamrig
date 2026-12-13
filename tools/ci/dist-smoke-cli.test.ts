@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, readFileSync } from 'node:fs';
+import { chmodSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CLIENT_MANIFEST, clientFileHash, clientManifestText } from '../../src/exec/client-integrity.ts';
 import { TempRepo } from '../lib/temp-repo.ts';
 import { PLUGIN_ROOT_VAR, POSIX_LAUNCHER } from './dist-smoke.ts';
 
@@ -86,9 +87,15 @@ describe('dist-smoke-cli', () => {
     repo.write('plugins/teamrig/package.json', JSON.stringify({ type: 'module' }));
     repo.write('plugins/teamrig/hooks/hooks.json', manifest(events));
     repo.write('plugins/teamrig/hook.mjs', HOOK);
-    repo.write('plugins/teamrig/dist/cli/main.js', MAIN);
-    repo.write('plugins/teamrig/dist/composition/adapters.js', TABLES);
-    repo.write('plugins/teamrig/dist/composition/loader.js', loaderOf(refusedAdapters));
+    const dist: Readonly<Record<string, string>> = {
+      'dist/cli/main.js': MAIN,
+      'dist/composition/adapters.js': TABLES,
+      'dist/composition/loader.js': loaderOf(refusedAdapters),
+      'dist/node_modules/@scope/dep/index.js': 'export const dep = 1;\n',
+    };
+    for (const [path, text] of Object.entries(dist)) repo.write(`plugins/teamrig/${path}`, text);
+    const list = new Map(Object.entries(dist).map(([path, text]) => [path, clientFileHash(text)]));
+    repo.write(`plugins/teamrig/${CLIENT_MANIFEST}`, clientManifestText(list));
     for (const launcher of LAUNCHERS) {
       repo.write(launcher, readFileSync(join(REPO_ROOT, ...launcher.split('/')), 'utf8'));
     }
@@ -117,6 +124,26 @@ describe('dist-smoke-cli', () => {
     assert.match(result.stdout, /^ {2}bin launcher with a multi-line argument: expected exit 64 and .*, got exit none /m);
     assert.match(result.stdout, /^ {2}Notification \(hook unsampled\): no smoke sample for hook unsampled; /m);
     assert.match(result.stdout, new RegExp(`^ {2}${POSIX_LAUNCHER} is committed with mode 100644, not 100755; `, 'm'));
+  });
+
+  it('lists a build the kit launcher would refuse to run: a node_modules outside dist/, or a dist file its list misses', () => {
+    for (const [path, shown] of [
+      ['plugins/teamrig/node_modules/dep/index.js', 'node_modules, node_modules/dep, node_modules/dep/index.js'],
+      ['plugins/teamrig/dist/node_modules/@scope/dep/unlisted.js', 'dist/node_modules/@scope/dep/unlisted.js'],
+    ] as const) {
+      writePlugin(['SessionStart', 'PreToolUse', 'UserPromptSubmit', 'Stop']);
+      repo.write(path, 'export {};\n');
+      chmodSync(join(repo.dir, ...POSIX_LAUNCHER.split('/')), 0o755);
+      repo.git('add', '-A');
+      repo.git('update-index', '--chmod=+x', POSIX_LAUNCHER);
+      const result = repo.run(CLI, [], { ComSpec: undefined });
+      assert.equal(result.status, 1, `${result.stdout}${result.stderr}`);
+      assert.equal(
+        result.stdout,
+        `dist-smoke: 1 problem(s) on ${process.platform}:\n  kit launcher: teamrig files changed: ${shown} not in the list; it would refuse every installed copy of this build\n`,
+      );
+      rmSync(join(repo.dir, 'plugins', 'teamrig'), { recursive: true, force: true });
+    }
   });
 
   it('exits 2 when plugin.json declares no version', () => {

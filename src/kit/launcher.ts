@@ -202,17 +202,26 @@ export async function checkInstall(files: LauncherFiles, kitHome: string, entryP
   if (versions === undefined || realFolder === undefined || realEntry === undefined || !isInside(versions, realFolder) || !isInside(realFolder, realEntry)) {
     return { kind: 'broken', why: 'teamrig files moved' };
   }
-  const tree = await walk(files, versionFolder, '');
-  const strays = tree.filter((entry) => isStray(entry, list));
-  if (strays.length > 0) return { kind: 'broken', why: `teamrig files changed: ${firstPaths(strays.map((entry) => entry.path))} not in the list` };
+  const strays = await strayPaths(files, versionFolder, list);
+  if (strays !== undefined) return { kind: 'broken', why: strays };
   return checkListed(files, versionFolder, list, { listHash: textHash(listText), launcherHash }, entryPath);
 }
 
-/** Step 5: every listed file against its hash, through the speed cache, then the cache written for the next call. */
-async function checkListed(files: LauncherFiles, folder: string, list: ReadonlyMap<string, string>, keys: Omit<Verified, 'files'>, entryPath: string): Promise<InstallCheck> {
-  const cachePath = join(folder, VERIFIED_NAME);
-  const cached = parseVerified(await files.read(cachePath));
-  const usable = cached !== undefined && cached.listHash === keys.listHash && cached.launcherHash === keys.launcherHash ? cached.files : new Map<string, LauncherStat>();
+/** Step 4: the reason naming each path below `folder` that is not the build's (isStray), or undefined when none is. */
+async function strayPaths(files: LauncherFiles, folder: string, list: ReadonlyMap<string, string>): Promise<string | undefined> {
+  const strays = (await walk(files, folder, '')).filter((entry) => isStray(entry, list));
+  return strays.length === 0 ? undefined : `teamrig files changed: ${firstPaths(strays.map((entry) => entry.path))} not in the list`;
+}
+
+/** What hashing the listed files found: the ones missing or changed, the stats of the rest, and whether any was read. */
+interface ListedHashes {
+  readonly changed: readonly string[];
+  readonly stats: ReadonlyMap<string, LauncherStat>;
+  readonly hashed: boolean;
+}
+
+/** Every listed file against its hash; a file whose stats `cached` holds unchanged is not read again (C6). */
+async function hashListed(files: LauncherFiles, folder: string, list: ReadonlyMap<string, string>, cached: ReadonlyMap<string, LauncherStat>): Promise<ListedHashes> {
   const changed: string[] = [];
   const stats = new Map<string, LauncherStat>();
   let hashed = false;
@@ -223,7 +232,7 @@ async function checkListed(files: LauncherFiles, folder: string, list: ReadonlyM
       changed.push(path);
       continue;
     }
-    if (!sameStat(usable.get(path), now)) {
+    if (!sameStat(cached.get(path), now)) {
       hashed = true;
       const text = await files.read(full);
       if (text === undefined || textHash(text) !== hash) {
@@ -233,9 +242,39 @@ async function checkListed(files: LauncherFiles, folder: string, list: ReadonlyM
     }
     stats.set(path, now);
   }
-  if (changed.length > 0) return { kind: 'broken', why: `teamrig files changed: ${firstPaths(changed)}` };
+  return { changed, stats, hashed };
+}
+
+/** The reason naming the listed files that are missing or changed. */
+function changedWhy(changed: readonly string[]): string {
+  return `teamrig files changed: ${firstPaths(changed)}`;
+}
+
+/** Step 5: every listed file against its hash, through the speed cache, then the cache written for the next call. */
+async function checkListed(files: LauncherFiles, folder: string, list: ReadonlyMap<string, string>, keys: Omit<Verified, 'files'>, entryPath: string): Promise<InstallCheck> {
+  const cachePath = join(folder, VERIFIED_NAME);
+  const cached = parseVerified(await files.read(cachePath));
+  const usable = cached !== undefined && cached.listHash === keys.listHash && cached.launcherHash === keys.launcherHash ? cached.files : new Map<string, LauncherStat>();
+  const { changed, stats, hashed } = await hashListed(files, folder, list, usable);
+  if (changed.length > 0) return { kind: 'broken', why: changedWhy(changed) };
   if (hashed) await files.replace(cachePath, verifiedText({ ...keys, files: stats })).catch(() => undefined);
   return { kind: 'intact', entry: join(folder, entryPath) };
+}
+
+/**
+ * Why the launcher would refuse to run a copy of the built plugin `folder`, or undefined when it would run it: steps 4
+ * and 5 against the folder's own list, every file hashed, no speed cache read or written. The CI smoke runs it on the
+ * build (tools/ci/dist-smoke-cli.ts), so a release whose copy every launcher refuses, as 0.562.0's vendored
+ * node_modules was, fails its checks instead of every install.
+ */
+export async function folderFault(files: LauncherFiles, folder: string): Promise<string | undefined> {
+  const listText = await files.read(join(folder, LIST_PATH));
+  const list = listText === undefined ? undefined : parseList(listText);
+  if (list === undefined) return `${LIST_PATH} is missing or not a list of file hashes`;
+  const strays = await strayPaths(files, folder, list);
+  if (strays !== undefined) return strays;
+  const { changed } = await hashListed(files, folder, list, new Map());
+  return changed.length === 0 ? undefined : changedWhy(changed);
 }
 
 /** The launcher's reading of its words: its own two flags taken off, and the CLI's words that stay. */

@@ -9,6 +9,7 @@ import { adapterFindings, builtAdapterSides } from './adapter-smoke.ts';
 import { launcherModeFinding, smokeDist, type Runner } from './dist-smoke.ts';
 import { spawnRun } from './spawn-run.ts';
 import { scaledLimitMs, withCheckTimeScale } from '../../src/core/time-limit.ts';
+import { folderFault, nodeLauncherFiles } from '../../src/kit/launcher.ts';
 
 const PLUGIN_ROOT = resolve('plugins', 'teamrig');
 
@@ -46,6 +47,11 @@ async function main(): Promise<number> {
     const mode = await launcherModeFinding(createGit(process.cwd()));
     if (mode !== undefined) {
       findings.push(mode);
+    }
+    // An install copies this folder whole, and the kit launcher checks the copy before it runs a line of it.
+    const fault = await folderFault(nodeLauncherFiles, PLUGIN_ROOT);
+    if (fault !== undefined) {
+      findings.push(`kit launcher: ${fault}; it would refuse every installed copy of this build`);
     }
     const adapters = await builtAdapterSides(PLUGIN_ROOT);
     findings.push(...('finding' in adapters ? [adapters.finding] : await adapterFindings(adapters.sides)));
