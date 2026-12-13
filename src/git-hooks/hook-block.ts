@@ -77,12 +77,12 @@ function joinScript(lines: readonly string[], eol: string, endsWithEol: boolean)
   return lines.join(eol) + (endsWithEol ? eol : '');
 }
 
-/** The block's lines for the hook lines given, markers included. */
 /**
  * The lines that run one hook line. One that reads git's stdin reads it into a variable, gets it piped, then the
  * script's stdin is set back to the same text (none: empty), so the script's own `read` lines after the block see it.
+ * A PENDING line prints these same lines for the person to paste, so the two never drift (T7055 F1).
  */
-function runLines(hookLine: HookLine): string[] {
+export function runLines(hookLine: HookLine): string[] {
   if (hookLine.readsStdin !== true) {
     return [hookLine.line];
   }
