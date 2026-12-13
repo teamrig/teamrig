@@ -11,6 +11,11 @@ export interface HookLine {
   readonly command: string;
   readonly sub: string;
   readonly line: string;
+  /**
+   * True for a line that reads what git writes to the hook's stdin (pre-push's ref lines): install's block reads them
+   * for it and gives them back, so the script's own lines still read them after it.
+   */
+  readonly readsStdin?: true;
 }
 
 /**

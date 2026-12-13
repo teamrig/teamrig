@@ -11,7 +11,7 @@ import type { UnownedWarning } from './unowned.ts';
 export const SECRET_HOOKS: readonly HookLine[] = [
   { hook: 'pre-commit', command: 'secrets', sub: 'staged', line: `${KIT_NAME} secrets staged || exit 1` },
   { hook: 'commit-msg', command: 'secrets', sub: 'message', line: `${KIT_NAME} secrets message "$1" || exit 1` },
-  { hook: 'pre-push', command: 'secrets', sub: 'pushed', line: `${KIT_NAME} secrets pushed "$1" || exit 1` },
+  { hook: 'pre-push', command: 'secrets', sub: 'pushed', line: `${KIT_NAME} secrets pushed "$1" || exit 1`, readsStdin: true },
 ];
 
 const SECRET_HOOK_CHECK: HookLineCheck = {
