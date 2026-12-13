@@ -1,15 +1,14 @@
 import { join } from 'node:path';
-import type { KitConfig } from '../../config/types.ts';
-import { KIT_NAME, resolveKitHome, type TeamPaths } from '../../core/home.ts';
+import { KIT_NAME, resolveKitHome } from '../../core/home.ts';
 import { teamPlace } from '../../delivery/places.ts';
 import { runLines, withBlock } from '../../git-hooks/hook-block.ts';
 import { callsHookLine, hookScriptsDir, missingHookLines, type HookLine } from '../../git-hooks/hook-lines.ts';
 import { NEW_SCRIPT_MODE } from '../../git-hooks/hooks-place.ts';
 import { installRecordPath, readInstallRecord, withHookBlock, writeInstallRecord } from '../install-record.ts';
-import { lookForTeam, openTeamKit, requireConfig } from '../kit.ts';
 import { RefusedError, EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { SECRET_HOOKS } from '../secret-hook-check.ts';
 import { STAMP_HOOKS } from '../stamp-hook-check.ts';
+import { installTeam } from './install-team.ts';
 import type { HostOutcome } from './setup-hosts.ts';
 
 /**
@@ -24,7 +23,7 @@ import type { HostOutcome } from './setup-hosts.ts';
  */
 export async function gitHooksStep(runtime: CliRuntime, write: boolean): Promise<ExitCode> {
   runtime.out.stdout('STEP git hooks');
-  const team = await teamOf(runtime);
+  const team = await installTeam(runtime);
   if (team.why !== undefined) {
     runtime.out.stdout(`  NOTE ${team.why}: a team's repositories get ${KIT_NAME}'s hook lines from ${KIT_NAME} install in its project`);
     return EXIT.ok;
@@ -42,31 +41,6 @@ export async function gitHooksStep(runtime: CliRuntime, write: boolean): Promise
   }
   outcomes.forEach((outcome) => outcome.lines.forEach((line) => runtime.out.stdout(`  ${line}`)));
   return outcomes.some((outcome) => outcome.failed) ? EXIT.failed : EXIT.ok;
-}
-
-/** The team the run stands in, its config and folders; or why the step touches no repository. */
-type TeamRepos =
-  | { readonly name: string; readonly config: KitConfig; readonly paths: Pick<TeamPaths, 'home'>; readonly why?: undefined }
-  | { readonly why: string };
-
-async function teamOf(runtime: CliRuntime): Promise<TeamRepos> {
-  const found = await lookForTeam(runtime);
-  switch (found.kind) {
-    case 'none':
-      return { why: 'no team here' };
-    case 'broken':
-      return { why: `${found.from} ${found.problem}` };
-    case 'team':
-      try {
-        const kit = await openTeamKit(runtime);
-        return { name: found.team, config: requireConfig(kit, runtime, 'read'), paths: kit.paths };
-      } catch (error) {
-        if (error instanceof RefusedError) {
-          return { why: `team ${found.team}'s repositories are left out (${error.message})` };
-        }
-        throw error;
-      }
-  }
 }
 
 /** One repository of `delivery.repos`: its name there and the folder of its main checkout. */
