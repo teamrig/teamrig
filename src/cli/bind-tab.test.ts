@@ -7,7 +7,9 @@ import { indexMarks, readMarks } from '../inbox/marks.ts';
 import { HOOKS_ONLY_HOST, hostNaming, hostTelling, NO_SESSION_HOST } from '../testing/host.ts';
 import { APP, CLAUDE_SESSION, CliHarness, contextOf, RENAMES_PATH, TEAM, TEAM_HOME, titledPromptOf, USER_HOME } from '../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
-import { treeHarness } from '../testing/team-tree.ts';
+import { formatRefreshState } from '../refresh/state.ts';
+import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
+import { teamHomeOf, treeHarness } from '../testing/team-tree.ts';
 import { EXIT } from './runtime.ts';
 
 const MARKS_PATH = join(TEAM_HOME, 'state', 'inbox-marks.jsonl');
@@ -296,6 +298,69 @@ describe('runCli: a session hook reads the team of the folder the session starte
     await fresh.files.write(join(WEB_PROJECT, '.teamrig.json'), '{"team": "web"}');
     const untold = await fresh.run(['hook', 'inbox-reminder'], { stdin: moved, cwd: WEB_PROJECT, env: { CLAUDE_PROJECT_DIR: APP }, host: NO_SESSION_HOST });
     assert.match(untold.stdout[0] ?? '', /"app-alpha" names no session of team web/, 'a host telling no start folder leaves the payload folder to decide');
+  });
+});
+
+// The event's folder picks the hook's team where neither $TEAMRIG_TEAM nor the start folder does, and a tool call moves
+// it: a tab bound in app then reaches web's binders, which look it up in every team of the kit home.
+describe('runCli: a hook binds a tab bound in one team in no other (T3127)', () => {
+  const WEB_MARKS = join(teamHomeOf('web'), 'state', 'inbox-marks.jsonl');
+  const ELSEWHERE = "teamrig: this tab is app's alpha: a tab bound in one team binds in no other team, so it is bound to no session of team web.";
+  const IN_WEB = (fields: JsonRecord): string => prompt({ cwd: WEB_PROJECT, ...fields });
+  const UNDER_CLAUDE = (): FakeSessionProcesses =>
+    new FakeSessionProcesses(7000).add({ pid: 7000, parentPid: 6900, name: 'bash.exe', commandLine: 'bash' }).add({ pid: 6900, parentPid: 1, name: 'claude.exe', commandLine: 'claude' });
+
+  /** The tree with web's project pointer, and the tab bound in app as alpha when `bound`. */
+  async function treeTab(bound: boolean): Promise<CliHarness> {
+    const kit = await treeHarness();
+    await kit.files.write(join(WEB_PROJECT, '.teamrig.json'), '{"team": "web"}');
+    if (bound) {
+      assert.equal((await kit.run(['inbox', 'read', '--session', 'alpha'], { env: AS_CLAUDE })).code, EXIT.ok);
+    }
+    return kit;
+  }
+
+  async function webAreaOfTab(kit: CliHarness): Promise<string | undefined> {
+    return indexMarks(readMarks((await kit.files.read(WEB_MARKS)) ?? '').marks).areaBySession.get(CLAUDE_SESSION);
+  }
+
+  it('binds by its title in no other team, says why, and leaves its writes there refused', async () => {
+    const kit = await treeTab(true);
+    const result = await kit.run(['hook', 'inbox-reminder'], { stdin: IN_WEB({ session_title: 'front' }), cwd: WEB_PROJECT });
+    assert.deepEqual(result.stdout, [ELSEWHERE]);
+    assert.equal(await webAreaOfTab(kit), undefined);
+    const write = await kit.run(['inbox', 'add', '--to', 'lead', '--text', 'front is ready', '--session', 'front'], { env: { ...AS_CLAUDE, TEAMRIG_TEAM: 'web' } });
+    assert.equal(write.code, EXIT.refused);
+
+    const plain = await treeTab(false);
+    assert.match((await plain.run(['hook', 'inbox-reminder'], { stdin: IN_WEB({ session_title: 'front' }), cwd: WEB_PROJECT })).stdout[0] ?? '', /now the `front` session of team web/);
+  });
+
+  it('binds by $TEAMRIG_SESSION at a start in no other team', async () => {
+    const kit = await treeTab(true);
+    const start = await kit.run(['hook', 'session-start'], { stdin: IN_WEB({ source: 'startup' }), cwd: WEB_PROJECT, env: { TEAMRIG_SESSION: 'front' } });
+    assert.equal(start.code, EXIT.ok);
+    assert.ok(start.stdout.join('\n').includes(ELSEWHERE), start.stdout.join('\n'));
+    assert.equal(await webAreaOfTab(kit), undefined);
+
+    const plain = await treeTab(false);
+    await plain.run(['hook', 'session-start'], { stdin: IN_WEB({ source: 'startup' }), cwd: WEB_PROJECT, env: { TEAMRIG_SESSION: 'front' } });
+    assert.equal(await webAreaOfTab(plain), 'front');
+  });
+
+  it('binds by the process a session refreshed in, after a /clear, in no other team', async () => {
+    const ready = formatRefreshState({ phase: 'ready', task: null, at: '2030-01-08T09:59:00.000Z', tokens: null, noticed: true, transcript: null, claudePid: 6900 });
+    const cleared = IN_WEB({ source: 'clear', session_title: 'release checks' });
+    const kit = await treeTab(true);
+    await kit.files.write(join(teamHomeOf('web'), 'state', 'refresh', 'front.json'), ready);
+    const start = await kit.run(['hook', 'session-start'], { stdin: cleared, cwd: WEB_PROJECT, sessionProcesses: UNDER_CLAUDE() });
+    assert.ok(contextOf(start).includes(ELSEWHERE), contextOf(start));
+    assert.equal(await webAreaOfTab(kit), undefined);
+
+    const plain = await treeTab(false);
+    await plain.files.write(join(teamHomeOf('web'), 'state', 'refresh', 'front.json'), ready);
+    await plain.run(['hook', 'session-start'], { stdin: cleared, cwd: WEB_PROJECT, sessionProcesses: UNDER_CLAUDE() });
+    assert.equal(await webAreaOfTab(plain), 'front');
   });
 });
 

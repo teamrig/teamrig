@@ -3,7 +3,7 @@ import type { Roster } from '../../config/roster.ts';
 import { ENV, KIT_NAME } from '../../core/home.ts';
 import type { TimeZone } from '../../core/zone.ts';
 import { sessionTitleOf, type TitleSource } from '../../names/title.ts';
-import { bindByEnv, bindByProcess, bindByTitle, bindHint, hintReason, processBoundNote, refreshedIn, type BindOutcome, type TeamRoster } from '../../hooks/bind.ts';
+import { bindByEnv, bindByProcess, bindByTitle, bindHint, boundElsewhereNote, hintReason, processBoundNote, refreshedIn, type BindOutcome, type TeamRoster } from '../../hooks/bind.ts';
 import { firstHint, JsonlHintLog } from '../../hooks/hint-log.ts';
 import { injectFor } from '../../inbox/inject.ts';
 import type { RefreshState } from '../../refresh/state.ts';
@@ -15,6 +15,7 @@ import type { CliRuntime } from '../runtime.ts';
 import { hostSessionAbove } from '../session-process.ts';
 import { loadTree } from '../tree.ts';
 import { inboxDepsOf } from '../inbox-deps.ts';
+import { tabBoundInAnotherTeam } from './tab-session.ts';
 
 /**
  * The hooks' side of a tab's identity: binding a hand-started tab by its Claude Code title, the one
@@ -49,16 +50,26 @@ async function treeTeamsOf(runtime: CliRuntime, team: string): Promise<TeamRoste
   return [...teams].filter(([other]) => other !== team && tree.sameTree(other, team)).map(([other, { roster }]) => ({ team: other, roster }));
 }
 
+// Each binder below first looks the tab up in every other team of the kit home (T3127): the hook's team can follow
+// the event's folder, which a tool call moves, so a tab bound in one team bound in another by its title, its process
+// or `$TEAMRIG_SESSION`, and wrote there. A failed lookup throws into the binder's catch, which writes no mark.
+
 /**
  * Binds the tab to the session its title names (hooks/bind.ts), unless `$TEAMRIG_SESSION` or a mark
- * already names it. It never throws, so the hook always answers: a failure is an outcome, and the
- * next prompt tries again.
+ * already names it, or it is bound in another team. It never throws, so the hook always answers: a failure is an
+ * outcome, and the next prompt tries again.
  */
 export async function bindTab(runtime: CliRuntime, kit: Kit, own: TeamRoster, hostSession: string, title: TitleRead): Promise<TabBinding> {
   try {
+    const envSession = (runtime.env[ENV.session]?.trim() ?? '') !== '';
+    // A tab `$TEAMRIG_SESSION` names binds by bindNamedTab, which looks the tab up itself: told once, not twice.
+    const elsewhere = envSession ? undefined : await tabBoundInAnotherTeam(runtime, own.team, kit, own.roster, hostSession);
+    if (elsewhere !== undefined) {
+      return { own, outcome: { kind: 'elsewhere', ...elsewhere } };
+    }
     const outcome = await bindByTitle(
       { marks: inboxDepsOf(runtime, kit.paths).marks, treeTeams: () => treeTeamsOf(runtime, own.team) },
-      { own, hostSession, envSession: (runtime.env[ENV.session]?.trim() ?? '') !== '', title: title.kind === 'read' ? title.title : undefined, now: new Date(runtime.clock.now()) },
+      { own, hostSession, envSession, title: title.kind === 'read' ? title.title : undefined, now: new Date(runtime.clock.now()) },
     );
     // A title that could not be read matters only to a tab nothing else binds.
     return { own, outcome: title.kind === 'failed' && outcome.kind === 'untitled' ? { kind: 'failed', error: title.error } : outcome };
@@ -73,6 +84,10 @@ export async function bindTab(runtime: CliRuntime, kit: Kit, own: TeamRoster, ho
  */
 export async function bindAfterClear(runtime: CliRuntime, kit: Kit, roster: Roster, hostSession: string): Promise<string | undefined> {
   try {
+    const elsewhere = await tabBoundInAnotherTeam(runtime, kit.paths.team, kit, roster, hostSession);
+    if (elsewhere !== undefined) {
+      return `${KIT_NAME}: ${boundElsewhereNote(elsewhere, kit.paths.team)}`;
+    }
     const pid = await hostSessionAbove(runtime);
     if (pid === undefined) {
       return undefined;
@@ -97,8 +112,12 @@ export async function bindAfterClear(runtime: CliRuntime, kit: Kit, roster: Rost
  * Binds the tab `$TEAMRIG_SESSION` names to session `id` (hooks/bind.ts). It never throws, so the start always
  * loads: a failure is the SessionStart note, and the tab's first `inbox read` writes the mark.
  */
-export async function bindNamedTab(runtime: CliRuntime, kit: Kit, id: string, hostSession: string): Promise<string | undefined> {
+export async function bindNamedTab(runtime: CliRuntime, kit: Kit, roster: Roster, id: string, hostSession: string): Promise<string | undefined> {
   try {
+    const elsewhere = await tabBoundInAnotherTeam(runtime, kit.paths.team, kit, roster, hostSession);
+    if (elsewhere !== undefined) {
+      return `${KIT_NAME}: ${boundElsewhereNote(elsewhere, kit.paths.team)}`;
+    }
     await bindByEnv(inboxDepsOf(runtime, kit.paths).marks, id, hostSession, new Date(runtime.clock.now()));
     return undefined;
   } catch (error) {
