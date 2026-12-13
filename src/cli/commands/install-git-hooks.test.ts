@@ -10,7 +10,7 @@ import { installRecordPath } from '../install-record.ts';
 import { EXIT, type ExitCode } from '../runtime.ts';
 import { SECRET_HOOKS } from '../secret-hook-check.ts';
 import { STAMP_HOOKS } from '../stamp-hook-check.ts';
-import { gitHooksStep } from './install-git-hooks.ts';
+import { gitHooksStep, STDIN_PASTE } from './install-git-hooks.ts';
 
 const API = resolve('/', 'r', 'api');
 const HOOKS = join(API, '.git', 'hooks');
@@ -26,8 +26,6 @@ function lineOf(hookLines: readonly HookLine[], hook: string): string {
 const STAGED = lineOf(SECRET_HOOKS, 'pre-commit');
 const MESSAGE = lineOf(SECRET_HOOKS, 'commit-msg');
 const PUSHED = lineOf(SECRET_HOOKS, 'pre-push');
-/** Where a PENDING line tells the person to put pre-push's line, which reads git's stdin (T7055 F1). */
-const STDIN_PLACE = "right after its #! line, before any line that reads stdin (git's ref lines: added after one, it scans nothing)";
 const STAMP = lineOf(STAMP_HOOKS, 'commit-msg');
 /** Each hook script and the lines its block holds while `commits.stamp` is on, as it is by default. */
 const SCRIPTS: readonly (readonly [string, readonly string[]])[] = [
@@ -128,7 +126,7 @@ describe('teamrig install: the git hooks step', () => {
     const { code, stdout } = await step(kit, git, true);
     assert.equal(code, EXIT.ok, stdout.join('\n'));
     assert.ok(
-      stdout.includes(`  PENDING api: ${file} takes no block, as its first line #!/usr/bin/env python3 runs it with another program than sh: add \`${PUSHED}\` to pre-push ${STDIN_PLACE}`),
+      stdout.includes(`  PENDING api: ${file} takes no block, as its first line #!/usr/bin/env python3 runs it with another program than sh: add \`${PUSHED}\` to pre-push`),
       stdout.join('\n'),
     );
     assert.equal(kit.files.get(file), '#!/usr/bin/env python3\nprint("hi")\n');
@@ -143,8 +141,9 @@ describe('teamrig install: the git hooks step', () => {
     await kit.files.write(join(husky, 'pre-commit'), `#!/bin/sh\n${STAGED}\n`);
     const { code, stdout } = await step(kit, git, true);
     assert.equal(code, EXIT.ok, stdout.join('\n'));
-    const adds = [`\`${MESSAGE}\` to commit-msg`, `\`${PUSHED}\` to pre-push ${STDIN_PLACE}`, `\`${STAMP}\` to commit-msg`].join(', ');
-    assert.deepEqual(stdout, ['STEP git hooks', `  PENDING api: git runs its hooks from ${husky} (core.hooksPath), which install leaves to you: add ${adds}`]);
+    const adds = [`\`${MESSAGE}\` to commit-msg`, `\`${PUSHED}\` to pre-push ${STDIN_PASTE}`, `\`${STAMP}\` to commit-msg`].join(', ');
+    const pasted = bodyOf('pre-push', [PUSHED]).map((line) => `    + ${line}`);
+    assert.deepEqual(stdout, ['STEP git hooks', `  PENDING api: git runs its hooks from ${husky} (core.hooksPath), which install leaves to you: add ${adds}`, ...pasted]);
     assert.deepEqual([kit.files.get(join(husky, 'commit-msg')), kit.files.get(RECORD), git.set], [undefined, undefined, []]);
   });
 
@@ -172,7 +171,7 @@ describe('teamrig install: the git hooks step', () => {
     assert.ok(!git.set.some((call) => call.path === linked));
   });
 
-  it("tells the person to put a symbolic link's pre-push line before any line that reads stdin (T7055 F1)", async () => {
+  it("prints a symbolic link's pre-push lines to paste, the block's own read, scan and hand-back (T7055 F1)", async () => {
     const kit = new CliHarness(WITH_API);
     const linked = join(HOOKS, 'pre-push');
     const script = '#!/bin/sh\nwhile read local_ref local_oid remote_ref remote_oid; do :; done\n';
@@ -181,7 +180,10 @@ describe('teamrig install: the git hooks step', () => {
     git.links.add(linked);
     const { code, stdout } = await step(kit, git, true);
     assert.equal(code, EXIT.ok);
-    assert.ok(stdout.includes(`  PENDING api: ${linked} is a symbolic link, which install leaves as it is: add \`${PUSHED}\` to pre-push ${STDIN_PLACE} to the script it points to`), stdout.join('\n'));
+    const at = stdout.indexOf(`  PENDING api: ${linked} is a symbolic link, which install leaves as it is: add \`${PUSHED}\` to pre-push ${STDIN_PASTE} to the script it points to`);
+    assert.notEqual(at, -1, stdout.join('\n'));
+    const pasted = bodyOf('pre-push', [PUSHED]);
+    assert.deepEqual(stdout.slice(at + 1, at + 1 + pasted.length), pasted.map((line) => `    + ${line}`));
     assert.equal(kit.files.get(linked), script);
   });
 

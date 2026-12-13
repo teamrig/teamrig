@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { withBlock } from './hook-block.ts';
+import { runLines, withBlock } from './hook-block.ts';
 import { nodeShellProbe, posixShellEnvironment } from '../testing/posix-shell.ts';
 import type { HookLine } from './hook-lines.ts';
 
@@ -42,6 +42,11 @@ async function runHook(script: string, hookLines: readonly HookLine[], args: rea
   const added = withBlock(script, hookLines);
   assert.equal(added.kind, 'changed');
   if (added.kind !== 'changed') throw new Error('unreachable');
+  return runScript(added.text, args, stdin);
+}
+
+/** Runs `text` as a hook script, as git would: by sh, with git's arguments and stdin. */
+async function runScript(text: string, args: readonly string[], stdin: string): Promise<HookRun> {
   const dir = await mkdtemp(join(tmpdir(), 'hook-block-sh-'));
   try {
     const bin = join(dir, 'bin');
@@ -49,7 +54,7 @@ async function runHook(script: string, hookLines: readonly HookLine[], args: rea
     await writeFile(join(bin, 'teamrig'), FAKE_TEAMRIG);
     await chmod(join(bin, 'teamrig'), 0o755);
     const hook = join(dir, 'hook');
-    await writeFile(hook, added.text);
+    await writeFile(hook, text);
     assert.ok(SHELL_ENV !== undefined, 'sh runs here, as git runs hooks with it');
     // Windows names the variable Path; one key, in whatever case it has, keeps a second PATH from shadowing it.
     const pathKey = Object.keys(SHELL_ENV).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH';
@@ -67,6 +72,15 @@ describe('the hook block run by sh (T7055)', () => {
   it("hands pre-push's ref lines to the scan and back to the script's own read loop, as git's pre-push.sample reads them", async () => {
     const sample = '#!/bin/sh\nwhile read local_ref local_oid remote_ref remote_oid\ndo\n\techo "$local_ref $local_oid $remote_ref $remote_oid" >> "$HOOK_LOG/script"\ndone\nexit 0\n';
     const run = await runHook(sample, [PUSHED], ['origin', 'https://example.invalid/r.git'], `${REFS.join('\n')}\n`);
+    assert.deepEqual(run.words, ['secrets pushed origin']);
+    assert.equal(run.stdin, `${REFS.join('\n')}\n`);
+    assert.equal(run.script, `${REFS.join('\n')}\n`);
+  });
+
+  it("hands the ref lines to the scan and to the person's own loop when PENDING's lines are pasted after the #! line (T7055 F1)", async () => {
+    const loop = 'while read local_ref local_oid remote_ref remote_oid\ndo\n\techo "$local_ref $local_oid $remote_ref $remote_oid" >> "$HOOK_LOG/script"\ndone\nexit 0\n';
+    const pasted = `#!/bin/sh\n${runLines(PUSHED).join('\n')}\n${loop}`;
+    const run = await runScript(pasted, ['origin', 'url'], `${REFS.join('\n')}\n`);
     assert.deepEqual(run.words, ['secrets pushed origin']);
     assert.equal(run.stdin, `${REFS.join('\n')}\n`);
     assert.equal(run.script, `${REFS.join('\n')}\n`);
