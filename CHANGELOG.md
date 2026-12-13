@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.563.2](https://github.com/teamrig/teamrig/compare/teamrig-v0.563.1...teamrig-v0.563.2) (2026-12-13)
+
+
+### Bug Fixes
+
+* **ci:** a push to a contributor's fork takes the forked repo's pre-push scope (T6977) ([2e51f5e](https://github.com/teamrig/teamrig/commit/2e51f5e55fbf799de41a2c38a88495bb1aa1d0f8))
+* **release:** hold v0.562.0 and v0.563.0 from the stable promote, as their kit launcher refuses every call (T7065) ([fbdf0aa](https://github.com/teamrig/teamrig/commit/fbdf0aa99fc2dcbf0fb78a492f1bf4de2deab05f))
+* **team-move:** team import writes each mapped project's .teamrig.json marker (T6842) ([32bfa35](https://github.com/teamrig/teamrig/commit/32bfa3500907dd594b00c8af2c8673a23ad5d1c6))
+
 ## [0.563.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.563.0...teamrig-v0.563.1) (2026-12-13)
 
 
