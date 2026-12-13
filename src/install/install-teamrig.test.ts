@@ -99,15 +99,15 @@ const words = (call: Call): string => [call.command, ...call.args].join(' ');
 describe('installTeamrig', () => {
   it('clones the release branch shallowly into the teamrig home and runs the installed teamrig', () => {
     const { calls, run } = fakeRunner([{ when: (call) => call.args.includes('--version') && call.command === '/usr/bin/node', give: { code: 0, out: 'teamrig 1.2.3' } }]);
-    const report = installTeamrig(input(), run);
+    const report = installTeamrig(input({ write: true }), run);
     assert.equal(report.ok, true);
     assert.deepEqual(calls.map(words), [
       'git --version',
       `git clone -q --depth 1 --branch release ${RELEASE_REPO} ${FRESH}`,
       `/usr/bin/node ${FRESH}/plugins/teamrig/dist/cli/main.js --version`,
       `git -C ${FRESH} rev-parse HEAD`,
-      `/usr/bin/node ${CLI} kit install --tag v1.2.3 --commit ${SHA}`,
-      `/usr/bin/node ${CLI} setup hosts`,
+      `/usr/bin/node ${CLI} kit install --tag v1.2.3 --commit ${SHA} --yes`,
+      `/usr/bin/node ${LAUNCHER} install --yes`,
     ]);
     assert.ok(report.lines.includes('teamrig 1.2.3'));
     assert.ok(report.lines.includes(`CLONED ${RELEASE_REPO} (release) into ${CLONE}`));
@@ -125,23 +125,13 @@ describe('installTeamrig', () => {
     assert.ok(!report.lines.some((line) => /on your PATH|export PATH=|Environment Variables/u.test(line)), report.lines.join('\n'));
   });
 
-  it("installs the clone into the kit home, then connects each named host through the install's own setup hooks and setup skills, writing only with --yes", () => {
-    const preview = fakeRunner();
-    const previewed = installTeamrig(input({ hosts: ['one', 'two'] }), preview.run);
-    assert.deepEqual(preview.calls.slice(4).map(words), [
-      `/usr/bin/node ${CLI} kit install --tag v1.2.3 --commit ${SHA}`,
-      `/usr/bin/node ${CLI} setup hooks --host one`,
-      `/usr/bin/node ${CLI} setup skills --host one`,
-      `/usr/bin/node ${CLI} setup hooks --host two`,
-      `/usr/bin/node ${CLI} setup skills --host two`,
-    ]);
-    assert.equal(previewed.lines.at(-1), 'Nothing was written to the kit home or the hosts yet: run it again with --yes to write them.');
-    const written = fakeRunner([{ when: (call) => call.args.includes('skills'), give: { code: 0, out: 'WROTE skills' } }]);
-    const report = installTeamrig(input({ hosts: ['one'], write: true }), written.run);
+  it("installs the clone into the kit home, then sets up each named host through the kit launcher's own install", () => {
+    const written = fakeRunner([{ when: (call) => call.args[0] === LAUNCHER, give: { code: 0, out: 'WROTE skills' } }]);
+    const report = installTeamrig(input({ hosts: ['one', 'two'], write: true }), written.run);
     assert.deepEqual(written.calls.slice(4).map(words), [
       `/usr/bin/node ${CLI} kit install --tag v1.2.3 --commit ${SHA} --yes`,
-      `/usr/bin/node ${CLI} setup hooks --host one --yes`,
-      `/usr/bin/node ${CLI} setup skills --host one --yes`,
+      `/usr/bin/node ${LAUNCHER} install --host one --yes`,
+      `/usr/bin/node ${LAUNCHER} install --host two --yes`,
     ]);
     assert.ok(report.lines.includes('WROTE skills'));
     assert.match(report.lines.at(-1) ?? '', /trust teamrig's hooks/);
@@ -149,17 +139,33 @@ describe('installTeamrig', () => {
     assert.match(report.lines.at(-1) ?? '', /Once a team is set up, type `teamrig automode install --yes` once on this machine/);
   });
 
-  it("gives a host no skills when its hooks fail, and names the skills step when it fails", () => {
-    const hooksFail = fakeRunner([{ when: (call) => call.args.includes('hooks'), give: { code: 2, out: 'REFUSED no hooks file' } }]);
-    const noHooks = installTeamrig(input({ hosts: ['one'], write: true }), hooksFail.run);
-    assert.equal(noHooks.ok, false);
-    assert.equal(noHooks.lines.at(-1), 'FAILED setup hooks --host one (exit 2):\nREFUSED no hooks file');
-    assert.equal(hooksFail.calls.some((call) => call.args.includes('skills')), false);
-    const skillsFail = fakeRunner([{ when: (call) => call.args.includes('skills'), give: { code: 2, out: 'REFUSED no skills folder' } }]);
-    const noSkills = installTeamrig(input({ hosts: ['one', 'two'], write: true }), skillsFail.run);
-    assert.equal(noSkills.ok, false);
-    assert.equal(noSkills.lines.at(-1), 'FAILED setup skills --host one (exit 2):\nREFUSED no skills folder');
-    assert.equal(skillsFail.calls.some((call) => call.args.includes('two')), false);
+  it('previews with no clone and no write: git, the install folder and the release tag checked, then what --yes would do', () => {
+    const fresh = fakeRunner();
+    const { moves, rename } = fakeRename();
+    const first = installTeamrig(input({ rename }), fresh.run);
+    assert.equal(first.ok, true, first.lines.join('\n'));
+    assert.deepEqual(fresh.calls.map(words), ['git --version']);
+    assert.deepEqual(first.lines, [
+      `WOULD clone ${RELEASE_REPO} (release) into ${CLONE}, install it into the kit home ${KIT} and set up every AI CLI found`,
+      '',
+      'Nothing was written to the kit home or the hosts yet: run it again with --yes to write them.',
+    ]);
+    const update = fakeRunner([TAG_LISTING]);
+    const pinned = installTeamrig(input({ rename, pinned: '1.2.3', channel: 'preview', hosts: ['one', 'two'] }, [CLONE, `${CLONE}/.git`]), update.run);
+    assert.deepEqual(update.calls.map(words), ['git --version', `git ls-remote ${RELEASE_REPO} refs/tags/v1.2.3`]);
+    assert.equal(
+      pinned.lines[0],
+      `WOULD update ${RELEASE_REPO} (v1.2.3) into ${CLONE}, install it into the kit home ${KIT}, update the kit to the preview release and set up one, two`,
+    );
+    assert.deepEqual(moves, []);
+  });
+
+  it('stops at the first named host whose install fails, naming it, setting up no host after it', () => {
+    const { calls, run } = fakeRunner([{ when: (call) => call.args.includes('one'), give: { code: 2, out: 'REFUSED no hooks file' } }]);
+    const report = installTeamrig(input({ hosts: ['one', 'two'], write: true }), run);
+    assert.equal(report.ok, false);
+    assert.equal(report.lines.at(-1), 'FAILED install --host one (exit 2):\nREFUSED no hooks file');
+    assert.equal(calls.some((call) => call.args.includes('two')), false);
   });
 
   it('connects no host when the kit install fails, as their lines would run a kit home without this teamrig', () => {
@@ -167,13 +173,13 @@ describe('installTeamrig', () => {
     const report = installTeamrig(input({ hosts: ['one'], write: true }), run);
     assert.equal(report.ok, false);
     assert.equal(report.lines.at(-1), 'FAILED kit install (exit 2):\nREFUSED busy');
-    assert.equal(calls.some((call) => call.args.includes('setup')), false);
+    assert.equal(calls.some((call) => call.args[0] === LAUNCHER), false);
   });
 
   it('stops before any move when the new teamrig prints no version, naming the folder it stays in', () => {
     const { run } = fakeRunner([{ when: (call) => call.args.at(-1) === '--version' && call.command === '/usr/bin/node', give: { code: 0, out: 'hello' } }]);
     const { moves, rename } = fakeRename();
-    const report = installTeamrig(input({ rename }, [CLONE, `${CLONE}/.git`]), run);
+    const report = installTeamrig(input({ rename, write: true }, [CLONE, `${CLONE}/.git`]), run);
     assert.equal(report.ok, false);
     assert.deepEqual(moves, []);
     assert.equal(report.lines.at(-1), `FAILED the new teamrig printed no version (hello); it stays in ${FRESH}; the install in use is unchanged`);
@@ -182,7 +188,7 @@ describe('installTeamrig', () => {
   it('updates by a fresh clone beside the old install, moving the old one aside, never running git inside it', () => {
     const { calls, run } = fakeRunner();
     const { moves, rename } = fakeRename();
-    const report = installTeamrig(input({ rename }, [CLONE, `${CLONE}/.git`]), run);
+    const report = installTeamrig(input({ rename, write: true }, [CLONE, `${CLONE}/.git`]), run);
     assert.equal(report.ok, true);
     assert.deepEqual(calls.filter((call) => call.command === 'git' && call.args[0] === '-C').map((call) => call.args[1]), [FRESH]);
     assert.equal(calls[1]?.args.at(-1), FRESH);
@@ -200,7 +206,7 @@ describe('installTeamrig', () => {
     for (const { failing, when } of steps) {
       const { run } = fakeRunner([{ when, give: { code: 1, out: 'bad' } }]);
       const { moves, rename } = fakeRename();
-      const report = installTeamrig(input({ rename }, [CLONE, `${CLONE}/.git`]), run);
+      const report = installTeamrig(input({ rename, write: true }, [CLONE, `${CLONE}/.git`]), run);
       assert.equal(report.ok, false, failing);
       assert.deepEqual(moves, [], failing);
     }
@@ -208,7 +214,7 @@ describe('installTeamrig', () => {
 
   it('moves the old install back when the new one cannot take its place', () => {
     const { moves, rename } = fakeRename([`${FRESH}>${CLONE}`]);
-    const report = installTeamrig(input({ rename }, [CLONE, `${CLONE}/.git`]), fakeRunner().run);
+    const report = installTeamrig(input({ rename, write: true }, [CLONE, `${CLONE}/.git`]), fakeRunner().run);
     assert.equal(report.ok, false);
     assert.deepEqual(moves, [`${CLONE}>${ASIDE}`, `${ASIDE}>${CLONE}`]);
     assert.equal(report.lines.at(-1), `FAILED move ${FRESH} to ${CLONE}: Error: EPERM; the install in use is unchanged`);
@@ -217,7 +223,7 @@ describe('installTeamrig', () => {
   it('stops naming the move when the old install cannot be moved aside, connecting no host', () => {
     const { calls, run } = fakeRunner();
     const { moves, rename } = fakeRename([`${CLONE}>${ASIDE}`]);
-    const report = installTeamrig(input({ rename, hosts: ['one'] }, [CLONE, `${CLONE}/.git`]), run);
+    const report = installTeamrig(input({ rename, hosts: ['one'], write: true }, [CLONE, `${CLONE}/.git`]), run);
     assert.equal(report.ok, false);
     assert.deepEqual(moves, []);
     assert.equal(report.lines.at(-1), `FAILED move ${CLONE} to ${ASIDE}: Error: EPERM`);
@@ -243,7 +249,7 @@ describe('installTeamrig', () => {
 
   it('stops at the first failing step with its exit and output', () => {
     const { calls, run } = fakeRunner([{ when: (call) => call.args.includes('clone'), give: { code: 128, out: 'fatal: unable to access' } }]);
-    const report = installTeamrig(input({ hosts: ['one'] }), run);
+    const report = installTeamrig(input({ hosts: ['one'], write: true }), run);
     assert.equal(report.ok, false);
     assert.equal(report.lines.at(-1), 'FAILED clone the release branch (exit 128):\nfatal: unable to access');
     assert.equal(calls.length, 2);
@@ -256,27 +262,22 @@ describe('installTeamrig', () => {
 
   it('builds Windows paths on win32', () => {
     const { calls, run } = fakeRunner();
-    const report = installTeamrig(input({ kitHome: 'D:\\people\\you\\.teamrig', platform: 'win32', nodePath: 'node.exe' }), run);
+    const report = installTeamrig(input({ kitHome: 'D:\\people\\you\\.teamrig', platform: 'win32', nodePath: 'node.exe', write: true }), run);
     assert.equal(calls[1]?.args.at(-1), `D:\\people\\you\\.teamrig\\install\\teamrig.new-${STAMP}`);
     assert.ok(report.lines.includes('teamrig is installed at D:\\people\\you\\.teamrig\\install\\teamrig\\plugins\\teamrig.'), report.lines.join('\n'));
   });
 
-  it('sets up every AI CLI found through setup hosts when no --host is named, writing only with --yes', () => {
+  it("sets up every AI CLI found through the kit launcher's one install when no --host is named", () => {
     const hosts = 'INSTALLED one: teamrig plugin\nSKIPPED two: two not found on PATH';
-    const preview = fakeRunner([{ when: (call) => call.args.includes('hosts'), give: { code: 0, out: hosts } }]);
-    const previewed = installTeamrig(input(), preview.run);
-    assert.equal(words(preview.calls.at(-1) ?? { command: '', args: [] }), `/usr/bin/node ${CLI} setup hosts`);
-    assert.ok(previewed.lines.includes(hosts));
-    assert.match(previewed.lines.at(-1) ?? '', /run it again with --yes/);
-    const written = fakeRunner();
-    installTeamrig(input({ write: true }), written.run);
-    assert.equal(words(written.calls.at(-1) ?? { command: '', args: [] }), `/usr/bin/node ${CLI} setup hosts --yes`);
-    assert.equal(written.calls.some((call) => call.args.includes('hooks')), false);
+    const written = fakeRunner([{ when: (call) => call.args[0] === LAUNCHER, give: { code: 0, out: hosts } }]);
+    const report = installTeamrig(input({ write: true }), written.run);
+    assert.deepEqual(written.calls.filter((call) => call.args[0] === LAUNCHER).map(words), [`/usr/bin/node ${LAUNCHER} install --yes`]);
+    assert.ok(report.lines.includes(hosts));
   });
 
   it("clones the release a package was cut from by its tag, never the branch head, checking the clone is the tag's commit", () => {
     const { calls, run } = fakeRunner([TAG_LISTING]);
-    const report = installTeamrig(input({ pinned: '1.2.3' }), run);
+    const report = installTeamrig(input({ pinned: '1.2.3', write: true }), run);
     assert.equal(report.ok, true, report.lines.join('\n'));
     assert.deepEqual(calls.map(words), [
       'git --version',
@@ -284,8 +285,8 @@ describe('installTeamrig', () => {
       `git -c advice.detachedHead=false clone -q --depth 1 --branch v1.2.3 ${RELEASE_REPO} ${FRESH}`,
       `/usr/bin/node ${FRESH}/plugins/teamrig/dist/cli/main.js --version`,
       `git -C ${FRESH} rev-parse HEAD`,
-      `/usr/bin/node ${CLI} kit install --tag v1.2.3 --commit ${SHA}`,
-      `/usr/bin/node ${CLI} setup hosts`,
+      `/usr/bin/node ${CLI} kit install --tag v1.2.3 --commit ${SHA} --yes`,
+      `/usr/bin/node ${LAUNCHER} install --yes`,
     ]);
     assert.ok(report.lines.includes(`CLONED ${RELEASE_REPO} (v1.2.3) into ${CLONE}`));
   });
@@ -314,7 +315,7 @@ describe('installTeamrig', () => {
     for (const { name, rule, line } of cases) {
       const { calls, run } = fakeRunner([TAG_LISTING, rule]);
       const { moves, rename } = fakeRename();
-      const report = installTeamrig(input({ pinned: '1.2.3', rename }, [CLONE, `${CLONE}/.git`]), run);
+      const report = installTeamrig(input({ pinned: '1.2.3', rename, write: true }, [CLONE, `${CLONE}/.git`]), run);
       assert.equal(report.ok, false, name);
       assert.equal(report.lines.at(-1), line, name);
       assert.deepEqual(moves, [], name);
@@ -327,15 +328,12 @@ describe('installTeamrig', () => {
     const preview = fakeRunner();
     const previewed = installTeamrig(input({ pinned: '1.2.3', readText: current }, [LAUNCHER]), preview.run);
     assert.equal(previewed.ok, true, previewed.lines.join('\n'));
-    assert.deepEqual(preview.calls.map(words), [`/usr/bin/node ${LAUNCHER} setup hosts`]);
+    assert.deepEqual(preview.calls.map(words), [`/usr/bin/node ${LAUNCHER} install`]);
     assert.equal(previewed.lines[0], `UNCHANGED teamrig 1.2.3 is installed in ${KIT} already; nothing cloned`);
     assert.match(previewed.lines.at(-1) ?? '', /run it again with --yes/);
     const written = fakeRunner();
     installTeamrig(input({ pinned: '1.2.3', readText: current, hosts: ['one'], write: true }, [LAUNCHER]), written.run);
-    assert.deepEqual(written.calls.map(words), [
-      `/usr/bin/node ${LAUNCHER} setup hooks --host one --yes`,
-      `/usr/bin/node ${LAUNCHER} setup skills --host one --yes`,
-    ]);
+    assert.deepEqual(written.calls.map(words), [`/usr/bin/node ${LAUNCHER} install --host one --yes`]);
   });
 
   it('refuses a kit home running a newer release than the package, running nothing', () => {
@@ -358,7 +356,7 @@ describe('installTeamrig', () => {
     ];
     for (const { name, pinned, current, present } of cases) {
       const { calls, run } = fakeRunner([TAG_LISTING]);
-      const report = installTeamrig(input({ pinned, readText: () => current }, present), run);
+      const report = installTeamrig(input({ pinned, readText: () => current, write: true }, present), run);
       assert.equal(report.ok, true, name);
       assert.ok(calls.some((call) => call.args.includes('clone')), name);
       assert.equal(report.lines.some((line) => line.startsWith('UNCHANGED')), false, name);
@@ -367,11 +365,11 @@ describe('installTeamrig', () => {
 
   it("moves a fresh install to the preview channel through the clone's own kit update, before the hosts", () => {
     const preview = fakeRunner();
-    installTeamrig(input({ channel: 'preview' }), preview.run);
+    installTeamrig(input({ channel: 'preview', write: true }), preview.run);
     assert.deepEqual(preview.calls.slice(4).map(words), [
-      `/usr/bin/node ${CLI} kit install --tag v1.2.3 --commit ${SHA}`,
-      `/usr/bin/node ${CLI} kit update --channel preview`,
-      `/usr/bin/node ${CLI} setup hosts`,
+      `/usr/bin/node ${CLI} kit install --tag v1.2.3 --commit ${SHA} --yes`,
+      `/usr/bin/node ${CLI} kit update --channel preview --yes`,
+      `/usr/bin/node ${LAUNCHER} install --yes`,
     ]);
     const written = fakeRunner();
     installTeamrig(input({ channel: 'preview', attestation: false, write: true }), written.run);
@@ -383,7 +381,7 @@ describe('installTeamrig', () => {
       const { calls, run } = fakeRunner();
       const report = installTeamrig(input({ pinned: '1.2.3', channel: 'preview', readText: () => current }, [LAUNCHER]), run);
       assert.equal(report.ok, true, current);
-      assert.deepEqual(calls.map(words), [`/usr/bin/node ${LAUNCHER} kit update --channel preview`, `/usr/bin/node ${LAUNCHER} setup hosts`], current);
+      assert.deepEqual(calls.map(words), [`/usr/bin/node ${LAUNCHER} kit update --channel preview`, `/usr/bin/node ${LAUNCHER} install`], current);
     }
   });
 
@@ -392,14 +390,14 @@ describe('installTeamrig', () => {
     const report = installTeamrig(input({ channel: 'preview', write: true }), run);
     assert.equal(report.ok, false);
     assert.equal(report.lines.at(-1), 'FAILED kit update --channel preview (exit 1):\nREFUSED gh is not on PATH');
-    assert.equal(calls.some((call) => call.args.includes('setup')), false);
+    assert.equal(calls.some((call) => call.args[0] === LAUNCHER), false);
   });
 
-  it('stops naming setup hosts when a CLI it found failed, after the kit install', () => {
-    const { run } = fakeRunner([{ when: (call) => call.args.includes('hosts'), give: { code: 1, out: 'FAILED one: plugin install exited 1' } }]);
+  it("stops naming the kit launcher's install when a CLI it found failed, after the kit install", () => {
+    const { run } = fakeRunner([{ when: (call) => call.args[0] === LAUNCHER, give: { code: 1, out: 'FAILED one: plugin install exited 1' } }]);
     const report = installTeamrig(input({ write: true }), run);
     assert.equal(report.ok, false);
-    assert.equal(report.lines.at(-1), 'FAILED setup hosts (exit 1):\nFAILED one: plugin install exited 1');
+    assert.equal(report.lines.at(-1), 'FAILED install (exit 1):\nFAILED one: plugin install exited 1');
   });
 });
 
@@ -519,7 +517,7 @@ describe('runInstall', () => {
   it('installs under the home folder\'s .teamrig, printing to out and giving 0', () => {
     const { calls, run } = fakeRunner();
     const { env, out, err } = environment(run);
-    assert.equal(runInstall(['--host', 'one'], env), 0);
+    assert.equal(runInstall(['--host', 'one', '--yes'], env), 0);
     assert.equal(calls[1]?.args.at(-1), FRESH);
     assert.ok(out.some((line) => line.startsWith('CLONED ')));
     assert.deepEqual(err, []);
@@ -535,8 +533,8 @@ describe('runInstall', () => {
   it('passes the channel asked for on to the install', () => {
     const { calls, run } = fakeRunner();
     const { env } = environment(run);
-    assert.equal(runInstall(['install', '--channel', 'preview', '--no-attestation'], env), 0);
-    assert.ok(calls.some((call) => call.args.join(' ').endsWith('kit update --channel preview --no-attestation')));
+    assert.equal(runInstall(['install', '--channel', 'preview', '--no-attestation', '--yes'], env), 0);
+    assert.ok(calls.some((call) => call.args.join(' ').endsWith('kit update --channel preview --no-attestation --yes')));
   });
 
   it("reads the kit home's current version, cloning nothing when it is the pinned release", () => {
@@ -545,14 +543,14 @@ describe('runInstall', () => {
     const kit = '/home/user/.teamrig';
     const pinned = { packageText: '{"name":"teamrig","version":"1.2.3"}', exists: (path: string) => path === `${kit}/bin/teamrig.mjs` };
     assert.equal(runInstall([], { ...env, ...pinned, readText: (path) => (path === `${kit}/current` ? '1.2.3' : undefined) }), 0);
-    assert.deepEqual(calls.map(words), [`/usr/bin/node ${kit}/bin/teamrig.mjs setup hosts`]);
+    assert.deepEqual(calls.map(words), [`/usr/bin/node ${kit}/bin/teamrig.mjs install`]);
     assert.match(out[0] ?? '', /^UNCHANGED teamrig 1\.2\.3/);
   });
 
   it('prints a failed step to err and gives 1', () => {
     const { run } = fakeRunner([{ when: (call) => call.args.includes('clone'), give: { code: 128, out: 'fatal' } }]);
     const { env, out, err } = environment(run);
-    assert.equal(runInstall([], { ...env, teamrigHome: '/kits/mine' }), 1);
+    assert.equal(runInstall(['--yes'], { ...env, teamrigHome: '/kits/mine' }), 1);
     assert.deepEqual(out, []);
     assert.equal(err.at(-1), 'FAILED clone the release branch (exit 128):\nfatal');
   });
