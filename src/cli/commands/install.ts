@@ -8,6 +8,7 @@ import { noPositionals, UsageError, type ParsedArgs } from '../args.ts';
 import { hostNameIfKnown } from '../host.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { ASK_SWITCH, askYes, mayAskYes } from '../terminal-yes.ts';
+import { autoModeStep } from './install-automode.ts';
 import { statusLineStep } from './install-status-line.ts';
 import { taskUiStep } from './install-task-ui.ts';
 import { installKitRelease, releaseSourceOf } from './kit.ts';
@@ -19,7 +20,8 @@ import { hostSetup } from './setup-hosts.ts';
  * copied into the kit home, its launcher written and `teamrig` put on PATH, as `kit install` does), then each AI CLI
  * teamrig ships an adapter for, or only the one `--host` names, as `setup hosts` does, then the task UI for those AI
  * CLIs (install-task-ui.ts): docked where the AI CLI installs plugins, else the pinned standalone UI, then teamrig's
- * status line in each of them that draws one (install-status-line.ts). Without --yes it shows what each step would do
+ * status line in each of them that draws one (install-status-line.ts), then teamrig's allow rules in each that keeps
+ * permission rules (install-automode.ts). Without --yes it shows what each step would do
  * and writes nothing; in the person's own terminal it then asks one yes and goes on with it, so a person types one
  * command and answers once. A failed prerequisite is named and the rest still runs; a failed
  * kit step skips the steps after it, which run on the kit. Any failure exits 1; a run with nothing left to do
@@ -62,7 +64,8 @@ async function installSteps(args: ParsedArgs, runtime: CliRuntime, source: KitSo
   const hosts = kit === EXIT.ok ? await hostsStep(args, runtime, write) : skippedHosts(runtime);
   const taskUi = kit === EXIT.ok ? await taskUiStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'task UI');
   const statusLine = kit === EXIT.ok ? await statusLineStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'status line');
-  return [prerequisites, kit, hosts, taskUi, statusLine].every((code) => code === EXIT.ok) ? EXIT.ok : EXIT.failed;
+  const autoMode = kit === EXIT.ok ? await autoModeStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'auto mode');
+  return [prerequisites, kit, hosts, taskUi, statusLine, autoMode].every((code) => code === EXIT.ok) ? EXIT.ok : EXIT.failed;
 }
 
 /** A step that runs on the kit, skipped as the kit's step failed. */

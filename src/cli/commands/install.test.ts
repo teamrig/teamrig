@@ -18,6 +18,9 @@ import { isUnsupported } from '../../ports/host/index.ts';
 import { launcherPath } from '../../statusline/launcher.ts';
 import { SHIPPED_HOST, testPaths } from '../../testing/host.ts';
 import { MemoryPathProbe } from '../../testing/memory-files.ts';
+import { shippedPermissions } from '../../testing/shipped-permissions.ts';
+import { ALLOW_COMMANDS, allowRulesOf } from '../../permissions/allow-sync.ts';
+import { formatConfig } from '../../config/load.ts';
 import { EXIT } from '../runtime.ts';
 
 const ADD = '/bin/claude plugin marketplace add teamrig/teamrig';
@@ -61,6 +64,26 @@ const INSTALLED_STATUS = [
   `    WRITE ${LAUNCHER}`,
   `  INSTALLED Claude Code: teamrig is the status line in ${SETTINGS}; a new session shows it`,
 ];
+const PERMISSIONS = shippedPermissions();
+/** teamrig's own allow rules, as the auto mode step syncs them into settings that hold none. */
+const ADD_RULES = allowRulesOf(PERMISSIONS, ALLOW_COMMANDS).map((rule) => `    ADD ${SETTINGS} ${PERMISSIONS.allowSetting}: ${rule}`);
+const NO_TEAM_NOTE = "  NOTE no team here, so only teamrig's allow rules are synced; a team's own trusted routes come with teamrig automode install --yes in its project";
+const PREVIEW_AUTO = ['STEP auto mode', `  PREVIEW nothing written (add --yes to write) Claude Code: teamrig's allow rules join ${SETTINGS}`, ...ADD_RULES, NO_TEAM_NOTE];
+const SETTINGS_BACKUP = join(KIT_HOME, 'backups', 'claude-settings.json');
+/** The auto mode step after the status line step wrote the settings, whose old file it keeps. */
+const INSTALLED_AUTO = [
+  'STEP auto mode',
+  `  INSTALLED Claude Code: teamrig's allow rules are in ${SETTINGS}; the old settings file is at ${SETTINGS_BACKUP}`,
+  ...ADD_RULES,
+  NO_TEAM_NOTE,
+];
+const SKIPPED_AUTO = ['STEP auto mode', '  SKIPPED the auto mode: it runs on the kit, whose step failed'];
+
+function routesSettingOf(): string {
+  const { routes } = PERMISSIONS;
+  if (routes === undefined) throw new Error('the shipped host has no trusted routes');
+  return routes.routesSetting;
+}
 
 /** The status line command the shipped host makes of the launcher at `launcher`, with no status line before it. */
 function statusCommandOf(launcher: string): string {
@@ -96,9 +119,12 @@ const STANDALONE: ShippedHosts = {
 };
 const READY = ['STEP prerequisites', '  UNCHANGED every prerequisite is met', 'STEP kit', `  UNCHANGED teamrig ${KIT_VERSION} is current in ${KIT_HOME}`];
 
-/** A machine with the claude program on PATH, its kit home running this version unless `kit` is false. */
-async function machine(kit = true): Promise<CliHarness> {
-  const harness = new CliHarness(TEAM);
+/**
+ * A machine with the claude program on PATH, its kit home running this version unless `kit` is false, standing in
+ * no team, as install runs before one is made, unless `inTeam`: then in team app, whose config is not made.
+ */
+async function machine(kit = true, inTeam = false): Promise<CliHarness> {
+  const harness = inTeam ? new CliHarness(TEAM) : new CliHarness(TEAM, null);
   await harness.files.write('/bin/claude', '');
   if (kit) {
     const record = { [VERSION_FIELD]: KIT_CURRENT_FORMAT, version: KIT_VERSION, listHash: 'a'.repeat(64), source: { kind: 'claude-code-plugin' }, pinned: false };
@@ -150,7 +176,7 @@ describe('teamrig install', () => {
     const hooks = new FakeHooks();
     const result = await run(kit, [], { hooks, interactive: false });
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
-    assert.deepEqual(result.stdout, [...READY, ...PREVIEW_HOST, ...PREVIEW_UI, ...PREVIEW_STATUS, 'NOTE nothing written: run teamrig install --yes in your own terminal to install']);
+    assert.deepEqual(result.stdout, [...READY, ...PREVIEW_HOST, ...PREVIEW_UI, ...PREVIEW_STATUS, ...PREVIEW_AUTO, 'NOTE nothing written: run teamrig install --yes in your own terminal to install']);
     assert.deepEqual(hooks.ran, []);
   });
 
@@ -165,6 +191,7 @@ describe('teamrig install', () => {
       '  INSTALLED Claude Code: teamrig from the teamrig marketplace (teamrig/teamrig); a new session runs it',
       ...INSTALLED_UI,
       ...INSTALLED_STATUS,
+      ...INSTALLED_AUTO,
     ]);
     assert.deepEqual(hooks.commands, EVERY_COMMAND);
   });
@@ -181,6 +208,7 @@ describe('teamrig install', () => {
       '  SKIPPED every AI CLI: their hooks run the kit, whose step failed',
       ...SKIPPED_UI,
       ...SKIPPED_STATUS,
+      ...SKIPPED_AUTO,
     ]);
     assert.deepEqual(hooks.ran, []);
   });
@@ -216,7 +244,7 @@ describe('teamrig install', () => {
       const result = await run(kit, [...RELEASE, '--yes'], { hooks, self: source });
       assert.equal(result.code, EXIT.failed);
       assert.match(result.stdout[3] ?? '', /^ {2}FAILED teamrig install: .* holds no integrity list/u);
-      assert.deepEqual(result.stdout.slice(4), ['STEP hosts', '  SKIPPED every AI CLI: their hooks run the kit, whose step failed', ...SKIPPED_UI, ...SKIPPED_STATUS]);
+      assert.deepEqual(result.stdout.slice(4), ['STEP hosts', '  SKIPPED every AI CLI: their hooks run the kit, whose step failed', ...SKIPPED_UI, ...SKIPPED_STATUS, ...SKIPPED_AUTO]);
       assert.deepEqual([hooks.ran, kit.files.get(kitCurrentPath(KIT_HOME))], [[], undefined]);
     });
   });
@@ -456,7 +484,8 @@ describe('teamrig install', () => {
       const lines = stepLines(result.stdout, 'status line');
       assert.equal(lines.length, 2, lines.join('\n'));
       assert.match(lines[1] ?? '', /^ {2}NOTE Claude Code: .*&&.*; teamrig's status line is left to you$/u);
-      assert.deepEqual([kit.files.get(SETTINGS), kit.files.get(LAUNCHER)], [own, undefined]);
+      assert.match(kit.files.get(SETTINGS) ?? '', /"command": ?"a && b"/u);
+      assert.equal(kit.files.get(LAUNCHER), undefined);
     });
 
     it('fails on settings that are not JSON, naming the file', async () => {
@@ -475,6 +504,52 @@ describe('teamrig install', () => {
       await kit.files.remove('/bin/claude');
       const none = await run(kit, ['--yes']);
       assert.deepEqual(stepLines(none.stdout, 'status line'), ['STEP status line', '  SKIPPED the status line: no AI CLI was found on this machine']);
+    });
+  });
+
+  describe('the auto mode step', () => {
+    it("syncs teamrig's allow rules, then leaves them as they are on a rerun", async () => {
+      const kit = await machine();
+      assert.equal((await run(kit, ['--yes'])).code, EXIT.ok);
+      const again = await run(kit, ['--yes']);
+      assert.equal(again.code, EXIT.ok, again.stdout.join('\n'));
+      assert.deepEqual(stepLines(again.stdout, 'auto mode'), ['STEP auto mode', `  UNCHANGED Claude Code: teamrig's allow rules are already in ${SETTINGS}`, NO_TEAM_NOTE]);
+    });
+
+    it("adds the team's trusted routes in a team whose config reads, and no note", async () => {
+      const kit = await machine(true, true);
+      await kit.files.write(join(KIT_HOME, 'teams', 'app', 'config.json'), formatConfig(TEAM));
+      const lines = stepLines((await run(kit, [], { interactive: false })).stdout, 'auto mode');
+      assert.equal(lines[1], `  PREVIEW nothing written (add --yes to write) Claude Code: team app's lines and teamrig's allow rules join ${SETTINGS}`);
+      assert.ok(lines.some((line) => line.startsWith(`    ADD ${SETTINGS} ${routesSettingOf()}: `)), lines.join('\n'));
+      assert.ok(!lines.some((line) => line.startsWith('  NOTE ')), lines.join('\n'));
+    });
+
+    it("leaves the team's routes out, naming why, when its config does not read", async () => {
+      const kit = await machine(true, true);
+      const result = await run(kit, ['--yes']);
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      const lines = stepLines(result.stdout, 'auto mode');
+      assert.ok(!lines.some((line) => line.includes(routesSettingOf())), lines.join('\n'));
+      assert.match(lines.at(-1) ?? '', /^ {2}NOTE team app's lines are left out \(no team config at .*\), so only teamrig's allow rules are synced; /u);
+    });
+
+    it('fails on settings that are not JSON, naming the file, and writes no record', async () => {
+      const kit = await machine();
+      await kit.files.write(SETTINGS, '{ nope');
+      const result = await run(kit, ['--yes']);
+      assert.equal(result.code, EXIT.failed);
+      assert.match(stepLines(result.stdout, 'auto mode')[1] ?? '', /^ {2}FAILED Claude Code: /u);
+      assert.equal(kit.files.get(join(KIT_HOME, 'synced-allow-rules.json')), undefined);
+    });
+
+    it('says n/a for an AI CLI that keeps no permission rule, and skips when none is on the machine', async () => {
+      const kit = await machine();
+      const bare = await run(kit, ['--yes'], { shippedHosts: STANDALONE });
+      assert.deepEqual(stepLines(bare.stdout, 'auto mode'), ['STEP auto mode', '  n/a Some CLI: no permission rule is kept']);
+      await kit.files.remove('/bin/claude');
+      const none = await run(kit, ['--yes']);
+      assert.deepEqual(stepLines(none.stdout, 'auto mode'), ['STEP auto mode', '  SKIPPED auto mode: no AI CLI was found on this machine']);
     });
   });
 });
