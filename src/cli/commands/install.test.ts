@@ -24,7 +24,7 @@ import { formatConfig } from '../../config/load.ts';
 import { isRecord, type JsonRecord } from '../../core/guards.ts';
 import type { RestorePorts } from '../../restore/ports.ts';
 import { FakeLogonEntry, quietRestore } from '../../testing/fake-restore.ts';
-import type { TitleSwitch } from '../../ports/host/index.ts';
+import type { HostDenyEdit, TitleSwitch } from '../../ports/host/index.ts';
 import { EXIT } from '../runtime.ts';
 import type { CredentialStore } from '../../core/credentials.ts';
 import type { KeyPorts } from '../../core/terminal.ts';
@@ -92,6 +92,15 @@ const INSTALLED_AUTO = [
   NO_TEAM_NOTE,
 ];
 const SKIPPED_AUTO = ['STEP auto mode', '  SKIPPED the auto mode: it runs on the kit, whose step failed'];
+/** The secret deny lines the shipped host words for Linux, each as the deny lines step names it. */
+const DENY_LINES = PERMISSIONS.denyLines('linux', USER_HOME);
+const DENY_STEPS = DENY_LINES.map((line) => `    + ${line}`);
+const DENY_WHAT = `${DENY_LINES.length} secret deny lines`;
+const DENY_BACKUP = join(KIT_HOME, 'backups', 'claude-settings-deny.json');
+const INSTALL_RECORD = join(KIT_HOME, 'install-record.json');
+const PREVIEW_DENY = ['STEP deny lines', `  PREVIEW nothing written (add --yes to write) Claude Code: ${DENY_WHAT} join ${SETTINGS}`, ...DENY_STEPS];
+const INSTALLED_DENY = ['STEP deny lines', `  INSTALLED Claude Code: ${DENY_WHAT} are in ${SETTINGS}; the old file is at ${DENY_BACKUP}`, ...DENY_STEPS];
+const SKIPPED_DENY = ['STEP deny lines', '  SKIPPED the deny lines: it runs on the kit, whose step failed'];
 const TITLE_VARIABLE = 'CLAUDE_CODE_DISABLE_TERMINAL_TITLE';
 /** The second old settings file one run keeps: named by the harness's clock, as the first took the plain name. */
 const SECOND_BACKUP = join(KIT_HOME, 'backups', 'claude-settings.203001081000.json');
@@ -218,7 +227,7 @@ describe('teamrig install', () => {
     const hooks = new FakeHooks();
     const result = await run(kit, [], { hooks, interactive: false });
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
-    assert.deepEqual(result.stdout, [...READY, ...PREVIEW_HOST, ...PREVIEW_UI, ...PREVIEW_STATUS, ...PREVIEW_AUTO, ...PREVIEW_TITLE, ...NA_RESTORE, ...PREVIEW_INPUTS, 'NOTE nothing written: run teamrig install --yes in your own terminal to install']);
+    assert.deepEqual(result.stdout, [...READY, ...PREVIEW_HOST, ...PREVIEW_UI, ...PREVIEW_STATUS, ...PREVIEW_AUTO, ...PREVIEW_DENY, ...PREVIEW_TITLE, ...NA_RESTORE, ...PREVIEW_INPUTS, 'NOTE nothing written: run teamrig install --yes in your own terminal to install']);
     assert.deepEqual(hooks.ran, []);
   });
 
@@ -234,6 +243,7 @@ describe('teamrig install', () => {
       ...INSTALLED_UI,
       ...INSTALLED_STATUS,
       ...INSTALLED_AUTO,
+      ...INSTALLED_DENY,
       ...INSTALLED_TITLE,
       ...NA_RESTORE,
       ...DEFAULT_INPUTS,
@@ -254,6 +264,7 @@ describe('teamrig install', () => {
       ...SKIPPED_UI,
       ...SKIPPED_STATUS,
       ...SKIPPED_AUTO,
+      ...SKIPPED_DENY,
       ...SKIPPED_TITLE,
       ...SKIPPED_RESTORE,
       ...SKIPPED_INPUTS,
@@ -292,7 +303,7 @@ describe('teamrig install', () => {
       const result = await run(kit, [...RELEASE, '--yes'], { hooks, self: source });
       assert.equal(result.code, EXIT.failed);
       assert.match(result.stdout[3] ?? '', /^ {2}FAILED teamrig install: .* holds no integrity list/u);
-      assert.deepEqual(result.stdout.slice(4), ['STEP hosts', '  SKIPPED every AI CLI: their hooks run the kit, whose step failed', ...SKIPPED_UI, ...SKIPPED_STATUS, ...SKIPPED_AUTO, ...SKIPPED_TITLE, ...SKIPPED_RESTORE, ...SKIPPED_INPUTS]);
+      assert.deepEqual(result.stdout.slice(4), ['STEP hosts', '  SKIPPED every AI CLI: their hooks run the kit, whose step failed', ...SKIPPED_UI, ...SKIPPED_STATUS, ...SKIPPED_AUTO, ...SKIPPED_DENY, ...SKIPPED_TITLE, ...SKIPPED_RESTORE, ...SKIPPED_INPUTS]);
       assert.deepEqual([hooks.ran, kit.files.get(kitCurrentPath(KIT_HOME))], [[], undefined]);
     });
   });
@@ -599,6 +610,105 @@ describe('teamrig install', () => {
       await kit.files.remove('/bin/claude');
       const none = await run(kit, ['--yes']);
       assert.deepEqual(stepLines(none.stdout, 'auto mode'), ['STEP auto mode', '  SKIPPED auto mode: no AI CLI was found on this machine']);
+    });
+  });
+
+  describe('the deny lines step', () => {
+    /** The deny rules the settings file holds now. */
+    async function denyOf(kit: CliHarness): Promise<readonly string[]> {
+      const read = PERMISSIONS.denyRules.read((await kit.files.read(SETTINGS)) ?? '{}');
+      if (!read.ok) throw new Error(read.problem);
+      return read.value;
+    }
+
+    /** Claude Code with its deny rules edited by `edit`, or by none when undefined, and added to `addTo` when given. */
+    function deniedBy(edit: HostDenyEdit | undefined, addTo?: string): ShippedHosts {
+      return {
+        'claude-code': {
+          name: 'Claude Code',
+          sessionVariables: NO_VARIABLES,
+          repoGlobs: [],
+          ports: (given) => {
+            const ports = SHIPPED_HOST(given);
+            const { permissions } = ports;
+            if (isUnsupported(permissions)) throw new Error(permissions.notice);
+            const { edit: _shipped, ...shipped } = permissions.denyRules;
+            const rules = addTo === undefined ? shipped : { ...shipped, addTo: () => addTo };
+            return { ...ports, permissions: { ...permissions, denyRules: edit === undefined ? rules : { ...rules, edit } } };
+          },
+        },
+      };
+    }
+
+    it('adds each line, names it in the install record, keeps the old file, then leaves them on a rerun', async () => {
+      const kit = await machine();
+      assert.equal((await run(kit, ['--yes'])).code, EXIT.ok);
+      assert.deepEqual(await denyOf(kit), DENY_LINES);
+      assert.deepEqual(JSON.parse(kit.files.get(INSTALL_RECORD) ?? ''), { deny: { [SETTINGS]: DENY_LINES } });
+      assert.notEqual(kit.files.get(DENY_BACKUP), undefined);
+      const again = await run(kit, ['--yes']);
+      assert.equal(again.code, EXIT.ok, again.stdout.join('\n'));
+      assert.deepEqual(stepLines(again.stdout, 'deny lines'), ['STEP deny lines', '  UNCHANGED Claude Code: the secret deny lines are already in the files it loads']);
+    });
+
+    it("keeps the person's own deny and allow rules where they were, and adds only the lines they lack", async () => {
+      const kit = await machine();
+      const [held, ...rest] = DENY_LINES;
+      if (held === undefined) throw new Error('the shipped host words no deny line');
+      await kit.files.write(SETTINGS, formatConfig({ permissions: { allow: ['Bash(ls)'], deny: ['Read(./secret.txt)', held] } }));
+      const result = await run(kit, ['--yes'], { shippedHosts: deniedBy(PERMISSIONS.denyRules.edit) });
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      assert.deepEqual(await denyOf(kit), ['Read(./secret.txt)', held, ...rest]);
+      const settings: unknown = JSON.parse((await kit.files.read(SETTINGS)) ?? '');
+      assert.ok(isRecord(settings) && isRecord(settings['permissions']));
+      assert.ok(Array.isArray(settings['permissions']['allow']) && settings['permissions']['allow'].includes('Bash(ls)'));
+      assert.deepEqual(JSON.parse(kit.files.get(INSTALL_RECORD) ?? ''), { deny: { [SETTINGS]: rest } });
+    });
+
+    it('writes a new file, keeping no old copy, where the person has none yet', async () => {
+      const kit = await machine();
+      const own = join(USER_HOME, 'own-deny.json');
+      const result = await run(kit, ['--yes'], { shippedHosts: deniedBy(PERMISSIONS.denyRules.edit, own) });
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      assert.deepEqual(stepLines(result.stdout, 'deny lines'), ['STEP deny lines', `  INSTALLED Claude Code: ${DENY_WHAT} are in ${own}, a new file`, ...DENY_STEPS]);
+      assert.deepEqual(PERMISSIONS.denyRules.read(kit.files.get(own) ?? ''), { ok: true, value: DENY_LINES });
+      assert.deepEqual(JSON.parse(kit.files.get(INSTALL_RECORD) ?? ''), { deny: { [own]: DENY_LINES } });
+    });
+
+    it('leaves the person how to add them on a host that cannot edit its file, writing nothing', async () => {
+      const kit = await machine();
+      const result = await run(kit, ['--yes'], { shippedHosts: deniedBy(undefined) });
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      assert.deepEqual(stepLines(result.stdout, 'deny lines'), ['STEP deny lines', `  PENDING Claude Code: ${PERMISSIONS.denyRules.howToAdd(SETTINGS, DENY_LINES)}`]);
+      assert.deepEqual(await denyOf(kit), []);
+      assert.equal(kit.files.get(INSTALL_RECORD), undefined);
+    });
+
+    it('fails on a file the host cannot edit, naming it, and writes neither it nor the record', async () => {
+      const kit = await machine();
+      const refusing: HostDenyEdit = { add: () => ({ ok: false, problem: 'it is not a rules file' }), remove: (text) => ({ ok: true, value: text }) };
+      const result = await run(kit, ['--yes'], { shippedHosts: deniedBy(refusing) });
+      assert.equal(result.code, EXIT.failed);
+      assert.deepEqual(stepLines(result.stdout, 'deny lines'), ['STEP deny lines', `  FAILED Claude Code: ${SETTINGS}: it is not a rules file; nothing written`]);
+      assert.equal(kit.files.get(INSTALL_RECORD), undefined);
+    });
+
+    it('fails on an install record it cannot read, writing nothing', async () => {
+      const kit = await machine();
+      await kit.files.write(INSTALL_RECORD, '[]');
+      const result = await run(kit, ['--yes']);
+      assert.equal(result.code, EXIT.failed);
+      assert.deepEqual(stepLines(result.stdout, 'deny lines'), ['STEP deny lines', `  FAILED Claude Code: ${INSTALL_RECORD} is not a JSON object; nothing written`]);
+      assert.deepEqual(await denyOf(kit), []);
+    });
+
+    it('says n/a for an AI CLI that keeps no permission rule, and skips when none is on the machine', async () => {
+      const kit = await machine();
+      const bare = await run(kit, ['--yes'], { shippedHosts: STANDALONE });
+      assert.deepEqual(stepLines(bare.stdout, 'deny lines'), ['STEP deny lines', '  n/a Some CLI: no permission rule is kept']);
+      await kit.files.remove('/bin/claude');
+      const none = await run(kit, ['--yes']);
+      assert.deepEqual(stepLines(none.stdout, 'deny lines'), ['STEP deny lines', '  SKIPPED deny lines: no AI CLI was found on this machine']);
     });
   });
 
