@@ -130,7 +130,7 @@ describe('the meeting agenda', () => {
     // T1366: an answer recorded with --decided drops the card's wait on the owner, so it leaves the agenda at once.
     assert.equal(
       lines[17],
-      '  Record each answer in the same turn: teamrig update <id> --decided --note "owner decided: <decision>" --session lead; the card leaves the agenda, and meeting end tells each task\'s owner.',
+      '  Record each answer in the same turn: teamrig update <id> --decided --note "owner decided: <decision>" --session lead; the card leaves the agenda, and once every card has its answer the meeting ends by itself and tells each task\'s owner.',
     );
     // T1295: a card the owner puts off is recorded with --later, in place of an answer.
     assert.equal(lines[18], '  A card owner puts off to a date: teamrig update <id> --later <date> --note "owner put it off: <why>" --session lead; it waits in LATER until then.');
@@ -153,7 +153,7 @@ describe('the meeting agenda', () => {
     );
     assert.equal(
       lines.at(-2),
-      '  Record each answer in the same turn: teamrig update <id> (<team>/<id> for a task of a team under yours, as its row names it) --decided --note "owner decided: <decision>" --session lead; the card leaves the agenda, and meeting end tells each task\'s owner.',
+      '  Record each answer in the same turn: teamrig update <id> (<team>/<id> for a task of a team under yours, as its row names it) --decided --note "owner decided: <decision>" --session lead; the card leaves the agenda, and once every card has its answer the meeting ends by itself and tells each task\'s owner.',
     );
   });
 
