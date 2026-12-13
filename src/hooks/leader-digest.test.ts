@@ -86,7 +86,7 @@ describe('digestLines', () => {
   });
 
   it('turns control and format characters in a note or a new title into spaces, ESC and bidi overrides among them', () => {
-    const events = [...before, note('T1', 2, 'alpha', 'ok\u001b[2J now‮evil\u0085done'), create('T3', 3, 'alpha', 'alpha', 'Fix⁦ it\u0007')];
+    const events = [...before, note('T1', 2, 'alpha', 'ok\u001b[2J now\u202eevil\u0085done'), create('T3', 3, 'alpha', 'alpha', 'Fix\u2066 it\u0007')];
     assert.deepEqual(digest(events, cursor).slice(1), ['- T3 new -> open: Fix it', '- T1 open: ok [2J now evil done']);
   });
 

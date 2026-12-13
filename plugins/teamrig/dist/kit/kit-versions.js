@@ -53,7 +53,7 @@ export function kitCurrentRecordPath(kitHome) {
     return join(kitHome, 'current.json');
 }
 /** Where a kept version came from, beside its folder: `<kit home>/versions/<v>.source.json`. */
-function sourcePath(kitHome, version) {
+export function kitSourcePath(kitHome, version) {
     return `${kitVersionFolder(kitHome, version)}.source.json`;
 }
 function sourceOf(value) {
@@ -100,7 +100,7 @@ export async function readKitCurrent(files, kitHome) {
 }
 /** A kept version's source record, or undefined when it is missing or malformed. */
 async function readKeptSource(files, kitHome, version) {
-    const record = parseObject((await files.read(sourcePath(kitHome, version)))?.trim() ?? '');
+    const record = parseObject((await files.read(kitSourcePath(kitHome, version)))?.trim() ?? '');
     if (record === undefined) {
         return undefined;
     }
@@ -109,7 +109,7 @@ async function readKeptSource(files, kitHome, version) {
     return source === undefined || listHash === undefined || !isListHash(listHash) ? undefined : { source, listHash };
 }
 async function writeKeptSource(files, kitHome, version, kept) {
-    await files.write(sourcePath(kitHome, version), `${JSON.stringify(kept)}\n`);
+    await files.write(kitSourcePath(kitHome, version), `${JSON.stringify(kept)}\n`);
 }
 /** The sha256 of a folder's integrity list, read as `clientFileHash` reads it, or undefined with no list. */
 async function listHashOf(files, root) {
@@ -367,7 +367,7 @@ async function usedUnderLock(ports, target) {
     if (plan.kind === 'damaged') {
         // A start of this version settles on its intact list and record without hashing the files, so it would never
         // copy the damaged files again; with the record gone it goes under the lock, which verifies them and recopies.
-        await ports.files.remove(sourcePath(ports.kitHome, plan.version));
+        await ports.files.remove(kitSourcePath(ports.kitHome, plan.version));
         return { kind: 'refused', why: `${plan.version} is damaged (${plan.why}); its source record is dropped, so ${RECOPY}` };
     }
     const { next, previous } = plan;
@@ -434,7 +434,7 @@ async function prunedUnderLock(ports) {
     for (const version of await prunableKitVersions(files, kitHome)) {
         try {
             await tree.removeFolder(kitVersionFolder(kitHome, version));
-            await files.remove(sourcePath(kitHome, version));
+            await files.remove(kitSourcePath(kitHome, version));
             removed.push(version);
         }
         catch {

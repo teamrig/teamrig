@@ -160,7 +160,7 @@ describe('teamrig read tasks', () => {
   it('marks text from outside the team and escapes what a terminal would act on', async () => {
     const kit = new CliHarness();
     await add(kit, 'Placeholder', 'alpha');
-    await importedFrom(kit, 'github', 'Fix \u001b[31mred‮ gate');
+    await importedFrom(kit, 'github', 'Fix \u001b[31mred\u202e gate');
     const [task] = tasksOf(served(await kit.run(READ_TASKS)));
     assert.deepEqual(task?.['title'], { text: 'Fix \\x1b[31mred\\u202e gate', source: 'outside' });
     assert.deepEqual(task?.['source'], { kind: 'connector', id: 'github', name: 'GitHub' });

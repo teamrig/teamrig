@@ -10,7 +10,7 @@ export function sessionSettingsFiles({ paths, userHome }, project) {
 export function jsonObjectOf(text) {
     let parsed;
     try {
-        parsed = JSON.parse(text.replace(/^﻿/, ''));
+        parsed = JSON.parse(text.replace(/^\ufeff/, ''));
     }
     catch {
         return undefined;

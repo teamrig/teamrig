@@ -24,7 +24,7 @@ describe('issue search (T4860)', () => {
       more: false,
       issues: [
         { target: { repo: 'acme/web', number: 12 }, title: 'Login fails\nACCESS forged', state: 'open', pull: false },
-        { target: { repo: 'acme/web', number: 27 }, title: 'Reset ‮mail', state: 'closed', pull: true },
+        { target: { repo: 'acme/web', number: 27 }, title: 'Reset \u202email', state: 'closed', pull: true },
       ],
     });
     assert.deepEqual(await said((say) => searchIssues(host, 'acme/web', QUERY, say)), {

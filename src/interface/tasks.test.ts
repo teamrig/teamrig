@@ -156,12 +156,12 @@ describe('the tasks document', () => {
   });
 
   it('marks the title and description of a tracker import as outside text and escapes their control characters', () => {
-    const task = only(bodyOf([testTask({ source: 'tracker', ref: 'tr:acme/app#12', title: 'Fix \u001b[31mlogin', description: 'steps‮ reversed', note: 'ours\tkept' })]));
+    const task = only(bodyOf([testTask({ source: 'tracker', ref: 'tr:acme/app#12', title: 'Fix \u001b[31mlogin', description: 'steps\u202e reversed', note: 'ours\tkept' })]));
 
     assert.equal(task.title.source, 'outside');
     assert.ok(!task.title.text.includes('\u001b'));
     assert.equal(task.description?.source, 'outside');
-    assert.ok(task.description !== null && !task.description.text.includes('‮'));
+    assert.ok(task.description !== null && !task.description.text.includes('\u202e'));
     assert.deepEqual(task.source, { kind: 'connector', id: 'tracker', name: 'Tracker' });
     assert.deepEqual(task.ref, {
       text: 'tr:acme/app#12',

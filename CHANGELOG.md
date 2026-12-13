@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.563.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.563.0...teamrig-v0.563.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **kit:** a broken current still runs kit use of an intact kept version, the way out its refusal names (T7063) ([adc4f9b](https://github.com/teamrig/teamrig/commit/adc4f9b7b529c812380f6383440d3829c10e17d4))
+* **kit:** the launcher runs a version whose runtime dependencies sit in dist/node_modules, each file listed (T7063) ([0373373](https://github.com/teamrig/teamrig/commit/0373373cce2fc8423e2424175b61a59caf70bf18))
+* **ship:** refresh index stat cache before git stash create in holdHead ([5fdf5a3](https://github.com/teamrig/teamrig/commit/5fdf5a3baf8ba9e9c8a4e3918bdf179560208066))
+
 ## [0.563.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.562.0...teamrig-v0.563.0) (2026-12-13)
 
 

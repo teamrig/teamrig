@@ -25,7 +25,7 @@ describe('failedLogExcerpt', () => {
   });
 
   it('writes each line plain: no colour sequence, control or format character, and no tab of its own', () => {
-    const stdout = line('Run\ttests', '\u001b[31mred\u001b[0m\rover‮back\u0007bell');
+    const stdout = line('Run\ttests', '\u001b[31mred\u001b[0m\rover\u202eback\u0007bell');
     assert.deepEqual(failedLogExcerpt(stdout, KEEP), { step: 'Run', lines: ['tests 2026-11-15T16:02:11.1234567Z red over back bell'] });
   });
 

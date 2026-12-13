@@ -198,6 +198,6 @@ describe('the read entry', () => {
     assert.equal(read.securityLine(card, verdict), 'security: Pass: scoped key (verdict by bravo)');
     assert.equal(read.verdictIsCurrent(verdict, { ...card, recommend: 'Hold it' }), false);
     assert.match(read.securityLine({ ...card, recommend: 'Hold it' }, verdict) ?? '', /^security: STALE: /);
-    assert.equal(read.printable('a\nb‮'), 'a\\nb\\u202e');
+    assert.equal(read.printable('a\nb\u202e'), 'a\\nb\\u202e');
   });
 });

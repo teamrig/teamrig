@@ -93,6 +93,22 @@ async function walk(files, folder, prefix) {
     }
     return found;
 }
+/**
+ * The one node_modules a version may hold: the build's copy of each runtime dependency (tools/build/vendor.ts), where
+ * Node finds a dist file's bare import first. It sits in dist/, so each file in it must be listed like any other.
+ */
+export const VENDOR_FOLDER = 'dist/node_modules';
+/**
+ * True when a walked path is not the build's: a node_modules anywhere but VENDOR_FOLDER (one nested in it too, as Node
+ * would load from it first), or, in dist/, a link, or a file the list does not name.
+ */
+function isStray(entry, list) {
+    const parts = entry.path.split('/');
+    const vendored = entry.path === VENDOR_FOLDER || entry.path.startsWith(`${VENDOR_FOLDER}/`);
+    if (parts.includes('node_modules') && (!vendored || parts.lastIndexOf('node_modules') !== 1))
+        return true;
+    return entry.path.startsWith('dist/') && entry.path !== LIST_PATH && entry.kind !== 'folder' && (entry.kind !== 'file' || !list.has(entry.path));
+}
 function statOf(value) {
     if (!isRecord(value))
         return undefined;
@@ -131,15 +147,42 @@ function firstPaths(paths) {
  * list or launcher misses whole.
  */
 export async function checkInstall(files, kitHome, entryPath, launcherHash) {
-    const version = (await files.read(join(kitHome, 'current')))?.trim();
-    if (version === undefined || !isRelease(version))
+    const version = await currentVersion(files, kitHome);
+    if (version === undefined)
         return { kind: 'broken', why: 'no teamrig installed' };
     const record = parseJson((await files.read(join(kitHome, 'current.json'))) ?? '');
+    if (!isRecord(record) || record['version'] !== version)
+        return { kind: 'broken', why: 'install record changed' };
+    return checkVersion(files, kitHome, version, record['listHash'], entryPath, launcherHash);
+}
+/** The version `current` names, or undefined when it names no plain release. */
+async function currentVersion(files, kitHome) {
+    const version = (await files.read(join(kitHome, 'current')))?.trim();
+    return version !== undefined && isRelease(version) ? version : undefined;
+}
+/** Where the kit keeps a version's source record, beside its folder (kit-versions.ts kitSourcePath). */
+export function keptSourcePath(kitHome, version) {
+    return `${join(kitHome, 'versions', version)}.source.json`;
+}
+/**
+ * Checks a kept version as checkInstall checks current, against the list hash its source record holds. It is the way
+ * out of a broken current: `teamrig kit use <version>` is the command that moves current, and it runs only through
+ * this launcher, so without it a broken current would refuse its own fix.
+ */
+export async function checkKept(files, kitHome, version, entryPath, launcherHash) {
+    if (!isRelease(version))
+        return { kind: 'broken', why: `${version} is no release version` };
+    const record = parseJson((await files.read(keptSourcePath(kitHome, version))) ?? '');
+    if (!isRecord(record))
+        return { kind: 'broken', why: `${version} is not kept` };
+    return checkVersion(files, kitHome, version, record['listHash'], entryPath, launcherHash);
+}
+/** Steps 2-5 for one version folder, its list's hash expected to be `listHash` as its record holds it. */
+async function checkVersion(files, kitHome, version, listHash, entryPath, launcherHash) {
     const versionFolder = join(kitHome, 'versions', version);
     const listText = await files.read(join(versionFolder, LIST_PATH));
-    if (!isRecord(record) || record['version'] !== version || listText === undefined || record['listHash'] !== textHash(listText)) {
+    if (listText === undefined || listHash !== textHash(listText))
         return { kind: 'broken', why: 'install record changed' };
-    }
     const list = parseList(listText);
     if (list === undefined)
         return { kind: 'broken', why: 'install record changed' };
@@ -149,17 +192,18 @@ export async function checkInstall(files, kitHome, entryPath, launcherHash) {
     if (versions === undefined || realFolder === undefined || realEntry === undefined || !isInside(versions, realFolder) || !isInside(realFolder, realEntry)) {
         return { kind: 'broken', why: 'teamrig files moved' };
     }
-    const tree = await walk(files, versionFolder, '');
-    const strays = tree.filter((entry) => entry.path.split('/').includes('node_modules') || (entry.path.startsWith('dist/') && entry.path !== LIST_PATH && entry.kind !== 'folder' && (entry.kind !== 'file' || !list.has(entry.path))));
-    if (strays.length > 0)
-        return { kind: 'broken', why: `teamrig files changed: ${firstPaths(strays.map((entry) => entry.path))} not in the list` };
+    const strays = await strayPaths(files, versionFolder, list);
+    if (strays !== undefined)
+        return { kind: 'broken', why: strays };
     return checkListed(files, versionFolder, list, { listHash: textHash(listText), launcherHash }, entryPath);
 }
-/** Step 5: every listed file against its hash, through the speed cache, then the cache written for the next call. */
-async function checkListed(files, folder, list, keys, entryPath) {
-    const cachePath = join(folder, VERIFIED_NAME);
-    const cached = parseVerified(await files.read(cachePath));
-    const usable = cached !== undefined && cached.listHash === keys.listHash && cached.launcherHash === keys.launcherHash ? cached.files : new Map();
+/** Step 4: the reason naming each path below `folder` that is not the build's (isStray), or undefined when none is. */
+async function strayPaths(files, folder, list) {
+    const strays = (await walk(files, folder, '')).filter((entry) => isStray(entry, list));
+    return strays.length === 0 ? undefined : `teamrig files changed: ${firstPaths(strays.map((entry) => entry.path))} not in the list`;
+}
+/** Every listed file against its hash; a file whose stats `cached` holds unchanged is not read again (C6). */
+async function hashListed(files, folder, list, cached) {
     const changed = [];
     const stats = new Map();
     let hashed = false;
@@ -170,7 +214,7 @@ async function checkListed(files, folder, list, keys, entryPath) {
             changed.push(path);
             continue;
         }
-        if (!sameStat(usable.get(path), now)) {
+        if (!sameStat(cached.get(path), now)) {
             hashed = true;
             const text = await files.read(full);
             if (text === undefined || textHash(text) !== hash) {
@@ -180,11 +224,40 @@ async function checkListed(files, folder, list, keys, entryPath) {
         }
         stats.set(path, now);
     }
+    return { changed, stats, hashed };
+}
+/** The reason naming the listed files that are missing or changed. */
+function changedWhy(changed) {
+    return `teamrig files changed: ${firstPaths(changed)}`;
+}
+/** Step 5: every listed file against its hash, through the speed cache, then the cache written for the next call. */
+async function checkListed(files, folder, list, keys, entryPath) {
+    const cachePath = join(folder, VERIFIED_NAME);
+    const cached = parseVerified(await files.read(cachePath));
+    const usable = cached !== undefined && cached.listHash === keys.listHash && cached.launcherHash === keys.launcherHash ? cached.files : new Map();
+    const { changed, stats, hashed } = await hashListed(files, folder, list, usable);
     if (changed.length > 0)
-        return { kind: 'broken', why: `teamrig files changed: ${firstPaths(changed)}` };
+        return { kind: 'broken', why: changedWhy(changed) };
     if (hashed)
         await files.replace(cachePath, verifiedText({ ...keys, files: stats })).catch(() => undefined);
     return { kind: 'intact', entry: join(folder, entryPath) };
+}
+/**
+ * Why the launcher would refuse to run a copy of the built plugin `folder`, or undefined when it would run it: steps 4
+ * and 5 against the folder's own list, every file hashed, no speed cache read or written. The CI smoke runs it on the
+ * build (tools/ci/dist-smoke-cli.ts), so a release whose copy every launcher refuses, as 0.562.0's vendored
+ * node_modules was, fails its checks instead of every install.
+ */
+export async function folderFault(files, folder) {
+    const listText = await files.read(join(folder, LIST_PATH));
+    const list = listText === undefined ? undefined : parseList(listText);
+    if (list === undefined)
+        return `${LIST_PATH} is missing or not a list of file hashes`;
+    const strays = await strayPaths(files, folder, list);
+    if (strays !== undefined)
+        return strays;
+    const { changed } = await hashListed(files, folder, list, new Map());
+    return changed.length === 0 ? undefined : changedWhy(changed);
 }
 /** Takes the launcher's own flags off the front of `words`; an entry word it does not know reads as undefined. */
 export function readWords(words) {
@@ -202,11 +275,45 @@ export function readWords(words) {
     return { entry, event, rest: words.slice(index) };
 }
 /**
+ * The way out the refusal names: `kit use` of a kept version, the one command the launcher still runs on a broken
+ * current (checkKept). `kept` lists the versions to name; undefined when they were not read, as after a crash.
+ */
+export function keptFix(kept) {
+    if (kept === undefined)
+        return 'run teamrig kit use <version> --yes naming a kept version (teamrig kit versions lists them)';
+    if (kept.length === 0)
+        return 'no other version is kept, so install teamrig again';
+    return `run teamrig kit use <version> --yes naming a kept version: ${kept.join(', ')}`;
+}
+/** A release version's three numbers, to sort versions newest first. */
+function releaseParts(version) {
+    return version.split('.').map(Number);
+}
+function newerFirst(left, right) {
+    const [a, b] = [releaseParts(left), releaseParts(right)];
+    return (b[0] ?? 0) - (a[0] ?? 0) || (b[1] ?? 0) - (a[1] ?? 0) || (b[2] ?? 0) - (a[2] ?? 0);
+}
+/** The kept versions but `current`'s, newest first: a release folder in `versions/` with its source record beside it. */
+export async function keptVersions(files, kitHome) {
+    const entries = (await files.list(join(kitHome, 'versions'))) ?? [];
+    const records = new Set(entries.filter((entry) => entry.kind === 'file').map((entry) => entry.name));
+    const current = await currentVersion(files, kitHome);
+    return entries
+        .filter((entry) => entry.kind === 'folder' && isRelease(entry.name) && entry.name !== current && records.has(`${entry.name}.source.json`))
+        .map((entry) => entry.name)
+        .sort(newerFirst);
+}
+/** The version a shell `teamrig kit use <x.y.z> ...` names, the call checkKept may run on a broken current. */
+export function keptVersionAsked(words) {
+    const [command, verb, version] = words.rest;
+    return command === 'kit' && verb === 'use' && version !== undefined && isRelease(version) ? version : undefined;
+}
+/**
  * The exit for a call that cannot run, or whose run crashed: a shell `teamrig` ends 1; a context event warns and goes
  * on; PostToolUse goes on and says redaction is off; every other hook event, an unknown one too, is blocked (2).
  */
-export function failureExit(words, why) {
-    const fix = `teamrig: ${why}; run teamrig kit install, or teamrig kit use <version>`;
+export function failureExit(words, why, kept) {
+    const fix = `teamrig: ${why}; ${keptFix(kept)}`;
     if (words.rest[0] !== 'hook')
         return { code: 1, note: fix };
     if (words.event !== undefined && CONTEXT_EVENTS.has(words.event))
@@ -240,19 +347,31 @@ export const nodeLauncherFiles = {
         await rename(temp, path);
     },
 };
+/**
+ * The install a call runs: current when intact; on a broken current, the kept version a shell `kit use <version>`
+ * names, when that one is intact, so the command that moves current still runs. Any other call stays refused.
+ */
+async function runnable(host, words, entry) {
+    const check = await checkInstall(host.files, host.kitHome, entry, host.launcherHash);
+    const asked = keptVersionAsked(words);
+    if (check.kind === 'intact' || asked === undefined)
+        return check;
+    const kept = await checkKept(host.files, host.kitHome, asked, entry, host.launcherHash);
+    return kept.kind === 'intact' ? kept : { kind: 'broken', why: `${check.why}, and kept ${asked}: ${kept.why}` };
+}
 /** One run: check the install, then run its entry; a failure or a crash ends with the event's failure exit. */
 export async function launch(host) {
     const words = readWords(host.argv);
-    const fail = (why) => {
-        const exit = failureExit(words, why);
+    const fail = (why, kept) => {
+        const exit = failureExit(words, why, kept);
         host.writeError(`${exit.note}\n`);
         host.exit(exit.code);
     };
     if (words.entry === undefined)
         return fail('the hook line names an entry script teamrig does not have');
-    const check = await checkInstall(host.files, host.kitHome, words.entry, host.launcherHash);
+    const check = await runnable(host, words, words.entry);
     if (check.kind === 'broken')
-        return fail(check.why);
+        return fail(check.why, await keptVersions(host.files, host.kitHome));
     if (words.rest[0] === 'hook') {
         host.onEnd((code) => {
             if (isHookAnswer(code))

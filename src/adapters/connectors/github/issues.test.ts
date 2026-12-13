@@ -374,7 +374,7 @@ describe('readPullFilesIn (T3187)', () => {
       { filename: 'docs/b.md', status: 'added' },
       { filename: 'two\nlines.ts' },
       { filename: 'bell\u0007.ts' },
-      { filename: 'mark‮.ts' },
+      { filename: 'mark\u202e.ts' },
       { filename: 'x'.repeat(PULL_PATH_MAX + 1) },
       { filename: '' },
       { status: 'removed' },

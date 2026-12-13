@@ -4,7 +4,7 @@ import { formatJsonObject, jsonSettingsDocument, NOT_A_JSON_OBJECT, parseJsonObj
 
 describe('JSON settings document', () => {
   it('reads an object, a leading byte order mark skipped', () => {
-    assert.deepEqual(parseJsonObject('﻿{"permissions":{"allow":["Read"]}}'), { ok: true, value: { permissions: { allow: ['Read'] } } });
+    assert.deepEqual(parseJsonObject('\ufeff{"permissions":{"allow":["Read"]}}'), { ok: true, value: { permissions: { allow: ['Read'] } } });
   });
 
   it('refuses text that is not JSON, or JSON that is not an object, without quoting it', () => {

@@ -9,7 +9,7 @@ export const NOT_A_JSON_OBJECT = 'not a JSON object';
 export function parseJsonObject(text: string): PermissionsAnswer<JsonRecord> {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(text.replace(/^﻿/, ''));
+    parsed = JSON.parse(text.replace(/^\ufeff/, ''));
   } catch {
     return { ok: false, problem: NOT_A_JSON_OBJECT };
   }

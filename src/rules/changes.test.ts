@@ -79,7 +79,7 @@ describe('rulesChangeLines', () => {
   });
 
   it('escapes a control character or bidi mark a diff line holds', () => {
-    const lines = rulesChangeLines([entryOf([{ ...CHANGE, before: '', after: '- Run \u001b[2Jit ‮evil' }])], SINCE, TimeZone.UTC);
+    const lines = rulesChangeLines([entryOf([{ ...CHANGE, before: '', after: '- Run \u001b[2Jit \u202eevil' }])], SINCE, TimeZone.UTC);
     assert.equal(lines.at(-1), '    + - Run \\x1b[2Jit \\u202eevil');
   });
 

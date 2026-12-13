@@ -97,16 +97,23 @@ const DOC_CHECKS: readonly LocalCheck[] = [
   { name: 'doc links', argv: ['node', 'tools/docs/doc-check-cli.ts'] },
 ];
 
-/** The scrub of the tree, then the scrub and the DCO sign-off of the commits since the base, their size and subjects. */
+/**
+ * The scrub of the tree and its invisible-character scan, then the scrub and the DCO sign-off of the commits since the
+ * base, their size and subjects.
+ */
 function commitChecks(base: string): readonly LocalCheck[] {
   return [...signedScrubbed(base), ...commitShape(base)];
 }
 
-/** The scrub of the tree, then the scrub and the DCO sign-off of the commits since the base. */
+/**
+ * The scrub of the tree and its scan for raw invisible format characters, then the scrub and the DCO sign-off of the
+ * commits since the base. The scan takes seconds and a hit hides from every reader, so the short checks run it too.
+ */
 function signedScrubbed(base: string): readonly LocalCheck[] {
   const range = `${base}..HEAD`;
   return [
     { name: 'scrub: tree', argv: ['node', 'tools/scrub/cli.ts', '--tree'] },
+    { name: 'invisible characters', argv: ['node', 'tools/ci/invisible-chars-cli.ts'] },
     { name: 'scrub: commits', argv: ['node', 'tools/scrub/cli.ts', '--range', range] },
     { name: 'DCO', argv: ['node', 'tools/dco/cli.ts', '--range', range] },
   ];
@@ -124,7 +131,8 @@ function commitShape(base: string): readonly LocalCheck[] {
 }
 
 /**
- * The short checks (check-scope.ts, T3414): the commit checks (scrub, DCO sign-off, size and subjects), the typechecks
+ * The short checks (check-scope.ts, T3414): the commit checks (scrub, invisible characters, DCO sign-off, size and
+ * subjects), the typechecks
  * and the given specs, for a branch whose main merges only on GitHub's required checks, which run the whole suite on
  * the pull request. The pre-push hook runs `teamrig secrets pushed` before them. With no spec to run, the specs' check
  * is left out.

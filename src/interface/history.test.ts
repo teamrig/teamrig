@@ -280,12 +280,12 @@ describe('historyBody', () => {
   });
 
   it('marks the title and description of a tracker import as outside text and escapes their control characters', () => {
-    const [served] = bodyOf(create({ source: 'tracker', title: 'Fix \u001b[31mlogin', description: 'steps‮ reversed' })).events;
+    const [served] = bodyOf(create({ source: 'tracker', title: 'Fix \u001b[31mlogin', description: 'steps\u202e reversed' })).events;
     assert.ok(served?.kind === 'create');
     assert.equal(served.task.title.source, 'outside');
     assert.ok(!served.task.title.text.includes('\u001b'));
     assert.equal(served.task.description?.source, 'outside');
-    assert.equal(served.task.description?.text.includes('‮'), false);
+    assert.equal(served.task.description?.text.includes('\u202e'), false);
     assert.deepEqual(served.task.source, { kind: 'connector', id: 'tracker', name: 'Tracker' });
   });
 

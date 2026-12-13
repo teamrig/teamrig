@@ -36,6 +36,10 @@ export class MemoryLauncherFiles implements LauncherFiles {
     old.text = text;
   }
 
+  remove(path: string): void {
+    this.files.delete(join(path));
+  }
+
   text(path: string): string | undefined {
     return this.files.get(join(path))?.text;
   }

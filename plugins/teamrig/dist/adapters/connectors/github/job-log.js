@@ -6,7 +6,7 @@ export const EXCERPT_WIDTH = 200;
 /** A terminal colour or cursor sequence (CSI), which a CI log is full of: dropped, as it says nothing to a reader. */
 const ESCAPE_SEQUENCE = /\u001b\[[0-?]*[ -/]*[@-~]/g;
 /** The time Actions writes at the head of each log line, which a reader of the excerpt does not need. */
-const LINE_TIME = /^﻿?\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ?/;
+const LINE_TIME = /^\ufeff?\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ?/;
 /**
  * The excerpt of what `gh run view --job <id> --log-failed` printed: each line is `<job>\t<step>\t<time> <text>`, the
  * failed steps' lines in order. The step is that of the last line, and the lines are its last EXCERPT_LINES, each on

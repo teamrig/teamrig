@@ -5,7 +5,7 @@ export const NOT_A_JSON_OBJECT = 'not a JSON object';
 export function parseJsonObject(text) {
     let parsed;
     try {
-        parsed = JSON.parse(text.replace(/^﻿/, ''));
+        parsed = JSON.parse(text.replace(/^\ufeff/, ''));
     }
     catch {
         return { ok: false, problem: NOT_A_JSON_OBJECT };

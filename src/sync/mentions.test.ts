@@ -68,7 +68,7 @@ describe('excerptAt', () => {
   });
 
   it('drops control and format characters and never keeps half of a cut character', () => {
-    assert.equal(excerptAt('a\u0007b‮c @octocat', 6), 'a b c @octocat');
+    assert.equal(excerptAt('a\u0007b\u202ec @octocat', 6), 'a b c @octocat');
     const text = `${'\u{1F600}'.repeat(200)}@octocat${'\u{1F600}'.repeat(200)}`;
     for (const index of [400, 401]) {
       // An odd start cuts a character in two at both ends.

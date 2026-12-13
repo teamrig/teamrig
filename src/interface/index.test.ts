@@ -53,7 +53,7 @@ describe('the public interface data', () => {
 
   it('serves team text as written and escapes the control and bidi marks of outside text', () => {
     const served = new api.ServedText(new SecretScanner());
-    const raw = 'line one\nline \u001b[31mtwo‮';
+    const raw = 'line one\nline \u001b[31mtwo\u202e';
     assert.deepEqual(served.marked('T1', 'title', raw, 'team'), { text: raw, source: 'team' });
     assert.deepEqual(served.marked('T1', 'title', raw, 'outside'), { text: 'line one\\nline \\x1b[31mtwo\\u202e', source: 'outside' });
     assert.equal(served.plain('T1', 'note', raw), raw);

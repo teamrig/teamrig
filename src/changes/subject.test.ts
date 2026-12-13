@@ -45,13 +45,13 @@ describe('readSubject', () => {
   it("reads an outside subject of any length in linear time, a line break in it read as a space", async () => {
     // At this length the old backtracking took about 6 s a subject, the linear read well under a millisecond.
     const spaces = ' '.repeat(120_000);
-    const broken = await assertWithin(1000, () => readSubject(`fix:${spaces}x y`));
+    const broken = await assertWithin(1000, () => readSubject(`fix:${spaces}x\u2028y`));
     assert.deepEqual([broken.kind, broken.text], ['fix', 'x y']);
     const carriage = await assertWithin(1000, () => readSubject(`fix(open):${spaces}xy`));
     assert.deepEqual([carriage.area, carriage.text], ['open', 'x y']);
     const wide = await assertWithin(1000, () => readSubject(`fix: a${spaces}b`));
     assert.equal(wide.text, `a${spaces}b`);
-    const loose = await assertWithin(1000, () => readSubject(`a${spaces}b c`));
+    const loose = await assertWithin(1000, () => readSubject(`a${spaces}b\u2029c`));
     assert.equal(loose.text, `a${spaces}b c`);
     const ids = await assertWithin(1000, () => readSubject(`fix: a${spaces}(T12, T13)`));
     assert.deepEqual([ids.text, ids.taskIds], ['a', ['T12', 'T13']]);
