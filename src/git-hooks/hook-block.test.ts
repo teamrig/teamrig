@@ -5,7 +5,8 @@ import type { HookLine } from './hook-lines.ts';
 
 const MESSAGE: HookLine = { hook: 'commit-msg', command: 'secrets', sub: 'message', line: 'teamrig secrets message "$1" || exit 1' };
 const STAMP: HookLine = { hook: 'commit-msg', command: 'stamp', sub: 'commit', line: 'teamrig stamp commit "$1" || true' };
-const NOTE = '# teamrig install added these lines; teamrig kit uninstall takes them out.';
+const PUSHED: HookLine = { hook: 'pre-push', command: 'secrets', sub: 'pushed', line: 'teamrig secrets pushed "$1" || exit 1', readsStdin: true };
+const NOTE ='# teamrig install added these lines; teamrig kit uninstall takes them out.';
 
 function changed(added: BlockAdd): Extract<BlockAdd, { kind: 'changed' }> {
   assert.equal(added.kind, 'changed');
@@ -33,25 +34,29 @@ describe('withBlock', () => {
     assert.deepEqual(withoutBlock(added.text, recordOf(added)), { kind: 'removed', text: undefined });
   });
 
-  it("puts the block before the script's first top-level exit or exec, its own lines kept", () => {
-    roundTrip('#!/bin/sh\nnpm test\nexit 0\n', [MESSAGE], ['#!/bin/sh', 'npm test', BLOCK_START, NOTE, MESSAGE.line, BLOCK_END, 'exit 0', ''].join('\n'));
+  it("puts the block right after the #! line, before every line of the script's own, which are kept (T7055)", () => {
+    roundTrip('#!/bin/sh\nnpm test\nexit 0\n', [MESSAGE], ['#!/bin/sh', BLOCK_START, NOTE, MESSAGE.line, BLOCK_END, 'npm test', 'exit 0', ''].join('\n'));
     roundTrip('#!/usr/bin/env bash\nexec node hook.js "$@"\n', [MESSAGE], ['#!/usr/bin/env bash', BLOCK_START, NOTE, MESSAGE.line, BLOCK_END, 'exec node hook.js "$@"', ''].join('\n'));
-  });
-
-  it('leaves an indented exit alone, as it ends only its own branch', () => {
-    roundTrip('#!/bin/sh\nif false; then\n  exit 1\nfi\n', [MESSAGE], ['#!/bin/sh', 'if false; then', '  exit 1', 'fi', BLOCK_START, NOTE, MESSAGE.line, BLOCK_END, ''].join('\n'));
+    roundTrip('#!/bin/sh\nif false; then\nexit 1\nfi\n', [MESSAGE], ['#!/bin/sh', BLOCK_START, NOTE, MESSAGE.line, BLOCK_END, 'if false; then', 'exit 1', 'fi', ''].join('\n'));
   });
 
   it("keeps the script's own line end and a missing last one", () => {
-    roundTrip('#!/bin/sh\r\nnpm test\r\n', [MESSAGE], ['#!/bin/sh', 'npm test', BLOCK_START, NOTE, MESSAGE.line, BLOCK_END, ''].join('\r\n'));
-    roundTrip('#!/bin/sh\nnpm test', [MESSAGE], ['#!/bin/sh', 'npm test', BLOCK_START, NOTE, MESSAGE.line, BLOCK_END, ''].join('\n'));
-    roundTrip('#!/bin/sh\nexit 0', [MESSAGE], ['#!/bin/sh', BLOCK_START, NOTE, MESSAGE.line, BLOCK_END, 'exit 0'].join('\n'));
+    roundTrip('#!/bin/sh\r\nnpm test\r\n', [MESSAGE], ['#!/bin/sh', BLOCK_START, NOTE, MESSAGE.line, BLOCK_END, 'npm test', ''].join('\r\n'));
+    roundTrip('#!/bin/sh\nnpm test', [MESSAGE], ['#!/bin/sh', BLOCK_START, NOTE, MESSAGE.line, BLOCK_END, 'npm test'].join('\n'));
+    roundTrip('#!/bin/sh', [MESSAGE], ['#!/bin/sh', BLOCK_START, NOTE, MESSAGE.line, BLOCK_END, ''].join('\n'));
+  });
+
+  it("reads git's stdin for a line that needs it and gives it back, in the block's own lines", () => {
+    const added = changed(withBlock('#!/bin/sh\nexit 0\n', [PUSHED]));
+    assert.deepEqual(added.lines, [PUSHED.line]);
+    assert.ok(added.text.includes(`printf '%s\\n' "$teamrig_stdin" | ${PUSHED.line}\n`), added.text);
+    assert.deepEqual(withoutBlock(added.text, recordOf(added)), { kind: 'removed', text: '#!/bin/sh\nexit 0\n' });
   });
 
   it('adds only the lines the script does not call yet, and nothing when it calls them all', () => {
     const script = '#!/bin/sh\nnode src/cli/main.ts secrets message "$1"\n';
     assert.deepEqual(changed(withBlock(script, [MESSAGE, STAMP])).lines, [STAMP.line]);
-    roundTrip(script, [MESSAGE, STAMP], ['#!/bin/sh', 'node src/cli/main.ts secrets message "$1"', BLOCK_START, NOTE, STAMP.line, BLOCK_END, ''].join('\n'));
+    roundTrip(script, [MESSAGE, STAMP], ['#!/bin/sh', BLOCK_START, NOTE, STAMP.line, BLOCK_END, 'node src/cli/main.ts secrets message "$1"', ''].join('\n'));
     assert.deepEqual(withBlock(`${script}teamrig stamp commit "$1"\n`, [MESSAGE, STAMP]), { kind: 'unchanged' });
   });
 

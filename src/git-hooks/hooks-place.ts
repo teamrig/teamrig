@@ -1,4 +1,4 @@
-import { chmod, stat } from 'node:fs/promises';
+import { chmod, lstat, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { retryUnanswered, type GitRunner } from '../core/git-run.ts';
 
@@ -24,6 +24,8 @@ export interface GitHooks {
   mode(path: string): Promise<number | undefined>;
   /** Sets the permission bits of the file at `path`; false when they could not be set. */
   setMode(path: string, mode: number): Promise<boolean>;
+  /** Whether the path is a symbolic link (not followed): a write would put a file with a copy of its target there. */
+  isLink(path: string): Promise<boolean>;
 }
 
 /** The mode a new hook script gets: git runs only a script its owner may execute. */
@@ -75,6 +77,13 @@ export function gitHooksOf(run: GitRunner): GitHooks {
       try {
         await chmod(path, mode);
         return true;
+      } catch {
+        return false;
+      }
+    },
+    isLink: async (path) => {
+      try {
+        return (await lstat(path)).isSymbolicLink();
       } catch {
         return false;
       }

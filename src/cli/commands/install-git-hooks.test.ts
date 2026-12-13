@@ -52,6 +52,13 @@ function blockOf(lines: readonly string[]): readonly string[] {
   return [BLOCK_START, NOTE, ...lines, BLOCK_END];
 }
 
+/** The lines a hook's block runs: pre-push's reads git's ref lines, pipes them to the scan and gives them back. */
+function bodyOf(hook: string, lines: readonly string[]): readonly string[] {
+  return hook !== 'pre-push'
+    ? lines
+    : ['teamrig_stdin=$(cat)', `printf '%s\\n' "$teamrig_stdin" | ${PUSHED}`, 'if [ -n "$teamrig_stdin" ]; then', 'exec <<TEAMRIG_STDIN', '$teamrig_stdin', 'TEAMRIG_STDIN', 'else', 'exec </dev/null', 'fi'];
+}
+
 function recordOf(kit: CliHarness): JsonRecord {
   const parsed: unknown = JSON.parse(kit.files.get(RECORD) ?? '{}');
   assert.ok(typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed));
@@ -79,7 +86,7 @@ describe('teamrig install: the git hooks step', () => {
     for (const [hook, lines] of SCRIPTS) {
       const file = join(HOOKS, hook);
       assert.ok(stdout.includes(`  INSTALLED api: teamrig's hook lines are in ${file}, a new file`), stdout.join('\n'));
-      assert.equal(kit.files.get(file), ['#!/bin/sh', ...blockOf(lines), ''].join('\n'));
+      assert.equal(kit.files.get(file), ['#!/bin/sh', ...blockOf(bodyOf(hook, lines)), ''].join('\n'));
       assert.equal(git.modes.get(file), 0o755);
     }
     const hooks = recordOf(kit)['hooks'];
@@ -89,7 +96,7 @@ describe('teamrig install: the git hooks step', () => {
     assert.deepEqual(again, { code: EXIT.ok, stdout: ['STEP git hooks', `  UNCHANGED api: its hook scripts in ${HOOKS} call teamrig's hook lines already`] });
   });
 
-  it("puts the block before a script's exit, keeps its own lines and mode, and adds only the lines it lacks", async () => {
+  it("puts the block right after the #! line, keeps the script's own lines and mode, and adds only the lines it lacks", async () => {
     const kit = new CliHarness(WITH_API);
     const git = apiGit();
     const file = join(HOOKS, 'commit-msg');
@@ -100,7 +107,7 @@ describe('teamrig install: the git hooks step', () => {
     const at = stdout.indexOf(`  INSTALLED api: teamrig's hook lines are in ${file}`);
     assert.notEqual(at, -1, stdout.join('\n'));
     assert.deepEqual(stdout.slice(at, at + 2), [`  INSTALLED api: teamrig's hook lines are in ${file}`, `    + ${STAMP}`]);
-    assert.equal(kit.files.get(file), ['#!/bin/sh', MESSAGE, ...blockOf([STAMP]), 'exit 0', ''].join('\n'));
+    assert.equal(kit.files.get(file), ['#!/bin/sh', ...blockOf([STAMP]), MESSAGE, 'exit 0', ''].join('\n'));
     assert.equal(git.modes.get(file), 0o700);
   });
 
@@ -148,6 +155,19 @@ describe('teamrig install: the git hooks step', () => {
     const modeless = await step(new CliHarness(WITH_API), git, true);
     assert.equal(modeless.code, EXIT.failed);
     assert.match(modeless.stdout[1] ?? '', /^ {2}FAILED api: .*pre-commit holds teamrig's hook lines, but its mode could not be set back to 755, and git runs no hook script it may not execute$/u);
+  });
+
+  it('leaves a hook script that is a symbolic link to the person, naming what to add, and writes it not (T7055)', async () => {
+    const kit = new CliHarness(WITH_API);
+    const linked = join(HOOKS, 'pre-commit');
+    await kit.files.write(linked, '#!/bin/sh\nnpm test\n');
+    const git = apiGit();
+    git.links.add(linked);
+    const { code, stdout } = await step(kit, git, true);
+    assert.equal(code, EXIT.ok);
+    assert.ok(stdout.includes(`  PENDING api: ${linked} is a symbolic link, which install leaves as it is: add \`${STAGED}\` to pre-commit to the script it points to`), stdout.join('\n'));
+    assert.equal(kit.files.get(linked), '#!/bin/sh\nnpm test\n');
+    assert.ok(!git.set.some((call) => call.path === linked));
   });
 
   it('fails on an install record it cannot read, writing no script', async () => {
