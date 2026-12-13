@@ -6480,13 +6480,15 @@ DONE kit self-install of 0.509.0: installed
 Removes teamrig's own install from the kit home. First it takes teamrig's handlers out of each hooks file of yours
 whose host runs the kit launcher (`teamrig setup hooks` wrote them), only those whose line runs this kit home's
 launcher, keeping your own handlers, another kit home's (such as a scratch one) and the old file in the kit's backups
-folder; then it removes the launcher (`<kit home>/bin/teamrig.mjs`, which the `teamrig` command on PATH runs too), the
+folder; then the secret deny lines `teamrig install` added, only the ones its install record
+(`<kit home>/install-record.json`) names, so a line of yours stays even when it reads the same, the old file kept in
+the backups folder too, and the record once it names nothing; then it removes the launcher (`<kit home>/bin/teamrig.mjs`, which the `teamrig` command on PATH runs too), the
 `teamrig` and `teamrig.cmd` shims beside it, the `bin` folder once that leaves it empty, `current`, `current.json` and
 every kept version. Last it takes the `bin` folder back off your PATH (on Windows the user's `Path` in the registry,
 elsewhere the block a session start wrote in your shell start files), only that entry; terminals open already keep
 their PATH. Your teams, the backups and the install clone stay. Without `--yes` it counts what would go, names the PATH
 step, and removes nothing. A PATH it cannot change is named in a NOTE and exits 1, the rest removed; run it again. A
-hooks file it cannot edit refuses the run before anything is
+hooks file it cannot edit, or a rules file its AI CLI could not read, refuses the run before anything is
 removed. It changes a host's hooks, so only the person runs it: `--yes` is refused where an agent runs it. A host's
 teamrig plugin copies teamrig back in at its next session start, so remove the plugin first. The install is read-only
 to your account (see `teamrig kit versions`), so deleting the kit home by hand is refused until this has run.
@@ -6821,14 +6823,14 @@ read is named with why): a hook's allow or the AI CLI's automatic approval can a
 `~/.git-credentials`, gh's `hosts.yml` where gh keeps it on your platform, under
 `~/AppData/Roaming/GitHub CLI` on Windows, Claude Code's own login `~/.claude/.credentials.json`, `*.pem`, `*.key`)
 or prints the environment or a Kubernetes secret, and a deny
-line beats both. teamrig never writes permissions: the finding ends with what to add to your own file, in the AI CLI's
-own form. A file the AI CLI could not read is flagged even while every line is held elsewhere, since the AI CLI skips
+line beats both. `teamrig install --yes` adds the missing ones where it can edit the AI CLI's file, and the finding
+says so, then what to add to your own file by hand, in the AI CLI's own form. A file the AI CLI could not read is flagged even while every line is held elsewhere, since the AI CLI skips
 its rules; on an AI CLI that drops every file's rules once one cannot be read (Codex CLI), every line counts as
 missing. A rule ending in `:*` is the legacy prefix form, so `PowerShell(Get-ChildItem env:*)` misses
 `Get-ChildItem env:X`; the list uses `env*`. `check` shows it too, as a warning no session owns.
 
 ```text
-WARN deny-missing 2 of 20 secret deny line(s) are in no file a session reads deny rules from (read: /home/you/.claude/settings.json), so a hook's allow or the AI CLI's automatic approval can approve reading a credential file or printing the environment; a deny line beats both, and teamrig never writes permissions: paste these into the permissions.deny list of /home/you/.claude/settings.json yourself: ["Bash(env)","Read(//**/*.key)"]
+WARN deny-missing 2 of 20 secret deny line(s) are in no file a session reads deny rules from (read: /home/you/.claude/settings.json), so a hook's allow or the AI CLI's automatic approval can approve reading a credential file or printing the environment; a deny line beats both: `teamrig install --yes` adds the missing ones, or paste these into the permissions.deny list of /home/you/.claude/settings.json yourself: ["Bash(env)","Read(//**/*.key)"]
 ```
 
 `project-missing` is a `team.project` or `launch.<id>.project` that is missing or a file on this machine: a tab
@@ -7681,7 +7683,7 @@ WROTE /home/me/<host home>/skills/teamrig: inserted 15, unchanged 0, changed 0, 
 
 ### teamrig install
 
-Sets teamrig up on this machine in one run, in nine steps, each under its own `STEP` line: the prerequisites
+Sets teamrig up on this machine in one run, in ten steps, each under its own `STEP` line: the prerequisites
 (Node.js, git, each AI CLI's version), each problem a `FAILED` line naming its fix while the other steps still run;
 the kit, as `teamrig kit install` does (the release `--tag` and `--commit` name copied into the kit home, its launcher
 written and `teamrig` put on your PATH), or `UNCHANGED` when the kit home already runs this version; then every AI CLI
@@ -7692,11 +7694,17 @@ pane's old name, `teamrig-pane`, has that install uninstalled; one installed for
 for you to uninstall there. Every other AI CLI found shares one line for the standalone UI `teamrig ui` starts: the
 release this teamrig pins, fetched into the kit home and held to its sha256, never started by the install.
 
-Then four steps that make the sessions easy to run. `STEP status line`: each AI CLI that draws a status line gets
+Then five steps that make the sessions easy to run, and safe. `STEP status line`: each AI CLI that draws a status line gets
 teamrig's in front of the one you had, as `teamrig statusline install` does, all of them running one launcher in the
 kit home (a status line it cannot replace is left to you in a `NOTE`). `STEP auto mode`: each AI CLI that keeps
 permission rules gets teamrig's allow rules synced, as `teamrig automode install` does; run from a team's project it
-also writes the team's own lines, else a `NOTE` says to run `teamrig automode install --yes` there. `STEP tab title`:
+also writes the team's own lines, else a `NOTE` says to run `teamrig automode install --yes` there. `STEP deny lines`: each AI CLI that keeps
+permission rules gets the secret deny lines `teamrig doctor` checks for (`deny-missing`) that no file it loads holds,
+added to your own file after your own rules, which stay as they are (Claude Code's `permissions.deny` in your user
+settings, Codex CLI's `deny.rules` in its rules folder); a deny line beats any hook's allow and auto mode. Each line
+added is first named in the kit home's `install-record.json`, so `teamrig kit uninstall` takes out only those; an AI
+CLI whose file teamrig cannot edit gets a `PENDING` line naming what to add, and one whose rules file it cannot read
+fails the step, as its AI CLI would drop every rule. `STEP tab title`:
 each AI CLI that writes a tab title of its own gets the switch that leaves the title to teamrig's hooks turned on in
 its user settings (an `env` switch such as `CLAUDE_CODE_DISABLE_TERMINAL_TITLE`, named by its adapter), so a tab shows its session's task and
 state; it turns off that AI CLI's own title in every tab, teamrig's or not. `STEP restore`: on Windows, the logon
@@ -7761,6 +7769,8 @@ STEP status line
   PREVIEW nothing written (add --yes to write) <name>: teamrig becomes the status line
     CHANGE /home/me/<host home>/settings.json statusLine.command: (none) -> <the command that runs the launcher>
 STEP auto mode
+  n/a <name>: no permission rule is kept
+STEP deny lines
   n/a <name>: no permission rule is kept
 STEP tab title
   n/a <name>: it writes no tab title of its own, so teamrig's always shows
