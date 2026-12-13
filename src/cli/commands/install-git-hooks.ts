@@ -119,6 +119,11 @@ async function repoOutcome(runtime: CliRuntime, repo: Repo, hookLines: readonly 
 /** The block for one script: none when it calls every line, else previewed, or written with its mode kept. */
 async function scriptLines(runtime: CliRuntime, name: string, file: string, hookLines: readonly HookLine[], write: boolean): Promise<HostOutcome> {
   const text = await runtime.files.read(file);
+  if (text !== undefined && (await runtime.gitHooks.isLink(file))) {
+    // A write puts a new file in the link's place: the link, and what its target holds later, would be lost (T7055 G3).
+    const missing = hookLines.filter((hookLine) => !callsHookLine(text, hookLine));
+    return missing.length === 0 ? { lines: [], failed: false } : { lines: [`PENDING ${name}: ${file} is a symbolic link, which install leaves as it is: add ${addsOf(missing)} to the script it points to`], failed: false };
+  }
   const added = withBlock(text, hookLines);
   if (added.kind === 'unchanged') {
     return { lines: [], failed: false };

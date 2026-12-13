@@ -5,8 +5,9 @@ import { callsHookLine, type HookLine } from './hook-lines.ts';
 /**
  * The marked block `teamrig install` puts into one git hook script (T7021, security conditions T6953 C3 and C4): the
  * hook lines the script does not call yet, between two marker lines, so a rerun finds and keeps it and `kit uninstall`
- * takes out the block alone, leaving the script's own lines as they were. The block goes before the script's first
- * top-level `exit` or `exec` (each ends the shell, so a line after it would never run), else at the end. Only a sh
+ * takes out the block alone, leaving the script's own lines as they were. The block goes right after the `#!` line
+ * (T7055): before any line of the script's own, so no `exit`, `exec`, branch, here-document, `shift` or `set --` of
+ * theirs can skip it or change the `"$1"` git gave, and a line reading git's stdin reads it first and gives it back. Only a sh
  * script takes it: a file with another shebang, none, or binary content is refused, since its lines would not run as
  * sh. A missing script becomes a new `#!/bin/sh` one.
  */
@@ -19,8 +20,9 @@ const NEW_SCRIPT_SHEBANG = '#!/bin/sh';
 /** A shebang sh runs: sh, or bash and dash, which run sh lines alike; directly or through env. */
 const SH_SHEBANG = /^#!\s*(?:\/usr\/bin\/env\s+)?(?:\/\S*\/)?(?:sh|bash|dash)(?:\s|$)/;
 
-/** A top-level line that ends the shell, so a line after it never runs. */
-const ENDS_SHELL = /^(?:exit|exec)\b/;
+/** The shell variable a stdin-reading line's block holds git's stdin in, and the here-document end that gives it back. */
+const STDIN_VARIABLE = `${KIT_NAME}_stdin`;
+const STDIN_END = `${KIT_NAME.toUpperCase()}_STDIN`;
 
 /** What adding the block does to a script. */
 export type BlockAdd =
@@ -76,8 +78,30 @@ function joinScript(lines: readonly string[], eol: string, endsWithEol: boolean)
 }
 
 /** The block's lines for the hook lines given, markers included. */
+/**
+ * The lines that run one hook line. One that reads git's stdin reads it into a variable, gets it piped, then the
+ * script's stdin is set back to the same text (none: empty), so the script's own `read` lines after the block see it.
+ */
+function runLines(hookLine: HookLine): string[] {
+  if (hookLine.readsStdin !== true) {
+    return [hookLine.line];
+  }
+  return [
+    `${STDIN_VARIABLE}=$(cat)`,
+    `printf '%s\\n' "\$${STDIN_VARIABLE}" | ${hookLine.line}`,
+    `if [ -n "\$${STDIN_VARIABLE}" ]; then`,
+    `exec <<${STDIN_END}`,
+    `\$${STDIN_VARIABLE}`,
+    STDIN_END,
+    'else',
+    'exec </dev/null',
+    'fi',
+  ];
+}
+
+/** The block's lines for the hook lines given, markers included. */
 function blockLines(hookLines: readonly HookLine[]): string[] {
-  return [BLOCK_START, BLOCK_NOTE, ...hookLines.map((hookLine) => hookLine.line), BLOCK_END];
+  return [BLOCK_START, BLOCK_NOTE, ...hookLines.flatMap(runLines), BLOCK_END];
 }
 
 /** The digest of a block's lines, the same whatever line end the script uses. */
@@ -141,12 +165,10 @@ export function withBlock(script: string | undefined, hookLines: readonly HookLi
     const replaced = [...lines.slice(0, found.start), ...block, ...lines.slice(found.end + 1)];
     return { kind: 'changed', text: joinScript(replaced, eol, endsWithEol), lines: neededLines, digest, created: false, newlineAdded: false };
   }
-  const at = lines.findIndex((line, index) => index > 0 && ENDS_SHELL.test(line));
-  if (at !== -1) {
-    const inserted = [...lines.slice(0, at), ...block, ...lines.slice(at)];
-    return { kind: 'changed', text: joinScript(inserted, eol, endsWithEol), lines: neededLines, digest, created: false, newlineAdded: false };
-  }
-  return { kind: 'changed', text: joinScript([...lines, ...block], eol, true), lines: neededLines, digest, created: false, newlineAdded: !endsWithEol };
+  // A script of only its #! line gets the block at its end, which needs a line end after it.
+  const shebangOnly = lines.length === 1;
+  const inserted = [...lines.slice(0, 1), ...block, ...lines.slice(1)];
+  return { kind: 'changed', text: joinScript(inserted, eol, endsWithEol || shebangOnly), lines: neededLines, digest, created: false, newlineAdded: shebangOnly && !endsWithEol };
 }
 
 /**

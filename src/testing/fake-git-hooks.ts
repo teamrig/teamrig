@@ -11,6 +11,8 @@ export const NO_REPOSITORY: HooksPlace = { kind: 'unreadable', reason: 'git rev-
 export class FakeGitHooks implements GitHooks {
   readonly places = new Map<string, HooksPlace>();
   readonly modes = new Map<string, number>();
+  /** The paths that are symbolic links. */
+  readonly links = new Set<string>();
   readonly set: { path: string; mode: number }[] = [];
   modeFails = false;
 
@@ -29,5 +31,9 @@ export class FakeGitHooks implements GitHooks {
     }
     this.modes.set(path, mode);
     return Promise.resolve(true);
+  }
+
+  isLink(path: string): Promise<boolean> {
+    return Promise.resolve(this.links.has(path));
   }
 }
