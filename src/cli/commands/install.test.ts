@@ -21,11 +21,21 @@ import { MemoryPathProbe } from '../../testing/memory-files.ts';
 import { shippedPermissions } from '../../testing/shipped-permissions.ts';
 import { ALLOW_COMMANDS, allowRulesOf } from '../../permissions/allow-sync.ts';
 import { formatConfig } from '../../config/load.ts';
-import { isRecord } from '../../core/guards.ts';
+import { isRecord, type JsonRecord } from '../../core/guards.ts';
 import type { RestorePorts } from '../../restore/ports.ts';
 import { FakeLogonEntry, quietRestore } from '../../testing/fake-restore.ts';
 import type { TitleSwitch } from '../../ports/host/index.ts';
 import { EXIT } from '../runtime.ts';
+import type { CredentialStore } from '../../core/credentials.ts';
+import type { KeyPorts } from '../../core/terminal.ts';
+import { GITHUB_KEY_CHECK_URL } from '../../issues/github-key-check.ts';
+import { tokenName } from '../../issues/token-names.ts';
+import { KIT_AUTO_UPDATE_FORMAT, kitAutoUpdateChosen, kitAutoUpdatePath, readKitAutoUpdate } from '../../kit/kit-auto-update.ts';
+import { NO_OWNER_PROOF, type OwnerProofAdapters } from '../../owner-proof/port.ts';
+import { FakeCredentials } from '../../testing/fake-credentials.ts';
+import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../../testing/fake-owner-proof.ts';
+import { FakeTerminal } from '../../testing/fake-terminal.ts';
+import { ownerProofAdapterOf } from './install-inputs.ts';
 
 const ADD = '/bin/claude plugin marketplace add teamrig/teamrig';
 const INSTALL = '/bin/claude plugin install teamrig@teamrig';
@@ -95,6 +105,10 @@ const INSTALLED_TITLE = [
 const SKIPPED_TITLE =['STEP tab title', '  SKIPPED the tab title: it runs on the kit, whose step failed'];
 const NA_RESTORE = ['STEP restore', '  n/a this machine: teamrig can set up the logon check on Windows only so far, not on linux; after a crash or reboot, run teamrig restore run'];
 const SKIPPED_RESTORE = ['STEP restore', '  SKIPPED the restore: it runs on the kit, whose step failed'];
+const NO_TEAM_INPUTS = "  NOTE no team here: a team's GitHub keys and owner key are asked by teamrig key add <owner> and teamrig owner enrol in its project";
+const PREVIEW_INPUTS = ['STEP inputs', '  ASK kit auto-update: whether a session start installs each new verified release itself, on (the stable channel) by default', NO_TEAM_INPUTS];
+const DEFAULT_INPUTS = ['STEP inputs', '  WROTE auto-update on, the stable channel (was off, never chosen)', NO_TEAM_INPUTS];
+const SKIPPED_INPUTS = ['STEP inputs', '  SKIPPED the inputs: it runs on the kit, whose step failed'];
 
 function routesSettingOf(): string {
   const { routes } = PERMISSIONS;
@@ -169,13 +183,18 @@ interface InstallRun {
   readonly http?: FakeHttp;
   /** The machine's restore ports; default none that can set a logon check. */
   readonly restore?: RestorePorts;
+  /** The operating system; default Linux. */
+  readonly platform?: NodeJS.Platform;
+  readonly credentials?: CredentialStore;
+  readonly keys?: KeyPorts;
+  readonly ownerProof?: OwnerProofAdapters;
 }
 
 function run(kit: CliHarness, argv: readonly string[], given: InstallRun = {}): ReturnType<CliHarness['run']> {
   const problems = given.problems ?? [];
   const options: RunOptions = {
     hooks: given.hooks ?? new FakeHooks(),
-    platform: 'linux',
+    platform: given.platform ?? 'linux',
     env: { PATH: '/bin', TEAMRIG_HOME: KIT_HOME, ...(given.agent === true ? { CLAUDECODE: '1' } : {}), ...(given.mark === undefined ? {} : { [given.mark]: '1' }) },
     probe: new MemoryPathProbe(kit.files),
     shippedHosts: given.shippedHosts ?? SHIPPED,
@@ -184,6 +203,9 @@ function run(kit: CliHarness, argv: readonly string[], given: InstallRun = {}): 
     ...(given.releasedUi === undefined ? {} : { releasedUi: given.releasedUi }),
     ...(given.http === undefined ? {} : { http: given.http }),
     ...(given.restore === undefined ? {} : { restore: given.restore }),
+    ...(given.credentials === undefined ? {} : { credentials: given.credentials }),
+    ...(given.keys === undefined ? {} : { keys: given.keys }),
+    ...(given.ownerProof === undefined ? {} : { ownerProof: given.ownerProof }),
     ...(given.stdin === undefined ? {} : { stdin: given.stdin }),
     ...(given.self === undefined ? {} : { self: { node: '/usr/bin/node', script: given.self, execArgv: [] } }),
   };
@@ -196,7 +218,7 @@ describe('teamrig install', () => {
     const hooks = new FakeHooks();
     const result = await run(kit, [], { hooks, interactive: false });
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
-    assert.deepEqual(result.stdout, [...READY, ...PREVIEW_HOST, ...PREVIEW_UI, ...PREVIEW_STATUS, ...PREVIEW_AUTO, ...PREVIEW_TITLE, ...NA_RESTORE, 'NOTE nothing written: run teamrig install --yes in your own terminal to install']);
+    assert.deepEqual(result.stdout, [...READY, ...PREVIEW_HOST, ...PREVIEW_UI, ...PREVIEW_STATUS, ...PREVIEW_AUTO, ...PREVIEW_TITLE, ...NA_RESTORE, ...PREVIEW_INPUTS, 'NOTE nothing written: run teamrig install --yes in your own terminal to install']);
     assert.deepEqual(hooks.ran, []);
   });
 
@@ -214,6 +236,7 @@ describe('teamrig install', () => {
       ...INSTALLED_AUTO,
       ...INSTALLED_TITLE,
       ...NA_RESTORE,
+      ...DEFAULT_INPUTS,
     ]);
     assert.deepEqual(hooks.commands, EVERY_COMMAND);
   });
@@ -233,6 +256,7 @@ describe('teamrig install', () => {
       ...SKIPPED_AUTO,
       ...SKIPPED_TITLE,
       ...SKIPPED_RESTORE,
+      ...SKIPPED_INPUTS,
     ]);
     assert.deepEqual(hooks.ran, []);
   });
@@ -268,7 +292,7 @@ describe('teamrig install', () => {
       const result = await run(kit, [...RELEASE, '--yes'], { hooks, self: source });
       assert.equal(result.code, EXIT.failed);
       assert.match(result.stdout[3] ?? '', /^ {2}FAILED teamrig install: .* holds no integrity list/u);
-      assert.deepEqual(result.stdout.slice(4), ['STEP hosts', '  SKIPPED every AI CLI: their hooks run the kit, whose step failed', ...SKIPPED_UI, ...SKIPPED_STATUS, ...SKIPPED_AUTO, ...SKIPPED_TITLE, ...SKIPPED_RESTORE]);
+      assert.deepEqual(result.stdout.slice(4), ['STEP hosts', '  SKIPPED every AI CLI: their hooks run the kit, whose step failed', ...SKIPPED_UI, ...SKIPPED_STATUS, ...SKIPPED_AUTO, ...SKIPPED_TITLE, ...SKIPPED_RESTORE, ...SKIPPED_INPUTS]);
       assert.deepEqual([hooks.ran, kit.files.get(kitCurrentPath(KIT_HOME))], [[], undefined]);
     });
   });
@@ -648,6 +672,200 @@ describe('teamrig install', () => {
       const result = await run(kit, ['--yes'], { restore: { ...quietRestore(), logon: entry } });
       assert.equal(result.code, EXIT.failed);
       assert.match(stepLines(result.stdout, 'restore')[1] ?? '', /^ {2}FAILED SET .*access is denied/u);
+    });
+  });
+
+  describe('the inputs step', () => {
+    const OFF_RECORD = `${JSON.stringify({ [VERSION_FIELD]: KIT_AUTO_UPDATE_FORMAT, on: false })}\n`;
+    const REPOS_TEAM: JsonRecord = { ...TEAM, github: { repos: ['acme/web', 'globex/api'] } };
+    const ACME = tokenName('acme');
+    const GLOBEX = tokenName('globex');
+
+    /** A machine in team app whose kit auto-update the person chose off before, so only the team's inputs are asked. */
+    async function teamMachine(config: JsonRecord = TEAM): Promise<CliHarness> {
+      const kit = await machine(true, true);
+      await kit.files.write(join(KIT_HOME, 'teams', 'app', 'config.json'), formatConfig(config));
+      await kit.files.write(kitAutoUpdatePath(KIT_HOME), OFF_RECORD);
+      return kit;
+    }
+
+    /** The polkit adapter Linux enrols with, the fake over `world`; any other id proves nothing. */
+    function polkit(world: OwnerProofWorld): OwnerProofAdapters {
+      const adapter = fakeOwnerProof(world, 'polkit');
+      return (id) => (id === 'polkit' ? adapter : NO_OWNER_PROOF);
+    }
+
+    /** A person at a terminal typing `key` into the store's save command, which saves it under the name it was given. */
+    function typing(store: FakeCredentials, key: string): FakeTerminal {
+      return new FakeTerminal(true).answers((request) => {
+        const [name] = request.args;
+        if (name !== undefined) {
+          store.saves(name, key);
+        }
+        return { kind: 'exited', code: 0 };
+      });
+    }
+
+    /** The inputs step of the run that wrote, after any preview of it. */
+    function writtenInputs(stdout: readonly string[]): readonly string[] {
+      return stepLines(stdout.slice(stdout.lastIndexOf('STEP inputs')), 'inputs');
+    }
+
+    async function inputLines(kit: CliHarness, argv: readonly string[], given: InstallRun = {}): Promise<{ readonly code: number; readonly lines: readonly string[] }> {
+      const result = await run(kit, argv, given);
+      return { code: result.code, lines: writtenInputs(result.stdout) };
+    }
+
+    describe('kit auto-update', () => {
+      it('with --yes turns it on, the stable channel, and a rerun leaves it as chosen', async () => {
+        const kit = await machine();
+        await run(kit, ['--yes']);
+        assert.deepEqual(await readKitAutoUpdate(kit.files, KIT_HOME), { kind: 'on', channel: 'stable' });
+        const again = await inputLines(kit, ['--yes']);
+        assert.deepEqual(again.lines, ['STEP inputs', '  UNCHANGED kit auto-update is on, the stable channel, as chosen before', NO_TEAM_INPUTS]);
+      });
+
+      it("keeps a person's own off and never asks it again", async () => {
+        const kit = await machine();
+        await kit.files.write(kitAutoUpdatePath(KIT_HOME), OFF_RECORD);
+        const asked = await run(kit, [], { stdin: 'y\non\n' });
+        assert.equal(asked.code, EXIT.ok, asked.stdout.join('\n'));
+        assert.deepEqual(writtenInputs(asked.stdout), ['STEP inputs', '  UNCHANGED kit auto-update is off, as chosen before', NO_TEAM_INPUTS]);
+        assert.equal(kit.files.get(kitAutoUpdatePath(KIT_HOME)), OFF_RECORD);
+      });
+
+      it('asks the person after the yes: an empty line takes on, then the channel they name', async () => {
+        const kit = await machine();
+        const { code, lines } = await inputLines(kit, [], { stdin: 'y\n\npreview\n' });
+        assert.equal(code, EXIT.ok, lines.join('\n'));
+        assert.deepEqual(lines, [
+          'STEP inputs',
+          'Kit auto-update: install each new verified release at session start? (on/off) [on]',
+          'Which channel? (stable/preview) [stable]',
+          '  WROTE auto-update on, the preview channel (was off, never chosen)',
+          NO_TEAM_INPUTS,
+        ]);
+        assert.deepEqual(await readKitAutoUpdate(kit.files, KIT_HOME), { kind: 'on', channel: 'preview' });
+      });
+
+      it('writes an off the person types, so it is never asked again', async () => {
+        const kit = await machine();
+        const { lines } = await inputLines(kit, [], { stdin: 'y\noff\n' });
+        assert.equal(lines.at(-2), '  WROTE auto-update off (was off, never chosen)');
+        assert.equal(await kitAutoUpdateChosen(kit.files, KIT_HOME), true);
+      });
+
+      it('leaves it unchosen, with the command for later, when the input ends unanswered', async () => {
+        for (const stdin of ['y\n', 'y\non']) {
+          const kit = await machine();
+          const { code, lines } = await inputLines(kit, [], { stdin });
+          assert.equal(code, EXIT.ok);
+          assert.equal(lines.at(-2), '  PENDING kit auto-update, unanswered: teamrig kit auto-update on --yes, or off', JSON.stringify(stdin));
+          assert.equal(await kitAutoUpdateChosen(kit.files, KIT_HOME), false, JSON.stringify(stdin));
+        }
+      });
+
+      it("writes nothing in a preview, nor in an agent's run", async () => {
+        const kit = await machine();
+        await run(kit, [], { interactive: false });
+        await run(kit, [], { agent: true, stdin: 'y\n' });
+        assert.equal(await kitAutoUpdateChosen(kit.files, KIT_HOME), false);
+      });
+    });
+
+    describe("the team's GitHub keys", () => {
+      it('names a key for each owner of github.repos in a preview, and leaves each PENDING with --yes', async () => {
+        const kit = await teamMachine(REPOS_TEAM);
+        const preview = await inputLines(kit, [], { interactive: false, credentials: new FakeCredentials() });
+        assert.deepEqual(preview.lines.slice(2, 4), [
+          `  ASK a GitHub key for acme, saved as ${ACME} by the test store's own prompt`,
+          `  ASK a GitHub key for globex, saved as ${GLOBEX} by the test store's own prompt`,
+        ]);
+        const written = await inputLines(kit, ['--yes'], { credentials: new FakeCredentials() });
+        assert.deepEqual(written.lines.slice(2, 4), ['  PENDING GitHub key for acme: teamrig key add acme', '  PENDING GitHub key for globex: teamrig key add globex']);
+      });
+
+      it("saves the key a person says yes to by the store's own prompt, and leaves the other PENDING", async () => {
+        const kit = await teamMachine(REPOS_TEAM);
+        const store = new FakeCredentials();
+        const terminal = typing(store, 'typed-key');
+        const http = new FakeHttp().answers('GET', GITHUB_KEY_CHECK_URL, 200, JSON.stringify({ login: 'octo' }), {});
+        const result = await run(kit, [], { stdin: 'y\ny\nn\n', credentials: store, keys: { keeper: store, terminal }, http });
+        assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+        assert.deepEqual(terminal.ran, [FakeCredentials.saving(ACME)]);
+        const lines = writtenInputs(result.stdout);
+        assert.ok(lines.includes('Save a GitHub key for acme now? [y/N]'), lines.join('\n'));
+        assert.ok(lines.some((line) => /^ {2}.*saving a key for acme/u.test(line)), lines.join('\n'));
+        assert.ok(lines.includes('  PENDING GitHub key for globex: teamrig key add globex'), lines.join('\n'));
+        assert.doesNotMatch(result.stdout.join('\n'), /typed-key/u);
+        const again = await inputLines(kit, ['--yes'], { credentials: store });
+        assert.equal(again.lines[2], `  UNCHANGED GitHub key for acme is saved as ${ACME}`);
+      });
+
+      it('asks no key where no person can type at the store\'s prompt', async () => {
+        const kit = await teamMachine(REPOS_TEAM);
+        const { lines } = await inputLines(kit, [], { stdin: 'y\n', credentials: new FakeCredentials() });
+        assert.equal(lines[2], '  PENDING GitHub key for acme: teamrig key add acme');
+      });
+
+      it('says so where the team names no repository, and notes a github.repos it cannot read', async () => {
+        const none = await inputLines(await teamMachine(), ['--yes']);
+        assert.equal(none.lines[2], '  UNCHANGED GitHub keys: the team names no repository in github.repos');
+        const broken = await machine(true, true);
+        await broken.files.write(join(KIT_HOME, 'teams', 'app', 'config.json'), '{');
+        const unread = await inputLines(broken, ['--yes']);
+        assert.match(unread.lines[2] ?? '', /^ {2}NOTE GitHub keys: .*so the team's repositories are not known; teamrig key add <owner> saves one$/u);
+      });
+    });
+
+    describe('the owner key', () => {
+      it('names the enrol in a preview and leaves it PENDING with --yes, asking no gesture', async () => {
+        const world = ownerProofWorld();
+        const kit = await teamMachine();
+        const preview = await inputLines(kit, [], { interactive: false, ownerProof: polkit(world) });
+        assert.equal(preview.lines.at(-2), '  ASK the owner key, made by polkit after the owner\'s gesture and pinned in the team config');
+        const written = await inputLines(kit, ['--yes'], { ownerProof: polkit(world) });
+        assert.equal(written.lines.at(-1), '  PENDING owner key: teamrig owner enrol --adapter polkit --yes');
+        assert.deepEqual(world.prompts, []);
+      });
+
+      it('enrols on a yes with one gesture, and a rerun finds the key on record', async () => {
+        const world = ownerProofWorld();
+        const kit = await teamMachine();
+        const { code, lines } = await inputLines(kit, [], { stdin: 'y\ny\n', ownerProof: polkit(world) });
+        assert.equal(code, EXIT.ok, lines.join('\n'));
+        assert.ok(lines.includes('Enrol the owner key with polkit now? [y/N]'), lines.join('\n'));
+        assert.match(lines.at(-1) ?? '', /^ {2}ENROLLED teamrig-owner \(ed25519\) with polkit/u);
+        assert.deepEqual(world.prompts, ['enrol teamrig-owner']);
+        const again = await inputLines(kit, ['--yes'], { ownerProof: polkit(world) });
+        assert.equal(again.lines.at(-1), '  UNCHANGED owner key: the team has one on record');
+      });
+
+      it('leaves it PENDING on no yes, and fails the step on a declined gesture', async () => {
+        const world = ownerProofWorld({ gesture: 'decline' });
+        const kit = await teamMachine();
+        const no = await inputLines(kit, [], { stdin: 'y\n\n', ownerProof: polkit(world) });
+        assert.equal(no.lines.at(-1), '  PENDING owner key: teamrig owner enrol --adapter polkit --yes');
+        const declined = await inputLines(kit, [], { stdin: 'y\ny\n', ownerProof: polkit(world) });
+        assert.equal(declined.code, EXIT.failed);
+        assert.match(declined.lines.at(-1) ?? '', /^ {2}FAILED the owner declined polkit's prompt/u);
+      });
+
+      it('is n/a where the system cannot make a key or has no adapter, and noted where the config cannot take one', async () => {
+        const unready = await inputLines(await teamMachine(), ['--yes'], { ownerProof: polkit(ownerProofWorld({ ready: false })) });
+        assert.equal(unready.lines.at(-1), '  n/a owner key: the polkit owner proof adapter cannot make a key on this system');
+        const other = await inputLines(await teamMachine(), ['--yes'], { platform: 'aix' });
+        assert.equal(other.lines.at(-1), '  n/a owner key: no owner proof adapter is known on aix');
+        const old = await inputLines(await teamMachine({ ...TEAM, configVersion: 1 }), ['--yes'], { ownerProof: polkit(ownerProofWorld()) });
+        assert.match(old.lines.at(-1) ?? '', /^ {2}NOTE owner key: /u);
+      });
+    });
+
+    it('maps each system to its own owner proof adapter', () => {
+      assert.deepEqual(
+        (['win32', 'darwin', 'linux', 'aix'] as const).map(ownerProofAdapterOf),
+        ['windows-hello', 'touch-id', 'polkit', undefined],
+      );
     });
   });
 });
