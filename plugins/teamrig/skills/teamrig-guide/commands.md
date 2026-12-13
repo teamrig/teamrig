@@ -815,7 +815,8 @@ skill whose `Owner:` line is missing or names no session on the team, and FLEET-
 closes and reopens no one, and SECRET-HOOK: a repository in `delivery.repos` whose pre-commit, commit-msg or
 pre-push hook (in the folder `core.hooksPath` names, else `.git/hooks`; husky's scripts in `.husky`) does not call
 `teamrig secrets staged`, `teamrig secrets message` or `teamrig secrets pushed`, so a secret there can be committed or
-pushed, with the line to add to each (a new hook file starts `#!/bin/sh` and must be executable), or one git cannot
+pushed, with the line to add to each (a new hook file starts `#!/bin/sh` and must be executable; `teamrig install` in
+the team's project adds them as a marked block where the scripts sit in the git folder), or one git cannot
 read, STAMP-HOOK: while `commits.stamp` is on, a repository in `delivery.repos` whose commit-msg hook does
 not call `teamrig stamp commit`, with the line to add (`teamrig stamp commit "$1" || true`; a repository git cannot
 read is SECRET-HOOK's alone), and SECRET-GUARD-OFF: a secret check turned off, which is the owner's call: `secretGuard.secretReads` or
@@ -6185,7 +6186,10 @@ whose host runs the kit launcher (`teamrig setup hooks` wrote them), only those 
 launcher, keeping your own handlers, another kit home's (such as a scratch one) and the old file in the kit's backups
 folder; then the secret deny lines `teamrig install` added, only the ones its install record
 (`<kit home>/install-record.json`) names, so a line of yours stays even when it reads the same, the old file kept in
-the backups folder too, and the record once it names nothing; then it removes the launcher (`<kit home>/bin/teamrig.mjs`, which the `teamrig` command on PATH runs too), the
+the backups folder too; then the marked block `teamrig install` put into each git hook script, only the blocks the record
+names and only while each reads as written (a block you changed stays, named as `UNCHANGED`), keeping the script's
+mode, and the script itself where install created it and nothing but its `#!/bin/sh` line is left; and the record
+once it names nothing; then it removes the launcher (`<kit home>/bin/teamrig.mjs`, which the `teamrig` command on PATH runs too), the
 `teamrig` and `teamrig.cmd` shims beside it, the `bin` folder once that leaves it empty, `current`, `current.json` and
 every kept version. Last it takes the `bin` folder back off your PATH (on Windows the user's `Path` in the registry,
 elsewhere the block a session start wrote in your shell start files), only that entry; terminals open already keep
@@ -7362,7 +7366,7 @@ WROTE /home/me/<host home>/skills/teamrig: inserted 15, unchanged 0, changed 0, 
 
 ### teamrig install
 
-Sets teamrig up on this machine in one run, in ten steps, each under its own `STEP` line: the prerequisites
+Sets teamrig up on this machine in one run, in eleven steps, each under its own `STEP` line: the prerequisites
 (Node.js, git, each AI CLI's version), each problem a `FAILED` line naming its fix while the other steps still run;
 the kit, as `teamrig kit install` does (the release `--tag` and `--commit` name copied into the kit home, its launcher
 written and `teamrig` put on your PATH), or `UNCHANGED` when the kit home already runs this version; then every AI CLI
@@ -7373,7 +7377,7 @@ pane's old name, `teamrig-pane`, has that install uninstalled; one installed for
 for you to uninstall there. Every other AI CLI found shares one line for the standalone UI `teamrig ui` starts: the
 release this teamrig pins, fetched into the kit home and held to its sha256, never started by the install.
 
-Then five steps that make the sessions easy to run, and safe. `STEP status line`: each AI CLI that draws a status line gets
+Then six steps that make the sessions easy to run, and safe. `STEP status line`: each AI CLI that draws a status line gets
 teamrig's in front of the one you had, as `teamrig statusline install` does, all of them running one launcher in the
 kit home (a status line it cannot replace is left to you in a `NOTE`). `STEP auto mode`: each AI CLI that keeps
 permission rules gets teamrig's allow rules synced, as `teamrig automode install` does; run from a team's project it
@@ -7383,7 +7387,14 @@ added to your own file after your own rules, which stay as they are (the AI CLI'
 the step names); a deny line beats any hook's allow and auto mode. Each line
 added is first named in the kit home's `install-record.json`, so `teamrig kit uninstall` takes out only those; an AI
 CLI whose file teamrig cannot edit gets a `PENDING` line naming what to add, and one whose rules file it cannot read
-fails the step, as its AI CLI would drop every rule. `STEP tab title`:
+fails the step, as its AI CLI would drop every rule. `STEP git hooks`: run from a team's project, each repository in
+`delivery.repos` gets the hook lines `teamrig doctor` checks for (SECRET-HOOK, and STAMP-HOOK while `commits.stamp` is
+on) that its pre-commit, commit-msg and pre-push scripts lack, as one marked block put before the script's first
+`exit` or `exec`, in the hooks folder of the repository's common git folder only (a new script starts `#!/bin/sh` and
+is made executable; an old one keeps its mode). Each block is first named in the install record, so `teamrig kit
+uninstall` takes out only it. A repository whose `core.hooksPath` names another folder (husky's included), or a
+script that is not sh, gets a `PENDING` line naming what to add, and nothing written; a repository git cannot read
+fails the step. Outside a team, or a team naming no repository, a `NOTE` says so. `STEP tab title`:
 each AI CLI that writes a tab title of its own gets the switch that leaves the title to teamrig's hooks turned on in
 its user settings (an `env` switch such as `CLAUDE_CODE_DISABLE_TERMINAL_TITLE`, named by its adapter), so a tab shows its session's task and
 state; it turns off that AI CLI's own title in every tab, teamrig's or not. `STEP restore`: on Windows, the logon
@@ -7444,6 +7455,8 @@ STEP auto mode
   n/a <name>: no permission rule is kept
 STEP deny lines
   n/a <name>: no permission rule is kept
+STEP git hooks
+  NOTE no team here: a team's repositories get teamrig's hook lines from teamrig install in its project
 STEP tab title
   n/a <name>: it writes no tab title of its own, so teamrig's always shows
 STEP restore
