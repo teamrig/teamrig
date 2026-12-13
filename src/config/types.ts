@@ -828,6 +828,12 @@ export interface StepsConfig {
   readonly backupDays: number;
 }
 
+/** The security reviewer's recurring check of the team's tech stack for known holes (`teamrig stack-check`). */
+export interface StackCheckConfig {
+  /** Days between two runs before `teamrig check` flags the next one due; 0 never flags it. */
+  readonly everyDays: number;
+}
+
 /** The kinds of issue a task's issue is typed as (T3406): a design issue, a goal (a task planned after its parts), a bug, else a task. */
 export const ISSUE_KINDS = ['task', 'bug', 'goal', 'design'] as const;
 export type IssueKind = (typeof ISSUE_KINDS)[number];
@@ -2190,6 +2196,7 @@ export interface KitConfig {
   readonly wake: WakeConfig;
   readonly tests: TestsConfig;
   readonly steps: StepsConfig;
+  readonly stackCheck: StackCheckConfig;
   readonly github: GithubConfig;
   readonly sync: SyncConfig;
   /** Each service role by name: the teamrig commands it holds and the sessions that hold it (T2984). */
