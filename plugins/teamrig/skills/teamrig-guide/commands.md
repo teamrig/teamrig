@@ -5927,8 +5927,8 @@ pin (`teamrig kit use`) or a newer kept version holds it, and writes the kit lau
 session start does: the `teamrig` and `teamrig.cmd` launchers in that `bin` folder, and the folder added to your PATH
 (on Windows the user `Path` value, elsewhere a block in `~/.profile` and the shells' start files), every entry kept;
 only terminals opened after it find `teamrig`. A session start of the teamrig plugin does the same on
-its own; this is that install for a host with no teamrig plugin, and the install script (`install-teamrig.ts`) runs it
-before `teamrig setup hosts` or `teamrig setup hooks`, so you rarely type it. Without `--yes` it shows the copy and the PATH steps and writes
+its own; this is that install for a host with no teamrig plugin, and `teamrig install` (or the install script
+`install-teamrig.ts` that `npx teamrig install` runs) does it as its kit step, so you rarely type it. Without `--yes` it shows the copy and the PATH steps and writes
 nothing. It moves the
 code every host's guards run, so only the person writes it: `--yes` is refused where an agent runs it. Like `kit use`,
 it waits up to 30 s while a session start copies a release and is `REFUSED` past that.
@@ -7178,11 +7178,12 @@ trusts a handler for you: where the host runs a new or changed hook only once yo
 after every write; a teamrig update writes nothing, so the trust holds. Its `--yes` changes a permission, the owner's
 to make, so it is refused where an agent runs it; the preview stays open.
 
-On a host with no teamrig plugin, the person installs teamrig with the one file `install-teamrig.ts` from the release
-branch (`node install-teamrig.ts --host <name> --yes`, README "An AI CLI with no teamrig plugin"): it clones the
-release into `~/.teamrig/install/teamrig`, runs its `teamrig kit install` (the kit home a host's lines run from) and then
-this command from there for each `--host`; with no `--host` it runs `teamrig setup hosts` instead, for every AI CLI
-found on PATH. With `--channel preview` it first moves the kit on through `teamrig kit update --channel preview`. A host whose lines run the kit launcher previews them before the kit home
+On a host with no teamrig plugin, the person installs teamrig with `npx teamrig install`, or the one file
+`install-teamrig.ts` from the release branch (`node install-teamrig.ts --host <name> --yes`, README "An AI CLI with no
+teamrig plugin"): with `--yes` it clones the release into `~/.teamrig/install/teamrig` (a preview clones nothing), runs
+its `teamrig kit install` (the kit home a host's lines run from) and then the kit launcher's `teamrig install`, which
+runs this command and `teamrig setup skills` for each `--host`, or for every AI CLI found on PATH with none. With
+`--channel preview` it first moves the kit on through `teamrig kit update --channel preview`. A host whose lines run the kit launcher previews them before the kit home
 holds teamrig, with a `NOTE` naming why `--yes` would be refused; `--yes` is refused until it does.
 
 Flags:
@@ -7237,6 +7238,51 @@ Output:
 ```text
 WROTE /home/me/<host home>/skills/teamrig: inserted 15, unchanged 0, changed 0, removed 0
   NOTE The host reads its skills when a session starts: start a new session to load the new ones
+```
+
+### teamrig install
+
+Sets teamrig up on this machine in one run, in three steps, each under its own `STEP` line: the prerequisites
+(Node.js, git, each AI CLI's version), each problem a `FAILED` line naming its fix while the other steps still run;
+the kit, as `teamrig kit install` does (the release `--tag` and `--commit` name copied into the kit home, its launcher
+written and `teamrig` put on your PATH), or `UNCHANGED` when the kit home already runs this version; then every AI CLI
+teamrig ships an adapter for, as `teamrig setup hosts` does, or only the one `--host` names. A kit step that fails
+skips the AI CLIs, whose hooks run the kit. Any failure exits 1; a run with nothing left to do prints only `UNCHANGED`
+lines. Without `--yes` it shows each step and writes nothing; in your own terminal it then asks one yes
+(`Install teamrig <version> as shown?`) and goes on with it, so you type one command and answer once. It installs the
+code every host's guards run and writes their hooks, so only the person writes it: `--yes` is refused where an agent
+runs it, and an agent's run ends at the preview with a `NOTE` naming the command to type.
+
+You rarely type it with `--tag`: `npx teamrig install` runs the install script (`install-teamrig.ts`) from the npm
+package, which clones the release into `~/.teamrig/install/teamrig` only after your yes (a preview clones nothing),
+runs that clone's `teamrig kit install`, then the kit launcher's `teamrig install` with the same `--host` and `--yes`.
+
+Flags:
+
+- `--tag <tag>`: the release tag of the running teamrig, `v<its version>`, as `kit install` takes it; given with
+  `--commit`, the kit step installs that release, and without both it only checks the kit home runs this version.
+- `--commit <sha>`: the release commit it was cloned at, 40 hex characters; given with `--tag`.
+- `--host <id>`: set up only this AI CLI; a name teamrig ships no adapter for is refused.
+- `--yes`: install and write without asking; without it, show the steps, then ask in your own terminal.
+
+Example:
+
+```sh
+teamrig install --host <name>
+```
+
+Output:
+
+```text
+STEP prerequisites
+  UNCHANGED every prerequisite is met
+STEP kit
+  UNCHANGED teamrig 0.510.0 is current in /home/me/.teamrig
+STEP hosts
+  SETUP <name>: teamrig's hooks and skills in your own files
+    PREVIEW nothing written (add --yes to write) /home/me/<host home>/hooks.json: inserted 42, unchanged 0, changed 0, removed 0
+    PREVIEW nothing written (add --yes to write) /home/me/<host home>/skills/teamrig: inserted 15, unchanged 0, changed 0, removed 0
+Install teamrig 0.510.0 as shown? [y/N]
 ```
 
 ### teamrig setup hosts
