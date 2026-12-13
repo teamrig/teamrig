@@ -195,7 +195,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       restore log
   kit uninstall [--yes]        takes teamrig's handlers out of each hooks file of yours whose host runs the
       kit launcher, only those running this kit home's (your own and another kit home's stay, the old file is
-      backed up), then removes the launcher, its shims, the current records and every kept version, and last
+      backed up) and the secret deny lines the install record says install added, only those, then removes
+      the launcher, its shims, the current records and every kept version, and last
       takes the bin folder off your PATH; teams, backups and the install clone stay; without --yes it counts
       what would go and removes nothing; a hooks file it cannot edit refuses the run first; only the person
       runs it; a file a running process holds stays (exit 1)
@@ -958,8 +959,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       AI CLI as setup hosts does, or only the one --host names, then gives those AI CLIs the task UI: docked
       where one installs plugins (the old teamrig-pane name uninstalled), else the pinned standalone UI
       fetched into the kit home; then makes teamrig the status line and syncs its allow rules in each AI CLI
-      that draws or keeps them, as statusline install and automode install do, turns off the tab title of
-      its own where one writes it, and on Windows sets up the logon check and shortcut as restore install
+      that draws or keeps them, as statusline install and automode install do, adds the secret deny lines
+      each one that keeps permission rules lacks to your own file (named in the kit home's install record,
+      so kit uninstall takes out only those), turns off the tab title of its own where one writes it, and on Windows sets up the logon check and shortcut as restore install
       does; last it asks what a person chooses or holds: kit auto-update, a key per owner of the team's
       repositories and the owner key, each saved by the system's own prompt, one chosen before left
       as it is; without --yes it shows each step and writes nothing, then in your own terminal asks one yes
