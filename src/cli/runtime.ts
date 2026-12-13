@@ -45,6 +45,7 @@ import type { OverlayPorts } from '../overlay/overlay-ports.ts';
 import type { CommitLog } from '../push-guard/commit-size.ts';
 import type { ChangeGit } from '../changes/source.ts';
 import type { RepoState } from '../push-guard/push.ts';
+import type { GitHooks } from '../git-hooks/hooks-place.ts';
 import type { SecretsGit } from '../secret-guard/secrets-git.ts';
 import type { Checkout } from '../statusline/head-file.ts';
 import type { PointerGit } from '../setup/pointer-ignore.ts';
@@ -102,6 +103,8 @@ export interface CliRuntime {
   readonly commitLog: CommitLog;
   /** The staged change and the pushed commits `teamrig secrets` scans, read as the git hook that runs it sees them. */
   readonly secretsGit: SecretsGit;
+  /** Where each repository's git hook scripts live and their modes, for install's git hooks step (T7021). */
+  readonly gitHooks: GitHooks;
   readonly out: Output;
   /**
    * Whether this run's stdin and stdout are a terminal a person types in: false under an AI CLI's shell tool or a
