@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { CliHarness, TEAM } from '../testing/cli-harness.ts';
+import { FakeGitHooks } from '../testing/fake-git-hooks.ts';
 import { FakeSecretsGit } from '../testing/fake-secrets-git.ts';
 import { EXIT } from './runtime.ts';
 import { STAMP_HOOKS } from './stamp-hook-check.ts';
@@ -20,8 +21,8 @@ function gitWithHooks(dirs: Readonly<Record<string, string>>): FakeSecretsGit {
 }
 
 /** The lead's check rows from the stamp hook check. */
-async function stampRows(kit: CliHarness, secretsGit: FakeSecretsGit): Promise<string[]> {
-  const result = await kit.run(['check', '--all'], { env: { TEAMRIG_SESSION: 'lead' }, secretsGit });
+async function stampRows(kit: CliHarness, secretsGit: FakeSecretsGit, gitHooks = new FakeGitHooks()): Promise<string[]> {
+  const result = await kit.run(['check', '--all'], { env: { TEAMRIG_SESSION: 'lead' }, secretsGit, gitHooks });
   assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
   return result.stdout.filter((line) => line.includes('the stamp hook check'));
 }
@@ -35,6 +36,18 @@ describe('check STAMP-HOOK (T4869)', () => {
     await kit.files.write(join(webHooks, 'commit-msg'), '#!/bin/sh\nnode src/cli/main.ts stamp commit "$1" || true\n');
     assert.deepEqual(await stampRows(kit, gitWithHooks({ [API]: apiHooks, [WEB]: webHooks })), [
       `${SOURCE} api (${apiHooks}) runs no commit stamp in commit-msg, so its commits do not name the program, model and effort that made them: add ${ADD}`,
+    ]);
+  });
+
+  it('names teamrig install as the fix where the commit-msg script sits in the git folder (T7021)', async () => {
+    const kit = new CliHarness(REPOS);
+    const apiHooks = join(API, '.git', 'hooks');
+    const webHooks = join(WEB, '.git', 'hooks');
+    await kit.files.write(join(webHooks, 'commit-msg'), '#!/bin/sh\nteamrig stamp commit "$1" || true\n');
+    const places = new FakeGitHooks();
+    places.places.set(API, { kind: 'git', dir: apiHooks });
+    assert.deepEqual(await stampRows(kit, gitWithHooks({ [API]: apiHooks, [WEB]: webHooks }), places), [
+      `${SOURCE} api (${apiHooks}) runs no commit stamp in commit-msg, so its commits do not name the program, model and effort that made them: add ${ADD}; teamrig install in the team's project adds them to each sh script as one marked block`,
     ]);
   });
 

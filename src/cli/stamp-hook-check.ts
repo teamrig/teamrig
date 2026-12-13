@@ -2,6 +2,7 @@ import type { CommitsConfig, DeliveryConfig } from '../config/types.ts';
 import type { Files } from '../core/files.ts';
 import { KIT_NAME, type TeamPaths } from '../core/home.ts';
 import type { HookLine } from '../git-hooks/hook-lines.ts';
+import type { GitHooks } from '../git-hooks/hooks-place.ts';
 import type { SecretsGit } from '../secret-guard/secrets-git.ts';
 import { hookLineWarnings, type HookLineCheck } from './hook-line-check.ts';
 import type { UnownedWarning } from './unowned.ts';
@@ -26,6 +27,6 @@ const STAMP_HOOK_CHECK: HookLineCheck = {
  * STAMP-HOOK (T4869), for `check`: while `commits.stamp` is on, each repository the team merges into
  * (`delivery.repos`) whose commit-msg script does not call `teamrig stamp commit`; none while it is off.
  */
-export async function stampHookWarnings(files: Files, git: SecretsGit, paths: Pick<TeamPaths, 'home'>, config: { readonly delivery: Pick<DeliveryConfig, 'repos'>; readonly commits: Pick<CommitsConfig, 'stamp'> }): Promise<UnownedWarning[]> {
-  return config.commits.stamp ? hookLineWarnings(files, git, paths, config.delivery.repos, STAMP_HOOK_CHECK) : [];
+export async function stampHookWarnings(files: Files, git: SecretsGit, places: Pick<GitHooks, 'place'>, paths: Pick<TeamPaths, 'home'>, config: { readonly delivery: Pick<DeliveryConfig, 'repos'>; readonly commits: Pick<CommitsConfig, 'stamp'> }): Promise<UnownedWarning[]> {
+  return config.commits.stamp ? hookLineWarnings(files, git, places, paths, config.delivery.repos, STAMP_HOOK_CHECK) : [];
 }
