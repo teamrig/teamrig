@@ -140,6 +140,11 @@ function installSteps(marketplacesText: string, plugin: string, marketplace: str
   return marketplaceSource(marketplacesText, marketplace) === undefined ? [['plugin', 'marketplace', 'add', repository], install] : [install];
 }
 
+/** The plugin uninstalled from Claude Code's default user scope, the one `installSteps` installs it at. */
+function uninstallSteps(plugin: string, marketplace: string): readonly (readonly string[])[] {
+  return [['plugin', 'uninstall', `${plugin}@${marketplace}`]];
+}
+
 /** A cloned marketplace's `source` record: `github` names its `repo`, `git` its `url`; others are not a git clone. */
 interface CloneSource {
   readonly fields: Fields;
@@ -223,6 +228,7 @@ export const hostPlugin: HostPlugin = {
   isCacheBin,
   updateSteps,
   installSteps,
+  uninstallSteps,
   marketplaceRef,
   channelPlan,
 };
