@@ -5,6 +5,7 @@ import { beforeEach, describe, it } from 'node:test';
 import { loadShippedHosts, type HostSource } from '../../composition/host-ports.ts';
 import { isRecord, type JsonRecord } from '../../core/guards.ts';
 import { settingsWriteRefusal } from '../../core/settings-writers.ts';
+import { withBlock } from '../../git-hooks/hook-block.ts';
 import { kitAutoUpdatePath } from '../../kit/kit-auto-update.ts';
 import { kitInstallLockPath } from '../../kit/kit-self-install.ts';
 import { KIT_LOCK_BUSY, kitCurrentPath, kitCurrentRecordPath, kitVersionFolder, kitVersionsFolder } from '../../kit/kit-versions.ts';
@@ -12,12 +13,14 @@ import { isUnsupported, type HostDenyEdit } from '../../ports/host/index.ts';
 import { CMD_SHIM_SCRIPT, cliLauncherFolder, cliLauncherPath, cmdShimPath, SH_SHIM_SCRIPT, shShimPath } from '../../restore/cli-launcher.ts';
 import { hostDeps } from '../../testing/adapter-deps.ts';
 import { CliHarness, USER_HOME, type RunOptions } from '../../testing/cli-harness.ts';
+import { FakeGitHooks } from '../../testing/fake-git-hooks.ts';
 import { FakeUserPath, quietRestore } from '../../testing/fake-restore.ts';
 import { holdFileLock } from '../../testing/held-file-lock.ts';
 import { seedKitHome } from '../../testing/kit-home.ts';
 import { MemoryKitTree } from '../../testing/memory-kit-tree.ts';
-import { EMPTY_INSTALL_RECORD, installRecordPath, withDenyLines, writeInstallRecord } from '../install-record.ts';
+import { EMPTY_INSTALL_RECORD, installRecordPath, withDenyLines, withHookBlock, writeInstallRecord } from '../install-record.ts';
 import { EXIT } from '../runtime.ts';
+import { SECRET_HOOKS } from '../secret-hook-check.ts';
 
 const PLUGIN_HOOKS_TEXT = readFileSync(new URL('../../../plugins/teamrig/hooks/hooks.json', import.meta.url), 'utf8');
 /** The quiet world's CLI runs from /opt/teamrig/dist/cli/main.js, so its plugin root is /opt/teamrig. */
@@ -316,6 +319,121 @@ describe('teamrig kit uninstall', () => {
       assert.match(result.stdout[0] ?? '', new RegExp(`^REFUSED teamrig kit uninstall: ${escaped(file)}: .*; nothing removed$`, 'u'));
       assert.deepEqual([kit.files.get(CODEX_HOOKS), kit.files.get(file)], [hooks, 'prefix_rule(\n']);
       assert.deepEqual(installed(), before);
+    });
+  });
+
+  describe('the git hook blocks install added (T7021)', () => {
+    const HOOKS_DIR = resolve('/', 'repo', '.git', 'hooks');
+    const PRE_COMMIT = join(HOOKS_DIR, 'pre-commit');
+    const PERSONS_SCRIPT = '#!/bin/sh\nnpm run lint\nexit 0\n';
+    let gitHooks: FakeGitHooks;
+
+    beforeEach(() => {
+      gitHooks = new FakeGitHooks();
+    });
+
+    function withHooks(): RunOptions {
+      return { ...options(), gitHooks };
+    }
+
+    /** `file` as install leaves it, from `script` (none: a new one), and a record naming its block, plus `rest`. */
+    async function installedBlock(file: string, script: string | undefined, rest: JsonRecord = {}): Promise<string> {
+      const added = withBlock(script, SECRET_HOOKS.filter((hookLine) => hookLine.hook === 'pre-commit'));
+      assert.equal(added.kind, 'changed');
+      if (added.kind !== 'changed') return '';
+      await kit.files.write(file, added.text);
+      const record = withHookBlock({ ...EMPTY_INSTALL_RECORD, rest }, file, { digest: added.digest, created: added.created, newlineAdded: added.newlineAdded });
+      await writeInstallRecord(kit.files, installRecordPath(KIT_HOME), record);
+      return added.text;
+    }
+
+    it('names each block it would take out and writes nothing without --yes', async () => {
+      const text = await installedBlock(PRE_COMMIT, PERSONS_SCRIPT);
+      const record = kit.files.get(installRecordPath(KIT_HOME));
+      const result = await kit.run(['kit', 'uninstall'], withHooks());
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      assert.ok(result.stdout.includes(`${PREVIEW} ${PRE_COMMIT}: teamrig's hook lines removed`), result.stdout.join('\n'));
+      assert.deepEqual([kit.files.get(PRE_COMMIT), kit.files.get(installRecordPath(KIT_HOME))], [text, record]);
+      assert.deepEqual(gitHooks.set, []);
+    });
+
+    it("takes out the block alone, the person's lines and the script's mode as they were, then the record", async () => {
+      await installedBlock(PRE_COMMIT, PERSONS_SCRIPT);
+      gitHooks.modes.set(PRE_COMMIT, 0o750);
+      const result = await kit.run(['kit', 'uninstall', '--yes'], withHooks());
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      assert.ok(result.stdout.includes(`WROTE ${PRE_COMMIT}: teamrig's hook lines removed`), result.stdout.join('\n'));
+      assert.equal(kit.files.get(PRE_COMMIT), PERSONS_SCRIPT);
+      assert.deepEqual(gitHooks.set, [{ path: PRE_COMMIT, mode: 0o750 }]);
+      assert.equal(kit.files.get(installRecordPath(KIT_HOME)), undefined);
+      assert.ok(result.stdout.indexOf(`WROTE ${PRE_COMMIT}: teamrig's hook lines removed`) < result.stdout.findIndex((line) => line.startsWith('REMOVED ')), 'the block went after the launcher');
+    });
+
+    it('removes a script install made once only its shebang is left', async () => {
+      await installedBlock(PRE_COMMIT, undefined);
+      const preview = await kit.run(['kit', 'uninstall'], withHooks());
+      assert.ok(preview.stdout.includes(`${PREVIEW} ${PRE_COMMIT}: removed, as install made it and only its shebang is left`), preview.stdout.join('\n'));
+      const result = await kit.run(['kit', 'uninstall', '--yes'], withHooks());
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      assert.ok(result.stdout.includes(`REMOVED ${PRE_COMMIT}: install made it and only its shebang was left`), result.stdout.join('\n'));
+      assert.equal(kit.files.get(PRE_COMMIT), undefined);
+    });
+
+    it('keeps a script install made once the person added lines of their own', async () => {
+      const text = await installedBlock(PRE_COMMIT, undefined);
+      await kit.files.write(PRE_COMMIT, `${text}npm test\n`);
+      const result = await kit.run(['kit', 'uninstall', '--yes'], withHooks());
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      assert.equal(kit.files.get(PRE_COMMIT), '#!/bin/sh\nnpm test\n');
+    });
+
+    it('leaves a block the person changed, naming it, and drops it from the record', async () => {
+      const text = await installedBlock(PRE_COMMIT, PERSONS_SCRIPT);
+      const changed = text.replace('secrets staged', 'secrets staged --all');
+      await kit.files.write(PRE_COMMIT, changed);
+      const line = `UNCHANGED ${PRE_COMMIT}: its block of teamrig's hook lines was changed since install, so it stays: take it out by hand`;
+      const preview = await kit.run(['kit', 'uninstall'], withHooks());
+      assert.ok(preview.stdout.includes(line), preview.stdout.join('\n'));
+      const result = await kit.run(['kit', 'uninstall', '--yes'], withHooks());
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      assert.ok(result.stdout.includes(line), result.stdout.join('\n'));
+      assert.equal(kit.files.get(PRE_COMMIT), changed);
+      assert.deepEqual(gitHooks.set, []);
+      assert.equal(kit.files.get(installRecordPath(KIT_HOME)), undefined);
+    });
+
+    it('says a script holding no block stays, and drops a script the person removed, from the record', async () => {
+      const gone = join(HOOKS_DIR, 'pre-push');
+      await installedBlock(gone, PERSONS_SCRIPT);
+      await kit.files.remove(gone);
+      await installedBlock(PRE_COMMIT, PERSONS_SCRIPT);
+      await kit.files.write(PRE_COMMIT, PERSONS_SCRIPT);
+      const record = withHookBlock(withHookBlock(EMPTY_INSTALL_RECORD, gone, { digest: 'a'.repeat(64), created: false, newlineAdded: false }), PRE_COMMIT, { digest: 'b'.repeat(64), created: false, newlineAdded: false });
+      await writeInstallRecord(kit.files, installRecordPath(KIT_HOME), record);
+      const preview = await kit.run(['kit', 'uninstall'], withHooks());
+      assert.ok(preview.stdout.includes(`UNCHANGED ${PRE_COMMIT}: it holds no block of teamrig's hook lines`), preview.stdout.join('\n'));
+      assert.ok(!preview.stdout.some((line) => line.includes(gone)), preview.stdout.join('\n'));
+      const result = await kit.run(['kit', 'uninstall', '--yes'], withHooks());
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      assert.equal(kit.files.get(PRE_COMMIT), PERSONS_SCRIPT);
+      assert.equal(kit.files.get(installRecordPath(KIT_HOME)), undefined);
+    });
+
+    it('fails naming a script whose mode it could not set back, the block out and the rest removed', async () => {
+      await installedBlock(PRE_COMMIT, PERSONS_SCRIPT);
+      gitHooks.modeFails = true;
+      const result = await kit.run(['kit', 'uninstall', '--yes'], withHooks());
+      assert.equal(result.code, EXIT.failed, result.stdout.join('\n'));
+      assert.ok(result.stdout.includes(`FAILED ${PRE_COMMIT}: teamrig's hook lines are out, but its mode could not be set back to 755, and git runs no hook script it may not execute`), result.stdout.join('\n'));
+      assert.equal(kit.files.get(PRE_COMMIT), PERSONS_SCRIPT);
+      assert.equal(kit.files.get(cliLauncherPath(KIT_HOME)), undefined);
+    });
+
+    it('keeps the keys of the record it does not read, the hook blocks dropped', async () => {
+      await installedBlock(PRE_COMMIT, PERSONS_SCRIPT, { sandbox: { kept: true } });
+      const result = await kit.run(['kit', 'uninstall', '--yes'], withHooks());
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      assert.deepEqual(JSON.parse(kit.files.get(installRecordPath(KIT_HOME)) ?? 'null'), { sandbox: { kept: true } });
     });
   });
 

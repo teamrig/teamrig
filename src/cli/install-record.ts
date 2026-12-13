@@ -136,6 +136,20 @@ export async function writeInstallRecord(files: Files, path: string, record: Ins
   await files.write(path, formatConfig({ ...record.rest, ...deny, ...hooks }));
 }
 
+/** True when the record names no deny line, no hook block and no key this release does not read. */
+export function namesNothing(record: InstallRecord): boolean {
+  return record.deny.size === 0 && record.hooks.size === 0 && Object.keys(record.rest).length === 0;
+}
+
+/** Writes the record, or removes its file once it names nothing, so `kit uninstall` leaves no empty record behind. */
+export async function saveInstallRecord(files: Files, path: string, record: InstallRecord): Promise<void> {
+  if (namesNothing(record)) {
+    await files.remove(path);
+  } else {
+    await writeInstallRecord(files, path, record);
+  }
+}
+
 function isStringList(value: unknown): value is readonly string[] {
   return Array.isArray(value) && value.every((item) => typeof item === 'string');
 }
