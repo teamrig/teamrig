@@ -2,21 +2,24 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { SecretScanner } from '../core/secrets.ts';
 import { addIssuePlan, type AddIssueAsk, type AddIssuePlan } from './issue-at-add.ts';
+import type { LocalOnlyRule } from './local-only.ts';
 
-const NONE: AddIssueAsk = { title: undefined, body: undefined, repo: undefined, local: undefined, later: undefined, ref: undefined, type: undefined, priority: 2 };
+const NONE: AddIssueAsk = { title: undefined, body: undefined, repo: undefined, local: undefined, later: undefined, ref: undefined, type: undefined, priority: 2, owner: 'alpha', critical: false };
+/** The team's security reviewer and critical owners (local-only.ts). */
+const OFF_RULE: LocalOnlyRule = { securityReviewer: 'security', criticalOwners: [] };
 const ONE_REPO = { repos: ['acme/web'] };
 const TWO_REPOS = { repos: ['acme/web', 'acme/api'] };
 const AT_ADD = { repos: ['acme/web', 'acme/api'], issueAtAdd: 'acme/api' };
 const ISSUE = { title: ' Add a health check ', body: 'Why it is needed.\n' };
 
 function planned(ask: Partial<AddIssueAsk>, github: { readonly repos: readonly string[]; readonly issueAtAdd?: string }): AddIssuePlan {
-  const verdict = addIssuePlan({ ...NONE, ...ask }, github, new SecretScanner());
+  const verdict = addIssuePlan({ ...NONE, ...ask }, github, new SecretScanner(), OFF_RULE);
   assert.ok(verdict.ok, verdict.ok ? '' : verdict.error);
   return verdict.value;
 }
 
 function refused(ask: Partial<AddIssueAsk>, github: { readonly repos: readonly string[]; readonly issueAtAdd?: string }): string {
-  const verdict = addIssuePlan({ ...NONE, ...ask }, github, new SecretScanner());
+  const verdict = addIssuePlan({ ...NONE, ...ask }, github, new SecretScanner(), OFF_RULE);
   assert.ok(!verdict.ok, 'expected a refusal');
   return verdict.error;
 }
@@ -88,6 +91,12 @@ describe('addIssuePlan', () => {
     assert.equal(refused({ local: 'why', ref: 'notes/plan.md' }, AT_ADD), "--local writes the task's ref as the reason; give --local or --ref, not both");
     assert.equal(refused({ local: '  ' }, AT_ADD), '--local is one line saying why the task gets no issue');
     assert.equal(refused({ local: 'two\nlines' }, AT_ADD), '--local is one line saying why the task gets no issue');
+  });
+
+  it("refuses an issue for a critical bug or the security reviewer's task, pointing at --local (T3349)", () => {
+    assert.equal(refused({ ...ISSUE, type: 'bug', critical: true }, AT_ADD), 'the new task gets no public issue: it is critical, and its issue could tell a security hole; add it with --local <reason>');
+    assert.equal(refused({ ...ISSUE, owner: 'security' }, AT_ADD), 'the new task gets no public issue: the security reviewer (security) owns it; add it with --local <reason>');
+    assert.deepEqual(planned({ local: 'a hole', owner: 'security' }, AT_ADD), { kind: 'local', ref: 'local: a hole' });
   });
 
   it('leaves the issue for later with its reason as its ref, and refuses it with an issue, a ref, --local or no text (T5457)', () => {

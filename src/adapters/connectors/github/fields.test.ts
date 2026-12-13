@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeGh } from '../../../testing/fake-gh.ts';
-import { parseFieldsPage, readFields } from './fields.ts';
+import { parseFieldsPage, readFields, readTypes } from './fields.ts';
 import { isIssueQuery, type GhRequest, type GhResult, type GhRunner } from './gh.ts';
 import { ISSUE_FIELDS_QUERY } from './queries.ts';
 import type { RepoAccess } from './tokens.ts';
@@ -147,5 +147,19 @@ describe('readFields (T3406)', () => {
     const absent = new FakeGh().failsWith(Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' }));
     const failed = await readFields(absent, ACCESS, REPO);
     assert.ok(failed.kind === 'failed' && failed.reason.startsWith('gh, the GitHub CLI, is not installed'));
+  });
+});
+
+describe('readTypes (T3349)', () => {
+  it("reads the repository's turned-on types from the first page alone, even when more pages follow", async () => {
+    const gh = new InTurnGh([exited(page([issueNode(1, 'Task')], 'Y3Vyc29y')), exited(page([issueNode(2, null)]))]);
+    assert.deepEqual(await readTypes(gh, ACCESS, REPO), { kind: 'read', types: ['Task', 'Bug'] });
+    assert.equal(gh.ran.length, 1);
+  });
+
+  it('is no types for a repository with none, and fails as the fields read fails', async () => {
+    const bare = new InTurnGh([exited(page([], undefined, { issueFields: { nodes: [] }, issueTypes: { nodes: [] } }))]);
+    assert.deepEqual(await readTypes(bare, ACCESS, REPO), { kind: 'read', types: [] });
+    assert.deepEqual(await readTypes(new InTurnGh([exited('not json')]), ACCESS, REPO), { kind: 'failed', reason: 'gh printed no page of the issue fields of acme/web' });
   });
 });
