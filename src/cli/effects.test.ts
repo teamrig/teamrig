@@ -124,6 +124,7 @@ const EXPECTED = {
   'roles grant': 'write',
   'roles revoke': 'write',
   'roles list': 'read',
+  'stack-check': 'write',
   refresh: 'write',
   doctor: 'read',
   ui: 'write',

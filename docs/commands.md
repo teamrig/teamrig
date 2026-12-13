@@ -618,6 +618,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   roles revoke <role> [--holder <id|name>] [--yes]   (the owner) takes the role off one holder, or off the
       team when no --holder; the next call reads it; without --yes it shows the change and writes nothing
   roles list                   each service role, who holds it and what it runs
+  stack-check                  the team's recurring stack check: who runs it (its security reviewer, else the
+      lead), the last recorded run and the day the next is due (every stackCheck.everyDays; 0 is off)
+  stack-check --done --findings <T<id>,...|none> [--note "<what>"]   (its holder or the lead) records a run
+      with the tasks its findings became, which clears STACK-CHECK-DUE in check until the next is due
   refresh <id|name>            the lead asks a session to write its handover when it next sets a task done
   refresh --ready              the handover the turn end asked to fix is complete as it is (the turn end takes one with both sections itself)
   doctor                       names, rename log, inboxes, rules.md, context size and the tree of teams that need a fix;

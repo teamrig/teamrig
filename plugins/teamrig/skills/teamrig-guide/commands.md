@@ -4332,6 +4332,39 @@ Output:
 github: held by backend; runs issue close
 ```
 
+### teamrig stack-check
+
+The team's recurring stack check: its security reviewer (`roles.securityReviewer`), else its lead, reads the team's
+tech stack for known holes every `stackCheck.everyDays` days [stackCheck] (30 by default; 0 turns it off), as the
+`security` skill's stack check says, and opens a task for each finding. Bare, it prints who runs it, the last
+recorded run and the day the next is due; it only reads. With `--done`, the holder or the lead records a run with the
+tasks its findings became, which clears STACK-CHECK-DUE in `check` until the next is due. A child team whose reviewer
+sits in a team above it runs its own under its own lead. Runs are kept in their own log, past the days the register
+keeps finished tasks.
+
+Refused: `--done` from any session but the holder or the lead; `--findings` or `--note` without `--done`; `--done`
+without `--findings`; a finding that is not a task id.
+
+Flags:
+
+- `--done`: record a run instead of printing the last one.
+- `--findings <T<id>,...|none>`: with `--done`, the tasks its findings became, or `none` for a clean run.
+- `--note "<what>"`: with `--done`, one line on what it read.
+- `--session <id|name>`: who records the run (default: your own session).
+
+Example:
+
+```sh
+teamrig stack-check --done --findings T412,T413 --note "runtime security release out; one audit finding"
+```
+
+Output:
+
+```text
+recorded the stack check by security: findings T412, T413
+next due 2030-02-07
+```
+
 ### teamrig rules
 
 Prints the team rules and who the session is, exactly as a session start injects them. Run it when you did

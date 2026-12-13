@@ -177,6 +177,7 @@ const hireCommands = () => import('./commands/hire.ts');
 const retireCommands = () => import('./commands/retire.ts');
 const promoteCommands = () => import('./commands/promote.ts');
 const rolesCommands = () => import('./commands/roles.ts');
+const stackCheckCommands = () => import('./commands/stack-check.ts');
 const slashCommands = () => import('./commands/slash.ts');
 const restoreCommands = () => import('./commands/restore.ts');
 const restoreInstallCommands = () => import('./commands/restore-install.ts');
@@ -325,6 +326,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'roles grant': { effect: 'write', flags: ['holder', 'commands'], switches: ['yes'], load: async () => (await rolesCommands()).grant },
   'roles revoke': { effect: 'write', flags: ['holder'], switches: ['yes'], load: async () => (await rolesCommands()).revoke },
   'roles list': { effect: 'read', flags: [], load: async () => (await rolesCommands()).list },
+  'stack-check': { effect: 'write', flags: ['session', 'findings', 'note'], switches: ['done'], load: async () => (await stackCheckCommands()).stackCheck },
   refresh: { effect: 'write', flags: ['session'], switches: ['ready'], load: async () => (await refreshCommands()).refresh },
   doctor: { effect: 'read', flags: [], load: async () => (await doctorCommands()).doctor },
   ui: { effect: 'write', flags: ['session', 'team', 'mode', 'home'], load: async () => (await uiCommands()).ui },
@@ -1115,6 +1117,10 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   roles revoke <role> [--holder <id|name>] [--yes]   (the owner) takes the role off one holder, or off the
       team when no --holder; the next call reads it; without --yes it shows the change and writes nothing
   roles list                   each service role, who holds it and what it runs
+  stack-check                  the team's recurring stack check: who runs it (its security reviewer, else the
+      lead), the last recorded run and the day the next is due (every stackCheck.everyDays; 0 is off)
+  stack-check --done --findings <T<id>,...|none> [--note "<what>"]   (its holder or the lead) records a run
+      with the tasks its findings became, which clears STACK-CHECK-DUE in check until the next is due
   refresh <id|name>            the lead asks a session to write its handover when it next sets a task done
   refresh --ready              the handover the turn end asked to fix is complete as it is (the turn end takes one with both sections itself)
   doctor                       names, rename log, inboxes, rules.md, context size and the tree of teams that need a fix;
