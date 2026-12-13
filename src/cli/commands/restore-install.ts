@@ -7,7 +7,7 @@ import type { FoundPart } from '../../restore/launcher-survey.ts';
 import type { LogonEntry } from '../../restore/logon.ts';
 import { RESTORE_SHORTCUT_NAME, shortcutLine, shortcutsToRemove } from '../../restore/shortcut.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
-import { underRecordLock } from '../launcher-record-lock.ts';
+import { underRecordLock, underRecordLockWhen } from '../launcher-record-lock.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 
 /**
@@ -36,12 +36,20 @@ interface LogonMachine extends RestoreMachine {
 /** `restore install [--yes]`. */
 export async function restoreInstall(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   noPositionals(args);
+  return installRestore(runtime, args.switches.has('yes'));
+}
+
+/**
+ * The restore install itself, for `restore install` and `teamrig install`'s restore step: with `write` it takes the
+ * steps under the launcher record's lock, else it shows them.
+ */
+export async function installRestore(runtime: CliRuntime, write: boolean): Promise<ExitCode> {
   const machine = machineOf(runtime, 'set up');
-  return underRecordLock(args, runtime, machine.kitHome, async () => {
+  return underRecordLockWhen(write, runtime, machine.kitHome, async () => {
     const { steps, unchanged, after } = await restorePlan(machine, 'install');
     const now = runtime.clock.now();
     const lower = steps.length === 0 ? [] : await lowerRecordSteps(machine.files, machine.kitHome, KIT_VERSION, now);
-    return apply(args, runtime, [...lower, ...steps, ...(await surveyRecordSteps(machine.files, machine.kitHome, after, now))], unchanged);
+    return apply(write, runtime, [...lower, ...steps, ...(await surveyRecordSteps(machine.files, machine.kitHome, after, now))], unchanged);
   });
 }
 
@@ -68,7 +76,7 @@ export async function restoreUninstall(args: ParsedArgs, runtime: CliRuntime): P
     }
     steps.push(...(await removeIfThere(runtime, check.path)), ...(await removeIfThere(runtime, run.path)));
     const survey = await surveyRecordSteps(runtime.files, kitHome, { registered: [], found: kept }, runtime.clock.now());
-    return apply(args, runtime, [...steps, ...survey], unchanged);
+    return apply(args.switches.has('yes'), runtime, [...steps, ...survey], unchanged);
   });
 }
 
@@ -88,12 +96,12 @@ async function removeIfThere(runtime: CliRuntime, path: string): Promise<Machine
 }
 
 /** Shows the steps, or with --yes takes them in order; at the first that fails, says which and what was done before it. */
-async function apply(args: ParsedArgs, runtime: CliRuntime, steps: readonly MachineStep[], unchanged: readonly string[]): Promise<ExitCode> {
+async function apply(write: boolean, runtime: CliRuntime, steps: readonly MachineStep[], unchanged: readonly string[]): Promise<ExitCode> {
   if (steps.length === 0) {
     unchanged.forEach((line) => runtime.out.stdout(`UNCHANGED ${line}`));
     return EXIT.ok;
   }
-  if (!args.switches.has('yes')) {
+  if (!write) {
     runtime.out.stdout('PREVIEW nothing written (add --yes to write)');
     steps.forEach((step) => runtime.out.stdout(`  ${step.line}`));
     return EXIT.ok;
@@ -118,7 +126,7 @@ async function apply(args: ParsedArgs, runtime: CliRuntime, steps: readonly Mach
 function machineOf(runtime: CliRuntime, verb: string): LogonMachine {
   const logon = runtime.restore.logon;
   if (logon === undefined) {
-    throw new RefusedError(`teamrig can ${verb} the logon check on Windows only so far, not on ${runtime.platform}; after a crash or reboot, run teamrig restore run`);
+    throw new RefusedError(noLogonReason(runtime, verb));
   }
   return {
     files: runtime.files,
@@ -128,4 +136,9 @@ function machineOf(runtime: CliRuntime, verb: string): LogonMachine {
     logon,
     shortcuts: runtime.restore.shortcuts,
   };
+}
+
+/** Why this machine has no logon check teamrig can `verb`, and what the person runs instead. */
+export function noLogonReason(runtime: CliRuntime, verb: string): string {
+  return `teamrig can ${verb} the logon check on Windows only so far, not on ${runtime.platform}; after a crash or reboot, run teamrig restore run`;
 }
