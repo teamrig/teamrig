@@ -758,6 +758,18 @@ describe('teamrig install', () => {
         assert.equal(again.lines[2], `  UNCHANGED GitHub key for acme is saved as ${ACME}`);
       });
 
+      it('fails the run where the store refuses the save a person said yes to, saving nothing', async () => {
+        const kit = await teamMachine(REPOS_TEAM);
+        const store = new FakeCredentials();
+        store.writerRefused('refused');
+        const terminal = typing(store, 'typed-key');
+        const result = await run(kit, [], { stdin: 'y\ny\nn\n', credentials: store, keys: { keeper: store, terminal } });
+        assert.equal(result.code, EXIT.failed, result.stdout.join('\n'));
+        assert.deepEqual(terminal.ran, []);
+        assert.equal((await store.read(ACME)).kind, 'missing');
+        assert.ok(writtenInputs(result.stdout).includes('  PENDING GitHub key for globex: teamrig key add globex'));
+      });
+
       it('asks no key where no person can type at the store\'s prompt', async () => {
         const kit = await teamMachine(REPOS_TEAM);
         const { lines } = await inputLines(kit, [], { stdin: 'y\n', credentials: new FakeCredentials() });
