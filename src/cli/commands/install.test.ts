@@ -21,6 +21,8 @@ import { MemoryPathProbe } from '../../testing/memory-files.ts';
 import { shippedPermissions } from '../../testing/shipped-permissions.ts';
 import { ALLOW_COMMANDS, allowRulesOf } from '../../permissions/allow-sync.ts';
 import { formatConfig } from '../../config/load.ts';
+import type { RestorePorts } from '../../restore/ports.ts';
+import { FakeLogonEntry, quietRestore } from '../../testing/fake-restore.ts';
 import { EXIT } from '../runtime.ts';
 
 const ADD = '/bin/claude plugin marketplace add teamrig/teamrig';
@@ -78,6 +80,8 @@ const INSTALLED_AUTO = [
   NO_TEAM_NOTE,
 ];
 const SKIPPED_AUTO = ['STEP auto mode', '  SKIPPED the auto mode: it runs on the kit, whose step failed'];
+const NA_RESTORE = ['STEP restore', '  n/a this machine: teamrig can set up the logon check on Windows only so far, not on linux; after a crash or reboot, run teamrig restore run'];
+const SKIPPED_RESTORE = ['STEP restore', '  SKIPPED the restore: it runs on the kit, whose step failed'];
 
 function routesSettingOf(): string {
   const { routes } = PERMISSIONS;
@@ -150,6 +154,8 @@ interface InstallRun {
   readonly self?: string;
   readonly releasedUi?: UiPin;
   readonly http?: FakeHttp;
+  /** The machine's restore ports; default none that can set a logon check. */
+  readonly restore?: RestorePorts;
 }
 
 function run(kit: CliHarness, argv: readonly string[], given: InstallRun = {}): ReturnType<CliHarness['run']> {
@@ -164,6 +170,7 @@ function run(kit: CliHarness, argv: readonly string[], given: InstallRun = {}): 
     requirements: { problems: async () => problems },
     ...(given.releasedUi === undefined ? {} : { releasedUi: given.releasedUi }),
     ...(given.http === undefined ? {} : { http: given.http }),
+    ...(given.restore === undefined ? {} : { restore: given.restore }),
     ...(given.stdin === undefined ? {} : { stdin: given.stdin }),
     ...(given.self === undefined ? {} : { self: { node: '/usr/bin/node', script: given.self, execArgv: [] } }),
   };
@@ -176,7 +183,7 @@ describe('teamrig install', () => {
     const hooks = new FakeHooks();
     const result = await run(kit, [], { hooks, interactive: false });
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
-    assert.deepEqual(result.stdout, [...READY, ...PREVIEW_HOST, ...PREVIEW_UI, ...PREVIEW_STATUS, ...PREVIEW_AUTO, 'NOTE nothing written: run teamrig install --yes in your own terminal to install']);
+    assert.deepEqual(result.stdout, [...READY, ...PREVIEW_HOST, ...PREVIEW_UI, ...PREVIEW_STATUS, ...PREVIEW_AUTO, ...NA_RESTORE, 'NOTE nothing written: run teamrig install --yes in your own terminal to install']);
     assert.deepEqual(hooks.ran, []);
   });
 
@@ -192,6 +199,7 @@ describe('teamrig install', () => {
       ...INSTALLED_UI,
       ...INSTALLED_STATUS,
       ...INSTALLED_AUTO,
+      ...NA_RESTORE,
     ]);
     assert.deepEqual(hooks.commands, EVERY_COMMAND);
   });
@@ -209,6 +217,7 @@ describe('teamrig install', () => {
       ...SKIPPED_UI,
       ...SKIPPED_STATUS,
       ...SKIPPED_AUTO,
+      ...SKIPPED_RESTORE,
     ]);
     assert.deepEqual(hooks.ran, []);
   });
@@ -244,7 +253,7 @@ describe('teamrig install', () => {
       const result = await run(kit, [...RELEASE, '--yes'], { hooks, self: source });
       assert.equal(result.code, EXIT.failed);
       assert.match(result.stdout[3] ?? '', /^ {2}FAILED teamrig install: .* holds no integrity list/u);
-      assert.deepEqual(result.stdout.slice(4), ['STEP hosts', '  SKIPPED every AI CLI: their hooks run the kit, whose step failed', ...SKIPPED_UI, ...SKIPPED_STATUS, ...SKIPPED_AUTO]);
+      assert.deepEqual(result.stdout.slice(4), ['STEP hosts', '  SKIPPED every AI CLI: their hooks run the kit, whose step failed', ...SKIPPED_UI, ...SKIPPED_STATUS, ...SKIPPED_AUTO, ...SKIPPED_RESTORE]);
       assert.deepEqual([hooks.ran, kit.files.get(kitCurrentPath(KIT_HOME))], [[], undefined]);
     });
   });
@@ -506,6 +515,33 @@ describe('teamrig install', () => {
       await kit.files.remove('/bin/claude');
       const none = await run(kit, ['--yes']);
       assert.deepEqual(stepLines(none.stdout, 'auto mode'), ['STEP auto mode', '  SKIPPED auto mode: no AI CLI was found on this machine']);
+    });
+  });
+
+  describe('the restore step', () => {
+    it('previews the logon check, then sets it up with --yes, then leaves it as it is', async () => {
+      const kit = await machine();
+      const entry = new FakeLogonEntry();
+      const restore = { ...quietRestore(), logon: entry };
+      const preview = stepLines((await run(kit, [], { interactive: false, restore })).stdout, 'restore');
+      assert.deepEqual(preview.slice(0, 2), ['STEP restore', '  PREVIEW nothing written (add --yes to write)']);
+      assert.ok(preview.some((line) => line.startsWith(`    SET ${entry.where}: (none) -> `)), preview.join('\n'));
+      assert.equal(entry.command, undefined);
+      const wrote = await run(kit, ['--yes'], { restore });
+      assert.equal(wrote.code, EXIT.ok, wrote.stdout.join('\n'));
+      assert.equal(stepLines(wrote.stdout, 'restore')[1], '  WROTE the changes below');
+      assert.notEqual(entry.command, undefined);
+      const again = await run(kit, ['--yes'], { restore });
+      assert.deepEqual(stepLines(again.stdout, 'restore'), ['STEP restore', `  UNCHANGED ${entry.where}: the restore check already runs at logon`]);
+    });
+
+    it('fails the install where the logon check cannot be set, naming the step', async () => {
+      const kit = await machine();
+      const entry = new FakeLogonEntry();
+      entry.failWith = 'access is denied';
+      const result = await run(kit, ['--yes'], { restore: { ...quietRestore(), logon: entry } });
+      assert.equal(result.code, EXIT.failed);
+      assert.match(stepLines(result.stdout, 'restore')[1] ?? '', /^ {2}FAILED SET .*access is denied/u);
     });
   });
 });
