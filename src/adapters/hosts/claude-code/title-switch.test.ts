@@ -14,6 +14,10 @@ describe("Claude Code's title switch", () => {
     }
   });
 
+  it("names the settings object that sets a session's environment, where install turns it on", () => {
+    assert.equal(TITLE_SWITCH.settingsEnv, 'env');
+  });
+
   it('names the variable and the value a note tells the person to set', () => {
     assert.deepEqual([TITLE_SWITCH.variable, TITLE_SWITCH.value], ['CLAUDE_CODE_DISABLE_TERMINAL_TITLE', '1']);
     assert.equal(TITLE_SWITCH.on({ [TITLE_SWITCH.variable]: TITLE_SWITCH.value }), true);
