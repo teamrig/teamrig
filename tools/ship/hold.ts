@@ -25,6 +25,8 @@ export function holdHead(deps: HoldDeps): HeldHead {
   const { git } = deps;
   const head = git('rev-parse', 'HEAD');
   const untracked = new Set(untrackedIn(git));
+  // Refresh the index stat cache before `stash create`, which exits 1 on a clean tree with stale file timestamps.
+  git('status', '--porcelain');
   // A stash commit no ref names, as sync.ts sets the plan aside: the stash list is shared by every worktree of the clone.
   const saved = git('stash', 'create', 'ship.ts: the plan, held until the run commits it again');
   // Named now, as sync.ts does: if a restore step before the apply throws, its error is what the run reports.
