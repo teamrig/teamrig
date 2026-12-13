@@ -7772,12 +7772,14 @@ the step names); a deny line beats any hook's allow and auto mode. Each line
 added is first named in the kit home's `install-record.json`, so `teamrig kit uninstall` takes out only those; an AI
 CLI whose file teamrig cannot edit gets a `PENDING` line naming what to add, and one whose rules file it cannot read
 fails the step, as its AI CLI would drop every rule. `STEP git hooks`: run from a team's project, each repository in
-`delivery.repos` gets the hook lines `teamrig doctor` checks for (SECRET-HOOK, and STAMP-HOOK while `commits.stamp` is
-on) that its pre-commit, commit-msg and pre-push scripts lack, as one marked block put before the script's first
-`exit` or `exec`, in the hooks folder of the repository's common git folder only (a new script starts `#!/bin/sh` and
-is made executable; an old one keeps its mode). Each block is first named in the install record, so `teamrig kit
-uninstall` takes out only it. A repository whose `core.hooksPath` names another folder (husky's included), or a
-script that is not sh, gets a `PENDING` line naming what to add, and nothing written; a repository git cannot read
+`delivery.repos` gets the hook lines `teamrig check` asks for (SECRET-HOOK, and STAMP-HOOK while `commits.stamp` is
+on) that its pre-commit, commit-msg and pre-push scripts lack, as one marked block put right after the script's `#!`
+line, so it runs before any line of the script's own with git's own arguments (pre-push's block reads git's ref
+lines for the scan and gives them back to the script's own lines), in the hooks folder of the repository's common git
+folder only (a new script starts `#!/bin/sh` and is made executable; an old one keeps its mode). Each block is first
+named in the install record, so `teamrig kit uninstall` takes out only it. A repository whose `core.hooksPath` names
+another folder (husky's included), a script that is not sh, or one that is a symbolic link gets a `PENDING` line
+naming what to add, and nothing written; a repository git cannot read
 fails the step. Outside a team, or a team naming no repository, a `NOTE` says so. `STEP tab title`:
 each AI CLI that writes a tab title of its own gets the switch that leaves the title to teamrig's hooks turned on in
 its user settings (an `env` switch such as `CLAUDE_CODE_DISABLE_TERMINAL_TITLE`, named by its adapter), so a tab shows its session's task and
