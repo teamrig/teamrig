@@ -1453,13 +1453,13 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   const lint = lintSkills(skillFiles, now, own.config, skillOwnersElsewhere(loaded, own.paths));
   const { skills, unowned } = splitUnowned([...context, ...allow, ...deny], lint, new Set(own.config.sessions), own.paths.skills);
   const idle = await idlePassWarnings(runtime.files, own.paths, own.config.open.idle.mode, now.getTime());
-  const hooks = await secretHookWarnings(runtime.files, runtime.secretsGit, own.paths, own.config.delivery.repos);
+  const hooks = await secretHookWarnings(runtime.files, runtime.secretsGit, runtime.gitHooks, own.paths, own.config.delivery.repos);
   const leftover = leftoverBranchWarnings(runtime.worktrees.git, own.paths, {
     repos: own.config.delivery.repos,
     protectedBranches: own.config.pushGuard.protectedBranches,
     limit: own.config.register.check.leftoverBranches,
   });
-  const stamps = await stampHookWarnings(runtime.files, runtime.secretsGit, own.paths, own.config);
+  const stamps = await stampHookWarnings(runtime.files, runtime.secretsGit, runtime.gitHooks, own.paths, own.config);
   const settings = await knownSettingsScope(runtime, { paths: own.paths, config: own.config, project });
   const off = await secretGuardOffWarnings(runtime.files, own.config.secretGuard, settings);
   const drift = await hookDriftWarnings(runtime, own.config.hosts, own.team);

@@ -1,8 +1,9 @@
 import type { DeliveryConfig } from '../config/types.ts';
 import { teamPlace } from '../delivery/places.ts';
 import type { Files } from '../core/files.ts';
-import type { TeamPaths } from '../core/home.ts';
+import { KIT_NAME, type TeamPaths } from '../core/home.ts';
 import { hookScriptsDir, missingHookLines, type HookLine } from '../git-hooks/hook-lines.ts';
+import type { GitHooks } from '../git-hooks/hooks-place.ts';
 import type { SecretsGit } from '../secret-guard/secrets-git.ts';
 import type { UnownedWarning } from './unowned.ts';
 
@@ -27,8 +28,14 @@ function warning(check: HookLineCheck, name: string, text: string): UnownedWarni
   return { key: `${check.flag.toLowerCase()} ${name}`, source: check.source, text: `${check.flag} ${name} ${text}` };
 }
 
-/** The repository's warning: the hook lines its scripts lack and where to add each; none when they hold them all. */
-async function repoWarning(files: Files, git: Pick<SecretsGit, 'hooksDir'>, check: HookLineCheck, name: string, main: string): Promise<UnownedWarning | undefined> {
+/** Where `teamrig install` adds the missing lines itself: the scripts sit in the repository's own git folder (T7021). */
+const INSTALL_FIX = `; ${KIT_NAME} install in the team's project adds them to each sh script as one marked block`;
+
+/**
+ * The repository's warning: the hook lines its scripts lack and where to add each, naming the install where it adds
+ * them (no core.hooksPath); none when they hold them all.
+ */
+async function repoWarning(files: Files, git: Pick<SecretsGit, 'hooksDir'>, places: Pick<GitHooks, 'place'>, check: HookLineCheck, name: string, main: string): Promise<UnownedWarning | undefined> {
   const hooksDir = git.hooksDir(main);
   if (hooksDir === undefined) {
     return check.unreadable === undefined ? undefined : warning(check, name, check.unreadable(main));
@@ -39,14 +46,19 @@ async function repoWarning(files: Files, git: Pick<SecretsGit, 'hooksDir'>, chec
     return undefined;
   }
   const adds = missing.map((hook) => `\`${hook.line}\` to ${hook.hook}`).join(', ');
-  return warning(check, name, check.missing(scripts, missing, adds));
+  const place = places.place(main);
+  const installs = place.kind === 'git' && place.dir === scripts;
+  return warning(check, name, `${check.missing(scripts, missing, adds)}${installs ? INSTALL_FIX : ''}`);
 }
 
-/** The check's warning for each repository in `delivery.repos`, in their order: one git call, then a read of its scripts. */
-export async function hookLineWarnings(files: Files, git: Pick<SecretsGit, 'hooksDir'>, paths: Pick<TeamPaths, 'home'>, repos: DeliveryConfig['repos'], check: HookLineCheck): Promise<UnownedWarning[]> {
+/**
+ * The check's warning for each repository in `delivery.repos`, in their order: one git call, then a read of its
+ * scripts, and the hooks place only for a repository whose scripts lack a line.
+ */
+export async function hookLineWarnings(files: Files, git: Pick<SecretsGit, 'hooksDir'>, places: Pick<GitHooks, 'place'>, paths: Pick<TeamPaths, 'home'>, repos: DeliveryConfig['repos'], check: HookLineCheck): Promise<UnownedWarning[]> {
   const warnings: UnownedWarning[] = [];
   for (const [name, repo] of Object.entries(repos)) {
-    const found = await repoWarning(files, git, check, name, teamPlace(paths, repo.mainCheckout));
+    const found = await repoWarning(files, git, places, check, name, teamPlace(paths, repo.mainCheckout));
     if (found !== undefined) {
       warnings.push(found);
     }
