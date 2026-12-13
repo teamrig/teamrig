@@ -175,6 +175,30 @@ const CASES: readonly PermissionsCase[] = [
     },
   },
   {
+    id: 'permissions.deny-lines-edit',
+    title: "adds the missing deny lines after the person's own rules, changes nothing a second time, and takes out only those lines",
+    features: ['permissions.deny-lines'],
+    run: ({ port, world }) => {
+      const { edit, read } = port.denyRules;
+      // A host without an edit leaves the person `howToAdd`, which the case above holds to a file.
+      if (edit === undefined) return;
+      const lines = port.denyLines('linux', '/people/sam');
+      const own = port.document.format(world.settings(SECOND));
+      const ownRules = valueOf(read(own), 'the deny rules read');
+      // Only the lines the person lacked are added, so only they are taken out again: one the person held stays.
+      const missing = lines.filter((line) => !ownRules.includes(line));
+      assert.ok(missing.length > 0, "the person's rules hold every deny line, so nothing is added");
+      const added = valueOf(edit.add(own, lines), 'the deny add');
+      const held = valueOf(read(added), 'the deny rules read');
+      assert.deepEqual(held.slice(0, ownRules.length), ownRules, "the person's own deny rules moved or went");
+      assert.deepEqual(lines.filter((line) => !held.includes(line)), [], 'an added deny line does not read back');
+      assert.deepEqual(rulesOf(port.read(valueOf(port.document.parse(added), 'the added text'))).allow, SECOND.allow, "the person's allow rules changed");
+      assert.deepEqual(edit.add(added, lines), { ok: true, value: added }, 'a second add changed the text');
+      assert.deepEqual(valueOf(read(valueOf(edit.add(undefined, lines), 'the deny add to no file')), 'the created file read'), lines, 'a created file does not hold the lines');
+      assert.deepEqual(valueOf(read(valueOf(edit.remove(added, missing), 'the deny remove')), 'the deny rules read'), ownRules, "a remove did not leave the person's own deny rules");
+    },
+  },
+  {
     id: 'permissions.words-prefix-allow',
     title: 'words its own allow rules for a command prefix, a different set for each prefix, and reads them back once written',
     features: ['permissions.allow-sync'],
