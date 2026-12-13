@@ -7360,12 +7360,17 @@ WROTE /home/me/<host home>/skills/teamrig: inserted 15, unchanged 0, changed 0, 
 
 ### teamrig install
 
-Sets teamrig up on this machine in one run, in three steps, each under its own `STEP` line: the prerequisites
+Sets teamrig up on this machine in one run, in four steps, each under its own `STEP` line: the prerequisites
 (Node.js, git, each AI CLI's version), each problem a `FAILED` line naming its fix while the other steps still run;
 the kit, as `teamrig kit install` does (the release `--tag` and `--commit` name copied into the kit home, its launcher
 written and `teamrig` put on your PATH), or `UNCHANGED` when the kit home already runs this version; then every AI CLI
-teamrig ships an adapter for, as `teamrig setup hosts` does, or only the one `--host` names. A kit step that fails
-skips the AI CLIs, whose hooks run the kit. Any failure exits 1; a run with nothing left to do prints only `UNCHANGED`
+teamrig ships an adapter for, as `teamrig setup hosts` does, or only the one `--host` names; then the task UI for
+those AI CLIs (`STEP task UI`). An AI CLI whose program installs plugins gets it docked: the `teamrig-ui` plugin from
+the `teamrig-pane` marketplace (`teamrig/teamrig-pane`), `UNCHANGED` where it is installed. A machine still on the
+pane's old name, `teamrig-pane`, has that install uninstalled; one installed for a single project is named in a `NOTE`
+for you to uninstall there. Every other AI CLI found shares one line for the standalone UI `teamrig ui` starts: the
+release this teamrig pins, fetched into the kit home and held to its sha256, never started by the install. A kit step
+that fails skips the AI CLIs and the task UI, which run on the kit. Any failure exits 1; a run with nothing left to do prints only `UNCHANGED`
 lines. Without `--yes` it shows each step and writes nothing; in your own terminal it then asks one yes
 (`Install teamrig <version> as shown?`) and goes on with it, so you type one command and answer once. It installs the
 code every host's guards run and writes their hooks, so only the person writes it: `--yes` is refused where an agent
@@ -7400,6 +7405,8 @@ STEP hosts
   SETUP <name>: teamrig's hooks and skills in your own files
     PREVIEW nothing written (add --yes to write) /home/me/<host home>/hooks.json: inserted 42, unchanged 0, changed 0, removed 0
     PREVIEW nothing written (add --yes to write) /home/me/<host home>/skills/teamrig: inserted 15, unchanged 0, changed 0, removed 0
+STEP task UI
+  PREVIEW nothing fetched (add --yes to fetch) the task UI 0.90.0 for <name>: from https://<release host>/teamrig-ui.json, held to its sha256, not started
 Install teamrig 0.510.0 as shown? [y/N]
 ```
 
