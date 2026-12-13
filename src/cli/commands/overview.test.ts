@@ -6,7 +6,7 @@ import { formatMeeting, type Meeting } from '../../meeting/state.ts';
 import { EVENT_VERSION, type RegisterEvent, type TaskFields } from '../../register/events.ts';
 import { CliHarness, EVENTS_PATH, TEAM_HOME } from '../../testing/cli-harness.ts';
 import { UsageError } from '../args.ts';
-import type { ServedCall } from '../../interface/index.ts';
+import type { ServedCall, ServedHold } from '../../interface/index.ts';
 import { AGENDA_ROWS } from '../../meeting/agenda.ts';
 import { agendaCallLines, overviewLines, windowOf } from './overview.ts';
 
@@ -34,6 +34,9 @@ async function holdEvents(kit: CliHarness, ...events: readonly RegisterEvent[]):
 function ended(at: number): Meeting {
   return { startedAt: iso(at - HOUR), by: 'lead', endedAt: iso(at), since: null, carried: [], kind: 'daily' };
 }
+
+/** A leader's budget stop on alpha, given an hour before now. */
+const hold = (fields: Partial<ServedHold>): ServedHold => ({ session: 'alpha', group: false, kind: 'stop', at: iso(NOW - HOUR), by: 'lead', endsAt: '2030-01-08T18:00:00.000Z', partPct: null, stopPct: null, why: 'owner order', ...fields });
 
 /** The stdout lines past the header, each call's own text. */
 function bodyOf(lines: readonly string[]): string[] {
@@ -109,12 +112,15 @@ describe('overviewLines (T5682)', () => {
 
   it('lists the owner first, an order by its category, and folds approvals to their tasks once each', () => {
     const lines = overviewLines(
-      [
-        call({ title: { text: 'Ship it', source: 'team' }, why: 'needed now', outcome: 'open' }),
-        call({ task: 'T2', category: 'approval', kind: 'lead', by: 'lead' }),
-        call({ task: 'T2', category: 'approval' }),
-        call({ task: 'T3', category: 'dates', kind: 'lead', by: 'lead', changes: [{ field: 'due', from: null, to: '2030-01-10' }] }),
-      ],
+      {
+        calls: [
+          call({ title: { text: 'Ship it', source: 'team' }, why: 'needed now', outcome: 'open' }),
+          call({ task: 'T2', category: 'approval', kind: 'lead', by: 'lead' }),
+          call({ task: 'T2', category: 'approval' }),
+          call({ task: 'T3', category: 'dates', kind: 'lead', by: 'lead', changes: [{ field: 'due', from: null, to: '2030-01-10' }] }),
+        ],
+        holds: [],
+      },
       'Tue 01-08 09:00 UTC (since the last meeting)',
       TimeZone.UTC,
     );
@@ -127,6 +133,34 @@ describe('overviewLines (T5682)', () => {
       'APPROVALS 2: T2',
     ]);
   });
+
+  it("lists the budget cuts, stops and lifts last in the leaders' calls, a lift with its part and stop", () => {
+    const lines = overviewLines(
+      {
+        calls: [call({ task: 'T3', category: 'dates', kind: 'lead', by: 'lead', changes: [{ field: 'due', from: null, to: '2030-01-10' }] })],
+        holds: [
+          hold({}),
+          hold({ session: 'beta', kind: 'cut', endsAt: '2030-01-09T00:00:00.000Z', why: null }),
+          hold({ session: 'gamma', group: true, kind: 'lift', partPct: 50, stopPct: 80, why: 'release day' }),
+        ],
+      },
+      'Tue 01-08 09:00 UTC (since the last meeting)',
+      TimeZone.UTC,
+    );
+    assert.deepEqual(lines, [
+      'DECISIONS since Tue 01-08 09:00 UTC (since the last meeting): 0 by the owner, 4 by leaders, 0 approvals',
+      "LEADERS' CALLS 4, 0 on what the owner set (!):",
+      '  Tue 01-08 09:00 UTC T3 due none -> 2030-01-10 by lead, why: none given -> no longer in the working set',
+      '  Tue 01-08 09:00 UTC alpha budget stop until 18:00 UTC by lead, why: "owner order"',
+      '  Tue 01-08 09:00 UTC beta budget cut until 00:00 UTC (the end of the budget day) by lead, why: none given',
+      "  Tue 01-08 09:00 UTC gamma's group budget lift to 50.0% of its parent's daily budget, stopping at 80.0% of the week, until 18:00 UTC by lead, why: \"release day\"",
+    ]);
+  });
+
+  it('counts holds alone as decisions, not NO DECISIONS', () => {
+    const lines = overviewLines({ calls: [], holds: [hold({})] }, 'Tue 01-08 09:00 UTC (the last 24 hours)', TimeZone.UTC);
+    assert.equal(lines[0], 'DECISIONS since Tue 01-08 09:00 UTC (the last 24 hours): 0 by the owner, 1 by leaders, 0 approvals');
+  });
 });
 
 describe('agendaCallLines (T5682)', () => {
@@ -134,7 +168,7 @@ describe('agendaCallLines (T5682)', () => {
 
   it("lists only the leaders' calls, those on what the owner set first, with no approvals or owner's decisions", () => {
     const lines = agendaCallLines(
-      [call({ task: 'T1' }), call({ task: 'T2', ownerSet: true, why: 'sooner' }), call({ task: 'T3', category: 'approval', changes: [] }), call({ task: 'T4', kind: 'owner', by: 'owner', category: 'decision', changes: [] })],
+      { calls: [call({ task: 'T1' }), call({ task: 'T2', ownerSet: true, why: 'sooner' }), call({ task: 'T3', category: 'approval', changes: [] }), call({ task: 'T4', kind: 'owner', by: 'owner', category: 'decision', changes: [] })], holds: [] },
       TimeZone.UTC,
       'teamrig',
     );
@@ -146,12 +180,24 @@ describe('agendaCallLines (T5682)', () => {
   });
 
   it('gives no block when no leader made a call', () => {
-    assert.deepEqual(agendaCallLines([call({ category: 'approval' }), call({ kind: 'owner', by: 'owner' })], TimeZone.UTC, 'teamrig'), []);
+    assert.deepEqual(agendaCallLines({ calls: [call({ category: 'approval' }), call({ kind: 'owner', by: 'owner' })], holds: [] }, TimeZone.UTC, 'teamrig'), []);
+  });
+
+  it('puts the budget holds after the calls, and gives a block from holds alone', () => {
+    assert.deepEqual(agendaCallLines({ calls: [call({ task: 'T1' })], holds: [hold({})] }, TimeZone.UTC, 'teamrig'), [
+      "LEADERS' CALLS 2 since the meeting before, 0 on what the owner set (!)",
+      '  Tue 01-08 09:00 UTC T1 priority p2 -> p1 by lead, why: none given -> open',
+      '  Tue 01-08 09:00 UTC alpha budget stop until 18:00 UTC by lead, why: "owner order"',
+    ]);
+    assert.deepEqual(agendaCallLines({ calls: [], holds: [hold({})] }, TimeZone.UTC, 'teamrig'), [
+      "LEADERS' CALLS 1 since the meeting before, 0 on what the owner set (!)",
+      '  Tue 01-08 09:00 UTC alpha budget stop until 18:00 UTC by lead, why: "owner order"',
+    ]);
   });
 
   it(`cuts the rows at ${AGENDA_ROWS} and names overview for the rest`, () => {
     const lines = agendaCallLines(
-      Array.from({ length: AGENDA_ROWS + 2 }, (_, index) => call({ task: `T${index + 1}` })),
+      { calls: Array.from({ length: AGENDA_ROWS + 2 }, (_, index) => call({ task: `T${index + 1}` })), holds: [] },
       TimeZone.UTC,
       'teamrig',
     );

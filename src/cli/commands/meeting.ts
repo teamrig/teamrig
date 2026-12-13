@@ -285,7 +285,7 @@ async function printAgenda(args: ParsedArgs, runtime: CliRuntime, mk: MeetingKit
   lines.forEach((line) => runtime.out.stdout(line));
   // The same window as DONE, so a call heard in the meeting before is not heard again.
   const calls = await readDecisions({ runtime, kit: mk.kit, config: mk.config }, DOCUMENT_CONNECTORS, () => since);
-  agendaCallLines(calls.body.calls, mk.zone, KIT_NAME).forEach((line) => runtime.out.stdout(line));
+  agendaCallLines(calls.body, mk.zone, KIT_NAME).forEach((line) => runtime.out.stdout(line));
   calls.problems.forEach((problem) => runtime.out.stdout(`PROBLEM ${problem}`));
   statsTopLines(await foldStats(runtime, rolled, AGENDA_STATS_RANGE), own.team, teams.map((team) => team.team)).forEach((line) => runtime.out.stdout(line));
   runtime.out.stdout(`  each other section: ${KIT_NAME} stats --tree --session ${mk.lead} (new work, speed, delays, waits, bugs, people, goals, areas)`);
