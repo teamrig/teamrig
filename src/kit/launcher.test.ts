@@ -35,11 +35,23 @@ const SHIPPED: Readonly<Record<string, string>> = {
   'dist/core/words.js': 'export const words = 2;\r\n',
 };
 
+/** A runtime dependency as the build copies it (tools/build/vendor.ts): its package.json, its .js and its license. */
+const VENDORED: Readonly<Record<string, string>> = {
+  'dist/node_modules/@scope/dep/package.json': '{"name":"@scope/dep","version":"1.0.0"}\n',
+  'dist/node_modules/@scope/dep/index.js': 'exports.dep = 1;\n',
+  'dist/node_modules/@scope/dep/LICENSE': 'Apache License\n',
+};
+
 /** A kit home with one intact version, `current` naming it, and its record matching its list. */
 function installed(): MemoryLauncherFiles {
+  return installedWith(SHIPPED);
+}
+
+/** A kit home with one intact version of `shipped`, each file in its list, `current` naming it, its record matching. */
+function installedWith(shipped: Readonly<Record<string, string>>): MemoryLauncherFiles {
   const files = new MemoryLauncherFiles();
   const list: Record<string, string> = {};
-  for (const [path, text] of Object.entries(SHIPPED)) {
+  for (const [path, text] of Object.entries(shipped)) {
     files.put(join(FOLDER, path), text);
     list[path] = textHash(text);
   }
@@ -128,6 +140,30 @@ describe('checkInstall', () => {
     assert.deepEqual(await checkInstall(stray, KIT, MAIN, LAUNCHER_HASH), { kind: 'broken', why: 'teamrig files changed: dist/cli/extra.js not in the list' });
     assert.deepEqual(await checkInstall(modules, KIT, MAIN, LAUNCHER_HASH), { kind: 'broken', why: 'teamrig files changed: node_modules not in the list' });
     assert.deepEqual(await checkInstall(link, KIT, MAIN, LAUNCHER_HASH), { kind: 'broken', why: 'teamrig files changed: dist/cli/linked.js not in the list' });
+  });
+
+  it('runs a version whose build copied its runtime dependencies into dist/node_modules, each file listed', async () => {
+    const files = installedWith({ ...SHIPPED, ...VENDORED });
+    assert.deepEqual(await checkInstall(files, KIT, MAIN, LAUNCHER_HASH), { kind: 'intact', entry: join(FOLDER, MAIN) });
+  });
+
+  it('refuses a file in dist/node_modules the list does not name, or a vendored file that changed', async () => {
+    const extra = installedWith({ ...SHIPPED, ...VENDORED });
+    extra.put(join(FOLDER, 'dist/node_modules/@scope/dep/planted.js'), 'x');
+    const changed = installedWith({ ...SHIPPED, ...VENDORED });
+    changed.put(join(FOLDER, 'dist/node_modules/@scope/dep/index.js'), 'exports.dep = 2;\n');
+    assert.deepEqual(await checkInstall(extra, KIT, MAIN, LAUNCHER_HASH), { kind: 'broken', why: 'teamrig files changed: dist/node_modules/@scope/dep/planted.js not in the list' });
+    assert.deepEqual(await checkInstall(changed, KIT, MAIN, LAUNCHER_HASH), { kind: 'broken', why: 'teamrig files changed: dist/node_modules/@scope/dep/index.js' });
+  });
+
+  it('refuses a node_modules anywhere but dist/node_modules, even one whose files the list names', async () => {
+    for (const folder of ['node_modules/@scope/dep', 'dist/cli/node_modules/@scope/dep', 'dist/node_modules/@scope/dep/node_modules/inner', 'hooks/node_modules/dep']) {
+      const path = `${folder}/index.js`;
+      const files = installedWith({ ...SHIPPED, [path]: 'exports.x = 1;\n' });
+      const why = await checkInstall(files, KIT, MAIN, LAUNCHER_HASH);
+      assert.equal(why.kind, 'broken', folder);
+      assert.match(why.kind === 'broken' ? why.why : '', /^teamrig files changed: .*node_modules.* not in the list$/, folder);
+    }
   });
 
   it('refuses a listed file that changed or is gone, naming it', async () => {

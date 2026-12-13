@@ -122,6 +122,23 @@ async function walk(files: LauncherFiles, folder: string, prefix: string): Promi
   return found;
 }
 
+/**
+ * The one node_modules a version may hold: the build's copy of each runtime dependency (tools/build/vendor.ts), where
+ * Node finds a dist file's bare import first. It sits in dist/, so each file in it must be listed like any other.
+ */
+export const VENDOR_FOLDER = 'dist/node_modules';
+
+/**
+ * True when a walked path is not the build's: a node_modules anywhere but VENDOR_FOLDER (one nested in it too, as Node
+ * would load from it first), or, in dist/, a link, or a file the list does not name.
+ */
+function isStray(entry: { readonly path: string; readonly kind: LauncherEntry['kind'] }, list: ReadonlyMap<string, string>): boolean {
+  const parts = entry.path.split('/');
+  const vendored = entry.path === VENDOR_FOLDER || entry.path.startsWith(`${VENDOR_FOLDER}/`);
+  if (parts.includes('node_modules') && (!vendored || parts.lastIndexOf('node_modules') !== 1)) return true;
+  return entry.path.startsWith('dist/') && entry.path !== LIST_PATH && entry.kind !== 'folder' && (entry.kind !== 'file' || !list.has(entry.path));
+}
+
 /** The cached stats of the files the last full check found intact, for one list and one launcher (C6). */
 interface Verified {
   readonly listHash: string;
@@ -186,9 +203,7 @@ export async function checkInstall(files: LauncherFiles, kitHome: string, entryP
     return { kind: 'broken', why: 'teamrig files moved' };
   }
   const tree = await walk(files, versionFolder, '');
-  const strays = tree.filter(
-    (entry) => entry.path.split('/').includes('node_modules') || (entry.path.startsWith('dist/') && entry.path !== LIST_PATH && entry.kind !== 'folder' && (entry.kind !== 'file' || !list.has(entry.path))),
-  );
+  const strays = tree.filter((entry) => isStray(entry, list));
   if (strays.length > 0) return { kind: 'broken', why: `teamrig files changed: ${firstPaths(strays.map((entry) => entry.path))} not in the list` };
   return checkListed(files, versionFolder, list, { listHash: textHash(listText), launcherHash }, entryPath);
 }
