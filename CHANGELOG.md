@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.562.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.561.0...teamrig-v0.562.0) (2026-12-13)
+
+
+### Features
+
+* **automode:** read the rules that stop teamrig from every rules file a session loads (T6903) ([e13561d](https://github.com/teamrig/teamrig/commit/e13561d64c1275acced3510ea01bffcbf4dc8554))
+* **codex-cli:** name the forbidden and prompt rules on teamrig in any rules file (T6903) ([010dcbb](https://github.com/teamrig/teamrig/commit/010dcbba86b139089975e3d3d93b07c9b89a34ae))
+* **config:** delivery.queue.allCoreKinds names the step kinds whose runner takes every core (T6513) ([64be1c3](https://github.com/teamrig/teamrig/commit/64be1c39ffa954aee4c319e59adf6cc96a9a0115))
+* **kit:** kit update checks the release attestation in teamrig, no gh needed (T6917) ([93db4c3](https://github.com/teamrig/teamrig/commit/93db4c3a9eb9c50e364c2d8aa001aec06f94498a))
+* **kit:** verify a release list's Sigstore bundle in teamrig against a pinned trusted root (T6917) ([bb8db68](https://github.com/teamrig/teamrig/commit/bb8db68e4467e30e147c7b143a057e6a9b5cb2c3))
+* **meeting:** the daily agenda lists the leaders' calls since the meeting before, those on what the owner set first ([#3250](https://github.com/teamrig/teamrig/issues/3250)) ([89d9bb3](https://github.com/teamrig/teamrig/commit/89d9bb32e94e2b249b1b2a33734aa9276e39188d))
+* **queue:** a step of delivery.queue.allCoreKinds never shares the host with another such step (T6513) ([789f811](https://github.com/teamrig/teamrig/commit/789f811bce5875e4b8f598d5188f6f463ad6aeff))
+* **update:** a leader's change with no note to a task the owner asked for warns that the owner reads it with no why ([#3250](https://github.com/teamrig/teamrig/issues/3250)) ([86d5746](https://github.com/teamrig/teamrig/commit/86d57465494528d142e9331cca95412bffb91d95))
+* **wake:** a pile of unseen work below wake.priority wakes a session once (T6895) ([35a1645](https://github.com/teamrig/teamrig/commit/35a1645e3a6cb035e27d7b1bb0d969a155c1b5f6))
+
+
+### Bug Fixes
+
+* **antigravity-cli:** deny reads of the ecdsa and dsa ssh keys in the home folder ([2f50264](https://github.com/teamrig/teamrig/commit/2f502645c9ace9ae435e974c5f5f2bf152c4dadb))
+* **antigravity-cli:** MCP result hooks match call_mcp_tool, the one tool agy 1.5.22 runs every MCP call through ([dc5ad77](https://github.com/teamrig/teamrig/commit/dc5ad77f210eacc2e7fbc06775ee21a09869cda9)), closes [#3363](https://github.com/teamrig/teamrig/issues/3363)
+* **antigravity-cli:** word the output-redact row in plain ASCII ([2d3b170](https://github.com/teamrig/teamrig/commit/2d3b170ede0ad874e69a40f2912b70b4201c46f6))
+* **doctor:** the task-ui check passes on the docked pane, under its name before or after the rename ([a4f7365](https://github.com/teamrig/teamrig/commit/a4f7365cc25b6afd439233c9629ac64db4251748))
+* **idle-pass:** a HOOKLESS line says what kept it and names both routes when no process proves its tab runs (T6979) ([3b8a31e](https://github.com/teamrig/teamrig/commit/3b8a31ea15aae1a28bb6d7a14a30986e419c7781))
+* **inbox:** a wake to a session with no running tab that teamrig did not close says AWAY, never WAKES (T6979) ([de3ab7f](https://github.com/teamrig/teamrig/commit/de3ab7fbbecc99391dde7de1da54abb5d173982f))
+* **settings-writers:** setup hosts --yes is the person's alone, as setup hooks is (T6961) ([75e7e0b](https://github.com/teamrig/teamrig/commit/75e7e0b7acbe3133d9ea44a05401468e706fee92))
+* **update:** the update notice tracks the pane under its new name, teamrig-ui ([4fe5f16](https://github.com/teamrig/teamrig/commit/4fe5f16d974ece5612f9ce9a8f66ba3f9a773352))
+
 ## [0.561.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.560.0...teamrig-v0.561.0) (2026-12-12)
 
 
