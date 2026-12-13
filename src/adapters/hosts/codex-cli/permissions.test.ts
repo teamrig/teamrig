@@ -223,6 +223,38 @@ describe('codexPermissions deny rules (T6173)', () => {
     assert.ok(how.startsWith(`add this line to ${file} yourself`), how);
   });
 
+  describe('edit of deny.rules (T7021)', () => {
+    const edit = denyRules.edit;
+    if (edit === undefined) throw new Error('Codex CLI has no deny edit');
+    const own = "# mine\r\nprefix_rule(pattern = ['printenv'], decision = 'forbidden')\r\nprefix_rule(pattern = [\"git\", \"push\"], decision = \"prompt\")";
+
+    it('creates the file with its header and one rule a line, which reads back as the lines', () => {
+      const created = valueOf(edit.add(undefined, ['printenv', 'Get-ChildItem env:']));
+      assert.match(created, /^# Secret deny lines added by teamrig install;.*\n/);
+      assert.ok(created.endsWith('prefix_rule(pattern = ["printenv"], decision = "forbidden")\nprefix_rule(pattern = ["Get-ChildItem", "env:"], decision = "forbidden")\n'), created);
+      assert.deepEqual(valueOf(denyRules.read(created)), ['printenv', 'Get-ChildItem env:']);
+    });
+
+    it("adds only the lines the person's file lacks in any spelling, after the person's text, which stays as written", () => {
+      const added = valueOf(edit.add(own, ['printenv', 'env', 'env']));
+      assert.equal(added, `${own}\nprefix_rule(pattern = ["env"], decision = "forbidden")\n`);
+      assert.deepEqual(edit.add(added, ['printenv', 'env']), { ok: true, value: added });
+    });
+
+    it("takes out only the lines in teamrig's form, leaving the person's own spelling and line breaks", () => {
+      const added = valueOf(edit.add(own, ['printenv', 'env']));
+      assert.equal(valueOf(edit.remove(added, ['printenv', 'env'])), `${own}\n`);
+      assert.deepEqual(edit.remove(own, ['env']), { ok: true, value: own });
+    });
+
+    it('never rewrites a file Codex could not read, nor adds a line it would not read back', () => {
+      assert.equal(edit.add('prefix_rule(pattern = ["a"', ['env']).ok, false);
+      assert.equal(edit.remove('prefix_rule(pattern = ["a"', ['env']).ok, false);
+      // JSON escapes a NUL word as \u0000, which Codex's string reader does not take.
+      assert.deepEqual(edit.add(undefined, ['\u0000']), { ok: false, problem: 'a deny line Codex CLI would not read back' });
+    });
+  });
+
   it("reads the forbidden rules of teamrig's own file back", () => {
     const lines = permissions.denyLines('win32', 'C:\\people\\sam');
     assert.deepEqual(valueOf(denyRules.read(document.format({ allow: ['teamrig list'], deny: [...lines] }))), lines);

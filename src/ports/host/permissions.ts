@@ -118,8 +118,25 @@ export type HostRulesPlace = { readonly loads: 'always' | 'trusted-project' } & 
 );
 
 /**
+ * How `teamrig install` adds the missing secret deny lines to the person's own file (`HostDenyRules.addTo`), and how
+ * `teamrig uninstall` takes out only the lines it recorded adding. Every other rule, setting and line of the file is
+ * kept where it was, and a text the host could not read is never rewritten.
+ */
+export interface HostDenyEdit {
+  /**
+   * The file's text with each of `lines` it does not hold added after the person's own rules; `text` is undefined when
+   * the file does not exist. The text unchanged when it holds them all; a problem, never quoting the text, when the
+   * host could not read it.
+   */
+  add(text: string | undefined, lines: readonly string[]): PermissionsAnswer<string>;
+  /** The file's text with exactly these lines taken out, the text unchanged when it holds none; a problem, never quoting the text, when the host could not read it. */
+  remove(text: string, lines: readonly string[]): PermissionsAnswer<string>;
+}
+
+/**
  * The deny rules a session obeys, as doctor and `check` read them to find a missing secret deny line: every file they
- * come from, how one reads, and where the person adds a missing line. teamrig never writes them.
+ * come from, how one reads, and where a missing line goes: `teamrig install` adds it through `edit`, or the person by
+ * `howToAdd` on a host without one.
  */
 export interface HostDenyRules {
   /** The files and folders a session started in `project` reads deny rules from, in the order the core reads them. */
@@ -142,6 +159,11 @@ export interface HostDenyRules {
    * them through it in place of `HostPermissions.blockRules` (T6903). Added in plugin API 2.x as optional.
    */
   readonly blockRules?: (text: string, program: string) => PermissionsAnswer<readonly HostBlockRule[]>;
+  /**
+   * How the lines in `addTo`'s file are added and taken out; absent on a host whose file teamrig cannot edit safely,
+   * where install leaves the person `howToAdd`. Added in plugin API 2.x as optional.
+   */
+  readonly edit?: HostDenyEdit;
 }
 
 /**

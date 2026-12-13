@@ -1,4 +1,4 @@
-import { isRecord, isStringArray, jsonSettingsDenyRules, jsonSettingsDocument, type HostBlockRule, type HostPaths, type HostPermissions, type JsonRecord, type PermissionsAnswer, type PermissionsReading, type TrustedRoutesPlan } from '../../../plugin-api/index.ts';
+import { isRecord, isStringArray, jsonDenyListEdit, jsonSettingsDenyRules, jsonSettingsDocument, type HostBlockRule, type HostPaths, type HostPermissions, type JsonRecord, type PermissionsAnswer, type PermissionsReading, type TrustedRoutesPlan } from '../../../plugin-api/index.ts';
 import { claudeAllowGrammar } from './allow-grammar.ts';
 
 /**
@@ -254,7 +254,7 @@ export const hostPermissions = (paths: Pick<HostPaths, 'userSettings' | 'folderS
   denySetting: `${PERMISSIONS_KEY}.${DENY_KEY}`,
   read,
   denyLines: secretDenyLines,
-  denyRules: jsonSettingsDenyRules(paths, (settings) => read(settings).deny, `${PERMISSIONS_KEY}.${DENY_KEY}`),
+  denyRules: { ...jsonSettingsDenyRules(paths, (settings) => read(settings).deny, `${PERMISSIONS_KEY}.${DENY_KEY}`), edit: jsonDenyListEdit(PERMISSIONS_KEY, DENY_KEY) },
   writeAllow,
   prefixAllowRules,
   allowGrammar: claudeAllowGrammar,
