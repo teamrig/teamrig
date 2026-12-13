@@ -18,6 +18,7 @@ import { FakeFolderRunner } from './fake-folder-runner.ts';
 export type HostWorld = Pick<
   CliRuntime,
   | 'readStdin'
+  | 'readLine'
   | 'interactive'
   | 'platform'
   | 'host'
@@ -47,8 +48,11 @@ export type HostWorld = Pick<
  * no timer), so no limit is reached.
  */
 export function quietHost(stdin: string): HostWorld {
+  // A question's answers come from the same stdin, a line each, then its end.
+  const lines = stdin === '' ? [] : stdin.split('\n');
   return {
     readStdin: async () => stdin,
+    readLine: async () => lines.shift(),
     interactive: true,
     platform: 'linux',
     host: SHIPPED_HOST,

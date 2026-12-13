@@ -208,6 +208,11 @@ export interface CliRuntime {
   readonly cmdShimLine?: string | undefined;
   /** All of stdin, for hooks, which Claude Code feeds one JSON object. */
   readStdin(): Promise<string>;
+  /**
+   * The next line the person types on stdin, undefined at its end: the answer to a question asked in their own
+   * terminal (`interactive`), such as `teamrig install`'s yes (src/cli/terminal-yes.ts).
+   */
+  readLine(): Promise<string | undefined>;
   /** A new unique id, such as a host lock's token. */
   newId(): string;
 }

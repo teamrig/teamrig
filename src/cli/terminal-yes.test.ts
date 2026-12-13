@@ -1,0 +1,51 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import type { HostSource } from '../composition/host-ports.ts';
+import { bareHost } from '../testing/bare-host.ts';
+import { SHIPPED_HOST } from '../testing/host.ts';
+import { quietWorld } from '../testing/quiet-world.ts';
+import type { Output } from './runtime.ts';
+import { askYes, mayAskYes } from './terminal-yes.ts';
+
+const bare: HostSource = () => bareHost();
+
+function asking(interactive: boolean, env: Readonly<Record<string, string | undefined>>, host: HostSource = SHIPPED_HOST): boolean {
+  const { shippedHosts } = quietWorld();
+  return mayAskYes({ interactive, host, shippedHosts, env, platform: 'linux' });
+}
+
+/** Asks the question with `stdin` typed, returning the answer and the lines printed. */
+async function answer(stdin: string): Promise<{ readonly yes: boolean; readonly printed: readonly string[] }> {
+  const printed: string[] = [];
+  const out: Output = { stdout: (line) => printed.push(line), stderr: (line) => printed.push(line) };
+  const yes = await askYes({ out, readLine: quietWorld('dev', stdin).readLine }, 'Install teamrig?');
+  return { yes, printed };
+}
+
+describe('mayAskYes', () => {
+  it("asks in the person's own terminal on a host that tells their run from an agent's", () => {
+    assert.equal(asking(true, {}), true);
+  });
+
+  it("never asks in an agent's run, a run off a terminal, or on a host that cannot tell the two apart", () => {
+    assert.equal(asking(true, { CLAUDECODE: '1' }), false);
+    assert.equal(asking(false, {}), false);
+    assert.equal(asking(true, {}, bare), false);
+  });
+});
+
+describe('askYes', () => {
+  it('prints the question with its default and takes y or yes, any case or spacing, as a yes', async () => {
+    for (const typed of ['y', 'yes', ' Y ', 'YES\r']) {
+      const { yes, printed } = await answer(typed);
+      assert.equal(yes, true, typed);
+      assert.deepEqual(printed, ['Install teamrig? [y/N]']);
+    }
+  });
+
+  it("takes an empty line, any other word or the input's end as a no", async () => {
+    for (const typed of ['', 'n', 'no', 'yep', 'y es']) {
+      assert.equal((await answer(typed)).yes, false, JSON.stringify(typed));
+    }
+  });
+});
