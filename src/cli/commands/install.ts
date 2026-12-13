@@ -11,6 +11,7 @@ import { ASK_SWITCH, askYes, mayAskYes } from '../terminal-yes.ts';
 import { indentedRun } from './install-indent.ts';
 import { inputsStep, type InputsMode } from './install-inputs.ts';
 import { autoModeStep } from './install-automode.ts';
+import { denyLinesStep } from './install-deny-lines.ts';
 import { restoreStep } from './install-restore.ts';
 import { statusLineStep } from './install-status-line.ts';
 import { tabTitleStep } from './install-tab-title.ts';
@@ -25,7 +26,8 @@ import { hostSetup } from './setup-hosts.ts';
  * teamrig ships an adapter for, or only the one `--host` names, as `setup hosts` does, then the task UI for those AI
  * CLIs (install-task-ui.ts): docked where the AI CLI installs plugins, else the pinned standalone UI, then teamrig's
  * status line in each of them that draws one (install-status-line.ts), then teamrig's allow rules in each that keeps
- * permission rules (install-automode.ts), then the switch in each that leaves the tab's title to teamrig
+ * permission rules (install-automode.ts), then the secret deny lines each of those lacks, added to the person's own
+ * file and named in the install record so `kit uninstall` takes out only those (install-deny-lines.ts), then the switch in each that leaves the tab's title to teamrig
  * (install-tab-title.ts), then the logon check and shortcut that restore the sessions after a
  * crash or reboot, once for the machine (install-restore.ts), then the inputs a person chooses or holds: kit
  * auto-update, the team's repository keys and owner key (install-inputs.ts). Without --yes it shows what each step would do
@@ -74,10 +76,12 @@ async function installSteps(args: ParsedArgs, runtime: CliRuntime, source: KitSo
   const taskUi = kit === EXIT.ok ? await taskUiStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'task UI');
   const statusLine = kit === EXIT.ok ? await statusLineStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'status line');
   const autoMode = kit === EXIT.ok ? await autoModeStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'auto mode');
+  const denyLines = kit === EXIT.ok ? await denyLinesStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'deny lines');
   const tabTitle = kit === EXIT.ok ? await tabTitleStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'tab title');
   const restore = kit === EXIT.ok ? await restoreStep(runtime, write) : skippedOnKit(runtime, 'restore');
   const inputs = kit === EXIT.ok ? await inputsStep(runtime, mode) : skippedOnKit(runtime, 'inputs');
-  return [prerequisites, kit, hosts, taskUi, statusLine, autoMode, tabTitle, restore, inputs].every((code) => code === EXIT.ok) ? EXIT.ok : EXIT.failed;
+  const codes = [prerequisites, kit, hosts, taskUi, statusLine, autoMode, denyLines, tabTitle, restore, inputs];
+  return codes.every((code) => code === EXIT.ok) ? EXIT.ok : EXIT.failed;
 }
 
 /** A step that runs on the kit, skipped as the kit's step failed. */
