@@ -7587,8 +7587,8 @@ kit home (a status line it cannot replace is left to you in a `NOTE`). `STEP aut
 permission rules gets teamrig's allow rules synced, as `teamrig automode install` does; run from a team's project it
 also writes the team's own lines, else a `NOTE` says to run `teamrig automode install --yes` there. `STEP deny lines`: each AI CLI that keeps
 permission rules gets the secret deny lines `teamrig doctor` checks for (`deny-missing`) that no file it loads holds,
-added to your own file after your own rules, which stay as they are (Claude Code's `permissions.deny` in your user
-settings, Codex CLI's `deny.rules` in its rules folder); a deny line beats any hook's allow and auto mode. Each line
+added to your own file after your own rules, which stay as they are (the AI CLI's user settings or rules file, which
+the step names); a deny line beats any hook's allow and auto mode. Each line
 added is first named in the kit home's `install-record.json`, so `teamrig kit uninstall` takes out only those; an AI
 CLI whose file teamrig cannot edit gets a `PENDING` line naming what to add, and one whose rules file it cannot read
 fails the step, as its AI CLI would drop every rule. `STEP tab title`:
