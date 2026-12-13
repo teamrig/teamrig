@@ -4,6 +4,7 @@ import {
   isStringArray,
   type HostBlockRule,
   type HostBypassFiles,
+  type HostDenyEdit,
   type HostDenyRules,
   type HostDeps,
   type HostPermissions,
@@ -42,7 +43,7 @@ const FORBIDDEN_DECISION = 'forbidden';
 const PROMPT_DECISION = 'prompt';
 const RULES_FOLDER = 'rules';
 const RULES_FILE = 'teamrig.rules';
-/** The person's own file for deny lines doctor finds missing; teamrig never writes it. */
+/** The person's own file for the secret deny lines: `teamrig install` adds the missing ones after the person's own. */
 const DENY_RULES_FILE = 'deny.rules';
 /** Codex loads every file of this extension in the rules folder. */
 const RULES_EXTENSION = '.rules';
@@ -321,13 +322,45 @@ function foldersDown(project: string, path: typeof posix): readonly string[] {
   }
 }
 
+/** The first line of a `deny.rules` teamrig creates, so the person knows whose lines are in it. */
+const DENY_HEADER = '# Secret deny lines added by teamrig install; teamrig uninstall takes out only the lines it added.';
+
+/**
+ * The edit of the person's `deny.rules`: an added rule goes on its own line after the person's, in the one grammar
+ * `format` prints; one taken out is a line of exactly that form, so a rule the person wrote another way stays. A file
+ * Codex could not read is never rewritten, and an added text is read back before it is given, as one rule Codex cannot
+ * parse would make it drop every rules file.
+ */
+const denyEdit: HostDenyEdit = {
+  add: (text, lines) => {
+    const held: PermissionsAnswer<readonly string[]> = text === undefined ? { ok: true, value: [] } : forbiddenPrefixRules(text);
+    if (!held.ok) return held;
+    const missing = lines.filter((line, at) => !held.value.includes(line) && lines.indexOf(line) === at);
+    if (missing.length === 0 && text !== undefined) return { ok: true, value: text };
+    const head = text === undefined ? `${DENY_HEADER}\n` : text === '' || text.endsWith('\n') ? text : `${text}\n`;
+    const added = head + missing.map((rule) => `${ruleLine(rule, FORBIDDEN_DECISION)}\n`).join('');
+    const readBack = forbiddenPrefixRules(added);
+    if (!readBack.ok || missing.some((rule) => !readBack.value.includes(rule))) return { ok: false, problem: 'a deny line Codex CLI would not read back' };
+    return { ok: true, value: added };
+  },
+  remove: (text, lines) => {
+    const held = forbiddenPrefixRules(text);
+    if (!held.ok) return held;
+    const out = new Set(lines.map((rule) => ruleLine(rule, FORBIDDEN_DECISION)));
+    // Each line keeps its own break, `\r\n` or `\n`, so the text left is the person's byte for byte.
+    const all = text.split(/(?<=\n)/);
+    const kept = all.filter((line) => !out.has(line.trim()));
+    return { ok: true, value: kept.length === all.length ? text : kept.join('') };
+  },
+};
+
 /**
  * Where Codex reads a session's deny rules: every `.rules` file in the `rules` folder of each config layer (rust-v0.171.0
  * core/src/exec_policy.rs `policy_files`), each read for its `forbidden` prefix rules in any spelling (rules-deny.ts):
  * the system layer's and Codex home's, always loaded, then each `.codex` folder from the project's root down to it,
  * loaded only in a project the person trusts (one equal to Codex home is that layer, so it is skipped). teamrig takes
  * every folder above the project, as it cannot tell where Codex's root marker puts the root. A missing line goes into
- * `deny.rules` in Codex home, which teamrig never writes, as rule lines joined into one line.
+ * `deny.rules` in Codex home: `teamrig install` adds it there (`denyEdit`), else the person as rule lines joined into one line.
  */
 function denyRules(env: HostDeps['env'], platform: HostDeps['platform']): HostDenyRules {
   const path = platform === 'win32' ? win32 : posix;
@@ -357,6 +390,7 @@ function denyRules(env: HostDeps['env'], platform: HostDeps['platform']): HostDe
     howToAdd: (file, lines) =>
       `add this line to ${file} yourself (Codex CLI loads every ${RULES_EXTENSION} file beside it, and one it cannot read makes it drop them all): ` +
       lines.map((rule) => ruleLine(rule, FORBIDDEN_DECISION)).join(STATEMENT_SEPARATOR),
+    edit: denyEdit,
   };
 }
 
