@@ -42,6 +42,7 @@ import { kitLauncherHooksOf } from '../host.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { readUserSettings } from '../user-settings.ts';
 import { denyRemovalPreview, denyRemovals, removeDenyLines } from './uninstall-deny-lines.ts';
+import { hookRemovalPreview, hookRemovals, removeHookBlocks } from './uninstall-git-hooks.ts';
 
 /**
  * `teamrig kit ...`: teamrig's own install under the kit home (src/kit/kit-versions.ts), the copy of each release a
@@ -616,7 +617,8 @@ async function hooksRemovals(runtime: CliRuntime, kitHome: string): Promise<read
  * `teamrig kit uninstall [--yes]`: takes teamrig's handlers that run this kit home's launcher out of each hooks file of
  * the person's whose host runs the kit launcher (the person's own handlers and another kit home's stay, T6321; the old
  * file is kept in the kit's backups folder first) and the secret deny lines the install record says `teamrig install`
- * added (src/cli/commands/uninstall-deny-lines.ts, only those), then removes the launcher, its shims, the records naming the version
+ * added (src/cli/commands/uninstall-deny-lines.ts, only those) and the block of hook lines it put into each git hook
+ * script (src/cli/commands/uninstall-git-hooks.ts, only a block as install recorded it), then removes the launcher, its shims, the records naming the version
  * in use and every kept version, under the install lock, and last takes the bin folder a session start put on the
  * user's PATH (src/restore/cli-on-path.ts) back off it, only that entry. The teams, the backups and the install clone
  * stay. Without `--yes` it counts what would go and removes nothing; any hooks file it cannot edit refuses the run
@@ -628,6 +630,7 @@ export async function kitUninstall(args: ParsedArgs, runtime: CliRuntime): Promi
   const kitHome = kitHomeOf(runtime);
   const removals = await hooksRemovals(runtime, kitHome);
   const deny = await denyRemovals(runtime, kitHome);
+  const gitHooks = await hookRemovals(runtime, kitHome);
   const parts = await kitInstallParts(runtime.files, kitHome);
   const { userPath } = runtime.restore;
   const bin = cliLauncherFolder(kitHome);
@@ -640,6 +643,10 @@ export async function kitUninstall(args: ParsedArgs, runtime: CliRuntime): Promi
       runtime.out.stdout(removal.file === undefined ? none : `${preview} ${removal.target}: removed ${removal.removed}`);
     }
     deny.removals.forEach((removal) => runtime.out.stdout(denyRemovalPreview(removal, preview)));
+    for (const removal of gitHooks) {
+      const line = hookRemovalPreview(removal, preview);
+      if (line !== undefined) runtime.out.stdout(line);
+    }
     runtime.out.stdout(`${preview} ${kitHome}: versions ${countedList(parts.versions)}; files ${countedList(parts.files)}`);
     if (onPath) runtime.out.stdout(`${preview} ${bin} from the user's PATH (${userPath.where})`);
     runtime.out.stdout(stays);
@@ -653,6 +660,8 @@ export async function kitUninstall(args: ParsedArgs, runtime: CliRuntime): Promi
     runtime.out.stdout(`WROTE ${removal.target}: removed ${removal.removed}; the old file is at ${backup}`);
   }
   await removeDenyLines(runtime, kitHome, deny);
+  // The git hook blocks go before the launcher too: a block left calling a removed teamrig would refuse every commit.
+  const modesKept = await removeHookBlocks(runtime, kitHome, gitHooks);
   const outcome = await uninstallKit({ files: runtime.files, tree: runtime.kitTree, kitHome, lock: commandLockOf(runtime, kitHome) });
   if (outcome.kind === 'busy') {
     throw new RefusedError(`teamrig kit uninstall: ${KIT_LOCK_BUSY}; the hooks files above no longer run it: run this again to remove the kit home`);
@@ -668,7 +677,7 @@ export async function kitUninstall(args: ParsedArgs, runtime: CliRuntime): Promi
   if (outcome.failed.length > 0) {
     runtime.out.stdout(`NOTE left in place, a running process holds a file in it: ${outcome.failed.join(', ')}; run it again once that process ends`);
   }
-  return outcome.failed.length > 0 || pathProblem !== undefined ? EXIT.failed : EXIT.ok;
+  return outcome.failed.length > 0 || pathProblem !== undefined || !modesKept ? EXIT.failed : EXIT.ok;
 }
 
 /** Takes `folder` off the user's PATH: undefined once done, else what stopped it. */

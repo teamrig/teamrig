@@ -1,7 +1,7 @@
 import { extname, join } from 'node:path';
 import { writeTextWithBackup } from '../../config/load.ts';
 import { isUnsupported } from '../../ports/host/index.ts';
-import { installRecordPath, readInstallRecord, withDenyLines, writeInstallRecord, type InstallRecord } from '../install-record.ts';
+import { installRecordPath, readInstallRecord, saveInstallRecord, withDenyLines, type InstallRecord } from '../install-record.ts';
 import { RefusedError, type CliRuntime } from '../runtime.ts';
 import { denyBackupName } from './install-deny-lines.ts';
 
@@ -80,10 +80,5 @@ export async function removeDenyLines(runtime: CliRuntime, kitHome: string, plan
     record = withDenyLines(record, removal.file, []);
   }
   if (plan.removals.length === 0) return;
-  const path = installRecordPath(kitHome);
-  if (record.deny.size === 0 && Object.keys(record.rest).length === 0) {
-    await runtime.files.remove(path);
-  } else {
-    await writeInstallRecord(runtime.files, path, record);
-  }
+  await saveInstallRecord(runtime.files, installRecordPath(kitHome), record);
 }
