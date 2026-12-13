@@ -14,6 +14,7 @@ import { autoModeStep } from './install-automode.ts';
 import { denyLinesStep } from './install-deny-lines.ts';
 import { gitHooksStep } from './install-git-hooks.ts';
 import { restoreStep } from './install-restore.ts';
+import { sandboxLinesStep } from './install-sandbox-lines.ts';
 import { statusLineStep } from './install-status-line.ts';
 import { tabTitleStep } from './install-tab-title.ts';
 import { taskUiStep } from './install-task-ui.ts';
@@ -29,7 +30,9 @@ import { hostSetup } from './setup-hosts.ts';
  * status line in each of them that draws one (install-status-line.ts), then teamrig's allow rules in each that keeps
  * permission rules (install-automode.ts), then the secret deny lines each of those lacks, added to the person's own
  * file and named in the install record so `kit uninstall` takes out only those (install-deny-lines.ts), then, in a team, the secret scan and commit
- * stamp lines in a marked block of each team repository's git hook scripts (install-git-hooks.ts), then the switch in
+ * stamp lines in a marked block of each team repository's git hook scripts (install-git-hooks.ts), then, in a team
+ * whose sessions start under a workspace-write sandbox, its sandbox settings in the person's own config of each AI CLI
+ * where passing them at start costs the session a feature (install-sandbox-lines.ts), then the switch in
  * each that leaves the tab's title to teamrig (install-tab-title.ts), then the logon check and shortcut that restore the sessions after a
  * crash or reboot, once for the machine (install-restore.ts), then the inputs a person chooses or holds: kit
  * auto-update, the team's repository keys and owner key (install-inputs.ts). Without --yes it shows what each step would do
@@ -80,10 +83,11 @@ async function installSteps(args: ParsedArgs, runtime: CliRuntime, source: KitSo
   const autoMode = kit === EXIT.ok ? await autoModeStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'auto mode');
   const denyLines = kit === EXIT.ok ? await denyLinesStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'deny lines');
   const gitHooks = kit === EXIT.ok ? await gitHooksStep(runtime, write) : skippedOnKit(runtime, 'git hooks');
+  const sandboxLines = kit === EXIT.ok ? await sandboxLinesStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'sandbox lines');
   const tabTitle = kit === EXIT.ok ? await tabTitleStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'tab title');
   const restore = kit === EXIT.ok ? await restoreStep(runtime, write) : skippedOnKit(runtime, 'restore');
   const inputs = kit === EXIT.ok ? await inputsStep(runtime, mode) : skippedOnKit(runtime, 'inputs');
-  const codes = [prerequisites, kit, hosts, taskUi, statusLine, autoMode, denyLines, gitHooks, tabTitle, restore, inputs];
+  const codes = [prerequisites, kit, hosts, taskUi, statusLine, autoMode, denyLines, gitHooks, sandboxLines, tabTitle, restore, inputs];
   return codes.every((code) => code === EXIT.ok) ? EXIT.ok : EXIT.failed;
 }
 
