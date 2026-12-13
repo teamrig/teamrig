@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import type { KitConfig } from '../../config/types.ts';
 import { KIT_NAME, resolveKitHome, type TeamPaths } from '../../core/home.ts';
 import { teamPlace } from '../../delivery/places.ts';
-import { withBlock } from '../../git-hooks/hook-block.ts';
+import { runLines, withBlock } from '../../git-hooks/hook-block.ts';
 import { callsHookLine, hookScriptsDir, missingHookLines, type HookLine } from '../../git-hooks/hook-lines.ts';
 import { NEW_SCRIPT_MODE } from '../../git-hooks/hooks-place.ts';
 import { installRecordPath, readInstallRecord, withHookBlock, writeInstallRecord } from '../install-record.ts';
@@ -83,14 +83,23 @@ function byHook(hookLines: readonly HookLine[]): ReadonlyMap<string, readonly Ho
 }
 
 /**
- * Where a line that reads git's stdin goes in a script the person edits: before any line of theirs that reads it, as
- * one added below a `while read` loop, or at the end, scans nothing and passes every push (T7055 F1).
+ * How a PENDING line names a line that reads git's stdin in an sh script the person edits: as the lines printed below
+ * it, which read the ref lines once, pipe them to the scan and give them back (T7055 F1). The bare line put first would
+ * leave the script's own readers (a `while read` check, `git lfs pre-push`) none; put below them, it would scan none.
  */
-const STDIN_PLACE = "right after its #! line, before any line that reads stdin (git's ref lines: added after one, it scans nothing)";
+export const STDIN_PASTE = "as the lines below, right after its #! line, which hand git's ref lines on to the script's own lines";
 
-/** Each hook line named with the script to add it to, as a PENDING line words it; one reading stdin with its place. */
-function addsOf(hookLines: readonly HookLine[]): string {
-  return hookLines.map((hookLine) => `\`${hookLine.line}\` to ${hookLine.hook}${hookLine.readsStdin === true ? ` ${STDIN_PLACE}` : ''}`).join(', ');
+/**
+ * Each hook line named with the script to add it to, as a PENDING line words it; with `paste`, one reading stdin is
+ * named as the lines `pastedLines` prints.
+ */
+function addsOf(hookLines: readonly HookLine[], paste = true): string {
+  return hookLines.map((hookLine) => `\`${hookLine.line}\` to ${hookLine.hook}${paste && hookLine.readsStdin === true ? ` ${STDIN_PASTE}` : ''}`).join(', ');
+}
+
+/** The lines to paste for each hook line that reads stdin, the same `runLines` writes into a block, indented under PENDING. */
+function pastedLines(hookLines: readonly HookLine[]): string[] {
+  return hookLines.filter((hookLine) => hookLine.readsStdin === true).flatMap((hookLine) => runLines(hookLine).map((line) => `  + ${line}`));
 }
 
 async function repoOutcome(runtime: CliRuntime, repo: Repo, hookLines: readonly HookLine[], write: boolean): Promise<HostOutcome> {
@@ -104,7 +113,7 @@ async function repoOutcome(runtime: CliRuntime, repo: Repo, hookLines: readonly 
     const missing = await missingHookLines(runtime.files, scripts, hookLines);
     return missing.length === 0
       ? { lines: [`UNCHANGED ${name}: its hook scripts in ${scripts} call ${KIT_NAME}'s hook lines already`], failed: false }
-      : { lines: [`PENDING ${name}: git runs its hooks from ${scripts} (core.hooksPath), which install leaves to you: add ${addsOf(missing)}`], failed: false };
+      : { lines: [`PENDING ${name}: git runs its hooks from ${scripts} (core.hooksPath), which install leaves to you: add ${addsOf(missing)}`, ...pastedLines(missing)], failed: false };
   }
   const outcome: { lines: string[]; failed: boolean } = { lines: [], failed: false };
   try {
@@ -128,7 +137,7 @@ async function scriptLines(runtime: CliRuntime, name: string, file: string, hook
   if (text !== undefined && (await runtime.gitHooks.isLink(file))) {
     // A write puts a new file in the link's place: the link, and what its target holds later, would be lost (T7055 G3).
     const missing = hookLines.filter((hookLine) => !callsHookLine(text, hookLine));
-    return missing.length === 0 ? { lines: [], failed: false } : { lines: [`PENDING ${name}: ${file} is a symbolic link, which install leaves as it is: add ${addsOf(missing)} to the script it points to`], failed: false };
+    return missing.length === 0 ? { lines: [], failed: false } : { lines: [`PENDING ${name}: ${file} is a symbolic link, which install leaves as it is: add ${addsOf(missing)} to the script it points to`, ...pastedLines(missing)], failed: false };
   }
   const added = withBlock(text, hookLines);
   if (added.kind === 'unchanged') {
@@ -136,7 +145,7 @@ async function scriptLines(runtime: CliRuntime, name: string, file: string, hook
   }
   if (added.kind === 'refused') {
     const missing = hookLines.filter((hookLine) => !callsHookLine(text ?? '', hookLine));
-    return { lines: [`PENDING ${name}: ${file} takes no block, as ${added.problem}: add ${addsOf(missing)}`], failed: false };
+    return { lines: [`PENDING ${name}: ${file} takes no block, as ${added.problem}: add ${addsOf(missing, false)}`], failed: false };
   }
   const steps = added.lines.map((line) => `  + ${line}`);
   if (!write) {
