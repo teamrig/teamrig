@@ -7,8 +7,12 @@ import { KIT_VERSION } from '../../core/version.ts';
 import { KIT_CURRENT_FORMAT, kitCurrentPath, kitCurrentRecordPath } from '../../kit/kit-versions.ts';
 import type { RequirementProblem } from '../../requirements/requirements.ts';
 import { hostDeps } from '../../testing/adapter-deps.ts';
-import { CliHarness, TEAM, type RunOptions } from '../../testing/cli-harness.ts';
+import { bareHost } from '../../testing/bare-host.ts';
+import { CliHarness, TEAM, USER_HOME, type RunOptions } from '../../testing/cli-harness.ts';
 import { FakeHooks } from '../../testing/fake-hooks.ts';
+import { FakeHttp } from '../../testing/fake-http.ts';
+import { ARCHIVE_FORMAT, sha256Hex } from '../../ui/archive.ts';
+import type { UiPin } from '../../ui/released.ts';
 import { writeKitRelease } from '../../testing/kit-release.ts';
 import { SHIPPED_HOST } from '../../testing/host.ts';
 import { MemoryPathProbe } from '../../testing/memory-files.ts';
@@ -26,6 +30,35 @@ const PREVIEW_HOST = [
   '    RUN claude plugin marketplace add teamrig/teamrig',
   '    RUN claude plugin install teamrig@teamrig',
 ];
+const PANE_ADD = '/bin/claude plugin marketplace add teamrig/teamrig-pane';
+const PANE_INSTALL = '/bin/claude plugin install teamrig-ui@teamrig-pane';
+const OLD_PANE_UNINSTALL = '/bin/claude plugin uninstall teamrig-pane@teamrig-pane';
+const EVERY_COMMAND = [ADD, INSTALL, PANE_ADD, PANE_INSTALL];
+const PREVIEW_UI = [
+  'STEP task UI',
+  '  PREVIEW nothing run (add --yes to run) Claude Code: docks the task UI teamrig-ui from the teamrig-pane marketplace (teamrig/teamrig-pane)',
+  '    RUN claude plugin marketplace add teamrig/teamrig-pane',
+  '    RUN claude plugin install teamrig-ui@teamrig-pane',
+];
+const INSTALLED_UI = ['STEP task UI', '  INSTALLED Claude Code: the task UI teamrig-ui is docked; a new session shows it'];
+const SKIPPED_UI = ['STEP task UI', '  SKIPPED the task UI: it runs on the kit, whose step failed'];
+const PLUGIN_LIST = join(USER_HOME, '.claude', 'plugins', 'installed_plugins.json');
+const UI_URL = 'https://releases.example/pane/teamrig-ui.json';
+const UI_ARCHIVE = `${JSON.stringify({
+  format: ARCHIVE_FORMAT,
+  version: '0.90.0',
+  interface: '1.0',
+  entry: 'ui/main.js',
+  files: [
+    { path: 'package.json', text: '{"type":"module"}\n' },
+    { path: 'ui/main.js', text: 'export {};\n' },
+  ],
+})}\n`;
+const UI_PIN: UiPin = { version: '0.90.0', url: UI_URL, sha256: sha256Hex(new TextEncoder().encode(UI_ARCHIVE)) };
+/** An AI CLI on PATH whose program installs no plugin and that keeps no files of the person's: the standalone UI's. */
+const STANDALONE: ShippedHosts = {
+  standalone: { name: 'Some CLI', ports: (given) => ({ ...bareHost(), launcher: SHIPPED_HOST(given).launcher }), sessionVariables: NO_VARIABLES, repoGlobs: [] },
+};
 const READY = ['STEP prerequisites', '  UNCHANGED every prerequisite is met', 'STEP kit', `  UNCHANGED teamrig ${KIT_VERSION} is current in ${KIT_HOME}`];
 
 /** A machine with the claude program on PATH, its kit home running this version unless `kit` is false. */
@@ -48,11 +81,14 @@ interface InstallRun {
   readonly agent?: boolean;
   /** An environment variable a shipped AI CLI sets in its agent's runs, set in the run's environment. */
   readonly mark?: string;
+  /** The AI CLIs this teamrig ships; default Claude Code alone. */
   readonly shippedHosts?: ShippedHosts;
   readonly stdin?: string;
   readonly problems?: readonly RequirementProblem[];
   /** The script of the running teamrig, whose folder a release install copies. */
   readonly self?: string;
+  readonly releasedUi?: UiPin;
+  readonly http?: FakeHttp;
 }
 
 function run(kit: CliHarness, argv: readonly string[], given: InstallRun = {}): ReturnType<CliHarness['run']> {
@@ -65,6 +101,8 @@ function run(kit: CliHarness, argv: readonly string[], given: InstallRun = {}): 
     shippedHosts: given.shippedHosts ?? SHIPPED,
     interactive: given.interactive ?? true,
     requirements: { problems: async () => problems },
+    ...(given.releasedUi === undefined ? {} : { releasedUi: given.releasedUi }),
+    ...(given.http === undefined ? {} : { http: given.http }),
     ...(given.stdin === undefined ? {} : { stdin: given.stdin }),
     ...(given.self === undefined ? {} : { self: { node: '/usr/bin/node', script: given.self, execArgv: [] } }),
   };
@@ -77,7 +115,7 @@ describe('teamrig install', () => {
     const hooks = new FakeHooks();
     const result = await run(kit, [], { hooks, interactive: false });
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
-    assert.deepEqual(result.stdout, [...READY, ...PREVIEW_HOST, 'NOTE nothing written: run teamrig install --yes in your own terminal to install']);
+    assert.deepEqual(result.stdout, [...READY, ...PREVIEW_HOST, ...PREVIEW_UI, 'NOTE nothing written: run teamrig install --yes in your own terminal to install']);
     assert.deepEqual(hooks.ran, []);
   });
 
@@ -90,8 +128,9 @@ describe('teamrig install', () => {
       ...READY,
       'STEP hosts',
       '  INSTALLED Claude Code: teamrig from the teamrig marketplace (teamrig/teamrig); a new session runs it',
+      ...INSTALLED_UI,
     ]);
-    assert.deepEqual(hooks.commands, [ADD, INSTALL]);
+    assert.deepEqual(hooks.commands, EVERY_COMMAND);
   });
 
   it('fails the kit step where this version is not installed and the run names no release, and skips the AI CLIs', async () => {
@@ -104,6 +143,7 @@ describe('teamrig install', () => {
       `  FAILED teamrig ${KIT_VERSION} is not installed in ${KIT_HOME}, and this run names no release to install: run npx teamrig install, which names it`,
       'STEP hosts',
       '  SKIPPED every AI CLI: their hooks run the kit, whose step failed',
+      ...SKIPPED_UI,
     ]);
     assert.deepEqual(hooks.ran, []);
   });
@@ -115,7 +155,7 @@ describe('teamrig install', () => {
     assert.equal(result.code, EXIT.failed);
     assert.equal(result.stdout[0], 'STEP prerequisites');
     assert.match(result.stdout[1] ?? '', /^ {2}FAILED .*git/);
-    assert.deepEqual(hooks.commands, [ADD, INSTALL]);
+    assert.deepEqual(hooks.commands, EVERY_COMMAND);
   });
 
   describe('with the release --tag and --commit name', () => {
@@ -139,7 +179,7 @@ describe('teamrig install', () => {
       const result = await run(kit, [...RELEASE, '--yes'], { hooks, self: source });
       assert.equal(result.code, EXIT.failed);
       assert.match(result.stdout[3] ?? '', /^ {2}FAILED teamrig install: .* holds no integrity list/u);
-      assert.deepEqual(result.stdout.slice(4), ['STEP hosts', '  SKIPPED every AI CLI: their hooks run the kit, whose step failed']);
+      assert.deepEqual(result.stdout.slice(4), ['STEP hosts', '  SKIPPED every AI CLI: their hooks run the kit, whose step failed', ...SKIPPED_UI]);
       assert.deepEqual([hooks.ran, kit.files.get(kitCurrentPath(KIT_HOME))], [[], undefined]);
     });
   });
@@ -158,7 +198,7 @@ describe('teamrig install', () => {
     const result = await run(kit, [], { hooks, stdin: 'y\n' });
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
     assert.ok(result.stdout.includes(`Install teamrig ${KIT_VERSION} as shown? [y/N]`), result.stdout.join('\n'));
-    assert.deepEqual(hooks.commands, [ADD, INSTALL]);
+    assert.deepEqual(hooks.commands, EVERY_COMMAND);
   });
 
   it('writes nothing when the person types no yes', async () => {
@@ -203,5 +243,106 @@ describe('teamrig install', () => {
         assert.deepEqual(new Map(kit.files.paths().map((path) => [path, kit.files.get(path)])), before, `${id} ${mark} wrote nothing`);
       }
     }
+  });
+
+  describe('the task UI step', () => {
+    /** The plugin list holding teamrig and the installs `panes` names, each `[key, entry]`. */
+    async function listing(kit: CliHarness, panes: Readonly<Record<string, readonly Record<string, string>[]>>): Promise<void> {
+      const plugins = { 'teamrig@teamrig': [{ scope: 'user', installPath: '/p/teamrig', version: KIT_VERSION }], ...panes };
+      await kit.files.write(PLUGIN_LIST, JSON.stringify({ version: 2, plugins }));
+    }
+
+    /** The lines from the task UI step on. */
+    function taskUiLines(stdout: readonly string[]): readonly string[] {
+      return stdout.slice(stdout.indexOf('STEP task UI'));
+    }
+
+    it('leaves the docked task UI as it is when the plugin list holds it', async () => {
+      const kit = await machine();
+      await listing(kit, { 'teamrig-ui@teamrig-pane': [{ scope: 'user', installPath: '/p/ui', version: '0.90.0' }] });
+      const hooks = new FakeHooks();
+      const result = await run(kit, ['--yes'], { hooks });
+      assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+      assert.deepEqual(taskUiLines(result.stdout), ['STEP task UI', '  UNCHANGED Claude Code: the docked task UI teamrig-ui 0.90.0 is installed']);
+      assert.deepEqual(hooks.ran, []);
+    });
+
+    it('moves a machine off the old teamrig-pane name, and names a project install of it for the person', async () => {
+      const kit = await machine();
+      await listing(kit, {
+        'teamrig-pane@teamrig-pane': [
+          { scope: 'user', installPath: '/p/old', version: '0.80.0' },
+          { scope: 'project', projectPath: '/work/app', installPath: '/p/old', version: '0.80.0' },
+        ],
+      });
+      const hooks = new FakeHooks();
+      const result = await run(kit, ['--yes'], { hooks });
+      assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+      assert.deepEqual(taskUiLines(result.stdout), [
+        ...INSTALLED_UI,
+        "    NOTE Claude Code: teamrig-pane, the task UI's name before the rename, is still installed for the project /work/app; uninstall it there",
+      ]);
+      assert.deepEqual(hooks.commands, [PANE_ADD, PANE_INSTALL, OLD_PANE_UNINSTALL]);
+    });
+
+    it('only uninstalls the old name where the new one is docked already, and previews it first', async () => {
+      const kit = await machine();
+      await listing(kit, {
+        'teamrig-ui@teamrig-pane': [{ scope: 'user', installPath: '/p/ui', version: '0.90.0' }],
+        'teamrig-pane@teamrig-pane': [{ scope: 'user', installPath: '/p/old', version: '0.80.0' }],
+      });
+      const preview = await run(kit, [], { interactive: false });
+      assert.deepEqual(taskUiLines(preview.stdout).slice(0, 3), [
+        'STEP task UI',
+        '  PREVIEW nothing run (add --yes to run) Claude Code: uninstalls teamrig-pane, its name before the rename',
+        '    RUN claude plugin uninstall teamrig-pane@teamrig-pane',
+      ]);
+      const hooks = new FakeHooks();
+      assert.equal((await run(kit, ['--yes'], { hooks })).code, EXIT.ok);
+      assert.deepEqual(hooks.commands, [OLD_PANE_UNINSTALL]);
+    });
+
+    it('fails the step, naming the step, when the docking run fails', async () => {
+      const kit = await machine();
+      await listing(kit, {});
+      const hooks = new FakeHooks().answer(PANE_INSTALL.split(' '), { lines: ['no such plugin'], end: 1 });
+      const result = await run(kit, ['--yes'], { hooks });
+      assert.equal(result.code, EXIT.failed);
+      assert.match(taskUiLines(result.stdout)[1] ?? '', /^ {2}FAILED Claude Code: .*plugin install teamrig-ui@teamrig-pane/u);
+    });
+
+    it('previews, fetches once and then keeps the pinned standalone UI for an AI CLI that docks none', async () => {
+      const kit = await machine();
+      const http = new FakeHttp().answers('GET', UI_URL, 200, UI_ARCHIVE);
+      const given = { shippedHosts: STANDALONE, releasedUi: UI_PIN, http };
+      const preview = await run(kit, [], { ...given, interactive: false });
+      assert.equal(
+        taskUiLines(preview.stdout)[1],
+        `  PREVIEW nothing fetched (add --yes to fetch) the task UI 0.90.0 for Some CLI: from ${UI_URL}, held to its sha256, not started`,
+      );
+      assert.equal(http.requests.length, 0);
+      const written = await run(kit, ['--yes'], given);
+      assert.equal(written.code, EXIT.ok, written.stdout.join('\n'));
+      assert.deepEqual(taskUiLines(written.stdout), ['STEP task UI', '  INSTALLED the task UI 0.90.0 for Some CLI; teamrig ui starts it']);
+      const again = await run(kit, ['--yes'], given);
+      assert.deepEqual(taskUiLines(again.stdout), ['STEP task UI', '  UNCHANGED the task UI 0.90.0 for Some CLI is installed; teamrig ui starts it']);
+      assert.equal(http.requests.length, 1);
+    });
+
+    it('fails on a standalone UI that cannot be fetched, and skips one this teamrig pins none of', async () => {
+      const kit = await machine();
+      const failed = await run(kit, ['--yes'], { shippedHosts: STANDALONE, releasedUi: UI_PIN, http: new FakeHttp().answers('GET', UI_URL, 404) });
+      assert.equal(failed.code, EXIT.failed);
+      assert.match(taskUiLines(failed.stdout)[1] ?? '', /^ {2}FAILED the task UI 0\.90\.0 for Some CLI: the UI 0\.90\.0 could not be fetched/u);
+      const unpinned = await run(kit, ['--yes'], { shippedHosts: STANDALONE });
+      assert.deepEqual(taskUiLines(unpinned.stdout), ['STEP task UI', '  SKIPPED the task UI for Some CLI: this teamrig pins no released UI']);
+    });
+
+    it('says so when no AI CLI is on this machine', async () => {
+      const kit = await machine();
+      await kit.files.remove('/bin/claude');
+      const result = await run(kit, ['--yes']);
+      assert.deepEqual(taskUiLines(result.stdout), ['STEP task UI', '  SKIPPED the task UI: no AI CLI was found on this machine']);
+    });
   });
 });
