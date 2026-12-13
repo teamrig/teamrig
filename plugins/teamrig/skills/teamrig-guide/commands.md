@@ -6072,6 +6072,30 @@ Output:
 UNCHANGED auto-update is off: nothing checked
 ```
 
+### teamrig kit self-install
+
+What a session start runs, hidden in the background, when its plugin is missing from the kit home, damaged there or
+not yet current, so you do not run it yourself: a copy of a release can take longer than a session start's hook may
+run. Under the kit home's install lock it copies the plugin into `versions/<v>` as `teamrig kit install` does, names
+it current unless a version pinned with `teamrig kit use <version>` or a newer one holds it, and makes the kit
+launcher the current version's. Each run adds `kit:` lines to the restore log: the copy's start (naming a copy an
+earlier run left stopped partway), its outcome, and any failure as `kit: failed: <why>`. Exit 0, or 1 when the copy
+was refused or failed.
+
+Flags: none.
+
+Example:
+
+```sh
+teamrig kit self-install
+```
+
+Output:
+
+```text
+DONE kit self-install of 0.509.0: installed
+```
+
 ### teamrig kit uninstall
 
 Removes teamrig's own install from the kit home. First it takes teamrig's handlers out of each hooks file of yours

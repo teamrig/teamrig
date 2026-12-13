@@ -147,6 +147,7 @@ const gitCredentialCommand = () => import('./commands/git-credential.ts');
 const keyCommands = () => import('./commands/key.ts');
 const kitCommands = () => import('./commands/kit.ts');
 const kitSweepCommands = () => import('./commands/kit-sweep.ts');
+const kitSelfInstallCommands = () => import('./commands/kit-self-install.ts');
 const queueCommand = () => import('./commands/queue.ts');
 const withdrawCommand = () => import('./commands/withdraw.ts');
 const stepAsideCommands = () => import('./commands/step-aside.ts');
@@ -298,6 +299,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'kit update': { effect: 'write', flags: ['channel'], switches: ['no-attestation', 'yes'], load: async () => (await kitCommands()).kitUpdate },
   'kit auto-update': { effect: 'write', flags: ['channel'], switches: ['yes'], load: async () => (await kitCommands()).kitAutoUpdate },
   'kit auto-install': { effect: 'internal', flags: [], load: async () => (await kitCommands()).kitAutoInstall },
+  'kit self-install': { effect: 'internal', flags: [], load: async () => (await kitSelfInstallCommands()).kitSelfInstall },
   'kit uninstall': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await kitCommands()).kitUninstall },
   'kit sweep': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await kitSweepCommands()).kitSweep },
   restart: { effect: 'internal', flags: ['team', 'at', 'project'], load: async () => (await restartCommands()).restart },
@@ -670,6 +672,10 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       the chosen channel's newest release as kit update --yes does, always with the attestation check (fails
       when it cannot be read or verified), never moving current down nor past a kit use pin, logs the outcome to the restore log, and
       the next session start says what it installed and how to go back
+  kit self-install   started hidden by a session start whose plugin is missing from the kit home, damaged there or not
+      yet current: copies it into versions/<v> under the install lock as kit install does, names it current unless a
+      pin or a newer version holds it, writes the kit launcher, and logs the copy, its outcome and any failure to the
+      restore log
   kit uninstall [--yes]        takes teamrig's handlers out of each hooks file of yours whose host runs the
       kit launcher, only those running this kit home's (your own and another kit home's stay, the old file is
       backed up), then removes the launcher, its shims, the current records and every kept version, and last

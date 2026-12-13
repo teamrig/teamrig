@@ -28,7 +28,8 @@ import { dayProbePath, formatDayProbe, parseDayProbe, type DayProbe } from '../r
 import type { RestoreEntry } from '../restore/entry.ts';
 import { cliLauncherFolder, cliLauncherPath, cliShims, KIT_LAUNCHER_FILE } from '../restore/cli-launcher.ts';
 import { cliOnPathNote } from '../restore/cli-on-path.ts';
-import { clientRootOf } from '../exec/client-integrity.ts';
+import { CLIENT_MANIFEST, clientRootOf } from '../exec/client-integrity.ts';
+import { KIT_SELF_INSTALL_ARGS } from './commands/kit-self-install.ts';
 import { restoreLaunchers } from '../restore/install-plan.ts';
 import { RESTORE_CHECK_LAUNCHER_SCRIPT } from '../restore/launcher.ts';
 import { LAUNCHER_RECORD_FORMAT, launcherRecordPath } from '../restore/launcher-refresh.ts';
@@ -48,6 +49,7 @@ import { InlineMutex } from '../testing/inline-mutex.ts';
 import { kitReleaseLauncher, kitReleaseMain, writeKitRelease } from '../testing/kit-release.ts';
 import { MemoryKitTree } from '../testing/memory-kit-tree.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
+import type { StartOutcome } from '../open/processes.ts';
 import { SEEDED_LAUNCHER_TEXT, seedKitHome } from '../testing/kit-home.ts';
 import { oldKitSweepStampPath, OLD_KIT_SWEEP_EVERY_MS } from '../kit/old-kit-sweep.ts';
 import { KIT_AUTO_INSTALL_EVERY_MS, kitAutoInstallPath, recordKitAutoInstalled } from '../kit/kit-auto-install.ts';
@@ -926,12 +928,25 @@ describe('hook restore-track: the launcher refresh', () => {
 describe('hook restore-track: the kit self-install (T5278)', () => {
   const PLUGIN_ROOT = '/plugins/teamrig';
   const SELF = { node: '/usr/bin/node', script: join(PLUGIN_ROOT, 'dist', 'cli', 'main.js'), execArgv: [] };
+  const SELF_INSTALL = { command: SELF.node, args: [SELF.script, ...KIT_SELF_INSTALL_ARGS], cwd: '/usr/bin', env: { TEAMRIG_HOME: KIT, ...LAUNCHED } };
 
-  async function startFrom(kit: CliHarness, tree: MemoryKitTree, source = 'startup', installMark = new RecordingMark()): Promise<CliResult> {
-    const result = await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source }), env: LAUNCHED, self: SELF, kitTree: tree, installMark });
+  /** Runs the hidden `kit self-install` a start asked for, as the host would once the hook returned. */
+  async function selfInstallChild(kit: CliHarness, tree: MemoryKitTree, installMark: RecordingMark, processes: FakeProcesses): Promise<CliResult> {
+    return kit.run([...KIT_SELF_INSTALL_ARGS], { env: LAUNCHED, self: SELF, kitTree: tree, installMark, processes });
+  }
+
+  /** A session start, then the self-install child it started hidden, if it started one. */
+  async function startFrom(kit: CliHarness, tree: MemoryKitTree, source = 'startup', installMark = new RecordingMark(), processes = new FakeProcesses()): Promise<CliResult> {
+    const before = processes.hidden.length;
+    const result = await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source }), env: LAUNCHED, self: SELF, kitTree: tree, installMark, processes });
     assert.deepEqual([result.code, result.stderr], [0, []]);
+    if (processes.hidden.slice(before).some((request) => request.args.includes(KIT_SELF_INSTALL_ARGS[1]))) {
+      await selfInstallChild(kit, tree, installMark, processes);
+    }
     return result;
   }
+
+  const logOf = async (kit: CliHarness): Promise<string> => (await kit.files.read(restoreLogPath(KIT))) ?? '';
 
   const MARKED = kitMarkedPaths(KIT)
     .map((marked) => marked.path)
@@ -974,21 +989,85 @@ describe('hook restore-track: the kit self-install (T5278)', () => {
     await startFrom(kit, tree);
     assert.equal(await kit.files.read(kitCurrentPath(KIT)), `${KIT_VERSION}\n`);
     assert.equal(await kit.files.read(join(kitVersionFolder(KIT, KIT_VERSION), 'dist', 'cli', 'main.js')), kitReleaseMain(KIT_VERSION));
-    assert.ok(((await kit.files.read(restoreLogPath(KIT))) ?? '').includes(` kit: none -> ${KIT_VERSION}: current\n`));
+    const log = await logOf(kit);
+    assert.ok(log.includes(` kit: copying ${KIT_VERSION}\n`), log);
+    assert.ok(log.indexOf(` kit: copying ${KIT_VERSION}\n`) < log.indexOf(` kit: none -> ${KIT_VERSION}: current\n`), log);
     assert.equal((await entryOf(kit))?.state, 'ready', 'the entry is recorded beside the install');
+  });
+
+  it("copies nothing in the start's hook: it starts kit self-install hidden, from node's folder (#3399)", async () => {
+    const kit = new CliHarness();
+    const tree = new MemoryKitTree(kit.files);
+    const processes = new FakeProcesses();
+    await writeKitRelease(kit.files, PLUGIN_ROOT, KIT_VERSION);
+    const result = await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'startup' }), env: LAUNCHED, self: SELF, kitTree: tree, processes });
+    assert.deepEqual([result.code, result.stderr, tree.copies, await kit.files.read(kitCurrentPath(KIT))], [0, [], [], undefined]);
+    assert.deepEqual(processes.hidden, [SELF_INSTALL]);
+    assert.equal((await entryOf(kit))?.state, 'ready', 'the start goes on while the copy runs');
+  });
+
+  it('logs a self-install that did not start, naming why, and the start goes on', async () => {
+    const outcomes: ReadonlyArray<readonly [StartOutcome, string]> = [
+      [{ kind: 'failed', error: 'EPERM: spawn' }, 'EPERM: spawn'],
+      [{ kind: 'missing' }, 'node was not found'],
+    ];
+    for (const [outcome, why] of outcomes) {
+      const kit = new CliHarness();
+      await writeKitRelease(kit.files, PLUGIN_ROOT, KIT_VERSION);
+      // The hook alone: a self-install that never started runs no child, so startFrom would copy where none ran.
+      const processes = new FakeProcesses().onStart(SELF.node, outcome);
+      const result = await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'startup' }), env: LAUNCHED, self: SELF, kitTree: new MemoryKitTree(kit.files), processes });
+      assert.deepEqual([result.code, result.stderr, processes.hidden], [0, [], [SELF_INSTALL]]);
+      const log = await logOf(kit);
+      assert.ok(log.includes(` kit: failed: the copy of ${KIT_VERSION} did not start: ${why}\n`), log);
+      assert.equal(await kit.files.read(kitCurrentPath(KIT)), undefined);
+    }
+  });
+
+  it('logs a self-install read that failed as kit: failed, and the start goes on', async () => {
+    const kit = new CliHarness();
+    await writeKitRelease(kit.files, PLUGIN_ROOT, KIT_VERSION);
+    const files = new FaultyFiles(kit.files).fail('read', join(PLUGIN_ROOT, CLIENT_MANIFEST), systemError('EACCES'));
+    const processes = new FakeProcesses();
+    const result = await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'startup' }), env: LAUNCHED, self: SELF, kitTree: new MemoryKitTree(kit.files), processes, files });
+    assert.deepEqual([result.code, result.stderr, processes.hidden], [0, [], []]);
+    assert.ok((await logOf(kit)).includes(' kit: failed: EACCES: simulated\n'), await logOf(kit));
+  });
+
+  it('logs a copy started again over one a killed process left partway, then its outcome', async () => {
+    const kit = new CliHarness();
+    await writeKitRelease(kit.files, PLUGIN_ROOT, KIT_VERSION);
+    await kit.files.write(join(`${kitVersionFolder(KIT, KIT_VERSION)}.partial`, 'dist', 'cli', 'main.js'), 'half\n');
+    await startFrom(kit, new MemoryKitTree(kit.files));
+    const log = await logOf(kit);
+    assert.ok(log.includes(` kit: copying ${KIT_VERSION} again: a stopped copy (versions/${KIT_VERSION}.partial) was left\n`), log);
+    assert.ok(log.includes(` kit: none -> ${KIT_VERSION}: current\n`), log);
+  });
+
+  it('fails a refused self-install, logging why, and leaves current alone', async () => {
+    const kit = new CliHarness();
+    const tree = new MemoryKitTree(kit.files);
+    await writeKitRelease(kit.files, PLUGIN_ROOT, KIT_VERSION);
+    await kit.files.write(SELF.script, 'hot patch\n');
+    const result = await selfInstallChild(kit, tree, new RecordingMark(), new FakeProcesses());
+    assert.equal(result.code, EXIT.failed);
+    assert.match(result.stdout.join('\n'), new RegExp(`^FAILED kit self-install of ${KIT_VERSION.replaceAll('.', '\\.')}: refused$`));
+    assert.match(await logOf(kit), / kit: refused: the copy of .* is not whole/);
+    assert.equal(await kit.files.read(kitCurrentPath(KIT)), undefined);
   });
 
   it('copies nothing at the start a compaction makes, or from a plugin with no integrity list', async () => {
     const kit = new CliHarness();
     const tree = new MemoryKitTree(kit.files);
+    const processes = new FakeProcesses();
     await kit.files.write(SELF.script, kitReleaseMain(KIT_VERSION));
-    await startFrom(kit, tree);
+    await startFrom(kit, tree, 'startup', new RecordingMark(), processes);
     await writeKitRelease(kit.files, PLUGIN_ROOT, KIT_VERSION);
-    await startFrom(kit, tree, 'compact');
-    assert.deepEqual([tree.copies, await kit.files.read(kitCurrentPath(KIT))], [[], undefined]);
+    await startFrom(kit, tree, 'compact', new RecordingMark(), processes);
+    assert.deepEqual([tree.copies, await kit.files.read(kitCurrentPath(KIT)), processes.hidden], [[], undefined, []]);
   });
 
-  it('says at each start, to the person and the model, that a pinned install left a newer version unused', async () => {
+  it('says at each start after the copy, to the person and the model, that a pinned install left a newer version unused', async () => {
     const kit = new CliHarness();
     const tree = new MemoryKitTree(kit.files);
     const older = '0.1.0';
@@ -996,6 +1075,8 @@ describe('hook restore-track: the kit self-install (T5278)', () => {
     await installKitVersion({ files: kit.files, tree, kitHome: KIT, from: '/plugins/older', version: older, source: { kind: 'claude-code-plugin' }, lock: new InlineMutex() });
     await useKitVersion({ files: kit.files, kitHome: KIT, lock: new InlineMutex() }, { kind: 'version', version: older });
     await writeKitRelease(kit.files, PLUGIN_ROOT, KIT_VERSION);
+    assert.deepEqual((await startFrom(kit, tree)).stdout, [], 'the start that copies leaves the outcome to the hidden copy, which logs it');
+    assert.ok((await logOf(kit)).includes(` kit: ${KIT_VERSION} kept; current pinned at ${older}\n`));
     for (let start = 0; start < 2; start += 1) {
       const { stdout } = await startFrom(kit, tree);
       assert.equal(stdout.length, 1, stdout.join('\n'));
@@ -1010,27 +1091,35 @@ describe('hook restore-track: the old-version sweep (T5813)', () => {
   const SELF = { node: '/usr/bin/node', script: join(PLUGIN_ROOT, 'dist', 'cli', 'main.js'), execArgv: [] };
   const SWEEP = { command: SELF.node, args: [SELF.script, 'kit', 'sweep', '--yes'], cwd: '/usr/bin', env: { TEAMRIG_HOME: KIT, ...LAUNCHED } };
 
+  const SELF_INSTALL = { command: SELF.node, args: [SELF.script, ...KIT_SELF_INSTALL_ARGS], cwd: '/usr/bin', env: { TEAMRIG_HOME: KIT, ...LAUNCHED } };
+
   async function hookRun(kit: CliHarness, processes: FakeProcesses, stdin: string): Promise<void> {
     const result = await kit.run(['hook', 'restore-track'], { stdin, env: LAUNCHED, self: SELF, kitTree: new MemoryKitTree(kit.files), processes });
     assert.deepEqual([result.code, result.stderr], [0, []]);
   }
 
-  it('starts the sweep hidden at the start whose install made this version current', async () => {
-    const kit = new CliHarness();
-    const processes = new FakeProcesses();
+  /** A first start, then the hidden `kit self-install` it started, whose install makes this version current. */
+  async function firstStart(kit: CliHarness, processes: FakeProcesses): Promise<void> {
     await writeKitRelease(kit.files, PLUGIN_ROOT, KIT_VERSION);
     await hookRun(kit, processes, payload('SessionStart', { source: 'startup' }));
-    assert.deepEqual(processes.hidden, [SWEEP]);
+    const child = await kit.run([...KIT_SELF_INSTALL_ARGS], { env: LAUNCHED, self: SELF, kitTree: new MemoryKitTree(kit.files), processes });
+    assert.deepEqual([child.code, child.stdout], [0, [`DONE kit self-install of ${KIT_VERSION}: installed`]]);
+  }
+
+  it('starts the sweep hidden from the self-install whose install made this version current', async () => {
+    const kit = new CliHarness();
+    const processes = new FakeProcesses();
+    await firstStart(kit, processes);
+    assert.deepEqual(processes.hidden, [SELF_INSTALL, SWEEP]);
     assert.equal(await kit.files.read(oldKitSweepStampPath(KIT)), `${kit.clock.now()}\n`);
   });
 
-  it("starts the sweep from node's folder, never inside the kit home, so the kit home can be removed while it runs", async () => {
+  it("starts the self-install and the sweep from node's folder, never inside the kit home, so the kit home can be removed while they run", async () => {
     const kit = new CliHarness();
     const processes = new FakeProcesses();
-    await writeKitRelease(kit.files, PLUGIN_ROOT, KIT_VERSION);
-    await hookRun(kit, processes, payload('SessionStart', { source: 'startup' }));
+    await firstStart(kit, processes);
     const cwds = processes.hidden.map((request) => request.cwd);
-    assert.deepEqual(cwds, ['/usr/bin']);
+    assert.deepEqual(cwds, ['/usr/bin', '/usr/bin']);
     assert.ok(cwds.every((cwd) => cwd !== KIT && !cwd.startsWith(`${KIT}/`)), 'a working folder inside the kit home pins it on Windows');
   });
 

@@ -207,6 +207,7 @@ const EXPECTED = {
   'kit update': 'write',
   'kit auto-update': 'write',
   'kit auto-install': 'internal',
+  'kit self-install': 'internal',
   'kit uninstall': 'write',
   'kit use': 'write',
   'kit versions': 'read',

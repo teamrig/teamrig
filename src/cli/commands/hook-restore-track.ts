@@ -1,16 +1,11 @@
 import { ENV, resolveKitHome } from '../../core/home.ts';
 import { ID_PATTERN } from '../../core/ids.ts';
 import { KIT_VERSION } from '../../core/version.ts';
-import { clientRootOf } from '../../exec/client-integrity.ts';
 import { INBOX_ADD_LAUNCHER_SCRIPT, inboxAddLauncherPath } from '../../inbox/host-launcher.ts';
-import { errorMessage } from '../../core/guards.ts';
-import { kitMarkedPaths, markedMutex } from '../../kit/install-mark.ts';
-import { installRunningKit, KIT_INSTALL_LOCK, kitInstallLockPath, kitSelfInstallLogLine, kitSelfInstallNote } from '../../kit/kit-self-install.ts';
 import type { HookEvent } from '../../ports/host/index.ts';
 import { dayProbePath, dayProbeReleaseLine, type DayProbeReply } from '../../restore/day-probe.ts';
 import { DayProbeStore } from '../../restore/day-probe-store.ts';
 import { apiGaveUpLine, apiRetriesSpentOn } from '../../restore/api-error.ts';
-import { kitLauncherLogLine, launcherFollowing, syncKitLauncher } from '../../kit/hook-launcher.ts';
 import { cliLauncherFolder, cliLauncherPath } from '../../restore/cli-launcher.ts';
 import { cliOnPathNote, cliOnPathSteps } from '../../restore/cli-on-path.ts';
 import { applyEvent, type PromptBy, type TrackEvent, type TrackFacts } from '../../restore/entry.ts';
@@ -33,6 +28,7 @@ import { hookParentSession, hookSession } from '../session-process.ts';
 import { hookScopeOf, readHookInput, type HookOrigin } from './hook-input.ts';
 import { writeReply } from '../hook-reply.ts';
 import { startOldKitSweep } from './kit-sweep.ts';
+import { trackKitSelfInstall, type KitVersionTracked } from './kit-self-install.ts';
 import { trackKitAutoInstall } from './kit-auto-install.ts';
 import type { KitAutoUpdateSuggestion } from '../../kit/kit-auto-install.ts';
 
@@ -322,45 +318,12 @@ async function trackLaunchers(
 }
 
 /**
- * At a session start, copies the running client into the kit home's `versions/` and names it current
- * (src/kit/kit-self-install.ts), then, under the same install lock, makes `<kit home>/bin/teamrig.mjs` the launcher
- * of the version current names, only from a copy that matches its integrity list (src/kit/hook-launcher.ts),
- * logging a change or refusal of either to the restore log. Returns the note of a pinned install, which names the
- * pin at every start.
+ * At a session start, keeps the running client in the kit home's `versions/` and current, and the kit launcher the
+ * current version's (`trackKitSelfInstall`): settled, it logs as the install would; a copy goes to a hidden
+ * `teamrig kit self-install`. Returns the note of a pinned install, which names the pin at every start.
  */
 async function trackKitVersion(event: TrackEvent, runtime: CliRuntime, kitHome: string): Promise<KitVersionTracked | undefined> {
-  if (event.kind !== 'start') {
-    return undefined;
-  }
-  const logged = (line: string): Promise<void> => runtime.files.append(restoreLogPath(kitHome), `${new Date(runtime.clock.now()).toISOString()} ${line}\n`);
-  const lock = markedMutex(fileLockOf(runtime, kitInstallLockPath(kitHome), KIT_INSTALL_LOCK), runtime.installMark, kitMarkedPaths(kitHome), (error) =>
-    logged(`${errorMessage(error)}; the next session start sets it again`),
-  );
-  const following = launcherFollowing(lock, runtime.files, kitHome);
-  const outcome = await installRunningKit({
-    files: runtime.files,
-    tree: runtime.kitTree,
-    kitHome,
-    clientRoot: clientRootOf(runtime.self.script),
-    version: KIT_VERSION,
-    source: { kind: 'claude-code-plugin' },
-    lock: following.lock,
-  });
-  const line = kitSelfInstallLogLine(outcome);
-  if (line !== undefined) {
-    await logged(line);
-  }
-  const launcherLine = kitLauncherLogLine(following.synced() ?? (await syncKitLauncher(runtime.files, kitHome, lock)));
-  if (launcherLine !== undefined) {
-    await logged(launcherLine);
-  }
-  return { note: kitSelfInstallNote(outcome), installed: outcome.kind === 'installed' };
-}
-
-/** What a start's self-install left: the note of a pinned install, and whether it made this version current. */
-interface KitVersionTracked {
-  readonly note: string | undefined;
-  readonly installed: boolean;
+  return event.kind !== 'start' ? undefined : trackKitSelfInstall(runtime, kitHome);
 }
 
 /**

@@ -16,7 +16,9 @@ import {
   listKitVersions,
   pruneKitVersions,
   readKitCurrent,
+  settledKitInstall,
   useKitVersion,
+  type KitCopyStart,
   type KitInstall,
   type KitInstallOutcome,
   type KitSource,
@@ -128,12 +130,39 @@ describe('kit versions', () => {
       assert.equal(files.get(join(kitVersionFolder(KIT, '0.508.0'), 'dist', 'cli', 'main.js')), kitReleaseMain('0.508.0'));
     });
 
+    it("tells the caller before each copy, naming a stopped copy's .partial folder, and nothing when there is none to make", async () => {
+      const told: KitCopyStart[] = [];
+      const copying = async (copy: KitCopyStart): Promise<void> => {
+        told.push(copy);
+      };
+      await install('0.508.0', { copying });
+      await files.write(join(`${kitVersionFolder(KIT, '0.509.0')}.partial`, 'dist', 'cli', 'main.js'), 'half\n');
+      await install('0.509.0', { copying });
+      await install('0.509.0', { copying });
+      assert.deepEqual(told, [
+        { version: '0.508.0', stopped: false },
+        { version: '0.509.0', stopped: true },
+      ]);
+    });
+
     it('copies the version in use again when its kept list changed, never trusting the record alone', async () => {
       await install('0.508.0');
       await files.write(join(kitVersionFolder(KIT, '0.508.0'), CLIENT_MANIFEST), '{}\n');
       assert.deepEqual(await install('0.508.0'), { kind: 'current', version: '0.508.0', repaired: LIST_UNREAD });
       assert.equal(tree.copies.length, 2);
       assert.equal(files.get(join(kitVersionFolder(KIT, '0.508.0'), CLIENT_MANIFEST)), files.get(join(PLUGIN, '0.508.0', CLIENT_MANIFEST)));
+    });
+
+    it("reads, without the lock or a write, the outcome of an install with nothing to copy, and undefined for one with work", async () => {
+      const read = (version: string) => settledKitInstall({ files, kitHome: KIT, from: join(PLUGIN, version), version });
+      assert.equal(await read('0.508.0'), undefined, 'nothing installed yet: a copy');
+      await install('0.508.0');
+      assert.deepEqual(await read('0.508.0'), { kind: 'current', version: '0.508.0' });
+      assert.equal(await read('0.509.0'), undefined, 'a newer version: a copy');
+      await files.write(join(kitVersionFolder(KIT, '0.508.0'), 'dist', 'cli', 'main.js'), 'damaged\n');
+      assert.equal(await read('0.508.0'), undefined, 'a damaged current: a copy again');
+      assert.deepEqual(await settledKitInstall({ files, kitHome: KIT, from: join(PLUGIN, '0.508.0'), version: 'next' }), { kind: 'refused', why: 'next is no release version' });
+      assert.equal(tree.copies.length, 1);
     });
 
     it('settles a pinned or older start without the lock, so another start copying never makes it busy', async () => {

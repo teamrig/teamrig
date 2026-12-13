@@ -7,7 +7,7 @@ import { writeKitRelease } from '../testing/kit-release.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { MemoryKitTree } from '../testing/memory-kit-tree.ts';
 import { CLIENT_MANIFEST } from '../exec/client-integrity.ts';
-import { installRunningKit, keptAsideNote, kitRepairNote, kitSelfInstallLogLine, kitSelfInstallNote } from './kit-self-install.ts';
+import { installRunningKit, keptAsideNote, kitCopyLogLine, kitRepairNote, kitSelfInstallLogLine, kitSelfInstallNote, planRunningKit } from './kit-self-install.ts';
 import { kitCurrentPath, kitVersionFolder, readKitCurrent, useKitVersion, type KitSource } from './kit-versions.ts';
 
 const KIT = '/home/user/.teamrig';
@@ -116,6 +116,25 @@ describe('installRunningKit', () => {
         `kit: 0.508.0 kept; current 0.509.0 is newer${tail}`,
         undefined,
       ],
+    );
+  });
+
+  it("plans a copy for a client not yet kept, and settles a skip or a kept version without the lock, writing nothing", async () => {
+    const plan = (clientRoot: string, version: string) => planRunningKit({ files, kitHome: KIT, clientRoot, version });
+    assert.deepEqual(await plan(join(PLUGIN, '0.508.0'), '0.508.0'), { kind: 'copy' });
+    assert.deepEqual(await plan('/work/teamrig/plugins/teamrig', '0.509.0'), { kind: 'settled', outcome: { kind: 'skipped', why: 'no-integrity-list' } });
+    await selfInstall(join(PLUGIN, '0.508.0'), '0.508.0');
+    assert.deepEqual(await plan(kitVersionFolder(KIT, '0.508.0'), '0.508.0'), { kind: 'settled', outcome: { kind: 'skipped', why: 'runs-from-kit' } });
+    assert.deepEqual(await plan(join(PLUGIN, '0.508.0'), '0.508.0'), { kind: 'settled', outcome: { kind: 'current', version: '0.508.0' } });
+    await useKitVersion({ files, kitHome: KIT, lock: new InlineMutex() }, { kind: 'version', version: '0.508.0' });
+    assert.deepEqual(await plan(join(PLUGIN, '0.509.0'), '0.509.0'), { kind: 'copy' }, 'a pinned install still keeps the newer copy');
+    assert.equal(tree.copies.length, 1);
+  });
+
+  it("logs a copy's start, naming one an earlier process stopped partway", () => {
+    assert.deepEqual(
+      [kitCopyLogLine({ version: '0.509.0', stopped: false }), kitCopyLogLine({ version: '0.509.0', stopped: true })],
+      ['kit: copying 0.509.0', 'kit: copying 0.509.0 again: a stopped copy (versions/0.509.0.partial) was left'],
     );
   });
 
