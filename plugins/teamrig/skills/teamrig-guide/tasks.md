@@ -390,6 +390,13 @@ A session's own `start` shows the flags on itself.
 | `RETIRE-DUE` | the burst a hired session was hired for (`teamrig hire --burst`) is over; a hire with no task is never due to retire for it: the idle pass deactivates it | A lead over it gives it its next task, or retires it (`teamrig retire <id>`). |
 | `REVIEW-DUE` | a hired session's review day has passed | A lead over it keeps it to a new review day while the team still needs it (`teamrig hire <id> --review <YYYY-MM-DD> --reason "<why>" --yes`), else retires it (`teamrig retire <id>`). |
 
+Then the duty flags, a role's recurring job come due: `DUTY <KIND> (<detail>) <session>: <what to do>`, on the session
+the job falls to, so its own `start` shows it.
+
+| Duty flag | Raised when | What to do |
+| --- | --- | --- |
+| `STACK-CHECK-DUE` | no stack check was recorded yet, or 30 days [stackCheck.everyDays] passed since the last one (0 never flags it). On the team's security reviewer, else its lead: a child team whose reviewer is a team above's checks its own stack under its own lead | Run the security skill's Monthly stack check, open a task per finding, then record it (`teamrig stack-check --done --findings <T<id>,...\|none>`). |
+
 `check` then lints the skills folder: `SKILL <KIND> (<detail>) <owner|-> <skill>`. A skill a session of another team of
 the tree owns, when that team reads the same folder, is left to that team's `check`, so each flag shows once.
 

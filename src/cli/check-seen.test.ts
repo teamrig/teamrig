@@ -20,20 +20,21 @@ function taskFlag(kind: FlagKind, task: Partial<Task>, detail = 'due 01-07'): Ch
 }
 
 function report(overrides: Partial<CheckReport>): CheckReport {
-  return { sections: [], scope: 'week 2030-01-07', skills: [], skillsDir: 'skills-dir', hires: [], unowned: [], lead: 'lead', decisions: undefined, ...overrides };
+  return { sections: [], scope: 'week 2030-01-07', skills: [], skillsDir: 'skills-dir', hires: [], duties: [], unowned: [], lead: 'lead', decisions: undefined, ...overrides };
 }
 
 const FULL = report({
   sections: [{ team: undefined, tree: TREE, flags: [taskFlag('OVERDUE', { id: 'T1' }), taskFlag('NO-PROGRESS', { id: 'T2' })] }],
   skills: [{ kind: 'UNVERIFIED', skill: 'alpha-deploy', owner: 'alpha', detail: 'Last verified 2029-11-01' }],
   hires: [{ kind: 'RETIRE-DUE', session: 'helper', detail: 'burst over', action: 'teamrig hire retire helper' }],
+  duties: [{ kind: 'STACK-CHECK-DUE', session: 'guard', detail: 'last run 2029-12-01, due 2029-12-31', action: 'teamrig stack-check --done' }],
   unowned: [{ key: 'context CLAUDE.md', source: 'doctor', text: 'WARN CLAUDE.md over budget' }],
 });
 
 describe('checkKeys and newFlags (T2536)', () => {
   it('keys each flag by its kind and what it is on, so a changed detail is the same flag', () => {
     const keys = checkKeys(FULL);
-    assert.deepEqual([...keys], ['task OVERDUE T1', 'task NO-PROGRESS T2', 'skill UNVERIFIED alpha-deploy', 'hire RETIRE-DUE helper', 'unowned context CLAUDE.md']);
+    assert.deepEqual([...keys], ['task OVERDUE T1', 'task NO-PROGRESS T2', 'skill UNVERIFIED alpha-deploy', 'hire RETIRE-DUE helper', 'duty STACK-CHECK-DUE guard', 'unowned context CLAUDE.md']);
     const later = report({ sections: [{ team: undefined, tree: TREE, flags: [taskFlag('OVERDUE', { id: 'T1' }, 'due 01-05, 3 days late')] }] });
     assert.deepEqual([...checkKeys(later)], ['task OVERDUE T1']);
   });
@@ -45,11 +46,12 @@ describe('checkKeys and newFlags (T2536)', () => {
   });
 
   it('keeps only the flags the seen set lacks, of every kind, and the rest of the report as it was', () => {
-    const seen = new Set(['task OVERDUE T1', 'skill UNVERIFIED alpha-deploy', 'unowned context CLAUDE.md']);
+    const seen = new Set(['task OVERDUE T1', 'skill UNVERIFIED alpha-deploy', 'duty STACK-CHECK-DUE guard', 'unowned context CLAUDE.md']);
     const fresh = newFlags(FULL, seen);
     assert.deepEqual(fresh.sections[0]?.flags.map((flag) => flag.task.id), ['T2']);
     assert.deepEqual(fresh.skills, []);
     assert.deepEqual(fresh.hires.map((flag) => flag.session), ['helper']);
+    assert.deepEqual(fresh.duties, []);
     assert.deepEqual(fresh.unowned, []);
     assert.equal(fresh.scope, FULL.scope);
     assert.equal(fresh.lead, FULL.lead);
