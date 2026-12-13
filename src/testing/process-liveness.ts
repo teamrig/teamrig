@@ -13,8 +13,13 @@ export type PidCheck = (pid: number) => boolean;
 /** Whether the process that wrote itself down still runs. */
 export type Liveness = (written: WrittenProcess) => Promise<boolean>;
 
-/** The line a spec's process writes to say it runs: its id and the time, read back by `parseWrittenProcess`. */
-export const WRITE_PROCESS_SCRIPT = "require('node:fs').writeFileSync(process.argv[2], `${process.pid} ${Date.now()}`)";
+/**
+ * The line a spec's process writes to say it runs: its id and the time, read back by `parseWrittenProcess`. It writes a
+ * part file and renames it into place, since writeFileSync creates the file before it writes, and a spec that waits for
+ * the file to exist would otherwise read it empty (T7084).
+ */
+export const WRITE_PROCESS_SCRIPT =
+  "{ const fs = require('node:fs'); const part = `${process.argv[2]}.${process.pid}.part`; fs.writeFileSync(part, `${process.pid} ${Date.now()}`); fs.renameSync(part, process.argv[2]); }";
 
 /** Reads a `<pid> <ms>` line; undefined when it is not two whole numbers. */
 export function parseWrittenProcess(text: string): WrittenProcess | undefined {

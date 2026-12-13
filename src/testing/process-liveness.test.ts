@@ -1,9 +1,30 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { StartedProcess, SweepHost } from '../delivery/tree-kill.ts';
-import { endingOf, livenessOf, parseWrittenProcess, signalPidCheck, signalPidKill, type PidCheck, type PidKill } from './process-liveness.ts';
+import {
+  endingOf,
+  livenessOf,
+  parseWrittenProcess,
+  signalPidCheck,
+  signalPidKill,
+  WRITE_PROCESS_SCRIPT,
+  type PidCheck,
+  type PidKill,
+} from './process-liveness.ts';
+
+/** Preloaded in the writer: prints each file fs writes or renames into, so the spec sees how the line arrived. */
+const FS_RECORDER = [
+  "const fs = require('node:fs');",
+  'const write = fs.writeFileSync;',
+  'fs.writeFileSync = (file, ...rest) => { process.stderr.write(`write ${file}\\n`); return write(file, ...rest); };',
+  'const rename = fs.renameSync;',
+  'fs.renameSync = (from, to) => { process.stderr.write(`rename ${to}\\n`); return rename(from, to); };',
+].join('\n');
 
 /** A host that lists `rows`, or cannot list when they are undefined. */
 const listing = (rows: readonly StartedProcess[] | undefined) => ({ list: () => Promise.resolve(rows) });
@@ -55,6 +76,28 @@ describe('parseWrittenProcess', () => {
     assert.deepEqual(parseWrittenProcess('4242 1000000\n'), written);
     assert.equal(parseWrittenProcess('4242'), undefined);
     assert.equal(parseWrittenProcess('4242 soon'), undefined);
+  });
+});
+
+describe('WRITE_PROCESS_SCRIPT', () => {
+  // T7084: a spec waiting for the file to exist read it empty, since writeFileSync creates it before it writes.
+  it('puts the whole line in place by a rename, never writing the file a spec waits on', { timeout: 30_000 }, async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'teamrig-written-'));
+    try {
+      const recorder = join(dir, 'recorder.cjs');
+      const writer = join(dir, 'writer.cjs');
+      const target = join(dir, 'started');
+      await writeFile(recorder, FS_RECORDER);
+      await writeFile(writer, WRITE_PROCESS_SCRIPT);
+      const run = spawnSync(process.execPath, ['--require', recorder, writer, target], { encoding: 'utf8', windowsHide: true });
+      assert.equal(run.status, 0, run.stderr);
+      const lines = run.stderr.split('\n').filter((line) => line !== '');
+      assert.ok(!lines.includes(`write ${target}`), `wrote the file in place: ${run.stderr}`);
+      assert.ok(lines.includes(`rename ${target}`), `renamed nothing into place: ${run.stderr}`);
+      assert.equal(parseWrittenProcess(await readFile(target, 'utf8'))?.pid, run.pid);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 
