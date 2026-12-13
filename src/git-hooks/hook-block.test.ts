@@ -29,6 +29,7 @@ describe('withBlock', () => {
     const added = changed(withBlock(undefined, [MESSAGE, STAMP]));
     assert.equal(added.text, ['#!/bin/sh', BLOCK_START, NOTE, MESSAGE.line, STAMP.line, BLOCK_END, ''].join('\n'));
     assert.equal(added.created, true);
+    assert.deepEqual(added.lines, [MESSAGE.line, STAMP.line]);
     assert.deepEqual(withoutBlock(added.text, recordOf(added)), { kind: 'removed', text: undefined });
   });
 
@@ -49,6 +50,7 @@ describe('withBlock', () => {
 
   it('adds only the lines the script does not call yet, and nothing when it calls them all', () => {
     const script = '#!/bin/sh\nnode src/cli/main.ts secrets message "$1"\n';
+    assert.deepEqual(changed(withBlock(script, [MESSAGE, STAMP])).lines, [STAMP.line]);
     roundTrip(script, [MESSAGE, STAMP], ['#!/bin/sh', 'node src/cli/main.ts secrets message "$1"', BLOCK_START, NOTE, STAMP.line, BLOCK_END, ''].join('\n'));
     assert.deepEqual(withBlock(`${script}teamrig stamp commit "$1"\n`, [MESSAGE, STAMP]), { kind: 'unchanged' });
   });
