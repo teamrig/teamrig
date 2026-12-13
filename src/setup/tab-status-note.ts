@@ -12,7 +12,8 @@ export type TitleHold =
  * What `team create` says about tab status, a colored circle before each tab's title for what its session is
  * doing (hook-tab-status.ts). The circle shows only when the team's config turns it on, which a new team's
  * does, and the host leaves the tab title to hooks. A host's switch for that sits in its own settings and
- * may also take the title from tabs of projects outside teamrig, so teamrig names it and never writes it.
+ * may also take the title from tabs of projects outside teamrig, so `team create` names it and writes nothing:
+ * only `teamrig install`'s tab title step sets it, on the person's yes (install-tab-title.ts).
  */
 export interface TabStatusFacts {
   readonly team: string;
