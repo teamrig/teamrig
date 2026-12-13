@@ -2,6 +2,7 @@ import type { DeliveryConfig } from '../config/types.ts';
 import type { Files } from '../core/files.ts';
 import { KIT_NAME, type TeamPaths } from '../core/home.ts';
 import type { HookLine } from '../git-hooks/hook-lines.ts';
+import type { GitHooks } from '../git-hooks/hooks-place.ts';
 import type { SecretsGit } from '../secret-guard/secrets-git.ts';
 import { hookLineWarnings, type HookLineCheck } from './hook-line-check.ts';
 import type { UnownedWarning } from './unowned.ts';
@@ -25,6 +26,6 @@ const SECRET_HOOK_CHECK: HookLineCheck = {
  * SECRET-HOOK (T1480), for `check`: each repository the team merges into (`delivery.repos`) whose pre-commit,
  * commit-msg or pre-push script does not call `teamrig secrets`, or which git cannot read.
  */
-export async function secretHookWarnings(files: Files, git: SecretsGit, paths: Pick<TeamPaths, 'home'>, repos: DeliveryConfig['repos']): Promise<UnownedWarning[]> {
-  return hookLineWarnings(files, git, paths, repos, SECRET_HOOK_CHECK);
+export async function secretHookWarnings(files: Files, git: SecretsGit, places: Pick<GitHooks, 'place'>, paths: Pick<TeamPaths, 'home'>, repos: DeliveryConfig['repos']): Promise<UnownedWarning[]> {
+  return hookLineWarnings(files, git, places, paths, repos, SECRET_HOOK_CHECK);
 }

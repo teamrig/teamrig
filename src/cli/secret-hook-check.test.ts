@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { CliHarness, TEAM, TEAM_HOME, type RunOptions } from '../testing/cli-harness.ts';
+import { FakeGitHooks } from '../testing/fake-git-hooks.ts';
 import { FakeSecretsGit } from '../testing/fake-secrets-git.ts';
 import { EXIT } from './runtime.ts';
 import { SECRET_HOOKS } from './secret-hook-check.ts';
@@ -37,8 +38,8 @@ async function writeHooks(kit: CliHarness, dir: string, hooks: Partial<Record<ke
 }
 
 /** The lead's check rows from the secret hook check. */
-async function hookRows(kit: CliHarness, secretsGit: FakeSecretsGit): Promise<string[]> {
-  const result = await kit.run(['check', '--all'], { env: { TEAMRIG_SESSION: 'lead' }, secretsGit });
+async function hookRows(kit: CliHarness, secretsGit: FakeSecretsGit, gitHooks = new FakeGitHooks()): Promise<string[]> {
+  const result = await kit.run(['check', '--all'], { env: { TEAMRIG_SESSION: 'lead' }, secretsGit, gitHooks });
   assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
   return result.stdout.filter((line) => line.includes('the secret hook check'));
 }
@@ -52,6 +53,21 @@ describe('check SECRET-HOOK (T1480)', () => {
     await writeHooks(kit, webHooks, GUARDED);
     assert.deepEqual(await hookRows(kit, gitWithHooks({ [API]: apiHooks, [WEB]: webHooks })), [
       `${SOURCE} api (${apiHooks}) runs no secret scan in pre-commit, commit-msg, pre-push, so a secret there can be committed or pushed: add ${LINES['pre-commit']}, ${LINES['commit-msg']}, ${LINES['pre-push']}`,
+    ]);
+  });
+
+  it('names teamrig install as the fix where the scripts sit in the git folder, not where core.hooksPath moves them (T7021)', async () => {
+    const kit = new CliHarness(REPOS);
+    const apiHooks = join(API, '.git', 'hooks');
+    const webHooks = join(WEB, '.githooks');
+    await writeHooks(kit, apiHooks, { 'pre-commit': GUARDED['pre-commit'], 'commit-msg': GUARDED['commit-msg'] });
+    await writeHooks(kit, webHooks, { 'pre-commit': GUARDED['pre-commit'], 'pre-push': GUARDED['pre-push'] });
+    const places = new FakeGitHooks();
+    places.places.set(API, { kind: 'git', dir: apiHooks });
+    places.places.set(WEB, { kind: 'elsewhere', dir: webHooks });
+    assert.deepEqual(await hookRows(kit, gitWithHooks({ [API]: apiHooks, [WEB]: webHooks }), places), [
+      `${SOURCE} api (${apiHooks}) runs no secret scan in pre-push, so a secret there can be committed or pushed: add ${LINES['pre-push']}; teamrig install in the team's project adds them to each sh script as one marked block`,
+      `${SOURCE} web (${webHooks}) runs no secret scan in commit-msg, so a secret there can be committed or pushed: add ${LINES['commit-msg']}`,
     ]);
   });
 
