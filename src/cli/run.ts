@@ -1402,9 +1402,12 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       fetched into the kit home; then makes teamrig the status line and syncs its allow rules in each AI CLI
       that draws or keeps them, as statusline install and automode install do, turns off the tab title of
       its own where one writes it, and on Windows sets up the logon check and shortcut as restore install
-      does; without --yes it shows each step and writes nothing, then in your own terminal asks one yes and
-      goes on; a failed step is named and the run exits 1; a failed kit step skips every step after it;
-      only the person writes it, never an agent's tool call
+      does; last it asks what a person chooses or holds: kit auto-update, a GitHub key per owner of the
+      team's github.repos and the owner key, each saved by the system's own prompt, one chosen before left
+      as it is; without --yes it shows each step and writes nothing, then in your own terminal asks one yes
+      and goes on; with --yes it asks nothing, turns kit auto-update on and names the rest as PENDING; a
+      failed step is named and the run exits 1; a failed kit step skips every step after it; only the
+      person writes it, never an agent's tool call
   setup hosts [--yes]   sets teamrig up in every AI CLI it ships an adapter for and finds on PATH: one that
       installs plugins gets teamrig's plugin through its own program (one where teamrig is installed is left
       as it is), one that loads none gets setup hooks and setup skills; a CLI not on PATH is skipped; without
