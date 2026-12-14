@@ -1,5 +1,6 @@
 import { delimiter, join } from 'node:path';
 import { kitMarkedPaths, type InstallMark } from '../../src/kit/install-mark.ts';
+import type { EndOutcome, ProcessInfo } from '../../src/open/session-processes.ts';
 import { hookCommandsOf, type RunRequest, type RunResult } from './dist-smoke.ts';
 
 /**
@@ -84,6 +85,87 @@ export async function removeScratchHome(home: string, mark: InstallMark, remove:
     await mark.lift(kitMarkedPaths(kitHomeUnder(home)));
   } finally {
     remove(home);
+  }
+}
+
+/** How long the run's hidden processes get to finish: a session start's hidden kit copy of about 1,500 files. */
+export const SCRATCH_WAIT_MS = 120_000;
+/** How often the processes are listed again while some still run under the scratch home. */
+export const SCRATCH_POLL_MS = 500;
+
+/** What the wait for the run's hidden processes needs from the machine (`awaitScratchProcesses`). */
+export interface ScratchProcessPorts {
+  /** Every running process; undefined when the system would not tell. */
+  readonly list: () => Promise<readonly ProcessInfo[] | undefined>;
+  /** Ends `pid` and every process it started. */
+  readonly end: (pid: number) => Promise<EndOutcome>;
+  readonly sleep: (ms: number) => Promise<void>;
+  readonly now: () => number;
+}
+
+/** The wait's lines for the run's log, and what went wrong. */
+export interface ScratchWait {
+  readonly log: readonly string[];
+  readonly findings: readonly string[];
+}
+
+/** A path or command line as the scratch home is matched in it: forward slashes, and lower case where Windows ignores case. */
+function spelledFor(platform: NodeJS.Platform, text: string): string {
+  const slashed = text.replaceAll('\\', '/');
+  return platform === 'win32' ? slashed.toLowerCase() : slashed;
+}
+
+/** The processes whose command line names a path inside `home`: what the run started and left running. */
+export function processesUnder(listed: readonly ProcessInfo[], home: string, platform: NodeJS.Platform): readonly ProcessInfo[] {
+  const inside = `${spelledFor(platform, home).replace(/\/+$/, '')}/`;
+  return listed.filter((entry) => spelledFor(platform, entry.commandLine).includes(inside));
+}
+
+function endedText(outcome: EndOutcome): string {
+  switch (outcome.kind) {
+    case 'ended':
+      return 'was ended';
+    case 'gone':
+      return 'ended by itself';
+    case 'failed':
+      return `could not be ended (${outcome.error})`;
+  }
+}
+
+/**
+ * Waits for the processes the run left running under the scratch home before it is removed: a session start copies
+ * the client into the kit home in a hidden `kit self-install` it never waits on (T7060, #3399), and Windows refuses
+ * removing a folder another process still writes (T7129, ENOTEMPTY). Past `limitMs` each one left is ended and named
+ * as a finding, as a copy that long is itself a fault; a listing the system refuses is a log line, not a finding.
+ */
+export async function awaitScratchProcesses(
+  home: string,
+  platform: NodeJS.Platform,
+  ports: ScratchProcessPorts,
+  limitMs: number = SCRATCH_WAIT_MS,
+  pollMs: number = SCRATCH_POLL_MS,
+): Promise<ScratchWait> {
+  const started = ports.now();
+  let most = 0;
+  for (;;) {
+    const listed = await ports.list();
+    if (listed === undefined) {
+      return { log: ['the processes could not be listed, so none under the scratch home was waited for'], findings: [] };
+    }
+    const left = processesUnder(listed, home, platform);
+    const waited = ports.now() - started;
+    most = Math.max(most, left.length);
+    if (left.length === 0) {
+      return { log: most === 0 ? [] : [`waited ${Math.round(waited / 1000)} s for ${most} hidden process(es) under the scratch home`], findings: [] };
+    }
+    if (waited >= limitMs) {
+      const findings: string[] = [];
+      for (const entry of left) {
+        findings.push(`a hidden process still ran under the scratch home after ${Math.round(limitMs / 1000)} s and ${endedText(await ports.end(entry.pid))}: pid ${entry.pid} ${entry.commandLine}`);
+      }
+      return { log: [], findings };
+    }
+    await ports.sleep(pollMs);
   }
 }
 
