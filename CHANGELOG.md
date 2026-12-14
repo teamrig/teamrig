@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.566.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.565.0...teamrig-v0.566.0) (2026-12-14)
+
+
+### Features
+
+* **composition:** load only the running host with its name (T6808) ([b5695c8](https://github.com/teamrig/teamrig/commit/b5695c8ccce2d58d03eef553a945cda03de05bc8))
+* **release:** a publish tool for the npm package teamrig, from stable's attested install script (T6211) ([3e24978](https://github.com/teamrig/teamrig/commit/3e2497863782fe6a6de9e14ac61ef2fcf462e8f5))
+* **release:** npm-publish CLI runs the publish from a scratch folder outside both checkouts (T6211) ([c643c15](https://github.com/teamrig/teamrig/commit/c643c15aa9b1ffe72032518b4d7cb6e7e44e9ef8))
+* **release:** npm-watch checks each listed teamrig version is one our publish job made (T6803) ([cfdc6ed](https://github.com/teamrig/teamrig/commit/cfdc6ed5d15d465e9b35220a4f83b033fb7e5199))
+* **release:** npm-watch CLI runs the watch from a fresh scratch folder and exits 1 on any finding (T6803) ([fbdb800](https://github.com/teamrig/teamrig/commit/fbdb800babbe6a54e85437ec8ccefb389c02a13f))
+* **release:** npm-watch finds a recently unpublished version and a maintainer the reviewed list does not name (T6803) ([2e67512](https://github.com/teamrig/teamrig/commit/2e675123db92bbf61c1a3f43ef2b927a18f2bc96))
+* **statusline:** a lean entry shows the line from the kept context, or says the full command must (T6808) ([2cf7c9c](https://github.com/teamrig/teamrig/commit/2cf7c9cbad4a655126c198294c7d27e3134c7ed4))
+
+
+### Bug Fixes
+
+* **release:** the npm jobs keep gh's release attestation check in tools, as kit update checks in process now (T6803) ([cec4165](https://github.com/teamrig/teamrig/commit/cec41651b6dfc7af18e81645e32658cfac6541ae))
+* **release:** the npm watch reads the registry through the core https client (T6803) ([28a0628](https://github.com/teamrig/teamrig/commit/28a0628143506a829fdd864406efee68ea10f7b0))
+* **statusline:** the HEAD read checks the opened file, not its path, and never waits on a pipe (T6808) ([9761854](https://github.com/teamrig/teamrig/commit/9761854a95bd73f193ce7d7808cd20c4be0ffa80))
+
+
+### Performance Improvements
+
+* **statusline:** read the branch from the HEAD file, starting no git process (T6808) ([5096f6d](https://github.com/teamrig/teamrig/commit/5096f6dca9cde933d22dd92f8503b9e5fdadae62))
+* **statusline:** refreshes run the lean entry through the kit launcher, the full command only when it cannot answer (T6808) ([386f7a2](https://github.com/teamrig/teamrig/commit/386f7a2f10de0f470747a67e3cf30f145e05b9b7))
+* **statusline:** the full status line keeps what it read from the team, stamped by its files (T6808) ([e0ad4ea](https://github.com/teamrig/teamrig/commit/e0ad4ea7ac2bf1dee98ea14e0ad3e89c8641baa2))
+
 ## [0.565.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.564.0...teamrig-v0.565.0) (2026-12-14)
 
 
