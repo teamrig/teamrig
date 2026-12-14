@@ -1,10 +1,7 @@
-import { join } from 'node:path';
-import { errorMessage } from "../../core/guards.js";
 import { resolveKitHome } from "../../core/home.js";
 import { resolveTeam } from "../../core/team.js";
-import { foldIntoFiveHourSummary } from "../../budget/five-hour-summary.js";
-import { datedSnapshot, defaultSnapshotDir, formatSnapshot, parseSnapshot, pruneSnapshots, snapshotDirOf } from "../../budget/snapshot.js";
-import { foldIntoWeekSummary } from "../../budget/week-summary.js";
+import { defaultSnapshotDir, snapshotDirOf } from "../../budget/snapshot.js";
+import { storeSnapshot } from "../../budget/snapshot-save.js";
 import { openKit, teamFolders } from "../kit.js";
 /**
  * The team a session in `cwd` works in, its config loaded; undefined outside a team or with its config unreadable.
@@ -26,42 +23,11 @@ export function snapshotDirOfTeam(runtime, team) {
 export async function snapshotDirAt(runtime, cwd) {
     return snapshotDirOfTeam(runtime, await teamAt(runtime, cwd));
 }
-/**
- * Saves `snapshot` as its session's file in `dir`, dated by the session's previous snapshot (`datedSnapshot`), folds it
- * into the folder's week and five-hour summaries and prunes the folder's old snapshots. A failed write throws; a failed
- * fold or prune is told on stderr under `who` (the command's name, as `teamrig statusline`), never stopping the rest.
- * Returns the snapshot as saved.
- */
-export async function saveSnapshot(runtime, dir, snapshot, who) {
-    const path = join(dir, `${snapshot.sessionId}.json`);
-    const previous = await runtime.files.read(path);
-    const dated = datedSnapshot(snapshot, previous === undefined ? undefined : parseSnapshot(previous));
-    await runtime.files.write(path, formatSnapshot(dated));
-    await foldQuietly(runtime, dir, dated, who);
-    await pruneQuietly(runtime, dir, who);
-    return dated;
+/** `storeSnapshot` (budget/snapshot-save.ts) over the run's files and clock, telling a failed fold or prune on stderr. */
+export function saveSnapshot(runtime, dir, snapshot, who) {
+    return storeSnapshot(savingOf(runtime), dir, snapshot, who);
 }
-/** Folds the saved snapshot into the folder's summaries; a failure is told on stderr, never stopping the other fold. */
-async function foldQuietly(runtime, dir, snapshot, who) {
-    try {
-        await foldIntoWeekSummary(runtime.files, dir, snapshot, runtime.clock.now());
-    }
-    catch (error) {
-        runtime.out.stderr(`${who}: the week summary was not updated: ${errorMessage(error)}`);
-    }
-    try {
-        await foldIntoFiveHourSummary(runtime.files, dir, snapshot);
-    }
-    catch (error) {
-        runtime.out.stderr(`${who}: the five-hour summary was not updated: ${errorMessage(error)}`);
-    }
-}
-/** Prunes the folder's old snapshots and left temporaries (`pruneSnapshots`); a failure is told on stderr. */
-async function pruneQuietly(runtime, dir, who) {
-    try {
-        await pruneSnapshots(runtime.files, dir, runtime.clock.now());
-    }
-    catch (error) {
-        runtime.out.stderr(`${who}: old snapshots were not pruned: ${errorMessage(error)}`);
-    }
+/** What `storeSnapshot` needs, from the run. */
+export function savingOf(runtime) {
+    return { files: runtime.files, now: () => runtime.clock.now(), warn: (line) => runtime.out.stderr(line) };
 }

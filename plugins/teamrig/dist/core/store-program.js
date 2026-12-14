@@ -4,6 +4,10 @@ import { envVariable, programFolders } from "./path-search.js";
 export function storeWriters(depsNow) {
     return { prompting: () => storeWriter(depsNow()), input: () => storeInputWriter(depsNow()) };
 }
+/** Both writers for a running process (`process`), each lookup reading its current folder then, as `storeWriters` does. */
+export function processStoreWriters(running, probe) {
+    return storeWriters(() => ({ env: running.env, platform: running.platform, probe, cwd: running.cwd() }));
+}
 /** The tool each store saves and removes a secret with: the one that asks for the key, so it is never run by bare name. */
 export const STORE_WRITERS = { win32: 'cmdkey.exe', darwin: 'security', linux: 'secret-tool' };
 /** macOS ships `security` here, in the sealed system volume. */

@@ -174,6 +174,10 @@ function fileCheckoutOf(file) {
         mainTree: lineOf(answer(top, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${mainRef}^{commit}^{tree}`])),
     };
 }
+/** The version `git.gitVersion` reads in the folder `here` is in when asked, as the requirements check takes it. */
+export function gitVersionIn(git, here) {
+    return async () => git.gitVersion(here.cwd());
+}
 /** The git CLI. */
 export const GIT_MERGE = {
     checkoutOf(dir) {

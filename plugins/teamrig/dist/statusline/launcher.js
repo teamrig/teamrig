@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { FIND_TEAMRIG_CLI } from "../core/launcher-script.js";
+import { FIND_TEAMRIG_CLI, KIT_LAUNCHER_NAME } from "../core/launcher-script.js";
 /** The launcher's place under the kit home: `<kit home>/bin/statusline.mjs`. */
 export function launcherPath(kitHome) {
     return join(kitHome, 'bin', 'statusline.mjs');
@@ -17,7 +17,7 @@ export const LAUNCHER_SCRIPT = String.raw `// Written by "teamrig statusline ins
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const pass = process.argv.includes('--pass');
@@ -30,9 +30,18 @@ try {
 ${FIND_TEAMRIG_CLI}
 
 const main = teamrigCli();
-const run = main === undefined
-  ? undefined
-  : spawnSync(process.execPath, [main, 'statusline', ...(pass ? ['--pass'] : [])], { input, encoding: 'utf8', windowsHide: true });
+const tail = pass ? ['--pass'] : [];
+const runNode = (words) => spawnSync(process.execPath, words, { input, encoding: 'utf8', windowsHide: true });
+// The lean entry first (T6808): through the kit launcher, which checks the install before it runs any entry, else the
+// plugin's own. A nonzero exit is an older kit launcher with no such entry, so the full command runs; never a plugin
+// instead, which nothing checked.
+let run;
+if (main !== undefined) {
+  const entry = join(dirname(dirname(main)), 'statusline', 'entry-main.js');
+  const lean = basename(main) === '${KIT_LAUNCHER_NAME}' ? [main, '--launcher-entry', 'statusline', ...tail] : existsSync(entry) ? [entry, ...tail] : undefined;
+  run = lean === undefined ? undefined : runNode(lean);
+  if (run === undefined || run.status !== 0) run = runNode([main, 'statusline', ...tail]);
+}
 if (run?.stderr) process.stderr.write(run.stderr);
 if (run !== undefined && run.status === 0) {
   process.stdout.write(run.stdout);

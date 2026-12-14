@@ -2,7 +2,7 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { TempRepo } from '../../tools/lib/temp-repo.ts';
-import { catFileBatchOf, GIT_MERGE as git, ORIGIN, rebaseStopReason } from './git.ts';
+import { catFileBatchOf, GIT_MERGE as git, gitVersionIn, ORIGIN, rebaseStopReason } from './git.ts';
 import type { WorkCommit } from './work-commits.ts';
 
 /** The bare origin's folder inside a repo's outside folder. */
@@ -173,6 +173,22 @@ describe('GIT_MERGE reading the git version (#1472)', () => {
     } finally {
       repo.remove();
     }
+  });
+
+  it('gitVersionIn asks the folder at each read, not when built', async () => {
+    const asked: string[] = [];
+    let folder = '/first';
+    const fakeGit = {
+      gitVersion(dir: string): string {
+        asked.push(dir);
+        return '2.43.0';
+      },
+    };
+    const read = gitVersionIn(fakeGit, { cwd: () => folder });
+    assert.deepEqual(asked, []);
+    folder = '/second';
+    assert.equal(await read(), '2.43.0');
+    assert.deepEqual(asked, ['/second']);
   });
 });
 

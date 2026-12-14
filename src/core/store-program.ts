@@ -24,6 +24,18 @@ export function storeWriters(depsNow: () => StoreProgramDeps): StoreWriters {
   return { prompting: () => storeWriter(depsNow()), input: () => storeInputWriter(depsNow()) };
 }
 
+/** What a running process gives the store's writers: its environment, its platform, and its current folder when asked. */
+export interface StoreProcess {
+  readonly env: PathSearchDeps['env'];
+  readonly platform: NodeJS.Platform;
+  cwd(): string;
+}
+
+/** Both writers for a running process (`process`), each lookup reading its current folder then, as `storeWriters` does. */
+export function processStoreWriters(running: StoreProcess, probe: PathSearchDeps['probe']): StoreWriters {
+  return storeWriters(() => ({ env: running.env, platform: running.platform, probe, cwd: running.cwd() }));
+}
+
 /** The tool each store saves and removes a secret with: the one that asks for the key, so it is never run by bare name. */
 export const STORE_WRITERS = { win32: 'cmdkey.exe', darwin: 'security', linux: 'secret-tool' } as const;
 

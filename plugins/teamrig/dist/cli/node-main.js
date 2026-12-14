@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
-import { text } from 'node:stream/consumers';
 import { nodeTranscriptSource } from "../budget/discover.js";
 import { HOST_PROGRAM_TIMEOUT_MS, loadHostPorts, loadShippedHosts } from "../composition/host-ports.js";
 import { nodeTerminalPrograms } from "../composition/terminal-programs.js";
@@ -19,7 +18,7 @@ import { idleSleep, realSleep, systemClock } from "../core/lock.js";
 import { RELEASED_UI } from "../ui/pin.js";
 import { NODE_PATH_PROBE } from "../core/path-probe.js";
 import { NODE_FOLDER_LISTING } from "../core/folder-walk.js";
-import { storeWriters } from "../core/store-program.js";
+import { processStoreWriters } from "../core/store-program.js";
 import { NODE_STORE_FOLDERS } from "../plugin-store/node-folders.js";
 import { nodeKitTree } from "../kit/kit-tree.js";
 import { INSTALL_MARK_TIMEOUT_MS, nodeInstallMark } from "../kit/install-mark.js";
@@ -29,7 +28,7 @@ import { nodeHttpClient } from "../core/http.js";
 import { sigstoreVerifier } from "../kit/kit-attestation.js";
 import { kitReleaseAttestations } from "../composition/release-attestations.js";
 import { nodeProgramRunner } from "../core/program-runner.js";
-import { nodeTerminal } from "../core/terminal.js";
+import { bothTerminals, nodeTerminal } from "../core/terminal.js";
 import { nodeHostTerminal } from "../overlay/node-terminal.js";
 import { installedPackagesSource } from "../overlay/installed.js";
 import { loadOverlayPackages } from "../overlay/packages.js";
@@ -39,7 +38,7 @@ import { nodeExecSpawner } from "../exec/runner.js";
 import { processRuntimeProbe } from "../exec/runtime-pin.js";
 import { CONNECTOR_RUN_MAX_BYTES, CONNECTOR_RUN_TIMEOUT_MS } from "../plugin-api/index.js";
 import { GIT_PULLS } from "../sync/pull-conflicts.js";
-import { GIT_MERGE } from "../merge/git.js";
+import { GIT_MERGE, gitVersionIn } from "../merge/git.js";
 import { nodeProcesses } from "../open/processes.js";
 import { nodeLoadedModules, systemOwnerProof } from "../owner-proof/system.js";
 import { nodeSessionProcesses } from "../open/session-processes.js";
@@ -49,6 +48,7 @@ import { GIT_CLI, GIT_COMMIT_LOG } from "../push-guard/git.js";
 import { GIT_CHANGES } from "../changes/git.js";
 import { gitSecrets } from "../secret-guard/secrets-git.js";
 import { GIT_POINTER } from "../setup/pointer-git.js";
+import { HEAD_FILE_CHECKOUT } from "../statusline/head-file.js";
 import { requirementsCheck } from "../requirements/requirements.js";
 import { nodeHookRunner } from "../deploy/hooks.js";
 import { nodeShellRunner } from "../test-run/shell.js";
@@ -64,30 +64,6 @@ import { USER_PATH_TIMEOUT_MS, systemUserPath } from "../restore/user-path.js";
 import { CMD_SHIM_LINE_ENV } from "./cmd-shim.js";
 import { runningHostOf, sessionProcessCheckOf } from "./host.js";
 import { runCli } from "./run.js";
-/** The process's own stdout and stderr, a line at a time; `stdoutClosed` is what `ignoreClosedPipe` gave for stdout. */
-export function processOutput(stdoutClosed) {
-    return {
-        stdout: (line) => process.stdout.write(`${line}\n`),
-        stderr: (line) => process.stderr.write(`${line}\n`),
-        closed: stdoutClosed,
-    };
-}
-/**
- * Ends the stack dump a reader that closed early causes (`teamrig show T1 | head -2`): the write fails with EPIPE, and
- * with no 'error' listener node throws it as an uncaught exception. The run goes on to its own exit code, since a
- * command that also writes files must not stop halfway because nobody reads its output; any other stream error still
- * throws as before. The signal it returns aborts at that EPIPE, for the command that only prints and so has to end
- * with its reader (`Output.closed`).
- */
-export function ignoreClosedPipe(stream) {
-    const closed = new AbortController();
-    stream.on('error', (error) => {
-        if (error.code !== 'EPIPE')
-            throw error;
-        closed.abort();
-    });
-    return closed.signal;
-}
 /**
  * The process adapter: real files, clock, git, child processes and stdio around the testable runner. Its own module,
  * apart from the entry scripts, so the guard runner can load it inside a try (T1818): one CLI module that fails to load
@@ -118,11 +94,12 @@ export async function runWithNode(argv, entry) {
         idleSleep,
         releasedUi: RELEASED_UI,
         git: GIT_CLI,
+        checkout: HEAD_FILE_CHECKOUT,
         pointerGit: GIT_POINTER,
         commitLog: GIT_COMMIT_LOG,
         secretsGit: gitSecrets(process.env),
         out: entry.out,
-        interactive: process.stdin.isTTY === true && process.stdout.isTTY === true,
+        interactive: bothTerminals(process.stdin, process.stdout),
         platform: process.platform,
         host,
         shippedHosts,
@@ -146,7 +123,7 @@ export async function runWithNode(argv, entry) {
         terminalPrograms: nodeTerminalPrograms(resolveKitHome(process.env, homedir()), process.pid),
         credentials: systemCredentials(process.platform, nodeProgramRunner(CREDENTIAL_TIMEOUT_MS)),
         keys: {
-            keeper: systemCredentialKeeper(process.platform, nodeProgramRunner(CREDENTIAL_TIMEOUT_MS), storeWriters(() => ({ env: process.env, platform: process.platform, probe: NODE_PATH_PROBE, cwd: process.cwd() }))),
+            keeper: systemCredentialKeeper(process.platform, nodeProgramRunner(CREDENTIAL_TIMEOUT_MS), processStoreWriters(process, NODE_PATH_PROBE)),
             terminal: nodeTerminal(process.stdin, process.stdout),
         },
         http: nodeHttpClient(),
@@ -157,7 +134,14 @@ export async function runWithNode(argv, entry) {
         pluginStore: NODE_STORE_FOLDERS,
         transcripts: nodeTranscriptSource,
         self: { node: process.execPath, script: entry.script, execArgv: process.execArgv },
-        requirements: requirementsCheck({ env: process.env, platform: process.platform, probe: NODE_PATH_PROBE, nodeVersion: process.versions.node, gitVersion: async () => GIT_MERGE.gitVersion(process.cwd()), host: () => runningHostOf({ host, shippedHosts, env: process.env, platform: process.platform }) }),
+        requirements: requirementsCheck({
+            env: process.env,
+            platform: process.platform,
+            probe: NODE_PATH_PROBE,
+            nodeVersion: process.versions.node,
+            gitVersion: gitVersionIn(GIT_MERGE, process),
+            host: () => runningHostOf({ host, shippedHosts, env: process.env, platform: process.platform }),
+        }),
         worktrees: { git: GIT_WORKTREES, files: NODE_WORKTREE_FILES },
         restore: {
             shutdowns: systemShutdownLog(process.platform, nodeProgramRunner(SHUTDOWN_QUERY_TIMEOUT_MS)),
@@ -182,6 +166,6 @@ export async function runWithNode(argv, entry) {
         cmdShimLine,
         readStdin: entry.readStdin,
         readLine: nodeLineReader(process.stdin),
-        newId: () => randomUUID(),
+        newId: randomUUID,
     });
 }

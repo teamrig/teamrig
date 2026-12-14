@@ -1,4 +1,4 @@
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import { DEFAULT_STATUS_LINE } from "../../config/defaults.js";
 import { LeadTree } from "../../config/lead-tree.js";
 import { sessionNameOn } from "../holder-team.js";
@@ -17,7 +17,6 @@ import { ExtraLog, lastSpentOf } from "../../budget/extra.js";
 import { formatPct, formatUsd } from "../../budget/format.js";
 import { activeGroupLift, activeLift, decideLift, LiftLog, liftText, parentBudgetText } from "../../budget/lift.js";
 import { CATCH_UP_CHUNK_BYTES, MAX_RUNS_PER_SESSION, measure, OUTSIDE_ID, outsideUsageDir } from "../../budget/measure.js";
-import { paceLineOfWeek } from "../../budget/pace.js";
 import { resetStockLines } from "../../budget/resets.js";
 import { budgetSplitOf, crossLiftPlaceOf, dailyBudgetOf, groupPartsOf, liftPlaceOf, liftWeekPctOf, teamPartOf } from "../../budget/parts.js";
 import { fundForDay, isPaused, pausableOf } from "../../budget/pause.js";
@@ -27,12 +26,14 @@ import { effortOfStatus, snapshotDirOf, snapshotOfStatus, statusLineText, } from
 import { readFolderFiveHour } from "../../budget/five-hour-summary.js";
 import { CURSOR_DAYS_KEPT, DAYS_KEPT, EMPTY_USAGE, MemoryUsageStore, sumUsage, UsageStore } from "../../budget/store.js";
 import { attributedW, taskUseOf } from "../../budget/task-use.js";
-import { readTeamWeek } from "../../budget/team-week-file.js";
 import { teamWeekOf } from "../../budget/team-week.js";
 import { readWeek, wSince } from "../../budget/week.js";
 import { NO_WORK, queuedWork, readTasks, readWork } from "../../budget/work.js";
 import { JsonlMarkLog } from "../../inbox/store.js";
 import { indexMarks } from "../../inbox/marks.js";
+import { pacePctOf, statusLineView } from "../../statusline/view.js";
+import { ReadStampingFiles, writeContext } from "../../statusline/context.js";
+import { resolveKitHome } from "../../core/home.js";
 import { TASK_ID } from "../../register/model.js";
 import { accountWeekOn, kitHomeAccountsOf, otherTeamsOnAccount, peerMarksOf } from "../account-teams.js";
 import { UsageError, onePositional, requiredFlag } from "../args.js";
@@ -623,58 +624,22 @@ async function meetingMarkOf(runtime, team, hostSession) {
         return undefined;
     }
 }
-/**
- * Where the team's hooks last said the week resetting at `resetsAt` counts from, and its use there; undefined with no
- * file, one of another week, or one that names no start. A failed read is told on stderr, never breaking the status
- * bar: it is caught here so it cannot read as a snapshot that was not saved.
- */
-async function keptWeekStart(runtime, path, resetsAt) {
-    try {
-        const kept = await readTeamWeek(runtime.files, path);
-        return kept?.resetsAt === resetsAt && kept.start !== undefined ? { start: kept.start, startPct: kept.startPct } : undefined;
-    }
-    catch (error) {
-        runtime.out.stderr(`teamrig statusline: the team's week was not read: ${errorMessage(error)}`);
-        return undefined;
-    }
-}
-/**
- * Where the team's pace line stands now in the week the snapshot reads, when the team shows it, from the start its
- * hooks keep, as `teamrig budget` counts: undefined outside a team, with no week reading, or once that week reset. The
- * team's week file is read here and not `accountWeekOn`, which opens every team's config, too much for each tick.
- */
-async function pacePctOf(runtime, snapshot, shown) {
-    const week = snapshot.rateLimits?.sevenDay ?? null;
-    if (!shown.show.pace || shown.paceSource === undefined || week === null) {
-        return undefined;
-    }
-    const { budget, teamWeekPath } = shown.paceSource;
-    return paceLineOfWeek(week.resetsAt, budget, runtime.clock.now(), await keptWeekStart(runtime, teamWeekPath, week.resetsAt));
-}
-/**
- * The session's reading and where the session in `dir` works, as far as `show` asks: git is asked only for a branch
- * it shows, and for the commit only on a detached HEAD.
- */
-function statusLineView(git, dir, show, reading) {
-    // A branch read git did not answer shows nothing: the status line only shows it, so it never judges by it (T3384).
-    const read = show.branch ? git.branch(dir) : undefined;
-    const branch = read?.ok === true ? read.value : undefined;
-    const commit = read?.ok === true && branch === undefined ? git.head(dir) : undefined;
-    return {
-        ...(reading.host === undefined ? {} : { host: reading.host }),
-        ...(reading.effort === undefined ? {} : { effort: reading.effort }),
-        ...(show.folder ? { folder: basename(dir) } : {}),
-        ...(branch === undefined ? {} : { branch }),
-        ...(commit === undefined ? {} : { commit }),
-        ...(reading.pacePct === undefined ? {} : { pacePct: reading.pacePct }),
-        ...(reading.meeting === undefined ? {} : { meeting: reading.meeting }),
-        ...(reading.rush === undefined ? {} : { rush: reading.rush }),
-    };
-}
 /** The rush segment of the team's status line; the kit read the rush when it opened (`openKit`), so this reads nothing. */
 function rushSegmentOf(runtime, team) {
     const rush = team?.kit.rush;
     return rush === undefined || team === undefined ? undefined : rushSegment(rush, teamZone(team.config, runtime));
+}
+/**
+ * Keeps what this run read from the team as the session's status line context (statusline/context.ts), for a refresh
+ * that shows the line without opening the team again; a failed write is told on stderr, never breaking the status bar.
+ */
+async function keepContext(runtime, snapshot, context) {
+    try {
+        await writeContext(runtime.files, resolveKitHome(runtime.env, runtime.userHome), snapshot.sessionId, context);
+    }
+    catch (error) {
+        runtime.out.stderr(`teamrig statusline: the status line context was not kept: ${errorMessage(error)}`);
+    }
 }
 /**
  * `statusline`: Claude Code's status line. It saves the status input's reading (the plan's use of the
@@ -684,7 +649,8 @@ function rushSegmentOf(runtime, team) {
  * summary, removes the folder's snapshots written more
  * than 8 days ago (at most one sweep an hour), and prints a short status: the model and its effort level, the
  * session's folder and branch, and the plan's use, the week's beside where the team's pace line stands, as the
- * team's `statusLine` config shows them. It always exits 0, so a bad input or a full disk never breaks the status bar; what
+ * team's `statusLine` config shows them. What it read from the team it keeps as the session's status line context in
+ * the kit home (`statusline/<session id>.json`, statusline/context.ts), stamped by the files it came from. It always exits 0, so a bad input or a full disk never breaks the status bar; what
  * went wrong goes to stderr. With --pass it prints the status input again instead of its own status, for
  * the status line after it in a pipe (`statusline install` puts it in front of one already there). The host's
  * ports read the status input: on a host that draws no status line it saves nothing and prints the host's reason,
@@ -711,14 +677,24 @@ export async function statusline(args, runtime) {
         runtime.out.stderr(`teamrig statusline: the status input is not ${host ?? 'the host'}'s status JSON with a session id; nothing saved`);
         return EXIT.ok;
     }
+    // What is read from the team goes through stamping files, so the context kept below can be checked unchanged (T6808).
+    const stamping = new ReadStampingFiles(runtime.files);
+    const fromTeam = { ...runtime, files: stamping };
     let shown = { show: DEFAULT_STATUS_LINE, paceSource: undefined, team: undefined };
+    let snapshotDir;
     try {
-        const setup = await statusLineSetup(runtime, snapshot.cwd);
+        const setup = await statusLineSetup(fromTeam, snapshot.cwd);
         shown = setup;
-        const dated = await saveSnapshot(runtime, setup.snapshotDir, snapshot, 'teamrig statusline');
+        snapshotDir = setup.snapshotDir;
+        await saveSnapshot(runtime, setup.snapshotDir, snapshot, 'teamrig statusline');
     }
     catch (error) {
         runtime.out.stderr(`teamrig statusline: the snapshot was not saved: ${errorMessage(error)}`);
+    }
+    const meeting = await meetingMarkOf(fromTeam, shown.team, snapshot.sessionId);
+    const rush = rushSegmentOf(runtime, shown.team);
+    if (snapshotDir !== undefined) {
+        await keepContext(runtime, snapshot, { cwd: snapshot.cwd, writtenAt: runtime.clock.now(), snapshotDir, show: shown.show, pace: shown.paceSource, meeting, rush, ...stamping.recorded() });
     }
     if (pass) {
         runtime.out.stdout(passed);
@@ -728,10 +704,10 @@ export async function statusline(args, runtime) {
     const reading = {
         host,
         effort: effortOfStatus(statusLine, input),
-        pacePct: await pacePctOf(runtime, snapshot, shown),
-        meeting: await meetingMarkOf(runtime, shown.team, snapshot.sessionId),
-        rush: rushSegmentOf(runtime, shown.team),
+        pacePct: await pacePctOf(runtime.files, (line) => runtime.out.stderr(line), runtime.clock.now(), snapshot, shown.show, shown.paceSource),
+        meeting,
+        rush,
     };
-    runtime.out.stdout(statusLineText(snapshot, statusLineView(runtime.git, dir, shown.show, reading)));
+    runtime.out.stdout(statusLineText(snapshot, statusLineView(runtime.checkout, dir, shown.show, reading)));
     return EXIT.ok;
 }

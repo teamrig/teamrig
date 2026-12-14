@@ -47,6 +47,16 @@ export function loadHostPorts(run, importer = importModule) {
     return sourceOf(DEFAULT_HOST, run, importer);
 }
 /**
+ * Loads only the host adapter teamrig runs in and gives its name beside the way to build its ports: for an entry that
+ * names the host in what it prints without loading every shipped adapter, as the status line's lean entry does
+ * (T6808). The name is the declaration's, the one `loadShippedHosts` gives the same host. A refused adapter throws
+ * every reason, as `loadHostPorts` does.
+ */
+export async function loadRunningHost(run, importer = importModule) {
+    const adapter = await adapterOf(DEFAULT_HOST, importer);
+    return { name: adapter.declaration.name, ports: sourceFrom(adapter, DEFAULT_HOST, run) };
+}
+/**
  * Loads every host adapter teamrig ships with (`HOST_ADAPTERS`), the one it runs in among them, and gives the way to
  * build each one's ports beside the session variables it declares, by id: for the host a run names (`--host`,
  * src/cli/host-choice.ts), and for what holds on a machine whatever host runs the session, such as the files a host

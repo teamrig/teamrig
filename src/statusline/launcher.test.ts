@@ -36,17 +36,33 @@ describe('statusline launcher', () => {
     assert.equal(launcherPath(join('/', 'kit')), join('/', 'kit', 'bin', 'statusline.mjs'));
   });
 
-  it('runs teamrig statusline through the kit launcher, else the plugin list, on the same input, with --pass when given', () => {
+  it('runs the lean entry through the kit launcher, else teamrig statusline from the plugin list, on the same input, with --pass when given', () => {
     for (const fixture of INSTALLED) {
+      const words = fixture.kitLauncher === true ? ['--launcher-entry', 'statusline'] : ['statusline'];
       const plain = launch(fixture, [], '{"a":1}');
-      assert.deepEqual([plain.status, JSON.parse(plain.stdout)], [0, { argv: ['statusline'], input: '{"a":1}' }], JSON.stringify(fixture));
+      assert.deepEqual([plain.status, JSON.parse(plain.stdout)], [0, { argv: words, input: '{"a":1}' }], JSON.stringify(fixture));
       const passing = launch(fixture, ['--pass'], '{"a":1}');
-      assert.deepEqual(JSON.parse(passing.stdout), { argv: ['statusline', '--pass'], input: '{"a":1}' });
+      assert.deepEqual(JSON.parse(passing.stdout), { argv: [...words, '--pass'], input: '{"a":1}' });
     }
   });
 
+  it('runs teamrig statusline when an older kit launcher has no lean entry', () => {
+    const older = `if (process.argv[2] === '--launcher-entry') process.exit(1);\n${ECHO_CLI}`;
+    const result = launch({ ...KIT, cliText: older }, ['--pass'], '{"a":1}');
+    assert.deepEqual([result.status, JSON.parse(result.stdout)], [0, { argv: ['statusline', '--pass'], input: '{"a":1}' }]);
+  });
+
+  it("runs a plugin's lean entry when it ships one, and teamrig statusline when that entry fails", () => {
+    const lean = "process.stdout.write('lean ' + JSON.stringify(process.argv.slice(2)));\n";
+    assert.equal(launch({ ...PLUGIN_ONLY, entryText: lean }, [], '{"a":1}').stdout, 'lean []');
+    assert.equal(launch({ ...PLUGIN_ONLY, entryText: lean }, ['--pass'], '{"a":1}').stdout, 'lean ["--pass"]');
+    const failing = launch({ ...PLUGIN_ONLY, entryText: 'process.exit(2);\n' }, [], '{"a":1}');
+    assert.deepEqual([failing.status, JSON.parse(failing.stdout)], [0, { argv: ['statusline'], input: '{"a":1}' }]);
+  });
+
   it('never breaks the status bar: nothing found, a failed run or a kit launcher refusing still exit 0', () => {
-    for (const fixture of [...NOT_INSTALLED, { ...KIT, cliText: 'process.exit(3);\n' }, KIT_REFUSES]) {
+    const refusingBesideEntry: KitFixture = { ...KIT_REFUSES, entryText: "process.stdout.write('unchecked entry ran');\n" };
+    for (const fixture of [...NOT_INSTALLED, { ...KIT, cliText: 'process.exit(3);\n' }, KIT_REFUSES, refusingBesideEntry]) {
       const plain = launch(fixture, [], '{"a":1}');
       assert.equal(plain.status, 0);
       assert.match(plain.stdout, /^teamrig (not found|failed)\n$/);
