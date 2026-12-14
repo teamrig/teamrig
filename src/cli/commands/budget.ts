@@ -333,7 +333,7 @@ export async function budget(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
   const tasks = recountDay === undefined ? await readTasks(runtime.files, kit.paths.events) : undefined;
   // A recount shows no budgets, so it reads no other team.
   const loaded = recountDay === undefined ? await loadTree(runtime) : undefined;
-  const tree = loaded === undefined ? undefined : await readTreeAsks(runtime.files, askSourcesOf(loaded, kit.paths.team));
+  const tree = loaded === undefined ? undefined : await readTreeAsks(runtime.files, askSourcesOf(loaded, kit.paths.team), reading.now);
   const { weights: work, awaited: asks } = tasks === undefined ? NO_WORK : queuedWork(tasks, config.register.priorities, reading.now, tree);
   const onAccount = loaded === undefined ? [] : await otherTeamsOnAccount(runtime, { team: kit.paths.team, config, usageDir: kit.paths.usage }, reading.now, reading.week.usedPct, loaded);
   const { split, others } = fundForDay({ split: splitOf(reading, kit.paths.team, roster, config, work, asks), others: onAccount }, reading.week);

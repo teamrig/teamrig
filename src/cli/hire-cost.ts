@@ -40,7 +40,7 @@ export async function readScaleOutBudget(
     return { spare: undefined, hirePct: undefined };
   }
   const loaded = await loadTree(runtime);
-  const { weights: work, awaited: asks } = queuedWork(tasks, config.register.priorities, now, await readTreeAsks(runtime.files, askSourcesOf(loaded, paths.team)));
+  const { weights: work, awaited: asks } = queuedWork(tasks, config.register.priorities, now, await readTreeAsks(runtime.files, askSourcesOf(loaded, paths.team), now));
   const teams = await teamsOnAccountOf(runtime, { team: paths.team, config, usageDir: paths.usage, ids: config.sessions, liftsPath: paths.lifts, work, asks }, now, usedPct, loaded);
   const spare = surplusOf({ window, now, usedPct, targetPct: config.budget.targetPct, config: config.burst, teams, homePartPct: config.budget.homePartPct });
   if (spare === undefined) {

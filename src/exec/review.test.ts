@@ -12,6 +12,7 @@ import { pinSha256, type RuntimePin } from './runtime-pin.ts';
 import {
   approvalExpiry,
   awaitingReview,
+  nextReviewClose,
   decidePinReview,
   decideReview,
   pinReviewPayload,
@@ -325,13 +326,13 @@ describe('awaitingReview (T3143)', () => {
     await mustAppend(log, { type: 'request', request: execRequest() });
     await mustAppend(log, { type: 'request', request: execRequest({ id: 'R2', kind: 'route', dryRunArgv: null, dryRunProgram: null }) });
     await mustAppend(log, { type: 'pin-request', pin: PIN });
-    assert.deepEqual(awaitingReview(await stateOf(log), 'security'), ['R2', 'P1']);
+    assert.deepEqual(awaitingReview(await stateOf(log), 'security', NOW), ['R2', 'P1']);
     await mustAppend(log, { type: 'dry-run', id: 'R1', outcome: DRY_RUN });
-    assert.deepEqual(awaitingReview(await stateOf(log), 'security'), ['R1', 'R2', 'P1']);
+    assert.deepEqual(awaitingReview(await stateOf(log), 'security', NOW), ['R1', 'R2', 'P1']);
     await settle('R1', 'approved');
     await settle('R2', 'escalated');
     await mustAppend(log, { type: 'pin-review', review: { id: 'P1', decision: 'refused', reviewer: 'security', note: 'no', pinSha256: pinSha256(PIN), scheme: 'unsigned', signature: '' } });
-    assert.deepEqual(awaitingReview(await stateOf(log), 'security'), []);
+    assert.deepEqual(awaitingReview(await stateOf(log), 'security', NOW), []);
   });
 
   it("lists no owner-gated request nor the reviewer's own request or pin: those wait on the owner", async () => {
@@ -339,7 +340,28 @@ describe('awaitingReview (T3143)', () => {
     await mustAppend(log, { type: 'request', request: execRequest({ dryRunArgv: null, dryRunProgram: null, kind: 'route', ownerGated: true }) });
     await mustAppend(log, { type: 'request', request: execRequest({ id: 'R2', dryRunArgv: null, dryRunProgram: null, kind: 'route', requester: 'security' }) });
     await mustAppend(log, { type: 'pin-request', pin: { ...PIN, requester: 'security' } });
-    assert.deepEqual(awaitingReview(await stateOf(log), 'security'), []);
-    assert.deepEqual(awaitingReview(await stateOf(log), 'teamrig/security'), ['R2', 'P1']);
+    assert.deepEqual(awaitingReview(await stateOf(log), 'security', NOW), []);
+    assert.deepEqual(awaitingReview(await stateOf(log), 'teamrig/security', NOW), ['R2', 'P1']);
+  });
+
+  it('drops a request once its window closes, since no approval of it could be used, and names the first close ahead', async () => {
+    const { log } = logOf();
+    const late = '2030-01-07T12:00:00.000Z';
+    const soon = '2030-01-07T11:00:00.000Z';
+    const route = { dryRunArgv: null, dryRunProgram: null, kind: 'route' } as const;
+    await mustAppend(log, { type: 'request', request: execRequest({ ...route, window: { runAfter: START, expiresBy: late } }) });
+    await mustAppend(log, { type: 'request', request: execRequest({ ...route, id: 'R2', window: { runAfter: START, expiresBy: soon } }) });
+    await mustAppend(log, { type: 'request', request: execRequest({ ...route, id: 'R3' }) });
+    await mustAppend(log, { type: 'pin-request', pin: PIN });
+    const state = await stateOf(log);
+    const now = awaitingReview(state, 'security', NOW);
+    assert.deepEqual(now, ['R1', 'R2', 'R3', 'P1']);
+    assert.equal(nextReviewClose(state, now, NOW), Date.parse(soon));
+    const later = awaitingReview(state, 'security', Date.parse(soon));
+    assert.deepEqual(later, ['R1', 'R3', 'P1']);
+    assert.equal(nextReviewClose(state, later, Date.parse(soon)), Date.parse(late));
+    const closed = awaitingReview(state, 'security', Date.parse(late));
+    assert.deepEqual(closed, ['R3', 'P1']);
+    assert.equal(nextReviewClose(state, closed, Date.parse(late)), undefined);
   });
 });

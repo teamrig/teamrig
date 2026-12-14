@@ -5,6 +5,7 @@ import { recordField, type JsonRecord } from '../core/guards.ts';
 import { parseObject, VERSION_FIELD } from '../core/jsonl.ts';
 import { TimeZone } from '../core/zone.ts';
 import { AuditLog } from '../exec/audit.ts';
+import type { RunWindow } from '../exec/request.ts';
 import { decideReview, RANDOM_NONCES, UnsignedReviews } from '../exec/review.ts';
 import type { SizeBase } from '../register/events.ts';
 import { layoutPaths } from '../register/layout.ts';
@@ -386,6 +387,7 @@ describe('cachedWork', () => {
     assert.deepEqual(cacheIn(files), {
       [VERSION_FIELD]: 10,
       key: { tail: await files.stamp(tail), snapshot: null, priorities: [1, 2, 3, 4, 5], team: null, asks: [] },
+      until: null,
       work: { alpha: { 1: 5 }, bravo: { 3: 3 } },
       urgent: {},
       blockers: {},
@@ -604,13 +606,14 @@ describe('cachedWork', () => {
       };
     }
 
-    /** Team app's exec log over `files`: a request of bravo's with its dry run logged, and alpha's review of it. */
-    function execOn(files: MemoryFiles): { readonly ask: () => Promise<void>; readonly review: () => Promise<void> } {
+    /** Team app's exec log over `files`: a request of bravo's, run in `window` when given, with its dry run logged, and alpha's review of it. */
+    function execOn(files: MemoryFiles): { readonly ask: (window?: RunWindow) => Promise<void>; readonly review: () => Promise<void> } {
       const clock = new FakeClock(START);
       const log = new AuditLog(AUDIT, files, new InlineMutex(), clock);
       return {
-        ask: async () => {
-          assert.ok((await log.append(() => ({ type: 'request', request: execRequest({ requester: 'bravo' }) }))).ok);
+        ask: async (window) => {
+          const request = execRequest(window === undefined ? { requester: 'bravo' } : { requester: 'bravo', window });
+          assert.ok((await log.append(() => ({ type: 'request', request }))).ok);
           const dryRun = { exitCode: 0, timedOut: false, outputSha256: 'c'.repeat(64), outputFile: '/kit/teams/app/exec/out/R1-dry.log', tail: 'inserted 12' };
           assert.ok((await log.append(() => ({ type: 'dry-run', id: 'R1', outcome: dryRun }))).ok);
         },
@@ -652,6 +655,19 @@ describe('cachedWork', () => {
       assert.deepEqual([...(await cachedWork(files, PATH, CACHE, priorities, NOW, SOURCES)).awaited], [['alpha', ['app exec R1']]]);
       await exec.review();
       assert.deepEqual([...(await cachedWork(files, PATH, CACHE, priorities, NOW, SOURCES)).awaited], []);
+    });
+
+    it('stops counting an exec request once its window closes, though no file changed, and keeps its reading till then', async () => {
+      const { files } = await team();
+      const closes = '2030-01-07T11:00:00.000Z';
+      await execOn(files).ask({ runAfter: START, expiresBy: closes });
+      assert.deepEqual([...(await cachedWork(files, PATH, CACHE, priorities, NOW, SOURCES)).awaited], [['alpha', ['app exec R1']]]);
+      assert.equal(cacheIn(files)['until'], Date.parse(closes));
+      const stale = Date.parse(closes);
+      assert.deepEqual([...(await cachedWork(files, PATH, CACHE, priorities, stale - 1, SOURCES)).awaited], [['alpha', ['app exec R1']]]);
+      assert.deepEqual([...(await cachedWork(files, PATH, CACHE, priorities, stale, SOURCES)).awaited], []);
+      assert.equal(cacheIn(files)['until'], null);
+      assert.deepEqual([...(await readWork(files, PATH, priorities, stale, SOURCES)).awaited], []);
     });
 
     it('reads the same as readWork, uncached', async () => {

@@ -5,7 +5,7 @@ import type { Files } from '../core/files.ts';
 import { isRecord, recordField } from '../core/guards.ts';
 import { parseObject, recordVersion, VERSION_FIELD } from '../core/jsonl.ts';
 import { readAudit } from '../exec/audit.ts';
-import { awaitingReview } from '../exec/review.ts';
+import { awaitingReview, nextReviewClose } from '../exec/review.ts';
 import { answerTo } from '../register/approval.ts';
 import { isItemType, parseSizeBase, type SizeBase } from '../register/events.ts';
 import type { Task } from '../register/fold.ts';
@@ -195,6 +195,8 @@ export interface TreeAsks {
   readonly below: readonly TasksBelow[];
   /** Each reviewer's pending exec reviews (src/exec/review.ts `awaitingReview`), each as `<team> exec <id>`. */
   readonly reviews: ReadonlyMap<string, readonly string[]>;
+  /** When the first of those reviews' windows closes (src/exec/review.ts `nextReviewClose`), after which they read otherwise; undefined when none has one. */
+  readonly until?: number;
 }
 
 /**
@@ -282,18 +284,26 @@ export async function readTasks(files: Files, eventsPath: string): Promise<reado
   }
 }
 
-/** The pending exec reviews of the log at `path` that wait on `security`; none when the log is missing, cannot be read or its chain is broken. */
-async function reviewsIn(files: Files, path: string, security: string): Promise<readonly string[]> {
+/**
+ * The pending exec reviews at `now` of the log at `path` that wait on `security`, and when the first of their windows
+ * closes; none when the log is missing, cannot be read or its chain is broken.
+ */
+async function reviewsIn(files: Files, path: string, security: string, now: number): Promise<{ readonly ids: readonly string[]; readonly until?: number }> {
   const text = await files.read(path).catch(() => undefined);
   const read = text === undefined ? undefined : readAudit(text);
-  return read?.ok === true ? awaitingReview(read.state, security) : [];
+  if (read?.ok !== true) {
+    return { ids: [] };
+  }
+  const ids = awaitingReview(read.state, security, now);
+  const until = nextReviewClose(read.state, ids, now);
+  return until === undefined ? { ids } : { ids, until };
 }
 
 /**
  * The asks `sources` hold (T3143): each register below's tasks and each reviewer's pending exec reviews, read-only. A
  * register or a log that cannot be read holds none, as with `readTasks`, so another team's folder never stops the budget.
  */
-export async function readTreeAsks(files: Files, sources: AskSources): Promise<TreeAsks> {
+export async function readTreeAsks(files: Files, sources: AskSources, now: number): Promise<TreeAsks> {
   const below: TasksBelow[] = [];
   for (const { team, events } of sources.below) {
     const tasks = await readTasks(files, events);
@@ -302,12 +312,17 @@ export async function readTreeAsks(files: Files, sources: AskSources): Promise<T
     }
   }
   const reviews = new Map<string, string[]>();
+  let until: number | undefined;
   for (const log of sources.execLogs) {
-    for (const id of await reviewsIn(files, log.path, log.security)) {
+    const pending = await reviewsIn(files, log.path, log.security, now);
+    for (const id of pending.ids) {
       appended(reviews, log.reviewer, `${log.team} exec ${id}`);
     }
+    if (pending.until !== undefined) {
+      until = until === undefined ? pending.until : Math.min(until, pending.until);
+    }
   }
-  return { team: sources.team, below, reviews };
+  return until === undefined ? { team: sources.team, below, reviews } : { team: sources.team, below, reviews, until };
 }
 
 /**
@@ -319,7 +334,7 @@ export async function readWork(files: Files, eventsPath: string, priorities: rea
   if (tasks === undefined) {
     return NO_WORK;
   }
-  return queuedWork(tasks, priorities, now, sources === undefined ? undefined : await readTreeAsks(files, sources));
+  return queuedWork(tasks, priorities, now, sources === undefined ? undefined : await readTreeAsks(files, sources, now));
 }
 
 /** The work cache's file in the usage folder: a name no session id can have, so it is never taken for a session's usage file. */
@@ -356,6 +371,8 @@ interface WorkKey {
 interface CachedWork {
   readonly key: WorkKey;
   readonly work: QueuedWork;
+  /** When the reading goes stale with no file written (`TreeAsks.until`, an exec request's window closing), null for never. */
+  readonly until: number | null;
 }
 
 function sameAsks(a: readonly AskStamp[], b: readonly AskStamp[]): boolean {
@@ -503,7 +520,8 @@ function parseWorkCache(text: string | undefined): CachedWork | undefined {
   const priorities = key['priorities'];
   const team = key['team'];
   const asks = storedAskStamps(key['asks']);
-  if (tail === undefined || snapshot === undefined || !isNumberArray(priorities) || (team !== null && typeof team !== 'string') || asks === undefined) {
+  const until = stored['until'];
+  if (tail === undefined || snapshot === undefined || !isNumberArray(priorities) || (team !== null && typeof team !== 'string') || asks === undefined || (until !== null && typeof until !== 'number')) {
     return undefined;
   }
   const weights = new Map<string, WorkByPriority>();
@@ -514,12 +532,12 @@ function parseWorkCache(text: string | undefined): CachedWork | undefined {
     }
     weights.set(session, byPriority);
   }
-  return { key: { tail, snapshot, priorities, team, asks }, work: { weights, urgent, blockers, awaited, sizeBases, likeTasks } };
+  return { key: { tail, snapshot, priorities, team, asks }, work: { weights, urgent, blockers, awaited, sizeBases, likeTasks }, until };
 }
 
-function formatWorkCache(key: WorkKey, work: QueuedWork): string {
+function formatWorkCache(key: WorkKey, work: QueuedWork, until: number | null): string {
   const weights = Object.fromEntries([...work.weights].map(([session, byPriority]) => [session, Object.fromEntries(byPriority)]));
-  return JSON.stringify({ [VERSION_FIELD]: WORK_CACHE_FORMAT, key, work: weights, urgent: Object.fromEntries(work.urgent), blockers: Object.fromEntries(work.blockers), awaited: Object.fromEntries(work.awaited), sizeBases: Object.fromEntries(work.sizeBases), likeTasks: work.likeTasks });
+  return JSON.stringify({ [VERSION_FIELD]: WORK_CACHE_FORMAT, key, until, work: weights, urgent: Object.fromEntries(work.urgent), blockers: Object.fromEntries(work.blockers), awaited: Object.fromEntries(work.awaited), sizeBases: Object.fromEntries(work.sizeBases), likeTasks: work.likeTasks });
 }
 
 /** The files the asks of `sources` are read from, each with what it is read as. */
@@ -555,7 +573,8 @@ async function workKeyOf(files: Pick<Files, 'stamp'>, eventsPath: string, priori
  * snapshot, which every write and every rotation changes, and the priority ids that weighed it. While they stay
  * the same the cache is the answer, so a hook takes two stamps and reads one small file, however long the
  * register's history. With `sources` (T3143) the asks they hold count too (`readTreeAsks`), and their files' stamps
- * join the key, so a write below the team or to an exec log it reviews is read on the next call. The stamps are taken before the register is read, so a write between the two leaves a
+ * join the key, so a write below the team or to an exec log it reviews is read on the next call; as no write marks
+ * an exec request's window closing, a reading is kept no later than the first such close (`TreeAsks.until`). The stamps are taken before the register is read, so a write between the two leaves a
  * newer stamp and the next call reads again. A missing, damaged or other-format cache, or a changed key, reads
  * the register and writes the cache again. A register that cannot be read is no work, as with `readWork`,
  * and is not cached, nor is a reading whose stamps could not be taken; a cache that cannot be read is missing,
@@ -567,14 +586,15 @@ export async function cachedWork(files: Files, eventsPath: string, cachePath: st
     return readWork(files, eventsPath, priorities, now, sources);
   }
   const cached = parseWorkCache(await files.read(cachePath).catch(() => undefined));
-  if (cached !== undefined && sameKey(cached.key, key)) {
+  if (cached !== undefined && sameKey(cached.key, key) && (cached.until === null || now < cached.until)) {
     return cached.work;
   }
   const tasks = await readTasks(files, eventsPath);
   if (tasks === undefined) {
     return NO_WORK;
   }
-  const work = queuedWork(tasks, priorities, now, sources === undefined ? undefined : await readTreeAsks(files, sources));
-  await files.write(cachePath, formatWorkCache(key, work)).catch(() => undefined);
+  const tree = sources === undefined ? undefined : await readTreeAsks(files, sources, now);
+  const work = queuedWork(tasks, priorities, now, tree);
+  await files.write(cachePath, formatWorkCache(key, work, tree?.until ?? null)).catch(() => undefined);
   return work;
 }
