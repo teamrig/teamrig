@@ -175,6 +175,17 @@ describe("teamrig uninstall putting back what install wrote into Codex CLI's own
     assert.ok(result.text.includes('exclude_slash_tmp = false'));
   });
 
+  it('names no key the person set back to its old value since, putting back the rest', () => {
+    const mine = ['[sandbox_workspace_write]', 'network_access = true', ''].join('\n');
+    const { text, changes } = written(mine, OFF);
+    const reverted = text.replace('network_access = false', 'network_access = true');
+    assert.notEqual(reverted, text);
+    const result = codexRestorePins(reverted, changes);
+    assert.ok(result.ok);
+    assert.deepEqual(result.kept, []);
+    assert.equal(result.text, mine);
+  });
+
   it('changes nothing when every added key is gone already', () => {
     const { changes } = written(undefined, OFF);
     assert.deepEqual(codexRestorePins('model = "gpt-5"\n', changes), { ok: true, text: undefined, kept: [] });
