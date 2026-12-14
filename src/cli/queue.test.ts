@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { FIRST_IN_LINE_POLL_MS } from '../delivery/host-lock.ts';
 import { parseQueuedStep, type QueuedStepRecord, type RefusalOutcome, type RefusalRecord } from '../delivery/ledger.ts';
@@ -318,6 +318,44 @@ describe('teamrig queue', () => {
     await kit.files.write(PIPELINE_FREEZES, pipelineFreezes({ from: '2030-01-08T09:00:00.000Z', kinds: ['merge'] }));
     steps.ends(0, MINUTE);
     assert.equal((await kit.run(BUILD, { steps })).code, 0);
+  });
+
+  describe('a folder whose linked install is older than its package-lock.json (T7046)', () => {
+    const MAIN_MODULES = resolve('/', 'main', 'node_modules');
+
+    /** `lockPackages` locked in APP's package-lock.json; `installed` recorded in the main install APP's node_modules links to. */
+    async function linkedInstall(kit: CliHarness, lockPackages: Readonly<Record<string, { readonly version: string }>>, installed: Readonly<Record<string, { readonly version: string }>>): Promise<void> {
+      const lock = (packages: typeof installed): string => JSON.stringify({ lockfileVersion: 3, packages: { '': { name: 'app' }, ...packages } });
+      await kit.files.write(join(APP, 'package-lock.json'), lock(lockPackages));
+      await kit.files.write(join(MAIN_MODULES, '.package-lock.json'), lock(installed));
+      kit.files.link(join(APP, 'node_modules'), MAIN_MODULES);
+    }
+
+    it('refuses a build before taking the lock when the install lacks a locked package, naming the refresh', async () => {
+      const { kit, steps } = harness();
+      await linkedInstall(kit, { 'node_modules/semver': { version: '7.6.0' } }, {});
+      const result = await kit.run(BUILD, { steps });
+      assert.equal(result.code, EXIT.refused);
+      assert.match(result.stdout.join('\n'), /^REFUSED .*package-lock\.json names 1 package\(s\) missing from the install its node_modules links to .*: semver@7\.6\.0; .*Refresh: /);
+      assert.deepEqual([steps.ran, kit.files.get(LOCK), kit.files.get(LEDGER)], [[], undefined, undefined]);
+    });
+
+    it('runs a build with a warning when a package is installed at another version', async () => {
+      const { kit, steps } = harness();
+      await linkedInstall(kit, { 'node_modules/semver': { version: '7.6.0' } }, { 'node_modules/semver': { version: '7.5.0' } });
+      steps.ends(0, MINUTE);
+      const result = await kit.run(BUILD, { steps });
+      assert.equal(result.code, 0);
+      assert.ok(result.stdout.some((line) => line.endsWith('semver 7.6.0 locked, 7.5.0 installed')));
+    });
+
+    it('runs a step of a kind that loads no install, such as other, unchecked', async () => {
+      const { kit, steps } = harness();
+      await linkedInstall(kit, { 'node_modules/semver': { version: '7.6.0' } }, {});
+      steps.ends(0, MINUTE);
+      const result = await kit.run(['queue', '--session', 'alpha', '--kind', 'other', '--what', 'notes', '--', 'echo', 'hi'], { steps });
+      assert.equal(result.code, 0);
+    });
   });
 
   it('refuses every step while the pipeline freezes file is unreadable', async () => {

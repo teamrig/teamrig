@@ -54,6 +54,7 @@ import {
   type ShipToolRead,
 } from '../ship-role-check.ts';
 import { postUrgentLine } from '../urgent-line.ts';
+import { linkedInstallCheck } from '../../worktree/linked-install.ts';
 import { detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, startDetached, unwatched, UNREPORTED, type DetachedPlaces, type Reporting } from './detached-run.ts';
 import { envSession, markedSessionOf } from './hook-input.ts';
 
@@ -593,6 +594,27 @@ interface Step {
   readonly env: Env;
 }
 
+/** The kinds of step that load the folder's installed packages, so a stale install fails them (T7046). */
+const INSTALL_KINDS: ReadonlySet<StepKind> = new Set<StepKind>(['build', 'test', 'lint', 'push']);
+
+/**
+ * Refuses a step of INSTALL_KINDS whose folder's install lacks a package its package-lock.json names, before it waits
+ * for the lock: it would fail on the module it cannot find, which reads as a fault of the change (linked-install.ts).
+ * An install holding another version only warns.
+ */
+async function refuseStaleInstall(runtime: CliRuntime, kind: StepKind, folder: string, say: (text: string) => void): Promise<void> {
+  if (!INSTALL_KINDS.has(kind)) {
+    return;
+  }
+  const check = await linkedInstallCheck(runtime.files, folder, runtime.platform);
+  if (check.warning !== undefined) {
+    say(check.warning);
+  }
+  if (check.refusal !== undefined) {
+    throw new RefusedError(check.refusal);
+  }
+}
+
 /**
  * `teamrig queue --what <label> -- <command ...>`: runs one queued step (a build, a test run, a database script)
  * under the host lock, so the host's queued steps run one at a time. A new step is refused from
@@ -657,6 +679,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
       throw new UsageError('--detach under a live host lock: a step a queued step starts runs at once under its lock, and that step waits for its result; run it without --detach');
     }
     await refuseUnstartable(runtime, gate, false);
+    await refuseStaleInstall(runtime, request.kind, folder, say);
     const id = detachedIdOf(runtime.clock.now(), runtime.pid);
     return await startQueueDetached(runtime, detachedPlacesOf(kit, config, id), args, { id, session, what, words });
   }
@@ -683,6 +706,8 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     // A detached run was let in line when it was parked (its --detach call met the cutoff then), so the cutoff holds it
     // in its place rather than refusing it; a step queued in the foreground is a new one.
     await refuseUnstartable(runtime, gate, detachedId !== undefined);
+    // Checked again when a detached run takes its turn: its branch may have been rebased onto a new lock meanwhile.
+    await refuseStaleInstall(runtime, request.kind, folder, say);
     // The register and the front are read only for a step that queues: a nested step or one refused at once records nothing.
     const shipped = withShipTask(request, () => shipTaskOfWords(runtime.mergeGit, kit, config, words, runtime.cwd));
     const line = withRepo(await requests.current(shipped), () => shipSlotRepoOf(runtime.mergeGit, kit, config, words, runtime.cwd, runtime.platform));
