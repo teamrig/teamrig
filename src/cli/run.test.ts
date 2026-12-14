@@ -447,12 +447,21 @@ describe('runCli: the task register', () => {
       'DUE-UNPLANNED 1 (due inside week 2030-01-07, not in its plan)',
       '  T1 open, Improvements, score 16.67, p2, owner alpha, due 01-10 | Ship the CLI',
     ]);
-    assert.match(short.stdout[3] ?? '', /^SKILLS [1-9]\d* flag\(s\) in /);
-    assert.match(short.stdout[4] ?? '', /^ {2}SKILL \S+ \(.*\) alpha alpha-demo$/);
+    // alpha holds the security reviewer's role and never ran the stack check, so its duty prints before the skills.
+    assert.deepEqual(short.stdout.slice(3, 5), [
+      'DUTIES 1 flag(s)',
+      "  DUTY STACK-CHECK-DUE (no run recorded yet) alpha: run the security skill's Monthly stack check, then record it (teamrig stack-check --done --findings <T<id>,...|none>)",
+    ]);
+    assert.match(short.stdout[5] ?? '', /^SKILLS [1-9]\d* flag\(s\) in /);
+    assert.match(short.stdout[6] ?? '', /^ {2}SKILL \S+ \(.*\) alpha alpha-demo$/);
     const empty = new CliHarness(OVERSEEN_TEAM);
     await empty.holdSetUpMachine();
     const nothing = await empty.run(['check', '--session', 'alpha']);
-    assert.deepEqual(nothing.stdout[0], 'CHECK 0 flag(s), no week plan tagged yet, so the week checks are skipped');
+    // No task flag, but the never-run stack check's duty still asks for --all.
+    assert.deepEqual(nothing.stdout.slice(0, 2), [
+      'CHECK 0 flag(s), no week plan tagged yet, so the week checks are skipped (short form; --all for every flag in full)',
+      'DUTIES 1 flag(s)',
+    ]);
   });
 
   it('flags a grant a script makes that the SKILL.md runs from outside its folder, and its imports (T1401)', async () => {

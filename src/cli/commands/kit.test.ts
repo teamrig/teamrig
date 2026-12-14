@@ -10,7 +10,9 @@ import { CliHarness, KIT, type RunOptions } from '../../testing/cli-harness.ts';
 import { holderLetsGo, holdFileLock } from '../../testing/held-file-lock.ts';
 import { kitReleaseLauncher, writeKeptKitVersion, writeKitRelease } from '../../testing/kit-release.ts';
 import { CMD_SHIM_SCRIPT, cliLauncherFolder, cliLauncherPath, cmdShimPath, SH_SHIM_SCRIPT, shShimPath } from '../../restore/cli-launcher.ts';
+import { restoreLogPath } from '../../restore/registry.ts';
 import { WINDOWS_ENVIRONMENT_KEY } from '../../restore/user-path.ts';
+import { FaultyFiles, systemError } from '../../testing/faulty-files.ts';
 import { FakeExecutables, FakeUserPath, quietRestore } from '../../testing/fake-restore.ts';
 import { MemoryKitTree } from '../../testing/memory-kit-tree.ts';
 import { RecordingMark } from '../../testing/recording-mark.ts';
@@ -32,6 +34,16 @@ describe('teamrig kit', () => {
     }
     const result = await kit.run(['kit', 'use', version, '--yes'], options);
     assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+  }
+
+  /** The restore log's lines, oldest first. */
+  function restoreLog(): string[] {
+    return (kit.files.get(restoreLogPath(KIT)) ?? '').split('\n').filter((line) => line !== '');
+  }
+
+  /** The restore log's stamp for a line written now: the harness clock stands still. */
+  function stamp(): string {
+    return new Date(kit.clock.now()).toISOString();
   }
 
   beforeEach(() => {
@@ -99,6 +111,43 @@ describe('teamrig kit', () => {
       assert.equal(latest.code, EXIT.ok, latest.stdout.join('\n'));
       assert.equal(kit.files.get(cliLauncherPath(KIT)), kitReleaseLauncher('0.509.0'));
       assert.equal(await hookLauncherProblem(kit.files, KIT), undefined);
+    });
+
+    it('logs each move and the launcher it wrote to the restore log as kit use, a preview nothing (T7060)', async () => {
+      await keptWith('0.509.0');
+      const before = restoreLog().length;
+      await kit.run(['kit', 'use', '0.507.0', '--yes'], options);
+      await kit.run(['kit', 'use', '0.505.0'], options);
+      await kit.run(['kit', 'use', '--latest', '--yes'], options);
+      assert.deepEqual(restoreLog().slice(before), [
+        `${stamp()} kit use: 0.509.0 -> 0.507.0: current, pinned`,
+        `${stamp()} kit use: wrote the kit launcher of teamrig 0.507.0`,
+        `${stamp()} kit use: 0.507.0 -> 0.509.0: current, no pin`,
+        `${stamp()} kit use: wrote the kit launcher of teamrig 0.509.0`,
+      ]);
+    });
+
+    it('logs a refused move and a launcher it could not write (T7060)', async () => {
+      await keptWith('0.509.0');
+      await writeKeptKitVersion(kit.files, KIT, '0.504.0', { launcher: false });
+      const before = restoreLog().length;
+      await kit.run(['kit', 'use', '0.400.0', '--yes'], options);
+      await kit.run(['kit', 'use', '0.504.0', '--yes'], options);
+      const logged = restoreLog().slice(before);
+      assert.equal(logged.length, 3, logged.join('\n'));
+      assert.match(logged[0] ?? '', /^\S+ kit use: refused: 0\.400\.0 is not installed; kept: /u);
+      assert.equal(logged[1], `${stamp()} kit use: 0.509.0 -> 0.504.0: current, pinned`);
+      assert.match(logged[2] ?? '', /^\S+ kit use: the kit launcher is not written: /u);
+    });
+
+    it('tells a restore log it cannot append to on stderr, and the move still stands (T7060)', async () => {
+      await keptWith('0.509.0');
+      const files = new FaultyFiles(kit.files).fail('append', restoreLogPath(KIT), systemError('EACCES'));
+      const result = await kit.run(['kit', 'use', '0.507.0', '--yes'], { ...options, files });
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      assert.ok((result.stderr[0] ?? '').startsWith(`NOTE ${restoreLogPath(KIT)} is not written: EACCES`), result.stderr.join('\n'));
+      assert.equal((await readKitCurrent(kit.files, KIT))?.version, '0.507.0');
+      assert.equal(kit.files.get(cliLauncherPath(KIT)), kitReleaseLauncher('0.507.0'));
     });
 
     it('fails when the version it moved to ships no kit launcher, saying so', async () => {
@@ -300,6 +349,15 @@ describe('teamrig kit', () => {
         ],
       );
       assert.deepEqual(userPath.folders, [BIN]);
+    });
+
+    it('logs the version it named current and the launcher it wrote as kit install, a run that changed nothing nothing (T7060)', async () => {
+      await kit.run(['kit', 'install', ...release, '--yes'], options);
+      await kit.run(['kit', 'install', ...release, '--yes'], options);
+      assert.deepEqual(
+        restoreLog().filter((line) => line.includes(' kit install: ')),
+        [`${stamp()} kit install: none -> ${KIT_VERSION}: current`, `${stamp()} kit install: wrote the kit launcher of teamrig ${KIT_VERSION}`],
+      );
     });
 
     it('names a damaged kept copy that a second run copies again, before its other lines', async () => {

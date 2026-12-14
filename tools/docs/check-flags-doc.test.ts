@@ -2,13 +2,14 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { DUTY_FLAG_KINDS } from '../../src/core/duty.ts';
 import { HIRE_FLAG_KINDS } from '../../src/hiring/due.ts';
 import { FLAG_KINDS } from '../../src/register/check.ts';
 import { SKILL_FLAG_KINDS } from '../../src/skills/lint.ts';
 
 /**
  * The guide's check-flag reference (tasks.md, "## Check flags") held to the flags `teamrig check` raises: each of its
- * three tables lists exactly its kinds. They are compared sorted, since a table groups the flags for a reader while
+ * tables lists exactly its kinds. They are compared sorted, since a table groups the flags for a reader while
  * the report orders them by urgency.
  */
 
@@ -45,6 +46,10 @@ describe('the guide\'s check-flag tables', () => {
 
   it('list every hire flag, once', () => {
     assert.deepEqual(tableKinds('Hire flag'), [...HIRE_FLAG_KINDS].sort());
+  });
+
+  it('list every duty flag, once', () => {
+    assert.deepEqual(tableKinds('Duty flag'), [...DUTY_FLAG_KINDS].sort());
   });
 
   it('list every skill flag, once', () => {

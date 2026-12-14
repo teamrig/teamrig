@@ -96,6 +96,7 @@ export const TEAM_FILES: Readonly<Record<TeamFileKey, FileKind>> = {
   cuts: team(),
   bursts: team(),
   hires: team(),
+  stackChecks: team(),
   configLock: machine(),
   lastTaskAsks: machine(true),
   keepWorkingAsks: machine(true),

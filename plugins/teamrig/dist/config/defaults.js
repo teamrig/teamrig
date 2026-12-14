@@ -308,6 +308,8 @@ export const DEFAULT_MEETING = {
 export const DEFAULT_TESTS = { maxFailureChars: 4000, idleStopSeconds: 600 };
 /** A week: time to notice a step went wrong and take its backup back. */
 export const DEFAULT_STEPS = { backupDays: 7 };
+/** A month: advisories for a stack's runtime, packages and tools land weekly, and a month bounds how long one goes unseen. */
+export const DEFAULT_STACK_CHECK = { everyDays: 30 };
 /**
  * GitHub's own field names and default issue types. A goal is a Feature, as an issue opened for one is typed
  * (T3349), else a Goal where the organization made that type.

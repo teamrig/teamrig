@@ -68,8 +68,18 @@ export function kitSourcePath(kitHome: string, version: string): string {
   return `${kitVersionFolder(kitHome, version)}.source.json`;
 }
 
-/** Where an installed version came from: the Claude Code plugin copying itself, or a release checked out by its tag. */
-export type KitSource = { readonly kind: 'claude-code-plugin' } | { readonly kind: 'github-release'; readonly tag: string; readonly commit: string };
+/**
+ * The stored kind of a version the plugin copied in itself. Every installed launcher reads it from `current.json`, so
+ * the word stays as written until the host-neutral `host-plugin` kind replaces it (docs/design/host-neutral-core.md,
+ * group C); callers take it from here, never spell it.
+ */
+const PLUGIN_KIND = 'claude-code-plugin';
+
+/** Where an installed version came from: the plugin copying itself, or a release checked out by its tag. */
+export type KitSource = { readonly kind: typeof PLUGIN_KIND } | { readonly kind: 'github-release'; readonly tag: string; readonly commit: string };
+
+/** The source of a version the running plugin copied into the kit home itself (`teamrig kit self-install`). */
+export const KIT_PLUGIN_SOURCE: KitSource = { kind: PLUGIN_KIND };
 
 /** The version in use, as both records name it. */
 export interface KitCurrent {
@@ -86,8 +96,8 @@ function sourceOf(value: unknown): KitSource | undefined {
     return undefined;
   }
   const kind = stringField(value, 'kind');
-  if (kind === 'claude-code-plugin') {
-    return { kind };
+  if (kind === PLUGIN_KIND) {
+    return KIT_PLUGIN_SOURCE;
   }
   const tag = stringField(value, 'tag');
   const commit = stringField(value, 'commit');
@@ -264,6 +274,29 @@ export interface KitInstall extends KitPorts {
   readonly source: KitSource;
   /** The kit home's install lock, which a waiter never waits on: two installs at once would copy into one `.partial`. */
   readonly lock: Mutex;
+  /** Told under the lock just before a copy starts, so the caller can log it: a copy a killed process stopped is never silent. */
+  readonly copying?: (copy: KitCopyStart) => Promise<void>;
+}
+
+/** A copy about to start: its version, and whether an earlier copy of it was stopped partway (`versions/<v>.partial` left). */
+export interface KitCopyStart {
+  readonly version: string;
+  readonly stopped: boolean;
+}
+
+/** What `settledKitInstall` reads: the kit home, the release folder to compare and the version it holds. */
+export type KitSettledRead = Pick<KitInstall, 'files' | 'kitHome' | 'version' | 'from'>;
+
+/**
+ * What an install of `read` would return with nothing to copy or move, read without the lock (`settledWithoutLock`): a
+ * version that is no release version is refused; undefined when the install has work to do under the lock.
+ */
+export async function settledKitInstall(read: KitSettledRead): Promise<KitInstallOutcome | undefined> {
+  const wanted = parseVersion(read.version);
+  if (wanted === undefined) {
+    return { kind: 'refused', why: `${read.version} is no release version` };
+  }
+  return settledWithoutLock(read, wanted);
 }
 
 /**
@@ -293,10 +326,10 @@ export async function installKitVersion(install: KitInstall): Promise<KitInstall
  * another start's copy, and a damaged kept copy (current, pinned or older) is whole again after the next start: the
  * launcher refuses a damaged current, so no other step would ever repair it.
  */
-async function settledWithoutLock(install: KitInstall, wanted: Version): Promise<KitInstallOutcome | undefined> {
-  const { files, kitHome, version } = install;
+async function settledWithoutLock(read: KitSettledRead, wanted: Version): Promise<KitInstallOutcome | undefined> {
+  const { files, kitHome, version } = read;
   const state = await readKitCurrentState(files, kitHome);
-  const running = await listHashOf(files, install.from);
+  const running = await listHashOf(files, read.from);
   if (state.kind !== 'current' || running === undefined) {
     return undefined;
   }
@@ -347,6 +380,7 @@ async function installUnderLock(install: KitInstall, wanted: Version): Promise<K
   } else {
     const partial = `${folder}.partial`;
     const damage = 'why' in verified ? verified.why : `its ${CLIENT_MANIFEST} is not the one it was kept with`;
+    await install.copying?.({ version, stopped: (await files.list(kitVersionsFolder(kitHome))).includes(`${version}.partial`) });
     try {
       await tree.removeFolder(partial);
       await tree.copyFolder(install.from, partial);

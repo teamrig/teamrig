@@ -50,13 +50,13 @@ describe("runCli: a child team's owner decisions go up to the lead at its tree's
     assert.equal(started.code, EXIT.ok, started.stderr.join('\n'));
     assert.match(started.stdout[0] ?? '', /^MEETING started .*: messages to web-lead are held but CRITICAL ones/);
     assert.deepEqual(rowIds(started.stdout), ['T2', 'ui/T3'], "its own team's waits, then its sub-team's; neither the root's nor a sibling's");
-    for (const [label, note] of [['T2', 'owner decided: ship it'], ['ui/T3', 'owner decided: the round icons']] as const) {
-      const noted = await kit.run(['update', label, '--decided', '--note', note, '--session', 'lead'], { env: WEB });
-      assert.equal(noted.code, EXIT.ok, noted.stderr.join('\n'));
-    }
-    const ended = await kit.run(['meeting', 'end', '--session', 'lead'], { env: WEB });
+    const first = await kit.run(['update', 'T2', '--decided', '--note', 'owner decided: ship it', '--session', 'lead'], { env: WEB });
+    assert.equal(first.code, EXIT.ok, first.stderr.join('\n'));
+    // The answer to the last card ends the meeting by itself (T6995), telling each task's owner as meeting end would.
+    const ended = await kit.run(['update', 'ui/T3', '--decided', '--note', 'owner decided: the round icons', '--session', 'lead'], { env: WEB });
     assert.equal(ended.code, EXIT.ok, ended.stderr.join('\n'));
-    assert.match(ended.stdout[0] ?? '', /told 2 session\(s\) the decisions on their tasks$/);
+    assert.ok(ended.stdout.includes('MEETING every card asked has an answer, so it ends by itself'), ended.stdout.join('\n'));
+    assert.ok(ended.stdout.some((line) => /told 2 session\(s\) the decisions on their tasks$/.test(line)), ended.stdout.join('\n'));
     assert.ok(ended.stdout.some((line) => line.startsWith('  ui/pixel T3: owner decided: the round icons')), ended.stdout.join('\n'));
 
     const root = await kit.run(['meeting', 'agenda', '--session', 'lead']);

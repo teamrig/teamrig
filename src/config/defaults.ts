@@ -39,6 +39,7 @@ import type {
   RegisterConfig,
   ScaleOutConfig,
   SkillsConfig,
+  StackCheckConfig,
   StatusLineConfig,
   StepsConfig,
   SyncConfig,
@@ -398,6 +399,9 @@ export const DEFAULT_TESTS: TestsConfig = { maxFailureChars: 4000, idleStopSecon
 
 /** A week: time to notice a step went wrong and take its backup back. */
 export const DEFAULT_STEPS: StepsConfig = { backupDays: 7 };
+
+/** A month: advisories for a stack's runtime, packages and tools land weekly, and a month bounds how long one goes unseen. */
+export const DEFAULT_STACK_CHECK: StackCheckConfig = { everyDays: 30 };
 
 /**
  * GitHub's own field names and default issue types. A goal is a Feature, as an issue opened for one is typed

@@ -56,13 +56,21 @@ export function kitCurrentRecordPath(kitHome) {
 export function kitSourcePath(kitHome, version) {
     return `${kitVersionFolder(kitHome, version)}.source.json`;
 }
+/**
+ * The stored kind of a version the plugin copied in itself. Every installed launcher reads it from `current.json`, so
+ * the word stays as written until the host-neutral `host-plugin` kind replaces it (docs/design/host-neutral-core.md,
+ * group C); callers take it from here, never spell it.
+ */
+const PLUGIN_KIND = 'claude-code-plugin';
+/** The source of a version the running plugin copied into the kit home itself (`teamrig kit self-install`). */
+export const KIT_PLUGIN_SOURCE = { kind: PLUGIN_KIND };
 function sourceOf(value) {
     if (!isRecord(value)) {
         return undefined;
     }
     const kind = stringField(value, 'kind');
-    if (kind === 'claude-code-plugin') {
-        return { kind };
+    if (kind === PLUGIN_KIND) {
+        return KIT_PLUGIN_SOURCE;
     }
     const tag = stringField(value, 'tag');
     const commit = stringField(value, 'commit');
@@ -164,6 +172,17 @@ async function verifiedListHash(files, root, version) {
     return { hash: clientFileHash(list) };
 }
 /**
+ * What an install of `read` would return with nothing to copy or move, read without the lock (`settledWithoutLock`): a
+ * version that is no release version is refused; undefined when the install has work to do under the lock.
+ */
+export async function settledKitInstall(read) {
+    const wanted = parseVersion(read.version);
+    if (wanted === undefined) {
+        return { kind: 'refused', why: `${read.version} is no release version` };
+    }
+    return settledWithoutLock(read, wanted);
+}
+/**
  * Installs the release in `from` as `versions/<version>/` when it is missing, damaged or partly copied, and moves
  * `current` to it unless a pin holds it or it names a newer version; then removes versions past the rollback window. A
  * copy that fails partway is removed and leaves `current` untouched. It never throws for a failed copy.
@@ -189,10 +208,10 @@ export async function installKitVersion(install) {
  * another start's copy, and a damaged kept copy (current, pinned or older) is whole again after the next start: the
  * launcher refuses a damaged current, so no other step would ever repair it.
  */
-async function settledWithoutLock(install, wanted) {
-    const { files, kitHome, version } = install;
+async function settledWithoutLock(read, wanted) {
+    const { files, kitHome, version } = read;
     const state = await readKitCurrentState(files, kitHome);
-    const running = await listHashOf(files, install.from);
+    const running = await listHashOf(files, read.from);
     if (state.kind !== 'current' || running === undefined) {
         return undefined;
     }
@@ -243,6 +262,7 @@ async function installUnderLock(install, wanted) {
     else {
         const partial = `${folder}.partial`;
         const damage = 'why' in verified ? verified.why : `its ${CLIENT_MANIFEST} is not the one it was kept with`;
+        await install.copying?.({ version, stopped: (await files.list(kitVersionsFolder(kitHome))).includes(`${version}.partial`) });
         try {
             await tree.removeFolder(partial);
             await tree.copyFolder(install.from, partial);

@@ -1,15 +1,10 @@
 import { ENV, resolveKitHome } from "../../core/home.js";
 import { ID_PATTERN } from "../../core/ids.js";
 import { KIT_VERSION } from "../../core/version.js";
-import { clientRootOf } from "../../exec/client-integrity.js";
 import { INBOX_ADD_LAUNCHER_SCRIPT, inboxAddLauncherPath } from "../../inbox/host-launcher.js";
-import { errorMessage } from "../../core/guards.js";
-import { kitMarkedPaths, markedMutex } from "../../kit/install-mark.js";
-import { installRunningKit, KIT_INSTALL_LOCK, kitInstallLockPath, kitSelfInstallLogLine, kitSelfInstallNote } from "../../kit/kit-self-install.js";
 import { dayProbePath, dayProbeReleaseLine } from "../../restore/day-probe.js";
 import { DayProbeStore } from "../../restore/day-probe-store.js";
 import { apiGaveUpLine, apiRetriesSpentOn } from "../../restore/api-error.js";
-import { kitLauncherLogLine, launcherFollowing, syncKitLauncher } from "../../kit/hook-launcher.js";
 import { cliLauncherFolder, cliLauncherPath } from "../../restore/cli-launcher.js";
 import { cliOnPathNote, cliOnPathSteps } from "../../restore/cli-on-path.js";
 import { applyEvent } from "../../restore/entry.js";
@@ -31,6 +26,7 @@ import { hookParentSession, hookSession } from "../session-process.js";
 import { hookScopeOf, readHookInput } from "./hook-input.js";
 import { writeReply } from "../hook-reply.js";
 import { startOldKitSweep } from "./kit-sweep.js";
+import { trackKitSelfInstall } from "./kit-self-install.js";
 import { trackKitAutoInstall } from "./kit-auto-install.js";
 /**
  * What a hook event reports to the tracker; undefined for one the tracker skips. A session start that follows a
@@ -289,37 +285,12 @@ async function trackLaunchers(event, facts, kit, runtime, kitHome) {
     return folder === undefined ? undefined : cliOnPathNote(folder, userPath.where);
 }
 /**
- * At a session start, copies the running client into the kit home's `versions/` and names it current
- * (src/kit/kit-self-install.ts), then, under the same install lock, makes `<kit home>/bin/teamrig.mjs` the launcher
- * of the version current names, only from a copy that matches its integrity list (src/kit/hook-launcher.ts),
- * logging a change or refusal of either to the restore log. Returns the note of a pinned install, which names the
- * pin at every start.
+ * At a session start, keeps the running client in the kit home's `versions/` and current, and the kit launcher the
+ * current version's (`trackKitSelfInstall`): settled, it logs as the install would; a copy goes to a hidden
+ * `teamrig kit self-install`. Returns the note of a pinned install, which names the pin at every start.
  */
 async function trackKitVersion(event, runtime, kitHome) {
-    if (event.kind !== 'start') {
-        return undefined;
-    }
-    const logged = (line) => runtime.files.append(restoreLogPath(kitHome), `${new Date(runtime.clock.now()).toISOString()} ${line}\n`);
-    const lock = markedMutex(fileLockOf(runtime, kitInstallLockPath(kitHome), KIT_INSTALL_LOCK), runtime.installMark, kitMarkedPaths(kitHome), (error) => logged(`${errorMessage(error)}; the next session start sets it again`));
-    const following = launcherFollowing(lock, runtime.files, kitHome);
-    const outcome = await installRunningKit({
-        files: runtime.files,
-        tree: runtime.kitTree,
-        kitHome,
-        clientRoot: clientRootOf(runtime.self.script),
-        version: KIT_VERSION,
-        source: { kind: 'claude-code-plugin' },
-        lock: following.lock,
-    });
-    const line = kitSelfInstallLogLine(outcome);
-    if (line !== undefined) {
-        await logged(line);
-    }
-    const launcherLine = kitLauncherLogLine(following.synced() ?? (await syncKitLauncher(runtime.files, kitHome, lock)));
-    if (launcherLine !== undefined) {
-        await logged(launcherLine);
-    }
-    return { note: kitSelfInstallNote(outcome), installed: outcome.kind === 'installed' };
+    return event.kind !== 'start' ? undefined : trackKitSelfInstall(runtime, kitHome);
 }
 /**
  * After a start, a prompt or a turn's end, starts the sweep of what an older version left running

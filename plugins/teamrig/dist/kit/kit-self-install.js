@@ -1,6 +1,6 @@
 import { isAbsolute, join, relative } from 'node:path';
 import { CLIENT_MANIFEST } from "../exec/client-integrity.js";
-import { installKitVersion, kitVersionsFolder } from "./kit-versions.js";
+import { installKitVersion, kitVersionsFolder, settledKitInstall } from "./kit-versions.js";
 /**
  * The kit home's install lock as a session start takes it: never waited on, since a start that finds it held leaves
  * the copy to the start holding it. Its TTL outlasts a slow copy of a release (about 6 MB) to a busy disk.
@@ -26,14 +26,27 @@ function isWithin(folder, path) {
  * it runs with no exec guard. A client running from the kit's versions folder copies nothing: it is installed already.
  */
 export async function installRunningKit(install) {
-    const { files, kitHome, clientRoot } = install;
+    return (await skippedRunningKit(install)) ?? installKitVersion({ ...install, from: install.clientRoot });
+}
+/** Why the running client copies nothing into the kit home, or undefined when it is a release to install. */
+async function skippedRunningKit(read) {
+    const { files, kitHome, clientRoot } = read;
     if (isWithin(kitVersionsFolder(kitHome), clientRoot)) {
         return { kind: 'skipped', why: 'runs-from-kit' };
     }
     if ((await files.read(join(clientRoot, CLIENT_MANIFEST))) === undefined) {
         return { kind: 'skipped', why: 'no-integrity-list' };
     }
-    return installKitVersion({ ...install, from: clientRoot });
+    return undefined;
+}
+/**
+ * Reads, with no lock and no write, whether `installRunningKit` has work to do: a skip or an install that finds
+ * everything in place is settled, its outcome the one the install would return; anything else is a copy (or a move of
+ * `current`), which a session start leaves to a hidden process, as a copy of a release can outlast the start's hook.
+ */
+export async function planRunningKit(read) {
+    const outcome = (await skippedRunningKit(read)) ?? (await settledKitInstall({ ...read, from: read.clientRoot }));
+    return outcome === undefined ? { kind: 'copy' } : { kind: 'settled', outcome };
 }
 /**
  * The session-start note of an install that left `current` elsewhere, named each time so it is never silent: a pin, or
@@ -58,25 +71,40 @@ export function kitRepairOf(outcome) {
     return 'repaired' in outcome ? outcome.repaired : undefined;
 }
 /**
- * The restore log's line for a self-copy that changed, repaired or refused something; undefined for one that did
- * nothing. A repair is always named, even on a start that left `current` as it was.
+ * The restore log's line for a copy about to start, naming a copy an earlier process stopped partway (killed, or the
+ * machine shut down): the next line names its outcome, so a copy with no outcome line after it was stopped again.
  */
-export function kitSelfInstallLogLine(outcome) {
+export function kitCopyLogLine(copy) {
+    return copy.stopped
+        ? `kit: copying ${copy.version} again: a stopped copy (versions/${copy.version}.partial) was left`
+        : `kit: copying ${copy.version}`;
+}
+/**
+ * What an install changed, repaired or refused, as the restore log says it after the name of what ran it (a session
+ * start's `kit:`, or a person's `kit install:`); undefined for one that did nothing. A repair is always named, even on
+ * an install that left `current` as it was.
+ */
+export function kitInstallOutcomeText(outcome) {
     const why = kitRepairOf(outcome);
     const repair = why === undefined ? '' : `; ${kitRepairNote(why)}`;
     switch (outcome.kind) {
         case 'installed':
-            return `kit: ${outcome.previous ?? 'none'} -> ${outcome.version}: current${repair}`;
+            return `${outcome.previous ?? 'none'} -> ${outcome.version}: current${repair}`;
         case 'pinned':
-            return `kit: ${outcome.version} kept; current pinned at ${outcome.pinned}${repair}`;
+            return `${outcome.version} kept; current pinned at ${outcome.pinned}${repair}`;
         case 'older':
-            return `kit: ${outcome.version} kept; current ${outcome.current} is newer${repair}`;
+            return `${outcome.version} kept; current ${outcome.current} is newer${repair}`;
         case 'current':
-            return why === undefined ? undefined : `kit: ${outcome.version} current${repair}`;
+            return why === undefined ? undefined : `${outcome.version} current${repair}`;
         case 'refused':
-            return `kit: refused: ${outcome.why}`;
+            return `refused: ${outcome.why}`;
         case 'skipped':
         case 'busy':
             return undefined;
     }
+}
+/** The restore log's line for a session start's self-copy that changed, repaired or refused something. */
+export function kitSelfInstallLogLine(outcome) {
+    const text = kitInstallOutcomeText(outcome);
+    return text === undefined ? undefined : `kit: ${text}`;
 }

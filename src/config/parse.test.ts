@@ -46,6 +46,7 @@ describe('parseConfig', () => {
     assert.deepEqual(config.meetingNotices, { enabled: true, beforeMinutes: 5, atStart: true, missedAfterMinutes: 5, osToast: true, tabToast: true, leadInbox: true });
     assert.deepEqual(config.tests, { maxFailureChars: 4000, idleStopSeconds: 600 });
     assert.deepEqual(config.steps, { backupDays: 7 });
+    assert.deepEqual(config.stackCheck, { everyDays: 30 });
     assert.deepEqual(config.github, { repos: [], owners: {}, areaOwners: {}, areaPaths: {}, sessions: {}, closedDays: 14, probeSeconds: 60, statusPush: false, acceptLabel: 'teamrig', designAssignees: [], similarThreshold: 0.35, activity: true, followMax: 20, stamp: true, fields: DEFAULT_ISSUE_FIELDS });
     assert.deepEqual(config.sync, { scope: { all: false, assigned: 'team', labels: ['teamrig'] }, maxOpen: 200, maxNewPerSync: 50 });
     assert.deepEqual(config.register, DEFAULT_REGISTER);
@@ -637,6 +638,17 @@ describe('parseConfig', () => {
       const { config, issues } = parseConfig({ ...ROSTER, steps: { backupDays: wrong } });
       assert.deepEqual(paths(issues), ['steps.backupDays']);
       assert.equal(config.steps.backupDays, 7);
+    }
+  });
+
+  it('reads stackCheck.everyDays, 0 for never, and refuses a value under 0, past 366 or not a whole number', () => {
+    for (const good of [0, 1, 366]) {
+      assert.equal(parseConfig({ ...ROSTER, stackCheck: { everyDays: good } }).config.stackCheck.everyDays, good);
+    }
+    for (const wrong of [-1, 367, 30.5, '30']) {
+      const { config, issues } = parseConfig({ ...ROSTER, stackCheck: { everyDays: wrong } });
+      assert.deepEqual(paths(issues), ['stackCheck.everyDays']);
+      assert.equal(config.stackCheck.everyDays, 30);
     }
   });
 

@@ -71,6 +71,7 @@ import {
   DEFAULT_SKILLS,
   DEFAULT_STATUS_LINE,
   DEFAULT_FOCUS,
+  DEFAULT_STACK_CHECK,
   DEFAULT_STEPS,
   DEFAULT_TESTS,
   DEFAULT_WAKE,
@@ -754,6 +755,9 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
     },
     steps: {
       backupDays: read.integer(read.section(raw, 'steps', ''), 'backupDays', 'steps', DEFAULT_STEPS.backupDays, CONFIG_LIMITS.stepBackupDays),
+    },
+    stackCheck: {
+      everyDays: read.integer(read.section(raw, 'stackCheck', ''), 'everyDays', 'stackCheck', DEFAULT_STACK_CHECK.everyDays, CONFIG_LIMITS.stackCheckEveryDays),
     },
     github: parseGithub(read, read.section(raw, 'github', ''), sessions),
     sync: parseSync(read, read.section(raw, 'sync', '')),

@@ -534,13 +534,14 @@ slipping with why and its new date, from `ship-plan.md` in the lead's notes fold
 each decision as a card the human can decide from alone, asked in plain text (the picker guard refuses the question
 picker), record each answer in the same turn with
 `teamrig update <id> --decided --note "owner decided: <decision>" --session lead`, which takes the card off the agenda
-at once and marks the task decided for its session (any new priority or date in a second `update`), then:
+at once and marks the task decided for its session (any new priority or date in a second `update`). The answer to the
+last card ends the meeting by itself; with cards still open when the human leaves, end it yourself:
 
 ```sh
 teamrig meeting end --session lead
 ```
 
-Each session gets one inbox line saying the meeting ended, with the decisions on its tasks. The start counts as
+Either way, each session gets one inbox line saying the meeting ended, with the decisions on its tasks. The start counts as
 asking the human the decisions it lists: `teamrig decisions` then holds only the waits set since and the asked ones
 past due.
 

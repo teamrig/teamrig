@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.565.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.564.0...teamrig-v0.565.0) (2026-12-14)
+
+
+### Features
+
+* **cli:** check flags STACK-CHECK-DUE under DUTIES on the stack check's holder (T7116) ([cc5ab68](https://github.com/teamrig/teamrig/commit/cc5ab6852870e683548988a07185fbac4476b6ac))
+* **cli:** teamrig stack-check prints the stack check's holder, last run and next due day, and --done records a run (T7116) ([d3fbec5](https://github.com/teamrig/teamrig/commit/d3fbec5228122451edfe7ab95941fa84930c351b))
+* **config:** stackCheck.everyDays sets the security reviewer's stack-check interval (T7116) ([d682b22](https://github.com/teamrig/teamrig/commit/d682b221621c2bd38cb25ca980579a9d709c62ab))
+* **meeting:** the agenda says the meeting ends by itself once every card has its answer (T6995) ([fb4f39a](https://github.com/teamrig/teamrig/commit/fb4f39a4dfb90240833a57a45e8196ead0b05131))
+* **meeting:** the daily meeting ends by itself once every card is answered (T6995) ([cdf7691](https://github.com/teamrig/teamrig/commit/cdf76914106557480c0585169a4caafc1c509fea))
+* **security:** the stack-check run log and its due day (T7116) ([ec83ccf](https://github.com/teamrig/teamrig/commit/ec83ccfa5b985221d3bd4250632162cd6c2bb894))
+* **security:** the STACK-CHECK-DUE duty flag and who holds the stack check (T7116) ([b812b7f](https://github.com/teamrig/teamrig/commit/b812b7f4e032fd7b98a8de8773d69dd012ddd2b8))
+
+
+### Bug Fixes
+
+* **kit:** a person's kit use, install and update log to the restore log (T7060) ([d56d71b](https://github.com/teamrig/teamrig/commit/d56d71bf4374c6bade05ef3095b4fb3ce19a2008))
+* **kit:** a session start copies the plugin in a hidden kit self-install, logging each copy (T7060) ([caa98f9](https://github.com/teamrig/teamrig/commit/caa98f9609feac4d140e77e6bacee291c3d0c916))
+* **kit:** the plugin's kit source kind is named once, in the kit records (T7060) ([925f496](https://github.com/teamrig/teamrig/commit/925f49639b38d55322795ab6aeec000d6b63c604))
+
 ## [0.564.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.563.2...teamrig-v0.564.0) (2026-12-13)
 
 

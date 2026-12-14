@@ -59,6 +59,7 @@ const CHILD_TAKES = {
     wake: 'copy',
     tests: 'copy',
     steps: 'copy',
+    stackCheck: 'copy',
     alerts: 'copy',
     decisions: 'copy',
     tabStatus: 'copy',

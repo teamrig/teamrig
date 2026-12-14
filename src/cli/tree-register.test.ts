@@ -234,6 +234,9 @@ describe('teamrig list|check|plan --tree', () => {
         'CHECK ops: 0 flag(s), week 2030-01-07',
         'CHECK web: 0 flag(s), week 2030-01-07',
         'CHECK ui: 0 flag(s), week 2030-01-07',
+        // The duty flags are the lead's own team's, once, like the hire flags: each team below runs its own check.
+        'DUTIES 1 flag(s)',
+        "DUTY STACK-CHECK-DUE (no run recorded yet) alpha: run the security skill's Monthly stack check, then record it (teamrig stack-check --done --findings <T<id>,...|none>)",
       ],
     );
     assert.equal(result.stdout.filter((line) => line.startsWith('SKILLS')).length, 1);
@@ -243,7 +246,8 @@ describe('teamrig list|check|plan --tree', () => {
       'OVERDUE 1 (due 01-07)',
       '  app/T1 open, Improvements, score 30, p1, owner alpha, due 01-07 | Root task',
     ]);
-    assert.match(short.stdout[3] ?? '', /^SKILLS \d+ flag\(s\) in /);
+    assert.equal(short.stdout[3], 'DUTIES 1 flag(s)');
+    assert.match(short.stdout[5] ?? '', /^SKILLS \d+ flag\(s\) in /);
   });
 
   it('plans one section per team for the lead week', async () => {

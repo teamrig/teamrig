@@ -31,6 +31,14 @@ async function teamBeforeTheMeeting(config = TEAM): Promise<CliHarness> {
   return kit;
 }
 
+/** Adds T3, owned by alpha, waiting on the owner's decision too: a meeting that answers T1 alone stays open. */
+async function withSecondCard(kit: CliHarness): Promise<CliHarness> {
+  await kit.run(['add', '--title', 'Pick the launch date', '--description', 'which one', '--priority', 'p1', '--session', 'alpha']);
+  const waiting = await kit.run(['set', 'T3', '--status', 'waiting', '--waits', 'decision:owner', '--note', 'two options', ...TEST_OWNER_CARD_FLAGS, '--session', 'alpha']);
+  assert.equal(waiting.code, EXIT.ok, waiting.stderr.join('\n'));
+  return kit;
+}
+
 async function inboxOf(kit: CliHarness, session: string): Promise<readonly string[]> {
   return (await kit.run(['inbox', 'read', '--session', session])).stdout;
 }
@@ -97,9 +105,9 @@ describe('runCli: the daily meeting', () => {
     const { stdout } = await kit.run(['meeting', 'start', '--session', 'lead'], { timeZone: 'Asia/Jerusalem' });
     assert.equal(stdout[0], 'MEETING started Tue 01-08 12:00 IST: messages to app-lead are held but CRITICAL ones (the hook tells each sender)');
     assert.ok(stdout.includes('DONE 0 done, 0 dropped since Mon 01-07 12:00 IST'), stdout.join('\n'));
-    await kit.run(['update', 'T1', '--decided', '--note', 'owner decided: go', '--session', 'lead']);
-    const ended = await kit.run(['meeting', 'end', '--session', 'lead'], { timeZone: 'Asia/Jerusalem' });
-    assert.match(ended.stdout[0] ?? '', /^MEETING ended Tue 01-08 12:00 IST after /);
+    // The only card's answer ends the meeting by itself.
+    const ended = await kit.run(['update', 'T1', '--decided', '--note', 'owner decided: go', '--session', 'lead'], { timeZone: 'Asia/Jerusalem' });
+    assert.match(ended.stdout[2] ?? '', /^MEETING ended Tue 01-08 12:00 IST after /);
     const lines = await inboxOf(kit, 'alpha');
     assert.ok(lines.some((line) => line.includes('ended Tue 01-08 12:00 IST. Decided on your tasks: T1: owner decided: go')), lines.join('\n'));
   });
@@ -248,14 +256,14 @@ describe('runCli: the daily meeting', () => {
     await inboxOf(kit, 'alpha');
     await inboxOf(kit, 'bravo');
     kit.clock.advance(25 * MINUTE);
-    const decided = await kit.run(['update', 'T1', '--decided', '--note', 'owner decided: the middle tier', '--session', 'lead']);
-    assert.equal(decided.code, EXIT.ok, decided.stderr.join('\n'));
     const noted = await kit.run(['update', 'T2', '--note', 'lead: the docs can wait a day', '--priority', 'p3', '--session', 'lead']);
     assert.equal(noted.code, EXIT.ok, noted.stderr.join('\n'));
-    const ended = await kit.run(['meeting', 'end', '--session', 'lead']);
-    assert.equal(ended.code, EXIT.ok, ended.stderr.join('\n'));
+    const decided = await kit.run(['update', 'T1', '--decided', '--note', 'owner decided: the middle tier', '--session', 'lead']);
+    assert.equal(decided.code, EXIT.ok, decided.stderr.join('\n'));
+    const ended = { stdout: decided.stdout.slice(1) };
     const cleared = 'owner decided: the middle tier (its wait on the owner cleared: act on it, set its next status)';
     assert.deepEqual(ended.stdout, [
+      'MEETING every card asked has an answer, so it ends by itself',
       'MEETING ended Tue 01-08 10:25 UTC after 25 min: messages to app-lead go again; told 1 session(s) the decisions on their tasks',
       "RECORDED 1 decision(s), each told to its task's owner",
       `  alpha T1: ${cleared}`,
@@ -267,7 +275,7 @@ describe('runCli: the daily meeting', () => {
   });
 
   it("ends a lapsed meeting with the decisions recorded before the snapshot's event window, read from the history (T4076)", async () => {
-    const kit = await teamBeforeTheMeeting();
+    const kit = await withSecondCard(await teamBeforeTheMeeting());
     await kit.run(['meeting', 'start', '--session', 'lead']);
     kit.clock.advance(25 * MINUTE);
     await kit.run(['update', 'T1', '--decided', '--note', 'owner decided: the middle tier', '--session', 'lead']);
@@ -279,6 +287,7 @@ describe('runCli: the daily meeting', () => {
     assert.deepEqual(ended.stdout.slice(1), [
       "RECORDED 1 decision(s), each told to its task's owner",
       '  alpha T1: owner decided: the middle tier (its wait on the owner cleared: act on it, set its next status)',
+      'CARRIED 1 card(s) with no answer to the next meeting, asked there first: T3',
     ]);
   });
 
@@ -338,9 +347,7 @@ describe('runCli: the daily meeting', () => {
 
   /** The meeting before the meeting open, with T3 waiting on the owner too, and T1 decided in it. */
   async function meetingWithT1Decided(): Promise<CliHarness> {
-    const kit = await teamBeforeTheMeeting();
-    await kit.run(['add', '--title', 'Pick the launch date', '--description', 'which one', '--priority', 'p1', '--session', 'alpha']);
-    await kit.run(['set', 'T3', '--status', 'waiting', '--waits', 'decision:owner', '--note', 'two options', ...TEST_OWNER_CARD_FLAGS, '--session', 'alpha']);
+    const kit = await withSecondCard(await teamBeforeTheMeeting());
     await kit.run(['meeting', 'start', '--session', 'lead']);
     await kit.run(['update', 'T1', '--decided', '--note', 'owner decided: the middle tier', '--session', 'lead']);
     return kit;
@@ -366,9 +373,10 @@ describe('runCli: the daily meeting', () => {
     assert.equal(tomorrow.stdout.at(-1), 'POSTPONED to the next daily meeting: it asks the 1 open card(s) first');
     assert.deepEqual((await kit.run(['meeting', 'list', '--session', 'lead'])).stdout, ['MEETINGS 0 scheduled or started']);
 
+    // The card's wait cleared outside the meeting, so no card is left open, though no answer was recorded in it.
     const answered = await teamBeforeTheMeeting();
     await answered.run(['meeting', 'start', '--session', 'lead']);
-    await answered.run(['update', 'T1', '--decided', '--note', 'owner decided: the middle tier', '--session', 'lead']);
+    await answered.run(['set', 'T1', '--status', 'in-progress', '--note', 'the owner answered in chat', '--session', 'alpha']);
     const none = await answered.run(['meeting', 'postpone', '--at', '2030-01-08 15:00', '--session', 'lead']);
     assert.equal(none.stdout.at(-1), 'POSTPONED nothing: every card asked got an answer, so no meeting is booked');
   });
@@ -415,11 +423,69 @@ describe('runCli: the daily meeting', () => {
   it('names a session it could not tell, and goes on', async () => {
     const kit = await teamBeforeTheMeeting({ ...TEAM, register: { secretPatterns: ['daily meeting'] } });
     await kit.run(['meeting', 'start', '--session', 'lead']);
-    await kit.run(['update', 'T1', '--decided', '--note', 'owner decided: go', '--session', 'lead']);
-    const ended = await kit.run(['meeting', 'end', '--session', 'lead']);
+    // The only card's answer ends the meeting by itself.
+    const ended = await kit.run(['update', 'T1', '--decided', '--note', 'owner decided: go', '--session', 'lead']);
     assert.equal(ended.code, EXIT.ok, ended.stderr.join('\n'));
-    assert.match(ended.stdout[0] ?? '', /^NOT TOLD alpha: the line looks like it holds a secret/);
-    assert.match(ended.stdout[1] ?? '', /told 0 session\(s\)/);
+    assert.match(ended.stdout[2] ?? '', /^NOT TOLD alpha: the line looks like it holds a secret/);
+    assert.match(ended.stdout[3] ?? '', /told 0 session\(s\)/);
+  });
+
+  it('ends by itself once the last card asked gets a Decided, and the end tells its owner (T6995)', async () => {
+    const kit = await withSecondCard(await teamBeforeTheMeeting());
+    await kit.run(['meeting', 'start', '--session', 'lead']);
+    await inboxOf(kit, 'alpha');
+    const first = await kit.run(['update', 'T1', '--decided', '--note', 'owner decided: the middle tier', '--session', 'lead']);
+    assert.equal(first.code, EXIT.ok, first.stderr.join('\n'));
+    assert.equal(first.stdout.length, 1, 'T3 is still open, so the meeting goes on');
+    const last = await kit.run(['update', 'T3', '--decided', '--note', 'owner decided: the first of May', '--session', 'lead']);
+    assert.equal(last.code, EXIT.ok, last.stderr.join('\n'));
+    assert.equal(last.stdout[1], 'MEETING every card asked has an answer, so it ends by itself');
+    assert.match(last.stdout[2] ?? '', /^MEETING ended .*told 1 session\(s\) the decisions on their tasks$/);
+    assert.ok(!last.stdout.some((line) => line.startsWith('CARRIED')), last.stdout.join('\n'));
+    const alpha = await inboxOf(kit, 'alpha');
+    assert.ok(alpha.some((line) => line.includes('Decided on your tasks: T1: owner decided: the middle tier') && line.includes('T3: owner decided: the first of May')), alpha.join('\n'));
+    const again = await kit.run(['meeting', 'end', '--session', 'lead']);
+    assert.deepEqual([again.code, again.stdout], [EXIT.refused, ['REFUSED no meeting is open; teamrig meeting start opens one']]);
+  });
+
+  it('ends by itself when the last card is put off with a Later (T6995)', async () => {
+    const kit = await teamBeforeTheMeeting();
+    await kit.run(['meeting', 'start', '--session', 'lead']);
+    const later = await kit.run(['update', 'T1', '--later', '2030-01-12 09:00', '--note', 'owner: after the demo', '--session', 'lead']);
+    assert.equal(later.code, EXIT.ok, later.stderr.join('\n'));
+    assert.equal(later.stdout[1], 'MEETING every card asked has an answer, so it ends by itself');
+    assert.equal((await kit.run(['meeting', 'end', '--session', 'lead'])).code, EXIT.refused, 'the daily meeting is ended');
+  });
+
+  it("ends nothing on a note, on a lead's answer to its own decision, outside an open meeting, or on a lapsed one (T6995)", async () => {
+    const kit = await teamBeforeTheMeeting();
+    await kit.run(['add', '--title', 'Re-queue the build', '--description', 'what and why', '--priority', 'p2', '--session', 'alpha']);
+    await kit.run(['set', 'T3', '--status', 'waiting', '--waits', 'decision:lead', '--note', 'needs the go', '--session', 'alpha']);
+    await kit.run(['set', 'T1', '--status', 'in-progress', '--note', 'the owner answered in chat', '--session', 'alpha']);
+    // No card is asked, so no answer of the owner's is recorded: the meeting goes on over the rest of its agenda.
+    await kit.run(['meeting', 'start', '--session', 'lead']);
+    const own = await kit.run(['update', 'T3', '--decided', '--note', 'lead decided: re-queue it', '--session', 'lead']);
+    assert.equal(own.code, EXIT.ok, own.stderr.join('\n'));
+    const noted = await kit.run(['update', 'T2', '--note', 'lead: the docs can wait', '--session', 'lead']);
+    assert.ok(![...own.stdout, ...noted.stdout].some((line) => line.startsWith('MEETING')), [...own.stdout, ...noted.stdout].join('\n'));
+    assert.equal((await kit.run(['meeting', 'end', '--session', 'lead'])).code, EXIT.ok, 'the meeting was still open');
+
+    const lapsed = await withSecondCard(await teamBeforeTheMeeting());
+    await lapsed.run(['meeting', 'start', '--session', 'lead']);
+    await lapsed.run(['update', 'T1', '--decided', '--note', 'owner decided: the middle tier', '--session', 'lead']);
+    lapsed.clock.advance(MEETING_LAPSE_MS + MINUTE);
+    const late = await lapsed.run(['update', 'T3', '--decided', '--note', 'owner decided: May', '--session', 'lead']);
+    assert.ok(!late.stdout.some((line) => line.startsWith('MEETING')), late.stdout.join('\n'));
+    assert.equal((await lapsed.run(['meeting', 'end', '--session', 'lead'])).code, EXIT.ok, 'a lapsed meeting waits for meeting end');
+  });
+
+  it("ends nothing when a card's own session records the owner's answer: only the lead's or the owner's ends it (T6995)", async () => {
+    const kit = await teamBeforeTheMeeting();
+    await kit.run(['meeting', 'start', '--session', 'lead']);
+    const own = await kit.run(['update', 'T1', '--decided', '--note', 'owner decided: the middle tier', '--session', 'alpha']);
+    assert.equal(own.code, EXIT.ok, own.stderr.join('\n'));
+    assert.ok(!own.stdout.some((line) => line.startsWith('MEETING')), own.stdout.join('\n'));
+    assert.equal((await kit.run(['meeting', 'end', '--session', 'lead'])).code, EXIT.ok, 'the meeting was still open');
   });
 
   it('puts a card off with update --later, out of DECISIONS into LATER, and brings it back with --later none (T1295)', async () => {

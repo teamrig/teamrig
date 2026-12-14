@@ -74,6 +74,7 @@ export const TEAM_FILES = {
     cuts: team(),
     bursts: team(),
     hires: team(),
+    stackChecks: team(),
     configLock: machine(),
     lastTaskAsks: machine(true),
     keepWorkingAsks: machine(true),

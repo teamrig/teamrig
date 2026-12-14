@@ -9,7 +9,7 @@ import { KIT_NAME } from "../../core/home.js";
 import { SecretScanner } from "../../core/secrets.js";
 import { postLine } from "../../inbox/inbox.js";
 import { agendaLines, agendaSince, askedDecisions } from "../../meeting/agenda.js";
-import { answeredKeys, carriedKeys } from "../../meeting/carried.js";
+import { answeredIds, answeredKeys, carriedKeys } from "../../meeting/carried.js";
 import { mergeDigestLines } from "../../meeting/merges.js";
 import { decisionsByOwner, endNotice } from "../../meeting/notices.js";
 import { ownerInRefusal, ownerStillIn } from "../../meeting/owner-left.js";
@@ -42,23 +42,31 @@ import { foldStats, statsTopLines } from "./stats.js";
 import { agendaCallLines } from "./overview.js";
 import { readDecisions } from "./read-decisions.js";
 import { DOCUMENT_CONNECTORS } from "../../composition/document-connectors.js";
-/** The caller's team, refused unless the caller is its lead: the meeting is the lead's with the owner, over its subtree. */
-async function meetingKit(args, runtime, access) {
-    noPositionals(args);
+async function teamOfMeeting(runtime, access) {
     const kit = await openTeamKit(runtime);
     const config = requireConfig(kit, runtime, access);
     const roster = await rosterOf(runtime, kit, config);
-    const caller = sessionIdOf(roster, callerOf(args.flags, runtime.env));
     // A config that fails to load its lead still reads (an agenda), and names none on the roster.
     const holder = roster.holderOf('lead');
-    const lead = holder !== undefined && roster.ids.includes(holder) ? holder : undefined;
+    return { kit, config, roster, lead: holder !== undefined && roster.ids.includes(holder) ? holder : undefined };
+}
+/** The meeting kit of a team whose lead is known: the meeting is the lead's with the owner, over its subtree. */
+async function meetingKitOf(runtime, { kit, config, roster }, lead) {
+    const kitTree = await loadTree(runtime);
+    const store = new MeetingStore(runtime.files, kit.paths.meeting);
+    return { kit, config, roster, lead, leadName: roster.nameOf(lead) ?? lead, store, now: runtime.clock.now(), zone: teamZone(config, runtime), kitTree };
+}
+/** The caller's team, refused unless the caller is its lead: the meeting is the lead's with the owner, over its subtree. */
+async function meetingKit(args, runtime, access) {
+    noPositionals(args);
+    const team = await teamOfMeeting(runtime, access);
+    const caller = sessionIdOf(team.roster, callerOf(args.flags, runtime.env));
+    const { lead, roster } = team;
     if (lead === undefined || caller !== lead) {
         throw new RefusedError(`only the lead${lead === undefined ? '' : ` (${roster.nameOf(lead) ?? lead})`} runs the owner's daily meeting; ` +
             `a meeting of your own with the owner: ${KIT_NAME} meeting start --about "<what>"`);
     }
-    const kitTree = await loadTree(runtime);
-    const store = new MeetingStore(runtime.files, kit.paths.meeting);
-    return { kit, config, roster, lead, leadName: roster.nameOf(lead) ?? lead, store, now: runtime.clock.now(), zone: teamZone(config, runtime), kitTree };
+    return meetingKitOf(runtime, team, lead);
 }
 /** The registers of the lead's team and of every team under it, depth first, its own first (subtreeOf). */
 async function meetingRegisters(runtime, mk) {
@@ -340,13 +348,54 @@ async function endDaily(runtime, mk, anyway) {
     if (phase.kind === 'open' && anyway !== undefined) {
         await refuseWhileOwnerIn(runtime, mk, meeting, anyway);
     }
+    return closeDaily(runtime, mk, meeting, await cardsOf(runtime, mk, meeting));
+}
+async function cardsOf(runtime, mk, meeting) {
     const rollUp = await meetingRegisters(runtime, mk);
     const startedAt = Date.parse(meeting.startedAt);
     const own = await withEventsSince(rollUp.own, startedAt);
     const teams = await Promise.all(rollUp.teams.map((rolled) => (rolled === rollUp.own ? own : withEventsSince(rolled, startedAt))));
     const asked = askedDecisions(decisionAgendaOf(rollUp, runtime, mk.now, meeting.carried));
     const answered = answeredKeys(teams.map((rolled) => ({ events: rolled.snapshot.read.events, decidedBy: decidedByOf(rolled, own, mk.lead), team: rolled.team === own.team ? undefined : rolled.team })), startedAt);
-    const carried = carriedKeys([...asked.daily, ...asked.batch], answered);
+    const anyAnswer = teams.some((rolled) => answeredIds(rolled.snapshot.read.events, startedAt, undefined).size > 0);
+    return { startedAt, own, teams, carried: carriedKeys([...asked.daily, ...asked.batch], answered), anyAnswer };
+}
+/**
+ * Ends the open daily meeting by itself once every card it asked has an answer (T6995): the lead recorded the owner's
+ * last one (`update --decided` or `--later`), or the owner gave it (`owner decide` or `owner later`). Run after such a
+ * write by `by`, the lead of the caller's team or its owner; it ends nothing for anyone else, outside an open meeting
+ * (a lapsed one waits for `meeting end`), while a card is still open, or before any card got an answer in it, as a
+ * meeting with no card goes on over the rest of its agenda. The owner just answered, so it ends without the owner-left
+ * check (#921). A refusal while ending is named on stderr, never thrown: the write it follows stands.
+ */
+export async function endDailyIfAnswered(runtime, by) {
+    const team = await teamOfMeeting(runtime, 'write');
+    const { lead } = team;
+    if (lead === undefined || (by.kind === 'session' && sessionIdOf(team.roster, by.caller) !== lead)) {
+        return;
+    }
+    const mk = await meetingKitOf(runtime, team, lead);
+    const phase = phaseOf(await mk.store.read(), mk.now);
+    if (phase.kind !== 'open') {
+        return;
+    }
+    const cards = await cardsOf(runtime, mk, phase.meeting);
+    if (cards.carried.length > 0 || !cards.anyAnswer) {
+        return;
+    }
+    runtime.out.stdout('MEETING every card asked has an answer, so it ends by itself');
+    try {
+        await closeDaily(runtime, mk, phase.meeting, cards);
+    }
+    catch (error) {
+        if (!(error instanceof RefusedError)) {
+            throw error;
+        }
+        runtime.out.stderr(`WARN the daily meeting did not end by itself (${KIT_NAME} meeting end ends it): ${error.message}`);
+    }
+}
+/** Writes the meeting's end, tells each session the decisions on its tasks and prints the end's lines (endDaily). */
+async function closeDaily(runtime, mk, meeting, { startedAt, teams, own, carried }) {
     await mk.store.write({ ...meeting, endedAt: new Date(mk.now).toISOString(), carried });
     const decided = teams.map((rolled) => {
         const below = rolled.team === own.team ? undefined : rolled.team;

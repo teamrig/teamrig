@@ -87,7 +87,11 @@ describe('teamrig kit auto-install (T6180)', () => {
     assert.equal(attestations.asked.length, 1, 'the attestation is always checked');
     assert.ok(asked.every((request) => request.program === GIT), 'git is the only program it runs');
     assert.deepEqual((await readKitAutoInstall(kit.files, KIT)).installed, { version: NEWER, previous: CURRENT });
-    assert.match(kit.files.get(restoreLogPath(KIT)) ?? '', /kit auto-install: installed 0\.510\.0 \(was 0\.509\.0\) from v0\.510\.0, attested sha256 [0-9a-f]{64}\n$/u);
+    // The install line, then the launcher it wrote (T7060), each as kit auto-install.
+    assert.match(
+      kit.files.get(restoreLogPath(KIT)) ?? '',
+      /kit auto-install: installed 0\.510\.0 \(was 0\.509\.0\) from v0\.510\.0, attested sha256 [0-9a-f]{64}\n\S+ kit auto-install: wrote the kit launcher of teamrig 0\.510\.0\n$/u,
+    );
     assert.match((await takeKitAutoInstalledNote(kit.files, KIT)) ?? '', /to go back: teamrig kit use 0\.509\.0$/u);
   });
 

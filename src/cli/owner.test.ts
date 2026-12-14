@@ -172,6 +172,17 @@ describe('teamrig owner decide (T4078)', () => {
     assertRefused(await kit.run(['owner', 'decide', 'T1', '--option', '1']), /^REFUSED T1 waits on no decision or approval of owner: only such a card is answered/);
   });
 
+  it("ends the open daily meeting by itself with the owner's answer to its last card, a decide or a later (T6995)", async () => {
+    const kit = await cards();
+    ok(await kit.run(['meeting', 'start', '--session', 'lead']));
+    const first = ok(await kit.run(['owner', 'decide', 'T1', '--option', '2']));
+    assert.equal(first.stdout.length, 1, 'T3 is still open, so the meeting goes on');
+    const last = ok(await kit.run(['owner', 'later', 'T3', '--until', 'tomorrow']));
+    assert.equal(last.stdout[1], 'MEETING every card asked has an answer, so it ends by itself');
+    assert.match(last.stdout[2] ?? '', /^MEETING ended /);
+    assertRefused(await kit.run(['meeting', 'end', '--session', 'lead']), /^REFUSED no meeting is open/);
+  });
+
   it('records yes or no to an approval', async () => {
     const kit = await cards();
     ok(await kit.run(['owner', 'decide', 'T3', '--approve']));

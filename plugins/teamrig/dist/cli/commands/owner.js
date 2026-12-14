@@ -11,6 +11,7 @@ import { findTeam, openKit } from "../kit.js";
 import { proveOwnerAct, proveRefusalText, teamProofState } from "../owner-proof-act.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { postUrgentLine } from "../urgent-line.js";
+import { endDailyIfAnswered } from "./meeting.js";
 import { report } from "./register.js";
 import { teamOf, tellLine } from "./register-team.js";
 /** `T12` and `alpha` in the caller's own team; `web/T12` and `web/alpha` in team `web` (`label`). */
@@ -226,6 +227,7 @@ export async function ownerDecide(args, runtime) {
         const { task } = written.value;
         const owner = team.config.register.ownerSource;
         await wakeLine(runtime, target, task.owner, ownerDecideLine(owner, names.task(task.id), task.decided?.note ?? ''));
+        await endDailyIfAnswered(runtime, { kind: 'owner' });
     }
     return code;
 }
@@ -250,6 +252,7 @@ export async function ownerLater(args, runtime) {
         const shown = names.session(task.owner);
         const line = ownerLaterLine(owner, names.task(task.id), storedText(until, team.zone));
         await tellLine(runtime, team, owner, task.owner, line, `${shown} was not told ${owner} put off ${names.task(task.id)}`, shown);
+        await endDailyIfAnswered(runtime, { kind: 'owner' });
     }
     return code;
 }

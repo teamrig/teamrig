@@ -25,13 +25,14 @@ export interface SeenFlags {
 
 /**
  * Each flag's key in a report: its kind and what it is on (a task with its team, a skill, a hired session or an area,
- * an unowned warning's own key), never its detail, which may change while the flag stands (an OVERDUE's days late).
+ * the session a duty falls to, an unowned warning's own key), never its detail, which may change while the flag stands (an OVERDUE's days late).
  */
 export function checkKeys(report: CheckReport): Set<string> {
   return new Set([
     ...report.sections.flatMap(({ team, flags }) => flags.map((flag) => taskFlagKey(flag.kind, team, flag.task.id))),
     ...report.skills.map((flag) => `skill ${flag.kind} ${flag.skill}`),
     ...report.hires.map((flag) => `hire ${flag.kind} ${flag.session}`),
+    ...report.duties.map((flag) => `duty ${flag.kind} ${flag.session}`),
     ...report.unowned.map((warning) => `unowned ${warning.key}`),
   ]);
 }
@@ -50,6 +51,7 @@ export function newFlags(report: CheckReport, seen: ReadonlySet<string>): CheckR
     sections: report.sections.map((section) => ({ ...section, flags: section.flags.filter((flag) => !seen.has(taskFlagKey(flag.kind, section.team, flag.task.id))) })),
     skills: report.skills.filter((flag) => !seen.has(`skill ${flag.kind} ${flag.skill}`)),
     hires: report.hires.filter((flag) => !seen.has(`hire ${flag.kind} ${flag.session}`)),
+    duties: report.duties.filter((flag) => !seen.has(`duty ${flag.kind} ${flag.session}`)),
     unowned: report.unowned.filter((warning) => !seen.has(`unowned ${warning.key}`)),
   };
 }

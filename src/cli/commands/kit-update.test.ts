@@ -9,6 +9,7 @@ import { channelListingArgs, KIT_RELEASE_REPO } from '../../kit/kit-release.ts';
 import { kitInstallLockPath } from '../../kit/kit-self-install.ts';
 import { KIT_LOCK_BUSY, kitCurrentPath, kitVersionFolder, readKitCurrent } from '../../kit/kit-versions.ts';
 import { cliLauncherPath } from '../../restore/cli-launcher.ts';
+import { restoreLogPath } from '../../restore/registry.ts';
 import { CLI_PID, CliHarness, KIT, type RunOptions } from '../../testing/cli-harness.ts';
 import { FakePathProbe } from '../../testing/fake-processes.ts';
 import { FakeReleaseAttestations } from '../../testing/fake-release-attestations.ts';
@@ -55,6 +56,11 @@ describe('teamrig kit update', () => {
       return ok();
     }
     return { end: { kind: 'exited', code: 1 }, stdout: '', stderr: `unexpected git ${request.args.join(' ')}` };
+  }
+
+  /** The restore log's kit update lines (T7060), apart from the kit use lines beforeEach writes. */
+  function updateLog(): string[] {
+    return (kit.files.get(restoreLogPath(KIT)) ?? '').split('\n').filter((line) => line.includes(' kit update: '));
   }
 
   function options(env: Readonly<Record<string, string>> = {}): RunOptions {
@@ -111,6 +117,8 @@ describe('teamrig kit update', () => {
     assert.deepEqual((await readKitCurrent(kit.files, KIT))?.source, { kind: 'github-release', tag: `v${NEWER}`, commit: HEAD });
     assert.equal(kit.files.get(cliLauncherPath(KIT)), LAUNCHER);
     assert.deepEqual(await kit.files.list(CLONE), []);
+    const at = new Date(kit.clock.now()).toISOString();
+    assert.deepEqual(updateLog(), [`${at} kit update: ${CURRENT} -> ${NEWER}: current`, `${at} kit update: wrote the kit launcher of teamrig ${NEWER}`]);
   });
 
   it('follows the preview branch with --channel preview and refuses a channel it does not know', async () => {
@@ -155,6 +163,13 @@ describe('teamrig kit update', () => {
     const failed = await kit.run(['kit', 'update', '--yes'], options());
     assert.deepEqual(failed.stdout, [`REFUSED teamrig kit update: git clone --branch v${NEWER} failed (exit 128): fatal: Remote branch v0.510.0 not found; nothing written`]);
     assert.equal(kit.files.get(kitCurrentPath(KIT)), `${CURRENT}\n`);
+    assert.deepEqual(
+      updateLog().map((line) => line.replace(/^\S+ /u, '')),
+      [
+        `kit update: failed: the clone of v${NEWER} is at ${MOVED}, not the tag's commit ${HEAD}; nothing written`,
+        `kit update: failed: git clone --branch v${NEWER} failed (exit 128): fatal: Remote branch v0.510.0 not found; nothing written`,
+      ],
+    );
   });
 
   it('refuses where no git is on PATH, running nothing', async () => {

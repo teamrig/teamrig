@@ -1,4 +1,5 @@
 import { KIT_NAME } from "../core/home.js";
+import { formatDutyFlag } from "../core/duty.js";
 import { checkDecisionLines } from "../decisions/lines.js";
 import { formatHireFlag } from "../hiring/due.js";
 import { FLAG_KINDS, formatFlag } from "../register/check.js";
@@ -45,6 +46,7 @@ export function ownCheck(report, owner, group) {
         scope: `${owner}'s tasks and skills, ${groupScope}${report.scope}`,
         skills: report.skills.filter((flag) => flag.owner === owner),
         hires: report.hires.filter((flag) => flag.session === owner),
+        duties: report.duties.filter((flag) => flag.session === owner),
         unowned: [],
         decisions: report.decisions?.lead === owner ? report.decisions : undefined,
     };
@@ -133,6 +135,10 @@ function skillsLine({ skills, skillsDir }) {
 function hireLines({ hires }, indent) {
     return hires.length === 0 ? [] : [`HIRES ${hires.length} flag(s)`, ...hires.map((flag) => `${indent}${formatHireFlag(flag)}`)];
 }
+/** The duty flags' `DUTIES` line and each flag; nothing while no duty is due. */
+function dutyLines({ duties }, indent) {
+    return duties.length === 0 ? [] : [`DUTIES ${duties.length} flag(s)`, ...duties.map((flag) => `${indent}${formatDutyFlag(flag)}`)];
+}
 /** The `UNOWNED` heading, naming the lead they go to, then the first `shown` warnings, each with its source; nothing while no warning is unowned. */
 function unownedLines({ unowned, lead }, indent, shown) {
     return unowned.length === 0 ? [] : [unownedHeading(unowned.length, lead), ...firstOf(unowned.map((warning) => `${indent}${unownedRow(warning)}`), shown)];
@@ -149,6 +155,7 @@ function longCheck(report) {
             ...flags.map((flag) => formatFlag(flag, team, tree)),
         ]),
         ...hireLines(report, ''),
+        ...dutyLines(report, ''),
         ...unownedLines(report, '', report.unowned.length),
         ...decisionLines(report),
         skillsLine(report),
@@ -177,12 +184,13 @@ function shortCheck(report) {
         rows: flags.filter(({ flag }) => flag.kind === kind).sort((x, y) => planOrder(x.tree.placeOf(x.flag.task), y.tree.placeOf(y.flag.task))),
     })).filter(({ rows }) => rows.length > 0);
     const teams = report.sections.length > 1 ? ` in ${report.sections.length} team(s)` : '';
-    const hint = flags.length + report.skills.length + report.hires.length + report.unowned.length > 0 ? ' (short form; --all for every flag in full)' : '';
+    const hint = flags.length + report.skills.length + report.hires.length + report.duties.length + report.unowned.length > 0 ? ' (short form; --all for every flag in full)' : '';
     const head = `CHECK ${flags.length} flag(s)${teams}, ${report.scope}${hint}`;
     const linesShowing = (shown) => [
         head,
         ...kinds.flatMap(({ kind, rows }) => kindLines(kind, rows, shown)),
         ...hireLines(report, '  '),
+        ...dutyLines(report, '  '),
         ...unownedLines(report, '  ', shown),
         ...decisionLines(report),
         skillsLine(report),

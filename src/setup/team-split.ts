@@ -99,6 +99,7 @@ const CHILD_TAKES: Readonly<Record<Exclude<keyof KitConfig, keyof typeof REWORKE
   wake: 'copy',
   tests: 'copy',
   steps: 'copy',
+  stackCheck: 'copy',
   alerts: 'copy',
   decisions: 'copy',
   tabStatus: 'copy',

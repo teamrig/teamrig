@@ -13,6 +13,8 @@ import { hireFlags } from "../../hiring/due.js";
 import { HiringLog } from "../../hiring/log.js";
 import { activeHires } from "../../hiring/record.js";
 import { scaleOutFlags } from "../../hiring/scale-out.js";
+import { lastRun, StackCheckLog } from "../../security/stack-check.js";
+import { stackCheckFlag, stackCheckHolder } from "../../security/stack-check-flag.js";
 import { answeredFlags, askingOwners } from "../../inbox/answered.js";
 import { formatTaskLines, taskLinesOf } from "../../inbox/task-lines.js";
 import { WakeAsks } from "../../wake/asks.js";
@@ -760,11 +762,26 @@ async function noteBelow(args, runtime, caller, below, id) {
     const by = formatAddress(from);
     if (decided !== undefined) {
         const proof = await teamProofState(runtime, target.paths, target.config);
-        return report(runtime, await target.register.decideFrom(by, id, note, proof.kind, decided.answers), 'UPDATED', target, below);
+        const code = report(runtime, await target.register.decideFrom(by, id, note, proof.kind, decided.answers), 'UPDATED', target, below);
+        await endMeetingIfAnswered(runtime, caller);
+        return code;
     }
     const later = laterOf(args, typedTimes(runtime, target.zone));
-    const written = later === undefined ? await target.register.noteFrom(by, id, note) : await target.register.deferFrom(by, id, later, note);
-    return report(runtime, written, 'UPDATED', target, below);
+    if (later === undefined) {
+        return report(runtime, await target.register.noteFrom(by, id, note), 'UPDATED', target, below);
+    }
+    const code = report(runtime, await target.register.deferFrom(by, id, later, note), 'UPDATED', target, below);
+    await endMeetingIfAnswered(runtime, caller);
+    return code;
+}
+/**
+ * After the lead records an owner's answer (a Decided or a Later; report throws on a refused write, so it stands), the
+ * daily meeting ends by itself once every card it asked has one (T6995). meeting.ts imports this module, so it is
+ * reached by a dynamic import.
+ */
+async function endMeetingIfAnswered(runtime, caller) {
+    const { endDailyIfAnswered } = await import("./meeting.js");
+    await endDailyIfAnswered(runtime, { kind: 'session', caller });
 }
 export async function update(args, runtime) {
     const ref = taskRefOf(onePositional(args, 'id'));
@@ -778,11 +795,15 @@ export async function update(args, runtime) {
     const decided = decidedOf(args);
     if (decided !== undefined) {
         const proof = await teamProofState(runtime, team.paths, team.config);
-        return report(runtime, await team.register.decide(by, id, args.flags.get('note'), proof.kind, decided.answers), 'UPDATED', team);
+        const code = report(runtime, await team.register.decide(by, id, args.flags.get('note'), proof.kind, decided.answers), 'UPDATED', team);
+        await endMeetingIfAnswered(runtime, caller);
+        return code;
     }
     const later = laterOf(args, typedTimes(runtime, team.zone));
     if (later !== undefined) {
-        return report(runtime, await team.register.defer(by, id, later, args.flags.get('note')), 'UPDATED', team);
+        const code = report(runtime, await team.register.defer(by, id, later, args.flags.get('note')), 'UPDATED', team);
+        await endMeetingIfAnswered(runtime, caller);
+        return code;
     }
     const changes = { ...changesOf(args.flags, typedTimes(runtime, team.zone)), ...criticalOf(args.switches), ...pinOf(args.switches, by), ...exemptOf(args.switches, by) };
     const sizeBase = typeof changes.size === 'number' ? await readSizeBase(runtime, team.paths, team.config.sessions, id, runtime.clock.now()) : undefined;
@@ -1126,7 +1147,8 @@ function withOverLimit(sections, fit) {
  * What `check` reports: the task flags, then the skill flags of the Claude Code skills folder. With `--tree`,
  * the task flags of the lead's team and each team under it, against the lead's week; the skills are the lead's
  * team's only, as teams on one machine share that folder, less the skills another team of its tree reading that folder
- * owns, which that team's check lints (T1473), and so are the flags on hired sessions (src/hiring/due.ts)
+ * owns, which that team's check lints (T1473), and so are the flags on hired sessions (src/hiring/due.ts), the duty
+ * flags (STACK-CHECK-DUE, src/security/stack-check-flag.ts)
  * and the batch of the owner's decisions its lead asks next (src/decisions/batch.ts), over its register and every
  * register under it, in a root team only (leadDecisionsOf).
  * The `stopgap T<id>` tags in those skills and in the team's `register.check.stopgapFiles` add a STOPGAP-DONE flag
@@ -1190,6 +1212,9 @@ export async function checkReport(args, runtime) {
     const input = { hires: activeHires(records), config: own.config, burstsOver: over, now };
     const scaleOut = scaleOutFlags({ ...input, tasks, tree: new TaskTree(own.snapshot.state.tasks, now, zone, week, own.elsewhere, own.ranking), spare, hirePct });
     const hires = [...scaleOut, ...hireFlags(input)];
+    const { runs } = await new StackCheckLog(runtime.files, own.paths.stackChecks).read();
+    const stackCheck = stackCheckFlag({ holder: stackCheckHolder(own.config.roles, own.team), everyDays: own.config.stackCheck.everyDays, last: lastRun(runs), now });
+    const duties = stackCheck === undefined ? [] : [stackCheck];
     const scope = week === null ? 'no week plan tagged yet, so the week checks are skipped' : `week ${week}`;
     const loaded = await loadTree(runtime);
     const decisions = await leadDecisionsOf(runtime, own, loaded, now.getTime(), zone);
@@ -1227,7 +1252,7 @@ export async function checkReport(args, runtime) {
     const autoMode = [...(await autoModeStaleWarnings(runtime, own.paths, own.config)), ...(await autoModeInstallWarnings(runtime, own.paths, own.config, project))];
     const roles = oversightRoleWarnings(loaded.tree, own.team, own.config.hiring.policy);
     const lead = own.config.roles.lead;
-    return { sections, scope, skills, skillsDir: own.paths.skills, hires, unowned: [...unowned, ...idle, ...hooks, ...leftover, ...stamps, ...off, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...stalled, ...roles], lead, decisions };
+    return { sections, scope, skills, skillsDir: own.paths.skills, hires, duties, unowned: [...unowned, ...idle, ...hooks, ...leftover, ...stamps, ...off, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...stalled, ...roles], lead, decisions };
 }
 /**
  * The batch of the owner's decisions a root team's lead asks next, over its register and every register under it; none

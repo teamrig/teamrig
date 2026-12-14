@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import type { DutyFlag } from '../core/duty.ts';
 import type { HireFlag } from '../hiring/due.ts';
 import { FLAG_KINDS, formatFlag, type Flag, type FlagKind } from '../register/check.ts';
 import type { Task } from '../register/fold.ts';
@@ -47,7 +48,7 @@ function skillFlag(skill: string): SkillFlag {
 }
 
 function report(overrides: Partial<CheckReport>): CheckReport {
-  return { sections: [], scope: 'week 2030-01-07', skills: [], skillsDir: 'skills-dir', hires: [], unowned: [], lead: 'lead', decisions: undefined, ...overrides };
+  return { sections: [], scope: 'week 2030-01-07', skills: [], skillsDir: 'skills-dir', hires: [], duties: [], unowned: [], lead: 'lead', decisions: undefined, ...overrides };
 }
 
 /** `count` tasks numbered from T1, each with `title` (a long one by default), cycling through three owners. */
@@ -186,6 +187,19 @@ describe('checkLines', () => {
     ]);
   });
 
+  it('prints the duty flags after the hire flags, in both forms, and counts them toward the hint', () => {
+    const duties: readonly DutyFlag[] = [{ kind: 'STACK-CHECK-DUE', session: 'guard', detail: 'no run recorded yet', action: 'run it' }];
+    const flagged = report({ sections: [{ team: undefined, tree: TREE, flags: [] }], duties });
+    const line = 'DUTY STACK-CHECK-DUE (no run recorded yet) guard: run it';
+    assert.deepEqual(checkLines(flagged, true), ['CHECK 0 flag(s), week 2030-01-07', 'DUTIES 1 flag(s)', line, 'SKILLS 0 flag(s) in skills-dir']);
+    assert.deepEqual(checkLines(flagged, false), [
+      'CHECK 0 flag(s), week 2030-01-07 (short form; --all for every flag in full)',
+      'DUTIES 1 flag(s)',
+      `  ${line}`,
+      'SKILLS 0 flag(s) in skills-dir',
+    ]);
+  });
+
   it('prints the unowned warnings after the hire flags under the lead they go to, in both forms, and counts them toward the hint (T951)', () => {
     const unowned: readonly UnownedWarning[] = [
       { key: 'context maxClaudeMdChars', source: 'the context check [contextFiles.maxClaudeMdChars]', text: 'WARN context-size CLAUDE.md files: over its budget' },
@@ -311,6 +325,9 @@ describe('ownCheck', () => {
       { kind: 'RETIRE-DUE', session: 'bravo', detail: 'the burst it was hired for is over', action: 'retire it' },
     ];
     assert.deepEqual(ownCheck(report({ hires }), 'alpha', []).hires.map((each) => each.session), ['alpha']);
+    const duties: readonly DutyFlag[] = [{ kind: 'STACK-CHECK-DUE', session: 'bravo', detail: 'no run recorded yet', action: 'run it' }];
+    assert.deepEqual(ownCheck(report({ duties }), 'alpha', []).duties, [], "a duty is on the session it falls to, not on every session's report");
+    assert.deepEqual(ownCheck(report({ duties }), 'bravo', []).duties, duties);
     const unowned: readonly UnownedWarning[] = [{ key: 'context maxSessionListsChars', source: 'the context check', text: 'WARN context-lists lists over their budget' }];
     assert.deepEqual(ownCheck(report({ unowned }), 'alpha', []).unowned, [], 'the warnings no session owns go to the lead, not to every session');
     assert.equal(narrowed.scope, "alpha's tasks and skills, week 2030-01-07");

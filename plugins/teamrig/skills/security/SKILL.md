@@ -1,6 +1,6 @@
 ---
 name: security
-description: Use before installing or upgrading a package, editing overrides or a lockfile, adding a third-party web origin, writing a container or pod spec, handling a secret or a security hole.
+description: Use before a package install or upgrade, an overrides or lockfile edit, a new third-party web origin, a container spec, a secret, a security hole or the monthly stack check.
 ---
 
 # Security steps
@@ -56,6 +56,24 @@ a secret written where it should not be) is reported only in private until its f
   [delivery.branches.enforce] is on (the default), that name must fit the team's branch pattern too, such as
   `fix/t12-input-checks` for the default `{type}/{id}-{slug}`.
 - Once the fixed version is out, the advisory tells the details.
+
+## Monthly stack check
+
+When `teamrig check` flags STACK-CHECK-DUE on you (every `stackCheck.everyDays` days, 30 by default), read the
+team's whole stack for known holes. Read only: a fix is a task of its own, landed as any change.
+
+1. Runtimes: each runtime the team's code and tools run on (its version files, the CI setup, each container's base
+   image), and whether a security release is out past the version in use.
+2. Dependencies: each repository's package-manager audit (`npm audit`, `pnpm audit` or the like), without its fix
+   flag; an upgrade follows [Installing or upgrading a package](#installing-or-upgrading-a-package).
+3. CI: each action or image the pipelines pull, pinned to an exact version or digest and free of a published
+   advisory; a moving tag is a finding.
+4. Tools: the command-line tools the team runs (git, the git host's CLI, each AI CLI) against their own security
+   releases.
+5. Alerts: each repository's open security alerts on its git host (dependency, code and secret scanning).
+6. Each finding becomes a task (`teamrig add`), a hole always with `--local` (see [A security hole](#a-security-hole)).
+   Then record the run: `teamrig stack-check --done --findings T<id>,...` (or `none`), with `--note` for what it
+   read. That clears the flag until the next is due.
 
 ## Containers and pods
 

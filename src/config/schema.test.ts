@@ -205,6 +205,7 @@ const LIMIT_PATHS: { readonly [Name in keyof typeof CONFIG_LIMITS]: string } = {
   wakePileUpHours: 'wake.pileUpHours',
   maxFailureChars: 'tests.maxFailureChars',
   stepBackupDays: 'steps.backupDays',
+  stackCheckEveryDays: 'stackCheck.everyDays',
   idleStopSeconds: 'tests.idleStopSeconds',
   githubRepos: 'github.repos',
   detachedAway: 'team.detached.away',
