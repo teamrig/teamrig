@@ -33,6 +33,12 @@ describe('canMove', () => {
     assert.equal(on(), false);
   });
 
+  it("is false on an approved task that also waits on the owner's step, so the idle pass offers it to no one (T7126)", () => {
+    const answer = { verdict: 'approved', by: 'lead', at, note: null } as const;
+    assert.equal(canMove({ status: 'waiting', after: [], waits: [APPROVAL, DECISION], answer }, CONTEXT), false);
+    assert.equal(canMove({ status: 'waiting', after: [], waits: [APPROVAL], answer }, CONTEXT), true, 'the approval alone lets it go on');
+  });
+
   it('is true on a decided task once its waits left cleared, none counting', () => {
     const decided = { by: 'lead', at, note: null };
     assert.equal(canMove({ status: 'waiting', after: [], waits: [], decided }, CONTEXT), true);

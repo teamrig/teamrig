@@ -313,8 +313,10 @@ function created(id: string, fields: TaskFields, at: string, by: string): Task {
  * when the note names the approved head (T3044, T3094): say a merge a classifier
  * refused, logged with the head. A restated wait with no head in its note reads as "new head ready, please
  * re-approve", the way to ask anew, so it clears the answer and the lead is asked; a note naming another head is a new
- * ask too, as `ship.ts merge` takes only the head the answer's note names. Any other status, a new decision or
- * approval wait, or a declined answer clears it.
+ * ask too, as `ship.ts merge` takes only the head the answer's note names. A decision or approval of someone other
+ * than the approver, say the owner's hand step before the merge (T7126), holds the task the same way and keeps it: the
+ * approver is asked nothing new and the head is unchanged. Any other status, a new decision or approval of the
+ * approver, or a declined answer clears it.
  */
 function keptAnswer(task: Task, status: TaskStatus, waits: readonly WaitReason[], note: string | null): ApprovalAnswer | null {
   const { answer } = task;
@@ -325,7 +327,12 @@ function keptAnswer(task: Task, status: TaskStatus, waits: readonly WaitReason[]
   const holds = [task.waits, waits].every((each) => each.some((reason) => sameWait(reason, approved)));
   const added = waits.filter((reason) => !task.waits.some((held) => sameWait(held, reason)));
   const sameHead = added.length === 0 ? namesApprovedHead(note, answer.note) : !namesUnapprovedCommit(note, answer.note);
-  return holds && sameHead && added.every((reason) => reason.kind === 'task' || reason.kind === 'time') ? answer : null;
+  return holds && sameHead && added.every((reason) => holdsBeside(reason, answer.by)) ? answer : null;
+}
+
+/** True when `reason` holds an approved task without asking its approver (`by`) anything new: a task, a time, or another person's step. */
+function holdsBeside(reason: WaitReason, by: string): boolean {
+  return reason.kind === 'task' || reason.kind === 'time' || reason.who !== by;
 }
 
 /** The statuses that end the step an approval was for: the change merged and waits on its proof, landed, or was given up. */
