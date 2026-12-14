@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.568.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.567.0...teamrig-v0.568.0) (2026-12-14)
+
+
+### Features
+
+* **merge:** refuse a merge whose rebased lock names a package the linked install lacks (T7046) ([fe9590c](https://github.com/teamrig/teamrig/commit/fe9590c3d5b17abed2c9acb9905d01d619a2782f))
+* **queue:** refuse a build, test, lint or push step whose install lacks a locked package (T7046) ([8cb4653](https://github.com/teamrig/teamrig/commit/8cb4653a3f62be7f955199cb67e998ff3d46475d))
+* **worktree:** check a folder's package-lock.json against the install its node_modules links to (T7046) ([4f47bae](https://github.com/teamrig/teamrig/commit/4f47bae9751571060dab3b01d32a0e2b26b1024b))
+
+
+### Bug Fixes
+
+* **ci:** the fresh-install check can wait for the processes its run leaves under the scratch home (T7129) ([f6800a3](https://github.com/teamrig/teamrig/commit/f6800a36f59dacffa4d227e5cb54123990ed0c85))
+* **ci:** the fresh-install check waits for the hidden kit copy before it removes the scratch home (T7129) ([9e22980](https://github.com/teamrig/teamrig/commit/9e22980b79696d45ef59d697c0ee68308cc5137c))
+* **cli:** a hook binds a tab bound in one team in no other team (T3127) ([ac20986](https://github.com/teamrig/teamrig/commit/ac20986b9dd59fa60e3545cc15f8f5cb059d60d1))
+* **cli:** a tab bound in one team binds in no other team from a tool call (T3127) ([665de2d](https://github.com/teamrig/teamrig/commit/665de2d79716281e0ab8e8d4d97c9683188cab3a))
+* **cli:** a tab bound to a session in one team writes in no other team of the kit home (T3127) ([ca7f54c](https://github.com/teamrig/teamrig/commit/ca7f54c924b4a88df6f2278fe2d75f3d8097414f))
+* **config:** config set reads an anyOf of choices, so the lead sets refresh.autoRestart (T7077) ([4250707](https://github.com/teamrig/teamrig/commit/42507078a8ffc71bafff31b8201d8339b762e172)), closes [#3426](https://github.com/teamrig/teamrig/issues/3426)
+* **db-write-guard:** a team's SQL program gets every dialect's reading ([#2536](https://github.com/teamrig/teamrig/issues/2536)) ([6194abf](https://github.com/teamrig/teamrig/commit/6194abff4b7eac186e373f72600f8618ff81fcd7))
+* **db-write-guard:** a team's SQL program skips no comment ([#2536](https://github.com/teamrig/teamrig/issues/2536)) ([7e5e128](https://github.com/teamrig/teamrig/commit/7e5e128c4e6e0db8684b93dc41ad51c07e5d8581))
+* **db-write-guard:** a write word in a SQL comment or a psql echo line is no write ([#2536](https://github.com/teamrig/teamrig/issues/2536)) ([10c6bdb](https://github.com/teamrig/teamrig/commit/10c6bdbbba579fc4162a5573d988c26d52159a82))
+* **db-write-guard:** count psql print text and an echoing run's comments ([#2536](https://github.com/teamrig/teamrig/issues/2536)) ([638bb42](https://github.com/teamrig/teamrig/commit/638bb426e11d76e74529aebc51f591e80cb14bcf))
+* **db-write-guard:** match whole a file the line may change before a client reads it ([#2536](https://github.com/teamrig/teamrig/issues/2536)) ([ef2422f](https://github.com/teamrig/teamrig/commit/ef2422fc09ea5e02c73b827311c2863594550b67))
+* **db-write-guard:** match whole a psql or mysql text with a non-ASCII character right before a backslash, or a mysql backtick ([#2536](https://github.com/teamrig/teamrig/issues/2536)) ([d0bcee7](https://github.com/teamrig/teamrig/commit/d0bcee75417e3c0dab97b89dce7fb9dc311747f9))
+* **db-write-guard:** read a SQL text as its client reads it before skipping a comment ([#2536](https://github.com/teamrig/teamrig/issues/2536)) ([96db5c4](https://github.com/teamrig/teamrig/commit/96db5c4921d60236d79c4e622c4e7dbf475ed64c))
+* **db-write-guard:** skip a SQL comment only where the guard sees all a client run reads ([#2536](https://github.com/teamrig/teamrig/issues/2536)) ([8b36702](https://github.com/teamrig/teamrig/commit/8b36702707609a621408c25c88447a96ee0e3d8d))
+* **register:** an approved task keeps its approval beside another person's wait, so the idle pass stops offering it (T7126) ([c23ba8a](https://github.com/teamrig/teamrig/commit/c23ba8a24dd5b3b894d69b29cfd566e1783565b3))
+
 ## [0.567.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.566.0...teamrig-v0.567.0) (2026-12-14)
 
 
