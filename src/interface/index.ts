@@ -35,6 +35,16 @@ export {
 export { inboxBody, type InboxBody, type InboxInput, type ServedLine } from './inbox.ts';
 export { meetingsBody, type MeetingInput, type MeetingsBody, type MeetingsInput, type ServedMeeting, type ServedMeetingStatus } from './meetings.ts';
 export {
+  ownerBatchBody,
+  type OwnerBatchBody,
+  type OwnerBatchInput,
+  type ServedLater,
+  type ServedOwnerBatchCard,
+  type ServedOwnerWait,
+  type ServedRunFile,
+  type ServedTrigger,
+} from './owner-batch.ts';
+export {
   planBody,
   type FinishedTask,
   type PlanBody,

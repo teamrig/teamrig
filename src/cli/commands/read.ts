@@ -39,6 +39,7 @@ import { configSource, teamlessConfigSource } from './read-config.ts';
 import { goalsSource } from './read-goals.ts';
 import { historySource } from './read-history.ts';
 import { decisionsSource } from './read-decisions.ts';
+import { ownerBatchSource } from './read-owner-batch.ts';
 import { repliesSource } from './read-replies.ts';
 import { statsSource } from './read-stats.ts';
 import { stepsSource } from './read-steps.ts';
@@ -102,6 +103,7 @@ const SOURCES: Record<DocumentName, (scope: ReadScope) => DocumentSource> = {
   steps: stepsSource,
   replies: repliesSource(DOCUMENT_CONNECTORS),
   decisions: decisionsSource(DOCUMENT_CONNECTORS),
+  'owner-batch': ownerBatchSource,
 };
 
 /** The documents a run with no team is still answered: what a setup screen reads before there is a team to read. */

@@ -1033,7 +1033,12 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       as teamrig replies lists them, first due first: each thread's ref and page, title, author, owner,
       assignee and due time; --owner keeps the ones one session answers), decisions (the owner's
       decisions and the leaders' calls since the last meeting or the last week, the earlier: each
-      one's task, who, when, what it changed from and to, why, and the task's status now), inbox (--session's own
+      one's task, who, when, what it changed from and to, why, and the task's status now), owner-batch
+      (the owner's batch that holds the team's waits on the owner, as teamrig decisions reads it:
+      those not yet asked and those asked and past due, in the order the lead asks them, then those
+      held for the Improvements day, left to a dedicated session's meeting or put off, each with its
+      card, a run file by its name and pinned sha256 only; --owner keeps one session's; validUntil
+      says when the batch next turns with no file moved), inbox (--session's own
       lines, marking none read: the unread ones and the read ones of the last --since hours, 24
       unless given), sessions (every
       session of your tree of teams: its place, hire, state and unread count; a hire's and a
