@@ -1216,7 +1216,7 @@ describe('parseConfig', () => {
     const { config, issues } = parseConfig({
       ...ROSTER,
       roles: { lead: 'alpha', deliveryOwner: 'bravo', securityReviewer: 'bravo' },
-      register: { priorities: [{ id: 1, name: 'now' }], goalPattern: '^G\\d+$', requireNoteOn: ['waiting'], check: { prioritySkipAfterHours: 12, blockerOpenAfterHours: 2, maxSelfMadePerDay: 0, goalProgressDays: 2, overSizeMultiple: 1.5 } },
+      register: { priorities: [{ id: 1, name: 'now' }], goalPattern: '^G\\d+$', requireNoteOn: ['waiting'], check: { prioritySkipAfterHours: 12, caseDraftAfterHours: 6, blockerOpenAfterHours: 2, maxSelfMadePerDay: 0, goalProgressDays: 2, overSizeMultiple: 1.5 } },
       delivery: { schedule: { queueCutoffUtc: '22:30' } },
       budget: { enabled: true, targetPct: 95 },
       paths: { inbox: '/srv/team/inbox' },
@@ -1230,6 +1230,7 @@ describe('parseConfig', () => {
       staleAfterHours: 72,
       notPickedUpAfterHours: 24,
       prioritySkipAfterHours: 12,
+      caseDraftAfterHours: 6,
       blockerOpenAfterHours: 2,
       maxSelfMadePerDay: 0,
       goalProgressDays: 2,

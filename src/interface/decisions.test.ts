@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import type { Cut as BudgetCut } from '../budget/cut.ts';
+import type { Lift } from '../budget/lift.ts';
 import { printable } from '../core/printable.ts';
 import { SecretScanner } from '../core/secrets.ts';
 import type { CallRow } from '../register/calls.ts';
@@ -25,7 +27,7 @@ function call(task: string, changes: Partial<CallRow> = {}): CallRow {
 }
 
 function body(rows: readonly CallRow[], tasks: ReadonlyMap<string, Task>, meetingEnded: number | null = null): DecisionsBody {
-  return decisionsBody({ since: SINCE, until: UNTIL, meetingEnded, rows, tasks, connectors: [{ id: 'github', name: 'GitHub' }], shapes: new SecretScanner() });
+  return decisionsBody({ since: SINCE, until: UNTIL, meetingEnded, rows, tasks, budgetCuts: [], lifts: [], connectors: [{ id: 'github', name: 'GitHub' }], shapes: new SecretScanner() });
 }
 
 describe('decisionsBody (T5682)', () => {
@@ -49,6 +51,7 @@ describe('decisionsBody (T5682)', () => {
           outcome: 'open',
         },
       ],
+      holds: [],
       cuts: [],
     });
   });
@@ -81,5 +84,39 @@ describe('decisionsBody (T5682)', () => {
 
   it('serves no meeting time when no meeting has ended', () => {
     assert.equal(body([], new Map()).meetingEnded, null);
+  });
+});
+
+describe('decisionsBody holds (T5682)', () => {
+  const at = (iso: string): number => Date.parse(iso);
+  const cut = (fields: Partial<BudgetCut>): BudgetCut => ({ session: 'alpha', endsAt: at('2030-01-08T00:00:00.000Z'), stop: false, reason: 'over its part', by: 'lead', at: at('2030-01-07T10:00:00.000Z'), ...fields });
+  const lift = (fields: Partial<Lift>): Lift => ({ session: 'bravo', group: false, partPct: 30, stopPct: 99.3, endsAt: at('2030-01-08T00:00:00.000Z'), reserve: false, quietHoursExempt: true, reason: 'the release', by: 'lead', at: at('2030-01-06T10:00:00.000Z'), ...fields });
+  const held = (budgetCuts: readonly BudgetCut[], lifts: readonly Lift[]): DecisionsBody =>
+    decisionsBody({ since: SINCE, until: UNTIL, meetingEnded: null, rows: [], tasks: new Map(), budgetCuts, lifts, connectors: [], shapes: new SecretScanner() });
+
+  it('serves each cut, stop and lift given in the window, oldest first, and none given before or after it', () => {
+    const answer = held(
+      [cut({}), cut({ session: 'charlie', stop: true, at: at('2030-01-05T10:00:00.000Z') }), cut({ at: SINCE - 1 }), cut({ at: UNTIL + 1 })],
+      [lift({}), lift({ session: 'root/delta', group: true, reason: '', at: UNTIL + 1 })],
+    );
+    assert.deepEqual(answer.holds, [
+      { session: 'charlie', group: false, kind: 'stop', at: '2030-01-05T10:00:00.000Z', by: 'lead', endsAt: '2030-01-08T00:00:00.000Z', partPct: null, stopPct: null, why: 'over its part' },
+      { session: 'bravo', group: false, kind: 'lift', at: '2030-01-06T10:00:00.000Z', by: 'lead', endsAt: '2030-01-08T00:00:00.000Z', partPct: 30, stopPct: 99.3, why: 'the release' },
+      { session: 'alpha', group: false, kind: 'cut', at: '2030-01-07T10:00:00.000Z', by: 'lead', endsAt: '2030-01-08T00:00:00.000Z', partPct: null, stopPct: null, why: 'over its part' },
+    ]);
+  });
+
+  it("serves a group lift as the sub-lead's, and an empty reason as none given", () => {
+    const [hold] = held([], [lift({ session: 'echo', group: true, reason: '' })]).holds;
+    assert.deepEqual([hold?.session, hold?.group, hold?.why], ['echo', true, null]);
+  });
+
+  it('cuts a secret-shaped reason, naming the hold by its kind, session and time', () => {
+    const answer = held([cut({ stop: true, reason: SECRET })], []);
+    const shape = answer.cuts[0]?.shape ?? '';
+    assert.deepEqual(
+      [answer.holds[0]?.why, answer.cuts.map((made) => [made.id, made.field])],
+      [cutText(shape), [['stop:alpha:2030-01-07T10:00:00.000Z', 'why']]],
+    );
   });
 });

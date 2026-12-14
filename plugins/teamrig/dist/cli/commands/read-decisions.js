@@ -1,3 +1,5 @@
+import { CutLog } from "../../budget/cut.js";
+import { LiftLog } from "../../budget/lift.js";
 import { LeadTree } from "../../config/lead-tree.js";
 import { splitAddress } from "../../core/address.js";
 import { SecretScanner } from "../../core/secrets.js";
@@ -5,7 +7,7 @@ import { decisionsBody } from "../../interface/index.js";
 import { MeetingStore, phaseOf, stoppedAt } from "../../meeting/state.js";
 import { callRows } from "../../register/calls.js";
 import { layoutPaths } from "../../register/layout.js";
-import { eventsSinceOf, stampsOf } from "./read-source.js";
+import { eventsSinceOf, servedPathOf, stampsOf } from "./read-source.js";
 /** How far back the calls reach when the last meeting ended later than this, so a reader can show the last week. */
 export const DECISIONS_WINDOW_MS = 7 * 24 * 3_600_000;
 /**
@@ -24,7 +26,8 @@ export function meetingEndOf(meeting, now) {
  * `decisions` (T5682): the owner's decisions and the leaders' calls on the team's register, from the last meeting's end
  * or a week back, the earlier, to now, each with what it changed and why, as `teamrig overview` lists them. It reads
  * the config (the owner's marker, the lead tree, the secret shapes), the meeting file, the snapshot and the events
- * after it, and the archive when the window reaches past the working set. Only this team's register: a parent team's
+ * after it, the archive when the window reaches past the working set, and the budget's cut and lift logs, whose
+ * cuts, stops and lifts are the leaders' budget calls. Only this team's register: a parent team's
  * lead counts as a leader here (`<team>/<id>`), and a team below is read by its own run.
  */
 export function decisionsSource(connectors) {
@@ -37,7 +40,7 @@ export function decisionsSource(connectors) {
                     document: 'decisions',
                     args: [['team', kit.paths.team]],
                     stamps: [
-                        ...(await stampsOf(runtime, [kit.load.path, kit.paths.meeting, layout.snapshot, layout.tail])),
+                        ...(await stampsOf(runtime, [kit.load.path, kit.paths.meeting, layout.snapshot, layout.tail, kit.paths.cuts, kit.paths.lifts])),
                         // A segment is written once and counts by name, as in `tasks`.
                         (await runtime.files.list(layout.archive)).join(','),
                     ],
@@ -70,6 +73,23 @@ export async function readDecisions(scope, connectors, sinceOf) {
         ownerSource: config.register.ownerSource,
         isLeader: (by) => tree.isLeader(by) || splitAddress(by)?.team !== undefined,
     });
-    const body = decisionsBody({ since, until: now, meetingEnded, rows, tasks: read.tasks, connectors, shapes: new SecretScanner(config.register.secretPatterns) });
-    return { body, problems: read.problems };
+    const cuts = await new CutLog(runtime.files, kit.paths.cuts).read();
+    const lifts = await new LiftLog(runtime.files, kit.paths.lifts).read();
+    const body = decisionsBody({
+        since,
+        until: now,
+        meetingEnded,
+        rows,
+        tasks: read.tasks,
+        budgetCuts: cuts.cuts,
+        lifts: lifts.lifts,
+        connectors,
+        shapes: new SecretScanner(config.register.secretPatterns),
+    });
+    const logs = [
+        [kit.paths.cuts, cuts.skipped],
+        [kit.paths.lifts, lifts.skipped],
+    ];
+    const skipped = logs.filter(([, count]) => count > 0).map(([path, count]) => `${servedPathOf(kit.paths, path)}: ${count} damaged or newer line(s) left out`);
+    return { body, problems: [...read.problems, ...skipped] };
 }

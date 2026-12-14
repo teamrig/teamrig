@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { CutLog } from '../../budget/cut.ts';
+import { LiftLog } from '../../budget/lift.ts';
 import type { JsonRecord } from '../../core/guards.ts';
 import { INTERFACE_VERSION } from '../../interface/index.ts';
 import { formatMeeting, MEETING_LAPSE_MS, type Meeting } from '../../meeting/state.ts';
@@ -13,6 +15,8 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const READ_DECISIONS = ['read', 'decisions', '--json'] as const;
 const MEETING = join(TEAM_HOME, 'state', 'meeting.json');
+const CUTS = join(TEAM_HOME, 'state', 'usage', 'cuts.jsonl');
+const LIFTS = join(TEAM_HOME, 'state', 'usage', 'lifts.jsonl');
 /** The harness clock's now. */
 const NOW = Date.parse('2030-01-08T10:00:00.000Z');
 const FIELDS: TaskFields = { title: 'Ship it', description: null, owner: 'alpha', source: 'owner', ref: null, priority: 2, due: null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null };
@@ -77,6 +81,25 @@ describe('teamrig read decisions (T5682)', () => {
   it('serves no call and no problem on a register with no events', async () => {
     const answer = served(await new CliHarness().run(READ_DECISIONS));
     assert.deepEqual([answer['calls'], problemsOf(answer)], [[], []]);
+  });
+
+  it("serves the leaders' budget cuts and lifts from their logs, counts a damaged line, and moves the revision with them", async () => {
+    const kit = new CliHarness();
+    await holdEvents(kit, create('T1', NOW - DAY));
+    const held = String(served(await kit.run(READ_DECISIONS))['revision']);
+    await new CutLog(kit.files, CUTS).append({ session: 'alpha', endsAt: NOW + HOUR, stop: true, reason: 'owner order', by: 'lead', at: NOW - HOUR });
+    await new LiftLog(kit.files, LIFTS).append({ session: 'bravo', group: false, partPct: 30, stopPct: 99, endsAt: NOW + HOUR, reserve: false, quietHoursExempt: true, reason: 'the release', by: 'lead', at: NOW - 2 * HOUR });
+    await kit.files.append(CUTS, 'not json\n');
+    const answer = served(await kit.run(READ_DECISIONS));
+    assert.notEqual(String(answer['revision']), held);
+    assert.deepEqual(
+      rowsOf(answer, 'holds').map((hold) => [hold['session'], hold['kind'], hold['by'], hold['why']]),
+      [
+        ['bravo', 'lift', 'lead', 'the release'],
+        ['alpha', 'stop', 'lead', 'owner order'],
+      ],
+    );
+    assert.deepEqual(problemsOf(answer), ['app/state/usage/cuts.jsonl: 1 damaged or newer line(s) left out']);
   });
 
   it('answers unchanged to a reader holding the revision, and moves it with the meeting file', async () => {

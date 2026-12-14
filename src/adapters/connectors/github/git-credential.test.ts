@@ -144,6 +144,19 @@ describe('githubHelperScope', () => {
     assert.doesNotMatch(scope.skip, /acme-key/u);
   });
 
+  it('skips, asking GitHub nothing, when the store refuses to read the key, and never falls back to the owner key', async () => {
+    const http = new FakeHttp();
+    const owner = await githubHelperScope('https://github.com/acme/app.git', keys(new FakeCredentials().failsOn('teamrig-gh-acme', 'the keyring is locked')), http);
+    assert.ok('skip' in owner);
+    assert.match(owner.skip, /could not read teamrig-gh-acme .*the keyring is locked/u);
+    const store = new FakeCredentials().saves('teamrig-gh-acme', 'acme-key').failsOn('teamrig-gh-acme.app', 'the keyring is locked');
+    const own = await githubHelperScope('https://github.com/acme/app.git', keys(store), http);
+    assert.ok('skip' in own);
+    assert.match(own.skip, /could not read teamrig-gh-acme\.app/u);
+    assert.doesNotMatch(own.skip, /acme-key/u);
+    assert.deepEqual(http.requests, []);
+  });
+
   it("serves an origin whose repository alone has a saved key", async () => {
     const store = new FakeCredentials().saves('teamrig-gh-other.app', 'app-key');
     assert.deepEqual(await githubHelperScope('https://github.com/other/app.git', keys(store), pushes('other/app')), { urlPrefix: 'https://github.com', owner: 'other' });
@@ -191,7 +204,7 @@ describe('the helper is wired only for a key that can push', () => {
     for (const [what, http] of answers) {
       const scope = await githubHelperScope(ORIGIN, keys(store), http);
       assert.ok('skip' in scope, what);
-      assert.match(scope.skip, /could not tell whether the key saved as teamrig-gh-acme can push to acme\/app/u, what);
+      assert.match(scope.skip, /could not tell whether the key saved as teamrig-gh-acme can push to acme\/app .*; the next worktree add asks again$/u, what);
       assert.doesNotMatch(scope.skip, /acme-key/u, what);
     }
   });

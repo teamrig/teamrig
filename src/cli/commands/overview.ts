@@ -1,7 +1,8 @@
+import { formatEndTime, formatPct } from '../../budget/format.ts';
 import { DOCUMENT_CONNECTORS } from '../../composition/document-connectors.ts';
 import { parseTypedInstant, typedTimeHint } from '../../core/time.ts';
 import type { TimeZone } from '../../core/zone.ts';
-import type { ServedCall } from '../../interface/index.ts';
+import type { DecisionsBody, ServedCall, ServedHold } from '../../interface/index.ts';
 import { listed } from '../../meeting/agenda.ts';
 import { noPositionals, UsageError, type ParsedArgs } from '../args.ts';
 import { openTeamKit, requireConfig, teamZone } from '../kit.ts';
@@ -57,7 +58,7 @@ export async function overview(args: ParsedArgs, runtime: CliRuntime): Promise<E
     return EXIT.ok;
   }
   const meetingEnded = read.body.meetingEnded === null ? null : Date.parse(read.body.meetingEnded);
-  for (const line of overviewLines(read.body.calls, `${zone.weekdayMinute(new Date(read.body.since))} (${window.label(meetingEnded)})`, zone)) {
+  for (const line of overviewLines(read.body, `${zone.weekdayMinute(new Date(read.body.since))} (${window.label(meetingEnded)})`, zone)) {
     runtime.out.stdout(line);
   }
   for (const problem of read.problems) {
@@ -66,22 +67,24 @@ export async function overview(args: ParsedArgs, runtime: CliRuntime): Promise<E
   return EXIT.ok;
 }
 
-/** The text the owner reads: the owner's decisions, then the leaders' calls with those on what the owner set first. */
-export function overviewLines(calls: readonly ServedCall[], since: string, zone: TimeZone): string[] {
+/**
+ * The text the owner reads: the owner's decisions, then the leaders' calls with those on what the owner set first and
+ * their budget cuts, stops and lifts last.
+ */
+export function overviewLines(body: Pick<DecisionsBody, 'calls' | 'holds'>, since: string, zone: TimeZone): string[] {
+  const { calls, holds } = body;
   const approvals = calls.filter((call) => call.category === 'approval');
   const owner = calls.filter((call) => call.category !== 'approval' && call.kind === 'owner');
-  const leaders = calls.filter((call) => call.category !== 'approval' && call.kind === 'lead');
-  if (calls.length === 0) {
+  const leaders = leaderRows(calls, holds, zone);
+  if (calls.length === 0 && holds.length === 0) {
     return [`NO DECISIONS since ${since}: neither the owner nor a leader made a call`];
   }
-  const lines = [`DECISIONS since ${since}: ${owner.length} by the owner, ${leaders.length} by leaders, ${approvals.length} approvals`];
+  const lines = [`DECISIONS since ${since}: ${owner.length} by the owner, ${leaders.rows.length} by leaders, ${approvals.length} approvals`];
   if (owner.length > 0) {
     lines.push(`OWNER'S DECISIONS ${owner.length}:`, ...owner.map((call) => `  ${callText(call, zone)}`));
   }
-  if (leaders.length > 0) {
-    const onOwners = leaders.filter((call) => call.ownerSet);
-    const rest = leaders.filter((call) => !call.ownerSet);
-    lines.push(`LEADERS' CALLS ${leaders.length}, ${onOwners.length} on what the owner set (!):`, ...onOwners.map((call) => `! ${callText(call, zone)}`), ...rest.map((call) => `  ${callText(call, zone)}`));
+  if (leaders.rows.length > 0) {
+    lines.push(`LEADERS' CALLS ${leaders.rows.length}, ${leaders.onOwners} on what the owner set (!):`, ...leaders.rows);
   }
   if (approvals.length > 0) {
     lines.push(`APPROVALS ${approvals.length}: ${[...new Set(approvals.map((call) => call.task))].join(', ')}`);
@@ -92,16 +95,36 @@ export function overviewLines(calls: readonly ServedCall[], since: string, zone:
 /**
  * The daily meeting agenda's LEADERS' CALLS block (T5682): each leader's call in the agenda's window, those on what the
  * owner set first, marked `!`, so the owner hears them in the meeting. The owner's own decisions and the approvals stay
- * out: the owner made the first, and an approval is a leader's job. No block when no leader made a call.
+ * out: the owner made the first, and an approval is a leader's job. The budget cuts, stops and lifts come last. No
+ * block when no leader made a call.
  */
-export function agendaCallLines(calls: readonly ServedCall[], zone: TimeZone, command: string): string[] {
-  const leaders = calls.filter((call) => call.category !== 'approval' && call.kind === 'lead');
-  if (leaders.length === 0) {
+export function agendaCallLines(body: Pick<DecisionsBody, 'calls' | 'holds'>, zone: TimeZone, command: string): string[] {
+  const leaders = leaderRows(body.calls, body.holds, zone);
+  if (leaders.rows.length === 0) {
     return [];
   }
+  return listed(`LEADERS' CALLS ${leaders.rows.length} since the meeting before, ${leaders.onOwners} on what the owner set (!)`, leaders.rows, `${command} overview`);
+}
+
+/** The leaders' calls as rows, those on what the owner set first and marked `!`, then the rest, then the holds. */
+function leaderRows(calls: readonly ServedCall[], holds: readonly ServedHold[], zone: TimeZone): { readonly rows: readonly string[]; readonly onOwners: number } {
+  const leaders = calls.filter((call) => call.category !== 'approval' && call.kind === 'lead');
   const onOwners = leaders.filter((call) => call.ownerSet);
-  const rows = [...onOwners.map((call) => `! ${callText(call, zone)}`), ...leaders.filter((call) => !call.ownerSet).map((call) => `  ${callText(call, zone)}`)];
-  return listed(`LEADERS' CALLS ${leaders.length} since the meeting before, ${onOwners.length} on what the owner set (!)`, rows, `${command} overview`);
+  const rest = leaders.filter((call) => !call.ownerSet);
+  const rows = [...onOwners.map((call) => `! ${callText(call, zone)}`), ...rest.map((call) => `  ${callText(call, zone)}`), ...holds.map((hold) => `  ${holdText(hold, zone)}`)];
+  return { rows, onOwners: onOwners.length };
+}
+
+/**
+ * One budget call as a line: `Tue 01-08 09:00 UTC alpha budget stop until 18:00 UTC by lead, why: "owner order"`. It
+ * names a session, as a hold is on one and no task; a lift says its part and the week's use it stops at.
+ */
+function holdText(hold: ServedHold, zone: TimeZone): string {
+  const who = hold.group ? `${hold.session}'s group` : hold.session;
+  const until = formatEndTime(Date.parse(hold.endsAt), zone);
+  const lift = hold.partPct === null || hold.stopPct === null ? '' : ` to ${formatPct(hold.partPct)} of its parent's daily budget, stopping at ${formatPct(hold.stopPct)} of the week,`;
+  const why = hold.why === null ? 'none given' : `"${hold.why}"`;
+  return `${zone.weekdayMinute(new Date(hold.at))} ${who} budget ${hold.kind}${lift} until ${until} by ${hold.by}, why: ${why}`;
 }
 
 function callText(call: ServedCall, zone: TimeZone): string {

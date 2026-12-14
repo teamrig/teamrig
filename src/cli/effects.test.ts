@@ -160,6 +160,7 @@ const EXPECTED = {
   'schedule set': 'write',
   burst: 'read',
   'burst start': 'write',
+  'case confirm': 'write',
   'burst end': 'write',
   statusline: 'internal',
   'statusline install': 'write',

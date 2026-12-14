@@ -1147,6 +1147,36 @@ DONE Wed 10-14 · 4 done · 1 dropped
   Other work (1) and dropped (1): teamrig report done --day 2026-10-14 --all
 ```
 
+### teamrig case confirm
+
+Confirms a draft case record, in one step, by adding why the case went as it did; only the owning session (the
+owner of the record's task) may. teamrig drafts a record in the team's `cases/` folder when a bug, an incident (a
+critical bug), a reopened task or a task the owner decided is set done, from its note, evidence and bug review, and
+`set` names it (`CASE C4 drafted (bug) from T<n>: api confirms it with teamrig case confirm C4 --why ".."`). No
+other finished task gets one. Only a confirmed record is meant to be recalled later.
+
+Flags:
+
+- `--session <id|name>`: the caller: the owning session, the owner of the record's first task; when the register
+  holds that task nowhere, the session that decided it, or the lead when the owner did.
+- `--why "<why>"`: required: 1 to 2000 characters, no secret; it fills the record's `## Why` section.
+
+Example:
+
+```sh
+teamrig case confirm C4 --why "An early return skipped the lock release" --session api
+```
+
+Output:
+
+```text
+CONFIRMED C4 (bug) Fix the blank-row skip
+```
+
+Refused, writing nothing: another session (`REFUSED C4 is confirmed by its owning session, api, not web`), a record
+confirmed already (`REFUSED C4 is confirmed already`), and an id with no readable record (`REFUSED there is no
+readable case record C9`).
+
 ### teamrig goal add
 
 Adds one of the team's goals; the lead only. A goal is a tag (`A1`, `A2.1`: a letter, then letters, digits, `.` or
@@ -2649,9 +2679,11 @@ what was decided without them: the tasks the owner asked for and the owner's ans
 leader made to the priority, dates, scope or budget of a task it does not own. Each row gives its time, the task and
 its title, what changed from and to, who made it, the note it was written with (`none given` when there was none)
 and the task's status now. A leader's call on what the owner set (a task the owner asked for, or a field the owner
-set last) is marked `!` and comes first; approvals fold into one count line. A parent team's lead counts as a
-leader here. It reads the register and the meeting file and writes nothing; it is not `teamrig decisions`, the
-batch of waits the lead asks the owner.
+set last) is marked `!` and comes first; approvals fold into one count line. The leaders' budget cuts, stops and
+lifts (`teamrig budget`) close the leaders' calls, each naming its session (`'s group` for a group lift), when it
+ends, who gave it and why, and a lift its part of the parent's daily budget and the week's use it stops at. A
+parent team's lead counts as a leader here. It reads the register, the budget's cut and lift logs and the meeting
+file and writes nothing; it is not `teamrig decisions`, the batch of waits the lead asks the owner.
 
 Flags:
 
@@ -3644,17 +3676,23 @@ UTC times. Whether a reply is late is not served, since it moves with the clock 
 clock. With no replies file yet, an unreadable one or one a newer teamrig wrote, no reply is served and `problems`
 says why; damaged rows are left out and counted there.
 
-`decisions` (since interface 1.20) holds `since`, `until`, `meetingEnded`, `calls` and `cuts`: the owner's decisions
-and the leaders' calls on the team's register written between `since` and `until`, UTC times; the window opens at
-the end of the owner's last finished meeting or a week back, the earlier. `meetingEnded` is when that meeting ended
-or lapsed, `null` when none has: keep the calls from it on to show "since the meeting", or the last 24 hours to show
-the last day. `calls` is oldest first, each `{ "task", "title", "at", "by", "kind", "category", "changes", "why",
+`decisions` (since interface 1.20) holds `since`, `until`, `meetingEnded`, `calls`, `holds` and `cuts`: the owner's
+decisions and the leaders' calls on the team's register written between `since` and `until`, UTC times; the window
+opens at the end of the owner's last finished meeting or a week back, the earlier. `meetingEnded` is when that
+meeting ended or lapsed, `null` when none has: keep the calls from it on to show "since the meeting", or the last 24
+hours to show the last day. `calls` is oldest first, each `{ "task", "title", "at", "by", "kind", "category", "changes", "why",
 "ownerSet", "outcome" }`: `title` the task's title now, marked as outside text for an imported task, `null` for one
 no longer in the working set; `by` the writer, the owner's source word, a leader's id, or a parent team's lead as
 `<team>/<id>`; `kind` `owner` or `lead`; `category` one of `order`, `decision`, `approval`, `priority`, `dates`,
 `scope`, `budget`; `changes` each changed field as `{ "field", "from", "to" }`, text or `null`, empty for an order or
 a decision; `why` the note it was written with, `null` when it gave none; `ownerSet` true for a leader's call on a
 task the owner asked for or a field the owner set last; `outcome` the task's status now, `null` as `title` is.
+`holds` (since 1.21) is the leaders' budget cuts, stops and lifts given in the window, read from the budget's cut and
+lift logs, oldest first, each `{ "session", "group", "kind", "at", "by", "endsAt", "partPct", "stopPct", "why" }`:
+`session` the session held or lifted (`<team>/<id>` for one below), the sub-lead for a group lift; `group` true for a
+lift of that sub-lead's whole group; `kind` `cut`, `stop` or `lift`; `endsAt` when it ends at the latest; `partPct`
+and `stopPct` a lift's part of its parent's daily budget and the week's use it ends at, `null` for a cut or a stop;
+`why` the reason given, `null` when none was.
 
 `inbox` adds `session` (`{ "id", "name" }`), `unread` (how many lines the session has not read; `null` when it never
 ran `teamrig inbox read`, and then every line counts as unread), `lines` and `cuts`. `lines` holds every unread line

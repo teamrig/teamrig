@@ -28,6 +28,8 @@ import { bugHint } from "../../register/bug-hint.js";
 import { similarTasks } from "../../register/similar-tasks.js";
 import { clipEnd } from "../../core/clip.js";
 import { withDescriptions } from "../card-texts.js";
+import { caseStoreOf, draftCaseOnDone } from "../case-draft.js";
+import { caseDraftFlags } from "../../register/case-drafts.js";
 import { reviewGap, reviewGapText } from "../../register/review.js";
 import { renderPlan } from "../../register/plan.js";
 import { readGoals } from "../../register/goals.js";
@@ -606,6 +608,9 @@ export async function set(args, runtime) {
     if (input.status === 'done') {
         await markBoundary(runtime, config, paths, by, id);
     }
+    if (verdict.ok && input.status === 'done' && verdict.value.before?.status !== 'done') {
+        await draftCaseOnDone(runtime, team, verdict.value.task, verdict.value.before);
+    }
     if (verdict.ok && (input.status === 'done' || input.status === 'dropped')) {
         await markLastTaskAsk(runtime, config, paths, verdict.value);
     }
@@ -1085,7 +1090,7 @@ function weekFor(args, snapshot, now, zone) {
  * (UNKNOWN-GOAL). `askLines` are the inbox lines of each owner with an unanswered ask ({@link askingLinesOf}), for
  * ANSWERED?.
  */
-function checkRegister({ snapshot, config, elsewhere, above, ranking }, goals, now, zone, week, leftPct, runFiles, goalTags, askLines, team) {
+function checkRegister({ snapshot, config, elsewhere, above, ranking }, goals, now, zone, week, leftPct, runFiles, goalTags, askLines, caseDrafts, team) {
     const tasks = [...snapshot.state.tasks.values()];
     const tree = new TaskTree(snapshot.state.tasks, now, zone, week, elsewhere, ranking);
     const dayStart = teamDayStartAt(config.wake.dayStartUtc, now.getTime());
@@ -1102,6 +1107,7 @@ function checkRegister({ snapshot, config, elsewhere, above, ranking }, goals, n
         ...noIssueFlags(tasks, config.github.issueAtAdd),
         ...unknownGoalFlags(tasks, goalTags),
         ...answeredFlags(tasks, (owner) => askLines.get(owner) ?? [], zone),
+        ...caseDraftFlags(caseDrafts, snapshot.state.tasks, now.getTime(), config.register.check.caseDraftAfterHours),
         ...(progress === undefined ? [] : [progress]),
     ];
     return { team, flags: flags.sort(byFlagKind), tree };
@@ -1197,8 +1203,19 @@ export async function checkReport(args, runtime) {
     const goals = await Promise.all(teams.map(async (rolled) => ownGoalsOf(runtime, rolled)));
     const goalTags = await Promise.all(teams.map((rolled) => new KitTreeGoals(runtime, rolled.paths, rolled.config).recorded()));
     const askLines = await Promise.all(teams.map(async (rolled) => askingLinesOf(runtime, rolled)));
+    // A cases folder that cannot be read warns and raises no CASE-UNCONFIRMED for its team, as a failed draft write
+    // warns and keeps the done: the records are a reader's aid, and one team's folder never stops the whole check.
+    const caseDrafts = await Promise.all(teams.map(async (rolled) => {
+        try {
+            return (await caseStoreOf(runtime, rolled).list({ status: 'draft' })).headers;
+        }
+        catch (error) {
+            runtime.out.stderr(`WARN ${rolled.paths.cases}: case records not read, so no CASE-UNCONFIRMED for this team: ${errorMessage(error)}`);
+            return [];
+        }
+    }));
     const checked = teams.map((rolled, index) => {
-        const section = checkRegister(rolled, goals[index] ?? new Map(), now, teamZone(rolled.config, runtime), week, leftPct, runFiles, goalTags[index] ?? new Set(), askLines[index] ?? new Map(), tree ? rolled.team : undefined);
+        const section = checkRegister(rolled, goals[index] ?? new Map(), now, teamZone(rolled.config, runtime), week, leftPct, runFiles, goalTags[index] ?? new Set(), askLines[index] ?? new Map(), caseDrafts[index] ?? [], tree ? rolled.team : undefined);
         const ownFlags = rolled.team === own.team
             ? [...stopgapFlags(tags, rolled.snapshot.state.tasks, zone), ...(spent === undefined ? [] : overSizeFlags(rolled.snapshot.state.tasks.values(), spent, overSizeMultiple))]
             : [];

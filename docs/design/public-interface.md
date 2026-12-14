@@ -107,8 +107,9 @@ event, a team import that carried the task to this machine and cleared what was 
 the published index's `at` for each document, when its file was built, since the publisher builds a document past its
 `validUntil` again with no revision moved; 1.17 added `tasks`' `decided.of` and `history`'s update `decidedOf`, the
 leader whose own decision wait a Decided answered, absent on the owner's; 1.18 added `tasks`' `card.securityVerdict`,
-the security reviewer's verdict, who gave it, when, and whether the card still asks what it read; 1.19: `replies`; 1.20: `decisions`); [the commands page](../commands.md) has its usage and the plugin's guide describes every field. What
-the design above left open is settled this way:
+the security reviewer's verdict, who gave it, when, and whether the card still asks what it read; 1.19: `replies`;
+1.20: `decisions`; 1.21 added `decisions`' `holds`); [the commands page](../commands.md) has its usage and the
+plugin's guide describes every field. What the design above left open is settled this way:
 
 - **One line a document.** Each document asked is one JSON object on one line of stdout, in the order asked, and
   nothing else is written there: a refusal is one line on stderr. A run answers every document asked or none. With
@@ -197,6 +198,10 @@ the design above left open is settled this way:
   same rows. Nothing new is written for it. `meetingEnded` lets a reader show "since the meeting" or the last day
   from one document. Only the asked team's register is read: a parent team's lead counts as a leader there, and a
   team below is read by its own run.
+- **`decisions`' `holds` (1.21).** A leader's budget cut, stop or lift is a call on the team's spend the owner did
+  not make, yet it is no task change, so `calls` missed it. The budget already records each in its cut and lift
+  logs; `holds` serves those given in the window, and `teamrig overview` and the meeting's agenda list them last
+  among the leaders' calls. No new record or flag is written for it.
 
 ## Act
 

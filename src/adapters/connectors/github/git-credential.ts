@@ -131,12 +131,12 @@ export async function githubHelperScope(remoteUrl: string, keys: Pick<RepoTokens
     case 'cannot':
       return {
         skip:
-          `the key saved as ${access.credential} cannot push to ${repo.owner}/${repo.name} (${rights.why}), so git keeps its own helper and login; ` +
+          `the key saved as ${access.credential} cannot push to ${repo.owner}/${repo.name} (${rights.why}); ` +
           `teamrig wires its helper only for a key with Contents read and write there. If git here already takes that key, ` +
           `remove it with git config --local --remove-section credential.https://${GITHUB_HOST}`,
       };
     case 'unknown':
-      return { skip: `teamrig could not tell whether the key saved as ${access.credential} can push to ${repo.owner}/${repo.name} (${rights.why}), so git keeps its own helper and login: run it again to retry` };
+      return { skip: `teamrig could not tell whether the key saved as ${access.credential} can push to ${repo.owner}/${repo.name} (${rights.why}); the next worktree add asks again` };
   }
 }
 
