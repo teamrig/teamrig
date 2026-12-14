@@ -110,9 +110,11 @@ export function codexRestorePins(text: string, changes: readonly ConfigPinChange
       // Only a pin key is ever recorded: any other names a record this release did not write, so nothing is touched.
       return { ok: false, problem: `${change.key} is no [${WORKSPACE_WRITE_TABLE}] key teamrig install sets` };
     }
-    const current = valueOf(tomlEntries(next), change.key);
-    if (current === undefined && change.old === undefined) continue;
-    if (current === undefined || current.replace(/\s*#.*$/u, '') !== change.new) {
+    const found = valueOf(tomlEntries(next), change.key);
+    const current = found?.replace(/\s*#.*$/u, '');
+    // Already as it was before install: nothing to put back, and nothing the person changed to name.
+    if (current === change.old) continue;
+    if (current !== change.new) {
       kept.push(change.key);
       continue;
     }
