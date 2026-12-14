@@ -43,9 +43,12 @@ interface AreaEntry {
   readonly matches: (path: string) => boolean;
 }
 
+/** The config keys an area map is built from: each area's owner and its paths. */
+export type AreaSource = Pick<GithubConfig, 'areaOwners' | 'areaPaths'>;
+
 /** The part of a team config the area map reads. */
 export interface AreaConfig {
-  readonly github: Pick<GithubConfig, 'areaOwners' | 'areaPaths'>;
+  readonly github: AreaSource;
 }
 
 export class AreaMap {
@@ -56,9 +59,9 @@ export class AreaMap {
     return new AreaMap(config.github);
   }
 
-  constructor(github: Pick<GithubConfig, 'areaOwners' | 'areaPaths'>) {
-    this.entries = Object.entries(github.areaOwners).flatMap(([label, session]) =>
-      (Object.hasOwn(github.areaPaths, label) ? (github.areaPaths[label] ?? []) : []).map((text): AreaEntry => {
+  constructor(source: AreaSource) {
+    this.entries = Object.entries(source.areaOwners).flatMap(([label, session]) =>
+      (Object.hasOwn(source.areaPaths, label) ? (source.areaPaths[label] ?? []) : []).map((text): AreaEntry => {
         const { repo, glob } = splitAreaGlob(text);
         return { label, session, repo, matches: reviewPathMatcher(glob) };
       }),
