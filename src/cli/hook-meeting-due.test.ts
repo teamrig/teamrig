@@ -6,14 +6,17 @@ import { MISSED_STAY_MS } from '../meeting/notify.ts';
 import { readMeetings, type ScheduledMeeting } from '../meeting/schedule.ts';
 import { APP, CliHarness, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { holdFileLock } from '../testing/held-file-lock.ts';
-import { FakeProcesses } from '../testing/fake-processes.ts';
+import { FakePathProbe, FakeProcesses } from '../testing/fake-processes.ts';
 import type { JsonRecord } from '../core/guards.ts';
+import { CLASH_RECHECK_MS } from './commands/hook-meeting-due.ts';
 import { EXIT } from './runtime.ts';
 
 const ALPHA_TAB = '0123abcd-0000-4000-8000-0000000000a1';
 const OTHER_TAB = '0123abcd-0000-4000-8000-0000000000b9';
+const LEAD_TAB = '0123abcd-0000-4000-8000-0000000000c1';
 const MEETINGS_PATH = join(TEAM_HOME, 'state', 'meetings.jsonl');
-const MEETINGS_LOCK = join(TEAM_HOME, 'state', 'meetings.lock');
+const DAILY_PATH = join(TEAM_HOME, 'state', 'meeting.json');
+const MEETINGS_LOCK =join(TEAM_HOME, 'state', 'meetings.lock');
 const LEAD_INBOX = join(TEAM_HOME, 'state', 'inbox', 'lead.md');
 const AT = Date.parse('2030-01-08T14:00:00Z');
 const HOUR = 60 * MS_PER_MINUTE;
@@ -50,8 +53,9 @@ function answerOf(result: CliResult): unknown {
   return JSON.parse(result.stdout[0] ?? '');
 }
 
-function fired(notices: readonly unknown[], recheckAt: number | null): unknown {
-  return { kind: 'due', notices, watch: [MEETINGS_PATH], recheckAt };
+/** The answer, its clash null; `atSlot` while M1's slot runs, when the tab watches the daily meeting as well (T6141). */
+function fired(notices: readonly unknown[], recheckAt: number | null, atSlot = false): unknown {
+  return { kind: 'due', notices, clash: null, watch: atSlot ? [MEETINGS_PATH, DAILY_PATH] : [MEETINGS_PATH], recheckAt };
 }
 
 async function stored(kit: CliHarness): Promise<ScheduledMeeting | undefined> {
@@ -79,7 +83,7 @@ describe('runCli: hook meeting-due', () => {
     const kit = await booked();
     kit.clock.advance(TO_SLOT + MS_PER_MINUTE);
     const processes = new FakeProcesses();
-    assert.deepEqual(answerOf(await due(kit, processes)), fired([NOTICE], AT + 5 * MS_PER_MINUTE));
+    assert.deepEqual(answerOf(await due(kit, processes)), fired([NOTICE], AT + 5 * MS_PER_MINUTE, true));
     assert.equal(processes.hidden.length, 1);
     assert.equal(processes.hidden[0]?.command, 'powershell.exe');
     assert.equal(processes.hidden[0]?.env['TEAMRIG_NOTICE_TEXT'], NOTICE.text);
@@ -87,7 +91,7 @@ describe('runCli: hook meeting-due', () => {
     assert.equal(meeting?.notifiedAt, AT + MS_PER_MINUTE);
     assert.equal(meeting?.status, 'scheduled', 'a notification starts nothing: the owner does');
     kit.clock.advance(MS_PER_MINUTE);
-    assert.deepEqual(answerOf(await due(kit, processes)), fired([], AT + 5 * MS_PER_MINUTE));
+    assert.deepEqual(answerOf(await due(kit, processes)), fired([], AT + 5 * MS_PER_MINUTE, true));
     assert.equal(processes.hidden.length, 1, 'the next tab fires nothing');
   });
 
@@ -122,7 +126,7 @@ describe('runCli: hook meeting-due', () => {
     assert.equal(moved.code, EXIT.ok, moved.stdout.join('\n'));
     assert.deepEqual(answerOf(await due(kit, processes)), fired([], AT + 2 * HOUR - 5 * MS_PER_MINUTE));
     kit.clock.advance(2 * HOUR);
-    assert.deepEqual(answerOf(await due(kit, processes)), fired([NOTICE], AT + 2 * HOUR + 5 * MS_PER_MINUTE));
+    assert.deepEqual(answerOf(await due(kit, processes)), fired([NOTICE], AT + 2 * HOUR + 5 * MS_PER_MINUTE, true));
     assert.equal(processes.hidden.length, 2);
   });
 
@@ -134,8 +138,41 @@ describe('runCli: hook meeting-due', () => {
     kit.clock.advance(20 * MS_PER_MINUTE);
     const processes = new FakeProcesses();
     const text = `${LINE}. the daily meeting of team app still on: remind, teamrig meeting move M1 --in <minutes>; switch, ${START} --switch`;
-    assert.deepEqual(answerOf(await due(kit, processes)), fired([{ ...NOTICE, text }], AT + 5 * MS_PER_MINUTE));
+    const clash = {
+      id: 'M1',
+      about: 'the release plan',
+      onNow: ['the daily meeting of team app'],
+      session: 'alpha',
+      canMove: true,
+      switchable: false,
+      held: "the daily meeting of team app: team app's lead ends it: teamrig meeting end",
+    };
+    const answer = { kind: 'due', notices: [{ ...NOTICE, text }], clash, watch: [MEETINGS_PATH, DAILY_PATH], recheckAt: AT + CLASH_RECHECK_MS };
+    assert.deepEqual(answerOf(await due(kit, processes)), answer, 'a clash asks again within a minute, as a booked meeting lapses by time');
     assert.equal(processes.hidden[0]?.env['TEAMRIG_NOTICE_TEXT'], text);
+  });
+
+  it("answers every tab the clash for its band, each with the ways its session may take, until the live meeting ends", async () => {
+    const kit = await booked();
+    const booking = await kit.run(['meeting', 'schedule', '--meets', 'bravo', '--at', '2030-01-08 13:00', '--minutes', '120', '--about', 'the audit', '--session', 'lead']);
+    assert.equal(booking.code, EXIT.ok, booking.stdout.join('\n'));
+    kit.clock.advance(TO_SLOT - HOUR);
+    const started = await kit.run(['meeting', 'start', 'M2', '--session', 'lead'], { probe: new FakePathProbe({ folders: [APP] }) });
+    assert.equal(started.code, EXIT.ok, started.stdout.join('\n'));
+    kit.clock.advance(HOUR);
+    const processes = new FakeProcesses();
+    const clashOf = (result: CliResult): unknown => {
+      const value = answerOf(result);
+      return typeof value === 'object' && value !== null && 'clash' in value ? value.clash : undefined;
+    };
+    const base = { id: 'M1', about: 'the release plan', onNow: ['M2 (the audit)'] };
+    const held = 'M2 (the audit): the lead or bravo ends it: teamrig meeting end M2';
+    assert.deepEqual(clashOf(await due(kit, processes)), { ...base, session: 'alpha', canMove: true, switchable: false, held });
+    await kit.run(['inbox', 'read', '--session', 'lead'], { env: { CLAUDE_CODE_SESSION_ID: LEAD_TAB } });
+    assert.deepEqual(clashOf(await due(kit, processes, LEAD_TAB)), { ...base, session: 'lead', canMove: true, switchable: true, held: null }, "the lead's tab switches");
+    const ended = await kit.run(['meeting', 'end', 'M2', '--session', 'lead']);
+    assert.equal(ended.code, EXIT.ok, ended.stdout.join('\n'));
+    assert.equal(clashOf(await due(kit, processes)), null, 'the band goes once the live meeting ends');
   });
 
   it('sends nothing when the team turned meeting notices off', async () => {
@@ -151,7 +188,7 @@ describe('runCli: hook meeting-due', () => {
     const kit = await booked({ osToast: false });
     kit.clock.advance(TO_SLOT);
     const processes = new FakeProcesses();
-    assert.deepEqual(answerOf(await due(kit, processes)), fired([NOTICE], AT + 5 * MS_PER_MINUTE));
+    assert.deepEqual(answerOf(await due(kit, processes)), fired([NOTICE], AT + 5 * MS_PER_MINUTE, true));
     assert.equal(processes.hidden.length, 0);
   });
 
@@ -159,7 +196,7 @@ describe('runCli: hook meeting-due', () => {
     const kit = await booked({ tabToast: false });
     kit.clock.advance(TO_SLOT);
     const processes = new FakeProcesses();
-    assert.deepEqual(answerOf(await due(kit, processes)), fired([], AT + 5 * MS_PER_MINUTE));
+    assert.deepEqual(answerOf(await due(kit, processes)), fired([], AT + 5 * MS_PER_MINUTE, true));
     assert.equal(processes.hidden.length, 1);
     assert.equal((await stored(kit))?.notifiedAt, AT);
   });
@@ -168,7 +205,7 @@ describe('runCli: hook meeting-due', () => {
     const kit = await booked({ leadInbox: false });
     kit.clock.advance(TO_SLOT + 10 * MS_PER_MINUTE);
     const processes = new FakeProcesses();
-    assert.deepEqual(answerOf(await due(kit, processes)), fired([MISSED], null));
+    assert.deepEqual(answerOf(await due(kit, processes)), fired([MISSED], null, true));
     assert.equal(await kit.files.read(LEAD_INBOX), undefined);
   });
 
@@ -178,7 +215,7 @@ describe('runCli: hook meeting-due', () => {
     const held = kit.clock.now();
     await holdFileLock(kit, MEETINGS_LOCK, held);
     const processes = new FakeProcesses();
-    assert.deepEqual(answerOf(await due(kit, processes)), fired([], held));
+    assert.deepEqual(answerOf(await due(kit, processes)), fired([], held, true));
     assert.equal(processes.hidden.length, 0);
     assert.equal((await stored(kit))?.notifiedAt, null);
   });

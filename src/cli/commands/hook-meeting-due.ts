@@ -5,25 +5,42 @@ import { postLine } from '../../inbox/inbox.ts';
 import { dueStage, nextStageAt, type NoticeStage } from '../../meeting/notice-stage.ts';
 import { noticeOf, showNotice, type MeetingNotice } from '../../meeting/notify.ts';
 import { MeetingSchedule, type ScheduledMeeting } from '../../meeting/schedule.ts';
+import { clashOf, slotMeetingOf, type MeetingClash } from '../../meeting/clash.ts';
 import { liveMeetingsOf, liveNameOf } from '../../meeting/live.ts';
 import { MeetingStore } from '../../meeting/state.ts';
-import { otherTeamsMeetingsOf } from '../tree-meetings.ts';
+import { otherTeamsMeetingsOf, otherTeamsMeetingsRead } from '../tree-meetings.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import type { Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { readHookInput } from './hook-input.ts';
 import { inboxDepsOf } from '../inbox-deps.ts';
-import { wakeScopeOf } from './hook-wake-scope.ts';
+import { wakeScopeOf, type WakeScope } from './hook-wake-scope.ts';
 import { fileLockOf } from '../file-locks.ts';
 
 /**
  * What `hook meeting-due` answers the plugin's mod, one JSON line: the notices it fired now, for the tab to show as
- * well, and to ask again once a file in `watch` changes or at `recheckAt` (epoch ms; null: no meeting waits for its
- * time); or nothing to do in this tab (`why`), which the mod asks again later all the same.
+ * well, the clash of a meeting at its slot with another on in the tree, for the tab's band (null: none), and to ask
+ * again once a file in `watch` changes or at `recheckAt` (epoch ms; null: no meeting waits for its time); or nothing
+ * to do in this tab (`why`), which the mod asks again later all the same.
  */
 export type MeetingDueAnswer =
-  | { readonly kind: 'due'; readonly notices: readonly MeetingNotice[]; readonly watch: readonly string[]; readonly recheckAt: number | null }
+  | {
+      readonly kind: 'due';
+      readonly notices: readonly MeetingNotice[];
+      readonly clash: MeetingClash | null;
+      readonly watch: readonly string[];
+      readonly recheckAt: number | null;
+    }
   | { readonly kind: 'off'; readonly why: string };
+
+/**
+ * How soon the tab asks again while a clash is up: a booked meeting on lapses by time, with no file changing, and the
+ * band should go with it.
+ */
+export const CLASH_RECHECK_MS = 60_000;
+
+/** The tab's team session, as wakeScopeOf found it. */
+type FoundScope = Extract<WakeScope, { kind: 'found' }>;
 
 /** A meeting and the stage of it due now. */
 interface DueMeeting {
@@ -85,12 +102,43 @@ async function onNowOf(runtime: CliRuntime, kit: Kit, meeting: ScheduledMeeting,
   return live.filter((each) => !(each.kind === 'booked' && each.team === team && each.meeting.id === meeting.id)).map((each) => liveNameOf(each, team));
 }
 
+/** The band's side of an answer: the clash, and the files beyond the team's meetings file that can end or raise it. */
+interface ClashRead {
+  readonly clash: MeetingClash | null;
+  readonly watch: readonly string[];
+}
+
 /**
- * `hook meeting-due`, run by the mod's MeetingHand in every open tab of the team once the meetings file changed or
+ * The clash of the team's meeting at its slot with the meetings on in the tree, as the tab's session reads it (T6141).
+ * Only a meeting at its slot reads the tree, so a tab with none reads the team's meetings file alone; one at its slot
+ * watches the team's daily meeting and every other team's meetings as well, since a start or end there changes it.
+ */
+async function clashRead(runtime: CliRuntime, scope: FoundScope, meetings: readonly ScheduledMeeting[], now: number): Promise<ClashRead> {
+  const meeting = slotMeetingOf(meetings, now);
+  if (meeting === undefined || !scope.config.meetingNotices.enabled) {
+    return { clash: null, watch: [] };
+  }
+  const { kit, roster, id } = scope;
+  const team = kit.paths.team;
+  const daily = await new MeetingStore(runtime.files, kit.paths.meeting).read();
+  const others = await otherTeamsMeetingsRead(runtime, team);
+  const live = liveMeetingsOf([{ team, booked: meetings, daily }, ...others.teams], now);
+  return { clash: clashOf(meeting, live, { team, session: id, lead: roster.holderOf('lead') }), watch: [kit.paths.meeting, ...others.files] };
+}
+
+/** An answer with the notices sent, the clash, and when to ask again: within CLASH_RECHECK_MS while a clash is up. */
+function dueAnswer(watch: readonly string[], notices: readonly MeetingNotice[], read: ClashRead, recheckAt: number | null, now: number): MeetingDueAnswer {
+  const soon = read.clash === null ? recheckAt : Math.min(recheckAt ?? Infinity, now + CLASH_RECHECK_MS);
+  return { kind: 'due', notices, clash: read.clash, watch: [...watch, ...read.watch], recheckAt: soon };
+}
+
+/**
+ * `hook meeting-due`, run by the mod's MeetingHand in every open tab of the team once a file it watches changed or
  * the time it was told came (T1358, T2405). Each scheduled meeting with a notice stage due (`meetingNotices`: before
  * its slot, at it, missed after it) is marked notified under the meetings lock, so only one tab sends it: the OS
  * notification starts hidden (`osToast`), the tab shows it (`tabToast`), and a missed one goes to the lead's inbox
- * (`leadInbox`). While other meetings are on in the tree, the notice names them and offers remind or switch. A busy lock is asked again at the mod's next look.
+ * (`leadInbox`). While other meetings are on in the tree, the notice names them and offers remind or switch, and every
+ * tab answers the clash for its band (T6141). A busy lock is asked again at the mod's next look.
  */
 export async function meetingDue(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   noPositionals(args);
@@ -104,15 +152,16 @@ export async function meetingDue(args: ParsedArgs, runtime: CliRuntime): Promise
   const watch = [kit.paths.meetings];
   const now = clock.now();
   const { meetings } = await schedule.read();
+  const clash = await clashRead(runtime, scope, meetings, now);
   if (dueOf(meetings, now, config).length === 0) {
-    return answer(runtime, { kind: 'due', notices: [], watch, recheckAt: nextStageAt(meetings, now, config.meetingNotices) });
+    return answer(runtime, dueAnswer(watch, [], clash, nextStageAt(meetings, now, config.meetingNotices), now));
   }
   let marked: Marked;
   try {
     marked = await fileLockOf(runtime, kit.paths.meetingsLock, config.lock).run(() => markDue(schedule, now, config));
   } catch (error) {
     if (error instanceof LockBusyError) {
-      return answer(runtime, { kind: 'due', notices: [], watch, recheckAt: now });
+      return answer(runtime, dueAnswer(watch, [], clash, now, now));
     }
     throw error;
   }
@@ -129,5 +178,5 @@ export async function meetingDue(args: ParsedArgs, runtime: CliRuntime): Promise
       await tellLead(runtime, kit, config, scope.id, notice, now);
     }
   }
-  return answer(runtime, { kind: 'due', notices: settings.tabToast ? notices : [], watch, recheckAt: marked.recheckAt });
+  return answer(runtime, dueAnswer(watch, settings.tabToast ? notices : [], clash, marked.recheckAt, now));
 }
