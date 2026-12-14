@@ -9,7 +9,7 @@ import { withBlock } from '../../git-hooks/hook-block.ts';
 import { kitAutoUpdatePath } from '../../kit/kit-auto-update.ts';
 import { kitInstallLockPath } from '../../kit/kit-self-install.ts';
 import { KIT_LOCK_BUSY, kitCurrentPath, kitCurrentRecordPath, kitVersionFolder, kitVersionsFolder } from '../../kit/kit-versions.ts';
-import { isUnsupported, type HostDenyEdit } from '../../ports/host/index.ts';
+import { isUnsupported, type ConfigPins, type HostDenyEdit, type PinnedStart } from '../../ports/host/index.ts';
 import { CMD_SHIM_SCRIPT, cliLauncherFolder, cliLauncherPath, cmdShimPath, SH_SHIM_SCRIPT, shShimPath } from '../../restore/cli-launcher.ts';
 import { hostDeps } from '../../testing/adapter-deps.ts';
 import { CliHarness, USER_HOME, type RunOptions } from '../../testing/cli-harness.ts';
@@ -18,7 +18,7 @@ import { FakeUserPath, quietRestore } from '../../testing/fake-restore.ts';
 import { holdFileLock } from '../../testing/held-file-lock.ts';
 import { seedKitHome } from '../../testing/kit-home.ts';
 import { MemoryKitTree } from '../../testing/memory-kit-tree.ts';
-import { EMPTY_INSTALL_RECORD, installRecordPath, withDenyLines, withHookBlock, writeInstallRecord } from '../install-record.ts';
+import { EMPTY_INSTALL_RECORD, installRecordPath, withDenyLines, withHookBlock, withSandboxChanges, writeInstallRecord } from '../install-record.ts';
 import { EXIT } from '../runtime.ts';
 import { SECRET_HOOKS } from '../secret-hook-check.ts';
 
@@ -319,6 +319,106 @@ describe('teamrig kit uninstall', () => {
       assert.match(result.stdout[0] ?? '', new RegExp(`^REFUSED teamrig kit uninstall: ${escaped(file)}: .*; nothing removed$`, 'u'));
       assert.deepEqual([kit.files.get(CODEX_HOOKS), kit.files.get(file)], [hooks, 'prefix_rule(\n']);
       assert.deepEqual(installed(), before);
+    });
+  });
+
+  describe('the sandbox settings install changed (T7021)', () => {
+    const PINNED: PinnedStart = { sandbox: 'workspace-write', approval: 'on-request', network: undefined, pinsInConfig: true };
+    const PERSONS_CONFIG = 'model = "gpt-5"\n\n[sandbox_workspace_write]\nnetwork_access = true\n';
+
+    function configPins(): { readonly file: string; readonly pins: ConfigPins & Pick<Required<ConfigPins>, 'write'> } {
+      assert.ok(codex);
+      const { launcher } = codex(hostDeps({ env: { CODEX_HOME } }));
+      assert.ok(!isUnsupported(launcher) && launcher.configPins !== undefined, 'the Codex host keeps no config pins');
+      const { configPins: pins } = launcher;
+      const { write } = pins;
+      assert.ok(write !== undefined, 'the Codex host writes no config pins');
+      return { file: pins.ownFile(USER_HOME), pins: { ...pins, write } };
+    }
+
+    /** The person's config as install leaves it from `before` (none: a new file), and a record naming its changes. */
+    async function recordedInstall(before: string | undefined, rest: JsonRecord = {}): Promise<string> {
+      const { file, pins } = configPins();
+      const written = pins.write(before, PINNED);
+      assert.ok(written.ok && written.text !== undefined, 'install wrote no pins');
+      await kit.files.write(file, written.text);
+      await writeInstallRecord(kit.files, installRecordPath(KIT_HOME), withSandboxChanges({ ...EMPTY_INSTALL_RECORD, rest }, file, written.changes));
+      return written.text;
+    }
+
+    it('names the file whose settings it would put back and writes nothing without --yes', async () => {
+      const { file } = configPins();
+      const text = await recordedInstall(PERSONS_CONFIG);
+      const record = kit.files.get(installRecordPath(KIT_HOME));
+      const result = await kit.run(['kit', 'uninstall'], options());
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      assert.ok(result.stdout.includes(`${PREVIEW} ${file}: the sandbox settings install changed put back`), result.stdout.join('\n'));
+      assert.deepEqual([kit.files.get(file), kit.files.get(installRecordPath(KIT_HOME))], [text, record]);
+    });
+
+    it("puts the person's old values back, a setting install added taken out, the old file kept, then the record", async () => {
+      const { file, pins } = configPins();
+      await recordedInstall(PERSONS_CONFIG);
+      const result = await kit.run(['kit', 'uninstall', '--yes'], options());
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      const wrote = result.stdout.find((line) => line.startsWith(`WROTE ${file}: `)) ?? '';
+      assert.match(wrote, /: the sandbox settings install changed put back; the old file is at .*some-cli-sandbox.*\.toml$/u);
+      const after = kit.files.get(file) ?? '';
+      assert.match(after, /^model = "gpt-5"\n/u);
+      assert.match(after, /^network_access = true$/mu);
+      assert.ok(!pins.holds(after, PINNED), 'the pins install wrote are still there');
+      assert.equal(kit.files.get(installRecordPath(KIT_HOME)), undefined);
+    });
+
+    it('keeps the keys of the record it does not read, the sandbox changes dropped', async () => {
+      await recordedInstall(PERSONS_CONFIG, { later: { kept: true } });
+      const result = await kit.run(['kit', 'uninstall', '--yes'], options());
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      assert.deepEqual(JSON.parse(kit.files.get(installRecordPath(KIT_HOME)) ?? 'null'), { later: { kept: true } });
+    });
+
+    it('leaves a setting the person changed since install, naming it, and puts the rest back', async () => {
+      const { file } = configPins();
+      const text = await recordedInstall(PERSONS_CONFIG);
+      const changed = text.replace(/^network_access = false$/mu, 'network_access = "on"');
+      assert.notEqual(changed, text, 'install wrote no network_access = false');
+      await kit.files.write(file, changed);
+      const line = `UNCHANGED ${file}: sandbox_workspace_write.network_access changed since install, so it stays: set it back by hand`;
+      const preview = await kit.run(['kit', 'uninstall'], options());
+      assert.ok(preview.stdout.includes(line), preview.stdout.join('\n'));
+      const result = await kit.run(['kit', 'uninstall', '--yes'], options());
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      assert.ok(result.stdout.includes(line), result.stdout.join('\n'));
+      assert.match(kit.files.get(file) ?? '', /^network_access = "on"$/mu);
+      assert.equal(kit.files.get(installRecordPath(KIT_HOME)), undefined);
+    });
+
+    it('says a file already as it was stays, and drops a file the person removed, from the record', async () => {
+      const { file } = configPins();
+      await recordedInstall(PERSONS_CONFIG);
+      await kit.files.write(file, PERSONS_CONFIG);
+      const preview = await kit.run(['kit', 'uninstall'], options());
+      assert.ok(preview.stdout.includes(`UNCHANGED ${file}: it holds none of the sandbox settings install changed`), preview.stdout.join('\n'));
+      await kit.files.remove(file);
+      const gone = await kit.run(['kit', 'uninstall'], options());
+      assert.ok(!gone.stdout.some((output) => output.includes(file)), gone.stdout.join('\n'));
+      const result = await kit.run(['kit', 'uninstall', '--yes'], options());
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      assert.equal(kit.files.get(file), undefined);
+      assert.equal(kit.files.get(installRecordPath(KIT_HOME)), undefined);
+    });
+
+    it('refuses a config Codex CLI cannot read back before anything is removed', async () => {
+      const { file } = configPins();
+      await recordedInstall(PERSONS_CONFIG);
+      const record = withSandboxChanges(EMPTY_INSTALL_RECORD, file, [{ key: 'model', old: undefined, new: '"o3"' }]);
+      await writeInstallRecord(kit.files, installRecordPath(KIT_HOME), record);
+      const hooks = kit.files.get(CODEX_HOOKS);
+      const before = installed();
+      const result = await kit.run(['kit', 'uninstall', '--yes'], options());
+      assert.equal(result.code, EXIT.refused);
+      assert.match(result.stdout[0] ?? '', new RegExp(`^REFUSED teamrig kit uninstall: ${escaped(file)}: model is no \\[sandbox_workspace_write\\] key .*; nothing removed$`, 'u'));
+      assert.deepEqual([kit.files.get(CODEX_HOOKS), installed()], [hooks, before]);
     });
   });
 
