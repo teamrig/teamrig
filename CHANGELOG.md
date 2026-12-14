@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.567.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.566.0...teamrig-v0.567.0) (2026-12-14)
+
+
+### Features
+
+* **cases:** a bug, incident, reopened or owner-decided task set done gets a draft case record ([#2931](https://github.com/teamrig/teamrig/issues/2931)) ([5edee67](https://github.com/teamrig/teamrig/commit/5edee67736b2365edca2fcca728165205c072da0))
+* **cases:** check flags CASE-UNCONFIRMED on a draft case record left unconfirmed ([#2931](https://github.com/teamrig/teamrig/issues/2931)) ([0468afa](https://github.com/teamrig/teamrig/commit/0468afaff999659119b1e81655f259057fda22c6))
+* **cases:** the owning session confirms a draft case record in one step with case confirm ([#2931](https://github.com/teamrig/teamrig/issues/2931)) ([343e02f](https://github.com/teamrig/teamrig/commit/343e02fbd2db26628acc9a6fcd331abc29ae19ce))
+* **interface:** decisions serves the leaders' budget cuts, stops and lifts as holds, read from the budget's logs (T5682) ([39fe4ab](https://github.com/teamrig/teamrig/commit/39fe4abd821f3f8d7d66bcd6ea8f745b310af25c))
+* **overview:** the leaders' budget holds close the leaders' calls, in overview and the meeting agenda (T5682) ([c509276](https://github.com/teamrig/teamrig/commit/c5092769a23b8e75300308311777d95fc3d90664))
+
+
+### Bug Fixes
+
+* **cases:** the lead confirms an owner-decided record whose task is gone ([#2931](https://github.com/teamrig/teamrig/issues/2931)) ([511a2ed](https://github.com/teamrig/teamrig/commit/511a2edd0efbd554e487b6894e796e685ab7f837))
+* **check:** an unreadable cases folder warns instead of failing check ([#2931](https://github.com/teamrig/teamrig/issues/2931)) ([445c11a](https://github.com/teamrig/teamrig/commit/445c11a5dc92c1a086c90777aa64f81ae861b1e7))
+* **testing:** a spec's process writes its pid line whole, by rename (T7084) ([51ab419](https://github.com/teamrig/teamrig/commit/51ab41995ab4d4a017b88ab230f535abcefdc7d0))
+* **worktree:** the could-not-tell note says the next worktree add asks again ([#3139](https://github.com/teamrig/teamrig/issues/3139)) ([60deab4](https://github.com/teamrig/teamrig/commit/60deab4ebba3833a8b5e47cc5b9a7eff3670cdd0))
+* **worktree:** the skip notes claim nothing about an earlier wiring ([#3139](https://github.com/teamrig/teamrig/issues/3139)) ([c4d5364](https://github.com/teamrig/teamrig/commit/c4d536406eb1231042f600107d2941adec2c93f3))
+
 ## [0.566.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.565.0...teamrig-v0.566.0) (2026-12-14)
 
 
