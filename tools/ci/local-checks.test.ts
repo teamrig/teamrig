@@ -92,11 +92,11 @@ describe('prePushChecks (T4344)', () => {
     assert.ok(checks.every((check) => !check.argv.includes('--noEmit')), 'a compile that emits nothing leaves a fresh checkout with no dist');
   });
 
-  it('leaves the suite, the dist smoke and the fresh install to CI, which runs them all', () => {
+  it('leaves the suite, the dist smoke, the fresh install and the kit gate to CI, which runs them all', () => {
     const left = [...full.keys()].filter((name) => !checks.some((check) => check.name === name));
-    assert.deepEqual(left, ['coverage gate', 'dist smoke', 'fresh install']);
+    assert.deepEqual(left, ['coverage gate', 'dist smoke', 'fresh install', 'kit gate']);
     const ci = ciCommands();
-    for (const script of ['tools/ci/coverage-cli.ts', 'tools/ci/dist-smoke-cli.ts', 'tools/ci/fresh-install-cli.ts']) {
+    for (const script of ['tools/ci/coverage-cli.ts', 'tools/ci/dist-smoke-cli.ts', 'tools/ci/fresh-install-cli.ts', 'tools/ci/kit-gate-cli.ts']) {
       assert.ok(ci.some((command) => command.startsWith(`node ${script}`)), `CI no longer runs ${script}`);
     }
   });

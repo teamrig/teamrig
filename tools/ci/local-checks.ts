@@ -22,6 +22,7 @@ export function localChecks(base: string): readonly LocalCheck[] {
     { name: 'coverage gate', argv: ['node', 'tools/ci/coverage-cli.ts'] },
     { name: 'dist smoke', argv: ['node', 'tools/ci/dist-smoke-cli.ts'] },
     { name: 'fresh install', argv: ['node', 'tools/ci/fresh-install-cli.ts'] },
+    { name: 'kit gate', argv: ['node', 'tools/ci/kit-gate-cli.ts'] },
     // After the build: the mod's hooks load the built dist.
     PLUGIN_TESTS,
     ...DOC_CHECKS,
@@ -30,9 +31,9 @@ export function localChecks(base: string): readonly LocalCheck[] {
 
 /**
  * The light checks (check-scope.ts, T4344), about 45 s: the pre-push hook's proof of a branch whose main merges only
- * on GitHub's required checks, which run the rest (the whole suite with its coverage gate, the dist checks and the
- * fresh install) on every OS before anything lands. Each is the full list's own entry. They build the dist, as the
- * plugin's tests load it and main tracks none (T4355): a fresh checkout has no dist until a build writes it, and
+ * on GitHub's required checks, which run the rest (the whole suite with its coverage gate, the dist checks, the
+ * fresh install and the kit gate) on every OS before anything lands. Each is the full list's own entry. They build
+ * the dist, as the plugin's tests load it and main tracks none (T4355): a fresh checkout has no dist until a build writes it, and
  * the written one is ignored by git, so the checkout stays clean. The hook runs `teamrig secrets pushed` before them.
  */
 export function prePushChecks(base: string): readonly LocalCheck[] {
