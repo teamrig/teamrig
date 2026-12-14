@@ -1,14 +1,36 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { freemem, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { DIST_DIR } from '../build/dist-dir.ts';
 import { EXIT_CLEAN, EXIT_FINDINGS } from '../lib/exit.ts';
 import { runMain } from '../lib/run-main.ts';
 import { nodeProgramRunner } from '../../src/core/program-runner.ts';
 import { INSTALL_MARK_TIMEOUT_MS, nodeInstallMark } from '../../src/kit/install-mark.ts';
-import { freshInstall, inheritedValue, installEnv, removeScratchHome, type InstallInput, type InstallRunner } from './fresh-install.ts';
+import { nodeSessionProcesses } from '../../src/open/session-processes.ts';
+import {
+  awaitScratchProcesses,
+  freshInstall,
+  inheritedValue,
+  installEnv,
+  removeScratchHome,
+  type InstallInput,
+  type InstallRunner,
+  type ScratchProcessPorts,
+} from './fresh-install.ts';
 import { spawnRun } from './spawn-run.ts';
+
+/** This machine's processes, for the wait on what the run left running; an end sweeps the process's whole tree on Windows. */
+function scratchPorts(): ScratchProcessPorts {
+  const processes = nodeSessionProcesses();
+  return {
+    list: async () => (await processes.list())?.map((entry) => entry.info),
+    end: (pid) => processes.end(pid, 'force'),
+    sleep: (ms) => sleep(ms),
+    now: () => Date.now(),
+  };
+}
 
 /**
  * A new developer's first run of the committed tree in this checkout, cloned over `file://` into an empty home with
@@ -30,19 +52,22 @@ async function main(): Promise<number> {
     const env = installEnv(input, process.env);
     const run: InstallRunner = (request, cwd) => spawnRun(request, { env, cwd, timeout: 120_000 });
     const report = freshInstall(input, run, (plugin) => JSON.parse(readFileSync(join(plugin, 'hooks', 'hooks.json'), 'utf8')));
-    report.log.forEach((line) => console.log(`  ${line}`));
+    // The check owns what its steps start: the session start's hidden kit copy outlives the hook (T7129).
+    const waited = await awaitScratchProcesses(home, process.platform, scratchPorts());
+    [...report.log, ...waited.log].forEach((line) => console.log(`  ${line}`));
     // Beside the sessions step's reading: on macOS Node counts free pages only, below what the queue reads (T2634).
     console.log(`  node os.freemem(): ${Math.round(freemem() / 1024 / 1024)} MB free`);
-    if (report.findings.length === 0) {
+    const findings = [...report.findings, ...waited.findings];
+    if (findings.length === 0) {
       console.log(`fresh-install: a new team runs from a fresh clone on ${process.platform}`);
       return EXIT_CLEAN;
     }
-    console.log(`fresh-install: ${report.findings.length} problem(s) on ${process.platform}:`);
-    report.findings.forEach((finding) => console.log(`  ${finding}`));
+    console.log(`fresh-install: ${findings.length} problem(s) on ${process.platform}:`);
+    findings.forEach((finding) => console.log(`  ${finding}`));
     return EXIT_FINDINGS;
   } finally {
     const mark = nodeInstallMark(process.platform, nodeProgramRunner(INSTALL_MARK_TIMEOUT_MS), process.env['SystemRoot']);
-    // A hook's child may still hold a file for a moment on Windows.
+    // The retries cover a scanner or indexer that opens a new file for a moment on Windows; the run's own processes were awaited above.
     await removeScratchHome(home, mark, (path) => rmSync(path, { recursive: true, force: true, maxRetries: 5 }));
   }
 }
