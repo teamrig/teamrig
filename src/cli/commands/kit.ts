@@ -6,7 +6,7 @@ import { WRITE_SWITCH } from '../../core/settings-writers.ts';
 import type { Mutex } from '../../core/lock.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import { clientRootOf } from '../../exec/client-integrity.ts';
-import { hookLauncher, syncKitLauncher } from '../../kit/hook-launcher.ts';
+import { hookLauncher, launcherFollowing, syncKitLauncher, type KitLauncherSync } from '../../kit/hook-launcher.ts';
 import { kitAutoUpdateText, readKitAutoUpdate, sameKitAutoUpdate, writeKitAutoUpdate, type KitAutoUpdate } from '../../kit/kit-auto-update.ts';
 import { recordKitAutoInstalled } from '../../kit/kit-auto-install.ts';
 import { kitMarkedPaths, markedMutex } from '../../kit/install-mark.ts';
@@ -111,8 +111,9 @@ function useTargetOf(args: ParsedArgs): KitUseTarget {
 /**
  * `teamrig kit use <version>|--latest [--yes]`: moves `current` to a kept version whose files match its integrity list.
  * A named version is pinned, so a session start of a newer plugin leaves it in use; `--latest` moves to the newest kept
- * one and clears the pin. Without `--yes` it shows the move and writes nothing. Its write is a settings writer's
- * (src/core/settings-writers.ts): it names the code every host's guards run once their hooks point at the kit
+ * one and clears the pin. Then it writes the kit launcher of the version it moved to, as `kit install` does, so
+ * `teamrig` on PATH runs that version. Without `--yes` it shows the move and writes nothing. Its write is a settings
+ * writer's (src/core/settings-writers.ts): it names the code every host's guards run once their hooks point at the kit
  * home, so only the person runs it.
  */
 export async function kitUse(args: ParsedArgs, runtime: KitRuntime): Promise<ExitCode> {
@@ -131,14 +132,19 @@ export async function kitUse(args: ParsedArgs, runtime: KitRuntime): Promise<Exi
     runtime.out.stdout(`PREVIEW nothing written (add --${WRITE_SWITCH} to write): current ${from} -> ${plan.next.version}${pin}`);
     return EXIT.ok;
   }
-  const outcome = await useKitVersion({ ...ports, lock: commandLockOf(runtime, ports.kitHome) }, target);
+  // The launcher on PATH is a copy of current's own: it moves in the same lock run as current, so `teamrig` never
+  // keeps running the version `kit use` moved away from.
+  const following = launcherFollowing(commandLockOf(runtime, ports.kitHome), runtime.files, ports.kitHome);
+  const outcome = await useKitVersion({ ...ports, lock: following.lock }, target);
   if (outcome.kind === 'refused') {
     throw new RefusedError(`teamrig kit use: ${outcome.why}`);
   }
   const from = outcome.previous === undefined ? '' : ` (was ${outcome.previous})`;
   const pin = outcome.pinned ? `pinned: a session start of a newer plugin leaves it in use until teamrig kit use --${LATEST}` : 'no pin';
   runtime.out.stdout(`WROTE current ${outcome.version}${from}, ${pin}`);
-  return EXIT.ok;
+  // The lock run that moved current synced the launcher; with no such run on record, the sync takes its own.
+  const launcher = following.synced() ?? (await syncKitLauncher(runtime.files, ports.kitHome, commandLockOf(runtime, ports.kitHome)));
+  return launcherReported(runtime, launcher);
 }
 
 /** A count, then the names when there are any: `2: a, b`, or `0`. */
@@ -313,7 +319,11 @@ async function installReported(command: string, outcome: KitInstallOutcome, rele
  * while another process holds the lock, failed when none could be written.
  */
 async function launcherWritten(runtime: KitRuntime & Pick<CliRuntime, 'files'>, kitHome: string): Promise<ExitCode> {
-  const launcher = await syncKitLauncher(runtime.files, kitHome, commandLockOf(runtime, kitHome));
+  return launcherReported(runtime, await syncKitLauncher(runtime.files, kitHome, commandLockOf(runtime, kitHome)));
+}
+
+/** Says what a launcher sync did: refused when the lock was busy, failed when no launcher could be written. */
+function launcherReported(runtime: Pick<CliRuntime, 'out'>, launcher: KitLauncherSync): ExitCode {
   if (launcher.kind === 'busy') {
     throw new RefusedError(`teamrig kit: the kit launcher is not written: ${KIT_LOCK_BUSY}`);
   }

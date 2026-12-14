@@ -149,7 +149,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   kit use <version>|--latest [--yes]   moves which kept version the kit home names current (hosts run it once
       their hooks point at the kit home), refusing one whose files no longer match its integrity list; a named
       version is pinned, so a newer plugin's session start leaves it current, and --latest moves to the newest
-      kept one and clears the pin; without --yes it shows the move and writes nothing; only the person writes
+      kept one and clears the pin; then it writes the kit launcher of the version it moved to, so teamrig on
+      PATH runs that version; without --yes it shows the move and writes nothing; only the person writes
       it, never an agent's tool call; it waits up to 30 s for a session start's copy and is refused past that
   kit prune [--yes]            removes the kept versions past the rollback window (all but the current one,
       the newest newer one and the two before it) and what stopped installs left; without --yes it names
@@ -959,15 +960,19 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       partway, as a rerun no longer knows the branch; in a team, one on --base by subject alone (a
       rebase merge changed a patch) is saved as a git bundle in the state archive first; --dry-run:
       prints the steps
-  branch prune [--repo <name>] [--base <ref>] [--yes]   deletes the local branches whose work is on --base
-      (default the branch origin/HEAD names) in the repository --repo names, else the one it runs in:
-      a branch with no commit off the base as it is; one whose every commit the base gained after the
-      branch parted from it under the same subject and patch (a rebase merge) saved as a git bundle in
-      the state archive first, kept outside a team. Always kept: the base, a branch checked out in any
-      worktree, one with a commit whose subject the base lacks, one on the base by subject but not by
-      patch, one sharing no history with it. A dry
-      run by default: lists each delete and the counts; --yes deletes them. REFUSED when git cannot
-      list the branches and history; FAILED when a delete failed, the rest carried out
+  branch prune [--repo <name>] [--base <ref>] [--yes]   deletes the branches whose work is on --base
+      (default the branch origin/HEAD names), local and on origin, in the repository --repo names, else
+      the one it runs in: a branch with no commit off the base as it is; one whose every commit the base
+      gained after the branch parted from it under the same subject and patch (a rebase merge) saved as
+      a git bundle in the state archive first, kept outside a team. Always kept: the base, a branch
+      checked out in any worktree, one with a commit whose subject the base lacks, one on the base by
+      subject but not by patch, one sharing no history with it. On origin, fetched first, the same rule,
+      plus a branch whose pull request merged or closed goes, saved first; kept there too: a protected
+      branch [pushGuard.protectedBranches], one heading an open pull request, and every branch while the
+      code host cannot read its pull requests; each delete is pushed with git's credentials, leased to
+      the tip it was judged at. A dry run by default: lists each delete and the counts; --yes deletes
+      them. REFUSED when git cannot list the local branches and history; FAILED when a delete failed,
+      the rest carried out
   queue --what <label> [--session <id|name>] [--max-minutes <n>] [--kind <kind>] [--task <T id>] [--memory-mb <MB>] [--small] [--exclusive] [--pre-push] [--detach] -- <command ...>   runs one queued step
       (a build, a test run, a database script) in its turn under the host lock, so the host runs only what its memory allows, and at
       below-normal CPU priority (nice 10 on POSIX), which every process it starts inherits, so your
@@ -1000,7 +1005,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       under pipeline at most delivery.queue.maxSmallParallel at once, and is killed after
       delivery.queue.smallMaxRunMinutes (--max-minutes up to it). A step without --small shares the host as a heavy step under
       delivery.queue.admission pipeline (the default), at most delivery.queue.maxHeavyParallel at once,
-      joining another only while delivery.queue.heavyIdleCpuPct of the host's CPU is idle, and one of delivery.queue.allCoreKinds never another such step; under serial, or with --exclusive (a step that must run alone; never with --small), it takes the whole host and waits for every
+      joining another only while delivery.queue.heavyIdleCpuPct of the host's CPU is idle, and one of delivery.queue.allCoreKinds never another such step; under serial, with --exclusive (a step that must run alone; never with --small), or as a --kind merge, ship or deploy step (never with --small), it takes the whole host and waits for every
       step sharing it to end, and a step waiting behind it is told which. --pre-push (a git pre-push hook's checks): on a clean tree
       it reuses their pass of the last 24 hours (DONE at once, even from the cutoff on) and records one
       when they pass; when they waited over a minute for the lock it declines the push (REFUSED), whose

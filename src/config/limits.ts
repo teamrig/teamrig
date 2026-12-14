@@ -40,6 +40,7 @@ export const CONFIG_LIMITS = {
   /** Its span (these days and today) stays inside compaction's RETAIN_DAYS, so every task moved in it is still read. */
   goalProgressDays: { min: 0, max: 7 },
   overSizeMultiple: { min: 0, max: 10 },
+  leftoverBranches: { min: 0, max: 10000 },
   stopgapFiles: { maxItems: 20, maxLength: 260 },
   persistentFailureHours: { min: 1, max: 720 },
   /** At least one slice open, so work can ship; past 5 a session spreads its work as thin as no cap would (T2215). */

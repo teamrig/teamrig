@@ -43,6 +43,26 @@ export function parseBranches(text) {
     }
     return branches;
 }
+/** One remote-tracking ref per line: its tip, its full ref name, and the ref it points to when it is symbolic. */
+const REMOTE_FORMAT = '--format=%(objectname)%1f%(refname)%1f%(symref)';
+/**
+ * The output of `git for-each-ref` in {@link REMOTE_FORMAT} over `refs/remotes/<remote>/`, each branch by its name on
+ * the remote; a symbolic ref (the remote's HEAD) is left out. Undefined when a line is not one it prints.
+ */
+export function parseRemoteBranches(text, remote) {
+    const prefix = `refs/remotes/${remote}/`;
+    const branches = [];
+    for (const line of lines(text)) {
+        const [tip, ref, symref = ''] = line.split(UNIT);
+        if (tip === undefined || tip === '' || ref?.startsWith(prefix) !== true) {
+            return undefined;
+        }
+        if (symref === '') {
+            branches.push({ name: ref.slice(prefix.length), tip });
+        }
+    }
+    return branches;
+}
 /** NUL-separated fields, without the empty one after the last NUL. */
 function fields(text) {
     return text.split('\0').filter((field) => field !== '');
@@ -194,6 +214,20 @@ export function worktreeGit(run) {
         },
         // The remote and branch come from origin/HEAD, never from the caller's words, so neither starts with `-`.
         fetch: (dir, remote, branch) => outcome(run(dir, ['fetch', '--quiet', remote, branch], ADD_TIMEOUT_MS), 'git fetch'),
+        // The remote is the fixed name the caller reads branches of (origin), so it never starts with `-`.
+        fetchRemote: (dir, remote) => outcome(run(dir, ['fetch', '--quiet', '--prune', remote], ADD_TIMEOUT_MS), 'git fetch'),
+        remoteBranches(dir, remote) {
+            const text = query(dir, ['for-each-ref', REMOTE_FORMAT, `refs/remotes/${remote}/`]);
+            return text === undefined ? undefined : parseRemoteBranches(text, remote);
+        },
+        // The caller refuses a base that starts with `-`, which git would read as an option.
+        remoteCommitsOffBase(dir, remote, base) {
+            const text = logQuery(dir, ['log', LOG_FORMAT, `--remotes=${remote}`, '--not', base]);
+            return text === undefined ? undefined : parseLog(text);
+        },
+        bundleRemote: (mainDir, remote, branch, base, file) => outcome(run(mainDir, ['bundle', 'create', '--quiet', file, `refs/remotes/${remote}/${branch}`, `^${base}`], ADD_TIMEOUT_MS), 'git bundle create'),
+        // Full ref names, so no branch name reads as an option or as another ref; the lease makes git refuse a branch moved since its read.
+        deleteRemoteBranch: (mainDir, remote, branch, tip) => outcome(run(mainDir, ['push', '--quiet', `--force-with-lease=${BRANCH_REF}${branch}:${tip}`, remote, '--delete', `${BRANCH_REF}${branch}`], ADD_TIMEOUT_MS), 'git push --delete'),
         // The caller gives an absolute path and a branch name it checked starts with a letter or digit, so neither reads as an option.
         addWorktree: (mainDir, path, branch, base) => outcome(run(mainDir, ['worktree', 'add', '--quiet', '--no-track', '-b', branch, path, base], ADD_TIMEOUT_MS), 'git worktree add'),
         originUrl: (dir) => queryLine(dir, ['remote', 'get-url', 'origin']),

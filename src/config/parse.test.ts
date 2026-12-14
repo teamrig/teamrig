@@ -1222,6 +1222,7 @@ describe('parseConfig', () => {
       maxSelfMadePerDay: 0,
       goalProgressDays: 2,
       overSizeMultiple: 1.5,
+      leftoverBranches: 25,
       weekLengthDays: 7,
       stopgapFiles: ['CLAUDE.md', '.claude/rules'],
     });
@@ -1613,6 +1614,15 @@ describe('parseConfig', () => {
       assert.equal(config.register.check.overSizeMultiple, 2);
     }
     assert.equal(parseConfig({ ...ROSTER, register: { check: { overSizeMultiple: 0 } } }).config.register.check.overSizeMultiple, 0);
+  });
+
+  it('reads the leftover branch count as a whole number from 0 to 10000, and falls back to 25 outside it (T6932)', () => {
+    for (const leftoverBranches of [10001, -1, 2.5]) {
+      const { config, issues } = parseConfig({ ...ROSTER, register: { check: { leftoverBranches } } });
+      assert.deepEqual(paths(issues), ['register.check.leftoverBranches'], String(leftoverBranches));
+      assert.equal(config.register.check.leftoverBranches, 25);
+    }
+    assert.equal(parseConfig({ ...ROSTER, register: { check: { leftoverBranches: 0 } } }).config.register.check.leftoverBranches, 0);
   });
 
   it('drops bad priorities and keeps the defaults when none is left', () => {

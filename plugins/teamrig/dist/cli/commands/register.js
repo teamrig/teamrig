@@ -74,6 +74,7 @@ import { restoreLauncherWarnings } from "../launcher-record-check.js";
 import { secretGuardOffWarnings } from "../secret-guard-off-check.js";
 import { hookDriftWarnings } from "../hook-drift-check.js";
 import { secretHookWarnings } from "../secret-hook-check.js";
+import { leftoverBranchWarnings } from "../leftover-branch-check.js";
 import { stampHookWarnings } from "../stamp-hook-check.js";
 import { ownerBatchOf } from "../owner-batch.js";
 import { rollUp } from "../roll-up.js";
@@ -1199,6 +1200,11 @@ export async function checkReport(args, runtime) {
     const { skills, unowned } = splitUnowned([...context, ...allow, ...deny], lint, new Set(own.config.sessions), own.paths.skills);
     const idle = await idlePassWarnings(runtime.files, own.paths, own.config.open.idle.mode, now.getTime());
     const hooks = await secretHookWarnings(runtime.files, runtime.secretsGit, own.paths, own.config.delivery.repos);
+    const leftover = leftoverBranchWarnings(runtime.worktrees.git, own.paths, {
+        repos: own.config.delivery.repos,
+        protectedBranches: own.config.pushGuard.protectedBranches,
+        limit: own.config.register.check.leftoverBranches,
+    });
     const stamps = await stampHookWarnings(runtime.files, runtime.secretsGit, own.paths, own.config);
     const settings = await knownSettingsScope(runtime, { paths: own.paths, config: own.config, project });
     const off = await secretGuardOffWarnings(runtime.files, own.config.secretGuard, settings);
@@ -1221,7 +1227,7 @@ export async function checkReport(args, runtime) {
     const autoMode = [...(await autoModeStaleWarnings(runtime, own.paths, own.config)), ...(await autoModeInstallWarnings(runtime, own.paths, own.config, project))];
     const roles = oversightRoleWarnings(loaded.tree, own.team, own.config.hiring.policy);
     const lead = own.config.roles.lead;
-    return { sections, scope, skills, skillsDir: own.paths.skills, hires, unowned: [...unowned, ...idle, ...hooks, ...stamps, ...off, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...stalled, ...roles], lead, decisions };
+    return { sections, scope, skills, skillsDir: own.paths.skills, hires, unowned: [...unowned, ...idle, ...hooks, ...leftover, ...stamps, ...off, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...stalled, ...roles], lead, decisions };
 }
 /**
  * The batch of the owner's decisions a root team's lead asks next, over its register and every register under it; none

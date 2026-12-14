@@ -326,6 +326,13 @@
               "maximum": 10,
               "default": 2
             },
+            "leftoverBranches": {
+              "description": "More than this many branches of a repository in delivery.repos, local and on origin as last fetched, look landed on its base (no commit off it, or each commit's subject on it): BRANCH-LEFTOVER in teamrig check, for teamrig branch prune to list and delete; 0 turns the flag off.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "default": 25
+            },
             "weekLengthDays": { "description": "The length, in days, of the week plan teamrig check measures the week's tasks against.", "type": "integer", "minimum": 1, "maximum": 31, "default": 7 },
             "stopgapFiles": {
               "description": "The files teamrig check scans for stopgap T<id> tags besides every skill, a STOPGAP-DONE flag for each tag that names a finished task: paths relative to the team's project folder, or absolute; a path ending in .md is one file, any other a folder whose .md files are read.",

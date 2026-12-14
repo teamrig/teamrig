@@ -3,6 +3,7 @@ import { assigneeReadArgs, blockedByAddArgs, commentsReadArgs, fieldValueSetArgs
 import { probeAnswerOf } from "./probe.js";
 import { createdNumber, failureText, ghFailureKind, ISSUE_LIMIT, latestIssues, listIssues, readCommentsIn, readPullFilesIn, runRead, startFailureText, unreachableText } from "./issues.js";
 import { readFields } from "./fields.js";
+import { readBranchPulls } from "./branch-pulls.js";
 import { searchIn } from "./search.js";
 import { failedLogExcerpt } from "./job-log.js";
 import { listLinks } from "./links.js";
@@ -387,6 +388,12 @@ export class GitHubIssueHost {
     }
     /** Its posts marked for the response clock (tracker.clocks): the team's by its logins or the tie to the repository. */
     clocks = githubPostMarks;
+    /** The pull requests a repository's branches head (codehost.branch-pulls), read as branch-pulls.ts reads them with the access of `repo`. */
+    headPulls = { branchPulls: (repo, branches) => this.branchPulls(repo, branches) };
+    async branchPulls(repo, branches) {
+        const access = await this.tokens.accessFor(repo);
+        return access instanceof NoAccessError ? { kind: 'failed', reason: access.message } : readBranchPulls(this.gh, access, repo, branches);
+    }
     /** The changed files of a pull request (codehost.pull-files), read as pullFiles reads them. */
     changedFiles = { pullFiles: (target) => this.pullFiles(target) };
     /**

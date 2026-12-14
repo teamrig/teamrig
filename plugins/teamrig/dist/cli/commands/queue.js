@@ -199,14 +199,20 @@ async function refuseWaited(runtime, ledger, waits, mark) {
 }
 /**
  * `--exclusive`: the step takes the whole host (the lock file), waiting for every step sharing it, where a heavy step
- * would share the host under `pipeline` admission. A small step shares by definition, so the two flags refuse together.
+ * would share the host under `pipeline` admission. A step that moves a main branch (`takesShipSlot`: a merge, a ship,
+ * a deploy) takes it whole without the flag, as `teamrig merge` does: its gate run beside another heavy step timed out
+ * under the load and was killed at its limit, re-running each time (T7013). A small step shares by definition, so it
+ * refuses with either.
  */
-function exclusiveOf(args, small) {
-    const exclusive = args.switches.has('exclusive');
-    if (exclusive && small) {
+function exclusiveOf(args, small, kind) {
+    const asked = args.switches.has('exclusive');
+    if (asked && small) {
         throw new UsageError('--exclusive takes the whole host and --small shares it: give one of them');
     }
-    return exclusive;
+    if (takesShipSlot(kind) && small) {
+        throw new UsageError(`a --kind ${kind} step moves a main branch, so it takes the whole host and --small shares it: queue it without --small`);
+    }
+    return asked || takesShipSlot(kind);
 }
 /**
  * What the step asks of the host (`stepNeedOf`): its need learned from its own past runs in the ledger, or its
@@ -509,7 +515,7 @@ export async function queue(args, runtime) {
     const zone = teamZone(config, runtime);
     const say = logLineOf(runtime, zone);
     const small = args.switches.has('small');
-    const exclusive = exclusiveOf(args, small);
+    const exclusive = exclusiveOf(args, small, request.kind);
     const maxRunMinutes = maxRunMinutesOf(args, delivery.queue, small);
     const places = deliveryPlaces(delivery, kit.paths);
     const requests = teamRequestsOf(runtime.files, kit.paths, config.focus);

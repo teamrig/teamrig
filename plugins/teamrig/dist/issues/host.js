@@ -39,3 +39,12 @@ export const GITHUB_REPOS_HOST = 'github';
 export function hostKindOf(repo, lists) {
     return lists.github.repos.includes(repo) ? GITHUB_REPOS_HOST : undefined;
 }
+/**
+ * The `owner/name` a git remote's URL ends on (`https://<host>/owner/name.git`, `git@<host>:owner/name`,
+ * `ssh://git@<host>/owner/name`), lower case, as hostKindOf takes it; undefined when it ends on no two names.
+ */
+export function repoPathOf(url) {
+    const match = /[/:]([^/:\s]+)\/([^/:\s]+?)(?:\.git)?\/?$/u.exec(url.trim());
+    const [, owner, name] = match ?? [];
+    return owner === undefined || name === undefined ? undefined : `${owner}/${name}`.toLowerCase();
+}

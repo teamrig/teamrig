@@ -842,7 +842,10 @@ RESET-EXPIRING: a reset grant in [budget.resets] with uses left expires within 1
 lost; it is raised once a grant and again after each use, LOG-SIZE: a file of the team's `state` or `inbox` folder
 has reached 3 MiB, near the 4 MiB the task pane reads of a file at once, past which the pane stops reading it, with
 that file's remedy (compact for the register and the aged logs, none yet for an inbox); it is raised once a
-file, OVER-CAP: the team has more tabs open than [open.headroom.maxTabs], naming the sessions `teamrig close` closes
+file, BRANCH-LEFTOVER: more branches of a repository in `delivery.repos`, local and on origin as last fetched, look
+landed on its base (no commit off it, or each commit's subject on it) than [register.check.leftoverBranches] (default
+25, 0 turns it off), so [teamrig branch prune](#teamrig-branch-prune) `--repo <name>` lists them and with `--yes`
+deletes those it proves landed; it reads no network and is raised once a repository, OVER-CAP: the team has more tabs open than [open.headroom.maxTabs], naming the sessions `teamrig close` closes
 first, lowest-ranked work first; it is raised once while the team stands over its cap, and a team with no cap never
 shows it, HOST-CHANGED: the files of an outside terminal host pinned in [terminalHosts] no longer match its pin, naming
 the pinned and the found version and hash and the changed files where they are known; teamrig does not run that host, so
@@ -5870,7 +5873,9 @@ program that lifts it as teamrig does.
 
 Moves which kept version the kit home names current; hosts run it once their hooks point at the kit home. A named
 version is pinned, so a session start of a newer plugin leaves it current; `--latest` moves to the newest kept version
-and clears the pin. Without `--yes` it shows the move and writes nothing. Only you write it, in your terminal or by
+and clears the pin. Then it writes the kit launcher of the version it moved to (`<kit home>/bin/teamrig.mjs`), so
+`teamrig` on your PATH runs that version; it fails, saying why, when that version's copy holds no launcher it can
+write. Without `--yes` it shows the move and writes nothing. Only you write it, in your terminal or by
 typing `/teamrig`: it names the code behind every host's guards once their hooks point there, so an agent's tool call
 is refused. It waits up to 30 s while a session start copies a release, and is `REFUSED` past that: `another teamrig
 process holds the kit install lock (a session start copying a release); retry`.
@@ -5890,6 +5895,7 @@ Output:
 
 ```text
 WROTE current 0.502.1 (was 0.503.0), pinned: a session start of a newer plugin leaves it in use until teamrig kit use --latest
+WROTE /srv/ada/.teamrig/bin/teamrig.mjs: the kit launcher of teamrig 0.502.1
 ```
 
 It is `REFUSED` for a version that is not kept (it names the kept ones), one whose files no longer match its
@@ -7735,8 +7741,8 @@ to link again by hand.
 
 ### teamrig branch prune
 
-Deletes the local branches whose work is already on the base, so merged and dead branches do not pile up in a
-repository. It reads the branches, the worktrees and the history in three git calls, as of the last fetch, so fetch
+Deletes the branches whose work is already on the base, local and on origin, so merged and dead branches do not pile
+up in a repository or on its code host. The rule of thumb: a branch goes once its work is on main. It reads the branches, the worktrees and the history in three git calls, as of the last fetch, so fetch
 first. A branch with no commit off the base is deleted as it is. A branch whose every own commit has a twin that the
 base gained after the branch parted from it, with the same subject and the same patch (a rebase merge leaves it so),
 is first saved as a git bundle in the team's state archive (`archive/branches/<branch>-<tip>.bundle`), which
@@ -7750,11 +7756,24 @@ dry run: it lists each delete and the counts and changes nothing. It refuses (ex
 branches, worktrees and history; a delete that fails ends `FAILED` (exit 1), naming each branch git kept, the rest
 carried out.
 
+On origin it fetches first (pruning the remote-tracking branches of branches deleted there) and judges each branch
+there by the same rule from its remote-tracking ref; a branch whose change request merged or closed goes too, even when
+its commits are not on the base (a squash merge, or work given up), saved as a bundle
+(`archive/branches/origin-<branch>-<tip>.bundle`) first. Kept there too: a protected branch
+[pushGuard.protectedBranches], a branch heading an open change request, a branch checked out in a worktree, and every
+branch while the code host cannot read its change requests (outside a team, a repository no host list names, the
+connector off on this machine, or a failed read), as none can be shown to have no open one. Each delete is a push with
+git's own credentials, leased to the tip it was judged at, so a branch someone pushed to since is kept. A repository
+with no origin is pruned locally alone, and one whose fetch fails says so and prunes its local branches.
+
+`teamrig check` flags BRANCH-LEFTOVER while more branches of a `delivery.repos` repository than
+[register.check.leftoverBranches] look landed; run this command for that repository then.
+
 Flags:
 
 - `--repo <name>`: the team repository (`delivery.repos.<name>`) to prune; default the repository it runs in.
 - `--base <ref>`: the branch the work lands on; default the branch `origin/HEAD` names.
-- `--yes`: deletes the branches the dry run lists.
+- `--yes`: deletes the branches the dry run lists, local and on origin.
 
 Example:
 
@@ -7768,6 +7787,9 @@ Output:
 deleted t1-merged
 saved t2-landed to /home/you/.teamrig/teams/app/state/archive/branches/t2-landed-4f2a9c1.bundle, then deleted it
 OK origin/main: 2 branch(es) deleted, 1 of them saved first; kept 3: 1 the base itself, 1 with a commit whose subject is not on the base, 1 on the base by subject but not by patch
+saved origin/t4-squashed to /home/you/.teamrig/teams/app/state/archive/branches/origin-t4-squashed-9b1e0d2.bundle, then deleted it
+deleted origin/t1-merged
+OK origin against origin/main: 2 branch(es) deleted, 1 of them saved first; kept 3: 1 the base itself, 1 protected [pushGuard.protectedBranches], 1 with an open pull request
 ```
 
 ### teamrig queue
@@ -8066,7 +8088,9 @@ Flags:
 - `--small`: share the host with other small steps while memory allows, instead of taking the lock (see above).
 - `--exclusive`: take the whole host, waiting for every step sharing it to end, where a heavy step would share it
   under `pipeline` admission: for a step that must run alone, such as one timed or one that takes the disk for
-  itself (see above). With `--small`, refused (exit 64).
+  itself (see above). With `--small`, refused (exit 64). A `--kind merge`, `ship` or `deploy` step takes the whole
+  host without the flag, as `teamrig merge` does, so a gate that moves a main branch never runs timed beside another
+  heavy step, and refuses `--small` (exit 64).
 - `--pre-push`: a git pre-push hook's checks: reuse or record their pass on this clean tree, and decline a push
   whose checks waited over a minute for the lock (see above).
 - `--detach`: return at once with `QUEUED <id>` and run the step hidden, its output in a log and its start and end in

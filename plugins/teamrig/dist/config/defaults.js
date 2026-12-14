@@ -53,6 +53,8 @@ export const DEFAULT_REGISTER = {
      * 3 at the median and 9 at the 90th percentile; the two days past 10 (36 and 19) were the run that raised the question.
      * goalProgressDays: a working day that moves no planned task is the drift to catch the next morning.
      * overSizeMultiple: the old register flagged a task whose cost passed twice its estimate (T327).
+     * leftoverBranches: a team prunes its landed branches with `teamrig branch prune` once their count reaches a page of
+     * `git branch` output (T6932); fewer than that cost nothing to keep.
      * blockerOpenAfterHours: a blocker is fixed now, so half a working day unfixed is the time to ask why (T4329).
      */
     check: {
@@ -63,6 +65,7 @@ export const DEFAULT_REGISTER = {
         maxSelfMadePerDay: 10,
         goalProgressDays: 1,
         overSizeMultiple: 2,
+        leftoverBranches: 25,
         weekLengthDays: 7,
         stopgapFiles: ['CLAUDE.md', '.claude/rules'],
     },

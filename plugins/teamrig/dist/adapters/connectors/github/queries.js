@@ -156,8 +156,30 @@ export const OPEN_PULLS_QUERY = `query($owner: String!, $name: String!, $after: 
     }
   }
 }`;
+/** Branches one read of the pull requests branches head names (T6932): each one aliased connection of the query. */
+export const BRANCH_PULLS_BATCH = 25;
+/** Pull requests one branch's read lists: a branch heads few; one heading more reads as having an open one (branch-pulls.ts). */
+export const PULLS_PER_HEAD = 20;
+/** The variable each branch of a branch-pulls read goes in: `h0` to `h24`. */
+export const HEAD_VARIABLES = Array.from({ length: BRANCH_PULLS_BATCH }, (_, index) => `h${String(index)}`);
+/**
+ * The pull requests in any state each of up to BRANCH_PULLS_BATCH branches heads, as `branch prune` reads them before
+ * it deletes a branch on the remote: only each one's state and whether it comes from a fork, the newest change first.
+ * Every variable is required, so a read of fewer branches repeats its last one rather than leave one out, which GitHub
+ * would read as no head at all: every pull request of the repository.
+ */
+export const BRANCH_PULLS_QUERY = `query($owner: String!, $name: String!, ${HEAD_VARIABLES.map((head) => `$${head}: String!`).join(', ')}) {
+  repository(owner: $owner, name: $name) {
+${HEAD_VARIABLES.map((head) => `    ${head}: pullRequests(headRefName: $${head}, first: ${PULLS_PER_HEAD}, states: [OPEN, MERGED, CLOSED], orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount nodes { state isCrossRepository } }`).join('\n')}
+  }
+}`;
+/** The arguments for one read of the pull requests `heads` head in `owner/name`; `heads` holds BRANCH_PULLS_BATCH names. */
+export function branchPullsArgs(owner, name, heads) {
+    return ['api', 'graphql', ...field('query', BRANCH_PULLS_QUERY), ...field('owner', owner), ...field('name', name), ...HEAD_VARIABLES.flatMap((head, index) => field(head, heads[index] ?? ''))];
+}
 /** Each shipped text with the variables it declares: gh.ts runs a query only with these, each at most once. */
 export const QUERY_VARIABLES = new Map([
+    [BRANCH_PULLS_QUERY, new Set(['owner', 'name', ...HEAD_VARIABLES])],
     [OPEN_ISSUES_QUERY, new Set(['owner', 'name', 'after'])],
     [CLOSED_ISSUES_QUERY, new Set(['owner', 'name', 'after', 'since'])],
     [ISSUE_LINKS_QUERY, new Set(['owner', 'name', 'after'])],

@@ -1,6 +1,6 @@
-import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { EXIT_CLEAN, EXIT_FINDINGS } from '../lib/exit.ts';
+import { readRegularFile } from '../lib/files.ts';
 import { gitSyncIn } from '../lib/git.ts';
 import { takeRoot } from '../lib/repo-root.ts';
 import { runMain } from '../lib/run-main.ts';
@@ -12,17 +12,16 @@ const USAGE = 'usage: invisible-chars-cli.ts [--root <repo>]';
 /**
  * The text files git holds or would add in the repo, sorted by their `/` path so each OS lists the hits in one order.
  * A file with a NUL byte near its start is binary, an image or a font, and is passed over; so is a path git lists that
- * is no file on disk, one deleted and not yet committed or a submodule.
+ * is no file on disk, one deleted and not yet committed or a submodule, and a symbolic link, whose target may lie
+ * outside the repo (git holds a link as its target's path, not as text a reader sees).
  */
 function repoFiles(root: string): readonly TextFile[] {
   const listed = gitSyncIn(root)(['ls-files', '-z', '--cached', '--others', '--exclude-standard'])
     .split('\0')
     .filter((path) => path !== '');
   return [...new Set(listed)].sort().flatMap((path) => {
-    const absolute = join(root, path);
-    if (statSync(absolute, { throwIfNoEntry: false })?.isFile() !== true) return [];
-    const bytes = readFileSync(absolute);
-    return isBinary(bytes) ? [] : [{ path, text: bytes.toString('utf8') }];
+    const bytes = readRegularFile(join(root, path));
+    return bytes === undefined || isBinary(bytes) ? [] : [{ path, text: bytes.toString('utf8') }];
   });
 }
 

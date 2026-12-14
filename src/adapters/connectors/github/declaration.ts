@@ -68,6 +68,7 @@ export const declaration: ConnectorDeclaration = {
     'codehost.review-posts': SUPPORTED,
     'codehost.linked-pulls': SUPPORTED,
     'codehost.pull-files': SUPPORTED,
+    'codehost.branch-pulls': SUPPORTED,
     'chat.send': NOT_A_CHAT_APP,
     'chat.split': NOT_A_CHAT_APP,
     'chat.start': NOT_A_CHAT_APP,

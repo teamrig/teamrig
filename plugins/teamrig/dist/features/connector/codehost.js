@@ -7,4 +7,5 @@ export const CODEHOST_FEATURES = {
     'codehost.review-posts': { kind: 'codehost', doc: 'review comments and reviews in the mention scan', byDefault: 'on' },
     'codehost.linked-pulls': { kind: 'codehost', doc: 'how many open pull requests close an issue', byDefault: 'on' },
     'codehost.pull-files': { kind: 'codehost', doc: 'the paths a pull request changes, so issue intake asks only the owners of its areas', byDefault: 'on' },
+    'codehost.branch-pulls': { kind: 'codehost', doc: 'the pull requests each branch heads, so `branch prune` keeps a remote branch with one open', byDefault: 'on' },
 };

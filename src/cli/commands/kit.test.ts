@@ -88,6 +88,28 @@ describe('teamrig kit', () => {
       assert.equal((await readKitCurrent(kit.files, KIT))?.pinned, false);
     });
 
+    it('writes the kit launcher of the version it moves to, named or --latest, so teamrig on PATH runs it (T7072)', async () => {
+      await keptWith('0.509.0');
+      assert.equal(kit.files.get(cliLauncherPath(KIT)), kitReleaseLauncher('0.509.0'));
+      const named = await kit.run(['kit', 'use', '0.507.0', '--yes'], options);
+      assert.equal(named.code, EXIT.ok, named.stdout.join('\n'));
+      assert.equal(named.stdout[1], `WROTE ${cliLauncherPath(KIT)}: the kit launcher of teamrig 0.507.0`);
+      assert.equal(kit.files.get(cliLauncherPath(KIT)), kitReleaseLauncher('0.507.0'));
+      const latest = await kit.run(['kit', 'use', '--latest', '--yes'], options);
+      assert.equal(latest.code, EXIT.ok, latest.stdout.join('\n'));
+      assert.equal(kit.files.get(cliLauncherPath(KIT)), kitReleaseLauncher('0.509.0'));
+      assert.equal(await hookLauncherProblem(kit.files, KIT), undefined);
+    });
+
+    it('fails when the version it moved to ships no kit launcher, saying so', async () => {
+      await keptWith('0.509.0');
+      await writeKeptKitVersion(kit.files, KIT, '0.504.0', { launcher: false });
+      const result = await kit.run(['kit', 'use', '0.504.0', '--yes'], options);
+      assert.equal(result.code, EXIT.failed);
+      assert.match(result.stdout[1] ?? '', /^NOTE the kit launcher is not written: /u);
+      assert.equal((await readKitCurrent(kit.files, KIT))?.version, '0.504.0');
+    });
+
     it('refuses a version that is not kept, and one whose files changed, moving nothing', async () => {
       await keptWith('0.509.0');
       const missing = await kit.run(['kit', 'use', '0.400.0', '--yes'], options);
