@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { teamConfigFile } from '../../src/core/home.ts';
 import type { RunRequest, RunResult } from './dist-smoke.ts';
-import { callSteps, freshRun, gateEnv, gateRuns, homeLayout, pinnedReleases, runGate, taskTitle, upgradeRun, type GateInput } from './kit-gate.ts';
+import { callSteps, freshRun, gateEnv, gateRuns, homeLayout, pinnedReleases, restoreUserPath, runGate, taskTitle, upgradeRun, type GateInput, type UserPath } from './kit-gate.ts';
 
 const ROOT = '/scratch/kit-gate-1';
 const NODE = '/usr/bin/node';
@@ -161,5 +161,35 @@ describe('kit gate', () => {
     const { readFile } = await import('node:fs/promises');
     const pins = pinnedReleases(await readFile(new URL('./kit-gate.json', import.meta.url), 'utf8'));
     assert.ok(Array.isArray(pins) && pins.length >= 2, String(pins));
+  });
+
+  describe('restoreUserPath', () => {
+    /** A user Path in memory that a kit install set to `now`, recording each write. */
+    function userPath(now: string): UserPath & { readonly written: string[] } {
+      const written: string[] = [];
+      let value = now;
+      return {
+        written,
+        read: () => value,
+        write: (next) => {
+          written.push(next);
+          value = next;
+        },
+      };
+    }
+
+    it('writes back the Path read before the gate when a kit install changed it', () => {
+      const path = userPath('%USERPROFILE%\\bin;C:\\scratch\\.teamrig\\bin');
+      assert.equal(restoreUserPath('%USERPROFILE%\\bin', path), true);
+      assert.deepEqual(path.written, ['%USERPROFILE%\\bin']);
+    });
+
+    it('writes nothing when the Path is as it was, or when there is no user Path to keep', () => {
+      const path = userPath('%USERPROFILE%\\bin');
+      assert.equal(restoreUserPath('%USERPROFILE%\\bin', path), false);
+      assert.equal(restoreUserPath(undefined, path), false);
+      assert.equal(restoreUserPath('%USERPROFILE%\\bin', undefined), false);
+      assert.deepEqual(path.written, []);
+    });
   });
 });

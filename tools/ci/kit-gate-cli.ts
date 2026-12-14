@@ -11,7 +11,7 @@ import { EXIT_CLEAN, EXIT_FINDINGS, EXIT_USAGE } from '../lib/exit.ts';
 import { isRecord, stringField } from '../lib/guards.ts';
 import { runMain } from '../lib/run-main.ts';
 import { inheritedValue, removeScratchHome } from './fresh-install.ts';
-import { gateEnv, gateRuns, pinnedReleases, runGate, type GateInput, type GateRelease, type GateRun } from './kit-gate.ts';
+import { gateEnv, gateRuns, pinnedReleases, restoreUserPath, runGate, type GateInput, type GateRelease, type GateRun, type UserPath } from './kit-gate.ts';
 import { spawnRun } from './spawn-run.ts';
 
 /** A clone, an install or a call: a kit install copies a whole release, which a slow runner's disk takes a while for. */
@@ -23,9 +23,17 @@ const USER_PATH_WRITE = "Set-ItemProperty -Path 'HKCU:\\Environment' -Name Path 
 
 function powershell(command: string, env: Readonly<Record<string, string | undefined>>): string {
   const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8', env, windowsHide: true });
-  if (result.status !== 0) throw new Error(`kit-gate: powershell failed (exit ${String(result.status)}): ${result.stderr.trim()}`);
+  if (result.status !== 0) throw new Error(`powershell failed (exit ${String(result.status)}): ${result.stderr.trim()}`);
   return result.stdout.replace(/\r?\n$/u, '');
 }
+
+/** The user's own Path in the registry, which only Windows keeps apart from the process's. */
+const WINDOWS_USER_PATH: UserPath = {
+  read: () => powershell(USER_PATH_READ, process.env),
+  write: (value) => {
+    powershell(USER_PATH_WRITE, { ...process.env, KIT_GATE_USER_PATH: value });
+  },
+};
 
 /**
  * Runs the kit gate (kit-gate.ts) on this checkout's built release, against the older releases kit-gate.json pins,
@@ -43,10 +51,11 @@ async function main(): Promise<number> {
   const plugin = resolve('plugins/teamrig');
   const manifest: unknown = JSON.parse(readFileSync(join(plugin, '.claude-plugin', 'plugin.json'), 'utf8'));
   const version = isRecord(manifest) ? stringField(manifest, 'version') : undefined;
-  if (version === undefined) throw new Error('kit-gate: plugin.json names no version');
+  if (version === undefined) throw new Error('plugin.json names no version');
   const head = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
   const built: GateRelease = { version, commit: head, plugin };
-  const savedPath = process.platform === 'win32' ? powershell(USER_PATH_READ, process.env) : undefined;
+  const userPath = process.platform === 'win32' ? WINDOWS_USER_PATH : undefined;
+  const savedPath = userPath?.read();
   // The native realpath spells out Windows' short 8.3 names.
   const root = mkdtempSync(join(realpathSync.native(tmpdir()), 'teamrig-kit-gate-'));
   const mark = nodeInstallMark(process.platform, nodeProgramRunner(INSTALL_MARK_TIMEOUT_MS), process.env['SystemRoot']);
@@ -77,10 +86,7 @@ async function main(): Promise<number> {
     // A kit install marks its copy read-only to the account (src/kit/install-mark.ts), which a plain removal cannot take.
     for (const each of runs) await removeScratchHome(each.home, mark, (path) => rmSync(path, { recursive: true, force: true, maxRetries: 5 }));
     rmSync(root, { recursive: true, force: true, maxRetries: 5 });
-    if (savedPath !== undefined && powershell(USER_PATH_READ, process.env) !== savedPath) {
-      powershell(USER_PATH_WRITE, { ...process.env, KIT_GATE_USER_PATH: savedPath });
-      console.log('  the user Path the kit installs changed is written back');
-    }
+    if (restoreUserPath(savedPath, userPath)) console.log('  the user Path the kit installs changed is written back');
   }
   if (findings.length === 0) {
     console.log(`kit-gate: ${built.version} installs, upgrades from ${from.map((each) => each.version).join(', ')} and rolls back, through the kit launcher on ${process.platform}`);

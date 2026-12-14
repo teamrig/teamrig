@@ -296,3 +296,19 @@ export function pinnedReleases(text: string): readonly PinnedRelease[] | string 
   }
   return pinned;
 }
+
+/** The user's own Path, read and written unexpanded: what kit install's PATH step writes on Windows. */
+export interface UserPath {
+  readonly read: () => string;
+  readonly write: (value: string) => void;
+}
+
+/**
+ * Writes back the user Path read before the gate, when a kit install of the run changed it; true when it wrote. With no
+ * user Path to keep (no Windows), it writes nothing.
+ */
+export function restoreUserPath(saved: string | undefined, userPath: UserPath | undefined): boolean {
+  if (saved === undefined || userPath === undefined || userPath.read() === saved) return false;
+  userPath.write(saved);
+  return true;
+}
