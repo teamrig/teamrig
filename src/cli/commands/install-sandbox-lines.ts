@@ -11,8 +11,8 @@ import { hostPresence, type HostOutcome } from './setup-hosts.ts';
 
 /**
  * `teamrig install`'s sandbox lines step (T7021, security condition T6953 C6): for a host where passing a start's
- * sandbox pins costs the session a feature (`SessionLauncher.configPins`, Codex CLI's shared server), the person's own
- * config file is set to hold the pins of the team's workspace-write restriction, so a start passes none. The settings
+ * sandbox pins costs the session a feature (`SessionLauncher.configPins`, such as an AI CLI whose sessions share one
+ * server), the person's own config file is set to hold the pins of the team's workspace-write restriction, so a start passes none. The settings
  * change every session of the person's, a session outside teamrig too, so the step writes them only for a team whose
  * `open.restriction.sandbox` is workspace-write: no team, or another restriction, starts with no such pins, and the
  * lines would change every session for nothing. A session whose own restriction differs passes its pins at start, as
