@@ -114,6 +114,21 @@ describe('config set', () => {
     assert.equal(await kit.files.read(CONFIG_PATH), before);
   });
 
+  it('sets the automatic restart to true, false or lead, and refuses any other word (#3426)', async () => {
+    const kit = await teamWithSchema();
+    for (const [word, value] of [['true', true], ['lead', 'lead'], ['false', false]] as const) {
+      const result = await kit.run(['config', 'set', 'refresh.autoRestart', word, '--yes'], AS_LEAD);
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      const refresh = (await fileOf(kit))['refresh'];
+      assert.equal(isRecord(refresh) ? refresh['autoRestart'] : undefined, value, word);
+    }
+    const before = await kit.files.read(CONFIG_PATH);
+    const members = await kit.run(['config', 'set', 'refresh.autoRestart', 'members', '--yes'], AS_LEAD);
+    assert.equal(members.code, EXIT.refused);
+    assert.match(members.stdout[0] ?? '', /refresh\.autoRestart takes one of true, false, "lead", not "members"$/);
+    assert.equal(await kit.files.read(CONFIG_PATH), before);
+  });
+
   it('refuses a value the key does not take, naming what it takes', async () => {
     const kit = await teamWithSchema();
     const result = await kit.run(['config', 'set', 'messages.maxLines', '99', '--yes'], AS_LEAD);

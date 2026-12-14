@@ -155,6 +155,40 @@ describe('settingRows', () => {
     assert.deepEqual(unlisted.filter((row) => row.editable).map((row) => row.path), []);
   });
 
+  it('reads an anyOf of choices as one value a word gives, and one that may hold a map or a list as a structure (#3426)', () => {
+    const schema: JsonRecord = {
+      properties: {
+        refresh: {
+          type: 'object',
+          properties: {
+            autoRestart: { description: 'Restart.', anyOf: [{ type: 'boolean' }, { enum: ['lead'] }], default: 'lead' },
+            onOff: { description: 'On or off.', anyOf: [{ type: 'boolean' }, { enum: [true] }] },
+            names: { description: 'A preset or a map.', anyOf: [{ enum: ['auto'] }, { type: 'object' }] },
+            holders: { description: 'Team or a list.', anyOf: [{ enum: ['team'] }, { type: 'array', items: { type: 'string' } }] },
+          },
+        },
+      },
+    };
+    const lead = new Set(['refresh.autoRestart', 'refresh.onOff', 'refresh.names', 'refresh.holders']);
+    const choices = settingRows(schema, { refresh: { autoRestart: true } }, [], lead);
+    assert.deepEqual(rowAt(choices, 'refresh.autoRestart'), {
+      path: 'refresh.autoRestart',
+      group: 'refresh',
+      type: 'string',
+      enum: [true, false, 'lead'],
+      value: true,
+      default: 'lead',
+      isDefault: false,
+      meaning: 'Restart.',
+      editable: true,
+    });
+    assert.deepEqual([rowAt(choices, 'refresh.onOff').type, rowAt(choices, 'refresh.onOff').enum], ['boolean', [true, false]]);
+    for (const path of ['refresh.names', 'refresh.holders']) {
+      assert.deepEqual([rowAt(choices, path).editable, rowAt(choices, path).enum], [false, undefined], path);
+      assert.match(rowAt(choices, path).readOnly ?? '', /^a list of records or a map/, path);
+    }
+  });
+
   it('picks the rows at a path or under it, none for an unknown one', () => {
     assert.deepEqual(rowsUnder(rows, 'messages').map((row) => row.path), ['messages.maxLines', 'messages.mode', 'messages.tags']);
     assert.deepEqual(rowsUnder(rows, 'messages.mode').map((row) => row.path), ['messages.mode']);
