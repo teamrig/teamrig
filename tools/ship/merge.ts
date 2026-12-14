@@ -1026,9 +1026,33 @@ function changeHead(args: MergeArgs, deps: MergeDeps, profile: RepoProfile): Mer
   const head = args.head ?? checkedOutBranch(deps.git);
   if (head === profile.main) throw new Error(`${head} is the branch merged into: ship a change branch`);
   deps.git('fetch', '--quiet', 'origin', head, profile.main);
-  const sha = deps.git('rev-parse', `refs/heads/${head}`);
-  if (deps.git('rev-parse', `refs/remotes/origin/${head}`) !== sha) throw new Error(`${head} ${sha.slice(0, 7)} is not pushed: push it first`);
+  const local = deps.git('rev-parse', `refs/heads/${head}`);
+  const pushed = deps.git('rev-parse', `refs/remotes/origin/${head}`);
+  const sha = local === pushed ? local : resumedFromPushed(head, local, pushed, deps);
   return { head, sha, opens: true, refusal: null };
+}
+
+/** Whether two runs of work commits carry the same patches in the same order. */
+function samePatches(a: readonly WorkCommit[], b: readonly WorkCommit[]): boolean {
+  return a.length === b.length && a.every((commit, i) => commit.patch === b[i]?.patch);
+}
+
+/**
+ * The pushed head of a branch whose local head is not pushed but only replays it (T7044): a merge killed mid catch-up
+ * leaves the worktree on its unpushed rebase of the same work commits, and the re-run goes on from what origin has,
+ * catching up again itself. Any other difference is work origin lacks, so the head must be pushed first.
+ */
+function resumedFromPushed(head: string, local: string, pushed: string, deps: MergeDeps): string {
+  const notPushed = `${head} ${local.slice(0, 7)} is not pushed: push it first`;
+  const work = deps.workOf(local);
+  if (work.length === 0 || !samePatches(work, deps.workOf(pushed))) throw new Error(notPushed);
+  const replay = `it replays the pushed ${pushed.slice(0, 7)} patch for patch`;
+  // reset --keep moves the branch checked out in the repo dir; any other branch, or local changes, stay the caller's.
+  if (deps.git('rev-parse', '--abbrev-ref', 'HEAD') !== head) throw new Error(`${notPushed} (${replay}, but is not checked out in the repo dir)`);
+  if (deps.git('status', '--porcelain') !== '') throw new Error(`${notPushed} (${replay}, but the repo dir has changes)`);
+  deps.git('reset', '--quiet', '--keep', `refs/remotes/origin/${head}`);
+  deps.out(`resumed ${head} at the pushed ${pushed.slice(0, 7)}: the local ${local.slice(0, 7)} replayed its ${work.length} work commit(s) unpushed`);
+  return pushed;
 }
 
 /**

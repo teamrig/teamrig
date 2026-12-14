@@ -29,6 +29,12 @@ import { INSTALL_SCRIPT, NPM_REGISTRY, PACKAGE_BIN, PACKAGE_NAME, PACKED_FILES, 
 /** The workflow whose npm job alone publishes the package, as a path in the release repository. */
 export const NPM_PUBLISH_WORKFLOW = '.github/workflows/release-promote.yml';
 
+/**
+ * The digest npm's provenance names its tarball by. gh hashes the file with sha256 unless told otherwise, finds no
+ * subject of that digest in a bundle that holds only sha512, and fails every version as unsigned (T7149).
+ */
+export const NPM_PROVENANCE_DIGEST = 'sha512';
+
 /** The version the owner published by hand to reserve the name (T6403), with no provenance. */
 export const PLACEHOLDER_VERSION = '0.0.0';
 
@@ -241,6 +247,8 @@ async function checkProvenance(ports: NpmWatchPorts, version: string, tarball: s
       '--deny-self-hosted-runners',
       '--predicate-type',
       PROVENANCE_PREDICATE,
+      '--digest-alg',
+      NPM_PROVENANCE_DIGEST,
       '--format',
       'json',
     ],

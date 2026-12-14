@@ -709,6 +709,10 @@ interface RunFixture {
   /** What `rev-parse --abbrev-ref HEAD` prints in the repo dir: a branch, or HEAD when detached. */
   checkedOut?: string;
   pushedSha?: string;
+  /** The branch's local head, SHA unless given: a head a killed merge left on an unpushed replay (T7044). */
+  localSha?: string;
+  /** What `status --porcelain` prints in the repo dir; nothing unless given. */
+  changes?: string;
   subjects?: string;
   credential?: Credential;
   rounds?: readonly (readonly JobState[])[];
@@ -906,8 +910,10 @@ function runFixture(fixture: RunFixture = {}): {
     'remote get-url origin': fixture.remote ?? `git@github.com:${REPO}.git`,
     'rev-parse --abbrev-ref HEAD': fixture.checkedOut ?? BRANCH,
     [`fetch --quiet origin ${BRANCH} main`]: '',
-    [`rev-parse refs/heads/${BRANCH}`]: SHA,
+    [`rev-parse refs/heads/${BRANCH}`]: fixture.localSha ?? SHA,
     [`rev-parse refs/remotes/origin/${BRANCH}`]: fixture.pushedSha ?? SHA,
+    'status --porcelain': fixture.changes ?? '',
+    [`reset --quiet --keep refs/remotes/origin/${BRANCH}`]: '',
     [`log --reverse --format=%s refs/remotes/origin/main..${SHA}`]: fixture.subjects ?? 'cli: a\ndocs: b',
     'fetch --quiet origin main': '',
     'rev-parse refs/remotes/origin/main': fixture.mainTip ?? BASE,
@@ -1123,6 +1129,36 @@ test('refuses a head that is not pushed, an empty range or a repo with no profil
   ] as const) {
     const { deps, ghFor } = runFixture(fixture);
     await assert.rejects(runMerge(ARGS, deps), message);
+    assert.equal(ghFor.mock.callCount(), 0);
+  }
+});
+
+/** A local head a killed merge left: the pushed SHA's two work commits replayed under new shas, never pushed (T7044). */
+const REPLAY = 'replay0aaa';
+const REPLAY_WORK = { [SHA]: APPROVED_WORK, [REPLAY]: REBASED_WORK };
+const RESET = `reset --quiet --keep refs/remotes/origin/${BRANCH}`;
+
+test('a local head that only replays the pushed head patch for patch is reset to it and merged (T7044)', async () => {
+  const { deps, gitCalls, out, err } = runFixture({ localSha: REPLAY, work: REPLAY_WORK });
+  assert.equal(await runMerge({ ...ARGS, approved: 'abc1234' }, deps), 0);
+  assert.deepEqual(err, []);
+  assert.ok(gitCalls.includes(RESET));
+  assert.ok(out.includes(`resumed ${BRANCH} at the pushed abc1234: the local replay0 replayed its 2 work commit(s) unpushed`));
+  assert.equal(out.at(-1), 'MERGED #3 into main, now at main999');
+});
+
+test('a local head that differs from the pushed one in work, is not checked out or has changes is refused and never reset (T7044)', async () => {
+  const notPushed = `${BRANCH} replay0 is not pushed: push it first`;
+  const replay = 'it replays the pushed abc1234 patch for patch';
+  for (const [fixture, message] of [
+    [{ localSha: REPLAY, work: { [SHA]: APPROVED_WORK, [REPLAY]: [...REBASED_WORK, { sha: 'eeee5555eeee', subject: 'cli: c', merge: false, patch: 'patch-c' }] } }, notPushed],
+    [{ localSha: REPLAY, work: { [SHA]: APPROVED_WORK, [REPLAY]: [] } }, notPushed],
+    [{ localSha: REPLAY, work: REPLAY_WORK, checkedOut: 'other-branch' }, `${notPushed} (${replay}, but is not checked out in the repo dir)`],
+    [{ localSha: REPLAY, work: REPLAY_WORK, changes: ' M src/a.ts' }, `${notPushed} (${replay}, but the repo dir has changes)`],
+  ] as const) {
+    const { deps, gitCalls, ghFor } = runFixture(fixture);
+    await assert.rejects(runMerge(ARGS, deps), { message });
+    assert.ok(!gitCalls.includes(RESET));
     assert.equal(ghFor.mock.callCount(), 0);
   }
 });

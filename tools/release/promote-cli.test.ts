@@ -39,6 +39,24 @@ describe('promote CLI', () => {
     assert.match(run.stderr, /^promote: /);
   });
 
+  it("refuses a hotfix run by hand that the workflow token dispatched, and leaves the remote's release branch", () => {
+    const stable = head();
+    repo.write('plugin.txt', 'v1.1.0');
+    repo.git('commit', '-q', '-am', 'v1.1.0');
+    repo.git('tag', 'v1.1.0');
+    repo.git('push', '-q', 'origin', 'HEAD:refs/heads/preview', 'refs/tags/v1.1.0');
+    const args = ['--hotfix-tag', 'v1.1.0', '--hotfix-sha', head()];
+    const dispatched = { GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_ACTOR: 'github-actions[bot]', GITHUB_TRIGGERING_ACTOR: 'github-actions[bot]' };
+    const run = repo.run(CLI, args, dispatched);
+    assert.equal(run.status, 2, run.stdout);
+    assert.equal(run.stdout, '');
+    assert.match(run.stderr, /^promote: a run by hand that github-actions\[bot\] started or re-ran is refused/);
+    assert.equal(repo.git('ls-remote', origin, 'refs/heads/release').split('\t')[0], stable);
+    const byPerson = repo.run(CLI, [...args, '--dry-run'], { ...dispatched, GITHUB_ACTOR: 'a-maintainer', GITHUB_TRIGGERING_ACTOR: 'a-maintainer' });
+    assert.equal(byPerson.status, 0, byPerson.stderr);
+    assert.match(byPerson.stdout, /would move release from/);
+  });
+
   it('does nothing, exit 0, on a remote with no preview branch', () => {
     const run = repo.run(CLI, ['--hotfix-tag', '', '--hotfix-sha', '']);
     assert.equal(run.status, 0, run.stderr);
