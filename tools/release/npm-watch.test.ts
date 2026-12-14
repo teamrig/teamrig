@@ -170,6 +170,9 @@ describe('npm watch', () => {
       '--deny-self-hosted-runners',
       '--predicate-type',
       PROVENANCE_PREDICATE,
+      // npm's provenance names the tarball by sha512 alone; gh's default sha256 finds no subject (T7149).
+      '--digest-alg',
+      'sha512',
       '--format',
       'json',
     ]);
