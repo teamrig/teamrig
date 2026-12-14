@@ -8528,8 +8528,11 @@ inbox gets `merge <id> started: merge <branch>; log <path>` when it takes the ho
 (`REFUSED ...`). A detached merge whose process ended with no end of its own is told as a detached step's death is,
 `merge <id> died ...`; a push it was running keeps its ledger step open, as a killed merge's does.
 
-Exit 0 merged, 1 failed (FAILED and the reason; the branch is kept), 2 when the dependency check, the decision record
-gate, the owner-approval check, the review gate or a self-merge gate refused it, 75 when the merge command waits.
+Exit 0 merged, 1 failed (FAILED and the reason; the branch is kept), 2 when the install check, the dependency check,
+the decision record gate, the owner-approval check, the review gate or a self-merge gate refused it, 75 when the merge
+command waits. The install check runs after the rebase: the rebased `package-lock.json` names a package missing from
+the install the checkout's `node_modules` holds or links to, as a queued step's check reads it, so the push's checks
+would fail on it (a package at another version only prints a warning).
 
 Owner approvals (the owner proof not off): after the dependency check, `teamrig merge` weighs the task the branch
 names (`t<n>-…`, as the review gate reads it). A task that ever waited on `approval:<owner>` (`register.ownerSource`)
