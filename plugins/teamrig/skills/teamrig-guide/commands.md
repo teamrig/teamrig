@@ -573,10 +573,12 @@ An approved task shows `· lead approved`
 in its waiting text and `check` flags it `READY` until its owner sets the next status, which clears the answer.
 To hold an approved task until another task lands or a time comes, set it waiting again with the approval wait and the
 new one (`--waits approval:<lead>,task:T<id>`): that keeps the approval, and `check` flags the task `READY` once the
-new wait clears, so merge then. Setting the same waits again keeps the approval only when the note names the
+new wait clears, so merge then. A step of someone other than the approver holds it the same way and keeps the
+approval, say the owner's hand step before the merge (`--waits approval:<lead>,decision:owner`); the idle pass offers
+the task to no one until that wait is answered. Setting the same waits again keeps the approval only when the note names the
 approved head, as fully as the approval wrote it, and no other commit, say `merge refused, head <sha>`; a note with
 no head ("new head ready, please re-approve") or another commit asks anew, as adding a decision or another approval
-does, and a new head always needs one, since `ship.ts merge` takes only a head the approval's note names.
+of the approver does, and a new head always needs one, since `ship.ts merge` takes only a head the approval's note names.
 Any set before the step ends (a status but `verifying`, `done` or `dropped`) that would clear the approval, a new
 head's ask included, would leave a merge waiting on it refused, so `set` refuses it: record progress with
 `teamrig update T<id> --note "..."`, or add `--drop-approval` to give the approval up for a new ask.
