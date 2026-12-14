@@ -404,7 +404,8 @@ matrix.
   `tools/release/release-hold.json` (`{ "v0.510.0": "why" }`, written through a pull request) is skipped; only that
   one. A hotfix goes to stable at once, with no soak: once the lead approves its preview tag and sha on the release
   task, run the workflow by hand with both; it refuses a tag that names another commit, a held one and anything but a
-  fast-forward.
+  fast-forward. Only a person runs it by hand: a run that a workflow's own token dispatched or re-ran
+  (`github-actions[bot]`) moves nothing, and neither builds a `release` run by hand (`tools/release/dispatch-actor.ts`).
 - npm carries only the installer: after each promote run, the workflow's `npm` job publishes stable's
   `install-teamrig.js` as the package `teamrig` when the registry's `latest` is older (`tools/release/npm-publish.ts`;
   equal is done, newer refused). It runs main's tools on the runner's own Node with stable checked out apart as data,
