@@ -29,6 +29,7 @@ import { EXIT, RefusedError } from "../runtime.js";
 import { readMeasuredTurns, readTodayWPerPct } from "../stored-week.js";
 import { TreeTasks } from "../tree-tasks.js";
 import { loadTree } from "../tree.js";
+import { tabBoundInAnotherTeam } from "./tab-session.js";
 import { verifyNoteOf } from "./verify-queue.js";
 /** The host's session running the command, as its host tells it, so the reminder hook can follow it; null outside one. */
 function hostSessionOf(runtime) {
@@ -41,15 +42,22 @@ export function rebindRefusal(bound, area, mark) {
         `which the guards read as who runs a command, so a tool call, a script or a hook (${mark} is set) cannot move it. Read ${bound}'s inbox here; ` +
         `to move the tab, the person types /${KIT_NAME} inbox read --session ${area} in it, or ${area} runs in its own tab.`);
 }
+/** Why a tool call's `inbox read` may not bind a tab bound in another team (`bound`) to `target`, this team's session. */
+export function teamRebindRefusal(bound, target, mark) {
+    return (`this tab is ${bound.team}'s ${bound.session}: a tab bound in one team binds in no other team from a tool call, a script or a hook ` +
+        `(${mark} is set), so it is not made ${target}. Run ${target} in its own tab, or the person types /${KIT_NAME} inbox read in this one.`);
+}
 /**
  * `inbox read`: prints the caller's unread lines, but those the prompt hook showed this Claude Code
  * session, and marks them all read; then, when the caller holds verifying tasks, its verify queue in one line.
- * In any run but the person's own (`runBy`), it refuses to move a tab already bound to another session of the roster.
+ * In any run but the person's own (`runBy`), it refuses to move a tab already bound to another session of the roster,
+ * or to bind one bound in another team of the kit home.
  */
 export async function read(args, runtime) {
     noPositionals(args);
     const caller = callerOf(args.flags, runtime.env);
-    const kit = await openTeamKit(runtime);
+    const { team } = await findTeam(runtime);
+    const kit = await openKit(runtime, team);
     const config = requireConfig(kit, runtime, 'read');
     const roster = await rosterOf(runtime, kit, config);
     const area = sessionIdOf(roster, caller);
@@ -63,6 +71,12 @@ export async function read(args, runtime) {
         if (bound !== undefined) {
             const moving = `${KIT_NAME} inbox read --session ${area} in this tab, the ${bound} session, which it would make the ${area} session,`;
             throw new RefusedError(by.kind === 'agent' ? rebindRefusal(bound, area, by.mark) : untoldRefusal(moving, by.notice));
+        }
+        // Each team keeps its own marks (T3127): a tab bound in another team binds in none of this one's sessions.
+        const elsewhere = hostSession === null ? undefined : await tabBoundInAnotherTeam(runtime, team, kit, roster, hostSession);
+        if (elsewhere !== undefined) {
+            const moving = `${KIT_NAME} inbox read --session ${area} in this tab, ${elsewhere.team}'s ${elsewhere.session} session, which it would bind to ${team}'s ${area} session,`;
+            throw new RefusedError(by.kind === 'agent' ? teamRebindRefusal(elsewhere, `${team}'s ${area}`, by.mark) : untoldRefusal(moving, by.notice));
         }
     }
     const now = new Date(runtime.clock.now());

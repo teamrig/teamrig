@@ -141,6 +141,10 @@ export function boundStartNote(outcome, host) {
         ? `This tab was bound to the \`${outcome.id}\` session from its ${host} title; nothing was marked read.`
         : undefined;
 }
+/** Why a tab bound in another team of the kit home is bound in none of `team`'s sessions (T3127). */
+export function boundElsewhereNote(elsewhere, team) {
+    return `this tab is ${elsewhere.team}'s ${elsewhere.session}: a tab bound in one team binds in no other team, so it is bound to no session of team ${team}.`;
+}
 /** Why a tab is not bound, as the hint log keys it: each reason is told once per Claude Code session. */
 export function hintReason(outcome) {
     switch (outcome.kind) {
@@ -153,6 +157,8 @@ export function hintReason(outcome) {
         case 'unmatched':
         case 'ambiguous':
             return `${outcome.kind}:${outcome.title}`;
+        case 'elsewhere':
+            return `${outcome.kind}:${outcome.team}/${outcome.session}`;
     }
 }
 /**
@@ -171,6 +177,8 @@ export function bindHint(outcome, own, command) {
             return `${command}: this tab's title "${outcome.title}" names no session of team ${own.team}, so it is not bound. To bind it, ${how}.`;
         case 'ambiguous':
             return `${command}: this tab's title "${outcome.title}" names ${outcome.candidates.map(formatAddress).join(' and ')}, so it is not bound. To bind it, /rename the tab to the session's name (\`${command} who\` lists them), or run \`${command} inbox read --session <id>\`.`;
+        case 'elsewhere':
+            return `${command}: ${boundElsewhereNote(outcome, own.team)}`;
         case 'failed':
             return `${command}: this tab could not be bound by its title (${outcome.error}); the next prompt tries again.`;
     }

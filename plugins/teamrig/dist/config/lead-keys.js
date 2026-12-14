@@ -51,7 +51,7 @@ export const LEAD_KEYS = new Set([
     'focus.score.unblocksShare', 'focus.score.ownerOrderValues', 'focus.score.defaultSizePct', 'focus.score.minSizePct',
     'focus.expedite.critical', 'focus.expedite.ownerP1', 'focus.wip.mode', 'focus.wip.maxInProgress',
     'focus.leaderWaitMinutes', 'focus.parkAfterDays', 'focus.plannedTargetPct', 'focus.improvementsDay',
-    'refresh.enabled', 'refresh.contextTokens', 'refresh.everyTasks', 'refresh.everyTasksMinTokens', 'refresh.tabTitle',
+    'refresh.enabled', 'refresh.autoRestart', 'refresh.contextTokens', 'refresh.everyTasks', 'refresh.everyTasksMinTokens', 'refresh.tabTitle',
     'refresh.restartDelaySeconds', 'refresh.holdAfterActivityMinutes', 'refresh.countdownSeconds',
     'refresh.compactCeilingTokens', 'refresh.handoverMaxBytes', 'refresh.handoverWarnBytes',
     'hiring.reviewDays', 'hiring.resumeMaxTokens', 'hiring.resumeMaxIdleDays', 'hiring.scaleOut.windowDays',

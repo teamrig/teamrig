@@ -16,6 +16,15 @@ describe('settingValueOf', () => {
     assert.deepEqual(settingValueOf(MODE, 'send'), { ok: true, value: 'send' });
   });
 
+  it('reads a choice of mixed kinds by how it is written, refusing any other word (#3426)', () => {
+    const restart: SettingShape = { path: 'refresh.autoRestart', type: 'string', enum: [true, false, 'lead'] };
+    assert.deepEqual(settingValueOf(restart, 'true'), { ok: true, value: true });
+    assert.deepEqual(settingValueOf(restart, 'false'), { ok: true, value: false });
+    assert.deepEqual(settingValueOf(restart, 'lead'), { ok: true, value: 'lead' });
+    assert.deepEqual(settingValueOf(restart, 'members'), { ok: false, problem: 'refresh.autoRestart takes one of true, false, "lead", not "members"' });
+    assert.deepEqual(settingValueOf({ path: 'p', type: 'integer', enum: [1, 2] }, 'x'), { ok: false, problem: 'p takes an integer, not "x"' });
+  });
+
   it('reads a list as JSON or as a comma list, each item by the list type', () => {
     assert.deepEqual(settingValueOf(TAGS, 'a, b'), { ok: true, value: ['a', 'b'] });
     assert.deepEqual(settingValueOf(TAGS, '["a,b","c"]'), { ok: true, value: ['a,b', 'c'] });

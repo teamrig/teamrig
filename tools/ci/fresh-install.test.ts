@@ -3,7 +3,22 @@ import assert from 'node:assert/strict';
 import { delimiter, join } from 'node:path';
 import type { RunRequest, RunResult } from './dist-smoke.ts';
 import { RecordingMark } from '../../src/testing/recording-mark.ts';
-import { cmdArg, freshInstall, inheritedValue, installEnv, installSteps, kitHomeUnder, layoutOf, removeScratchHome, teamrigRequest, type InstallInput } from './fresh-install.ts';
+import type { EndOutcome, ProcessInfo } from '../../src/open/session-processes.ts';
+import {
+  awaitScratchProcesses,
+  cmdArg,
+  freshInstall,
+  inheritedValue,
+  installEnv,
+  installSteps,
+  kitHomeUnder,
+  layoutOf,
+  processesUnder,
+  removeScratchHome,
+  teamrigRequest,
+  type InstallInput,
+  type ScratchProcessPorts,
+} from './fresh-install.ts';
 
 const HOME = join('scratch', 'home');
 const { clone, plugin, project } = layoutOf(HOME);
@@ -228,6 +243,114 @@ describe('freshInstall', () => {
     assert.match(report.findings[0] ?? '', /^Stop: a hook is not exec form/);
     assert.equal(report.findings[1], 'SessionStart hook (hook session-start): exit 2: boom');
     assert.equal(report.log.at(-1), 'exit 0 PreToolUse hook (hook push-guard)');
+  });
+});
+
+/** A process as a listing gives it. */
+function proc(pid: number, commandLine: string): ProcessInfo {
+  return { pid, parentPid: 1, name: 'node', commandLine };
+}
+
+/**
+ * A machine whose listing gives `listings` in turn (the last one again once they run out) on a clock each sleep moves
+ * on, and that records each end.
+ */
+class FakeMachine implements ScratchProcessPorts {
+  clock = 0;
+  readonly ended: number[] = [];
+  readonly sleeps: number[] = [];
+  endOutcome: EndOutcome = { kind: 'ended' };
+  private calls = 0;
+  private readonly listings: readonly (readonly ProcessInfo[] | undefined)[];
+
+  constructor(listings: readonly (readonly ProcessInfo[] | undefined)[]) {
+    this.listings = listings;
+  }
+
+  readonly list = (): Promise<readonly ProcessInfo[] | undefined> => {
+    const listing = this.listings[Math.min(this.calls, this.listings.length - 1)];
+    this.calls += 1;
+    return Promise.resolve(listing);
+  };
+
+  readonly end = (pid: number): Promise<EndOutcome> => {
+    this.ended.push(pid);
+    return Promise.resolve(this.endOutcome);
+  };
+
+  readonly sleep = (ms: number): Promise<void> => {
+    this.sleeps.push(ms);
+    this.clock += ms;
+    return Promise.resolve();
+  };
+
+  readonly now = (): number => this.clock;
+}
+
+describe('processesUnder', () => {
+  const winHome = 'D:\\a\\_temp\\teamrig-install-Ab12';
+
+  it('matches a Windows command line naming a path inside the home, in any case and with either slash', () => {
+    const copy = proc(7, `"C:\\Program Files\\nodejs\\node.exe" d:\\A\\_TEMP\\TEAMRIG-INSTALL-ab12\\teamrig\\plugins\\teamrig\\dist\\cli\\main.js kit self-install`);
+    const slashed = proc(8, 'node D:/a/_temp/teamrig-install-Ab12/teamrig/plugins/teamrig/dist/cli/main.js kit sweep --write');
+    assert.deepEqual(processesUnder([copy, slashed], winHome, 'win32'), [copy, slashed]);
+  });
+
+  it('leaves out a process naming another folder, a sibling sharing its name as a prefix, or no path', () => {
+    const listed = [
+      proc(1, 'C:\\Windows\\System32\\svchost.exe -k netsvcs'),
+      proc(2, 'node D:\\a\\_temp\\teamrig-install-Ab12x\\main.js'),
+      proc(3, ''),
+      proc(4, `node D:\\a\\_temp\\teamrig-install-Ab12`),
+    ];
+    assert.deepEqual(processesUnder(listed, winHome, 'win32'), []);
+  });
+
+  it('matches case exactly off Windows', () => {
+    const home = '/tmp/teamrig-install-Ab12';
+    const exact = proc(5, '/usr/bin/node /tmp/teamrig-install-Ab12/teamrig/plugins/teamrig/dist/cli/main.js kit self-install');
+    const otherCase = proc(6, '/usr/bin/node /tmp/TEAMRIG-INSTALL-ab12/teamrig/main.js');
+    assert.deepEqual(processesUnder([exact, otherCase], home, 'linux'), [exact]);
+  });
+});
+
+describe('awaitScratchProcesses', () => {
+  const home = '/tmp/teamrig-install-Ab12';
+  const copy = proc(41, `/usr/bin/node ${home}/teamrig/plugins/teamrig/dist/cli/main.js kit self-install`);
+  const other = proc(42, '/usr/bin/node /srv/app/server.js');
+
+  it('returns at once with no log line when nothing runs under the scratch home', async () => {
+    const machine = new FakeMachine([[other]]);
+    assert.deepEqual(await awaitScratchProcesses(home, 'linux', machine), { log: [], findings: [] });
+    assert.deepEqual(machine.sleeps, []);
+  });
+
+  it('waits while the hidden copy runs, then logs how long and for how many', async () => {
+    const machine = new FakeMachine([[copy, other], [copy, other], [other]]);
+    const waited = await awaitScratchProcesses(home, 'linux', machine, 120_000, 1_000);
+    assert.deepEqual(waited, { log: ['waited 2 s for 1 hidden process(es) under the scratch home'], findings: [] });
+    assert.deepEqual(machine.sleeps, [1_000, 1_000]);
+    assert.deepEqual(machine.ended, []);
+  });
+
+  it('past the limit ends each process left and names it as a finding', async () => {
+    const machine = new FakeMachine([[copy, other]]);
+    const waited = await awaitScratchProcesses(home, 'linux', machine, 3_000, 1_000);
+    assert.deepEqual(machine.ended, [41]);
+    assert.deepEqual(waited, { log: [], findings: [`a hidden process still ran under the scratch home after 3 s and was ended: pid 41 ${copy.commandLine}`] });
+  });
+
+  it('says so when a process past the limit could not be ended', async () => {
+    const machine = new FakeMachine([[copy]]);
+    machine.endOutcome = { kind: 'failed', error: 'access denied' };
+    const waited = await awaitScratchProcesses(home, 'linux', machine, 0, 1_000);
+    assert.deepEqual(waited.findings, [`a hidden process still ran under the scratch home after 0 s and could not be ended (access denied): pid 41 ${copy.commandLine}`]);
+  });
+
+  it('logs, with no finding, a listing the system refuses', async () => {
+    const machine = new FakeMachine([undefined]);
+    const waited = await awaitScratchProcesses(home, 'linux', machine);
+    assert.deepEqual(waited, { log: ['the processes could not be listed, so none under the scratch home was waited for'], findings: [] });
   });
 });
 

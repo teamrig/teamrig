@@ -65,6 +65,102 @@ describe('dbWritesOf', () => {
     assert.deepEqual(await writes('docsh --eval "db.a.drop()"', ctx), ['docsh runs drop']);
   });
 
+  it('matches a psql run that echoes its input whole, since what reads its output may run its comments (#2536)', async () => {
+    const note = "'SELECT 1; -- DROP TABLE t'";
+    assert.deepEqual(await writes(`psql -c ${note} | psql other`), []);
+    const echoes = ['-a', '-e', '-b', '-Xa', '-qeX', '--echo-all', '--echo-queries', '--echo-errors', '--echo-q', '-v ECHO=all', '-vECHO=queries', '--set=ECHO=all', '--variable ECHO=errors'];
+    for (const echo of echoes) {
+      assert.deepEqual(await writes(`psql ${echo} -c ${note} | psql other`), ['psql runs DROP'], echo);
+    }
+    assert.deepEqual(await writes(`psql -c '\\set ECHO all' -c ${note} > out.sql`), ['psql runs DROP']);
+    // A value is no flag: `-U ae` names a user, `-dae` a database.
+    assert.deepEqual(await writes(`psql -U ae -dae -c ${note}`), []);
+  });
+
+  it("matches a team's SQL program whole, comments included, since its shape names no server", async () => {
+    const ctx = context({}, { programs: [{ name: 'duck', reads: 'sql-database-file' }, { name: 'pgx', reads: 'sql-execute' }] });
+    // A dollar quote hides the `--` from PostgreSQL-like servers, so the DROP runs there.
+    assert.deepEqual(await writes(`duck app.db 'SELECT $$ -- $$; DROP TABLE t'`, ctx), ['duck runs DROP']);
+    assert.deepEqual(await writes(`pgx -e 'SELECT $$ -- $$; DROP TABLE t'`, ctx), ['pgx runs DROP']);
+    assert.deepEqual(await writes(`duck app.db "SELECT E'\\' -- '; DROP TABLE t"`, ctx), ['duck runs DROP']);
+    assert.deepEqual(await writes(`pgx -e "SELECT q'[it''s -- ]'; DROP TABLE t"`, ctx), ['pgx runs DROP']);
+    assert.deepEqual(await writes(`pgx -e 'SELECT 1 -- DROP TABLE t'`, ctx), ['pgx runs DROP']);
+    // The built-in clients read it by their own servers, where it is a comment.
+    assert.deepEqual(await writes("sqlite3 app.db 'SELECT 1 -- DROP TABLE t'; mysql -e 'SELECT 1 -- DROP TABLE t'", ctx), []);
+  });
+
+  it('skips the comments of SQL only where the line shows, letter for letter, what the client reads (#2536)', async () => {
+    const ctx = context({ [join(APP, 'a.sql')]: 'SELECT 1 -- DROP TABLE t\n', [join(APP, 'b.sql')]: 'SELECT 2 -- no change\n' });
+    for (const line of [
+      'psql -f a.sql',
+      'psql < a.sql',
+      'cd sub && psql < ../a.sql; ls',
+      'cd sub && psql -f ../a.sql | head',
+      'set -e\nexport PGPASSWORD=$P\n# a report\nPGUSER=x timeout 60 psql -f a.sql',
+      // What the line itself carries is no file another program may change first.
+      "./gen.sh && psql -c 'SELECT 1 -- DROP TABLE t'",
+      "./gen.sh; psql <<'EOF'\nSELECT 1 -- DROP TABLE t\nEOF",
+      "psql <<'EOF'\nSELECT 1 -- DROP TABLE t\nEOF",
+      'kubectl exec -i p -- psql < a.sql',
+      'psql "$URL" -f a.sql',
+    ]) {
+      assert.deepEqual(await writes(line, ctx), [], line);
+    }
+    for (const line of [
+      // The line's runs show a group's last command alone, so nothing a pipe hands on counts as seen.
+      'cat a.sql | psql',
+      '(gen; cat a.sql) | psql',
+      '(read line; psql) < a.sql',
+      '(\nread line\npsql\n) 2>&1 \\\n< a.sql',
+      'psql < a.sql < b.sql',
+      "psql <<'A' < a.sql\nSELECT 1\nA",
+      'psql < gone.sql < a.sql',
+      // A file another program on the line may change before the client reads it.
+      "sed -i 's/^-- //' a.sql && psql -f a.sql",
+      'git checkout main -- a.sql; psql < a.sql',
+      '$GEN && psql -f a.sql',
+      'sh psql-gen.sh && psql -f a.sql',
+      '$GEN psql; psql -f a.sql',
+      'X="a b" $GEN psql; psql -f a.sql',
+      'cd psql; "$GEN"; psql -f ../a.sql',
+      '> b.sql; psql -f a.sql',
+      'psql -v x=$(./gen.sh) -f a.sql',
+      'psql -v x=`./gen.sh` -f a.sql',
+      'while true; do psql -f a.sql; ./gen.sh; done',
+      "bash -c './gen.sh; psql -f a.sql'",
+      'psql -f gone.sql -f a.sql',
+      'cat a.sql b.sql | psql',
+      'cat a.sql "$F" | psql',
+      "printf 'SELECT 1 -- DROP TABLE t' | psql",
+      "echo 'SELECT 1 \\n-- DROP TABLE t' | psql",
+      'psql <<EOF\nSELECT $x -- DROP TABLE t\nEOF',
+      'psql -c "SELECT $x -- DROP TABLE t"',
+      'psql "-cSELECT $x -- DROP TABLE t"',
+    ]) {
+      assert.deepEqual(await writes(line, ctx), ['psql runs DROP'], line);
+    }
+    for (const line of ['cat a.sql b.sql | kubectl exec -i p -- psql', "kubectl exec -i p -- sh -c 'read line; psql' < a.sql"]) {
+      assert.deepEqual(await writes(line, ctx), ['psql runs DROP in a container or on a remote host'], line);
+    }
+  });
+
+  it('matches whole the SQL of a run whose words make the client echo it or read it another way (#2536)', async () => {
+    const note = "'SELECT 1 -- DROP TABLE t'";
+    for (const word of ['-v', '-vvv', '--verbose', '--delimiter=x', '--del=x', '--loose-delimiter=x', '--default-character-set=gbk', '--default-c=gbk', '--init-command=x', "-e 'SELECT 2'"]) {
+      assert.deepEqual(await writes(`mysql ${word} -e ${note}`), ['mysql runs DROP'], word);
+    }
+    for (const words of ['-echo app.db', '-init x.sql app.db', "-cmd '.echo on' app.db", "app.db '.trace stdout'"]) {
+      assert.deepEqual(await writes(`sqlite3 ${words} ${note}`), ['sqlite3 runs DROP'], words);
+    }
+    for (const words of ['-L out.log', '-XL out.log', '--log-file=out.log', "-c '\\encoding sjis'", "-c '\\echo x'", '"client_encoding=sjis"']) {
+      assert.deepEqual(await writes(`psql ${words} -c ${note}`), ['psql runs DROP'], words);
+    }
+    for (const line of [`PGCLIENTENCODING=SJIS psql -c ${note}`, `export PGCLIENTENCODING=SJIS; psql -c ${note}`, `PSQLRC=x psql -c ${note}`]) {
+      assert.deepEqual(await writes(line), ['psql runs DROP'], line);
+    }
+    assert.deepEqual(await writes(`psql -c 'SELECT 2' -c ${note}; mysql -e ${note}; sqlite3 app.db 'SELECT 2' ${note}`), []);
+  });
+
   it('finds the writes a document shell evaluates, and none for a read', async () => {
     assert.deepEqual(await writes(`docsh ${URI} --quiet --eval "db.orders.countDocuments({})"`), []);
     assert.deepEqual(await writes(`docsh ${URI} --quiet --eval "db.orders.deleteMany({})"`), ['docsh runs deleteMany']);

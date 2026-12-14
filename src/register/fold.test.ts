@@ -530,11 +530,21 @@ describe("foldEvents: the lead's answer to an approval (T684)", () => {
       assert.equal(twice.answer?.verdict, 'approved');
     });
 
-    it('clears it on a set that drops the approval, or adds a decision or another approval', () => {
+    it("keeps it beside the owner's step, a decision or approval of someone other than the approver (T7126)", () => {
+      for (const owner of [{ kind: 'decision', who: 'owner' }, { kind: 'approval', who: 'owner' }] as const) {
+        const held = taskAfter([...approved, status(12, 'waiting', [lead, owner], 'the owner pushes the workflow first')]);
+        assert.deepEqual([held.answer?.verdict, held.answer?.at], ['approved', at(11)], owner.kind);
+        assert.deepEqual(held.waits, [lead, owner]);
+      }
+      const newHead = taskAfter([...asked, answered(11, 'approved', 'Approved 2bd9a4a70'), status(12, 'waiting', [lead, { kind: 'decision', who: 'owner' }], 'rebased to 301c2359d')]);
+      assert.equal(newHead.answer, null, 'a note naming a new head still asks anew');
+    });
+
+    it('clears it on a set that drops the approval, or adds a decision or another approval of the approver', () => {
       const sets: readonly (readonly WaitReason[])[] = [
         [blocker],
         [lead, blocker, { kind: 'decision', who: 'lead' }],
-        [lead, { kind: 'approval', who: 'owner' }],
+        [{ kind: 'approval', who: 'owner' }],
       ];
       for (const waits of sets) {
         assert.equal(taskAfter([...approved, status(12, 'waiting', waits)]).answer, null, JSON.stringify(waits));

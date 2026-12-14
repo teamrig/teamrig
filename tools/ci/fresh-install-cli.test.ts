@@ -45,6 +45,19 @@ const HOOK = `process.stdin.resume();
 process.stdin.on('end', () => process.exit(0));
 `;
 
+/**
+ * A hook that starts a hidden child from the clone and exits without waiting on it, as the real session start does
+ * with its kit copy (T7060); the child holds on past the hook.
+ */
+const LINGERING_HOOK = `import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+spawn(process.execPath, [fileURLToPath(new URL('./linger.mjs', import.meta.url))], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+process.stdin.resume();
+process.stdin.on('end', () => process.exit(0));
+`;
+
+const LINGER = 'setTimeout(() => undefined, 3000);\n';
+
 const MANIFEST = JSON.stringify({
   hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'node', args: [`${PLUGIN_ROOT_VAR}/hook.mjs`, 'hook', 'session-start'] }] }] },
 });
@@ -60,11 +73,12 @@ describe('fresh-install-cli', () => {
    * Commits a plugin with the repo's launchers and one hook, as the clone takes it, and builds the stand-in CLI into
    * its dist, which main ignores (T4355).
    */
-  function commitPlugin(fail: string): void {
+  function commitPlugin(fail: string, hook: string = HOOK): void {
     repo.write('.gitignore', 'plugins/teamrig/dist/\n');
     repo.write('plugins/teamrig/package.json', JSON.stringify({ type: 'module' }));
     repo.write('plugins/teamrig/hooks/hooks.json', MANIFEST);
-    repo.write('plugins/teamrig/hook.mjs', HOOK);
+    repo.write('plugins/teamrig/hook.mjs', hook);
+    repo.write('plugins/teamrig/linger.mjs', LINGER);
     repo.write('plugins/teamrig/dist/cli/main.js', main(fail));
     for (const launcher of LAUNCHERS) {
       repo.write(launcher, readFileSync(join(REPO_ROOT, ...launcher.split('/')), 'utf8'));
@@ -88,6 +102,13 @@ describe('fresh-install-cli', () => {
     assert.match(result.stdout, /^ {2}exit 0 SessionStart hook \(hook session-start\)$/m);
     assert.match(result.stdout, /^ {2}node os\.freemem\(\): \d+ MB free$/m);
     assert.match(result.stdout, new RegExp(`^fresh-install: a new team runs from a fresh clone on ${process.platform}\\n$`, 'm'));
+  });
+
+  it('waits for the hidden process a hook leaves running under the scratch home before it removes the home', () => {
+    commitPlugin('none', LINGERING_HOOK);
+    const result = repo.run(CLI);
+    assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+    assert.match(result.stdout, /^ {2}waited \d+ s for 1 hidden process\(es\) under the scratch home$/m);
   });
 
   it('names the step that failed and exits 1', () => {

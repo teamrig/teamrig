@@ -18,6 +18,7 @@ import { readPassRecord } from "../push-guard/pass-record.js";
 import { commandLine } from "../test-run/shell.js";
 import { decisionRecordHold } from "./decision-records.js";
 import { rangeInstallTouches, runDependencyCheck } from "./dependencies.js";
+import { linkedInstallCheck } from "../worktree/linked-install.js";
 import { withSshKeepalive } from "./ssh-keepalive.js";
 import { gatedVerdict } from "./gated-step.js";
 import { ORIGIN } from "./git.js";
@@ -228,14 +229,27 @@ function reviewGatePorts(setup, ports, plan, taking) {
     };
 }
 /**
- * The checks on what the rebase made from `base` to `head`, under the lock `taking` holds: the dependency check (see
+ * Why the rebased checkout `top` may not push: its install lacks a package the rebased package-lock.json names, so the
+ * push's gate, which runs nested under this lock and so is not checked by the queue, would fail on a module it cannot
+ * find (linked-install.ts, T7046). A package at another version only says a warning.
+ */
+async function staleInstallRefusal(ports, top) {
+    const check = await linkedInstallCheck(ports.files, top, ports.platform);
+    if (check.warning !== undefined) {
+        ports.say(check.warning);
+    }
+    return check.refusal === undefined ? undefined : { kind: 'refused', reason: check.refusal };
+}
+/**
+ * The checks on what the rebase made from `base` to `head`, under the lock `taking` holds: the install check (see
+ * {@link staleInstallRefusal}), the dependency check (see
  * {@link dependencyCheckRefusal}), the owner-approval check (see {@link ownerApprovalRefusal}), the review gate (see
  * {@link reviewGateVerdict}) and, under `gated`, the self-merge
  * step (see {@link gatedStep}). A new rebase makes a new change, so an approved gate hold binds it no more. Cleared lets
  * the merge go; else the refusal.
  */
 async function checksOf(setup, ports, plan, taking, base, head) {
-    const refused = (await dependencyCheckRefusal(setup, ports, plan, taking, base)) ?? (await ownerApprovalRefusal(setup, ports, plan, base, head));
+    const refused = (await staleInstallRefusal(ports, plan.top)) ?? (await dependencyCheckRefusal(setup, ports, plan, taking, base)) ?? (await ownerApprovalRefusal(setup, ports, plan, base, head));
     if (refused !== undefined) {
         return refused;
     }

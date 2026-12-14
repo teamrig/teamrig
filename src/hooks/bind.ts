@@ -55,6 +55,8 @@ export type BindOutcome =
   | { readonly kind: 'unmatched'; readonly title: string }
   /** The title names more than one session of the team's tree. */
   | { readonly kind: 'ambiguous'; readonly title: string; readonly candidates: readonly SessionAddress[] }
+  /** The tab is bound to `session` of another team of the kit home, so it binds in no other (T3127). */
+  | { readonly kind: 'elsewhere'; readonly team: string; readonly session: string }
   /** Reading or writing failed; the next prompt tries again. */
   | { readonly kind: 'failed'; readonly error: string };
 
@@ -214,6 +216,11 @@ export function boundStartNote(outcome: BindOutcome, host: string): string | und
     : undefined;
 }
 
+/** Why a tab bound in another team of the kit home is bound in none of `team`'s sessions (T3127). */
+export function boundElsewhereNote(elsewhere: { readonly team: string; readonly session: string }, team: string): string {
+  return `this tab is ${elsewhere.team}'s ${elsewhere.session}: a tab bound in one team binds in no other team, so it is bound to no session of team ${team}.`;
+}
+
 /** Why a tab is not bound, as the hint log keys it: each reason is told once per Claude Code session. */
 export function hintReason(outcome: BindOutcome): string | undefined {
   switch (outcome.kind) {
@@ -226,6 +233,8 @@ export function hintReason(outcome: BindOutcome): string | undefined {
     case 'unmatched':
     case 'ambiguous':
       return `${outcome.kind}:${outcome.title}`;
+    case 'elsewhere':
+      return `${outcome.kind}:${outcome.team}/${outcome.session}`;
   }
 }
 
@@ -245,6 +254,8 @@ export function bindHint(outcome: BindOutcome, own: TeamRoster, command: string)
       return `${command}: this tab's title "${outcome.title}" names no session of team ${own.team}, so it is not bound. To bind it, ${how}.`;
     case 'ambiguous':
       return `${command}: this tab's title "${outcome.title}" names ${outcome.candidates.map(formatAddress).join(' and ')}, so it is not bound. To bind it, /rename the tab to the session's name (\`${command} who\` lists them), or run \`${command} inbox read --session <id>\`.`;
+    case 'elsewhere':
+      return `${command}: ${boundElsewhereNote(outcome, own.team)}`;
     case 'failed':
       return `${command}: this tab could not be bound by its title (${outcome.error}); the next prompt tries again.`;
   }

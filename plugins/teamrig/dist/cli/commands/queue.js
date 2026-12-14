@@ -38,6 +38,7 @@ import { EXIT, RefusedError } from "../runtime.js";
 import { rerunAdvice, stoppedWhileWaiting, unlessStopped, watchStarters } from "../stoppable.js";
 import { SHIP_TOOL_READS, SHIP_TOOL_REREAD_MS, shipKindRefusal, shipSlotRepoOf, shipTaskOfWords, shipToolOfWords, shipToolPinOf, shipToolStartRead, shipToolStartRefusal, unreadShipToolText, } from "../ship-role-check.js";
 import { postUrgentLine } from "../urgent-line.js";
+import { linkedInstallCheck } from "../../worktree/linked-install.js";
 import { detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, startDetached, unwatched, UNREPORTED } from "./detached-run.js";
 import { envSession, markedSessionOf } from "./hook-input.js";
 const MINUTE_MS = 60_000;
@@ -464,6 +465,25 @@ async function afterPrePush(runtime, prePush, what, code, waitedMs) {
     const next = passed === undefined ? `no pass was recorded, as ${noPassText(prePush.before, after)}: commit, then push again` : 'push again: it reuses this pass';
     throw new RefusedError(`push declined: its checks waited ${minutesText(Math.round(waitedMs / MINUTE_MS))} for the host lock, long enough for its connection to close; ${next}`);
 }
+/** The kinds of step that load the folder's installed packages, so a stale install fails them (T7046). */
+const INSTALL_KINDS = new Set(['build', 'test', 'lint', 'push']);
+/**
+ * Refuses a step of INSTALL_KINDS whose folder's install lacks a package its package-lock.json names, before it waits
+ * for the lock: it would fail on the module it cannot find, which reads as a fault of the change (linked-install.ts).
+ * An install holding another version only warns.
+ */
+async function refuseStaleInstall(runtime, kind, folder, say) {
+    if (!INSTALL_KINDS.has(kind)) {
+        return;
+    }
+    const check = await linkedInstallCheck(runtime.files, folder, runtime.platform);
+    if (check.warning !== undefined) {
+        say(check.warning);
+    }
+    if (check.refusal !== undefined) {
+        throw new RefusedError(check.refusal);
+    }
+}
 /**
  * `teamrig queue --what <label> -- <command ...>`: runs one queued step (a build, a test run, a database script)
  * under the host lock, so the host's queued steps run one at a time. A new step is refused from
@@ -528,6 +548,7 @@ export async function queue(args, runtime) {
             throw new UsageError('--detach under a live host lock: a step a queued step starts runs at once under its lock, and that step waits for its result; run it without --detach');
         }
         await refuseUnstartable(runtime, gate, false);
+        await refuseStaleInstall(runtime, request.kind, folder, say);
         const id = detachedIdOf(runtime.clock.now(), runtime.pid);
         return await startQueueDetached(runtime, detachedPlacesOf(kit, config, id), args, { id, session, what, words });
     }
@@ -553,6 +574,8 @@ export async function queue(args, runtime) {
         // A detached run was let in line when it was parked (its --detach call met the cutoff then), so the cutoff holds it
         // in its place rather than refusing it; a step queued in the foreground is a new one.
         await refuseUnstartable(runtime, gate, detachedId !== undefined);
+        // Checked again when a detached run takes its turn: its branch may have been rebased onto a new lock meanwhile.
+        await refuseStaleInstall(runtime, request.kind, folder, say);
         // The register and the front are read only for a step that queues: a nested step or one refused at once records nothing.
         const shipped = withShipTask(request, () => shipTaskOfWords(runtime.mergeGit, kit, config, words, runtime.cwd));
         const line = withRepo(await requests.current(shipped), () => shipSlotRepoOf(runtime.mergeGit, kit, config, words, runtime.cwd, runtime.platform));

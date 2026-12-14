@@ -44,16 +44,22 @@ function listItemsOf(text) {
 }
 function scalarOf(row, text) {
     const typed = typedOf(row.type, text);
-    if (typed === undefined) {
-        return { ok: false, problem: `${row.path} takes ${articleOf(row.type)} ${row.type}, not ${JSON.stringify(text)}` };
+    // A choice is also matched by how it is written, so `true` gives the boolean among choices of mixed kinds
+    // (refresh.autoRestart: true, false or "lead"), whose row type is string.
+    const choice = row.enum === undefined ? typed : row.enum.find((one) => one === typed || choiceText(one) === text);
+    if (choice === undefined) {
+        return typed === undefined
+            ? { ok: false, problem: `${row.path} takes ${articleOf(row.type)} ${row.type}, not ${JSON.stringify(text)}` }
+            : { ok: false, problem: `${row.path} takes one of ${(row.enum ?? []).map((one) => JSON.stringify(one)).join(', ')}, not ${JSON.stringify(text)}` };
     }
-    if (row.enum !== undefined && !row.enum.includes(typed)) {
-        return { ok: false, problem: `${row.path} takes one of ${row.enum.map((choice) => JSON.stringify(choice)).join(', ')}, not ${JSON.stringify(text)}` };
-    }
-    if (typeof typed === 'number' && ((row.min !== undefined && typed < row.min) || (row.max !== undefined && typed > row.max))) {
+    if (typeof choice === 'number' && ((row.min !== undefined && choice < row.min) || (row.max !== undefined && choice > row.max))) {
         return { ok: false, problem: `${row.path} takes ${boundsText(row.min, row.max)}, not ${text}` };
     }
-    return { ok: true, value: typed };
+    return { ok: true, value: choice };
+}
+/** A choice as a command line writes it: a word as itself, any other value as JSON. */
+function choiceText(choice) {
+    return typeof choice === 'string' ? choice : JSON.stringify(choice);
 }
 function typedOf(type, text) {
     switch (type) {

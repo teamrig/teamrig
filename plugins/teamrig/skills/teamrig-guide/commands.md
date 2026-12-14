@@ -573,10 +573,12 @@ An approved task shows `· lead approved`
 in its waiting text and `check` flags it `READY` until its owner sets the next status, which clears the answer.
 To hold an approved task until another task lands or a time comes, set it waiting again with the approval wait and the
 new one (`--waits approval:<lead>,task:T<id>`): that keeps the approval, and `check` flags the task `READY` once the
-new wait clears, so merge then. Setting the same waits again keeps the approval only when the note names the
+new wait clears, so merge then. A step of someone other than the approver holds it the same way and keeps the
+approval, say the owner's hand step before the merge (`--waits approval:<lead>,decision:owner`); the idle pass offers
+the task to no one until that wait is answered. Setting the same waits again keeps the approval only when the note names the
 approved head, as fully as the approval wrote it, and no other commit, say `merge refused, head <sha>`; a note with
 no head ("new head ready, please re-approve") or another commit asks anew, as adding a decision or another approval
-does, and a new head always needs one, since `ship.ts merge` takes only a head the approval's note names.
+of the approver does, and a new head always needs one, since `ship.ts merge` takes only a head the approval's note names.
 Any set before the step ends (a status but `verifying`, `done` or `dropped`) that would clear the approval, a new
 head's ask included, would leave a merge waiting on it refused, so `set` refuses it: record progress with
 `teamrig update T<id> --note "..."`, or add `--drop-approval` to give the approval up for a new ask.
@@ -8025,7 +8027,12 @@ REFUSED too when the lock
 (or, for a small step, the memory it needs) is still held after the wait. It is REFUSED too while a
 [pipeline freeze](#teamrig-pipeline-freeze) holds its `--kind`, looked at before `--detach` returns, before the lock
 and once more after the wait (`REFUSED the pipeline is frozen until 2030-01-08 14:00 IST by po (PC down; F2); ...
-teamrig pipeline unfreeze F2`), and while the freezes file is unreadable. A step whose command names a delivery
+teamrig pipeline unfreeze F2`), and while the freezes file is unreadable. A `build`, `test`, `lint` or `push` step is
+REFUSED, before `--detach` returns and once more when it takes its turn, when its folder's `package-lock.json` names a
+package missing from npm's record of the install its `node_modules` holds or links to (`node_modules/.package-lock.json`,
+read through a worktree's link to the main checkout's install): the refusal lists the missing packages and the refresh,
+a reinstall where the install lives, which every worktree linking to it shares. A package installed at another version
+only prints a warning line; a folder with no lock, no install or no record is not checked. A step whose command names a delivery
 repository's `shipTool` is REFUSED unless the tool is a tracked file of a checkout with no change whose HEAD makes
 the default branch's tree as of the last fetch, looked at as it is queued and once more after the wait. After the
 wait the checkout must still be at that commit or at the newest main, or at a commit of main's history after it where
@@ -8523,8 +8530,11 @@ inbox gets `merge <id> started: merge <branch>; log <path>` when it takes the ho
 (`REFUSED ...`). A detached merge whose process ended with no end of its own is told as a detached step's death is,
 `merge <id> died ...`; a push it was running keeps its ledger step open, as a killed merge's does.
 
-Exit 0 merged, 1 failed (FAILED and the reason; the branch is kept), 2 when the dependency check, the decision record
-gate, the owner-approval check, the review gate or a self-merge gate refused it, 75 when the merge command waits.
+Exit 0 merged, 1 failed (FAILED and the reason; the branch is kept), 2 when the install check, the dependency check,
+the decision record gate, the owner-approval check, the review gate or a self-merge gate refused it, 75 when the merge
+command waits. The install check runs after the rebase: the rebased `package-lock.json` names a package missing from
+the install the checkout's `node_modules` holds or links to, as a queued step's check reads it, so the push's checks
+would fail on it (a package at another version only prints a warning).
 
 Owner approvals (the owner proof not off): after the dependency check, `teamrig merge` weighs the task the branch
 names (`t<n>-…`, as the review gate reads it). A task that ever waited on `approval:<owner>` (`register.ownerSource`)

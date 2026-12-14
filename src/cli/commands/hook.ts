@@ -12,7 +12,7 @@ import { clipEnd } from '../../core/clip.ts';
 import { lineOnClock, readSinceOf } from '../../inbox/inbox.ts';
 import { routeReminderOf } from '../../inbox/route.ts';
 import { compactedShownMark } from '../../inbox/shown.ts';
-import { boundPromptNote, boundStartNote, tabTitleFor } from '../../hooks/bind.ts';
+import { boundElsewhereNote, boundPromptNote, boundStartNote, tabTitleFor } from '../../hooks/bind.ts';
 import { modelCheckLine } from '../../hooks/model-check.ts';
 import { ModelNoticeStore } from '../../hooks/model-notices.ts';
 import { sentMessageOf } from '../../hooks/cold-send.ts';
@@ -445,7 +445,7 @@ async function teamPartsOf(runtime: CliRuntime, kit: Kit, config: KitConfig, sta
     // As logStart: a start never fails for its bookkeeping; the lines then stay as shown, as before T4228.
     await forgetShownAtCompact(runtime, kit, id, hostSession).catch(() => undefined);
   }
-  const envBindNote = fromEnv === undefined || id === undefined || hostSession === undefined ? undefined : await bindNamedTab(runtime, kit, id, hostSession);
+  const envBindNote = fromEnv === undefined || id === undefined || hostSession === undefined ? undefined : await bindNamedTab(runtime, kit, roster, id, hostSession);
   return {
     recordNote: recorded?.failure,
     modesNote: recorded?.modes,
@@ -485,6 +485,9 @@ async function forgetShownAtCompact(runtime: CliRuntime, kit: Kit, id: string, h
 async function startBindNoteOf(runtime: CliRuntime, kit: Kit, config: KitConfig, start: StartKind | undefined, hostSession: string, title: TitleRead): Promise<string | undefined> {
   const roster = await rosterOf(runtime, kit, config);
   const { outcome } = await bindTab(runtime, kit, { team: kit.paths.team, roster }, hostSession, title);
+  if (outcome.kind === 'elsewhere') {
+    return `${KIT_NAME}: ${boundElsewhereNote(outcome, kit.paths.team)}`;
+  }
   if (start !== 'cleared' || outcome.kind === 'kept' || outcome.kind === 'bound') {
     return boundStartNote(outcome, hostNameOf(runtime));
   }

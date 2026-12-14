@@ -17,6 +17,7 @@ export interface SettingRow {
   readonly type: string;
   /** For an array, the type of its items. */
   readonly items?: string;
+  /** The values it may take: the schema's enum, or every choice of an `anyOf` of choices (`true`, `false` or `"lead"`). */
   readonly enum?: readonly unknown[];
   readonly min?: number;
   readonly max?: number;
@@ -206,7 +207,9 @@ function rowOf(
 ): SettingRow {
   const fallback = node['default'];
   const value = written === undefined ? fallback : written;
-  const type = typeOf(node);
+  const anyOf = anyOfChoices(node);
+  const choices = anyOf ?? (Array.isArray(node['enum']) ? node['enum'] : undefined);
+  const type = typeOf(anyOf === undefined ? node : { enum: anyOf });
   const items = isRecord(node['items']) ? typeOf(node['items']) : undefined;
   const gatedBy = gateOf(path);
   // A roster key (roles) is owner-gated too, but its note names the commands that change it.
@@ -220,7 +223,7 @@ function rowOf(
     group,
     type,
     ...(items === undefined ? {} : { items }),
-    ...(Array.isArray(node['enum']) ? { enum: node['enum'] } : {}),
+    ...(choices === undefined ? {} : { enum: choices }),
     ...boundsOf(node),
     ...(value === undefined ? {} : { value }),
     ...(fallback === undefined ? {} : { default: fallback }),
@@ -291,6 +294,42 @@ export function resolvedNode(node: unknown, definitions: JsonRecord): JsonRecord
   }
   const target = definitions[ref.replace(/^#\/\$defs\//, '')];
   return isRecord(target) ? { ...target, ...node } : node;
+}
+
+/**
+ * Every choice of a key the schema gives as an `anyOf` whose each branch is a boolean or an enum of plain values, such
+ * as refresh.autoRestart's true, false or "lead": one value a word gives, so `config set` reads it like an enum (#3426).
+ * Undefined for any other node, so a key that may also hold a list or a map (levels.names) stays a structure.
+ */
+function anyOfChoices(node: JsonRecord): readonly unknown[] | undefined {
+  const branches: unknown = node['anyOf'];
+  if (!Array.isArray(branches) || branches.length === 0) {
+    return undefined;
+  }
+  const choices: unknown[] = [];
+  for (const branch of branches) {
+    const values = branchChoices(branch);
+    if (values === undefined) {
+      return undefined;
+    }
+    choices.push(...values.filter((value) => !choices.includes(value)));
+  }
+  return choices;
+}
+
+function branchChoices(branch: unknown): readonly unknown[] | undefined {
+  if (!isRecord(branch)) {
+    return undefined;
+  }
+  const values: unknown = branch['enum'];
+  if (values === undefined) {
+    return branch['type'] === 'boolean' ? [true, false] : undefined;
+  }
+  return Array.isArray(values) && values.length > 0 && values.every(isPlainValue) ? values : undefined;
+}
+
+function isPlainValue(value: unknown): value is string | number | boolean {
+  return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
 }
 
 /** The schema's type, or the type its enum's values share when it names none. */
