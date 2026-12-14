@@ -256,6 +256,16 @@ describe('queuedWork with the asks across the tree (T3143)', () => {
     assert.deepEqual([...work.awaited], [['alpha', ['T1']]]);
   });
 
+  it("counts a wait below on an id another register below holds too for the team's task, as the waiter reads it from the root (T7148)", () => {
+    // Teams numbered apart and joined later can each hold T1: web's wait reads app's, the first holder from the root.
+    const below = [workTask({ id: 'T40', owner: 'web1', status: 'waiting', priority: 2, waits: [{ kind: 'task', id: 'T1' }] })];
+    const sibling = [workTask({ id: 'T1', owner: 'ops1', status: 'open', priority: 2 })];
+    const own = [workTask({ id: 'T1', owner: 'alpha', status: 'open', priority: 3 })];
+    assert.deepEqual([...queuedWork(own, priorities, NOW).awaited], []);
+    const work = queuedWork(own, priorities, NOW, tree([{ team: 'web', tasks: below }, { team: 'ops', tasks: sibling }]));
+    assert.deepEqual([...work.awaited], [['alpha', ['T1']]]);
+  });
+
   it("adds each reviewer's pending exec reviews after the register's asks", () => {
     const reviews = new Map([['bravo', ['app exec R1', 'web exec R2']]]);
     const work = queuedWork(OWN, priorities, NOW, tree([], reviews));

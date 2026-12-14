@@ -203,6 +203,12 @@ export interface TreeAsks {
  * The answers sessions of `team` are waited on for from the registers below it (T3143): a waiting task there that names
  * one of them by `<team>/<id>` for an approval or a decision, and a wait there on a queued task of `own`, which counts
  * for that task's owner. A wait on a task the register below holds itself is its own. Ids in the registers' order.
+ *
+ * Task waits name a bare id. One numbering issues every new id of a tree (src/register/numbering.ts) and a moved task
+ * leaves its old register's working set, so an id names one task; yet two teams numbered apart and joined later (a
+ * parent config made after its child, an import placed under a team here) can each hold one id. The child then reads
+ * its wait as the first register from the root that holds the id (src/cli/tree-tasks.ts), which is this team's before
+ * any register below it, so the wait is counted here too (T7148).
  */
 export function askedFromBelow(team: string, own: readonly WorkTask[], below: readonly TasksBelow[]): Map<string, string[]> {
   const queued = new Map(own.filter((task) => QUEUED.has(task.status)).map((task) => [task.id, task]));
