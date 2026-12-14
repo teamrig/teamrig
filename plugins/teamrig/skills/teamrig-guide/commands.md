@@ -8025,7 +8025,12 @@ REFUSED too when the lock
 (or, for a small step, the memory it needs) is still held after the wait. It is REFUSED too while a
 [pipeline freeze](#teamrig-pipeline-freeze) holds its `--kind`, looked at before `--detach` returns, before the lock
 and once more after the wait (`REFUSED the pipeline is frozen until 2030-01-08 14:00 IST by po (PC down; F2); ...
-teamrig pipeline unfreeze F2`), and while the freezes file is unreadable. A step whose command names a delivery
+teamrig pipeline unfreeze F2`), and while the freezes file is unreadable. A `build`, `test`, `lint` or `push` step is
+REFUSED, before `--detach` returns and once more when it takes its turn, when its folder's `package-lock.json` names a
+package missing from npm's record of the install its `node_modules` holds or links to (`node_modules/.package-lock.json`,
+read through a worktree's link to the main checkout's install): the refusal lists the missing packages and the refresh,
+a reinstall where the install lives, which every worktree linking to it shares. A package installed at another version
+only prints a warning line; a folder with no lock, no install or no record is not checked. A step whose command names a delivery
 repository's `shipTool` is REFUSED unless the tool is a tracked file of a checkout with no change whose HEAD makes
 the default branch's tree as of the last fetch, looked at as it is queued and once more after the wait. After the
 wait the checkout must still be at that commit or at the newest main, or at a commit of main's history after it where
