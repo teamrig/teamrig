@@ -33,4 +33,14 @@ describe('release version CLI', () => {
     assert.equal(refused.stdout, '');
     assert.match(refused.stderr, /holds 0\.447\.1, but the release is 0\.448\.0/);
   });
+
+  it('prints nothing for a run by hand that the workflow token dispatched, so main-as-is builds nothing', () => {
+    const dispatched = { GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_ACTOR: 'github-actions[bot]', GITHUB_TRIGGERING_ACTOR: 'github-actions[bot]' };
+    const refused = repo.run(CLI, ['--expect', ''], dispatched);
+    assert.equal(refused.status, 2);
+    assert.equal(refused.stdout, '');
+    assert.match(refused.stderr, /^release: a run by hand that github-actions\[bot\] started or re-ran is refused/);
+    const byPerson = repo.run(CLI, ['--expect', ''], { ...dispatched, GITHUB_ACTOR: 'a-maintainer', GITHUB_TRIGGERING_ACTOR: 'a-maintainer' });
+    assert.equal(byPerson.stdout, `version=0.447.1\nsha=${head}\n`);
+  });
 });

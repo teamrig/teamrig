@@ -3,14 +3,21 @@ import { EXIT_CLEAN, EXIT_USAGE } from '../lib/exit.ts';
 import { createGit } from '../lib/git.ts';
 import { runMain } from '../lib/run-main.ts';
 import { readChannels } from './channels.ts';
+import { dispatchRefusal } from './dispatch-actor.ts';
 import { promote, readHold } from './promote.ts';
 
 /**
  * Run hourly and by hand by .github/workflows/release-promote.yml in a checkout of main whose remote takes the
  * deploy key's push (T5133): promotes a preview release to stable (promote.ts). `--hotfix-tag` and `--hotfix-sha`
- * together promote that tag at once; both empty, as a scheduled run passes them, is the scheduled pick.
+ * together promote that tag at once; both empty, as a scheduled run passes them, is the scheduled pick. A run by hand
+ * that a workflow's own token started moves nothing (dispatch-actor.ts).
  */
 async function main(): Promise<number> {
+  const refusal = dispatchRefusal(process.env);
+  if (refusal !== undefined) {
+    console.error(`promote: ${refusal}`);
+    return EXIT_USAGE;
+  }
   const { values } = parseArgs({
     options: {
       'hotfix-tag': { type: 'string', default: '' },
