@@ -1844,6 +1844,12 @@ team's lead (`leadInbox`). While another meeting is on anywhere in the tree (a b
 meeting), the notice names it and offers the two ways on in place of the plain start: remind, `teamrig meeting move M3
 --in <minutes>`, or switch, `teamrig meeting start M3 --switch`, since the owner meets one at a time. A notice starts nothing: the owner runs `teamrig meeting start M3` from any tab, which opens
 it in the session met's tab. While no tab of the team is open, nothing is sent; a moved meeting sends its stages again.
+While such a meeting is due at its slot and another is on, a band above the prompt names both, in the warning colour,
+until the meeting is moved, started or dropped. In the lead's tab or the tab of the session it meets it carries Remind
+in 5m, 15m and 30m (`meeting move M3 --in <minutes>`) and, where that session may end every meeting on, the switch
+(`meeting start M3 --switch`), plain buttons with no digit, so a key typed in the prompt stays the person's. A press
+runs its line as the person's own `/teamrig` line and toasts what it printed; the band then follows the meeting. Any
+other tab's band says which tab moves or switches it. The band sits under the needs-you band and over an update's.
 On Windows the toast runs in a hidden Windows PowerShell given a console of its own that never shows: without one,
 as before 0.342.0, Windows PowerShell exits at once having run nothing, so no toast showed.
 
