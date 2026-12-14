@@ -26,6 +26,7 @@ import { readPassRecord } from '../push-guard/pass-record.ts';
 import { commandLine } from '../test-run/shell.ts';
 import { decisionRecordHold } from './decision-records.ts';
 import { rangeInstallTouches, runDependencyCheck } from './dependencies.ts';
+import { linkedInstallCheck } from '../worktree/linked-install.ts';
 import { withSshKeepalive } from './ssh-keepalive.ts';
 import type { GateHolds } from './gate-holds.ts';
 import { gatedVerdict, type GatedSetup, type GatedTask, type GatedVerdict } from './gated-step.ts';
@@ -404,14 +405,28 @@ function reviewGatePorts(setup: MergeSetup, ports: MergePorts, plan: Plan, takin
 }
 
 /**
- * The checks on what the rebase made from `base` to `head`, under the lock `taking` holds: the dependency check (see
+ * Why the rebased checkout `top` may not push: its install lacks a package the rebased package-lock.json names, so the
+ * push's gate, which runs nested under this lock and so is not checked by the queue, would fail on a module it cannot
+ * find (linked-install.ts, T7046). A package at another version only says a warning.
+ */
+async function staleInstallRefusal(ports: MergePorts, top: string): Promise<Extract<MergeOutcome, { kind: 'refused' }> | undefined> {
+  const check = await linkedInstallCheck(ports.files, top, ports.platform);
+  if (check.warning !== undefined) {
+    ports.say(check.warning);
+  }
+  return check.refusal === undefined ? undefined : { kind: 'refused', reason: check.refusal };
+}
+
+/**
+ * The checks on what the rebase made from `base` to `head`, under the lock `taking` holds: the install check (see
+ * {@link staleInstallRefusal}), the dependency check (see
  * {@link dependencyCheckRefusal}), the owner-approval check (see {@link ownerApprovalRefusal}), the review gate (see
  * {@link reviewGateVerdict}) and, under `gated`, the self-merge
  * step (see {@link gatedStep}). A new rebase makes a new change, so an approved gate hold binds it no more. Cleared lets
  * the merge go; else the refusal.
  */
 async function checksOf(setup: MergeSetup, ports: MergePorts, plan: Plan, taking: Taking, base: string, head: string): Promise<Cleared | Extract<MergeOutcome, { kind: 'refused' }>> {
-  const refused = (await dependencyCheckRefusal(setup, ports, plan, taking, base)) ?? (await ownerApprovalRefusal(setup, ports, plan, base, head));
+  const refused = (await staleInstallRefusal(ports, plan.top)) ?? (await dependencyCheckRefusal(setup, ports, plan, taking, base)) ?? (await ownerApprovalRefusal(setup, ports, plan, base, head));
   if (refused !== undefined) {
     return refused;
   }

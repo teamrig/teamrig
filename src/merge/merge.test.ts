@@ -368,6 +368,33 @@ describe('merge holds a task with a design note and no decision record where the
   });
 });
 
+describe('merge checks the rebased lockfile against the install the checkout links to (T7046)', () => {
+  const MAIN_MODULES = join(MAIN_CHECKOUT, 'node_modules');
+  const lock = (packages: Readonly<Record<string, { readonly version: string }>>): string => JSON.stringify({ lockfileVersion: 3, packages: { '': { name: 'app' }, ...packages } });
+
+  /** The worktree's lock naming semver at 7.6.0, its node_modules linking to the main install that holds `installed`. */
+  async function linked(world: World, installed: Readonly<Record<string, { readonly version: string }>>): Promise<void> {
+    await world.files.write(join(WORKTREE, 'package-lock.json'), lock({ 'node_modules/semver': { version: '7.6.0' } }));
+    await world.files.write(join(MAIN_MODULES, '.package-lock.json'), lock(installed));
+    world.files.link(join(WORKTREE, 'node_modules'), MAIN_MODULES);
+  }
+
+  it('refuses, pushing nothing, when the install lacks a package the rebased lock names', async () => {
+    const world = new World();
+    await linked(world, {});
+    refused(await world.run(), /package-lock\.json names 1 package\(s\) missing from the install its node_modules links to .*: semver@7\.6\.0; .*Refresh: /);
+    assert.deepEqual(world.steps.ran, []);
+    assert.ok(world.lockFree());
+  });
+
+  it('pushes with a warning when a package is installed at another version', async () => {
+    const world = new World();
+    await linked(world, { 'node_modules/semver': { version: '7.5.0' } });
+    assert.equal((await world.run()).kind, 'done');
+    assert.ok(world.said.some((line) => line.endsWith('semver 7.6.0 locked, 7.5.0 installed')));
+  });
+});
+
 describe('merge runs the dependency check, where one is set, on what the rebase made', () => {
   const CHECK = ['node', 'check-change.ts'];
   const checked = { app: { ...PLAIN, dependencyGate: true, dependencyCheck: CHECK } };
