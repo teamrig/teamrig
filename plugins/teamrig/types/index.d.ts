@@ -59,6 +59,22 @@ export type TeamrigNeedsYou = {
 }
 
 /**
+ * The meeting clash band above the prompt (src/mod/meeting-hand.ts MeetingClash): the meeting due at its slot while
+ * another is on (its id, what it is about, the meetings on now), the session it is for, whether this tab may move it
+ * and switch to it, and what holds a switch, null for nothing. The meeting hand writes it each time the clash the CLI
+ * names changes, null when there is none, and the band's drawing reads it.
+ */
+export type TeamrigMeetingClash = {
+  readonly id: string
+  readonly about: string
+  readonly onNow: readonly string[]
+  readonly session: string
+  readonly canMove: boolean
+  readonly switchable: boolean
+  readonly held: string | null
+}
+
+/**
  * The meeting's agenda panel in the root team lead's tab (src/mod/meeting-panel-hand.ts MeetingPanelView): when the
  * meeting started, its cards in order (each one's id, title, whether it is decided and the decision, and a short
  * summary of what it asks), the card on the table and how many are left. The meeting panel hand writes it each time
@@ -85,6 +101,7 @@ declare module 'claude-code' {
       band: TeamrigBand | null
       updateView: TeamrigUpdate | null
       needsYou: TeamrigNeedsYou | null
+      meetingClash: TeamrigMeetingClash | null
       meetingPanel: TeamrigMeetingPanel | null
     }
   }

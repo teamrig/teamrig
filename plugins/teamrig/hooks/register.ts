@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code';
 import type { Register, StateRef } from 'claude-code';
-import type { TeamrigBand, TeamrigMeetingPanel, TeamrigNeedsYou, TeamrigUpdate } from '../types';
+import type { TeamrigBand, TeamrigMeetingClash, TeamrigMeetingPanel, TeamrigNeedsYou, TeamrigUpdate } from '../types';
 import { hostPlugin } from '../dist/adapters/hosts/claude-code/plugin.js';
 import { bandLine, CLEAR_TIMEOUT_MS, ClearHand, liveAgentsOf, sameBand, TICK_MS } from '../dist/mod/clear-hand.js';
 import { HAND_TRACE_TIMEOUT_MS, HandWatch, STALL_MS, type HandTrace } from '../dist/mod/hand-watch.js';
@@ -15,7 +15,15 @@ import {
   slashCliArgv,
   TIMEOUT_MS,
 } from '../dist/mod/slash-hand.js';
-import { MEETING_TICK_MS, MEETING_TIMEOUT_MS, MeetingHand, meetingCliArgv } from '../dist/mod/meeting-hand.js';
+import {
+  MEETING_TICK_MS,
+  MEETING_TIMEOUT_MS,
+  MeetingHand,
+  clashButtons,
+  clashLine,
+  meetingCliArgv,
+  sameClash,
+} from '../dist/mod/meeting-hand.js';
 import {
   MEETING_PANEL_TICK_MS,
   MEETING_PANEL_TIMEOUT_MS,
@@ -113,6 +121,13 @@ import {
  * offered only when the CLI says so) and Dismiss, plain buttons with no digits. It shows under a refresh's band and
  * over an update's, and goes once no tab asks. The band's value is the session's `needsYou` (types/index.d.ts).
  *
+ * The meeting clash band (`meeting-hand.ts`): when `hook meeting-due` names a meeting due at its slot while another
+ * is on, the band above the prompt names both, with Remind in 5, 15 or 30 min (`meeting move --in`, where the tab's
+ * session may move it) and the switch (`meeting start --switch`, where it may end every live one), plain buttons
+ * with no digits. A press runs its line through the slash hand as the person's own (origin `band`), toasts what it
+ * printed and asks the CLI again, so the band follows. It shows under the needs-you band and over an update's. The
+ * band's value is the session's `meetingClash` (types/index.d.ts).
+ *
  * The refresh within a turn (`refresh-hand.ts`): the Stop hook asks for the handover only at a turn's end, so a long
  * turn reached Claude Code's compaction first. After a tool result of the main conversation, once the context Claude
  * Code reports reached the size the CLI named, the hand asks the CLI (`hook refresh-mid`) and adds its ask after the
@@ -145,6 +160,9 @@ const UPDATE = atom({ plugin: 'teamrig', key: 'updateView' } as const, null);
 
 /** The needs-you band above the prompt while another tab of the team asks the person; null, no band (types/index.d.ts). */
 const NEEDS_YOU = atom({ plugin: 'teamrig', key: 'needsYou' } as const, null);
+
+/** The meeting clash band above the prompt while a meeting is due as another is on; null, no band (types/index.d.ts). */
+const MEETING_CLASH = atom({ plugin: 'teamrig', key: 'meetingClash' } as const, null);
 
 /** The meeting's agenda panel the pane draws; null, none (types/index.d.ts). */
 const MEETING_PANEL = atom({ plugin: 'teamrig', key: 'meetingPanel' } as const, null);
@@ -212,6 +230,8 @@ export const register: Register = (on) => {
   let reloadHand: ReloadHand | undefined;
   let wakeHand: WakeHand | undefined;
   let meetingHand: MeetingHand | undefined;
+  /** Writes the meeting clash band's value when the meeting hand's clash changed; set with the hand. */
+  let showMeetingClash: (() => Promise<void>) | undefined;
   let meetingPanelHand: MeetingPanelHand | undefined;
   let refreshHand: RefreshHand | undefined;
   let updateHand: UpdateHand | undefined;
@@ -396,9 +416,40 @@ export const register: Register = (on) => {
             $.ui.toast(text, { timeoutMs: stayMs });
           }
         },
+        changed: () => {
+          void showMeetingClash?.();
+        },
+        // A band press runs as the person's own line: the slash hand, as /teamrig does, with the band's origin.
+        act: async (args) => {
+          const slash = new SlashHand({
+            sessionId: () => $.session.id(),
+            cwd: () => $.session.cwd(),
+            root: () => $.session.root(),
+            cli: (stdin, env, cwd) => $.process.run(slashCliArgv($.plugin.root), { cwd, env: { ...env }, stdin, timeoutMs: TIMEOUT_MS }),
+            ask: (question, options) => $.ui.ask(question, options),
+            status: (text) => $.ui.status(text),
+          });
+          return (await slash.answer(args, 'band')).text;
+        },
         now: () => Date.now(),
       });
       meetingHand = active;
+      let shown: TeamrigMeetingClash | null | undefined;
+      const show = async (): Promise<void> => {
+        const view = active.view() ?? null;
+        if (sameClash(view, shown)) {
+          return;
+        }
+        try {
+          await update($, MEETING_CLASH, () => view);
+          shown = view;
+        } catch (error) {
+          $.ui.log(`teamrig meeting clash band: ${String(error)}`, { to: 'debug' });
+        }
+      };
+      // A band the module loaded before this one left: this hand has asked nothing yet.
+      await show();
+      showMeetingClash = show;
       $.clock.every(MEETING_TICK_MS, () => {
         void hands.run('meeting', () =>
           active.tick().then((result) => {
@@ -641,7 +692,7 @@ export const register: Register = (on) => {
     const view = await read($, BAND);
     const hand = clearHand;
     const { Box, Button, Text } = $.ui.resolve(e);
-    // A refresh near is the more pressing band, then another tab's ask; the update waits under both.
+    // A refresh near is the more pressing band, then another tab's ask, then a meeting clash; the update waits under all.
     if (view === null || hand === undefined) {
       const asking = await read($, NEEDS_YOU);
       const needs = needsYouHand;
@@ -665,6 +716,26 @@ export const register: Register = (on) => {
           gap: 2,
           children: [Text({ color: 'warning', children: needsYouLine(asking) }), ...(asking.focus ? [focus, dismiss] : [dismiss])],
         });
+      }
+      const clash = await read($, MEETING_CLASH);
+      const meetings = meetingHand;
+      if (clash !== null && meetings !== undefined) {
+        // Plain buttons with no digits: the person may be typing in this tab.
+        const buttons = clashButtons(clash).map((button) =>
+          Button({
+            key: button.key,
+            label: button.label,
+            plain: true,
+            onPress: () => {
+              void meetings.press(button.key).then((result) => {
+                if (result.kind === 'failed') {
+                  $.ui.log(`teamrig meeting clash press: ${JSON.stringify(result)}`, { to: 'debug' });
+                }
+              });
+            },
+          }),
+        );
+        return Box({ flexDirection: 'row', gap: 2, children: [Text({ color: 'warning', children: clashLine(clash) }), ...buttons] });
       }
       const shown = await read($, UPDATE);
       const updates = updateHand;
