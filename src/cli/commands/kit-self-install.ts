@@ -16,6 +16,7 @@ import {
   planRunningKit,
   type KitSelfInstallOutcome,
 } from '../../kit/kit-self-install.ts';
+import { KIT_PLUGIN_SOURCE } from '../../kit/kit-versions.ts';
 import { restoreLogPath } from '../../restore/registry.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { fileLockOf, type FileLockRuntime } from '../file-locks.ts';
@@ -116,7 +117,7 @@ export async function kitSelfInstall(args: ParsedArgs, runtime: KitSelfInstallRu
       kitHome,
       clientRoot: clientRootOf(runtime.self.script),
       version: KIT_VERSION,
-      source: { kind: 'claude-code-plugin' },
+      source: KIT_PLUGIN_SOURCE,
       lock: following.lock,
       copying: (copy) => logged(kitCopyLogLine(copy)),
     });
