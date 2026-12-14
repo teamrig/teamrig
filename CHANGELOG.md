@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.569.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.568.0...teamrig-v0.569.0) (2026-12-14)
+
+
+### Features
+
+* **release:** promote and main-as-is refuse a run by hand the workflow token started (T7142) ([46c4f06](https://github.com/teamrig/teamrig/commit/46c4f06db9663608702a38ec0138a4f8995f5be0))
+
+
+### Bug Fixes
+
+* **release:** npm-watch verifies npm's provenance by its sha512 digest (T7149) ([0a6b66e](https://github.com/teamrig/teamrig/commit/0a6b66e69c84b103783785ea8b241107ac8b7822))
+* **ship:** a merge re-run resumes from the pushed head a killed merge replayed (T7044) ([e539a9b](https://github.com/teamrig/teamrig/commit/e539a9b0759a908376d2e5ff2ec56547c3cdc200))
+
 ## [0.568.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.567.0...teamrig-v0.568.0) (2026-12-14)
 
 
