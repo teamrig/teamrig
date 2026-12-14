@@ -11,29 +11,11 @@ import { EXIT_CLEAN, EXIT_FINDINGS, EXIT_USAGE } from '../lib/exit.ts';
 import { isRecord, stringField } from '../lib/guards.ts';
 import { runMain } from '../lib/run-main.ts';
 import { inheritedValue, removeScratchHome } from './fresh-install.ts';
-import { gateEnv, gateRuns, pinnedReleases, restoreUserPath, runGate, type GateInput, type GateRelease, type GateRun, type UserPath } from './kit-gate.ts';
+import { gateEnv, gateRuns, pinnedReleases, restoreUserPath, runGate, windowsUserPath, type GateInput, type GateRelease, type GateRun } from './kit-gate.ts';
 import { spawnRun } from './spawn-run.ts';
 
 /** A clone, an install or a call: a kit install copies a whole release, which a slow runner's disk takes a while for. */
 const STEP_TIMEOUT_MS = 300_000;
-
-/** Reads or writes the user's own Path on Windows, unexpanded, as kit install's PATH step writes it. */
-const USER_PATH_READ = "(Get-Item 'HKCU:\\Environment').GetValue('Path', $null, 'DoNotExpandEnvironmentNames')";
-const USER_PATH_WRITE = "Set-ItemProperty -Path 'HKCU:\\Environment' -Name Path -Value $env:KIT_GATE_USER_PATH -Type ExpandString";
-
-function powershell(command: string, env: Readonly<Record<string, string | undefined>>): string {
-  const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8', env, windowsHide: true });
-  if (result.status !== 0) throw new Error(`powershell failed (exit ${String(result.status)}): ${result.stderr.trim()}`);
-  return result.stdout.replace(/\r?\n$/u, '');
-}
-
-/** The user's own Path in the registry, which only Windows keeps apart from the process's. */
-const WINDOWS_USER_PATH: UserPath = {
-  read: () => powershell(USER_PATH_READ, process.env),
-  write: (value) => {
-    powershell(USER_PATH_WRITE, { ...process.env, KIT_GATE_USER_PATH: value });
-  },
-};
 
 /**
  * Runs the kit gate (kit-gate.ts) on this checkout's built release, against the older releases kit-gate.json pins,
@@ -54,7 +36,10 @@ async function main(): Promise<number> {
   if (version === undefined) throw new Error('plugin.json names no version');
   const head = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
   const built: GateRelease = { version, commit: head, plugin };
-  const userPath = process.platform === 'win32' ? WINDOWS_USER_PATH : undefined;
+  const userPath =
+    process.platform === 'win32'
+      ? windowsUserPath((command, env) => spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8', env, windowsHide: true }), process.env)
+      : undefined;
   const savedPath = userPath?.read();
   // The native realpath spells out Windows' short 8.3 names.
   const root = mkdtempSync(join(realpathSync.native(tmpdir()), 'teamrig-kit-gate-'));

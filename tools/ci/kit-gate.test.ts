@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { teamConfigFile } from '../../src/core/home.ts';
 import type { RunRequest, RunResult } from './dist-smoke.ts';
-import { callSteps, freshRun, gateEnv, gateRuns, homeLayout, pinnedReleases, restoreUserPath, runGate, taskTitle, upgradeRun, type GateInput, type UserPath } from './kit-gate.ts';
+import { callSteps, freshRun, gateEnv, gateRuns, homeLayout, pinnedReleases, restoreUserPath, runGate, taskTitle, upgradeRun, windowsUserPath, type GateInput, type PowerShell, type UserPath } from './kit-gate.ts';
 
 const ROOT = '/scratch/kit-gate-1';
 const NODE = '/usr/bin/node';
@@ -190,6 +190,44 @@ describe('kit gate', () => {
       assert.equal(restoreUserPath(undefined, path), false);
       assert.equal(restoreUserPath('%USERPROFILE%\\bin', undefined), false);
       assert.deepEqual(path.written, []);
+    });
+  });
+
+  describe('windowsUserPath', () => {
+    interface Call {
+      readonly command: string;
+      readonly value: string | undefined;
+    }
+
+    /** A PowerShell that answers every command with `result`, recording each command and the value handed to it. */
+    function shell(result: RunResult): { readonly run: PowerShell; readonly calls: Call[] } {
+      const calls: Call[] = [];
+      return {
+        calls,
+        run: (command, env) => {
+          calls.push({ command, value: env['KIT_GATE_USER_PATH'] });
+          return result;
+        },
+      };
+    }
+
+    it('reads the unexpanded user Path, its trailing line break dropped', () => {
+      const fake = shell({ status: 0, stdout: '%USERPROFILE%\\bin\r\n', stderr: '' });
+      assert.equal(windowsUserPath(fake.run, {}).read(), '%USERPROFILE%\\bin');
+      assert.match(fake.calls[0]?.command ?? '', /HKCU:\\Environment.*DoNotExpandEnvironmentNames/u);
+    });
+
+    it('writes the value through the environment, never inside the command', () => {
+      const fake = shell({ status: 0, stdout: '', stderr: '' });
+      windowsUserPath(fake.run, { KEPT: 'yes' }).write("C:\\it's\\bin");
+      assert.equal(fake.calls[0]?.value, "C:\\it's\\bin");
+      assert.doesNotMatch(fake.calls[0]?.command ?? '', /it's/u);
+      assert.match(fake.calls[0]?.command ?? '', /-Type ExpandString/u);
+    });
+
+    it('throws with the exit status and error output when PowerShell fails', () => {
+      const fake = shell({ status: 1, stdout: '', stderr: 'access denied\r\n' });
+      assert.throws(() => windowsUserPath(fake.run, {}).read(), /powershell failed \(exit 1\): access denied$/u);
     });
   });
 });

@@ -312,3 +312,28 @@ export function restoreUserPath(saved: string | undefined, userPath: UserPath | 
   userPath.write(saved);
   return true;
 }
+
+/** One PowerShell command run with `env`: its exit status and output. */
+export type PowerShell = (command: string, env: Readonly<Record<string, string | undefined>>) => RunResult;
+
+/** Reads or writes the user's own Path on Windows, unexpanded, as kit install's PATH step writes it. */
+const USER_PATH_READ = "(Get-Item 'HKCU:\\Environment').GetValue('Path', $null, 'DoNotExpandEnvironmentNames')";
+const USER_PATH_WRITE = "Set-ItemProperty -Path 'HKCU:\\Environment' -Name Path -Value $env:KIT_GATE_USER_PATH -Type ExpandString";
+
+/**
+ * The user's own Path in the Windows registry, which Windows keeps apart from the process's, through `run`. The new
+ * value goes in an environment variable, never in the command, so no quoting of it can break the command.
+ */
+export function windowsUserPath(run: PowerShell, env: Readonly<Record<string, string | undefined>>): UserPath {
+  const checked = (command: string, commandEnv: Readonly<Record<string, string | undefined>>): string => {
+    const result = run(command, commandEnv);
+    if (result.status !== 0) throw new Error(`powershell failed (exit ${String(result.status)}): ${result.stderr.trim()}`);
+    return result.stdout.replace(/\r?\n$/u, '');
+  };
+  return {
+    read: () => checked(USER_PATH_READ, env),
+    write: (value) => {
+      checked(USER_PATH_WRITE, { ...env, KIT_GATE_USER_PATH: value });
+    },
+  };
+}
