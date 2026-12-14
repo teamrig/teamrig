@@ -20,7 +20,7 @@ import { waitContext, waitSpelling } from '../register/waits.ts';
 import { lastTurnAtOf, soonTimeWaitOf, tabActivityOf, TIME_WAIT_GUARD_MINUTES, type TabActivity } from '../sessions/idle.ts';
 import { leaderHoldOf, leadNeverCloses } from '../sessions/leader-hold.ts';
 import { measureSessions, runningPlaces, type SessionPlace } from '../sessions/measure.ts';
-import { lastReopenAtOf, SessionLog } from '../sessions/log.ts';
+import { lastReopenOf, SessionLog, type ReopenRecord } from '../sessions/log.ts';
 import { SessionRecordStore, type SessionRecord } from '../sessions/record.ts';
 import { REPLY_TAIL_BYTES } from '../turn-log/reply.ts';
 import { seenLinesOf, unseenLinesOf } from '../inbox/inbox.ts';
@@ -52,12 +52,18 @@ export interface Closable {
   readonly idleMinutes: number;
   /** The folder its reopen resumes it in (`resumeFolderOf`). */
   readonly folder: string;
+  /**
+   * Its newest reopen resumed its host session and it took no turn since (T6974): the host never ran the resume, so
+   * the close records it and the next reopen opens fresh rather than stall the same way.
+   */
+  readonly resumeStalled: boolean;
 }
 
-/** `quiet <n> min, its AI CLI holds <MB> MB[, <MB> MB committed]`, as close and the idle pass print it. */
+/** `quiet <n> min, its AI CLI holds <MB> MB[, <MB> MB committed][; its resume ... ran no turn ...]`, as close and the idle pass print it. */
 export function closableText(closable: Closable): string {
   const committed = closable.committedMb === undefined ? '' : `, ${closable.committedMb} MB committed`;
-  return `quiet ${closable.idleMinutes} min, its AI CLI holds ${closable.heldMb} MB${committed}`;
+  const stalled = closable.resumeStalled ? `; its resume of ${closable.record.hostSession} ran no turn since its reopen, so it reopens fresh` : '';
+  return `quiet ${closable.idleMinutes} min, its AI CLI holds ${closable.heldMb} MB${committed}${stalled}`;
 }
 
 /**
@@ -87,8 +93,8 @@ export interface IdleFacts {
   readonly queued: ReadonlyMap<string, ReadonlySet<string>>;
   /** Each session's last wake by the idle pass for work it could start (`wokenAfter` in src/cli/idle-pass-log.ts). */
   readonly woken: Readonly<Record<string, WokenMark>>;
-  /** Each session's newest reopen by teamrig (`lastReopenAtOf`), epoch ms; a session never reopened has none. */
-  readonly reopenedAt: ReadonlyMap<string, number>;
+  /** Each session's newest reopen by teamrig (`lastReopenOf`); a session never reopened has none. */
+  readonly reopens: ReadonlyMap<string, ReopenRecord>;
   /** The WIP rule's start gate (`readStartGate`): work it holds is no work a session can start. */
   readonly startGate: StartGate;
   readonly now: number;
@@ -153,12 +159,12 @@ export async function idleFactsOf(runtime: CliRuntime, kit: Kit, config: KitConf
   const queued = new Map(roster.ids.map((id) => [id, queuedTasksOf(runs, id)]));
   const woken = (await readIdlePassState(runtime.files, kit.paths))?.woken ?? {};
   const { records: logged } = await new SessionLog(runtime.files, kit.paths.sessionLog).read();
-  const reopenedAt = new Map(roster.ids.flatMap((id) => {
-    const at = lastReopenAtOf(logged, id);
-    return at === undefined ? [] : [[id, at] as const];
+  const reopens = new Map(roster.ids.flatMap((id) => {
+    const reopen = lastReopenOf(logged, id);
+    return reopen === undefined ? [] : [[id, reopen] as const];
   }));
   const startGate = await readStartGate(runtime, kit.paths, config, snapshot.state.tasks, now);
-  return { records, places: measureSessions(records, rows), tasks: snapshot.state.tasks, elsewhere, asks, meetings, readyHandovers, queued, woken, reopenedAt, startGate, now, zone: teamZone(config, runtime) };
+  return { records, places: measureSessions(records, rows), tasks: snapshot.state.tasks, elsewhere, asks, meetings, readyHandovers, queued, woken, reopens, startGate, now, zone: teamZone(config, runtime) };
 }
 
 /** A session's transcript measured, with its last change known. */
@@ -336,7 +342,12 @@ export async function idleVerdictOf(runtime: CliRuntime, config: KitConfig, rost
   const lastTurnAt = lastTurnAtOf(reader, tail, cut) ?? last.changedAt;
   // A tab started or reopened since its last turn is quiet only from then (T6922): a resumed tab may write nothing for
   // minutes, and read from its old transcript alone it was closed at the next pass, reopened, closed again, 50 times.
-  const quietSince = Math.max(lastTurnAt, Date.parse(record.at), facts.reopenedAt.get(id) ?? lastTurnAt);
+  // An unparsable instant counts as no start or reopen, so it can never make the quiet time NaN.
+  const reopen = facts.reopens.get(id);
+  const reopenAt = reopen === undefined ? Number.NaN : Date.parse(reopen.at);
+  const quietSince = Math.max(...[lastTurnAt, Date.parse(record.at), reopenAt].filter(Number.isFinite));
+  // A reopen that resumed this very host session and was followed by no turn is a resume the host never ran (T6974).
+  const resumeStalled = reopen?.resumed === record.hostSession && Number.isFinite(reopenAt) && lastTurnAt < reopenAt;
   const idleMinutes = Math.max(0, Math.floor((now - quietSince) / MINUTE_MS));
   const needed = config.open.headroom.closeIdleMinutes;
   if (idleMinutes < needed && !restart) {
@@ -389,7 +400,7 @@ export async function idleVerdictOf(runtime: CliRuntime, config: KitConfig, rost
   if (cutOff !== undefined) {
     return { kind: 'keep', why: `${label}: ${cutOff}` };
   }
-  return { kind: 'close', closable: { record, claude, heldMb: place.treeMb, committedMb: place.committedMb, idleMinutes, folder } };
+  return { kind: 'close', closable: { record, claude, heldMb: place.treeMb, committedMb: place.committedMb, idleMinutes, folder, resumeStalled } };
 }
 
 /** What ends a session's tab and checks what that would cut off, from the runtime. */

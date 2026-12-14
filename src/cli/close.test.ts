@@ -520,13 +520,39 @@ describe('teamrig idle-close', () => {
     assert.deepEqual(alpha.processes.ends, []);
   });
 
-  it('closes a tab reopened longer than open.headroom.closeIdleMinutes ago and quiet since (T6922)', async () => {
+  it('closes a tab reopened longer than open.headroom.closeIdleMinutes ago and quiet since, marking a resume that ran no turn (T6922, T6974)', async () => {
     const alpha = await runningAlpha(90);
-    await new SessionLog(alpha.kit.files, LOG).append({ kind: 'reopen', session: 'alpha', at: new Date(NOW - 70 * MINUTE_MS).toISOString(), resumed: CLAUDE_SESSION });
+    const log = new SessionLog(alpha.kit.files, LOG);
+    const reopen = { kind: 'reopen', session: 'alpha', at: new Date(NOW - 70 * MINUTE_MS).toISOString(), resumed: CLAUDE_SESSION } as const;
+    await log.append(reopen);
     const closed = await idleClose(alpha);
     assert.equal(closed.code, 0, closed.stderr.join('\n'));
-    assert.match(closed.stdout.join('\n'), /^CLOSED app-alpha \(session alpha\): quiet 70 min, its AI CLI holds 1300 MB, now free$/);
+    assert.deepEqual(closed.stdout, [`CLOSED app-alpha (session alpha): quiet 70 min, its AI CLI holds 1300 MB; its resume of ${CLAUDE_SESSION} ran no turn since its reopen, so it reopens fresh, now free`]);
     assert.deepEqual(alpha.processes.ends, [{ pid: TAB.pid, how: 'ask' }]);
+    assert.deepEqual((await log.read()).records.at(-1), {
+      kind: 'close', session: 'alpha', by: 'idle-pass', at: new Date(alpha.kit.clock.now()).toISOString(), hostSession: CLAUDE_SESSION, idleMinutes: 70, freedMb: 1300, folder: APP, resumeStalled: true,
+    });
+  });
+
+  it('marks no stalled resume once the tab took a turn after its reopen, nor after a reopen that resumed another session (T6974)', async () => {
+    for (const [lastTurn, resumed] of [[65, CLAUDE_SESSION], [90, OTHER_SESSION]] as const) {
+      const alpha = await runningAlpha(lastTurn);
+      const log = new SessionLog(alpha.kit.files, LOG);
+      await log.append({ kind: 'reopen', session: 'alpha', at: new Date(NOW - 70 * MINUTE_MS).toISOString(), resumed });
+      const closed = await idleClose(alpha);
+      assert.equal(closed.code, 0, closed.stderr.join('\n'));
+      assert.match(closed.stdout.join('\n'), /^CLOSED app-alpha \(session alpha\): quiet \d+ min, its AI CLI holds 1300 MB, now free$/);
+      const close = (await log.read()).records.at(-1);
+      assert.equal(close?.kind === 'close' ? close.resumeStalled : 'no close', undefined, `last turn ${lastTurn} min ago, resumed ${resumed}`);
+    }
+  });
+
+  it('reads a reopen with an unreadable instant as no reopen, so the quiet time stays a number (T6974)', async () => {
+    const alpha = await runningAlpha();
+    await new SessionLog(alpha.kit.files, LOG).append({ kind: 'reopen', session: 'alpha', at: 'not a time', resumed: CLAUDE_SESSION });
+    const closed = await idleClose(alpha);
+    assert.equal(closed.code, 0, closed.stderr.join('\n'));
+    assert.match(closed.stdout.join('\n'), /^CLOSED app-alpha \(session alpha\): quiet 75 min, its AI CLI holds 1300 MB, now free$/);
   });
 
   it('weighs work as the wake check does: p2 work does not keep it open where only p1 wakes, p1 work does', async () => {

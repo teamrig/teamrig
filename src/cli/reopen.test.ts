@@ -42,9 +42,9 @@ interface ClosedAlpha {
 }
 
 /** A team (`config`) whose alpha the lead closed, its last transcript holding `tokens` of context, last written 2 h ago. */
-async function closedAlpha(tokens: number, config: JsonRecord = TEAM): Promise<ClosedAlpha> {
+async function closedAlpha(tokens: number, config: JsonRecord = TEAM, close: CloseRecord = CLOSED): Promise<ClosedAlpha> {
   const kit = new CliHarness(config);
-  await new SessionLog(kit.files, LOG).append(CLOSED);
+  await new SessionLog(kit.files, LOG).append(close);
   await kit.files.write(TRANSCRIPT, reply(tokens));
   const transcripts = new MemoryTranscripts({ [TRANSCRIPT]: reply(tokens) }, kit.clock.now() - 2 * HOUR_MS);
   return { kit, options: { platform: 'win32', probe: new FakePathProbe({ folders: [APP] }), transcripts } };
@@ -117,6 +117,21 @@ describe('opening a session teamrig closed', () => {
     assert.equal(resumedOf(argv), undefined);
     assert.equal(promptOf(argv), defaultPrompt('app', 'alpha'));
     assert.deepEqual(await logOf(alpha), [CLOSED, { kind: 'reopen', session: 'alpha', at: new Date(alpha.kit.clock.now()).toISOString() }]);
+  });
+
+  it('opens fresh, with why, when its close found its last resume ran no turn, and --resume then refuses (T6974)', async () => {
+    const stalled: CloseRecord = { ...CLOSED, resumeStalled: true };
+    const alpha = await closedAlpha(40_000, TEAM, stalled);
+    const why = `its last resume of session ${CLAUDE_SESSION} ran no turn`;
+    const refused = await open(alpha, ['--resume']);
+    assert.equal(refused.result.code, EXIT.refused);
+    assert.equal(refused.result.stdout[0], `REFUSED not resumed: ${why}; teamrig open alpha opens it fresh`);
+
+    const { result, argv } = await open(alpha);
+    assert.ok(ok(result).stdout[0]?.endsWith(`, fresh (${why})`), result.stdout[0]);
+    assert.equal(resumedOf(argv), undefined, 'a resume its host never ran is not tried again');
+    assert.equal(promptOf(argv), defaultPrompt('app', 'alpha'));
+    assert.deepEqual(await logOf(alpha), [stalled, { kind: 'reopen', session: 'alpha', at: new Date(alpha.kit.clock.now()).toISOString() }]);
   });
 
   it('resumes it in the folder its close recorded, and opens it fresh in the project once that folder is gone (T1408)', async () => {

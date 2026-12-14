@@ -16,6 +16,7 @@ const CLOSABLE = {
   committedMb: undefined,
   idleMinutes: 75,
   folder: APP,
+  resumeStalled: false,
 };
 const HANDED = { kind: 'handed', tasks: [testTask({ id: 'T5' }), testTask({ id: 'T7' })] } as const;
 const DAY_START = { kind: 'day-start', at: Date.parse('2030-01-08T06:00:00.000Z'), tasks: [testTask({ id: 'T2', priority: 3 })] } as const;
@@ -47,6 +48,7 @@ describe('passLineOf', () => {
     const lines: readonly [PassStep, string][] = [
       [{ kind: 'close', id: 'alpha', closable: CLOSABLE, project: APP }, 'CLOSE api (session alpha): quiet 75 min, its AI CLI holds 1300 MB'],
       [{ kind: 'close', id: 'alpha', closable: { ...CLOSABLE, committedMb: 2100 }, project: APP }, 'CLOSE api (session alpha): quiet 75 min, its AI CLI holds 1300 MB, 2100 MB committed'],
+      [{ kind: 'close', id: 'alpha', closable: { ...CLOSABLE, resumeStalled: true }, project: APP }, 'CLOSE api (session alpha): quiet 75 min, its AI CLI holds 1300 MB; its resume of c1 ran no turn since its reopen, so it reopens fresh'],
       [{ kind: 'keep', id: 'alpha', why: 'api (session alpha) is in a turn' }, 'KEEP api (session alpha) is in a turn'],
       [{ kind: 'reopen', id: 'alpha', reopening: HANDED, project: APP }, 'REOPEN api (session alpha): work handed to it since its close: T5, T7'],
       [{ kind: 'reopen', id: 'bravo', reopening: DAY_START, project: APP }, "REOPEN app-bravo (session bravo): the day's start at 06:00 UTC, with work it can start: T2"],
