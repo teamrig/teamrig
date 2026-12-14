@@ -226,6 +226,10 @@ jobs:
       # A new developer's first run: a clone with no login, a bare teamrig on the PATH, a new team on a new project, every hook.
       - run: node tools/ci/fresh-install-cli.ts
         if: ${{ needs.changes.outputs.kind == 'code' && !contains(matrix.part, '/') }}
+      # A user's machine: the built release in a scratch kit home, fresh, upgraded from each older release
+      # tools/ci/kit-gate.json pins and rolled back, every call through the kit launcher (T7071).
+      - run: node tools/ci/kit-gate-cli.ts
+        if: ${{ needs.changes.outputs.kind == 'code' && !contains(matrix.part, '/') }}
       # The docs' pictures are drawn in code, the commands screen from the CLI's real output; they must match on every OS.
       - run: node tools/docs/images-cli.ts --check
         if: ${{ needs.changes.outputs.kind != 'design' && !contains(matrix.part, '/') }}

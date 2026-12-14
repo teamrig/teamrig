@@ -220,6 +220,7 @@ describe('ci.yml', () => {
       { does: 'node --test "tools/docs/*.test.ts" tools/ci/security-workflows.test.ts', when: DOCS },
       { does: 'node tools/ci/dist-smoke-cli.ts', when: CODE_CHECK },
       { does: 'node tools/ci/fresh-install-cli.ts', when: CODE_CHECK },
+      { does: 'node tools/ci/kit-gate-cli.ts', when: CODE_CHECK },
       { does: 'node tools/docs/images-cli.ts --check', when: NOT_DESIGN_CHECK },
       { does: 'node tools/docs/configuration-cli.ts --check', when: NOT_DESIGN_CHECK },
       { does: 'node tools/docs/parity-cli.ts --check', when: NOT_DESIGN_CHECK },
