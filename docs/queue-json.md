@@ -71,7 +71,7 @@ Each entry of the three lists has these fields:
 | `waitingOn` | `{ reason, text, since }`: what it waits on, or null for a step that has not said |
 
 `reason` is one of `lock`, `line`, `draining`, `memory`, `commit`, `freeze`, `check`, `session`, `heavy-cap`, `cpu`,
-`ship-slot`, `small-cap` or `cutoff`.
+`ship-slot`, `small-cap`, `cutoff` or `all-core`.
 
 Its `text` says it in words, as `teamrig pipeline` does.
 
