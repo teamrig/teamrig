@@ -116,8 +116,8 @@ function hosted(answers: FakeGitAnswers = {}): { git: FakeWorktreeGit; ports: Wo
   const { git, ports } = repository({
     origin: ORIGIN,
     worktrees: [
-      { path: '/w/main', branch: 'main', locked: undefined },
-      { path: '/w/t7', branch: 't7-worktree', locked: undefined },
+      { path: '/w/main', branch: 'main', locked: undefined, head: undefined },
+      { path: '/w/t7', branch: 't7-worktree', locked: undefined, head: undefined },
     ],
     remoteBranches: [
       { name: 'main', tip: 'm3' },

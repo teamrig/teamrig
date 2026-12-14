@@ -14,8 +14,8 @@ const PATHS = { home: resolve('/team') };
 const WORLD: FakeGitAnswers = {
   defaultBase: 'origin/main',
   worktrees: [
-    { path: MAIN, branch: 'main', locked: undefined },
-    { path: resolve('/w/t4'), branch: 't4-worktree', locked: undefined },
+    { path: MAIN, branch: 'main', locked: undefined, head: undefined },
+    { path: resolve('/w/t4'), branch: 't4-worktree', locked: undefined, head: undefined },
   ],
   localBranches: [
     { name: 'main', tip: 'm3' },
