@@ -14,6 +14,7 @@ import type { RenameLogRead } from '../names/rename.ts';
 import type { RoutingOverride } from '../ports/host/index.ts';
 import { wideAllowText } from '../permissions/report.ts';
 import type { WideAllow } from '../permissions/trim.ts';
+import type { SharedTaskId } from '../register/shared-ids.ts';
 import { describeRequirement, type RequirementProblem } from '../requirements/requirements.ts';
 import { handoverSizeWarning } from '../refresh/decide.ts';
 import { CONTEXT_MAX_CHARS, TEAM_RULES_MAX_CHARS } from '../rules/pack.ts';
@@ -89,6 +90,7 @@ export type FindingKind =
   | 'context-lists'
   | TreeProblem['kind']
   | 'name-two-teams'
+  | 'task-id-two-teams'
   | 'effort-env'
   | 'model-env'
   | 'settings-json'
@@ -215,8 +217,8 @@ export interface DoctorInput {
   readonly contextFiles: { readonly read: ContextFiles; readonly budgets: ContextFilesConfig };
   /** The lists the newest session in the project holds in its context (`readSessionLists`); undefined with no transcript. */
   readonly sessionLists: SessionLists | undefined;
-  /** The problems of the team's tree of teams, and the session names it shares with other teams. */
-  readonly tree: { readonly problems: readonly TreeProblem[]; readonly clashes: readonly NameClash[] };
+  /** The problems of the team's tree of teams, the session names it shares with other teams, and the task ids two of its registers hold. */
+  readonly tree: { readonly problems: readonly TreeProblem[]; readonly clashes: readonly NameClash[]; readonly sharedIds: readonly SharedTaskId[] };
   /** The environment doctor runs in; only the variables that override a model or effort choice are read. */
   readonly env: Env;
   /** The host's variables that override a model or effort choice (`HostModels.routingOverrides`); none where the host knows no models. */
@@ -499,7 +501,18 @@ function treeFindings({ tree, command }: DoctorInput): Finding[] {
   return [
     ...tree.problems.map((problem): Finding => ({ kind: problem.kind, detail: describeTreeProblem(problem, command) })),
     ...tree.clashes.map((clash): Finding => ({ kind: 'name-two-teams', detail: describeNameClash(clash, command) })),
+    ...tree.sharedIds.map((shared): Finding => ({ kind: 'task-id-two-teams', detail: describeSharedId(shared, command) })),
   ];
+}
+
+/** One line on a task id registers that numbered apart before they joined one tree both hold (T7157). */
+function describeSharedId({ id, teams }: SharedTaskId, command: string): string {
+  const [first, ...others] = teams;
+  const rest = others.join(', ');
+  return (
+    `${id} is a task of teams ${teams.join(', ')}, which numbered apart before they joined one tree: a bare ${id} reads ${first ?? ''}'s, ` +
+    `so a wait on ${rest}'s reads the wrong task; add ${rest}'s again with \`${command} add\` for a new id, then \`${command} set ${id} --status dropped\` there`
+  );
 }
 
 const OVERRIDE_FINDING = { effort: 'effort-env', model: 'model-env' } as const;

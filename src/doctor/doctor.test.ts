@@ -6,6 +6,7 @@ import { shippedModels } from '../testing/shipped-models.ts';
 import { launchOf } from '../config/launch.ts';
 import { Roster } from '../config/roster.ts';
 import { describeNameClash, type NameClash, type TreeProblem } from '../config/tree.ts';
+import type { SharedTaskId } from '../register/shared-ids.ts';
 import type { OverAction, QuietHours } from '../config/types.ts';
 import { TimeZone } from '../core/zone.ts';
 import { lineHash } from '../inbox/line-hash.ts';
@@ -41,7 +42,7 @@ function input(overrides: Partial<DoctorInput> & { readonly names?: Record<strin
     leadStart: { lead: 'lead', chars: 6_000, room: 4_000, pointed: [] },
     contextFiles: { read: { claudeMd: [], memoryIndex: undefined, skills: { folders: [], count: 0, chars: 0 } }, budgets: DEFAULT_CONTEXT_FILES },
     sessionLists: undefined,
-    tree: { problems: [], clashes: [] },
+    tree: { problems: [], clashes: [], sharedIds: [] },
     env: {},
     routingOverrides: shippedModels().routingOverrides,
     settingsEnv: [],
@@ -218,9 +219,17 @@ describe('doctorFindings', () => {
   it('flags each tree problem and each session name another team uses, with its fix', () => {
     const problem: TreeProblem = { kind: 'tree-parent', team: 'app', parent: 'gone' };
     const clash: NameClash = { name: 'app-alpha', holders: [{ team: 'app', id: 'alpha' }, { team: 'web', id: 'front' }] };
-    assert.deepEqual(lines(input({ tree: { problems: [problem], clashes: [clash] } })), [
+    assert.deepEqual(lines(input({ tree: { problems: [problem], clashes: [clash], sharedIds: [] } })), [
       'WARN tree-parent team app names parent gone, which has no team config: create it with `teamrig team create gone`, or fix team.parent',
       `WARN name-two-teams ${describeNameClash(clash, 'teamrig')}`,
+    ]);
+  });
+
+  it('flags a task id two registers of one tree hold, naming the holder a bare id reads and how to renumber the other', () => {
+    const shared: SharedTaskId = { id: 'T4', teams: ['app', 'web', 'blog'] };
+    assert.deepEqual(lines(input({ tree: { problems: [], clashes: [], sharedIds: [shared] } })), [
+      "WARN task-id-two-teams T4 is a task of teams app, web, blog, which numbered apart before they joined one tree: a bare T4 reads app's, " +
+        "so a wait on web, blog's reads the wrong task; add web, blog's again with `teamrig add` for a new id, then `teamrig set T4 --status dropped` there",
     ]);
   });
 

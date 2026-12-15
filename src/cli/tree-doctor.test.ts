@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { formatConfig } from '../config/load.ts';
 import { TEAM_RULES_MAX_CHARS } from '../rules/pack.ts';
 import { findingLines } from '../testing/cli-harness.ts';
-import { teamConfigOf, teamHomeOf, treeHarness } from '../testing/team-tree.ts';
+import { SUB_TEAMS, teamConfigOf, teamHomeOf, treeHarness } from '../testing/team-tree.ts';
 
 describe('teamrig doctor in a tree of teams', () => {
   it("flags its own tree's problems and a session name another team uses, not another tree's", async () => {
@@ -39,5 +39,22 @@ describe('teamrig doctor in a tree of teams', () => {
       ],
     );
     assert.ok(!(await kit.run(['doctor'])).stdout.some((line) => line.startsWith('WARN rules-long')));
+  });
+
+  it('flags a task id a team numbered apart holds once it joins the tree, and none while it stood apart (T7157)', async () => {
+    const kit = await treeHarness();
+    const webUnder = (parent: string) => formatConfig({ ...SUB_TEAMS['web'], team: { id: 'web', parent } });
+    const sharedIdLines = async (): Promise<string[]> =>
+      (await kit.run(['doctor'])).stdout.filter((line) => line.startsWith('WARN task-id-two-teams'));
+    const add = ['add', '--title', 'A task', '--description', 'what and why', '--priority', 'p2', '--session', 'lead'];
+    await kit.files.write(teamConfigOf('web'), webUnder('blog'));
+    await kit.run(add);
+    await kit.run([...add, '--owner', 'front'], { env: { TEAMRIG_TEAM: 'web' } });
+    assert.deepEqual(await sharedIdLines(), []);
+    await kit.files.write(teamConfigOf('web'), webUnder('app'));
+    assert.deepEqual(await sharedIdLines(), [
+      "WARN task-id-two-teams T1 is a task of teams app, web, which numbered apart before they joined one tree: a bare T1 reads app's, " +
+        "so a wait on web's reads the wrong task; add web's again with `teamrig add` for a new id, then `teamrig set T1 --status dropped` there",
+    ]);
   });
 });

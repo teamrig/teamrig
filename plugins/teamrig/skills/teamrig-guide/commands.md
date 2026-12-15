@@ -6511,7 +6511,8 @@ Claude Code or Node.js, [the check](requirements.md#the-requirements-check)), `n
 `system`), `rename-log`, `inbox-orphan`, `inbox-unread`, `rules-long`, `lead-start`, `context-size`,
 `context-lists`, `tree-id`, `tree-parent`, `tree-loop`, `tree-depth`, `tree-children`, `tree-role` (a
 `roles.securityReviewer` or `roles.deliveryOwner` of `<team>/<id>` whose team is not above this one, or whose
-session does not hold that role there), `name-two-teams`, `effort-env`, `model-env`, `settings-json`, `launch-model`, `launch-effort`,
+session does not hold that role there), `name-two-teams`, `task-id-two-teams` (a task id two registers of the tree
+hold, from teams that numbered apart before they joined it: a bare id reads the first), `effort-env`, `model-env`, `settings-json`, `launch-model`, `launch-effort`,
 `allow-wide`, `quiet-ask`, `deny-missing`, `project-missing`, `shell-history`, `page-webhook`, `cli-path`,
 `handover-long` (a session's handover past [refresh.handoverWarnBytes], which each fresh start reads whole: move its
 how-tos to skills and its code maps to reference files it names).
