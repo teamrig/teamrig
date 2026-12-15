@@ -1,7 +1,6 @@
 import { HOST_ADAPTERS } from '../composition/adapters.ts';
 import { ADMISSION_MODES, isAdmissionMode } from '../delivery/admission.ts';
-import { ASSIGNED_SCOPES, isAssignedScope } from '../sync/scope.ts';
-import { parseWorkflowRef, workflowRefText } from '../sync/workflow-ref.ts';
+import { ASSIGNED_SCOPES, isAssignedScope, parseWorkflowRef, workflowRefText } from '../sync/scope.ts';
 import { CHANGE_SOURCE_IDS, isChangeSourceId } from '../changes/ids.ts';
 import { deployTargetsOf } from '../delivery/targets.ts';
 import { isStepKind, STEP_KINDS, type StepKind } from '../delivery/process-request.ts';
