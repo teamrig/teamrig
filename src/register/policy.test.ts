@@ -1418,6 +1418,15 @@ describe('RegisterPolicy, the GitHub import', () => {
     assert.equal(error(policy.importAdd('github', { ...ISSUE, owner: 'octocat' }, EMPTY)), 'owner octocat is not a session on this team');
   });
 
+  it("writes an outside pull request's task exempted by its source, and any other import not exempted (T7170)", () => {
+    const exempted = (input: ImportInput): string | null | undefined => {
+      const added = policy.importAdd('github', input, EMPTY);
+      return added.ok ? added.value.fields.exempt : undefined;
+    };
+    assert.equal(exempted({ ...ISSUE, exempt: true }), 'github');
+    assert.equal(exempted(ISSUE), null);
+  });
+
   it('refuses a task for an issue a team task links to: that task tracks it', () => {
     const linked = testTask({ id: 'T5', title: 'Login fails', ref: 'gh:acme/web#7' });
     assert.equal(error(policy.importAdd('github', ISSUE, stateOf(linked))), 'T5 already has ref gh:acme/web#7');

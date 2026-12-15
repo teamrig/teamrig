@@ -109,6 +109,11 @@ export interface ImportInput {
    * register archived it (sync/plan.ts); absent for none.
    */
   readonly note?: string;
+  /**
+   * True for an outside contributor's pull request (sync/pull-news.ts, T7170): the task is written exempted by its
+   * source, so no budget hold keeps its work waiting (waited-on.ts budgetExemptTasks). Absent: not exempted.
+   */
+  readonly exempt?: true;
 }
 
 /** A new imported task's fields, and the note it is written with, null for none. */
@@ -1630,8 +1635,8 @@ export class RegisterPolicy {
     if (!input.ref.startsWith(prefix)) {
       return refuse(`ref ${input.ref} is not a ${source} ref: it starts with ${prefix}`);
     }
-    const { note, due, ...given } = input;
-    const fields: TaskFields = { ...given, source, due: due ?? null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null };
+    const { note, due, exempt, ...given } = input;
+    const fields: TaskFields = { ...given, source, due: due ?? null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: exempt === true ? source : null, workClass: null, prepares: null, level: null };
     const holder = [...state.tasks.values()].find((task) => task.ref === input.ref);
     if (holder !== undefined) {
       return refuse(`${holder.id} already has ref ${input.ref}`);
