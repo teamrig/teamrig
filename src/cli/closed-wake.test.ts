@@ -257,12 +257,12 @@ describe('a task due today handed to a session teamrig closed (#1581)', () => {
       await new SessionLog(kit.files, join(teamHomeOf('ops'), 'state', 'session-log.jsonl')).append(closedOpsLead);
       const today = new Date(kit.clock.now()).toISOString().slice(0, 10);
       const argv = ['add', '--team', 'ops', '--owner', 'lead', '--title', 'Re-confirm #169', '--description', 'what and why', '--priority', 'p2', '--due', today, '--session', adder];
-      const options: RunOptions = { env: { TEAMRIG_TEAM: 'web' }, processes: new FakeProcesses(), memory: new FakeHostMemory().lists([], ROOM), probe: new FakePathProbe({ folders: [APP] }) };
+      const processes = new FakeProcesses();
+      const options: RunOptions = { env: { TEAMRIG_TEAM: 'web' }, processes, memory: new FakeHostMemory().lists([], ROOM), probe: new FakePathProbe({ folders: [APP] }) };
       const result = await kit.run(argv, options);
       assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
       assert.match(kit.files.get(teamInboxOf('ops', 'lead')) ?? '', /: T1 is yours \(p2, due /, 'the line is posted');
       const stderr = result.stderr.join('\n');
-      const processes = options.processes as FakeProcesses;
       if (wakes) {
         assert.match(stderr, /^REOPENS ops\/lead: it was closed, and its reopen started now for this line;/m);
         assert.deepEqual([reopensStarted(processes).length, (await new WakeAsks(kit.files, opsAsks).read('lead')).length], [1, 1]);

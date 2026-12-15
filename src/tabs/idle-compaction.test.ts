@@ -29,7 +29,8 @@ describe('IdleCompactionStore', () => {
 
   it('keeps what a tab put to the user, so its decision or error outlives the compaction (#1065)', async () => {
     const notes = new IdleCompactionStore(new MemoryFiles(), PATHS);
-    await notes.note('alpha', AT, { ...DECISION, session: 'alpha', pid: 42, since: AT } as never);
+    const shown = { ...DECISION, session: 'alpha', pid: 42, since: AT };
+    await notes.note('alpha', AT, shown);
     assert.deepEqual(await notes.take('alpha'), DECISION, 'only the state and the ask are kept');
     const error = { state: 'error', kind: 'error', text: 'an API error', task: null } as const;
     await notes.note('alpha', AT, error);

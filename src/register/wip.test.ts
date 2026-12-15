@@ -181,10 +181,11 @@ describe('wipHold: a class past its share, under allocationPolicy work-conservin
     assert.equal(spentHoldOf(TOOLING, [FIX], FOCUS, true), undefined);
     assert.equal(spentHoldOf({ ...TOOLING, priority: 0 }, [FIX]), undefined);
     assert.equal(spentHoldOf({ ...TOOLING, source: OWNER }, [FIX]), undefined);
-    const tasks = [{ ...TOOLING, prepares: { goal: 'G', slice: 2 } }, FIX];
+    const prep = { ...TOOLING, prepares: { goal: 'G', slice: 2 } };
+    const tasks = [prep, FIX];
     const context = waitContext(new Map(tasks.map((held) => [held.id, held])), NOW, TimeZone.UTC);
     const goals: ReadonlyMap<string, SlicedGoal> = new Map([['G', { parent: null, rank: 1, slice: 2 }]]);
-    assert.equal(wipHold({ task: tasks[0] as Task, status: 'in-progress', spentClasses: SPENT, goals }, tasks, context, FOCUS, OWNER), undefined);
+    assert.equal(wipHold({ task: prep, status: 'in-progress', spentClasses: SPENT, goals }, tasks, context, FOCUS, OWNER), undefined);
   });
 
   it('leaves a reopen of a verifying or done task alone and holds work that never finished', () => {

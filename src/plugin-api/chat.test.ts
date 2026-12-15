@@ -7,11 +7,19 @@ import { FakeHttp } from '../testing/fake-http.ts';
 import { recordingRunner } from '../testing/waking-host.ts';
 import { chatDeclarationData, connectorDeclarationData } from '../testing/manifests.ts';
 import { chatCredentialPrefix, isChatCredentialName } from './chat.ts';
-import { connectorDeclarationProblems, defineChatConnector, defineConnector, type ConnectorDeclaration } from './connector.ts';
+import { connectorDeclarationProblems, defineChatConnector, defineConnector, isConnectorDeclaration, type ConnectorDeclaration } from './connector.ts';
 import type { ChatDeps } from './chat.ts';
+import { isRecord } from '../core/guards.ts';
+
+/** The chat declaration data, checked as the loader checks it. */
+function chatDeclaration(): ConnectorDeclaration {
+  const data = chatDeclarationData();
+  assert.ok(isConnectorDeclaration(data), connectorDeclarationProblems(data).join('; '));
+  return data;
+}
 
 /** #2473 slice 1: the chat kind, its port and the narrower deps a chat connector gets (review C2). */
-const DECLARATION = chatDeclarationData() as unknown as ConnectorDeclaration;
+const DECLARATION = chatDeclaration();
 
 describe('a chat connector declaration (#2473)', () => {
   it('is of the chat kind alone and names the hosts its app is reached at', () => {
@@ -28,7 +36,9 @@ describe('a chat connector declaration (#2473)', () => {
   });
 
   it('claims no chat feature on a tracker or code host', () => {
-    const claims = connectorDeclarationData({ manifest: { ...(connectorDeclarationData()['manifest'] as object), 'chat.send': { kind: 'supported', proofs: [] } } });
+    const manifest = connectorDeclarationData()['manifest'];
+    assert.ok(isRecord(manifest));
+    const claims = connectorDeclarationData({ manifest: { ...manifest, 'chat.send': { kind: 'supported', proofs: [] } } });
     assert.deepEqual(connectorDeclarationProblems(claims), ['chat.send is not unsupported, but its kinds do not list chat']);
   });
 });
