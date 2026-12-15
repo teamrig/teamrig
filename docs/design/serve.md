@@ -28,11 +28,11 @@ and gives the page the answers of the [public interface](public-interface.md) ov
 user has it.
 
 - It binds `127.0.0.1` only, on a free port, or on the one `--port` names. It never binds another address.
-- A start mints a random token (32 bytes). Every call must carry it, except the one call that hands it to the browser
+- A start mints a random token (32 bytes). A program holding it sends it as a bearer; a browser never sees it
   ([Security](#security)).
-- It records itself in `<kit home>/serve.json` (port, pid, token, version), readable by the user only. A second
-  `teamrig serve` finds the running one there, checks that it answers, and ends with its address instead of starting
-  another.
+- It records itself in `<kit home>/serve.json` (port, pid, token, version), readable by the user only and a secret to
+  the guards. A second `teamrig serve` finds the running one there, checks that it proves itself, and ends with its
+  address instead of starting another.
 - It ends on Ctrl-C or a kill signal. It also ends once `<kit home>/current` names a newer teamrig, as `events` does, so
   no service outlives its version: the app starts the new one.
 - It never calls a model, and it writes no register file of its own. Writes go through the CLI's handlers
@@ -57,8 +57,8 @@ GET /api/read?team=<id>&documents=tasks,sessions&unless=tasks=<revision>&finishe
   `unchanged` as `read` does. At most 256 answers are kept, least recently used first out.
 - **Teams.** `team` names any team under the kit home; with none, the team of the folder the service started in.
   `read`'s rule "your own team and the teams above it" is a session's limit. The service is the owner's tool on the
-  owner's machine, and every team folder it reads is the owner's own, so it reads them all. `inbox` needs `session`,
-  as `read` does.
+  owner's machine, and every team folder it reads is the owner's own, so it reads them all. No session reaches it:
+  the token that does is a secret to the guards ([Security](#security)). `inbox` needs `session`, as `read` does.
 
 ## Events
 
@@ -79,35 +79,60 @@ command name and its arguments). Only an allowlist of commands is accepted: `dec
 `inbox add`, `meeting move` and the like, each with its flags checked by the CLI's own parser. There is no second
 write path, so the register rules, guards and audit stay as they are.
 
-- The act runs as the owner's tool: who acts comes from the channel, never from a field
-  ([Act](public-interface.md#act)).
-- An owner-only act still needs the owner's proof ([The owner's own acts](public-interface.md#the-owners-own-acts)).
-  Without it, the act becomes a request in the owner's decision queue, as it does from the command line.
-- Writes need a POST with a matching `Origin`. A GET never changes anything.
+- Who acts comes from the channel, never from a field ([Act](public-interface.md#act)), and the channel alone is not
+  trusted as the owner. A browser's cookie acts as the owner only after the owner's proof in that browser (the owner's
+  TOTP at `/open`, or per act for an owner-only act), held in its cookie session until it expires. Without it, every
+  act that needs the owner or the lead (`approve`, `decide`, owner gates, roles) becomes a request in the owner's
+  decision queue, as from an unproven command line
+  ([The owner's own acts](public-interface.md#the-owners-own-acts)).
+- A bearer caller is never the owner and gets no writes.
+- Writes need a POST with a matching `Origin` and `Content-Type: application/json`, so a form post never reaches the
+  parser. The body is read only after the gate passes, capped at 64 KiB and under a request timeout. The allowlist is
+  a closed list in code, and every other command name is refused. A GET never changes anything.
 
 ## Security
 
-The service is reached only from this machine. It does not protect against another program of the same user, since
-that program could read the register files directly. Its job is to keep out web pages and other machines.
+The service is reached only from this machine, but `127.0.0.1` is shared by every user of it. It keeps out web pages,
+other machines and other local users. It also gives an agent session nothing that session's own CLI does not: a
+session is a program of the same user, and teamrig's guards confine what it reads and how it acts. So the token is a
+secret to those guards, and holding the port alone gives nothing.
 
 - **Address.** It listens on `127.0.0.1` only.
 - **Host.** It refuses a request whose `Host` header is not `127.0.0.1:<port>` or `localhost:<port>`, so a site
   rebound to `127.0.0.1` by its own DNS gets nothing.
 - **Origin.** It refuses a request whose `Origin` (or `Sec-Fetch-Site`, when sent) shows another site. It sends no CORS
   header, so another site's script can neither read an answer nor send a write a browser would let through.
-- **Token.** Every call carries the start's token, which is compared in constant time:
-  - `teamrig serve --open` opens the browser at `/open?t=<token>`;
-  - that call sets an `HttpOnly`, `SameSite=Strict` cookie named for the port and redirects to `/`, so the token
-    leaves the address bar and the history;
-  - a program may send `Authorization: Bearer <token>` instead.
-- **Never printed.** The token is never logged or printed. `teamrig serve` prints the address alone.
+- **Credentials.** Every call but two carries one, compared in constant time:
+  - a program sends the start's token as `Authorization: Bearer <token>`;
+  - a browser never sees the token. `teamrig serve --open` opens it at `/open?c=<code>`: a random code, good once and
+    for 60 s, so a command line other local users can list, or the browser's history, keeps nothing that still opens
+    the service;
+  - `/open` spends the code, mints a cookie value for that browser, sets it in an `HttpOnly`, `SameSite=Strict` cookie
+    named for the port, and redirects to `/`. The service keeps codes and cookie values only as sha256 hashes, at most
+    64 cookies, oldest out;
+  - a browser's write needs its page's own `Origin` too, as a browser sends a cookie unasked. A bearer is never sent
+    unasked, so a program's call needs none.
+- **The record.** `serve.json` is created user-only in one step: written to a temporary file opened with mode 0600,
+  then renamed into place, never loosened and then tightened. On Windows it takes the user-only ACL of the kit home.
+  It is on the secret guard's paths, at the kit home's default place and where `TEAMRIG_HOME` moves it, so neither a
+  session's file tools nor its shell lines read it. A session never needs it: its `teamrig` calls read the register
+  directly.
+- **Reuse after proof.** A second start trusts a recorded service only when its pid is alive and it answers
+  `GET /proof?n=<nonce>` with the HMAC-SHA256 of a fresh nonce under the token. `/proof` takes no credential and its
+  answer gives the asker nothing. Another local user may have taken a dead service's port: then the proof fails, and
+  the start begins a new service with a new token, so `--open` never hands a code to a stranger.
+- **Never printed.** The token and the codes are never logged or printed. `teamrig serve` prints the address alone.
 - **Headers.** Every answer carries `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'`,
-  `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. API answers also carry `Cache-Control:
-  no-store`.
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin` and
+  `Cross-Origin-Resource-Policy: same-origin`. API answers also carry `Cache-Control: no-store`.
+- **Pages.** `/` and its files come from the app's own folder alone: the path is normalised, `..` and drive-letter
+  forms are refused, and the `Content-Type` comes from a fixed map of extensions.
 - **Outside text.** Outside text stays data. Answers are the interface's documents, already scanned for secrets and
   marked outside, and the page draws text as text, never as HTML.
 
-The security reviewer gives a verdict on this shape before slice 2's writes ship.
+The security reviewer's verdict on this shape (T7185) asked for the record on the guard's paths, the one-time code,
+the user-only record, the proof before reuse and this threat model before slice 1 ships, and for the owner's proof per
+browser, the write's body rules and the page route before slice 2 does.
 
 ## Light with many agents
 
@@ -126,6 +151,6 @@ the build: idle CPU near 0, under 100 MB with 50 sessions and 10k tasks, and a c
 
 1. Slice 1: `teamrig serve` with reads, events and the static page route (the page itself comes with the app shell,
    [#3491](https://github.com/teamrig/teamrig/issues/3491)).
-2. The security reviewer's verdict on this shape.
-3. Slice 2: writes through the allowlisted handlers.
+2. The security reviewer's spec pass on slice 1's head.
+3. Slice 2: writes through the allowlisted handlers, behind the owner's proof per browser.
 4. The measured proof on a team of 50 sessions and 10k tasks.
