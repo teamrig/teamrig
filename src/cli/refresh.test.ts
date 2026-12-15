@@ -8,6 +8,7 @@ import { HOOKS_ONLY_HOST, hostTelling, NO_SESSION_HOST } from '../testing/host.t
 import type { PromptOrigin, RestartRequest } from '../refresh/state.ts';
 import { RefreshStore } from '../refresh/store.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
+import { storeTaskSpend } from '../testing/budget-hold.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { CONTEXT_MAX_CHARS } from '../rules/pack.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
@@ -459,6 +460,19 @@ describe('runCli: context refresh', () => {
     assert.deepEqual(parked, { at: parked.at, hostSession: CLAUDE_SESSION, transcript: TRANSCRIPT, cwd: APP, supervised: true, effort: null });
     assert.deepEqual([await store.restart('alpha'), processes.hidden.filter((run) => run.args[1] === 'restart')], [undefined, []], 'no fresh start to sit idle');
     assert.match((await kit.files.read(STATE('alpha'))) ?? '', /"noticed":true.*"claudePid":6900/);
+  });
+
+  it('holds the restart back when the only work of its own is work the WIP rule holds at its start (T6549)', async () => {
+    // Work-conserving, the default (#2769), lets a session with nothing else borrow the share: only fixed holds T2.
+    const kit = new CliHarness({ ...AUTO_RESTART_TEAM, budget: { weeklyLimitW: 1_000_000_000 }, priorities: { allocationPolicy: 'fixed' } });
+    const store = await handoverWritten(kit);
+    await openTask(kit, 'alpha');
+    await storeTaskSpend(kit, 'alpha', 'T2', 150_000_000);
+    const processes = new FakeProcesses();
+    const env = { TEAMRIG_SESSION: 'alpha', CLAUDE_PROJECT_DIR: APP, TEAMRIG_LAUNCHED: 'alpha' };
+    stopJson(await kit.run(['hook', 'stop'], { env, stdin: stopPayload(true), sessionProcesses: UNDER_CLAUDE(), processes }));
+    assert.ok(await store.parked('alpha'), 'T2 is Improvements work, and Improvements has spent its 15%');
+    assert.deepEqual([await store.restart('alpha'), processes.hidden.filter((run) => run.args[1] === 'restart')], [undefined, []]);
   });
 
   it('arms the restart of a session with no work of its own that is woken anyway: the lead, or a live recurring job', async () => {

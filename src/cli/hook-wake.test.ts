@@ -680,6 +680,15 @@ describe('hook wake-check at the day start and a burst', () => {
     assert.match((await check(kit)).stdout[0] ?? '', /"toast":"teamrig woke this tab for the day start: T1 /);
   });
 
+  it('wakes no session at the day start for work the WIP rule holds at its start, a class past its share under the fixed policy (T6549)', async () => {
+    // Work-conserving, the default (#2769), lets a session with nothing else borrow the share: only fixed holds T1.
+    const kit = await teamWithAlphaTab({ ...DAY_START, budget: { weeklyLimitW: 1_000_000_000 }, priorities: { allocationPolicy: 'fixed' } });
+    await hand(kit, 'Tidy the docs', 'p3');
+    await storeTaskSpend(kit, 'alpha', 'T1', 150_000_000);
+    assert.deepEqual(answerOf(await check(kit)), waitTill(TOMORROW_SIX), 'T1 is Improvements work, and Improvements has spent its 15%');
+    assert.deepEqual(await logLines(kit), []);
+  });
+
   it('settles the day start with no wake for a tab that had a turn after it', async () => {
     const kit = await teamWithAlphaTab(DAY_START);
     await hand(kit, 'Ship the page', 'p2');
@@ -807,6 +816,15 @@ describe('hook wake-check rush poke (T2865)', () => {
     const lead = await kit.run(['add', '--title', 'Check the page', '--description', 'what and why', '--priority', 'p2', '--owner', 'alpha', '--session', 'lead']);
     assert.equal(lead.code, EXIT.ok, lead.stderr.join('\n'));
     assert.match((await check(kit, turnAt(second))).stdout[0] ?? '', poke, 'a task handed by another session re-arms one poke');
+  });
+
+  it('pokes no tab for work the WIP rule holds at its start, a class past its share under the fixed policy (T6549)', async () => {
+    const kit = await rushingAlpha({ ...TEAM, budget: { weeklyLimitW: 1_000_000_000 }, priorities: { allocationPolicy: 'fixed' } });
+    await storeTaskSpend(kit, 'alpha', 'T1', 150_000_000);
+    const answer = answerOf(await check(kit, turnAt(kit.clock.now() - 30 * MINUTE)));
+    assert.ok(isRecord(answer));
+    assert.equal(answer['kind'], 'wait', 'T1 is Improvements work, and Improvements has spent its 15%');
+    assert.deepEqual(await logLines(kit), []);
   });
 
   it('pokes no one outside a rush, in a burst that is no rush, nor the lead', async () => {
