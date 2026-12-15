@@ -62,8 +62,10 @@ allow rules where it keeps them, leaves the tab title to teamrig where the AI CL
 the logon check that brings the sessions back after a reboot, asks whether the kit updates itself and, in a team's
 project, for the keys of the team's repositories and the owner key (each saved by your system's own prompt), and puts `teamrig` on
 your PATH itself
-(`~/.teamrig/bin`, added to the Windows user Path or to `~/.profile` and your shell's start files, every entry kept):
-open a new terminal after it to run `teamrig`, and trust teamrig's hooks in your AI CLI's `/hooks`. Without `--yes` it
+(`~/.teamrig/bin`, added to the Windows user Path or to `~/.profile` and your shell's start files, every entry kept),
+and ends by listing, numbered in order, what is left for you by hand: signing in to each AI CLI and trusting its
+hooks or project folders, reloading a session opened before the install, opening a new terminal to run `teamrig`,
+and any one-time step your team's config waits on, after any problem its own checks found, each with its fix. Without `--yes` it
 clones and writes nothing, only shows what it would do. It needs git and Node.js 22.18 or later.
 
 ### Requirements
