@@ -44,7 +44,13 @@ export interface BandPlace {
   readonly kind: WorkKind;
 }
 
-export type BandAnswer = { readonly ok: true; readonly band: Band } | { readonly ok: false; readonly problem: string };
+/** Where each end of a band came from: the label of the rule that set it, or teamrig's default. */
+export interface BandSources {
+  readonly model: { readonly lowest: string; readonly usual: string; readonly highest: string; readonly pin?: string };
+  readonly effort: { readonly lowest: string; readonly usual: string; readonly highest: string };
+}
+
+export type BandAnswer = { readonly ok: true; readonly band: Band; readonly from: BandSources } | { readonly ok: false; readonly problem: string };
 
 interface Source {
   readonly rule: RangeRule;
@@ -170,6 +176,10 @@ export function resolveBand(rules: readonly RangeRule[], place: BandPlace, fallb
     band: {
       model: { lowest: model.lowest.value, usual: model.usual.value, highest: model.highest.value, ...(pin === undefined ? {} : { pin: pin.value }) },
       effort: { lowest: effort.lowest.value, usual: effort.usual.value, highest: effort.highest.value },
+    },
+    from: {
+      model: { lowest: model.lowest.from, usual: model.usual.from, highest: model.highest.from, ...(pin === undefined ? {} : { pin: pin.from }) },
+      effort: { lowest: effort.lowest.from, usual: effort.usual.from, highest: effort.highest.from },
     },
   };
 }
