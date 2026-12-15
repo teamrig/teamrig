@@ -1783,8 +1783,8 @@ teams' passes stand.
 
 A session not running that teamrig did not close (its tab was exited by hand, or never reopened after a restart) is
 `AWAY`: its person may have closed it, so work handed to it, a p0 too, leaves it shut. Only exempted work it can start
-opens it: a task exempted from budget (`update --exempt`, or the import of an outside contributor's pull request), one
-holding that task's tracker ref, as the pull request's review does, and the tasks those need first. Such a reopen goes
+opens it: a task exempted from budget (`update --exempt`, or the import of an outside contributor's change request), one
+holding that task's tracker ref, as the change request's review does, and the tasks those need first. Such a reopen goes
 first in the pass, ahead of urgent lines, and opens the session as `teamrig open` does, never resuming the tab that was
 closed by hand.
 
