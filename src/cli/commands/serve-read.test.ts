@@ -65,7 +65,7 @@ describe('serveReadAnswers', () => {
       ['team=ops', /^read needs a document: tasks, inbox/],
       ['documents=weather', /^unknown document "weather"/],
       ['documents=tasks&team=../x', /is not a team id/],
-      ['documents=tasks&json=1', /^unknown query key "json"; a read takes documents, team, session/],
+      ['documents=tasks&json=1', /^unknown query key "json"; read takes documents, team, session/],
       ['documents=tasks&team=ops&team=web', /^query key team is given twice$/],
       ['documents=inbox&team=ops', /^inbox is one session's/],
     ];

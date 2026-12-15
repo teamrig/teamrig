@@ -1,7 +1,7 @@
-import { UsageError, type ParsedArgs } from '../args.ts';
-import { RefusedError, type CliRuntime } from '../runtime.ts';
-import type { ReadAnswers, ReadOutcome } from '../../serve/read-route.ts';
+import type { CliRuntime } from '../runtime.ts';
+import type { ReadAnswers } from '../../serve/read-route.ts';
 import { answersOf, requestOf, type AnswerCache } from './read.ts';
+import { queryArgsOf, queryRefusalOf } from './serve-query.ts';
 
 /** The query key that lists the documents, which `read` takes as its words. */
 const DOCUMENTS_KEY = 'documents';
@@ -19,40 +19,10 @@ const ACCEPTED: ReadonlySet<string> = new Set([DOCUMENTS_KEY, ...READ_QUERY_FLAG
 export function serveReadAnswers(runtime: CliRuntime, cache: AnswerCache): ReadAnswers {
   return async (query) => {
     try {
-      const request = requestOf(argsOf(query), {});
+      const request = requestOf(queryArgsOf('read', query, ACCEPTED, DOCUMENTS_KEY), {});
       return { kind: 'answers', answers: await answersOf(request, runtime, { reach: 'kit', cache }) };
     } catch (error) {
-      return outcomeOf(error);
+      return queryRefusalOf(error);
     }
   };
-}
-
-function outcomeOf(error: unknown): ReadOutcome {
-  if (error instanceof UsageError) {
-    return { kind: 'usage', message: error.message };
-  }
-  if (error instanceof RefusedError) {
-    return { kind: 'refused', message: error.message };
-  }
-  throw error;
-}
-
-/** A query as `read`'s parsed command line; a key `read` does not take, or one given twice, is refused as its flags are. */
-function argsOf(query: URLSearchParams): ParsedArgs {
-  const flags = new Map<string, string>();
-  let documents: string[] = [];
-  for (const [key, value] of query) {
-    if (!ACCEPTED.has(key)) {
-      throw new UsageError(`unknown query key "${key}"; a read takes ${[...ACCEPTED].join(', ')}`);
-    }
-    if (query.getAll(key).length > 1) {
-      throw new UsageError(`query key ${key} is given twice`);
-    }
-    if (key === DOCUMENTS_KEY) {
-      documents = value === '' ? [] : value.split(',');
-    } else {
-      flags.set(key, value);
-    }
-  }
-  return { command: 'read', positionals: documents, flags, switches: new Set(['json']), rest: [], help: false, common: new Map() };
 }
