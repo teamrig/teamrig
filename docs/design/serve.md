@@ -65,10 +65,15 @@ GET /api/read?team=<id>&documents=tasks,sessions&unless=tasks=<revision>&finishe
 `GET /api/events?team=<id>` is a server-sent event stream with the same frames `teamrig events --json` writes: `hello`
 first, then `changed` naming the documents whose revision moved. The page then calls `/api/read` with `unless`.
 
-- One watcher per team, shared by every page following that team. It is the same `Looks` code `events` runs: folder
-  signals, a look at most once a second, and a fallback look every 30 seconds.
-- A team's watcher runs only while a page follows it, and stops with the last one. An idle service with no page open
-  looks at nothing.
+- The query maps onto `events`' flags (`documents`, `team`, `session`, `owner`, `since`, `conversation`, `task`,
+  `range`, `finished-within`). Its validation is `events`' own code, so a bad query gets the same words in a `400`
+  before any stream starts.
+- One watcher per query (its team and flags, in any order), shared by every page following that query. It is the same
+  `Looks` code `events` runs: folder signals, a look at most once a second, and a fallback look every 30 seconds.
+- A watcher runs only while a page follows it, and stops with the last one. An idle service with no page open looks at
+  nothing.
+- A look that fails ends every stream of its watcher, with no reason sent, since the reason may hold register text.
+  The page follows again and gets a fresh watcher.
 - A comment line every 25 seconds keeps a stream open through sleep and proxies. A page that reconnects gets a new
   `hello` and reads what moved.
 
