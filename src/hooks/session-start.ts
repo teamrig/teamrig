@@ -1,10 +1,12 @@
 import { LeadTree } from '../config/lead-tree.ts';
 import type { ConfigLoad } from '../config/load.ts';
+import { movedStartNote } from '../config/moved.ts';
 import { Roster } from '../config/roster.ts';
 import type { TreePlace } from '../config/tree.ts';
 import { formatAddress } from '../core/address.ts';
 import { ENV, KIT_NAME } from '../core/home.ts';
 import { isReservedName, RESERVED_RULE } from '../core/ids.ts';
+import { TimeZone } from '../core/zone.ts';
 import type { Rename } from '../names/rename.ts';
 import type { HookReply, StartKind } from '../ports/host/index.ts';
 import { CONTEXT_MAX_CHARS, renderCorePack, renderLeadRules, teamRulesPart, type KeptRule, type RulesClock, type TeamRules } from '../rules/pack.ts';
@@ -205,6 +207,11 @@ export function sessionStartContext(input: SessionStartInput): string {
   }
   const roster = new Roster(load.config, input.team, input.renames);
   const notes: StartNote[] = identityLines(roster, new LeadTree(load.config), input);
+  // First after who the session is: a team frozen here takes no work, so nothing below is for this machine (T6527).
+  const moved = load.config.team?.moved;
+  if (moved !== undefined) {
+    notes.push(movedStartNote(input.team, moved, TimeZone.resolve(load.config.timeZone, input.clock.machineZone), command));
+  }
   // A short note, so the size budget that may cut the team's rules.md or a long note never cuts it.
   if (input.duplicateNote !== undefined) {
     notes.push(input.duplicateNote);

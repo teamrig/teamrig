@@ -3286,7 +3286,9 @@ moved to, while its files stay here for a rollback. Nothing here starts its sess
 `open` (from any team of the tree too, as `open <team>/<id>`), a meeting's tab and the idle pass's reopen are refused, the logon restore drops its sessions with "its team moved to <machine>", and
 its issue watch does not start, a running one stopping at its next round; `close` still runs, to shut its tabs.
 The other teams on its account here hold it no share of the account's day either, as no session of it spends here.
-Marking a team marked before names the mark it replaces.
+A session of the team that still starts here (a tab left open, refreshed or compacted) gets a `MOVED:` start note
+right after who it is: the team is frozen here, worked on the machine it moved to, so it takes no task. Marking a team
+marked before names the mark it replaces.
 
 It is refused, exit 2, when the caller is not the lead, for a team that is neither the caller's nor below it, and for a
 team with teams below it; a missing or malformed `--to` is a usage error. The write is the owner's step: `--yes` is

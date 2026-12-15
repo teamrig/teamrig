@@ -78,6 +78,16 @@ describe('sessionStartContext', () => {
     assert.doesNotMatch(context(), /delegat/);
   });
 
+  it('tells a session of a team marked moved, right after who it is, that the team is frozen here and where it went (T6527)', () => {
+    const load = loaded({ config: testConfig({ names: { lead: 'captain' }, team: { id: 'app', moved: { to: 'office-pc', at: '2030-01-08T09:00:00.000Z' } } }) });
+    const lines = context({ load, refreshNote: 'Read your handover.' }).split('\n');
+    const at = lines.findIndex((line) => line.startsWith('MOVED: '));
+    assert.equal(lines[at - 1], NAMES, 'the note comes right after who the session is');
+    assert.match(lines[at] ?? '', /^MOVED: team app moved to office-pc on 2030-01-08 \d\d:\d\d \S+: it is frozen here, so every write of it is refused\. Take no task here and end your turn: the team is worked on office-pc\. Only the owner thaws it here, with: teamrig team unmove app --yes$/);
+    assert.equal(lines[at + 1], 'Read your handover.');
+    assert.ok(!context().includes('MOVED: '), 'a team not moved gets no such note');
+  });
+
   it('renders the rules for the platform the hook runs on', () => {
     assert.ok(context({ platform: 'linux' }).startsWith(renderCorePack(testConfig(), COMMAND, 'linux', RULES_CLOCK)));
     assert.doesNotMatch(context({ platform: 'linux' }), /worktree remove/);
