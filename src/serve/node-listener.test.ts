@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeClock } from '../testing/fake-clock.ts';
-import { serveApp } from './app.ts';
+import { serveApp, textAnswer } from './app.ts';
 import { isProof, ServeCredentials } from './credentials.ts';
 import type { ServeHandler } from './listener.ts';
 import { nodeAskProof, nodeLocalListener, serveRequestOf } from './node-listener.ts';
@@ -12,7 +12,7 @@ describe('nodeLocalListener', () => {
   it('serves on a free port of 127.0.0.1, and a second start\'s proof ask reads the HMAC back', async () => {
     let port = 0;
     const credentials = new ServeCredentials(TOKEN, new FakeClock(1_000));
-    const listening = await nodeLocalListener.listen(0, (request) => serveApp({ port, credentials, routes: new Map() })(request));
+    const listening = await nodeLocalListener.listen(0, (request) => serveApp({ port, credentials, routes: new Map(), fallback: async () => textAnswer(404, 'no such path\n') })(request));
     port = listening.port;
     try {
       assert.ok(port > 0);

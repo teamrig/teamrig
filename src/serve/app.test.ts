@@ -17,10 +17,12 @@ function request(path: string, headers: Record<string, string> = {}, method = 'G
   return { method, path, query: new URLSearchParams(query), headers: new Map(Object.entries({ host: `127.0.0.1:${PORT}`, ...headers })) };
 }
 
-function app(routes: ReadonlyMap<string, Route> = new Map()): { handler: ReturnType<typeof serveApp>; credentials: ServeCredentials } {
+const NO_PAGE: Route = async () => textAnswer(404, 'no such path\n');
+
+function app(routes: ReadonlyMap<string, Route> = new Map(), fallback: Route = NO_PAGE): { handler: ReturnType<typeof serveApp>; credentials: ServeCredentials } {
   let next = 0;
   const credentials = new ServeCredentials(TOKEN, new FakeClock(1_000), () => `minted-${++next}`);
-  return { handler: serveApp({ port: PORT, credentials, routes }), credentials };
+  return { handler: serveApp({ port: PORT, credentials, routes, fallback }), credentials };
 }
 
 /** The reply as a whole answer; a stream fails the spec. */
@@ -81,6 +83,19 @@ describe('serveApp', () => {
     assert.equal(ran, 0);
     assert.equal(bodyOf(await handler(request('/api/read', { authorization: bearer(TOKEN) }))), 'register text');
     assert.equal(ran, 1);
+  });
+
+  it('hands a path no route holds to the fallback, only past the gate', async () => {
+    const asked: string[] = [];
+    const { handler } = app(new Map([['/api/read', async () => textAnswer(200, 'read')]]), async (request) => {
+      asked.push(request.path);
+      return textAnswer(200, 'a page');
+    });
+    assert.equal(answerOf(await handler(request('/app.js'))).status, 401);
+    assert.deepEqual(asked, []);
+    assert.equal(bodyOf(await handler(request('/app.js', { authorization: bearer(TOKEN) }))), 'a page');
+    assert.equal(bodyOf(await handler(request('/api/read', { authorization: bearer(TOKEN) }))), 'read');
+    assert.deepEqual(asked, ['/app.js']);
   });
 
   it('sends every answer with the security headers and no-store, and a 404 for a path no route holds', async () => {

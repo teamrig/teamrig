@@ -24,8 +24,10 @@ export type Route = (request: ServeRequest) => Promise<ServeReply>;
 export interface ServeAppParts {
   readonly port: number;
   readonly credentials: ServeCredentials;
-  /** The routes past the gate (`/api/read`, `/api/events`, the pages), by exact path; a path not here is a 404. */
+  /** The routes past the gate (`/api/read`, `/api/events`), by exact path. */
   readonly routes: ReadonlyMap<string, Route>;
+  /** What answers a path past the gate that no route holds: the pages, which answer a path they do not hold with 404. */
+  readonly fallback: Route;
 }
 
 /**
@@ -56,7 +58,7 @@ export function serveApp(parts: ServeAppParts): ServeHandler {
       return textAnswer(405, 'GET only\n');
     }
     const route = parts.routes.get(request.path);
-    return route === undefined ? textAnswer(404, 'no such path\n') : route(request);
+    return (route ?? parts.fallback)(request);
   };
 }
 
