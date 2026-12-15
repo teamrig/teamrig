@@ -109,6 +109,7 @@ describe('execGuardReply', () => {
       'git status && teamrig exec approve R1 --session bravo',
       "bash -c 'teamrig exec approve R1 --session bravo'",
       'teamrig queue -- teamrig exec approve R1 --session bravo',
+      'teamrig pipeline freeze --while --reason x -- teamrig exec approve R1 --session bravo',
       `${INSTALL}/bin/teamrig.cmd exec approve R1 --session bravo`,
       `node --disable-warning=ExperimentalWarning ${INSTALL}/dist/cli/main.js exec approve R1 --session bravo`,
       `T=${INSTALL}/bin/teamrig; $T exec approve R1 --session bravo`,

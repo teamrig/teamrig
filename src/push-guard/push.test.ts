@@ -422,6 +422,16 @@ describe('evaluatePushes: where a push hides', () => {
     ]);
   });
 
+  it('reads the command teamrig pipeline freeze --while runs after its --, outside the queue', () => {
+    expectRows([
+      ['teamrig pipeline freeze --while --reason "PC down" -- git push -f origin main', 'deny'],
+      ['teamrig pipeline freeze --while --reason x -- "git push origin main"', 'ask'],
+      ['teamrig pipeline freeze --while --reason x -- git push origin feature', 'allow'],
+      ['teamrig pipeline freeze --while --reason $R -- git push origin main', 'ask', 'doubt'],
+      ['teamrig pipeline freeze --to 18:00 --reason "it ran -- git push -f origin main"', 'allow'],
+    ]);
+  });
+
   it('asks when a word before the runner command is only known when it runs, as it may start the command (T5346)', () => {
     expectRows([
       ['teamrig queue --what x $D git push origin main', 'ask', 'doubt'],

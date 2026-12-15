@@ -45,7 +45,8 @@ describe('kitLines', () => {
         'but not teamrig add with --issue, --issue-body, --issue-repo, which also posts a public GitHub issue; ' +
         'they write only under ~/.teamrig/teams/alpha/.',
       "[teamrig alpha] `teamrig queue ... -- <cmd>` and `teamrig test ... -- <cmd>` run the session's own build, test or script on this host (queue waits for the host lock, " +
-        'test records the result); neither grants anything, so judge the command after `--` as if it ran alone.',
+        'test records the result), and `teamrig pipeline freeze --while ... -- <cmd>` runs one here, outside the queue, while the pipeline is held; ' +
+        'none grants anything, so judge the command after `--` as if it ran alone.',
       '[teamrig alpha] `teamrig worktree remove <path> [--delete-branch]` is how a session removes its finished worktree, and every session may run it: teamrig itself removes ' +
         'only a worktree whose t<id>- branch names a task the session owns or one of a session it leads (any for the lead, session boss), and refuses the main checkout, ' +
         'uncommitted work and a branch with a commit not on its base.',
