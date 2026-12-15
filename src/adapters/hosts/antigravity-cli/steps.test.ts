@@ -35,7 +35,7 @@ describe('Antigravity CLI steps', () => {
   });
 
   it('names only its sign-in by hand, no hooks trust its declaration leaves unproved (T7022)', () => {
-    assert.deepEqual(hostSteps.byHand?.('teamrig'), ['sign in to Antigravity CLI when agy asks at its first start']);
+    assert.deepEqual(hostSteps.byHand?.('teamrig'), ['sign in when agy asks at its first start']);
   });
 
   it("names only flags agy's own help lists in the steps that run agy", () => {

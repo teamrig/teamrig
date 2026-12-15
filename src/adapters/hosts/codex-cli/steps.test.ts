@@ -17,7 +17,7 @@ describe('Codex CLI steps', () => {
 
   it("names its login and the plugin's hooks trust in /hooks as what a person does by hand after an install (T7022)", () => {
     assert.deepEqual(hostSteps.byHand?.('teamrig'), [
-      'sign in to Codex CLI: codex login',
+      'sign in: codex login',
       "in a codex session, type /hooks and trust each of teamrig's hooks",
     ]);
   });
