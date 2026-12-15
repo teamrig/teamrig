@@ -345,4 +345,48 @@ describe('teamrig install', () => {
       assert.deepEqual(taskUiLines(result.stdout), ['STEP task UI', '  SKIPPED the task UI: no AI CLI was found on this machine']);
     });
   });
+
+  describe('with --ask, which only asks the yes for the npm bootstrap', () => {
+    /** Every file of the machine and its text, to prove a run wrote nothing. */
+    const snapshot = (kit: CliHarness): Map<string, string | undefined> => new Map(kit.files.paths().map((path) => [path, kit.files.get(path)]));
+
+    it('says a typed yes by exit 10 alone, after the same preview and question, and writes nothing', async () => {
+      const kit = await machine();
+      const hooks = new FakeHooks();
+      const before = snapshot(kit);
+      const result = await run(kit, ['--ask'], { hooks, stdin: 'y\n' });
+      assert.equal(result.code, EXIT.yes, result.stderr.join('\n'));
+      assert.deepEqual(result.stdout.slice(0, READY.length + PREVIEW_HOST.length), [...READY, ...PREVIEW_HOST]);
+      assert.ok(result.stdout.includes(`Install teamrig ${KIT_VERSION} as shown? [y/N]`), result.stdout.join('\n'));
+      assert.deepEqual(hooks.ran, []);
+      assert.deepEqual(snapshot(kit), before);
+    });
+
+    it('never exits 10 on no yes, an empty input, an agent, or a run off a terminal', async () => {
+      const runs: readonly (readonly [string, InstallRun])[] = [
+        ['no', { stdin: 'n\n' }],
+        ['enter', { stdin: '\n' }],
+        ['end of input', { stdin: '' }],
+        ['an agent', { agent: true, stdin: 'y\n' }],
+        ['off a terminal', { interactive: false, stdin: 'y\n' }],
+      ];
+      for (const [name, given] of runs) {
+        const kit = await machine();
+        const hooks = new FakeHooks();
+        const before = snapshot(kit);
+        const result = await run(kit, ['--ask'], { ...given, hooks });
+        assert.equal(result.code, EXIT.ok, `${name}: ${result.stderr.join('\n')}`);
+        assert.deepEqual(hooks.ran, [], name);
+        assert.deepEqual(snapshot(kit), before, `${name} wrote nothing`);
+      }
+    });
+
+    it('refuses --ask with --yes as a usage error, running nothing', async () => {
+      const kit = await machine();
+      const hooks = new FakeHooks();
+      const result = await run(kit, ['--ask', '--yes'], { hooks, stdin: 'y\n' });
+      assert.equal(result.code, EXIT.usage);
+      assert.deepEqual(hooks.ran, []);
+    });
+  });
 });

@@ -7667,6 +7667,9 @@ Flags:
 - `--commit <sha>`: the release commit it was cloned at, 40 hex characters; given with `--tag`.
 - `--host <id>`: set up only this AI CLI; a name teamrig ships no adapter for is refused.
 - `--yes`: install and write without asking; without it, show the steps, then ask in your own terminal.
+- `--ask`: show the steps and ask the same yes, but write nothing either way; a typed yes exits 10, anything else
+  (no, an empty answer, an agent's run, no terminal) exits as the preview did. The npm install script runs it so the
+  release it is about to install asks the yes; given with `--yes` it is refused.
 
 Example:
 

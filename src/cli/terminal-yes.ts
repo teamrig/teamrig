@@ -1,6 +1,12 @@
 import { runBy } from './agent-run.ts';
 import type { CliRuntime } from './runtime.ts';
 
+/**
+ * The switch that makes a run that asks its person a yes only ask it: it previews, asks, writes nothing and says the
+ * answer by its exit code, for a caller that goes on with the write itself (the npm bootstrap, src/install).
+ */
+export const ASK_SWITCH = 'ask';
+
 type Asking = Pick<CliRuntime, 'interactive' | 'host' | 'shippedHosts' | 'env' | 'platform'>;
 
 /**

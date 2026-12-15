@@ -4,10 +4,10 @@ import { WRITE_SWITCH } from '../../core/settings-writers.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import { readKitCurrent, type KitSource } from '../../kit/kit-versions.ts';
 import { describeRequirement } from '../../requirements/requirements.ts';
-import { noPositionals, type ParsedArgs } from '../args.ts';
+import { noPositionals, UsageError, type ParsedArgs } from '../args.ts';
 import { hostNameIfKnown } from '../host.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
-import { askYes, mayAskYes } from '../terminal-yes.ts';
+import { ASK_SWITCH, askYes, mayAskYes } from '../terminal-yes.ts';
 import { taskUiStep } from './install-task-ui.ts';
 import { installKitRelease, releaseSourceOf } from './kit.ts';
 import { hostSetup } from './setup-hosts.ts';
@@ -24,9 +24,17 @@ import { hostSetup } from './setup-hosts.ts';
  * says UNCHANGED.
  * Its write is a settings writer's (src/core/settings-writers.ts): it installs the code every host's guards run and
  * writes their hooks, so only the person runs it.
+ *
+ * `--ask` previews and asks the same yes, writing nothing either way, and exits EXIT.yes only on a typed yes: the npm
+ * bootstrap runs a staged release's `install --ask`, so the yes is asked under that release's own check of who runs
+ * it (the bootstrap carries no host's marks), and goes on with the write itself.
  */
 export async function install(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   noPositionals(args);
+  const asking = args.switches.has(ASK_SWITCH);
+  if (asking && args.switches.has(WRITE_SWITCH)) {
+    throw new UsageError(`teamrig install: --${ASK_SWITCH} only asks the yes that --${WRITE_SWITCH} gives; give one of them`);
+  }
   const source = args.flags.has('tag') || args.flags.has('commit') ? releaseSourceOf(args, 'install') : undefined;
   const run = (write: boolean): Promise<ExitCode> => installSteps(args, runtime, source, write);
   if (args.switches.has(WRITE_SWITCH)) {
@@ -34,14 +42,16 @@ export async function install(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
   }
   const previewed = await run(false);
   if (!mayAskYes(runtime)) {
-    runtime.out.stdout(`NOTE nothing written: run ${KIT_NAME} install --${WRITE_SWITCH} in your own terminal to install`);
+    if (!asking) {
+      runtime.out.stdout(`NOTE nothing written: run ${KIT_NAME} install --${WRITE_SWITCH} in your own terminal to install`);
+    }
     return previewed;
   }
   if (!(await askYes(runtime, `Install ${KIT_NAME} ${KIT_VERSION} as shown?`))) {
     runtime.out.stdout('NOTE nothing written: no yes was typed');
     return previewed;
   }
-  return run(true);
+  return asking ? EXIT.yes : run(true);
 }
 
 async function installSteps(args: ParsedArgs, runtime: CliRuntime, source: KitSource | undefined, write: boolean): Promise<ExitCode> {
