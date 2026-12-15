@@ -12,6 +12,7 @@ import type { ImportScope } from '../sync/scope.ts';
 import type { LevelNamesSetting } from '../register/level-names.ts';
 import type { OwnerProofAdapterId } from '../owner-proof/port.ts';
 import type { PinnedKey } from '../owner-proof/pin.ts';
+import type { PolicyRule } from '../model-range/rules-read.ts';
 
 /** The config format this code reads and writes. Older files are migrated in memory on load. */
 export const CONFIG_VERSION = 11;
@@ -2086,6 +2087,16 @@ export interface ContextFilesConfig {
   readonly maxSessionListsChars: number;
 }
 
+/**
+ * The project's model and effort range (T391): rules bounding the model and effort its sessions run on, per area and
+ * kind of work, under the user's own rules in `<kit home>/policy.json`. `teamrig policy` shows the band each session
+ * gets and where each end comes from.
+ */
+export interface PolicyConfig {
+  /** Each rule holds for the whole project, or for one area (a session id) when it names one. */
+  readonly rules: readonly PolicyRule[];
+}
+
 export interface PathsConfig {
   readonly state?: string;
   readonly inbox?: string;
@@ -2223,6 +2234,7 @@ export interface KitConfig {
   readonly commits: CommitsConfig;
   readonly delivery: DeliveryConfig;
   readonly budget: BudgetConfig;
+  readonly policy: PolicyConfig;
   readonly leadBoundary: LeadBoundaryConfig;
   readonly loops: LoopsConfig;
   readonly wake: WakeConfig;

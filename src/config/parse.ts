@@ -61,6 +61,7 @@ import {
   DEFAULT_SECRET_GUARD,
   DEFAULT_PACKAGE_GUARD,
   DEFAULT_PERMISSIONS,
+  DEFAULT_POLICY,
   DEFAULT_PROMPTS,
   DEFAULT_PUSH_GUARD,
   DEFAULT_READONLY_SHELL,
@@ -108,6 +109,7 @@ import {
 import { HIRE_CAP_DROPPED, IDLE_RETIRE_DROPPED, LARGE_WINDOW_DROPPED } from './migrate.ts';
 import { ConfigReader, describe, isValidRegex, shortLine, type Check, type ConfigIssue } from './reader.ts';
 import { splitAreaGlob } from './areas.ts';
+import { readPolicyRules } from '../model-range/rules-read.ts';
 import {
   AUTO_RESTART_LEAD,
   type AutoRestart,
@@ -174,6 +176,7 @@ import {
   type ChangesConfig,
   type LevelsConfig,
   type ContextFilesConfig,
+  type PolicyConfig,
   type ExecConfig,
   type OtherAreaListing,
   REVIEW_MODES,
@@ -746,6 +749,7 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
     commits: parseCommits(read, read.section(raw, 'commits', '')),
     delivery: parseDelivery(read, read.section(raw, 'delivery', '')),
     budget,
+    policy: parsePolicy(read, read.section(raw, 'policy', ''), sessions),
     leadBoundary: parseLeadBoundary(read, read.section(raw, 'leadBoundary', '')),
     loops: {
       chainNudgeAt: read.integer(read.section(raw, 'loops', ''), 'chainNudgeAt', 'loops', DEFAULT_LOOPS.chainNudgeAt, CONFIG_LIMITS.chainNudgeAt),
@@ -2159,6 +2163,13 @@ function parseContextFiles(read: ConfigReader, raw: JsonRecord): ContextFilesCon
     maxSkillListingChars: read.integer(raw, 'maxSkillListingChars', path, defaults.maxSkillListingChars, CONFIG_LIMITS.skillListingChars),
     maxSessionListsChars: read.integer(raw, 'maxSessionListsChars', path, defaults.maxSessionListsChars, CONFIG_LIMITS.sessionListsChars),
   };
+}
+
+/** The project's range rules; a rule's area must be one of the team's sessions, or it would bound no one without a word. */
+function parsePolicy(read: ConfigReader, raw: JsonRecord, sessions: readonly string[]): PolicyConfig {
+  const check = (area: string): string | undefined => (sessions.includes(area) ? undefined : 'is not one of the team\'s sessions');
+  const rules = readPolicyRules(read, raw, 'policy', { allowed: true, check });
+  return rules.length === 0 ? DEFAULT_POLICY : { rules };
 }
 
 function parseSkills(read: ConfigReader, raw: JsonRecord): SkillsConfig {

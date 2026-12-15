@@ -48,7 +48,7 @@ type Rework = (block: JsonRecord | undefined, scope: SplitScope) => JsonRecord |
  * parent's and two queued steps never overlap; the budget and the idle pass hold only the moved sessions' entries, and the
  * budget none of the keys of the account's week, which the child reads from the parent.
  */
-const REWORKED = { delivery: sharedDeliveryOf, budget: movedBudgetOf, open: movedOpenOf } satisfies Partial<Record<keyof KitConfig, Rework>>;
+const REWORKED = { delivery: sharedDeliveryOf, budget: movedBudgetOf, open: movedOpenOf, policy: movedPolicyOf } satisfies Partial<Record<keyof KitConfig, Rework>>;
 
 /** How the child takes a key of the parent's config: the split writes it, the child starts without it, or a copy. */
 type ChildTake = 'split' | 'own' | 'copy';
@@ -204,7 +204,7 @@ export interface LedSession {
 export interface ParentTrim {
   /**
    * What it loses of the moved sessions: the keys `names.<id>`, `launch.<id>`, `leads.<id>` and `budget.sessions.<id>`,
-   * and the items `open.idle.keepOpen[<id>]`.
+   * and the items `open.idle.keepOpen[<id>]` and `policy.rules[area <id>]`.
    */
   readonly keys: readonly string[];
   /** Moved sessions taken off a staying sub-lead's list. */
@@ -308,6 +308,11 @@ function movedOpenOf(block: JsonRecord | undefined, { moved }: SplitScope): Json
   return block === undefined ? undefined : idleKeptBy(block, (id) => moved.has(id));
 }
 
+/** The parent's `policy` block with its project rules and only the moved sessions' area rules. */
+function movedPolicyOf(block: JsonRecord | undefined, { moved }: SplitScope): JsonRecord | undefined {
+  return block === undefined ? undefined : policyKeptBy(block, (id) => moved.has(id));
+}
+
 /** The parent's blocks as the child takes them: a copy as the parent holds them (CHILD_TAKES), or reworked (REWORKED). */
 function takenBlocks(scope: SplitScope): JsonRecord {
   const { current } = scope.parent;
@@ -392,13 +397,14 @@ function treeProblem(tree: TeamTree, parent: SplitParent, child: TeamNode): stri
 }
 
 function trimOf(parent: SplitParent, moved: ReadonlySet<string>): ParentTrim {
-  const { names, launch, leads, budget, open } = parent.config;
+  const { names, launch, leads, budget, open, policy } = parent.config;
   const keys = [...moved].flatMap((id) => [
     ...(Object.hasOwn(names, id) ? [`names.${id}`] : []),
     ...(Object.hasOwn(launch, id) ? [`launch.${id}`] : []),
     ...(Object.hasOwn(leads, id) ? [`leads.${id}`] : []),
     ...(Object.hasOwn(budget.sessions, id) ? [`budget.sessions.${id}`] : []),
     ...(open.idle.keepOpen.includes(id) ? [`open.idle.keepOpen[${id}]`] : []),
+    ...(policy.rules.some((rule) => rule.area === id) ? [`policy.rules[area ${id}]`] : []),
   ]);
   const listed = Object.entries(leads).flatMap(([lead, ids]) => ids.map((id) => ({ lead, id })));
   return {
@@ -516,6 +522,33 @@ function idleKeptBy(open: JsonRecord, keep: (id: string) => boolean): JsonRecord
   };
 }
 
+/** The area a range rule names, if it is a rule that names one. */
+function ruleArea(rule: unknown): string | undefined {
+  if (!isRecord(rule)) {
+    return undefined;
+  }
+  const area = rule['area'];
+  return typeof area === 'string' ? area : undefined;
+}
+
+/**
+ * A `policy` block keeping the project rules and the area rules of the sessions `keep` keeps: a team's config refuses
+ * a rule for an area that is none of its sessions. A damaged list is left for the config check.
+ */
+function policyKeptBy(policy: JsonRecord, keep: (id: string) => boolean): JsonRecord {
+  const rules = policy['rules'];
+  if (!Array.isArray(rules)) {
+    return policy;
+  }
+  return {
+    ...policy,
+    rules: rules.filter((rule: unknown) => {
+      const area = ruleArea(rule);
+      return area === undefined || keep(area);
+    }),
+  };
+}
+
 /** The sub-leads' lists without a moved sub-lead's, and each staying one's without the moved sessions, an emptied one dropped. */
 function trimmedLeads(record: JsonRecord, moved: ReadonlySet<string>): JsonRecord {
   const leads = recordField(record, 'leads');
@@ -547,5 +580,6 @@ export function trimmedParentOf(record: JsonRecord, moved: ReadonlySet<string>):
     ...trimmedLeads(record, moved),
     ...changedBlock(record, 'budget', (budget) => ({ ...budget, ...keptIn(budget, 'sessions', stays) })),
     ...changedBlock(record, 'open', (open) => idleKeptBy(open, stays)),
+    ...changedBlock(record, 'policy', (policy) => policyKeptBy(policy, stays)),
   };
 }
