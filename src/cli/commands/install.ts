@@ -8,6 +8,7 @@ import { noPositionals, type ParsedArgs } from '../args.ts';
 import { hostNameIfKnown } from '../host.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { askYes, mayAskYes } from '../terminal-yes.ts';
+import { handOffStep } from './install-hand-off.ts';
 import { indentedRun } from './install-indent.ts';
 import { inputsStep, type InputsMode } from './install-inputs.ts';
 import { autoModeStep } from './install-automode.ts';
@@ -35,7 +36,9 @@ import { hostSetup } from './setup-hosts.ts';
  * where passing them at start costs the session a feature (install-sandbox-lines.ts), then the switch in
  * each that leaves the tab's title to teamrig (install-tab-title.ts), then the logon check and shortcut that restore the sessions after a
  * crash or reboot, once for the machine (install-restore.ts), then the inputs a person chooses or holds: kit
- * auto-update, the team's repository keys and owner key (install-inputs.ts). Without --yes it shows what each step would do
+ * auto-update, the team's repository keys and owner key (install-inputs.ts), and last the hand-off: the problems the
+ * install's own checks still find, then, numbered, what its person does by hand in each AI CLI, a new terminal and
+ * each one-time step the team waits on (install-hand-off.ts). Without --yes it shows what each step would do
  * and writes nothing; in the person's own terminal it then asks one yes and goes on with it, asking each input left
  * open, so a person types one command and answers there; --yes asks nothing and leaves a PENDING line per open input. A failed prerequisite is named and the rest still runs; a failed
  * kit step skips the steps after it, which run on the kit. Any failure exits 1; a run with nothing left to do
@@ -77,7 +80,8 @@ async function installSteps(args: ParsedArgs, runtime: CliRuntime, source: KitSo
   const tabTitle = kit === EXIT.ok ? await tabTitleStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'tab title');
   const restore = kit === EXIT.ok ? await restoreStep(runtime, write) : skippedOnKit(runtime, 'restore');
   const inputs = kit === EXIT.ok ? await inputsStep(runtime, mode) : skippedOnKit(runtime, 'inputs');
-  const codes = [prerequisites, kit, hosts, taskUi, statusLine, autoMode, denyLines, gitHooks, sandboxLines, tabTitle, restore, inputs];
+  const handOff = kit === EXIT.ok ? await handOffStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'hand-off');
+  const codes = [prerequisites, kit, hosts, taskUi, statusLine, autoMode, denyLines, gitHooks, sandboxLines, tabTitle, restore, inputs, handOff];
   return codes.every((code) => code === EXIT.ok) ? EXIT.ok : EXIT.failed;
 }
 
