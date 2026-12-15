@@ -30,6 +30,7 @@ import type {
   OwnerConfig,
   PackageGuardConfig,
   PermissionsConfig,
+  PolicyConfig,
   PromptsConfig,
   SecretGuardConfig,
   PushGuardConfig,
@@ -162,6 +163,9 @@ export const DEFAULT_CONTEXT_FILES: ContextFilesConfig = {
 
 /** Two weeks covers a note a session reads every few days; five reads in them is a step a session keeps redoing. */
 export const DEFAULT_MEMORY: MemoryConfig = { auditDays: 14, procedureReads: 5 };
+
+/** No project rule: each session's band is the user's rules over teamrig's default (src/model-range/band.ts). */
+export const DEFAULT_POLICY: PolicyConfig = { rules: [] };
 
 export const DEFAULT_LOCK: LockConfig = { ttlMs: 300_000, pollMs: 50, waitMs: 20_000 };
 
