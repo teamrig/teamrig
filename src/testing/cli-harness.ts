@@ -37,6 +37,7 @@ import type { SecretsGit } from '../secret-guard/secrets-git.ts';
 import type { CredentialStore } from '../core/credentials.ts';
 import type { KeyPorts } from '../core/terminal.ts';
 import type { OverlayPorts } from '../overlay/overlay-ports.ts';
+import type { ServePorts } from '../serve/ports.ts';
 import type { HttpClient } from '../core/http.ts';
 import type { BundleVerifier, ReleaseAttestations } from '../kit/kit-attestation.ts';
 import type { GhRunner } from '../adapters/connectors/github/gh.ts';
@@ -247,6 +248,8 @@ export interface RunOptions {
   readonly keys?: KeyPorts;
   /** What `teamrig run` starts an AI CLI through; default no packages, a fake terminal, and a plain run that exits 0. */
   readonly overlay?: OverlayPorts;
+  /** What `teamrig serve` runs on; default a fresh `FakeServe`'s ports, a socket held in memory. */
+  readonly serve?: ServePorts;
   /** The outside API a connector adapter reaches; default one where no request is answered. */
   readonly http?: HttpClient;
   /** The check of a release's Sigstore bundle; default one that verifies none. */
@@ -409,6 +412,7 @@ export class CliHarness {
       ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
       ...(options.keys === undefined ? {} : { keys: options.keys }),
       ...(options.overlay === undefined ? {} : { overlay: options.overlay }),
+      ...(options.serve === undefined ? {} : { serve: options.serve }),
       ...(options.http === undefined ? {} : { http: options.http }),
       ...(options.releaseVerifier === undefined ? {} : { releaseVerifier: options.releaseVerifier }),
       ...(options.releaseAttestations === undefined ? {} : { releaseAttestations: options.releaseAttestations }),

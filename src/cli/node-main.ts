@@ -61,6 +61,10 @@ import { SHUTDOWN_QUERY_TIMEOUT_MS, systemShutdownLog } from '../restore/shutdow
 import { processStopWatch } from '../restore/stops.ts';
 import { nodeMarkExecutable } from '../restore/cli-on-path.ts';
 import { USER_PATH_TIMEOUT_MS, systemUserPath } from '../restore/user-path.ts';
+import { BROWSER_OPEN_TIMEOUT_MS, browserOpenerOf } from '../core/browser-opener.ts';
+import { mintRandom } from '../serve/credentials.ts';
+import { nodeAskOpenCode, nodeAskProof, nodeLocalListener } from '../serve/node-listener.ts';
+import { nodeServeRecordStore } from '../serve/record.ts';
 import { CMD_SHIM_LINE_ENV } from './cmd-shim.ts';
 import { runningHostOf, sessionProcessCheckOf } from './host.ts';
 import { runCli } from './run.ts';
@@ -125,6 +129,14 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
       host: nodeHostTerminal(process.stdin, process.stdout),
       plain: nodeTerminal(process.stdin, process.stdout),
       runner: nodeFolderRunner(),
+    },
+    serve: {
+      listener: nodeLocalListener,
+      recordAt: (path) => nodeServeRecordStore(path, nodeFiles(realSleep), realSleep),
+      askProof: nodeAskProof,
+      askOpenCode: nodeAskOpenCode,
+      openBrowser: browserOpenerOf(nodeProgramRunner(BROWSER_OPEN_TIMEOUT_MS), process.platform),
+      mint: mintRandom,
     },
     sessionProcesses,
     starters: starterWatch(sessionProcesses, { pid: process.pid, shells: launchingShellsOf(process.env, process.ppid) }, isSessionProcess, nodeEvery),

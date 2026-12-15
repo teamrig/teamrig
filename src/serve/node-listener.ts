@@ -1,5 +1,7 @@
 import { createServer, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { isRecord } from '../core/guards.ts';
+import { OPEN_CODE_PATH } from './app.ts';
 import { PROOF_NONCE_KEY, PROOF_PATH } from './gate.ts';
 import type { Listening, LocalListener, ServeHandler, ServeReply, ServeRequest } from './listener.ts';
 
@@ -40,6 +42,30 @@ export async function nodeAskProof(port: number, nonce: string): Promise<string 
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(PROOF_WAIT_MS), redirect: 'error' });
     return response.ok ? (await response.text()).trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A fresh open code from the service on the port, asked with the token as a bearer, or undefined when nothing answers
+ * in time or it refuses. Ask only a service that proved it holds the token (`reusableService`, T7185 C4): the token
+ * goes to whoever listens on the port.
+ */
+export async function nodeAskOpenCode(port: number, token: string): Promise<string | undefined> {
+  try {
+    const response = await fetch(`http://${LOOPBACK}:${port}${OPEN_CODE_PATH}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(PROOF_WAIT_MS),
+      redirect: 'error',
+    });
+    if (!response.ok) {
+      return undefined;
+    }
+    const value: unknown = await response.json();
+    const code = isRecord(value) ? value['code'] : undefined;
+    return typeof code === 'string' && code !== '' ? code : undefined;
   } catch {
     return undefined;
   }

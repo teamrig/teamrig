@@ -47,6 +47,7 @@ import type { SecretsGit } from '../secret-guard/secrets-git.ts';
 import type { Checkout } from '../statusline/head-file.ts';
 import type { PointerGit } from '../setup/pointer-ignore.ts';
 import type { ShellRunner } from '../test-run/shell.ts';
+import type { ServePorts } from '../serve/ports.ts';
 
 export interface Output {
   stdout(line: string): void;
@@ -128,6 +129,8 @@ export interface CliRuntime {
   readonly stepHandoff: StepHandoff;
   /** What `teamrig run` starts an AI CLI through: the task view's packages and the person's terminal (T6118). */
   readonly overlay: OverlayPorts;
+  /** What `teamrig serve` runs on: its 127.0.0.1 socket, its record, the asks of a recorded service and the browser (T7171). */
+  readonly serve: ServePorts;
   /** The running session's Claude Code process and its tab, which the automatic context refresh ends. */
   readonly sessionProcesses: SessionProcesses;
   /** The shell `teamrig test` runs its command line in. */
