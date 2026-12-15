@@ -12,7 +12,7 @@ import type { WakeAsk } from '../wake/asks.ts';
 import { startableTasks } from '../wake/day-start.ts';
 import { isNews, type WakeRest } from '../wake/decide.ts';
 import type { RestExemption } from '../wake/exempt.ts';
-import { waitedOnByOthers } from '../register/waited-on.ts';
+import { budgetExemptTasks } from '../register/waited-on.ts';
 import { startsNow, type StartGate } from '../wake/start-gate.ts';
 
 /**
@@ -214,8 +214,8 @@ export function reopenVerdict(input: ReopenInput): ReopenVerdict {
     return { kind: 'needed', waiting };
   }
   const context = waitContext(tasks, new Date(now), zone, elsewhere);
-  const waitedOn = waitedOnByOthers(tasks, elsewhere);
-  const starts = (task: Task): boolean => startsNow(task, tasks, context, input.startGate, waitedOn);
+  const budgetExempt = budgetExemptTasks(tasks, elsewhere);
+  const starts = (task: Task): boolean => startsNow(task, tasks, context, input.startGate, budgetExempt);
   const handed = startableTasks(tasks, elsewhere, session, now, zone, parking, input.maxPriority, input.exemption).filter((task) => isNews(task, session, tasks, elsewhere, zone) && starts(task));
   if (handed.length > 0) {
     return { kind: 'handed', tasks: handed };

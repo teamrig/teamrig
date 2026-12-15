@@ -39,10 +39,11 @@ export interface WipStart {
   /** The classes that have spent their share of the week (budget/class-spend.ts); none given holds nothing for it. */
   readonly spentClasses?: ReadonlySet<string>;
   /**
-   * The ids another session's active task waits on (waited-on.ts): an answer someone waits on is never held for budget
-   * (core rule 8, T6455), so such a task skips the class-share hold. None given: no task counts as waited on.
+   * The ids no budget hold keeps waiting (waited-on.ts budgetExemptTasks): an answer someone waits on (T6455), an
+   * exempted task and an outside pull request's work (T7170) are never held for budget (core rule 8), so such a task
+   * skips the class-share hold. None given: no task counts as exempt.
    */
-  readonly waitedOn?: ReadonlySet<string>;
+  readonly budgetExempt?: ReadonlySet<string>;
   /**
    * The goal records of the team's tree, read for a prep marker (T2453): a task that prepares a ranked goal's open or
    * next slice skips the two class holds. None given: no marker counts, and the task is held as any other.
@@ -99,9 +100,9 @@ function spentHold(task: Task, workClass: string, others: readonly Task[], spent
  * owner sets its status, so a reopen here is always the session's own. `--one-commit` is the way past for a small fix.
  * Near-term prep (a design, study or prep plan for a ranked goal's open or next slice) runs now, ahead of its turn
  * (T2453), so it skips the class holds; it still counts against the cap, as it is started work like any other.
- * A task another session waits on skips only the class-share hold: that hold is budget, the others are order and focus.
+ * A budget-exempt task skips only the class-share hold: that hold is budget, the others are order and focus.
  */
-export function wipHold({ task, status, oneCommit, spentClasses, waitedOn, goals }: WipStart, tasks: Iterable<Task>, context: WaitContext, focus: WipFocus, ownerSource: string): string | undefined {
+export function wipHold({ task, status, oneCommit, spentClasses, budgetExempt, goals }: WipStart, tasks: Iterable<Task>, context: WaitContext, focus: WipFocus, ownerSource: string): string | undefined {
   const workClass = classOf(task, focus);
   if (focus.wip.mode === 'off' || status !== 'in-progress' || NOT_A_START.includes(task.status) || oneCommit === true || isExempt(task, workClass, focus, ownerSource)) {
     return undefined;
@@ -109,7 +110,7 @@ export function wipHold({ task, status, oneCommit, spentClasses, waitedOn, goals
   const others = [...tasks].filter((held) => held.owner === task.owner && held.id !== task.id);
   const nearPrep = goals !== undefined && prepStanding(task, goals) === 'near';
   if (!nearPrep && workClass !== focus.roadmapClass && workClass !== focus.maintenanceClass) {
-    const shareHolds = spentClasses !== undefined && spentClasses.has(workClass) && waitedOn?.has(task.id) !== true;
+    const shareHolds = spentClasses !== undefined && spentClasses.has(workClass) && budgetExempt?.has(task.id) !== true;
     const spent = shareHolds ? spentHold(task, workClass, others, spentClasses, context, focus) : undefined;
     if (spent !== undefined) {
       return spent;

@@ -145,6 +145,14 @@ describe('runCli: set and a class past its share of the week, under allocationPo
     assert.deepEqual([start.code, start.stderr], [EXIT.ok, []], start.stdout.join('\n'));
   });
 
+  it("starts a spent class's task a leader exempted, as exempted work is never held for budget (T7170)", async () => {
+    const kit = await spentOn(new CliHarness(FIXED));
+    const exempted = await kit.run(['update', 'T1', '--exempt', '--session', 'lead']);
+    assert.equal(exempted.code, EXIT.ok, exempted.stdout.join('\n'));
+    const start = await kit.run(START_T1);
+    assert.deepEqual([start.code, start.stderr], [EXIT.ok, []], start.stdout.join('\n'));
+  });
+
   it('starts a spent class with --one-commit', async () => {
     const kit = await spentOn(new CliHarness(FIXED));
     const start = await kit.run([...START_T1, '--one-commit']);
