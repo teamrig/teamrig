@@ -107,6 +107,12 @@ export interface RegisterConfig {
   /** Whether `add` needs `--description`, what the task is and why in plain words, and `update` refuses to clear one. */
   readonly requireDescription: boolean;
   /**
+   * Whether a task another session's waiting task names (a `task` wait) rises to the waiter's priority, and a review
+   * or approval ask to p1 at least, in the write that sets the wait (register/waited-raise.ts), so a review holding a
+   * merge wakes.
+   */
+  readonly raiseWaitedOn: boolean;
+  /**
    * The score, from 0 to 1, at which an active task counts as like a new one: `add` names the tasks at or above it
    * (the cosine of their TF-IDF word vectors, src/issues/similar.ts), so a duplicate is seen before it is worked on.
    * Higher lists fewer, closer tasks; 1 lists only near-copies.

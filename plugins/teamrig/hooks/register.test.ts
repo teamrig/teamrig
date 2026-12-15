@@ -595,6 +595,92 @@ describe("a booked meeting's notice in the tab", () => {
   });
 });
 
+/** M2 due at its slot while the daily meeting is on, as `hook meeting-due` names it to the lead's tab. */
+const CLASH = { id: 'M2', about: 'the release plan', onNow: ['the daily meeting'], session: 'lead', canMove: true, switchable: true, held: null };
+
+/** A tab whose CLI names `clash` from `hook meeting-due` and answers `hook slash-command`; each slash run's stdin and the toasts. */
+interface ClashTab {
+  readonly clock: MockClock;
+  readonly slashRuns: unknown[];
+  readonly toasts: string[];
+  clash: typeof CLASH | null;
+}
+
+async function clashTab($: Engine, on: On): Promise<ClashTab> {
+  const tab: ClashTab = { clock: mock.clock(on, { now: 1_000_000 }), slashRuns: [], toasts: [], clash: CLASH };
+  on('session.id', () => ({ value: TAB }));
+  on('session.cwd', () => ({ value: '/work/app' }));
+  on('session.root', () => ({ value: '/work/app' }));
+  on('ui.log', () => ({ value: undefined }));
+  on('ui.toast', (_$, e) => {
+    tab.toasts.push(e.text);
+    return { value: undefined };
+  });
+  on('fs.exists', () => ({ value: false }));
+  on('process.run', (_$, e) => {
+    const command = e.argv.at(-1);
+    if (command === 'slash-command') {
+      tab.slashRuns.push(JSON.parse(e.init?.stdin ?? 'null'));
+      tab.clash = null;
+    }
+    const given: Readonly<Record<string, unknown>> = {
+      'meeting-due': { kind: 'due', notices: [], clash: tab.clash, watch: [], recheckAt: null },
+      'needs-you': NEEDS_YOU_OFF,
+    };
+    const answer = command === undefined ? undefined : given[command];
+    const stdout = command === 'slash-command' ? 'M2 moved to 10:15 IST.\n' : answer === undefined ? '' : `${JSON.stringify(answer)}\n`;
+    return {
+      value: {
+        exitCode: stdout === '' ? 1 : 0,
+        stdout,
+        stderr: '',
+        isStdoutTruncated: false,
+        isStderrTruncated: false,
+      },
+    };
+  });
+  on('ui.render', { component: 'AbovePrompt' }, ($, e) => {
+    const { Text } = $.ui.resolve(e);
+    return Text({ children: ENGINE_ROW });
+  });
+  on('session.start', (_$, e) => ({ cwd: e.cwd }));
+  await $.session.start({ cwd: '/work/app', surface: 'terminal', isInteractive: true });
+  return tab;
+}
+
+describe('the band naming a meeting due while another is on (T6141)', () => {
+  test('names both in the warning colour, with Remind in 5, 15 and 30 min and the switch, no digits', async ($, on) => {
+    const tab = await clashTab($, on);
+    await tab.clock.advance(MEETING_TICK);
+    await tab.clock.settle();
+    const band = await $.ui.mount({ plugin: 'teamrig', surface: 'terminal', component: 'AbovePrompt', props: ABOVE_PROMPT });
+    expect(await band.find({ type: 'Text' })).toMatchObject({
+      text: 'Meeting M2 (the release plan) is due, but the daily meeting is on.',
+      props: { color: 'warning' },
+    });
+    expect(await buttonsOf(band)).toEqual([
+      ['meeting-remind-5', undefined],
+      ['meeting-remind-15', undefined],
+      ['meeting-remind-30', undefined],
+      ['meeting-switch', undefined],
+    ]);
+  });
+
+  test("a press runs its line as the person's own, toasts what it printed, and the band goes with the clash", async ($, on) => {
+    const tab = await clashTab($, on);
+    await tab.clock.advance(MEETING_TICK);
+    await tab.clock.settle();
+    const band = await $.ui.mount({ plugin: 'teamrig', surface: 'terminal', component: 'AbovePrompt', props: ABOVE_PROMPT });
+    await band.press({ key: 'meeting-remind-15' });
+    await tab.clock.settle();
+    expect(tab.slashRuns).toEqual([{ session_id: TAB, cwd: '/work/app', args: 'meeting move M2 --in 15 --session lead', origin: 'band' }]);
+    expect(tab.toasts.at(-1)).toBe('teamrig meeting move M2 --in 15 --session lead\n```text\nM2 moved to 10:15 IST.\n```');
+    await tab.clock.advance(MEETING_TICK);
+    await tab.clock.settle();
+    expect(await band.drawn()).toMatchObject({ type: 'Text', children: [ENGINE_ROW] });
+  });
+});
+
 /** The needs-you hand's tick (src/mod/needs-you-hand.ts NEEDS_YOU_TICK_MS). */
 const NEEDS_YOU_TICK = 10_000;
 const BRAVO_ASK = { session: 'bravo', tab: '[app] bravo', kind: 'permission', text: 'Allow Bash: npm test?', task: null, since: '2030-01-08T09:58:00.000Z', focus: true };

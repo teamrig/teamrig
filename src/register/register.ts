@@ -535,19 +535,23 @@ export class Register {
     return skill === undefined || skill === '' || skill === NO_SKILL || (await this.deps.skills.exists(skill));
   }
 
-  /** A status change as events: the status, after an update that moves the due date when the change sets one. */
+  /**
+   * A status change as events: the status, after an update that moves the due date when the change sets one, and
+   * after the raises its wait gives the tasks of other sessions it waits on (T6896). The status comes last, as `write`
+   * returns the task of the last event.
+   */
   private statusEvents(task: Task, caller: string, input: StatusInput, context: StatusContext): Verdict<readonly RegisterEvent[]> {
     const change = this.deps.policy.setStatus(task, caller, input, context);
     if (!change.ok) {
       return change;
     }
+    const raises: UpdateEvent[] = this.deps.policy
+      .waitedRaises(task, change.value, context.state)
+      .map((raise) => ({ ...this.base(raise.id, caller), type: 'update', changes: { priority: raise.priority }, note: raise.note }));
     const { due, ...status } = change.value;
     const event: StatusEvent = { ...this.base(task.id, caller), type: 'status', ...status };
-    if (due === undefined) {
-      return { ok: true, value: [event] };
-    }
-    const dated: UpdateEvent = { ...this.base(task.id, caller), type: 'update', changes: { due }, note: null };
-    return { ok: true, value: [dated, event] };
+    const dated: UpdateEvent[] = due === undefined ? [] : [{ ...this.base(task.id, caller), type: 'update', changes: { due }, note: null }];
+    return { ok: true, value: [...raises, ...dated, event] };
   }
 
   private created(by: string, id: string, fields: Verdict<TaskFields>): Verdict<RegisterEvent> {

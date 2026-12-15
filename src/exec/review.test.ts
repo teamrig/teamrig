@@ -5,12 +5,14 @@ import { FakeClock } from '../testing/fake-clock.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { MS_PER_HOUR, MS_PER_MINUTE } from '../core/time.ts';
-import { AuditLog, type AuditAppend, type AuditEvent, type Review, type RunOutcome } from './audit.ts';
+import { AuditLog, type AuditAppend, type AuditEvent, type AuditState, type Review, type RunOutcome } from './audit.ts';
 import { sha256Hex } from './digest.ts';
 import { requestSha256, type ExecRequest } from './request.ts';
 import { pinSha256, type RuntimePin } from './runtime-pin.ts';
 import {
   approvalExpiry,
+  awaitingReview,
+  nextReviewClose,
   decidePinReview,
   decideReview,
   pinReviewPayload,
@@ -293,5 +295,73 @@ describe('decidePinReview (#870)', () => {
     assert.equal(signed.signature, signer.sign(pinReviewPayload(signed)));
     assert.equal(pinSignatureValid(signed, signer), true);
     assert.equal(pinSignatureValid({ ...signed, pinSha256: 'f'.repeat(64) }, signer), false);
+  });
+});
+
+describe('awaitingReview (T3143)', () => {
+  const PIN: RuntimePin = { id: 'P1', path: '/usr/local/bin/node', sha256: 'a'.repeat(64), version: 'v22.11.0', requester: 'alpha', createdAt: START };
+
+  /** A log over fresh files, and how to append to it as the executor would, settling as `reviewer`. */
+  function logOf(): { readonly log: AuditLog; readonly settle: (id: string, decision: ReviewAsk['decision'], reviewer?: string) => Promise<void> } {
+    const clock = new FakeClock(START);
+    const log = new AuditLog(PATH, new MemoryFiles({}, clock), new InlineMutex(), clock);
+    const kit: ReviewKit = { ...KIT, nonces: new CountingNonces() };
+    return {
+      log,
+      settle: async (id, decision, reviewer = 'security') => {
+        const result = await log.append((state) => decideReview(state, { id, decision, reviewer, note: 'read it' }, clock.now(), kit));
+        assert.ok(result.ok, result.ok ? '' : result.refusal);
+      },
+    };
+  }
+
+  async function stateOf(log: AuditLog): Promise<AuditState> {
+    const read = await log.read();
+    assert.ok(read.ok);
+    return read.state;
+  }
+
+  it('lists a request once its dry run is logged, one with no dry run at once, and a pin, until a review settles each', async () => {
+    const { log, settle } = logOf();
+    await mustAppend(log, { type: 'request', request: execRequest() });
+    await mustAppend(log, { type: 'request', request: execRequest({ id: 'R2', kind: 'route', dryRunArgv: null, dryRunProgram: null }) });
+    await mustAppend(log, { type: 'pin-request', pin: PIN });
+    assert.deepEqual(awaitingReview(await stateOf(log), 'security', NOW), ['R2', 'P1']);
+    await mustAppend(log, { type: 'dry-run', id: 'R1', outcome: DRY_RUN });
+    assert.deepEqual(awaitingReview(await stateOf(log), 'security', NOW), ['R1', 'R2', 'P1']);
+    await settle('R1', 'approved');
+    await settle('R2', 'escalated');
+    await mustAppend(log, { type: 'pin-review', review: { id: 'P1', decision: 'refused', reviewer: 'security', note: 'no', pinSha256: pinSha256(PIN), scheme: 'unsigned', signature: '' } });
+    assert.deepEqual(awaitingReview(await stateOf(log), 'security', NOW), []);
+  });
+
+  it("lists no owner-gated request nor the reviewer's own request or pin: those wait on the owner", async () => {
+    const { log } = logOf();
+    await mustAppend(log, { type: 'request', request: execRequest({ dryRunArgv: null, dryRunProgram: null, kind: 'route', ownerGated: true }) });
+    await mustAppend(log, { type: 'request', request: execRequest({ id: 'R2', dryRunArgv: null, dryRunProgram: null, kind: 'route', requester: 'security' }) });
+    await mustAppend(log, { type: 'pin-request', pin: { ...PIN, requester: 'security' } });
+    assert.deepEqual(awaitingReview(await stateOf(log), 'security', NOW), []);
+    assert.deepEqual(awaitingReview(await stateOf(log), 'teamrig/security', NOW), ['R2', 'P1']);
+  });
+
+  it('drops a request once its window closes, since no approval of it could be used, and names the first close ahead', async () => {
+    const { log } = logOf();
+    const late = '2030-01-07T12:00:00.000Z';
+    const soon = '2030-01-07T11:00:00.000Z';
+    const route = { dryRunArgv: null, dryRunProgram: null, kind: 'route' } as const;
+    await mustAppend(log, { type: 'request', request: execRequest({ ...route, window: { runAfter: START, expiresBy: late } }) });
+    await mustAppend(log, { type: 'request', request: execRequest({ ...route, id: 'R2', window: { runAfter: START, expiresBy: soon } }) });
+    await mustAppend(log, { type: 'request', request: execRequest({ ...route, id: 'R3' }) });
+    await mustAppend(log, { type: 'pin-request', pin: PIN });
+    const state = await stateOf(log);
+    const now = awaitingReview(state, 'security', NOW);
+    assert.deepEqual(now, ['R1', 'R2', 'R3', 'P1']);
+    assert.equal(nextReviewClose(state, now, NOW), Date.parse(soon));
+    const later = awaitingReview(state, 'security', Date.parse(soon));
+    assert.deepEqual(later, ['R1', 'R3', 'P1']);
+    assert.equal(nextReviewClose(state, later, Date.parse(soon)), Date.parse(late));
+    const closed = awaitingReview(state, 'security', Date.parse(late));
+    assert.deepEqual(closed, ['R3', 'P1']);
+    assert.equal(nextReviewClose(state, closed, Date.parse(late)), undefined);
   });
 });

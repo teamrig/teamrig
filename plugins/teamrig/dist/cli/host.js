@@ -118,7 +118,7 @@ export function repoGlobsOf(runtime) {
  * hosts' files and takes none away. It never refuses, as the guard answers on every host: one that tells none of
  * its secret files adds none.
  */
-export function secretFilesOf(runtime) {
+export function hostSecretFilesOf(runtime) {
     const seen = { env: runtime.env, platform: runtime.platform };
     const told = sourcesOf(runtime).flatMap((source) => {
         const { secrets } = source(seen);

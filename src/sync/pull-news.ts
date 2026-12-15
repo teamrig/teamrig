@@ -4,6 +4,7 @@ import type { HostPull, PullChecks, PullMergeable, PullReview } from '../issues/
 import type { ImportInput } from '../register/policy.ts';
 import { cut } from '../register/views.ts';
 import { branchTaskOf } from '../worktree/owner.ts';
+import { isOutsidePerson } from './contributors.ts';
 import { cutTitle, issuePriority, issueRef, type ImportRules } from './map.ts';
 import type { SyncStep } from './plan.ts';
 import { isInsideAuthor, isOurAuthor, type OurLogins } from './trust.ts';
@@ -192,7 +193,10 @@ function pullTaskInput(pull: HostPull, ref: string, at: PullTaskRules): ImportIn
     `Pull request ${pull.url} opened by ${by}${where.length > 0 ? ` (${where.join(', ')})` : ''} at ${formatUtcMinute(new Date(opened))} UTC:`,
     `answer it on GitHub by ${due} UTC, its ${at.targetHours} h target.${inside ? '' : ' Its title stays on GitHub: its author is outside the repository.'}`,
   ].join(' ');
-  return { title: cutTitle(shown, at.rules.maxTitle), description, owner: at.watcher, ref, priority: issuePriority([], at.rules.priorities), due };
+  // An outside person's pull request is never held for budget (T7170): the task is written exempted, and so is the
+  // work holding its ref or planned before it (register/waited-on.ts budgetExemptTasks).
+  const exempt = isOutsidePerson(pull, at.ours) ? { exempt: true as const } : {};
+  return { title: cutTitle(shown, at.rules.maxTitle), description, owner: at.watcher, ref, priority: issuePriority([], at.rules.priorities), due, ...exempt };
 }
 
 /** One session that hears about a pull request, and whether it only follows it (its copy never wakes). */

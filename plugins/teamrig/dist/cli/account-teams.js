@@ -8,6 +8,7 @@ import { PlainLogFile } from "../core/log-file.js";
 import { indexMarks } from "../inbox/marks.js";
 import { JsonlMarkLog } from "../inbox/store.js";
 import { hostHomeIfKnown } from "./host.js";
+import { askSourcesIn } from "./tree-asks.js";
 import { loadTree } from "./tree.js";
 /**
  * The folder that stands for the login this run is on: its host's own, which one account signs in. A host that tells
@@ -31,21 +32,23 @@ export async function kitHomeAccountsOf(runtime, teams, asker) {
 }
 /**
  * The other teams of the kit home on the asking team's Claude account (`accountTeamsOf`), each split by its roster,
- * shares, lifts in force at `now` and queued work, read-only. Every team's config is read on each call.
+ * shares, lifts in force at `now`, queued work and the asks across its tree (src/cli/tree-asks.ts, T3143), read-only.
+ * Every team's config is read on each call, unless the caller passes the tree it `loaded` already.
  */
-export async function otherTeamsOnAccount(runtime, asking, now, usedPct) {
-    const { teams } = await loadTree(runtime);
-    const accounts = await kitHomeAccountsOf(runtime, teams, { team: asking.team, budget: asking.config.budget });
-    return accountTeamsOf(runtime.files, teams, { team: asking.team, ...accounts, usageDir: asking.usageDir, now, usedPct });
+export async function otherTeamsOnAccount(runtime, asking, now, usedPct, loaded) {
+    const tree = loaded ?? (await loadTree(runtime));
+    const accounts = await kitHomeAccountsOf(runtime, tree.teams, { team: asking.team, budget: asking.config.budget });
+    return accountTeamsOf(runtime.files, tree.teams, { team: asking.team, ...accounts, usageDir: asking.usageDir, now, usedPct }, askSourcesIn(tree));
 }
 /**
  * The team that asks, split by its roster, `budget.sessions`, lifts in force at `now` and queued work, beside the
- * other teams on its account (`otherTeamsOnAccount`): what the account's day and spare are split among.
+ * other teams on its account (`otherTeamsOnAccount`, over the tree the caller `loaded` when it passes one): what the
+ * account's day and spare are split among.
  */
-export async function teamsOnAccountOf(runtime, asking, now, usedPct) {
+export async function teamsOnAccountOf(runtime, asking, now, usedPct, loaded) {
     const { lifts } = await new LiftLog(runtime.files, asking.liftsPath).read();
     const split = budgetSplitOf({ team: asking.team, ids: asking.ids, sessions: asking.config.budget.sessions, leads: asking.config.leads, work: asking.work, asks: asking.asks, pausable: pausableOf(asking.config, asking.team, asking.ids), lifts, now, usedPct });
-    return { split, others: await otherTeamsOnAccount(runtime, asking, now, usedPct) };
+    return { split, others: await otherTeamsOnAccount(runtime, asking, now, usedPct, loaded) };
 }
 /**
  * The week's use at `now` from the newest status line reading on the asking team's Claude account (`accountWeekOf`):

@@ -63,9 +63,9 @@ function spentHold(task, workClass, others, spentClasses, context, focus) {
  * owner sets its status, so a reopen here is always the session's own. `--one-commit` is the way past for a small fix.
  * Near-term prep (a design, study or prep plan for a ranked goal's open or next slice) runs now, ahead of its turn
  * (T2453), so it skips the class holds; it still counts against the cap, as it is started work like any other.
- * A task another session waits on skips only the class-share hold: that hold is budget, the others are order and focus.
+ * A budget-exempt task skips only the class-share hold: that hold is budget, the others are order and focus.
  */
-export function wipHold({ task, status, oneCommit, spentClasses, waitedOn, goals }, tasks, context, focus, ownerSource) {
+export function wipHold({ task, status, oneCommit, spentClasses, budgetExempt, goals }, tasks, context, focus, ownerSource) {
     const workClass = classOf(task, focus);
     if (focus.wip.mode === 'off' || status !== 'in-progress' || NOT_A_START.includes(task.status) || oneCommit === true || isExempt(task, workClass, focus, ownerSource)) {
         return undefined;
@@ -73,7 +73,7 @@ export function wipHold({ task, status, oneCommit, spentClasses, waitedOn, goals
     const others = [...tasks].filter((held) => held.owner === task.owner && held.id !== task.id);
     const nearPrep = goals !== undefined && prepStanding(task, goals) === 'near';
     if (!nearPrep && workClass !== focus.roadmapClass && workClass !== focus.maintenanceClass) {
-        const shareHolds = spentClasses !== undefined && spentClasses.has(workClass) && waitedOn?.has(task.id) !== true;
+        const shareHolds = spentClasses !== undefined && spentClasses.has(workClass) && budgetExempt?.has(task.id) !== true;
         const spent = shareHolds ? spentHold(task, workClass, others, spentClasses, context, focus) : undefined;
         if (spent !== undefined) {
             return spent;

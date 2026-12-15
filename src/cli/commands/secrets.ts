@@ -7,7 +7,7 @@ import { MIN_GIT, versionText } from '../../requirements/requirements.ts';
 import { secretRulesOf } from '../../secret-guard/rules.ts';
 import { MAX_TAG_DEPTH } from '../../secret-guard/secrets-git.ts';
 import { UsageError, noPositionals, onePositional, type ParsedArgs } from '../args.ts';
-import { secretFilesOf } from '../host.ts';
+import { secretFilesOf } from '../secret-files.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { guardLoadOf } from './hook-guard-load.ts';
 

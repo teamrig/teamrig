@@ -93,8 +93,10 @@ export interface TaskFields {
   /** The leader who pinned the task to the top of its owner's list, above priority; null: not pinned. Absent on older lines: not pinned. */
   readonly pin: string | null;
   /**
-   * The leader who exempted the task from its owner's rest (T4948): a session held by the daily cap or a plain budget
-   * cut still wakes for it (wake/exempt.ts), never past a stop. Null: not exempted. Absent on older lines: not exempted.
+   * Who exempted the task from budget holds: a leader (T4948), or the import source for an outside contributor's pull
+   * request (sync/pull-news.ts, T7170). A session held by the daily cap or a plain budget cut still wakes for it
+   * (wake/exempt.ts), never past a stop, and it starts past its class's spent share (register/wip.ts). Null: not
+   * exempted. Absent on older lines: not exempted.
    */
   readonly exempt: string | null;
   /**

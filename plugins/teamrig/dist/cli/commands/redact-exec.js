@@ -6,7 +6,7 @@ import { decodePrompt } from "../../open/prompt.js";
 import { secretRulesOf } from "../../secret-guard/rules.js";
 import { commandLine, unrunnableReason } from "../../test-run/shell.js";
 import { noPositionals, UsageError } from "../args.js";
-import { secretFilesOf } from "../host.js";
+import { secretFilesOf } from "../secret-files.js";
 import { namedCallerOf, shellWordsOf } from "../inputs.js";
 import {} from "../runtime.js";
 import { guardLoadOf } from "./hook-guard-load.js";

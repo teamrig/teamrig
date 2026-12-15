@@ -1844,6 +1844,12 @@ team's lead (`leadInbox`). While another meeting is on anywhere in the tree (a b
 meeting), the notice names it and offers the two ways on in place of the plain start: remind, `teamrig meeting move M3
 --in <minutes>`, or switch, `teamrig meeting start M3 --switch`, since the owner meets one at a time. A notice starts nothing: the owner runs `teamrig meeting start M3` from any tab, which opens
 it in the session met's tab. While no tab of the team is open, nothing is sent; a moved meeting sends its stages again.
+While such a meeting is due at its slot and another is on, a band above the prompt names both, in the warning colour,
+until the meeting is moved, started or dropped. In the lead's tab or the tab of the session it meets it carries Remind
+in 5m, 15m and 30m (`meeting move M3 --in <minutes>`) and, where that session may end every meeting on, the switch
+(`meeting start M3 --switch`), plain buttons with no digit, so a key typed in the prompt stays the person's. A press
+runs its line as the person's own `/teamrig` line and toasts what it printed; the band then follows the meeting. Any
+other tab's band says which tab moves or switches it. The band sits under the needs-you band and over an update's.
 On Windows the toast runs in a hidden Windows PowerShell given a console of its own that never shows: without one,
 as before 0.342.0, Windows PowerShell exits at once having run nothing, so no toast showed.
 
@@ -2084,9 +2090,11 @@ release in hand and starts nothing else; new helpers only for blocker work. More
 `blocker` or the line itself.
 
 A session held by the daily cap or a plain cut, never a stop, quiet hours or a short day's pause, still wakes for
-two kinds of task up to its configured wake priority, since a waited-on answer is never budget-held: a task another
-session's active task waits on (`--waits task:T<id>`, in this register or another of the team tree), and a task a
-leader above its owner marked with [teamrig update](commands.md#teamrig-update) `--exempt`.
+these tasks up to its configured wake priority, since a waited-on answer is never budget-held: a task another
+session's active task waits on (`--waits task:T<id>`, in this register or another of the team tree); a task a
+leader above its owner marked with [teamrig update](commands.md#teamrig-update) `--exempt`; and an outside person's
+change request's work: the task `issue sync` writes for it, every task holding its ref, and every task one of those is
+planned after. The same tasks start past their class's spent share of the week.
 
 The budget never holds two sessions, as other work waits on them: the security reviewer (`roles.securityReviewer`,
 when the team holds it itself) and the tracker answerer, who answers outside people on the team's issue tracker (its
@@ -2107,7 +2115,13 @@ goes on the same way: the session's own open or in-progress task that another ow
 (`task:<id>`), and another owner's waiting task that waits on its approval or decision (`approval:<id>`,
 `decision:<id>`). It reads `except the answers other sessions wait on you for (T9): they go on past the daily stop.`
 (both kinds together: `except your p0 work (T5) and the answers other sessions wait on you for (T9): they go on`).
-Waits are read from the session's own team register only.
+The asks are read across the team tree: the team's own register, the register of every team below it, where a
+waiting task names the session by `<team>/<id>` (`approval:app/security`) or waits on its open task, and the
+requests (`teamrig exec request`) and runtime pins waiting on its review, its own team's and those of a team below
+whose `roles.securityReviewer` names it (`app exec R3` in the line). A request counts once its dry run is logged
+(at once with none) until the reviewer settles or escalates it; one that waits on the owner does not count. A
+register or exec log that cannot be read adds no asks and never stops the budget. Each ask also adds a step to the
+session's part of the day, up to 5.
 
 In quiet hours, `budget.quietHours.action` applies to helper launches as well (`ask` or `block`; `warn` only
 says the team rests), and the stronger of the two wins. Nothing else is ever held, so a fix in hand always

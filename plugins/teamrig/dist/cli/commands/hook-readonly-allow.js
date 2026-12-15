@@ -4,7 +4,8 @@ import { newestSnapshotExports, UNREAD_SNAPSHOT } from "../../readonly-shell/sna
 import { secretRulesOf } from "../../secret-guard/rules.js";
 import { diskScriptTexts } from "../../secret-guard/script-files.js";
 import { noPositionals } from "../args.js";
-import { pathsIfKnown, secretFilesOf } from "../host.js";
+import { pathsIfKnown } from "../host.js";
+import { secretFilesOf } from "../secret-files.js";
 import { openKit } from "../kit.js";
 import { EXIT } from "../runtime.js";
 import { readHookInput, sessionTeam } from "./hook-input.js";

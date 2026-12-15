@@ -22,11 +22,12 @@ import { commitsNamed } from './head-sha.ts';
 import { ACTIVE_STATUSES, BLOCKER_PRIORITY_ID, FOLLOWUP_STATUSES, GITHUB_SOURCE, hasIssueOrReason, IMPORT_SOURCES, isImportSource, isIssueRef, isLocalRef, isTopPriority, ISSUE_LATER_REF_PREFIX, LOCAL_REF_PREFIX, priorityText, SESSION_NAME, WAIT_STATUSES, type ImportSource, type TaskStatus } from './model.ts';
 import { ITEM_TYPE_TRAITS, traitsOf } from './item-types.ts';
 import { waitsOnOwner } from './owner-waits.ts';
+import { waitedRaises, type WaitedRaise } from './waited-raise.ts';
 import { asksReview, missedTaskIds, reviewGap, reviewGapText, reviewProblem, reviewTexts, type ProblemReview } from './review.ts';
 import { loopFix, needPath, NO_TASKS_ELSEWHERE, pathText, type TasksElsewhere } from './tree.ts';
 import { dueStartHolds, dueVerifyHold, heldStart, startHolds, WATCH_USAGE } from './verify.ts';
 import { isPeerWait, isReady, sameWait, sameWaits, unfinishedAfter, waitContext, waitSpelling, type PersonWait, type PersonWaitKind, type WaitReason } from './waits.ts';
-import { waitedOnByOthers } from './waited-on.ts';
+import { budgetExemptTasks } from './waited-on.ts';
 import { wipHold } from './wip.ts';
 import { MIGRATE_COMMAND } from '../permissions/service-commands.ts';
 import type { OwnerProofRecord } from '../owner-proof/record.ts';
@@ -108,6 +109,11 @@ export interface ImportInput {
    * register archived it (sync/plan.ts); absent for none.
    */
   readonly note?: string;
+  /**
+   * True for an outside contributor's pull request (sync/pull-news.ts, T7170): the task is written exempted by its
+   * source, so no budget hold keeps its work waiting (waited-on.ts budgetExemptTasks). Absent: not exempted.
+   */
+  readonly exempt?: true;
 }
 
 /** A new imported task's fields, and the note it is written with, null for none. */
@@ -518,6 +524,20 @@ export class RegisterPolicy {
     return this.create(asked, state, (source) => this.teamSourceProblem(source), NO_TASKS_ELSEWHERE, new Set(task.goals));
   }
 
+  /**
+   * The tasks a waiting status raises (waited-raise.ts): another session's task it waits on rises to its priority, and
+   * a review or approval ask (a task of one who answers its owner's approvals, `waitAnswerersOf`) to p1 at least, so
+   * it wakes its owner. None with `register.raiseWaitedOn` off, or for any status but waiting: a verifying task's
+   * proof wait is a run, not an ask.
+   */
+  waitedRaises(task: Task, change: StatusChange, state: RegisterState): WaitedRaise[] {
+    if (!this.config.register.raiseWaitedOn || change.status !== 'waiting') {
+      return [];
+    }
+    const reviewers = waitAnswerersOf(this.tree, approvalRolesOf(this.config), task.owner).approval;
+    return waitedRaises({ id: task.id, owner: task.owner, priority: task.priority, reviewers }, change.waits ?? [], state.tasks);
+  }
+
   setStatus(task: Task, caller: string, input: StatusInput, context: StatusContext): Verdict<StatusChange> {
     if (caller !== task.owner) {
       return refuse(ownerOnly(task));
@@ -546,8 +566,8 @@ export class RegisterPolicy {
     // Ranked work goes first and work in progress stays few (T2076); `warn` lets the start through and the CLI warns.
     const { focus } = this.config;
     const moves = waitContext(context.state.tasks, context.now, context.zone, context.elsewhere);
-    const waitedOn = waitedOnByOthers(context.state.tasks, context.elsewhere);
-    const wip = wipHold({ ...input, task, goals: context.goals, waitedOn }, context.state.tasks.values(), moves, focus, register.ownerSource);
+    const budgetExempt = budgetExemptTasks(context.state.tasks, context.elsewhere);
+    const wip = wipHold({ ...input, task, goals: context.goals, budgetExempt }, context.state.tasks.values(), moves, focus, register.ownerSource);
     if (wip !== undefined && focus.wip.mode === 'refuse') {
       return refuse(wip);
     }
@@ -1615,8 +1635,8 @@ export class RegisterPolicy {
     if (!input.ref.startsWith(prefix)) {
       return refuse(`ref ${input.ref} is not a ${source} ref: it starts with ${prefix}`);
     }
-    const { note, due, ...given } = input;
-    const fields: TaskFields = { ...given, source, due: due ?? null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null };
+    const { note, due, exempt, ...given } = input;
+    const fields: TaskFields = { ...given, source, due: due ?? null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: exempt === true ? source : null, workClass: null, prepares: null, level: null };
     const holder = [...state.tasks.values()].find((task) => task.ref === input.ref);
     if (holder !== undefined) {
       return refuse(`${holder.id} already has ref ${input.ref}`);

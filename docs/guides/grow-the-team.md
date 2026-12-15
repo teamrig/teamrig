@@ -206,7 +206,7 @@ sequenceDiagram
   same free memory. A session
   `teamrig close` ended goes on in its last Claude Code session, in the folder it ran in (a worktree too), when that
   is small and recent enough, else opens fresh, on its handover while its refresh is ready (a resume would never take
-  it); `state/session-log.jsonl` logs each close and reopen, and a reboot's
+  it), and fresh too when its last resume ran no turn before its close; `state/session-log.jsonl` logs each close and reopen, and a reboot's
   restore leaves a closed session closed. `teamrig close` (the lead) ends only a session
   quiet `open.headroom.closeIdleMinutes` (60) or more, with no urgent line waiting to wake it and no work it can start (the idle pass wakes a session for
   such work first, and closes it if it stays that quiet after), all three skipped once its refresh is ready (its fresh

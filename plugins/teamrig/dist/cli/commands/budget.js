@@ -28,7 +28,7 @@ import { CURSOR_DAYS_KEPT, DAYS_KEPT, EMPTY_USAGE, MemoryUsageStore, sumUsage, U
 import { attributedW, taskUseOf } from "../../budget/task-use.js";
 import { teamWeekOf } from "../../budget/team-week.js";
 import { readWeek, wSince } from "../../budget/week.js";
-import { NO_WORK, queuedWork, readTasks, readWork } from "../../budget/work.js";
+import { NO_WORK, queuedWork, readTasks, readTreeAsks, readWork } from "../../budget/work.js";
 import { JsonlMarkLog } from "../../inbox/store.js";
 import { indexMarks } from "../../inbox/marks.js";
 import { pacePctOf, statusLineView } from "../../statusline/view.js";
@@ -47,6 +47,7 @@ import { statusLineMeetingFor } from "../statusline-meeting.js";
 import { saveSnapshot, snapshotDirOfTeam, teamAt } from "./snapshot-save.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { peerUsageOf } from "../stored-week.js";
+import { askSourcesOf } from "../tree-asks.js";
 import { loadTree } from "../tree.js";
 /**
  * The weekly budget from the command line: `budget` measures every session's use from the Claude Code
@@ -255,9 +256,11 @@ export async function budget(args, runtime) {
         return EXIT.ok;
     }
     const tasks = recountDay === undefined ? await readTasks(runtime.files, kit.paths.events) : undefined;
-    const { weights: work, awaited: asks } = tasks === undefined ? NO_WORK : queuedWork(tasks, config.register.priorities, reading.now);
     // A recount shows no budgets, so it reads no other team.
-    const onAccount = recountDay === undefined ? await otherTeamsOnAccount(runtime, { team: kit.paths.team, config, usageDir: kit.paths.usage }, reading.now, reading.week.usedPct) : [];
+    const loaded = recountDay === undefined ? await loadTree(runtime) : undefined;
+    const tree = loaded === undefined ? undefined : await readTreeAsks(runtime.files, askSourcesOf(loaded, kit.paths.team), reading.now);
+    const { weights: work, awaited: asks } = tasks === undefined ? NO_WORK : queuedWork(tasks, config.register.priorities, reading.now, tree);
+    const onAccount = loaded === undefined ? [] : await otherTeamsOnAccount(runtime, { team: kit.paths.team, config, usageDir: kit.paths.usage }, reading.now, reading.week.usedPct, loaded);
     const { split, others } = fundForDay({ split: splitOf(reading, kit.paths.team, roster, config, work, asks), others: onAccount }, reading.week);
     const sessions = sessionsToday(reading, roster, config.budget, split, others);
     const teamPct = teamPartOf(reading.week.allowancePct, split, others);
@@ -419,14 +422,15 @@ export async function lift(args, runtime) {
     const name = nameOf(id);
     const reading = await readBudget(runtime, kit, config, roster, { recountDay: undefined });
     const { week } = reading;
-    const { weights: work, awaited: asks } = await readWork(runtime.files, kit.paths.events, config.register.priorities, now);
+    const loaded = await loadTree(runtime);
+    const { weights: work, awaited: asks } = await readWork(runtime.files, kit.paths.events, config.register.priorities, now, askSourcesOf(loaded, kit.paths.team));
     const split = splitOf(reading, kit.paths.team, roster, config, work, asks);
     const place = liftPlaceOf(split, id, group);
     if (place === undefined) {
         throw new RefusedError(`${group ? `${name}'s group` : name} has no daily budget to lift: \`leads\` lists it in a loop of sub-leads no leader above reaches`);
     }
     const parent = parentBudgetText(place.parent === undefined ? undefined : nameOf(place.parent));
-    const others = await otherTeamsOnAccount(runtime, { team: kit.paths.team, config, usageDir: kit.paths.usage }, reading.now, week.usedPct);
+    const others = await otherTeamsOnAccount(runtime, { team: kit.paths.team, config, usageDir: kit.paths.usage }, reading.now, week.usedPct, loaded);
     const funded = fundForDay({ split, others }, week);
     let beyondParent;
     if (place.parent !== undefined) {
@@ -458,7 +462,8 @@ async function crossTeamLift(runtime, lifting, target, ask) {
     if (ask.group) {
         throw new UsageError(`--group lifts a sub-lead's group of team ${own}; a session of a team under it is lifted alone`);
     }
-    const { tree, teams } = await loadTree(runtime);
+    const loaded = await loadTree(runtime);
+    const { tree, teams } = loaded;
     const below = teams.get(target.team);
     if (below === undefined || !tree.ancestorsOf(target.team).includes(own)) {
         throw new RefusedError(`team ${target.team} is not a team under team ${own}`);
@@ -473,7 +478,7 @@ async function crossTeamLift(runtime, lifting, target, ask) {
     }
     const address = formatAddress({ team: target.team, id: found.id });
     const reading = await readBudget(runtime, kit, config, roster, { recountDay: undefined });
-    const { weights: work, awaited: asks } = await readWork(runtime.files, kit.paths.events, config.register.priorities, ask.now);
+    const { weights: work, awaited: asks } = await readWork(runtime.files, kit.paths.events, config.register.priorities, ask.now, askSourcesOf(loaded, own));
     const split = splitOf(reading, own, roster, config, work, asks);
     const place = crossLiftPlaceOf(split, address);
     const parent = `team ${own}'s daily budget`;
@@ -482,7 +487,7 @@ async function crossTeamLift(runtime, lifting, target, ask) {
         throw new RefusedError(decision.reason);
     }
     await new LiftLog(runtime.files, kit.paths.lifts).append(decision.lift);
-    const others = await otherTeamsOnAccount(runtime, { team: own, config, usageDir: kit.paths.usage }, reading.now, reading.week.usedPct);
+    const others = await otherTeamsOnAccount(runtime, { team: own, config, usageDir: kit.paths.usage }, reading.now, reading.week.usedPct, loaded);
     const funded = fundForDay({ split, others }, reading.week);
     const weekPct = liftWeekPctOf(reading.week.allowancePct, undefined, ask.partPct, funded.split, funded.others);
     runtime.out.stdout(`LIFTED ${liftText(decision.lift, `${target.team}/${below.roster.nameOf(found.id) ?? found.id}`, parent, weekPct, zone)}`);

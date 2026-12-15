@@ -19,11 +19,12 @@ import { commitsNamed } from "./head-sha.js";
 import { ACTIVE_STATUSES, BLOCKER_PRIORITY_ID, FOLLOWUP_STATUSES, GITHUB_SOURCE, hasIssueOrReason, IMPORT_SOURCES, isImportSource, isIssueRef, isLocalRef, isTopPriority, ISSUE_LATER_REF_PREFIX, LOCAL_REF_PREFIX, priorityText, SESSION_NAME, WAIT_STATUSES } from "./model.js";
 import { ITEM_TYPE_TRAITS, traitsOf } from "./item-types.js";
 import { waitsOnOwner } from "./owner-waits.js";
+import { waitedRaises } from "./waited-raise.js";
 import { asksReview, missedTaskIds, reviewGap, reviewGapText, reviewProblem, reviewTexts } from "./review.js";
 import { loopFix, needPath, NO_TASKS_ELSEWHERE, pathText } from "./tree.js";
 import { dueStartHolds, dueVerifyHold, heldStart, startHolds, WATCH_USAGE } from "./verify.js";
 import { isPeerWait, isReady, sameWait, sameWaits, unfinishedAfter, waitContext, waitSpelling } from "./waits.js";
-import { waitedOnByOthers } from "./waited-on.js";
+import { budgetExemptTasks } from "./waited-on.js";
 import { wipHold } from "./wip.js";
 import { MIGRATE_COMMAND } from "../permissions/service-commands.js";
 import { roleHolding } from "../permissions/service-roles.js";
@@ -268,6 +269,19 @@ export class RegisterPolicy {
         // The asked task carries the goals of the task that waits on it, held to the goal records when they were named.
         return this.create(asked, state, (source) => this.teamSourceProblem(source), NO_TASKS_ELSEWHERE, new Set(task.goals));
     }
+    /**
+     * The tasks a waiting status raises (waited-raise.ts): another session's task it waits on rises to its priority, and
+     * a review or approval ask (a task of one who answers its owner's approvals, `waitAnswerersOf`) to p1 at least, so
+     * it wakes its owner. None with `register.raiseWaitedOn` off, or for any status but waiting: a verifying task's
+     * proof wait is a run, not an ask.
+     */
+    waitedRaises(task, change, state) {
+        if (!this.config.register.raiseWaitedOn || change.status !== 'waiting') {
+            return [];
+        }
+        const reviewers = waitAnswerersOf(this.tree, approvalRolesOf(this.config), task.owner).approval;
+        return waitedRaises({ id: task.id, owner: task.owner, priority: task.priority, reviewers }, change.waits ?? [], state.tasks);
+    }
     setStatus(task, caller, input, context) {
         if (caller !== task.owner) {
             return refuse(ownerOnly(task));
@@ -296,8 +310,8 @@ export class RegisterPolicy {
         // Ranked work goes first and work in progress stays few (T2076); `warn` lets the start through and the CLI warns.
         const { focus } = this.config;
         const moves = waitContext(context.state.tasks, context.now, context.zone, context.elsewhere);
-        const waitedOn = waitedOnByOthers(context.state.tasks, context.elsewhere);
-        const wip = wipHold({ ...input, task, goals: context.goals, waitedOn }, context.state.tasks.values(), moves, focus, register.ownerSource);
+        const budgetExempt = budgetExemptTasks(context.state.tasks, context.elsewhere);
+        const wip = wipHold({ ...input, task, goals: context.goals, budgetExempt }, context.state.tasks.values(), moves, focus, register.ownerSource);
         if (wip !== undefined && focus.wip.mode === 'refuse') {
             return refuse(wip);
         }
@@ -1298,8 +1312,8 @@ export class RegisterPolicy {
         if (!input.ref.startsWith(prefix)) {
             return refuse(`ref ${input.ref} is not a ${source} ref: it starts with ${prefix}`);
         }
-        const { note, due, ...given } = input;
-        const fields = { ...given, source, due: due ?? null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null };
+        const { note, due, exempt, ...given } = input;
+        const fields = { ...given, source, due: due ?? null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: exempt === true ? source : null, workClass: null, prepares: null, level: null };
         const holder = [...state.tasks.values()].find((task) => task.ref === input.ref);
         if (holder !== undefined) {
             return refuse(`${holder.id} already has ref ${input.ref}`);

@@ -4,15 +4,21 @@ import { postLine } from "../../inbox/inbox.js";
 import { dueStage, nextStageAt } from "../../meeting/notice-stage.js";
 import { noticeOf, showNotice } from "../../meeting/notify.js";
 import { MeetingSchedule } from "../../meeting/schedule.js";
+import { clashOf, slotMeetingOf } from "../../meeting/clash.js";
 import { liveMeetingsOf, liveNameOf } from "../../meeting/live.js";
 import { MeetingStore } from "../../meeting/state.js";
-import { otherTeamsMeetingsOf } from "../tree-meetings.js";
+import { otherTeamsMeetingsOf, otherTeamsMeetingsRead } from "../tree-meetings.js";
 import { noPositionals } from "../args.js";
 import { EXIT } from "../runtime.js";
 import { readHookInput } from "./hook-input.js";
 import { inboxDepsOf } from "../inbox-deps.js";
 import { wakeScopeOf } from "./hook-wake-scope.js";
 import { fileLockOf } from "../file-locks.js";
+/**
+ * How soon the tab asks again while a clash is up: a booked meeting on lapses by time, with no file changing, and the
+ * band should go with it.
+ */
+export const CLASH_RECHECK_MS = 60_000;
 function answer(runtime, value) {
     runtime.out.stdout(JSON.stringify(value));
     return EXIT.ok;
@@ -58,11 +64,34 @@ async function onNowOf(runtime, kit, meeting, now) {
     return live.filter((each) => !(each.kind === 'booked' && each.team === team && each.meeting.id === meeting.id)).map((each) => liveNameOf(each, team));
 }
 /**
- * `hook meeting-due`, run by the mod's MeetingHand in every open tab of the team once the meetings file changed or
+ * The clash of the team's meeting at its slot with the meetings on in the tree, as the tab's session reads it (T6141).
+ * Only a meeting at its slot reads the tree, so a tab with none reads the team's meetings file alone; one at its slot
+ * watches the team's daily meeting and every other team's meetings as well, since a start or end there changes it.
+ */
+async function clashRead(runtime, scope, meetings, now) {
+    const meeting = slotMeetingOf(meetings, now);
+    if (meeting === undefined || !scope.config.meetingNotices.enabled) {
+        return { clash: null, watch: [] };
+    }
+    const { kit, roster, id } = scope;
+    const team = kit.paths.team;
+    const daily = await new MeetingStore(runtime.files, kit.paths.meeting).read();
+    const others = await otherTeamsMeetingsRead(runtime, team);
+    const live = liveMeetingsOf([{ team, booked: meetings, daily }, ...others.teams], now);
+    return { clash: clashOf(meeting, live, { team, session: id, lead: roster.holderOf('lead') }), watch: [kit.paths.meeting, ...others.files] };
+}
+/** An answer with the notices sent, the clash, and when to ask again: within CLASH_RECHECK_MS while a clash is up. */
+function dueAnswer(watch, notices, read, recheckAt, now) {
+    const soon = read.clash === null ? recheckAt : Math.min(recheckAt ?? Infinity, now + CLASH_RECHECK_MS);
+    return { kind: 'due', notices, clash: read.clash, watch: [...watch, ...read.watch], recheckAt: soon };
+}
+/**
+ * `hook meeting-due`, run by the mod's MeetingHand in every open tab of the team once a file it watches changed or
  * the time it was told came (T1358, T2405). Each scheduled meeting with a notice stage due (`meetingNotices`: before
  * its slot, at it, missed after it) is marked notified under the meetings lock, so only one tab sends it: the OS
  * notification starts hidden (`osToast`), the tab shows it (`tabToast`), and a missed one goes to the lead's inbox
- * (`leadInbox`). While other meetings are on in the tree, the notice names them and offers remind or switch. A busy lock is asked again at the mod's next look.
+ * (`leadInbox`). While other meetings are on in the tree, the notice names them and offers remind or switch, and every
+ * tab answers the clash for its band (T6141). A busy lock is asked again at the mod's next look.
  */
 export async function meetingDue(args, runtime) {
     noPositionals(args);
@@ -76,8 +105,9 @@ export async function meetingDue(args, runtime) {
     const watch = [kit.paths.meetings];
     const now = clock.now();
     const { meetings } = await schedule.read();
+    const clash = await clashRead(runtime, scope, meetings, now);
     if (dueOf(meetings, now, config).length === 0) {
-        return answer(runtime, { kind: 'due', notices: [], watch, recheckAt: nextStageAt(meetings, now, config.meetingNotices) });
+        return answer(runtime, dueAnswer(watch, [], clash, nextStageAt(meetings, now, config.meetingNotices), now));
     }
     let marked;
     try {
@@ -85,7 +115,7 @@ export async function meetingDue(args, runtime) {
     }
     catch (error) {
         if (error instanceof LockBusyError) {
-            return answer(runtime, { kind: 'due', notices: [], watch, recheckAt: now });
+            return answer(runtime, dueAnswer(watch, [], clash, now, now));
         }
         throw error;
     }
@@ -102,5 +132,5 @@ export async function meetingDue(args, runtime) {
             await tellLead(runtime, kit, config, scope.id, notice, now);
         }
     }
-    return answer(runtime, { kind: 'due', notices: settings.tabToast ? notices : [], watch, recheckAt: marked.recheckAt });
+    return answer(runtime, dueAnswer(watch, settings.tabToast ? notices : [], clash, marked.recheckAt, now));
 }

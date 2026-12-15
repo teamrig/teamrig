@@ -47,6 +47,14 @@ export const KIT_INSTALL_ENTRIES = ['versions', 'bin', 'current', 'current.json'
  * runs loads, so only `teamrig overlay install` writes it and the install guard keeps it from sessions.
  */
 export const KIT_OVERLAY_FOLDER = 'overlay';
+/** The kit home's record of the running `teamrig serve`: its port, pid and token (docs/design/serve.md, The shape). */
+export const SERVE_RECORD = 'serve.json';
+/**
+ * The kit home's files whose content is a secret. The serve record holds the token that reads every team under the
+ * kit home, so a session reading it would pass its own "own team and above" limit (T7185, C1); its own `teamrig`
+ * calls never need it, as the CLI reads the register directly.
+ */
+export const KIT_SECRET_ENTRIES = [SERVE_RECORD];
 /** The team's folder. The id is checked here too, since it becomes part of a path. */
 export function teamHome(kitHome, team) {
     if (!ID_PATTERN.test(team)) {

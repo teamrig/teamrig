@@ -255,9 +255,21 @@ describe('pullTasks', () => {
           ref: 'gh:acme/web#21',
           priority: 2,
           due: '2030-01-03 00:00',
+          exempt: true,
         },
       },
     ]);
+  });
+
+  it("exempts from budget only an outside person's pull request: not a bot's, a deleted account's or ours (T7170)", () => {
+    const exempted = (one: HostPull): boolean | undefined => {
+      const [step] = pullTasks([opened(one)], at());
+      return step?.kind === 'add' ? step.input.exempt === true : undefined;
+    };
+    assert.equal(exempted(pull(30, { authorAssociation: 'NONE', author: 'stranger', fork: true })), true);
+    assert.equal(exempted(pull(31, { authorAssociation: 'NONE', author: 'helper-app', authorKind: 'Bot', fork: true })), false);
+    assert.equal(exempted(pull(32, { authorAssociation: 'CONTRIBUTOR', author: '' })), false);
+    assert.equal(exempted(pull(33, { head: 'feature-x' })), false);
   });
 
   it("adds one for an outside author's pull request on a branch of the repository, even one naming a task", () => {

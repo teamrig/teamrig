@@ -3,6 +3,7 @@ import { DEFAULT_HOST } from '../composition/adapters.ts';
 import { NO_INSTALL_MARK } from '../kit/install-mark.ts';
 import { SHIPPED_HOST, SHIPPED_REPO_GLOBS, shippedHost } from './host.ts';
 import { FakeFolderSignals } from './fake-folder-signals.ts';
+import { FakeServe } from './fake-serve.ts';
 import { FakePluginStore } from './fake-plugin-store.ts';
 import { quietRestore } from './fake-restore.ts';
 import { FakeSessionProcesses } from './fake-session-processes.ts';
@@ -26,6 +27,7 @@ export type HostWorld = Pick<
   | 'processes'
   | 'stepHandoff'
   | 'overlay'
+  | 'serve'
   | 'sessionProcesses'
   | 'shell'
   | 'probe'
@@ -66,6 +68,8 @@ export function quietHost(stdin: string): HostWorld {
     stepHandoff: new FakeStepHandoff({ kind: 'none' }),
     // No packages installed, so a run goes plain and its terminal exits 0; no install program can start.
     overlay: { packages: async () => PACKAGES_NOT_INSTALLED, host: new FakeHostTerminal(), plain: new FakeTerminal(true), runner: new FakeFolderRunner().run },
+    // A socket held in memory, no recorded service, a browser that opens nothing real.
+    serve: new FakeServe().ports,
     sessionProcesses: new FakeSessionProcesses(),
     shell: new FakeShell(),
     probe: { kind: async () => 'none' },

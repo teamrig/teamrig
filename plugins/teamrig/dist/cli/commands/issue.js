@@ -19,7 +19,7 @@ import { publicIssueText } from "../../sync/migrate.js";
 import { secretRulesOf } from "../../secret-guard/rules.js";
 import { noPositionals, onePositional, requiredFlag, somePositionals } from "../args.js";
 import { withDescriptions } from "../card-texts.js";
-import { secretFilesOf } from "../host.js";
+import { secretFilesOf } from "../secret-files.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { set } from "./register.js";
 import { openTeam } from "./register-team.js";

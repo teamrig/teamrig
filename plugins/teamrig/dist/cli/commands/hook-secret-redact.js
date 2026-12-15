@@ -2,7 +2,7 @@ import { secretGuardOf, secretPatternsOf } from "../../hooks/secret-guard.js";
 import { fixturesOf, redactableResultOf, redactedLine, redactorOf, rotationText, rotatorOf, withheldLine, withheldResultOf } from "../../hooks/secret-redact.js";
 import { secretRulesOf } from "../../secret-guard/rules.js";
 import { noPositionals } from "../args.js";
-import { secretFilesOf } from "../host.js";
+import { secretFilesOf } from "../secret-files.js";
 import { EXIT } from "../runtime.js";
 import { guardLoadOf } from "./hook-guard-load.js";
 import { readHookInput } from "./hook-input.js";

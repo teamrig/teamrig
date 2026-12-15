@@ -81,11 +81,15 @@ function removeFile(path, sleep) {
         }
     }, sleep);
 }
-/** Replaces the file atomically (write a private sibling, then rename it over the file), creating folders as needed. */
-export async function writeAtomic(path, data, sleep) {
+/**
+ * Replaces the file atomically (write a private sibling, then rename it over the file), creating folders as needed.
+ * `mode` sets the sibling's permission bits as it is created, so a secret is never readable by others, even for the
+ * moment between a create and a chmod; Windows ignores it, and the file takes its folder's ACL.
+ */
+export async function writeAtomic(path, data, sleep, mode) {
     await mkdir(dirname(path), { recursive: true });
     const temporary = temporaryOf(path);
-    await writeFile(temporary, data);
+    await writeFile(temporary, data, mode === undefined ? undefined : { mode, flag: 'wx' });
     try {
         await retryTransient(() => rename(temporary, path), sleep, REPLACE_RETRY_DELAYS_MS);
     }

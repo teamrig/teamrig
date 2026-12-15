@@ -61,6 +61,8 @@ import { SHUTDOWN_QUERY_TIMEOUT_MS, systemShutdownLog } from "../restore/shutdow
 import { processStopWatch } from "../restore/stops.js";
 import { nodeMarkExecutable } from "../restore/cli-on-path.js";
 import { USER_PATH_TIMEOUT_MS, systemUserPath } from "../restore/user-path.js";
+import { BROWSER_OPEN_TIMEOUT_MS } from "../core/browser-opener.js";
+import { nodeServePorts } from "../serve/node-ports.js";
 import { CMD_SHIM_LINE_ENV } from "./cmd-shim.js";
 import { runningHostOf, sessionProcessCheckOf } from "./host.js";
 import { runCli } from "./run.js";
@@ -111,6 +113,7 @@ export async function runWithNode(argv, entry) {
             plain: nodeTerminal(process.stdin, process.stdout),
             runner: nodeFolderRunner(),
         },
+        serve: nodeServePorts({ files: nodeFiles(realSleep), sleep: realSleep, programs: nodeProgramRunner(BROWSER_OPEN_TIMEOUT_MS), platform: process.platform }),
         sessionProcesses,
         starters: starterWatch(sessionProcesses, { pid: process.pid, shells: launchingShellsOf(process.env, process.ppid) }, isSessionProcess, nodeEvery),
         folderSignals: nodeFolderSignals,

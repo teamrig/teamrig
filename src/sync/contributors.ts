@@ -27,15 +27,23 @@ function windowStart(now: number, activeDays: number): number {
 }
 
 /**
- * The record after a read of `pulls`: each one by an outside person (not ours by sync/trust.ts isOurAuthor, not a bot,
- * an author the tracker still has) moves its author's time up to its `updatedAt`; every author past the window at
- * `now` is dropped, so the file never grows past the recent ones.
+ * Whether `pull` comes from an outside person: an author the tracker still has, not a bot, and not ours by
+ * sync/trust.ts isOurAuthor. Such a pull request makes its author a contributor here, and its work is never held for
+ * budget (sync/pull-news.ts, T7170).
+ */
+export function isOutsidePerson(pull: HostPull, ours: OurLogins): boolean {
+  return pull.author !== '' && pull.authorKind !== BOT && !isOurAuthor(pull.authorAssociation, pull.author, ours);
+}
+
+/**
+ * The record after a read of `pulls`: each one by an outside person (`isOutsidePerson`) moves its author's time up to
+ * its `updatedAt`; every author past the window at `now` is dropped, so the file never grows past the recent ones.
  */
 export function recordAuthors(before: AuthorRecord, pulls: readonly HostPull[], ours: OurLogins, now: number, activeDays: number): Map<string, number> {
   const after = new Map(before);
   for (const pull of pulls) {
     const at = Date.parse(pull.updatedAt);
-    if (pull.author === '' || pull.authorKind === BOT || isOurAuthor(pull.authorAssociation, pull.author, ours) || !Number.isFinite(at)) {
+    if (!isOutsidePerson(pull, ours) || !Number.isFinite(at)) {
       continue;
     }
     const login = pull.author.toLowerCase();

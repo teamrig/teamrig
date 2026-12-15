@@ -1,3 +1,5 @@
+import { IMPORT_SOURCES } from "./model.js";
+import { needsOf } from "./tree.js";
 function isActive(task) {
     return task.status !== 'done' && task.status !== 'dropped';
 }
@@ -18,4 +20,35 @@ export function waitedOnByOthers(tasks, elsewhere) {
         }
     }
     return waited;
+}
+/**
+ * The ids of the active tasks no budget hold keeps waiting (core rule 8): neither the class share's start hold
+ * (wip.ts) nor a rest's priority cut (wake/exempt.ts). That is a task another session waits on
+ * ({@link waitedOnByOthers}, T6455); one exempted from budget, by a leader's `update --exempt` (T4948) or by the
+ * import on an outside contributor's pull request (sync/pull-news.ts, T7170); one holding an exempted task's tracker
+ * ref, as a review of that same pull request does; and every task an exempted one needs first ({@link needsOf},
+ * followed down), as the pull request's merge task is planned after its review. The tasks may sit in the register or
+ * in another register of the team tree (`elsewhere`).
+ */
+export function budgetExemptTasks(tasks, elsewhere) {
+    const active = [...tasks.values(), ...[...elsewhere.values()].map((other) => other.task)].filter(isActive);
+    const byId = new Map(active.map((task) => [task.id, task]));
+    const trackerRefs = new Set(active.flatMap((task) => (task.exempt !== null && task.ref !== null && isTrackerRef(task.ref) ? [task.ref] : [])));
+    const exempt = new Set(waitedOnByOthers(tasks, elsewhere));
+    const pending = active.filter((task) => task.exempt !== null || (task.ref !== null && trackerRefs.has(task.ref))).map((task) => task.id);
+    const reached = new Set();
+    for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
+        const task = byId.get(id);
+        if (task === undefined || reached.has(id)) {
+            continue;
+        }
+        reached.add(id);
+        exempt.add(id);
+        pending.push(...needsOf(task));
+    }
+    return exempt;
+}
+/** True for a tracker issue's ref (`gh:owner/repo#12`, `jira:KEY-3`), which names one ask; a plain ref such as a parent task id is shared by unrelated work. */
+function isTrackerRef(ref) {
+    return Object.values(IMPORT_SOURCES).some((prefix) => ref.startsWith(prefix));
 }

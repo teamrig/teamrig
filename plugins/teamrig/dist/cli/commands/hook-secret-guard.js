@@ -1,7 +1,7 @@
 import { secretGuardOf, secretGuardReply, secretPatternsOf } from "../../hooks/secret-guard.js";
 import { secretRulesOf } from "../../secret-guard/rules.js";
 import { diskScriptTexts } from "../../secret-guard/script-files.js";
-import { secretFilesOf } from "../host.js";
+import { secretFilesOf } from "../secret-files.js";
 import { guardHook } from "./hook-guard-command.js";
 /** The secret guard's reply: it refuses, or asks about, a call that would print a secret or whose text holds one; none when it lets the call go. */
 export function secretGuardReplyOf(runtime, guard, event) {

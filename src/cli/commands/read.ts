@@ -131,7 +131,11 @@ export async function read(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
   }
 }
 
-function requestOf(args: ParsedArgs, env: Env): ReadRequest {
+/**
+ * A run's request from its arguments: `read`'s own command line, or a query `teamrig serve` maps onto the same flags,
+ * so both are held to the same checks.
+ */
+export function requestOf(args: ParsedArgs, env: Env): ReadRequest {
   const documents = documentsOf(args.positionals);
   if (!args.switches.has('json')) {
     throw new UsageError('read answers only as JSON in interface 1: add --json');
@@ -328,12 +332,36 @@ function documentsOf(names: readonly string[]): DocumentName[] {
   return documents;
 }
 
-async function answersOf(request: ReadRequest, runtime: CliRuntime): Promise<object[]> {
+/**
+ * Whose teams a read may reach. `session`: a session's own team and the teams above it, as `teamrig read` serves
+ * any caller. `kit`: whichever team of the kit home `--team` names, the reach of `teamrig serve`, whose callers are
+ * the person's own browser behind the service's gate; a run that names no team still reads the caller's own.
+ */
+export type ReadReach = 'session' | 'kit';
+
+/**
+ * The answers a long-lived reader keeps by revision, so a second read of a document nothing changed is not built
+ * again. An answer is only reused at the revision it was built at, which is what `--unless` already trusts: a reader
+ * told `unchanged` keeps the answer it holds, so serving that same answer again is no staler than the interface is.
+ */
+export interface AnswerCache {
+  get(key: string, revision: string): object | undefined;
+  set(key: string, revision: string, answer: object): void;
+}
+
+export interface AnswerOptions {
+  readonly reach: ReadReach;
+  /** Where built answers are kept between runs; none builds every answer asked. */
+  readonly cache?: AnswerCache | undefined;
+}
+
+/** The answers to a request, one per document asked, in the order asked, or a refusal of the whole run. */
+export async function answersOf(request: ReadRequest, runtime: CliRuntime, options: AnswerOptions = { reach: 'session' }): Promise<object[]> {
   const range = checkInterfaceRange(request.speaks);
   if (!range.served) {
     throw new RefusedError(range.reason);
   }
-  const { sources, warnings } = await sourcesOf(request, runtime);
+  const { team, sources, warnings } = await sourcesOf(request, runtime, options.reach);
   const answers: object[] = [];
   for (const [name, source] of sources) {
     const revision = revisionOf(await source.parts());
@@ -342,14 +370,40 @@ async function answersOf(request: ReadRequest, runtime: CliRuntime): Promise<obj
       answers.push(unchangedAnswer(name, revision));
       continue;
     }
+    const key = answerKeyOf(team, name, request);
+    const kept = options.cache?.get(key, revision);
+    if (kept !== undefined) {
+      answers.push(kept);
+      continue;
+    }
     const built = await source.build();
-    answers.push(answerOf(name, revision, [...warnings, ...built.problems], built.body));
+    const answer = answerOf(name, revision, [...warnings, ...built.problems], built.body);
+    options.cache?.set(key, revision, answer);
+    answers.push(answer);
   }
   return answers;
 }
 
+/** Everything but the files an answer is built from: two requests of one key and one revision get the same answer. */
+function answerKeyOf(team: string | null, document: DocumentName, request: ReadRequest): string {
+  return JSON.stringify([
+    team,
+    document,
+    request.owner ?? null,
+    request.session ?? null,
+    request.conversation ?? null,
+    request.sinceHours,
+    request.task ?? null,
+    request.range,
+    request.page,
+    request.finishedWithinDays,
+  ]);
+}
+
 /** What one run answers from: each document asked with its source, in the order asked. */
 export interface ReadSources {
+  /** The team read, or null for a run answered with no team ({@link TEAMLESS}). */
+  readonly team: string | null;
   readonly sources: ReadonlyMap<DocumentName, DocumentSource>;
   /** What every document of the run carries in its problems. */
   readonly warnings: readonly string[];
@@ -358,9 +412,20 @@ export interface ReadSources {
 /**
  * The sources of the documents asked. A run with no team is answered only when every document asked has an answer
  * for one ({@link TEAMLESS}) and no `--team` is named; any other is refused as every command with no team is, since
- * a run answers every document it was asked or none.
+ * a run answers every document it was asked or none. In the `kit` reach a team named is read as its own, so the
+ * caller's team, which a service started outside any project has none of, is never looked for.
  */
-export async function sourcesOf(request: ReadRequest, runtime: CliRuntime): Promise<ReadSources> {
+export async function sourcesOf(request: ReadRequest, runtime: CliRuntime, reach: ReadReach = 'session'): Promise<ReadSources> {
+  const own = reach === 'kit' && request.team !== undefined ? request.team : await callerTeamOf(request, runtime);
+  if (typeof own !== 'string') {
+    return { team: null, sources: own, warnings: [] };
+  }
+  const scope = await scopeOf(request, runtime, own);
+  return { team: scope.kit.paths.team, sources: new Map(request.documents.map((name) => [name, SOURCES[name](scope)])), warnings: scope.warnings };
+}
+
+/** The caller's own team, or the teamless sources when the caller has none and every document asked has one. */
+async function callerTeamOf(request: ReadRequest, runtime: CliRuntime): Promise<string | ReadonlyMap<DocumentName, DocumentSource>> {
   const found = await lookForTeam(runtime);
   if (found.kind === 'none' && request.team === undefined) {
     const teamless = new Map<DocumentName, DocumentSource>();
@@ -371,11 +436,10 @@ export async function sourcesOf(request: ReadRequest, runtime: CliRuntime): Prom
       }
     }
     if (teamless.size === request.documents.length) {
-      return { sources: teamless, warnings: [] };
+      return teamless;
     }
   }
-  const scope = await scopeOf(request, runtime, foundTeamOf(found).team);
-  return { sources: new Map(request.documents.map((name) => [name, SOURCES[name](scope)])), warnings: scope.warnings };
+  return foundTeamOf(found).team;
 }
 
 /**

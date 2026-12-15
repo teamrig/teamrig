@@ -18,7 +18,8 @@ import { checkReleaseAttestation } from './gh-attestation.ts';
  *    script's sha256 is the list's;
  * 4. the package is written in the scratch folder from main's fixed fields, packed, and the pack holds exactly the
  *    expected files, with no install script and no dependency;
- * 5. that tarball is published with provenance, and the registry's integrity for the version is the tarball's.
+ * 5. that tarball is published with provenance, and the registry's integrity for the version is the tarball's: past
+ *    the publish nothing is refused, since npm took it, so a read-back that fails says the publish is unconfirmed.
  */
 
 /** The package name; the owner's 0.0.0 placeholder reserved it (T6403). */
@@ -85,11 +86,17 @@ export type NpmPublishResult =
   | { readonly kind: 'published'; readonly version: string; readonly integrity: string }
   | { readonly kind: 'packed'; readonly version: string; readonly integrity: string }
   | { readonly kind: 'current'; readonly version: string }
+  /** npm accepted the publish, but the registry's read-back did not confirm the packed integrity. */
+  | { readonly kind: 'unconfirmed'; readonly version: string; readonly integrity: string; readonly why: string }
   | { readonly kind: 'refused'; readonly why: string };
 
-/** How many times the registry is read for the version just published, and the wait between reads. */
-const VIEW_TRIES = 6;
-const VIEW_WAIT_MS = 10_000;
+/**
+ * The waits between reads of the registry for the version just published: 6 minutes in all. npm accepts a publish
+ * well before the version shows: 0.561.0 and 0.567.0 showed about 2.6 minutes after `npm publish` returned (T7152),
+ * so a short window called a good publish a failure. The whole job must still end inside its 10-minute limit in
+ * release-promote.yml, about a minute and a half of which goes before the publish.
+ */
+export const VIEW_WAITS_MS: readonly number[] = [10_000, 20_000, 30_000, 60_000, 60_000, 60_000, 60_000, 60_000];
 
 const VERSION = /^(\d+)\.(\d+)\.(\d+)$/u;
 
@@ -261,17 +268,23 @@ async function pack(ports: NpmPublishPorts, input: NpmPublishInput, version: str
   return { ...tarball, path: join(input.scratch, tarball.filename) };
 }
 
-/** Reads the registry's integrity for `version` until it shows, then refuses any other than the tarball's. */
-async function checkPublished(ports: NpmPublishPorts, version: string, integrity: string): Promise<void> {
+/**
+ * Reads the registry's integrity for `version` until it shows: undefined when it is the tarball's, else why the
+ * publish npm accepted is not confirmed (another integrity, or the version not showing within VIEW_WAITS_MS).
+ */
+async function checkPublished(ports: NpmPublishPorts, version: string, integrity: string): Promise<string | undefined> {
   for (let tries = 1; ; tries += 1) {
     const result = await ports.run(npmRequest(ports, ['view', `${PACKAGE_NAME}@${version}`, 'dist.integrity']));
     const shown = result.end.kind === 'exited' && result.end.code === 0 ? result.stdout.trim() : '';
     if (shown !== '') {
-      if (shown !== integrity) throw new Refusal(`the registry's ${PACKAGE_NAME}@${version} has integrity ${shown}, not the packed ${integrity}`);
-      return;
+      return shown === integrity ? undefined : `the registry's ${PACKAGE_NAME}@${version} has integrity ${shown}, not the packed ${integrity}`;
     }
-    if (tries >= VIEW_TRIES) throw new Refusal(`the registry shows no ${PACKAGE_NAME}@${version} after ${String(VIEW_TRIES)} reads`);
-    await ports.wait(VIEW_WAIT_MS);
+    const wait = VIEW_WAITS_MS[tries - 1];
+    if (wait === undefined) {
+      const minutes = VIEW_WAITS_MS.reduce((sum, ms) => sum + ms, 0) / 60_000;
+      return `the registry shows no ${PACKAGE_NAME}@${version} after ${String(tries)} reads over ${String(minutes)} minutes`;
+    }
+    await ports.wait(wait);
   }
 }
 
@@ -291,7 +304,8 @@ async function publishSteps(ports: NpmPublishPorts, input: NpmPublishInput): Pro
   const tarball = await pack(ports, input, version, script);
   if (input.dryRun) return { kind: 'packed', version, integrity: tarball.integrity };
   await runOrRefuse(ports, 'npm publish', npmRequest(ports, ['publish', tarball.path, '--access', 'public', '--provenance', '--ignore-scripts']));
-  await checkPublished(ports, version, tarball.integrity);
+  const unconfirmed = await checkPublished(ports, version, tarball.integrity);
+  if (unconfirmed !== undefined) return { kind: 'unconfirmed', version, integrity: tarball.integrity, why: unconfirmed };
   return { kind: 'published', version, integrity: tarball.integrity };
 }
 
@@ -305,7 +319,11 @@ export async function publishToNpm(ports: NpmPublishPorts, input: NpmPublishInpu
   }
 }
 
-/** What a result prints, and the exit code it ends with: 0 published, packed or already current, 1 refused. */
+/**
+ * What a result prints, and the exit code it ends with: 0 published, packed or already current, 1 refused or
+ * unconfirmed. An unconfirmed publish never says nothing was published, since npm accepted it; npm-watch, in the same
+ * workflow and hourly, checks every registry version's tarball against its attested release.
+ */
 export function reportOf(result: NpmPublishResult): { readonly line: string; readonly code: number } {
   switch (result.kind) {
     case 'published':
@@ -314,6 +332,11 @@ export function reportOf(result: NpmPublishResult): { readonly line: string; rea
       return { line: `npm-publish: dry run: teamrig@${result.version} packed (${result.integrity}), nothing published`, code: EXIT_CLEAN };
     case 'current':
       return { line: `npm-publish: teamrig@${result.version} is the registry's latest already; nothing to publish`, code: EXIT_CLEAN };
+    case 'unconfirmed':
+      return {
+        line: `npm-publish: UNCONFIRMED: npm accepted teamrig@${result.version} (packed ${result.integrity}), but ${result.why}; npm-watch checks its tarball against the attested release`,
+        code: EXIT_FINDINGS,
+      };
     case 'refused':
       return { line: `npm-publish: REFUSED, nothing published: ${result.why}`, code: EXIT_FINDINGS };
   }

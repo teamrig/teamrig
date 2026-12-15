@@ -51,7 +51,8 @@ export function parseSessionLogRecord(record) {
         return undefined;
     }
     const folder = stringField(record, 'folder');
-    return { kind: 'close', session, by, at, ...(hostSession === undefined ? {} : { hostSession }), idleMinutes, freedMb, ...(folder === undefined ? {} : { folder }) };
+    const stalled = record['resumeStalled'] === true ? { resumeStalled: true } : {};
+    return { kind: 'close', session, by, at, ...(hostSession === undefined ? {} : { hostSession }), idleMinutes, freedMb, ...(folder === undefined ? {} : { folder }), ...stalled };
 }
 /** The close that keeps a session hired with no room home until it has work and the host has room (T1364). */
 export function homeCloseOf(session, by, at) {
@@ -66,13 +67,13 @@ export function closedOf(records, session) {
     return newest?.kind === 'close' ? newest : undefined;
 }
 /**
- * When teamrig last reopened `session` (its newest reopen record), as epoch ms; undefined when it never did. The idle
- * check counts a reopened tab quiet from here at the earliest (T6922): a resumed tab may write nothing for minutes, and
- * its old transcript's last turn would read it quiet since before its close.
+ * `session`'s newest reopen record, whatever came after it; undefined when teamrig never reopened it. The idle check
+ * counts a reopened tab quiet from its instant at the earliest (T6922): a resumed tab may write nothing for minutes, and
+ * its old transcript's last turn would read it quiet since before its close; and a resume followed by no turn at all is
+ * one its host never ran (T6974).
  */
-export function lastReopenAtOf(records, session) {
-    const reopen = records.findLast((record) => record.kind === 'reopen' && record.session === session);
-    return reopen === undefined ? undefined : Date.parse(reopen.at);
+export function lastReopenOf(records, session) {
+    return records.findLast((record) => record.kind === 'reopen' && record.session === session);
 }
 /** Each session's records, oldest first, by session id: what a reader shows of one session's closes and reopens. */
 export function sessionLogBySession(records) {

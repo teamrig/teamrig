@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { NewerDataError } from '../core/jsonl.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
-import { closedOf, homeCloseOf, lastReopenAtOf, readSessionLog, SESSION_LOG_FORMAT, SessionLog, type CloseRecord, type ReopenRecord } from './log.ts';
+import { closedOf, homeCloseOf, lastReopenOf, readSessionLog, SESSION_LOG_FORMAT, SessionLog, type CloseRecord, type ReopenRecord } from './log.ts';
 
 const PATH = '/team/state/session-log.jsonl';
 const CLOSE: CloseRecord = { kind: 'close', session: 'alpha', by: 'lead', at: '2030-01-08T10:00:00.000Z', hostSession: 'claude-1', idleMinutes: 75, freedMb: 1300 };
@@ -54,9 +54,17 @@ describe('the session log', () => {
   it("tells when teamrig last reopened a session, a later close kept, another session's reopen not (T6922)", () => {
     const later: ReopenRecord = { kind: 'reopen', session: 'alpha', at: '2030-01-09T12:00:00.000Z' };
     const bravo: ReopenRecord = { kind: 'reopen', session: 'bravo', at: '2030-01-10T12:00:00.000Z' };
-    assert.equal(lastReopenAtOf([CLOSE, RESUMED, { ...CLOSE, at: '2030-01-09T10:00:00.000Z' }, later, bravo], 'alpha'), Date.parse(later.at));
-    assert.equal(lastReopenAtOf([CLOSE, RESUMED, { ...CLOSE, at: '2030-01-09T10:00:00.000Z' }], 'alpha'), Date.parse(RESUMED.at));
-    assert.equal(lastReopenAtOf([CLOSE, bravo], 'alpha'), undefined);
+    assert.equal(lastReopenOf([CLOSE, RESUMED, { ...CLOSE, at: '2030-01-09T10:00:00.000Z' }, later, bravo], 'alpha'), later);
+    assert.equal(lastReopenOf([CLOSE, RESUMED, { ...CLOSE, at: '2030-01-09T10:00:00.000Z' }], 'alpha'), RESUMED);
+    assert.equal(lastReopenOf([CLOSE, bravo], 'alpha'), undefined);
+  });
+
+  it('keeps a close whose resume ran no turn, and reads any other value of the mark as none (T6974)', async () => {
+    const files = new MemoryFiles();
+    const stalled: CloseRecord = { ...CLOSE, resumeStalled: true };
+    await new SessionLog(files, PATH).append(stalled);
+    await files.append(PATH, `${storedClose(CLOSE, { resumeStalled: 'yes' })}\n`);
+    assert.deepEqual(await new SessionLog(files, PATH).read(), { records: [stalled, CLOSE], skipped: 0 });
   });
 
   it('writes a close as the very line every installed teamrig reads (T4762)', async () => {

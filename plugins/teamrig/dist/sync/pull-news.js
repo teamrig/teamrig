@@ -2,6 +2,7 @@ import { plainLine } from "../core/printable.js";
 import { formatUtcMinute, MS_PER_HOUR } from "../core/time.js";
 import { cut } from "../register/views.js";
 import { branchTaskOf } from "../worktree/owner.js";
+import { isOutsidePerson } from "./contributors.js";
 import { cutTitle, issuePriority, issueRef } from "./map.js";
 import { isInsideAuthor, isOurAuthor } from "./trust.js";
 /** What a pull request that just opened is compared with, so one opened already conflicting or failing says so. */
@@ -121,7 +122,10 @@ function pullTaskInput(pull, ref, at) {
         `Pull request ${pull.url} opened by ${by}${where.length > 0 ? ` (${where.join(', ')})` : ''} at ${formatUtcMinute(new Date(opened))} UTC:`,
         `answer it on GitHub by ${due} UTC, its ${at.targetHours} h target.${inside ? '' : ' Its title stays on GitHub: its author is outside the repository.'}`,
     ].join(' ');
-    return { title: cutTitle(shown, at.rules.maxTitle), description, owner: at.watcher, ref, priority: issuePriority([], at.rules.priorities), due };
+    // An outside person's pull request is never held for budget (T7170): the task is written exempted, and so is the
+    // work holding its ref or planned before it (register/waited-on.ts budgetExemptTasks).
+    const exempt = isOutsidePerson(pull, at.ours) ? { exempt: true } : {};
+    return { title: cutTitle(shown, at.rules.maxTitle), description, owner: at.watcher, ref, priority: issuePriority([], at.rules.priorities), due, ...exempt };
 }
 /**
  * Everyone who hears about a pull request: its `recipient` (`pullRecipient`), then the `holder`, the owner of a task

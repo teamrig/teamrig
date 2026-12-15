@@ -201,7 +201,11 @@ Flags:
   stays waiting until every reason has cleared. A new decision or approval wait posts the lead one inbox line
   (`T1 waits on your approval: <the card's question, else the note>`; an owner wait too, since the lead keeps the
   owner's queue), unless the lead set it. A task wait (or an `--ask`) that would close a loop is refused with the fix
-  ([errors](errors.md)). `--waits none` clears a verifying task's waits; with `register.requireProofOnVerifying` on, its
+  ([errors](errors.md)). A task wait (or an `--ask`) on another session's less urgent task raises it in the same
+  write to the waiter's priority, and a review or approval ask (a task of the waiter's leader or the security
+  reviewer) to p1 at least, and tells its owner why (`your T5 "..": Raised to p1: T1 (web, p2) waits on its review or
+  approval.`): a review that holds a merge is that merge's blocker and wakes its owner (`register.raiseWaitedOn`, on
+  by default; a wait on your own task raises nothing). `--waits none` clears a verifying task's waits; with `register.requireProofOnVerifying` on, its
   proof must still name when it runs.
 - `--question "<what is decided>"`: the decision card's question. The card (this flag, `--options`, `--recommend`
   and `--default`) is required on a wait on the owner's decision or approval (`register.requireDecisionCard`),
@@ -408,9 +412,11 @@ Flags:
   (`pinned by lead: above every other task of api`), and its `list` row says `pinned`.
 - `--unpin`: clears the task's pin.
 - `--exempt`: exempts the task from its owner's rest: while the daily cap or a plain budget cut holds the owner,
-  it still wakes for this task (up to its configured wake priority), never past a stop. Only a leader above the owner
-  sets it (the lead on its own tasks too), never the owner itself; the mark names who set it, which `show` prints
-  (`exempted by lead: ...`). A task another session's task waits on is exempt without the mark.
+  it still wakes for this task (up to its configured wake priority), never past a stop, and the task starts past its
+  class's spent share of the week. Only a leader above the owner sets it (the lead on its own tasks too), never the
+  owner itself; the mark names who set it, which `show` prints (`exempted by lead: ...`). A task another session's
+  task waits on is exempt without the mark; `issue sync` writes the task for an outside person's change request
+  exempted by its tracker, and with it every task holding that change request's ref or planned before it.
 - `--not-exempt`: clears the exemption.
 - `--prepares <goal>:<slice>|none`: marks the task as a design, study or prep plan for that slice of a goal
   (`--prepares G1:2`), or `none` to clear it. Only a leader above the owner sets or clears it (the lead on its own
@@ -3919,6 +3925,52 @@ Output:
 {"interface":"1.9","event":"changed","documents":[{"document":"inbox","revision":"c2d81374e0aa51b9"}]}
 ```
 
+### teamrig serve
+
+The local service the teamrig app reads: a page cannot start `teamrig read` or follow `teamrig events`, so `teamrig
+serve` gives their answers over HTTP, `GET /api/read` with `read`'s query and answers and `GET /api/events` as a
+server-sent stream of `events`' frames, for every team under the kit home. It builds each answer once per revision and
+shares it with every page, and looks at the register only while a page follows it. It listens on `127.0.0.1` alone.
+It is a command for a person or the app: `/teamrig serve` is refused, since it runs until it is ended.
+
+- One runs per machine. It records its port, pid, version and a random token in `serve.json` in the kit home,
+  created user-only in one step. That file is a secret to the guards, so no session reads it; a session never needs
+  it, as its own `teamrig` calls read the register directly.
+- A second start finds the recorded one, checks that its process is alive and that it proves it holds the recorded
+  token, and then prints `teamrig serve runs at http://127.0.0.1:<port>/ (pid <pid>, teamrig <version>)` and ends
+  with exit 0. A record that fails the check is not trusted: the start begins a new service with a new token.
+- A fresh start prints `teamrig serve runs at http://127.0.0.1:<port>/; Ctrl-C ends it`. The token and the open
+  codes are never printed or logged.
+- It ends on Ctrl-C or a kill signal, and with one stderr line such as `ENDED teamrig 0.512.0 is installed, and this
+  service ran 0.511.0; start it again` once an update makes a newer teamrig current. At its end it removes
+  `serve.json` while the file is still its own.
+- A program sends the token as `Authorization: Bearer <token>`. A browser never sees it: see `--open`.
+
+Flags:
+
+- `--port <port>`: the port to listen on, any free one when left out. A taken port is refused with `REFUSED
+  127.0.0.1:<port> could not be listened on (...)` and exit 2.
+- `--open`: opens the app in your browser with a one-time code, good once and for 60 seconds, which the service swaps
+  for a cookie of that browser alone. With a service already running, it asks that one for the code. With no browser
+  on the system it prints a `FAILED` line on stderr and the fresh service still serves. A browser that gets a 401
+  at the code's address found it already spent: run `teamrig serve --open` again. On Linux, where other local users
+  can list command lines, suspect that one of them spent it first.
+
+The pages come from the `app` folder of the installed plugin. A request whose `Host` is not this address and port, or
+whose `Origin` or `Sec-Fetch-Site` shows another site, is refused, and no answer carries a CORS header.
+
+Example:
+
+```sh
+teamrig serve --open
+```
+
+Output:
+
+```text
+teamrig serve runs at http://127.0.0.1:52144/; Ctrl-C ends it
+```
+
 ### teamrig sessions
 
 Prints each session: running, with the memory its Claude Code's process tree holds (its helpers, shells and MCP
@@ -3998,7 +4050,8 @@ minutes, one quiet under
 `open.headroom.closeIdleMinutes` (60) since its transcript's last entry of the person or the model (a slash command,
 an away summary or a file change with no entry is no activity), its tab's start, or teamrig's newest reopen of it in
 `state/session-log.jsonl`, whichever is latest: a tab reopened moments ago is never closed as quiet since before its
-close. Once its refresh is ready (its context is in its
+close. A tab whose newest reopen resumed its AI CLI session and took no turn since (its host never ran the resume) is
+closed with that marked in the log, and its next reopen opens fresh rather than stall the same way. Once its refresh is ready (its context is in its
 handover, and the close says `teamrig open <name> starts it fresh on its handover`), the lead's close skips the urgent
 line, the work and the quiet minutes, a restart that loses nothing: the line wakes its fresh start and the work stays
 in the register; the idle pass still holds all three. It refuses any session in a turn, at a tool call (running, or waiting on a permission or an answer), waiting on a decision it put to the

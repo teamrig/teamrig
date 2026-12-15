@@ -25,6 +25,8 @@ import { postLine } from "../../inbox/inbox.js";
 import { heldBack } from "../../hooks/permission.js";
 import { helperLaunchReminder } from "../../rules/helper-default.js";
 import { accountWeekOn, otherTeamsOnAccount } from "../account-teams.js";
+import { askSourcesOf } from "../tree-asks.js";
+import { loadTree } from "../tree.js";
 import { transcriptsOf, usageOf } from "../host.js";
 import { teamZone } from "../kit.js";
 import { peerStatesOf } from "../stored-week.js";
@@ -76,7 +78,8 @@ export async function meterTabMidTurn(runtime, scope, transcript) {
  * budget off, before the week's use, W per % and reset are known, or without a daily budget for the session.
  * Its part of its team's part of the account's daily budget (the other teams on the account read each call,
  * `otherTeamsOnAccount`) is weighed by its queued work in the register, replayed only when the register
- * changed since the last reading (`cachedWork`), or set by a lift; a burst the session is in raises it to at least
+ * changed since the last reading (`cachedWork`), with the asks on its sessions from the teams below it and the exec
+ * reviews they hold (src/cli/tree-asks.ts, T3143), or set by a lift; a burst the session is in raises it to at least
  * the burst's. Everyone's use today against the team's in-day pace
  * (`teamDay`) says whether a session past its part is held, unless a leader's cut of it is in force (`activeCut`):
  * then it is held past its part whatever room the team has. The lead,
@@ -112,9 +115,10 @@ export async function budgetFactsOf(runtime, scope, transcript) {
     const lift = activeLift(lifts, id, now, week.usedPct);
     const { cuts } = await new CutLog(files, kit.paths.cuts).read();
     const cut = activeCut(cuts, lifts, id, now);
-    const work = await cachedWork(files, kit.paths.events, join(kit.paths.usage, WORK_CACHE_FILE), config.register.priorities, now);
+    const loaded = await loadTree(runtime);
+    const work = await cachedWork(files, kit.paths.events, join(kit.paths.usage, WORK_CACHE_FILE), config.register.priorities, now, askSourcesOf(loaded, kit.paths.team));
     const split = budgetSplitOf({ team: kit.paths.team, ids: roster.ids, sessions: budget.sessions, leads: config.leads, work: work.weights, asks: work.awaited, pausable: pausableOf(config, kit.paths.team, roster.ids), lifts, now, usedPct: week.usedPct });
-    const others = await otherTeamsOnAccount(runtime, { team: kit.paths.team, config, usageDir: kit.paths.usage }, now, week.usedPct);
+    const others = await otherTeamsOnAccount(runtime, { team: kit.paths.team, config, usageDir: kit.paths.usage }, now, week.usedPct, loaded);
     const teams = { split, others };
     const summary = teamWeekSummaryOf({ account: account.account, window: week.window, usedPct: week.usedPct, stopUsedPct: week.stopUsedPct, wPerPct: week.usedWPerPct, targetPct: budget.targetPct, homePartPct: budget.homePartPct, states: [...byId.values()], teams, limits: week.limits, now });
     if (summary !== undefined) {

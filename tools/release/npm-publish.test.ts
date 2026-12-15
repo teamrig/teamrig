@@ -21,6 +21,7 @@ import {
   README_TEMPLATE,
   reportOf,
   versionParts,
+  VIEW_WAITS_MS,
   type NpmPublishInput,
   type NpmPublishPorts,
 } from './npm-publish.ts';
@@ -284,17 +285,42 @@ describe('npm publish', () => {
       return reads < 3 ? exited(0, '') : exited(0, `${INTEGRITY}\n`);
     });
     assert.equal((await publishToNpm(ports(), input())).kind, 'published');
-    assert.deepEqual(waits, [10_000, 10_000]);
+    assert.deepEqual(waits, [10_000, 20_000]);
 
     rule('npm', ['view', `teamrig@${VERSION}`, 'dist.integrity'], exited(0, 'sha512-other\n'));
     const other = await publishToNpm(ports(), input());
-    assert.match(other.kind === 'refused' ? other.why : '', /has integrity sha512-other, not the packed sha512-packed/);
+    assert.equal(other.kind, 'unconfirmed');
+    assert.match(other.kind === 'unconfirmed' ? other.why : '', /has integrity sha512-other, not the packed sha512-packed/);
 
     rule('npm', ['view', `teamrig@${VERSION}`, 'dist.integrity'], exited(1, '', 'E404'));
     waits = [];
     const never = await publishToNpm(ports(), input());
-    assert.match(never.kind === 'refused' ? never.why : '', /shows no teamrig@0\.535\.0 after 6 reads/);
-    assert.equal(waits.length, 5);
+    assert.deepEqual(never, {
+      kind: 'unconfirmed',
+      version: VERSION,
+      integrity: INTEGRITY,
+      why: 'the registry shows no teamrig@0.535.0 after 9 reads over 6 minutes',
+    });
+    assert.deepEqual(waits, VIEW_WAITS_MS);
+  });
+
+  it('confirms a version the registry shows only 2.6 minutes after the publish, as 0.561.0 and 0.567.0 did (T7152)', async () => {
+    let waited = 0;
+    rule('npm', ['view', `teamrig@${VERSION}`, 'dist.integrity'], () => (waited >= 156_000 ? exited(0, `${INTEGRITY}\n`) : exited(1, '', 'E404')));
+    const timed = (): NpmPublishPorts => ({
+      ...ports(),
+      wait: (ms) => {
+        waited += ms;
+        return Promise.resolve();
+      },
+    });
+
+    assert.deepEqual(await publishToNpm(timed(), input()), { kind: 'published', version: VERSION, integrity: INTEGRITY });
+    assert.ok(waited < 360_000, `confirmed after ${String(waited)} ms of waits`);
+  });
+
+  it('waits 6 minutes at most, so the npm job ends inside its 10-minute limit', () => {
+    assert.equal(VIEW_WAITS_MS.reduce((sum, ms) => sum + ms, 0), 360_000);
   });
 
   it('lets an unexpected failure through, never as a refusal', async () => {
@@ -355,5 +381,12 @@ describe('npm package parts', () => {
     assert.equal(reportOf({ kind: 'current', version: '1.0.0' }).code, EXIT_CLEAN);
     const refused = reportOf({ kind: 'refused', why: 'no' });
     assert.deepEqual(refused, { line: 'npm-publish: REFUSED, nothing published: no', code: EXIT_FINDINGS });
+  });
+
+  it('ends 1 on an unconfirmed publish and never says nothing was published, since npm accepted it (T7152)', () => {
+    const report = reportOf({ kind: 'unconfirmed', version: '1.0.0', integrity: 'i', why: 'the registry shows no teamrig@1.0.0' });
+    assert.equal(report.code, EXIT_FINDINGS);
+    assert.match(report.line, /^npm-publish: UNCONFIRMED: npm accepted teamrig@1\.0\.0 \(packed i\), but the registry shows no teamrig@1\.0\.0/);
+    assert.doesNotMatch(report.line, /nothing published/);
   });
 });

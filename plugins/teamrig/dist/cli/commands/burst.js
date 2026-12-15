@@ -11,6 +11,8 @@ import { HiringLog } from "../../hiring/log.js";
 import { activeHires } from "../../hiring/record.js";
 import { ACTIVE_STATUSES } from "../../register/model.js";
 import { teamsOnAccountOf } from "../account-teams.js";
+import { askSourcesOf } from "../tree-asks.js";
+import { loadTree } from "../tree.js";
 import { noPositionals, onePositional, requiredFlag, UsageError } from "../args.js";
 import { readBursts } from "../burst-reading.js";
 import { KitTreeGoals } from "../tree-goals.js";
@@ -60,11 +62,13 @@ function weekStatusLine(week, zone) {
 }
 /**
  * The team and the other teams on its account (src/cli/account-teams.ts `teamsOnAccountOf`), split by the roster, lifts
- * in force at the week's use and each session's queued work as the hooks read it (`cachedWork`).
+ * in force at the week's use and each session's queued work and asks as the hooks read them (`cachedWork`, with the asks
+ * across the team tree, src/cli/tree-asks.ts).
  */
 async function teamsOf(runtime, kit, config, roster, now, usedPct) {
-    const { weights: work, awaited: asks } = await cachedWork(runtime.files, kit.paths.events, join(kit.paths.usage, WORK_CACHE_FILE), config.register.priorities, now);
-    return teamsOnAccountOf(runtime, { team: kit.paths.team, config, usageDir: kit.paths.usage, ids: roster.ids, liftsPath: kit.paths.lifts, work, asks }, now, usedPct);
+    const loaded = await loadTree(runtime);
+    const { weights: work, awaited: asks } = await cachedWork(runtime.files, kit.paths.events, join(kit.paths.usage, WORK_CACHE_FILE), config.register.priorities, now, askSourcesOf(loaded, kit.paths.team));
+    return teamsOnAccountOf(runtime, { team: kit.paths.team, config, usageDir: kit.paths.usage, ids: roster.ids, liftsPath: kit.paths.lifts, work, asks }, now, usedPct, loaded);
 }
 /** The week's surplus with the team's part of its spare (`surplusOf`); undefined while the week is unknown or has no rate yet. */
 async function teamSurplusOf(runtime, kit, config, roster, week, now) {

@@ -219,7 +219,7 @@ describe('wipHold: a class past its share, under allocationPolicy work-conservin
     const waitedHoldOf = (task: Task, others: readonly Task[], waitedOn: ReadonlySet<string>, focus: WipFocus = FOCUS): string | undefined => {
       const tasks = [task, ...others];
       const context = waitContext(new Map(tasks.map((held) => [held.id, held])), NOW, TimeZone.UTC);
-      return wipHold({ task, status: 'in-progress', spentClasses: SPENT, waitedOn }, tasks, context, focus, OWNER);
+      return wipHold({ task, status: 'in-progress', spentClasses: SPENT, budgetExempt: waitedOn }, tasks, context, focus, OWNER);
     };
     const WAITED: ReadonlySet<string> = new Set(['T9']);
 

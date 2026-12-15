@@ -161,7 +161,7 @@ export function repoGlobsOf(runtime: Pick<CliRuntime, 'shippedHosts'>): readonly
  * hosts' files and takes none away. It never refuses, as the guard answers on every host: one that tells none of
  * its secret files adds none.
  */
-export function secretFilesOf(runtime: Pick<CliRuntime, 'host' | 'shippedHosts' | 'env' | 'platform'>): HostSecrets {
+export function hostSecretFilesOf(runtime: Pick<CliRuntime, 'host' | 'shippedHosts' | 'env' | 'platform'>): HostSecrets {
   const seen = { env: runtime.env, platform: runtime.platform };
   const told = sourcesOf(runtime).flatMap((source) => {
     const { secrets } = source(seen);

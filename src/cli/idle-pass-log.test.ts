@@ -176,6 +176,7 @@ describe('the idle pass acts', () => {
     committedMb: undefined,
     idleMinutes: 75,
     folder: APP,
+    resumeStalled: false,
   };
   const BRAVO = resolve('/', 'work', 'bravo');
   const CLOSE_ALPHA: PassStep = { kind: 'close', id: 'alpha', closable: CLOSABLE, project: APP };

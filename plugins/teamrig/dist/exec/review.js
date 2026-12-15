@@ -181,3 +181,32 @@ export function decidePinReview(state, ask, kit) {
     const review = { id: ask.id, decision, reviewer: ask.reviewer, note: ask.note, pinSha256: pinSha256(record.pin), scheme: kit.signer.scheme };
     return { type: 'pin-review', review: { ...review, signature: kit.signer.sign(pinReviewPayload(review)) } };
 }
+/**
+ * The requests and runtime pins in `state` that wait on the security reviewer `security` (as the log's team names it,
+ * roles.securityReviewer) and on nothing else, in the log's order (T3143): the ones it may settle now (reviewerProblem,
+ * pinReviewerProblem). A request waits so once its dry run is logged, or at once when it has none, until a review
+ * settles or escalates it; an owner-gated one, an escalated one and the reviewer's own wait on the owner instead, a
+ * settled one on no one, and one whose window closed by `now` on no one either, since no approval could be used
+ * (`approvalExpiry`). The budget counts each as an answer another session waits on, so a reviewer is never held from it.
+ */
+export function awaitingReview(state, security, now) {
+    const requests = [...state.records.values()].filter(({ request, dryRun, escalation, review }) => {
+        const reviewable = dryRun !== undefined || request.dryRunArgv === null;
+        const open = request.window === null || Date.parse(request.window.expiresBy) > now;
+        return review === undefined && escalation === undefined && reviewable && open && !request.ownerGated && request.requester !== security;
+    });
+    const pins = [...state.pins.values()].filter(({ pin, review }) => review === undefined && pin.requester !== security);
+    return [...requests.map(({ request }) => request.id), ...pins.map(({ pin }) => pin.id)];
+}
+/**
+ * The first instant after `now` at which a window of a request `awaitingReview` lists closes, so a reading of it kept
+ * by file stamps alone is read again then; undefined when none of them has a window.
+ */
+export function nextReviewClose(state, ids, now) {
+    const closes = ids.flatMap((id) => {
+        const window = state.records.get(id)?.request.window;
+        const close = window === null || window === undefined ? Number.NaN : Date.parse(window.expiresBy);
+        return close > now ? [close] : [];
+    });
+    return closes.length === 0 ? undefined : Math.min(...closes);
+}

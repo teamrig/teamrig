@@ -45,7 +45,7 @@ import { dueStartHolds, dueVerifyHold, heldStart, heldStartNotice, metStartNotic
 import { readAs, TaskTree } from "../../register/tree.js";
 import { approvalNotice, blockerNotice, endedNotice, formatTask, formatTaskDetail, formatTaskTree, formatVerifyRow, formatWatchRow, personWaitNotice, selectTasks } from "../../register/views.js";
 import { isPeerWait, sameWait, waitContext } from "../../register/waits.js";
-import { waitedOnByOthers } from "../../register/waited-on.js";
+import { budgetExemptTasks } from "../../register/waited-on.js";
 import { wipHold } from "../../register/wip.js";
 import { lintSkills } from "../../skills/lint.js";
 import { skillsToLint } from "../../skills/run-scripts.js";
@@ -102,7 +102,7 @@ import { markBoundary } from "./refresh.js";
 import { markKeepWorkingAsk } from "./keep-working.js";
 import { markLastTaskAsk } from "./last-task-ask.js";
 import { readSpentClasses } from "../class-share.js";
-import { openTeam, postNamed, postNotice, teamOf, tellAnswer, tellAssigned, tellLine, wakeWaitedOn } from "./register-team.js";
+import { openTeam, postNamed, postNotice, teamOf, tellAnswer, tellAssigned, tellLine, tellRaised, wakeWaitedOn } from "./register-team.js";
 import { askTeam, treeCallerOf } from "./team-ask.js";
 import { levelLabelsFor } from "../level-labels.js";
 /** What a time the caller types is read against: this moment and the zone of the caller's own team. */
@@ -617,7 +617,8 @@ export async function set(args, runtime) {
     if (verdict.ok && input.status === 'waiting') {
         await markKeepWorkingAsk(runtime, paths, verdict.value);
     }
-    noteRegisterOnly(runtime, team, by, input.note, verdict, [...told, ...(await wakeWaitedOn(runtime, team, by, verdict, told))]);
+    const heard = [...told, ...(await tellRaised(runtime, team, by, verdict, told))];
+    noteRegisterOnly(runtime, team, by, input.note, verdict, [...heard, ...(await wakeWaitedOn(runtime, team, by, verdict, heard))]);
     return exit;
 }
 /**
@@ -634,7 +635,7 @@ async function setAsking(runtime, team, by, id, ask, input) {
     const exit = report(runtime, verdict, 'SET', team);
     const assigned = verdict.ok && verdict.value.asked.owner !== by && (await tellAssigned(runtime, team, by, verdict.value.asked)) ? [verdict.value.asked.owner] : [];
     const told = await tellLeadersOfWaits(runtime, team, by, verdict);
-    const lined = [...assigned, ...told];
+    const lined = [...assigned, ...told, ...(await tellRaised(runtime, team, by, verdict, [...assigned, ...told]))];
     noteRegisterOnly(runtime, team, by, input.note, verdict, [...lined, ...(await wakeWaitedOn(runtime, team, by, verdict, lined))]);
     if (verdict.ok) {
         await markKeepWorkingAsk(runtime, team.paths, verdict.value);
@@ -660,8 +661,8 @@ async function startGatesOf(register, goalRecords, caller, id, input, now, zone,
     const due = dueStartHolds(task, input.status, tasks, now, zone, config.register.maxVerifying);
     // The goal records count only for a task with a prep marker, so no other start reads them.
     const goals = task.prepares === null ? undefined : await goalRecords.sliced();
-    const waitedOn = waitedOnByOthers(tasks, elsewhere);
-    const wip = wipHold({ ...input, task, waitedOn, ...(goals === undefined ? {} : { goals }) }, tasks.values(), waitContext(tasks, now, zone, elsewhere), config.focus, config.register.ownerSource);
+    const budgetExempt = budgetExemptTasks(tasks, elsewhere);
+    const wip = wipHold({ ...input, task, budgetExempt, ...(goals === undefined ? {} : { goals }) }, tasks.values(), waitContext(tasks, now, zone, elsewhere), config.focus, config.register.ownerSource);
     return { held: holds.length === 0 ? undefined : { task, holds }, due: due.length === 0 ? undefined : { task, due }, wip };
 }
 /**

@@ -15,7 +15,7 @@ import {
 import type { DocumentSource } from './read-source.ts';
 import type { FolderWatch } from '../../core/folder-signals.ts';
 import { ReachedFolders } from '../../core/reached-folders.ts';
-import { resolveKitHome } from '../../core/home.ts';
+import { resolveKitHome, type Env } from '../../core/home.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import { CurrentVersionReader, newerVersion } from '../../kit/newer-current.ts';
 
@@ -49,7 +49,7 @@ const DOCUMENTS_FORM = `--documents takes <document>[,<document>...]; the docume
  */
 export async function events(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const publish = args.switches.has('publish');
-  const request = publish ? publishRequestOf(args, runtime) : requestOf(args, runtime);
+  const request = publish ? publishRequestOf(args, runtime) : followRequestOf(args, runtime.env);
   const reached = new ReachedFolders(runtime.files);
   let followed: Followed;
   try {
@@ -143,7 +143,7 @@ async function followedOf(request: ReadRequest, publish: boolean, runtime: CliRu
 }
 
 /** What one look found. */
-interface Look {
+export interface Look {
   readonly revisions: DocumentRevision[];
   /** Each session's inbox revision, for a publisher's index; empty when the run publishes nothing. */
   readonly inbox: InboxRevision[];
@@ -156,8 +156,9 @@ interface Look {
  * tree of teams is hundreds of files, so an idle follower looks only once a watched folder tells of a change, or
  * every second while any folder it reads cannot be watched, and in any case every {@link EVENTS_FALLBACK_MS}, for a
  * change the system did not tell of. The folders are those the last look reached, watched again whenever they differ.
+ * `teamrig serve` runs the same looks for each followed team (docs/design/serve.md, Events).
  */
-class Looks {
+export class Looks {
   private readonly runtime: Pick<CliRuntime, 'folderSignals' | 'clock'>;
   private readonly reached: ReachedFolders;
   private readonly sources: ReadonlyMap<DocumentName, DocumentSource>;
@@ -222,7 +223,11 @@ function sameFolders(one: readonly string[], other: readonly string[]): boolean 
   return one.length === other.length && one.every((folder, index) => folder === other[index]);
 }
 
-function requestOf(args: ParsedArgs, runtime: CliRuntime): ReadRequest {
+/**
+ * A follower's request from its arguments: `events`' own command line, or a query `teamrig serve` maps onto the same
+ * flags, so both are held to the same checks.
+ */
+export function followRequestOf(args: ParsedArgs, env: Env): ReadRequest {
   const [extra] = args.positionals;
   if (extra !== undefined) {
     throw new UsageError(`unexpected "${extra}": events names its documents with --documents`);
@@ -231,7 +236,7 @@ function requestOf(args: ParsedArgs, runtime: CliRuntime): ReadRequest {
     throw new UsageError('events answers only as JSON in interface 1: add --json');
   }
   const documents = documentsOf(args.flags.get('documents'), args.flags.has('task'));
-  return { documents, ...scopeFlagsOf(args, runtime.env), ...documentFlagsOf(args, documents), unless: new Map(), speaks: undefined };
+  return { documents, ...scopeFlagsOf(args, env), ...documentFlagsOf(args, documents), unless: new Map(), speaks: undefined };
 }
 
 /** The flags `--publish` refuses: it publishes one team-wide view of its own team, never one reader's. */
@@ -243,7 +248,7 @@ function publishRequestOf(args: ParsedArgs, runtime: CliRuntime): ReadRequest {
   if (refused !== undefined) {
     throw new UsageError(`--publish publishes its own team's team-wide documents (${PUBLISHED_DOCUMENTS.join(', ')}): drop --${refused}`);
   }
-  const request = requestOf(args, runtime);
+  const request = followRequestOf(args, runtime.env);
   return { ...request, documents: request.session === undefined ? PUBLISHED_DOCUMENTS : [...PUBLISHED_DOCUMENTS, 'inbox'] };
 }
 

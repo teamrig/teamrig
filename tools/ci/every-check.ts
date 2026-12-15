@@ -85,18 +85,23 @@ export function unpassedJobs(jobs: readonly RunJob[], self: string): RunJob[] {
   return jobs.filter((job) => job.name !== self && job.conclusion !== 'success');
 }
 
-/** How often, and how far apart, the jobs are listed again while one has no conclusion yet. */
+/** The pauses before each new listing of the jobs while one has no conclusion yet, one listing per pause. */
 export interface Relist {
-  readonly tries: number;
-  readonly pauseMs: number;
+  readonly pausesMs: readonly number[];
   readonly sleep: (ms: number) => Promise<void>;
 }
 
 /**
  * The summary job runs only once every job it needs ended (ci-workflow.test.ts holds `needs` to every job), so a job
- * with no conclusion yet is the API lagging: up to 6 more listings, 10 s apart.
+ * with no conclusion yet is the API lagging. 60 s of it was not enough: on run 48598498999 the API still listed a macOS
+ * leg in_progress with no conclusion 60 s after it passed, and failed a merge whose every check had passed (T6883). So
+ * the pauses grow to a minute and add up to 490 s, well inside the summary job's 20-minute timeout; a job that passed
+ * costs no wait, and only a lagging listing waits longer.
  */
-export const RELIST: Relist = { tries: 6, pauseMs: 10_000, sleep: (ms) => new Promise((done) => setTimeout(done, ms)) };
+export const RELIST: Relist = {
+  pausesMs: [10_000, 10_000, 20_000, 30_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000],
+  sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
+};
 
 /** The run GitHub Actions describes in the environment (GITHUB_REPOSITORY, GITHUB_RUN_ID). */
 export function runFromEnv(env: Readonly<Record<string, string | undefined>>): RunRef {
@@ -122,8 +127,11 @@ function endedOrStill(job: RunJob): string {
  */
 export async function checkEveryJob(run: RunRef, self: string, gh: RunGh, out: (line: string) => void, relist: Relist = RELIST): Promise<number> {
   let jobs = await listJobs(gh, run);
-  for (let tried = 0; tried < relist.tries && unpassedJobs(jobs, self).some((job) => job.conclusion === null); tried += 1) {
-    await relist.sleep(relist.pauseMs);
+  for (const pauseMs of relist.pausesMs) {
+    if (!unpassedJobs(jobs, self).some((job) => job.conclusion === null)) {
+      break;
+    }
+    await relist.sleep(pauseMs);
     jobs = await listJobs(gh, run);
   }
   const others = jobs.filter((job) => job.name !== self);

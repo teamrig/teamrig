@@ -15,6 +15,7 @@ import { indexMarks } from '../inbox/marks.ts';
 import { JsonlMarkLog } from '../inbox/store.ts';
 import { hostHomeIfKnown } from './host.ts';
 import type { CliRuntime } from './runtime.ts';
+import { askSourcesIn } from './tree-asks.ts';
 import { loadTree, type KitTree } from './tree.ts';
 
 /** The team that asks: its id, its config's budget and lead tree, and its usage folder, which keeps the other teams' work caches. */
@@ -54,12 +55,13 @@ export async function kitHomeAccountsOf(runtime: CliRuntime, teams: KitTree['tea
 
 /**
  * The other teams of the kit home on the asking team's Claude account (`accountTeamsOf`), each split by its roster,
- * shares, lifts in force at `now` and queued work, read-only. Every team's config is read on each call.
+ * shares, lifts in force at `now`, queued work and the asks across its tree (src/cli/tree-asks.ts, T3143), read-only.
+ * Every team's config is read on each call, unless the caller passes the tree it `loaded` already.
  */
-export async function otherTeamsOnAccount(runtime: CliRuntime, asking: AskingTeam, now: number, usedPct: number | undefined): Promise<BudgetSplit[]> {
-  const { teams } = await loadTree(runtime);
-  const accounts = await kitHomeAccountsOf(runtime, teams, { team: asking.team, budget: asking.config.budget });
-  return accountTeamsOf(runtime.files, teams, { team: asking.team, ...accounts, usageDir: asking.usageDir, now, usedPct });
+export async function otherTeamsOnAccount(runtime: CliRuntime, asking: AskingTeam, now: number, usedPct: number | undefined, loaded?: KitTree): Promise<BudgetSplit[]> {
+  const tree = loaded ?? (await loadTree(runtime));
+  const accounts = await kitHomeAccountsOf(runtime, tree.teams, { team: asking.team, budget: asking.config.budget });
+  return accountTeamsOf(runtime.files, tree.teams, { team: asking.team, ...accounts, usageDir: asking.usageDir, now, usedPct }, askSourcesIn(tree));
 }
 
 /** The team that asks with what splits it: its roster, its roles, its lift log and each session's queued work. */
@@ -76,12 +78,13 @@ export interface AskingRoster extends AskingTeam {
 
 /**
  * The team that asks, split by its roster, `budget.sessions`, lifts in force at `now` and queued work, beside the
- * other teams on its account (`otherTeamsOnAccount`): what the account's day and spare are split among.
+ * other teams on its account (`otherTeamsOnAccount`, over the tree the caller `loaded` when it passes one): what the
+ * account's day and spare are split among.
  */
-export async function teamsOnAccountOf(runtime: CliRuntime, asking: AskingRoster, now: number, usedPct: number | undefined): Promise<TeamsOnAccount> {
+export async function teamsOnAccountOf(runtime: CliRuntime, asking: AskingRoster, now: number, usedPct: number | undefined, loaded?: KitTree): Promise<TeamsOnAccount> {
   const { lifts } = await new LiftLog(runtime.files, asking.liftsPath).read();
   const split = budgetSplitOf({ team: asking.team, ids: asking.ids, sessions: asking.config.budget.sessions, leads: asking.config.leads, work: asking.work, asks: asking.asks, pausable: pausableOf(asking.config, asking.team, asking.ids), lifts, now, usedPct });
-  return { split, others: await otherTeamsOnAccount(runtime, asking, now, usedPct) };
+  return { split, others: await otherTeamsOnAccount(runtime, asking, now, usedPct, loaded) };
 }
 
 /**

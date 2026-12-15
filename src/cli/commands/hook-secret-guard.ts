@@ -2,7 +2,7 @@ import { secretGuardOf, secretGuardReply, secretPatternsOf } from '../../hooks/s
 import type { HookEvent, HookReply } from '../../ports/host/index.ts';
 import { secretRulesOf } from '../../secret-guard/rules.ts';
 import { diskScriptTexts } from '../../secret-guard/script-files.ts';
-import { secretFilesOf } from '../host.ts';
+import { secretFilesOf } from '../secret-files.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { guardHook } from './hook-guard-command.ts';
 import type { GuardLoad } from './hook-guard-load.ts';

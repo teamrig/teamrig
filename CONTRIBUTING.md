@@ -410,7 +410,9 @@ matrix.
   `install-teamrig.js` as the package `teamrig` when the registry's `latest` is older (`tools/release/npm-publish.ts`;
   equal is done, newer refused). It runs main's tools on the runner's own Node with stable checked out apart as data,
   checks the script against stable's attested `dist/integrity.json`, and publishes with npm trusted publishing from
-  the GitHub environment `npm`: no npm token exists, and the package refuses tokens. A bad version on npm is fixed
+  the GitHub environment `npm`: no npm token exists, and the package refuses tokens. npm shows a version a few
+  minutes after it takes the publish, so the job reads it back for up to 6 minutes; one it still cannot confirm ends
+  the job red as UNCONFIRMED, never as "nothing published", and `npm-watch` checks its tarball. A bad version on npm is fixed
   forward, by a hotfix promote that publishes a newer one, or deprecated (`npm deprecate`); never unpublished, which
   burns the version anyway.
 - Then the `npm-watch` job, with a read-only token and no environment, checks every version a dist-tag names and

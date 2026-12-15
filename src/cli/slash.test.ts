@@ -167,6 +167,14 @@ describe('/teamrig with a command that changes the team files', () => {
     assert.equal(result.code, EXIT.ask);
   });
 
+  it('runs a press of a button in the band above the prompt as typed with --session (T6141)', async () => {
+    const kit = new CliHarness();
+    const sent = await slash(kit, 'inbox add --session alpha --to bravo --text "from the band"', ALPHA_TAB, { origin: 'band' });
+    assert.equal(sent.code, EXIT.ok, sent.stderr.join('\n'));
+    const read = await kit.run(['inbox', 'read', '--session', 'bravo']);
+    assert.ok(read.stdout.join('\n').includes('from the band'));
+  });
+
   it('runs it as typed, after one note, in a tab that is no team session yet', async () => {
     const kit = new CliHarness();
     const direct = await kit.run(['inbox', 'read']);

@@ -7,7 +7,7 @@ import { MIN_GIT, versionText } from "../../requirements/requirements.js";
 import { secretRulesOf } from "../../secret-guard/rules.js";
 import { MAX_TAG_DEPTH } from "../../secret-guard/secrets-git.js";
 import { UsageError, noPositionals, onePositional } from "../args.js";
-import { secretFilesOf } from "../host.js";
+import { secretFilesOf } from "../secret-files.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { guardLoadOf } from "./hook-guard-load.js";
 /** The tail of every refusal: a fix in the repo does not take back a copy that already left it. */

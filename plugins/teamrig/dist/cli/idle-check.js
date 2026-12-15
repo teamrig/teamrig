@@ -13,13 +13,13 @@ import { waitContext, waitSpelling } from "../register/waits.js";
 import { lastTurnAtOf, soonTimeWaitOf, tabActivityOf, TIME_WAIT_GUARD_MINUTES } from "../sessions/idle.js";
 import { leaderHoldOf, leadNeverCloses } from "../sessions/leader-hold.js";
 import { measureSessions, runningPlaces } from "../sessions/measure.js";
-import { lastReopenAtOf, SessionLog } from "../sessions/log.js";
+import { lastReopenOf, SessionLog } from "../sessions/log.js";
 import { SessionRecordStore } from "../sessions/record.js";
 import { REPLY_TAIL_BYTES } from "../turn-log/reply.js";
 import { seenLinesOf, unseenLinesOf } from "../inbox/inbox.js";
 import { asksNowOf, urgentLinesText, WakeAsks } from "../wake/asks.js";
 import { startableTasks } from "../wake/day-start.js";
-import { waitedOnByOthers } from "../register/waited-on.js";
+import { budgetExemptTasks } from "../register/waited-on.js";
 import { startsNow } from "../wake/start-gate.js";
 import { queuedTasksOf } from "../wake/rush-poke.js";
 import { inboxDepsOf } from "./inbox-deps.js";
@@ -31,10 +31,11 @@ import { teamZone } from "./kit.js";
 import { RefusedError } from "./runtime.js";
 import { teamRegister } from "./team-register.js";
 const MINUTE_MS = 60_000;
-/** `quiet <n> min, its AI CLI holds <MB> MB[, <MB> MB committed]`, as close and the idle pass print it. */
+/** `quiet <n> min, its AI CLI holds <MB> MB[, <MB> MB committed][; its resume ... ran no turn ...]`, as close and the idle pass print it. */
 export function closableText(closable) {
     const committed = closable.committedMb === undefined ? '' : `, ${closable.committedMb} MB committed`;
-    return `quiet ${closable.idleMinutes} min, its AI CLI holds ${closable.heldMb} MB${committed}`;
+    const stalled = closable.resumeStalled ? `; its resume of ${closable.record.hostSession} ran no turn since its reopen, so it reopens fresh` : '';
+    return `quiet ${closable.idleMinutes} min, its AI CLI holds ${closable.heldMb} MB${committed}${stalled}`;
 }
 /** Why a tab's last turn keeps it open (or refuses the owner's wake), by where it stands. */
 export const TAB_ACTIVITY_CLAUSES = {
@@ -69,12 +70,12 @@ export async function idleFactsOf(runtime, kit, config, roster) {
     const queued = new Map(roster.ids.map((id) => [id, queuedTasksOf(runs, id)]));
     const woken = (await readIdlePassState(runtime.files, kit.paths))?.woken ?? {};
     const { records: logged } = await new SessionLog(runtime.files, kit.paths.sessionLog).read();
-    const reopenedAt = new Map(roster.ids.flatMap((id) => {
-        const at = lastReopenAtOf(logged, id);
-        return at === undefined ? [] : [[id, at]];
+    const reopens = new Map(roster.ids.flatMap((id) => {
+        const reopen = lastReopenOf(logged, id);
+        return reopen === undefined ? [] : [[id, reopen]];
     }));
     const startGate = await readStartGate(runtime, kit.paths, config, snapshot.state.tasks, now);
-    return { records, places: measureSessions(records, rows), tasks: snapshot.state.tasks, elsewhere, asks, meetings, readyHandovers, queued, woken, reopenedAt, startGate, now, zone: teamZone(config, runtime) };
+    return { records, places: measureSessions(records, rows), tasks: snapshot.state.tasks, elsewhere, asks, meetings, readyHandovers, queued, woken, reopens, startGate, now, zone: teamZone(config, runtime) };
 }
 /**
  * The transcript of `record`'s host session, measured: the one its start recorded while a file is there, else
@@ -171,8 +172,8 @@ export function neverClosedWhy(config, roster, facts, id) {
 export function startableOf(config, facts, id, cap) {
     const { tasks, elsewhere, now, zone, startGate } = facts;
     const context = waitContext(tasks, new Date(now), zone, elsewhere);
-    const waitedOn = waitedOnByOthers(tasks, elsewhere);
-    return startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config), cap.maxPriority, cap.exemption).filter((task) => startsNow(task, tasks, context, startGate, waitedOn));
+    const budgetExempt = budgetExemptTasks(tasks, elsewhere);
+    return startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config), cap.maxPriority, cap.exemption).filter((task) => startsNow(task, tasks, context, startGate, budgetExempt));
 }
 /**
  * Whether `id` closes, with the checks in the order they cost: the delivery owner's role or a lead's that
@@ -240,7 +241,12 @@ export async function idleVerdictOf(runtime, config, roster, facts, id, options)
     const lastTurnAt = lastTurnAtOf(reader, tail, cut) ?? last.changedAt;
     // A tab started or reopened since its last turn is quiet only from then (T6922): a resumed tab may write nothing for
     // minutes, and read from its old transcript alone it was closed at the next pass, reopened, closed again, 50 times.
-    const quietSince = Math.max(lastTurnAt, Date.parse(record.at), facts.reopenedAt.get(id) ?? lastTurnAt);
+    // An unparsable instant counts as no start or reopen, so it can never make the quiet time NaN.
+    const reopen = facts.reopens.get(id);
+    const reopenAt = reopen === undefined ? Number.NaN : Date.parse(reopen.at);
+    const quietSince = Math.max(...[lastTurnAt, Date.parse(record.at), reopenAt].filter(Number.isFinite));
+    // A reopen that resumed this very host session and was followed by no turn is a resume the host never ran (T6974).
+    const resumeStalled = reopen?.resumed === record.hostSession && Number.isFinite(reopenAt) && lastTurnAt < reopenAt;
     const idleMinutes = Math.max(0, Math.floor((now - quietSince) / MINUTE_MS));
     const needed = config.open.headroom.closeIdleMinutes;
     if (idleMinutes < needed && !restart) {
@@ -293,7 +299,7 @@ export async function idleVerdictOf(runtime, config, roster, facts, id, options)
     if (cutOff !== undefined) {
         return { kind: 'keep', why: `${label}: ${cutOff}` };
     }
-    return { kind: 'close', closable: { record, claude, heldMb: place.treeMb, committedMb: place.committedMb, idleMinutes, folder } };
+    return { kind: 'close', closable: { record, claude, heldMb: place.treeMb, committedMb: place.committedMb, idleMinutes, folder, resumeStalled } };
 }
 /** What ends a session's tab and checks what that would cut off, from the runtime. */
 export function enderOf(runtime) {

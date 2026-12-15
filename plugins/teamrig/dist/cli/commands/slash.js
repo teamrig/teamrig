@@ -10,10 +10,11 @@ import { EXIT, RefusedError } from "../runtime.js";
 import { readModRequest, sessionTeam, teamSessionOf } from "./hook-input.js";
 /**
  * Where a line counts as the person's own, by Claude Code's prompt origin (`PromptOrigin.kind`): Enter at
- * the tab's prompt, or a message through Remote Control. Every other origin (another session, a channel, a
- * schedule, a plugin, `claude -p`) may run reads only.
+ * the tab's prompt, or a message through Remote Control; or `band`, a press of a button in the mod's band
+ * above the prompt (T6141), which only the person at the tab makes. Every other origin (another session, a
+ * channel, a schedule, a plugin, `claude -p`) may run reads only.
  */
-const PERSON_ORIGINS = new Set(['composer', 'bridge']);
+const PERSON_ORIGINS = new Set(['composer', 'bridge', 'band']);
 function slashInputOf(fields) {
     if (fields === undefined) {
         return { args: '', origin: undefined, agreed: undefined };

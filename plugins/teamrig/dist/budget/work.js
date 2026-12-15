@@ -1,6 +1,9 @@
 import { isRightNow, priorityLevels } from "../config/priorities.js";
+import { splitAddress } from "../core/address.js";
 import { isRecord, recordField } from "../core/guards.js";
 import { parseObject, recordVersion, VERSION_FIELD } from "../core/jsonl.js";
+import { readAudit } from "../exec/audit.js";
+import { awaitingReview, nextReviewClose } from "../exec/review.js";
 import { answerTo } from "../register/approval.js";
 import { isItemType, parseSizeBase } from "../register/events.js";
 import { layoutPaths } from "../register/layout.js";
@@ -98,11 +101,59 @@ export function awaitedAnswers(all) {
     return awaited;
 }
 /**
+ * The answers sessions of `team` are waited on for from the registers below it (T3143): a waiting task there that names
+ * one of them by `<team>/<id>` for an approval or a decision, and a wait there on a queued task of `own`, which counts
+ * for that task's owner. A wait on a task the register below holds itself is its own. Ids in the registers' order.
+ *
+ * Task waits name a bare id. One numbering issues every new id of a tree (src/register/numbering.ts) and a moved task
+ * leaves its old register's working set, so an id names one task; yet two teams numbered apart and joined later (a
+ * parent config made after its child, an import placed under a team here) can each hold one id. The child then reads
+ * its wait as the first register from the root that holds the id (src/cli/tree-tasks.ts), which is this team's before
+ * any register below it, so the wait is counted here too (T7148).
+ */
+export function askedFromBelow(team, own, below) {
+    const queued = new Map(own.filter((task) => QUEUED.has(task.status)).map((task) => [task.id, task]));
+    const asked = new Map();
+    for (const register of below) {
+        const held = new Set(register.tasks.map((task) => task.id));
+        for (const waiter of register.tasks) {
+            if (waiter.status !== 'waiting') {
+                continue;
+            }
+            for (const reason of waiter.waits) {
+                if (reason.kind === 'task') {
+                    const needed = held.has(reason.id) ? undefined : queued.get(reason.id);
+                    if (needed !== undefined) {
+                        appended(asked, needed.owner, needed.id);
+                    }
+                }
+                else if (reason.kind === 'approval' || reason.kind === 'decision') {
+                    const address = splitAddress(reason.who);
+                    if (address?.team === team) {
+                        appended(asked, address.session, waiter.id);
+                    }
+                }
+            }
+        }
+    }
+    return asked;
+}
+/** `into` with each id of `more` appended to its session's, once. */
+function merged(into, more) {
+    for (const [session, ids] of more) {
+        for (const id of ids) {
+            appended(into, session, id);
+        }
+    }
+    return into;
+}
+/**
  * The sessions' queued work at `now`: `workWeights`, each session's p0 and blocker tasks it can work on (open, in
  * progress, or waiting with every wait over, `waitIsOver`), the answers others wait on it for, every task's size
- * base, and the like tasks.
+ * base, and the like tasks. With `tree`, the answers awaited also hold the asks from the registers below the team
+ * (`askedFromBelow`) and the exec reviews pending on its sessions, after its own register's (T3143).
  */
-export function queuedWork(tasks, priorities, now) {
+export function queuedWork(tasks, priorities, now, tree) {
     const all = [...tasks];
     const queued = all.filter((task) => QUEUED.has(task.status));
     const statuses = new Map(all.map((task) => [task.id, task.status]));
@@ -122,7 +173,11 @@ export function queuedWork(tasks, priorities, now) {
             sizeBases.set(id, sizeBase);
         }
     }
-    return { weights: workWeights(queued, priorities), urgent, blockers, awaited: awaitedAnswers(all), sizeBases, likeTasks: likeTasksOf(all, now) };
+    const awaited = awaitedAnswers(all);
+    if (tree !== undefined) {
+        merged(merged(awaited, askedFromBelow(tree.team, all, tree.below)), tree.reviews);
+    }
+    return { weights: workWeights(queued, priorities), urgent, blockers, awaited, sizeBases, likeTasks: likeTasksOf(all, now) };
 }
 /** The tasks of the register's working set at `eventsPath`; undefined when it cannot be read, so a damaged register never stops the budget. */
 export async function readTasks(files, eventsPath) {
@@ -134,10 +189,55 @@ export async function readTasks(files, eventsPath) {
         return undefined;
     }
 }
-/** The sessions' queued work at `now`, read from the register at `eventsPath`; none when the register cannot be read, so every part falls back to its session's `share`. */
-export async function readWork(files, eventsPath, priorities, now) {
+/**
+ * The pending exec reviews at `now` of the log at `path` that wait on `security`, and when the first of their windows
+ * closes; none when the log is missing, cannot be read or its chain is broken.
+ */
+async function reviewsIn(files, path, security, now) {
+    const text = await files.read(path).catch(() => undefined);
+    const read = text === undefined ? undefined : readAudit(text);
+    if (read?.ok !== true) {
+        return { ids: [] };
+    }
+    const ids = awaitingReview(read.state, security, now);
+    const until = nextReviewClose(read.state, ids, now);
+    return until === undefined ? { ids } : { ids, until };
+}
+/**
+ * The asks `sources` hold (T3143): each register below's tasks and each reviewer's pending exec reviews, read-only. A
+ * register or a log that cannot be read holds none, as with `readTasks`, so another team's folder never stops the budget.
+ */
+export async function readTreeAsks(files, sources, now) {
+    const below = [];
+    for (const { team, events } of sources.below) {
+        const tasks = await readTasks(files, events);
+        if (tasks !== undefined) {
+            below.push({ team, tasks });
+        }
+    }
+    const reviews = new Map();
+    let until;
+    for (const log of sources.execLogs) {
+        const pending = await reviewsIn(files, log.path, log.security, now);
+        for (const id of pending.ids) {
+            appended(reviews, log.reviewer, `${log.team} exec ${id}`);
+        }
+        if (pending.until !== undefined) {
+            until = until === undefined ? pending.until : Math.min(until, pending.until);
+        }
+    }
+    return until === undefined ? { team: sources.team, below, reviews } : { team: sources.team, below, reviews, until };
+}
+/**
+ * The sessions' queued work at `now`, read from the register at `eventsPath`, with the asks `sources` hold when given;
+ * none when the register cannot be read, so every part falls back to its session's `share`.
+ */
+export async function readWork(files, eventsPath, priorities, now, sources) {
     const tasks = await readTasks(files, eventsPath);
-    return tasks === undefined ? NO_WORK : queuedWork(tasks, priorities, now);
+    if (tasks === undefined) {
+        return NO_WORK;
+    }
+    return queuedWork(tasks, priorities, now, sources === undefined ? undefined : await readTreeAsks(files, sources, now));
 }
 /** The work cache's file in the usage folder: a name no session id can have, so it is never taken for a session's usage file. */
 export const WORK_CACHE_FILE = 'work.cache.json';
@@ -145,11 +245,20 @@ export const WORK_CACHE_FILE = 'work.cache.json';
  * The work cache's format (2: with each session's p0 ids; 3: each session's weights by priority id; 4: its top task's
  * weight only, T1588, so a format-3 cache of every task's weights is read again; 5: with each task's size base, T2141;
  * 6: with the like tasks, T2194; 7: with the answers awaited, T2656; 8: its p0 ids with the waiting ones whose waits
- * are over, T4388; 9: with its blocker ids apart, T5393); a cache in any other reads as missing and is written again.
+ * are over, T4388; 9: with its blocker ids apart, T5393; 10: keyed by the asks' sources too, T3143); a cache in any other
+ * reads as missing and is written again.
  */
-const WORK_CACHE_FORMAT = 9;
+const WORK_CACHE_FORMAT = 10;
+function sameAsks(a, b) {
+    return a.length === b.length && a.every((stamp, index) => stamp.as === b[index]?.as && stamp.path === b[index]?.path && stamp.stamp === b[index]?.stamp);
+}
 function sameKey(a, b) {
-    return a.tail === b.tail && a.snapshot === b.snapshot && a.priorities.length === b.priorities.length && a.priorities.every((id, index) => id === b.priorities[index]);
+    return (a.tail === b.tail &&
+        a.snapshot === b.snapshot &&
+        a.priorities.length === b.priorities.length &&
+        a.priorities.every((id, index) => id === b.priorities[index]) &&
+        a.team === b.team &&
+        sameAsks(a.asks, b.asks));
 }
 /** A stored stamp: its text, or null for a file that was missing; undefined when the value is neither. */
 function storedStamp(value) {
@@ -160,6 +269,30 @@ function isNumberArray(value) {
 }
 function isStringArray(value) {
     return Array.isArray(value) && value.every((each) => typeof each === 'string');
+}
+/** A stored stamp of an asks' source; undefined when the value is not one. */
+function storedAskStamp(value) {
+    if (!isRecord(value)) {
+        return undefined;
+    }
+    const { as, path } = value;
+    const stamp = storedStamp(value['stamp']);
+    return typeof as === 'string' && typeof path === 'string' && stamp !== undefined ? { as, path, stamp } : undefined;
+}
+/** The stored stamps of the asks' sources; undefined when the value is not a list of them. */
+function storedAskStamps(value) {
+    if (!Array.isArray(value)) {
+        return undefined;
+    }
+    const stamps = [];
+    for (const stored of value) {
+        const stamp = storedAskStamp(stored);
+        if (stamp === undefined) {
+            return undefined;
+        }
+        stamps.push(stamp);
+    }
+    return stamps;
 }
 /** The stored task ids by session (p0 or awaited); undefined when any entry is not a list of ids. */
 function storedIdsBySession(value) {
@@ -245,7 +378,10 @@ function parseWorkCache(text) {
     const tail = storedStamp(key['tail']);
     const snapshot = storedStamp(key['snapshot']);
     const priorities = key['priorities'];
-    if (tail === undefined || snapshot === undefined || !isNumberArray(priorities)) {
+    const team = key['team'];
+    const asks = storedAskStamps(key['asks']);
+    const until = stored['until'];
+    if (tail === undefined || snapshot === undefined || !isNumberArray(priorities) || (team !== null && typeof team !== 'string') || asks === undefined || (until !== null && typeof until !== 'number')) {
         return undefined;
     }
     const weights = new Map();
@@ -256,17 +392,33 @@ function parseWorkCache(text) {
         }
         weights.set(session, byPriority);
     }
-    return { key: { tail, snapshot, priorities }, work: { weights, urgent, blockers, awaited, sizeBases, likeTasks } };
+    return { key: { tail, snapshot, priorities, team, asks }, work: { weights, urgent, blockers, awaited, sizeBases, likeTasks }, until };
 }
-function formatWorkCache(key, work) {
+function formatWorkCache(key, work, until) {
     const weights = Object.fromEntries([...work.weights].map(([session, byPriority]) => [session, Object.fromEntries(byPriority)]));
-    return JSON.stringify({ [VERSION_FIELD]: WORK_CACHE_FORMAT, key, work: weights, urgent: Object.fromEntries(work.urgent), blockers: Object.fromEntries(work.blockers), awaited: Object.fromEntries(work.awaited), sizeBases: Object.fromEntries(work.sizeBases), likeTasks: work.likeTasks });
+    return JSON.stringify({ [VERSION_FIELD]: WORK_CACHE_FORMAT, key, until, work: weights, urgent: Object.fromEntries(work.urgent), blockers: Object.fromEntries(work.blockers), awaited: Object.fromEntries(work.awaited), sizeBases: Object.fromEntries(work.sizeBases), likeTasks: work.likeTasks });
+}
+/** The files the asks of `sources` are read from, each with what it is read as. */
+function askFilesOf(sources) {
+    if (sources === undefined) {
+        return [];
+    }
+    const registers = sources.below.flatMap(({ team, events }) => {
+        const { tail, snapshot } = layoutPaths(events);
+        return [tail, snapshot].map((path) => ({ as: `below ${team}`, path }));
+    });
+    const logs = sources.execLogs.map(({ team, path, security, reviewer }) => ({ as: `exec ${team} ${security} ${reviewer}`, path }));
+    return [...registers, ...logs];
 }
 /** The key of a reading taken now; undefined when a stamp cannot be taken. */
-async function workKeyOf(files, eventsPath, priorities) {
+async function workKeyOf(files, eventsPath, priorities, sources) {
     const { tail, snapshot } = layoutPaths(eventsPath);
     try {
-        return { tail: (await files.stamp(tail)) ?? null, snapshot: (await files.stamp(snapshot)) ?? null, priorities: priorities.map((priority) => priority.id) };
+        const asks = [];
+        for (const file of askFilesOf(sources)) {
+            asks.push({ ...file, stamp: (await files.stamp(file.path)) ?? null });
+        }
+        return { tail: (await files.stamp(tail)) ?? null, snapshot: (await files.stamp(snapshot)) ?? null, priorities: priorities.map((priority) => priority.id), team: sources?.team ?? null, asks };
     }
     catch {
         return undefined;
@@ -277,26 +429,29 @@ async function workKeyOf(files, eventsPath, priorities) {
  * at `cachePath` with what it was read from: the stamps (size and change time) of the register's tail and
  * snapshot, which every write and every rotation changes, and the priority ids that weighed it. While they stay
  * the same the cache is the answer, so a hook takes two stamps and reads one small file, however long the
- * register's history. The stamps are taken before the register is read, so a write between the two leaves a
+ * register's history. With `sources` (T3143) the asks they hold count too (`readTreeAsks`), and their files' stamps
+ * join the key, so a write below the team or to an exec log it reviews is read on the next call; as no write marks
+ * an exec request's window closing, a reading is kept no later than the first such close (`TreeAsks.until`). The stamps are taken before the register is read, so a write between the two leaves a
  * newer stamp and the next call reads again. A missing, damaged or other-format cache, or a changed key, reads
  * the register and writes the cache again. A register that cannot be read is no work, as with `readWork`,
  * and is not cached, nor is a reading whose stamps could not be taken; a cache that cannot be read is missing,
  * and one that cannot be written is left for the next call. It never throws, so the cache never stops the budget.
  */
-export async function cachedWork(files, eventsPath, cachePath, priorities, now) {
-    const key = await workKeyOf(files, eventsPath, priorities);
+export async function cachedWork(files, eventsPath, cachePath, priorities, now, sources) {
+    const key = await workKeyOf(files, eventsPath, priorities, sources);
     if (key === undefined) {
-        return readWork(files, eventsPath, priorities, now);
+        return readWork(files, eventsPath, priorities, now, sources);
     }
     const cached = parseWorkCache(await files.read(cachePath).catch(() => undefined));
-    if (cached !== undefined && sameKey(cached.key, key)) {
+    if (cached !== undefined && sameKey(cached.key, key) && (cached.until === null || now < cached.until)) {
         return cached.work;
     }
     const tasks = await readTasks(files, eventsPath);
     if (tasks === undefined) {
         return NO_WORK;
     }
-    const work = queuedWork(tasks, priorities, now);
-    await files.write(cachePath, formatWorkCache(key, work)).catch(() => undefined);
+    const tree = sources === undefined ? undefined : await readTreeAsks(files, sources, now);
+    const work = queuedWork(tasks, priorities, now, tree);
+    await files.write(cachePath, formatWorkCache(key, work, tree?.until ?? null)).catch(() => undefined);
     return work;
 }

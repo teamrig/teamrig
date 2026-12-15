@@ -34,7 +34,7 @@ const DOCUMENTS_FORM = `--documents takes <document>[,<document>...]; the docume
  */
 export async function events(args, runtime) {
     const publish = args.switches.has('publish');
-    const request = publish ? publishRequestOf(args, runtime) : requestOf(args, runtime);
+    const request = publish ? publishRequestOf(args, runtime) : followRequestOf(args, runtime.env);
     const reached = new ReachedFolders(runtime.files);
     let followed;
     try {
@@ -126,8 +126,9 @@ async function followedOf(request, publish, runtime) {
  * tree of teams is hundreds of files, so an idle follower looks only once a watched folder tells of a change, or
  * every second while any folder it reads cannot be watched, and in any case every {@link EVENTS_FALLBACK_MS}, for a
  * change the system did not tell of. The folders are those the last look reached, watched again whenever they differ.
+ * `teamrig serve` runs the same looks for each followed team (docs/design/serve.md, Events).
  */
-class Looks {
+export class Looks {
     runtime;
     reached;
     sources;
@@ -180,7 +181,11 @@ class Looks {
 function sameFolders(one, other) {
     return one.length === other.length && one.every((folder, index) => folder === other[index]);
 }
-function requestOf(args, runtime) {
+/**
+ * A follower's request from its arguments: `events`' own command line, or a query `teamrig serve` maps onto the same
+ * flags, so both are held to the same checks.
+ */
+export function followRequestOf(args, env) {
     const [extra] = args.positionals;
     if (extra !== undefined) {
         throw new UsageError(`unexpected "${extra}": events names its documents with --documents`);
@@ -189,7 +194,7 @@ function requestOf(args, runtime) {
         throw new UsageError('events answers only as JSON in interface 1: add --json');
     }
     const documents = documentsOf(args.flags.get('documents'), args.flags.has('task'));
-    return { documents, ...scopeFlagsOf(args, runtime.env), ...documentFlagsOf(args, documents), unless: new Map(), speaks: undefined };
+    return { documents, ...scopeFlagsOf(args, env), ...documentFlagsOf(args, documents), unless: new Map(), speaks: undefined };
 }
 /** The flags `--publish` refuses: it publishes one team-wide view of its own team, never one reader's. */
 const PUBLISH_REFUSES = ['documents', 'team', 'owner', 'conversation', 'task', 'range'];
@@ -199,7 +204,7 @@ function publishRequestOf(args, runtime) {
     if (refused !== undefined) {
         throw new UsageError(`--publish publishes its own team's team-wide documents (${PUBLISHED_DOCUMENTS.join(', ')}): drop --${refused}`);
     }
-    const request = requestOf(args, runtime);
+    const request = followRequestOf(args, runtime.env);
     return { ...request, documents: request.session === undefined ? PUBLISHED_DOCUMENTS : [...PUBLISHED_DOCUMENTS, 'inbox'] };
 }
 /**

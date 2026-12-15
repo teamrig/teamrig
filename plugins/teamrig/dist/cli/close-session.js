@@ -26,6 +26,7 @@ export async function closeSession(runtime, paths, closing) {
         idleMinutes: closable.idleMinutes,
         freedMb: closable.heldMb,
         folder: closable.folder,
+        ...(closable.resumeStalled ? { resumeStalled: true } : {}),
     });
     await dropRestoreEntry(runtime, id, closable.record.hostSession);
     return undefined;

@@ -27,10 +27,18 @@ describe('restExemptionOf', () => {
 
   it('exempts a task a leader marked exempt, which nobody waits on, up to the configured priority', () => {
     const marked = { ...LONE, exempt: 'lead' };
-    const exemption = restExemptionOf(HELD, 1, tasks, NO_TASKS_ELSEWHERE);
+    const register = tasksOf(RECHECK, marked, WAITER);
+    const exemption = restExemptionOf(HELD, 1, register, NO_TASKS_ELSEWHERE);
     assert.equal(isExemptFromRest(marked, exemption), true);
     assert.equal(isExemptFromRest({ ...marked, priority: 2 }, exemption), false, 'past the configured priority');
-    assert.equal(isExemptFromRest(marked, restExemptionOf(STOPPED, 1, tasks, NO_TASKS_ELSEWHERE)), false, 'never past a stop');
+    assert.equal(isExemptFromRest(marked, restExemptionOf(STOPPED, 1, register, NO_TASKS_ELSEWHERE)), false, 'never past a stop');
+  });
+
+  it("exempts the review of an outside pull request whose import task is exempted, as it holds the same ref (T7170)", () => {
+    const intake = testTask({ id: 'T4', owner: 'github', ref: 'gh:acme/web#42', exempt: 'github' });
+    const review = { ...LONE, ref: 'gh:acme/web#42' };
+    const exemption = restExemptionOf(HELD, 1, tasksOf(RECHECK, review, WAITER, intake), NO_TASKS_ELSEWHERE);
+    assert.equal(isExemptFromRest(review, exemption), true);
   });
 
   it('exempts the waited-on task up to the configured priority while the daily cap or a plain cut holds the session', () => {

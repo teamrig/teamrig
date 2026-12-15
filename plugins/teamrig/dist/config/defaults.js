@@ -36,6 +36,7 @@ export const DEFAULT_REGISTER = {
     maxText: 300,
     secretPatterns: [],
     requireDescription: true,
+    raiseWaitedOn: true,
     similarThreshold: 0.35,
     requireEvidenceOnDone: true,
     requireSkillOnDone: true,

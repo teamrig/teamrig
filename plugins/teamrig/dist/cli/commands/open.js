@@ -270,6 +270,10 @@ const READY_FRESH = { kind: 'fresh', detail: 'its refresh is ready: it starts fr
  */
 async function reopenOf(runtime, config, closed, project, given) {
     const folder = closed.folder ?? project;
+    // Its host never ran the last resume of this session (T6974): resuming it again would stall the same way.
+    if (closed.resumeStalled === true) {
+        return { verdict: { kind: 'fresh', detail: `its last resume${closed.hostSession === undefined ? '' : ` of session ${closed.hostSession}`} ran no turn` }, folder: project };
+    }
     if (given && !samePath(folder, project, runtime.platform)) {
         return { verdict: { kind: 'fresh', detail: `--project ${project} is not ${folder}, the folder it ran in` }, folder: project };
     }
