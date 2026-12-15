@@ -63,7 +63,10 @@ the rules that apply on every turn, and the project skills in `.claude/skills/` 
   `windowsHide: true`. A queue run in the background has no console, so on Windows a program it starts otherwise opens
   a terminal tab of its own. A call whose window is the point says so on the line above it (`// Shown on purpose:
   <why>`); `src/core/hidden-children.test.ts` holds both.
-- **Typed code with no casts**: no `any`, no `as unknown as`; narrow `unknown` with a type guard.
+- **Typed code with no casts**: no `any`, no cast (`as Foo`, `<Foo>x`, `as unknown as Foo`) and no non-null assertion
+  (`x!`); narrow `unknown` with a type guard, and check a value is there before using it. `as const` and `satisfies`
+  pass. `node tools/ci/casts-cli.ts` names each hit in a TypeScript file the repo holds with its line and column, with
+  no baseline; the local gate, its short checks and `npm run check` run it.
 - **The why in plain words, where the reader finds it**: a comment says why the code is as it is, with a task or issue
   id only as a trace and never a path outside the repo; a pull request that settles a design question says in its
   `## Why` the options weighed and why this one won. There is no decisions folder: the reasons
