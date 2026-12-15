@@ -106,8 +106,8 @@ describe('installTeamrig', () => {
     assert.deepEqual(calls.map(words), [
       'git --version',
       `git clone -q --depth 1 --branch release ${RELEASE_REPO} ${FRESH}`,
-      `/usr/bin/node ${FRESH}/plugins/teamrig/dist/cli/main.js --version`,
       `git -C ${FRESH} rev-parse HEAD`,
+      `/usr/bin/node ${FRESH}/plugins/teamrig/dist/cli/main.js --version`,
       `/usr/bin/node ${CLI} kit install --tag v1.2.3 --commit ${SHA} --yes`,
       `/usr/bin/node ${LAUNCHER} install --yes`,
     ]);
@@ -285,12 +285,20 @@ describe('installTeamrig', () => {
       'git --version',
       `git ls-remote ${RELEASE_REPO} refs/tags/v1.2.3`,
       `git -c advice.detachedHead=false clone -q --depth 1 --branch v1.2.3 ${RELEASE_REPO} ${FRESH}`,
-      `/usr/bin/node ${FRESH}/plugins/teamrig/dist/cli/main.js --version`,
       `git -C ${FRESH} rev-parse HEAD`,
+      `/usr/bin/node ${FRESH}/plugins/teamrig/dist/cli/main.js --version`,
       `/usr/bin/node ${CLI} kit install --tag v1.2.3 --commit ${SHA} --yes`,
       `/usr/bin/node ${LAUNCHER} install --yes`,
     ]);
     assert.ok(report.lines.includes(`CLONED ${RELEASE_REPO} (v1.2.3) into ${CLONE}`));
+  });
+
+  it('runs nothing of a clone whose commit is not the tag\'s, its --version included', () => {
+    const moved: Rule = { when: (call) => call.args.includes('rev-parse'), give: { code: 0, out: 'b'.repeat(40) } };
+    const { calls, run } = fakeRunner([TAG_LISTING, moved]);
+    const report = installTeamrig(input({ pinned: '1.2.3', write: true }), run);
+    assert.equal(report.ok, false);
+    assert.equal(calls.some((call) => call.command === '/usr/bin/node'), false, calls.map(words).join('\n'));
   });
 
   it('refuses a pinned release the repository has no tag for, cloning nothing', () => {

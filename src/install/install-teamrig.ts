@@ -247,16 +247,16 @@ export function installTeamrig(input: InstallInput, run: InstallRunner): Install
     } else {
       must(`clone the release ${pinnedTag}`, 'git', ['-c', 'advice.detachedHead=false', 'clone', '-q', '--depth', '1', '--branch', pinnedTag, RELEASE_REPO, fresh]);
     }
+    // The new clone is this run's own, so git runs in it; never in an install already there. Its commit is checked
+    // before any of its code runs, `--version` included: a tag moved since the listing runs nothing it names.
+    const commit = must(`read the new clone's commit (${kept})`, 'git', ['-C', fresh, 'rev-parse', 'HEAD']).trim();
+    if (tagCommit !== undefined && commit !== tagCommit) {
+      refuse(`FAILED the clone of ${pinnedTag ?? ''} is at ${commit}, not the tag's commit ${tagCommit}; ${kept}`);
+    }
     const version = must(`run the new teamrig (${kept})`, input.nodePath, [cliIn(fresh), '--version']);
     const tag = releaseTagOf(version) ?? refuse(`FAILED the new teamrig printed no version (${version}); ${kept}`);
     if (pinnedTag !== undefined && tag !== pinnedTag) {
       refuse(`FAILED the new teamrig printed ${version.trim()}, not ${pinnedTag}, the release this installer was cut from; ${kept}`);
-    }
-    // The new clone is this run's own, so git runs in it; never in an install already there.
-    const commit = must(`read the new clone's commit (${kept})`, 'git', ['-C', fresh, 'rev-parse', 'HEAD']).trim();
-    if (tagCommit !== undefined && commit !== tagCommit) {
-      // The tag moved between the listing and the clone: what was cloned is not the release the listing named.
-      refuse(`FAILED the clone of ${pinnedTag ?? ''} is at ${commit}, not the tag's commit ${tagCommit}; ${kept}`);
     }
     if (present) {
       moveOrStop(input, clone, aside, lines);
