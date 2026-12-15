@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { errorMessage, isRecord } from '../core/guards.ts';
 import type { Files } from '../core/files.ts';
 import { ConfigReader, type ConfigIssue } from '../config/reader.ts';
-import { readPolicyRules, type PolicyRule } from './rules-read.ts';
+import { readPolicyRules } from '../config/parse.ts';
+import type { PolicyRule } from '../config/types.ts';
 
 export const USER_POLICY_FILE_NAME = 'policy.json';
 

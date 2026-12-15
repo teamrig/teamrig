@@ -1,24 +1,5 @@
-import { EFFORT_LEVELS, type EffortLevel } from '../config/types.ts';
+import { EFFORT_LEVELS, type EffortLevel, type EffortPart, type ModelPart, type WorkKind } from '../config/types.ts';
 import type { ModelLadder } from '../ports/host/models.ts';
-
-/** The kinds of work a range may set apart; a session's own turns are always `work`. */
-export const WORK_KINDS = ['work', 'research', 'checklist', 'lookup'] as const;
-export type WorkKind = (typeof WORK_KINDS)[number];
-
-/** A rule's model part: family names on the host's ladder, and a model the launch passes instead of the usual one. */
-export interface ModelPart {
-  readonly lowest?: string;
-  readonly highest?: string;
-  readonly usual?: string;
-  readonly pin?: string;
-}
-
-/** A rule's effort part, on teamrig's scale. */
-export interface EffortPart {
-  readonly lowest?: EffortLevel;
-  readonly highest?: EffortLevel;
-  readonly usual?: EffortLevel;
-}
 
 /** Where a rule holds: for every team and project of the user, or for one project or one area of it. */
 export type RangeScope = { readonly scope: 'user' } | { readonly scope: 'project' | 'area'; readonly target: string };

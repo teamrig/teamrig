@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { policyLines } from '../../model-range/show.ts';
-import type { PolicyRule } from '../../model-range/rules-read.ts';
+import type { PolicyRule } from '../../config/types.ts';
 import { CliHarness, KIT, TEAM, type RunOptions } from '../../testing/cli-harness.ts';
 import { shippedModels } from '../../testing/shipped-models.ts';
 import { EXIT } from '../runtime.ts';

@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HostModels } from '../ports/host/index.ts';
 import { LADDER, UNPLACED, band } from '../testing/fake-model-ladder.ts';
-import type { PolicyRule } from './rules-read.ts';
+import type { PolicyRule } from '../config/types.ts';
 import { fallbackBandOf, policyLines, rangeRulesOf, UNKNOWN_MODEL, type PolicyShowInput } from './show.ts';
 
 const LEAD = { model: 'large-alias', effort: 'xhigh' } as const;
