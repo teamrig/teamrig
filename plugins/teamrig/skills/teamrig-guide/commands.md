@@ -3229,6 +3229,7 @@ below a frozen one still works. Once marked, every write of the team on this mac
 moved to, while its files stay here for a rollback. Nothing here starts its sessions or works for it either: `launch`
 and the idle pass's reopen are refused, the logon restore drops its sessions with "its team moved to <machine>", and
 its issue watch does not start, a running one stopping at its next round; `close` still runs, to shut its tabs.
+The other teams on its account here hold it no share of the account's day either, as no session of it spends here.
 Marking a team marked before names the mark it replaces.
 
 It is refused, exit 2, when the caller is not the lead, for a team that is neither the caller's nor below it, and for a

@@ -95,12 +95,13 @@ export function workCacheFileOf(team: string): string {
  * read-only, with the asks on each team's sessions from `asksOf` (src/cli/tree-asks.ts `askSourcesOf`, T3143) when given,
  * as the team reads them itself. A register that cannot be read counts each of its
  * sessions at weight 1 (`cachedWork`) and a lift log that cannot be read holds no lift, so another team's folder
- * never stops this team's budget.
+ * never stops this team's budget. A team moved to another machine (`team.moved`, T6037) is left out: its sessions run
+ * there now, so its frozen register here would hold a share of the account's day no session of it spends (T6528).
  */
 export async function accountTeamsOf(files: Files, teams: ReadonlyMap<string, AccountTeamSource>, scope: AccountScope, asksOf?: (team: string) => AskSources): Promise<BudgetSplit[]> {
   const others: BudgetSplit[] = [];
   for (const [team, { kit, config, roster }] of teams) {
-    if (team === scope.team || scope.accounts.get(team) !== scope.account) {
+    if (team === scope.team || scope.accounts.get(team) !== scope.account || config.team?.moved !== undefined) {
       continue;
     }
     const lifts = await liftsOf(files, kit.paths.lifts);
