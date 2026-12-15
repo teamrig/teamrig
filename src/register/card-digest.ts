@@ -50,15 +50,15 @@ function sha256Hex(bytes: Uint8Array): string {
       w[t] = view.getUint32(block * 64 + t * 4);
     }
     for (let t = 16; t < 64; t++) {
-      const x = w[t - 15]!;
-      const y = w[t - 2]!;
+      const x = wordAt(w, t - 15);
+      const y = wordAt(w, t - 2);
       const s0 = rotr(x, 7) ^ rotr(x, 18) ^ (x >>> 3);
       const s1 = rotr(y, 17) ^ rotr(y, 19) ^ (y >>> 10);
-      w[t] = (w[t - 16]! + s0 + w[t - 7]! + s1) >>> 0;
+      w[t] = (wordAt(w, t - 16) + s0 + wordAt(w, t - 7) + s1) >>> 0;
     }
-    let [a, b, c, d, e, f, g, hh] = [h[0]!, h[1]!, h[2]!, h[3]!, h[4]!, h[5]!, h[6]!, h[7]!];
+    let [a, b, c, d, e, f, g, hh] = [wordAt(h, 0), wordAt(h, 1), wordAt(h, 2), wordAt(h, 3), wordAt(h, 4), wordAt(h, 5), wordAt(h, 6), wordAt(h, 7)];
     for (let t = 0; t < 64; t++) {
-      const t1 = (hh + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[t]! + w[t]!) >>> 0;
+      const t1 = (hh + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + wordAt(K, t) + wordAt(w, t)) >>> 0;
       const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
       hh = g;
       g = f;
@@ -69,18 +69,20 @@ function sha256Hex(bytes: Uint8Array): string {
       b = a;
       a = (t1 + t2) >>> 0;
     }
-    h[0] = (h[0]! + a) >>> 0;
-    h[1] = (h[1]! + b) >>> 0;
-    h[2] = (h[2]! + c) >>> 0;
-    h[3] = (h[3]! + d) >>> 0;
-    h[4] = (h[4]! + e) >>> 0;
-    h[5] = (h[5]! + f) >>> 0;
-    h[6] = (h[6]! + g) >>> 0;
-    h[7] = (h[7]! + hh) >>> 0;
+    for (const [i, word] of [a, b, c, d, e, f, g, hh].entries()) {
+      h[i] = (wordAt(h, i) + word) >>> 0;
+    }
   }
   return Array.from(h, (word) => word.toString(16).padStart(8, '0')).join('');
 }
 
 function rotr(x: number, n: number): number {
   return (x >>> n) | (x << (32 - n));
+}
+
+/** `words[index]`: SHA-256's indexes always fall inside its arrays, so one outside is a bug and throws. */
+function wordAt(words: Uint32Array, index: number): number {
+  const word = words[index];
+  if (word === undefined) throw new RangeError(`word ${index} is outside the ${words.length} words`);
+  return word;
 }
