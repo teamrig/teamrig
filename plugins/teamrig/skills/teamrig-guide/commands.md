@@ -8170,6 +8170,34 @@ OK 3 commit(s) in origin/main..HEAD, none over 400 non-test lines or 15 files wi
 
 A commit over the rule without the reason line is `REFUSED` (exit 2).
 
+### teamrig policy
+
+Shows each session's model and effort band: the lowest, usual and highest model family and effort level it may run
+at, from the team config's `policy` rules (for the whole project, or one session with `area`) and your own
+`<kit home>/policy.json` (`{ "rules": [...] }`, no `area`, for every team you run). Each end comes from the narrowest
+rule that sets it: an area's, then the project's, then yours, each for one kind of work before every kind; an end no
+rule sets is teamrig's default (the lead's model family, effort medium to max). A line names the rule each end came
+from, and a kind of work (`research`, `checklist`, `lookup`) gets its own line only where its band differs. It reads
+only: nothing enforces the band yet. On an AI CLI teamrig knows no models of, the band bounds the effort only.
+
+Example:
+
+```sh
+teamrig policy
+```
+
+Output:
+
+```text
+POLICY team app: 1 team rule(s), 0 of your own
+lead: model large..large (usual large), effort medium..max (usual xhigh); every end from teamrig's default
+alpha: model mid..large (usual large), effort medium..max (usual xhigh); from area alpha (model lowest); teamrig's default (the rest)
+  lookup work: ...
+```
+
+A rule your file refuses prints as a `WARN` line first, and the rest still show. A band whose ends cross (a lowest
+above its usual or highest, or a pinned model outside the range) prints `REFUSED` and the clash on its line.
+
 ### teamrig channel
 
 Shows the release channel this machine's teamrig install follows. On the stable channel, the install follows its
