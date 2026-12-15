@@ -7724,6 +7724,8 @@ rule sets is teamrig's default (the lead's model family, effort medium to max). 
 from, and a kind of work (`research`, `checklist`, `lookup`) gets its own line only where its band differs. It reads
 only: nothing enforces the band yet. On an AI CLI teamrig knows no models of, the band bounds the effort only.
 
+Flags: none.
+
 Example:
 
 ```sh
