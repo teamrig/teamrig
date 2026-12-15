@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.570.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.569.0...teamrig-v0.570.0) (2026-12-15)
+
+
+### Features
+
+* **budget:** count the asks from the registers below a team and its pending exec reviews as awaited answers (T3143) ([c4cdb75](https://github.com/teamrig/teamrig/commit/c4cdb7543106914ca437613ddfc103a4c2ce859d))
+* **budget:** every budget reading counts the asks across the team tree (T3143) ([8ef3b77](https://github.com/teamrig/teamrig/commit/8ef3b770e2eb8b41c6067416d64afe9131fbea41))
+* **config:** register.raiseWaitedOn, on by default, raises a task another session waits on to the waiter's priority (T6896) ([e28a09d](https://github.com/teamrig/teamrig/commit/e28a09daab65be1a6bd403ab27dcb63dc7d33173))
+* **core:** open a URL in the person's browser with the system's own opener, no shell (T7171) ([b03ebd2](https://github.com/teamrig/teamrig/commit/b03ebd2edfcc61e23dd357a07020a37b81905349))
+* **exec:** name the requests and runtime pins waiting on the security reviewer (T3143) ([c096c6b](https://github.com/teamrig/teamrig/commit/c096c6b1f3f8bda8cb9099928456317ca5060711))
+* **guards:** the serve record is a secret file, where TEAMRIG_HOME moves the kit home too (T7171) ([8985a70](https://github.com/teamrig/teamrig/commit/8985a703de64525c9c0cf6874da8e8f6ba9aee79))
+* **meeting:** hook meeting-due answers the clash of a meeting at its slot for the tab band (T6141) ([4577af2](https://github.com/teamrig/teamrig/commit/4577af2971763055bb5921633ab85a8a56af5504))
+* **mod:** a band above the prompt names a meeting due while another is on, with Remind and the switch (T6141) ([0c35d4b](https://github.com/teamrig/teamrig/commit/0c35d4b697dd5681eb93a11b61decdf59d5cb363))
+* **mod:** the meeting hand keeps the clash the CLI names and runs a band press as the person's line (T6141) ([6d69e10](https://github.com/teamrig/teamrig/commit/6d69e108fdac650713eabd6d5bd9e91675e88e9c))
+* **register:** a task a p1 waits on rises to p1 in the waiting write, so a review that holds a merge wakes its reviewer (T6896) ([90ac10c](https://github.com/teamrig/teamrig/commit/90ac10ccd3c21ffefa826a910aa7231ad3274270))
+* **register:** budget-exempt work skips the class share hold too, and follows an exempted task's tracker ref and needs (T7170) ([142fc53](https://github.com/teamrig/teamrig/commit/142fc53ed798779562ca4e7d247de82f302b86ce))
+* **serve:** a followed query is checked as events checks its flags and looked at by events' own looks, in the kit reach (T7171) ([837846f](https://github.com/teamrig/teamrig/commit/837846fd2892308270ec3b886d8e39dd8b78c372))
+* **serve:** GET /api/events streams events' frames, one watcher per followed query while a page follows it (T7171) ([5e91ce6](https://github.com/teamrig/teamrig/commit/5e91ce6a2f93ce138db18b756ecc0c175a27965b))
+* **serve:** GET /api/read answers what teamrig read --json answers, its query held to read's own checks (T7171) ([7d95a5f](https://github.com/teamrig/teamrig/commit/7d95a5f6a2b527f56fb13946f6d9b96e1a029ea6))
+* **serve:** teamrig serve starts the local service, or reuses a recorded one that proves its token (T7171) ([d40dd3c](https://github.com/teamrig/teamrig/commit/d40dd3c43d1bfe92ac6f44ec3d7a92b901ed4217))
+* **serve:** the local listener port on 127.0.0.1, the proof and open routes and the security headers (T7171) ([5e5a6d9](https://github.com/teamrig/teamrig/commit/5e5a6d99a0b091fe682aacc3ac083e08e9372e4f))
+* **serve:** the pages come from the app's own folder alone, plain paths and a fixed type map, past every route (T7171) ([15ec54f](https://github.com/teamrig/teamrig/commit/15ec54f3ecff946ec96461d3851f7a1019a97660))
+* **serve:** the request gate, with one-time open codes and minted browser cookies (T7171) ([f2ac057](https://github.com/teamrig/teamrig/commit/f2ac0577a70c61b160b2ff470f0fa5dcebbff9a1))
+* **serve:** the serve ports on the runtime: socket, user-only record, proof and open-code asks, browser (T7171) ([527a400](https://github.com/teamrig/teamrig/commit/527a4008092348c5ab54048d4af87b0417e470ab))
+* **serve:** the serve record, written user-only in one step and reused only after the service proves it holds the token (T7171) ([c085434](https://github.com/teamrig/teamrig/commit/c085434e65c72c0cf26ed1e8ccbd203f0b4f6180))
+* **serve:** the service can end a stream itself, as when what feeds it fails (T7171) ([d9ca528](https://github.com/teamrig/teamrig/commit/d9ca528d0fd1af990c835d53910a409d947d44cf))
+* **serve:** the service keeps 256 built answers by revision, least recently used first out (T7171) ([3c81afb](https://github.com/teamrig/teamrig/commit/3c81afbe24a549ea737b7ba1264421ac48337ea9))
+* **set:** the owner of a task raised by a wait hears it in its inbox (T6896) ([20d302b](https://github.com/teamrig/teamrig/commit/20d302b9e05158376926b85f05de16392fe32a89)), closes [#3309](https://github.com/teamrig/teamrig/issues/3309)
+* **slash:** a press in the band above the prompt runs as the person's own line (T6141) ([67ee6f4](https://github.com/teamrig/teamrig/commit/67ee6f4ab168f29a150ffb95e797d28f1e0f3570))
+* **sync:** an outside person's pull request is imported exempted from budget holds (T7170) ([4fbd3a4](https://github.com/teamrig/teamrig/commit/4fbd3a4d6a40ba11f827cae5583113f17d9bd1d1))
+
+
+### Bug Fixes
+
+* **budget:** an exec request whose window closed is no longer an awaited answer (T3143) ([f2c9924](https://github.com/teamrig/teamrig/commit/f2c9924f9444efd9f58ff2b19572dc9c94661c97))
+* **ci:** every-check waits out a jobs API lag of minutes, not 60 s (T6883) ([3066a61](https://github.com/teamrig/teamrig/commit/3066a61cc3423dc2abab96b6f7fe4f346fe08e12))
+* **register:** only a review or approval ask rises to p1; other waited-on tasks rise to the waiter's priority (T6896) ([fae1811](https://github.com/teamrig/teamrig/commit/fae1811fb4d8b5c8c473a721cf63d5fdd4a6ccae))
+* **release:** npm-publish waits 6 minutes for the registry and says a publish npm accepted is unconfirmed, not unpublished (T7152) ([1ab40ba](https://github.com/teamrig/teamrig/commit/1ab40ba1224ca5d724851e00febca0cbc88e405f))
+* **sessions:** a resume that ran no turn before its close reopens fresh (T6974) ([688b077](https://github.com/teamrig/teamrig/commit/688b0775fc9cf835429712c4f0f677d6f55646d7))
+
 ## [0.569.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.568.0...teamrig-v0.569.0) (2026-12-14)
 
 
