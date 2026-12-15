@@ -106,7 +106,7 @@ function stayText(step: Exclude<JudgedStep, ReopenWish>): string {
 
 /**
  * `idle-open <id> --team <team> --project <dir>`: one reopen the idle pass decided (T1100) of a session teamrig
- * closed, which the pass starts hidden, since the room check and the tab take seconds. The session may have been
+ * closed, or the open of one not running that teamrig did not close, for exempted work (T7188), which the pass starts hidden, since the room check and the tab take seconds. The session may have been
  * opened, or its work done, since the pass, so it judges it again as the pass does (`judgeSession`): kept, it opens
  * nothing. An install may have begun since the pass too, so it keeps it closed on an install not settled
  * (`installStateOf`). Else it opens it as `teamrig open` does (`openSession`: in its last Claude Code session when

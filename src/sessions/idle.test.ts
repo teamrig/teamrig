@@ -11,7 +11,7 @@ import { testConfig } from '../testing/config.ts';
 import { testTask } from '../testing/task.ts';
 import type { StartGate } from '../wake/start-gate.ts';
 import { restExemptionOf } from '../wake/exempt.ts';
-import { lastTurnAtOf, reopenVerdict, soonTimeWaitOf, tabActivityOf, TIME_WAIT_GUARD_MINUTES, type ReopenInput, type ReopenVerdict } from './idle.ts';
+import { awayVerdict, lastTurnAtOf, reopenVerdict, soonTimeWaitOf, tabActivityOf, TIME_WAIT_GUARD_MINUTES, type AwayVerdict, type ReopenInput, type ReopenVerdict } from './idle.ts';
 
 const reader = shippedTranscripts();
 const MINUTE = 60_000;
@@ -165,6 +165,23 @@ describe('soonTimeWaitOf', () => {
       timeWait('T5', '2030-01-08 10:20', { status: 'dropped' }),
     );
     assert.equal(soonTimeWaitOf(tasks, 'alpha', 2, NOW, UTC), undefined);
+  });
+});
+
+describe('awayVerdict (T7188)', () => {
+  const away = (tasks: ReadonlyMap<string, Task>): AwayVerdict => awayVerdict({ tasks, elsewhere: NO_TASKS_ELSEWHERE, session: 'alpha', parking: TEST_PARKING, startGate: OPEN_GATE, now: NOW, zone: UTC });
+  const PULL = 'gh:acme/web#7';
+
+  it("opens for an outside pull request's review it can start, seen or not, through the import task's exemption", () => {
+    const imported = testTask({ id: 'T2', owner: 'watcher', ref: PULL, exempt: 'import', ownerSeenAt: SEEN });
+    const review = testTask({ id: 'T5', priority: 1, ref: PULL, ownerSeenAt: SEEN });
+    assert.deepEqual(away(tasksOf(imported, review)), { kind: 'exempted', tasks: [review] });
+  });
+
+  it('stays away for unexempted work, even a p0, and for exempted work it cannot start yet', () => {
+    assert.deepEqual(away(tasksOf(testTask({ id: 'T4', priority: 0 }))), { kind: 'stay' });
+    const waiting = testTask({ id: 'T6', exempt: 'lead', status: 'waiting', waits: [{ kind: 'time', at: '2030-01-09 10:00' }] });
+    assert.deepEqual(away(tasksOf(waiting)), { kind: 'stay' });
   });
 });
 

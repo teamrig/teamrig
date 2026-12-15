@@ -12,7 +12,7 @@ import type { WakeAsk } from '../wake/asks.ts';
 import { startableTasks } from '../wake/day-start.ts';
 import { isNews, type WakeRest } from '../wake/decide.ts';
 import type { RestExemption } from '../wake/exempt.ts';
-import { budgetExemptTasks } from '../register/waited-on.ts';
+import { budgetExemptTasks, exemptedWork } from '../register/waited-on.ts';
 import { startsNow, type StartGate } from '../wake/start-gate.ts';
 
 /**
@@ -233,4 +233,25 @@ export function reopenVerdict(input: ReopenInput): ReopenVerdict {
   }
   const startable = startableTasks(tasks, elsewhere, session, now, zone, parking).filter(starts);
   return startable.length === 0 ? { kind: 'stay' } : { kind: 'day-start', at: dayStart, tasks: startable };
+}
+
+/** What a session teamrig did not close opens for: its work and the clock, with no close to weigh news against. */
+export type AwayInput = Pick<ReopenInput, 'tasks' | 'elsewhere' | 'session' | 'parking' | 'startGate' | 'now' | 'zone'>;
+
+/** Whether a session teamrig did not close opens: for exempted work it can start (`exempted`), else it stays away. */
+export type AwayVerdict = { readonly kind: 'exempted'; readonly tasks: readonly Task[] } | { readonly kind: 'stay' };
+
+/**
+ * Whether a session that is not running and that teamrig did not close opens now (T7188). Its person may have closed
+ * it, so only the work no hold may keep waiting opens it: exempted work it can start (`exemptedWork`), such as a review
+ * of an outside contributor's pull request, whatever its rest and whether or not it saw the work before. An outside
+ * pull request waited a whole day on a review whose session had no tab, since teamrig reopened only what it closed.
+ */
+export function awayVerdict(input: AwayInput): AwayVerdict {
+  const { tasks, elsewhere, session, now, zone, parking } = input;
+  const exempted = exemptedWork(tasks, elsewhere);
+  const context = waitContext(tasks, new Date(now), zone, elsewhere);
+  const budgetExempt = budgetExemptTasks(tasks, elsewhere);
+  const startable = startableTasks(tasks, elsewhere, session, now, zone, parking).filter((task) => exempted.has(task.id) && startsNow(task, tasks, context, input.startGate, budgetExempt));
+  return startable.length === 0 ? { kind: 'stay' } : { kind: 'exempted', tasks: startable };
 }
