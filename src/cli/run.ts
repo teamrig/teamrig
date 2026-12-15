@@ -99,6 +99,7 @@ const sessionsCommands = () => import('./commands/sessions.ts');
 const closeCommands = () => import('./commands/close.ts');
 const holdCommands = () => import('./commands/hold.ts');
 const commitsCommands = () => import('./commands/commits.ts');
+const policyCommands = () => import('./commands/policy.ts');
 const changesCommands = () => import('./commands/changes.ts');
 const secretsCommands = () => import('./commands/secrets.ts');
 const stampCommands = () => import('./commands/stamp.ts');
@@ -423,6 +424,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   steps: { effect: 'read', flags: [], load: async () => (await stepsCommands()).list },
   'steps run': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await stepsCommands()).run },
   'commits check': { effect: 'read', flags: ['base', 'tip'], load: async () => (await commitsCommands()).check },
+  policy: { effect: 'read', flags: [], load: async () => (await policyCommands()).policy },
   changes: { effect: 'read', flags: ['since', 'until', 'file', 'area'], load: async () => (await changesCommands()).changes },
   'secrets staged': { effect: 'read', flags: [], load: async () => (await secretsCommands()).staged },
   'secrets message': { effect: 'read', flags: [], load: async () => (await secretsCommands()).message },
@@ -1491,6 +1493,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       is for the person alone, REFUSED where an agent runs it
   commits check --base <ref> [--tip <ref>]   commits in base..tip (default HEAD) over the size rule
       with no reason line; any is REFUSED, for a merge script or CI
+  policy   each session's model and effort band from the config's policy rules and your own
+      <kit home>/policy.json, naming the rule each end comes from; a band the rules leave empty is
+      REFUSED on its line; nothing enforces the band yet
   changes --since <version|date> [--until <version|date>] [--file <path>] [--area <area>]   what changed
       in the team's project, newest release first: its change notes, its tasks and its commits
       (changes.sources); a version it never released is REFUSED with the ones it did

@@ -976,6 +976,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       is for the person alone, REFUSED where an agent runs it
   commits check --base <ref> [--tip <ref>]   commits in base..tip (default HEAD) over the size rule
       with no reason line; any is REFUSED, for a merge script or CI
+  policy   each session's model and effort band from the config's policy rules and your own
+      <kit home>/policy.json, naming the rule each end comes from; a band the rules leave empty is
+      REFUSED on its line; nothing enforces the band yet
   changes --since <version|date> [--until <version|date>] [--file <path>] [--area <area>]   what changed
       in the team's project, newest release first: its change notes, its tasks and its commits
       (changes.sources); a version it never released is REFUSED with the ones it did
