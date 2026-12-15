@@ -54,12 +54,14 @@ describe('the steps liars', () => {
       [port.reloadPlugins, port.exit, port.pluginCommand(world.plugin), port.resume(world.session), port.updatePlugin(world.plugin, world.marketplace), port.updateHost],
       ['', '', '', '', '', ''],
     );
+    assert.deepEqual(port.byHand?.(world.plugin), []);
   });
 
   it('yesSteps names one fixed step for everything, naming nothing it acts on', () => {
     const { port, world } = yesSteps();
     const steps = [port.reloadPlugins, port.exit, port.pluginCommand(world.plugin), port.resume(world.session), port.updatePlugin(world.plugin, world.marketplace), port.updateHost];
     assert.deepEqual(new Set(steps), new Set(['do it']));
+    assert.deepEqual(port.byHand?.(world.plugin), ['do it', 'do it']);
   });
 });
 
