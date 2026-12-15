@@ -3204,7 +3204,8 @@ its AI CLI names here, never at a path the record spells out. With the owner's `
 files, then the record and the folders that leaves empty, never the AI CLI's own folder; when anything was kept, the
 folder and the record stay, so the undo can run again. A record that is not
 one this teamrig wrote for that team, a path outside the team's folder or a link on the way refuses it, exit 2.
-Tasks the team added after the import are not listed apart: `tasks.jsonl` shows as changed and is kept.
+When the team's events file changed since the import, the dry run names each task added since (`ADDED T<n>`), whose
+history that kept file holds; a record written before teamrig kept the imported task ids prints `ADDED unknown`.
 
 Flags:
 

@@ -4,7 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { loadConfig } from '../../config/load.ts';
 import type { JsonRecord } from '../../core/guards.ts';
-import { parseObject } from '../../core/jsonl.ts';
+import { parseObject, toJsonlLine } from '../../core/jsonl.ts';
+import { EVENT_VERSION } from '../../register/events.ts';
 import type { PathProbe } from '../../core/path-probe.ts';
 import { TEAM_POINTER } from '../../core/team.ts';
 import type { PointerGit } from '../../setup/pointer-ignore.ts';
@@ -466,6 +467,19 @@ describe('teamrig team import --undo', () => {
     assert.deepEqual(startingWith(result, 'KEPT '), ['KEPT notes/board.md', 'KEPT notes/new.md']);
     assert.match(startingWith(result, 'UNDONE ')[0] ?? '', /2 kept, so the folder and its import record stay/);
     assert.notEqual(await kit.files.read(join(teamHomeOf('shop'), 'state', 'imported.json')), undefined);
+  });
+
+  it('names each task the team added since the import, which the kept events file holds (T6524)', async () => {
+    const created = (id: string): string => toJsonlLine({ v: EVENT_VERSION, type: 'create', id, at: '2030-01-07T09:00:00.000Z', by: 'lead', task: { title: `Task ${id}`, owner: 'lead', source: 'lead', ref: null, priority: 2, due: null, goals: [], week: null, after: [] } });
+    const kit = await withBundle({ extra: [{ path: 'state/events.jsonl', text: created('T1') }] });
+    const done = await importOf(kit, ['--yes', '--manifest-sha', await manifestShaOf(kit)]);
+    assert.equal(done.code, EXIT.ok, printed(done));
+    const events = join(teamHomeOf('shop'), 'state', 'events.jsonl');
+    await kit.files.write(events, `${(await kit.files.read(events)) ?? ''}${created('T2')}`);
+    const dry = await undoOf(kit);
+    assert.equal(dry.code, EXIT.ok, printed(dry));
+    assert.deepEqual(startingWith(dry, 'CHANGED '), ['CHANGED state/events.jsonl: changed since the import, kept']);
+    assert.deepEqual(startingWith(dry, 'ADDED '), ['ADDED T2: added since the import, kept in the changed events file']);
   });
 
   it('refuses a team with no import record, exit 2', async () => {

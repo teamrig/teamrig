@@ -67,6 +67,31 @@ describe('planUndo', () => {
     assert.deepEqual([...plan.extras].sort(), ['inbox', 'notes/new.md']);
   });
 
+  it('names each task the team added since the import in the changed events file, none while it is unchanged (T6524)', async () => {
+    const listed = Object.entries(WRITTEN).map(([path, text]) => ({ path, sha256: shaOf(text) }));
+    const disk = imported({ [IMPORT_RECORD_PATH]: recordText(listed, { tasks: ['T1'] }) });
+    assert.deepEqual(planned(await planOf(disk)).addedTasks, []);
+    await disk.write(join(SHOP, 'state', 'events.jsonl'), '{"id":"T1"}\n{"id":"T2"}\n{"id":"T1"}\n{"id":"T3"}\n');
+    assert.deepEqual(planned(await planOf(disk)).addedTasks, ['T2', 'T3']);
+  });
+
+  it('cannot name the added tasks from a record written before T6524, which lists none', async () => {
+    const disk = imported();
+    await disk.write(join(SHOP, 'state', 'events.jsonl'), '{"id":"T1"}\n{"id":"T2"}\n');
+    assert.equal(planned(await planOf(disk)).addedTasks, undefined);
+  });
+
+  it('refuses a record whose tasks is no list of task ids (T6524)', async () => {
+    const listed = Object.entries(WRITTEN).map(([path, text]) => ({ path, sha256: shaOf(text) }));
+    for (const [tasks, reason] of [
+      ['T1', /its tasks is no list/],
+      [['T1', 'X2'], /a tasks entry is no task id/],
+      [[1], /a tasks entry is no task id/],
+    ] as const) {
+      assert.match(refusal(await planOf(imported({ [IMPORT_RECORD_PATH]: recordText(listed, { tasks }) }))), reason);
+    }
+  });
+
   it('refuses a team with no record, a name that is no team, and a record of another team or format', async () => {
     assert.match(refusal(await planOf(new MemoryFiles({ [join(SHOP, 'config.json')]: '{}' }))), /has no import record/);
     assert.match(refusal(await planOf(imported(), '../shop')), /is no team name/);

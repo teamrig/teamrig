@@ -8,7 +8,7 @@ import { sha256Of } from '../setup/backup.ts';
 import { checkImport, EVENTS_PATH } from './import-checks.ts';
 import type { PlannedHostImport } from './import-host-plan.ts';
 import type { ImportPlan, PlannedImportFile, PlannedTeam } from './import-plan.ts';
-import { IMPORT_RECORD_FORMAT, IMPORT_RECORD_PATH, importWrites, type TeamImportWrites } from './import-writes.ts';
+import { IMPORT_RECORD_FORMAT, IMPORT_RECORD_PATH, importWrites, taskIdsIn, type TeamImportWrites } from './import-writes.ts';
 
 async function schemaOf(): Promise<JsonRecord> {
   const raw: unknown = JSON.parse(await readFile(new URL('../../plugins/teamrig/config.schema.json', import.meta.url), 'utf8'));
@@ -82,8 +82,20 @@ describe('importWrites', () => {
       manifestSha256: SHA,
       files: plan.files.filter((file) => file.team === 'app').map((file) => ({ path: file.path, sha256: file.sha256 })),
       hostFiles: [],
+      tasks: [],
     });
     assert.equal(writes[0]?.record.path, IMPORT_RECORD_PATH);
+  });
+
+  it('records the task ids each team imported, so the undo can name the tasks added since (T6524)', async () => {
+    const plan = planOf([teamOf('app', undefined), teamOf('web', 'app')], [configOf('app', APP), eventsOf('app', 'T7', 'po'), configOf('web', WEB)]);
+    const writes = await writesOf(plan);
+    assert.deepEqual([recordIn(writes, 'app')['tasks'], recordIn(writes, 'web')['tasks']], [['T7'], []]);
+  });
+
+  it('reads each task id an events text names once, a line of a newer shape too, and skips what is no task id (T6524)', () => {
+    const text = ['{"v":1,"id":"T3"}', '{"v":99,"id":"T5","type":"later"}', '{"id":"T3"}', '{"id":"X1"}', 'not json', '{"id":7}', ''].join('\n');
+    assert.deepEqual(taskIdsIn(text), ['T3', 'T5']);
   });
 
   it("writes a team made root with its detach's config and the rules of the teams above appended", async () => {
