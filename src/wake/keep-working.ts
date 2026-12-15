@@ -4,12 +4,11 @@ import type { TimeZone } from '../core/zone.ts';
 import type { Task } from '../register/fold.ts';
 import type { ParkRules } from '../register/park.ts';
 import type { TasksElsewhere } from '../register/tree.ts';
-import { waitContext, waitsText } from '../register/waits.ts';
-import { budgetExemptTasks } from '../register/waited-on.ts';
+import { waitsText } from '../register/waits.ts';
 import { startableTasks } from './day-start.ts';
 import { taskListText, type WakeRest } from './decide.ts';
 import { isExemptFromRest, restExemptionOf } from './exempt.ts';
-import { startsNow, type StartGate } from './start-gate.ts';
+import { startableUnderGate, type StartGate } from './start-gate.ts';
 
 /**
  * A session whose task goes waiting keeps working its other tasks. `set` to waiting records a keep-working ask
@@ -19,7 +18,7 @@ import { startsNow, type StartGate } from './start-gate.ts';
  * to its work). Work it can start
  * is its own task it can go on with besides the waiting one (`startableTasks`), so a task not started yet that comes
  * after the waiting one, directly or through another unfinished task, stays untouched, and so does one the WIP rule
- * would hold at its start (`startsNow`): a push to work the rule holds behind ranked work, or behind a class's spent
+ * would hold at its start (`startableUnderGate`): a push to work the rule holds behind ranked work, or behind a class's spent
  * share of the week, leaves the session either breaking that order or looping on the hook (T2822). With nothing it
  * can start, the turn ends as it would. A session pushed once is not pushed again within {@link KEEP_WORKING_GAP_MS}
  * of that push (T2538, T2217 F4): a second push that hour mostly met a session already on that work, and woke a short
@@ -68,10 +67,9 @@ export function keepWorkingOf(input: KeepWorkingInput): KeepWorking | undefined 
   if (rest.quiet || (rest.held && exemption === undefined) || waiting?.owner !== session || waiting.status !== 'waiting') {
     return undefined;
   }
-  const context = waitContext(tasks, new Date(now), zone, elsewhere);
-  const budgetExempt = budgetExemptTasks(tasks, elsewhere);
   const allowed = (task: Task): boolean => !rest.held || isExemptFromRest(task, exemption);
-  const startable = startableTasks(tasks, elsewhere, session, now, zone, parking).filter((task) => task.id !== waiting.id && allowed(task) && startsNow(task, tasks, context, startGate, budgetExempt));
+  const others = startableTasks(tasks, elsewhere, session, now, zone, parking).filter((task) => task.id !== waiting.id && allowed(task));
+  const startable = startableUnderGate(others, tasks, elsewhere, now, zone, startGate);
   return startable.length === 0 ? undefined : { waiting, startable };
 }
 

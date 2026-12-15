@@ -16,7 +16,7 @@ import type { Task } from '../register/fold.ts';
 import { parkRulesOf } from '../register/park.ts';
 import type { TasksElsewhere } from '../register/tree.ts';
 import type { SessionTranscripts } from '../ports/host/index.ts';
-import { waitContext, waitSpelling } from '../register/waits.ts';
+import { waitSpelling } from '../register/waits.ts';
 import { lastTurnAtOf, soonTimeWaitOf, tabActivityOf, TIME_WAIT_GUARD_MINUTES, type TabActivity } from '../sessions/idle.ts';
 import { leaderHoldOf, leadNeverCloses } from '../sessions/leader-hold.ts';
 import { measureSessions, runningPlaces, type SessionPlace } from '../sessions/measure.ts';
@@ -27,8 +27,7 @@ import { seenLinesOf, unseenLinesOf } from '../inbox/inbox.ts';
 import { asksNowOf, urgentLinesText, WakeAsks, type WakeAsk } from '../wake/asks.ts';
 import { startableTasks } from '../wake/day-start.ts';
 import type { RestExemption } from '../wake/exempt.ts';
-import { budgetExemptTasks } from '../register/waited-on.ts';
-import { startsNow, type StartGate } from '../wake/start-gate.ts';
+import { startableUnderGate, type StartGate } from '../wake/start-gate.ts';
 import { queuedTasksOf } from '../wake/rush-poke.ts';
 import { inboxDepsOf } from './inbox-deps.ts';
 import { readStartGate } from './start-gate.ts';
@@ -267,13 +266,11 @@ export function neverClosedWhy(config: KitConfig, roster: Roster, facts: Pick<Id
 
 /**
  * The work `id` can start within `maxPriority` and its rest's exemption, most urgent first (`startableTasks`), less the
- * work the WIP rule would refuse at its start (`startsNow`, T6534).
+ * work the WIP rule would refuse at its start (`startableUnderGate`, T6534).
  */
 export function startableOf(config: KitConfig, facts: Pick<IdleFacts, 'tasks' | 'elsewhere' | 'now' | 'zone' | 'startGate'>, id: string, cap: Pick<IdleOptions, 'maxPriority' | 'exemption'>): readonly Task[] {
   const { tasks, elsewhere, now, zone, startGate } = facts;
-  const context = waitContext(tasks, new Date(now), zone, elsewhere);
-  const budgetExempt = budgetExemptTasks(tasks, elsewhere);
-  return startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config), cap.maxPriority, cap.exemption).filter((task) => startsNow(task, tasks, context, startGate, budgetExempt));
+  return startableUnderGate(startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config), cap.maxPriority, cap.exemption), tasks, elsewhere, now, zone, startGate);
 }
 
 /**

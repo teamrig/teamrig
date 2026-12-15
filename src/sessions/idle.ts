@@ -4,7 +4,6 @@ import type { EntryKind, InputEntry, ReplyEntry, TranscriptReader } from '../por
 import type { Task } from '../register/fold.ts';
 import type { ParkRules } from '../register/park.ts';
 import { TaskTree, type TasksElsewhere, type WaitingOnYou } from '../register/tree.ts';
-import { waitContext } from '../register/waits.ts';
 import { isRightNow } from '../config/priorities.ts';
 import { asksDecision, inputTextOf } from '../tabs/status.ts';
 import { replyOf } from '../turn-log/reply.ts';
@@ -12,8 +11,8 @@ import type { WakeAsk } from '../wake/asks.ts';
 import { startableTasks } from '../wake/day-start.ts';
 import { isNews, type WakeRest } from '../wake/decide.ts';
 import type { RestExemption } from '../wake/exempt.ts';
-import { budgetExemptTasks, exemptedWork } from '../register/waited-on.ts';
-import { startsNow, type StartGate } from '../wake/start-gate.ts';
+import { exemptedWork } from '../register/waited-on.ts';
+import { startableUnderGate, type StartGate } from '../wake/start-gate.ts';
 
 /**
  * Whether an idle session closes and a closed one reopens, pure (T1100). One rule serves both: a session closes when
@@ -213,10 +212,8 @@ export function reopenVerdict(input: ReopenInput): ReopenVerdict {
   if (waiting.length > 0) {
     return { kind: 'needed', waiting };
   }
-  const context = waitContext(tasks, new Date(now), zone, elsewhere);
-  const budgetExempt = budgetExemptTasks(tasks, elsewhere);
-  const starts = (task: Task): boolean => startsNow(task, tasks, context, input.startGate, budgetExempt);
-  const handed = startableTasks(tasks, elsewhere, session, now, zone, parking, input.maxPriority, input.exemption).filter((task) => isNews(task, session, tasks, elsewhere, zone) && starts(task));
+  const news = startableTasks(tasks, elsewhere, session, now, zone, parking, input.maxPriority, input.exemption).filter((task) => isNews(task, session, tasks, elsewhere, zone));
+  const handed = startableUnderGate(news, tasks, elsewhere, now, zone, input.startGate);
   if (handed.length > 0) {
     return { kind: 'handed', tasks: handed };
   }
@@ -231,7 +228,7 @@ export function reopenVerdict(input: ReopenInput): ReopenVerdict {
   if (dayStart === undefined || dayStart > now || dayStart <= input.closedAt) {
     return { kind: 'stay' };
   }
-  const startable = startableTasks(tasks, elsewhere, session, now, zone, parking).filter(starts);
+  const startable = startableUnderGate(startableTasks(tasks, elsewhere, session, now, zone, parking), tasks, elsewhere, now, zone, input.startGate);
   return startable.length === 0 ? { kind: 'stay' } : { kind: 'day-start', at: dayStart, tasks: startable };
 }
 
@@ -250,8 +247,7 @@ export type AwayVerdict = { readonly kind: 'exempted'; readonly tasks: readonly 
 export function awayVerdict(input: AwayInput): AwayVerdict {
   const { tasks, elsewhere, session, now, zone, parking } = input;
   const exempted = exemptedWork(tasks, elsewhere);
-  const context = waitContext(tasks, new Date(now), zone, elsewhere);
-  const budgetExempt = budgetExemptTasks(tasks, elsewhere);
-  const startable = startableTasks(tasks, elsewhere, session, now, zone, parking).filter((task) => exempted.has(task.id) && startsNow(task, tasks, context, input.startGate, budgetExempt));
+  const work = startableTasks(tasks, elsewhere, session, now, zone, parking).filter((task) => exempted.has(task.id));
+  const startable = startableUnderGate(work, tasks, elsewhere, now, zone, input.startGate);
   return startable.length === 0 ? { kind: 'stay' } : { kind: 'exempted', tasks: startable };
 }

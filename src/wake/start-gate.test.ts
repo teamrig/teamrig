@@ -6,7 +6,7 @@ import { NO_TASKS_ELSEWHERE } from '../register/tree.ts';
 import { waitContext } from '../register/waits.ts';
 import { testConfig } from '../testing/config.ts';
 import { testTask } from '../testing/task.ts';
-import { startsNow, type StartGate } from './start-gate.ts';
+import { startableUnderGate, startsNow, type StartGate } from './start-gate.ts';
 
 const { priorities: focus, register } = testConfig();
 const OPEN: StartGate = { focus, ownerSource: register.ownerSource, spentClasses: new Set(), goals: undefined };
@@ -71,5 +71,27 @@ describe('startsNow', () => {
     const conserving: StartGate = { ...OPEN, spentClasses: new Set(['Improvements']) };
     assert.equal(startsNow(improvement, tasksOf(upkeep, improvement), CONTEXT, conserving, NONE_WAITED_ON), false);
     assert.equal(startsNow(improvement, tasksOf(upkeep, improvement), CONTEXT, conserving, waitedOn), true);
+  });
+});
+
+describe('startableUnderGate', () => {
+  const NOW = Date.parse('2030-01-08T10:00:00.000Z');
+  const fixed: StartGate = { ...OPEN, focus: { ...focus, allocationPolicy: 'fixed' }, spentClasses: new Set(['Improvements']) };
+
+  it('keeps, in their order, only the tasks the WIP rule lets start now (T6549)', () => {
+    const upkeep = testTask({ id: 'T5', workClass: focus.maintenanceClass });
+    const improvement = testTask({ id: 'T4', workClass: 'Improvements' });
+    const roadmap = testTask({ id: 'T6', workClass: focus.roadmapClass });
+    const tasks = tasksOf(upkeep, improvement, roadmap);
+    const kept = startableUnderGate([roadmap, improvement, upkeep], tasks, NO_TASKS_ELSEWHERE, NOW, TimeZone.UTC, fixed);
+    assert.deepEqual(kept.map((task) => task.id), ['T6', 'T5']);
+    assert.deepEqual(startableUnderGate([improvement], tasksOf(improvement), NO_TASKS_ELSEWHERE, NOW, TimeZone.UTC, OPEN).map((task) => task.id), ['T4'], 'no class spent: nothing held');
+  });
+
+  it('keeps a task another session waits on past its spent share (T6455)', () => {
+    const improvement = testTask({ id: 'T4', workClass: 'Improvements', owner: 'alpha' });
+    const asker = testTask({ id: 'T7', owner: 'bravo', status: 'waiting', waits: [{ kind: 'task', id: 'T4' }] });
+    const tasks = tasksOf(improvement, asker);
+    assert.deepEqual(startableUnderGate([improvement], tasks, NO_TASKS_ELSEWHERE, NOW, TimeZone.UTC, fixed).map((task) => task.id), ['T4']);
   });
 });
