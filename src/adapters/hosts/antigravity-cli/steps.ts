@@ -21,5 +21,5 @@ export const hostSteps: HostSteps = {
   resume: (id) => `${PROGRAM} --conversation ${id}`,
   updatePlugin: (plugin) => `${plugin} kit update --yes, then ${plugin} setup skills --host ${declaration.id} --yes`,
   updateHost: `${PROGRAM} update`,
-  byHand: () => [`sign in to Antigravity CLI when ${PROGRAM} asks at its first start`],
+  byHand: () => [`sign in when ${PROGRAM} asks at its first start`],
 };

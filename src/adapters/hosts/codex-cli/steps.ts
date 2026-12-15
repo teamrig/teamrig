@@ -15,7 +15,7 @@ export const hostSteps: HostSteps = {
   updatePlugin: (plugin, marketplace) => `${PROGRAM} plugin add ${plugin}@${marketplace}`,
   updateHost: `${PROGRAM} update`,
   byHand: (plugin) => [
-    `sign in to Codex CLI: ${PROGRAM} login`,
+    `sign in: ${PROGRAM} login`,
     `in a ${PROGRAM} session, type /hooks and trust each of ${plugin}'s hooks`,
   ],
 };

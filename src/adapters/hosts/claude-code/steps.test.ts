@@ -17,7 +17,7 @@ describe('Claude Code steps', () => {
 
   it('names its sign-in and the folder trust as what a person does by hand after a plugin install (T7022)', () => {
     assert.deepEqual(hostSteps.byHand?.('teamrig'), [
-      'sign in to Claude Code: run claude, then type /login if it says you are not signed in',
+      'sign in: run claude, then type /login if it says you are not signed in',
       'trust each project folder when claude asks at its first session there',
     ]);
   });
