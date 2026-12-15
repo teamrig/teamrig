@@ -194,6 +194,7 @@ const installCommand = () => import('./commands/install.ts');
 const auditCommand = () => import('./commands/audit.ts');
 const readCommand = () => import('./commands/read.ts');
 const eventsCommand = () => import('./commands/events.ts');
+const serveCommand = () => import('./commands/serve.ts');
 
 const TASK_FIELDS = ['title', 'description', 'owner', 'ref', 'priority', 'due', 'goals', 'week', 'after', 'size', 'type', 'class', 'level'];
 /** The parts of a bug's review `set` gives (register/review.ts REVIEW_FLAGS). */
@@ -312,6 +313,8 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   read: { effect: 'read', flags: ['session', 'team', 'owner', 'since', 'conversation', 'unless', 'interface', 'task', 'range', 'max-bytes', 'after', 'finished-within'], switches: ['json'], load: async () => (await readCommand()).read },
   // A follower a program starts and reads until one of the two ends: `/teamrig` would wait on it for good, so it is no `read`.
   events: { effect: 'internal', flags: ['documents', 'session', 'team', 'owner', 'since', 'conversation', 'task', 'range', 'finished-within'], switches: ['json', 'publish'], load: async () => (await eventsCommand()).events },
+  // The local service the app reads, which runs until it is ended: like `events`, no `read` a slash command could wait on.
+  serve: { effect: 'internal', flags: ['port'], switches: ['open'], load: async () => (await serveCommand()).serve },
   sessions: { effect: 'read', flags: ['project'], switches: ['pass'], load: async () => (await sessionsCommands()).sessions },
   close: { effect: 'write', flags: ['session', 'project'], switches: ['yes'], load: async () => (await closeCommands()).close },
   'cleanup launchers': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await cleanupCommands()).cleanupLaunchers },
