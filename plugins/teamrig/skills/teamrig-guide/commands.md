@@ -4000,8 +4000,9 @@ start under the wake priority its budget leaves it, no [urgent line](hooks.md#ur
 pass](hooks.md#the-idle-pass) wakes it first, then closes it if it stays quiet), `KEEP` one it keeps open and why,
 `REOPEN` a session teamrig closed that the wake check would now wake (urgent lines
 posted for it, work handed to it since its close, or, unless its budget rests it, [open.idle.reopenUnreadLines] (10)
-inbox lines it has not seen, or the day's start with work it can start), `LATER` such a session
-this pass leaves for the next (one reopen a pass, urgent lines first, the oldest first, then the most urgent top task,
+inbox lines it has not seen, or the day's start with work it can start), or one not running that teamrig did not
+close that has [exempted work](hooks.md#the-idle-pass) it can start, `LATER` such a session
+this pass leaves for the next (one reopen a pass, right-now and exempted work first, then urgent lines, the oldest first, then the most urgent top task,
 then a pile of unseen lines, and only on a settled plugin install with room on the host), `CLOSED` one teamrig closed with nothing it can start,
 and `AWAY` one not running that teamrig did not close; then a `PASS` total. A session whose project folder
 (`launch.<id>.project`, else `team.project`, else the folder holding the team's pointer) is no folder holds only
