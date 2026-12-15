@@ -3952,7 +3952,9 @@ Flags:
   127.0.0.1:<port> could not be listened on (...)` and exit 2.
 - `--open`: opens the app in your browser with a one-time code, good once and for 60 seconds, which the service swaps
   for a cookie of that browser alone. With a service already running, it asks that one for the code. With no browser
-  on the system it prints a `FAILED` line on stderr and the fresh service still serves.
+  on the system it prints a `FAILED` line on stderr and the fresh service still serves. A browser that gets a 401
+  at the code's address found it already spent: run `teamrig serve --open` again. On Linux, where other local users
+  can list command lines, suspect that one of them spent it first.
 
 The pages come from the `app` folder of the installed plugin. A request whose `Host` is not this address and port, or
 whose `Origin` or `Sec-Fetch-Site` shows another site, is refused, and no answer carries a CORS header.

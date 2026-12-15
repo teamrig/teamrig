@@ -110,8 +110,12 @@ secret to those guards, and holding the port alone gives nothing.
 - **Credentials.** Every call but two carries one, compared in constant time:
   - a program sends the start's token as `Authorization: Bearer <token>`;
   - a browser never sees the token. `teamrig serve --open` opens it at `/open?c=<code>`: a random code, good once and
-    for 60 s, so a command line other local users can list, or the browser's history, keeps nothing that still opens
-    the service;
+    for 60 s, so once the browser has spent it, a command line other local users can list, or the browser's history,
+    keeps nothing that still opens the service. One window remains before then: on Linux without `hidepid`, another
+    local user can read the code from the opener's or the browser's command line and spend it first. The browser
+    then gets a 401: run `--open` again, and suspect another user. Closing that window in code (a user-only file
+    that redirects to `/open`) changes how `Sec-Fetch-Site` and the `SameSite=Strict` cookie behave, so it is a
+    later design step;
   - `/open` spends the code, mints a cookie value for that browser, sets it in an `HttpOnly`, `SameSite=Strict` cookie
     named for the port, and redirects to `/`. The service keeps codes and cookie values only as sha256 hashes, at most
     64 cookies, oldest out;
