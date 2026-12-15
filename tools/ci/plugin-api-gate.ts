@@ -133,12 +133,16 @@ export function snapshotText(snapshot: Snapshot): string {
 /** At most this many changes are listed; the count names the rest. */
 const LISTED = 20;
 
-/** The lines a verdict prints, none for `same`. */
+/**
+ * The lines a verdict prints, none for `same`. The changes that break an adapter come first, each group in key order,
+ * so the cut at LISTED never hides the change a reader must answer.
+ */
 export function verdictLines(verdict: Verdict, snapshot: Snapshot, version: string): string[] {
   if (verdict.kind === 'same') {
     return [];
   }
-  const listed = verdict.changes.slice(0, LISTED).map((change) => `  ${change.breaks ? 'breaks' : 'keeps'} ${change.kind} ${change.key}`);
+  const ordered = [...verdict.changes.filter((change) => change.breaks), ...verdict.changes.filter((change) => !change.breaks)];
+  const listed = ordered.slice(0, LISTED).map((change) => `  ${change.breaks ? 'breaks' : 'keeps'} ${change.kind} ${change.key}`);
   const rest = verdict.changes.length > LISTED ? [`  and ${verdict.changes.length - LISTED} more`] : [];
   if (verdict.kind === 'short') {
     const breaking = verdict.changes.filter((change) => change.breaks).length;

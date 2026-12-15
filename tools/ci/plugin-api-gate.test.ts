@@ -128,6 +128,15 @@ describe('plugin API gate', () => {
       assert.equal(lines.at(-1), 'record it: node tools/ci/plugin-api-surface-cli.ts --write');
     });
 
+    it('lists the changes that break an adapter first, so the count cut never hides one', () => {
+      const added: Surface = Object.fromEntries(Array.from({ length: 22 }, (_, index) => [`Tracker.extra${String(index).padStart(2, '0')}`, { optional: true, text: 'string | undefined' }]));
+      const lines = verdictLines(gateVerdict(SNAPSHOT, withEntries(added, ['Tracker.open']), '2.0.0'), SNAPSHOT, '2.0.0');
+
+      assert.equal(lines[1], '  breaks removed Tracker.open');
+      assert.equal(lines[2], '  keeps added Tracker.extra00');
+      assert.equal(lines[21], '  and 3 more');
+    });
+
     it('says a version-only move with no change count', () => {
       assert.match(verdictLines(gateVerdict(SNAPSHOT, BEFORE, '3.0.0'), SNAPSHOT, '3.0.0')[0] ?? '', /is behind the surface at 3\.0\.0:$/u);
     });
