@@ -74,6 +74,25 @@ describe('nodeLocalListener', () => {
       await listening.close();
     }
   });
+
+  it('ends a stream the service ends, so the caller reads its end', async () => {
+    const handler: ServeHandler = () => Promise.resolve({
+      kind: 'stream',
+      headers: { 'content-type': 'text/event-stream' },
+      start(sink) {
+        sink.write('data: last\n\n');
+        sink.end();
+        return () => undefined;
+      },
+    });
+    const listening = await nodeLocalListener.listen(0, handler);
+    try {
+      const response = await fetch(`http://127.0.0.1:${listening.port}/`);
+      assert.equal(await response.text(), 'data: last\n\n');
+    } finally {
+      await listening.close();
+    }
+  });
 });
 
 describe('nodeAskProof', () => {

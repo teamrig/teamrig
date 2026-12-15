@@ -78,6 +78,11 @@ async function answer(request: IncomingMessage, response: ServerResponse, handle
         response.write(text);
       }
     },
+    end() {
+      if (!response.writableEnded && !response.destroyed) {
+        response.end();
+      }
+    },
   });
   response.once('close', stop);
 }

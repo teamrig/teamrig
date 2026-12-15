@@ -3,9 +3,11 @@ import type { GateRequest } from './gate.ts';
 /** A request as the service reads it: what the gate judges, and nothing of its body (slice 1 reads none). */
 export type ServeRequest = GateRequest;
 
-/** Where a stream's frames go; `write` after the caller left does nothing. */
+/** Where a stream's frames go; `write` or `end` after the caller left does nothing. */
 export interface StreamSink {
   write(text: string): void;
+  /** Ends the stream from the service's side, as when what feeds it failed; the caller may follow again. */
+  end(): void;
 }
 
 /**
