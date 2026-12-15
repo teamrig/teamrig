@@ -1,3 +1,4 @@
+import { movedFact } from '../config/moved.ts';
 import type { TeamMoved } from '../config/types.ts';
 import type { TimeZone } from '../core/zone.ts';
 import { ID_PATTERN } from '../core/ids.ts';
@@ -14,10 +15,7 @@ import { RefusedError, type CliRuntime } from './runtime.ts';
 export const MOVED_TEAM_WRITES: ReadonlySet<string> = new Set(['team moved', 'team unmove', 'close']);
 /** Why a write of a team moved to another machine is refused, and the two ways on. */
 export function movedRefusal(team: string, moved: TeamMoved, zone: TimeZone): string {
-  return (
-    `team ${team} moved to ${moved.to} on ${zone.minute(new Date(moved.at))}: it is frozen here, so its writes are refused; ` +
-    `work it on ${moved.to}, or the owner thaws it here with: teamrig team unmove ${team} --yes`
-  );
+  return `${movedFact(team, moved, zone)}, so its writes are refused; work it on ${moved.to}, or the owner thaws it here with: teamrig team unmove ${team} --yes`;
 }
 
 /**
