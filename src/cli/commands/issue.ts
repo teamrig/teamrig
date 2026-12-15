@@ -22,7 +22,7 @@ import { publicIssueText } from '../../sync/migrate.ts';
 import { secretRulesOf } from '../../secret-guard/rules.ts';
 import { noPositionals, onePositional, requiredFlag, somePositionals, type Flags, type ParsedArgs } from '../args.ts';
 import { withDescriptions } from '../card-texts.ts';
-import { secretFilesOf } from '../host.ts';
+import { secretFilesOf } from '../secret-files.ts';
 import type { Hosts } from '../issue-hosts.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { set } from './register.ts';

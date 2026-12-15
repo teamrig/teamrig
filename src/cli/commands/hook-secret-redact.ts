@@ -3,7 +3,7 @@ import { fixturesOf, redactableResultOf, redactedLine, redactorOf, rotationText,
 import type { HookEvent, HookReply } from '../../ports/host/index.ts';
 import { secretRulesOf } from '../../secret-guard/rules.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
-import { secretFilesOf } from '../host.ts';
+import { secretFilesOf } from '../secret-files.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { guardLoadOf } from './hook-guard-load.ts';
 import { readHookInput } from './hook-input.ts';

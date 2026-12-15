@@ -120,7 +120,7 @@ export interface CliRuntime {
   /**
    * Every host adapter teamrig ships with by id, the one the run works in among them: for the host a run names
    * (`--host`), and for what holds on a machine whatever host runs the session, the hosts' own secret files
-   * (`secretFilesOf`, host.ts).
+   * (`hostSecretFilesOf`, host.ts).
    */
   readonly shippedHosts: ShippedHosts;
   /** Terminal launchers and Claude Code, for `teamrig open` and `teamrig launch`. */

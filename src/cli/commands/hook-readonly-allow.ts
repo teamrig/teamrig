@@ -7,7 +7,8 @@ import { newestSnapshotExports, UNREAD_SNAPSHOT } from '../../readonly-shell/sna
 import { secretRulesOf } from '../../secret-guard/rules.ts';
 import { diskScriptTexts } from '../../secret-guard/script-files.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
-import { pathsIfKnown, secretFilesOf } from '../host.ts';
+import { pathsIfKnown } from '../host.ts';
+import { secretFilesOf } from '../secret-files.ts';
 import { openKit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { readHookInput, sessionTeam } from './hook-input.ts';

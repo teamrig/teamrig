@@ -7,7 +7,7 @@ import type { HookEvent } from '../../ports/host/index.ts';
 import { secretRulesOf } from '../../secret-guard/rules.ts';
 import { commandLine, unrunnableReason, type TestEnd } from '../../test-run/shell.ts';
 import { noPositionals, UsageError, type ParsedArgs } from '../args.ts';
-import { secretFilesOf } from '../host.ts';
+import { secretFilesOf } from '../secret-files.ts';
 import { namedCallerOf, shellWordsOf } from '../inputs.ts';
 import { type CliRuntime, type ProcessExit } from '../runtime.ts';
 import { guardLoadOf } from './hook-guard-load.ts';
