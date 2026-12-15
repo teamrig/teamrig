@@ -341,7 +341,7 @@ describe('renderCorePack', () => {
     assert.doesNotMatch(pack, /deliveryOwner|securityReviewer|queueCutoffUtc|teamrig queue|\[delivery\]|Pace the week|\[budget\]/);
   });
 
-  it("gives a team with a delivery repository the queue, test, merge and deploy commands, all in the background with no human's OK, re-runs too", () => {
+  it("gives a team with a delivery repository the queue, test, merge and deploy commands, queue and merge detached and deploys in the background (T4164), all with no human's OK, re-runs too", () => {
     const pack = renderCorePack(
       testConfig({ delivery: { schedule: { queueCutoffUtc: '22:30' }, repos: { app: DEPLOYED_REPO } } }),
       COMMAND,
@@ -350,7 +350,7 @@ describe('renderCorePack', () => {
     );
     assert.match(
       pack,
-      /^7\. .*building nothing on it before\. Builds, tests \(in `teamrig test`\) and data scripts go through `teamrig queue`, none starting 22:30-00:00 UTC, merges through `teamrig merge`, deploys through `teamrig deploy`, in the background with no human's OK, re-runs too\. Commit with plain `git commit` \[delivery\]\.$/m,
+      /^7\. .*building nothing on it before\. Builds, tests \(`teamrig test`\), data scripts run via `teamrig queue --detach`, none starting 22:30-00:00 UTC, merges via `teamrig merge --detach`, deploys via `teamrig deploy` in the background, no human's OK, re-runs too\. Commit with plain `git commit` \[delivery\]\.$/m,
     );
     assert.doesNotMatch(pack, /No queued step/);
   });
@@ -359,7 +359,7 @@ describe('renderCorePack', () => {
     const pack = renderCorePack(testConfig({ delivery: { repos: { app: { mainCheckout: 'C:/src/app' } } } }), COMMAND, 'win32', RULES_CLOCK);
     assert.match(
       pack,
-      / go through `teamrig queue`, merges through `teamrig merge`, in the background with no human's OK, re-runs too\. Commit with plain `git commit` \[delivery\]\.$/m,
+      / run via `teamrig queue --detach`, merges via `teamrig merge --detach`, no human's OK, re-runs too\. Commit with plain `git commit` \[delivery\]\.$/m,
     );
     assert.doesNotMatch(pack, /teamrig deploy|none starting/);
   });
