@@ -65,6 +65,12 @@ export function textAnswer(status: number, body: string): ServeReply {
   return { kind: 'answer', status, headers: { ...SECURITY_HEADERS, ...NO_STORE, 'content-type': 'text/plain; charset=utf-8' }, body };
 }
 
+/** JSON lines, one value a line as `teamrig read --json` writes them, that no one stores. */
+export function jsonLinesAnswer(status: number, values: readonly unknown[]): ServeReply {
+  const body = values.map((value) => `${JSON.stringify(value)}\n`).join('');
+  return { kind: 'answer', status, headers: { ...SECURITY_HEADERS, ...NO_STORE, 'content-type': 'application/x-ndjson; charset=utf-8' }, body };
+}
+
 /** A JSON answer that no one stores. */
 export function jsonAnswer(status: number, value: unknown): ServeReply {
   return { kind: 'answer', status, headers: { ...SECURITY_HEADERS, ...NO_STORE, 'content-type': 'application/json; charset=utf-8' }, body: `${JSON.stringify(value)}\n` };
