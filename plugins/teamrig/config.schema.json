@@ -1510,10 +1510,10 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "lowest": { "type": "string", "minLength": 1 },
-                  "usual": { "type": "string", "minLength": 1 },
-                  "highest": { "type": "string", "minLength": 1 },
-                  "pin": { "type": "string", "minLength": 1 }
+                  "lowest": { "description": "The lowest model family the work may run on.", "type": "string", "minLength": 1 },
+                  "usual": { "description": "The model family the work runs on unless it asks for another inside the range.", "type": "string", "minLength": 1 },
+                  "highest": { "description": "The highest model family the work may run on.", "type": "string", "minLength": 1 },
+                  "pin": { "description": "A model id launched in place of the usual family; it must sit inside the range.", "type": "string", "minLength": 1 }
                 }
               },
               "effort": {
@@ -1521,9 +1521,9 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                  "lowest": { "enum": ["low", "medium", "high", "xhigh", "max"] },
-                  "usual": { "enum": ["low", "medium", "high", "xhigh", "max"] },
-                  "highest": { "enum": ["low", "medium", "high", "xhigh", "max"] }
+                  "lowest": { "description": "The lowest effort the work may run at.", "enum": ["low", "medium", "high", "xhigh", "max"] },
+                  "usual": { "description": "The effort the work runs at unless it asks for another inside the range.", "enum": ["low", "medium", "high", "xhigh", "max"] },
+                  "highest": { "description": "The highest effort the work may run at.", "enum": ["low", "medium", "high", "xhigh", "max"] }
                 }
               }
             }
