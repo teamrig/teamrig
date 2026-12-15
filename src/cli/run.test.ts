@@ -947,6 +947,19 @@ describe('runCli: hook secret-guard', () => {
     }
   });
 
+  it("refuses a Read and a shell read of the serve record in the kit home TEAMRIG_HOME names, and at the default place (T7185)", async () => {
+    const kit = new CliHarness();
+    const userHome = resolve(USER_HOME);
+    // The harness moves the kit home to KIT with TEAMRIG_HOME, so the team's config is read and a deny is the guard's.
+    const run: RunOptions = { userHome, platform: process.platform };
+    const record = join(KIT, 'serve.json');
+    assert.equal(decisionOf(await kit.run(['hook', 'secret-guard'], { ...run, stdin: read(record) })), 'deny');
+    assert.equal(decisionOf(await kit.run(['hook', 'secret-guard'], { ...run, stdin: bash(`cat ${record.replaceAll('\\', '/')}`) })), 'deny');
+    assert.equal(decisionOf(await kit.run(['hook', 'secret-guard'], { ...run, stdin: read(join(userHome, '.teamrig', 'serve.json')) })), 'deny', 'the default place');
+    assert.equal(decisionOf(await kit.run(['hook', 'secret-guard'], { ...run, stdin: bash('cat ~/.teamrig/serve.json') })), 'deny', 'cat at the default place');
+    assert.deepEqual((await kit.run(['hook', 'secret-guard'], { ...run, stdin: read(join(KIT, 'current.json')) })).stdout, [], 'the rest of the kit home stays readable');
+  });
+
   it('keeps to the default place when CLAUDE_CONFIG_DIR is blank', async () => {
     const kit = new CliHarness();
     const userHome = resolve(USER_HOME);

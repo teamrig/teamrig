@@ -239,6 +239,9 @@ describe('pathsOf', () => {
  */
 const SHIPPED_SECRET_FILES = ['~/.claude/.credentials.json', '~/.claude/history.jsonl', '**/.claude/settings.local.json', '**/.claude*/.credentials.json'];
 
+/** The kit home's own secret files at its default place, ahead of every host's: the serve record (T7185, C1). */
+const KIT_SECRET_FILES = ['~/.teamrig/serve.json'];
+
 /**
  * The guard's default globs as they stood when it named the hosts' files itself, copied and not computed: under any
  * host the defaults with the hosts' files must still hold every one of them.
@@ -371,15 +374,23 @@ describe('secretFilesOf', () => {
   it('gives the secret guard the files of every shipped host, whatever host the run works in', () => {
     const { shippedHosts, platform } = quietWorld();
     for (const [name, host] of RUNNING_HOSTS.slice(0, 4)) {
-      assert.deepEqual(secretFilesOf({ host, shippedHosts, env: {}, platform }).secretFiles(), SHIPPED_SECRET_FILES, name);
+      assert.deepEqual(secretFilesOf({ host, shippedHosts, env: {}, platform }).secretFiles(), [...KIT_SECRET_FILES, ...SHIPPED_SECRET_FILES], name);
     }
   });
 
   it('adds the files the running host names after the shipped ones, each glob once', () => {
     const { shippedHosts, platform } = quietWorld();
-    assert.deepEqual(secretFilesOf({ host: OWN_FILES_HOST, shippedHosts, env: {}, platform }).secretFiles(), [...SHIPPED_SECRET_FILES, '~/.agent/login.json']);
-    assert.deepEqual(secretFilesOf({ host: OWN_FILES_HOST, shippedHosts: {}, env: {}, platform }).secretFiles(), ['~/.agent/login.json', '~/.claude/history.jsonl']);
-    assert.deepEqual(secretFilesOf({ host: bare, shippedHosts: { bare: shippedHost(bare), 'no-secrets': shippedHost(NO_SECRETS_HOST) }, env: {}, platform }).secretFiles(), []);
+    assert.deepEqual(secretFilesOf({ host: OWN_FILES_HOST, shippedHosts, env: {}, platform }).secretFiles(), [...KIT_SECRET_FILES, ...SHIPPED_SECRET_FILES, '~/.agent/login.json']);
+    assert.deepEqual(secretFilesOf({ host: OWN_FILES_HOST, shippedHosts: {}, env: {}, platform }).secretFiles(), [...KIT_SECRET_FILES, '~/.agent/login.json', '~/.claude/history.jsonl']);
+  });
+
+  it("keeps the kit home's own secret files under hosts that tell none, at the default place and where TEAMRIG_HOME moves it (T7185)", () => {
+    const { platform } = quietWorld();
+    const none = { bare: shippedHost(bare), 'no-secrets': shippedHost(NO_SECRETS_HOST) };
+    assert.deepEqual(secretFilesOf({ host: bare, shippedHosts: none, env: {}, platform }).secretFiles(), KIT_SECRET_FILES);
+    assert.deepEqual(secretFilesOf({ host: bare, shippedHosts: none, env: { TEAMRIG_HOME: '/srv/kit/' }, platform: 'linux' }).secretFiles(), [...KIT_SECRET_FILES, '/srv/kit/serve.json']);
+    assert.deepEqual(secretFilesOf({ host: bare, shippedHosts: none, env: { TEAMRIG_HOME: 'D:\\kit' }, platform: 'win32' }).secretFiles(), [...KIT_SECRET_FILES, 'D:/kit/serve.json']);
+    assert.deepEqual(secretFilesOf({ host: bare, shippedHosts: none, env: { TEAMRIG_HOME: 'relative/kit' }, platform: 'linux' }).secretFiles(), KIT_SECRET_FILES, 'a relative home names no place');
   });
 
   it('gives the files every host counts only where a word names them outright, the running one after the shipped ones, each glob once (T4870)', () => {
@@ -396,7 +407,7 @@ describe('secretFilesOf', () => {
     const { shippedHosts } = quietWorld();
     const env = { CLAUDE_CONFIG_DIR: '/cfg' };
     for (const [name, host] of RUNNING_HOSTS.slice(0, 4)) {
-      assert.deepEqual(secretFilesOf({ host, shippedHosts, env, platform: 'linux' }).secretFiles(), [...SHIPPED_SECRET_FILES, '/cfg/.credentials.json', '/cfg/history.jsonl'], name);
+      assert.deepEqual(secretFilesOf({ host, shippedHosts, env, platform: 'linux' }).secretFiles(), [...KIT_SECRET_FILES, ...SHIPPED_SECRET_FILES, '/cfg/.credentials.json', '/cfg/history.jsonl'], name);
     }
   });
 

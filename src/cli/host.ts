@@ -1,6 +1,7 @@
 import { posix, win32 } from 'node:path';
 import { KIT_NAME } from '../core/home.ts';
 import type { GuardedPlace } from '../hooks/install-guard.ts';
+import { kitSecretFiles } from '../secret-guard/kit-secrets.ts';
 import {
   isUnsupported,
   type ChildEnvironment,
@@ -155,8 +156,9 @@ export function repoGlobsOf(runtime: Pick<CliRuntime, 'shippedHosts'>): readonly
 }
 
 /**
- * Who tells the secret guard the hosts' own secret files in this run: every host adapter teamrig ships with, then
- * the host the run works in, each glob once, its `namedFiles` too. A file is a secret for what it holds, whatever host runs the session,
+ * Who tells the secret guard the secret files beyond its defaults in this run: the kit home's own (`kitSecretFiles`),
+ * then every host adapter teamrig ships with, then the host the run works in, each glob once, its `namedFiles` too. A
+ * file is a secret for what it holds, whatever host runs the session,
  * and a machine may hold the files of a host other than the running one: so the running host adds to the shipped
  * hosts' files and takes none away. It never refuses, as the guard answers on every host: one that tells none of
  * its secret files adds none.
@@ -167,7 +169,7 @@ export function secretFilesOf(runtime: Pick<CliRuntime, 'host' | 'shippedHosts' 
     const { secrets } = source(seen);
     return isUnsupported(secrets) ? [] : [secrets];
   });
-  const listed: readonly string[] = [...new Set(told.flatMap((secrets) => secrets.secretFiles()))];
+  const listed: readonly string[] = [...new Set([...kitSecretFiles(runtime.env, runtime.platform), ...told.flatMap((secrets) => secrets.secretFiles())])];
   const named: readonly string[] = [...new Set(told.flatMap((secrets) => secrets.namedFiles?.() ?? []))];
   return { secretFiles: () => listed, namedFiles: () => named };
 }
