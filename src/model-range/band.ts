@@ -1,5 +1,5 @@
 import { EFFORT_LEVELS, type EffortLevel } from '../config/types.ts';
-import type { ModelLadder } from '../ports/host/index.ts';
+import type { ModelLadder } from '../ports/host/models.ts';
 
 /** The kinds of work a range may set apart; a session's own turns are always `work`. */
 export const WORK_KINDS = ['work', 'research', 'checklist', 'lookup'] as const;
