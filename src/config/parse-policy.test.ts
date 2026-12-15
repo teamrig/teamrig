@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { ConfigReader, formatIssue } from '../config/reader.ts';
-import { MAX_POLICY_RULES, readPolicyRules, type AreaRule } from './rules-read.ts';
+import { ConfigReader, formatIssue } from './reader.ts';
+import { MAX_POLICY_RULES, readPolicyRules, type AreaRule } from './parse.ts';
 
 const ANY_AREA: AreaRule = { allowed: true, check: () => undefined };
 

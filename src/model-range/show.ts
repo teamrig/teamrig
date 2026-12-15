@@ -1,9 +1,8 @@
 // What `teamrig policy` prints (T391, slice P2a): each session's band, and where each of its ends comes from, so a
 // person sees what their own rules and the project's leave each area before anything enforces them.
-import { EFFORT_LEVELS, isEffortLevel, type EffortLevel } from '../config/types.ts';
+import { EFFORT_LEVELS, isEffortLevel, WORK_KINDS, type EffortLevel, type PolicyRule, type WorkKind } from '../config/types.ts';
 import type { HostModels } from '../ports/host/index.ts';
-import { resolveBand, WORK_KINDS, type Band, type BandAnswer, type RangeRule, type WorkKind } from './band.ts';
-import type { PolicyRule } from './rules-read.ts';
+import { resolveBand, type Band, type BandAnswer, type RangeRule } from './band.ts';
 
 /** The model ends a band shows on an AI CLI teamrig knows no models of: the range there bounds the effort only. */
 export const UNKNOWN_MODEL = 'default';

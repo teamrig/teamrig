@@ -13,7 +13,6 @@ import type { ImportScope } from '../sync/scope.ts';
 import type { LevelNamesSetting } from '../register/level-names.ts';
 import type { OwnerProofAdapterId } from '../owner-proof/port.ts';
 import type { PinnedKey } from '../owner-proof/pin.ts';
-import type { PolicyRule } from '../model-range/rules-read.ts';
 
 /** The config format this code reads and writes. Older files are migrated in memory on load. */
 export const CONFIG_VERSION = 11;
@@ -2162,6 +2161,39 @@ export interface MemoryConfig {
   readonly auditDays: number;
   /** Reads in the window at which a file of ordered steps reads as a procedure a skill would serve better. */
   readonly procedureReads: number;
+}
+
+/** The kinds of work a model and effort range may set apart; a session's own turns are always `work`. */
+export const WORK_KINDS = ['work', 'research', 'checklist', 'lookup'] as const;
+export type WorkKind = (typeof WORK_KINDS)[number];
+
+export function isWorkKind(value: unknown): value is WorkKind {
+  return WORK_KINDS.some((kind) => kind === value);
+}
+
+/** A range rule's model part: family names on the host's ladder, and a model the launch passes instead of the usual one. */
+export interface ModelPart {
+  readonly lowest?: string;
+  readonly highest?: string;
+  readonly usual?: string;
+  readonly pin?: string;
+}
+
+/** A range rule's effort part, on teamrig's scale. */
+export interface EffortPart {
+  readonly lowest?: EffortLevel;
+  readonly highest?: EffortLevel;
+  readonly usual?: EffortLevel;
+}
+
+/** One stored range rule; its scope comes from the store and from `area`, which only a team rule may set. */
+export interface PolicyRule {
+  /** The session id of the area it holds for; absent, the whole project (or, in the user file, every project). */
+  readonly area?: string;
+  /** The kind of work it holds for; absent, every kind. */
+  readonly kind?: WorkKind;
+  readonly model?: ModelPart;
+  readonly effort?: EffortPart;
 }
 
 /**
