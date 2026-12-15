@@ -2116,7 +2116,6 @@ describe('teamrig queue: a step waits on the tasks it follows, outside the line 
     assert.deepEqual([result.code, steps.ran.length, result.stderr], [EXIT.ok, 1, []]);
     assert.deepEqual(result.stdout, [
       '2030-01-08 10:00:00 UTC waiting on T1 (open) to land, not yet in line',
-      heavyShared('2030-01-08 10:01:02 UTC'),
       '2030-01-08 10:01:02 UTC running: T2 merge (killed after 45m)',
       'DONE exit 0',
     ]);
@@ -2128,7 +2127,7 @@ describe('teamrig queue: a step waits on the tasks it follows, outside the line 
     const none = await kit.run(['queue', '--session', 'alpha', '--what', 'T2 merge', '--kind', 'merge', '--task', 'T2', '--after', 'none', '--', 'npm', 'run', 'merge'], { steps });
     const unknown = await kit.run(['queue', '--session', 'alpha', '--what', 'build api', '--after', 'T9', '--', 'npm', 'run', 'build'], { steps });
     assert.deepEqual([none.code, unknown.code, steps.ran.length], [EXIT.ok, EXIT.refused, 1]);
-    assert.deepEqual(none.stdout, [heavyShared('2030-01-08 10:00:02 UTC'), '2030-01-08 10:00:02 UTC running: T2 merge (killed after 45m)', 'DONE exit 0']);
+    assert.deepEqual(none.stdout, ['2030-01-08 10:00:02 UTC running: T2 merge (killed after 45m)', 'DONE exit 0']);
     assert.deepEqual([unknown.stdout, unknown.stderr], [['REFUSED build api follows T9: T9 is no task of team app'], []]);
   });
 
