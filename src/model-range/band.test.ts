@@ -35,6 +35,26 @@ describe('resolveBand', () => {
     assert.deepEqual(resolved(rules), band(['mid', 'mid', 'large'], ['low', 'high', 'xhigh']));
   });
 
+  it('names where each end came from, so a shown band says which rule to change', () => {
+    const answer = resolveBand(
+      [
+        { scope: 'user', model: { lowest: 'mid' }, effort: { lowest: 'low' } },
+        { scope: 'area', target: 'api', kind: 'research', model: { pin: SPLIT }, effort: { highest: 'xhigh' } },
+      ],
+      PLACE,
+      FALLBACK,
+      LADDER,
+    );
+    assert.ok(answer.ok);
+    assert.deepEqual(answer.from, {
+      model: { lowest: 'your general rule', usual: "teamrig's default", highest: "teamrig's default", pin: 'area api, research work' },
+      effort: { lowest: 'your general rule', usual: "teamrig's default", highest: 'area api, research work' },
+    });
+    const unpinned = resolveBand([], PLACE, FALLBACK, LADDER);
+    assert.ok(unpinned.ok);
+    assert.equal(unpinned.from.model.pin, undefined, 'no pin, no source for one');
+  });
+
   it('skips the rules of another area, project or kind', () => {
     const rules: RangeRule[] = [
       { scope: 'area', target: 'web', model: { lowest: 'top', usual: 'top', highest: 'top' } },
