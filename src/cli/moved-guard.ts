@@ -1,4 +1,4 @@
-import { movedFact } from '../config/moved.ts';
+import { movedFact } from '../hooks/session-start.ts';
 import type { TeamMoved } from '../config/types.ts';
 import type { TimeZone } from '../core/zone.ts';
 import { ID_PATTERN } from '../core/ids.ts';

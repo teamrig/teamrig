@@ -1,12 +1,12 @@
 import { LeadTree } from '../config/lead-tree.ts';
 import type { ConfigLoad } from '../config/load.ts';
-import { movedStartNote } from '../config/moved.ts';
 import { Roster } from '../config/roster.ts';
 import type { TreePlace } from '../config/tree.ts';
 import { formatAddress } from '../core/address.ts';
 import { ENV, KIT_NAME } from '../core/home.ts';
 import { isReservedName, RESERVED_RULE } from '../core/ids.ts';
 import { TimeZone } from '../core/zone.ts';
+import type { TeamMoved } from '../config/types.ts';
 import type { Rename } from '../names/rename.ts';
 import type { HookReply, StartKind } from '../ports/host/index.ts';
 import { CONTEXT_MAX_CHARS, renderCorePack, renderLeadRules, teamRulesPart, type KeptRule, type RulesClock, type TeamRules } from '../rules/pack.ts';
@@ -192,6 +192,24 @@ function fitContext(rules: string, notes: readonly StartNote[], files: readonly 
     room -= form.length - note.pointer.length;
   }
   return `${withNotes(shown)}${team}`;
+}
+
+// The moved fact lives with the start note, not in a module of its own: the tool-end hook loads this module, and its
+// load is held under 250 files (hook-guard-closure.test.ts), which one more file would pass.
+/** What `team.moved` (T6037) says of a team: where it moved and when, on the team's clock, and that it is frozen here. */
+export function movedFact(team: string, moved: TeamMoved, zone: TimeZone): string {
+  return `team ${team} moved to ${moved.to} on ${zone.minute(new Date(moved.at))}: it is frozen here`;
+}
+
+/**
+ * The start note of a session of a team marked moved (T6527): said once at the start, so the session stops at once
+ * instead of meeting the refusal on each write it tries.
+ */
+export function movedStartNote(team: string, moved: TeamMoved, zone: TimeZone, command: string): string {
+  return (
+    `MOVED: ${movedFact(team, moved, zone)}, so every write of it is refused. Take no task here and end your turn: ` +
+    `the team is worked on ${moved.to}. Only the owner thaws it here, with: ${command} team unmove ${team} --yes`
+  );
 }
 
 /**
