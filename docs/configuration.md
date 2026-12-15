@@ -656,10 +656,10 @@ The model ends, each a model family name the AI CLI's adapter knows, lowest to h
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `lowest` | string (at least 1 character) |  |  |
-| `usual` | string (at least 1 character) |  |  |
-| `highest` | string (at least 1 character) |  |  |
-| `pin` | string (at least 1 character) |  |  |
+| `lowest` | string (at least 1 character) |  | The lowest model family the work may run on. |
+| `usual` | string (at least 1 character) |  | The model family the work runs on unless it asks for another inside the range. |
+| `highest` | string (at least 1 character) |  | The highest model family the work may run on. |
+| `pin` | string (at least 1 character) |  | A model id launched in place of the usual family; it must sit inside the range. |
 
 ## `policy.rules[].effort`
 
@@ -667,9 +667,9 @@ The effort ends, lowest to highest.
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `lowest` | one of `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"` |  |  |
-| `usual` | one of `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"` |  |  |
-| `highest` | one of `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"` |  |  |
+| `lowest` | one of `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"` |  | The lowest effort the work may run at. |
+| `usual` | one of `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"` |  | The effort the work runs at unless it asks for another inside the range. |
+| `highest` | one of `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"` |  | The highest effort the work may run at. |
 
 ## `leadBoundary`
 
