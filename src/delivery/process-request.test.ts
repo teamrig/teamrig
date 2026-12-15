@@ -8,6 +8,7 @@ import {
   processRequest,
   STEP_KINDS,
   takesShipSlot,
+  takesWholeHost,
   taskOfLabel,
   type LineTask,
   type RequestFocus,
@@ -201,5 +202,11 @@ describe('takesShipSlot (T2727)', () => {
   it('is true for the kinds that move a main branch, and false for the rest and for a step that names no kind', () => {
     assert.deepEqual(STEP_KINDS.filter(takesShipSlot), ['merge', 'deploy', 'ship']);
     assert.equal(takesShipSlot(undefined), false);
+  });
+});
+
+describe('takesWholeHost (T7115)', () => {
+  it('is true for a push, which runs the pre-push gate, and for the kinds that move a main branch', () => {
+    assert.deepEqual(STEP_KINDS.filter(takesWholeHost), ['push', 'merge', 'deploy', 'ship']);
   });
 });

@@ -8256,7 +8256,8 @@ Flags:
   under `pipeline` admission: for a step that must run alone, such as one timed or one that takes the disk for
   itself (see above). With `--small`, refused (exit 64). A `--kind merge`, `ship` or `deploy` step takes the whole
   host without the flag, as `teamrig merge` does, so a gate that moves a main branch never runs timed beside another
-  heavy step, and refuses `--small` (exit 64).
+  heavy step, and refuses `--small` (exit 64). A `--kind push` step (a `git push` in the command names it) takes
+  the whole host too, as its pre-push hook's gate runs inside it, unless `--small` (a push with no heavy hook).
 - `--pre-push`: a git pre-push hook's checks: reuse or record their pass on this clean tree, and decline a push
   whose checks waited over a minute for the lock (see above).
 - `--detach`: return at once with `QUEUED <id>` and run the step hidden, its output in a log and its start and end in

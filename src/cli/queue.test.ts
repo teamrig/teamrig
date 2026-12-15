@@ -1034,6 +1034,32 @@ describe('teamrig queue --exclusive', () => {
     });
   }
 
+  it('takes the whole host for a git push without --exclusive under pipeline, so its pre-push gate never runs beside another heavy step (T7115)', async () => {
+    const { kit, steps } = harness(PIPELINE);
+    let whileRunning: (string | undefined)[] = [];
+    steps.ends(0, 5 * MINUTE).whileRunning(async () => {
+      whileRunning = [kit.files.get(LOCK), kit.files.get(`${SHARED}/id-1.json`)];
+    });
+    const result = await kit.run(['queue', '--session', 'alpha', '--what', 'send it', '--', 'git', 'push', '--force-with-lease', 'origin', 'HEAD'], { steps });
+    assert.deepEqual(result, { code: 0, stdout: ['2030-01-08 10:00:02 UTC running: send it (killed after 45m)', 'DONE exit 0'], stderr: [] });
+    const [lock, share] = whileRunning;
+    assert.match(lock ?? '', /"session":"alpha","purpose":"heavy: send it"/, 'the step holds the lock file');
+    assert.equal(share, undefined, 'and no share');
+  });
+
+  it('keeps a --kind push step with --small a small share, as a push with no heavy hook takes seconds (T7115)', async () => {
+    const { kit, steps } = harness(PIPELINE);
+    let whileRunning: (string | undefined)[] = [];
+    steps.ends(0, MINUTE).whileRunning(async () => {
+      whileRunning = [kit.files.get(LOCK), kit.files.get(`${SHARED}/id-1.json`)];
+    });
+    const result = await kit.run(['queue', '--session', 'alpha', '--what', 'send it', '--kind', 'push', '--small', '--', 'npm', 'run', 'build'], { steps });
+    assert.equal(result.code, 0);
+    const [lock, share] = whileRunning;
+    assert.equal(lock, undefined, 'no lock file');
+    assert.match(share ?? '', /"session":"alpha"/, 'a share');
+  });
+
   it('refuses a --kind merge step with --small as a usage error, before it waits or records anything (T7013)', async () => {
     const { kit, steps } = harness();
     const result = await kit.run(['queue', '--session', 'alpha', '--what', 'land it', '--kind', 'merge', '--small', '--', 'npm', 'run', 'build'], { steps });

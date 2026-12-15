@@ -8,7 +8,7 @@ import { pipelineFrozenRefusal } from '../../delivery/pipeline-freezes.ts';
 import { runRecordPathOf } from '../../delivery/detached-runs.ts';
 import { deliveryPlaces, detachedDirOf, detachedLogOf } from '../../delivery/places.ts';
 import { passOf, PRE_PUSH_MAX_WAIT_MS, recordPass, type CheckedTree, type CleanTree } from '../../delivery/push-pass.ts';
-import { isStepKind, kindOfCommand, processRequest, STEP_KINDS, takesShipSlot, taskOfLabel, type LineRequest, type ProcessRequest, type StepKind } from '../../delivery/process-request.ts';
+import { isStepKind, kindOfCommand, processRequest, STEP_KINDS, takesShipSlot, takesWholeHost, taskOfLabel, type LineRequest, type ProcessRequest, type StepKind } from '../../delivery/process-request.ts';
 import { recordRefusal, recordRefusalAlways, runRecorded, type RefusalMark, type StepOwner } from '../../delivery/recorded-step.ts';
 import { treeFieldsOf, treeHeader, treeText, type RunTree } from '../../delivery/run-tree.ts';
 import { smallReserveOf } from '../../delivery/memory-gate.ts';
@@ -258,8 +258,9 @@ async function refuseWaited(runtime: CliRuntime, ledger: string, waits: WaitLog,
  * `--exclusive`: the step takes the whole host (the lock file), waiting for every step sharing it, where a heavy step
  * would share the host under `pipeline` admission. A step that moves a main branch (`takesShipSlot`: a merge, a ship,
  * a deploy) takes it whole without the flag, as `teamrig merge` does: its gate run beside another heavy step timed out
- * under the load and was killed at its limit, re-running each time (T7013). A small step shares by definition, so it
- * refuses with either.
+ * under the load and was killed at its limit, re-running each time (T7013). A push does too, as it runs the pre-push
+ * gate (`takesWholeHost`, T7115), but `--small` keeps it shared: a repository with no heavy hook pushes in seconds. A
+ * small step shares by definition, so it refuses `--exclusive`, and a step that moves a main branch refuses `--small`.
  */
 function exclusiveOf(args: ParsedArgs, small: boolean, kind: StepKind): boolean {
   const asked = args.switches.has('exclusive');
@@ -269,7 +270,7 @@ function exclusiveOf(args: ParsedArgs, small: boolean, kind: StepKind): boolean 
   if (takesShipSlot(kind) && small) {
     throw new UsageError(`a --kind ${kind} step moves a main branch, so it takes the whole host and --small shares it: queue it without --small`);
   }
-  return asked || takesShipSlot(kind);
+  return asked || (!small && takesWholeHost(kind));
 }
 
 /**
