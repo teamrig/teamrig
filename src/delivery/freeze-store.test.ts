@@ -14,10 +14,12 @@ const LOCK = '/team/deploys/claims.lock';
 const RULES: FreezeRules = { maxMinutes: 120, knownTargets: ['api', 'discovery', 'cloud-api'], scanner: new SecretScanner() };
 const REQUEST: FreezeRequest = { session: 'po', targets: ['api', 'discovery'], metric: 'p95 latency', why: 'measuring the  new\ncache', minutes: 45 };
 
+/** The freeze that ended at 09:00. */
+const ENDED = { session: 'ops', targets: ['api'], metric: 'cpu', why: 'old', from: '2030-01-08T08:00:00.000Z', until: '2030-01-08T09:00:00.000Z' };
 /** A freeze another session made that ends at 10:30, and one that ended at 09:00. */
 const HELD = [
   { session: 'web', targets: ['cloud-api'], metric: 'LCP', why: 'image change', from: '2030-01-08T09:30:00.000Z', until: '2030-01-08T10:30:00.000Z' },
-  { session: 'ops', targets: ['api'], metric: 'cpu', why: 'old', from: '2030-01-08T08:00:00.000Z', until: '2030-01-08T09:00:00.000Z' },
+  ENDED,
 ];
 
 interface World {
@@ -133,6 +135,6 @@ describe('endFreeze', () => {
 
 describe('renderClaimsMd', () => {
   it('shows a time that does not parse as it is', () => {
-    assert.equal(renderClaimsMd([{ ...HELD[1]!, from: 'soon' }]).split('\n')[1], '- soon → 2030-01-08 09:00 | ops | api | cpu | old');
+    assert.equal(renderClaimsMd([{ ...ENDED, from: 'soon' }]).split('\n')[1], '- soon → 2030-01-08 09:00 | ops | api | cpu | old');
   });
 });

@@ -16,8 +16,9 @@ const TRANSCRIPT = '/claude/projects/w/c0.jsonl';
 const FORK = `/opt/claude/versions/2.1 --session-id new --fork-session --resume ${TRANSCRIPT}`;
 const OTHER_FORK = FORK.replace('c0.jsonl', 'zz.jsonl');
 const LIVE = { claudePid: TUI, hostSession: 'c0', at: '2030-01-08T09:00:00.000Z' };
+const TUI_ROW = { pid: TUI, parent: 1, bytes: 1, startedMs: Date.parse('2030-01-08T08:59:00Z') };
 const ROWS = (parent: number) => [
-  { pid: TUI, parent: 1, bytes: 1, startedMs: Date.parse('2030-01-08T08:59:00Z') },
+  TUI_ROW,
   { pid: WORKER, parent, bytes: 1, startedMs: Date.parse('2030-01-08T09:59:00Z') },
 ];
 
@@ -66,7 +67,7 @@ describe('a Stop hook in a forked worker outside the tab, which arms no restart'
     const kit = new CliHarness(TEAM);
     await new SessionRecordStore(kit.files, { sessions: SESSIONS }).write('alpha', LIVE);
     const processes = new FakeSessionProcesses(TUI).add({ pid: TUI, parentPid: 1, name: 'claude.exe', commandLine: 'claude' });
-    const runtime = kit.runtime({ sessionProcesses: processes, memory: new FakeHostMemory().lists([ROWS(1)[0]!]) });
+    const runtime = kit.runtime({ sessionProcesses: processes, memory: new FakeHostMemory().lists([TUI_ROW]) });
     assert.equal(await forkedOutsideTab(runtime, { sessions: SESSIONS }, IDS, 'alpha', TUI), false);
   });
 
