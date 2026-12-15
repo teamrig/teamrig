@@ -1,8 +1,8 @@
 import type { DeliveryRepoConfig } from '../config/types.ts';
-import { query, queryLine } from '../core/git-run.ts';
+import { query } from '../core/git-run.ts';
 import type { TeamPaths } from '../core/home.ts';
 import { teamPlace } from '../delivery/places.ts';
-import { githubRepoOf } from '../sync/pull-conflicts.ts';
+import { GIT_PULLS } from '../sync/pull-conflicts.ts';
 import { GIT_WORKTREES, parseStatus, type WorktreeEntry } from '../worktree/git.ts';
 import { branchTaskOf } from '../worktree/owner.ts';
 import type { CommittedPathsCache } from './committed-cache.ts';
@@ -110,10 +110,8 @@ export function taskFilesOf(repos: readonly TaskRepo[], ask: TaskFilesAsk, git: 
 export const GIT_TASK_FILES: TaskFilesGit = {
   worktrees: (dir) => GIT_WORKTREES.worktrees(dir),
   defaultBase: (dir) => GIT_WORKTREES.defaultBase(dir),
-  hostRepo(dir) {
-    const url = queryLine(dir, ['remote', 'get-url', '--end-of-options', 'origin']);
-    return url === undefined ? undefined : githubRepoOf(url);
-  },
+  // The pull-request read parses the remote URL by its code host already: one parser, outside this host-neutral module.
+  hostRepo: (dir) => GIT_PULLS.remoteRepo(dir, 'origin'),
   committedPaths(top, base) {
     // Three dots: what HEAD changes since it left base, not what base gained since.
     const committed = query(top, ['diff', '--name-only', '-z', '--no-renames', '--end-of-options', `${base}...HEAD`]);
