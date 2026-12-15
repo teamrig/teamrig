@@ -2090,9 +2090,11 @@ release in hand and starts nothing else; new helpers only for blocker work. More
 `blocker` or the line itself.
 
 A session held by the daily cap or a plain cut, never a stop, quiet hours or a short day's pause, still wakes for
-two kinds of task up to its configured wake priority, since a waited-on answer is never budget-held: a task another
-session's active task waits on (`--waits task:T<id>`, in this register or another of the team tree), and a task a
-leader above its owner marked with [teamrig update](commands.md#teamrig-update) `--exempt`.
+these tasks up to its configured wake priority, since a waited-on answer is never budget-held: a task another
+session's active task waits on (`--waits task:T<id>`, in this register or another of the team tree); a task a
+leader above its owner marked with [teamrig update](commands.md#teamrig-update) `--exempt`; and an outside person's
+change request's work: the task `issue sync` writes for it, every task holding its ref, and every task one of those is
+planned after. The same tasks start past their class's spent share of the week.
 
 The budget never holds two sessions, as other work waits on them: the security reviewer (`roles.securityReviewer`,
 when the team holds it itself) and the tracker answerer, who answers outside people on the team's issue tracker (its

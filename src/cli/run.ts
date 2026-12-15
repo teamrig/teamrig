@@ -874,8 +874,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       [--exempt|--not-exempt] [--prepares <goal>:<slice>|none] [--level feature|none] [--note ..]
       the lead may change owner, priority, due, week, after, size, type, class, critical, pin, exempt and
       level on any task; --level none makes a feature a plain task again
-      --exempt: a held owner still wakes for the task past the daily cap or a plain budget cut, never a stop;
-      set only by a leader above the owner (the lead on its own tasks too)
+      --exempt: a held owner still wakes for the task past the daily cap or a plain budget cut, never a stop,
+      and it starts past its class's spent share; set only by a leader above the owner (the lead on its own
+      tasks too)
       --pin: puts the task above every other task on its owner's list, set by the owner's leaders (the lead
       on its own tasks too); it moves the owner's earlier pin, and handing the task on clears it
       --prepares <goal>:<slice>|none: marks a design, study or prep plan for that slice of a goal, set only by
