@@ -25,7 +25,18 @@ import { teamConfigOf, teamHomeOf, teamInboxOf, treeHarness } from '../../testin
 import { WatchedFiles } from '../../testing/watched-files.ts';
 import { USAGE } from '../run.ts';
 import { EXIT } from '../runtime.ts';
-import { PUBLISHED_DOCUMENTS, PUBLISHED_FINISHED_WITHIN_DAYS, publishedSourcesOf, revisionOf } from './read.ts';
+import type { ParsedArgs } from '../args.ts';
+import {
+  answersOf as readAnswersOf,
+  PUBLISHED_DOCUMENTS,
+  PUBLISHED_FINISHED_WITHIN_DAYS,
+  publishedSourcesOf,
+  requestOf,
+  revisionOf,
+  type AnswerCache,
+  type AnswerOptions,
+  type ReadRequest,
+} from './read.ts';
 
 const READ_TASKS = ['read', 'tasks', '--json'] as const;
 const READ_INBOX = ['read', 'inbox', '--json', '--session', 'alpha'] as const;
@@ -741,6 +752,119 @@ describe('teamrig read --team', () => {
         { code: EXIT.refused, stdout: [], stderr: ['REFUSED read serves your own team (web) and the teams above it; --team ui names neither'] },
       ],
     );
+  });
+});
+
+/** The request `read` builds from a command line of `documents` and `flags`, as `teamrig serve` maps a query onto it. */
+function requestFor(documents: readonly string[], flags: Readonly<Record<string, string>> = {}): ReadRequest {
+  const args: ParsedArgs = {
+    command: 'read',
+    positionals: documents,
+    flags: new Map(Object.entries(flags)),
+    switches: new Set(['json']),
+    rest: [],
+    help: false,
+    common: new Map(),
+  };
+  return requestOf(args, {});
+}
+
+/** Answers as the JSON a reader is sent, so a spec takes them apart as it takes a run's stdout. */
+function sentOf(answers: readonly object[]): JsonRecord[] {
+  return answers.map((answer) => {
+    const parsed: unknown = JSON.parse(JSON.stringify(answer));
+    assert.ok(isRecord(parsed));
+    return parsed;
+  });
+}
+
+/** A cache over a map that counts what it is asked, so a spec sees which answers were built and which reused. */
+class CountingCache implements AnswerCache {
+  readonly kept = new Map<string, { readonly revision: string; readonly answer: object }>();
+  hits = 0;
+  sets = 0;
+
+  get(key: string, revision: string): object | undefined {
+    const held = this.kept.get(key);
+    if (held === undefined || held.revision !== revision) {
+      return undefined;
+    }
+    this.hits += 1;
+    return held.answer;
+  }
+
+  set(key: string, revision: string, answer: object): void {
+    this.sets += 1;
+    this.kept.set(key, { revision, answer });
+  }
+}
+
+describe('answersOf in the kit reach (teamrig serve)', () => {
+  const KIT_REACH: AnswerOptions = { reach: 'kit' };
+
+  it('serves a team beside the caller\'s, which the session reach refuses', async () => {
+    const kit = await treeHarness();
+    await add(kit, 'Of ops', 'run', { TEAMRIG_TEAM: 'ops' });
+    const runtime = kit.runtime(AS_UI);
+    const request = requestFor(['tasks'], { team: 'ops' });
+    const [answer] = sentOf(await readAnswersOf(request,runtime, KIT_REACH));
+    assert.ok(answer !== undefined);
+    assert.deepEqual(titlesOf(answer), ['Of ops']);
+    await assert.rejects(readAnswersOf(request,runtime), /read serves your own team \(ui\) and the teams above it; --team ops names neither/);
+  });
+
+  it('serves a named team where the caller has none, as a service started outside any project', async () => {
+    const kit = await treeHarness();
+    await add(kit, 'Of web', 'front', { TEAMRIG_TEAM: 'web' });
+    const runtime = kit.runtime({ cwd: '/elsewhere' });
+    const [answer] = sentOf(await readAnswersOf(requestFor(['tasks'], { team: 'web' }), runtime, KIT_REACH));
+    assert.ok(answer !== undefined);
+    assert.deepEqual(titlesOf(answer), ['Of web']);
+  });
+
+  it('serves the inbox of a session of the team named, which the session reach holds to the caller\'s own', async () => {
+    const kit = await treeHarness();
+    const posted = await kit.run(['inbox', 'add', '--session', 'lead', '--to', 'run', '--text', 'For run'], { env: { TEAMRIG_TEAM: 'ops' } });
+    assert.equal(posted.code, EXIT.ok, posted.stderr.join('\n'));
+    const [answer] = sentOf(await readAnswersOf(requestFor(['inbox'], { team: 'ops', session: 'run' }), kit.runtime(AS_UI), KIT_REACH));
+    assert.ok(answer !== undefined);
+    assert.deepEqual(wordsOf(answer), [['For run', true]]);
+  });
+
+  it('never takes the asker from the service\'s own session variable', async () => {
+    const kit = await treeHarness();
+    const request = requestFor(['inbox'], { team: 'app' });
+    assert.equal(request.session, undefined);
+    await assert.rejects(readAnswersOf(request,kit.runtime({ env: { TEAMRIG_SESSION: 'alpha' } }), KIT_REACH), /inbox is one session's/);
+  });
+
+  it('reuses a kept answer only at the revision it was built at, and per team', async () => {
+    const kit = await treeHarness();
+    await add(kit, 'Of ops', 'run', { TEAMRIG_TEAM: 'ops' });
+    const runtime = kit.runtime(AS_UI);
+    const cache = new CountingCache();
+    const withCache: AnswerOptions = { reach: 'kit', cache };
+    const first = await readAnswersOf(requestFor(['tasks'], { team: 'ops' }), runtime, withCache);
+    const again = await readAnswersOf(requestFor(['tasks'], { team: 'ops' }), runtime, withCache);
+    assert.deepEqual([cache.sets, cache.hits], [1, 1]);
+    assert.equal(again[0], first[0]);
+    await readAnswersOf(requestFor(['tasks'], { team: 'web' }), runtime, withCache);
+    assert.deepEqual([cache.sets, cache.hits], [2, 1]);
+    await add(kit, 'Later of ops', 'run', { TEAMRIG_TEAM: 'ops' });
+    const [moved] = sentOf(await readAnswersOf(requestFor(['tasks'], { team: 'ops' }), runtime, withCache));
+    assert.ok(moved !== undefined);
+    assert.deepEqual([cache.sets, cache.hits, titlesOf(moved)], [3, 1, ['Of ops', 'Later of ops']]);
+  });
+
+  it('answers unchanged for a revision the reader holds, building nothing and keeping nothing', async () => {
+    const kit = await treeHarness();
+    const runtime = kit.runtime(AS_UI);
+    const cache = new CountingCache();
+    const [built] = sentOf(await readAnswersOf(requestFor(['tasks'], { team: 'ops' }), runtime, { reach: 'kit', cache }));
+    const revision = built?.['revision'];
+    assert.ok(typeof revision === 'string');
+    const [held] = sentOf(await readAnswersOf(requestFor(['tasks'], { team: 'ops', unless: `tasks=${revision}` }), runtime, { reach: 'kit', cache }));
+    assert.deepEqual([held?.['unchanged'], cache.sets, cache.hits], [true, 1, 0]);
   });
 });
 
