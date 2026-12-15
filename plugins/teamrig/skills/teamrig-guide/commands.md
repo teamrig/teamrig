@@ -3925,6 +3925,50 @@ Output:
 {"interface":"1.9","event":"changed","documents":[{"document":"inbox","revision":"c2d81374e0aa51b9"}]}
 ```
 
+### teamrig serve
+
+The local service the teamrig app reads: a page cannot start `teamrig read` or follow `teamrig events`, so `teamrig
+serve` gives their answers over HTTP, `GET /api/read` with `read`'s query and answers and `GET /api/events` as a
+server-sent stream of `events`' frames, for every team under the kit home. It builds each answer once per revision and
+shares it with every page, and looks at the register only while a page follows it. It listens on `127.0.0.1` alone.
+It is a command for a person or the app: `/teamrig serve` is refused, since it runs until it is ended.
+
+- One runs per machine. It records its port, pid, version and a random token in `serve.json` in the kit home,
+  created user-only in one step. That file is a secret to the guards, so no session reads it; a session never needs
+  it, as its own `teamrig` calls read the register directly.
+- A second start finds the recorded one, checks that its process is alive and that it proves it holds the recorded
+  token, and then prints `teamrig serve runs at http://127.0.0.1:<port>/ (pid <pid>, teamrig <version>)` and ends
+  with exit 0. A record that fails the check is not trusted: the start begins a new service with a new token.
+- A fresh start prints `teamrig serve runs at http://127.0.0.1:<port>/; Ctrl-C ends it`. The token and the open
+  codes are never printed or logged.
+- It ends on Ctrl-C or a kill signal, and with one stderr line such as `ENDED teamrig 0.512.0 is installed, and this
+  service ran 0.511.0; start it again` once an update makes a newer teamrig current. At its end it removes
+  `serve.json` while the file is still its own.
+- A program sends the token as `Authorization: Bearer <token>`. A browser never sees it: see `--open`.
+
+Flags:
+
+- `--port <port>`: the port to listen on, any free one when left out. A taken port is refused with `REFUSED
+  127.0.0.1:<port> could not be listened on (...)` and exit 2.
+- `--open`: opens the app in your browser with a one-time code, good once and for 60 seconds, which the service swaps
+  for a cookie of that browser alone. With a service already running, it asks that one for the code. With no browser
+  on the system it prints a `FAILED` line on stderr and the fresh service still serves.
+
+The pages come from the `app` folder of the installed plugin. A request whose `Host` is not this address and port, or
+whose `Origin` or `Sec-Fetch-Site` shows another site, is refused, and no answer carries a CORS header.
+
+Example:
+
+```sh
+teamrig serve --open
+```
+
+Output:
+
+```text
+teamrig serve runs at http://127.0.0.1:52144/; Ctrl-C ends it
+```
+
 ### teamrig sessions
 
 Prints each session: running, with the memory its Claude Code's process tree holds (its helpers, shells and MCP

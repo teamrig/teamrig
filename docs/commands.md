@@ -574,6 +574,13 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       --finished-within says otherwise. It holds state/publisher.lock while it runs: a second one
       ends with an ENDED line and exit 0. --publish refuses --documents, --team, --owner,
       --conversation, --task and --range
+  serve [--port <port>] [--open]   the local service the teamrig app reads: read's and events' answers
+      over HTTP on 127.0.0.1 only, for every team under the kit home, built once per revision. One per
+      machine: a start that finds a recorded service proving it holds its token prints its address and
+      ends. It records itself user-only in serve.json under the kit home, a secret to the guards, and
+      prints its address alone, never its token. --port: the port to listen on, any free one when left
+      out; a taken one is refused. --open: opens the app in your browser with a one-time code good for
+      60 s, never the token. It ends on Ctrl-C, a kill signal, or once a newer teamrig is current
   sessions [--pass] [--project <dir>]   each session: running (and the MB its AI CLI's processes
       hold), closed or never recorded; then the host's free memory and commit charge. --pass: what an
       idle pass would close and reopen (one reopen a pass, with room on the host) and why it keeps or

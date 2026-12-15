@@ -94,6 +94,7 @@ const EXPECTED = {
   who: 'read',
   read: 'read',
   events: 'internal',
+  serve: 'internal',
   sessions: 'read',
   close: 'write',
   'ci rerun': 'write',
