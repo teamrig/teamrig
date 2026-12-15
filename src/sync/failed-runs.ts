@@ -1,6 +1,6 @@
 import { isRecord } from '../core/guards.ts';
 import type { HostWorkflowRun, WorkflowRunRead } from '../issues/host.ts';
-import { parseWorkflowRef } from './workflow-ref.ts';
+import { parseWorkflowRef } from './scope.ts';
 
 /**
  * The failed-run part of the issue sync (T6803): each run reads the latest finished run of each
