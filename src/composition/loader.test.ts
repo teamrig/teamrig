@@ -232,7 +232,7 @@ describe('reading the steps each adapter serves', () => {
       ['claude-code', ['host.rename', 'host.slim-setup', 'host.denial-sources']],
       ['codex-cli', ['host.hooks-file', 'host.skills-folder']],
       ['antigravity-cli', ['host.hooks-file', 'host.skills-folder']],
-      ['github', ['tracker.link-child', 'codehost.private-report', 'codehost.fetch-outside-change']],
+      ['github', ['tracker.link-child', 'codehost.private-report', 'codehost.fetch-outside-change', 'codehost.line-link', 'codehost.change-checks']],
       ['jira', []],
       ['local', []],
     ]);
