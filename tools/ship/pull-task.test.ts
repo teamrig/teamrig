@@ -14,7 +14,7 @@ const facts = (overrides: Partial<PullFacts> = {}): PullFacts => ({
   subjects: ['feat(ship): titles from the task (T42)', 'build: rebuild the plugin dist'],
   note: '## What\n\nTitles.',
   task: task(),
-  issue: { title: 'Pull requests carry their issue', labels: ['enhancement', 'p0', 'status:agreed', 'area:cli', 'Design'] },
+  issue: { title: 'Pull requests carry their issue', labels: ['enhancement', 'p0', 'status:agreed', 'area:cli', 'Design'], pullRequest: false },
   repoLabels: REPO_LABELS,
   ...overrides,
 });
@@ -29,11 +29,11 @@ test('a task with its issue opens as T<n>: <issue title>, closes the issue and t
 });
 
 test("the issue's own priority and status labels are dropped: the task's priority says it again (T4796)", () => {
-  assert.deepEqual(pullLabels(task({ priority: 2 }), { title: 'x', labels: ['p0', 'blocker', 'status:agreed', 'area:github'] }, REPO_LABELS), ['P2', 'task', 'area:github']);
+  assert.deepEqual(pullLabels(task({ priority: 2 }), { labels: ['p0', 'blocker', 'status:agreed', 'area:github'] }, REPO_LABELS), ['P2', 'task', 'area:github']);
 });
 
 test('a bug task is labelled bug, and a label the repo lacks is left out, never created (T4796)', () => {
-  assert.deepEqual(pullLabels(task({ type: 'bug', priority: 3 }), { title: 'x', labels: ['area:docs'] }, REPO_LABELS), ['bug']);
+  assert.deepEqual(pullLabels(task({ type: 'bug', priority: 3 }), { labels: ['area:docs'] }, REPO_LABELS), ['bug']);
   assert.deepEqual(pullLabels(task(), null, []), []);
 });
 
@@ -101,6 +101,29 @@ test('pullFaceOf reads nothing for a task with no issue (T4796)', () => {
   pullFaceOf(gh, { repo: REPO, head: HEAD, subjects: ['a'], note: null, task: task({ ref: 'local: x' }) }, line => warned.push(line));
   assert.deepEqual(gh.mock.calls.map(call => call.arguments[0][1]), [`repos/${REPO}/labels?per_page=100`]);
   assert.deepEqual(warned, ['T42 is kept off GitHub: its pull request is titled by its first commit and closes no issue']);
+});
+
+test("a ref that is a pull request is titled by the first commit, closes nothing and takes none of that pull request's labels (T7062)", () => {
+  const contributor = { title: 'fix(db-write-guard): a contributor change', labels: ['bug', 'area:github'], pullRequest: true };
+  assert.deepEqual(facePull(facts({ issue: contributor })), {
+    title: 'T42: feat(ship): titles from the task (T42)',
+    note: '## What\n\nTitles.',
+    labels: ['p1', 'task'],
+    unlinked: null,
+  });
+});
+
+test('pullFaceOf reads a pull request behind the issues route and warns that the task links no issue (T7062)', () => {
+  const gh = mock.fn<Gh>(args => {
+    if (args[1] === `repos/${REPO}/issues/1900`) return JSON.stringify({ title: 'A contributor change', labels: [], pull_request: { url: 'x' } });
+    return '[]';
+  });
+  const warned: string[] = [];
+  const face = pullFaceOf(gh, { repo: REPO, head: HEAD, subjects: ['a'], note: null, task: task() }, line => warned.push(line));
+  assert.deepEqual(face, { title: 'T42: a', note: null, labels: [], unlinked: null });
+  assert.deepEqual(warned, [
+    "warning: T42's ref teamrig/teamrig#1900 is a pull request, not an issue: its pull request is titled by its first commit and closes nothing; link the task's own issue with teamrig update T42 --ref",
+  ]);
 });
 
 test('labelPull adds the labels in one call, and a refused write is a warning line (T4796)', () => {

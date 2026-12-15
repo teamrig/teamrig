@@ -36,10 +36,14 @@ export function pullTaskFrom(env: Env, reader: KitReader): PullTaskRead {
   };
 }
 
-/** A GitHub issue as a pull request reads it. */
+/**
+ * A GitHub issue as a pull request reads it. `pullRequest`: GitHub's issues route answers for a pull request too (its
+ * record has a `pull_request` field), as when a task refs the contributor pull request it reworks (T7062).
+ */
 export interface IssueFacts {
   readonly title: string;
   readonly labels: readonly string[];
+  readonly pullRequest: boolean;
 }
 
 /** What a pull request opens with: its title, the note opening its body (pullBody), its labels, and why it may not open (null when it may). */
@@ -93,7 +97,7 @@ export function unlinkedReason(head: string, task: PullTask | undefined): string
 }
 
 /** The labels of the task's priority and type and the issue's area, each in the repo's own spelling; a label the repo lacks is left out. */
-export function pullLabels(task: PullTask, issue: IssueFacts | null, repoLabels: readonly string[]): string[] {
+export function pullLabels(task: PullTask, issue: Pick<IssueFacts, 'labels'> | null, repoLabels: readonly string[]): string[] {
   const copied = (issue?.labels ?? []).filter(label => !STALE_LABEL.test(label));
   const kinds = task.type === 'bug' ? ['bug'] : copied.some(label => KIND_LABELS.has(label.toLowerCase())) ? [] : ['task'];
   const wanted = [priorityText(task.priority), ...kinds, ...copied];
@@ -119,11 +123,15 @@ export interface PullFacts {
   readonly repoLabels: readonly string[];
 }
 
-/** The pull request's face for `facts`. */
+/**
+ * The pull request's face for `facts`. A ref that is a pull request is no issue to close: it is titled by the first
+ * commit, closes nothing and copies none of that pull request's labels, which say what another change was (T7062).
+ */
 export function facePull(facts: PullFacts): PullFace {
   const { repo, head, subjects, note, task, issue } = facts;
   const subject = subjects[0] ?? head;
   if (task === undefined || task.ref === null) return { title: subject, note, labels: [], unlinked: unlinkedReason(head, task) };
+  if (issue?.pullRequest === true) return { title: `${task.id}: ${subject}`, note, labels: pullLabels(task, null, facts.repoLabels), unlinked: null };
   const labels = pullLabels(task, issue, facts.repoLabels);
   const target = refTarget(task);
   if (target === undefined) return { title: subject, note, labels, unlinked: null };
@@ -138,6 +146,7 @@ export function readIssue(gh: Gh, target: IssueTarget, warn: (line: string) => v
     return {
       title: stringAt(issue, 'title', 'issue'),
       labels: Array.isArray(labels) ? labels.filter(isRecord).map(label => stringAt(label, 'name', 'issue label')) : [],
+      pullRequest: isRecord(issue['pull_request']),
     };
   } catch (error) {
     warn(`warning: issue ${target.repo}#${target.number} was not read (${error instanceof Error ? error.message : String(error)}): the pull request takes its first commit's subject and no issue labels`);
@@ -166,6 +175,9 @@ export function pullFaceOf(gh: Gh, input: Omit<PullFacts, 'issue' | 'repoLabels'
   const issue = target === undefined ? null : readIssue(gh, target, warn);
   const face = facePull({ ...input, issue, repoLabels: readRepoLabels(gh, input.repo, warn) });
   if (target === undefined) warn(`${task.id} is kept off GitHub: its pull request is titled by its first commit and closes no issue`);
+  if (target !== undefined && issue?.pullRequest === true) {
+    warn(`warning: ${task.id}'s ref ${target.repo}#${target.number} is a pull request, not an issue: its pull request is titled by its first commit and closes nothing; link the task's own issue with teamrig update ${task.id} --ref`);
+  }
   return face;
 }
 
