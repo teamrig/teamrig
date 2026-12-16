@@ -19,7 +19,7 @@ const CUTS = join(TEAM_HOME, 'state', 'usage', 'cuts.jsonl');
 const LIFTS = join(TEAM_HOME, 'state', 'usage', 'lifts.jsonl');
 /** The harness clock's now. */
 const NOW = Date.parse('2030-01-08T10:00:00.000Z');
-const FIELDS: TaskFields = { title: 'Ship it', description: null, owner: 'alpha', source: 'owner', ref: null, priority: 2, due: null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null };
+const FIELDS: TaskFields = { title: 'Ship it', description: null, owner: 'alpha', source: 'owner', ref: null, priority: 2, due: null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null, designFile: null };
 
 const iso = (time: number): string => new Date(time).toISOString();
 

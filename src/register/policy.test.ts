@@ -66,7 +66,7 @@ describe('RegisterPolicy.add', () => {
     const verdict = policy.add({ ...INPUT, title: '  Add a health check ' }, EMPTY);
     assert.deepEqual(verdict, {
       ok: true,
-      value: { title: 'Add a health check', description: 'what and why', owner: 'alpha', source: 'lead', ref: null, priority: 2, due: null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null },
+      value: { title: 'Add a health check', description: 'what and why', owner: 'alpha', source: 'lead', ref: null, priority: 2, due: null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null, designFile: null },
     });
   });
 
@@ -181,7 +181,7 @@ describe('RegisterPolicy.add', () => {
 
   it('refuses an active task with the same title, but not a closed one', () => {
     const open = foldEvents([
-      { v: 1, type: 'create', id: 'T4', at: TASK.createdAt, by: 'lead', task: { ...INPUT, description: null, ref: null, due: null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null } },
+      { v: 1, type: 'create', id: 'T4', at: TASK.createdAt, by: 'lead', task: { ...INPUT, description: null, ref: null, due: null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null, designFile: null } },
     ]);
     assert.match(error(policy.add({ ...INPUT, title: 'add a  HEALTH check' }, open)), /T4 already tracks this \(open, owner alpha\)/);
     const closed = foldEvents([
@@ -978,6 +978,7 @@ describe('RegisterPolicy.ask', () => {
         workClass: null,
         prepares: null,
         level: null,
+        designFile: null,
       },
     });
     const undated = asking(PLANNED, 'alpha', { owner: 'alpha', title: 'Write the migration' });
@@ -1064,6 +1065,16 @@ describe('RegisterPolicy.update', () => {
     const approved = testTask({ type: 'design', approvals: { asked: ['lead'], decided: { by: 'lead', at: '2030-01-08T11:00:00.000Z', note: 'approved', cleared: ['lead'] } } });
     assert.equal(error(policy.update(approved, 'alpha', { type: 'bug' }, undefined, EMPTY)), refusal);
     assert.equal(policy.update(waiting, 'alpha', { title: 'Design the flow' }, undefined, EMPTY).ok, true, 'any other field still changes');
+  });
+
+  it("lets a design task's owner alone name its design file, on a design task only, and clear it anywhere (T7233)", () => {
+    const design = testTask({ type: 'design' });
+    assert.deepEqual(policy.update(design, 'alpha', { designFile: 'docs/designs/login.md' }, undefined, EMPTY), { ok: true, value: { changes: { designFile: 'docs/designs/login.md' }, note: null } });
+    assert.equal(policy.update(TASK, 'alpha', { type: 'design', designFile: 'design.md' }, undefined, EMPTY).ok, true, 'the same update marks it a design');
+    assert.equal(error(policy.update(TASK, 'alpha', { designFile: 'design.md' }, undefined, EMPTY)), "T1 is no design task: --design-file names a design's text, so mark it --type design first (the same update may)");
+    assert.match(error(policy.update(design, 'alpha', { type: 'task', designFile: 'design.md' }, undefined, EMPTY)), /T1 is no design task/, 'nor one this update unmarks');
+    assert.equal(policy.update(testTask({ designFile: 'old.md' }), 'alpha', { designFile: null }, undefined, EMPTY).ok, true, 'none clears it on any task');
+    assert.match(error(policy.update(design, 'lead', { designFile: 'design.md' }, undefined, EMPTY)), /asked: designFile/, 'the security review pins the text its owner named');
   });
 
   it('keeps an owner that left the team, and lets the lead change the ref too on its task, no other session (T1830)', () => {
@@ -1424,7 +1435,7 @@ describe('RegisterPolicy, the GitHub import', () => {
     const team = testTask({ title: 'Fix login', ref: 'gh:acme/web#8' });
     assert.deepEqual(policy.importAdd('github', ISSUE, stateOf(team)), {
       ok: true,
-      value: { fields: { title: 'Fix login', description: null, owner: 'bravo', source: 'github', ref: 'gh:acme/web#7', priority: 1, due: null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null }, note: null },
+      value: { fields: { title: 'Fix login', description: null, owner: 'bravo', source: 'github', ref: 'gh:acme/web#7', priority: 1, due: null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null, designFile: null }, note: null },
     });
     assert.equal(error(policy.importAdd('github', ISSUE, stateOf(team, IMPORTED))), 'T2 already has ref gh:acme/web#7');
     assert.equal(error(policy.importAdd('github', { ...ISSUE, owner: 'octocat' }, EMPTY)), 'owner octocat is not a session on this team');

@@ -44,6 +44,7 @@ function fields(changes: Partial<TaskFields> = {}): TaskFields {
     workClass: null,
     prepares: null,
     level: null,
+    designFile: null,
     ...changes,
   };
 }

@@ -26,7 +26,7 @@ import { parseWaits, type WaitReason } from './waits.ts';
  * (T1306), an update's `waits` (T1295), a task's `noGoal` mark (T1730), an update's `decided` mark (T1366) and its
  * `sizeBase` (T649), a task's `workClass` (T2076), a start's `oneCommit` mark (T2110), an update's hand step `audit`
  * (T2312), a card's `affects` (T2623), a task's `prepares` marker (T2453), an update's `securityVerdict` (T2761), a task's `blocker` mark on p0 (T4329)
- * and its `level` (T5201), which an older reader ignores, and the `imported` record (T5950), which it skips as unreadable:
+ * and its `level` (T5201), its `designFile` (T7206), which an older reader ignores, and the `imported` record (T5950), which it skips as unreadable:
  * each reads there as none (an answered update as a note alone). An older teamrig re-serialized the events of the snapshot a rotation or
  * `compact` rewrites, so it dropped such a field there (the archive keeps the lines as written); this one copies
  * each kept line as written (compaction.ts).
@@ -117,6 +117,17 @@ export interface TaskFields {
    * here, so a grouping level this code does not know is never offered as work. Absent on older lines: a plain task.
    */
   readonly level: TaskLevel | null;
+  /**
+   * The file a design task's text is in (`--design-file`, T7206), as its owner named it; null: the default, the
+   * task's folder's design.md. The security review pins this text, so the path is the owner's alone to set. Parsing
+   * checks it is one line of text; where it may point is judged where the file is read. Absent on older lines: null.
+   */
+  readonly designFile: string | null;
+}
+
+/** A design file path as a line holds it: one line of text, not blank. */
+export function isDesignFile(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== '' && !/[\r\n]/.test(value);
 }
 
 /** A task's prep marker: the goal and the slice of it the task prepares. */
@@ -165,7 +176,7 @@ const LEGACY_KINDS: ReadonlyMap<unknown, Pick<TaskFields, 'type' | 'critical'>> 
   ['critical', { type: 'bug', critical: true }],
 ]);
 
-export const TASK_FIELD_NAMES = ['title', 'description', 'owner', 'source', 'ref', 'priority', 'due', 'goals', 'noGoal', 'week', 'after', 'size', 'type', 'critical', 'pin', 'exempt', 'workClass', 'prepares', 'level'] as const;
+export const TASK_FIELD_NAMES = ['title', 'description', 'owner', 'source', 'ref', 'priority', 'due', 'goals', 'noGoal', 'week', 'after', 'size', 'type', 'critical', 'pin', 'exempt', 'workClass', 'prepares', 'level', 'designFile'] as const;
 
 export type TaskFieldName = (typeof TASK_FIELD_NAMES)[number];
 
@@ -331,7 +342,7 @@ const STATUS_NAME = /^[a-z]+(?:-[a-z]+)*$/;
 
 /**
  * The record an event is written as. A create line leaves out an empty `after`, a null `description`, `size`, `type`,
- * `pin`, `workClass`, `prepares` or `level` and a false `critical` or `noGoal`, which read back as none, so a task without them costs
+ * `pin`, `workClass`, `prepares`, `level` or `designFile` and a false `critical` or `noGoal`, which read back as none, so a task without them costs
  * no bytes and its line is the one an older teamrig wrote. A blocker priority, a create's or an update's, is written as
  * p0 with BLOCKER_FIELD (diskPriority).
  */
@@ -354,7 +365,8 @@ export function eventRecord(event: RegisterEvent): JsonRecord {
     (name === 'exempt' && task.exempt === null) ||
     (name === 'workClass' && task.workClass === null) ||
     (name === 'prepares' && task.prepares === null) ||
-    (name === 'level' && task.level === null);
+    (name === 'level' && task.level === null) ||
+    (name === 'designFile' && task.designFile === null);
   return { ...event, task: Object.fromEntries(Object.entries(task).filter(([name]) => !left(name))) };
 }
 
@@ -728,6 +740,12 @@ function readField(fields: { -readonly [K in TaskFieldName]?: TaskFields[K] }, n
         return `bad level ${JSON.stringify(value)}`;
       }
       fields.level = typeof value !== 'string' ? null : isTaskLevel(value) ? value : 'feature';
+      return undefined;
+    case 'designFile':
+      if (value !== undefined && value !== null && !isDesignFile(value)) {
+        return `bad designFile ${JSON.stringify(value)}`;
+      }
+      fields.designFile = isDesignFile(value) ? value : null;
       return undefined;
   }
 }

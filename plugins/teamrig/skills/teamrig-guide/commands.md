@@ -436,6 +436,9 @@ Flags:
   says. `add` takes no `--prepares`: mark the task once it exists. Its `list --all` row says `prepares G1:2`.
 - `--level feature|none`: makes the task a feature (see `add --level`), or `none` to make it a plain task again; the
   owner or a leader above it changes it.
+- `--design-file <path>|none`: names the one file a design task's text is in, which the security review reads;
+  `none` goes back to the default, `design.md` in the task's folder. Only the task's owner sets it, and only on a
+  design task (`--type design`, which the same update may give). Its `list --all` row says `design file <path>`.
 - `--later <date>|none`: the owner puts a waiting card off to that time, in place of an answer: it leaves the
   meeting's DECISIONS for its LATER block, and the decision batches, until the time passed, then is asked again;
   `none` brings it back at once. It goes with a `--note` alone (what the owner said), only on a task waiting on the

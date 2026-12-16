@@ -475,6 +475,8 @@ export class RegisterPolicy {
       // A lead marks what a task prepares with `update` once it exists, where the policy knows who marks it.
       prepares: null,
       level: input.level ?? null,
+      // Its owner names a design file with `update` once the task is a design, which a new one need not be yet.
+      designFile: null,
     };
     if (fields.description === null && this.config.register.requireDescription) {
       return refuse(DESCRIPTION_NEEDED);
@@ -1475,7 +1477,7 @@ export class RegisterPolicy {
     const pinned = changes.pin === undefined ? undefined : this.pinProblem(task.id, changes.owner ?? task.owner, caller, changes.pin);
     const prepared = changes.prepares === undefined ? undefined : this.prepProblem(task.id, changes.owner ?? task.owner, caller, changes.prepares, goalTags);
     const exempted = changes.exempt === undefined ? undefined : this.exemptProblem(task.id, changes.owner ?? task.owner, caller, changes.exempt);
-    const marked = pinned ?? prepared ?? exempted ?? designTypeProblem(task, changes);
+    const marked = pinned ?? prepared ?? exempted ?? designTypeProblem(task, changes) ?? designFileProblem(task, changes);
     if (marked !== undefined) {
       return refuse(marked);
     }
@@ -1641,7 +1643,7 @@ export class RegisterPolicy {
       return refuse(`ref ${input.ref} is not a ${source} ref: it starts with ${prefix}`);
     }
     const { note, due, exempt, type, ...given } = input;
-    const fields: TaskFields = { ...given, source, due: due ?? null, goals: [], noGoal: false, week: null, after: [], size: null, type: type ?? null, critical: false, pin: null, exempt: exempt === true ? source : null, workClass: null, prepares: null, level: null };
+    const fields: TaskFields = { ...given, source, due: due ?? null, goals: [], noGoal: false, week: null, after: [], size: null, type: type ?? null, critical: false, pin: null, exempt: exempt === true ? source : null, workClass: null, prepares: null, level: null, designFile: null };
     const holder = [...state.tasks.values()].find((task) => task.ref === input.ref);
     if (holder !== undefined) {
       return refuse(`${holder.id} already has ref ${input.ref}`);
@@ -1784,8 +1786,8 @@ export class RegisterPolicy {
 const OWN_LIMITS: readonly string[] = ['title', 'description'];
 
 function pickFields(task: Task): TaskFields {
-  const { title, description, owner, source, ref, priority, due, goals, noGoal, week, after, size, type, critical, pin, exempt, workClass, prepares, level } = task;
-  return { title, description, owner, source, ref, priority, due, goals, noGoal, week, after, size, type, critical, pin, exempt, workClass, prepares, level };
+  const { title, description, owner, source, ref, priority, due, goals, noGoal, week, after, size, type, critical, pin, exempt, workClass, prepares, level, designFile } = task;
+  return { title, description, owner, source, ref, priority, due, goals, noGoal, week, after, size, type, critical, pin, exempt, workClass, prepares, level, designFile };
 }
 
 /** An update naming goals for a task said to serve none also clears that mark, which a task with goals cannot hold. */
@@ -1810,6 +1812,18 @@ function designTypeProblem(task: Task, changes: Partial<TaskFields>): string | u
   }
   const approving = task.waits.some((reason) => reason.kind === 'approval') || task.approvals.decided !== null;
   return approving ? `${task.id} is a design task with an approval asked or given: its type stays design, so its security review stands` : undefined;
+}
+
+/**
+ * Why an update may not name a design file (T7206), or undefined when it may: the file holds a design task's text, so
+ * a task that is no design, after this update, has none to name. Clearing it (`none`) always passes. Who names it is
+ * the task's owner alone, as the field is no LEAD_FIELDS one.
+ */
+function designFileProblem(task: Task, changes: Partial<TaskFields>): string | undefined {
+  if (changes.designFile === undefined || changes.designFile === null || (changes.type ?? task.type) === 'design') {
+    return undefined;
+  }
+  return `${task.id} is no design task: --design-file names a design's text, so mark it --type design first (the same update may)`;
 }
 
 function clearCritical(task: Task, changes: Partial<TaskFields>): Partial<TaskFields> {

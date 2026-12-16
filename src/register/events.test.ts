@@ -7,7 +7,7 @@ import { OWNER_PROOF_RECORD } from '../testing/owner-proof-record.ts';
 import { EVENT_VERSION, eventRecord, parseEvent, TASK_LINE_VERSION, type EventParse, type RegisterEvent } from './events.ts';
 
 const BASE = { id: 'T3', at: '2030-01-07T09:00:00.000Z', by: 'alpha' };
-const TASK = { title: 'A task', description: null, owner: 'alpha', source: 'owner', ref: null, priority: 2, due: null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null };
+const TASK = { title: 'A task', description: null, owner: 'alpha', source: 'owner', ref: null, priority: 2, due: null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null, designFile: null };
 
 function parse(record: JsonRecord, version = 0): EventParse {
   return parseEvent({ lineNumber: 1, raw: JSON.stringify(record), record, version });
@@ -23,11 +23,11 @@ function createdMark(result: EventParse): [string | null, boolean] | undefined {
 }
 
 describe('eventRecord', () => {
-  it('leaves an empty after, a null description, size, type, pin, exempt, workClass, prepares or level and a false critical or noGoal off a create line, and keeps ones that hold something', () => {
+  it('leaves an empty after, a null description, size, type, pin, exempt, workClass, prepares, level or designFile and a false critical or noGoal off a create line, and keeps ones that hold something', () => {
     const create: RegisterEvent = { ...BASE, v: 2, type: 'create', task: TASK };
-    const { after, description, size, type, critical, noGoal, pin, exempt, workClass, prepares, level, ...withoutEither } = TASK;
+    const { after, description, size, type, critical, noGoal, pin, exempt, workClass, prepares, level, designFile, ...withoutEither } = TASK;
     assert.deepEqual(eventRecord(create), { ...create, task: withoutEither });
-    assert.deepEqual([after, description, size, type, critical, noGoal, pin, exempt, workClass, prepares, level], [[], null, null, null, false, false, null, null, null, null, null]);
+    assert.deepEqual([after, description, size, type, critical, noGoal, pin, exempt, workClass, prepares, level, designFile], [[], null, null, null, false, false, null, null, null, null, null, null]);
     const marked: RegisterEvent = { ...create, task: { ...TASK, type: 'bug', critical: true } };
     assert.deepEqual(eventRecord(marked), { ...marked, task: { ...withoutEither, type: 'bug', critical: true } });
     const described: RegisterEvent = { ...create, task: { ...TASK, description: 'Why it matters.\nWhat to do.' } };
@@ -375,6 +375,22 @@ describe('parseEvent', () => {
     }
     for (const value of ['', 'Feature', 'a b', 7]) {
       assert.equal(reason(parse({ ...BASE, type: 'update', changes: { level: value } }, 2)), `bad level ${JSON.stringify(value)}`, JSON.stringify(value));
+    }
+  });
+
+  it('reads the design file of a create line and of an update, leaves out an unset one, reads an older line as none, and refuses one that is not a line of text (T7206)', () => {
+    const named: RegisterEvent = { ...BASE, v: 2, type: 'create', task: { ...TASK, type: 'design', designFile: 'docs/designs/login.md' } };
+    assert.deepEqual(parse(eventRecord(named), 2), { kind: 'event', event: named });
+    assert.doesNotMatch(JSON.stringify(eventRecord({ ...BASE, v: 2, type: 'create', task: TASK })), /"designFile"/);
+    const { designFile, ...older } = TASK;
+    assert.equal(designFile, null);
+    const old = parse({ ...BASE, type: 'create', task: older }, 2);
+    assert.equal(old.kind === 'event' && old.event.type === 'create' ? old.event.task.designFile : undefined, null);
+    for (const value of ['tasks/T7/design.md', null]) {
+      assert.deepEqual(parse({ ...BASE, type: 'update', changes: { designFile: value } }, 2), { kind: 'event', event: { ...BASE, v: 2, type: 'update', changes: { designFile: value }, note: null } });
+    }
+    for (const value of ['', '  ', 'a.md\nb.md', 7]) {
+      assert.equal(reason(parse({ ...BASE, type: 'update', changes: { designFile: value } }, 2)), `bad designFile ${JSON.stringify(value)}`, JSON.stringify(value));
     }
   });
 

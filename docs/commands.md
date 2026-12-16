@@ -370,9 +370,12 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   update <id> [--title ..] [--description ..|none] [--owner ..] [--priority p<n>|blocker] [--ref ..|none]
       [--due <date>|none] [--goals a,b|none] [--week <date>|none] [--after T5,T6|none] [--size <pct>|none]
       [--type task|bug|design] [--class <name>|none] [--critical|--not-critical] [--pin|--unpin]
-      [--exempt|--not-exempt] [--prepares <goal>:<slice>|none] [--level feature|none] [--note ..]
+      [--exempt|--not-exempt] [--prepares <goal>:<slice>|none] [--level feature|none]
+      [--design-file <path>|none] [--note ..]
       the lead may change owner, priority, due, week, after, size, type, class, critical, pin, exempt and
       level on any task; --level none makes a feature a plain task again
+      --design-file <path>|none: the file a design task's text is in, set by the task's owner alone; none
+      goes back to the default, design.md in the task's folder
       --exempt: a held owner still wakes for the task past the daily cap or a plain budget cut, never a stop,
       and it starts past its class's spent share; set only by a leader above the owner (the lead on its own
       tasks too)

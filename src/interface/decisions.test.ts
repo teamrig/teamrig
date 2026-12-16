@@ -15,7 +15,7 @@ const SECRET = ['pass', 'word', '=', 'hunter2'].join('');
 const OUTSIDE = 'From \u001b[31mabroad';
 const SINCE = Date.parse('2030-01-01T10:00:00.000Z');
 const UNTIL = Date.parse('2030-01-08T10:00:00.000Z');
-const FIELDS: TaskFields = { title: 'Ship it', description: null, owner: 'alpha', source: 'owner', ref: null, priority: 2, due: null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null };
+const FIELDS: TaskFields = { title: 'Ship it', description: null, owner: 'alpha', source: 'owner', ref: null, priority: 2, due: null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null, designFile: null };
 
 function tasksOf(...made: readonly [string, Partial<TaskFields>][]): ReadonlyMap<string, Task> {
   const events = made.map(([id, fields]) => ({ v: EVENT_VERSION, type: 'create' as const, id, at: '2030-01-02T09:00:00.000Z', by: 'lead', task: { ...FIELDS, ...fields } }));

@@ -203,8 +203,8 @@ const REVIEW_FLAGS = ['cause', 'how', 'prevent', 'harden', 'missed-test', 'misse
 const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   add: { effect: 'write', flags: ['session', 'source', 'team', ...TASK_FIELDS, 'issue', 'issue-body', 'issue-repo', 'local', 'issue-later'], switches: ['critical', 'dry-run'], load: async () => (await registerCommands()).add },
   set: { effect: 'write', flags: ['session', 'status', 'note', 'evidence', 'skill', 'followups', 'waits', 'question', 'options', 'recommend', 'default', 'why-ask', 'gate', 'affects', 'commit', 'run', 'proof', 'watch', 'met', 'due', 'ask', 'text', ...REVIEW_FLAGS], switches: ['one-commit', 'security', 'drop-approval'], load: async () => (await registerCommands()).set },
-  // --prepares only here: a lead marks a task that exists, so `add` (which shares TASK_FIELDS) never takes it.
-  update: { effect: 'write', flags: ['session', 'note', 'later', 'answers', 'prepares', ...TASK_FIELDS], switches: ['pin', 'unpin', 'exempt', 'not-exempt', 'critical', 'not-critical', 'decided'], load: async () => (await registerCommands()).update },
+  // --prepares and --design-file only here: they mark a task that exists, so `add` (which shares TASK_FIELDS) never takes them.
+  update: { effect: 'write', flags: ['session', 'note', 'later', 'answers', 'prepares', 'design-file', ...TASK_FIELDS], switches: ['pin', 'unpin', 'exempt', 'not-exempt', 'critical', 'not-critical', 'decided'], load: async () => (await registerCommands()).update },
   'refs apply': { effect: 'write', flags: ['session'], switches: ['yes'], load: async () => (await refsCommands()).apply },
   // No register changes, but --out writes the path the line names: a line no person typed must not reach that.
   sweep: { effect: 'write', flags: ['session', 'out'], switches: ['tree'], load: async () => (await sweepCommands()).sweep },
@@ -874,9 +874,12 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   update <id> [--title ..] [--description ..|none] [--owner ..] [--priority p<n>|blocker] [--ref ..|none]
       [--due <date>|none] [--goals a,b|none] [--week <date>|none] [--after T5,T6|none] [--size <pct>|none]
       [--type task|bug|design] [--class <name>|none] [--critical|--not-critical] [--pin|--unpin]
-      [--exempt|--not-exempt] [--prepares <goal>:<slice>|none] [--level feature|none] [--note ..]
+      [--exempt|--not-exempt] [--prepares <goal>:<slice>|none] [--level feature|none]
+      [--design-file <path>|none] [--note ..]
       the lead may change owner, priority, due, week, after, size, type, class, critical, pin, exempt and
       level on any task; --level none makes a feature a plain task again
+      --design-file <path>|none: the file a design task's text is in, set by the task's owner alone; none
+      goes back to the default, design.md in the task's folder
       --exempt: a held owner still wakes for the task past the daily cap or a plain budget cut, never a stop,
       and it starts past its class's spent share; set only by a leader above the owner (the lead on its own
       tasks too)

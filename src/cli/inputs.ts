@@ -4,7 +4,7 @@ import { parseTypedInstant, parseUtcDay, storedDeadline, typedDeadline, typedTim
 import type { TimeZone } from '../core/zone.ts';
 import { isFullCommitSha } from '../register/approval.ts';
 import { COMMIT_USAGE, OPTION_SEPARATOR, optionsSplitText, splitOptions, type DecisionCard } from '../register/card.ts';
-import { isItemType, isTaskLevel, ITEM_TYPES, MAX_SIZE_PCT, sizeProblem, TASK_LEVELS, type ItemType, type TaskFields, type TaskLevel, type TaskPrep } from '../register/events.ts';
+import { isDesignFile, isItemType, isTaskLevel, ITEM_TYPES, MAX_SIZE_PCT, sizeProblem, TASK_LEVELS, type ItemType, type TaskFields, type TaskLevel, type TaskPrep } from '../register/events.ts';
 import { FIRST_SLICE, GOAL_TAG, isSlice } from '../register/goals.ts';
 import { BLOCKER_PRIORITY_ID, BLOCKER_PRIORITY_TEXT, isTaskStatus, LEGACY_WAITING_HINT, LEGACY_WAITING_STATUS, priorityText, TASK_ID, TASK_STATUSES, type TaskStatus } from '../register/model.ts';
 import { WAITS_USAGE, type AddInput, type AskInput, type StatusInput } from '../register/policy.ts';
@@ -225,6 +225,14 @@ export function levelOf(text: string): TaskLevel {
   return text;
 }
 
+/** `--design-file <path>`: the file a design task's text is in (T7206), one line of text. */
+export function designFileOf(text: string): string {
+  if (!isDesignFile(text)) {
+    throw new UsageError(`--design-file "${text}" is not a path on one line, or ${NONE}`);
+  }
+  return text;
+}
+
 /** `--critical` (a bug in a critical area) or, on update, `--not-critical`, as a change; none with neither. */
 export function criticalOf(switches: ReadonlySet<string>): { readonly critical?: boolean } {
   if (switches.has('critical') && switches.has('not-critical')) {
@@ -430,6 +438,10 @@ export function changesOf(flags: Flags, times: TypedTimes): Partial<TaskFields> 
   const level = flags.get('level');
   if (level !== undefined) {
     changes.level = level === NONE ? null : levelOf(level);
+  }
+  const designFile = flags.get('design-file');
+  if (designFile !== undefined) {
+    changes.designFile = designFile === NONE ? null : designFileOf(designFile);
   }
   return changes;
 }
