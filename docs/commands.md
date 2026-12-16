@@ -284,10 +284,11 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       --after: the tasks to finish before this one starts; its line shows "after T5"
       --size: what the task still costs, in percent of the weekly usage limit (1.5 or 1.5%); plan sums
       the week's sizes against what is left of the limit
-      --type: what the item is, a task (the default) or a bug: a fix, incident, failure investigation or
-      problem design; --critical marks a bug in a critical area; its line shows "bug" or "critical bug";
-      a task with no type whose title or description matches register.review.hintPattern prints a hint
-      to mark it, here and when it starts
+      --type: what the item is, a task (the default), a bug (a fix, incident, failure investigation or
+      problem design) or a design (a technical design the security reviewer approves); --critical marks
+      a bug in a critical area; its line shows "bug", "critical bug" or "design"; a task with no type
+      whose title or description matches register.review.hintPattern prints a hint to mark it, here and
+      when it starts; one whose title opens with Design or Technical design is asked to be marked a design
       --class: the work class, one of priorities.classes in any case, stored as configured (Roadmap, Maintenance,
       Improvements by default); a task without one counts as priorities.defaultClass
       --level feature: a feature, the whole its parts make: its parts are the tasks it is planned after

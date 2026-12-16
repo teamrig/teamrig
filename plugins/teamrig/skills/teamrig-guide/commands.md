@@ -67,7 +67,8 @@ Flags:
   investigation, a problem's fix design or the decision on one) or a design (a technical design agreed before it is
   built, which the team's security reviewer approves); its line shows `bug` or `design`. A task with no type whose
   title or description matches `register.review.hintPattern` prints a `NOTE` asking to type it, when it is added
-  and when it starts; `--type task` quiets it.
+  and when it starts; `--type task` quiets it. One whose title opens with "Design" or "Technical design" is asked to
+  be marked `--type design` instead.
 - `--critical`: marks a bug in a critical area, whose review asks `--harden` too; its line shows `critical bug`.
   Only with `--type bug`.
 - `--class <name>`: the work class, one of the team's `priorities.classes` (`Roadmap`, `Maintenance`, `Improvements` by

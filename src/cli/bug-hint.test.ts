@@ -36,6 +36,18 @@ describe('runCli: the bug hint (T916)', () => {
     assert.deepEqual([work.code, work.stderr], [EXIT.ok, []]);
   });
 
+  it('asks to mark a design-titled item with no type a design, in place of the bug hint, and stays quiet once typed (T7233)', async () => {
+    const kit = new CliHarness();
+    const added = await kit.run(['add', '--title', 'Design the fix for the stale lock', '--description', 'what and why', '--priority', 'p2', '--session', 'alpha']);
+    assert.equal(added.code, EXIT.ok, added.stderr.join('\n'));
+    assert.deepEqual(added.stderr, ['NOTE T1 looks like a design: mark it with teamrig update T1 --type design']);
+
+    const marked = await kit.run(['update', 'T1', '--type', 'design', '--session', 'alpha']);
+    assert.equal(marked.code, EXIT.ok, marked.stderr.join('\n'));
+    const started = await kit.run(['set', 'T1', '--status', 'in-progress', '--session', 'alpha']);
+    assert.deepEqual([started.code, started.stderr], [EXIT.ok, []]);
+  });
+
   it('refuses a --type value it does not know', async () => {
     const kit = new CliHarness();
     const refused = await kit.run(['add', '--title', 'Fix it', '--description', 'what and why', '--priority', 'p2', '--type', 'problem', '--session', 'alpha']);
