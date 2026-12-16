@@ -4,6 +4,12 @@
 // comments, never by a regex over the source; C3, a call that can run code outside the pin (a child process, vm,
 // createRequire, eval) is reported for the reviewer to clear, not refused. The reviewer's read of the whole file stays
 // the control, as for a .ps1 or .sh step; this check closes the paths that load code the reader does not see.
+//
+// The tokenizer reads only what it can read the way Node does, and refuses the rest rather than guess (T7220 verdict):
+// it reads no regular expression literal, since only a parser tells one from a division (a `/` that does not follow a
+// value is refused, and the step writes `new RegExp('...')`); it reads ASCII only, with LF or CRLF line ends, since Node
+// also ends a comment at a lone CR, U+2028 or U+2029; and it refuses the HTML-like comment markers `<!--` and `-->`,
+// which CommonJS reads as comments. A later edit that reads any of these instead brings back the desync it closes.
 
 /** One token of a Node step's code, with the line it starts on. */
 type Token =
@@ -11,32 +17,67 @@ type Token =
   | { readonly kind: 'punct'; readonly text: string; readonly line: number }
   | { readonly kind: 'string'; readonly value: string; readonly line: number }
   | { readonly kind: 'template'; readonly line: number }
-  | { readonly kind: 'number'; readonly line: number }
-  | { readonly kind: 'regex'; readonly line: number };
+  | { readonly kind: 'number'; readonly line: number };
+
+/** Where and why a file could not be read apart into code, strings and comments. */
+interface Unreadable {
+  readonly line: number;
+  readonly why: string;
+}
 
 /** The tokens of a file, or why it could not be read apart into code, strings and comments. */
-type Lexed = { readonly ok: true; readonly tokens: readonly Token[] } | { readonly ok: false; readonly line: number; readonly why: string };
+type Lexed = { readonly ok: true; readonly tokens: readonly Token[] } | ({ readonly ok: false } & Unreadable);
 
-/** The names after which a `/` starts a regular expression rather than a division. */
-const REGEX_AFTER_NAMES = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await']);
-
-/** The keywords whose `( ... )` header a statement follows, so a `/` after its `)` starts a regular expression. */
+/** The keywords whose `( ... )` header a statement follows, so a `/` after its `)` may start a regular expression. */
 const HEADER_KEYWORDS = new Set(['if', 'while', 'for', 'with']);
 
 /**
- * The punctuators read longest first, so `?.`, `=>`, `++` and `--` are one token: `a++ / 2` divides, which a `+` read
- * alone would take for the start of a regular expression.
+ * The reserved and contextual words after which a `/` may start a regular expression: none ends a value. `this`,
+ * `super`, `null`, `true` and `false` do, so they are not here. A word that is a plain name in some file (`of`,
+ * `await`, `let`) is here too: reading it as a name could be wrong, and a wrong reading is what this reader refuses.
+ */
+const NOT_VALUE_WORDS = new Set([
+  'async', 'await', 'break', 'case', 'catch', 'class', 'const', 'continue', 'debugger', 'default', 'delete', 'do',
+  'else', 'enum', 'export', 'extends', 'finally', 'for', 'function', 'if', 'implements', 'import', 'in', 'instanceof',
+  'interface', 'let', 'new', 'of', 'package', 'private', 'protected', 'public', 'return', 'static', 'switch', 'throw',
+  'try', 'typeof', 'var', 'void', 'while', 'with', 'yield',
+]);
+
+/**
+ * The punctuators read longest first, so `?.`, `=>`, `++` and `--` are one token. A `/` after `++` or `--` is
+ * refused: a postfix one ends a value, a prefix one does not, and only a parser tells which.
  */
 const PUNCTUATORS = ['...', '?.', '=>', '++', '--', '(', ')', '[', ']', '{', '}', '.', ',', ';', ':', '?'];
 
-/** The punctuators after which a `/` divides: each ends a value. */
-const ENDS_VALUE = new Set([']', '++', '--']);
+/** The HTML-like comment markers: CommonJS reads `<!--` anywhere and `-->` at a line start as a line comment. */
+const HTML_COMMENT_MARK = /<!--|--+>/y;
 
-const NAME_START = /[A-Za-z_$\u0080-￿#]/u;
-const NAME_PART = /[\w$\u0080-￿]/u;
+/** The byte order mark a Windows editor may write first, which Node drops before it reads the file. */
+const BYTE_ORDER_MARK = String.fromCharCode(0xfeff);
 
-/** How a `/` reads after the token before it: a regular expression, a division, or a reading the lexer refuses. */
-type SlashReading = 'regex' | 'division' | 'ambiguous';
+const NAME_START = /[A-Za-z_$#]/u;
+const NAME_PART = /[\w$]/u;
+
+/**
+ * The first character Node would read differently from this reader: one outside ASCII (a line or paragraph
+ * separator ends a comment in Node, and a lookalike letter misleads the reviewer), or a CR with no LF after it, which
+ * Node takes for a line end.
+ */
+function unreadableCharacter(text: string): Unreadable | undefined {
+  let line = 1;
+  for (let at = 0; at < text.length; at += 1) {
+    const code = text.charCodeAt(at);
+    if (code === 10) {
+      line += 1;
+    } else if (code === 13 && text.charCodeAt(at + 1) !== 10) {
+      return { line, why: 'a carriage return with no line feed after it' };
+    } else if (code > 0x7f) {
+      const point = (text.codePointAt(at) ?? code).toString(16).toUpperCase().padStart(4, '0');
+      return { line, why: `a character outside ASCII (U+${point}); a Node step is written in ASCII only` };
+    }
+  }
+  return undefined;
+}
 
 /** A reader over one file's text: its position, line and the tokens read so far. */
 class Lexer {
@@ -47,8 +88,7 @@ class Lexer {
   private readonly braces: boolean[] = [];
   /** Per open `(`: whether it opens an `if`, `while`, `for` or `with` header. */
   private readonly parens: boolean[] = [];
-  /** The `)` tokens that close such a header, after which a statement (and so a regular expression) may start. */
-  private readonly headerCloses = new WeakSet<Token>();
+  /** The `)` tokens that close such a header, after which a statement (and so a regular expression) may start. */  private readonly headerCloses = new WeakSet<Token>();
   private readonly text: string;
 
   constructor(text: string) {
@@ -57,6 +97,10 @@ class Lexer {
 
   /** The file's tokens, or where and why it could not be read. */
   read(): Lexed {
+    const unreadable = unreadableCharacter(this.text);
+    if (unreadable !== undefined) {
+      return { ok: false, ...unreadable };
+    }
     if (this.text.startsWith('#!')) {
       this.skipLine();
     }
@@ -100,14 +144,8 @@ class Lexer {
       this.at += 1;
       return this.readTemplateText();
     }
-    if (char === '/') {
-      const reading = this.slashReading();
-      if (reading === 'ambiguous') {
-        return "a / right after a block's } may be a division or a regular expression";
-      }
-      if (reading === 'regex') {
-        return this.readRegex();
-      }
+    if (char === '/' && !this.previousEndsValue()) {
+      return "a / that may start a regular expression, which this reader does not read (write the pattern as new RegExp('...'))";
     }
     if (char === '\\') {
       return 'a name spelled with a \\u escape, which hides what it calls';
@@ -122,30 +160,29 @@ class Lexer {
   }
 
   /**
-   * How a `/` reads after the last token: a regular expression at the start, after a keyword that takes an expression,
-   * after a `)` that closes an `if`/`while`/`for`/`with` header, or after a punctuator that does not end a value; a
-   * division after a value. After a block's `}` either may follow (`{} /re/.test(s)` or `x = {} / 2`) and only a
-   * parser tells which, so the file is refused rather than read the wrong way (fail closed). A `}` that closes a
-   * template's `${` is template text, not this `}`.
+   * Whether the last token surely ends a value, so a `/` after it divides: a number, a string, a whole template, `]`,
+   * a `)` that closes no `if`/`while`/`for`/`with` header, a member name after `.` or `?.`, or a name that is no
+   * keyword. After anything else (the start, `}`, `++`, `--`, a header's `)`, a keyword, an operator) a `/` may start a
+   * regular expression, and the file is refused rather than read the wrong way (fail closed).
    */
-  private slashReading(): SlashReading {
+  private previousEndsValue(): boolean {
     const previous = this.tokens.at(-1);
     if (previous === undefined) {
-      return 'regex';
+      return false;
     }
-    if (previous.kind === 'name') {
-      return REGEX_AFTER_NAMES.has(previous.text) ? 'regex' : 'division';
+    switch (previous.kind) {
+      case 'number':
+      case 'string':
+      case 'template':
+        return true;
+      case 'name': {
+        const before = this.tokens.at(-2);
+        const member = before?.kind === 'punct' && (before.text === '.' || before.text === '?.');
+        return member || !NOT_VALUE_WORDS.has(previous.text);
+      }
+      case 'punct':
+        return previous.text === ']' || (previous.text === ')' && !this.headerCloses.has(previous));
     }
-    if (previous.kind !== 'punct') {
-      return 'division';
-    }
-    if (previous.text === ')') {
-      return this.headerCloses.has(previous) ? 'regex' : 'division';
-    }
-    if (previous.text === '}') {
-      return 'ambiguous';
-    }
-    return ENDS_VALUE.has(previous.text) ? 'division' : 'regex';
   }
 
   /** Whether a `(` read now opens a statement header: after `if`, `while`, `for` or `with`, or `for await`. */
@@ -233,37 +270,6 @@ class Lexer {
     return 'a template literal is not closed';
   }
 
-  /** A regular expression literal, which must close on its line, a `/` inside a class `[...]` not closing it. */
-  private readRegex(): string | undefined {
-    let at = this.at + 1;
-    let inClass = false;
-    while (at < this.text.length) {
-      const char = this.text[at];
-      if (char === '\n') {
-        return 'a regular expression is not closed on its line';
-      }
-      if (char === '\\') {
-        at += 2;
-        continue;
-      }
-      if (char === '[') {
-        inClass = true;
-      } else if (char === ']') {
-        inClass = false;
-      } else if (char === '/' && !inClass) {
-        at += 1;
-        while (at < this.text.length && /[a-z]/u.test(this.text[at] ?? '')) {
-          at += 1;
-        }
-        this.tokens.push({ kind: 'regex', line: this.line });
-        this.at = at;
-        return undefined;
-      }
-      at += 1;
-    }
-    return 'a regular expression is not closed';
-  }
-
   private readNumber(): undefined {
     while (this.at < this.text.length && /[\w.]/u.test(this.text[this.at] ?? '')) {
       this.at += 1;
@@ -288,9 +294,13 @@ class Lexer {
   /**
    * A punctuator; `{` and `}` kept in step with the template `${` they may close, `(` and `)` with the statement header
    * they may open and close. A `}` that closes a `${` goes back into the template's text, so it is a template token.
-   * Any other character is one token.
+   * Any other character is one token. An HTML-like comment marker is refused: CommonJS reads it as a comment.
    */
   private readPunct(char: string): string | undefined {
+    HTML_COMMENT_MARK.lastIndex = this.at;
+    if (HTML_COMMENT_MARK.test(this.text)) {
+      return 'an HTML-like comment marker (<!-- or -->), which CommonJS reads as a comment';
+    }
     const text = PUNCTUATORS.find((punct) => this.text.startsWith(punct, this.at)) ?? char;
     this.at += text.length;
     if (text === '{') {
@@ -333,6 +343,17 @@ const RUNS_CODE_NAMES: ReadonlyMap<string, string> = new Map([
   ['getBuiltinModule', 'loads a built-in by name, which may be one that runs other code'],
   ['_load', 'loads any file through the module loader'],
 ]);
+
+/**
+ * The names that reach the CommonJS loader with no `require` token (the module wrapper's arguments, its module, and
+ * process.mainModule); a data step needs none of them, so each is refused, as a member and a computed literal too.
+ */
+const LOADER_NAMES = new Set(['arguments', 'module', 'mainModule']);
+
+/** The refusal of a loader name on `line`. */
+function loaderNameRefusal(line: number, name: string): string {
+  return `line ${line}: ${name} reaches the CommonJS loader with no require; a Node step uses none of arguments, module and mainModule`;
+}
 
 /** What the audit found in a Node step: why it is refused, if it is, and the run-other-code uses for the reviewer. */
 export interface NodeStepRead {
@@ -412,10 +433,14 @@ class StepReader {
 
   /**
    * A computed member `x['require']` or `x['<run-code name>']` reaches the same loader as its dotted spelling, with
-   * no name token the reader would see, so it is noted for the reviewer (C3).
+   * no name token the reader would see, so it is noted for the reviewer (C3); a loader name is refused, as dotted.
    */
   private readComputed(token: Token & { readonly kind: 'string' }, at: number): void {
     if (!this.punctAt(at - 1, '[') || !this.punctAt(at + 1, ']')) {
+      return;
+    }
+    if (LOADER_NAMES.has(token.value)) {
+      this.refused.push(loaderNameRefusal(token.line, token.value));
       return;
     }
     if (token.value === 'require') {
@@ -434,6 +459,10 @@ class StepReader {
       return;
     }
     if (token.kind !== 'name') {
+      return;
+    }
+    if (LOADER_NAMES.has(token.text)) {
+      this.refused.push(loaderNameRefusal(token.line, token.text));
       return;
     }
     const member = this.isMember(at);
@@ -481,7 +510,7 @@ class StepReader {
 
 /** What the Node step with `text` loads: why it is refused under C1 and C2, and the C3 uses the reviewer must clear. */
 export function readNodeStep(text: string): NodeStepRead {
-  const lexed = new Lexer(text).read();
+  const lexed = new Lexer(text.startsWith(BYTE_ORDER_MARK) ? text.slice(BYTE_ORDER_MARK.length) : text).read();
   if (!lexed.ok) {
     return { refused: [`line ${lexed.line}: ${lexed.why}, so its code cannot be told from its strings and comments`], notes: [] };
   }

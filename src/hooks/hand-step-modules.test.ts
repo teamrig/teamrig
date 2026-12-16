@@ -7,6 +7,21 @@ function refusalsOf(text: string): readonly string[] {
   return readNodeStep(text).refused;
 }
 
+/** The refusal of a file the reader could not read apart, on `line`, for `why`. */
+function unreadable(line: number, why: string): string {
+  return `line ${line}: ${why}, so its code cannot be told from its strings and comments`;
+}
+
+/** The refusal of a `/` that may start a regular expression, on `line`. */
+function regexRefusal(line: number): string {
+  return unreadable(line, "a / that may start a regular expression, which this reader does not read (write the pattern as new RegExp('...'))");
+}
+
+/** The refusal of a loader name on `line`. */
+function loaderRefusal(line: number, name: string): string {
+  return `line ${line}: ${name} reaches the CommonJS loader with no require; a Node step uses none of arguments, module and mainModule`;
+}
+
 describe('readNodeStep: C1, only node: built-ins, each by a literal (T5149, T6909 verdict)', () => {
   it('passes a file that loads only node: built-ins, in every import and require form', () => {
     const text = [
@@ -18,7 +33,7 @@ describe('readNodeStep: C1, only node: built-ins, each by a literal (T5149, T690
       "const { createHash } = require('node:crypto');",
       "const where = require.resolve('node:util');",
       "const url = import.meta.resolve('node:url');",
-      'if (require.main === module) { console.log(path.sep, os.EOL, createHash, readFile, where, url); }',
+      'if (require.main) { console.log(path.sep, os.EOL, createHash, readFile, where, url); }',
     ].join('\n');
     assert.deepEqual(readNodeStep(text), { refused: [], notes: [] });
   });
@@ -50,7 +65,6 @@ describe('readNodeStep: C2, a load whose argument is not one literal alone is re
       ['require(`node:fs`);', "line 1: require(...) takes something other than one 'node:...' string alone"],
       ['import.meta.resolve(where);', "line 1: import.meta.resolve(...) takes something other than one 'node:...' string alone"],
       ['const load = require;\nload("./x.js");', "line 1: require is used other than called with one 'node:...' string"],
-      ["module.require(name);", "line 1: require(...) takes something other than one 'node:...' string alone"],
     ];
     for (const [text, refusal] of rows) {
       assert.deepEqual(refusalsOf(text), [refusal], text);
@@ -62,45 +76,109 @@ describe('readNodeStep: C2, a load whose argument is not one literal alone is re
     assert.deepEqual(refusalsOf(text), ["line 3: './z.mjs' is a path to another file"]);
   });
 
-  it('reads a template literal and a regex as text, never as code', () => {
-    const text = "const note = `require('./x') ${'node:fs'.length}`;\nconst re = /import '\\.\\/y'/u;\nimport 'node:fs';";
+  it('reads a template literal as text, never as code, and passes a pattern built with new RegExp', () => {
+    const text = "const note = `require('./x') ${'node:fs'.length}`;\nconst re = new RegExp('a/b', 'u');\nimport 'node:fs';";
     assert.deepEqual(readNodeStep(text), { refused: [], notes: [] });
   });
 
-  it('reads a / after a postfix ++ or -- as a division, so the load after it is still read (lead review of 6707774e1)', () => {
-    const text = "let a = 1;\nconst x = a++ / 2; require('evil'); const y = 3 / 4;";
-    assert.deepEqual(refusalsOf(text), ["line 2: 'evil' is a bare name, a package or a built-in written without node:"]);
-    assert.deepEqual(refusalsOf("let a = 1;\na-- / 2; require('x');"), [
-      "line 2: 'x' is a bare name, a package or a built-in written without node:",
+  it('refuses a name spelled with a \\u escape, and a string or comment that is not closed', () => {
+    assert.deepEqual(refusalsOf("import x from 'node:fs\nimport y from './y.mjs';"), [unreadable(1, 'a string is not closed on its line')]);
+    assert.deepEqual(refusalsOf("/* open\nimport x from './x.mjs';"), [unreadable(1, 'a block comment is not closed')]);
+    assert.deepEqual(refusalsOf("const r = \\u0072equire;\nr('./x');"), [unreadable(1, 'a name spelled with a \\u escape, which hides what it calls')]);
+  });
+});
+
+describe('readNodeStep: no regular expression literal is read (T7220 C1)', () => {
+  it('divides after a number, string, template, ], a non-header ), a member name, a plain name and this', () => {
+    const text = [
+      'const a = [4], o = { in: 4 };',
+      "const b = 8 / 2 + '8' / 2 + `${a}` / 2 + a[0] / 2 + (a[0]) / 2 + o.in / 2 + o?.in / 2 + this / 1;",
+      "import 'node:fs';",
+    ].join('\n');
+    assert.deepEqual(readNodeStep(text), { refused: [], notes: [] });
+  });
+
+  it('reads the / after a member named like a keyword as a division, so the load after it is read', () => {
+    assert.deepEqual(refusalsOf("const o = { in: 4 };\nconst x = o.in / 2; require('evil'); const y = 1 / 2;"), [
+      "line 2: 'evil' is a bare name, a package or a built-in written without node:",
     ]);
   });
 
-  it("reads a / after an if, while, for or for await header's ) as a regex (lead review of 6707774e1)", () => {
-    const text = "const x = 1, y = 'q';\nif (x) /'/.test(y); require('./evil'); const z = 1 / 2; const s = '';";
-    assert.deepEqual(refusalsOf(text), ["line 2: './evil' is a path to another file"]);
-    assert.deepEqual(refusalsOf("const y = 'q';\nwhile (y) /'/.test(y); require('./w');"), ["line 2: './w' is a path to another file"]);
-    assert.deepEqual(refusalsOf("async function f(xs) { for await (const x of xs) /'/.test(x); require('./f'); }"), [
-      "line 1: './f' is a path to another file",
+  it('refuses a / at the start, after a keyword, }, ++, --, an operator and a header )', () => {
+    const rows: [string, number][] = [
+      ["/'/.test('x'); require('./a');", 1],
+      ["class A extends /'/.constructor {}; require(`./a.js`); // '", 1],
+      ["const r = 0;\n++/'/.lastIndex; require(`./a.js`); // '", 2],
+      ["const of = 4;\nconst x = of / 2; require('a'); const y = 1 / 2;", 2],
+      ["var await = 4;\nconst x = await / 2; require('a'); const y = 1 / 2;", 2],
+      ["const of = 4;\nconst x = of / 2; await import('a'); const y = 1 / 2;", 2],
+      ["let a = 1;\nconst x = a++ / 2; require('a'); const y = 3 / 4;", 2],
+      ["let a = 1;\na-- / 2; require('x');", 2],
+      ["const a = 1, s = '';\nif (a) {}\n/x/.test(s);", 3],
+      ["const x = 1, y = 'q';\nif (x) /'/.test(y); require('./a'); const z = 1 / 2; const s = '';", 2],
+      ["const y = 'q';\nwhile (y) /'/.test(y); require('./w');", 2],
+      ["async function f(xs) { for await (const x of xs) /'/.test(x); require('./f'); }", 1],
+      ['const t = `${/x/.source}`;', 1],
+      ["const s = 'a', b = s.replace(1 ? /a/ : 2, 'b');", 1],
+      ['function f() { return /x/; }', 1],
+    ];
+    for (const [text, line] of rows) {
+      assert.deepEqual(refusalsOf(text), [regexRefusal(line)], text);
+    }
+  });
+});
+
+describe('readNodeStep: line ends and characters read as Node reads them (T7220 C2)', () => {
+  it('refuses a carriage return with no line feed after it, and passes CRLF line ends', () => {
+    assert.deepEqual(refusalsOf("// note\rrequire('./a.js');"), [unreadable(1, 'a carriage return with no line feed after it')]);
+    assert.deepEqual(readNodeStep("import 'node:fs';\r\n// note\r\nimport 'node:os';\r\n"), { refused: [], notes: [] });
+  });
+
+  it('refuses a character outside ASCII, a line separator or a letter in a string alike, naming its line and code', () => {
+    const separator = String.fromCharCode(0x2028);
+    assert.deepEqual(refusalsOf(`// note${separator}require('./a.js');`), [
+      unreadable(1, 'a character outside ASCII (U+2028); a Node step is written in ASCII only'),
+    ]);
+    assert.deepEqual(refusalsOf(`import 'node:fs';\nconst s = 'caf${String.fromCharCode(0xe9)}';`), [
+      unreadable(2, 'a character outside ASCII (U+00E9); a Node step is written in ASCII only'),
     ]);
   });
 
-  it("refuses a / right after a block's }, which may be either reading, and divides after a template's ${}", () => {
-    assert.deepEqual(refusalsOf("const a = 1, s = '';\nif (a) {}\n/x/.test(s);"), [
-      "line 3: a / right after a block's } may be a division or a regular expression, so its code cannot be told from its strings and comments",
-    ]);
-    assert.deepEqual(readNodeStep("const a = 4;\nconst b = `${a}` / 2;\nimport 'node:fs';"), { refused: [], notes: [] });
+  it('passes a file that starts with a byte order mark, which Node drops', () => {
+    assert.deepEqual(readNodeStep(`${String.fromCharCode(0xfeff)}import 'node:fs';`), { refused: [], notes: [] });
+  });
+});
+
+describe('readNodeStep: HTML-like comment markers are refused (T7220 C3)', () => {
+  it('refuses <!-- anywhere and --> at a line start or mid-line, in code', () => {
+    const marker = 'an HTML-like comment marker (<!-- or -->), which CommonJS reads as a comment';
+    assert.deepEqual(refusalsOf("const a = 1;\n--> /*\nrequire('./a.js');\n// */"), [unreadable(2, marker)]);
+    assert.deepEqual(refusalsOf("const a = 1; <!-- /*\nrequire('./a.js');\n// */"), [unreadable(1, marker)]);
+    assert.deepEqual(refusalsOf('let a = 2;\nwhile (a --> 0) {}'), [unreadable(2, marker)]);
+    assert.deepEqual(refusalsOf('let a = 2;\nwhile (a ---> 0) {}'), [unreadable(2, marker)]);
   });
 
-  it('refuses a file it cannot read apart, and a name spelled with a \\u escape', () => {
-    assert.deepEqual(refusalsOf("import x from 'node:fs\nimport y from './y.mjs';"), [
-      'line 1: a string is not closed on its line, so its code cannot be told from its strings and comments',
-    ]);
-    assert.deepEqual(refusalsOf("/* open\nimport x from './x.mjs';"), [
-      'line 1: a block comment is not closed, so its code cannot be told from its strings and comments',
-    ]);
-    assert.deepEqual(refusalsOf("const r = \\u0072equire;\nr('./x');"), [
-      'line 1: a name spelled with a \\u escape, which hides what it calls, so its code cannot be told from its strings and comments',
-    ]);
+  it('passes the markers inside a string or a comment', () => {
+    assert.deepEqual(readNodeStep("const s = '<!-- -->';\n// <!-- -->\nimport 'node:fs';"), { refused: [], notes: [] });
+  });
+});
+
+describe('readNodeStep: the CommonJS loader names are refused (T7220 C4)', () => {
+  it('refuses arguments, module and mainModule as names, members and computed literals', () => {
+    const rows: [string, readonly string[]][] = [
+      ["arguments[1]('a');", [loaderRefusal(1, 'arguments')]],
+      ["module['req' + 'uire']('a');", [loaderRefusal(1, 'module')]],
+      ['const m = process.mainModule;', [loaderRefusal(1, 'mainModule')]],
+      ["const m = process['mainModule'];", [loaderRefusal(1, 'mainModule')]],
+      ['module.exports = {};', [loaderRefusal(1, 'module')]],
+      [
+        'module.require(name);',
+        [loaderRefusal(1, 'module'), "line 1: require(...) takes something other than one 'node:...' string alone"],
+      ],
+    ];
+    for (const [text, refusals] of rows) {
+      assert.deepEqual(refusalsOf(text), refusals, text);
+    }
   });
 });
 
@@ -122,12 +200,16 @@ describe('readNodeStep: C3, run-other-code uses are noted for the reviewer, neve
   });
 
   it("notes Module._load on its call, and a computed ['require'] or ['eval']", () => {
-    const text = "module.constructor._load('./x', null, false);\nconst r = module['require'];\nglobalThis['eval']('1');";
-    assert.deepEqual(readNodeStep(text).notes, [
-      'line 1: _load loads any file through the module loader',
-      "line 2: ['require'] reaches require by a computed name",
-      "line 3: ['eval'] runs code from a string",
-    ]);
+    const text = "const Module = require('node:module');\nModule._load('./x', null, false);\nconst r = globalThis['require'];\nglobalThis['eval']('1');";
+    assert.deepEqual(readNodeStep(text), {
+      refused: [],
+      notes: [
+        'line 1: node:module can load files the pin does not cover (createRequire, register)',
+        'line 2: _load loads any file through the module loader',
+        "line 3: ['require'] reaches require by a computed name",
+        "line 4: ['eval'] runs code from a string",
+      ],
+    });
   });
 });
 
