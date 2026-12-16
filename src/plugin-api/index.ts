@@ -132,6 +132,7 @@ export {
   type ConfigEffort,
   type ConfigPins,
   type ConfigPinChange,
+  type ConfigPinRestored,
   type ConfigPinsRestore,
   type ConfigPinsWrite,
   type ContinuedEntry,

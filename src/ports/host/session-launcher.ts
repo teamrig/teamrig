@@ -230,9 +230,16 @@ export type ConfigPinsWrite =
   | { readonly ok: true; readonly text: string | undefined; readonly changes: readonly ConfigPinChange[] }
   | { readonly ok: false; readonly problem: string };
 
-/** What `ConfigPins.restore` makes of the file: undefined text when nothing changes. */
+/** One setting `ConfigPins.restore` puts back: its key, the value it reads now, and the old one (undefined: taken out). */
+export interface ConfigPinRestored {
+  readonly key: string;
+  readonly from: string;
+  readonly to: string | undefined;
+}
+
+/** What `ConfigPins.restore` makes of the file: undefined text when nothing changes; `put` names each setting it puts back. */
 export type ConfigPinsRestore =
-  | { readonly ok: true; readonly text: string | undefined; readonly kept: readonly string[] }
+  | { readonly ok: true; readonly text: string | undefined; readonly kept: readonly string[]; readonly put: readonly ConfigPinRestored[] }
   | { readonly ok: false; readonly problem: string };
 
 /**

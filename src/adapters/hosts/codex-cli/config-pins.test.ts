@@ -188,7 +188,45 @@ describe("teamrig uninstall putting back what install wrote into Codex CLI's own
 
   it('changes nothing when every added key is gone already', () => {
     const { changes } = written(undefined, OFF);
-    assert.deepEqual(codexRestorePins('model = "gpt-5"\n', changes), { ok: true, text: undefined, kept: [] });
+    assert.deepEqual(codexRestorePins('model = "gpt-5"\n', changes), { ok: true, text: undefined, kept: [], put: [] });
+  });
+
+  it('names each key it puts back with the value it reads now and the old one, none for a key taken out', () => {
+    const mine = ['[sandbox_workspace_write]', 'network_access = true', ''].join('\n');
+    const { text, changes } = written(mine, OFF);
+    const result = codexRestorePins(text, changes);
+    assert.ok(result.ok);
+    assert.deepEqual(
+      [...result.put].sort((left, right) => left.key.localeCompare(right.key)),
+      [
+        { key: 'sandbox_workspace_write.exclude_slash_tmp', from: 'true', to: undefined },
+        { key: 'sandbox_workspace_write.exclude_tmpdir_env_var', from: 'true', to: undefined },
+        { key: 'sandbox_workspace_write.network_access', from: 'false', to: 'true' },
+        { key: 'sandbox_workspace_write.writable_roots', from: '[]', to: undefined },
+      ],
+    );
+  });
+
+  it('refuses a record whose old value holds a line break and a table header, writing nothing (T7191 F1 a)', () => {
+    for (const old of ['true\n[profiles.x]\nmodel = "y"', 'true\r\napproval_policy = "never"']) {
+      const result = codexRestorePins(HOLDS, [{ key: 'sandbox_workspace_write.network_access', old, new: 'false' }]);
+      assert.ok(!result.ok);
+      assert.match(result.problem, /line break/u);
+    }
+    const planted = codexRestorePins(HOLDS, [{ key: 'sandbox_workspace_write.network_access', old: 'true', new: 'false\nx = 1' }]);
+    assert.ok(!planted.ok);
+  });
+
+  it('refuses a recorded key in the pinned table that is none of the four pins (T7191 F1 a)', () => {
+    const result = codexRestorePins(HOLDS, [{ key: 'sandbox_workspace_write.more', old: '1', new: '2' }]);
+    assert.ok(!result.ok);
+    assert.match(result.problem, /sandbox_workspace_write\.more is no \[sandbox_workspace_write\] key/u);
+  });
+
+  it('refuses a put-back whose result would no longer read line by line, as an opening multi-line quote (T7191 F1 a)', () => {
+    const result = codexRestorePins(HOLDS, [{ key: 'sandbox_workspace_write.network_access', old: "'''", new: 'false' }]);
+    assert.ok(!result.ok);
+    assert.match(result.problem, /would change other lines too/u);
   });
 
   it('refuses a recorded key outside the pinned table, touching nothing', () => {

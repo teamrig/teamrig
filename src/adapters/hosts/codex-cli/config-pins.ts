@@ -1,5 +1,5 @@
 import { posix, win32 } from 'node:path';
-import type { ConfigPinChange, ConfigPins, ConfigPinsRestore, ConfigPinsWrite, HostDeps, PinnedStart } from '../../../plugin-api/index.ts';
+import type { ConfigPinChange, ConfigPinRestored, ConfigPins, ConfigPinsRestore, ConfigPinsWrite, HostDeps, PinnedStart } from '../../../plugin-api/index.ts';
 import { CODEX_CONFIG_FILE, codexHomeOf } from './codex-home.ts';
 import { tomlEntries, tomlUnreadLines, withKeyValue, withoutKey, type TomlEntry } from './config-toml.ts';
 import { WORKSPACE_WRITE_TABLE } from './launch-args.ts';
@@ -97,21 +97,57 @@ export function codexWritePins(text: string | undefined, pinned: PinnedStart): C
   return { ok: true, text: changes.length === 0 ? undefined : next, changes };
 }
 
+/** Each key `codexWritePins` may set, by its whole path: the network's value aside, the same four for every start. */
+const PINNED_PATHS: ReadonlySet<string> = new Set(pinnedValues(undefined).keys());
+
+/** A line break, which no value `codexWritePins` writes or reads holds: in a recorded value it would add lines. */
+const LINE_BREAK = /[\r\n]/u;
+
+/** The value of the line setting `path` in `text`, its comment left out; undefined when no line sets it. */
+function currentOf(text: string, path: string): string | undefined {
+  return valueOf(tomlEntries(text), path)?.replace(/\s*#.*$/u, '');
+}
+
+/**
+ * Why a recorded change cannot be put back: a key outside the four pins, or a value holding a line break. The install
+ * record sits outside the host's guarded files, so a change it names is checked as outside input (security verdict
+ * T7191 F1 a): only what `codexWritePins` could have recorded is ever written.
+ */
+function unrestorable(change: ConfigPinChange): string | undefined {
+  if (!PINNED_PATHS.has(change.key)) return `${change.key} is no [${WORKSPACE_WRITE_TABLE}] key teamrig install sets`;
+  if ([change.old, change.new].some((value) => value !== undefined && LINE_BREAK.test(value))) {
+    return `the recorded value of ${change.key} holds a line break, which no value teamrig install writes does`;
+  }
+  return undefined;
+}
+
+/**
+ * Whether `after` reads whole and sets every line `before` does, in order and to the same value, but for the keys in
+ * `put`, each of which now reads as its old value or is gone: a restore that changed anything else is refused.
+ */
+function onlyPutBack(before: string, after: string, put: readonly ConfigPinRestored[]): boolean {
+  if (MULTI_LINE_QUOTES.some((quote) => after.includes(quote)) || tomlUnreadLines(after).length > 0) return false;
+  const changed = new Set(put.map(({ key }) => key));
+  const rest = (text: string): string => JSON.stringify(tomlEntries(text).filter((entry) => !changed.has(entry.path)));
+  return rest(before) === rest(after) && put.every(({ key, to }) => currentOf(after, key) === to);
+}
+
 /**
  * A Codex `config.toml`'s `text` with each change `codexWritePins` made put back where the key still reads as it set
- * it: the old value written again, a key it added taken out. A key the person set otherwise since, or took out when it
- * had a value before, stays and is named.
+ * it: the old value written again, a key it added taken out, each named in `put`. A key the person set otherwise
+ * since, or took out when it had a value before, stays and is named. A change naming another key or a value with a
+ * line break is refused before anything is changed, and so is a result that changes any other line.
  */
 export function codexRestorePins(text: string, changes: readonly ConfigPinChange[]): ConfigPinsRestore {
+  for (const change of changes) {
+    const problem = unrestorable(change);
+    if (problem !== undefined) return { ok: false, problem };
+  }
   let next = text;
   const kept: string[] = [];
+  const put: ConfigPinRestored[] = [];
   for (const change of changes) {
-    if (!change.key.startsWith(`${WORKSPACE_WRITE_TABLE}.`)) {
-      // Only a pin key is ever recorded: any other names a record this release did not write, so nothing is touched.
-      return { ok: false, problem: `${change.key} is no [${WORKSPACE_WRITE_TABLE}] key teamrig install sets` };
-    }
-    const found = valueOf(tomlEntries(next), change.key);
-    const current = found?.replace(/\s*#.*$/u, '');
+    const current = currentOf(next, change.key);
     // Already as it was before install: nothing to put back, and nothing the person changed to name.
     if (current === change.old) continue;
     if (current !== change.new) {
@@ -123,8 +159,12 @@ export function codexRestorePins(text: string, changes: readonly ConfigPinChange
     const edit = old === undefined ? withoutKey(next, WORKSPACE_WRITE_TABLE, key) : withKeyValue(next, WORKSPACE_WRITE_TABLE, key, old, () => false);
     if (!edit.ok) return edit;
     next = edit.text ?? next;
+    put.push({ key: change.key, from: current, to: old });
   }
-  return { ok: true, text: next === text ? undefined : next, kept };
+  if (!onlyPutBack(text, next, put)) {
+    return { ok: false, problem: `putting back ${put.map(({ key }) => key).join(', ')} would change other lines too: set them back by hand` };
+  }
+  return { ok: true, text: next === text ? undefined : next, kept, put };
 }
 
 /** Whether `entry` sits in the workspace-write table or is it: its header, one of its keys, or a table under it. */
