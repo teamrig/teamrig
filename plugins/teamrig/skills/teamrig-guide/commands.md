@@ -3251,8 +3251,8 @@ DETACH   left behind: team acme's T88 waits on T97
 Prints what freezing a team of your tree here would do, once the team was imported on another machine; it writes
 nothing yet. The team is yours or one below it, and it has no team below it: mark each team below first, so no team
 below a frozen one still works. Once marked, every write of the team on this machine is refused, naming the machine it
-moved to, while its files stay here for a rollback. Nothing here starts its sessions or works for it either: `launch`
-and the idle pass's reopen are refused, the logon restore drops its sessions with "its team moved to <machine>", and
+moved to, while its files stay here for a rollback. Nothing here starts its sessions or works for it either: `launch`,
+`open` (from any team of the tree too, as `open <team>/<id>`), a meeting's tab and the idle pass's reopen are refused, the logon restore drops its sessions with "its team moved to <machine>", and
 its issue watch does not start, a running one stopping at its next round; `close` still runs, to shut its tabs.
 The other teams on its account here hold it no share of the account's day either, as no session of it spends here.
 Marking a team marked before names the mark it replaces.
