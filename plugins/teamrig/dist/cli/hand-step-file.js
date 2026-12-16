@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { loginCallProblem, loginCallsOf } from "../hooks/hand-step-login.js";
-import { handStepKindOf } from "../register/hand-step.js";
+import { nodeStepProblem, readNodeStep } from "../hooks/hand-step-modules.js";
+import { handStepKindOf, isNodeStepKind, isShellStepKind } from "../register/hand-step.js";
 import { UsageError } from "./args.js";
 import { RefusedError } from "./runtime.js";
 /**
@@ -29,16 +30,37 @@ export async function handStepPin(runtime, flag, typed) {
     return { path, sha256: sha256Of(bytes) };
 }
 /**
- * The pin `audit --file` writes for the hand step file `typed` names, hashed from the same bytes it scanned: a file of
- * a hand step kind that calls gh, or a git command reaching a remote, on the human's login is refused, naming each
- * call (T4896). A file of no hand step kind is left to the register's policy, which refuses it.
+ * The audit's read of the hand step file at `path` by its kind: a shell kind for calls on the human's login (T4896),
+ * a Node kind for what it loads (T5149, tr-security's T6909 verdict C1-C3). A `.py` step is left to the reviewer's
+ * read alone: `-I` on its run line keeps a planted module beside it off its path.
+ */
+function scanOf(path, kind, text, home) {
+    if (isShellStepKind(kind)) {
+        return { problem: loginCallProblem(path, loginCallsOf(text, kind, home)), notes: [] };
+    }
+    if (isNodeStepKind(kind)) {
+        const read = readNodeStep(text);
+        return { problem: nodeStepProblem(path, read), notes: read.notes };
+    }
+    return { problem: undefined, notes: [] };
+}
+/**
+ * The pin `audit --file` writes for the hand step file `typed` names, hashed from the same bytes it scanned: a file
+ * the scan of its kind refuses is refused (scanOf), and each run-other-code use it found in a Node step is printed for
+ * the reviewer to clear before the pin is relied on. A file of no hand step kind is left to the register's policy,
+ * which refuses it.
  */
 export async function auditPin(runtime, typed) {
     const { path, bytes } = await handStepNow(runtime, 'file', typed);
     const kind = handStepKindOf(path);
-    const problem = kind === undefined ? undefined : loginCallProblem(path, loginCallsOf(new TextDecoder().decode(bytes), kind, runtime.userHome));
-    if (problem !== undefined) {
-        throw new RefusedError(problem);
+    if (kind !== undefined) {
+        const { problem, notes } = scanOf(path, kind, new TextDecoder().decode(bytes), runtime.userHome);
+        if (problem !== undefined) {
+            throw new RefusedError(problem);
+        }
+        for (const note of notes) {
+            runtime.out.stderr(`NOTE the reader must clear: ${note}`);
+        }
     }
     return { path, sha256: sha256Of(bytes) };
 }

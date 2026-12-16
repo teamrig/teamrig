@@ -7,16 +7,19 @@ import { noPositionals } from "../args.js";
 import { hostNameIfKnown } from "../host.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { askYes, mayAskYes } from "../terminal-yes.js";
+import { taskUiStep } from "./install-task-ui.js";
 import { installKitRelease, releaseSourceOf } from "./kit.js";
 import { hostSetup } from "./setup-hosts.js";
 /**
  * `teamrig install [--tag <tag> --commit <sha>] [--host <id>] [--yes]`: sets teamrig up on this machine in one run, in
- * three steps: the prerequisites teamrig needs (Node.js, git, each AI CLI's version), the kit (the running release
+ * four steps: the prerequisites teamrig needs (Node.js, git, each AI CLI's version), the kit (the running release
  * copied into the kit home, its launcher written and `teamrig` put on PATH, as `kit install` does), then each AI CLI
- * teamrig ships an adapter for, or only the one `--host` names, as `setup hosts` does. Without --yes it shows what
- * each step would do and writes nothing; in the person's own terminal it then asks one yes and goes on with it, so a
- * person types one command and answers once. A failed prerequisite is named and the rest still runs; a failed kit
- * step skips the hosts, whose hooks run the kit. Any failure exits 1; a run with nothing left to do says UNCHANGED.
+ * teamrig ships an adapter for, or only the one `--host` names, as `setup hosts` does, then the task UI for those AI
+ * CLIs (install-task-ui.ts): docked where the AI CLI installs plugins, else the pinned standalone UI. Without --yes it
+ * shows what each step would do and writes nothing; in the person's own terminal it then asks one yes and goes on with
+ * it, so a person types one command and answers once. A failed prerequisite is named and the rest still runs; a failed
+ * kit step skips the hosts and the task UI, which run on the kit. Any failure exits 1; a run with nothing left to do
+ * says UNCHANGED.
  * Its write is a settings writer's (src/core/settings-writers.ts): it installs the code every host's guards run and
  * writes their hooks, so only the person runs it.
  */
@@ -42,7 +45,13 @@ async function installSteps(args, runtime, source, write) {
     const prerequisites = await prerequisitesStep(runtime);
     const kit = await kitStep(runtime, source, write);
     const hosts = kit === EXIT.ok ? await hostsStep(args, runtime, write) : skippedHosts(runtime);
-    return prerequisites === EXIT.ok && kit === EXIT.ok && hosts === EXIT.ok ? EXIT.ok : EXIT.failed;
+    const taskUi = kit === EXIT.ok ? await taskUiStep(runtime, chosenHosts(args, runtime), write) : skippedTaskUi(runtime);
+    return [prerequisites, kit, hosts, taskUi].every((code) => code === EXIT.ok) ? EXIT.ok : EXIT.failed;
+}
+function skippedTaskUi(runtime) {
+    runtime.out.stdout('STEP task UI');
+    runtime.out.stdout(`  SKIPPED the task UI: it runs on the kit, whose step failed`);
+    return EXIT.ok;
 }
 /** What teamrig needs on the machine: each problem named with its fix; none stops the other steps. */
 async function prerequisitesStep(runtime) {

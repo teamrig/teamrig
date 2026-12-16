@@ -918,10 +918,13 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       team's lead waiting on its approval (approval:app/lead), named as its inbox line prints it: web/T3
   audit T<n> --file <path> [--note "<what you checked>"] [--team <child>]   the security reviewer
       (roles.securityReviewer; with none set, any session but the task's owner) pins a hand step file
-      (.ps1, .sh or .md) for a task still to finish at the sha256 of its bytes now (core rule 11), so a
-      card may hand it to the owner; an edit needs a new audit; the task's owner gets an inbox line;
-      REFUSED for a file that calls gh, or a git command reaching a remote (push, fetch, pull, clone,
-      ls-remote, remote update, submodule update), on the human's own login, naming each call;
+      (.ps1, .sh, .md, .py, or .mjs, .mts, .js, .ts run by Node) for a task still to finish at the
+      sha256 of its bytes now (core rule 11), so a card may hand it to the owner; an edit needs a new
+      audit; the task's owner gets an inbox line; REFUSED for a file that calls gh, or a git command
+      reaching a remote (push, fetch, pull, clone, ls-remote, remote update, submodule update), on the
+      human's own login, naming each call, and for a Node step that loads anything but a node: built-in
+      named by a literal, naming each load; each Node call that runs other code (child_process, vm,
+      eval, createRequire) is printed for the reader to clear;
       --team <child>: the reviewer on a team above audits a task of that team below
   audit T<n> --verdict "<what the review found>" [--note ..] [--team <child>]   the security reviewer
       gives its verdict on the task's card (core rule 9), pinned with the question, options and
@@ -1130,7 +1133,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       every session only where each command checks its caller; teamrig's guard asks before a session's call;
       without --yes it writes nothing
   roles revoke <role> [--holder <id|name>] [--yes]   (the owner) takes the role off one holder, or off the
-      team when no --holder; the next call reads it; without --yes it shows the change and writes nothing
+      team when no --holder; the next call reads it; it rewrites the team's auto mode lines where they are
+      installed in your own settings, else names the install to run; without --yes it shows both, writing nothing
   roles list                   each service role, who holds it and what it runs
   stack-check                  the team's recurring stack check: who runs it (its security reviewer, else the
       lead), the last recorded run and the day the next is due (every stackCheck.everyDays; 0 is off)
@@ -1411,9 +1415,11 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   install [--tag <tag> --commit <sha>] [--host <id>] [--yes]   sets teamrig up on this machine in one run:
       checks the prerequisites (Node.js, git, each AI CLI's version), installs the kit as kit install does
       (the running release when it is current, else the release --tag and --commit name), then sets up every
-      AI CLI as setup hosts does, or only the one --host names; without --yes it shows each step and writes
-      nothing, then in your own terminal asks one yes and goes on; a failed step is named and the run exits 1;
-      a failed kit step skips the AI CLIs; only the person writes it, never an agent's tool call
+      AI CLI as setup hosts does, or only the one --host names, then gives those AI CLIs the task UI: docked
+      where one installs plugins (the old teamrig-pane name uninstalled), else the pinned standalone UI
+      fetched into the kit home; without --yes it shows each step and writes nothing, then in your own
+      terminal asks one yes and goes on; a failed step is named and the run exits 1; a failed kit step skips
+      the AI CLIs and the task UI; only the person writes it, never an agent's tool call
   setup hosts [--yes]   sets teamrig up in every AI CLI it ships an adapter for and finds on PATH: one that
       installs plugins gets teamrig's plugin through its own program (one where teamrig is installed is left
       as it is), one that loads none gets setup hooks and setup skills; a CLI not on PATH is skipped; without

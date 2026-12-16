@@ -2,6 +2,12 @@ import type { KitConfig, PushGuardConfig, PushToProtected, ServiceRoleConfig } f
 import { CLOSE_REASONS } from '../issues/host.ts';
 import { isCappedCommand } from '../permissions/service-commands.ts';
 
+/** What keeps a long `--comment` inside the call the role line covers: one literal argument, nothing run around it. */
+const LITERAL_COMMENT =
+  'It is covered only as one literal argument of that one `teamrig issue close` call: quoted so the shell expands ' +
+  'nothing in it (single quotes, or a quoted here-doc or here-string), holding no command substitution, backtick or ' +
+  'variable, and nothing run before or after the call on the same or a later line.';
+
 /**
  * The lines teamrig adds to Claude Code's `autoMode.environment` setting: what auto mode's classifier should take as
  * the trusted ground truth of a teamrig team (its protected branches, the register commands every session runs, what
@@ -40,13 +46,20 @@ export interface AutoModeFacts {
    * the owner grants.
    */
   readonly roleHolders: readonly string[];
+  /** How many closes and migrated issue rows a role's allow lets run in 24 hours (`prompts.serviceRoleDailyCap`). */
+  readonly roleDailyCap: number;
 }
 
 /**
  * The facts of a team from its config and code host, the one place `automode install` and the check for stale lines
  * both take them from, so the check compares the installed lines with exactly what an install would write.
  */
-export function autoModeFactsOf(team: string, home: string, config: Pick<KitConfig, 'roles' | 'pushGuard' | 'delivery' | 'serviceRoles'>, codeHost: CodeHostFacts): AutoModeFacts {
+export function autoModeFactsOf(
+  team: string,
+  home: string,
+  config: Pick<KitConfig, 'roles' | 'pushGuard' | 'delivery' | 'serviceRoles' | 'prompts'>,
+  codeHost: CodeHostFacts,
+): AutoModeFacts {
   return {
     team,
     home,
@@ -55,6 +68,7 @@ export function autoModeFactsOf(team: string, home: string, config: Pick<KitConf
     codeHost,
     deliveryRepos: Object.keys(config.delivery.repos),
     roleHolders: roleHoldersOf(config.serviceRoles),
+    roleDailyCap: config.prompts.serviceRoleDailyCap,
   };
 }
 
@@ -262,18 +276,33 @@ function deliveryLine({ team, lead, pushGuard, codeHost, deliveryRepos }: AutoMo
  * team with no such holder gets a line that names no session. Like the delivery line it states only the checks each
  * command makes before it writes, so it clears nothing they refuse; and since a thread's words come from anyone, a post
  * a thread asks for in its own text is left out, so outside text cannot steer a holder through the line.
+ *
+ * It also carries what the owner's grant itself says (T4182, replacing the hand-written stopgap T4175): the role allow
+ * answers only a call it reads whole (a one-line `--comment` with no `@`-mention), so a holder's long or multi-line
+ * close comment reached the classifier with no word that the owner gave that session the job. The line keeps the limits
+ * the allow holds a call to: no `@`-mention or invisible character in a `--comment`, and the daily cap (C6), past which
+ * teamrig asks the owner, which the line leaves to the owner.
  */
-function roleLine({ team, codeHost, roleHolders }: AutoModeFacts): string {
+function roleLine({ team, codeHost, roleHolders, roleDailyCap }: AutoModeFacts): string {
   const hosted = listOf(codeHost.repos, codeHost.reposKey);
-  const holders = roleHolders.length === 0 ? 'no session (no service role in serviceRoles holds issue close or issue migrate)' : `session ${roleHolders.join(', session ')}`;
+  const holders =
+    roleHolders.length === 0
+      ? 'no session (no service role in serviceRoles holds issue close or issue migrate)'
+      : `session ${roleHolders.join(', session ')}, as the owner granted it (\`teamrig roles grant\`, taken off with \`teamrig roles revoke\`)`;
   return (
     `${codeHost.name} role: team ${team}'s ${codeHost.name} role is held by ${holders}, which may post the team's answers on ${hosted}, ` +
     'each call run under its own session id only: `teamrig issue reply <owner/name#n> --body-file <file>`, `teamrig issue close <owner/name#n> ' +
     `[--reason ${CLOSE_REASONS.join('|')}] [--duplicate-of <owner/name#n>] [--comment <text>]\` (it closes a pull ` +
     "request too, an outside author's included, unmerged), `teamrig issue label <owner/name#n> --add|--remove <labels>` and " +
-    '`teamrig issue sync --push [--yes]`. A `--body-file` is covered only for a file the session wrote or read in full, and ' +
+    '`teamrig issue sync --push [--yes]`. A `--comment` may be long and span many lines; a call whose `--comment` holds an ' +
+    '@-mention or an invisible format character is not covered. ' +
+    // The classifier reads the whole shell line, not what teamrig receives: text past the closing quote is another
+    // command, and a substitution runs before the secret scan sees its result (T7237 C1).
+    `${LITERAL_COMMENT} A \`--body-file\` is covered only for a file the session wrote or read in full, and ` +
     'a private security finding, or how one works, never goes in a post; `--yes` on sync --push only after the session ' +
-    'read the same run without it (its dry run). Each checks before it writes: the caller is a session of the team and ' +
+    `read the same run without it (its dry run). A holder's \`teamrig issue close\` and \`teamrig issue migrate\` count toward ` +
+    `${String(roleDailyCap)} calls a role in 24 hours (prompts.serviceRoleDailyCap, each migrated issue row one), past which ` +
+    'teamrig asks the owner, which this line does not answer. Each checks before it writes: the caller is a session of the team and ' +
     `the repository is in ${codeHost.reposKey}; ` +
     "the text it posts passes teamrig's secret scan; reply, close and label act only on an issue or pull request as " +
     'that session last read it with `teamrig issue read`, and are refused, naming the change, once anyone else changed ' +

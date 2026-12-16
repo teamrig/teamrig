@@ -17,6 +17,7 @@ const FACTS: AutoModeFacts = {
   codeHost: CODE_HOST,
   deliveryRepos: ['app'],
   roleHolders: ['gh-bot'],
+  roleDailyCap: 10,
 };
 
 /** Another code host's words, to show the lines take every host word from the facts. */
@@ -69,12 +70,19 @@ describe('kitLines', () => {
         "`teamrig pr approve`, `teamrig pr merge`, `teamrig issue migrate` and `teamrig ci rerun` write with the key saved for the repository's owner, never this machine's gh login; " +
         "`teamrig merge` pushes with git's own credentials. " +
         'This covers nothing those checks refuse, nor a raw gh or git write on these repositories.',
-      "[teamrig alpha] GitHub role: team alpha's GitHub role is held by session gh-bot, which may post the team's answers on acme/app, acme/site, " +
+      "[teamrig alpha] GitHub role: team alpha's GitHub role is held by session gh-bot, as the owner granted it (`teamrig roles grant`, taken off with " +
+        "`teamrig roles revoke`), which may post the team's answers on acme/app, acme/site, " +
         'each call run under its own session id only: `teamrig issue reply <owner/name#n> --body-file <file>`, `teamrig issue close <owner/name#n> ' +
         '[--reason completed|not-planned|duplicate] [--duplicate-of <owner/name#n>] [--comment <text>]` (it closes a pull request too, ' +
         "an outside author's included, unmerged), `teamrig issue label <owner/name#n> --add|--remove <labels>` and `teamrig issue sync --push [--yes]`. " +
+        'A `--comment` may be long and span many lines; a call whose `--comment` holds an @-mention or an invisible format character is not covered. ' +
+        'It is covered only as one literal argument of that one `teamrig issue close` call: quoted so the shell expands nothing in it ' +
+        '(single quotes, or a quoted here-doc or here-string), holding no command substitution, backtick or variable, ' +
+        'and nothing run before or after the call on the same or a later line. ' +
         'A `--body-file` is covered only for a file the session wrote or read in full, and a private security finding, or how one works, never goes in a post; ' +
-        '`--yes` on sync --push only after the session read the same run without it (its dry run). Each checks before it writes: ' +
+        '`--yes` on sync --push only after the session read the same run without it (its dry run). ' +
+        "A holder's `teamrig issue close` and `teamrig issue migrate` count toward 10 calls a role in 24 hours (prompts.serviceRoleDailyCap, each migrated issue row one), " +
+        'past which teamrig asks the owner, which this line does not answer. Each checks before it writes: ' +
         "the caller is a session of the team and the repository is in github.repos; the text it posts passes teamrig's secret scan; " +
         'reply, close and label act only on an issue or pull request as that session last read it with `teamrig issue read`, and are refused, naming the change, ' +
         'once anyone else changed it; a reply goes only to a thread one task of the team holds; sync --push writes only the status of each task to the issue ' +
@@ -102,7 +110,8 @@ describe('kitLines', () => {
   it("takes every code host word from the facts, so another host's name, repositories key and login fill the lines", () => {
     const lines = kitLines({ ...FACTS, codeHost: FORGE });
     const role = lines.at(-1) ?? '';
-    assert.ok(role.startsWith("[teamrig alpha] Forge role: team alpha's Forge role is held by session gh-bot, which may post the team's answers on team/core, "), role);
+    assert.ok(role.startsWith("[teamrig alpha] Forge role: team alpha's Forge role is held by session gh-bot, as the owner granted it "), role);
+    assert.ok(role.includes("which may post the team's answers on team/core, "), role);
     assert.ok(role.includes('the repository is in forge.repos;'), role);
     assert.ok(role.includes("never this machine's forge login."), role);
     const delivery = deliveryOf({ ...FACTS, codeHost: FORGE });
@@ -120,6 +129,24 @@ describe('kitLines', () => {
     const line = kitLines({ ...FACTS, roleHolders: [] }).at(-1) ?? '';
     assert.ok(line.includes('is held by no session (no service role in serviceRoles holds issue close or issue migrate)'), line);
     assert.ok(!line.includes('every session'), line);
+    assert.ok(!line.includes('as the owner granted it'), line);
+  });
+
+  it("takes the role's daily cap from the config into the one code host role line, which no second line repeats (T4182)", () => {
+    const config = testConfig({ serviceRoles: { github: { holders: ['alpha'], commands: ['issue close'] } } });
+    const facts = autoModeFactsOf('team', '~/.teamrig/teams/team', { ...config, prompts: { ...config.prompts, serviceRoleDailyCap: 3 } }, CODE_HOST);
+    assert.equal(facts.roleDailyCap, 3);
+    const lines = kitLines(facts);
+    assert.ok((lines.at(-1) ?? '').includes('count toward 3 calls a role in 24 hours (prompts.serviceRoleDailyCap,'), lines.at(-1));
+    assert.equal(lines.filter((line) => line.includes('session alpha')).length, 1);
+  });
+
+  it('covers a long --comment only as one literal argument of that one close call, nothing expanded or run around it (T7237 C1)', () => {
+    const line = kitLines(FACTS).at(-1) ?? '';
+    const allowed = line.indexOf('A `--comment` may be long and span many lines');
+    const literal = line.indexOf('It is covered only as one literal argument of that one `teamrig issue close` call');
+    assert.ok(allowed >= 0 && literal > allowed, line);
+    assert.match(line, /holding no command substitution, backtick or variable, and nothing run before or after the call on the same or a later line\./);
   });
 
   it('names the whole team in the delivery line, and no session but the lead and the GitHub role holders the owner granted', () => {

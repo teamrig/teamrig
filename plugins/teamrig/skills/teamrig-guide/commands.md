@@ -244,8 +244,8 @@ Flags:
   short sha is refused, since it could name another commit; upper case is lowered). The card prints it as
   `commit: <sha>`, so the owner approves one head, not a branch; once no wait is on the owner's approval, the part is
   dropped.
-- `--run <path>`: allowed only with a wait on the owner's decision or approval: the hand step file (`.ps1`, `.sh`
-  or `.md`) the card hands the owner to run (core rule 11), refused unless an audit on the task (`teamrig audit`)
+- `--run <path>`: allowed only with a wait on the owner's decision or approval: the hand step file (`.ps1`, `.sh`,
+  `.md`, `.py`, or `.mjs`, `.mts`, `.js`, `.ts` run by Node) the card hands the owner to run (core rule 11), refused unless an audit on the task (`teamrig audit`)
   pins it at the sha256 its bytes have now, so an edit needs a new audit. The card prints the line that runs it,
   with its short sha256 and its auditor; once no wait is on the owner, the part is dropped. Every print hashes the
   file again, and one that changed or went since its audit prints `do not run` in place of the run line (`check`
@@ -640,9 +640,18 @@ its bytes now, and the task's owner gets one inbox line naming the pin. An edit 
 latest audit of a path wins.
 Who audits: the security reviewer (`roles.securityReviewer`); on a task the reviewer owns, a leader above it; with
 no reviewer set (or a reviewer that is the root lead, on its own task), any session of the team but the task's
-owner. The task's own owner never audits its own hand step. Only a `.ps1`, `.sh` or `.md` file is audited (the
-kinds with a run line), only for a task still to finish; a missing file, another kind, a done or dropped task and
-any other caller are refused, writing nothing.
+owner. The task's own owner never audits its own hand step. Only a `.ps1`, `.sh`, `.md`, `.py`, `.mjs`, `.mts`, `.js` or
+`.ts` file is audited (the kinds with a run line), only for a task still to finish; a missing file, another kind, a
+done or dropped task and any other caller are refused, writing nothing.
+
+A Node step (`.mjs`, `.mts`, `.js`, `.ts`) must be one self-contained file: every `import`, `export ... from`,
+`import()`, `require()` and `import.meta.resolve()` names a `node:` built-in by one literal string, so the audited file
+is all that runs; a package, another file, a `#name`, a URL, a built-in without `node:` or a computed name is
+refused, naming each load (a step that needs a package runs from a repository with its own lockfile, through
+`teamrig queue`). A use that runs other code (`node:child_process`, `node:vm`, `node:module`, `eval`, `new Function`,
+`createRequire`) passes, printed as `NOTE the reader must clear: ...` for the reviewer's read. Its run line clears
+`NODE_OPTIONS` and `NODE_PATH`; a `.py` step runs isolated (`py -3 -I` on Windows, `python3 -I` elsewhere), so a
+module planted beside it is not loaded.
 
 In a tree of teams, a child team's reviewer may sit on a team above (`roles.securityReviewer: app/security`): it
 audits from its own team with `--team web`, and the audit lands in that team's register by `app/security`. A team
@@ -4417,6 +4426,11 @@ Takes a service role off one holder (`teamrig roles revoke <role> --holder <id|n
 team without `--holder`; the last holder's leaving drops the role. A session cannot be taken off a role `team`
 holds: revoke the role. The owner runs it, as for a grant (see `teamrig roles grant`).
 
+A revoke also rewrites the team's auto mode lines (`teamrig automode install`) where they are installed in the
+settings of the person running it, routes only, keeping the old file: a revoke left only in the config would still
+read as granted to the host's automatic approval. Where the lines are not there, it names the install to run in the
+settings that hold them. Without `--yes` it shows that rewrite too.
+
 Flags:
 
 - `--holder <id|name>`: the session to take the role off.
@@ -4432,7 +4446,13 @@ Output:
 
 ```text
 REVOKED github: no role; the old config is at ~/.teamrig/teams/shop/backups/config.roles-revoke.json
+REWROTE team shop's auto mode lines in <settings>; the old settings file is at ~/.teamrig/backups/claude-settings.json
+  REMOVE <settings> autoMode.environment: [teamrig shop] <host> role: team shop's <host> role is held by session backend, ...
+  ADD <settings> autoMode.environment: [teamrig shop] <host> role: team shop's <host> role is held by no session ...
 ```
+
+`<settings>` is the host settings file the lines are in, as `teamrig automode install` prints it, and `<host>` the
+team's code host.
 
 ### teamrig roles list
 
@@ -7454,12 +7474,17 @@ WROTE /home/me/<host home>/skills/teamrig: inserted 15, unchanged 0, changed 0, 
 
 ### teamrig install
 
-Sets teamrig up on this machine in one run, in three steps, each under its own `STEP` line: the prerequisites
+Sets teamrig up on this machine in one run, in four steps, each under its own `STEP` line: the prerequisites
 (Node.js, git, each AI CLI's version), each problem a `FAILED` line naming its fix while the other steps still run;
 the kit, as `teamrig kit install` does (the release `--tag` and `--commit` name copied into the kit home, its launcher
 written and `teamrig` put on your PATH), or `UNCHANGED` when the kit home already runs this version; then every AI CLI
-teamrig ships an adapter for, as `teamrig setup hosts` does, or only the one `--host` names. A kit step that fails
-skips the AI CLIs, whose hooks run the kit. Any failure exits 1; a run with nothing left to do prints only `UNCHANGED`
+teamrig ships an adapter for, as `teamrig setup hosts` does, or only the one `--host` names; then the task UI for
+those AI CLIs (`STEP task UI`). An AI CLI whose program installs plugins gets it docked: the `teamrig-ui` plugin from
+the `teamrig-pane` marketplace (`teamrig/teamrig-pane`), `UNCHANGED` where it is installed. A machine still on the
+pane's old name, `teamrig-pane`, has that install uninstalled; one installed for a single project is named in a `NOTE`
+for you to uninstall there. Every other AI CLI found shares one line for the standalone UI `teamrig ui` starts: the
+release this teamrig pins, fetched into the kit home and held to its sha256, never started by the install. A kit step
+that fails skips the AI CLIs and the task UI, which run on the kit. Any failure exits 1; a run with nothing left to do prints only `UNCHANGED`
 lines. Without `--yes` it shows each step and writes nothing; in your own terminal it then asks one yes
 (`Install teamrig <version> as shown?`) and goes on with it, so you type one command and answer once. It installs the
 code every host's guards run and writes their hooks, so only the person writes it: `--yes` is refused where an agent
@@ -7494,6 +7519,8 @@ STEP hosts
   SETUP <name>: teamrig's hooks and skills in your own files
     PREVIEW nothing written (add --yes to write) /home/me/<host home>/hooks.json: inserted 42, unchanged 0, changed 0, removed 0
     PREVIEW nothing written (add --yes to write) /home/me/<host home>/skills/teamrig: inserted 15, unchanged 0, changed 0, removed 0
+STEP task UI
+  PREVIEW nothing fetched (add --yes to fetch) the task UI 0.90.0 for <name>: from https://<release host>/teamrig-ui.json, held to its sha256, not started
 Install teamrig 0.510.0 as shown? [y/N]
 ```
 

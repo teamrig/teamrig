@@ -128,6 +128,22 @@ const CASES = [
         },
     },
     {
+        id: 'plugin.uninstall-steps',
+        title: 'names the steps that uninstall a plugin, each step naming the plugin and its marketplace',
+        features: ['plugin.install-update'],
+        run: ({ port }) => {
+            if (port.uninstallSteps === undefined) {
+                return;
+            }
+            for (const [plugin, marketplace] of [['teamrig', 'kit'], ['helper', 'tools']]) {
+                const steps = port.uninstallSteps(plugin, marketplace);
+                assert.ok(steps.length > 0, `no step uninstalls ${plugin}`);
+                const words = steps.flat().join(' ');
+                assert.ok(words.includes(plugin) && words.includes(marketplace), `the steps ${words} do not name ${plugin} and ${marketplace}`);
+            }
+        },
+    },
+    {
         id: 'plugin.channel-ref',
         title: 'reads the branch a cloned marketplace follows, its default branch apart from one not listed',
         features: ['plugin.install-update'],
@@ -197,6 +213,7 @@ export function yesPlugin() {
             isCacheBin: () => true,
             updateSteps: () => [['update']],
             installSteps: () => [['install']],
+            uninstallSteps: () => [['uninstall']],
             marketplaceRef: () => ({ ref: undefined }),
             channelPlan: () => ({ ok: true, value: { settings: {}, before: undefined, after: undefined, steps: [['update']] } }),
         },

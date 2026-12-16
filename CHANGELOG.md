@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.573.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.572.0...teamrig-v0.573.0) (2026-12-16)
+
+
+### Features
+
+* **audit:** a Node hand step loads only node: built-ins by a literal, and its run-other-code calls are named ([#2201](https://github.com/teamrig/teamrig/issues/2201)) ([52cb3d9](https://github.com/teamrig/teamrig/commit/52cb3d9a2860ff08b8595e6f36721cce2d3a2650))
+* **automode:** the code host role line carries the owner's grant, a long --comment and the daily cap (T4182) ([b934556](https://github.com/teamrig/teamrig/commit/b934556281db25e251477cf5f599e25558eb0acd))
+* **automode:** the role line covers a long --comment only as one literal argument of that one close call (T4182) ([bba09ea](https://github.com/teamrig/teamrig/commit/bba09eaf2ac9c8d72be6f5e0c09b8a406e406202))
+* **hand-step:** a hand step may be a Python or Node file, each with its own isolated run line ([#2201](https://github.com/teamrig/teamrig/issues/2201)) ([876798c](https://github.com/teamrig/teamrig/commit/876798cf5344641f3a17f004a219b2807e17f87b))
+* **hooks:** a tokenizer tells a Node hand step's loads from its strings and comments, and names its run-other-code calls ([#2201](https://github.com/teamrig/teamrig/issues/2201)) ([4bc0424](https://github.com/teamrig/teamrig/commit/4bc0424831ae4c503055010459281753b7d11bba))
+* **host:** a host names the steps that uninstall a plugin (T7018) ([7d1a77a](https://github.com/teamrig/teamrig/commit/7d1a77a7dbe13c3d4138b19de2c385f9c219b8b0))
+* **install:** a task UI step docks the pane or fetches the standalone UI (T7018) ([ff540d3](https://github.com/teamrig/teamrig/commit/ff540d3b34b04783869293bec37ed4f12184a47a))
+* **roles:** roles revoke rewrites the installed auto mode lines, so a revoked role's holder loses its line at once (T4182) ([aaafb51](https://github.com/teamrig/teamrig/commit/aaafb510b165fcd7ccf7907c6512e435b9a30c2e))
+
+
+### Bug Fixes
+
+* **hooks:** the Node step reader ends a number where Node does, notes every run-code name, and refuses require.main (T5149) ([d4e1839](https://github.com/teamrig/teamrig/commit/d4e1839712afb40afbe5ce041478aa126d7e43eb))
+* **hooks:** the Node step reader reads ++/-- and header-closing ) apart from a regex, and refuses a / after } (T5149) ([d1c0ced](https://github.com/teamrig/teamrig/commit/d1c0ced013f352ad0846672910ca9e74d2d3343a))
+* **hooks:** the Node step reader refuses regex literals, non-ASCII, lone CR, HTML-like comment markers and the CommonJS loader names (T5149) ([f7be60c](https://github.com/teamrig/teamrig/commit/f7be60c7bb238c27ad36f4fff002e83b3d11cc41))
+* **kit:** the pane marketplace's comment names no tool (T7018) ([2f42162](https://github.com/teamrig/teamrig/commit/2f4216286591ba57d5e5e173d18792cc43ee536a))
+
 ## [0.572.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.571.1...teamrig-v0.572.0) (2026-12-16)
 
 

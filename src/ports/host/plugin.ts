@@ -85,6 +85,11 @@ export interface HostPlugin {
    * not hold it yet. Optional: without it the core installs no plugin into this host.
    */
   installSteps?(marketplacesText: string, plugin: string, marketplace: string, repository: string): readonly (readonly string[])[];
+  /**
+   * The arguments to the host's program, one run each in order, that uninstall `plugin`, installed from `marketplace`
+   * for every project. Optional: without it the core uninstalls no plugin from this host, such as one under its old name.
+   */
+  uninstallSteps?(plugin: string, marketplace: string): readonly (readonly string[])[];
   /** The ref the cloned marketplace `name` follows; undefined when it is not listed, not a git clone, or of another shape. */
   marketplaceRef(marketplacesText: string, name: string): MarketplaceRef | undefined;
   /**

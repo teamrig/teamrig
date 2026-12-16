@@ -66,7 +66,7 @@ describe('runCli: audit, the security reviewer pins a hand step file for a task 
       [['--file', STEP, '--session', 'alpha'], 'REFUSED alpha owns T1, so it does not audit its own hand step (core rule 11); who audits it: the security reviewer (bravo)'],
       [['--file', STEP, '--session', 'lead'], "REFUSED lead does not audit a hand step of alpha's; who audits it: the security reviewer (bravo)"],
       [['--file', join(APP, 'steps', 'missing.ps1'), '--session', 'bravo'], `REFUSED no file ${join(APP, 'steps', 'missing.ps1')}`],
-      [['--file', join(APP, 'steps', 'grant-read.exe'), '--session', 'bravo'], `REFUSED ${join(APP, 'steps', 'grant-read.exe')} is not a hand step file: only .ps1, .sh, .md files have a run line`],
+      [['--file', join(APP, 'steps', 'grant-read.exe'), '--session', 'bravo'], `REFUSED ${join(APP, 'steps', 'grant-read.exe')} is not a hand step file: only .ps1, .sh, .md, .py, .mjs, .mts, .js, .ts files have a run line`],
     ];
     for (const [extra, line] of refusals) {
       const result = await kit.run(['audit', 'T1', ...extra]);
@@ -100,6 +100,34 @@ describe('runCli: audit, the security reviewer pins a hand step file for a task 
       assert.match(result.stdout[0] ?? '', new RegExp(`^REFUSED ${escaped(path)} runs on the human's own login: ${escaped(call)}\\. A hand step never calls`));
     }
     assert.deepEqual(filesOf(kit), before);
+  });
+
+  it('refuses a Node step that loads a package or another file, naming each load, and writes nothing (T5149)', async () => {
+    const kit = await reviewed();
+    const path = join(APP, 'steps', 'load.mjs');
+    await kit.files.write(path, "import pg from 'pg';\nimport { rows } from './rows.mjs';\n");
+    const before = filesOf(kit);
+    const result = await kit.run(['audit', 'T1', '--file', path, '--session', 'bravo']);
+    assert.equal(result.code, EXIT.refused);
+    const loads = "line 1: 'pg' is a bare name, a package or a built-in written without node:; line 2: './rows.mjs' is a path to another file";
+    assert.match(result.stdout[0] ?? '', new RegExp(`^REFUSED ${escaped(path)} is not one self-contained file: ${escaped(loads)}\\. A Node hand step loads only node: built-ins`));
+    assert.deepEqual(filesOf(kit), before);
+  });
+
+  it('pins a Node step of built-ins, printing each run-other-code use for the reader to clear, and pins a Python step as it reads (T5149)', async () => {
+    const kit = await reviewed();
+    const node = join(APP, 'steps', 'load.mts');
+    const text = "import { execFileSync } from 'node:child_process';\nexecFileSync('psql', ['-c', 'select 1']);\n";
+    await kit.files.write(node, text);
+    const pinned = await kit.run(['audit', 'T1', '--file', node, '--session', 'bravo']);
+    assert.equal(pinned.code, EXIT.ok, pinned.stderr.join('\n'));
+    assert.equal(pinned.stderr[0], 'NOTE the reader must clear: line 1: node:child_process starts other programs');
+    assert.deepEqual(lastPinOf(kit.files.get(EVENTS_PATH)), { path: node, sha256: createHash('sha256').update(text).digest('hex') });
+    const python = join(APP, 'steps', 'load.py');
+    await kit.files.write(python, 'import subprocess\nprint("loaded")\n');
+    const py = await kit.run(['audit', 'T1', '--file', python, '--session', 'bravo']);
+    assert.equal(py.code, EXIT.ok, py.stderr.join('\n'));
+    assert.ok(!py.stderr.some((line) => line.startsWith('NOTE the reader must clear')), py.stderr.join('\n'));
   });
 
   it('refuses a path with a line break, which a register line would read back as bad, writing nothing', async () => {

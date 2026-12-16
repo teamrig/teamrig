@@ -123,6 +123,10 @@ function installSteps(marketplacesText, plugin, marketplace, repository) {
     const install = ['plugin', 'install', `${plugin}@${marketplace}`];
     return marketplaceSource(marketplacesText, marketplace) === undefined ? [['plugin', 'marketplace', 'add', repository], install] : [install];
 }
+/** The plugin uninstalled from Claude Code's default user scope, the one `installSteps` installs it at. */
+function uninstallSteps(plugin, marketplace) {
+    return [['plugin', 'uninstall', `${plugin}@${marketplace}`]];
+}
 function cloneSourceOf(source) {
     if (!isFields(source)) {
         return undefined;
@@ -192,6 +196,7 @@ export const hostPlugin = {
     isCacheBin,
     updateSteps,
     installSteps,
+    uninstallSteps,
     marketplaceRef,
     channelPlan,
 };
