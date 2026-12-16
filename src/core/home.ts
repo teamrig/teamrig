@@ -44,10 +44,12 @@ export function resolveKitHome(env: Env, userHome: string): string {
 
 /**
  * The kit home's entries that make up teamrig's own install (T5278): the versions it keeps, the pointer to the one in
- * use, the command it puts on PATH and the record of what it installed. Only teamrig writes them, as every session's
- * guards run from them (the install guard, src/hooks/install-guard.ts); `teams/` and the rest stay the teams' own.
+ * use, the command it puts on PATH and the record of what it installed, and `install`: the release clone the host-neutral
+ * install keeps (install-teamrig.ts), which a host whose hook lines name the plugin folder, not the kit launcher, runs
+ * its hooks from (T5639). Only teamrig writes them, as every session's guards run from them (the install guard,
+ * src/hooks/install-guard.ts); `teams/` and the rest stay the teams' own.
  */
-export const KIT_INSTALL_ENTRIES: readonly string[] = ['versions', 'bin', 'current', 'current.json', 'installs.json'];
+export const KIT_INSTALL_ENTRIES: readonly string[] = ['versions', 'bin', 'current', 'current.json', 'installs.json', 'install'];
 
 /**
  * The kit home's folder of the task view overlay's native packages (T6118): code every session a wrapped AI CLI
