@@ -60,6 +60,7 @@ import { oldKitSweepStampPath, OLD_KIT_SWEEP_EVERY_MS } from '../kit/old-kit-swe
 import { KIT_AUTO_INSTALL_EVERY_MS, kitAutoInstallPath, recordKitAutoInstalled } from '../kit/kit-auto-install.ts';
 import { kitAutoUpdatePath } from '../kit/kit-auto-update.ts';
 import { RecordingMark } from '../testing/recording-mark.ts';
+import { RecordingPrivateFolder } from '../testing/recording-private-folder.ts';
 import { kitMarkedPaths } from '../kit/install-mark.ts';
 import { treeHarness } from '../testing/team-tree.ts';
 import { EXIT } from './runtime.ts';
@@ -889,6 +890,33 @@ describe('hook restore-track: the launcher refresh', () => {
     const log = (await kit.files.read(restoreLogPath(DEFAULT_KIT))) ?? '';
     assert.ok(log.includes(` kit: wrote the kit launcher ${cliLauncherPath(DEFAULT_KIT)} of teamrig ${KIT_VERSION}\n`), log);
     assert.ok(mark.log.length >= 2 && mark.log.every((line) => line.startsWith('lift ') || line.startsWith('set ')), mark.log.join('\n'));
+  });
+
+  it('makes the kit home user-only before anything writes in it, and logs a tighten (T7239)', async () => {
+    const kit = await oldLauncherKit();
+    const logAtEnsure: (string | undefined)[] = [];
+    const folder = new RecordingPrivateFolder(
+      (path) => ({ kind: 'tightened', path, from: 0o755 }),
+      async () => {
+        logAtEnsure.push(await kit.files.read(restoreLogPath(KIT)));
+      },
+    );
+    const before = (await kit.files.read(restoreLogPath(KIT))) ?? '';
+    const result = await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'startup' }), env: LAUNCHED, platform: 'win32', privateFolder: folder });
+    assert.deepEqual([result.code, result.stderr], [0, []]);
+    assert.deepEqual(folder.ensured, [KIT]);
+    assert.deepEqual(logAtEnsure.map((log) => log ?? ''), [before], 'the session start wrote no restore log line before the kit home was private');
+    const log = (await kit.files.read(restoreLogPath(KIT))) ?? '';
+    assert.ok(log.includes(` kit: tightened the kit home ${KIT} from 755 to 700, so only your account reads it\n`), log);
+  });
+
+  it('logs nothing about a kit home already private (T7239)', async () => {
+    const kit = await oldLauncherKit();
+    const folder = new RecordingPrivateFolder((path) => ({ kind: 'private', path }));
+    const result = await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'startup' }), env: LAUNCHED, platform: 'win32', privateFolder: folder });
+    assert.deepEqual([result.code, result.stderr], [0, []]);
+    assert.deepEqual(folder.ensured, [KIT]);
+    assert.ok(!((await kit.files.read(restoreLogPath(KIT))) ?? '').includes('the kit home'));
   });
 
   it('keeps the folder off the PATH while no intact version is current, writes no record, and a later start adds it (T5842)', async () => {

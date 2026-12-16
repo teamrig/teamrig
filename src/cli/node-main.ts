@@ -160,6 +160,7 @@ export async function nodeRuntimeOf(entry: NodeEntry, context: NodeProcessContex
     pid: process.pid,
     execPath: process.execPath,
     version: process.version,
+    uid: process.getuid?.(),
   });
   return {
     env,
@@ -248,6 +249,7 @@ export async function nodeRuntimeOf(entry: NodeEntry, context: NodeProcessContex
     },
     kitTree: nodeKitTree(),
     installMark: deferred.installMark,
+    privateFolder: deferred.privateFolder,
     launcherFiles: nodeLauncherFiles,
     folderPrivacy: folderPrivacyOnUse({
       platform: process.platform,

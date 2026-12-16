@@ -1,6 +1,7 @@
 import { dirname } from 'node:path';
 import { errorMessage } from '../../core/guards.ts';
 import type { Mutex } from '../../core/lock.ts';
+import { privateFolderLine } from '../../core/private-folder.ts';
 import { resolveKitHome } from '../../core/home.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import { clientRootOf } from '../../exec/client-integrity.ts';
@@ -31,7 +32,7 @@ export interface KitVersionTracked {
   readonly installed: boolean;
 }
 
-type KitSelfInstallRuntime = FileLockRuntime & Pick<CliRuntime, 'env' | 'userHome' | 'installMark' | 'launcherFiles' | 'kitTree' | 'processes' | 'self' | 'out'>;
+type KitSelfInstallRuntime = FileLockRuntime & Pick<CliRuntime, 'env' | 'userHome' | 'installMark' | 'privateFolder' | 'launcherFiles' | 'kitTree' | 'processes' | 'self' | 'out'>;
 
 /** Appends one line to the restore log, where the person and the drift check read a session start's kit changes. */
 type Logged = (line: string) => Promise<void>;
@@ -82,6 +83,11 @@ export async function trackKitSelfInstall(runtime: KitSelfInstallRuntime, kitHom
   const logged = restoreLogged(runtime, kitHome);
   const skipped: KitVersionTracked = { note: undefined, installed: false };
   try {
+    // First, before any write creates the kit home with the umask's mode (T7239); a home an older teamrig left open heals here.
+    const privateLine = privateFolderLine(await runtime.privateFolder.ensure(kitHome));
+    if (privateLine !== undefined) {
+      await logged(`kit: ${privateLine}`);
+    }
     const plan = await planRunningKit({ files: runtime.files, kitHome, clientRoot: clientRootOf(runtime.self.script), version: KIT_VERSION });
     if (plan.kind === 'settled') {
       const launcher = syncKitLauncher(runtime.files, kitHome, kitStartLock(runtime, kitHome, logged)).then(kitLauncherLogLine);
