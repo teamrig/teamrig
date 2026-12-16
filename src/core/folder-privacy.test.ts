@@ -180,6 +180,12 @@ describe('judgePosixFolder', () => {
     });
   });
 
+  it("writes a ' in the path as '\\'' so the printed chmod line stays one word", () => {
+    const quoted = "/srv/o'neil/.teamrig";
+    const verdict = judgePosixFolder(quoted, { mode: 0o40755, uid: OWN_UID }, OWN_UID);
+    assert.deepEqual(verdict.kind === 'open' ? verdict.fix : [], ["chmod 700 '/srv/o'\\''neil/.teamrig'"]);
+  });
+
   it('flags a group bit alone, and execute alone', () => {
     assert.equal(judgePosixFolder(KIT, { mode: 0o40750, uid: OWN_UID }, OWN_UID).kind, 'open');
     assert.equal(judgePosixFolder(KIT, { mode: 0o40701, uid: OWN_UID }, OWN_UID).kind, 'open');

@@ -125,9 +125,9 @@ secret to those guards, and holding the port alone gives nothing.
   then renamed into place, never loosened and then tightened. On Windows it takes the ACL of the kit home, so a start
   first judges the kit home at the folder it resolves to and refuses when any account besides the user, SYSTEM and
   Administrators can read it, or when its access list cannot be read (T7185, F2); doctor's `kit-home-open` flags the
-  same home with the line that fixes it. It is on the secret guard's paths, at the kit home's default place and where `TEAMRIG_HOME` moves it, so neither a
-  session's file tools nor its shell lines read it. A session never needs it: its `teamrig` calls read the register
-  directly.
+  same home with the line that fixes it. It is on the secret guard's paths, at the kit home's default place and where
+  `TEAMRIG_HOME` moves it, so neither a session's file tools nor its shell lines read it. A session never needs it: its
+  `teamrig` calls read the register directly.
 - **Reuse after proof.** A second start trusts a recorded service only when its pid is alive and it answers
   `GET /proof?n=<nonce>` with the HMAC-SHA256 of a fresh nonce under the token. `/proof` takes no credential and its
   answer gives the asker nothing. Another local user may have taken a dead service's port: then the proof fails, and

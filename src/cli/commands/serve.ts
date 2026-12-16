@@ -47,7 +47,7 @@ export async function serve(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     runtime.out.stderr(privacyRefusal(privacy));
     return EXIT.refused;
   }
-  const store =runtime.serve.recordAt(join(kitHome, SERVE_RECORD));
+  const store = runtime.serve.recordAt(join(kitHome, SERVE_RECORD));
   const reused = await reusableService(store, {
     alive: (pid) => runtime.sessionProcesses.alive(pid),
     askProof: (port, nonce) => runtime.serve.askProof(port, nonce),

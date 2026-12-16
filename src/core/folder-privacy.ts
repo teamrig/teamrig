@@ -54,7 +54,8 @@ export function judgePosixFolder(path: string, facts: PosixFolderFacts, ownUid: 
   if (who.length === 0) {
     return { kind: 'private', path };
   }
-  const fix = facts.uid === ownUid ? [`chmod 700 '${path}'`] : [`move the kit home to a folder your own account owns, then chmod 700 it`];
+  // A `'` in the path closes the quote, so it is written as `'\''` and the printed line still runs as one word.
+  const fix = facts.uid === ownUid ? [`chmod 700 '${path.replaceAll("'", "'\\''")}'`] : [`move the kit home to a folder your own account owns, then chmod 700 it`];
   return { kind: 'open', path, who, fix };
 }
 
