@@ -1,12 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { isRecord, recordField, stringField, type JsonRecord } from '../core/guards.ts';
+import { KIT_INSTALL_ENTRIES } from '../core/home.ts';
 import { hookEventOf, replyText } from '../testing/host.ts';
 import { installGuardReply, type GuardedPlace, type InstallGuardEnv } from './install-guard.ts';
 
 const KIT: GuardedPlace = {
   folder: 'C:/u/.teamrig',
-  entries: ['versions', 'bin', 'current', 'current.json', 'installs.json'],
+  entries: KIT_INSTALL_ENTRIES,
   what: 'the teamrig install',
   writer: 'run `teamrig` from PATH',
 };
@@ -117,6 +118,11 @@ describe('installGuardReply: file tools', () => {
       assert.equal(await decisionOf(call('Write', { file_path: path, content: 'x' })), 'deny', path);
     }
     assert.equal(await decisionOf(call('Edit', { file_path: 'C:\\U\\.TEAMRIG\\versions\\0.5.0\\dist\\main.js', old_string: 'a', new_string: 'b' })), 'deny');
+  });
+
+  it('refuses a Write or a shell line writing the install record, which kit uninstall writes the person\'s files from (T7191 F1 b)', async () => {
+    assert.equal(await decisionOf(call('Write', { file_path: 'C:/u/.teamrig/install-record.json', content: '{}' })), 'deny');
+    assert.equal(await decisionOf(call('Bash', { command: 'echo {} > C:/u/.teamrig/install-record.json' })), 'deny');
   });
 
   it('refuses a short name, trailing dots, a Git Bash drive and a path relative to the cwd', async () => {
