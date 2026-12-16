@@ -93,39 +93,27 @@ export function heldBackCredentials(env: Env, pass: readonly string[]): readonly
 }
 
 /**
- * The variables a parked queue step keeps on disk (T4093): where programs, the home and temp folders are, the locale,
- * and Node's output settings. An allow-list, so a secret under a name no list knows never lands in a file; every other
- * variable the step gets comes from the dispatcher's environment in memory (`dispatchedEnvOf`). No name that makes
- * Node load code (`NODE_OPTIONS`, `NODE_PATH`) is on it (T7104): a parked file is read back as the step's environment,
- * so such a name in it would run code in the dispatcher's step; the step gets the dispatcher's own instead.
+ * The variables a parked queue step keeps on disk (T4093): where programs and temp folders are, the user and machine
+ * names, the locale, and Node's output settings. An allow-list, so a secret under a name no list knows never lands in
+ * a file; every other variable the step gets comes from the dispatcher's environment in memory (`dispatchedEnvOf`).
+ * A parked file is read back as the step's environment, so no name that chooses what code runs is on it (T7104): not
+ * Node's (`NODE_OPTIONS`, `NODE_PATH`), not the shell npm runs scripts with (`COMSPEC`, `SHELL`), not the home,
+ * config or system folders (a moved home makes npm and git read other config files, which run code), not `PATHEXT`.
+ * Dispatcher and parker are the same OS user, so the step gets the dispatcher's own values of these. `PATH` stays
+ * although it also chooses programs: it truly differs per session (a venv, a host's shell), the accepted residual,
+ * and the file and shell guards refuse a write to the parked folder.
  */
 export const PARKED_VARIABLES: readonly string[] = [
   'PATH',
-  'PATHEXT',
-  'COMSPEC',
-  'SYSTEMROOT',
-  'SYSTEMDRIVE',
-  'WINDIR',
   'OS',
   'PROCESSOR_ARCHITECTURE',
   'NUMBER_OF_PROCESSORS',
   'TEMP',
   'TMP',
   'TMPDIR',
-  'HOME',
-  'USERPROFILE',
-  'HOMEDRIVE',
-  'HOMEPATH',
-  'APPDATA',
-  'LOCALAPPDATA',
-  'PROGRAMDATA',
-  'PROGRAMFILES',
-  'PROGRAMFILES(X86)',
-  'PROGRAMW6432',
   'USERNAME',
   'USER',
   'LOGNAME',
-  'SHELL',
   'LANG',
   'LC_ALL',
   'TZ',

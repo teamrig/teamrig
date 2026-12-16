@@ -140,6 +140,14 @@ describe('dispatchedEnvOf (T4093)', () => {
     assert.deepEqual(dispatchedEnvOf(dispatcher, { PATH: '/step/bin' }, [], []), { PATH: '/step/bin' });
   });
 
+  it("gives a step the dispatcher's shell, home, config and system folder names, never a parked file's (T7104)", () => {
+    const names = ['COMSPEC', 'SHELL', 'PATHEXT', 'HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PROGRAMW6432', 'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR'];
+    const dispatcher = Object.fromEntries(names.map((name) => [name, `dispatcher-${name}`]));
+    const planted = Object.fromEntries(names.map((name) => [name, `planted-${name}`]));
+    assert.deepEqual(dispatchedEnvOf(dispatcher, { ...planted, TEMP: '/step/tmp' }, [], []), { ...dispatcher, TEMP: '/step/tmp' });
+    assert.deepEqual(parkedEnvOf({ ...planted, TEMP: '/step/tmp' }, []), { TEMP: '/step/tmp' });
+  });
+
   it('reads a parked file through the allow-list: a name no parker could keep is dropped, the dispatcher\'s own kept (T7104)', () => {
     const dispatcher = { PATH: '/dispatcher/bin', NODE_OPTIONS: '--max-old-space-size=4096', GH_TOKEN: VALUE };
     const planted = { PATH: '/step/bin', NODE_OPTIONS: '--require /tmp/x.js', node_path: '/tmp/mods', LD_PRELOAD: '/tmp/x.so', GH_TOKEN: 'other', AGENT_SOCKET: '/run/other', AGENT_RUN: '1' };
