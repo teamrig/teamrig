@@ -1224,9 +1224,10 @@ describe('teamrig queue --detach (T2227)', () => {
     const argv = ['queue', '--detached-run', DETACHED_ID, '--session', 'alpha', '--what', 'build api', '--max-minutes', '90', '--exclusive', '--', 'npm', 'run', 'build'];
     assert.deepEqual(
       [parked?.argv, parked?.cwd, parked?.log, parked?.session, parked?.team, parked?.env],
-      [argv, APP, DETACHED_LOG, 'alpha', 'app', { TEAMRIG_HOME: KIT, TEAMRIG_SESSION: 'alpha', PATH: '/usr/bin' }],
+      [argv, APP, DETACHED_LOG, 'alpha', 'app', { TEAMRIG_SESSION: 'alpha', PATH: '/usr/bin' }],
       'only allow-listed variables reach the disk: no credential, no variable of a name the list does not know',
     );
+    assert.equal(parked?.env['TEAMRIG_HOME'], undefined, "the kit home is never parked: the dispatcher's own home stands for the step");
     const [hidden] = processes.hidden;
     assert.deepEqual([processes.hidden.length, hidden?.command, hidden?.args, hidden?.log, hidden?.env['GH_TOKEN']], [1, '/usr/bin/node', DISPATCHER, join(DETACHED_DIR, 'dispatcher.log'), 'secret-token'], 'the dispatcher gets them in memory');
     assert.deepEqual([steps.ran, kit.files.get(LOCK), kit.files.get(LEDGER), await alphaLines(kit)], [[], undefined, undefined, []], 'the caller waits for nothing and runs nothing');
@@ -1274,7 +1275,6 @@ describe('teamrig queue --detach (T2227)', () => {
     };
     assert.equal((await kit.run(DETACH_BUILD, { steps, processes: new FakeProcesses(), env, host })).code, 0);
     assert.deepEqual(parkedOf(kit, DETACHED_ID)?.env, {
-      TEAMRIG_HOME: KIT,
       TEAMRIG_SESSION: 'alpha',
       PATH: '/usr/bin',
       CLAUDECODE: '1',
