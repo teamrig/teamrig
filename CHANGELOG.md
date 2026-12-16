@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.572.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.571.1...teamrig-v0.572.0) (2026-12-16)
+
+
+### Features
+
+* **automode:** a line for the GitHub role's replies, closes, labels and status push (T5645) ([d2b7803](https://github.com/teamrig/teamrig/commit/d2b78033d6bcaa43acde694af23cd05d0cc37f5e))
+* **kit:** kit update accepts a release signed under the repository's old or new name, held to its ID (T7201) ([0aedb78](https://github.com/teamrig/teamrig/commit/0aedb787db5aa158c8c5b80f8c7dcdb96484c15e))
+
+
+### Bug Fixes
+
+* **config:** the priorities rename names NEXT_RELEASE, which the release workflow stamps (T2851) ([0af1f5f](https://github.com/teamrig/teamrig/commit/0af1f5f4f30784ff8f41e707d0999864ea985f6d))
+* **kit:** a session start loads the speed cache seed only when it changes the install (T7214) ([adfa3ca](https://github.com/teamrig/teamrig/commit/adfa3ca081bb905eb0bd063cd68c6e7b0ba7a413))
+* **kit:** teamrig seeds the launcher speed cache while the install mark is lifted (T7214) ([249ad78](https://github.com/teamrig/teamrig/commit/249ad785a8039e94c37a86746f8f2373c5b10033))
+* **open:** a session of a team moved to another machine is never opened, from any team of the tree (T6529) ([5ab9773](https://github.com/teamrig/teamrig/commit/5ab97734ca82002f9781b548e50a2aab74b6ba6e))
+
+
+### Performance Improvements
+
+* **kit:** the launcher stats and hashes listed files 32 at once (T7214) ([6faa05d](https://github.com/teamrig/teamrig/commit/6faa05dfc297cc5538978b4bd387cea00afec4f1))
+
 ## [0.571.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.571.0...teamrig-v0.571.1) (2026-12-16)
 
 
