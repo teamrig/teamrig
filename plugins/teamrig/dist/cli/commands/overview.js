@@ -111,8 +111,12 @@ function holdText(hold, zone) {
     const why = hold.why === null ? 'none given' : `"${hold.why}"`;
     return `${zone.weekdayMinute(new Date(hold.at))} ${who} budget ${hold.kind}${lift} until ${until} by ${hold.by}, why: ${why}`;
 }
+/**
+ * One call as a line. The title is JSON-quoted, as `replies` writes a thread's (security T6901 C2): an imported title is
+ * its author's text, and a `"` in it would otherwise close the quote and pass what follows for the line's own fields.
+ */
 function callText(call, zone) {
-    const title = call.title === null ? '' : ` "${call.title.text}"`;
+    const title = call.title === null ? '' : ` ${JSON.stringify(call.title.text)}`;
     const changes = call.changes.map((change) => `${change.field} ${change.from ?? 'none'} -> ${change.to ?? 'none'}`).join(', ');
     const why = call.why === null ? 'none given' : `"${call.why}"`;
     const outcome = call.outcome === null ? 'no longer in the working set' : call.outcome;

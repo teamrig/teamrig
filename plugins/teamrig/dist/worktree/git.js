@@ -82,10 +82,12 @@ export function parseWorktreeList(text) {
         }
         const branchRef = lines.find((line) => line.startsWith('branch '))?.slice('branch '.length);
         const lockLine = lines.find((line) => line === 'locked' || line.startsWith('locked '));
+        const head = lines.find((line) => line.startsWith('HEAD '))?.slice('HEAD '.length);
         entries.push({
             path,
             branch: branchRef?.startsWith(BRANCH_REF) === true ? branchRef.slice(BRANCH_REF.length) : undefined,
             locked: lockLine === undefined ? undefined : lockLine.slice('locked'.length).trim(),
+            head: head === undefined || /^0+$/u.test(head) ? undefined : head,
         });
     }
     return entries;

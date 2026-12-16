@@ -2,16 +2,17 @@ import { join } from 'node:path';
 import { KIT_NAME } from "../../core/home.js";
 import { readManifest } from "../../setup/backup-manifest.js";
 import { SETUP_KINDS, teamSkillsOf } from "../../setup/backup-places.js";
-import { applyRestore, planRestore } from "../../setup/backup-restore.js";
+import { applyRestore, locationsOf, planRestore } from "../../setup/backup-restore.js";
 import { backupSetup, listBackups, setupBackupsDir, STAMP } from "../../setup/backup.js";
 import { noPositionals, UsageError } from "../args.js";
-import { hostHomeOf } from "../host.js";
-import { EXIT } from "../runtime.js";
+import { runSetupHost, setupHostOf } from "../setup-host.js";
+import { EXIT, RefusedError } from "../runtime.js";
 import { projectOf, setupTeamOf } from "./setup.js";
 /**
- * `setup backup [--project <dir>]` copies the person's Claude Code setup byte for byte (its CLAUDE.md files, settings,
- * rules, skills, parked skills, agents, commands, output styles, the project's memory, and the project's team's own
- * skills folder with the parked skills beside it when `paths.skills` moves it) into
+ * `setup backup [--project <dir>]` copies the person's setup of the AI CLI this run works in byte for byte (each place
+ * its paths name: instruction files, settings, rules, skills, parked skills, agent types, its other setup places such
+ * as commands, the project's memory, and the project's team's own skills folder with the parked skills beside it when
+ * `paths.skills` moves it) into
  * `<the person's state folder>/teamrig/setup-backups/<UTC second>/` with a manifest of each file's SHA-256, outside the
  * kit home every session reads. `setup restore [<stamp>] [--yes] [--remove-new]` lists the backups, previews one, and
  * with --yes backs the setup up first and then puts the backup's files back. Neither ever prints a file's text.
@@ -39,9 +40,9 @@ export async function backup(args, runtime) {
     const project = await projectOf(runtime, flag);
     // The team setup scan reads for the same --project, so the backup keeps the skills folder a slimming edits.
     const team = await setupTeamOf(runtime, flag === undefined ? undefined : project);
-    const claudeDir = hostHomeOf(runtime);
-    const at = { claudeDir, project, teamSkills: teamSkillsOf(team?.kit.paths.skills, claudeDir) };
-    const result = await backupSetup(portsOf(runtime), at, rootOf(runtime), runtime.clock.now());
+    const run = runSetupHost(runtime);
+    const at = { host: run.id, hostHome: run.hostHome, project, teamSkills: teamSkillsOf(team?.kit.paths.skills, run.host.paths.skills(runtime.userHome)) };
+    const result = await backupSetup(portsOf(runtime), run.host, at, rootOf(runtime), runtime.clock.now());
     backedUpLines(result).forEach((line) => runtime.out.stdout(line));
     return EXIT.ok;
 }
@@ -53,6 +54,8 @@ function listedLine(listed) {
             return `  ${listed.stamp}  no manifest: the backup did not finish`;
         case 'unreadable':
             return `  ${listed.stamp}  unreadable manifest`;
+        case 'host':
+            return `  ${listed.stamp}  of ${listed.read.host}: ${listed.read.why}`;
     }
 }
 function listLines(root, listed) {
@@ -105,22 +108,25 @@ export async function restore(args, runtime) {
         if (yes || removeNew) {
             throw new UsageError('setup restore needs a backup stamp before --yes or --remove-new; setup restore lists them');
         }
-        listLines(root, await listBackups(ports, root)).forEach((line) => runtime.out.stdout(line));
+        listLines(root, await listBackups(ports, root, setupHostOf(runtime))).forEach((line) => runtime.out.stdout(line));
         return EXIT.ok;
     }
     if (!STAMP.test(stamp)) {
         throw new UsageError(`"${stamp}" is not a backup stamp such as 20261025T120000Z; setup restore lists them`);
     }
     const dir = join(root, stamp);
-    const read = await readManifest(runtime.files, dir);
+    const read = await readManifest(runtime.files, dir, setupHostOf(runtime));
     if (read.kind === 'missing') {
         throw new Error(`no setup backup ${stamp} in ${root}; setup restore lists them`);
     }
     if (read.kind === 'unreadable') {
         throw new Error(`the manifest of setup backup ${stamp} is not one this ${KIT_NAME} wrote; nothing written`);
     }
-    const manifest = read.manifest;
-    const plan = await planRestore(ports, dir, manifest);
+    if (read.kind === 'host') {
+        throw new RefusedError(`setup backup ${stamp} is of ${read.host}, whose folders this run cannot name: ${read.why}; nothing written`);
+    }
+    const { manifest, host } = read;
+    const plan = await planRestore(ports, host, dir, manifest);
     const damaged = plan.files.some((file) => file.action === 'damaged');
     const writes = plan.files.filter((file) => file.action === 'restore' || file.action === 'recreate').length + (removeNew ? plan.added.length : 0);
     if (writes === 0) {
@@ -134,7 +140,7 @@ export async function restore(args, runtime) {
         planLines(plan, removeNew).forEach((line) => runtime.out.stdout(line));
         return EXIT.ok;
     }
-    const before = await backupSetup(ports, { claudeDir: manifest.claudeDir, project: manifest.project, teamSkills: manifest.teamSkills }, root, runtime.clock.now());
+    const before = await backupSetup(ports, host, locationsOf(manifest), root, runtime.clock.now());
     backedUpLines(before).forEach((line) => runtime.out.stdout(line));
     const outcomes = await applyRestore(ports, dir, plan, removeNew);
     const done = outcomes.filter((outcome) => outcome.failed === undefined);

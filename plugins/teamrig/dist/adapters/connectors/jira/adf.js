@@ -117,6 +117,15 @@ function isCredit(lines, name) {
     const start = `Made with ${name} `;
     return line !== undefined && more.length === 0 && line.startsWith(start) && /^\S+$/.test(line.slice(start.length));
 }
+/**
+ * `text`, a document's plain text as adfText gives it, without a last paragraph that is the credit alone: the text the
+ * team wrote, as a tracker reads a stamped comment back to compare it with a new one.
+ */
+export function withoutCredit(text, name) {
+    const at = text.lastIndexOf('\n\n');
+    const last = text.slice(at === -1 ? 0 : at + 2);
+    return isCredit(last.split('\n'), name) ? text.slice(0, Math.max(at, 0)) : text;
+}
 function paragraph(lines) {
     return {
         type: 'paragraph',

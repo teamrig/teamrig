@@ -44,8 +44,8 @@ function hostLine(freeMb, commit) {
 }
 /**
  * `sessions --pass [--project <dir>]`: what one idle pass would do with each session (T1100): close a running one
- * `teamrig close` would close, reopen one teamrig closed that the wake check would wake (one a pass, with room on
- * the host), and why it keeps or leaves the others. It only reads; `--project` is the folder the sessions' Claude
+ * `teamrig close` would close, reopen one teamrig closed that the wake check would wake, open one teamrig did not close
+ * for exempted work it can start (one a pass, with room on the host), and why it keeps or leaves the others. It only reads; `--project` is the folder the sessions' Claude
  * Code runs in, as for `close`.
  */
 async function pass(args, runtime) {

@@ -232,7 +232,15 @@ function treeFindings({ tree, command }) {
     return [
         ...tree.problems.map((problem) => ({ kind: problem.kind, detail: describeTreeProblem(problem, command) })),
         ...tree.clashes.map((clash) => ({ kind: 'name-two-teams', detail: describeNameClash(clash, command) })),
+        ...tree.sharedIds.map((shared) => ({ kind: 'task-id-two-teams', detail: describeSharedId(shared, command) })),
     ];
+}
+/** One line on a task id registers that numbered apart before they joined one tree both hold (T7157). */
+function describeSharedId({ id, teams }, command) {
+    const [first, ...others] = teams;
+    const rest = others.join(', ');
+    return (`${id} is a task of teams ${teams.join(', ')}, which numbered apart before they joined one tree: a bare ${id} reads ${first ?? ''}'s, ` +
+        `so a wait on ${rest}'s reads the wrong task; add ${rest}'s again with \`${command} add\` for a new id, then \`${command} set ${id} --status dropped\` there`);
 }
 const OVERRIDE_FINDING = { effort: 'effort-env', model: 'model-env' };
 /**

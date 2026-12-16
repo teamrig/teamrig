@@ -1034,6 +1034,32 @@ describe('teamrig queue --exclusive', () => {
     });
   }
 
+  it('takes the whole host for a git push without --exclusive under pipeline, so its pre-push gate never runs beside another heavy step (T7115)', async () => {
+    const { kit, steps } = harness(PIPELINE);
+    let whileRunning: (string | undefined)[] = [];
+    steps.ends(0, 5 * MINUTE).whileRunning(async () => {
+      whileRunning = [kit.files.get(LOCK), kit.files.get(`${SHARED}/id-1.json`)];
+    });
+    const result = await kit.run(['queue', '--session', 'alpha', '--what', 'send it', '--', 'git', 'push', '--force-with-lease', 'origin', 'HEAD'], { steps });
+    assert.deepEqual(result, { code: 0, stdout: ['2030-01-08 10:00:02 UTC running: send it (killed after 45m)', 'DONE exit 0'], stderr: [] });
+    const [lock, share] = whileRunning;
+    assert.match(lock ?? '', /"session":"alpha","purpose":"heavy: send it"/, 'the step holds the lock file');
+    assert.equal(share, undefined, 'and no share');
+  });
+
+  it('keeps a --kind push step with --small a small share, as a push with no heavy hook takes seconds (T7115)', async () => {
+    const { kit, steps } = harness(PIPELINE);
+    let whileRunning: (string | undefined)[] = [];
+    steps.ends(0, MINUTE).whileRunning(async () => {
+      whileRunning = [kit.files.get(LOCK), kit.files.get(`${SHARED}/id-1.json`)];
+    });
+    const result = await kit.run(['queue', '--session', 'alpha', '--what', 'send it', '--kind', 'push', '--small', '--', 'npm', 'run', 'build'], { steps });
+    assert.equal(result.code, 0);
+    const [lock, share] = whileRunning;
+    assert.equal(lock, undefined, 'no lock file');
+    assert.match(share ?? '', /"session":"alpha"/, 'a share');
+  });
+
   it('refuses a --kind merge step with --small as a usage error, before it waits or records anything (T7013)', async () => {
     const { kit, steps } = harness();
     const result = await kit.run(['queue', '--session', 'alpha', '--what', 'land it', '--kind', 'merge', '--small', '--', 'npm', 'run', 'build'], { steps });
@@ -2049,5 +2075,72 @@ describe("teamrig queue gives a ship step the task its worktree's branch names (
     const { kit, steps } = harness(SHIPPING);
     const result = await kit.run(['queue', '--session', 'alpha', '--what', 'checks', '--', 'node', '/repo/other/run.ts', WORKTREE, PLAN], { steps, mergeGit: worktreeGit('feat/t1-cli') });
     assert.deepEqual([result.code, tasksOf(kit)], [EXIT.ok, [undefined, undefined]]);
+  });
+});
+
+describe('teamrig queue: a step waits on the tasks it follows, outside the line (T3461)', () => {
+  const LEAD_INBOX = join(TEAM_HOME, 'state', 'inbox', 'lead.md');
+
+  /** Adds alpha's tasks T1 and T2, T2 planned after T1, both open. */
+  async function followingTasks(kit: CliHarness): Promise<void> {
+    for (const argv of [
+      ['add', '--title', 'First change', '--description', 'what and why', '--priority', 'p2', '--session', 'alpha'],
+      ['add', '--title', 'Second change', '--description', 'what and why', '--priority', 'p2', '--after', 'T1', '--session', 'alpha'],
+    ]) {
+      const added = await kit.run(argv);
+      assert.equal(added.code, EXIT.ok, added.stderr.join('\n'));
+    }
+  }
+
+  /** A sleep that passes the time and, from the `landsAfter`-th sleep on, has T1's merge step pass in the ledger. */
+  function landing(kit: CliHarness, landsAfter: number): { sleep: (ms: number) => Promise<void>; slept: number[] } {
+    const slept: number[] = [];
+    return {
+      slept,
+      sleep: async (ms) => {
+        slept.push(ms);
+        await kit.clock.sleep(ms);
+        if (slept.length === landsAfter) {
+          const endedAt = new Date(kit.clock.now()).toISOString();
+          await kit.files.append(LEDGER, `${JSON.stringify({ type: 'heavy', id: 'merge-t1', session: 'alpha', what: 'T1 merge', kind: 'merge', task: 'T1', startedAt: endedAt, endedAt, exitCode: 0 })}\n`);
+        }
+      },
+    };
+  }
+
+  it("holds a merge back until the task its own task follows has merged, then runs it", async () => {
+    const { kit, steps } = harness();
+    await followingTasks(kit);
+    const { sleep } = landing(kit, 2);
+    const result = await kit.run(['queue', '--session', 'alpha', '--what', 'T2 merge', '--kind', 'merge', '--task', 'T2', '--', 'npm', 'run', 'merge'], { steps, sleep });
+    assert.deepEqual([result.code, steps.ran.length, result.stderr], [EXIT.ok, 1, []]);
+    assert.deepEqual(result.stdout, [
+      '2030-01-08 10:00:00 UTC waiting on T1 (open) to land, not yet in line',
+      '2030-01-08 10:01:02 UTC running: T2 merge (killed after 45m)',
+      'DONE exit 0',
+    ]);
+  });
+
+  it('runs at once with --after none, and refuses a task --after names that the register does not hold', async () => {
+    const { kit, steps } = harness();
+    await followingTasks(kit);
+    const none = await kit.run(['queue', '--session', 'alpha', '--what', 'T2 merge', '--kind', 'merge', '--task', 'T2', '--after', 'none', '--', 'npm', 'run', 'merge'], { steps });
+    const unknown = await kit.run(['queue', '--session', 'alpha', '--what', 'build api', '--after', 'T9', '--', 'npm', 'run', 'build'], { steps });
+    assert.deepEqual([none.code, unknown.code, steps.ran.length], [EXIT.ok, EXIT.refused, 1]);
+    assert.deepEqual(none.stdout, ['2030-01-08 10:00:02 UTC running: T2 merge (killed after 45m)', 'DONE exit 0']);
+    assert.deepEqual([unknown.stdout, unknown.stderr], [['REFUSED build api follows T9: T9 is no task of team app'], []]);
+  });
+
+  it('tells the lead once when it has waited delivery.queue.afterAlertMinutes, and waits on', async () => {
+    const { kit, steps } = harness({ ...TEAM, delivery: { queue: { afterAlertMinutes: 2 } } });
+    await followingTasks(kit);
+    const { sleep } = landing(kit, 20);
+    const result = await kit.run(['queue', '--session', 'alpha', '--what', 'build api', '--after', 'T1', '--', 'npm', 'run', 'build'], { steps, sleep });
+    assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+    const alerts = ((await kit.files.read(LEAD_INBOX)) ?? '').split('\n').filter((line) => line.includes('has waited'));
+    assert.deepEqual(alerts, [
+      `- 2030-01-08 10:02 alpha: alpha's queued build api has waited 2m on the tasks it follows (waiting on T1 (open) to land, not yet in line); it waits on, holding no place in line; teamrig withdraw --session alpha --what "build api" stops it`,
+    ]);
+    assert.equal(steps.ran.length, 1, 'it ran once T1 merged');
   });
 });

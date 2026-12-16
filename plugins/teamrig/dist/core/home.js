@@ -117,6 +117,7 @@ export function teamPaths(kitHome, team, hostSkills, overrides = {}) {
         daySchedule: join(state, 'day-schedule.json'),
         decisionsAsked: join(state, 'decisions-asked.json'),
         ruleVerdicts: join(state, 'rule-verdicts.json'),
+        taskFilesCache: join(state, 'task-files.json'),
         renames: join(state, 'renames.jsonl'),
         renamesLock: join(state, 'renames.lock'),
         stepBackups: join(state, 'step-backups.jsonl'),

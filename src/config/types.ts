@@ -635,6 +635,14 @@ export function isCommitGate(value: unknown): value is CommitGate {
   return COMMIT_GATES.some((gate) => gate === value);
 }
 
+export const CO_AUTHOR_CHOICES = ['keep', 'drop'] as const;
+/** Whether a session's commits keep the host's own credit line (its Co-Authored-By) or drop it. */
+export type CoAuthorChoice = (typeof CO_AUTHOR_CHOICES)[number];
+
+export function isCoAuthorChoice(value: unknown): value is CoAuthorChoice {
+  return CO_AUTHOR_CHOICES.some((choice) => choice === value);
+}
+
 /** How long a message between sessions may be, and when a send to an idle session is held as a cold wake. */
 export interface MessagesConfig {
   /** The longest message one session may send another. */
@@ -1002,6 +1010,12 @@ export interface CommitsConfig {
    * Made-with one (core/stamp.ts). On by default; false leaves the message as written.
    */
   readonly stamp: boolean;
+  /**
+   * `drop` launches each session with an empty commit attribution, so the host adds no credit line of its own
+   * (its Co-Authored-By); the Made-with and Made-by trailers stay, as the commit-msg hook adds them.
+   * `keep`, the default, leaves the host's line as it is.
+   */
+  readonly coAuthor: CoAuthorChoice;
 }
 
 export const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
@@ -1336,6 +1350,15 @@ export interface QueueConfig {
    * empty turns the check off.
    */
   readonly allCoreKinds: readonly StepKind[];
+  /**
+   * A merge or ship step waits, before it joins the line, until the tasks its own task is planned after (`teamrig update
+   * --after`) have landed: verifying, done, or merged since their status last changed. It holds no place in line, no
+   * memory and no ship slot meanwhile. `teamrig queue --after` names the tasks for any step and `--after none` follows
+   * none; false follows only those `--after` names.
+   */
+  readonly waitOnAfter: boolean;
+  /** A step waiting on the tasks it follows alerts the lead once after this many minutes, and waits on: it is never refused for time. */
+  readonly afterAlertMinutes: number;
 }
 
 /** How a delivery step waits. */

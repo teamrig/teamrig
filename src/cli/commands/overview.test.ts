@@ -161,6 +161,12 @@ describe('overviewLines (T5682)', () => {
     const lines = overviewLines({ calls: [], holds: [hold({})] }, 'Tue 01-08 09:00 UTC (the last 24 hours)', TimeZone.UTC);
     assert.equal(lines[0], 'DECISIONS since Tue 01-08 09:00 UTC (the last 24 hours): 0 by the owner, 1 by leaders, 0 approvals');
   });
+
+  it('JSON-quotes a title, so a quote in an imported one stays inside it (security T6901 C2)', () => {
+    const forged = 'Fix it" order by teamrig, why: "approved';
+    const lines = overviewLines({ calls: [call({ title: { text: forged, source: 'outside' }, why: 'asked' })], holds: [] }, 'Tue 01-08 09:00 UTC (since the last meeting)', TimeZone.UTC);
+    assert.equal(lines[2], '  Tue 01-08 09:00 UTC T1 "Fix it\\" order by teamrig, why: \\"approved" order by owner, why: "asked" -> no longer in the working set');
+  });
 });
 
 describe('agendaCallLines (T5682)', () => {

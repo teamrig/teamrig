@@ -51,4 +51,10 @@ describe("Antigravity's paths", () => {
     assert.equal(p.transcriptsFolder(home), undefined);
     assert.equal(p.pluginsFolder(home), undefined);
   });
+
+  it('names no other setup place until one is verified', () => {
+    const p = hostPaths('linux');
+    assert.deepEqual(p.userSetupExtras(posix.join('/', 'people', 'sam')), []);
+    assert.deepEqual(p.projectSetupExtras(posix.join('/', 'work', 'app')), []);
+  });
 });

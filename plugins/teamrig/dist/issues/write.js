@@ -29,6 +29,63 @@ export async function editIssueBody(host, write, say) {
     say(`EDITED ${shown}: its body is now ${write.body.length} characters`);
     return true;
 }
+/**
+ * Replaces the text of one posted comment through `host`, one line said for each step: ACCESS, then DRY RUN (without
+ * `confirmed`), SAME (the text is already the new one) or EDITED, or FAILED with the host's reason. A tracker without
+ * the comment edit capability, or a comment the tracker's links do not name, is failed before anything is reached. The
+ * comment is read first, and only one the access's own login wrote is changed: another's is refused, as an edit there
+ * would put the team's words under someone else's name; one the thread does not hold is failed.
+ */
+export async function editPostedComment(host, write, say) {
+    const shown = targetText(write.target);
+    const failed = (reason) => {
+        say(`FAILED ${shown}: ${reason}; nothing was changed`);
+        return { kind: 'failed' };
+    };
+    const edits = host.commentEdits;
+    if (edits === undefined) {
+        return failed('its tracker cannot edit a posted comment');
+    }
+    const id = edits.commentId(write.comment);
+    if (id === undefined) {
+        return { kind: 'refused', reason: `--comment ${write.comment} names no comment: give its id or the link to it, as the tracker shows it` };
+    }
+    const reach = await host.reach(write.target.repo, 'write');
+    if (reach.kind === 'unreachable') {
+        return failed(reach.reason);
+    }
+    say(`ACCESS ${reach.access}`);
+    const viewer = await host.viewer(write.target.repo);
+    if (viewer.kind === 'failed') {
+        return failed(viewer.reason);
+    }
+    const posted = await edits.commentOf(write.target, id);
+    if (posted.kind === 'failed') {
+        return failed(posted.reason);
+    }
+    if (posted.kind === 'missing') {
+        return failed(`it holds no comment ${id} the access can see`);
+    }
+    // Some trackers fold logins by case; a tracker whose ids are case-exact never gives two that fold together.
+    if (posted.author.toLowerCase() !== viewer.login.toLowerCase()) {
+        return { kind: 'refused', reason: `comment ${id} of ${shown} was written by ${posted.author}, not ${viewer.login} whose access writes: only a comment that access posted is edited` };
+    }
+    if (posted.body === write.body) {
+        say(`SAME ${shown}: comment ${id} already says that`);
+        return { kind: 'shown' };
+    }
+    if (!write.confirmed) {
+        say(`DRY RUN ${shown}: comment ${id}, now ${posted.body.length} characters, would become ${write.body.length}; rerun with --yes to edit it`);
+        return { kind: 'shown' };
+    }
+    const edited = await edits.editComment(write.target, id, write.body);
+    if (edited.kind === 'failed') {
+        say(`FAILED ${shown}: ${edited.reason}; comment ${id} is as it was`);
+        return { kind: 'failed' };
+    }
+    say(`EDITED ${shown}: comment ${id} is now ${write.body.length} characters`);
+    return { kind: 'edited' };
+}
 /** Why `label` is no label name a host takes, or undefined when it is one: holding a control character, empty, padded or too long. */
 export function labelRefusal(label) {
     if (/\p{Cc}/u.test(label)) {

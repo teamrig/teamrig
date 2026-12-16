@@ -7,7 +7,7 @@ import { isActive } from "../register/stats.js";
 import { TaskTree } from "../register/tree.js";
 import { waitingOnYouText } from "../register/views.js";
 import { noRoomText } from "../sessions/headroom.js";
-import { reopenVerdict } from "../sessions/idle.js";
+import { awayVerdict, reopenVerdict } from "../sessions/idle.js";
 import { closedOf, SessionLog } from "../sessions/log.js";
 import { urgentLinesText } from "../wake/asks.js";
 import { byUrgency, COLD_WAKE_W, effectivePriority, HELD_PRIORITY, wakeRestOf } from "../wake/decide.js";
@@ -45,13 +45,16 @@ export function rightNowTopOf(facts, id) {
     const waiting = new TaskTree(facts.tasks, new Date(facts.now), facts.zone, null, facts.elsewhere).waitingOn(id).map((entry) => entry.task);
     return [...own, ...waiting].filter((task) => isRightNow(task.priority)).sort(byUrgency)[0];
 }
-/** True for a wish whose top task is right-now work (`isRightNow`), which goes first in the pass's line (T4414). */
+/**
+ * True for a wish whose top task is right-now work (`isRightNow`, T4414) or exempted work no hold may keep waiting
+ * (T7188), which goes first in the pass's line.
+ */
 function isRightNowWish(wish) {
-    return wish.top !== undefined && isRightNow(wish.top.priority);
+    return wish.reopening.kind === 'exempted' || (wish.top !== undefined && isRightNow(wish.top.priority));
 }
 /**
- * The pass's pick: right-now work first, the most urgent first, then urgent lines, the oldest first, then the most
- * urgent top task, then a pile of unseen lines.
+ * The pass's pick: right-now and exempted work first, the most urgent first, then urgent lines, the oldest first, then
+ * the most urgent top task, then a pile of unseen lines.
  */
 export function byReopenOrder(a, b) {
     const rightNow = Number(isRightNowWish(b)) - Number(isRightNowWish(a));
@@ -114,8 +117,8 @@ export async function runningVerdictOf(runtime, kit, config, roster, facts, id, 
 /**
  * One session's step, or its wish to reopen: a running one by {@link runningVerdictOf}, a closed one counted awake
  * unless it would reopen awake for work (a rest only holds such a reopen back, never one for urgent lines), since its
- * budget takes thousands of file reads. One whose folder is refused stays as it is, its refusal the why: kept open, or
- * its reopen left for later.
+ * budget takes thousands of file reads, and one teamrig did not close by `awayVerdict`: only exempted work opens it.
+ * One whose folder is refused stays as it is, its refusal the why: kept open, or its reopen left for later.
  */
 export async function judgeSession(runtime, kit, config, roster, facts, id, folderOf, closes) {
     const { tasks, elsewhere, now, zone } = facts;
@@ -137,7 +140,8 @@ export async function judgeSession(runtime, kit, config, roster, facts, id, fold
     const awake = { rest: AWAKE, maxPriority: config.wake.priority };
     const closed = closedOf(closes, id);
     if (closed === undefined) {
-        return { kind: 'away', id };
+        const away = awayVerdict({ tasks, elsewhere, session: id, parking: parkRulesOf(config), startGate: facts.startGate, now, zone });
+        return away.kind === 'stay' ? { kind: 'away', id } : wishOf(folderOf, id, away, away.tasks[0]);
     }
     const asks = facts.asks.get(id) ?? [];
     const { reopenUnreadLines } = config.open.idle;
@@ -172,7 +176,8 @@ async function wishOf(folderOf, id, reopening, top) {
 /**
  * What one pass over the team's sessions does, in the roster's order, changing nothing (T1100): each running session
  * closes when `idleVerdictOf` finds it idle, is woken when it finds it quiet with work it can start, else stays;
- * each one teamrig closed reopens when the wake check would wake it. One reopen a pass, urgent lines first, the
+ * each one teamrig closed reopens when the wake check would wake it, and one not running that teamrig did not close
+ * opens only for exempted work it can start (`awayVerdict`, T7188). One reopen a pass, urgent lines first, the
  * oldest first, then the most urgent top task, and only on a settled plugin install for its folder with room on the
  * host, both read fresh (`reopenHoldOf`); the rest wait for the next pass, so reopens never outrun what the host can
  * hold. A running session's transcript is read in the folder `folderOf` names for it when its record names none, and
@@ -227,6 +232,8 @@ export function reopeningText(reopening, zone) {
             return `${reopening.lines} inbox lines it has not seen, open.idle.reopenUnreadLines being ${reopening.threshold}`;
         case 'day-start':
             return `the day's start at ${zone.clock(new Date(reopening.at))}, with work it can start: ${idsText(reopening.tasks)}`;
+        case 'exempted':
+            return `exempted work no hold may keep waiting, such as an outside pull request's: ${idsText(reopening.tasks)}`;
     }
 }
 /** The step's line, as `teamrig sessions --pass` prints it. */

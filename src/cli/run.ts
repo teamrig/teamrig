@@ -346,7 +346,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
     load: async () => (await issueCommands()).issueReply,
   },
   'issue read': { effect: 'write', flags: ['session'], load: async () => (await issueCommands()).issueRead },
-  'issue edit': { effect: 'write', flags: ['session', 'body-file'], load: async () => (await issueCommands()).issueEdit },
+  'issue edit': { effect: 'write', flags: ['session', 'body-file', 'comment'], switches: ['yes'], load: async () => (await issueCommands()).issueEdit },
   'issue close': { effect: 'write', flags: ['session', 'comment', 'reason', 'duplicate-of'], load: async () => (await issueCommands()).issueClose },
   'issue reopen': { effect: 'write', flags: ['session', 'comment'], load: async () => (await issueCommands()).issueReopen },
   'issue label': { effect: 'write', flags: ['session', 'add', 'remove'], load: async () => (await issueCommands()).issueLabel },
@@ -1227,17 +1227,19 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       labels on it), the --followup issue (named in the comment), then the comment last; the first
       failure stops it, saying what was done, the comment not posted; a pull request needs labels and
       takes no --status or --pr; refuses an empty text, a secret shape, private data (a home folder
-      path, an e-mail address) or a task id in it; no saved token, or one that cannot be read, stops it
+      path, an e-mail address), a task id, or a session or role of the team ("the lead") in it, as a
+      reply speaks as the maintainers; no saved token, or one that cannot be read, stops it
   issue read <owner/name#n>   reads one issue or pull request of the team's repositories whole and
       marks it read for your session: prints its state, title, labels, assignees, comment count, a pull
       request's head, base, commits and reviews, what changed since your last read, and the gh line
       that shows its words; issue reply, edit, close, label and assign on it are refused, writing
       nothing, until your session has read it, and again once anyone else changes it (a comment, a
       push, a review, an edit, a label), naming each change; your own writes keep the mark
-  issue edit <owner/name#n> --body-file <path>   replaces the body (the description) of one issue or
-      pull request of the team's repositories with the file's text, with the same access and checks as
-      issue reply; the title, state, labels and assignees stay; the host keeps the old body in its
-      edit history
+  issue edit <owner/name#n> --body-file <path> [--comment <id|link> [--yes]]   replaces the body (the
+      description) of one issue or pull request of the team's repositories with the file's text, with
+      the same access and checks as issue reply; the title, state, labels and assignees stay; the host
+      keeps the old body in its edit history; with --comment, the file's text replaces that posted
+      comment instead, only one the team's access wrote, a dry run without --yes
   issue close <owner/name#n> [--comment <text>] [--reason completed|not-planned|duplicate]
       [--duplicate-of <owner/name#n>]   closes one issue or pull request of the team's repositories,
       first posting --comment when given, with the same checks; a failed comment closes nothing;
@@ -1495,7 +1497,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       the tip it was judged at. A dry run by default: lists each delete and the counts; --yes deletes
       them. REFUSED when git cannot list the local branches and history; FAILED when a delete failed,
       the rest carried out
-  queue --what <label> [--session <id|name>] [--max-minutes <n>] [--kind <kind>] [--task <T id>] [--memory-mb <MB>] [--small] [--exclusive] [--pre-push] [--detach] -- <command ...>   runs one queued step
+  queue --what <label> [--session <id|name>] [--max-minutes <n>] [--kind <kind>] [--task <T id>] [--memory-mb <MB>] [--after T5,T6|none] [--small] [--exclusive] [--pre-push] [--detach] -- <command ...>   runs one queued step
       (a build, a test run, a database script) in its turn under the host lock, so the host runs only what its memory allows, and at
       below-normal CPU priority (nice 10 on POSIX), which every process it starts inherits, so your
       terminal and apps win the CPU: waits in line for the lock, kills the step and every process it started after
@@ -1522,12 +1524,16 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       more; with no such run, its session's runs of the same --kind and size, never other), or
       its --memory-mb when more; at least
       delivery.queue.heavyReserveMb without --small, else with neither delivery.queue.smallReserveMb (a seventh of a smaller host's RAM).
-      The wait line says where a learned or declared need came from. --small (a spec run, a lint):
+      The wait line says where a learned or declared need came from. --after: the tasks the step
+      follows; before it joins the line it waits, holding no place, memory or ship slot, until each has
+      landed (verifying, done, or merged since its status last changed), and tells the lead once after
+      delivery.queue.afterAlertMinutes; a merge or ship step follows its --task's own after-tasks unless
+      delivery.queue.waitOnAfter is false, and --after none follows none. --small (a spec run, a lint):
       shares the host with other small steps, waiting in a line of its own, never behind a heavy step,
       under pipeline at most delivery.queue.maxSmallParallel at once, and is killed after
       delivery.queue.smallMaxRunMinutes (--max-minutes up to it). A step without --small shares the host as a heavy step under
       delivery.queue.admission pipeline (the default), at most delivery.queue.maxHeavyParallel at once,
-      joining another only while delivery.queue.heavyIdleCpuPct of the host's CPU is idle, and one of delivery.queue.allCoreKinds never another such step; under serial, with --exclusive (a step that must run alone; never with --small), or as a --kind merge, ship or deploy step (never with --small), it takes the whole host and waits for every
+      joining another only while delivery.queue.heavyIdleCpuPct of the host's CPU is idle, and one of delivery.queue.allCoreKinds never another such step; under serial, with --exclusive (a step that must run alone; never with --small), or as a --kind merge, ship or deploy step (never with --small) or a push one (its pre-push gate; not with --small), it takes the whole host and waits for every
       step sharing it to end, and a step waiting behind it is told which. --pre-push (a git pre-push hook's checks): on a clean tree
       it reuses their pass of the last 24 hours (DONE at once, even from the cutoff on) and records one
       when they pass; when they waited over a minute for the lock it declines the push (REFUSED), whose
@@ -1539,7 +1545,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       when it ends or is refused, or, from the next start or idle pass, when it died with no end of its
       own (queue <id> died ...). Refused with --pre-push and under a live host lock
   withdraw (--what <text> | --all) [--session <id|name>]   takes this session's steps waiting for the
-      host lock (queue, merge, deploy) out of its line, so a re-ordered or abandoned step leaves it:
+      host lock (queue, merge, deploy) out of its line, and those still waiting on the tasks they
+      follow (queue --after) out of that wait, so a re-ordered or abandoned step leaves it:
       --what picks those whose purpose holds the text. Each stops at its next look and runs nothing;
       RUNNING when it took its turn first, LEFT when it left the line first, KEPT when an older
       teamrig queued it (its step runs anyway). With neither flag: lists them, REFUSED. No --session:

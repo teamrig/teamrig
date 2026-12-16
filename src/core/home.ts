@@ -134,6 +134,8 @@ export interface TeamPaths {
   readonly decisionsAsked: string;
   /** The candidate lines `rules clear` recorded as not conflicting with a core rule (src/rules/verdicts.ts). */
   readonly ruleVerdicts: string;
+  /** The paths each worktree head commits, by head and base (src/overlap/committed-cache.ts): a cache a start or a check rewrites. */
+  readonly taskFilesCache: string;
   /** The append-only log of session renames, so every name a session has had still finds it. */
   readonly renames: string;
   readonly renamesLock: string;
@@ -249,7 +251,7 @@ export interface TeamPaths {
   readonly handTraceLog: string;
   /** Taken by every write of `handTraceLog`, which archives its records older than a week (core/aged-log.ts). */
   readonly handTraceLock: string;
-  /** The settings `teamrig launch` passes each session's Claude Code (src/cli/skill-listing.ts), `<id>.settings.json` each. */
+  /** The settings `teamrig launch` passes each session's host (src/cli/skill-listing.ts): its attribution and skill listing, `<id>.settings.json` each. */
   readonly launchSettings: string;
   /** Each permission prompt the prompt refusal answered and how (hooks/prompt-refuse.ts); records over a week old move to the archive. */
   readonly promptAnswers: string;
@@ -357,6 +359,7 @@ export function teamPaths(kitHome: string, team: string, hostSkills: string | un
     daySchedule: join(state, 'day-schedule.json'),
     decisionsAsked: join(state, 'decisions-asked.json'),
     ruleVerdicts: join(state, 'rule-verdicts.json'),
+    taskFilesCache: join(state, 'task-files.json'),
     renames: join(state, 'renames.jsonl'),
     renamesLock: join(state, 'renames.lock'),
     stepBackups: join(state, 'step-backups.jsonl'),

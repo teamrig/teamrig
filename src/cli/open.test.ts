@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { projectLoosening } from '../adapters/hosts/codex-cli/project-config.ts';
 import { loadShippedHosts } from '../composition/host-ports.ts';
 import { formatConfig } from '../config/load.ts';
+import { stampFooter } from '../core/stamp.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import type { RunOutcome, RunRequest } from '../open/processes.ts';
 import { decodePrompt, defaultPrompt, encodePrompt, refreshPrompt, reopenPrompt } from '../open/prompt.ts';
@@ -552,6 +553,8 @@ describe('teamrig launch', () => {
   }
 
   const SETTINGS = join(TEAM_HOME, 'state', 'launch', 'alpha.settings.json');
+  /** The attribution every launch carries while github.stamp is on, as it is by default (#1455). */
+  const ATTRIBUTION = { pr: stampFooter() };
 
   /** Writes a skill into the default skills folder, its body `Owner: <owner>` and the lines after it. */
   function writeSkill(kit: CliHarness, name: string, owner: string, ...lines: string[]): Promise<void> {
@@ -575,7 +578,7 @@ describe('teamrig launch', () => {
       `Starting Claude Code as app-alpha (session alpha of team app) in ${APP}, on the default model and effort; 1 skill of other areas listed by name only (skills.otherAreas)`,
     ]);
     assert.deepEqual(processes.ran[0]?.args, ['--settings', SETTINGS, '--name', 'app-alpha']);
-    assert.deepEqual(await overridesOf(kit), { skillOverrides: { 'bravo-deploy': 'name-only' } });
+    assert.deepEqual(await overridesOf(kit), { attribution: ATTRIBUTION, skillOverrides: { 'bravo-deploy': 'name-only' } });
   });
 
   it('counts the sessions of every team sharing the skills folder as areas, and not those of a team with its own', async () => {
@@ -587,13 +590,14 @@ describe('teamrig launch', () => {
     const processes = new FakeProcesses();
     const result = await kit.run([...LAUNCH, '--no-prompt'], { probe: ON_PATH, processes, env: { PATH: '/usr/local/bin' } });
     assert.match(result.stdout[0] ?? '', /; 2 skills of other areas listed only as \/name commands \(skills\.otherAreas\)$/);
-    assert.deepEqual(await overridesOf(kit), { skillOverrides: { 'back-api': 'user-invocable-only', 'front-css': 'user-invocable-only' } });
+    assert.deepEqual(await overridesOf(kit), { attribution: ATTRIBUTION, skillOverrides: { 'back-api': 'user-invocable-only', 'front-css': 'user-invocable-only' } });
   });
 
-  it('passes no settings when every skill is listed in full', async () => {
+  it('passes no settings when every skill is listed in full and github.stamp is off', async () => {
+    const unstamped = { ...TEAM, github: { stamp: false } };
     const cases: readonly { readonly config: JsonRecord; readonly skills: readonly string[] }[] = [
-      { config: { ...TEAM, skills: { otherAreas: 'on' } }, skills: ['alpha-build', 'bravo-deploy'] },
-      { config: TEAM, skills: ['alpha-build', 'team-ship'] },
+      { config: { ...unstamped, skills: { otherAreas: 'on' } }, skills: ['alpha-build', 'bravo-deploy'] },
+      { config: unstamped, skills: ['alpha-build', 'team-ship'] },
     ];
     for (const { config, skills } of cases) {
       const kit = new CliHarness(config);
@@ -608,6 +612,32 @@ describe('teamrig launch', () => {
     }
   });
 
+  it("launches with teamrig's pull request footer at this version, and leaves the user's own settings untouched (#1455)", async () => {
+    const kit = new CliHarness({ ...TEAM, skills: { otherAreas: 'on' } });
+    await kit.files.write(SETTINGS, `${JSON.stringify({ attribution: { pr: stampFooter('0.0.1') } })}\n`);
+    const processes = new FakeProcesses();
+    const result = await kit.run([...LAUNCH, '--no-prompt'], { probe: ON_PATH, processes, env: { PATH: '/usr/local/bin' } });
+    assert.deepEqual(result.stdout, [`Starting Claude Code as app-alpha (session alpha of team app) in ${APP}, on the default model and effort`]);
+    assert.deepEqual(processes.ran[0]?.args, ['--settings', SETTINGS, '--name', 'app-alpha']);
+    assert.deepEqual(await overridesOf(kit), { attribution: ATTRIBUTION }, 'an older version is written over, and no commit line is set');
+    assert.equal(await kit.files.read(join(USER_HOME, '.claude', 'settings.json')), undefined);
+  });
+
+  it('empties the commit attribution on commits.coAuthor drop, and github.stamp false drops only the pull request line', async () => {
+    const cases: readonly { readonly config: JsonRecord; readonly settings: unknown }[] = [
+      { config: { commits: { coAuthor: 'drop' } }, settings: { attribution: { ...ATTRIBUTION, commit: '' } } },
+      { config: { commits: { coAuthor: 'drop' }, github: { stamp: false } }, settings: { attribution: { commit: '' } } },
+      { config: { commits: { coAuthor: 'keep' } }, settings: { attribution: ATTRIBUTION } },
+    ];
+    for (const { config, settings } of cases) {
+      const kit = new CliHarness({ ...TEAM, ...config, skills: { otherAreas: 'on' } });
+      const processes = new FakeProcesses();
+      await kit.run([...LAUNCH, '--no-prompt'], { probe: ON_PATH, processes, env: { PATH: '/usr/local/bin' } });
+      assert.deepEqual(processes.ran[0]?.args, ['--settings', SETTINGS, '--name', 'app-alpha']);
+      assert.deepEqual(await overridesOf(kit), settings, JSON.stringify(config));
+    }
+  });
+
   it('reads the skills again on a restart, so the fresh start lists them as they are now', async () => {
     const kit = new CliHarness(TEAM);
     await writeSkill(kit, 'bravo-deploy', 'bravo');
@@ -615,7 +645,7 @@ describe('teamrig launch', () => {
     const result = await kit.run(LAUNCH, { probe: ON_PATH, processes, env: { PATH: '/usr/local/bin' } });
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
     assert.deepEqual(processes.ran.map((run) => run.args.slice(0, 2)), [['--settings', SETTINGS], ['--settings', SETTINGS]]);
-    assert.deepEqual(await overridesOf(kit), { skillOverrides: { 'bravo-deploy': 'name-only', 'lead-meeting': 'name-only' } });
+    assert.deepEqual(await overridesOf(kit), { attribution: ATTRIBUTION, skillOverrides: { 'bravo-deploy': 'name-only', 'lead-meeting': 'name-only' } });
   });
 
   function launch(processes: FakeProcesses, extra: readonly string[] = [], options: RunOptions = {}) {
@@ -626,7 +656,7 @@ describe('teamrig launch', () => {
     const processes = new FakeProcesses();
     const result = await launch(processes, ['--encoded-prompt', encodePrompt('Build the "form"; then test')]);
     assert.deepEqual(result, { code: EXIT.ok, stdout: [`Starting Claude Code as app-alpha (session alpha of team app) in ${APP}, on the default model and effort`], stderr: [] });
-    assert.deepEqual(processes.ran, [{ command: CLAUDE, args: ['--name', 'app-alpha', '--', 'Build the "form"; then test'], cwd: APP, env: SESSION_ENV }]);
+    assert.deepEqual(processes.ran, [{ command: CLAUDE, args: ['--settings', SETTINGS, '--name', 'app-alpha', '--', 'Build the "form"; then test'], cwd: APP, env: SESSION_ENV }]);
     assert.deepEqual(processes.started, []);
   });
 
@@ -634,10 +664,10 @@ describe('teamrig launch', () => {
     const processes = new FakeProcesses();
     const on = await new CliHarness({ ...TEAM, open: { overlay: true } }).run([...LAUNCH, '--no-prompt'], { probe: ON_PATH, processes, env: { PATH: '/usr/local/bin' } });
     assert.equal(on.code, EXIT.ok, on.stderr.join('\n'));
-    assert.deepEqual(processes.ran, [{ command: NODE, args: [SCRIPT, 'run', '--session', 'alpha', '--', 'claude', '--name', 'app-alpha'], cwd: APP, env: SESSION_ENV }]);
+    assert.deepEqual(processes.ran, [{ command: NODE, args: [SCRIPT, 'run', '--session', 'alpha', '--', 'claude', '--settings', SETTINGS, '--name', 'app-alpha'], cwd: APP, env: SESSION_ENV }]);
     const off = new FakeProcesses();
     await new CliHarness({ ...TEAM, open: { overlay: false } }).run([...LAUNCH, '--no-prompt'], { probe: ON_PATH, processes: off, env: { PATH: '/usr/local/bin' } });
-    assert.deepEqual(off.ran, [{ command: CLAUDE, args: ['--name', 'app-alpha'], cwd: APP, env: SESSION_ENV }]);
+    assert.deepEqual(off.ran, [{ command: CLAUDE, args: ['--settings', SETTINGS, '--name', 'app-alpha'], cwd: APP, env: SESSION_ENV }]);
   });
 
   it("starts Claude Code with its own login and the credential variables delivery.passEnv names, and without the rest", async () => {
@@ -690,7 +720,7 @@ describe('teamrig launch', () => {
       const stepHandoff = new FakeStepHandoff();
       const result = await launch(processes, ['--step', '--encoded-prompt', encodePrompt('Build it')], { stepHandoff });
       assert.deepEqual(result, { code: EXIT.ok, stdout: [`Starting Claude Code as app-alpha (session alpha of team app) in ${APP}, on the default model and effort`], stderr: [] });
-      assert.deepEqual(stepHandoff.given, [{ command: CLAUDE, args: ['--name', 'app-alpha', '--', 'Build it'], cwd: APP, env: SESSION_ENV }]);
+      assert.deepEqual(stepHandoff.given, [{ command: CLAUDE, args: ['--settings', SETTINGS, '--name', 'app-alpha', '--', 'Build it'], cwd: APP, env: SESSION_ENV }]);
       assert.deepEqual(processes.ran, []);
     });
 
@@ -788,8 +818,8 @@ describe('teamrig launch', () => {
     const result = await kit.run([...LAUNCH, '--resume', CLAUDE_SESSION, '--encoded-prompt', encodePrompt('Go on')], { probe: ON_PATH, processes, env: { PATH: '/usr/local/bin' } });
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
     assert.equal(result.stdout[0], `Starting Claude Code as app-alpha (session alpha of team app) in ${APP}, on the default model and effort, resuming Claude Code session ${CLAUDE_SESSION}`);
-    assert.deepEqual(processes.ran[0]?.args, ['--resume', CLAUDE_SESSION, '--name', 'app-alpha', '--', 'Go on']);
-    assert.deepEqual(processes.ran[1]?.args, ['--name', 'app-alpha', '--', refreshPrompt('app', 'alpha', processes.store.handoverPath('alpha'))]);
+    assert.deepEqual(processes.ran[0]?.args, ['--settings', SETTINGS, '--resume', CLAUDE_SESSION, '--name', 'app-alpha', '--', 'Go on']);
+    assert.deepEqual(processes.ran[1]?.args, ['--settings', SETTINGS, '--name', 'app-alpha', '--', refreshPrompt('app', 'alpha', processes.store.handoverPath('alpha'))]);
   });
 
   it("resumes the recorded host session in the modes it ran in, whatever the opener's; the restart keeps the opener's (T6048)", async () => {
@@ -857,7 +887,7 @@ describe('teamrig launch', () => {
     const kit = new CliHarness({ ...TEAM, launch: { alpha: { model: 'sonnet', effort: 'high' } } });
     const result = await kit.run([...LAUNCH, '--effort', 'max', '--no-prompt'], { probe: ON_PATH, processes, env: { PATH: '/usr/local/bin' } });
     assert.deepEqual(result.stdout, [`Starting Claude Code as app-alpha (session alpha of team app) in ${APP}, on model sonnet at max effort`]);
-    assert.deepEqual(processes.ran[0]?.args, ['--model', 'sonnet', '--effort', 'max', '--name', 'app-alpha']);
+    assert.deepEqual(processes.ran[0]?.args, ['--model', 'sonnet', '--effort', 'max', '--settings', SETTINGS, '--name', 'app-alpha']);
   });
 
   it('refuses a configured model the host does not run, before starting it, and names the key to fix', async () => {
@@ -873,11 +903,11 @@ describe('teamrig launch', () => {
     const lead = new FakeProcesses();
     const result = await new CliHarness(TEAM).run(['launch', 'lead', '--team', 'app', '--project', APP], { probe: ON_PATH, processes: lead, env: { PATH: '/usr/local/bin' } });
     assert.deepEqual(result.stdout, [`Starting Claude Code as app-lead (session lead of team app) in ${APP}, on model opus at xhigh effort`]);
-    assert.deepEqual(lead.ran[0]?.args, ['--model', 'opus', '--effort', 'xhigh', '--name', 'app-lead', '--', defaultPrompt('app', 'lead')]);
+    assert.deepEqual(lead.ran[0]?.args, ['--model', 'opus', '--effort', 'xhigh', '--settings', join(TEAM_HOME, 'state', 'launch', 'lead.settings.json'), '--name', 'app-lead', '--', defaultPrompt('app', 'lead')]);
     const alpha = new FakeProcesses();
     const configured = await new CliHarness({ ...TEAM, launch: { alpha: { model: 'sonnet', effort: 'high' } } }).run(LAUNCH, { probe: ON_PATH, processes: alpha, env: { PATH: '/usr/local/bin' } });
     assert.deepEqual(configured.stdout, [`Starting Claude Code as app-alpha (session alpha of team app) in ${APP}, on model sonnet at high effort`]);
-    assert.deepEqual(alpha.ran[0]?.args, ['--model', 'sonnet', '--effort', 'high', '--name', 'app-alpha', '--', defaultPrompt('app', 'alpha')]);
+    assert.deepEqual(alpha.ran[0]?.args, ['--model', 'sonnet', '--effort', 'high', '--settings', SETTINGS, '--name', 'app-alpha', '--', defaultPrompt('app', 'alpha')]);
   });
 
   it('runs the script behind an npm claude.cmd with Node.js on Windows, with the default prompt', async () => {
@@ -893,7 +923,7 @@ describe('teamrig launch', () => {
     });
     assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
     assert.deepEqual(processes.ran[0]?.command, NODE);
-    assert.deepEqual(processes.ran[0]?.args, [cli, '--name', 'app-alpha', '--', defaultPrompt('app', 'alpha')]);
+    assert.deepEqual(processes.ran[0]?.args, [cli, '--settings', SETTINGS, '--name', 'app-alpha', '--', defaultPrompt('app', 'alpha')]);
   });
 
   it('uses the kit home it is given', async () => {
@@ -1086,6 +1116,19 @@ describe('teamrig launch', () => {
     // The team's task folder is a write root of the person's own sandbox; the handover folder never is (T5989, T6381).
     const added = ['--add-dir', join(TEAM_HOME, 'tasks')];
     assert.deepEqual(processes.ran.map((run) => [run.command, run.args]), [[codex, ['resume', CODEX_THREAD, '-c', 'features.unified_exec_tty=false', ...added, '--', 'Go on']]]);
+  });
+
+  it('starts a Codex CLI session with no settings file, so github.stamp and commits.coAuthor drop do not reach it (#1455)', async () => {
+    const codex = '/usr/local/bin/codex';
+    const probe = new FakePathProbe({ folders: [APP], files: [codex] });
+    const shippedHosts = await loadShippedHosts(hostDeps().run);
+    const processes = new FakeProcesses();
+    const kit = new CliHarness({ ...TEAM, hosts: ['claude-code', 'codex-cli'], commits: { coAuthor: 'drop' } });
+    const result = await kit.run([...LAUNCH, '--host', 'codex-cli', '--encoded-prompt', encodePrompt('Go on')], { probe, processes, env: { PATH: '/usr/local/bin' }, shippedHosts });
+    assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+    const args = processes.ran[0]?.args ?? [];
+    assert.ok(!args.some((arg) => arg.includes('settings')), args.join(' '));
+    assert.deepEqual(JSON.parse((await kit.files.read(SETTINGS)) ?? 'null'), { attribution: { pr: stampFooter(), commit: '' } }, 'written host-blind, unread by Codex');
   });
 
   it("starts a Codex CLI session with no effort override when the person's own Codex config gives that effort, so codex queue reaches it (T6195)", async () => {

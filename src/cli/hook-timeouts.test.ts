@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { isRecord, isStringArray } from '../core/guards.ts';
 import { GUARD_LIMIT_MS } from './guard-runner.ts';
 import { HOOK_OUTPUT_MARGIN_MS, HOOK_TIMEOUT_MS, hookLockDeadline } from './hook-timeouts.ts';
 import { COMMAND_FLAGS } from './run.ts';
@@ -19,20 +20,40 @@ interface ManifestHook {
   readonly timeout?: number;
 }
 
+/** One hooks.json entry: its args and timeout where they have their types, left out where not. */
+function manifestHook(entry: unknown): ManifestHook {
+  assert.ok(isRecord(entry), `a hooks.json entry is an object: ${JSON.stringify(entry)}`);
+  const { args, timeout } = entry;
+  return { ...(isStringArray(args) ? { args } : {}), ...(typeof timeout === 'number' ? { timeout } : {}) };
+}
+
+/** Every entry of hooks.json, each event's groups in order. */
+function manifestHooks(manifest: unknown): ManifestHook[] {
+  const events = isRecord(manifest) ? manifest['hooks'] : undefined;
+  assert.ok(isRecord(events), 'hooks.json holds its hooks by event');
+  const hooks: ManifestHook[] = [];
+  for (const groups of Object.values(events)) {
+    const list: unknown = groups;
+    assert.ok(Array.isArray(list), 'each event holds a list of groups');
+    for (const group of list) {
+      const entries: unknown = isRecord(group) ? group['hooks'] : undefined;
+      assert.ok(Array.isArray(entries), 'each group holds a list of hooks');
+      hooks.push(...entries.map(manifestHook));
+    }
+  }
+  return hooks;
+}
+
 /** Each hook name hooks.json runs, with the shortest limit its runs get: the guard runner's for a guard-main.js run. */
 async function manifestLimits(): Promise<Map<string, number>> {
-  const manifest = JSON.parse(await readFile(new URL('../../plugins/teamrig/hooks/hooks.json', import.meta.url), 'utf8')) as {
-    readonly hooks: Readonly<Record<string, readonly { readonly hooks: readonly ManifestHook[] }[]>>;
-  };
+  const manifest: unknown = JSON.parse(await readFile(new URL('../../plugins/teamrig/hooks/hooks.json', import.meta.url), 'utf8'));
   const limits = new Map<string, number>();
-  for (const groups of Object.values(manifest.hooks)) {
-    for (const hook of groups.flatMap((group) => group.hooks)) {
-      const [script = '', word, name] = hook.args ?? [];
-      assert.equal(word, 'hook', `a hooks.json entry runs a hook: ${JSON.stringify(hook.args)}`);
-      assert.ok(name !== undefined && hook.timeout !== undefined, `hook ${String(name)} names its timeout`);
-      const limit = script.endsWith('/guard-main.js') ? Math.min(GUARD_LIMIT_MS, hook.timeout * 1000) : hook.timeout * 1000;
-      limits.set(name, Math.min(limit, limits.get(name) ?? limit));
-    }
+  for (const hook of manifestHooks(manifest)) {
+    const [script = '', word, name] = hook.args ?? [];
+    assert.equal(word, 'hook', `a hooks.json entry runs a hook: ${JSON.stringify(hook.args)}`);
+    assert.ok(name !== undefined && hook.timeout !== undefined, `hook ${String(name)} names its timeout`);
+    const limit = script.endsWith('/guard-main.js') ? Math.min(GUARD_LIMIT_MS, hook.timeout * 1000) : hook.timeout * 1000;
+    limits.set(name, Math.min(limit, limits.get(name) ?? limit));
   }
   return limits;
 }

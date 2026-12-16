@@ -147,7 +147,7 @@ sequenceDiagram
   lead->>you: the team is up
 ```
 
-- Before anything changes, `teamrig setup backup` copies your Claude setup (CLAUDE.md and rules files, settings,
+- Before anything changes, `teamrig setup backup` copies your AI CLI's setup (instruction and rules files, settings,
   skills, memory) into a dated backup, and `teamrig setup scan` shows what each session start costs and what to slim:
   files over 6,000 chars, lines loaded twice and skills no transcript used in 30 days. On your yes for a group, the
   lead shortens those files, moves rules needed only in some folders into files that load only there, removes the

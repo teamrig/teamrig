@@ -37,19 +37,33 @@ export interface AreaSplit {
 }
 
 interface AreaEntry {
+  readonly label: string;
   readonly session: string;
   readonly repo: string | undefined;
   readonly matches: (path: string) => boolean;
 }
 
+/** The config keys an area map is built from: each area's owner and its paths. */
+export type AreaSource = Pick<GithubConfig, 'areaOwners' | 'areaPaths'>;
+
+/** The part of a team config the area map reads. */
+export interface AreaConfig {
+  readonly github: AreaSource;
+}
+
 export class AreaMap {
   private readonly entries: readonly AreaEntry[];
 
-  constructor(github: Pick<GithubConfig, 'areaOwners' | 'areaPaths'>) {
-    this.entries = Object.entries(github.areaOwners).flatMap(([label, session]) =>
-      (Object.hasOwn(github.areaPaths, label) ? (github.areaPaths[label] ?? []) : []).map((text): AreaEntry => {
+  /** The area map of a team config. */
+  static of(config: AreaConfig): AreaMap {
+    return new AreaMap(config.github);
+  }
+
+  constructor(source: AreaSource) {
+    this.entries = Object.entries(source.areaOwners).flatMap(([label, session]) =>
+      (Object.hasOwn(source.areaPaths, label) ? (source.areaPaths[label] ?? []) : []).map((text): AreaEntry => {
         const { repo, glob } = splitAreaGlob(text);
-        return { session, repo, matches: reviewPathMatcher(glob) };
+        return { label, session, repo, matches: reviewPathMatcher(glob) };
       }),
     );
   }
@@ -61,9 +75,20 @@ export class AreaMap {
 
   /** The sessions that own `path` of `repo` (`owner/name`, any case), in the order of `github.areaOwners`. */
   ownersOf(repo: string, path: string): readonly string[] {
+    return [...new Set(this.holding(repo, path).map((entry) => entry.session))];
+  }
+
+  /**
+   * The area labels whose paths hold `path` of `repo` (`owner/name`, any case), in the order of the area owners:
+   * two pieces of work touching one area can conflict even when they change different files (T3190).
+   */
+  areasOf(repo: string, path: string): readonly string[] {
+    return [...new Set(this.holding(repo, path).map((entry) => entry.label))];
+  }
+
+  private holding(repo: string, path: string): readonly AreaEntry[] {
     const lower = repo.toLowerCase();
-    const owners = this.entries.filter((entry) => (entry.repo === undefined || entry.repo === lower) && entry.matches(path)).map((entry) => entry.session);
-    return [...new Set(owners)];
+    return this.entries.filter((entry) => (entry.repo === undefined || entry.repo === lower) && entry.matches(path));
   }
 
   /**

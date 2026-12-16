@@ -23,6 +23,8 @@ export function hostPaths(platform: HostDeps['platform']): HostPaths {
     projectSkills: (project) => path.join(project, '.agents', 'skills'),
     userAgents: () => undefined,
     projectAgents: (project) => path.join(project, '.agents', 'agents'),
+    userSetupExtras: () => [],
+    projectSetupExtras: () => [],
     memoryFolder: () => undefined,
     memoryIndex: () => undefined,
     memoryFolders: () => undefined,

@@ -38,6 +38,7 @@ import { nodeExecSpawner } from "../exec/runner.js";
 import { processRuntimeProbe } from "../exec/runtime-pin.js";
 import { CONNECTOR_RUN_MAX_BYTES, CONNECTOR_RUN_TIMEOUT_MS } from "../plugin-api/index.js";
 import { GIT_PULLS } from "../sync/pull-conflicts.js";
+import { GIT_TASK_FILES } from "../overlap/task-files.js";
 import { GIT_MERGE, gitVersionIn } from "../merge/git.js";
 import { nodeProcesses } from "../open/processes.js";
 import { nodeLoadedModules, systemOwnerProof } from "../owner-proof/system.js";
@@ -160,6 +161,7 @@ export async function runWithNode(argv, entry) {
         mergeGit: GIT_MERGE,
         pulls: GIT_PULLS,
         changeGit: GIT_CHANGES,
+        taskFiles: GIT_TASK_FILES,
         trees: GIT_TREES,
         hooks: nodeHookRunner(process.platform),
         packageRegistry: httpPackageRegistry(),

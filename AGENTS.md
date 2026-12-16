@@ -27,8 +27,8 @@ CLIs that read only it (`npm run docs:agents`): edit this file, never that one.
 - **Tests with the change**: a new behaviour gets a test that fails without it, a bug fix a regression test that fails
   on the old code. `node:test` files sit beside the code as `<name>.test.ts`, using the fakes in `src/testing/`. No
   skipped or todo tests, and never lower a floor in `tools/ci/coverage.json`.
-- **Typed code, no casts**: no `any`, no `as unknown as`, no `as Foo`; narrow `unknown` with a type guard
-  (`as const` is fine).
+- **Typed code, no casts**: no `any`, no `as unknown as`, no `as Foo`, no `x!`; narrow `unknown` with a type guard
+  (`as const` and `satisfies` are fine). `node tools/ci/casts-cli.ts` refuses each in the local gate.
 - **Small commits**: one logical change per commit (a fix with its tests, a refactor apart from what it enables, a
   mechanical change alone), committed as each step passes. A commit past 400 changed non-test lines or 15 non-test
   files carries a `Large-commit: <reason>` line.

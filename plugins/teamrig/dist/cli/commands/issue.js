@@ -14,7 +14,7 @@ import { SeenStore, seenRef } from "../../issues/seen-store.js";
 import { StaleGuardTracker } from "../../issues/stale-guard.js";
 import { holderOf } from "../../issues/status-push.js";
 import { issueAssigneesOf } from "../../composition/issue-assignees.js";
-import { editIssueBody, labelIssue, labelRefusal, postRefusal, reopenIssue, writeIssue } from "../../issues/write.js";
+import { editIssueBody, editPostedComment, labelIssue, labelRefusal, postRefusal, reopenIssue, writeIssue } from "../../issues/write.js";
 import { publicIssueText } from "../../sync/migrate.js";
 import { secretRulesOf } from "../../secret-guard/rules.js";
 import { noPositionals, onePositional, requiredFlag, somePositionals } from "../args.js";
@@ -23,7 +23,8 @@ import { secretFilesOf } from "../secret-files.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { set } from "./register.js";
 import { openTeam } from "./register-team.js";
-import { checkedRepo, hostsAfter } from "./team-repo.js";
+import { checkedRepo, hostsAfter, teamWordsOf } from "./team-repo.js";
+import { voiceRefusal } from "../../issues/voice.js";
 /**
  * `issue reply <owner/name#n> --body-file <path> [--status <status>] [--pr <n>] [--followup <title>
  * [--followup-body-file <path>]] [--assign <login,...>]` (T3169, replacing `issue comment`): a maintainer's reply that
@@ -53,7 +54,8 @@ export async function issueReply(args, runtime) {
     const body = await bodyFileOf(requiredFlag(args.flags, 'body-file'), runtime, checked.config);
     const followup = await followupOf(args.flags, runtime, checked.config);
     const scanner = new SecretScanner(checked.config.register.secretPatterns);
-    const followupRefused = followup === undefined ? undefined : (postRefusal('--followup', followup.title, scanner) ?? (followup.body === '' ? undefined : postRefusal('--followup-body-file', followup.body, scanner)));
+    const words = teamWordsOf(checked);
+    const followupRefused = followup === undefined ? undefined : (postRefusal('--followup', followup.title, scanner) ?? voiceRefusal('--followup', followup.title, words) ?? (followup.body === '' ? undefined : (postRefusal('--followup-body-file', followup.body, scanner) ?? voiceRefusal('--followup-body-file', followup.body, words))));
     if (followupRefused !== undefined) {
         throw new RefusedError(followupRefused);
     }
@@ -147,13 +149,30 @@ async function holdingTask(runtime, target) {
  * `issue edit <owner/name#n> --body-file <path>` (T3021): replaces the body (the description) of one issue or pull
  * request of the team's repositories with the text of a file, through the same host and checks as `issue reply`;
  * the title, state, labels and assignees stay. A file is the input, as a full description runs to many lines a shell
- * argument would mangle; a byte-order mark an editor put at its start is dropped. Exit 1 when the host failed, else 0.
+ * argument would mangle; a byte-order mark an editor put at its start is dropped. With `--comment <id|link>` (T5081)
+ * the file's text replaces that posted comment instead, only one the team's access wrote, and only with `--yes`:
+ * without it, a dry run says what would change. Exit 1 when the host failed, 2 when refused, else 0.
  */
 export async function issueEdit(args, runtime) {
     const target = targetOf(args);
+    const comment = args.flags.get('comment');
+    const confirmed = args.switches.has('yes');
+    if (comment === undefined && confirmed) {
+        throw new RefusedError('--yes confirms a --comment edit: give the comment to edit with --comment, or leave --yes out');
+    }
     const checked = await checkedRepo(args, runtime, target.repo);
     const body = await bodyFileOf(requiredFlag(args.flags, 'body-file'), runtime, checked.config);
-    return gated(checked, runtime, { flag: '--body-file', text: body }, [target], async (hosts) => ((await editIssueBody(hosts.tracker, { target, body }, (line) => runtime.out.stdout(line))) ? EXIT.ok : EXIT.failed));
+    const say = (line) => runtime.out.stdout(line);
+    if (comment === undefined) {
+        return gated(checked, runtime, { flag: '--body-file', text: body }, [target], async (hosts) => ((await editIssueBody(hosts.tracker, { target, body }, say)) ? EXIT.ok : EXIT.failed));
+    }
+    return gated(checked, runtime, { flag: '--body-file', text: body }, [target], async (hosts) => {
+        const end = await editPostedComment(hosts.tracker, { target, comment, body, confirmed }, say);
+        if (end.kind === 'refused') {
+            throw new RefusedError(`${end.reason}; nothing was changed`);
+        }
+        return end.kind === 'failed' ? EXIT.failed : EXIT.ok;
+    });
 }
 /**
  * The text of the `--body-file` at `given`, resolved from the working folder, its byte-order mark dropped. A file the
@@ -424,6 +443,10 @@ export async function issueOpen(args, runtime) {
     const text = publicIssueText('the new issue', requiredFlag(args.flags, 'title'), body, new SecretScanner(checked.config.register.secretPatterns));
     if (!text.ok) {
         throw new RefusedError(text.error);
+    }
+    const titleRefused = voiceRefusal('--title', text.value.title, teamWordsOf(checked));
+    if (titleRefused !== undefined) {
+        throw new RefusedError(titleRefused);
     }
     const hosts = await hostsAfter(checked, runtime, { flag: '--body-file', text: body });
     if (hosts === undefined) {

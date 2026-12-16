@@ -2,6 +2,10 @@ import { errorMessage } from "../core/guards.js";
 import { pathKey } from "../core/paths.js";
 import { findSetupPlaces } from "./backup-places.js";
 import { sha256Of, storedPath } from "./backup.js";
+/** Where the setup a backup was made of lives, as its manifest recorded. */
+export function locationsOf(manifest) {
+    return { host: manifest.host, hostHome: manifest.hostHome, project: manifest.project, teamSkills: manifest.teamSkills };
+}
 /** True when the bytes are there and are the ones the manifest recorded. */
 function matches(bytes, entry) {
     return bytes !== undefined && sha256Of(bytes) === entry.sha256;
@@ -20,13 +24,13 @@ async function actionOf(ports, dir, entry) {
  * Compares the setup the backup in `dir` was made of with its manifest, one file at a time so no more than two
  * files are read at once, and finds the setup files made since, the same way the backup found its own.
  */
-export async function planRestore(ports, dir, manifest) {
+export async function planRestore(ports, host, dir, manifest) {
     const files = [];
     for (const entry of manifest.files) {
         files.push({ entry, action: await actionOf(ports, dir, entry) });
     }
     const kept = new Set(manifest.files.map((entry) => pathKey(entry.source)));
-    const places = await findSetupPlaces(ports, { claudeDir: manifest.claudeDir, project: manifest.project, teamSkills: manifest.teamSkills });
+    const places = await findSetupPlaces(ports, host, locationsOf(manifest));
     const added = places.files.filter((file) => !kept.has(pathKey(file.source))).map((file) => file.source);
     return { files, added };
 }

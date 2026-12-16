@@ -1,5 +1,5 @@
-import { exitText, isLogin, isRecord, LABEL_FILE, MAX_COMMENT, parseLabelFile, plainLine, targetText, withStampFooter, } from "../../../plugin-api/index.js";
-import { assigneeReadArgs, blockedByAddArgs, commentsReadArgs, fieldValueSetArgs, pullFilesArgs, issueAssignArgs, issueAssigneeReadArgs, issueUnassignArgs, issueBodyCall, issueCloseArgs, issueReopenArgs, issueCommentCall, issueCreateCall, issueLabelAddArgs, issueLabelRemoveArgs, issueReadArgs, issueSearchArgs, searchTerms, widensSearch, issueTypeSetArgs, jobLogArgs, pullApproveArgs, pullEnqueueArgs, pullMergeArgs, pullReadArgs, pullStandArgs, reviewListArgs, BASE_BRANCH, commitReadArgs, pullCompareArgs, runReadArgs, runRerunArgs, labelReadArgs, labelCreateArgs, labelFileReadArgs, subIssueAddArgs, PULL_FILES_PAGE, WATCH_PATHS, watchProbeArgs, userReadArgs, viewerReadArgs, isRepoName, repoReadArgs, } from "./gh.js";
+import { exitText, isLogin, isRecord, LABEL_FILE, MAX_COMMENT, parseLabelFile, plainLine, targetText, withoutStampFooter, withStampFooter, } from "../../../plugin-api/index.js";
+import { assigneeReadArgs, blockedByAddArgs, commentEditCall, commentReadArgs, commentsReadArgs, isCommentIdText, fieldValueSetArgs, pullFilesArgs, issueAssignArgs, issueAssigneeReadArgs, issueUnassignArgs, issueBodyCall, issueCloseArgs, issueReopenArgs, issueCommentCall, issueCreateCall, issueLabelAddArgs, issueLabelRemoveArgs, issueReadArgs, issueSearchArgs, searchTerms, widensSearch, issueTypeSetArgs, jobLogArgs, pullApproveArgs, pullEnqueueArgs, pullMergeArgs, pullReadArgs, pullStandArgs, reviewListArgs, BASE_BRANCH, commitReadArgs, pullCompareArgs, runReadArgs, runRerunArgs, labelReadArgs, labelCreateArgs, labelFileReadArgs, subIssueAddArgs, PULL_FILES_PAGE, WATCH_PATHS, watchProbeArgs, userReadArgs, viewerReadArgs, isRepoName, repoReadArgs, } from "./gh.js";
 import { probeAnswerOf } from "./probe.js";
 import { createdNumber, failureText, ghFailureKind, ISSUE_LIMIT, latestIssues, listIssues, readCommentsIn, readPullFilesIn, runRead, startFailureText, unreachableText } from "./issues.js";
 import { readFields } from "./fields.js";
@@ -252,6 +252,30 @@ export class GitHubIssueHost {
     reopen = {
         reopenIssue: (target) => this.write(target, { args: issueReopenArgs(target) }, 'reopen'),
     };
+    /**
+     * A posted comment's edit (T5081), through its allowlisted lines (gh.ts isCommentRead, isCommentEdit): its id read
+     * from digits or a comment's link, the comment read and kept to the thread named, its text replaced, stamped as a
+     * comment is.
+     */
+    commentEdits = {
+        commentId: githubCommentId,
+        commentOf: (target, id) => this.postedComment(target, id),
+        editComment: (target, id, body) => this.write(target, commentEditCall(target.repo, id, this.stamped(body)), `edit the comment ${id} of`, `GitHub shows no comment ${id} the access can see`),
+    };
+    async postedComment(target, id) {
+        if (!isCommentIdText(id)) {
+            return { kind: 'missing' };
+        }
+        const read = await this.read(target.repo, commentReadArgs(target.repo, id), `the comment ${id} of ${targetText(target)}`);
+        if (read.kind !== 'found') {
+            return read;
+        }
+        const posted = postedCommentIn(read.stdout, target.number);
+        if (posted === 'elsewhere') {
+            return { kind: 'missing' };
+        }
+        return posted === undefined ? { kind: 'failed', reason: `gh printed no author and text for the comment ${id}` } : { kind: 'read', author: posted.author, body: withoutStampFooter(posted.body) };
+    }
     /**
      * Reads the one issue for its `id`: found with it, missing when GitHub answers Not Found (no such issue, or one the
      * access cannot see), else failed with gh's own line, or when the answer holds no id.
@@ -801,6 +825,36 @@ export function rerunFailureText(repo, runId, code, stderr, access) {
         case undefined:
             return plainLine(`gh api to re-run ${shown} ${exitText(code, stderr)}`);
     }
+}
+/** A comment's link as GitHub shows one: an issue's or a pull request's page, ending `#issuecomment-<id>`. */
+const COMMENT_LINK = /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/(?:issues|pull)\/[1-9][0-9]*#issuecomment-([1-9][0-9]{0,18})$/u;
+/** The comment id `text` names: its digits, or a GitHub comment link; undefined for anything else. */
+export function githubCommentId(text) {
+    const trimmed = text.trim();
+    return isCommentIdText(trimmed) ? trimmed : COMMENT_LINK.exec(trimmed)?.[1];
+}
+/**
+ * The author and text of a comment as `gh api repos/<o>/<n>/issues/comments/<id>` prints it; `elsewhere` when its
+ * `issue_url` is no thread numbered `number` (a comment of another issue), else undefined when it lacks one of them.
+ */
+export function postedCommentIn(stdout, number) {
+    let parsed;
+    try {
+        parsed = JSON.parse(stdout);
+    }
+    catch {
+        return undefined;
+    }
+    if (!isRecord(parsed)) {
+        return undefined;
+    }
+    const { body, user } = parsed;
+    const issueUrl = parsed['issue_url'];
+    const login = isRecord(user) ? user['login'] : undefined;
+    if (typeof body !== 'string' || typeof issueUrl !== 'string' || typeof login !== 'string' || !isLogin(login)) {
+        return undefined;
+    }
+    return issueUrl.endsWith(`/issues/${number}`) ? { author: login, body } : 'elsewhere';
 }
 /** The `login` of a user as `gh api users/<login>` prints it, when it has a login's shape; else undefined. */
 export function loginIn(stdout) {

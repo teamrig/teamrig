@@ -246,6 +246,7 @@ const CAUSE_WORDS = {
     smallCap: 'the small cap',
     cutoff: 'the queue cutoff',
     allCore: 'an all-core step',
+    after: 'the tasks it follows',
 };
 /**
  * What the waiter next in line waits on, as its ticket last said: `waiting on host memory since <minute>`, or `waiting

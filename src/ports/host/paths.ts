@@ -50,6 +50,13 @@ export interface HostPaths {
   userAgents(userHome: string): string | undefined;
   /** The folder the host loads the agent types of the project in `project` from. */
   projectAgents(project: string): string;
+  /**
+   * The other files and folders the host loads for that person in every project, which no other place here names
+   * (such as its commands): a setup backup keeps them. Empty where teamrig has verified none.
+   */
+  userSetupExtras(userHome: string): readonly string[];
+  /** The other files and folders the host loads for the project in `project`, which no other place here names. */
+  projectSetupExtras(project: string): readonly string[];
   /** The folder the host keeps that person's memory of the project in `project` in. */
   memoryFolder(userHome: string, project: string): string | undefined;
   /** The index of that memory: the one file of it the host loads into every session of the project. */

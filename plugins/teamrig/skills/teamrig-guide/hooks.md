@@ -1781,6 +1781,13 @@ read and reopened in its `launch.<id>.project`, the team's `team.project`, else 
 the key to set. A team whose pass fails this way is a `WARN` on the hook's stderr; the tab's wake answer and the other
 teams' passes stand.
 
+A session not running that teamrig did not close (its tab was exited by hand, or never reopened after a restart) is
+`AWAY`: its person may have closed it, so work handed to it, a p0 too, leaves it shut. Only exempted work it can start
+opens it: a task exempted from budget (`update --exempt`, or the import of an outside contributor's change request), one
+holding that task's tracker ref, as the change request's review does, and the tasks those need first. Such a reopen goes
+first in the pass, ahead of urgent lines, and opens the session as `teamrig open` does, never resuming the tab that was
+closed by hand.
+
 Work a session can start never keeps it open for good. A session quiet `open.headroom.closeIdleMinutes` with work it
 can start, its last turn ended, is woken for that work first (`WAKE` in the log): in `on` an [urgent
 line](#urgent-lines) from teamrig names its tasks, says how to be left alone (set a task it cannot move waiting on

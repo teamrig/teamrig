@@ -343,6 +343,19 @@ describe('teamrig idle-open', () => {
     assert.deepEqual(away.argv, []);
   });
 
+  it('opens a session teamrig did not close for exempted work it can start, resuming nothing it did not close (T7188)', async () => {
+    const reopened = await closedAlpha(40_000);
+    await handWork(reopened);
+    await new SessionLog(reopened.kit.files, LOG).append({ kind: 'reopen', session: 'alpha', at: '2030-01-08T09:00:00.000Z' });
+    const exempted = await reopened.kit.run(['update', 'T1', '--exempt', '--session', 'lead']);
+    assert.equal(exempted.code, 0, exempted.stderr.join('\n'));
+    const { result, argv } = await idleOpen(reopened);
+    assert.equal(result.code, 0, [...result.stdout, ...result.stderr].join('\n'));
+    assert.match(result.stdout[0] ?? '', /^REOPENED app-alpha \(session alpha\) for exempted work no hold may keep waiting, such as an outside pull request's: T1: OPENED app-alpha \(session alpha\) in a new Windows Terminal tab in /);
+    assert.equal(resumedOf(argv), undefined, 'its person may have closed it, so it opens as any session');
+    assert.equal(promptOf(argv), defaultPrompt('app', 'alpha'));
+  });
+
   it('keeps closed a session its leader stopped, though p1 work is handed to it and it has used nothing today (T3455)', async () => {
     const budget = HOLDING_BUDGET;
     // The week is known, from the lead's tab alone: alpha has used nothing today and the team has room.

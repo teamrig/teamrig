@@ -6,13 +6,15 @@ import { pipelineFrozenRefusal } from "../../delivery/pipeline-freezes.js";
 import { runRecordPathOf } from "../../delivery/detached-runs.js";
 import { deliveryPlaces, detachedDirOf, detachedLogOf } from "../../delivery/places.js";
 import { passOf, PRE_PUSH_MAX_WAIT_MS, recordPass } from "../../delivery/push-pass.js";
-import { isStepKind, kindOfCommand, processRequest, STEP_KINDS, takesShipSlot, taskOfLabel } from "../../delivery/process-request.js";
+import { isStepKind, kindOfCommand, processRequest, STEP_KINDS, takesShipSlot, takesWholeHost, taskOfLabel } from "../../delivery/process-request.js";
 import { recordRefusal, recordRefusalAlways, runRecorded } from "../../delivery/recorded-step.js";
 import { treeFieldsOf, treeHeader, treeText } from "../../delivery/run-tree.js";
 import { smallReserveOf } from "../../delivery/memory-gate.js";
 import { stepFolderOf } from "../../delivery/step-folder.js";
 import { stepNeedOf } from "../../delivery/step-need.js";
 import { causeOfLockWait, WaitLog } from "../../delivery/wait-log.js";
+import { waitForFollows } from "../../delivery/follow-waits.js";
+import { afterFlagOf, followLookOf, followsOf } from "../follow-look.js";
 import { queueCutoffReason, minutesText } from "../../delivery/schedule.js";
 import { endedText, startedByGit } from "../../delivery/starter-watch.js";
 import { exitCodeOf, STOPPED_EXIT, TIMED_OUT_EXIT } from "../../delivery/steps.js";
@@ -26,9 +28,10 @@ import { teamLineSampler } from "./queue-line-sampler.js";
 import { stepGuardRefusal } from "./queue-step-guards.js";
 import { ENV } from "../../core/home.js";
 import { TASK_ID } from "../../register/model.js";
+import { JsonlEventLog } from "../../register/store.js";
 import { commandLine } from "../../test-run/shell.js";
 import { requiredFlag, UsageError } from "../args.js";
-import { hostLockOf, logLineOf } from "../delivery-ports.js";
+import { followWaitsOf, hostLockOf, logLineOf } from "../delivery-ports.js";
 import { lineAdmissionOf } from "../line-admission.js";
 import { identityOf } from "../host.js";
 import { sessionRef, shellWordsOf } from "../inputs.js";
@@ -194,6 +197,21 @@ async function refuseUnstartable(runtime, gate, inLine) {
         throw new RefusedError(reason);
     }
 }
+/**
+ * Tells the lead once that a step has waited `delivery.queue.afterAlertMinutes` on the tasks it follows (T3461): it
+ * waits on, as no time refuses it, so a task that never lands is seen by someone who can act on it.
+ */
+async function alertFollowWait(runtime, context, wait) {
+    const { kit, config, say } = context;
+    const lead = config.roles.lead;
+    const waited = minutesText(Math.round(wait.waitedMs / MINUTE_MS));
+    const text = `${wait.session}'s queued ${wait.what} has waited ${waited} on the tasks it follows (${wait.reason}); it waits on, holding no place in line; teamrig withdraw --session ${wait.session} --what "${wait.what}" stops it`;
+    say(`told ${lead}: it has waited ${waited} on the tasks it follows`);
+    const problem = await postUrgentLine(runtime, kit, config, { to: lead, from: wait.session, text });
+    if (problem !== undefined) {
+        say(`its alert was not posted to ${lead}'s inbox: ${problem}`);
+    }
+}
 /** Refuses a step that waited and did not run, after its refusal record (`recordRefusal`), with the reason it records. */
 async function refuseWaited(runtime, ledger, waits, mark) {
     throw new RefusedError(await recordRefusal(runtime, ledger, waits, mark));
@@ -202,8 +220,9 @@ async function refuseWaited(runtime, ledger, waits, mark) {
  * `--exclusive`: the step takes the whole host (the lock file), waiting for every step sharing it, where a heavy step
  * would share the host under `pipeline` admission. A step that moves a main branch (`takesShipSlot`: a merge, a ship,
  * a deploy) takes it whole without the flag, as `teamrig merge` does: its gate run beside another heavy step timed out
- * under the load and was killed at its limit, re-running each time (T7013). A small step shares by definition, so it
- * refuses with either.
+ * under the load and was killed at its limit, re-running each time (T7013). A push does too, as it runs the pre-push
+ * gate (`takesWholeHost`, T7115), but `--small` keeps it shared: a repository with no heavy hook pushes in seconds. A
+ * small step shares by definition, so it refuses `--exclusive`, and a step that moves a main branch refuses `--small`.
  */
 function exclusiveOf(args, small, kind) {
     const asked = args.switches.has('exclusive');
@@ -213,7 +232,7 @@ function exclusiveOf(args, small, kind) {
     if (takesShipSlot(kind) && small) {
         throw new UsageError(`a --kind ${kind} step moves a main branch, so it takes the whole host and --small shares it: queue it without --small`);
     }
-    return asked || takesShipSlot(kind);
+    return asked || (!small && takesWholeHost(kind));
 }
 /**
  * What the step asks of the host (`stepNeedOf`): its need learned from its own past runs in the ledger, or its
@@ -516,6 +535,7 @@ export async function queue(args, runtime) {
     const what = requiredFlag(args.flags, 'what');
     const request = requestOf(args, words, what);
     const declaredMb = declaredMbOf(args);
+    const afterFlag = afterFlagOf(args.flags.get('after'));
     const detach = args.switches.has('detach');
     if (detach) {
         refuseDetachUsage(args);
@@ -590,6 +610,40 @@ export async function queue(args, runtime) {
         const need = await needOf(runtime, places.ledger, { session, what, kind: request.kind, small, ...(declaredMb === undefined ? {} : { declaredMb }) }, delivery.queue);
         const waiting = small ? 'waiting to share the host' : 'waiting for the host lock';
         const arrivedAt = firstArrival ?? runtime.clock.now();
+        const stopped = async () => {
+            const ended = endedText(watching);
+            const handed = handsOver(watching, prePush !== undefined) ? await handOver(runtime, { kit, config, say, args, ended }, { session, what, words, arrivedAt }) : undefined;
+            if (handed?.kind === 'handed') {
+                return EXIT.ok;
+            }
+            const notHanded = handed === undefined ? '' : `; its detached run did not start: ${handed.why}`;
+            await recordRefusal(runtime, places.ledger, waits, { ...owner, what, outcome: 'stopped', reason: `its launching shell ended (${ended}) while it waited${notHanded}` });
+            return stoppedWhileWaiting(runtime, say, watching);
+        };
+        // Before the line, so a step waiting on other tasks holds no place, memory or ship slot, and its wait is not the line's (T3461).
+        const register = new JsonlEventLog(runtime.files, kit.paths.events);
+        const own = line.task === undefined ? undefined : (await register.read()).state.tasks.get(line.task);
+        const follows = followsOf(afterFlag, request.kind, own, delivery.queue.waitOnAfter);
+        if (follows.length > 0) {
+            const followed = await unlessStopped(watching.stop, waitForFollows(followWaitsOf(runtime, places.hostLock), runtime, { session, purpose: `heavy: ${what}`, follows, arrivedAt: new Date(arrivedAt).toISOString(), pollMs: delivery.wait.pollSeconds * 1_000, alertAfterMs: delivery.queue.afterAlertMinutes * MINUTE_MS }, {
+                look: followLookOf({ files: runtime.files, register, ledger: places.ledger, merges: places.merges, team: kit.paths.team }, line.task, follows),
+                onWait: (told) => {
+                    waits.tell(told);
+                    say(told.text);
+                },
+                alert: (reason, waitedMs) => alertFollowWait(runtime, { kit, config, say }, { session, what, reason, waitedMs }),
+                stop: watching.stop,
+            }));
+            if (followed === undefined) {
+                return await stopped();
+            }
+            if (followed.kind === 'refused') {
+                return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'refused', reason: `${what} follows ${follows.join(', ')}: ${followed.reason}` });
+            }
+            if (followed.kind === 'withdrawn') {
+                return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'withdrawn', reason: `withdrawn while it waited on the tasks it follows (teamrig withdraw): ${what} did not run` });
+            }
+        }
         const take = () => unlessStopped(watching.stop, lock.acquire(session, 
         // The purpose is what withdraw's list and other steps' wait lines show, so it names the step's real weight (#1511).
         `${small ? 'small' : 'heavy'}: ${what}`, delivery.queue.waitMinutes * MINUTE_MS, delivery.wait.pollSeconds * 1_000, (holder, ahead, arrivedAfter) => {
@@ -604,14 +658,7 @@ export async function queue(args, runtime) {
         if (start.kind === 'missed') {
             const { taking } = start;
             if (taking === undefined) {
-                const ended = endedText(watching);
-                const handed = handsOver(watching, prePush !== undefined) ? await handOver(runtime, { kit, config, say, args, ended }, { session, what, words, arrivedAt }) : undefined;
-                if (handed?.kind === 'handed') {
-                    return EXIT.ok;
-                }
-                const notHanded = handed === undefined ? '' : `; its detached run did not start: ${handed.why}`;
-                await recordRefusal(runtime, places.ledger, waits, { ...owner, what, outcome: 'stopped', reason: `its launching shell ended (${ended}) while it waited${notHanded}` });
-                return stoppedWhileWaiting(runtime, say, watching);
+                return await stopped();
             }
             if (taking.kind === 'busy') {
                 return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'timedOut', reason: busyText(taking.holder, zone) });

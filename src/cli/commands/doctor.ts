@@ -28,7 +28,9 @@ import { readLeadStart } from '../lead-start.ts';
 import { pageCheckOf, type PageCheck } from '../login-page.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { readTeamRules } from '../team-rules.ts';
-import { loadTree } from '../tree.ts';
+import { loadTree, type KitTree } from '../tree.ts';
+import { TreeTasks } from '../tree-tasks.ts';
+import { sharedTaskIds, type SharedTaskId } from '../../register/shared-ids.ts';
 import { inboxDepsOf } from '../inbox-deps.ts';
 import { autoModeInstallFindings } from '../automode-install-check.ts';
 
@@ -58,6 +60,12 @@ async function configuredProjects(probe: PathProbe, config: KitConfig, ids: read
     }),
   ];
   return Promise.all(named.map(async (entry) => ({ ...entry, kind: await probe.kind(entry.path) })));
+}
+
+/** The task ids two registers of the team's tree hold; none when it hangs in no tree, or its parents go round a loop. */
+async function treeSharedIds(runtime: CliRuntime, kitTree: KitTree, team: string): Promise<SharedTaskId[]> {
+  const registers = (await new TreeTasks(runtime, kitTree).registersFor(team)) ?? [];
+  return sharedTaskIds(registers.map((register) => ({ team: register.team, ids: register.snapshot.state.tasks.keys() })));
 }
 
 /** The handover each of `ids` has written and its size in bytes; a session with none is left out. */
@@ -204,7 +212,7 @@ export async function doctor(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
     teamRules: (await readTeamRules(runtime, kit, kitTree)).map((rules) => ({ path: rules.path, chars: rules.text.trim().length })),
     leadStart: await readLeadStart(runtime, kit, kitTree, config, renameLog.renames),
     ...(await readContextInput(runtime, project, paths.skills, config.contextFiles)),
-    tree: { problems: tree.problemsOf(paths.team), clashes: tree.nameClashesOf(paths.team) },
+    tree: { problems: tree.problemsOf(paths.team), clashes: tree.nameClashesOf(paths.team), sharedIds: await treeSharedIds(runtime, kitTree, paths.team) },
     env: runtime.env,
     routingOverrides: modelsIfKnown(runtime)?.routingOverrides ?? [],
     settingsEnv: await readSettingsEnv(runtime.files, sessionSettingsOf(runtime, project)),

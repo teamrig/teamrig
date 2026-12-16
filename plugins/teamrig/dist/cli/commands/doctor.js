@@ -26,6 +26,8 @@ import { pageCheckOf } from "../login-page.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { readTeamRules } from "../team-rules.js";
 import { loadTree } from "../tree.js";
+import { TreeTasks } from "../tree-tasks.js";
+import { sharedTaskIds } from "../../register/shared-ids.js";
 import { inboxDepsOf } from "../inbox-deps.js";
 import { autoModeInstallFindings } from "../automode-install-check.js";
 /**
@@ -53,6 +55,11 @@ async function configuredProjects(probe, config, ids) {
         }),
     ];
     return Promise.all(named.map(async (entry) => ({ ...entry, kind: await probe.kind(entry.path) })));
+}
+/** The task ids two registers of the team's tree hold; none when it hangs in no tree, or its parents go round a loop. */
+async function treeSharedIds(runtime, kitTree, team) {
+    const registers = (await new TreeTasks(runtime, kitTree).registersFor(team)) ?? [];
+    return sharedTaskIds(registers.map((register) => ({ team: register.team, ids: register.snapshot.state.tasks.keys() })));
 }
 /** The handover each of `ids` has written and its size in bytes; a session with none is left out. */
 async function handoverSizes(store, ids) {
@@ -186,7 +193,7 @@ export async function doctor(args, runtime) {
         teamRules: (await readTeamRules(runtime, kit, kitTree)).map((rules) => ({ path: rules.path, chars: rules.text.trim().length })),
         leadStart: await readLeadStart(runtime, kit, kitTree, config, renameLog.renames),
         ...(await readContextInput(runtime, project, paths.skills, config.contextFiles)),
-        tree: { problems: tree.problemsOf(paths.team), clashes: tree.nameClashesOf(paths.team) },
+        tree: { problems: tree.problemsOf(paths.team), clashes: tree.nameClashesOf(paths.team), sharedIds: await treeSharedIds(runtime, kitTree, paths.team) },
         env: runtime.env,
         routingOverrides: modelsIfKnown(runtime)?.routingOverrides ?? [],
         settingsEnv: await readSettingsEnv(runtime.files, sessionSettingsOf(runtime, project)),

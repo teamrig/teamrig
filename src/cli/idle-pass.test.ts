@@ -23,6 +23,7 @@ const DAY_START = { kind: 'day-start', at: Date.parse('2030-01-08T06:00:00.000Z'
 const P0 = testTask({ id: 'T12', owner: 'bravo', priority: 0 });
 const NEEDED = { kind: 'needed', waiting: [{ task: P0, needs: [testTask({ id: 'T7' })], asks: [{ kind: 'approval', who: 'alpha' }] }] } as const;
 const ASKED = { kind: 'asked', asks: [{ from: 'lead', text: 'look now', at: 1000 }], at: 1000 } as const;
+const EXEMPTED = { kind: 'exempted', tasks: [testTask({ id: 'T9', priority: 2, exempt: 'import' })] } as const;
 
 function wish(id: string, reopening: ReopenWish['reopening'], top: Task | undefined): ReopenWish {
   return { kind: 'wish', id, reopening, top, project: APP };
@@ -41,6 +42,12 @@ describe('byReopenOrder', () => {
     const handedP0 = wish('bravo', HANDED, testTask({ id: 'T5', priority: 0 }));
     assert.deepEqual([asked, handedP0].sort(byReopenOrder).map((step) => step.id), ['bravo', 'lead']);
   });
+
+  it('puts a wish for exempted work, whatever its priority, before an urgent line (T7188)', () => {
+    const asked = wish('lead', ASKED, undefined);
+    const exempted = wish('bravo', EXEMPTED, EXEMPTED.tasks[0]);
+    assert.deepEqual([asked, exempted].sort(byReopenOrder).map((step) => step.id), ['bravo', 'lead']);
+  });
 });
 
 describe('passLineOf', () => {
@@ -53,6 +60,7 @@ describe('passLineOf', () => {
       [{ kind: 'reopen', id: 'alpha', reopening: HANDED, project: APP }, 'REOPEN api (session alpha): work handed to it since its close: T5, T7'],
       [{ kind: 'reopen', id: 'bravo', reopening: DAY_START, project: APP }, "REOPEN app-bravo (session bravo): the day's start at 06:00 UTC, with work it can start: T2"],
       [{ kind: 'reopen', id: 'alpha', reopening: NEEDED, project: APP }, 'REOPEN api (session alpha): right-now work of others waiting on it: T12 (p0, owner bravo) waits on your approval, your T7'],
+      [{ kind: 'reopen', id: 'bravo', reopening: EXEMPTED, project: APP }, "REOPEN app-bravo (session bravo): exempted work no hold may keep waiting, such as an outside pull request's: T9"],
       [{ kind: 'later', id: 'bravo', reopening: HANDED, why: 'api reopens first, one a pass' }, 'LATER app-bravo (session bravo): work handed to it since its close: T5, T7; api reopens first, one a pass'],
       [{ kind: 'closed', id: 'bravo' }, 'CLOSED app-bravo (session bravo): nothing it can start'],
       [{ kind: 'away', id: 'bravo' }, 'AWAY app-bravo (session bravo): not running, and teamrig did not close it'],

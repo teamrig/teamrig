@@ -36,6 +36,7 @@ export const TEAM_FILES = {
     daySchedule: team(),
     decisionsAsked: team(),
     ruleVerdicts: team(),
+    taskFilesCache: machine(),
     renames: team(),
     renamesLock: machine(),
     stepBackups: machine(),

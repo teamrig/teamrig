@@ -29,11 +29,10 @@ const NOW = '2030-01-08T10:00:00.000Z';
 const REQUEST: PipelineFreezeRequest = { session: 'po', from: new Date('2030-01-08T12:00:00Z'), to: new Date('2030-01-08T14:00:00Z'), reason: 'PC  down\nfor a disk swap' };
 
 /** A merge-only freeze holding now, one still to come, and one that ended 8 days ago. */
-const KEPT: readonly PipelineFreeze[] = [
-  { id: 'F3', session: 'teamrig', from: '2030-01-08T09:00:00.000Z', to: '2030-01-08T11:00:00.000Z', reason: 'release', kinds: ['merge'], at: '2030-01-08T08:00:00.000Z' },
-  { id: 'F4', session: 'po', from: '2030-01-09T00:00:00.000Z', to: '2030-01-09T02:00:00.000Z', reason: 'backup', at: '2030-01-08T08:30:00.000Z' },
-  { id: 'F7', session: 'po', from: '2029-12-30T00:00:00.000Z', to: '2029-12-31T00:00:00.000Z', reason: 'old', at: '2029-12-29T00:00:00.000Z' },
-];
+const F3: PipelineFreeze = { id: 'F3', session: 'teamrig', from: '2030-01-08T09:00:00.000Z', to: '2030-01-08T11:00:00.000Z', reason: 'release', kinds: ['merge'], at: '2030-01-08T08:00:00.000Z' };
+const F4: PipelineFreeze = { id: 'F4', session: 'po', from: '2030-01-09T00:00:00.000Z', to: '2030-01-09T02:00:00.000Z', reason: 'backup', at: '2030-01-08T08:30:00.000Z' };
+const F7: PipelineFreeze = { id: 'F7', session: 'po', from: '2029-12-30T00:00:00.000Z', to: '2029-12-31T00:00:00.000Z', reason: 'old', at: '2029-12-29T00:00:00.000Z' };
+const KEPT: readonly PipelineFreeze[] = [F3, F4, F7];
 
 interface World {
   readonly files: MemoryFiles;
@@ -84,9 +83,9 @@ describe('holdingFreeze', () => {
 
 describe('freeze texts', () => {
   it('name the end, who set it, why, its id and how it ends early', () => {
-    assert.equal(frozenReason(KEPT[0]!, TimeZone.UTC), 'the pipeline is frozen until 2030-01-08 11:00 UTC by teamrig (release; F3); no new step starts until then. The lead or the delivery owner ends it early with: teamrig pipeline unfreeze F3');
-    assert.equal(pipelineFreezeText(KEPT[0]!, TimeZone.UTC), 'F3 2030-01-08 09:00 UTC → 2030-01-08 11:00 UTC, merge, by teamrig (release)');
-    assert.equal(pipelineFreezeText(KEPT[1]!, TimeZone.UTC), 'F4 2030-01-09 00:00 UTC → 2030-01-09 02:00 UTC, all steps, by po (backup)');
+    assert.equal(frozenReason(F3, TimeZone.UTC), 'the pipeline is frozen until 2030-01-08 11:00 UTC by teamrig (release; F3); no new step starts until then. The lead or the delivery owner ends it early with: teamrig pipeline unfreeze F3');
+    assert.equal(pipelineFreezeText(F3, TimeZone.UTC), 'F3 2030-01-08 09:00 UTC → 2030-01-08 11:00 UTC, merge, by teamrig (release)');
+    assert.equal(pipelineFreezeText(F4, TimeZone.UTC), 'F4 2030-01-09 00:00 UTC → 2030-01-09 02:00 UTC, all steps, by po (backup)');
   });
 });
 
@@ -96,8 +95,8 @@ describe('pipelineFrozenRefusal', () => {
   const path = PLACES.pipelineFreezes;
 
   it('refuses a step any of whose kinds a freeze holds, and passes one no freeze holds or with no file', () => {
-    assert.equal(pipelineFrozenRefusal(text, path, now, ['merge'], TimeZone.UTC), frozenReason(KEPT[0]!, TimeZone.UTC));
-    assert.equal(pipelineFrozenRefusal(text, path, now, ['deploy', 'merge'], TimeZone.UTC), frozenReason(KEPT[0]!, TimeZone.UTC));
+    assert.equal(pipelineFrozenRefusal(text, path, now, ['merge'], TimeZone.UTC), frozenReason(F3, TimeZone.UTC));
+    assert.equal(pipelineFrozenRefusal(text, path, now, ['deploy', 'merge'], TimeZone.UTC), frozenReason(F3, TimeZone.UTC));
     assert.equal(pipelineFrozenRefusal(text, path, now, ['test'], TimeZone.UTC), undefined);
     assert.equal(pipelineFrozenRefusal(undefined, path, now, ['merge'], TimeZone.UTC), undefined);
   });
@@ -176,7 +175,7 @@ describe('addPipelineFreeze', () => {
 describe('endPipelineFreeze', () => {
   it('ends a holding freeze now and keeps its record', async () => {
     const { files, ports } = world({ [PLACES.pipelineFreezes]: JSON.stringify(KEPT) });
-    const ended = { ...KEPT[0]!, to: NOW };
+    const ended = { ...F3, to: NOW };
     assert.deepEqual(await endPipelineFreeze(ports, PLACES, 'teamrig', 'F3'), { kind: 'done', value: ended });
     assert.deepEqual(freezesIn(files), [ended, KEPT[1]]);
   });

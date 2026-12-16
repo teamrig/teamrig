@@ -9,10 +9,14 @@ export function splitAreaGlob(text) {
 }
 export class AreaMap {
     entries;
-    constructor(github) {
-        this.entries = Object.entries(github.areaOwners).flatMap(([label, session]) => (Object.hasOwn(github.areaPaths, label) ? (github.areaPaths[label] ?? []) : []).map((text) => {
+    /** The area map of a team config. */
+    static of(config) {
+        return new AreaMap(config.github);
+    }
+    constructor(source) {
+        this.entries = Object.entries(source.areaOwners).flatMap(([label, session]) => (Object.hasOwn(source.areaPaths, label) ? (source.areaPaths[label] ?? []) : []).map((text) => {
             const { repo, glob } = splitAreaGlob(text);
-            return { session, repo, matches: reviewPathMatcher(glob) };
+            return { label, session, repo, matches: reviewPathMatcher(glob) };
         }));
     }
     /** Whether any area holds any path. */
@@ -21,9 +25,18 @@ export class AreaMap {
     }
     /** The sessions that own `path` of `repo` (`owner/name`, any case), in the order of `github.areaOwners`. */
     ownersOf(repo, path) {
+        return [...new Set(this.holding(repo, path).map((entry) => entry.session))];
+    }
+    /**
+     * The area labels whose paths hold `path` of `repo` (`owner/name`, any case), in the order of the area owners:
+     * two pieces of work touching one area can conflict even when they change different files (T3190).
+     */
+    areasOf(repo, path) {
+        return [...new Set(this.holding(repo, path).map((entry) => entry.label))];
+    }
+    holding(repo, path) {
         const lower = repo.toLowerCase();
-        const owners = this.entries.filter((entry) => (entry.repo === undefined || entry.repo === lower) && entry.matches(path)).map((entry) => entry.session);
-        return [...new Set(owners)];
+        return this.entries.filter((entry) => (entry.repo === undefined || entry.repo === lower) && entry.matches(path));
     }
     /**
      * Every session owning an area of `repo` (`owner/name`, any case), once each, in the order of `github.areaOwners`:

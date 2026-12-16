@@ -47,9 +47,9 @@ const WORLD: FakeGitAnswers = {
     { name: 'empty-commit', tip: 'e1' },
   ],
   worktrees: [
-    { path: MAIN, branch: 'main', locked: undefined },
-    { path: '/repo/checked', branch: 'checked', locked: undefined },
-    { path: '/repo/spike', branch: undefined, locked: undefined },
+    { path: MAIN, branch: 'main', locked: undefined, head: undefined },
+    { path: '/repo/checked', branch: 'checked', locked: undefined, head: undefined },
+    { path: '/repo/spike', branch: undefined, locked: undefined, head: undefined },
   ],
   offBase: OFF_BASE,
   baseLog: BASE_LOG,

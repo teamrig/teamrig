@@ -6,7 +6,7 @@ import { asksDecision, inputTextOf } from "../tabs/status.js";
 import { replyOf } from "../turn-log/reply.js";
 import { startableTasks } from "../wake/day-start.js";
 import { isNews } from "../wake/decide.js";
-import { budgetExemptTasks } from "../register/waited-on.js";
+import { budgetExemptTasks, exemptedWork } from "../register/waited-on.js";
 import { startsNow } from "../wake/start-gate.js";
 /**
  * Whether an idle session closes and a closed one reopens, pure (T1100). One rule serves both: a session closes when
@@ -156,4 +156,18 @@ export function reopenVerdict(input) {
     }
     const startable = startableTasks(tasks, elsewhere, session, now, zone, parking).filter(starts);
     return startable.length === 0 ? { kind: 'stay' } : { kind: 'day-start', at: dayStart, tasks: startable };
+}
+/**
+ * Whether a session that is not running and that teamrig did not close opens now (T7188). Its person may have closed
+ * it, so only the work no hold may keep waiting opens it: exempted work it can start (`exemptedWork`), such as a review
+ * of an outside contributor's pull request, whatever its rest and whether or not it saw the work before. An outside
+ * pull request waited a whole day on a review whose session had no tab, since teamrig reopened only what it closed.
+ */
+export function awayVerdict(input) {
+    const { tasks, elsewhere, session, now, zone, parking } = input;
+    const exempted = exemptedWork(tasks, elsewhere);
+    const context = waitContext(tasks, new Date(now), zone, elsewhere);
+    const budgetExempt = budgetExemptTasks(tasks, elsewhere);
+    const startable = startableTasks(tasks, elsewhere, session, now, zone, parking).filter((task) => exempted.has(task.id) && startsNow(task, tasks, context, input.startGate, budgetExempt));
+    return startable.length === 0 ? { kind: 'stay' } : { kind: 'exempted', tasks: startable };
 }

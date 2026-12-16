@@ -345,9 +345,11 @@ test('reads each job\'s queue, start and completion times', () => {
 
 test('a job listed running after its run completed is read as done: its conclusion, else failed (#1341)', () => {
   const [settled] = settleJobs([job('test', 'success', 'in_progress')], [run('completed')], undefined, 30);
-  assert.equal(evaluate(['test'], [settled!], [])[0]?.state, 'passed', 'a success GitHub already gave passes at once');
+  assert.ok(settled);
+  assert.equal(evaluate(['test'], [settled], [])[0]?.state, 'passed', 'a success GitHub already gave passes at once');
   const [none] = settleJobs([job('test', null, 'in_progress')], [run('completed')], undefined, 30);
-  const [outcome] = evaluate(['test'], [none!], []);
+  assert.ok(none);
+  const [outcome] = evaluate(['test'], [none], []);
   assert.deepEqual([outcome?.state, outcome?.detail], ['failed', 'failure, listed in_progress after its run completed, with no conclusion']);
   const [stamped] = settleJobs([{ ...job('test', null, 'in_progress'), completedAt: at(5) }], [run('in_progress')], undefined, 30);
   assert.equal(stamped?.note, 'listed in_progress after its completion time was set, with no conclusion');
@@ -366,7 +368,8 @@ test('a job queued or running for checkMinutes or more fails, naming its minutes
   const running = { ...job('test', null, 'in_progress'), createdAt: at(0), startedAt: at(10) };
   const [late] = settleJobs([queued], [run('queued')], T0 + 31 * 60_000, 30);
   assert.deepEqual([late?.status, late?.conclusion, late?.note, late?.limited], ['completed', 'failure', 'queued 31 min, past the 30 min limit (checkMinutes)', true]);
-  assert.equal(evaluate(['test'], [late!], [])[0]?.detail, 'failure, queued 31 min, past the 30 min limit (checkMinutes)');
+  assert.ok(late);
+  assert.equal(evaluate(['test'], [late], [])[0]?.detail, 'failure, queued 31 min, past the 30 min limit (checkMinutes)');
   assert.equal(settleJobs([running], [run('in_progress')], T0 + 31 * 60_000, 30)[0]?.status, 'in_progress', 'a running job counts from its start');
   assert.equal(settleJobs([running], [run('in_progress')], T0 + 40 * 60_000, 30)[0]?.note, 'in_progress 30 min, past the 30 min limit (checkMinutes)');
   assert.equal(settleJobs([queued], [run('queued')], T0 + 5 * 60_000, 5)[0]?.limited, true, 'the limit is the repository\'s');
@@ -376,7 +379,8 @@ test('a job queued or running for checkMinutes or more fails, naming its minutes
 
 test('a check failed by the time limit is never re-run as flaky (#1341)', () => {
   const [late] = settleJobs([{ ...job('test', null, 'in_progress'), startedAt: at(0) }], [run('in_progress')], T0 + 30 * 60_000, 30);
-  assert.equal(evaluate(['test'], [late!], [], null, ['test'])[0]?.state, 'failed');
+  assert.ok(late);
+  assert.equal(evaluate(['test'], [late], [], null, ['test'])[0]?.state, 'failed');
 });
 
 test('readChecks settles the jobs it reads at the time given (#1341)', () => {

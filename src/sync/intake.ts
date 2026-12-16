@@ -1,6 +1,7 @@
 import type { AreaMap } from '../config/areas.ts';
 import { MAX_DESCRIPTION } from '../config/defaults.ts';
 import { targetText, type IssueTarget } from '../issues/host.ts';
+import type { Overlap } from '../overlap/overlap.ts';
 
 /**
  * The intake of an outside pull request (`teamrig issue intake`, T3187): which sessions are asked to review it, and
@@ -38,7 +39,12 @@ export interface IntakeInput {
   readonly securityReviewer: string | undefined;
   /** The session that takes the pull request in: it replies to the author. */
   readonly caller: string;
+  /** The team's tasks with open work sharing a file or an area with the pull request (T3190, overlap.ts sharingWork). */
+  readonly sharing: readonly Overlap[];
 }
+
+/** How many tasks of open work the reply names before it counts the rest. */
+const SHOWN_SHARING = 5;
 
 /** One review asked of a session: an area owner's best-fix and overlap review, or the security pass. */
 export interface IntakeAsk {
@@ -103,7 +109,7 @@ function listedPlan(input: IntakeInput, files: IntakeFiles): IntakePlan {
       description: guarded.length === 0 ? head : described(`${head} The guarded paths, as the PR names them:`, guarded),
     });
   }
-  return { asks, reply: { title: intakeReplyTitle(target), description: replyDescription(files, shown, [...own, ...split.unowned], guarded.length > 0 && reviewer === undefined) } };
+  return { asks, reply: { title: intakeReplyTitle(target), description: replyDescription(files, input.sharing, shown, [...own, ...split.unowned], guarded.length > 0 && reviewer === undefined) } };
 }
 
 /**
@@ -143,10 +149,11 @@ function unlistedPlan(input: IntakeInput): IntakePlan {
 }
 
 /** The reply task's text: what to review itself, what the read could not see, and when to answer. */
-function replyDescription(files: IntakeFiles, shown: string, yours: readonly string[], guardedUnasked: boolean): string {
+function replyDescription(files: IntakeFiles, sharing: readonly Overlap[], shown: string, yours: readonly string[], guardedUnasked: boolean): string {
   const notes = [
     ...unseenNotes(files),
     ...(guardedUnasked ? ['It changes guarded paths and no one but you reviews them: set roles.securityReviewer.'] : []),
+    ...(sharing.length === 0 ? [] : [sharingNote(sharing)]),
   ];
   const head = `Answer the author of outside PR ${shown} once every review task this depends on is done: the best fix, or the change asked. ${notes.join(' ')}`.trimEnd();
   return yours.length === 0 ? head : described(`${head} Yours to review, owned by no other area:`, yours);
@@ -158,6 +165,20 @@ function unseenNotes(files: IntakeFiles): string[] {
     ...(files.listed >= files.perRead ? [`The read gave its first ${files.perRead} files only: review the rest on GitHub.`] : []),
     ...(files.leftOut > 0 ? [`${files.leftOut} file name(s) were no plain path and were left out: read them on GitHub.`] : []),
   ];
+}
+
+/**
+ * The team's open work in the pull request's files or areas, so the reply can tell the author it overlaps work under
+ * way and the owners can agree an order. It names each task by id, owner, a count of shared files and the area labels,
+ * never the paths: those are the outsider's input, which only the quoted path lists carry.
+ */
+function sharingNote(sharing: readonly Overlap[]): string {
+  const named = sharing.slice(0, SHOWN_SHARING).map(({ task, files, areas }) => {
+    const parts = [`owner ${task.owner}`, ...(files.length === 0 ? [] : [`${files.length} shared file(s)`]), ...(areas.length === 0 ? [] : [`areas ${areas.join(', ')}`])];
+    return `${task.id} (${parts.join('; ')})`;
+  });
+  const more = sharing.length - SHOWN_SHARING;
+  return `Open work in its files or areas, to weigh in the reply and order with its owners: ${named.join(', ')}${more > 0 ? ` and ${more} more` : ''}.`;
 }
 
 /** `head`, then the paths quoted as JSON, as many as fit a task's description, the rest counted. */

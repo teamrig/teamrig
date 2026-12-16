@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { HostSource } from '../composition/host-ports.ts';
-import type { JsonRecord } from '../core/guards.ts';
+import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { RefreshStore } from '../refresh/store.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
 import { APP, CLAUDE_SESSION, CliHarness, TEAM, TEAM_HOME, USER_HOME, type CliResult } from '../testing/cli-harness.ts';
@@ -102,6 +102,11 @@ function answerOf(result: CliResult): unknown {
   return JSON.parse(result.stdout[0] ?? '');
 }
 
+/** The kind an answer names, or undefined for one that names none. */
+function kindOf(answer: unknown): unknown {
+  return isRecord(answer) ? answer['kind'] : undefined;
+}
+
 describe('runCli: hook refresh-mid', () => {
   it("records a fresh start's first size as its baseline and asks only past real growth", async () => {
     const tab = new Tab({ ...TEAM, refresh: { tabTitle: false } });
@@ -111,7 +116,7 @@ describe('runCli: hook refresh-mid', () => {
     assert.deepEqual(await tab.mid(130_000), { kind: 'wait', nextAt: 154_000 }, 'a fresh start over the threshold is not asked');
     assert.match((await tab.state()) ?? '', /"baseline":130000/);
     assert.deepEqual(await tab.mid(153_000), { kind: 'wait', nextAt: 154_000 });
-    assert.equal(((await tab.mid(154_000)) as { kind: string }).kind, 'ask');
+    assert.equal(kindOf(await tab.mid(154_000)), 'ask');
   });
 
   it('asks a session on a 1M window at 120k, as a plain one: one threshold for every window', async () => {
@@ -119,7 +124,7 @@ describe('runCli: hook refresh-mid', () => {
       const tab = new Tab({ ...TEAM, refresh: { tabTitle: false }, launch: { alpha: { model } } });
       await tab.transcript('{}\n');
       assert.deepEqual(await tab.mid(119_000), { kind: 'wait', nextAt: 120_000 }, model);
-      assert.equal(((await tab.mid(120_000)) as { kind: string }).kind, 'ask', model);
+      assert.equal(kindOf(await tab.mid(120_000)), 'ask', model);
     }
   });
 
@@ -130,14 +135,14 @@ describe('runCli: hook refresh-mid', () => {
     await store.setState('alpha', { phase: 'refreshed', task: 'T1', at: '2030-01-08T09:59:00.000Z', baseline: null });
     assert.deepEqual(await tab.mid(122_000), { kind: 'wait', nextAt: 146_000 }, 'its first measure is its baseline, no ask');
     assert.doesNotMatch((await tab.state()) ?? '', /largeWindow/);
-    assert.equal(((await tab.mid(146_000)) as { kind: string }).kind, 'ask');
+    assert.equal(kindOf(await tab.mid(146_000)), 'ask');
   });
 
   it('asks at the team threshold whatever window the mod reports: a 1M one asks at 120k as a 200k one does', async () => {
     for (const window of [1_000_000, 200_000]) {
       const tab = new Tab();
       await tab.transcript('{}\n');
-      assert.equal((answerOf(await tab.run('refresh-mid', { tokens: 130_000, window })) as { kind: string }).kind, 'ask', String(window));
+      assert.equal(kindOf(answerOf(await tab.run('refresh-mid', { tokens: 130_000, window }))), 'ask', String(window));
       assert.doesNotMatch((await tab.state()) ?? '', /largeWindow/);
     }
   });

@@ -32,6 +32,15 @@ export function takesShipSlot(kind: StepKind | undefined): boolean {
 }
 
 /**
+ * Whether a queued step of `kind` takes the whole host by default (the lock file, as `--exclusive` does): one that
+ * moves a main branch (`takesShipSlot`, T7013), and a push, as a queued push runs its repository's pre-push gate,
+ * which beside another heavy step timed out and was killed at its limit (T7115).
+ */
+export function takesWholeHost(kind: StepKind): boolean {
+  return kind === 'push' || takesShipSlot(kind);
+}
+
+/**
  * Whether two ships, by the repositories they move (`LineRequest.repo`), hold the same slot (#1711): the race to main
  * is per repository, so ships of two repositories run beside each other. One that names no repository (its folder is
  * none, or an older kit queued it) shares the slot of every one, as the host's one slot did.

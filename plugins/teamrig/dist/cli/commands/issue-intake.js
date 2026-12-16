@@ -12,6 +12,7 @@ import { sessionIdOf } from "../kit.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { hostsFor, targetOf } from "./issue.js";
 import { report } from "./register.js";
+import { openWorkSharing } from "./start-overlap.js";
 import { openTeam, tellAssigned } from "./register-team.js";
 import { askTeam, treeCallerOf } from "./team-ask.js";
 /**
@@ -20,9 +21,10 @@ import { askTeam, treeCallerOf } from "./team-ask.js";
  * security reviewer one too when it changes a guarded path (a review gate entry of class security), all in parallel; then
  * adds the caller's own task to answer the author, which runs after every review task (its plan dependency), so the
  * reply waits for each verdict. It reads the pull request's changed paths once (one page of at most 100) and writes
- * nothing to GitHub. A pull request taken in already (a reply task not dropped) is refused. A refusal of the caller's own
- * register stops it, as it would refuse every task, the area asks coming first; an ask another team's register refuses
- * is named on stderr and the rest still go, exit 1.
+ * nothing to GitHub. The reply names the team's open work in the same files or areas (T3190), read from its branches.
+ * A pull request taken in already (a reply task not dropped) is refused. A refusal of the caller's own register stops
+ * it, as it would refuse every task, the area asks coming first; an ask another team's register refuses is named on
+ * stderr and the rest still go, exit 1.
  */
 export async function issueIntake(args, runtime) {
     const target = targetOf(args);
@@ -54,6 +56,8 @@ export async function issueIntake(args, runtime) {
         isSecurityPath: (path) => guarded.some((matches) => matches(path)),
         securityReviewer: route.kind === 'route' ? route.who : undefined,
         caller,
+        // With no paths listed nothing can be matched to open work, so the unlisted plan names none.
+        sharing: files === undefined ? [] : await openWorkSharing(runtime, team, [{ repo: target.repo, paths: files.paths }]),
     });
     const asked = [];
     let failed = false;

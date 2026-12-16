@@ -20,6 +20,7 @@ export class StaleGuardTracker {
     threadReads;
     reopen;
     renames;
+    commentEdits;
     inner;
     seen;
     now;
@@ -50,6 +51,15 @@ export class StaleGuardTracker {
         if (reopen !== undefined) {
             this.reopen = {
                 reopenIssue: (target) => this.guarded(target, () => reopen.reopenIssue(target), (mark) => ({ ...mark, state: 'open' })),
+            };
+        }
+        const edits = inner.commentEdits;
+        if (edits !== undefined) {
+            // A mark counts comments and keeps no comment's text, so an edit moves nothing; it still needs the thread fresh.
+            this.commentEdits = {
+                commentId: (text) => edits.commentId(text),
+                commentOf: (target, id) => edits.commentOf(target, id),
+                editComment: (target, id, body) => this.guarded(target, () => edits.editComment(target, id, body), (mark) => mark),
             };
         }
     }

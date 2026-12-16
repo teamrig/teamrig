@@ -8,7 +8,8 @@
  * steps sharing the host at their cap (`heavyCap`, T2210), the host's CPU too busy for one more heavy step (`cpu`,
  * T2700), or, for a step that moves a main branch, another such step holding the host's one ship slot (`shipSlot`,
  * T2727), the small steps sharing the host at their cap (`smallCap`, T3286), the queue cutoff holding the line
- * (`cutoff`, T2896), or, for a step whose runner uses every core, another such step sharing the host (`allCore`,
- * T6513). A new cause goes at the end: a reader of the ledger skips a cause it does not know.
+ * (`cutoff`, T2896), for a step whose runner uses every core, another such step sharing the host (`allCore`, T6513),
+ * or, before it joined the line, the tasks it must follow not yet landed (`after`, T3461). A new cause goes at the
+ * end: a reader of the ledger skips a cause it does not know.
  */
-export const WAIT_CAUSES = ['lock', 'line', 'draining', 'memory', 'commit', 'freeze', 'check', 'session', 'heavyCap', 'cpu', 'shipSlot', 'smallCap', 'cutoff', 'allCore'];
+export const WAIT_CAUSES = ['lock', 'line', 'draining', 'memory', 'commit', 'freeze', 'check', 'session', 'heavyCap', 'cpu', 'shipSlot', 'smallCap', 'cutoff', 'allCore', 'after'];

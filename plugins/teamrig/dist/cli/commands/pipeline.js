@@ -6,7 +6,7 @@ import { deliveryPlaces } from "../../delivery/places.js";
 import { liveFreezes, parsePipelineFreezes, pipelineFreezeText } from "../../delivery/pipeline-freezes.js";
 import { minutesText } from "../../delivery/schedule.js";
 import { TabHolds, tabHoldsDir } from "../../sessions/tab-holds.js";
-import { hostLockOf } from "../delivery-ports.js";
+import { followWaitsOf, hostLockOf } from "../delivery-ports.js";
 import { lineAdmissionOf } from "../line-admission.js";
 import { openTeamKit, requireConfig, teamZone } from "../kit.js";
 import { EXIT } from "../runtime.js";
@@ -80,6 +80,16 @@ function waiterLine(waiter, place, nowMs, zone) {
     }
     return `${head}, on ${on.reason} since ${zone.minute(new Date(on.since))}: ${on.text}`;
 }
+/** One step still waiting on the tasks it follows (T3461): how long since it was queued, and what it waited on at its last look. */
+function followLine(waiter, nowMs, zone) {
+    const head = `  ${waiter.session} (${waiter.purpose}) after ${waiter.follows.join(', ')}, for ${spanText(waiter.arrivedAt, nowMs)}`;
+    const on = waiter.waitingOn;
+    return on === undefined ? `${head}: before its first look` : `${head}, since ${zone.minute(new Date(on.since))}: ${on.text}`;
+}
+/** WAITING ON TASKS, only while a step waits on the tasks it follows: such a step holds no place in the line yet. */
+function followLines(waiters, nowMs, zone) {
+    return waiters.length === 0 ? [] : [`WAITING ON TASKS ${waiters.length}`, ...waiters.map((waiter) => followLine(waiter, nowMs, zone))];
+}
 function isRecentRefusal(record, fromMs) {
     return record.type === 'refusal' && Date.parse(record.endedAt) >= fromMs;
 }
@@ -107,7 +117,8 @@ function refusalLine(record, zone) {
  * now. RUNNING: the lock's holder and each step sharing the
  * host (a heavy one named so), with its run time, the MB held for it and what its tree uses. WAITING: the line in the
  * order steps are let in (`HostLock.line`), each with how long it has waited and what its ticket says it waits on, with
- * that wait's numbers. REFUSED: the queued steps of the last day that waited and
+ * that wait's numbers. WAITING ON TASKS, only while one does: the steps waiting on the tasks they follow (`--after`,
+ * T3461) before they join the line, each with what it waited on at its last look. REFUSED: the queued steps of the last day that waited and
  * did not run, from the ledger. Exit 0.
  */
 export async function pipeline(_args, runtime) {
@@ -131,6 +142,7 @@ export async function pipeline(_args, runtime) {
         ...runningLines(state, shares, rows, nowMs, zone),
         `WAITING ${line.length === 0 ? 'none' : line.length}`,
         ...line.map((waiter, index) => waiterLine(waiter, index + 1, nowMs, zone)),
+        ...followLines(await followWaitsOf(runtime, places.hostLock).list(), nowMs, zone),
         `REFUSED in the last 24h: ${refused.length === 0 ? 'none' : refused.length}`,
         ...refused.map((record) => refusalLine(record, zone)),
     ];

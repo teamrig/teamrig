@@ -197,6 +197,18 @@ describe('accountTeamsOf', () => {
     );
   });
 
+  it('leaves out a team on the account that moved to another machine, and reads none of its files (T6528)', async () => {
+    const files = new MemoryFiles();
+    const web = sourceOf('web', { team: { id: 'web', moved: { to: 'office-pc', at: '2030-01-06T10:00:00.000Z' } } });
+    await addTask(files, web.kit.paths.events, 'front', 1);
+    const before = new Set(files.paths());
+
+    const others = await accountTeamsOf(files, new Map([['ui', sourceOf('ui')], ['web', web]]), SCOPE);
+
+    assert.deepEqual(others.map((split) => split.team), ['ui']);
+    assert.equal(files.paths().some((path) => !before.has(path) && path.includes(workCacheFileOf('web'))), false);
+  });
+
   it("keeps the other teams' work caches in its own usage folder and writes nothing in theirs", async () => {
     const files = new MemoryFiles();
     const web = sourceOf('web');

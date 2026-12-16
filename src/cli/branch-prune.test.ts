@@ -16,7 +16,7 @@ const BUNDLE = join(ARCHIVE, bundleName('t2-landed', 'x1'));
 function repository(answers: FakeGitAnswers = {}): { git: FakeWorktreeGit; ports: WorktreePorts } {
   const git = new FakeWorktreeGit({
     defaultBase: 'origin/main',
-    worktrees: [{ path: '/w/main', branch: 'main', locked: undefined }],
+    worktrees: [{ path: '/w/main', branch: 'main', locked: undefined, head: undefined }],
     localBranches: [
       { name: 'main', tip: 'm3' },
       { name: 't1-merged', tip: 'm2' },
@@ -116,8 +116,8 @@ function hosted(answers: FakeGitAnswers = {}): { git: FakeWorktreeGit; ports: Wo
   const { git, ports } = repository({
     origin: ORIGIN,
     worktrees: [
-      { path: '/w/main', branch: 'main', locked: undefined },
-      { path: '/w/t7', branch: 't7-worktree', locked: undefined },
+      { path: '/w/main', branch: 'main', locked: undefined, head: undefined },
+      { path: '/w/t7', branch: 't7-worktree', locked: undefined, head: undefined },
     ],
     remoteBranches: [
       { name: 'main', tip: 'm3' },

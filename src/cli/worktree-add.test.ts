@@ -25,8 +25,8 @@ const NO_ORIGIN = `NOTE git's credential helper left as it was: ${MAIN} has no o
 function world(answers: FakeGitAnswers = {}): { git: FakeWorktreeGit; ports: WorktreePorts } {
   const git = new FakeWorktreeGit({
     worktrees: [
-      { path: '/w/main', branch: 'main', locked: undefined },
-      { path: '/w/t4', branch: 't4', locked: undefined },
+      { path: '/w/main', branch: 'main', locked: undefined, head: undefined },
+      { path: '/w/t4', branch: 't4', locked: undefined, head: undefined },
     ],
     defaultBase: 'origin/main',
     branches: ['main', 't4'],

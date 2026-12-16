@@ -1,4 +1,4 @@
-import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type LabelNaming, type ThreadReads, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
+import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type CommentEdits, type HostPostedComment, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type LabelNaming, type ThreadReads, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
 import type { FieldValue, HostField, HostFieldRead, IssueFields } from '../issues/fields.ts';
 import type { HostIssue, IssueComment, IssueThread, LinkedIssue } from '../issues/issue.ts';
 import { isInsideAuthor, isOurAuthor } from '../sync/trust.ts';
@@ -37,7 +37,18 @@ export type HostCall =
   | { readonly kind: 'type'; readonly target: IssueTarget; readonly type: string }
   | { readonly kind: 'approve'; readonly target: IssueTarget; readonly head: string }
   | { readonly kind: 'land'; readonly target: IssueTarget; readonly pull: PullStand }
-  | { readonly kind: 'rerun'; readonly repo: string; readonly runId: number };
+  | { readonly kind: 'rerun'; readonly repo: string; readonly runId: number }
+  | { readonly kind: 'comment-edit'; readonly target: IssueTarget; readonly id: string; readonly body: string };
+
+/** A posted comment's key in the fake: its thread and id. */
+function postedKey(target: IssueTarget, id: string): string {
+  return `${targetText(target)} ${id}`;
+}
+
+/** A comment's id as the fake reads one: its digits, or a link ending `#issuecomment-<digits>`. */
+function fakeCommentId(text: string): string | undefined {
+  return /^(?:\d+|\S*#issuecomment-\d+)$/u.test(text.trim()) ? /(\d+)$/u.exec(text.trim())?.[1] : undefined;
+}
 
 /**
  * An issue host that reaches nothing: a list gives the issues a test gave it, none until then, a pull request read gives what a test set,
@@ -119,6 +130,62 @@ export class FakeIssueHost implements IssueHost {
   /** From now on, it marks no post, as a tracker that cannot tell the team's posts from others' (or one built before plugin API 0.10.0). */
   withoutClocks(): this {
     delete this.clocks;
+    return this;
+  }
+
+  private readonly postedComments = new Map<string, { readonly author: string; readonly body: string }>();
+  private commentReadFailure: string | undefined;
+  private commentEditEnd: HostEnd = { kind: 'done' };
+  /**
+   * A comment edit (T5081): a read gives the comment a test posted on that thread (holdsComment), missing otherwise;
+   * an edit is recorded, ends done unless a test made it fail, and a done one changes the held text; until a test
+   * takes it away (withoutCommentEdits).
+   */
+  commentEdits?: CommentEdits = {
+    commentId: fakeCommentId,
+    commentOf: (target: IssueTarget, id: string): Promise<HostPostedComment> => {
+      if (this.commentReadFailure !== undefined) {
+        return Promise.resolve({ kind: 'failed', reason: this.commentReadFailure });
+      }
+      const held = this.postedComments.get(postedKey(target, id));
+      return Promise.resolve(held === undefined ? { kind: 'missing' } : { kind: 'read', ...held });
+    },
+    editComment: (target: IssueTarget, id: string, body: string) => {
+      this.calls.push({ kind: 'comment-edit', target, id, body });
+      const held = this.postedComments.get(postedKey(target, id));
+      if (this.commentEditEnd.kind === 'done' && held !== undefined) {
+        this.postedComments.set(postedKey(target, id), { ...held, body });
+      }
+      return Promise.resolve(this.commentEditEnd);
+    },
+  };
+
+  /** From now on, the thread `target` holds the comment `id`, written by `author` and saying `body`. */
+  holdsComment(target: IssueTarget, id: string, author: string, body: string): this {
+    this.postedComments.set(postedKey(target, id), { author, body });
+    return this;
+  }
+
+  /** The text the comment `id` of `target` holds now, after any edit the fake took. */
+  commentText(target: IssueTarget, id: string): string | undefined {
+    return this.postedComments.get(postedKey(target, id))?.body;
+  }
+
+  /** From now on, reading a posted comment fails for `reason`. */
+  failsCommentRead(reason: string): this {
+    this.commentReadFailure = reason;
+    return this;
+  }
+
+  /** From now on, a comment edit fails for `reason`. */
+  failsCommentEdit(reason: string): this {
+    this.commentEditEnd = { kind: 'failed', reason };
+    return this;
+  }
+
+  /** From now on, it cannot edit a posted comment, as a tracker without tracker.commentEdits. */
+  withoutCommentEdits(): this {
+    delete this.commentEdits;
     return this;
   }
 

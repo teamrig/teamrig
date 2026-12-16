@@ -2,6 +2,7 @@ import { resolveReset } from "../budget/pace.js";
 import { weekUseAt } from "../budget/snapshot.js";
 import { readFolderWeek } from "../budget/week-summary.js";
 import { CpuGate } from "../delivery/cpu.js";
+import { FollowWaits } from "../delivery/follow-waits.js";
 import { FREEZES_LOCK_TTL_MS } from "../delivery/freeze-store.js";
 import { HostLock } from "../delivery/host-lock.js";
 import { MemoryGate } from "../delivery/memory-gate.js";
@@ -73,6 +74,16 @@ export function freezesLockOf(runtime, path, zone) {
 /** The lock on the pipeline freezes at `path`, held for one read and write: like the deploy freezes' lock, no memory gate. */
 export function pipelineFreezesLockOf(runtime, path, zone) {
     return lockAt(runtime, path, PIPELINE_FREEZES_LOCK_TTL_MS, zone, {});
+}
+/** The steps waiting on the tasks they follow (T3461), beside the host lock at `lockPath`. */
+export function followWaitsOf(runtime, lockPath) {
+    return new FollowWaits(lockPath, {
+        files: runtime.files,
+        clock: runtime.clock,
+        pid: runtime.pid,
+        alive: (pid) => runtime.sessionProcesses.alive(pid),
+        newId: () => runtime.newId(),
+    });
 }
 function lockAt(runtime, path, ttlMs, zone, gates) {
     return new HostLock(path, ttlMs, {

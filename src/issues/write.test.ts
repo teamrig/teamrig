@@ -1,10 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { SecretScanner } from '../core/secrets.ts';
-import { FakeIssueHost } from '../testing/fake-issue-host.ts';
+import { FAKE_VIEWER, FakeIssueHost } from '../testing/fake-issue-host.ts';
 import { codeHostOnly, trackerOnly } from '../testing/split-hosts.ts';
 import { areaLabelSpec } from './managed-labels.ts';
-import { editIssueBody, labelIssue, labelRefusal, MAX_COMMENT, MAX_LABEL, postRefusal, reopenIssue, writeIssue, type IssueWrite, type LabelWrite } from './write.ts';
+import { editIssueBody, editPostedComment, labelIssue, type CommentEditEnd, labelRefusal, MAX_COMMENT, MAX_LABEL, postRefusal, reopenIssue, writeIssue, type IssueWrite, type LabelWrite } from './write.ts';
 
 const TARGET = { repo: 'acme/web', number: 7 };
 
@@ -200,6 +200,62 @@ describe('editIssueBody', () => {
     assert.deepEqual(unreachable.calls, []);
     const refused = new FakeIssueHost().failsBody('HTTP 403');
     assert.deepEqual(await edit(refused, 'b'), { done: false, lines: ['ACCESS acme: writes as the test', 'FAILED acme/web#7: HTTP 403; the body is as it was'] });
+  });
+});
+
+describe('editPostedComment', () => {
+  const ACCESS = 'ACCESS acme: writes as the test';
+
+  /** Runs an edit of comment `comment` of TARGET on `host`, giving how it ended and the lines it said. */
+  async function edit(host: FakeIssueHost, comment: string, body: string, confirmed: boolean): Promise<{ end: CommentEditEnd; lines: string[] }> {
+    const lines: string[] = [];
+    const end = await editPostedComment(host, { target: TARGET, comment, body, confirmed }, (line) => lines.push(line));
+    return { end, lines };
+  }
+
+  it('shows a dry run without --yes, writing nothing, and edits with it, by the id or the link', async () => {
+    const host = new FakeIssueHost().holdsComment(TARGET, '42', FAKE_VIEWER, 'old');
+    assert.deepEqual(await edit(host, '42', 'newer', false), { end: { kind: 'shown' }, lines: [ACCESS, 'DRY RUN acme/web#7: comment 42, now 3 characters, would become 5; rerun with --yes to edit it'] });
+    assert.deepEqual(host.calls, []);
+    const link = 'https://example.test/acme/web/issues/7#issuecomment-42';
+    assert.deepEqual(await edit(host, link, 'newer', true), { end: { kind: 'edited' }, lines: [ACCESS, 'EDITED acme/web#7: comment 42 is now 5 characters'] });
+    assert.equal(host.commentText(TARGET, '42'), 'newer');
+  });
+
+  it('takes the author by its login in any case, and writes nothing when the text is already the new one', async () => {
+    const host = new FakeIssueHost().holdsComment(TARGET, '42', FAKE_VIEWER.toUpperCase(), 'same');
+    assert.deepEqual(await edit(host, '42', 'same', true), { end: { kind: 'shown' }, lines: [ACCESS, 'SAME acme/web#7: comment 42 already says that'] });
+    assert.deepEqual(host.calls, []);
+  });
+
+  it("refuses another login's comment and a --comment naming none, changing nothing", async () => {
+    const host = new FakeIssueHost().holdsComment(TARGET, '42', 'someone', 'theirs');
+    const theirs = await edit(host, '42', 'ours', true);
+    assert.deepEqual(theirs.end, { kind: 'refused', reason: `comment 42 of acme/web#7 was written by someone, not ${FAKE_VIEWER} whose access writes: only a comment that access posted is edited` });
+    const named = await edit(host, 'the last one', 'ours', true);
+    assert.equal(named.end.kind, 'refused');
+    assert.deepEqual(named.lines, []);
+    assert.equal(host.commentText(TARGET, '42'), 'theirs');
+    assert.deepEqual(host.calls, []);
+  });
+
+  it('fails a tracker without the capability before reaching it, and an unreachable host, a failed viewer or comment read and a missing comment', async () => {
+    const without = new FakeIssueHost().withoutCommentEdits();
+    assert.deepEqual(await edit(without, '42', 'b', true), { end: { kind: 'failed' }, lines: ['FAILED acme/web#7: its tracker cannot edit a posted comment; nothing was changed'] });
+    const unreachable = new FakeIssueHost().unreachable('the keyring is locked');
+    assert.deepEqual((await edit(unreachable, '42', 'b', true)).lines, ['FAILED acme/web#7: the keyring is locked; nothing was changed']);
+    const noViewer = new FakeIssueHost().holdsComment(TARGET, '42', FAKE_VIEWER, 'a').runsAs({ kind: 'failed', reason: 'HTTP 401' });
+    assert.deepEqual((await edit(noViewer, '42', 'b', true)).lines, [ACCESS, 'FAILED acme/web#7: HTTP 401; nothing was changed']);
+    const noRead = new FakeIssueHost().failsCommentRead('HTTP 502');
+    assert.deepEqual((await edit(noRead, '42', 'b', true)).lines, [ACCESS, 'FAILED acme/web#7: HTTP 502; nothing was changed']);
+    const missing = new FakeIssueHost();
+    assert.deepEqual((await edit(missing, '42', 'b', true)).lines, [ACCESS, 'FAILED acme/web#7: it holds no comment 42 the access can see; nothing was changed']);
+  });
+
+  it('says the comment is as it was when the edit fails', async () => {
+    const host = new FakeIssueHost().holdsComment(TARGET, '42', FAKE_VIEWER, 'old').failsCommentEdit('HTTP 403');
+    assert.deepEqual(await edit(host, '42', 'new', true), { end: { kind: 'failed' }, lines: [ACCESS, 'FAILED acme/web#7: HTTP 403; comment 42 is as it was'] });
+    assert.equal(host.commentText(TARGET, '42'), 'old');
   });
 });
 

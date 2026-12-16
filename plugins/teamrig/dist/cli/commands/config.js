@@ -1,5 +1,6 @@
 import { extname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { releaseName } from "../../config/migrate.js";
 import { settingAt, settingValueOf, withSetting } from "../../config/setting-edit.js";
 import { entryRows, isOwnerSettable, rowsUnder, settingRows } from "../../config/settings.js";
 import { isRecord } from "../../core/guards.js";
@@ -304,7 +305,7 @@ export async function migrate(args, runtime) {
     if (!args.switches.has('yes')) {
         runtime.out.stdout(`PREVIEW ${load.path} from version ${pending.fromVersion} to ${pending.toVersion}; nothing written`);
         pending.changes.forEach((change) => runtime.out.stdout(`  ${change}`));
-        runtime.out.stdout(`NOTE every command reads it as version ${pending.toVersion} already; once written, a tab on a teamrig before ${pending.firstRelease} refuses every write until it restarts. Restart those tabs, then: teamrig config migrate --yes`);
+        runtime.out.stdout(`NOTE every command reads it as version ${pending.toVersion} already; once written, a tab on a teamrig before ${releaseName(pending.firstRelease)} refuses every write until it restarts. Restart those tabs, then: teamrig config migrate --yes`);
         return EXIT.ok;
     }
     const written = await writeConfigMigration(runtime, kit, config);

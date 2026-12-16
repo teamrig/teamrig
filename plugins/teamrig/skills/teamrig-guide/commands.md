@@ -138,6 +138,15 @@ member's change with a `--note` that tells none of its leaders (no wait on the l
 sees it in its [prompt digest](hooks.md#each-prompt-the-leader-digest), so it is "noted in the register", not "reported to
 the lead".
 
+A start (`--status in-progress`) names the other work it may collide with: each open, in-progress or waiting task
+whose branch, in any worktree of a `[delivery.repos]` checkout, changes one of the files the started task's branch
+changes, or a file in the same area (the area map `teamrig issue intake` routes by), gets a line on stderr:
+`NOTE T12 shares files acme/web:src/a.ts with T9 (owner api); agree an order: one sets --after on the other, or waits on it`.
+At a first start, from open, that task's owner also gets an inbox line. Two tasks one of which comes `--after` the
+other, or waits on it, have an order and are not named. A task with no branch yet has no files to compare, and a
+worktree whose changes cannot be read is a `WARN`; the start is written either way. Two in-progress tasks still
+sharing files or an area with no order are each an `OVERLAP` in `teamrig check`, so both owners' starts show it.
+
 Flags:
 
 - `--session <id|name>`: the caller, who must own the task.
@@ -1864,7 +1873,10 @@ team, a target that is not `owner/name#number`, a repository not in `github.repo
 read or that changed since (`teamrig issue read` it again), and a text (the body file, the
 follow-up's title and body) that is empty, past 65,536 characters, looks like it holds a secret, holds private data
 (a path inside a home folder, an e-mail address, an IPv4 address or an internal host name: the refusal names the
-shape, never the text), or names a task id (`T12`: ids are the team's own, so link issues by `#number`). The text
+shape, never the text), names a task id (`T12`: ids are the team's own, so link issues by `#number`), or names a
+session of the team (an id or name holding a `-`, `_` or digit) or a phrase only the team's inside means ("the lead",
+"lead session", "security reviewer", "security session", "delivery owner", "our side"): a reply speaks as the
+maintainers, "we", and says what the reader does next and when. The text
 comes from a file, so a reply of many lines survives the shell; a file the secret guard keeps is never read. No
 saved token, or one the store cannot read, stops it, never the `gh` login in its place. `TEAMRIG_GITHUB=off` prints
 an `OFF` line and writes nothing. Exit 1 when it failed, 2 when refused, else 0.
@@ -1912,10 +1924,20 @@ relative path is read from the working folder. A file the secret guard keeps (`s
 a key file) is refused before it is read. It prints `EDITED <target>: its body is now <n> characters`, or
 `FAILED <target>: <reason>; the body is as it was`. Exit 1 when it failed, 2 when refused, else 0.
 
+With `--comment`, the file's text replaces one posted comment of that thread instead, under the same checks. Only a
+comment the team's access wrote is changed: the comment is read first, and one another login wrote is refused, as an
+edit there would put the team's words under someone else's name. The made-with footer teamrig stamped on the comment
+is left out when the old text is compared with the new. Without `--yes` it is a dry run: `DRY RUN <target>: comment
+<id>, now <n> characters, would become <m>; rerun with --yes to edit it`. With `--yes` it prints `EDITED <target>:
+comment <id> is now <m> characters`; `SAME` when the comment already says that, and `FAILED <target>: <reason>;
+comment <id> is as it was` when the tracker refused the edit. `--yes` without `--comment` is refused.
+
 Flags:
 
 - `--session <id|name>`: the caller, a session of the team.
-- `--body-file <path>`: the file holding the new body, required.
+- `--body-file <path>`: the file holding the new body, or the comment's new text, required.
+- `--comment <id|link>`: the comment to edit, by its id or the link to it as the tracker shows it.
+- `--yes`: edit the comment; without it, `--comment` only shows what would change.
 
 Example:
 
@@ -2063,7 +2085,10 @@ class security, `[pushGuard.reviewPaths]`), or the read could not see every file
 out as no plain path), the security reviewer (`[roles.securityReviewer]`, on this team or one above) gets a "Security
 review of outside PR" task too, in that reviewer's team, saying which. Last comes the caller's task, "Reply to
 outside PR <owner/name#number> once its reviews are in", planned after every review task, so the answer waits for
-each verdict; it lists the paths no area holds, for the caller to judge. A code host that cannot list a change
+each verdict; it lists the paths no area holds, for the caller to judge. It also names the team's open work in the
+same files or areas, read from each task's branches in the worktrees of `[delivery.repos]`, by task, owner, a count of
+shared files and the area labels, so the reply can weigh work under way and its owners agree an order; a repository or
+worktree it cannot read is a `WARN`. A code host that cannot list a change
 request's files (no `codehost.pull-files`, see the parity page) reads nothing: every other session owning an area of
 that repository gets a review task, and the security reviewer always does, each saying the files could not be
 listed. Each task takes the priority, due date and goals given, as `teamrig add` does.
@@ -3229,6 +3254,7 @@ below a frozen one still works. Once marked, every write of the team on this mac
 moved to, while its files stay here for a rollback. Nothing here starts its sessions or works for it either: `launch`
 and the idle pass's reopen are refused, the logon restore drops its sessions with "its team moved to <machine>", and
 its issue watch does not start, a running one stopping at its next round; `close` still runs, to shut its tabs.
+The other teams on its account here hold it no share of the account's day either, as no session of it spends here.
 Marking a team marked before names the mark it replaces.
 
 It is refused, exit 2, when the caller is not the lead, for a team that is neither the caller's nor below it, and for a
@@ -3986,8 +4012,9 @@ start under the wake priority its budget leaves it, no [urgent line](hooks.md#ur
 pass](hooks.md#the-idle-pass) wakes it first, then closes it if it stays quiet), `KEEP` one it keeps open and why,
 `REOPEN` a session teamrig closed that the wake check would now wake (urgent lines
 posted for it, work handed to it since its close, or, unless its budget rests it, [open.idle.reopenUnreadLines] (10)
-inbox lines it has not seen, or the day's start with work it can start), `LATER` such a session
-this pass leaves for the next (one reopen a pass, urgent lines first, the oldest first, then the most urgent top task,
+inbox lines it has not seen, or the day's start with work it can start), or one not running that teamrig did not
+close that has [exempted work](hooks.md#the-idle-pass) it can start, `LATER` such a session
+this pass leaves for the next (one reopen a pass, right-now and exempted work first, then urgent lines, the oldest first, then the most urgent top task,
 then a pile of unseen lines, and only on a settled plugin install with room on the host), `CLOSED` one teamrig closed with nothing it can start,
 and `AWAY` one not running that teamrig did not close; then a `PASS` total. A session whose project folder
 (`launch.<id>.project`, else `team.project`, else the folder holding the team's pointer) is no folder holds only
@@ -6510,7 +6537,8 @@ Claude Code or Node.js, [the check](requirements.md#the-requirements-check)), `n
 `system`), `rename-log`, `inbox-orphan`, `inbox-unread`, `rules-long`, `lead-start`, `context-size`,
 `context-lists`, `tree-id`, `tree-parent`, `tree-loop`, `tree-depth`, `tree-children`, `tree-role` (a
 `roles.securityReviewer` or `roles.deliveryOwner` of `<team>/<id>` whose team is not above this one, or whose
-session does not hold that role there), `name-two-teams`, `effort-env`, `model-env`, `settings-json`, `launch-model`, `launch-effort`,
+session does not hold that role there), `name-two-teams`, `task-id-two-teams` (a task id two registers of the tree
+hold, from teams that numbered apart before they joined it: a bare id reads the first), `effort-env`, `model-env`, `settings-json`, `launch-model`, `launch-effort`,
 `allow-wide`, `quiet-ask`, `deny-missing`, `project-missing`, `shell-history`, `page-webhook`, `cli-path`,
 `handover-long` (a session's handover past [refresh.handoverWarnBytes], which each fresh start reads whole: move its
 how-tos to skills and its code maps to reference files it names).
@@ -7191,7 +7219,7 @@ tokens a turn applying it saves:
   a transcript read started in this project or a folder below it; until then the UNUSED line counts it as not judged.
 
 Under the SCAN line, `BACKUP <stamp>, made <age> ago` names the newest finished `setup backup` of the same setup
-(Claude Code's folder, the project and the team's own skills folder) and the `setup restore` that previews putting it
+(the same AI CLI and its own folder, the project and the team's own skills folder) and the `setup restore` that previews putting it
 back; `NO BACKUP of this setup` means none holds it yet, so change nothing in it before `teamrig setup backup`.
 
 The last line, SAVINGS, adds up what applying every CONTEXT, DUPLICATE and UNUSED finding saves each turn. A busy
@@ -7241,14 +7269,21 @@ SAVINGS ~451 tokens/turn if every CONTEXT, DUPLICATE and UNUSED finding is appli
 
 ### teamrig setup backup
 
-Copies your Claude Code setup byte for byte into a new folder `teamrig/setup-backups/<UTC second>/` under your state
-folder (`%LOCALAPPDATA%` on Windows, else `$XDG_STATE_HOME` or `~/.local/state`), outside the kit home every session
-reads, with a manifest of each file's size and sha256. The setup is Claude Code's own folder (`$CLAUDE_CONFIG_DIR`,
-else `~/.claude`): its `CLAUDE.md`, `settings.json` and `settings.local.json` and its `rules`, `skills`,
-`skills-parked`, `agents`, `commands` and `output-styles` folders; the project's `CLAUDE.md`, `CLAUDE.local.md`,
-`.claude/CLAUDE.md`, `.claude/settings.json` and `.claude/settings.local.json`, its `.claude` folders `rules`,
-`skills`, `skills-parked`, `agents` and `commands`, and the CLAUDE.md files of its own folders that `rules scan`
-finds; the CLAUDE.md files of each folder above the project; and the project's memory folder. When the project's
+Copies your setup of the AI CLI it runs in byte for byte into a new folder `teamrig/setup-backups/<UTC second>/`
+under your state folder (`%LOCALAPPDATA%` on Windows, else `$XDG_STATE_HOME` or `~/.local/state`), outside the kit
+home every session reads, with a manifest naming that AI CLI and each file's size and sha256. The setup is each place
+the AI CLI reads it from: your own instruction file, settings, `rules`, `skills`, the `skills-parked` folder beside
+them, agent types and its other setup places; the project's instruction files, settings, rules, skills, parked
+skills, agent types and other places, and the instruction files of its own folders that `rules scan` finds; the
+instruction files of each folder above the project; and the project's memory folder where the AI CLI keeps one. On
+Claude Code that is its own folder (`$CLAUDE_CONFIG_DIR`, else `~/.claude`): its `CLAUDE.md`, `settings.json` and
+`settings.local.json` and its `rules`, `skills`, `skills-parked`, `agents`, `commands` and `output-styles` folders;
+the project's `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, `.claude/settings.json` and
+`.claude/settings.local.json` and its `.claude` folders `rules`, `skills`, `skills-parked`, `agents` and `commands`;
+the CLAUDE.md files above and below the project; and its memory folder. On Antigravity CLI it is `~/.gemini/GEMINI.md`,
+`~/.gemini/antigravity-cli/settings.json` and the `rules` and `skills` folders of `~/.gemini/config`, the project's
+`AGENTS.md` and `GEMINI.md` and its `.agents` folders `rules`, `skills` and `agents`. On an AI CLI whose folders
+teamrig does not know yet, such as Codex CLI, it refuses and writes nothing. When the project's
 team keeps its skills in its own folder (`paths.skills`), it also keeps that folder and the `skills-parked` folder
 beside it, which a team setup's slimming edits, and a `team-skills` line counts them; the team is found as `setup
 scan` finds it. It skips `node_modules` and `.git` folders and folders more than 12 deep, and the manifest names
@@ -7282,7 +7317,11 @@ Without a stamp, lists the setup backups: `BACKUPS <n> in <folder>`, then each b
 writes: each file changed since the backup (`RESTORE`), deleted since (`RECREATE`), and each file in the setup's
 places made since (`NEW`, kept unless `--remove-new`); the files that match count as one `UNCHANGED` line. A copy in
 the backup that no longer matches its sha256 in the manifest is `DAMAGED` and never written. It writes only where the
-backup's files came from: a manifest edited to name any other path is refused, and nothing is written. Its `--yes` changes a permission, the owner's to make, so it is refused where an agent runs it (an agent's tool call, a `!` line, a script it runs or a hook: `$CLAUDECODE` is set there), and the [exec guard](hooks.md#before-a-shell-command-the-exec-guard) refuses a tool call that runs it; its preview stays open. The owner types `/teamrig setup restore --yes` in a tab, or runs it in their own terminal.
+backup's files came from, as the AI CLI the backup names reads them, whichever AI CLI the restore runs in; a backup of
+one this teamrig does not ship, or whose folders it does not know, is refused, and a manifest edited to name a path
+that is not in one of the setup's places, a file beside them in the same folder too, is refused, and nothing is
+written. A backup made before backups named their AI CLI is read as one of Claude
+Code's setup. Its `--yes` changes a permission, the owner's to make, so it is refused where an agent runs it (an agent's tool call, a `!` line, a script it runs or a hook: `$CLAUDECODE` is set there), and the [exec guard](hooks.md#before-a-shell-command-the-exec-guard) refuses a tool call that runs it; its preview stays open. The owner types `/teamrig setup restore --yes` in a tab, or runs it in their own terminal.
 
 Without `--yes` it writes nothing. With `--yes` it first backs the setup up as `setup backup` does, then writes each
 file from the backup, checking the copy's sha256 again as it writes and reading each file back, and prints
@@ -7730,7 +7769,9 @@ For a git commit-msg hook: adds teamrig's stamp to the commit message file, in g
 effort <effort>`, read from the host and the session's last status line snapshot, `unknown` for a part the host does
 not tell, and an effort the host forces on every session over the one the session picked. A rerun or an amend keeps one
 of each, with the last run's values; a commit made outside a session drops an old `Made-by`. The team's
-`[commits.stamp]` set to false leaves the message as written.
+`[commits.stamp]` set to false leaves the message as written. `[commits.coAuthor]` drop launches each session with an
+empty commit attribution, so the AI program adds no credit line of its own and these trailers are the only credit.
+These settings do not reach an AI program that loads no per-session settings file; the configuration reference names which.
 
 Flags: none.
 
@@ -8249,12 +8290,21 @@ Flags:
   a task id is refused (exit 64).
 - `--memory-mb <MB>`: the MB the step needs besides `memoryFloorMb`, held when it is at least the need learned from
   its past runs (see above); a whole number from 1, else refused (exit 64).
+- `--after T5,T6|none`: the tasks the step follows. Before it joins the line it waits on them, holding no place in
+  line, no memory and no ship slot, so every step in line passes it, until each has landed: `verifying` or `done`, or
+  merged (a `MERGED` record from the merge tool) since its status last changed. `teamrig pipeline` lists it under
+  `WAITING ON TASKS` and `teamrig withdraw` takes it out. Once it has waited
+  `[delivery.queue.afterAlertMinutes]` (120) it tells the lead once and waits on: it is never refused for time; it
+  joins the line at the place its queue time gives it. A merge or ship step (`--kind merge` or `ship`) follows its
+  `--task`'s own after-tasks (`teamrig update --after`) with no flag, unless `[delivery.queue.waitOnAfter]` is
+  false; `--after none` follows none.
 - `--small`: share the host with other small steps while memory allows, instead of taking the lock (see above).
 - `--exclusive`: take the whole host, waiting for every step sharing it to end, where a heavy step would share it
   under `pipeline` admission: for a step that must run alone, such as one timed or one that takes the disk for
   itself (see above). With `--small`, refused (exit 64). A `--kind merge`, `ship` or `deploy` step takes the whole
   host without the flag, as `teamrig merge` does, so a gate that moves a main branch never runs timed beside another
-  heavy step, and refuses `--small` (exit 64).
+  heavy step, and refuses `--small` (exit 64). A `--kind push` step (a `git push` in the command names it) takes
+  the whole host too, as its pre-push hook's gate runs inside it, unless `--small` (a push with no heavy hook).
 - `--pre-push`: a git pre-push hook's checks: reuse or record their pass on this clean tree, and decline a push
   whose checks waited over a minute for the lock (see above).
 - `--detach`: return at once with `QUEUED <id>` and run the step hidden, its output in a log and its start and end in
@@ -8286,8 +8336,9 @@ and the re-run advice above, a failed one with `FAILED exit <code>`.
 
 ### teamrig withdraw
 
-Takes this session's steps that wait for the host lock out of its line, so a re-ordered or abandoned `queue`,
-`merge` or `deploy` leaves it instead of running later. Each withdrawn step stops at its next look, runs nothing and
+Takes this session's steps that wait for the host lock out of its line, and those still waiting on the tasks they
+follow (`teamrig queue --after`) out of that wait, so a re-ordered or abandoned `queue`, `merge` or `deploy` leaves it
+instead of running later. Each withdrawn step stops at its next look, runs nothing and
 is refused (`REFUSED withdrawn from the host lock's line`). A step that took its turn first is `RUNNING`, one that left
 the line first `LEFT`; one an older teamrig queued is `KEPT`, as its step runs anyway. With neither `--what` nor
 `--all` it lists the session's waiting steps and is refused. From a tab bound to a session it withdraws only that
@@ -8376,6 +8427,8 @@ session that waits on the host lock sees why without reading the lock, the ticke
 - `WAITING`: the line in the order steps are let in (`delivery.queue.admission`: by class turn and priority in
   `pipeline`, by arrival in `serial`), each step with how long it has waited and what its ticket says it waits on: the
   holder of the lock and its place in line, or the memory numbers (free, held, its need, the floor and reserve).
+- `WAITING ON TASKS`, only while a step waits on the tasks it follows (`teamrig queue --after`) before it joins the
+  line: each with the tasks, how long since it was queued, and what it waited on at its last look.
 - `REFUSED in the last 24h`: queued steps that waited and did not run, from the ledger's refusal records.
 
 It runs from any folder. Exit 0.

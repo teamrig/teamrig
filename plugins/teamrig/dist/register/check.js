@@ -34,6 +34,7 @@ export const FLAG_KINDS = [
     'OWNER-PROOF',
     'SECURITY-UNREVIEWED',
     'RUN-CHANGED',
+    'OVERLAP',
     'NOT-PICKED-UP',
     'PRIORITY-SKIP',
     'SELF-MADE',

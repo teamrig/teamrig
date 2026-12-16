@@ -334,6 +334,8 @@ export function unknownPlacesPaths(): HostPaths {
     projectSkills: (project) => known.projectSkills(project),
     userAgents: () => undefined,
     projectAgents: (project) => known.projectAgents(project),
+    userSetupExtras: () => [],
+    projectSetupExtras: () => [],
     memoryFolder: () => undefined,
     memoryIndex: () => undefined,
     memoryFolders: () => undefined,

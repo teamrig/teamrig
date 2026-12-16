@@ -1,6 +1,15 @@
 import { isRecord } from "../core/guards.js";
 import { LEGACY_WAITING_STATUS } from "../register/model.js";
 import { CONFIG_VERSION } from "./types.js";
+/**
+ * A step's `firstRelease` before its release is cut: written as this word, set to the version by the release workflow
+ * (tools/release/stamp.ts). A checkout from source between the two names "the next release" instead.
+ */
+export const NEXT_RELEASE = 'next';
+/** The release a step's `firstRelease` names, in words: `NEXT_RELEASE` before the release workflow sets it. */
+export function releaseName(firstRelease) {
+    return firstRelease === NEXT_RELEASE ? 'the next release' : firstRelease;
+}
 /** v1 to v2: the priority levels moved from `register.tiers` to `register.priorities`, same entries. */
 export const RENAME_TIERS_TO_PRIORITIES = {
     from: 1,

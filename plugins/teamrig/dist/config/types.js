@@ -93,6 +93,10 @@ export const COMMIT_GATES = ['off', 'warn', 'refuse'];
 export function isCommitGate(value) {
     return COMMIT_GATES.some((gate) => gate === value);
 }
+export const CO_AUTHOR_CHOICES = ['keep', 'drop'];
+export function isCoAuthorChoice(value) {
+    return CO_AUTHOR_CHOICES.some((choice) => choice === value);
+}
 export const UI_MODES = ['terminal', 'window', 'both'];
 export function isUiMode(value) {
     return UI_MODES.some((mode) => mode === value);

@@ -124,9 +124,10 @@ describe('the decision card', () => {
   it("gives a card's security line from its verdict as cardLines prints it, for a reader that draws the card (#1656)", () => {
     const read = { question: TEST_CARD.question, options: TEST_CARD.options, recommend: TEST_CARD.recommend };
     const verdict = { text: 'Pass: read only', read, by: 'bravo', at: '2030-01-08T09:00:00.000Z' };
-    const cards = [TEST_OWNER_CARD, { ...TEST_OWNER_CARD, recommend: 'Pro, the bigger launch' }, { ...TEST_OWNER_CARD, security: true as const }];
+    const changed = { ...TEST_OWNER_CARD, recommend: 'Pro, the bigger launch' };
+    const cards = [TEST_OWNER_CARD, changed, { ...TEST_OWNER_CARD, security: true as const }];
     assert.equal(securityLine(TEST_OWNER_CARD, verdict), 'security: Pass: read only (verdict by bravo)');
-    assert.equal(securityLine(cards[1]!, verdict), "security: STALE: bravo's verdict read another question, options or recommendation; do not decide until it is read again");
+    assert.equal(securityLine(changed, verdict), "security: STALE: bravo's verdict read another question, options or recommendation; do not decide until it is read again");
     assert.equal(securityLine({ ...TEST_OWNER_CARD, security: true }, null), "security: no verdict yet; it reaches the owner only with the security reviewer's");
     assert.equal(securityLine(TEST_OWNER_CARD, null), undefined, 'no verdict and no --security mark: no line');
     for (const card of cards) {
