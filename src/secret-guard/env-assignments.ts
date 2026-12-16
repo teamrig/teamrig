@@ -31,7 +31,7 @@ const COMMENT = /[ \t]#/;
 /** The blanks between a block value's words. */
 const WORD_GAP = /\s+/;
 /**
- * A whole value that only refers to one filled in later: a GitHub workflow expression (`${{ secrets.GH_TOKEN }}`), a
+ * A whole value that only refers to one filled in later: a CI workflow expression (`${{ secrets.CI_TOKEN }}`), a
  * Kubernetes `$(OTHER_VAR)` or a shell's `$(command)`. Anything glued on after it is still a value.
  */
 const REFERENCE = /^\$(?:\{\{[^}]*\}\}|\([^()]*\))$/;
