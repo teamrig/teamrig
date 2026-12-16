@@ -251,29 +251,46 @@ interface ListedHashes {
   readonly hashed: boolean;
 }
 
+/**
+ * How many listed files are stat'ed or read at once. One at a time, a check of some 1,600 files waited on each stat in
+ * turn (T7214); all at once, a cache miss would open every file together, and a refused open past the process's file
+ * limit reads as a changed file, a broken install. 32 keeps both well apart.
+ */
+export const HASH_CONCURRENCY = 32;
+
+/** `task` over every item, at most `limit` running at once, the results in the items' order. */
+async function eachLimited<T, R>(items: readonly T[], limit: number, task: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  // One iterator the workers share: each takes the next item as it frees up.
+  const queue = items.entries();
+  const worker = async (): Promise<void> => {
+    for (const [index, item] of queue) results[index] = await task(item);
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
+/** One listed file against its hash: its stats when intact, undefined when missing or changed, and whether it was read. */
+async function hashOne(files: LauncherFiles, full: string, hash: string, cached: LauncherStat | undefined): Promise<{ readonly now: LauncherStat | undefined; readonly hashed: boolean }> {
+  const now = await files.stat(full);
+  if (now === undefined) return { now, hashed: false };
+  if (sameStat(cached, now)) return { now, hashed: false };
+  const text = await files.read(full);
+  return { now: text !== undefined && textHash(text) === hash ? now : undefined, hashed: true };
+}
+
 /** Every listed file against its hash; a file whose stats `cached` holds unchanged is not read again (C6). */
 async function hashListed(files: LauncherFiles, folder: string, list: ReadonlyMap<string, string>, cached: ReadonlyMap<string, LauncherStat>): Promise<ListedHashes> {
+  const entries = [...list];
+  const found = await eachLimited(entries, HASH_CONCURRENCY, ([path, hash]) => hashOne(files, join(folder, path), hash, cached.get(path)));
   const changed: string[] = [];
   const stats = new Map<string, LauncherStat>();
-  let hashed = false;
-  for (const [path, hash] of list) {
-    const full = join(folder, path);
-    const now = await files.stat(full);
-    if (now === undefined) {
-      changed.push(path);
-      continue;
-    }
-    if (!sameStat(cached.get(path), now)) {
-      hashed = true;
-      const text = await files.read(full);
-      if (text === undefined || textHash(text) !== hash) {
-        changed.push(path);
-        continue;
-      }
-    }
-    stats.set(path, now);
-  }
-  return { changed, stats, hashed };
+  entries.forEach(([path], index) => {
+    const { now } = found[index] ?? { now: undefined };
+    if (now === undefined) changed.push(path);
+    else stats.set(path, now);
+  });
+  return { changed, stats, hashed: found.some((one) => one.hashed) };
 }
 
 /** The reason naming the listed files that are missing or changed. */

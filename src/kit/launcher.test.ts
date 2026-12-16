@@ -13,6 +13,7 @@ import {
   EVENT_FLAG,
   failureExit,
   folderFault,
+  HASH_CONCURRENCY,
   isHookAnswer,
   isRelease,
   keptFix,
@@ -22,6 +23,7 @@ import {
   launch,
   LAUNCHER_ENTRIES,
   type LauncherProcess,
+  type LauncherStat,
   LIST_PATH,
   parseVerified,
   readWords,
@@ -55,8 +57,9 @@ function installed(): MemoryLauncherFiles {
 }
 
 /** A kit home with one intact version of `shipped`, each file in its list, `current` naming it, its record matching. */
-function installedWith(shipped: Readonly<Record<string, string>>): MemoryLauncherFiles {
-  const files = new MemoryLauncherFiles();
+function installedWith<F extends MemoryLauncherFiles>(shipped: Readonly<Record<string, string>>, files: F): F;
+function installedWith(shipped: Readonly<Record<string, string>>): MemoryLauncherFiles;
+function installedWith(shipped: Readonly<Record<string, string>>, files = new MemoryLauncherFiles()): MemoryLauncherFiles {
   const list: Record<string, string> = {};
   for (const [path, text] of Object.entries(shipped)) {
     files.put(join(FOLDER, path), text);
@@ -67,6 +70,32 @@ function installedWith(shipped: Readonly<Record<string, string>>): MemoryLaunche
   files.put(join(KIT, 'current'), `${VERSION}\n`);
   files.put(join(KIT, 'current.json'), JSON.stringify({ format: 1, version: VERSION, listHash: textHash(listText), source: { kind: 'claude-code-plugin' }, pinned: false }));
   return files;
+}
+
+/**
+ * Memory files whose each stat waits `ticks(path)` event-loop turns, counting the stats in flight: stats run one after
+ * another never see a second one start.
+ */
+class SlowStatFiles extends MemoryLauncherFiles {
+  peak = 0;
+  private inFlight = 0;
+  private readonly ticks: (path: string) => number;
+
+  constructor(ticks: (path: string) => number = () => 1) {
+    super();
+    this.ticks = ticks;
+  }
+
+  override async stat(path: string): Promise<LauncherStat | undefined> {
+    this.inFlight += 1;
+    this.peak = Math.max(this.peak, this.inFlight);
+    try {
+      for (let tick = 0; tick < this.ticks(path); tick += 1) await new Promise<void>((resolve) => setImmediate(resolve));
+      return await super.stat(path);
+    } finally {
+      this.inFlight -= 1;
+    }
+  }
 }
 
 const KEPT = '1.2.0';
@@ -229,6 +258,22 @@ describe('checkInstall', () => {
     assert.deepEqual(await checkInstall(files, KIT, MAIN, 'b'.repeat(64)), { kind: 'broken', why: `teamrig files changed: ${MAIN}` });
     files.put(join(FOLDER, VERIFIED_NAME), '{"listHash":');
     assert.deepEqual(await checkInstall(files, KIT, MAIN, LAUNCHER_HASH), { kind: 'broken', why: `teamrig files changed: ${MAIN}` });
+  });
+
+  it('stats the listed files several at once, never past HASH_CONCURRENCY (T7214)', async () => {
+    const many: Record<string, string> = { ...SHIPPED };
+    for (let index = 0; index < HASH_CONCURRENCY * 3; index += 1) many[`dist/many/file-${index}.js`] = `export const n = ${index};\n`;
+    const files = installedWith(many, new SlowStatFiles());
+    assert.equal((await checkInstall(files, KIT, MAIN, LAUNCHER_HASH)).kind, 'intact');
+    assert.ok(files.peak > 1, `peak ${files.peak}`);
+    assert.ok(files.peak <= HASH_CONCURRENCY, `peak ${files.peak}`);
+  });
+
+  it('names changed files in the list order, whichever stat ends first', async () => {
+    const files = installedWith(SHIPPED, new SlowStatFiles((path) => (path.endsWith('main.js') ? 5 : 0)));
+    files.put(join(FOLDER, MAIN), 'changed');
+    files.put(join(FOLDER, 'dist/core/words.js'), 'changed');
+    assert.deepEqual(await checkInstall(files, KIT, MAIN, LAUNCHER_HASH), { kind: 'broken', why: `teamrig files changed: ${MAIN}, dist/core/words.js` });
   });
 
   it('never caches the stray-file walk', async () => {
