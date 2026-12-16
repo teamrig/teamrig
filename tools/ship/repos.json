@@ -50,7 +50,8 @@
     "regenerated": ["plugins/teamrig-ui/.claude-plugin/plugin.json", "plugins/teamrig-pane/.claude-plugin/plugin.json", ".release-please-manifest.json"],
     "release": { "head": "release-please--branches--main--components--teamrig-ui", "changelog": "CHANGELOG.md" }
   },
-  "teamrig/teamrig-relay": {
+  "teamrig/relay": {
+    "aliases": ["teamrig/teamrig-relay"],
     "main": "main",
     "gate": "ci",
     "checks": [
