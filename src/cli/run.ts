@@ -1273,7 +1273,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   issue open --repo <owner/name> --title <text> --body-file <path> [--label <label,...>]
       opens one issue on one of the team's repositories, adding no task: each label must already be
       the repository's, and the title and body pass the checks of every issue teamrig opens; one
-      labelled design is assigned to github.designAssignees
+      labelled design is assigned to the design assignees
   issue assign <owner/name#n> [--add <login,...>] [--remove <login,...>]   gives one issue or pull
       request of the team's repositories to its takers, with the same access: each login to add is
       read as one the host may assign to that item (access to the repository, or a part in the item,
