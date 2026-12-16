@@ -3,7 +3,7 @@ import type { Files } from '../core/files.ts';
 import type { Sleep } from '../core/lock.ts';
 import type { ProgramRunner } from '../core/program-runner.ts';
 import { mintRandom } from './credentials.ts';
-import { nodeAskOpenCode, nodeAskProof, nodeLocalListener } from './node-listener.ts';
+import { nodeAskOneTimeCode, nodeAskProof, nodeLocalListener } from './node-listener.ts';
 import type { ServePorts } from './ports.ts';
 import { nodeServeRecordStore } from './record.ts';
 
@@ -21,7 +21,7 @@ export function nodeServePorts(deps: NodeServeDeps): ServePorts {
     listener: nodeLocalListener,
     recordAt: (path) => nodeServeRecordStore(path, deps.files, deps.sleep),
     askProof: nodeAskProof,
-    askOpenCode: nodeAskOpenCode,
+    askOneTimeCode: nodeAskOneTimeCode,
     openBrowser: browserOpenerOf(deps.programs, deps.platform),
     mint: mintRandom,
   };

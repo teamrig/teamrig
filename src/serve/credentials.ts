@@ -43,7 +43,7 @@ export class ServeCredentials {
   }
 
   /** A new open code, good for one swap within {@link OPEN_CODE_MS}. */
-  issueOpenCode(): string {
+  issueOneTimeCode(): string {
     this.dropExpired();
     const code = this.mint();
     this.codes.set(keyOf(code), this.clock.now() + OPEN_CODE_MS);
@@ -51,7 +51,7 @@ export class ServeCredentials {
   }
 
   /** Swaps a live open code for a new cookie value, spending the code; undefined for an unknown, spent or old one. */
-  redeemOpenCode(code: string | null | undefined): string | undefined {
+  redeemOneTimeCode(code: string | null | undefined): string | undefined {
     if (code === null || code === undefined) {
       return undefined;
     }

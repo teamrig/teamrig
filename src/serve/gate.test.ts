@@ -27,7 +27,7 @@ function opened(): { key: GateKey; cookie: Record<string, string>; clock: FakeCl
   const clock = new FakeClock(1_000);
   let next = 0;
   const credentials = new ServeCredentials(TOKEN, clock, () => `minted-${++next}`);
-  const value = credentials.redeemOpenCode(credentials.issueOpenCode());
+  const value = credentials.redeemOneTimeCode(credentials.issueOneTimeCode());
   assert.ok(value !== undefined);
   return { key: { port: PORT, credentials }, cookie: { cookie: `other=1; ${cookieNameOf(PORT)}=${value}` }, clock };
 }
@@ -48,7 +48,7 @@ describe('gateOf', () => {
 
   it('swaps an open code at /open for a new cookie, once', () => {
     const { key } = opened();
-    const code = key.credentials.issueOpenCode();
+    const code = key.credentials.issueOneTimeCode();
     const verdict = gateOf(request(OPEN_PATH, { 'sec-fetch-site': 'none' }, 'GET', `c=${code}`), key);
     assert.equal(verdict.kind, 'through');
     assert.ok(verdict.kind === 'through' && verdict.by === 'open');
@@ -58,7 +58,7 @@ describe('gateOf', () => {
 
   it('refuses /open with the token, a wrong code, no code, or a code older than a minute', () => {
     const { key, clock } = opened();
-    const late = key.credentials.issueOpenCode();
+    const late = key.credentials.issueOneTimeCode();
     clock.advance(OPEN_CODE_MS);
     for (const query of [`c=${TOKEN}`, 'c=guess', '', `c=${late}`, `t=${TOKEN}`]) {
       assert.deepEqual(gateOf(request(OPEN_PATH, {}, 'GET', query), key), { kind: 'refused', status: 401, reason: 'the open code is unknown, spent or older than a minute' });
@@ -116,7 +116,7 @@ describe('gateOf', () => {
 
   it('spends no open code on a POST to /open', () => {
     const { key } = opened();
-    const code = key.credentials.issueOpenCode();
+    const code = key.credentials.issueOneTimeCode();
     assert.equal(gateOf(request(OPEN_PATH, { origin: `http://127.0.0.1:${PORT}` }, 'POST', `c=${code}`), key).kind, 'refused');
     assert.equal(gateOf(request(OPEN_PATH, {}, 'GET', `c=${code}`), key).kind, 'through');
   });

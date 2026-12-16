@@ -12,7 +12,7 @@ export interface ServePorts {
   /** A recorded service's HMAC of a nonce, or undefined when nothing answers (T7185, C4). */
   askProof(port: number, nonce: string): Promise<string | undefined>;
   /** A fresh open code from a recorded service that proved itself, asked with its token. */
-  askOpenCode(port: number, token: string): Promise<string | undefined>;
+  askOneTimeCode(port: number, token: string): Promise<string | undefined>;
   /** Opens the page in the person's browser. */
   readonly openBrowser: BrowserOpener;
   /** The start's token and the nonces of its proof asks. */
