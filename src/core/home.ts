@@ -35,6 +35,12 @@ export const ENV = {
   timeScale: 'TEAMRIG_TIME_SCALE',
 } as const;
 
+/**
+ * The prefix of a connector's off switch, `TEAMRIG_CONNECTOR_<ID>`: a setting of this machine, which turns that
+ * connector off whatever the team config says (connector-off.ts).
+ */
+export const CONNECTOR_OFF_PREFIX = 'TEAMRIG_CONNECTOR_';
+
 export type Env = Readonly<Record<string, string | undefined>>;
 
 /**

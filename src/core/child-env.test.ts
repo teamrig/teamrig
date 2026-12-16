@@ -104,8 +104,8 @@ describe('parkedEnvOf (T4093)', () => {
   });
 
   it('keeps only the named teamrig variables, never the kit home or another teamrig name (T7104)', () => {
-    const kept = { TEAMRIG_SESSION: 'alpha', teamrig_team: 'kit', TEAMRIG_LAUNCHED: 'alpha', TEAMRIG_HOST_LOCK: 'lock-1', TEAMRIG_GITHUB: 'off', TEAMRIG_TIME_SCALE: '2' };
-    const env = { ...kept, TEAMRIG_HOME: '/planted/kit', TEAMRIG_CONNECTOR_GITHUB: 'planted', TEAMRIG_UNKNOWN: 'x', PATH: '/usr/bin' };
+    const kept = { TEAMRIG_SESSION: 'alpha', teamrig_team: 'kit', TEAMRIG_LAUNCHED: 'alpha', TEAMRIG_HOST_LOCK: 'lock-1', TEAMRIG_TIME_SCALE: '2' };
+    const env = { ...kept, TEAMRIG_HOME: '/planted/kit', TEAMRIG_CONNECTOR_TRACKER: 'planted', TEAMRIG_UNKNOWN: 'x', PATH: '/usr/bin' };
     assert.deepEqual(parkedEnvOf(env, []), { ...kept, PATH: '/usr/bin' });
   });
 
@@ -146,10 +146,15 @@ describe('dispatchedEnvOf (T4093)', () => {
     assert.deepEqual(dispatchedEnvOf(dispatcher, { PATH: '/step/bin' }, [], []), { PATH: '/step/bin' });
   });
 
-  it("gives a step the dispatcher's kit home, never a parked file's, and drops a teamrig name no parker keeps (T7104)", () => {
-    const dispatcher = { TEAMRIG_HOME: '/dispatcher/kit', TEAMRIG_SESSION: 'beta', TEAMRIG_CONNECTOR_GITHUB: 'dispatcher', PATH: '/dispatcher/bin' };
-    const planted = { teamrig_home: '/planted/kit', TEAMRIG_SESSION: 'alpha', TEAMRIG_CONNECTOR_GITHUB: 'planted', TEAMRIG_MERGE_CHECKS: 'planted', PATH: '/step/bin' };
-    assert.deepEqual(dispatchedEnvOf(dispatcher, planted, [], []), { TEAMRIG_HOME: '/dispatcher/kit', TEAMRIG_SESSION: 'alpha', PATH: '/step/bin' });
+  it("gives a step the dispatcher's kit home and connector switches, never a parked file's, and drops a teamrig name no parker keeps (T7104)", () => {
+    const dispatcher = { TEAMRIG_HOME: '/dispatcher/kit', TEAMRIG_SESSION: 'beta', TEAMRIG_CONNECTOR_TRACKER: 'off', PATH: '/dispatcher/bin' };
+    const planted = { teamrig_home: '/planted/kit', TEAMRIG_SESSION: 'alpha', TEAMRIG_CONNECTOR_TRACKER: 'on', teamrig_connector_chat: 'off', TEAMRIG_MERGE_CHECKS: 'planted', PATH: '/step/bin' };
+    assert.deepEqual(dispatchedEnvOf(dispatcher, planted, [], []), { TEAMRIG_HOME: '/dispatcher/kit', TEAMRIG_CONNECTOR_TRACKER: 'off', TEAMRIG_SESSION: 'alpha', PATH: '/step/bin' });
+  });
+
+  it("gives a step none of the dispatcher's teamrig variables that mark its own session or step (T7104)", () => {
+    const dispatcher = { TEAMRIG_MERGE_HEAD: 'abc', TEAMRIG_PROOF_KEY: VALUE, TEAMRIG_TIME_SCALE: '3', teamrig_connector_chat: 'off', PATH: '/dispatcher/bin' };
+    assert.deepEqual(dispatchedEnvOf(dispatcher, { PATH: '/step/bin' }, [], []), { teamrig_connector_chat: 'off', PATH: '/step/bin' });
   });
 
   it("gives a step the dispatcher's kit home when its parked file names none (T7104)", () => {
