@@ -1276,7 +1276,7 @@ describe('parseConfig', () => {
 
   it('names new branches by Conventional Branch when delivery.branches is absent (T2690)', () => {
     const { config } = parseConfig(ROSTER);
-    assert.deepEqual(config.delivery.branches, { pattern: '{type}/{id}-{slug}', typePatterns: {}, itemTypes: { task: 'feat', bug: 'fix' }, classes: {}, slugMax: 40, enforce: true });
+    assert.deepEqual(config.delivery.branches, { pattern: '{type}/{id}-{slug}', typePatterns: {}, itemTypes: { task: 'feat', bug: 'fix', design: 'docs' }, classes: {}, slugMax: 40, enforce: true });
   });
 
   it("keeps the team's branch pattern, per-type patterns, type maps and slug cap, item types over the defaults", () => {
@@ -1290,7 +1290,7 @@ describe('parseConfig', () => {
     };
     const { config, issues } = parseConfig({ ...ROSTER, delivery: { branches } });
     assert.deepEqual(issues, []);
-    assert.deepEqual(config.delivery.branches, { ...branches, itemTypes: { task: 'feat', bug: 'bugfix' } });
+    assert.deepEqual(config.delivery.branches, { ...branches, itemTypes: { task: 'feat', bug: 'bugfix', design: 'docs' } });
   });
 
   it('reports a bad branch pattern, type, key or slug cap, keeping each default', () => {
@@ -1313,7 +1313,7 @@ describe('parseConfig', () => {
       'delivery.branches.typePatterns.hotfix',
     ]);
     assert.match(issues.find((issue) => issue.path === 'delivery.branches.pattern')?.message ?? '', /needs \{id\} exactly once/);
-    assert.match(issues.find((issue) => issue.path === 'delivery.branches.itemTypes.epic')?.message ?? '', /is no item type \(task, bug\)/);
+    assert.match(issues.find((issue) => issue.path === 'delivery.branches.itemTypes.epic')?.message ?? '', /is no item type \(task, bug, design\)/);
     assert.deepEqual(config.delivery.branches, { ...DEFAULT_BRANCHES, typePatterns: { docs: 'docs/{id}-{slug}' }, classes: { Roadmap: 'feat' } });
   });
 

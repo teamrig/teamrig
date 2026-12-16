@@ -63,8 +63,9 @@ Flags:
   at most 100). `plan` sums the week's sizes against what is left of the limit; `show` prints it, and its
   weighted tokens at the week's W per percent (learned from the meter log, else `budget.weeklyLimitW`, else the
   status line's estimate; see [teamrig budget](#teamrig-budget)) once known.
-- `--type task|bug`: what the item is: a task (the default) or a bug (a fix, an incident, a failure's
-  investigation, a problem's design or the decision on one); its line shows `bug`. A task with no type whose
+- `--type task|bug|design`: what the item is: a task (the default), a bug (a fix, an incident, a failure's
+  investigation, a problem's fix design or the decision on one) or a design (a technical design agreed before it is
+  built, which the team's security reviewer approves); its line shows `bug` or `design`. A task with no type whose
   title or description matches `register.review.hintPattern` prints a `NOTE` asking to type it, when it is added
   and when it starts; `--type task` quiets it.
 - `--critical`: marks a bug in a critical area, whose review asks `--harden` too; its line shows `critical bug`.
@@ -410,8 +411,8 @@ Flags:
   `set --status waiting --waits task:T5`). The owner or a leader above it changes it. A plan that would close a
   loop (`T5 -> T3 -> T5`: T3 already needs T5) is refused with the fix ([errors](errors.md)).
 - `--size <pct>|none`: a new size, in percent of the weekly usage limit, or `none` to clear it.
-- `--type task|bug`: makes the item a task or a bug (`--type task` also quiets the hint); the lead may type any
-  task. A critical bug made a task loses its critical mark.
+- `--type task|bug|design`: makes the item a task, a bug or a design (`--type task` also quiets the hint); the lead
+  may type any task. A critical bug made a task loses its critical mark.
 - `--class <name>|none`: a new work class, one of `priorities.classes` in any case, or `none` to clear it (it then counts as
   `priorities.defaultClass`); a leader above the owner may set it too. A class the team since renamed out of
   `priorities.classes` stays on the task until changed.
@@ -7841,7 +7842,7 @@ start a part of the name: it tells whose branch it is), `{issue}` (the number of
 `{slug}` (the title in lowercase words joined by `-`, task ids left out, cut at a word to
 [delivery.branches.slugMax], default 40) and `{session}` (the task's owner). The branch type is `--type` when
 given, else the one [delivery.branches.classes] maps the task's work class to, else the one
-[delivery.branches.itemTypes] maps its item type to (default: a task `feat`, a bug `fix`);
+[delivery.branches.itemTypes] maps its item type to (default: a task `feat`, a bug `fix`, a design `docs`);
 [delivery.branches.typePatterns] gives a branch type its own pattern. A branch name you give must match the pattern
 or a `typePatterns` entry too, so a project never mixes styles ([delivery.branches.enforce], default on; `false` lets
 any name through). Branches named before keep their names. A rebase or conflict fix goes back to the same branch

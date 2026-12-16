@@ -209,7 +209,7 @@ export function exemptOf(switches: ReadonlySet<string>, by: string): Partial<Tas
   return switches.has('exempt') ? { exempt: by } : switches.has('not-exempt') ? { exempt: null } : {};
 }
 
-/** `--type task|bug`: what the item is (T1252); `--type task` also tells the bug hint the task is no bug. */
+/** `--type task|bug|design`: what the item is (T1252, T7233); `--type task` also tells the bug hint the task is no bug. */
 export function typeOf(text: string): ItemType {
   if (!isItemType(text)) {
     throw new UsageError(`--type "${text}" is not ${ITEM_TYPES.join('|')}`);

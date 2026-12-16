@@ -98,6 +98,13 @@ describe('selectTasks', () => {
     assert.deepEqual(ids({ types: ['task', 'bug'] }), ['T1', 'T2']);
   });
 
+  it('filters design tasks by their type, apart from tasks and bugs (T7233)', () => {
+    const typed = [...tasks, testTask({ id: 'T4', owner: 'alpha', type: 'design' })];
+    const chosen = (types: readonly ItemType[]) => selectTasks(typed, { types }, treeOf(...typed)).map((task) => task.id);
+    assert.deepEqual(chosen(['design']), ['T4']);
+    assert.deepEqual(chosen(['task']), ['T1']);
+  });
+
   it('reads the effective due: a task inherits the earlier due of a task that needs it', () => {
     const held = [testTask({ id: 'T1' }), testTask({ id: 'T2', due: '2030-01-12' }), testTask({ id: 'T3', owner: 'bravo', due: '2030-01-09', after: ['T1'] })];
     const tree = treeOf(...held);

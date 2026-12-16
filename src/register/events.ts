@@ -131,10 +131,11 @@ export function isTaskPrep(value: unknown): value is TaskPrep {
 }
 
 /**
- * What a register item is (`--type`): a `task`, the default, or a `bug`, such as a fix, an incident, the investigation
- * of a failure, a bug's design or the decision about one. What each type does is its row in item-types.ts.
+ * What a register item is (`--type`): a `task`, the default; a `bug`, such as a fix, an incident, the investigation
+ * of a failure, a bug's fix design or the decision about one; or a `design`, a technical design to be agreed before
+ * it is built (T7206). What each type does is its row in item-types.ts.
  */
-export const ITEM_TYPES = ['task', 'bug'] as const;
+export const ITEM_TYPES = ['task', 'bug', 'design'] as const;
 
 export type ItemType = (typeof ITEM_TYPES)[number];
 

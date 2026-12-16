@@ -506,19 +506,20 @@ How teamrig worktree add --task names a new branch, and so its worktree folder: 
 | --- | --- | --- | --- |
 | `pattern` | string | `"{type}/{id}-{slug}"` | The pattern for every branch type without its own: the default gives Conventional Branch names such as feat/t12-parser. |
 | `typePatterns` | map from string to string |  | Per branch type, such as release, its own pattern in place of pattern. |
-| `itemTypes` | [object](#deliverybranchesitemtypes) |  | Per item type, the branch type its branch takes; an item type left out keeps its default (task: feat, bug: fix). |
+| `itemTypes` | [object](#deliverybranchesitemtypes) |  | Per item type, the branch type its branch takes; an item type left out keeps its default (task: feat, bug: fix, design: docs). |
 | `classes` | map from string to string |  | Per work class (priorities.classes), the branch type its tasks' branches take, in place of their item type's, such as chore for Improvements. |
 | `slugMax` | integer (8 to 100) | `40` | The slug, made from the task's title (lowercase words joined by -, task ids left out), is cut at a word to at most this many characters. |
 | `enforce` | boolean | `true` | teamrig worktree add refuses a new branch whose name matches neither pattern nor a typePatterns entry, naming them, so a project never mixes branch styles; a git push of a task branch and a queued ship take such a name only when origin has the branch already. A retry suffix (-2) after a name a pattern makes passes too. false lets any branch name through. |
 
 ## `delivery.branches.itemTypes`
 
-Per item type, the branch type its branch takes; an item type left out keeps its default (task: feat, bug: fix).
+Per item type, the branch type its branch takes; an item type left out keeps its default (task: feat, bug: fix, design: docs).
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
 | `task` | string | `"feat"` | The branch type of a task's branch. |
 | `bug` | string | `"fix"` | The branch type of a bug's branch. |
+| `design` | string | `"docs"` | The branch type of a design's branch: its text is a document. |
 
 ## `delivery.wait`
 

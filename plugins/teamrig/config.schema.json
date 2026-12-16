@@ -1167,7 +1167,7 @@
               }
             },
             "itemTypes": {
-              "description": "Per item type, the branch type its branch takes; an item type left out keeps its default (task: feat, bug: fix).",
+              "description": "Per item type, the branch type its branch takes; an item type left out keeps its default (task: feat, bug: fix, design: docs).",
               "type": "object",
               "properties": {
                 "task": {
@@ -1179,6 +1179,11 @@
                   "description": "The branch type of a bug's branch.",
                   "type": "string",
                   "default": "fix"
+                },
+                "design": {
+                  "description": "The branch type of a design's branch: its text is a document.",
+                  "type": "string",
+                  "default": "docs"
                 }
               },
               "additionalProperties": false
