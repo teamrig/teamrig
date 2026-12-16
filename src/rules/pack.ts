@@ -192,16 +192,19 @@ function queuedSteps(delivery: DeliveryConfig, command: string, cutoff: string |
   if (repos.length === 0) {
     return cutoff === undefined ? '' : ` No queued step (builds, tests, data scripts) starts ${cutoff} [delivery.schedule.queueCutoffUtc].`;
   }
-  const deploy = repos.some((repo) => repo.deploy !== undefined) ? `, deploys through \`${command} deploy\`` : '';
+  // `--detach` parks a queued step or merge as a file the one dispatcher runs: one started in the background without it
+  // keeps a CLI process per step alive while it waits for the lock (~85 MB each, 11 at once seen, T4164). A deploy has
+  // no `--detach`, so it alone is told to run in the background.
+  const deploy = repos.some((repo) => repo.deploy !== undefined) ? `, deploys via \`${command} deploy\` in the background` : '';
   return (
-    ` Builds, tests (in \`${command} test\`) and data scripts go through \`${command} queue\`` +
+    ` Builds, tests (\`${command} test\`), data scripts run via \`${command} queue --detach\`` +
     (cutoff === undefined ? '' : `, none starting ${cutoff}`) +
-    `, merges through \`${command} merge\`${deploy},` +
+    `, merges via \`${command} merge --detach\`${deploy},` +
     // T2301: Claude Code's low-memory stop notice tells a session to get a human's OK before it re-runs what was
     // stopped, and sessions carded the owner for merges the queue would have run. Queued steps, merges and deploys
     // each wait for free memory and the host lock themselves (delivery/memory-gate.ts), so the human's OK adds
     // nothing; a leader's approval and the owner gates (rule 6) still hold.
-    " in the background with no human's OK, re-runs too." +
+    " no human's OK, re-runs too." +
     // Never `queue -- git commit`: a repository's hooks take the lock themselves, and Claude Code's worktree guard
     // refuses that form in a worktree session (the guide's `teamrig queue` section).
     ' Commit with plain `git commit` [delivery].'
