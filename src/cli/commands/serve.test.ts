@@ -211,7 +211,7 @@ describe('teamrig serve', () => {
       const { serve, signals, sleep } = world();
       recorded(kit, serve, true);
       serve.answerProof = (_port, nonce) => proofOf(RECORDED.token, nonce);
-      serve.answerOpenCode = (port, token) => (port === RECORDED_PORT && token === RECORDED.token ? 'code-9' : undefined);
+      serve.answerOneTimeCode = (port, token) => (port === RECORDED_PORT && token === RECORDED.token ? 'code-9' : undefined);
       const result = await kit.run(['serve', '--open'], { serve: serve.ports, signals, sleep });
       assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
       assert.deepEqual(serve.opened, [`http://127.0.0.1:${RECORDED_PORT}${OPEN_PATH}?${OPEN_CODE_KEY}=code-9`]);
@@ -244,7 +244,7 @@ describe('teamrig serve', () => {
         ]);
         recorded(kit, serve, alive);
         serve.answerProof = (_port, nonce) => answer(nonce);
-        serve.answerOpenCode = () => 'stranger-code';
+        serve.answerOneTimeCode = () => 'stranger-code';
         const result = await kit.run(['serve', '--open'], { serve: serve.ports, signals, sleep });
         assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
         assert.equal(held?.port, FAKE_FREE_PORT);

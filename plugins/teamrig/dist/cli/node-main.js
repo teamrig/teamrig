@@ -22,6 +22,7 @@ import { processStoreWriters } from "../core/store-program.js";
 import { NODE_STORE_FOLDERS } from "../plugin-store/node-folders.js";
 import { nodeKitTree } from "../kit/kit-tree.js";
 import { INSTALL_MARK_TIMEOUT_MS, nodeInstallMark } from "../kit/install-mark.js";
+import { nodeLauncherFiles } from "../kit/launcher.js";
 import { chatWebhook } from "../core/webhook.js";
 import { CREDENTIAL_TIMEOUT_MS, systemCredentialKeeper, systemCredentials } from "../core/credentials.js";
 import { nodeHttpClient } from "../core/http.js";
@@ -158,6 +159,7 @@ export async function runWithNode(argv, entry) {
         },
         kitTree: nodeKitTree(),
         installMark: nodeInstallMark(process.platform, nodeProgramRunner(INSTALL_MARK_TIMEOUT_MS), process.env['SystemRoot']),
+        launcherFiles: nodeLauncherFiles,
         mergeGit: GIT_MERGE,
         pulls: GIT_PULLS,
         changeGit: GIT_CHANGES,

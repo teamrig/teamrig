@@ -1,4 +1,5 @@
 import { autoModeFactsOf, kitLines, kitTag } from "../../automode/lines.js";
+import { automodeCodeHostOf } from "../../composition/automode-code-host.js";
 import { resolveKitHome } from "../../core/home.js";
 import { homeRelative } from "../../core/paths.js";
 import { planAllowSync, planProgramPin } from "../../permissions/allow-sync.js";
@@ -68,7 +69,7 @@ export async function uninstall(args, runtime) {
 async function factsOf(runtime) {
     const kit = await openTeamKit(runtime);
     const config = requireConfig(kit, runtime, 'read');
-    return autoModeFactsOf(kit.paths.team, homeRelative(kit.paths.home, runtime.userHome), config);
+    return autoModeFactsOf(kit.paths.team, homeRelative(kit.paths.home, runtime.userHome), config, automodeCodeHostOf(config));
 }
 /** One line per rule or route a change takes out, then per one it puts in, each naming its setting. */
 function stepsOf(path, changes) {

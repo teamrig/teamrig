@@ -104,7 +104,7 @@ async function branchToAdd(args: ParsedArgs, runtime: CliRuntime, team: TeamAt |
   }
   const { config } = team;
   const named = taskBranchName(
-    { id, title: task.title, owner: task.owner, ref: task.ref, itemType: itemTypeOf(task), workClass: classOf(task, config.focus) },
+    { id, title: task.title, owner: task.owner, ref: task.ref, itemType: itemTypeOf(task), workClass: classOf(task, config.priorities) },
     config.delivery.branches,
     type,
   );

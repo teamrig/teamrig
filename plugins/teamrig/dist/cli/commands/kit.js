@@ -8,7 +8,7 @@ import { clientRootOf } from "../../exec/client-integrity.js";
 import { hookLauncher, launcherFollowing, syncKitLauncher } from "../../kit/hook-launcher.js";
 import { kitAutoUpdateText, readKitAutoUpdate, sameKitAutoUpdate, writeKitAutoUpdate } from "../../kit/kit-auto-update.js";
 import { recordKitAutoInstalled } from "../../kit/kit-auto-install.js";
-import { kitMarkedPaths, markedMutex } from "../../kit/install-mark.js";
+import { kitInstallMutex } from "../../kit/speed-cache-seed.js";
 import { isKitChannel, KIT_CHANNELS } from "../../kit/kit-release.js";
 import { applyKitUpdate, findKitUpdate, releaseSource } from "../../kit/kit-update.js";
 import { findProgram } from "../../open/host-program.js";
@@ -55,7 +55,7 @@ function kitLogOf(runtime, kitHome, command) {
  * the change did happen, and the next locked change sets it.
  */
 function commandLockOf(runtime, kitHome) {
-    return markedMutex(fileLockOf(runtime, kitInstallLockPath(kitHome), KIT_COMMAND_LOCK), runtime.installMark, kitMarkedPaths(kitHome), (error) => {
+    return kitInstallMutex(fileLockOf(runtime, kitInstallLockPath(kitHome), KIT_COMMAND_LOCK), runtime.installMark, runtime.launcherFiles, kitHome, (error) => {
         runtime.out.stderr(`NOTE ${errorMessage(error)}; the next teamrig kit change sets it again`);
     });
 }

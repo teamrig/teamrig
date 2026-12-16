@@ -40,7 +40,7 @@ export function gateOf(request, key) {
         return { kind: 'through', by: 'proof' };
     }
     if (safe && request.path === OPEN_PATH) {
-        const cookie = key.credentials.redeemOpenCode(request.query.get(OPEN_CODE_KEY));
+        const cookie = key.credentials.redeemOneTimeCode(request.query.get(OPEN_CODE_KEY));
         return cookie === undefined ? refused(401, 'the open code is unknown, spent or older than a minute') : { kind: 'through', by: 'open', cookie };
     }
     const bearer = bearerOf(request.headers.get('authorization'));

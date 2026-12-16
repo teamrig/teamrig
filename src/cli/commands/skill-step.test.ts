@@ -28,7 +28,7 @@ describe('teamrig skills step', () => {
     const codex = printed(await kit.run(['skills', 'step', 'host.hooks-file', '--host', 'codex-cli'], options));
     assert.equal(codex[0], 'Codex CLI:');
     const claude = printed(await kit.run(['skills', 'step', 'host.hooks-file', '--host', 'claude-code'], options));
-    assert.deepEqual(claude, ['No adapter in use here serves host.hooks-file; Codex CLI, Antigravity CLI would.', STEPS['host.hooks-file'].fallback]);
+    assert.deepEqual(claude, ['No adapter in use here serves host.hooks-file; Codex CLI, Antigravity CLI, OpenCode would.', STEPS['host.hooks-file'].fallback]);
   });
 
   it('prints the text of each connector the team config uses', async () => {

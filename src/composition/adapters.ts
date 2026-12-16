@@ -3,13 +3,12 @@ export type AdapterTable = Readonly<Record<string, string>>;
 
 /**
  * The adapters teamrig ships with. This folder is the one place that names them: the rest of teamrig reaches a
- * tool through the ports the loader hands it, so a new adapter is a folder and a row here.
+ * tool through the ports the loader hands it, so a new adapter is a folder and a row here. The path is built from the
+ * id, so a host's word is written once in the list.
  */
-export const HOST_ADAPTERS: AdapterTable = {
-  'claude-code': '../adapters/hosts/claude-code',
-  'codex-cli': '../adapters/hosts/codex-cli',
-  'antigravity-cli': '../adapters/hosts/antigravity-cli',
-};
+export const HOST_ADAPTERS: AdapterTable = Object.fromEntries(
+  ['claude-code', 'codex-cli', 'antigravity-cli', 'opencode'].map((id) => [id, `../adapters/hosts/${id}`]),
+);
 
 /** The host teamrig asks its host ports of, until a team's config names another. */
 export const DEFAULT_HOST = 'claude-code';

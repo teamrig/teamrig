@@ -1,4 +1,4 @@
-import { bundleFromJSON } from '@sigstore/bundle';
+import { bundleFromJSON, type Bundle } from '@sigstore/bundle';
 import { TrustedRoot } from '@sigstore/protobuf-specs';
 import { Verifier, toSignedEntity, toTrustMaterial, type ObjectIdentifierValuePair, type VerificationPolicy } from '@sigstore/verify';
 import { errorMessage, isRecord, recordField, stringField } from '../core/guards.ts';
@@ -6,8 +6,8 @@ import { errorMessage, isRecord, recordField, stringField } from '../core/guards
 /**
  * The check `kit update` makes of a release's Sigstore attestation bundle, in teamrig rather than through gh (T6917):
  * @sigstore/verify checks the Fulcio chain to the pinned trusted root, the Rekor entry and its signed time, and the DSSE
- * signature; this code holds the certificate to the signer policy the release host's adapter gives (the workflow,
- * issuer, runner, repository and ref gh was given) and checks the in-toto statement's predicate and its one subject,
+ * signature; this code holds the certificate to a signer policy the release host's adapter gives (the workflow,
+ * issuer, runner, repository and ref gh was given, and the repository's ID, which a rename keeps) and checks the in-toto statement's predicate and its one subject,
  * the integrity list by name and sha256. The policy is data: which CI signs a release is the adapter's to say.
  */
 
@@ -26,6 +26,12 @@ export interface SignerPolicy {
   readonly sourceRepositoryUri: string;
   /** The ref the run came from (Fulcio's Source Repository Ref). */
   readonly sourceRepositoryRef: string;
+  /**
+   * The repository's numeric ID (Fulcio's Source Repository Identifier). A rename keeps it while it changes the name
+   * the other fields hold, and a repository made later under an old name gets another, so it holds the signer to the
+   * one repository whatever it is called.
+   */
+  readonly sourceRepositoryIdentifier: string;
 }
 
 /** What the attestation must say it is about: the list's subject name and its sha256 (clientFileHash, LF line ends as the build wrote it). */
@@ -47,6 +53,7 @@ const FULCIO_OID = {
   runnerEnvironment: [1, 3, 6, 1, 4, 1, 57264, 1, 11],
   sourceRepositoryUri: [1, 3, 6, 1, 4, 1, 57264, 1, 12],
   sourceRepositoryRef: [1, 3, 6, 1, 4, 1, 57264, 1, 14],
+  sourceRepositoryIdentifier: [1, 3, 6, 1, 4, 1, 57264, 1, 15],
 } as const;
 
 /** `text` as a DER UTF8String, the form Fulcio's v2 extensions hold their value in. */
@@ -76,6 +83,7 @@ export function releasePolicy(signer: SignerPolicy): VerificationPolicy {
       oid(FULCIO_OID.runnerEnvironment, signer.runnerEnvironment),
       oid(FULCIO_OID.sourceRepositoryUri, signer.sourceRepositoryUri),
       oid(FULCIO_OID.sourceRepositoryRef, signer.sourceRepositoryRef),
+      oid(FULCIO_OID.sourceRepositoryIdentifier, signer.sourceRepositoryIdentifier),
     ],
   };
 }
@@ -108,21 +116,33 @@ function statementSubjects(payload: Buffer): readonly Subject[] | undefined {
 }
 
 /**
- * Verifies one Sigstore bundle (its JSON as the release host serves it) against `trustedRoot` and `signer`, and
- * that its statement attests `list` and nothing else. Fails closed: any throw, another payload or predicate, or a
- * statement of more than one subject (which release it is would stay unsaid) is a failure, with what failed named.
+ * Verifies one Sigstore bundle (its JSON as the release host serves it) against `trustedRoot` and one of `signers`,
+ * and that its statement attests `list` and nothing else. Several signers stand for one repository under each name
+ * it had: a release signed before a rename names the old one. Fails closed: no signer, any throw, another payload or
+ * predicate, or a statement of more than one subject (which release it is would stay unsaid) is a failure, with what
+ * failed named.
  */
-export function verifyListBundle(bundleJson: unknown, trustedRoot: unknown, signer: SignerPolicy, list: AttestedList): BundleCheck {
-  let envelope: SignedEnvelope | undefined;
+export function verifyListBundle(bundleJson: unknown, trustedRoot: unknown, signers: readonly SignerPolicy[], list: AttestedList): BundleCheck {
+  if (signers.length === 0) return { kind: 'failed', why: 'no signer policy was given to hold the bundle to' };
+  let verifier: Verifier;
+  let bundle: Bundle;
   try {
-    const bundle = bundleFromJSON(bundleJson);
-    const verifier = new Verifier(toTrustMaterial(TrustedRoot.fromJSON(trustedRoot)));
-    verifier.verify(toSignedEntity(bundle), releasePolicy(signer));
-    envelope = bundle.content.$case === 'dsseEnvelope' ? bundle.content.dsseEnvelope : undefined;
+    bundle = bundleFromJSON(bundleJson);
+    verifier = new Verifier(toTrustMaterial(TrustedRoot.fromJSON(trustedRoot)));
   } catch (error) {
     return { kind: 'failed', why: `the bundle did not verify: ${errorMessage(error)}` };
   }
-  return checkStatement(envelope, list);
+  const whys: string[] = [];
+  for (const signer of signers) {
+    try {
+      verifier.verify(toSignedEntity(bundle), releasePolicy(signer));
+    } catch (error) {
+      whys.push(errorMessage(error));
+      continue;
+    }
+    return checkStatement(bundle.content.$case === 'dsseEnvelope' ? bundle.content.dsseEnvelope : undefined, list);
+  }
+  return { kind: 'failed', why: `the bundle did not verify: ${[...new Set(whys)].join('; ')}` };
 }
 
 /** The signed content of a bundle that verified: its DSSE envelope's payload and its type. */

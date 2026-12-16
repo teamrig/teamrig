@@ -4,7 +4,7 @@ import { FakeClock } from '../testing/fake-clock.ts';
 import { serveApp, textAnswer } from './app.ts';
 import { isProof, ServeCredentials } from './credentials.ts';
 import type { ServeHandler } from './listener.ts';
-import { nodeAskOpenCode, nodeAskProof, nodeLocalListener, serveRequestOf } from './node-listener.ts';
+import { nodeAskOneTimeCode, nodeAskProof, nodeLocalListener, serveRequestOf } from './node-listener.ts';
 
 const TOKEN = 'a-start-token';
 
@@ -104,17 +104,17 @@ describe('nodeAskProof', () => {
   });
 });
 
-describe('nodeAskOpenCode', () => {
+describe('nodeAskOneTimeCode', () => {
   it('gets a one-time open code with the token, and nothing with a wrong one', async () => {
     let port = 0;
     const credentials = new ServeCredentials(TOKEN, new FakeClock(1_000));
     const listening = await nodeLocalListener.listen(0, (request) => serveApp({ port, credentials, routes: new Map(), fallback: async () => textAnswer(404, 'no such path\n') })(request));
     port = listening.port;
     try {
-      const code = await nodeAskOpenCode(port, TOKEN);
+      const code = await nodeAskOneTimeCode(port, TOKEN);
       assert.ok(code !== undefined);
-      assert.ok(credentials.redeemOpenCode(code) !== undefined);
-      assert.equal(await nodeAskOpenCode(port, 'a-wrong-token'), undefined);
+      assert.ok(credentials.redeemOneTimeCode(code) !== undefined);
+      assert.equal(await nodeAskOneTimeCode(port, 'a-wrong-token'), undefined);
     } finally {
       await listening.close();
     }
@@ -124,7 +124,7 @@ describe('nodeAskOpenCode', () => {
     const listening = await nodeLocalListener.listen(0, () => Promise.reject(new Error('unused')));
     const { port } = listening;
     await listening.close();
-    assert.equal(await nodeAskOpenCode(port, TOKEN), undefined);
+    assert.equal(await nodeAskOneTimeCode(port, TOKEN), undefined);
   });
 });
 

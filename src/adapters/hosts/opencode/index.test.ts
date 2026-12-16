@@ -1,0 +1,42 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { API_VERSION, apiVersionNotice, hostAdapterProblems, hostDeclarationProblems, installRouteProblems, isUnsupported } from '../../../plugin-api/index.ts';
+import { hostDeps } from '../../../testing/adapter-deps.ts';
+import { declaration } from './declaration.ts';
+import adapter from './index.ts';
+
+describe('the OpenCode adapter', () => {
+  it('declares a valid host for the plugin API of this teamrig', () => {
+    assert.deepEqual(hostDeclarationProblems(declaration), []);
+    assert.deepEqual(hostAdapterProblems(adapter), []);
+    assert.equal(declaration.id, 'opencode');
+    assert.equal(declaration.name, 'OpenCode');
+    assert.equal(apiVersionNotice(declaration.apiVersion, API_VERSION), undefined);
+  });
+
+  it('answers every host feature of the registry, honestly', () => {
+    // 60 rows at the registry this slice was built against; hostDeclarationProblems refuses a missing or stray id.
+    assert.equal(Object.keys(declaration.manifest).length, 60);
+    for (const row of Object.values(declaration.manifest)) {
+      assert.ok(row.kind === 'partial' || row.kind === 'unsupported' || row.kind === 'supported');
+    }
+  });
+
+  it('declares the shell mark and the session id the live 2.5.1 run proved', () => {
+    assert.deepEqual(declaration.sessionVariables, { marks: ['AI_AGENT'], identity: ['OPENCODE_SESSION_ID'] });
+    assert.ok(declaration.repoGlobs.includes('**/.opencode/**'));
+    assert.ok(declaration.repoGlobs.includes('opencode.jsonc'));
+  });
+
+  it('names every port, builds the bridge, its calls, paths, secrets and writer, and unsupports the rest', () => {
+    const ports = adapter.create(hostDeps());
+    assert.deepEqual(Object.keys(ports), ['hooks', 'toolCall', 'transcripts', 'transcriptFiles', 'usage', 'statusLine', 'paths', 'secrets', 'permissions', 'plugin', 'launcher', 'models', 'steps', 'userHooks', 'pluginSkills', 'moveFiles']);
+    for (const name of ['hooks', 'toolCall', 'paths', 'secrets', 'userHooks'] as const) {
+      assert.equal(isUnsupported(ports[name]), false, name);
+    }
+    for (const name of ['transcripts', 'transcriptFiles', 'usage', 'statusLine', 'permissions', 'plugin', 'launcher', 'models', 'steps', 'pluginSkills', 'moveFiles'] as const) {
+      assert.equal(isUnsupported(ports[name]), true, name);
+    }
+    assert.deepEqual(installRouteProblems(ports), []);
+  });
+});

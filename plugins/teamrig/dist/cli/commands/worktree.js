@@ -94,7 +94,7 @@ async function branchToAdd(args, runtime, team) {
         throw new RefusedError(`team ${team.name}'s register has no ${id}`);
     }
     const { config } = team;
-    const named = taskBranchName({ id, title: task.title, owner: task.owner, ref: task.ref, itemType: itemTypeOf(task), workClass: classOf(task, config.focus) }, config.delivery.branches, type);
+    const named = taskBranchName({ id, title: task.title, owner: task.owner, ref: task.ref, itemType: itemTypeOf(task), workClass: classOf(task, config.priorities) }, config.delivery.branches, type);
     if (named.kind === 'refused') {
         throw new RefusedError(named.reason);
     }

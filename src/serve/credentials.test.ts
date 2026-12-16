@@ -24,35 +24,35 @@ describe('ServeCredentials', () => {
 
   it('swaps an open code once for a new cookie value, never the token', () => {
     const held = credentials();
-    const code = held.issueOpenCode();
-    const cookie = held.redeemOpenCode(code);
+    const code = held.issueOneTimeCode();
+    const cookie = held.redeemOneTimeCode(code);
     assert.equal(cookie, 'v2');
     assert.notEqual(cookie, 'the-token');
     assert.equal(held.isCookie(cookie), true);
-    assert.equal(held.redeemOpenCode(code), undefined, 'a replayed code is refused');
+    assert.equal(held.redeemOneTimeCode(code), undefined, 'a replayed code is refused');
   });
 
   it('refuses an open code once a minute has passed, and one it never issued', () => {
     const clock = new FakeClock(1_000);
     const held = credentials(clock);
-    const code = held.issueOpenCode();
+    const code = held.issueOneTimeCode();
     clock.advance(OPEN_CODE_MS);
-    assert.equal(held.redeemOpenCode(code), undefined);
-    assert.equal(held.redeemOpenCode('never-issued'), undefined);
-    assert.equal(held.redeemOpenCode(null), undefined);
+    assert.equal(held.redeemOneTimeCode(code), undefined);
+    assert.equal(held.redeemOneTimeCode('never-issued'), undefined);
+    assert.equal(held.redeemOneTimeCode(null), undefined);
   });
 
   it('takes a code just inside its minute', () => {
     const clock = new FakeClock(1_000);
     const held = credentials(clock);
-    const code = held.issueOpenCode();
+    const code = held.issueOneTimeCode();
     clock.advance(OPEN_CODE_MS - 1);
-    assert.notEqual(held.redeemOpenCode(code), undefined);
+    assert.notEqual(held.redeemOneTimeCode(code), undefined);
   });
 
   it('takes neither the token nor an open code as a cookie', () => {
     const held = credentials();
-    const code = held.issueOpenCode();
+    const code = held.issueOneTimeCode();
     assert.equal(held.isCookie('the-token'), false);
     assert.equal(held.isCookie(code), false);
     assert.equal(held.isCookie(undefined), false);
@@ -62,7 +62,7 @@ describe('ServeCredentials', () => {
     const held = credentials();
     const cookies: string[] = [];
     for (let i = 0; i <= MAX_COOKIES; i += 1) {
-      const cookie = held.redeemOpenCode(held.issueOpenCode());
+      const cookie = held.redeemOneTimeCode(held.issueOneTimeCode());
       assert.ok(cookie !== undefined);
       cookies.push(cookie);
     }

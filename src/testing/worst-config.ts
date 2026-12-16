@@ -63,7 +63,7 @@ export function worstCaseConfig(wording: Wording = { pushToProtected: 'ask', hoo
     },
     alerts: { persistentFailureHours: CONFIG_LIMITS.persistentFailureHours.max },
     // A class name is at most 32 characters (WORK_CLASS_NAME); the lead's slice line prints the Maintenance one.
-    focus: {
+    priorities: {
       classes: ['Roadmap', longest('m', 32), 'Improvements'],
       maintenanceClass: longest('m', 32),
       allocation: { Roadmap: 60, [longest('m', 32)]: 25, Improvements: 15 },

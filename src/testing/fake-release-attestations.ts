@@ -10,6 +10,7 @@ export const FAKE_RELEASE_SIGNER: SignerPolicy = {
   runnerEnvironment: 'hosted',
   sourceRepositoryUri: 'https://ci.example.test/acme/tool',
   sourceRepositoryRef: 'refs/heads/main',
+  sourceRepositoryIdentifier: '1',
 };
 
 /**
@@ -41,11 +42,11 @@ export class FakeReleaseAttestations implements ReleaseAttestations {
     this.asked.push(sha256);
     const names = this.filed.get(sha256);
     if (names === undefined) return { kind: 'missing', where: this.where };
-    return { kind: 'served', bundles: names.map((subject) => ({ subject, sha256 })), signer: FAKE_RELEASE_SIGNER };
+    return { kind: 'served', bundles: names.map((subject) => ({ subject, sha256 })), signers: [FAKE_RELEASE_SIGNER] };
   }
 
   /** Passes a bundle filed for exactly this list's digest and subject name. */
-  readonly verify: BundleVerifier = async (bundle, _signer, list) => {
+  readonly verify: BundleVerifier = async (bundle, _signers, list) => {
     if (!isRecord(bundle) || bundle['sha256'] !== list.sha256) return { kind: 'failed', why: 'the bundle is for another digest' };
     if (bundle['subject'] !== list.name) return { kind: 'failed', why: `the bundle names ${String(bundle['subject'])}, not ${list.name}` };
     return { kind: 'verified', sha256: list.sha256 };

@@ -9,7 +9,7 @@ import { clientRootOf } from '../../exec/client-integrity.ts';
 import { hookLauncher, launcherFollowing, syncKitLauncher, type KitLauncherSync } from '../../kit/hook-launcher.ts';
 import { kitAutoUpdateText, readKitAutoUpdate, sameKitAutoUpdate, writeKitAutoUpdate, type KitAutoUpdate } from '../../kit/kit-auto-update.ts';
 import { recordKitAutoInstalled } from '../../kit/kit-auto-install.ts';
-import { kitMarkedPaths, markedMutex } from '../../kit/install-mark.ts';
+import { kitInstallMutex } from '../../kit/speed-cache-seed.ts';
 import { isKitChannel, KIT_CHANNELS, type KitChannel } from '../../kit/kit-release.ts';
 import { applyKitUpdate, findKitUpdate, releaseSource, type KitUpdatePorts } from '../../kit/kit-update.ts';
 import { findProgram } from '../../open/host-program.ts';
@@ -51,7 +51,7 @@ import { readUserSettings } from '../user-settings.ts';
 
 const LATEST = 'latest';
 
-type KitRuntime = Pick<CliRuntime, 'kitTree' | 'installMark' | 'env' | 'userHome' | 'out'> & FileLockRuntime;
+type KitRuntime = Pick<CliRuntime, 'kitTree' | 'installMark' | 'launcherFiles' | 'env' | 'userHome' | 'out'> & FileLockRuntime;
 
 function kitHomeOf(runtime: KitRuntime): string {
   return resolveKitHome(runtime.env, runtime.userHome);
@@ -83,7 +83,7 @@ function kitLogOf(runtime: Pick<CliRuntime, 'files' | 'clock' | 'out'>, kitHome:
  * the change did happen, and the next locked change sets it.
  */
 function commandLockOf(runtime: KitRuntime, kitHome: string): Mutex {
-  return markedMutex(fileLockOf(runtime, kitInstallLockPath(kitHome), KIT_COMMAND_LOCK), runtime.installMark, kitMarkedPaths(kitHome), (error) => {
+  return kitInstallMutex(fileLockOf(runtime, kitInstallLockPath(kitHome), KIT_COMMAND_LOCK), runtime.installMark, runtime.launcherFiles, kitHome, (error) => {
     runtime.out.stderr(`NOTE ${errorMessage(error)}; the next teamrig kit change sets it again`);
   });
 }

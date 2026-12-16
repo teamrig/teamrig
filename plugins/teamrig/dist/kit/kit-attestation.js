@@ -4,7 +4,7 @@ import { CLIENT_MANIFEST, clientFileHash } from "../exec/client-integrity.js";
  * The check `teamrig kit update` makes before it installs a release (T5278 design D, C3; T6917 without gh): the
  * release's integrity list, which holds the sha256 of every dist file, carries a build provenance attestation that the
  * release repository's release workflow signed on main, its one subject named by the release's tag. The release host's
- * adapter serves the bundles filed under the list's digest, with the signer policy they must meet; each is verified
+ * adapter serves the bundles filed under the list's digest, with the signer policies they may meet; each is verified
  * here (kit-sigstore.ts) against the pinned Sigstore trusted root, so the host is trusted for nothing but delivery.
  */
 /** The ref the release workflow runs on for a release. */
@@ -20,12 +20,12 @@ export function attestedListName(version) {
  * only `kit update` and `kit auto-install` make.
  */
 export function sigstoreVerifier(trustedRoot) {
-    return async (bundleJson, signer, list) => {
+    return async (bundleJson, signers, list) => {
         const [{ verifyListBundle }, root] = await Promise.all([
             import("./kit-sigstore.js"),
             trustedRoot === undefined ? import("./sigstore-trusted-root.js").then((loaded) => loaded.SIGSTORE_TRUSTED_ROOT) : trustedRoot,
         ]);
-        return verifyListBundle(bundleJson, root, signer, list);
+        return verifyListBundle(bundleJson, root, signers, list);
     };
 }
 /**
@@ -46,7 +46,7 @@ export async function checkAttestation(ports, release, pluginRoot) {
         return { kind: 'failed', why: `${what}: ${read.why}` };
     if (read.kind === 'missing')
         return { kind: 'failed', why: `${what} has no attestation in ${read.where}` };
-    const checks = await Promise.all(read.bundles.map((bundle) => ports.verify(bundle, read.signer, list)));
+    const checks = await Promise.all(read.bundles.map((bundle) => ports.verify(bundle, read.signers, list)));
     const verified = checks.filter((check) => check.kind === 'verified').length;
     if (verified === 1)
         return { kind: 'verified', sha256: list.sha256 };

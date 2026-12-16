@@ -32,16 +32,16 @@ class AnsweringAttestations implements ReleaseAttestations {
 
 /** A host serving these bundles under the fake signer. */
 function served(...bundles: readonly unknown[]): AnsweringAttestations {
-  return new AnsweringAttestations({ kind: 'served', bundles, signer: FAKE_RELEASE_SIGNER });
+  return new AnsweringAttestations({ kind: 'served', bundles, signers: [FAKE_RELEASE_SIGNER] });
 }
 
 describe('kit attestation', () => {
   let files: MemoryFiles;
-  let asked: { readonly bundle: unknown; readonly signer: SignerPolicy; readonly list: AttestedList }[];
+  let asked: { readonly bundle: unknown; readonly signers: readonly SignerPolicy[]; readonly list: AttestedList }[];
 
   /** A verifier passing a bundle `{ good: true }` and failing any other, naming it. */
-  const verify: BundleVerifier = async (bundle, signer, list) => {
-    asked.push({ bundle, signer, list });
+  const verify: BundleVerifier = async (bundle, signers, list) => {
+    asked.push({ bundle, signers, list });
     return isRecord(bundle) && bundle['good'] === true ? { kind: 'verified', sha256: list.sha256 } : { kind: 'failed', why: 'the bundle did not verify: bad' };
   };
 
@@ -55,7 +55,7 @@ describe('kit attestation', () => {
     const attestations = served({ good: true });
     assert.deepEqual(await checkAttestation({ attestations, files, verify }, RELEASE, PLUGIN), { kind: 'verified', sha256: SHA });
     assert.deepEqual(attestations.asked, [SHA]);
-    assert.deepEqual(asked, [{ bundle: { good: true }, signer: FAKE_RELEASE_SIGNER, list: { name: attestedListName('0.510.0'), sha256: SHA } }]);
+    assert.deepEqual(asked, [{ bundle: { good: true }, signers: [FAKE_RELEASE_SIGNER], list: { name: attestedListName('0.510.0'), sha256: SHA } }]);
   });
 
   it('hashes a list checked out with CRLF line ends as the build wrote it, with LF', async () => {

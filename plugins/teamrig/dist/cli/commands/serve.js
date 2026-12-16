@@ -47,7 +47,7 @@ export async function serve(args, runtime) {
         if (!open) {
             return EXIT.ok;
         }
-        const code = await runtime.serve.askOpenCode(reused.port, reused.token);
+        const code = await runtime.serve.askOneTimeCode(reused.port, reused.token);
         if (code === undefined) {
             runtime.out.stderr(`FAILED the service at ${addressOf(reused.port)} gave no open code; run teamrig serve --open again`);
             return EXIT.failed;
@@ -82,7 +82,7 @@ export async function serve(args, runtime) {
         await store.writePrivate(serveRecordText({ port, pid: runtime.pid, token, version: KIT_VERSION }));
         runtime.out.stdout(`teamrig serve runs at ${addressOf(port)}; Ctrl-C ends it`);
         if (open) {
-            await openAt(runtime, port, credentials.issueOpenCode());
+            await openAt(runtime, port, credentials.issueOneTimeCode());
         }
         return await served(runtime, kitHome, onSignal.stop);
     }

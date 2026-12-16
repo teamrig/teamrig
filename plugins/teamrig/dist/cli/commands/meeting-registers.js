@@ -11,7 +11,7 @@ export function agendaRegisterOf(rolled, runtime) {
         tree: taskTreeOf(rolled, runtime),
         ownerMarker: rolled.config.register.ownerSource,
         requireGate: rolled.config.register.requireDecisionCard,
-        focus: rolled.config.focus,
+        focus: rolled.config.priorities,
         dedicatedOwners: rolled.config.decisions.dedicatedOwners,
     };
 }
@@ -34,7 +34,7 @@ export function decisionAgendaOf({ own, teams }, runtime, now, carried) {
         ...agendaRegisterOf(own, runtime),
         below,
         now,
-        improvementsDay: own.config.focus.improvementsDay,
+        improvementsDay: own.config.priorities.improvementsDay,
         carried,
         ownMeetings: [...ownMeetings].map(([team, registers]) => ({ team, registers })),
     };

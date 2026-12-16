@@ -98,9 +98,10 @@ export interface HostUserHooks {
    * Merges teamrig's hooks file (`source`, as the plugin ships it, parsed) into the person's (`current`, empty when
    * there is none), with the plugin installed at `pluginRoot`: teamrig's earlier handlers are replaced, the person's
    * kept. A host whose lines run the kit launcher (`kitLauncher`) writes `launcher` in place of the plugin folder,
-   * and refuses when it is not given; a host that runs from the plugin folder leaves it unread.
+   * and refuses when it is not given; a host that runs from the plugin folder leaves it unread. `node` is the absolute
+   * Node.js path the run started with, for a host whose generated files must start it (OpenCode's plugin).
    */
-  merge(current: JsonRecord, source: unknown, pluginRoot: string, launcher?: HookLauncher): UserHooksAnswer;
+  merge(current: JsonRecord, source: unknown, pluginRoot: string, launcher?: HookLauncher, node?: string): UserHooksAnswer;
   /**
    * Set when the host's lines run the kit launcher, so `setup hooks` refuses until the kit home can run them and
    * `kit uninstall` takes them out before it removes the launcher; left out for a host whose lines name the plugin

@@ -33,6 +33,7 @@ import { admitBusyText, admitTab, dropTabHold } from "../headroom.js";
 import { cacheBinOf, childEnvOf, hostNameOf, launcherOf, launchHostOf, modeVariablesOf, recordHostNameOf } from "../host.js";
 import { findTeam, issueText, loadedConfig, openKit, reloadTeamConfig, requireConfig, rosterOf, sessionIdOf, teamZone } from "../kit.js";
 import { liveRunOf, liveRunText, unknownRunText } from "../live-run.js";
+import { movedRefusal } from "../moved-guard.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { launchListing } from "../skill-listing.js";
 import { tabFocusOf } from "../tab-focus.js";
@@ -203,10 +204,15 @@ async function ownHostRun(caller, kit, id) {
  * team count it before free memory shows it), and a closed one's reopen logged once its tab opened (fresh on its
  * handover while its refresh is ready, T2354). A home close
  * (a hire that never ran, T1364) opens as a new hire does, its reopen logged too.
- * It runs on the session's own host (ownHostRun), whichever host the caller works in.
+ * It runs on the session's own host (ownHostRun), whichever host the caller works in. A session of a team moved to
+ * another machine is refused (T6529): the write guard reads only the team the run acts for, and an open, meeting or
+ * reopen from another team of the tree names the session's own.
  */
 export async function openSession(caller, kit, config, roster, request) {
     const { team, id, project, terminal, asked, focus } = request;
+    const moved = config.team?.moved;
+    if (moved !== undefined)
+        throw new RefusedError(movedRefusal(team, moved, teamZone(config, caller)));
     const runtime = await ownHostRun(caller, kit, id);
     const name = roster.nameOf(id) ?? id;
     await refuseLiveRun(runtime, kit, roster, id, name);

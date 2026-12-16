@@ -80,7 +80,7 @@ const CHILD_TAKES = {
     rush: 'copy',
     replies: 'copy',
     statusLine: 'copy',
-    focus: 'copy',
+    priorities: 'copy',
     levels: 'copy',
 };
 const TAKES = new Map(Object.entries(CHILD_TAKES));

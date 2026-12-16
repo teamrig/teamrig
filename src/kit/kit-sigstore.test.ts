@@ -17,6 +17,13 @@ const SIGNER: SignerPolicy = {
   runnerEnvironment: 'github-hosted',
   sourceRepositoryUri: 'https://github.com/teamrig/teamrig',
   sourceRepositoryRef: 'refs/heads/main',
+  sourceRepositoryIdentifier: '1418698311',
+};
+// The same repository under the name it is to be renamed to: its ID is kept, the names in its certificates change.
+const RENAMED: SignerPolicy = {
+  ...SIGNER,
+  subjectAlternativeName: 'https://github.com/teamrig/core/.github/workflows/release.yml@refs/heads/main',
+  sourceRepositoryUri: 'https://github.com/teamrig/core',
 };
 
 async function bundle(): Promise<JsonRecord> {
@@ -36,22 +43,22 @@ function withPayload(original: JsonRecord, edit: (statement: string) => string):
 
 describe('verifyListBundle', () => {
   it('verifies the release workflow attestation of a real release list', async () => {
-    assert.deepEqual(verifyListBundle(await bundle(), SIGSTORE_TRUSTED_ROOT, SIGNER, LIST), { kind: 'verified', sha256: LIST.sha256 });
+    assert.deepEqual(verifyListBundle(await bundle(), SIGSTORE_TRUSTED_ROOT, [SIGNER], LIST), { kind: 'verified', sha256: LIST.sha256 });
   });
 
   it('fails another list digest under the same name', async () => {
-    const check = verifyListBundle(await bundle(), SIGSTORE_TRUSTED_ROOT, SIGNER, { ...LIST, sha256: '0'.repeat(64) });
+    const check = verifyListBundle(await bundle(), SIGSTORE_TRUSTED_ROOT, [SIGNER], { ...LIST, sha256: '0'.repeat(64) });
     assert.equal(check.kind, 'failed');
   });
 
   it('fails the list of another release, its name not the subject', async () => {
-    const check = verifyListBundle(await bundle(), SIGSTORE_TRUSTED_ROOT, SIGNER, { ...LIST, name: 'teamrig-v0.551.0.integrity.json' });
+    const check = verifyListBundle(await bundle(), SIGSTORE_TRUSTED_ROOT, [SIGNER], { ...LIST, name: 'teamrig-v0.551.0.integrity.json' });
     assert.equal(check.kind, 'failed');
   });
 
   it('fails a statement edited after signing', async () => {
     const edited = withPayload(await bundle(), (text) => text.replace('teamrig-v0.550.0', 'teamrig-v0.551.0'));
-    const check = verifyListBundle(edited, SIGSTORE_TRUSTED_ROOT, SIGNER, { ...LIST, name: 'teamrig-v0.551.0.integrity.json' });
+    const check = verifyListBundle(edited, SIGSTORE_TRUSTED_ROOT, [SIGNER], { ...LIST, name: 'teamrig-v0.551.0.integrity.json' });
     assert.equal(check.kind, 'failed');
     assert.match(check.kind === 'failed' ? check.why : '', /did not verify/u);
   });
@@ -63,20 +70,36 @@ describe('verifyListBundle', () => {
     ['a self-hosted runner', { ...SIGNER, runnerEnvironment: 'self-hosted' }],
     ['another repository', { ...SIGNER, sourceRepositoryUri: 'https://github.com/teamrig/teamrig-pane' }],
     ['another ref', { ...SIGNER, sourceRepositoryRef: 'refs/heads/release' }],
+    ['another repository under the same name', { ...SIGNER, sourceRepositoryIdentifier: '1418698312' }],
   ] as const) {
     it(`fails a signer of ${what}`, async () => {
-      const check = verifyListBundle(await bundle(), SIGSTORE_TRUSTED_ROOT, signer, LIST);
+      const check = verifyListBundle(await bundle(), SIGSTORE_TRUSTED_ROOT, [signer], LIST);
       assert.equal(check.kind, 'failed');
     });
   }
 
+  it("verifies a release signed under the repository's old name when the signers name it beside the new one, in either order", async () => {
+    assert.deepEqual(verifyListBundle(await bundle(), SIGSTORE_TRUSTED_ROOT, [RENAMED, SIGNER], LIST), { kind: 'verified', sha256: LIST.sha256 });
+    assert.deepEqual(verifyListBundle(await bundle(), SIGSTORE_TRUSTED_ROOT, [SIGNER, RENAMED], LIST), { kind: 'verified', sha256: LIST.sha256 });
+  });
+
+  it('fails a release signed under the old name against the new name alone, naming why', async () => {
+    const check = verifyListBundle(await bundle(), SIGSTORE_TRUSTED_ROOT, [RENAMED], LIST);
+    assert.equal(check.kind, 'failed');
+    assert.match(check.kind === 'failed' ? check.why : '', /did not verify/u);
+  });
+
+  it('fails with no signer policy to hold the bundle to', async () => {
+    assert.deepEqual(verifyListBundle(await bundle(), SIGSTORE_TRUSTED_ROOT, [], LIST), { kind: 'failed', why: 'no signer policy was given to hold the bundle to' });
+  });
+
   it('fails against a trusted root without the Fulcio and Rekor keys that signed it', async () => {
     const root = { mediaType: 'application/vnd.dev.sigstore.trustedroot+json;version=0.1', tlogs: [], certificateAuthorities: [], ctlogs: [], timestampAuthorities: [] };
-    assert.equal(verifyListBundle(await bundle(), root, SIGNER, LIST).kind, 'failed');
+    assert.equal(verifyListBundle(await bundle(), root, [SIGNER], LIST).kind, 'failed');
   });
 
   it('fails what is no bundle', () => {
-    assert.equal(verifyListBundle({ mediaType: 'text/plain' }, SIGSTORE_TRUSTED_ROOT, SIGNER, LIST).kind, 'failed');
+    assert.equal(verifyListBundle({ mediaType: 'text/plain' }, SIGSTORE_TRUSTED_ROOT, [SIGNER], LIST).kind, 'failed');
   });
 });
 
@@ -91,6 +114,7 @@ describe('releasePolicy', () => {
         { oid: { id: [1, 3, 6, 1, 4, 1, 57264, 1, 11] }, value: utf8('github-hosted') },
         { oid: { id: [1, 3, 6, 1, 4, 1, 57264, 1, 12] }, value: utf8('https://github.com/teamrig/teamrig') },
         { oid: { id: [1, 3, 6, 1, 4, 1, 57264, 1, 14] }, value: utf8('refs/heads/main') },
+        { oid: { id: [1, 3, 6, 1, 4, 1, 57264, 1, 15] }, value: utf8('1418698311') },
       ],
     });
   });

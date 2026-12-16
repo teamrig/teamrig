@@ -28,7 +28,7 @@
     "src/cli/run.ts": 32,
     "src/cli/ship-approval.ts": 1,
     "src/cli/user-settings.ts": 1,
-    "src/composition/adapters.ts": 7,
+    "src/composition/adapters.ts": 5,
     "src/config/defaults.ts": 3,
     "src/config/lead-keys.ts": 1,
     "src/config/limits.ts": 1,

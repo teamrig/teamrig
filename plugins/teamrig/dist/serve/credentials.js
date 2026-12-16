@@ -31,14 +31,14 @@ export class ServeCredentials {
         return given !== null && given !== undefined && timingSafeEqual(hashOf(given), this.tokenHash);
     }
     /** A new open code, good for one swap within {@link OPEN_CODE_MS}. */
-    issueOpenCode() {
+    issueOneTimeCode() {
         this.dropExpired();
         const code = this.mint();
         this.codes.set(keyOf(code), this.clock.now() + OPEN_CODE_MS);
         return code;
     }
     /** Swaps a live open code for a new cookie value, spending the code; undefined for an unknown, spent or old one. */
-    redeemOpenCode(code) {
+    redeemOneTimeCode(code) {
         if (code === null || code === undefined) {
             return undefined;
         }

@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
 import type { DeliveryConfig, DeliveryRepoConfig, DeployConfig, ScheduleConfig } from '../config/types.ts';
-import { DEFAULT_FOCUS, DEFAULT_FREEZES, DEFAULT_DELIVERY_WAIT, DEFAULT_CHECK_TIMEOUT_SECONDS, DEFAULT_QUEUE, DEFAULT_STABLE_PERIODS, DEFAULT_BRANCHES } from '../config/defaults.ts';
+import { DEFAULT_PRIORITIES, DEFAULT_FREEZES, DEFAULT_DELIVERY_WAIT, DEFAULT_CHECK_TIMEOUT_SECONDS, DEFAULT_QUEUE, DEFAULT_STABLE_PERIODS, DEFAULT_BRANCHES } from '../config/defaults.ts';
 import { HostLock } from '../delivery/host-lock.ts';
 import type { DeliveryPlaces } from '../delivery/places.ts';
 import type { Env } from '../core/home.ts';
@@ -109,7 +109,7 @@ class World {
       branches: DEFAULT_BRANCHES,
       repos: options.repos ?? { pipeline: PIPELINE },
     };
-    this.setup = { team: 'app', delivery, places: PLACES, zone: TimeZone.UTC, inTeam: (path) => (path.startsWith('/') ? path : `/repo/${path}`), focus: DEFAULT_FOCUS, ownerApproval: { team: 'app', owner: 'owner', state: options.ownerProof === true ? { kind: 'on', adapter: 'windows-hello', pins: [SIGNED.pin] } : { kind: 'off' } } };
+    this.setup = { team: 'app', delivery, places: PLACES, zone: TimeZone.UTC, inTeam: (path) => (path.startsWith('/') ? path : `/repo/${path}`), focus: DEFAULT_PRIORITIES, ownerApproval: { team: 'app', owner: 'owner', state: options.ownerProof === true ? { kind: 'on', adapter: 'windows-hello', pins: [SIGNED.pin] } : { kind: 'off' } } };
     this.pushed('c1', 'c2');
   }
 

@@ -1,5 +1,6 @@
 import { installStateOf, type InstallState } from '../automode/install-state.ts';
 import { autoModeFactsOf, kitLines, kitTag } from '../automode/lines.ts';
+import { automodeCodeHostOf } from '../composition/automode-code-host.ts';
 import type { KitConfig } from '../config/types.ts';
 import type { TeamPaths } from '../core/home.ts';
 import { homeRelative } from '../core/paths.ts';
@@ -83,7 +84,7 @@ export async function readAutoModeInstall(runtime: CliRuntime, paths: Pick<TeamP
   const held = routes?.uninstallRoutes(settings, kitTag(paths.team));
   const allow = permissions.read(settings).allow;
   const state = installStateOf({
-    wantedLines: routes === undefined ? [] : kitLines(autoModeFactsOf(paths.team, homeRelative(paths.home, runtime.userHome), config)),
+    wantedLines: routes === undefined ? [] : kitLines(autoModeFactsOf(paths.team, homeRelative(paths.home, runtime.userHome), config, automodeCodeHostOf(config))),
     heldLines: held?.ok === true ? held.value.removed : [],
     missingRules: probe.ok ? probe.value.missing : [],
     wantedRules: allowRulesOf(permissions, ALLOW_COMMANDS).length,

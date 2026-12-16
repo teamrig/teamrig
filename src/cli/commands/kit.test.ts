@@ -17,6 +17,9 @@ import { FakeExecutables, FakeUserPath, quietRestore } from '../../testing/fake-
 import { MemoryKitTree } from '../../testing/memory-kit-tree.ts';
 import { RecordingMark } from '../../testing/recording-mark.ts';
 import { kitMarkedPaths } from '../../kit/install-mark.ts';
+import { parseVerified, VERIFIED_NAME } from '../../kit/launcher.ts';
+import { installLauncherKit } from '../../testing/launcher-kit.ts';
+import { MemoryLauncherFiles } from '../../testing/memory-launcher-files.ts';
 import { EXIT } from '../runtime.ts';
 import { NEW_TERMINAL_NOTE } from './kit.ts';
 
@@ -447,6 +450,15 @@ describe("teamrig kit: the install's read-only mark (T5828)", () => {
     const result = await kit.run(['kit', 'use', '0.509.0', '--yes'], { kitTree: new MemoryKitTree(kit.files), installMark: mark });
     assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
     assert.deepEqual(mark.log, [`lift ${MARKED}`, `set ${MARKED}`]);
+  });
+
+  it('seeds the launcher speed cache under the lifted mark, which the launcher alone cannot write (T7214)', async () => {
+    const kit = new CliHarness();
+    const launcherFiles = installLauncherKit(new MemoryLauncherFiles(), KIT, '0.510.0');
+    await writeKeptKitVersion(kit.files, KIT, '0.509.0');
+    const result = await kit.run(['kit', 'use', '0.509.0', '--yes'], { kitTree: new MemoryKitTree(kit.files), installMark: new RecordingMark(), launcherFiles });
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.ok(parseVerified(launcherFiles.text(join(kitVersionFolder(KIT, '0.510.0'), VERIFIED_NAME))));
   });
 
   it('tells a mark it could not set again on stderr, and the change still stands', async () => {

@@ -6,9 +6,9 @@ const NONE_SPENT = new Set();
  * read only while the rule is on, and the tree's goal records, read only when a task carries a prep marker.
  */
 export async function readStartGate(runtime, paths, config, tasks, now) {
-    const on = config.focus.wip.mode !== 'off';
+    const on = config.priorities.startHold.mode !== 'off';
     const spentClasses = on ? await readSpentClasses(runtime, paths, config, tasks.values(), now) : NONE_SPENT;
     const prepared = on && [...tasks.values()].some((task) => task.prepares !== null);
     const goals = prepared ? await new KitTreeGoals(runtime, paths, config).sliced() : undefined;
-    return { focus: config.focus, ownerSource: config.register.ownerSource, spentClasses, goals };
+    return { focus: config.priorities, ownerSource: config.register.ownerSource, spentClasses, goals };
 }

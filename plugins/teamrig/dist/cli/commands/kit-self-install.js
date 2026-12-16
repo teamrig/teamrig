@@ -4,7 +4,6 @@ import { resolveKitHome } from "../../core/home.js";
 import { KIT_VERSION } from "../../core/version.js";
 import { clientRootOf } from "../../exec/client-integrity.js";
 import { kitLauncherLogLine, launcherFollowing, syncKitLauncher } from "../../kit/hook-launcher.js";
-import { kitMarkedPaths, markedMutex } from "../../kit/install-mark.js";
 import { installRunningKit, KIT_INSTALL_LOCK, kitCopyLogLine, kitInstallLockPath, kitSelfInstallLogLine, kitSelfInstallNote, planRunningKit, } from "../../kit/kit-self-install.js";
 import { KIT_PLUGIN_SOURCE } from "../../kit/kit-versions.js";
 import { restoreLogPath } from "../../restore/registry.js";
@@ -17,9 +16,19 @@ export const KIT_SELF_INSTALL_ARGS = ['kit', 'self-install'];
 function restoreLogged(runtime, kitHome) {
     return (line) => runtime.files.append(restoreLogPath(kitHome), `${new Date(runtime.clock.now()).toISOString()} ${line}\n`);
 }
-/** The kit home's install lock as a start takes it, never waited on, with the install's read-only mark lifted while held. */
+/**
+ * The kit home's install lock as a start takes it, never waited on, with the install's read-only mark lifted while held
+ * and the launcher's speed cache seeded before it is set again. Its module loads only when a start changes the
+ * install: the session-start hook loads this command, and its start stays under the hooks' file ceiling (T6807).
+ */
 function kitStartLock(runtime, kitHome, logged) {
-    return markedMutex(fileLockOf(runtime, kitInstallLockPath(kitHome), KIT_INSTALL_LOCK), runtime.installMark, kitMarkedPaths(kitHome), (error) => logged(`${errorMessage(error)}; the next session start sets it again`));
+    return {
+        run: async (task) => {
+            const { kitInstallMutex } = await import("../../kit/speed-cache-seed.js");
+            const lock = kitInstallMutex(fileLockOf(runtime, kitInstallLockPath(kitHome), KIT_INSTALL_LOCK), runtime.installMark, runtime.launcherFiles, kitHome, (error) => logged(`${errorMessage(error)}; the next session start sets it again`));
+            return lock.run(task);
+        },
+    };
 }
 /** Logs the install's outcome and the kit launcher's sync, which follows the version current names; returns the start's note. */
 async function reported(outcome, launcher, logged) {

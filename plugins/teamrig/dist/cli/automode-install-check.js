@@ -1,5 +1,6 @@
 import { installStateOf } from "../automode/install-state.js";
 import { autoModeFactsOf, kitLines, kitTag } from "../automode/lines.js";
+import { automodeCodeHostOf } from "../composition/automode-code-host.js";
 import { homeRelative } from "../core/paths.js";
 import { ALLOW_COMMANDS, allowRulesOf, allowRulesProbe } from "../permissions/allow-sync.js";
 import { readPlacedTexts } from "../doctor/deny-lines.js";
@@ -62,7 +63,7 @@ export async function readAutoModeInstall(runtime, paths, config, project) {
     const held = routes?.uninstallRoutes(settings, kitTag(paths.team));
     const allow = permissions.read(settings).allow;
     const state = installStateOf({
-        wantedLines: routes === undefined ? [] : kitLines(autoModeFactsOf(paths.team, homeRelative(paths.home, runtime.userHome), config)),
+        wantedLines: routes === undefined ? [] : kitLines(autoModeFactsOf(paths.team, homeRelative(paths.home, runtime.userHome), config, automodeCodeHostOf(config))),
         heldLines: held?.ok === true ? held.value.removed : [],
         missingRules: probe.ok ? probe.value.missing : [],
         wantedRules: allowRulesOf(permissions, ALLOW_COMMANDS).length,

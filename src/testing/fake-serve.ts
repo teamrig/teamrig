@@ -28,14 +28,14 @@ export class FakeServe {
   /** What a recorded service answers a proof ask; default nothing answers. */
   answerProof: (port: number, nonce: string) => string | undefined = () => undefined;
   /** What a recorded service answers an open-code ask; default nothing answers. */
-  answerOpenCode: (port: number, token: string) => string | undefined = () => undefined;
+  answerOneTimeCode: (port: number, token: string) => string | undefined = () => undefined;
   #minted = 0;
 
   readonly ports: ServePorts = {
     listener: this.#listener(),
     recordAt: (path) => this.#recordAt(path),
     askProof: (port, nonce) => Promise.resolve(this.answerProof(port, nonce)),
-    askOpenCode: (port, token) => Promise.resolve(this.answerOpenCode(port, token)),
+    askOneTimeCode: (port, token) => Promise.resolve(this.answerOneTimeCode(port, token)),
     openBrowser: (url) => {
       this.opened.push(url);
       return Promise.resolve(this.browserOpens);

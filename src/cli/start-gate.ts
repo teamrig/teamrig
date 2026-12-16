@@ -16,13 +16,13 @@ const NONE_SPENT: ReadonlySet<string> = new Set();
 export async function readStartGate(
   runtime: CliRuntime,
   paths: StoredWeekPaths & Pick<TeamPaths, 'goals'>,
-  config: Pick<KitConfig, 'team' | 'register' | 'sessions' | 'budget' | 'focus'>,
+  config: Pick<KitConfig, 'team' | 'register' | 'sessions' | 'budget' | 'priorities'>,
   tasks: ReadonlyMap<string, Task>,
   now: number,
 ): Promise<StartGate> {
-  const on = config.focus.wip.mode !== 'off';
+  const on = config.priorities.startHold.mode !== 'off';
   const spentClasses = on ? await readSpentClasses(runtime, paths, config, tasks.values(), now) : NONE_SPENT;
   const prepared = on && [...tasks.values()].some((task) => task.prepares !== null);
   const goals = prepared ? await new KitTreeGoals(runtime, paths, config).sliced() : undefined;
-  return { focus: config.focus, ownerSource: config.register.ownerSource, spentClasses, goals };
+  return { focus: config.priorities, ownerSource: config.register.ownerSource, spentClasses, goals };
 }

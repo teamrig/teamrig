@@ -105,7 +105,7 @@ export async function planHooksSetup(runtime, port, pluginRoot, team) {
     const hostId = userHooksHostId(runtime, port.host);
     const teamHosts = await teamHostsOf(runtime, team);
     const unlisted = unlistedHost(hostId, teamHosts);
-    const answer = port.merge(current.json, source, pluginRoot, kit.launcher);
+    const answer = port.merge(current.json, source, pluginRoot, kit.launcher, runtime.self.node);
     const instructions = port.instructionLines?.(teamInstructionNamesOf(runtime, teamHosts, hostId)) ?? [];
     return { target, existed: current.exists, kit, unlisted, answer, configs: await allConfigPlans(runtime, port, instructions, path) };
 }

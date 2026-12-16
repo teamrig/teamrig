@@ -1,4 +1,5 @@
 import { autoModeFactsOf, kitLines, kitTag } from "../automode/lines.js";
+import { automodeCodeHostOf } from "../composition/automode-code-host.js";
 import { homeRelative } from "../core/paths.js";
 import { permissionsIfKept } from "./host.js";
 /**
@@ -28,7 +29,7 @@ export async function autoModeStaleWarnings(runtime, paths, config) {
         return [];
     }
     const was = installed.value.removed;
-    const now = kitLines(autoModeFactsOf(paths.team, homeRelative(paths.home, runtime.userHome), config));
+    const now = kitLines(autoModeFactsOf(paths.team, homeRelative(paths.home, runtime.userHome), config, automodeCodeHostOf(config)));
     const changed = now.filter((line) => !was.includes(line)).length;
     const dropped = was.filter((line) => !now.includes(line)).length;
     if (changed === 0 && dropped === 0) {

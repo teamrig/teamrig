@@ -23,7 +23,7 @@ describe('term-words', () => {
   it('takes the names from the declarations, with the short form of an AI CLI named "<name> CLI"', async () => {
     assert.deepEqual(termNames(await readDeclarations()), {
       services: ['GitHub', 'Jira', 'Local'],
-      clis: ['Claude Code', 'Codex CLI', 'Codex', 'Antigravity CLI', 'Antigravity'],
+      clis: ['Claude Code', 'Codex CLI', 'Codex', 'Antigravity CLI', 'Antigravity', 'OpenCode'],
     });
   });
 

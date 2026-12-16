@@ -48,7 +48,7 @@ describe('serveApp', () => {
 
   it('swaps an open code for a cookie named for the port and sends the browser to the page, once', async () => {
     const { handler, credentials } = app();
-    const code = credentials.issueOpenCode();
+    const code = credentials.issueOneTimeCode();
     const opened = answerOf(await handler(request('/open', {}, 'GET', `c=${code}`)));
     assert.equal(opened.status, 303);
     assert.equal(opened.headers['location'], '/');
@@ -62,9 +62,9 @@ describe('serveApp', () => {
     const given = answerOf(await handler(request(OPEN_CODE_PATH, { authorization: bearer(TOKEN) }, 'POST')));
     assert.equal(given.status, 200);
     assert.deepEqual(JSON.parse(bodyOf(given)), { code: 'minted-1' });
-    assert.notEqual(credentials.redeemOpenCode('minted-1'), undefined, 'the code given opens a browser');
+    assert.notEqual(credentials.redeemOneTimeCode('minted-1'), undefined, 'the code given opens a browser');
     assert.equal(answerOf(await handler(request(OPEN_CODE_PATH, { authorization: bearer(TOKEN) }))).status, 403, 'a GET gets none');
-    const cookie = credentials.redeemOpenCode(credentials.issueOpenCode());
+    const cookie = credentials.redeemOneTimeCode(credentials.issueOneTimeCode());
     const fromBrowser = { cookie: `${cookieNameOf(PORT)}=${cookie ?? ''}`, origin: `http://127.0.0.1:${PORT}` };
     assert.equal(answerOf(await handler(request(OPEN_CODE_PATH, fromBrowser, 'POST'))).status, 403, 'a browser gets none');
     assert.equal(answerOf(await handler(request(OPEN_CODE_PATH, { authorization: bearer('wrong') }, 'POST'))).status, 401);

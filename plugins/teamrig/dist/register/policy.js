@@ -308,11 +308,11 @@ export class RegisterPolicy {
             return refuse(dueVerifyHold(task, dueVerify));
         }
         // Ranked work goes first and work in progress stays few (T2076); `warn` lets the start through and the CLI warns.
-        const { focus } = this.config;
+        const { priorities } = this.config;
         const moves = waitContext(context.state.tasks, context.now, context.zone, context.elsewhere);
         const budgetExempt = budgetExemptTasks(context.state.tasks, context.elsewhere);
-        const wip = wipHold({ ...input, task, goals: context.goals, budgetExempt }, context.state.tasks.values(), moves, focus, register.ownerSource);
-        if (wip !== undefined && focus.wip.mode === 'refuse') {
+        const wip = wipHold({ ...input, task, goals: context.goals, budgetExempt }, context.state.tasks.values(), moves, priorities, register.ownerSource);
+        if (wip !== undefined && priorities.startHold.mode === 'refuse') {
             return refuse(wip);
         }
         // A blocker is fixed before anything else its owner starts (T4329): no mode and no --one-commit way past.
@@ -1203,15 +1203,15 @@ export class RegisterPolicy {
         return this.fieldChange(task, clearNoGoal(task, asked), null, state, elsewhere, new Set([...goalTags, ...task.goals]));
     }
     /**
-     * The spelling `focus.classes` gives `workClass` when it names one in another case, so `--class maintenance` is stored
+     * The spelling `priorities.classes` gives `workClass` when it names one in another case, so `--class maintenance` is stored
      * as `Maintenance` instead of costing a retry (teamrig/teamrig#845); else `workClass` as given, for checkFields to judge.
      */
     classSpelling(workClass) {
-        if (workClass === null || this.config.focus.classes.includes(workClass)) {
+        if (workClass === null || this.config.priorities.classes.includes(workClass)) {
             return workClass;
         }
         const lower = workClass.toLowerCase();
-        return this.config.focus.classes.find((name) => name.toLowerCase() === lower) ?? workClass;
+        return this.config.priorities.classes.find((name) => name.toLowerCase() === lower) ?? workClass;
     }
     /** Why `goals` cannot be named under `register.goals` checked or required: one is no tag of `goalTags`. */
     goalProblem(goals, goalTags) {
@@ -1381,11 +1381,11 @@ export class RegisterPolicy {
     /**
      * `kept`: the owner and work class an update leaves as they were. An owner stands even once it is no session of the
      * team any more (a retired hire, a session that left at a split), as a task keeps its source, and a class even once
-     * the team renamed it out of `focus.classes`; only a value a write sets is held to the roster or the classes (T1830,
+     * the team renamed it out of `priorities.classes`; only a value a write sets is held to the roster or the classes (T1830,
      * T2076).
      */
     checkFields(fields, sourceRule, kept = {}) {
-        const { register, sessions, focus } = this.config;
+        const { register, sessions, priorities } = this.config;
         if (fields.title === '') {
             return 'the title is empty';
         }
@@ -1395,8 +1395,8 @@ export class RegisterPolicy {
         if (fields.owner !== kept.owner && !sessions.includes(fields.owner)) {
             return `owner ${fields.owner} is not a session on this team`;
         }
-        if (fields.workClass !== null && fields.workClass !== kept.workClass && !focus.classes.includes(fields.workClass)) {
-            return `class ${fields.workClass} is not one of focus.classes (${focus.classes.join(', ')})`;
+        if (fields.workClass !== null && fields.workClass !== kept.workClass && !priorities.classes.includes(fields.workClass)) {
+            return `class ${fields.workClass} is not one of priorities.classes (${priorities.classes.join(', ')})`;
         }
         if (fields.critical && !traitsOf(fields).review) {
             return `critical marks only a ${reviewedTypes()}: give --type ${reviewedTypes()} too`;

@@ -52,7 +52,7 @@ export function serveApp(parts: ServeAppParts): ServeHandler {
       if (verdict.by !== 'bearer' || request.method !== 'POST') {
         return textAnswer(403, 'only a start holding the token gets an open code, by POST\n');
       }
-      return jsonAnswer(200, { code: parts.credentials.issueOpenCode() });
+      return jsonAnswer(200, { code: parts.credentials.issueOneTimeCode() });
     }
     if (request.path === PROOF_PATH || request.path === OPEN_PATH) {
       return textAnswer(405, 'GET only\n');

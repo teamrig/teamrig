@@ -14,7 +14,7 @@ describe('host-words', () => {
   });
 
   it("takes each host's product word from the declared names, one per host", async () => {
-    assert.deepEqual(hostWords(await readDeclarations()), ['claude', 'codex', 'antigravity']);
+    assert.deepEqual(hostWords(await readDeclarations()), ['claude', 'codex', 'antigravity', 'opencode']);
   });
 
   it('stops on a host declaration the loader refused, which would read as a fall', () => {

@@ -52,7 +52,7 @@ export async function nodeAskProof(port: number, nonce: string): Promise<string 
  * in time or it refuses. Ask only a service that proved it holds the token (`reusableService`, T7185 C4): the token
  * goes to whoever listens on the port.
  */
-export async function nodeAskOpenCode(port: number, token: string): Promise<string | undefined> {
+export async function nodeAskOneTimeCode(port: number, token: string): Promise<string | undefined> {
   try {
     const response = await fetch(`http://${LOOPBACK}:${port}${OPEN_CODE_PATH}`, {
       method: 'POST',

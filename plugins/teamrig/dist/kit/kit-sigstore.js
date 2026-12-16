@@ -11,6 +11,7 @@ const FULCIO_OID = {
     runnerEnvironment: [1, 3, 6, 1, 4, 1, 57264, 1, 11],
     sourceRepositoryUri: [1, 3, 6, 1, 4, 1, 57264, 1, 12],
     sourceRepositoryRef: [1, 3, 6, 1, 4, 1, 57264, 1, 14],
+    sourceRepositoryIdentifier: [1, 3, 6, 1, 4, 1, 57264, 1, 15],
 };
 /** `text` as a DER UTF8String, the form Fulcio's v2 extensions hold their value in. */
 export function derUtf8String(text) {
@@ -38,6 +39,7 @@ export function releasePolicy(signer) {
             oid(FULCIO_OID.runnerEnvironment, signer.runnerEnvironment),
             oid(FULCIO_OID.sourceRepositoryUri, signer.sourceRepositoryUri),
             oid(FULCIO_OID.sourceRepositoryRef, signer.sourceRepositoryRef),
+            oid(FULCIO_OID.sourceRepositoryIdentifier, signer.sourceRepositoryIdentifier),
         ],
     };
 }
@@ -68,22 +70,36 @@ function statementSubjects(payload) {
     return subjects;
 }
 /**
- * Verifies one Sigstore bundle (its JSON as the release host serves it) against `trustedRoot` and `signer`, and
- * that its statement attests `list` and nothing else. Fails closed: any throw, another payload or predicate, or a
- * statement of more than one subject (which release it is would stay unsaid) is a failure, with what failed named.
+ * Verifies one Sigstore bundle (its JSON as the release host serves it) against `trustedRoot` and one of `signers`,
+ * and that its statement attests `list` and nothing else. Several signers stand for one repository under each name
+ * it had: a release signed before a rename names the old one. Fails closed: no signer, any throw, another payload or
+ * predicate, or a statement of more than one subject (which release it is would stay unsaid) is a failure, with what
+ * failed named.
  */
-export function verifyListBundle(bundleJson, trustedRoot, signer, list) {
-    let envelope;
+export function verifyListBundle(bundleJson, trustedRoot, signers, list) {
+    if (signers.length === 0)
+        return { kind: 'failed', why: 'no signer policy was given to hold the bundle to' };
+    let verifier;
+    let bundle;
     try {
-        const bundle = bundleFromJSON(bundleJson);
-        const verifier = new Verifier(toTrustMaterial(TrustedRoot.fromJSON(trustedRoot)));
-        verifier.verify(toSignedEntity(bundle), releasePolicy(signer));
-        envelope = bundle.content.$case === 'dsseEnvelope' ? bundle.content.dsseEnvelope : undefined;
+        bundle = bundleFromJSON(bundleJson);
+        verifier = new Verifier(toTrustMaterial(TrustedRoot.fromJSON(trustedRoot)));
     }
     catch (error) {
         return { kind: 'failed', why: `the bundle did not verify: ${errorMessage(error)}` };
     }
-    return checkStatement(envelope, list);
+    const whys = [];
+    for (const signer of signers) {
+        try {
+            verifier.verify(toSignedEntity(bundle), releasePolicy(signer));
+        }
+        catch (error) {
+            whys.push(errorMessage(error));
+            continue;
+        }
+        return checkStatement(bundle.content.$case === 'dsseEnvelope' ? bundle.content.dsseEnvelope : undefined, list);
+    }
+    return { kind: 'failed', why: `the bundle did not verify: ${[...new Set(whys)].join('; ')}` };
 }
 /**
  * Whether a verified bundle's `envelope` (undefined: the bundle signs a bare message) is an in-toto provenance

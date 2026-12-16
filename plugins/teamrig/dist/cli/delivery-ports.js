@@ -34,7 +34,7 @@ export function hostLockOf(runtime, path, queue, headroom, admission, zone, requ
     const cpu = new CpuGate(runtime.cpu, runtime.sleep, queue.heavyIdleCpuPct, queue.allCoreKinds);
     return lockAt(runtime, path, queue.lockTtlMinutes * MINUTE_MS, zone, { memory, cpu, admission, ...(requests === undefined ? {} : { requests }) });
 }
-/** The rules the host lock's line is ordered by: `delivery.queue.admission` and its keys, a ticket naming no class counting as `focus.defaultClass`. */
+/** The rules the host lock's line is ordered by: `delivery.queue.admission` and its keys, a ticket naming no class counting as `priorities.defaultClass`. */
 export function admissionRulesOf(queue, focus) {
     return {
         mode: queue.admission,
@@ -53,12 +53,12 @@ export function admissionRulesOf(queue, focus) {
  * rules read, so a bad edit never reorders the line.
  */
 export function teamAdmissionOf(config, reload) {
-    let last = admissionRulesOf(config.delivery.queue, config.focus);
+    let last = admissionRulesOf(config.delivery.queue, config.priorities);
     return {
         async rules() {
             const read = await reload();
             if (read !== undefined) {
-                last = admissionRulesOf(read.delivery.queue, read.focus);
+                last = admissionRulesOf(read.delivery.queue, read.priorities);
             }
             return last;
         },

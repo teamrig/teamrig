@@ -1,6 +1,6 @@
 import { TERMINAL_IDS } from "../composition/adapters.js";
 /** The config format this code reads and writes. Older files are migrated in memory on load. */
-export const CONFIG_VERSION = 10;
+export const CONFIG_VERSION = 11;
 export const VERIFY_GATES = ['refuse', 'warn'];
 export function isVerifyGate(value) {
     return VERIFY_GATES.some((gate) => gate === value);
@@ -199,13 +199,13 @@ export const LAUNCH_SANDBOXES = ['read-only', 'workspace-write', 'none'];
 export function isLaunchSandbox(value) {
     return LAUNCH_SANDBOXES.some((sandbox) => sandbox === value);
 }
-/** What the WIP rule does to a start it holds (`focus.wip.mode`): refuse it, let it through with a warning, or nothing. */
+/** What the WIP rule does to a start it holds (`priorities.startHold.mode`): refuse it, let it through with a warning, or nothing. */
 export const WIP_MODES = ['refuse', 'warn', 'off'];
 export function isWipMode(value) {
     return WIP_MODES.some((mode) => mode === value);
 }
 /**
- * When the WIP rule holds a class past its share of the week (`focus.allocationPolicy`, #2769): `work-conserving`
+ * When the WIP rule holds a class past its share of the week (`priorities.allocationPolicy`, #2769): `work-conserving`
  * only while its owner has work of a class under its share that can move, so a session never idles on a plan for the
  * week; `fixed` until the week resets, whatever else its owner can do.
  */

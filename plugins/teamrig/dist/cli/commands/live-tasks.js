@@ -28,7 +28,7 @@ export async function liveTasksNoteOf(runtime, paths, config, id, zone, start) {
     try {
         const { tasks, tree, now } = await readLiveTree(runtime, paths, config, zone);
         // No parent lead here: a hold counts only when it names this session, and a wait on the team above never does.
-        const waiting = heldFirst(tree.waitingOn(id), id, new LeadTree(config), config.focus, now);
+        const waiting = heldFirst(tree.waitingOn(id), id, new LeadTree(config), config.priorities, now);
         return liveTasksForms(blockStartLines(id, start, KIT_NAME), { tasks, owner: id, tree, waiting, command: KIT_NAME });
     }
     catch (error) {

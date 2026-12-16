@@ -142,7 +142,7 @@
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,
-      "items": { "type": "string", "enum": ["claude-code", "codex-cli", "antigravity-cli"] },
+      "items": { "type": "string", "enum": ["claude-code", "codex-cli", "antigravity-cli", "opencode"] },
       "default": ["claude-code"]
     },
     "ruleConflicts": {
@@ -1184,7 +1184,7 @@
               "additionalProperties": false
             },
             "classes": {
-              "description": "Per work class (focus.classes), the branch type its tasks' branches take, in place of their item type's, such as chore for Improvements.",
+              "description": "Per work class (priorities.classes), the branch type its tasks' branches take, in place of their item type's, such as chore for Improvements.",
               "type": "object",
               "additionalProperties": {
                 "type": "string"
@@ -1874,7 +1874,7 @@
       }
     },
     "serviceRoles": {
-      "description": "Service roles, by name: each lets the sessions that hold it run a few teamrig commands for an outside service past every permission check, Claude Code's auto mode included, from their own tab only. Commands are names from teamrig's fixed table, never free text; a holder not on the team, a misspelt key or a command that is not a name fails the load. A command name this teamrig's table lacks, which a newer teamrig may have written, is a config warning instead: it is not granted in that tab (a role left with no known command is left out), and writes keep running until the tab reloads. Written by teamrig roles grant and teamrig roles revoke, which the owner runs; a session's own edit of it is refused.",
+      "description": "Service roles, by name: each lets the sessions that hold it run a few teamrig commands for an outside service past every permission check, Claude Code's auto mode included, from their own tab only. Commands are names from teamrig's fixed table, never free text; a holder not on the team, a misspelt key or a command that is not a name fails the load. A command name this teamrig's table lacks, which a newer teamrig may have written, is a config warning instead: it is not granted in that tab (a role left with no known command is left out), and writes keep running until the tab reloads. Written by teamrig roles grant and teamrig roles revoke, which the owner runs; a session's own edit of it is refused. A named holder of a role holding issue close or issue migrate is also the team's GitHub role in automode install's line, which covers its issue reply, close, label and sync --push too.",
       "type": "object",
       "maxProperties": 16,
       "propertyNames": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
@@ -2465,7 +2465,7 @@
         "pace": { "description": "Where the team's pace line stands now, beside the week's use, as in week 63% (pace 53%): the line teamrig budget reads, from the week's start, after a reset inside the week from that reset, by the team's budget.targetPct, budget.paceEndHoursBeforeReset and budget.quietHours. Outside a team, none.", "type": "boolean", "default": true }
       }
     },
-    "focus": {
+    "priorities": {
       "description": "Goal-first ranking: the work classes a task is filed under (teamrig add and update --class), how its WSJF score is made (cost of delay over size), the WIP rule and the share of the week each class is planned to take. When classes, roadmapClass, maintenanceClass, defaultClass and allocation disagree, each problem is reported and all five take their defaults.",
       "type": "object",
       "properties": {
@@ -2511,7 +2511,7 @@
             "ownerP1": { "description": "An owner-sourced p1 task.", "type": "boolean", "default": true }
           }
         },
-        "wip": {
+        "startHold": {
           "description": "The WIP rule: an Improvements start is held while its owner has a Roadmap task that can move, or once Improvements has spent its allocation, as allocationPolicy says, and a start past maxInProgress is held. --one-commit, a reopen of a verifying or done task, an expedited task and an owner-sourced task are exempt.",
           "type": "object",
           "properties": {
@@ -2520,7 +2520,7 @@
           }
         },
         "allocation": {
-          "description": "The % of the whole week each class is planned to take, by class; every key one of classes, the shares summing to 100. A class outside roadmapClass and maintenanceClass that reaches its share has its starts held as allocationPolicy says, unless wip's mode is off; a class left out is never held, and one at 0 means never: it has spent its share from the week's start and is held all week under either policy.",
+          "description": "The % of the whole week each class is planned to take, by class; every key one of classes, the shares summing to 100. A class outside roadmapClass and maintenanceClass that reaches its share has its starts held as allocationPolicy says, unless startHold's mode is off; a class left out is never held, and one at 0 means never: it has spent its share from the week's start and is held all week under either policy.",
           "type": "object",
           "propertyNames": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9 _-]{0,31}$" },
           "additionalProperties": { "description": "The class's share of the whole week, in %.", "type": "number", "minimum": 0, "maximum": 100 },

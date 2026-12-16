@@ -44,6 +44,7 @@ import type { GhRunner } from '../adapters/connectors/github/gh.ts';
 import type { ShellRunner } from '../test-run/shell.ts';
 import type { KitTree } from '../kit/kit-tree.ts';
 import type { InstallMark } from '../kit/install-mark.ts';
+import type { LauncherFiles } from '../kit/launcher.ts';
 import type { HostCpu } from '../delivery/cpu.ts';
 import type { HostMemory } from '../delivery/memory.ts';
 import type { StarterWatch } from '../delivery/starter-watch.ts';
@@ -111,7 +112,7 @@ const longestList = (limit: { readonly maxItems: number; readonly maxLength: num
 /**
  * {@link TEAM} with the values its lead's start prints at their longest, its session names kept: owner gates,
  * protected branches, kept local rules, the zone, a team above's reviewer and the message, register, skill, push,
- * prompt, delivery, tab, commit, budget, alert and focus keys. The lead's start then nears the context cap, so a team rules file ({@link rulesToOverflow}) pushes its long
+ * prompt, delivery, tab, commit, budget, alert and priorities keys. The lead's start then nears the context cap, so a team rules file ({@link rulesToOverflow}) pushes its long
  * notes out; the shorter core rules (T2539) left too much room for the first three alone to do it.
  */
 export const LONG_RULES_TEAM: JsonRecord = {
@@ -142,7 +143,7 @@ export const LONG_RULES_TEAM: JsonRecord = {
     shareFloorPct: CONFIG_LIMITS.shareFloorPct.max,
   },
   alerts: { persistentFailureHours: CONFIG_LIMITS.persistentFailureHours.max },
-  focus: {
+  priorities: {
     classes: ['Roadmap', 'm'.repeat(32), 'Improvements'],
     maintenanceClass: 'm'.repeat(32),
     allocation: { Roadmap: 60, ['m'.repeat(32)]: 25, Improvements: 15 },
@@ -283,6 +284,8 @@ export interface RunOptions {
   readonly kitTree?: KitTree;
   /** The read-only mark on the kit home's install; default the quiet host's, which marks nothing. */
   readonly installMark?: InstallMark;
+  /** The kit home's files as the kit launcher reads them; default the quiet host's empty kit home. */
+  readonly launcherFiles?: LauncherFiles;
   /** The runner `teamrig queue` runs its step in; default one whose steps exit 0 at once. */
   readonly steps?: StepRunner;
   /** The host memory (queue's watch, `teamrig sessions`); default one that lists no process and measures nothing. */
@@ -429,6 +432,7 @@ export class CliHarness {
       restore: options.restore ?? cliOnPathRestore(env, userHome),
       ...(options.kitTree === undefined ? {} : { kitTree: options.kitTree }),
       ...(options.installMark === undefined ? {} : { installMark: options.installMark }),
+      ...(options.launcherFiles === undefined ? {} : { launcherFiles: options.launcherFiles }),
       ...(options.steps === undefined ? {} : { steps: options.steps }),
       ...(options.memory === undefined ? {} : { memory: options.memory }),
       ...(options.cpu === undefined ? {} : { cpu: options.cpu }),
