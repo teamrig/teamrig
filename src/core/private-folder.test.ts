@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmod, mkdtemp, rm, stat } from 'node:fs/promises';
+import { chmod, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -112,6 +112,23 @@ describe('nodePrivateFolder on this machine (T7239)', () => {
       await chmod(kit, 0o755);
       assert.deepEqual(await folder.ensure(kit), { kind: 'tightened', path: kit, from: 0o755 });
       assert.equal(modeText((await stat(kit)).mode), '700');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a file where the kit home should be, and passes on a stat error other than a missing path', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'teamrig-private-'));
+    try {
+      const file = join(root, 'file');
+      await writeFile(file, '');
+      const folder = nodePrivateFolder(process.platform, uid);
+      if (process.platform === 'win32' || uid === undefined) {
+        assert.deepEqual(await folder.ensure(file), { kind: 'not-posix', path: file });
+        return;
+      }
+      await assert.rejects(folder.ensure(file), { message: `${file} is not a folder` });
+      await assert.rejects(folder.ensure(join(file, '.teamrig')), { code: 'ENOTDIR' });
     } finally {
       await rm(root, { recursive: true, force: true });
     }
