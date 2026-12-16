@@ -1,5 +1,57 @@
 # Changelog
 
+## [0.571.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.570.0...teamrig-v0.571.0) (2026-12-16)
+
+
+### Features
+
+* **check:** flag OVERLAP on two in-progress tasks sharing files or an area (T3190) ([e00fedc](https://github.com/teamrig/teamrig/commit/e00fedc1db1246bcdca2ca4968e511a68d438317))
+* **check:** OVERLAP on each task of the pair, so both owners' starts show it ([4d0c2a4](https://github.com/teamrig/teamrig/commit/4d0c2a4c9605f5f3b1d1b35284c902d635df1ae7))
+* **ci:** a casts check names each cast, non-null assertion and any in the repo's TypeScript (T7189) ([33023de](https://github.com/teamrig/teamrig/commit/33023def27b4bf04e39aa6924db188382f21c2c1))
+* **config:** delivery.queue.waitOnAfter and afterAlertMinutes (T3461) ([b8b4ec9](https://github.com/teamrig/teamrig/commit/b8b4ec91a9f5aed6c0d46ec2610ce621d3e36ce7))
+* **config:** the area map names the area labels holding a path ([0995762](https://github.com/teamrig/teamrig/commit/0995762dfaba85340e23f391d6b9e9eb5ff86256))
+* **github:** edit a posted comment through two allowlisted gh calls (T5081) ([8ff415b](https://github.com/teamrig/teamrig/commit/8ff415b3535bf5b569e39aaf6a254a0bcf52c042))
+* **host:** paths port names the other setup files a host loads ([a965023](https://github.com/teamrig/teamrig/commit/a9650232585078caec67d4d6f14451d15ef213db))
+* **intake:** the reply names the team's open work in the pull request's files or areas (T3190) ([98d24bd](https://github.com/teamrig/teamrig/commit/98d24bda3824a2bb1c09d06ba4f57bfe7f64c012))
+* **issue:** issue edit --comment &lt;id|link&gt; [--yes] replaces a posted comment (T5081) ([6a79632](https://github.com/teamrig/teamrig/commit/6a79632687de0a32c3c53a287bd1d0b7ee709907))
+* **issues:** a tracker may edit a posted comment, guarded as every thread write (T5081) ([ffe5ae9](https://github.com/teamrig/teamrig/commit/ffe5ae9d40e111453459483d04ef613174a6893f))
+* **issues:** a voice check finds a public reply naming the team's sessions or their waits (T6877) ([bdc7796](https://github.com/teamrig/teamrig/commit/bdc7796815f75c5c7ba00e4fe03698b58d416714))
+* **issues:** edit a posted comment, only one the access wrote, a dry run until confirmed (T5081) ([0fb74c1](https://github.com/teamrig/teamrig/commit/0fb74c117d8f182a318e519c1e1dfde8d8ac9524))
+* **jira:** edit a posted comment on the issue's own comment path (T5081) ([2570528](https://github.com/teamrig/teamrig/commit/25705289d749a1b23607f5e933e6964592b7c5ef))
+* **launch:** sessions open pull requests with teamrig's footer, and commits.coAuthor drops the host's credit ([#1455](https://github.com/teamrig/teamrig/issues/1455)) ([2a0f720](https://github.com/teamrig/teamrig/commit/2a0f720d08b00476ef07125e0227a5fd100e1d0e))
+* **overlap:** name the live tasks sharing a file or an area with a task ([bcc2ae0](https://github.com/teamrig/teamrig/commit/bcc2ae054d115c82d988d5491f13dbf36f716506))
+* **overlap:** name the work sharing any set of files, not only a task's own ([be0d742](https://github.com/teamrig/teamrig/commit/be0d7424b731f01f770ea2dda70d47acec86c886))
+* **overlap:** read what each task's branches change from its worktrees ([798b88a](https://github.com/teamrig/teamrig/commit/798b88a67bd643dc9bb30d1ac088b6c0d182d54b))
+* **permissions:** teamrig overview is a read route, as it reads only the team's local files (T6912) ([8ce98fd](https://github.com/teamrig/teamrig/commit/8ce98fd0a2e9cde08b9b0417f751e6e2d25f5fe6))
+* **pipeline:** list the steps waiting on the tasks they follow (T3461) ([7882f32](https://github.com/teamrig/teamrig/commit/7882f320fa774cdf3652e491f1681ac3e76e3fd6))
+* **queue:** a step waiting on the tasks it follows, outside the line (T3461) ([c9f0e7c](https://github.com/teamrig/teamrig/commit/c9f0e7c540f6270a4bb0761241da7c451a9409e0))
+* **queue:** a step waits on the tasks it follows before it joins the line (T3461) ([7949a03](https://github.com/teamrig/teamrig/commit/7949a038732af68ce05d8e11e5245d1a30fea520))
+* **queue:** readiness of the tasks a queued step must follow (T3461) ([6657c20](https://github.com/teamrig/teamrig/commit/6657c2052a33f3eaa7dd707b0eb33a6f77877010))
+* **register:** a start names other open work in its files or areas (T3190) ([33da48b](https://github.com/teamrig/teamrig/commit/33da48b8f31bdeeb17990863313c53976a9debd7))
+* **setup:** a setup backup names its AI CLI and takes every place from its paths ([a358520](https://github.com/teamrig/teamrig/commit/a3585200669f3bba3e559ed0bedb603ecd44a68a))
+* **withdraw:** withdraw also takes out a step still waiting on the tasks it follows (T3461) ([7972325](https://github.com/teamrig/teamrig/commit/7972325a2155364f42273f29edf33ea54a57db30))
+
+
+### Bug Fixes
+
+* **budget:** the account's day holds no share for a team that moved to another machine (T6528) ([764c21b](https://github.com/teamrig/teamrig/commit/764c21b1cf6148df42b14a4aef589369d923a286))
+* **config:** the migrate notice names an unstamped release as the next one ([#1768](https://github.com/teamrig/teamrig/issues/1768)) ([f7002c0](https://github.com/teamrig/teamrig/commit/f7002c02c2f966e4752b386f0f6464686045f7e3))
+* **doctor:** flag a task id two registers of one tree hold, from teams that numbered apart before they joined (T7157) ([496e4a7](https://github.com/teamrig/teamrig/commit/496e4a7948d9f31cbc839da4c67538a7bcb7d7c4))
+* **github:** read a stamped comment back without its made-with footer (T5081) ([47de907](https://github.com/teamrig/teamrig/commit/47de90782445ce84a38a7a673b7321c1f3416cc0))
+* **issue:** public replies speak as the maintainers: a post naming a team session or its waits is refused (T6877) ([e236317](https://github.com/teamrig/teamrig/commit/e2363175e05fc59f43ae96ec1eeea5b9d223bb8d))
+* **issue:** the post voice check reads the team's repositories from the checked repo, so no new line names the host (T6877) ([5096eb4](https://github.com/teamrig/teamrig/commit/5096eb46b96956a302e65d8f15cb8a15d809c062))
+* **jira:** read a stamped comment back without its credit paragraph (T5081) ([25895ba](https://github.com/teamrig/teamrig/commit/25895ba88bee5858c6ccc6d0bc64984dd936b4be))
+* **overview:** a call's task title prints JSON-quoted, so a quote in an imported title stays inside it (T6912) ([3d5382e](https://github.com/teamrig/teamrig/commit/3d5382ed3df9c542ab49e7589ced499d6e2a1b0e))
+* **queue:** a queued push takes the whole host by default, as its pre-push gate is heavy (T7115) ([e06724b](https://github.com/teamrig/teamrig/commit/e06724be83a21fd871234e3a58e7dd38b3fba6ec))
+* **release:** a tool sets release stamps to the shipping release ([#1768](https://github.com/teamrig/teamrig/issues/1768)) ([410d7b1](https://github.com/teamrig/teamrig/commit/410d7b1fa6ba2f2af799f4ce5873d1087c66154c))
+* **sessions:** the idle pass opens a tab teamrig did not close for exempted work it can start (T7188) ([473a02f](https://github.com/teamrig/teamrig/commit/473a02f87b3a645ed1e2edd30fbb6277a5fc2064))
+* **ship:** a task whose ref is a pull request opens titled by its first commit, closing nothing (T7062) ([5b4a01e](https://github.com/teamrig/teamrig/commit/5b4a01e7539c1695d25f8ae03ce63c9530a53a79))
+
+
+### Performance Improvements
+
+* **overlap:** a start or check reads only the worktree heads that moved, and git status only for the starting task (T3190) ([32b68dc](https://github.com/teamrig/teamrig/commit/32b68dcadc55480f547ac85c4bc2a2f8537efa9b))
+
 ## [0.570.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.569.0...teamrig-v0.570.0) (2026-12-15)
 
 
