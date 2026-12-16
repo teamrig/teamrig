@@ -94,8 +94,10 @@ export function heldBackCredentials(env: Env, pass: readonly string[]): readonly
 
 /**
  * The variables a parked queue step keeps on disk (T4093): where programs, the home and temp folders are, the locale,
- * and Node's own settings. An allow-list, so a secret under a name no list knows never lands in a file; every other
- * variable the step gets comes from the dispatcher's environment in memory (`dispatchedEnvOf`).
+ * and Node's output settings. An allow-list, so a secret under a name no list knows never lands in a file; every other
+ * variable the step gets comes from the dispatcher's environment in memory (`dispatchedEnvOf`). No name that makes
+ * Node load code (`NODE_OPTIONS`, `NODE_PATH`) is on it (T7104): a parked file is read back as the step's environment,
+ * so such a name in it would run code in the dispatcher's step; the step gets the dispatcher's own instead.
  */
 export const PARKED_VARIABLES: readonly string[] = [
   'PATH',
@@ -127,9 +129,7 @@ export const PARKED_VARIABLES: readonly string[] = [
   'LANG',
   'LC_ALL',
   'TZ',
-  'NODE_OPTIONS',
   'NODE_ENV',
-  'NODE_PATH',
   'NO_COLOR',
   'FORCE_COLOR',
 ];
@@ -174,9 +174,12 @@ export function withoutSessionVariables(env: Env, hostSession: readonly string[]
  * port's `childEnv.session`), are left out, so the step is never read as the session that started the dispatcher and
  * never holds what the host keeps for that session alone, such as a messaging socket or its token; its credentials
  * stay, and the step's `delivery.passEnv` then keeps only those its team lets through, as for any queued step.
+ * The parked variables are read through the same allow-list they were written with (`parkedEnvOf`, `hostParked` the
+ * host port's `childEnv.parked`), so a parked file names no variable a parker could not have kept (T7104).
  * Dispatcher and parker are the same OS user on the same host.
  */
-export function dispatchedEnvOf(dispatcher: Env, parked: Env, hostSession: readonly string[]): Env {
+export function dispatchedEnvOf(dispatcher: Env, parkedFile: Env, hostSession: readonly string[], hostParked: readonly string[]): Env {
+  const parked = parkedEnvOf(parkedFile, hostParked);
   const session = upperCased(hostSession);
   const parkedNames = upperCased(Object.keys(parked));
   const base = Object.entries(dispatcher).filter(([name]) => {

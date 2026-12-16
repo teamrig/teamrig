@@ -213,10 +213,11 @@ function logOutput(runtime: CliRuntime, log: string): Output & { flushed(): Prom
  * (`dispatchedEnvOf`), its lines and its command's output in its log.
  */
 function stepRuntimeOf(runtime: CliRuntime, step: ParkedStep, out: Output): CliRuntime {
+  const host = childEnvOf(runtime);
   return {
     ...runtime,
     cwd: step.cwd,
-    env: dispatchedEnvOf(runtime.env, step.env, childEnvOf(runtime).session),
+    env: dispatchedEnvOf(runtime.env, step.env, host.session, host.parked),
     out,
     steps: { run: (request) => runtime.steps.run({ ...request, log: request.log ?? step.log }) },
   };

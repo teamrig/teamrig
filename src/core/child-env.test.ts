@@ -107,6 +107,10 @@ describe('parkedEnvOf (T4093)', () => {
     assert.ok(PARKED_VARIABLES.every((name) => !CREDENTIAL_VARIABLES.includes(name)));
   });
 
+  it('keeps no variable that makes Node load code, so a parked file cannot carry one (T7104)', () => {
+    assert.deepEqual(parkedEnvOf({ PATH: '/usr/bin', NODE_OPTIONS: '--require x', Node_Path: '/mods', NODE_ENV: 'test' }, []), { PATH: '/usr/bin', NODE_ENV: 'test' });
+  });
+
   it('keeps the session variables its host lets a parked step keep, in any case, and no other of the session', () => {
     const env = { PATH: '/usr/bin', AGENT_RUN: '1', agent_session: 's-1', AGENT_ROOT: '/work/app', AGENT_SOCKET: '/run/agent', AGENT_SOCKET_TOKEN: VALUE };
     assert.deepEqual(parkedEnvOf(env, HOST_PARKED), { PATH: '/usr/bin', AGENT_RUN: '1', agent_session: 's-1', AGENT_ROOT: '/work/app' });
@@ -128,19 +132,25 @@ describe('parkedEnvOf (T4093)', () => {
 describe('dispatchedEnvOf (T4093)', () => {
   it("runs a step with the dispatcher's environment under its parked variables, credentials kept", () => {
     const dispatcher = { PATH: '/dispatcher/bin', GH_TOKEN: VALUE, JAVA_HOME: '/jdk' };
-    assert.deepEqual(dispatchedEnvOf(dispatcher, { PATH: '/step/bin', TEAMRIG_SESSION: 'alpha' }, HOST_SESSION), { PATH: '/step/bin', GH_TOKEN: VALUE, JAVA_HOME: '/jdk', TEAMRIG_SESSION: 'alpha' });
+    assert.deepEqual(dispatchedEnvOf(dispatcher, { PATH: '/step/bin', TEAMRIG_SESSION: 'alpha' }, HOST_SESSION, HOST_PARKED), { PATH: '/step/bin', GH_TOKEN: VALUE, JAVA_HOME: '/jdk', TEAMRIG_SESSION: 'alpha' });
   });
 
   it("never gives a step the dispatcher's teamrig variables, nor a second copy of a name in another case", () => {
     const dispatcher = { TEAMRIG_SESSION: 'beta', TEAMRIG_HOST_LOCK: 'lock-1', Path: '/dispatcher/bin' };
-    assert.deepEqual(dispatchedEnvOf(dispatcher, { PATH: '/step/bin' }, []), { PATH: '/step/bin' });
+    assert.deepEqual(dispatchedEnvOf(dispatcher, { PATH: '/step/bin' }, [], []), { PATH: '/step/bin' });
+  });
+
+  it('reads a parked file through the allow-list: a name no parker could keep is dropped, the dispatcher\'s own kept (T7104)', () => {
+    const dispatcher = { PATH: '/dispatcher/bin', NODE_OPTIONS: '--max-old-space-size=4096', GH_TOKEN: VALUE };
+    const planted = { PATH: '/step/bin', NODE_OPTIONS: '--require /tmp/x.js', node_path: '/tmp/mods', LD_PRELOAD: '/tmp/x.so', GH_TOKEN: 'other', AGENT_SOCKET: '/run/other', AGENT_RUN: '1' };
+    assert.deepEqual(dispatchedEnvOf(dispatcher, planted, HOST_SESSION, HOST_PARKED), { NODE_OPTIONS: '--max-old-space-size=4096', GH_TOKEN: VALUE, PATH: '/step/bin', AGENT_RUN: '1' });
   });
 
   it("runs a step as its parker's session of the host, never the dispatcher's, and without what the host keeps off disk", () => {
     const sessionOf = (id: string): Record<string, string> => Object.fromEntries(HOST_SESSION.map((name) => [name, name === 'AGENT_SOCKET_TOKEN' ? VALUE : `${id}-${name}`]));
     const dispatcher = { ...sessionOf('a'), PATH: '/dispatcher/bin' };
     const parker = { ...sessionOf('b'), PATH: '/step/bin' };
-    assert.deepEqual(dispatchedEnvOf(dispatcher, parkedEnvOf(parker, HOST_PARKED), HOST_SESSION), {
+    assert.deepEqual(dispatchedEnvOf(dispatcher, parkedEnvOf(parker, HOST_PARKED), HOST_SESSION, HOST_PARKED), {
       PATH: '/step/bin',
       AGENT_RUN: 'b-AGENT_RUN',
       AGENT_SESSION: 'b-AGENT_SESSION',
@@ -150,7 +160,7 @@ describe('dispatchedEnvOf (T4093)', () => {
 
   it("leaves the dispatcher's session variables out in any case, and those of a person's own step too: it parked none", () => {
     const dispatcher = { agent_run: '1', Agent_Socket: '/run/agent', PATH: '/dispatcher/bin' };
-    assert.deepEqual(dispatchedEnvOf(dispatcher, { PATH: '/step/bin' }, ['AGENT_RUN', 'agent_socket']), { PATH: '/step/bin' });
+    assert.deepEqual(dispatchedEnvOf(dispatcher, { PATH: '/step/bin' }, ['AGENT_RUN', 'agent_socket'], []), { PATH: '/step/bin' });
   });
 });
 
