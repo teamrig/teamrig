@@ -48,6 +48,9 @@ import { quietHost } from '../testing/quiet-host.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { kitReleaseLauncher, kitReleaseMain, writeKitRelease } from '../testing/kit-release.ts';
 import { MemoryKitTree } from '../testing/memory-kit-tree.ts';
+import { installLauncherKit } from '../testing/launcher-kit.ts';
+import { MemoryLauncherFiles } from '../testing/memory-launcher-files.ts';
+import { parseVerified, VERIFIED_NAME } from '../kit/launcher.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
 import type { StartOutcome } from '../open/processes.ts';
 import { SEEDED_LAUNCHER_TEXT, seedKitHome } from '../testing/kit-home.ts';
@@ -960,6 +963,16 @@ describe('hook restore-track: the kit self-install (T5278)', () => {
     assert.deepEqual(mark.log, [`lift ${MARKED}`, `set ${MARKED}`]);
     assert.equal(await kit.files.read(kitCurrentPath(KIT)), `${KIT_VERSION}\n`);
     assert.equal(await kit.files.read(cliLauncherPath(KIT)), kitReleaseLauncher(KIT_VERSION));
+  });
+
+  it('seeds the launcher speed cache in the self-install, while its lock holds the mark lifted (T7214)', async () => {
+    const kit = new CliHarness();
+    const launcherFiles = installLauncherKit(new MemoryLauncherFiles(), KIT, KIT_VERSION);
+    await writeKitRelease(kit.files, PLUGIN_ROOT, KIT_VERSION);
+    const result = await kit.run([...KIT_SELF_INSTALL_ARGS], { env: LAUNCHED, self: SELF, kitTree: new MemoryKitTree(kit.files), installMark: new RecordingMark(), processes: new FakeProcesses(), launcherFiles });
+    assert.equal(result.code, 0, result.stdout.join('\n'));
+    assert.equal(await kit.files.read(kitCurrentPath(KIT)), `${KIT_VERSION}\n`);
+    assert.ok(parseVerified(launcherFiles.text(join(kitVersionFolder(KIT, KIT_VERSION), VERIFIED_NAME))));
   });
 
   it('takes no lock and lifts no mark at a start that finds the version and its launcher current', async () => {
