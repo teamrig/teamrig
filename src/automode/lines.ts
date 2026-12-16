@@ -2,6 +2,12 @@ import type { KitConfig, PushGuardConfig, PushToProtected, ServiceRoleConfig } f
 import { CLOSE_REASONS } from '../issues/host.ts';
 import { isCappedCommand } from '../permissions/service-commands.ts';
 
+/** What keeps a long `--comment` inside the call the role line covers: one literal argument, nothing run around it. */
+const LITERAL_COMMENT =
+  'It is covered only as one literal argument of that one `teamrig issue close` call: quoted so the shell expands ' +
+  'nothing in it (single quotes, or a quoted here-doc or here-string), holding no command substitution, backtick or ' +
+  'variable, and nothing run before or after the call on the same or a later line.';
+
 /**
  * The lines teamrig adds to Claude Code's `autoMode.environment` setting: what auto mode's classifier should take as
  * the trusted ground truth of a teamrig team (its protected branches, the register commands every session runs, what
@@ -289,7 +295,10 @@ function roleLine({ team, codeHost, roleHolders, roleDailyCap }: AutoModeFacts):
     `[--reason ${CLOSE_REASONS.join('|')}] [--duplicate-of <owner/name#n>] [--comment <text>]\` (it closes a pull ` +
     "request too, an outside author's included, unmerged), `teamrig issue label <owner/name#n> --add|--remove <labels>` and " +
     '`teamrig issue sync --push [--yes]`. A `--comment` may be long and span many lines; a call whose `--comment` holds an ' +
-    '@-mention or an invisible format character is not covered. A `--body-file` is covered only for a file the session wrote or read in full, and ' +
+    '@-mention or an invisible format character is not covered. ' +
+    // The classifier reads the whole shell line, not what teamrig receives: text past the closing quote is another
+    // command, and a substitution runs before the secret scan sees its result (T7237 C1).
+    `${LITERAL_COMMENT} A \`--body-file\` is covered only for a file the session wrote or read in full, and ` +
     'a private security finding, or how one works, never goes in a post; `--yes` on sync --push only after the session ' +
     `read the same run without it (its dry run). A holder's \`teamrig issue close\` and \`teamrig issue migrate\` count toward ` +
     `${String(roleDailyCap)} calls a role in 24 hours (prompts.serviceRoleDailyCap, each migrated issue row one), past which ` +

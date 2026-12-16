@@ -76,6 +76,9 @@ describe('kitLines', () => {
         '[--reason completed|not-planned|duplicate] [--duplicate-of <owner/name#n>] [--comment <text>]` (it closes a pull request too, ' +
         "an outside author's included, unmerged), `teamrig issue label <owner/name#n> --add|--remove <labels>` and `teamrig issue sync --push [--yes]`. " +
         'A `--comment` may be long and span many lines; a call whose `--comment` holds an @-mention or an invisible format character is not covered. ' +
+        'It is covered only as one literal argument of that one `teamrig issue close` call: quoted so the shell expands nothing in it ' +
+        '(single quotes, or a quoted here-doc or here-string), holding no command substitution, backtick or variable, ' +
+        'and nothing run before or after the call on the same or a later line. ' +
         'A `--body-file` is covered only for a file the session wrote or read in full, and a private security finding, or how one works, never goes in a post; ' +
         '`--yes` on sync --push only after the session read the same run without it (its dry run). ' +
         "A holder's `teamrig issue close` and `teamrig issue migrate` count toward 10 calls a role in 24 hours (prompts.serviceRoleDailyCap, each migrated issue row one), " +
@@ -136,6 +139,14 @@ describe('kitLines', () => {
     const lines = kitLines(facts);
     assert.ok((lines.at(-1) ?? '').includes('count toward 3 calls a role in 24 hours (prompts.serviceRoleDailyCap,'), lines.at(-1));
     assert.equal(lines.filter((line) => line.includes('session alpha')).length, 1);
+  });
+
+  it('covers a long --comment only as one literal argument of that one close call, nothing expanded or run around it (T7237 C1)', () => {
+    const line = kitLines(FACTS).at(-1) ?? '';
+    const allowed = line.indexOf('A `--comment` may be long and span many lines');
+    const literal = line.indexOf('It is covered only as one literal argument of that one `teamrig issue close` call');
+    assert.ok(allowed >= 0 && literal > allowed, line);
+    assert.match(line, /holding no command substitution, backtick or variable, and nothing run before or after the call on the same or a later line\./);
   });
 
   it('names the whole team in the delivery line, and no session but the lead and the GitHub role holders the owner granted', () => {
