@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.571.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.571.0...teamrig-v0.571.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **rules:** rule 7 tells sessions to queue and merge with --detach, so no CLI process waits per step (T4164) ([ed848b8](https://github.com/teamrig/teamrig/commit/ed848b8431acbc84a34eff7a1ec576fa0d6d48b6))
+
 ## [0.571.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.570.0...teamrig-v0.571.0) (2026-12-16)
 
 
