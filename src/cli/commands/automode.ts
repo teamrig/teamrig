@@ -1,4 +1,5 @@
 import { autoModeFactsOf, kitLines, kitTag, type AutoModeFacts } from '../../automode/lines.ts';
+import { automodeCodeHostOf } from '../../composition/automode-code-host.ts';
 import type { JsonRecord } from '../../core/guards.ts';
 import { resolveKitHome } from '../../core/home.ts';
 import { homeRelative } from '../../core/paths.ts';
@@ -74,7 +75,7 @@ export async function uninstall(args: ParsedArgs, runtime: CliRuntime): Promise<
 async function factsOf(runtime: CliRuntime): Promise<AutoModeFacts> {
   const kit = await openTeamKit(runtime);
   const config = requireConfig(kit, runtime, 'read');
-  return autoModeFactsOf(kit.paths.team, homeRelative(kit.paths.home, runtime.userHome), config);
+  return autoModeFactsOf(kit.paths.team, homeRelative(kit.paths.home, runtime.userHome), config, automodeCodeHostOf(config));
 }
 
 /** What a change does to one setting, named as the host names it (`HostTrustedRoutes.routesSetting`, `HostPermissions.allowSetting`). */

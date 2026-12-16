@@ -1,18 +1,26 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { COMMAND_EFFECTS, COMMAND_HELP } from '../cli/run.ts';
+import { automodeCodeHostOf } from '../composition/automode-code-host.ts';
+import { DEFAULT_GITHUB } from '../config/defaults.ts';
 import { testConfig } from '../testing/config.ts';
-import { autoModeFactsOf, KIT_LINE_SUBJECTS, kitLines, kitTag, REGISTER_COMMANDS, type AutoModeFacts } from './lines.ts';
+import { autoModeFactsOf, KIT_LINE_SUBJECTS, kitLines, kitTag, REGISTER_COMMANDS, type AutoModeFacts, type CodeHostFacts } from './lines.ts';
+
+/** The code host the composition wires, GitHub, on two repositories. */
+const CODE_HOST = automodeCodeHostOf({ github: { ...DEFAULT_GITHUB, repos: ['acme/app', 'acme/site'] } });
 
 const FACTS: AutoModeFacts = {
   team: 'alpha',
   home: '~/.teamrig/teams/alpha',
   lead: 'boss',
   pushGuard: { protectedBranches: ['main', 'release'], pushToProtected: 'ask' },
-  githubRepos: ['acme/app', 'acme/site'],
+  codeHost: CODE_HOST,
   deliveryRepos: ['app'],
-  githubHolders: ['gh-bot'],
+  roleHolders: ['gh-bot'],
 };
+
+/** Another code host's words, to show the lines take every host word from the facts. */
+const FORGE: CodeHostFacts = { name: 'Forge', reposKey: 'forge.repos', machineLogin: "this machine's forge login", repos: ['team/core'] };
 
 /** The delivery line. */
 function deliveryOf(facts: AutoModeFacts): string {
@@ -85,14 +93,31 @@ describe('kitLines', () => {
         everyone: { holders: 'team', commands: ['queue merge'] },
       },
     });
-    assert.deepEqual(autoModeFactsOf('team', '~/.teamrig/teams/team', config).githubHolders, ['alpha', 'bravo']);
-    assert.deepEqual(autoModeFactsOf('team', '~/.teamrig/teams/team', testConfig()).githubHolders, []);
-    const line = kitLines({ ...FACTS, githubHolders: ['gh-bot', 'gh-two'] }).at(-1) ?? '';
+    assert.deepEqual(autoModeFactsOf('team', '~/.teamrig/teams/team', config, CODE_HOST).roleHolders, ['alpha', 'bravo']);
+    assert.deepEqual(autoModeFactsOf('team', '~/.teamrig/teams/team', testConfig(), CODE_HOST).roleHolders, []);
+    const line = kitLines({ ...FACTS, roleHolders: ['gh-bot', 'gh-two'] }).at(-1) ?? '';
     assert.ok(line.includes("team alpha's GitHub role is held by session gh-bot, session gh-two,"), line);
   });
 
+  it("takes every code host word from the facts, so another host's name, repositories key and login fill the lines", () => {
+    const lines = kitLines({ ...FACTS, codeHost: FORGE });
+    const role = lines.at(-1) ?? '';
+    assert.ok(role.startsWith("[teamrig alpha] Forge role: team alpha's Forge role is held by session gh-bot, which may post the team's answers on team/core, "), role);
+    assert.ok(role.includes('the repository is in forge.repos;'), role);
+    assert.ok(role.includes("never this machine's forge login."), role);
+    const delivery = deliveryOf({ ...FACTS, codeHost: FORGE });
+    assert.ok(delivery.includes('a pull request of team/core only when'), delivery);
+    assert.ok(delivery.includes("never this machine's forge login;"), delivery);
+    assert.match(deliveryOf({ ...FACTS, codeHost: { ...FORGE, repos: [] } }), /a pull request of no repository \(forge\.repos is empty\) only when/);
+    assert.ok((lines[1] ?? '').includes('which also posts a public Forge issue;'), lines[1]);
+    assert.deepEqual(
+      lines.filter((line) => /GitHub|github\.repos|gh login/.test(line)),
+      [],
+    );
+  });
+
   it('names no session in the GitHub role line where no service role writes to GitHub, never reading as every session (T5645)', () => {
-    const line = kitLines({ ...FACTS, githubHolders: [] }).at(-1) ?? '';
+    const line = kitLines({ ...FACTS, roleHolders: [] }).at(-1) ?? '';
     assert.ok(line.includes('is held by no session (no service role in serviceRoles holds issue close or issue migrate)'), line);
     assert.ok(!line.includes('every session'), line);
   });
@@ -111,7 +136,7 @@ describe('kitLines', () => {
   });
 
   it('says a key with no repository names none, never reading as every repository', () => {
-    const line = deliveryOf({ ...FACTS, githubRepos: [], deliveryRepos: [] });
+    const line = deliveryOf({ ...FACTS, codeHost: { ...CODE_HOST, repos: [] }, deliveryRepos: [] });
     assert.match(line, /a worktree of no repository \(delivery\.repos is empty\)/);
     assert.match(line, /a pull request of no repository \(github\.repos is empty\) only when/);
   });

@@ -2,6 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { kitLines, kitTag } from '../automode/lines.ts';
+import { automodeCodeHostOf } from '../composition/automode-code-host.ts';
+import { DEFAULT_GITHUB } from '../config/defaults.ts';
 import { formatConfig } from '../config/load.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import { homeRelative } from '../core/paths.ts';
@@ -34,9 +36,9 @@ const LINES = kitLines({
   home: homeRelative(TEAM_HOME, USER_HOME),
   lead: 'lead',
   pushGuard: { protectedBranches: ['main', 'master'], pushToProtected: 'ask' },
-  githubRepos: [],
+  codeHost: automodeCodeHostOf({ github: DEFAULT_GITHUB }),
   deliveryRepos: [],
-  githubHolders: [],
+  roleHolders: [],
 });
 const OWN = 'Trusted repo: github.com/me/app';
 const OTHER_TEAM = '[teamrig shop] Protected branches: main.';

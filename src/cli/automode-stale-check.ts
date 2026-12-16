@@ -1,4 +1,5 @@
 import { autoModeFactsOf, kitLines, kitTag } from '../automode/lines.ts';
+import { automodeCodeHostOf } from '../composition/automode-code-host.ts';
 import type { KitConfig } from '../config/types.ts';
 import type { TeamPaths } from '../core/home.ts';
 import { homeRelative } from '../core/paths.ts';
@@ -33,7 +34,7 @@ export async function autoModeStaleWarnings(runtime: CliRuntime, paths: Pick<Tea
     return [];
   }
   const was = installed.value.removed;
-  const now = kitLines(autoModeFactsOf(paths.team, homeRelative(paths.home, runtime.userHome), config));
+  const now = kitLines(autoModeFactsOf(paths.team, homeRelative(paths.home, runtime.userHome), config, automodeCodeHostOf(config)));
   const changed = now.filter((line) => !was.includes(line)).length;
   const dropped = was.filter((line) => !now.includes(line)).length;
   if (changed === 0 && dropped === 0) {
