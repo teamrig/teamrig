@@ -3,10 +3,10 @@ import { KIT_NAME } from '../../core/home.ts';
 import { SecretScanner } from '../../core/secrets.ts';
 import { issueRef } from '../../sync/map.ts';
 import { countsLine, parseMigrateRows, planMigration, previewMarkdown, replacedRefNote, type MigrateCreate, type MigratePlan, type MigrateRow, type RefJudge } from '../../sync/migrate.ts';
-import { assignableOf, DESIGN_ASSIGNEE_FIX, readAssignable } from '../../issues/assignable.ts';
+import { assignDesign } from '../../issues/assignable.ts';
 import { issueAssigneesOf } from '../../composition/issue-assignees.ts';
 import { DESIGN_LABEL } from '../../issues/design-label.ts';
-import { GITHUB_REPOS_HOST, type Assignees, type IssueTarget } from '../../issues/host.ts';
+import { GITHUB_REPOS_HOST } from '../../issues/host.ts';
 import { RegisterPolicy } from '../../register/policy.ts';
 import { onePositional, type ParsedArgs } from '../args.ts';
 import { callerOf } from '../inputs.ts';
@@ -138,31 +138,9 @@ async function openIssues(runtime: CliRuntime, team: Team, by: string, creates: 
     opened += 1;
     say(`OPENED ${create.id} ${ref}`);
     if (create.draft.labels.includes(DESIGN_LABEL)) {
-      (await assignDesign(host, end.target, issueAssigneesOf(team.config).design, `${create.id} ${ref}`)).forEach(say);
+      (await assignDesign(host, end.target, issueAssigneesOf(team.config).design, `${create.id} ${ref}`, 'the status push assigns it later')).forEach(say);
     }
   }
   say(`DONE opened ${opened} issue(s) and set each task's ref`);
   return EXIT.ok;
-}
-
-/**
- * Assigns a design issue just opened to each design assignee that may be assigned there, as the host spells it, in
- * one write. The lines say how it went, each naming `which` (the task and its issue); none when no one is named. A
- * failure stops nothing: the issue is open and its ref set, and the status push assigns it later.
- */
-async function assignDesign(host: Assignees, target: IssueTarget, designAssignees: readonly string[], which: string): Promise<string[]> {
-  if (designAssignees.length === 0) {
-    return [];
-  }
-  const read = await readAssignable(host, target.repo, designAssignees);
-  if (read.kind === 'failed') {
-    return [`UNASSIGNED ${which}: ${read.reason}; the status push assigns it later`];
-  }
-  const lines = read.unassignable.map((login) => `UNASSIGNED ${which}: ${login} may not be assigned there (not a person with access to it); ${DESIGN_ASSIGNEE_FIX}`);
-  const logins = assignableOf(designAssignees, read);
-  if (logins.length === 0) {
-    return lines;
-  }
-  const assigned = await host.assign(target, logins);
-  return [...lines, assigned.kind === 'failed' ? `UNASSIGNED ${which}: ${assigned.reason}; the status push assigns it later` : `ASSIGNED ${which} to ${logins.join(', ')}`];
 }

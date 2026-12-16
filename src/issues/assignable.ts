@@ -1,4 +1,4 @@
-import type { Assignees } from './host.ts';
+import type { Assignees, IssueTarget } from './host.ts';
 
 /** How to fix a design assignee the repository refused, the end of each UNASSIGNED line about one. */
 export const DESIGN_ASSIGNEE_FIX = 'name a login that may under github.designAssignees';
@@ -36,4 +36,27 @@ export function assignableOf(logins: readonly string[], read: { readonly spelled
     const spelled = read.spelled.get(login);
     return spelled === undefined ? [] : [spelled];
   });
+}
+
+/**
+ * Assigns a design issue just opened to each design assignee that may be assigned there, as the host spells it, in
+ * one write. The lines say how it went, each naming `which` (the issue, with its task when it has one); none when no
+ * one is named. A failure stops nothing, as the issue is open: each UNASSIGNED line about a failed read or assign ends
+ * with `later`, what assigns it instead (the status push for a task's issue, a hand assign for one with no task).
+ */
+export async function assignDesign(host: Assignees, target: IssueTarget, designAssignees: readonly string[], which: string, later: string): Promise<string[]> {
+  if (designAssignees.length === 0) {
+    return [];
+  }
+  const read = await readAssignable(host, target.repo, designAssignees);
+  if (read.kind === 'failed') {
+    return [`UNASSIGNED ${which}: ${read.reason}; ${later}`];
+  }
+  const lines = read.unassignable.map((login) => `UNASSIGNED ${which}: ${login} may not be assigned there (not a person with access to it); ${DESIGN_ASSIGNEE_FIX}`);
+  const logins = assignableOf(designAssignees, read);
+  if (logins.length === 0) {
+    return lines;
+  }
+  const assigned = await host.assign(target, logins);
+  return [...lines, assigned.kind === 'failed' ? `UNASSIGNED ${which}: ${assigned.reason}; ${later}` : `ASSIGNED ${which} to ${logins.join(', ')}`];
 }

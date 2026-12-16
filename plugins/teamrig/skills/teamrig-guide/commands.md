@@ -2209,8 +2209,11 @@ Opens one issue on one of the team's repositories through its tracker, so a skil
 own tool; it adds no task (`teamrig add --issue` opens a task's own issue). The title is one line of 1 to 256
 characters and the body, read from a file, is not empty; neither may hold a secret shape, private data or a task id,
 the checks of every issue teamrig opens. Each label must already be one of the repository's, read before the open,
-so a typo never makes a new label: make it on the host first. REFUSED (exit 2) on any of these, a repository not in
-the team's, or a positional. Exit 1 when the host failed, else 0.
+so a typo never makes a new label: make it on the host first. An issue labelled `design` is then assigned to each of
+[github.designAssignees] the repository may assign, as `teamrig issue migrate` does; an assign that fails says how
+to assign it by hand (`teamrig issue assign`), as no task holds the issue for the status push to assign it later, and
+stops nothing. REFUSED (exit 2) on any of these, a repository not in the team's, or a positional. Exit 1 when the
+open failed, else 0.
 
 Flags:
 
