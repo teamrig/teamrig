@@ -1,6 +1,6 @@
 import { extname, join } from 'node:path';
 import { writeTextWithBackup } from '../../config/load.ts';
-import { isUnsupported } from '../../ports/host/index.ts';
+import { isUnsupported, type ConfigPinRestored } from '../../ports/host/index.ts';
 import { installRecordPath, readInstallRecord, saveInstallRecord, withoutSandboxChanges } from '../install-record.ts';
 import { RefusedError, type CliRuntime } from '../runtime.ts';
 import { sandboxBackupName } from './install-sandbox-lines.ts';
@@ -20,6 +20,8 @@ export interface SandboxRestore {
   readonly text: string | undefined;
   /** The recorded settings the person changed since install, which stay as they are. */
   readonly kept: readonly string[];
+  /** Each setting put back, with the value it reads now and the one it goes back to. */
+  readonly put: readonly ConfigPinRestored[];
   readonly gone: boolean;
   readonly backupName: string;
 }
@@ -38,14 +40,14 @@ export async function sandboxRestores(runtime: CliRuntime, kitHome: string): Pro
     const backupName = sandboxBackupName(shipped.name);
     const text = await runtime.files.read(file);
     if (text === undefined) {
-      restores.push({ file, text: undefined, kept: [], gone: true, backupName });
+      restores.push({ file, text: undefined, kept: [], put: [], gone: true, backupName });
       continue;
     }
     const answer = configPins.restore(text, changes);
     if (!answer.ok) {
       throw new RefusedError(`teamrig kit uninstall: ${file}: ${answer.problem}; nothing removed`);
     }
-    restores.push({ file, text: answer.text, kept: answer.kept, gone: false, backupName });
+    restores.push({ file, text: answer.text, kept: answer.kept, put: answer.put, gone: false, backupName });
   }
   return restores;
 }
@@ -53,10 +55,15 @@ export async function sandboxRestores(runtime: CliRuntime, kitHome: string): Pro
 /** The lines a preview prints for one file: none for a file that is gone. */
 export function sandboxRestorePreview(restore: SandboxRestore, preview: string): readonly string[] {
   if (restore.gone) return [];
-  const lines = restore.text === undefined ? [] : [`${preview} ${restore.file}: the sandbox settings install changed put back`];
+  const lines = restore.text === undefined ? [] : [`${preview} ${restore.file}: the sandbox settings install changed put back`, ...putLines(restore)];
   if (restore.kept.length > 0) lines.push(keptLine(restore));
   if (lines.length === 0) lines.push(`UNCHANGED ${restore.file}: it holds none of the sandbox settings install changed`);
   return lines;
+}
+
+/** One line per setting put back, so the person sees each value a run writes into their own file before and after. */
+function putLines(restore: SandboxRestore): readonly string[] {
+  return restore.put.map(({ key, from, to }) => `  ${key}: ${from} -> ${to ?? 'unset'}`);
 }
 
 function keptLine(restore: SandboxRestore): string {
@@ -74,6 +81,7 @@ export async function restoreSandboxLines(runtime: CliRuntime, kitHome: string, 
       const target = { configPath: restore.file, backupsDir: join(kitHome, 'backups'), backupName: restore.backupName };
       const backup = await writeTextWithBackup(runtime.files, target, restore.text, runtime.clock, extname(restore.file));
       runtime.out.stdout(`WROTE ${restore.file}: the sandbox settings install changed put back; the old file is at ${backup}`);
+      for (const line of putLines(restore)) runtime.out.stdout(line);
     }
     if (restore.kept.length > 0) runtime.out.stdout(keptLine(restore));
   }
