@@ -24,7 +24,9 @@ import { type Meeting, MeetingStore } from '../meeting/state.ts';
 import { SessionLog, type CloseRecord } from '../sessions/log.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
 import { APP, CLAUDE_SESSION, CliHarness, CONFIG_PATH, KIT, SKILLS_DIR, TEAM, TEAM_HOME, USER_HOME, type RunOptions } from '../testing/cli-harness.ts';
-import { teamConfigOf, teamHomeOf, treeHarness } from '../testing/team-tree.ts';
+import { SUB_TEAMS, teamConfigOf, teamHomeOf, treeHarness } from '../testing/team-tree.ts';
+import { TimeZone } from '../core/zone.ts';
+import { movedRefusal } from './moved-guard.ts';
 import { FakeStepHandoff } from '../testing/fake-step-handoff.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { CLOSE_LOG_WAIT_MS, endedFlag } from './commands/open.ts';
@@ -511,6 +513,16 @@ describe('teamrig open <team>/<id>', () => {
     ]);
     const own = await kit.run(['open', 'app/alpha'], { probe: FOLDERS, processes, platform: 'win32' });
     assert.equal(own.code, EXIT.ok);
+  });
+
+  it('refuses a session of a tree team moved to another machine, opening no tab, though the acting team is not moved (T6529)', async () => {
+    const kit = await treeHarness();
+    const moved = { to: 'office-pc', at: '2030-01-08T09:00:00.000Z' };
+    await kit.files.write(teamConfigOf('web'), formatConfig({ ...SUB_TEAMS['web'], team: { id: 'web', parent: 'app', moved } }));
+    const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
+    const result = await kit.run(['open', 'web/front'], { probe: FOLDERS, processes, platform: 'win32' });
+    assert.deepEqual([result.code, result.stdout], [EXIT.refused, [`REFUSED ${movedRefusal('web', moved, TimeZone.resolve(undefined, 'UTC'))}`]]);
+    assert.deepEqual(processes.started, []);
   });
 
   it('refuses a team outside the tree or with no config', async () => {
