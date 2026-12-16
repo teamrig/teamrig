@@ -1475,7 +1475,7 @@ export class RegisterPolicy {
     const pinned = changes.pin === undefined ? undefined : this.pinProblem(task.id, changes.owner ?? task.owner, caller, changes.pin);
     const prepared = changes.prepares === undefined ? undefined : this.prepProblem(task.id, changes.owner ?? task.owner, caller, changes.prepares, goalTags);
     const exempted = changes.exempt === undefined ? undefined : this.exemptProblem(task.id, changes.owner ?? task.owner, caller, changes.exempt);
-    const marked = pinned ?? prepared ?? exempted;
+    const marked = pinned ?? prepared ?? exempted ?? designTypeProblem(task, changes);
     if (marked !== undefined) {
       return refuse(marked);
     }
@@ -1799,6 +1799,19 @@ function reviewedTypes(): string {
 }
 
 /** An update moving a critical item to a type without a review also clears its critical mark, which that type cannot hold. */
+/**
+ * Why a design task may not leave its type: it waits on an approval, or one was already given. The design type is what
+ * asks the security reviewer's approval (ITEM_TYPE_TRAITS securityApproval), so a type change then would drop that
+ * review from a design under way or already approved; before any approval was asked, a mistyped task is fixed freely.
+ */
+function designTypeProblem(task: Task, changes: Partial<TaskFields>): string | undefined {
+  if (task.type !== 'design' || changes.type === undefined || changes.type === 'design') {
+    return undefined;
+  }
+  const approving = task.waits.some((reason) => reason.kind === 'approval') || task.approvals.decided !== null;
+  return approving ? `${task.id} is a design task with an approval asked or given: its type stays design, so its security review stands` : undefined;
+}
+
 function clearCritical(task: Task, changes: Partial<TaskFields>): Partial<TaskFields> {
   return changes.type !== undefined && changes.critical === undefined && task.critical && !traitsOf({ type: changes.type }).review ? { ...changes, critical: false } : changes;
 }

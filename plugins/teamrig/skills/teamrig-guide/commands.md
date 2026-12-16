@@ -412,7 +412,8 @@ Flags:
   loop (`T5 -> T3 -> T5`: T3 already needs T5) is refused with the fix ([errors](errors.md)).
 - `--size <pct>|none`: a new size, in percent of the weekly usage limit, or `none` to clear it.
 - `--type task|bug|design`: makes the item a task, a bug or a design (`--type task` also quiets the hint); the lead
-  may type any task. A critical bug made a task loses its critical mark.
+  may type any task. A critical bug made a task loses its critical mark. A design task keeps its type once an
+  approval is asked or given, so its security review stands.
 - `--class <name>|none`: a new work class, one of `priorities.classes` in any case, or `none` to clear it (it then counts as
   `priorities.defaultClass`); a leader above the owner may set it too. A class the team since renamed out of
   `priorities.classes` stays on the task until changed.

@@ -1054,6 +1054,18 @@ describe('RegisterPolicy.update', () => {
     assert.match(error(policy.update(TASK, 'lead', { title: 'x', priority: 1 }, undefined, EMPTY)), /asked: title/);
   });
 
+  it('keeps a design task design once an approval is asked or given, so its security review stands, and frees it before (T7233)', () => {
+    const refusal = 'T1 is a design task with an approval asked or given: its type stays design, so its security review stands';
+    const design = testTask({ type: 'design' });
+    assert.deepEqual(policy.update(design, 'alpha', { type: 'task' }, undefined, EMPTY), { ok: true, value: { changes: { type: 'task' }, note: null } }, 'no approval yet: a mistyped task is fixed');
+    const waiting = testTask({ type: 'design', status: 'waiting', waits: [{ kind: 'approval', who: 'lead' }] });
+    assert.equal(error(policy.update(waiting, 'alpha', { type: 'task' }, undefined, EMPTY)), refusal);
+    assert.equal(error(policy.update(waiting, 'lead', { type: null }, undefined, EMPTY)), refusal, 'the lead is held too');
+    const approved = testTask({ type: 'design', approvals: { asked: ['lead'], decided: { by: 'lead', at: '2030-01-08T11:00:00.000Z', note: 'approved', cleared: ['lead'] } } });
+    assert.equal(error(policy.update(approved, 'alpha', { type: 'bug' }, undefined, EMPTY)), refusal);
+    assert.equal(policy.update(waiting, 'alpha', { title: 'Design the flow' }, undefined, EMPTY).ok, true, 'any other field still changes');
+  });
+
   it('keeps an owner that left the team, and lets the lead change the ref too on its task, no other session (T1830)', () => {
     const left = testTask({ owner: 'zulu', ref: 'notes/old.md' });
     assert.deepEqual(policy.update(left, 'lead', { ref: 'notes/new.md' }, undefined, EMPTY), { ok: true, value: { changes: { ref: 'notes/new.md' }, note: null } });
