@@ -37,6 +37,7 @@ import type { RestorePorts } from '../restore/ports.ts';
 import type { BundleVerifier, ReleaseAttestations } from '../kit/kit-attestation.ts';
 import type { KitTree } from '../kit/kit-tree.ts';
 import type { InstallMark } from '../kit/install-mark.ts';
+import type { LauncherFiles } from '../kit/launcher.ts';
 import type { Processes } from '../open/processes.ts';
 import type { SessionProcesses } from '../open/session-processes.ts';
 import type { StepHandoff } from '../open/step-handoff.ts';
@@ -181,6 +182,8 @@ export interface CliRuntime {
   readonly kitTree: KitTree;
   /** The read-only mark on the kit home's install, lifted under the install lock while teamrig changes it (kit/install-mark.ts). */
   readonly installMark: InstallMark;
+  /** The kit home's files as the kit launcher reads them, so a locked install change seeds its speed cache (kit/speed-cache-seed.ts). */
+  readonly launcherFiles: LauncherFiles;
   /** The working tree `teamrig queue --pre-push` checks: clean or changed, and HEAD's tree. */
   readonly trees: TreeState;
   /** The git steps `teamrig merge` takes. */

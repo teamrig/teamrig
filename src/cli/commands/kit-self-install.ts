@@ -5,7 +5,7 @@ import { resolveKitHome } from '../../core/home.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import { clientRootOf } from '../../exec/client-integrity.ts';
 import { kitLauncherLogLine, launcherFollowing, syncKitLauncher } from '../../kit/hook-launcher.ts';
-import { kitMarkedPaths, markedMutex } from '../../kit/install-mark.ts';
+import { kitInstallMutex } from '../../kit/speed-cache-seed.ts';
 import {
   installRunningKit,
   KIT_INSTALL_LOCK,
@@ -32,7 +32,7 @@ export interface KitVersionTracked {
   readonly installed: boolean;
 }
 
-type KitSelfInstallRuntime = FileLockRuntime & Pick<CliRuntime, 'env' | 'userHome' | 'installMark' | 'kitTree' | 'processes' | 'self' | 'out'>;
+type KitSelfInstallRuntime = FileLockRuntime & Pick<CliRuntime, 'env' | 'userHome' | 'installMark' | 'launcherFiles' | 'kitTree' | 'processes' | 'self' | 'out'>;
 
 /** Appends one line to the restore log, where the person and the drift check read a session start's kit changes. */
 type Logged = (line: string) => Promise<void>;
@@ -43,7 +43,7 @@ function restoreLogged(runtime: Pick<CliRuntime, 'files' | 'clock'>, kitHome: st
 
 /** The kit home's install lock as a start takes it, never waited on, with the install's read-only mark lifted while held. */
 function kitStartLock(runtime: KitSelfInstallRuntime, kitHome: string, logged: Logged): Mutex {
-  return markedMutex(fileLockOf(runtime, kitInstallLockPath(kitHome), KIT_INSTALL_LOCK), runtime.installMark, kitMarkedPaths(kitHome), (error) =>
+  return kitInstallMutex(fileLockOf(runtime, kitInstallLockPath(kitHome), KIT_INSTALL_LOCK), runtime.installMark, runtime.launcherFiles, kitHome, (error) =>
     logged(`${errorMessage(error)}; the next session start sets it again`),
   );
 }

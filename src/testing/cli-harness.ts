@@ -44,6 +44,7 @@ import type { GhRunner } from '../adapters/connectors/github/gh.ts';
 import type { ShellRunner } from '../test-run/shell.ts';
 import type { KitTree } from '../kit/kit-tree.ts';
 import type { InstallMark } from '../kit/install-mark.ts';
+import type { LauncherFiles } from '../kit/launcher.ts';
 import type { HostCpu } from '../delivery/cpu.ts';
 import type { HostMemory } from '../delivery/memory.ts';
 import type { StarterWatch } from '../delivery/starter-watch.ts';
@@ -283,6 +284,8 @@ export interface RunOptions {
   readonly kitTree?: KitTree;
   /** The read-only mark on the kit home's install; default the quiet host's, which marks nothing. */
   readonly installMark?: InstallMark;
+  /** The kit home's files as the kit launcher reads them; default the quiet host's empty kit home. */
+  readonly launcherFiles?: LauncherFiles;
   /** The runner `teamrig queue` runs its step in; default one whose steps exit 0 at once. */
   readonly steps?: StepRunner;
   /** The host memory (queue's watch, `teamrig sessions`); default one that lists no process and measures nothing. */
@@ -429,6 +432,7 @@ export class CliHarness {
       restore: options.restore ?? cliOnPathRestore(env, userHome),
       ...(options.kitTree === undefined ? {} : { kitTree: options.kitTree }),
       ...(options.installMark === undefined ? {} : { installMark: options.installMark }),
+      ...(options.launcherFiles === undefined ? {} : { launcherFiles: options.launcherFiles }),
       ...(options.steps === undefined ? {} : { steps: options.steps }),
       ...(options.memory === undefined ? {} : { memory: options.memory }),
       ...(options.cpu === undefined ? {} : { cpu: options.cpu }),

@@ -1,6 +1,7 @@
 import type { CliRuntime } from '../cli/runtime.ts';
 import { DEFAULT_HOST } from '../composition/adapters.ts';
 import { NO_INSTALL_MARK } from '../kit/install-mark.ts';
+import { MemoryLauncherFiles } from './memory-launcher-files.ts';
 import { SHIPPED_HOST, SHIPPED_REPO_GLOBS, shippedHost } from './host.ts';
 import { FakeFolderSignals } from './fake-folder-signals.ts';
 import { FakeServe } from './fake-serve.ts';
@@ -38,6 +39,7 @@ export type HostWorld = Pick<
   | 'restore'
   | 'kitTree'
   | 'installMark'
+  | 'launcherFiles'
   | 'idleSleep'
   | 'releasedUi'
   | 'folderSignals'
@@ -86,6 +88,8 @@ export function quietHost(stdin: string): HostWorld {
       removeFolder: async () => undefined,
     },
     installMark: NO_INSTALL_MARK,
+    // An empty kit home: the speed cache's seed finds no launcher and writes nothing.
+    launcherFiles: new MemoryLauncherFiles(),
     idleSleep: () => new Promise<void>(() => undefined),
     // No released task UI, so the setup check never asks a spec to install one it cannot.
     releasedUi: undefined,
