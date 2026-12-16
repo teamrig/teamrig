@@ -12,6 +12,7 @@ import { FAKE_RUNTIME, FakeRuntimeProbe } from '../testing/fake-runtime-probe.ts
 import { FakeSteps } from '../testing/fake-steps.ts';
 import { FakeWebhook } from '../testing/fake-webhook.ts';
 import { RecordingMark } from '../testing/recording-mark.ts';
+import { RecordingPrivateFolder } from '../testing/recording-private-folder.ts';
 import {
   deferredChatWebhook,
   deferredCheckoutProbe,
@@ -21,6 +22,7 @@ import {
   deferredHttpClient,
   deferredInstallMark,
   deferredOwnerProof,
+  deferredPrivateFolder,
   deferredReleaseAttestations,
   deferredRuntimeProbe,
   deferredStepRunner,
@@ -102,6 +104,17 @@ describe('the ports node-main builds only when first used (T7036)', () => {
     const mark = new RecordingMark();
     mark.failSet = true;
     await assert.rejects(deferredInstallMark(counted(mark).load).set([]), /set refused/);
+  });
+
+  it('the private folder makes each path private through the real one, from one load', async () => {
+    const folder = new RecordingPrivateFolder((path) => ({ kind: 'created', path }));
+    const real = counted(folder);
+    const deferred = deferredPrivateFolder(real.load);
+    assert.equal(real.loads(), 0);
+    assert.deepEqual(await deferred.ensure('/kit/a'), { kind: 'created', path: '/kit/a' });
+    assert.deepEqual(await deferred.ensure('/kit/b'), { kind: 'created', path: '/kit/b' });
+    assert.deepEqual(folder.ensured, ['/kit/a', '/kit/b']);
+    assert.equal(real.loads(), 1);
   });
 
   it('the HTTP client sends through the real one and answers its result', async () => {
