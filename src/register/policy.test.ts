@@ -1455,6 +1455,17 @@ describe('RegisterPolicy, the GitHub import', () => {
     assert.equal(error(policy.importUpdate('github', TASK, { title: 'Other' }, 'x')), 'T1 is not a github task (source lead): the github import changes only its own');
   });
 
+  it("types a design issue's task design, and sets the design type only on a task of none (T7233)", () => {
+    const added = policy.importAdd('github', { ...ISSUE, type: 'design' }, EMPTY);
+    assert.equal(added.ok && added.value.fields.type, 'design');
+    assert.deepEqual(policy.importUpdate('github', IMPORTED, { type: 'design' }, 'type as on GitHub'), {
+      ok: true,
+      value: { changes: { type: 'design' }, note: 'type as on GitHub' },
+    });
+    const typed = testTask({ ...IMPORTED, type: 'bug' });
+    assert.equal(error(policy.importUpdate('github', typed, { type: 'design' }, 'type as on GitHub')), 'nothing to change', "the team's own type stands");
+  });
+
   it('carries the issue body as the description, and follows it, emptied too, whatever the add demands', () => {
     const added = policy.importAdd('github', { ...ISSUE, description: 'Steps:\n1. log in' }, EMPTY);
     assert.equal(added.ok && added.value.fields.description, 'Steps:\n1. log in');

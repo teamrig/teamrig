@@ -70,8 +70,14 @@ describe('issueTask', () => {
       priority: 1,
       owner: 'bravo',
       outcome: 'open',
+      design: false,
     });
     assert.equal(issueTask(issue(), RULES, GITHUB_TRACKER)?.description, null);
+    assert.deepEqual(
+      ['design', 'DESIGN', 'designs'].map((label) => issueTask(issue({ labels: [label] }), RULES, GITHUB_TRACKER)?.design),
+      [true, true, false],
+      'the design label in any case marks a design task, and no other label does',
+    );
     assert.equal(issueRef('acme/web', 12), 'gh:acme/web#12');
   });
 

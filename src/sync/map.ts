@@ -1,6 +1,7 @@
 import { MAX_DESCRIPTION } from '../config/defaults.ts';
 import type { KitConfig } from '../config/types.ts';
 import { SecretScanner } from '../core/secrets.ts';
+import { DESIGN_LABEL } from '../issues/design-label.ts';
 import { issuePage, type IssueTarget } from '../issues/host.ts';
 import type { HostIssue } from '../issues/issue.ts';
 import { refOf } from '../issues/ref.ts';
@@ -84,7 +85,10 @@ export interface ImportRules {
 /** The status an issue's state calls for: open, or the end it was closed with. */
 export type IssueOutcome = 'open' | 'done' | 'dropped';
 
-/** A task as an issue describes it. Only the title, description, priority and outcome follow the issue after the import. */
+/**
+ * A task as an issue describes it. Only the title, description, priority and outcome follow the issue after the
+ * import, and the design label marks a task of no type a design task (`design`), never unmarking one.
+ */
 export interface IssueTask {
   /** The task's ref and the sync's key: `gh:<owner>/<name>#<number>`. */
   readonly ref: string;
@@ -95,6 +99,8 @@ export interface IssueTask {
   /** Set on the import only: a reassignment in the register stays. */
   readonly owner: string;
   readonly outcome: IssueOutcome;
+  /** Whether the issue carries the design label (DESIGN_LABEL), in any case: its task is a design task. */
+  readonly design: boolean;
 }
 
 export function importRules(config: KitConfig): ImportRules {
@@ -128,6 +134,7 @@ export function issueTask(issue: HostIssue, rules: ImportRules, tracker: ImportT
     priority: issuePriority(issue.labels, rules.priorities),
     owner: issueOwner(issue, rules),
     outcome: issueOutcome(issue),
+    design: issue.labels.some((label) => label.toLowerCase() === DESIGN_LABEL),
   };
 }
 

@@ -114,6 +114,8 @@ export interface ImportInput {
    * source, so no budget hold keeps its work waiting (waited-on.ts budgetExemptTasks). Absent: not exempted.
    */
   readonly exempt?: true;
+  /** `design` for an issue carrying the design label (sync/map.ts): the task is a design task. Absent: no type. */
+  readonly type?: 'design';
 }
 
 /** A new imported task's fields, and the note it is written with, null for none. */
@@ -122,8 +124,11 @@ export interface ImportAdd {
   readonly note: string | null;
 }
 
-/** The fields the import keeps in step with the issue; the rest of a task is the team's. */
-export type ImportChanges = Partial<Pick<TaskFields, 'title' | 'description' | 'priority'>>;
+/**
+ * The fields the import keeps in step with the issue; the rest of a task is the team's. The type only ever goes from
+ * none to `design`, as the issue's design label marks it: the import never unmarks a task nor overrides a team's type.
+ */
+export type ImportChanges = Partial<Pick<TaskFields, 'title' | 'description' | 'priority'>> & { readonly type?: 'design' };
 
 export interface StatusInput {
   readonly status: TaskStatus;
@@ -1635,8 +1640,8 @@ export class RegisterPolicy {
     if (!input.ref.startsWith(prefix)) {
       return refuse(`ref ${input.ref} is not a ${source} ref: it starts with ${prefix}`);
     }
-    const { note, due, exempt, ...given } = input;
-    const fields: TaskFields = { ...given, source, due: due ?? null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: exempt === true ? source : null, workClass: null, prepares: null, level: null };
+    const { note, due, exempt, type, ...given } = input;
+    const fields: TaskFields = { ...given, source, due: due ?? null, goals: [], noGoal: false, week: null, after: [], size: null, type: type ?? null, critical: false, pin: null, exempt: exempt === true ? source : null, workClass: null, prepares: null, level: null };
     const holder = [...state.tasks.values()].find((task) => task.ref === input.ref);
     if (holder !== undefined) {
       return refuse(`${holder.id} already has ref ${input.ref}`);
@@ -1646,7 +1651,8 @@ export class RegisterPolicy {
   }
 
   /**
-   * A title, description or priority the tracker changed, on the import's own task only. A field the task already has
+   * A title, description or priority the tracker changed, on the import's own task only, and the design type a design
+   * label gives a task of no type (a type the team set stands). A field the task already has
    * is left out, judged under the lock, so a sync that raced another changes nothing twice. A task whose line left
    * its description out is judged by its mark (description-cut.ts), or every sync would write the body again.
    */
@@ -1659,6 +1665,7 @@ export class RegisterPolicy {
       ...(changes.title !== undefined && changes.title !== task.title ? { title: changes.title } : {}),
       ...(changes.description !== undefined && !holdsDescription(task, changes.description) ? { description: changes.description } : {}),
       ...(changes.priority !== undefined && changes.priority !== task.priority ? { priority: changes.priority } : {}),
+      ...(changes.type !== undefined && task.type === null ? { type: changes.type } : {}),
     };
     if (Object.keys(changed).length === 0) {
       return refuse('nothing to change');
