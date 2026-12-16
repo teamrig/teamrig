@@ -356,6 +356,17 @@ describe('teamrig kit uninstall', () => {
       assert.deepEqual([kit.files.get(file), kit.files.get(installRecordPath(KIT_HOME))], [text, record]);
     });
 
+    it('names each setting it would put back, its value now and the one it goes back to (T7191 F1 c)', async () => {
+      const { file } = configPins();
+      await recordedInstall(PERSONS_CONFIG);
+      const result = await kit.run(['kit', 'uninstall'], options());
+      const header = result.stdout.indexOf(`${PREVIEW} ${file}: the sandbox settings install changed put back`);
+      assert.ok(header >= 0, result.stdout.join('\n'));
+      const named = result.stdout.slice(header + 1).filter((line) => line.startsWith('  sandbox_workspace_write.'));
+      assert.ok(named.includes('  sandbox_workspace_write.exclude_slash_tmp: true -> unset'), named.join('\n'));
+      assert.ok(named.some((line) => /^ {2}sandbox_workspace_write\.network_access: \S+ -> true$/u.test(line)), named.join('\n'));
+    });
+
     it("puts the person's old values back, a setting install added taken out, the old file kept, then the record", async () => {
       const { file, pins } = configPins();
       await recordedInstall(PERSONS_CONFIG);
@@ -363,6 +374,7 @@ describe('teamrig kit uninstall', () => {
       assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
       const wrote = result.stdout.find((line) => line.startsWith(`WROTE ${file}: `)) ?? '';
       assert.match(wrote, /: the sandbox settings install changed put back; the old file is at .*some-cli-sandbox.*\.toml$/u);
+      assert.ok(result.stdout.includes('  sandbox_workspace_write.writable_roots: [] -> unset'), result.stdout.join('\n'));
       const after = kit.files.get(file) ?? '';
       assert.match(after, /^model = "gpt-5"\n/u);
       assert.match(after, /^network_access = true$/mu);
