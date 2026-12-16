@@ -39,6 +39,7 @@ const LINES = kitLines({
   codeHost: automodeCodeHostOf({ github: DEFAULT_GITHUB }),
   deliveryRepos: [],
   roleHolders: [],
+  roleDailyCap: 10,
 });
 const OWN = 'Trusted repo: github.com/me/app';
 const OTHER_TEAM = '[teamrig shop] Protected branches: main.';
