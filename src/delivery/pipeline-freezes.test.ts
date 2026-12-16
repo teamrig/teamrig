@@ -68,7 +68,7 @@ describe('parsePipelineFreezes', () => {
   });
 
   it('reads the process holding a freeze, and skips one whose holder is no process id', () => {
-    const held = { ...KEPT[1]!, pid: 99 };
+    const held = { ...F4, pid: 99 };
     const text = JSON.stringify([held, { ...held, pid: 0 }, { ...held, pid: 1.5 }, { ...held, pid: '99' }]);
     assert.deepEqual(parsePipelineFreezes(text), { kind: 'read', freezes: [held] });
   });
@@ -90,9 +90,10 @@ describe('holdingFreeze', () => {
   });
 
   it('holds under a freeze a process holds only while that process runs, whatever its end says', () => {
-    const held: readonly PipelineFreeze[] = [{ id: 'F8', session: 'po', from: '2030-01-08T09:00:00.000Z', to: '2030-01-08T11:00:00.000Z', reason: 'backup', pid: 99, at: '2030-01-08T08:00:00.000Z' }];
-    assert.equal(frozenReason(held[0]!, TimeZone.UTC), 'the pipeline is frozen while process 99 runs (at most until 2030-01-08 11:00 UTC) by po (backup; F8); no new step starts until then. The lead or the delivery owner ends it early with: teamrig pipeline unfreeze F8');
-    assert.equal(pipelineFreezeText(held[0]!, TimeZone.UTC), 'F8 2030-01-08 09:00 UTC → 2030-01-08 11:00 UTC, all steps, by po (backup), while process 99 runs');
+    const f8: PipelineFreeze = { id: 'F8', session: 'po', from: '2030-01-08T09:00:00.000Z', to: '2030-01-08T11:00:00.000Z', reason: 'backup', pid: 99, at: '2030-01-08T08:00:00.000Z' };
+    const held: readonly PipelineFreeze[] = [f8];
+    assert.equal(frozenReason(f8, TimeZone.UTC), 'the pipeline is frozen while process 99 runs (at most until 2030-01-08 11:00 UTC) by po (backup; F8); no new step starts until then. The lead or the delivery owner ends it early with: teamrig pipeline unfreeze F8');
+    assert.equal(pipelineFreezeText(f8, TimeZone.UTC), 'F8 2030-01-08 09:00 UTC → 2030-01-08 11:00 UTC, all steps, by po (backup), while process 99 runs');
     assert.equal(holdingFreeze(held, now, 'test', (pid) => pid === 99)?.id, 'F8');
     assert.equal(holdingFreeze(held, now, 'test', NONE), undefined, 'its holder ended, so it ended');
     assert.deepEqual([liveFreezes(held, now, (pid) => pid === 99).length, liveFreezes(held, now, NONE).length], [1, 0]);
