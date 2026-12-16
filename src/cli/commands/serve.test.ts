@@ -10,6 +10,7 @@ import { OPEN_CODE_KEY, OPEN_PATH, PROOF_NONCE_KEY, PROOF_PATH } from '../../ser
 import type { ServeReply, ServeRequest } from '../../serve/listener.ts';
 import { parseServeRecord, serveRecordText, type ServeRecord } from '../../serve/record.ts';
 import { CLI_PID, CliHarness, KIT, type CliResult } from '../../testing/cli-harness.ts';
+import { FakeFolderPrivacy } from '../../testing/fake-folder-privacy.ts';
 import { FAKE_FREE_PORT, FakeServe } from '../../testing/fake-serve.ts';
 import { seedKitHome } from '../../testing/kit-home.ts';
 import { EXIT } from '../runtime.ts';
@@ -105,6 +106,44 @@ describe('teamrig serve', () => {
       const result = await kit.run(['serve', '--port', '4321'], { serve: serve.ports, signals, sleep });
       assert.equal(result.code, EXIT.refused);
       assert.match(result.stderr.join('\n'), /^REFUSED 127\.0\.0\.1:4321 could not be listened on .*name a free one with --port, or leave it out for any$/u);
+      assert.deepEqual(serve.privateWrites, []);
+    });
+
+    it('judges the kit home before it listens, and starts in one that is the user\'s alone', async () => {
+      const kit = new CliHarness();
+      const privacy = new FakeFolderPrivacy();
+      const { serve, signals, sleep } = world();
+      const result = await kit.run(['serve'], { serve: serve.ports, signals, sleep, folderPrivacy: privacy });
+      assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+      assert.deepEqual(privacy.judged, [KIT]);
+    });
+
+    it('is refused in a kit home others can read (T7185, F2): no listener, no record, and the fix to run', async () => {
+      const kit = new CliHarness();
+      const privacy = new FakeFolderPrivacy();
+      privacy.verdicts.set(KIT, { kind: 'open', path: KIT, who: ['BUILTIN\\Users'], fix: ['fix-step-1', 'fix-step-2'] });
+      const { serve, signals, sleep } = world();
+      const result = await kit.run(['serve', '--open'], { serve: serve.ports, signals, sleep, folderPrivacy: privacy });
+      assert.equal(result.code, EXIT.refused);
+      assert.deepEqual(result.stderr, [
+        `REFUSED ${KIT} can be read by more than your account (BUILTIN\\Users), and serve records its token there; run: fix-step-1 && fix-step-2`,
+      ]);
+      assert.deepEqual(result.stdout, []);
+      assert.equal(serve.handler, undefined, 'it never listens');
+      assert.deepEqual(serve.privateWrites, []);
+    });
+
+    it('is refused when it cannot tell who can read the kit home, so an unread access list is never taken as private', async () => {
+      const kit = new CliHarness();
+      const privacy = new FakeFolderPrivacy();
+      privacy.verdicts.set(KIT, { kind: 'unknown', path: KIT, why: 'its access list could not be read (denied)' });
+      const { serve, signals, sleep } = world();
+      const result = await kit.run(['serve'], { serve: serve.ports, signals, sleep, folderPrivacy: privacy });
+      assert.equal(result.code, EXIT.refused);
+      assert.deepEqual(result.stderr, [
+        `REFUSED teamrig could not tell who can read ${KIT}: its access list could not be read (denied), and serve records its token there only once it can tell the folder is yours alone`,
+      ]);
+      assert.equal(serve.handler, undefined, 'it never listens');
       assert.deepEqual(serve.privateWrites, []);
     });
 
@@ -216,6 +255,20 @@ describe('teamrig serve', () => {
       assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
       assert.deepEqual(serve.opened, [`http://127.0.0.1:${RECORDED_PORT}${OPEN_PATH}?${OPEN_CODE_KEY}=code-9`]);
       assert.doesNotMatch(printed(result), /held-token|code-9/u);
+    });
+
+    it('in a kit home others can read, is refused before it reads the record, opening nothing (T7185, F2)', async () => {
+      const kit = new CliHarness();
+      const privacy = new FakeFolderPrivacy();
+      privacy.verdicts.set(KIT, { kind: 'open', path: KIT, who: ['its group'], fix: ['fix-step'] });
+      const { serve, signals, sleep } = world();
+      recorded(kit, serve, true);
+      serve.answerProof = (_port, nonce) => proofOf(RECORDED.token, nonce);
+      serve.answerOneTimeCode = () => 'code-9';
+      const result = await kit.run(['serve', '--open'], { serve: serve.ports, signals, sleep, folderPrivacy: privacy });
+      assert.equal(result.code, EXIT.refused);
+      assert.deepEqual(serve.opened, []);
+      assert.deepEqual(result.stdout, []);
     });
 
     it('with --open fails when the proven service gives no open code, opening nothing', async () => {

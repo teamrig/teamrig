@@ -4009,6 +4009,10 @@ server-sent stream of `events`' frames, for every team under the kit home. It bu
 shares it with every page, and looks at the register only while a page follows it. It listens on `127.0.0.1` alone.
 It is a command for a person or the app: `/teamrig serve` is refused, since it runs until it is ended.
 
+- Before anything else it checks that the kit home is yours alone, as [doctor's
+  `kit-home-open`](#teamrig-doctor) judges it. A home another account can read is refused with `REFUSED <home> can
+  be read by more than your account (<who>), and serve records its token there; run: <the fix>` and exit 2; one
+  whose access list teamrig cannot read is refused alike, with why.
 - One runs per machine. It records its port, pid, version and a random token in `serve.json` in the kit home,
   created user-only in one step. That file is a secret to the guards, so no session reads it; a session never needs
   it, as its own `teamrig` calls read the register directly.

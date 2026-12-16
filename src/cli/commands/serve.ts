@@ -6,6 +6,7 @@ import { serveReadAnswers } from './serve-read.ts';
 import { serveFollow } from './serve-events.ts';
 import { EVENTS_PASS_MS } from './events.ts';
 import { stopOnSignal } from '../../core/ending-signals.ts';
+import { privacyProblem, type FolderPrivacyVerdict } from '../../core/folder-privacy.ts';
 import { resolveKitHome, SERVE_RECORD } from '../../core/home.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import { CurrentVersionReader, newerVersion } from '../../kit/newer-current.ts';
@@ -25,7 +26,8 @@ export const APP_FOLDER = 'app';
 const HIGHEST_PORT = 65_535;
 
 /**
- * `teamrig serve`: the local service the app reads (docs/design/serve.md). A start that finds a recorded service which
+ * `teamrig serve`: the local service the app reads (docs/design/serve.md). A kit home any account besides the user's
+ * can read, or one whose access teamrig cannot judge, refuses the start before anything else (T7185, F2). A start that finds a recorded service which
  * proves it holds the recorded token (T7185, C4) says where it runs and ends; otherwise it mints a token, listens on
  * 127.0.0.1 alone, records itself user-only in `<kit home>/serve.json` (C3) and serves until Ctrl-C, a kill signal, or
  * `<kit home>/current` naming a newer teamrig than its own (as `events` ends). `--open` hands the browser a one-time
@@ -40,7 +42,12 @@ export async function serve(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const wanted = portOf(args.flags.get('port'));
   const open = args.switches.has('open');
   const kitHome = resolveKitHome(runtime.env, runtime.userHome);
-  const store = runtime.serve.recordAt(join(kitHome, SERVE_RECORD));
+  const privacy = await runtime.folderPrivacy.judge(kitHome);
+  if (privacy.kind !== 'private') {
+    runtime.out.stderr(privacyRefusal(privacy));
+    return EXIT.refused;
+  }
+  const store =runtime.serve.recordAt(join(kitHome, SERVE_RECORD));
   const reused = await reusableService(store, {
     alive: (pid) => runtime.sessionProcesses.alive(pid),
     askProof: (port, nonce) => runtime.serve.askProof(port, nonce),
@@ -131,6 +138,17 @@ function pagesFallback(runtime: CliRuntime): Route {
     return () => Promise.resolve(textAnswer(404, 'no such path\n'));
   }
   return pagesRoute({ folder: `${root}/${APP_FOLDER}`, files: runtime.fileBytes });
+}
+
+/**
+ * The refusal of a kit home others can read (T7185, F2): the token is recorded there, so the service neither starts
+ * nor reuses one. An open folder names the lines that make it private; one teamrig cannot judge is refused alike.
+ */
+function privacyRefusal(verdict: Exclude<FolderPrivacyVerdict, { readonly kind: 'private' }>): string {
+  const problem = privacyProblem(verdict);
+  return verdict.kind === 'open'
+    ? `REFUSED ${problem}, and serve records its token there; run: ${verdict.fix.join(' && ')}`
+    : `REFUSED ${problem}, and serve records its token there only once it can tell the folder is yours alone`;
 }
 
 /** Removes the record only while it still holds this start's token. */
