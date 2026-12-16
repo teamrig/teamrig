@@ -6712,7 +6712,7 @@ Claude Code or Node.js, [the check](requirements.md#the-requirements-check)), `n
 session does not hold that role there), `name-two-teams`, `task-id-two-teams` (a task id two registers of the tree
 hold, from teams that numbered apart before they joined it: a bare id reads the first), `effort-env`, `model-env`, `settings-json`, `launch-model`, `launch-effort`,
 `allow-wide`, `quiet-ask`, `deny-missing`, `project-missing`, `shell-history`, `page-webhook`, `cli-path`,
-`handover-long` (a session's handover past [refresh.handoverWarnBytes], which each fresh start reads whole: move its
+`kit-home-open`, `handover-long` (a session's handover past [refresh.handoverWarnBytes], which each fresh start reads whole: move its
 how-tos to skills and its code maps to reference files it names).
 
 A `tree-parent` or `tree-role` finding of the session's own team also shows in each session start note, since what
@@ -6822,6 +6822,18 @@ Either way, a terminal opened before that keeps its old PATH.
 
 ```text
 WARN cli-path C:\Users\you\.teamrig\bin is not on the user's PATH (HKCU\Environment Path), so `teamrig` is not found in a terminal you open: the next session start of the team adds it (cliOnPath.enabled); start one, then open a new terminal
+```
+
+`kit-home-open` is a teamrig home another account can read or change, judged at the folder it resolves to (a
+junction or a link at its target): on Windows an allow entry giving read or more to any account besides yours,
+SYSTEM and Administrators, inherited entries included, or another owner; elsewhere another owner or any group or
+other mode bit. The home holds the register, the inboxes and [teamrig serve](#teamrig-serve)'s token, so `serve`
+refuses to start there. The finding ends with the line that leaves the folder to you (`icacls` on Windows, `chmod
+700` elsewhere), yours to run. When teamrig cannot read the access list, the finding says why, and `serve` refuses
+alike.
+
+```text
+WARN kit-home-open C:\Users\you\.teamrig can be read by more than your account (BUILTIN\Users), and it holds the register, the inboxes and teamrig serve's token: run icacls "C:\Users\you\.teamrig" /inheritance:r /grant:r "*S-1-5-21-1-2-3-1001:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" /remove:g "*S-1-5-32-545"
 ```
 
 ### teamrig ui

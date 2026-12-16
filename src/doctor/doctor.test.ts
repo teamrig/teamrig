@@ -27,6 +27,7 @@ import type { SettingsEnv } from './settings-env.ts';
 const NOW = new Date('2030-01-20T10:00:00Z');
 const LOG = '/kit/teams/app/state/renames.jsonl';
 const CLI_FOLDER = '/kit/bin';
+const KIT_HOME = '/kit';
 
 function input(overrides: Partial<DoctorInput> & { readonly names?: Record<string, string>; readonly renames?: readonly Rename[] } = {}): DoctorInput {
   const { names = {}, renames = [], ...rest } = overrides;
@@ -60,6 +61,7 @@ function input(overrides: Partial<DoctorInput> & { readonly names?: Record<strin
     shellHistory: { history: undefined, profiles: [], gated: false },
     page: undefined,
     cliPath: { folder: CLI_FOLDER, where: 'HKCU\\Environment Path', onPath: true, enabled: true },
+    kitHome: { kind: 'private', path: KIT_HOME },
     handovers: { files: [], warnBytes: 10_000 },
     budget: { enabled: true },
     now: NOW,
@@ -549,6 +551,28 @@ describe('doctorFindings of teamrig on the PATH (T5095)', () => {
 
   it('is quiet when the folder is on the PATH, whatever the switch', () => {
     assert.deepEqual(lines(input({ cliPath: { folder: CLI_FOLDER, where, onPath: true, enabled: false } })), []);
+  });
+});
+
+describe('doctorFindings of a kit home others can read (T7185, F2)', () => {
+  const holds = 'and it holds the register, the inboxes and teamrig serve\'s token';
+
+  it('names who else can read it and the lines that leave it to the user', () => {
+    const kitHome = { kind: 'open', path: KIT_HOME, who: ['its group', 'every other account'], fix: [`chmod 700 '${KIT_HOME}'`] } as const;
+    assert.deepEqual(lines(input({ kitHome })), [
+      `WARN kit-home-open ${KIT_HOME} can be read by more than your account (its group, every other account), ${holds}: run chmod 700 '${KIT_HOME}'`,
+    ]);
+  });
+
+  it('warns alike when teamrig cannot tell who can read it, as serve refuses that too', () => {
+    const kitHome = { kind: 'unknown', path: KIT_HOME, why: 'its mode could not be read (EACCES)' } as const;
+    assert.deepEqual(lines(input({ kitHome })), [
+      `WARN kit-home-open teamrig could not tell who can read ${KIT_HOME}: its mode could not be read (EACCES), ${holds}: check who can read it yourself; teamrig serve refuses to start until teamrig can tell it is yours alone`,
+    ]);
+  });
+
+  it('is quiet for a kit home that is the user\'s alone', () => {
+    assert.deepEqual(lines(input()), []);
   });
 });
 
