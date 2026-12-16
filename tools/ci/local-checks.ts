@@ -48,11 +48,13 @@ export function prePushChecks(base: string): readonly LocalCheck[] {
 
 /**
  * `npm run typecheck`: the source, then the plugin's mod (its hooks and state contract) under the same strict flags,
- * each its own step so the check lists stay CI's (#664).
+ * each its own step so the check lists stay CI's (#664). Then the casts check (T7189): a cast, a non-null assertion
+ * or `any` passes the typecheck by turning it off, and the check takes seconds, so a short proof finds one before CI.
  */
 const TYPECHECKS: readonly LocalCheck[] = [
   { name: 'typecheck', argv: ['node', TSC, '-p', 'tsconfig.json'] },
   { name: 'typecheck: mod', argv: ['node', TSC, '-p', 'tsconfig.mod.json'] },
+  { name: 'casts', argv: ['node', 'tools/ci/casts-cli.ts'] },
 ];
 
 /**
@@ -133,8 +135,7 @@ function commitShape(base: string): readonly LocalCheck[] {
 
 /**
  * The short checks (check-scope.ts, T3414): the commit checks (scrub, invisible characters, DCO sign-off, size and
- * subjects), the typechecks
- * and the given specs, for a branch whose main merges only on GitHub's required checks, which run the whole suite on
+ * subjects), the typechecks and the casts check, and the given specs, for a branch whose main merges only on GitHub's required checks, which run the whole suite on
  * the pull request. The pre-push hook runs `teamrig secrets pushed` before them. With no spec to run, the specs' check
  * is left out.
  */
