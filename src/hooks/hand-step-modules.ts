@@ -20,26 +20,23 @@ type Lexed = { readonly ok: true; readonly tokens: readonly Token[] } | { readon
 /** The names after which a `/` starts a regular expression rather than a division. */
 const REGEX_AFTER_NAMES = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await']);
 
-/** The punctuators read longest first, so `?.` and `=>` are one token. */
-const PUNCTUATORS = ['?.', '=>', '...', '(', ')', '[', ']', '{', '}', '.', ',', ';', ':', '?'];
+/** The keywords whose `( ... )` header a statement follows, so a `/` after its `)` starts a regular expression. */
+const HEADER_KEYWORDS = new Set(['if', 'while', 'for', 'with']);
+
+/**
+ * The punctuators read longest first, so `?.`, `=>`, `++` and `--` are one token: `a++ / 2` divides, which a `+` read
+ * alone would take for the start of a regular expression.
+ */
+const PUNCTUATORS = ['...', '?.', '=>', '++', '--', '(', ')', '[', ']', '{', '}', '.', ',', ';', ':', '?'];
+
+/** The punctuators after which a `/` divides: each ends a value. */
+const ENDS_VALUE = new Set([']', '++', '--']);
 
 const NAME_START = /[A-Za-z_$\u0080-￿#]/u;
 const NAME_PART = /[\w$\u0080-￿]/u;
 
-/**
- * Whether a `/` after `previous` starts a regular expression: at the start, after a punctuator other than a closing
- * one, or after a keyword that takes an expression. After `)`, `]` or `}` it is read as a division, as most readers
- * do; a regex placed there that holds a quote then reads as an unclosed string, which the reader refuses.
- */
-function startsRegex(previous: Token | undefined): boolean {
-  if (previous === undefined) {
-    return true;
-  }
-  if (previous.kind === 'punct') {
-    return ![')', ']', '}'].includes(previous.text);
-  }
-  return previous.kind === 'name' && REGEX_AFTER_NAMES.has(previous.text);
-}
+/** How a `/` reads after the token before it: a regular expression, a division, or a reading the lexer refuses. */
+type SlashReading = 'regex' | 'division' | 'ambiguous';
 
 /** A reader over one file's text: its position, line and the tokens read so far. */
 class Lexer {
@@ -48,6 +45,10 @@ class Lexer {
   private readonly tokens: Token[] = [];
   /** Per open `{` or template `${`: whether its `}` goes back into a template's text. */
   private readonly braces: boolean[] = [];
+  /** Per open `(`: whether it opens an `if`, `while`, `for` or `with` header. */
+  private readonly parens: boolean[] = [];
+  /** The `)` tokens that close such a header, after which a statement (and so a regular expression) may start. */
+  private readonly headerCloses = new WeakSet<Token>();
   private readonly text: string;
 
   constructor(text: string) {
@@ -99,8 +100,14 @@ class Lexer {
       this.at += 1;
       return this.readTemplateText();
     }
-    if (char === '/' && startsRegex(this.tokens.at(-1))) {
-      return this.readRegex();
+    if (char === '/') {
+      const reading = this.slashReading();
+      if (reading === 'ambiguous') {
+        return "a / right after a block's } may be a division or a regular expression";
+      }
+      if (reading === 'regex') {
+        return this.readRegex();
+      }
     }
     if (char === '\\') {
       return 'a name spelled with a \\u escape, which hides what it calls';
@@ -112,6 +119,49 @@ class Lexer {
       return this.readName();
     }
     return this.readPunct(char);
+  }
+
+  /**
+   * How a `/` reads after the last token: a regular expression at the start, after a keyword that takes an expression,
+   * after a `)` that closes an `if`/`while`/`for`/`with` header, or after a punctuator that does not end a value; a
+   * division after a value. After a block's `}` either may follow (`{} /re/.test(s)` or `x = {} / 2`) and only a
+   * parser tells which, so the file is refused rather than read the wrong way (fail closed). A `}` that closes a
+   * template's `${` is template text, not this `}`.
+   */
+  private slashReading(): SlashReading {
+    const previous = this.tokens.at(-1);
+    if (previous === undefined) {
+      return 'regex';
+    }
+    if (previous.kind === 'name') {
+      return REGEX_AFTER_NAMES.has(previous.text) ? 'regex' : 'division';
+    }
+    if (previous.kind !== 'punct') {
+      return 'division';
+    }
+    if (previous.text === ')') {
+      return this.headerCloses.has(previous) ? 'regex' : 'division';
+    }
+    if (previous.text === '}') {
+      return 'ambiguous';
+    }
+    return ENDS_VALUE.has(previous.text) ? 'division' : 'regex';
+  }
+
+  /** Whether a `(` read now opens a statement header: after `if`, `while`, `for` or `with`, or `for await`. */
+  private opensHeader(): boolean {
+    const previous = this.tokens.at(-1);
+    if (previous?.kind !== 'name') {
+      return false;
+    }
+    const before = this.tokens.at(-2);
+    if (before?.kind === 'punct' && (before.text === '.' || before.text === '?.')) {
+      return false;
+    }
+    if (previous.text === 'await') {
+      return before?.kind === 'name' && before.text === 'for';
+    }
+    return HEADER_KEYWORDS.has(previous.text);
   }
 
   private skipLine(): void {
@@ -235,17 +285,27 @@ class Lexer {
     return undefined;
   }
 
-  /** A punctuator; `{` and `}` kept in step with the template `${` they may close. Any other character is one token. */
+  /**
+   * A punctuator; `{` and `}` kept in step with the template `${` they may close, `(` and `)` with the statement header
+   * they may open and close. A `}` that closes a `${` goes back into the template's text, so it is a template token.
+   * Any other character is one token.
+   */
   private readPunct(char: string): string | undefined {
     const text = PUNCTUATORS.find((punct) => this.text.startsWith(punct, this.at)) ?? char;
     this.at += text.length;
     if (text === '{') {
       this.braces.push(false);
     } else if (text === '}' && this.braces.pop() === true) {
-      this.tokens.push({ kind: 'punct', text: '}', line: this.line });
+      this.tokens.push({ kind: 'template', line: this.line });
       return this.readTemplateText();
+    } else if (text === '(') {
+      this.parens.push(this.opensHeader());
     }
-    this.tokens.push({ kind: 'punct', text, line: this.line });
+    const token: Token = { kind: 'punct', text, line: this.line };
+    if (text === ')' && this.parens.pop() === true) {
+      this.headerCloses.add(token);
+    }
+    this.tokens.push(token);
     return undefined;
   }
 }
@@ -271,6 +331,7 @@ const RUNS_CODE_NAMES: ReadonlyMap<string, string> = new Map([
   ['createRequire', 'makes a require that can load any file'],
   ['dlopen', 'loads a native library'],
   ['getBuiltinModule', 'loads a built-in by name, which may be one that runs other code'],
+  ['_load', 'loads any file through the module loader'],
 ]);
 
 /** What the audit found in a Node step: why it is refused, if it is, and the run-other-code uses for the reviewer. */
@@ -349,7 +410,29 @@ class StepReader {
     this.refused.push(`line ${this.tokens[open]?.line ?? 0}: ${what}(...) takes something other than one 'node:...' string alone`);
   }
 
+  /**
+   * A computed member `x['require']` or `x['<run-code name>']` reaches the same loader as its dotted spelling, with
+   * no name token the reader would see, so it is noted for the reviewer (C3).
+   */
+  private readComputed(token: Token & { readonly kind: 'string' }, at: number): void {
+    if (!this.punctAt(at - 1, '[') || !this.punctAt(at + 1, ']')) {
+      return;
+    }
+    if (token.value === 'require') {
+      this.notes.push(`line ${token.line}: ['require'] reaches require by a computed name`);
+      return;
+    }
+    const why = RUNS_CODE_NAMES.get(token.value);
+    if (why !== undefined) {
+      this.notes.push(`line ${token.line}: ['${token.value}'] ${why}`);
+    }
+  }
+
   private readAt(token: Token, at: number): void {
+    if (token.kind === 'string') {
+      this.readComputed(token, at);
+      return;
+    }
     if (token.kind !== 'name') {
       return;
     }

@@ -67,6 +67,30 @@ describe('readNodeStep: C2, a load whose argument is not one literal alone is re
     assert.deepEqual(readNodeStep(text), { refused: [], notes: [] });
   });
 
+  it('reads a / after a postfix ++ or -- as a division, so the load after it is still read (lead review of 6707774e1)', () => {
+    const text = "let a = 1;\nconst x = a++ / 2; require('evil'); const y = 3 / 4;";
+    assert.deepEqual(refusalsOf(text), ["line 2: 'evil' is a bare name, a package or a built-in written without node:"]);
+    assert.deepEqual(refusalsOf("let a = 1;\na-- / 2; require('x');"), [
+      "line 2: 'x' is a bare name, a package or a built-in written without node:",
+    ]);
+  });
+
+  it("reads a / after an if, while, for or for await header's ) as a regex (lead review of 6707774e1)", () => {
+    const text = "const x = 1, y = 'q';\nif (x) /'/.test(y); require('./evil'); const z = 1 / 2; const s = '';";
+    assert.deepEqual(refusalsOf(text), ["line 2: './evil' is a path to another file"]);
+    assert.deepEqual(refusalsOf("const y = 'q';\nwhile (y) /'/.test(y); require('./w');"), ["line 2: './w' is a path to another file"]);
+    assert.deepEqual(refusalsOf("async function f(xs) { for await (const x of xs) /'/.test(x); require('./f'); }"), [
+      "line 1: './f' is a path to another file",
+    ]);
+  });
+
+  it("refuses a / right after a block's }, which may be either reading, and divides after a template's ${}", () => {
+    assert.deepEqual(refusalsOf("const a = 1, s = '';\nif (a) {}\n/x/.test(s);"), [
+      "line 3: a / right after a block's } may be a division or a regular expression, so its code cannot be told from its strings and comments",
+    ]);
+    assert.deepEqual(readNodeStep("const a = 4;\nconst b = `${a}` / 2;\nimport 'node:fs';"), { refused: [], notes: [] });
+  });
+
   it('refuses a file it cannot read apart, and a name spelled with a \\u escape', () => {
     assert.deepEqual(refusalsOf("import x from 'node:fs\nimport y from './y.mjs';"), [
       'line 1: a string is not closed on its line, so its code cannot be told from its strings and comments',
@@ -94,6 +118,15 @@ describe('readNodeStep: C3, run-other-code uses are noted for the reviewer, neve
     assert.deepEqual(readNodeStep(text).notes, [
       'line 1: node:module can load files the pin does not cover (createRequire, register)',
       'line 2: createRequire makes a require that can load any file',
+    ]);
+  });
+
+  it("notes Module._load on its call, and a computed ['require'] or ['eval']", () => {
+    const text = "module.constructor._load('./x', null, false);\nconst r = module['require'];\nglobalThis['eval']('1');";
+    assert.deepEqual(readNodeStep(text).notes, [
+      'line 1: _load loads any file through the module loader',
+      "line 2: ['require'] reaches require by a computed name",
+      "line 3: ['eval'] runs code from a string",
     ]);
   });
 });
