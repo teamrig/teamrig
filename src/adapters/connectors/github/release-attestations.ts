@@ -20,9 +20,15 @@ export const ATTESTATIONS_HEADERS: Readonly<Record<string, string>> = {
   'x-github-api-version': '2022-11-28',
 };
 
-/** The workflow that signs a repository's releases: the repository's clone URL, the workflow's path in it and its ref. */
+/**
+ * The workflow that signs a repository's releases: the repository under each name it is released under, as
+ * `<owner>/<name>` in the order they are asked (a rename keeps the releases signed under the old name, and GitHub
+ * answers the old name's API with a redirect), its numeric ID, which a rename keeps, the workflow's path in it and its
+ * ref.
+ */
 export interface ReleaseWorkflow {
-  readonly repo: string;
+  readonly names: readonly string[];
+  readonly repositoryId: string;
   readonly workflow: string;
   readonly ref: string;
 }
@@ -34,13 +40,20 @@ export interface WorkflowSigner {
   readonly runnerEnvironment: string;
   readonly sourceRepositoryUri: string;
   readonly sourceRepositoryRef: string;
+  readonly sourceRepositoryIdentifier: string;
 }
 
 /** What the API answered for a digest (the core's AttestationRead). */
 export type AttestationsAnswer =
-  | { readonly kind: 'served'; readonly bundles: readonly unknown[]; readonly signer: WorkflowSigner }
+  | { readonly kind: 'served'; readonly bundles: readonly unknown[]; readonly signers: readonly WorkflowSigner[] }
   | { readonly kind: 'missing'; readonly where: string }
   | { readonly kind: 'failed'; readonly why: string };
+
+/** The statuses GitHub answers a renamed repository's old name with: the API's address of it under its ID. */
+const MOVED_STATUSES: ReadonlySet<number> = new Set([301, 302, 307, 308]);
+
+/** `<owner>/<name>`, the shape a repository has in GitHub's API paths. */
+const REPOSITORY_SLUG = /^[\w.-]+\/[\w.-]+$/u;
 
 /** The release attestations port: the bundles filed under a digest. */
 export interface GithubReleaseAttestations {
@@ -52,7 +65,7 @@ export function repositorySlugOf(url: string): string | undefined {
   const prefix = 'https://github.com/';
   if (!url.startsWith(prefix)) return undefined;
   const path = url.slice(prefix.length).replace(/\.git$/u, '');
-  return /^[\w.-]+\/[\w.-]+$/u.test(path) ? path : undefined;
+  return REPOSITORY_SLUG.test(path) ? path : undefined;
 }
 
 /**
@@ -64,16 +77,18 @@ export function attestationsUrl(slug: string, sha256: string): string {
 }
 
 /**
- * The certificate `workflow` at `ref` in `slug` gets: the workflow at that ref as its SAN, GitHub Actions as its
- * token's issuer, a GitHub-hosted runner, and this repository at that ref as the run's source.
+ * The certificate `release`'s workflow gets when the repository is named `slug`: the workflow at its ref as its SAN,
+ * GitHub Actions as its token's issuer, a GitHub-hosted runner, and the repository at that ref, by that name and by
+ * its ID, as the run's source.
  */
-export function workflowSigner(slug: string, workflow: string, ref: string): WorkflowSigner {
+export function workflowSigner(slug: string, release: Omit<ReleaseWorkflow, 'names'>): WorkflowSigner {
   return {
-    subjectAlternativeName: `https://github.com/${slug}/${workflow}@${ref}`,
+    subjectAlternativeName: `https://github.com/${slug}/${release.workflow}@${release.ref}`,
     issuer: GITHUB_ACTIONS_ISSUER,
     runnerEnvironment: GITHUB_HOSTED_RUNNER,
     sourceRepositoryUri: `https://github.com/${slug}`,
-    sourceRepositoryRef: ref,
+    sourceRepositoryRef: release.ref,
+    sourceRepositoryIdentifier: release.repositoryId,
   };
 }
 
@@ -90,21 +105,29 @@ export function servedBundles(text: string): readonly unknown[] | undefined {
   return listed.flatMap((entry: unknown) => (isRecord(entry) && entry['bundle'] !== undefined ? [entry['bundle']] : []));
 }
 
-/** The attestations of `release`'s repository, read through `http` with no token. */
+/**
+ * The attestations of `release`'s repository, read through `http` with no token: each name is asked in turn until one
+ * answers, as one the repository no longer has answers 404 (none made yet) or a redirect (renamed away), and a
+ * redirect is never followed. The bundles are served with a signer for each name, since one signed before a rename
+ * names the old one; every signer holds the repository's ID.
+ */
 export function githubReleaseAttestations(http: HttpClient, release: ReleaseWorkflow): GithubReleaseAttestations {
   return {
     async bundlesOf(sha256) {
-      const slug = repositorySlugOf(release.repo);
-      if (slug === undefined) {
-        return { kind: 'failed', why: `the release repository ${release.repo} is no GitHub repository an attestation can be read from` };
+      const odd = release.names.find((name) => !REPOSITORY_SLUG.test(name));
+      if (odd !== undefined || release.names.length === 0) {
+        return { kind: 'failed', why: `the release repository ${odd ?? '(no name)'} is no GitHub repository an attestation can be read from` };
       }
-      const answer = await http.send({ method: 'GET', url: attestationsUrl(slug, sha256), headers: ATTESTATIONS_HEADERS });
-      if (answer.kind === 'failed') return { kind: 'failed', why: `the attestations API: ${answer.reason}` };
-      if (answer.status === 404) return { kind: 'missing', where: slug };
-      if (answer.status !== 200) return { kind: 'failed', why: `the attestations API answered HTTP ${String(answer.status)}` };
-      const bundles = servedBundles(answer.body);
-      if (bundles === undefined) return { kind: 'failed', why: "the attestations API's answer is no list of attestations" };
-      return { kind: 'served', bundles, signer: workflowSigner(slug, release.workflow, release.ref) };
+      for (const slug of release.names) {
+        const answer = await http.send({ method: 'GET', url: attestationsUrl(slug, sha256), headers: ATTESTATIONS_HEADERS });
+        if (answer.kind === 'failed') return { kind: 'failed', why: `the attestations API: ${answer.reason}` };
+        if (answer.status === 404 || MOVED_STATUSES.has(answer.status)) continue;
+        if (answer.status !== 200) return { kind: 'failed', why: `the attestations API answered HTTP ${String(answer.status)}` };
+        const bundles = servedBundles(answer.body);
+        if (bundles === undefined) return { kind: 'failed', why: "the attestations API's answer is no list of attestations" };
+        return { kind: 'served', bundles, signers: release.names.map((name) => workflowSigner(name, release)) };
+      }
+      return { kind: 'missing', where: release.names.join(' or ') };
     },
   };
 }

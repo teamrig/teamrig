@@ -90,7 +90,7 @@ describe('applyKitUpdate', () => {
   }
 
   /** A verifier passing every bundle, as the release workflow's own would. */
-  const verify: BundleVerifier = async (_bundle, _signer, list) => ({ kind: 'verified', sha256: list.sha256 });
+  const verify: BundleVerifier = async (_bundle, _signers, list) => ({ kind: 'verified', sha256: list.sha256 });
 
   it("checks the clone's attestation before it installs, and says the attested digest", async () => {
     const files = new MemoryFiles();
