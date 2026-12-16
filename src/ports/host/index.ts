@@ -66,6 +66,7 @@ export type {
   ConfigEffort,
   ConfigPins,
   ConfigPinChange,
+  ConfigPinRestored,
   ConfigPinsRestore,
   ConfigPinsWrite,
   PinnedStart,
