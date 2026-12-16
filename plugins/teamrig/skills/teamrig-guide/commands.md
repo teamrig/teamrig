@@ -3286,6 +3286,8 @@ below a frozen one still works. Once marked, every write of the team on this mac
 moved to, while its files stay here for a rollback. Nothing here starts its sessions or works for it either: `launch`,
 `open` (from any team of the tree too, as `open <team>/<id>`), a meeting's tab and the idle pass's reopen are refused, the logon restore drops its sessions with "its team moved to <machine>", and
 its issue watch does not start, a running one stopping at its next round; `close` still runs, to shut its tabs.
+Another team of the tree cannot write to it either: `add --team <team>` and an `inbox add --to` naming one of its
+sessions or `team:<team>` are refused the same way, while `tree:leads` and `task:T<n>` leave it out and reach the rest.
 The other teams on its account here hold it no share of the account's day either, as no session of it spends here.
 A session of the team that still starts here (a tab left open, refreshed or compacted) gets a `MOVED:` start note
 right after who it is: the team is frozen here, worked on the machine it moved to, so it takes no task. Marking a team
