@@ -38,6 +38,7 @@ import type { BundleVerifier, ReleaseAttestations } from '../kit/kit-attestation
 import type { KitTree } from '../kit/kit-tree.ts';
 import type { InstallMark } from '../kit/install-mark.ts';
 import type { LauncherFiles } from '../kit/launcher.ts';
+import type { FolderPrivacy } from '../core/folder-privacy.ts';
 import type { Processes } from '../open/processes.ts';
 import type { SessionProcesses } from '../open/session-processes.ts';
 import type { StepHandoff } from '../open/step-handoff.ts';
@@ -184,6 +185,8 @@ export interface CliRuntime {
   readonly installMark: InstallMark;
   /** The kit home's files as the kit launcher reads them, so a locked install change seeds its speed cache (kit/speed-cache-seed.ts). */
   readonly launcherFiles: LauncherFiles;
+  /** Whether a folder is the user's alone, judged at its target (T7185, F2): serve records nothing in a kit home others can read. */
+  readonly folderPrivacy: FolderPrivacy;
   /** The working tree `teamrig queue --pre-push` checks: clean or changed, and HEAD's tree. */
   readonly trees: TreeState;
   /** The git steps `teamrig merge` takes. */

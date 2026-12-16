@@ -29,6 +29,7 @@ import { nodeHttpClient } from '../core/http.ts';
 import { sigstoreVerifier } from '../kit/kit-attestation.ts';
 import { kitReleaseAttestations } from '../composition/release-attestations.ts';
 import { nodeProgramRunner } from '../core/program-runner.ts';
+import { FOLDER_PRIVACY_TIMEOUT_MS, nodeFolderPrivacy } from '../core/folder-privacy.ts';
 import { bothTerminals, nodeTerminal } from '../core/terminal.ts';
 import { nodeHostTerminal } from '../overlay/node-terminal.ts';
 import { installedPackagesSource } from '../overlay/installed.ts';
@@ -183,6 +184,12 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     kitTree: nodeKitTree(),
     installMark: nodeInstallMark(process.platform, nodeProgramRunner(INSTALL_MARK_TIMEOUT_MS), process.env['SystemRoot']),
     launcherFiles: nodeLauncherFiles,
+    folderPrivacy: nodeFolderPrivacy({
+      platform: process.platform,
+      files: nodeFiles(realSleep),
+      run: nodeProgramRunner(FOLDER_PRIVACY_TIMEOUT_MS),
+      systemRoot: process.env['SystemRoot'],
+    }),
     mergeGit: GIT_MERGE,
     pulls: GIT_PULLS,
     changeGit: GIT_CHANGES,
