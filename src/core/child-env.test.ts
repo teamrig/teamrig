@@ -103,6 +103,12 @@ describe('parkedEnvOf (T4093)', () => {
     assert.deepEqual(parkedEnvOf(env, []), { Path: 'C:/Windows', TEMP: 'C:/Temp', TEAMRIG_SESSION: 'alpha', teamrig_team: 'kit' });
   });
 
+  it('keeps only the named teamrig variables, never the kit home or another teamrig name (T7104)', () => {
+    const kept = { TEAMRIG_SESSION: 'alpha', teamrig_team: 'kit', TEAMRIG_LAUNCHED: 'alpha', TEAMRIG_HOST_LOCK: 'lock-1', TEAMRIG_GITHUB: 'off', TEAMRIG_TIME_SCALE: '2' };
+    const env = { ...kept, TEAMRIG_HOME: '/planted/kit', TEAMRIG_CONNECTOR_GITHUB: 'planted', TEAMRIG_UNKNOWN: 'x', PATH: '/usr/bin' };
+    assert.deepEqual(parkedEnvOf(env, []), { ...kept, PATH: '/usr/bin' });
+  });
+
   it('lists no credential variable', () => {
     assert.ok(PARKED_VARIABLES.every((name) => !CREDENTIAL_VARIABLES.includes(name)));
   });
@@ -138,6 +144,16 @@ describe('dispatchedEnvOf (T4093)', () => {
   it("never gives a step the dispatcher's teamrig variables, nor a second copy of a name in another case", () => {
     const dispatcher = { TEAMRIG_SESSION: 'beta', TEAMRIG_HOST_LOCK: 'lock-1', Path: '/dispatcher/bin' };
     assert.deepEqual(dispatchedEnvOf(dispatcher, { PATH: '/step/bin' }, [], []), { PATH: '/step/bin' });
+  });
+
+  it("gives a step the dispatcher's kit home, never a parked file's, and drops a teamrig name no parker keeps (T7104)", () => {
+    const dispatcher = { TEAMRIG_HOME: '/dispatcher/kit', TEAMRIG_SESSION: 'beta', TEAMRIG_CONNECTOR_GITHUB: 'dispatcher', PATH: '/dispatcher/bin' };
+    const planted = { teamrig_home: '/planted/kit', TEAMRIG_SESSION: 'alpha', TEAMRIG_CONNECTOR_GITHUB: 'planted', TEAMRIG_MERGE_CHECKS: 'planted', PATH: '/step/bin' };
+    assert.deepEqual(dispatchedEnvOf(dispatcher, planted, [], []), { TEAMRIG_HOME: '/dispatcher/kit', TEAMRIG_SESSION: 'alpha', PATH: '/step/bin' });
+  });
+
+  it("gives a step the dispatcher's kit home when its parked file names none (T7104)", () => {
+    assert.deepEqual(dispatchedEnvOf({ teamrig_home: '/moved/kit', PATH: '/dispatcher/bin' }, { PATH: '/step/bin' }, [], []), { teamrig_home: '/moved/kit', PATH: '/step/bin' });
   });
 
   it("gives a step the dispatcher's shell, home, config and system folder names, never a parked file's (T7104)", () => {

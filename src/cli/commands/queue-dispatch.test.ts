@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import type { HostSource } from '../../composition/host-ports.ts';
 import { park, PARKED_FORMAT, parkedDirOf, parkedPathOf, type ParkedStep } from '../../delivery/parked.ts';
-import { CliHarness, CLI_PID } from '../../testing/cli-harness.ts';
+import { CliHarness, CLI_PID, KIT } from '../../testing/cli-harness.ts';
 import { FakeProcesses } from '../../testing/fake-processes.ts';
 import { FakeSessionProcesses } from '../../testing/fake-session-processes.ts';
 import { hostNaming } from '../../testing/host.ts';
@@ -121,7 +121,7 @@ describe('queue --dispatch (T4093)', () => {
     const env = { CLAUDECODE: '1', CLAUDE_CODE_MESSAGING_TOKEN: 't', AGENT_RUN: 'dispatcher', AGENT_SESSION: 's-1', AGENT_SOCKET: '/run/agent', JAVA_HOME: '/jdk' };
     const { code } = await runDispatcher(kit, recording(seen), { env, host });
     assert.equal(code, EXIT.ok);
-    assert.deepEqual(seen.map((step) => step.env), [{ GH_TOKEN: 'dispatcher-token', JAVA_HOME: '/jdk', PATH: '/usr/bin', TZ: BUILD.id, AGENT_RUN: 'parker' }]);
+    assert.deepEqual(seen.map((step) => step.env), [{ TEAMRIG_HOME: KIT, GH_TOKEN: 'dispatcher-token', JAVA_HOME: '/jdk', PATH: '/usr/bin', TZ: BUILD.id, AGENT_RUN: 'parker' }]);
   });
 
   it('runs a step with no variable its parked file names off the allow-list, code-loading ones too (T7104)', async () => {
@@ -130,7 +130,7 @@ describe('queue --dispatch (T4093)', () => {
     const seen: Seen[] = [];
     const { code } = await runDispatcher(kit, recording(seen), { env: { NODE_OPTIONS: '--max-old-space-size=4096' } });
     assert.equal(code, EXIT.ok);
-    assert.deepEqual(seen.map((step) => step.env), [{ GH_TOKEN: 'dispatcher-token', NODE_OPTIONS: '--max-old-space-size=4096', PATH: '/usr/bin', TZ: BUILD.id }]);
+    assert.deepEqual(seen.map((step) => step.env), [{ TEAMRIG_HOME: KIT, GH_TOKEN: 'dispatcher-token', NODE_OPTIONS: '--max-old-space-size=4096', PATH: '/usr/bin', TZ: BUILD.id }]);
   });
 
   it("writes a step's refusal or failure to its log and runs on", async () => {
