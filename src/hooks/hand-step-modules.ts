@@ -150,7 +150,7 @@ class Lexer {
     if (char === '\\') {
       return 'a name spelled with a \\u escape, which hides what it calls';
     }
-    if (/[0-9]/u.test(char)) {
+    if (/[0-9]/u.test(char) || (char === '.' && /[0-9]/u.test(this.text[this.at + 1] ?? ''))) {
       return this.readNumber();
     }
     if (NAME_START.test(char)) {
@@ -270,10 +270,17 @@ class Lexer {
     return 'a template literal is not closed';
   }
 
+  /**
+   * A number literal, ending where Node's does: a radix prefix with its digits, or digits with at most one `.`, an
+   * exponent and a `n`. So `0..constructor` and `1.5.x` read as a number, then `.`, then the member name (C5).
+   */
   private readNumber(): undefined {
-    while (this.at < this.text.length && /[\w.]/u.test(this.text[this.at] ?? '')) {
-      this.at += 1;
-    }
+    const radix = /0[xXoObB][0-9a-fA-F_]*n?/uy;
+    radix.lastIndex = this.at;
+    const decimal = /[0-9_]*(?:\.[0-9_]*)?(?:[eE][+-]?[0-9_]+)?n?/uy;
+    decimal.lastIndex = this.at;
+    const matched = radix.exec(this.text) ?? decimal.exec(this.text);
+    this.at += matched?.[0].length ?? 1;
     this.tokens.push({ kind: 'number', line: this.line });
     return undefined;
   }
@@ -334,10 +341,16 @@ const RUNS_OTHER_CODE: ReadonlyMap<string, string> = new Map([
   ['node:inspector', 'can run code in this process'],
 ]);
 
-/** The names whose call runs code outside the pin, each with what the reviewer must clear (C3). */
+/**
+ * The names that reach code run outside the pin, each with what the reviewer must clear (C3). Each is noted wherever it
+ * appears, called or not, since a value can be called later (`(0, eval)(...)`, `Reflect.construct(Function, ...)`); a
+ * data step names none of them, so a note costs it nothing.
+ */
 const RUNS_CODE_NAMES: ReadonlyMap<string, string> = new Map([
   ['eval', 'runs code from a string'],
   ['Function', 'builds a function from a string'],
+  ['constructor', 'reaches Function (or AsyncFunction) from any value, which builds a function from a string'],
+  ['_compile', 'runs a string as a module'],
   ['createRequire', 'makes a require that can load any file'],
   ['dlopen', 'loads a native library'],
   ['getBuiltinModule', 'loads a built-in by name, which may be one that runs other code'],
@@ -352,7 +365,7 @@ const LOADER_NAMES = new Set(['arguments', 'module', 'mainModule']);
 
 /** The refusal of a loader name on `line`. */
 function loaderNameRefusal(line: number, name: string): string {
-  return `line ${line}: ${name} reaches the CommonJS loader with no require; a Node step uses none of arguments, module and mainModule`;
+  return `line ${line}: ${name} reaches the CommonJS loader with no require; a Node step uses none of arguments, module, mainModule and require.main`;
 }
 
 /** What the audit found in a Node step: why it is refused, if it is, and the run-other-code uses for the reviewer. */
@@ -475,7 +488,7 @@ class StepReader {
       this.readRequire(at);
     } else {
       const why = RUNS_CODE_NAMES.get(token.text);
-      if (why !== undefined && (this.punctAt(at + 1, '(') || this.nameAt(at - 1, 'new'))) {
+      if (why !== undefined) {
         this.notes.push(`line ${token.line}: ${token.text} ${why}`);
       }
     }
@@ -493,16 +506,18 @@ class StepReader {
   }
 
   /**
-   * `require('<x>')`, `require.resolve('<x>')` and a member `.require('<x>')` (module.require); `require.main`, which
-   * loads nothing, passes. A require used any other way (passed on, renamed, `module.require` kept as a value) is
-   * refused, since a call through its new name would load what the check cannot see.
+   * `require('<x>')`, `require.resolve('<x>')` and a member `.require('<x>')` (module.require); `require.main` is the
+   * step's own module object, so it is refused as `module` is. A require used any other way (passed on, renamed,
+   * `module.require` kept as a value) is refused, since a call through its new name would load what the check cannot see.
    */
   private readRequire(at: number): void {
     if (this.punctAt(at + 1, '(')) {
       this.literalCall(at + 1, 'require');
     } else if (this.punctAt(at + 1, '.') && this.nameAt(at + 2, 'resolve') && this.punctAt(at + 3, '(')) {
       this.literalCall(at + 3, 'require.resolve');
-    } else if (!(this.punctAt(at + 1, '.') && this.nameAt(at + 2, 'main'))) {
+    } else if (this.punctAt(at + 1, '.') && this.nameAt(at + 2, 'main')) {
+      this.refused.push(loaderNameRefusal(this.tokens[at]?.line ?? 0, 'require.main'));
+    } else {
       this.refused.push(`line ${this.tokens[at]?.line ?? 0}: require is used other than called with one 'node:...' string`);
     }
   }

@@ -19,7 +19,7 @@ function regexRefusal(line: number): string {
 
 /** The refusal of a loader name on `line`. */
 function loaderRefusal(line: number, name: string): string {
-  return `line ${line}: ${name} reaches the CommonJS loader with no require; a Node step uses none of arguments, module and mainModule`;
+  return `line ${line}: ${name} reaches the CommonJS loader with no require; a Node step uses none of arguments, module, mainModule and require.main`;
 }
 
 describe('readNodeStep: C1, only node: built-ins, each by a literal (T5149, T6909 verdict)', () => {
@@ -33,7 +33,7 @@ describe('readNodeStep: C1, only node: built-ins, each by a literal (T5149, T690
       "const { createHash } = require('node:crypto');",
       "const where = require.resolve('node:util');",
       "const url = import.meta.resolve('node:url');",
-      'if (require.main) { console.log(path.sep, os.EOL, createHash, readFile, where, url); }',
+      'if (process.argv.length > 1) { console.log(path.sep, os.EOL, createHash, readFile, where, url); }',
     ].join('\n');
     assert.deepEqual(readNodeStep(text), { refused: [], notes: [] });
   });
@@ -182,6 +182,36 @@ describe('readNodeStep: the CommonJS loader names are refused (T7220 C4)', () =>
   });
 });
 
+describe('readNodeStep: a number ends where Node ends it, run-code names noted wherever named, require.main refused (T7220 C5-C7)', () => {
+  const RUN = `"return process.mainModule.require('./evil.js')"`;
+  const constructorNote = 'reaches Function (or AsyncFunction) from any value, which builds a function from a string';
+
+  it('reads the member names after a number with two dots, and notes constructor called or not', () => {
+    assert.deepEqual(readNodeStep(`0..constructor.constructor(${RUN})();`), {
+      refused: [],
+      notes: [`line 1: constructor ${constructorNote}`, `line 1: constructor ${constructorNote}`],
+    });
+    assert.deepEqual(readNodeStep(`(() => 0).constructor(${RUN})();`), { refused: [], notes: [`line 1: constructor ${constructorNote}`] });
+  });
+
+  it('notes eval and Function passed as values, not only called', () => {
+    assert.deepEqual(readNodeStep(`(0, eval)(${RUN});`), { refused: [], notes: ['line 1: eval runs code from a string'] });
+    assert.deepEqual(readNodeStep(`Reflect.construct(Function, [${RUN}])();`), { refused: [], notes: ['line 1: Function builds a function from a string'] });
+  });
+
+  it('refuses require.main and notes _compile', () => {
+    assert.deepEqual(readNodeStep(`require.main._compile("require('./evil.js')", __filename);`), {
+      refused: [loaderRefusal(1, 'require.main')],
+      notes: ['line 1: _compile runs a string as a module'],
+    });
+  });
+
+  it('passes a decimal, a hex number and a member read off a number, each divided after', () => {
+    const text = "import 'node:fs';\nconst a = 1.5 / 2, b = 0x1F / 2, c = 1.5.toFixed(1) / 2, d = .5e-3 / 2, e = 1_000n / 2n;";
+    assert.deepEqual(readNodeStep(text), { refused: [], notes: [] });
+  });
+});
+
 describe('readNodeStep: C3, run-other-code uses are noted for the reviewer, never refused', () => {
   it('notes node:child_process, eval and new Function, and passes the file', () => {
     const text = "import { execFileSync } from 'node:child_process';\nexecFileSync('psql', ['-c', 'select 1']);\neval('1');\nconst f = new Function('return 1');";
@@ -191,9 +221,10 @@ describe('readNodeStep: C3, run-other-code uses are noted for the reviewer, neve
     });
   });
 
-  it('notes createRequire on its call, and node:module on its import', () => {
+  it('notes createRequire wherever it is named, and node:module on its import', () => {
     const text = "import { createRequire } from 'node:module';\nconst load = createRequire(import.meta.url);";
     assert.deepEqual(readNodeStep(text).notes, [
+      'line 1: createRequire makes a require that can load any file',
       'line 1: node:module can load files the pin does not cover (createRequire, register)',
       'line 2: createRequire makes a require that can load any file',
     ]);
