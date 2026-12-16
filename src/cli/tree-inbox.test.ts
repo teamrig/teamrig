@@ -1,8 +1,16 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { formatConfig } from '../config/load.ts';
-import { teamConfigOf, teamInboxOf, treeHarness } from '../testing/team-tree.ts';
+import type { CliHarness } from '../testing/cli-harness.ts';
+import { SUB_TEAMS, teamConfigOf, teamInboxOf, treeHarness } from '../testing/team-tree.ts';
 import { EXIT } from './runtime.ts';
+
+/** {@link treeHarness} with `web` marked moved to another machine (team.moved, T6037). */
+async function movedWebHarness(): Promise<CliHarness> {
+  const kit = await treeHarness();
+  await kit.files.write(teamConfigOf('web'), formatConfig({ ...SUB_TEAMS['web'], team: { id: 'web', parent: 'app', moved: { to: 'office-pc', at: '2030-01-08T09:00:00.000Z' } } }));
+  return kit;
+}
 
 describe('teamrig inbox add across a tree of teams', () => {
   it('lets the root lead write to a child lead, the line naming it <team>/<id>', async () => {
@@ -54,6 +62,23 @@ describe('teamrig inbox add across a tree of teams', () => {
       ['REFUSED app/lead and shop/till are in separate trees of teams: an inbox line reaches only a session of its own tree'],
     ]);
     assert.equal(kit.files.get(teamInboxOf('shop', 'till')), undefined);
+  });
+
+  it('refuses a session or team:<team> of a team moved to another machine, writing nothing (T6572)', async () => {
+    const kit = await movedWebHarness();
+    for (const to of ['web/lead', 'team:web', 'ops/lead,web/front']) {
+      const posted = await kit.run(['inbox', 'add', '--to', to, '--text', 'ship the login page', '--session', 'lead']);
+      assert.equal(posted.code, EXIT.refused, to);
+      assert.match(posted.stdout[0] ?? '', /^REFUSED team web moved to office-pc on 2030-01-08 09:00 UTC: it is frozen here/);
+    }
+    assert.deepEqual([teamInboxOf('web', 'lead'), teamInboxOf('web', 'front'), teamInboxOf('ops', 'lead')].map((path) => kit.files.get(path)), [undefined, undefined, undefined]);
+  });
+
+  it('leaves a moved team out of tree:leads and posts to the rest of the tree (T6572)', async () => {
+    const kit = await movedWebHarness();
+    const posted = await kit.run(['inbox', 'add', '--to', 'tree:leads', '--text', 'the week resets at 03:00', '--session', 'lead']);
+    assert.deepEqual(posted.stdout, ['POSTED to 2 sessions (ops/lead, ui/lead); each is reminded at its next prompt']);
+    assert.equal(kit.files.get(teamInboxOf('web', 'lead')), undefined);
   });
 
   it('posts team:<team> to every session of that team, and of its own team with the sender left out', async () => {

@@ -24,6 +24,7 @@ import { refuseUnlessPerson, runBy, untoldRefusal } from '../agent-run.ts';
 import { noPositionals, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { awayFromTeamrig, awayWakeLine, closedByTeamrig, closedTimedWakeLine, closedWakeLine, wakeClosedSession } from '../closed-wake.ts';
 import { inboxDepsOf } from '../inbox-deps.ts';
+import { movedRefusal } from '../moved-guard.ts';
 import { wakeHostedSessions } from '../hosted-wake.ts';
 import { identityOf, sessionTranscriptsIfKnown } from '../host.ts';
 import { callerOf, instantOf, sessionRef } from '../inputs.ts';
@@ -153,12 +154,19 @@ function teamOf(loaded: KitTree, team: string): TreeTeam {
   return target;
 }
 
-/** A session of another team, when it is in the sender's tree (reachOf). */
+/**
+ * A session of another team, when it is in the sender's tree (reachOf). A team moved to another machine is refused
+ * (T6572): the write guard reads only the sender's own team, and a line posted here is one its sessions never read.
+ */
 function recipientInTree(runtime: CliRuntime, loaded: KitTree, from: SessionAddress, to: SessionAddress): Recipient {
   const target = teamOf(loaded, to.team);
   const reach = reachOf(loaded.tree, from, to);
   if (!reach.ok) {
     throw new RefusedError(reach.problem);
+  }
+  const moved = target.config.team?.moved;
+  if (moved !== undefined) {
+    throw new RefusedError(movedRefusal(to.team, moved, teamZone(target.config, runtime)));
   }
   return {
     team: to.team,
@@ -176,6 +184,14 @@ function recipientsAt(runtime: CliRuntime, own: SenderTeam, loaded: KitTree, add
   return addresses
     .filter((to) => to.team !== own.from.team || to.id !== own.from.id)
     .map((to) => (to.team === own.from.team ? ownTeamRecipient(own, to.id) : recipientInTree(runtime, loaded, own.from, to)));
+}
+
+/**
+ * The addresses a group of the whole tree reaches here: a team moved to another machine is left out (T6572), so one
+ * moved team never stops a line to the rest of the tree, as one naming that team's session is refused.
+ */
+function notMoved(loaded: KitTree, addresses: readonly SessionAddress[]): SessionAddress[] {
+  return addresses.filter((to) => loaded.teams.get(to.team)?.config.team?.moved === undefined);
 }
 
 /** The sender's tree of teams, each part read at most once and only when a `--to` item needs it. */
@@ -212,7 +228,7 @@ function treeLeadRecipients(runtime: CliRuntime, own: SenderTeam, loaded: KitTre
   if (leads === undefined) {
     throw loopRefusal(own.from.team, 'leads to list');
   }
-  return recipientsAt(runtime, own, loaded, leads);
+  return recipientsAt(runtime, own, loaded, notMoved(loaded, leads));
 }
 
 /**
@@ -229,7 +245,8 @@ async function taskRecipients(runtime: CliRuntime, own: SenderTeam, reads: Sende
     throw new RefusedError(group.problem);
   }
   const loaded = await reads.tree();
-  return recipientsAt(runtime, own, loaded, group.sessions.filter((session) => teamOf(loaded, session.team).config.sessions.includes(session.id)));
+  const current = group.sessions.filter((session) => teamOf(loaded, session.team).config.sessions.includes(session.id));
+  return recipientsAt(runtime, own, loaded, notMoved(loaded, current));
 }
 
 /** The recipients one `--to` item names: a group of the sender's team or of its tree, or one session of its tree. */
