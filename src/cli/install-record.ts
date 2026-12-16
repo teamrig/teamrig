@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { formatConfig } from '../config/load.ts';
 import type { Files } from '../core/files.ts';
 import { errorMessage, isRecord, type JsonRecord } from '../core/guards.ts';
+import { KIT_INSTALL_RECORD } from '../core/home.ts';
 import type { RecordedBlock } from '../git-hooks/hook-block.ts';
 import type { ConfigPinChange } from '../ports/host/index.ts';
 import { RefusedError } from './runtime.ts';
@@ -18,7 +19,7 @@ import { RefusedError } from './runtime.ts';
 
 /** The record's file in the kit home. */
 export function installRecordPath(kitHome: string): string {
-  return join(kitHome, 'install-record.json');
+  return join(kitHome, KIT_INSTALL_RECORD);
 }
 
 /**
