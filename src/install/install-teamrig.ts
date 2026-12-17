@@ -484,6 +484,7 @@ export function runProgram(command: string, args: readonly string[]): InstallRun
  * own check of who runs it sees the real terminal. Gives its exit code, -1 when it could not start or was killed.
  */
 export function askProgram(command: string, args: readonly string[], cwd: string): number {
+  // Shown on purpose: it asks the person's yes on this terminal; windowsHide would start it with no console to ask on.
   return spawnSync(command, args, { cwd, shell: false, stdio: 'inherit' }).status ?? -1;
 }
 
