@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.577.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.576.1...teamrig-v0.577.0) (2026-12-17)
+
+
+### Features
+
+* **cli:** teamrig overview opens with one line per group on a team with sub-leads (T7252) ([83387c2](https://github.com/teamrig/teamrig/commit/83387c2244f790a1512470e83a9fa0f9c9e581c8))
+* **cli:** teamrig who lists a team with sub-leads as its lead tree (T7252) ([bb8f44b](https://github.com/teamrig/teamrig/commit/bb8f44b1e38677cc3096217af328e151f33ce9c5))
+* **config:** the lead tree lists its sessions top-down, direct reports before each group (T7252) ([ccd9e47](https://github.com/teamrig/teamrig/commit/ccd9e476c3a28d69457d1cfc2f8535a5d6e2a9c0))
+* **github:** the gh runner takes one sub-issue off its parent (T3155) ([d3cf2c8](https://github.com/teamrig/teamrig/commit/d3cf2c8b333c827626d6ceea886d7f8b4585af95))
+
+
+### Bug Fixes
+
+* **issues:** a task planned after another shows its status label (T3155) ([8445303](https://github.com/teamrig/teamrig/commit/84453034f293e9ff3eee435f3d0dfa1e5c5e234a))
+* **issues:** a tracker's sub-issue take-off is a capability (T3155) ([402af3b](https://github.com/teamrig/teamrig/commit/402af3bf808f0cc43af286688872236859f3dd17))
+* **issues:** links make a feature's parts its sub-issues, other after edges only blockers (T3155) ([7558453](https://github.com/teamrig/teamrig/commit/7558453fc3185a5d0701cb640ccb16d1f44dfa1d))
+
 ## [0.576.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.576.0...teamrig-v0.576.1) (2026-12-17)
 
 
