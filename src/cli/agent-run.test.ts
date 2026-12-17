@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { HostSource, ShippedHost, ShippedHosts } from '../composition/host-ports.ts';
+import { loadShippedHosts, type HostSource, type ShippedHost, type ShippedHosts } from '../composition/host-ports.ts';
+import { hostDeps } from '../testing/adapter-deps.ts';
 import { bareHost } from '../testing/bare-host.ts';
 import { HOOKS_ONLY_HOST, hostNaming, NO_SESSION_HOST, SHIPPED_HOST, shippedHost } from '../testing/host.ts';
 import { quietWorld } from '../testing/quiet-world.ts';
@@ -44,6 +45,21 @@ describe('runBy', () => {
     const unbuilt: ShippedHost = { name: 'Some CLI', ports: bare, sessionVariables: { marks: ['UNBUILT_AGENT'], identity: [] }, repoGlobs: [] };
     for (const host of [SHIPPED_HOST, bare]) {
       assert.deepEqual(by(host, { UNBUILT_AGENT: '1' }, { 'claude-code': shippedHost(SHIPPED_HOST), unbuilt }), { kind: 'agent', mark: 'UNBUILT_AGENT' });
+    }
+  });
+
+  it("takes the person's typed /teamrig in Claude Code's mod as theirs, with the AI_AGENT Claude Code exports there, among the real shipped hosts (T7300)", async () => {
+    const shipped = await loadShippedHosts(hostDeps().run);
+    const claudeCode = shipped['claude-code'];
+    assert.ok(claudeCode !== undefined);
+    assert.deepEqual(by(claudeCode.ports, { AI_AGENT: 'claude-code_2-1-346_agent', CLAUDE_CODE_ENTRYPOINT: 'cli' }, shipped), { kind: 'person' });
+    assert.deepEqual(by(claudeCode.ports, { AI_AGENT: 'claude-code_2-1-346_agent', CLAUDECODE: '1' }, shipped), { kind: 'agent', mark: 'CLAUDECODE' });
+    // OpenCode's shell as the live 2.5.1 run saw it: its own mark says so, not the shared AI_AGENT.
+    assert.deepEqual(by(claudeCode.ports, { OPENCODE: '1', AI_AGENT: 'opencode', AGENT: '1' }, shipped), { kind: 'agent', mark: 'OPENCODE' });
+    for (const [id, host] of Object.entries(shipped)) {
+      for (const shared of ['AI_AGENT', 'AGENT']) {
+        assert.ok(!host.sessionVariables.marks.includes(shared), `${id} marks an agent's run by ${shared}, which several vendors set`);
+      }
     }
   });
 
