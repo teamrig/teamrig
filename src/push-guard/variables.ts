@@ -114,6 +114,12 @@ interface LineBindings {
   readonly loops: readonly LiteralLoop[];
   /** Each command inside a `name() { }` function body, and the index of the outermost definition holding it. */
   readonly functions: ReadonlyMap<number, number>;
+  /**
+   * True when a function body may run with bindings other than those made before its definition: a program that
+   * may set variables unseen runs anywhere but as the line's last command, or is that command and does more than
+   * call a function by its bare name (see {@link callsFunctionPlainly}).
+   */
+  readonly bodiesUnclear: boolean;
 }
 
 /**
@@ -159,6 +165,8 @@ class LiteralBindings {
   private readonly patterns: PatternReading;
   private readonly loops: readonly LiteralLoop[];
   private readonly functions: ReadonlyMap<number, number>;
+  /** See {@link LineBindings.bodiesUnclear}. */
+  private readonly bodiesUnclear: boolean;
 
   private constructor(
     commands: readonly ShellCommand[],
@@ -166,7 +174,7 @@ class LiteralBindings {
     inherited: ReadonlyMap<string, string>,
     cut: number,
     patterns: PatternReading,
-    compounds: Pick<LineBindings, 'loops' | 'functions'>,
+    compounds: Pick<LineBindings, 'loops' | 'functions' | 'bodiesUnclear'>,
   ) {
     this.commands = commands;
     this.bound = bound;
@@ -175,19 +183,26 @@ class LiteralBindings {
     this.patterns = patterns;
     this.loops = compounds.loops;
     this.functions = compounds.functions;
+    this.bodiesUnclear = compounds.bodiesUnclear;
   }
 
   static read(parsed: ShellParse, home: string | undefined, patterns: PatternReading): LiteralBindings {
     const line = parsed.bindingsUnclear ? undefined : boundNames(parsed.commands);
     if (line === undefined) {
-      return new LiteralBindings(parsed.commands, new Map(), new Map(), 0, patterns, { loops: [], functions: new Map() });
+      return new LiteralBindings(parsed.commands, new Map(), new Map(), 0, patterns, { loops: [], functions: new Map(), bodiesUnclear: true });
     }
     // A Windows home goes to bash with forward slashes, which keep an unquoted `$HOME` from reading as a pattern.
     const inherited = home === undefined || line.assigned.has('HOME') ? new Map<string, string>() : new Map([['HOME', home.replaceAll('\\', '/')]]);
     const bindings = new LiteralBindings(parsed.commands, line.bound, inherited, line.cut, patterns, line);
     // In line order: each one before the first that sets variables unseen resolves with every binding before it.
-    const unseen = line.deferred.find(({ index, words }) => expandedSetsVariablesUnseen(bindings.resolveWords(words, index)));
-    return unseen === undefined ? bindings : new LiteralBindings(parsed.commands, line.bound, inherited, Math.min(line.cut, unseen.cut), patterns, line);
+    for (const { index, words, cut } of line.deferred) {
+      const resolved = bindings.resolveWords(words, index);
+      if (expandedSetsVariablesUnseen(resolved)) {
+        const bodiesUnclear = line.bodiesUnclear || cut < parsed.commands.length || !callsFunctionPlainly(resolved);
+        return new LiteralBindings(parsed.commands, line.bound, inherited, Math.min(line.cut, cut), patterns, { ...line, bodiesUnclear });
+      }
+    }
+    return bindings;
   }
 
   /** The line's commands with their variables resolved, and each literal loop's body once per value it reads. */
@@ -278,8 +293,8 @@ class LiteralBindings {
   /**
    * The value `name` holds at command `index`; a variable in it gives what it held when its statement ran. In a
    * function body, a binding holds when it surely ran before the definition: a call can only come after that, and the
-   * line gives the name no other value (T3148). Its call may come after a program that sets variables unseen, so a
-   * body resolves nothing in a line that holds one anywhere.
+   * line gives the name no other value (T3148). Its call may come after a program that sets variables unseen, or be
+   * that program, so a body resolves nothing where {@link LineBindings.bodiesUnclear} holds.
    */
   private valueAt(name: string, index: number): readonly ValuePiece[] | undefined {
     if (this.unresolvableAt(index)) {
@@ -302,11 +317,11 @@ class LiteralBindings {
   }
 
   /**
-   * True when no variable resolves at command `index`: it is at or past the cut, or it sits in a function body in a
-   * line holding a cut anywhere, as a call may come after it.
+   * True when no variable resolves at command `index`: it is at or past the cut, or it sits in a function body
+   * that may run with other bindings (see {@link LineBindings.bodiesUnclear}).
    */
   private unresolvableAt(index: number): boolean {
-    return index >= this.cut || (this.functions.has(index) && this.cut < this.commands.length);
+    return index >= this.cut || (this.functions.has(index) && this.bodiesUnclear);
   }
 
   /**
@@ -486,6 +501,7 @@ function boundNames(commands: readonly ShellCommand[]): LineBindings | undefined
   };
   const compounds = new Compounds();
   let lineCut = commands.length;
+  let bodiesUnclear = false;
   for (const [index, command] of commands.entries()) {
     const entered = compounds.enter(command, index, functionHeaderBefore(commands, index), events);
     if (entered === undefined) {
@@ -503,6 +519,8 @@ function boundNames(commands: readonly ShellCommand[]): LineBindings | undefined
       deferred.push({ index, words, cut });
     } else if (setsVariablesUnseen(words)) {
       lineCut = cut;
+      // Only the line's last command cuts at the line's end; it may still call a function with other bindings.
+      bodiesUnclear = cut < commands.length || !callsFunctionPlainly(words);
       continue;
     }
     const statement = bindingStatement(words, command.redirections.length > 0);
@@ -537,7 +555,22 @@ function boundNames(commands: readonly ShellCommand[]): LineBindings | undefined
   }
   // A loop's own header is the one assignment of its variable it may have.
   const literal = loops.filter((loop) => tainted.get(loop.name) === 1 && !statements.has(loop.name) && !SHELL_NAMES.has(loop.name) && !SHELL_PREFIXES.test(loop.name));
-  return { bound, assigned: new Set([...statements.keys(), ...tainted.keys()]), deferred, cut: lineCut, loops: literal, functions };
+  return { bound, assigned: new Set([...statements.keys(), ...tainted.keys()]), deferred, cut: lineCut, loops: literal, functions, bodiesUnclear };
+}
+
+/** Words that run the words after them as a command of the same shell, so a function call too: bare, with no option. */
+const CALL_WRAPPERS: ReadonlySet<string> = new Set(['eval', 'builtin', 'command', 'time']);
+
+/**
+ * True for a command that only calls a function by its bare name through bare {@link CALL_WRAPPERS} (`eval f`,
+ * `time f`): it runs the body with the bindings the line made before it. A prefix assignment (`B=main eval f`,
+ * `time B=main f`), an argument, a dynamic word or a script read from a file or stdin (`. /dev/stdin <<< f`) may run
+ * a body with other bindings (T7064 G1).
+ */
+function callsFunctionPlainly(words: readonly ShellWord[]): boolean {
+  const start = words.findIndex((word) => word.dynamic || !CALL_WRAPPERS.has(word.text));
+  const [called, ...rest] = start < 0 ? [] : words.slice(start);
+  return start > 0 && called !== undefined && rest.length === 0 && !called.dynamic && NAME.test(called.text);
 }
 
 /**

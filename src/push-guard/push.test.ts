@@ -713,6 +713,29 @@ describe('evaluatePushes: where a push hides', () => {
     ]);
   });
 
+  it('leaves a function body unresolved when a call of it may carry a prefix assignment, through any wrapper (T7064 G1)', () => {
+    const define = 'B=feat; f() { git push origin $B; }; ';
+    expectRows([
+      [`${define}B=main f`, 'ask', 'doubt'],
+      [`${define}B=main \\f`, 'ask', 'doubt'],
+      [`${define}! B=main f`, 'ask', 'doubt'],
+      [`${define}B=main eval f`, 'ask', 'doubt'],
+      [`${define}B=main builtin eval f`, 'ask', 'doubt'],
+      [`${define}B=main command eval f`, 'ask', 'doubt'],
+      [`${define}B=main builtin builtin eval f`, 'ask', 'doubt'],
+      [`${define}B=main eval 'f'`, 'ask', 'doubt'],
+      [`${define}B=main eval "f"`, 'ask', 'doubt'],
+      [`${define}B=main . /dev/stdin <<< f`, 'ask', 'doubt'],
+      [`${define}B=main source /dev/stdin <<< f`, 'ask', 'doubt'],
+      [`${define}B=main time f`, 'ask', 'doubt'],
+      [`${define}time B=main f`, 'ask', 'doubt'],
+      [`${define}g() { f; }; B=main eval g`, 'ask', 'doubt'],
+      // No prefix: the body reads the binding made before its definition.
+      [`${define}eval f`, 'allow'],
+      [`${define}f`, 'allow'],
+    ]);
+  });
+
   it('reads past a ${...} that only reads, on one line or across several', () => {
     const script = [
       'cd /w; T="node main.js"',
