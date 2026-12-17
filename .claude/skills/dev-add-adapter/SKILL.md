@@ -62,9 +62,11 @@ gets it, so it is generic by its nature (CONTRIBUTING.md, Where a change lives),
 
 ## Traps
 
-- `tools/ci/boundaries.json` counts the boundary findings, and a count may never rise: an adapter importing outside
-  its folder and the plugin API, shipped code importing an adapter, and a tool's name written outside `src/adapters`
-  and `src/composition` each fail `npm run check`. Keep the tool's name in the adapter; the rest says the port.
+- `node tools/ci/boundaries-cli.ts` counts the boundary findings, and a count may never rise above the count measured
+  at the base commit (or `tools/ci/boundaries.json`, where lower): an adapter importing outside its folder and the
+  plugin API, shipped code importing an adapter, and a tool's name written outside `src/adapters` and
+  `src/composition` each fail `npm run check`. Keep the tool's name in the adapter; the rest says the port. A fall
+  needs no `--write`.
 - `tools/ci/provider-words.json` counts provider words per file the same way; `node tools/ci/provider-words-cli.ts
   --write` records a fall and refuses a rise.
 - `tools/ci/host-words.json` counts each host's product word (the first word of its declared name) in the code of

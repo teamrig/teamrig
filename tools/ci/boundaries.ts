@@ -3,8 +3,9 @@ import { posix } from 'node:path';
 /**
  * The layer boundaries of `src/`, checked over file text alone: what the core may import, who may import an
  * adapter, what an adapter may import, who may import a fake, and which lines outside the adapters still name a
- * tool. Each rule's count is held to its baseline in `tools/ci/boundaries.json`, so it can fall but never rise; the
- * tool names are the backlog of the move into adapters.
+ * tool. Each rule's count is held to the count measured at the base commit, or its baseline in
+ * `tools/ci/boundaries.json` where lower, so it can fall but never rise; the tool names are the backlog of the move
+ * into adapters.
  */
 
 /** One source file: its path from the repo root with `/` separators, and its text. */
