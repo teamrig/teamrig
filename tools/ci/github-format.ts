@@ -36,6 +36,8 @@ export const ISSUE_FORMS: Readonly<Record<string, IssueForm>> = {
       required('Options'),
       { name: 'Proposal', required: false },
       { name: 'Delivery plan', required: false },
+      required('Tests and proof'),
+      required('Interfaces'),
       required('Risks'),
       { name: 'Pitfalls', required: false },
       { name: 'Performance', required: false },
