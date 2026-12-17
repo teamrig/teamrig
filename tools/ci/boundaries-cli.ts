@@ -1,7 +1,9 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
-import { baselineFor, baselineText, compareCounts, takeBase } from '../lib/count-baseline.ts';
+import { GIT_MERGE } from '../../src/merge/git.ts';
+import { baselineText, compareCounts, heldBaseline, readBaseline, takeBase, type GitRunner } from '../lib/count-baseline.ts';
 import { EXIT_CLEAN, EXIT_FINDINGS } from '../lib/exit.ts';
+import { gitSyncIn } from '../lib/git.ts';
 import { takeRoot } from '../lib/repo-root.ts';
 import { runMain } from '../lib/run-main.ts';
 import { BASELINE_FILE, type SourceFile, boundaryCounts, boundaryFindings, findingLine, ruleCounts } from './boundaries.ts';
@@ -10,6 +12,9 @@ import { BASELINE_FILE, type SourceFile, boundaryCounts, boundaryFindings, findi
 const FOLDERS = ['src', 'tools'] as const;
 const BASELINE = 'tools/ci/boundaries.json';
 const USAGE = 'usage: boundaries-cli.ts [--list] [--write] [--base <commit>] [--root <repo>]';
+
+/** Whether a `/` path is a `.ts` file under one of `FOLDERS`. */
+const isSourcePath = (path: string): boolean => path.endsWith('.ts') && FOLDERS.some((folder) => path.startsWith(`${folder}/`));
 
 /** The `.ts` files under one folder of the repo, by their path from the repo root with `/` separators. */
 function pathsUnder(root: string, folder: string): readonly string[] {
@@ -26,10 +31,29 @@ function sourceFiles(root: string): readonly SourceFile[] {
 }
 
 /**
+ * Every source file of the repo as commit `rev` holds it, read through one `git cat-file --batch`. Throws when `rev`
+ * names no commit: a base commit CI failed to fetch fails the check rather than holding the counts to nothing.
+ */
+function sourceFilesAt(root: string, git: GitRunner, rev: string): readonly SourceFile[] {
+  let listed: string;
+  try {
+    git(['rev-parse', '--verify', '--quiet', '--end-of-options', `${rev}^{commit}`]);
+    listed = git(['ls-tree', '-r', '-z', '--name-only', '--full-tree', '--end-of-options', rev, '--', ...FOLDERS]);
+  } catch (error) {
+    throw new Error(`--base ${rev} names no commit in this repo`, { cause: error });
+  }
+  const paths = listed.split('\0').filter(isSourcePath).sort();
+  const texts = GIT_MERGE.filesAt(root, rev, paths);
+  if (texts === undefined) throw new Error(`git could not read the source files at ${rev}`);
+  return [...texts].map(([path, text]) => ({ path, text }));
+}
+
+/**
  * Counts what crosses the layer boundaries of this repo (or `--root <repo>`), one line per rule, against the baseline
  * file, and fails when a count rose; `--list` prints each finding first, `--write` records the counts (a fall lowers
- * a baseline, a new rule adds one) and refuses a rise. `--base <commit>` holds each count to the lower of the baseline
- * file and that commit's copy, so a change cannot raise a count by raising its own baseline (CI passes the base).
+ * a baseline, a new rule adds one) and refuses a rise. `--base <commit>` measures each rule's count on that commit's
+ * tree and holds the change to the lower of it and the baseline file (CI passes the base): no change has to record a
+ * fall, so two changes that each lower a count never conflict over the file, and none can raise a count by raising it.
  */
 async function main(args: readonly string[]): Promise<number> {
   const { root, rest: rooted } = takeRoot(args);
@@ -43,8 +67,9 @@ async function main(args: readonly string[]): Promise<number> {
   }
   for (const line of boundaryCounts(findings)) console.log(`boundaries: ${line}`);
   const counts = ruleCounts(findings);
-  const baseline = baselineFor(root, BASELINE, BASELINE_FILE.field, base);
-  if (base !== undefined) console.log(`boundaries: each count held to the lower of ${BASELINE} and its copy at ${base}`);
+  const own = readBaseline(join(root, BASELINE), BASELINE_FILE.field);
+  const baseline = base === undefined ? own : heldBaseline(own, ruleCounts(boundaryFindings(sourceFilesAt(root, gitSyncIn(root), base))));
+  if (base !== undefined) console.log(`boundaries: each count held to the lower of ${BASELINE} and the count measured at ${base}`);
   const { rose, fell, gone } = compareCounts(counts, baseline);
   for (const { key, count, baseline: was } of rose) console.log(`boundaries: ${key} rose to ${count} from ${was}: run --list to see each finding`);
   if (rest.includes('--write')) {
@@ -56,8 +81,10 @@ async function main(args: readonly string[]): Promise<number> {
     console.log(`boundaries: wrote ${BASELINE}`);
     return EXIT_CLEAN;
   }
-  for (const { key, count, baseline: was } of fell) console.log(`boundaries: ${key} fell to ${count} from ${was}: run --write to lower its baseline`);
-  for (const key of gone) console.log(`boundaries: ${key} is gone: run --write to drop its baseline`);
+  // Held to a base, a fall needs no record: the next change is held to the count measured where this one lands.
+  const hint = (what: string): string => (base === undefined ? `: run --write to ${what}` : '');
+  for (const { key, count, baseline: was } of fell) console.log(`boundaries: ${key} fell to ${count} from ${was}${hint('lower its baseline')}`);
+  for (const key of gone) console.log(`boundaries: ${key} is gone${hint('drop its baseline')}`);
   console.log('boundaries: a count may fall, never rise');
   return rose.length > 0 ? EXIT_FINDINGS : EXIT_CLEAN;
 }

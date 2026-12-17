@@ -151,17 +151,37 @@ describe('boundaries-cli', () => {
     /** The crossed counts with tool-names at `count`. */
     const withToolNames = (count: number): readonly (readonly [string, number])[] => CROSSED.map(([key, was]) => [key, key === 'tool-names' ? count : was]);
 
-    it("fails a rise the change records in its own baseline, which the base commit's copy does not hold", () => {
+    const HELD_AT_HEAD = `boundaries: each count held to the lower of ${BASELINE} and the count measured at HEAD\n`;
+
+    it('fails a rise the change records in its own baseline, which the count measured at the base commit does not hold', () => {
       based();
       repo.write('src/cli/d.ts', 'export const jiraBoard = 1;\n');
       baseline(withToolNames(3));
       assert.equal(check().status, 0, 'without --base the raised baseline passes');
       const held = check(['--base', 'HEAD']);
       assert.equal(held.status, 1, held.stderr);
-      assert.equal(
-        held.stdout,
-        `${counted(1, 2, 1, 1, 3)}boundaries: each count held to the lower of ${BASELINE} and its copy at HEAD\nboundaries: tool-names rose to 3 from 2: run --list to see each finding\n${HELD}`,
-      );
+      assert.equal(held.stdout, `${counted(1, 2, 1, 1, 3)}${HELD_AT_HEAD}boundaries: tool-names rose to 3 from 2: run --list to see each finding\n${HELD}`);
+    });
+
+    it("holds a change to the count measured at the base, not the base's baseline file, which may lag above it", () => {
+      crossed();
+      baseline(withToolNames(5));
+      repo.init();
+      repo.git('add', '-A');
+      repo.git('commit', '-q', '-m', 'base');
+      repo.write('src/cli/d.ts', 'export const jiraBoard = 1;\n');
+      const rose = check(['--base', 'HEAD']);
+      assert.equal(rose.status, 1, rose.stderr);
+      assert.match(rose.stdout, /boundaries: tool-names rose to 3 from 2: run --list/);
+    });
+
+    it('passes a fall without asking for --write, so two changes that each lower a count leave the baseline file alone', () => {
+      based();
+      repo.write('src/cli/b.ts', "import host from '../adapters/hosts/first/index.ts';\nexport const key = host;\nexport const jiraKey = 1;\n");
+      const fell = check(['--base', 'HEAD']);
+      assert.equal(fell.status, 0, fell.stderr);
+      assert.equal(fell.stdout, `${counted(1, 2, 1, 1, 1)}${HELD_AT_HEAD}boundaries: tool-names fell to 1 from 2\n${HELD}`);
+      assert.deepEqual([...written()], [...CROSSED].sort(([a], [b]) => (a < b ? -1 : 1)), 'the check writes nothing');
     });
 
     it("holds a count to the change's own baseline where it is the lower", () => {
@@ -175,7 +195,20 @@ describe('boundaries-cli', () => {
       assert.match(rose.stdout, /boundaries: tool-names rose to 2 from 1: run --list/);
     });
 
-    it('holds the counts to the change alone when the base commit has no baseline file', () => {
+    it('measures the base commit when it has no baseline file, and holds a change with none to that count alone', () => {
+      crossed();
+      repo.init();
+      repo.git('add', '-A');
+      repo.git('commit', '-q', '-m', 'base');
+      const same = check(['--base', 'HEAD']);
+      assert.equal(same.status, 0, same.stdout);
+      repo.write('tools/docs/pages/more.ts', "import host from '../../../src/adapters/hosts/first/index.ts';\n");
+      const rose = check(['--base', 'HEAD']);
+      assert.equal(rose.status, 1, rose.stderr);
+      assert.match(rose.stdout, /boundaries: adapter-reach rose to 3 from 2: run --list/);
+    });
+
+    it('fails every finding of a change whose base commit has no src or tools folder', () => {
       repo.init();
       repo.write('README.md', 'base\n');
       repo.git('add', '-A');
@@ -183,7 +216,8 @@ describe('boundaries-cli', () => {
       crossed();
       baseline(CROSSED);
       const result = check(['--base', 'HEAD']);
-      assert.equal(result.status, 0, result.stdout);
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stdout, /boundaries: tool-names rose to 2 from 0/);
     });
 
     it('exits 2 on a --base with no commit, one naming no commit, or one beside --write', () => {
