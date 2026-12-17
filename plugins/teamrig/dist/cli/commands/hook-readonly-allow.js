@@ -2,6 +2,7 @@ import { readonlyRulesOf, readonlyShellReply } from "../../hooks/readonly-shell.
 import { secretFindingsOf } from "../../hooks/secret-guard.js";
 import { newestSnapshotExports, UNREAD_SNAPSHOT } from "../../readonly-shell/snapshot.js";
 import { secretRulesOf } from "../../secret-guard/rules.js";
+import { DISK_LOOKUPS } from "../../secret-guard/lookups.js";
 import { diskScriptTexts } from "../../secret-guard/script-files.js";
 import { noPositionals } from "../args.js";
 import { pathsIfKnown } from "../host.js";
@@ -18,7 +19,7 @@ export async function readonlyCheckOf(runtime, config) {
     const scripts = diskScriptTexts();
     return {
         rules: readonlyRulesOf(config.readonlyShell, runtime.env, snapshot),
-        printsSecret: (event) => secretFindingsOf(event, runtime.cwd, secrets, scripts).length > 0,
+        printsSecret: (event) => secretFindingsOf(event, runtime.cwd, secrets, scripts, DISK_LOOKUPS).length > 0,
     };
 }
 /**

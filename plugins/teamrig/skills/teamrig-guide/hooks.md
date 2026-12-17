@@ -354,7 +354,8 @@ the guard cannot read (`--script-shell=node`, or a variable) is refused as a dou
   when another refspec of the push names a protected branch, a branch or push target git gave no answer for, as when it did not start or was stopped by its 5 s
   limit, never read as a branch with no upstream, a branch, push target or config read in a folder off this host's
   drives, such as `//host/share`, where the guard runs no git, a push held in quoted text such as `x='$(git push)'`, which bash runs if `${x@P}` or `$((x))`
-  reads it again, in any word, though not quoted backticks that never close, which run nothing; other quoted text
+  reads it again, in any word, though not quoted backticks that never close, which run nothing, nor the prose of a
+  bare `teamrig add`, `set`, `update`, `approve` or `inbox add` (`--note '...'`), which teamrig stores as text; other quoted text
   it cannot read counts only where bash may read it again: an assignment, a builtin's argument, a word a redirection
   other than to `/dev/null`, a pipe into `tee` or an in-place edit (`sed -i`) writes for a later line, never a plain
   argument of another program such as a perl or sed pattern; a bash variable counts as known when the line set it earlier to text and other known variables,
@@ -677,7 +678,12 @@ may stand on a line whose every program only lists or searches files and starts 
 `-execdir`, `-ok`, `-okdir`, `-delete` or `-fprint` action, `grep`, `egrep`, `fgrep`, `head`, `tail`, `wc`,
 `Get-ChildItem`, `Get-Item`, `Test-Path` and the `git grep` above, each a bare name with no package runner, no word
 the shell expands and no arguments from stdin; any other command on the line, an environment set for one
-(`LD_PRELOAD=x.so ls`), a script file or a fed shell keeps it refused. `secretGuard.secretReads` settles it; no `!pattern` lets one through. The
+(`LD_PRELOAD=x.so ls`), a script file or a fed shell keeps it refused. A credential name or a store API may also stand
+on a line whose every program only writes text, on the same terms: `echo`, `printf`, `tee`, `Write-Output`,
+`Set-Content`, `Add-Content`, `Out-File`, a `cat` with no word after it (a here-document saved to a file), and a bare
+`teamrig add`, `set`, `update`, `approve` or `inbox add` (a note that names the store's entry). `sed` is no writer
+here, as its `e` command runs a shell, and a `cat` that names a file may print one holding a key.
+`secretGuard.secretReads` settles it; no `!pattern` lets one through. The
 reason: "teamrig secret guard: this call reads a saved credential out of the host's credential store (gh auth token),
 printed or not. A session never reads the store: each tool's key stays with the tool that reads it (teamrig's own
 commands read theirs themselves). To check a saved key, ask the owner to look in their own terminal.
@@ -755,11 +761,16 @@ guard's shapes: GitHub, Anthropic, `sk-`, AWS, Slack, Google, Stripe live, npm, 
 block, a Discord or Slack webhook URL), credentials in a URL, the credentials of an `Authorization` or API key header, a quoted literal given to a
 secret-like name, a match of `register.secretPatterns`, and the value of a secret variable as an environment dump, a
 `.env` file or `docker inspect` prints it: `NAME=value`, an upper-case name the guard's names judge secret, with no
-space around `=`. A value found once goes from every part of the result, `stdout` and `stderr` alike. A value that
+space around `=`, or as a YAML or JSON map writes it (a Kubernetes secret's `stringData`, a compose file's
+`environment`): `NAME: value`, `"NAME": "value"` or compact JSON's `"NAME":"value"`, the value quoted or bare. A
+bare value on a block map's line runs to the line's end, blanks, `#`, `,`, `(` and `;` inside it too and at its start,
+as YAML keeps them, and a `# comment` after a blank is no part of it; a line of plain words (`token expired`) is a
+sentence, not a value. In a flow map (`{NAME: value, PORT: 80}`) it stops where the map goes on. A digest under a name that is not a
+secret one (`IMAGE_DIGEST: <sha256>`) stays. A value found once goes from every part of the result, `stdout` and `stderr` alike. A value that
 only names or points to a secret stays: a placeholder or a reference, a number (`TOKEN_LIMIT=200000`), a path
 (`KEY_FILE=~/.ssh/id`), one lower-case word (`AUTH_MODE=oauth`) or a function's name right before `(`
-(`TOKEN=makeToken(`, a call no dump prints; a token-shaped value before `(` is still a hit); source code (`token = x`, `token: string`) is no
-such assignment. A URL value (`DB_URL=scheme://...`) is judged by the parts that carry a secret: a login or password,
+(`TOKEN=makeToken(`, a call no dump prints; a token-shaped value before `(` is still a hit); source code (`token = x`, `token: string`, a
+capitalised key holding a type, a call, `config.apiKey` or a quoted sentence) is no such assignment. A URL value (`DB_URL=scheme://...`) is judged by the parts that carry a secret: a login or password,
 a parameter with a secret name (`?access_token=`) or a token-shaped path segment (a webhook's) takes the whole URL,
 and one with none of them (a connection string naming only a certificate file) stays. The model then gets one line
 naming the kinds, never a value:
@@ -1064,8 +1075,10 @@ push or a merge of the same tree skips them. Only the repo's local runner writes
 rebased tree. Before Claude runs a Write, Edit, MultiEdit or NotebookEdit call, `hook pass-record-guard` refuses
 one whose file sits in a `local-ci` folder; before a Bash or PowerShell call, one whose line names `local-ci` as a
 word of its own (`.git/local-ci/x.json`, `'local-ci'` in inline code, not `my-local-ci`), its reads too, since a
-shell line's writes cannot be told from its reads. The Read and Grep tools stay open for reading a record and
-searching code. The reason: "teamrig pass-record guard: this Write writes .git/local-ci/x.json, in the folder of the trees' pass records. Only the repo's local runner writes a record, after every check passed on the tree (its pre-push hook, `ship.ts check`); one a session writes, moves or deletes would let a push or a merge skip the tree's tests. Run the repo's local checks instead; read a record with the Read tool and search code with the Grep tool. Do not retry this or route around it: a record that looks wrong goes to the lead."
+shell line's writes cannot be told from its reads. A line of only teamrig record commands (`add`, `set`, `update`,
+`approve`, `inbox add`, every word known before it runs) is judged without its prose flags' values, so a note naming
+the folder is text the register stores; a redirection or any other program on the line is still judged. The Read and
+Grep tools stay open for reading a record and searching code. The reason: "teamrig pass-record guard: this Write writes .git/local-ci/x.json, in the folder of the trees' pass records. Only the repo's local runner writes a record, after every check passed on the tree (its pre-push hook, `ship.ts check`); one a session writes, moves or deletes would let a push or a merge skip the tree's tests. Run the repo's local checks instead; read a record with the Read tool and search code with the Grep tool. Do not retry this or route around it: a record that looks wrong goes to the lead."
 
 It has no setting, and a missing or broken config keeps it on. It reads only the call, so it cannot see a script the
 line starts (`node write-record.js`), a path built when the line runs, or a write by a program that is not a Claude
@@ -1089,7 +1102,10 @@ spelling (an 8.3 short name, trailing dots, a Git Bash drive, a link); before a 
 names a guarded place at all, its reads too, since a shell line's writes cannot be told from its reads. The kit's
 `teams/` folder and the Read tool stay open. A Windows data stream (`current.json:s`) counts as the file it is on, so
 a word that only holds a colon, such as `--note "done: <kit home>/teams/t/x.md"`, passes; a device or share path
-that names a guarded part is refused, as no spelling check holds it to one file. The reason: "teamrig install guard: this Write writes
+that names a guarded part is refused, as no spelling check holds it to one file. A line that runs only `teamrig add`,
+`set`, `update`, `approve` or `inbox add`, every word written out, is read without its prose flags' values (`--note`,
+`--text`, `--proof` and the rest), so `teamrig set T1 --note 'rm ~/.teamrig/versions'` passes, while a redirection,
+a substitution, another program or `npx teamrig` keeps the whole line read. The reason: "teamrig install guard: this Write writes
 <kit home>/current.json. the teamrig install (<kit home>) is what every session's guards run from, so only teamrig
 writes it: run `teamrig` from PATH, whose install and upgrade write it. Read it with the Read tool; do not retry this
 or route around it: the lead takes the change." For a hook file the writer is `teamrig setup hooks`; for teamrig's
@@ -1155,7 +1171,8 @@ word (a folder move, a program run in another folder, a word only known when it 
 a pipe), one naming a `teams` folder, a name or pattern a folder walker matches at any depth (`find -name
 config.json`, a glob), a spelling whose folder the line does not fix (`~/`, `D:config.json`, a device or share path),
 or a path that resolves, written or through a link, to a team config; so `cat other-repo/config.json` run from the
-kit home passes. On Windows a file tool's device path (`\\?\`, `\\.\`),
+kit home passes. Like the install guard, it reads a line of only teamrig record commands without its prose, so a team
+config path in a `--note` or `--ref` passes. On Windows a file tool's device path (`\\?\`, `\\.\`),
 share path or data stream naming a `config.json` is refused too, as no spelling check holds it to one file. An edit
 of the config's other keys stays open, and so
 does the Read tool. The reason names the keys the call changes: "teamrig config guard: this Edit changes roles, exec in the team config (...). Its owner-gated keys (...) are permissions or owner gates, the owner's to change: a service role's holders with `teamrig roles grant` or `revoke`, which ask the owner, the rest in the owner's own editor. ..."

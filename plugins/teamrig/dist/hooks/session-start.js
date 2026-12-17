@@ -161,7 +161,7 @@ export function sessionStartContext(input) {
     if (load.warnings.length > 0) {
         notes.push(`The team config has ${load.warnings.length} value(s) only a newer ${KIT_NAME} knows, left out here; reload to use them (${command} config validate lists them).`);
     }
-    const core = renderCorePack(load.config, command, input.platform, input.clock, input.keptRulesAbove);
+    const core = renderCorePack(load.config, command, input.platform, input.clock, input.keptRulesAbove, input.delegated);
     const rules = isLeadSession(roster, input.session) ? `${core}\n\n${renderLeadRules(load.config, command)}` : core;
     return fitContext(rules, notes, input.teamRules, command);
 }

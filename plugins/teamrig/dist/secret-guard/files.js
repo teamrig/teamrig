@@ -1,4 +1,4 @@
-import { fileOperands, gitGrepOperands } from "./operands.js";
+import { fileOperands, gitGrepOperands, gitGrepRevisions } from "./operands.js";
 import { BY_NAME, FROM_DISK, wordPath } from "./paths.js";
 /** Programs that print the content of the files they name, or of what they read on stdin. */
 const PRINTERS = new Set([
@@ -81,20 +81,47 @@ export function isPrinter(name) {
 }
 /**
  * The secret files the program prints: the words it reads as files (not the script or pattern it takes first, see
- * {@link fileOperands}), and the file a `<` feeds it.
+ * {@link fileOperands}), and the file a `<` feeds it. A `git grep` pathspec that may name a secret by its text still
+ * passes where `picks` lists every tracked file the search reads and none is a secret (T6785).
  */
-export function fileFindings(run, rules) {
+export function fileFindings(run, rules, picks) {
+    if (run.name === 'git') {
+        return gitFindings(run, rules, picks);
+    }
+    if (!isPrinter(run.name)) {
+        return [];
+    }
+    // A bash word's wildcards that reach a printer are the shell's, which skips a leading dot.
+    const reading = { dotfiles: run.dialect !== 'bash', sets: 'bash' };
+    return namedFindings([...fileOperands(run.name, run.args).flatMap(fileWords), ...stdinFiles(run)], run, rules, { reading, source: FROM_DISK });
+}
+/**
+ * Git matches each path it is given as a pathspec, whose `*` takes a leading dot, in every shell: bash expands only an
+ * unquoted word, and passes one that matches nothing on as written.
+ */
+const GIT_NAMED = { reading: { dotfiles: true, sets: 'bash' }, source: BY_NAME };
+/** The secret file each text may name. */
+function namedFindings(texts, run, rules, { reading, source }) {
     const place = { dialect: run.dialect, dir: run.dir, home: rules.home };
-    const named = run.name === 'git' ? gitNamed(run.args) : isPrinter(run.name) ? [...fileOperands(run.name, run.args).flatMap(fileWords), ...stdinFiles(run)] : [];
-    return named.flatMap((text) => {
-        const path = wordPath(text, place);
+    return texts.flatMap((text) => {
         if (ENVIRON.test(text)) {
             return [{ kind: 'environment' }];
         }
-        // A git call prints a revision, or a diff against one, not only the working file the content check would read.
-        const source = run.name === 'git' ? BY_NAME : FROM_DISK;
-        return rules.paths.mayName(path, { dotfiles: run.dialect !== 'bash', sets: 'bash' }, source) ? [{ kind: 'file', path: text }] : [];
+        return rules.paths.mayName(wordPath(text, place), reading, source) ? [{ kind: 'file', path: text }] : [];
     });
+}
+/**
+ * The secret files a git call prints, judged by name: it prints a revision, or a diff against one, not only the
+ * working file the content check would read. The pathspecs of a `git grep` whose text may name a secret are dropped
+ * when git lists the tracked files that search reads and none is a secret; the ask runs only then, so a line whose
+ * text passes starts no git.
+ */
+function gitFindings(run, rules, picks) {
+    const named = gitNamed(run.args);
+    const bySpec = namedFindings(named.pathspecs, run, rules, GIT_NAMED);
+    const settled = bySpec.length > 0 && named.search !== undefined && run.dir !== undefined ? picks.files(run.dir, named.search) : undefined;
+    const picksSecret = settled === undefined || settled.some((file) => rules.paths.listed(file, BY_NAME));
+    return [...namedFindings(named.before, run, rules, GIT_NAMED), ...(picksSecret ? bySpec : [])];
 }
 /** The texts a word may name a file by: the word, a `--file=x` option's value, `dd if=x`; never a bare option. */
 function fileWords(word) {
@@ -108,6 +135,7 @@ function fileWords(word) {
 function stdinFiles(run) {
     return run.redirections.flatMap(({ operator, target }) => (/^0?<$/.test(operator) && target !== undefined ? [target.text] : []));
 }
+const NOTHING_NAMED = { before: [], pathspecs: [], search: undefined };
 /**
  * What a git call prints by name: each path and `rev:path` of `show`, `diff`, `blame` and their kind, and those of
  * `log` with a patch option; after `--`, each pathspec's pattern, none for one that excludes. A diff with no path, or
@@ -126,20 +154,42 @@ function gitNamed(args) {
     const rest = restWords.map((word) => word.text);
     const prints = subcommand !== undefined && (GIT_PRINTS.has(subcommand) || (GIT_LOGS.has(subcommand) && rest.some((text) => GIT_PATCH.test(text))));
     if (!prints) {
-        return [];
+        return NOTHING_NAMED;
     }
     const named = subcommand === 'grep' ? gitGrepOperands(restWords).map((word) => word.text) : rest;
     const end = named.indexOf('--');
     const before = end === -1 ? named : named.slice(0, end);
     const pathspecs = end === -1 ? [] : named.slice(end + 1);
-    return [
-        ...before.filter((text) => !text.startsWith('-')).flatMap((text) => {
+    return {
+        before: before.filter((text) => !text.startsWith('-')).flatMap((text) => {
             const revision = /^(?![A-Za-z]:[\\/])[^:]*:(.+)$/.exec(text);
             return revision === null ? [text] : [revision[1] ?? ''];
         }),
         // After `--` git reads every word as a path, never a revision or an option.
-        ...pathspecs.flatMap((text) => (literal ? [text] : pathspecPattern(text))),
-    ];
+        pathspecs: pathspecs.flatMap((text) => (literal ? [text] : pathspecPattern(text))),
+        search: subcommand === 'grep' && index === 0 && end !== -1 ? grepSearchOf(restWords, pathspecs) : undefined,
+    };
+}
+/** `git grep` options under which an ask of ours could list fewer files than the line reads; any abbreviation counts. */
+const GREP_UNSETTLED = ['--untracked', '--no-index', '--recurse-submodules'];
+/**
+ * The search a `git grep` (with no git option before it) runs, for git to list its files: its revisions, whether it
+ * searches the index, and its pathspecs. Undefined where our ask could differ from the line's: an option that reads
+ * untracked files, files outside the repository or submodules, or a revision holding `:` (a `rev:path` names a file,
+ * not a tree). Any abbreviation of `--cached` counts as it, as git takes one.
+ */
+function grepSearchOf(args, pathspecs) {
+    const end = args.findIndex((word) => word.text === '--');
+    const options = args.slice(0, end === -1 ? args.length : end).map((word) => word.text.split('=')[0] ?? '');
+    const abbreviates = (option, long) => option.length > 2 && long.startsWith(option);
+    if (options.some((option) => GREP_UNSETTLED.some((long) => abbreviates(option, long)))) {
+        return undefined;
+    }
+    const trees = gitGrepRevisions(args).map((word) => word.text);
+    if (trees.some((tree) => tree.includes(':') || tree === '')) {
+        return undefined;
+    }
+    return { trees, cached: options.some((option) => abbreviates(option, '--cached')), pathspecs };
 }
 /** Long pathspec magic: `:(top,icase)pattern`. */
 const LONG_MAGIC = /^:\(([^)]*)\)(.*)$/s;

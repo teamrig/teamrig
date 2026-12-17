@@ -54,7 +54,7 @@ export async function handoverWriteGuardReplyOf(runtime, guard, event) {
  * config.
  */
 export async function passRecordGuardReplyOf(runtime, event, guard) {
-    const passRecord = passRecordGuardReply(event);
+    const passRecord = passRecordGuardReply(event, runtime.userHome);
     if (passRecord !== undefined || !writesAFile(event)) {
         return passRecord;
     }

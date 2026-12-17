@@ -74,6 +74,7 @@ import { dueFactsAt, inMeetingNow } from "./hook-refresh-mod.js";
 import { recordSessionStart } from "./hook-session-record.js";
 import { envSession, hookScopeOf, readHookInput, sessionScopeOf, sessionTeam, startSessionOf, teamScopeOf, teamSessionOf, turnLeadPathsOf } from "./hook-input.js";
 import { writeReply } from "../hook-reply.js";
+import { ownerDelegatesNow } from "./delegation.js";
 import { recordTabNeed } from "./hook-tab-need.js";
 import { tabStatusOn, tabTitleOf } from "./hook-tab-status.js";
 import { logPrompt, logReply, logStart, noteLastTyped, promptOriginOf, sentPromptOf } from "./hook-turn-log.js";
@@ -407,6 +408,7 @@ async function teamPartsOf(runtime, kit, config, start) {
         // A project's rules file the session's host cannot read comes after the teams' own, which keep the room first (T6158).
         teamRules: [...(await readTeamRules(runtime, kit, kitTree)), ...(await projectRulesOf(runtime, config.hosts, start.cwd))],
         keptRulesAbove: keptRulesAboveOf(kit, kitTree),
+        delegated: await ownerDelegatesNow(runtime, kit.paths, config, roster),
         renames,
         titleNote,
         refreshNote: refresh.note,
@@ -909,6 +911,7 @@ export async function sessionStart(args, runtime) {
             envBindNote: undefined,
             teamRules: [],
             keptRulesAbove: [],
+            delegated: false,
             renames: [],
             titleNote: undefined,
             refreshNote: undefined,

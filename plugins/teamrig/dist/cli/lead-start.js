@@ -1,7 +1,9 @@
 import { LeadTree } from "../config/lead-tree.js";
+import { Roster } from "../config/roster.js";
 import { KIT_NAME } from "../core/home.js";
 import { sessionStartContext } from "../hooks/session-start.js";
 import { CONTEXT_MAX_CHARS } from "../rules/pack.js";
+import { ownerDelegatesNow } from "./commands/delegation.js";
 import { blockStartOf, liveTasksNoteOf } from "./commands/live-tasks.js";
 import { rulesClockOf, teamZone } from "./kit.js";
 import { keptRulesAboveOf, readTeamRules } from "./team-rules.js";
@@ -24,6 +26,8 @@ export async function readLeadStart(runtime, kit, kitTree, config, renames) {
         load: kit.load,
         teamRules,
         keptRulesAbove: keptRulesAboveOf(kit, kitTree),
+        // The clauses an active grant adds to rules 6 and 11 are part of the start the lead gets now, so they count here.
+        delegated: await ownerDelegatesNow(runtime, kit.paths, config, new Roster(config, team, renames)),
         renames,
         titleNote: undefined,
         refreshNote: undefined,

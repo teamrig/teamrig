@@ -6,6 +6,7 @@ import { MAX_POSSIBLE_READINGS, resolvePossibleVariables } from "../push-guard/p
 import { nativePathOf } from "./path-spelling.js";
 import { refusal } from "./permission.js";
 import { escaped, folderKeySource, folderKeysOf, keyOf, openedPathOf, pathsOf, realKeyOf, segmentPattern, shortExtensionOf, suffixPattern, unheldAliasOf, } from "./place-keys.js";
+import { recordWordsOfLine } from "./record-prose.js";
 import { ANY, isPattern, ONE, REST, segmentRegExp, wordPathOf } from "./shell-word-path.js";
 /** True when the key is the folder's or under it. */
 function isWithin(key, folder) {
@@ -104,6 +105,10 @@ function folderSpellings(folderKey, cwd, env) {
         spellings.push(`(?<![\\w.~$%:\\\\/-])(?:\\.[\\\\/]+)?${segments.slice(here).map(segmentPattern).join('[\\\\/]+')}`);
     }
     return spellings;
+}
+/** Each text the call's shell may run: its readings, or the line as written when it has none. */
+function readingsOf(call) {
+    return call.readings.length === 0 && call.command !== undefined ? [call.command] : call.readings;
 }
 /** The words of a reading, redirection targets included, as the tokenizer reads them (quotes and escapes gone). */
 function shellWordsOf(reading, call) {
@@ -388,7 +393,7 @@ function nestedRun(command, launched, dialect, held) {
  * glob, a path relative to any cwd), in the line and in each line a nested shell runs.
  */
 async function wordsReply(call, cwd, env) {
-    const readings = call.readings.length === 0 && call.command !== undefined ? [call.command] : call.readings;
+    const readings = readingsOf(call);
     const walk = { tool: call.name, env, seen: new Set() };
     for (const reading of readings) {
         const reply = await scriptReply(reading, call.dialect, new Location(cwd, env.home, pathsOf(env.platform)), 0, walk);
@@ -398,10 +403,25 @@ async function wordsReply(call, cwd, env) {
     }
     return undefined;
 }
-/** Why a shell line reaches a guarded place, or undefined when it names none. */
-async function shellReach(call, cwd, place, env) {
+/**
+ * The refusal of a line of only teamrig record commands one of whose words, its prose left out
+ * (`recordWordsOfLine`), reaches a guarded place: the same reading {@link scriptReply} gives each word.
+ */
+async function recordReply(call, words, cwd, env) {
+    const wordEnv = { home: env.home, platform: env.platform, variables: env.variables };
+    const walk = { tool: call.name, env, seen: new Set() };
+    const at = new Location(cwd, env.home, pathsOf(env.platform)).dir;
+    const reach = await commandReach(words.map((word) => wordPathOf(word, call.dialect, wordEnv)), at, walk);
+    return reach === undefined ? undefined : refusal(reasonOf(`this ${call.name} line names ${reach.how}, and a shell line's writes cannot be told from its reads`, reach.place));
+}
+/**
+ * Why a shell line reaches a guarded place, or undefined when it names none; a line of only teamrig record commands
+ * by its words without their prose (`record`), any other by its raw text.
+ */
+async function shellReach(call, cwd, place, env, record) {
     const cwdKey = keyOf(cwd, env);
-    const readings = call.readings.length === 0 && call.command !== undefined ? [call.command] : call.readings;
+    const readings = record === undefined ? readingsOf(call) : record.map((word) => word.text);
+    const wordTexts = record === undefined ? readings.flatMap((reading) => wordsOf(reading, call)) : readings;
     for (const folderKey of await folderKeysOf(place.folder, env)) {
         if (entryKeyPattern(folderKey, place).test(cwdKey)) {
             return `this ${call.name} line runs in ${cwd}`;
@@ -414,7 +434,7 @@ async function shellReach(call, cwd, place, env) {
         const folder = new RegExp(`${spellings}${SEGMENT_END}`, 'i');
         const named = cwdKey === folderKey || readings.some((reading) => folder.test(reading));
         const word = new RegExp(`^(?:\\.[\\\\/]+)?${entriesPattern(place)}(?:[\\\\/]|$)`, 'i');
-        if (named && readings.some((reading) => wordsOf(reading, call).some((text) => word.test(text)))) {
+        if (named && wordTexts.some((text) => word.test(text))) {
             return `this ${call.name} line names the folder and one of its guarded entries, and a shell line's writes cannot be told from its reads`;
         }
     }
@@ -430,11 +450,13 @@ export async function installGuardReply(event, env) {
     if (call?.kind !== 'shell' || call.command === undefined) {
         return undefined;
     }
+    // A path in a teamrig note is text the register stores (T6785, item 11 of security's 12-08 refusal triage).
+    const record = recordWordsOfLine(readingsOf(call), { cwd, home: env.home, dialect: call.dialect });
     for (const place of env.places) {
-        const reach = await shellReach(call, cwd, place, env);
+        const reach = await shellReach(call, cwd, place, env, record);
         if (reach !== undefined) {
             return refusal(reasonOf(reach, place));
         }
     }
-    return wordsReply(call, cwd, env);
+    return record === undefined ? wordsReply(call, cwd, env) : recordReply(call, record, cwd, env);
 }

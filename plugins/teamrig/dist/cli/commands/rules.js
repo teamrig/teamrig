@@ -13,6 +13,7 @@ import { findTeam, leadOnly, openKit, openTeamKit, requireConfig, rosterOf, rule
 import { EXIT, RefusedError } from "../runtime.js";
 import { keptRulesAboveOf, readTeamRules } from "../team-rules.js";
 import { loadTree } from "../tree.js";
+import { ownerDelegatesNow } from "./delegation.js";
 /**
  * `rules [--session <id|name>]`: the rules of the team and of each team above it, and who the session is, the same text the
  * SessionStart hook gives. A tab that set the team up started with no team, so it loads them with
@@ -25,8 +26,9 @@ export async function rules(args, runtime) {
     const config = requireConfig(kit, runtime, 'read');
     const { renames } = await new JsonlRenameLog(runtime.files, kit.paths.renames).read();
     const flag = args.flags.get('session');
+    const roster = new Roster(config, kit.paths.team, renames);
     if (flag !== undefined) {
-        sessionIdOf(new Roster(config, kit.paths.team, renames), sessionRef('--session', flag));
+        sessionIdOf(roster, sessionRef('--session', flag));
     }
     const fromEnv = runtime.env[ENV.session]?.trim();
     const inEnv = flag === undefined && fromEnv !== undefined && fromEnv !== '';
@@ -38,6 +40,7 @@ export async function rules(args, runtime) {
         load: kit.load,
         teamRules: await readTeamRules(runtime, kit, kitTree),
         keptRulesAbove: keptRulesAboveOf(kit, kitTree),
+        delegated: await ownerDelegatesNow(runtime, kit.paths, config, roster),
         renames,
         titleNote: undefined,
         refreshNote: undefined,

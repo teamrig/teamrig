@@ -21,5 +21,5 @@ export async function bashGuardAnswersOf(runtime, guard, event) {
         serviceRoleGuardReplyOf(runtime, guard, event),
         installGuardReplyOf(runtime, event),
     ]);
-    return [...answers, secretGuardReplyOf(runtime, guard, event), passRecordGuardReply(event)];
+    return [...answers, secretGuardReplyOf(runtime, guard, event), passRecordGuardReply(event, runtime.userHome)];
 }

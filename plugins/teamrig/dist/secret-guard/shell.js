@@ -1,11 +1,12 @@
 import { runsOf } from "../package-guard/programs.js";
 import { commandFindings } from "./commands.js";
 import { Location } from "../push-guard/location.js";
-import { credentialReadFindings, NO_SEARCH_START } from "./credential-reads.js";
+import { credentialReadFindings, NO_SEARCH_START, onlyRepoSearches } from "./credential-reads.js";
 import { credentialWriteFindings } from "./credential-writes.js";
 import { bareFindings, envFindings, environmentReads, readsEnvironment } from "./env.js";
 import { fileFindings } from "./files.js";
 import { uniqueFindings } from "./findings.js";
+import { gatedGitPicks, NO_GIT_PICKS } from "./git-picks.js";
 import { inlineFindings } from "./inline.js";
 import { quiet } from "./output.js";
 import { remoteFindings } from "./remote.js";
@@ -27,12 +28,16 @@ export function shellFindings(command, context, rules, scripts, depth = 0) {
     const printingBare = runs.bare.filter((bare) => !quiet(bare));
     // Resolved as runsOf resolves where the line starts, so a run that moved nowhere has this same folder.
     const start = context.inWorkTree === undefined ? NO_SEARCH_START : { dir: new Location(context.cwd, context.home).dir, inWorkTree: context.inWorkTree };
+    // A pick asks git as it stands when the hook runs: a step before the search on the same line (staging, a commit) or
+    // an environment pointing git at another repository or index makes the search read files the pick never saw, so
+    // only a line of repository searches alone may settle a pathspec by git's answer.
+    const picks = context.gitPicks === undefined ? NO_GIT_PICKS : gatedGitPicks(context.gitPicks, () => onlyRepoSearches(runs, start));
     return uniqueFindings([
         ...credentialReadFindings(command, runs, start),
         ...credentialWriteFindings(command, runs),
         ...scriptReadFindings(runs, scripts, context.home),
         ...printing.flatMap((run) => [
-            ...fileFindings(run, rules),
+            ...fileFindings(run, rules, picks),
             ...envFindings(run, rules.names),
             ...commandFindings(run, rules.commands),
             ...inlineFindings(run, rules),

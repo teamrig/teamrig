@@ -13,6 +13,7 @@ import { findTeam, leadOnly, openKit, openTeamKit, requireConfig, rosterOf, rule
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { keptRulesAboveOf, readTeamRules } from '../team-rules.ts';
 import { loadTree } from '../tree.ts';
+import { ownerDelegatesNow } from './delegation.ts';
 
 /**
  * `rules [--session <id|name>]`: the rules of the team and of each team above it, and who the session is, the same text the
@@ -26,8 +27,9 @@ export async function rules(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const config = requireConfig(kit, runtime, 'read');
   const { renames } = await new JsonlRenameLog(runtime.files, kit.paths.renames).read();
   const flag = args.flags.get('session');
+  const roster = new Roster(config, kit.paths.team, renames);
   if (flag !== undefined) {
-    sessionIdOf(new Roster(config, kit.paths.team, renames), sessionRef('--session', flag));
+    sessionIdOf(roster, sessionRef('--session', flag));
   }
   const fromEnv = runtime.env[ENV.session]?.trim();
   const inEnv = flag === undefined && fromEnv !== undefined && fromEnv !== '';
@@ -39,6 +41,7 @@ export async function rules(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     load: kit.load,
     teamRules: await readTeamRules(runtime, kit, kitTree),
     keptRulesAbove: keptRulesAboveOf(kit, kitTree),
+    delegated: await ownerDelegatesNow(runtime, kit.paths, config, roster),
     renames,
     titleNote: undefined,
     refreshNote: undefined,

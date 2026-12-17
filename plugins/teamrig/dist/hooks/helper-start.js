@@ -47,6 +47,6 @@ export function helperStartContext(input) {
         return unloadedContext(input.team, load, command);
     }
     const roster = new Roster(load.config, input.team, input.renames);
-    const core = renderCorePack(load.config, command, input.platform, input.clock, input.keptRulesAbove);
+    const core = renderCorePack(load.config, command, input.platform, input.clock, input.keptRulesAbove, input.delegated);
     return renderSessionContext(`${core}\n\n${helperLine(roster, input)}`, input.teamRules, command);
 }

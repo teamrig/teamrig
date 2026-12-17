@@ -173,6 +173,27 @@ export function fileOperands(name, args) {
 export function gitGrepOperands(args) {
     return operandsOf(args, GIT_GREP);
 }
+/**
+ * The revisions a `git grep` searches: the words before `--` that are neither its pattern, an option, nor a known
+ * option's value. An unknown option's value reads as a revision, which git then refuses: the caller's safe side.
+ */
+export function gitGrepRevisions(args) {
+    const script = scriptWords(args, GIT_GREP);
+    const revisions = [];
+    for (let index = 0; index < args.length; index += 1) {
+        const word = args[index];
+        if (word === undefined || GIT_GREP.endsOptions(word.text)) {
+            break;
+        }
+        if (GIT_GREP.isOption(word.text)) {
+            index += GIT_GREP.read(word.text).values;
+        }
+        else if (!script.has(index)) {
+            revisions.push(word);
+        }
+    }
+    return revisions;
+}
 function operandsOf(args, syntax) {
     const script = scriptWords(args, syntax);
     return args.filter((_, index) => !script.has(index));

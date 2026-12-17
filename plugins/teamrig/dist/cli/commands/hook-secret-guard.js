@@ -1,5 +1,6 @@
 import { secretGuardOf, secretGuardReply, secretPatternsOf } from "../../hooks/secret-guard.js";
 import { secretRulesOf } from "../../secret-guard/rules.js";
+import { DISK_LOOKUPS } from "../../secret-guard/lookups.js";
 import { diskScriptTexts } from "../../secret-guard/script-files.js";
 import { secretFilesOf } from "../secret-files.js";
 import { guardHook } from "./hook-guard-command.js";
@@ -12,6 +13,7 @@ export function secretGuardReplyOf(runtime, guard, event) {
         secretReads: config.secretReads,
         writes: config.writes,
         scripts: diskScriptTexts(),
+        lookups: DISK_LOOKUPS,
     });
 }
 /**

@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.576.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.575.0...teamrig-v0.576.0) (2026-12-17)
+
+
+### Features
+
+* **delegation:** grant, revoke and list the owner's delegated classes (T2879) ([68d8e32](https://github.com/teamrig/teamrig/commit/68d8e32a377fe5d43bd96dd87e3d75fd1c851296))
+* **delegations:** a grant's conditions doc is a local absolute path, on write and read (T2879) ([321b428](https://github.com/teamrig/teamrig/commit/321b42860c8fd85108a0bd27e6dd961ac49368cb))
+* **delegations:** the log of the owner's grants, folded with read-time checks (T2879) ([4052d20](https://github.com/teamrig/teamrig/commit/4052d20dd429e55c69b2d599c6731e363e7aeccc))
+* **doctor:** the lead start counts the clause an active grant adds (T2879) ([901c5ba](https://github.com/teamrig/teamrig/commit/901c5ba839d4b8e55e41afad8ea3dbdc9b63c3d4))
+* **permissions:** delegation list joins the read route and the synced allow list (T2879) ([8bd45f0](https://github.com/teamrig/teamrig/commit/8bd45f0ca431a42f5fd063be1664d546efb1b058))
+* **redactor:** read a YAML or JSON map's NAME: value as an env assignment (T2957) ([bc04246](https://github.com/teamrig/teamrig/commit/bc042462310993eb51ef76e98b45e2180af29ca8))
+* **rules:** name a delegate as the approver while the owner holds a class delegated (T2879) ([42fb56c](https://github.com/teamrig/teamrig/commit/42fb56cb80f9c76a92302e605c8d68ba25693390))
+
+
+### Bug Fixes
+
+* **config-guard:** judge a line of teamrig record commands without its prose (T6785) ([87be3d0](https://github.com/teamrig/teamrig/commit/87be3d0395a5b700c9f3df098cf815b17a11d0dc))
+* **delegation:** grant's help names the host's agent mark, not one AI CLI's variable (T2879) ([8a9f8e6](https://github.com/teamrig/teamrig/commit/8a9f8e60dff727be5943ab3a6efa23a55045cc2c))
+* **delegations:** a grant dated ahead of now is invalid on read (T2879) ([4c93bf8](https://github.com/teamrig/teamrig/commit/4c93bf8a622ec61883ef513444eca1c5ddf7cf45))
+* **delegations:** never delegate permissions or budget in any spelling, nor a security gate (T2879) ([4fce3cb](https://github.com/teamrig/teamrig/commit/4fce3cbf3ae587d2336b405b5dd3e07e41c8427b))
+* **delegations:** print log text through printable, and check evidence names on read (T2879) ([890c13f](https://github.com/teamrig/teamrig/commit/890c13fab5980ed4e13544ec503eb657518f2652))
+* **guards:** read a record line's prose only where the line itself writes each teamrig command, judging a redirection target as written (T6785) ([c42cff2](https://github.com/teamrig/teamrig/commit/c42cff2eab388d2d8c80f516277c33047e6c4518))
+* **install-guard:** judge a line of teamrig record commands without its prose (T6785) ([f322dd3](https://github.com/teamrig/teamrig/commit/f322dd3a62aa8228485986347997e5f5b69ecb8b))
+* **pass-record-guard:** judge a line of teamrig record commands without its prose (T6785) ([65f367a](https://github.com/teamrig/teamrig/commit/65f367a3a74acb15e09ede325ac5810e2e815270))
+* **push-guard:** read a teamrig record command's prose as stored text only where bash never reads it again (T6785) ([5284b87](https://github.com/teamrig/teamrig/commit/5284b873ceb737cfdd40df027a3020ceeef8955b))
+* **push-guard:** read a teamrig record command's quoted prose as stored text (T6785) ([f4fc657](https://github.com/teamrig/teamrig/commit/f4fc657d5b84e86ebbe7aa87b037f96dd40790be))
+* **redactor:** a block map's bare value runs to its first blank, keeping what YAML keeps inside it (T2957) ([c3198a1](https://github.com/teamrig/teamrig/commit/c3198a1952198a3112a95efa1cbad14b260d0512))
+* **redactor:** a block map's value runs to its line's end, opens with any character, and compact JSON's counts (T2957) ([db991d1](https://github.com/teamrig/teamrig/commit/db991d13ebdcac0ccf8b89e04d045cea1849f811))
+* **redactor:** name a CI workflow expression without naming a tool (T2957) ([8f7aaaa](https://github.com/teamrig/teamrig/commit/8f7aaaacb3617d56e2e893b51503bbe279d1a1f7))
+* **secret-guard:** a line that only writes text may name a saved credential (T6785) ([abf8a0c](https://github.com/teamrig/teamrig/commit/abf8a0ce626e7067aeb785c410f758634b6d1064))
+* **secret-guard:** judge a git grep pathspec by the tracked files git picks (T6785) ([758bcb5](https://github.com/teamrig/teamrig/commit/758bcb51262d0ea8471686f34c42f6a9c72c1631))
+* **secret-guard:** judge a Grep glob by the files it picks (T6785) ([3dd52a8](https://github.com/teamrig/teamrig/commit/3dd52a828e774e4bbb41ea1192b3e061030fe032))
+* **secret-guard:** read the wildcards of a path git takes as git does, a leading dot included (T6785) ([792b000](https://github.com/teamrig/teamrig/commit/792b000d14d242997139426e07ae9b9f0aa7028e))
+* **secret-guard:** refuse a Grep glob that names its secret file outright with no walk (T6785) ([256ca89](https://github.com/teamrig/teamrig/commit/256ca8951798d82f428374ecd9e3efe7f60757e6))
+* **secret-guard:** settle a git grep pathspec by git's pick only on a line of repository searches alone (T6785) ([05a7748](https://github.com/teamrig/teamrig/commit/05a7748769ba8bea2238a07b4d71e5bbd20dc250))
+
 ## [0.575.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.574.0...teamrig-v0.575.0) (2026-12-17)
 
 
