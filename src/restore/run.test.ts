@@ -103,6 +103,8 @@ interface World {
   /** The sessions whose process the restore ended, and what each end comes back as. */
   readonly ended: string[];
   readonly ending: { outcome: EndOutcome };
+  /** Each team session that runs in another process than an entry's own, by id, with the process. */
+  readonly teamRuns: Map<string, number>;
 }
 
 const OPENED: ReopenOutcome = { kind: 'opened', launch: 'windows-terminal exited 0' };
@@ -144,7 +146,9 @@ async function world(
   const logged: string[] = [];
   const ended: string[] = [];
   const ending: { outcome: EndOutcome } = { outcome: { kind: 'ended' } };
+  const teamRuns = new Map<string, number>();
   const self: World = {
+    teamRuns,
     registry,
     archive,
     clock,
@@ -169,6 +173,10 @@ async function world(
       platform: 'linux',
       roomWaitMs: ROOM_WAIT_MS,
       stillRunning: async (recorded) => recorded.hostSession === LIVE || recorded.hostSession === HUNG,
+      teamSessionRun: async (team, own) => {
+        const pid = teamRuns.get(team.session);
+        return pid === undefined || pid === own ? undefined : `${team.name} already runs in process ${pid}`;
+      },
       hostOf: (recorded) =>
         recorded.host === UNREAD_HOST
           ? { kind: 'unread', why: UNREAD_WHY }
@@ -576,6 +584,23 @@ describe('runRestore', () => {
     await runRestore(deps, LOGON);
     assert.equal(logged[1], 'run: started, 3 to reopen, all idle');
     assert.equal(logged.at(-1), 'run: done, 1 opened, 1 skipped, 1 failed of 3');
+  });
+
+  it('skips a team session that already runs in another conversation, opening no tab its launch would refuse (T6992)', async () => {
+    const { deps, reopened, printed, logged, registry, teamRuns } = await world();
+    teamRuns.set('alpha', 7777);
+    await runRestore(deps, LOGON);
+    assert.deepEqual(reopened.map(({ hostSession }) => hostSession), [LEAD, LONE]);
+    assert.ok(printed.includes('Skipped app-alpha (app-alpha already runs in process 7777)'), printed.join('\n'));
+    assert.ok(logged.includes(`run: skipped ${ALPHA} (app-alpha already runs in process 7777)`), logged.join('\n'));
+    assert.deepEqual(await registry.read(ALPHA), ALPHA_ENTRY);
+  });
+
+  it('still reopens a team session whose only run is its own entry\'s process', async () => {
+    const { deps, reopened, teamRuns } = await world('go', undefined, [{ ...ALPHA_ENTRY, pid: 7777 }]);
+    teamRuns.set('alpha', 7777);
+    await runRestore(deps, LOGON);
+    assert.deepEqual(reopened.map(({ hostSession }) => hostSession), [ALPHA]);
   });
 
   it('logs how far it got when its tab is closed while it reopens', async () => {

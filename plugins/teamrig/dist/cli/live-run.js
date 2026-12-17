@@ -50,11 +50,11 @@ export async function liveRunOf(runtime, paths, ids, id, own) {
         return { kind: 'unknown', record, pid, why: "the host's processes could not be listed" };
     }
     const place = runningPlaces(measureSessions(records, rows)).find((running) => running.id === id);
-    return place === undefined ? NO_LIVE_RUN : { kind: 'running', run: { claudePid: place.claudePid, tree: new Set(treeOf(place.claudePid, rows).map((row) => row.pid)), record } };
+    return place === undefined ? NO_LIVE_RUN : { kind: 'running', run: { pid: place.claudePid, tree: new Set(treeOf(place.claudePid, rows).map((row) => row.pid)), record } };
 }
 /** Why `name` (session `id`) gets no second run while it runs in `run`, a process of the host named `host`. */
 export function liveRunText(name, id, run, host) {
-    return `${name} (session ${id}) already runs in ${host} process ${run.claudePid}, and a second one would work beside it on the same tasks: use its tab, or end that one first (${KIT_NAME} sessions lists what runs)`;
+    return `${name} (session ${id}) already runs in ${host} process ${run.pid}, and a second one would work beside it on the same tasks: use its tab, or end that one first (${KIT_NAME} sessions lists what runs)`;
 }
 /** Why `name` (session `id`) gets no second run while `look` cannot tell whether it still runs in its recorded process of the host named `host`. */
 export function unknownRunText(name, id, look, host) {

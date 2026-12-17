@@ -27,12 +27,12 @@ export async function runningRecordOf(runtime: Pick<CliRuntime, 'files' | 'memor
   return runningPlaces(measureSessions(records, rows)).some((place) => place.id === id) ? records.get(id) : undefined;
 }
 
-/** The Claude Code process a session runs in now, and the processes within its tree, such as a `claude -p` it ran. */
+/** The AI CLI process a session runs in now, and the processes within its tree, such as a headless run it started. */
 export interface LiveRun {
-  readonly claudePid: number;
-  /** `claudePid` and every process it started, and they started, that still runs. */
+  readonly pid: number;
+  /** `pid` and every process it started, and they started, that still runs. */
   readonly tree: ReadonlySet<number>;
-  /** The record that names `claudePid`. */
+  /** The record that names `pid`. */
   readonly record: SessionRecord;
 }
 
@@ -84,12 +84,12 @@ export async function liveRunOf(
     return { kind: 'unknown', record, pid, why: "the host's processes could not be listed" };
   }
   const place = runningPlaces(measureSessions(records, rows)).find((running) => running.id === id);
-  return place === undefined ? NO_LIVE_RUN : { kind: 'running', run: { claudePid: place.claudePid, tree: new Set(treeOf(place.claudePid, rows).map((row) => row.pid)), record } };
+  return place === undefined ? NO_LIVE_RUN : { kind: 'running', run: { pid: place.claudePid, tree: new Set(treeOf(place.claudePid, rows).map((row) => row.pid)), record } };
 }
 
 /** Why `name` (session `id`) gets no second run while it runs in `run`, a process of the host named `host`. */
 export function liveRunText(name: string, id: string, run: LiveRun, host: string): string {
-  return `${name} (session ${id}) already runs in ${host} process ${run.claudePid}, and a second one would work beside it on the same tasks: use its tab, or end that one first (${KIT_NAME} sessions lists what runs)`;
+  return `${name} (session ${id}) already runs in ${host} process ${run.pid}, and a second one would work beside it on the same tasks: use its tab, or end that one first (${KIT_NAME} sessions lists what runs)`;
 }
 
 /** Why `name` (session `id`) gets no second run while `look` cannot tell whether it still runs in its recorded process of the host named `host`. */

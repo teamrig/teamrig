@@ -19,9 +19,18 @@ function atOrUnder(named, file, rules) {
  * The first line a secret shape matches on its own, so the owner knows where to look in a long file; undefined when
  * the match only spans lines, and then the refusal names the file alone.
  */
-function secretLine(text, scanner) {
-    const index = text.split('\n').findIndex((line) => scanner.find(line) !== undefined);
+function secretLine(text, finders) {
+    const index = text.split('\n').findIndex((line) => firstSecret(line, finders) !== undefined);
     return index === -1 ? undefined : index + 1;
+}
+/** The first secret any of `finders` finds in `text`, finder by finder; undefined when none finds one. */
+function firstSecret(text, finders) {
+    for (const finder of finders) {
+        const [hit] = finder.hitsIn(text);
+        if (hit !== undefined)
+            return hit;
+    }
+    return undefined;
 }
 /**
  * The refusal of a file a secret shape matches, or undefined when the owner reviewed it at exactly these bytes (T6652),
@@ -50,7 +59,7 @@ function secretRefusal(place, hit, input, rules, ledger) {
  * character, so the scan sees every byte and no decoding error hides one.
  */
 function planBinary(bytes, input, place, rules, ledger) {
-    const secret = input.scanner.find(Buffer.from(bytes).toString('latin1'));
+    const secret = firstSecret(Buffer.from(bytes).toString('latin1'), input.finders);
     const refused = secret === undefined ? undefined : secretRefusal(place, { original: bytes, description: secret.description, line: undefined }, input, rules, ledger);
     if (refused !== undefined) {
         return refused;
@@ -68,9 +77,9 @@ function planText(read, input, unread, place, rules, ledger) {
         return { kind: 'refused', reason: `already holds a teamrig path token on line ${held.map((token) => token.line).join(', ')}; an import would rewrite it, so name it in --skip or edit it` };
     }
     const { text, replaced } = tokenizeText(read, input.roots, input.platform, input.namings);
-    const secret = input.scanner.find(text);
+    const secret = firstSecret(text, input.finders);
     // The review pins the file as read, so the owner can hash it with any tool; the scan reads the tokenized text.
-    const hit = secret === undefined ? undefined : { original: Uint8Array.from(Buffer.from(read, 'utf8')), description: secret.description, line: secretLine(text, input.scanner) };
+    const hit = secret === undefined ? undefined : { original: Uint8Array.from(Buffer.from(read, 'utf8')), description: secret.description, line: secretLine(text, input.finders) };
     const refused = hit === undefined ? undefined : secretRefusal(place, hit, input, rules, ledger);
     if (refused !== undefined) {
         return refused;

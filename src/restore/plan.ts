@@ -178,7 +178,48 @@ export function judgeEntry(entry: RestoreEntry, facts: JudgeFacts): Judgement {
   return { verdict: 'closed', reason: shutdown === undefined ? 'closed, no shutdown on record' : 'closed outside a shutdown' };
 }
 
-/** Every entry judged, oldest session first, so tabs reopen in the order they were first opened. */
+/** The verdicts that would open a tab, now or on the person's ask. */
+const REOPENING: ReadonlySet<Verdict> = new Set<Verdict>(['restore', 'closed', 'hung']);
+
+/** A team session's key (`<team>/<session>`); undefined for an entry outside a team, which has no other conversation to yield to. */
+function teamSessionKey(entry: RestoreEntry): string | undefined {
+  return entry.team === undefined || entry.session === undefined ? undefined : `${entry.team}/${entry.session}`;
+}
+
+/** The newest entry of each team session, by its last event. */
+function newestOfTeamSessions(entries: readonly RestoreEntry[]): ReadonlyMap<string, RestoreEntry> {
+  const newest = new Map<string, RestoreEntry>();
+  for (const entry of entries) {
+    const key = teamSessionKey(entry);
+    const current = key === undefined ? undefined : newest.get(key);
+    if (key !== undefined && (current === undefined || entry.updatedAt > current.updatedAt)) {
+      newest.set(key, entry);
+    }
+  }
+  return newest;
+}
+
+/**
+ * An entry's judgement among the others. A team session runs as one tab, and each new conversation of it (a `/clear`,
+ * a fresh `teamrig open`) is a new host session with its own entry, which the old one's end does not always remove:
+ * only its newest entry may reopen, and an older one that would is discarded, superseded. Else every one reopened, each
+ * a tab `teamrig open` refused as the session already ran, left open (12-12 reboot: 46 tabs, T6992). An older entry
+ * kept or discarded on its own keeps its verdict.
+ */
+function judgeAmong(entry: RestoreEntry, facts: JudgeFacts, newest: ReadonlyMap<string, RestoreEntry>): Judgement {
+  const judgement = judgeEntry(entry, facts);
+  const key = teamSessionKey(entry);
+  const latest = key === undefined ? undefined : newest.get(key);
+  if (latest === undefined || latest.hostSession === entry.hostSession || !REOPENING.has(judgement.verdict)) {
+    return judgement;
+  }
+  return { verdict: 'discard', reason: `superseded by ${latest.hostSession.slice(0, 8)}, the same team session's newer conversation` };
+}
+
+/**
+ * Every entry judged, oldest session first, so tabs reopen in the order they were first opened; of a team session's
+ * entries only the newest may reopen (`judgeAmong`).
+ */
 export function selectRestorePlan(entries: readonly RestoreEntry[], facts: JudgeFacts): RestorePlan {
   const restore: Judged[] = [];
   const closed: Judged[] = [];
@@ -186,8 +227,9 @@ export function selectRestorePlan(entries: readonly RestoreEntry[], facts: Judge
   const keep: Judged[] = [];
   const discard: Judged[] = [];
   const lists: Record<Verdict, Judged[]> = { restore, closed, hung, keep, discard };
+  const newest = newestOfTeamSessions(entries);
   for (const entry of [...entries].sort((a, b) => a.createdAt - b.createdAt)) {
-    const judgement = judgeEntry(entry, facts);
+    const judgement = judgeAmong(entry, facts, newest);
     lists[judgement.verdict].push({ entry, ...judgement });
   }
   return { restore, closed, hung, keep, discard };

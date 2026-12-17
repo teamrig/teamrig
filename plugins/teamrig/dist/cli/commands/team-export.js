@@ -2,8 +2,8 @@ import { join, resolve } from 'node:path';
 import { osErrorText } from "../../core/guards.js";
 import { resolveKitHome } from "../../core/home.js";
 import { walkFolder } from "../../core/folder-walk.js";
-import { SecretScanner } from "../../core/secrets.js";
 import { WRITE_SWITCH } from "../../core/settings-writers.js";
+import { fileSecretFindersOf } from "../../secret-guard/finders.js";
 import { deliveryDirOf } from "../../delivery/places.js";
 import { taskNumber } from "../../register/fold.js";
 import { BUNDLE_FILE_MAX_BYTES } from "../../team-move/bundle-format.js";
@@ -246,8 +246,10 @@ export async function teamExport(args, runtime) {
     const chosen = chosenTeams(names, args.switches.has('subtree'), loaded, reachOf(caller, args.flags.get('team'), loaded));
     const reads = [];
     const patterns = new Set();
+    const envNames = new Set();
     for (const { name, found } of chosen) {
         found.config.register.secretPatterns.forEach((pattern) => patterns.add(pattern));
+        found.config.secretGuard.envNames.forEach((envName) => envNames.add(envName));
         reads.push(await readTeam(runtime, name, found.kit.paths, found.config, loaded.tree.parentOf(name)));
     }
     const highestId = Math.max(0, ...reads.map((read) => read.highestId));
@@ -262,7 +264,7 @@ export async function teamExport(args, runtime) {
         includePrivate: args.switches.has('include-private'),
         skip,
         reviewed,
-        scanner: new SecretScanner([...patterns]),
+        finders: fileSecretFindersOf([...patterns], [...envNames]),
         highestId,
     });
     const writes = args.switches.has(WRITE_SWITCH);

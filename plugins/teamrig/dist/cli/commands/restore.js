@@ -23,6 +23,7 @@ import { onePositional, requiredFlag, UsageError } from "../args.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { admitBusyText, admitTab, dropTabHold } from "../headroom.js";
 import { cacheBinOf, childEnvOf, hostPortsById, launcherOf, modeVariablesOf, NO_TRANSCRIPTS_FOLDER } from "../host.js";
+import { liveRunOf } from "../live-run.js";
 import { hostSessionRunOf } from "../session-process.js";
 import { loadTree } from "../tree.js";
 import { handStep, hostExit, hostSessionArg, effortFlag, encodedPromptFlag, homeArgs, homeRuntimeOf, hostProgramOf, openSessionTab, stepFlagsOf, tabScriptOf, terminalFlag } from "./open.js";
@@ -238,6 +239,22 @@ function restoreHostsOf(runtime) {
         return host;
     };
 }
+/**
+ * Why a team session already runs, or may, in a process other than `own`, as `launch` reads it before it refuses a
+ * second run (src/cli/live-run.ts); undefined when it runs in none, or its team is not loaded here, where no launch
+ * of it can refuse either.
+ */
+async function teamSessionRunOf(runtime, teams, team, own) {
+    const loaded = teams.get(team.team);
+    if (loaded === undefined) {
+        return undefined;
+    }
+    const look = await liveRunOf(runtime, loaded.kit.paths, loaded.roster.ids, team.session, own);
+    if (look.kind === 'running') {
+        return `${team.name} already runs in process ${look.run.pid}`;
+    }
+    return look.kind === 'unknown' ? `${team.name} may still run in process ${look.pid}: ${look.why}` : undefined;
+}
 /** The restore over this machine: the kit home's sessions folder, every team on it, its processes and terminals. */
 async function restoreDepsOf(runtime, terminal) {
     const kitHome = resolveKitHome(runtime.env, runtime.userHome);
@@ -256,6 +273,7 @@ async function restoreDepsOf(runtime, terminal) {
         platform: runtime.platform,
         roomWaitMs: roomWaitMsOf(teams),
         stillRunning: async (entry) => (await hostSessionRunOf(runtime, entry.pid)) !== 'other',
+        teamSessionRun: (team, own) => teamSessionRunOf(runtime, teams, team, own),
         hostOf: restoreHostsOf(runtime),
         modifiedAt: (path) => runtime.files.modifiedAt(path),
         end: (entry) => endSession(runtime, entry),

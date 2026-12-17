@@ -30,7 +30,9 @@ teamrig restore run      # reopen the sessions the last shutdown killed
 - Which come back: a session killed without exiting. One that ended on purpose (`/exit`, `/clear`, `teamrig close`
   or the idle pass), still runs, was active since logon, was not a terminal session (`claude -p`, a background job
   Claude Code resumes itself), was continued in another session, has no transcript left, is too old or failed to
-  resume too often stays closed. Each session is read through the AI CLI it ran in, so one restore judges the
+  resume too often stays closed. A team session runs as one tab, so of its conversations (each `/clear` or fresh
+  `teamrig open` starts one) only the newest comes back; an older one is dropped as superseded, and a team session
+  that already runs when `restore run` reaches it is skipped rather than opened a second time. Each session is read through the AI CLI it ran in, so one restore judges the
   sessions of every AI CLI; one whose AI CLI keeps no transcript teamrig reads is kept (`KEEP`) as it is. The entry
   of one the restore drops (`DISCARD`) is not deleted: it moves to
   `restore/archive/` in the kit home and is kept 7 days, so a session judged wrongly can still be found there.
