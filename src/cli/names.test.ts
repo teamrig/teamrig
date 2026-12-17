@@ -89,6 +89,12 @@ describe('runCli: rename', () => {
     assert.deepEqual((await kit.run(['who'])).stdout, ['lead captain (lead)', 'alpha ranger, formerly app-alpha, scout', 'bravo app-bravo']);
   });
 
+  it('lists a team with sub-leads as its lead tree, direct reports before each group (T7252)', async () => {
+    const kit = new CliHarness({ ...TEAM, sessions: ['lead', 'alpha', 'bravo', 'charlie'], leads: { alpha: ['bravo'] } });
+    assert.deepEqual((await kit.run(['who'])).stdout, ['lead app-lead (lead)', '  charlie app-charlie', '  alpha app-alpha (leads 1)', '    bravo app-bravo']);
+    assert.deepEqual((await kit.run(['who', 'bravo'])).stdout, ['app-bravo']);
+  });
+
   it('filters by a name of a session no longer on the team, but refuses to message it', async () => {
     const kit = new CliHarness(NAMED);
     const record = { v: 1, id: 'zulu', from: 'app-zulu', to: 'ghost', at: '2030-01-01T09:00:00.000Z', by: 'lead' };
