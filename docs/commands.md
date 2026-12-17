@@ -521,7 +521,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   overview [--since meeting|24h|7d|<time>] [--json]   the owner's decisions and the leaders' calls on this
       team's register, each with what it changed, why and the task's status now; a leader's call on what
       the owner set first (!), approvals as one count line; --since meeting (the default) from the last
-      meeting's end, the last 7 days when none has ended; --json the decisions document's body
+      meeting's end, the last 7 days when none has ended; --json the decisions document's body; a team
+      with sub-leads opens with one line per group: each leader and the sessions it leads directly
   exec request --file <request.json>   asks to run a privileged command: the JSON names the command, its
       code binding, variables, dry run or preview, purpose, expected effect and rollback; logged as R<n>
   exec dry-run R<n>    runs the request's read-only dry run, logged for the reviewer

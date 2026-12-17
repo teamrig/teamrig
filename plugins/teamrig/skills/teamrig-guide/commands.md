@@ -2742,7 +2742,9 @@ set last) is marked `!` and comes first; approvals fold into one count line. The
 lifts (`teamrig budget`) close the leaders' calls, each naming its session (`'s group` for a group lift), when it
 ends, who gave it and why, and a lift its part of the parent's daily budget and the week's use it stops at. A
 parent team's lead counts as a leader here. It reads the register, the budget's cut and lift logs and the meeting
-file and writes nothing; it is not `teamrig decisions`, the batch of waits the lead asks the owner.
+file and writes nothing; it is not `teamrig decisions`, the batch of waits the lead asks the owner. On a team with
+sub-leads it opens with `GROUPS <n> under lead <id>:` and one line per leader in tree order, indented by its level:
+the sessions it leads directly (`leads 2: api, web`).
 
 Flags:
 

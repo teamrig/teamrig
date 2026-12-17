@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { TimeZone } from '../../core/zone.ts';
 import { formatMeeting, type Meeting } from '../../meeting/state.ts';
 import { EVENT_VERSION, type RegisterEvent, type TaskFields } from '../../register/events.ts';
-import { CliHarness, EVENTS_PATH, TEAM_HOME } from '../../testing/cli-harness.ts';
+import { CliHarness, EVENTS_PATH, TEAM, TEAM_HOME } from '../../testing/cli-harness.ts';
 import { UsageError } from '../args.ts';
 import type { ServedCall, ServedHold } from '../../interface/index.ts';
 import { AGENDA_ROWS } from '../../meeting/agenda.ts';
@@ -74,6 +74,15 @@ describe('teamrig overview (T5682)', () => {
     const json: unknown = JSON.parse((await kit.run(['overview', '--since', '7d', '--json'])).stdout[0] ?? '');
     assert.ok(typeof json === 'object' && json !== null && 'since' in json && 'calls' in json && Array.isArray(json.calls));
     assert.deepEqual([json.since, json.calls.length], [iso(NOW - 7 * DAY), 1]);
+  });
+
+  it('opens with one line per group on a team with sub-leads, and with none on a flat team (T7252)', async () => {
+    const tree = new CliHarness({ ...TEAM, sessions: ['lead', 'alpha', 'bravo', 'charlie', 'delta', 'echo'], leads: { alpha: ['bravo', 'delta'], delta: ['echo'] } });
+    const lines = (await tree.run(['overview'])).stdout;
+    assert.deepEqual(lines.slice(0, 4), ['GROUPS 3 under lead lead:', '  lead leads 2: alpha, charlie', '    alpha leads 2: bravo, delta', '      delta leads 1: echo']);
+    assert.match(lines[4] ?? '', /^NO DECISIONS since /);
+    assert.equal((await tree.run(['overview', '--json'])).stdout.length, 1);
+    assert.match((await new CliHarness().run(['overview'])).stdout[0] ?? '', /^NO DECISIONS since /);
   });
 
   it('refuses a --since it cannot read, and a time still to come', async () => {
