@@ -404,8 +404,8 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   channel: { effect: 'read', flags: [], load: async () => (await channelCommands()).show },
   'channel stable': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await channelCommands()).stable },
   'channel preview': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await channelCommands()).preview },
-  'automode install': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await automodeCommands()).install },
-  'automode uninstall': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await automodeCommands()).uninstall },
+  'automode install': { effect: 'write', flags: ['team'], switches: ['yes'], load: async () => (await automodeCommands()).install },
+  'automode uninstall': { effect: 'write', flags: ['team'], switches: ['yes'], load: async () => (await automodeCommands()).uninstall },
   'permissions trim': { effect: 'write', flags: [], switches: ['all', 'yes'], load: async () => (await permissionsCommands()).trim },
   'setup backup': { effect: 'write', flags: ['project'], load: async () => (await setupBackupCommands()).backup },
   'setup restore': { effect: 'write', flags: [], switches: ['yes', 'remove-new'], load: async () => (await setupBackupCommands()).restore },
@@ -1403,7 +1403,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   channel preview [--yes]      moves it to every release as it is cut, its marketplace's preview branch; both
       change the marketplace's entry in your user settings and reinstall teamrig through the host's own
       plugin commands; without --yes they show the change and write nothing
-  automode install [--yes]     writes the team's lines (protected branches, the register commands, queue and
+  automode install [--team <team>] [--yes]   writes the team's lines (protected branches, the register commands, queue and
       test, who removes a worktree, rebasing one's own branch, editing a clean tracked file in one's own
       worktree, delivering one's own work through teamrig's merge, pull request, issue and CI commands on
       the config's repositories, the code host role's replies, closes, labels and status push by
@@ -1414,8 +1414,10 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       then; check, doctor and the session start flag AUTOMODE-MISSING before it ever ran here,
       AUTOMODE-WIPED once the settings file lost them, AUTOMODE-BLOCKED for a rule that stops
       teamrig's commands, named with the settings or rules file holding it); without --yes it
-      shows the change and writes nothing
-  automode uninstall [--yes]   takes the team's lines back out, leaving every other line and teamrig's
+      shows the change and writes nothing; --team names any team of the kit home, else the folder's
+      team, else the kit home's only team (a NOTE says so); with several and none named it refuses,
+      naming them
+  automode uninstall [--team <team>] [--yes]   takes the team's lines back out, leaving every other line and teamrig's
       allow rules
   permissions trim [--all] [--yes]   removes the local allow rules off the config's permissions.keepAllow
       that approve a whole tool or program or hold a credential (--all: every rule) from the team's

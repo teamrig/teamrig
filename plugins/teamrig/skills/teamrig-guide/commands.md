@@ -7166,6 +7166,11 @@ unreadable line would make the host drop every rule, teamrig writes only lines i
 when it holds a line teamrig did not write, without changing it: move your own rules to another file and run install
 again; without `--yes`, install names the file. `automode uninstall` there has no lines to take out.
 
+Both act for the team the folder you run them in, or `$TEAMRIG_TEAM`, names; `--team <team>` names any team with a
+config in the kit's home instead, so they run from any folder. With no team found from the folder and no `--team`,
+they act for the kit home's only team and say so in a `NOTE` line; with several there, they refuse, naming the teams
+and the line to run again with `--team <team>`.
+
 Run it again after a config change or a teamrig upgrade: it rewrites only lines that differ. Without `--yes` it shows the change and writes nothing; with `--yes` it first keeps
 the old settings file in the kit's `backups` folder. It changes your settings, not a team's, so it takes no
 `--session`. Claude Code's auto mode refuses a session that edits its own settings, and teamrig
@@ -7174,6 +7179,7 @@ it in your own terminal.
 
 Flags:
 
+- `--team <team>`: act for this team of the kit home instead of the folder's team, from any folder.
 - `--yes`: write the change; without it, only show it.
 
 Example:
@@ -7208,6 +7214,7 @@ settings file first. Its `--yes` changes a permission, the owner's to make, so i
 
 Flags:
 
+- `--team <team>`: act for this team of the kit home instead of the folder's team.
 - `--yes`: write the change; without it, only show it.
 
 Example:

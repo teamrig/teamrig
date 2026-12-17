@@ -12,7 +12,8 @@ import { checked } from '../user-settings.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { permissionsIfKept, permissionsOf } from '../host.ts';
 import { permissionsTargetOf, readPermissionsFile, writePermissionsFile } from '../permissions-file.ts';
-import { openTeamKit, requireConfig, type Kit } from '../kit.ts';
+import { requireConfig, type Kit } from '../kit.ts';
+import { machineTeamKit } from '../machine-team.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 
 /**
@@ -29,11 +30,11 @@ import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.t
  * only the allow rules and uninstall has nothing to take out.
  */
 
-/** `automode install [--yes]`. */
+/** `automode install [--team <team>] [--yes]`. */
 export async function install(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   noPositionals(args);
   const permissions = permissionsOf(runtime);
-  const facts = await factsOf(runtime);
+  const facts = await factsOf(args, runtime);
   const { routes, programPins } = permissions;
   const launchers = cliShimPaths(resolveKitHome(runtime.env, runtime.userHome), runtime.platform);
   const plan: Planner = (settings, owned) => {
@@ -55,11 +56,11 @@ export async function install(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
   return apply(args, runtime, permissions.document, plan, unchanged);
 }
 
-/** `automode uninstall [--yes]`. */
+/** `automode uninstall [--team <team>] [--yes]`. */
 export async function uninstall(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   noPositionals(args);
   const permissions = permissionsOf(runtime);
-  const { team } = await factsOf(runtime);
+  const { team } = await factsOf(args, runtime);
   const { routes } = permissions;
   if (routes === undefined) {
     // Nothing of a team's is written on such a host: install synced only the allow rules, which every team shares.
@@ -124,8 +125,8 @@ export async function rewriteInstalledLines(runtime: CliRuntime, kit: Pick<Kit, 
   }
 }
 
-async function factsOf(runtime: CliRuntime): Promise<AutoModeFacts> {
-  const kit = await openTeamKit(runtime);
+async function factsOf(args: ParsedArgs, runtime: CliRuntime): Promise<AutoModeFacts> {
+  const kit = await machineTeamKit(runtime, args.flags.get('team'), `${args.command}${args.switches.has('yes') ? ' --yes' : ''}`);
   const config = requireConfig(kit, runtime, 'read');
   return autoModeFactsOf(kit.paths.team, homeRelative(kit.paths.home, runtime.userHome), config, automodeCodeHostOf(config));
 }

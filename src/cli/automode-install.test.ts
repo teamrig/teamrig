@@ -41,6 +41,8 @@ const LINES = kitLines({
   roleHolders: [],
   roleDailyCap: 10,
 });
+/** A second team's config in the kit home. */
+const SHOP_CONFIG = join(KIT, 'teams', 'shop', 'config.json');
 const OWN = 'Trusted repo: github.com/me/app';
 const OTHER_TEAM = '[teamrig shop] Protected branches: main.';
 
@@ -202,6 +204,52 @@ describe('teamrig automode install', () => {
     const result = await kit.run(['automode', 'install']);
     assert.equal(result.code, EXIT.refused);
     assert.match(result.stdout[0] ?? '', /^REFUSED no team here/);
+  });
+
+  it("outside the team's folder acts for the kit home's only team, saying so (T7256)", async () => {
+    const kit = new CliHarness(TEAM, null);
+    const result = await kit.run(['automode', 'install', '--yes']);
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.equal(result.stdout[0], 'NOTE no team found from this folder; acting for team app, the only team in this kit home');
+    assert.deepEqual(settingsIn(kit), { autoMode: { environment: ['$defaults', ...LINES] }, permissions: { allow: RULES } });
+  });
+
+  it('outside any team folder, with several teams, refuses naming them and the line to run again, writing nothing (T7256)', async () => {
+    const kit = new CliHarness(TEAM, null);
+    await kit.files.write(SHOP_CONFIG, formatConfig(TEAM));
+    for (const [args, rerun] of [
+      [['automode', 'install', '--yes'], 'automode install --yes'],
+      [['automode', 'uninstall'], 'automode uninstall'],
+    ] as const) {
+      const result = await kit.run(args);
+      assert.deepEqual(
+        [result.code, result.stdout],
+        [EXIT.refused, [`REFUSED no team found from this folder; this kit home has teams app, shop: run it again as teamrig ${rerun} --team <team>`]],
+      );
+    }
+    assert.equal(kit.files.get(SETTINGS), undefined);
+  });
+
+  it('--team names the team from any folder, and refuses one with no config here, naming the teams there (T7256)', async () => {
+    const kit = new CliHarness(TEAM, null);
+    await kit.files.write(SHOP_CONFIG, formatConfig(TEAM));
+    const result = await kit.run(['automode', 'install', '--yes', '--team', 'app']);
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.deepEqual(settingsIn(kit), { autoMode: { environment: ['$defaults', ...LINES] }, permissions: { allow: RULES } });
+    for (const team of ['nope', '../app']) {
+      const refused = await kit.run(['automode', 'install', '--team', team]);
+      assert.deepEqual([refused.code, refused.stdout], [EXIT.refused, [`REFUSED no team ${team} with a config in this kit home; this kit home has teams app, shop`]]);
+    }
+  });
+
+  it('--team names another team of the kit home from inside a team folder (T7256)', async () => {
+    const kit = await withSettings(undefined);
+    await kit.files.write(SHOP_CONFIG, formatConfig(TEAM));
+    const result = await kit.run(['automode', 'install', '--yes', '--team', 'shop']);
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    const environment = settingsIn(kit);
+    assert.ok(JSON.stringify(environment).includes(kitTag('shop')), JSON.stringify(environment));
+    assert.ok(!JSON.stringify(environment).includes(TAG), JSON.stringify(environment));
   });
 
   it('on a host with no trusted routes syncs only the allow rules, and a second run finds nothing to change', async () => {
