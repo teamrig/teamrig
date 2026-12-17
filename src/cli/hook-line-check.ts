@@ -46,7 +46,7 @@ async function repoWarning(files: Files, git: Pick<SecretsGit, 'hooksDir'>, plac
     return undefined;
   }
   const adds = missing.map((hook) => `\`${hook.line}\` to ${hook.hook}`).join(', ');
-  const place = places.place(main);
+  const place = await places.place(main);
   const installs = place.kind === 'git' && place.dir === scripts;
   return warning(check, name, `${check.missing(scripts, missing, adds)}${installs ? INSTALL_FIX : ''}`);
 }

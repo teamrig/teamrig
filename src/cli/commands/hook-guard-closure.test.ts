@@ -46,6 +46,10 @@ describe('what a guard hook loads at its start (T6807)', () => {
     assert.ok(loads.length <= GUARD_CEILING, `node-main.ts loads ${loads.length} files`);
   });
 
+  it('the CLI start loads the git hooks port only at its first use (no guard reads it)', () => {
+    assert.deepEqual(loadsOf('../node-main.ts').filter((file) => file.endsWith('git-hooks/hooks-place.ts')), []);
+  });
+
   it(`hook-tool-end.ts loads neither hook.ts, the wake hook, the inbox command nor a guard but the picker's tab check, and stays under ${GUARD_CEILING} files`, () => {
     const loads = loadsOf('hook-tool-end.ts');
     const banned = ['hook.ts', 'hook-wake.ts', 'inbox.ts', 'hook-guard-set.ts', ...GUARD_MODULES, 'hook-readonly-allow.ts', 'hook-route-allow.ts', 'hook-sandbox-writer.ts'];
