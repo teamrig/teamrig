@@ -94,11 +94,11 @@ jobs:
           ref: release
           path: stable
           persist-credentials: false
-      # An exact Node whose bundled npm (11.19.1) publishes through trusted publishing; the tool refuses an older npm.
-      # No package install and no Node cache, so nothing is fetched that could run here.
+      # An exact Node, its latest security release, whose bundled npm (11.21.3) publishes through trusted publishing; the
+      # tool refuses an older npm. No package install and no Node cache, so nothing is fetched that could run here.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24.22.3
+          node-version: 24.24.0
       - run: node tools/release/npm-publish-cli.ts --stable stable
         env:
           GH_TOKEN: ${{ github.token }}
@@ -125,7 +125,7 @@ jobs:
       # No package install and no Node cache, so main's tools run on Node alone with the runner's npm, gh, git and tar.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24.22.3
+          node-version: 24.24.0
       - run: node tools/release/npm-watch-cli.ts
         env:
           GH_TOKEN: ${{ github.token }}
