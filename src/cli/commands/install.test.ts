@@ -125,7 +125,7 @@ const SKIPPED_INPUTS = ['STEP inputs', '  SKIPPED the inputs: it runs on the kit
 const BY_HAND = [
   '  BY HAND, in this order:',
   '    1. Claude Code: sign in: run claude, then type /login if it says you are not signed in',
-  '    2. Claude Code: trust each project folder when claude asks at its first session there',
+  '    2. Claude Code: trust each of the team\'s project folders when claude asks at its first session there',
   '    3. Claude Code: in a session opened before this install, type /reload-plugins',
   '    4. open a new terminal: one opened before this install keeps the PATH it had, without teamrig',
 ];
