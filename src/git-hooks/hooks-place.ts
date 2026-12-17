@@ -19,7 +19,8 @@ export type HooksPlace =
  * the step puts the script's own mode (or 0755 for a new one) back after each write.
  */
 export interface GitHooks {
-  place(dir: string): HooksPlace;
+  /** Where the repository `dir` is in runs its hook scripts; a promise, so the CLI start can load this port at first use. */
+  place(dir: string): Promise<HooksPlace>;
   /** The permission bits of the file at `path`; undefined when it cannot be read. */
   mode(path: string): Promise<number | undefined>;
   /** Sets the permission bits of the file at `path`; false when they could not be set. */
@@ -65,7 +66,7 @@ export function hooksPlaceOf(run: GitRunner, dir: string): HooksPlace {
 /** The git hooks reads over the git CLI `run` and the machine's files. */
 export function gitHooksOf(run: GitRunner): GitHooks {
   return {
-    place: (dir) => hooksPlaceOf(run, dir),
+    place: (dir) => Promise.resolve(hooksPlaceOf(run, dir)),
     mode: async (path) => {
       try {
         return (await stat(path)).mode & PERMISSION_BITS;

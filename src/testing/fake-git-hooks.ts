@@ -16,8 +16,8 @@ export class FakeGitHooks implements GitHooks {
   readonly set: { path: string; mode: number }[] = [];
   modeFails = false;
 
-  place(dir: string): HooksPlace {
-    return this.places.get(dir) ?? NO_REPOSITORY;
+  place(dir: string): Promise<HooksPlace> {
+    return Promise.resolve(this.places.get(dir) ?? NO_REPOSITORY);
   }
 
   mode(path: string): Promise<number | undefined> {

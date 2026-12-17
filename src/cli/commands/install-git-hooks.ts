@@ -78,7 +78,7 @@ function pastedLines(hookLines: readonly HookLine[]): string[] {
 
 async function repoOutcome(runtime: CliRuntime, repo: Repo, hookLines: readonly HookLine[], write: boolean): Promise<HostOutcome> {
   const { name } = repo;
-  const place = runtime.gitHooks.place(repo.main);
+  const place = await runtime.gitHooks.place(repo.main);
   if (place.kind === 'unreadable') {
     return { lines: [`FAILED ${name}: ${repo.main} cannot be read as a git repository (${place.reason}), so its hook scripts were not changed`], failed: true };
   }

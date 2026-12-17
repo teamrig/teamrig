@@ -61,9 +61,9 @@ describe('hooksPlaceOf', () => {
 });
 
 describe('gitHooksOf', () => {
-  it('reads the hooks place through the git runner it was given', () => {
+  it('reads the hooks place through the git runner it was given', async () => {
     const { run, calls } = scriptedGit({ 'config --get core.hooksPath': [UNSET], 'rev-parse --git-common-dir': [said('.git\n')] });
-    assert.deepEqual(gitHooksOf(run).place(REPO), { kind: 'git', dir: join(REPO, '.git', 'hooks') });
+    assert.deepEqual(await gitHooksOf(run).place(REPO), { kind: 'git', dir: join(REPO, '.git', 'hooks') });
     assert.deepEqual(calls, ['config --get core.hooksPath', 'rev-parse --git-common-dir']);
   });
 });
