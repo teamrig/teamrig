@@ -4,7 +4,7 @@ import { parseTypedInstant, parseUtcDay, storedDeadline, typedDeadline, typedTim
 import type { TimeZone } from '../core/zone.ts';
 import { isFullCommitSha } from '../register/approval.ts';
 import { COMMIT_USAGE, OPTION_SEPARATOR, optionsSplitText, splitOptions, type DecisionCard } from '../register/card.ts';
-import { isItemType, isTaskLevel, ITEM_TYPES, MAX_SIZE_PCT, sizeProblem, TASK_LEVELS, type ItemType, type TaskFields, type TaskLevel, type TaskPrep } from '../register/events.ts';
+import { isDesignFile, isItemType, isTaskLevel, ITEM_TYPES, MAX_SIZE_PCT, sizeProblem, TASK_LEVELS, type ItemType, type TaskFields, type TaskLevel, type TaskPrep } from '../register/events.ts';
 import { FIRST_SLICE, GOAL_TAG, isSlice } from '../register/goals.ts';
 import { BLOCKER_PRIORITY_ID, BLOCKER_PRIORITY_TEXT, isTaskStatus, LEGACY_WAITING_HINT, LEGACY_WAITING_STATUS, priorityText, TASK_ID, TASK_STATUSES, type TaskStatus } from '../register/model.ts';
 import { WAITS_USAGE, type AddInput, type AskInput, type StatusInput } from '../register/policy.ts';
@@ -209,7 +209,7 @@ export function exemptOf(switches: ReadonlySet<string>, by: string): Partial<Tas
   return switches.has('exempt') ? { exempt: by } : switches.has('not-exempt') ? { exempt: null } : {};
 }
 
-/** `--type task|bug`: what the item is (T1252); `--type task` also tells the bug hint the task is no bug. */
+/** `--type task|bug|design`: what the item is (T1252, T7233); `--type task` also tells the bug hint the task is no bug. */
 export function typeOf(text: string): ItemType {
   if (!isItemType(text)) {
     throw new UsageError(`--type "${text}" is not ${ITEM_TYPES.join('|')}`);
@@ -221,6 +221,14 @@ export function typeOf(text: string): ItemType {
 export function levelOf(text: string): TaskLevel {
   if (!isTaskLevel(text)) {
     throw new UsageError(`--level "${text}" is not ${TASK_LEVELS.join('|')}`);
+  }
+  return text;
+}
+
+/** `--design-file <path>`: the file a design task's text is in (T7206), one line of text. */
+export function designFileOf(text: string): string {
+  if (!isDesignFile(text)) {
+    throw new UsageError(`--design-file "${text}" is not a path on one line, or ${NONE}`);
   }
   return text;
 }
@@ -430,6 +438,10 @@ export function changesOf(flags: Flags, times: TypedTimes): Partial<TaskFields> 
   const level = flags.get('level');
   if (level !== undefined) {
     changes.level = level === NONE ? null : levelOf(level);
+  }
+  const designFile = flags.get('design-file');
+  if (designFile !== undefined) {
+    changes.designFile = designFile === NONE ? null : designFileOf(designFile);
   }
   return changes;
 }

@@ -240,6 +240,9 @@ export function planPush(repo, issues, tasks, limits = SESSION_PUSH, who, openPu
         else if (plan.kind === 'kept-open') {
             wantsViewer ||= plan.wantsViewer;
             keptOpen.push({ target, task: task.id, status: task.status, why: plan.why });
+            if (plan.change !== undefined) {
+                planned.push(plan.change);
+            }
         }
         else if (plan.kind === 'unchanged') {
             wantsViewer ||= plan.wantsViewer;
@@ -282,6 +285,8 @@ export const NO_OPEN_PULLS = { numbers: new Set(), closing: new Set() };
 export function openPullsOf(pulls) {
     return { numbers: new Set(pulls.map((pull) => pull.number)), closing: new Set(pulls.flatMap((pull) => pull.closes)) };
 }
+/** How an open design issue looks while its talk goes on: no status label, no session claiming it (issueGoal). */
+const DESIGN_TALK = { open: true, label: undefined, claim: false };
 /**
  * The push of the one issue `task` holds, planned against `issue` as the host has it now, the same way planPush plans
  * each issue of a repository: with `who` an open issue of a scheduled task with no assignee is assigned (assigneeOf),
@@ -300,8 +305,15 @@ export function planIssue(target, task, issue, who, labelName = (label) => label
         return { kind: 'closed-active' };
     }
     const kept = goal.open || issue.state === 'closed' ? undefined : closeLeft(target.repo, issue, who);
+    if (kept?.kind === 'design') {
+        // A design issue outlives the task that opened or answered it: its talk goes on, so it shows as design talk,
+        // with the design assignees when no one is assigned, as it would under an active task (T7255).
+        const assign = who !== undefined && issue.assignees.length === 0 ? designAssigneesOf(who) : undefined;
+        const change = changeFor(target, task, issue, DESIGN_TALK, { assign, unassign: [] });
+        return { kind: 'kept-open', why: kept, wantsViewer: false, ...(change === undefined ? {} : { change }) };
+    }
     if (kept !== undefined) {
-        return { kind: 'kept-open', why: kept, wantsViewer: kept.kind === 'taken' && who?.viewer.kind === 'unread' };
+        return { kind: 'kept-open', why: kept, wantsViewer: who?.viewer.kind === 'unread' };
     }
     const unassigned = goal.open && who !== undefined && issue.assignees.length === 0;
     const assigns = unassigned && goal.claim;
@@ -322,7 +334,8 @@ export function issuePushPlan(target, task, issue, who, labelName) {
     if (plan.kind === 'closed-active') {
         return { ...none, wantsViewer: false };
     }
-    return plan.kind === 'change' ? { ...none, changes: [plan.change], wantsViewer: plan.wantsViewer } : { ...none, unchanged: 1, wantsViewer: plan.wantsViewer };
+    const change = plan.kind === 'change' || plan.kind === 'kept-open' ? plan.change : undefined;
+    return change === undefined ? { ...none, unchanged: 1, wantsViewer: plan.wantsViewer } : { ...none, changes: [change], wantsViewer: plan.wantsViewer };
 }
 /** The holder of `target` as the push picks it (holders), or undefined when no task holds it. */
 export function holderOf(target, tasks) {

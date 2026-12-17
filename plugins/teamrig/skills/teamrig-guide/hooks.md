@@ -289,7 +289,10 @@ A tab whose session is known (`$TEAMRIG_SESSION`, `inbox read`, a binding) but t
 current name as its Claude Code title at its next prompt: the hook answers in JSON, with its lines as
 `additionalContext` and the name as `sessionTitle`. Claude Code keeps a title across `/clear`, so the session a
 `/clear` starts binds itself by it at its start. A tab with a title keeps it: the title is the user's, and a new one
-is a rename (below). A title the hook cannot read is left alone.
+is a rename (below). A title the hook cannot read is left alone. The title a host gives a fork is not the user's:
+a host may title a forked session `<title> (Branch)` before its start, so a forked start records that title (in
+`state/bind-hints.jsonl`) and the hooks read it as none: the tab gets its session's name back at its next prompt, and
+nothing is renamed. A later title that differs is the user's again.
 
 The same hook notices when the user renamed this Claude Code session (`/rename` or `--name`) and records the new
 name, in lowercase, as the session's team name, as `teamrig rename` would; a title equal to the session's id or
@@ -1071,7 +1074,10 @@ host.hooks-file` names them). A session that rewrote one would turn every guard 
 the same way; only `teamrig overlay install --yes` writes it. A host whose plugin loads no skills reads teamrig's
 skills from a folder of the person's that `teamrig setup skills` copies them into, with any marker file the host needs
 beside it; every session of that host loads them as teamrig's own, so that folder is guarded too, while the person's
-own skills beside it stay open. Before Claude runs a
+own skills beside it stay open. The kit home's `install` folder holds teamrig's release clones: the install
+script's, which `teamrig kit install` copies into `versions` (an install from before the kit launcher had
+its `bin` on PATH), and `teamrig kit update`'s staging clone; only `node install-teamrig.ts` in the person's own
+terminal and `teamrig kit update --yes` write it. Before Claude runs a
 Write, Edit, MultiEdit or NotebookEdit call, `hook install-guard` refuses one whose file reaches a guarded place by any
 spelling (an 8.3 short name, trailing dots, a Git Bash drive, a link); before a Bash or PowerShell call, one whose line
 names a guarded place at all, its reads too, since a shell line's writes cannot be told from its reads. The kit's

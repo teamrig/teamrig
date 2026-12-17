@@ -52,7 +52,7 @@ import { projectRulesOf } from "../project-rules.js";
 import { keptRulesAboveOf, readTeamRules } from "../team-rules.js";
 import { loadTree } from "../tree.js";
 import { inboxDepsOf } from "../inbox-deps.js";
-import { bindAfterClear, bindHintOnce, bindNamedTab, bindTab, inboxLinesFor, readTitle } from "./hook-bind.js";
+import { bindAfterClear, bindHintOnce, bindNamedTab, bindTab, inboxLinesFor, readTitle, titleAtPrompt, titleAtStart } from "./hook-bind.js";
 import { helperGateReply, promptBudgetLine, stopBudgetLines } from "./hook-budget.js";
 import { ensureWatch } from "./issue-watch.js";
 import { turnEndIdlePass } from "./hook-turn-end-pass.js";
@@ -213,7 +213,7 @@ export async function inboxReminder(args, runtime) {
         return EXIT.ok;
     }
     const { config } = kit.load;
-    const title = await readTitle(runtime, event);
+    const title = await titleAtPrompt(runtime, kit, hostSession, await readTitle(runtime, event));
     const own = { team: kit.paths.team, roster: await rosterOf(runtime, kit, config) };
     const binding = await bindTab(runtime, kit, own, hostSession, title);
     const bound = boundPromptNote(binding.outcome, own, KIT_NAME, hostNameOf(runtime));
@@ -373,8 +373,8 @@ const UNKNOWN_START = { session: undefined, cwd: undefined, transcript: undefine
  * and after a compaction has the prompt hook show its unread inbox lines again.
  */
 async function teamPartsOf(runtime, kit, config, start) {
-    const title = await readTitle(runtime, start);
     const hostSession = start.session;
+    const title = await titleAtStart(runtime, kit, start.start, hostSession, await readTitle(runtime, start));
     const bound = hostSession === undefined ? undefined : await startBindNoteOf(runtime, kit, config, start.start, hostSession, title);
     const renamed = sessionStartNote(await titleOutcome(runtime, kit, config, hostSession, title), hostNameOf(runtime));
     const titleNote = bound === undefined || renamed === undefined ? (bound ?? renamed) : `${bound} ${renamed}`;
@@ -542,10 +542,12 @@ async function ownerTurnsNoteOf(runtime, store, id, turns) {
 /**
  * Keeps the record of the jobs live in the session's process at a start the refresh did not carry: a /clear moves
  * it on to the fresh transcript with the jobs the cleared session made, a compaction keeps the transcript and the
- * record, and a new process ends them all. Says, never throws, when it cannot.
+ * record, and a new process ends them all. A fork keeps it too: no host says whether the fork runs in the old
+ * process or a new one, so the next /clear or new process settles it. Says, never throws,
+ * when it cannot.
  */
 async function carryRecordAt(runtime, store, id, { start, transcript: fresh }) {
-    if (start === undefined || start === 'compacted') {
+    if (start === undefined || start === 'compacted' || start === 'forked') {
         return undefined;
     }
     try {

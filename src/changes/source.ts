@@ -13,6 +13,7 @@
  * ships with that host's connector (src/adapters/connectors), never in this core port.
  */
 import type { Files } from '../core/files.ts';
+import type { ItemType } from '../register/events.ts';
 
 /** Who an entry is for: `lead` shows only at the lead's start, `all` also goes to each session's inbox (T3425). */
 export type ChangeAudience = 'lead' | 'all';
@@ -111,7 +112,7 @@ export interface TaskReader {
 export interface RegisterTask {
   readonly id: string;
   readonly title: string;
-  readonly type: 'task' | 'bug';
+  readonly type: ItemType;
   /** Its issue or pull request, as the register holds it ('gh:owner/name#12'); undefined when it has none. */
   readonly ref: string | undefined;
 }

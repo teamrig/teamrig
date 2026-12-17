@@ -176,14 +176,15 @@ describe('changesOf', () => {
 });
 
 describe('typeOf', () => {
-  it('reads task and bug as themselves', () => {
+  it('reads task, bug and design as themselves', () => {
     assert.equal(typeOf('task'), 'task');
     assert.equal(typeOf('bug'), 'bug');
+    assert.equal(typeOf('design'), 'design');
   });
 
   it('refuses any other text, the old problem spelling too', () => {
-    for (const text of ['Bug', 'problem', 'critical', 'none', '']) {
-      assert.throws(() => typeOf(text), { name: 'UsageError', message: `--type "${text}" is not task|bug` }, text);
+    for (const text of ['Bug', 'Design', 'problem', 'critical', 'none', '']) {
+      assert.throws(() => typeOf(text), { name: 'UsageError', message: `--type "${text}" is not task|bug|design` }, text);
     }
   });
 

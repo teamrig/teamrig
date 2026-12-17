@@ -98,6 +98,13 @@ describe('selectTasks', () => {
     assert.deepEqual(ids({ types: ['task', 'bug'] }), ['T1', 'T2']);
   });
 
+  it('filters design tasks by their type, apart from tasks and bugs (T7233)', () => {
+    const typed = [...tasks, testTask({ id: 'T4', owner: 'alpha', type: 'design' })];
+    const chosen = (types: readonly ItemType[]) => selectTasks(typed, { types }, treeOf(...typed)).map((task) => task.id);
+    assert.deepEqual(chosen(['design']), ['T4']);
+    assert.deepEqual(chosen(['task']), ['T1']);
+  });
+
   it('reads the effective due: a task inherits the earlier due of a task that needs it', () => {
     const held = [testTask({ id: 'T1' }), testTask({ id: 'T2', due: '2030-01-12' }), testTask({ id: 'T3', owner: 'bravo', due: '2030-01-09', after: ['T1'] })];
     const tree = treeOf(...held);
@@ -489,9 +496,9 @@ describe('formatEvent and formatTaskDetail', () => {
       id: 'T1',
       at: AT,
       by: 'lead',
-      task: { title: 'x', description: 'Why x.', owner: 'alpha', source: 'owner', ref: 'inbox:3', priority: 1, due: '2030-01-08', goals: ['G1'], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null },
+      task: { title: 'x', description: 'Why x.', owner: 'alpha', source: 'owner', ref: 'inbox:3', priority: 1, due: '2030-01-08', goals: ['G1'], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null, designFile: null },
     },
-    { v: 1, type: 'create', id: 'T2', at: AT, by: 'lead', task: { title: 'y', description: null, owner: 'bravo', source: 'lead', ref: null, priority: 2, due: null, goals: [], noGoal: false, week: null, after: ['T1'], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null } },
+    { v: 1, type: 'create', id: 'T2', at: AT, by: 'lead', task: { title: 'y', description: null, owner: 'bravo', source: 'lead', ref: null, priority: 2, due: null, goals: [], noGoal: false, week: null, after: ['T1'], size: null, type: null, critical: false, pin: null, exempt: null, workClass: null, prepares: null, level: null, designFile: null } },
     { v: 1, type: 'update', id: 'T1', at: '2030-01-07T10:00:00.000Z', by: 'lead', changes: { due: '2030-01-09', goals: ['G1', 'G2'] }, note: 'later' },
     { v: 1, type: 'status', id: 'T1', at: '2030-01-07T11:00:00.000Z', by: 'alpha', status: 'done', note: 'ok', evidence: 'abc1234', skill: 'none' },
     {

@@ -169,8 +169,8 @@ const REVIEW_FLAGS = ['cause', 'how', 'prevent', 'harden', 'missed-test', 'misse
 const COMMANDS = {
     add: { effect: 'write', flags: ['session', 'source', 'team', ...TASK_FIELDS, 'issue', 'issue-body', 'issue-repo', 'local', 'issue-later'], switches: ['critical', 'dry-run'], load: async () => (await registerCommands()).add },
     set: { effect: 'write', flags: ['session', 'status', 'note', 'evidence', 'skill', 'followups', 'waits', 'question', 'options', 'recommend', 'default', 'why-ask', 'gate', 'affects', 'commit', 'run', 'proof', 'watch', 'met', 'due', 'ask', 'text', ...REVIEW_FLAGS], switches: ['one-commit', 'security', 'drop-approval'], load: async () => (await registerCommands()).set },
-    // --prepares only here: a lead marks a task that exists, so `add` (which shares TASK_FIELDS) never takes it.
-    update: { effect: 'write', flags: ['session', 'note', 'later', 'answers', 'prepares', ...TASK_FIELDS], switches: ['pin', 'unpin', 'exempt', 'not-exempt', 'critical', 'not-critical', 'decided'], load: async () => (await registerCommands()).update },
+    // --prepares and --design-file only here: they mark a task that exists, so `add` (which shares TASK_FIELDS) never takes them.
+    update: { effect: 'write', flags: ['session', 'note', 'later', 'answers', 'prepares', 'design-file', ...TASK_FIELDS], switches: ['pin', 'unpin', 'exempt', 'not-exempt', 'critical', 'not-critical', 'decided'], load: async () => (await registerCommands()).update },
     'refs apply': { effect: 'write', flags: ['session'], switches: ['yes'], load: async () => (await refsCommands()).apply },
     // No register changes, but --out writes the path the line names: a line no person typed must not reach that.
     sweep: { effect: 'write', flags: ['session', 'out'], switches: ['tree'], load: async () => (await sweepCommands()).sweep },
@@ -742,8 +742,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       that lead
   add --title "<one line>" --description "<what and why>" --priority p<n>|blocker [--ref <where it was asked>]
       [--owner <session>] [--source <session>|<owner source>] [--due <date>] [--goals a,b|none]
-      [--week <date>] [--after T5,T6] [--size <pct>] [--type task|bug] [--critical] [--class <name>]
-      [--level feature] [--dry-run]
+      [--week <date>] [--after T5,T6] [--size <pct>] [--type task|bug|design] [--critical]
+      [--class <name>] [--level feature] [--dry-run]
       --priority: p0 (urgent, right now), a level of register.priorities, or blocker, above p0: its owner
       drops everything and fixes it now; a blocker says why in its description and follows no task but a blocker
       --description: what the task is and why, in plain words for a person (newlines kept, at most 2,000
@@ -751,10 +751,11 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       --after: the tasks to finish before this one starts; its line shows "after T5"
       --size: what the task still costs, in percent of the weekly usage limit (1.5 or 1.5%); plan sums
       the week's sizes against what is left of the limit
-      --type: what the item is, a task (the default) or a bug: a fix, incident, failure investigation or
-      problem design; --critical marks a bug in a critical area; its line shows "bug" or "critical bug";
-      a task with no type whose title or description matches register.review.hintPattern prints a hint
-      to mark it, here and when it starts
+      --type: what the item is, a task (the default), a bug (a fix, incident, failure investigation or
+      problem design) or a design (a technical design the security reviewer approves); --critical marks
+      a bug in a critical area; its line shows "bug", "critical bug" or "design"; a task with no type
+      whose title or description matches register.review.hintPattern prints a hint to mark it, here and
+      when it starts; one whose title opens with Design or Technical design is asked to be marked a design
       --class: the work class, one of priorities.classes in any case, stored as configured (Roadmap, Maintenance,
       Improvements by default); a task without one counts as priorities.defaultClass
       --level feature: a feature, the whole its parts make: its parts are the tasks it is planned after
@@ -836,10 +837,13 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       --followups; verifying and done need every part (requireOn; mode refuse, warn or off)
   update <id> [--title ..] [--description ..|none] [--owner ..] [--priority p<n>|blocker] [--ref ..|none]
       [--due <date>|none] [--goals a,b|none] [--week <date>|none] [--after T5,T6|none] [--size <pct>|none]
-      [--type task|bug] [--class <name>|none] [--critical|--not-critical] [--pin|--unpin]
-      [--exempt|--not-exempt] [--prepares <goal>:<slice>|none] [--level feature|none] [--note ..]
+      [--type task|bug|design] [--class <name>|none] [--critical|--not-critical] [--pin|--unpin]
+      [--exempt|--not-exempt] [--prepares <goal>:<slice>|none] [--level feature|none]
+      [--design-file <path>|none] [--note ..]
       the lead may change owner, priority, due, week, after, size, type, class, critical, pin, exempt and
       level on any task; --level none makes a feature a plain task again
+      --design-file <path>|none: the file a design task's text is in, set by the task's owner alone; none
+      goes back to the default, design.md in the task's folder
       --exempt: a held owner still wakes for the task past the daily cap or a plain budget cut, never a stop,
       and it starts past its class's spent share; set only by a leader above the owner (the lead on its own
       tasks too)
@@ -1231,7 +1235,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       holds it now: state, kind, title, labels, assignees and body
   issue open --repo <owner/name> --title <text> --body-file <path> [--label <label,...>]
       opens one issue on one of the team's repositories, adding no task: each label must already be
-      the repository's, and the title and body pass the checks of every issue teamrig opens
+      the repository's, and the title and body pass the checks of every issue teamrig opens; one
+      labelled design is assigned to the design assignees
   issue assign <owner/name#n> [--add <login,...>] [--remove <login,...>]   gives one issue or pull
       request of the team's repositories to its takers, with the same access: each login to add is
       read as one the host may assign to that item (access to the repository, or a part in the item,

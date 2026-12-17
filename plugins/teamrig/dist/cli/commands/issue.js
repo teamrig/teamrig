@@ -5,6 +5,9 @@ import { assignIssue, loginRefusal, MAX_ASSIGN_LOGINS } from "../../issues/assig
 import { plainLine } from "../../core/printable.js";
 import { CLOSE_REASONS, parseIssueTarget, targetText } from "../../issues/host.js";
 import { openIssue } from "../../issues/open.js";
+import { assignDesign } from "../../issues/assignable.js";
+import { DESIGN_LABEL } from "../../issues/design-label.js";
+import { KIT_NAME } from "../../core/home.js";
 import { searchIssues, showIssue } from "../../issues/read.js";
 import { bareRef, refOf } from "../../issues/ref.js";
 import { checkReply, sendReply } from "../../issues/reply.js";
@@ -431,8 +434,9 @@ export async function issueShow(args, runtime) {
  * `issue open --repo <owner/name> --title <text> --body-file <path> [--label <label,...>]` (T4860): opens one issue on
  * one of the team's repositories through its tracker (issues/open.ts), so a skill files an issue without the host's
  * tool. The title and body pass the checks every issue teamrig opens passes (sync/migrate.ts publicIssueText), the
- * body also those of any post; each label must already be the repository's. No task is added: `teamrig add --issue`
- * opens a task's own issue. Exit 1 when the host failed, else 0.
+ * body also those of any post; each label must already be the repository's. An issue labelled design is assigned to
+ * the team's design assignees, as `issue migrate` does; an assign that fails is reported and stops nothing. No task is
+ * added: `teamrig add --issue` opens a task's own issue. Exit 1 when the open failed, else 0.
  */
 export async function issueOpen(args, runtime) {
     noPositionals(args);
@@ -452,7 +456,18 @@ export async function issueOpen(args, runtime) {
     if (hosts === undefined) {
         return EXIT.ok;
     }
-    return (await openIssue(hosts.tracker, { repo, title: text.value.title, body: text.value.body, labels }, (line) => runtime.out.stdout(line))) ? EXIT.ok : EXIT.failed;
+    const say = (line) => runtime.out.stdout(line);
+    const opened = await openIssue(hosts.tracker, { repo, title: text.value.title, body: text.value.body, labels }, say);
+    if (opened === undefined) {
+        return EXIT.failed;
+    }
+    if (labels.includes(DESIGN_LABEL)) {
+        // No task holds this issue, so no status push assigns it later: a failed assign says how to do it by hand.
+        const design = issueAssigneesOf(checked.config).design;
+        const shown = targetText(opened);
+        (await assignDesign(hosts.tracker, opened, design, shown, `assign it with ${KIT_NAME} issue assign ${shown} --add ${design.join(',')}`)).forEach(say);
+    }
+    return EXIT.ok;
 }
 /** The issue or pull request the one positional names; refused when it names none. */
 export function targetOf(args) {

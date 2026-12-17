@@ -241,6 +241,9 @@ export function formatTask(task, team, tree, names = DEFAULT_LEVEL_NAMES) {
     if (task.prepares !== null) {
         parts.push(`prepares ${prepText(task.prepares)}`);
     }
+    if (task.designFile !== null) {
+        parts.push(`design file ${task.designFile}`);
+    }
     return `${parts.join(', ')} | ${task.title}${statusNote(task, tree)}${neededByText(task, tree)}`;
 }
 /**
@@ -292,7 +295,7 @@ function changeText(name, value, zone) {
     if (name === 'size') {
         return typeof value === 'number' ? sizeText(value) : 'none';
     }
-    if (name === 'workClass' || name === 'level') {
+    if (name === 'workClass' || name === 'level' || name === 'designFile') {
         return typeof value === 'string' ? value : 'none';
     }
     if (name === 'prepares') {

@@ -1,5 +1,6 @@
 import { MAX_DESCRIPTION } from "../config/defaults.js";
 import { SecretScanner } from "../core/secrets.js";
+import { DESIGN_LABEL } from "../issues/design-label.js";
 import { issuePage } from "../issues/host.js";
 import { refOf } from "../issues/ref.js";
 import { plainLine } from "../core/printable.js";
@@ -63,6 +64,7 @@ export function issueTask(issue, rules, tracker) {
         priority: issuePriority(issue.labels, rules.priorities),
         owner: issueOwner(issue, rules),
         outcome: issueOutcome(issue),
+        design: issue.labels.some((label) => label.toLowerCase() === DESIGN_LABEL),
     };
 }
 /**

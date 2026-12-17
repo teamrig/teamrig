@@ -3,6 +3,7 @@ import { ENV, KIT_NAME } from "../../core/home.js";
 import { sessionTitleOf } from "../../names/title.js";
 import { bindByEnv, bindByProcess, bindByTitle, bindHint, boundElsewhereNote, hintReason, processBoundNote, refreshedIn } from "../../hooks/bind.js";
 import { firstHint, JsonlHintLog } from "../../hooks/hint-log.js";
+import { isHostTitle, recordHostTitle } from "../../hooks/host-title.js";
 import { injectFor } from "../../inbox/inject.js";
 import { RefreshStore } from "../../refresh/store.js";
 import { agedLogOf } from "../aged-logs.js";
@@ -21,6 +22,36 @@ export async function readTitle(runtime, source) {
     }
     catch (error) {
         return { kind: 'failed', error: errorMessage(error) };
+    }
+}
+const NO_TITLE = { kind: 'read', title: undefined };
+/**
+ * The title read at a session's start, with one the host gave a fork read as none (hooks/host-title.ts): recorded,
+ * so the prompts after read it as none too, and the tab gets its session's name back instead of a rename. A log that
+ * cannot be written leaves the title as read.
+ */
+export async function titleAtStart(runtime, kit, start, hostSession, read) {
+    if (start !== 'forked' || hostSession === undefined || read.kind === 'failed' || read.title === undefined) {
+        return read;
+    }
+    try {
+        await recordHostTitle(new JsonlHintLog(agedLogOf(runtime, kit.paths, 'bind-hints')), hostSession, read.title, new Date(runtime.clock.now()));
+        return NO_TITLE;
+    }
+    catch {
+        return read;
+    }
+}
+/** The title read at a prompt, with the one the host gave the session at its fork (titleAtStart) read as none. */
+export async function titleAtPrompt(runtime, kit, hostSession, read) {
+    if (read.kind === 'failed' || read.title === undefined) {
+        return read;
+    }
+    try {
+        return (await isHostTitle(new JsonlHintLog(agedLogOf(runtime, kit.paths, 'bind-hints')), hostSession, read.title)) ? NO_TITLE : read;
+    }
+    catch {
+        return read;
     }
 }
 /** The other teams of `team`'s tree, read from every team config of the kit home. */

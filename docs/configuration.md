@@ -506,19 +506,20 @@ How teamrig worktree add --task names a new branch, and so its worktree folder: 
 | --- | --- | --- | --- |
 | `pattern` | string | `"{type}/{id}-{slug}"` | The pattern for every branch type without its own: the default gives Conventional Branch names such as feat/t12-parser. |
 | `typePatterns` | map from string to string |  | Per branch type, such as release, its own pattern in place of pattern. |
-| `itemTypes` | [object](#deliverybranchesitemtypes) |  | Per item type, the branch type its branch takes; an item type left out keeps its default (task: feat, bug: fix). |
+| `itemTypes` | [object](#deliverybranchesitemtypes) |  | Per item type, the branch type its branch takes; an item type left out keeps its default (task: feat, bug: fix, design: docs). |
 | `classes` | map from string to string |  | Per work class (priorities.classes), the branch type its tasks' branches take, in place of their item type's, such as chore for Improvements. |
 | `slugMax` | integer (8 to 100) | `40` | The slug, made from the task's title (lowercase words joined by -, task ids left out), is cut at a word to at most this many characters. |
 | `enforce` | boolean | `true` | teamrig worktree add refuses a new branch whose name matches neither pattern nor a typePatterns entry, naming them, so a project never mixes branch styles; a git push of a task branch and a queued ship take such a name only when origin has the branch already. A retry suffix (-2) after a name a pattern makes passes too. false lets any branch name through. |
 
 ## `delivery.branches.itemTypes`
 
-Per item type, the branch type its branch takes; an item type left out keeps its default (task: feat, bug: fix).
+Per item type, the branch type its branch takes; an item type left out keeps its default (task: feat, bug: fix, design: docs).
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
 | `task` | string | `"feat"` | The branch type of a task's branch. |
 | `bug` | string | `"fix"` | The branch type of a bug's branch. |
+| `design` | string | `"docs"` | The branch type of a design's branch: its text is a document. |
 
 ## `delivery.wait`
 
@@ -709,7 +710,7 @@ The team's GitHub repositories. teamrig issue sync reads their issues into the r
 | `watcher` | [session name](#shared-types) |  | The session that hears the pull request news no task owner takes: a pull request from a fork or by an author outside the repository, or from a branch that names no task, and a mention no one else takes. Unset, the first holder of a service role holding issue close, the session that answers on GitHub, else the lead. Who watches is staffing, so the lead may set it with teamrig config set, to one of the sessions. |
 | `issueAtAdd` | string (at least 1 character) |  | The repository, one of repos, a new task's issue opens in. While set, teamrig add opens the task's issue there with the public wording given (--issue and --issue-body), records why the task stays local (--local) or why its issue opens later from the holder of the issue migrate role (--issue-later), and adds no task with none of them, so every task has its issue from the start or says why not. Unset, the default: an add opens an issue only when asked. |
 | `acceptLabel` | string (1 to 50 characters, matching `^[^\r\n]+$`) | `"teamrig"` | The label that lets an issue by an author outside the repository (not its owner, an organization member or a collaborator) become a task: it counts when someone other than the author added it last and the title and body were not edited after that. Matched without case. |
-| `designAssignees` | array (at most 10 items) of string (at most 39 characters, matching `^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`) | `[]` | The GitHub logins design issues go to, such as the team owner: the status push assigns an open design issue no one is assigned to all of them, teamrig issue migrate each design issue it opens, and teamrig issue assign may add them before it is agreed; matched without case. Every other login stays refused on a design issue until its design label comes off. Empty, the default: no one. |
+| `designAssignees` | array (at most 10 items) of string (at most 39 characters, matching `^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`) | `[]` | The GitHub logins design issues go to, such as the team owner: the status push assigns an open design issue no one is assigned to all of them, teamrig issue migrate and teamrig issue open each design issue they open, and teamrig issue assign may add them before it is agreed; matched without case. Every other login stays refused on a design issue until its design label comes off. Empty, the default: no one. |
 
 ## `github.fields`
 

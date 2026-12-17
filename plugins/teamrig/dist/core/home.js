@@ -55,6 +55,13 @@ export const SERVE_RECORD = 'serve.json';
  * calls never need it, as the CLI reads the register directly.
  */
 export const KIT_SECRET_ENTRIES = [SERVE_RECORD];
+/**
+ * The kit home's folder of teamrig's release clones (T5714): the install script's (`install/teamrig`,
+ * src/install/install-teamrig.ts), which `teamrig kit install` copies into `versions` and whose bin an install before
+ * T5734 put on PATH by hand, and `teamrig kit update`'s staging clone. Code a person runs comes from there, so only the
+ * install script and teamrig write it and the install guard keeps it from sessions.
+ */
+export const KIT_CLONES_FOLDER = 'install';
 /** The team's folder. The id is checked here too, since it becomes part of a path. */
 export function teamHome(kitHome, team) {
     if (!ID_PATTERN.test(team)) {

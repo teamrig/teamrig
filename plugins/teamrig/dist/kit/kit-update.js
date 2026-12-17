@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { KIT_CLONES_FOLDER } from "../core/home.js";
 import { compareVersions, parseVersion } from "../core/release-version.js";
 import { checkAttestation } from "./kit-attestation.js";
 import { channelReleaseOf, cloneRelease, KIT_CHANNELS, listChannel } from "./kit-release.js";
@@ -37,9 +38,9 @@ export async function findKitUpdate(ports, channel) {
         return { kind: 'older', release, current };
     return order === 0 ? { kind: 'current', release, current } : { kind: 'newer', release, current };
 }
-/** The folder of the kit home's `install/` a run clones into, removed before and after. */
+/** The folder of the kit home's clones folder (`install/`, which the install guard keeps) a run clones into, removed before and after. */
 export function kitUpdateCloneFolder(kitHome, pid) {
-    return join(kitHome, 'install', `kit-update-${pid}`);
+    return join(kitHome, KIT_CLONES_FOLDER, `kit-update-${pid}`);
 }
 /**
  * Clones `release` by its tag, checks its attestation unless the person skipped it, and installs it: current moves to

@@ -169,9 +169,10 @@ describe('branchNameFor', () => {
 describe('taskBranchName', () => {
   const task: BranchTask = { id: 'T12', title: 'Parse the input (T11)', owner: 'web', ref: 'gh:acme/app#933', itemType: 'task', workClass: 'Roadmap' };
 
-  it("names a task's branch feat and a bug's fix by default", () => {
+  it("names a task's branch feat, a bug's fix and a design's docs by default", () => {
     assert.deepEqual(taskBranchName(task, DEFAULT_BRANCHES, undefined), { kind: 'name', branch: 'feat/t12-parse-the-input' });
     assert.deepEqual(taskBranchName({ ...task, itemType: 'bug' }, DEFAULT_BRANCHES, undefined), { kind: 'name', branch: 'fix/t12-parse-the-input' });
+    assert.deepEqual(taskBranchName({ ...task, itemType: 'design' }, DEFAULT_BRANCHES, undefined), { kind: 'name', branch: 'docs/t12-parse-the-input' });
   });
 
   it("takes the given type over the work class's, and the class's over the item type's", () => {

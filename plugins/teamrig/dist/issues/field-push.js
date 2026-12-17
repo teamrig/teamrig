@@ -51,7 +51,7 @@ export function planFieldPush(input) {
     const room = Math.max(0, input.writes);
     return { writes: planned.slice(0, room), deferred: Math.max(0, planned.length - room), notes: [...notes] };
 }
-/** What a task's issue is typed as: a design issue by its label, a goal by its parts, a bug by its type, else a task. */
+/** What a task's issue is typed as: a design issue by its label, a goal by its parts, a bug or design by its type, else a task. */
 export function kindOf(task, labels) {
     if (labels.some((label) => label.toLowerCase() === DESIGN_LABEL)) {
         return 'design';
@@ -59,7 +59,7 @@ export function kindOf(task, labels) {
     if (isGoal(task)) {
         return 'goal';
     }
-    return task.type === 'bug' ? 'bug' : 'task';
+    return task.type === 'bug' || task.type === 'design' ? task.type : 'task';
 }
 /** One line for each planned write, as the push prints it. */
 export function fieldWriteLine(write) {

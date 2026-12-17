@@ -47,6 +47,7 @@ const TASK_FIELD_DEFAULTS = {
     workClass: null,
     prepares: null,
     level: null,
+    designFile: null,
 };
 /**
  * The fold fields a line of layout 6 or later leaves out while they hold the value a new task starts with (fold.ts

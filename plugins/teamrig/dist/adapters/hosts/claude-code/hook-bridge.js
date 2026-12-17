@@ -24,6 +24,8 @@ const START_KINDS_BY_WORD = new Map([
     ['resume', 'resumed'],
     ['clear', 'cleared'],
     ['compact', 'compacted'],
+    // A /branch: Claude Code writes the fork's own title (`<title> (Branch)`) before this start fires.
+    ['fork', 'forked'],
 ]);
 /** A Claude Code session id, as hook stdin carries it: any other text is no session. */
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

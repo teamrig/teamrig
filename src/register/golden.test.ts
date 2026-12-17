@@ -45,6 +45,7 @@ describe('golden register logs', () => {
       workClass: null,
       prepares: null,
       level: null,
+      designFile: null,
       review: {},
       reparks: 0,
       watch: null,

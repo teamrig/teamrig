@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.574.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.573.0...teamrig-v0.574.0) (2026-12-17)
+
+
+### Features
+
+* **register:** a design item type, typed as a design issue and a docs branch (T7233) ([2b1c900](https://github.com/teamrig/teamrig/commit/2b1c9009566c1dbfd06b5a240cad5adbe105fc6f))
+* **register:** a design task keeps its type once an approval is asked or given (T7233) ([3b8d581](https://github.com/teamrig/teamrig/commit/3b8d581ff830c156468badd7ba83c02a720cf082))
+* **register:** a design task names the file its text is in, --design-file (T7233) ([65c6ca4](https://github.com/teamrig/teamrig/commit/65c6ca4ede4bf3510f62d5327c8543155b4b499f))
+* **register:** a design-titled task is asked to be marked a design (T7233) ([392d0bc](https://github.com/teamrig/teamrig/commit/392d0bc31d16f94e4e3301753cf8a793e55703f7))
+* **sync:** a design-labelled issue's task is a design task (T7233) ([9851c5b](https://github.com/teamrig/teamrig/commit/9851c5b75b9f6b873570c2540d1d28f9e39d9df6))
+
+
+### Bug Fixes
+
+* **hooks:** Claude Code's fork start reaches the core as forked, and a fork keeps the carried jobs record (T6890) ([8e76c91](https://github.com/teamrig/teamrig/commit/8e76c9150ca54b25e58a8c7ce8d4a53e95f7a813))
+* **hooks:** the title a host gives a fork is not read as a rename, so the tab gets its session's name back (T6890) ([ce3048a](https://github.com/teamrig/teamrig/commit/ce3048a9e1e0212056f59bdc10a64b3974e46ae1))
+* **issues:** issue open assigns a design issue it opens to the design assignees (T7255) ([1513a98](https://github.com/teamrig/teamrig/commit/1513a98e24dd525d9b19c50df35dd6b792cd30bb))
+* **issues:** issue open's help names the design assignees without the tracker's key (T7255) ([a471879](https://github.com/teamrig/teamrig/commit/a471879a9865385a88d4b4fc768486a3165af473))
+* **issues:** the status push assigns the design assignees to a design issue its finished task holds (T7255) ([46f6e61](https://github.com/teamrig/teamrig/commit/46f6e617007849f78c00a90e89e83d59423efd08))
+
 ## [0.573.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.572.0...teamrig-v0.573.0) (2026-12-16)
 
 

@@ -776,6 +776,33 @@ describe('teamrig issue open (T4860)', () => {
     assert.equal(kit.files.get(EVENTS_PATH) ?? '', '');
   });
 
+  it('assigns an issue labelled design to the design assignees the repository may assign, and a plain one to no one', async () => {
+    const kit = new CliHarness({ ...TEAM, github: { repos: ['acme/web'], designAssignees: ['MonaLisa', 'outsider'] } });
+    await kit.files.write(BODY, 'How should retries work?');
+    const gh = new FakeGh().holds('acme/web', []).hasLabels('acme/web', ['design', 'type: bug']).cannotAssign('acme/web', ['outsider']).spells('MonaLisa');
+    const design = await kit.run([...OPEN, '--label', 'design'], { ...AS_LEAD, gh });
+    assert.equal(design.code, EXIT.ok, [...design.stdout, ...design.stderr].join('\n'));
+    assert.deepEqual(design.stdout.slice(1), [
+      'OPENED acme/web#1: Login fails after a reset',
+      'UNASSIGNED acme/web#1: outsider may not be assigned there (not a person with access to it); name a login that may under github.designAssignees',
+      'ASSIGNED acme/web#1 to MonaLisa',
+    ]);
+    assert.equal(gh.ran.filter((request) => isIssueAssign(request.args)).length, 1);
+    const plain = new FakeGh().holds('acme/web', []).hasLabels('acme/web', ['type: bug']);
+    const bug = await kit.run([...OPEN, '--label', 'type: bug'], { ...AS_LEAD, gh: plain });
+    assert.equal(bug.code, EXIT.ok, [...bug.stdout, ...bug.stderr].join('\n'));
+    assert.deepEqual(plain.ran.filter((request) => isIssueAssign(request.args) || isUserRead(request.args) || isIssueAssigneeRead(request.args)), []);
+  });
+
+  it('says how to assign a design issue by hand when the assign fails, as no task holds it for the status push', async () => {
+    const kit = new CliHarness({ ...TEAM, github: { repos: ['acme/web'], designAssignees: ['MonaLisa'] } });
+    await kit.files.write(BODY, 'How should retries work?');
+    const gh = new FakeGh().holds('acme/web', []).hasLabels('acme/web', ['design']).failsWrite({ end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'HTTP 502\n' });
+    const result = await kit.run([...OPEN, '--label', 'design'], { ...AS_LEAD, gh });
+    assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+    assert.match(result.stdout.at(-1) ?? '', /^UNASSIGNED acme\/web#1: .*; assign it with teamrig issue assign acme\/web#1 --add monalisa$/u);
+  });
+
   it('fails with exit 1 and opens nothing for a label the repository lacks', async () => {
     const kit = await openKit();
     const gh = new FakeGh().holds('acme/web', []).hasLabels('acme/web', ['type: bug']);

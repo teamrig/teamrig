@@ -13,7 +13,7 @@ async function said(host: FakeIssueHost, draft: IssueDraft = DRAFT): Promise<{ l
   const opened = await openIssue(host, draft, (line) => {
     lines.push(line);
   });
-  return { lines, opened };
+  return { lines, opened: opened !== undefined };
 }
 
 describe('issue open (T4860)', () => {

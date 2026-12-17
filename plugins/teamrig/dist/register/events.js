@@ -24,7 +24,7 @@ import { parseWaits } from "./waits.js";
  * (T1306), an update's `waits` (T1295), a task's `noGoal` mark (T1730), an update's `decided` mark (T1366) and its
  * `sizeBase` (T649), a task's `workClass` (T2076), a start's `oneCommit` mark (T2110), an update's hand step `audit`
  * (T2312), a card's `affects` (T2623), a task's `prepares` marker (T2453), an update's `securityVerdict` (T2761), a task's `blocker` mark on p0 (T4329)
- * and its `level` (T5201), which an older reader ignores, and the `imported` record (T5950), which it skips as unreadable:
+ * and its `level` (T5201), its `designFile` (T7206), which an older reader ignores, and the `imported` record (T5950), which it skips as unreadable:
  * each reads there as none (an answered update as a note alone). An older teamrig re-serialized the events of the snapshot a rotation or
  * `compact` rewrites, so it dropped such a field there (the archive keeps the lines as written); this one copies
  * each kept line as written (compaction.ts).
@@ -51,15 +51,20 @@ export const BLOCKER_FIELD = 'blocker';
 export function diskPriority(fields) {
     return fields.priority === BLOCKER_PRIORITY_ID ? { ...fields, priority: 0, [BLOCKER_FIELD]: true } : fields;
 }
+/** A design file path as a line holds it: one line of text, not blank. */
+export function isDesignFile(value) {
+    return typeof value === 'string' && value.trim() !== '' && !/[\r\n]/.test(value);
+}
 /** True for a prep marker as a line holds it: a goal tag and a slice from FIRST_SLICE. */
 export function isTaskPrep(value) {
     return isRecord(value) && typeof value['goal'] === 'string' && GOAL_TAG.test(value['goal']) && isSlice(value['slice']);
 }
 /**
- * What a register item is (`--type`): a `task`, the default, or a `bug`, such as a fix, an incident, the investigation
- * of a failure, a bug's design or the decision about one. What each type does is its row in item-types.ts.
+ * What a register item is (`--type`): a `task`, the default; a `bug`, such as a fix, an incident, the investigation
+ * of a failure, a bug's fix design or the decision about one; or a `design`, a technical design to be agreed before
+ * it is built (T7206). What each type does is its row in item-types.ts.
  */
-export const ITEM_TYPES = ['task', 'bug'];
+export const ITEM_TYPES = ['task', 'bug', 'design'];
 export function isItemType(value) {
     return ITEM_TYPES.some((type) => type === value);
 }
@@ -78,7 +83,7 @@ const LEGACY_KINDS = new Map([
     ['problem', { type: 'bug', critical: false }],
     ['critical', { type: 'bug', critical: true }],
 ]);
-export const TASK_FIELD_NAMES = ['title', 'description', 'owner', 'source', 'ref', 'priority', 'due', 'goals', 'noGoal', 'week', 'after', 'size', 'type', 'critical', 'pin', 'exempt', 'workClass', 'prepares', 'level'];
+export const TASK_FIELD_NAMES = ['title', 'description', 'owner', 'source', 'ref', 'priority', 'due', 'goals', 'noGoal', 'week', 'after', 'size', 'type', 'critical', 'pin', 'exempt', 'workClass', 'prepares', 'level', 'designFile'];
 /** The lead's answer to the approval a waiting task asks of it (T684): given, or declined with the note saying why. */
 export const APPROVAL_VERDICTS = ['approved', 'declined'];
 export function isApprovalVerdict(value) {
@@ -108,7 +113,7 @@ export function sizeProblem(value) {
 const STATUS_NAME = /^[a-z]+(?:-[a-z]+)*$/;
 /**
  * The record an event is written as. A create line leaves out an empty `after`, a null `description`, `size`, `type`,
- * `pin`, `workClass`, `prepares` or `level` and a false `critical` or `noGoal`, which read back as none, so a task without them costs
+ * `pin`, `workClass`, `prepares`, `level` or `designFile` and a false `critical` or `noGoal`, which read back as none, so a task without them costs
  * no bytes and its line is the one an older teamrig wrote. A blocker priority, a create's or an update's, is written as
  * p0 with BLOCKER_FIELD (diskPriority).
  */
@@ -130,7 +135,8 @@ export function eventRecord(event) {
         (name === 'exempt' && task.exempt === null) ||
         (name === 'workClass' && task.workClass === null) ||
         (name === 'prepares' && task.prepares === null) ||
-        (name === 'level' && task.level === null);
+        (name === 'level' && task.level === null) ||
+        (name === 'designFile' && task.designFile === null);
     return { ...event, task: Object.fromEntries(Object.entries(task).filter(([name]) => !left(name))) };
 }
 /** Parses one JSONL record. Unknown extra fields are ignored so later minor additions stay readable. */
@@ -486,6 +492,12 @@ function readField(fields, name, value, blocker) {
                 return `bad level ${JSON.stringify(value)}`;
             }
             fields.level = typeof value !== 'string' ? null : isTaskLevel(value) ? value : 'feature';
+            return undefined;
+        case 'designFile':
+            if (value !== undefined && value !== null && !isDesignFile(value)) {
+                return `bad designFile ${JSON.stringify(value)}`;
+            }
+            fields.designFile = isDesignFile(value) ? value : null;
             return undefined;
     }
 }

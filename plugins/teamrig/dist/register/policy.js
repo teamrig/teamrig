@@ -221,6 +221,8 @@ export class RegisterPolicy {
             // A lead marks what a task prepares with `update` once it exists, where the policy knows who marks it.
             prepares: null,
             level: input.level ?? null,
+            // Its owner names a design file with `update` once the task is a design, which a new one need not be yet.
+            designFile: null,
         };
         if (fields.description === null && this.config.register.requireDescription) {
             return refuse(DESCRIPTION_NEEDED);
@@ -1158,7 +1160,7 @@ export class RegisterPolicy {
         const pinned = changes.pin === undefined ? undefined : this.pinProblem(task.id, changes.owner ?? task.owner, caller, changes.pin);
         const prepared = changes.prepares === undefined ? undefined : this.prepProblem(task.id, changes.owner ?? task.owner, caller, changes.prepares, goalTags);
         const exempted = changes.exempt === undefined ? undefined : this.exemptProblem(task.id, changes.owner ?? task.owner, caller, changes.exempt);
-        const marked = pinned ?? prepared ?? exempted;
+        const marked = pinned ?? prepared ?? exempted ?? designTypeProblem(task, changes) ?? designFileProblem(task, changes);
         if (marked !== undefined) {
             return refuse(marked);
         }
@@ -1312,8 +1314,8 @@ export class RegisterPolicy {
         if (!input.ref.startsWith(prefix)) {
             return refuse(`ref ${input.ref} is not a ${source} ref: it starts with ${prefix}`);
         }
-        const { note, due, exempt, ...given } = input;
-        const fields = { ...given, source, due: due ?? null, goals: [], noGoal: false, week: null, after: [], size: null, type: null, critical: false, pin: null, exempt: exempt === true ? source : null, workClass: null, prepares: null, level: null };
+        const { note, due, exempt, type, ...given } = input;
+        const fields = { ...given, source, due: due ?? null, goals: [], noGoal: false, week: null, after: [], size: null, type: type ?? null, critical: false, pin: null, exempt: exempt === true ? source : null, workClass: null, prepares: null, level: null, designFile: null };
         const holder = [...state.tasks.values()].find((task) => task.ref === input.ref);
         if (holder !== undefined) {
             return refuse(`${holder.id} already has ref ${input.ref}`);
@@ -1322,7 +1324,8 @@ export class RegisterPolicy {
         return problem === undefined ? ok({ fields, note: note ?? null }) : refuse(problem);
     }
     /**
-     * A title, description or priority the tracker changed, on the import's own task only. A field the task already has
+     * A title, description or priority the tracker changed, on the import's own task only, and the design type a design
+     * label gives a task of no type (a type the team set stands). A field the task already has
      * is left out, judged under the lock, so a sync that raced another changes nothing twice. A task whose line left
      * its description out is judged by its mark (description-cut.ts), or every sync would write the body again.
      */
@@ -1335,6 +1338,7 @@ export class RegisterPolicy {
             ...(changes.title !== undefined && changes.title !== task.title ? { title: changes.title } : {}),
             ...(changes.description !== undefined && !holdsDescription(task, changes.description) ? { description: changes.description } : {}),
             ...(changes.priority !== undefined && changes.priority !== task.priority ? { priority: changes.priority } : {}),
+            ...(changes.type !== undefined && task.type === null ? { type: changes.type } : {}),
         };
         if (Object.keys(changed).length === 0) {
             return refuse('nothing to change');
@@ -1446,8 +1450,8 @@ export class RegisterPolicy {
 /** The texts whose length is judged against their own limit, not `maxText`. */
 const OWN_LIMITS = ['title', 'description'];
 function pickFields(task) {
-    const { title, description, owner, source, ref, priority, due, goals, noGoal, week, after, size, type, critical, pin, exempt, workClass, prepares, level } = task;
-    return { title, description, owner, source, ref, priority, due, goals, noGoal, week, after, size, type, critical, pin, exempt, workClass, prepares, level };
+    const { title, description, owner, source, ref, priority, due, goals, noGoal, week, after, size, type, critical, pin, exempt, workClass, prepares, level, designFile } = task;
+    return { title, description, owner, source, ref, priority, due, goals, noGoal, week, after, size, type, critical, pin, exempt, workClass, prepares, level, designFile };
 }
 /** An update naming goals for a task said to serve none also clears that mark, which a task with goals cannot hold. */
 function clearNoGoal(task, changes) {
@@ -1458,6 +1462,29 @@ function reviewedTypes() {
     return ITEM_TYPES.filter((type) => ITEM_TYPE_TRAITS[type].review).join('|');
 }
 /** An update moving a critical item to a type without a review also clears its critical mark, which that type cannot hold. */
+/**
+ * Why a design task may not leave its type: it waits on an approval, or one was already given. The design type is what
+ * asks the security reviewer's approval (ITEM_TYPE_TRAITS securityApproval), so a type change then would drop that
+ * review from a design under way or already approved; before any approval was asked, a mistyped task is fixed freely.
+ */
+function designTypeProblem(task, changes) {
+    if (task.type !== 'design' || changes.type === undefined || changes.type === 'design') {
+        return undefined;
+    }
+    const approving = task.waits.some((reason) => reason.kind === 'approval') || task.approvals.decided !== null;
+    return approving ? `${task.id} is a design task with an approval asked or given: its type stays design, so its security review stands` : undefined;
+}
+/**
+ * Why an update may not name a design file (T7206), or undefined when it may: the file holds a design task's text, so
+ * a task that is no design, after this update, has none to name. Clearing it (`none`) always passes. Who names it is
+ * the task's owner alone, as the field is no LEAD_FIELDS one.
+ */
+function designFileProblem(task, changes) {
+    if (changes.designFile === undefined || changes.designFile === null || (changes.type ?? task.type) === 'design') {
+        return undefined;
+    }
+    return `${task.id} is no design task: --design-file names a design's text, so mark it --type design first (the same update may)`;
+}
 function clearCritical(task, changes) {
     return changes.type !== undefined && changes.critical === undefined && task.critical && !traitsOf({ type: changes.type }).review ? { ...changes, critical: false } : changes;
 }

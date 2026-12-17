@@ -51,6 +51,7 @@ const richTask: Task = testTask({
   workClass: 'Roadmap',
   prepares: { goal: 'G1', slice: 2 },
   level: 'feature',
+  designFile: 'docs/design/health-check.md',
   status: 'waiting',
   note: 'waits on the lead',
   evidence: 'commit abc1234',
@@ -146,7 +147,7 @@ describe('task lines', () => {
     const task = testTask({ id: 'T7' });
     const written = onDisk(task)['task'];
     assert.ok(isRecord(written));
-    for (const key of ['description', 'ref', 'due', 'goals', 'noGoal', 'week', 'after', 'size', 'type', 'critical', 'pin', 'exempt', 'workClass', 'prepares']) {
+    for (const key of ['description', 'ref', 'due', 'goals', 'noGoal', 'week', 'after', 'size', 'type', 'critical', 'pin', 'exempt', 'workClass', 'prepares', 'designFile']) {
       assert.equal(Object.hasOwn(written, key), false, `${key} is written at its default`);
     }
     assert.equal(written['note'], null, 'a fold field is still written');

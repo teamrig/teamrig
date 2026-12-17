@@ -27,6 +27,7 @@ const fields = (owner: string): TaskFields => ({
   workClass: null,
   prepares: null,
   level: null,
+  designFile: null,
 });
 
 function create(id: string, owner: string): RegisterEvent {

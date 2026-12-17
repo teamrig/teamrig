@@ -3,7 +3,7 @@ import { ID_PATTERN, NAME_PATTERN, NAME_RULE } from "../core/ids.js";
 import { parseTypedInstant, parseUtcDay, storedDeadline, typedDeadline, typedTimeHint } from "../core/time.js";
 import { isFullCommitSha } from "../register/approval.js";
 import { COMMIT_USAGE, OPTION_SEPARATOR, optionsSplitText, splitOptions } from "../register/card.js";
-import { isItemType, isTaskLevel, ITEM_TYPES, MAX_SIZE_PCT, sizeProblem, TASK_LEVELS } from "../register/events.js";
+import { isDesignFile, isItemType, isTaskLevel, ITEM_TYPES, MAX_SIZE_PCT, sizeProblem, TASK_LEVELS } from "../register/events.js";
 import { FIRST_SLICE, GOAL_TAG, isSlice } from "../register/goals.js";
 import { BLOCKER_PRIORITY_ID, BLOCKER_PRIORITY_TEXT, isTaskStatus, LEGACY_WAITING_HINT, LEGACY_WAITING_STATUS, priorityText, TASK_ID, TASK_STATUSES } from "../register/model.js";
 import { WAITS_USAGE } from "../register/policy.js";
@@ -173,7 +173,7 @@ export function exemptOf(switches, by) {
     }
     return switches.has('exempt') ? { exempt: by } : switches.has('not-exempt') ? { exempt: null } : {};
 }
-/** `--type task|bug`: what the item is (T1252); `--type task` also tells the bug hint the task is no bug. */
+/** `--type task|bug|design`: what the item is (T1252, T7233); `--type task` also tells the bug hint the task is no bug. */
 export function typeOf(text) {
     if (!isItemType(text)) {
         throw new UsageError(`--type "${text}" is not ${ITEM_TYPES.join('|')}`);
@@ -184,6 +184,13 @@ export function typeOf(text) {
 export function levelOf(text) {
     if (!isTaskLevel(text)) {
         throw new UsageError(`--level "${text}" is not ${TASK_LEVELS.join('|')}`);
+    }
+    return text;
+}
+/** `--design-file <path>`: the file a design task's text is in (T7206), one line of text. */
+export function designFileOf(text) {
+    if (!isDesignFile(text)) {
+        throw new UsageError(`--design-file "${text}" is not a path on one line, or ${NONE}`);
     }
     return text;
 }
@@ -375,6 +382,10 @@ export function changesOf(flags, times) {
     const level = flags.get('level');
     if (level !== undefined) {
         changes.level = level === NONE ? null : levelOf(level);
+    }
+    const designFile = flags.get('design-file');
+    if (designFile !== undefined) {
+        changes.designFile = designFile === NONE ? null : designFileOf(designFile);
     }
     return changes;
 }

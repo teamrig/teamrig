@@ -117,6 +117,7 @@ function issueSteps(issue, wanted, holders, rules, tracker) {
             owner: wanted.owner,
             ref: wanted.ref,
             priority: wanted.priority,
+            ...(wanted.design ? { type: 'design' } : {}),
             ...(earlier === undefined ? {} : { note: `follows ${earlier.id}, archived ${earlier.status}: the issue changed on ${tracker.name} after that task's last change` }),
         };
         return { known: false, steps: [{ kind: 'add', ref: wanted.ref, input }] };
@@ -141,13 +142,16 @@ function namesText(names) {
 /**
  * The priority the issue now gives, and with `followsText` its title and description, where they differ from the
  * task's. The description is judged by holdsDescription, as the snapshot's task lines leave descriptions out: a plain
- * comparison would see every such task as changed and write its body again at each sync.
+ * comparison would see every such task as changed and write its body again at each sync. A design label marks a task
+ * of no type a design task; a type the team gave stands, and a label taken off unmarks nothing, as a maintainer takes
+ * it off once the design is agreed while its task still carries the work.
  */
 function fieldChanges(task, wanted, followsText) {
     return {
         ...(!followsText || task.title === wanted.title ? {} : { title: wanted.title }),
         ...(!followsText || holdsDescription(task, wanted.description) ? {} : { description: wanted.description }),
         ...(task.priority === wanted.priority ? {} : { priority: wanted.priority }),
+        ...(wanted.design && task.type === null ? { type: 'design' } : {}),
     };
 }
 /**

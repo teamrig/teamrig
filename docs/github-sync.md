@@ -3,7 +3,9 @@
 `teamrig issue sync` brings the issues of your GitHub repositories into the task list, one way only. Each open issue
 written by the repository's people, or accepted by them ([Whose issues become tasks](#whose-issues-become-tasks)),
 becomes a task (source `github`, ref `gh:<owner>/<name>#<number>`), and its title, description (the issue's body),
-priority and open or closed state follow GitHub on every run. The sync never goes the other way: it never creates,
+priority and open or closed state follow GitHub on every run. An issue labelled `design` makes its task, if it has no
+type, a design task (`--type design`); the label taken off later, at agreement, leaves the task a design task, and a
+type your team gave stands. The sync never goes the other way: it never creates,
 edits, comments on or closes anything on GitHub, and a task added with `teamrig add` stays on your machine. The
 writes are all run by hand: `teamrig issue migrate` moves tasks you choose to new issues, once
 ([Moving your tasks to issues](#moving-your-tasks-to-issues)), `teamrig issue reply`, `teamrig issue label`,

@@ -1,5 +1,5 @@
 import { basename, dirname, join } from 'node:path';
-import { KIT_INSTALL_ENTRIES, KIT_OVERLAY_FOLDER, resolveKitHome } from "../../core/home.js";
+import { KIT_CLONES_FOLDER, KIT_INSTALL_ENTRIES, KIT_OVERLAY_FOLDER, resolveKitHome } from "../../core/home.js";
 import { installGuardReply } from "../../hooks/install-guard.js";
 import { STAGING_FOLDER } from "../../team-move/import-apply.js";
 import { IMPORT_RECORD_PATH } from "../../team-move/import-writes.js";
@@ -22,7 +22,7 @@ async function importRecordPlacesOf(runtime) {
 }
 /**
  * The install guard's reply (T5278): a refusal of a session's own write of teamrig's install in the kit home (its
- * versions, `current`, bin and records, and the overlay's packages), of a shipped host's hook files or of a team's
+ * versions, `current`, bin and records, its release clones and the overlay's packages), of a shipped host's hook files or of a team's
  * import record; none when it lets the call go. It reads no team config, so a broken or missing one is no way around
  * it.
  */
@@ -48,12 +48,19 @@ export async function installGuardReplyOf(runtime, event) {
         what: "the task view overlay's packages",
         writer: '`teamrig overlay install --yes` writes it',
     };
+    // A clone there becomes the installed version, and an older install still runs its bin from PATH (T5714).
+    const clones = {
+        folder: kitHome,
+        entries: [KIT_CLONES_FOLDER],
+        what: "teamrig's release clones",
+        writer: '`node install-teamrig.ts` in your own terminal, or `teamrig kit update --yes`, writes it',
+    };
     return installGuardReply(event, {
         cwd: runtime.cwd,
         home: runtime.userHome,
         platform: runtime.platform,
         variables: runtime.env,
-        places: [install, staging, overlay, ...hookFilePlacesOf(runtime), ...skillFolderPlacesOf(runtime), ...(await importRecordPlacesOf(runtime))],
+        places: [install, clones, staging, overlay, ...hookFilePlacesOf(runtime), ...skillFolderPlacesOf(runtime), ...(await importRecordPlacesOf(runtime))],
         canonical: (path) => runtime.worktrees.files.canonical(path),
     });
 }

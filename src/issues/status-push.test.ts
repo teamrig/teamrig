@@ -548,6 +548,17 @@ describe('the assignee (T2999)', () => {
     assert.equal(plan.wantsViewer, false);
   });
 
+  it('assigns the design assignees to an open design issue a finished task holds, takes its status labels off and never closes it (T7255)', () => {
+    const issues = [testHostIssue(7, { labels: ['design'] }), testHostIssue(8, { labels: ['design', 'status:in progress'] }), testHostIssue(9, { labels: ['design'], assignees: ['someone'] })];
+    const tasks = [holding('T1', 7, { owner: 'bravo', status: 'done' }), holding('T2', 8, { owner: 'bravo', status: 'dropped' }), holding('T3', 9, { owner: 'bravo', status: 'done' })];
+    const plan = planPush(REPO, issues, tasks, { writesPerRun: 50, closes: false }, { ...who, design: ['monalisa'] });
+    assert.deepEqual(plan.changes.map(changeLine), ['ASSIGN acme/web#7 T1 done: assign monalisa', 'LABEL acme/web#8 T2 dropped: take off status:in progress, assign monalisa']);
+    assert.deepEqual(plan.heldCloses, []);
+    assert.deepEqual(plan.keptOpen.map((kept) => [kept.task, kept.why.kind]), [['T1', 'design'], ['T2', 'design'], ['T3', 'design']]);
+    const one = issuePushPlan({ repo: REPO, number: 7 }, holding('T1', 7, { owner: 'bravo', status: 'done' }), { state: 'open', labels: ['design'], assignees: [] }, { ...who, design: ['monalisa'] });
+    assert.deepEqual(one.changes.map(changeLine), ['ASSIGN acme/web#7 T1 done: assign monalisa']);
+  });
+
   it('leaves a refused design assignee out, as the host spells the rest, and never stands the viewer in for it (#1491)', () => {
     const read = { ...who, design: ['monalisa', 'Outsider', 'hubot'], refused: new Set(['outsider']), spelled: new Map([['monalisa', 'MonaLisa']]) };
     assert.deepEqual(designAssigneesOf(read), ['MonaLisa', 'hubot']);

@@ -172,8 +172,8 @@ stateDiagram-v2
   on it past the limit first. A plan (`--after`) or a wait (`--waits task:`, `--ask`) that would close a loop is
   refused: no task in a loop can finish.
 - `teamrig update` changes a task's title, owner, priority, ref, due date, goals, week, the tasks it comes after, its
-  size, its type or its critical mark (`--type task|bug`, `--critical`, `--not-critical`; `none` clears the ref, due
-  date, goals, week, plan or size), never the status; on a task it does not own, the lead may change the owner,
+  size, its type or its critical mark (`--type task|bug|design`, `--critical`, `--not-critical`; `none` clears the
+  ref, due date, goals, week, plan or size), never the status; on a task it does not own, the lead may change the owner,
   priority, due date, week, plan order, size, type, critical mark or pin (`--pin`: the task goes above every other
   task of its owner, one pin per owner, never set by the owner itself), and any session may add a `--note` alone as
   context.

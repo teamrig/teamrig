@@ -25,6 +25,7 @@ import { currentWeekOf } from "../../register/week.js";
 import { fitLines, leftOfWeek, overLimitFlag, weekFit } from "../../register/fit.js";
 import { heldFirst } from "../../register/leader-wait.js";
 import { bugHint } from "../../register/bug-hint.js";
+import { designHint } from "../../register/design-hint.js";
 import { similarTasks } from "../../register/similar-tasks.js";
 import { clipEnd } from "../../core/clip.js";
 import { withDescriptions } from "../card-texts.js";
@@ -255,7 +256,7 @@ async function addHere(args, runtime, caller) {
     }
     const code = report(runtime, end.verdict, 'ADDED', team);
     if (end.verdict.ok) {
-        noteBugHint(runtime, team, end.verdict.value.task);
+        noteTypeHint(runtime, team, end.verdict.value.task);
         const { task } = end.verdict.value;
         await noteSimilar(runtime, team, { id: task.id, title: task.title, description: input.description }, false);
         if (end.ref !== undefined) {
@@ -266,9 +267,12 @@ async function addHere(args, runtime, caller) {
     await wakeWaitedOn(runtime, team, by, end.verdict, told);
     return code;
 }
-/** A NOTE asking to mark the task a bug when its text reads like one and no one gave it a type (register/bug-hint.ts). */
-function noteBugHint(runtime, team, task) {
-    const hint = bugHint(task, team.config.register.review.hintPattern);
+/**
+ * A NOTE asking to mark a task no one gave a type: a design when its title opens as one (register/design-hint.ts), else
+ * a bug when its text reads like one (register/bug-hint.ts). A design's title may name a fix, so the design hint wins.
+ */
+function noteTypeHint(runtime, team, task) {
+    const hint = designHint(task) ?? bugHint(task, team.config.register.review.hintPattern);
     if (hint !== undefined) {
         runtime.out.stderr(`NOTE ${hint}`);
     }
@@ -589,7 +593,7 @@ export async function set(args, runtime) {
     }
     const exit = report(runtime, verdict, 'SET', team);
     if (verdict.ok && input.status === 'in-progress' && verdict.value.before?.status !== 'in-progress') {
-        noteBugHint(runtime, team, verdict.value.task);
+        noteTypeHint(runtime, team, verdict.value.task);
         await noteOverlaps(runtime, team, by, verdict.value.task, verdict.value.before);
     }
     const told = await tellLeadersOfWaits(runtime, team, by, verdict);

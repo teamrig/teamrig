@@ -63,10 +63,12 @@ Flags:
   at most 100). `plan` sums the week's sizes against what is left of the limit; `show` prints it, and its
   weighted tokens at the week's W per percent (learned from the meter log, else `budget.weeklyLimitW`, else the
   status line's estimate; see [teamrig budget](#teamrig-budget)) once known.
-- `--type task|bug`: what the item is: a task (the default) or a bug (a fix, an incident, a failure's
-  investigation, a problem's design or the decision on one); its line shows `bug`. A task with no type whose
+- `--type task|bug|design`: what the item is: a task (the default), a bug (a fix, an incident, a failure's
+  investigation, a problem's fix design or the decision on one) or a design (a technical design agreed before it is
+  built, which the team's security reviewer approves); its line shows `bug` or `design`. A task with no type whose
   title or description matches `register.review.hintPattern` prints a `NOTE` asking to type it, when it is added
-  and when it starts; `--type task` quiets it.
+  and when it starts; `--type task` quiets it. One whose title opens with "Design" or "Technical design" is asked to
+  be marked `--type design` instead.
 - `--critical`: marks a bug in a critical area, whose review asks `--harden` too; its line shows `critical bug`.
   Only with `--type bug`.
 - `--class <name>`: the work class, one of the team's `priorities.classes` (`Roadmap`, `Maintenance`, `Improvements` by
@@ -410,8 +412,9 @@ Flags:
   `set --status waiting --waits task:T5`). The owner or a leader above it changes it. A plan that would close a
   loop (`T5 -> T3 -> T5`: T3 already needs T5) is refused with the fix ([errors](errors.md)).
 - `--size <pct>|none`: a new size, in percent of the weekly usage limit, or `none` to clear it.
-- `--type task|bug`: makes the item a task or a bug (`--type task` also quiets the hint); the lead may type any
-  task. A critical bug made a task loses its critical mark.
+- `--type task|bug|design`: makes the item a task, a bug or a design (`--type task` also quiets the hint); the lead
+  may type any task. A critical bug made a task loses its critical mark. A design task keeps its type once an
+  approval is asked or given, so its security review stands.
 - `--class <name>|none`: a new work class, one of `priorities.classes` in any case, or `none` to clear it (it then counts as
   `priorities.defaultClass`); a leader above the owner may set it too. A class the team since renamed out of
   `priorities.classes` stays on the task until changed.
@@ -434,6 +437,9 @@ Flags:
   says. `add` takes no `--prepares`: mark the task once it exists. Its `list --all` row says `prepares G1:2`.
 - `--level feature|none`: makes the task a feature (see `add --level`), or `none` to make it a plain task again; the
   owner or a leader above it changes it.
+- `--design-file <path>|none`: names the one file a design task's text is in, which the security review reads;
+  `none` goes back to the default, `design.md` in the task's folder. Only the task's owner sets it, and only on a
+  design task (`--type design`, which the same update may give). Its `list --all` row says `design file <path>`.
 - `--later <date>|none`: the owner puts a waiting card off to that time, in place of an answer: it leaves the
   meeting's DECISIONS for its LATER block, and the decision batches, until the time passed, then is asked again;
   `none` brings it back at once. It goes with a `--note` alone (what the owner said), only on a task waiting on the
@@ -2203,8 +2209,11 @@ Opens one issue on one of the team's repositories through its tracker, so a skil
 own tool; it adds no task (`teamrig add --issue` opens a task's own issue). The title is one line of 1 to 256
 characters and the body, read from a file, is not empty; neither may hold a secret shape, private data or a task id,
 the checks of every issue teamrig opens. Each label must already be one of the repository's, read before the open,
-so a typo never makes a new label: make it on the host first. REFUSED (exit 2) on any of these, a repository not in
-the team's, or a positional. Exit 1 when the host failed, else 0.
+so a typo never makes a new label: make it on the host first. An issue labelled `design` is then assigned to each of
+[github.designAssignees] the repository may assign, as `teamrig issue migrate` does; an assign that fails says how
+to assign it by hand (`teamrig issue assign`), as no task holds the issue for the status push to assign it later, and
+stops nothing. REFUSED (exit 2) on any of these, a repository not in the team's, or a positional. Exit 1 when the
+open failed, else 0.
 
 Flags:
 
@@ -7841,7 +7850,7 @@ start a part of the name: it tells whose branch it is), `{issue}` (the number of
 `{slug}` (the title in lowercase words joined by `-`, task ids left out, cut at a word to
 [delivery.branches.slugMax], default 40) and `{session}` (the task's owner). The branch type is `--type` when
 given, else the one [delivery.branches.classes] maps the task's work class to, else the one
-[delivery.branches.itemTypes] maps its item type to (default: a task `feat`, a bug `fix`);
+[delivery.branches.itemTypes] maps its item type to (default: a task `feat`, a bug `fix`, a design `docs`);
 [delivery.branches.typePatterns] gives a branch type its own pattern. A branch name you give must match the pattern
 or a `typePatterns` entry too, so a project never mixes styles ([delivery.branches.enforce], default on; `false` lets
 any name through). Branches named before keep their names. A rebase or conflict fix goes back to the same branch
@@ -10639,8 +10648,8 @@ hook payload; otherwise a JSON permission decision `deny` with the reason naming
 ### teamrig hook install-guard
 
 Before a Write, Edit, MultiEdit, NotebookEdit, Bash or PowerShell call, refuses one that would write teamrig's own
-install in the kit home (its `versions`, `bin`, `current`, `current.json` and `installs.json`, and the task view
-overlay's packages in `overlay`) or the hook files of a
+install in the kit home (its `versions`, `bin`, `current`, `current.json` and `installs.json`, its release clones in
+`install`, and the task view overlay's packages in `overlay`) or the hook files of a
 host teamrig ships with (the files `teamrig skills step host.hooks-file` names): a file tool whose path reaches one by any
 spelling, or a shell line naming one at all. The kit's `teams/` and the Read tool stay open. See
 [Hooks and permissions](hooks.md#before-a-write-or-a-shell-command-the-install-guard).

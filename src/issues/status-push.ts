@@ -416,6 +416,9 @@ export function planPush(
     } else if (plan.kind === 'kept-open') {
       wantsViewer ||= plan.wantsViewer;
       keptOpen.push({ target, task: task.id, status: task.status, why: plan.why });
+      if (plan.change !== undefined) {
+        planned.push(plan.change);
+      }
     } else if (plan.kind === 'unchanged') {
       wantsViewer ||= plan.wantsViewer;
       unchanged += 1;
@@ -485,7 +488,10 @@ export type IssuePlan =
   | { readonly kind: 'change'; readonly change: IssueChange; readonly wantsViewer: boolean }
   | { readonly kind: 'unchanged'; readonly wantsViewer: boolean }
   | { readonly kind: 'closed-active' }
-  | { readonly kind: 'kept-open'; readonly why: KeptOpen['why']; readonly wantsViewer: boolean };
+  | { readonly kind: 'kept-open'; readonly why: KeptOpen['why']; readonly wantsViewer: boolean; readonly change?: IssueChange };
+
+/** How an open design issue looks while its talk goes on: no status label, no session claiming it (issueGoal). */
+const DESIGN_TALK: IssueGoal = { open: true, label: undefined, claim: false };
 
 /**
  * The push of the one issue `task` holds, planned against `issue` as the host has it now, the same way planPush plans
@@ -505,8 +511,15 @@ export function planIssue(target: IssueTarget, task: Task, issue: IssueNow, who?
     return { kind: 'closed-active' };
   }
   const kept = goal.open || issue.state === 'closed' ? undefined : closeLeft(target.repo, issue, who);
+  if (kept?.kind === 'design') {
+    // A design issue outlives the task that opened or answered it: its talk goes on, so it shows as design talk,
+    // with the design assignees when no one is assigned, as it would under an active task (T7255).
+    const assign = who !== undefined && issue.assignees.length === 0 ? designAssigneesOf(who) : undefined;
+    const change = changeFor(target, task, issue, DESIGN_TALK, { assign, unassign: [] });
+    return { kind: 'kept-open', why: kept, wantsViewer: false, ...(change === undefined ? {} : { change }) };
+  }
   if (kept !== undefined) {
-    return { kind: 'kept-open', why: kept, wantsViewer: kept.kind === 'taken' && who?.viewer.kind === 'unread' };
+    return { kind: 'kept-open', why: kept, wantsViewer: who?.viewer.kind === 'unread' };
   }
   const unassigned = goal.open && who !== undefined && issue.assignees.length === 0;
   const assigns = unassigned && goal.claim;
@@ -528,7 +541,8 @@ export function issuePushPlan(target: IssueTarget, task: Task, issue: IssueNow, 
   if (plan.kind === 'closed-active') {
     return { ...none, wantsViewer: false };
   }
-  return plan.kind === 'change' ? { ...none, changes: [plan.change], wantsViewer: plan.wantsViewer } : { ...none, unchanged: 1, wantsViewer: plan.wantsViewer };
+  const change = plan.kind === 'change' || plan.kind === 'kept-open' ? plan.change : undefined;
+  return change === undefined ? { ...none, unchanged: 1, wantsViewer: plan.wantsViewer } : { ...none, changes: [change], wantsViewer: plan.wantsViewer };
 }
 
 /** Who holds one issue as the push picks it (holders): the one task speaking for it, or the active tasks sharing it. */

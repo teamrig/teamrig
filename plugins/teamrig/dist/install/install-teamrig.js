@@ -108,6 +108,8 @@ export function installTeamrig(input, run) {
         lines.push(line);
         throw new InstallStop();
     };
+    // The kit home's clones folder (core/home.ts KIT_CLONES_FOLDER, which the install guard keeps from sessions), spelled
+    // here as this file imports nothing of teamrig's.
     const clone = path.join(input.kitHome, 'install', 'teamrig');
     const fresh = `${clone}.new-${input.stamp}`;
     const aside = `${clone}.old-${input.stamp}`;

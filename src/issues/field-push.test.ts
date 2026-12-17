@@ -159,5 +159,7 @@ describe('kindOf (T3406)', () => {
     assert.equal(kindOf({ after: ['T2'], type: 'bug' }, []), 'goal');
     assert.equal(kindOf({ after: [], type: 'bug' }, []), 'bug');
     assert.equal(kindOf({ after: [], type: null }, ['area:cli']), 'task');
+    assert.equal(kindOf({ after: [], type: 'design' }, []), 'design', 'a design task is a design issue without the label (T7233)');
+    assert.equal(kindOf({ after: ['T2'], type: 'design' }, []), 'goal', 'a design with parts is typed by them, as a bug is');
   });
 });
