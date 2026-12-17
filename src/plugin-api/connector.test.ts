@@ -12,7 +12,8 @@ const NOT_DEFINED = 'its entry is not made by defineConnector: it needs a declar
 const CONFIG_KEYS = 'its configKeys must name each config key in camelCase beside one line on what it holds';
 const KINDS = 'its kinds must list tracker, codehost or chat, each once';
 const REF_PREFIX = 'its refPrefix must be a lower-case word ending in a colon';
-const LEVEL_NAMES = 'its levelNames must name each of goal, feature, task, subtask with a singular and a plural, each one line of at most 40 characters';
+const OLDER_OFF_SWITCHES = "its olderOffSwitches must each be a TEAMRIG_ variable in upper case, none of teamrig's own nor TEAMRIG_CONNECTOR_<ID>";
+const LEVEL_NAMES ='its levelNames must name each of goal, feature, task, subtask with a singular and a plural, each one line of at most 40 characters';
 
 describe('a connector declaration', () => {
   it('adds the kinds of connector it is and the prefix of its refs', () => {
@@ -23,6 +24,15 @@ describe('a connector declaration', () => {
   it('lists tracker, codehost or chat, each once', () => {
     for (const kinds of [[], ['tracker', 'tracker'], ['tracker', 'wiki'], 'tracker', undefined]) {
       assert.deepEqual(connectorDeclarationProblems(connectorDeclarationData({ kinds })), [KINDS], JSON.stringify(kinds));
+    }
+  });
+
+  it("names its older off switches, if any, as TEAMRIG_ variables in upper case, none of teamrig's own nor TEAMRIG_CONNECTOR_<ID> (T7104)", () => {
+    for (const olderOffSwitches of [undefined, [], ['TEAMRIG_TRACKER'], ['TEAMRIG_TRACKER_2', 'TEAMRIG_OLD']]) {
+      assert.deepEqual(connectorDeclarationProblems(connectorDeclarationData({ olderOffSwitches })), [], JSON.stringify(olderOffSwitches));
+    }
+    for (const olderOffSwitches of ['TEAMRIG_TRACKER', ['teamrig_tracker'], ['TRACKER_OFF'], ['TEAMRIG_'], ['TEAMRIG_HOME'], ['TEAMRIG_SESSION'], ['TEAMRIG_CONNECTOR_TRACKER'], [7]]) {
+      assert.deepEqual(connectorDeclarationProblems(connectorDeclarationData({ olderOffSwitches })), [OLDER_OFF_SWITCHES], JSON.stringify(olderOffSwitches));
     }
   });
 
