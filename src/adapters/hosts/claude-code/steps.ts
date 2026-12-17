@@ -32,6 +32,6 @@ export const hostSteps: HostSteps = {
   version: CLAUDE_CODE_VERSION,
   byHand: () => [
     `sign in: run ${PROGRAM}, then type /login if it says you are not signed in`,
-    `trust each project folder when ${PROGRAM} asks at its first session there`,
+    `trust each of the team's project folders when ${PROGRAM} asks at its first session there`,
   ],
 };
