@@ -164,13 +164,13 @@ export class Register {
      * caller read it (T649): the event carries it only when it gives the task a size, so OVER-SIZE counts what it spends
      * after that size was set.
      */
-    update(caller, id, changes, note, sizeBase) {
+    update(caller, id, changes, note, sizeBase, why) {
         return this.asCaller(caller, async () => {
             // A prep marker names a goal record whatever register.goals says (T2453): every recorded tag, a superset of what
             // `read` gives, which the goals check under free ignores anyway.
             const goalTags = changes.prepares ? await this.deps.goals.recorded() : await this.goalTagsFor(changes.goals);
             return this.write((snapshot, elsewhere) => onTask(snapshot, elsewhere, id, (task) => {
-                const change = this.deps.policy.update(task, caller, changes, note, snapshot.state, elsewhere, goalTags);
+                const change = this.deps.policy.update(task, caller, changes, note, snapshot.state, elsewhere, goalTags, why);
                 if (!change.ok) {
                     return change;
                 }

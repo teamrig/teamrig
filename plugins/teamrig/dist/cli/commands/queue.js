@@ -2,6 +2,7 @@ import { QUEUE_TTL_MARGIN_MINUTES } from "../../config/defaults.js";
 import { busyText, holderText, isHeavyShare, underLock, waitText } from "../../delivery/host-lock.js";
 import { parseLedger } from "../../delivery/ledger.js";
 import { teamRequestsOf } from "../../delivery/line-requests.js";
+import { burstRushOf } from "../../delivery/line-rush.js";
 import { pipelineFrozenRefusal } from "../../delivery/pipeline-freezes.js";
 import { runRecordPathOf } from "../../delivery/detached-runs.js";
 import { deliveryPlaces, detachedDirOf, detachedLogOf } from "../../delivery/places.js";
@@ -558,7 +559,7 @@ export async function queue(args, runtime) {
     const exclusive = exclusiveOf(args, small, request.kind);
     const maxRunMinutes = maxRunMinutesOf(args, delivery.queue, small);
     const places = deliveryPlaces(delivery, kit.paths);
-    const requests = teamRequestsOf(runtime.files, kit.paths, config.priorities);
+    const requests = teamRequestsOf(runtime.files, kit.paths, config.priorities, burstRushOf(runtime.files, kit.paths.bursts, runtime.clock));
     const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config.open.headroom, lineAdmissionOf(runtime, kit, config), zone, requests);
     const parent = await parentLockOf(runtime, lock, say);
     const session = await sessionOf(args, runtime, kit, await rosterOf(runtime, kit, config), parent);

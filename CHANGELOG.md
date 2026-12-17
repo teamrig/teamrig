@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.575.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.574.0...teamrig-v0.575.0) (2026-12-17)
+
+
+### Features
+
+* **cli:** key add and key remove, and channel stable|preview --yes, run only where the person runs them (T5234) ([6425f0b](https://github.com/teamrig/teamrig/commit/6425f0ba664c01d0c0ddf07c6e0b5239b79099f7))
+* **delivery:** a rush's goal steps pass every class's turn in the host line (T2839) ([c4d660b](https://github.com/teamrig/teamrig/commit/c4d660b778c9636842a814589d9be84c53db458e))
+* **hooks:** the exec guard refuses a tool call running key add or key remove (T5234) ([50145ad](https://github.com/teamrig/teamrig/commit/50145add131311f8fc8236f327895ad45a5608e2))
+* **register:** a top task's later due follows its blocker, or says why (T6721) ([f60e189](https://github.com/teamrig/teamrig/commit/f60e189ad44557673f6d4174207cb618792d42c5))
+* **register:** routed goal work and review waits wake at once in a rush (T2839) ([0eeb1a9](https://github.com/teamrig/teamrig/commit/0eeb1a9db503d4498433f886628aac6988b0bedf))
+* **wake:** decide when routed work of a rush wakes its receiver (T2839) ([860c7d2](https://github.com/teamrig/teamrig/commit/860c7d2d99681ab0a62728b68d161035cb23ec84))
+
+
+### Bug Fixes
+
+* **register:** T6721 specs read a bare day's end; start spec gives --why ([b4317db](https://github.com/teamrig/teamrig/commit/b4317db688a0b2d376c654c1f59542529bad47a0))
+* **secret-guard:** a PowerShell static call passes its arguments on unless it is one known only to answer about them (T2961) ([4574616](https://github.com/teamrig/teamrig/commit/45746167d3cd04696c2f953de9b33ba335d024ca))
+
 ## [0.574.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.573.0...teamrig-v0.574.0) (2026-12-17)
 
 

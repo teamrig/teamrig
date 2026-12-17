@@ -44,35 +44,44 @@ export function processRequest(kind, task, priority) {
     }
     return priority === undefined ? { kind, task } : { kind, task, priority };
 }
-/** Whether a task the register lacks (undefined) or names counts for a front: only while it is still active. */
-function frontCounts(task) {
-    return task?.status === undefined || ACTIVE_STATUSES.includes(task.status);
+/** Whether a task the register lacks (undefined) or names counts for a front or a rush: only while it is still active. */
+function markCounts(task) {
+    return task.status === undefined || ACTIVE_STATUSES.includes(task.status);
 }
 /**
- * `request` in the line: the class of its register `task` (the default class without one) and that class's share, and
- * the time its task was put at the front when `front` names that task and it is still active.
+ * `request` in the line: the class of its register `task` (the default class without one) and that class's share; the
+ * time its task was put at the front when `marks.front` names that task, and the rush's mark when the task serves the
+ * goal of `marks.rush`, each only while the task is still active.
  */
-export function lineRequest(request, task, focus, front) {
+export function lineRequest(request, task, focus, marks = {}) {
     const workClass = task === undefined ? focus.defaultClass : classOf(task, focus);
     const line = { ...request, class: workClass, classPct: focus.allocation[workClass] ?? 0 };
-    const fronted = front !== undefined && request.task === front.task && task !== undefined && frontCounts(task);
-    return fronted ? { ...line, frontAt: front.at } : line;
+    if (task === undefined || !markCounts(task)) {
+        return line;
+    }
+    const { front, rush } = marks;
+    const fronted = front !== undefined && request.task === front.task ? { frontAt: front.at } : {};
+    const rushed = rush !== undefined && rush.serves(task) ? { rush: rush.mark } : {};
+    return { ...line, ...fronted, ...rushed };
 }
 /**
  * `request` in the line, its priority and class read from the register task it names by `taskOf`, with one read: a
  * request that names none asks the register nothing, and one whose task the register lacks (another team's, or a
- * typo) keeps no priority, counts as the default class and is never fronted.
+ * typo) keeps no priority, counts as the default class and is never fronted nor marked for a rush.
  */
-export async function lineRequestOf(request, taskOf, focus, front) {
+export async function lineRequestOf(request, taskOf, focus, marks = {}) {
     const task = request.task === undefined ? undefined : await taskOf(request.task);
-    return lineRequest(processRequest(request.kind, request.task, task?.priority), task, focus, front);
+    return lineRequest(processRequest(request.kind, request.task, task?.priority), task, focus, marks);
+}
+function isRushMark(value) {
+    return isRecord(value) && typeof value['goal'] === 'string' && typeof value['endsAt'] === 'number' && Number.isFinite(value['endsAt']);
 }
 /** A line request as a ticket or share stores it; a field another kit adds is ignored. */
 export function isLineRequest(value) {
     if (!isRecord(value)) {
         return false;
     }
-    const { kind, task, priority, class: workClass, classPct, frontAt, repo } = value;
+    const { kind, task, priority, class: workClass, classPct, frontAt, repo, rush } = value;
     return (isStepKind(kind) &&
         (task === undefined || typeof task === 'string') &&
         (priority === undefined || isPriorityId(priority)) &&
@@ -81,7 +90,8 @@ export function isLineRequest(value) {
         Number.isFinite(classPct) &&
         classPct >= 0 &&
         (frontAt === undefined || (typeof frontAt === 'string' && !Number.isNaN(Date.parse(frontAt)))) &&
-        (repo === undefined || (typeof repo === 'string' && repo !== '')));
+        (repo === undefined || (typeof repo === 'string' && repo !== '')) &&
+        (rush === undefined || isRushMark(rush)));
 }
 /** A command word's program: its last path part in lower case, without a launcher's or a script's extension. */
 function programOf(word) {

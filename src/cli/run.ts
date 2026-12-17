@@ -2,7 +2,7 @@ import { errorMessage } from '../core/guards.ts';
 import { ENV, KIT_NAME } from '../core/home.ts';
 import { TEAM_POINTER } from '../core/team.ts';
 import { KIT_VERSION } from '../core/version.ts';
-import { isSettingsWriter, settingsWriteRefusal, WRITE_SWITCH } from '../core/settings-writers.ts';
+import { isPersonWriter, isSettingsWriter, personWriteRefusal, settingsWriteRefusal, WRITE_SWITCH } from '../core/settings-writers.ts';
 import { refuseUnlessPerson } from './agent-run.ts';
 import { mayAskYes } from './terminal-yes.ts';
 import { cutLineMessage, shimArgs } from './cmd-shim.ts';
@@ -204,7 +204,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   add: { effect: 'write', flags: ['session', 'source', 'team', ...TASK_FIELDS, 'issue', 'issue-body', 'issue-repo', 'local', 'issue-later'], switches: ['critical', 'dry-run'], load: async () => (await registerCommands()).add },
   set: { effect: 'write', flags: ['session', 'status', 'note', 'evidence', 'skill', 'followups', 'waits', 'question', 'options', 'recommend', 'default', 'why-ask', 'gate', 'affects', 'commit', 'run', 'proof', 'watch', 'met', 'due', 'ask', 'text', ...REVIEW_FLAGS], switches: ['one-commit', 'security', 'drop-approval'], load: async () => (await registerCommands()).set },
   // --prepares and --design-file only here: they mark a task that exists, so `add` (which shares TASK_FIELDS) never takes them.
-  update: { effect: 'write', flags: ['session', 'note', 'later', 'answers', 'prepares', 'design-file', ...TASK_FIELDS], switches: ['pin', 'unpin', 'exempt', 'not-exempt', 'critical', 'not-critical', 'decided'], load: async () => (await registerCommands()).update },
+  update: { effect: 'write', flags: ['session', 'note', 'why', 'later', 'answers', 'prepares', 'design-file', ...TASK_FIELDS], switches: ['pin', 'unpin', 'exempt', 'not-exempt', 'critical', 'not-critical', 'decided'], load: async () => (await registerCommands()).update },
   'refs apply': { effect: 'write', flags: ['session'], switches: ['yes'], load: async () => (await refsCommands()).apply },
   // No register changes, but --out writes the path the line names: a line no person typed must not reach that.
   sweep: { effect: 'write', flags: ['session', 'out'], switches: ['tree'], load: async () => (await sweepCommands()).sweep },
@@ -873,9 +873,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       each part at least 3 words besides task ids, kept across sets; tasks a missed part names join
       --followups; verifying and done need every part (requireOn; mode refuse, warn or off)
   update <id> [--title ..] [--description ..|none] [--owner ..] [--priority p<n>|blocker] [--ref ..|none]
-      [--due <date>|none] [--goals a,b|none] [--week <date>|none] [--after T5,T6|none] [--size <pct>|none]
-      [--type task|bug|design] [--class <name>|none] [--critical|--not-critical] [--pin|--unpin]
-      [--exempt|--not-exempt] [--prepares <goal>:<slice>|none] [--level feature|none]
+      [--due <date>|none [--why ..]] [--goals a,b|none] [--week <date>|none] [--after T5,T6|none]
+      [--size <pct>|none] [--type task|bug|design] [--class <name>|none] [--critical|--not-critical]
+      [--pin|--unpin] [--exempt|--not-exempt] [--prepares <goal>:<slice>|none] [--level feature|none]
       [--design-file <path>|none] [--note ..]
       the lead may change owner, priority, due, week, after, size, type, class, critical, pin, exempt and
       level on any task; --level none makes a feature a plain task again
@@ -890,6 +890,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       a leader above the owner (the lead on its own tasks too); while the slice is the goal's open one or the
       next, the task runs outside the slice cap; none clears it
       a --note from the task's owner also replaces the note show and the waiting text print
+      --due on a p1 or higher task is refused more than a day past the latest due of a task it comes after or
+      waits on, or with none, more than a day past its old due, unless --why "<what holds it later>" says why;
+      the reason joins the note
   update <id> --later <date>|none --note ..   puts a card waiting on the owner off to that time, out of the
       meeting's DECISIONS and the batches until then (its owner or a leader above it); none brings it back
   update <id> --decided --note "<owner> decided: .."   records the owner's answer to a card: drops its wait on
@@ -1763,11 +1766,15 @@ export const COMMAND_HELP = new CommandHelp(USAGE, Object.keys(COMMANDS));
 
 /**
  * Refuses a settings writer's write unless the person runs it (src/core/settings-writers.ts): an agent's run by its
- * host's mark, and any run on a host that tells none from the person's. Its preview runs.
+ * host's mark, and any run on a host that tells none from the person's. Its preview runs. A person writer (`key add`),
+ * which has no preview, is refused the same way on every run (T5234).
  */
 function refuseSettingsWrite(command: string, switches: ReadonlySet<string>, runtime: CliRuntime): void {
   if (switches.has(WRITE_SWITCH) && isSettingsWriter(command)) {
     refuseUnlessPerson(runtime, `\`${KIT_NAME} ${command} --${WRITE_SWITCH}\``, (mark) => settingsWriteRefusal(command, mark));
+  }
+  if (isPersonWriter(command)) {
+    refuseUnlessPerson(runtime, `\`${KIT_NAME} ${command}\``, (mark) => personWriteRefusal(command, mark));
   }
 }
 

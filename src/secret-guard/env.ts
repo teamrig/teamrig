@@ -166,13 +166,15 @@ export function printsValue(bare: BareCommand): boolean {
 }
 
 /**
- * PowerShell static calls whose result is what they were given, encoded, decoded or joined
- * (`[Convert]::ToBase64String`, `[Text.Encoding]::UTF8.GetBytes`, `[string]::Join`), so printing the result prints
- * their arguments. A call that answers about its arguments (`[string]::IsNullOrEmpty`) is not one: a list, not a rule,
- * so a test of a token stays readable.
+ * PowerShell static calls whose result tells nothing of their arguments: a test, a comparison or a count of them
+ * (`[string]::IsNullOrEmpty`, `[string]::Equals`, `[Text.Encoding]::UTF8.GetByteCount`), or no result at all, the
+ * value going to the environment or a file (`[Environment]::SetEnvironmentVariable`, `[IO.File]::WriteAllText`).
+ * Every other static call passes its arguments on, encoded, replaced or escaped (`[regex]::Replace`,
+ * `[Web.HttpUtility]::UrlEncode`), so printing its result prints them (T2961): a short list of the calls that do not,
+ * so a call the list does not know is read as printing, and a test of a token stays readable.
  */
-const PASS_THROUGH =
-  /^\[(?:system\.)?(?:convert\]::(?:to|from)(?:base64string|hexstring)|convert\]::tostring|(?:text\.)?encoding\]::\w+\.get(?:bytes|string|chars)|string\]::(?:concat|join|format|copy|new)|uri\]::(?:escapedatastring|escapeuristring|unescapedatastring)|net\.webutility\]::(?:urlencode|htmlencode|urldecode|htmldecode)|bitconverter\]::tostring|(?:text\.regularexpressions\.)?regex\]::(?:escape|unescape))$/;
+const ANSWERS_ONLY =
+  /^\[(?:system\.)?(?:string\]::(?:isnullorempty|isnullorwhitespace|equals|compare|compareordinal)|object\]::(?:equals|referenceequals)|(?:text\.)?encoding\]::\w+\.get(?:bytecount|charcount|maxbytecount|maxcharcount)|environment\]::setenvironmentvariable|io\.file\]::(?:writeall(?:text|bytes|lines)|appendall(?:text|lines))(?:async)?)$/;
 
 /** True for a PowerShell `[Type]::Member( )`: what it prints is what the call returns, not the arguments it takes. */
 function isStaticCall(bare: BareCommand): boolean {
@@ -180,9 +182,14 @@ function isStaticCall(bare: BareCommand): boolean {
   return bare.dialect === 'powershell' && head !== undefined && group !== undefined && /^\[.*\]::/.test(head.text) && group.text.startsWith('(');
 }
 
+/** True for a PowerShell static call whose result tells nothing of its arguments (see {@link ANSWERS_ONLY}). */
+function answersOnly(bare: BareCommand): boolean {
+  return isStaticCall(bare) && ANSWERS_ONLY.test((bare.words[0]?.text ?? '').toLowerCase());
+}
+
 /** True when a command that starts no program prints what a substitution or a group hands it. */
 export function printsHeld(bare: BareCommand): boolean {
-  return printsValue(bare) && !isStaticCall(bare);
+  return printsValue(bare) && !answersOnly(bare);
 }
 
 /**
@@ -201,7 +208,7 @@ export function bareFindings(bare: BareCommand, secrets: SecretNames): SecretFin
     return operand === undefined || (!operand.startsWith('/') && !operand.includes('=')) ? [{ kind: 'environment' }] : [];
   }
   if (bare.dialect === 'powershell' && printsValue(bare)) {
-    const printing = isStaticCall(bare) && !PASS_THROUGH.test(head) ? texts.slice(2) : texts;
+    const printing = answersOnly(bare) ? texts.slice(2) : texts;
     return ENVIRONMENT_DUMP.test(head) ? [{ kind: 'environment' }] : variables(printing.flatMap((text) => printedNames(text, 'powershell')), secrets);
   }
   return [];

@@ -80,6 +80,25 @@ describe('shellFindings', () => {
     assert.deepEqual(printed('echo "[Console]::WriteLine($GITHUB_TOKEN)" > f'), [], 'a bash line holds no [Console] call');
   });
 
+  it('reads every [Type]::Member call as passing its arguments on, but the few that only answer about them (T2961)', () => {
+    const lines: readonly (readonly [string, readonly string[]])[] = [
+      ['[regex]::Replace($env:GITHUB_TOKEN, "^", "")', ['the value of $GITHUB_TOKEN']],
+      ['[Text.RegularExpressions.Regex]::Split($env:NPM_TOKEN, "-")', ['the value of $NPM_TOKEN']],
+      ['[Web.HttpUtility]::UrlEncode($env:GITHUB_TOKEN)', ['the value of $GITHUB_TOKEN']],
+      ['[Convert]::ToBase64CharArray($env:NPM_TOKEN, 0, 4, $out, 0)', ['the value of $NPM_TOKEN']],
+      ['[Text.UTF8Encoding]::new().GetBytes($env:GITHUB_TOKEN)', ['the value of $GITHUB_TOKEN']],
+      ['[Acme.Unknown]::Call($env:GITHUB_TOKEN)', ['the value of $GITHUB_TOKEN']],
+      ['[string]::IsNullOrWhiteSpace($env:GITHUB_TOKEN)', []],
+      ['[string]::Equals($env:GITHUB_TOKEN, "x")', []],
+      ['[System.String]::CompareOrdinal($env:NPM_TOKEN, "x")', []],
+      ['[System.Text.Encoding]::UTF8.GetByteCount($env:GITHUB_TOKEN)', []],
+      ['[Environment]::SetEnvironmentVariable("GH_TOKEN", $env:GITHUB_TOKEN, "User")', []],
+      ['[IO.File]::WriteAllText("C:/w/t.txt", $env:NPM_TOKEN)', []],
+      ['[string]::Equals($env:HOME, "x") + $env:GITHUB_TOKEN', ['the value of $GITHUB_TOKEN']],
+    ];
+    assert.deepEqual(lines.map(([line]) => printed(line, 'powershell')), lines.map(([, found]) => found));
+  });
+
   it('reads the lines a container or a remote host runs, to a depth', () => {
     assert.deepEqual(printed("kubectl exec p -- sh -c 'cat .env'"), ['the content of .env']);
     assert.deepEqual(printed('kubectl get secret app -o yaml'), ["a Kubernetes secret's data"]);

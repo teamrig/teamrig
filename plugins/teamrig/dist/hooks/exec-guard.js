@@ -1,5 +1,5 @@
 import { ENV } from "../core/home.js";
-import { SETTINGS_WRITER_WORDS, SETTINGS_WRITERS, settingsWriteRefusal, WRITE_SWITCH } from "../core/settings-writers.js";
+import { agentWriteRefusal, PERSON_WRITERS, SETTINGS_WRITER_WORDS, SETTINGS_WRITERS, WRITE_SWITCH } from "../core/settings-writers.js";
 import { placeProgram, placeScript } from "../exec/client-launch.js";
 import { PACKAGE_STARTERS } from "../package-guard/packaged.js";
 import { runsOf } from "../package-guard/programs.js";
@@ -119,10 +119,15 @@ function startsOwner(words) {
 }
 /**
  * The settings writer the words write with, or undefined when they run none or only its preview: its group, an action
- * of it or one only known when it runs, and `--yes` or a word only known when it runs after them.
+ * of it or one only known when it runs, and `--yes` or a word only known when it runs after them. A person writer
+ * (`key add`), which writes on every run, needs no `--yes` (T5234).
  */
 function settingsWriteOf(words) {
     const [group, action, ...tail] = words;
+    const person = group === undefined || group.dynamic ? undefined : PERSON_WRITERS.get(group.text);
+    if (group !== undefined && person !== undefined && action !== undefined) {
+        return action.dynamic ? group.text : person.actions.has(action.text) ? `${group.text} ${action.text}` : undefined;
+    }
     if (group !== undefined && !group.dynamic && SETTINGS_WRITER_WORDS.has(group.text)) {
         return words.slice(1).some(writesWord) ? group.text : undefined;
     }
@@ -456,7 +461,7 @@ export function runsOfReadings(readings, context) {
  * command through a client that is no install of this plugin, one only known when it runs, or one whose files differ
  * from its build; whenever the line runs a `teamrig owner` command, through any client, as it acts as the owner, or a
  * settings writer's write (`permissions trim --yes` and the rest of SETTINGS_WRITERS), as it changes a permission, or
- * a `teamrig hook` command, as it trusts the stdin the line gives it; whenever a bound tab's `teamrig start` or `teamrig
+ * a person writer's run (`key add`, PERSON_WRITERS), as only the person saves a key, or a `teamrig hook` command, as it trusts the stdin the line gives it; whenever a bound tab's `teamrig start` or `teamrig
  * inbox read`, through any client, binds it to another session (`bindRefusalOf`); whenever the line changes
  * a mark of an agent's run (`sessionVariables.marks`), which tells teamrig a command runs under a host; and when a shell on the line takes its commands
  * from a pipe the guard cannot read, or a package runner hands its line to a shell the line names that the guard
@@ -527,8 +532,8 @@ export async function execGuardReply(event, env) {
     reasons.push(...opaque.map((run) => opaqueRefusalOf(run.program)));
     reasons.push(...calls.flatMap(({ call }) => (call.kind === 'owner' ? [ownerRefusalOf(call.action)] : call.kind === 'hook' ? [hookRefusalOf(call.name)] : [])));
     reasons.push(...opaqueOwner.map((words) => ownerRefusalOf(ownerActionOf(words))));
-    reasons.push(...calls.flatMap(({ call }) => (call.kind === 'settings' ? [settingsWriteRefusal(call.command, env.agentMark)] : [])));
-    reasons.push(...opaqueSettings.map((command) => settingsWriteRefusal(command, env.agentMark)));
+    reasons.push(...calls.flatMap(({ call }) => (call.kind === 'settings' ? [agentWriteRefusal(call.command, env.agentMark)] : [])));
+    reasons.push(...opaqueSettings.map((command) => agentWriteRefusal(command, env.agentMark)));
     reasons.push(...opaqueHook.map((words) => hookRefusalOf(hookNameOf(words))));
     const roots = new Set();
     for (const { call, client, at } of calls) {

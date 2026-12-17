@@ -46,8 +46,9 @@ function frontOf(waiter) {
 }
 /**
  * The line in admission order. `serial` (or no rules): arrival order. `pipeline`: the steps of a task its lead put at
- * the front (T4082), the earliest put first; then blocker, then p0 steps, each in arrival order; then
- * the class whose turn it is (least virtual time in `turns`); inside a class, the aged priority; then arrival. A ticket
+ * the front (T4082), the earliest put first; then blocker, then p0 steps, each in arrival order; then the steps of a
+ * task serving its team's rush until the rush's end (T2839), in arrival order, so a rush's goal work passes every
+ * routine step (a step already running keeps running); then the class whose turn it is (least virtual time in `turns`); inside a class, the aged priority; then arrival. A ticket
  * that names no request counts as `defaultClass` at {@link UNNAMED_PRIORITY}. A class `turns` lacks starts at the least
  * virtual time of the waiting classes it has (0 when it has none), so a class that had no step waiting banks no turns.
  * A step taking back its share then stands ahead of every later arrival that is neither fronted nor more urgent
@@ -65,9 +66,11 @@ export function admissionOrder(line, now, rules, turns) {
     const fresh = known.length === 0 ? 0 : Math.min(...known);
     const ranked = byArrival.map((ticket) => {
         const priority = ticket.waiter.request?.priority;
+        const rush = ticket.waiter.request?.rush;
         const rank = {
             front: frontOf(ticket.waiter),
             urgent: priority !== undefined && priority <= NOW_PRIORITY.id,
+            rush: rush !== undefined && now < rush.endsAt,
             turn: turns.get(classOf(ticket.waiter, rules)) ?? fresh,
             priority: agedPriority(priority, now - Date.parse(ticket.waiter.arrivedAt), rules.agingMinutes),
         };
@@ -94,18 +97,18 @@ function keepBackPlaces(order) {
     return placed.map(({ ticket }) => ticket);
 }
 /**
- * Fronted first, the earliest put there first; then urgent; between two urgent ones the blocker, else arrival decides; else the
- * least turn, then the most urgent aged priority.
+ * Fronted first, the earliest put there first; then urgent; between two urgent ones the blocker, else arrival decides;
+ * then rush work, arrival deciding between two; else the least turn, then the most urgent aged priority.
  */
 function compareRanks(a, b) {
     const urgency = compareUrgency(a, b);
-    // Between two fronted or two urgent steps the turn never decides: only when they were put there, or their level, then arrival.
-    if (urgency !== 0 || a.front !== undefined || a.urgent) {
+    // Between two fronted, two urgent or two rush steps the turn never decides: only when they were put there, or their level, then arrival.
+    if (urgency !== 0 || a.front !== undefined || a.urgent || a.rush) {
         return urgency;
     }
     return a.turn - b.turn || a.priority - b.priority;
 }
-/** The part of {@link compareRanks} that a turn never outranks: fronted first, then urgent; 0 when neither outranks the other there. */
+/** The part of {@link compareRanks} that a turn never outranks: fronted first, then urgent, then rush work; 0 when neither outranks the other there. */
 function compareUrgency(a, b) {
     if (a.front !== undefined || b.front !== undefined) {
         if (a.front === undefined || b.front === undefined) {
@@ -119,6 +122,9 @@ function compareUrgency(a, b) {
     if (a.urgent) {
         // A blocker (-1) goes ahead of p0 (T4329); urgent priorities never age, so this is the level each step named.
         return a.priority - b.priority;
+    }
+    if (a.rush !== b.rush) {
+        return a.rush ? -1 : 1;
     }
     return 0;
 }

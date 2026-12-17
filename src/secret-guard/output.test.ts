@@ -65,4 +65,9 @@ describe('quiet', () => {
       '[string]::IsNullOrEmpty ($env:D)',
     ]);
   });
+
+  it('takes a group a [Type]::Member call passes on as printed, and one it only answers about as quiet (T2961)', () => {
+    assert.deepEqual(loud('[regex]::Escape((Get-Content a)); [Acme.Unknown]::Call((Get-Content b))', 'powershell'), ['get-content', 'get-content']);
+    assert.deepEqual(loud('[string]::IsNullOrEmpty((Get-Content a)); [string]::IsNullOrWhiteSpace((Get-Content b))', 'powershell'), []);
+  });
 });

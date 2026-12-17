@@ -403,7 +403,13 @@ Flags:
 - `--priority p<n>`: a new priority, `blocker` included; making a task a blocker posts its owner's leader and the
   lead a line with a wake ask.
 - `--ref <where>|none`: a new pointer, or `none` to clear it.
-- `--due <date>|none`: a new deadline, or `none` to clear it.
+- `--due <date>|none`: a new deadline, or `none` to clear it. On an active p1 or higher task a later date follows
+  what it rests on: it is refused more than a day past the latest due of an active task it comes after (`--after`)
+  or waits on (`task:` wait), or, resting on no dated task, more than a day past its own old due, unless `--why`
+  says what holds it later. A fallback date is only for when no fix date exists: plan it `--after` its blocker and
+  date it from that.
+- `--why "<what holds it later>"`: with `--due` only, the reason a top task's date goes past that bound (the owner's
+  time, a freeze window); it joins the note as `Later because: ...`. Without `--due` it is refused.
 - `--goals a,b|none`: new goal tags, or `none`: the task serves no goal. Under `register.goals` `checked` or
   `required` each tag must be a goal of the team or a team above it, as on `add`.
 - `--week <date>|none`: plan it into a week, or `none` to take it out.
@@ -7622,7 +7628,11 @@ Moves this machine's teamrig install to the stable channel: it changes the marke
 settings, so the host follows the default branch, then re-adds the marketplace and updates teamrig through the host's
 own plugin commands. Without `--yes` it shows the change and the commands and writes nothing; with `--yes` it first
 keeps the old settings file in the kit's `backups` folder. A new session runs the version it installed. It changes
-your settings, not a team's, so it takes no `--session`.
+your settings, not a team's, so it takes no `--session`. It moves the code every host's guards run, so only the
+person writes it: `--yes` is refused where an agent runs it (an agent's tool call, a script it runs or a hook:
+`$CLAUDECODE` is set there), and the [exec guard](hooks.md#before-a-shell-command-the-exec-guard) refuses a tool call
+that runs it; its preview stays open. The owner types `/teamrig channel stable --yes` in a tab, or runs it in their
+own terminal.
 
 Flags:
 
@@ -7652,7 +7662,8 @@ and a host program not on the PATH are `REFUSED` (exit 2), with nothing written.
 
 Moves this machine's teamrig install to the preview channel, the marketplace's `preview` branch, which takes every
 release as it is cut: the same steps as [channel stable](#teamrig-channel-stable), with the marketplace's entry
-following `preview`. Use it to try each release first; `teamrig channel stable` moves back.
+following `preview`. Use it to try each release first; `teamrig channel stable` moves back. Its `--yes` is the
+person's alone, as `channel stable`'s is.
 
 Flags:
 
@@ -9402,7 +9413,9 @@ acme/api  teamrig-gh-acme.api  missing: its owner's key reaches it
 
 Saves the code host's key for an owner (`acme`) or for one repository (`acme/api`), which then wins over the owner's
 key for that repository. It runs only from a person's own terminal, never from a session, a pipe or a script
-(REFUSED, exit 2): the credential store's own save command runs in your terminal and asks for the key with nothing
+(REFUSED, exit 2): it is refused where an agent runs it (an agent's tool call, a script it runs or a hook:
+`$CLAUDECODE` is set there), the [exec guard](hooks.md#before-a-shell-command-the-exec-guard) refuses a tool call
+that runs it, and it checks for a terminal on both ends. The credential store's own save command runs in your terminal and asks for the key with nothing
 shown, so the key never passes teamrig, an argument, the environment or a file. It prints where it saves the key and
 whether it replaces one saved before, then reads the key back from the store and checks it as
 [teamrig key check](#teamrig-key-check) does; it fails, the key kept, when the code host refuses it. Use a
@@ -9420,7 +9433,7 @@ teamrig key add acme/api
 Output:
 
 ```text
-REFUSED teamrig key add runs only from a person's own terminal, never a session, a pipe or a script; run it in a terminal yourself
+REFUSED `teamrig key add` saves or removes a key in the host's credential store, a person's own act, so it is refused where an agent runs it (CLAUDECODE is set: an agent's tool call, a script it runs or a hook); the person runs it in their own terminal.
 ```
 
 ### teamrig key check
@@ -9451,7 +9464,7 @@ acme  teamrig-gh-acme  octo, classic, scopes repo, workflow, no expiry
 ### teamrig key remove
 
 Removes the saved key for an owner or one repository, from a person's own terminal only (REFUSED from a session, a
-pipe or a script). Nothing saved is no failure. It prints the store it removed the key from; the key still works at
+pipe or a script, as [key add](#teamrig-key-add) is). Nothing saved is no failure. It prints the store it removed the key from; the key still works at
 the code host until you revoke it there, which it says with the page to do it on.
 
 Flags: none.
@@ -9465,7 +9478,7 @@ teamrig key remove acme/api
 Output:
 
 ```text
-REFUSED teamrig key remove runs only from a person's own terminal, never a session, a pipe or a script; run it in a terminal yourself
+REFUSED `teamrig key remove` saves or removes a key in the host's credential store, a person's own act, so it is refused where an agent runs it (CLAUDECODE is set: an agent's tool call, a script it runs or a hook); the person runs it in their own terminal.
 ```
 
 ### teamrig test
@@ -10183,6 +10196,8 @@ Starts a burst, the lead only. Without `--yes` it shows the burst and writes not
   `budget.overAction` and quiet hours' action read as `warn`, no session is paused by priority, and the WIP rule
   warns. The config file is not changed, so nothing needs restoring when it ends. The stop %, queue cutoffs, CPU
   gates and owner gates still hold. `teamrig budget` and every tab's status line show `RUSH <goal> to <end>`.
+  Routed goal work wakes at once: goal work handed to another session, and an approval or decision wait on it, also
+  wake the receiver (its reviewer, for a wait), as `--wake now` would, with a `NOTE <session> is woken at once` line.
 
 Each session in it gets a daily budget of at least an even share of today's part of what is left to the stop %,
 recomputed at every reading over the active time to the burst's end, as the week's daily budget is; the preview

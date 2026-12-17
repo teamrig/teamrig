@@ -26,6 +26,7 @@ import { dueStartHolds, dueVerifyHold, heldStart, startHolds, WATCH_USAGE } from
 import { isPeerWait, isReady, sameWait, sameWaits, unfinishedAfter, waitContext, waitSpelling } from "./waits.js";
 import { budgetExemptTasks } from "./waited-on.js";
 import { wipHold } from "./wip.js";
+import { blockerIds, datedBlockers, latestBlocker, TOP_DUE_SLACK_MS } from "./top-due.js";
 import { MIGRATE_COMMAND } from "../permissions/service-commands.js";
 import { roleHolding } from "../permissions/service-roles.js";
 /** The skill name that closes a task which produced no reusable procedure. */
@@ -86,6 +87,31 @@ function blockerProblem(task, fields, tasks) {
         ? task.waits.find((wait) => wait.kind === 'task' && !isBlockerTask(wait.id, tasks))
         : undefined;
     return waited === undefined ? undefined : blockerWaitText(id, waited.id);
+}
+/**
+ * Why a top task's (p1 or above, still active) new due needs `--why` (T6721): it lands more than a day after the
+ * latest due of a task it rests on, or, resting on none with a date, more than a day after its own old due. A
+ * fallback date is only for when no fix date exists; the date a blocker allows comes first. Undefined when it may go.
+ */
+function laterDueProblem(task, merged, tasks) {
+    if (merged.due === null || merged.due === task.due || !isTopPriority(merged.priority) || !ACTIVE_STATUSES.includes(task.status)) {
+        return undefined;
+    }
+    const next = parseUtcDeadline(merged.due)?.getTime();
+    if (next === undefined) {
+        return undefined;
+    }
+    const level = priorityText(merged.priority);
+    const latest = latestBlocker(datedBlockers(blockerIds(task, merged.after), (id) => tasks.get(id)));
+    if (latest !== undefined) {
+        return next <= latest.at + TOP_DUE_SLACK_MS
+            ? undefined
+            : `${task.id} is ${level} and rests on ${latest.id}, due ${latest.due} UTC: date it at most a day after that, or give --why "<what holds it later: the owner's time, a freeze window>"`;
+    }
+    const previous = task.due === null ? undefined : parseUtcDeadline(task.due)?.getTime();
+    return previous === undefined || next <= previous + TOP_DUE_SLACK_MS
+        ? undefined
+        : `${task.id} is ${level}: a due more than a day later than ${task.due} UTC needs --why "<what holds it later>"; a fallback date is only for when no fix date exists, so if it waits on a task, --after T<id> dates it from that task's due`;
 }
 /** The refusal of an `add` with no description while `register.requireDescription` is on. */
 export const DESCRIPTION_NEEDED = 'add needs --description "<what and why, in plain words>"';
@@ -1145,8 +1171,12 @@ export class RegisterPolicy {
      * `elsewhere`: the tasks the team tree's other registers hold, which `--after` may name. `goalTags`: as on `add`,
      * which only the goals the update names are held to, so a tag the task had before never blocks another change.
      */
-    update(task, caller, asked, note, state, elsewhere = NO_TASKS_ELSEWHERE, goalTags = NO_GOAL_TAGS) {
+    update(task, caller, asked, note, state, elsewhere = NO_TASKS_ELSEWHERE, goalTags = NO_GOAL_TAGS, reason) {
         const changes = clearNoGoal(task, clearCritical(task, trimDescription(asked)));
+        const why = blankToNull(reason);
+        if (why !== null && changes.due === undefined) {
+            return refuse('--why gives the reason a due date goes later: it goes only with --due');
+        }
         const names = Object.keys(changes).filter((name) => name in changes);
         const text = blankToNull(note);
         if (names.length === 0) {
@@ -1170,10 +1200,10 @@ export class RegisterPolicy {
                 return refuse(problem);
             }
         }
-        return this.fieldChange(task, changes, text, state, elsewhere, goalTags);
+        return this.fieldChange(task, changes, text, state, elsewhere, goalTags, why);
     }
     /** The field rules every update passes, once who may make it is settled. */
-    fieldChange(task, asked, text, state, elsewhere, goalTags) {
+    fieldChange(task, asked, text, state, elsewhere, goalTags, why) {
         const changes = asked.workClass === undefined ? asked : { ...asked, workClass: this.classSpelling(asked.workClass) };
         if (changes.description === null && this.config.register.requireDescription) {
             return refuse(`${task.id} keeps a description while register.requireDescription is on: give a new one instead of none`);
@@ -1185,8 +1215,10 @@ export class RegisterPolicy {
         const goals = changes.goals === undefined ? undefined : this.goalProblem(changes.goals, goalTags);
         // Only a change to what a blocker rests on is judged, so a blocker added before these rules still takes other edits.
         const blocker = changes.priority === undefined && changes.after === undefined && changes.description === undefined ? undefined : blockerProblem(task, merged, treeTasks(state, elsewhere));
-        const problem = after ?? this.checkFields(merged, sourceRule, task) ?? blocker ?? goals ?? this.checkText('note', text);
-        return problem === undefined ? ok({ changes, note: text }) : refuse(problem);
+        const dated = changes.due === undefined || why !== null ? undefined : laterDueProblem(task, merged, treeTasks(state, elsewhere));
+        const recorded = why === null ? text : [text, `Later because: ${why}`].filter((part) => part !== null).join(' ');
+        const problem = after ?? this.checkFields(merged, sourceRule, task) ?? blocker ?? dated ?? goals ?? this.checkText('note', recorded);
+        return problem === undefined ? ok({ changes, note: recorded }) : refuse(problem);
     }
     /**
      * A confirmed sweep row (T2086): the task's class, goals and size, from its owner or a leader over it. `goals` is the
@@ -1202,7 +1234,7 @@ export class RegisterPolicy {
     /** `triage` for the lead of a team above, whom the tree vetted and no roster here holds, so only the field rules judge it. */
     triageFrom(task, asked, state, elsewhere = NO_TASKS_ELSEWHERE, goalTags = NO_GOAL_TAGS) {
         // A row adds to the task's tags and keeps the rest, which a person did not name and which may predate the records.
-        return this.fieldChange(task, clearNoGoal(task, asked), null, state, elsewhere, new Set([...goalTags, ...task.goals]));
+        return this.fieldChange(task, clearNoGoal(task, asked), null, state, elsewhere, new Set([...goalTags, ...task.goals]), null);
     }
     /**
      * The spelling `priorities.classes` gives `workClass` when it names one in another case, so `--class maintenance` is stored

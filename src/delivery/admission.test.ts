@@ -34,12 +34,14 @@ interface Asked {
   readonly waitingOn?: { readonly reason: WaitCause; readonly forMinutes: number };
   /** The repository its step moves, on its request (#1711). */
   readonly repo?: string;
+  /** Its task serves its team's rush, which ends this many minutes after NOW (negative: it ended), on its request (T2839). */
+  readonly rushEndsInMinutes?: number;
 }
 
 /** A ticket that arrived `waitedMinutes` before NOW, its name in arrival order like the line's; a request only when a class or kind is given. */
 function ticket(id: string, asked: Asked = {}): InLine {
   const arrived = NOW - (asked.waitedMinutes ?? 0) * MINUTE;
-  const asks = asked.class !== undefined || asked.kind !== undefined || asked.small !== undefined || asked.frontedMinutes !== undefined;
+  const asks = asked.class !== undefined || asked.kind !== undefined || asked.small !== undefined || asked.frontedMinutes !== undefined || asked.rushEndsInMinutes !== undefined;
   const request = asks
     ? {
         class: asked.class ?? PIPELINE.defaultClass,
@@ -48,6 +50,7 @@ function ticket(id: string, asked: Asked = {}): InLine {
         ...(asked.small === undefined ? {} : { heavy: !asked.small }),
         ...(asked.frontedMinutes === undefined ? {} : { frontAt: new Date(NOW - asked.frontedMinutes * MINUTE).toISOString() }),
         ...(asked.repo === undefined ? {} : { repo: asked.repo }),
+        ...(asked.rushEndsInMinutes === undefined ? {} : { rush: { goal: 'PROD', endsAt: NOW + asked.rushEndsInMinutes * MINUTE } }),
       }
     : undefined;
   const waitingOn = asked.waitingOn === undefined ? undefined : { reason: asked.waitingOn.reason, since: new Date(NOW - asked.waitingOn.forMinutes * MINUTE).toISOString() };
@@ -127,6 +130,34 @@ describe('admissionOrder', () => {
     ];
     assert.deepEqual(idsOf(admissionOrder(line, NOW, PIPELINE, NO_TURNS)), ['fronted-first', 'fronted-later', 'p0', 'p1']);
     assert.deepEqual(idsOf(admissionOrder(line, NOW, SERIAL, NO_TURNS)), ['p0', 'p1', 'fronted-later', 'fronted-first']);
+  });
+
+  it("puts a rush's goal steps after fronted and p0 steps, ahead of every class's turn; serial mode keeps arrival order (T2839)", () => {
+    const line = [
+      ticket('roadmap-p1', { waitedMinutes: 9, priority: 1, class: 'Roadmap' }),
+      ticket('rush', { waitedMinutes: 3, priority: 2, class: 'Improvements', rushEndsInMinutes: 30 }),
+      ticket('p0', { waitedMinutes: 2, priority: 0, class: 'Roadmap' }),
+      ticket('fronted', { waitedMinutes: 1, priority: 2, class: 'Improvements', frontedMinutes: 1 }),
+    ];
+    const turns = new Map([['Roadmap', 0], ['Improvements', 50]]);
+    assert.deepEqual(idsOf(admissionOrder(line, NOW, PIPELINE, turns)), ['fronted', 'p0', 'rush', 'roadmap-p1']);
+    assert.deepEqual(idsOf(admissionOrder(line, NOW, SERIAL, turns)), ['roadmap-p1', 'rush', 'p0', 'fronted']);
+  });
+
+  it('lets arrival decide between two rush steps, whatever their turns or priorities (T2839)', () => {
+    const line = [
+      ticket('first', { waitedMinutes: 5, priority: 3, class: 'Improvements', rushEndsInMinutes: 30 }),
+      ticket('second', { waitedMinutes: 1, priority: 1, class: 'Roadmap', rushEndsInMinutes: 30 }),
+    ];
+    assert.deepEqual(idsOf(admissionOrder(line, NOW, PIPELINE, new Map([['Roadmap', 0], ['Improvements', 50]]))), ['first', 'second']);
+  });
+
+  it('ranks a step of a rush that has ended as routine work (T2839)', () => {
+    const line = [
+      ticket('ended-rush', { waitedMinutes: 5, priority: 2, class: 'Improvements', rushEndsInMinutes: -1 }),
+      ticket('roadmap', { waitedMinutes: 1, priority: 2, class: 'Roadmap' }),
+    ];
+    assert.deepEqual(idsOf(admissionOrder(line, NOW, PIPELINE, new Map([['Roadmap', 0], ['Improvements', 50]]))), ['roadmap', 'ended-rush']);
   });
 
   it('orders by priority inside a class, then by arrival', () => {

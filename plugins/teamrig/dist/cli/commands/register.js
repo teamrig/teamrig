@@ -18,6 +18,7 @@ import { stackCheckFlag, stackCheckHolder } from "../../security/stack-check-fla
 import { answeredFlags, askingOwners } from "../../inbox/answered.js";
 import { formatTaskLines, taskLinesOf } from "../../inbox/task-lines.js";
 import { WakeAsks } from "../../wake/asks.js";
+import { rushWakeNote, wakeForRush } from "../../wake/rush-asks.js";
 import { teamDayStartAt } from "../../wake/day-start.js";
 import { approvalRolesOf, waitAnswerersOf } from "../../register/approval.js";
 import { byFlagKind, checkTasks, leaderWaitFlags, noIssueFlags, peerWaitFlags, runFileFlags, unknownGoalFlags, untriagedFlags } from "../../register/check.js";
@@ -413,9 +414,14 @@ async function tellLeadersOfWaits(runtime, team, by, verdict) {
         const when = owner === undefined ? '' : ` | ${timingText(owner.timing, team.zone)}`;
         const crossing = receiver === leaders.above;
         const text = `${personWaitNotice(crossing ? addressed : task, waits, receiver)}${when}`;
-        const posted = crossing ? await tellLeadAbove(runtime, team, by, receiver, text) : await tellLine(runtime, team, by, receiver, text, `${receiver} was not told that ${task.id} waits on it`);
+        const above = crossing ? await tellLeadAbove(runtime, team, by, receiver, text) : undefined;
+        const posted = crossing ? above !== undefined : await tellLine(runtime, team, by, receiver, text, `${receiver} was not told that ${task.id} waits on it`);
         if (posted) {
             told.push(receiver);
+        }
+        // An owner wait keeps its batch timing (owner gates); a review wait on rush goal work wakes its answerer at once.
+        if (posted && owner === undefined) {
+            await wakeReviewerForRush(runtime, team, by, task, receiver, above, text);
         }
         if (owner?.timing.kind !== 'at-once') {
             continue;
@@ -432,16 +438,32 @@ async function tellLeadersOfWaits(runtime, team, by, verdict) {
     }
     return told;
 }
-/** The parent team's lead (`<team>/<id>`, T1140), who gets its line in its own team's inbox (tellAcross). */
+/**
+ * The parent team's lead (`<team>/<id>`, T1140), who gets its line in its own team's inbox (tellAcross); returns that
+ * lead as the tree loaded it once its line is posted, else undefined.
+ */
 async function tellLeadAbove(runtime, team, by, above, text) {
     const address = splitAddress(above);
     const aboveTeam = address?.team;
     const home = aboveTeam === undefined ? undefined : (await loadTree(runtime)).teams.get(aboveTeam);
     if (address === undefined || aboveTeam === undefined || home === undefined) {
         runtime.out.stderr(`WARN ${above} was not told of the wait on it: its team has no config in this kit home`);
-        return false;
+        return undefined;
     }
-    return tellAcross(runtime, team, by, { address: { team: aboveTeam, id: address.session }, home }, text);
+    const session = { address: { team: aboveTeam, id: address.session }, home };
+    return (await tellAcross(runtime, team, by, session, text)) ? session : undefined;
+}
+/**
+ * A wait on a review set on goal work of the team's rush wakes its answerer at once (T2839), in its own team when it
+ * is the parent team's lead (`above`), as `inbox add --wake now` would; its line is posted already.
+ */
+async function wakeReviewerForRush(runtime, team, by, task, receiver, above, text) {
+    const target = above === undefined ? { wakeAsks: team.paths.wakeAsks, wakeEnabled: team.config.wake.enabled } : { wakeAsks: above.home.kit.paths.wakeAsks, wakeEnabled: above.home.config.wake.enabled };
+    const line = { to: above?.address.id ?? receiver, from: above === undefined ? by : formatAddress({ team: team.paths.team, id: by }), text, at: runtime.clock.now() };
+    const note = rushWakeNote(await wakeForRush({ files: runtime.files, bursts: team.paths.bursts }, target, task, line), receiver, task.id);
+    if (note !== undefined) {
+        runtime.out.stderr(note);
+    }
 }
 /**
  * One inbox line to a session of another team of the tree in its own team's inbox, from `<team>/<setter>`, scanned
@@ -819,7 +841,7 @@ export async function update(args, runtime) {
     }
     const changes = { ...changesOf(args.flags, typedTimes(runtime, team.zone)), ...criticalOf(args.switches), ...pinOf(args.switches, by), ...exemptOf(args.switches, by) };
     const sizeBase = typeof changes.size === 'number' ? await readSizeBase(runtime, team.paths, team.config.sessions, id, runtime.clock.now()) : undefined;
-    const verdict = await team.register.update(by, id, changeIds(team.roster, changes), args.flags.get('note'), sizeBase);
+    const verdict = await team.register.update(by, id, changeIds(team.roster, changes), args.flags.get('note'), sizeBase, args.flags.get('why'));
     const code = report(runtime, verdict, 'UPDATED', team);
     warnNotelessOwnerCall(runtime, team, verdict);
     const told = [...(await tellNewOwner(runtime, team, by, verdict)), ...(await tellLeadersOfBlocker(runtime, team, by, verdict))];

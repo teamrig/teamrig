@@ -35,7 +35,8 @@ settings lack, for you to paste: teamrig never writes your permissions.
 - **A command by hand:** type it after `/teamrig`, such as `/teamrig budget`. It runs on your machine and shows what
   it printed, also with no model call.
 - **Every release first:** `teamrig channel preview --yes` moves your install to the preview channel, which takes
-  each release as it is cut; `teamrig channel stable --yes` moves it back.
+  each release as it is cut; `teamrig channel stable --yes` moves it back. You type either one yourself, in your
+  terminal or after `/teamrig` in a tab: an agent's run is refused.
 - **Updates:** see [Updating the plugin](../how-it-works.md#updating-the-plugin). Open tabs reload it by themselves
   once idle.
 
