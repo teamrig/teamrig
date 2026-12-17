@@ -1,20 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { nodeTranscriptSource } from '../budget/discover.ts';
-import {
-  deferredChatWebhook,
-  deferredCheckoutProbe,
-  deferredExecSpawner,
-  deferredFunction,
-  deferredHookRunner,
-  deferredHttpClient,
-  deferredInstallMark,
-  deferredOwnerProof,
-  deferredReleaseAttestations,
-  deferredRuntimeProbe,
-  deferredStepRunner,
-  deferredTerminalPrograms,
-} from '../composition/deferred-ports.ts';
+import { nodeDeferredPorts } from '../composition/node-deferred-ports.ts';
 import { HOST_PROGRAM_TIMEOUT_MS, loadHostPorts, loadShippedHosts } from '../composition/host-ports.ts';
 import { resolveKitHome } from '../core/home.ts';
 import { nodeFileBytes } from '../core/file-bytes.ts';
@@ -87,8 +74,8 @@ export interface NodeEntry {
  * fails this import, not the entry.
  *
  * Every guard hook builds this whole runtime, so a port only a few commands call (hooks, steps, exec, the owner's
- * proof, installs, release checks) loads its module at its first call, through composition/deferred-ports.ts (T7036),
- * and serve's and folder privacy's through on-use-ports.ts (T7171): a guard run never loads them.
+ * proof, installs, release checks) loads its module at its first call, through composition/node-deferred-ports.ts
+ * (T7036), and serve's and folder privacy's through on-use-ports.ts (T7171): a guard run never loads them.
  */
 export async function runWithNode(argv: readonly string[], entry: NodeEntry): Promise<ProcessExit> {
   // The shim's command line is this run's alone: the steps, hooks and commands it starts take `process.env`, and a
@@ -102,6 +89,14 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
   // The watch of this run's starters stops at the session that started it, which the hosts tell: built here, as the
   // watch is a part of the runtime the hosts are handed to.
   const isSessionProcess = sessionProcessCheckOf({ host, shippedHosts, env: process.env, platform: process.platform });
+  const deferred = nodeDeferredPorts({
+    env: process.env,
+    userHome: homedir(),
+    platform: process.platform,
+    pid: process.pid,
+    execPath: process.execPath,
+    version: process.version,
+  });
   return runCli(argv, {
     env: process.env,
     userHome: homedir(),
@@ -127,10 +122,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     processes: nodeProcesses(),
     stepHandoff: nodeStepHandoff(process.env),
     overlay: {
-      packages: deferredFunction(async () => {
-        const [{ installedPackagesSource }, { loadOverlayPackages }] = await Promise.all([import('../overlay/installed.ts'), import('../overlay/packages.ts')]);
-        return installedPackagesSource(nodeFiles(realSleep), resolveKitHome(process.env, homedir()), loadOverlayPackages);
-      }),
+      packages: deferred.overlayPackages,
       host: nodeHostTerminal(process.stdin, process.stdout),
       plain: nodeTerminal(process.stdin, process.stdout),
       runner: nodeFolderRunner(),
@@ -141,7 +133,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     folderSignals: nodeFolderSignals,
     signals: process,
     shell: nodeShellRunner(),
-    steps: deferredStepRunner(async () => (await import('../delivery/steps.ts')).nodeStepRunner(process.platform)),
+    steps: deferred.steps,
     memory: sharedHostMemory(
       nodeHostMemory(process.platform),
       nodeProcessSharing(resolveKitHome(process.env, homedir()), sessionProcesses),
@@ -149,9 +141,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     ),
     cpu: nodeHostCpu(),
     run: nodeProgramRunner(CONNECTOR_RUN_TIMEOUT_MS, CONNECTOR_RUN_MAX_BYTES),
-    terminalPrograms: deferredTerminalPrograms(async () =>
-      (await import('../composition/terminal-programs.ts')).nodeTerminalPrograms(resolveKitHome(process.env, homedir()), process.pid),
-    ),
+    terminalPrograms: deferred.terminalPrograms,
     credentials: systemCredentials(process.platform, nodeProgramRunner(CREDENTIAL_TIMEOUT_MS)),
     keys: {
       keeper: systemCredentialKeeper(
@@ -161,12 +151,9 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
       ),
       terminal: nodeTerminal(process.stdin, process.stdout),
     },
-    http: deferredHttpClient(async () => (await import('../core/http.ts')).nodeHttpClient()),
-    releaseVerifier: deferredFunction(async () => (await import('../kit/kit-attestation.ts')).sigstoreVerifier()),
-    releaseAttestations: deferredReleaseAttestations(async () => {
-      const [{ kitReleaseAttestations }, { nodeHttpClient }] = await Promise.all([import('../composition/release-attestations.ts'), import('../core/http.ts')]);
-      return kitReleaseAttestations(nodeHttpClient());
-    }),
+    http: deferred.http,
+    releaseVerifier: deferred.releaseVerifier,
+    releaseAttestations: deferred.releaseAttestations,
     probe: NODE_PATH_PROBE,
     folders: NODE_FOLDER_LISTING,
     pluginStore: NODE_STORE_FOLDERS,
@@ -188,13 +175,10 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
       logon: systemLogonEntry(process.platform, process.env['SystemRoot'], nodeProgramRunner(LOGON_QUERY_TIMEOUT_MS)),
       shortcuts: systemShortcutPlace(process.platform, nodeProgramRunner(SHORTCUT_QUERY_TIMEOUT_MS)),
       userPath: systemUserPath(process.platform, nodeProgramRunner(USER_PATH_TIMEOUT_MS), nodeFiles(realSleep), homedir()),
-      markExecutable: deferredFunction(async () => (await import('../restore/cli-on-path.ts')).nodeMarkExecutable(process.platform)),
+      markExecutable: deferred.markExecutable,
     },
     kitTree: nodeKitTree(),
-    installMark: deferredInstallMark(async () => {
-      const { INSTALL_MARK_TIMEOUT_MS, nodeInstallMark } = await import('../kit/install-mark.ts');
-      return nodeInstallMark(process.platform, nodeProgramRunner(INSTALL_MARK_TIMEOUT_MS), process.env['SystemRoot']);
-    }),
+    installMark: deferred.installMark,
     launcherFiles: nodeLauncherFiles,
     folderPrivacy: folderPrivacyOnUse({
       platform: process.platform,
@@ -207,18 +191,11 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     changeGit: GIT_CHANGES,
     taskFiles: GIT_TASK_FILES,
     trees: GIT_TREES,
-    hooks: deferredHookRunner(async () => (await import('../deploy/hooks.ts')).nodeHookRunner(process.platform)),
+    hooks: deferred.hooks,
     packageRegistry: httpPackageRegistry(),
-    exec: {
-      spawner: deferredExecSpawner(async () => (await import('../exec/runner.ts')).nodeExecSpawner(process.platform)),
-      checkout: deferredCheckoutProbe(async () => (await import('../exec/binding.ts')).GIT_CHECKOUT),
-      runtime: deferredRuntimeProbe(async () => (await import('../exec/runtime-pin.ts')).processRuntimeProbe(process.platform, process.execPath, process.version)),
-    },
-    webhook: deferredChatWebhook(async () => (await import('../core/webhook.ts')).chatWebhook()),
-    ownerProof: deferredOwnerProof(async () => {
-      const { nodeLoadedModules, systemOwnerProof } = await import('../owner-proof/system.ts');
-      return systemOwnerProof({ platform: process.platform, runner: nodeProgramRunner, loadedModules: nodeLoadedModules });
-    }),
+    exec: deferred.exec,
+    webhook: deferred.webhook,
+    ownerProof: deferred.ownerProof,
     cmdShimLine,
     readStdin: entry.readStdin,
     readLine: nodeLineReader(process.stdin),

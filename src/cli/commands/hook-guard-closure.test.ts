@@ -31,7 +31,7 @@ const GUARD_CEILING = 250;
  */
 const NODE_MAIN_CEILING = 210;
 
-/** The modules of the ports node-main.ts loads at their first call (composition/deferred-ports.ts), never at its start. */
+/** The modules of the ports node-main.ts loads at their first call (composition/node-deferred-ports.ts), never at its start. */
 const DEFERRED_PORT_MODULES = [
   'deploy/hooks.ts',
   'delivery/steps.ts',
