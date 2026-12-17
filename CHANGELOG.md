@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.576.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.576.0...teamrig-v0.576.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **restore:** a restore skips a team session that already runs, opening no tab its launch refuses ([b97eec0](https://github.com/teamrig/teamrig/commit/b97eec0272f39873dd8a1523d944708aa9f52710))
+* **restore:** only a team session's newest conversation reopens after a restart ([0319a53](https://github.com/teamrig/teamrig/commit/0319a53b722c40bd393fedd50abc3c9d75839b2f))
+* **team-move:** team export judges a file by the write-time secret shapes, not the register's prose shape (T6722) ([fb042b9](https://github.com/teamrig/teamrig/commit/fb042b95a5a888ad4e1ada1cd4e1a6002acc4a82))
+
 ## [0.576.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.575.0...teamrig-v0.576.0) (2026-12-17)
 
 
