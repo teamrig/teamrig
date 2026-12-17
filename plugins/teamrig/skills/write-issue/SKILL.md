@@ -114,12 +114,13 @@ maintainers mark it agreed. It replaces a discussion forum, so the talk stays be
   means for it and the live proof that shows it; the tasks and sub-tasks under each, with their order, what each
   waits on and a rough size), **Tests and proof** (required: the tests that hold the proposal, each failing on the
   old behaviour, the live proof that shows it working and who runs it), **Interfaces** (required: each team, session,
-  area and contract it touches and who signs for each side, or `none` with why), **Risks** (as in section 3, for each option where they differ and for each milestone:
-  what could go wrong and how it is softened), **Pitfalls** (traps a builder or a user falls into, each with the
-  test or check that catches it), **Performance** (the expected cost in time, memory, CPU, tokens and network for
-  each option and milestone, the limits it must stay under, and how each is measured: a check or a live reading)
-  and **How it is agreed** (who decides, by when). As in section 3, leave a section out, but for the two required
-  ones, when the subject gives it nothing to say (a design with no software in it may have no performance or delivery plan), never fill it vaguely.
+  area and contract it touches and who signs for each side, or `none` with why), **Risks** (as in section 3, for
+  each option where they differ and for each milestone: what could go wrong and how it is softened), **Pitfalls**
+  (traps a builder or a user falls into, each with the test or check that catches it), **Performance** (the
+  expected cost in time, memory, CPU, tokens and network for each option and milestone, the limits it must stay
+  under, and how each is measured: a check or a live reading) and **How it is agreed** (who decides, by when). As in
+  section 3, leave a section out when the subject gives it nothing to say (a design with no software in it may have
+  no performance or delivery plan), never one of the two required ones, and never fill one vaguely.
   A repository's own design form, when it has one, sets these.
 - **Say at the top** that it is talk: comments with reasons, and no claim, branch, code or change request until it
   is agreed; and that nothing sensitive is posted in it (section 2's list).
