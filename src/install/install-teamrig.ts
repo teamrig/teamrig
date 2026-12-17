@@ -10,8 +10,11 @@
  * (the kit home a host's hook lines run from) and puts `teamrig` on the user's PATH as a plugin's session start does
  * (the kit home's bin folder added, every entry kept), then the kit launcher's `teamrig install`, which checks the
  * prerequisites and sets up the hooks and skills of every AI CLI found, or of each `--host` named, so a host that loads
- * no teamrig plugin also reads teamrig's skills, the guided team setup among them (T5641). Without --yes it writes
- * nothing and clones nothing: it checks git, the install folder and the release's tag, and says what --yes would do.
+ * no teamrig plugin also reads teamrig's skills, the guided team setup among them (T5641). Without --yes off a terminal
+ * it writes nothing and clones nothing: it checks git, the install folder and the release's tag, and says what --yes
+ * would do. Without --yes in a terminal it clones the release into a fresh staging folder, checks its commit, and lets
+ * that release's `install --ask` preview and ask the one yes: on a yes it goes on as --yes does with that clone, on
+ * anything else it removes the staging folder, so a person types one command and answers once (T7155).
  * The npm package's run clones nothing when the kit home runs its release already (it only runs the kit launcher's
  * `install`, a preview without --yes), and refuses a kit home running a newer one: an install never moves the kit down.
  *

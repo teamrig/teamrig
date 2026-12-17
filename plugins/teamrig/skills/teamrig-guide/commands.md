@@ -7657,8 +7657,12 @@ code every host's guards run and writes their hooks, so only the person writes i
 runs it, and an agent's run ends at the preview with a `NOTE` naming the command to type.
 
 You rarely type it with `--tag`: `npx teamrig install` runs the install script (`install-teamrig.ts`) from the npm
-package, which clones the release into `~/.teamrig/install/teamrig` only after your yes (a preview clones nothing),
-runs that clone's `teamrig kit install`, then the kit launcher's `teamrig install` with the same `--host` and `--yes`.
+package, which clones the release into `~/.teamrig/install/teamrig`, runs that clone's `teamrig kit install`, then the
+kit launcher's `teamrig install` with the same `--host` and `--yes`. In your own terminal without `--yes`, it clones
+the release into a fresh staging folder, checks the clone is the tag's commit, and runs that release's
+`teamrig install --ask`, so the release you are about to install shows its steps and asks the one yes; on your yes it
+goes on as `--yes` does with that clone, on anything else it removes the staging folder. Off a terminal, a run
+without `--yes` clones nothing and only says what `--yes` would do.
 
 Flags:
 
