@@ -39,7 +39,7 @@ import { httpPackageRegistry } from '../package-guard/registry.ts';
 import { GIT_CLI, GIT_COMMIT_LOG } from '../push-guard/git.ts';
 import { GIT_CHANGES } from '../changes/git.ts';
 import { gitSecrets } from '../secret-guard/secrets-git.ts';
-import { gitHooksOf } from '../git-hooks/hooks-place.ts';
+import type { GitHooks } from '../git-hooks/hooks-place.ts';
 import { GIT_POINTER } from '../setup/pointer-git.ts';
 import { HEAD_FILE_CHECKOUT } from '../statusline/head-file.ts';
 import { requirementsCheck } from '../requirements/requirements.ts';
@@ -56,6 +56,21 @@ import { CMD_SHIM_LINE_ENV } from './cmd-shim.ts';
 import { runningHostOf, sessionProcessCheckOf } from './host.ts';
 import { runCli } from './run.ts';
 import type { Output, ProcessExit } from './runtime.ts';
+
+/**
+ * The git hooks port, its module loaded by `load` at the first call and once: no guard reads it, and a guard thread
+ * loads this file, so a guard's start pays nothing for it (T6807's ceiling on what that start loads).
+ */
+export function lazyGitHooks(load: () => Promise<GitHooks>): GitHooks {
+  let loaded: Promise<GitHooks> | undefined;
+  const hooks = (): Promise<GitHooks> => (loaded ??= load());
+  return {
+    place: async (dir) => (await hooks()).place(dir),
+    mode: async (path) => (await hooks()).mode(path),
+    setMode: async (path, mode) => (await hooks()).setMode(path, mode),
+    isLink: async (path) => (await hooks()).isLink(path),
+  };
+}
 
 /** How an entry script runs the CLI. */
 export interface NodeEntry {
@@ -116,7 +131,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     pointerGit: GIT_POINTER,
     commitLog: GIT_COMMIT_LOG,
     secretsGit: gitSecrets(process.env),
-    gitHooks: gitHooksOf(runGit),
+    gitHooks: lazyGitHooks(async () => (await import('../git-hooks/hooks-place.ts')).gitHooksOf(runGit)),
     out: entry.out,
     interactive: bothTerminals(process.stdin, process.stdout),
     platform: process.platform,
