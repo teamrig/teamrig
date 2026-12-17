@@ -45,6 +45,9 @@ when every line holds:
   each item's test exists, and look for a dependant the list missed (another install, an update or uninstall path,
   an OS or AI CLI it was never run on); a missed one is declined, asking for the item and its test.
 - Its tests are green, the run named in the note, and new behaviour comes with new tests.
+- Its tests and proof match its design, when it builds an agreed design issue: every test and live proof that
+  issue's Tests and proof section names is in the change or planned in its proof, and each side its Interfaces
+  section names signed there. A gap is declined, naming the missing test or proof.
 - A changed threshold, limit or trigger can still fire: ask "can this still fire?" and want a test of it firing in
   the real flow, through whatever resets its count (a compaction, a context refresh, a restart), not only the comparison.
 - One logical change per commit, each within the size rule or with a `Large-commit:` reason [commits].

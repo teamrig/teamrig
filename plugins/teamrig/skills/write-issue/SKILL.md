@@ -112,17 +112,24 @@ maintainers mark it agreed. It replaces a discussion forum, so the talk stays be
   branch in code; no hook for a need no one has named), **Delivery plan** (how the proposal is built, so reviewers
   weigh the breakdown too: milestones in order, each shipping working value early with its deliverable, what done
   means for it and the live proof that shows it; the tasks and sub-tasks under each, with their order, what each
-  waits on and a rough size), **Risks** (as in section 3, for each option where they differ and for each milestone:
+  waits on and a rough size), **Tests and proof** (required: the tests that hold the proposal, each failing on the
+  old behaviour, the live proof that shows it working and who runs it), **Interfaces** (required: each team, session,
+  area and contract it touches and who signs for each side, or `none` with why), **Risks** (as in section 3, for each option where they differ and for each milestone:
   what could go wrong and how it is softened), **Pitfalls** (traps a builder or a user falls into, each with the
   test or check that catches it), **Performance** (the expected cost in time, memory, CPU, tokens and network for
   each option and milestone, the limits it must stay under, and how each is measured: a check or a live reading)
-  and **How it is agreed** (who decides, by when). As in section 3, leave a section out when the subject gives it
-  nothing to say (a design with no software in it may have no performance or delivery plan), never fill it vaguely.
+  and **How it is agreed** (who decides, by when). As in section 3, leave a section out, but for the two required
+  ones, when the subject gives it nothing to say (a design with no software in it may have no performance or delivery plan), never fill it vaguely.
   A repository's own design form, when it has one, sets these.
 - **Say at the top** that it is talk: comments with reasons, and no claim, branch, code or change request until it
   is agreed; and that nothing sensitive is posted in it (section 2's list).
+- **Signed** before agreed: each side the Interfaces section names signs on the design issue, by a comment starting
+  `Signed:` that names its side, written by that side's lead and not the design's author; a side with no sign-off
+  holds the design open.
 - **Agreed** is the maintainer's mark, never a count of comments: a comment starting `Agreed:` that sums up the
-  decision. Then the body is rewritten as a spec by sections 2 and 3, or the work opens as new issues linked to it,
+  decision, once every side has signed. `teamrig issue label <owner/name#n> --remove design` refuses, changing
+  nothing, while the body lacks the Tests and proof or Interfaces section (each under its heading, with an answer).
+  Then the body is rewritten as a spec by sections 2 and 3, or the work opens as new issues linked to it,
   and the `design` label comes off; from then on it is work like any other. The agreed delivery plan becomes the
   tracking: a parent issue per milestone with a sub-issue per task (section 4), or the tracker's milestones where
   it has them, each milestone's deliverable and done-when in its parent's body.
