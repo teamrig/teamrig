@@ -31,6 +31,19 @@ describe('LeadTree', () => {
     assert.deepEqual(TREE.groupOf('lead'), ['bravo', 'charlie', 'delta', 'echo']);
   });
 
+  it('lists the tree top-down, each leader before its direct reports and its groups after them (T7252)', () => {
+    assert.deepEqual(
+      TREE.rows().map(({ id, depth }) => `${depth} ${id}`),
+      ['0 lead', '1 echo', '1 bravo', '2 charlie', '3 delta'],
+    );
+    const wide = new LeadTree({ sessions: ['alpha', 'lead', 'bravo', 'charlie', 'delta'], roles: { lead: 'lead' }, leads: { bravo: ['delta', 'alpha'], charlie: [] } });
+    assert.deepEqual(
+      wide.rows().map(({ id, depth }) => `${depth} ${id}`),
+      ['0 lead', '1 bravo', '2 alpha', '2 delta', '1 charlie'],
+    );
+    assert.deepEqual(new LeadTree({ sessions: ['alpha'], roles: { lead: '' }, leads: {} }).rows(), []);
+  });
+
   it('knows the leaders and who is above whom', () => {
     assert.deepEqual(
       ['lead', 'bravo', 'charlie', 'delta', 'echo'].map((id) => TREE.isLeader(id)),
