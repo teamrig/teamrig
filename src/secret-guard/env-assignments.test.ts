@@ -43,6 +43,27 @@ describe('EnvAssignments', () => {
     assert.deepEqual(plain.filter((text) => assignments.hitsIn(text).length > 0), []);
   });
 
+  it('ends a value at an escaped line break or tab when what comes before it is plain, as a string in code writes one (T7294)', () => {
+    const plain = [
+      "{ kind: 'whole', text: 'API_KEY=word\\n' }",
+      'DB_PASSWORD=Viewer\\r\\nPORT=80',
+      'GITHUB_TOKEN=bearer\\tPORT=80',
+      'API_KEY=redacted\\nDB_PASSWORD=${DB_PASSWORD}\\n',
+      // A file's own text doubles the backslash of a printf escape (T6609): the run of backslashes is one escape.
+      "printf 'API_KEY=%s\\\\nGITHUB_TOKEN=%s\\\\n' \"$key\" \"$tok\"",
+      'API_KEY=word\\\\\\\\n',
+    ];
+    assert.deepEqual(plain.filter((text) => assignments.hitsIn(text).length > 0), []);
+  });
+
+  it('keeps a secret before an escape a hit as a whole, and finds one after a plain value and an escape (T7294)', () => {
+    assert.deepEqual(values(assignments, join('API_', 'KEY=', KEY, '\\n')), [join(KEY, '\\n')]);
+    assert.deepEqual(values(assignments, join('API_', 'KEY=', KEY, '\\\\nPORT=80')), [join(KEY, '\\\\nPORT=80')]);
+    assert.deepEqual(values(assignments, join("printf 'API_", 'KEY=%s\\nDB_PASS', 'WORD=', PASSWORD, "\\n'")), [join(PASSWORD, '\\n')]);
+    assert.deepEqual(values(assignments, join('GITHUB_TOKEN=word\\\\nDB_PASS', 'WORD=', PASSWORD)), [PASSWORD]);
+    assert.deepEqual(values(assignments, join('GITHUB_TOKEN=word\\r\\nDB_PASS', 'WORD=', PASSWORD)), [PASSWORD]);
+  });
+
   it('passes a parameter expansion that trims, cuts, cases or measures the variable, with a plain operand (#2591)', () => {
     // Built from parts and judged by count with a numbered label, so no line here or in a failure holds the shape.
     const name = join('TOK', 'EN=');
