@@ -220,6 +220,26 @@ describe('boundaries-cli', () => {
       assert.match(result.stdout, /boundaries: tool-names rose to 2 from 0/);
     });
 
+    it('with no --base, holds a change to the count measured where HEAD leaves origin/HEAD, and --write still records', () => {
+      based();
+      repo.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+      repo.git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
+      const merged = repo.git('rev-parse', 'HEAD').trim();
+      repo.write('src/cli/d.ts', 'export const jiraBoard = 1;\n');
+      baseline(withToolNames(3));
+      repo.git('add', '-A');
+      repo.git('commit', '-q', '-m', 'change');
+      const held = check();
+      assert.equal(held.status, 1, held.stderr);
+      assert.equal(
+        held.stdout,
+        `${counted(1, 2, 1, 1, 3)}boundaries: each count held to the lower of ${BASELINE} and the count measured at ${merged.slice(0, 9)}, where HEAD leaves origin/HEAD\nboundaries: tool-names rose to 3 from 2: run --list to see each finding\n${HELD}`,
+      );
+      const wrote = check(['--write']);
+      assert.equal(wrote.status, 0, wrote.stdout);
+      assert.equal(written().get('tool-names'), 3);
+    });
+
     it('exits 2 on a --base with no commit, one naming no commit, or one beside --write', () => {
       based();
       const bare = check(['--base']);

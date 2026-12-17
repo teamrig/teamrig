@@ -48,16 +48,39 @@ function sourceFilesAt(root: string, git: GitRunner, rev: string): readonly Sour
   return [...texts].map(([path, text]) => ({ path, text }));
 }
 
+/** The commit a check is held to, and how its line names it. */
+interface HeldBase {
+  readonly rev: string;
+  readonly name: string;
+}
+
+/**
+ * Where this branch leaves the remote's default branch (`git merge-base HEAD origin/HEAD`), so a local check with no
+ * --base holds a change to the counts measured on main, as CI does; undefined when the clone has no origin/HEAD or
+ * shares no history with it (a fresh repo, a shallow clone), which falls back to the baseline file alone.
+ */
+function mainBase(git: GitRunner): HeldBase | undefined {
+  let rev: string;
+  try {
+    rev = git(['merge-base', 'HEAD', 'origin/HEAD']).trim();
+  } catch {
+    return undefined;
+  }
+  return rev === '' ? undefined : { rev, name: `${rev.slice(0, 9)}, where HEAD leaves origin/HEAD` };
+}
+
 /**
  * Counts what crosses the layer boundaries of this repo (or `--root <repo>`), one line per rule, against the baseline
  * file, and fails when a count rose; `--list` prints each finding first, `--write` records the counts (a fall lowers
  * a baseline, a new rule adds one) and refuses a rise. `--base <commit>` measures each rule's count on that commit's
  * tree and holds the change to the lower of it and the baseline file (CI passes the base): no change has to record a
  * fall, so two changes that each lower a count never conflict over the file, and none can raise a count by raising it.
+ * With no --base and no --write the base is where HEAD leaves origin/HEAD, so the local gate holds what CI holds.
  */
 async function main(args: readonly string[]): Promise<number> {
   const { root, rest: rooted } = takeRoot(args);
-  const { base, rest } = takeBase(rooted);
+  const { base: given, rest } = takeBase(rooted);
+  const base = given === undefined ? undefined : { rev: given, name: given };
   const unknown = rest.filter((arg) => arg !== '--list' && arg !== '--write');
   if (unknown.length > 0) throw new Error(`unknown option ${unknown.join(' ')} (${USAGE})`);
   if (base !== undefined && rest.includes('--write')) throw new Error(`--base holds a check, --write records counts: give one (${USAGE})`);
@@ -68,8 +91,10 @@ async function main(args: readonly string[]): Promise<number> {
   for (const line of boundaryCounts(findings)) console.log(`boundaries: ${line}`);
   const counts = ruleCounts(findings);
   const own = readBaseline(join(root, BASELINE), BASELINE_FILE.field);
-  const baseline = base === undefined ? own : heldBaseline(own, ruleCounts(boundaryFindings(sourceFilesAt(root, gitSyncIn(root), base))));
-  if (base !== undefined) console.log(`boundaries: each count held to the lower of ${BASELINE} and the count measured at ${base}`);
+  const git = gitSyncIn(root);
+  const held = base ?? (rest.includes('--write') ? undefined : mainBase(git));
+  const baseline = held === undefined ? own : heldBaseline(own, ruleCounts(boundaryFindings(sourceFilesAt(root, git, held.rev))));
+  if (held !== undefined) console.log(`boundaries: each count held to the lower of ${BASELINE} and the count measured at ${held.name}`);
   const { rose, fell, gone } = compareCounts(counts, baseline);
   for (const { key, count, baseline: was } of rose) console.log(`boundaries: ${key} rose to ${count} from ${was}: run --list to see each finding`);
   if (rest.includes('--write')) {
@@ -82,7 +107,7 @@ async function main(args: readonly string[]): Promise<number> {
     return EXIT_CLEAN;
   }
   // Held to a base, a fall needs no record: the next change is held to the count measured where this one lands.
-  const hint = (what: string): string => (base === undefined ? `: run --write to ${what}` : '');
+  const hint = (what: string): string => (held === undefined ? `: run --write to ${what}` : '');
   for (const { key, count, baseline: was } of fell) console.log(`boundaries: ${key} fell to ${count} from ${was}${hint('lower its baseline')}`);
   for (const key of gone) console.log(`boundaries: ${key} is gone${hint('drop its baseline')}`);
   console.log('boundaries: a count may fall, never rise');
