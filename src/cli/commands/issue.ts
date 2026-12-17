@@ -8,6 +8,7 @@ import { CLOSE_REASONS, parseIssueTarget, targetText, type CloseReason, type Iss
 import { openIssue } from '../../issues/open.ts';
 import { assignDesign } from '../../issues/assignable.ts';
 import { DESIGN_LABEL } from '../../issues/design-label.ts';
+import { designAgreedCheck } from '../../issues/design-agreed.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import { searchIssues, showIssue } from '../../issues/read.ts';
 import { bareRef, refOf } from '../../issues/ref.ts';
@@ -268,7 +269,9 @@ export async function issueReopen(args: ParsedArgs, runtime: CliRuntime): Promis
  * off one issue or pull request of the team's repositories, through the same host and caller checks as `issue
  * comment`. Each label to add must already be the repository's, or one it may make: teamrig's own, one its label file
  * names or one the team's github.areaOwners names (issues/write.ts); a label in both lists, or one no host takes, is
- * refused before anything runs. Exit 1 when the host failed, else 0.
+ * refused before anything runs. Taking the design label off marks a design agreed, so it is refused, changing
+ * nothing, while the issue's body lacks a required design section (issues/design-agreed.ts, T7254). Exit 2 when
+ * refused, 1 when the host failed, else 0.
  */
 export async function issueLabel(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const target = targetOf(args);
@@ -284,7 +287,19 @@ export async function issueLabel(args: ParsedArgs, runtime: CliRuntime): Promise
   const checked = await checkedRepo(args, runtime, target.repo);
   const areaLabels = Object.keys(checked.config.github.areaOwners);
   // The tracker holds the labels, the code host the repository's label file.
-  return gated(checked, runtime, undefined, [target], async (hosts) => ((await labelIssue(hosts.tracker, hosts.codeHost, { target, add, remove, areaLabels }, (line) => runtime.out.stdout(line))) ? EXIT.ok : EXIT.failed));
+  return gated(checked, runtime, undefined, [target], async (hosts) => {
+    const say = (line: string): void => runtime.out.stdout(line);
+    const agreed = await designAgreedCheck(hosts.tracker, target, remove);
+    if (agreed.kind === 'refused') {
+      say(agreed.line);
+      return EXIT.refused;
+    }
+    if (agreed.kind === 'failed') {
+      say(`FAILED ${targetText(target)}: ${agreed.reason}; nothing was changed`);
+      return EXIT.failed;
+    }
+    return (await labelIssue(hosts.tracker, hosts.codeHost, { target, add, remove, areaLabels }, say)) ? EXIT.ok : EXIT.failed;
+  });
 }
 
 /**

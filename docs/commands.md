@@ -772,7 +772,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       labels off one issue or pull request of the team's repositories, with the same access; each
       label to add must already be one of the repository's, but design (talk only, not work to take
       until agreed), a label the repository's .github/labels.json defines and one the team's
-      github.areaOwners names, which it makes first (MADE); the first failure stops it
+      github.areaOwners names, which it makes first (MADE); the first failure stops it; taking design
+      off is refused while the body lacks its Tests and proof or Interfaces section
   issue similar <owner/name#n>   the issues the task list mirrors that may be duplicates of this one,
       best first: at most 3 at or above github.similarThreshold by TF-IDF over their titles and bodies,
       with no model and no GitHub call; reads the task list only, so issue sync must have added the issue

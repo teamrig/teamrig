@@ -2043,8 +2043,10 @@ label the repository's own `.github/labels.json` defines, made with that file's 
 read from the default branch, once, only when such a label is missing); and an area label `[github.areaOwners]`
 names, made in teamrig's one area colour and description unless that file defines it. Labels to add go in one call,
 then each label to remove comes off in turn; the
-first failure stops it, and a `FAILED` line after a change says what it already did. Exit 1 when it failed, 2 when
-refused, else 0.
+first failure stops it, and a `FAILED` line after a change says what it already did. Taking `design` off an issue
+that carries it marks the design agreed, so it first reads the issue and refuses, changing nothing, while the body
+lacks a `Tests and proof` or `Interfaces` section: each under a Markdown heading of that name with an answer before
+the next heading (an issue form's `_No response_` is none). Exit 1 when it failed, 2 when refused, else 0.
 
 Flags:
 
