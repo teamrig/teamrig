@@ -114,9 +114,17 @@
       "optional": false,
       "text": "\"split\" | \"tab\" | \"none\""
     },
+    "BranchPullRead": {
+      "optional": false,
+      "text": "interface"
+    },
+    "BranchPullRead.branchPulls": {
+      "optional": false,
+      "text": "(repo: string, branches: readonly string[]) => Promise<HostBranchPulls>"
+    },
     "CONNECTOR_FEATURES": {
       "optional": false,
-      "text": "{ readonly 'chat.send': { readonly kind: \"chat\"; readonly doc: \"a notice sent to the user's chat app, its text and marks as core gave them\"; readonly byDefault: \"on\"; }; readonly 'chat.split': { readonly kind: \"chat\"; readonly doc: \"a long notice split at a section, list item, line or space, its marks kept on their text\"; readonly byDefault: \"on\"; }; readonly 'chat.start': { readonly kind: \"chat\"; readonly doc: \"the app made ready, a second reader on the same credential told as a conflict\"; readonly byDefault: \"on\"; }; readonly 'chat.poll': { readonly kind: \"chat\"; readonly doc: \"the user's replies read in order, each a request to the team, never an approval\"; readonly byDefault: \"on\"; }; readonly 'codehost.pull-news': { readonly kind: \"codehost\"; readonly doc: \"opened, merged, conflicting, failing and reviewed pull requests reach their session\"; readonly byDefault: \"on\"; }; readonly 'codehost.ci-excerpt': { readonly kind: \"codehost\"; readonly doc: \"the end of a failed CI job's log\"; readonly byDefault: \"on\"; }; readonly 'codehost.pr-conflicts': { readonly kind: \"codehost\"; readonly doc: \"the files a pull request conflicts on (`pr conflicts`)\"; readonly byDefault: \"on\"; }; readonly 'codehost.pr-land': { readonly kind: \"codehost\"; readonly doc: \"approve and land a lead-approved pull request at its head (`pr approve`, `pr merge`)\"; readonly byDefault: \"on\"; }; readonly 'codehost.review-posts': { readonly kind: \"codehost\"; readonly doc: \"review comments and reviews in the mention scan\"; readonly byDefault: \"on\"; }; readonly 'codehost.linked-pulls': { readonly kind: \"codehost\"; readonly doc: \"how many open pull requests close an issue\"; readonly byDefault: \"on\"; }; readonly 'codehost.pull-files': { readonly kind: \"codehost\"; readonly doc: \"the paths a pull request changes, so issue intake asks only the owners of its areas\"; readonly byDefault: \"on\"; }; readonly 'tracker.issue-import': { readonly kind: \"tracker\"; readonly doc: \"a task per open issue, kept in step with it (`issue sync`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.issue-read': { readonly kind: \"tracker\"; readonly doc: \"one issue read as it is now: its title, body, state, labels and assignees (`issue show`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.thread-read': { readonly kind: \"tracker\"; readonly doc: \"a thread read whole and marked, so each write first checks no one changed it (`issue read`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.accept-label': { readonly kind: \"tracker\"; readonly doc: \"an outsider's issue is taken once one of the team's people labels it accepted\"; readonly byDefault: \"on\"; }; readonly 'tracker.watch': { readonly kind: \"tracker\"; readonly doc: \"a look for changes every few seconds, a sync only after one (`issue watch`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.issue-open': { readonly kind: \"tracker\"; readonly doc: \"opening a task's issue with its labels (`add --issue`, `issue migrate`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.comment': { readonly kind: \"tracker\"; readonly doc: \"a comment on an issue (`issue reply`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.edit-body': { readonly kind: \"tracker\"; readonly doc: \"rewriting an issue's body (`issue edit-body`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.close': { readonly kind: \"tracker\"; readonly doc: \"closing an issue as completed, not planned or duplicate (`issue close`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.reopen': { readonly kind: \"tracker\"; readonly doc: \"reopening a closed issue or pull request (`issue reopen`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.labels': { readonly kind: \"tracker\"; readonly doc: \"adding, removing and making labels (`issue label`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.status-push': { readonly kind: \"tracker\"; readonly doc: \"a status label per active task, its owner as assignee (`issue push`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.assign': { readonly kind: \"tracker\"; readonly doc: \"assigning and unassigning people (`issue assign`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.claims': { readonly kind: \"tracker\"; readonly doc: \"a commenter's take line assigns them, and an idle claim is taken off\"; readonly byDefault: \"on\"; }; readonly 'tracker.clocks': { readonly kind: \"tracker\"; readonly doc: \"the response clock: threads waiting on an answer from the team\"; readonly byDefault: \"on\"; }; readonly 'tracker.mentions': { readonly kind: \"tracker\"; readonly doc: \"a post naming one of the team's people wakes their session\"; readonly byDefault: \"on\"; }; readonly 'tracker.follow': { readonly kind: \"tracker\"; readonly doc: \"a session hears the changes on an item it follows (`follow`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.links': { readonly kind: \"tracker\"; readonly doc: \"parent and blocker links between issues (`issue links`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.fields': { readonly kind: \"tracker\"; readonly doc: \"a task's priority and type written to issue fields\"; readonly byDefault: \"on\"; }; readonly 'tracker.similar': { readonly kind: \"tracker\"; readonly doc: \"finding imported issues alike (`issue similar`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.search': { readonly kind: \"tracker\"; readonly doc: \"finding issues and pull requests by their words, of one state and kind (`issue search`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.security-alert': { readonly kind: \"tracker\"; readonly doc: \"a security-labelled issue pages the lead\"; readonly byDefault: \"on\"; }; readonly 'tracker.stamp': { readonly kind: \"tracker\"; readonly doc: \"posted text ends with the made-with-teamrig footer\"; readonly byDefault: \"on\"; }; readonly 'tracker.hidden-mark': { readonly kind: \"tracker\"; readonly doc: \"a mark on an issue that its readers do not see\"; readonly byDefault: \"on\"; }; }"
+      "text": "{ readonly 'chat.send': { readonly kind: \"chat\"; readonly doc: \"a notice sent to the user's chat app, its text and marks as core gave them\"; readonly byDefault: \"on\"; }; readonly 'chat.split': { readonly kind: \"chat\"; readonly doc: \"a long notice split at a section, list item, line or space, its marks kept on their text\"; readonly byDefault: \"on\"; }; readonly 'chat.start': { readonly kind: \"chat\"; readonly doc: \"the app made ready, a second reader on the same credential told as a conflict\"; readonly byDefault: \"on\"; }; readonly 'chat.poll': { readonly kind: \"chat\"; readonly doc: \"the user's replies read in order, each a request to the team, never an approval\"; readonly byDefault: \"on\"; }; readonly 'codehost.pull-news': { readonly kind: \"codehost\"; readonly doc: \"opened, merged, conflicting, failing and reviewed pull requests reach their session\"; readonly byDefault: \"on\"; }; readonly 'codehost.ci-excerpt': { readonly kind: \"codehost\"; readonly doc: \"the end of a failed CI job's log\"; readonly byDefault: \"on\"; }; readonly 'codehost.pr-conflicts': { readonly kind: \"codehost\"; readonly doc: \"the files a pull request conflicts on (`pr conflicts`)\"; readonly byDefault: \"on\"; }; readonly 'codehost.pr-land': { readonly kind: \"codehost\"; readonly doc: \"approve and land a lead-approved pull request at its head (`pr approve`, `pr merge`)\"; readonly byDefault: \"on\"; }; readonly 'codehost.review-posts': { readonly kind: \"codehost\"; readonly doc: \"review comments and reviews in the mention scan\"; readonly byDefault: \"on\"; }; readonly 'codehost.linked-pulls': { readonly kind: \"codehost\"; readonly doc: \"how many open pull requests close an issue\"; readonly byDefault: \"on\"; }; readonly 'codehost.pull-files': { readonly kind: \"codehost\"; readonly doc: \"the paths a pull request changes, so issue intake asks only the owners of its areas\"; readonly byDefault: \"on\"; }; readonly 'codehost.branch-pulls': { readonly kind: \"codehost\"; readonly doc: \"the pull requests each branch heads, so `branch prune` keeps a remote branch with one open\"; readonly byDefault: \"on\"; }; readonly 'tracker.issue-import': { readonly kind: \"tracker\"; readonly doc: \"a task per open issue, kept in step with it (`issue sync`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.issue-read': { readonly kind: \"tracker\"; readonly doc: \"one issue read as it is now: its title, body, state, labels and assignees (`issue show`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.thread-read': { readonly kind: \"tracker\"; readonly doc: \"a thread read whole and marked, so each write first checks no one changed it (`issue read`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.accept-label': { readonly kind: \"tracker\"; readonly doc: \"an outsider's issue is taken once one of the team's people labels it accepted\"; readonly byDefault: \"on\"; }; readonly 'tracker.watch': { readonly kind: \"tracker\"; readonly doc: \"a look for changes every few seconds, a sync only after one (`issue watch`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.issue-open': { readonly kind: \"tracker\"; readonly doc: \"opening a task's issue with its labels (`add --issue`, `issue migrate`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.comment': { readonly kind: \"tracker\"; readonly doc: \"a comment on an issue (`issue reply`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.edit-body': { readonly kind: \"tracker\"; readonly doc: \"rewriting an issue's body (`issue edit-body`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.close': { readonly kind: \"tracker\"; readonly doc: \"closing an issue as completed, not planned or duplicate (`issue close`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.reopen': { readonly kind: \"tracker\"; readonly doc: \"reopening a closed issue or pull request (`issue reopen`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.labels': { readonly kind: \"tracker\"; readonly doc: \"adding, removing and making labels (`issue label`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.status-push': { readonly kind: \"tracker\"; readonly doc: \"a status label per active task, its owner as assignee (`issue push`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.assign': { readonly kind: \"tracker\"; readonly doc: \"assigning and unassigning people (`issue assign`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.claims': { readonly kind: \"tracker\"; readonly doc: \"a commenter's take line assigns them, and an idle claim is taken off\"; readonly byDefault: \"on\"; }; readonly 'tracker.clocks': { readonly kind: \"tracker\"; readonly doc: \"the response clock: threads waiting on an answer from the team\"; readonly byDefault: \"on\"; }; readonly 'tracker.mentions': { readonly kind: \"tracker\"; readonly doc: \"a post naming one of the team's people wakes their session\"; readonly byDefault: \"on\"; }; readonly 'tracker.follow': { readonly kind: \"tracker\"; readonly doc: \"a session hears the changes on an item it follows (`follow`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.links': { readonly kind: \"tracker\"; readonly doc: \"parent and blocker links between issues (`issue links`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.fields': { readonly kind: \"tracker\"; readonly doc: \"a task's priority and type written to issue fields\"; readonly byDefault: \"on\"; }; readonly 'tracker.similar': { readonly kind: \"tracker\"; readonly doc: \"finding imported issues alike (`issue similar`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.search': { readonly kind: \"tracker\"; readonly doc: \"finding issues and pull requests by their words, of one state and kind (`issue search`)\"; readonly byDefault: \"on\"; }; readonly 'tracker.security-alert': { readonly kind: \"tracker\"; readonly doc: \"a security-labelled issue pages the lead\"; readonly byDefault: \"on\"; }; readonly 'tracker.stamp': { readonly kind: \"tracker\"; readonly doc: \"posted text ends with the made-with-teamrig footer\"; readonly byDefault: \"on\"; }; readonly 'tracker.hidden-mark': { readonly kind: \"tracker\"; readonly doc: \"a mark on an issue that its readers do not see\"; readonly byDefault: \"on\"; }; }"
     },
     "CONNECTOR_KINDS": {
       "optional": false,
@@ -362,6 +370,10 @@
       "optional": true,
       "text": "readonly string[]"
     },
+    "ChildEnvironment.modesOnResume": {
+      "optional": true,
+      "text": "ModesOnResume"
+    },
     "ChildEnvironment.parked": {
       "optional": false,
       "text": "readonly string[]"
@@ -393,6 +405,10 @@
     "CodeHost.changedFiles": {
       "optional": true,
       "text": "PullFileRead"
+    },
+    "CodeHost.headPulls": {
+      "optional": true,
+      "text": "BranchPullRead"
     },
     "CodeHost.jobLog": {
       "optional": false,
@@ -433,6 +449,30 @@
     "CodeHost.rerunRun": {
       "optional": false,
       "text": "(repo: string, runId: number) => Promise<HostRerun>"
+    },
+    "CommentEditable": {
+      "optional": false,
+      "text": "interface"
+    },
+    "CommentEditable.commentEdits": {
+      "optional": true,
+      "text": "CommentEdits"
+    },
+    "CommentEdits": {
+      "optional": false,
+      "text": "interface"
+    },
+    "CommentEdits.commentId": {
+      "optional": false,
+      "text": "(text: string) => string | undefined"
+    },
+    "CommentEdits.commentOf": {
+      "optional": false,
+      "text": "(target: IssueTarget, id: string) => Promise<HostPostedComment>"
+    },
+    "CommentEdits.editComment": {
+      "optional": false,
+      "text": "(target: IssueTarget, id: string, body: string) => Promise<HostEnd>"
     },
     "CompactEntry": {
       "optional": false,
@@ -612,7 +652,7 @@
     },
     "ConnectorFeatureId": {
       "optional": false,
-      "text": "\"tracker.issue-import\" | \"tracker.issue-read\" | \"tracker.thread-read\" | \"tracker.accept-label\" | \"tracker.watch\" | \"tracker.issue-open\" | \"tracker.comment\" | \"tracker.edit-body\" | \"tracker.close\" | \"tracker.reopen\" | \"tracker.labels\" | \"tracker.status-push\" | \"tracker.assign\" | \"tracker.claims\" | \"tracker.clocks\" | \"tracker.mentions\" | \"tracker.follow\" | \"tracker.links\" | \"tracker.fields\" | \"tracker.similar\" | \"tracker.search\" | \"tracker.security-alert\" | \"tracker.stamp\" | \"tracker.hidden-mark\" | \"codehost.pull-news\" | \"codehost.ci-excerpt\" | \"codehost.pr-conflicts\" | \"codehost.pr-land\" | \"codehost.review-posts\" | \"codehost.linked-pulls\" | \"codehost.pull-files\" | \"chat.send\" | \"chat.split\" | \"chat.start\" | \"chat.poll\""
+      "text": "\"tracker.issue-import\" | \"tracker.issue-read\" | \"tracker.thread-read\" | \"tracker.accept-label\" | \"tracker.watch\" | \"tracker.issue-open\" | \"tracker.comment\" | \"tracker.edit-body\" | \"tracker.close\" | \"tracker.reopen\" | \"tracker.labels\" | \"tracker.status-push\" | \"tracker.assign\" | \"tracker.claims\" | \"tracker.clocks\" | \"tracker.mentions\" | \"tracker.follow\" | \"tracker.links\" | \"tracker.fields\" | \"tracker.similar\" | \"tracker.search\" | \"tracker.security-alert\" | \"tracker.stamp\" | \"tracker.hidden-mark\" | \"codehost.pull-news\" | \"codehost.ci-excerpt\" | \"codehost.pr-conflicts\" | \"codehost.pr-land\" | \"codehost.review-posts\" | \"codehost.linked-pulls\" | \"codehost.pull-files\" | \"codehost.branch-pulls\" | \"chat.send\" | \"chat.split\" | \"chat.start\" | \"chat.poll\""
     },
     "ConnectorItem": {
       "optional": false,
@@ -924,7 +964,7 @@
     },
     "FeatureId": {
       "optional": false,
-      "text": "\"rules.session-start\" | \"rules.instruction-files\" | \"rules.rules-folder\" | \"rules.memory\" | \"rules.start-size\" | \"inbox.prompt-line\" | \"context.compact-hold\" | \"context.size\" | \"context.refresh\" | \"hooks.pretool-guard\" | \"hooks.file-guard\" | \"hooks.exec-review\" | \"hooks.readonly-allow\" | \"hooks.ask-refuse\" | \"hooks.permission-refuse\" | \"hooks.output-redact\" | \"hooks.prompt-secret\" | \"hooks.tool-failure\" | \"hooks.sandbox-writer\" | \"permissions.deny-lines\" | \"permissions.allow-sync\" | \"permissions.auto-mode-routes\" | \"sessions.open\" | \"sessions.resume\" | \"sessions.identity\" | \"sessions.wake\" | \"sessions.turn-end\" | \"sessions.process\" | \"sessions.in-tab\" | \"sessions.carry\" | \"sessions.effort-writeback\" | \"tabs.title-status\" | \"tabs.waiting-state\" | \"tabs.memory\" | \"wake.api-retry\" | \"wake.cost\" | \"skills.plugin\" | \"skills.team\" | \"skills.session-listing\" | \"helpers.start-rules\" | \"helpers.agent-types\" | \"move.host-files\" | \"plugin.hooks-file\" | \"plugin.hook-trust\" | \"plugin.install-update\" | \"plugin.cli-on-path\" | \"budget.transcripts\" | \"budget.usage\" | \"budget.model-share\" | \"budget.week-reading\" | \"budget.five-hour\" | \"budget.status-line\" | \"budget.helper-weight\" | \"budget.pools\" | \"budget.windows\" | \"budget.tuning\" | \"errors.kinds\" | \"os.windows-sessions\" | \"os.windows-hooks\" | \"os.linux\" | \"tracker.issue-import\" | \"tracker.issue-read\" | \"tracker.thread-read\" | \"tracker.accept-label\" | \"tracker.watch\" | \"tracker.issue-open\" | \"tracker.comment\" | \"tracker.edit-body\" | \"tracker.close\" | \"tracker.reopen\" | \"tracker.labels\" | \"tracker.status-push\" | \"tracker.assign\" | \"tracker.claims\" | \"tracker.clocks\" | \"tracker.mentions\" | \"tracker.follow\" | \"tracker.links\" | \"tracker.fields\" | \"tracker.similar\" | \"tracker.search\" | \"tracker.security-alert\" | \"tracker.stamp\" | \"tracker.hidden-mark\" | \"codehost.pull-news\" | \"codehost.ci-excerpt\" | \"codehost.pr-conflicts\" | \"codehost.pr-land\" | \"codehost.review-posts\" | \"codehost.linked-pulls\" | \"codehost.pull-files\" | \"chat.send\" | \"chat.split\" | \"chat.start\" | \"chat.poll\" | \"pane.open\" | \"pane.split\" | \"pane.window\" | \"pane.focus\" | \"pane.close\" | \"pane.restart\" | \"pane.rename\" | \"pane.deliver\" | \"pane.is-idle\" | \"pane.list\" | \"pane.sees-draft\""
+      "text": "\"rules.session-start\" | \"rules.instruction-files\" | \"rules.rules-folder\" | \"rules.memory\" | \"rules.start-size\" | \"inbox.prompt-line\" | \"context.compact-hold\" | \"context.size\" | \"context.refresh\" | \"hooks.pretool-guard\" | \"hooks.file-guard\" | \"hooks.exec-review\" | \"hooks.readonly-allow\" | \"hooks.ask-refuse\" | \"hooks.permission-refuse\" | \"hooks.output-redact\" | \"hooks.prompt-secret\" | \"hooks.tool-failure\" | \"hooks.sandbox-writer\" | \"permissions.deny-lines\" | \"permissions.allow-sync\" | \"permissions.auto-mode-routes\" | \"sessions.open\" | \"sessions.resume\" | \"sessions.identity\" | \"sessions.wake\" | \"sessions.turn-end\" | \"sessions.process\" | \"sessions.in-tab\" | \"sessions.carry\" | \"sessions.effort-writeback\" | \"tabs.title-status\" | \"tabs.waiting-state\" | \"tabs.memory\" | \"wake.api-retry\" | \"wake.cost\" | \"skills.plugin\" | \"skills.team\" | \"skills.session-listing\" | \"helpers.start-rules\" | \"helpers.agent-types\" | \"move.host-files\" | \"plugin.hooks-file\" | \"plugin.hook-trust\" | \"plugin.install-update\" | \"plugin.cli-on-path\" | \"budget.transcripts\" | \"budget.usage\" | \"budget.model-share\" | \"budget.week-reading\" | \"budget.five-hour\" | \"budget.status-line\" | \"budget.helper-weight\" | \"budget.pools\" | \"budget.windows\" | \"budget.tuning\" | \"errors.kinds\" | \"os.windows-sessions\" | \"os.windows-hooks\" | \"os.linux\" | \"tracker.issue-import\" | \"tracker.issue-read\" | \"tracker.thread-read\" | \"tracker.accept-label\" | \"tracker.watch\" | \"tracker.issue-open\" | \"tracker.comment\" | \"tracker.edit-body\" | \"tracker.close\" | \"tracker.reopen\" | \"tracker.labels\" | \"tracker.status-push\" | \"tracker.assign\" | \"tracker.claims\" | \"tracker.clocks\" | \"tracker.mentions\" | \"tracker.follow\" | \"tracker.links\" | \"tracker.fields\" | \"tracker.similar\" | \"tracker.search\" | \"tracker.security-alert\" | \"tracker.stamp\" | \"tracker.hidden-mark\" | \"codehost.pull-news\" | \"codehost.ci-excerpt\" | \"codehost.pr-conflicts\" | \"codehost.pr-land\" | \"codehost.review-posts\" | \"codehost.linked-pulls\" | \"codehost.pull-files\" | \"codehost.branch-pulls\" | \"chat.send\" | \"chat.split\" | \"chat.start\" | \"chat.poll\" | \"pane.open\" | \"pane.split\" | \"pane.window\" | \"pane.focus\" | \"pane.close\" | \"pane.restart\" | \"pane.rename\" | \"pane.deliver\" | \"pane.is-idle\" | \"pane.list\" | \"pane.sees-draft\""
     },
     "FeatureIdOf": {
       "optional": false,
@@ -1378,6 +1418,26 @@
       "optional": false,
       "text": "{ readonly kind: \"found\"; readonly login: string; } | { readonly kind: \"missing\"; } | { readonly kind: \"failed\"; readonly reason: string; }"
     },
+    "HostBlockRule": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostBlockRule.effect": {
+      "optional": false,
+      "text": "\"ask\" | \"deny\" | \"soft-deny\""
+    },
+    "HostBlockRule.rule": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostBlockRule.setting": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostBranchPulls": {
+      "optional": false,
+      "text": "{ readonly kind: \"read\"; readonly states: ReadonlyMap<string, readonly PullState[]>; } | { readonly kind: \"failed\"; readonly reason: string; }"
+    },
     "HostBypassFiles": {
       "optional": false,
       "text": "interface"
@@ -1533,6 +1593,10 @@
     "HostDenyRules.addTo": {
       "optional": false,
       "text": "(userHome: string) => string"
+    },
+    "HostDenyRules.blockRules": {
+      "optional": true,
+      "text": "(text: string, program: string) => PermissionsAnswer<readonly HostBlockRule[]>"
     },
     "HostDenyRules.howToAdd": {
       "optional": false,
@@ -1770,6 +1834,10 @@
       "optional": false,
       "text": "interface"
     },
+    "HostMoveFiles.folderName": {
+      "optional": true,
+      "text": "(path: string) => string"
+    },
     "HostMoveFiles.folders": {
       "optional": false,
       "text": "(scope: MoveScope) => readonly HostMoveFolder[]"
@@ -1850,6 +1918,10 @@
       "optional": false,
       "text": "(project: string) => string"
     },
+    "HostPaths.projectSetupExtras": {
+      "optional": false,
+      "text": "(project: string) => readonly string[]"
+    },
     "HostPaths.projectSkills": {
       "optional": false,
       "text": "(project: string) => string"
@@ -1890,6 +1962,10 @@
       "optional": false,
       "text": "(userHome: string) => string"
     },
+    "HostPaths.userSetupExtras": {
+      "optional": false,
+      "text": "(userHome: string) => readonly string[]"
+    },
     "HostPaths.worktreeRepo": {
       "optional": false,
       "text": "(path: string) => string | undefined"
@@ -1910,13 +1986,17 @@
       "optional": false,
       "text": "string"
     },
+    "HostPermissions.blockRules": {
+      "optional": true,
+      "text": "(settings: Readonly<Record<string, unknown>>, program: string) => readonly HostBlockRule[]"
+    },
     "HostPermissions.bypassFiles": {
       "optional": false,
       "text": "HostBypassFiles | undefined"
     },
     "HostPermissions.denyLines": {
       "optional": false,
-      "text": "(platform: NodeJS.Platform) => readonly string[]"
+      "text": "(platform: NodeJS.Platform, userHome: string) => readonly string[]"
     },
     "HostPermissions.denyRules": {
       "optional": false,
@@ -1993,6 +2073,10 @@
     "HostPlugin.rootVariable": {
       "optional": false,
       "text": "string"
+    },
+    "HostPlugin.uninstallSteps": {
+      "optional": true,
+      "text": "(plugin: string, marketplace: string) => readonly (readonly string[])[]"
     },
     "HostPlugin.updateSteps": {
       "optional": false,
@@ -2113,6 +2197,10 @@
     "HostPost.url": {
       "optional": false,
       "text": "string"
+    },
+    "HostPostedComment": {
+      "optional": false,
+      "text": "{ readonly kind: \"read\"; readonly author: string; readonly body: string; } | { readonly kind: \"missing\"; } | { readonly kind: \"failed\"; readonly reason: string; }"
     },
     "HostPosts": {
       "optional": false,
@@ -2330,6 +2418,10 @@
       "optional": false,
       "text": "(plugin: string, marketplace: string) => string"
     },
+    "HostSteps.version": {
+      "optional": true,
+      "text": "HostVersion"
+    },
     "HostThread": {
       "optional": false,
       "text": "{ readonly kind: \"read\"; readonly thread: IssueThread; } | { readonly kind: \"missing\"; } | { readonly kind: \"failed\"; readonly reason: string; }"
@@ -2396,7 +2488,19 @@
     },
     "HostUserHooks.merge": {
       "optional": false,
-      "text": "(current: Readonly<Record<string, unknown>>, source: unknown, pluginRoot: string, launcher?: HookLauncher | undefined) => UserHooksAnswer"
+      "text": "(current: Readonly<Record<string, unknown>>, source: unknown, pluginRoot: string, launcher?: HookLauncher | undefined, node?: string | undefined) => UserHooksAnswer"
+    },
+    "HostVersion": {
+      "optional": false,
+      "text": "interface"
+    },
+    "HostVersion.minimum": {
+      "optional": false,
+      "text": "string"
+    },
+    "HostVersion.running": {
+      "optional": false,
+      "text": "(env: Readonly<Record<string, string | undefined>>) => string | undefined"
     },
     "HostViewer": {
       "optional": false,
@@ -2448,7 +2552,7 @@
     },
     "INTERFACE_VERSION": {
       "optional": false,
-      "text": "\"1.19\""
+      "text": "\"1.21\""
     },
     "IdleAnswer": {
       "optional": false,
@@ -2662,6 +2766,10 @@
       "optional": false,
       "text": "(target: IssueTarget, body: string) => Promise<HostEnd>"
     },
+    "IssueHost.commentEdits": {
+      "optional": true,
+      "text": "CommentEdits"
+    },
     "IssueHost.createLabel": {
       "optional": false,
       "text": "(repo: string, label: LabelSpec) => Promise<HostEnd>"
@@ -2673,6 +2781,10 @@
     "IssueHost.fields": {
       "optional": true,
       "text": "IssueFields"
+    },
+    "IssueHost.headPulls": {
+      "optional": true,
+      "text": "BranchPullRead"
     },
     "IssueHost.issueId": {
       "optional": false,
@@ -2745,6 +2857,10 @@
     "IssueHost.removeLabel": {
       "optional": false,
       "text": "(target: IssueTarget, label: string) => Promise<HostEnd>"
+    },
+    "IssueHost.removeSubIssue": {
+      "optional": true,
+      "text": "(parent: IssueTarget, childId: number) => Promise<LinkEnd>"
     },
     "IssueHost.renames": {
       "optional": true,
@@ -3177,6 +3293,10 @@
     "ModelSwitchEntry.to": {
       "optional": false,
       "text": "string"
+    },
+    "ModesOnResume": {
+      "optional": false,
+      "text": "\"environment\" | \"kept\""
     },
     "MoveScope": {
       "optional": false,
@@ -3980,7 +4100,7 @@
     },
     "RunOutcome": {
       "optional": false,
-      "text": "{ readonly kind: \"exited\"; readonly code: number; } | { readonly kind: \"missing\"; } | { readonly kind: \"failed\"; readonly error: string; }"
+      "text": "{ readonly kind: \"exited\"; readonly code: number; readonly errors?: string; } | { readonly kind: \"missing\"; } | { readonly kind: \"failed\"; readonly error: string; }"
     },
     "RunRequest": {
       "optional": false,
@@ -4001,6 +4121,10 @@
     "RunRequest.env": {
       "optional": false,
       "text": "Readonly<Record<string, string | undefined>>"
+    },
+    "RunRequest.keepErrors": {
+      "optional": true,
+      "text": "number"
     },
     "RunningProgram": {
       "optional": false,
@@ -4169,6 +4293,10 @@
     "SearchCall.kind": {
       "optional": false,
       "text": "\"search\""
+    },
+    "SearchCall.linesNamePaths": {
+      "optional": false,
+      "text": "boolean"
     },
     "SearchCall.name": {
       "optional": false,
@@ -5258,6 +5386,10 @@
       "optional": false,
       "text": "(target: IssueTarget, body: string) => Promise<HostEnd>"
     },
+    "Tracker.commentEdits": {
+      "optional": true,
+      "text": "CommentEdits"
+    },
     "Tracker.createLabel": {
       "optional": false,
       "text": "(repo: string, label: LabelSpec) => Promise<HostEnd>"
@@ -5313,6 +5445,10 @@
     "Tracker.removeLabel": {
       "optional": false,
       "text": "(target: IssueTarget, label: string) => Promise<HostEnd>"
+    },
+    "Tracker.removeSubIssue": {
+      "optional": true,
+      "text": "(parent: IssueTarget, childId: number) => Promise<LinkEnd>"
     },
     "Tracker.renames": {
       "optional": true,
@@ -5836,7 +5972,7 @@
     },
     "isConnectorFeatureId": {
       "optional": false,
-      "text": "(value: string) => value is \"tracker.issue-import\" | \"tracker.issue-read\" | \"tracker.thread-read\" | \"tracker.accept-label\" | \"tracker.watch\" | \"tracker.issue-open\" | \"tracker.comment\" | \"tracker.edit-body\" | \"tracker.close\" | \"tracker.reopen\" | \"tracker.labels\" | \"tracker.status-push\" | \"tracker.assign\" | \"tracker.claims\" | \"tracker.clocks\" | \"tracker.mentions\" | \"tracker.follow\" | \"tracker.links\" | \"tracker.fields\" | \"tracker.similar\" | \"tracker.search\" | \"tracker.security-alert\" | \"tracker.stamp\" | \"tracker.hidden-mark\" | \"codehost.pull-news\" | \"codehost.ci-excerpt\" | \"codehost.pr-conflicts\" | \"codehost.pr-land\" | \"codehost.review-posts\" | \"codehost.linked-pulls\" | \"codehost.pull-files\" | \"chat.send\" | \"chat.split\" | \"chat.start\" | \"chat.poll\""
+      "text": "(value: string) => value is \"tracker.issue-import\" | \"tracker.issue-read\" | \"tracker.thread-read\" | \"tracker.accept-label\" | \"tracker.watch\" | \"tracker.issue-open\" | \"tracker.comment\" | \"tracker.edit-body\" | \"tracker.close\" | \"tracker.reopen\" | \"tracker.labels\" | \"tracker.status-push\" | \"tracker.assign\" | \"tracker.claims\" | \"tracker.clocks\" | \"tracker.mentions\" | \"tracker.follow\" | \"tracker.links\" | \"tracker.fields\" | \"tracker.similar\" | \"tracker.search\" | \"tracker.security-alert\" | \"tracker.stamp\" | \"tracker.hidden-mark\" | \"codehost.pull-news\" | \"codehost.ci-excerpt\" | \"codehost.pr-conflicts\" | \"codehost.pr-land\" | \"codehost.review-posts\" | \"codehost.linked-pulls\" | \"codehost.pull-files\" | \"codehost.branch-pulls\" | \"chat.send\" | \"chat.split\" | \"chat.start\" | \"chat.poll\""
     },
     "isConnectorKind": {
       "optional": false,
