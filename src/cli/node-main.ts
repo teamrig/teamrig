@@ -29,7 +29,6 @@ import { nodeHttpClient } from '../core/http.ts';
 import { sigstoreVerifier } from '../kit/kit-attestation.ts';
 import { kitReleaseAttestations } from '../composition/release-attestations.ts';
 import { nodeProgramRunner } from '../core/program-runner.ts';
-import { FOLDER_PRIVACY_TIMEOUT_MS, nodeFolderPrivacy } from '../core/folder-privacy.ts';
 import { bothTerminals, nodeTerminal } from '../core/terminal.ts';
 import { nodeHostTerminal } from '../overlay/node-terminal.ts';
 import { installedPackagesSource } from '../overlay/installed.ts';
@@ -184,12 +183,19 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     kitTree: nodeKitTree(),
     installMark: nodeInstallMark(process.platform, nodeProgramRunner(INSTALL_MARK_TIMEOUT_MS), process.env['SystemRoot']),
     launcherFiles: nodeLauncherFiles,
-    folderPrivacy: nodeFolderPrivacy({
-      platform: process.platform,
-      files: nodeFiles(realSleep),
-      run: nodeProgramRunner(FOLDER_PRIVACY_TIMEOUT_MS),
-      systemRoot: process.env['SystemRoot'],
-    }),
+    // Loaded at its first use: a guard thread starts through this file and stays under its file ceiling
+    // (hook-guard-closure.test.ts), while only teamrig serve and doctor judge the kit home's privacy.
+    folderPrivacy: {
+      judge: async (path) => {
+        const { FOLDER_PRIVACY_TIMEOUT_MS, nodeFolderPrivacy } = await import('../core/folder-privacy.ts');
+        return nodeFolderPrivacy({
+          platform: process.platform,
+          files: nodeFiles(realSleep),
+          run: nodeProgramRunner(FOLDER_PRIVACY_TIMEOUT_MS),
+          systemRoot: process.env['SystemRoot'],
+        }).judge(path);
+      },
+    },
     mergeGit: GIT_MERGE,
     pulls: GIT_PULLS,
     changeGit: GIT_CHANGES,
