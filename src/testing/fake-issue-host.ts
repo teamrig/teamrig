@@ -190,6 +190,18 @@ export class FakeIssueHost implements IssueHost {
     return this;
   }
 
+  /** A sub-issue take-off, recorded and ending as the links do, until a test takes it away (withoutSubIssueRemove). */
+  removeSubIssue?: (parent: IssueTarget, childId: number) => Promise<LinkEnd> = (parent, childId) => {
+    this.calls.push({ kind: 'sub-issue-remove', parent, childId });
+    return Promise.resolve(this.linkEnd);
+  };
+
+  /** From now on, it cannot take a sub-issue off, as a tracker without IssueLinks.removeSubIssue. */
+  withoutSubIssueRemove(): this {
+    delete this.removeSubIssue;
+    return this;
+  }
+
   /** From now on, it has no reopen, as a connector built before plugin API 0.4.0 has none. */
   withoutReopen(): this {
     delete this.reopen;
@@ -721,11 +733,6 @@ export class FakeIssueHost implements IssueHost {
 
   addSubIssue(parent: IssueTarget, childId: number): Promise<LinkEnd> {
     this.calls.push({ kind: 'sub-issue', parent, childId });
-    return Promise.resolve(this.linkEnd);
-  }
-
-  removeSubIssue(parent: IssueTarget, childId: number): Promise<LinkEnd> {
-    this.calls.push({ kind: 'sub-issue-remove', parent, childId });
     return Promise.resolve(this.linkEnd);
   }
 
