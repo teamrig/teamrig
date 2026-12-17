@@ -12,12 +12,14 @@ import { githubOffBy } from "./issue-sync-auto.js";
 import { shown } from "./issue-sync-lines.js";
 /**
  * `issue links [--repo <owner/name>] [--yes]`: puts the task tree on the GitHub issues of the team's `github.repos`.
- * Each `after` edge between two tasks mirrored in one repository (issues/links.ts) makes the whole blocked by the
- * part, and a part with one whole its sub-issue. Without `--yes` it reads the links GitHub has and prints what it
- * would add, writing nothing; with it, it adds them, one call each. A link GitHub refuses alone (it would close a loop
- * of links) is skipped and named, and the rest are added; any other failure stops the repository, so a rerun reads
- * again and adds only what is still missing. Links are only added, never removed or moved: one a person set on GitHub
- * stays. The task list is only read. Exit 1 when a repository could not be read or a link not added.
+ * Between two tasks mirrored in one repository (issues/links.ts), a feature's parts (the tasks it is planned after)
+ * make it blocked by each and, with one feature, its sub-issue; any other `after` edge or a task wait makes the later
+ * task blocked by the earlier one only. Without `--yes` it reads the links GitHub has and prints what it would change,
+ * writing nothing; with it, it changes them, one call each. A link GitHub refuses alone (it would close a loop of
+ * links) is skipped and named, and the rest are changed; any other failure stops the repository, so a rerun reads
+ * again and changes only what is still left. The one link taken off is a sub-issue under a task that is not a feature
+ * and only planned after it (T3155); any other a person set on GitHub stays. The task list is only read. Exit 1 when a
+ * repository could not be read or a link not changed.
  */
 export async function issueLinks(args, runtime) {
     noPositionals(args);
@@ -71,22 +73,33 @@ export async function issueLinks(args, runtime) {
                 say(`SKIPPED ${repo}: ${end.skipped} link(s) GitHub refuses; fix the task order or the links on GitHub, then rerun`);
                 failed = true;
             }
+            // Not a failure: a rerun cannot take them off either, so the exit stays as the rest of the run left it.
+            if (end.byHand > 0) {
+                say(`LEFT ${repo}: ${end.byHand} sub-issue(s) to take off by hand; ${host.name} cannot take one off`);
+            }
         }
     }
     say(write ? `WROTE ${added} link(s) on GitHub; the task list was only read` : `PREVIEW nothing was written; ${KIT_NAME} issue links --yes adds the links above`);
     return failed ? EXIT.failed : EXIT.ok;
 }
 /**
- * Adds each link in turn. A link GitHub refuses on its own (a loop of links) is printed SKIPPED and the next one is
- * tried; any other failure stops the repository, since a refused token or a rate limit would refuse the rest too.
+ * Makes each change in turn. A link GitHub refuses on its own (a loop of links) is printed SKIPPED and the next one is
+ * tried; any other failure stops the repository, since a refused token or a rate limit would refuse the rest too. A
+ * take-off the tracker cannot make is printed SKIPPED, counted apart and passed over.
  */
-async function addLinks(host, writes, say) {
+export async function addLinks(host, writes, say) {
     let added = 0;
     let skipped = 0;
+    let byHand = 0;
     for (const link of writes) {
-        const end = link.kind === 'sub-issue' ? await host.addSubIssue(link.parent, link.childId) : await host.addBlockedBy(link.target, link.blockerId);
+        const end = await linkEnd(host, link);
+        if (end === undefined) {
+            say(`SKIPPED ${linkLine(link)}: this tracker cannot take a sub-issue off; take it off there by hand`);
+            byHand += 1;
+            continue;
+        }
         if (end.kind === 'failed') {
-            return { added, skipped, failure: end.reason };
+            return { added, skipped, byHand, failure: end.reason };
         }
         if (end.kind === 'refused') {
             say(`SKIPPED ${linkLine(link)}: ${end.reason}`);
@@ -95,9 +108,20 @@ async function addLinks(host, writes, say) {
         }
         added += 1;
     }
-    return { added, skipped, failure: undefined };
+    return { added, skipped, byHand, failure: undefined };
 }
-/** A repository's counts: the issues and links to add, those already there, and each kind of edge left as it is. */
+/** The host call that makes one change of the plan; undefined for a take-off the tracker has no call for. */
+function linkEnd(host, link) {
+    switch (link.kind) {
+        case 'sub-issue':
+            return host.addSubIssue(link.parent, link.childId);
+        case 'sub-issue-remove':
+            return host.removeSubIssue?.(link.parent, link.childId);
+        case 'blocked-by':
+            return host.addBlockedBy(link.target, link.blockerId);
+    }
+}
+/** A repository's counts: the issues and links to change, those already there, and each kind of edge left as it is. */
 function planLines(repo, plan) {
     const left = [
         ...(plan.otherParent > 0 ? [`${plan.otherParent} part(s) under another parent on GitHub get only their blocker`] : []),
@@ -105,12 +129,21 @@ function planLines(repo, plan) {
         ...(plan.otherRepo > 0 ? [`${plan.otherRepo} edge(s) to another repository are left for a person`] : []),
         ...(plan.missing > 0 ? [`${plan.missing} edge(s) name an issue the read did not have`] : []),
     ];
+    const removes = plan.writes.filter((write) => write.kind === 'sub-issue-remove').length;
+    const off = removes > 0 ? `, ${removes} sub-issue(s) of a task only planned after them to take off` : '';
     return [
-        `REPO ${repo}: ${changedIssues(plan)} issue(s) to change, ${plan.writes.length} link(s) to add, ${plan.present} already there`,
+        `REPO ${repo}: ${changedIssues(plan)} issue(s) to change, ${plan.writes.length - removes} link(s) to add${off}, ${plan.present} already there`,
         ...(left.length === 0 ? [] : [`LEFT ${repo}: ${left.join('; ')}`]),
     ];
 }
 /** One link on one line, by issue numbers only. */
 function linkLine(link) {
-    return link.kind === 'sub-issue' ? `SUB-ISSUE #${link.child.number} under #${link.parent.number}` : `BLOCKED-BY #${link.target.number} by #${link.blocker.number}`;
+    switch (link.kind) {
+        case 'sub-issue':
+            return `SUB-ISSUE #${link.child.number} under #${link.parent.number}`;
+        case 'sub-issue-remove':
+            return `TAKE-OFF #${link.child.number} from under #${link.parent.number}: only planned after it, not its part`;
+        case 'blocked-by':
+            return `BLOCKED-BY #${link.target.number} by #${link.blocker.number}`;
+    }
 }

@@ -46,7 +46,8 @@ export interface SessionVariables {
   /**
    * The marks of an agent's run: each is set, to any value, in what the host's agent runs (its tools, what they run,
    * its hooks) and in nothing the person starts themselves. teamrig tells an agent's run from the person's own by
-   * them, so a host names one at least.
+   * them, so a host names one at least. Each is the host's own: teamrig counts every shipped host's marks on every
+   * host, so a variable several vendors set, such as `AI_AGENT`, would be set on another host's person routes too.
    */
   readonly marks: readonly string[];
   /**

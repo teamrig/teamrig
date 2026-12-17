@@ -1,5 +1,5 @@
 import { exitText, isLogin, isRecord, LABEL_FILE, MAX_COMMENT, parseLabelFile, plainLine, targetText, withoutStampFooter, withStampFooter, } from "../../../plugin-api/index.js";
-import { assigneeReadArgs, blockedByAddArgs, commentEditCall, commentReadArgs, commentsReadArgs, isCommentIdText, fieldValueSetArgs, pullFilesArgs, issueAssignArgs, issueAssigneeReadArgs, issueUnassignArgs, issueBodyCall, issueCloseArgs, issueReopenArgs, issueCommentCall, issueCreateCall, issueLabelAddArgs, issueLabelRemoveArgs, issueReadArgs, issueSearchArgs, searchTerms, widensSearch, issueTypeSetArgs, jobLogArgs, pullApproveArgs, pullEnqueueArgs, pullMergeArgs, pullReadArgs, pullStandArgs, reviewListArgs, BASE_BRANCH, commitReadArgs, pullCompareArgs, runReadArgs, runRerunArgs, labelReadArgs, labelCreateArgs, labelFileReadArgs, subIssueAddArgs, PULL_FILES_PAGE, WATCH_PATHS, watchProbeArgs, userReadArgs, viewerReadArgs, isRepoName, repoReadArgs, } from "./gh.js";
+import { assigneeReadArgs, blockedByAddArgs, commentEditCall, commentReadArgs, subIssueRemoveArgs, commentsReadArgs, isCommentIdText, fieldValueSetArgs, pullFilesArgs, issueAssignArgs, issueAssigneeReadArgs, issueUnassignArgs, issueBodyCall, issueCloseArgs, issueReopenArgs, issueCommentCall, issueCreateCall, issueLabelAddArgs, issueLabelRemoveArgs, issueReadArgs, issueSearchArgs, searchTerms, widensSearch, issueTypeSetArgs, jobLogArgs, pullApproveArgs, pullEnqueueArgs, pullMergeArgs, pullReadArgs, pullStandArgs, reviewListArgs, BASE_BRANCH, commitReadArgs, pullCompareArgs, runReadArgs, runRerunArgs, labelReadArgs, labelCreateArgs, labelFileReadArgs, subIssueAddArgs, PULL_FILES_PAGE, WATCH_PATHS, watchProbeArgs, userReadArgs, viewerReadArgs, isRepoName, repoReadArgs, } from "./gh.js";
 import { probeAnswerOf } from "./probe.js";
 import { createdNumber, failureText, ghFailureKind, ISSUE_LIMIT, latestIssues, listIssues, readCommentsIn, readPullFilesIn, runRead, startFailureText, unreachableText } from "./issues.js";
 import { readFields } from "./fields.js";
@@ -575,6 +575,9 @@ export class GitHubIssueHost {
     }
     addSubIssue(parent, childId) {
         return this.linkWrite(parent, { args: subIssueAddArgs(parent, childId) }, 'add a sub-issue to');
+    }
+    removeSubIssue(parent, childId) {
+        return this.linkWrite(parent, { args: subIssueRemoveArgs(parent, childId) }, 'take a sub-issue off');
     }
     addBlockedBy(target, blockerId) {
         return this.linkWrite(target, { args: blockedByAddArgs(target, blockerId) }, 'add a blocker to');

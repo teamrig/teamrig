@@ -21,6 +21,7 @@ export class StaleGuardTracker {
     reopen;
     renames;
     commentEdits;
+    removeSubIssue;
     inner;
     seen;
     now;
@@ -61,6 +62,11 @@ export class StaleGuardTracker {
                 commentOf: (target, id) => edits.commentOf(target, id),
                 editComment: (target, id, body) => this.guarded(target, () => edits.editComment(target, id, body), (mark) => mark),
             };
+        }
+        const remove = inner.removeSubIssue?.bind(inner);
+        if (remove !== undefined) {
+            // A link is no field of the mark, so it moves nothing; it still needs the thread fresh.
+            this.removeSubIssue = (parent, childId) => this.guarded(parent, () => remove(parent, childId), (mark) => mark);
         }
     }
     /**

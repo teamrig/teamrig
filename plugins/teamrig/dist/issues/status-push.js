@@ -1,4 +1,4 @@
-import { ACTIVE_STATUSES, GITHUB_SOURCE } from "../register/model.js";
+import { ACTIVE_STATUSES, GITHUB_SOURCE, isFeature } from "../register/model.js";
 import { DESIGN_LABEL } from "./design-label.js";
 import { targetText } from "./host.js";
 import { parseRef } from "./ref.js";
@@ -17,7 +17,8 @@ import { parseRef } from "./ref.js";
  * may assign (#1491), else none; the push takes none off it.
  * An open task no session has scheduled leaves its issue open to anyone (T3021): `status:open` and no assignee, so a
  * contributor sees what is free to take. A scheduled one, or one a person took, shows `status:claimed`. A goal, a
- * task planned after its parts, shows no status label: its parts' issues carry theirs (T3056).
+ * feature-level task (register/feature.ts), shows no status label: its parts' issues carry theirs (T3056). A task only
+ * planned after another is ordered, not a goal, so it shows its status like any other (T3155).
  */
 /** The label namespace the push owns: any label in it but the task's own is taken off. */
 export const STATUS_LABEL_PREFIX = 'status:';
@@ -84,11 +85,12 @@ export function scheduled(task) {
     return task.status !== 'open' || task.due !== null;
 }
 /**
- * Whether the task is a goal: a whole planned after its parts, which the issue links make the parent of their issues
- * (issues/links.ts). Its parts carry the status, so its own issue shows none.
+ * Whether the task is a goal: a feature, the whole its parts make, which the issue links make the parent of their
+ * issues (issues/links.ts). Its parts carry the status, so its own issue shows none. An after edge alone is plain
+ * ordering (T3155): 133 tasks of one register used it so, and reading them as goals left 75 issues with no status label.
  */
 export function isGoal(task) {
-    return task.after.length > 0;
+    return isFeature(task);
 }
 /** The task statuses an open pull request closing the issue shows as in review: the work is up for review, not yet ended. */
 const REVIEWED_BY_PULL = new Set(['open', 'in-progress']);

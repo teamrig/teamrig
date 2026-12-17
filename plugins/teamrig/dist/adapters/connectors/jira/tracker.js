@@ -787,6 +787,9 @@ export class JiraTracker {
     addSubIssue() {
         return Promise.resolve(failed(NOT_BUILT.links));
     }
+    removeSubIssue() {
+        return Promise.resolve(failed(NOT_BUILT.links));
+    }
     addBlockedBy() {
         return Promise.resolve(failed(NOT_BUILT.links));
     }

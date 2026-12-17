@@ -1,4 +1,5 @@
 import { isRole, roleHolderOf } from "../../config/roster.js";
+import { LeadTree } from "../../config/lead-tree.js";
 import { formatAddress, splitAddress } from "../../core/address.js";
 import { KIT_NAME } from "../../core/home.js";
 import { recordRename } from "../../names/record.js";
@@ -7,13 +8,35 @@ import { callerOf } from "../inputs.js";
 import { findTeam, openTeamKit, renameDepsOf, requireConfig, rosterOf, sessionIdOf } from "../kit.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { loadTree } from "../tree.js";
-/** One roster line: `<id> <name>`, then the roles the session holds, then the names it had before. */
-function rosterLine(roster, id) {
-    const roles = roster.rolesOf(id);
+/**
+ * One roster line: `<id> <name>`, then the roles the session holds and any `marks` (a sub-lead's `leads <n>`), then the
+ * names it had before.
+ */
+function rosterLine(roster, id, marks = []) {
+    const roles = [...roster.rolesOf(id), ...marks];
     const former = roster.formerNamesOf(id);
     const rolesText = roles.length === 0 ? '' : ` (${roles.join(', ')})`;
     const formerText = former.length === 0 ? '' : `, formerly ${former.join(', ')}`;
     return `${id} ${roster.nameOf(id) ?? id}${rolesText}${formerText}`;
+}
+/**
+ * Every session of the team, one roster line each. A team with sub-leads (`leads`) is listed as its lead tree (T7252):
+ * each line indented two spaces per level below the lead, a sub-lead's line marked with how many it leads, so its group
+ * reads at a glance. A team with none stays one flat list, as every session there answers to the lead.
+ */
+function rosterLines(roster, config) {
+    const tree = new LeadTree(config);
+    const rows = Object.keys(config.leads).length === 0 ? [] : tree.rows();
+    if (rows.length === 0) {
+        return roster.ids.map((id) => rosterLine(roster, id));
+    }
+    const listed = new Set(rows.map((row) => row.id));
+    const lines = rows.map(({ id, depth }) => {
+        const marks = depth > 0 && tree.isLeader(id) ? [`leads ${tree.membersOf(id).length}`] : [];
+        return `${'  '.repeat(depth)}${rosterLine(roster, id, marks)}`;
+    });
+    // The parser keeps the tree whole, so this adds nothing; it keeps a session the walk missed on the list all the same.
+    return [...lines, ...roster.ids.filter((id) => !listed.has(id)).map((id) => rosterLine(roster, id))];
 }
 /**
  * A session by id or name, else the holder of a role, so `who lead` works whatever the lead's id; a role the team
@@ -64,7 +87,7 @@ export async function who(args, runtime) {
     const config = requireConfig(kit, runtime, 'read');
     const roster = await rosterOf(runtime, kit, config);
     if (text === undefined) {
-        roster.ids.forEach((id) => runtime.out.stdout(rosterLine(roster, id)));
+        rosterLines(roster, config).forEach((line) => runtime.out.stdout(line));
         return EXIT.ok;
     }
     const typed = splitAddress(text);

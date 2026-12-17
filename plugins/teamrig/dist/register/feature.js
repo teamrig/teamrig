@@ -1,9 +1,5 @@
-import { ACTIVE_STATUSES } from "./model.js";
+import { ACTIVE_STATUSES, isFeature } from "./model.js";
 import { unfinishedAfter } from "./waits.js";
-/** True when the task is a feature rather than work of its own. */
-export function isFeature(task) {
-    return task.level === 'feature';
-}
 /**
  * True when `task` is an active feature with at least one part and every part done or dropped: its owner closes it.
  * A feature with no part yet has nothing finished, so it is not ready.

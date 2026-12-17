@@ -30,6 +30,7 @@ export type HostCall =
   | { readonly kind: 'label-remove'; readonly target: IssueTarget; readonly label: string }
   | { readonly kind: 'label-create'; readonly repo: string; readonly label: LabelSpec }
   | { readonly kind: 'sub-issue'; readonly parent: IssueTarget; readonly childId: number }
+  | { readonly kind: 'sub-issue-remove'; readonly parent: IssueTarget; readonly childId: number }
   | { readonly kind: 'blocked-by'; readonly target: IssueTarget; readonly blockerId: number }
   | { readonly kind: 'assign'; readonly target: IssueTarget; readonly logins: readonly string[] }
   | { readonly kind: 'unassign'; readonly target: IssueTarget; readonly login: string }
@@ -186,6 +187,18 @@ export class FakeIssueHost implements IssueHost {
   /** From now on, it cannot edit a posted comment, as a tracker without tracker.commentEdits. */
   withoutCommentEdits(): this {
     delete this.commentEdits;
+    return this;
+  }
+
+  /** A sub-issue take-off, recorded and ending as the links do, until a test takes it away (withoutSubIssueRemove). */
+  removeSubIssue?: (parent: IssueTarget, childId: number) => Promise<LinkEnd> = (parent, childId) => {
+    this.calls.push({ kind: 'sub-issue-remove', parent, childId });
+    return Promise.resolve(this.linkEnd);
+  };
+
+  /** From now on, it cannot take a sub-issue off, as a tracker without IssueLinks.removeSubIssue. */
+  withoutSubIssueRemove(): this {
+    delete this.removeSubIssue;
     return this;
   }
 

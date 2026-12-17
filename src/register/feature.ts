@@ -2,13 +2,8 @@
 // are the tasks it is planned after (`after`). It is no work of its own, so nothing offers it as work to start and no
 // check reads its time as the worker's; it is ready to close once every part is finished.
 import type { Task } from './fold.ts';
-import { ACTIVE_STATUSES } from './model.ts';
+import { ACTIVE_STATUSES, isFeature } from './model.ts';
 import { unfinishedAfter, type WaitContext } from './waits.ts';
-
-/** True when the task is a feature rather than work of its own. */
-export function isFeature(task: Pick<Task, 'level'>): boolean {
-  return task.level === 'feature';
-}
 
 /**
  * True when `task` is an active feature with at least one part and every part done or dropped: its owner closes it.

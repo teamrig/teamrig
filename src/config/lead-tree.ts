@@ -1,6 +1,12 @@
 import { formatAddress, type SessionAddress } from '../core/address.ts';
 import type { KitConfig } from './types.ts';
 
+/** One session as the tree lists it top-down: its id, and how many levels below the lead it sits. */
+export interface LeadTreeRow {
+  readonly id: string;
+  readonly depth: number;
+}
+
 /**
  * The team's lead tree (T781): `roles.lead` at the top, and each sub-lead in `leads` over the sessions it lists. A
  * session's leader is the sub-lead that lists it, else the lead; the lead has none on its team. The parser keeps the tree
@@ -64,6 +70,26 @@ export class LeadTree {
   /** Every session under the leader, at any depth, in config order. */
   groupOf(leader: string): string[] {
     return this.sessions.filter((id) => this.chainOf(id).includes(leader));
+  }
+
+  /**
+   * The tree top-down (T7252): the lead, then those it leads who lead no one, then each sub-lead with its own group
+   * beneath it the same way, in config order at each level, so a leader's direct reports read apart from its groups.
+   * Empty when the lead is not on the team's roster, as a config with no `roles.lead` has no tree to draw.
+   */
+  rows(): LeadTreeRow[] {
+    if (!this.sessions.includes(this.lead)) {
+      return [];
+    }
+    const rows: LeadTreeRow[] = [];
+    const walk = (leader: string, depth: number): void => {
+      rows.push({ id: leader, depth });
+      const members = this.membersOf(leader);
+      members.filter((id) => !this.subLeads.has(id)).forEach((id) => rows.push({ id, depth: depth + 1 }));
+      members.filter((id) => this.subLeads.has(id)).forEach((id) => walk(id, depth + 1));
+    };
+    walk(this.lead, 0);
+    return rows;
   }
 
   /** Whether the session leads anyone: the lead, or a sub-lead. */

@@ -51,7 +51,7 @@ export function planFieldPush(input) {
     const room = Math.max(0, input.writes);
     return { writes: planned.slice(0, room), deferred: Math.max(0, planned.length - room), notes: [...notes] };
 }
-/** What a task's issue is typed as: a design issue by its label, a goal by its parts, a bug or design by its type, else a task. */
+/** What a task's issue is typed as: a design issue by its label, a goal by its feature level, a bug or design by its type, else a task. */
 export function kindOf(task, labels) {
     if (labels.some((label) => label.toLowerCase() === DESIGN_LABEL)) {
         return 'design';

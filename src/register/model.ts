@@ -1,5 +1,6 @@
 import { isNonNegativeInteger } from '../core/guards.ts';
 import { ID_PATTERN } from '../core/ids.ts';
+import type { Task } from './fold.ts';
 
 /**
  * Task states. The first four are active: the task still needs its owner. `verifying` is a change that has
@@ -147,6 +148,14 @@ export const WORK_CLASS_NAME = /^[A-Za-z][A-Za-z0-9 _-]{0,31}$/;
 /** Whether a priority is at the top: `p1`, or a `p0` or blocker above it, so an urgent task never falls out of a top count. */
 export function isTopPriority(priority: number): boolean {
   return priority <= 1;
+}
+
+/**
+ * True when the task is a feature (T5201) rather than work of its own. It sits here, apart from feature.ts and the
+ * wait reads that module loads, so the issue pushes a guard's start reaches through the plugin API stay light (T6807).
+ */
+export function isFeature(task: Pick<Task, 'level'>): boolean {
+  return task.level === 'feature';
 }
 
 /** Task ids are `T` and a positive integer, allocated in order by the register. */

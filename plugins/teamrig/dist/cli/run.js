@@ -997,7 +997,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   overview [--since meeting|24h|7d|<time>] [--json]   the owner's decisions and the leaders' calls on this
       team's register, each with what it changed, why and the task's status now; a leader's call on what
       the owner set first (!), approvals as one count line; --since meeting (the default) from the last
-      meeting's end, the last 7 days when none has ended; --json the decisions document's body
+      meeting's end, the last 7 days when none has ended; --json the decisions document's body; a team
+      with sub-leads opens with one line per group: each leader and the sessions it leads directly
   exec request --file <request.json>   asks to run a privileged command: the JSON names the command, its
       code binding, variables, dry run or preview, purpose, expected effect and rollback; logged as R<n>
   exec dry-run R<n>    runs the request's read-only dry run, logged for the reviewer
@@ -1012,7 +1013,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   exec node-pin        files the Node.js runtime this client runs under (real path, SHA-256 of its binary,
       version) as P<n>; once approved, dry runs and runs start only under it. Any session or the owner files
       it, again after a Node.js upgrade; the security reviewer or the owner approves it
-  who [<id|name|role|team/id>] the name to message a session by (no argument: every session of yours)
+  who [<id|name|role|team/id>] the name to message a session by (no argument: every session of yours,
+      as the lead tree when the team has sub-leads)
   read <document>... --json [--session <id|name>] [--conversation <id>] [--team <id>] [--owner <id|name>]
       [--task T<id>] [--range 7d|30d|90d|180d|1y|all] [--since <hours>]
       [--unless <document>=<revision>[,...]] [--max-bytes <n> [--after T<id>]] [--finished-within <days>]
@@ -1190,7 +1192,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       gh:), the writes that make it show the task's status: active tasks one label (open status:open,
       status:claimed once it has a due date or an assignee, in-progress status:in progress, waiting
       status:waiting, verifying status:in review, as is an open or in-progress one whose issue an open
-      pull request closes; a goal, a task planned after its parts, and a design issue, labelled design,
+      pull request closes; a feature (--level feature), and a design issue, labelled design,
       none), any
       other status: label taken off; done closes it as completed, dropped as not planned; never
       reopens an issue a person closed, and names it; an open issue of a scheduled task (started or
@@ -1292,8 +1294,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       it needs no task or approval
   issue links [--repo <owner/name>] [--yes]   puts the task tree on the issues of github.repos: each
       task planned after or waiting on another, both mirrored in one repository, is marked blocked by
-      it on GitHub, and a part of one whole becomes its sub-issue; without --yes it reads the links
-      GitHub has and shows what it would add, writing nothing; adds only, never removes or moves a
+      it on GitHub, and a part of one feature (--level feature) becomes its sub-issue; a sub-issue
+      under a task that is not a feature and only planned after it comes off; without --yes it reads
+      the links GitHub has and shows what it would change, writing nothing; never removes or moves a
       link a person set; skips and names a link GitHub refuses as a loop of links and adds the rest;
       any other failure stops a repository, and a rerun adds only what is still missing
   budget [<id|name>] [--loops|--burn|--misses] [--day <YYYY-MM-DD>] [--all]

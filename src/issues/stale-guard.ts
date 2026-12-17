@@ -62,6 +62,7 @@ export class StaleGuardTracker implements Tracker {
   readonly reopen?: IssueReopen;
   readonly renames?: RepoRenames;
   readonly commentEdits?: CommentEdits;
+  readonly removeSubIssue?: (parent: IssueTarget, childId: number) => Promise<LinkEnd>;
   private readonly inner: Tracker;
   private readonly seen: ReadonlyMap<string, Seen>;
   private readonly now: number;
@@ -103,6 +104,11 @@ export class StaleGuardTracker implements Tracker {
         commentOf: (target, id) => edits.commentOf(target, id),
         editComment: (target, id, body) => this.guarded(target, () => edits.editComment(target, id, body), (mark) => mark),
       };
+    }
+    const remove = inner.removeSubIssue?.bind(inner);
+    if (remove !== undefined) {
+      // A link is no field of the mark, so it moves nothing; it still needs the thread fresh.
+      this.removeSubIssue = (parent, childId) => this.guarded(parent, () => remove(parent, childId), (mark) => mark);
     }
   }
 

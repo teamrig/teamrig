@@ -1,5 +1,6 @@
 import { formatEndTime, formatPct } from "../../budget/format.js";
 import { DOCUMENT_CONNECTORS } from "../../composition/document-connectors.js";
+import { LeadTree } from "../../config/lead-tree.js";
 import { parseTypedInstant, typedTimeHint } from "../../core/time.js";
 import { listed } from "../../meeting/agenda.js";
 import { noPositionals, UsageError } from "../args.js";
@@ -47,6 +48,9 @@ export async function overview(args, runtime) {
         return EXIT.ok;
     }
     const meetingEnded = read.body.meetingEnded === null ? null : Date.parse(read.body.meetingEnded);
+    for (const line of groupLines(config)) {
+        runtime.out.stdout(line);
+    }
     for (const line of overviewLines(read.body, `${zone.weekdayMinute(new Date(read.body.since))} (${window.label(meetingEnded)})`, zone)) {
         runtime.out.stdout(line);
     }
@@ -54,6 +58,28 @@ export async function overview(args, runtime) {
         runtime.out.stdout(`PROBLEM ${problem}`);
     }
     return EXIT.ok;
+}
+/**
+ * The team's groups, which the text opens with (T7252): one line per leader in tree order, indented by its level,
+ * naming the sessions it leads directly, so the owner reads who answers to whom before the calls they made. None on a
+ * team with no sub-leads, where the lead leads everyone and the line would say nothing `who` does not.
+ */
+export function groupLines(config) {
+    if (Object.keys(config.leads).length === 0) {
+        return [];
+    }
+    const tree = new LeadTree(config);
+    const leaders = tree.rows().filter(({ id }) => tree.isLeader(id));
+    if (leaders.length === 0) {
+        return [];
+    }
+    return [
+        `GROUPS ${leaders.length} under lead ${tree.lead}:`,
+        ...leaders.map(({ id, depth }) => {
+            const members = tree.membersOf(id);
+            return `${'  '.repeat(depth + 1)}${id} leads ${members.length}: ${members.join(', ')}`;
+        }),
+    ];
 }
 /**
  * The text the owner reads: the owner's decisions, then the leaders' calls with those on what the owner set first and

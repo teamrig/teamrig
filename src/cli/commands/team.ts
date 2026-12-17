@@ -1,6 +1,7 @@
 import { isRole, roleHolderOf, type Roster } from '../../config/roster.ts';
 import type { TeamNode } from '../../config/tree.ts';
-import type { RolesConfig } from '../../config/types.ts';
+import { LeadTree } from '../../config/lead-tree.ts';
+import type { KitConfig, RolesConfig } from '../../config/types.ts';
 import { formatAddress, splitAddress, type SessionAddress } from '../../core/address.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import { recordRename } from '../../names/record.ts';
@@ -10,13 +11,36 @@ import { findTeam, openTeamKit, renameDepsOf, requireConfig, rosterOf, sessionId
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { loadTree } from '../tree.ts';
 
-/** One roster line: `<id> <name>`, then the roles the session holds, then the names it had before. */
-function rosterLine(roster: Roster, id: string): string {
-  const roles = roster.rolesOf(id);
+/**
+ * One roster line: `<id> <name>`, then the roles the session holds and any `marks` (a sub-lead's `leads <n>`), then the
+ * names it had before.
+ */
+function rosterLine(roster: Roster, id: string, marks: readonly string[] = []): string {
+  const roles = [...roster.rolesOf(id), ...marks];
   const former = roster.formerNamesOf(id);
   const rolesText = roles.length === 0 ? '' : ` (${roles.join(', ')})`;
   const formerText = former.length === 0 ? '' : `, formerly ${former.join(', ')}`;
   return `${id} ${roster.nameOf(id) ?? id}${rolesText}${formerText}`;
+}
+
+/**
+ * Every session of the team, one roster line each. A team with sub-leads (`leads`) is listed as its lead tree (T7252):
+ * each line indented two spaces per level below the lead, a sub-lead's line marked with how many it leads, so its group
+ * reads at a glance. A team with none stays one flat list, as every session there answers to the lead.
+ */
+function rosterLines(roster: Roster, config: Pick<KitConfig, 'sessions' | 'roles' | 'leads'>): string[] {
+  const tree = new LeadTree(config);
+  const rows = Object.keys(config.leads).length === 0 ? [] : tree.rows();
+  if (rows.length === 0) {
+    return roster.ids.map((id) => rosterLine(roster, id));
+  }
+  const listed = new Set(rows.map((row) => row.id));
+  const lines = rows.map(({ id, depth }) => {
+    const marks = depth > 0 && tree.isLeader(id) ? [`leads ${tree.membersOf(id).length}`] : [];
+    return `${'  '.repeat(depth)}${rosterLine(roster, id, marks)}`;
+  });
+  // The parser keeps the tree whole, so this adds nothing; it keeps a session the walk missed on the list all the same.
+  return [...lines, ...roster.ids.filter((id) => !listed.has(id)).map((id) => rosterLine(roster, id))];
 }
 
 /**
@@ -71,7 +95,7 @@ export async function who(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCo
   const config = requireConfig(kit, runtime, 'read');
   const roster = await rosterOf(runtime, kit, config);
   if (text === undefined) {
-    roster.ids.forEach((id) => runtime.out.stdout(rosterLine(roster, id)));
+    rosterLines(roster, config).forEach((line) => runtime.out.stdout(line));
     return EXIT.ok;
   }
   const typed = splitAddress(text);

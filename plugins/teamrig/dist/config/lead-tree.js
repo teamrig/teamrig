@@ -57,6 +57,25 @@ export class LeadTree {
     groupOf(leader) {
         return this.sessions.filter((id) => this.chainOf(id).includes(leader));
     }
+    /**
+     * The tree top-down (T7252): the lead, then those it leads who lead no one, then each sub-lead with its own group
+     * beneath it the same way, in config order at each level, so a leader's direct reports read apart from its groups.
+     * Empty when the lead is not on the team's roster, as a config with no `roles.lead` has no tree to draw.
+     */
+    rows() {
+        if (!this.sessions.includes(this.lead)) {
+            return [];
+        }
+        const rows = [];
+        const walk = (leader, depth) => {
+            rows.push({ id: leader, depth });
+            const members = this.membersOf(leader);
+            members.filter((id) => !this.subLeads.has(id)).forEach((id) => rows.push({ id, depth: depth + 1 }));
+            members.filter((id) => this.subLeads.has(id)).forEach((id) => walk(id, depth + 1));
+        };
+        walk(this.lead, 0);
+        return rows;
+    }
     /** Whether the session leads anyone: the lead, or a sub-lead. */
     isLeader(id) {
         return id === this.lead || this.subLeads.has(id);

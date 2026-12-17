@@ -17,7 +17,10 @@ export const declaration = {
     name: 'OpenCode',
     steps: ['host.hooks-file', 'host.skills-folder'],
     sessionVariables: {
-        marks: ['AI_AGENT'],
+        // OPENCODE=1 is OpenCode's own (live 2.5.1). Its shell also gets AI_AGENT=opencode, but AI_AGENT is shared across
+        // vendors: Claude Code exports it into its plugin's mod too, so as a mark it took the person's typed /teamrig for
+        // an agent's run (T7300).
+        marks: ['OPENCODE'],
         identity: ['OPENCODE_SESSION_ID'],
     },
     // Its own instruction files and project folder at any depth, and the config files that change a session.

@@ -23,7 +23,7 @@ describe('the OpenCode adapter', () => {
   });
 
   it('declares the shell mark and the session id the live 2.5.1 run proved', () => {
-    assert.deepEqual(declaration.sessionVariables, { marks: ['AI_AGENT'], identity: ['OPENCODE_SESSION_ID'] });
+    assert.deepEqual(declaration.sessionVariables, { marks: ['OPENCODE'], identity: ['OPENCODE_SESSION_ID'] });
     assert.ok(declaration.repoGlobs.includes('**/.opencode/**'));
     assert.ok(declaration.repoGlobs.includes('opencode.jsonc'));
   });

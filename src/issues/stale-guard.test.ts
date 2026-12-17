@@ -106,10 +106,24 @@ describe('the stale-write gate (T3211)', () => {
     const host = new FakeIssueHost().holdsRead(7, { ...READ, comments: 9 });
     const guard = guarded(host);
     assert.equal((await guard.addSubIssue(TARGET, 11)).kind, 'failed');
+    assert.equal((await guard.removeSubIssue?.(TARGET, 11))?.kind, 'failed');
     assert.equal((await guard.addBlockedBy(TARGET, 12)).kind, 'failed');
     assert.equal((await guard.open({ repo: 'acme/web', title: 'Next', body: '', labels: [] })).kind, 'opened');
     assert.equal((await guard.thread(TARGET)).kind, 'read');
     assert.equal(guard.name, host.name);
+  });
+
+  it('lets every link on a thread as the session read it reach the host, the mark unmoved (T3155)', async () => {
+    const host = new FakeIssueHost().holdsRead(7, READ);
+    const guard = guarded(host);
+    assert.equal((await guard.addSubIssue(TARGET, 11)).kind, 'done');
+    assert.equal((await guard.removeSubIssue?.(TARGET, 11))?.kind, 'done');
+    assert.equal((await guard.addBlockedBy(TARGET, 12)).kind, 'done');
+    assert.deepEqual(host.calls, [
+      { kind: 'sub-issue', parent: TARGET, childId: 11 },
+      { kind: 'sub-issue-remove', parent: TARGET, childId: 11 },
+      { kind: 'blocked-by', target: TARGET, blockerId: 12 },
+    ]);
   });
 
   it('guards a reopen and moves its mark to open, so the next write on the reopened thread goes', async () => {
@@ -146,6 +160,11 @@ describe('the stale-write gate (T3211)', () => {
     assert.equal((await guarded(stale).commentEdits?.editComment(TARGET, '42', 'New words'))?.kind, 'failed');
     assert.deepEqual(stale.calls, []);
     assert.equal(guarded(new FakeIssueHost().withoutCommentEdits()).commentEdits, undefined);
+  });
+
+  it('has no sub-issue take-off when the tracker has none (T3155)', () => {
+    const guard = guarded(new FakeIssueHost().holdsRead(7, READ).withoutSubIssueRemove());
+    assert.equal(guard.removeSubIssue, undefined);
   });
 
   it('passes the rename read straight through, as it writes nothing (#1496)', async () => {

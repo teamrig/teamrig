@@ -308,6 +308,11 @@ export interface IssueLinks {
   links(repo: string): Promise<HostLinks>;
   /** Puts the issue whose host id is `childId` under `parent` as its sub-issue. */
   addSubIssue(parent: IssueTarget, childId: number): Promise<LinkEnd>;
+  /**
+   * Takes the issue whose host id is `childId` from under `parent`, where it was a sub-issue (T3155). Optional, so
+   * a connector that cannot take one off leaves it out and `issue links` says so.
+   */
+  removeSubIssue?(parent: IssueTarget, childId: number): Promise<LinkEnd>;
   /** Marks `target` blocked by the issue whose host id is `blockerId`. */
   addBlockedBy(target: IssueTarget, blockerId: number): Promise<LinkEnd>;
 }

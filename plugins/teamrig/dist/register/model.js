@@ -111,5 +111,12 @@ export const WORK_CLASS_NAME = /^[A-Za-z][A-Za-z0-9 _-]{0,31}$/;
 export function isTopPriority(priority) {
     return priority <= 1;
 }
+/**
+ * True when the task is a feature (T5201) rather than work of its own. It sits here, apart from feature.ts and the
+ * wait reads that module loads, so the issue pushes a guard's start reaches through the plugin API stay light (T6807).
+ */
+export function isFeature(task) {
+    return task.level === 'feature';
+}
 /** Task ids are `T` and a positive integer, allocated in order by the register. */
 export const TASK_ID = /^T[1-9]\d*$/;
