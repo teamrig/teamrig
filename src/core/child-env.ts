@@ -139,12 +139,13 @@ function isTeamrigVariable(name: string): boolean {
 export const PARKED_TEAMRIG_VARIABLES: readonly string[] = [ENV.session, ENV.team, ENV.launched, ENV.hostLock, ENV.timeScale];
 
 /**
- * The teamrig variables a parked step takes from its dispatcher: the kit home and every connector's off switch, the
- * machine's settings, which parker and dispatcher share. Every other teamrig variable of the dispatcher's marks its own
- * session or step (a merge's head, a proof's key), so none reaches another session's step.
+ * The teamrig variables a parked step takes from its dispatcher: the kit home and every connector's off switch, its
+ * `TEAMRIG_CONNECTOR_<ID>` or an older one a connector declares (`olderOffSwitches`, upper case), the machine's settings,
+ * which parker and dispatcher share. Every other teamrig variable of the dispatcher's marks its own session or step (a
+ * merge's head, a proof's key), so none reaches another session's step.
  */
-function isMachineTeamrigVariable(upper: string): boolean {
-  return upper === ENV.home || upper.startsWith(CONNECTOR_OFF_PREFIX);
+function isMachineTeamrigVariable(upper: string, olderOffSwitches: ReadonlySet<string>): boolean {
+  return upper === ENV.home || upper.startsWith(CONNECTOR_OFF_PREFIX) || olderOffSwitches.has(upper);
 }
 
 /**
@@ -177,7 +178,8 @@ export function withoutSessionVariables(env: Env, hostSession: readonly string[]
 /**
  * The environment a parked step runs with: the dispatcher's, held in memory, with the step's parked variables over it.
  * The dispatcher's teamrig variables but the machine's (its kit home, the one a parker had too, and the connectors' off
- * switches) and `hostSession`, the variables a host sets for a session's own tools (the host
+ * switches, `olderOffSwitches` those the connectors declare beside `TEAMRIG_CONNECTOR_<ID>`) and `hostSession`, the
+ * variables a host sets for a session's own tools (the host
  * port's `childEnv.session`), are left out, so the step is never read as the session that started the dispatcher and
  * never holds what the host keeps for that session alone, such as a messaging socket or its token; its credentials
  * stay, and the step's `delivery.passEnv` then keeps only those its team lets through, as for any queued step.
@@ -185,13 +187,14 @@ export function withoutSessionVariables(env: Env, hostSession: readonly string[]
  * host port's `childEnv.parked`), so a parked file names no variable a parker could not have kept (T7104).
  * Dispatcher and parker are the same OS user on the same host.
  */
-export function dispatchedEnvOf(dispatcher: Env, parkedFile: Env, hostSession: readonly string[], hostParked: readonly string[]): Env {
+export function dispatchedEnvOf(dispatcher: Env, parkedFile: Env, hostSession: readonly string[], hostParked: readonly string[], olderOffSwitches: readonly string[]): Env {
   const parked = parkedEnvOf(parkedFile, hostParked);
   const session = upperCased(hostSession);
+  const machine = upperCased(olderOffSwitches);
   const parkedNames = upperCased(Object.keys(parked));
   const base = Object.entries(dispatcher).filter(([name]) => {
     const upper = name.toUpperCase();
-    return (isMachineTeamrigVariable(upper) || !isTeamrigVariable(name)) && !session.has(upper) && !parkedNames.has(upper);
+    return (isMachineTeamrigVariable(upper, machine) || !isTeamrigVariable(name)) && !session.has(upper) && !parkedNames.has(upper);
   });
   return { ...Object.fromEntries(base), ...parked };
 }

@@ -133,6 +133,24 @@ describe('queue --dispatch (T4093)', () => {
     assert.deepEqual(seen.map((step) => step.env), [{ TEAMRIG_HOME: KIT, GH_TOKEN: 'dispatcher-token', NODE_OPTIONS: '--max-old-space-size=4096', PATH: '/usr/bin', TZ: BUILD.id }]);
   });
 
+  it("runs a step with the dispatcher's older connector off switch, never its parked file's (T7104)", async () => {
+    const kit = new CliHarness();
+    await park(kit.files, PARKED, { ...BUILD, env: { ...BUILD.env, TEAMRIG_GITHUB: 'on' } });
+    const seen: Seen[] = [];
+    const { code } = await runDispatcher(kit, recording(seen), { env: { TEAMRIG_GITHUB: 'off' } });
+    assert.equal(code, EXIT.ok);
+    assert.deepEqual(seen.map((step) => step.env), [{ TEAMRIG_HOME: KIT, GH_TOKEN: 'dispatcher-token', TEAMRIG_GITHUB: 'off', PATH: '/usr/bin', TZ: BUILD.id }]);
+  });
+
+  it('runs a step without an older connector off switch only its parked file names (T7104)', async () => {
+    const kit = new CliHarness();
+    await park(kit.files, PARKED, { ...BUILD, env: { ...BUILD.env, TEAMRIG_GITHUB: 'off' } });
+    const seen: Seen[] = [];
+    const { code } = await runDispatcher(kit, recording(seen), {});
+    assert.equal(code, EXIT.ok);
+    assert.deepEqual(seen.map((step) => step.env), [{ TEAMRIG_HOME: KIT, GH_TOKEN: 'dispatcher-token', PATH: '/usr/bin', TZ: BUILD.id }]);
+  });
+
   it("writes a step's refusal or failure to its log and runs on", async () => {
     const kit = new CliHarness();
     await park(kit.files, PARKED, { ...BUILD, argv: ['status'] });

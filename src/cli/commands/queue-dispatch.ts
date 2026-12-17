@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { OLDER_OFF_SWITCHES } from '../../composition/connector-switches.ts';
 import { dispatchedEnvOf } from '../../core/child-env.ts';
 import { errorMessage, isRecord, numberField, stringField } from '../../core/guards.ts';
 import { DETACHED_COMMANDS, isDetachedCommand, type DetachedCommand } from '../../delivery/detached-runs.ts';
@@ -217,7 +218,7 @@ function stepRuntimeOf(runtime: CliRuntime, step: ParkedStep, out: Output): CliR
   return {
     ...runtime,
     cwd: step.cwd,
-    env: dispatchedEnvOf(runtime.env, step.env, host.session, host.parked),
+    env: dispatchedEnvOf(runtime.env, step.env, host.session, host.parked, OLDER_OFF_SWITCHES),
     out,
     steps: { run: (request) => runtime.steps.run({ ...request, log: request.log ?? step.log }) },
   };
