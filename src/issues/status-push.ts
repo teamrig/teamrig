@@ -1,6 +1,5 @@
-import { isFeature } from '../register/feature.ts';
 import type { Task } from '../register/fold.ts';
-import { ACTIVE_STATUSES, GITHUB_SOURCE, type TaskStatus } from '../register/model.ts';
+import { ACTIVE_STATUSES, GITHUB_SOURCE, isFeature, type TaskStatus } from '../register/model.ts';
 import { DESIGN_LABEL } from './design-label.ts';
 import { targetText, type CloseReason, type IssueTarget, type LabelNaming, type LabelSpec } from './host.ts';
 import type { HostIssue } from './issue.ts';

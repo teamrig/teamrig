@@ -11,8 +11,8 @@
  * no link (T3352).
  */
 
-import { isFeature } from '../register/feature.ts';
 import type { Task } from '../register/fold.ts';
+import { isFeature } from '../register/model.ts';
 import type { IssueTarget } from './host.ts';
 import type { LinkedIssue } from './issue.ts';
 import { parseRef } from './ref.ts';

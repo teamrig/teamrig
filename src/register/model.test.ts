@@ -1,6 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { IMPORT_SOURCE_IDS, IMPORT_SOURCES, isImportSource, isTrackerRef, LOCAL_REF_PREFIX } from './model.ts';
+import { IMPORT_SOURCE_IDS, IMPORT_SOURCES, isFeature, isImportSource, isTrackerRef, LOCAL_REF_PREFIX } from './model.ts';
+
+describe('isFeature', () => {
+  it('takes a task at the feature level, and no task without a level', () => {
+    assert.equal(isFeature({ level: 'feature' }), true);
+    assert.equal(isFeature({ level: null }), false);
+  });
+});
 
 describe('import sources', () => {
   it('lists every key of the table, in its order', () => {
