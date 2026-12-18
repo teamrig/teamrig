@@ -82,6 +82,8 @@ interface Options {
 }
 
 class World {
+  /** The processes that still run, for a pipeline freeze held by one. */
+  readonly running = new Set<number>();
   readonly git = new FakeMergeGit();
   readonly files: MemoryFiles;
   readonly clock: FakeClock;
@@ -173,6 +175,7 @@ class World {
       files: this.files,
       memory: this.memory,
       pid: 4242,
+      alive: (pid) => this.running.has(pid),
       reviewHolds: this.reviewHolds,
       gateHolds: this.gateHolds,
       merges: this.merges,
@@ -1140,6 +1143,17 @@ describe('merge waits for what may hold a deploy, and refuses what forbids one',
     const quiet = new World();
     await quiet.files.write(PLACES.pipelineFreezes, frozen(['deploy', 'test']));
     assert.equal((await quiet.run()).kind, 'done');
+  });
+
+  it('holds the merge under a freeze held by a process only while that process runs', async () => {
+    const held = JSON.stringify([{ id: 'F2', session: 'po', from: '2030-01-08T09:00:00.000Z', to: '2030-01-08T12:00:00.000Z', reason: 'backup', pid: 99, at: '2030-01-08T08:00:00.000Z' }]);
+    const running = new World();
+    running.running.add(99);
+    await running.files.write(PLACES.pipelineFreezes, held);
+    refused(await running.run(), /^the pipeline is frozen while process 99 runs \(at most until 2030-01-08 12:00 UTC\) by po \(backup; F2\)/);
+    const ended = new World();
+    await ended.files.write(PLACES.pipelineFreezes, held);
+    assert.equal((await ended.run()).kind, 'done');
   });
 
   it('refuses in the blackout before the weekly reset, and reads the reset only when a blackout is set', async () => {

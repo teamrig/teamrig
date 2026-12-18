@@ -127,6 +127,13 @@ const CMD_START_VALUED = new Set(['/node', '/affinity', '/machine']);
  * that command.
  */
 const TEAMRIG_RUNNERS = new Set(['queue', 'heavy', 'test', 'redact-exec']);
+/**
+ * teamrig's subcommands that run the words after their first `--` as a command: the runners, and `pipeline`, whose
+ * `pipeline freeze --while -- <command>` runs it in this process, outside the queue, so what it starts is judged as
+ * if it ran alone but not marked `runner` (it holds no host lock). Any other `pipeline` subcommand refuses words after
+ * `--`, so judging them refuses nothing that would run.
+ */
+const TEAMRIG_WRAPPERS = new Set([...TEAMRIG_RUNNERS, 'pipeline']);
 /** The shell Node's `spawn` starts with `shell: true`, which runs a teamrig runner's command given as one word. */
 export const SPAWN_SHELL = process.platform === 'win32' ? 'cmd' : 'bash';
 /** How many wrappers deep one command may go before the guard stops reading it. */
@@ -829,12 +836,13 @@ class LaunchReader {
         return { kind: 'next', words: args.slice(index) };
     }
     /**
-     * `teamrig queue` and `teamrig test` run the words after their first `--` as `commandLine` (test-run/shell.ts)
-     * joins them: one word as a command line for the shell `spawn` starts, several as a program and its arguments.
-     * What they start is marked `runner`. Any other subcommand is teamrig itself. A subcommand only known when it runs
-     * may be a runner, so the command is opaque; it keeps its words for the exec guard, as it may be `exec approve`.
-     * So is a runner whose words before the first literal `--` (all of them when there is none) hold one only known
-     * when it runs: it may expand to a `--` of its own, or to several words, so where the command starts is unknown.
+     * `teamrig queue`, `teamrig test` and `teamrig pipeline freeze --while` run the words after their first `--` as
+     * `commandLine` (test-run/shell.ts) joins them: one word as a command line for the shell `spawn` starts, several as
+     * a program and its arguments. What a runner starts is marked `runner`. Any other subcommand is teamrig itself. A
+     * subcommand only known when it runs may be a wrapper, so the command is opaque; it keeps its words for the exec
+     * guard, as it may be `exec approve`. So is a wrapper whose words before the first literal `--` (all of them when
+     * there is none) hold one only known when it runs: it may expand to a `--` of its own, or to several words, so where
+     * the command starts is unknown.
      */
     teamrig(args, head) {
         const [subcommand] = args;
@@ -842,11 +850,11 @@ class LaunchReader {
             return { kind: 'opaque', reason: 'the teamrig subcommand it runs is only known when it runs', gated: true, command: { program: head, args } };
         }
         const end = args.findIndex((arg) => !arg.dynamic && arg.text === '--');
-        const runner = subcommand !== undefined && TEAMRIG_RUNNERS.has(subcommand.text);
-        if (runner && (end === -1 ? args : args.slice(0, end)).some((arg) => arg.dynamic)) {
+        const wraps = subcommand !== undefined && TEAMRIG_WRAPPERS.has(subcommand.text);
+        if (wraps && (end === -1 ? args : args.slice(0, end)).some((arg) => arg.dynamic)) {
             return { kind: 'opaque', reason: 'where the command teamrig runs starts is only known when it runs', gated: true, command: { program: head, args } };
         }
-        if (!runner) {
+        if (!wraps) {
             return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured };
         }
         const shell = subcommand.text === 'redact-exec' ? redactExecShell(args) : SPAWN_SHELL;
@@ -876,8 +884,10 @@ class LaunchReader {
         if (subcommand.text === 'redact-exec' && flagValue(args, '--shell') !== undefined && words.length > 1) {
             return { kind: 'opaque', reason: 'redact-exec with --shell takes the command as one quoted word', gated: true, command: { program: head, args } };
         }
-        this.runner = true;
-        this.runnerArgs = args.slice(0, end);
+        if (TEAMRIG_RUNNERS.has(subcommand.text)) {
+            this.runner = true;
+            this.runnerArgs = args.slice(0, end);
+        }
         if (words.length === 1) {
             return this.script(only, shell, false, [only]);
         }

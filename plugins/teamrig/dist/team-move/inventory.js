@@ -111,6 +111,8 @@ export const TEAM_FILES = {
     needsYouLock: machine(),
     promptHoldsPaged: machine(),
     sessionLog: machine(),
+    // A leader's hold is the team's decision, so a team moved mid-hold stays held until the end it set.
+    holds: team(),
     secretIncidents: { side: 'private', folder: false },
     secretIncidentsLock: machine(),
     execAudit: machine(),

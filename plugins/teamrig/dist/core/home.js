@@ -162,6 +162,7 @@ export function teamPaths(kitHome, team, hostSkills, overrides = {}) {
         tasksWeek: join(state, 'usage', 'tasks.week.json'),
         lifts: join(state, 'usage', 'lifts.jsonl'),
         cuts: join(state, 'usage', 'cuts.jsonl'),
+        holds: join(state, 'holds.jsonl'),
         bursts: join(state, 'usage', 'bursts.jsonl'),
         hires: join(state, 'hires.jsonl'),
         stackChecks: join(state, 'stack-checks.jsonl'),

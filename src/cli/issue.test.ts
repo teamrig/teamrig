@@ -396,6 +396,27 @@ describe('teamrig issue label', () => {
     assert.match(result.stdout.join('\n'), /^OFF /u);
     assert.deepEqual(gh.ran, []);
   });
+
+  it('refuses taking the design label off a design issue whose body lacks a required section, changing nothing (T7254)', async () => {
+    const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { body: '### Tests and proof\n\nspecs\n', labels: ['design'] })]);
+    const kit = new CliHarness(GITHUB_TEAM);
+    await readFirst(kit, gh, 'acme/web#7');
+    const result = await kit.run(['issue', 'label', 'acme/web#7', '--remove', 'design'], { ...AS_LEAD, gh });
+    assert.equal(result.code, EXIT.refused, [...result.stdout, ...result.stderr].join('\n'));
+    assert.match(result.stdout.join('\n'), /REFUSED acme\/web#7: a design is agreed only once .* it lacks "Interfaces": .*; nothing was changed/u);
+    assert.ok(gh.ran.every((request) => isIssueRead(request.args)), gh.ran.map((request) => request.args.join(' ')).join('\n'));
+  });
+
+  it('takes the design label off a design issue whose body holds both required sections (T7254)', async () => {
+    const body = '### Tests and proof\n\nspecs\n\n### Interfaces\n\nnone outside the CLI\n';
+    const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { body, labels: ['design'] })]);
+    const kit = new CliHarness(GITHUB_TEAM);
+    await readFirst(kit, gh, 'acme/web#7');
+    const result = await kit.run(['issue', 'label', 'acme/web#7', '--remove', 'design'], { ...AS_LEAD, gh });
+    assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+    assert.ok(result.stdout.includes('UNLABELED acme/web#7: "design"'), result.stdout.join('\n'));
+    assert.ok(gh.ran.some((request) => isLabelRemove(request.args)));
+  });
 });
 
 describe('teamrig issue assign (T3228)', () => {

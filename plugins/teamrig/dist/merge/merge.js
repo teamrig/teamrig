@@ -301,7 +301,7 @@ function readinessOf(setup, ports, repo) {
         const hours = schedule.resetBlackoutHours;
         const refusal = queueCutoffReason(now, schedule.queueCutoffUtc, setup.zone) ??
             (hours === undefined ? undefined : resetBlackoutReason(now, await ports.nextReset(now), hours, setup.zone)) ??
-            pipelineFrozenRefusal(await ports.files.read(setup.places.pipelineFreezes), setup.places.pipelineFreezes, now, kinds, setup.zone);
+            pipelineFrozenRefusal(await ports.files.read(setup.places.pipelineFreezes), setup.places.pipelineFreezes, now, kinds, setup.zone, (pid) => ports.alive(pid));
         if (refusal !== undefined) {
             return { kind: 'refuse', reason: refusal };
         }

@@ -137,7 +137,10 @@ until it is agreed.
    the issue's question: a new question is a new design issue.
 4. The decision is the maintainer's: agreement is their mark, never a count of comments. A maintainer session sums
    up the sides and the options in one comment, its own pick with reasons, and asks for the decision once.
-5. Once decided: a comment starting `Agreed:` that sums up the decision, the body rewritten as a spec by the
+5. Before it is decided, each side its Interfaces section names signs: a comment starting `Signed:` naming its
+   side, by that side's lead, not the author. The label comes off only once the body holds its Tests and proof and
+   Interfaces sections; `issue label --remove design` refuses it otherwise.
+6. Once decided: a comment starting `Agreed:` that sums up the decision, the body rewritten as a spec by the
    [write-issue skill](../write-issue/SKILL.md), and the label taken off (`teamrig issue label <owner/name#n>
    --remove design`) with a type label given; or the work opened as new issues linked to it.
 

@@ -608,6 +608,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       hold), closed or never recorded; then the host's free memory and commit charge. --pass: what an
       idle pass would close and reopen (one reopen a pass, with room on the host) and why it keeps or
       leaves each other session; it changes nothing
+  hold [<leader>] --until <HH:MM|date> --reason "<why>" | hold [<leader>] --end --reason "<why>"
+      (the leader or a leader above it) holds the leader's group, the lead's by default (the whole team
+      but the lead): the idle pass neither wakes nor reopens its sessions for work until --until, an
+      urgent line still reopening one; a newer hold of the same group replaces it; --end ends it now
   close <id|name> [--project <dir>] [--yes]   (the lead) ends an idle session's AI CLI and its tab
       to free the host, logged, so teamrig open resumes it; it refuses the lead, the delivery owner,
       a session with an urgent line waiting to wake it or work it can start (until a wake by the
@@ -772,7 +776,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       labels off one issue or pull request of the team's repositories, with the same access; each
       label to add must already be one of the repository's, but design (talk only, not work to take
       until agreed), a label the repository's .github/labels.json defines and one the team's
-      github.areaOwners names, which it makes first (MADE); the first failure stops it
+      github.areaOwners names, which it makes first (MADE); the first failure stops it; taking design
+      off is refused while the body lacks its Tests and proof or Interfaces section
   issue similar <owner/name#n>   the issues the task list mirrors that may be duplicates of this one,
       best first: at most 3 at or above github.similarThreshold by TF-IDF over their titles and bodies,
       with no model and no GitHub call; reads the task list only, so issue sync must have added the issue
@@ -1093,10 +1098,15 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       order steps are let in: how long each waited and what its ticket says it waits on, with that
       wait's numbers), REFUSED (queued steps of the last 24h that waited and did not run)
   pipeline freeze --to <time> --reason "<why>" [--from <time>] [--kinds <a,b>] [--session <id|name>]
+      [--while -- <command ...>]
       a pipeline freeze, say for a PC downtime: from --from (default now) to --to, no new step of
       --kinds (build,test,lint,push,merge,deploy,other; default every kind) starts on this host: queue,
       merge and deploy are REFUSED naming its end and id; running steps finish. At most 7 days; the
-      lead or the delivery owner only; REFUSED for a start in the past or a secret in the reason
+      lead or the delivery owner only; REFUSED for a start in the past or a secret in the reason.
+      --while: from now while <command> runs here (not through the queue, so its own queued steps
+      are held too), held by this process: it ends as the command exits or this process dies, and at
+      --to at the latest (default 7 days; no --from), where the command is killed; exit 0 when the
+      command passed, 1 otherwise
   pipeline unfreeze <id> [--session <id|name>]   ends pipeline freeze <id> (F3) now, or drops one
       still to come; the lead or the delivery owner only
   pipeline front <task>|--off [--session <id|name>]   puts one of the team's active tasks at the

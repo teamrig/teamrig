@@ -238,7 +238,7 @@ describe('the write-issue skill', () => {
 
   it('asks a design for its delivery plan, its risks per milestone, its pitfalls and its performance, each only where the subject fits', () => {
     const text = skill.replace(/\s+/g, ' ');
-    for (const section of ['Delivery plan', 'Risks', 'Pitfalls', 'Performance']) {
+    for (const section of ['Delivery plan', 'Tests and proof', 'Interfaces', 'Risks', 'Pitfalls', 'Performance']) {
       assert.ok(text.includes(`**${section}**`), section);
     }
     for (const rule of [
@@ -248,6 +248,7 @@ describe('the write-issue skill', () => {
       'each with the test or check that catches it',
       'time, memory, CPU, tokens and network',
       'leave a section out when the subject gives it nothing to say',
+      'never one of the two required ones',
       'The agreed delivery plan becomes the tracking',
     ]) {
       assert.ok(text.includes(rule), rule);

@@ -1,4 +1,4 @@
-import { isRecord, isStringArray, stringField } from '../core/guards.ts';
+import { isNonNegativeInteger, isRecord, isStringArray, stringField } from '../core/guards.ts';
 import type { SecretScanner } from '../core/secrets.ts';
 import type { TimeZone } from '../core/zone.ts';
 import type { FreezeOutcome, FreezePorts } from './freeze-store.ts';
@@ -35,9 +35,17 @@ export interface PipelineFreeze {
   readonly to: string;
   readonly reason: string;
   readonly kinds?: readonly StepKind[];
+  /**
+   * The process that holds it, for a freeze set with `--while`: once that process no longer runs, the freeze reads as
+   * ended whatever `to` says, so a holder that died never leaves the pipeline held until its bound.
+   */
+  readonly pid?: number;
   /** When it was set, an ISO time. */
   readonly at: string;
 }
+
+/** Whether process `pid` still runs: what a freeze held by a process asks of its holder. */
+export type HolderAlive = (pid: number) => boolean;
 
 export type PipelineFreezesRead = { readonly kind: 'read'; readonly freezes: readonly PipelineFreeze[] } | { readonly kind: 'unreadable'; readonly reason: string };
 
@@ -52,6 +60,8 @@ export interface PipelineFreezeRequest {
   readonly reason: string;
   /** Absent: every step kind. */
   readonly kinds?: readonly StepKind[];
+  /** The process that holds it (`--while`); absent for a freeze that holds to its end. */
+  readonly pid?: number;
 }
 
 function kindsOf(value: unknown): readonly StepKind[] | undefined | false {
@@ -71,13 +81,14 @@ function freezeOf(value: unknown): PipelineFreeze | undefined {
   }
   const [id, session, from, to, reason, at] = ['id', 'session', 'from', 'to', 'reason', 'at'].map((key) => stringField(value, key));
   const kinds = kindsOf(value['kinds']);
+  const pid = value['pid'];
   if (id === undefined || session === undefined || from === undefined || to === undefined || reason === undefined || at === undefined || kinds === false) {
     return undefined;
   }
-  if (Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to))) {
+  if (Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to)) || (pid !== undefined && !(isNonNegativeInteger(pid) && pid > 0))) {
     return undefined;
   }
-  return kinds === undefined ? { id, session, from, to, reason, at } : { id, session, from, to, reason, kinds, at };
+  return { id, session, from, to, reason, ...(kinds === undefined ? {} : { kinds }), ...(pid === undefined ? {} : { pid }), at };
 }
 
 /**
@@ -101,14 +112,19 @@ export function parsePipelineFreezes(text: string | undefined): PipelineFreezesR
   return { kind: 'read', freezes: parsed.flatMap((value) => freezeOf(value) ?? []) };
 }
 
+/** Whether the freeze has not ended at `nowMs`: its end is still to come, and the process holding it, if any, still runs. */
+function unended(freeze: PipelineFreeze, nowMs: number, alive: HolderAlive): boolean {
+  return nowMs < Date.parse(freeze.to) && (freeze.pid === undefined || alive(freeze.pid));
+}
+
 /** The first freeze holding a step of `kind` at `nowMs`, or undefined when none does. */
-export function holdingFreeze(freezes: readonly PipelineFreeze[], nowMs: number, kind: StepKind): PipelineFreeze | undefined {
-  return freezes.find((freeze) => Date.parse(freeze.from) <= nowMs && nowMs < Date.parse(freeze.to) && (freeze.kinds === undefined || freeze.kinds.includes(kind)));
+export function holdingFreeze(freezes: readonly PipelineFreeze[], nowMs: number, kind: StepKind, alive: HolderAlive): PipelineFreeze | undefined {
+  return freezes.find((freeze) => Date.parse(freeze.from) <= nowMs && unended(freeze, nowMs, alive) && (freeze.kinds === undefined || freeze.kinds.includes(kind)));
 }
 
 /** The freezes not yet ended at `nowMs`, holding or still to come. */
-export function liveFreezes(freezes: readonly PipelineFreeze[], nowMs: number): PipelineFreeze[] {
-  return freezes.filter((freeze) => nowMs < Date.parse(freeze.to));
+export function liveFreezes(freezes: readonly PipelineFreeze[], nowMs: number, alive: HolderAlive): PipelineFreeze[] {
+  return freezes.filter((freeze) => unended(freeze, nowMs, alive));
 }
 
 function kindsText(freeze: PipelineFreeze): string {
@@ -117,12 +133,15 @@ function kindsText(freeze: PipelineFreeze): string {
 
 /** `F2 2030-01-08 10:00 UTC → 2030-01-08 12:00 UTC, all steps, by po (PC downtime)`: a freeze on `zone`'s clock. */
 export function pipelineFreezeText(freeze: PipelineFreeze, zone: TimeZone): string {
-  return `${freeze.id} ${zone.minute(new Date(freeze.from))} → ${zone.minute(new Date(freeze.to))}, ${kindsText(freeze)}, by ${freeze.session} (${freeze.reason})`;
+  const holder = freeze.pid === undefined ? '' : `, while process ${freeze.pid} runs`;
+  return `${freeze.id} ${zone.minute(new Date(freeze.from))} → ${zone.minute(new Date(freeze.to))}, ${kindsText(freeze)}, by ${freeze.session} (${freeze.reason})${holder}`;
 }
 
 /** Why a step is refused under a freeze: until when, by whom, why, and how it ends early. */
 export function frozenReason(freeze: PipelineFreeze, zone: TimeZone): string {
-  return `the pipeline is frozen until ${zone.minute(new Date(freeze.to))} by ${freeze.session} (${freeze.reason}; ${freeze.id}); no new step starts until then. The lead or the delivery owner ends it early with: teamrig pipeline unfreeze ${freeze.id}`;
+  const until = zone.minute(new Date(freeze.to));
+  const span = freeze.pid === undefined ? `until ${until}` : `while process ${freeze.pid} runs (at most until ${until})`;
+  return `the pipeline is frozen ${span} by ${freeze.session} (${freeze.reason}; ${freeze.id}); no new step starts until then. The lead or the delivery owner ends it early with: teamrig pipeline unfreeze ${freeze.id}`;
 }
 
 /**
@@ -130,12 +149,12 @@ export function frozenReason(freeze: PipelineFreeze, zone: TimeZone): string {
  * under the freezes in `text`, the file at `path`, or undefined when none holds it. An unreadable file refuses too,
  * since a step that runs through a freeze cannot be undone.
  */
-export function pipelineFrozenRefusal(text: string | undefined, path: string, nowMs: number, kinds: readonly StepKind[], zone: TimeZone): string | undefined {
+export function pipelineFrozenRefusal(text: string | undefined, path: string, nowMs: number, kinds: readonly StepKind[], zone: TimeZone, alive: HolderAlive): string | undefined {
   const read = parsePipelineFreezes(text);
   if (read.kind === 'unreadable') {
     return `the pipeline freezes in ${path} are unreadable (${read.reason}), so no new step starts until the file reads or is removed`;
   }
-  const holding = kinds.flatMap((kind) => holdingFreeze(read.freezes, nowMs, kind) ?? [])[0];
+  const holding = kinds.flatMap((kind) => holdingFreeze(read.freezes, nowMs, kind, alive) ?? [])[0];
   return holding === undefined ? undefined : frozenReason(holding, zone);
 }
 
@@ -215,7 +234,7 @@ export async function addPipelineFreeze(ports: FreezePorts, places: PipelineFree
   return changePipelineFreezes(ports, places, request.session, (kept, writtenMs) => {
     const base = { id: nextId(kept), session: request.session, from: new Date(fromMs).toISOString(), to: request.to.toISOString(), reason: oneLine(request.reason) };
     const at = new Date(writtenMs).toISOString();
-    const freeze: PipelineFreeze = request.kinds === undefined ? { ...base, at } : { ...base, kinds: [...request.kinds], at };
+    const freeze: PipelineFreeze = { ...base, ...(request.kinds === undefined ? {} : { kinds: [...request.kinds] }), ...(request.pid === undefined ? {} : { pid: request.pid }), at };
     return { kind: 'write', freezes: [...kept, freeze], value: freeze };
   });
 }
@@ -224,11 +243,11 @@ export async function addPipelineFreeze(ports: FreezePorts, places: PipelineFree
  * Ends freeze `id`: a holding one ends now, so its record stays for the view, and is returned as ended; one still to
  * come is dropped and returned as it was. Refused when no live freeze has that id.
  */
-export async function endPipelineFreeze(ports: FreezePorts, places: PipelineFreezePlaces, session: string, id: string): Promise<FreezeOutcome<PipelineFreeze>> {
+export async function endPipelineFreeze(ports: FreezePorts, places: PipelineFreezePlaces, session: string, id: string, alive: HolderAlive): Promise<FreezeOutcome<PipelineFreeze>> {
   return changePipelineFreezes(ports, places, session, (kept, nowMs) => {
-    const freeze = liveFreezes(kept, nowMs).find((live) => live.id === id);
+    const freeze = liveFreezes(kept, nowMs, alive).find((live) => live.id === id);
     if (freeze === undefined) {
-      const live = liveFreezes(kept, nowMs).map((each) => each.id);
+      const live = liveFreezes(kept, nowMs, alive).map((each) => each.id);
       return { kind: 'refused', reason: `no live pipeline freeze is ${id} (live: ${live.length === 0 ? 'none' : live.join(', ')})` };
     }
     const started = Date.parse(freeze.from) <= nowMs;

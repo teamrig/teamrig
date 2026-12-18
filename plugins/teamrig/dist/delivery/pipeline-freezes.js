@@ -1,4 +1,4 @@
-import { isRecord, isStringArray, stringField } from "../core/guards.js";
+import { isNonNegativeInteger, isRecord, isStringArray, stringField } from "../core/guards.js";
 import { holderText } from "./host-lock.js";
 import { isStepKind } from "./process-request.js";
 /** The pipeline freezes' file in the delivery folder: one JSON array, written whole under its own lock. */
@@ -31,13 +31,14 @@ function freezeOf(value) {
     }
     const [id, session, from, to, reason, at] = ['id', 'session', 'from', 'to', 'reason', 'at'].map((key) => stringField(value, key));
     const kinds = kindsOf(value['kinds']);
+    const pid = value['pid'];
     if (id === undefined || session === undefined || from === undefined || to === undefined || reason === undefined || at === undefined || kinds === false) {
         return undefined;
     }
-    if (Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to))) {
+    if (Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to)) || (pid !== undefined && !(isNonNegativeInteger(pid) && pid > 0))) {
         return undefined;
     }
-    return kinds === undefined ? { id, session, from, to, reason, at } : { id, session, from, to, reason, kinds, at };
+    return { id, session, from, to, reason, ...(kinds === undefined ? {} : { kinds }), ...(pid === undefined ? {} : { pid }), at };
 }
 /**
  * The freezes in the file's text (none when it does not exist); an entry that does not read is skipped. Text that is
@@ -60,36 +61,43 @@ export function parsePipelineFreezes(text) {
     }
     return { kind: 'read', freezes: parsed.flatMap((value) => freezeOf(value) ?? []) };
 }
+/** Whether the freeze has not ended at `nowMs`: its end is still to come, and the process holding it, if any, still runs. */
+function unended(freeze, nowMs, alive) {
+    return nowMs < Date.parse(freeze.to) && (freeze.pid === undefined || alive(freeze.pid));
+}
 /** The first freeze holding a step of `kind` at `nowMs`, or undefined when none does. */
-export function holdingFreeze(freezes, nowMs, kind) {
-    return freezes.find((freeze) => Date.parse(freeze.from) <= nowMs && nowMs < Date.parse(freeze.to) && (freeze.kinds === undefined || freeze.kinds.includes(kind)));
+export function holdingFreeze(freezes, nowMs, kind, alive) {
+    return freezes.find((freeze) => Date.parse(freeze.from) <= nowMs && unended(freeze, nowMs, alive) && (freeze.kinds === undefined || freeze.kinds.includes(kind)));
 }
 /** The freezes not yet ended at `nowMs`, holding or still to come. */
-export function liveFreezes(freezes, nowMs) {
-    return freezes.filter((freeze) => nowMs < Date.parse(freeze.to));
+export function liveFreezes(freezes, nowMs, alive) {
+    return freezes.filter((freeze) => unended(freeze, nowMs, alive));
 }
 function kindsText(freeze) {
     return freeze.kinds === undefined ? 'all steps' : freeze.kinds.join(',');
 }
 /** `F2 2030-01-08 10:00 UTC → 2030-01-08 12:00 UTC, all steps, by po (PC downtime)`: a freeze on `zone`'s clock. */
 export function pipelineFreezeText(freeze, zone) {
-    return `${freeze.id} ${zone.minute(new Date(freeze.from))} → ${zone.minute(new Date(freeze.to))}, ${kindsText(freeze)}, by ${freeze.session} (${freeze.reason})`;
+    const holder = freeze.pid === undefined ? '' : `, while process ${freeze.pid} runs`;
+    return `${freeze.id} ${zone.minute(new Date(freeze.from))} → ${zone.minute(new Date(freeze.to))}, ${kindsText(freeze)}, by ${freeze.session} (${freeze.reason})${holder}`;
 }
 /** Why a step is refused under a freeze: until when, by whom, why, and how it ends early. */
 export function frozenReason(freeze, zone) {
-    return `the pipeline is frozen until ${zone.minute(new Date(freeze.to))} by ${freeze.session} (${freeze.reason}; ${freeze.id}); no new step starts until then. The lead or the delivery owner ends it early with: teamrig pipeline unfreeze ${freeze.id}`;
+    const until = zone.minute(new Date(freeze.to));
+    const span = freeze.pid === undefined ? `until ${until}` : `while process ${freeze.pid} runs (at most until ${until})`;
+    return `the pipeline is frozen ${span} by ${freeze.session} (${freeze.reason}; ${freeze.id}); no new step starts until then. The lead or the delivery owner ends it early with: teamrig pipeline unfreeze ${freeze.id}`;
 }
 /**
  * Why a step that is each of `kinds` (a merge whose push deploys is a merge and a deploy) may not start at `nowMs`
  * under the freezes in `text`, the file at `path`, or undefined when none holds it. An unreadable file refuses too,
  * since a step that runs through a freeze cannot be undone.
  */
-export function pipelineFrozenRefusal(text, path, nowMs, kinds, zone) {
+export function pipelineFrozenRefusal(text, path, nowMs, kinds, zone, alive) {
     const read = parsePipelineFreezes(text);
     if (read.kind === 'unreadable') {
         return `the pipeline freezes in ${path} are unreadable (${read.reason}), so no new step starts until the file reads or is removed`;
     }
-    const holding = kinds.flatMap((kind) => holdingFreeze(read.freezes, nowMs, kind) ?? [])[0];
+    const holding = kinds.flatMap((kind) => holdingFreeze(read.freezes, nowMs, kind, alive) ?? [])[0];
     return holding === undefined ? undefined : frozenReason(holding, zone);
 }
 /** Text on one line, its runs of whitespace one space, since a freeze's reason is shown in one-line refusals. */
@@ -160,7 +168,7 @@ export async function addPipelineFreeze(ports, places, scanner, request) {
     return changePipelineFreezes(ports, places, request.session, (kept, writtenMs) => {
         const base = { id: nextId(kept), session: request.session, from: new Date(fromMs).toISOString(), to: request.to.toISOString(), reason: oneLine(request.reason) };
         const at = new Date(writtenMs).toISOString();
-        const freeze = request.kinds === undefined ? { ...base, at } : { ...base, kinds: [...request.kinds], at };
+        const freeze = { ...base, ...(request.kinds === undefined ? {} : { kinds: [...request.kinds] }), ...(request.pid === undefined ? {} : { pid: request.pid }), at };
         return { kind: 'write', freezes: [...kept, freeze], value: freeze };
     });
 }
@@ -168,11 +176,11 @@ export async function addPipelineFreeze(ports, places, scanner, request) {
  * Ends freeze `id`: a holding one ends now, so its record stays for the view, and is returned as ended; one still to
  * come is dropped and returned as it was. Refused when no live freeze has that id.
  */
-export async function endPipelineFreeze(ports, places, session, id) {
+export async function endPipelineFreeze(ports, places, session, id, alive) {
     return changePipelineFreezes(ports, places, session, (kept, nowMs) => {
-        const freeze = liveFreezes(kept, nowMs).find((live) => live.id === id);
+        const freeze = liveFreezes(kept, nowMs, alive).find((live) => live.id === id);
         if (freeze === undefined) {
-            const live = liveFreezes(kept, nowMs).map((each) => each.id);
+            const live = liveFreezes(kept, nowMs, alive).map((each) => each.id);
             return { kind: 'refused', reason: `no live pipeline freeze is ${id} (live: ${live.length === 0 ? 'none' : live.join(', ')})` };
         }
         const started = Date.parse(freeze.from) <= nowMs;

@@ -132,7 +132,7 @@ function withRepo(line, repoOf) {
 async function clockRefusal(runtime, gate, inLine) {
     const now = runtime.clock.now();
     const cutoff = inLine ? undefined : queueCutoffReason(now, gate.cutoffUtc, gate.zone);
-    return cutoff ?? pipelineFrozenRefusal(await runtime.files.read(gate.pipelineFreezes), gate.pipelineFreezes, now, [gate.kind], gate.zone);
+    return cutoff ?? pipelineFrozenRefusal(await runtime.files.read(gate.pipelineFreezes), gate.pipelineFreezes, now, [gate.kind], gate.zone, (pid) => runtime.sessionProcesses.alive(pid));
 }
 /**
  * Why a step that holds no lock may not start now (the queue cutoff unless it is `inLine`, a pipeline freeze on its

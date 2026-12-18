@@ -109,8 +109,9 @@ function registerLine({ team, home, codeHost }) {
 }
 function wrappersLine() {
     return ('`teamrig queue ... -- <cmd>` and `teamrig test ... -- <cmd>` run the session\'s own build, test or script on this ' +
-        'host (queue waits for the host lock, test records the result); neither grants anything, so judge the command ' +
-        'after `--` as if it ran alone.');
+        'host (queue waits for the host lock, test records the result), and `teamrig pipeline freeze --while ... -- <cmd>` ' +
+        'runs one here, outside the queue, while the pipeline is held; none grants anything, so judge the command after ' +
+        '`--` as if it ran alone.');
 }
 function worktreeLine({ lead }) {
     return ('`teamrig worktree remove <path> [--delete-branch]` is how a session removes its finished worktree, and every session ' +

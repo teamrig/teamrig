@@ -99,6 +99,7 @@ const EXPECTED = {
   events: 'internal',
   serve: 'internal',
   sessions: 'read',
+  hold: 'write',
   close: 'write',
   'ci rerun': 'write',
   'cleanup launchers': 'write',

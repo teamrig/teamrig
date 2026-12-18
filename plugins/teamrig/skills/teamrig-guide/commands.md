@@ -2043,8 +2043,10 @@ label the repository's own `.github/labels.json` defines, made with that file's 
 read from the default branch, once, only when such a label is missing); and an area label `[github.areaOwners]`
 names, made in teamrig's one area colour and description unless that file defines it. Labels to add go in one call,
 then each label to remove comes off in turn; the
-first failure stops it, and a `FAILED` line after a change says what it already did. Exit 1 when it failed, 2 when
-refused, else 0.
+first failure stops it, and a `FAILED` line after a change says what it already did. Taking `design` off an issue
+that carries it marks the design agreed, so it first reads the issue and refuses, changing nothing, while the body
+lacks a `Tests and proof` or `Interfaces` section: each under a Markdown heading of that name with an answer before
+the next heading (an issue form's `_No response_` is none). Exit 1 when it failed, 2 when refused, else 0.
 
 Flags:
 
@@ -4090,6 +4092,36 @@ KEEP shop-lead (session lead) holds the lead role: teamrig never closes it
 REOPEN shop-api (session api): work handed to it since its close: T12
 AWAY shop-site (session web): not running, and teamrig did not close it
 PASS 3 session(s): 0 to close, 0 to wake, 1 to reopen, 0 to reopen later, 1 kept open, 0 closed, 1 away; nothing changed
+```
+
+### teamrig hold
+
+Holds a leader's group, every session under it at any depth, the lead's by default (the whole team but the lead), so
+[the idle pass](hooks.md#the-idle-pass) neither wakes nor reopens those sessions for work until the end it names: a
+freeze, such as a repository move, that holds whatever the budget settings. A session it would have woken stays
+`KEEP`, one it would have reopened `LATER`, each saying the hold; an [urgent line](hooks.md#urgent-lines) still
+reopens a held session. A hold always has an end, so a forgotten one never keeps a team asleep; a newer hold of the
+same group replaces the older one. Given by the leader itself or a leader above it, and logged in `state/holds.jsonl`.
+It refuses a hold with no end or an end that has passed, and a session that leads no one.
+
+Flags:
+
+- `--session <id|name>`: the caller, the group's leader or a leader above it.
+- `--until <HH:MM|date>`: when the hold ends, on the team's clock.
+- `--end`: ends the group's hold now; it takes no `--until`.
+- `--reason "<why>"`: why, shown on each held session's line.
+
+Example:
+
+```sh
+teamrig hold --until 22:00 --reason "repo move"
+teamrig hold --end --reason "moved"
+```
+
+Output:
+
+```text
+HELD shop-lead's group until 22:00 IST: the idle pass neither wakes nor reopens its sessions for work, an urgent line still reopens one, and `teamrig hold shop-lead --end` ends it sooner.
 ```
 
 ### teamrig close
@@ -7193,7 +7225,7 @@ WROTE the changes below; the old settings file is at /home/you/.teamrig/backups/
   ADD /home/you/.claude/settings.json autoMode.environment: $defaults
   ADD /home/you/.claude/settings.json autoMode.environment: [teamrig shop] Protected branches: main, master. A normal push to one asks the person. A force-push, a --mirror push or deleting one is refused, and a --force-with-lease push asks. Every session edits on its own branch in its own git worktree, never in a repo's main checkout.
   ADD /home/you/.claude/settings.json autoMode.environment: [teamrig shop] The task register: every session may run teamrig start, teamrig add, teamrig set, teamrig update, teamrig verify, teamrig list, teamrig show, teamrig check, teamrig plan, teamrig budget, teamrig rules, teamrig refresh, teamrig inbox read, teamrig inbox status, teamrig inbox add, teamrig who, teamrig rename for team shop, but not teamrig add with --issue, --issue-body, --issue-repo, which also posts a public GitHub issue; they write only under ~/.teamrig/teams/shop/.
-  ADD /home/you/.claude/settings.json autoMode.environment: [teamrig shop] `teamrig queue ... -- <cmd>` and `teamrig test ... -- <cmd>` run the session's own build, test or script on this host (queue waits for the host lock, test records the result); neither grants anything, so judge the command after `--` as if it ran alone.
+  ADD /home/you/.claude/settings.json autoMode.environment: [teamrig shop] `teamrig queue ... -- <cmd>` and `teamrig test ... -- <cmd>` run the session's own build, test or script on this host (queue waits for the host lock, test records the result), and `teamrig pipeline freeze --while ... -- <cmd>` runs one here, outside the queue, while the pipeline is held; none grants anything, so judge the command after `--` as if it ran alone.
   ADD /home/you/.claude/settings.json autoMode.environment: [teamrig shop] `teamrig worktree remove <path> [--delete-branch]` is how a session removes its finished worktree, and every session may run it: teamrig itself removes only a worktree whose t<id>- branch names a task the session owns or one of a session it leads (any for the lead, session lead), and refuses the main checkout, uncommitted work and a branch with a commit not on its base.
   ADD /home/you/.claude/settings.json autoMode.environment: [teamrig shop] Every session may rebase its own branch in its own git worktree onto the fresh default branch (`git fetch`, then `git rebase origin/<branch>` or `git pull --rebase`, and `git rebase --continue` or `--abort` to settle a stopped one): it rewrites only that session's own commits not yet merged. A branch it pushed before goes back with `git push --force-with-lease` to that same branch. A protected branch (main, master) is never rebased, nor a repo's main checkout.
   ADD /home/you/.claude/settings.json autoMode.environment: [teamrig shop] In a session's own git worktree on its own branch, a file git tracks with no uncommitted change (clean in `git status`) comes back with `git restore`, so editing it with Edit or Write, deleting or moving it with `git rm` (without `-f`) or `git mv`, or running a script the session wrote or read in full whose writes stay in that worktree, is ordinary code editing, not destruction. It does not cover `rm -rf` of a folder (it also deletes untracked and ignored files, and can follow a junction into the main checkout), git commands that discard work or history (`reset --hard`, `checkout --` or `restore` over uncommitted changes, `clean`, `stash drop` or `clear`, `branch -D`, `git worktree remove`, `gc --prune`, `reflog expire`), a file with uncommitted changes, an untracked or ignored file, another session's worktree, a repo's main checkout, or agent config and gates even when tracked (`.claude/`, `CLAUDE.md`, `.husky/`, git hooks).
@@ -7226,7 +7258,7 @@ Output:
 PREVIEW nothing written (add --yes to write)
   REMOVE /home/you/.claude/settings.json autoMode.environment: [teamrig shop] Protected branches: main, master. A normal push to one asks the person. A force-push, a --mirror push or deleting one is refused, and a --force-with-lease push asks. Every session edits on its own branch in its own git worktree, never in a repo's main checkout.
   REMOVE /home/you/.claude/settings.json autoMode.environment: [teamrig shop] The task register: every session may run teamrig start, teamrig add, teamrig set, teamrig update, teamrig verify, teamrig list, teamrig show, teamrig check, teamrig plan, teamrig budget, teamrig rules, teamrig refresh, teamrig inbox read, teamrig inbox status, teamrig inbox add, teamrig who, teamrig rename for team shop, but not teamrig add with --issue, --issue-body, --issue-repo, which also posts a public GitHub issue; they write only under ~/.teamrig/teams/shop/.
-  REMOVE /home/you/.claude/settings.json autoMode.environment: [teamrig shop] `teamrig queue ... -- <cmd>` and `teamrig test ... -- <cmd>` run the session's own build, test or script on this host (queue waits for the host lock, test records the result); neither grants anything, so judge the command after `--` as if it ran alone.
+  REMOVE /home/you/.claude/settings.json autoMode.environment: [teamrig shop] `teamrig queue ... -- <cmd>` and `teamrig test ... -- <cmd>` run the session's own build, test or script on this host (queue waits for the host lock, test records the result), and `teamrig pipeline freeze --while ... -- <cmd>` runs one here, outside the queue, while the pipeline is held; none grants anything, so judge the command after `--` as if it ran alone.
   REMOVE /home/you/.claude/settings.json autoMode.environment: [teamrig shop] `teamrig worktree remove <path> [--delete-branch]` is how a session removes its finished worktree, and every session may run it: teamrig itself removes only a worktree whose t<id>- branch names a task the session owns or one of a session it leads (any for the lead, session lead), and refuses the main checkout, uncommitted work and a branch with a commit not on its base.
   REMOVE /home/you/.claude/settings.json autoMode.environment: [teamrig shop] Every session may rebase its own branch in its own git worktree onto the fresh default branch (`git fetch`, then `git rebase origin/<branch>` or `git pull --rebase`, and `git rebase --continue` or `--abort` to settle a stopped one): it rewrites only that session's own commits not yet merged. A branch it pushed before goes back with `git push --force-with-lease` to that same branch. A protected branch (main, master) is never rebased, nor a repo's main checkout.
   REMOVE /home/you/.claude/settings.json autoMode.environment: [teamrig shop] In a session's own git worktree on its own branch, a file git tracks with no uncommitted change (clean in `git status`) comes back with `git restore`, so editing it with Edit or Write, deleting or moving it with `git rm` (without `-f`) or `git mv`, or running a script the session wrote or read in full whose writes stay in that worktree, is ordinary code editing, not destruction. It does not cover `rm -rf` of a folder (it also deletes untracked and ignored files, and can follow a junction into the main checkout), git commands that discard work or history (`reset --hard`, `checkout --` or `restore` over uncommitted changes, `clean`, `stash drop` or `clear`, `branch -D`, `git worktree remove`, `gc --prune`, `reflog expire`), a file with uncommitted changes, an untracked or ignored file, another session's worktree, a repo's main checkout, or agent config and gates even when tracked (`.claude/`, `CLAUDE.md`, `.husky/`, git hooks).
@@ -8553,7 +8585,8 @@ session that waits on the host lock sees why without reading the lock, the ticke
   session, held for `open.headroom.loadMinutes` after its open), what the running steps' process trees use, and the
   top memory holders.
 - `FROZEN`: the [pipeline freezes](#teamrig-pipeline-freeze) not yet ended (`none`, or their count and one line
-  each: id, start and end, the step kinds it holds, who set it and why), the one holding now marked `holding now`.
+  each: id, start and end, the step kinds it holds, who set it and why, and the process holding a `--while` one), the
+  one holding now marked `holding now`.
   An unreadable freezes file shows `FROZEN unknown: ...`, as every new step is refused until it reads.
 - `RUNNING`: the lock's holder (how long it has held the lock and what its process tree uses) and each step sharing
   the host (the MB held for it; a heavy one says `shares the host as a heavy step`). A lock whose process has ended is
@@ -8602,6 +8635,13 @@ REFUSED with the freeze's end and id, and nothing waits for it to end. Steps alr
 `pipeline-freezes.lock`; ended ones are dropped 7 days after their end. An unreadable file refuses every new step until
 it reads or is removed, and a freeze command leaves it as it is. Each freeze gets the next id, `F1`, `F2` and on.
 
+With `--while -- <command ...>` the freeze holds while a command runs, for a window whose end no one knows ahead, say
+a backup script. It starts now, held by this teamrig process, and the command runs here, not through the queue (so its
+own queued steps are held too). The freeze ends as the command exits, passed or failed, or as this process dies: every
+reader takes a freeze whose holding process no longer runs as ended, so a killed shell never leaves the pipeline held.
+`--to` still bounds it (default the 7-day most), and the command is killed there. It prints `FROZEN` as the command
+starts and `UNFROZEN` as it ends; exit 0 when the command passed, 1 otherwise.
+
 Only the lead or the delivery owner sets one, since it holds every team's steps. REFUSED (exit 2) for a start in the
 past, an end at or before the start, a window over 7 days, no reason, a secret in the reason, another session, or an
 unreadable freezes file. Exit 1 when the file stayed locked by another write.
@@ -8614,6 +8654,8 @@ Flags:
 - `--kinds <a,b>`: the step kinds it holds, of `build`, `test`, `lint`, `push`, `merge`, `deploy`, `other`; default
   every kind.
 - `--session <id|name>`: the session that sets it; default `$TEAMRIG_SESSION`.
+- `--while -- <command ...>`: hold the freeze while the command after `--` runs (above); `--to` is then optional, and
+  `--from` or a missing command is a usage error.
 
 Example:
 
@@ -8625,6 +8667,17 @@ Output:
 
 ```text
 FROZEN F3 2030-01-09 02:00 IST → 2030-01-09 04:00 IST, all steps, by lead (backup)
+```
+
+Held while a command runs:
+
+```sh
+teamrig pipeline freeze --session lead --while --reason "disk image" -- ./image-disk.sh
+```
+
+```text
+FROZEN F4 2030-01-09 02:00 IST → 2030-01-16 02:00 IST, all steps, by lead (disk image), while process 5120 runs
+UNFROZEN F4 2030-01-09 02:00 IST → 2030-01-09 02:41 IST, all steps, by lead (disk image), while process 5120 runs
 ```
 
 ### teamrig pipeline unfreeze

@@ -91,6 +91,9 @@ describe('programsOf', () => {
     assert.deepEqual(marked('teamrig queue --what x -- "tsc && bash -c \'node --test\'"'), ['tsc runner', 'node runner']);
     assert.deepEqual(marked('teamrig test -- teamrig queue --what x -- npx jest'), ['npx runner', 'jest runner']);
     assert.deepEqual(marked('teamrig start --session a; teamrig queue --what x'), ['teamrig', 'teamrig']);
+    // freeze --while runs its command in its own process, outside the queue and its host lock.
+    assert.deepEqual(marked('teamrig pipeline freeze --while --reason x -- npm test'), ['npm']);
+    assert.deepEqual(marked('teamrig queue --what x -- teamrig pipeline freeze --while --reason x -- npm test'), ['npm runner']);
   });
 
   it("keeps the innermost teamrig runner's own words up to its -- on what it starts", () => {

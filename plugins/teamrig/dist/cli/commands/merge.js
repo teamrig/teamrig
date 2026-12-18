@@ -94,6 +94,7 @@ export async function merge(args, runtime) {
             files: runtime.files,
             memory: runtime.memory,
             pid: runtime.pid,
+            alive: (pid) => runtime.sessionProcesses.alive(pid),
             reviewHolds: new ReviewHolds(runtime.files, places.reviewHolds),
             gateHolds: new GateHolds(runtime.files, places.gateHolds),
             merges: new MergeLog(runtime.files, places.merges),

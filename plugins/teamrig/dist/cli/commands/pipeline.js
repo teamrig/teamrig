@@ -94,12 +94,12 @@ function isRecentRefusal(record, fromMs) {
     return record.type === 'refusal' && Date.parse(record.endedAt) >= fromMs;
 }
 /** FROZEN: the pipeline freezes not yet ended, each saying whether it holds now; an unreadable file refuses every step. */
-function frozenLines(text, path, nowMs, zone) {
+function frozenLines(text, path, nowMs, zone, alive) {
     const read = parsePipelineFreezes(text);
     if (read.kind === 'unreadable') {
         return [`FROZEN unknown: the pipeline freezes in ${path} are unreadable (${read.reason}), so every new step is refused`];
     }
-    const live = liveFreezes(read.freezes, nowMs);
+    const live = liveFreezes(read.freezes, nowMs, alive);
     return [
         `FROZEN ${live.length === 0 ? 'none' : live.length}`,
         ...live.map((freeze) => `  ${pipelineFreezeText(freeze, zone)}${Date.parse(freeze.from) <= nowMs ? ', holding now' : ''}`),
@@ -138,7 +138,7 @@ export async function pipeline(_args, runtime) {
     const refused = parseLedger((await runtime.files.read(places.ledger)) ?? '').filter((record) => isRecentRefusal(record, nowMs - REFUSED_SPAN_MS));
     const lines = [
         ...(await hostLines(runtime.memory, delivery.queue.memoryFloorMb, { shares, tabs }, pids, rows)),
-        ...frozenLines(await runtime.files.read(places.pipelineFreezes), places.pipelineFreezes, nowMs, zone),
+        ...frozenLines(await runtime.files.read(places.pipelineFreezes), places.pipelineFreezes, nowMs, zone, (pid) => runtime.sessionProcesses.alive(pid)),
         ...runningLines(state, shares, rows, nowMs, zone),
         `WAITING ${line.length === 0 ? 'none' : line.length}`,
         ...line.map((waiter, index) => waiterLine(waiter, index + 1, nowMs, zone)),

@@ -20,6 +20,8 @@ import { RefusedError } from "./runtime.js";
 import { installStateOf, settleWaitText } from "./settled-install.js";
 import { unseenLinesOf } from "../inbox/inbox.js";
 import { inboxDepsOf } from "./inbox-deps.js";
+import { LeadTree } from "../config/lead-tree.js";
+import { holdClause, HoldLog, holdOver } from "../sessions/hold.js";
 /** A session the budget neither holds nor puts in quiet hours. */
 const AWAKE = { held: false, quiet: false };
 /** The session's folder; one refused holds only its own session, so the pass goes on for the rest. */
@@ -182,13 +184,19 @@ async function wishOf(folderOf, id, reopening, top) {
  * host, both read fresh (`reopenHoldOf`); the rest wait for the next pass, so reopens never outrun what the host can
  * hold. A running session's transcript is read in the folder `folderOf` names for it when its record names none, and
  * each close and reopen acts in that folder; a session whose folder is refused holds only itself (`judgeSession`).
+ * A session under a leader's hold is neither woken nor reopened for work while it lasts ({@link heldStepOf}).
  */
 export async function idlePassOf(runtime, kit, config, roster, folderOf) {
     const facts = await idleFactsOf(runtime, kit, config, roster);
     const closes = (await new SessionLog(runtime.files, kit.paths.sessionLog).read()).records;
+    const { holds } = await new HoldLog(runtime.files, kit.paths.holds).read();
+    const tree = new LeadTree(config);
+    const nameOf = (id) => roster.nameOf(id) ?? id;
     const judged = [];
     for (const id of roster.ids) {
-        judged.push(await judgeSession(runtime, kit, config, roster, facts, id, folderOf, closes));
+        const step = await judgeSession(runtime, kit, config, roster, facts, id, folderOf, closes);
+        const hold = holdOver(holds, tree, id, facts.now);
+        judged.push(hold === undefined ? step : heldStepOf(step, `${nameOf(id)} (session ${id})`, holdClause(hold, nameOf, facts.zone)));
     }
     const [first] = judged.filter((step) => step.kind === 'wish').sort(byReopenOrder);
     const hold = first === undefined ? undefined : await reopenHoldOf(runtime, kit, config, roster, first.project, first.id);
@@ -202,6 +210,20 @@ export async function idlePassOf(runtime, kit, config, roster, folderOf) {
         }
         return hold === undefined ? { kind: 'reopen', id, reopening, project } : { kind: 'later', id, reopening, why: hold };
     });
+}
+/**
+ * The step of a session under a leader's hold (T6838): a wake for work becomes a keep, a reopen for work waits, both
+ * saying the hold (`clause`), and a held wish never takes the pass's one reopen from a session that may go. A reopen
+ * for urgent lines still goes: it is someone's ask, not work the pass starts.
+ */
+export function heldStepOf(step, label, clause) {
+    if (step.kind === 'wake') {
+        return { kind: 'keep', id: step.id, why: `${label}: ${clause}; not woken for ${step.ids.join(', ')}` };
+    }
+    if (step.kind === 'wish' && step.reopening.kind !== 'asked') {
+        return { kind: 'later', id: step.id, reopening: step.reopening, why: clause };
+    }
+    return step;
 }
 /**
  * Why the pass's one reopen, of `id`, waits for a later pass; undefined when it goes. A tab opened while an install

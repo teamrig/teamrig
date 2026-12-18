@@ -176,7 +176,7 @@ interface ShipToolGate {
 async function clockRefusal(runtime: CliRuntime, gate: StartGate, inLine: boolean): Promise<string | undefined> {
   const now = runtime.clock.now();
   const cutoff = inLine ? undefined : queueCutoffReason(now, gate.cutoffUtc, gate.zone);
-  return cutoff ?? pipelineFrozenRefusal(await runtime.files.read(gate.pipelineFreezes), gate.pipelineFreezes, now, [gate.kind], gate.zone);
+  return cutoff ?? pipelineFrozenRefusal(await runtime.files.read(gate.pipelineFreezes), gate.pipelineFreezes, now, [gate.kind], gate.zone, (pid) => runtime.sessionProcesses.alive(pid));
 }
 
 /**

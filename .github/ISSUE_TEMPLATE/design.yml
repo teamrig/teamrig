@@ -49,6 +49,20 @@ body:
     validations:
       required: false
   - type: textarea
+    id: tests
+    attributes:
+      label: Tests and proof
+      description: The tests that hold the proposal (which behaviour each covers, and the old behaviour each must fail on), the live proof that shows it working where it is used, and who runs that proof. The design is not agreed without it.
+    validations:
+      required: true
+  - type: textarea
+    id: interfaces
+    attributes:
+      label: Interfaces
+      description: Each team, session, area and contract (a command, a file format, a config key, an API) the proposal touches, and who signs for each side. Each side signs on this issue before it is agreed; "none" with why when it touches nothing outside its own area.
+    validations:
+      required: true
+  - type: textarea
     id: risks
     attributes:
       label: Risks

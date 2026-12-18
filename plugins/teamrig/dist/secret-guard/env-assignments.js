@@ -52,8 +52,13 @@ const BLOCK_SCALAR = /^[|>][-+\d]*$/;
 const EXACT_PLACEHOLDER = /^(?:%[-+ #0]*\d*[sdqvx]|\$[A-Za-z_]\w*|\$\{[A-Za-z_]\w*\}|<[^\s<>]*>)$/;
 /** A value that opens like a placeholder, so only an exact one passes. */
 const PLACEHOLDER_OPENING = /^[%$<]/;
-/** A shell or printf `\n` written as two characters, where a printf format line ends a value. */
-const NEWLINE_ESCAPE = '\\n';
+/**
+ * Line breaks or tabs written as escapes: one or more backslashes, then `n`, `r` or `t`, as many in a row as there are
+ * (`\r\n`). A printf format, a string in code or JSON-escaped output writes them so (`\n`, or `\\n` in a file's own
+ * text), and they end a value as the blank they stand for does. The whole run is one end, so a name right after it
+ * is read as the start of its own assignment.
+ */
+const TEXT_ESCAPE = /(?:\\+[nrt])+/;
 /** A URL's userinfo, path, query and fragment, the parts that can carry a secret; the scheme and the host never do. */
 const URL_PARTS = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/(?:([^/?#]*)@)?[^/?#]*([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/;
 /** A path segment shaped like a token, as a webhook URL carries its secret: 16 or more word characters, a letter and a digit among them. */
@@ -176,11 +181,13 @@ export class EnvAssignments {
         const found = [];
         for (const match of text.matchAll(ASSIGNMENT)) {
             const [whole, name = '', value = ''] = match;
-            const end = value.indexOf(NEWLINE_ESCAPE);
-            // A printf format line runs its assignments together with `\n`: the value ends at the escape, and what follows is
-            // scanned again as text, so a real secret after a placeholder is still found.
-            if (end >= 0 && EXACT_PLACEHOLDER.test(value.slice(0, end))) {
-                found.push(...this.assignedIn(value.slice(end + NEWLINE_ESCAPE.length)).map(({ hit }) => ({ at: match.index, hit })));
+            const escape = TEXT_ESCAPE.exec(value);
+            // A printf format or a string in code runs its lines together with an escape: when what comes before it holds no
+            // secret (a placeholder, a plain word), the value ends there and what follows is scanned again as text, so a real
+            // secret after it is still found. One that holds a secret stays a hit as a whole, never cut short of its end.
+            if (escape !== null && !this.holdsSecret(name, value.slice(0, escape.index))) {
+                const rest = value.slice(escape.index + escape[0].length);
+                found.push(...this.assignedIn(rest).map(({ hit }) => ({ at: match.index, hit })));
                 continue;
             }
             if (this.isSecretValue(name, value, text[match.index + whole.length]))
