@@ -18,6 +18,7 @@ import {
   HUNG_AFTER_MS,
   judgeEntry,
   lastRecordedEffort,
+  LIMIT_HELD,
   lostWorkOf,
   MAX_ENTRY_AGE_MS,
   nearestExistingFolder,
@@ -347,6 +348,16 @@ describe('chooseMode', () => {
     });
     assert.deepEqual(chooseMode(entry(), NOTHING, true), { mode: 'continue', why: 'lead' });
     assert.deepEqual(chooseMode(entry(), NOTHING, false), { mode: 'idle', why: 'nothing live' });
+  });
+
+  it('reopens a session whose last turn waits on the usage limit idle, lead or lost work alike, until it was resumed (T6924)', () => {
+    const failedAt = SHUTDOWN - 60_000;
+    const held = entry({ state: 'error', apiError: { code: 'rate_limit', failedAt, retries: 0, retriedAt: undefined } });
+    const lost: LostWork = { background: 1, crons: 1, wake: true };
+    assert.deepEqual(chooseMode(held, lost, false), { mode: 'idle', why: LIMIT_HELD });
+    assert.deepEqual(chooseMode(held, NOTHING, true), { mode: 'idle', why: LIMIT_HELD });
+    const resumed = entry({ state: 'error', apiError: { code: 'rate_limit', failedAt, retries: 0, retriedAt: failedAt + 1 } });
+    assert.deepEqual(chooseMode(resumed, NOTHING, false), { mode: 'continue', why: 'api error' });
   });
 });
 

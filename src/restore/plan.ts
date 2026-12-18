@@ -6,6 +6,7 @@ import type { EntryKind, SessionLauncher, SessionPlace, TranscriptReader } from 
 import { carryOf } from '../refresh/carry.ts';
 import { runningWorkOf } from '../refresh/running.ts';
 import { INTENTIONAL_END_REASONS, type RestoreEntry } from './entry.ts';
+import { holdsLimitStop } from './limit-resume.ts';
 import type { ShutdownWindow } from './shutdowns.ts';
 import type { TranscriptKind } from './transcript-kind.ts';
 
@@ -272,6 +273,9 @@ export function describeLostWork(lost: LostWork): string | undefined {
   return parts.length === 0 ? undefined : listed(parts);
 }
 
+/** Why a session waiting on the usage limit comes back idle. */
+export const LIMIT_HELD = 'usage limit, resumed at its reset';
+
 /** `continue` resumes the session with the continue prompt; `idle` reopens it with no prompt. */
 export type RestoreMode = 'continue' | 'idle';
 
@@ -282,9 +286,14 @@ export interface ModeChoice {
 
 /**
  * How a restored session comes back: prompted to continue when it has something to resume (mid-turn, an API
- * error, work live at the shutdown) or is the lead, who hears how every other session came back; else idle.
+ * error, work live at the shutdown) or is the lead, who hears how every other session came back; else idle. A session
+ * whose last turn waits on the usage limit comes back idle whatever else holds: a prompt now fails on the same limit,
+ * so its entry keeps the stop and the wake check sends the turn on at the reset (T6924).
  */
 export function chooseMode(entry: RestoreEntry, lost: LostWork, isLead: boolean): ModeChoice {
+  if (holdsLimitStop(entry)) {
+    return { mode: 'idle', why: LIMIT_HELD };
+  }
   const lostWords = describeLostWork(lost);
   const why = [
     ...(entry.state === 'working' ? ['mid-turn'] : []),

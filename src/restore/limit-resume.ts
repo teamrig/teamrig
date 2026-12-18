@@ -52,19 +52,29 @@ export function limitResetOf(limits: RateLimits | null | undefined, failedAt: nu
 }
 
 /**
- * Whether a tab's last turn, stopped on the usage limit, is sent on: only while its entry still says that turn ended on
- * the limit (a prompt typed since makes it working, a good turn clears the error, an end closes it), once per stop (a
- * resume sent at or after the stop is that stop's), and only past the reset plus `LIMIT_RESUME_MARGIN_MS`.
+ * Whether an entry's last turn stopped on the usage limit and no resume was sent for that stop yet (a resume sent at or
+ * after the stop is that stop's). An end does not clear it: a tab closed or restored while held still owes the resume
+ * (T6924).
+ */
+export function holdsLimitStop(entry: RestoreEntry): boolean {
+  const { apiError } = entry;
+  if (entry.state !== 'error' || apiError === undefined || apiError.code === undefined || !USAGE_LIMIT_ERRORS.has(apiError.code)) {
+    return false;
+  }
+  return apiError.retriedAt === undefined || apiError.retriedAt < apiError.failedAt;
+}
+
+/**
+ * Whether a tab's last turn, stopped on the usage limit, is sent on: only while its entry still holds that stop (a
+ * prompt typed since makes it working, a good turn clears the error, an end closes it), once per stop, and only past
+ * the reset plus `LIMIT_RESUME_MARGIN_MS`.
  */
 export function decideLimitResume(entry: RestoreEntry | undefined, limits: RateLimits | null | undefined, now: number): LimitResume {
   const apiError = entry?.apiError;
-  if (entry === undefined || apiError === undefined || entry.endedAt !== undefined || entry.state !== 'error') {
+  if (entry === undefined || apiError === undefined || apiError.code === undefined || entry.endedAt !== undefined || !holdsLimitStop(entry)) {
     return NONE;
   }
-  const { code, failedAt, retriedAt } = apiError;
-  if (code === undefined || !USAGE_LIMIT_ERRORS.has(code) || (retriedAt !== undefined && retriedAt >= failedAt)) {
-    return NONE;
-  }
+  const { code, failedAt } = apiError;
   const resetAt = limitResetOf(limits, failedAt);
   const at = resetAt === undefined ? failedAt + LIMIT_UNKNOWN_WAIT_MS : resetAt + LIMIT_RESUME_MARGIN_MS;
   if (now < at) {
