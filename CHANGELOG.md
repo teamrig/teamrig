@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.579.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.578.1...teamrig-v0.579.0) (2026-12-18)
+
+
+### Features
+
+* **chat:** core notice rules, the chat config and its check flags ([#2806](https://github.com/teamrig/teamrig/issues/2806)) ([96df0e2](https://github.com/teamrig/teamrig/commit/96df0e22233dd46d8a480691b77a81d440ec30fb))
+* **config:** pluginDirs names the plugin folders each session loads ([acd8840](https://github.com/teamrig/teamrig/commit/acd8840a71da58db4090c29316f96808cff5d5c6))
+* **install-guard:** a guarded place may be kept whole, every name in its folder ([#3037](https://github.com/teamrig/teamrig/issues/3037)) ([4c71c3d](https://github.com/teamrig/teamrig/commit/4c71c3d4725bc83c84a13a12aa48a948763bc6e8))
+* **install-guard:** refuse a session's write in a plugin folder the config loads ([#3037](https://github.com/teamrig/teamrig/issues/3037)) ([62777be](https://github.com/teamrig/teamrig/commit/62777be102c5b6d67381d23bd5c2dee06bcb6204))
+* **interface:** teamrig read serves usage, the budget --usage cuts at once, interface 1.22 ([#3114](https://github.com/teamrig/teamrig/issues/3114)) ([ac026d1](https://github.com/teamrig/teamrig/commit/ac026d13edf57c1e1e9d28725d86bbb9d25bd11f))
+* **interface:** the usage document serves at most 20 rows a cut and its folded rest, in weighted W ([#3114](https://github.com/teamrig/teamrig/issues/3114)) ([8e74730](https://github.com/teamrig/teamrig/commit/8e747301a46bad1a487b609499199d7e6c345499))
+* **team-move:** team import --undo names the tasks the team added since the import (T6524) ([4ec408c](https://github.com/teamrig/teamrig/commit/4ec408cb1f59ae89c3e362956ab5292366de3d8e))
+
+
+### Bug Fixes
+
+* **chat:** check each whole message before it goes, bound a digest, and act on unknown and refused marks ([#2806](https://github.com/teamrig/teamrig/issues/2806)) ([d3b5284](https://github.com/teamrig/teamrig/commit/d3b5284a7d5b1a6c0b3b4619e707d2f9b7ce5e4f))
+* **chat:** read the outbox and table rows whole, and say when the outbox is lost ([0aeaa03](https://github.com/teamrig/teamrig/commit/0aeaa03d37f12110ff71aa2b936c8f98c35eee4f))
+* **config-guard:** pluginDirs is owner-gated, since it chooses the hooks every session runs ([131e2b9](https://github.com/teamrig/teamrig/commit/131e2b9505146231120e7d3bd8c45ec6f0bd069e))
+* **config:** pluginDirs reads ~/ as the home folder, as every path key the parser takes from there ([14d00db](https://github.com/teamrig/teamrig/commit/14d00db0996bfd0c664b71611968a9241c9a410f))
+* **config:** the schema bounds pluginDirs items as the parser does ([ab70de0](https://github.com/teamrig/teamrig/commit/ab70de02513a00be42261e0276d75d54383143eb))
+* **install-guard:** a config that does not load keeps guarding the plugin folders its raw JSON names ([#3037](https://github.com/teamrig/teamrig/issues/3037)) ([6e01f6e](https://github.com/teamrig/teamrig/commit/6e01f6e7b3a6b340818d80a664a6ef70619f8e48))
+* **install-guard:** a team whose kit cannot be opened keeps guarding the plugin folders its config file names ([#3037](https://github.com/teamrig/teamrig/issues/3037)) ([8767be9](https://github.com/teamrig/teamrig/commit/8767be980dc3f9e6e13366107454811eadbe14b8))
+* **interface:** the usage document names each session field it serves ([#3114](https://github.com/teamrig/teamrig/issues/3114)) ([dcc80ec](https://github.com/teamrig/teamrig/commit/dcc80ec0d21a10d226a3c537f5e925ddd40d0085))
+* **interface:** usage stays valid until today's UTC day ends ([b255079](https://github.com/teamrig/teamrig/commit/b25507938f72fad3fcae8988daaefb70d7641eb6))
+* **push-guard:** read every GNU parallel entry point and parset's names word (T7330) ([fa1f9ce](https://github.com/teamrig/teamrig/commit/fa1f9ce80bc923e98b59a8abd38277b2ede22984))
+* **wake:** rush poke, day-start wake and restart check name no work the WIP rule holds (T6549) ([4875b03](https://github.com/teamrig/teamrig/commit/4875b03e2ad0b09e7fe59767e59d276b207dca07))
+
 ## [0.578.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.578.0...teamrig-v0.578.1) (2026-12-18)
 
 
