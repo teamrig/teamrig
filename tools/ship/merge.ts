@@ -633,7 +633,10 @@ export function pullBody(subjects: readonly string[], note: string | null = null
 export interface StepShare {
   /** Sets the step's share aside; false when it keeps it (no queued step, a step holding the whole host, a failure). */
   away(): Promise<boolean>;
-  /** Takes the share back in its turn, for the local work after main moved; null once held, else why not. */
+  /**
+   * Takes the share back in its turn before local work (a catch-up, the local gate); null once held, a share it never
+   * set aside included, as teamrig step-back answers NONE then, else why not.
+   */
   back(): Promise<string | null>;
 }
 
@@ -643,33 +646,24 @@ export function stepShareOf(env: Readonly<Record<string, string | undefined>>, r
   return {
     away: async () => queued && (await runCli(['step-away'])) === 0,
     back: async () => {
+      if (!queued) return null;
       const code = await runCli(['step-back']);
       return code === 0 ? null : `teamrig step-back exited ${code}`;
     },
   };
 }
 
-/** A proof and whether its run set the step's share aside. */
-interface ProofAway {
-  readonly proof: Proof;
-  readonly away: () => boolean;
-}
-
 /**
  * The ci gate's proof with the step's host share set aside as it starts: from its wait on GitHub's checks to the
  * merge call, no local work needs the host's ship slot. A head already behind main is turned back before it.
  */
-function awayDuring(proof: Proof, share: StepShare): ProofAway {
-  let away = false;
+function awayDuring(proof: Proof, share: StepShare): Proof {
   return {
-    proof: {
-      before: sha => proof.before(sha),
-      prove: async (sha, log) => {
-        away = await share.away();
-        return proof.prove(sha, log);
-      },
+    before: sha => proof.before(sha),
+    prove: async (sha, log) => {
+      await share.away();
+      return proof.prove(sha, log);
     },
-    away: () => away,
   };
 }
 
@@ -981,6 +975,11 @@ export async function runMerge(args: MergeArgs, deps: MergeDeps): Promise<number
       const exit = await mergeRun(current, deps, gate);
       if (exit.kind === 'done') return exit.code;
       if (exit.kind === 'held') {
+        const unheld = await deps.share.back();
+        if (unheld !== null) {
+          deps.err(`REFUSED GitHub holds the release head's runs, and its host share was not taken back to push it again: ${unheld}`);
+          return 1;
+        }
         const pushed = repushReleaseHead(deps, exit, repushed);
         if (pushed.kind === 'refused') {
           deps.err(`REFUSED ${pushed.reason}`);
@@ -1001,6 +1000,13 @@ export async function runMerge(args: MergeArgs, deps: MergeDeps): Promise<number
     const ranMs = deps.waiter.now() - started;
     if (ranMs >= MERGE_MOVING_MS) {
       deps.err(`REFUSED ${move.reason} (main moved ${moves} times in ${Math.floor(ranMs / 60_000)} min of this merge, past its ${MERGE_MOVING_MS / 60_000} min bound: run merge again)`);
+      return 1;
+    }
+    // A catch-up is local work (rebase, build, specs): the step takes its host share back first, held or not (T3336,
+    // T7350: a --light step starts away, so even a head behind main from its start was never held).
+    const lost = await deps.share.back();
+    if (lost !== null) {
+      deps.err(`REFUSED ${move.reason}, and its host share was not taken back for the catch-up: ${lost}`);
       return 1;
     }
     const caught: CatchUp = release === null ? catchUpChangeHead(current, deps, move) : catchUpReleaseHead(deps, release, move);
@@ -1178,16 +1184,20 @@ export async function mergeRun(args: MergeArgs, deps: MergeDeps, gate: MergeGate
   const queued = profile.queue || (args.release !== null && profile.release?.queue === true);
   // Under the merge queue the queue orders the landings, so the head takes no landing turn: one would hold every
   // queued head of the repo behind the oldest for nothing (T3386).
-  const proof = queued
-    ? awayDuring(checks(), deps.share)
-    : profile.gate === 'ci'
-      ? awayDuring(inTurn(checks(), deps.turn), deps.share)
-      : { proof: localProof(args.dir, profile.local, deps.gate), away: () => false };
+  if (!queued && profile.gate !== 'ci') {
+    // The local gate's checks run here: a step admitted with no host share (--light, T7350) takes the whole host first.
+    const lost = await deps.share.back();
+    if (lost !== null) {
+      deps.err(`REFUSED its host share was not taken back for the local gate's checks: ${lost}`);
+      return done(1);
+    }
+  }
+  const proof = queued ? awayDuring(checks(), deps.share) : profile.gate === 'ci' ? awayDuring(inTurn(checks(), deps.turn), deps.share) : localProof(args.dir, profile.local, deps.gate);
   const result = await mergeThroughPull(
     await requestOf(judged, gh, deps),
     gh,
     main,
-    proof.proof,
+    proof,
     deps.out,
     supersedeFrom(gh, repo, profile.main, pullCommitsOf(git, profile.main, profile.regenerated), deps.out),
     queued ? queueLanding(gh, main, deps.waiter, polling) : directLanding(gh, main, { waiter: deps.waiter, polling: MERGE_SETTLE }),
@@ -1195,12 +1205,7 @@ export async function mergeRun(args: MergeArgs, deps: MergeDeps, gate: MergeGate
     status,
   );
   if (result.kind === 'moved') {
-    // A move is caught up or shipped again: local work (rebase, build, specs) that takes the share back first.
-    const lost = proof.away() ? await deps.share.back() : null;
-    if (lost !== null) {
-      deps.err(`REFUSED ${result.reason}, and its host share was not taken back for the catch-up: ${lost}`);
-      return done(1);
-    }
+    // Caught up (runMerge) or shipped again (mergeBranch), each taking its host share back for that local work.
     return { kind: 'moved', tip: result.tip, reason: result.reason };
   }
   if (result.kind === 'refused') {
@@ -1309,8 +1314,17 @@ export function mergeBranch(argv: readonly string[], depsFor: (dir: string) => M
   return fromArgv(argv, depsFor, async (args, deps) => shipExit(await mergeRun(args, deps, CLEARED_BY_SHIP), deps), done(1));
 }
 
-/** A ship's merge run as the ship reads it: a ship never merges the release pull request, so no head of it is held. */
-function shipExit(exit: RunExit, deps: MergeDeps): MergeExit {
+/**
+ * A ship's merge run as the ship reads it: a ship never merges the release pull request, so no head of it is held. A
+ * move goes back to the ship, which ships again from its plan: local work, so the step takes its host share back first.
+ */
+async function shipExit(exit: RunExit, deps: MergeDeps): Promise<MergeExit> {
+  if (exit.kind === 'moved') {
+    const lost = await deps.share.back();
+    if (lost === null) return exit;
+    deps.err(`REFUSED ${exit.reason}, and its host share was not taken back to ship again: ${lost}`);
+    return done(1);
+  }
   if (exit.kind !== 'held') return exit;
   deps.err(`REFUSED ${exit.sha.slice(0, 7)}'s runs wait for a maintainer's approval: ${exit.runs.join(', ')}`);
   return done(1);
