@@ -12,7 +12,16 @@ import { NO_PATHS_HOST, SHIPPED_HOST } from '../testing/host.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
 import { promptLine, replyLine, transcript } from '../testing/transcript-lines.ts';
 
-const FOLDER = hostPaths({}, process.platform).memoryFolder(USER_HOME, APP);
+const FOLDER = claudeMemoryFolder();
+
+/** Claude Code's memory folder for the harness's project; it always names one. */
+function claudeMemoryFolder(): string {
+  const folder = hostPaths({}, process.platform).memoryFolder(USER_HOME, APP);
+  if (folder === undefined) {
+    throw new Error("Claude Code's paths name no memory folder");
+  }
+  return folder;
+}
 const INDEX = join(FOLDER, 'MEMORY.md');
 const AT = Date.parse('2030-01-08T09:00:00Z');
 /** Antigravity CLI's folders: it keeps no memory folder teamrig can read. */
