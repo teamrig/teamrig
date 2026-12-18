@@ -42,6 +42,62 @@ describe('loginCallsOf', () => {
     ]);
   });
 
+  describe('a remote git call that blanks every credential helper and refuses ssh on its own line (T7375)', () => {
+    const BLANK = 'git -c credential.helper= -c protocol.ssh.allow=never';
+
+    it('passes it in a .ps1, a .sh, a fenced block and an inline span, the token then typed at git\'s prompt', () => {
+      const push = `${BLANK} -C C:\\work\\app push --force-with-lease=feat/x:abc origin def:refs/heads/feat/x`;
+      assert.deepEqual(wordsOf(push, '.ps1'), []);
+      assert.deepEqual(wordsOf(`${BLANK} push origin main`, '.sh'), []);
+      assert.deepEqual(wordsOf(block('powershell', push), '.md'), []);
+      assert.deepEqual(wordsOf(`Type \`${BLANK} ls-remote origin\` once.`, '.md'), []);
+      assert.deepEqual(wordsOf('git -c Credential.Helper= -c protocol.ssh.allow=NEVER push origin main', '.sh'), [], 'section, variable and value in any case');
+    });
+
+    it('refuses a blank of the helpers alone, as an ssh remote takes the human\'s SSH key', () => {
+      assert.deepEqual(wordsOf('git -c credential.helper= push origin main', '.sh'), ['git -c credential.helper= push origin main']);
+      assert.deepEqual(wordsOf('git -c protocol.ssh.allow=never push origin main', '.sh'), ['git -c protocol.ssh.allow=never push origin main']);
+    });
+
+    it('refuses a later setting that puts a helper or ssh back, or may read one from a file', () => {
+      for (const later of [
+        '-c credential.helper=manager',
+        '-c credential.https://example.com.helper=store',
+        '-c protocol.ssh.allow=always',
+        '-c include.path=/home/someone/more.gitconfig',
+        '-c includeIf.onbranch:main.path=more.gitconfig',
+        '--config-env=credential.helper=HELPER',
+        '--config-env protocol.ssh.allow=ALLOW',
+      ]) {
+        const line = `${BLANK} ${later} push origin main`;
+        assert.deepEqual(wordsOf(line, '.sh'), [line], later);
+      }
+    });
+
+    it('passes a helper named before the blank, and a URL-scoped blank after it, as neither adds a helper git keeps', () => {
+      assert.deepEqual(wordsOf(`git -c credential.helper=store ${BLANK.slice('git '.length)} push origin main`, '.sh'), []);
+      assert.deepEqual(wordsOf(`${BLANK} -c credential.https://example.com.helper= push origin main`, '.sh'), []);
+    });
+
+    it('refuses a helper key with no value, a subsection spelled in another case and a word known only when it runs', () => {
+      const lines = [
+        'git -c credential.helper -c protocol.ssh.allow=never push origin main',
+        'git -c credential.helper= -c protocol.SSH.allow=never push origin main',
+        `${BLANK} -c "$EXTRA" push origin main`,
+        'git -c "credential.helper=$H" -c protocol.ssh.allow=never push origin main',
+      ];
+      for (const line of lines) {
+        assert.equal(wordsOf(line, '.sh').length, 1, line);
+      }
+    });
+
+    it('reads only the options before the subcommand, and still names a gh call in the same file', () => {
+      const late = 'git push -c credential.helper= -c protocol.ssh.allow=never origin main';
+      assert.deepEqual(wordsOf(late, '.sh'), [late]);
+      assert.deepEqual(wordsOf(`${BLANK} push origin main\ngh pr create --fill`, '.sh'), ['gh pr create --fill']);
+    });
+  });
+
   it('follows a call inside a compound line, a pipe and a nested shell, and a gh-like program known only when it runs', () => {
     assert.deepEqual(wordsOf('if true; then gh repo view o/n | head -1; fi', '.sh'), ['gh repo view o/n']);
     assert.deepEqual(wordsOf('bash -c "git push origin main"', '.sh'), ['git push origin main']);
@@ -128,7 +184,9 @@ describe('loginCallProblem', () => {
       loginCallProblem('/t/T1/step.ps1', calls),
       "/t/T1/step.ps1 runs on the human's own login: gh pr merge 12; git push origin main. A hand step never calls the code host's CLI " +
         "or a git command that reaches a remote, which take whatever key the human's keyring holds (core rule 11): hand a repository " +
-        'setting as a click path in a .md file, and run a host call or a push yourself after, through teamrig, which uses the key the team saved',
+        'setting as a click path in a .md file, and run a host call or a push yourself after, through teamrig, which uses the key the team saved; ' +
+        'a push only the human may make blanks every helper and ssh on its own line (git -c credential.helper= -c protocol.ssh.allow=never push ...), ' +
+        'so git asks for a token at its prompt',
     );
   });
 });
