@@ -2123,6 +2123,14 @@ export interface ContextFilesConfig {
   readonly maxSessionListsChars: number;
 }
 
+/** What `teamrig memory audit` counts as stale and as a procedure. */
+export interface MemoryConfig {
+  /** The window, in days, the audit reads transcripts over: a file no transcript read in it is stale. */
+  readonly auditDays: number;
+  /** Reads in the window at which a file of ordered steps reads as a procedure a skill would serve better. */
+  readonly procedureReads: number;
+}
+
 export interface PathsConfig {
   readonly state?: string;
   readonly inbox?: string;
@@ -2255,6 +2263,7 @@ export interface KitConfig {
   readonly levels: LevelsConfig;
   readonly skills: SkillsConfig;
   readonly contextFiles: ContextFilesConfig;
+  readonly memory: MemoryConfig;
   readonly lock: LockConfig;
   readonly exec: ExecConfig;
   readonly changes: ChangesConfig;

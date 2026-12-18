@@ -29,6 +29,7 @@ import {
   DEFAULT_REPLIES,
   DEFAULT_COMMITS,
   DEFAULT_CONTEXT_FILES,
+  DEFAULT_MEMORY,
   DEFAULT_FREEZES,
   DEFAULT_DECISIONS,
   DEFAULT_DELIVERY_WAIT,
@@ -178,6 +179,7 @@ import {
   type ChangesConfig,
   type LevelsConfig,
   type ContextFilesConfig,
+  type MemoryConfig,
   type ExecConfig,
   type OtherAreaListing,
   REVIEW_MODES,
@@ -723,6 +725,7 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
     levels: parseLevels(read, read.section(raw, 'levels', '')),
     skills: parseSkills(read, read.section(raw, 'skills', '')),
     contextFiles: parseContextFiles(read, read.section(raw, 'contextFiles', '')),
+    memory: parseMemory(read, read.section(raw, 'memory', '')),
     lock: {
       ttlMs: read.integer(lock, 'ttlMs', 'lock', DEFAULT_LOCK.ttlMs, { min: 1_000 }),
       pollMs: read.integer(lock, 'pollMs', 'lock', DEFAULT_LOCK.pollMs, { min: 10 }),
@@ -2268,6 +2271,14 @@ function parseContextFiles(read: ConfigReader, raw: JsonRecord): ContextFilesCon
     maxMemoryIndexChars: read.integer(raw, 'maxMemoryIndexChars', path, defaults.maxMemoryIndexChars, CONFIG_LIMITS.memoryIndexChars),
     maxSkillListingChars: read.integer(raw, 'maxSkillListingChars', path, defaults.maxSkillListingChars, CONFIG_LIMITS.skillListingChars),
     maxSessionListsChars: read.integer(raw, 'maxSessionListsChars', path, defaults.maxSessionListsChars, CONFIG_LIMITS.sessionListsChars),
+  };
+}
+
+function parseMemory(read: ConfigReader, raw: JsonRecord): MemoryConfig {
+  const path = 'memory';
+  return {
+    auditDays: read.integer(raw, 'auditDays', path, DEFAULT_MEMORY.auditDays, CONFIG_LIMITS.memoryAuditDays),
+    procedureReads: read.integer(raw, 'procedureReads', path, DEFAULT_MEMORY.procedureReads, CONFIG_LIMITS.memoryProcedureReads),
   };
 }
 

@@ -22,6 +22,7 @@ export const LEAD_KEYS: ReadonlySet<string> = new Set([
   'skills.sharedPrefix', 'skills.maxDescriptionWords', 'skills.maxPerArea', 'skills.maxVerifiedAgeDays', 'skills.otherAreas',
   'contextFiles.maxClaudeMdChars', 'contextFiles.maxMemoryIndexChars', 'contextFiles.maxSkillListingChars',
   'contextFiles.maxSessionListsChars',
+  'memory.auditDays', 'memory.procedureReads',
   'lock.ttlMs', 'lock.pollMs', 'lock.waitMs',
   'commits.maxLines', 'commits.maxFiles', 'commits.largeCommitTrailer', 'commits.testPatterns', 'commits.sourcePatterns', 'commits.stamp', 'commits.coAuthor',
   'delivery.checkTimeoutSeconds', 'delivery.freezes.maxMinutes', 'delivery.stablePeriods.settleMinutes',

@@ -28,6 +28,7 @@ Team settings for the teamrig plugin. Only the roster (sessions, roles.lead) is 
 | `register` | [object](#register) |  | The task list (the register): its priority levels, what each status change needs, its text limits and the thresholds of the flags teamrig check raises on tasks. |
 | `skills` | [object](#skills) |  | The team's Claude Code skills: the shared area prefix, the limits teamrig check holds each skill to, and how a session lists the skills of other areas. |
 | `contextFiles` | [object](#contextfiles) |  | Character budgets for the text Claude Code puts in every call's context; teamrig doctor flags a file over its budget. |
+| `memory` | [object](#memory) |  | What teamrig memory audit flags in the host's memory folder. |
 | `lock` | [object](#lock) |  | The file lock each write of the team's state files takes (the task list, the exec audit, the GitHub sync), so two writes never interleave. |
 | `pushGuard` | [object](#pushguard) |  | The push guard: what a git push to a protected branch does. |
 | `changes` | [object](#changes) |  | Where teamrig changes reads what changed in the project. |
@@ -231,6 +232,15 @@ Character budgets for the text Claude Code puts in every call's context; teamrig
 | `maxMemoryIndexChars` | integer (500 to 500000) | `6000` | The project's memory index (MEMORY.md). |
 | `maxSkillListingChars` | integer (500 to 500000) | `4000` | The skill listing: one name: description line per skill. |
 | `maxSessionListsChars` | integer (500 to 500000) | `16000` | The lists the newest session's context holds: skills, deferred tools, agent types and MCP server instructions. |
+
+## `memory`
+
+What teamrig memory audit flags in the host's memory folder.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `auditDays` | integer (1 to 92) | `14` | The window, in days, the audit reads session transcripts over: a memory file no transcript read in it is stale. |
+| `procedureReads` | integer (1 to 1000) | `5` | Reads in the window at which a memory file holding ordered steps reads as a procedure, offered as a skill. |
 
 ## `lock`
 

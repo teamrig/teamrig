@@ -12,6 +12,7 @@ import type {
   CommitGuardConfig,
   CommitsConfig,
   ContextFilesConfig,
+  MemoryConfig,
   DbWriteGuardConfig,
   DecisionsConfig,
   PrioritiesConfig,
@@ -158,6 +159,9 @@ export const DEFAULT_CONTEXT_FILES: ContextFilesConfig = {
   maxSkillListingChars: 4_000,
   maxSessionListsChars: 16_000,
 };
+
+/** Two weeks covers a note a session reads every few days; five reads in them is a step a session keeps redoing. */
+export const DEFAULT_MEMORY: MemoryConfig = { auditDays: 14, procedureReads: 5 };
 
 export const DEFAULT_LOCK: LockConfig = { ttlMs: 300_000, pollMs: 50, waitMs: 20_000 };
 
