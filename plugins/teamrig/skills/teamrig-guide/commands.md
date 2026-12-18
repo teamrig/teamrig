@@ -3501,13 +3501,14 @@ Nothing else is written to stdout, so every line there parses; a refusal is one 
 and no document, where other commands print it to stdout. It writes no file, marks nothing read and takes no lock.
 
 The five documents of interface 1.0 are served, and `plan`, which 1.1 added, `goals`, which 1.2 added, `history`,
-which 1.3 added, `stats`, which 1.4 added, `steps`, which 1.9 added, `replies`, which 1.19 added, and `decisions`, which 1.20 added. `tasks` is the register's working set, the active tasks and the
+which 1.3 added, `stats`, which 1.4 added, `steps`, which 1.9 added, `replies`, which 1.19 added, `decisions`, which 1.20 added,
+and `budget`, which 1.22 added. `tasks` is the register's working set, the active tasks and the
 finished ones not yet archived. `plan` is the team's active tasks in plan order, each as teamrig's own lists place
 it. `goals` is the goals a task of the team may serve. `history` is every event of the one task `--task` names.
 `stats` is the register's numbers over `--range`, as `teamrig stats` counts them. `steps` is the one-time steps
 teamrig needs its person to take, as `teamrig steps` lists them. `replies` is the replies the team owes on its
 trackers, as `teamrig replies` lists them. `decisions` is the owner's decisions and the leaders' calls, as
-`teamrig overview` lists them. `inbox` is the asking
+`teamrig overview` lists them. `budget` is the numbers `teamrig budget` shows. `inbox` is the asking
 session's own inbox. `sessions` is every session of your tree of teams. `meetings` is the team's meetings still
 scheduled or started. `config` is the team's config key by key, and the one document a run with no team is
 answered.
@@ -3759,6 +3760,45 @@ lift logs, oldest first, each `{ "session", "group", "kind", "at", "by", "endsAt
 lift of that sub-lead's whole group; `kind` `cut`, `stop` or `lift`; `endsAt` when it ends at the latest; `partPct`
 and `stopPct` a lift's part of its parent's daily budget and the week's use it ends at, `null` for a cut or a stop;
 `why` the reason given, `null` when none was.
+
+`budget` (since interface 1.22) holds the numbers `teamrig budget` shows, each a percent of the account's week and
+each instant a UTC one. It is as of the last stored measure: `teamrig budget` reads the transcripts first, the
+budget hooks after each turn, and a read measures and writes nothing, so a number can trail the command's by a turn.
+
+- `at`, and `validUntil`: the first moment after `at` a number may move with no file moving: the end of the UTC
+  day (the budget's today), the week's reset, the five-hour window's, or a forecast reaching 100%. The clock
+  is no part of `revision`. `validUntil` leaves out the numbers that move with the clock itself, which are as of
+  `at`: `week`'s `elapsedPct`, `paceLinePct`, `gapPts`, `state` and `forecast`, `today`'s `allowancePct` and
+  `pacePct`, and each team's `elapsedPct` (and `finishedThisWeek` with no `week`). Between reads, redraw how far the
+  week is and its pace line from `start`, `startPct`, `paceEnd`, `targetPct` and the quiet hours (a team's from its
+  `week`), and ask again without `--unless` for the rest.
+- `enabled`: `budget.enabled`. With it off, `week`, `today` and `fiveHour` are `null` and `classes` is empty.
+- `week`: `usedPct`, `start`, `startPct` (the use at `start`, where the pace line starts: 0 at the weekly reset, or
+  what a reset inside the week left), `reset`, `paceEnd` (where the pace line reaches the target; the hours after it
+  are the reserve's) and `targetPct` (`budget.targetPct`, the use the line reaches at `paceEnd` and holds to the
+  reset; never `null` with the budget on). The line is not straight: it rises with the active time, the quiet hours
+  (`budget.quietHours`, which `config` serves) counting at their `paceWeight`, so it is flat through them at 0. Draw
+  it from those, not from samples. Then `elapsedPct` (how far `at` is from `start` to `reset`), `paceLinePct`,
+  `gapPts` (the use minus the line: positive is ahead), `state` (`ahead`, `behind` or `on pace`), `rateFrom`
+  (`learned` from the meter log, the configured `limit` or an `estimate`), `covered` (the meter's counts reach back
+  to the week's start), `statusAt` (when the status line was read; `null` when the use is metered) and `forecast`
+  (`{ "endPct", "fullAt" }`, where the last day's rise takes it by the reset, `fullAt` `null` when it ends below
+  100%). Each is `null` while unknown.
+- `today`: `plannedPct` (what the pace line plans for today), `allowancePct` (the team's allowance; below
+  `plannedPct` it is a short day), `usedPct` (everyone's use today), `pacePct` (the in-day pace) and `pastLimit`
+  (the week is at 100%, which sets the allowance).
+- `classes`: `priorities.classes` in their order, then a class a task still holds the config no longer lists, then the
+  spend on no task (`name` `null`), each `{ "name", "todayPct", "weekPct", "sharePct", "held" }`: `sharePct` its
+  share in `priorities.allocation`, `held` once its week spend reached that share, so the WIP rule holds its tasks.
+- `fiveHour`: `{ "usedPct", "resetsAt", "at", "ptsPerHour", "fullAt", "warn" }` from the newest status line reading
+  of the window; `ptsPerHour` and `fullAt` are `null` until its readings span 15 minutes, `fullAt` too when it
+  resets first; `warn` is what `check` tells the lead (at `budget.fiveHourWarnPct`, or filling before its reset).
+  `null` with no window read.
+- `teams`: every team of the tree, the root first, each `{ "team", "week", "elapsedPct", "active",
+  "finishedThisWeek" }`: `week` as `sessions` serves a team's, `elapsedPct` how far through that week `at` is, and
+  its register's tasks not done or dropped, and done since that week's start (the seven days to `at` when `week` is
+  `null`). Only the register's working set is counted: a task done this week that a compaction archived is not in
+  `finishedThisWeek`. Numbers only, never a task's text.
 
 `inbox` adds `session` (`{ "id", "name" }`), `unread` (how many lines the session has not read; `null` when it never
 ran `teamrig inbox read`, and then every line counts as unread), `lines` and `cuts`. `lines` holds every unread line
