@@ -302,6 +302,28 @@ function exclusiveOf(args: ParsedArgs, small: boolean, kind: StepKind): boolean 
   return asked || (!small && takesWholeHost(kind));
 }
 
+/** What a `--light` step says as it starts, once. */
+export const LIGHT_TEXT = 'runs holding no host share (--light): its command takes the whole host back with teamrig step-back before local work';
+
+/**
+ * `--light`: the step is admitted holding nothing, as if it had stepped away at its start (`teamrig step-away`), so a
+ * merge whose head is ready waits on its remote checks without holding the host for its CI wait or waiting in the line for it
+ * (T7350). Its command must run `teamrig step-back` before any local work, which takes the whole host in its turn, and
+ * `teamrig step-away` after it. It takes no share, so it refuses the switches that size one, and the pre-push gate,
+ * which runs no step-back.
+ */
+function lightOf(args: ParsedArgs): boolean {
+  if (!args.switches.has('light')) {
+    return false;
+  }
+  for (const other of ['small', 'exclusive', 'pre-push']) {
+    if (args.switches.has(other)) {
+      throw new UsageError(`--light runs holding nothing until its command steps back, and --${other} sizes what it holds from its start: give one of them`);
+    }
+  }
+  return true;
+}
+
 /**
  * What the step asks of the host (`stepNeedOf`): its need learned from its own past runs in the ledger, or its
  * `--memory-mb`, else the config's default, so a step known to need more waits for that much room. A small step's
@@ -700,6 +722,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const zone = teamZone(config, runtime);
   const say = logLineOf(runtime, zone);
   const small = args.switches.has('small');
+  const light = lightOf(args);
   const exclusive = exclusiveOf(args, small, request.kind);
   const maxRunMinutes = maxRunMinutesOf(args, delivery.queue, small);
   const places = deliveryPlaces(delivery, kit.paths);
@@ -798,8 +821,9 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
         return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'withdrawn', reason: `withdrawn while it waited on the tasks it follows (teamrig withdraw): ${what} did not run` });
       }
     }
+    const takeAway = async (): Promise<Taking> => ({ kind: 'taken', lock: await lock.startAway(session, `light: ${what}`, { reserveMb: need.reserveMb, request: line }) });
     const take = (): Promise<Taking | undefined> =>
-      unlessStopped(
+      light ? takeAway() : unlessStopped(
         watching.stop,
         lock.acquire(
           session,
@@ -840,6 +864,9 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
       const sharing = sharingText(need.reserveMb, taking);
       if (sharing !== undefined) {
         say(sharing);
+      }
+      if (light) {
+        say(LIGHT_TEXT);
       }
       const tree = runTree(runtime, say, folder, startTree);
       say(`${STEP_RUNNING}${what} (killed after ${minutesText(maxRunMinutes)})`);

@@ -8,6 +8,7 @@ import { parseQueuedStep, type QueuedStepRecord, type RefusalOutcome, type Refus
 import { lineFrontPath, LineFrontStore } from '../delivery/line-front-store.ts';
 import { isLineSample } from '../delivery/line-sample.ts';
 import { LINE_SAMPLE_EVERY_MS } from './commands/queue-dispatch.ts';
+import { LIGHT_TEXT } from './commands/queue.ts';
 import { isRecord } from '../core/guards.ts';
 import { pathKey } from '../core/paths.ts';
 import { recordPass } from '../delivery/push-pass.ts';
@@ -1070,6 +1071,38 @@ describe('teamrig queue --exclusive', () => {
   });
 });
 
+describe('teamrig queue --light (T7350)', () => {
+  const LIGHT = ['queue', '--session', 'alpha', '--what', 'land it', '--kind', 'merge', '--light', '--', 'node', 'ship.ts', 'merge'];
+  const AWAY = `${LOCK}.away/id-1.json`;
+
+  it('runs at once while another step holds the whole host, holding nothing but its away record, which goes when it ends', async () => {
+    const { kit, steps } = harness(PIPELINE);
+    await kit.files.write(LOCK, heldBy());
+    let whileRunning: unknown[] = [];
+    steps.ends(0, 5 * MINUTE).whileRunning(async () => {
+      const away: unknown = JSON.parse(kit.files.get(AWAY) ?? '{}');
+      whileRunning = [kit.files.get(LOCK), isRecord(away) ? [away['session'], away['purpose'], away['pid'], away['whole'], away['heavy']] : away];
+    });
+    const result = await kit.run(LIGHT, { steps, sessionProcesses: otherRuns() });
+    assert.deepEqual(result, {
+      code: 0,
+      stdout: [`2030-01-08 10:00:00 UTC ${LIGHT_TEXT}`, '2030-01-08 10:00:00 UTC running: land it (killed after 45m)', 'DONE exit 0'],
+      stderr: [],
+    });
+    assert.deepEqual(whileRunning, [heldBy(), ['alpha', 'light: land it', 4242, true, true]], "the other step keeps the lock, and this one holds only its away record");
+    assert.deepEqual([kit.files.get(AWAY), kit.files.get(LOCK)], [undefined, heldBy()], 'its away record goes as it ends');
+  });
+
+  for (const other of ['small', 'exclusive', 'pre-push']) {
+    it(`refuses --light with --${other} as a usage error, before it waits or records anything`, async () => {
+      const { kit, steps } = harness();
+      const result = await kit.run(['queue', '--session', 'alpha', '--what', 'specs', '--light', `--${other}`, '--', 'npm', 'test'], { steps });
+      assert.equal(result.code, EXIT.usage);
+      assert.match(result.stderr.join('\n'), new RegExp(`--light runs holding nothing until its command steps back, and --${other} sizes what it holds`));
+      assert.deepEqual([steps.ran, kit.files.get(LOCK), kit.files.get(LEDGER)], [[], undefined, undefined]);
+    });
+  }
+});
 
 describe('teamrig queue --pre-push', () => {
   const PRE_PUSH = ['queue', '--session', 'alpha', '--what', 'pre-push checks', '--pre-push', '--', 'npm', 'test'];

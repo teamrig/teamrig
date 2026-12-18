@@ -8512,6 +8512,10 @@ Flags:
   host without the flag, as `teamrig merge` does, so a gate that moves a main branch never runs timed beside another
   heavy step, and refuses `--small` (exit 64). A `--kind push` step (a `git push` in the command names it) takes
   the whole host too, as its pre-push hook's gate runs inside it, unless `--small` (a push with no heavy hook).
+- `--light`: start at once holding nothing, as if the step had run `teamrig step-away` at its start, for a merge
+  that mostly waits on remote checks: its command runs `teamrig step-back` before any local work (a rebase, a push
+  gate), which takes the whole host in its turn, and `teamrig step-away` after it. The cutoff, a pipeline freeze and
+  `--after` still hold it. With `--small`, `--exclusive` or `--pre-push`, refused (exit 64).
 - `--pre-push`: a git pre-push hook's checks: reuse or record their pass on this clean tree, and decline a push
   whose checks waited over a minute for the lock (see above).
 - `--detach`: return at once with `QUEUED <id>` and run the step hidden, its output in a log and its start and end in
