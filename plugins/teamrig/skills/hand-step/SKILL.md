@@ -41,8 +41,9 @@ a secret needs the audited file below.
    what it changes and why the human runs it, then the numbered guide above. It runs whole, every step in order, never pasted step by step. Every
    path in it is absolute, from the drive or root, and a web file is its full URL: the human runs it
    from any folder, so a repo-relative path like `.github/rulesets/main.json` leads nowhere (core rule 9). For the
-   same reason a step that runs a teamrig command sets `TEAMRIG_TEAM` to the team it is for first: a folder of
-   another team, or none, would run it for the wrong team or refuse it.
+   same reason a step that runs a teamrig command sets the environment variable `TEAMRIG_TEAM` to the team it is for
+   first, in the file's own language (`$env:TEAMRIG_TEAM` in a `.ps1`, `export` in a `.sh`): a folder of another
+   team, or none, would run it for the wrong team or refuse it.
 3. Its first step is read-only and ends on one verdict line: `MATCH` only for the exact state its comment names,
    else `NO MATCH`, or `already there` when nothing is left to do, so a second run changes nothing.
 4. The change runs only when that first step printed `MATCH`, in the same run, and a last step proves the result

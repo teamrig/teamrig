@@ -50,9 +50,10 @@ function thisTeamText(found: TeamResolution): string {
 /**
  * The next step after a `--team` refusal (T5215): how to run the command for `team` instead. `$TEAMRIG_TEAM` wins over
  * every pointer file (`resolveTeam`), so once it names this team only changing it helps; otherwise a folder of that
- * team works too. No team keeps a list of its folders, so the step names the kind of folder, not a path.
+ * team works too. No team keeps a list of its folders, so the step names the kind of folder, not a path. The step
+ * names no shell's syntax (`set X=y` is cmd's alone: bash reads it as positional arguments, PowerShell refuses it).
  */
 function reachTeamText(found: TeamResolution, team: string): string {
-  const env = `set ${ENV.team}=${team}`;
+  const env = `set the environment variable ${ENV.team} to ${team}`;
   return found.kind !== 'none' && found.from === ENV_SOURCE ? `${env} for it` : `run it from a folder of team ${team}, or ${env} for it`;
 }
