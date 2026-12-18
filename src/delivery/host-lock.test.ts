@@ -2261,6 +2261,80 @@ describe('HostLock step status files (T3364)', () => {
   });
 });
 
+describe('HostLock a step admitted away, which takes the whole host only for its local work (T7350)', () => {
+  const AWAY = `${PATH}.away`;
+  const MERGE: LineRequest = { ...REQUEST, kind: 'merge' };
+  const ASKED = { reserveMb: 900, request: { ...MERGE, needMb: 900, heavy: true, exclusive: true } };
+
+  /** The record `file` holds, read back; undefined when there is none. */
+  function recordIn(files: MemoryFiles, file: string): Record<string, unknown> | undefined {
+    const text = files.get(file);
+    if (text === undefined) {
+      return undefined;
+    }
+    const value: unknown = JSON.parse(text);
+    assert.ok(isRecord(value));
+    return value;
+  }
+
+  it('admits it with no share while another step holds the whole host, its record asking the whole host back', async () => {
+    const { files, lock } = world({}, undefined, undefined, PIPELINE);
+    const light = await lock.startAway('alpha', 'light: merge', { reserveMb: 900, request: MERGE });
+    const whole = await lock.acquire('bravo', 'heavy: merge', 0, 30_000, () => undefined, { request: MERGE, exclusive: true });
+    assert.equal(whole.kind, 'taken', 'the light step holds nothing the whole host waits on');
+    const away = recordIn(files, `${AWAY}/${light.id}.json`);
+    assert.deepEqual(
+      [away?.['id'], away?.['pid'], away?.['purpose'], away?.['whole'], away?.['heavy'], away?.['reserveMb'], away?.['request'], away?.['awayAt'], await files.list(SHARED)],
+      ['t1', ME, 'light: merge', true, true, 900, ASKED.request, '2030-01-08T10:00:00.000Z', []],
+    );
+  });
+
+  it('takes the whole host back in its turn, sets it aside again after, and stays away when it steps away twice', async () => {
+    const { files, clock, lock } = world({}, undefined, undefined, PIPELINE);
+    const light = await lock.startAway('alpha', 'light: merge', { reserveMb: 900, request: MERGE });
+    const other = await lock.acquire('bravo', 'heavy: merge', 0, 30_000, () => undefined, { request: MERGE, exclusive: true });
+    assert.ok(other.kind === 'taken');
+    clock.advance(10 * 60_000);
+    assert.equal(await lock.awayMs(light.id), 10 * 60_000, 'away from its start');
+    const busy = await lock.takeBack(light.id, 0, 30_000, () => undefined);
+    assert.equal(busy.kind === 'busy' ? busy.holder.kind : busy.kind, 'held', 'it waits for the whole host like any exclusive step');
+    await lock.release(other.lock);
+    const back = await lock.takeBack(light.id, 0, 30_000, () => undefined);
+    assert.ok(back.kind === 'taken');
+    const held = recordIn(files, PATH);
+    assert.deepEqual([held?.['id'], held?.['pid'], held?.['asked'], held?.['awayMs'], await files.list(AWAY)], ['t1', ME, ASKED, 10 * 60_000, []]);
+    clock.advance(5 * 60_000);
+    const aside = await lock.setAside(light.id);
+    assert.deepEqual([aside.kind, files.get(PATH), recordIn(files, `${AWAY}/t1.json`)?.['whole']], ['aside', undefined, true]);
+    assert.equal((await lock.setAside(light.id)).kind, 'aside', 'already away: it stays so');
+    assert.equal((await lock.takeBack(light.id, 0, 30_000, () => undefined)).kind, 'taken');
+    assert.deepEqual(recordIn(files, PATH)?.['asked'], ASKED, 'taken back whole again');
+    assert.equal(await lock.release(light), true);
+    assert.deepEqual([files.get(PATH), await files.list(AWAY)], [undefined, []]);
+  });
+
+  it('removes its record on its release while away, and once its process is gone at the next look', async () => {
+    const { files, lock } = world({}, undefined, undefined, PIPELINE);
+    const light = await lock.startAway('alpha', 'light: merge', { reserveMb: 0 });
+    assert.deepEqual([await lock.release(light), await files.list(AWAY)], [true, []]);
+    const killed = await lock.startAway('alpha', 'light: merge', { reserveMb: 0 });
+    await files.write(`${AWAY}/${killed.id}.json`, JSON.stringify({ ...recordIn(files, `${AWAY}/${killed.id}.json`), pid: 7777 }));
+    const next = await lock.acquire('bravo', 'heavy: specs', 0, 30_000, () => undefined, { request: REQUEST });
+    assert.deepEqual([next.kind, await files.list(AWAY), await lock.setAside(killed.id)], ['taken', [], { kind: 'none' }]);
+  });
+
+  it('keeps the whole host of a lock whose ask cannot be read, as a lock of an older teamrig', async () => {
+    const { files, lock } = world({}, undefined, undefined, PIPELINE);
+    const light = await lock.startAway('alpha', 'light: merge', { reserveMb: 900, request: MERGE });
+    assert.equal((await lock.takeBack(light.id, 0, 30_000, () => undefined)).kind, 'taken');
+    const held = recordIn(files, PATH);
+    await files.write(PATH, JSON.stringify({ ...held, asked: { reserveMb: -1 } }));
+    const aside = await lock.setAside(light.id);
+    assert.equal(aside.kind, 'whole');
+    assert.notEqual(files.get(PATH), undefined);
+  });
+});
+
 describe('HostLock CPU room for a second heavy step (T2700)', () => {
   const busyCpuText = 'host CPU 10% idle, 25% needed (delivery.queue.heavyIdleCpuPct) beside 1 heavy step: po (heavy: build) since 2030-01-08 09:50 UTC';
 
