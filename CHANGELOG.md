@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.578.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.578.0...teamrig-v0.578.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **push-guard:** a config it cannot read names git's exit code and first error line (T3148) ([fab7fa2](https://github.com/teamrig/teamrig/commit/fab7fa2e2a3d655138dd94069a96a921fde35f4b))
+* **push-guard:** a doubt found in quoted text bash may read again says so (T3148) ([59c4f7f](https://github.com/teamrig/teamrig/commit/59c4f7fca4e6a027905a9edef79e83aea4fc5310))
+* **push-guard:** a for loop over literal words is read once per word (T3148) ([1e058e9](https://github.com/teamrig/teamrig/commit/1e058e9f2b4e0acc8e02ce8023023ddd3dd6c936))
+* **push-guard:** a function body defined after a keyword, as in a loop, resolves nothing past a cut (T3148) ([0a8de7c](https://github.com/teamrig/teamrig/commit/0a8de7c7af1960026dc6b605b26222aa4f9afcf8))
+* **push-guard:** a function body is unresolved when a call may carry other bindings (T3148) ([1e7e43e](https://github.com/teamrig/teamrig/commit/1e7e43eb2f5d11e17d4b0986ab066696cd1fe277))
+* **push-guard:** a function body sees the bindings that ran before its definition (T3148) ([cbe014e](https://github.com/teamrig/teamrig/commit/cbe014e697364cfc10069277aefb0f26eb973c38))
+
 ## [0.578.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.577.0...teamrig-v0.578.0) (2026-12-18)
 
 
