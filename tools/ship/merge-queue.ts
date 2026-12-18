@@ -1,4 +1,4 @@
-import type { Gh } from './github.ts';
+import { type Gh, type Job, cancelledUnstarted, parseJobs } from './github.ts';
 import { booleanAt, isRecord, listAt, numberAt, recordAt, recordOf, stringAt } from './json.ts';
 import type { Landing, MainBranch, MergeRequest, MergeResult, Polling, Waiter } from './merge.ts';
 import type { PullRequest } from './pulls.ts';
@@ -70,11 +70,19 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 /** A run conclusion that proves nothing failed, or one not reached yet. */
 const unfailed = (conclusion: unknown): boolean => conclusion === null || conclusion === 'success';
 
+/** The newest merge group run of a pull request that did not succeed, and its jobs that did not either. */
+export interface GroupFailure {
+  run: string;
+  conclusion: string;
+  url: string;
+  failed: readonly Job[];
+}
+
 /**
  * The newest merge group run of pull request `number` that did not succeed, with its failed jobs and URL, or null when
  * there is none (GitHub names a group's branch `gh-readonly-queue/<base>/pr-<number>-<sha>`).
  */
-export function mergeGroupFailure(gh: Gh, repo: string, base: string, number: number): string | null {
+export function mergeGroupFailure(gh: Gh, repo: string, base: string, number: number): GroupFailure | null {
   const prefix = `gh-readonly-queue/${base}/pr-${number}-`;
   const runs = listAt(gh(['api', `repos/${repo}/actions/runs?event=merge_group&per_page=50`]), 'workflow_runs', 'merge group runs')
     .filter(run => typeof run['head_branch'] === 'string' && run['head_branch'].startsWith(prefix))
@@ -82,15 +90,49 @@ export function mergeGroupFailure(gh: Gh, repo: string, base: string, number: nu
   const newest = runs[0];
   if (newest === undefined || unfailed(newest['conclusion'])) return null;
   const id = numberAt(newest, 'id', 'run');
-  const failed = listAt(gh(['api', `repos/${repo}/actions/runs/${id}/jobs?filter=latest&per_page=100`]), 'jobs', 'run jobs')
-    .filter(job => !unfailed(job['conclusion']) && job['conclusion'] !== 'skipped')
-    .map(job => `${stringAt(job, 'name', 'job')} (${String(job['conclusion'])})`);
-  const jobs = failed.length === 0 ? 'no failed job listed' : failed.join(', ');
-  return `merge group run ${stringAt(newest, 'name', 'run')} ${String(newest['conclusion'])}: ${jobs}; ${stringAt(newest, 'html_url', 'run')}`;
+  const attempt = newest['run_attempt'];
+  const jobs = parseJobs(gh(['api', `repos/${repo}/actions/runs/${id}/jobs?filter=latest&per_page=100`]), { id, runAttempt: typeof attempt === 'number' ? attempt : 1 });
+  return {
+    run: stringAt(newest, 'name', 'run'),
+    conclusion: String(newest['conclusion']),
+    url: stringAt(newest, 'html_url', 'run'),
+    failed: jobs.filter(job => !unfailed(job.conclusion) && job.conclusion !== 'skipped'),
+  };
 }
 
-/** Lands a proven pull request through the merge queue, polling it every `polling.intervalMs` up to `polling.timeoutMs`. */
-export function queueLanding(gh: Gh, main: MainBranch, waiter: Waiter, polling: Polling): Landing {
+/** A failed merge group run in one line: its name, conclusion, each failed job and its URL. */
+export function describeGroupFailure(failure: GroupFailure): string {
+  const jobs = failure.failed.length === 0 ? 'no failed job listed' : failure.failed.map(job => `${job.name} (${String(job.conclusion)})`).join(', ');
+  return `merge group run ${failure.run} ${failure.conclusion}: ${jobs}; ${failure.url}`;
+}
+
+/**
+ * How many times one merge puts its approved head back in the queue after a group failed only on legs no runner took.
+ * GitHub's hosted macOS arm64 runners can stay out of capacity for a while (T6946: 9 groups dropped over 12-11 to
+ * 12-17); the same cap as the pull request's own re-runs of such legs (github.ts UNSTARTED_LAST_RERUN_ATTEMPT).
+ */
+export const UNSTARTED_REQUEUES = 2;
+
+/** GitHub's reason for a removal after the group's required check failed. */
+const FAILED_CHECKS = 'FAILED_CHECKS';
+
+/**
+ * Whether a group failed for no reason in the change: each failed job other than the summary (which echoes the rest)
+ * was cancelled before any step ran, waiting for a runner that never came. Nothing of the change ran there.
+ */
+export function failedUnstartedOnly(failure: GroupFailure, summary: string | null): boolean {
+  const legs = failure.failed.filter(job => job.name !== summary);
+  return legs.length > 0 && legs.every(cancelledUnstarted);
+}
+
+/** The failed merge group run as read, or why it could not be read. */
+type GroupRead = { kind: 'read'; failure: GroupFailure | null } | { kind: 'unread'; reason: string };
+
+/**
+ * Lands a proven pull request through the merge queue, polling it every `polling.intervalMs` up to `polling.timeoutMs`.
+ * `summary` names the check that fails whenever another job of its run did (repos.json), or null.
+ */
+export function queueLanding(gh: Gh, main: MainBranch, waiter: Waiter, polling: Polling, summary: string | null): Landing {
   return {
     behind: () => null,
     land: async (pull, request, log) => {
@@ -119,7 +161,7 @@ export function queueLanding(gh: Gh, main: MainBranch, waiter: Waiter, polling: 
       if (firstOther !== null) return firstOther;
       if (first.merged) return landedOn(main, pull, request, first);
       // A removal from an earlier time in the queue is not why this one left it.
-      const before = first.removed?.id ?? null;
+      let before = first.removed?.id ?? null;
       if (first.entry === null) {
         const failure = enqueue(gh, first.id, request.sha);
         if (failure !== null) {
@@ -137,9 +179,10 @@ export function queueLanding(gh: Gh, main: MainBranch, waiter: Waiter, polling: 
         } else log(`enqueued #${pull.number} at ${request.sha.slice(0, 7)} in the merge queue`);
       } else log(`#${pull.number} is already in the merge queue (${placeOf(first.entry)}): waiting on it`);
 
-      const deadline = waiter.now() + polling.timeoutMs;
+      let deadline = waiter.now() + polling.timeoutMs;
       let shown = '';
       let readFailed = false;
+      let requeues = 0;
       for (;;) {
         await waiter.sleep(Math.min(polling.intervalMs, Math.max(deadline - waiter.now(), 0)));
         let now: QueueRead;
@@ -155,7 +198,26 @@ export function queueLanding(gh: Gh, main: MainBranch, waiter: Waiter, polling: 
         const nowOther = otherHead(now);
         if (nowOther !== null) return nowOther;
         if (now.merged) return landedOn(main, pull, request, now);
-        if (now.entry === null) return ejected(gh, pull, request, now.removed?.id === before ? null : now.removed);
+        if (now.entry === null) {
+          const removed = now.removed?.id === before ? null : now.removed;
+          const group = readGroup(gh, request, pull);
+          // Only GitHub's own removal for a failed check is put back, never one by hand (MANUAL) or for a conflict.
+          if (removed?.reason === FAILED_CHECKS && group.kind === 'read' && group.failure !== null && failedUnstartedOnly(group.failure, summary) && requeues < UNSTARTED_REQUEUES) {
+            const failure = enqueue(gh, now.id, request.sha);
+            const legs = group.failure.failed.filter(job => job.name !== summary).map(job => job.name).join(', ');
+            if (failure === null) {
+              requeues += 1;
+              before = removed.id;
+              // The group starts over behind whatever is queued: it gets the whole wait again.
+              deadline = waiter.now() + polling.timeoutMs;
+              shown = '';
+              log(`#${pull.number} left the merge queue only because no runner took ${legs}: enqueued it again at ${request.sha.slice(0, 7)} (${requeues} of ${UNSTARTED_REQUEUES}); ${group.failure.url}`);
+              continue;
+            }
+            log(`enqueueing #${pull.number} again after no runner took ${legs} failed: ${failure}`);
+          }
+          return ejected(pull, removed, group);
+        }
         const place = placeOf(now.entry);
         if (place !== shown) log(`merge queue: #${pull.number} ${place}`);
         shown = place;
@@ -192,14 +254,23 @@ function landedOn(main: MainBranch, pull: PullRequest, request: MergeRequest, re
   }
 }
 
-/** The queue let the pull request go unmerged: why GitHub says, and the merge group run that failed. */
-function ejected(gh: Gh, pull: PullRequest, request: MergeRequest, removed: Removal | null): MergeResult {
-  let failure: string | null;
+/** The pull request's newest failed merge group run, or why it could not be read. */
+function readGroup(gh: Gh, request: MergeRequest, pull: PullRequest): GroupRead {
   try {
-    failure = mergeGroupFailure(gh, request.repo, request.base, pull.number);
+    return { kind: 'read', failure: mergeGroupFailure(gh, request.repo, request.base, pull.number) };
   } catch (error) {
-    failure = `the merge group runs could not be read (${messageOf(error)})`;
+    return { kind: 'unread', reason: messageOf(error) };
   }
+}
+
+/** The queue let the pull request go unmerged: why GitHub says, and the merge group run that failed. */
+function ejected(pull: PullRequest, removed: Removal | null, group: GroupRead): MergeResult {
+  const failure =
+    group.kind === 'unread'
+      ? `the merge group runs could not be read (${group.reason})`
+      : group.failure === null
+        ? `no failed merge group run found; see ${pull.url}`
+        : describeGroupFailure(group.failure);
   const why = removed === null ? '' : ` (GitHub: ${removed.reason.toLowerCase().replace(/_/g, ' ')})`;
-  return { kind: 'refused', pull, reason: `#${pull.number} left the merge queue unmerged${why}: ${failure ?? `no failed merge group run found; see ${pull.url}`}` };
+  return { kind: 'refused', pull, reason: `#${pull.number} left the merge queue unmerged${why}: ${failure}` };
 }
