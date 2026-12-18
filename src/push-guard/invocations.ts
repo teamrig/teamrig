@@ -1,4 +1,5 @@
 import { packagedStartOf, type PackagedStart } from '../package-guard/packaged.ts';
+import { evaluatedNames, isGnuParallel } from './gnu-parallel.ts';
 import { isAssignmentWord, LineCommands, rereadingCommands } from './held-reread.ts';
 import { isAssignment, launch, programName, staticWord, type Assignment, type Launch, type ProgramLaunch } from './launchers.ts';
 import { bashNativeWord, Location, resolveDir } from './location.ts';
@@ -307,11 +308,16 @@ function saysPush(text: string): boolean {
 /** Container tools: only what follows their `exec`, `run`, `enter`, ... is a command (`docker push` pushes an image). */
 const CONTAINER_TOOLS: ReadonlySet<string> = new Set(['docker', 'podman', 'nerdctl', 'kubectl', 'oc', 'lxc', 'toolbox', 'distrobox']);
 const CONTAINER_COMMANDS: ReadonlySet<string> = new Set(['exec', 'run', 'debug', 'enter', 'ssh']);
-/** Programs that run a command from their arguments. */
+/** Programs that run a command from their arguments; GNU parallel's entry points too (see {@link runsArguments}). */
 const ARGUMENT_RUNNERS: ReadonlySet<string> = new Set([
-  ...['ssh', 'sshpass', 'mosh', 'watch', 'tmux', 'screen', 'byobu', 'dtach', 'zellij', 'wezterm', 'parallel'],
+  ...['ssh', 'sshpass', 'mosh', 'watch', 'tmux', 'screen', 'byobu', 'dtach', 'zellij', 'wezterm'],
   ...['xterm', 'gnome-terminal', 'konsole', 'kitty', 'alacritty', 'xfce4-terminal', 'make', ...CONTAINER_TOOLS],
 ]);
+
+/** True when `name` runs a command from its arguments: an {@link ARGUMENT_RUNNERS} program or a GNU parallel entry point. */
+function runsArguments(name: string): boolean {
+  return ARGUMENT_RUNNERS.has(name) || isGnuParallel(name);
+}
 /** awk runs a command only through `system(...)` or a pipe to or from a quoted command. */
 const AWK_RUNS = /system\s*\(|\|\s*"|"\s*\|/;
 const AWKS: ReadonlySet<string> = new Set(['awk', 'gawk', 'mawk', 'nawk']);
@@ -320,8 +326,11 @@ const AWKS: ReadonlySet<string> = new Set(['awk', 'gawk', 'mawk', 'nawk']);
  * words up to the end of the Tcl command are read as a bash line.
  */
 const TCL_RUNS = /(?:^|[;\n[{])\s*(?:spawn|exec|system)\s+(?:-\S+\s+)*([^;\n\]}]*)/g;
-/** Programs that run commands they read on stdin; `make`, `docker` and `podman` only in some forms (see {@link runsStdin}). */
-const STDIN_RUNNERS: ReadonlySet<string> = new Set(['ssh', 'at', 'batch', 'crontab', 'parallel', 'kubectl']);
+/**
+ * Programs that run commands they read on stdin; `make`, `docker` and `podman` only in some forms, and GNU parallel's
+ * entry points (see {@link runsStdin}).
+ */
+const STDIN_RUNNERS: ReadonlySet<string> = new Set(['ssh', 'at', 'batch', 'crontab', 'kubectl']);
 /** A file name that is the program's own stdin. */
 const STDIN_PATH = /^(?:-|\/dev\/stdin|\/dev\/fd\/0|\/proc\/(?:self|thread-self|\d+)\/fd\/0)$/;
 /** GNU make's short options that take a value (`C:E:f:I:o:W:`) and those whose value can only be attached (`j::l::O::`). */
@@ -383,7 +392,8 @@ function containerCommand(args: readonly ShellWord[]): string {
 }
 
 /**
- * True when `name` runs what it reads on stdin as commands: a {@link STDIN_RUNNERS} program, `make` given its
+ * True when `name` runs what it reads on stdin as commands: a {@link STDIN_RUNNERS} program or a GNU parallel entry
+ * point (`niceload` hands its stdin to the command it runs, which may be a shell), `make` given its
  * makefile on stdin (`-f -`, `-sf /dev/fd/0`, a makefile word with a variable in it), and `docker` or `podman`
  * in any command but a data-only one ({@link CONTAINER_DATA_COMMANDS}), so `| docker load` or `| make` reads no code.
  */
@@ -394,7 +404,7 @@ function runsStdin(name: string, args: readonly ShellWord[]): boolean {
   if (name === 'docker' || name === 'podman') {
     return !CONTAINER_DATA_COMMANDS.test(containerCommand(args));
   }
-  return STDIN_RUNNERS.has(name);
+  return STDIN_RUNNERS.has(name) || isGnuParallel(name);
 }
 /**
  * The OpenSSH programs that take `-o` config lines, with the option letters each takes a value for (from each
@@ -420,7 +430,7 @@ const LATER_CODE_FILE =
 /** A redirection that writes its file: `>`, `>>`, `>|`, `&>`, `&>>`, with a descriptor number or not. */
 const WRITE_REDIRECTION = /^(?:\d*|&)>[>|]?$/;
 
-/** The arguments of an {@link ARGUMENT_RUNNERS} program that may hold the command it runs. */
+/** The arguments of a program {@link runsArguments} names that may hold the command it runs. */
 function runnerArgs(name: string, args: readonly ShellWord[]): readonly ShellWord[] {
   if (CONTAINER_TOOLS.has(name)) {
     const at = args.findIndex((arg) => CONTAINER_COMMANDS.has(arg.text));
@@ -810,7 +820,7 @@ class GitInvocationFinder {
   }
 
   /**
-   * Doubts a program that runs a command the guard cannot follow (see {@link ARGUMENT_RUNNERS},
+   * Doubts a program that runs a command the guard cannot follow (see {@link runsArguments},
    * {@link runsStdin}) when the command it is handed pushes, read as the bash script the other end runs; a
    * pipe that feeds one commands is a doubt on a line that names a push. Since a runner's options and host
    * come before its command, each suffix of its arguments is read, joined as written and quoted word by word.
@@ -830,7 +840,12 @@ class GitInvocationFinder {
       programs.forEach((program) => lines.push(...awkStrings(program.text)));
     } else if (expect) {
       scripts.forEach((script) => lines.push(...tclCommands(script)));
-    } else if (ARGUMENT_RUNNERS.has(name)) {
+    } else if (runsArguments(name)) {
+      // parset's names word is shell code it evaluates on its own, apart from the command it hands parallel.
+      const names = evaluatedNames(name, args);
+      if (names !== undefined) {
+        lines.push(names);
+      }
       const words = runnerArgs(name, args).slice(0, MAX_RUNNER_WORDS);
       for (let from = 0; from < words.length; from += 1) {
         const suffix = words.slice(from);

@@ -135,7 +135,8 @@ It is a guard against mistakes, not a sandbox; protect the branch on your git ho
 
 - a push inside a script or program the command runs: `npm run deploy`, `./ship.sh`, `pwsh -File x.ps1`,
   `source x.sh`, `python` or `node`, `make`, `find -exec`. `ssh`, `sshpass`, `mosh`, `watch`, `tmux`, `screen`, a
-  terminal's `-e`, `parallel`, `at`, `crontab`, `make -f /dev/stdin` or `--eval`, `docker`/`podman`/`kubectl exec`,
+  terminal's `-e`, GNU parallel's `parallel`, `sem`, `env_parallel`, `parset` (its names word too) and `niceload`,
+  `at`, `crontab`, `make -f /dev/stdin` or `--eval`, `docker`/`podman`/`kubectl exec`,
   `toolbox run`, `distrobox enter`, an ssh `-o ProxyCommand` or `LocalCommand`, expect's `spawn` and awk's
   `system()` ask when the command they are handed pushes, read as the shell at the other end reads it; so does a
   push written into a shell startup file or a folder of them (`~/.bashrc.d/`, `/etc/profile.d/`, fish's config),

@@ -53,18 +53,24 @@ export function chatDepsOf(deps, declaration) {
         scanner: deps.scanner,
     };
 }
+/**
+ * The one key of a chat connector's section that is core's, not the connector's: who it takes word from (#2473). The
+ * config load reads it (src/config/parse.ts) and the connector never sees it, so no connector decides who is the owner.
+ */
+export const CHAT_SENDERS_KEY = 'senders';
 /** The default export of a chat connector's entry: its port is built from chatDepsOf, never the full deps. */
 export function defineChatConnector(spec) {
     const { declaration } = spec;
     return {
         declaration,
         configure: (section, report) => {
-            for (const key of Object.keys(section)) {
+            const own = Object.fromEntries(Object.entries(section).filter(([key]) => key !== CHAT_SENDERS_KEY));
+            for (const key of Object.keys(own)) {
                 if (!Object.hasOwn(declaration.configKeys, key)) {
                     report(key, strayKeyProblem(declaration));
                 }
             }
-            const config = spec.parseConfig(section, report);
+            const config = spec.parseConfig(own, report);
             return (deps) => ({ chat: spec.create(chatDepsOf(deps, declaration), config) });
         },
     };

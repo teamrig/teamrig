@@ -99,7 +99,7 @@ describe('teamrig read stats', () => {
     const unasked = await kit.run(['read', 'tasks', '--json', '--range', '30d']);
     const unknown = await kit.run([...READ_STATS, '--range', '14d']);
     assert.deepEqual([unasked.code, unknown.code, unasked.stdout, unknown.stdout], [EXIT.usage, EXIT.usage, [], []]);
-    assert.match(unasked.stderr.join('\n'), /--range names the days stats is counted over, and this run does not ask for stats/);
+    assert.match(unasked.stderr.join('\n'), /--range names the days stats and usage are counted over, and this run asks for neither/);
     assert.match(unknown.stderr.join('\n'), /--range takes 7d, 30d, 90d, 180d, 1y or all, not 14d/);
   });
 

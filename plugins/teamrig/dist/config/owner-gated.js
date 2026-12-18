@@ -21,6 +21,8 @@ export const OWNER_GATED_KEYS = [
     ['alerts'],
     ['github', 'owners'],
     ['connectors'],
+    // Which chat connector gets each notice kind, its caps and the teams' names there: a session that could map a kind could send the team's data out (#2473 C1).
+    ['chat'],
     ['delivery', 'repos'],
     ['delivery', 'passEnv'],
     ['permissions'],
@@ -40,6 +42,7 @@ export const OWNER_GATED_KEYS = [
     // The mark that freezes a team moved to another machine: a session that could drop it could thaw a copy beside the
     // live one, the choice `team unmove` leaves to the owner (T6037).
     ['team', 'moved'],
+    ['pluginDirs'],
 ];
 /**
  * Keys this teamrig no longer reads that an older teamrig still acts on, so the config guard alone keeps refusing a

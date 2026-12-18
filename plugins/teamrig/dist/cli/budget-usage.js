@@ -161,7 +161,7 @@ export async function usageCutsOf(runtime, teams, days, filter) {
     };
 }
 /** The first `USAGE_ROWS_MAX` rows, most W first as they come, and the rest folded into one. */
-function capped(rows) {
+export function capped(rows) {
     const rest = rows.slice(USAGE_ROWS_MAX);
     const other = rest.length === 0 ? null : { rows: rest.length, w: rest.reduce((sum, row) => sum + row.w, 0), seconds: rest.reduce((sum, row) => sum + row.seconds, 0) };
     return { rows: rows.slice(0, USAGE_ROWS_MAX), other };

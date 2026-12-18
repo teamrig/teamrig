@@ -4,10 +4,12 @@ import { ID_PATTERN } from "../core/ids.js";
 import { parseObject } from "../core/jsonl.js";
 import { isHostMoveKind } from "../ports/host/index.js";
 import { sha256Of } from "../setup/backup.js";
+import { TASK_ID } from "../register/model.js";
 import { isProjectSegment } from "./bundle-format.js";
 import { bundlePathProblem } from "./bundle-manifest.js";
 import { linkOnPath } from "./import-apply.js";
-import { IMPORT_RECORD_FORMAT, IMPORT_RECORD_PATH } from "./import-writes.js";
+import { EVENTS_PATH } from "./import-checks.js";
+import { IMPORT_RECORD_FORMAT, IMPORT_RECORD_PATH, taskIdsIn } from "./import-writes.js";
 const SHA256 = /^[0-9a-f]{64}$/;
 /** The record format before T6608, which lists no AI CLI file; the undo still reads it. */
 const RECORD_FORMAT_TEAMS_ONLY = 1;
@@ -116,7 +118,42 @@ function recordOf(text, team) {
     if (typeof hostFiles === 'string') {
         return hostFiles;
     }
-    return { at, manifestSha256, files: listed, hostFiles };
+    const tasks = recordedTasksOf(record['tasks']);
+    if (typeof tasks === 'string') {
+        return tasks;
+    }
+    return { at, manifestSha256, files: listed, hostFiles, tasks };
+}
+/** The task ids the record lists, undefined when it lists none (written before T6524), or why they cannot be read. */
+function recordedTasksOf(value) {
+    if (value === undefined) {
+        return undefined;
+    }
+    if (!Array.isArray(value)) {
+        return 'its tasks is no list';
+    }
+    const ids = [];
+    for (const id of value) {
+        if (typeof id !== 'string' || !TASK_ID.test(id)) {
+            return 'a tasks entry is no task id';
+        }
+        ids.push(id);
+    }
+    return ids;
+}
+/**
+ * The tasks the team added since the import, in the events file the plan keeps as changed: each id it names now that
+ * the record does not. Undefined when the record lists no tasks; empty when the file is not changed.
+ */
+async function addedTasksOf(files, folder, planned, recorded) {
+    if (!planned.some((file) => file.path === EVENTS_PATH && file.state === 'changed')) {
+        return [];
+    }
+    if (recorded === undefined) {
+        return undefined;
+    }
+    const imported = new Set(recorded);
+    return taskIdsIn((await files.read(placed(folder, EVENTS_PATH))) ?? '').filter((id) => !imported.has(id));
 }
 /** Each listed AI CLI file as it stands now, or why the undo is refused: a folder the port no longer names, or a link. */
 async function planHostFiles(files, bytes, recorded, hostFolderOf) {
@@ -229,7 +266,8 @@ export async function planUndo(input) {
         return refused(hostFiles);
     }
     const extras = await extrasIn(files, folder, record.files.map((file) => file.path));
-    return { kind: 'planned', team, folder, at: record.at, manifestSha256: record.manifestSha256, files: planned, hostFiles, extras, sha256s };
+    const addedTasks = await addedTasksOf(files, folder, planned, record.tasks);
+    return { kind: 'planned', team, folder, at: record.at, manifestSha256: record.manifestSha256, files: planned, hostFiles, extras, addedTasks, sha256s };
 }
 /**
  * Removes each file the plan marks, each read again right before; the record and the emptied folders go only when

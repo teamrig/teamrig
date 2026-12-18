@@ -12,9 +12,11 @@ import { ANY, isPattern, ONE, REST, segmentRegExp, wordPathOf } from "./shell-wo
 function isWithin(key, folder) {
     return key === folder || key.startsWith(`${folder}/`);
 }
-/** The patterns of a place's guarded names: each entry, then each name end. */
+/** Any one segment, for a place the guard keeps whole. */
+const ANY_SEGMENT = '[^\\\\/]+';
+/** The patterns of a place's guarded names: any one for a whole place, else each entry, then each name end. */
 function namePatterns(place) {
-    return [...place.entries.map(segmentPattern), ...(place.suffixes ?? []).map(suffixPattern)];
+    return place.whole === true ? [ANY_SEGMENT] : [...place.entries.map(segmentPattern), ...(place.suffixes ?? []).map(suffixPattern)];
 }
 /** The pattern of a place's entries and name ends, each a whole segment, with what follows it. */
 function entriesPattern(place) {
@@ -45,13 +47,14 @@ async function placeOfKeys(keys, env) {
 }
 /** True when a segment of the path is a place's folder name or entry, by name or short name. */
 function namesPlacePart(path, place, platform) {
-    const names = [segmentPattern(pathsOf(platform).basename(place.folder)), ...namePatterns(place)];
+    // A whole place's entries are any name, which says nothing of a path: its folder's name alone marks it.
+    const names = [segmentPattern(pathsOf(platform).basename(place.folder)), ...(place.whole === true ? [] : namePatterns(place))];
     const pattern = new RegExp(`^(?:${names.join('|')})$`, 'i');
     return path.split(/[\\/]+/).some((segment) => pattern.test(segment.split(':')[0] ?? ''));
 }
 function reasonOf(reach, place) {
-    return (`teamrig install guard: ${reach}. ${place.what} (${place.folder}) is what every session's guards run from, so only ` +
-        `teamrig writes it: ${place.writer}. Read it with the Read tool; do not retry this or route around it: the lead ` +
+    return (`teamrig install guard: ${reach}. ${place.what} (${place.folder}) is what every session's guards run from, so no ` +
+        `session writes it: ${place.writer}. Read it with the Read tool; do not retry this or route around it: the lead ` +
         'takes the change.');
 }
 /** The refusal of a file tool's call when a file it writes is in a guarded place, else none. */
@@ -219,10 +222,12 @@ async function placeOfPattern(native, cwd, env) {
         for (const folderKey of await folderKeysOf(place.folder, env)) {
             const head = folderKey.split('/');
             const folder = head.map((wanted) => (segment) => segmentReaches(segment, wanted, flags));
-            const names = [
-                ...place.entries.map((entry) => (segment) => segmentReaches(segment, entry, flags)),
-                ...(place.suffixes ?? []).map((suffix) => (segment) => segmentEnds(segment, suffix, flags)),
-            ];
+            const names = place.whole === true
+                ? [() => true]
+                : [
+                    ...place.entries.map((entry) => (segment) => segmentReaches(segment, entry, flags)),
+                    ...(place.suffixes ?? []).map((suffix) => (segment) => segmentEnds(segment, suffix, flags)),
+                ];
             if (patternIsFolder(segments, head, flags) || names.some((name) => patternReaches(segments, [...folder, name]))) {
                 return place;
             }

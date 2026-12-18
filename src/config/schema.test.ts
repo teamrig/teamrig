@@ -11,6 +11,7 @@ import {
   CLIENT_RECEIVER_PATTERN,
   CONFIG_LIMITS,
   CONNECTOR_LIMITS,
+  CHAT_LIMITS,
   TERMINAL_HOST_LIMITS,
   DB_PROGRAM_NAME_PATTERN,
   DB_WRITE_ENTRYPOINT_LIMITS,
@@ -29,6 +30,8 @@ import { SERVICE_COMMANDS } from '../permissions/service-commands.ts';
 import { SHARED_METHOD_NAMES } from '../db-write-guard/verbs.ts';
 import { PREFIX_PATTERN } from '../readonly-shell/rules.ts';
 import { CORE_RULE_KEYS } from '../rules/keys.ts';
+import { NOTICE_KINDS } from '../chat/kind.ts';
+import { DEFAULT_CHAT } from './defaults.ts';
 import { AUTO_LEVEL_NAMES, LEVEL_PRESET_NAMES, MAX_LEVEL_LABEL } from '../register/level-names.ts';
 import { AD_HOC_RUNNERS, COMMIT_GATES, CONFLICT_WINNERS, DB_CLIENT_VOCABULARIES, DB_PROGRAM_SHAPES, DB_WRITES, EFFORT_LEVELS, GOALS_MODES, HOOK_ASKS, PACKAGE_INSTALLS, PUSH_TO_PROTECTED, REVIEW_CLASSES, REVIEW_PATH_MODES, ROUTE_ALLOWS, VERIFY_GATES } from './types.ts';
 
@@ -95,8 +98,9 @@ const EVERY_KEY = {
   github: { repos: ['acme/web'], owners: { octocat: 'bravo' }, closedDays: 30, probeSeconds: 120, watcher: 'charlie' },
   serviceRoles: { github: { holders: ['bravo'], commands: ['issue close'] } },
   // An empty section: the keys under an id are the connector's own, so the schema lists none of them.
-  connectors: { tracker2: {} },
+  connectors: { tracker2: {}, phone: { senders: [{ id: '42', role: 'owner' }] } },
   terminalHosts: { term: { manifest: '/opt/term/teamrig-host.json', sha256: 'a'.repeat(64), args: ['--serve'] } },
+  chat: { notices: { blocker: ['phone'] }, caps: { digestMinutes: 5, perSenderPerHour: 6, treePerHour: 20 }, aliases: { web: 'Web' } },
   paths: { state: '/s', inbox: '/i', skills: '/k' },
   exec: { path: ['C:/tools'], webhookEnv: 'EXEC_WEBHOOK_URL' },
   // A preset, not a map: the map is an anyOf branch whose level keys the levelName def describes.
@@ -175,6 +179,7 @@ const LIMIT_PATHS: { readonly [Name in keyof typeof CONFIG_LIMITS]: string } = {
   decisionBatchTimes: 'decisions.batchTimesUtc',
   dedicatedOwners: 'decisions.dedicatedOwners',
   ownMeetingTeams: 'decisions.ownMeetingTeams',
+  pluginDirs: 'pluginDirs',
   decisionBatchAt: 'decisions.batchAt',
   chainNudgeAt: 'loops.chainNudgeAt',
   leadOwnPaths: 'leadBoundary.ownPaths',
@@ -510,6 +515,16 @@ describe('config.schema.json', () => {
     assert.deepEqual([label['minLength'], label['maxLength'], label['pattern']], [1, GITHUB_LABEL_MAX_LENGTH, '^[^\\r\\n]+$']);
   });
 
+  it('takes the plugin folders the parser takes: an absolute path or one from ~/, on one line', async () => {
+    const items = nodeAt(await loadSchema(), 'pluginDirs')['items'];
+    assert.ok(isRecord(items) && typeof items['pattern'] === 'string');
+    const pattern = new RegExp(items['pattern']);
+    const paths = ['/opt/app/teamrig', 'C:/app/plugins/pane', 'C:\\app\\pane', '~/plugins/teamrig', '~\\plugins', '~', 'plugins/teamrig', '/opt/a\nb', 'C:app', '~dev/plugins', '~/a\nb'];
+    for (const path of paths) {
+      assert.equal(pattern.test(path), parseConfig({ ...ROSTER, pluginDirs: [path] }).issues.length === 0, path);
+    }
+  });
+
   it('takes the github area labels the parser takes', async () => {
     const names = nodeAt(await loadSchema(), 'github.areaOwners')['propertyNames'];
     assert.ok(isRecord(names));
@@ -635,7 +650,11 @@ describe('config.schema.json', () => {
     const ids = node['propertyNames'];
     assert.ok(isRecord(ids));
     assert.equal(ids['pattern'], CONNECTOR_LIMITS.idPattern.source);
-    assert.deepEqual(anyProperty(node), { type: 'object' });
+    const section = anyProperty(node);
+    assert.ok(isRecord(section));
+    assert.equal(section['type'], 'object');
+    assert.equal(section['additionalProperties'], undefined, 'any key of the connector stays open');
+    assert.deepEqual(Object.keys(isRecord(section['properties']) ? section['properties'] : {}), ['senders'], "core's one key in a section (#2473)");
     assert.deepEqual(node['default'], {});
   });
 
@@ -653,6 +672,31 @@ describe('config.schema.json', () => {
     const item = args['items'];
     assert.ok(isRecord(item));
     assert.equal(item['maxLength'], TERMINAL_HOST_LIMITS.argMaxLength);
+  });
+
+  it("holds a chat connector's senders to the parser's bounds: owner only, the id's shape (#2473 C5)", async () => {
+    const senders = nodeAt(await loadSchema(), 'connectors.*.senders');
+    assert.equal(senders['maxItems'], CHAT_LIMITS.maxSenders);
+    const item = senders['items'];
+    assert.ok(isRecord(item) && isRecord(item['properties']));
+    const { id, role } = item['properties'];
+    assert.ok(isRecord(id) && isRecord(role));
+    assert.equal(id['pattern'], CHAT_LIMITS.senderIdPattern.source);
+    assert.deepEqual(role['enum'], ['owner']);
+  });
+
+  it('holds chat to the parser: the notice kinds, the cap bounds and the alias shape (#2473)', async () => {
+    const schema = await loadSchema();
+    const kinds = nodeAt(schema, 'chat.notices')['propertyNames'];
+    assert.ok(isRecord(kinds));
+    assert.deepEqual(kinds['enum'], [...NOTICE_KINDS]);
+    for (const cap of ['digestMinutes', 'perSenderPerHour', 'treePerHour'] as const) {
+      const node = nodeAt(schema, `chat.caps.${cap}`);
+      assert.deepEqual([node['minimum'], node['maximum'], node['default']], [CHAT_LIMITS[cap].min, CHAT_LIMITS[cap].max, DEFAULT_CHAT.caps[cap]], cap);
+    }
+    const alias = anyProperty(nodeAt(schema, 'chat.aliases'));
+    assert.ok(isRecord(alias));
+    assert.equal(alias['pattern'], CHAT_LIMITS.aliasPattern.source);
   });
 
   it('requires exactly the roster', async () => {

@@ -5,9 +5,11 @@ import { noticeOf } from "../../refresh/decide.js";
 import { restartMayAct } from "../../refresh/restart.js";
 import { parkRulesOf } from "../../register/park.js";
 import { startableTasks } from "../../wake/day-start.js";
+import { startableUnderGate } from "../../wake/start-gate.js";
 import { identityOf, transcriptsIfKept } from "../host.js";
 import { teamZone } from "../kit.js";
 import { isForkedWorker, isHandedOffJob, liveRunOf } from "../live-run.js";
+import { readStartGate } from "../start-gate.js";
 import { hostSessionLookup } from "../session-process.js";
 import { teamRegister } from "../team-register.js";
 /** The restart's target; undefined when the event names no session, no transcript or no folder. */
@@ -61,12 +63,17 @@ function restartTabOf(runtime, id, target) {
     return { hostSession: target.hostSession, transcript: target.transcript, cwd: target.cwd, supervised: runtime.env[ENV.launched] === id, effort: target.effort };
 }
 /**
- * Whether the session has work it can start now (`startableTasks`, at any priority): a fresh start carries on with
- * it, while one without would only read its handover and sit idle until a wake, read everything again then (T1383).
+ * Whether the session has work it can start now (`startableTasks`, at any priority, less what the WIP rule refuses at
+ * its start: T6549): a fresh start carries on with it, while one without would only read its handover and sit idle
+ * until a wake, read everything again then (T1383). The rule's gate is read only when there is work to judge.
  */
 export async function workFollows(runtime, paths, config, id) {
     const { snapshot, elsewhere } = await teamRegister(runtime, paths, config).snapshotWithElsewhere();
-    return startableTasks(snapshot.state.tasks, elsewhere, id, runtime.clock.now(), teamZone(config, runtime), parkRulesOf(config)).length > 0;
+    const tasks = snapshot.state.tasks;
+    const now = runtime.clock.now();
+    const zone = teamZone(config, runtime);
+    const unGated = startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config));
+    return unGated.length > 0 && startableUnderGate(unGated, tasks, elsewhere, now, zone, await readStartGate(runtime, paths, config, tasks, now)).length > 0;
 }
 /**
  * Arms the restart a notice announces: records the pending request for the Claude Code the hook runs

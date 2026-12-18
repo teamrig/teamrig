@@ -1,6 +1,9 @@
+import type { TimeZone } from '../core/zone.ts';
 import type { Task } from '../register/fold.ts';
 import type { SlicedGoal } from '../register/focus.ts';
-import type { WaitContext } from '../register/waits.ts';
+import type { TasksElsewhere } from '../register/tree.ts';
+import { budgetExemptTasks } from '../register/waited-on.ts';
+import { waitContext, type WaitContext } from '../register/waits.ts';
 import { wipHold, type WipFocus } from '../register/wip.ts';
 
 /**
@@ -25,4 +28,14 @@ export interface StartGate {
 export function startsNow(task: Task, tasks: ReadonlyMap<string, Task>, context: WaitContext, gate: StartGate, budgetExempt: ReadonlySet<string>): boolean {
   const { focus, ownerSource, spentClasses, goals } = gate;
   return wipHold({ task, status: 'in-progress', spentClasses, budgetExempt, ...(goals === undefined ? {} : { goals }) }, tasks.values(), context, focus, ownerSource) === undefined;
+}
+
+/**
+ * The tasks of `startable` the WIP rule lets start now (`startsNow`), in their order: what every wake, push and restart
+ * that names work to start keeps of it, so none names work the rule refuses at its start (T6534, T6549).
+ */
+export function startableUnderGate(startable: readonly Task[], tasks: ReadonlyMap<string, Task>, elsewhere: TasksElsewhere, now: number, zone: TimeZone, gate: StartGate): Task[] {
+  const context = waitContext(tasks, new Date(now), zone, elsewhere);
+  const budgetExempt = budgetExemptTasks(tasks, elsewhere);
+  return startable.filter((task) => startsNow(task, tasks, context, gate, budgetExempt));
 }

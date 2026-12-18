@@ -6,7 +6,7 @@ import { deployTargetsOf } from "../delivery/targets.js";
 import { isStepKind, STEP_KINDS } from "../delivery/process-request.js";
 import { ADDRESS_PATTERN, splitAddress } from "../core/address.js";
 import { isRecord } from "../core/guards.js";
-import { isHomePath } from "./home-path.js";
+import { expandHomePath, isHomePath } from "./home-path.js";
 import { DELIVERY_NAME, isProjectName } from "./project-name.js";
 import { isReservedName, MACHINE_NAME_PATTERN, MACHINE_NAME_RULE, NAME_PATTERN, NAME_RULE, RESERVED_NAMES } from "../core/ids.js";
 import { isMinuteInSpan, parseUtcDeadline, utcMinuteOf } from "../core/time.js";
@@ -20,12 +20,13 @@ import { isServiceCommand, SERVICE_COMMANDS, TEAM_HELD_COMMANDS } from "../permi
 import { PREFIX_PATTERN } from "../readonly-shell/rules.js";
 import { CORE_RULE_KEYS, isCoreRuleKey } from "../rules/keys.js";
 import { isNeedKind, NEED_KINDS } from "../tabs/need-kind.js";
-import { DEFAULT_ALERTS, DEFAULT_BUDGET, DEFAULT_BURST, DEFAULT_RUSH, DEFAULT_REPLIES, DEFAULT_COMMITS, DEFAULT_CONTEXT_FILES, DEFAULT_FREEZES, DEFAULT_DECISIONS, DEFAULT_DELIVERY_WAIT, DEFAULT_CHECK_TIMEOUT_SECONDS, DEFAULT_PASS_ENV, DEFAULT_GITHUB, DEFAULT_SYNC, DEFAULT_ISSUE_FIELDS, DEFAULT_QUEUE, DEFAULT_HIRING, DEFAULT_EXEC, DEFAULT_CHANGES, DEFAULT_LEVELS, DEFAULT_LOCK, DEFAULT_LEAD_BOUNDARY, DEFAULT_TURN_LOG, DEFAULT_NEEDS_YOU, DEFAULT_MEETING_NOTICES, DEFAULT_LOOPS, DEFAULT_MERGE_REMOTE, DEFAULT_MERGE_CHECKS, DEFAULT_MESSAGES, DEFAULT_HEADROOM, DEFAULT_IDLE, DEFAULT_OPEN, DEFAULT_OWNER_GATES, DEFAULT_SECURITY_GATES, DEFAULT_HOSTS, DEFAULT_COMMIT_GUARD, DEFAULT_DB_WRITE_GUARD, DEFAULT_SECRET_GUARD, DEFAULT_PACKAGE_GUARD, DEFAULT_PERMISSIONS, DEFAULT_PROMPTS, DEFAULT_PUSH_GUARD, DEFAULT_READONLY_SHELL, DEFAULT_REFRESH, DEFAULT_REGISTER, DEFAULT_SCALE_OUT, DEFAULT_SESSION_SHARE, DEFAULT_SKILLS, DEFAULT_STATUS_LINE, DEFAULT_PRIORITIES, DEFAULT_STACK_CHECK, DEFAULT_STEPS, DEFAULT_TESTS, DEFAULT_WAKE, DEFAULT_STABLE_PERIODS, DEFAULT_BRANCHES, DEFAULT_MEETING, QUEUE_TTL_MARGIN_MINUTES, DEFAULT_UI, DEFAULT_OWNER, } from "./defaults.js";
+import { isNoticeKind, NOTICE_KINDS } from "../chat/kind.js";
+import { DEFAULT_ALERTS, DEFAULT_BUDGET, DEFAULT_BURST, DEFAULT_RUSH, DEFAULT_REPLIES, DEFAULT_COMMITS, DEFAULT_CONTEXT_FILES, DEFAULT_FREEZES, DEFAULT_DECISIONS, DEFAULT_DELIVERY_WAIT, DEFAULT_CHECK_TIMEOUT_SECONDS, DEFAULT_PASS_ENV, DEFAULT_GITHUB, DEFAULT_SYNC, DEFAULT_ISSUE_FIELDS, DEFAULT_QUEUE, DEFAULT_HIRING, DEFAULT_EXEC, DEFAULT_CHANGES, DEFAULT_LEVELS, DEFAULT_LOCK, DEFAULT_LEAD_BOUNDARY, DEFAULT_TURN_LOG, DEFAULT_NEEDS_YOU, DEFAULT_CHAT, DEFAULT_MEETING_NOTICES, DEFAULT_LOOPS, DEFAULT_MERGE_REMOTE, DEFAULT_MERGE_CHECKS, DEFAULT_MESSAGES, DEFAULT_HEADROOM, DEFAULT_IDLE, DEFAULT_OPEN, DEFAULT_OWNER_GATES, DEFAULT_PLUGIN_DIRS, DEFAULT_SECURITY_GATES, DEFAULT_HOSTS, DEFAULT_COMMIT_GUARD, DEFAULT_DB_WRITE_GUARD, DEFAULT_SECRET_GUARD, DEFAULT_PACKAGE_GUARD, DEFAULT_PERMISSIONS, DEFAULT_PROMPTS, DEFAULT_PUSH_GUARD, DEFAULT_READONLY_SHELL, DEFAULT_REFRESH, DEFAULT_REGISTER, DEFAULT_SCALE_OUT, DEFAULT_SESSION_SHARE, DEFAULT_SKILLS, DEFAULT_STATUS_LINE, DEFAULT_PRIORITIES, DEFAULT_STACK_CHECK, DEFAULT_STEPS, DEFAULT_TESTS, DEFAULT_WAKE, DEFAULT_STABLE_PERIODS, DEFAULT_BRANCHES, DEFAULT_MEETING, QUEUE_TTL_MARGIN_MINUTES, DEFAULT_UI, DEFAULT_OWNER, } from "./defaults.js";
 import { OWNER_PROOF_ADAPTERS, isOwnerProofAdapterId } from "../owner-proof/port.js";
 import { SIGNATURE_ALGORITHMS, isSignatureAlgorithm, pinKeyProblem } from "../owner-proof/pin.js";
 import { isApprovalWord, isEffort, isModel, isSandboxName, isTerminalName } from "./launch.js";
 import { overlayKeyOf } from "../overlay/key-name.js";
-import { APPLY_FLAG_PATTERN, BUDGET_ACCOUNT_MAX_LENGTH, CLIENT_RECEIVER_PATTERN, CONNECTOR_LIMITS, CONFIG_LIMITS, DB_PROGRAM_NAME_PATTERN, DB_WRITE_ENTRYPOINT_LIMITS, DB_WRITE_NAME_LIMITS, GITHUB_LABEL_MAX_LENGTH, ISSUE_FIELD_NAME_MAX_LENGTH, MEETING_COLOUR_PATTERN, MEETING_HELD_TEXT_MAX_LENGTH, NODE_MODULE_PATTERN, REVIEW_PATH_LIMITS, RULE_CONFLICT_LIMITS, SERVICE_ROLE_LIMITS, TERMINAL_HOST_LIMITS, } from "./limits.js";
+import { APPLY_FLAG_PATTERN, BUDGET_ACCOUNT_MAX_LENGTH, CLIENT_RECEIVER_PATTERN, CONNECTOR_LIMITS, CHAT_LIMITS, CONFIG_LIMITS, DB_PROGRAM_NAME_PATTERN, DB_WRITE_ENTRYPOINT_LIMITS, DB_WRITE_NAME_LIMITS, GITHUB_LABEL_MAX_LENGTH, ISSUE_FIELD_NAME_MAX_LENGTH, MEETING_COLOUR_PATTERN, MEETING_HELD_TEXT_MAX_LENGTH, NODE_MODULE_PATTERN, REVIEW_PATH_LIMITS, RULE_CONFLICT_LIMITS, SERVICE_ROLE_LIMITS, TERMINAL_HOST_LIMITS, } from "./limits.js";
 import { HIRE_CAP_DROPPED, IDLE_RETIRE_DROPPED, LARGE_WINDOW_DROPPED } from "./migrate.js";
 import { ConfigReader, describe, isValidRegex, shortLine } from "./reader.js";
 import { splitAreaGlob } from "./areas.js";
@@ -167,6 +168,25 @@ function readLeads(read, raw, sessions, lead) {
 /** Whether `text` is one line naming a path in full: absolute, or from the home folder (`~/…`, `expandConfigHomePaths`). */
 function isFullPathLine(text) {
     return !/[\r\n]/.test(text) && (ABSOLUTE_PATH.test(text) || isHomePath(text));
+}
+/** A folder named in full, on one line: a relative one would turn on whichever folder a command runs in. */
+const isAbsoluteFolder = (text) => (isFullPathLine(text) ? undefined : 'expected an absolute folder path, or one from ~/, on one line');
+/**
+ * The plugin folders a config file's raw JSON names, for a config that does not load: each string item that passes
+ * the key's own check, `~/` read from `home`. The install guard keeps them guarded while the config is broken for a
+ * reason outside `pluginDirs` (an unusable `configVersion`, say), as a broken config leaves the kit places on and the
+ * host loads the folders again once it is fixed. None when the text is no JSON object.
+ */
+export function rawPluginDirsOf(text, home) {
+    let raw;
+    try {
+        raw = JSON.parse(text);
+    }
+    catch {
+        return [];
+    }
+    const list = isRecord(raw) ? raw['pluginDirs'] : undefined;
+    return Array.isArray(list) ? list.filter((item) => typeof item === 'string' && isAbsoluteFolder(item) === undefined).map((dir) => expandHomePath(dir, home)) : [];
 }
 /** A file named in full, on one line: a hook reads it from whichever folder its session runs in. */
 const isAbsoluteFile = (text) => (isFullPathLine(text) ? undefined : 'expected an absolute file path, or one from ~/, on one line');
@@ -387,6 +407,7 @@ export function parseConfig(raw, above) {
         },
         leads,
         ownerGates,
+        pluginDirs: read.stringList(raw, 'pluginDirs', '', DEFAULT_PLUGIN_DIRS, shortLine(CONFIG_LIMITS.pluginDirs.maxLength, isAbsoluteFolder), CONFIG_LIMITS.pluginDirs.maxItems),
         securityGates: readSecurityGates(read, raw, ownerGates),
         hosts: readHosts(read, raw),
         ruleConflicts: read.list(raw, 'ruleConflicts', '', [], (value, itemPath) => parseRuleConflict(read, value, itemPath), CONFIG_LIMITS.ruleConflicts.maxItems),
@@ -440,6 +461,8 @@ export function parseConfig(raw, above) {
         serviceRoles: parseServiceRoles(read, read.section(raw, 'serviceRoles', ''), sessions),
         connectors: parseConnectors(read, read.section(raw, 'connectors', '')),
         terminalHosts: parseTerminalHosts(read, read.section(raw, 'terminalHosts', '')),
+        // The connectors section as written: parseConnectors reports its shape once.
+        chat: parseChat(read, read.section(raw, 'chat', ''), isRecord(raw['connectors']) ? raw['connectors'] : {}),
         alerts: parseAlerts(read, read.section(raw, 'alerts', '')),
         decisions: {
             batchTimesUtc: read.stringList(decisions, 'batchTimesUtc', 'decisions', DEFAULT_DECISIONS.batchTimesUtc, isUtcTime, CONFIG_LIMITS.decisionBatchTimes.maxItems),
@@ -860,6 +883,85 @@ function parseTerminalHostPin(read, entry, at) {
         return { manifest, sha256, args };
     }
     return path === undefined ? undefined : { path, sha256, args };
+}
+/**
+ * `chat` (#2473 slice 1): each notice kind's chat connector ids, the caps and the teams' aliases; and the `senders`
+ * of each connector section, the one key there that is core's, not the connector's. A sender of any role but `owner`
+ * is an issue, so the load refuses a `contact` (C5) until its own review.
+ */
+function parseChat(read, raw, connectors) {
+    const d = DEFAULT_CHAT;
+    const noticesRaw = read.section(raw, 'notices', 'chat');
+    const notices = {};
+    for (const kind of Object.keys(noticesRaw)) {
+        if (!isNoticeKind(kind)) {
+            read.report(`chat.notices.${kind}`, `is no notice kind; the kinds are ${NOTICE_KINDS.join(', ')}`);
+            continue;
+        }
+        const id = (value, itemPath) => read.stringItem(value, itemPath, (text) => (CONNECTOR_LIMITS.idPattern.test(text) ? undefined : 'a connector id: lower-case words joined by -'));
+        notices[kind] = read.list(noticesRaw, kind, 'chat.notices', [], id, CHAT_LIMITS.connectorsPerKind);
+    }
+    const capsRaw = read.section(raw, 'caps', 'chat');
+    const caps = {
+        digestMinutes: read.integer(capsRaw, 'digestMinutes', 'chat.caps', d.caps.digestMinutes, CHAT_LIMITS.digestMinutes),
+        perSenderPerHour: read.integer(capsRaw, 'perSenderPerHour', 'chat.caps', d.caps.perSenderPerHour, CHAT_LIMITS.perSenderPerHour),
+        treePerHour: read.integer(capsRaw, 'treePerHour', 'chat.caps', d.caps.treePerHour, CHAT_LIMITS.treePerHour),
+    };
+    if (caps.treePerHour < caps.perSenderPerHour) {
+        read.report('chat.caps.treePerHour', `is below perSenderPerHour (${caps.perSenderPerHour}): the tree's cap holds every sender's`);
+    }
+    const aliasesRaw = read.section(raw, 'aliases', 'chat');
+    const aliases = {};
+    const teams = Object.keys(aliasesRaw);
+    if (teams.length > CHAT_LIMITS.maxAliases) {
+        read.report('chat.aliases', `names ${teams.length} teams; at most ${CHAT_LIMITS.maxAliases}`);
+    }
+    else {
+        for (const team of teams) {
+            const alias = read.string(aliasesRaw, team, 'chat.aliases', '', (text) => (CHAT_LIMITS.aliasPattern.test(text) ? undefined : 'a short name of up to 24 letters, digits, spaces, dots, dashes or underscores'));
+            if (alias !== '') {
+                aliases[team] = alias;
+            }
+        }
+    }
+    checkChatSenders(read, connectors);
+    return { notices, caps, aliases };
+}
+/** Reports each connector section's `senders` entry that is not `{ id, role: 'owner' }`, or names an id twice. */
+function checkChatSenders(read, connectors) {
+    for (const [connector, section] of Object.entries(connectors)) {
+        if (!CONNECTOR_LIMITS.idPattern.test(connector) || !isRecord(section) || section['senders'] === undefined) {
+            continue;
+        }
+        const path = `connectors.${connector}`;
+        const seen = new Set();
+        const sender = (value, itemPath) => {
+            const entry = read.objectItem(value, itemPath);
+            if (entry === undefined) {
+                return undefined;
+            }
+            const stray = Object.keys(entry).filter((key) => key !== 'id' && key !== 'role');
+            if (stray.length > 0) {
+                read.report(itemPath, `takes only id and role, not ${stray.join(', ')}`);
+                return undefined;
+            }
+            const id = read.requiredString(entry, 'id', itemPath, (text) => (CHAT_LIMITS.senderIdPattern.test(text) ? undefined : "the app's own user id, up to 64 letters, digits or _@.:-"));
+            const role = read.requiredString(entry, 'role', itemPath);
+            if (role !== 'owner') {
+                read.report(`${itemPath}.role`, role === 'contact' ? 'contact senders wait for their own review; only owner is taken' : 'only owner is taken');
+                return undefined;
+            }
+            if (id === '' || seen.has(id)) {
+                if (id !== '') {
+                    read.report(`${itemPath}.id`, `names ${id} a second time`);
+                }
+                return undefined;
+            }
+            seen.add(id);
+            return { id, role };
+        };
+        read.list(section, 'senders', path, [], sender, CHAT_LIMITS.maxSenders);
+    }
 }
 /** The shape of a command name in the table (`issue close`): a name of this shape the table lacks may be a newer one. */
 const COMMAND_NAME_SHAPE = /^[a-z][a-z-]*(?: [a-z][a-z-]*){1,3}$/;

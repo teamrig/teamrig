@@ -1113,12 +1113,19 @@ that names a guarded part is refused, as no spelling check holds it to one file.
 `set`, `update`, `approve` or `inbox add`, every word written out, is read without its prose flags' values (`--note`,
 `--text`, `--proof` and the rest), so `teamrig set T1 --note 'rm ~/.teamrig/versions'` passes, while a redirection,
 a substitution, another program or `npx teamrig` keeps the whole line read. The reason: "teamrig install guard: this Write writes
-<kit home>/current.json. the teamrig install (<kit home>) is what every session's guards run from, so only teamrig
+<kit home>/current.json. the teamrig install (<kit home>) is what every session's guards run from, so no session
 writes it: run `teamrig` from PATH, whose install and upgrade write it. Read it with the Read tool; do not retry this
 or route around it: the lead takes the change." For a hook file the writer is `teamrig setup hooks`; for teamrig's
 copied skills, `teamrig setup skills`.
 
-It has no setting and reads no team config, so a missing or broken config keeps it on. Like the pass-record guard it
+The same holds every plugin folder the team's config loads (`pluginDirs`), whole: anything in it may be a hook every
+session runs, so a write at or below the folder is refused, and so is a shell line naming it, one that only reads
+included: read a file there with the Read tool. A sibling whose name only starts the same (`kit-plugin-old`) stays
+open. Its writer in the reason: the owner updates it outside the sessions.
+
+It has no setting. Its kit and hook-file places read no team config, so a missing or broken config keeps them on; the
+plugin folders come from the config, so the guard opens it on each call, and one that does not load still guards the
+folders its raw JSON names. Like the pass-record guard it
 reads only the call: a script the session writes and starts still reaches the files, as sessions and the owner share
 one account.
 
@@ -1167,7 +1174,7 @@ tab. The route allow never lets one through, as it answers only once every guard
 It also refuses a session's own write of an owner-gated key of the team config, each a permission or an owner gate:
 `serviceRoles`, `roles`, `ownerGates`, `securityGates`, `register.ownerSource`, `prompts`, `readonlyShell`, `exec`,
 `alerts`, `github.owners`, `delivery.repos` (each repository's merge, deploy and check commands), `delivery.passEnv`, `permissions`, `ui` (the
-script `teamrig ui` runs) and the guards (`pushGuard`, `secretGuard`, `packageGuard`, `dbWriteGuard`, `commitGuard`). It refuses a Write, Edit or
+script `teamrig ui` runs), the plugin folders a launch loads (`pluginDirs`) and the guards (`pushGuard`, `secretGuard`, `packageGuard`, `dbWriteGuard`, `commitGuard`). It refuses a Write, Edit or
 MultiEdit of any team's config (a path ending in `teams/<team>/config.json`, the session's own and every other
 team's, in any spelling: a Git Bash `/c/` drive is read as `C:`, and its 8.3 short name `CONFIG~1.JSO` or a link to it counts too) whose result changes one (the guard applies the edit to that file as it is now and compares
 each key, a key the file lacks reading as unset), or that it cannot work out (text not found, a notebook edit), and a shell line naming the team config file (`teams/<team>/config.json`, or

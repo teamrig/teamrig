@@ -9,10 +9,12 @@ import type { ParkedRestart, RestartRequest, RestartTab } from '../../refresh/st
 import type { RefreshStore } from '../../refresh/store.ts';
 import { parkRulesOf } from '../../register/park.ts';
 import { startableTasks } from '../../wake/day-start.ts';
+import { startableUnderGate } from '../../wake/start-gate.ts';
 import { identityOf, transcriptsIfKept } from '../host.ts';
 import { teamZone } from '../kit.ts';
 import { isForkedWorker, isHandedOffJob, liveRunOf } from '../live-run.ts';
 import type { CliRuntime } from '../runtime.ts';
+import { readStartGate } from '../start-gate.ts';
 import { hostSessionLookup } from '../session-process.ts';
 import { teamRegister } from '../team-register.ts';
 
@@ -92,12 +94,17 @@ function restartTabOf(runtime: CliRuntime, id: string, target: RestartTarget): R
 }
 
 /**
- * Whether the session has work it can start now (`startableTasks`, at any priority): a fresh start carries on with
- * it, while one without would only read its handover and sit idle until a wake, read everything again then (T1383).
+ * Whether the session has work it can start now (`startableTasks`, at any priority, less what the WIP rule refuses at
+ * its start: T6549): a fresh start carries on with it, while one without would only read its handover and sit idle
+ * until a wake, read everything again then (T1383). The rule's gate is read only when there is work to judge.
  */
 export async function workFollows(runtime: CliRuntime, paths: TeamPaths, config: KitConfig, id: string): Promise<boolean> {
   const { snapshot, elsewhere } = await teamRegister(runtime, paths, config).snapshotWithElsewhere();
-  return startableTasks(snapshot.state.tasks, elsewhere, id, runtime.clock.now(), teamZone(config, runtime), parkRulesOf(config)).length > 0;
+  const tasks = snapshot.state.tasks;
+  const now = runtime.clock.now();
+  const zone = teamZone(config, runtime);
+  const unGated = startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config));
+  return unGated.length > 0 && startableUnderGate(unGated, tasks, elsewhere, now, zone, await readStartGate(runtime, paths, config, tasks, now)).length > 0;
 }
 
 /**

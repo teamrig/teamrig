@@ -9,7 +9,7 @@ import { workCutOffBy } from "../open/end-tab.js";
 import { readRunningWork } from "../refresh/running.js";
 import { RefreshStore } from "../refresh/store.js";
 import { parkRulesOf } from "../register/park.js";
-import { waitContext, waitSpelling } from "../register/waits.js";
+import { waitSpelling } from "../register/waits.js";
 import { lastTurnAtOf, soonTimeWaitOf, tabActivityOf, TIME_WAIT_GUARD_MINUTES } from "../sessions/idle.js";
 import { leaderHoldOf, leadNeverCloses } from "../sessions/leader-hold.js";
 import { measureSessions, runningPlaces } from "../sessions/measure.js";
@@ -19,8 +19,7 @@ import { REPLY_TAIL_BYTES } from "../turn-log/reply.js";
 import { seenLinesOf, unseenLinesOf } from "../inbox/inbox.js";
 import { asksNowOf, urgentLinesText, WakeAsks } from "../wake/asks.js";
 import { startableTasks } from "../wake/day-start.js";
-import { budgetExemptTasks } from "../register/waited-on.js";
-import { startsNow } from "../wake/start-gate.js";
+import { startableUnderGate } from "../wake/start-gate.js";
 import { queuedTasksOf } from "../wake/rush-poke.js";
 import { inboxDepsOf } from "./inbox-deps.js";
 import { readStartGate } from "./start-gate.js";
@@ -167,13 +166,11 @@ export function neverClosedWhy(config, roster, facts, id) {
 }
 /**
  * The work `id` can start within `maxPriority` and its rest's exemption, most urgent first (`startableTasks`), less the
- * work the WIP rule would refuse at its start (`startsNow`, T6534).
+ * work the WIP rule would refuse at its start (`startableUnderGate`, T6534).
  */
 export function startableOf(config, facts, id, cap) {
     const { tasks, elsewhere, now, zone, startGate } = facts;
-    const context = waitContext(tasks, new Date(now), zone, elsewhere);
-    const budgetExempt = budgetExemptTasks(tasks, elsewhere);
-    return startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config), cap.maxPriority, cap.exemption).filter((task) => startsNow(task, tasks, context, startGate, budgetExempt));
+    return startableUnderGate(startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config), cap.maxPriority, cap.exemption), tasks, elsewhere, now, zone, startGate);
 }
 /**
  * Whether `id` closes, with the checks in the order they cost: the delivery owner's role or a lead's that

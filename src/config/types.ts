@@ -6,6 +6,7 @@ import type { CoreRuleKey } from '../rules/keys.ts';
 import type { AdmissionMode } from '../delivery/admission.ts';
 import type { StepKind } from '../delivery/process-request.ts';
 import type { NeedKind } from '../tabs/need-kind.ts';
+import type { NoticeKind } from '../chat/kind.ts';
 import type { ServiceCommand } from '../permissions/service-commands.ts';
 import type { ChangeSourceId } from '../changes/ids.ts';
 import type { ImportScope } from '../sync/scope.ts';
@@ -736,6 +737,42 @@ export interface NeedsYouConfig {
   readonly kinds: readonly NeedKind[];
   /** Also one OS notification per ask across the team, besides the toast in each tab. */
   readonly osToast: boolean;
+}
+
+/**
+ * Who a chat connector takes word from (#2473): the app's own user id, as text, and what that user is to the team.
+ * Written in the connector's section as `senders`, core's key there, not the connector's (read by `parseChat` and
+ * `checkChatSenders` in src/config/parse.ts). Slice 1 takes the owner alone; the load refuses a `contact` until its own
+ * review (C5).
+ */
+export interface ChatSender {
+  readonly id: string;
+  readonly role: 'owner';
+}
+
+/** The rule 7 numbers (#2473): how notices fold and how many go out in an hour. */
+export interface ChatCapsConfig {
+  /** A sender's notices that are not urgent fold into one digest at most this often. */
+  readonly digestMinutes: number;
+  /** The messages one sender (a lead, or the host's alert jobs) sends in an hour; past it, notices are held and counted. */
+  readonly perSenderPerHour: number;
+  /** The messages every sender of the tree sends together in an hour. */
+  readonly treePerHour: number;
+}
+
+/**
+ * The team's chat notices (#2473 slice 1, src/chat/): which chat connector gets each kind, the caps and the team's
+ * short name. Owner-gated whole (C1): a session that could map a kind could send the team's data out.
+ */
+export interface ChatConfig {
+  /**
+   * Each notice kind to the chat connector ids it goes to. A kind left out goes to no connector, unless exactly one
+   * chat connector is configured and the map is empty: then every kind goes to it.
+   */
+  readonly notices: Readonly<Partial<Record<NoticeKind, readonly string[]>>>;
+  readonly caps: ChatCapsConfig;
+  /** A team's short name in the chat, by team id; a team left out shows its id. */
+  readonly aliases: Readonly<Record<string, string>>;
 }
 
 /**
@@ -2193,6 +2230,15 @@ export interface KitConfig {
   /** Decision areas only the human owner can approve; silence never counts as consent for them. */
   readonly ownerGates: readonly string[];
   /**
+   * Plugin folders each session's host loads (its launcher's plugin flag), absolute paths: a teamrig, or a plugin beside
+   * it, that runs from a copy the host has not installed, such as one bundled with another app or a checkout no
+   * session works in. Their hooks, guards among them, run in every session, so never a folder a session can write (the
+   * install guard refuses a session's write in one, and a shell line naming one). Read from the team's config, never
+   * the environment, so nothing a session's caller sets chooses the hooks every session runs; owner-gated (the config
+   * guard refuses a session's edit). Empty, the installed plugins only.
+   */
+  readonly pluginDirs: readonly string[];
+  /**
    * The owner gates whose cards reach the owner only with the security reviewer's verdict on the card (T2761), each
    * spelt as ownerGates spells it.
    */
@@ -2241,6 +2287,7 @@ export interface KitConfig {
   readonly connectors: Readonly<Record<string, JsonRecord>>;
   /** The outside terminal hosts the owner pinned, by name. */
   readonly terminalHosts: Readonly<Record<string, TerminalHostPin>>;
+  readonly chat: ChatConfig;
   readonly alerts: AlertsConfig;
   readonly decisions: DecisionsConfig;
   /**

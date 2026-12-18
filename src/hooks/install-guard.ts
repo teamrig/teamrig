@@ -46,6 +46,11 @@ export interface GuardedPlace {
    * (T5542). None when left out.
    */
   readonly suffixes?: readonly string[];
+  /**
+   * True when the guard keeps every name in the folder, whatever it holds now or later, in place of `entries`: a plugin
+   * folder a launch loads (`pluginDirs`), whose hooks run in every session. False when left out.
+   */
+  readonly whole?: boolean;
   /** What the place is, for the reason: `the teamrig install`. */
   readonly what: string;
   /** What writes it instead, for the reason: `` `teamrig setup hooks` ``. */
@@ -65,9 +70,12 @@ function isWithin(key: string, folder: string): boolean {
   return key === folder || key.startsWith(`${folder}/`);
 }
 
-/** The patterns of a place's guarded names: each entry, then each name end. */
+/** Any one segment, for a place the guard keeps whole. */
+const ANY_SEGMENT = '[^\\\\/]+';
+
+/** The patterns of a place's guarded names: any one for a whole place, else each entry, then each name end. */
 function namePatterns(place: GuardedPlace): readonly string[] {
-  return [...place.entries.map(segmentPattern), ...(place.suffixes ?? []).map(suffixPattern)];
+  return place.whole === true ? [ANY_SEGMENT] : [...place.entries.map(segmentPattern), ...(place.suffixes ?? []).map(suffixPattern)];
 }
 
 /** The pattern of a place's entries and name ends, each a whole segment, with what follows it. */
@@ -104,15 +112,16 @@ async function placeOfKeys(keys: readonly string[], env: InstallGuardEnv): Promi
 
 /** True when a segment of the path is a place's folder name or entry, by name or short name. */
 function namesPlacePart(path: string, place: GuardedPlace, platform: NodeJS.Platform): boolean {
-  const names = [segmentPattern(pathsOf(platform).basename(place.folder)), ...namePatterns(place)];
+  // A whole place's entries are any name, which says nothing of a path: its folder's name alone marks it.
+  const names = [segmentPattern(pathsOf(platform).basename(place.folder)), ...(place.whole === true ? [] : namePatterns(place))];
   const pattern = new RegExp(`^(?:${names.join('|')})$`, 'i');
   return path.split(/[\\/]+/).some((segment) => pattern.test(segment.split(':')[0] ?? ''));
 }
 
 function reasonOf(reach: string, place: GuardedPlace): string {
   return (
-    `teamrig install guard: ${reach}. ${place.what} (${place.folder}) is what every session's guards run from, so only ` +
-    `teamrig writes it: ${place.writer}. Read it with the Read tool; do not retry this or route around it: the lead ` +
+    `teamrig install guard: ${reach}. ${place.what} (${place.folder}) is what every session's guards run from, so no ` +
+    `session writes it: ${place.writer}. Read it with the Read tool; do not retry this or route around it: the lead ` +
     'takes the change.'
   );
 }
@@ -298,10 +307,13 @@ async function placeOfPattern(native: string, cwd: string, env: InstallGuardEnv)
     for (const folderKey of await folderKeysOf(place.folder, env)) {
       const head = folderKey.split('/');
       const folder = head.map((wanted): SegmentTest => (segment) => segmentReaches(segment, wanted, flags));
-      const names: readonly SegmentTest[] = [
-        ...place.entries.map((entry): SegmentTest => (segment) => segmentReaches(segment, entry, flags)),
-        ...(place.suffixes ?? []).map((suffix): SegmentTest => (segment) => segmentEnds(segment, suffix, flags)),
-      ];
+      const names: readonly SegmentTest[] =
+        place.whole === true
+          ? [() => true]
+          : [
+              ...place.entries.map((entry): SegmentTest => (segment) => segmentReaches(segment, entry, flags)),
+              ...(place.suffixes ?? []).map((suffix): SegmentTest => (segment) => segmentEnds(segment, suffix, flags)),
+            ];
       if (patternIsFolder(segments, head, flags) || names.some((name) => patternReaches(segments, [...folder, name]))) {
         return place;
       }

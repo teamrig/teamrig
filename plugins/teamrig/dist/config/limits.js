@@ -34,6 +34,7 @@ export const CONFIG_LIMITS = {
     criticalOwners: { maxItems: 32 },
     dedicatedOwners: { maxItems: 32 },
     ownMeetingTeams: { maxItems: 32 },
+    pluginDirs: { maxItems: 8, maxLength: 260 },
     maxVerifying: { min: 0, max: 100 },
     maxReparks: { min: 0, max: 20 },
     maxSelfMadePerDay: { min: 0, max: 200 },
@@ -243,6 +244,17 @@ export const TERMINAL_HOST_LIMITS = {
     sha256Pattern: /^[0-9a-f]{64}$/,
     maxArgs: 32,
     argMaxLength: 1024,
+};
+/** Bounds on `chat` (#2473): the caps, each kind's connectors, a team's alias, and each connector's senders. */
+export const CHAT_LIMITS = {
+    digestMinutes: { min: 1, max: 1440 },
+    perSenderPerHour: { min: 1, max: 600 },
+    treePerHour: { min: 1, max: 3600 },
+    connectorsPerKind: 8,
+    maxAliases: 64,
+    aliasPattern: /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,23}$/,
+    maxSenders: 8,
+    senderIdPattern: /^[A-Za-z0-9_@.:-]{1,64}$/,
 };
 /** Bounds on the fields of one review gate entry (`pushGuard.reviewPaths`). */
 export const REVIEW_PATH_LIMITS = {

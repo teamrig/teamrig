@@ -487,6 +487,55 @@ describe('installGuardReply: shell lines', () => {
   });
 });
 
+describe('installGuardReply: a whole folder (the plugin folders a launch loads)', () => {
+  const PLUGIN: GuardedPlace = { folder: 'C:/p/kit-plugin', entries: [], whole: true, what: 'a plugin folder every session loads', writer: 'the owner updates it' };
+  const pluginEnv = env({ places: [PLUGIN] });
+
+  it('refuses a file tool writing anything at or below the folder, by any spelling', async () => {
+    const paths = ['C:/p/kit-plugin/.claude-plugin/plugin.json', 'C:\\P\\KIT-PLUGIN\\hooks\\hooks.json', 'C:/p/kit-plugin', '/c/p/kit-plugin/a.md', 'C:/p/kit-plugin./a.md', '../p/kit-plugin/new/file.ts'];
+    for (const path of paths) {
+      assert.equal(await decisionOf(call('Write', { file_path: path, content: 'x' }), pluginEnv), 'deny', path);
+    }
+    assert.equal(await decisionOf(call('Edit', { file_path: 'kit-plugin/dist/main.js', old_string: 'a', new_string: 'b' }, 'C:/p'), pluginEnv), 'deny');
+    assert.equal(await decisionOf(call('NotebookEdit', { notebook_path: 'C:/p/kit-plugin/n.ipynb', new_source: 'x' }), pluginEnv), 'deny');
+  });
+
+  it('refuses a shell line naming the folder or anything in it, or run inside it', async () => {
+    for (const command of ['rm -rf C:/p/kit-plugin', 'echo x > C:/p/kit-plugin/hooks/hooks.json', 'cat C:\\p\\kit-plugin\\a.md', 'cd C:/p && rm -r kit-plugin', 'rm C:/p/kit-*/x', 'mv C:/p/kit-plugin C:/p/old']) {
+      assert.equal(await decisionOf(call('Bash', { command }), pluginEnv), 'deny', command);
+    }
+    assert.equal(await decisionOf(call('Bash', { command: 'ls' }, 'C:/p/kit-plugin/hooks'), pluginEnv), 'deny');
+  });
+
+  it('passes a sibling with the folder as a prefix, the folder above it and the Read tool', async () => {
+    for (const path of ['C:/p/kit-plugin-old/a.md', 'C:/p/kit-plugins/a.md', 'C:/p/a.md']) {
+      assert.equal(await decisionOf(call('Write', { file_path: path, content: 'x' }), pluginEnv), undefined, path);
+    }
+    for (const command of ['ls C:/p', 'cat C:/p/kit-plugin-old/a.md', 'git status']) {
+      assert.equal(await decisionOf(call('Bash', { command }), pluginEnv), undefined, command);
+    }
+    assert.equal(await decisionOf(call('Read', { file_path: 'C:/p/kit-plugin/a.md' }), pluginEnv), undefined);
+  });
+
+  it('names the folder and its writer in the reason', async () => {
+    const reply = await decide(call('Write', { file_path: 'C:/p/kit-plugin/a.md', content: 'x' }), pluginEnv);
+    assert.ok(reply !== undefined);
+    assert.ok(reply.reason.includes('a plugin folder every session loads (C:/p/kit-plugin)'), reply.reason);
+    assert.ok(reply.reason.includes('the owner updates it'), reply.reason);
+  });
+
+  it('on posix, refuses the folder under home by its path, ~ or $HOME', async () => {
+    const posixEnv = env({ platform: 'linux', places: [{ ...PLUGIN, folder: '/srv/u/dev/kit-plugin' }], variables: { HOME: '/srv/u' } });
+    assert.equal(await decisionOf(call('Write', { file_path: '/srv/u/dev/kit-plugin/hooks/hooks.json', content: 'x' }, '/srv/w'), posixEnv), 'deny');
+    for (const command of ['rm ~/dev/kit-plugin/a.md', 'echo x > $HOME/dev/kit-plugin/a.md', 'rm -rf /srv/u/dev/kit-plugin']) {
+      assert.equal(await decisionOf(call('Bash', { command }, '/srv/w'), posixEnv), 'deny', command);
+    }
+    for (const command of ['ls ~/dev', 'rm ~/dev/kit-plugin2/a.md', 'rm -rf ~/dev/old']) {
+      assert.equal(await decisionOf(call('Bash', { command }, '/srv/w'), posixEnv), undefined, command);
+    }
+  });
+});
+
 describe('installGuardReply: posix', () => {
   const posixKit: GuardedPlace = { ...KIT, folder: '/srv/u/.teamrig' };
   const posixEnv = env({ platform: 'linux', places: [posixKit], variables: { HOME: '/srv/u', PATH: '/usr/bin:/bin' } });

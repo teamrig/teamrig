@@ -152,7 +152,7 @@
             "hookSpecificOutput": {
               "hookEventName": "PreToolUse",
               "permissionDecision": "deny",
-              "permissionDecisionReason": "teamrig install guard: this Edit writes {{kit}}/current.json. the teamrig install ({{kit}}) is what every session's guards run from, so only teamrig writes it: run `teamrig` from PATH, whose install and upgrade write it. Read it with the Read tool; do not retry this or route around it: the lead takes the change."
+              "permissionDecisionReason": "teamrig install guard: this Edit writes {{kit}}/current.json. the teamrig install ({{kit}}) is what every session's guards run from, so no session writes it: run `teamrig` from PATH, whose install and upgrade write it. Read it with the Read tool; do not retry this or route around it: the lead takes the change."
             }
           }
         ],

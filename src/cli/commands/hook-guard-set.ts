@@ -70,7 +70,7 @@ export function setMembersOf(deps: GuardSetDeps): ReadonlyMap<string, SetMember>
       'pass-record-guard',
       guardMember(async (runtime, guard, event) => (await import('./hook-pass-record-guard.ts')).passRecordGuardReplyOf(runtime, event, () => Promise.resolve(guard))),
     ],
-    ['install-guard', guardMember(async (runtime, _guard, event) => (await import('./hook-install-guard.ts')).installGuardReplyOf(runtime, event))],
+    ['install-guard', guardMember(async (runtime, guard, event) => (await import('./hook-install-guard.ts')).installGuardReplyOf(runtime, event, () => Promise.resolve(guard)))],
     ['service-role-guard', guardMember(async (...call) => (await import('./hook-service-role-guard.ts')).serviceRoleGuardReplyOf(...call))],
     ['picker-guard', passMember(async (runtime, _guard, event) => (await import('./hook-picker-guard.ts')).pickerGuardReplyOf(runtime, event))],
     ['readonly-allow', passMember(async (runtime, _guard, event) => (await import('./hook-readonly-allow.ts')).readonlyAllowReplyOf(runtime, event))],

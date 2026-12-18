@@ -1,4 +1,5 @@
 import type { ConfigLoad } from '../../config/load.ts';
+import { resolveKitHome, teamConfigFile } from '../../core/home.ts';
 import { resolveTeam, type TeamResolution } from '../../core/team.ts';
 import { openKit, teamFolders, type Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
@@ -15,6 +16,11 @@ export function hookTeam(folder: string | undefined, runtime: CliRuntime): Promi
 export interface GuardLoad {
   readonly kit: Kit | undefined;
   readonly load: ConfigLoad | undefined;
+  /**
+   * The team's config file, whenever the team is known, the kit opened or not: a guard whose places the config names
+   * reads it raw when the kit could not be opened, so a failed open is no way around them.
+   */
+  readonly configPath?: string;
 }
 
 /**
@@ -27,6 +33,9 @@ export async function guardLoadOf(folder: string | undefined, runtime: CliRuntim
   if (found.kind === 'none') {
     return undefined;
   }
-  const kit = found.kind === 'team' ? await openKit(runtime, found.team).catch(() => undefined) : undefined;
-  return { kit, load: kit?.load };
+  if (found.kind !== 'team') {
+    return { kit: undefined, load: undefined };
+  }
+  const kit = await openKit(runtime, found.team).catch(() => undefined);
+  return { kit, load: kit?.load, configPath: teamConfigFile(resolveKitHome(runtime.env, runtime.userHome), found.team) };
 }

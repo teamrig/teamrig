@@ -1,11 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import { DEFAULT_BUDGET, DEFAULT_BURST, DEFAULT_RUSH, DEFAULT_REPLIES,DEFAULT_CHECK_TIMEOUT_SECONDS, DEFAULT_FREEZES, DEFAULT_COMMITS, DEFAULT_PRIORITIES, DEFAULT_ISSUE_FIELDS, DEFAULT_QUEUE, DEFAULT_HIRING, DEFAULT_IDLE, DEFAULT_OPEN, DEFAULT_PERMISSIONS, DEFAULT_REFRESH, DEFAULT_REGISTER, DEFAULT_STATUS_LINE, DEFAULT_WAKE, DEFAULT_STABLE_PERIODS, DEFAULT_MEETING, DEFAULT_BRANCHES, DEFAULT_SYNC, DEFAULT_OWNER, DEFAULT_LOW_RISK_PATHS, DEFAULT_SENSITIVE_PATHS } from './defaults.ts';
+import { DEFAULT_BUDGET, DEFAULT_BURST, DEFAULT_RUSH, DEFAULT_REPLIES,DEFAULT_CHECK_TIMEOUT_SECONDS, DEFAULT_FREEZES, DEFAULT_COMMITS, DEFAULT_PRIORITIES, DEFAULT_ISSUE_FIELDS, DEFAULT_QUEUE, DEFAULT_HIRING, DEFAULT_IDLE, DEFAULT_OPEN, DEFAULT_PERMISSIONS, DEFAULT_REFRESH, DEFAULT_REGISTER, DEFAULT_STATUS_LINE, DEFAULT_WAKE, DEFAULT_STABLE_PERIODS, DEFAULT_MEETING, DEFAULT_BRANCHES, DEFAULT_SYNC, DEFAULT_OWNER, DEFAULT_LOW_RISK_PATHS, DEFAULT_SENSITIVE_PATHS, DEFAULT_CHAT } from './defaults.ts';
 import { HIRE_CAP_DROPPED, IDLE_RETIRE_DROPPED, LARGE_WINDOW_DROPPED } from './migrate.ts';
 import { ADAPTER_ID } from '../plugin-api/index.ts';
-import { CONNECTOR_LIMITS, GITHUB_LABEL_MAX_LENGTH, TERMINAL_HOST_LIMITS } from './limits.ts';
-import { parseConfig, UI_PATH_DROPPED } from './parse.ts';
+import { CONFIG_LIMITS, CONNECTOR_LIMITS, GITHUB_LABEL_MAX_LENGTH, TERMINAL_HOST_LIMITS } from './limits.ts';
+import { parseConfig, rawPluginDirsOf, UI_PATH_DROPPED } from './parse.ts';
 import { CONFIG_VERSION, type AccountBudget, type BudgetConfig } from './types.ts';
 import type { ConfigIssue } from './reader.ts';
 import { shortRsaPublicKey } from '../testing/short-rsa-key.ts';
@@ -1011,6 +1011,39 @@ describe('parseConfig', () => {
     assert.match(parsed.issues[0]?.message ?? '', /expected a connector id: lower-case words joined by -/);
     assert.deepEqual(parsed.config.connectors, { kept: { site: 'acme' } });
     assert.deepEqual(paths(parseConfig({ ...ROSTER, connectors: 'acme' }).issues), ['connectors']);
+  });
+
+  it('reads chat (#2473): each kind to its connector ids, the caps and the aliases, with the defaults left out', () => {
+    assert.deepEqual(parseConfig(ROSTER).config.chat, DEFAULT_CHAT);
+    const chat = { notices: { blocker: ['phone'], decision: ['phone', 'desk'] }, caps: { digestMinutes: 5 }, aliases: { shop: 'Shop' } };
+    const { config, issues } = parseConfig({ ...ROSTER, chat });
+    assert.deepEqual(issues, []);
+    assert.deepEqual(config.chat, { notices: chat.notices, caps: { ...DEFAULT_CHAT.caps, digestMinutes: 5 }, aliases: { shop: 'Shop' } });
+  });
+
+  it('fails the load on an unknown notice kind, a bad connector id, a cap past its bounds or a tree cap below a sender cap', () => {
+    const parsed = parseConfig({
+      ...ROSTER,
+      chat: { notices: { gossip: ['phone'], page: ['Phone'] }, caps: { digestMinutes: 0, perSenderPerHour: 40, treePerHour: 20 }, aliases: { web: 'a name far longer than twenty-four' } },
+    });
+    assert.deepEqual(paths(parsed.issues), ['chat.notices.gossip', 'chat.notices.page[0]', 'chat.caps.digestMinutes', 'chat.caps.treePerHour', 'chat.aliases.web']);
+    assert.match(parsed.issues[0]?.message ?? '', /the kinds are decision, blocker, page, meeting, answer/);
+    assert.deepEqual(parsed.config.chat.notices, { page: [] });
+  });
+
+  it("takes owner senders in a connector's section and leaves the section as written (#2473)", () => {
+    const connectors = { phone: { token: 'kept', senders: [{ id: '42', role: 'owner' }, { id: 'me@desk', role: 'owner' }] } };
+    const { config, issues } = parseConfig({ ...ROSTER, connectors });
+    assert.deepEqual(issues, []);
+    assert.deepEqual(config.connectors, connectors);
+  });
+
+  it('refuses a contact sender at load, and any role but owner, a stray key, a bad id or an id named twice (C5)', () => {
+    const senders = [{ id: '1', role: 'contact' }, { id: '2', role: 'admin' }, { id: '3', role: 'owner', name: 'x' }, { id: 'a b', role: 'owner' }, { id: '5', role: 'owner' }, { id: '5', role: 'owner' }];
+    const parsed = parseConfig({ ...ROSTER, connectors: { phone: { senders } } });
+    assert.deepEqual(paths(parsed.issues), ['connectors.phone.senders[0].role', 'connectors.phone.senders[1].role', 'connectors.phone.senders[2]', 'connectors.phone.senders[3].id', 'connectors.phone.senders[5].id']);
+    assert.match(parsed.issues[0]?.message ?? '', /contact senders wait for their own review/);
+    assert.deepEqual(paths(parseConfig({ ...ROSTER, connectors: { phone: { senders: 'me' } } }).issues), ['connectors.phone.senders']);
   });
 
   it('refuses more connector sections than the limit', () => {
@@ -2481,6 +2514,28 @@ describe('parseConfig', () => {
       assert.deepEqual(paths(bad.issues), ['open.headroom.maxTabs'], `maxTabs ${String(maxTabs)}`);
       assert.equal(bad.config.open.headroom.maxTabs, undefined);
     }
+  });
+
+  it('reads the plugin folders each session loads, refusing a path that is not an absolute folder on one line', () => {
+    assert.deepEqual(parseConfig(ROSTER).config.pluginDirs, []);
+    const set = parseConfig({ ...ROSTER, pluginDirs: ['/opt/app/teamrig', 'C:/app/plugins/pane', '~/plugins/teamrig'] });
+    assert.deepEqual(set.issues, []);
+    assert.deepEqual(set.config.pluginDirs, ['/opt/app/teamrig', 'C:/app/plugins/pane', '~/plugins/teamrig']);
+    const bad = parseConfig({ ...ROSTER, pluginDirs: ['/opt/app/teamrig', 'plugins/teamrig', '/opt/a\nb', 7] });
+    assert.deepEqual(paths(bad.issues), ['pluginDirs[1]', 'pluginDirs[2]', 'pluginDirs[3]']);
+    assert.match(bad.issues[0]?.message ?? '', /expected an absolute folder path, or one from ~\/, on one line/);
+    assert.deepEqual(bad.config.pluginDirs, ['/opt/app/teamrig']);
+    assert.deepEqual(paths(parseConfig({ ...ROSTER, pluginDirs: '/opt/app/teamrig' }).issues), ['pluginDirs']);
+    const long = `/${'p'.repeat(CONFIG_LIMITS.pluginDirs.maxLength)}`;
+    assert.deepEqual(paths(parseConfig({ ...ROSTER, pluginDirs: [long] }).issues), ['pluginDirs[0]']);
+  });
+
+  it("reads a config's raw plugin folders when it does not load: absolute or ~/ strings only, ~ read from home (#3037)", () => {
+    const text = JSON.stringify({ configVersion: 'x', pluginDirs: ['/opt/app/teamrig', '~/plugins/teamrig', 'plugins/teamrig', '/opt/a\nb', 7] });
+    assert.deepEqual(rawPluginDirsOf(text, '/srv/u'), ['/opt/app/teamrig', '/srv/u/plugins/teamrig']);
+    assert.deepEqual(rawPluginDirsOf(JSON.stringify({ pluginDirs: '/opt/app/teamrig' }), '/srv/u'), []);
+    assert.deepEqual(rawPluginDirsOf('[]', '/srv/u'), []);
+    assert.deepEqual(rawPluginDirsOf('{ "pluginDirs": ["/opt/app"], not json', '/srv/u'), []);
   });
 
   it('reads whether the idle pass runs and the sessions it keeps open, refusing a mode it does not know or a session not on the team', () => {

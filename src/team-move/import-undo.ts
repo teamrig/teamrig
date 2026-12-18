@@ -6,10 +6,12 @@ import { ID_PATTERN } from '../core/ids.ts';
 import { parseObject } from '../core/jsonl.ts';
 import { isHostMoveKind, type HostMoveKind } from '../ports/host/index.ts';
 import { sha256Of } from '../setup/backup.ts';
+import { TASK_ID } from '../register/model.ts';
 import { isProjectSegment } from './bundle-format.ts';
 import { bundlePathProblem } from './bundle-manifest.ts';
 import { linkOnPath } from './import-apply.ts';
-import { IMPORT_RECORD_FORMAT, IMPORT_RECORD_PATH } from './import-writes.ts';
+import { EVENTS_PATH } from './import-checks.ts';
+import { IMPORT_RECORD_FORMAT, IMPORT_RECORD_PATH, taskIdsIn } from './import-writes.ts';
 
 /**
  * The undo of a team import (T5476 design, rollback; T6036): it reads the import record a team's folder keeps
@@ -68,6 +70,11 @@ export type UndoPlan =
       readonly hostFiles: readonly UndoHostFile[];
       /** Each entry in the folder the record does not list, as its path from the folder: kept. */
       readonly extras: readonly string[];
+      /**
+       * Each task the team added since the import, in the events file the undo keeps as changed (T6524): empty when it
+       * is unchanged or gone; undefined when the record, written before T6524, lists no tasks to tell them apart.
+       */
+      readonly addedTasks: readonly string[] | undefined;
       /** The sha256 of each file the plan removes, read again right before its removal. */
       readonly sha256s: ReadonlyMap<string, string>;
     }
@@ -100,6 +107,8 @@ interface ReadRecord {
   readonly manifestSha256: string;
   readonly files: readonly RecordedFile[];
   readonly hostFiles: readonly RecordedHostFile[];
+  /** The task ids the import wrote; undefined in a record written before T6524. */
+  readonly tasks: readonly string[] | undefined;
 }
 
 function placed(folder: string, path: string): string {
@@ -212,7 +221,44 @@ function recordOf(text: string, team: string): ReadRecord | string {
   if (typeof hostFiles === 'string') {
     return hostFiles;
   }
-  return { at, manifestSha256, files: listed, hostFiles };
+  const tasks = recordedTasksOf(record['tasks']);
+  if (typeof tasks === 'string') {
+    return tasks;
+  }
+  return { at, manifestSha256, files: listed, hostFiles, tasks };
+}
+
+/** The task ids the record lists, undefined when it lists none (written before T6524), or why they cannot be read. */
+function recordedTasksOf(value: unknown): string[] | undefined | string {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(value)) {
+    return 'its tasks is no list';
+  }
+  const ids: string[] = [];
+  for (const id of value) {
+    if (typeof id !== 'string' || !TASK_ID.test(id)) {
+      return 'a tasks entry is no task id';
+    }
+    ids.push(id);
+  }
+  return ids;
+}
+
+/**
+ * The tasks the team added since the import, in the events file the plan keeps as changed: each id it names now that
+ * the record does not. Undefined when the record lists no tasks; empty when the file is not changed.
+ */
+async function addedTasksOf(files: Files, folder: string, planned: readonly UndoFile[], recorded: readonly string[] | undefined): Promise<string[] | undefined> {
+  if (!planned.some((file) => file.path === EVENTS_PATH && file.state === 'changed')) {
+    return [];
+  }
+  if (recorded === undefined) {
+    return undefined;
+  }
+  const imported = new Set(recorded);
+  return taskIdsIn((await files.read(placed(folder, EVENTS_PATH))) ?? '').filter((id) => !imported.has(id));
 }
 
 /** Each listed AI CLI file as it stands now, or why the undo is refused: a folder the port no longer names, or a link. */
@@ -324,7 +370,8 @@ export async function planUndo(input: UndoInput): Promise<UndoPlan> {
     return refused(hostFiles);
   }
   const extras = await extrasIn(files, folder, record.files.map((file) => file.path));
-  return { kind: 'planned', team, folder, at: record.at, manifestSha256: record.manifestSha256, files: planned, hostFiles, extras, sha256s };
+  const addedTasks = await addedTasksOf(files, folder, planned, record.tasks);
+  return { kind: 'planned', team, folder, at: record.at, manifestSha256: record.manifestSha256, files: planned, hostFiles, extras, addedTasks, sha256s };
 }
 
 /** What the undo did: the files it removed and kept, and whether the team's folder is gone. */

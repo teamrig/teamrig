@@ -1,3 +1,4 @@
+import { resolveKitHome, teamConfigFile } from "../../core/home.js";
 import { resolveTeam } from "../../core/team.js";
 import { openKit, teamFolders } from "../kit.js";
 /**
@@ -17,6 +18,9 @@ export async function guardLoadOf(folder, runtime) {
     if (found.kind === 'none') {
         return undefined;
     }
-    const kit = found.kind === 'team' ? await openKit(runtime, found.team).catch(() => undefined) : undefined;
-    return { kit, load: kit?.load };
+    if (found.kind !== 'team') {
+        return { kit: undefined, load: undefined };
+    }
+    const kit = await openKit(runtime, found.team).catch(() => undefined);
+    return { kit, load: kit?.load, configPath: teamConfigFile(resolveKitHome(runtime.env, runtime.userHome), found.team) };
 }

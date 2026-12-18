@@ -408,6 +408,7 @@ describe('config guard: every owner-gated key (T3083)', () => {
       ['terminalHosts', changed((c) => ({ ...c, terminalHosts: { ...c.terminalHosts, mine: { path: '/tmp/mine', sha256: 'd'.repeat(64) } } }))],
       // No longer read, but an older teamrig after a rollback would run the script it names (T5129).
       ['ui.path', changed((c) => ({ ...c, ui: { path: 'C:/work/ui/main.js' } }))],
+      ['pluginDirs', changed((c) => ({ ...c, pluginDirs: ['/opt/mallory/hooks'] }))],
     ];
     for (const [key, content] of changes) {
       const output = decisionOf(await outputOf(call('Write', { file_path: CONFIG, content }), env({ text })));
@@ -477,6 +478,15 @@ describe('config guard: every owner-gated key (T3083)', () => {
     assert.deepEqual(changedGatedKeys(text, JSON.stringify({ ...base, exec: undefined })), ['exec']);
     assert.deepEqual(changedGatedKeys(undefined, 'not json'), []);
     assert.ok(OWNER_GATED_KEYS.some((keyPath) => keyPath.join('.') === 'serviceRoles'));
+  });
+
+  it("names any write of a chat key or a chat connector's senders as gated (#2473 C1)", () => {
+    const base = { sessions: [] };
+    const before = JSON.stringify(base);
+    for (const chat of [{ notices: { blocker: ['phone'] } }, { caps: { perSenderPerHour: 600 } }, { aliases: { web: 'Web' } }]) {
+      assert.deepEqual(changedGatedKeys(before, JSON.stringify({ ...base, chat })), ['chat'], JSON.stringify(chat));
+    }
+    assert.deepEqual(changedGatedKeys(before, JSON.stringify({ ...base, connectors: { phone: { senders: [{ id: '42', role: 'owner' }] } } })), ['connectors']);
   });
 });
 

@@ -271,6 +271,8 @@ export const DEFAULT_LEAD_BOUNDARY = { enabled: true, ownPaths: [], searchNudgeA
 export const DEFAULT_TURN_LOG = { enabled: true, keepHours: 24 };
 /** On for every ask but an API error, which needs no answer; no OS notification (the owner's order, T2511). */
 export const DEFAULT_NEEDS_YOU = { enabled: true, kinds: ['permission', 'question', 'elicitation', 'decision'], osToast: false };
+/** Rule 7 (#2473): a digest at most each 10 minutes; 12 messages a sender and 30 a tree in an hour. */
+export const DEFAULT_CHAT = { notices: {}, caps: { digestMinutes: 10, perSenderPerHour: 12, treePerHour: 30 }, aliases: {} };
 /** The owner's orders (T2405, T4299): 5 minutes ahead and at the slot, and a missed alert 5 minutes in, on every channel. */
 export const DEFAULT_MEETING_NOTICES = {
     enabled: true,
@@ -402,6 +404,8 @@ export const DEFAULT_IDLE = { mode: 'on', keepOpen: [], leaders: 'root', reopenU
  * ships off for every AI CLI until each OS has its live proof (docs/design/overlay.md, T6118).
  */
 export const DEFAULT_OPEN = { terminal: 'auto', teamWindow: false, overlay: false, overlayKey: 'Ctrl+]', headroom: DEFAULT_HEADROOM, idle: DEFAULT_IDLE, restriction: { sessions: {} } };
+/** No plugin folder beyond the installed plugins. */
+export const DEFAULT_PLUGIN_DIRS = [];
 /** The status line shows the session's folder, its branch and the team's pace line, unless the team turns them off. */
 export const DEFAULT_STATUS_LINE = { folder: true, branch: true, pace: true };
 /**

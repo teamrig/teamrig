@@ -280,7 +280,16 @@ export function undoLines(plan: Extract<UndoPlan, { kind: 'planned' }>): string[
     ...of('changed').map((path) => `CHANGED ${path}: changed since the import, kept`),
     ...of('gone').map((path) => `GONE ${path}`),
     ...plan.extras.map((path) => `EXTRA ${path}: not written by the import, kept`),
+    ...addedTaskLines(plan.addedTasks),
   ];
+}
+
+/** Each task the team added since the import, which the kept events file holds; one line when the record cannot tell. */
+function addedTaskLines(added: readonly string[] | undefined): string[] {
+  if (added === undefined) {
+    return ['ADDED unknown: the import record lists no tasks, so the tasks added since the import cannot be told apart'];
+  }
+  return added.map((id) => `ADDED ${id}: added since the import, kept in the changed events file`);
 }
 
 export function undoneLines(team: string, applied: UndoApplied): string[] {

@@ -29,6 +29,7 @@ import { askVerdictOf, asksFolderOf, asksNowOf, handedPrompt, handedToast, WakeA
 import { dayStartPrompt, dayStartToast, decideDayStart, dueMoments, startableTasks, } from "../../wake/day-start.js";
 import { decideWake, effectivePriority, HELD_PRIORITY, pileUpOf, wakeCost, wakeRestOf } from "../../wake/decide.js";
 import { isExemptFromRest, restExemptionOf } from "../../wake/exempt.js";
+import { startableUnderGate } from "../../wake/start-gate.js";
 import { apiRetryPrompt, apiRetryToast } from "../../wake/api-retry.js";
 import { limitResumePrompt, limitResumeToast } from "../../wake/limit-resume.js";
 import { loginRetryPrompt, loginRetryToast } from "../../wake/login-retry.js";
@@ -37,6 +38,7 @@ import { logWake, WakeStore } from "../../wake/store.js";
 import { noPositionals } from "../args.js";
 import { teamZone } from "../kit.js";
 import { startDailyRollup } from "../rollup-start.js";
+import { readStartGate } from "../start-gate.js";
 import { EXIT } from "../runtime.js";
 import { readMeasuredTurns, readTodayWPerPct } from "../stored-week.js";
 import { teamRegister } from "../team-register.js";
@@ -189,10 +191,17 @@ async function pokeOf(runtime, scope, tasks, elsewhere, state, now) {
         return { kind: 'none' };
     }
     const zone = teamZone(config, runtime);
-    const startable = startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config));
     const lastTurnAt = await sessionTranscriptsIfKnown(runtime)?.lastWriteOf([tab]);
     const idleMs = config.rush.pokeAfterMinutes * MINUTE_MS;
-    const pokeInput = { rush, startable, lastTurnAt, now, idleMs, lastPokeAt: state.settled.poke, queued: new Set() };
+    const unGated = { rush, startable: startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config)), lastTurnAt, now, idleMs, lastPokeAt: state.settled.poke, queued: new Set() };
+    const first = decideRushPoke(unGated);
+    if (first.kind !== 'poke') {
+        return first;
+    }
+    // The WIP rule's gate is read only once a poke is due: a poke naming work the rule refuses at its start sends the
+    // session to a refusal, then pokes it again (T6549).
+    const startable = startableUnderGate(unGated.startable, tasks, elsewhere, now, zone, await readStartGate(runtime, kit.paths, config, tasks, now));
+    const pokeInput = { ...unGated, startable };
     const due = decideRushPoke(pokeInput);
     if (due.kind !== 'poke') {
         return due;
@@ -251,10 +260,16 @@ async function momentsOf(runtime, scope, login, tasks, elsewhere, state, now) {
     }
     const { next } = dayStart;
     const none = { verdict: { kind: 'none' }, state, lastTurnAt: undefined, next, watch: [] };
-    const startable = startableTasks(tasks, elsewhere, id, now, teamZone(config, runtime), parkRulesOf(config));
+    const zone = teamZone(config, runtime);
+    const unGated = startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config));
     const logged = activeBurst((await new BurstLog(runtime.files, kit.paths.bursts).read()).records, now, undefined);
     const inBurst = logged?.sessions.includes(id) === true ? logged : undefined;
-    if (startable.length === 0 || dueMoments(now, dayStart.at, inBurst, state.settled).length === 0) {
+    if (unGated.length === 0 || dueMoments(now, dayStart.at, inBurst, state.settled).length === 0) {
+        return none;
+    }
+    // The WIP rule's gate is read only once a moment is due, so a pass with none costs no more reads (T6549).
+    const startable = startableUnderGate(unGated, tasks, elsewhere, now, zone, await readStartGate(runtime, kit.paths, config, tasks, now));
+    if (startable.length === 0) {
         return none;
     }
     const facts = await budgetFactsOf(runtime, { kit, config, roster, id }, undefined);

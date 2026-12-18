@@ -1,8 +1,9 @@
 import { DEFAULT_REGISTER } from "../config/defaults.js";
 import { formatConfig } from "../config/load.js";
 import { isRecord } from "../core/guards.js";
-import { toJsonlLine } from "../core/jsonl.js";
+import { parseJsonl, toJsonlLine } from "../core/jsonl.js";
 import { eventRecord, TASK_LINE_VERSION } from "../register/events.js";
+import { TASK_ID } from "../register/model.js";
 import { sha256Of } from "../setup/backup.js";
 import { EVENTS_PATH } from "./import-checks.js";
 import { withoutBudgetKeys } from "./parent-supply.js";
@@ -21,7 +22,8 @@ export const IMPORT_RECORD_PATH = 'state/imported.json';
 /**
  * The import record's format, raised when a field changes meaning, so an undo never misreads a newer record. Format 2
  * (T6608) adds `hostFiles`, the AI CLIs' own files the import wrote outside the teams folder; a format 1 record has
- * none, and the undo still reads it.
+ * none, and the undo still reads it. `tasks` (T6524), the task ids the import wrote, came later in format 2: an older
+ * teamrig skips it, and a record without it only leaves the undo unable to name the tasks added since.
  */
 export const IMPORT_RECORD_FORMAT = 2;
 function writeOf(path, text) {
@@ -118,8 +120,23 @@ function recordedHostFile(file) {
         sha256: file.sha256,
     };
 }
+/**
+ * Each task id an events file's lines name, once, in the order they first appear: a line in a newer or damaged shape
+ * counts too, so the undo never shows a task the import wrote as one added since (T6524).
+ */
+export function taskIdsIn(text) {
+    const ids = new Set();
+    for (const line of parseJsonl(text).records) {
+        const id = line.record['id'];
+        if (typeof id === 'string' && TASK_ID.test(id)) {
+            ids.add(id);
+        }
+    }
+    return [...ids];
+}
 /** The import record's text: what an undo needs to remove exactly what the import wrote and nothing changed since. */
 function recordOf(team, files, hostFiles, input) {
+    const events = files.find((file) => file.path === EVENTS_PATH);
     const record = {
         format: IMPORT_RECORD_FORMAT,
         team: team.name,
@@ -127,6 +144,8 @@ function recordOf(team, files, hostFiles, input) {
         manifestSha256: input.manifestSha256,
         files: files.map((file) => ({ path: file.path, sha256: file.sha256 })),
         hostFiles: hostFiles.map(recordedHostFile),
+        // The tasks the import wrote, so the undo can name each one the team added since (T6524); none when it wrote no events.
+        tasks: events === undefined ? [] : taskIdsIn(Buffer.from(events.bytes).toString('utf8')),
     };
     return writeOf(IMPORT_RECORD_PATH, `${JSON.stringify(record, null, 2)}\n`);
 }

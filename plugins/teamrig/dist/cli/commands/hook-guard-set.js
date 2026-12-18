@@ -23,7 +23,7 @@ export function setMembersOf(deps) {
             'pass-record-guard',
             guardMember(async (runtime, guard, event) => (await import("./hook-pass-record-guard.js")).passRecordGuardReplyOf(runtime, event, () => Promise.resolve(guard))),
         ],
-        ['install-guard', guardMember(async (runtime, _guard, event) => (await import("./hook-install-guard.js")).installGuardReplyOf(runtime, event))],
+        ['install-guard', guardMember(async (runtime, guard, event) => (await import("./hook-install-guard.js")).installGuardReplyOf(runtime, event, () => Promise.resolve(guard)))],
         ['service-role-guard', guardMember(async (...call) => (await import("./hook-service-role-guard.js")).serviceRoleGuardReplyOf(...call))],
         ['picker-guard', passMember(async (runtime, _guard, event) => (await import("./hook-picker-guard.js")).pickerGuardReplyOf(runtime, event))],
         ['readonly-allow', passMember(async (runtime, _guard, event) => (await import("./hook-readonly-allow.js")).readonlyAllowReplyOf(runtime, event))],

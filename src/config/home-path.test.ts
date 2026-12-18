@@ -43,6 +43,7 @@ describe('expandConfigHomePaths', () => {
     alerts: { pageWebhookFile: '~/.secrets/hook.txt' },
     budget: { statusSnapshotDir: '~/snapshots' },
     refresh: { handoverDir: '~/handover' },
+    pluginDirs: ['~/plugins/teamrig', '/opt/plugins/pane'],
     delivery: {
       dir: '~/deploys',
       queue: { lockPath: '~/locks/host.lock' },
@@ -66,6 +67,7 @@ describe('expandConfigHomePaths', () => {
     assert.equal(expanded.alerts.pageWebhookFile, '/u/.secrets/hook.txt');
     assert.equal(expanded.budget.statusSnapshotDir, '/u/snapshots');
     assert.equal(expanded.refresh.handoverDir, '/u/handover');
+    assert.deepEqual(expanded.pluginDirs, ['/u/plugins/teamrig', '/opt/plugins/pane']);
     assert.equal(expanded.delivery.dir, '/u/deploys');
     assert.equal(expanded.delivery.queue.lockPath, '/u/locks/host.lock');
     const { web, api } = expanded.delivery.repos;

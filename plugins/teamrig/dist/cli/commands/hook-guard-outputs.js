@@ -19,7 +19,7 @@ export async function bashGuardAnswersOf(runtime, guard, event) {
         execGuardReplyOf(runtime, guard, event),
         dbWriteGuardReplyOf(runtime, guard, event),
         serviceRoleGuardReplyOf(runtime, guard, event),
-        installGuardReplyOf(runtime, event),
+        installGuardReplyOf(runtime, event, () => Promise.resolve(guard)),
     ]);
     return [...answers, secretGuardReplyOf(runtime, guard, event), passRecordGuardReply(event, runtime.userHome)];
 }

@@ -7,7 +7,8 @@ import { FakeHttp } from '../testing/fake-http.ts';
 import { recordingRunner } from '../testing/waking-host.ts';
 import { chatDeclarationData, connectorDeclarationData } from '../testing/manifests.ts';
 import { chatCredentialPrefix, isChatCredentialName } from './chat.ts';
-import { connectorDeclarationProblems, defineChatConnector, defineConnector, isConnectorDeclaration, type ConnectorDeclaration } from './connector.ts';
+import type { JsonRecord } from '../core/guards.ts';
+import { CHAT_SENDERS_KEY, connectorDeclarationProblems, defineChatConnector, defineConnector, isConnectorDeclaration, type ConnectorDeclaration } from './connector.ts';
 import type { ChatDeps } from './chat.ts';
 import { isRecord } from '../core/guards.ts';
 
@@ -91,6 +92,23 @@ describe('defineChatConnector (#2473 review C2)', () => {
 
   it('is the only way to make a chat connector: defineConnector refuses the chat kind', () => {
     assert.throws(() => defineConnector({ declaration: DECLARATION, parseConfig: () => ({}), create: () => ({}) }), /made by defineChatConnector/);
+  });
+
+  it("keeps the senders of its section from it: they are core's key, never a stray one or the connector's to read (#2473)", () => {
+    let seen: JsonRecord | undefined;
+    const adapter = defineChatConnector({
+      declaration: { ...DECLARATION, configKeys: { token: 'the token' } },
+      parseConfig: (section) => {
+        seen = section;
+        return {};
+      },
+      create: () => new FakeChat(),
+    });
+    const problems: string[] = [];
+    adapter.configure({ token: 'x', senders: [{ id: '42', role: 'owner' }], extra: 1 }, (key) => problems.push(key));
+    assert.deepEqual(seen, { token: 'x', extra: 1 });
+    assert.deepEqual(problems, ['extra']);
+    assert.equal(CHAT_SENDERS_KEY, 'senders');
   });
 
   it('names its own keys by prefix, or the prefix, a dot and more, which no connector id can hold', () => {

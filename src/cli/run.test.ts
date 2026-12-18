@@ -1120,6 +1120,20 @@ describe('runCli: hook install-guard', () => {
     }
   });
 
+  it('keeps the install and the hook files refused on a config that names plugin folders and does not load, alone and in the set (#3037)', async () => {
+    const kit = new CliHarness('{ "pluginDirs": ["~/plugins/kit"], not json');
+    for (const command of [['hook', 'install-guard'], ['hook', 'guards', 'install-guard']]) {
+      for (const path of [join(KIT, 'current.json'), join(userHome, '.codex', 'hooks.json')]) {
+        const result = await kit.run(command, { ...run, stdin: write(path) });
+        assert.equal(decisionOf(result), 'deny', `${command.join(' ')}: ${path}`);
+        assert.match(reasonOf(result) ?? '', /^teamrig install guard: this Write writes /);
+        assert.deepEqual(result.stderr, []);
+      }
+      // No config, so no plugin folder to guard: the call goes on, with no error.
+      assert.deepEqual(await kit.run(command, { ...run, stdin: write(join(userHome, 'plugins', 'kit', 'hooks.json')) }), { code: EXIT.ok, stdout: [], stderr: [] });
+    }
+  });
+
   it("refuses a session's write of a team's import record, by a file tool or a shell line (T5950)", async () => {
     const kit = new CliHarness();
     const record = join(KIT, 'teams', 'app', 'state', 'imported.json');

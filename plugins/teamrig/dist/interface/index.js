@@ -17,6 +17,7 @@ export { planBody, } from "./plan.js";
 export { decisionsBody } from "./decisions.js";
 export { refOf } from "./ref.js";
 export { repliesBody } from "./replies.js";
+export { usageBody } from "./usage.js";
 export { revisionText } from "./revision.js";
 export { sessionsBody, } from "./sessions.js";
 export { statsBody, } from "./stats.js";

@@ -130,6 +130,13 @@
         "resource changes"
       ]
     },
+    "pluginDirs": {
+      "description": "Plugin folders each session's Claude Code loads with --plugin-dir: a teamrig, or a plugin beside it, that runs from a copy Claude Code has not installed, such as one bundled with another app or a checkout. Each is an absolute folder, or one from ~/ (the user's home folder), holding .claude-plugin/plugin.json; teamrig launch refuses to start while one does not. Set only here, never from the environment, so nothing a session's caller sets chooses the hooks every session runs; owner-gated: the config guard refuses a session's own edit of it, the owner sets it. The install guard refuses a session's write in a listed folder, and a shell line naming one, also while the config does not load; give each a name of its own, since a shell line naming any path through a folder of the same name (plugins, say) is refused too. Empty: the installed plugins only.",
+      "type": "array",
+      "maxItems": 8,
+      "items": { "type": "string", "maxLength": 260, "pattern": "^(?:~(?:[\\\\/]|$)|(?:[A-Za-z]:)?[\\\\/])[^\\r\\n]*$" },
+      "default": []
+    },
     "securityGates": {
       "description": "The owner gates (each one of ownerGates) whose cards reach the owner only with the security reviewer's verdict on the card, recorded by teamrig audit --verdict. A card edited after the verdict waits for a new one. With the key absent, permissions where ownerGates names it.",
       "type": "array",
@@ -1907,11 +1914,29 @@
       "default": {}
     },
     "connectors": {
-      "description": "Each connector's own settings, by the connector's id: a connector is the adapter that reaches an outside tool holding issues or code. The keys under an id are that connector's, so it reads and checks them itself, and a key it does not take is refused by the command that reaches the connector, naming the keys it takes. Only the owner changes it, since it says what outside tool a connector reaches and how.",
+      "description": "Each connector's own settings, by the connector's id: a connector is the adapter that reaches an outside tool holding issues or code, or a chat app the user reads notices on. The keys under an id are that connector's, so it reads and checks them itself, and a key it does not take is refused by the command that reaches the connector, naming the keys it takes. A chat connector's section also takes senders, which teamrig reads itself: a list of { id, role }, the app's own user id and owner, the only role taken yet. Only the owner changes it, since it says what outside tool a connector reaches and how.",
       "type": "object",
       "maxProperties": 16,
       "propertyNames": { "type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$" },
-      "additionalProperties": { "type": "object" },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "senders": {
+            "description": "A chat connector's senders, read by teamrig, not the connector: each the app's own user id and its role. owner is the only role taken yet; a contact is refused at load until its own review.",
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "required": ["id", "role"],
+              "additionalProperties": false,
+              "properties": {
+                "id": { "description": "The user's id in the chat app, as text.", "type": "string", "pattern": "^[A-Za-z0-9_@.:-]{1,64}$" },
+                "role": { "description": "What the user is to the team: owner.", "enum": ["owner"] }
+              }
+            }
+          }
+        }
+      },
       "default": {}
     },
     "terminalHosts": {
@@ -1948,6 +1973,57 @@
         }
       },
       "default": {}
+    },
+    "chat": {
+      "description": "The team's chat notices (#2473): which chat connector gets each kind of notice, how notices fold and how many go out in an hour, and a team's short name in the chat. Only a team's lead and the host's alert jobs send; a worker reaches the user through its leader. A notice holds ids, statuses and counts; the free text of a decision's question, a blocker's title or an answer is redacted first and not sent when a secret or private shape is left. Only the owner changes it, since a session that could map a kind could send the team's data out. See docs/chat.md.",
+      "type": "object",
+      "properties": {
+        "notices": {
+          "description": "Each notice kind (decision, blocker, page, meeting, answer) to the ids of the chat connectors it goes to, each a section under connectors. A kind left out goes to none; with this map empty and exactly one chat connector configured, every kind goes to it.",
+          "type": "object",
+          "propertyNames": { "enum": ["decision", "blocker", "page", "meeting", "answer"] },
+          "additionalProperties": {
+            "type": "array",
+            "maxItems": 8,
+            "items": { "type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$" }
+          },
+          "default": {}
+        },
+        "caps": {
+          "description": "Rule 7's numbers. A blocker or a page goes out on its own at once; every other notice folds into one digest per sender. Past a cap, a notice is held and counted, never dropped, and goes out once the hour has room.",
+          "type": "object",
+          "properties": {
+            "digestMinutes": {
+              "description": "A sender's notices that are not urgent go out as one digest at most this often.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1440,
+              "default": 10
+            },
+            "perSenderPerHour": {
+              "description": "The messages one sender (a team's lead, or the host's alert jobs) sends in an hour.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 600,
+              "default": 12
+            },
+            "treePerHour": {
+              "description": "The messages every sender of the tree sends together in an hour; at least perSenderPerHour.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600,
+              "default": 30
+            }
+          }
+        },
+        "aliases": {
+          "description": "A team's short name on a notice's first line, by team id; a team left out shows its id.",
+          "type": "object",
+          "maxProperties": 64,
+          "additionalProperties": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]{0,23}$" },
+          "default": {}
+        }
+      }
     },
     "alerts": {
       "description": "The alerting rule the core rules state, and where a page to the owner goes.",
