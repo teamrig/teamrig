@@ -1,11 +1,12 @@
 import { join } from 'node:path';
 import { rollupFileName } from '../../budget/rollup-file.ts';
 import { SecretScanner } from '../../core/secrets.ts';
+import { once } from '../../core/once.ts';
 import { MS_PER_DAY } from '../../core/time.ts';
 import { usageBody } from '../../interface/index.ts';
 import { accountWeekOn } from '../account-teams.ts';
 import { capped, rangeDaysOf, usageCutsOf, weekRateOf } from '../budget-usage.ts';
-import { once, stampsOf, type DocumentSource, type ReadScope } from './read-source.ts';
+import { stampsOf, type DocumentSource, type ReadScope } from './read-source.ts';
 
 /**
  * `usage`: where the W of `--range` went, from the team's daily rollups, cut by session, project folder and task at
