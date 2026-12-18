@@ -1200,7 +1200,7 @@ export async function mergeRun(args: MergeArgs, deps: MergeDeps, gate: MergeGate
     proof,
     deps.out,
     supersedeFrom(gh, repo, profile.main, pullCommitsOf(git, profile.main, profile.regenerated), deps.out),
-    queued ? queueLanding(gh, main, deps.waiter, polling) : directLanding(gh, main, { waiter: deps.waiter, polling: MERGE_SETTLE }),
+    queued ? queueLanding(gh, main, deps.waiter, polling, profile.summary) : directLanding(gh, main, { waiter: deps.waiter, polling: MERGE_SETTLE }),
     { waiter: deps.waiter, polling: PULL_HEAD_SETTLE },
     status,
   );

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Gh } from './github.ts';
 import type { MainBranch, MergeRequest, Waiter } from './merge.ts';
-import { mergeGroupFailure, parseQueueRead, queueLanding } from './merge-queue.ts';
+import { UNSTARTED_REQUEUES, describeGroupFailure, failedUnstartedOnly, mergeGroupFailure, parseQueueRead, queueLanding } from './merge-queue.ts';
 import type { PullRequest } from './pulls.ts';
 
 const REPO = 'Owner/repo';
@@ -13,6 +13,8 @@ const MINUTE = 60_000;
 const PULL: PullRequest = { number: 7, url: 'https://github.com/Owner/repo/pull/7', headRef: 'dev', headSha: SHA, baseRef: 'main' };
 const REQUEST: MergeRequest = { repo: REPO, head: 'dev', base: 'main', sha: SHA, title: 'Merge dev', body: '', lacks: null, opens: true, labels: [], unlinked: null, reachRefused: null };
 const POLLING = { intervalMs: 30_000, timeoutMs: 10 * MINUTE };
+/** The job that fails whenever another job of its run did (repos.json `summary`). */
+const SUMMARY = 'every check passed';
 
 /** A head pushed to the pull request after SHA was approved. */
 const OTHER = 'other99eeee';
@@ -21,7 +23,7 @@ const OTHER = 'other99eeee';
 type Round =
   | { kind: 'queued'; state: string; position: number; head?: string }
   | { kind: 'merged'; commit?: string | null; head?: string }
-  | { kind: 'out' }
+  | { kind: 'out'; removed?: { id: string; reason: string } }
   | { kind: 'error'; message: string };
 
 interface Options {
@@ -30,6 +32,8 @@ interface Options {
   removedBefore?: { id: string; reason: string };
   removedAfter?: { id: string; reason: string };
   enqueue?: Error;
+  /** Thrown by each enqueue call after the first one. */
+  requeue?: Error;
   /** The merge group runs (REST) and the failed run's jobs. */
   runs?: readonly Record<string, unknown>[];
   jobs?: readonly Record<string, unknown>[];
@@ -52,11 +56,13 @@ function fakeQueue(options: Options): FakeQueue {
     if (query.startsWith('query=mutation')) {
       enqueued.push([...args]);
       if (options.enqueue !== undefined) throw options.enqueue;
+      if (options.requeue !== undefined && enqueued.length > 1) throw options.requeue;
       return JSON.stringify({ data: { enqueuePullRequest: { mergeQueueEntry: { state: 'QUEUED', position: 1 } } } });
     }
     if (args[1] === 'graphql') {
       const round = options.rounds[Math.min(reads, options.rounds.length - 1)] ?? { kind: 'out' };
-      const removed = enqueued.length > 0 && reads > 0 ? (options.removedAfter ?? options.removedBefore) : options.removedBefore;
+      const timeline = enqueued.length > 0 && reads > 0 ? (options.removedAfter ?? options.removedBefore) : options.removedBefore;
+      const removed = round.kind === 'out' && round.removed !== undefined ? round.removed : timeline;
       reads += 1;
       if (round.kind === 'error') throw new Error(round.message);
       const commit = round.kind === 'merged' ? (round.commit === undefined ? MERGED : round.commit) : null;
@@ -108,12 +114,12 @@ function fakeWaiter(): Waiter & { slept: number[] } {
 
 async function land(queue: FakeQueue, main: MainBranch = fakeMain(), waiter: Waiter = fakeWaiter()) {
   const lines: string[] = [];
-  const result = await queueLanding(queue.gh, main, waiter, POLLING).land(PULL, REQUEST, line => lines.push(line));
+  const result = await queueLanding(queue.gh, main, waiter, POLLING, SUMMARY).land(PULL, REQUEST, line => lines.push(line));
   return { result, lines };
 }
 
 test('queueLanding: never holds a head back for main moving, as the queue tests it on main', () => {
-  assert.equal(queueLanding(fakeQueue({ rounds: [] }).gh, fakeMain(), fakeWaiter(), POLLING).behind(REQUEST), null);
+  assert.equal(queueLanding(fakeQueue({ rounds: [] }).gh, fakeMain(), fakeWaiter(), POLLING, SUMMARY).behind(REQUEST), null);
 });
 
 test('queueLanding: enqueues the approved head and lands once main holds the merge commit', async () => {
@@ -194,10 +200,10 @@ test("queueLanding: an ejected pull request is refused with GitHub's reason and 
       { id: 11, name: 'CI', head_branch: 'gh-readonly-queue/main/pr-70-ccc', conclusion: 'failure', html_url: 'https://github.com/Owner/repo/actions/runs/11' },
     ],
     jobs: [
-      { name: 'test (windows-latest)', conclusion: 'failure' },
-      { name: 'test (ubuntu-latest)', conclusion: 'success' },
-      { name: 'every check passed', conclusion: 'failure' },
-      { name: 'dependency-review', conclusion: 'skipped' },
+      { name: 'test (windows-latest)', status: 'completed', conclusion: 'failure', steps: [{}] },
+      { name: 'test (ubuntu-latest)', status: 'completed', conclusion: 'success', steps: [{}] },
+      { name: 'every check passed', status: 'completed', conclusion: 'failure', steps: [{}] },
+      { name: 'dependency-review', status: 'completed', conclusion: 'skipped', steps: [] },
     ],
   });
   const { result } = await land(queue);
@@ -273,4 +279,77 @@ test('mergeGroupFailure: null when the newest group run of the pull request pass
   const runs = (conclusion: string | null) => fakeQueue({ rounds: [], runs: [{ id: 3, name: 'CI', head_branch: 'gh-readonly-queue/main/pr-7-x', conclusion, html_url: 'u' }] }).gh;
   assert.equal(mergeGroupFailure(runs('success'), REPO, 'main', 7), null);
   assert.equal(mergeGroupFailure(runs(null), REPO, 'main', 7), null);
+});
+
+/** A merge group run of #7 that failed, and its jobs: a macOS leg no runner took, a passed leg, the summary echoing them. */
+const FAILED_RUN = { id: 9, name: 'CI', head_branch: 'gh-readonly-queue/main/pr-7-bbb', conclusion: 'failure', html_url: 'https://github.com/Owner/repo/actions/runs/9', run_attempt: 1 };
+const UNTAKEN = { name: 'test (macos-latest)', status: 'completed', conclusion: 'cancelled', steps: [] };
+const PASSED = { name: 'test (ubuntu-latest)', status: 'completed', conclusion: 'success', steps: [{}] };
+const ECHO = { name: SUMMARY, status: 'completed', conclusion: 'failure', steps: [{}] };
+const QUEUED: Round = { kind: 'queued', state: 'AWAITING_CHECKS', position: 1 };
+const dropped = (id: string, reason = 'FAILED_CHECKS'): Round => ({ kind: 'out', removed: { id, reason } });
+const REQUEUED = `#7 left the merge queue only because no runner took test (macos-latest): enqueued it again at ${SHA.slice(0, 7)}`;
+const UNTAKEN_FAILURE = 'merge group run CI failure: test (macos-latest) (cancelled), every check passed (failure); https://github.com/Owner/repo/actions/runs/9';
+
+test('queueLanding: a group dropped only for a leg no runner took is enqueued again at the approved head, and lands (T6946)', async () => {
+  const queue = fakeQueue({ rounds: [{ kind: 'out' }, QUEUED, dropped('r1'), QUEUED, { kind: 'merged' }], runs: [FAILED_RUN], jobs: [UNTAKEN, PASSED, ECHO] });
+  const { result, lines } = await land(queue);
+  assert.deepEqual(result, { kind: 'merged', pull: PULL, sha: MERGED });
+  assert.equal(queue.enqueued.length, 2);
+  assert.ok(queue.enqueued[1]?.includes(`head=${SHA}`));
+  assert.ok(lines.includes(`${REQUEUED} (1 of ${UNSTARTED_REQUEUES}); https://github.com/Owner/repo/actions/runs/9`));
+});
+
+test('queueLanding: a re-enqueued group gets the whole wait again (T6946)', async () => {
+  const waiter = fakeWaiter();
+  const queue = fakeQueue({ rounds: [{ kind: 'out' }, ...Array.from({ length: 19 }, () => QUEUED), dropped('r1'), QUEUED, QUEUED, { kind: 'merged' }], runs: [FAILED_RUN], jobs: [UNTAKEN, PASSED, ECHO] });
+  const { result } = await land(queue, fakeMain(), waiter);
+  assert.equal(result.kind, 'merged');
+  assert.ok(waiter.now() > POLLING.timeoutMs);
+});
+
+test('queueLanding: a removal by hand is never enqueued again, even when no runner took a leg (T6946)', async () => {
+  const queue = fakeQueue({ rounds: [{ kind: 'out' }, QUEUED, dropped('r1', 'MANUAL')], runs: [FAILED_RUN], jobs: [UNTAKEN, PASSED, ECHO] });
+  const { result } = await land(queue);
+  assert.equal(result.kind === 'refused' ? result.reason : result.kind, `#7 left the merge queue unmerged (GitHub: manual): ${UNTAKEN_FAILURE}`);
+  assert.equal(queue.enqueued.length, 1);
+});
+
+test('queueLanding: a group in which a started leg failed is not enqueued again (T6946)', async () => {
+  const started = { ...UNTAKEN, steps: [{}] };
+  const queue = fakeQueue({ rounds: [{ kind: 'out' }, QUEUED, dropped('r1')], runs: [FAILED_RUN], jobs: [started, PASSED, ECHO] });
+  const { result } = await land(queue);
+  assert.equal(result.kind, 'refused');
+  assert.equal(queue.enqueued.length, 1);
+});
+
+test(`queueLanding: after ${UNSTARTED_REQUEUES} re-enqueues the next drop is refused (T6946)`, async () => {
+  const queue = fakeQueue({ rounds: [{ kind: 'out' }, QUEUED, dropped('r1'), QUEUED, dropped('r2'), QUEUED, dropped('r3')], runs: [FAILED_RUN], jobs: [UNTAKEN, PASSED, ECHO] });
+  const { result, lines } = await land(queue);
+  assert.equal(result.kind === 'refused' ? result.reason : result.kind, `#7 left the merge queue unmerged (GitHub: failed checks): ${UNTAKEN_FAILURE}`);
+  assert.equal(queue.enqueued.length, 1 + UNSTARTED_REQUEUES);
+  assert.ok(lines.some(line => line.startsWith(`${REQUEUED} (${UNSTARTED_REQUEUES} of ${UNSTARTED_REQUEUES})`)));
+});
+
+test('queueLanding: a re-enqueue GitHub refused is logged and the drop refused (T6946)', async () => {
+  const queue = fakeQueue({ rounds: [{ kind: 'out' }, QUEUED, dropped('r1')], runs: [FAILED_RUN], jobs: [UNTAKEN, PASSED, ECHO], requeue: new Error('HTTP 502') });
+  const { result, lines } = await land(queue);
+  assert.equal(result.kind === 'refused' ? result.reason : result.kind, `#7 left the merge queue unmerged (GitHub: failed checks): ${UNTAKEN_FAILURE}`);
+  assert.ok(lines.includes('enqueueing #7 again after no runner took test (macos-latest) failed: HTTP 502'));
+});
+
+test('failedUnstartedOnly: needs a failed leg besides the summary, each one untaken', () => {
+  const failure = (jobs: readonly Record<string, unknown>[]) => {
+    const read = mergeGroupFailure(fakeQueue({ rounds: [], runs: [FAILED_RUN], jobs }).gh, REPO, 'main', 7);
+    assert.ok(read !== null);
+    return read;
+  };
+  assert.equal(failedUnstartedOnly(failure([UNTAKEN, ECHO]), SUMMARY), true);
+  assert.equal(failedUnstartedOnly(failure([ECHO]), SUMMARY), false);
+  assert.equal(failedUnstartedOnly(failure([UNTAKEN, { ...PASSED, conclusion: 'failure' }, ECHO]), SUMMARY), false);
+  assert.equal(failedUnstartedOnly(failure([UNTAKEN, ECHO]), null), false);
+});
+
+test('describeGroupFailure: names a run with no failed job listed', () => {
+  assert.equal(describeGroupFailure({ run: 'CI', conclusion: 'cancelled', url: 'u', failed: [] }), 'merge group run CI cancelled: no failed job listed; u');
 });
