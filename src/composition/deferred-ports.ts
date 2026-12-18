@@ -9,9 +9,6 @@ import type { RuntimeProbe } from '../exec/runtime-pin.ts';
 import type { InstallMark } from '../kit/install-mark.ts';
 import type { ReleaseAttestations } from '../kit/kit-attestation.ts';
 import type { OwnerProofAdapter, OwnerProofAdapters } from '../owner-proof/port.ts';
-import type { Mint } from '../serve/credentials.ts';
-import type { ServePorts } from '../serve/ports.ts';
-import type { ServeRecordStore } from '../serve/record.ts';
 import type { TerminalPrograms } from './terminal-programs.ts';
 
 /**
@@ -103,27 +100,5 @@ export function deferredOwnerProof(load: () => Promise<OwnerProofAdapters>): Own
       enrol: async (keyId) => (await real()).enrol(keyId),
       sign: async (keyId, digestHex) => (await real()).sign(keyId, digestHex),
     };
-  };
-}
-
-/** `teamrig serve`'s ports; `mint` is synchronous, so it is given built. */
-export function deferredServePorts(load: () => Promise<ServePorts>, mint: Mint): ServePorts {
-  const real = once(load);
-  return {
-    listener: { listen: async (port, handler) => (await real()).listener.listen(port, handler) },
-    recordAt: (path) => deferredRecordStore(async () => (await real()).recordAt(path)),
-    askProof: async (port, nonce) => (await real()).askProof(port, nonce),
-    askOneTimeCode: async (port, token) => (await real()).askOneTimeCode(port, token),
-    openBrowser: async (url) => (await real()).openBrowser(url),
-    mint,
-  };
-}
-
-function deferredRecordStore(load: () => Promise<ServeRecordStore>): ServeRecordStore {
-  const real = once(load);
-  return {
-    read: async () => (await real()).read(),
-    writePrivate: async (text) => (await real()).writePrivate(text),
-    remove: async () => (await real()).remove(),
   };
 }

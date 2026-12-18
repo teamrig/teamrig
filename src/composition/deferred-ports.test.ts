@@ -9,7 +9,6 @@ import { FakeHttp } from '../testing/fake-http.ts';
 import { fakeOwnerProof, ownerProofWorld } from '../testing/fake-owner-proof.ts';
 import { FakeReleaseAttestations } from '../testing/fake-release-attestations.ts';
 import { FAKE_RUNTIME, FakeRuntimeProbe } from '../testing/fake-runtime-probe.ts';
-import { FAKE_FREE_PORT, FakeServe } from '../testing/fake-serve.ts';
 import { FakeSteps } from '../testing/fake-steps.ts';
 import { FakeWebhook } from '../testing/fake-webhook.ts';
 import { RecordingMark } from '../testing/recording-mark.ts';
@@ -24,7 +23,6 @@ import {
   deferredOwnerProof,
   deferredReleaseAttestations,
   deferredRuntimeProbe,
-  deferredServePorts,
   deferredStepRunner,
   deferredTerminalPrograms,
 } from './deferred-ports.ts';
@@ -226,34 +224,6 @@ describe('the ports node-main builds only when first used (T7036)', () => {
 
     await key.available();
     assert.deepEqual(built, ['windows-hello', 'security-key']);
-    assert.equal(real.loads(), 1);
-  });
-
-  it('the serve ports keep the given mint, load nothing for a record until it is read, and reach the real ones once', async () => {
-    const serve = new FakeServe();
-    serve.answerProof = (port, nonce) => `proof ${port} ${nonce}`;
-    serve.answerOneTimeCode = (port, token) => `code ${port} ${token}`;
-    const real = counted(serve.ports);
-    let minted = 0;
-    const ports = deferredServePorts(real.load, () => `own-${(minted += 1)}`);
-
-    assert.equal(ports.mint(), 'own-1');
-    const record = ports.recordAt('/kit/serve.json');
-    assert.equal(real.loads(), 0, 'minting and naming a record load nothing');
-
-    assert.equal(await record.read(), undefined);
-    await record.writePrivate('{"port":1}');
-    assert.equal(await record.read(), '{"port":1}');
-    assert.deepEqual(serve.privateWrites, ['/kit/serve.json']);
-    assert.equal(await record.remove(), true);
-
-    const listening = await ports.listener.listen(0, async () => ({ kind: 'answer', status: 204, headers: {}, body: '' }));
-    assert.equal(listening.port, FAKE_FREE_PORT);
-    assert.notEqual(serve.handler, undefined, 'the real listener holds the handler');
-    assert.equal(await ports.askProof(4_200, 'n1'), 'proof 4200 n1');
-    assert.equal(await ports.askOneTimeCode(4_200, 't1'), 'code 4200 t1');
-    assert.equal(await ports.openBrowser('http://127.0.0.1:4100/'), true);
-    assert.deepEqual(serve.opened, ['http://127.0.0.1:4100/']);
     assert.equal(real.loads(), 1);
   });
 });
