@@ -224,6 +224,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       tracker.link-child): a host step's text is the running host's; a connector step's is the connector
       whose prefix starts --for's ref (gh:owner/name#12), else each one the team config uses; with none
       serving it, the step's neutral line and the adapters that would serve it
+  memory audit [--days <n>] [--json]   the host's memory files for this project that no transcript read in
+      n days (default memory.auditDays), repeat a loaded rule or skill line, name one task or are past
+      their end date, hold steps read often (a skill would serve them), or no index line links; the
+      orphan index lines and the index size against its budget; it only reads; --json prints a prune plan
   start [--session <id|name>] [--all]   the start of a work block in one call: the team's time, how far
       the checkout is behind origin's main as last fetched (only when it is), today's scheduled meetings
       it is in (the lead: all), the replies it owes (only when it owes any), the unread inbox lines
