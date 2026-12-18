@@ -951,8 +951,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       sha256 of its bytes now (core rule 11), so a card may hand it to the owner; an edit needs a new
       audit; the task's owner gets an inbox line; REFUSED for a file that calls gh, or a git command
       reaching a remote (push, fetch, pull, clone, ls-remote, remote update, submodule update), on the
-      human's own login, naming each call, and for a Node step that loads anything but a node: built-in
-      named by a literal, naming each load; each Node call that runs other code (child_process, vm,
+      human's own login, naming each call, for one that installs or upgrades Node in place with no line
+      saying every session stops, or in a script no prompt before the install, and for a Node step
+      that loads anything but a node: built-in named by a literal, naming each load; each Node call that runs other code (child_process, vm,
       eval, createRequire) is printed for the reader to clear;
       --team <child>: the reviewer on a team above audits a task of that team below
   audit T<n> --verdict "<what the review found>" [--note ..] [--team <child>]   the security reviewer

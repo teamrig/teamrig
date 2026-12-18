@@ -72,6 +72,13 @@ a secret needs the audited file below.
   team config). A loosened guard line names the exact file, never a glob.
 - **Install or upgrade**: install only the exact version step 1 checked (`<package>@x.y.z`, never a range) and print
   the version that resolved.
+- **Runtime upgrade (Node the kit runs on)**: an in-place install (the Windows MSI, a macOS pkg, a package manager,
+  an upgrade of every package) replaces the node binary every session, hook and queued step runs from, so all of
+  them stop. Prefer a side-by-side install the human switches to when no step runs. Else step 1 lists what runs (the
+  node processes: count and each command line's head), a line says every session, hook and queued step stops, and a
+  prompt (`Read-Host`, `read`, `choice`) waits for the human's go before the install; the card says it too. After,
+  run `teamrig restore run`, and re-queue each detached step whose log has no end line. `audit` refuses a file that
+  installs Node in place with no such line, or, in a script, no prompt before the install.
 - **Grant, login or key applied live**: the same file writes it where it is re-created from (the provisioning
   script, the secrets source), and a last step proves both agree.
 - **Clicks in a provider console**: numbered plain-word steps in the `.md` file, audited and pinned the same way; a
