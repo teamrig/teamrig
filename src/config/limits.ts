@@ -23,6 +23,7 @@ export const CONFIG_LIMITS = {
   sensitivePaths: { maxItems: 128, maxLength: 200 },
   /** As the sensitive paths: the two lists read the same globs. */
   lowRiskPaths: { maxItems: 128, maxLength: 200 },
+  trustedScripts: { maxItems: 64, maxLength: 200 },
   commitMaxLines: { min: 50, max: 5000 },
   commitMaxFiles: { min: 2, max: 500 },
   testPatterns: { maxItems: 8, maxLength: 100 },
