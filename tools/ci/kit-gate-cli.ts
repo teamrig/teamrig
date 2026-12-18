@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { HOST_ADAPTERS } from '../../src/composition/adapters.ts';
 import { nodeProgramRunner } from '../../src/core/program-runner.ts';
 import { INSTALL_MARK_TIMEOUT_MS, nodeInstallMark } from '../../src/kit/install-mark.ts';
 import { KIT_RELEASE_REPO } from '../../src/kit/kit-release.ts';
@@ -11,11 +10,20 @@ import { EXIT_CLEAN, EXIT_FINDINGS, EXIT_USAGE } from '../lib/exit.ts';
 import { isRecord, stringField } from '../lib/guards.ts';
 import { runMain } from '../lib/run-main.ts';
 import { inheritedValue, removeScratchHome } from './fresh-install.ts';
-import { gateEnv, gateRuns, pinnedReleases, restoreUserPath, runGate, windowsUserPath, type GateInput, type GateRelease, type GateRun } from './kit-gate.ts';
+import { gateEnv, gateRuns, pinnedReleases, restoreUserPath, runGate, schemaHosts, windowsUserPath, type GateInput, type GateRelease, type GateRun } from './kit-gate.ts';
 import { spawnRun } from './spawn-run.ts';
 
 /** A clone, an install or a call: a kit install copies a whole release, which a slow runner's disk takes a while for. */
 const STEP_TIMEOUT_MS = 300_000;
+
+/** The AI CLIs a release's plugin folder ships, from its config schema, or why it names none. */
+function releaseHosts(plugin: string): readonly string[] | string {
+  try {
+    return schemaHosts(readFileSync(join(plugin, 'config.schema.json'), 'utf8'));
+  } catch {
+    return 'its config.schema.json is missing or unreadable';
+  }
+}
 
 /**
  * Runs the kit gate (kit-gate.ts) on this checkout's built release, against the older releases kit-gate.json pins,
@@ -35,7 +43,9 @@ async function main(): Promise<number> {
   const version = isRecord(manifest) ? stringField(manifest, 'version') : undefined;
   if (version === undefined) throw new Error('plugin.json names no version');
   const head = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
-  const built: GateRelease = { version, commit: head, plugin };
+  const builtHosts = releaseHosts(plugin);
+  if (typeof builtHosts === 'string') throw new Error(`the built release: ${builtHosts}`);
+  const built: GateRelease = { version, commit: head, plugin, hosts: builtHosts };
   const userPath =
     process.platform === 'win32'
       ? windowsUserPath((command, env) => spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8', env, windowsHide: true }), process.env)
@@ -59,9 +69,15 @@ async function main(): Promise<number> {
         findings.push(`v${pin.version}: the clone ${cloned.status === 0 ? `is at ${at}, not the pinned ${pin.commit}` : `failed: ${cloned.stderr.trim()}`}`);
         continue;
       }
-      from.push({ ...pin, plugin: join(clone, 'plugins', 'teamrig') });
+      const clonePlugin = join(clone, 'plugins', 'teamrig');
+      const hosts = releaseHosts(clonePlugin);
+      if (typeof hosts === 'string') {
+        findings.push(`v${pin.version}: ${hosts}`);
+        continue;
+      }
+      from.push({ ...pin, plugin: clonePlugin, hosts });
     }
-    const input: GateInput = { root, nodePath: process.execPath, built, from, hosts: Object.keys(HOST_ADAPTERS), path: inheritedValue(process.env, 'PATH', '') };
+    const input: GateInput = { root, nodePath: process.execPath, built, from, path: inheritedValue(process.env, 'PATH', '') };
     runs = gateRuns(input);
     for (const each of runs) mkdirSync(each.home, { recursive: true });
     const report = runGate(runs, (request, cwd, home) => spawnRun(request, { env: gateEnv(input, home, process.env), cwd, timeout: STEP_TIMEOUT_MS }));

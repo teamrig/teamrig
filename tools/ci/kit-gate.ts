@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { teamConfigFile } from '../../src/core/home.ts';
-import { isRecord, stringField } from '../lib/guards.ts';
+import { isRecord, recordField, stringField } from '../lib/guards.ts';
 import type { RunRequest, RunResult } from './dist-smoke.ts';
 
 /**
@@ -19,11 +19,15 @@ import type { RunRequest, RunResult } from './dist-smoke.ts';
  * the guard hook entry of each shipped AI CLI passes a harmless tool call.
  */
 
-/** A release the gate installs: its version, the commit its tag names, and its plugin folder holding the built dist. */
+/**
+ * A release the gate installs: its version, the commit its tag names, its plugin folder holding the built dist, and
+ * the AI CLIs it ships (its config schema's `hosts` enum, schemaHosts).
+ */
 export interface GateRelease {
   readonly version: string;
   readonly commit: string;
   readonly plugin: string;
+  readonly hosts: readonly string[];
 }
 
 export interface GateInput {
@@ -34,8 +38,6 @@ export interface GateInput {
   readonly built: GateRelease;
   /** The older releases upgraded from and rolled back to, each cloned at its tag. */
   readonly from: readonly GateRelease[];
-  /** The AI CLIs whose guard hook entry is run through the launcher: the host adapters teamrig ships. */
-  readonly hosts: readonly string[];
   /** The PATH programs are found on (git, node). */
   readonly path: string;
 }
@@ -126,17 +128,27 @@ function projectSteps(home: string): readonly GateStep[] {
   return [git('git init the project', ['init', '-q', project], home), git('git commit the project', ['commit', '-q', '--allow-empty', '-m', 'init'], project)];
 }
 
-/** The team the calls work in, set to run on every shipped AI CLI, so each one's guard hook takes its calls. */
-function teamSteps(input: GateInput, home: string): readonly GateStep[] {
+/**
+ * The AI CLIs a run's team runs on: those every release in the run ships. A team config naming a host an older
+ * release does not know is refused by it (0.567.0 and opencode), as it is for a user who rolls back below the release
+ * that brought a host they use; the gate proves the moves of a team each release can run.
+ */
+export function sharedHosts(releases: readonly GateRelease[]): readonly string[] {
+  const [first, ...rest] = releases;
+  return (first?.hosts ?? []).filter((host) => rest.every((release) => release.hosts.includes(host)));
+}
+
+/** The team the calls work in, set to run on `hosts`, so each one's guard hook takes its calls. */
+function teamSteps(input: GateInput, home: string, hosts: readonly string[]): readonly GateStep[] {
   const { project } = homeLayout(home);
   const step = (label: string, args: readonly string[]): GateStep => ({ label, request: viaLauncher(input, home, args), cwd: project, check: exitsZero(label) });
   return [
     step('team create through the launcher', ['team', 'create', TEAM, '--sessions', `${LEAD},${WORKER}`, '--lead', LEAD, '--project', project]),
     {
-      label: 'the team runs on every shipped AI CLI',
-      request: { file: input.nodePath, args: ['-e', SET_HOSTS, teamConfigFile(homeLayout(home).kit, TEAM), JSON.stringify(input.hosts)], input: '' },
+      label: 'the team runs on every AI CLI the releases ship',
+      request: { file: input.nodePath, args: ['-e', SET_HOSTS, teamConfigFile(homeLayout(home).kit, TEAM), JSON.stringify(hosts)], input: '' },
       cwd: project,
-      check: exitsZero('the team runs on every shipped AI CLI'),
+      check: exitsZero('the team runs on every AI CLI the releases ship'),
     },
   ];
 }
@@ -160,9 +172,9 @@ export function hookPayload(project: string): string {
 
 /**
  * The calls after a move, all through the launcher: the version that runs, a task made, every task made so far
- * listed, doctor to its report, and each AI CLI's guard hook entry.
+ * listed, doctor to its report, and the guard hook entry of each AI CLI in `hosts`.
  */
-export function callSteps(input: GateInput, home: string, version: string, titles: readonly string[]): readonly GateStep[] {
+export function callSteps(input: GateInput, home: string, version: string, titles: readonly string[], hosts: readonly string[]): readonly GateStep[] {
   const { project } = homeLayout(home);
   const at = `on ${version}`;
   const call = (label: string, args: readonly string[], check: GateStep['check'], stdin?: string): GateStep => ({ label: `${label} ${at}`, request: viaLauncher(input, home, args, stdin), cwd: project, check });
@@ -184,7 +196,7 @@ export function callSteps(input: GateInput, home: string, version: string, title
     call('doctor', ['doctor', '--team', TEAM], (result) =>
       (result.status === 0 || result.status === 1) && !REFUSALS.test(said(result)) ? undefined : `doctor ${at}: exit ${result.status ?? 'none'}: ${said(result)}`,
     ),
-    ...input.hosts.map((host) =>
+    ...hosts.map((host) =>
       call(
         `${host}'s guard hook`,
         ['--launcher-entry', 'guard-main', '--launcher-event', 'PreToolUse', 'hook', 'guards', 'push-guard', 'secret-guard', '--host', host],
@@ -202,7 +214,12 @@ export function freshRun(input: GateInput): GateRun {
   return {
     name: `fresh ${input.built.version}`,
     home,
-    steps: [...projectSteps(home), kitInstall(input, home, input.built), ...teamSteps(input, home), ...callSteps(input, home, input.built.version, titles)],
+    steps: [
+      ...projectSteps(home),
+      kitInstall(input, home, input.built),
+      ...teamSteps(input, home, input.built.hosts),
+      ...callSteps(input, home, input.built.version, titles, input.built.hosts),
+    ],
   };
 }
 
@@ -214,10 +231,11 @@ export function freshRun(input: GateInput): GateRun {
 export function upgradeRun(input: GateInput, from: GateRelease): GateRun {
   const home = join(input.root, `from-${from.version}`);
   const { built } = input;
+  const hosts = sharedHosts([from, built]);
   const titles: string[] = [];
   const calls = (version: string): readonly GateStep[] => {
     titles.push(taskTitle(version, titles.length + 1));
-    return callSteps(input, home, version, [...titles]);
+    return callSteps(input, home, version, [...titles], hosts);
   };
   const step = (label: string, request: RunRequest): GateStep => ({ label, request, cwd: home, check: exitsZero(label) });
   return {
@@ -226,7 +244,7 @@ export function upgradeRun(input: GateInput, from: GateRelease): GateRun {
     steps: [
       ...projectSteps(home),
       kitInstall(input, home, from),
-      ...teamSteps(input, home),
+      ...teamSteps(input, home, hosts),
       ...calls(from.version),
       kitInstall(input, home, built),
       ...calls(built.version),
@@ -295,6 +313,26 @@ export function pinnedReleases(text: string): readonly PinnedRelease[] | string 
     pinned.push({ version, commit });
   }
   return pinned;
+}
+
+/**
+ * The AI CLIs a release ships, read from its config schema's text (`config.schema.json`, its `hosts` items enum): the
+ * hosts a team config may name on that release. A string says why the text names none.
+ */
+export function schemaHosts(text: string): readonly string[] | string {
+  let schema: unknown;
+  try {
+    schema = JSON.parse(text);
+  } catch {
+    return 'config.schema.json is no JSON';
+  }
+  const properties = isRecord(schema) ? recordField(schema, 'properties') : undefined;
+  const hosts = properties === undefined ? undefined : recordField(properties, 'hosts');
+  const items = hosts === undefined ? undefined : recordField(hosts, 'items');
+  const listed: unknown = items === undefined ? undefined : items['enum'];
+  if (!Array.isArray(listed) || listed.length === 0) return 'config.schema.json names no hosts (properties.hosts.items.enum)';
+  const named = listed.filter((each): each is string => typeof each === 'string');
+  return named.length === listed.length ? named : 'config.schema.json names a host that is no string';
 }
 
 /** The user's own Path, read and written unexpanded: what kit install's PATH step writes on Windows. */

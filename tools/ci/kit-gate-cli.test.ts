@@ -13,8 +13,9 @@ const HOME_MODULE = new URL('../../src/core/home.ts', import.meta.url).href;
  * A stand-in for a release's built CLI at `version`, run as its plugin runs it or, once `kit install` copied it to
  * `<kit home>/bin/teamrig.mjs`, as the kit launcher, which hands each call to the current version's own code. The kit
  * home keeps the installed versions, the current one and every task title added; `fail` names a command that fails.
+ * Like a real release, `add` exits 2 when the team config names a host outside the `hosts` it ships.
  */
-function standIn(version: string, fail: string): string {
+function standIn(version: string, fail: string, hosts: readonly string[]): string {
   return `import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -59,9 +60,15 @@ if (self === launcher) {
   writeFileSync(file, '{}\\n');
   say('team made');
 } else if (args[0] === 'add') {
-  state.titles.push(args[args.indexOf('--title') + 1]);
-  save();
-  say('ADDED');
+  const { teamConfigFile } = await import(${JSON.stringify(HOME_MODULE)});
+  const named = JSON.parse(readFileSync(teamConfigFile(kit, args[args.indexOf('--team') + 1]), 'utf8')).hosts ?? [];
+  const unknown = named.filter((host) => !${JSON.stringify(hosts)}.includes(host));
+  if (unknown.length > 0) say('team config: hosts ' + unknown.join(', ') + ' unknown to ${version}', 2);
+  else {
+    state.titles.push(args[args.indexOf('--title') + 1]);
+    save();
+    say('ADDED');
+  }
 } else if (args[0] === 'list') {
   say(state.titles.join('\\n'));
 } else if (args[0] === 'doctor') {
@@ -74,11 +81,19 @@ if (self === launcher) {
 `;
 }
 
-/** Writes a release's plugin under `repo`: its manifest's version, its package type and its stand-in CLI. */
-function writePlugin(repo: TempRepo, version: string | undefined, fail: string = 'none'): void {
+/** The hosts the older stand-in release ships; the built one ships one more, as 0.579.0 shipped opencode. */
+const OLD_HOSTS = ['claude-code', 'codex-cli'];
+const BUILT_HOSTS = [...OLD_HOSTS, 'opencode'];
+
+/**
+ * Writes a release's plugin under `repo`: its manifest's version, its package type, its config schema naming `hosts`
+ * (none when empty) and its stand-in CLI.
+ */
+function writePlugin(repo: TempRepo, version: string | undefined, fail: string = 'none', hosts: readonly string[] = BUILT_HOSTS): void {
   repo.write('plugins/teamrig/.claude-plugin/plugin.json', JSON.stringify(version === undefined ? { name: 'teamrig' } : { name: 'teamrig', version }));
   repo.write('plugins/teamrig/package.json', JSON.stringify({ type: 'module' }));
-  repo.write('plugins/teamrig/dist/cli/main.js', standIn(version ?? '0.0.0', fail));
+  repo.write('plugins/teamrig/config.schema.json', JSON.stringify({ properties: hosts.length === 0 ? {} : { hosts: { items: { enum: hosts } } } }));
+  repo.write('plugins/teamrig/dist/cli/main.js', standIn(version ?? '0.0.0', fail, hosts));
 }
 
 describe('kit-gate-cli', () => {
@@ -91,7 +106,7 @@ describe('kit-gate-cli', () => {
 
   before(() => {
     releases = new TempRepo('kit-gate-releases').init();
-    writePlugin(releases, '0.1.0');
+    writePlugin(releases, '0.1.0', 'none', OLD_HOSTS);
     releases.git('add', '-A');
     releases.git('commit', '-q', '-m', 'release 0.1.0');
     releases.git('tag', 'v0.1.0');
@@ -121,6 +136,9 @@ describe('kit-gate-cli', () => {
     assert.match(result.stdout, /^ {2}run 0\.1\.0 -> 0\.2\.0 -> back$/m);
     assert.match(result.stdout, /^ {4}exit 0 kit use 0\.1\.0 through the launcher \(rollback\)$/m);
     assert.match(result.stdout, /^ {4}exit 0 list on 0\.1\.0$/m);
+    // opencode, which 0.1.0 does not ship, runs on the fresh home alone: the upgraded team names only the shared hosts.
+    assert.equal(result.stdout.match(/^ {4}exit 0 opencode's guard hook on 0\.2\.0$/gm)?.length, 1);
+    assert.match(result.stdout, /^ {4}exit 0 codex-cli's guard hook on 0\.1\.0$/m);
     assert.match(result.stdout, new RegExp(`^kit-gate: 0\\.2\\.0 installs, upgrades from 0\\.1\\.0 and rolls back, through the kit launcher on ${process.platform}$`, 'm'));
     assert.deepEqual(readdirSync(temp), []);
   });
@@ -155,6 +173,31 @@ describe('kit-gate-cli', () => {
     const result = gate([{ version: '0.1.0', commit: released }]);
     assert.equal(result.status, EXIT_USAGE, `${result.stdout}${result.stderr}`);
     assert.equal(result.stderr, 'kit-gate: plugin.json names no version\n');
+    assert.deepEqual(readdirSync(temp), []);
+  });
+
+  it('exits 2 when the built config schema names no hosts, before it clones or installs anything', () => {
+    writePlugin(checkout, '0.2.0', 'none', []);
+    const result = gate([{ version: '0.1.0', commit: released }]);
+    assert.equal(result.status, EXIT_USAGE, `${result.stdout}${result.stderr}`);
+    assert.equal(result.stderr, 'kit-gate: the built release: config.schema.json names no hosts (properties.hosts.items.enum)\n');
+    assert.deepEqual(readdirSync(temp), []);
+  });
+
+  it('refuses a release whose config schema names no hosts, and still runs the fresh install', () => {
+    const before = releases.git('rev-parse', 'HEAD').trim();
+    writePlugin(releases, '0.1.1', 'none', []);
+    releases.git('add', '-A');
+    releases.git('commit', '-q', '-m', 'release 0.1.1');
+    releases.git('tag', 'v0.1.1');
+    const hostless = releases.git('rev-parse', 'HEAD').trim();
+    releases.git('reset', '-q', '--hard', before);
+    writePlugin(checkout, '0.2.0');
+    const result = gate([{ version: '0.1.1', commit: hostless }]);
+    assert.equal(result.status, 1, `${result.stdout}${result.stderr}`);
+    assert.match(result.stdout, /^ {2}run fresh 0\.2\.0$/m);
+    assert.doesNotMatch(result.stdout, /-> back/);
+    assert.match(result.stdout, /^ {2}v0\.1\.1: config\.schema\.json names no hosts \(properties\.hosts\.items\.enum\)$/m);
     assert.deepEqual(readdirSync(temp), []);
   });
 

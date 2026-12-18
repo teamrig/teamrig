@@ -3,13 +3,34 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { teamConfigFile } from '../../src/core/home.ts';
 import type { RunRequest, RunResult } from './dist-smoke.ts';
-import { callSteps, freshRun, gateEnv, gateRuns, homeLayout, pinnedReleases, restoreUserPath, runGate, taskTitle, upgradeRun, windowsUserPath, type GateInput, type PowerShell, type UserPath } from './kit-gate.ts';
+import {
+  callSteps,
+  freshRun,
+  gateEnv,
+  gateRuns,
+  homeLayout,
+  pinnedReleases,
+  restoreUserPath,
+  runGate,
+  schemaHosts,
+  sharedHosts,
+  taskTitle,
+  upgradeRun,
+  windowsUserPath,
+  type GateInput,
+  type GateRelease,
+  type GateStep,
+  type PowerShell,
+  type UserPath,
+} from './kit-gate.ts';
 
 const ROOT = '/scratch/kit-gate-1';
 const NODE = '/usr/bin/node';
-const BUILT = { version: '0.564.0', commit: 'b'.repeat(40), plugin: '/checkout/plugins/teamrig' };
-const OLD = { version: '0.561.0', commit: 'a'.repeat(40), plugin: `${ROOT}/release-0.561.0/plugins/teamrig` };
-const INPUT: GateInput = { root: ROOT, nodePath: NODE, built: BUILT, from: [OLD], hosts: ['claude-code', 'codex-cli'], path: '/usr/bin' };
+const BUILT: GateRelease = { version: '0.564.0', commit: 'b'.repeat(40), plugin: '/checkout/plugins/teamrig', hosts: ['claude-code', 'codex-cli', 'opencode'] };
+const OLD: GateRelease = { version: '0.561.0', commit: 'a'.repeat(40), plugin: `${ROOT}/release-0.561.0/plugins/teamrig`, hosts: ['claude-code', 'codex-cli'] };
+const INPUT: GateInput = { root: ROOT, nodePath: NODE, built: BUILT, from: [OLD], path: '/usr/bin' };
+const ALL_HOSTS = '["claude-code","codex-cli","opencode"]';
+const SHARED_HOSTS = '["claude-code","codex-cli"]';
 
 const ok = (stdout: string = ''): RunResult => ({ status: 0, stdout, stderr: '' });
 
@@ -73,7 +94,7 @@ describe('kit gate', () => {
     assert.deepEqual(install?.request.args, [join(BUILT.plugin, 'dist', 'cli', 'main.js'), 'kit', 'install', '--tag', 'v0.564.0', '--commit', BUILT.commit, '--yes']);
     const { launcher } = homeLayout(run.home);
     const calls = run.steps.slice(run.steps.findIndex((step) => step.label === "0.564.0's kit install") + 1);
-    assert.deepEqual(calls[1]?.request.args.slice(2), [teamConfigFile(homeLayout(run.home).kit, 'gate'), '["claude-code","codex-cli"]']);
+    assert.deepEqual(calls[1]?.request.args.slice(2), [teamConfigFile(homeLayout(run.home).kit, 'gate'), ALL_HOSTS]);
     const rest = calls.slice(2);
     for (const step of rest) assert.equal(step.request.args[0], launcher, step.label);
     assert.equal(calls[0]?.request.args[0], launcher);
@@ -81,7 +102,7 @@ describe('kit gate', () => {
   });
 
   it("runs each shipped AI CLI's guard hook entry through the launcher with a harmless tool call", () => {
-    const steps = callSteps(INPUT, '/h', BUILT.version, ['t']);
+    const steps = callSteps(INPUT, '/h', BUILT.version, ['t'], ['claude-code', 'codex-cli']);
     const hooks = steps.filter((step) => step.label.includes('guard hook'));
     assert.deepEqual(
       hooks.map((step) => step.request.args.at(-1)),
@@ -89,6 +110,48 @@ describe('kit gate', () => {
     );
     assert.deepEqual(hooks[0]?.request.args.slice(1, 5), ['--launcher-entry', 'guard-main', '--launcher-event', 'PreToolUse']);
     assert.match(hooks[0]?.request.input ?? '', /"tool_name":"Bash"/u);
+  });
+
+  it('sets an upgrade run\'s team to the hosts both releases ship, so the older release reads its config', () => {
+    const hostsOf = (steps: readonly GateStep[]): string | undefined => steps.find((step) => step.label.startsWith('the team runs on'))?.request.args.at(-1);
+    const guarded = (steps: readonly GateStep[]): readonly string[] => steps.filter((step) => step.label.includes('guard hook')).map((step) => step.label);
+    assert.equal(hostsOf(freshRun(INPUT).steps), ALL_HOSTS);
+    const upgrade = upgradeRun(INPUT, OLD).steps;
+    assert.equal(hostsOf(upgrade), SHARED_HOSTS);
+    assert.ok(!guarded(upgrade).some((label) => label.startsWith('opencode')), guarded(upgrade).join(', '));
+    assert.ok(guarded(freshRun(INPUT).steps).includes("opencode's guard hook on 0.564.0"));
+  });
+
+  it('passes an upgrade only while every call stays on hosts the older release knows', () => {
+    // Stands in for 0.567.0, whose add exits 2 on a team config naming opencode: the hosts step fails when it names it.
+    const kit = fakeKit();
+    const report = runGate([upgradeRun(INPUT, OLD)], (request, cwd, home) => {
+      const named = request.args.at(-1);
+      const unknownHost = request.args.includes('-e') && named !== undefined && named.includes('opencode');
+      return unknownHost ? { status: 2, stdout: '', stderr: 'hosts[2] opencode unknown' } : kit.run(request, cwd, home);
+    });
+    assert.deepEqual(report.findings, []);
+  });
+
+  it('reads the hosts a release ships from its config schema, or says why it names none', () => {
+    assert.deepEqual(schemaHosts(JSON.stringify({ properties: { hosts: { items: { enum: ['claude-code', 'opencode'] } } } })), ['claude-code', 'opencode']);
+    assert.equal(schemaHosts('{'), 'config.schema.json is no JSON');
+    assert.equal(schemaHosts(JSON.stringify({ properties: {} })), 'config.schema.json names no hosts (properties.hosts.items.enum)');
+    assert.equal(schemaHosts(JSON.stringify({ properties: { hosts: { items: { enum: [] } } } })), 'config.schema.json names no hosts (properties.hosts.items.enum)');
+    assert.equal(schemaHosts(JSON.stringify({ properties: { hosts: { items: { enum: ['claude-code', 3] } } } })), 'config.schema.json names a host that is no string');
+  });
+
+  it('reads the hosts the repository\'s own config schema ships', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const hosts = schemaHosts(await readFile(new URL('../../plugins/teamrig/config.schema.json', import.meta.url), 'utf8'));
+    assert.ok(Array.isArray(hosts) && hosts.includes('claude-code'), String(hosts));
+  });
+
+  it('keeps the hosts every release ships, in the first release\'s order', () => {
+    assert.deepEqual(sharedHosts([BUILT, OLD]), ['claude-code', 'codex-cli']);
+    assert.deepEqual(sharedHosts([OLD, BUILT]), ['claude-code', 'codex-cli']);
+    assert.deepEqual(sharedHosts([BUILT]), BUILT.hosts);
+    assert.deepEqual(sharedHosts([]), []);
   });
 
   it('passes a kit that installs, upgrades, rolls back and keeps the register through every move', () => {
@@ -134,7 +197,7 @@ describe('kit gate', () => {
   });
 
   it('takes doctor exit 1 as its report, but not a refusal or a crash', () => {
-    const doctor = callSteps(INPUT, '/h', BUILT.version, ['t']).find((step) => step.label.startsWith('doctor'));
+    const doctor = callSteps(INPUT, '/h', BUILT.version, ['t'], BUILT.hosts).find((step) => step.label.startsWith('doctor'));
     assert.equal(doctor?.check({ status: 1, stdout: 'teamrig doctor: 2 findings', stderr: '' }), undefined);
     assert.match(doctor?.check({ status: 1, stdout: '', stderr: 'teamrig files changed since install' }) ?? '', /^doctor on 0\.564\.0: exit 1/u);
     assert.match(doctor?.check({ status: 70, stdout: '', stderr: 'TypeError' }) ?? '', /exit 70/u);
