@@ -5,6 +5,7 @@ import { hostModels } from './models.ts';
 import { hostPaths } from './paths.ts';
 import { antigravityPermissions } from './permissions.ts';
 import { antigravityPluginSkills } from './plugin-skills.ts';
+import { antigravitySessionLauncher } from './session-launcher.ts';
 import { statusLine } from './status-line.ts';
 import { hostSteps } from './steps.ts';
 import { toolCallShape } from './tool-call.ts';
@@ -33,7 +34,7 @@ export default defineHost({
       secrets: { secretFiles: () => [] },
       permissions: antigravityPermissions(paths),
       plugin: unsupported('Antigravity CLI plugin store port is not built yet'),
-      launcher: unsupported('Antigravity CLI session launcher port is not built yet'),
+      launcher: antigravitySessionLauncher(deps.env),
       models: hostModels,
       steps: hostSteps,
       userHooks: antigravityUserHooks(deps.platform),

@@ -52,13 +52,6 @@ const UNPROVED: Support = {
 
 const NOT_YET = (what: string): Support => ({ kind: 'unsupported', notice: `${what} is not built yet` });
 const NO_HOST_SUPPORT = (what: string): Support => ({ kind: 'unsupported', notice: `Antigravity has no ${what}` });
-/** A row teamrig serves by the steps it names for the person, since it has no launcher to open an agy session itself. */
-const NEEDS_LAUNCHER = (served: string): Support => ({
-  kind: 'partial',
-  missing: 'no launcher port yet, so teamrig does not open or reopen an Antigravity CLI session itself',
-  notice: `${served}; the person runs agy`,
-  proofs: [],
-});
 
 export const declaration: HostDeclaration = {
   apiVersion: '2.0.0',
@@ -163,13 +156,61 @@ export const declaration: HostDeclaration = {
       notice: 'agy 1.5.14 does not match a trailing * in command(), so no rule approves a command prefix with any arguments',
     },
     'permissions.auto-mode-routes': NO_HOST_SUPPORT('Claude Code auto-mode routes'),
-    // agy runs in a terminal and takes --model, --effort and --resume; what is missing is teamrig's launcher for it.
-    'sessions.open': NEEDS_LAUNCHER('teamrig checks a configured model name and names the /model and /effort steps that switch to it'),
-    'sessions.resume': NEEDS_LAUNCHER('teamrig names the /exit and agy --conversation steps that restart a tab whose hooks stopped'),
-    'sessions.identity': UNPROVED,
+    // agy runs in a terminal and takes --model, --effort, --resume, --settings, --add-dir, and --prompt-interactive.
+    'sessions.open': {
+      kind: 'partial',
+      missing: 'settingsFile mapping (launch settings file holds Claude Code keys), display-name flag, and granular sandbox/approval restrictions (agy --sandbox is boolean)',
+      notice: 'opens agy with --model, --effort, --add-dir, and --prompt-interactive; ignores settingsFile and display name, and has no granular restriction flags',
+      proofs: [
+        {
+          os: 'windows',
+          toolVersion: '1.5.27',
+          date: '2026-12-18',
+          evidence: 'proofs/antigravity-cli.md#sessionsopen',
+        },
+      ],
+    },
+    'sessions.resume': {
+      kind: 'partial',
+      missing: 'Linux and macOS not yet proved live, and settingsFile is not passed',
+      notice: 'resumes an agy conversation via --conversation <id>; proved live on Windows only, and ignores settingsFile',
+      proofs: [
+        {
+          os: 'windows',
+          toolVersion: '1.5.27',
+          date: '2026-12-19',
+          evidence: 'proofs/antigravity-cli.md#sessionsresume',
+        },
+      ],
+    },
+    'sessions.identity': {
+      kind: 'partial',
+      missing: 'projectDir, startedAs, sessionKind, and forcedEffort env vars',
+      notice: 'reads sessionId from ANTIGRAVITY_CONVERSATION_ID; agy sets no start folder, start word, kind, or forced effort variable',
+      proofs: [
+        {
+          os: 'windows',
+          toolVersion: '1.5.27',
+          date: '2026-12-18',
+          evidence: 'proofs/antigravity-cli.md#sessionsidentity',
+        },
+      ],
+    },
     'sessions.wake': NO_HOST_SUPPORT('in-tab wake mod'),
     'sessions.turn-end': UNPROVED,
-    'sessions.process': NO_HOST_SUPPORT('tab process tracking'),
+    'sessions.process': {
+      kind: 'partial',
+      missing: 'CLI fork and background-job session detection',
+      notice: 'identifies agy / agy.exe processes; agy has no CLI fork subcommand or background-job session command line',
+      proofs: [
+        {
+          os: 'windows',
+          toolVersion: '1.5.27',
+          date: '2026-12-18',
+          evidence: 'proofs/antigravity-cli.md#sessionsprocess',
+        },
+      ],
+    },
     'sessions.in-tab': NO_HOST_SUPPORT('in-tab JS mod'),
     'sessions.carry': NO_HOST_SUPPORT('in-tab refresh carry'),
     'sessions.effort-writeback': NO_HOST_SUPPORT('effort level hook field'),

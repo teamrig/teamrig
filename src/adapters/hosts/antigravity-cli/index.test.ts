@@ -41,19 +41,19 @@ describe('the Antigravity CLI adapter', () => {
     assert.equal(!isUnsupported(ports.pluginSkills) && ports.pluginSkills.host, 'antigravity-cli');
   });
 
-  it('wires its models and the steps its person types, and keeps the session launcher unsupported (T6243)', () => {
+  it('wires its models, steps, and session launcher ports', () => {
     const ports = adapter.create(hostDeps());
     assert.equal(ports.models, hostModels);
     assert.equal(ports.steps, hostSteps);
-    assert.equal(isUnsupported(ports.launcher), true);
+    assert.equal(isUnsupported(ports.launcher), false);
+    assert.equal(!isUnsupported(ports.launcher) && ports.launcher.program, 'agy');
   });
 
-  it('calls opening and resuming a session partial, served by its models and steps, until the launcher port is built (T6243)', () => {
-    const missing = 'no launcher port yet, so teamrig does not open or reopen an Antigravity CLI session itself';
-    for (const row of ['sessions.open', 'sessions.resume'] as const) {
+  it('declares sessions.open, sessions.resume, sessions.identity, and sessions.process as partial, all with proofs', () => {
+    for (const row of ['sessions.open', 'sessions.resume', 'sessions.identity', 'sessions.process'] as const) {
       const support = declaration.manifest[row];
       assert.equal(support.kind, 'partial', row);
-      assert.equal(support.kind === 'partial' ? support.missing : undefined, missing, row);
+      assert.ok(support.proofs.length > 0, row);
     }
   });
 
