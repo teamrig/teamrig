@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 
 /** The git commands the repo tooling needs. Implemented by `createGit`, faked in tests. */
 export interface Git {
@@ -18,15 +18,6 @@ export const STDOUT_TAIL_LINES = 40;
 function lastLines(text: string, count: number): string {
   const kept = text.trimEnd();
   return kept === '' ? '' : kept.split(/\r?\n/).slice(-count).join('\n');
-}
-
-/** What a failed `execFileSync` printed on `stdout` or `stderr`, which Node hangs on the error it throws. */
-function printed(error: unknown): { readonly stdout: string; readonly stderr: string } {
-  if (!(error instanceof Error)) return { stdout: '', stderr: '' };
-  return {
-    stdout: 'stdout' in error && typeof error.stdout === 'string' ? error.stdout : '',
-    stderr: 'stderr' in error && typeof error.stderr === 'string' ? error.stderr : '',
-  };
 }
 
 export class GitError extends Error {
@@ -75,14 +66,21 @@ export function createGit(cwd: string, env?: Readonly<Record<string, string>>): 
  * tools. Its buffer is bounded as `createGit`'s: a push runs the pre-push hook, whose local gate prints far past
  * Node's default 1 MiB, and git ended with ENOBUFS (T3012). A failure throws a `GitError` that names the tail of
  * that stdout, since the gate's reason prints there and Node's own error names only stderr (T4130).
+ *
+ * Run by `spawnSync`, not `execFileSync`: the latter copies git's stderr to this process's stderr even when git fails,
+ * so a caller that handles a failure (a probe for origin/HEAD in a checkout with none) still printed git's fatal line
+ * (T7253). A success passes git's stderr on as before; a failure carries it only on the `GitError`, whose message
+ * names it.
  */
 export function gitSyncIn(cwd: string, env?: Readonly<Record<string, string>>): (args: readonly string[]) => string {
   return (args) => {
-    try {
-      return execFileSync('git', [...args], { cwd, encoding: 'utf8', maxBuffer: MAX_OUTPUT_BYTES, windowsHide: true, ...(env === undefined ? {} : { env }) });
-    } catch (error) {
-      const { stdout, stderr } = printed(error);
-      throw new GitError(args, stderr, error, stdout);
+    const run = spawnSync('git', [...args], { cwd, encoding: 'utf8', maxBuffer: MAX_OUTPUT_BYTES, windowsHide: true, ...(env === undefined ? {} : { env }) });
+    if (run.error !== undefined) throw new GitError(args, run.stderr ?? '', run.error, run.stdout ?? '');
+    if (run.status !== 0) {
+      const ended = run.status === null ? `signal ${String(run.signal)}` : `exit code ${run.status}`;
+      throw new GitError(args, run.stderr, new Error(`git ${args.join(' ')} ended with ${ended}`), run.stdout);
     }
+    if (run.stderr !== '') process.stderr.write(run.stderr);
+    return run.stdout;
   };
 }

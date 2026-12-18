@@ -80,6 +80,22 @@ describe('gitSyncIn', () => {
       return true;
     });
   });
+
+  it('prints nothing of a failed git, whose stderr the GitError carries, and passes on a successful one\'s (T7253)', (t) => {
+    const written = t.mock.method(process.stderr, 'write', () => true);
+    const git = gitSyncIn(repo.dir, repo.env);
+    assert.throws(() => git(['merge-base', 'HEAD', 'teamrig-no-such-ref']), (error: unknown) => {
+      assert.ok(error instanceof GitError);
+      assert.match(error.stderr, /teamrig-no-such-ref/);
+      assert.match(error.message, /teamrig-no-such-ref/);
+      return true;
+    });
+    assert.equal(written.mock.callCount(), 0);
+    // Without -q, git names the ref it pushed on stderr.
+    git(['push', 'origin', 'HEAD:refs/heads/t-stderr']);
+    t.mock.restoreAll();
+    assert.match(written.mock.calls.map((call) => String(call.arguments[0])).join(''), /t-stderr/);
+  });
 });
 
 describe('a push its pre-push hook refuses', () => {

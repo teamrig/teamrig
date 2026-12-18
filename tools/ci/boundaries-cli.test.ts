@@ -112,9 +112,11 @@ describe('boundaries-cli', () => {
     assert.deepEqual([...written()], [['tool-names', 1]]);
   });
 
-  it('counts nothing and passes in a repo with no src or tools folder and no baseline', () => {
+  it('counts nothing and passes in a repo with no src or tools folder, no baseline and no origin/HEAD, printing nothing on stderr', () => {
     const result = check(['--list']);
     assert.equal(result.status, 0, result.stderr);
+    // CI's checkout has no origin/HEAD either: the fallback to the baseline file alone prints none of git's errors.
+    assert.equal(result.stderr, '');
     assert.equal(result.stdout, `${counted(0, 0, 0, 0, 0)}${HELD}`);
   });
 
