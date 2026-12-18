@@ -38,6 +38,7 @@ import type { BundleVerifier, ReleaseAttestations } from '../kit/kit-attestation
 import type { KitTree } from '../kit/kit-tree.ts';
 import type { InstallMark } from '../kit/install-mark.ts';
 import type { LauncherFiles } from '../kit/launcher.ts';
+import type { FolderPrivacy } from '../core/folder-privacy.ts';
 import type { Processes } from '../open/processes.ts';
 import type { SessionProcesses } from '../open/session-processes.ts';
 import type { StepHandoff } from '../open/step-handoff.ts';
@@ -131,8 +132,11 @@ export interface CliRuntime {
   readonly stepHandoff: StepHandoff;
   /** What `teamrig run` starts an AI CLI through: the task view's packages and the person's terminal (T6118). */
   readonly overlay: OverlayPorts;
-  /** What `teamrig serve` runs on: its 127.0.0.1 socket, its record, the asks of a recorded service and the browser (T7171). */
-  readonly serve: ServePorts;
+  /**
+   * What `teamrig serve` runs on: its 127.0.0.1 socket, its record, the asks of a recorded service and the browser (T7171).
+   * Given at serve's start, so their modules stay out of a guard thread's start (on-use-ports.ts).
+   */
+  readonly serve: () => Promise<ServePorts>;
   /** The running session's Claude Code process and its tab, which the automatic context refresh ends. */
   readonly sessionProcesses: SessionProcesses;
   /** The shell `teamrig test` runs its command line in. */
@@ -184,6 +188,8 @@ export interface CliRuntime {
   readonly installMark: InstallMark;
   /** The kit home's files as the kit launcher reads them, so a locked install change seeds its speed cache (kit/speed-cache-seed.ts). */
   readonly launcherFiles: LauncherFiles;
+  /** Whether a folder is the user's alone, judged at its target (T7185, F2): serve records nothing in a kit home others can read. */
+  readonly folderPrivacy: FolderPrivacy;
   /** The working tree `teamrig queue --pre-push` checks: clean or changed, and HEAD's tree. */
   readonly trees: TreeState;
   /** The git steps `teamrig merge` takes. */
@@ -236,11 +242,12 @@ export interface CliRuntime {
 /**
  * Exit codes: 0 done, 1 failed, 2 refused by a team rule, 3 `teamrig open` found no terminal to open and
  * printed the command to run instead, 4 `/teamrig` printed the line the person must agree to before it runs
- * (`hook slash-command`, src/mod/slash-hand.ts asks), 64 a command line it cannot read, 75 `teamrig merge`'s merge
- * command waits (run it again once the branch is merged).
+ * (`hook slash-command`, src/mod/slash-hand.ts asks), 10 `teamrig install --ask` read the person's typed yes (no
+ * other run exits 10, so an older release, a usage error or a no never reads as a yes), 64 a command line it cannot
+ * read, 75 `teamrig merge`'s merge command waits (run it again once the branch is merged).
  */
 /** `wake` is a background hook's exit 2: with `asyncRewake`, Claude Code gives the model what it printed to stderr as a new turn. */
-export const EXIT = { ok: 0, failed: 1, refused: 2, wake: 2, printed: 3, ask: 4, usage: 64, waiting: 75 } as const;
+export const EXIT = { ok: 0, failed: 1, refused: 2, wake: 2, printed: 3, ask: 4, yes: 10, usage: 64, waiting: 75 } as const;
 
 export type ExitCode = (typeof EXIT)[keyof typeof EXIT];
 export type ProcessExit = number;

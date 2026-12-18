@@ -38,6 +38,7 @@ import type { CredentialStore } from '../core/credentials.ts';
 import type { KeyPorts } from '../core/terminal.ts';
 import type { OverlayPorts } from '../overlay/overlay-ports.ts';
 import type { ServePorts } from '../serve/ports.ts';
+import { givenAtStart } from './fake-serve.ts';
 import type { HttpClient } from '../core/http.ts';
 import type { BundleVerifier, ReleaseAttestations } from '../kit/kit-attestation.ts';
 import type { GhRunner } from '../adapters/connectors/github/gh.ts';
@@ -45,6 +46,7 @@ import type { ShellRunner } from '../test-run/shell.ts';
 import type { KitTree } from '../kit/kit-tree.ts';
 import type { InstallMark } from '../kit/install-mark.ts';
 import type { LauncherFiles } from '../kit/launcher.ts';
+import type { FolderPrivacy } from '../core/folder-privacy.ts';
 import type { HostCpu } from '../delivery/cpu.ts';
 import type { HostMemory } from '../delivery/memory.ts';
 import type { StarterWatch } from '../delivery/starter-watch.ts';
@@ -286,6 +288,8 @@ export interface RunOptions {
   readonly installMark?: InstallMark;
   /** The kit home's files as the kit launcher reads them; default the quiet host's empty kit home. */
   readonly launcherFiles?: LauncherFiles;
+  /** Who can read a folder; default the quiet host's, where every folder is the user's alone. */
+  readonly folderPrivacy?: FolderPrivacy;
   /** The runner `teamrig queue` runs its step in; default one whose steps exit 0 at once. */
   readonly steps?: StepRunner;
   /** The host memory (queue's watch, `teamrig sessions`); default one that lists no process and measures nothing. */
@@ -417,7 +421,7 @@ export class CliHarness {
       ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
       ...(options.keys === undefined ? {} : { keys: options.keys }),
       ...(options.overlay === undefined ? {} : { overlay: options.overlay }),
-      ...(options.serve === undefined ? {} : { serve: options.serve }),
+      ...(options.serve === undefined ? {} : { serve: givenAtStart(options.serve) }),
       ...(options.http === undefined ? {} : { http: options.http }),
       ...(options.releaseVerifier === undefined ? {} : { releaseVerifier: options.releaseVerifier }),
       ...(options.releaseAttestations === undefined ? {} : { releaseAttestations: options.releaseAttestations }),
@@ -433,6 +437,7 @@ export class CliHarness {
       ...(options.kitTree === undefined ? {} : { kitTree: options.kitTree }),
       ...(options.installMark === undefined ? {} : { installMark: options.installMark }),
       ...(options.launcherFiles === undefined ? {} : { launcherFiles: options.launcherFiles }),
+      ...(options.folderPrivacy === undefined ? {} : { folderPrivacy: options.folderPrivacy }),
       ...(options.steps === undefined ? {} : { steps: options.steps }),
       ...(options.memory === undefined ? {} : { memory: options.memory }),
       ...(options.cpu === undefined ? {} : { cpu: options.cpu }),

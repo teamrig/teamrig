@@ -43,7 +43,7 @@ export async function scanTranscripts(deps, run) {
             budget -= batch.bytes;
             bytesRead += batch.bytes;
             for (const raw of batch.lines) {
-                const line = transcriptLineOf(deps.reader, raw);
+                const line = transcriptLineOf(deps.reader, raw, deps.toolCall);
                 if (line !== undefined) {
                     fold.line(line);
                 }

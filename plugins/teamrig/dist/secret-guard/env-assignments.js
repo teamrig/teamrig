@@ -28,6 +28,17 @@ const COMMENT = /[ \t]#/;
 /** The blanks between a block value's words. */
 const WORD_GAP = /\s+/;
 /**
+ * A word of prose, as it comes right before a key on its line with spaces between (`verdict PASS: T4182 at <sha>`): a
+ * key there is a word of a sentence, not a block map's. An output's own prefix is no such word: a line number and a
+ * tab (`cat -n`), or a file and line number ending in `:` (grep), so a key after one is still a block map's (T7305).
+ * Matched against the one word `followsProse` cuts out, never against the line, so a long line costs no backtracking.
+ */
+const PROSE_WORD = /^[A-Za-z][\w'.)]*$/;
+/** The space between a word of prose and the key after it. */
+const SPACE = ' ';
+/** The punctuation that ends a sentence or a clause after a word, which is not part of the value before it. */
+const SENTENCE_END = /[.:!?]/;
+/**
  * A whole value that only refers to one filled in later: a CI workflow expression (`${{ secrets.CI_TOKEN }}`), a
  * Kubernetes `$(OTHER_VAR)` or a shell's `$(command)`. Anything glued on after it is still a value.
  */
@@ -106,17 +117,41 @@ function isCodeName(value, next) {
 }
 /**
  * The value a map's key at `at` in `text` holds, its match ending at `end`, or none when it holds no value: a quoted
- * one but for a sentence, a flow map's bare one up to where the map goes on but for code, a block map's as `blockValue`
- * reads it.
+ * one but for a sentence, a flow map's bare one up to where the map goes on but for code, a key's in prose the same
+ * less the punctuation that ends a sentence, a block map's as `blockValue` reads it. A block map's reading of a key in
+ * prose would take the rest of the sentence as one value (T7305: a verdict line read as a password); a secret written
+ * after such a key is still the word after it, so it is still found.
  */
 function mappedValue(text, at, end, quoted, bare) {
     if (quoted !== undefined)
         return quoted === '' || SPACED.test(quoted) ? undefined : quoted;
     if (bare === undefined)
         return undefined;
-    if (!opensFlowMap(text, at))
-        return blockValue(text, end - bare.length);
-    return bare === '' || BLOCK_SCALAR.test(bare) || isCodeName(bare, text[end]) ? undefined : bare;
+    const start = end - bare.length;
+    if (opensFlowMap(text, at))
+        return wordValue(bare, text[end]);
+    if (!followsProse(text, at))
+        return blockValue(text, start);
+    let wordEnd = bare.length;
+    while (wordEnd > 0 && SENTENCE_END.test(bare.charAt(wordEnd - 1)))
+        wordEnd -= 1;
+    return wordValue(bare.slice(0, wordEnd), text[start + wordEnd]);
+}
+/** A bare `value` read as one word, followed in the text by `next`: none when empty, a block scalar's marker or code. */
+function wordValue(value, next) {
+    return value === '' || BLOCK_SCALAR.test(value) || isCodeName(value, next) ? undefined : value;
+}
+/** True when a word of prose and spaces come right before the key at `at` in `text` on its line, as `PROSE_WORD` says. */
+function followsProse(text, at) {
+    let wordEnd = at;
+    while (wordEnd > 0 && text.charAt(wordEnd - 1) === SPACE)
+        wordEnd -= 1;
+    if (wordEnd === at)
+        return false;
+    let wordStart = wordEnd;
+    while (wordStart > 0 && !WORD_GAP.test(text.charAt(wordStart - 1)))
+        wordStart -= 1;
+    return PROSE_WORD.test(text.slice(wordStart, wordEnd));
 }
 /** True when the key at `at` in `text` opens a flow map: a `{` or a `,` comes right before it on its line. */
 function opensFlowMap(text, at) {

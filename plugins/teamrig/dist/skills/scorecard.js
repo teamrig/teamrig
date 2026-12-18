@@ -18,9 +18,6 @@ export const REFUSAL_PREFIXES = [
 ];
 /** Prompts that start new work and so end the thread's open runs; a resumed compaction continues them, and a notification ends those not waiting. */
 const RUN_ENDING_TRIGGERS = new Set(['owner', 'peer', 'scheduled', 'subagent', 'other']);
-/** A Write or Edit of a file under a `.claude/skills/<name>/` folder edits that skill. */
-const SKILL_EDIT_PATH = /[\\/]\.claude[\\/]skills[\\/]([^\\/]+)[\\/]/;
-const EDIT_TOOLS = new Set(['Write', 'Edit']);
 const TOOL_USE_ERROR = /^\s*<tool_use_error>/;
 export const EMPTY_TALLY = { runs: 0, calls: 0, failed: 0, refused: 0 };
 export const EMPTY_SKILL_DAY = { loads: 0, skill: EMPTY_TALLY, manual: EMPTY_TALLY, edits: 0 };
@@ -124,8 +121,7 @@ export class ThreadFold {
             }
             return;
         }
-        const edited = EDIT_TOOLS.has(tool.name) && tool.path !== undefined ? SKILL_EDIT_PATH.exec(tool.path)?.[1] : undefined;
-        if (edited !== undefined && this.skills.names.has(edited)) {
+        for (const edited of this.editedSkills(tool)) {
             this.tally.edit(day, edited);
         }
         const haystack = `${tool.name} ${tool.command ?? ''}`;
@@ -177,6 +173,15 @@ export class ThreadFold {
         }
         const waitsOn = this.open.find((run) => run.skill === skill)?.waitsOn ?? [];
         this.open = [...this.open.filter((run) => run.skill !== skill), { skill, mode: 'skill', day, calls: 0, failed: 0, refused: 0, waitsOn }];
+    }
+    /** The installed skills a call edits files of, each once: a patch of many files of one skill is one edit of it. */
+    editedSkills(tool) {
+        const { skillOf } = this.skills;
+        if (skillOf === undefined) {
+            return new Set();
+        }
+        const skills = (tool.edits ?? []).flatMap((path) => skillOf(path) ?? []);
+        return new Set(skills.filter((skill) => this.skills.names.has(skill)));
     }
     loadedRecently(skill) {
         const at = this.lastLoad[skill];

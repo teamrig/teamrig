@@ -1,3 +1,4 @@
+import { movedFact } from "../hooks/session-start.js";
 import { ID_PATTERN } from "../core/ids.js";
 import { actingTeamOf } from "./acting-team.js";
 import { openKit, teamZone } from "./kit.js";
@@ -10,8 +11,7 @@ import { RefusedError } from "./runtime.js";
 export const MOVED_TEAM_WRITES = new Set(['team moved', 'team unmove', 'close']);
 /** Why a write of a team moved to another machine is refused, and the two ways on. */
 export function movedRefusal(team, moved, zone) {
-    return (`team ${team} moved to ${moved.to} on ${zone.minute(new Date(moved.at))}: it is frozen here, so its writes are refused; ` +
-        `work it on ${moved.to}, or the owner thaws it here with: teamrig team unmove ${team} --yes`);
+    return `${movedFact(team, moved, zone)}, so its writes are refused; work it on ${moved.to}, or the owner thaws it here with: teamrig team unmove ${team} --yes`;
 }
 /**
  * Refuses a write of the team the run acts for while `team.moved` marks it moved to another machine (T6037), so the

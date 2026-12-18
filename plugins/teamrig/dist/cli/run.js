@@ -4,7 +4,7 @@ import { TEAM_POINTER } from "../core/team.js";
 import { KIT_VERSION } from "../core/version.js";
 import { isPersonWriter, isSettingsWriter, personWriteRefusal, settingsWriteRefusal, WRITE_SWITCH } from "../core/settings-writers.js";
 import { refuseUnlessPerson } from "./agent-run.js";
-import { mayAskYes } from "./terminal-yes.js";
+import { ASK_SWITCH, mayAskYes } from "./terminal-yes.js";
 import { cutLineMessage, shimArgs } from "./cmd-shim.js";
 import { MERGE_FLAGS, MERGE_SWITCHES } from "./commands/merge-args.js";
 import { QUEUE_FLAGS, QUEUE_SWITCHES } from "./commands/queue-args.js";
@@ -381,7 +381,7 @@ const COMMANDS = {
     'setup hooks': { effect: 'write', flags: ['host'], switches: ['yes'], load: async () => (await setupHooksCommand()).hooks },
     'setup skills': { effect: 'write', flags: ['host'], switches: ['yes'], load: async () => (await setupSkillsCommand()).skills },
     'setup hosts': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await setupHostsCommand()).hosts },
-    install: { effect: 'write', flags: ['tag', 'commit', 'host'], switches: ['yes'], terminalYes: true, load: async () => (await installCommand()).install },
+    install: { effect: 'write', flags: ['tag', 'commit', 'host'], switches: ['yes', ASK_SWITCH], terminalYes: true, load: async () => (await installCommand()).install },
     'config get': { effect: 'read', flags: ['team'], switches: ['json'], load: async () => (await configCommands()).get },
     'config set': { effect: 'write', flags: ['session'], switches: ['unset', 'yes'], load: async () => (await configCommands()).set },
     'config validate': { effect: 'read', flags: ['team'], load: async () => (await configCommands()).validate },
@@ -1416,14 +1416,15 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       loads no plugin's skills (an unknown name lists those that do), a folder teamrig alone writes, so run
       it again after every teamrig update; without --yes it counts the files it would insert, keep, change
       and remove and writes nothing; --yes moves the old folder into the backups folder first
-  install [--tag <tag> --commit <sha>] [--host <id>] [--yes]   sets teamrig up on this machine in one run:
+  install [--tag <tag> --commit <sha>] [--host <id>] [--yes|--ask]   sets teamrig up on this machine in one run:
       checks the prerequisites (Node.js, git, each AI CLI's version), installs the kit as kit install does
       (the running release when it is current, else the release --tag and --commit name), then sets up every
       AI CLI as setup hosts does, or only the one --host names, then gives those AI CLIs the task UI: docked
       where one installs plugins (the old teamrig-pane name uninstalled), else the pinned standalone UI
       fetched into the kit home; without --yes it shows each step and writes nothing, then in your own
       terminal asks one yes and goes on; a failed step is named and the run exits 1; a failed kit step skips
-      the AI CLIs and the task UI; only the person writes it, never an agent's tool call
+      the AI CLIs and the task UI; only the person writes it, never an agent's tool call; --ask shows and
+      asks the same yes but writes nothing and exits 10 on a typed yes (npx teamrig install runs it)
   setup hosts [--yes]   sets teamrig up in every AI CLI it ships an adapter for and finds on PATH: one that
       installs plugins gets teamrig's plugin through its own program (one where teamrig is installed is left
       as it is), one that loads none gets setup hooks and setup skills; a CLI not on PATH is skipped; without
@@ -1508,7 +1509,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       the tip it was judged at. A dry run by default: lists each delete and the counts; --yes deletes
       them. REFUSED when git cannot list the local branches and history; FAILED when a delete failed,
       the rest carried out
-  queue --what <label> [--session <id|name>] [--max-minutes <n>] [--kind <kind>] [--task <T id>] [--memory-mb <MB>] [--after T5,T6|none] [--small] [--exclusive] [--pre-push] [--detach] -- <command ...>   runs one queued step
+  queue --what <label> [--session <id|name>] [--max-minutes <n>] [--kind <kind>] [--task <T id>] [--memory-mb <MB>] [--after T5,T6|none] [--small] [--exclusive] [--pre-push] [--detach] -- <command ...> | queue --json   runs one queued step
       (a build, a test run, a database script) in its turn under the host lock, so the host runs only what its memory allows, and at
       below-normal CPU priority (nice 10 on POSIX), which every process it starts inherits, so your
       terminal and apps win the CPU: waits in line for the lock, kills the step and every process it started after
@@ -1554,7 +1555,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       holds a file, not a node process (set only by --detach and that hand-over, which adds --arrived-at <ms>), which outlives its shell, so no shell watch stops it, its output and lines in
       <delivery dir>/detached/<id>.log; its session's inbox gets a line when it starts and a waking one
       when it ends or is refused, or, from the next start or idle pass, when it died with no end of its
-      own (queue <id> died ...). Refused with --pre-push and under a live host lock
+      own (queue <id> died ...). Refused with --pre-push and under a live host lock. --json (no --what, step flags or
+      command): prints the host queue as one JSON object and runs nothing: the running steps with their run limit, an
+      estimate and a merge's read of its checks, the line with what each waits on, the last 20 ended (docs/queue-json.md)
   withdraw (--what <text> | --all) [--session <id|name>]   takes this session's steps waiting for the
       host lock (queue, merge, deploy) out of its line, and those still waiting on the tasks they
       follow (queue --after) out of that wait, so a re-ordered or abandoned step leaves it:
@@ -1849,8 +1852,8 @@ export async function runCli(given, runtime) {
         };
         // A dry run is no act: it promises to write nothing, the act log included; so is a settings writer's preview, its
         // run without --yes (a team export's line naming its --out folder would stop the next export as a loose path),
-        // unless it may ask its person's yes and go on to write.
-        const asks = spec.terminalYes === true && mayAskYes(hosted);
+        // unless it may ask its person's yes and go on to write; a run that only asks (--ask) never writes.
+        const asks = spec.terminalYes === true && mayAskYes(hosted) && !args.switches.has(ASK_SWITCH);
         const preview = isSettingsWriter(args.command) && !args.switches.has(WRITE_SWITCH) && !asks;
         if (spec.effect !== 'write' || args.switches.has('dry-run') || preview) {
             if (spec.startsSession === true) {

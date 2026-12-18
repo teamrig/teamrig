@@ -3,7 +3,7 @@ import type { TranscriptSource } from '../budget/discover.ts';
 import { transcriptLineOf } from '../budget/line.ts';
 import type { Clock } from '../core/lock.ts';
 import { formatUtcDay, MS_PER_DAY } from '../core/time.ts';
-import type { SessionTranscripts, TranscriptReader } from '../ports/host/index.ts';
+import type { SessionTranscripts, ToolCallShape, TranscriptReader } from '../ports/host/index.ts';
 import { newThread, ScorecardTally, ThreadFold, type ScorecardSkills, type ScorecardState, type ThreadCursor } from './scorecard.ts';
 import type { ScorecardStore } from './scorecard-store.ts';
 
@@ -20,6 +20,8 @@ export interface ScanDeps {
   readonly source: TranscriptSource;
   /** The host's reader of a transcript's lines. */
   readonly reader: TranscriptReader;
+  /** The host's tool-call shape, which names the files a call edits; undefined on a host whose calls it cannot read. */
+  readonly toolCall: ToolCallShape | undefined;
   readonly store: ScorecardStore;
   readonly clock: Clock;
 }
@@ -75,7 +77,7 @@ export async function scanTranscripts(deps: ScanDeps, run: ScanRun): Promise<Sca
       budget -= batch.bytes;
       bytesRead += batch.bytes;
       for (const raw of batch.lines) {
-        const line = transcriptLineOf(deps.reader, raw);
+        const line = transcriptLineOf(deps.reader, raw, deps.toolCall);
         if (line !== undefined) {
           fold.line(line);
         }

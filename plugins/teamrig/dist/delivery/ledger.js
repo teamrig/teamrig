@@ -6,6 +6,8 @@ import { isStepKind } from "./process-request.js";
 import { WAIT_CAUSES } from "./wait-cause.js";
 /** The ledger's file name in the delivery folder: one JSON record a line, appended. */
 export const LEDGER_FILE = 'ledger.jsonl';
+/** A detached queue run's id, `<yyyymmdd>-<hhmmss>-<pid>` (UTC), which also names its log. */
+export const DETACHED_RUN_ID = /^\d{8}-\d{6}-\d+$/;
 /** The people's ledger beside it: one line a deploy, appended. */
 export const LEDGER_MD_FILE = 'ledger.md';
 /** The first line of a ledger.md teamrig starts. */
@@ -72,15 +74,16 @@ function waitsField(record) {
 }
 /**
  * A step's request as its record names it: a known kind, a register task id and that task's priority (a whole number),
- * each left out when it is missing or bad, and the priority also without its task.
+ * each left out when it is missing or bad, and the priority also without its task; then the detached run it ran in.
  */
 function requestFieldsOf(record) {
-    const [kind, text, priority] = [record['kind'], stringField(record, 'task'), wholeField(record, 'priority')];
+    const [kind, text, priority, run] = [record['kind'], stringField(record, 'task'), wholeField(record, 'priority'), stringField(record, 'run')];
     const task = text !== undefined && TASK_ID.test(text) ? text : undefined;
     return {
         ...(isStepKind(kind) ? { kind } : {}),
         ...(task === undefined ? {} : { task }),
         ...(task === undefined || priority === undefined ? {} : { priority }),
+        ...(run !== undefined && DETACHED_RUN_ID.test(run) ? { run } : {}),
     };
 }
 /** A queued step's folder and tree (#708), each field kept only when it is a non-empty string or, `dirty`, a boolean. */

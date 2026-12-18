@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.580.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.579.0...teamrig-v0.580.0) (2026-12-18)
+
+
+### Features
+
+* **budget:** a transcript's tool call lists the files it edits, as the host's shape reads it (T5588) ([c668900](https://github.com/teamrig/teamrig/commit/c668900ef3a18cd144d1eab9f3633c5dcb37f430))
+* **cli:** give a run's tool-call shape and skill folders where its host tells them (T5588) ([0d80819](https://github.com/teamrig/teamrig/commit/0d80819acb5773afc1f889bab0624886d1b0cc07))
+* **cli:** teamrig install --ask asks the yes and says it by exit 10, writing nothing (T7155) ([4ef0f5a](https://github.com/teamrig/teamrig/commit/4ef0f5afcceac2df406497d600d213879aa57464))
+* **core:** a folder privacy port judges who else can read a folder, per OS (T7171) ([804526e](https://github.com/teamrig/teamrig/commit/804526ead24b058d4484c85bc2f85fe7136d76eb))
+* **doctor:** flag a kit home another account can read, with the line that closes it (T7171) ([b99672c](https://github.com/teamrig/teamrig/commit/b99672c8f0a5012d5241d298c28dbf4f27a4d8d5))
+* **hooks:** a session of a team marked moved starts with a MOVED note, so it takes no task here (T6527) ([161c65f](https://github.com/teamrig/teamrig/commit/161c65fef82c4e18fc388413c1720b599000a69e))
+* **host-lock:** a step's share names its run limit and its status file, and the set-aside shares can be listed (T3364) ([d6e210f](https://github.com/teamrig/teamrig/commit/d6e210f08c9d3c464c94e5a3c84871965a1df102))
+* **hosts:** a host's paths tell the skill a file is in (T5588) ([86a6fe3](https://github.com/teamrig/teamrig/commit/86a6fe3cb4b8f6de00a4bc48c95fb72008e847b3))
+* **install:** npx teamrig install stages the release and lets it ask the one yes in the terminal (T7155) ([4c9728f](https://github.com/teamrig/teamrig/commit/4c9728f2d09e3e1d10f176e62150f06460d8be1b))
+* **queue:** `teamrig queue --json` prints the host queue as one JSON object (T3364) ([282add9](https://github.com/teamrig/teamrig/commit/282add99251db256b0468118d1ff2299eb425f02))
+* **queue:** a queued step's ledger records take its ticket's id and name its detached run (T3364) ([148729d](https://github.com/teamrig/teamrig/commit/148729dfcb66f6a7d84e3ad83ac05c0d56d6cecd))
+* **queue:** build the queue's JSON view from what the host lock, the runs and the ledger hold (T3364) ([924841e](https://github.com/teamrig/teamrig/commit/924841e053dff3c951c227751c732ff21b6c67ba))
+* **serve:** refuse to start in a kit home another account can read (T7171) ([3573ba7](https://github.com/teamrig/teamrig/commit/3573ba70096375bcf3e1e208610d56514b79f450))
+* **ship:** a merge writes its pull request and each read of its checks to its step status file (T3364) ([96908d0](https://github.com/teamrig/teamrig/commit/96908d056ad76e3e0d535e91a770ba50b739d76c))
+
+
+### Bug Fixes
+
+* **cli:** load the folder privacy port at its first use, so a guard's start stays under its file ceiling (T7171) ([4a3bc5c](https://github.com/teamrig/teamrig/commit/4a3bc5c310d5f6e9fbf1621685b7c474b87cc8b0))
+* **cli:** serve's ports and folder privacy load at their first use through one tested module (T7171) ([6015d8c](https://github.com/teamrig/teamrig/commit/6015d8c2963efc07c21b34df95d81387b7aba337))
+* **hooks:** a project skill file matches in any case where the filesystem ignores case (T5588) ([8ea0288](https://github.com/teamrig/teamrig/commit/8ea0288c9113ac95467d74d7eeff7ea5dea173f3))
+* **hooks:** the dropped skill edit check reads edits and skill folders through the host's ports (T5588) ([763c9de](https://github.com/teamrig/teamrig/commit/763c9deb456e3b47374725bb6ad77f677aae042e))
+* **hooks:** the moved fact lives with the start note, so the tool-end hook loads no file more (T6527) ([cf96f85](https://github.com/teamrig/teamrig/commit/cf96f85ea6a39c216240ac8864d7a56e03a14ebb))
+* **install:** the bootstrap checks the clone's commit before running any of its code (T7155) ([4569bb9](https://github.com/teamrig/teamrig/commit/4569bb9542da166e83fafdedcc3385fc5bd75570))
+* **install:** the install --ask run on the person's terminal is marked shown on purpose (T7155) ([feb7421](https://github.com/teamrig/teamrig/commit/feb74214ec752609d106069ef373dcb62fc9a791))
+* **queue:** --json refuses every flag but the caller, so a step flag queue gains later is refused too (T3364) ([f8b26a5](https://github.com/teamrig/teamrig/commit/f8b26a5ecf752c8bfe987e14c35eaf6301624884))
+* **queue:** queue --json orders the line by main's line admission, reading the team config as every lock does (T3364) ([669a3b0](https://github.com/teamrig/teamrig/commit/669a3b08a53d0f27972f19772da68d139f8b82fc))
+* **queue:** the JSON view names a small step's label, moves its run limit by time set aside, and finds its run by its ticket (T3364) ([03c5c43](https://github.com/teamrig/teamrig/commit/03c5c430e3f087b69d9d1e783db0df39711bcbec))
+* **secret-guard:** a key in the middle of a prose line is judged by its one word, not the rest of the line (T7305) ([82e5353](https://github.com/teamrig/teamrig/commit/82e53537639f0fdbc0629596a953a4c020ccb416))
+* **serve:** escape a quote in the printed chmod line, and two layout nits (T7171) ([16b625f](https://github.com/teamrig/teamrig/commit/16b625f283ad9a32e776e4780284fbacb0da91ce))
+* **skills:** the scorecard counts the skill edits the host reads, a patch's and a MultiEdit's too (T5588) ([c27f935](https://github.com/teamrig/teamrig/commit/c27f935677ffb3027346989f07622a07eb69e315))
+
 ## [0.579.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.578.1...teamrig-v0.579.0) (2026-12-18)
 
 

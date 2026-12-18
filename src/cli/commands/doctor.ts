@@ -224,6 +224,7 @@ export async function doctor(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
     shellHistory: await readShellHistory(runtime.files, runtime.probe, { env: runtime.env, userHome: runtime.userHome, platform: runtime.platform }),
     page: pageProblemOf(await pageCheckOf(runtime, paths.team)),
     cliPath: await cliPathOf(runtime, config),
+    kitHome: await runtime.folderPrivacy.judge(resolveKitHome(runtime.env, runtime.userHome)),
     handovers: { files: await handoverSizes(new RefreshStore(runtime.files, paths), roster.ids), warnBytes: config.refresh.handoverWarnBytes },
     budget: config.budget,
     now: new Date(runtime.clock.now()),

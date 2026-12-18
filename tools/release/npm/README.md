@@ -5,8 +5,8 @@
 This package is teamrig's installer. One command sets teamrig up for every AI CLI on your machine:
 
 ```sh
-npx teamrig install          # shows what it would do
-npx teamrig install --yes    # does it
+npx teamrig install          # shows what it would do, then asks one yes in your terminal
+npx teamrig install --yes    # does it without asking
 ```
 
 It installs the stable release into `~/.teamrig` (or `TEAMRIG_HOME`), puts `teamrig` on your PATH, and sets up each

@@ -4,7 +4,8 @@ import { NO_INSTALL_MARK } from '../kit/install-mark.ts';
 import { MemoryLauncherFiles } from './memory-launcher-files.ts';
 import { SHIPPED_HOST, SHIPPED_REPO_GLOBS, shippedHost } from './host.ts';
 import { FakeFolderSignals } from './fake-folder-signals.ts';
-import { FakeServe } from './fake-serve.ts';
+import { FakeFolderPrivacy } from './fake-folder-privacy.ts';
+import { FakeServe, givenAtStart } from './fake-serve.ts';
 import { FakePluginStore } from './fake-plugin-store.ts';
 import { quietRestore } from './fake-restore.ts';
 import { FakeSessionProcesses } from './fake-session-processes.ts';
@@ -40,6 +41,7 @@ export type HostWorld = Pick<
   | 'kitTree'
   | 'installMark'
   | 'launcherFiles'
+  | 'folderPrivacy'
   | 'idleSleep'
   | 'releasedUi'
   | 'folderSignals'
@@ -71,7 +73,7 @@ export function quietHost(stdin: string): HostWorld {
     // No packages installed, so a run goes plain and its terminal exits 0; no install program can start.
     overlay: { packages: async () => PACKAGES_NOT_INSTALLED, host: new FakeHostTerminal(), plain: new FakeTerminal(true), runner: new FakeFolderRunner().run },
     // A socket held in memory, no recorded service, a browser that opens nothing real.
-    serve: new FakeServe().ports,
+    serve: givenAtStart(new FakeServe().ports),
     sessionProcesses: new FakeSessionProcesses(),
     shell: new FakeShell(),
     probe: { kind: async () => 'none' },
@@ -90,6 +92,8 @@ export function quietHost(stdin: string): HostWorld {
     installMark: NO_INSTALL_MARK,
     // An empty kit home: the speed cache's seed finds no launcher and writes nothing.
     launcherFiles: new MemoryLauncherFiles(),
+    // Every folder is the user's alone, so a serve start records itself.
+    folderPrivacy: new FakeFolderPrivacy(),
     idleSleep: () => new Promise<void>(() => undefined),
     // No released task UI, so the setup check never asks a spec to install one it cannot.
     releasedUi: undefined,

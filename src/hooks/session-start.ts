@@ -5,6 +5,8 @@ import type { TreePlace } from '../config/tree.ts';
 import { formatAddress } from '../core/address.ts';
 import { ENV, KIT_NAME } from '../core/home.ts';
 import { isReservedName, RESERVED_RULE } from '../core/ids.ts';
+import { TimeZone } from '../core/zone.ts';
+import type { TeamMoved } from '../config/types.ts';
 import type { Rename } from '../names/rename.ts';
 import type { HookReply, StartKind } from '../ports/host/index.ts';
 import { CONTEXT_MAX_CHARS, renderCorePack, renderLeadRules, teamRulesPart, type KeptRule, type RulesClock, type TeamRules } from '../rules/pack.ts';
@@ -192,6 +194,24 @@ function fitContext(rules: string, notes: readonly StartNote[], files: readonly 
   return `${withNotes(shown)}${team}`;
 }
 
+// The moved fact lives with the start note, not in a module of its own: the tool-end hook loads this module, and its
+// load is held under 250 files (hook-guard-closure.test.ts), which one more file would pass.
+/** What `team.moved` (T6037) says of a team: where it moved and when, on the team's clock, and that it is frozen here. */
+export function movedFact(team: string, moved: TeamMoved, zone: TimeZone): string {
+  return `team ${team} moved to ${moved.to} on ${zone.minute(new Date(moved.at))}: it is frozen here`;
+}
+
+/**
+ * The start note of a session of a team marked moved (T6527): said once at the start, so the session stops at once
+ * instead of meeting the refusal on each write it tries.
+ */
+export function movedStartNote(team: string, moved: TeamMoved, zone: TimeZone, command: string): string {
+  return (
+    `MOVED: ${movedFact(team, moved, zone)}, so every write of it is refused. Take no task here and end your turn: ` +
+    `the team is worked on ${moved.to}. Only the owner thaws it here, with: ${command} team unmove ${team} --yes`
+  );
+}
+
 /**
  * The SessionStart context: the core rules from the team config, the lead's own lines for the lead, who the
  * session is, where its team sits in a tree of teams, its notes (after a refresh its handover, after a refresh or a
@@ -205,6 +225,11 @@ export function sessionStartContext(input: SessionStartInput): string {
   }
   const roster = new Roster(load.config, input.team, input.renames);
   const notes: StartNote[] = identityLines(roster, new LeadTree(load.config), input);
+  // First after who the session is: a team frozen here takes no work, so nothing below is for this machine (T6527).
+  const moved = load.config.team?.moved;
+  if (moved !== undefined) {
+    notes.push(movedStartNote(input.team, moved, TimeZone.resolve(load.config.timeZone, input.clock.machineZone), command));
+  }
   // A short note, so the size budget that may cut the team's rules.md or a long note never cuts it.
   if (input.duplicateNote !== undefined) {
     notes.push(input.duplicateNote);

@@ -3,10 +3,10 @@ import { WRITE_SWITCH } from "../../core/settings-writers.js";
 import { KIT_VERSION } from "../../core/version.js";
 import { readKitCurrent } from "../../kit/kit-versions.js";
 import { describeRequirement } from "../../requirements/requirements.js";
-import { noPositionals } from "../args.js";
+import { noPositionals, UsageError } from "../args.js";
 import { hostNameIfKnown } from "../host.js";
 import { EXIT, RefusedError } from "../runtime.js";
-import { askYes, mayAskYes } from "../terminal-yes.js";
+import { ASK_SWITCH, askYes, mayAskYes } from "../terminal-yes.js";
 import { taskUiStep } from "./install-task-ui.js";
 import { installKitRelease, releaseSourceOf } from "./kit.js";
 import { hostSetup } from "./setup-hosts.js";
@@ -22,9 +22,17 @@ import { hostSetup } from "./setup-hosts.js";
  * says UNCHANGED.
  * Its write is a settings writer's (src/core/settings-writers.ts): it installs the code every host's guards run and
  * writes their hooks, so only the person runs it.
+ *
+ * `--ask` previews and asks the same yes, writing nothing either way, and exits EXIT.yes only on a typed yes: the npm
+ * bootstrap runs a staged release's `install --ask`, so the yes is asked under that release's own check of who runs
+ * it (the bootstrap carries no host's marks), and goes on with the write itself.
  */
 export async function install(args, runtime) {
     noPositionals(args);
+    const asking = args.switches.has(ASK_SWITCH);
+    if (asking && args.switches.has(WRITE_SWITCH)) {
+        throw new UsageError(`teamrig install: --${ASK_SWITCH} only asks the yes that --${WRITE_SWITCH} gives; give one of them`);
+    }
     const source = args.flags.has('tag') || args.flags.has('commit') ? releaseSourceOf(args, 'install') : undefined;
     const run = (write) => installSteps(args, runtime, source, write);
     if (args.switches.has(WRITE_SWITCH)) {
@@ -32,14 +40,16 @@ export async function install(args, runtime) {
     }
     const previewed = await run(false);
     if (!mayAskYes(runtime)) {
-        runtime.out.stdout(`NOTE nothing written: run ${KIT_NAME} install --${WRITE_SWITCH} in your own terminal to install`);
+        if (!asking) {
+            runtime.out.stdout(`NOTE nothing written: run ${KIT_NAME} install --${WRITE_SWITCH} in your own terminal to install`);
+        }
         return previewed;
     }
     if (!(await askYes(runtime, `Install ${KIT_NAME} ${KIT_VERSION} as shown?`))) {
         runtime.out.stdout('NOTE nothing written: no yes was typed');
         return previewed;
     }
-    return run(true);
+    return asking ? EXIT.yes : run(true);
 }
 async function installSteps(args, runtime, source, write) {
     const prerequisites = await prerequisitesStep(runtime);

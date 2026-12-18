@@ -46,6 +46,12 @@ export interface HostPaths {
   skills(userHome: string): string;
   /** The folder the host loads the skills of the project in `project` from. */
   projectSkills(project: string): string;
+  /**
+   * The skill whose folder holds the file at `path`, in any project's skill folder or the person's own, from forward or
+   * back slashes: its folder name, undefined for a file in no skill folder. A host that leaves this out has no skill
+   * edit counted, in the skills scorecard or the send-back of a lost skill edit.
+   */
+  skillOf?(path: string): string | undefined;
   /** The folder the host loads that person's own agent types from, in every project. */
   userAgents(userHome: string): string | undefined;
   /** The folder the host loads the agent types of the project in `project` from. */

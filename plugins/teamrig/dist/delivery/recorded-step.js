@@ -17,9 +17,9 @@ export function marksOfTaking(owner, waited) {
         return mark;
     };
 }
-/** An owner's request as its records store it: `kind`, and `task` and its `priority` when it names them. */
+/** An owner's request as its records store it: `kind`, and `task` and its `priority` when it names them, then its `run`. */
 function requestFieldsOf(owner) {
-    return processRequest(owner.kind, owner.task, owner.priority);
+    return { ...processRequest(owner.kind, owner.task, owner.priority), ...(owner.run === undefined ? {} : { run: owner.run }) };
 }
 /** A mark's wait as the start record stores it: `queuedAt` as an ISO time, `waits` only when any cause took time. */
 function waitFieldsOf(mark) {
@@ -55,7 +55,7 @@ async function recordWatched(ports, setup, mark, root, work, exitOf) {
     const sampleMs = setup.delivery.queue.memorySampleSeconds * 1_000;
     const start = {
         type: 'heavy',
-        id: ports.newId(),
+        id: mark.id ?? ports.newId(),
         session: mark.session,
         what: mark.what,
         ...requestFieldsOf(mark),

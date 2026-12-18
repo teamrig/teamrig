@@ -1,17 +1,21 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { transcriptLineOf } from '../budget/line.ts';
-import { shippedTranscripts } from '../testing/shipped-transcripts.ts';
+import type { ToolCallShape } from '../ports/host/index.ts';
+import { PATCH_TOOL, patchToolCall } from '../testing/patch-tool-call.ts';
+import { shippedSkillOf, shippedToolCall, shippedTranscripts } from '../testing/shipped-transcripts.ts';
 import { promptLine, replyLine, resultsLine, type FixtureTool } from '../testing/transcript-lines.ts';
 import { EMPTY_TALLY, isRefusal, LOAD_WINDOW_CALLS, newThread, ScorecardTally, ThreadFold, type ScorecardSkills, type SkillDay } from './scorecard.ts';
 import { signatureOf } from './signature.ts';
 
 const reader = shippedTranscripts();
+const toolCall = shippedToolCall();
 const DAY = '2030-01-08';
 const START = Date.parse(`${DAY}T09:00:00.000Z`);
 const SKILLS: ScorecardSkills = {
   names: new Set(['alpha-inbox', 'alpha-ship']),
   signatures: [signatureOf({ name: 'alpha-inbox', text: 'Signature: `teamrig inbox read`' }), signatureOf({ name: 'alpha-ship', text: 'Signature: `ship\\.ts`' })],
+  skillOf: shippedSkillOf(),
 };
 const DENIED = 'Permission for this action was denied by the Claude Code auto mode. Reason: x';
 
@@ -56,11 +60,11 @@ class Lines {
   }
 }
 
-function fold(lines: readonly string[], skills: ScorecardSkills = SKILLS): { tally: ScorecardTally; thread: ThreadFold } {
+function fold(lines: readonly string[], skills: ScorecardSkills = SKILLS, shape: ToolCallShape = toolCall): { tally: ScorecardTally; thread: ThreadFold } {
   const tally = new ScorecardTally({});
   const thread = new ThreadFold(newThread(0, 0, START), tally, skills);
   for (const raw of lines) {
-    const line = transcriptLineOf(reader, raw);
+    const line = transcriptLineOf(reader, raw, shape);
     if (line !== undefined) {
       thread.line(line);
     }
@@ -191,11 +195,29 @@ describe('ThreadFold', () => {
     assert.equal(dayOf(tally, 'zulu-other'), undefined);
   });
 
+  it('counts a MultiEdit of a skill file as an edit, as the host reads it (T5588)', () => {
+    const lines = new Lines().call(1, { name: 'MultiEdit', path: '/u/.claude/skills/alpha-ship/SKILL.md' }).lines;
+    assert.equal(dayOf(fold(lines).tally, 'alpha-ship')?.edits, 1);
+  });
+
+  it('counts a patch of several files once for each installed skill it edits (T5588)', () => {
+    const files = ['/u/.claude/skills/alpha-ship/SKILL.md', '/u/.claude/skills/alpha-ship/steps.md', '/u/.claude/skills/alpha-inbox/SKILL.md', '/work/app.ts'];
+    const lines = new Lines().call(1, { name: PATCH_TOOL, command: files.join('\n') }).lines;
+    const { tally } = fold(lines, SKILLS, patchToolCall(toolCall));
+    assert.equal(dayOf(tally, 'alpha-ship')?.edits, 1);
+    assert.equal(dayOf(tally, 'alpha-inbox')?.edits, 1);
+  });
+
+  it('counts no edit where the host tells no skill folder', () => {
+    const lines = new Lines().call(1, { name: 'Edit', path: '/u/.claude/skills/alpha-ship/SKILL.md' }).lines;
+    assert.equal(dayOf(fold(lines, { ...SKILLS, skillOf: undefined }).tally, 'alpha-ship'), undefined);
+  });
+
   it('counts a line with no readable time on the day of the line before it', () => {
     const untimed = replyLine({ id: 'm', usage: { input: 1 }, tools: [{ id: 's', name: 'Skill', skill: 'alpha-ship' }] });
     const tally = new ScorecardTally({});
     const thread = new ThreadFold(newThread(0, 0, Date.parse('2030-01-07T23:00:00Z')), tally, SKILLS);
-    const line = transcriptLineOf(reader, untimed);
+    const line = transcriptLineOf(reader, untimed, toolCall);
     assert.ok(line !== undefined);
     thread.line(line);
     assert.equal(dayOf(tally, 'alpha-ship', '2030-01-07')?.loads, 1);
@@ -208,14 +230,14 @@ describe('ThreadFold', () => {
     const tally = new ScorecardTally({});
     const thread = new ThreadFold(newThread(0, 0, START), tally, SKILLS);
     for (const raw of first) {
-      const line = transcriptLineOf(reader, raw);
+      const line = transcriptLineOf(reader, raw, toolCall);
       if (line !== undefined) {
         thread.line(line);
       }
     }
     const resumed = new ThreadFold(thread.cursor(10, 10), tally, SKILLS);
     for (const raw of next) {
-      const line = transcriptLineOf(reader, raw);
+      const line = transcriptLineOf(reader, raw, toolCall);
       if (line !== undefined) {
         resumed.line(line);
       }

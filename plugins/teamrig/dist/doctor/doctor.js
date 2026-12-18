@@ -1,6 +1,7 @@
 import { quietSpanOf } from "../budget/warn.js";
 import { isDefaultModel } from "../config/launch.js";
 import { describeNameClash, describeTreeProblem } from "../config/tree.js";
+import { privacyProblem } from "../core/folder-privacy.js";
 import { isReservedName, RESERVED_RULE } from "../core/ids.js";
 import { MS_PER_DAY, MS_PER_MINUTE, utcMinuteOf } from "../core/time.js";
 import { unreadSince } from "../inbox/inbox.js";
@@ -367,6 +368,19 @@ function cliPathFindings({ cliPath, command }) {
         : `cliOnPath.enabled is false, so no session start adds it: set it to true and start a session, or add the folder to the PATH yourself, then open a new terminal`;
     return [{ kind: 'cli-path', detail: `${missing}: ${fix}` }];
 }
+/**
+ * A kit home others can read, or one teamrig cannot judge: it holds the register, the inboxes and `serve`'s token, so
+ * `serve` refuses to start there. An open one names the lines that leave it to the user; they are the user's to run.
+ */
+function kitHomeFindings({ kitHome, command }) {
+    if (kitHome.kind === 'private') {
+        return [];
+    }
+    const fix = kitHome.kind === 'open'
+        ? `run ${kitHome.fix.join(' && ')}`
+        : `check who can read it yourself; ${command} serve refuses to start until teamrig can tell it is yours alone`;
+    return [{ kind: 'kit-home-open', detail: `${privacyProblem(kitHome)}, and it holds the register, the inboxes and ${command} serve's token: ${fix}` }];
+}
 /** Each session whose handover is past the warning size, named as the team knows it; the size note is the refresh's own. */
 function handoverFindings({ handovers: { files, warnBytes }, roster }) {
     return files.flatMap(({ session, path, bytes }) => {
@@ -400,7 +414,7 @@ function quietHoursFindings({ budget, now, zone }) {
  * inboxes nobody reads, rules too long to show, a lead's start past the cap or with a rules file cut to a pointer, text every call re-reads over its budget (files, and the lists the newest
  * session holds), a broken tree of teams or a session name two teams use, a variable that overrides every model or effort
  * choice, a launch with a model but no effort, local allow rules that approve a whole tool or program or hold a credential,
- * quiet hours that ask before a helper launch nobody answers at night, secret deny lines no settings file holds, a configured project folder that is no folder here, a PowerShell history no profile keeps credentials out of, a page webhook that gives no URL, a teamrig bin folder off the user's PATH, and a handover past its warning size.
+ * quiet hours that ask before a helper launch nobody answers at night, secret deny lines no settings file holds, a configured project folder that is no folder here, a PowerShell history no profile keeps credentials out of, a page webhook that gives no URL, a teamrig bin folder off the user's PATH, a kit home others can read, and a handover past its warning size.
  * It reads only; every fix is the user's.
  */
 export function doctorFindings(input) {
@@ -424,6 +438,7 @@ export function doctorFindings(input) {
         ...shellHistoryFindings(input),
         ...pageFindings(input),
         ...cliPathFindings(input),
+        ...kitHomeFindings(input),
         ...handoverFindings(input),
     ];
 }

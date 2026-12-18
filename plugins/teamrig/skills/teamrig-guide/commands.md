@@ -3286,7 +3286,9 @@ moved to, while its files stay here for a rollback. Nothing here starts its sess
 `open` (from any team of the tree too, as `open <team>/<id>`), a meeting's tab and the idle pass's reopen are refused, the logon restore drops its sessions with "its team moved to <machine>", and
 its issue watch does not start, a running one stopping at its next round; `close` still runs, to shut its tabs.
 The other teams on its account here hold it no share of the account's day either, as no session of it spends here.
-Marking a team marked before names the mark it replaces.
+A session of the team that still starts here (a tab left open, refreshed or compacted) gets a `MOVED:` start note
+right after who it is: the team is frozen here, worked on the machine it moved to, so it takes no task. Marking a team
+marked before names the mark it replaces.
 
 It is refused, exit 2, when the caller is not the lead, for a team that is neither the caller's nor below it, and for a
 team with teams below it; a missing or malformed `--to` is a usage error. The write is the owner's step: `--yes` is
@@ -4007,6 +4009,10 @@ server-sent stream of `events`' frames, for every team under the kit home. It bu
 shares it with every page, and looks at the register only while a page follows it. It listens on `127.0.0.1` alone.
 It is a command for a person or the app: `/teamrig serve` is refused, since it runs until it is ended.
 
+- Before anything else it checks that the kit home is yours alone, as [doctor's
+  `kit-home-open`](#teamrig-doctor) judges it. A home another account can read is refused with `REFUSED <home> can
+  be read by more than your account (<who>), and serve records its token there; run: <the fix>` and exit 2; one
+  whose access list teamrig cannot read is refused alike, with why.
 - One runs per machine. It records its port, pid, version and a random token in `serve.json` in the kit home,
   created user-only in one step. That file is a secret to the guards, so no session reads it; a session never needs
   it, as its own `teamrig` calls read the register directly.
@@ -6710,7 +6716,7 @@ Claude Code or Node.js, [the check](requirements.md#the-requirements-check)), `n
 session does not hold that role there), `name-two-teams`, `task-id-two-teams` (a task id two registers of the tree
 hold, from teams that numbered apart before they joined it: a bare id reads the first), `effort-env`, `model-env`, `settings-json`, `launch-model`, `launch-effort`,
 `allow-wide`, `quiet-ask`, `deny-missing`, `project-missing`, `shell-history`, `page-webhook`, `cli-path`,
-`handover-long` (a session's handover past [refresh.handoverWarnBytes], which each fresh start reads whole: move its
+`kit-home-open`, `handover-long` (a session's handover past [refresh.handoverWarnBytes], which each fresh start reads whole: move its
 how-tos to skills and its code maps to reference files it names).
 
 A `tree-parent` or `tree-role` finding of the session's own team also shows in each session start note, since what
@@ -6820,6 +6826,18 @@ Either way, a terminal opened before that keeps its old PATH.
 
 ```text
 WARN cli-path C:\Users\you\.teamrig\bin is not on the user's PATH (HKCU\Environment Path), so `teamrig` is not found in a terminal you open: the next session start of the team adds it (cliOnPath.enabled); start one, then open a new terminal
+```
+
+`kit-home-open` is a teamrig home another account can read or change, judged at the folder it resolves to (a
+junction or a link at its target): on Windows an allow entry giving read or more to any account besides yours,
+SYSTEM and Administrators, inherited entries included, or another owner; elsewhere another owner or any group or
+other mode bit. The home holds the register, the inboxes and [teamrig serve](#teamrig-serve)'s token, so `serve`
+refuses to start there. The finding ends with the line that leaves the folder to you (`icacls` on Windows, `chmod
+700` elsewhere), yours to run. When teamrig cannot read the access list, the finding says why, and `serve` refuses
+alike.
+
+```text
+WARN kit-home-open C:\Users\you\.teamrig can be read by more than your account (BUILTIN\Users), and it holds the register, the inboxes and teamrig serve's token: run icacls "C:\Users\you\.teamrig" /inheritance:r /grant:r "*S-1-5-21-1-2-3-1001:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" /remove:g "*S-1-5-32-545"
 ```
 
 ### teamrig ui
@@ -7639,8 +7657,12 @@ code every host's guards run and writes their hooks, so only the person writes i
 runs it, and an agent's run ends at the preview with a `NOTE` naming the command to type.
 
 You rarely type it with `--tag`: `npx teamrig install` runs the install script (`install-teamrig.ts`) from the npm
-package, which clones the release into `~/.teamrig/install/teamrig` only after your yes (a preview clones nothing),
-runs that clone's `teamrig kit install`, then the kit launcher's `teamrig install` with the same `--host` and `--yes`.
+package, which clones the release into `~/.teamrig/install/teamrig`, runs that clone's `teamrig kit install`, then the
+kit launcher's `teamrig install` with the same `--host` and `--yes`. In your own terminal without `--yes`, it clones
+the release into a fresh staging folder, checks the clone is the tag's commit, and runs that release's
+`teamrig install --ask`, so the release you are about to install shows its steps and asks the one yes; on your yes it
+goes on as `--yes` does with that clone, on anything else it removes the staging folder. Off a terminal, a run
+without `--yes` clones nothing and only says what `--yes` would do.
 
 Flags:
 
@@ -7649,6 +7671,9 @@ Flags:
 - `--commit <sha>`: the release commit it was cloned at, 40 hex characters; given with `--tag`.
 - `--host <id>`: set up only this AI CLI; a name teamrig ships no adapter for is refused.
 - `--yes`: install and write without asking; without it, show the steps, then ask in your own terminal.
+- `--ask`: show the steps and ask the same yes, but write nothing either way; a typed yes exits 10, anything else
+  (no, an empty answer, an agent's run, no terminal) exits as the preview did. The npm install script runs it so the
+  release it is about to install asks the yes; given with `--yes` it is refused.
 
 Example:
 
@@ -8497,6 +8522,11 @@ Flags:
   start or idle pass only, it takes no other flag or command (exit 64), and a second one ends at once.
 - `--arrived-at <ms>`: the epoch milliseconds a handed-over step first joined the line, so its detached run keeps that
   place; set by the hand-over only, with `--detached-run`; refused (exit 64) by hand or past now.
+- `--json`: run nothing and print the host queue as one JSON object, for a tool such as a pane: the steps running,
+  each with its detached run and log, when its limit kills it, an estimate from its kind's past runs and, for a merge,
+  its last read of its change request's checks; the line in order with what each step waits on; the last 20 steps that
+  ended, with their outcome. Its format, version 1, is `docs/queue-json.md` in the teamrig repository.
+  With `--what`, another step flag or a command after `--`, refused (exit 64).
 
 Example:
 

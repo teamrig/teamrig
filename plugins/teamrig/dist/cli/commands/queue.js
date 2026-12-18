@@ -6,6 +6,7 @@ import { burstRushOf } from "../../delivery/line-rush.js";
 import { pipelineFrozenRefusal } from "../../delivery/pipeline-freezes.js";
 import { runRecordPathOf } from "../../delivery/detached-runs.js";
 import { deliveryPlaces, detachedDirOf, detachedLogOf } from "../../delivery/places.js";
+import { queueJson } from "./queue-json.js";
 import { passOf, PRE_PUSH_MAX_WAIT_MS, recordPass } from "../../delivery/push-pass.js";
 import { isStepKind, kindOfCommand, processRequest, STEP_KINDS, takesShipSlot, takesWholeHost, taskOfLabel } from "../../delivery/process-request.js";
 import { recordRefusal, recordRefusalAlways, runRecorded } from "../../delivery/recorded-step.js";
@@ -532,6 +533,9 @@ export async function queue(args, runtime) {
     if (args.switches.has(DISPATCH_SWITCH)) {
         return dispatchParked(args, runtime);
     }
+    if (args.switches.has('json')) {
+        return await queueJson(args, runtime);
+    }
     const words = shellWordsOf(args, runtime.platform);
     const what = requiredFlag(args.flags, 'what');
     const request = requestOf(args, words, what);
@@ -601,7 +605,7 @@ export async function queue(args, runtime) {
         const shipped = withShipTask(request, () => shipTaskOfWords(runtime.mergeGit, kit, config, words, runtime.cwd));
         const line = withRepo(await requests.current(shipped), () => shipSlotRepoOf(runtime.mergeGit, kit, config, words, runtime.cwd, runtime.platform));
         // Only the ticket carries the class for now: the ledger's start and refusal records keep the fields their readers take.
-        const owner = { session, ...processRequest(line.kind, line.task, line.priority) };
+        const owner = { session, ...processRequest(line.kind, line.task, line.priority), ...(detachedId === undefined ? {} : { run: detachedId }) };
         const waits = new WaitLog(runtime.clock, runtime.memory.freeMb());
         // A parked step is a file anyone can write: its words meet the session's Bash guards again before it waits (T4265).
         const guarded = detachedId === undefined ? undefined : await stepGuardRefusal(runtime, kit, words);
@@ -651,7 +655,7 @@ export async function queue(args, runtime) {
             const text = `${waiting}: ${waitText(holder, ahead, zone, arrivedAfter)}`;
             waits.tell({ cause: causeOfLockWait(holder), text });
             say(text);
-        }, { need, request: line, exclusive, arrivedAt, ...(gate.cutoffUtc === undefined ? {} : { cutoffUtc: gate.cutoffUtc }) }, watching.stop));
+        }, { need, request: line, exclusive, arrivedAt, maxRunMinutes, ...(gate.cutoffUtc === undefined ? {} : { cutoffUtc: gate.cutoffUtc }), ...(detachedId === undefined ? {} : { run: detachedId }) }, watching.stop));
         const start = await takeToStart(runtime, gate, lock, take, say);
         if (start.kind === 'unread') {
             return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'refused', reason: start.refusal });
@@ -683,8 +687,8 @@ export async function queue(args, runtime) {
             // A merge that steps away while its checks run (teamrig step-away) holds nothing meanwhile: that time, and its wait
             // in line to take its share back, does not count against its limit (T4218).
             const awayMs = () => lock.awayMs(taking.lock.id);
-            const asked = { command: commandLine(words, runtime.platform), cwd: runtime.cwd, env: underLock(step.env, taking.lock), timeoutMs: maxRunMinutes * MINUTE_MS, awayMs };
-            const mark = { ...owner, what, ...waited, ...(taking.sharing === undefined || taking.sharing.heavy ? {} : { shared: true }), ranIn: treeFieldsOf(folder, tree) };
+            const asked = { command: commandLine(words, runtime.platform), cwd: runtime.cwd, env: { ...underLock(step.env, taking.lock), [ENV.stepStatus]: lock.statusPathOf(taking.lock.id) }, timeoutMs: maxRunMinutes * MINUTE_MS, awayMs };
+            const mark = { ...owner, id: taking.lock.id, what, ...waited, ...(taking.sharing === undefined || taking.sharing.heavy ? {} : { shared: true }), ranIn: treeFieldsOf(folder, tree) };
             const end = await runStoppable(runtime, watching, (stop) => runRecorded(runtime, { places, delivery, opened: (start) => reporting.opened({ ledger: places.ledger, start }) }, { ...mark, request: { ...asked, stop } }));
             const code = await report(runtime, say, end, step);
             return prePush === undefined ? code : await afterPrePush(runtime, prePush, what, code, waitedMs);

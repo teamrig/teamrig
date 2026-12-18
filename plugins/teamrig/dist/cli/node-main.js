@@ -29,6 +29,7 @@ import { nodeHttpClient } from "../core/http.js";
 import { sigstoreVerifier } from "../kit/kit-attestation.js";
 import { kitReleaseAttestations } from "../composition/release-attestations.js";
 import { nodeProgramRunner } from "../core/program-runner.js";
+import { folderPrivacyOnUse, servePortsOnUse } from "./on-use-ports.js";
 import { bothTerminals, nodeTerminal } from "../core/terminal.js";
 import { nodeHostTerminal } from "../overlay/node-terminal.js";
 import { installedPackagesSource } from "../overlay/installed.js";
@@ -63,8 +64,6 @@ import { SHUTDOWN_QUERY_TIMEOUT_MS, systemShutdownLog } from "../restore/shutdow
 import { processStopWatch } from "../restore/stops.js";
 import { nodeMarkExecutable } from "../restore/cli-on-path.js";
 import { USER_PATH_TIMEOUT_MS, systemUserPath } from "../restore/user-path.js";
-import { BROWSER_OPEN_TIMEOUT_MS } from "../core/browser-opener.js";
-import { nodeServePorts } from "../serve/node-ports.js";
 import { CMD_SHIM_LINE_ENV } from "./cmd-shim.js";
 import { runningHostOf, sessionProcessCheckOf } from "./host.js";
 import { runCli } from "./run.js";
@@ -115,7 +114,7 @@ export async function runWithNode(argv, entry) {
             plain: nodeTerminal(process.stdin, process.stdout),
             runner: nodeFolderRunner(),
         },
-        serve: nodeServePorts({ files: nodeFiles(realSleep), sleep: realSleep, programs: nodeProgramRunner(BROWSER_OPEN_TIMEOUT_MS), platform: process.platform }),
+        serve: servePortsOnUse({ files: nodeFiles(realSleep), sleep: realSleep, runnerFor: nodeProgramRunner, platform: process.platform }),
         sessionProcesses,
         starters: starterWatch(sessionProcesses, { pid: process.pid, shells: launchingShellsOf(process.env, process.ppid) }, isSessionProcess, nodeEvery),
         folderSignals: nodeFolderSignals,
@@ -160,6 +159,12 @@ export async function runWithNode(argv, entry) {
         kitTree: nodeKitTree(),
         installMark: nodeInstallMark(process.platform, nodeProgramRunner(INSTALL_MARK_TIMEOUT_MS), process.env['SystemRoot']),
         launcherFiles: nodeLauncherFiles,
+        folderPrivacy: folderPrivacyOnUse({
+            platform: process.platform,
+            files: nodeFiles(realSleep),
+            runnerFor: nodeProgramRunner,
+            systemRoot: process.env['SystemRoot'],
+        }),
         mergeGit: GIT_MERGE,
         pulls: GIT_PULLS,
         changeGit: GIT_CHANGES,

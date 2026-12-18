@@ -6,6 +6,7 @@ import { serveReadAnswers } from './serve-read.ts';
 import { serveFollow } from './serve-events.ts';
 import { EVENTS_PASS_MS } from './events.ts';
 import { stopOnSignal } from '../../core/ending-signals.ts';
+import { privacyProblem, type FolderPrivacyVerdict } from '../../core/folder-privacy.ts';
 import { resolveKitHome, SERVE_RECORD } from '../../core/home.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import { CurrentVersionReader, newerVersion } from '../../kit/newer-current.ts';
@@ -15,6 +16,7 @@ import { ServeCredentials } from '../../serve/credentials.ts';
 import { EVENTS_PATH, eventsRoute } from '../../serve/events-route.ts';
 import { OPEN_CODE_KEY, OPEN_PATH } from '../../serve/gate.ts';
 import type { Listening } from '../../serve/listener.ts';
+import type { ServePorts } from '../../serve/ports.ts';
 import { pagesRoute } from '../../serve/pages-route.ts';
 import { READ_PATH, readRoute } from '../../serve/read-route.ts';
 import { parseServeRecord, reusableService, serveRecordText, type ServeRecordStore } from '../../serve/record.ts';
@@ -25,7 +27,8 @@ export const APP_FOLDER = 'app';
 const HIGHEST_PORT = 65_535;
 
 /**
- * `teamrig serve`: the local service the app reads (docs/design/serve.md). A start that finds a recorded service which
+ * `teamrig serve`: the local service the app reads (docs/design/serve.md). A kit home any account besides the user's
+ * can read, or one whose access teamrig cannot judge, refuses the start before anything else (T7185, F2). A start that finds a recorded service which
  * proves it holds the recorded token (T7185, C4) says where it runs and ends; otherwise it mints a token, listens on
  * 127.0.0.1 alone, records itself user-only in `<kit home>/serve.json` (C3) and serves until Ctrl-C, a kill signal, or
  * `<kit home>/current` naming a newer teamrig than its own (as `events` ends). `--open` hands the browser a one-time
@@ -40,26 +43,32 @@ export async function serve(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const wanted = portOf(args.flags.get('port'));
   const open = args.switches.has('open');
   const kitHome = resolveKitHome(runtime.env, runtime.userHome);
-  const store = runtime.serve.recordAt(join(kitHome, SERVE_RECORD));
+  const privacy = await runtime.folderPrivacy.judge(kitHome);
+  if (privacy.kind !== 'private') {
+    runtime.out.stderr(privacyRefusal(privacy));
+    return EXIT.refused;
+  }
+  const ports = await runtime.serve();
+  const store = ports.recordAt(join(kitHome, SERVE_RECORD));
   const reused = await reusableService(store, {
     alive: (pid) => runtime.sessionProcesses.alive(pid),
-    askProof: (port, nonce) => runtime.serve.askProof(port, nonce),
-    mint: runtime.serve.mint,
+    askProof: (port, nonce) => ports.askProof(port, nonce),
+    mint: ports.mint,
   });
   if (reused !== undefined) {
     runtime.out.stdout(`teamrig serve runs at ${addressOf(reused.port)} (pid ${reused.pid}, teamrig ${reused.version})`);
     if (!open) {
       return EXIT.ok;
     }
-    const code = await runtime.serve.askOneTimeCode(reused.port, reused.token);
+    const code = await ports.askOneTimeCode(reused.port, reused.token);
     if (code === undefined) {
       runtime.out.stderr(`FAILED the service at ${addressOf(reused.port)} gave no open code; run teamrig serve --open again`);
       return EXIT.failed;
     }
-    return openAt(runtime, reused.port, code);
+    return openAt(runtime, ports, reused.port, code);
   }
-  const token = runtime.serve.mint();
-  const credentials = new ServeCredentials(token, runtime.clock, runtime.serve.mint);
+  const token = ports.mint();
+  const credentials = new ServeCredentials(token, runtime.clock, ports.mint);
   let port = 0;
   const handler = serveApp({
     get port() {
@@ -74,7 +83,7 @@ export async function serve(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   });
   let listening: Listening;
   try {
-    listening = await runtime.serve.listener.listen(wanted ?? 0, handler);
+    listening = await ports.listener.listen(wanted ?? 0, handler);
   } catch (error) {
     runtime.out.stderr(`REFUSED 127.0.0.1:${wanted ?? 0} could not be listened on (${error instanceof Error ? error.message : String(error)}); name a free one with --port, or leave it out for any`);
     return EXIT.refused;
@@ -85,7 +94,7 @@ export async function serve(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     await store.writePrivate(serveRecordText({ port, pid: runtime.pid, token, version: KIT_VERSION }));
     runtime.out.stdout(`teamrig serve runs at ${addressOf(port)}; Ctrl-C ends it`);
     if (open) {
-      await openAt(runtime, port, credentials.issueOneTimeCode());
+      await openAt(runtime, ports, port, credentials.issueOneTimeCode());
     }
     return await served(runtime, kitHome, onSignal.stop);
   } finally {
@@ -115,9 +124,9 @@ async function served(runtime: CliRuntime, kitHome: string, stop: AbortSignal): 
 }
 
 /** Opens the page at `/open` with a one-time code; the code is never printed, so a browser that did not open is told plainly. */
-async function openAt(runtime: CliRuntime, port: number, code: string): Promise<ExitCode> {
+async function openAt(runtime: CliRuntime, ports: ServePorts, port: number, code: string): Promise<ExitCode> {
   const url = `${originOf(port)}${OPEN_PATH}?${new URLSearchParams({ [OPEN_CODE_KEY]: code }).toString()}`;
-  if (await runtime.serve.openBrowser(url)) {
+  if (await ports.openBrowser(url)) {
     return EXIT.ok;
   }
   runtime.out.stderr('FAILED no browser opened on this system; run teamrig serve --open where a browser can open');
@@ -131,6 +140,17 @@ function pagesFallback(runtime: CliRuntime): Route {
     return () => Promise.resolve(textAnswer(404, 'no such path\n'));
   }
   return pagesRoute({ folder: `${root}/${APP_FOLDER}`, files: runtime.fileBytes });
+}
+
+/**
+ * The refusal of a kit home others can read (T7185, F2): the token is recorded there, so the service neither starts
+ * nor reuses one. An open folder names the lines that make it private; one teamrig cannot judge is refused alike.
+ */
+function privacyRefusal(verdict: Exclude<FolderPrivacyVerdict, { readonly kind: 'private' }>): string {
+  const problem = privacyProblem(verdict);
+  return verdict.kind === 'open'
+    ? `REFUSED ${problem}, and serve records its token there; run: ${verdict.fix.join(' && ')}`
+    : `REFUSED ${problem}, and serve records its token there only once it can tell the folder is yours alone`;
 }
 
 /** Removes the record only while it still holds this start's token. */

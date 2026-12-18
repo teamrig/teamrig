@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { EXIT } from '../cli/runtime.ts';
 import { KIT_CLONES_FOLDER } from '../core/home.ts';
 import {
+  ASKED_YES,
+  askProgram,
+  makeFolderAlone,
+  namesIn,
+  STAGING_PREFIX,
   compareReleases,
   folderStamp,
   installTeamrig,
@@ -90,6 +99,12 @@ function input(overrides: Partial<InstallInput> = {}, present: readonly string[]
     channel: 'stable',
     attestation: true,
     readText: () => undefined,
+    interactive: false,
+    ask: () => 0,
+    random: 'r1',
+    makeFolder: () => undefined,
+    remove: () => undefined,
+    list: () => [],
     ...overrides,
   };
 }
@@ -106,8 +121,8 @@ describe('installTeamrig', () => {
     assert.deepEqual(calls.map(words), [
       'git --version',
       `git clone -q --depth 1 --branch release ${RELEASE_REPO} ${FRESH}`,
-      `/usr/bin/node ${FRESH}/plugins/teamrig/dist/cli/main.js --version`,
       `git -C ${FRESH} rev-parse HEAD`,
+      `/usr/bin/node ${FRESH}/plugins/teamrig/dist/cli/main.js --version`,
       `/usr/bin/node ${CLI} kit install --tag v1.2.3 --commit ${SHA} --yes`,
       `/usr/bin/node ${LAUNCHER} install --yes`,
     ]);
@@ -285,12 +300,20 @@ describe('installTeamrig', () => {
       'git --version',
       `git ls-remote ${RELEASE_REPO} refs/tags/v1.2.3`,
       `git -c advice.detachedHead=false clone -q --depth 1 --branch v1.2.3 ${RELEASE_REPO} ${FRESH}`,
-      `/usr/bin/node ${FRESH}/plugins/teamrig/dist/cli/main.js --version`,
       `git -C ${FRESH} rev-parse HEAD`,
+      `/usr/bin/node ${FRESH}/plugins/teamrig/dist/cli/main.js --version`,
       `/usr/bin/node ${CLI} kit install --tag v1.2.3 --commit ${SHA} --yes`,
       `/usr/bin/node ${LAUNCHER} install --yes`,
     ]);
     assert.ok(report.lines.includes(`CLONED ${RELEASE_REPO} (v1.2.3) into ${CLONE}`));
+  });
+
+  it('runs nothing of a clone whose commit is not the tag\'s, its --version included', () => {
+    const moved: Rule = { when: (call) => call.args.includes('rev-parse'), give: { code: 0, out: 'b'.repeat(40) } };
+    const { calls, run } = fakeRunner([TAG_LISTING, moved]);
+    const report = installTeamrig(input({ pinned: '1.2.3', write: true }), run);
+    assert.equal(report.ok, false);
+    assert.equal(calls.some((call) => call.command === '/usr/bin/node'), false, calls.map(words).join('\n'));
   });
 
   it('refuses a pinned release the repository has no tag for, cloning nothing', () => {
@@ -403,6 +426,185 @@ describe('installTeamrig', () => {
   });
 });
 
+const STAGING = `${KIT}/install/${STAGING_PREFIX}${STAMP}-r1`;
+const STAGED_CLI = `${STAGING}/plugins/teamrig/dist/cli/main.js`;
+
+interface Asked {
+  readonly words: string;
+  readonly cwd: string;
+}
+
+/** An asker that records each run and answers with `code`, as the release's own `install --ask` exits. */
+function fakeAsker(code: number) {
+  const asked: Asked[] = [];
+  const ask = (command: string, args: readonly string[], cwd: string): number => {
+    asked.push({ words: [command, ...args].join(' '), cwd });
+    return code;
+  };
+  return { asked, ask };
+}
+
+/** Folder calls recorded: the folders made and removed, `failMake` and `failRemove` throwing as the disk would. */
+function fakeFolders(options: { readonly failMake?: boolean; readonly failRemove?: boolean; readonly names?: readonly string[] } = {}) {
+  const made: string[] = [];
+  const removed: string[] = [];
+  const listed: string[] = [];
+  return {
+    made,
+    removed,
+    listed,
+    makeFolder: (path: string): void => {
+      if (options.failMake === true) throw new Error('EEXIST');
+      made.push(path);
+    },
+    remove: (path: string): void => {
+      if (options.failRemove === true) throw new Error('EBUSY');
+      removed.push(path);
+    },
+    list: (folder: string): readonly string[] => {
+      listed.push(folder);
+      return options.names ?? [];
+    },
+  };
+}
+
+describe('installTeamrig in a terminal without --yes', () => {
+  it('stages the release, lets its own install --ask take the yes, then installs that staged clone with no second clone', () => {
+    const { calls, run } = fakeRunner();
+    const { asked, ask } = fakeAsker(ASKED_YES);
+    const folders = fakeFolders();
+    const { moves, rename } = fakeRename();
+    const report = installTeamrig(input({ interactive: true, ask, rename, ...folders }), run);
+    assert.equal(report.ok, true, report.lines.join('\n'));
+    assert.deepEqual(folders.made, [STAGING]);
+    assert.deepEqual(calls.map(words), [
+      'git --version',
+      `git clone -q --depth 1 --branch release ${RELEASE_REPO} ${STAGING}`,
+      `git -C ${STAGING} rev-parse HEAD`,
+      `/usr/bin/node ${STAGED_CLI} --version`,
+      `/usr/bin/node ${CLI} kit install --tag v1.2.3 --commit ${SHA} --yes`,
+      `/usr/bin/node ${LAUNCHER} install --yes`,
+    ]);
+    assert.deepEqual(asked, [{ words: `/usr/bin/node ${STAGED_CLI} install --ask --tag v1.2.3 --commit ${SHA}`, cwd: KIT }]);
+    assert.deepEqual(moves, [`${STAGING}>${CLONE}`]);
+    assert.deepEqual(folders.removed, []);
+    assert.match(report.lines.at(-1) ?? '', /trust teamrig's hooks/);
+  });
+
+  it('asks once per named host, and installs only when every one is a yes', () => {
+    const { asked, ask } = fakeAsker(ASKED_YES);
+    installTeamrig(input({ interactive: true, ask, hosts: ['one', 'two'] }), fakeRunner().run);
+    assert.deepEqual(
+      asked.map((one) => one.words),
+      ['one', 'two'].map((host) => `/usr/bin/node ${STAGED_CLI} install --ask --tag v1.2.3 --commit ${SHA} --host ${host}`),
+    );
+  });
+
+  it('reads a no, an old release refusing --ask, or a killed run as no: nothing moved or installed, the staging removed', () => {
+    for (const code of [0, EXIT.usage, -1]) {
+      const { calls, run } = fakeRunner();
+      const folders = fakeFolders();
+      const { moves, rename } = fakeRename();
+      const report = installTeamrig(input({ interactive: true, ask: fakeAsker(code).ask, rename, ...folders }), run);
+      assert.equal(report.ok, true, String(code));
+      assert.deepEqual(moves, [], String(code));
+      assert.deepEqual(folders.removed, [STAGING], String(code));
+      assert.equal(calls.some((call) => call.args.includes('kit') || call.args[0] === LAUNCHER), false, String(code));
+      assert.equal(report.lines.at(-1), 'Nothing was written to the kit home or the hosts yet: run it again with --yes to write them.', String(code));
+    }
+  });
+
+  it('previews off a terminal: no staging folder made, no leftover swept, nothing asked', () => {
+    const folders = fakeFolders({ names: [`${STAGING_PREFIX}old-x`] });
+    const { asked, ask } = fakeAsker(ASKED_YES);
+    const report = installTeamrig(input({ ask, ...folders }), fakeRunner().run);
+    assert.match(report.lines[0] ?? '', /^WOULD clone /);
+    assert.deepEqual([folders.made, folders.removed, folders.listed, asked], [[], [], [], []]);
+  });
+
+  it("removes a stopped run's leftover staging folders at the start, keeping every other name", () => {
+    const folders = fakeFolders({ names: [`${STAGING_PREFIX}20261124T000000Z-ab`, 'teamrig', `teamrig.old-${STAMP}`, 'stagingx'] });
+    installTeamrig(input({ interactive: true, ask: fakeAsker(0).ask, ...folders }), fakeRunner().run);
+    assert.deepEqual(folders.listed, [`${KIT}/install`]);
+    assert.deepEqual(folders.removed, [`${KIT}/install/${STAGING_PREFIX}20261124T000000Z-ab`, STAGING]);
+  });
+
+  it('clones nothing when the staging folder cannot be made, removing no folder it did not make', () => {
+    const { calls, run } = fakeRunner();
+    const folders = fakeFolders({ failMake: true });
+    const report = installTeamrig(input({ interactive: true, ...folders }), run);
+    assert.equal(report.ok, false);
+    assert.equal(report.lines.at(-1), `FAILED make the staging folder ${STAGING}: Error: EEXIST; nothing changed`);
+    assert.equal(calls.some((call) => call.args.includes('clone')), false);
+    assert.deepEqual(folders.removed, []);
+  });
+
+  it('removes the staging folder when a step after it stops the run, saying so', () => {
+    const cloneFails = fakeFolders();
+    const failed = installTeamrig(input({ interactive: true, ...cloneFails }), fakeRunner([{ when: (call) => call.args.includes('clone'), give: { code: 128, out: 'fatal' } }]).run);
+    assert.equal(failed.ok, false);
+    assert.deepEqual(cloneFails.removed, [STAGING]);
+    const noVersion = fakeFolders();
+    const printed = installTeamrig(
+      input({ interactive: true, ...noVersion }),
+      fakeRunner([{ when: (call) => call.command === '/usr/bin/node' && call.args.at(-1) === '--version', give: { code: 0, out: 'hello' } }]).run,
+    );
+    assert.equal(printed.lines.at(-1), `FAILED the new teamrig printed no version (hello); ${STAGING} is removed; nothing changed`);
+    assert.deepEqual(noVersion.removed, [STAGING]);
+  });
+
+  it('names a staging folder it could not remove, so the person deletes it', () => {
+    const report = installTeamrig(input({ interactive: true, ...fakeFolders({ failRemove: true }) }), fakeRunner().run);
+    assert.ok(report.lines.includes(`KEPT ${STAGING}: it could not be removed (Error: EBUSY); delete it by hand`), report.lines.join('\n'));
+  });
+
+  it('asks through the kit launcher when the kit home runs the release already, setting up the hosts only on a yes', () => {
+    const current = (path: string): string | undefined => (path === `${KIT}/current` ? '1.2.3' : undefined);
+    const yes = fakeAsker(ASKED_YES);
+    const said = fakeRunner();
+    const report = installTeamrig(input({ pinned: '1.2.3', readText: current, interactive: true, ask: yes.ask }, [LAUNCHER]), said.run);
+    assert.deepEqual(yes.asked, [{ words: `/usr/bin/node ${LAUNCHER} install --ask`, cwd: KIT }]);
+    assert.deepEqual(said.calls.map(words), [`/usr/bin/node ${LAUNCHER} install --yes`]);
+    assert.match(report.lines.at(-1) ?? '', /trust teamrig's hooks/);
+    const no = fakeRunner();
+    const refused = installTeamrig(input({ pinned: '1.2.3', readText: current, interactive: true, ask: fakeAsker(0).ask }, [LAUNCHER]), no.run);
+    assert.deepEqual(no.calls, []);
+    assert.match(refused.lines.at(-1) ?? '', /run it again with --yes/);
+  });
+
+  it("takes the yes by the exit code the CLI's install --ask gives it", () => {
+    assert.equal(ASKED_YES, EXIT.yes);
+  });
+});
+
+describe('askProgram', () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+
+  it('gives the exit code of a program run in the folder named', () => {
+    assert.equal(askProgram(process.execPath, ['-e', 'process.exit(process.cwd() === process.argv[1] ? 3 : 4)', here], here), 3);
+  });
+
+  it('gives -1 for a program that cannot start', () => {
+    assert.equal(askProgram('teamrig-install-no-such-program', [], here), -1);
+  });
+});
+
+describe('makeFolderAlone and namesIn', () => {
+  it('makes a folder with its parents, refuses one there already, and lists names, none for a missing folder', () => {
+    const root = mkdtempSync(join(tmpdir(), 'teamrig-install-'));
+    try {
+      const folder = join(root, 'install', `${STAGING_PREFIX}x`);
+      makeFolderAlone(folder);
+      assert.equal(existsSync(folder), true);
+      assert.throws(() => makeFolderAlone(folder), /EEXIST/);
+      assert.deepEqual(namesIn(join(root, 'install')), [`${STAGING_PREFIX}x`]);
+      assert.deepEqual(namesIn(join(root, 'missing')), []);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('kitVersionOf', () => {
   it("gives the release a kit home's current line names, and none for no file or any other text", () => {
     assert.deepEqual(
@@ -491,6 +693,12 @@ function environment(run: InstallEnvironment['run']) {
     printError: (line) => err.push(line),
     packageText: undefined,
     readText: () => undefined,
+    interactive: false,
+    ask: () => 0,
+    random: 'r1',
+    makeFolder: () => undefined,
+    remove: () => undefined,
+    list: () => [],
   };
   return { env, out, err };
 }

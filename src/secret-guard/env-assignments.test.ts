@@ -268,6 +268,35 @@ describe('EnvAssignments', () => {
       assert.deepEqual(plain.filter((text) => assignments.hitsIn(text).length > 0), []);
     });
 
+    it('reads a key that follows a word of prose as one word, not the rest of the sentence (T7305)', () => {
+      const prose = [
+        'verdict PASS: T4182 at b839ef7fe on main (T7294), every check green',
+        'export const DEFAULT_SECRET_ENV_NAMES: readonly string[] = [',
+        'note API_KEY: rotated by hand at 21:00, see the log (T7303)',
+        'the API_KEY: ${{ secrets.API_KEY }} as the workflow writes it',
+      ];
+      for (const line of prose) assert.deepEqual(values(assignments, line), [], line);
+    });
+
+    it('still finds the word after a key in prose, less the punctuation that ends a sentence (T7305)', () => {
+      assert.deepEqual(values(assignments, `note API_KEY: ${KEY} and more words`), [KEY]);
+      assert.deepEqual(values(assignments, `the DB_PASSWORD: ${PASSWORD}.`), [PASSWORD]);
+      assert.deepEqual(values(assignments, `${'a'.repeat(200_000)} API_KEY: ${KEY}`), [KEY]);
+    });
+
+    it("keeps a block map's reading for a key at its line start, after a list dash or an output's own prefix (T7305)", () => {
+      const value = `${PASSWORD} with blanks`;
+      const lines = [
+        `DB_PASSWORD: ${value}`,
+        `  DB_PASSWORD: ${value}`,
+        `- DB_PASSWORD: ${value}`,
+        `env:\n  DB_PASSWORD: ${value}`,
+        `    12\tDB_PASSWORD: ${value}`,
+        `deploy/app.yaml:12:  DB_PASSWORD: ${value}`,
+      ];
+      for (const line of lines) assert.deepEqual(values(assignments, line), [value], line);
+    });
+
     it('still finds a value glued to a placeholder, as the assignment form does', () => {
       assert.deepEqual(values(assignments, join('API_', 'KEY: ${API_KEY}', KEY)), [join('${API_KEY}', KEY)]);
     });

@@ -91,6 +91,21 @@ export function pathsIfKnown(runtime) {
     return isUnsupported(paths) ? undefined : paths;
 }
 /**
+ * How the run's host shapes a tool call, or undefined on a host whose calls teamrig cannot read: for a caller that
+ * goes on without what a call would tell, such as the files it edits.
+ */
+export function toolCallIfShaped(runtime) {
+    const { toolCall } = hostOf(runtime);
+    return isUnsupported(toolCall) ? undefined : toolCall;
+}
+/**
+ * The skill whose folder holds a file, as the run's host tells it (its paths' `skillOf`), or undefined on a host that
+ * tells none: a caller then counts no skill edit.
+ */
+export function skillOfIfTold(runtime) {
+    return pathsIfKnown(runtime)?.skillOf;
+}
+/**
  * Where the run's host keeps its files. A host whose folders teamrig does not know refuses with its own reason: for
  * a command whose whole work is in the host's own files, such as one that edits its settings.
  */

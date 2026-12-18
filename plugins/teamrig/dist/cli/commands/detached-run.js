@@ -1,4 +1,5 @@
 import { formatRunRecord, RUN_RECORD_FORMAT } from "../../delivery/detached-runs.js";
+import { DETACHED_RUN_ID } from "../../delivery/ledger.js";
 import { PARKED_FORMAT } from "../../delivery/parked.js";
 import { detachedDirOf, detachedLogOf } from "../../delivery/places.js";
 import { parkedEnvOf } from "../../core/child-env.js";
@@ -95,11 +96,10 @@ export function detachedIdOf(now, pid) {
     const stamp = new Date(now).toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
     return `${stamp}-${pid}`;
 }
-const DETACHED_ID = /^\d{8}-\d{6}-\d+$/;
 /** `--detached-run`: the id of the run `--detach` started; set only by it. */
 export function detachedRunIdOf(args) {
     const id = args.flags.get('detached-run');
-    if (id !== undefined && !DETACHED_ID.test(id)) {
+    if (id !== undefined && !DETACHED_RUN_ID.test(id)) {
         throw new UsageError('--detached-run is set by --detach: run the step with --detach');
     }
     return id;
