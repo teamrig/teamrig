@@ -9,6 +9,7 @@ import {
   gateEnv,
   gateRuns,
   homeLayout,
+  keepUserPath,
   pinnedReleases,
   restoreUserPath,
   runGate,
@@ -291,6 +292,49 @@ describe('kit gate', () => {
     it('throws with the exit status and error output when PowerShell fails', () => {
       const fake = shell({ status: 1, stdout: '', stderr: 'access denied\r\n' });
       assert.throws(() => windowsUserPath(fake.run, {}).read(), /powershell failed \(exit 1\): access denied$/u);
+    });
+  });
+
+  describe('keepUserPath', () => {
+    /** A Windows user Path in the registry, read and written through a fake PowerShell; `install` is a kit install's change. */
+    function registry(now: string): { readonly run: PowerShell; readonly install: (value: string) => void; readonly commands: string[] } {
+      const commands: string[] = [];
+      let value = now;
+      return {
+        commands,
+        install: (next) => {
+          value = next;
+        },
+        run: (command, env) => {
+          commands.push(command);
+          const written = env['KIT_GATE_USER_PATH'];
+          if (written !== undefined) value = written;
+          return { status: 0, stdout: written === undefined ? `${value}\r\n` : '', stderr: '' };
+        },
+      };
+    }
+
+    it('on Windows reads the Path first and writes it back once a kit install changed it, saying so', () => {
+      const fake = registry('%USERPROFILE%\\bin');
+      const kept = keepUserPath('win32', fake.run, {});
+      fake.install('%USERPROFILE%\\bin;C:\\scratch\\.teamrig\\bin');
+      assert.deepEqual(kept.restore(), ['the user Path the kit installs changed is written back']);
+      assert.equal(fake.commands.length, 3);
+      assert.deepEqual(keepUserPath('win32', fake.run, {}).restore(), []);
+    });
+
+    it('on Windows writes nothing and says nothing when the Path is as it was', () => {
+      const fake = registry('%USERPROFILE%\\bin');
+      assert.deepEqual(keepUserPath('win32', fake.run, {}).restore(), []);
+      assert.equal(fake.commands.length, 2);
+    });
+
+    it('elsewhere runs no PowerShell at all, as no user-wide Path is written there', () => {
+      for (const platform of ['linux', 'darwin'] as const) {
+        const fake = registry('unused');
+        assert.deepEqual(keepUserPath(platform, fake.run, {}).restore(), []);
+        assert.deepEqual(fake.commands, []);
+      }
     });
   });
 });

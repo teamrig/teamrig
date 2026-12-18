@@ -375,3 +375,19 @@ export function windowsUserPath(run: PowerShell, env: Readonly<Record<string, st
     },
   };
 }
+
+/** The user Path a gate keeps: `restore` writes it back and returns the lines that report what it did. */
+export interface KeptUserPath {
+  readonly restore: () => readonly string[];
+}
+
+/**
+ * Reads the user Path before the gate, on Windows only: elsewhere kit install's PATH step writes no user-wide Path, so
+ * there is nothing to keep. The platform choice lives here, not in the CLI, so every arm is specced on any runner.
+ */
+export function keepUserPath(platform: NodeJS.Platform, run: PowerShell, env: Readonly<Record<string, string | undefined>>): KeptUserPath {
+  if (platform !== 'win32') return { restore: () => [] };
+  const userPath = windowsUserPath(run, env);
+  const saved = userPath.read();
+  return { restore: () => (restoreUserPath(saved, userPath) ? ['the user Path the kit installs changed is written back'] : []) };
+}

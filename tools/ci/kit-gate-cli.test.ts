@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -198,6 +198,33 @@ describe('kit-gate-cli', () => {
     assert.match(result.stdout, /^ {2}run fresh 0\.2\.0$/m);
     assert.doesNotMatch(result.stdout, /-> back/);
     assert.match(result.stdout, /^ {2}v0\.1\.1: config\.schema\.json names no hosts \(properties\.hosts\.items\.enum\)$/m);
+    assert.deepEqual(readdirSync(temp), []);
+  });
+
+  it('exits 2 when the built plugin.json is not an object, before it clones or installs anything', () => {
+    writePlugin(checkout, '0.2.0');
+    checkout.write('plugins/teamrig/.claude-plugin/plugin.json', '["0.2.0"]');
+    const result = gate([{ version: '0.1.0', commit: released }]);
+    assert.equal(result.status, EXIT_USAGE, `${result.stdout}${result.stderr}`);
+    assert.equal(result.stderr, 'kit-gate: plugin.json names no version\n');
+    assert.deepEqual(readdirSync(temp), []);
+  });
+
+  it('refuses a release with no config schema at all, and still runs the fresh install', () => {
+    const before = releases.git('rev-parse', 'HEAD').trim();
+    writePlugin(releases, '0.1.2', 'none', OLD_HOSTS);
+    rmSync(join(releases.dir, 'plugins', 'teamrig', 'config.schema.json'));
+    releases.git('add', '-A');
+    releases.git('commit', '-q', '-m', 'release 0.1.2');
+    releases.git('tag', 'v0.1.2');
+    const schemaless = releases.git('rev-parse', 'HEAD').trim();
+    releases.git('reset', '-q', '--hard', before);
+    writePlugin(checkout, '0.2.0');
+    const result = gate([{ version: '0.1.2', commit: schemaless }]);
+    assert.equal(result.status, 1, `${result.stdout}${result.stderr}`);
+    assert.match(result.stdout, /^ {2}run fresh 0\.2\.0$/m);
+    assert.doesNotMatch(result.stdout, /-> back/);
+    assert.match(result.stdout, /^ {2}v0\.1\.2: its config\.schema\.json is missing or unreadable$/m);
     assert.deepEqual(readdirSync(temp), []);
   });
 
