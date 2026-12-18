@@ -35,12 +35,12 @@ export function namedPushTarget(repo: GitConfigReader, dir: string, remote: stri
     return doubtOf(
       pushes.kind === 'set'
         ? `remote.${remote}.push in the git config can send a branch named alone to another branch`
-        : `git cannot read remote.${remote}.push, which can send a branch named alone to another branch`,
+        : `git cannot read remote.${remote}.push (${pushes.reason}), which can send a branch named alone to another branch`,
     );
   }
   const pushDefault = repo.config(dir, 'push.default');
   if (pushDefault.kind === 'unreadable') {
-    return doubtOf('git cannot read push.default, which can send a branch named alone to its upstream');
+    return doubtOf(`git cannot read push.default (${pushDefault.reason}), which can send a branch named alone to its upstream`);
   }
   if (pushDefault.kind === 'unset' || !UPSTREAM_DEFAULTS.has(pushDefault.value.trim().toLowerCase())) {
     return { kind: 'to', ref: branch };
@@ -50,7 +50,7 @@ export function namedPushTarget(repo: GitConfigReader, dir: string, remote: stri
   }
   const merge = repo.config(dir, `branch.${branch}.merge`);
   if (merge.kind === 'unreadable') {
-    return doubtOf(`git cannot read branch.${branch}.merge, the upstream push.default upstream sends it to`);
+    return doubtOf(`git cannot read branch.${branch}.merge (${merge.reason}), the upstream push.default upstream sends it to`);
   }
   return { kind: 'to', ref: merge.kind === 'set' ? merge.value.trim() : branch };
 }

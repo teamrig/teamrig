@@ -62,7 +62,7 @@ describe('onLocalDrivesOnly (T3339)', () => {
       assert.equal(local.branch(dir).ok, false, dir);
       assert.equal(local.head(dir), undefined, dir);
       assert.equal(local.pushTarget(dir, 'feat').ok, false, dir);
-      assert.deepEqual(local.config(dir, 'push.default'), { kind: 'unreadable' }, dir);
+      assert.deepEqual(local.config(dir, 'push.default'), { kind: 'unreadable', reason: 'the folder is off this host\'s drives, so git was not asked' }, dir);
       assert.deepEqual(repo.reads, [], dir);
     }
   });

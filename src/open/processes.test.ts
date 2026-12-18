@@ -106,8 +106,11 @@ describe('nodeProcesses', () => {
   const processes = nodeProcesses();
 
   it('starts a launcher that returns, as exited, and reports its exit code with its first error line', async () => {
-    assert.deepEqual(await processes.start({ command: NODE, args: ['-e', ''], cwd: DIR, mode: 'exit' }), { kind: 'started', end: 'exited' });
-    const failed = await processes.start({ command: NODE, args: ['-e', 'console.error("no server running\\nmore"); process.exit(3)'], cwd: DIR, mode: 'exit' });
+    // The outcome is under test, not the 10 s wait: a loaded host once took 10.8 s to end `node -e ''` (T7287). The
+    // wait ends at the launcher's exit, so a long one costs nothing on a quiet host; the running case has its own spec.
+    const patient = nodeProcesses({ exitWaitMs: 120_000 });
+    assert.deepEqual(await patient.start({ command: NODE, args: ['-e', ''], cwd: DIR, mode: 'exit' }), { kind: 'started', end: 'exited' });
+    const failed = await patient.start({ command: NODE, args: ['-e', 'console.error("no server running\\nmore"); process.exit(3)'], cwd: DIR, mode: 'exit' });
     assert.deepEqual(failed, { kind: 'failed', error: 'exited with code 3: no server running' });
   });
 

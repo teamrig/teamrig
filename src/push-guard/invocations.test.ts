@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { configWrite, findGitInvocations, shellVariables, type ConfigValue, type GitConfigReader, type GitInvocations } from './invocations.ts';
+import { configWrite, findGitInvocations, HELD_PLACE, shellVariables, type ConfigValue, type GitConfigReader, type GitInvocations } from './invocations.ts';
 import { parseShell, type ShellDialect, type ShellWord } from './tokenizer.ts';
 
 /** A resolved start folder, as the hook gives one. */
@@ -19,7 +19,7 @@ class FakeConfig implements GitConfigReader {
   config(dir: string, key: string): ConfigValue {
     this.reads.push(`${dir}:${key}`);
     if (key === 'alias.broken') {
-      return { kind: 'unreadable' };
+      return { kind: 'unreadable', reason: 'git exited 3: fatal: bad config' };
     }
     const value = this.values.get(key);
     return value === undefined ? { kind: 'unset' } : { kind: 'set', value };
@@ -144,7 +144,7 @@ describe('findGitInvocations: aliases', () => {
     expectDoubt('git config alias.q "$V" && git q', 'g:"git q" is an alias whose value is only known when it runs');
     expectDoubt('git -c core.x=1 -c "$K" zz', 'g:"git zz" may be an alias a config override sets');
     expectDoubt('cd "$D" && git nothere', 'g:"git nothere" may be an alias of a repository only known when it runs');
-    expectDoubt('git broken', '!:git could not read whether "git broken" is an alias');
+    expectDoubt('git broken', '!:git could not read whether "git broken" is an alias (git exited 3: fatal: bad config)');
     expectDoubt('git loop', '!:git aliases nest too deep to read');
   });
 
@@ -258,7 +258,7 @@ describe('findGitInvocations: scripts and shells', () => {
     for (const line of ["x='$(git push origin main)'; echo ${x@P}", "x='a[$(git push)]'; echo $((x))", "export X='`git push`'", "echo 'a[$(git p)]'", 'x="a[\\$(git push)]"; let y=x', "echo '$(git push) $('"]) {
       expectDoubt(line, held);
     }
-    expectDoubt("echo '$(git $SUB)'", 'g:the git command it runs is only known when it runs');
+    expectDoubt("echo '$(git $SUB)'", `g:the git command it runs is only known when it runs${HELD_PLACE}`);
     expectDoubt(`echo "\\\${x:-'\\$(git push)'}"`, 'g:it holds quoted text the guard cannot read for the commands bash runs if an expansion reads it again');
     expectInvocations([
       [`grep -n "^##\\|push(\\\`##\\|'## " file`, []],
@@ -272,7 +272,7 @@ describe('findGitInvocations: scripts and shells', () => {
 
   it('doubts a push in any word, but other doubts of held text only where bash may read it again (#1471)', () => {
     const held = '!:it holds a quoted command substitution that pushes, which bash runs if an expansion reads it again';
-    const stdinShell = 'g:a shell reads its commands from stdin';
+    const stdinShell = `g:a shell reads its commands from stdin${HELD_PLACE}`;
     // A push held in any word is a doubt: perl runs backticks in its code as shell commands.
     for (const line of ["perl -e 'print `git push`'", "read 'a[$(git push)]'", "echo '$(git push)' > x.sh", "sed -i 's/x/$(git push)/' run.sh"]) {
       expectDoubt(line, held);
@@ -283,7 +283,7 @@ describe('findGitInvocations: scripts and shells', () => {
     }
     // With no redirection the push doubt is the only one: no gated doubt comes from the held text.
     expectDoubt("echo '$(git push)'", held);
-    assert.deepEqual(doubts("echo '$(git push)' > >(bash)"), [stdinShell, held]);
+    assert.deepEqual(doubts("echo '$(git push)' > >(bash)"), ['g:a shell reads its commands from stdin', held]);
     // A plain argument of another program is data: its held text raises no gated doubt, and the push is judged as written.
     expectInvocations([
       ["perl -pe 's/`bash`/x/' f && git push", [`${CWD}|push|`]],
@@ -349,6 +349,37 @@ describe('findGitInvocations: scripts and shells', () => {
       ["su --command='echo $(true)' root", []],
       ["eval 'echo $(git push)'", [`${CWD}|push|`]],
     ]);
+  });
+
+  it('says a doubt came from quoted text bash may read again, once, so the refusal points at that text (T3148)', () => {
+    // An in-place edit writing doc text that names a shell in backticks: the doubt is the held `Bash`, not perl.
+    const edit = "perl -0pi -e 's/(x)/$1| `Bash` and `PowerShell` |/' hooks.md\necho push";
+    assert.deepEqual(doubts(edit), [`g:a shell reads its commands from stdin${HELD_PLACE}`, `g:a shell reads its commands from stdin${HELD_PLACE}`]);
+    // Held text inside held text keeps one note; a doubt of the line itself, and unread held text, carry none.
+    assert.deepEqual(doubts('echo "\\$(echo \'\\$(bash)\')"'), [`g:a shell reads its commands from stdin${HELD_PLACE}`]);
+    assert.deepEqual(doubts('bash < x.sh'), ['g:a shell reads its commands from stdin']);
+    expectDoubt(`echo "\\\${x:-'\\$(git push)'}"`, 'g:it holds quoted text the guard cannot read for the commands bash runs if an expansion reads it again');
+  });
+
+  it("reads a teamrig record command's prose as data only where nothing reads it again as shell (T3148)", () => {
+    expectInvocations([
+      ["teamrig update T1 --note 'the `git push` line'", []],
+      ["teamrig update T2928 --title 'remote add' --description 'a plain `git remote add` then `git push up feat`'", []],
+    ]);
+    const held = '!:it holds a quoted command substitution that pushes, which bash runs if an expansion reads it again';
+    // A flag that takes no prose, a value joined by `=` (teamrig takes only the next word), a command that writes no
+    // record, a word past the value, a teamrig an alias turns into eval and output a substitution takes all still
+    // doubt; push.test.ts holds the other forms (T6785).
+    for (const line of [
+      "teamrig update T1 --other '`git push`'",
+      "teamrig inbox add --to lead --text='run `git push` by hand'",
+      "teamrig ask --question 'may I `git push --force`?'",
+      "teamrig update T1 --note x '`git push`'",
+      "alias teamrig=eval\nteamrig update T1 --note '`git push`'",
+      "x=$(teamrig update T1 --note '`git push`')",
+    ]) {
+      assert.ok(doubts(line).includes(held), line);
+    }
   });
 
   it('reads the git a package runner or a version manager starts, in its folder and with its variables (T3069)', () => {

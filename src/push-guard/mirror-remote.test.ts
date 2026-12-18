@@ -10,7 +10,7 @@ function fakeConfig(values: Readonly<Record<string, string>>, unreadable: readon
   return {
     config: mock.fn((_dir: string, key: string): ConfigValue => {
       if (unreadable.includes(key)) {
-        return { kind: 'unreadable' };
+        return { kind: 'unreadable', reason: 'exit 128: fatal: bad config line 1' };
       }
       const value = values[key];
       return value === undefined ? { kind: 'unset' } : { kind: 'set', value };

@@ -13,6 +13,55 @@ function pushCommand(line: string, home?: string): string {
     .join(' ');
 }
 
+describe('resolveLiteralVariables: a loop over literal words (T3148)', () => {
+  /** Each resolved command of the line that mentions a push, with a word left dynamic marked by a leading `~`. */
+  function pushCommands(line: string): readonly string[] {
+    return resolveLiteralVariables(parseShell(line, 'bash'), undefined)
+      .filter((command) => command.words.some((word) => word.text.includes('push')))
+      .map((command) => command.words.map((word) => (word.dynamic ? `~${word.text}` : word.text)).join(' '));
+  }
+
+  it('reads the body once per word, with the variable resolved to it', () => {
+    const rows: readonly (readonly [line: string, expected: readonly string[]])[] = [
+      ['for b in feat-a feat-b; do git push origin --delete $b; done', ['do git push origin --delete feat-a', 'do git push origin --delete feat-b']],
+      ['for b in main\ndo\n  git push origin "$b"\ndone', ['git push origin main']],
+      ["for b in 'a b' \"x*\"; do git push origin \"$b\"; done", ['do git push origin a b', 'do git push origin x*']],
+      ['for r in a b; do for x in p q; do git push $r $x; done; done', ['do git push a p', 'do git push a q', 'do git push b p', 'do git push b q']],
+      ['B=main; for x in a; do git push origin $B $x; done', ['do git push origin main a']],
+      ['for b in a; do git push origin $b > $b.log; done', ['do git push origin a']],
+      ['for b in; do git push origin $b; done', []],
+      ['for b in feat; do f() { git push origin "$b"; }; f; done', ['{ git push origin feat']],
+    ];
+    for (const [line, expected] of rows) {
+      assert.deepEqual(pushCommands(line), expected, line);
+    }
+  });
+
+  it('keeps the variable unresolved where a word, the body or the line may give it another value', () => {
+    const values = Array.from({ length: 17 }, (_, at) => `b${at}`).join(' ');
+    const rows: readonly (readonly [line: string, expected: readonly string[]])[] = [
+      ['for b in feat-*; do git push origin $b; done', ['do git push origin ~$b']],
+      ['for b in ~x; do git push origin $b; done', ['do git push origin ~$b']],
+      ['for b in "$X"; do git push origin $b; done', ['do git push origin ~$b']],
+      ['for b; do git push origin $b; done', ['do git push origin ~$b']],
+      ['for b in x; do b=main; git push origin $b; done', ['git push origin ~$b']],
+      ['for b in x; do read b; git push origin $b; done', ['git push origin ~$b']],
+      ['for b in x; do :; done; for b in y; do git push origin $b; done', ['do git push origin ~$b']],
+      ['for b in x; do :; done; git push origin $b', ['git push origin ~$b']],
+      ['b=main; for b in x; do git push origin $b; done', ['do git push origin ~$b']],
+      ['for b in x; do git push origin $b; done < list', ['do git push origin ~$b']],
+      ['for IFS in x; do git push origin $IFS; done', ['do git push origin ~$IFS']],
+      [`for b in ${values}; do git push origin $b; done`, ['do git push origin ~$b']],
+      ['for b in x a; do eval "git push origin $b"; done', ['do eval ~git push origin $b']],
+      // A function body defined in the loop runs when called, maybe after a read gave the variable another value.
+      ['for b in feat; do f() { git push origin "$b"; }; done; read -r b <<< main; f', ['{ git push origin ~$b']],
+    ];
+    for (const [line, expected] of rows) {
+      assert.deepEqual(pushCommands(line), expected, line);
+    }
+  });
+});
+
 /** The resolved words of the line's last command that mentions a push. */
 function pushWords(line: string, home?: string): readonly ShellWord[] {
   const commands = resolveLiteralVariables(parseShell(line, 'bash'), home);
@@ -240,6 +289,40 @@ describe('resolveLiteralVariables: what resolves', () => {
   });
 });
 
+describe('resolveLiteralVariables: a function body (T3148)', () => {
+  it('resolves a binding that surely ran before the definition', () => {
+    const rows: readonly (readonly [line: string, expected: string])[] = [
+      ['G="git -C /r"; f(){ $G push origin main; }; f', '{ git -C /r push origin main'],
+      ['G=git\nf() {\n  $G push origin "$1"\n}\nf main', 'git push origin ~$1'],
+      ['G=git; f() { $G push origin $(echo x); }; f', '{ git push origin ~$(echo x)'],
+      ['G=git && f() { $G push origin x; }', '{ git push origin x'],
+      ['G=git; f(){ g(){ $G push origin x; }; }', '{ git push origin x'],
+    ];
+    for (const [line, expected] of rows) {
+      assert.equal(pushCommand(line), expected, line);
+    }
+  });
+
+  it('keeps a binding that may not have run before the definition, or that the line changes', () => {
+    for (const line of [
+      'f(){ $G push origin x; }; G=git; f',
+      'G=git; f(){ $G push origin x; }; G=x; f',
+      '(G=git); f(){ $G push origin x; }',
+      'G=git; f(){ G=x; $G push origin x; }',
+      'G=git; function f { $G push origin x; }',
+      'G=git; f() ( $G push origin x )',
+      // A call may come after a program that sets variables unseen, wherever it sits in the line.
+      'G=git; f(){ $G push origin x; }; eval "$X"; f',
+      'G=git; f(){ $G push origin x; }; f; read G; f',
+      // A header after a keyword defines a function too.
+      'G=git; if true; then f(){ $G push origin x; }; fi; eval "$X"; f',
+      'G=git; { f(){ $G push origin x; }; }; read G; f',
+    ]) {
+      assert.match(pushCommand(line), /~\$G/, line);
+    }
+  });
+});
+
 describe('resolveLiteralVariables: the home folder', () => {
   const HOME = 'C:\\Users\\me';
 
@@ -392,9 +475,9 @@ describe('resolveLiteralVariables: what stays unresolved', () => {
     }
   });
 
-  it('keeps a loop variable, a binding in a compound command, and every variable of a compound it does not follow', () => {
+  it('keeps a loop variable over words not all literal, a binding in a compound command, and every variable of a compound it does not follow', () => {
     for (const line of [
-      'for B in main; do git push origin $B; done',
+      'for B in "$X"; do git push origin $B; done',
       'for x in a; do B=feat; done; git push origin $B',
       'for x in a; do B=feat; git push origin $B; done',
       'for x in a; do export B=feat; done; git push origin $B',

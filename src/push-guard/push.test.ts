@@ -46,7 +46,7 @@ function fakeRepo({ branch = 'feature', pushTarget, config = {}, unreadable = []
     pushTarget: mock.fn((_dir: string, _branch?: string): GitRead<string | undefined> => read('pushTarget', pushTarget)),
     config: mock.fn((_dir: string, key: string): ConfigValue => {
       if (unreadable.includes(key)) {
-        return { kind: 'unreadable' };
+        return { kind: 'unreadable', reason: 'git exited 3: fatal: bad config' };
       }
       const value = values[key];
       return value === undefined ? { kind: 'unset' } : { kind: 'set', value };
@@ -694,8 +694,45 @@ describe('evaluatePushes: where a push hides', () => {
       [`cd /work\nP="node probe.ts"; ${loop}`, 'allow'],
       [`cd /work && P="node probe.ts"\n${loop}`, 'ask', 'doubt'],
       ['P="git push"; for b in x; do $P origin main; done', 'ask'],
-      ['for b in main; do git push origin $b; done', 'ask', 'doubt'],
+      ['for b in main; do git push origin $b; done', 'ask'],
+      ['for b in feat-a feat-b; do git push origin --delete $b; done', 'allow'],
+      ['for b in feat-a main; do git push origin --delete $b; done', 'deny'],
       ['B=main; for x in a; do git push origin $B; done', 'ask'],
+    ]);
+  });
+
+  it('reads a function body with the bindings made before its definition (T3148)', () => {
+    expectRows([
+      ['G="git -C /r"; f(){ $G rev-parse $1; }; ap(){ teamrig approve "$@"; }; ap T1 "Head $(f abc): ok"', 'allow'],
+      ['G=git; f(){ $G push origin feat; }; f', 'allow'],
+      ['G=git; f(){ $G push origin main; }; f', 'ask'],
+      ['G=git; f(){ $G push -f origin main; }; f', 'deny'],
+      ['f(){ $G push origin feat; }; G=git; f', 'ask', 'doubt'],
+      ['G=git; f(){ $G push origin feat; }; eval "$X"; f', 'ask', 'doubt'],
+      ['for b in feat; do f() { git push origin "$b"; }; done; read -r b <<< main; f', 'ask', 'doubt'],
+    ]);
+  });
+
+  it('leaves a function body unresolved when a call of it may carry a prefix assignment, through any wrapper (T7064 G1)', () => {
+    const define = 'B=feat; f() { git push origin $B; }; ';
+    expectRows([
+      [`${define}B=main f`, 'ask', 'doubt'],
+      [`${define}B=main \\f`, 'ask', 'doubt'],
+      [`${define}! B=main f`, 'ask', 'doubt'],
+      [`${define}B=main eval f`, 'ask', 'doubt'],
+      [`${define}B=main builtin eval f`, 'ask', 'doubt'],
+      [`${define}B=main command eval f`, 'ask', 'doubt'],
+      [`${define}B=main builtin builtin eval f`, 'ask', 'doubt'],
+      [`${define}B=main eval 'f'`, 'ask', 'doubt'],
+      [`${define}B=main eval "f"`, 'ask', 'doubt'],
+      [`${define}B=main . /dev/stdin <<< f`, 'ask', 'doubt'],
+      [`${define}B=main source /dev/stdin <<< f`, 'ask', 'doubt'],
+      [`${define}B=main time f`, 'ask', 'doubt'],
+      [`${define}time B=main f`, 'ask', 'doubt'],
+      [`${define}g() { f; }; B=main eval g`, 'ask', 'doubt'],
+      // No prefix: the body reads the binding made before its definition.
+      [`${define}eval f`, 'allow'],
+      [`${define}f`, 'allow'],
     ]);
   });
 
@@ -828,7 +865,7 @@ describe('evaluatePushes: a branch named alone', () => {
 describe('evaluatePushes: a Git Bash drive path (T2764)', () => {
   /** A repo git reads only in `dir`, as on a real host: in any other folder every key fails. */
   function repoOnlyIn(dir: string) {
-    return { ...fakeRepo({ branch: 't1-x' }), config: mock.fn((at: string, _key: string): ConfigValue => (at === dir ? { kind: 'unset' } : { kind: 'unreadable' })) } satisfies RepoState;
+    return { ...fakeRepo({ branch: 't1-x' }), config: mock.fn((at: string, _key: string): ConfigValue => (at === dir ? { kind: 'unset' } : { kind: 'unreadable', reason: 'git exited 3: fatal: bad config' })) } satisfies RepoState;
   }
   const verdictOf = (command: string, cwd: string, home: string, repo: RepoState) =>
     evaluatePushes(command, { cwd, home, dialect: 'bash', protectedBranches: ['main', 'master'], pushToProtected: 'ask', repo });

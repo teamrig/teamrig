@@ -8,8 +8,11 @@ import { redirectsInput, stdinUse } from './stdin.ts';
 import { parseHeldText, parseShell, splitCommands, type ShellCommand, type ShellDialect, type ShellParse, type ShellWord } from './tokenizer.ts';
 import { resolveLiteralVariables } from './variables.ts';
 
-/** One git config value: set, unset (git exits 1), or unreadable (git failed or is missing). */
-export type ConfigValue = { readonly kind: 'set'; readonly value: string } | { readonly kind: 'unset' } | { readonly kind: 'unreadable' };
+/**
+ * One git config value: set, unset (git exits 1), or unreadable (git failed or is missing), with why (T3148), so a
+ * doubt names what to fix: a bad config line, a repository git does not trust, or a git that did not answer.
+ */
+export type ConfigValue = { readonly kind: 'set'; readonly value: string } | { readonly kind: 'unset' } | { readonly kind: 'unreadable'; readonly reason: string };
 
 /** Reads git config as git in a folder sees it; the hook asks git, tests pass a fake. */
 export interface GitConfigReader {
@@ -39,6 +42,18 @@ export interface Doubt {
   readonly reason: string;
   /** True when it matters only on a command line that mentions a push anywhere; false when it always asks. */
   readonly gated: boolean;
+}
+
+/**
+ * Ends the reason of a doubt found in quoted text bash may read again (see `ShellWord.held`). Without it the reason
+ * names a command the line never writes out, such as the shell a perl edit's backticked `Bash` would start, and reads
+ * as a false flag on another program (T3148).
+ */
+export const HELD_PLACE = ', in quoted text the line holds, which bash runs if an expansion or a file the line writes reads it again';
+
+/** `doubt` with {@link HELD_PLACE} added once; the doubt that held text cannot be read says so already. */
+function heldPlaced(doubt: Doubt, unread: string | undefined): Doubt {
+  return doubt.reason === unread || doubt.reason.endsWith(HELD_PLACE) ? doubt : { ...doubt, reason: `${doubt.reason}${HELD_PLACE}` };
 }
 
 /** Every git command a command line runs, in order, and what the guard could not read. */
@@ -732,7 +747,7 @@ class GitInvocationFinder {
     const unread = parsed.skipped ? 'it holds quoted text the guard cannot read for the commands bash runs if an expansion reads it again' : undefined;
     const held = new GitInvocationFinder(this.context, this.budget);
     held.visitParsed(parsed, text, unread, 'bash', location.child(), depth + 1);
-    this.doubts.push(...held.doubts.filter((doubt) => rereads || !doubt.gated));
+    this.doubts.push(...held.doubts.filter((doubt) => rereads || !doubt.gated).map((doubt) => heldPlaced(doubt, unread)));
     if (held.invocations.some((invocation) => invocation.subcommand === 'push')) {
       this.doubt('it holds a quoted command substitution that pushes, which bash runs if an expansion reads it again', false);
     }
@@ -1083,7 +1098,7 @@ class GitInvocationFinder {
     } else {
       const read = this.context.git.config(repoDir ?? this.context.cwd, `alias.${key}`);
       if (read.kind === 'unreadable') {
-        this.doubt(`git could not read whether "git ${name}" is an alias`, false);
+        this.doubt(`git could not read whether "git ${name}" is an alias (${read.reason})`, false);
         return;
       }
       if (read.kind === 'unset') {
