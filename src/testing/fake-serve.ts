@@ -5,6 +5,11 @@ import type { ServeRecordStore } from '../serve/record.ts';
 /** The port the fake listener takes when asked for any free one. */
 export const FAKE_FREE_PORT = 4_100;
 
+/** Ports a spec built, given at serve's start the way the runtime gives the real ones (`CliRuntime.serve`). */
+export function givenAtStart(ports: ServePorts): () => Promise<ServePorts> {
+  return () => Promise.resolve(ports);
+}
+
 /**
  * `teamrig serve`'s machine for specs: a listener that holds the handler it was given, so a spec sends it requests
  * with no socket, records in memory by path, proof and open-code asks a spec answers, and a browser that writes down

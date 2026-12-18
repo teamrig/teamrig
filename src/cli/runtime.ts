@@ -132,8 +132,11 @@ export interface CliRuntime {
   readonly stepHandoff: StepHandoff;
   /** What `teamrig run` starts an AI CLI through: the task view's packages and the person's terminal (T6118). */
   readonly overlay: OverlayPorts;
-  /** What `teamrig serve` runs on: its 127.0.0.1 socket, its record, the asks of a recorded service and the browser (T7171). */
-  readonly serve: ServePorts;
+  /**
+   * What `teamrig serve` runs on: its 127.0.0.1 socket, its record, the asks of a recorded service and the browser (T7171).
+   * Given at serve's start, so their modules stay out of a guard thread's start (on-use-ports.ts).
+   */
+  readonly serve: () => Promise<ServePorts>;
   /** The running session's Claude Code process and its tab, which the automatic context refresh ends. */
   readonly sessionProcesses: SessionProcesses;
   /** The shell `teamrig test` runs its command line in. */

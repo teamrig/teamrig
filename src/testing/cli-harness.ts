@@ -38,6 +38,7 @@ import type { CredentialStore } from '../core/credentials.ts';
 import type { KeyPorts } from '../core/terminal.ts';
 import type { OverlayPorts } from '../overlay/overlay-ports.ts';
 import type { ServePorts } from '../serve/ports.ts';
+import { givenAtStart } from './fake-serve.ts';
 import type { HttpClient } from '../core/http.ts';
 import type { BundleVerifier, ReleaseAttestations } from '../kit/kit-attestation.ts';
 import type { GhRunner } from '../adapters/connectors/github/gh.ts';
@@ -420,7 +421,7 @@ export class CliHarness {
       ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
       ...(options.keys === undefined ? {} : { keys: options.keys }),
       ...(options.overlay === undefined ? {} : { overlay: options.overlay }),
-      ...(options.serve === undefined ? {} : { serve: options.serve }),
+      ...(options.serve === undefined ? {} : { serve: givenAtStart(options.serve) }),
       ...(options.http === undefined ? {} : { http: options.http }),
       ...(options.releaseVerifier === undefined ? {} : { releaseVerifier: options.releaseVerifier }),
       ...(options.releaseAttestations === undefined ? {} : { releaseAttestations: options.releaseAttestations }),
