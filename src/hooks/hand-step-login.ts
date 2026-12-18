@@ -116,9 +116,15 @@ function scriptCalls(script: string, dialect: ShellDialect, home: string): Login
   return calls;
 }
 
+/** One script a hand step file holds, with the dialects it is read in. */
+export interface StepScript {
+  readonly script: string;
+  readonly dialects: readonly ShellDialect[];
+}
+
 /** The scripts a Markdown file holds, each with the dialects it is read in: its fenced blocks, then its inline code spans other than one plain name. */
-function markdownScripts(text: string): { readonly script: string; readonly dialects: readonly ShellDialect[] }[] {
-  const scripts: { readonly script: string; readonly dialects: readonly ShellDialect[] }[] = [];
+function markdownScripts(text: string): StepScript[] {
+  const scripts: StepScript[] = [];
   const BOTH: readonly ShellDialect[] = ['bash', 'powershell'];
   for (const [, , info, body] of text.matchAll(FENCE)) {
     const word = (info ?? '').trim().split(/\s+/u)[0]?.toLowerCase() ?? '';
@@ -137,14 +143,18 @@ function markdownScripts(text: string): { readonly script: string; readonly dial
 }
 
 /**
- * Each call the hand step file of `kind` with `text` makes on the human's login, once each, in file order: a `.ps1`
- * read as PowerShell, a `.sh` as bash, a `.md`'s fenced blocks by their info string and its inline code spans other than one plain name.
+ * The scripts the hand step file of `kind` with `text` holds, in file order: a `.ps1` read whole as PowerShell, a
+ * `.sh` as bash, a `.md`'s fenced blocks by their info string and its inline code spans other than one plain name.
  */
+export function stepScriptsOf(text: string, kind: ShellStepKind): StepScript[] {
+  return kind === '.md' ? markdownScripts(text) : [{ script: text, dialects: [kind === '.ps1' ? 'powershell' : 'bash'] }];
+}
+
+/** Each call the hand step file of `kind` with `text` makes on the human's login, once each, in file order (stepScriptsOf). */
 export function loginCallsOf(text: string, kind: ShellStepKind, home: string): LoginCall[] {
-  const scripts = kind === '.md' ? markdownScripts(text) : [{ script: text, dialects: [kind === '.ps1' ? 'powershell' : 'bash'] satisfies ShellDialect[] }];
   const seen = new Set<string>();
   const calls: LoginCall[] = [];
-  for (const { script, dialects } of scripts) {
+  for (const { script, dialects } of stepScriptsOf(text, kind)) {
     for (const dialect of dialects) {
       for (const call of scriptCalls(script, dialect, home)) {
         if (!seen.has(call.words)) {
