@@ -4834,6 +4834,46 @@ Output:
 <its text of the step: where to click, or the line to run>
 ```
 
+### teamrig memory audit
+
+Shows which files of the AI CLI's memory folder for this project earn their place, so a lead prunes what every
+session loads. Each file gets its read calls in the window's transcripts (only a read tool's own path counts) and its
+findings: `stale` (no read in the window), `duplicates-rule` (a line repeats a loaded core rule, team rule,
+instruction file or skill listing line), `one-off` (it names one task, or its end date is past), `procedure` (read at
+least `memory.procedureReads` times with ordered steps: a skill would serve it better) and `unindexed` (no index
+line links it). It lists the index lines that link no file and the index's size against
+`contextFiles.maxMemoryIndexChars`, with and without the lines a prune would drop. A file name or index line matching
+a secret pattern prints withheld; control characters print escaped. The transcript scan stops at 256 MB, and the
+report says so (`stale` may then overcount). It only reads. On an AI CLI whose memory teamrig cannot read it says so
+and exits 0. Refused (exit 64): a `--days` that is not a whole number from 1 to 92.
+
+Config: [memory.auditDays] (the window, default 14) and [memory.procedureReads] (default 5).
+
+Flags:
+
+- `--days <n>`: the window in days; default `memory.auditDays`.
+- `--json`: prints the audit as a version 1 plan (folder, window, time, rows, orphan lines, index size, bytes read).
+
+Example:
+
+```sh
+teamrig memory audit --days 30
+```
+
+Output:
+
+```text
+memory: 24 file(s), 2 flagged in the last 30 day(s)
+  old-port.md  reads 0  stale, one-off
+    stale: not read in the window
+    one-off: about one task, or past its end date
+  release-steps.md  reads 9  procedure
+    procedure: read often with ordered steps: make it a skill
+  orphan-line: - [Gone](gone.md) — moved
+index: 5120 of 8000 chars; 4790 without the stale, duplicate, one-off and orphan lines
+transcripts: 18874368 bytes read
+```
+
 ### teamrig start
 
 Prints what you read at the start of a work block, in one call: the time on the team's clock, today's scheduled
