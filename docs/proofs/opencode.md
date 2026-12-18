@@ -112,3 +112,71 @@ config, project and plugin folder, not a spaced home.
   The free `big-pickle` model did not call the read tool in the Linux re-runs (it answered `RULESPASS` and then asked
   for the task), so the Linux per-tool cost is not re-measured and stays on the open list; the Windows medians above
   are the new-shim proof.
+
+## `sessions.identity`
+
+- **OS:** Windows (`win32`) and Linux (WSL2 Ubuntu 26.04)
+- **Tool version:** `opencode` `2.5.1` on both
+- **Date:** `2026-12-16`
+- **What was run:** A clean config, data, state and cache under `%TEMP%\opencode\slice4\proof-win` on Windows and
+  `~/opencode-slice4/proof-linux` in WSL, the generated bridge plugin with the shipped `hooks.json` routing, a
+  throwaway project tied to team `probe4`, and a recording project plugin logging `tool.execute.before`'s
+  `sessionID`. `opencode run --standalone --title slice4-win` (Windows) and `--title slice4-linux` (Linux) asked the
+  model to run a shell command that printed `$OPENCODE_SESSION_ID` (`echo` on Linux, `Write-Output` on Windows),
+  then the same session was resumed with `--session <id>` and asked to print it again.
+- **What was seen:** Windows printed `ses_d7fb0f928ffeeZdReu1PMx8v32` from the shell, the recorder logged
+  `{"event":"tool.execute.before","sessionID":"ses_d7fb0f928ffeeZdReu1PMx8v32","tool":"shell"}`, and `session list`
+  showed that same id as the only session. Linux printed `ses_d7fad6295ffe2LuEOXDqweSgYS`, the recorder logged the
+  same id on the `tool.execute.before` event, and `session list` held one session with that id. On both, the resumed
+  shell printed the same id again and the recorder kept the same `sessionID`. `opencode run` also set
+  `OPENCODE=1`, `OPENCODE_TERMINAL=1`, `AGENT=1` and `AI_AGENT=opencode`; teamrig reads only
+  `OPENCODE_SESSION_ID` for identity and leaves the other four identity fields undefined.
+
+## `sessions.open`
+
+- **OS:** Windows (`win32`) and Linux (WSL2 Ubuntu 26.04)
+- **Tool version:** `opencode` `2.5.1` on both
+- **Date:** `2026-12-16`
+- **What was run:** The generated plugin and clean config above; checked OpenCode's own CLI help and flag parsing,
+  then started new sessions and resumed one.
+- **What was seen:** The top-level `opencode` help lists `--session`, `--prompt`, `--continue` and `--auto` and
+  rejects `--model`, `--agent` and `--title` as unrecognized flags; `opencode run` and `opencode mini` take
+  `--model provider/model#variant`. Teamrig's launcher produces the full TUI `opencode --prompt <text>` or
+  `opencode --session <id> --prompt <text>`, never `mini`, never `--model` and never `--auto`; it leaves the model
+  and effort to OpenCode because the full TUI takes no flag for them and the launcher port passes arguments only.
+  The live runs started a new session and resumed it with `--session <id>`; both exited 0. The model, effort, a
+  settings file over the person's own and a shown name are left out (partial): the model and effort wait for the
+  launcher port to return `OPENCODE_CONFIG_CONTENT`, and the full TUI takes no `--effort`, `--settings` or
+  `--title` flag.
+
+## `sessions.resume`
+
+- **OS:** Windows (`win32`) and Linux (WSL2 Ubuntu 26.04)
+- **Tool version:** `opencode` `2.5.1` on both
+- **Date:** `2026-12-16`
+- **What was run:** After the first turn above, `opencode run --standalone --session <id> --model
+  opencode/nemotron-3.5-lightning-free` sent a second prompt asking the shell to print `$OPENCODE_SESSION_ID` and
+  the model to reply `RESUMED4`; then `opencode session list --format json` and `opencode session export <id>
+  --standalone`.
+- **What was seen:** Both runs exited 0 and printed `RESUMED4`. `session list` still held one session with the same
+  id on Windows (`ses_d7fb0f928ffeeZdReu1PMx8v32`) and Linux (`ses_d7fad6295ffe2LuEOXDqweSgYS`), with no second
+  session created. The shell in the resumed turn printed the same id and the recorder's `tool.execute.before` kept
+  that id; the export held both user prompts and both replies under the same session. Teamrig's `resume(id)` step is
+  `opencode --session <id>`; the launcher never passes `--auto`.
+
+## `budget.transcripts`
+
+- **OS:** Windows (`win32`) and Linux (WSL2 Ubuntu 26.04)
+- **Tool version:** `opencode` `2.5.1` on both
+- **Date:** `2026-12-16`
+- **What was run:** On each OS, `opencode session export <id> --standalone` was run for the session above and its
+  stdout JSON was passed to `parseExport` in the adapter's `transcript.ts` (built from this branch); the source was
+  checked for database and SQLite imports.
+- **What was seen:** The export's JSON has the shape `parseExport` expects: Windows read session
+  `ses_d7fb0f928ffeeZdReu1PMx8v32` as 14 entries (6 inputs, 6 replies, 2 turn ends) with both prompts, both replies,
+  four `shell` calls and no unread messages; Linux read session `ses_d7fad6295ffe2LuEOXDqweSgYS` as 10 entries
+  (4 inputs, 4 replies, 2 turn ends) with both prompts, both replies and two `shell` calls. The adapter holds no
+  SQLite dependency and opens no database path; the throwaway data folder held `opencode.db`, but the JSON came
+  from the CLI's `session export` alone. Unknown export message or content-part shapes throw `OpenCodeExportError`
+  (covered by specs). This is evidence of the export's shape, not teamrig reading a session: nothing in teamrig
+  runs the export yet, the caller that does lands with the usage slice, and transcript files stay unbuilt (partial).

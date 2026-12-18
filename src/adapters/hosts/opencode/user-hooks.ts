@@ -86,7 +86,7 @@ export function opencodeUserHooks(deps: HostDeps, paths: HostPaths): HostUserHoo
       }
     },
     afterWrite: [
-      "restart OpenCode, or run /reload-plugins in it, to load teamrig's plugin; a session already open is not guarded until it restarts",
+      "restart OpenCode to load teamrig's plugin, or run `opencode reload` in a terminal to reload the running server's configuration; a session already open is not guarded until it restarts",
     ],
     configLines: [plugin, stamp],
   };

@@ -1,0 +1,64 @@
+{
+  "info": {
+    "id": "ses_probe",
+    "projectID": "project-probe",
+    "model": { "id": "model-one", "providerID": "opencode", "variant": "default" },
+    "cost": 0,
+    "tokens": { "input": 140, "output": 35, "reasoning": 42, "cache": { "read": 6336, "write": 0 } },
+    "outcome": "succeeded",
+    "time": { "created": 1000, "updated": 2000, "busy": 1100, "idle": 2100 },
+    "title": "probe",
+    "location": { "directory": "<home>/project" }
+  },
+  "messages": [
+    {
+      "id": "msg_u1",
+      "time": { "created": 1050 },
+      "text": "Read hello.txt and reply.",
+      "files": [],
+      "type": "user"
+    },
+    {
+      "id": "msg_a1",
+      "time": { "created": 1060, "completed": 1200 },
+      "type": "assistant",
+      "agent": "build",
+      "model": { "id": "model-one", "providerID": "opencode", "variant": "default" },
+      "content": [
+        { "type": "reasoning", "text": "Let me read the file." },
+        {
+          "type": "tool",
+          "id": "call-1",
+          "name": "read",
+          "state": {
+            "status": "completed",
+            "input": { "path": "hello.txt" },
+            "content": [{ "type": "text", "text": "Read file hello.txt\n1: HELLO" }],
+            "metadata": { "truncated": false }
+          },
+          "time": { "created": 1070, "completed": 1100 }
+        }
+      ],
+      "finish": "tool-calls",
+      "cost": 0,
+      "tokens": { "input": 140, "output": 26, "reasoning": 42, "cache": { "read": 6336, "write": 0 } }
+    },
+    {
+      "id": "msg_a2",
+      "time": { "created": 1300, "completed": 1400 },
+      "type": "assistant",
+      "agent": "build",
+      "model": { "id": "model-one", "providerID": "opencode", "variant": "high" },
+      "content": [{ "type": "text", "text": "HELLO" }],
+      "finish": "stop",
+      "cost": 0,
+      "tokens": { "input": 234, "output": 9, "reasoning": 21, "cache": { "read": 6336, "write": 0 } }
+    },
+    {
+      "id": "msg_i1",
+      "time": { "created": 2100 },
+      "type": "idle",
+      "outcome": "succeeded"
+    }
+  ]
+}

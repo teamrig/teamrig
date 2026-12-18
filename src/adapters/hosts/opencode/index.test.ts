@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { API_VERSION, apiVersionNotice, hostAdapterProblems, hostDeclarationProblems, installRouteProblems, isUnsupported } from '../../../plugin-api/index.ts';
 import { hostDeps } from '../../../testing/adapter-deps.ts';
 import { declaration } from './declaration.ts';
+import { hostModels } from './models.ts';
 import adapter from './index.ts';
 
 describe('the OpenCode adapter', () => {
@@ -28,15 +29,17 @@ describe('the OpenCode adapter', () => {
     assert.ok(declaration.repoGlobs.includes('opencode.jsonc'));
   });
 
-  it('names every port, builds the bridge, its calls, paths, secrets and writer, and unsupports the rest', () => {
+  it('names every port, builds the bridge, calls, paths, secrets, writer, launcher, models, steps and transcript reader, and unsupports the rest', () => {
     const ports = adapter.create(hostDeps());
     assert.deepEqual(Object.keys(ports), ['hooks', 'toolCall', 'transcripts', 'transcriptFiles', 'usage', 'statusLine', 'paths', 'secrets', 'permissions', 'plugin', 'launcher', 'models', 'steps', 'userHooks', 'pluginSkills', 'moveFiles']);
-    for (const name of ['hooks', 'toolCall', 'paths', 'secrets', 'userHooks'] as const) {
+    for (const name of ['hooks', 'toolCall', 'transcripts', 'paths', 'secrets', 'launcher', 'models', 'steps', 'userHooks'] as const) {
       assert.equal(isUnsupported(ports[name]), false, name);
     }
-    for (const name of ['transcripts', 'transcriptFiles', 'usage', 'statusLine', 'permissions', 'plugin', 'launcher', 'models', 'steps', 'pluginSkills', 'moveFiles'] as const) {
+    for (const name of ['transcriptFiles', 'usage', 'statusLine', 'permissions', 'plugin', 'pluginSkills', 'moveFiles'] as const) {
       assert.equal(isUnsupported(ports[name]), true, name);
     }
+    assert.equal(ports.models, hostModels);
+    assert.equal(!isUnsupported(ports.steps) && ports.steps.version?.minimum, '2.5.1');
     assert.deepEqual(installRouteProblems(ports), []);
   });
 });
