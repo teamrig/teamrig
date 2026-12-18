@@ -7,7 +7,7 @@ import type { HostSource } from '../composition/host-ports.ts';
 import { MEMORY_PLAN_VERSION, WITHHELD, type MemoryPlan } from '../memory/report.ts';
 import { NO_MEMORY } from './commands/memory.ts';
 import { EXIT } from './runtime.ts';
-import { APP, CLAUDE_SESSION, CliHarness, TEAM, USER_HOME, type RunOptions } from '../testing/cli-harness.ts';
+import { APP, CLAUDE_SESSION, CliHarness, SKILLS_DIR, TEAM, TEAM_HOME, USER_HOME, type RunOptions } from '../testing/cli-harness.ts';
 import { NO_PATHS_HOST, SHIPPED_HOST } from '../testing/host.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
 import { promptLine, replyLine, transcript } from '../testing/transcript-lines.ts';
@@ -107,6 +107,21 @@ describe('teamrig memory audit', () => {
     const result = await kit.run(['memory', 'audit'], runWith());
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
     assert.equal(result.stdout[0], 'memory: 2 file(s), 1 flagged in the last 14 day(s)');
+  });
+
+  it('flags a file that repeats a line of the team rules or of a skill listing every session already loads', async () => {
+    const kit = await kitWithMemory();
+    const rule = 'Every pull request names the issue it closes and the tests that prove the change works.';
+    const skill = 'Release the kit from a clean tree once the lead approved the head of the release branch.';
+    await kit.files.write(join(TEAM_HOME, 'rules.md'), `# Team rules\n${rule}\n`);
+    await kit.files.write(join(SKILLS_DIR, 'kit-release', 'SKILL.md'), `---\nname: kit-release\ndescription: ${skill}\n---\nSteps.\n`);
+    await kit.files.write(join(FOLDER, 'rule-copy.md'), `---\nname: rule-copy\n---\n${rule}\n`);
+    await kit.files.write(join(FOLDER, 'skill-copy.md'), `---\nname: skill-copy\n---\n- kit-release: ${skill}\n`);
+    const result = await kit.run(['memory', 'audit'], runWith());
+    assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+    assert.ok(result.stdout.includes('  rule-copy.md  reads 0  stale, duplicates-rule, unindexed'), result.stdout.join('\n'));
+    assert.ok(result.stdout.includes('  skill-copy.md  reads 0  stale, duplicates-rule, unindexed'), result.stdout.join('\n'));
+    assert.ok(result.stdout.includes('  never-read.md  reads 0  stale'), result.stdout.join('\n'));
   });
 
   it('says there is nothing to audit on an AI CLI whose memory teamrig cannot read, and succeeds', async () => {
