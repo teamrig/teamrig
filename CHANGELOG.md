@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.578.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.577.0...teamrig-v0.578.0) (2026-12-18)
+
+
+### Features
+
+* **github:** the design form asks for Tests and proof and Interfaces, both required (T7254) ([7704cfb](https://github.com/teamrig/teamrig/commit/7704cfb509d2c2694c3f8b1ed48fe5c3e19d7b90))
+* **issues:** taking the design label off refuses a body lacking its Tests and proof or Interfaces section (T7254) ([5e569bd](https://github.com/teamrig/teamrig/commit/5e569bd0eda11710273067d789d2b8d3b2508448))
+* **pipeline:** a freeze held by a process ends when that process does (T2597) ([6f7f604](https://github.com/teamrig/teamrig/commit/6f7f6046af57a4d8f5eb6ec98fd8c53087ce0fb2))
+* **pipeline:** freeze --while -- &lt;command&gt; holds the pipeline while it runs (T2597) ([8d4373e](https://github.com/teamrig/teamrig/commit/8d4373ef57b58d0786fff96ffba51051ad25a327)), closes [#928](https://github.com/teamrig/teamrig/issues/928)
+* **sessions:** a leader's hold on its group, logged with a required end (T6838) ([94586d0](https://github.com/teamrig/teamrig/commit/94586d013214c085d92b6a0cc2cf049cf2e3fc96))
+* **sessions:** teamrig hold holds a leader's group until a time, with its reason, or ends it (T6838) ([fd3cc42](https://github.com/teamrig/teamrig/commit/fd3cc42335f03ef4cf4905ed6cbb2f4cb0d405b1))
+
+
+### Bug Fixes
+
+* **guards:** judge the command pipeline freeze --while runs after its -- (T2597) ([b60e745](https://github.com/teamrig/teamrig/commit/b60e745a0161568b0afb467635980a8c63214220))
+* **idle:** the idle pass neither wakes nor reopens a session under its leader's hold for work, an urgent line still reopening one (T6838) ([3a6f155](https://github.com/teamrig/teamrig/commit/3a6f155ce25372c79fe2a76f4e94d03058d30b41))
+* **secret-guard:** an escaped line break or tab ends a variable's plain value (T7294) ([e3e92be](https://github.com/teamrig/teamrig/commit/e3e92bed625871e3be4db08ada3b4709b3d3ebe0))
+
 ## [0.577.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.576.1...teamrig-v0.577.0) (2026-12-17)
 
 
