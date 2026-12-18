@@ -1239,6 +1239,16 @@ describe('parseConfig', () => {
     assert.deepEqual(paths(issues), ['contextFiles.maxMemoryIndexChars']);
   });
 
+  it("reads the project's range rules, refusing an area that is none of the team's sessions (T391)", () => {
+    assert.deepEqual(parseConfig(ROSTER).config.policy, { rules: [] });
+    const { config, issues } = parseConfig({
+      ...ROSTER,
+      policy: { rules: [{ effort: { highest: 'high' } }, { area: 'bravo', kind: 'lookup', model: { usual: 'small' } }, { area: 'zulu', effort: { usual: 'low' } }] },
+    });
+    assert.deepEqual(config.policy, { rules: [{ effort: { highest: 'high' } }, { area: 'bravo', kind: 'lookup', model: { usual: 'small' } }] });
+    assert.deepEqual(paths(issues), ['policy.rules[2].area']);
+  });
+
   it('refuses a blocker allowance under an hour and keeps the default (T4329)', () => {
     const { config, issues } = parseConfig({ ...ROSTER, register: { check: { blockerOpenAfterHours: 0 } } });
     assert.equal(config.register.check.blockerOpenAfterHours, 4);

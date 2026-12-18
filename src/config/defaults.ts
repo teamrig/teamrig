@@ -29,6 +29,7 @@ import type {
   OwnerConfig,
   PackageGuardConfig,
   PermissionsConfig,
+  PolicyConfig,
   PromptsConfig,
   SecretGuardConfig,
   PushGuardConfig,
@@ -158,6 +159,9 @@ export const DEFAULT_CONTEXT_FILES: ContextFilesConfig = {
   maxSkillListingChars: 4_000,
   maxSessionListsChars: 16_000,
 };
+
+/** No project rule: each session's band is the user's rules over teamrig's default (src/model-range/band.ts). */
+export const DEFAULT_POLICY: PolicyConfig = { rules: [] };
 
 export const DEFAULT_LOCK: LockConfig = { ttlMs: 300_000, pollMs: 50, waitMs: 20_000 };
 

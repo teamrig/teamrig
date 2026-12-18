@@ -147,6 +147,18 @@ describe('planTeamSplit', () => {
     assert.deepEqual(trimmed['open'], { idle: { mode: 'on', keepOpen: ['erin'] } });
   });
 
+  it("gives the child the project's range rules and the moved areas', and trims those areas' rules from the parent", () => {
+    const project = { effort: { highest: 'high' } };
+    const carol = { area: 'carol', kind: 'research', effort: { usual: 'low' } };
+    const erin = { area: 'erin', model: { usual: 'mid' } };
+    const record: JsonRecord = { ...RECORD, policy: { rules: [project, carol, erin] } };
+    const split = valueOf(plan(new Map(), parentOf(record)));
+    assert.deepEqual(split.config['policy'], { rules: [project, carol] });
+    assert.deepEqual(split.trim.keys, ['names.alpha', 'leads.bravo', 'launch.carol', 'policy.rules[area carol]']);
+    assert.deepEqual(trimmedParentOf(record, new Set(['alpha', 'bravo', 'carol']))['policy'], { rules: [project, erin] });
+    assert.equal(valueOf(plan()).config['policy'], undefined);
+  });
+
   it("leaves the budget keys of the account's week out of the child, which reads them from the parent", () => {
     const budget: JsonRecord = {
       enabled: true,

@@ -1,24 +1,5 @@
-import { EFFORT_LEVELS, type EffortLevel } from '../config/types.ts';
-import type { ModelLadder } from '../ports/host/index.ts';
-
-/** The kinds of work a range may set apart; a session's own turns are always `work`. */
-export const WORK_KINDS = ['work', 'research', 'checklist', 'lookup'] as const;
-export type WorkKind = (typeof WORK_KINDS)[number];
-
-/** A rule's model part: family names on the host's ladder, and a model the launch passes instead of the usual one. */
-export interface ModelPart {
-  readonly lowest?: string;
-  readonly highest?: string;
-  readonly usual?: string;
-  readonly pin?: string;
-}
-
-/** A rule's effort part, on teamrig's scale. */
-export interface EffortPart {
-  readonly lowest?: EffortLevel;
-  readonly highest?: EffortLevel;
-  readonly usual?: EffortLevel;
-}
+import { EFFORT_LEVELS, type EffortLevel, type EffortPart, type ModelPart, type WorkKind } from '../config/types.ts';
+import type { ModelLadder } from '../ports/host/models.ts';
 
 /** Where a rule holds: for every team and project of the user, or for one project or one area of it. */
 export type RangeScope = { readonly scope: 'user' } | { readonly scope: 'project' | 'area'; readonly target: string };
@@ -44,7 +25,13 @@ export interface BandPlace {
   readonly kind: WorkKind;
 }
 
-export type BandAnswer = { readonly ok: true; readonly band: Band } | { readonly ok: false; readonly problem: string };
+/** Where each end of a band came from: the label of the rule that set it, or teamrig's default. */
+export interface BandSources {
+  readonly model: { readonly lowest: string; readonly usual: string; readonly highest: string; readonly pin?: string };
+  readonly effort: { readonly lowest: string; readonly usual: string; readonly highest: string };
+}
+
+export type BandAnswer = { readonly ok: true; readonly band: Band; readonly from: BandSources } | { readonly ok: false; readonly problem: string };
 
 interface Source {
   readonly rule: RangeRule;
@@ -170,6 +157,10 @@ export function resolveBand(rules: readonly RangeRule[], place: BandPlace, fallb
     band: {
       model: { lowest: model.lowest.value, usual: model.usual.value, highest: model.highest.value, ...(pin === undefined ? {} : { pin: pin.value }) },
       effort: { lowest: effort.lowest.value, usual: effort.usual.value, highest: effort.highest.value },
+    },
+    from: {
+      model: { lowest: model.lowest.from, usual: model.usual.from, highest: model.highest.from, ...(pin === undefined ? {} : { pin: pin.from }) },
+      effort: { lowest: effort.lowest.from, usual: effort.usual.from, highest: effort.highest.from },
     },
   };
 }

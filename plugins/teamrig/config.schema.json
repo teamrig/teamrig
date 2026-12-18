@@ -1472,6 +1472,47 @@
         }
       }
     },
+    "policy": {
+      "description": "The project's model and effort range: rules bounding the model and effort its sessions run on, under the user's own rules in policy.json in the teamrig home. Each end of a session's band comes from the narrowest rule that sets it (area and kind, area, project and kind, project, then the user's), else from teamrig's default; teamrig policy shows each session's band and where each end comes from.",
+      "type": "object",
+      "properties": {
+        "rules": {
+          "description": "The rules; two for one area and kind are refused, as which holds would hang on their order.",
+          "type": "array",
+          "maxItems": 100,
+          "default": [],
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "area": { "description": "The session whose work it bounds; absent, the whole project.", "type": "string", "minLength": 1 },
+              "kind": { "description": "The kind of work it bounds; absent, every kind. A session's own turns are work.", "enum": ["work", "research", "checklist", "lookup"] },
+              "model": {
+                "description": "The model ends, each a model family name the AI CLI's adapter knows, lowest to highest, and a pin: a model id launched in place of the usual family, which must sit inside the range.",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "lowest": { "description": "The lowest model family the work may run on.", "type": "string", "minLength": 1 },
+                  "usual": { "description": "The model family the work runs on unless it asks for another inside the range.", "type": "string", "minLength": 1 },
+                  "highest": { "description": "The highest model family the work may run on.", "type": "string", "minLength": 1 },
+                  "pin": { "description": "A model id launched in place of the usual family; it must sit inside the range.", "type": "string", "minLength": 1 }
+                }
+              },
+              "effort": {
+                "description": "The effort ends, lowest to highest.",
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "lowest": { "description": "The lowest effort the work may run at.", "enum": ["low", "medium", "high", "xhigh", "max"] },
+                  "usual": { "description": "The effort the work runs at unless it asks for another inside the range.", "enum": ["low", "medium", "high", "xhigh", "max"] },
+                  "highest": { "description": "The highest effort the work may run at.", "enum": ["low", "medium", "high", "xhigh", "max"] }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "leadBoundary": {
       "description": "How teamrig keeps the lead leading: its own edits, tests and code searches are nudged and shown, never blocked.",
       "type": "object",

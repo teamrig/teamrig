@@ -41,6 +41,7 @@ Team settings for the teamrig plugin. Only the roster (sessions, roles.lead) is 
 | `commits` | [object](#commits) |  | The small-commits rule: one logical change per commit; a commit over either bound needs a reason line. |
 | `delivery` | [object](#delivery) |  | The delivery flow: teamrig queue runs one queued step on the host at a time, under the host lock, teamrig merge merges a branch into its repository's default branch, teamrig deploy deploys it and teamrig freeze holds deploys while a session measures; each step is recorded in the ledger. |
 | `budget` | [object](#budget) |  | The weekly token budget: the pace line the team is measured against and each session's daily part of it. Usage is in weighted tokens (W) read from the session transcripts, and in % of the week from the status line when there is one. The defaults only measure and show; nothing blocks or acts. |
+| `policy` | [object](#policy) |  | The project's model and effort range: rules bounding the model and effort its sessions run on, under the user's own rules in policy.json in the teamrig home. Each end of a session's band comes from the narrowest rule that sets it (area and kind, area, project and kind, project, then the user's), else from teamrig's default; teamrig policy shows each session's band and where each end comes from. |
 | `leadBoundary` | [object](#leadboundary) |  | How teamrig keeps the lead leading: its own edits, tests and code searches are nudged and shown, never blocked. |
 | `loops` | [object](#loops) |  | Loop discipline inside a turn. |
 | `wake` | [object](#wake) |  | Waking a session idle at its prompt when work is handed to it, instead of at its next prompt. Only work the session can go on with wakes (open or started past every task it comes after, or waiting with every wait cleared or answered), tasks handed together wake once, and each wake says what it costs. |
@@ -631,6 +632,46 @@ Bounds on a leader's lift of a session's or a sub-lead's group's daily budget (t
 | --- | --- | --- | --- |
 | `maxStopPct` | number (1 to 100) | `99.3` | The highest stop % a lift may carry. |
 | `reserveStopPct` | number (1 to 100) | `99.9` | The highest stop % of a --reserve lift, given only in the last hour before the reset; it ends 15 minutes before the reset. Never below maxStopPct. |
+
+## `policy`
+
+The project's model and effort range: rules bounding the model and effort its sessions run on, under the user's own rules in policy.json in the teamrig home. Each end of a session's band comes from the narrowest rule that sets it (area and kind, area, project and kind, project, then the user's), else from teamrig's default; teamrig policy shows each session's band and where each end comes from.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `rules` | array (at most 100 items) of [object](#policyrules) | `[]` | The rules; two for one area and kind are refused, as which holds would hang on their order. |
+
+## `policy.rules[]`
+
+The rules; two for one area and kind are refused, as which holds would hang on their order.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `area` | string (at least 1 character) |  | The session whose work it bounds; absent, the whole project. |
+| `kind` | one of `"work"`, `"research"`, `"checklist"`, `"lookup"` |  | The kind of work it bounds; absent, every kind. A session's own turns are work. |
+| `model` | [object](#policyrulesmodel) |  | The model ends, each a model family name the AI CLI's adapter knows, lowest to highest, and a pin: a model id launched in place of the usual family, which must sit inside the range. |
+| `effort` | [object](#policyruleseffort) |  | The effort ends, lowest to highest. |
+
+## `policy.rules[].model`
+
+The model ends, each a model family name the AI CLI's adapter knows, lowest to highest, and a pin: a model id launched in place of the usual family, which must sit inside the range.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `lowest` | string (at least 1 character) |  | The lowest model family the work may run on. |
+| `usual` | string (at least 1 character) |  | The model family the work runs on unless it asks for another inside the range. |
+| `highest` | string (at least 1 character) |  | The highest model family the work may run on. |
+| `pin` | string (at least 1 character) |  | A model id launched in place of the usual family; it must sit inside the range. |
+
+## `policy.rules[].effort`
+
+The effort ends, lowest to highest.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `lowest` | one of `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"` |  | The lowest effort the work may run at. |
+| `usual` | one of `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"` |  | The effort the work runs at unless it asks for another inside the range. |
+| `highest` | one of `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"` |  | The highest effort the work may run at. |
 
 ## `leadBoundary`
 
