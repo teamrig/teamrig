@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.584.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.583.0...teamrig-v0.584.0) (2026-12-19)
+
+
+### Features
+
+* **cli:** askWord asks a person for one of a few words, an empty line taking the first (T7020) ([4c810c9](https://github.com/teamrig/teamrig/commit/4c810c9ca71e05ccddce94b3ddb153a73b1b6d61))
+* **install:** an inputs step asks kit auto-update, the team's GitHub keys and owner key after the yes (T7020) ([8fed7b3](https://github.com/teamrig/teamrig/commit/8fed7b3a1f6f1f2ead0feb7d852bbbc1896d6b1f))
+* **kit:** kit auto-update records a chosen off and tells it from never chosen, its write half reusable (T7020) ([efcaf79](https://github.com/teamrig/teamrig/commit/efcaf794b7a63bb339ffd800b87a7844ba9b29bf))
+
 ## [0.583.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.582.0...teamrig-v0.583.0) (2026-12-19)
 
 
