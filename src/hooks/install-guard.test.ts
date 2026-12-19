@@ -552,3 +552,29 @@ describe('installGuardReply: posix', () => {
     assert.equal(await decisionOf(call('Bash', { command: 'ls ~/.teamrig/teams' }, '/srv/w'), posixEnv), undefined);
   });
 });
+
+describe('installGuardReply: reached paths and words for refusal triage (#3649)', () => {
+  const reachedOf = async (event: ReturnType<typeof call>, guardEnv: InstallGuardEnv = env()): Promise<readonly string[] | undefined> => {
+    const reply = await installGuardReply(hookEventOf(event), guardEnv);
+    return reply?.verdict?.kind === 'deny' ? reply.verdict.reached : undefined;
+  };
+
+  it('names the path reached by a file edit or an unheld alias', async () => {
+    assert.deepEqual(await reachedOf(call('Write', { file_path: 'C:/u/.teamrig/current', content: 'x' })), ['C:/u/.teamrig/current']);
+    assert.deepEqual(await reachedOf(call('Write', { file_path: 'C:/u/TEAMRI~1/current', content: 'x' })), ['C:/u/TEAMRI~1/current']);
+  });
+
+  it('names the cwd, matched entry path, or folder and entry word from a shell line', async () => {
+    assert.deepEqual(await reachedOf(call('Bash', { command: 'ls' }, 'C:/u/.teamrig/current')), ['C:/u/.teamrig/current']);
+    assert.deepEqual(await reachedOf(call('Bash', { command: 'echo ok && rm ~/.teamrig/current' })), ['~/.teamrig/current']);
+    assert.deepEqual(await reachedOf(call('Bash', { command: 'ls ~/.teamrig && rm current' })), ['~/.teamrig', 'current']);
+    assert.deepEqual(await reachedOf(call('Bash', { command: 'rm current' }, 'C:/u/.teamrig')), ['C:/u/.teamrig', 'current']);
+  });
+
+  it('names the shell word reached through quotes, globbing, cd or record-command arguments without PUA marks', async () => {
+    assert.deepEqual(await reachedOf(call('Bash', { command: 'rm ~/.t*/current' })), ['~/.t*/current']);
+    assert.deepEqual(await reachedOf(call('Bash', { command: 'X=~/.teamrig; rm "$X/current"' })), ['C:/u/.teamrig/current']);
+    assert.deepEqual(await reachedOf(call('Bash', { command: 'rm "C:/w/kit/current"' })), ['C:/w/kit/current']);
+    assert.deepEqual(await reachedOf(call('Bash', { command: 'teamrig add --title "ok" --note "ok" --file C:/w/kit/current' })), ['C:/w/kit/current']);
+  });
+});

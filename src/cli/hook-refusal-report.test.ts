@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { HostSource } from '../composition/host-ports.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import { ENV } from '../core/home.ts';
-import { APP, bash, CLAUDE_SESSION, CliHarness, decisionOf, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
+import { APP, bash, CLAUDE_SESSION, CliHarness, decisionOf, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
 import type { HookBridge } from '../ports/host/index.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { SHIPPED_HOST, testHooks } from '../testing/host.ts';
@@ -126,5 +126,17 @@ describe('runCli: a hook refusal goes to the security reviewer', () => {
     assert.equal(result.stdout.length, 1);
     assert.deepEqual(result.stderr, []);
     assert.deepEqual(refusalLines(kit, 'bravo'), []);
+  });
+
+  it('names what install-guard reached past the 200-char command cut in Reached:, never in the hook reply to the model', async () => {
+    const kit = await working();
+    const target = `${KIT}/current`;
+    const command = `echo ${'x'.repeat(240)} && rm $TEAMRIG_HOME/current`;
+    const result = await kit.run(['hook', 'install-guard'], { ...AS_ALPHA, stdin: bash(command) });
+    assert.equal(decisionOf(result), 'deny', target);
+    assert.equal(result.stdout.join('\n').includes('"reached"'), false);
+    const lines = refusalLines(kit, 'bravo');
+    assert.equal(lines.length, 1);
+    assert.ok(lines[0]?.includes('Reached: $TEAMRIG_HOME/current. Judge'), lines[0]);
   });
 });
