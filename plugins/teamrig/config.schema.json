@@ -2827,7 +2827,7 @@
       "type": "object",
       "properties": {
         "policy": {
-          "description": "off: no bursts. owner: the lead starts one once the owner approved (--approved-by, kept with the burst). lead: the lead starts one within the caps.",
+          "description": "off: no bursts. owner: the lead starts one once the owner approved (--approved-by, kept with the burst); once an owner key is enrolled (owner.proof), the owner starts it with --yes in their own run, the key's proof approving it. lead: the lead starts one within the caps.",
           "enum": ["off", "owner", "lead"],
           "default": "owner"
         },

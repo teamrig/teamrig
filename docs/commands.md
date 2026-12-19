@@ -910,7 +910,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       the burst in force and its hires; it only reads
   burst start surplus|deadline|rush --reason "<why>" [--sessions <ids>] [--helpers <n>] [--hires <n>]
       [--stop-pct <pct>] [--by <HH:MM|date>] [--task <ids>] [--goal <tag>] [--approved-by "<who>"] [--yes]
-      (the lead only, under burst.policy owner with the owner's approval) a time-boxed scale-out: each
+      (the lead only; under burst.policy owner with the owner's approval, or once an owner key is enrolled
+      the owner's own --yes, their key signing it) a time-boxed scale-out: each
       session in it gets at least its share of what is left to --stop-pct (at most budget.targetPct) a day
       and runs up to --helpers at once; surplus: the whole team, from burst.surplusHours before the reset
       until the pace end, once the team's part of the week projected unused is burst.minSparePct or more;
