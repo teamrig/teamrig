@@ -3256,8 +3256,11 @@ its tasks or sessions are listed as left behind.
 It is refused, exit 2, for a root team, a team with teams below it, a team whose sessions hold another team's role,
 a team whose tasks wait on a decision or an approval of a session it leaves behind, and a config the detach would
 break. The write is the owner's step: `--yes` is refused where an agent runs it, so the owner types `/teamrig team
-detach <team> --yes` in a tab or runs it in their own terminal. It writes `rules.md` first and the config last,
-under the config's lock, keeping the old config in the team's backups; then restart the team's sessions.
+detach <team> --yes` in a tab or runs it in their own terminal. Once an owner key is enrolled (`owner.proof`, the
+team's own, else the caller's team's), `--yes` shows the act on stderr and asks the key's gesture first, and a
+declined or turned-down proof writes nothing; the write line then ends "signed by the owner's key". It writes
+`rules.md` first and the config last, under the config's lock, keeping the old config in the team's backups; then
+restart the team's sessions.
 
 Flags:
 
@@ -3300,8 +3303,10 @@ marked before names the mark it replaces.
 It is refused, exit 2, when the caller is not the lead, for a team that is neither the caller's nor below it, and for a
 team with teams below it; a missing or malformed `--to` is a usage error. The write is the owner's step: `--yes` is
 refused where an agent runs it, so the owner types `/teamrig team moved <team> --to <machine> --yes` in a tab or runs
-it in their own terminal. It writes `team.moved` into the team's config under the config's lock, keeping the old
-config in the team's backups; then close the team's sessions here and work it on the other machine. The config guard
+it in their own terminal. Once an owner key is enrolled (`owner.proof`, the team's own, else the caller's team's),
+`--yes` shows the act on stderr and asks the key's gesture first, as which copy takes writes is which register answers
+the team's approvals; a declined or turned-down proof writes nothing. It writes `team.moved` into the team's config
+under the config's lock, keeping the old config in the team's backups; then close the team's sessions here and work it on the other machine. The config guard
 refuses a session's own edit of `team.moved`, as of every owner-gated key. The freeze is a rule of teamrig's write
 commands, not a lock on the team's files: hooks and a direct file write still change them, and another team's
 `add --owner` or `inbox add --to` naming one of its sessions still writes into it, so closing its sessions here is
@@ -3333,7 +3338,8 @@ team is yours or one below it, with no team below it.
 
 It is refused, exit 2, when the caller is not the lead, for a team that is neither the caller's nor below it, a team
 with teams below it, and a team not marked moved. The write is the owner's step: `--yes` is refused where an agent runs
-it, so the owner types `/teamrig team unmove <team> --yes` in a tab or runs it in their own terminal. It drops
+it, so the owner types `/teamrig team unmove <team> --yes` in a tab or runs it in their own terminal. Once an owner
+key is enrolled, the key signs it first, as for `team moved`. It drops
 `team.moved` from the team's config under the config's lock, keeping the old config in the team's backups; if the
 team was imported on the other machine, remove that import there, so only one copy works.
 

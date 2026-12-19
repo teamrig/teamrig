@@ -1,7 +1,8 @@
 import { join } from 'node:path';
 import { formatConfig } from '../config/load.ts';
 import type { JsonRecord } from '../core/guards.ts';
-import { CliHarness, KIT, OVERSEEN_ROLES, TEAM } from './cli-harness.ts';
+import { NO_OWNER_PROOF, type OwnerProofAdapter } from '../owner-proof/port.ts';
+import { CliHarness, KIT, OVERSEEN_ROLES, TEAM, type RunOptions } from './cli-harness.ts';
 
 /** A team's folder under the harness's kit home. */
 export function teamHomeOf(team: string): string {
@@ -45,6 +46,31 @@ export async function treeHarness(root: JsonRecord = {}): Promise<CliHarness> {
     await kit.files.write(teamConfigOf(team), formatConfig(config));
   }
   return kit;
+}
+
+/** A tree of {@link treeHarness} where some teams enrolled the owner's key, and the run options that reach that key. */
+export interface ProvedTree {
+  readonly kit: CliHarness;
+  readonly options: RunOptions;
+}
+
+/**
+ * {@link treeHarness} with the owner's key, enrolled with `adapter`, pinned in the config of each team `keyed` names
+ * (`app` the root, or a team of {@link SUB_TEAMS}); a person's run by default, the adapter answering for windows-hello.
+ * `config` adds to `ops`'s config, as a spec's own setup of the team it acts on.
+ */
+export async function provedTreeHarness(adapter: OwnerProofAdapter, keyed: readonly string[], config: { readonly ops?: JsonRecord } = {}): Promise<ProvedTree> {
+  const enrolled = await adapter.enrol('teamrig-owner');
+  if (enrolled.kind !== 'enrolled') throw new Error(`not enrolled: ${enrolled.kind}`);
+  const owner = { proof: { adapter: 'windows-hello', ttlSeconds: 300, pins: [{ ...enrolled.key }] } };
+  const kit = await treeHarness(keyed.includes('app') ? { owner } : {});
+  for (const [team, base] of Object.entries(SUB_TEAMS)) {
+    const own = team === 'ops' ? (config.ops ?? base) : base;
+    if (keyed.includes(team) || own !== base) {
+      await kit.files.write(teamConfigOf(team), formatConfig({ ...own, ...(keyed.includes(team) ? { owner } : {}) }));
+    }
+  }
+  return { kit, options: { env: {}, ownerProof: (id) => (id === 'windows-hello' ? adapter : NO_OWNER_PROOF) } };
 }
 
 /**
