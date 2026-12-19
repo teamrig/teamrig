@@ -1,16 +1,18 @@
 import { SecretShapes } from '../core/secret-shapes.ts';
 import { EnvAssignments } from './env-assignments.ts';
+import { FormFields } from './form-fields.ts';
 import { DEFAULT_SECRET_ENV_NAMES, SecretNames } from './names.ts';
 import type { SecretFinder } from './redactor.ts';
 import type { SecretRules } from './rules.ts';
 
 /**
- * What finds a secret in text no hook judged as it was written, a tool's output or a file: the write-time shapes and
- * the value of a variable the rules call secret. `hook secret-redact` and `teamrig redact-exec` redact by them, so both
- * paths redact the exact same secret shapes and variable assignments.
+ * What finds a secret in text no hook judged as it was written, a tool's output or a file: the write-time shapes, the
+ * value of a variable the rules call secret, and the value of a password-like field in a form dump. `hook
+ * secret-redact` and `teamrig redact-exec` redact by them, so both paths redact the exact same secret shapes, variable
+ * assignments and password-field values.
  */
 export function secretFindersOf(rules: Pick<SecretRules, 'shapes' | 'names'>): readonly SecretFinder[] {
-  return [rules.shapes, new EnvAssignments(rules.names)];
+  return [rules.shapes, new EnvAssignments(rules.names), new FormFields()];
 }
 
 /**

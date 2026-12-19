@@ -773,7 +773,9 @@ space around `=`, or as a YAML or JSON map writes it (a Kubernetes secret's `str
 bare value on a block map's line runs to the line's end, blanks, `#`, `,`, `(` and `;` inside it too and at its start,
 as YAML keeps them, and a `# comment` after a blank is no part of it; a line of plain words (`token expired`) is a
 sentence, not a value. In a flow map (`{NAME: value, PORT: 80}`) it stops where the map goes on. A digest under a name that is not a
-secret one (`IMAGE_DIGEST: <sha256>`) stays. A value found once goes from every part of the result, `stdout` and `stderr` alike. A value that
+secret one (`IMAGE_DIGEST: <sha256>`) stays. The value of a password field in a form dump goes too (a field typed `password` or named like one:
+an `<input type=password value=...>`, a JSON field object, or a pipe-separated field record). A value found once
+goes from every part of the result, `stdout` and `stderr` alike. A value that
 only names or points to a secret stays: a placeholder or a reference, a number (`TOKEN_LIMIT=200000`), a path
 (`KEY_FILE=~/.ssh/id`), one lower-case word (`AUTH_MODE=oauth`) or a function's name right before `(`
 (`TOKEN=makeToken(`, a call no dump prints; a token-shaped value before `(` is still a hit); source code (`token = x`, `token: string`, a
