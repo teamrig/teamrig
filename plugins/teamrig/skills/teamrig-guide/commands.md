@@ -10079,9 +10079,15 @@ the person each choice; run it again to change one. It sets no daily number: the
 recomputed at every reading from what is left of the week and the active time to the reset, and each session's is
 its part of that ([teamrig budget](#teamrig-budget)).
 
+The budget is an owner gate, as `config set` holds each `budget` key. With no owner key enrolled (`owner.proof`), the
+lead writes it, and a write ends with a `NOTE` saying the lead's session wrote it. Once the owner enrolled a key, the
+preview still runs anywhere, but `--yes` runs only in the owner's own terminal, never where an agent runs it: the
+owner's key is asked to sign the act (shown on stderr), a declined or failed proof writes nothing, and a budget
+changed while the key was asked refuses the write. No `--session` is needed then, and a release names the owner.
+
 Flags:
 
-- `--session <id|name>`: the caller; it must be the lead.
+- `--session <id|name>`: the caller; it must be the lead (not needed once the owner's key signs it).
 - `--over <action>`: for a session its budget holds (past its daily budget while the team has no room today),
   `warn` shows the lines only, `ask-lead` also writes the lead an
   inbox line, `ask` also asks the person before a helper launch, and `block` refuses helper launches
