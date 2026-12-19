@@ -10,7 +10,8 @@ import { HOOKS_ONLY_HOST } from '../testing/host.ts';
 import { EXIT } from './runtime.ts';
 
 const STATE = join(TEAM_HOME, 'state', 'refresh', 'alpha.json');
-const HANDOVER = join(TEAM_HOME, 'handover', 'alpha.md');
+// Each session's handover sits in a folder of its own (T6412).
+const HANDOVER = join(TEAM_HOME, 'handover', 'alpha', 'alpha.md');
 /** Filed under a folder that is not the project's slug, so the hook finds it by its session id. */
 const TRANSCRIPT = join(USER_HOME, '.claude', 'projects', 'app', `${CLAUDE_SESSION}.jsonl`);
 /** Another tab of the same session: a host session of its own. */

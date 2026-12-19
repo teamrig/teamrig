@@ -5,7 +5,8 @@ import { cliLauncherFolder } from '../restore/cli-launcher.ts';
 import { CliHarness, findingLines, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
 import { FakeUserPath, quietRestore } from '../testing/fake-restore.ts';
 
-const HANDOVER = join(TEAM_HOME, 'handover', 'alpha.md');
+// Each session's handover sits in a folder of its own (T6412).
+const HANDOVER = join(TEAM_HOME, 'handover', 'alpha', 'alpha.md');
 
 /** The harness's team with `refresh.handoverWarnBytes` at `warnBytes`, its PATH and deny lines held so only this check speaks. */
 async function doctorWith(warnBytes: number, handover: string | undefined): Promise<readonly string[]> {
