@@ -10469,6 +10469,14 @@ The bursts are kept in the team's `state/usage/bursts.jsonl`.
 `burst.policy`: `owner` (the default) needs `--approved-by "<who>"`, after you ask the owner, as a burst spends
 more of the week; `lead` lets the lead start one; `off` refuses every burst. No value starts a burst by itself.
 
+Under `owner`, once the owner enrolled a key (`owner.proof`), the owner's key approves a burst, not a typed name:
+`--approved-by` is refused, and `--yes` runs only in the owner's own terminal (refused under `$CLAUDECODE` and where
+an agent's run cannot be told). The key signs the burst as decided, its sessions, caps and end filled in; a declined,
+turned-down or unverified proof starts nothing, and a burst written while the key was asked refuses the start. The
+burst is the lead's, approved by "the owner's key", which the hires made for it inherit. Without `--yes` any run
+shows it, and `teamrig burst` names the owner's run in its POLICY line and drops `--approved-by` from NEXT. While no
+key is enrolled, a start under `owner` ends with a NOTE that only a typed name approved it.
+
 Flags:
 
 - `--session <id|name>`: the caller; it must be the lead.
@@ -10480,8 +10488,10 @@ Flags:
 - `--by <HH:MM|date>`: a deadline burst's deadline or a rush's end: `HH:MM` today or `"YYYY-MM-DD HH:MM"`, on the team's clock unless marked `UTC`.
 - `--task <ids>`: a deadline burst's tasks, comma-separated; worked first.
 - `--goal <tag>`: a rush's goal; required for a rush, refused on the other kinds.
-- `--approved-by "<who>"`: who approved it; needed under `burst.policy` `owner`.
-- `--yes`: start it.
+- `--approved-by "<who>"`: who approved it; needed under `burst.policy` `owner` while no owner key is enrolled,
+  refused once one is.
+- `--yes`: start it; under `burst.policy` `owner` with an owner key enrolled, in the owner's own terminal, after the
+  owner's key signed it.
 
 Example:
 

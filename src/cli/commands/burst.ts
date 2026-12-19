@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import type { Roster } from '../../config/roster.ts';
 import { ownerAsk } from '../../config/tree.ts';
 import type { BurstPolicy, KitConfig } from '../../config/types.ts';
@@ -27,7 +28,9 @@ import type { WeekReading } from '../../budget/week.ts';
 import { cachedWork, WORK_CACHE_FILE } from '../../budget/work.ts';
 import { HiringLog } from '../../hiring/log.ts';
 import { activeHires, type HireRecord } from '../../hiring/record.ts';
+import type { ProofState } from '../../owner-proof/state.ts';
 import { ACTIVE_STATUSES } from '../../register/model.ts';
+import { refuseUnlessPerson } from '../agent-run.ts';
 import { teamsOnAccountOf } from '../account-teams.ts';
 import { askSourcesOf } from '../tree-asks.ts';
 import { loadTree } from '../tree.ts';
@@ -35,6 +38,7 @@ import { noPositionals, onePositional, requiredFlag, UsageError, type Flags, typ
 import { readBursts } from '../burst-reading.ts';
 import { KitTreeGoals } from '../tree-goals.ts';
 import { callerOf, listOf } from '../inputs.ts';
+import { proveOwnerAct, proveRefusalText, teamProofState } from '../owner-proof-act.ts';
 import { leadOnly, openTeamKit, requireConfig, rosterOf, sessionIdOf, teamZone, type Kit } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { pctFlag, timeFlag, usageReadingOf } from './budget.ts';
@@ -45,7 +49,7 @@ import { ownRegister } from './register.ts';
  * shows the week's surplus, the burst in force and its hires, and changes nothing; `burst start` starts one
  * within `burst`'s policy and caps (without --yes it only shows it); `burst end` ends the one in force. A
  * burst spends more of the week, so only a person starts one, by command, and under `burst.policy` owner
- * only with the owner's approval: the hooks only suggest one.
+ * only with the owner's approval, their key's proof once one is enrolled (T7419): the hooks only suggest one.
  */
 
 const POLICY_TEXT: Readonly<Record<BurstPolicy, string>> = {
@@ -53,6 +57,9 @@ const POLICY_TEXT: Readonly<Record<BurstPolicy, string>> = {
   owner: 'the lead starts one once the owner approves it (--approved-by)',
   lead: 'the lead starts one within the caps',
 };
+
+/** burst.policy owner once an owner key is enrolled (owner.proof): the key's proof approves a burst, no typed name. */
+const OWNER_KEY_POLICY_TEXT = 'the owner starts one in their own run (--yes), their key signing it';
 
 
 /** A count flag: a whole number of 0 or more, or undefined when it is not given. */
@@ -119,14 +126,14 @@ function surplusStatusLine(surplus: Surplus, config: KitConfig, zone: TimeZone):
 }
 
 /** What to run next: end the burst in force, else start one the week allows. */
-function nextLine(config: KitConfig, inForce: Burst | undefined, surplus: Surplus | undefined): string | undefined {
+function nextLine(config: KitConfig, inForce: Burst | undefined, surplus: Surplus | undefined, ownerKey: boolean): string | undefined {
   if (inForce !== undefined) {
     return `NEXT end it early: ${BURST_COMMAND} end --reason "<why>"`;
   }
   if (config.burst.policy === 'off') {
     return undefined;
   }
-  const approval = config.burst.policy === 'owner' ? ' --approved-by "<who>"' : '';
+  const approval = config.burst.policy === 'owner' && !ownerKey ? ' --approved-by "<who>"' : '';
   if (surplus?.worth === true) {
     return `NEXT preview a surplus burst: ${BURST_COMMAND} start surplus --reason "<why>"${approval}`;
   }
@@ -144,7 +151,8 @@ export async function burst(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const { week, bySession } = await usageReadingOf(runtime, kit, config, roster);
   const { records } = await new BurstLog(runtime.files, kit.paths.bursts).read();
   const inForce = activeBurst(records, now, week.usedPct);
-  const lines = [`POLICY burst.policy ${config.burst.policy}: ${POLICY_TEXT[config.burst.policy]}`, weekStatusLine(week, zone)];
+  const ownerKey = (await burstProofOf(runtime, kit, config)) !== undefined;
+  const lines = [`POLICY burst.policy ${config.burst.policy}: ${ownerKey ? OWNER_KEY_POLICY_TEXT : POLICY_TEXT[config.burst.policy]}`, weekStatusLine(week, zone)];
   const surplus = await teamSurplusOf(runtime, kit, config, roster, week, now);
   if (surplus !== undefined) {
     lines.push(surplusStatusLine(surplus, config, zone));
@@ -162,7 +170,7 @@ export async function burst(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
       lines.push(`  its hires: ${namesOf(roster, hired.map((hire) => hire.session)).join(', ')} (${hired.length} of ${inForce.hires})`);
     }
   }
-  const next = nextLine(config, inForce, surplus);
+  const next = nextLine(config, inForce, surplus, ownerKey);
   if (next !== undefined) {
     lines.push(next);
   }
@@ -232,7 +240,6 @@ function sessionsOf(roster: Roster, flags: Flags, kind: BurstKind, owners: reado
  * [--by <time>] [--task <ids>] [--goal <tag>] [--approved-by "<who>"] [--yes]`: the lead only.
  */
 export async function start(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
-  const caller = callerOf(args.flags, runtime.env);
   const kind = kindOf(args);
   const { flags } = args;
   const reason = requiredFlag(flags, 'reason').trim();
@@ -257,7 +264,8 @@ export async function start(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const zone = teamZone(config, runtime);
   const deadline = timeFlag(flags, 'by', { nowMs: now, zone });
   const roster = await rosterOf(runtime, kit, config);
-  const by = leadOnly(roster, caller, 'starts a burst');
+  const starter = await starterOf(args, runtime, kit, config, roster);
+  const { by } = starter;
   const tasks = await tasksOf(runtime, flags.get('task'));
   const goal = await goalOf(runtime, kit, config, flags.get('goal'));
   const sessions = sessionsOf(roster, flags, kind, tasks.owners);
@@ -265,7 +273,7 @@ export async function start(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const log = new BurstLog(runtime.files, kit.paths.bursts);
   const { records } = await log.read();
   const decision = decideBurst(
-    { kind, sessions, helpers, hires, stopPct, deadline, tasks: tasks.ids, goal, reason, approvedBy: flags.get('approved-by'), by, now },
+    { kind, sessions, helpers, hires, stopPct, deadline, tasks: tasks.ids, goal, reason, approvedBy: starter.approvedBy, by, now },
     {
       usedPct: week.usedPct,
       window: week.window,
@@ -287,16 +295,110 @@ export async function start(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const what = burstText(started, namesOf(roster, started.sessions), zone, started.dailyPct);
   const spend = `  the week is at ${formatPct(week.usedPct ?? 0)}; the burst may take it to ${formatPct(started.stopPct)} by ${zone.weekdayMinute(new Date(started.endsAt))} (budget.targetPct ${formatPct(config.budget.targetPct)})`;
   if (!args.switches.has('yes')) {
-    runtime.out.stdout(`PREVIEW ${what} Nothing written (add --yes to write).`);
+    const add = starter.kind === 'owner-key' ? "add --yes: the owner's key signs it" : 'add --yes to write';
+    runtime.out.stdout(`PREVIEW ${what} Nothing written (${add}).`);
     runtime.out.stdout(spend);
     return EXIT.ok;
   }
+  if (starter.kind === 'owner-key') {
+    await proveStart(runtime, kit, config, starter.proof, started);
+    // The gesture may take long: bursts written meanwhile were not what the owner's key signed against.
+    if (!isDeepStrictEqual((await log.read()).records, records)) {
+      throw new RefusedError("the bursts changed while the owner's key was asked; nothing written, run burst start again");
+    }
+  }
   await log.append(started);
-  runtime.out.stdout(`STARTED ${what}`);
+  runtime.out.stdout(`STARTED ${what}${starter.kind === 'owner-key' ? " The owner's key signed it." : ''}`);
   runtime.out.stdout(spend);
   const hire = started.hires === 0 ? '' : `; hire for it: ${KIT_NAME} hire <id> --burst --scope "<its job>" --reason "<why>"`;
   runtime.out.stdout(`NEXT its sessions read it at their next turn; end it early: ${BURST_COMMAND} end --reason "<why>"${hire}`);
+  if (starter.kind === 'session' && config.burst.policy === 'owner') {
+    runtime.out.stdout(OFF_NOTE);
+  }
   return EXIT.ok;
+}
+
+/** What a write under burst.policy owner prints while the owner proof is off: only a typed name approved the burst. */
+export const OFF_NOTE =
+  "NOTE no owner key is enrolled (owner.proof), so a typed --approved-by name approved this burst; once the owner enrols one, burst start --yes takes that key's proof in the owner's own run";
+
+/** The approval a burst records when the owner's key signed it: the hires made for it inherit it (hire --burst). */
+const OWNER_KEY_APPROVAL = "the owner's key";
+
+/**
+ * Who starts a burst. Under burst.policy owner with an owner key enrolled (owner.proof), the owner does, in their own
+ * run, their key's proof approving it: a typed --approved-by name is no proof, and an agent's --yes is refused, since
+ * a burst spends more of the week, an owner gate (T7419). The burst is the lead's, as one the lead starts. Otherwise
+ * the lead starts it, with --approved-by under burst.policy owner.
+ */
+type Starter =
+  | { readonly kind: 'session'; readonly by: string; readonly approvedBy: string | undefined }
+  | { readonly kind: 'owner-key'; readonly by: string; readonly approvedBy: string; readonly proof: ProofState };
+
+async function starterOf(args: ParsedArgs, runtime: CliRuntime, kit: Kit, config: KitConfig, roster: Roster): Promise<Starter> {
+  const approvedBy = args.flags.get('approved-by');
+  const proof = await burstProofOf(runtime, kit, config);
+  if (proof === undefined) {
+    return { kind: 'session', by: leadOnly(roster, callerOf(args.flags, runtime.env), 'starts a burst'), approvedBy };
+  }
+  if (approvedBy !== undefined) {
+    throw new UsageError("an owner key is enrolled (owner.proof), so the owner's key approves a burst under burst.policy owner: drop --approved-by; the owner runs burst start --yes in their own terminal");
+  }
+  const lead = roster.holderOf('lead');
+  if (lead === undefined) {
+    throw new RefusedError('the team has no lead (roles.lead): a burst is the lead\'s, so none starts');
+  }
+  if (args.switches.has('yes')) {
+    const command = `${BURST_COMMAND} start`;
+    refuseUnlessPerson(
+      runtime,
+      command,
+      (mark) => `a burst spends more of the week, an owner gate, so ${command} --yes is refused where an agent runs it (${mark} is set: an agent's tool call, a script it runs or a hook); the owner types it in their own terminal`,
+    );
+  }
+  return { kind: 'owner-key', by: lead, approvedBy: OWNER_KEY_APPROVAL, proof };
+}
+
+/** The owner proof a burst start takes: under burst.policy owner once a key is enrolled, else none. */
+async function burstProofOf(runtime: CliRuntime, kit: Kit, config: KitConfig): Promise<ProofState | undefined> {
+  if (config.burst.policy !== 'owner') {
+    return undefined;
+  }
+  const proof = await teamProofState(runtime, kit.paths, config);
+  return proof.kind === 'off' ? undefined : proof;
+}
+
+async function proveStart(runtime: CliRuntime, kit: Kit, config: KitConfig, proof: ProofState, started: Burst): Promise<void> {
+  const outcome = await proveOwnerAct(runtime, kit.paths, config, proof, { team: kit.paths.team, act: burstStartAct(started), commit: null, cardDigest: null });
+  if (outcome.kind === 'refused') {
+    throw new RefusedError(`${proveRefusalText(outcome.refusal)}; no burst started`);
+  }
+}
+
+/**
+ * The words of `burst start` the owner's key signs: the burst as decided, caps and end filled in, so the key signs what
+ * starts rather than the flags typed; sessions by id, so a rename cannot shift it.
+ */
+export function burstStartAct(burst: Burst): readonly string[] {
+  return [
+    'burst',
+    'start',
+    burst.kind,
+    '--reason',
+    burst.reason,
+    '--sessions',
+    burst.sessions.join(','),
+    '--helpers',
+    String(burst.helpers),
+    '--hires',
+    String(burst.hires),
+    '--stop-pct',
+    String(burst.stopPct),
+    '--ends',
+    new Date(burst.endsAt).toISOString(),
+    ...(burst.tasks.length === 0 ? [] : ['--task', burst.tasks.join(',')]),
+    ...(burst.goal === undefined ? [] : ['--goal', burst.goal]),
+  ];
 }
 
 /** `burst end --reason "<why>"`: the lead ends the burst in force; its sessions' daily budgets are the shared ones again. */
