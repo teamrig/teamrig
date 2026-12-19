@@ -30,10 +30,21 @@ const TOOL_AFTER = (tool: string, failed = false): Record<string, unknown> => ({
 
 describe('the generated OpenCode plugin', () => {
   it('refuses a guard that times out, exits non-zero, sends an unreadable reply or finds no node', async () => {
-    for (const mode of [{ kind: 'hang' }, { kind: 'exit', code: 2 }, { kind: 'raw', text: 'not json' }]) {
+    await withHarness(
+      async (harness) => {
+        harness.mode({ kind: 'hang' });
+        await assert.rejects(harness.run('execute.before', TOOL_BEFORE('bash', { command: 'git push' })), /did not answer.*timed out after 200ms/u);
+      },
+      { hookTimeoutMs: 200 },
+    );
+    const answers = [
+      { mode: { kind: 'exit', code: 2 }, why: /did not answer.*exit 2/u },
+      { mode: { kind: 'raw', text: 'not json' }, why: /did not answer.*unreadable reply/u },
+    ];
+    for (const { mode, why } of answers) {
       await withHarness(async (harness) => {
         harness.mode(mode);
-        await assert.rejects(harness.run('execute.before', TOOL_BEFORE('bash', { command: 'git push' })), /did not answer/u);
+        await assert.rejects(harness.run('execute.before', TOOL_BEFORE('bash', { command: 'git push' })), why);
       });
     }
     await withHarness(
@@ -42,6 +53,13 @@ describe('the generated OpenCode plugin', () => {
       },
       { node: join('no', 'such', 'node') },
     );
+  });
+
+  it('waits for a guard that answers after two seconds, so a loaded host never turns its answer into a refusal',async () => {
+    await withHarness(async (harness) => {
+      harness.mode({ kind: 'slow', ms: 2500, reply: { verdict: { kind: 'deny', reason: 'slow but answered' } } });
+      await assert.rejects(harness.run('execute.before', TOOL_BEFORE('bash')), /slow but answered/u);
+    });
   });
 
   it('refuses a tool call that names no session', async () => {
