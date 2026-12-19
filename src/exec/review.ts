@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { MS_PER_HOUR, MS_PER_MINUTE } from '../core/time.ts';
 import type { AuditDecision, AuditState, PinReview, RequestRecord, Review, ReviewDecision } from './audit.ts';
+import type { OwnerProofRecord } from '../owner-proof/record.ts';
 import { canonicalJson } from './digest.ts';
 import { requestSha256, type RunWindow } from './request.ts';
 import { pinSha256 } from './runtime-pin.ts';
@@ -79,6 +80,19 @@ export interface ReviewAsk {
   /** A session, or the owner. */
   readonly reviewer: string;
   readonly note: string;
+  /** The owner key's proof over this approval (T7388): only an owner's approval carries one. */
+  readonly ownerProof?: OwnerProofRecord;
+}
+
+/**
+ * Why `ask` may not carry an owner proof, or undefined when it may: only an approval the owner gives. The owner's
+ * refusal and the security reviewer's decisions carry none: a forged refusal can only stop a run, never start one.
+ */
+function ownerProofProblem(ask: ReviewAsk, { owner }: Reviewers): string | undefined {
+  if (ask.ownerProof === undefined || (ask.reviewer === owner && ask.decision === 'approved')) {
+    return undefined;
+  }
+  return `only the owner's approval carries an owner proof, not ${ask.reviewer}'s ${ask.decision} review of ${ask.id}`;
 }
 
 /** What a review's signature covers: every field but the signature, as canonical JSON, named one by one. */
@@ -94,7 +108,13 @@ export function reviewPayload(review: UnsignedReview): string {
     expiresAt: review.expiresAt,
     nonce: review.nonce,
     scheme: review.scheme,
+    ...ownerProofField(review.ownerProof),
   });
+}
+
+/** The owner proof as a payload field, only when a review holds one: a review without it signs what it always did. */
+function ownerProofField(ownerProof: OwnerProofRecord | undefined): { readonly ownerProof?: OwnerProofRecord } {
+  return ownerProof === undefined ? {} : { ownerProof };
 }
 
 /** Whether a review's signature is valid for what it binds; any field changed after signing makes it invalid. */
@@ -172,7 +192,7 @@ export function decideReview(state: AuditState, ask: ReviewAsk, now: number, kit
   if (record === undefined) {
     return { refusal: `no request ${ask.id} in the audit log` };
   }
-  const problem = reviewerProblem(record, ask, kit.reviewers) ?? noteProblem(ask);
+  const problem = reviewerProblem(record, ask, kit.reviewers) ?? noteProblem(ask) ?? ownerProofProblem(ask, kit.reviewers);
   if (problem !== undefined) {
     return { refusal: problem };
   }
@@ -190,6 +210,7 @@ export function decideReview(state: AuditState, ask: ReviewAsk, now: number, kit
     dryRunSha256: record.dryRun?.outputSha256 ?? null,
     ...grant,
     scheme: kit.signer.scheme,
+    ...ownerProofField(ask.ownerProof),
   };
   return { type: 'review', review: { ...review, signature: kit.signer.sign(reviewPayload(review)) } };
 }
@@ -206,6 +227,7 @@ export function pinReviewPayload(review: UnsignedPinReview): string {
     note: review.note,
     pinSha256: review.pinSha256,
     scheme: review.scheme,
+    ...ownerProofField(review.ownerProof),
   });
 }
 
@@ -243,12 +265,23 @@ export function decidePinReview(state: AuditState, ask: ReviewAsk, kit: Pick<Rev
   if (record === undefined) {
     return { refusal: `no runtime pin ${ask.id} in the audit log` };
   }
-  const problem = pinReviewerProblem(ask.id, record.pin.requester, ask, kit.reviewers) ?? (ask.decision === 'refused' && ask.note.trim() === '' ? 'a refusal needs a note: the reason, and which runtime to pin instead' : undefined);
+  const problem =
+    pinReviewerProblem(ask.id, record.pin.requester, ask, kit.reviewers) ??
+    (ask.decision === 'refused' && ask.note.trim() === '' ? 'a refusal needs a note: the reason, and which runtime to pin instead' : undefined) ??
+    ownerProofProblem(ask, kit.reviewers);
   if (problem !== undefined) {
     return { refusal: problem };
   }
   const decision = ask.decision === 'approved' ? 'approved' : 'refused';
-  const review: UnsignedPinReview = { id: ask.id, decision, reviewer: ask.reviewer, note: ask.note, pinSha256: pinSha256(record.pin), scheme: kit.signer.scheme };
+  const review: UnsignedPinReview = {
+    id: ask.id,
+    decision,
+    reviewer: ask.reviewer,
+    note: ask.note,
+    pinSha256: pinSha256(record.pin),
+    scheme: kit.signer.scheme,
+    ...ownerProofField(ask.ownerProof),
+  };
   return { type: 'pin-review', review: { ...review, signature: kit.signer.sign(pinReviewPayload(review)) } };
 }
 
