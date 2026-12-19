@@ -1,6 +1,7 @@
 import { parseIssueTarget, targetText, type IssueTarget, type PullStand } from '../../issues/host.ts';
 import { printable } from '../../core/printable.ts';
 import { holderOf } from '../../issues/status-push.ts';
+import { ownerApprovalVerdict, type CarryRule } from '../../merge/owner-approval.ts';
 import { pullCarry } from '../../merge/pull-carry.ts';
 import { pullPathsOf } from '../../merge/pull-paths.ts';
 import { answerNamesFullHead, approvedTaskOf, isFullCommitSha } from '../../register/approval.ts';
@@ -10,6 +11,7 @@ import { githubWatcher } from '../../sync/watcher.ts';
 import { answererClearance, clearanceText, sensitivePathsOf } from '../approval-clearance.ts';
 import { onePositional, requiredFlag } from '../args.ts';
 import { repoGlobsOf } from '../host.ts';
+import { ownerProofReader, teamProofState } from '../owner-proof-act.ts';
 import type { Hosts } from '../issue-hosts.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { approversIn, sensitiveGlobsOf } from '../ship-approval.ts';
@@ -59,20 +61,25 @@ export async function prConflicts(args: ParsedArgs, runtime: CliRuntime): Promis
 type LandingStep = 'approve' | 'merge';
 
 /**
- * A pull request cleared for its step (the hosts to write through, where it stood when read and, when its live head is
- * not the approved one, the approved head with the work commits it carried there; `answered` says how the answerer's
- * route cleared it, undefined on a leader's approval), or the exit of a landing that ends before any write.
+ * A pull request cleared for its step (the checked team and the task holding it, the hosts to write through, where it
+ * stood when read and, when its live head is not the approved one, the approved head with the work commits it carried
+ * there; `answered` says how the answerer's route cleared it, undefined on a leader's approval; `ownerKey` names the
+ * owner key that signed the task's owner approval, undefined when there was none to weigh), or the exit of a landing
+ * that ends before any write.
  */
-type Clearing =
-  | {
-      readonly kind: 'cleared';
-      readonly target: IssueTarget;
-      readonly hosts: Hosts;
-      readonly pull: PullStand;
-      readonly carried: Carried | undefined;
-      readonly answered: string | undefined;
-    }
-  | { readonly kind: 'ended'; readonly code: ExitCode };
+type Clearing = Cleared | { readonly kind: 'ended'; readonly code: ExitCode };
+
+interface Cleared {
+  readonly kind: 'cleared';
+  readonly checked: CheckedRepo;
+  readonly task: Task;
+  readonly target: IssueTarget;
+  readonly hosts: Hosts;
+  readonly pull: PullStand;
+  readonly carried: Carried | undefined;
+  readonly answered: string | undefined;
+  readonly ownerKey: string | undefined;
+}
 
 /** The approved head an approval carried from, and how many work commits it carried patch for patch (T5117). */
 interface Carried {
@@ -85,8 +92,9 @@ interface Carried {
  * its live head, so the session holding its task can review an outside pull request on GitHub with no person's hand.
  * `--head` is the head the approval names; a live head past it is approved only when it is that head rebased, the
  * same work commits patch for patch (T5117). The team's answerer needs no leader's approval of a head that touches
- * only low-risk paths (owner order, T3448). It writes only once every gate in clearedPull passes. `--check` prints
- * what it would do and writes nothing. Exit 2 when refused, 1 when the host failed, else 0.
+ * only low-risk paths (owner order, T3448). With the owner proof on, a task that waited on the owner's approval also
+ * needs the owner's signed approve of a commit the head carries (T7421). It writes only once every gate in
+ * clearedPull passes. `--check` prints what it would do and writes nothing. Exit 2 when refused, 1 when the host failed, else 0.
  */
 export async function prApprove(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   return land(args, runtime, 'approve');
@@ -96,7 +104,7 @@ export async function prApprove(args: ParsedArgs, runtime: CliRuntime): Promise<
  * `pr merge <owner/name#n> --head <sha> [--check]` (T4817): lands one pull request of the team's repositories, through
  * its repository's merge queue when it has one, else merged by rebase, both pinned to the head read, so GitHub
  * refuses it if the head moved. The same gates as `pr approve` (an approved head carries to the same work rebased,
- * T5117), plus no conflicts, not queued already and the live head's checks all passed: an admin token may bypass the
+ * T5117; the owner's signed approval holds, T7421), plus no conflicts, not queued already and the live head's checks all passed: an admin token may bypass the
  * branch's own required checks, so this gate does not leave them to GitHub (T4958 C3). Exit 2 when refused, 1 when
  * the host failed, else 0.
  */
@@ -110,9 +118,12 @@ async function land(args: ParsedArgs, runtime: CliRuntime, step: LandingStep): P
   if (cleared.kind === 'ended') {
     return cleared.code;
   }
-  const { target, hosts, pull, carried, answered } = cleared;
+  const { task, target, hosts, pull, carried, answered, ownerKey } = cleared;
   const name = targetText(target);
   const head = pull.head.slice(0, SHORT_SHA);
+  if (ownerKey !== undefined) {
+    say(`owner approval of ${task.id}: proved by owner key ${ownerKey}`);
+  }
   if (answered !== undefined) {
     say(`CLEARED ${name} at ${head}: ${answered}`);
   }
@@ -153,9 +164,42 @@ async function land(args: ParsedArgs, runtime: CliRuntime, step: LandingStep): P
  * head's checks passed (pending, failing or none is refused). With no leader's approval naming `--head`, the team's
  * answerer (`githubWatcher`) may clear its own task's pull request instead (owner order, T3448): see answererCleared.
  * Ended with exit 0, after an OFF line, while GitHub is off on this machine, and with exit 1 when the read failed.
- * Refused or failed, it writes nothing.
+ * Refused or failed, it writes nothing. Once cleared, the owner's own approval of the task is weighed as merge weighs
+ * it (see ownerApproved).
  */
 async function clearedPull(args: ParsedArgs, runtime: CliRuntime, step: LandingStep): Promise<Clearing> {
+  const cleared = await registerCleared(args, runtime, step);
+  return cleared.kind === 'ended' ? cleared : ownerApproved(runtime, cleared);
+}
+
+/**
+ * The cleared pull request once the owner's approval of its task holds for its live head (T7421, ownerApprovalVerdict,
+ * as merge and deploy weigh it): with the owner proof off, or a task that never waited on approval:<owner>, there is
+ * nothing to weigh; else the latest Decided must be the owner's signed approve of a commit the live head is, or carries
+ * patch for patch (pullCarry, failing closed: a code host it cannot read refuses). Refused, it writes nothing.
+ */
+async function ownerApproved(runtime: CliRuntime, cleared: Cleared): Promise<Clearing> {
+  const { checked, task, target, hosts, pull } = cleared;
+  const { config, team } = checked;
+  const setup = { team: team.paths.team, owner: config.register.ownerSource, state: await teamProofState(runtime, team.paths, config) };
+  const carry: CarryRule = async (approved) => {
+    if (approved === pull.head) return undefined;
+    const carried = await pullCarry(hosts.codeHost, target, pull, approved);
+    return carried.kind === 'carried' ? undefined : carried.reason;
+  };
+  const verdict = await ownerApprovalVerdict(setup, ownerProofReader(runtime, team.paths, config), task, carry);
+  switch (verdict.kind) {
+    case 'clear':
+      return cleared;
+    case 'proved':
+      return { ...cleared, ownerKey: verdict.keyId };
+    case 'refused':
+      throw new RefusedError(`${targetText(target)}: owner approval of ${task.id} does not hold for ${pull.head.slice(0, SHORT_SHA)}: ${verdict.reason}; nothing was written`);
+  }
+}
+
+/** The pull request once the register's approvals and the code host's stand clear it (see clearedPull). */
+async function registerCleared(args: ParsedArgs, runtime: CliRuntime, step: LandingStep): Promise<Clearing> {
   const text = onePositional(args, 'pull request');
   const target = parseIssueTarget(text);
   if (target === undefined) {
@@ -197,8 +241,9 @@ async function clearedPull(args: ParsedArgs, runtime: CliRuntime, step: LandingS
   if (!leaderNamesHead) {
     throw new RefusedError(`${name}: the approval of ${task.id} does not name the head ${given} in full: ask for an approval naming all 40 hex digits of that head; nothing was written`);
   }
+  const found = { kind: 'cleared', checked, task, target, hosts, pull: read.pull, carried: undefined, answered: undefined, ownerKey: undefined } as const;
   if (read.pull.head === given) {
-    return { kind: 'cleared', target, hosts, pull: read.pull, carried: undefined, answered: undefined };
+    return found;
   }
   const carry = await pullCarry(hosts.codeHost, target, read.pull, given);
   switch (carry.kind) {
@@ -208,7 +253,7 @@ async function clearedPull(args: ParsedArgs, runtime: CliRuntime, step: LandingS
     case 'refused':
       throw new RefusedError(`${name}: ${carry.reason}; nothing was written`);
     case 'carried':
-      return { kind: 'cleared', target, hosts, pull: read.pull, carried: { approved: given, commits: carry.commits }, answered: undefined };
+      return { ...found, carried: { approved: given, commits: carry.commits } };
   }
 }
 
@@ -259,7 +304,7 @@ async function answererCleared(landing: AnswererLanding): Promise<Clearing> {
   if (clearance.kind === 'refused') {
     throw new RefusedError(`${name}: ${clearance.reason}; nothing was written`);
   }
-  return { kind: 'cleared', target, hosts, pull, carried: undefined, answered: clearanceText(clearance) };
+  return { kind: 'cleared', checked, task, target, hosts, pull, carried: undefined, answered: clearanceText(clearance), ownerKey: undefined };
 }
 
 /** The one task holding `target`, refused when none or several do, or when it is another session's. */
