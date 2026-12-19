@@ -1,12 +1,29 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import type { HookLauncher } from '../../../plugin-api/index.ts';
 import { antigravityHooksFile, type AntigravityHooksFileOptions, type AntigravityHooksFileResult } from './hooks-file.ts';
 
-const SHIPPED: unknown = JSON.parse(readFileSync(new URL('../../../../plugins/teamrig/hooks/hooks.json', import.meta.url), 'utf8'));
+const SHIPPED_TEXT = readFileSync(new URL('../../../../plugins/teamrig/hooks/hooks.json', import.meta.url), 'utf8');
+const SHIPPED: unknown = JSON.parse(SHIPPED_TEXT);
 
-const SH: AntigravityHooksFileOptions = { pluginRoot: '/opt/teamrig/plugin', shell: 'sh' };
-const CMD: AntigravityHooksFileOptions = { pluginRoot: 'C:\\Tools\\teamrig plugin', shell: 'cmd' };
+const POSIX_LAUNCHER = '/srv/a/.teamrig/bin/teamrig.mjs';
+const WINDOWS_LAUNCHER = 'C:\\Tools\\teamrig kit\\.teamrig\\bin\\teamrig.mjs';
+
+function launcherAt(path: string): HookLauncher {
+  return {
+    path,
+    entryFlag: '--launcher-entry',
+    eventFlag: '--launcher-event',
+    entries: new Map([
+      ['dist/cli/main.js', 'main'],
+      ['dist/cli/guard-main.js', 'guard-main'],
+    ]),
+  };
+}
+
+const SH: AntigravityHooksFileOptions = { launcher: launcherAt(POSIX_LAUNCHER), shell: 'sh' };
+const CMD: AntigravityHooksFileOptions = { launcher: launcherAt(WINDOWS_LAUNCHER), shell: 'cmd' };
 
 function handler(name: string, extra: Readonly<Record<string, unknown>> = {}): Readonly<Record<string, unknown>> {
   return { type: 'command', command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/dist/cli/main.js', 'hook', name], ...extra };
@@ -38,26 +55,42 @@ describe('antigravityHooksFile on the shipped hooks file', () => {
     assert.deepEqual(Object.keys(group).sort(), ['PostToolUse', 'PreInvocation', 'PreToolUse', 'SessionStart', 'Stop']);
   });
 
-  it('puts the plugin path and the agy event on every command line, and no variable', () => {
-    const lines = [
-      ...(group?.SessionStart ?? []),
-      ...(group?.PreInvocation ?? []),
-      ...(group?.Stop ?? []),
-      ...(group?.PreToolUse ?? []).flatMap((entry) => entry.hooks),
-      ...(group?.PostToolUse ?? []).flatMap((entry) => entry.hooks),
-    ].map((entry) => entry.command);
+  it('runs each hook through the kit launcher with its entry and agy event, and no plugin folder or variable', () => {
+    const entries: readonly (readonly [string, string])[] = [
+      ...(group?.SessionStart ?? []).map((entry): readonly [string, string] => ['SessionStart', entry.command]),
+      ...(group?.PreInvocation ?? []).map((entry): readonly [string, string] => ['PreInvocation', entry.command]),
+      ...(group?.Stop ?? []).map((entry): readonly [string, string] => ['Stop', entry.command]),
+      ...(group?.PreToolUse ?? []).flatMap((entry) => entry.hooks.map((hook): readonly [string, string] => ['PreToolUse', hook.command])),
+      ...(group?.PostToolUse ?? []).flatMap((entry) => entry.hooks.map((hook): readonly [string, string] => ['PostToolUse', hook.command])),
+    ];
     // The file was read: hook sets (T5553, T5821) fold many hooks into one line, so the floor is low.
-    assert.ok(lines.length > 10, String(lines.length));
-    for (const line of lines) {
-      assert.match(line, /^node \/opt\/teamrig\/plugin\/dist\/cli\/(?:guard-)?main\.js hook (?:(?:guards|after)(?: [a-z-]+)+|[a-z-]+) --host antigravity-cli --host-event [A-Za-z]+$/u);
+    assert.ok(entries.length > 10, String(entries.length));
+    for (const [event, line] of entries) {
+      const pattern = new RegExp(
+        `^node /srv/a/\\.teamrig/bin/teamrig\\.mjs --launcher-entry (?:guard-)?main --launcher-event ${event} hook (?:(?:guards|after)(?: [a-z-]+)+|[a-z-]+) --host antigravity-cli --host-event ${event}$`,
+        'u',
+      );
+      assert.match(line, pattern);
       assert.equal(line.includes('${'), false);
     }
-    assert.equal(group?.PreInvocation?.[0]?.command, 'node /opt/teamrig/plugin/dist/cli/main.js hook inbox-reminder --host antigravity-cli --host-event PreInvocation');
+    const text = JSON.stringify(file);
+    assert.doesNotMatch(text, /dist\/cli|CLAUDE_PLUGIN_ROOT|plugins\//u);
+    assert.equal(
+      group?.PreInvocation?.[0]?.command,
+      `node ${POSIX_LAUNCHER} --launcher-entry main --launcher-event PreInvocation hook inbox-reminder --host antigravity-cli --host-event PreInvocation`,
+    );
+  });
+
+  it('runs the guard entry for the handlers whose source names guard-main.js', () => {
+    const guards = SHIPPED_TEXT.match(/dist\/cli\/guard-main\.js/gu)?.length ?? 0;
+    assert.ok(guards > 0);
+    const guardCommands = (group?.PreToolUse ?? []).flatMap((entry) => entry.hooks).filter((hook) => hook.command.includes('--launcher-entry guard-main '));
+    assert.equal(guardCommands.length, guards);
   });
 
   it('runs a typed prompt’s hooks before each model call, as agy has no prompt event', () => {
     assert.deepEqual(
-      group?.PreInvocation?.map((entry) => entry.command.split(' ')[3]),
+      group?.PreInvocation?.map((entry) => entry.command.split(' ')[7]),
       ['inbox-reminder', 'restore-track', 'tab-status'],
     );
   });
@@ -145,11 +178,11 @@ describe('antigravityHooksFile on the shipped hooks file', () => {
     );
   });
 
-  it('writes the same file for cmd, quoting the path with a space in it', () => {
+  it('writes the same file for cmd, quoting the launcher path with a space in it', () => {
     const forCmd = okOf(antigravityHooksFile(SHIPPED, CMD)).file['teamrig'];
     assert.equal(
       forCmd?.Stop?.[0]?.command,
-      'node "C:\\Tools\\teamrig plugin/dist/cli/main.js" hook stop --host antigravity-cli --host-event Stop',
+      `node "${WINDOWS_LAUNCHER}" --launcher-entry main --launcher-event Stop hook stop --host antigravity-cli --host-event Stop`,
     );
   });
 });
@@ -159,8 +192,25 @@ describe('antigravityHooksFile', () => {
     const { file } = okOf(antigravityHooksFile(fileOf({ PreToolUse: [{ hooks: [handler('a')] }], Stop: [{ hooks: [handler('b')] }] }), SH));
     assert.deepEqual(file, {
       teamrig: {
-        PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: 'node /opt/teamrig/plugin/dist/cli/main.js hook a --host antigravity-cli --host-event PreToolUse', timeout: 15 }] }],
-        Stop: [{ type: 'command', command: 'node /opt/teamrig/plugin/dist/cli/main.js hook b --host antigravity-cli --host-event Stop', timeout: 15 }],
+        PreToolUse: [
+          {
+            matcher: '*',
+            hooks: [
+              {
+                type: 'command',
+                command: `node ${POSIX_LAUNCHER} --launcher-entry main --launcher-event PreToolUse hook a --host antigravity-cli --host-event PreToolUse`,
+                timeout: 15,
+              },
+            ],
+          },
+        ],
+        Stop: [
+          {
+            type: 'command',
+            command: `node ${POSIX_LAUNCHER} --launcher-entry main --launcher-event Stop hook b --host antigravity-cli --host-event Stop`,
+            timeout: 15,
+          },
+        ],
       },
     });
   });
@@ -168,7 +218,10 @@ describe('antigravityHooksFile', () => {
   it('names agy’s host in place of the one the source line names (T4752)', () => {
     const named = handler('a', { args: ['${CLAUDE_PLUGIN_ROOT}/dist/cli/main.js', 'hook', 'a', '--host', 'claude-code'] });
     const { file } = okOf(antigravityHooksFile(fileOf({ Stop: [{ hooks: [named] }] }), SH));
-    assert.equal(file['teamrig']?.Stop?.[0]?.command, 'node /opt/teamrig/plugin/dist/cli/main.js hook a --host antigravity-cli --host-event Stop');
+    assert.equal(
+      file['teamrig']?.Stop?.[0]?.command,
+      `node ${POSIX_LAUNCHER} --launcher-entry main --launcher-event Stop hook a --host antigravity-cli --host-event Stop`,
+    );
   });
 
   it('keeps each handler’s own timeout', () => {
@@ -201,17 +254,25 @@ describe('antigravityHooksFile', () => {
   });
 
   it('quotes a word sh would split, and leaves a percent sign alone there', () => {
-    const { file } = okOf(antigravityHooksFile(fileOf({ Stop: [{ hooks: [handler("it's 50%")] }] }), { ...SH, pluginRoot: '/opt/my plugin' }));
-    assert.equal(file['teamrig']?.Stop?.[0]?.command, "node '/opt/my plugin/dist/cli/main.js' hook 'it'\\''s 50%' --host antigravity-cli --host-event Stop");
+    const { file } = okOf(
+      antigravityHooksFile(fileOf({ Stop: [{ hooks: [handler("it's 50%")] }] }), { ...SH, launcher: launcherAt('/srv/my kit/bin/teamrig.mjs') }),
+    );
+    assert.equal(
+      file['teamrig']?.Stop?.[0]?.command,
+      "node '/srv/my kit/bin/teamrig.mjs' --launcher-entry main --launcher-event Stop hook 'it'\\''s 50%' --host antigravity-cli --host-event Stop",
+    );
   });
 
   it('doubles a quoted word’s last backslashes on cmd, so its closing quote stays a quote', () => {
-    const source = fileOf({ Stop: [{ hooks: [{ type: 'command', command: 'node', args: ['C:\\my dir\\'] }] }] });
-    assert.equal(okOf(antigravityHooksFile(source, CMD)).file['teamrig']?.Stop?.[0]?.command, 'node "C:\\my dir\\\\" --host antigravity-cli --host-event Stop');
+    const source = fileOf({ Stop: [{ hooks: [handler('C:\\my dir\\')] }] });
+    assert.equal(
+      okOf(antigravityHooksFile(source, CMD)).file['teamrig']?.Stop?.[0]?.command,
+      `node "${WINDOWS_LAUNCHER}" --launcher-entry main --launcher-event Stop hook "C:\\my dir\\\\" --host antigravity-cli --host-event Stop`,
+    );
   });
 
-  it('refuses a plugin root that is not absolute, or an empty group name', () => {
-    assert.equal(reasonOf(antigravityHooksFile(SHIPPED, { ...SH, pluginRoot: 'plugin' })), 'the plugin root is not an absolute path');
+  it('refuses a kit launcher path that is not absolute, or an empty group name', () => {
+    assert.equal(reasonOf(antigravityHooksFile(SHIPPED, { ...SH, launcher: launcherAt('bin/teamrig.mjs') })), 'the kit launcher path is not an absolute path');
     assert.equal(reasonOf(antigravityHooksFile(SHIPPED, { ...SH, groupName: ' ' })), 'the hook group name is empty');
   });
 
@@ -229,7 +290,10 @@ describe('antigravityHooksFile', () => {
       [fileOf({ Stop: [{ hooks: [handler('${HOME}')] }] }), 'Stop group 1, handler 1 holds a variable other than ${CLAUDE_PLUGIN_ROOT}, which agy does not fill'],
       [fileOf({ Stop: [{ hooks: [handler('a\nb')] }] }), 'Stop group 1, handler 1 holds a line break, which no command line carries'],
       [fileOf({ Stop: [{ hooks: [handler('')] }] }), 'Stop group 1, handler 1 holds an empty word'],
-      [fileOf({ Stop: [{ hooks: [handler('a', { args: ['main.js', 'hook', 'a', '--host'] })] }] }), 'Stop group 1, handler 1 ends with --host and names no host'],
+      [fileOf({ Stop: [{ hooks: [handler('a', { args: ['${CLAUDE_PLUGIN_ROOT}/dist/cli/main.js', 'hook', 'a', '--host'] })] }] }), 'Stop group 1, handler 1 ends with --host and names no host'],
+      [fileOf({ Stop: [{ hooks: [{ type: 'command', command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/dist/cli/other.js', 'hook', 'a'] }] }] }), 'Stop group 1, handler 1 runs ${CLAUDE_PLUGIN_ROOT}/dist/cli/other.js, which is no entry script the kit launcher runs'],
+      [fileOf({ Stop: [{ hooks: [{ type: 'command', command: 'node' }] }] }), 'Stop group 1, handler 1 runs no script, which is no entry script the kit launcher runs'],
+      [fileOf({ Stop: [{ hooks: [handler('${CLAUDE_PLUGIN_ROOT}/extra')] }] }), 'Stop group 1, handler 1 names ${CLAUDE_PLUGIN_ROOT} past its script, which a launcher line never holds'],
     ];
     for (const [source, reason] of cases) {
       assert.equal(reasonOf(antigravityHooksFile(source, SH)), reason);
@@ -242,7 +306,7 @@ describe('antigravityHooksFile', () => {
       'Stop group 1, handler 1 holds a quote, a percent sign or an exclamation mark, which a cmd line cannot carry as text',
     );
     assert.equal(
-      reasonOf(antigravityHooksFile(fileOf({ Stop: [{ hooks: [{ type: 'command', command: 'C:\\my tools\\node.exe' }] }] }), CMD)),
+      reasonOf(antigravityHooksFile(fileOf({ Stop: [{ hooks: [{ type: 'command', command: 'C:\\my tools\\node.exe', args: ['${CLAUDE_PLUGIN_ROOT}/dist/cli/main.js', 'hook', 'a'] }] }] }), CMD)),
       'Stop group 1, handler 1 starts with a program name that needs quotes on cmd',
     );
   });

@@ -6,8 +6,9 @@
  * take `{ matcher, hooks }` entries, the other events a flat list of handlers. A handler is one `command` string,
  * run by `sh -c`, or by `cmd /c` on Windows, from the folder that holds the hooks file. An event name agy does not
  * know is accepted and never fires, so teamrig's file, with its own event names and `modules` key, would load and do
- * nothing. agy's hook input does not name its event, so each command line carries it as `--host-event <event>`, and
- * names agy's host as `--host antigravity-cli` in place of the host the source's line names.
+ * nothing. Each command line runs teamrig's kit launcher with its entry script and event words so it follows the kit's
+ * verified current version across updates, names agy's host as `--host antigravity-cli` in place of the host the
+ * source's line names, and carries the event as `--host-event <event>` because agy's hook input does not name it.
  *
  * A hooks file that lost a guard on the way would look like a working one, so a source this module does not know in
  * full is refused whole with a reason: a key, an event or a handler field it has no rule for, or a word the shell
@@ -16,6 +17,7 @@
  * matches its own tools' names and a Claude Code name never fires there.
  */
 
+import type { HookLauncher } from '../../../plugin-api/index.ts';
 import { declaration } from './declaration.ts';
 import type { AntigravityHookEvent } from './events.ts';
 import { agyMatcherOf } from './tool-matchers.ts';
@@ -61,8 +63,11 @@ export interface SkippedHandler {
 export type HookShell = 'sh' | 'cmd';
 
 export interface AntigravityHooksFileOptions {
-  /** The absolute path of the installed plugin, written in place of `${CLAUDE_PLUGIN_ROOT}`. */
-  readonly pluginRoot: string;
+  /**
+   * The kit launcher each line runs, with the entry script and the event as its words: a line naming it holds no
+   * version and no plugin folder, so it follows the kit's verified current version across updates.
+   */
+  readonly launcher: HookLauncher;
   readonly shell: HookShell;
   /** The hook group's name in agy's file, which `/hooks` shows; `teamrig` when not given. */
   readonly groupName?: string;
@@ -283,14 +288,26 @@ function withoutHost(words: readonly string[], what: string): readonly string[] 
   return kept;
 }
 
+/**
+ * The source's `<program> ${CLAUDE_PLUGIN_ROOT}/<entry script> <words>` as the launcher's line: the program, the
+ * launcher, its entry and event words, then the CLI's, ending with agy's host and event flags. A source line naming
+ * any other script, or the plugin folder anywhere else, is refused so no hook line pins an install clone or version.
+ */
+function launcherWords(sourceWords: readonly string[], launcher: HookLauncher, event: AntigravityHookEvent, what: string): readonly string[] {
+  const [program, script, ...rest] = withoutHost(sourceWords, what);
+  const below = script?.startsWith(`${PLUGIN_ROOT}/`) === true ? script.slice(PLUGIN_ROOT.length + 1) : undefined;
+  const entry = below === undefined ? undefined : launcher.entries.get(below);
+  if (program === undefined || entry === undefined) {
+    throw new UnknownSource(`${what} runs ${script ?? 'no script'}, which is no entry script the kit launcher runs`);
+  }
+  if (rest.some((word) => word.includes(PLUGIN_ROOT))) {
+    throw new UnknownSource(`${what} names ${PLUGIN_ROOT} past its script, which a launcher line never holds`);
+  }
+  return [program, launcher.path, launcher.entryFlag, entry, launcher.eventFlag, event, ...rest, HOST_FLAG, ANTIGRAVITY_CLI_HOST, EVENT_FLAG, event];
+}
+
 function commandLine(sourceWords: readonly string[], event: AntigravityHookEvent, options: AntigravityHooksFileOptions, what: string): string {
-  const words = [
-    ...withoutHost(sourceWords, what).map((word) => word.replaceAll(PLUGIN_ROOT, options.pluginRoot)),
-    HOST_FLAG,
-    ANTIGRAVITY_CLI_HOST,
-    EVENT_FLAG,
-    event,
-  ];
+  const words = launcherWords(sourceWords, options.launcher, event, what);
   for (const word of words) {
     checkWord(word, options.shell, what);
   }
@@ -383,13 +400,13 @@ function rewrite(events: readonly SourceEvent[], options: AntigravityHooksFileOp
 }
 
 /**
- * Rewrites teamrig's parsed hooks file for agy: its events on agy's six, one command line for the host's shell with
- * the plugin's real path and the agy event in it, and each handler's own timeout.
+ * Rewrites teamrig's parsed hooks file for agy: its events on agy's six, one command line for the host's shell running
+ * the kit launcher with the entry script and the agy event, and each handler's own timeout.
  */
 export function antigravityHooksFile(source: unknown, options: AntigravityHooksFileOptions): AntigravityHooksFileResult {
-  // agy runs a hook from the folder of its hooks file, so a relative path would be read from there, not the plugin.
-  if (!ABSOLUTE_PATH.test(options.pluginRoot)) {
-    return { ok: false, reason: 'the plugin root is not an absolute path' };
+  // agy runs a hook from the folder of its hooks file, so a relative path would be read from there, not the kit.
+  if (!ABSOLUTE_PATH.test(options.launcher.path)) {
+    return { ok: false, reason: 'the kit launcher path is not an absolute path' };
   }
   if (options.groupName !== undefined && options.groupName.trim() === '') {
     return { ok: false, reason: 'the hook group name is empty' };

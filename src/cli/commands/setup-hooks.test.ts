@@ -331,9 +331,26 @@ describe('teamrig setup hooks --host antigravity-cli', () => {
     assert.ok(agySource, 'antigravity-cli keeps a user hooks file');
     return {
       userHome: '/srv/ada',
+      env: { TEAMRIG_HOME: KIT_HOME },
       shippedHosts: { 'antigravity-cli': { name: 'Some CLI', ports: agySource, sessionVariables: { marks: [], identity: [] }, repoGlobs: [] } },
       ...over,
     };
+  }
+
+  function agyGroupCommands(text: string | undefined): readonly string[] {
+    const file: unknown = JSON.parse(text ?? '{}');
+    if (!isRecord(file) || !isRecord(file['teamrig'])) return [];
+    return Object.values(file['teamrig']).flatMap((entries) =>
+      Array.isArray(entries)
+        ? entries.flatMap((entry) => {
+            if (!isRecord(entry)) return [];
+            if (Array.isArray(entry['hooks'])) {
+              return entry['hooks'].flatMap((handler) => (isRecord(handler) && typeof handler['command'] === 'string' ? [handler['command']] : []));
+            }
+            return typeof entry['command'] === 'string' ? [entry['command']] : [];
+          })
+        : [],
+    );
   }
 
   const AGY_HOOKS = '/srv/ada/.gemini/config/hooks.json';
@@ -346,14 +363,20 @@ describe('teamrig setup hooks --host antigravity-cli', () => {
     assert.equal(kit.files.get(AGY_HOOKS), undefined);
   });
 
-  it('needs no kit home, as its lines name the plugin folder and not the kit launcher', async () => {
+  it('refuses --yes while the kit home has no ready launcher, while previewing with a note', async () => {
     const kit = new CliHarness();
     await kit.files.write(PLUGIN_HOOKS, PLUGIN_HOOKS_TEXT);
-    const result = await kit.run(['setup', 'hooks', '--host', 'antigravity-cli'], agyOptions());
-    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    const preview = await kit.run(['setup', 'hooks', '--host', 'antigravity-cli'], agyOptions());
+    assert.equal(preview.code, EXIT.ok, preview.stdout.join('\n'));
+    assert.ok(preview.stdout.some((line) => line.startsWith('  NOTE --yes is refused until the kit home can run these lines: ')), preview.stdout.join('\n'));
+
+    const denied = await kit.run(['setup', 'hooks', '--host', 'antigravity-cli', '--yes'], agyOptions());
+    assert.equal(denied.code, EXIT.refused, denied.stdout.join('\n'));
+    assert.match(denied.stdout[0] ?? '', /^REFUSED no teamrig version is current in the kit home /u);
+    assert.equal(kit.files.get(AGY_HOOKS), undefined);
   });
 
-  it("writes the teamrig group beside the person's groups, keeps a backup, and prints UNCHANGED on a re-run", async () => {
+  it("writes the teamrig group running the kit launcher beside the person's groups, keeps a backup, and prints UNCHANGED on a re-run", async () => {
     const kit = await kitWithPlugin();
     // The harness team's hosts must list the host the lines name, or --yes is refused (T5354).
     await kit.files.write(CONFIG_PATH, JSON.stringify({ ...TEAM, hosts: ['antigravity-cli'] }));
@@ -365,9 +388,30 @@ describe('teamrig setup hooks --host antigravity-cli', () => {
     assert.ok(isRecord(written));
     assert.deepEqual(written['custom'], { Stop: [{ type: 'command', command: 'echo mine', timeout: 5 }] });
     assert.ok(isRecord(written['teamrig']));
+    const commands = agyGroupCommands(kit.files.get(AGY_HOOKS));
+    assert.ok(commands.length > 0);
+    for (const command of commands) {
+      assert.ok(command.startsWith('node ') && command.includes('teamrig.mjs') && command.includes(' --launcher-entry '), command);
+      assert.doesNotMatch(command, /\/opt\/teamrig|dist\/cli|versions|0\.510\.0/u);
+    }
 
     const second = await kit.run(['setup', 'hooks', '--host', 'antigravity-cli', '--yes'], agyOptions());
     assert.equal(second.code, EXIT.ok, second.stdout.join('\n'));
     assert.match(second.stdout[0] ?? '', /^UNCHANGED \/srv\/ada\/\.gemini\/config\/hooks\.json: teamrig's hooks are already in it \(inserted 0, unchanged [1-9]\d*, changed 0, removed 0\)$/u);
+  });
+
+  it('rewrites legacy Antigravity plugin-folder lines to the kit launcher, counting them as changed', async () => {
+    const kit = await kitWithPlugin();
+    await kit.files.write(CONFIG_PATH, JSON.stringify({ ...TEAM, hosts: ['antigravity-cli'] }));
+    const old = {
+      teamrig: {
+        Stop: [{ type: 'command', command: 'node /srv/cache/teamrig/0.522.0/dist/cli/main.js hook stop --host antigravity-cli --host-event Stop', timeout: 15 }],
+      },
+    };
+    await kit.files.write(AGY_HOOKS, JSON.stringify(old));
+    const result = await kit.run(['setup', 'hooks', '--host', 'antigravity-cli', '--yes'], agyOptions());
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.match(result.stdout[0] ?? '', /^WROTE \/srv\/ada\/\.gemini\/config\/hooks\.json: inserted \d+, unchanged 0, changed [1-9]\d*, removed 0; /u);
+    assert.doesNotMatch(kit.files.get(AGY_HOOKS) ?? '', /0\.522\.0/u);
   });
 });
