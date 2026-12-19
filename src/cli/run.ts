@@ -224,6 +224,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   show: { effect: 'read', flags: ['session'], switches: ['tree', 'history'], load: async () => (await registerCommands()).show },
   check: { effect: 'read', flags: ['session', 'week'], switches: ['tree', 'all', 'new'], load: async () => (await checkCommands()).check },
   plan: { effect: 'read', flags: ['session', 'week'], switches: ['tree', 'by-slice'], load: async () => (await registerCommands()).plan },
+  trim: { effect: 'read', flags: ['session'], load: async () => (await registerCommands()).trim },
   verify: { effect: 'read', flags: ['session'], load: async () => (await registerCommands()).verify },
   stats: { effect: 'read', flags: ['session', 'range'], switches: ['tree'], load: async () => (await statsCommands()).stats },
   'report done': { effect: 'read', flags: ['session', 'day'], switches: ['all'], load: async () => (await reportCommands()).reportDone },
@@ -980,6 +981,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   plan [--week <date>] [--tree] [--by-slice]    the week plan (default: the newest week that has
       started); --tree (the lead only): also every team under it, read-only, ids as <team>/T<n>;
       --by-slice: the week's tasks under each slice of the team's goals first, then the rest by band
+  trim   the week trim as a dry run, nothing moves: the week's forecast (use so far plus planned
+      work), the tasks that would move to next week to bring it under budget.targetPct, lowest
+      priority first, and the count a trim never moves (blocker, p0, in progress, waited on, due)
   verify [--session <id|name>]   the session's verifying tasks, oldest first, each with its proof and
       the date to verify by, then its done tasks still watched for a sighting (--watch)
   stats [--range 7d|30d|90d|180d|1y|all] [--session <id|name>] [--tree]   the register's numbers

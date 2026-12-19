@@ -20,6 +20,7 @@ const EXPECTED = {
   show: 'read',
   check: 'read',
   plan: 'read',
+  trim: 'read',
   verify: 'read',
   stats: 'read',
   'report done': 'read',

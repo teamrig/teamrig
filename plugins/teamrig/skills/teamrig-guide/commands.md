@@ -1024,6 +1024,41 @@ Output:
 
 With no week tagged at all: `REFUSED no week plan tagged yet; pass --week <YYYY-MM-DD>`.
 
+### teamrig trim
+
+A dry run of the week trim: nothing moves. It reads the week in force's forecast, the week's use from the newest
+status-line reading on the account plus the to-do tasks still tagged with the week (open, in progress or waiting, not
+parked), each at its `--size`; an unsized task counts at the median of the week's sized ones, or with fewer than 3 of
+them at the median of the tasks done in the last 4 weeks. When the forecast passes the pace target
+[budget.targetPct], it names the fewest tasks that bring it back under, lowest priority first, the owner's orders
+last within a priority, each to move to next week; a task that needs a moved one moves with it. It never moves a
+blocker, a p0, a task in progress, one another session waits on, one exempt from the budget, one due before next week,
+or one a kept task needs first: those are counted under `kept`. The first line names [budget.weekTrim] (`ask`, the
+default; `auto`; `off`) and [budget.weekTrimDefault] decides an unanswered ask; with no status-line reading the
+forecast is `unknown`. With no week plan tagged it refuses.
+
+Flags:
+
+- `--session <id|name>`: the caller.
+
+Example:
+
+```sh
+teamrig trim --session lead
+```
+
+Output:
+
+```text
+week trim of 2026-10-12 (budget.weekTrim ask), dry run: nothing moves
+forecast: 115% of the weekly limit (used 30% + planned 85%)
+move 1 task(s) (20%) to next week (2026-10-19): forecast 95%
+  T3 p2 web 20% | Record the demo
+kept 1: p0 1
+```
+
+With no week tagged at all: `REFUSED no week plan tagged yet: a trim reads the week in force`.
+
 ### teamrig verify
 
 Lists the caller's `verifying` tasks, oldest first (by when each was set verifying): when it was set, the date to
