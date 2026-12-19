@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { TimeZone } from '../core/zone.ts';
+import { PROOF_DOMAIN } from '../owner-proof/challenge-shape.ts';
+import type { OwnerProofRecord } from '../owner-proof/record.ts';
 import { fieldPaths } from '../testing/field-paths.ts';
-import { activeDelegations, foldDelegations, latestUntil, markChanged, parseDelegationLine, type DelegationRules, type Grant } from './log.ts';
+import { activeDelegations, foldDelegations, latestUntil, markChanged, markInvalid, parseDelegationLine, recordFormat, type DelegationRules, type Grant } from './log.ts';
 
 const SHA = 'a'.repeat(64);
 const OTHER_SHA = 'b'.repeat(64);
@@ -36,7 +38,25 @@ function grant(fields: Partial<Grant> = {}): Grant {
   };
 }
 
+const PROOF: OwnerProofRecord = {
+  actId: '01234567-89ab-cdef-0123-456789abcdef',
+  challenge: {
+    domain: PROOF_DOMAIN,
+    keyId: 'teamrig-owner',
+    hostId: 'host-1',
+    team: '/team',
+    act: ['delegation', 'grant', 'rebuildable-data'],
+    commit: null,
+    cardDigest: null,
+    nonce: 'c'.repeat(64),
+    issuedAt: '2026-11-14T21:59:00.000Z',
+    expires: '2026-11-14T22:09:00.000Z',
+  },
+  signature: 'AAEC',
+};
+
 const line = (record: object): string => JSON.stringify({ v: 1, ...record });
+const proved = (record: object): string => JSON.stringify({ v: 2, ...record });
 const log = (...records: object[]): string => records.map(line).join('\n') + '\n';
 
 describe('parseDelegationLine', () => {
@@ -49,7 +69,7 @@ describe('parseDelegationLine', () => {
   it('refuses a line the command never writes, saying why', () => {
     assert.equal(parseDelegationLine('{'), 'not JSON');
     assert.equal(parseDelegationLine('[]'), 'not a JSON object');
-    assert.equal(parseDelegationLine(JSON.stringify({ ...grant(), v: 2 })), 'format 2, not 1');
+    assert.equal(parseDelegationLine(JSON.stringify({ ...grant(), v: 3 })), 'format 3, not 1 or 2');
     assert.equal(parseDelegationLine(line({ ...grant(), kind: 'use' })), 'unknown kind "use"');
     assert.equal(parseDelegationLine(line({ ...grant(), extra: true })), 'unknown field "extra"');
     assert.equal(parseDelegationLine(line(grant({ class: 'Bad Name' }))), 'grant with no valid class');
@@ -67,6 +87,26 @@ describe('parseDelegationLine', () => {
     }
     assert.deepEqual(parseDelegationLine(line(grant({ conditions: 'C:\\team\\conditions.md' }))), grant({ conditions: 'C:\\team\\conditions.md' }));
   });
+
+  it('reads back a grant the owner key signed, in format 2 only (T7417)', () => {
+    assert.deepEqual(parseDelegationLine(proved(grant({ ownerProof: PROOF }))), grant({ ownerProof: PROOF }));
+  });
+
+  it('refuses a format 2 line with no proof or a damaged one, a format 1 grant carrying a proof, and a format 2 revoke', () => {
+    assert.equal(parseDelegationLine(proved(grant())), 'grant of rebuildable-data: ownerProof is not an object');
+    assert.equal(parseDelegationLine(proved(grant({ ownerProof: { ...PROOF, signature: '' } }))), 'grant of rebuildable-data: ownerProof has no base64 signature');
+    assert.equal(parseDelegationLine(proved({ ...grant({ ownerProof: PROOF }), extra: true })), 'unknown field "extra"');
+    assert.equal(parseDelegationLine(line(grant({ ownerProof: PROOF }))), 'unknown field "ownerProof"');
+    assert.equal(parseDelegationLine(proved({ kind: 'revoke', class: 'rebuildable-data', by: 'owner', at: '2026-11-15T08:00:00.000Z' })), 'a revoke in format 2, which only a signed grant takes');
+  });
+});
+
+describe('recordFormat', () => {
+  it('writes a grant carrying a proof in format 2, and every other record in format 1', () => {
+    assert.equal(recordFormat(grant({ ownerProof: PROOF })), 2);
+    assert.equal(recordFormat(grant()), 1);
+    assert.equal(recordFormat({ kind: 'revoke', class: 'rebuildable-data', by: 'owner', at: '2026-11-15T08:00:00.000Z' }), 1);
+  });
 });
 
 describe('DELEGATION_FORMAT', () => {
@@ -74,6 +114,12 @@ describe('DELEGATION_FORMAT', () => {
     const revoke = { v: 1, kind: 'revoke', class: 'c', by: 'owner', at: 'x', note: 'n' };
     assert.deepEqual(fieldPaths({ v: 1, ...grant() }), ['at', 'by', 'class', 'conditions', 'evidence[]', 'gate', 'kind', 'sha256', 'to', 'trialUses', 'until', 'v', 'vetoHours']);
     assert.deepEqual(fieldPaths(revoke), ['at', 'by', 'class', 'kind', 'note', 'v']);
+  });
+
+  it('pins the fields of format 2: format 1 and the owner proof (T7417)', () => {
+    const challenge = ['act[]', 'cardDigest', 'commit', 'domain', 'expires', 'hostId', 'issuedAt', 'keyId', 'nonce', 'team'].map((field) => `ownerProof.challenge.${field}`);
+    const expected = ['at', 'by', 'class', 'conditions', 'evidence[]', 'gate', 'kind', 'ownerProof.actId', ...challenge, 'ownerProof.signature', 'sha256', 'to', 'trialUses', 'until', 'v', 'vetoHours'];
+    assert.deepEqual(fieldPaths({ v: 2, ...grant({ ownerProof: PROOF }) }), expected);
   });
 });
 
@@ -172,5 +218,28 @@ describe('markChanged', () => {
   it('suspends a grant whose doc changed or is gone', () => {
     assert.deepEqual(markChanged(fold, new Map([[DOC, OTHER_SHA]])).classes.map((entry) => [entry.status, entry.reason]), [['changed', 'the conditions doc changed since the grant']]);
     assert.deepEqual(markChanged(fold, new Map([[DOC, null]])).classes.map((entry) => [entry.status, entry.reason]), [['changed', `no conditions doc at ${DOC}`]]);
+  });
+});
+
+describe('markInvalid', () => {
+  const scores = grant({ class: 'scores', at: '2026-11-14T23:00:00.000Z' });
+
+  it('holds an active grant whose class has a problem invalid for it, and leaves the others as they stand', () => {
+    const fold = markInvalid(foldDelegations(log(grant(), scores), RULES, NOW), new Map([['scores', 'carries no owner proof']]));
+    assert.deepEqual(fold.classes.map((entry) => [entry.class, entry.status, entry.reason]), [
+      ['rebuildable-data', 'active', undefined],
+      ['scores', 'invalid', 'carries no owner proof'],
+    ]);
+  });
+
+  it('keeps the reason of a grant that is already not active', () => {
+    const revoke = { kind: 'revoke', class: 'rebuildable-data', by: 'owner', at: '2026-11-15T08:00:00.000Z' };
+    const fold = markInvalid(foldDelegations(log(grant(), revoke), RULES, NOW), new Map([['rebuildable-data', 'carries no owner proof']]));
+    assert.deepEqual(fold.classes.map((entry) => [entry.status, entry.reason]), [['revoked', 'revoked 2026-11-15T08:00:00.000Z']]);
+  });
+
+  it('folds a signed grant like any other: the proof is checked by the store', () => {
+    const fold = foldDelegations(`${proved(grant({ ownerProof: PROOF }))}\n`, RULES, NOW);
+    assert.deepEqual(activeDelegations(fold).map((entry) => entry.grant.ownerProof), [PROOF]);
   });
 });
