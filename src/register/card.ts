@@ -366,13 +366,18 @@ export function parseCard(value: unknown): DecisionCard | undefined | string {
 /**
  * A card as printed under its task: the question, the owner gate or business reason that makes it the owner's, why
  * the owner is asked and what a test it asks about changes (when the card says), each option numbered, the recommendation and the default, then the
- * hand step to run (when the card hands one), each line led by `indent`. `audits` are the task's (fold.ts), and
+ * hand step to run (when the card hands one), each line led by `indent`. A card handing a run file with no options is
+ * the run step alone: `run step:` and its run line lead, with no `decide:` (T7376). `audits` are the task's (fold.ts), and
  * `runFiles` what its hand step file hashes to now. `verdict` is the task's security verdict (T2761), printed after
  * the gate, or marked STALE once the card asks something other than what it was given on.
  */
 export function cardLines(card: DecisionCard, indent: string, audits: readonly HandStepAudit[], runFiles: RunFiles, verdict: SecurityVerdict | null): string[] {
+  const run = card.run === undefined ? [] : [`${indent}run: ${runText(card.run, audits, runFiles)}`];
+  // A card handing a run file with no options asks only the run step, so it reads as no decision asked again (T7376).
+  const runStep = run.length > 0 && card.options.length === 0;
   return [
-    `${indent}decide: ${card.question}`,
+    runStep ? `${indent}run step: ${card.question}` : `${indent}decide: ${card.question}`,
+    ...(runStep ? run : []),
     ...(card.gate === undefined ? [] : [`${indent}gate: ${card.gate}`]),
     ...optionalLine(indent, securityLine(card, verdict)),
     ...(card.whyAsk === undefined ? [] : [`${indent}why asked: ${card.whyAsk}`]),
@@ -381,7 +386,7 @@ export function cardLines(card: DecisionCard, indent: string, audits: readonly H
     `${indent}recommended: ${card.recommend}`,
     `${indent}with no answer: ${card.byDefault}`,
     ...(card.commit === undefined ? [] : [`${indent}commit: ${card.commit}`]),
-    ...(card.run === undefined ? [] : [`${indent}run: ${runText(card.run, audits, runFiles)}`]),
+    ...(runStep ? [] : run),
   ];
 }
 
