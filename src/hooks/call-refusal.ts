@@ -9,10 +9,11 @@ function isRefusalEvent(on: HookEventName): on is RefusalEvent {
   return REFUSAL_EVENTS.some((event) => event === on);
 }
 
-/** A tool call a hook refused, and the reason the session read. */
+/** A tool call a hook refused, the reason the session read, and any paths or words the guard reached for triage. */
 export interface CallRefusal {
   readonly event: RefusalEvent;
   readonly reason: string;
+  readonly reached?: readonly string[] | undefined;
 }
 
 /**
@@ -22,5 +23,9 @@ export interface CallRefusal {
  */
 export function callRefusalOf(on: HookEventName, reply: HookReply): CallRefusal | undefined {
   const refusal = refusalOf(reply.verdict);
-  return refusal !== undefined && isRefusalEvent(on) ? { event: on, reason: refusal.reason } : undefined;
+  if (refusal === undefined || !isRefusalEvent(on)) {
+    return undefined;
+  }
+  const reached = refusal.reached?.filter((item) => item.trim() !== '');
+  return { event: on, reason: refusal.reason, ...(reached === undefined || reached.length === 0 ? {} : { reached }) };
 }

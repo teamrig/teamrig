@@ -35,6 +35,19 @@ describe('combinedGuardReply (T5553)', () => {
     assert.deepEqual(reply?.verdict, { kind: 'deny', reason: 'first reason\nsecond reason' });
   });
 
+  it("keeps every refusing guard's reached items in set order, deduplicated", () => {
+    const reply = combinedGuardReply([
+      replied('install-guard', { verdict: { kind: 'deny', reason: 'install', reached: ['~/.teamrig/current', '  '] } }),
+      replied('package-guard', { verdict: { kind: 'allow', reason: 'ok' } }),
+      replied('picker-guard', { verdict: { kind: 'deny', reason: 'picker', reached: ['~/.teamrig/current', 'cd /other'] } }),
+    ]);
+    assert.deepEqual(reply?.verdict, {
+      kind: 'deny',
+      reason: 'install\npicker',
+      reached: ['~/.teamrig/current', 'cd /other'],
+    });
+  });
+
   it('refuses a call any guard refuses over another guard that rewrites it (T6012)', () => {
     const reply = combinedGuardReply([
       replied('sandbox-writer', { verdict: { kind: 'rewrite', input: { command: 'teamrig result 7' } } }),

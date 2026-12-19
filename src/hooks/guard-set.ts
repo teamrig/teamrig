@@ -35,15 +35,23 @@ function joined(texts: readonly (string | undefined)[], separator: string): stri
 }
 
 /**
- * The combined verdict: every refusal's reason when any refuses, else the first rewrite (T6012), else every allow's
- * reason when any allows. A refusal beats a rewrite, so a call any guard refuses never runs in a new form; a second
- * rewrite is dropped, as the call can run in only one form.
+ * The combined verdict: every refusal's reason and reached items when any refuses, else the first rewrite (T6012),
+ * else every allow's reason when any allows. A refusal beats a rewrite, so a call any guard refuses never runs in a
+ * new form; a second rewrite is dropped, as the call can run in only one form.
  */
 function verdictOf(replies: readonly HookReply[]): HookReply['verdict'] {
   const verdicts = replies.flatMap(({ verdict }) => (verdict === undefined ? [] : [verdict]));
-  const refusals = verdicts.flatMap((verdict) => refusalOf(verdict)?.reason ?? []);
+  const refusals = verdicts.flatMap((verdict) => {
+    const refused = refusalOf(verdict);
+    return refused === undefined ? [] : [refused];
+  });
   if (refusals.length > 0) {
-    return { kind: 'deny', reason: refusals.join('\n') };
+    const reached = [...new Set(refusals.flatMap((refused) => refused.reached ?? []).filter((item) => item.trim() !== ''))];
+    return {
+      kind: 'deny',
+      reason: refusals.map((refused) => refused.reason).join('\n'),
+      ...(reached.length === 0 ? {} : { reached }),
+    };
   }
   const rewrite = verdicts.find((verdict) => verdict.kind === 'rewrite');
   if (rewrite !== undefined) {
