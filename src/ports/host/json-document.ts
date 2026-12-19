@@ -1,6 +1,6 @@
 import { isRecord, type JsonRecord } from '../../core/guards.ts';
 import type { HostPaths } from './paths.ts';
-import type { HostDenyRules, PermissionsAnswer, PermissionsDocument } from './permissions.ts';
+import type { HostBlockRule, HostDenyRules, HostRulesPlace, PermissionsAnswer, PermissionsDocument } from './permissions.ts';
 
 /** What a JSON settings text that is not an object reads as; it never quotes the text, which can hold a credential. */
 export const NOT_A_JSON_OBJECT = 'not a JSON object';
@@ -26,20 +26,49 @@ export function jsonSettingsDocument(path: (userHome: string) => string, backupN
   return { path, backupName, backupExtension: '.json', parse: parseJsonObject, format: formatJsonObject };
 }
 
+/** Optional per-file block-rule reader and extra settings places for {@link jsonSettingsDenyRules}. */
+export interface JsonSettingsDenyOptions {
+  /** Rules in a parsed settings object that stop or ask before a shell line starting with `program`. */
+  readonly blockRules?: (settings: JsonRecord, program: string) => readonly HostBlockRule[];
+  /** Extra places a session reads rules from (such as managed or shared settings), after user and folder settings. */
+  readonly extraPlaces?: (userHome: string, project: string) => readonly HostRulesPlace[];
+}
+
 /**
- * The deny rules of a host that keeps them in JSON settings files: the person's own file, then each settings file of
- * the project folder, read through `deny` (the port's own `read(...).deny`); a missing line goes into the `setting`
- * list of the person's own file. Each file loads with the session, and one that is no JSON object is skipped alone.
+ * The deny rules of a host that keeps them in JSON settings files: the person's own file, each settings file of the
+ * project folder, and any extra places `options.extraPlaces` names, read through `deny` (the port's own
+ * `read(...).deny`) and, when `options.blockRules` is given, its per-file block-rule reader; a missing line goes into
+ * the `setting` list of the person's own file. Each file loads with the session, and one that is no JSON object is
+ * skipped alone.
  */
-export function jsonSettingsDenyRules(paths: Pick<HostPaths, 'userSettings' | 'folderSettings'>, deny: (settings: JsonRecord) => readonly string[], setting: string): HostDenyRules {
+export function jsonSettingsDenyRules(
+  paths: Pick<HostPaths, 'userSettings' | 'folderSettings'>,
+  deny: (settings: JsonRecord) => readonly string[],
+  setting: string,
+  options?: JsonSettingsDenyOptions,
+): HostDenyRules {
+  const readBlocks = options?.blockRules;
+  const extraPlaces = options?.extraPlaces;
   return {
-    places: (userHome, project) =>
-      [paths.userSettings(userHome), ...paths.folderSettings(project).map((file) => file.path)].map((path) => ({ kind: 'file', path, loads: 'always' })),
+    places: (userHome, project) => [
+      ...[paths.userSettings(userHome), ...paths.folderSettings(project).map((file) => file.path)].map(
+        (path): HostRulesPlace => ({ kind: 'file', path, loads: 'always' }),
+      ),
+      ...(extraPlaces === undefined ? [] : extraPlaces(userHome, project)),
+    ],
     unreadableDropsAll: false,
     read: (text) => {
       const settings = parseJsonObject(text);
       return settings.ok ? { ok: true, value: deny(settings.value) } : settings;
     },
+    ...(readBlocks === undefined
+      ? {}
+      : {
+          blockRules: (text: string, program: string): PermissionsAnswer<readonly HostBlockRule[]> => {
+            const settings = parseJsonObject(text);
+            return settings.ok ? { ok: true, value: readBlocks(settings.value, program) } : settings;
+          },
+        }),
     addTo: (userHome) => paths.userSettings(userHome),
     howToAdd: (file, lines) => `paste these into the ${setting} list of ${file} yourself: ${JSON.stringify(lines)}`,
   };

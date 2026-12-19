@@ -39,7 +39,7 @@ export default defineHost({
       statusLine,
       paths,
       secrets: hostSecrets(deps.env, deps.platform),
-      permissions: hostPermissions(paths),
+      permissions: hostPermissions(paths, deps.env, deps.platform),
       plugin: hostPlugin,
       launcher: sessionLauncher(deps.env),
       models: hostModels,

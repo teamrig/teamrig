@@ -121,6 +121,37 @@ describe('jsonSettingsDenyRules', () => {
     );
     assert.equal(JSON_RULES.addTo(HOME), USER);
     assert.equal(JSON_RULES.howToAdd(USER, ['Bash(env)']), `paste these into the permissions.deny list of ${USER} yourself: ["Bash(env)"]`);
+    assert.equal(JSON_RULES.blockRules, undefined);
+  });
+
+  it('appends extraPlaces and wires per-file blockRules when options supply them', async () => {
+    const managed = join('/etc', 'agent', 'managed-settings.json');
+    const rules = jsonSettingsDenyRules(
+      { userSettings: (home) => join(home, '.claude', 'settings.json'), folderSettings: () => [] },
+      (settings) => PERMISSIONS.read(settings).deny,
+      'permissions.deny',
+      {
+        extraPlaces: () => [{ kind: 'file', path: managed, loads: 'always' }],
+        blockRules: (settings, program) =>
+          PERMISSIONS.read(settings)
+            .deny.filter((rule) => rule.includes(program))
+            .map((rule) => ({ setting: 'permissions.deny', rule, effect: 'deny' })),
+      },
+    );
+    assert.deepEqual(
+      rules.places(HOME, PROJECT).map((place) => (place.kind === 'file' ? place.path : place.folder)),
+      [USER, managed],
+    );
+    assert.ok(rules.blockRules !== undefined);
+    const bom = `\u{FEFF}${JSON.stringify({ permissions: { deny: ['Bash(teamrig queue:*)', 'Bash(env)'] } })}`;
+    assert.deepEqual(rules.blockRules(bom, 'teamrig'), {
+      ok: true,
+      value: [{ setting: 'permissions.deny', rule: 'Bash(teamrig queue:*)', effect: 'deny' }],
+    });
+    const invalid = rules.blockRules('{ secret-token-value', 'teamrig');
+    assert.deepEqual(invalid, { ok: false, problem: 'not a JSON object' });
+    const files = new MemoryFiles({ [managed]: JSON.stringify({ permissions: { deny: ['Bash(env)'] } }) });
+    assert.deepEqual(await readDenyRules(rules, files, HOME, PROJECT), [{ kind: 'deny', path: managed, loads: 'always', deny: ['Bash(env)'] }]);
   });
 });
 
