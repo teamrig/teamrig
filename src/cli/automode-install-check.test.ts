@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
+import { hostPaths as antigravityPaths } from '../adapters/hosts/antigravity-cli/paths.ts';
+import { antigravityPermissions } from '../adapters/hosts/antigravity-cli/permissions.ts';
 import { APP, CLAUDE_SESSION, CliHarness, contextOf, TEAM, USER_HOME } from '../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import type { HostSource } from '../composition/host-ports.ts';
@@ -184,6 +186,42 @@ describe('the auto mode install check on a host whose block rules sit in every r
     const kit = await installed();
     await kit.files.write(USER_RULES, 'stop other queue');
     assert.deepEqual(await installRows(kit, PER_FILE_BLOCKS_HOST), []);
+  });
+});
+
+describe('the auto mode install check on Antigravity CLI settings layers', () => {
+  const ANTIGRAVITY_HOST: HostSource = (given) => {
+    const paths = antigravityPaths(given.platform);
+    return { ...SHIPPED_HOST(given), paths, permissions: antigravityPermissions(paths, given.platform) };
+  };
+
+  it('names block rules from both CLI settings.json and shared config.json with the file holding each', async () => {
+    const kit = new CliHarness(TEAM);
+    const cliSettings = posix.join(USER_HOME, '.gemini', 'antigravity-cli', 'settings.json');
+    const sharedConfig = posix.join(USER_HOME, '.gemini', 'config', 'config.json');
+    await kit.files.write(cliSettings, JSON.stringify({ permissions: { deny: ['command(teamrig merge)'] } }));
+    await kit.files.write(
+      sharedConfig,
+      JSON.stringify({ userSettings: { globalPermissionGrants: { ask: ['command(teamrig queue)'] } } }),
+    );
+    const rows = await installRows(kit, ANTIGRAVITY_HOST, { platform: 'linux' });
+    assert.equal(rows.length, 1, rows.join('\n'));
+    const expected =
+      `AUTOMODE-BLOCKED 2 rule(s) stop or ask before teamrig commands (` +
+      `permissions.deny deny: command(teamrig merge) in ${cliSettings}; ` +
+      `userSettings.globalPermissionGrants.ask ask: command(teamrig queue) in ${sharedConfig}): remove them in the AI CLI's settings; teamrig never edits them.`;
+    assert.ok(rows[0]?.includes(expected), rows.join('\n'));
+  });
+
+  it('skips an unreadable shared config.json and still reports rules from CLI settings.json', async () => {
+    const kit = new CliHarness(TEAM);
+    const cliSettings = posix.join(USER_HOME, '.gemini', 'antigravity-cli', 'settings.json');
+    const sharedConfig = posix.join(USER_HOME, '.gemini', 'config', 'config.json');
+    await kit.files.write(cliSettings, JSON.stringify({ permissions: { ask: ['command(teamrig queue)'] } }));
+    await kit.files.write(sharedConfig, '{ not json');
+    const rows = await installRows(kit, ANTIGRAVITY_HOST, { platform: 'linux' });
+    assert.equal(rows.length, 1, rows.join('\n'));
+    assert.ok(rows[0]?.includes(`AUTOMODE-BLOCKED 1 rule(s) stop or ask before teamrig commands (permissions.ask ask: command(teamrig queue) in ${cliSettings})`), rows.join('\n'));
   });
 });
 
