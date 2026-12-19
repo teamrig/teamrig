@@ -5900,6 +5900,13 @@ it. `permissions` and `budget` are never delegated, and a gate not in `[ownerGat
 team's `state/delegations.jsonl`, which only this command writes: a line added or changed by hand suspends every
 delegation until the owner fixes or moves the file.
 
+Once an owner key is enrolled (`teamrig owner enrol`), the key signs each grant: the prompt names the class, its
+delegate, its last day and the sha256 of the whole grant, and the proof is kept on the line. Every read of the log
+(`delegation list`, the rules a session starts with) checks that proof again, so a grant the key did not sign, one
+whose proof was made for another grant, or one whose proof cannot be checked on this system reads INVALID and approves
+nothing. A grant written before the key was enrolled carries no proof: the owner grants it again. A declined prompt
+writes nothing.
+
 Only the owner runs it, typed at a terminal: it is refused wherever an AI CLI marks its agent's processes (an agent's
 tool call, a script it runs or a hook), and unless both its input and output are a terminal.
 
@@ -5922,13 +5929,13 @@ teamrig delegation grant rebuildable-data --gate "destructive data operations" -
 Output:
 
 ```text
-GRANTED rebuildable-data: shop-lead approves "destructive data operations" for this class in your place until 2030-03-31, under /work/conditions.md (sha256 3f1a0c9d2b7e); each use carries archive, dry-run, parity; the first 3 wait 24 h for your veto. An edit of the doc suspends it; teamrig delegation revoke rebuildable-data ends it at once
+GRANTED rebuildable-data: shop-lead approves "destructive data operations" for this class in your place until 2030-03-31, under /work/conditions.md (sha256 3f1a0c9d2b7e); each use carries archive, dry-run, parity; the first 3 wait 24 h for your veto. An edit of the doc suspends it; teamrig delegation revoke rebuildable-data ends it at once; signed by the owner's key
 ```
 
 ### teamrig delegation revoke
 
 The owner ends a grant at once (`teamrig delegation revoke <class>`): from then on only the owner approves that class
-again. Refused for a class never granted or revoked already, and refused as `delegation grant` is anywhere but the
+again. It asks no owner key, since it only takes approval back to the owner. Refused for a class never granted or revoked already, and refused as `delegation grant` is anywhere but the
 owner's own terminal.
 
 Flags:
@@ -5951,7 +5958,8 @@ REVOKED rebuildable-data: from now only you approve it again
 
 Each class the owner ever granted, its latest grant, and where it stands: ACTIVE, CHANGED (its conditions doc was
 edited since the grant), LAPSED (past its `--until` day), REVOKED, or INVALID (it fails a check on read, say a gate
-no longer in `[ownerGates]` or a delegate who leads no one now). A SUSPENDED line comes first when the log holds a line
+no longer in `[ownerGates]`, a delegate who leads no one now, or, once an owner key is enrolled, a proof that does not
+hold). A SUSPENDED line comes first when the log holds a line
 the command never wrote: no class is delegated then until the owner fixes or moves the file. Any session may run it.
 
 Flags: none.

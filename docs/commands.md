@@ -132,11 +132,14 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       day given (at most 90 days off; granting again renews it); each use carries the evidence files
       named, and the first --trial-uses (default 3) wait --veto-hours (default 24) for the owner's veto;
       an edit of the doc suspends the grant; permissions and budget are never delegated; refused where
-      an AI CLI's agent mark is set and unless typed at a terminal
-  delegation revoke <class> [--note "<why>"]   the owner ends a grant at once; refused like grant
+      an AI CLI's agent mark is set and unless typed at a terminal; once an owner key is enrolled, the
+      key signs the grant, and every read checks that proof
+  delegation revoke <class> [--note "<why>"]   the owner ends a grant at once, no key asked; refused
+      like grant
   delegation list              each class the owner granted and where it stands: ACTIVE, CHANGED (its
-      conditions doc was edited), LAPSED, REVOKED or INVALID (fails a check on read), and SUSPENDED for
-      all when the log holds a line the command never writes
+      conditions doc was edited), LAPSED, REVOKED or INVALID (fails a check on read, such as a grant
+      the enrolled owner key did not sign), and SUSPENDED for all when the log holds a line the command
+      never writes
   restore                      what a restore would do now with each AI CLI session this machine
       recorded: RESTORE (how it comes back, at which effort), CLOSED (kept, reopened only on ask), HUNG
       (still running but mid-turn with its transcript unwritten 3 h, ended and reopened only on ask),
