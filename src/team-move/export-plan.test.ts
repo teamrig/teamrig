@@ -138,6 +138,15 @@ describe('planExport', () => {
     assert.doesNotMatch(reason, /INTERNAL-1234/);
   });
 
+  it('refuses a file holding a filled password field in a form dump, naming the kind and never the value', () => {
+    const value = join('Fq7', 'zLm2', 'Rt8');
+    const plan = planExport(input([team([{ path: `${FOLDER}/notes/form.json`, text: join('[{"type":"password","name":"pw","value":"', value, '"}]') }])]));
+    assert.deepEqual(plan.files, []);
+    const reason = plan.refusals[0]?.reason ?? '';
+    assert.match(reason, /value of a password field/);
+    assert.doesNotMatch(reason, new RegExp(value));
+  });
+
   it('carries prose naming a secret variable or a password key, which the register text scan refuses (T6722)', () => {
     const prose = [
       'Usage: DB_PASSWORD=x sets the store login',
