@@ -2518,7 +2518,7 @@
               "enum": ["read-only", "workspace-write", "none"]
             },
             "approval": {
-              "description": "When the AI CLI asks a person before a step, in its own word: Codex CLI takes untrusted, on-request, on-failure and never (--ask-for-approval). A word the session's AI CLI does not pass refuses the start.",
+              "description": "When the AI CLI asks a person before a step, in its own word: Codex CLI takes untrusted, on-request, on-failure and never (--ask-for-approval), and Antigravity CLI takes accept-edits, auto and plan (--mode). A word the session's AI CLI does not pass refuses the start.",
               "type": "string",
               "pattern": "^[a-z][a-z-]{0,39}$"
             },

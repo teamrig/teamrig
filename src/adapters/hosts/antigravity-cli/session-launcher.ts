@@ -1,7 +1,7 @@
 import { unsupported, type HostDeps, type SessionLauncher } from '../../../plugin-api/index.ts';
 import { AGENT_MARK, CHILD_ENVIRONMENT } from './child-env.ts';
 import { declaration } from './declaration.ts';
-import { launchArgs, PROGRAM } from './launch-args.ts';
+import { launchArgs, PROGRAM, RESTRICTIONS } from './launch-args.ts';
 import { backgroundJobSession, isAntigravitySessionProcess, isForkOf, sessionPlaceOf } from './session-process.ts';
 
 /** The variable's value trimmed, or undefined when it is unset or blank: a blank one tells nothing. */
@@ -20,6 +20,7 @@ export function antigravitySessionLauncher(env: HostDeps['env']): SessionLaunche
     programName: declaration.name,
     program: PROGRAM,
     launchArgs,
+    restrictions: RESTRICTIONS,
     variables: declaration.sessionVariables,
     childEnv: CHILD_ENVIRONMENT,
     identity: () => ({
