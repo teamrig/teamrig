@@ -1,5 +1,52 @@
 # Changelog
 
+## [0.581.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.580.0...teamrig-v0.581.0) (2026-12-19)
+
+
+### Features
+
+* **cli:** a --team refusal says how to reach that team (T5215) ([ad16fb5](https://github.com/teamrig/teamrig/commit/ad16fb51f36c9561dce68cda6e733deb501c6757))
+* **cli:** queue --light admits a step holding nothing until it steps back (T7350) ([d86a6b5](https://github.com/teamrig/teamrig/commit/d86a6b53708af0fea0a98a778590d5b68183123d))
+* **config:** a memory block sets the audit's window and the reads that make a file of steps a procedure (T7279) ([8be130e](https://github.com/teamrig/teamrig/commit/8be130ef1ca1b9a5a89d62f610a3ec9a9eb1e7cf))
+* **connectors:** a connector declares its older off switches, GitHub's TEAMRIG_GITHUB (T7104) ([a9936b3](https://github.com/teamrig/teamrig/commit/a9936b30a50dbbe6b42eb68ef94a38a91ca589c5))
+* **delivery:** a step admitted away takes the whole host back only for its local work (T7350) ([f8825e7](https://github.com/teamrig/teamrig/commit/f8825e7230a3a132d8e98dc28ef4b6eadcdf045c))
+* **host:** a title switch may name the settings object that sets each session's environment (T7019) ([3754420](https://github.com/teamrig/teamrig/commit/375442056eaf391e1adbfb21b3e2c04598d2f120))
+* **install:** a restore step sets up the logon check and shortcut that bring the sessions back (T7019) ([42242db](https://github.com/teamrig/teamrig/commit/42242dbacd56c06ef4f8853732562d7cabf4261d))
+* **install:** a status line step makes teamrig the status line of each AI CLI that draws one (T7019) ([33e8399](https://github.com/teamrig/teamrig/commit/33e8399cb589af37c0311c34c94e21029d56ec61))
+* **install:** a tab title step leaves the tab's title to teamrig in each AI CLI that writes its own (T7019) ([d144103](https://github.com/teamrig/teamrig/commit/d1441036beb63e898a94270688725ae9053c06cf))
+* **install:** an auto mode step syncs teamrig's allow rules in each AI CLI that keeps permission rules (T7019) ([fa4a5ba](https://github.com/teamrig/teamrig/commit/fa4a5ba6d6aac1f070678dfe65997e64290f5e13))
+* **memory:** count each memory file's read calls in the window's transcripts, byte-capped, a malformed line skipped (T7279) ([4a8ee22](https://github.com/teamrig/teamrig/commit/4a8ee220a0af61f3988ba9b79a3abed4e3684a7c))
+* **memory:** teamrig memory audit prints the memory files to prune, read-only, with a --json plan (T7279) ([13d59e1](https://github.com/teamrig/teamrig/commit/13d59e10c63fcc394bbae073cd8a38f2a6477af6))
+* **memory:** the audit report prints text rows and a --json plan, each file name and index line escaped or withheld on a secret pattern (T7279) ([cce90e1](https://github.com/teamrig/teamrig/commit/cce90e120bffa1fc4bd7605b65fd6e9d19bfabb5))
+* **memory:** the memory audit core finds stale, duplicate, one-off, procedure and unindexed files and orphan index lines (T7279) ([870fbc1](https://github.com/teamrig/teamrig/commit/870fbc13e1094f15db331f36f5e9942ac328f65c))
+* **permissions:** a ship role call's merge form may run as a --light step (T7350) ([1f9d82a](https://github.com/teamrig/teamrig/commit/1f9d82a36de3ef1e8e97e24fc1006aa10188e4c4))
+* **ship:** ship.ts merge steps back before every local work, so it runs as a --light step (T7350) ([6c7dcb5](https://github.com/teamrig/teamrig/commit/6c7dcb591a8484c653686f538841827d6687e22c))
+
+
+### Bug Fixes
+
+* **ci:** a git failure the repo tools handle prints nothing, so the boundaries check is quiet with no origin/HEAD (T7253) ([9884962](https://github.com/teamrig/teamrig/commit/98849628a74608975a6a4ab3a496b522ad60ad03))
+* **ci:** the boundaries check measures each count at the --base commit, so no change records a fall (T7253) ([8f29d88](https://github.com/teamrig/teamrig/commit/8f29d88869c5eb150eb4956e75b7466b100fc0bc))
+* **ci:** with no --base the boundaries check measures where HEAD leaves origin/HEAD (T7253) ([03b670a](https://github.com/teamrig/teamrig/commit/03b670ab45517eb4693ab6ccb140602c0a230c00))
+* **cli:** a --team refusal names the variable to set in no shell's syntax (T5215) ([7c47537](https://github.com/teamrig/teamrig/commit/7c47537fd2844d7c313009037421b3a03d4514c5))
+* **config:** a split child team copies its parent's memory block (T7279) ([8d74203](https://github.com/teamrig/teamrig/commit/8d742036390111d326774523e5396aaee2b89446))
+* **hooks:** audit refuses an in-place Node upgrade hand step that does not say every session stops and ask first (T7364) ([055c229](https://github.com/teamrig/teamrig/commit/055c2297fa86e27a08ffff65c02427fd28286efc))
+* **inbox:** a line to a session of a team moved to another machine is refused (T6572) ([fcb272a](https://github.com/teamrig/teamrig/commit/fcb272a5011822ab603d3ff324161021285e1f7c))
+* **permissions:** memory audit stays off the read route until the security reviewer reads it (T7279) ([b5a3cfb](https://github.com/teamrig/teamrig/commit/b5a3cfb3d784448fc41f6680ffc0583f6d43d72a))
+* **queue:** a parked step takes a declared older off switch from its dispatcher (T7104) ([104c81b](https://github.com/teamrig/teamrig/commit/104c81b93870f846d7631067a8b95aa3eb427347))
+* **queue:** a parked step takes the machine's connector switches from its dispatcher, naming no tool (T7104) ([7dc2fdf](https://github.com/teamrig/teamrig/commit/7dc2fdfefa0331b738da1a145b79d4cc3880ed84))
+* **queue:** read a parked step's environment back through its allow-list, with no code-loading names (T7104) ([accddd0](https://github.com/teamrig/teamrig/commit/accddd06ac05869aea7d48d577710d3e444c807a))
+* **queue:** take the kit home from the dispatcher and keep only the named teamrig variables of a parked step (T7104) ([a01cbe5](https://github.com/teamrig/teamrig/commit/a01cbe5f9a82a0ea82733c953dda0654b0ef7f0c))
+* **queue:** take the shell and config-folder names from the dispatcher (T7104) ([d70a436](https://github.com/teamrig/teamrig/commit/d70a4369070c502cd20bdeaba806eb4b89462997))
+* **restore:** a tab reopened while held on the usage limit keeps its stop and comes back idle (T6924) ([267c450](https://github.com/teamrig/teamrig/commit/267c45074aab4860b4371dcca5ea0bebe4c3da87))
+* **wake:** the usage-limit resume tells the tab to re-check what it left running (T6924) ([30f2309](https://github.com/teamrig/teamrig/commit/30f23096e7fd8f556286790f9680e79981f58cc5))
+
+
+### Performance Improvements
+
+* **cli:** node-main loads the few-command ports at their first call (T7036) ([7f67894](https://github.com/teamrig/teamrig/commit/7f67894ff2d4109e7342df3144a881b608cab60f))
+* **composition:** ports that load their module at their first call (T7036) ([7c9200e](https://github.com/teamrig/teamrig/commit/7c9200e3ad3882615e307c562f58284a02f11dc7))
+
 ## [0.580.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.579.0...teamrig-v0.580.0) (2026-12-18)
 
 
