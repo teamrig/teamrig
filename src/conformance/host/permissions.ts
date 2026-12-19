@@ -175,6 +175,49 @@ const CASES: readonly PermissionsCase[] = [
     },
   },
   {
+    id: 'permissions.effective-deny-lines',
+    title: 'reports a deny line in the first file once a later file re-allows it as missing, and keeps one a later file leaves denied',
+    features: ['permissions.deny-lines'],
+    run: ({ port, world }) => {
+      const rules = port.denyRules;
+      const effective = rules.effective;
+      if (effective === undefined) {
+        return;
+      }
+      const line = port.denyLines('linux', '/people/sam')[0];
+      assert.ok(line !== undefined, 'the host has no deny line to check');
+      const places = rules.places('/people/sam', '/work/app');
+      const place = places.find((one) => one.loads === 'always') ?? places[0];
+      assert.ok(place !== undefined, 'the host names no place to read deny rules from');
+      const denyText = port.document.format(world.settings({ deny: [line] }));
+      const allowText = port.document.format(world.settings({ allow: [line] }));
+      const held = valueOf(effective([{ place, text: denyText }]), 'the effective deny lines of one file');
+      assert.ok(held.includes(line), 'a deny line in the first file is not held');
+      const overridden = valueOf(effective([{ place, text: denyText }, { place, text: allowText }]), 'the effective deny lines after a later allow');
+      assert.ok(!overridden.includes(line), 'a deny line in the first file that a later file re-allows still counts as held');
+    },
+  },
+  {
+    id: 'permissions.left-out-allow-rules',
+    title: 'names a rule an earlier overlapping deny would leave out, and names none when nothing overlaps',
+    features: ['permissions.allow-sync'],
+    run: ({ port, world }) => {
+      const leftOut = port.leftOutAllowRules;
+      if (leftOut === undefined) {
+        return;
+      }
+      const denied = port.denyLines('linux', '/people/sam')[0];
+      assert.ok(denied !== undefined, 'the host has no deny line to check');
+      const named = leftOut(world.settings({ deny: [denied] }), [denied]);
+      assert.ok(
+        named.some((one) => one.rule === denied && one.reason.trim() !== ''),
+        'a rule an earlier overlapping deny would leave out is not named',
+      );
+      const clear = leftOut(world.settings(FIRST), port.prefixAllowRules('kit list'));
+      assert.deepEqual(clear, [], 'a rule nothing denies was named as left out');
+    },
+  },
+  {
     id: 'permissions.words-prefix-allow',
     title: 'words its own allow rules for a command prefix, a different set for each prefix, and reads them back once written',
     features: ['permissions.allow-sync'],

@@ -1,7 +1,10 @@
-import { bind, SANDBOX_WRITER_CONTRACT, type SandboxWriterWorld } from '../../../conformance/index.ts';
+import { bind, PERMISSIONS_CONTRACT, SANDBOX_WRITER_CONTRACT, type SandboxWriterWorld } from '../../../conformance/index.ts';
 import { describeContracts } from '../../../testing/contracts.ts';
 import { declaration } from './declaration.ts';
 import { hookBridge } from './hook-bridge.ts';
+import { hostPaths } from './paths.ts';
+import { opencodePermissions } from './permissions.ts';
+import { opencodePermissionsWorld } from '../../../testing/opencode-permissions-world.ts';
 import { toolCallShape } from './tool-call.ts';
 
 /**
@@ -16,6 +19,8 @@ const world: SandboxWriterWorld = {
 
 const NOT_YET = 'the OpenCode bridge does not claim a rewritten tool input until slice 3 proves the host runs one';
 
+const NO_BYPASS = "OpenCode 2.5.1 has no config setting that turns every prompt off; --auto is a CLI flag teamrig's launcher never passes";
+
 const BOUND = [
   bind({
     contract: SANDBOX_WRITER_CONTRACT,
@@ -27,6 +32,11 @@ const BOUND = [
       'sandbox-writer.runs-rewrite': NOT_YET,
       'sandbox-writer.refuses': NOT_YET,
     },
+  }),
+  bind({
+    contract: PERMISSIONS_CONTRACT,
+    make: () => ({ port: opencodePermissions({ env: {}, platform: 'linux' }, hostPaths({}, 'linux')), world: opencodePermissionsWorld }),
+    without: { 'permissions.names-bypass': NO_BYPASS },
   }),
 ];
 

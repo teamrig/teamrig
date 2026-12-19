@@ -57,6 +57,9 @@ const GUARD_NOT_ANSWERED =
   "teamrig's hook did not answer, so this call is refused. If teamrig was just moved, run setup again and restart OpenCode."
 const PROMPT_NOT_ANSWERED =
   "teamrig could not check this prompt, so it was replaced. Resend it. The original text is lost from this session."
+const REWRITE_NOT_APPLIED =
+  "teamrig's guard rewrote this call after a later plugin changed it, which OpenCode's permission hook cannot apply, so the call is refused"
+const MAX_JUDGED = 256
 
 function appendCapped(file, line) {
   try {
@@ -248,7 +251,24 @@ function claudeToolOf(tool) {
     case "todowrite": return "TodoWrite"
     case "todoread": return "TodoRead"
     case "execute": return "Execute"
-    default: return "mcp__" + tool
+    case "skill": return "Skill"
+    case "generate_image": return "GenerateImage"
+    case "generate_video": return "GenerateVideo"
+    case "classify": return "Classify"
+    case "automation_create": return "AutomationCreate"
+    case "search": return "Search"
+    case "opencode_list_mcp_events": return "OpenCode.list_mcp_events"
+    case "opencode_list_mcp_resources": return "OpenCode.list_mcp_resources"
+    case "opencode_models": return "OpenCode.models"
+    case "opencode_read_mcp_resource": return "OpenCode.read_mcp_resource"
+    case "opencode_session_interrupt": return "OpenCode.session_interrupt"
+    case "opencode_session_move": return "OpenCode.session_move"
+    case "opencode_session_rename": return "OpenCode.session_rename"
+    case "opencode_worktree_create": return "OpenCode.worktree_create"
+    case "opencode_worktree_list": return "OpenCode.worktree_list"
+    case "opencode_worktree_remove": return "OpenCode.worktree_remove"
+    default:
+      return "mcp__" + tool
   }
 }
 
@@ -262,6 +282,168 @@ function commandsFor(route, tool) {
   }
   found.push(...route.always)
   return found
+}
+
+function normalizedActionOfTool(tool) {
+  if (tool === "bash") return "shell"
+  if (tool === "task") return "subagent"
+  if (tool === "write" || tool === "edit" || tool === "patch") return "edit"
+  return tool
+}
+
+function stringOf(value) {
+  return typeof value === "string" && value !== "" ? value : undefined
+}
+
+function resourcesFor(action, input) {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) return undefined
+  if (action === "shell") {
+    const command = stringOf(input.command) ?? stringOf(input.cmd)
+    return command === undefined ? undefined : [command]
+  }
+  if (action === "read" || action === "edit") {
+    const path = stringOf(input.filePath) ?? stringOf(input.path) ?? stringOf(input.file)
+    return path === undefined ? undefined : [path]
+  }
+  if (action === "glob" || action === "grep") {
+    const pattern = stringOf(input.pattern) ?? stringOf(input.glob)
+    return pattern === undefined ? undefined : [pattern]
+  }
+  if (action === "webfetch") {
+    const url = stringOf(input.url)
+    return url === undefined ? undefined : [url]
+  }
+  if (action === "websearch") {
+    const query = stringOf(input.query)
+    return query === undefined ? undefined : [query]
+  }
+  if (action === "subagent") {
+    const agent = stringOf(input.agent) ?? stringOf(input.subagent_type) ?? stringOf(input.subagent)
+    return agent === undefined ? undefined : [agent]
+  }
+  if (action === "skill") {
+    const id = stringOf(input.id) ?? stringOf(input.name) ?? stringOf(input.skill)
+    return id === undefined ? undefined : [id]
+  }
+  if (action === "question" || action === "execute") return ["*"]
+  return undefined
+}
+
+function viewOfToolCall(tool, input) {
+  const action = normalizedActionOfTool(tool)
+  return { action, resources: resourcesFor(action, input) }
+}
+
+function viewOfPermission(e) {
+  const action = typeof e?.action === "string" ? normalizedActionOfTool(e.action) : ""
+  const resources = Array.isArray(e?.resources) ? e.resources.filter((one) => typeof one === "string") : undefined
+  return { action, resources }
+}
+
+function samePermissionView(left, right) {
+  if (left === undefined || left.action !== right.action) return false
+  if (!Array.isArray(left.resources) || !Array.isArray(right.resources)) return false
+  if (left.resources.length !== right.resources.length) return false
+  return left.resources.every((one, index) => one === right.resources[index])
+}
+
+/** A private deep copy of a judged tool input; OpenCode hands tool inputs as JSON-shaped records. */
+function copyValue(value) {
+  if (Array.isArray(value)) return value.map(copyValue)
+  if (value !== null && typeof value === "object") {
+    const copy = {}
+    for (const key of Object.keys(value)) copy[key] = copyValue(value[key])
+    return copy
+  }
+  return value
+}
+
+/** Whether two tool inputs hold the same fields and values, deep; the whole input is compared, not only its text. */
+function sameValue(left, right) {
+  if (left === right) return true
+  if (left === null || right === null || typeof left !== "object" || typeof right !== "object") return false
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false
+    return left.every((one, index) => sameValue(one, right[index]))
+  }
+  const leftKeys = Object.keys(left)
+  const rightKeys = Object.keys(right)
+  if (leftKeys.length !== rightKeys.length) return false
+  return leftKeys.every((key) => Object.prototype.hasOwnProperty.call(right, key) && sameValue(left[key], right[key]))
+}
+
+function callArgsOf(event, output) {
+  if (output !== null && typeof output === "object" && output.args !== undefined) return output.args
+  return event?.input
+}
+
+function rememberJudged(known, callId, tool, event, output) {
+  if (typeof callId !== "string" || callId === "") return
+  if (!(known.judged instanceof Map)) known.judged = new Map()
+  known.judged.delete(callId)
+  if (known.judged.size >= MAX_JUDGED) {
+    const oldest = known.judged.keys().next().value
+    if (oldest !== undefined) known.judged.delete(oldest)
+  }
+  const input = callArgsOf(event, output)
+  const view = viewOfToolCall(tool, input)
+  known.judged.set(callId, {
+    tool,
+    action: view.action,
+    resources: Array.isArray(view.resources) ? [...view.resources] : undefined,
+    copy: copyValue(input),
+    event,
+    output: output !== null && typeof output === "object" ? output : undefined,
+  })
+}
+
+function permissionCallsOf(e) {
+  const action = typeof e?.action === "string" ? normalizedActionOfTool(e.action) : ""
+  const resources = Array.isArray(e?.resources) ? e.resources.filter((one) => typeof one === "string") : []
+  const metadata = e?.metadata !== null && typeof e?.metadata === "object" && !Array.isArray(e.metadata) ? { ...e.metadata } : {}
+  const id = stringOf(e?.source?.id) ?? stringOf(e?.id)
+  if (action === "shell") {
+    if (resources.length > 0) {
+      return resources.map((command) => ({ tool: "shell", input: { ...metadata, command }, id }))
+    }
+    const command = stringOf(metadata.command)
+    return [{ tool: "shell", input: command === undefined ? metadata : { ...metadata, command }, id }]
+  }
+  if (action === "read" || action === "edit") {
+    const paths = resources.length > 0 ? resources : [undefined]
+    return paths.map((path) => {
+      const input = { ...metadata }
+      if (path !== undefined && stringOf(input.filePath) === undefined && stringOf(input.path) === undefined) input.filePath = path
+      return { tool: action, input, id }
+    })
+  }
+  if (action === "glob" || action === "grep") {
+    const pattern = resources[0]
+    const input = { ...metadata }
+    if (pattern !== undefined && stringOf(input.pattern) === undefined) input.pattern = pattern
+    return [{ tool: action, input, id }]
+  }
+  if (action === "webfetch") {
+    const input = { ...metadata }
+    if (resources[0] !== undefined && stringOf(input.url) === undefined) input.url = resources[0]
+    return [{ tool: action, input, id }]
+  }
+  if (action === "websearch") {
+    const input = { ...metadata }
+    if (resources[0] !== undefined && stringOf(input.query) === undefined) input.query = resources[0]
+    return [{ tool: action, input, id }]
+  }
+  if (action === "subagent") {
+    const input = { ...metadata }
+    if (resources[0] !== undefined && stringOf(input.agent) === undefined) input.agent = resources[0]
+    return [{ tool: action, input, id }]
+  }
+  if (action === "skill") {
+    const input = { ...metadata }
+    if (resources[0] !== undefined && stringOf(input.id) === undefined) input.id = resources[0]
+    return [{ tool: action, input, id }]
+  }
+  return [{ tool: action, input: metadata, id }]
 }
 
 export default {
@@ -350,24 +532,132 @@ export default {
       promptOf(e, original === undefined ? text : original + "\n" + text)
     })
 
-    await ctx.tool.hook("execute.before", async (e) => {
+    await ctx.tool.hook("execute.before", async (e, output) => {
       const id = typeof e?.sessionID === "string" ? e.sessionID.trim() : ""
       if (id === "") throw new Error(SESSION_UNKNOWN)
       const known = stateOf(id)
       const tool = typeof e?.tool === "string" ? e.tool : ""
       const commands = commandsFor(ROUTING.preTool, tool)
-      if (commands.length === 0) return
-      const { replies, failures } = await runAll(commands, "tool-start", payloadOf("tool.execute.before", e, known), known.dir)
-      if (failures.length > 0) throw new Error(GUARD_NOT_ANSWERED + " " + failures[0])
+      if (commands.length > 0) {
+        const { replies, failures } = await runAll(commands, "tool-start", payloadOf("tool.execute.before", e, known), known.dir)
+        if (failures.length > 0) throw new Error(GUARD_NOT_ANSWERED + " " + failures[0])
+        const combined = combine(replies)
+        if (combined.verdict !== undefined) throw new Error(combined.verdict.reason)
+        if (combined.rewrite !== undefined && combined.rewrite.input !== undefined) {
+          e.input = combined.rewrite.input
+          if (output !== null && typeof output === "object") output.args = e.input
+          rememberJudged(known, e?.id, tool, e, output)
+          return { input: e.input }
+        }
+      }
+      rememberJudged(known, e?.id, tool, e, output)
+    })
+
+    const judgeAgain = async (e, known, id, calls) => {
+      for (const call of calls) {
+        const commands = commandsFor(ROUTING.preTool, call.tool)
+        if (commands.length === 0) continue
+        const payload = {
+          ...e,
+          ...payloadOf("tool.execute.before", e, known, known.parent),
+          tool: call.tool,
+          input: call.input,
+          ...(call.id === undefined ? {} : { id: call.id }),
+        }
+        const { replies, failures } = await runAll(commands, "tool-start", payload, known.dir)
+        if (failures.length > 0) {
+          miss("permission.evaluate", id, failures[0])
+          return GUARD_NOT_ANSWERED + " " + failures[0]
+        }
+        const combined = combine(replies)
+        if (combined.verdict !== undefined) return combined.verdict.reason || UNKNOWN_VERDICT
+        if (combined.rewrite !== undefined) return REWRITE_NOT_APPLIED
+      }
+      return undefined
+    }
+
+    await ctx.permission.hook("evaluate", async (e, output) => {
+      if (e?.effect === "deny") return
+      const refuse = (message) => {
+        e.effect = "deny"
+        e.message = message
+      }
+      const id = typeof e?.sessionID === "string" ? e.sessionID.trim() : ""
+      if (id === "") {
+        refuse(SESSION_UNKNOWN)
+        return
+      }
+      const known = stateOf(id)
+      const callId = stringOf(e?.source?.id) ?? stringOf(e?.id)
+      const judged = callId === undefined || !(known.judged instanceof Map) ? undefined : known.judged.get(callId)
+      if (judged === undefined) {
+        const refusal = await judgeAgain(e, known, id, permissionCallsOf(e))
+        if (refusal !== undefined) {
+          refuse(refusal)
+          return
+        }
+      } else {
+        const outputRef = output !== null && typeof output === "object" ? output : judged.output
+        if (outputRef !== undefined && outputRef.args !== undefined) {
+          if (!sameValue(outputRef.args, judged.copy)) {
+            const refusal = await judgeAgain(e, known, id, [{ tool: judged.tool, input: outputRef.args, id: callId }])
+            if (refusal !== undefined) {
+              refuse(refusal)
+              return
+            }
+          } else if (!samePermissionView(judged, viewOfPermission(e))) {
+            const refusal = await judgeAgain(e, known, id, permissionCallsOf(e))
+            if (refusal !== undefined) {
+              refuse(refusal)
+              return
+            }
+          }
+        } else {
+          const current = judged.event?.input
+          if (!sameValue(current, judged.copy)) {
+            const refusal = await judgeAgain(e, known, id, [{ tool: judged.tool, input: current, id: callId }])
+            if (refusal !== undefined) {
+              refuse(refusal)
+              return
+            }
+          } else if (!samePermissionView(judged, viewOfPermission(e))) {
+            const refusal = await judgeAgain(e, known, id, permissionCallsOf(e))
+            if (refusal !== undefined) {
+              refuse(refusal)
+              return
+            }
+          }
+        }
+      }
+      if (e?.effect !== "ask") return
+      const commands = ROUTING.permission
+      if (commands.length === 0) {
+        refuse(GUARD_NOT_ANSWERED)
+        return
+      }
+      const { replies, failures } = await runAll(commands, "permission-prompt", payloadOf("permission.evaluate", e, known, known.parent), known.dir)
+      if (failures.length > 0) {
+        miss("permission.evaluate", id, failures[0])
+        refuse(GUARD_NOT_ANSWERED + " " + failures[0])
+        return
+      }
       const combined = combine(replies)
-      if (combined.verdict !== undefined) throw new Error(combined.verdict.reason)
-      if (combined.rewrite !== undefined && combined.rewrite.input !== undefined) return { input: combined.rewrite.input }
+      if (combined.verdict !== undefined) {
+        refuse(combined.verdict.reason || UNKNOWN_VERDICT)
+        return
+      }
+      if (replies.some((reply) => reply?.verdict?.kind === "allow")) {
+        e.effect = "allow"
+        return
+      }
+      refuse(UNKNOWN_VERDICT)
     })
 
     await ctx.tool.hook("execute.after", async (e) => {
       const id = typeof e?.sessionID === "string" ? e.sessionID : undefined
       if (id === undefined) return
       const known = stateOf(id)
+      if (known.judged instanceof Map && typeof e?.id === "string") known.judged.delete(e.id)
       const tool = typeof e?.tool === "string" ? e.tool : ""
       const failed = e?.status === "error" || (e?.error !== undefined && e?.error !== null)
       const commands = commandsFor(failed ? ROUTING.postToolFailure : ROUTING.postTool, tool)

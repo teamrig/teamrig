@@ -7,7 +7,7 @@ import { homeRelative } from '../core/paths.ts';
 import { ALLOW_COMMANDS, allowRulesOf, allowRulesProbe } from '../permissions/allow-sync.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import { readPlacedTexts } from '../doctor/deny-lines.ts';
-import type { HostBlockRule, HostPermissions, PermissionsAnswer } from '../ports/host/index.ts';
+import type { HostBlockRule, HostPermissions, LeftOutAllowRule, PermissionsAnswer } from '../ports/host/index.ts';
 import { readAllowRecord } from './allow-record.ts';
 import { permissionsIfKept } from './host.ts';
 import { permissionsTargetOf } from './permissions-file.ts';
@@ -30,6 +30,8 @@ export interface AutoModeInstall {
   readonly state: InstallState;
   /** The rules that stop or ask before a teamrig command, in any file a session reads; undefined on a host whose adapter cannot tell. */
   readonly blocks: readonly PlacedBlockRule[] | undefined;
+  /** Rules among teamrig's own allow rules the host's writer leaves out because the person's deny overlaps them, with why. */
+  readonly leftOut: readonly LeftOutAllowRule[];
 }
 
 /** The rules the record says a sync wrote into this file; none when the record cannot be read, which `automode install` refuses with its reason. */
@@ -83,22 +85,31 @@ export async function readAutoModeInstall(runtime: CliRuntime, paths: Pick<TeamP
   const { routes } = permissions;
   const held = routes?.uninstallRoutes(settings, kitTag(paths.team));
   const allow = permissions.read(settings).allow;
+  const wanted = allowRulesOf(permissions, ALLOW_COMMANDS);
   const state = installStateOf({
     wantedLines: routes === undefined ? [] : kitLines(autoModeFactsOf(paths.team, homeRelative(paths.home, runtime.userHome), config, automodeCodeHostOf(config))),
     heldLines: held?.ok === true ? held.value.removed : [],
     missingRules: probe.ok ? probe.value.missing : [],
-    wantedRules: allowRulesOf(permissions, ALLOW_COMMANDS).length,
+    wantedRules: wanted.length,
     owned,
     allow: allow.ok ? allow.value : [],
   });
-  return { path: target.settingsPath, state, blocks: await blocksOf(runtime, permissions, { path: target.settingsPath, settings }, project) };
+  const leftOut = permissions.leftOutAllowRules?.(settings, wanted) ?? [];
+  return { path: target.settingsPath, state, blocks: await blocksOf(runtime, permissions, { path: target.settingsPath, settings }, project), leftOut };
 }
 
 /** The flag line of an install that does not stand, or of host rules that stop teamrig; none while both are fine. */
 export function autoModeInstallTexts(install: AutoModeInstall, team: string): string[] {
-  const { path, state, blocks } = install;
+  const { path, state, blocks, leftOut } = install;
   const texts: string[] = [];
   const owners = "it changes the person's permission settings, the owner's call";
+  if (leftOut.length > 0) {
+    const named = leftOut.map((one) => `${one.rule} (${one.reason})`).join('; ');
+    texts.push(
+      `AUTOMODE-LEFT-OUT ${path} leaves out ${String(leftOut.length)} of teamrig's allow rule(s) so your own deny still holds: ${named}. ` +
+        `Change your rules or their order yourself, then run \`${INSTALL_LINE}\``,
+    );
+  }
   if (state.kind === 'wiped') {
     texts.push(
       `AUTOMODE-WIPED ${path} no longer holds the ${String(state.lostRules)} allow rule(s) teamrig wrote there nor team ${team}'s auto mode lines: ` +

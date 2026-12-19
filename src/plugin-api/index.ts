@@ -7,6 +7,7 @@ export { OSES, isManifest, isOs, isProofRef, isSupport, manifestProblems, proved
 export { MAX_LEVEL_LABEL, NAMED_LEVELS, isLevelNames, type LevelName, type LevelNames, type NamedLevel } from '../register/level-names.ts';
 export { ADAPTER_ID, adapterEntry, declarationProblems, type AdapterDeclaration, type AdapterEntry, type EntryFunction } from './declaration.ts';
 export { defineHost, hostAdapterProblems, hostDeclarationProblems, isHostAdapter, isHostDeclaration, type HostAdapter, type HostDeclaration, type HostDeps } from './host.ts';
+export { readApplyPatch, type PatchOperation, type PatchReading, type PatchSyntax } from '../hooks/apply-patch.ts';
 export { HOST_PORT_FEATURES, isHostPortName, portFeatureProblems } from './port-features.ts';
 export { installRouteProblems } from './install-route.ts';
 export {
@@ -180,6 +181,7 @@ export {
   type InputOrigin,
   type InstallReach,
   type KitLauncherLines,
+  type LeftOutAllowRule,
   type MarketplaceRef,
   type MarketplaceSource,
   type MessageCall,

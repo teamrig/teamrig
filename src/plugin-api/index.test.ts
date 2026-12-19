@@ -122,6 +122,7 @@ describe('the plugin API surface', () => {
       'portFeatureProblems',
       'powerShellRequest',
       'provedOn',
+      'readApplyPatch',
       'recordField',
       'refusalOf',
       'repoTokenName',

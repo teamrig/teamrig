@@ -2,6 +2,7 @@ import { defineHost, unsupported } from '../../../plugin-api/index.ts';
 import { declaration } from './declaration.ts';
 import { hookBridge } from './hook-bridge.ts';
 import { hostPaths } from './paths.ts';
+import { opencodePermissions } from './permissions.ts';
 import { toolCallShape } from './tool-call.ts';
 import { opencodeUserHooks } from './user-hooks.ts';
 
@@ -25,7 +26,7 @@ export default defineHost({
       paths,
       // OpenCode names no file of its own as a secret home; the guards read the core's list.
       secrets: { secretFiles: () => [] },
-      permissions: unsupported('OpenCode permissions port is not built yet'),
+      permissions: opencodePermissions(deps, paths),
       plugin: unsupported('OpenCode plugin store port is not built yet'),
       launcher: unsupported('OpenCode session launcher port is not built yet'),
       models: unsupported('OpenCode models port is not built yet'),

@@ -30,13 +30,46 @@ describe('the hooks-file routing table', () => {
     assert.equal(buildRouting({}, ROOT), undefined);
   });
 
-  it('maps an OpenCode tool to the Claude tool name its matcher uses', () => {
+  it('maps a known OpenCode tool to the Claude tool name its matcher uses', () => {
     assert.equal(claudeToolOf('bash'), 'Bash');
     assert.equal(claudeToolOf('read'), 'Read');
     assert.equal(claudeToolOf('write'), 'Write');
     assert.equal(claudeToolOf('task'), 'Task');
     assert.equal(claudeToolOf('question'), 'AskUserQuestion');
-    assert.equal(claudeToolOf('some_mcp'), 'mcp__some_mcp');
+    assert.equal(claudeToolOf('skill'), 'Skill');
+    assert.equal(claudeToolOf('generate_image'), 'GenerateImage');
+  });
+
+  it('maps only the known opencode_* built-ins by exact name, and any other name to mcp__ for output redaction', () => {
+    const known: Readonly<Record<string, string>> = {
+      opencode_list_mcp_events: 'OpenCode.list_mcp_events',
+      opencode_list_mcp_resources: 'OpenCode.list_mcp_resources',
+      opencode_models: 'OpenCode.models',
+      opencode_read_mcp_resource: 'OpenCode.read_mcp_resource',
+      opencode_session_interrupt: 'OpenCode.session_interrupt',
+      opencode_session_move: 'OpenCode.session_move',
+      opencode_session_rename: 'OpenCode.session_rename',
+      opencode_worktree_create: 'OpenCode.worktree_create',
+      opencode_worktree_list: 'OpenCode.worktree_list',
+      opencode_worktree_remove: 'OpenCode.worktree_remove',
+    };
+    for (const [tool, name] of Object.entries(known)) {
+      assert.equal(claudeToolOf(tool), name, tool);
+    }
+    assert.equal(claudeToolOf('opencode_something'), 'mcp__opencode_something');
+    assert.equal(claudeToolOf('atlassian_search'), 'mcp__atlassian_search');
+    assert.equal(claudeToolOf('unknown_tool'), 'mcp__unknown_tool');
+    assert.equal(claudeToolOf('generate_image'), 'GenerateImage');
+    assert.equal(claudeToolOf('classify'), 'Classify');
+    assert.equal(claudeToolOf('generate_video'), 'GenerateVideo');
+    assert.equal(claudeToolOf('automation_create'), 'AutomationCreate');
+    const mcpMatcher = { matchers: [{ matcher: 'mcp__.*', commands: [{ entry: 'dist/cli/main.js', args: ['mcp'], timeoutMs: 1 }] }], always: [] };
+    assert.deepEqual(commandsFor(mcpMatcher, 'atlassian_search').map((one) => one.args), [['mcp']]);
+    assert.deepEqual(commandsFor(mcpMatcher, 'opencode_something').map((one) => one.args), [['mcp']]);
+    assert.deepEqual(commandsFor(mcpMatcher, 'generate_image'), []);
+    assert.deepEqual(commandsFor(mcpMatcher, 'unknown_tool').map((one) => one.args), [['mcp']]);
+    assert.deepEqual(commandsFor(mcpMatcher, 'classify'), []);
+    assert.deepEqual(commandsFor(mcpMatcher, 'opencode_session_rename'), []);
   });
 
   it('gives each tool only the commands its matcher names, and always the no-matcher ones', () => {
@@ -66,7 +99,10 @@ describe('the hooks-file routing table', () => {
     assert.ok(commandsFor(routing.preTool, 'read').every((one) => !one.args.includes('push-guard')));
     assert.ok(commandsFor(routing.preTool, 'bash').some((one) => one.args.includes('push-guard')));
     assert.ok(commandsFor(routing.preTool, 'task').some((one) => one.args.includes('helper-gate')));
-    assert.ok(commandsFor(routing.postTool, 'some_mcp').some((one) => one.args.includes('secret-redact')));
+    assert.ok(commandsFor(routing.postTool, 'some_search').some((one) => one.args.includes('secret-redact')));
+    assert.ok(commandsFor(routing.postTool, 'unknown_tool').some((one) => one.args.includes('secret-redact')));
+    assert.ok(!commandsFor(routing.postTool, 'classify').some((one) => one.args.includes('secret-redact')));
+    assert.ok(!commandsFor(routing.postTool, 'skill').some((one) => one.args.includes('secret-redact')));
   });
 
   it('skips a handler, group or event it cannot read, and keeps the commands it can', () => {
@@ -113,6 +149,8 @@ describe('the hooks-file routing table', () => {
     for (const [tool, name] of [
       ['shell', 'Bash'], ['grep', 'Grep'], ['glob', 'Glob'], ['patch', 'Write'], ['webfetch', 'WebFetch'], ['websearch', 'WebSearch'],
       ['subagent', 'Task'], ['message', 'SendMessage'], ['todowrite', 'TodoWrite'], ['todoread', 'TodoRead'], ['execute', 'Execute'],
+      ['skill', 'Skill'], ['generate_image', 'GenerateImage'], ['classify', 'Classify'], ['generate_video', 'GenerateVideo'],
+      ['automation_create', 'AutomationCreate'], ['search', 'Search'], ['opencode_session_rename', 'OpenCode.session_rename'],
     ] as const) {
       assert.equal(claudeToolOf(tool), name);
     }

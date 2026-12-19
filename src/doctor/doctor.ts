@@ -12,7 +12,7 @@ import type { TimeZone } from '../core/zone.ts';
 import { unreadSince } from '../inbox/inbox.ts';
 import type { Unread } from '../inbox/unread.ts';
 import type { RenameLogRead } from '../names/rename.ts';
-import type { RoutingOverride } from '../ports/host/index.ts';
+import type { PermissionsAnswer, RoutingOverride } from '../ports/host/index.ts';
 import { wideAllowText } from '../permissions/report.ts';
 import type { WideAllow } from '../permissions/trim.ts';
 import type { SharedTaskId } from '../register/shared-ids.ts';
@@ -151,6 +151,8 @@ export interface SecretDeny {
   readonly unreadableDropsAll: boolean;
   readonly addTo: string;
   howToAdd(file: string, lines: readonly string[]): string;
+  /** The host's `HostDenyRules.effective` result when it has one; undefined on a host where a deny always beats an allow. */
+  readonly effective?: PermissionsAnswer<readonly string[]>;
 }
 
 /** A context finding and the budget it runs over: at most one stands per budget, so the budget names it while it stands. */
@@ -583,7 +585,7 @@ export function denyFindings(deny: SecretDeny | undefined): DenyFinding[] {
     return [];
   }
   const { files, lines, unreadableDropsAll, addTo, howToAdd } = deny;
-  const missing = missingDenyLines(files, lines, unreadableDropsAll);
+  const missing = missingDenyLines(files, lines, unreadableDropsAll, deny.effective);
   const unreadable = files.flatMap((settings) => (settings.kind === 'unreadable' ? [`${settings.path} (${settings.problem})`] : []));
   if (missing.length === 0) {
     return unreadable.length === 0 ? [] : [{ kind: 'deny-missing', detail: unreadableOnlyText(unreadable, unreadableDropsAll) }];

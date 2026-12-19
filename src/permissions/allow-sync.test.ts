@@ -162,8 +162,17 @@ describe('planAllowSync', () => {
     assert.ok(first.ok && first.value.settings !== undefined);
     assert.deepEqual(planAllowSync(PERMISSIONS, first.value.settings, first.value.owned), {
       ok: true,
-      value: { settings: undefined, removed: [], added: [], owned: first.value.owned },
+      value: { settings: undefined, removed: [], added: [], owned: first.value.owned, leftOut: [] },
     });
+  });
+
+  it("names the rules the host's writer leaves out and adds neither to added nor to owned", () => {
+    const leftOut: HostPermissions = { ...PERMISSIONS, leftOutAllowRules: (_settings, allow) => allow.filter((rule) => rule === 'Bash(teamrig list *)').map((rule) => ({ rule, reason: 'an earlier deny' })) };
+    const plan = planAllowSync(leftOut, settings([]), [], ['list']);
+    assert.ok(plan.ok);
+    assert.deepEqual(plan.value.added, ['PowerShell(teamrig list *)']);
+    assert.deepEqual(plan.value.owned, ['PowerShell(teamrig list *)']);
+    assert.deepEqual(plan.value.leftOut, [{ rule: 'Bash(teamrig list *)', reason: 'an earlier deny' }]);
   });
 
   it("on an update takes out only the owned rules no longer synced and adds the new ones, the person's kept in place", () => {

@@ -1,6 +1,6 @@
 # OpenCode v2 as an agent host: the study
 
-> **Status: proposed** (written 2026-12-12, agreed on 2026-12-13 in
+> **Status: accepted** (written 2026-12-12, agreed on 2026-12-13 in
 > [#3367](https://github.com/teamrig/teamrig/issues/3367#issuecomment-7674167799)). It becomes **accepted** when this
 > study's pull request merges. This is a design record, not a description of how teamrig works today: nothing here is
 > built yet. Facts marked **(live)** were read on OpenCode **2.5.1** on native Windows and in WSL2 Ubuntu 26.04. Facts

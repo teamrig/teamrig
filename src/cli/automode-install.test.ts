@@ -10,15 +10,20 @@ import { homeRelative } from '../core/paths.ts';
 import { ALLOW_COMMANDS, allowRulesOf } from '../permissions/allow-sync.ts';
 import { cliShimPaths } from '../restore/cli-launcher.ts';
 import { CliHarness, KIT, TEAM, TEAM_HOME, USER_HOME } from '../testing/cli-harness.ts';
-import { FAKE_PINS_SETTING, NO_PATHS_HOST, NO_ROUTES_HOST, PINS_HOST, SESSIONS_ONLY_HOST } from '../testing/host.ts';
+import { FAKE_PINS_SETTING, LEGACY_PERMISSION_HOST, LEGACY_PERMISSION_SETTINGS, NO_PATHS_HOST, NO_ROUTES_HOST, PINS_HOST, SESSIONS_ONLY_HOST } from '../testing/host.ts';
 import { shippedPermissions } from '../testing/shipped-permissions.ts';
 import { EXIT } from './runtime.ts';
 
 const PERMISSIONS = shippedPermissions();
 const SETTINGS = join(USER_HOME, '.claude', 'settings.json');
+const LEGACY_SETTINGS = LEGACY_PERMISSION_SETTINGS(USER_HOME);
 const BACKUP = join(KIT, 'backups', 'claude-settings.json');
 /** The record of the allow rules install wrote. */
 const RECORD = join(KIT, 'synced-allow-rules.json');
+const LEGACY_OPTIONS = { host: LEGACY_PERMISSION_HOST, platform: 'linux' } as const;
+const DENY_BEFORE_BASH = formatConfig({ permission: { '*': 'deny', bash: { ls: 'allow' } } });
+const DENY_BEFORE_BASH_WITH_STALE = formatConfig({ permission: { '*': 'deny', bash: { ls: 'allow', 'teamrig budget *': 'allow' } } });
+const LEFT_OUT_NOTE = 'NOTE permission allow rules: bash(teamrig list *) is left out: the earlier permission key "*" denies "*" (the last matching rule wins, so writing this allow would override your deny)';
 const WHERE = `${SETTINGS} ${routesSettingOf()}`;
 
 function routesSettingOf(): string {
@@ -248,6 +253,37 @@ describe('teamrig automode install', () => {
       assert.deepEqual([result.code, result.stdout], [EXIT.refused, ['REFUSED no permission rule is kept']], command);
       assert.deepEqual([kit.files.get(SETTINGS), kit.files.get(BACKUP)], [original, undefined], command);
     }
+  });
+
+  it("previews the NOTE naming each allow rule left out after a person's earlier wildcard deny, keeping the settings file as it was", async () => {
+    const kit = await withSettings(undefined);
+    await kit.files.write(LEGACY_SETTINGS, DENY_BEFORE_BASH_WITH_STALE);
+    await kit.files.write(RECORD, formatConfig({ [LEGACY_SETTINGS]: ['bash(teamrig budget *)'] }));
+    const result = await kit.run(['automode', 'install'], LEGACY_OPTIONS);
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.equal(result.stdout[0], 'PREVIEW nothing written (add --yes to write)');
+    assert.ok(result.stdout.includes(LEFT_OUT_NOTE), result.stdout.join('\n'));
+    assert.equal(kit.files.get(LEGACY_SETTINGS), DENY_BEFORE_BASH_WITH_STALE);
+  });
+
+  it("writes with --yes and prints the NOTE naming each allow rule left out after a person's earlier wildcard deny", async () => {
+    const kit = await withSettings(undefined);
+    await kit.files.write(LEGACY_SETTINGS, DENY_BEFORE_BASH_WITH_STALE);
+    await kit.files.write(RECORD, formatConfig({ [LEGACY_SETTINGS]: ['bash(teamrig budget *)'] }));
+    const result = await kit.run(['automode', 'install', '--yes'], LEGACY_OPTIONS);
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.match(result.stdout[0] ?? '', /^WROTE the changes below; the old settings file is at /u);
+    assert.ok(result.stdout.includes(LEFT_OUT_NOTE), result.stdout.join('\n'));
+    assert.deepEqual(JSON.parse(kit.files.get(LEGACY_SETTINGS) ?? '{}'), { permission: { '*': 'deny', bash: { ls: 'allow' } } });
+  });
+
+  it('prints the NOTE on UNCHANGED when nothing is written but an allow rule is still left out', async () => {
+    const kit = await withSettings(undefined);
+    await kit.files.write(LEGACY_SETTINGS, DENY_BEFORE_BASH);
+    const result = await kit.run(['automode', 'install', '--yes'], LEGACY_OPTIONS);
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.equal(result.stdout[0], `UNCHANGED ${LEGACY_SETTINGS}: teamrig's allow rules are already there`);
+    assert.ok(result.stdout.includes(LEFT_OUT_NOTE), result.stdout.join('\n'));
   });
 });
 

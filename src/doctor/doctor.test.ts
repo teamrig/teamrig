@@ -491,7 +491,12 @@ describe('doctorFindings of the auto mode install (T6902)', () => {
   it('prints each line the install check gives as its own WARN, and nothing when it gives none', () => {
     const wiped = 'AUTOMODE-WIPED /u/.claude/settings.json no longer holds the 2 allow rule(s) teamrig wrote there';
     const blocked = 'AUTOMODE-BLOCKED 1 rule(s) stop or ask before teamrig commands';
-    assert.deepEqual(lines(input({ autoModeInstall: [wiped, blocked] })), [`WARN automode-install ${wiped}`, `WARN automode-install ${blocked}`]);
+    const leftOut = 'AUTOMODE-LEFT-OUT /u/.config/opencode/opencode.json leaves out 1 of teamrig\'s allow rule(s) so your own deny still holds: bash(teamrig list *) (the earlier permission key "*" denies "*")';
+    assert.deepEqual(lines(input({ autoModeInstall: [leftOut, wiped, blocked] })), [
+      `WARN automode-install ${leftOut}`,
+      `WARN automode-install ${wiped}`,
+      `WARN automode-install ${blocked}`,
+    ]);
     assert.deepEqual(lines(input({ autoModeInstall: [] })), []);
   });
 });

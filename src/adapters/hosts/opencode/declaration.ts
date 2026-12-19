@@ -10,13 +10,24 @@ const LATER = (what: string, slice: string): Support => ({
 });
 
 /** A live run that backs a row on `os`, under its heading on the proof page. */
-const proof = (os: 'windows' | 'linux', heading: string) => ({ os, toolVersion: '2.5.1', date: '2026-12-14', evidence: `proofs/opencode.md#${heading}` });
+const proof = (os: 'windows' | 'linux', heading: string, date = '2026-12-14') => ({ os, toolVersion: '2.5.1', date, evidence: `proofs/opencode.md#${heading}` });
+
+/** Linux live proofs are skipped; a row without one says so in its notice. */
+const NOT_LINUX = 'not proved on Linux';
+
+const withLinux = (notice: string, proofs: readonly ReturnType<typeof proof>[]): string =>
+  proofs.some((one) => one.os === 'linux') ? notice : `${notice}; ${NOT_LINUX}`;
 
 /** A row the adapter serves partly, with a live proof behind the part that works. */
-const PROVED_PART = (missing: string, notice: string, proofs: readonly ReturnType<typeof proof>[]): Support => ({ kind: 'partial', missing, notice, proofs });
+const PROVED_PART = (missing: string, notice: string, proofs: readonly ReturnType<typeof proof>[]): Support => ({
+  kind: 'partial',
+  missing,
+  notice: withLinux(notice, proofs),
+  proofs,
+});
 
 /** A row the adapter serves partly, with the one thing still missing and the notice a person reads. */
-const PART = (missing: string, notice: string): Support => ({ kind: 'partial', missing, notice, proofs: [] });
+const PART = (missing: string, notice: string): Support => ({ kind: 'partial', missing, notice: `${notice}; ${NOT_LINUX}`, proofs: [] });
 
 export const declaration: HostDeclaration = {
   apiVersion: '2.0.0',
@@ -34,7 +45,7 @@ export const declaration: HostDeclaration = {
   repoGlobs: ['AGENTS.md', 'CLAUDE.md', '**/.opencode/**', 'opencode.json', 'opencode.jsonc'],
   manifest: {
     'rules.session-start': PROVED_PART('live tasks in the start text, and a macOS run', 'the rules and the session registration are proved on Windows and Linux; live tasks are not', [proof('windows', 'rulessession-start'), proof('linux', 'rulessession-start')]),
-    'rules.instruction-files': PART('a live run on a clean config, Windows and Linux', 'OpenCode reads AGENTS.md and a lone CLAUDE.md; 2.5.1 is the minimum because a lone CLAUDE.md loads there'),
+    'rules.instruction-files': PART('a live run on a clean config on Windows', 'OpenCode reads AGENTS.md and a lone CLAUDE.md; 2.5.1 is the minimum because a lone CLAUDE.md loads there'),
     'rules.rules-folder': PART('a rules folder route', 'OpenCode has no rules folder; point its instructions array at the files'),
     'rules.memory': CANNOT('OpenCode has no per-project memory index; team facts stay in teamrig notes and skills'),
     'rules.start-size': PART('a measured cap and its live proof', "the context hook sees the whole system prompt; teamrig's part is measured, not capped yet"),
@@ -42,18 +53,18 @@ export const declaration: HostDeclaration = {
     'context.compact-hold': CANNOT("OpenCode's session.compaction can supply a summary but cannot hold the compaction"),
     'context.size': LATER('The usage and export readers', 'usage'),
     'context.refresh': LATER('A fresh start by process', 'identity and sessions'),
-    'hooks.pretool-guard': PART("slice 3's live guard proof and the shell-write closure", "the bridge runs teamrig's guards on tool.execute.before; permission.evaluate is not bridged yet"),
-    'hooks.file-guard': PART('the shell-write guard and its live proof', 'a shell redirection still writes a denied file; slice 3 reuses the core shell-command guard'),
+    'hooks.pretool-guard': PROVED_PART('the shell-write closure and a replaced input object that keeps the same action and resources on a host that passes no output object', "the bridge runs teamrig's guards on tool.execute.before and permission.evaluate; a refusal inside a subagent, an explicit-allow permission.evaluate and the later-plugin rewrite mitigation are proved on Windows 2.5.1; in-place changes to the judged input and replacements that change action or resources are judged again, and the shim keeps a passed output object and compares output.args when the host gives one; on 2.5.1 the hook receives only its event, with no output object or output.args, so a replacement that keeps the same action and resources cannot be read at permission.evaluate", [proof('windows', 'hookspretool-guard', '2026-12-17')]),
+    'hooks.file-guard': PROVED_PART('the shell-write closure and a live patch tool run on the free model', 'the install guard refuses a shell redirection to the guarded kit and a patch to a guarded file; a patch the reader cannot read is refused at the pre-tool step, and permission.evaluate fires for an allow-covered patch call with each hunk path', [proof('windows', 'hooksfile-guard', '2026-12-16'), proof('windows', 'permissionevaluate-firing-for-an-allow-covered-patch-call', '2026-12-17')]),
     'hooks.exec-review': CANNOT('OpenCode has no review surface, so teamrig exec stays refused'),
     'hooks.readonly-allow': PART('a live allow proof', 'read-only allow rules or effect allow are unproved on 2.5.1'),
     'hooks.ask-refuse': PART('the question tool deny proof', 'the question tool is seen; slice 3 denies it while asks are off'),
-    'hooks.permission-refuse': PART('the asks-off deny proof', 'permission.evaluate is not bridged yet; slice 3 denies every action while asks are off'),
-    'hooks.output-redact': PART('a live result replacement proof', 'tool.execute.after can replace a result; the shim maps toolOutput to it'),
+    'hooks.permission-refuse': PROVED_PART('a Linux run', 'permission.evaluate is bridged for ask; a one-shot run with a bash ask refused the call on Windows 2.5.1', [proof('windows', 'hookspermission-refuse', '2026-12-16')]),
+    'hooks.output-redact': PART('a live result replacement proof', 'tool.execute.after can replace a result; the shim maps toolOutput to it, and a tool name outside the built-in switch maps to mcp__ so secret-redact runs on it, while the ten known opencode_* built-ins keep their own names'),
     'hooks.prompt-secret': PROVED_PART('a readable refusal; a secret is redacted, never refused', 'the prompt hook replaces the text; a throw is HTTP 500 and the prompt is not admitted', [proof('windows', 'hooksprompt-secret')]),
     'hooks.tool-failure': PART('a live error-text proof', 'tool.execute.after carries status and error.message'),
     'hooks.sandbox-writer': PART('a sandbox route; OpenCode documents no sandbox', 'there is no sandbox to escape, but the row waits for a live proof'),
-    'permissions.deny-lines': LATER('The permissions writer and its doctor', 'guards'),
-    'permissions.allow-sync': LATER('The allow sync', 'guards'),
+    'permissions.deny-lines': PART('a live proof of the deny-line doctor on OpenCode 2.5.1', 'the doctor reads the legacy permission object and the v2 permissions list, counts a v2-only deny as missing, reports a deny a later rule overrides, and includes OPENCODE_CONFIG in its effective places; OPENCODE_CONFIG_CONTENT is a known gap it does not read; teamrig never writes deny lines'),
+    'permissions.allow-sync': PART('a live proof of the allow sync on OpenCode 2.5.1', "automode install writes only allow rules into the legacy permission object, keeping the person's order, comments and rules; a new allow that an earlier overlapping deny (wildcards and aliases included) would put after that deny is left out, never reordering the person's keys, and is named with why in automode install output and the doctor"),
     'permissions.auto-mode-routes': CANNOT("OpenCode's --auto approves every permission not denied; teamrig's launcher never passes it"),
     'sessions.open': LATER('The launcher', 'identity and sessions'),
     'sessions.resume': LATER('The launcher and session reader', 'identity and sessions'),

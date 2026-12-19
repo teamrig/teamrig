@@ -14,7 +14,7 @@ const mode = JSON.parse(readFileSync(join(here, "mode.json"), "utf8"));
 let input = "";
 process.stdin.on("data", (chunk) => { input += chunk; });
 process.stdin.on("end", () => {
-  appendFileSync(join(here, "calls.log"), JSON.stringify({ argv: process.argv.slice(2), input: input.length }) + "\n");
+  appendFileSync(join(here, "calls.log"), JSON.stringify({ argv: process.argv.slice(2), input: input.length, payload: input }) + "\n");
   if (mode.kind === "exit") process.exit(mode.code);
   if (mode.kind === "hang") { setTimeout(() => {}, 60000); return; }
   if (mode.kind === "raw") { process.stdout.write(mode.text); process.exit(0); }
@@ -23,7 +23,7 @@ process.stdin.on("end", () => {
 });
 `;
 
-export type FakeHook = (event: Record<string, unknown>) => Promise<unknown> | unknown;
+export type FakeHook = (...args: readonly unknown[]) => Promise<unknown> | unknown;
 
 export interface FakeEvent {
   readonly type: string;
@@ -88,11 +88,11 @@ export interface Harness {
   readonly hooks: ReadonlyMap<string, FakeHook>;
   readonly synthetic: readonly unknown[];
   readonly mode: (mode: Record<string, unknown>) => void;
-  readonly calls: () => readonly { readonly argv: readonly string[]; readonly input: number }[];
+  readonly calls: () => readonly { readonly argv: readonly string[]; readonly input: number; readonly payload: string }[];
   readonly stamp: () => Record<string, unknown> | undefined;
   readonly misses: () => readonly Record<string, unknown>[];
   readonly timings: () => readonly Record<string, unknown>[];
-  readonly run: (name: string, event: Record<string, unknown>) => Promise<unknown>;
+  readonly run: (name: string, event: Record<string, unknown>, ...rest: readonly unknown[]) => Promise<unknown>;
   readonly pushEvent: (event: FakeEvent) => void;
   readonly cleanup: () => void;
 }
@@ -104,6 +104,8 @@ export interface HarnessOptions {
   readonly events?: readonly FakeEvent[];
   /** A load stamp written before the plugin loads, to prove a newer format is not overwritten. */
   readonly initialStamp?: string;
+  /** Test-only overrides of the hooks file's timeouts, for specs that start many launchers at once. */
+  readonly timeouts?: BridgeOptions['timeouts'];
 }
 
 function lines(file: string): readonly Record<string, unknown>[] {
@@ -146,7 +148,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     dir,
     routing,
     logMaxBytes: options.logMaxBytes ?? 4096,
-    timeouts: { guardMs: 2000, textMs: 2000, toolEndMs: 2000 },
+    timeouts: options.timeouts ?? { guardMs: 5000, textMs: 2000, toolEndMs: 2000 },
   };
   const file = join(dir, 'index.ts');
   writeFileSync(file, bridgePluginSource(bridge));
@@ -197,7 +199,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     hooks,
     synthetic,
     mode: (mode) => writeFileSync(join(cli, 'mode.json'), JSON.stringify(mode)),
-    calls: () => lines(join(cli, 'calls.log')).map((line) => ({ argv: Array.isArray(line['argv']) ? line['argv'].filter((word): word is string => typeof word === 'string') : [], input: typeof line['input'] === 'number' ? line['input'] : 0 })),
+    calls: () => lines(join(cli, 'calls.log')).map((line) => ({ argv: Array.isArray(line['argv']) ? line['argv'].filter((word): word is string => typeof word === 'string') : [], input: typeof line['input'] === 'number' ? line['input'] : 0, payload: typeof line['payload'] === 'string' ? line['payload'] : '' })),
     stamp: () => {
       try {
         const value: unknown = JSON.parse(readFileSync(join(dir, 'load-stamp.json'), 'utf8'));
@@ -208,10 +210,10 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     },
     misses: () => lines(join(dir, 'misses.jsonl')),
     timings: () => lines(join(dir, 'timings.jsonl')),
-    run: async (name, event) => {
+    run: async (name, event, ...rest) => {
       const hook = hooks.get(name);
       if (hook === undefined) throw new Error(`the plugin registered no ${name} hook`);
-      return hook(event);
+      return hook(event, ...rest);
     },
     pushEvent,
     cleanup: () => {
