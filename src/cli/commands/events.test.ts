@@ -1,6 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
+import { CONFIG_MIGRATIONS, type ConfigFormat } from '../../config/migrate.ts';
+import { CONFIG_VERSION } from '../../config/types.ts';
+import type { Files } from '../../core/files.ts';
 import { isRecord, type JsonRecord } from '../../core/guards.ts';
 import { inboxLineOf } from '../../inbox/inbox.ts';
 import { DOCUMENTS, INTERFACE_VERSION } from '../../interface/index.ts';
@@ -8,13 +11,13 @@ import { GITHUB_ACTOR } from '../../register/policy.ts';
 import { parseVersion } from '../../core/release-version.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import { kitCurrentPath } from '../../kit/kit-versions.ts';
-import { CLI_PID, CliHarness, CONFIG_PATH, KIT, TEAM_HOME, type CliResult } from '../../testing/cli-harness.ts';
+import { CLI_PID, CliHarness, CONFIG_PATH, KIT, TEAM, TEAM_HOME, type CliResult } from '../../testing/cli-harness.ts';
 import { seedKitHome } from '../../testing/kit-home.ts';
 import { FakeFolderSignals } from '../../testing/fake-folder-signals.ts';
 import { FakeStarterWatch } from '../../testing/fake-starter-watch.ts';
 import { FaultyFiles, systemError } from '../../testing/faulty-files.ts';
 import { normalisePath } from '../../testing/memory-files.ts';
-import { served } from '../../testing/read-answers.ts';
+import { rowsOf, served } from '../../testing/read-answers.ts';
 import { teamInboxOf } from '../../testing/team-tree.ts';
 import { WatchedFiles } from '../../testing/watched-files.ts';
 import type { Sleep } from '../../core/lock.ts';
@@ -317,12 +320,16 @@ describe('teamrig events', () => {
     });
   });
 
-  it('keeps the scope it opened: a config edit moves every revision and ends no run', async () => {
+  it('reloads its scope on a config edit so revisions match read and the run stays alive (#3647)', async () => {
     const kit = new CliHarness();
     const starters = new FakeStarterWatch();
-    const { sleep } = waits(starters, [() => kit.files.append(CONFIG_PATH, '\n')]);
-    const frames = framesOf(await kit.run([...EVENTS, '--documents', 'tasks,inbox'], { starters, sleep }));
-    assert.deepEqual(frames.map((frame) => namedIn(frame)), [['tasks', 'inbox'], ['tasks', 'inbox']]);
+    const { sleep } = waits(starters, [
+      () => kit.files.write(CONFIG_PATH, `${JSON.stringify({ ...TEAM, timeZone: 'America/New_York' })}\n`),
+    ]);
+    const frames = framesOf(await kit.run([...EVENTS, '--documents', 'tasks,inbox,config'], { starters, sleep }));
+    assert.deepEqual(frames.map((frame) => namedIn(frame)), [['tasks', 'inbox', 'config'], ['tasks', 'inbox', 'config']]);
+    const [, changed] = frames;
+    assert.equal(revisionIn(changed, 'config'), served(await kit.run(['read', 'config', '--json', '--session', 'alpha']))['revision']);
   });
 
   describe('once a newer teamrig is current (T5813)', () => {
@@ -663,5 +670,271 @@ describe('teamrig events', () => {
         assert.equal(await kit.files.read(LOCK), undefined);
       });
     }
+
+    describe('reloads settings when config moves (#3647)', () => {
+      const NEXT_FORMAT: ConfigFormat = {
+        version: CONFIG_VERSION + 1,
+        migrations: [...CONFIG_MIGRATIONS, { from: CONFIG_VERSION, firstRelease: '9.0.0', apply: (config) => ({ config, changes: ['adds nothing new'] }) }],
+      };
+
+      it('clears the config-format step in published steps.json after migration and matches bare read on every document', async () => {
+        const kit = new CliHarness(TEAM);
+        const starters = new FakeStarterWatch();
+        let beforeSteps: JsonRecord = {};
+        const afterDocs = new Map<string, JsonRecord>();
+        const { sleep } = waits(starters, [
+          async () => {
+            beforeSteps = await jsonAt(kit, join(PUBLISHED, 'steps.json'));
+            const migrated = await kit.run(['steps', 'run', 'config-format', '--yes'], { configFormat: NEXT_FORMAT });
+            assert.equal(migrated.code, EXIT.ok, migrated.stdout.join('\n'));
+            kit.clock.advance(PLAN_GAP_MS);
+          },
+          async () => {
+            for (const document of PUBLISHED_DOCUMENTS) {
+              afterDocs.set(document, await jsonAt(kit, join(PUBLISHED, `${document}.json`)));
+            }
+          },
+        ]);
+        framesOf(await kit.run(PUBLISH, { starters, sleep, configFormat: NEXT_FORMAT }));
+        assert.deepEqual(
+          rowsOf(beforeSteps, 'steps').map((row) => row['id']),
+          ['config-format'],
+        );
+        const afterSteps = afterDocs.get('steps');
+        assert.ok(afterSteps !== undefined);
+        assert.deepEqual(rowsOf(afterSteps, 'steps'), [], 'migrated config-format step must clear from published steps.json');
+        for (const document of PUBLISHED_DOCUMENTS) {
+          const days = document === 'tasks' ? ['--finished-within', String(PUBLISHED_FINISHED_WITHIN_DAYS)] : [];
+          const fresh = served(await kit.run(['read', document, '--json', ...days], { configFormat: NEXT_FORMAT }));
+          assert.deepEqual(afterDocs.get(document), fresh, document);
+        }
+      });
+
+      it('publishes changed settings in config.json without a restart and matches bare read on every document', async () => {
+        const kit = new CliHarness(TEAM);
+        const starters = new FakeStarterWatch();
+        let beforeConfig: JsonRecord = {};
+        const afterDocs = new Map<string, JsonRecord>();
+        const { sleep } = waits(starters, [
+          async () => {
+            beforeConfig = await jsonAt(kit, join(PUBLISHED, 'config.json'));
+            await kit.files.write(CONFIG_PATH, `${JSON.stringify({ ...TEAM, timeZone: 'America/New_York' })}\n`);
+            kit.clock.advance(PLAN_GAP_MS);
+          },
+          async () => {
+            for (const document of PUBLISHED_DOCUMENTS) {
+              afterDocs.set(document, await jsonAt(kit, join(PUBLISHED, `${document}.json`)));
+            }
+          },
+        ]);
+        framesOf(await kit.run(PUBLISH, { starters, sleep }));
+        assert.notEqual(beforeConfig['timeZone'], 'America/New_York');
+        assert.equal(afterDocs.get('config')?.['timeZone'], 'America/New_York');
+        for (const document of PUBLISHED_DOCUMENTS) {
+          assert.deepEqual(afterDocs.get(document), await readOf(kit, document), document);
+        }
+      });
+
+      it('updates the inbox list, sessions, and watched folders when the roster changes in config.json', async () => {
+        const kit = new CliHarness(TEAM);
+        const starters = new FakeStarterWatch();
+        const signals = new FakeFolderSignals();
+        const nextSessions = ['lead', 'alpha', 'charlie'];
+        const charlieInbox = teamInboxOf('app', 'charlie');
+        let indexAfterRoster: JsonRecord = {};
+        let indexAfterPost: JsonRecord = {};
+        const { sleep } = timedWaits(kit, starters, [
+          () => undefined,
+          async () => {
+            await kit.files.write(CONFIG_PATH, `${JSON.stringify({ ...TEAM, sessions: nextSessions })}\n`);
+            signals.change(dirname(CONFIG_PATH));
+          },
+          async () => {
+            indexAfterRoster = await jsonAt(kit, INDEX);
+            await kit.files.append(charlieInbox, `${inboxLineOf(new Date(kit.clock.now()), GITHUB_ACTOR, 'hello charlie')}\n`);
+            signals.change(dirname(charlieInbox));
+          },
+          async () => {
+            indexAfterPost = await jsonAt(kit, INDEX);
+          },
+        ]);
+        framesOf(await kit.run(PUBLISH, { starters, sleep, folderSignals: signals }));
+        const rosterInboxes = indexAfterRoster['inbox'];
+        assert.ok(Array.isArray(rosterInboxes));
+        assert.deepEqual(
+          rosterInboxes.map((entry: unknown) => (isRecord(entry) ? entry['session'] : entry)),
+          nextSessions,
+        );
+        const postInboxes = indexAfterPost['inbox'];
+        assert.ok(Array.isArray(postInboxes));
+        const beforeCharlie = rosterInboxes.find((entry: unknown) => isRecord(entry) && entry['session'] === 'charlie');
+        const afterCharlie = postInboxes.find((entry: unknown) => isRecord(entry) && entry['session'] === 'charlie');
+        assert.ok(isRecord(beforeCharlie) && isRecord(afterCharlie));
+        assert.notEqual(afterCharlie['revision'], beforeCharlie['revision']);
+        assert.equal(afterCharlie['revision'], served(await kit.run(['read', 'inbox', '--json', '--session', 'charlie']))['revision']);
+      });
+
+      it('keeps the last good documents while config.json is unreadable mid-write, then recovers once readable', async () => {
+        const kit = new CliHarness(TEAM);
+        const starters = new FakeStarterWatch();
+        const signals = new FakeFolderSignals();
+        let initialSteps: JsonRecord = {};
+        let duringMidWrite: JsonRecord = {};
+        let afterRecovery: JsonRecord = {};
+        const { sleep } = waits(starters, [
+          async () => {
+            initialSteps = await jsonAt(kit, join(PUBLISHED, 'steps.json'));
+            // Truncated JSON simulates a settings file halfway through a write.
+            await kit.files.write(CONFIG_PATH, '{"configVersion":');
+            signals.change(dirname(CONFIG_PATH));
+            kit.clock.advance(PUBLISH_GAP_MS);
+          },
+          async () => {
+            duringMidWrite = await jsonAt(kit, join(PUBLISHED, 'steps.json'));
+            // Finish writing the migrated config without needing another folder signal.
+            await kit.files.write(CONFIG_PATH, `${JSON.stringify({ ...TEAM, configVersion: CONFIG_VERSION + 1 })}\n`);
+            kit.clock.advance(PUBLISH_GAP_MS);
+          },
+          async () => {
+            afterRecovery = await jsonAt(kit, join(PUBLISHED, 'steps.json'));
+          },
+        ]);
+        const frames = framesOf(await kit.run(PUBLISH, { starters, sleep, folderSignals: signals, configFormat: NEXT_FORMAT }));
+        assert.deepEqual(duringMidWrite, initialSteps, 'must keep last good published document and revision during mid-write');
+        assert.deepEqual(rowsOf(afterRecovery, 'steps'), [], 'must recover and clear step once config.json is readable again');
+        assert.deepEqual(afterRecovery, served(await kit.run(['read', 'steps', '--json'], { configFormat: NEXT_FORMAT })));
+        assert.ok(frames.length >= 2);
+      });
+
+      it('syncs a moved config before building a gap-delayed document even when no look ran on that pass', async () => {
+        const kit = new CliHarness(TEAM);
+        const starters = new FakeStarterWatch();
+        const signals = new FakeFolderSignals();
+        let publishedConfig: JsonRecord = {};
+        const { sleep } = waits(starters, [
+          // Pass 1: watch just opened, so pass 1 looks once (sets folders and clears signalled).
+          () => kit.clock.advance(EVENTS_PASS_MS),
+          // Pass 2: trigger a revision move on config, held back by PUBLISH_GAP_MS.
+          async () => {
+            await kit.files.write(CONFIG_PATH, `${JSON.stringify({ ...TEAM, timeZone: 'Europe/London' })}\n`);
+            signals.change(dirname(CONFIG_PATH));
+            kit.clock.advance(EVENTS_PASS_MS);
+          },
+          // Pass 3: update config AGAIN silently (no folder signal!) and advance past PUBLISH_GAP_MS so Publisher.pass builds without looks.due().
+          async () => {
+            await kit.files.write(CONFIG_PATH, `${JSON.stringify({ ...TEAM, timeZone: 'Asia/Tokyo' })}\n`);
+            kit.clock.advance(PUBLISH_GAP_MS);
+          },
+          async () => {
+            publishedConfig = await jsonAt(kit, join(PUBLISHED, 'config.json'));
+          },
+        ]);
+        framesOf(await kit.run(PUBLISH, { starters, sleep, folderSignals: signals }));
+        assert.equal(publishedConfig['timeZone'], 'Asia/Tokyo');
+        assert.deepEqual(publishedConfig, await readOf(kit, 'config'));
+      });
+
+      it('skips a gap-delayed build if config.json becomes unreadable right before the gap expires, keeping the last good copy', async () => {
+        const kit = new CliHarness(TEAM);
+        const starters = new FakeStarterWatch();
+        const signals = new FakeFolderSignals();
+        let initialConfig: JsonRecord = {};
+        let afterBrokenGap: JsonRecord = {};
+        const { sleep } = waits(starters, [
+          async () => {
+            initialConfig = await jsonAt(kit, join(PUBLISHED, 'config.json'));
+            kit.clock.advance(EVENTS_PASS_MS);
+          },
+          async () => {
+            await kit.files.write(CONFIG_PATH, `${JSON.stringify({ ...TEAM, timeZone: 'Europe/London' })}\n`);
+            signals.change(dirname(CONFIG_PATH));
+            kit.clock.advance(EVENTS_PASS_MS);
+          },
+          async () => {
+            // Silently corrupt config right before the gap expires (looks.due() is false).
+            await kit.files.write(CONFIG_PATH, '{broken');
+            kit.clock.advance(PUBLISH_GAP_MS);
+          },
+          async () => {
+            afterBrokenGap = await jsonAt(kit, join(PUBLISHED, 'config.json'));
+          },
+        ]);
+        framesOf(await kit.run(PUBLISH, { starters, sleep, folderSignals: signals }));
+        assert.deepEqual(afterBrokenGap, initialConfig);
+      });
+
+      it('aborts a build if config.json moves while source.parts() runs, then rebuilds from the reloaded scope', async () => {
+        const kit = new CliHarness(TEAM);
+        const starters = new FakeStarterWatch();
+        const signals = new FakeFolderSignals();
+        const base = kit.files;
+        // On a pass where looks.due() is false, the 1st stamp of CONFIG_PATH is Publisher's sync() (unchanged),
+        // and the 2nd stamp is inside Publisher.build()'s source.parts(): mutate CONFIG_PATH there so build() aborts.
+        let armedStamps = 0;
+        let armed = false;
+        let mutatedDuringBuild = false;
+        const racing: Files = {
+          read: (path) => base.read(path),
+          readTail: (path, maxBytes) => base.readTail(path, maxBytes),
+          readHead: (path, maxBytes) => base.readHead(path, maxBytes),
+          append: (path, text) => base.append(path, text),
+          write: (path, text) => base.write(path, text),
+          createExclusive: (path, text) => base.createExclusive(path, text),
+          list: (dir) => base.list(dir),
+          makeFolder: (path) => base.makeFolder(path),
+          remove: (path) => base.remove(path),
+          removeFolder: (path) => base.removeFolder(path),
+          move: (from, to) => base.move(from, to),
+          stamp: async (path) => {
+            const stamp = await base.stamp(path);
+            if (armed && !mutatedDuringBuild && normalisePath(path) === normalisePath(CONFIG_PATH)) {
+              armedStamps += 1;
+              if (armedStamps === 2) {
+                mutatedDuringBuild = true;
+                await base.write(CONFIG_PATH, `${JSON.stringify({ ...TEAM, timeZone: 'Asia/Jerusalem' })}\n`);
+              }
+            }
+            return stamp;
+          },
+          modifiedAt: (path) => base.modifiedAt(path),
+          size: (path) => base.size(path),
+          realPath: (path) => base.realPath(path),
+          isPlainFile: (path) => base.isPlainFile(path),
+        };
+        let initialTasks: JsonRecord = {};
+        let afterAbortedPass: JsonRecord = {};
+        let afterNextPass: JsonRecord = {};
+        const { sleep } = waits(starters, [
+          async () => {
+            initialTasks = await jsonAt(kit, join(PUBLISHED, 'tasks.json'));
+            kit.clock.advance(EVENTS_PASS_MS);
+          },
+          async () => {
+            // Move tasks only, held back by PUBLISH_GAP_MS.
+            await kit.run(['add', '--session', 'lead', '--title', 'Move tasks', '--description', 'test race', '--owner', 'alpha', '--priority', 'p2']);
+            signals.change(dirname(join(TEAM_HOME, 'state', 'events.jsonl')));
+            kit.clock.advance(EVENTS_PASS_MS);
+          },
+          async () => {
+            // Now looks.due() is false and tasks' gap expires on this pass; arm the mid-parts() race.
+            kit.clock.advance(PUBLISH_GAP_MS);
+            armed = true;
+          },
+          async () => {
+            afterAbortedPass = await jsonAt(kit, join(PUBLISHED, 'tasks.json'));
+            // Next pass: looks.due() is true (because scopeMoved() signalled it!) and config reloads cleanly.
+            kit.clock.advance(PUBLISH_GAP_MS);
+          },
+          async () => {
+            afterNextPass = await jsonAt(kit, join(PUBLISHED, 'config.json'));
+          },
+        ]);
+        framesOf(await kit.run(PUBLISH, { starters, sleep, files: racing, folderSignals: signals }));
+        assert.equal(mutatedDuringBuild, true);
+        assert.deepEqual(afterAbortedPass, initialTasks, 'aborted build must not write tasks.json with a stale scope');
+        assert.equal(afterNextPass['timeZone'], 'Asia/Jerusalem');
+        assert.deepEqual(afterNextPass, await readOf(kit, 'config'));
+      });
+    });
   });
 });

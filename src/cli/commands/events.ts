@@ -12,7 +12,7 @@ import {
   type PublishedSources,
   type ReadRequest,
 } from './read.ts';
-import type { DocumentSource } from './read-source.ts';
+import type { DocumentSource, ScopeMoved } from './read-source.ts';
 import type { FolderWatch } from '../../core/folder-signals.ts';
 import { ReachedFolders } from '../../core/reached-folders.ts';
 import { resolveKitHome, type Env } from '../../core/home.ts';
@@ -43,17 +43,18 @@ const DOCUMENTS_FORM = `--documents takes <document>[,<document>...]; the docume
  * start ends nothing, so a reader whose CLI lags the kit (a plugin cache not yet updated) is never ended in a loop;
  * the reader starts it again, from wherever it finds the CLI then.
  *
- * The scope is opened once: a config edit moves every revision, but the sessions and paths the follower holds are
- * the ones it started with until it is started again. A revision it then names may differ from the one `read`
- * answers, which costs the reader one full answer and nothing else.
+ * When any file or folder the scope read at start moves (such as a config migration, setting edit, rename or roster
+ * change), the scope and its sources reload before computing revisions or building published documents; while the
+ * settings file cannot be read halfway through a write, the last good scope stays in place and the next pass retries.
  */
 export async function events(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const publish = args.switches.has('publish');
   const request = publish ? publishRequestOf(args, runtime) : followRequestOf(args, runtime.env);
   const reached = new ReachedFolders(runtime.files);
+  const open = (): Promise<Followed> => followedOf(request, publish, { ...runtime, files: reached });
   let followed: Followed;
   try {
-    followed = await followedOf(request, publish, { ...runtime, files: reached });
+    followed = await open();
   } catch (error) {
     if (error instanceof RefusedError) {
       runtime.out.stderr(`REFUSED ${error.message}`);
@@ -61,14 +62,25 @@ export async function events(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
     }
     throw error;
   }
-  const publisher = followed.published === undefined ? undefined : await Publisher.start(runtime, followed.published);
+  let publisher: Publisher | undefined;
+  const looks = new Looks(runtime, reached, followed, resolveKitHome(runtime.env, runtime.userHome), open, (next) => {
+    if (next.published !== undefined) {
+      publisher?.use(next.published);
+    }
+  });
+  publisher =
+    followed.published === undefined
+      ? undefined
+      : await Publisher.start(runtime, followed.published, {
+          sync: async () => (await looks.sync(true)) !== 'unreadable',
+          moved: () => looks.scopeMoved(),
+        });
   if (followed.published !== undefined && publisher === undefined) {
     runtime.out.stderr(`ENDED another events --publish serves team ${followed.published.paths.team}; read what it publishes`);
     return EXIT.ok;
   }
   const watching = await runtime.starters.watch();
   const ended = (): boolean => watching.stop.aborted || runtime.out.closed?.aborted === true;
-  const looks = new Looks(runtime, reached, followed.sources, followed.published?.inboxes ?? new Map(), resolveKitHome(runtime.env, runtime.userHome));
   const published = async (look: Look): Promise<boolean> => {
     if (publisher === undefined) {
       return true;
@@ -119,9 +131,15 @@ export async function events(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
   }
 }
 
-/** What a run follows: the documents its frames name, and with `--publish` what it publishes. */
-interface Followed {
+/** What a look reads from, and how it detects when the scope's loaded settings have moved. */
+export interface FollowTarget {
   readonly sources: ReadonlyMap<DocumentName, DocumentSource>;
+  readonly inboxes: ReadonlyMap<string, DocumentSource>;
+  readonly scopeMoved: ScopeMoved;
+}
+
+/** What a run follows: the documents its frames name, and with `--publish` what it publishes. */
+interface Followed extends FollowTarget {
   readonly published: PublishedSources | undefined;
 }
 
@@ -131,15 +149,23 @@ interface Followed {
  */
 async function followedOf(request: ReadRequest, publish: boolean, runtime: CliRuntime): Promise<Followed> {
   if (!publish) {
-    return { sources: (await sourcesOf(request, runtime)).sources, published: undefined };
+    const read = await sourcesOf(request, runtime);
+    return { sources: read.sources, inboxes: new Map(), published: undefined, scopeMoved: read.scopeMoved };
   }
   const published = await publishedSourcesOf(request, runtime);
   const sources = new Map(published.documents);
+  let inboxMoved: ScopeMoved | undefined;
   if (request.session !== undefined) {
-    const { sources: inbox } = await sourcesOf({ ...request, documents: ['inbox'] }, runtime);
-    inbox.forEach((source, name) => sources.set(name, source));
+    const inbox = await sourcesOf({ ...request, documents: ['inbox'] }, runtime);
+    inbox.sources.forEach((source, name) => sources.set(name, source));
+    inboxMoved = inbox.scopeMoved;
   }
-  return { sources, published };
+  const scopeMoved: ScopeMoved = async (files) => {
+    const one = await published.scopeMoved(files);
+    const two = inboxMoved === undefined ? false : await inboxMoved(files);
+    return one || two;
+  };
+  return { sources, inboxes: published.inboxes, published, scopeMoved };
 }
 
 /** What one look found. */
@@ -151,6 +177,9 @@ export interface Look {
   readonly current: string | undefined;
 }
 
+/** Result of checking whether the scope's settings moved and reloading them when they did. */
+export type ScopeSyncResult = 'current' | 'reloaded' | 'unreadable';
+
 /**
  * When the follower looks at its files again (T5758). A look stamps each file every document reads, which over a
  * tree of teams is hundreds of files, so an idle follower looks only once a watched folder tells of a change, or
@@ -158,29 +187,33 @@ export interface Look {
  * change the system did not tell of. The folders are those the last look reached, watched again whenever they differ.
  * `teamrig serve` runs the same looks for each followed team (docs/design/serve.md, Events).
  */
-export class Looks {
+export class Looks<T extends FollowTarget = FollowTarget> {
   private readonly runtime: Pick<CliRuntime, 'folderSignals' | 'clock'>;
   private readonly reached: ReachedFolders;
-  private readonly sources: ReadonlyMap<DocumentName, DocumentSource>;
-  private readonly inboxes: ReadonlyMap<string, DocumentSource>;
+  private target: T;
   private readonly current: CurrentVersionReader;
+  private readonly reload: () => Promise<T>;
+  private readonly onReload: ((next: T) => void) | undefined;
   private watch: FolderWatch | undefined;
   private folders: readonly string[] = [];
   private signalled = false;
   private lastLookAt = 0;
+  private lastLook: Look | undefined;
 
   constructor(
     runtime: Pick<CliRuntime, 'folderSignals' | 'clock'>,
     reached: ReachedFolders,
-    sources: ReadonlyMap<DocumentName, DocumentSource>,
-    inboxes: ReadonlyMap<string, DocumentSource>,
+    initial: T,
     kitHome: string,
+    reload: () => Promise<T>,
+    onReload?: (next: T) => void,
   ) {
     this.runtime = runtime;
     this.reached = reached;
-    this.sources = sources;
-    this.inboxes = inboxes;
+    this.target = initial;
     this.current = new CurrentVersionReader(reached, kitHome);
+    this.reload = reload;
+    this.onReload = onReload;
   }
 
   /** Whether a look is due now. */
@@ -189,19 +222,62 @@ export class Looks {
     return this.signalled || unwatched || this.runtime.clock.now() - this.lastLookAt >= EVENTS_FALLBACK_MS;
   }
 
+  /** Whether any scope file moved since the current target was loaded; marks a look due when one did. */
+  async scopeMoved(): Promise<boolean> {
+    const moved = await this.target.scopeMoved(this.reached);
+    if (moved) {
+      this.signalled = true;
+    }
+    return moved;
+  }
+
+  /**
+   * Reloads the scope when any file or folder it read at start moved. Returns `'current'` when nothing moved,
+   * `'reloaded'` once the new scope is active, or `'unreadable'` when reloading failed (such as a settings file
+   * halfway through a write), keeping the last good scope and marking the next pass due to retry.
+   */
+  async sync(signalOnReload = false): Promise<ScopeSyncResult> {
+    if (!(await this.target.scopeMoved(this.reached))) {
+      return 'current';
+    }
+    try {
+      const next = await this.reload();
+      this.target = next;
+      this.onReload?.(next);
+      if (signalOnReload) {
+        this.signalled = true;
+      }
+      return 'reloaded';
+    } catch {
+      this.signalled = true;
+      return 'unreadable';
+    }
+  }
+
   /**
    * Every document's revision now and the version `<kit home>/current` names, watching the folders this look reached
    * when they differ from the last look's: the kit home's among them, so an install wakes the follower as a change does.
    */
   async look(): Promise<Look> {
     this.signalled = false;
-    const { value, folders } = await this.reached.record(async () => ({
-      revisions: await revisionsOf(this.sources),
-      inbox: await inboxRevisionsOf(this.inboxes),
-      current: await this.current.version(),
-    }));
+    let unreadable = false;
+    const { value, folders } = await this.reached.record(async () => {
+      const synced = await this.sync();
+      const current = await this.current.version();
+      if (synced === 'unreadable' && this.lastLook !== undefined) {
+        unreadable = true;
+        // Keep the last good revisions while settings cannot be read: never hash a moved file over an older scope.
+        return { ...this.lastLook, current };
+      }
+      return {
+        revisions: await revisionsOf(this.target.sources),
+        inbox: await inboxRevisionsOf(this.target.inboxes),
+        current,
+      };
+    });
     this.lastLookAt = this.runtime.clock.now();
-    if (this.watch === undefined || !sameFolders(folders, this.folders)) {
+    this.lastLook = value;
+    if (!unreadable && (this.watch === undefined || !sameFolders(folders, this.folders))) {
       this.watch?.close();
       this.folders = folders;
       this.watch = this.runtime.folderSignals.watch(folders, () => {

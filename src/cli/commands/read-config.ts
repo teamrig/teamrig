@@ -70,9 +70,9 @@ function settingInputsOf({ schema, rows }: SchemaSettings): SettingInput[] {
  * lists no folder itself. It reads the kit home's team folders and each one's config, as the tree does; a folder
  * whose config cannot be read is no team to join and is left out, and `sessions` is where a team tells of it.
  */
-export function teamlessConfigSource(runtime: CliRuntime): DocumentSource {
+export function teamlessConfigSource(runtime: CliRuntime, scopeRuntime: CliRuntime = runtime): DocumentSource {
   const zone = TimeZone.resolve(undefined, runtime.timeZone);
-  const tree = once(() => loadTree(runtime));
+  const tree = once(() => loadTree(scopeRuntime));
   return {
     async parts() {
       const loaded = await tree();
