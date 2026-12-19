@@ -134,11 +134,11 @@ describe('kit-gate-cli', () => {
     assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
     assert.match(result.stdout, /^ {2}run fresh 0\.2\.0$/m);
     assert.match(result.stdout, /^ {2}run 0\.1\.0 -> 0\.2\.0 -> back$/m);
-    assert.match(result.stdout, /^ {4}exit 0 kit use 0\.1\.0 through the launcher \(rollback\)$/m);
-    assert.match(result.stdout, /^ {4}exit 0 list on 0\.1\.0$/m);
+    assert.match(result.stdout, /^ {4}exit 0 kit use 0\.1\.0 through the launcher \(rollback\) \(\d+\.\d s\)$/m);
+    assert.match(result.stdout, /^ {4}exit 0 list on 0\.1\.0 \(\d+\.\d s\)$/m);
     // opencode, which 0.1.0 does not ship, runs on the fresh home alone: the upgraded team names only the shared hosts.
-    assert.equal(result.stdout.match(/^ {4}exit 0 opencode's guard hook on 0\.2\.0$/gm)?.length, 1);
-    assert.match(result.stdout, /^ {4}exit 0 codex-cli's guard hook on 0\.1\.0$/m);
+    assert.equal(result.stdout.match(/^ {4}exit 0 opencode's guard hook on 0\.2\.0 \(\d+\.\d s\)$/gm)?.length, 1);
+    assert.match(result.stdout, /^ {4}exit 0 codex-cli's guard hook on 0\.1\.0 \(\d+\.\d s\)$/m);
     assert.match(result.stdout, new RegExp(`^kit-gate: 0\\.2\\.0 installs, upgrades from 0\\.1\\.0 and rolls back, through the kit launcher on ${process.platform}$`, 'm'));
     assert.deepEqual(readdirSync(temp), []);
   });
