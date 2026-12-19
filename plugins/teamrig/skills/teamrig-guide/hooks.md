@@ -1148,14 +1148,16 @@ the step on any refusal (see [teamrig queue](commands.md#teamrig-queue)).
 
 ## Before a file write: the handover guard
 
-A fresh start acts on two files in its team's handover folder: the session's own handover (`<id>.md`), the next steps
-it carries on with, and `<id>.owner.md`, what the owner typed in the session a refresh replaced, which it reads as the
-owner's words. The same hook, `hook pass-record-guard`, refuses a Write, Edit, MultiEdit or NotebookEdit call that
-writes in any team's handover folder (each team's under the kit home, wherever its config moves it) unless the file is
-the session's own `<id>.md` in its own team's: another session's handover, any `<id>.owner.md`, a path below the
-folder or the folder itself, in any spelling of the path (slashes, `.` and `..`, case, a link or a short name). The
-reason starts "teamrig handover guard: this Write writes <path>, ..." and names why: not the session's own handover,
-or what the owner typed, which only teamrig writes. A tab not bound to a session of the team (its team config or
+A fresh start acts on two files in its team's handover folder: the session's own handover (`<id>/<id>.md`, in a folder
+of its own), the next steps it carries on with, and `<id>.owner.md`, what the owner typed in the session a refresh
+replaced, which it reads as the owner's words. The same hook, `hook pass-record-guard`, refuses a Write, Edit,
+MultiEdit or NotebookEdit call that writes in any team's handover folder (each team's under the kit home, wherever its
+config moves it) unless the file is the session's own `<id>/<id>.md` in its own team's: another session's handover,
+any other file in the session's folder, any `<id>.owner.md`, an `<id>.md` straight in the handover folder (where an
+older teamrig kept it, and a start moves it from), a deeper path or the folder itself, in any spelling of the path
+(slashes, `.` and `..`, case, a link or a short name). The reason starts "teamrig handover guard: this Write writes
+<path>, ..." and names why: not the session's own handover, the handover's older place with where to write it now, or
+what the owner typed, which only teamrig writes. A tab not bound to a session of the team (its team config or
 roster did not load, or no session is bound) is refused every handover write, its own team's folder too, as it cannot
 tell whose handover a file is: fix the config, or bind the tab, before a refresh. Read a handover with the Read tool; one that looks wrong goes to its session or the lead. Like the
 delivery guard it reads only file tools' calls.

@@ -6,10 +6,10 @@ import { folderKeySource, folderKeysOf, keyOf, openedPathOf, pathsOf, realKeyOf,
 
 /**
  * The handover write guard (T6385, security verdict T6381 N2): a team's handover folder holds each session's
- * `<id>.md`, the next steps its fresh start acts on, and `<id>.owner.md`, what the owner typed in the session a refresh
- * replaced, which that start reads as the owner's words. A session that writes another's could speak as it, and one
- * that writes any `.owner.md` could speak as the owner, so the guard refuses a file tool's write in any team's
- * handover folder but the tab's own `<id>.md` in its own team's. Like the delivery guard it reads only the call: a
+ * `<id>/<id>.md` (T6412), the next steps its fresh start acts on, and `<id>.owner.md`, what the owner typed in the
+ * session a refresh replaced, which that start reads as the owner's words. A session that writes another's could speak
+ * as it, and one that writes any `.owner.md` could speak as the owner, so the guard refuses a file tool's write in any
+ * team's handover folder but the tab's own `<id>/<id>.md` in its own team's. Like the delivery guard it reads only the call: a
  * shell line or a script still reaches the files, as sessions and the owner share one account (stopgap T791).
  */
 
@@ -65,15 +65,19 @@ function onceOf(read: () => Promise<string | undefined>): () => Promise<string |
   return () => (session ??= read());
 }
 
-/** Why a landing is refused, or undefined when it is the tab's own handover; an unbound tab owns none. */
+/**
+ * Why a landing is refused, or undefined when it is the tab's own handover, `<own>/<own>.md` in its own team's folder;
+ * an unbound tab owns none. The `<own>.md` a teamrig before T6412 wrote straight in the folder is refused too: a start
+ * moves it into the session's folder only while that folder holds none, so one written there now would never be read.
+ */
 async function landingRefusal(landing: Landing, session: () => Promise<string | undefined>, env: HandoverWriteGuardEnv): Promise<string | undefined> {
   const segments = landing.rest.split('/').filter((segment) => segment !== '');
-  const [name] = segments;
+  const name = segments.at(-1);
   if (name === undefined) {
     return 'the handover folder itself';
   }
-  if (segments.length > 1) {
-    return 'a path below a handover folder, which holds only its files';
+  if (segments.length > 2) {
+    return "a path below a session's handover folder, which holds only its handover";
   }
   if (new RegExp(`^${suffixPattern(OWNER_TURNS_SUFFIX)}$`, 'i').test(name)) {
     return 'what the owner typed, which only teamrig writes';
@@ -82,7 +86,13 @@ async function landingRefusal(landing: Landing, session: () => Promise<string | 
   if (own === undefined) {
     return 'from a tab bound to no team session (its team config or roster did not load, or no session is bound), which cannot tell whose handover this is';
   }
-  return landing.folder.own && name === posix.basename(keyOf(`${own}.md`, env)) ? undefined : `not ${own}'s own handover`;
+  const ownFolder = posix.basename(keyOf(own, env));
+  if (segments.length === 1) {
+    return landing.folder.own && name === posix.basename(keyOf(`${own}.md`, env))
+      ? `the handover's place before each session had a folder of its own; write ${own}/${own}.md instead`
+      : `not ${own}'s own handover`;
+  }
+  return landing.folder.own && segments[0] === ownFolder && name === posix.basename(keyOf(`${own}.md`, env)) ? undefined : `not ${own}'s own handover`;
 }
 
 /** True when a segment of the path is a handover folder's name, by name or short name. */
@@ -94,7 +104,7 @@ function namesHandoverFolder(path: string, env: HandoverWriteGuardEnv): boolean 
 
 function reasonOf(tool: string, path: string, what: string): string {
   return (
-    `teamrig handover guard: this ${tool} writes ${path}, ${what}. A session writes only its own handover (<id>.md) in ` +
+    `teamrig handover guard: this ${tool} writes ${path}, ${what}. A session writes only its own handover (<id>/<id>.md) in ` +
     "its team's handover folder; teamrig alone writes each <id>.owner.md, what the owner typed, which a fresh start " +
     "acts on as the owner's words. Read a handover with the Read tool; do not retry this or route around it: one that " +
     'looks wrong goes to its session or the lead.'

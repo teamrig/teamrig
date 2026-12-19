@@ -1079,22 +1079,28 @@ describe('runCli: hook pass-record-guard', () => {
     const handover = (team: string, name: string): string => join(KIT, 'teams', team, 'handover', name);
     const kit = new CliHarness();
     await kit.files.write(join(KIT, 'teams', 'web', 'config.json'), JSON.stringify(TEAM));
-    for (const path of [handover('app', 'bravo.md'), handover('app', 'alpha.owner.md'), handover('web', 'alpha.md')]) {
+    const refused = [
+      handover('app', join('bravo', 'bravo.md')),
+      handover('app', 'alpha.owner.md'),
+      handover('app', 'alpha.md'),
+      handover('web', join('alpha', 'alpha.md')),
+    ];
+    for (const path of refused) {
       const result = await kit.run(['hook', 'pass-record-guard'], { ...run, stdin: write(path) });
       assert.equal(decisionOf(result), 'deny', path);
       assert.match(reasonOf(result) ?? '', /teamrig handover guard/, path);
     }
-    assert.deepEqual(await kit.run(['hook', 'pass-record-guard'], { ...run, stdin: write(handover('app', 'alpha.md')) }), { code: EXIT.ok, stdout: [], stderr: [] });
-    assert.deepEqual(await kit.run(['hook', 'pass-record-guard'], { ...run, stdin: bash(`cat ${handover('app', 'bravo.md')}`) }), { code: EXIT.ok, stdout: [], stderr: [] });
+    assert.deepEqual(await kit.run(['hook', 'pass-record-guard'], { ...run, stdin: write(handover('app', join('alpha', 'alpha.md'))) }), { code: EXIT.ok, stdout: [], stderr: [] });
+    assert.deepEqual(await kit.run(['hook', 'pass-record-guard'], { ...run, stdin: bash(`cat ${handover('app', join('bravo', 'bravo.md'))}`) }), { code: EXIT.ok, stdout: [], stderr: [] });
   });
 
-  it('on a broken config, refuses a tab it cannot bind every handover write, the owner turns and its own <id>.md (T6385, T6680)', async () => {
+  it('on a broken config, refuses a tab it cannot bind every handover write, the owner turns and its own <id>/<id>.md (T6385, T6680)', async () => {
     const kit = new CliHarness('{ not json');
     const run: RunOptions = { env: { TEAMRIG_SESSION: 'alpha' }, platform: process.platform };
     const owner = await kit.run(['hook', 'pass-record-guard'], { ...run, stdin: write(join(TEAM_HOME, 'handover', 'alpha.owner.md')) });
     assert.equal(decisionOf(owner), 'deny');
     assert.match(reasonOf(owner) ?? '', /teamrig handover guard/);
-    const own = await kit.run(['hook', 'pass-record-guard'], { ...run, stdin: write(join(TEAM_HOME, 'handover', 'alpha.md')) });
+    const own = await kit.run(['hook', 'pass-record-guard'], { ...run, stdin: write(join(TEAM_HOME, 'handover', 'alpha', 'alpha.md')) });
     assert.equal(decisionOf(own), 'deny');
     assert.match(reasonOf(own) ?? '', /teamrig handover guard: .*from a tab bound to no team session/);
   });
