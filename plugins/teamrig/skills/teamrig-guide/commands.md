@@ -2655,8 +2655,8 @@ WROTE 2 link(s) on GitHub; the task list was only read
 
 ### teamrig advisory collaborators
 
-Gives one person a seat on the private security advisories of `github.repos` that are still open (in triage or a
-draft), or takes it away, so a team never hand-edits who may read a vulnerability report. Without `--yes` it reads
+Gives one person a seat on the private security advisories of the team's listed repositories that are still open (in
+triage or a draft), or takes it away, so a team never hand-edits who may read a vulnerability report. Without `--yes` it reads
 the open advisories and shows what it would change, writing nothing; with it, it sets each advisory's collaborator
 lists, every other user and team kept. Adding someone lets them read unpublished reports, so `--add --yes` needs
 `--task`: a task of yours your leader approved with a note naming the login as a whole word (a root team's lead acts
@@ -2666,10 +2666,10 @@ and changes only what is left. Exit 1 when a repository could not be read or an 
 Flags:
 
 - `--session <id|name>`: the caller.
-- `--add <login>`: the GitHub login to give a seat.
-- `--remove <login>`: the GitHub login to take off.
+- `--add <login>`: the login to give a seat.
+- `--remove <login>`: the login to take off.
 - `--advisory <id>`: only that advisory (its `GHSA-` id).
-- `--repo <owner/name>`: only that repository, one of `github.repos`.
+- `--repo <owner/name>`: only that repository, one of the team's listed repositories.
 - `--task <id>`: the approved task the add rests on; needed with `--add --yes`.
 - `--yes`: make the changes shown.
 
@@ -2682,7 +2682,6 @@ teamrig advisory collaborators --add octocat --task T12 --yes
 Output:
 
 ```text
-ACCESS acme: writes with the token saved as teamrig-gh-acme
 REPO acme/web: 1 open advisory(ies) to change, 0 already as asked
 ADD octocat GHSA-abcd-efgh-ijkl (triage): Path traversal in the export route
 WROTE 1 advisory change(s)
