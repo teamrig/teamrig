@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.583.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.582.0...teamrig-v0.583.0) (2026-12-19)
+
+
+### Features
+
+* **cli:** teamrig trim prints the week trim as a dry run (T7480) ([2f6ad2c](https://github.com/teamrig/teamrig/commit/2f6ad2cbedf57976da85f3bf5765e2be010531ee))
+* **config:** budget.weekTrim and budget.weekTrimDefault for the week trim (T7480) ([fd9a9dd](https://github.com/teamrig/teamrig/commit/fd9a9dde9f2947267dd58ab8cd99b6b33e91a6d0))
+* **permissions:** teamrig trim stays prompt-judged until the security reviewer reads it as a route (T7480) ([a45c1fc](https://github.com/teamrig/teamrig/commit/a45c1fc2d99a0473dd221a6df31de83e6c80cf83))
+* **register:** forecast the week's planned work and pick what a trim moves (T7480) ([b13e4ad](https://github.com/teamrig/teamrig/commit/b13e4ad86fb6c07e222095e57696e9db57d2e9d9))
+
 ## [0.582.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.581.1...teamrig-v0.582.0) (2026-12-19)
 
 
