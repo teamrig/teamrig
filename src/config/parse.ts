@@ -140,6 +140,8 @@ import {
   isGoalsMode,
   isHiringPolicy,
   isOverAction,
+  isWeekTrimDefault,
+  isWeekTrimMode,
   isHookAsks,
   isIdleLeaderKeep,
   isIdleMode,
@@ -167,6 +169,8 @@ import {
   IDLE_MODES,
   OTHER_AREA_LISTINGS,
   OVER_ACTIONS,
+  WEEK_TRIM_DEFAULTS,
+  WEEK_TRIMS,
   PUSH_TO_PROTECTED,
   REVIEW_CLASSES,
   REVIEW_PATH_MODES,
@@ -1833,6 +1837,8 @@ function parseBudget(read: ConfigReader, raw: JsonRecord, sessions: readonly str
   read.dropped(raw, 'maxDailyPct', path, why);
   const overAction = read.string(raw, 'overAction', path, defaults.overAction, oneOf(OVER_ACTIONS));
   const escalate = read.string(raw, 'escalate', path, defaults.escalate, oneOf(ESCALATIONS));
+  const weekTrim = read.string(raw, 'weekTrim', path, defaults.weekTrim, oneOf(WEEK_TRIMS));
+  const weekTrimDefault = read.string(raw, 'weekTrimDefault', path, defaults.weekTrimDefault, oneOf(WEEK_TRIM_DEFAULTS));
   const quietHours = parseQuietHours(read, raw);
   const statusSnapshotDir = read.optionalString(raw, 'statusSnapshotDir', path);
   return {
@@ -1865,6 +1871,8 @@ function parseBudget(read: ConfigReader, raw: JsonRecord, sessions: readonly str
     paceTolerancePct: read.number(raw, 'paceTolerancePct', path, defaults.paceTolerancePct, CONFIG_LIMITS.paceTolerancePct),
     overAction: isOverAction(overAction) ? overAction : defaults.overAction,
     escalate: isEscalation(escalate) ? escalate : defaults.escalate,
+    weekTrim: isWeekTrimMode(weekTrim) ? weekTrim : defaults.weekTrim,
+    weekTrimDefault: isWeekTrimDefault(weekTrimDefault) ? weekTrimDefault : defaults.weekTrimDefault,
     ...(quietHours === undefined ? {} : { quietHours }),
     lift: parseBudgetLift(read, read.section(raw, 'lift', path)),
     ...(statusSnapshotDir === undefined ? {} : { statusSnapshotDir }),

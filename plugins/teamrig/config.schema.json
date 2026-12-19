@@ -1430,6 +1430,16 @@
           "enum": ["session", "session-and-fleet"],
           "default": "session-and-fleet"
         },
+        "weekTrim": {
+          "description": "When the week's forecast (its use plus the work still planned for it, an unsized task at the median sized one) passes targetPct, the week's lowest-priority planned tasks move to next week, the fewest that bring it back under; blockers, p0s, started, waited-on, exempted and due-this-week tasks never move. off: nothing runs (teamrig trim still prints the dry run); ask: one owner card asks first; auto: the tasks move at once and the owner hears one line with its undo.",
+          "enum": ["off", "ask", "auto"],
+          "default": "ask"
+        },
+        "weekTrimDefault": {
+          "description": "What an unanswered week-trim card does at its deadline: apply makes the moves it named; skip moves nothing.",
+          "enum": ["apply", "skip"],
+          "default": "apply"
+        },
         "quietHours": {
           "description": "UTC hours in which the live warning applies action on its own, while the team sleeps. Unset: none.",
           "type": "object",
