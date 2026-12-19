@@ -2366,6 +2366,13 @@ naming the full 40-hex head; the refusal names whom to ask. A head the code host
 an empty commit or a merge commit is refused. A `CLEARED` line says how it cleared before the write. Another
 session's open branch overlapping the PR is not read here: that costs its owner a rebase, not a safety gate.
 
+The owner's own approval is weighed as `teamrig merge` weighs it, on either route, before `--check` says anything:
+while the owner proof is on ([owner.proof]), a task that ever waited on `approval:<owner>` is refused while it still
+waits on it, and lands only on the owner's signed approve (`teamrig owner decide --approve`) of a commit the PR's head
+is, or carries patch for patch onto a newer base; the proof is checked again against the register and this machine.
+A line naming the owner key that signed it comes before the write. With the proof off, or a task that never asked
+the owner, there is nothing to weigh.
+
 Flags:
 
 - `--head <sha>`: the head the leader's approval names, all 40 hex digits, even after a rebase moved the PR's head;
@@ -2396,6 +2403,13 @@ The answerer, on a PR that changes only docs text:
 
 ```text
 CLEARED acme/web#12 at d00d5ee: low-risk, approved by answerer, the answerer: 1 changed path(s), none sensitive
+APPROVED acme/web#12 at d00d5ee
+```
+
+On a task the owner approved with the owner proof on:
+
+```text
+owner approval of T12: proved by owner key teamrig-owner
 APPROVED acme/web#12 at d00d5ee
 ```
 
