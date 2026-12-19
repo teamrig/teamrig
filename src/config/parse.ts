@@ -1,6 +1,6 @@
 import { HOST_ADAPTERS } from '../composition/adapters.ts';
 import { ADMISSION_MODES, isAdmissionMode } from '../delivery/admission.ts';
-import { ASSIGNED_SCOPES, isAssignedScope } from '../sync/scope.ts';
+import { ASSIGNED_SCOPES, isAssignedScope, parseWorkflowRef, workflowRefText } from '../sync/scope.ts';
 import { CHANGE_SOURCE_IDS, isChangeSourceId } from '../changes/ids.ts';
 import { deployTargetsOf } from '../delivery/targets.ts';
 import { isStepKind, STEP_KINDS, type StepKind } from '../delivery/process-request.ts';
@@ -202,6 +202,7 @@ import {
   type DeployConfig,
   type DeployCheckConfig,
   type CommitsConfig,
+  type FailedRunsConfig,
   type GithubConfig,
   type SyncConfig,
   type IssueFieldsConfig,
@@ -1000,8 +1001,77 @@ function parseGithub(read: ConfigReader, raw: JsonRecord, sessions: readonly str
     ...readGithubWatcher(read, raw, sessions),
     ...(issueAtAdd === undefined ? {} : { issueAtAdd }),
     stamp: read.boolean(raw, 'stamp', 'github', DEFAULT_GITHUB.stamp),
+    failedRuns: readFailedRuns(read, { raw, section: 'github', defaults: DEFAULT_GITHUB.failedRuns }, repos, sessions),
   };
 }
+
+/** Where a code host's failed-run watch sits: the host's config section, read whole, and the defaults it falls back on. */
+interface FailedRunsSource {
+  readonly raw: JsonRecord;
+  readonly section: string;
+  readonly defaults: FailedRunsConfig;
+}
+
+/**
+ * The failed-run watch (T6803): workflows of `repos` only, as the read reaches no other repository, and sessions of this
+ * team only, as an inbox line to another team's session would skip its lead; anything else is reported and left out,
+ * each kept once. The code host's section is given, so the watch reads alike under any host that lists repositories.
+ */
+function readFailedRuns(read: ConfigReader, source: FailedRunsSource, repos: readonly string[], team: readonly string[]): FailedRunsConfig {
+  const { section, defaults } = source;
+  const path = `${section}.failedRuns`;
+  const raw = read.section(source.raw, 'failedRuns', section);
+  const workflows: string[] = [];
+  const listed = CONFIG_LIMITS.failedRunWorkflows;
+  for (const entry of read.stringList(raw, 'workflows', path, defaults.workflows, shortLine(listed.maxLength, isWorkflowRef), listed.maxItems)) {
+    const ref = parseWorkflowRef(entry);
+    if (ref === undefined) {
+      continue;
+    }
+    const key = workflowRefText(ref);
+    if (!repos.includes(ref.repo)) {
+      read.report(`${path}.workflows`, `${describe(entry)} is not in one of ${section}.repos`);
+    } else if (workflows.includes(key)) {
+      read.report(`${path}.workflows`, `${describe(entry)} is listed twice`);
+    } else {
+      workflows.push(key);
+    }
+  }
+  const notify: string[] = [];
+  const told = CONFIG_LIMITS.failedRunNotify;
+  for (const session of read.stringList(raw, 'notify', path, defaults.notify, shortLine(told.maxLength, isSessionName), told.maxItems)) {
+    if (!team.includes(session)) {
+      read.report(`${path}.notify`, `${describe(session)} is not one of the sessions`);
+    } else if (notify.includes(session)) {
+      read.report(`${path}.notify`, `${describe(session)} is listed twice`);
+    } else {
+      notify.push(session);
+    }
+  }
+  return { workflows, staleHours: readStaleHours(read, read.section(raw, 'staleHours', path), `${path}.staleHours`, workflows), notify };
+}
+
+/** Each watched workflow's stale hours, its ref kept as `workflows` keeps it; one not watched is reported and left out. */
+function readStaleHours(read: ConfigReader, raw: JsonRecord, path: string, workflows: readonly string[]): Record<string, number> {
+  const staleHours: Record<string, number> = {};
+  for (const entry of Object.keys(raw)) {
+    const ref = parseWorkflowRef(entry);
+    const key = ref === undefined ? undefined : workflowRefText(ref);
+    if (key === undefined || !workflows.includes(key)) {
+      read.report(`${path}.${entry}`, 'is not one of the watched workflows');
+    } else if (staleHours[key] !== undefined) {
+      read.report(`${path}.${entry}`, 'is listed twice');
+    } else {
+      const hours = read.optionalInteger(raw, entry, path, CONFIG_LIMITS.failedRunStaleHours);
+      if (hours !== undefined) {
+        staleHours[key] = hours;
+      }
+    }
+  }
+  return staleHours;
+}
+
+const isWorkflowRef: Check<string> = (ref) => (parseWorkflowRef(ref) === undefined ? 'expected a workflow as owner/name/file.yml' : undefined);
 
 /**
  * `sync` (T5013): the import scope, `assigned` one of its words and each label one line, kept once whatever its case

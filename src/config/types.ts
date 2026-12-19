@@ -997,6 +997,27 @@ export interface GithubConfig {
    * (core/stamp.ts, #1102). On by default; false posts the text as given.
    */
   readonly stamp: boolean;
+  /** The workflows whose failed runs on the default branch the automatic sync reports (T6803); none by default. */
+  readonly failedRuns: FailedRunsConfig;
+}
+
+/**
+ * The failed-run watch (T6803): a run of a listed workflow on its repository's default branch that ends failed tells
+ * `notify` with an urgent inbox line and pages the owner through `alerts`, once per change: a workflow that keeps
+ * failing is not told again until a run passes. Only sessions of this team are told; a team above hears it through
+ * its lead.
+ */
+export interface FailedRunsConfig {
+  /** Each workflow as `owner/name/file.yml`, its repository one of `repos` (kept in lowercase); empty turns it off. */
+  readonly workflows: readonly string[];
+  /**
+   * A dead-man's switch per workflow (T6803 D3): a watched workflow, as in `workflows`, to the hours its newest
+   * finished run may age before the watch tells it as stale, as a scheduled run that stopped or a disabled workflow
+   * looks the same as one that passes. A workflow not named never goes stale: one that runs only on a push may rest.
+   */
+  readonly staleHours: Readonly<Record<string, number>>;
+  /** The sessions told; empty tells the lead. */
+  readonly notify: readonly string[];
 }
 
 /**

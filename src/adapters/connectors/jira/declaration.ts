@@ -91,6 +91,7 @@ export const declaration: ConnectorDeclaration = {
     'codehost.linked-pulls': NOT_A_CODE_HOST,
     'codehost.pull-files': NOT_A_CODE_HOST,
     'codehost.branch-pulls': NOT_A_CODE_HOST,
+    'codehost.failed-runs': NOT_A_CODE_HOST,
     'chat.send': NOT_A_CHAT_APP,
     'chat.split': NOT_A_CHAT_APP,
     'chat.start': NOT_A_CHAT_APP,
