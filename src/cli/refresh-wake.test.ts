@@ -7,7 +7,8 @@ import { APP, CLAUDE_SESSION, CliHarness, TEAM_HOME } from '../testing/cli-harne
 import { WAKE_POLL_MS, WAKE_WAIT_MS } from './commands/hook-refresh-wake.ts';
 import { EXIT } from './runtime.ts';
 
-const HANDOVER = join(TEAM_HOME, 'handover', 'alpha.md');
+// Each session's handover sits in a folder of its own (T6412).
+const HANDOVER = join(TEAM_HOME, 'handover', 'alpha', 'alpha.md');
 const AS_ALPHA = { env: { TEAMRIG_SESSION: 'alpha' } };
 
 function startPayload(source: string): string {
