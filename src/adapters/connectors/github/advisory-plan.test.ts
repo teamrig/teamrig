@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { planCollaborators } from './advisory-plan.ts';
-import type { OpenAdvisory } from './host.ts';
+import type { OpenAdvisory } from './advisories.ts';
 
 function advisory(id: string, users: readonly string[], teams: readonly string[] = []): OpenAdvisory {
   return { id, summary: `Report ${id}`, state: 'triage', collaborators: { users, teams } };

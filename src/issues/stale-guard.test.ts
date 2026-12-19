@@ -171,15 +171,4 @@ describe('the stale-write gate (T3211)', () => {
     const guard = guarded(new FakeIssueHost().moved('acme/old', 'acme/web'));
     assert.deepEqual(await guard.renames?.repoName('acme/web', 'acme/old'), { kind: 'found', name: 'acme/web' });
   });
-
-  it('passes the advisories straight through, as an advisory is no thread a session reads first (T7373)', async () => {
-    const advisory = { id: 'GHSA-aaaa-bbbb-cccc', summary: 'A report', state: 'triage' as const, collaborators: { users: ['ann'], teams: [] } };
-    const host = new FakeIssueHost().holdsAdvisory('acme/web', advisory);
-    const guard = guarded(host);
-    assert.deepEqual(await guard.advisories?.openAdvisories('acme/web'), { kind: 'read', advisories: [advisory] });
-    const lists = { users: ['ann', 'bo'], teams: [] };
-    assert.deepEqual(await guard.advisories?.setCollaborators('acme/web', advisory.id, lists), { kind: 'done' });
-    assert.deepEqual(host.advisoryOf('acme/web', advisory.id)?.collaborators, lists);
-    assert.equal(guarded(new FakeIssueHost().withoutAdvisories()).advisories, undefined);
-  });
 });

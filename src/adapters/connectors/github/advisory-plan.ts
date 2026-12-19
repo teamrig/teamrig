@@ -1,4 +1,4 @@
-import type { AdvisoryCollaborators, OpenAdvisory } from './host.ts';
+import type { AdvisoryCollaborators, OpenAdvisory } from './advisories.ts';
 
 /** One login to add to the collaborators of open advisories, or to take off them. */
 export interface CollaboratorChange {
