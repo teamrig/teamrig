@@ -159,6 +159,7 @@ const EXPECTED = {
   'pr approve': 'write',
   'pr merge': 'write',
   'issue links': 'write',
+  'advisory collaborators': 'write',
   follow: 'write',
   unfollow: 'write',
   budget: 'read',
