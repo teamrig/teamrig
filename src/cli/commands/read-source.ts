@@ -1,6 +1,7 @@
 import { basename, isAbsolute, relative, sep } from 'node:path';
 import type { Roster } from '../../config/roster.ts';
 import type { KitConfig } from '../../config/types.ts';
+import type { Files } from '../../core/files.ts';
 import type { TeamPaths } from '../../core/home.ts';
 import type { RevisionParts, SessionPlace, TasksPage } from '../../interface/index.ts';
 import type { Task } from '../../register/fold.ts';
@@ -50,6 +51,98 @@ export interface ReadScope {
 export interface Built {
   readonly body: object;
   readonly problems: readonly string[];
+}
+
+/** Checks whether any file or folder a loaded scope read has moved since it was loaded. */
+export type ScopeMoved = (files?: Pick<Files, 'stamp' | 'list'>) => Promise<boolean>;
+
+/**
+ * Records every file read and folder listed while opening a scope (and while its lazy `tree()` runs), along with each
+ * file's stamp and each folder's listing before it was read. Comparing those against the files now tells a long-lived
+ * follower or publisher whether its loaded settings moved, using stamps and listings only and opening no file while idle.
+ */
+export class ScopeInputs {
+  private readonly files = new Map<string, string | null>();
+  private readonly dirs = new Map<string, string>();
+  private readonly inner: Files;
+
+  constructor(inner: Files) {
+    this.inner = inner;
+  }
+
+  /** A `Files` view that records every read and folder listing into this tracker. */
+  tracker(): Files {
+    const inner = this.inner;
+    const trackFile = async (path: string): Promise<void> => {
+      if (!this.files.has(path)) {
+        this.files.set(path, (await inner.stamp(path)) ?? null);
+      }
+    };
+    const trackDir = async (dir: string): Promise<string[]> => {
+      const names = await inner.list(dir);
+      if (!this.dirs.has(dir)) {
+        this.dirs.set(dir, [...names].sort().join(','));
+      }
+      return names;
+    };
+    return {
+      read: async (path) => {
+        await trackFile(path);
+        return inner.read(path);
+      },
+      readTail: async (path, maxBytes) => {
+        await trackFile(path);
+        return inner.readTail(path, maxBytes);
+      },
+      readHead: async (path, maxBytes) => {
+        await trackFile(path);
+        return inner.readHead(path, maxBytes);
+      },
+      append: (path, text) => inner.append(path, text),
+      write: (path, text) => inner.write(path, text),
+      createExclusive: (path, text) => inner.createExclusive(path, text),
+      list: trackDir,
+      makeFolder: (path) => inner.makeFolder(path),
+      remove: (path) => inner.remove(path),
+      removeFolder: (path) => inner.removeFolder(path),
+      move: (from, to) => inner.move(from, to),
+      stamp: (path) => inner.stamp(path),
+      modifiedAt: (path) => inner.modifiedAt(path),
+      size: (path) => inner.size(path),
+      realPath: (path) => inner.realPath(path),
+      isPlainFile: (path) => inner.isPlainFile(path),
+    };
+  }
+
+  /**
+   * Whether any tracked file's stamp or tracked folder's listing differs from when it was loaded. Stamps through
+   * `files` (so a `ReachedFolders` wrapper watches every scope folder too). Any error reading a stamp counts as moved
+   * so the caller retries instead of serving stale settings.
+   */
+  async moved(files: Pick<Files, 'stamp' | 'list'> = this.inner): Promise<boolean> {
+    let changed = false;
+    for (const [path, recorded] of this.files) {
+      try {
+        const now = (await files.stamp(path)) ?? null;
+        if (now !== recorded) {
+          changed = true;
+        }
+      } catch {
+        changed = true;
+      }
+    }
+    for (const [dir, recorded] of this.dirs) {
+      try {
+        const now = [...(await files.list(dir))].sort().join(',');
+        if (now !== recorded) {
+          changed = true;
+        }
+      } catch {
+        changed = true;
+      }
+    }
+    return changed;
+  }
 }
 
 /**

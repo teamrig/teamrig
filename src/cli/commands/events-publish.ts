@@ -67,6 +67,14 @@ export interface PublishLook {
 
 export type PublisherRuntime = Pick<CliRuntime, 'files' | 'clock' | 'sleep' | 'pid' | 'sessionProcesses' | 'newId' | 'lockDeadline'>;
 
+/** Coordinates a publisher's builds with the follower's scope reload so a revision is never written over stale settings. */
+export interface PublishSync {
+  /** Reloads the publisher's sources when any scope file moved; false when the settings cannot be read right now. */
+  sync(): Promise<boolean>;
+  /** Whether any scope file moved since the current sources were loaded. */
+  moved(): Promise<boolean>;
+}
+
 /**
  * The one `events --publish` of a team (T5655): it builds each team-wide document once a change moves it and writes
  * it to the published folder, where every tab reads it, instead of each tab starting a `read` of its own. It holds
@@ -78,24 +86,31 @@ export type PublisherRuntime = Pick<CliRuntime, 'files' | 'clock' | 'sleep' | 'p
  */
 export class Publisher {
   private readonly runtime: PublisherRuntime;
-  private readonly sources: PublishedSources;
+  private sources: PublishedSources;
   private readonly hold: LockHold;
+  private readonly sync: PublishSync | undefined;
   private readonly published = new Map<DocumentName, Build>();
   private seen: PublishLook = { documents: [], inbox: [] };
   private inbox: readonly InboxRevision[] = [];
   private indexAt: number | undefined;
 
-  private constructor(runtime: PublisherRuntime, sources: PublishedSources, hold: LockHold) {
+  private constructor(runtime: PublisherRuntime, sources: PublishedSources, hold: LockHold, sync?: PublishSync) {
     this.runtime = runtime;
     this.sources = sources;
     this.hold = hold;
+    this.sync = sync;
   }
 
   /** Takes the publisher's lock, never waiting: undefined while a live publisher holds it. */
-  static async start(runtime: PublisherRuntime, sources: PublishedSources): Promise<Publisher | undefined> {
+  static async start(runtime: PublisherRuntime, sources: PublishedSources, sync?: PublishSync): Promise<Publisher | undefined> {
     const lock = fileLockOf(runtime, sources.paths.publisherLock, { ttlMs: PUBLISHER_STALE_MS, pollMs: PUBLISH_GAP_MS, waitMs: 0 });
     const hold = await lock.hold();
-    return hold === undefined ? undefined : new Publisher(runtime, sources, hold);
+    return hold === undefined ? undefined : new Publisher(runtime, sources, hold, sync);
+  }
+
+  /** Switches to reloaded sources after settings moved, keeping each document's last build time and revision. */
+  use(sources: PublishedSources): void {
+    this.sources = sources;
   }
 
   /** Takes in what a look found, which the next {@link pass} builds from. */
@@ -112,6 +127,7 @@ export class Publisher {
   async pass(): Promise<boolean> {
     const now = this.runtime.clock.now();
     let built = false;
+    let synced = false;
     for (const { document, revision } of this.seen.documents) {
       const held = this.published.get(document);
       const gap = document === 'plan' ? PLAN_GAP_MS : PUBLISH_GAP_MS;
@@ -119,8 +135,16 @@ export class Publisher {
       if (revision === null || (held !== undefined && (!isDue(held, revision, now) || now - held.builtAt < gap))) {
         continue;
       }
-      await this.build(document, now);
-      built = true;
+      if (!synced) {
+        synced = true;
+        if (this.sync !== undefined && !(await this.sync.sync())) {
+          // Settings cannot be read right now (mid-write): keep the last good copies and retry on the next pass.
+          break;
+        }
+      }
+      if (await this.build(document, now)) {
+        built = true;
+      }
     }
     const inboxMoved = !sameInbox(this.inbox, this.seen.inbox);
     const heartbeat = this.indexAt === undefined || now - this.indexAt >= PUBLISH_HEARTBEAT_MS;
@@ -146,16 +170,21 @@ export class Publisher {
   }
 
   /** Builds one document and writes its answer, the revision taken before the build, as `read` takes it. */
-  private async build(document: DocumentName, now: number): Promise<void> {
+  private async build(document: DocumentName, now: number): Promise<boolean> {
     const source = this.sources.documents.get(document);
     if (source === undefined) {
-      return;
+      return false;
     }
     const revision = revisionOf(await source.parts());
+    // Never publish a revision hashed from a newer settings file over a body built from the previous scope.
+    if (this.sync !== undefined && (await this.sync.moved())) {
+      return false;
+    }
     const answer = await source.build();
     const body = answerOf(document, revision, [...this.sources.warnings, ...answer.problems], answer.body);
     await this.runtime.files.write(join(this.sources.paths.published, `${document}.json`), `${JSON.stringify(body)}\n`);
     this.published.set(document, { revision, builtAt: now, validUntil: validUntilOf(answer.body) });
+    return true;
   }
 
   private async writeIndex(now: number): Promise<void> {
