@@ -23,6 +23,8 @@ const clock = (number: number, fields: Partial<Clock> = {}): Clock => ({
   assignedTo: '',
   since: T0,
   remindedAt: undefined,
+  toldAt: undefined,
+  leadAtTarget: false,
   ...fields,
 });
 const clocksOf = (...list: readonly Clock[]): Map<string, Clock> => new Map(list.map((one) => [one.ref, one]));

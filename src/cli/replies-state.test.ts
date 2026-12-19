@@ -10,7 +10,7 @@ const paths = teamPaths(join('kit', 'home'), 'crew', join('kit', 'claude'));
 const [GITHUB_FOLDER_FILE, STATE_FILE] = earlierReplies(paths);
 
 function clock(ref: string): Clock {
-  return { tracker: 'github', repo: 'acme/web', ref, kind: 'bug', owner: 'alpha', title: `Thread ${ref}`, author: 'stranger', contributor: false, assignedTo: '', since: 1_000, remindedAt: undefined };
+  return { tracker: 'github', repo: 'acme/web', ref, kind: 'bug', owner: 'alpha', title: `Thread ${ref}`, author: 'stranger', contributor: false, assignedTo: '', since: 1_000, remindedAt: undefined, toldAt: undefined, leadAtTarget: false };
 }
 
 function clocksText(...refs: string[]): string {

@@ -180,6 +180,42 @@ Third run, an MCP tool's answer:
 - **What was run:** Placed `.agents/rules/probe.md` (`FOLDER_RULE_OK`) in the temp project and ran `agy --dangerously-skip-permissions --print=...` with `~/.gemini/config/rules/teamrig-pr-workflow.md` present.
 - **What was seen:** `~/.gemini/config/rules/teamrig-pr-workflow.md` appeared in `<user_rules>`, whereas `.agents/rules/probe.md` did not load.
 
+## `sessions.open`
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `agy` `1.5.27`
+- **Date:** `2026-12-18`
+- **What was run:**
+  1. In a temporary project with an isolated `TEAMRIG_HOME`, ran `teamrig team create proof --sessions lead,dev --project <project> --host antigravity-cli` followed by `teamrig open lead --team proof --host antigravity-cli --terminal print`.
+  2. Ran `agy --dangerously-skip-permissions --effort low --add-dir <extra-dir> --print="..."` against `agy` `1.5.27`.
+- **What was seen:**
+  1. `teamrig open` accepted `--host antigravity-cli` and emitted the PowerShell `session-launch.mjs launch lead --team proof ... --host antigravity-cli --encoded-prompt ...` command (exit `3`, manual print mode).
+  2. `agy` `1.5.27` accepted `--effort` and `--add-dir` together and exited `0`. (Granular sandbox/approval flags, display-name flags, and Claude Code launch `settingsFile` keys are not passed.)
+
+## `sessions.resume`
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `agy` `1.5.27`
+- **Date:** `2026-12-19`
+- **What was run:** Took the conversation ID reported by the first `agy` `1.5.27` run and ran `agy --conversation <conversation-id> --dangerously-skip-permissions --print="Reply with CONV_RESUMED_OK and nothing else."`.
+- **What was seen:** `agy` resumed the existing conversation, replied `CONV_RESUMED_OK`, and exited `0`.
+
+## `sessions.identity`
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `agy` `1.5.27`
+- **Date:** `2026-12-18`
+- **What was run:** Prompted `agy` `1.5.27` to print `$env:ANTIGRAVITY_CONVERSATION_ID` from a `run_command` subprocess.
+- **What was seen:** The subprocess environment carried `ANTIGRAVITY_CONVERSATION_ID` set to the active conversation UUID, which also worked as the `--conversation` target.
+
+## `sessions.process`
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `agy` `1.5.27`
+- **Date:** `2026-12-18`
+- **What was run:** Queried `Win32_Process` for the running `agy` executable during the live `agy` `1.5.27` session.
+- **What was seen:** The session process image name is `agy.exe`, matching `isAntigravitySessionProcess`.
+
 ## `os.windows-hooks`
 
 - **OS:** Windows (`win32`)

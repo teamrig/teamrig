@@ -71,6 +71,7 @@ import { hostChangedWarnings } from "../host-changed-check.js";
 import { logSizeWarnings } from "../log-size-check.js";
 import { githubLateWarnings } from "../github-late-check.js";
 import { areaLabelWarnings } from "../area-label-check.js";
+import { teamOwnerFirst } from "./issue-clock.js";
 import { promptHoldWarnings } from "../prompt-hold-page.js";
 import { restartStalledWarnings } from "../restart-stalled-check.js";
 import { hostSessionRunOf } from "../session-process.js";
@@ -1288,7 +1289,7 @@ export async function checkReport(args, runtime) {
     const drift = await hookDriftWarnings(runtime, own.config.hosts, own.team);
     const fiveHour = await fiveHourWarnings(runtime.files, snapshotDirOf(own.config.budget, own.paths), own.config.budget, zone, now.getTime());
     const resets = resetExpiryWarnings(own.config.budget, zone, now.getTime());
-    const late = await githubLateWarnings(runtime.files, own.paths, zone, now.getTime(), own.config.replies);
+    const late = await githubLateWarnings(runtime.files, own.paths, zone, now.getTime(), own.config.replies, teamOwnerFirst(own.config));
     const areas = await areaLabelWarnings(runtime.files, own.paths, own.config.github.areaOwners);
     const restore = await restoreLauncherWarnings(runtime.files, resolveKitHome(runtime.env, runtime.userHome));
     const holds = await promptHoldWarnings(runtime, own.paths, zone, new SecretScanner(own.config.register.secretPatterns), now.getTime());
