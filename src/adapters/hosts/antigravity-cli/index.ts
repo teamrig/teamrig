@@ -32,7 +32,7 @@ export default defineHost({
       statusLine,
       paths,
       secrets: { secretFiles: () => [] },
-      permissions: antigravityPermissions(paths),
+      permissions: antigravityPermissions(paths, deps.platform),
       plugin: unsupported('Antigravity CLI plugin store port is not built yet'),
       launcher: antigravitySessionLauncher(deps.env),
       models: hostModels,
