@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { nodeProgramRunner } from '../../src/core/program-runner.ts';
-import { INSTALL_MARK_TIMEOUT_MS, nodeInstallMark } from '../../src/kit/install-mark.ts';
+import { nodeInstallMark } from '../../src/kit/install-mark.ts';
 import { KIT_RELEASE_REPO } from '../../src/kit/kit-release.ts';
 import { EXIT_CLEAN, EXIT_FINDINGS, EXIT_USAGE } from '../lib/exit.ts';
 import { isRecord, stringField } from '../lib/guards.ts';
@@ -49,7 +49,7 @@ async function main(): Promise<number> {
   const userPath = keepUserPath(process.platform, powerShell(spawnRun, process.cwd(), STEP_TIMEOUT_MS), process.env);
   // The native realpath spells out Windows' short 8.3 names.
   const root = mkdtempSync(join(realpathSync.native(tmpdir()), 'teamrig-kit-gate-'));
-  const mark = nodeInstallMark(process.platform, nodeProgramRunner(INSTALL_MARK_TIMEOUT_MS), process.env['SystemRoot']);
+  const mark = nodeInstallMark(process.platform, process.env['SystemRoot'], nodeProgramRunner);
   const findings: string[] = [];
   const from: GateRelease[] = [];
   let runs: readonly GateRun[] = [];
