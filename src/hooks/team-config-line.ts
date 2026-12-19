@@ -103,7 +103,7 @@ interface Spelling {
 }
 
 /** The kit home a team config sits in: `<home>/teams/<team>/config.json`. */
-function kitHomeOf(configPath: string, platform: NodeJS.Platform): string {
+export function kitHomeOf(configPath: string, platform: NodeJS.Platform): string {
   const path = platform === 'win32' ? win32 : posix;
   return path.dirname(path.dirname(path.dirname(configPath)));
 }

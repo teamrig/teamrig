@@ -41,8 +41,6 @@ export interface BundlePorts extends Pick<PinnedRunPorts, 'run' | 'env'> {
    * that folder. A folder already holding exactly those bytes may be given again.
    */
   readonly stage: (bundle: CheckedBundle) => Promise<string>;
-  /** The node teamrig itself runs on (`process.execPath`), never one found on PATH. */
-  readonly node: string;
   readonly platform: NodeJS.Platform;
 }
 
@@ -114,6 +112,13 @@ function notRun(reading: Exclude<BundleReading, { readonly kind: 'bundle' }>): s
   }
 }
 
+/**
+ * Why a `node` host is not run: node looks for a bare import in folders outside the copy (docs/design/public-interface.md,
+ * Terminals as a protocol), so the pin's hashes would not cover all the code that runs.
+ */
+const NODE_REFUSED =
+  "is not run: it is a node host, and node may load code from outside the pinned files; teamrig runs none until node's permission model is proven to hold it to them. A native host runs";
+
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -121,8 +126,9 @@ function messageOf(error: unknown): string {
 /**
  * The transport to a pinned host bundle, run once per request line, as `pinnedTransport` is to a one-file program:
  * each run reads and checks the whole bundle, stages the checked bytes and runs the staged entry, with its pinned
- * arguments, the request line on stdin and the short environment. A `node` host gets no node flag but its entry.
- * Every failure is an answer, never a throw.
+ * arguments, the request line on stdin, the short environment and the staged folder as its working folder: on Windows
+ * a DLL the bundle does not list is looked for there, so never in the folder teamrig was started in. A `node` host is never
+ * staged or run. Every failure is an answer, never a throw.
  */
 export function bundleTransport(pin: BundlePin, ports: BundlePorts): Transport {
   const problem = bundlePinProblem(pin);
@@ -133,19 +139,21 @@ export function bundleTransport(pin: BundlePin, ports: BundlePorts): Transport {
       return failed(problem);
     }
     let program: string;
-    let args: readonly string[];
+    let cwd: string;
     try {
       const reading = await readBundle(pin, ports);
       if (reading.kind !== 'bundle') {
         return failed(`${label} ${notRun(reading)}`);
       }
       const { manifest } = reading.bundle;
-      const entry = join(await ports.stage(reading.bundle), ...manifest.entry.split('/'));
-      program = manifest.runtime === 'node' ? ports.node : entry;
-      args = manifest.runtime === 'node' ? [entry, ...pin.args] : pin.args;
+      if (manifest.runtime === 'node') {
+        return failed(`${label} ${NODE_REFUSED}`);
+      }
+      cwd = await ports.stage(reading.bundle);
+      program = join(cwd, ...manifest.entry.split('/'));
     } catch (error) {
       return failed(`teamrig could not read or copy ${label}: ${quoted(messageOf(error))}`);
     }
-    return runPinned(label, ports.run, { program, args, env, input: line });
+    return runPinned(label, ports.run, { program, args: pin.args, env, cwd, input: line });
   };
 }

@@ -16,15 +16,16 @@ function utf8(text: string): Uint8Array {
   return new TextEncoder().encode(text);
 }
 
-const HOST = utf8('export {};\n');
+/** The first bytes of an ELF program, which is all a check of a native entry reads. */
+const HOST = new Uint8Array([0x7f, 0x45, 0x4c, 0x46]);
 const WIRE = utf8('export const wire = 1;\n');
 
 function manifestOf(files: Readonly<Record<string, Uint8Array>>, over: Readonly<Record<string, unknown>> = {}): Uint8Array {
   const hashes = Object.fromEntries(Object.entries(files).map(([path, bytes]) => [path, sha256Of(bytes)]));
-  return utf8(JSON.stringify({ teamrigHost: 1, name: 'example-host', version: '1.4.0', runtime: 'node', entry: 'dist/host.mjs', files: hashes, ...over }));
+  return utf8(JSON.stringify({ teamrigHost: 1, name: 'example-host', version: '1.4.0', runtime: 'native', entry: 'dist/host', files: hashes, ...over }));
 }
 
-const FILES = { 'dist/host.mjs': HOST, 'dist/chunk-wire.mjs': WIRE };
+const FILES = { 'dist/host': HOST, 'dist/chunk-wire.mjs': WIRE };
 const MANIFEST = manifestOf(FILES);
 const PIN: BundlePin = { manifest: MANIFEST_PATH, sha256: sha256Of(MANIFEST), args: ['--serve'] };
 
@@ -79,7 +80,6 @@ function portsOf(options: Options = {}): Recorded {
         return options.run === undefined ? OK : options.run();
       },
       env: options.env ?? {},
-      node: '/usr/bin/the-node',
       platform: options.platform ?? 'linux',
     },
   };
@@ -108,7 +108,7 @@ describe('readBundle', () => {
   it('reads the manifest once and each listed file once, and keeps the bytes it hashed', async () => {
     const recorded = portsOf();
     const reading = await readBundle(PIN, recorded.ports);
-    assert.deepEqual(recorded.reads, ['teamrig-host.json', 'dist/host.mjs', 'dist/chunk-wire.mjs']);
+    assert.deepEqual(recorded.reads, ['teamrig-host.json', 'dist/host', 'dist/chunk-wire.mjs']);
     assert.equal(reading.kind, 'bundle');
     assert.deepEqual(reading.kind === 'bundle' ? [reading.bundle.manifestBytes, reading.bundle.sha256, reading.bundle.files] : [], [MANIFEST, PIN.sha256, new Map(Object.entries(FILES))]);
   });
@@ -124,8 +124,8 @@ describe('readBundle', () => {
   });
 
   it('names every listed file that changed or is gone', async () => {
-    const reading = await readBundle(PIN, portsOf({ files: { 'dist/host.mjs': WIRE } }).ports);
-    assert.deepEqual([reading.kind, reading.kind === 'files-changed' ? reading.paths : []], ['files-changed', ['dist/host.mjs', 'dist/chunk-wire.mjs']]);
+    const reading = await readBundle(PIN, portsOf({ files: { 'dist/host': WIRE } }).ports);
+    assert.deepEqual([reading.kind, reading.kind === 'files-changed' ? reading.paths : []], ['files-changed', ['dist/host', 'dist/chunk-wire.mjs']]);
   });
 
   it('refuses a pinned manifest that is no manifest, one not there, and a file that may not be read', async () => {
@@ -134,12 +134,12 @@ describe('readBundle', () => {
     assert.deepEqual(await readBundle(PIN, portsOf({ manifest: undefined }).ports), { kind: 'refused', why: 'its manifest is not there' });
     const link: FileReading = { kind: 'refused', why: 'is reached by a link' };
     assert.deepEqual(await readBundle(PIN, portsOf({ reading: () => link }).ports), { kind: 'refused', why: 'its manifest is reached by a link' });
-    const linked = await readBundle(PIN, portsOf({ reading: (path) => (path === 'dist/host.mjs' ? link : undefined) }).ports);
-    assert.deepEqual(linked, { kind: 'refused', why: 'its file dist/host.mjs is reached by a link' });
+    const linked = await readBundle(PIN, portsOf({ reading: (path) => (path === 'dist/host' ? link : undefined) }).ports);
+    assert.deepEqual(linked, { kind: 'refused', why: 'its file dist/host is reached by a link' });
   });
 
   it('takes a bundle at the size cap and refuses one byte more', async () => {
-    const big = (size: number): Readonly<Record<string, Uint8Array>> => ({ 'dist/host.mjs': HOST, 'dist/data.bin': new Uint8Array(size - HOST.byteLength) });
+    const big = (size: number): Readonly<Record<string, Uint8Array>> => ({ 'dist/host': HOST, 'dist/data.bin': new Uint8Array(size - HOST.byteLength) });
     for (const [size, kind] of [[BUNDLE_BYTES_CAP, 'bundle'], [BUNDLE_BYTES_CAP + 1, 'refused']] as const) {
       const files = big(size);
       const manifest = manifestOf(files);
@@ -149,33 +149,35 @@ describe('readBundle', () => {
 
   it('charges changed files to the size cap too, so one reading reads no more than the cap', async () => {
     const half = new Uint8Array(BUNDLE_BYTES_CAP / 2 + 1);
-    const reading = await readBundle(PIN, portsOf({ files: { 'dist/host.mjs': half, 'dist/chunk-wire.mjs': half } }).ports);
+    const reading = await readBundle(PIN, portsOf({ files: { 'dist/host': half, 'dist/chunk-wire.mjs': half } }).ports);
     assert.deepEqual(reading, { kind: 'refused', why: `its file dist/chunk-wire.mjs is over the ${BUNDLE_BYTES_CAP / 2 - 1} bytes left for it` });
   });
 
   it('refuses a native entry that is a script by its content', async () => {
-    const files = { 'bin/host': utf8('#!/bin/sh\necho hi\n') };
-    const manifest = manifestOf(files, { runtime: 'native', entry: 'bin/host' });
+    const files = { 'dist/host': utf8('#!/bin/sh\necho hi\n') };
+    const manifest = manifestOf(files);
     const reading = await readBundle({ ...PIN, sha256: sha256Of(manifest) }, portsOf({ manifest, files }).ports);
     assert.match(reading.kind === 'refused' ? reading.why : '', /is a script \(it starts with #!\)/);
   });
 });
 
 describe('bundleTransport', () => {
-  it("runs a node host's staged entry under teamrig's node, with no other flag and the short env without NODE_OPTIONS", async () => {
+  it("runs a native host's staged entry itself, with the pinned arguments, in the staged folder, and the short env without NODE_OPTIONS", async () => {
     const recorded = portsOf({ env: { PATH: '/bin', NODE_OPTIONS: '--require /tmp/x.cjs', NODE_PATH: '/tmp', GH_TOKEN: 'key' } });
     assert.deepEqual(await bundleTransport(PIN, recorded.ports)(LINE), { kind: 'answered', output: OK.stdout });
-    assert.deepEqual(recorded.runs, [{ program: '/usr/bin/the-node', args: [join(STAGED, PIN.sha256, 'dist', 'host.mjs'), '--serve'], env: { PATH: '/bin' }, input: LINE }]);
+    assert.deepEqual(recorded.runs, [{ program: join(STAGED, PIN.sha256, 'dist', 'host'), args: ['--serve'], env: { PATH: '/bin' }, cwd: join(STAGED, PIN.sha256), input: LINE }]);
     assert.deepEqual(recorded.staged.map(({ files }) => files), [new Map(Object.entries(FILES))]);
   });
 
-  it("runs a native host's staged entry itself", async () => {
-    const files = { 'bin/host': new Uint8Array([0x7f, 0x45, 0x4c, 0x46]) };
-    const manifest = manifestOf(files, { runtime: 'native', entry: 'bin/host' });
-    const pin = { ...PIN, sha256: sha256Of(manifest) };
-    const recorded = portsOf({ manifest, files });
-    await bundleTransport(pin, recorded.ports)(LINE);
-    assert.deepEqual(recorded.runs.map(({ program, args }) => [program, args]), [[join(STAGED, pin.sha256, 'bin', 'host'), ['--serve']]]);
+  it('neither stages nor runs a node host whose files all match, and says why', async () => {
+    for (const entry of ['host.mjs', 'host.cjs']) {
+      const files = { [entry]: utf8('') };
+      const manifest = manifestOf(files, { runtime: 'node', entry });
+      const recorded = portsOf({ manifest, files });
+      const why = await failureOf(recorded, { ...PIN, sha256: sha256Of(manifest) });
+      assert.match(why, /^the terminal host .+teamrig-host\.json is not run: it is a node host, and node may load code from outside the pinned files/, entry);
+      assert.deepEqual([recorded.staged, recorded.runs], [[], []], entry);
+    }
   });
 
   it('reads and checks the whole bundle again on every request', async () => {

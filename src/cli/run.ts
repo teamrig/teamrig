@@ -125,6 +125,7 @@ const memoryCommands = () => import('./commands/memory.ts');
 const openCommands = () => import('./commands/open.ts');
 const meetCommands = () => import('./commands/meet.ts');
 const ownerCommands = () => import('./commands/owner.ts');
+const ownerPinCommands = () => import('./commands/owner-pin.ts');
 const ownerWakeCommands = () => import('./commands/owner-wake.ts');
 const ownerEnrolCommands = () => import('./commands/owner-enrol.ts');
 const delegationCommands = () => import('./commands/delegation.ts');
@@ -291,6 +292,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'owner next': { effect: 'write', flags: [], switches: ['preview'], load: async () => (await ownerCommands()).ownerNext },
   'owner decide': { effect: 'write', flags: ['option', 'read'], switches: ['approve', 'decline'], load: async () => (await ownerCommands()).ownerDecide },
   'owner later': { effect: 'write', flags: ['until'], load: async () => (await ownerCommands()).ownerLater },
+  'owner pin': { effect: 'write', flags: [], switches: ['preview', 'rollback'], load: async () => (await ownerPinCommands()).ownerPin },
   'owner wake': { effect: 'write', flags: ['terminal', 'project'], load: async () => (await ownerWakeCommands()).ownerWake },
   'owner enrol': { effect: 'write', flags: ['adapter', 'key'], switches: ['yes'], load: async () => (await ownerEnrolCommands()).ownerEnrol },
   // Grant and revoke act as the owner: refused under a host's agent mark and off a terminal (commands/delegation.ts, T2879).
@@ -633,6 +635,11 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       the pane: to n hours from now, 09:00 on the team's clock tomorrow or next Monday, or a time; kept
       in the task's history as the owner's, the session told with no wake; refused on a task that
       waits on no decision or approval of the owner, a time gone by, and where Claude Code sets $CLAUDECODE
+  owner pin <host> [--preview] [--rollback]   the owner pins an outside terminal host (terminalHosts) to its
+      files as they are now, or with --rollback back to the pin before it: shows the two versions and the
+      files that differ, runs that version once for its capabilities, and refuses one that does not answer
+      or speaks no interface teamrig needs; the pin replaced is kept to go back to; --preview pins nothing;
+      every form is refused where an agent runs it, as each runs code not pinned yet
   owner wake <[team/]id|name> [--terminal <name>] [--project <dir>]   the owner wakes one session from the
       pane: a running idle tab gets an inbox line that wakes it at once to work its list (none more while
       that ask waits), a closed one opens in a new tab; refused on a tab in a turn, at a tool call or with

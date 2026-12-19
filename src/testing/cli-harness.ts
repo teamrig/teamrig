@@ -39,6 +39,7 @@ import type { KeyPorts } from '../core/terminal.ts';
 import type { OverlayPorts } from '../overlay/overlay-ports.ts';
 import type { ServePorts } from '../serve/ports.ts';
 import { givenAtStart } from './fake-serve.ts';
+import type { TerminalHostOps } from '../composition/terminal-host-repin.ts';
 import type { HttpClient } from '../core/http.ts';
 import type { BundleVerifier, ReleaseAttestations } from '../kit/kit-attestation.ts';
 import type { GhRunner } from '../adapters/connectors/github/gh.ts';
@@ -246,6 +247,8 @@ export interface RunOptions {
   readonly gh?: GhRunner;
   /** The programs the CLI runs and waits for (`CliRuntime.run`), such as a host's wake program; default `gh`'s, else none answers. */
   readonly program?: ProgramRunner;
+  /** The pinned hosts' files, copies and runs; default none is there and none answers. */
+  readonly terminalHosts?: TerminalHostOps;
   /** The saved secrets `issue sync` reads tokens from; default a store with none. */
   readonly credentials?: CredentialStore;
   /** What `teamrig key` writes with; default no person at the terminal and writes to a store apart from `credentials`. */
@@ -418,6 +421,7 @@ export class CliHarness {
       sessionProcesses: options.sessionProcesses ?? this.sessionProcesses,
       ...(options.shell === undefined ? {} : { shell: options.shell }),
       ...programOf(options),
+      ...(options.terminalHosts === undefined ? {} : { terminalHosts: options.terminalHosts }),
       ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
       ...(options.keys === undefined ? {} : { keys: options.keys }),
       ...(options.overlay === undefined ? {} : { overlay: options.overlay }),

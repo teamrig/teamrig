@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { basename, isAbsolute } from 'node:path';
+import { basename, dirname, isAbsolute } from 'node:path';
 import { KIT_MODE_ENV, ProgramOutputCapError, type Env, type ProgramRequest, type ProgramRunner, type ProgramResult } from '../../../plugin-api/index.ts';
 import type { Transport, TransportAnswer } from './client.ts';
 import { ANSWER_CAP_BYTES, failed, quoted } from './wire.ts';
@@ -108,7 +108,8 @@ export async function runPinned(label: string, run: ProgramRunner, request: Prog
  * The transport to a pinned terminal program, run once per request line. Each run reads the program's file, checks
  * its sha256 against the pin, and runs a private copy of exactly those bytes, so the file cannot change between the
  * check and the start; a file that no longer matches is never run. The program gets its pinned arguments, the request
- * line on stdin and the short environment, plus `KIT_MODE_ENV` in kit mode. Every failure is an answer, never a throw.
+ * line on stdin, the copy's folder as its working folder, so on Windows no DLL is looked for in the folder teamrig was
+ * started in, and the short environment, plus `KIT_MODE_ENV` in kit mode. Every failure is an answer, never a throw.
  */
 export function pinnedTransport(pin: ProgramPin, ports: PinnedRunPorts, options: PinnedRunOptions = {}): Transport {
   const problem = pinProblem(pin);
@@ -131,6 +132,6 @@ export function pinnedTransport(pin: ProgramPin, ports: PinnedRunPorts, options:
     } catch (error) {
       return failed(`teamrig could not read or copy the terminal program ${pin.path}: ${quoted(messageOf(error))}`);
     }
-    return runPinned(`the terminal program ${pin.path}`, ports.run, { program, args: pin.args, env, input: line });
+    return runPinned(`the terminal program ${pin.path}`, ports.run, { program, args: pin.args, env, cwd: dirname(program), input: line });
   };
 }

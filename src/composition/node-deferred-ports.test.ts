@@ -19,6 +19,7 @@ import {
   loadReleaseVerifier,
   loadRuntimeProbe,
   loadStepRunner,
+  loadTerminalHosts,
   loadTerminalPrograms,
   nodeDeferredPorts,
   type NodeProcessFacts,
@@ -49,6 +50,13 @@ describe('the node adapters of the few-command ports, each built by its loader (
     const programs = await loadTerminalPrograms(factsOn('linux'));
     assert.equal(typeof programs.stage, 'function');
     assert.equal(typeof programs.run, 'function');
+  });
+
+  it('loads the terminal host pins, which find a pin whose file is gone and keep a missing copy folder as it is', async () => {
+    const hosts = await loadTerminalHosts(factsOn('linux'));
+    const found = await hosts.found({ path: join(userHome, 'no-such-host'), sha256: 'a'.repeat(64), args: [] });
+    assert.equal(found.kind, 'refused');
+    assert.equal(await hosts.prune(join(userHome, 'no-such-copies'), new Set()), undefined);
   });
 
   it('loads the HTTP client, the webhook and the release checks', async () => {
@@ -88,6 +96,7 @@ describe('nodeDeferredPorts (T7036)', () => {
     assert.equal(await ports.ownerProof('none').available(), false);
     for (const port of [ports.steps, ports.hooks, ports.exec.spawner]) assert.equal(typeof port.run, 'function');
     assert.equal(typeof ports.terminalPrograms.stage, 'function');
+    assert.equal((await ports.terminalHosts.found({ path: join(userHome, 'no-such-host'), sha256: 'a'.repeat(64), args: [] })).kind, 'refused');
     assert.equal(typeof ports.http.send, 'function');
     assert.equal(typeof ports.releaseVerifier, 'function');
     assert.equal(typeof ports.releaseAttestations.bundlesOf, 'function');

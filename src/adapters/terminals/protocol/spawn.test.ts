@@ -65,12 +65,12 @@ describe('shortEnv', () => {
 });
 
 describe('pinnedTransport', () => {
-  it('runs the staged copy of the checked bytes with the pinned arguments, the line on stdin and the short env', async () => {
+  it('runs the staged copy of the checked bytes with the pinned arguments, the line on stdin and the short env, in the folder of the copy', async () => {
     const recorded = portsOf({ env: { PATH: '/bin', GH_TOKEN: 'key' } });
     const answer = await pinnedTransport(PIN, recorded.ports)(LINE);
     assert.deepEqual(answer, { kind: 'answered', output: OK.stdout });
     assert.deepEqual(recorded.staged, [[PIN.sha256, 'terminal-host']]);
-    assert.deepEqual(recorded.runs, [{ program: join(tmpdir(), 'staged', PIN.sha256, 'terminal-host'), args: ['--serve'], env: { PATH: '/bin' }, input: LINE }]);
+    assert.deepEqual(recorded.runs, [{ program: join(tmpdir(), 'staged', PIN.sha256, 'terminal-host'), args: ['--serve'], env: { PATH: '/bin' }, cwd: join(tmpdir(), 'staged', PIN.sha256), input: LINE }]);
   });
 
   it('adds the kit world to the short env only in kit mode, never one this process has of its own', async () => {

@@ -405,6 +405,7 @@ describe('config guard: every owner-gated key (T3083)', () => {
       ['alerts', changed((c) => ({ ...c, alerts: { webhookEnv: 'X' } }))],
       ['terminalHosts', changed((c) => ({ ...c, terminalHosts: { ...c.terminalHosts, term: { ...c.terminalHosts.term, sha256: 'b'.repeat(64) } } }))],
       ['terminalHosts', changed((c) => ({ ...c, terminalHosts: { term: { ...c.terminalHosts.term, previous: { path: '/opt/other', sha256: 'c'.repeat(64) } } } }))],
+      ['terminalHosts', changed((c) => ({ ...c, terminalHosts: { term: { ...c.terminalHosts.term, staged: true } } }))],
       ['terminalHosts', changed((c) => ({ ...c, terminalHosts: { ...c.terminalHosts, mine: { path: '/tmp/mine', sha256: 'd'.repeat(64) } } }))],
       // No longer read, but an older teamrig after a rollback would run the script it names (T5129).
       ['ui.path', changed((c) => ({ ...c, ui: { path: 'C:/work/ui/main.js' } }))],
@@ -536,5 +537,37 @@ describe('exec log guard: the exec audit log a runtime pin and every approval li
     assert.equal(await decide(call('Bash', { command: 'teamrig exec status P1' })), undefined);
     assert.equal(await decide(call('Bash', { command: 'cat audit.jsonl' })), undefined, 'outside an exec folder a bare name is another file');
     assert.equal(await decide(call('Bash', { command: 'cat my-exec/audit.jsonl.bak' })), undefined);
+  });
+});
+
+describe('host copies guard: the folder of checked terminal hosts teamrig runs (#2282)', () => {
+  const COPY = 'C:/u/.teamrig/teams/shop/terminal-hosts/ab12/host.exe';
+
+  it("refuses a session's file tool on a copy, in any of the files it writes, whatever the session's own team", async () => {
+    for (const [tool, input] of [
+      ['Write', { file_path: COPY, content: '' }],
+      ['Edit', { file_path: COPY, old_string: 'a', new_string: 'b' }],
+      ['MultiEdit', { file_path: COPY, edits: [] }],
+    ] as const) {
+      const decided = decisionOf(await outputOf(call(tool, input), env({ configPath: undefined })));
+      assert.equal(decided?.decision, 'deny', tool);
+      assert.match(decided.reason, /^teamrig host copies guard: this \w+ writes .+, in a team's terminal-hosts folder\. /);
+    }
+    const files = ['C:/w/notes.md', COPY].map((path) => ({ path, texts: [], change: undefined }));
+    assert.equal(decisionOf(replyText('tool-start', await serviceRoleGuardReply(editEventOf({ cwd: 'C:/w' }, files), env())))?.decision, 'deny');
+  });
+
+  it('refuses a shell line that names the folder or runs in it, a read too', async () => {
+    const decided = decisionOf(await outputOf(call('Bash', { command: `cat ${COPY}` }), env()));
+    assert.equal(decided?.decision, 'deny');
+    assert.match(decided.reason, /^teamrig host copies guard: this Bash line names a team's terminal-hosts folder or runs in it/);
+    assert.equal(await decide(call('PowerShell', { command: 'Copy-Item x host.exe' }, 'C:/u/.teamrig/teams/shop/terminal-hosts/ab12')), 'deny');
+  });
+
+  it("passes the owner's command's name, the team's other files and another folder of the name", async () => {
+    assert.equal(await decide(call('Bash', { command: 'teamrig check' })), undefined);
+    assert.equal(await decide(call('Write', { file_path: 'C:/u/.teamrig/teams/shop/handover/lead.md', content: '' })), undefined);
+    assert.equal(await decide(call('Write', { file_path: 'C:/w/terminal-hosts/x.ts', content: '' })), undefined);
+    assert.equal(await decide(call('Bash', { command: 'ls terminal-hosts' })), undefined);
   });
 });

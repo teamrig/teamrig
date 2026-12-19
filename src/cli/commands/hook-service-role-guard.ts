@@ -6,7 +6,8 @@ import type { GuardLoad } from './hook-guard-load.ts';
 
 /**
  * The service-role guard's reply (T2984): a refusal of a session's `roles grant` or `revoke`, and of its own write of
- * an owner-gated key in any team's config; none when it lets the call go. The config path comes from the kit even
+ * an owner-gated key in any team's config, a team's exec audit log or its terminal host copies; none when it lets the
+ * call go. The config path comes from the kit even
  * when its config cannot be loaded, so a broken config is no way around it; the file is read again at each call.
  */
 export function serviceRoleGuardReplyOf(runtime: CliRuntime, guard: GuardLoad, event: HookEvent): Promise<HookReply | undefined> {

@@ -9,6 +9,7 @@ import type { RuntimeProbe } from '../exec/runtime-pin.ts';
 import type { InstallMark } from '../kit/install-mark.ts';
 import type { ReleaseAttestations } from '../kit/kit-attestation.ts';
 import type { OwnerProofAdapter, OwnerProofAdapters } from '../owner-proof/port.ts';
+import type { TerminalHostOps } from './terminal-host-repin.ts';
 import type { TerminalPrograms } from './terminal-programs.ts';
 
 /**
@@ -86,6 +87,17 @@ export function deferredTerminalPrograms(load: () => Promise<TerminalPrograms>):
   return {
     stage: deferredFunction(async () => (await real()).stage),
     run: deferredFunction(async () => (await real()).run),
+  };
+}
+
+/** The owner's terminal host pins: their four operations, all from the one load. */
+export function deferredTerminalHosts(load: () => Promise<TerminalHostOps>): TerminalHostOps {
+  const real = once(load);
+  return {
+    found: deferredFunction(async () => (await real()).found),
+    pinned: deferredFunction(async () => (await real()).pinned),
+    serves: deferredFunction(async () => (await real()).serves),
+    prune: deferredFunction(async () => (await real()).prune),
   };
 }
 

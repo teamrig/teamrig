@@ -5,11 +5,14 @@ import { endOf, type ShellEnd } from './shell-end.ts';
 /**
  * One run of a command-line tool: the program and its arguments, passed as a list and never read by a shell, and the
  * environment it runs in when the caller sets one (a connector hands its tool a key there); else this process's own.
+ * The folder it runs in is likewise the one the caller sets, else this process's.
  */
 export interface ProgramRequest {
   readonly program: string;
   readonly args: readonly string[];
   readonly env?: Env;
+  /** The working folder it starts in, an absolute path. */
+  readonly cwd?: string;
   /** Text written to the program's standard input, which is then closed; without it the program gets no stdin. */
   readonly input?: string;
 }
@@ -46,7 +49,8 @@ export function nodeProgramRunner(timeoutMs: number, maxBytes: number = Number.P
   return (request) =>
     new Promise((resolve, reject) => {
       const env = request.env === undefined ? {} : { env: request.env };
-      const child = spawn(request.program, [...request.args], { ...env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+      const cwd = request.cwd === undefined ? {} : { cwd: request.cwd };
+      const child = spawn(request.program, [...request.args], { ...env, ...cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
       const limit = setTimeout(() => {
         child.kill();
         child.stdout.destroy();

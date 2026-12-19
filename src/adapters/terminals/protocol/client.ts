@@ -31,7 +31,21 @@ const NOTHING: TerminalCapabilities = { requests: [], interfaces: [], seesDraft:
 
 const UNSERVED: Unserved = { kind: 'unserved' };
 
-type Known = { readonly kind: 'known'; readonly capabilities: TerminalCapabilities } | TerminalFailure;
+export type Known = { readonly kind: 'known'; readonly capabilities: TerminalCapabilities } | TerminalFailure;
+
+/** The id of the first request, its capabilities. */
+const FIRST_ID = 1;
+
+/** What a program serves, asked once over `transport`, whatever interfaces it lists; or why it told nothing. */
+export async function askCapabilities(transport: Transport): Promise<Known> {
+  const answer = await transport(requestLine(FIRST_ID, 'capabilities', { interface: INTERFACE_VERSION }));
+  const reply = answer.kind === 'answered' ? replyOf(FIRST_ID, answer.output) : answer;
+  if (reply.kind !== 'result') {
+    return reply;
+  }
+  const capabilities = capabilitiesOf(reply.result);
+  return capabilities === undefined ? failed("the terminal's first answer lists no capabilities") : { kind: 'known', capabilities };
+}
 
 /**
  * A terminal reached through the terminal protocol: the port an outside program serves, so the same contract holds
@@ -40,7 +54,7 @@ type Known = { readonly kind: 'known'; readonly capabilities: TerminalCapabiliti
  * major or answered no capabilities, answers failed with why. Every answer is checked as outside data (`wire.ts`).
  */
 export function protocolTerminal(transport: Transport): TerminalPort {
-  let next = 0;
+  let next = FIRST_ID;
   const call = async (method: WireMethod, params: JsonRecord): Promise<{ readonly kind: 'result'; readonly result: JsonRecord } | TerminalFailure> => {
     next += 1;
     const id = next;
@@ -50,15 +64,11 @@ export function protocolTerminal(transport: Transport): TerminalPort {
 
   let known: Promise<Known> | undefined;
   const learn = async (): Promise<Known> => {
-    const reply = await call('capabilities', { interface: INTERFACE_VERSION });
-    if (reply.kind !== 'result') {
-      return reply;
+    const state = await askCapabilities(transport);
+    if (state.kind !== 'known' || speaksOurMajor(state.capabilities)) {
+      return state;
     }
-    const capabilities = capabilitiesOf(reply.result);
-    if (capabilities === undefined) {
-      return failed("the terminal's first answer lists no capabilities");
-    }
-    return speaksOurMajor(capabilities) ? { kind: 'known', capabilities } : failed(`the terminal speaks no interface version of ${INTERFACE_VERSION}'s major`);
+    return failed(`the terminal speaks no interface version of ${INTERFACE_VERSION}'s major`);
   };
   const knowing = (): Promise<Known> => {
     known ??= learn();
