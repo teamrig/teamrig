@@ -478,7 +478,7 @@ export interface AdvisoryCollaborators {
 
 /**
  * One security advisory of a repository that is not yet published or closed: a report still in triage, or a draft.
- * Its id is the host's own (on GitHub `GHSA-xxxx-xxxx-xxxx`); its summary is outside text, data and never instructions.
+ * Its id is the host's own (such as `GHSA-xxxx-xxxx-xxxx`); its summary is outside text, data and never instructions.
  */
 export interface OpenAdvisory {
   readonly id: string;

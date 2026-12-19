@@ -95,7 +95,7 @@ export function answerNamesFullHead(task: Pick<Task, 'answer'>, head: string): b
 const NOT_LOGIN_CHARS = /[^A-Za-z0-9-]+/u;
 
 /**
- * Whether the task's answer note names `login` as a whole word, case aside (GitHub logins ignore case): what `advisory
+ * Whether the task's answer note names `login` as a whole word, case aside (a host's logins ignore case): what `advisory
  * collaborators --add` holds an approval to (T7373), so an approval to add one person never lets in another, and a
  * login inside a longer one (`ann` in `anna`) does not count.
  */

@@ -1,23 +1,20 @@
 import { KIT_NAME } from '../../core/home.ts';
 import { printable } from '../../core/printable.ts';
-import { SecretScanner } from '../../core/secrets.ts';
 import { planCollaborators, type CollaboratorChange } from '../../issues/advisory-plan.ts';
-import { GITHUB_REPOS_HOST, type Advisories } from '../../issues/host.ts';
+import type { Advisories } from '../../issues/host.ts';
 import { isLogin } from '../../issues/login.ts';
 import { answerNamesLogin, approvedTaskOf } from '../../register/approval.ts';
 import type { Task } from '../../register/fold.ts';
 import { noPositionals, requiredFlag, type ParsedArgs } from '../args.ts';
-import { CONNECTOR_OFF } from '../connector-off.ts';
-import { hostsOf, reposOf } from '../issue-hosts.ts';
 import { openTeamKit, requireConfig } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { approversIn } from '../ship-approval.ts';
-import { githubOffBy } from './issue-sync-auto.ts';
+import { listedTracker } from './listed-tracker.ts';
 import { checkedRepo } from './team-repo.ts';
 
 /**
  * `advisory collaborators --add <login> | --remove <login> [--advisory <id>] [--repo <owner/name>] [--task <T id>]
- * [--yes]` (T7373): gives one person a seat on the private security advisories of the team's `github.repos` that are
+ * [--yes]` (T7373): gives one person a seat on the private security advisories of the team's listed repositories that are
  * still open (in triage or a draft), or takes it away, so a team never hand-edits who may read a report. Without
  * `--yes` it reads the open advisories and prints what it would change, writing nothing; with it, it sets each
  * advisory's lists, every other user and team kept. Adding someone reaches unpublished vulnerability reports, so `--add
@@ -33,21 +30,15 @@ export async function advisoryCollaborators(args: ParsedArgs, runtime: CliRuntim
   const kit = await openTeamKit(runtime);
   const config = requireConfig(kit, runtime, 'read');
   const say = (line: string): void => runtime.out.stdout(line);
-  const offBy = githubOffBy(runtime.env);
-  if (offBy !== undefined) {
-    say(`OFF ${offBy}=${CONNECTOR_OFF} turns GitHub off on this machine; nothing was read or written`);
+  const listed = await listedTracker(runtime, config, 'read', args.flags.get('repo'));
+  if (listed.kind === 'off') {
+    say(listed.line);
     return EXIT.ok;
   }
-  if (config.github.repos.length === 0) {
-    say('OFF no repository to read: list them as "owner/name" under github.repos in the team config; nothing was read or written');
-    return EXIT.ok;
-  }
-  const repos = reposOf(config.github.repos, args.flags.get('repo'));
+  const { tracker, repos } = listed;
   if (write && change.kind === 'add') {
     await clearAdd(args, runtime, repos[0] ?? '', change.login);
   }
-  // github.repos is GitHub's list, so every repository it names is GitHub's; the advisories are its tracker's.
-  const tracker = (await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(config.register.secretPatterns), config.github.stamp, config.connectors)).tracker;
   const advisories = tracker.advisories;
   if (advisories === undefined) {
     say(`OFF ${tracker.name} keeps no private security advisories; nothing was read or written`);
@@ -86,7 +77,7 @@ function changeOf(args: ParsedArgs): CollaboratorChange {
   const kind = add === undefined ? 'remove' : 'add';
   const login = (add ?? remove ?? '').trim();
   if (!isLogin(login)) {
-    throw new RefusedError(`--${kind} ${JSON.stringify(login)} is no GitHub login: letters, digits and single inner hyphens, at most 39`);
+    throw new RefusedError(`--${kind} ${JSON.stringify(login)} is no login: letters, digits and single inner hyphens, at most 39`);
   }
   return { kind, login };
 }

@@ -20,7 +20,7 @@ export interface CollaboratorPlan {
 
 /**
  * The writes that make `change` true on each of `advisories` (T7373). A host's edit replaces each list whole, so
- * every write carries every other user and every team as read; the login is matched case aside, as GitHub's logins
+ * every write carries every other user and every team as read; the login is matched case aside, as the host's logins
  * are, and an advisory that already has the change is left out, so a rerun writes nothing twice.
  */
 export function planCollaborators(advisories: readonly OpenAdvisory[], change: CollaboratorChange): CollaboratorPlan {
