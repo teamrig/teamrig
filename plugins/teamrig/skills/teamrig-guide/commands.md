@@ -31,7 +31,8 @@ Flags:
 - `--description "<what and why>"`: required (`register.requireDescription`, on by default): what the task is
   and why, in plain words for a person. Newlines are kept; at most 2,000 characters. Without it the add is
   refused: `REFUSED add needs --description "<what and why, in plain words>"`. `teamrig show` prints it under
-  the title line.
+  the title line. Write it in sections, `What: <one plain sentence> Why: .. Done when: <the proof> Details: ..`
+  (the guide's tasks.md): a description that lacks What, Why or Done when is added with a `NOTE` naming them.
 - `--priority p<n>`: required; `p1` keep the lights on, `p2` correctness, `p3` scale, `p4` this week's owner
   decisions, `p5` if budget allows (the defaults); above them every team has `p0`, urgent right now, and `blocker`,
   drop everything and fix it now, which needs a description and no wait on another task (see the guide's tasks.md,
@@ -398,7 +399,8 @@ Flags:
 - `--session <id|name>`: the caller.
 - `--title "<one line>"`: a new title.
 - `--description "<what and why>"|none`: a new description; the owner only. `none` clears it only when
-  `register.requireDescription` is off.
+  `register.requireDescription` is off. A new one that lacks What, Why or Done when prints the same `NOTE` as
+  `add`; the history keeps every text the description had.
 - `--owner <session>`: hand the task to another session, which gets an inbox line naming it.
 - `--priority p<n>`: a new priority, `blocker` included; making a task a blocker posts its owner's leader and the
   lead a line with a wake ask.
@@ -768,7 +770,9 @@ marked `ready` has cleared: its task is done or dropped, or its time has passed.
 
 Prints one task with its description, pointer, latest note, decision card (while it waits), evidence, skill, its
 files and its last 3 history events. The description comes right under the task line; its later lines are indented
-two spaces. The files line names the task's folder (the one [`teamrig files`](#teamrig-files) gives) and what it
+two spaces. A description written in sections prints one block per section, `What:`, `Why:`, `Done when:` and
+`Details:` in that order, whatever order they were written in; one with no section label prints as one
+`description:` block. The files line names the task's folder (the one [`teamrig files`](#teamrig-files) gives) and what it
 holds, a folder marked with a slash, or `none yet`; for a task another team of your tree holds, the folder is in that
 team. A task with more events heads them `history (last 3 of 9; --history prints all):`. The history prints a changed
 description on one line, cut to 80 characters. Last come the team's inbox lines that name
