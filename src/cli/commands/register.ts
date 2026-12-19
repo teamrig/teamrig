@@ -32,6 +32,7 @@ import type { Task } from '../../register/fold.ts';
 import type { RunFiles } from '../../register/hand-step.ts';
 import { heldFirst } from '../../register/leader-wait.ts';
 import { bugHint } from '../../register/bug-hint.ts';
+import { descriptionShapeNote } from '../../register/description-shape.ts';
 import { designHint } from '../../register/design-hint.ts';
 import { similarTasks, type NewTaskText } from '../../register/similar-tasks.ts';
 import { clipEnd } from '../../core/clip.ts';
@@ -272,6 +273,7 @@ async function addHere(args: ParsedArgs, runtime: CliRuntime, caller: string): P
   const by = sessionIdOf(team.roster, caller);
   const ids = addInputIds(team, issue.value.kind === 'local' || issue.value.kind === 'later' ? { ...input, ref: issue.value.ref } : input);
   if (args.switches.has('dry-run')) {
+    noteShape(runtime, '', input.description ?? null);
     await noteSimilar(runtime, team, { id: '', title: input.title, description: input.description }, true);
     runtime.out.stdout('DRY-RUN nothing written: no task added, no issue opened, no one told');
     return EXIT.ok;
@@ -287,6 +289,7 @@ async function addHere(args: ParsedArgs, runtime: CliRuntime, caller: string): P
   if (end.verdict.ok) {
     noteTypeHint(runtime, team, end.verdict.value.task);
     const { task } = end.verdict.value;
+    noteShape(runtime, task.id, task.description);
     await noteSimilar(runtime, team, { id: task.id, title: task.title, description: input.description }, false);
     if (end.ref !== undefined) {
       runtime.out.stdout(`OPENED ${end.verdict.value.task.id} ${end.ref}`);
@@ -305,6 +308,17 @@ function noteTypeHint(runtime: CliRuntime, team: Team, task: Task): void {
   const hint = designHint(task) ?? bugHint(task, team.config.register.review.hintPattern);
   if (hint !== undefined) {
     runtime.out.stderr(`NOTE ${hint}`);
+  }
+}
+
+/**
+ * A NOTE naming the sections a description written by add or update lacks (register/description-shape.ts), so the
+ * writer can make it readable at once (T7379); advice only, as a record written before the shape must still be read.
+ */
+function noteShape(runtime: CliRuntime, id: string, description: string | null): void {
+  const note = description === null ? undefined : descriptionShapeNote(id, description);
+  if (note !== undefined) {
+    runtime.out.stderr(`NOTE ${note}`);
   }
 }
 
@@ -938,6 +952,9 @@ export async function update(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
   const sizeBase = typeof changes.size === 'number' ? await readSizeBase(runtime, team.paths, team.config.sessions, id, runtime.clock.now()) : undefined;
   const verdict = await team.register.update(by, id, changeIds(team.roster, changes), args.flags.get('note'), sizeBase, args.flags.get('why'));
   const code = report(runtime, verdict, 'UPDATED', team);
+  if (verdict.ok && changes.description !== undefined) {
+    noteShape(runtime, verdict.value.task.id, verdict.value.task.description);
+  }
   warnNotelessOwnerCall(runtime, team, verdict);
   const told = [...(await tellNewOwner(runtime, team, by, verdict)), ...(await tellLeadersOfBlocker(runtime, team, by, verdict))];
   noteRegisterOnly(runtime, team, by, args.flags.get('note'), verdict, [...told, ...(await wakeWaitedOn(runtime, team, by, verdict, told))]);
