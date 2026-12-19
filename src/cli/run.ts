@@ -49,6 +49,7 @@ interface CommandSpec {
 }
 
 const registerCommands = () => import('./commands/register.ts');
+const weekTrimCommands = () => import('./commands/week-trim.ts');
 const tabSessionCommands = () => import('./commands/tab-session.ts');
 const checkCommands = () => import('./commands/check.ts');
 const statsCommands = () => import('./commands/stats.ts');
@@ -225,7 +226,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   show: { effect: 'read', flags: ['session'], switches: ['tree', 'history'], load: async () => (await registerCommands()).show },
   check: { effect: 'read', flags: ['session', 'week'], switches: ['tree', 'all', 'new'], load: async () => (await checkCommands()).check },
   plan: { effect: 'read', flags: ['session', 'week'], switches: ['tree', 'by-slice'], load: async () => (await registerCommands()).plan },
-  trim: { effect: 'read', flags: ['session'], load: async () => (await registerCommands()).trim },
+  trim: { effect: 'read', flags: ['session'], load: async () => (await weekTrimCommands()).trim },
   verify: { effect: 'read', flags: ['session'], load: async () => (await registerCommands()).verify },
   stats: { effect: 'read', flags: ['session', 'range'], switches: ['tree'], load: async () => (await statsCommands()).stats },
   'report done': { effect: 'read', flags: ['session', 'day'], switches: ['all'], load: async () => (await reportCommands()).reportDone },
