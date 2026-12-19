@@ -812,7 +812,9 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       --priority: p0 (urgent, right now), a level of register.priorities, or blocker, above p0: its owner
       drops everything and fixes it now; a blocker says why in its description and follows no task but a blocker
       --description: what the task is and why, in plain words for a person (newlines kept, at most 2,000
-      characters), needed unless register.requireDescription is off; show prints it under the title
+      characters), needed unless register.requireDescription is off; show prints it under the title.
+      Write it in sections, "What: <one plain sentence> Why: .. Done when: <the proof> Details: ..":
+      add and update print a NOTE naming the ones it lacks, and show prints each as its own block
       --after: the tasks to finish before this one starts; its line shows "after T5"
       --size: what the task still costs, in percent of the weekly usage limit (1.5 or 1.5%); plan sums
       the week's sizes against what is left of the limit

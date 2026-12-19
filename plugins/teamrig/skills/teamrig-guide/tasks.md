@@ -285,6 +285,11 @@ Three shapes, split by the list:
 - **Description**: what the task is and why, in plain words for a person who has not seen the ask; newlines are
   kept, at most 2,000 characters. `add` needs one [register.requireDescription]; its owner changes it with
   `update --description`, and `show` prints it under the title. A status note then says only what changed.
+  Write it in plain sections, each opened by its label at the start of a line or sentence: `What:` (one plain
+  sentence), `Why:`, `Done when:` (the proof; `Proof:` reads the same) and `Details:` (the rest). Name an id or a
+  config key only with a few words saying what it is. `add` and `update --description` print a `NOTE` naming the
+  sections it lacks, never refusing it, so a description written before the shape still stands; `show` prints each
+  section as its own block, the machine fields after. Every text the description had stays in the history.
 - **Ref, note, evidence**: at most 300 characters each [register.maxText].
 - **Secrets**: a title, description, ref, note, evidence or inbox line that looks like it holds a key, token or password is
   refused (`note looks like it holds a secret (...); refer to where it is kept instead`). Write where the secret
