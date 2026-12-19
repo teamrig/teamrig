@@ -15,7 +15,7 @@ describe('runCli: add and update name what a description lacks, never refusing i
     const kit = new CliHarness();
     const added = await kit.run(['add', '--title', 'Read tasks', '--description', 'Users wait on it.', '--priority', 'p2', '--session', 'alpha']);
     assert.equal(added.code, EXIT.ok, added.stdout.join('\n'));
-    assert.deepEqual(shapeNotes(added.stderr).map((line) => line.slice(0, 49)), ["NOTE T1's description lacks Why, Done when: write"]);
+    assert.deepEqual(shapeNotes(added.stderr), ["NOTE T1's description lacks Why, Done when: see teamrig add --help"]);
   });
 
   it('prints no NOTE for a description in the whole shape', async () => {

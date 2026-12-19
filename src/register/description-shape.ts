@@ -76,17 +76,16 @@ export function descriptionShape(description: string): DescriptionShape {
   return { sections, missing: NEEDED.filter((name) => !found.has(name)) };
 }
 
-/** The template a NOTE names, so the writer sees the whole shape at once. */
-export const DESCRIPTION_TEMPLATE = 'What: <one plain sentence> Why: <what it is for> Done when: <the proof> Details: <the rest, ids and keys each with a few words saying what they are>';
-
 /**
- * The note add and update print for a description that lacks a needed section, naming those sections and the shape;
- * undefined when it holds them all. `id` names the task, empty on a dry run.
+ * The note add and update print for a description that lacks a needed section, naming those sections and where the
+ * shape is told; undefined when it holds them all. `id` names the task, empty on a dry run. It points to add's help
+ * rather than spelling the shape out, so it stays one short line beside the other NOTEs (and in an 88-column docs
+ * picture) on every add of a description written before the shape.
  */
 export function descriptionShapeNote(id: string, description: string): string | undefined {
   const { missing } = descriptionShape(description);
   if (missing.length === 0) {
     return undefined;
   }
-  return `${id === '' ? 'the' : `${id}'s`} description lacks ${missing.join(', ')}: write it as ${DESCRIPTION_TEMPLATE} (teamrig update <id> --description "..")`;
+  return `${id === '' ? 'the' : `${id}'s`} description lacks ${missing.join(', ')}: see teamrig add --help`;
 }

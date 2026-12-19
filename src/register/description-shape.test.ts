@@ -49,11 +49,10 @@ describe('descriptionShape (T7379)', () => {
 });
 
 describe('descriptionShapeNote (T7379)', () => {
-  it('names the task, what it lacks and the whole shape', () => {
-    assert.equal(
-      descriptionShapeNote('T4', 'Fix it.'),
-      "T4's description lacks Why, Done when: write it as What: <one plain sentence> Why: <what it is for> Done when: <the proof> Details: <the rest, ids and keys each with a few words saying what they are> (teamrig update <id> --description \"..\")",
-    );
+  it('names the task, what it lacks and where the shape is told, in one short line', () => {
+    assert.equal(descriptionShapeNote('T4', 'Fix it.'), "T4's description lacks Why, Done when: see teamrig add --help");
+    const longest = descriptionShapeNote('T99999', 'Details: only') ?? '';
+    assert.ok(`NOTE ${longest}`.length <= 88, longest);
   });
 
   it('says "the description" on a dry run, and nothing for a whole one', () => {
