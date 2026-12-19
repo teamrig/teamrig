@@ -26,7 +26,7 @@ import {
 } from '../../exec/audit.ts';
 import { resolveProgram } from '../../exec/binding.ts';
 import { nodeLaunchRefusal } from '../../exec/node-launch.ts';
-import { execApprovalAct } from '../../exec/owner-act.ts';
+import { execApprovalAct, pinApprovalAct, requestApprovalAct } from '../../exec/owner-act.ts';
 import { parseDraft, type CodeBinding, type ExecRequest } from '../../exec/request.ts';
 import { decidePinReview, decideReview, pinSignatureValid, RANDOM_NONCES, UnsignedReviews, type ReviewAsk, type ReviewKit } from '../../exec/review.ts';
 import { baseEnvironment, environmentCredentials, Executor, type ExecResult } from '../../exec/runner.ts';
@@ -35,7 +35,8 @@ import { noPositionals, onePositional, requiredFlag, UsageError, type ParsedArgs
 import { postToHolder, sessionNameOn, type OpenTeam } from '../holder-team.ts';
 import { callerOf } from '../inputs.ts';
 import { openTeamKit, requireConfig, rosterOf, sessionIdOf, type Access, type Kit } from '../kit.ts';
-import { proveOwnerAct, proveRefusalText, teamProofState } from '../owner-proof-act.ts';
+import { ownerApprovalProblem, type ExecOwnerCheck } from '../exec-owner-check.ts';
+import { ownerProofReader, proveOwnerAct, proveRefusalText, teamProofState } from '../owner-proof-act.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { loadTree } from '../tree.ts';
 import { fileLockOf } from '../file-locks.ts';
@@ -222,8 +223,14 @@ async function runtimeFile(runtime: CliRuntime): Promise<string> {
  */
 async function refuseUnpinnedRuntime(runtime: CliRuntime, team: ExecTeam): Promise<string> {
   const pinned = activePin(await stateOf(team));
-  if (pinned?.review !== undefined && !pinSignatureValid(pinned.review, new UnsignedReviews())) {
-    throw new RefusedError(`${pinned.pin.id}'s approval signature is not valid for what it binds`);
+  if (pinned?.review !== undefined) {
+    if (!pinSignatureValid(pinned.review, new UnsignedReviews())) {
+      throw new RefusedError(`${pinned.pin.id}'s approval signature is not valid for what it binds`);
+    }
+    const problem = await ownerApprovalProblem(ownerCheckOf(runtime, team), pinned.pin.id, pinApprovalAct(team.kit.paths.team, pinned.pin), pinned.review);
+    if (problem !== undefined) {
+      throw new RefusedError(problem);
+    }
   }
   const image = await currentRuntime(runtime);
   const refusal = runtimeRefusal(image, pinned?.pin, runtime.platform);
@@ -332,14 +339,25 @@ export async function nodePin(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
   return EXIT.ok;
 }
 
+/** What the check of an approval in the owner's name reads on `team` (T7388): its owner, its proof state, this host and the nonce ledger. */
+function ownerCheckOf(runtime: CliRuntime, team: ExecTeam): ExecOwnerCheck {
+  return {
+    owner: team.config.register.ownerSource,
+    state: () => teamProofState(runtime, team.kit.paths, team.config),
+    reads: ownerProofReader(runtime, team.kit.paths, team.config),
+  };
+}
+
 /** The executor of a dry run or a run, whose bare `node` starts `node`, the runtime file the pin check hashed. */
 function executorOf(team: ExecTeam, runtime: CliRuntime, node: string): Executor {
+  const ownerCheck = ownerCheckOf(runtime, team);
   return new Executor({
     audit: team.audit,
     binding: { checkout: runtime.exec.checkout, search: team.search, node },
     spawner: runtime.exec.spawner,
     credentials: environmentCredentials(runtime.env, runtime.platform),
     verifier: new UnsignedReviews(),
+    ownerCheck: (request, review) => ownerApprovalProblem(ownerCheck, request.id, requestApprovalAct(team.kit.paths.team, request), review),
     scanner: team.scanner,
     files: runtime.files,
     outDir: team.kit.paths.execOut,
