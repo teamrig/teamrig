@@ -467,10 +467,11 @@ describe('teamrig install', () => {
       const kit = await machine();
       const hooks = new FakeHooks();
       const before = snapshot(kit);
-      const result = await run(kit, ['--ask'], { hooks, stdin: 'y\n' });
+      // A second answer stands ready, so an inputs step asking after the yes would take it and show its question.
+      const result = await run(kit, ['--ask'], { hooks, stdin: 'y\nan-answer\n' });
       assert.equal(result.code, EXIT.yes, result.stderr.join('\n'));
       assert.deepEqual(result.stdout.slice(0, READY.length + PREVIEW_HOST.length), [...READY, ...PREVIEW_HOST]);
-      assert.ok(result.stdout.includes(`Install teamrig ${KIT_VERSION} as shown? [y/N]`), result.stdout.join('\n'));
+      assert.equal(result.stdout.at(-1), `Install teamrig ${KIT_VERSION} as shown? [y/N]`, 'the yes is the last line: no input is asked');
       assert.deepEqual(hooks.ran, []);
       assert.deepEqual(snapshot(kit), before);
     });
