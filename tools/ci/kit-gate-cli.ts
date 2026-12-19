@@ -10,7 +10,7 @@ import { EXIT_CLEAN, EXIT_FINDINGS, EXIT_USAGE } from '../lib/exit.ts';
 import { isRecord, stringField } from '../lib/guards.ts';
 import { runMain } from '../lib/run-main.ts';
 import { inheritedValue, removeScratchHome } from './fresh-install.ts';
-import { gateEnv, gateRuns, keepUserPath, pinnedReleases, runGate, schemaHosts, type GateInput, type GateRelease, type GateRun } from './kit-gate.ts';
+import { gateEnv, gateRuns, keepUserPath, pinnedReleases, powerShell, runGate, schemaHosts, type GateInput, type GateRelease, type GateRun } from './kit-gate.ts';
 import { spawnRun } from './spawn-run.ts';
 
 /** A clone, an install or a call: a kit install copies a whole release, which a slow runner's disk takes a while for. */
@@ -46,11 +46,7 @@ async function main(): Promise<number> {
   const builtHosts = releaseHosts(plugin);
   if (typeof builtHosts === 'string') throw new Error(`the built release: ${builtHosts}`);
   const built: GateRelease = { version, commit: head, plugin, hosts: builtHosts };
-  const userPath = keepUserPath(
-    process.platform,
-    (command, env) => spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8', env, windowsHide: true }),
-    process.env,
-  );
+  const userPath = keepUserPath(process.platform, powerShell(spawnRun, process.cwd(), STEP_TIMEOUT_MS), process.env);
   // The native realpath spells out Windows' short 8.3 names.
   const root = mkdtempSync(join(realpathSync.native(tmpdir()), 'teamrig-kit-gate-'));
   const mark = nodeInstallMark(process.platform, nodeProgramRunner(INSTALL_MARK_TIMEOUT_MS), process.env['SystemRoot']);
@@ -87,7 +83,8 @@ async function main(): Promise<number> {
     // A kit install marks its copy read-only to the account (src/kit/install-mark.ts), which a plain removal cannot take.
     for (const each of runs) await removeScratchHome(each.home, mark, (path) => rmSync(path, { recursive: true, force: true, maxRetries: 5 }));
     rmSync(root, { recursive: true, force: true, maxRetries: 5 });
-    userPath.restore().forEach((line) => console.log(`  ${line}`));
+    // A loop, not a callback: on a runner with no user Path to restore, a callback would be a function never called.
+    for (const line of userPath.restore()) console.log(`  ${line}`);
   }
   if (findings.length === 0) {
     console.log(`kit-gate: ${built.version} installs, upgrades from ${from.map((each) => each.version).join(', ')} and rolls back, through the kit launcher on ${process.platform}`);

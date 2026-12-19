@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { teamConfigFile } from '../../src/core/home.ts';
 import { isRecord, recordField, stringField } from '../lib/guards.ts';
 import type { RunRequest, RunResult } from './dist-smoke.ts';
+import type { SpawnOptions } from './spawn-run.ts';
 
 /**
  * The kit-home release gate (T7071, after incident T7063): what a user's machine runs, the release installed into a kit
@@ -353,6 +354,17 @@ export function restoreUserPath(saved: string | undefined, userPath: UserPath | 
 
 /** One PowerShell command run with `env`: its exit status and output. */
 export type PowerShell = (command: string, env: Readonly<Record<string, string | undefined>>) => RunResult;
+
+/** Starts a program with no shell in between and waits for its end, as spawn-run.ts's spawnRun does. */
+export type Spawn = (request: RunRequest, options: SpawnOptions) => RunResult;
+
+/**
+ * PowerShell through `spawn`, with no profile and no prompt, its stdin empty so it never waits on one. It lives here,
+ * not in the CLI, so the call it makes is specced on every runner, not only on Windows.
+ */
+export function powerShell(spawn: Spawn, cwd: string, timeout: number): PowerShell {
+  return (command, env) => spawn({ file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-Command', command], input: '' }, { env, cwd, timeout });
+}
 
 /** Reads or writes the user's own Path on Windows, unexpanded, as kit install's PATH step writes it. */
 const USER_PATH_READ = "(Get-Item 'HKCU:\\Environment').GetValue('Path', $null, 'DoNotExpandEnvironmentNames')";

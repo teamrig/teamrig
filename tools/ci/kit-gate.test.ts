@@ -11,6 +11,7 @@ import {
   homeLayout,
   keepUserPath,
   pinnedReleases,
+  powerShell,
   restoreUserPath,
   runGate,
   schemaHosts,
@@ -292,6 +293,29 @@ describe('kit gate', () => {
     it('throws with the exit status and error output when PowerShell fails', () => {
       const fake = shell({ status: 1, stdout: '', stderr: 'access denied\r\n' });
       assert.throws(() => windowsUserPath(fake.run, {}).read(), /powershell failed \(exit 1\): access denied$/u);
+    });
+  });
+
+  describe('powerShell', () => {
+    it('starts powershell.exe with no profile or prompt, the command as one argument, its stdin empty', () => {
+      const started: { request: RunRequest; env: Readonly<Record<string, string | undefined>>; cwd: string; timeout: number }[] = [];
+      const run = powerShell(
+        (request, options) => {
+          started.push({ request, env: options.env, cwd: options.cwd, timeout: options.timeout });
+          return { status: 0, stdout: 'out', stderr: '' };
+        },
+        'C:\\work',
+        5000,
+      );
+      assert.deepEqual(run("Get-Item 'HKCU:\\Environment'", { KEPT: 'yes' }), { status: 0, stdout: 'out', stderr: '' });
+      assert.deepEqual(started, [
+        {
+          request: { file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-Command', "Get-Item 'HKCU:\\Environment'"], input: '' },
+          env: { KEPT: 'yes' },
+          cwd: 'C:\\work',
+          timeout: 5000,
+        },
+      ]);
     });
   });
 
