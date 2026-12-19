@@ -24,6 +24,8 @@ const MAPPING =
 const FLOW_OPENER = /[{,]/;
 /** The blank space a key may follow on its line. */
 const BLANK = /[ \t]/;
+/** A quote that opens a string literal in code, as a YAML line written in a test fixture or a template sits in one. */
+const STRING_QUOTE = /["'`]/;
 /** A line's end. */
 const LINE_END = /[\r\n]/;
 /** A YAML comment after a value: `#` after a blank; a `#` inside a value has none before it. */
@@ -141,7 +143,7 @@ function mappedValue(text: string, at: number, end: number, quoted: string | und
   if (bare === undefined) return undefined;
   const start = end - bare.length;
   if (opensFlowMap(text, at)) return wordValue(bare, text[end]);
-  if (!followsProse(text, at)) return blockValue(text, start);
+  if (!followsProse(text, at)) return blockValue(text, start, stringQuoteBefore(text, at));
   let wordEnd = bare.length;
   while (wordEnd > 0 && SENTENCE_END.test(bare.charAt(wordEnd - 1))) wordEnd -= 1;
   return wordValue(bare.slice(0, wordEnd), text[start + wordEnd]);
@@ -170,6 +172,18 @@ function opensFlowMap(text: string, at: number): boolean {
 }
 
 /**
+ * The quote that opens a string literal right before the key at `at` in `text`, blanks between, or none: a YAML line
+ * written inside a string in code (a test fixture's `'  TOKEN: ...',`). Its block value ends where that string does,
+ * so the literal's closing quote and what code puts after it are no part of the value (T7412).
+ */
+function stringQuoteBefore(text: string, at: number): string | undefined {
+  let before = at - 1;
+  while (before >= 0 && BLANK.test(text.charAt(before))) before -= 1;
+  const quote = text.charAt(before);
+  return before >= 0 && STRING_QUOTE.test(quote) ? quote : undefined;
+}
+
+/**
  * True when a block map's `line` value is a member of an object literal or a type in code, not a value: a call, or a
  * chain of words names or of an identifier's name (`process.env.SECRET_KEY`). A token-shaped chain stays a value.
  */
@@ -184,12 +198,14 @@ function isCodeMember(line: string): boolean {
  * A block map's value, from `start` in `text`: none for a block scalar's marker, a reference, a member of code or a
  * sentence, else the rest of the line, with no comment. YAML keeps `#`, `,`, `(`, `[`, `{`, `;`, `<`, `>` and blanks
  * inside a block value, so a generated password holding one is a value to the line's end, never cut where a flow map's
- * or a word would be (T2957 N1, F1).
+ * or a word would be (T2957 N1, F1). A line inside a string in code, opened by `quote`, ends where that string closes.
  */
-function blockValue(text: string, start: number): string | undefined {
+function blockValue(text: string, start: number, quote: string | undefined): string | undefined {
   const rest = text.slice(start);
   const lineEnd = rest.search(LINE_END);
-  const line = lineEnd < 0 ? rest : rest.slice(0, lineEnd);
+  const wholeLine = lineEnd < 0 ? rest : rest.slice(0, lineEnd);
+  const close = quote === undefined ? -1 : wholeLine.indexOf(quote);
+  const line = close < 0 ? wholeLine : wholeLine.slice(0, close);
   const comment = line.search(COMMENT);
   const value = (comment < 0 ? line : line.slice(0, comment)).trim();
   if (value === '' || BLOCK_SCALAR.test(value) || REFERENCE.test(value) || isCodeMember(value) || isSentence(value)) return undefined;
