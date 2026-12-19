@@ -3,9 +3,14 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { formatConfig } from '../config/load.ts';
 import type { JsonRecord } from '../core/guards.ts';
-import { APP, CliHarness, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
+import { BurstLog } from '../budget/burst-log.ts';
+import type { Burst } from '../budget/burst.ts';
+import { NO_OWNER_PROOF, type OwnerProofAdapter } from '../owner-proof/port.ts';
+import { APP, CliHarness, TEAM, TEAM_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
+import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../testing/fake-owner-proof.ts';
 import { ok } from '../testing/hired-team.ts';
 import { teamConfigOf } from '../testing/team-tree.ts';
+import { burstStartAct, OFF_NOTE } from './commands/burst.ts';
 import { openKit } from './kit.ts';
 import { EXIT } from './runtime.ts';
 
@@ -137,6 +142,8 @@ describe('burst start', () => {
     assert.match(shown.join('\n'), /BURST in force: a surplus burst/);
     assert.match(shown.join('\n'), / {2}started Tue 01-08 10:00 UTC by app-lead, approved by the owner: week-end surplus/);
     assert.equal(shown.at(-1), 'NEXT end it early: teamrig burst end --reason "<why>"');
+    assert.equal(started.stdout.at(-1), OFF_NOTE, 'a typed name approved it: no owner key is enrolled');
+    assert.ok(!preview.stdout.includes(OFF_NOTE));
     assert.match(ok(await kit.run(['budget'])).stdout.join('\n'), /Budget: the lead started a surplus burst .*: app-lead, app-alpha, app-bravo each have a daily budget of at least/);
     assert.match(refusal(await lead(kit, 'burst', 'start', 'surplus', '--reason', 'again', ...OWNER_OK)), /a surplus burst runs until .*; end it first/);
   });
@@ -155,7 +162,7 @@ describe('burst start', () => {
     assert.match(refusal(await kit.run(['burst', 'start', 'surplus', '--reason', 'r', ...OWNER_OK, '--session', 'alpha'])), /only the lead \(app-lead\) starts a burst/);
     assert.match(refusal(await lead(kit, 'burst', 'start', 'surplus', '--reason', 'r')), /burst\.policy is owner: .* --approved-by "<who>"/);
     const byLead = await team({ burst: { policy: 'lead', surplusHours: 167 } });
-    ok(await lead(byLead, 'burst', 'start', 'surplus', '--reason', 'r', '--yes'));
+    assert.ok(!ok(await lead(byLead, 'burst', 'start', 'surplus', '--reason', 'r', '--yes')).stdout.includes(OFF_NOTE), 'burst.policy lead takes no approval');
     const off = await team({ burst: { policy: 'off' } });
     assert.match(refusal(await lead(off, 'burst', 'start', 'surplus', '--reason', 'r', ...OWNER_OK)), /burst\.policy is off/);
   });
@@ -265,5 +272,91 @@ describe('hire --burst', () => {
     assert.doesNotMatch(ok(await lead(kit, 'check', '--all')).stdout.join('\n'), /HIRE RETIRE-DUE/);
     ok(await lead(kit, 'burst', 'end', '--reason', 'done'));
     assert.match(ok(await lead(kit, 'check', '--all')).stdout.join('\n'), /HIRE RETIRE-DUE \(the burst it was hired for is over\) helper: retire it/);
+  });
+});
+
+/** A burst.policy owner team whose owner enrolled a key with the fake adapter, the world answering its prompts; a person's run. */
+async function keyedTeam(world: OwnerProofWorld, adapter: OwnerProofAdapter = fakeOwnerProof(world)): Promise<{ kit: CliHarness; options: RunOptions }> {
+  const enrolled = await adapter.enrol('teamrig-owner');
+  if (enrolled.kind !== 'enrolled') throw new Error(`not enrolled: ${enrolled.kind}`);
+  world.prompts.length = 0;
+  const kit = await team({ owner: { proof: { adapter: 'windows-hello', ttlSeconds: 300, pins: [{ ...enrolled.key }] } } });
+  return { kit, options: { env: {}, ownerProof: (id) => (id === 'windows-hello' ? adapter : NO_OWNER_PROOF) } };
+}
+
+const SURPLUS = ['burst', 'start', 'surplus', '--reason', 'week-end surplus'];
+
+describe("burst start under burst.policy owner with an owner key enrolled: the owner's key approves it (T7419)", () => {
+  it("starts after one gesture of the owner's key, recording the key as its approval, with no OFF note", async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await keyedTeam(world);
+    const started = await kit.run([...SURPLUS, '--hires', '1', '--yes'], options);
+    assert.equal(started.code, EXIT.ok, [...started.stdout, ...started.stderr].join('\n'));
+    assert.match(started.stdout[0] ?? '', /^STARTED a surplus burst .* The owner's key signed it\.$/);
+    assert.equal(world.prompts.length, 1);
+    assert.ok(started.stderr.some((line) => line.startsWith("the owner's key is asked to sign: teamrig burst start surplus --reason week-end surplus --sessions ")), started.stderr.join('\n'));
+    assert.ok(!started.stdout.includes(OFF_NOTE));
+    const logged: unknown = JSON.parse(kit.files.get(BURSTS) ?? '');
+    assert.ok(typeof logged === 'object' && logged !== null && 'approvedBy' in logged && 'by' in logged);
+    assert.deepEqual([logged.approvedBy, logged.by], ["the owner's key", 'lead']);
+    assert.match(ok(await kit.run(['burst'])).stdout.join('\n'), / {2}started Tue 01-08 10:00 UTC by app-lead, approved by the owner's key: week-end surplus/);
+  });
+
+  it("shows the keyed policy, and a NEXT line with no --approved-by", async () => {
+    const { kit } = await keyedTeam(ownerProofWorld());
+    const lines = ok(await kit.run(['burst'])).stdout;
+    assert.equal(lines[0], 'POLICY burst.policy owner: the owner starts one in their own run (--yes), their key signing it');
+    assert.equal(lines.at(-1), 'NEXT preview a surplus burst: teamrig burst start surplus --reason "<why>"');
+  });
+
+  it('previews in any run, an agent run included, asking no gesture and writing nothing', async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await keyedTeam(world);
+    const preview = ok(await kit.run(SURPLUS, { ...options, env: { CLAUDECODE: '1', TEAMRIG_SESSION: 'lead' } }));
+    assert.match(preview.stdout[0] ?? '', /^PREVIEW a surplus burst .* Nothing written \(add --yes: the owner's key signs it\)\.$/);
+    assert.deepEqual(world.prompts, []);
+    assert.equal(kit.files.get(BURSTS), undefined);
+  });
+
+  it('refuses --approved-by, an agent run, a declined gesture and a turned-down proof, writing nothing', async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await keyedTeam(world);
+    assert.match(usage(await kit.run([...SURPLUS, ...OWNER_OK, '--yes'], options)), /an owner key is enrolled \(owner\.proof\), so the owner's key approves a burst under burst\.policy owner: drop --approved-by/);
+    const agent = await kit.run([...SURPLUS, '--yes'], { ...options, env: { CLAUDECODE: '1', TEAMRIG_SESSION: 'lead' } });
+    assert.match(refusal(agent), /a burst spends more of the week, an owner gate, so teamrig burst start --yes is refused where an agent runs it \(CLAUDECODE is set: /);
+    assert.deepEqual(world.prompts, []);
+    world.gesture = 'decline';
+    assert.match(refusal(await kit.run([...SURPLUS, '--yes'], options)), /the owner declined the proof at the prompt; no burst started$/);
+    world.gesture = 'approve';
+    world.ready = false;
+    assert.match(refusal(await kit.run([...SURPLUS, '--yes'], options)), /the owner proof is turned down: .*; no burst started$/);
+    assert.equal(kit.files.get(BURSTS), undefined);
+  });
+
+  it("refuses the write when the bursts changed while the owner's key was asked, keeping that change", async () => {
+    const world = ownerProofWorld();
+    let kit: CliHarness | undefined;
+    const adapter = fakeOwnerProof(world);
+    const racing: OwnerProofAdapter = {
+      ...adapter,
+      sign: async (keyId, digestHex) => {
+        if (kit !== undefined) {
+          await new BurstLog(kit.files, BURSTS).append({ kind: 'end', burstAt: 0, reason: 'meanwhile', by: 'lead', at: 0 });
+        }
+        return adapter.sign(keyId, digestHex);
+      },
+    };
+    const keyed = await keyedTeam(world, racing);
+    kit = keyed.kit;
+    assert.match(refusal(await kit.run([...SURPLUS, '--yes'], keyed.options)), /the bursts changed while the owner's key was asked; nothing written, run burst start again$/);
+    assert.equal((kit.files.get(BURSTS) ?? '').trim().split('\n').length, 1);
+  });
+});
+
+describe('burstStartAct', () => {
+  it('names the burst as decided, its sessions by id, caps and end filled in, and its tasks or goal when set', () => {
+    const base: Burst = { kind: 'deadline', sessions: ['alpha', 'bravo'], helpers: 3, hires: 0, dailyPct: 17.5, stopPct: 40, endsAt: Date.parse('2030-01-08T20:00:00Z'), tasks: ['T1', 'T2'], deadline: Date.parse('2030-01-08T20:00:00Z'), reason: 'release', by: 'lead', at: 0 };
+    assert.deepEqual(burstStartAct(base), ['burst', 'start', 'deadline', '--reason', 'release', '--sessions', 'alpha,bravo', '--helpers', '3', '--hires', '0', '--stop-pct', '40', '--ends', '2030-01-08T20:00:00.000Z', '--task', 'T1,T2']);
+    assert.deepEqual(burstStartAct({ ...base, kind: 'rush', tasks: [], goal: 'PROD', stopPct: 99.5 }).slice(-6), ['--stop-pct', '99.5', '--ends', '2030-01-08T20:00:00.000Z', '--goal', 'PROD']);
   });
 });
