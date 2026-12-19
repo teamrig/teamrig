@@ -51,6 +51,7 @@ import {
   type IssueQuery,
   type IssueReopen,
   type CommentEdits,
+  type Advisories,
   type HostPostedComment,
   type IssueSearch,
   type IssueState,
@@ -121,6 +122,7 @@ import {
   type GhRunner,
   type WatchPath,
 } from './gh.ts';
+import { GitHubAdvisories } from './advisories.ts';
 import { type ProbeAnswer, probeAnswerOf } from './probe.ts';
 import { createdNumber, failureText, ghFailureKind, ISSUE_LIMIT, type IssueList, latestIssues, listIssues, readCommentsIn, readPullFilesIn, type ReadKind, runRead, startFailureText, unreachableText } from './issues.ts';
 import { readFields } from './fields.ts';
@@ -161,12 +163,15 @@ export class GitHubIssueHost implements IssueHost {
   private readonly tokens: RepoTokens;
   private readonly scanner: SecretScanner;
   private readonly stamp: boolean;
+  /** The repository's private security advisories, their collaborators read and set (T7373, advisories.ts). */
+  readonly advisories: Advisories;
 
   constructor(gh: GhRunner, tokens: RepoTokens, scanner: SecretScanner, stamp: boolean) {
     this.gh = gh;
     this.tokens = tokens;
     this.scanner = scanner;
     this.stamp = stamp;
+    this.advisories = new GitHubAdvisories(gh, tokens, scanner);
   }
 
   /**
