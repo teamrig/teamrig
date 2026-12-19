@@ -313,6 +313,23 @@ describe('EnvAssignments', () => {
       for (const line of lines) assert.deepEqual(values(assignments, line), [value], line);
     });
 
+    it('ends a block value where the code string holding its line closes (T7412)', () => {
+      // Joined, so a read of this spec holds no YAML line in a string for the redactor to judge.
+      const reference = join('$', '{{ secrets.CI_', 'TOKEN }}');
+      const plain = [
+        join("      '          TO", 'KEN: ', reference, "',"),
+        join("'GH_TO", 'KEN: ', reference, "',"),
+        join('"  API_', 'KEY: ', reference, '",'),
+        join('`  API_', 'KEY: ', reference, '`;'),
+      ];
+      assert.deepEqual(plain.filter((text) => assignments.hitsIn(text).length > 0), []);
+      for (const quote of ["'", '"', '`']) {
+        const line = join(quote, '  DB_PASS', 'WORD: ', PASSWORD, quote, ',');
+        assert.deepEqual(values(assignments, line), [PASSWORD], line);
+      }
+      assert.deepEqual(values(assignments, join("'  API_", 'KEY: ', KEY)), [KEY], 'a string with no close on its line reads to the line end');
+    });
+
     it('still finds a value glued to a placeholder, as the assignment form does', () => {
       assert.deepEqual(values(assignments, join('API_', 'KEY: ${API_KEY}', KEY)), [join('${API_KEY}', KEY)]);
     });
