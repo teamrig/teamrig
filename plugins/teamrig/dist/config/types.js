@@ -116,6 +116,14 @@ export const OVER_ACTIONS = ['warn', 'ask-lead', 'ask', 'block'];
 export function isOverAction(value) {
     return OVER_ACTIONS.some((action) => action === value);
 }
+export const WEEK_TRIMS = ['off', 'ask', 'auto'];
+export function isWeekTrimMode(value) {
+    return WEEK_TRIMS.some((mode) => mode === value);
+}
+export const WEEK_TRIM_DEFAULTS = ['apply', 'skip'];
+export function isWeekTrimDefault(value) {
+    return WEEK_TRIM_DEFAULTS.some((choice) => choice === value);
+}
 export const ESCALATIONS = ['session', 'session-and-fleet'];
 export function isEscalation(value) {
     return ESCALATIONS.some((escalation) => escalation === value);

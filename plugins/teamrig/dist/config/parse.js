@@ -30,7 +30,7 @@ import { APPLY_FLAG_PATTERN, BUDGET_ACCOUNT_MAX_LENGTH, CLIENT_RECEIVER_PATTERN,
 import { HIRE_CAP_DROPPED, IDLE_RETIRE_DROPPED, LARGE_WINDOW_DROPPED } from "./migrate.js";
 import { ConfigReader, describe, isValidRegex, shortLine } from "./reader.js";
 import { splitAreaGlob } from "./areas.js";
-import { AUTO_RESTART_LEAD, AD_HOC_RUNNERS, PACKAGE_INSTALLS, BURST_POLICIES, CONFLICT_WINNERS, DB_CLIENT_VOCABULARIES, DB_PROGRAM_SHAPES, DB_WRITES, ESCALATIONS, GOALS_MODES, isDbClientVocabulary, isDbProgramShape, isDbWrites, HIRING_POLICIES, isAdHocRunners, isPackageInstalls, isBurstPolicy, isCommitGate, isCoAuthorChoice, isConflictWinner, isEffortLevel, isEscalation, isGoalsMode, isHiringPolicy, isOverAction, isHookAsks, isIdleLeaderKeep, isIdleMode, isOtherAreaListing, isPushToProtected, isReviewClass, isReviewPathMode, isRefusalTriage, isRouteAllow, isSecretReads, isSecretWrites, isSkipHooks, isTerminalChoice, isLaunchSandbox, isExpiringResetKind, isResetKind, isReviewMode, isVerifyGate, isWeekday, RESET_KINDS, HOOK_ASKS, IDLE_LEADER_KEEPS, IDLE_MODES, OTHER_AREA_LISTINGS, OVER_ACTIONS, PUSH_TO_PROTECTED, REVIEW_CLASSES, REVIEW_PATH_MODES, REFUSAL_TRIAGES, ROUTE_ALLOWS, SECRET_READS, SECRET_WRITES, SKIP_HOOKS, REVIEW_MODES, VERIFY_GATES, WEEKDAYS, isWipMode, WIP_MODES, ALLOCATION_POLICIES, isAllocationPolicy, UI_MODES, isUiMode, UPDATE_CHANNELS, isUpdateChannel, } from "./types.js";
+import { AUTO_RESTART_LEAD, AD_HOC_RUNNERS, PACKAGE_INSTALLS, BURST_POLICIES, CONFLICT_WINNERS, DB_CLIENT_VOCABULARIES, DB_PROGRAM_SHAPES, DB_WRITES, ESCALATIONS, GOALS_MODES, isDbClientVocabulary, isDbProgramShape, isDbWrites, HIRING_POLICIES, isAdHocRunners, isPackageInstalls, isBurstPolicy, isCommitGate, isCoAuthorChoice, isConflictWinner, isEffortLevel, isEscalation, isGoalsMode, isHiringPolicy, isOverAction, isWeekTrimDefault, isWeekTrimMode, isHookAsks, isIdleLeaderKeep, isIdleMode, isOtherAreaListing, isPushToProtected, isReviewClass, isReviewPathMode, isRefusalTriage, isRouteAllow, isSecretReads, isSecretWrites, isSkipHooks, isTerminalChoice, isLaunchSandbox, isExpiringResetKind, isResetKind, isReviewMode, isVerifyGate, isWeekday, RESET_KINDS, HOOK_ASKS, IDLE_LEADER_KEEPS, IDLE_MODES, OTHER_AREA_LISTINGS, OVER_ACTIONS, WEEK_TRIM_DEFAULTS, WEEK_TRIMS, PUSH_TO_PROTECTED, REVIEW_CLASSES, REVIEW_PATH_MODES, REFUSAL_TRIAGES, ROUTE_ALLOWS, SECRET_READS, SECRET_WRITES, SKIP_HOOKS, REVIEW_MODES, VERIFY_GATES, WEEKDAYS, isWipMode, WIP_MODES, ALLOCATION_POLICIES, isAllocationPolicy, UI_MODES, isUiMode, UPDATE_CHANNELS, isUpdateChannel, } from "./types.js";
 const isSessionName = (name) => SESSION_NAME.test(name) ? undefined : 'expected a lowercase name: a letter, then letters, digits or -, at most 32';
 /** A role a team may leave to a team above it (ANCESTOR_ROLES): one of its sessions, or `<team>/<id>` (T1143). */
 const isRoleHolder = (holder) => SESSION_NAME.test(holder) || ADDRESS_PATTERN.test(holder) ? undefined : 'expected a session id of the team, or <team>/<id> of a team above it';
@@ -1444,6 +1444,8 @@ function parseBudget(read, raw, sessions, above) {
     read.dropped(raw, 'maxDailyPct', path, why);
     const overAction = read.string(raw, 'overAction', path, defaults.overAction, oneOf(OVER_ACTIONS));
     const escalate = read.string(raw, 'escalate', path, defaults.escalate, oneOf(ESCALATIONS));
+    const weekTrim = read.string(raw, 'weekTrim', path, defaults.weekTrim, oneOf(WEEK_TRIMS));
+    const weekTrimDefault = read.string(raw, 'weekTrimDefault', path, defaults.weekTrimDefault, oneOf(WEEK_TRIM_DEFAULTS));
     const quietHours = parseQuietHours(read, raw);
     const statusSnapshotDir = read.optionalString(raw, 'statusSnapshotDir', path);
     return {
@@ -1469,6 +1471,8 @@ function parseBudget(read, raw, sessions, above) {
         paceTolerancePct: read.number(raw, 'paceTolerancePct', path, defaults.paceTolerancePct, CONFIG_LIMITS.paceTolerancePct),
         overAction: isOverAction(overAction) ? overAction : defaults.overAction,
         escalate: isEscalation(escalate) ? escalate : defaults.escalate,
+        weekTrim: isWeekTrimMode(weekTrim) ? weekTrim : defaults.weekTrim,
+        weekTrimDefault: isWeekTrimDefault(weekTrimDefault) ? weekTrimDefault : defaults.weekTrimDefault,
         ...(quietHours === undefined ? {} : { quietHours }),
         lift: parseBudgetLift(read, read.section(raw, 'lift', path)),
         ...(statusSnapshotDir === undefined ? {} : { statusSnapshotDir }),

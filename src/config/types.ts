@@ -1075,6 +1075,25 @@ export function isOverAction(value: unknown): value is OverAction {
   return OVER_ACTIONS.some((action) => action === value);
 }
 
+export const WEEK_TRIMS = ['off', 'ask', 'auto'] as const;
+/**
+ * The week trim (T7480), when the week's forecast passes the target: nothing runs (`teamrig trim` still prints the
+ * dry run); one owner card asks before anything moves; or the tasks move at once and the owner hears one line.
+ */
+export type WeekTrimMode = (typeof WEEK_TRIMS)[number];
+
+export function isWeekTrimMode(value: unknown): value is WeekTrimMode {
+  return WEEK_TRIMS.some((mode) => mode === value);
+}
+
+export const WEEK_TRIM_DEFAULTS = ['apply', 'skip'] as const;
+/** What an unanswered week-trim card does at its deadline: the moves it named are made, or nothing moves. */
+export type WeekTrimDefault = (typeof WEEK_TRIM_DEFAULTS)[number];
+
+export function isWeekTrimDefault(value: unknown): value is WeekTrimDefault {
+  return WEEK_TRIM_DEFAULTS.some((choice) => choice === value);
+}
+
 export const ESCALATIONS = ['session', 'session-and-fleet'] as const;
 /** When an action beyond the warning lines applies: the session alone is over, or it is over and the team is ahead of its pace line. */
 export type Escalation = (typeof ESCALATIONS)[number];
@@ -1278,6 +1297,10 @@ export interface BudgetConfig {
   readonly paceTolerancePct: number;
   readonly overAction: OverAction;
   readonly escalate: Escalation;
+  /** The week trim: past `targetPct`, the week's lowest-priority planned tasks move to next week. */
+  readonly weekTrim: WeekTrimMode;
+  /** What an unanswered week-trim card does at its deadline. */
+  readonly weekTrimDefault: WeekTrimDefault;
   readonly quietHours?: QuietHours;
   readonly lift: BudgetLiftConfig;
   /** The folder of status line snapshots, `<Claude session id>.json` each. Unset: `<kit home>/usage/live`. */

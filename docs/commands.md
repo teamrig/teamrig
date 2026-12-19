@@ -463,6 +463,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   plan [--week <date>] [--tree] [--by-slice]    the week plan (default: the newest week that has
       started); --tree (the lead only): also every team under it, read-only, ids as <team>/T<n>;
       --by-slice: the week's tasks under each slice of the team's goals first, then the rest by band
+  trim   the week trim as a dry run, nothing moves: the week's forecast (use so far plus planned
+      work), the tasks that would move to next week to bring it under budget.targetPct, lowest
+      priority first, and the count a trim never moves (blocker, p0, in progress, waited on, due)
   verify [--session <id|name>]   the session's verifying tasks, oldest first, each with its proof and
       the date to verify by, then its done tasks still watched for a sighting (--watch)
   stats [--range 7d|30d|90d|180d|1y|all] [--session <id|name>] [--tree]   the register's numbers

@@ -45,6 +45,7 @@ import { lacksEventsOf } from "../../register/snapshot.js";
 import { readStopgapTags, stopgapFlags, stopgapTags } from "../../register/stopgap.js";
 import { dueStartHolds, dueVerifyHold, heldStart, heldStartNotice, metStartNotice, startHolds, verifyQueue, watchQueue } from "../../register/verify.js";
 import { readAs, TaskTree } from "../../register/tree.js";
+import { trimLines, weekTrim } from "../../register/week-trim.js";
 import { approvalNotice, blockerNotice, endedNotice, formatTask, formatTaskDetail, formatTaskTree, formatVerifyRow, formatWatchRow, personWaitNotice, selectTasks } from "../../register/views.js";
 import { isPeerWait, sameWait, waitContext } from "../../register/waits.js";
 import { budgetExemptTasks } from "../../register/waited-on.js";
@@ -1347,5 +1348,35 @@ export async function plan(args, runtime) {
         ...(bySlice ? { bySlice: goals[index] ?? new Map() } : {}),
     }));
     runtime.out.stdout(sections.join('\n\n'));
+    return EXIT.ok;
+}
+/**
+ * `trim` (T7480): the week trim as a dry run over the own register: the week in force's forecast (the newest
+ * status-line reading on the account plus the planned work), the tasks a trim would move to next week to bring it
+ * under `budget.targetPct`, and the ones it never moves. Nothing is written; `budget.weekTrim` is named on the first
+ * line so the reader sees whether a trim would ask, run by itself or stay off.
+ */
+export async function trim(args, runtime) {
+    noPositionals(args);
+    const now = new Date(runtime.clock.now());
+    const { own } = await readRegisters(args, runtime);
+    const zone = teamZone(own.config, runtime);
+    const week = currentWeekOf(own.snapshot, now, zone);
+    if (week === null) {
+        throw new RefusedError('no week plan tagged yet: a trim reads the week in force');
+    }
+    const { budget } = own.config;
+    const use = await weekUseOnAccount(runtime, budget, own.paths, now.getTime());
+    const tasks = own.snapshot.state.tasks;
+    const trimmed = weekTrim({
+        tasks,
+        tree: new TaskTree(tasks, now, zone, week, own.elsewhere, own.ranking),
+        elsewhere: own.elsewhere,
+        week,
+        usedPct: use?.usedPct,
+        targetPct: budget.targetPct,
+        ownerSource: own.config.register.ownerSource,
+    });
+    runtime.out.stdout([`week trim of ${week} (budget.weekTrim ${budget.weekTrim}), dry run: nothing moves`, ...trimLines(trimmed)].join('\n'));
     return EXIT.ok;
 }

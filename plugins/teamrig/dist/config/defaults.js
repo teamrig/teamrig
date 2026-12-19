@@ -250,6 +250,8 @@ export const DEFAULT_BUDGET = {
     paceTolerancePct: 0.5,
     overAction: 'warn',
     escalate: 'session-and-fleet',
+    weekTrim: 'ask',
+    weekTrimDefault: 'apply',
     lift: { maxStopPct: 99.3, reserveStopPct: 99.9 },
     maxBytesPerHook: 4_000_000,
 };
