@@ -1217,7 +1217,8 @@ with no permission check when all of these hold:
   T<id>] [--detach] [--max-minutes <n>] -- node <shipTool> <worktree> <plan.json>`, and a merge the same under
   `--kind ship|merge` with `--merge [--approved <sha>] [--note-file <file>]` after it, or `... -- node <shipTool>
   merge <worktree> [--approved <sha>] [--note-file <file>]`, or the release merge `... -- node <shipTool> merge
-  <main checkout> --release T<id> --approved <sha>`, every path absolute, `--session` required here too;
+  <main checkout> --release T<id> --approved <sha>`, every path absolute, `--session` required here too; the
+  `merge` form alone may add `--light`, as it takes the host back with step-back before its local work;
 - **a migrate reads the team's task files**: its rows file is named by an absolute path inside one task folder of
   the team (`<team>/tasks/T<id>/...`, what `teamrig files T<id>` gives), never `--out`, so every row it opens an
   issue for was written where the team keeps its task files; the register lets the holder of `issue migrate` point
