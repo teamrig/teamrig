@@ -17,7 +17,7 @@ import { AuditLog, type RequestRecord, type RunOutcome } from './audit.ts';
 import { sha256Hex } from './digest.ts';
 import type { ExecRequest } from './request.ts';
 import { decideReview, RANDOM_NONCES, UnsignedReviews, type ReviewAsk, type ReviewKit, type ReviewVerifier } from './review.ts';
-import { baseEnvironment, environmentCredentials, Executor, nodeExecSpawner, type CredentialSource, type ExecResult, type SpawnAsk } from './runner.ts';
+import { baseEnvironment, environmentCredentials, Executor, nodeExecSpawner, type CredentialSource, type ExecResult, type ExecutorDeps, type SpawnAsk } from './runner.ts';
 
 const PATH = 'C:/team/exec/audit.jsonl';
 const OUT = 'C:/team/exec/out';
@@ -44,6 +44,7 @@ interface WorldOptions {
   readonly request?: ExecRequest;
   readonly credentials?: Readonly<Record<string, string>>;
   readonly verifier?: ReviewVerifier;
+  readonly ownerCheck?: ExecutorDeps['ownerCheck'];
 }
 
 interface World {
@@ -58,7 +59,7 @@ interface World {
 }
 
 /** An executor over a log holding `request` (the fixture R1 by default), on the fixture's bound checkout and exec PATH. */
-async function world({ request = execRequest(), credentials = CREDENTIALS, verifier = new UnsignedReviews() }: WorldOptions = {}): Promise<World> {
+async function world({ request = execRequest(), credentials = CREDENTIALS, verifier = new UnsignedReviews(), ownerCheck = () => Promise.resolve(undefined) }: WorldOptions = {}): Promise<World> {
   const clock = new FakeClock(START);
   const files = new MemoryFiles({}, clock);
   const audit = new AuditLog(PATH, files, new InlineMutex(), clock);
@@ -72,6 +73,7 @@ async function world({ request = execRequest(), credentials = CREDENTIALS, verif
     spawner,
     credentials: credentialsOf(credentials),
     verifier,
+    ownerCheck,
     scanner: new SecretScanner(),
     files,
     outDir: OUT,
@@ -200,6 +202,20 @@ describe('Executor.run', () => {
     const w = await approved({ verifier: { verify: () => false } });
     assert.match(refusalOf(await w.executor.run('R1')), /signature is not valid/u);
     assert.equal(w.spawner.asks.length, 1);
+  });
+
+  it('asks the owner check about the approved request and its approval, and refuses on its problem before it burns the nonce', async () => {
+    const asked: { readonly id: string; readonly reviewer: string }[] = [];
+    const w = await approved({
+      ownerCheck: (request, review) => {
+        asked.push({ id: request.id, reviewer: review.reviewer });
+        return Promise.resolve('R1 needs the owner again');
+      },
+    });
+    assert.equal(refusalOf(await w.executor.run('R1')), 'R1 needs the owner again');
+    assert.deepEqual(asked, [{ id: 'R1', reviewer: 'security' }]);
+    assert.equal(w.spawner.asks.length, 1);
+    assert.equal((await w.record()).runStart, undefined);
   });
 
   it('refuses an expired approval when it logs the start, so nothing starts and the nonce stays unused', async () => {
