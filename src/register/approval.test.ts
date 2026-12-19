@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { LeadTree } from '../config/lead-tree.ts';
 import { testConfig } from '../testing/config.ts';
 import { testTask } from '../testing/task.ts';
-import { answerNamesFullHead, answerNamesHead, answerTo, approvalCleared, approvalRolesOf, approvedTaskOf, isCommitSha, isFullCommitSha, waitAnswerersOf } from './approval.ts';
+import { answerNamesFullHead, answerNamesHead, answerNamesLogin, answerTo, approvalCleared, approvalRolesOf, approvedTaskOf, isCommitSha, isFullCommitSha, waitAnswerersOf } from './approval.ts';
 import type { ApprovalAnswer } from './fold.ts';
 import type { WaitReason } from './waits.ts';
 
@@ -113,6 +113,21 @@ describe('approvedTaskOf (T684, T781)', () => {
       testTask({ id: 'T4', ...waiting, status: 'verifying', answer: APPROVED }),
     ];
     assert.equal(approvedTaskOf(tasks, 'alpha', ['lead']), undefined);
+  });
+});
+
+describe('answerNamesLogin (T7373)', () => {
+  const noted = (note: string) => testTask({ answer: { ...APPROVED, note } });
+  it('takes the login as a whole word, case aside', () => {
+    assert.equal(answerNamesLogin(noted('add Ann-Lee to the open advisories'), 'ann-lee'), true);
+    assert.equal(answerNamesLogin(noted("ok for ann's access."), 'ANN'), true);
+  });
+  it('refuses a login inside a longer word, another login, an empty note and no answer', () => {
+    assert.equal(answerNamesLogin(noted('add anna'), 'ann'), false);
+    assert.equal(answerNamesLogin(noted('add ann-lee'), 'ann'), false);
+    assert.equal(answerNamesLogin(noted('add bo'), 'ann'), false);
+    assert.equal(answerNamesLogin(noted(''), 'ann'), false);
+    assert.equal(answerNamesLogin(testTask({}), 'ann'), false);
   });
 });
 
