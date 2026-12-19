@@ -1,9 +1,12 @@
 import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import type { PushToProtected } from '../config/types.ts';
 import type { GitRead } from '../core/git-run.ts';
 import { DASH_QUOTES, NOTHING_QUOTES } from '../testing/ansi-c-quotes.ts';
+import { GIT_CLI } from './git.ts';
 import type { ConfigValue } from './invocations.ts';
 import {
   decisionReason,
@@ -1305,5 +1308,37 @@ describe('evaluatePushes: what a refusal or a doubt hinges on (T7454)', () => {
     assert.equal(reachedOf('git push origin main'), undefined);
     assert.equal(reachedOf('git push origin feature'), undefined);
     assert.equal(reachedOf('cd "$(mktemp -d)" && git push'), undefined);
+  });
+});
+
+describe('evaluatePushes in a working folder that does not exist (#3642)', () => {
+  it('names the missing working folder instead of spawnSync ENOENT or git did not answer', () => {
+    const base = mkdtempSync(join(tmpdir(), 'teamrig-push-missing-'));
+    const missing = join(base, 'gone');
+    try {
+      for (const command of ['git ship', 'git push', 'git push origin', 'git push origin feature', 'git push origin HEAD']) {
+        const verdict = evaluatePushes(command, {
+          cwd: missing,
+          home: HOME,
+          dialect: 'bash',
+          protectedBranches: ['main', 'master'],
+          pushToProtected: 'ask',
+          repo: GIT_CLI,
+        });
+        assert.equal(verdict.decision, 'ask', command);
+        assert.ok(verdict.doubt?.includes(`the working folder does not exist: ${missing}`), `${command}: ${verdict.doubt}`);
+        assert.doesNotMatch(verdict.doubt ?? '', /ENOENT|spawnSync|did not answer/u, command);
+      }
+      assert.equal(
+        evaluatePushes('git push origin main', { cwd: missing, home: HOME, dialect: 'bash', protectedBranches: ['main'], pushToProtected: 'ask', repo: GIT_CLI }).decision,
+        'ask',
+      );
+      assert.equal(
+        evaluatePushes('git status', { cwd: missing, home: HOME, dialect: 'bash', protectedBranches: ['main'], pushToProtected: 'ask', repo: GIT_CLI }).decision,
+        'allow',
+      );
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });

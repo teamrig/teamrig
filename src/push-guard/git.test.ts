@@ -1,14 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TempRepo } from '../../tools/lib/temp-repo.ts';
 import { DEFAULT_COMMITS } from '../config/defaults.ts';
 import { runGit, type GitRun } from '../core/git-run.ts';
 import { largeCommits, type CommitRange, type CommitStat } from './commit-size.ts';
-import { COMMIT_LOG_TIMEOUT_MS, commitLogWith, configFailureOf, GIT_CLI, GIT_COMMIT_LOG, type GitRunner } from './git.ts';
+import { COMMIT_LOG_TIMEOUT_MS, commitLogWith, configFailureOf, GIT_CLI, GIT_COMMIT_LOG, repoStateWith, type GitRunner } from './git.ts';
 
 /** The commits of a range git listed; fails the spec on any other result. */
 function listed(range: CommitRange): readonly CommitStat[] {
@@ -29,15 +29,37 @@ describe('GIT_CLI', () => {
     }
   });
 
-  it('names the read git did not answer where git cannot start, never reading it as no branch or no upstream (T3384)', () => {
-    const missing = join(tmpdir(), 'teamrig-no-such-folder');
-    const branch = GIT_CLI.branch(missing);
-    const target = GIT_CLI.pushTarget(missing);
-    assert.match(branch.ok ? 'answered' : branch.reason, /^git symbolic-ref --short -q HEAD in .+teamrig-no-such-folder did not answer: /);
-    assert.match(target.ok ? 'answered' : target.reason, /^git rev-parse --abbrev-ref --symbolic-full-name @\{push\} in .+ did not answer: /);
-    assert.equal(GIT_CLI.head(missing), undefined);
-    const config = GIT_CLI.config(missing, 'alias.ship');
-    assert.match(config.kind === 'unreadable' ? config.reason : config.kind, /^git did not answer: /);
+  it('names a missing or non-directory working folder instead of a git spawn error (#3642)', () => {
+    const base = mkdtempSync(join(tmpdir(), 'teamrig-git-missing-'));
+    try {
+      const missing = join(base, 'teamrig-no-such-folder');
+      assert.deepEqual(GIT_CLI.branch(missing), { ok: false, reason: `the working folder does not exist: ${missing}` });
+      assert.deepEqual(GIT_CLI.pushTarget(missing), { ok: false, reason: `the working folder does not exist: ${missing}` });
+      assert.equal(GIT_CLI.head(missing), undefined);
+      assert.deepEqual(GIT_CLI.config(missing, 'alias.ship'), { kind: 'unreadable', reason: `the working folder does not exist: ${missing}` });
+      assert.deepEqual(GIT_COMMIT_LOG.between(missing, 'HEAD', 'HEAD'), {
+        kind: 'unanswered',
+        reason: `the working folder does not exist: ${missing}`,
+      });
+
+      const file = join(base, 'file.txt');
+      writeFileSync(file, 'x');
+      assert.deepEqual(GIT_CLI.branch(file), { ok: false, reason: `the working folder is not a directory: ${file}` });
+      assert.deepEqual(GIT_CLI.config(file, 'alias.ship'), { kind: 'unreadable', reason: `the working folder is not a directory: ${file}` });
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it('names the read git did not answer where git cannot start in an existing folder, never reading it as no branch or no upstream (T3384)', () => {
+    const failed = repoStateWith(() => ({ status: null, stdout: '', stderr: '', unanswered: 'spawnSync git ENOENT' }));
+    assert.deepEqual(failed.branch('/existing'), { ok: false, reason: 'git symbolic-ref --short -q HEAD in /existing did not answer: spawnSync git ENOENT' });
+    assert.deepEqual(failed.pushTarget('/existing'), {
+      ok: false,
+      reason: 'git rev-parse --abbrev-ref --symbolic-full-name @{push} in /existing did not answer: spawnSync git ENOENT',
+    });
+    assert.equal(failed.head('/existing'), undefined);
+    assert.deepEqual(failed.config('/existing', 'alias.ship'), { kind: 'unreadable', reason: 'git did not answer: spawnSync git ENOENT' });
   });
 
   it('keeps git\'s exit code and first error line when it cannot read the config (T3148)', () => {

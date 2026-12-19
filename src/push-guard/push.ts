@@ -376,9 +376,9 @@ type CurrentBranch =
   | { readonly kind: 'unknown' }
   | { readonly kind: 'unanswered'; readonly reason: string };
 
-/** The doubt of a push whose branch or push target git did not answer for (T3384): where it goes is not known. */
+/** The doubt of a push whose branch or push target failed to read (T3384): where it goes is not known. */
 function unansweredDoubt(reason: string): string {
-  return `git did not answer a read of where it pushes (${reason})`;
+  return reason.startsWith('the working folder ') ? reason : `git did not answer a read of where it pushes (${reason})`;
 }
 
 /** The push target of a branch the line pushes to its own name: none. */

@@ -1,10 +1,13 @@
 import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { DEFAULT_COMMITS } from '../config/defaults.ts';
 import type { CommitGate, PushToProtected, SkipHooks } from '../config/types.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import type { CommitRange, CommitStat } from '../push-guard/commit-size.ts';
+import { GIT_CLI } from '../push-guard/git.ts';
 import type { ConfigValue } from '../push-guard/invocations.ts';
 import type { GitRead } from '../core/git-run.ts';
 import { leasedReason, type RepoState } from '../push-guard/push.ts';
@@ -517,5 +520,26 @@ describe('pushGuardReply: what a held-back line hinges on, for refusal triage (T
 
   it('names each hook skip once', async () => {
     assert.deepEqual(await reachedOf('git commit --no-verify -m a && git commit --no-verify -m b && HUSKY=0 git push origin feature', env()), ['--no-verify', 'HUSKY=0']);
+  });
+});
+
+describe('pushGuardReply in a working folder that does not exist (#3642)', () => {
+  it('names the missing working folder in the refusal reason instead of spawnSync git ENOENT', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'teamrig-hook-missing-'));
+    const missing = join(base, 'gone');
+    try {
+      const reply = hookOutput(
+        await pushGuardOutput(
+          { tool_name: 'Bash', cwd: missing, tool_input: { command: 'git ship' } },
+          { ...env(), repo: GIT_CLI },
+          process.platform,
+        ),
+      );
+      assert.equal(reply.decision, 'deny');
+      assert.ok(reply.reason.includes(`the working folder does not exist: ${missing}`), reply.reason);
+      assert.doesNotMatch(reply.reason, /ENOENT|spawnSync|did not answer/u);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });
