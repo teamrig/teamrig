@@ -229,6 +229,8 @@ export interface TeamPaths {
   readonly cuts: string;
   /** The leaders' holds on their groups, an append-only log (sessions/hold.ts). */
   readonly holds: string;
+  /** The applied week trims, `<team day>.json` each (register/week-trim-record.ts), which `trim undo` reads (T7480). */
+  readonly weekTrims: string;
   /** The lead's bursts and their ends, an append-only log. */
   readonly bursts: string;
   /** The team's hires and retires, an append-only log. */
@@ -424,6 +426,7 @@ export function teamPaths(kitHome: string, team: string, hostSkills: string | un
     lifts: join(state, 'usage', 'lifts.jsonl'),
     cuts: join(state, 'usage', 'cuts.jsonl'),
     holds: join(state, 'holds.jsonl'),
+    weekTrims: join(state, 'week-trim'),
     bursts: join(state, 'usage', 'bursts.jsonl'),
     hires: join(state, 'hires.jsonl'),
     stackChecks: join(state, 'stack-checks.jsonl'),

@@ -227,6 +227,9 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   check: { effect: 'read', flags: ['session', 'week'], switches: ['tree', 'all', 'new'], load: async () => (await checkCommands()).check },
   plan: { effect: 'read', flags: ['session', 'week'], switches: ['tree', 'by-slice'], load: async () => (await registerCommands()).plan },
   trim: { effect: 'read', flags: ['session'], load: async () => (await weekTrimCommands()).trim },
+  // The trim's writes take their own rows, never the read row's route (tr-security verdict, T7488).
+  'trim apply': { effect: 'write', flags: ['session', 'keep'], load: async () => (await weekTrimCommands()).trimApply },
+  'trim undo': { effect: 'write', flags: ['session'], switches: ['yes'], load: async () => (await weekTrimCommands()).trimUndo },
   verify: { effect: 'read', flags: ['session'], load: async () => (await registerCommands()).verify },
   stats: { effect: 'read', flags: ['session', 'range'], switches: ['tree'], load: async () => (await statsCommands()).stats },
   'report done': { effect: 'read', flags: ['session', 'day'], switches: ['all'], load: async () => (await reportCommands()).reportDone },
