@@ -102,6 +102,22 @@ describe('runCli: audit, the security reviewer pins a hand step file for a task 
     assert.deepEqual(filesOf(kit), before);
   });
 
+  it('refuses an in-place Node upgrade with no stop notice and prompt first, and pins one that says so and asks (T7364)', async () => {
+    const kit = await reviewed();
+    const silent = join(APP, 'steps', 'node-upgrade.ps1');
+    const told = join(APP, 'steps', 'node-upgrade-told.ps1');
+    const install = 'msiexec /i C:\\dl\\node-v24.24.0-x64.msi /passive';
+    await kit.files.write(silent, `${install}\n`);
+    await kit.files.write(told, `# Every session, hook and queued step stops while Node is replaced.\n$go = Read-Host 'Type GO'\nif ($go -ne 'GO') { return }\n${install}\n`);
+    const before = filesOf(kit);
+    const refused = await kit.run(['audit', 'T1', '--file', silent, '--session', 'bravo']);
+    assert.equal(refused.code, EXIT.refused);
+    assert.match(refused.stdout[0] ?? '', new RegExp(`^REFUSED ${escaped(silent)} upgrades Node in place: ${escaped(install)}\\. The install replaces the node binary`));
+    assert.deepEqual(filesOf(kit), before);
+    const pinned = await kit.run(['audit', 'T1', '--file', told, '--session', 'bravo']);
+    assert.equal(pinned.code, EXIT.ok, pinned.stdout.join('\n'));
+  });
+
   it('refuses a Node step that loads a package or another file, naming each load, and writes nothing (T5149)', async () => {
     const kit = await reviewed();
     const path = join(APP, 'steps', 'load.mjs');

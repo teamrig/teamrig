@@ -148,6 +148,8 @@ const LIMIT_PATHS: { readonly [Name in keyof typeof CONFIG_LIMITS]: string } = {
   memoryIndexChars: 'contextFiles.maxMemoryIndexChars',
   skillListingChars: 'contextFiles.maxSkillListingChars',
   sessionListsChars: 'contextFiles.maxSessionListsChars',
+  memoryAuditDays: 'memory.auditDays',
+  memoryProcedureReads: 'memory.procedureReads',
   ownerGates: 'ownerGates',
   securityGates: 'securityGates',
   ruleConflicts: 'ruleConflicts',

@@ -1589,6 +1589,7 @@ test("on the ci gate the step's host share is set aside for the checks' wait and
   const merged = runFixture();
   assert.equal(await runMerge(ARGS, merged.deps), 0);
   assert.deepEqual(merged.shareCalls, ['away after 0 catch-up(s)']);
+  assert.ok(!merged.ghWrites.some(args => args.some(arg => arg.endsWith('/reviews'))), 'a ready head lands on its approval as given: no review is written (T7350)');
   const failed = runFixture({ rounds: [[['gates', 'completed', 'failure'], ['test', 'completed', 'success']]] });
   assert.equal(await runMerge(ARGS, failed.deps), 1);
   assert.deepEqual(failed.shareCalls, ['away after 0 catch-up(s)'], 'a refused merge ends its step: nothing to take back');
@@ -1600,10 +1601,10 @@ test('a main that moved during the wait takes the share back before the catch-up
   assert.deepEqual(shareCalls, ['away after 0 catch-up(s)', 'back after 0 catch-up(s)', 'away after 1 catch-up(s)']);
 });
 
-test('a head already behind main is caught up with its share kept; a share not taken back refuses the catch-up (T3336)', async () => {
+test('a head already behind main takes its share back before the catch-up, as a --light step starts away; a share not taken back refuses the catch-up (T3336, T7350)', async () => {
   const stale = runFixture({ mainTip: MOVED, catchUp: [CAUGHT_UP] });
   assert.equal(await runMerge(ARGS, stale.deps), 0);
-  assert.deepEqual(stale.shareCalls, ['away after 1 catch-up(s)'], 'turned back before the wait: never set aside for it');
+  assert.deepEqual(stale.shareCalls, ['back after 0 catch-up(s)', 'away after 1 catch-up(s)']);
 
   const lost = runFixture({ movesDuringWait: true, catchUp: [CAUGHT_UP], lostShare: 'teamrig step-back exited 1' });
   assert.equal(await runMerge(ARGS, lost.deps), 1);
@@ -1611,13 +1612,16 @@ test('a head already behind main is caught up with its share kept; a share not t
   assert.match(lost.err.at(-1) ?? '', /^REFUSED .+, and its host share was not taken back for the catch-up: teamrig step-back exited 1$/);
 });
 
-test('a share the step kept (outside a queue, the whole host held) is never taken back; the local gate keeps it throughout (T3336)', async () => {
+test('every catch-up asks its share back, kept or not (step-back answers a kept one at once); the local gate takes it back before its checks and never sets it aside (T3336, T7350)', async () => {
   const kept = runFixture({ movesDuringWait: true, catchUp: [CAUGHT_UP], away: false });
   assert.equal(await runMerge(ARGS, kept.deps), 0);
-  assert.deepEqual(kept.shareCalls, ['away after 0 catch-up(s)', 'away after 1 catch-up(s)']);
+  assert.deepEqual(kept.shareCalls, ['away after 0 catch-up(s)', 'back after 0 catch-up(s)', 'away after 1 catch-up(s)']);
   const local = runFixture({ local: {} });
   assert.equal(await runMerge(ARGS, local.deps), 0);
-  assert.deepEqual(local.shareCalls, []);
+  assert.deepEqual(local.shareCalls, ['back after 0 catch-up(s)']);
+  const lost = runFixture({ local: {}, lostShare: 'teamrig step-back exited 1' });
+  assert.equal(await runMerge(ARGS, lost.deps), 1);
+  assert.deepEqual(lost.err, ["REFUSED its host share was not taken back for the local gate's checks: teamrig step-back exited 1"]);
 });
 
 test('on the ci gate a head whose checks passed waits its turn behind older merges before main is read for a move (T4196)', async () => {
@@ -1647,6 +1651,7 @@ test("the step's share runs teamrig step-away and step-back only inside a queued
   assert.deepEqual(runs, ['step-away', 'step-back', 'step-away', 'step-back']);
   const outside = stepShareOf({ TEAMRIG_HOST_LOCK: ' ' }, runCli);
   assert.equal(await outside.away(), false);
+  assert.equal(await outside.back(), null, 'outside a queued step the whole host is already its own');
   assert.equal(runs.length, 4, 'nothing runs outside a queued step');
 });
 

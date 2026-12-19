@@ -39,6 +39,18 @@ export interface HostLockInfo {
    * took it back), which the step's time limit does not count (T4218); left out when none.
    */
   readonly awayMs?: number;
+  /**
+   * What its step asks when it sets the whole host aside again ({@link HostLock.setAside}): set only on a lock taken
+   * back by a step that was admitted away (`teamrig queue --light`, {@link HostLock.startAway}), as that step steps
+   * away and back around each remote wait (T7350). Left out on every other lock, which keeps the whole host.
+   */
+  readonly asked?: AwayAsk;
+}
+
+/** What a step admitted away asks each time it takes the whole host back: the MB held for it and its line request. */
+export interface AwayAsk {
+  readonly reserveMb: number;
+  readonly request?: TicketRequest;
 }
 
 /**
@@ -234,17 +246,27 @@ export interface StepBack {
   readonly awayMs: number;
   /** When it last stepped away (epoch ms); left out for a share an older teamrig set aside, whose away time counts nothing. */
   readonly awayAt?: number;
+  /** What it asks again once back, for a step that takes the whole host back ({@link HostLockInfo.asked}); left out otherwise. */
+  readonly asked?: AwayAsk;
 }
 
-/** Who a taking names as its holder: its step's process, and the ms that step spent away before it (a share taken back). */
+/**
+ * Who a taking names as its holder: its step's process, the ms that step spent away before it (a share taken back),
+ * and what a step admitted away asks again ({@link HostLockInfo.asked}).
+ */
 interface Holding {
   readonly pid: number;
   readonly awayMs?: number;
+  readonly asked?: AwayAsk;
 }
 
-/** A share set aside, as `<lock>.away/<id>.json` keeps it: `awayAt`, when it was set aside; left out by an older teamrig. */
+/**
+ * A share set aside, as `<lock>.away/<id>.json` keeps it: `awayAt`, when it was set aside; left out by an older teamrig.
+ * `whole`: its step takes the whole host (the lock file) when it comes back, as a step admitted away does (T7350).
+ */
 export interface AwayShare extends HostShare {
   readonly awayAt?: string;
+  readonly whole?: boolean;
 }
 
 /**
@@ -535,8 +557,13 @@ function isHostLockInfo(value: unknown): value is HostLockInfo {
     isKit(value['kit']) &&
     isTime(value['acquiredAt']) &&
     isTime(value['expiresAt']) &&
-    (value['awayMs'] === undefined || isNonNegativeInteger(value['awayMs']))
+    (value['awayMs'] === undefined || isNonNegativeInteger(value['awayMs'])) &&
+    (value['asked'] === undefined || isAwayAsk(value['asked']))
   );
+}
+
+function isAwayAsk(value: unknown): value is AwayAsk {
+  return isRecord(value) && isNonNegativeInteger(value['reserveMb']) && (value['request'] === undefined || isTicketRequest(value['request']));
 }
 
 function isLockWaiter(value: unknown): value is LockWaiter {
@@ -589,13 +616,16 @@ function tidyTicket(value: unknown): unknown {
   return withoutUnreadable(withoutUnreadable(value, 'waitingOn', isWaitingOn), 'request', isTicketRequest);
 }
 
-/** A lock's or a share's away times that {@link withoutUnreadable} drops: they only move its step's time limit (T4218), never hold the host. */
+/**
+ * A lock's or a share's away fields that {@link withoutUnreadable} drops: the away times only move its step's time
+ * limit (T4218), and a lock whose `asked` is dropped keeps the whole host when set aside, as a lock of an older kit does.
+ */
 function tidyAway(value: unknown): unknown {
-  return withoutUnreadable(withoutUnreadable(value, 'awayMs', isNonNegativeInteger), 'awayAt', isTime);
+  return withoutUnreadable(withoutUnreadable(withoutUnreadable(value, 'awayMs', isNonNegativeInteger), 'awayAt', isTime), 'asked', isAwayAsk);
 }
 
 function isAwayShare(value: unknown): value is AwayShare {
-  return isHostShare(value) && isRecord(value) && (value['awayAt'] === undefined || isTime(value['awayAt']));
+  return isHostShare(value) && isRecord(value) && (value['awayAt'] === undefined || isTime(value['awayAt'])) && (value['whole'] === undefined || typeof value['whole'] === 'boolean');
 }
 
 function isHostShare(value: unknown): value is HostShare {
@@ -1161,13 +1191,18 @@ export class HostLock {
    * the next step in line, and kept in `<lock>.away/<id>.json` for {@link takeBack}. Its end is marked as a release's
    * is, so its class is charged the minutes it ran. A step holding the whole host keeps it: the lock file is the only
    * guard of a team whose own deploy tool takes it, and the shares it let end are not waiting to come back. A share an
-   * older teamrig took is kept too ({@link FIRST_AWAY_KIT}).
+   * older teamrig took is kept too ({@link FIRST_AWAY_KIT}). A step admitted away (T7350, {@link startAway}) sets its
+   * whole host aside too, as it opted in to stepping back before its local work; and a step already away stays so.
    */
   async setAside(id: string): Promise<SetAside> {
     const found = await this.shareWith(id);
     if (found === undefined || this.isStale(found.share)) {
       const seen = await this.read();
-      return seen.kind === 'held' && seen.info.id === id && !this.isStale(seen.info) ? { kind: 'whole', lock: seen.info } : { kind: 'none' };
+      if (seen.kind === 'held' && seen.info.id === id && !this.isStale(seen.info)) {
+        return seen.info.asked === undefined ? { kind: 'whole', lock: seen.info } : this.wholeAside(seen.info, seen.info.asked);
+      }
+      const away = await this.awayWith(id);
+      return away === undefined ? { kind: 'none' } : { kind: 'aside', share: away };
     }
     if (!releasesAway(found.share.kit)) {
       return { kind: 'olderKit', share: found.share };
@@ -1177,6 +1212,42 @@ export class HostLock {
     await this.ports.files.write(join(this.away, `${id}.json`), stored(away));
     await this.dropHeld(id);
     return { kind: 'aside', share: found.share };
+  }
+
+  /** Sets aside the whole host `lock` a step admitted away took back, kept to be taken back whole asking `asked` again. */
+  private async wholeAside(lock: HostLockInfo, asked: AwayAsk): Promise<SetAside> {
+    const { asked: _asked, ...info } = lock;
+    const share: HostShare = { ...info, reserveMb: asked.reserveMb, heavy: true, ...(asked.request === undefined ? {} : { request: asked.request }) };
+    const away: AwayShare = { ...share, whole: true, awayAt: new Date(this.ports.clock.now()).toISOString() };
+    await this.ports.files.write(join(this.away, `${lock.id}.json`), stored(away));
+    await this.dropHeld(lock.id);
+    return { kind: 'aside', share };
+  }
+
+  /**
+   * Admits a step away (`teamrig queue --light`, T7350): it holds no host share from its start, as if it had stepped
+   * away at once, so it never waits in line; its local work takes the whole host in turn ({@link takeBack}) and sets
+   * it aside again after ({@link setAside}). Its record `<lock>.away/<id>.json` names this process, so it goes once
+   * this process is gone ({@link dropGoneAway}), and its release removes it.
+   */
+  async startAway(session: string, purpose: string, ask: { readonly reserveMb: number; readonly request?: LineRequest }): Promise<HostLockInfo> {
+    const now = this.ports.clock.now();
+    const lock = this.newLock(session, purpose, this.ports.newId(), { pid: this.ports.pid });
+    const request: TicketRequest | undefined = ask.request === undefined ? undefined : { ...ask.request, needMb: ask.reserveMb, heavy: true, exclusive: true };
+    const away: AwayShare = { ...lock, reserveMb: ask.reserveMb, heavy: true, ...(request === undefined ? {} : { request }), whole: true, awayAt: new Date(now).toISOString() };
+    await this.ports.files.write(join(this.away, `${lock.id}.json`), stored(away));
+    return lock;
+  }
+
+  /** The share set aside under `id` while its step lives; undefined when there is none. */
+  private async awayWith(id: string): Promise<AwayShare | undefined> {
+    const name = `${id}.json`;
+    if (!SHARE_NAME.test(name)) {
+      return undefined;
+    }
+    const text = await this.ports.files.read(join(this.away, name));
+    const away = text === undefined ? undefined : parseAway(text);
+    return away !== undefined && away.id === id && this.ports.alive(away.pid) ? away : undefined;
   }
 
   /**
@@ -1199,11 +1270,14 @@ export class HostLock {
       await files.remove(path);
       return { kind: 'none' };
     }
+    const whole = share.whole === true;
+    const asked: AwayAsk = { reserveMb: share.reserveMb, ...(share.request === undefined ? {} : { request: share.request }) };
     const ask: StepAsk = {
       need: { shares: share.heavy !== true, reserveMb: share.reserveMb },
+      ...(whole ? { exclusive: true } : {}),
       ...(share.request === undefined ? {} : { request: share.request }),
       arrivedAt: Date.parse(share.acquiredAt),
-      back: { id, pid: share.pid, awayMs: share.awayMs ?? 0, ...(share.awayAt === undefined ? {} : { awayAt: Date.parse(share.awayAt) }) },
+      back: { id, pid: share.pid, awayMs: share.awayMs ?? 0, ...(share.awayAt === undefined ? {} : { awayAt: Date.parse(share.awayAt) }), ...(whole ? { asked } : {}) },
     };
     const taking = await this.acquire(share.session, share.purpose, maxWaitMs, pollMs, onWait, ask, stop);
     if (taking.kind === 'taken') {
@@ -1434,7 +1508,7 @@ export class HostLock {
       return { pid: this.ports.pid };
     }
     const since = back.awayAt === undefined ? 0 : Math.max(0, this.ports.clock.now() - back.awayAt);
-    return { pid: back.pid, awayMs: back.awayMs + since };
+    return { pid: back.pid, awayMs: back.awayMs + since, ...(back.asked === undefined ? {} : { asked: back.asked }) };
   }
 
   /** The rules the line is ordered by as the team's config reads now ({@link HostLockPorts.admission}); none for a lock with no rules. */
@@ -1986,6 +2060,7 @@ export class HostLock {
       acquiredAt: new Date(now).toISOString(),
       expiresAt: new Date(now + this.ttlMs).toISOString(),
       ...(holding.awayMs === undefined ? {} : { awayMs: holding.awayMs }),
+      ...(holding.asked === undefined ? {} : { asked: holding.asked }),
     };
   }
 

@@ -25,6 +25,35 @@ const SET_ONLY_MODULES = ['hook-picker-guard.ts', 'hook-readonly-allow.ts', 'hoo
  */
 const GUARD_CEILING = 250;
 
+/**
+ * The most files node-main.ts may load: 250 before its few-command ports went behind a first-call import, 202 after
+ * (T7036, 12-17). A rise past this has made a port only a few commands call load on every guard run again.
+ */
+const NODE_MAIN_CEILING = 210;
+
+/**
+ * The modules of the ports node-main.ts loads at their first call (composition/node-deferred-ports.ts, and serve's
+ * through cli/on-use-ports.ts), never at its start.
+ */
+const DEFERRED_PORT_MODULES = [
+  'deploy/hooks.ts',
+  'delivery/steps.ts',
+  'kit/install-mark.ts',
+  'restore/cli-on-path.ts',
+  'overlay/installed.ts',
+  'overlay/packages.ts',
+  'composition/terminal-programs.ts',
+  'composition/release-attestations.ts',
+  'kit/kit-attestation.ts',
+  'core/webhook.ts',
+  'core/http.ts',
+  'exec/runner.ts',
+  'exec/binding.ts',
+  'exec/runtime-pin.ts',
+  'owner-proof/system.ts',
+  'serve/node-ports.ts',
+];
+
 function loadsOf(module: string): readonly string[] {
   return loadClosure(`${COMMANDS}${module}`, COMMANDS, (file) => readFileSync(file, 'utf8'));
 }
@@ -43,7 +72,12 @@ describe('what a guard hook loads at its start (T6807)', () => {
     const loads = loadsOf('../node-main.ts');
     assert.deepEqual(loads.filter((file) => file.endsWith('composition/terminal-kit.ts') || file.endsWith('conformance/index.ts')), []);
     assert.deepEqual(loads.filter((file) => !file.startsWith('../')), ['merge-args.ts', 'queue-args.ts']);
-    assert.ok(loads.length <= GUARD_CEILING, `node-main.ts loads ${loads.length} files`);
+    assert.ok(loads.length <= NODE_MAIN_CEILING, `node-main.ts loads ${loads.length} files`);
+  });
+
+  it('node-main.ts loads the module of no few-command port at its start (T7036)', () => {
+    const loads = loadsOf('../node-main.ts');
+    assert.deepEqual(loads.filter((file) => DEFERRED_PORT_MODULES.some((module) => file.endsWith(`/${module}`))), []);
   });
 
   it(`hook-tool-end.ts loads neither hook.ts, the wake hook, the inbox command nor a guard but the picker's tab check, and stays under ${GUARD_CEILING} files`, () => {

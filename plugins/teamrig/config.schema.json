@@ -426,6 +426,14 @@
         "maxSessionListsChars": { "description": "The lists the newest session's context holds: skills, deferred tools, agent types and MCP server instructions.", "type": "integer", "minimum": 500, "maximum": 500000, "default": 16000 }
       }
     },
+    "memory": {
+      "description": "What teamrig memory audit flags in the host's memory folder.",
+      "type": "object",
+      "properties": {
+        "auditDays": { "description": "The window, in days, the audit reads session transcripts over: a memory file no transcript read in it is stale.", "type": "integer", "minimum": 1, "maximum": 92, "default": 14 },
+        "procedureReads": { "description": "Reads in the window at which a memory file holding ordered steps reads as a procedure, offered as a skill.", "type": "integer", "minimum": 1, "maximum": 1000, "default": 5 }
+      }
+    },
     "lock": {
       "description": "The file lock each write of the team's state files takes (the task list, the exec audit, the GitHub sync), so two writes never interleave.",
       "type": "object",

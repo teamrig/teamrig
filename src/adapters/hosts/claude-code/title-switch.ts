@@ -12,5 +12,6 @@ const ON_VALUES: ReadonlySet<string> = new Set(['1', 'true', 'yes', 'on']);
 export const TITLE_SWITCH: TitleSwitch = {
   variable: VARIABLE,
   value: '1',
+  settingsEnv: 'env',
   on: (env) => ON_VALUES.has(env[VARIABLE]?.trim().toLowerCase() ?? ''),
 };

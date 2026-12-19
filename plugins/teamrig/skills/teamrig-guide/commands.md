@@ -681,7 +681,8 @@ Flags:
 - `--session <id|name>`: the caller, the security reviewer.
 - `--file <path>`: the hand step file, read from the caller's folder; one of `--file` or `--verdict` is required.
   A file that calls the code host's CLI, or a git command reaching a remote, on the human's own login is refused,
-  naming each call.
+  naming each call. So is one that installs or upgrades Node in place (an MSI, a pkg, a package manager) with no
+  line saying every session stops, or, in a script, no prompt (`Read-Host`, `read`, `choice`) before the install.
 - `--verdict "<what the review found>"`: the security verdict on the task's card, and whether the owner may
   approve it.
 - `--note "<text>"`: what you checked.
@@ -3038,8 +3039,8 @@ is added for you. In a git repository it adds `.teamrig.json` to the repository'
 commits: the team it names exists on this machine only. It leaves a pointer git already ignores or tracks as it is,
 and a repeat adds the line for a pointer an earlier version left in git's view. A new team's config turns tab status
 on, and a `TAB STATUS on` line says the team's tabs show it; a `NOTE` line instead names what is missing: the
-`CLAUDE_CODE_DISABLE_TERMINAL_TITLE` switch in Claude Code's settings, which teamrig never writes, as it changes every
-tab of Claude Code, or `tabStatus.enabled` in a kept config, which a repeat leaves as it is. A root team's lead gets
+`CLAUDE_CODE_DISABLE_TERMINAL_TITLE` switch in Claude Code's settings, which only `teamrig install` writes, on your yes,
+as it changes every tab of Claude Code, or `tabStatus.enabled` in a kept config, which a repeat leaves as it is. A root team's lead gets
 its first task, `Set up the team`, in progress, so the setup shows in the task pane and the register like any work;
 the lead closes it once every session runs its first task. A repeat keeps it, and a team that already has tasks
 gets none; a sub-team's lead gets its first task from its parent's lead. Until `teamrig automode install --yes` writes
@@ -3285,6 +3286,8 @@ below a frozen one still works. Once marked, every write of the team on this mac
 moved to, while its files stay here for a rollback. Nothing here starts its sessions or works for it either: `launch`,
 `open` (from any team of the tree too, as `open <team>/<id>`), a meeting's tab and the idle pass's reopen are refused, the logon restore drops its sessions with "its team moved to <machine>", and
 its issue watch does not start, a running one stopping at its next round; `close` still runs, to shut its tabs.
+Another team of the tree cannot write to it either: `add --team <team>` and an `inbox add --to` naming one of its
+sessions or `team:<team>` are refused the same way, while `tree:leads` and `task:T<n>` leave it out and reach the rest.
 The other teams on its account here hold it no share of the account's day either, as no session of it spends here.
 A session of the team that still starts here (a tab left open, refreshed or compacted) gets a `MOVED:` start note
 right after who it is: the team is frozen here, worked on the machine it moved to, so it takes no task. Marking a team
@@ -4831,6 +4834,46 @@ Output:
 ```text
 <the connector's name>:
 <its text of the step: where to click, or the line to run>
+```
+
+### teamrig memory audit
+
+Shows which files of the AI CLI's memory folder for this project earn their place, so a lead prunes what every
+session loads. Each file gets its read calls in the window's transcripts (only a read tool's own path counts) and its
+findings: `stale` (no read in the window), `duplicates-rule` (a line repeats a loaded core rule, team rule,
+instruction file or skill listing line), `one-off` (it names one task, or its end date is past), `procedure` (read at
+least `memory.procedureReads` times with ordered steps: a skill would serve it better) and `unindexed` (no index
+line links it). It lists the index lines that link no file and the index's size against
+`contextFiles.maxMemoryIndexChars`, with and without the lines a prune would drop. A file name or index line matching
+a secret pattern prints withheld; control characters print escaped. The transcript scan stops at 256 MB, and the
+report says so (`stale` may then overcount). It only reads. On an AI CLI whose memory teamrig cannot read it says so
+and exits 0. Refused (exit 64): a `--days` that is not a whole number from 1 to 92.
+
+Config: [memory.auditDays] (the window, default 14) and [memory.procedureReads] (default 5).
+
+Flags:
+
+- `--days <n>`: the window in days; default `memory.auditDays`.
+- `--json`: prints the audit as a version 1 plan (folder, window, time, rows, orphan lines, index size, bytes read).
+
+Example:
+
+```sh
+teamrig memory audit --days 30
+```
+
+Output:
+
+```text
+memory: 24 file(s), 2 flagged in the last 30 day(s)
+  old-port.md  reads 0  stale, one-off
+    stale: not read in the window
+    one-off: about one task, or past its end date
+  release-steps.md  reads 9  procedure
+    procedure: read often with ordered steps: make it a skill
+  orphan-line: - [Gone](gone.md) — moved
+index: 5120 of 8000 chars; 4790 without the stale, duplicate, one-off and orphan lines
+transcripts: 18874368 bytes read
 ```
 
 ### teamrig start
@@ -7640,7 +7683,7 @@ WROTE /home/me/<host home>/skills/teamrig: inserted 15, unchanged 0, changed 0, 
 
 ### teamrig install
 
-Sets teamrig up on this machine in one run, in four steps, each under its own `STEP` line: the prerequisites
+Sets teamrig up on this machine in one run, in eight steps, each under its own `STEP` line: the prerequisites
 (Node.js, git, each AI CLI's version), each problem a `FAILED` line naming its fix while the other steps still run;
 the kit, as `teamrig kit install` does (the release `--tag` and `--commit` name copied into the kit home, its launcher
 written and `teamrig` put on your PATH), or `UNCHANGED` when the kit home already runs this version; then every AI CLI
@@ -7649,9 +7692,20 @@ those AI CLIs (`STEP task UI`). An AI CLI whose program installs plugins gets it
 the `teamrig-pane` marketplace (`teamrig/teamrig-pane`), `UNCHANGED` where it is installed. A machine still on the
 pane's old name, `teamrig-pane`, has that install uninstalled; one installed for a single project is named in a `NOTE`
 for you to uninstall there. Every other AI CLI found shares one line for the standalone UI `teamrig ui` starts: the
-release this teamrig pins, fetched into the kit home and held to its sha256, never started by the install. A kit step
-that fails skips the AI CLIs and the task UI, which run on the kit. Any failure exits 1; a run with nothing left to do prints only `UNCHANGED`
-lines. Without `--yes` it shows each step and writes nothing; in your own terminal it then asks one yes
+release this teamrig pins, fetched into the kit home and held to its sha256, never started by the install.
+
+Then four steps that make the sessions easy to run. `STEP status line`: each AI CLI that draws a status line gets
+teamrig's in front of the one you had, as `teamrig statusline install` does, all of them running one launcher in the
+kit home (a status line it cannot replace is left to you in a `NOTE`). `STEP auto mode`: each AI CLI that keeps
+permission rules gets teamrig's allow rules synced, as `teamrig automode install` does; run from a team's project it
+also writes the team's own lines, else a `NOTE` says to run `teamrig automode install --yes` there. `STEP tab title`:
+each AI CLI that writes a tab title of its own gets the switch that leaves the title to teamrig's hooks turned on in
+its user settings (an `env` switch such as `CLAUDE_CODE_DISABLE_TERMINAL_TITLE`, named by its adapter), so a tab shows its session's task and
+state; it turns off that AI CLI's own title in every tab, teamrig's or not. `STEP restore`: on Windows, the logon
+check and the Start-menu shortcut that bring the sessions back after a crash or reboot, as `teamrig restore install`
+does; elsewhere it says `n/a` and names `teamrig restore run`. An AI CLI a step does not apply to says `n/a` with why;
+a changed settings file is kept in the backups folder first. A kit step that fails skips every step after it, which
+run on the kit. Any failure exits 1; a run with nothing left to do prints only `UNCHANGED` and `n/a` lines. Without `--yes` it shows each step and writes nothing; in your own terminal it then asks one yes
 (`Install teamrig <version> as shown?`) and goes on with it, so you type one command and answer once. It installs the
 code every host's guards run and writes their hooks, so only the person writes it: `--yes` is refused where an agent
 runs it, and an agent's run ends at the preview with a `NOTE` naming the command to type.
@@ -7694,6 +7748,17 @@ STEP hosts
     PREVIEW nothing written (add --yes to write) /home/me/<host home>/skills/teamrig: inserted 15, unchanged 0, changed 0, removed 0
 STEP task UI
   PREVIEW nothing fetched (add --yes to fetch) the task UI 0.90.0 for <name>: from https://<release host>/teamrig-ui.json, held to its sha256, not started
+STEP status line
+  PREVIEW nothing written (add --yes to write) the status line launcher every AI CLI runs
+    WRITE /home/me/.teamrig/bin/statusline.mjs
+  PREVIEW nothing written (add --yes to write) <name>: teamrig becomes the status line
+    CHANGE /home/me/<host home>/settings.json statusLine.command: (none) -> <the command that runs the launcher>
+STEP auto mode
+  n/a <name>: no permission rule is kept
+STEP tab title
+  n/a <name>: it writes no tab title of its own, so teamrig's always shows
+STEP restore
+  n/a this machine: teamrig can set up the logon check on Windows only so far, not on linux; after a crash or reboot, run teamrig restore run
 Install teamrig 0.510.0 as shown? [y/N]
 ```
 
@@ -8512,6 +8577,10 @@ Flags:
   host without the flag, as `teamrig merge` does, so a gate that moves a main branch never runs timed beside another
   heavy step, and refuses `--small` (exit 64). A `--kind push` step (a `git push` in the command names it) takes
   the whole host too, as its pre-push hook's gate runs inside it, unless `--small` (a push with no heavy hook).
+- `--light`: start at once holding nothing, as if the step had run `teamrig step-away` at its start, for a merge
+  that mostly waits on remote checks: its command runs `teamrig step-back` before any local work (a rebase, a push
+  gate), which takes the whole host in its turn, and `teamrig step-away` after it. The cutoff, a pipeline freeze and
+  `--after` still hold it. With `--small`, `--exclusive` or `--pre-push`, refused (exit 64).
 - `--pre-push`: a git pre-push hook's checks: reuse or record their pass on this clean tree, and decline a push
   whose checks waited over a minute for the lock (see above).
 - `--detach`: return at once with `QUEUED <id>` and run the step hidden, its output in a log and its start and end in

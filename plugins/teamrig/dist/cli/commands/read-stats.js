@@ -10,7 +10,8 @@ import { accountWeekOn } from "../account-teams.js";
 import { teamZone } from "../kit.js";
 import { teamsFolderOf } from "../tree.js";
 import { goalsFilesOf, heldGoalsOf } from "./read-goals.js";
-import { once, stampsOf, wholeHistoryOf } from "./read-source.js";
+import { once } from "../../core/once.js";
+import { stampsOf, wholeHistoryOf } from "./read-source.js";
 /**
  * `stats`: the register's numbers over `--range` of the team's calendar days, as `teamrig stats` and the pane's Stats
  * tab fold them, with their Health levels. It reads the team's whole history (the archive's segments, then the live

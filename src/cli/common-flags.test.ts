@@ -77,25 +77,42 @@ describe('--session and --team on every command (#654)', () => {
     assert.deepEqual(result.stderr, []);
   });
 
-  it('refuses with one line a --team naming another team on a command that runs for its own team only', async () => {
+  it('refuses with one line a --team naming another team on a command that runs for its own team only, and says how to reach it', async () => {
     const result = await new CliHarness(TEAM).run(['who', '--team', 'web']);
-    assert.deepEqual(result, { code: EXIT.refused, stdout: ['REFUSED teamrig who runs for this team (app) only; --team web names another team'], stderr: [] });
+    assert.deepEqual(result, {
+      code: EXIT.refused,
+      stdout: ['REFUSED teamrig who runs for this team (app) only; --team web names another team: run it from a folder of team web, or set the environment variable TEAMRIG_TEAM to web for it'],
+      stderr: [],
+    });
+  });
+
+  it("names the variable to set in no shell's syntax, since `set X=y` is cmd's alone", async () => {
+    const result = await new CliHarness(TEAM).run(['who', '--team', 'web']);
+    assert.doesNotMatch(result.stdout[0] ?? '', /TEAMRIG_TEAM=|\$env:|export /);
+  });
+
+  it('names only $TEAMRIG_TEAM as the way to reach another team when it set this one, since it wins over every folder', async () => {
     const fromEnv = await new CliHarness(TEAM, null).run(['who', '--team', 'web'], { env: { TEAMRIG_TEAM: 'app' } });
-    assert.deepEqual(fromEnv.stdout, ['REFUSED teamrig who runs for this team (app) only; --team web names another team'], 'a team from $TEAMRIG_TEAM too');
+    assert.deepEqual(fromEnv.stdout, ['REFUSED teamrig who runs for this team (app) only; --team web names another team: set the environment variable TEAMRIG_TEAM to web for it']);
   });
 
   it('names a broken pointer when it refuses a --team, and leaves --session to the command there', async () => {
     const kit = new CliHarness(TEAM);
     await kit.files.write(POINTER, 'not json');
     const team = await kit.run(['who', '--team', 'web']);
-    assert.match(team.stdout[0] ?? '', /^REFUSED teamrig who runs for this team only, and its pointer .+\.teamrig\.json is not JSON; expected \{"team": "<id>"\}; --team web names another team$/);
+    assert.match(
+      team.stdout[0] ?? '',
+      /^REFUSED teamrig who runs for this team only, and its pointer .+\.teamrig\.json is not JSON; expected \{"team": "<id>"\}; --team web names another team: run it from a folder of team web, or set the environment variable TEAMRIG_TEAM to web for it$/,
+    );
     assert.deepEqual(await kit.run(['who', '--session', 'nobody']), await kit.run(['who']));
   });
 
   it('with no team here, refuses any --team and leaves --session to the command', async () => {
     const kit = new CliHarness(TEAM, null);
     const team = await kit.run(['who', '--team', 'app']);
-    assert.deepEqual(team.stdout, ['REFUSED teamrig who runs for the team of this folder, and none is found here; --team app names another team']);
+    assert.deepEqual(team.stdout, [
+      'REFUSED teamrig who runs for the team of this folder, and none is found here; --team app names another team: run it from a folder of team app, or set the environment variable TEAMRIG_TEAM to app for it',
+    ]);
     assert.deepEqual(await kit.run(['who', '--session', 'nobody']), await kit.run(['who']));
   });
 

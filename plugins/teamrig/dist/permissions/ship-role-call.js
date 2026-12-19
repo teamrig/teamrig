@@ -2,6 +2,21 @@ import { posix, win32 } from 'node:path';
 import { ABSOLUTE } from "./route-kit.js";
 /** The queue's options a ship call may carry; `--kind` must be there. */
 const QUEUE_OPTIONS = new Set(['kind', 'session', 'what', 'task', 'max-minutes', 'detach']);
+/**
+ * The queue switch a ship call may add in its merge form alone (T7350): `ship.ts merge` takes the whole host back with
+ * teamrig step-back before every local work, so as a --light step it waits on its remote checks holding nothing; a ship's own
+ * checks never step back, so under --light they would run holding no host share.
+ */
+const LIGHT_OPTION = 'light';
+/** True when the words after the queue's `--` run the tool's `merge` form, the one form that steps back before local work. */
+function mergeFormOf(rest) {
+    const at = rest[1] === NODE_FLAG ? 3 : 2;
+    return rest[at] === 'merge';
+}
+/** True when the queue option `name` may go on a ship call whose tool words are `rest`. */
+function shipOption(name, rest) {
+    return QUEUE_OPTIONS.has(name) || (name === LIGHT_OPTION && mergeFormOf(rest));
+}
 /** The queue kinds a ship call that merges runs under: the ones that take the ship slot. */
 const MERGE_KINDS = new Set(['ship', 'merge']);
 /** The queue kind a ship call without --merge runs under. */
@@ -85,7 +100,7 @@ export async function shipCallOf(program, parsed, context) {
     if (parsed.command !== 'queue' || parsed.help || parsed.positionals.length > 0 || kind === undefined || (!MERGE_KINDS.has(kind) && kind !== REVIEW_KIND)) {
         return undefined;
     }
-    if (!options.every((name) => QUEUE_OPTIONS.has(name))) {
+    if (!options.every((name) => shipOption(name, parsed.rest))) {
         return undefined;
     }
     const run = shipRunOf(parsed.rest, context.isShipTool, parsed.flags.get('task'));
@@ -131,8 +146,8 @@ export async function shipNearMissOf(program, parsed, context, cwd) {
     if (session === undefined) {
         failed.push('no --session: a role call names the session it runs as');
     }
-    for (const name of [...parsed.flags.keys(), ...parsed.switches].filter((option) => !QUEUE_OPTIONS.has(option))) {
-        failed.push(`the queue flag --${name} is not one a ship call takes`);
+    for (const name of [...parsed.flags.keys(), ...parsed.switches].filter((option) => !shipOption(option, parsed.rest))) {
+        failed.push(name === LIGHT_OPTION ? `the queue flag --${LIGHT_OPTION} goes only on the merge form, which steps back before its local work` : `the queue flag --${name} is not one a ship call takes`);
     }
     if (parsed.positionals.length > 0) {
         failed.push(`the word ${parsed.positionals[0] ?? ''} before -- is not one a ship call takes`);

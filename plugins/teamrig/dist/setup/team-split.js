@@ -47,6 +47,7 @@ const CHILD_TAKES = {
     register: 'copy',
     skills: 'copy',
     contextFiles: 'copy',
+    memory: 'copy',
     lock: 'copy',
     exec: 'copy',
     changes: 'copy',

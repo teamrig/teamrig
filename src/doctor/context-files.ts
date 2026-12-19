@@ -61,7 +61,7 @@ async function measure(files: Files, path: string): Promise<ContextFile | undefi
 }
 
 /** The line the host lists a skill by: its name and its frontmatter description. */
-function listingLine(name: string, text: string): string {
+export function listingLine(name: string, text: string): string {
   return `- ${name}: ${descriptionOf(splitFrontmatter(text).front) ?? ''}\n`;
 }
 

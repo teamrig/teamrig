@@ -4,6 +4,7 @@ import { PROMPT_MAX } from "../open/prompt.js";
 import { carryOf } from "../refresh/carry.js";
 import { runningWorkOf } from "../refresh/running.js";
 import { INTENTIONAL_END_REASONS } from "./entry.js";
+import { holdsLimitStop } from "./limit-resume.js";
 /**
  * Which recorded sessions the last shutdown killed, and how each comes back. A session is restored when it was
  * alive at the shutdown: no end recorded at all (power loss, a hard kill), or an end of no reason of its own within
@@ -187,11 +188,18 @@ export function describeLostWork(lost) {
     ];
     return parts.length === 0 ? undefined : listed(parts);
 }
+/** Why a session waiting on the usage limit comes back idle. */
+export const LIMIT_HELD = 'usage limit, resumed at its reset';
 /**
  * How a restored session comes back: prompted to continue when it has something to resume (mid-turn, an API
- * error, work live at the shutdown) or is the lead, who hears how every other session came back; else idle.
+ * error, work live at the shutdown) or is the lead, who hears how every other session came back; else idle. A session
+ * whose last turn waits on the usage limit comes back idle whatever else holds: a prompt now fails on the same limit,
+ * so its entry keeps the stop and the wake check sends the turn on at the reset (T6924).
  */
 export function chooseMode(entry, lost, isLead) {
+    if (holdsLimitStop(entry)) {
+        return { mode: 'idle', why: LIMIT_HELD };
+    }
     const lostWords = describeLostWork(lost);
     const why = [
         ...(entry.state === 'working' ? ['mid-turn'] : []),

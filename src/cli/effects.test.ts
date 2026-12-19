@@ -49,6 +49,7 @@ const EXPECTED = {
   'rules scan': 'read',
   'skills scorecard': 'read',
   'skills step': 'read',
+  'memory audit': 'read',
   'rules write': 'write',
   'rules keep': 'write',
   'rules forget': 'write',

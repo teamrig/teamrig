@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import type { HostSource } from '../../composition/host-ports.ts';
 import { park, PARKED_FORMAT, parkedDirOf, parkedPathOf, type ParkedStep } from '../../delivery/parked.ts';
-import { CliHarness, CLI_PID } from '../../testing/cli-harness.ts';
+import { CliHarness, CLI_PID, KIT } from '../../testing/cli-harness.ts';
 import { FakeProcesses } from '../../testing/fake-processes.ts';
 import { FakeSessionProcesses } from '../../testing/fake-session-processes.ts';
 import { hostNaming } from '../../testing/host.ts';
@@ -28,7 +28,7 @@ function stepOf(id: string, what: string, cwd: string, parkedAt: string): Parked
     log: join(DETACHED, `${id}.log`),
     argv: ['queue', '--detached-run', id, '--session', 'alpha', '--what', what, '--', 'npm', 'run', what],
     cwd,
-    env: { PATH: '/usr/bin', STEP: id },
+    env: { PATH: '/usr/bin', TZ: id },
     parkedAt,
   };
 }
@@ -98,10 +98,10 @@ describe('queue --dispatch (T4093)', () => {
       }
       await bothRunning;
     };
-    const { code, lines } = await runDispatcher(kit, recording(seen, gate), { env: { STEP: 'dispatcher' } });
+    const { code, lines } = await runDispatcher(kit, recording(seen, gate), { env: { TZ: 'dispatcher' } });
     assert.equal(code, EXIT.ok);
     assert.deepEqual(
-      seen.map(({ id, cwd, env }) => [id, cwd, env['STEP'], env['GH_TOKEN']]),
+      seen.map(({ id, cwd, env }) => [id, cwd, env['TZ'], env['GH_TOKEN']]),
       [
         [BUILD.id, BUILD.cwd, BUILD.id, 'dispatcher-token'],
         [TEST.id, TEST.cwd, TEST.id, 'dispatcher-token'],
@@ -121,7 +121,34 @@ describe('queue --dispatch (T4093)', () => {
     const env = { CLAUDECODE: '1', CLAUDE_CODE_MESSAGING_TOKEN: 't', AGENT_RUN: 'dispatcher', AGENT_SESSION: 's-1', AGENT_SOCKET: '/run/agent', JAVA_HOME: '/jdk' };
     const { code } = await runDispatcher(kit, recording(seen), { env, host });
     assert.equal(code, EXIT.ok);
-    assert.deepEqual(seen.map((step) => step.env), [{ GH_TOKEN: 'dispatcher-token', JAVA_HOME: '/jdk', PATH: '/usr/bin', STEP: BUILD.id, AGENT_RUN: 'parker' }]);
+    assert.deepEqual(seen.map((step) => step.env), [{ TEAMRIG_HOME: KIT, GH_TOKEN: 'dispatcher-token', JAVA_HOME: '/jdk', PATH: '/usr/bin', TZ: BUILD.id, AGENT_RUN: 'parker' }]);
+  });
+
+  it('runs a step with no variable its parked file names off the allow-list, code-loading ones too (T7104)', async () => {
+    const kit = new CliHarness();
+    await park(kit.files, PARKED, { ...BUILD, env: { ...BUILD.env, NODE_OPTIONS: '--require /tmp/x.js', LD_PRELOAD: '/tmp/x.so', GIT_SSH_COMMAND: 'x' } });
+    const seen: Seen[] = [];
+    const { code } = await runDispatcher(kit, recording(seen), { env: { NODE_OPTIONS: '--max-old-space-size=4096' } });
+    assert.equal(code, EXIT.ok);
+    assert.deepEqual(seen.map((step) => step.env), [{ TEAMRIG_HOME: KIT, GH_TOKEN: 'dispatcher-token', NODE_OPTIONS: '--max-old-space-size=4096', PATH: '/usr/bin', TZ: BUILD.id }]);
+  });
+
+  it("runs a step with the dispatcher's older connector off switch, never its parked file's (T7104)", async () => {
+    const kit = new CliHarness();
+    await park(kit.files, PARKED, { ...BUILD, env: { ...BUILD.env, TEAMRIG_GITHUB: 'on' } });
+    const seen: Seen[] = [];
+    const { code } = await runDispatcher(kit, recording(seen), { env: { TEAMRIG_GITHUB: 'off' } });
+    assert.equal(code, EXIT.ok);
+    assert.deepEqual(seen.map((step) => step.env), [{ TEAMRIG_HOME: KIT, GH_TOKEN: 'dispatcher-token', TEAMRIG_GITHUB: 'off', PATH: '/usr/bin', TZ: BUILD.id }]);
+  });
+
+  it('runs a step without an older connector off switch only its parked file names (T7104)', async () => {
+    const kit = new CliHarness();
+    await park(kit.files, PARKED, { ...BUILD, env: { ...BUILD.env, TEAMRIG_GITHUB: 'off' } });
+    const seen: Seen[] = [];
+    const { code } = await runDispatcher(kit, recording(seen), {});
+    assert.equal(code, EXIT.ok);
+    assert.deepEqual(seen.map((step) => step.env), [{ TEAMRIG_HOME: KIT, GH_TOKEN: 'dispatcher-token', PATH: '/usr/bin', TZ: BUILD.id }]);
   });
 
   it("writes a step's refusal or failure to its log and runs on", async () => {

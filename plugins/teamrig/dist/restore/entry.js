@@ -4,6 +4,7 @@ import { ID_PATTERN } from "../core/ids.js";
 import { parseObject } from "../core/jsonl.js";
 import { MS_PER_MINUTE } from "../core/time.js";
 import { hostModesField } from "../open/host-modes.js";
+import { holdsLimitStop } from "./limit-resume.js";
 const ACTIVITY_STATES = ['ready', 'working', 'error'];
 /** The ends a person or Claude Code chose; any other end (`other`) may be the shutdown closing the terminal. */
 export const INTENTIONAL_END_REASONS = new Set(['clear', 'resume', 'logout', 'prompt_input_exit']);
@@ -103,8 +104,12 @@ export function applyEvent(existing, event, facts) {
     switch (event.kind) {
         case 'end':
             return { kind: 'write', entry: withApiError({ ...base, endedAt: facts.at, endReason: event.reason ?? OTHER_END }, kept) };
-        case 'start':
-            return { kind: 'write', entry: { ...base, state: 'ready', restoreAttempts: 0, restoredAt: undefined } };
+        case 'start': {
+            const started = { ...base, state: 'ready', restoreAttempts: 0, restoredAt: undefined };
+            // A tab reopened while its last turn waits on the usage limit keeps that stop, so the wake check still sends
+            // the turn on at the reset: no turn can pass before it (T6924).
+            return { kind: 'write', entry: existing !== undefined && holdsLimitStop(existing) ? withApiError({ ...started, state: 'error' }, kept) : started };
+        }
         case 'tool':
             return { kind: 'write', entry: withApiError(event.mainThread ? { ...base, state: 'working' } : base, kept) };
         case 'working':

@@ -8,5 +8,6 @@ const ON_VALUES = new Set(['1', 'true', 'yes', 'on']);
 export const TITLE_SWITCH = {
     variable: VARIABLE,
     value: '1',
+    settingsEnv: 'env',
     on: (env) => ON_VALUES.has(env[VARIABLE]?.trim().toLowerCase() ?? ''),
 };

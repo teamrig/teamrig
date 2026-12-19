@@ -73,7 +73,9 @@ teamrig restore run      # reopen the sessions the last shutdown killed
   `api-error: gave up on <tab>` says the tab waits for your prompt. Any other error is not retried.
 - After the usage limit: a turn that stops on the plan's five-hour or weekly limit (`rate_limit`) is sent on by itself
   a minute after that limit resets, read from the tab's last status line (an hour after the stop when no reading
-  names the reset), with a `usage-limit: resumed` line in the same log. Until then nothing else wakes that tab.
+  names the reset), with a `usage-limit: resumed` line in the same log. Until then nothing else wakes that tab. A tab
+  the restore reopens while it waits so comes back idle, with no continue prompt that would fail on the same limit:
+  the resume at the reset tells it to re-check what it left running first.
 - Where they come back: with `open.teamWindow: true` in a team's config, its sessions reopen in a Windows Terminal
   window of the team's own (`teamrig-<team>`), so two teams' tabs never mix; without it, and for sessions outside a
   team, they open in the most recent window.

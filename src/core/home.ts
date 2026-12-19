@@ -26,14 +26,18 @@ export const ENV = {
   stepStatus: 'TEAMRIG_STEP_STATUS',
   /** The session `teamrig launch` runs Claude Code for: it starts Claude Code again after an automatic restart. */
   launched: 'TEAMRIG_LAUNCHED',
-  /** `off` turns `teamrig issue sync` off on this machine: it reads nothing and writes nothing. */
-  github: 'TEAMRIG_GITHUB',
   /**
    * How many times longer the kit's wall-clock limits on a child program run, 1 to 20 (time-limit.ts). The check sets
    * it for the specs it runs, so a loaded host slows them without failing them; unset, every limit is as written.
    */
   timeScale: 'TEAMRIG_TIME_SCALE',
 } as const;
+
+/**
+ * The prefix of a connector's off switch, `TEAMRIG_CONNECTOR_<ID>`: a setting of this machine, which turns that
+ * connector off whatever the team config says (connector-off.ts).
+ */
+export const CONNECTOR_OFF_PREFIX = 'TEAMRIG_CONNECTOR_';
 
 export type Env = Readonly<Record<string, string | undefined>>;
 

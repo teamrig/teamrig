@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import type { Task } from '../register/fold.ts';
 import { loginCallProblem, loginCallsOf } from '../hooks/hand-step-login.ts';
 import { nodeStepProblem, readNodeStep } from '../hooks/hand-step-modules.ts';
+import { runtimeInstallProblem, runtimeScanOf } from '../hooks/hand-step-runtime.ts';
 import { handStepKindOf, isNodeStepKind, isShellStepKind, type AuditPin, type HandStepKind, type RunFiles } from '../register/hand-step.ts';
 import { UsageError } from './args.ts';
 import { RefusedError, type CliRuntime } from './runtime.ts';
@@ -40,13 +41,15 @@ interface StepScan {
 }
 
 /**
- * The audit's read of the hand step file at `path` by its kind: a shell kind for calls on the human's login (T4896),
- * a Node kind for what it loads (T5149, tr-security's T6909 verdict C1-C3). A `.py` step is left to the reviewer's
- * read alone: `-I` on its run line keeps a planted module beside it off its path.
+ * The audit's read of the hand step file at `path` by its kind: a shell kind for calls on the human's login (T4896)
+ * and for an in-place Node upgrade with no stop notice and prompt first (T7364), a Node kind for what it loads
+ * (T5149, tr-security's T6909 verdict C1-C3). A `.py` step is left to the reviewer's read alone: `-I` on its run line
+ * keeps a planted module beside it off its path.
  */
 function scanOf(path: string, kind: HandStepKind, text: string, home: string): StepScan {
   if (isShellStepKind(kind)) {
-    return { problem: loginCallProblem(path, loginCallsOf(text, kind, home)), notes: [] };
+    const problem = loginCallProblem(path, loginCallsOf(text, kind, home)) ?? runtimeInstallProblem(path, runtimeScanOf(text, kind, home));
+    return { problem, notes: [] };
   }
   if (isNodeStepKind(kind)) {
     const read = readNodeStep(text);

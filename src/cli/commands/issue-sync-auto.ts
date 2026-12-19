@@ -24,6 +24,7 @@ import { capAlerts, overCapLine, overCapPageText, securityLine, securityPageText
 import { errorMessage } from '../../core/guards.ts';
 import { GITHUB_REPOS_HOST } from '../../issues/host.ts';
 import { connectorOffBy } from '../connector-off.ts';
+import { olderOffSwitchesOf } from '../../composition/connector-switches.ts';
 import { sendOwnerPage } from '../login-page.ts';
 import { postLine } from '../../inbox/inbox.ts';
 import { GITHUB_ACTOR } from '../../register/policy.ts';
@@ -44,10 +45,10 @@ import { duplicateLine } from '../../sync/duplicates.ts';
 
 /**
  * The variable that turns the import off on this machine, whatever the team config says, for an OFF line to name, or
- * undefined while it is on: its first switch, or the one every connector has (connector-off.ts).
+ * undefined while it is on: a switch its declaration names as older, or the one every connector has (connector-off.ts).
  */
 export function githubOffBy(env: Env): string | undefined {
-  return connectorOffBy(env, GITHUB_REPOS_HOST, [ENV.github]);
+  return connectorOffBy(env, GITHUB_REPOS_HOST, olderOffSwitchesOf(GITHUB_REPOS_HOST));
 }
 
 /** The lock around the sync state file, held while a finishing sync records its end. */

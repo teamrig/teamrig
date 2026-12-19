@@ -8,7 +8,8 @@ import { loadedConfig, teamZone } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { loadTree, teamsFolderOf } from '../tree.ts';
 import { configSchemaPathOf, schemaSettingsOf, type SchemaSettings } from './config.ts';
-import { once, stampsOf, type DocumentSource, type ReadScope } from './read-source.ts';
+import { once } from '../../core/once.ts';
+import { stampsOf, type DocumentSource, type ReadScope } from './read-source.ts';
 
 /** What `config` tells when the schema beside this CLI is missing or no JSON object; the schema's place is not served. */
 export const SCHEMA_PROBLEM = 'the config schema beside this teamrig cannot be read, so no setting is served; reinstall teamrig';

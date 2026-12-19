@@ -1,6 +1,6 @@
 import type { CredentialStore } from '../core/credentials.ts';
 import { isRecord, stringField, type JsonRecord } from '../core/guards.ts';
-import type { Env } from '../core/home.ts';
+import { CONNECTOR_OFF_PREFIX, ENV, type Env } from '../core/home.ts';
 import type { HttpClient } from '../core/http.ts';
 import type { ProgramRunner } from '../core/program-runner.ts';
 import type { SecretScanner } from '../core/secrets.ts';
@@ -33,6 +33,12 @@ export interface ConnectorDeclaration extends AdapterDeclaration<'connector'> {
    * and only with it. A request to any other host fails unsent (#2473 review C2).
    */
   readonly chatHosts?: readonly string[];
+  /**
+   * The variables that turned the connector off on a machine before every connector had `TEAMRIG_CONNECTOR_<ID>`,
+   * each `TEAMRIG_` and upper case: set to `off`, each still does, and a queued step takes it from the machine as it
+   * takes that one (T7104). Left out, none.
+   */
+  readonly olderOffSwitches?: readonly string[];
 }
 
 /**
@@ -208,6 +214,20 @@ function chatProblems(kinds: readonly ConnectorKind[], hosts: unknown): readonly
   ];
 }
 
+const OFF_SWITCH = /^TEAMRIG_[A-Z0-9_]+$/;
+
+/**
+ * Whether `value`, a declaration's `olderOffSwitches`, is left out or lists teamrig variables of its own: none of
+ * teamrig's other variables (`ENV`), none of the `TEAMRIG_CONNECTOR_<ID>` shape every connector has already.
+ */
+function isOlderOffSwitches(value: unknown): boolean {
+  const reserved: readonly string[] = Object.values(ENV);
+  return (
+    value === undefined ||
+    (Array.isArray(value) && value.every((name) => typeof name === 'string' && OFF_SWITCH.test(name) && !name.startsWith(CONNECTOR_OFF_PREFIX) && !reserved.includes(name)))
+  );
+}
+
 const REF_PREFIX = /^[a-z][a-z0-9-]*:$/;
 const CONFIG_KEY = /^[a-z][a-zA-Z0-9]*$/;
 
@@ -250,6 +270,7 @@ export function connectorDeclarationProblems(value: unknown): readonly string[] 
     ...(value['levelNames'] === undefined || isLevelNames(value['levelNames'])
       ? []
       : [`its levelNames must name each of ${NAMED_LEVELS.join(', ')} with a singular and a plural, each one line of at most ${MAX_LEVEL_LABEL} characters`]),
+    ...(isOlderOffSwitches(value['olderOffSwitches']) ? [] : [`its olderOffSwitches must each be a TEAMRIG_ variable in upper case, none of teamrig's own nor ${CONNECTOR_OFF_PREFIX}<ID>`]),
   ];
 }
 

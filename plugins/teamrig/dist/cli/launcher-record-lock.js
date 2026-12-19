@@ -5,8 +5,12 @@ import { fileLockOf } from "./file-locks.js";
  * interleaves with the refresh at a session start (src/restore/launcher-refresh.ts); a preview writes nothing, so it
  * takes no lock.
  */
-export async function underRecordLock(args, runtime, kitHome, task) {
-    if (!args.switches.has('yes')) {
+export function underRecordLock(args, runtime, kitHome, task) {
+    return underRecordLockWhen(args.switches.has('yes'), runtime, kitHome, task);
+}
+/** `underRecordLock` for a run that says whether it writes by `write` rather than by its own --yes. */
+export async function underRecordLockWhen(write, runtime, kitHome, task) {
+    if (!write) {
         return task();
     }
     return fileLockOf(runtime, `${launcherRecordPath(kitHome)}.lock`, LAUNCHER_INSTALL_LOCK).run(task);

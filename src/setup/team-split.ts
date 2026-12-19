@@ -87,6 +87,7 @@ const CHILD_TAKES: Readonly<Record<Exclude<keyof KitConfig, keyof typeof REWORKE
   register: 'copy',
   skills: 'copy',
   contextFiles: 'copy',
+  memory: 'copy',
   lock: 'copy',
   exec: 'copy',
   changes: 'copy',

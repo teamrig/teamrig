@@ -23,7 +23,7 @@ async function measure(files, path) {
     return text === undefined ? undefined : { path, chars: text.length };
 }
 /** The line the host lists a skill by: its name and its frontmatter description. */
-function listingLine(name, text) {
+export function listingLine(name, text) {
     return `- ${name}: ${descriptionOf(splitFrontmatter(text).front) ?? ''}\n`;
 }
 /**

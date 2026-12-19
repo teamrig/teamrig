@@ -40,7 +40,10 @@ a secret needs the audited file below.
    line ends. Its header says who wrote it, the date,
    what it changes and why the human runs it, then the numbered guide above. It runs whole, every step in order, never pasted step by step. Every
    path in it is absolute, from the drive or root, and a web file is its full URL: the human runs it
-   from any folder, so a repo-relative path like `.github/rulesets/main.json` leads nowhere (core rule 9).
+   from any folder, so a repo-relative path like `.github/rulesets/main.json` leads nowhere (core rule 9). For the
+   same reason a step that runs a teamrig command sets the environment variable `TEAMRIG_TEAM` to the team it is for
+   first, in the file's own language (`$env:TEAMRIG_TEAM` in a `.ps1`, `export` in a `.sh`): a folder of another
+   team, or none, would run it for the wrong team or refuse it.
 3. Its first step is read-only and ends on one verdict line: `MATCH` only for the exact state its comment names,
    else `NO MATCH`, or `already there` when nothing is left to do, so a second run changes nothing.
 4. The change runs only when that first step printed `MATCH`, in the same run, and a last step proves the result
@@ -69,6 +72,13 @@ a secret needs the audited file below.
   team config). A loosened guard line names the exact file, never a glob.
 - **Install or upgrade**: install only the exact version step 1 checked (`<package>@x.y.z`, never a range) and print
   the version that resolved.
+- **Runtime upgrade (Node the kit runs on)**: an in-place install (the Windows MSI, a macOS pkg, a package manager,
+  an upgrade of every package) replaces the node binary every session, hook and queued step runs from, so all of
+  them stop. Prefer a side-by-side install the human switches to when no step runs. Else step 1 lists what runs (the
+  node processes: count and each command line's head), a line says every session, hook and queued step stops, and a
+  prompt (`Read-Host`, `read`, `choice`) waits for the human's go before the install; the card says it too. After,
+  run `teamrig restore run`, and re-queue each detached step whose log has no end line. `audit` refuses a file that
+  installs Node in place with no such line, or, in a script, no prompt before the install.
 - **Grant, login or key applied live**: the same file writes it where it is re-created from (the provisioning
   script, the secrets source), and a last step proves both agree.
 - **Clicks in a provider console**: numbered plain-word steps in the `.md` file, audited and pinned the same way; a

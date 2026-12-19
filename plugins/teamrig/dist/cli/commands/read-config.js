@@ -7,7 +7,8 @@ import { configBody } from "../../interface/index.js";
 import { loadedConfig, teamZone } from "../kit.js";
 import { loadTree, teamsFolderOf } from "../tree.js";
 import { configSchemaPathOf, schemaSettingsOf } from "./config.js";
-import { once, stampsOf } from "./read-source.js";
+import { once } from "../../core/once.js";
+import { stampsOf } from "./read-source.js";
 /** What `config` tells when the schema beside this CLI is missing or no JSON object; the schema's place is not served. */
 export const SCHEMA_PROBLEM = 'the config schema beside this teamrig cannot be read, so no setting is served; reinstall teamrig';
 /**

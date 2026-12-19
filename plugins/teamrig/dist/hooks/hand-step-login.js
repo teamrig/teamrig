@@ -103,14 +103,17 @@ function markdownScripts(text) {
     return scripts;
 }
 /**
- * Each call the hand step file of `kind` with `text` makes on the human's login, once each, in file order: a `.ps1`
- * read as PowerShell, a `.sh` as bash, a `.md`'s fenced blocks by their info string and its inline code spans other than one plain name.
+ * The scripts the hand step file of `kind` with `text` holds, in file order: a `.ps1` read whole as PowerShell, a
+ * `.sh` as bash, a `.md`'s fenced blocks by their info string and its inline code spans other than one plain name.
  */
+export function stepScriptsOf(text, kind) {
+    return kind === '.md' ? markdownScripts(text) : [{ script: text, dialects: [kind === '.ps1' ? 'powershell' : 'bash'] }];
+}
+/** Each call the hand step file of `kind` with `text` makes on the human's login, once each, in file order (stepScriptsOf). */
 export function loginCallsOf(text, kind, home) {
-    const scripts = kind === '.md' ? markdownScripts(text) : [{ script: text, dialects: [kind === '.ps1' ? 'powershell' : 'bash'] }];
     const seen = new Set();
     const calls = [];
-    for (const { script, dialects } of scripts) {
+    for (const { script, dialects } of stepScriptsOf(text, kind)) {
         for (const dialect of dialects) {
             for (const call of scriptCalls(script, dialect, home)) {
                 if (!seen.has(call.words)) {

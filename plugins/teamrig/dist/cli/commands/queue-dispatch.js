@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { OLDER_OFF_SWITCHES } from "../../composition/connector-switches.js";
 import { dispatchedEnvOf } from "../../core/child-env.js";
 import { errorMessage, isRecord, numberField, stringField } from "../../core/guards.js";
 import { DETACHED_COMMANDS, isDetachedCommand } from "../../delivery/detached-runs.js";
@@ -170,10 +171,11 @@ function logOutput(runtime, log) {
  * (`dispatchedEnvOf`), its lines and its command's output in its log.
  */
 function stepRuntimeOf(runtime, step, out) {
+    const host = childEnvOf(runtime);
     return {
         ...runtime,
         cwd: step.cwd,
-        env: dispatchedEnvOf(runtime.env, step.env, childEnvOf(runtime).session),
+        env: dispatchedEnvOf(runtime.env, step.env, host.session, host.parked, OLDER_OFF_SWITCHES),
         out,
         steps: { run: (request) => runtime.steps.run({ ...request, log: request.log ?? step.log }) },
     };

@@ -12,6 +12,7 @@ import { capAlerts, overCapLine, overCapPageText, securityLine, securityPageText
 import { errorMessage } from "../../core/guards.js";
 import { GITHUB_REPOS_HOST } from "../../issues/host.js";
 import { connectorOffBy } from "../connector-off.js";
+import { olderOffSwitchesOf } from "../../composition/connector-switches.js";
 import { sendOwnerPage } from "../login-page.js";
 import { postLine } from "../../inbox/inbox.js";
 import { GITHUB_ACTOR } from "../../register/policy.js";
@@ -28,10 +29,10 @@ import { duplicateLine } from "../../sync/duplicates.js";
  */
 /**
  * The variable that turns the import off on this machine, whatever the team config says, for an OFF line to name, or
- * undefined while it is on: its first switch, or the one every connector has (connector-off.ts).
+ * undefined while it is on: a switch its declaration names as older, or the one every connector has (connector-off.ts).
  */
 export function githubOffBy(env) {
-    return connectorOffBy(env, GITHUB_REPOS_HOST, [ENV.github]);
+    return connectorOffBy(env, GITHUB_REPOS_HOST, olderOffSwitchesOf(GITHUB_REPOS_HOST));
 }
 /** The lock around the sync state file, held while a finishing sync records its end. */
 function stateLock(runtime, kit, config, waitMs) {

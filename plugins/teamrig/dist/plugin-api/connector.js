@@ -1,4 +1,5 @@
 import { isRecord, stringField } from "../core/guards.js";
+import { CONNECTOR_OFF_PREFIX, ENV } from "../core/home.js";
 import { featuresOf, isConnectorKind } from "../features/registry.js";
 import { MAX_LEVEL_LABEL, NAMED_LEVELS, isLevelNames } from "../register/level-names.js";
 import { hostLimitedHttp, ownKeyCredentials } from "./chat.js";
@@ -89,6 +90,16 @@ function chatProblems(kinds, hosts) {
             : ['its chatHosts must name each host its app is reached at, in lower case']),
     ];
 }
+const OFF_SWITCH = /^TEAMRIG_[A-Z0-9_]+$/;
+/**
+ * Whether `value`, a declaration's `olderOffSwitches`, is left out or lists teamrig variables of its own: none of
+ * teamrig's other variables (`ENV`), none of the `TEAMRIG_CONNECTOR_<ID>` shape every connector has already.
+ */
+function isOlderOffSwitches(value) {
+    const reserved = Object.values(ENV);
+    return (value === undefined ||
+        (Array.isArray(value) && value.every((name) => typeof name === 'string' && OFF_SWITCH.test(name) && !name.startsWith(CONNECTOR_OFF_PREFIX) && !reserved.includes(name))));
+}
 const REF_PREFIX = /^[a-z][a-z0-9-]*:$/;
 const CONFIG_KEY = /^[a-z][a-zA-Z0-9]*$/;
 function isConfigKeys(value) {
@@ -127,6 +138,7 @@ export function connectorDeclarationProblems(value) {
         ...(value['levelNames'] === undefined || isLevelNames(value['levelNames'])
             ? []
             : [`its levelNames must name each of ${NAMED_LEVELS.join(', ')} with a singular and a plural, each one line of at most ${MAX_LEVEL_LABEL} characters`]),
+        ...(isOlderOffSwitches(value['olderOffSwitches']) ? [] : [`its olderOffSwitches must each be a TEAMRIG_ variable in upper case, none of teamrig's own nor ${CONNECTOR_OFF_PREFIX}<ID>`]),
     ];
 }
 export function isConnectorDeclaration(value) {

@@ -1,11 +1,6 @@
 import { basename, isAbsolute, relative, sep } from 'node:path';
 import { layoutPaths, MissingSegmentError, readHistory, readWorkingSet } from "../../register/layout.js";
 import { lacksEventsOf, windowOpensAfter } from "../../register/snapshot.js";
-/** `load`, run at the first call and answered from that one run after it. */
-export function once(load) {
-    let loaded;
-    return () => (loaded ??= load());
-}
 /** Each path's stamp, in order; null for a file that is not there. */
 export async function stampsOf(runtime, paths) {
     const stamps = [];

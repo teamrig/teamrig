@@ -96,6 +96,8 @@ export const DEFAULT_CONTEXT_FILES = {
     maxSkillListingChars: 4_000,
     maxSessionListsChars: 16_000,
 };
+/** Two weeks covers a note a session reads every few days; five reads in them is a step a session keeps redoing. */
+export const DEFAULT_MEMORY = { auditDays: 14, procedureReads: 5 };
 export const DEFAULT_LOCK = { ttlMs: 300_000, pollMs: 50, waitMs: 20_000 };
 /** No change sources named: `teamrig changes` reads every one that applies to the project. */
 export const DEFAULT_CHANGES = { sources: [] };

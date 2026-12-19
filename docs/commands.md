@@ -224,6 +224,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       tracker.link-child): a host step's text is the running host's; a connector step's is the connector
       whose prefix starts --for's ref (gh:owner/name#12), else each one the team config uses; with none
       serving it, the step's neutral line and the adapters that would serve it
+  memory audit [--days <n>] [--json]   the host's memory files for this project that no transcript read in
+      n days (default memory.auditDays), repeat a loaded rule or skill line, name one task or are past
+      their end date, hold steps read often (a skill would serve them), or no index line links; the
+      orphan index lines and the index size against its budget; it only reads; --json prints a prune plan
   start [--session <id|name>] [--all]   the start of a work block in one call: the team's time, how far
       the checkout is behind origin's main as last fetched (only when it is), today's scheduled meetings
       it is in (the lead: all), the replies it owes (only when it owes any), the unread inbox lines
@@ -436,8 +440,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       sha256 of its bytes now (core rule 11), so a card may hand it to the owner; an edit needs a new
       audit; the task's owner gets an inbox line; REFUSED for a file that calls gh, or a git command
       reaching a remote (push, fetch, pull, clone, ls-remote, remote update, submodule update), on the
-      human's own login, naming each call, and for a Node step that loads anything but a node: built-in
-      named by a literal, naming each load; each Node call that runs other code (child_process, vm,
+      human's own login, naming each call, for one that installs or upgrades Node in place with no line
+      saying every session stops, or in a script no prompt before the install, and for a Node step
+      that loads anything but a node: built-in named by a literal, naming each load; each Node call that runs other code (child_process, vm,
       eval, createRequire) is printed for the reader to clear;
       --team <child>: the reviewer on a team above audits a task of that team below
   audit T<n> --verdict "<what the review found>" [--note ..] [--team <child>]   the security reviewer
@@ -943,10 +948,13 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       (the running release when it is current, else the release --tag and --commit name), then sets up every
       AI CLI as setup hosts does, or only the one --host names, then gives those AI CLIs the task UI: docked
       where one installs plugins (the old teamrig-pane name uninstalled), else the pinned standalone UI
-      fetched into the kit home; without --yes it shows each step and writes nothing, then in your own
-      terminal asks one yes and goes on; a failed step is named and the run exits 1; a failed kit step skips
-      the AI CLIs and the task UI; only the person writes it, never an agent's tool call; --ask shows and
-      asks the same yes but writes nothing and exits 10 on a typed yes (npx teamrig install runs it)
+      fetched into the kit home; then makes teamrig the status line and syncs its allow rules in each AI CLI
+      that draws or keeps them, as statusline install and automode install do, turns off the tab title of
+      its own where one writes it, and on Windows sets up the logon check and shortcut as restore install
+      does; without --yes it shows each step and writes nothing, then in your own terminal asks one yes and
+      goes on; a failed step is named and the run exits 1; a failed kit step skips every step after it;
+      only the person writes it, never an agent's tool call; --ask shows and asks the same yes but writes
+      nothing and exits 10 on a typed yes (npx teamrig install runs it)
   setup hosts [--yes]   sets teamrig up in every AI CLI it ships an adapter for and finds on PATH: one that
       installs plugins gets teamrig's plugin through its own program (one where teamrig is installed is left
       as it is), one that loads none gets setup hooks and setup skills; a CLI not on PATH is skipped; without
@@ -1031,7 +1039,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       the tip it was judged at. A dry run by default: lists each delete and the counts; --yes deletes
       them. REFUSED when git cannot list the local branches and history; FAILED when a delete failed,
       the rest carried out
-  queue --what <label> [--session <id|name>] [--max-minutes <n>] [--kind <kind>] [--task <T id>] [--memory-mb <MB>] [--after T5,T6|none] [--small] [--exclusive] [--pre-push] [--detach] -- <command ...> | queue --json   runs one queued step
+  queue --what <label> [--session <id|name>] [--max-minutes <n>] [--kind <kind>] [--task <T id>] [--memory-mb <MB>] [--after T5,T6|none] [--small] [--exclusive] [--light] [--pre-push] [--detach] -- <command ...> | queue --json   runs one queued step
       (a build, a test run, a database script) in its turn under the host lock, so the host runs only what its memory allows, and at
       below-normal CPU priority (nice 10 on POSIX), which every process it starts inherits, so your
       terminal and apps win the CPU: waits in line for the lock, kills the step and every process it started after
@@ -1068,7 +1076,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       delivery.queue.smallMaxRunMinutes (--max-minutes up to it). A step without --small shares the host as a heavy step under
       delivery.queue.admission pipeline (the default), at most delivery.queue.maxHeavyParallel at once,
       joining another only while delivery.queue.heavyIdleCpuPct of the host's CPU is idle, and one of delivery.queue.allCoreKinds never another such step; under serial, with --exclusive (a step that must run alone; never with --small), or as a --kind merge, ship or deploy step (never with --small) or a push one (its pre-push gate; not with --small), it takes the whole host and waits for every
-      step sharing it to end, and a step waiting behind it is told which. --pre-push (a git pre-push hook's checks): on a clean tree
+      step sharing it to end, and a step waiting behind it is told which. --light (a merge that mostly waits on remote
+      checks): starts at once holding nothing, as if stepped away; its command runs teamrig step-back before local work,
+      which takes the whole host in its turn, and step-away after (never with --small, --exclusive or --pre-push). --pre-push (a git pre-push hook's checks): on a clean tree
       it reuses their pass of the last 24 hours (DONE at once, even from the cutoff on) and records one
       when they pass; when they waited over a minute for the lock it declines the push (REFUSED), whose
       connection may have closed meanwhile: push again, it reuses the pass. --detach (a step longer than a

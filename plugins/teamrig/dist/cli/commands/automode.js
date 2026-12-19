@@ -29,10 +29,20 @@ export async function install(args, runtime) {
     noPositionals(args);
     const permissions = permissionsOf(runtime);
     const facts = await factsOf(runtime);
-    const { routes, programPins } = permissions;
     const launchers = cliShimPaths(resolveKitHome(runtime.env, runtime.userHome), runtime.platform);
-    const plan = (settings, owned) => {
-        const routed = routes === undefined ? undefined : checked(routes.installRoutes(settings, kitTag(facts.team), kitLines(facts)));
+    const unchanged = permissions.routes === undefined ? "teamrig's allow rules are already there" : `team ${facts.team}'s lines and teamrig's allow rules are already there`;
+    return apply(args, runtime, permissions.document, installPlanner(permissions, facts, launchers), unchanged);
+}
+/**
+ * Install's change to `permissions`' file: teamrig's allow rules synced, `teamrig` pinned to the kit home's
+ * `launchers` where the host pins programs and, given a team's `facts`, the team's lines in the trusted routes. With
+ * no team, as `teamrig install` runs before any is made, only the rules and pins: every team shares those.
+ */
+export function installPlanner(permissions, facts, launchers) {
+    const { programPins } = permissions;
+    const routes = facts === undefined ? undefined : permissions.routes;
+    return (settings, owned) => {
+        const routed = routes === undefined || facts === undefined ? undefined : checked(routes.installRoutes(settings, kitTag(facts.team), kitLines(facts)));
         const allow = checked(planAllowSync(permissions, routed?.settings ?? settings, owned));
         const allowed = allow.settings ?? routed?.settings;
         const pinned = checked(planProgramPin(permissions, allowed ?? settings, launchers));
@@ -46,8 +56,6 @@ export async function install(args, runtime) {
             owned: allow.owned,
         };
     };
-    const unchanged = routes === undefined ? "teamrig's allow rules are already there" : `team ${facts.team}'s lines and teamrig's allow rules are already there`;
-    return apply(args, runtime, permissions.document, plan, unchanged);
 }
 /** `automode uninstall [--yes]`. */
 export async function uninstall(args, runtime) {
@@ -96,7 +104,7 @@ export async function rewriteInstalledLines(runtime, kit, config, write) {
             runtime.out.stdout(`AUTOMODE ${where} already match the config`);
             return true;
         }
-        const steps = stepsOf(target.settingsPath, [{ setting: routes.routesSetting, removed: routed.removed, added: routed.added }]);
+        const steps = stepsOf(target.settingsPath, [{ setting: routes.routesSetting, removed: routed.removed, added: routed.added }]).map((line) => `  ${line}`);
         if (!write) {
             runtime.out.stdout(`AUTOMODE with --yes, would rewrite ${where}:`);
             steps.forEach((line) => runtime.out.stdout(line));
@@ -115,7 +123,8 @@ export async function rewriteInstalledLines(runtime, kit, config, write) {
         return false;
     }
 }
-async function factsOf(runtime) {
+/** The facts of the run's team the lines are made of; a run with no team, or a team with no config, refuses. */
+export async function factsOf(runtime) {
     const kit = await openTeamKit(runtime);
     const config = requireConfig(kit, runtime, 'read');
     return autoModeFactsOf(kit.paths.team, homeRelative(kit.paths.home, runtime.userHome), config, automodeCodeHostOf(config));
@@ -124,44 +133,64 @@ async function factsOf(runtime) {
 function stepsOf(path, changes) {
     const where = (change) => `${path} ${change.setting}`;
     return [
-        ...changes.flatMap((change) => change.removed.map((item) => `  REMOVE ${where(change)}: ${item}`)),
-        ...changes.flatMap((change) => change.added.map((item) => `  ADD ${where(change)}: ${item}`)),
+        ...changes.flatMap((change) => change.removed.map((item) => `REMOVE ${where(change)}: ${item}`)),
+        ...changes.flatMap((change) => change.added.map((item) => `ADD ${where(change)}: ${item}`)),
     ];
 }
-/**
- * Reads the settings and the record, plans, and with --yes writes. The record is written twice around the settings:
- * first naming every rule the write may leave there (owned and added), then naming only what is left, so a write
- * stopped between the two never leaves a synced rule the record does not name, which would read as the person's own.
- */
-async function apply(args, runtime, document, plan, unchanged) {
+/** Reads the permissions file and the allow record and plans the change; a problem is refused. */
+export async function permissionsChangeOf(runtime, document, plan) {
     const target = permissionsTargetOf(runtime, document);
     const settings = await readPermissionsFile(runtime, document, target.settingsPath);
     const record = await readAllowRecord(runtime.files, target.allowRecordPath);
     const owned = record.get(target.settingsPath) ?? [];
-    const { settings: next, changes, owned: after } = plan(settings.json, owned);
-    const recordAfter = after === undefined ? record : withOwned(record, target.settingsPath, after);
+    const { settings: next, changes, owned: kept } = plan(settings.json, owned);
+    return {
+        document,
+        target,
+        settings,
+        next,
+        lines: stepsOf(target.settingsPath, changes),
+        record,
+        during: kept === undefined || next === undefined ? record : withOwned(record, target.settingsPath, [...owned, ...kept]),
+        after: kept === undefined ? record : withOwned(record, target.settingsPath, kept),
+    };
+}
+/**
+ * Writes the change; returns where the old file was kept. The record is written twice around the file: first naming
+ * every rule the write may leave there (owned and added), then naming only what is left, so a write stopped between
+ * the two never leaves a synced rule the record does not name, which would read as the person's own. With the file
+ * unchanged, only a record that moved is written.
+ */
+export async function writePermissionsChange(runtime, change) {
+    const { target, record, during, after, next } = change;
+    if (!sameRecord(record, during)) {
+        await writeAllowRecord(runtime.files, target.allowRecordPath, during);
+    }
+    const backup = next === undefined ? undefined : await writePermissionsFile(runtime, change.document, target, change.settings, next);
+    if (!sameRecord(during, after)) {
+        await writeAllowRecord(runtime.files, target.allowRecordPath, after);
+    }
+    return backup;
+}
+/** Plans, and with --yes writes. */
+async function apply(args, runtime, document, plan, unchanged) {
+    const change = await permissionsChangeOf(runtime, document, plan);
     const yes = args.switches.has('yes');
-    if (next === undefined) {
-        if (yes && !sameRecord(record, recordAfter)) {
-            await writeAllowRecord(runtime.files, target.allowRecordPath, recordAfter);
+    const path = change.target.settingsPath;
+    if (change.next === undefined) {
+        if (yes) {
+            await writePermissionsChange(runtime, change);
         }
-        runtime.out.stdout(`UNCHANGED ${target.settingsPath}: ${unchanged}`);
+        runtime.out.stdout(`UNCHANGED ${path}: ${unchanged}`);
         return EXIT.ok;
     }
-    const steps = stepsOf(target.settingsPath, changes);
+    const steps = change.lines.map((line) => `  ${line}`);
     if (!yes) {
         runtime.out.stdout('PREVIEW nothing written (add --yes to write)');
         steps.forEach((line) => runtime.out.stdout(line));
         return EXIT.ok;
     }
-    const during = after === undefined ? record : withOwned(record, target.settingsPath, [...owned, ...after]);
-    if (!sameRecord(record, during)) {
-        await writeAllowRecord(runtime.files, target.allowRecordPath, during);
-    }
-    const backup = await writePermissionsFile(runtime, document, target, settings, next);
-    if (!sameRecord(during, recordAfter)) {
-        await writeAllowRecord(runtime.files, target.allowRecordPath, recordAfter);
-    }
+    const backup = await writePermissionsChange(runtime, change);
     runtime.out.stdout(`WROTE the changes below${backup === undefined ? '' : `; the old settings file is at ${backup}`}`);
     steps.forEach((line) => runtime.out.stdout(line));
     return EXIT.ok;

@@ -32,6 +32,26 @@ No Claude Code setting has to be turned on for teamrig in auto mode. In default 
 [hooks.md](hooks.md#permissions). The GitHub CLI (`gh`) is needed only for `teamrig issue sync`, which reads GitHub
 issues: [GitHub sync](https://github.com/teamrig/teamrig/blob/main/docs/github-sync.md).
 
+## Node.js from a version manager, and Node.js upgrades
+
+teamrig runs whatever `node` the PATH gives a process that no shell started: the AI CLI's hooks and queued steps run
+with no login shell. Any way of installing Node.js works when it puts `node` there:
+
+- the official installer, a package manager, or a folder of your own on the PATH;
+- a version manager whose `node` is a fixed PATH entry: a link to the active version (nvm-windows) or a shim
+  (Volta, mise's shims folder). A shim starts one more program on every `node` launch, and hooks launch `node` on
+  every tool call;
+- not a manager's per-shell activation alone (`fnm env`, `mise activate`, nvm's `nvm.sh`): it sets the PATH of your
+  interactive shell only, so hooks started outside it find no `node` or an older one. Add the manager's fixed folder
+  to the PATH as well.
+
+On Windows, the Node.js installer over `C:\Program Files\nodejs` closes, or asks you to close, every `node` started
+from that folder before it replaces the files: each session's hooks and each queued step stop. Upgrade when no session
+is working, or install the new version into a new folder beside the old one and point the PATH entry (or its link) at
+it: running sessions finish on the old version, new ones start on the new one, and a session moves over when its AI
+CLI restarts. On macOS and Linux a running `node` keeps the program it started with, and each later launch takes the
+new version.
+
 ## Install and update
 
 ```sh

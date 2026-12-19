@@ -21,6 +21,7 @@ import { refuseUnlessPerson, runBy, untoldRefusal } from "../agent-run.js";
 import { noPositionals, requiredFlag, UsageError } from "../args.js";
 import { awayFromTeamrig, awayWakeLine, closedByTeamrig, closedTimedWakeLine, closedWakeLine, wakeClosedSession } from "../closed-wake.js";
 import { inboxDepsOf } from "../inbox-deps.js";
+import { movedRefusal } from "../moved-guard.js";
 import { wakeHostedSessions } from "../hosted-wake.js";
 import { identityOf, sessionTranscriptsIfKnown } from "../host.js";
 import { callerOf, instantOf, sessionRef } from "../inputs.js";
@@ -117,12 +118,19 @@ function teamOf(loaded, team) {
     }
     return target;
 }
-/** A session of another team, when it is in the sender's tree (reachOf). */
+/**
+ * A session of another team, when it is in the sender's tree (reachOf). A team moved to another machine is refused
+ * (T6572): the write guard reads only the sender's own team, and a line posted here is one its sessions never read.
+ */
 function recipientInTree(runtime, loaded, from, to) {
     const target = teamOf(loaded, to.team);
     const reach = reachOf(loaded.tree, from, to);
     if (!reach.ok) {
         throw new RefusedError(reach.problem);
+    }
+    const moved = target.config.team?.moved;
+    if (moved !== undefined) {
+        throw new RefusedError(movedRefusal(to.team, moved, teamZone(target.config, runtime)));
     }
     return {
         team: to.team,
@@ -139,6 +147,13 @@ function recipientsAt(runtime, own, loaded, addresses) {
     return addresses
         .filter((to) => to.team !== own.from.team || to.id !== own.from.id)
         .map((to) => (to.team === own.from.team ? ownTeamRecipient(own, to.id) : recipientInTree(runtime, loaded, own.from, to)));
+}
+/**
+ * The addresses a group of the whole tree reaches here: a team moved to another machine is left out (T6572), so one
+ * moved team never stops a line to the rest of the tree, as one naming that team's session is refused.
+ */
+function notMoved(loaded, addresses) {
+    return addresses.filter((to) => loaded.teams.get(to.team)?.config.team?.moved === undefined);
 }
 /** The sender's tree of teams, each part read at most once and only when a `--to` item needs it. */
 class SenderTreeReads {
@@ -169,7 +184,7 @@ function treeLeadRecipients(runtime, own, loaded) {
     if (leads === undefined) {
         throw loopRefusal(own.from.team, 'leads to list');
     }
-    return recipientsAt(runtime, own, loaded, leads);
+    return recipientsAt(runtime, own, loaded, notMoved(loaded, leads));
 }
 /**
  * `task:T<n>`: the sessions working the task across the sender's tree ({@link taskGroupOf}), but an owner no longer
@@ -185,7 +200,8 @@ async function taskRecipients(runtime, own, reads, id) {
         throw new RefusedError(group.problem);
     }
     const loaded = await reads.tree();
-    return recipientsAt(runtime, own, loaded, group.sessions.filter((session) => teamOf(loaded, session.team).config.sessions.includes(session.id)));
+    const current = group.sessions.filter((session) => teamOf(loaded, session.team).config.sessions.includes(session.id));
+    return recipientsAt(runtime, own, loaded, notMoved(loaded, current));
 }
 /** The recipients one `--to` item names: a group of the sender's team or of its tree, or one session of its tree. */
 async function recipientsOfItem(runtime, own, item, reads) {

@@ -5,6 +5,7 @@ import { parseObject } from '../core/jsonl.ts';
 import { MS_PER_MINUTE } from '../core/time.ts';
 import { hostModesField, type HostModes } from '../open/host-modes.ts';
 import type { ModesOnResume } from '../ports/host/index.ts';
+import { holdsLimitStop } from './limit-resume.ts';
 
 /**
  * A Claude Code session as the restore after a reboot sees it: where it runs and what it was doing at its
@@ -227,8 +228,12 @@ export function applyEvent(existing: RestoreEntry | undefined, event: TrackEvent
   switch (event.kind) {
     case 'end':
       return { kind: 'write', entry: withApiError({ ...base, endedAt: facts.at, endReason: event.reason ?? OTHER_END }, kept) };
-    case 'start':
-      return { kind: 'write', entry: { ...base, state: 'ready', restoreAttempts: 0, restoredAt: undefined } };
+    case 'start': {
+      const started: RestoreEntry = { ...base, state: 'ready', restoreAttempts: 0, restoredAt: undefined };
+      // A tab reopened while its last turn waits on the usage limit keeps that stop, so the wake check still sends
+      // the turn on at the reset: no turn can pass before it (T6924).
+      return { kind: 'write', entry: existing !== undefined && holdsLimitStop(existing) ? withApiError({ ...started, state: 'error' }, kept) : started };
+    }
     case 'tool':
       return { kind: 'write', entry: withApiError(event.mainThread ? { ...base, state: 'working' } : base, kept) };
     case 'working':

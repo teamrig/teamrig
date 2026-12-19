@@ -1239,6 +1239,14 @@ describe('parseConfig', () => {
     assert.deepEqual(paths(issues), ['contextFiles.maxMemoryIndexChars']);
   });
 
+  it('reads the memory audit window and procedure reads, from their defaults and within their bounds (T7279)', () => {
+    assert.deepEqual(parseConfig(ROSTER).config.memory, { auditDays: 14, procedureReads: 5 });
+    assert.deepEqual(parseConfig({ ...ROSTER, memory: { auditDays: 30, procedureReads: 3 } }).config.memory, { auditDays: 30, procedureReads: 3 });
+    const { config, issues } = parseConfig({ ...ROSTER, memory: { auditDays: 93, procedureReads: 0 } });
+    assert.deepEqual(config.memory, { auditDays: 14, procedureReads: 5 });
+    assert.deepEqual(paths(issues), ['memory.auditDays', 'memory.procedureReads']);
+  });
+
   it('refuses a blocker allowance under an hour and keeps the default (T4329)', () => {
     const { config, issues } = parseConfig({ ...ROSTER, register: { check: { blockerOpenAfterHours: 0 } } });
     assert.equal(config.register.check.blockerOpenAfterHours, 4);

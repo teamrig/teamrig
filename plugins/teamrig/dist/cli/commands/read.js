@@ -30,7 +30,8 @@ import { rangeOf } from "./stats.js";
 import { meetingsSource } from "./read-meetings.js";
 import { planSource } from "./read-plan.js";
 import { selfOf, sessionsSource } from "./read-sessions.js";
-import { configProblemsOf, once, skippedOf, stampsOf, workingSetOf } from "./read-source.js";
+import { once } from "../../core/once.js";
+import { configProblemsOf, skippedOf, stampsOf, workingSetOf } from "./read-source.js";
 /** How far back `inbox` serves the lines already read, when `--since` names no other reach. */
 const READ_LINES_HOURS = 24;
 const HOUR_MS = 3_600_000;

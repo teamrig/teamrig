@@ -16,9 +16,13 @@ const SETTINGS_BACKUP_NAME = 'claude-settings';
  * reason, before anything is read or written.
  */
 export function settingsTargetOf(runtime) {
+    return settingsTargetFor(runtime, pathsOf(runtime));
+}
+/** The settings target of the host whose folders `paths` tells: one run may change several hosts' files. */
+export function settingsTargetFor(runtime, paths) {
     const kitHome = resolveKitHome(runtime.env, runtime.userHome);
     return {
-        settingsPath: pathsOf(runtime).userSettings(runtime.userHome),
+        settingsPath: paths.userSettings(runtime.userHome),
         backupsDir: join(kitHome, 'backups'),
         allowRecordPath: join(kitHome, 'synced-allow-rules.json'),
     };

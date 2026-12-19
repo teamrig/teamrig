@@ -1774,7 +1774,8 @@ function limitResumeAnswer(failedAt: string, reset: string): unknown {
     ids: [],
     text:
       `Your last turn stopped on the usage limit (rate_limit) at ${failedAt} UTC, and ${reset}. ` +
-      `Go on with that turn's work (if a wake started it: \`teamrig start --session alpha\`). This resume costs ${cost}.`,
+      'First re-check what that turn left running: if this tab was reopened since (a restart or a crash), its background jobs, monitors and wake-ups are gone. ' +
+      `Then go on with that turn's work (if a wake started it: \`teamrig start --session alpha\`). This resume costs ${cost}.`,
     toast: `teamrig resumed this tab's turn that stopped on the usage limit (rate_limit) (${cost})`,
   };
 }

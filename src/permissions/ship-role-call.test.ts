@@ -125,6 +125,20 @@ describe('ship role call: the queue line (T2984)', () => {
     }
   });
 
+  it('reads --light on the merge form alone, which steps back before its local work; never on a ship, merging or not (T7350)', async () => {
+    assert.deepEqual(await callOf('queue --kind merge --light --detach --session alpha', `node ${TOOL} merge ${WORKTREE} --approved ${SHA}`), {
+      tool: TOOL,
+      worktree: WORKTREE,
+      files: [],
+      task: undefined,
+      merges: true,
+      release: undefined,
+    });
+    assert.equal((await callOf('queue --kind merge --light', `node --disable-warning=ExperimentalWarning ${TOOL} merge ${MAIN} --release T9 --approved ${SHA}`)) !== undefined, true);
+    assert.equal(await callOf('queue --kind test --light', `node ${TOOL} ${WORKTREE} ${PLAN}`), undefined);
+    assert.equal(await callOf('queue --kind ship --light', `node ${TOOL} ${WORKTREE} ${PLAN} --merge`), undefined);
+  });
+
   it('reads no queue line without a ship kind, with another option, a positional or help, or through another launcher', async () => {
     const rest = `node ${TOOL} ${WORKTREE} ${PLAN}`;
     for (const queue of ['queue --what fix', 'queue --kind lint', 'queue --kind test --exclusive', 'queue --kind test --memory-mb 900', 'queue --kind test --pre-push', 'queue --kind test x']) {
@@ -162,6 +176,8 @@ describe('ship role call: a near miss names the condition it failed (#1468)', ()
     assert.deepEqual(await missOf(NAMED, `node ${TOOL} ${WORKTREE} ${PLAN} --base main`), [
       "the ship tool's words are not its ship or merge form: an extra word or flag, or a worktree, plan or note path that is not absolute",
     ]);
+    assert.deepEqual(await missOf(`${NAMED} --light`, `node ${TOOL} ${WORKTREE} ${PLAN}`), ['the queue flag --light goes only on the merge form, which steps back before its local work']);
+    assert.deepEqual(await missOf('queue --kind merge --light --session alpha', `node ${TOOL} merge ${WORKTREE}`), [], 'the merge form takes it (T7350)');
     assert.deepEqual(await missOf('queue --kind merge --small', `node .ship/tools/ship/ship.ts merge ${WORKTREE}`), [
       `the ship tool path .ship/tools/ship/ship.ts is relative: name it absolute, ${TOOL}`,
       NO_SESSION,

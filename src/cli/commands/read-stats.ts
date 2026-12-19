@@ -12,7 +12,8 @@ import { accountWeekOn } from '../account-teams.ts';
 import { teamZone } from '../kit.ts';
 import { teamsFolderOf } from '../tree.ts';
 import { goalsFilesOf, heldGoalsOf } from './read-goals.ts';
-import { once, stampsOf, wholeHistoryOf, type DocumentSource, type ReadScope } from './read-source.ts';
+import { once } from '../../core/once.ts';
+import { stampsOf, wholeHistoryOf, type DocumentSource, type ReadScope } from './read-source.ts';
 
 /**
  * `stats`: the register's numbers over `--range` of the team's calendar days, as `teamrig stats` and the pane's Stats

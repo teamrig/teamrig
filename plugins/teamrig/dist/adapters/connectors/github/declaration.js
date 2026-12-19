@@ -22,6 +22,8 @@ export const declaration = {
     refPrefix: 'gh:',
     terms: ['GitHub', 'gh', 'pull request'],
     steps: ['tracker.link-child', 'codehost.private-report', 'codehost.fetch-outside-change'],
+    // GitHub's first switch, from before every connector had one: `off` still turns it off on a machine.
+    olderOffSwitches: ['TEAMRIG_GITHUB'],
     // GitHub's keys are still the team config's own `github` section, which the commands read.
     configKeys: {},
     // The words GitHub's own docs give each level (11-25): the same as the `github` preset of levels.names.

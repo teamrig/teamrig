@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { RestoreEntry } from './entry.ts';
 import { RestoreRegistry } from './registry.ts';
-import { claimLimitResume, decideLimitResume, LIMIT_RESUME_MARGIN_MS, LIMIT_UNKNOWN_WAIT_MS, limitResetOf, limitResumeLine } from './limit-resume.ts';
+import { claimLimitResume, decideLimitResume, holdsLimitStop, LIMIT_RESUME_MARGIN_MS, LIMIT_UNKNOWN_WAIT_MS, limitResetOf, limitResumeLine } from './limit-resume.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 
 const MINUTE = 60_000;
@@ -75,6 +75,18 @@ describe('decideLimitResume', () => {
     assert.deepEqual(decideLimitResume(stopped('rate_limit', { endedAt: FAILED_AT + MINUTE, endReason: 'other' }), limits, late), { kind: 'none' });
     assert.deepEqual(decideLimitResume(stopped('rate_limit', { apiError: undefined }), limits, late), { kind: 'none' });
     assert.deepEqual(decideLimitResume(undefined, limits, late), { kind: 'none' });
+  });
+});
+
+describe('holdsLimitStop', () => {
+  it('holds a usage-limit stop with no resume since it, ended or not, and nothing else', () => {
+    assert.equal(holdsLimitStop(stopped('rate_limit')), true);
+    assert.equal(holdsLimitStop(stopped('rate_limit', { endedAt: FAILED_AT + MINUTE, endReason: 'other' })), true, 'an end leaves it owed');
+    assert.equal(holdsLimitStop(stopped('rate_limit', {}, FAILED_AT - HOUR)), true, 'a resume before the stop was an earlier stop');
+    assert.equal(holdsLimitStop(stopped('rate_limit', {}, FAILED_AT)), false, 'resumed');
+    assert.equal(holdsLimitStop(stopped('rate_limit', { state: 'ready' })), false);
+    assert.equal(holdsLimitStop(stopped('server_error')), false);
+    assert.equal(holdsLimitStop(stopped('rate_limit', { apiError: undefined })), false);
   });
 });
 

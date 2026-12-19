@@ -86,6 +86,21 @@ describe('applyEvent', () => {
     assert.equal('apiError' in written(applyEvent(again, { kind: 'start' }, facts())), false);
   });
 
+  it('keeps a usage-limit stop no resume was sent for through an end and the start that reopens the tab (T6924)', () => {
+    const stopped = written(applyEvent(ENTRY, { kind: 'error', code: 'rate_limit' }, facts()));
+    const closed = written(applyEvent(stopped, { kind: 'end', reason: 'other' }, facts({ at: T1 + 60_000 })));
+    const reopened = written(applyEvent(closed, { kind: 'start' }, facts({ at: T1 + 120_000 })));
+    assert.equal(reopened.state, 'error');
+    assert.deepEqual(reopened.apiError, stopped.apiError);
+    assert.equal(reopened.endedAt, undefined);
+    assert.equal(reopened.restoreAttempts, 0);
+    assert.equal(reopened.restoredAt, undefined);
+    const resumed: RestoreEntry = { ...stopped, apiError: { code: 'rate_limit', failedAt: T1, retries: 0, retriedAt: T1 + 60_000 } };
+    const afterResume = written(applyEvent(resumed, { kind: 'start' }, facts({ at: T1 + 120_000 })));
+    assert.equal(afterResume.state, 'ready', 'a stop already resumed starts afresh');
+    assert.equal('apiError' in afterResume, false);
+  });
+
   it('begins a start afresh: ready, with no restore pending', () => {
     const entry = written(applyEvent(ENTRY, { kind: 'start' }, facts()));
     assert.equal(entry.state, 'ready');

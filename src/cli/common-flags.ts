@@ -1,5 +1,5 @@
-import { KIT_NAME } from '../core/home.ts';
-import { resolveTeam, type TeamResolution } from '../core/team.ts';
+import { ENV, KIT_NAME } from '../core/home.ts';
+import { ENV_SOURCE, resolveTeam, type TeamResolution } from '../core/team.ts';
 import type { ParsedArgs } from './args.ts';
 import { openKit, rosterOf, teamFolders } from './kit.ts';
 import { RefusedError, type CliRuntime } from './runtime.ts';
@@ -20,7 +20,7 @@ export async function checkCommonFlags(args: ParsedArgs, runtime: CliRuntime): P
   const found = await resolveTeam(runtime.files, runtime.env, teamFolders(runtime, [runtime.cwd]));
   const own = found.kind === 'team' ? found.team : undefined;
   if (team !== undefined && team !== own) {
-    throw new RefusedError(`${KIT_NAME} ${args.command} runs for ${thisTeamText(found)}; --team ${team} names another team`);
+    throw new RefusedError(`${KIT_NAME} ${args.command} runs for ${thisTeamText(found)}; --team ${team} names another team: ${reachTeamText(found, team)}`);
   }
   const target = args.flags.get('team') ?? own;
   if (session === undefined || target === undefined) {
@@ -45,4 +45,15 @@ function thisTeamText(found: TeamResolution): string {
     case 'none':
       return 'the team of this folder, and none is found here';
   }
+}
+
+/**
+ * The next step after a `--team` refusal (T5215): how to run the command for `team` instead. `$TEAMRIG_TEAM` wins over
+ * every pointer file (`resolveTeam`), so once it names this team only changing it helps; otherwise a folder of that
+ * team works too. No team keeps a list of its folders, so the step names the kind of folder, not a path. The step
+ * names no shell's syntax (`set X=y` is cmd's alone: bash reads it as positional arguments, PowerShell refuses it).
+ */
+function reachTeamText(found: TeamResolution, team: string): string {
+  const env = `set the environment variable ${ENV.team} to ${team}`;
+  return found.kind !== 'none' && found.from === ENV_SOURCE ? `${env} for it` : `run it from a folder of team ${team}, or ${env} for it`;
 }

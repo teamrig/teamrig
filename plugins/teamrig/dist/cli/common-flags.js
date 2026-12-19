@@ -1,5 +1,5 @@
-import { KIT_NAME } from "../core/home.js";
-import { resolveTeam } from "../core/team.js";
+import { ENV, KIT_NAME } from "../core/home.js";
+import { ENV_SOURCE, resolveTeam } from "../core/team.js";
 import { openKit, rosterOf, teamFolders } from "./kit.js";
 import { RefusedError } from "./runtime.js";
 /**
@@ -18,7 +18,7 @@ export async function checkCommonFlags(args, runtime) {
     const found = await resolveTeam(runtime.files, runtime.env, teamFolders(runtime, [runtime.cwd]));
     const own = found.kind === 'team' ? found.team : undefined;
     if (team !== undefined && team !== own) {
-        throw new RefusedError(`${KIT_NAME} ${args.command} runs for ${thisTeamText(found)}; --team ${team} names another team`);
+        throw new RefusedError(`${KIT_NAME} ${args.command} runs for ${thisTeamText(found)}; --team ${team} names another team: ${reachTeamText(found, team)}`);
     }
     const target = args.flags.get('team') ?? own;
     if (session === undefined || target === undefined) {
@@ -42,4 +42,14 @@ function thisTeamText(found) {
         case 'none':
             return 'the team of this folder, and none is found here';
     }
+}
+/**
+ * The next step after a `--team` refusal (T5215): how to run the command for `team` instead. `$TEAMRIG_TEAM` wins over
+ * every pointer file (`resolveTeam`), so once it names this team only changing it helps; otherwise a folder of that
+ * team works too. No team keeps a list of its folders, so the step names the kind of folder, not a path. The step
+ * names no shell's syntax (`set X=y` is cmd's alone: bash reads it as positional arguments, PowerShell refuses it).
+ */
+function reachTeamText(found, team) {
+    const env = `set the environment variable ${ENV.team} to ${team}`;
+    return found.kind !== 'none' && found.from === ENV_SOURCE ? `${env} for it` : `run it from a folder of team ${team}, or ${env} for it`;
 }

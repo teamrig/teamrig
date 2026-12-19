@@ -47,7 +47,8 @@ import { rangeOf } from './stats.ts';
 import { meetingsSource } from './read-meetings.ts';
 import { planSource } from './read-plan.ts';
 import { selfOf, sessionsSource } from './read-sessions.ts';
-import { configProblemsOf, once, skippedOf, stampsOf, workingSetOf, type DocumentSource, type ReadScope } from './read-source.ts';
+import { once } from '../../core/once.ts';
+import { configProblemsOf, skippedOf, stampsOf, workingSetOf, type DocumentSource, type ReadScope } from './read-source.ts';
 
 /** How far back `inbox` serves the lines already read, when `--since` names no other reach. */
 const READ_LINES_HOURS = 24;

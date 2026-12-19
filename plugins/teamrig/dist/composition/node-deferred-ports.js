@@ -1,0 +1,72 @@
+import { nodeFiles } from "../core/files.js";
+import { resolveKitHome } from "../core/home.js";
+import { realSleep } from "../core/lock.js";
+import { nodeProgramRunner } from "../core/program-runner.js";
+import { deferredChatWebhook, deferredCheckoutProbe, deferredExecSpawner, deferredFunction, deferredHookRunner, deferredHttpClient, deferredInstallMark, deferredOwnerProof, deferredReleaseAttestations, deferredRuntimeProbe, deferredStepRunner, deferredTerminalPrograms, } from "./deferred-ports.js";
+export async function loadOverlayPackages(facts) {
+    const [{ installedPackagesSource }, { loadOverlayPackages: loadPackages }] = await Promise.all([import("../overlay/installed.js"), import("../overlay/packages.js")]);
+    return installedPackagesSource(nodeFiles(realSleep), resolveKitHome(facts.env, facts.userHome), loadPackages);
+}
+export async function loadStepRunner(facts) {
+    return (await import("../delivery/steps.js")).nodeStepRunner(facts.platform);
+}
+export async function loadTerminalPrograms(facts) {
+    return (await import("./terminal-programs.js")).nodeTerminalPrograms(resolveKitHome(facts.env, facts.userHome), facts.pid);
+}
+export async function loadHttpClient() {
+    return (await import("../core/http.js")).nodeHttpClient();
+}
+export async function loadReleaseVerifier() {
+    return (await import("../kit/kit-attestation.js")).sigstoreVerifier();
+}
+export async function loadReleaseAttestations() {
+    const [{ kitReleaseAttestations }, { nodeHttpClient }] = await Promise.all([import("./release-attestations.js"), import("../core/http.js")]);
+    return kitReleaseAttestations(nodeHttpClient());
+}
+export async function loadMarkExecutable(facts) {
+    return (await import("../restore/cli-on-path.js")).nodeMarkExecutable(facts.platform);
+}
+export async function loadInstallMark(facts) {
+    const { INSTALL_MARK_TIMEOUT_MS, nodeInstallMark } = await import("../kit/install-mark.js");
+    return nodeInstallMark(facts.platform, nodeProgramRunner(INSTALL_MARK_TIMEOUT_MS), facts.env['SystemRoot']);
+}
+export async function loadHookRunner(facts) {
+    return (await import("../deploy/hooks.js")).nodeHookRunner(facts.platform);
+}
+export async function loadExecSpawner(facts) {
+    return (await import("../exec/runner.js")).nodeExecSpawner(facts.platform);
+}
+export async function loadCheckoutProbe() {
+    return (await import("../exec/binding.js")).GIT_CHECKOUT;
+}
+export async function loadRuntimeProbe(facts) {
+    return (await import("../exec/runtime-pin.js")).processRuntimeProbe(facts.platform, facts.execPath, facts.version);
+}
+export async function loadChatWebhook() {
+    return (await import("../core/webhook.js")).chatWebhook();
+}
+export async function loadOwnerProof(facts) {
+    const { nodeLoadedModules, systemOwnerProof } = await import("../owner-proof/system.js");
+    return systemOwnerProof({ platform: facts.platform, runner: nodeProgramRunner, loadedModules: nodeLoadedModules });
+}
+/** Every few-command port, each wrapped to run its loader at its first call; building them loads nothing. */
+export function nodeDeferredPorts(facts) {
+    return {
+        overlayPackages: deferredFunction(loadOverlayPackages.bind(undefined, facts)),
+        steps: deferredStepRunner(loadStepRunner.bind(undefined, facts)),
+        terminalPrograms: deferredTerminalPrograms(loadTerminalPrograms.bind(undefined, facts)),
+        http: deferredHttpClient(loadHttpClient),
+        releaseVerifier: deferredFunction(loadReleaseVerifier),
+        releaseAttestations: deferredReleaseAttestations(loadReleaseAttestations),
+        markExecutable: deferredFunction(loadMarkExecutable.bind(undefined, facts)),
+        installMark: deferredInstallMark(loadInstallMark.bind(undefined, facts)),
+        hooks: deferredHookRunner(loadHookRunner.bind(undefined, facts)),
+        exec: {
+            spawner: deferredExecSpawner(loadExecSpawner.bind(undefined, facts)),
+            checkout: deferredCheckoutProbe(loadCheckoutProbe),
+            runtime: deferredRuntimeProbe(loadRuntimeProbe.bind(undefined, facts)),
+        },
+        webhook: deferredChatWebhook(loadChatWebhook),
+        ownerProof: deferredOwnerProof(loadOwnerProof.bind(undefined, facts)),
+    };
+}

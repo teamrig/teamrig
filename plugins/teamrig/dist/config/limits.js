@@ -14,6 +14,9 @@ export const CONFIG_LIMITS = {
     memoryIndexChars: { min: 500, max: 500_000 },
     skillListingChars: { min: 500, max: 500_000 },
     sessionListsChars: { min: 500, max: 500_000 },
+    /** About three months: past it the transcript scan's byte cap stops it first anyway. */
+    memoryAuditDays: { min: 1, max: 92 },
+    memoryProcedureReads: { min: 1, max: 1000 },
     ownerGates: { maxItems: 8, maxLength: 60 },
     securityGates: { maxItems: 8, maxLength: 60 },
     ruleConflicts: { maxItems: 40 },
