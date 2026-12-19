@@ -2,8 +2,12 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { isPullApprove, isPullEnqueue, isPullMerge, pullApproveArgs } from '../adapters/connectors/github/gh.ts';
 import type { JsonRecord } from '../core/guards.ts';
-import { CliHarness, TEAM } from '../testing/cli-harness.ts';
+import { NO_OWNER_PROOF } from '../owner-proof/port.ts';
+import { cardDigest } from '../register/card-digest.ts';
+import { TEST_CARD, TEST_CARD_FLAGS } from '../testing/card.ts';
+import { CliHarness, TEAM, type RunOptions } from '../testing/cli-harness.ts';
 import { FakeGh, ghCommit, ghPullStand, STAND_HEAD, type PullStandSpec } from '../testing/fake-gh.ts';
+import { fakeOwnerProof, ownerProofWorld } from '../testing/fake-owner-proof.ts';
 import { FakePullGit } from '../testing/fake-pull-git.ts';
 import { EXIT } from './runtime.ts';
 
@@ -336,6 +340,102 @@ describe('teamrig pr approve and pr merge (T4817)', () => {
       assert.equal(result.code, EXIT.refused, [...result.stdout, ...result.stderr].join('\n'));
       assert.match(result.stdout.join('\n'), /T1 has no approval of lead/u);
       assert.deepEqual(writes(gh), []);
+    });
+  });
+
+  describe("the owner's recorded approval of the task (T7421)", () => {
+    const LIVE = 'c'.repeat(40);
+    const ONE = ghCommit('1'.repeat(40), 'feat: one', [{ path: 'src/a.ts', patch: '@@ -1,2 +1,3 @@\n x\n+one\n y' }]);
+    const ONE_REBASED = ghCommit('3'.repeat(40), 'feat: one', [{ path: 'src/a.ts', patch: '@@ -9,2 +9,3 @@\n x\n+one\n y' }]);
+    const OTHER = ghCommit('5'.repeat(40), 'feat: one', [{ path: 'src/a.ts', patch: '@@ -9,2 +9,3 @@\n x\n+other\n y' }]);
+    const PROVED = 'owner approval of T1: proved by owner key teamrig-owner';
+
+    /** A team on acme/web whose owner enrolled a key, the run options reaching it, and who runs each step. */
+    interface OwnerKit {
+      readonly kit: CliHarness;
+      readonly options: RunOptions;
+      readonly as: (session: string) => RunOptions;
+    }
+
+    /** T1, `session`'s, holding acme/web#12 and waiting on the owner's approval of HEAD, on a team whose owner enrolled a key. */
+    async function ownerKit(session = 'lead'): Promise<OwnerKit> {
+      const adapter = fakeOwnerProof(ownerProofWorld());
+      const enrolled = await adapter.enrol('teamrig-owner');
+      if (enrolled.kind !== 'enrolled') throw new Error(`not enrolled: ${enrolled.kind}`);
+      const kit = new CliHarness({ ...TEAM, github: { repos: ['acme/web'] }, owner: { proof: { adapter: 'windows-hello', ttlSeconds: 300, pins: [{ ...enrolled.key }] } } });
+      const options: RunOptions = { ownerProof: (id) => (id === 'windows-hello' ? adapter : NO_OWNER_PROOF) };
+      const as = (who: string): RunOptions => ({ ...options, env: { TEAMRIG_SESSION: who } });
+      const steps: (readonly string[])[] = [
+        ['add', '--title', 'Outside fix', '--description', 'Land the outside pull request.', '--priority', 'p2', '--ref', 'gh:acme/web#12', '--session', session],
+        ['set', 'T1', '--status', 'waiting', '--waits', 'approval:owner', '--note', 'the head', ...TEST_CARD_FLAGS, '--commit', HEAD, '--session', session],
+      ];
+      for (const step of steps) {
+        const ran = await kit.run([...step], as(session));
+        assert.equal(ran.code, EXIT.ok, [...ran.stdout, ...ran.stderr].join('\n'));
+      }
+      return { kit, options, as };
+    }
+
+    /** ownerKit once the owner approved T1's card with a signed proof. */
+    async function ownerApproved(session = 'lead'): Promise<OwnerKit> {
+      const made = await ownerKit(session);
+      const ran = await made.kit.run(['owner', 'decide', 'T1', '--approve', '--read', cardDigest(TEST_CARD)], made.options);
+      assert.equal(ran.code, EXIT.ok, [...ran.stdout, ...ran.stderr].join('\n'));
+      return made;
+    }
+
+    for (const step of ['approve', 'merge']) {
+      it(`refuses pr ${step}, writing nothing, while the task still waits on the owner's approval`, async () => {
+        const { kit, as } = await ownerKit();
+        const gh = standing();
+        const result = await kit.run(['pr', step, 'acme/web#12', '--head', HEAD], { ...as('lead'), gh });
+        assert.equal(result.code, EXIT.refused, [...result.stdout, ...result.stderr].join('\n'));
+        assert.match(result.stdout.join('\n'), /acme\/web#12: owner approval of T1 does not hold for aaaaaaa: T1 still waits on approval:owner; nothing was written/u);
+        assert.deepEqual(writes(gh), []);
+      });
+    }
+
+    it("merges once the owner's signed approve names the head, printing the key that signed it", async () => {
+      const { kit, as } = await ownerApproved();
+      const gh = standing();
+      const result = await kit.run(['pr', 'merge', 'acme/web#12', '--head', HEAD], { ...as('lead'), gh });
+      assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+      assert.deepEqual(result.stdout.slice(-2), [PROVED, 'MERGED acme/web#12 at aaaaaaa']);
+      assert.equal(writes(gh).length, 1);
+    });
+
+    it("approves a live head that carries the owner's approved head, patch for patch, onto a newer base", async () => {
+      const { kit, as } = await ownerApproved();
+      const gh = standing({ head: LIVE }).holdsCompare('acme/web', 'main', HEAD, [ONE]).holdsCompare('acme/web', 'main', LIVE, [ONE_REBASED]);
+      const result = await kit.run(['pr', 'approve', 'acme/web#12', '--head', HEAD], { ...as('lead'), gh });
+      assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+      assert.ok(result.stdout.includes(PROVED), result.stdout.join('\n'));
+      assert.deepEqual(writes(gh), [pullApproveArgs({ repo: 'acme/web', number: 12 }, LIVE)]);
+    });
+
+    it("refuses, writing nothing, a live head with work the owner's approved head does not carry", async () => {
+      const { kit, as } = await ownerApproved();
+      const gh = standing({ head: LIVE }).holdsCompare('acme/web', 'main', HEAD, [ONE]).holdsCompare('acme/web', 'main', LIVE, [OTHER]);
+      const result = await kit.run(['pr', 'merge', 'acme/web#12', '--head', LIVE], { ...as('lead'), gh });
+      assert.equal(result.code, EXIT.refused, [...result.stdout, ...result.stderr].join('\n'));
+      assert.match(result.stdout.join('\n'), /owner approval of T1 does not hold for ccccccc: T1 waited on approval:owner: .*; the new work needs the owner's approval again/u);
+      assert.deepEqual(writes(gh), []);
+    });
+
+    it("lands a session's task on its leader's approval of the head after the owner's signed approve", async () => {
+      const { kit, as } = await ownerApproved('alpha');
+      const steps: (readonly string[])[] = [
+        ['set', 'T1', '--status', 'waiting', '--waits', 'approval:lead', '--note', 'head named', '--session', 'alpha'],
+        ['approve', 'T1', '--note', `head ${HEAD} checked`, '--session', 'lead'],
+      ];
+      for (const step of steps) {
+        const ran = await kit.run([...step], as(step.at(-1) ?? 'alpha'));
+        assert.equal(ran.code, EXIT.ok, [...ran.stdout, ...ran.stderr].join('\n'));
+      }
+      const gh = standing();
+      const result = await kit.run(['pr', 'merge', 'acme/web#12', '--head', HEAD], { ...as('alpha'), gh });
+      assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+      assert.deepEqual(result.stdout.slice(-2), [PROVED, 'MERGED acme/web#12 at aaaaaaa']);
     });
   });
 
