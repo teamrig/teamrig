@@ -91,6 +91,11 @@ async function cdCompoundRefusal(runtime: CliRuntime, kit: Kit, config: KitConfi
 export async function pickerGuardReplyOf(runtime: CliRuntime, event: HookEvent): Promise<HookReply | undefined> {
   // Every Bash line reaches this hook, so a line with no cd compound to refuse returns before any file is read.
   const bash = guardsCdCompound(true, event);
+  // Under the host's bypass mode no cd-compound prompt shows, the one this refusal exists to spare the tab, so a Bash
+  // line goes on unread there (#1578); the question picker below is refused in every mode.
+  if (bash && event.permission?.mode === 'bypass') {
+    return undefined;
+  }
   const compound = bash ? cdCompoundOfEvent(event, { cwd: event.cwd ?? runtime.cwd, home: runtime.userHome }) : undefined;
   if (bash && compound === undefined) {
     return undefined;
@@ -112,7 +117,7 @@ export async function pickerGuardReplyOf(runtime: CliRuntime, event: HookEvent):
  * parent lead) and go on with the next task; the lead in the owner's daily meeting is told to ask the card in plain
  * text. On Bash it refuses a team session's line with a `cd` that runs git or leaves the session's folder, which Claude
  * Code would hold on a permission prompt, quoting its git -C / env -C rerun form (T2730), or with none, saying to drop
- * the `cd` (T2802). Outside a team,
+ * the `cd` (T2802), except in the host's bypass mode, which shows no such prompt (#1578). Outside a team,
  * with the guard off, for a tab that is no team session, input that is not a hook payload or on any error, it prints
  * nothing, so the call goes on.
  */

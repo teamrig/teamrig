@@ -2,8 +2,11 @@ import { readFileSync } from 'node:fs';
 import { errorMessage, isNonNegativeInteger, isRecord, isStringArray, recordField, stringField, type JsonRecord } from '../core/guards.ts';
 import { withStrings, type FolderNames } from './folder-names.ts';
 
-/** The hosts a recorded session exists for, each a folder of `src/testing/recorded/`. */
-export type RecordedHost = 'claude-code';
+/**
+ * The recorded sessions, each a folder of `src/testing/recorded/`: a host's session in its default mode, and
+ * `claude-code-bypass`, a Claude Code session recorded under `--permission-mode bypassPermissions`.
+ */
+export type RecordedHost = 'claude-code' | 'claude-code-bypass';
 
 /** The recording's own facts: what recorded it, how many inputs each event has, their firing order, its transcripts. */
 export const RECORDING_FILE = 'recording.json';
