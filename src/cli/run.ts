@@ -1388,7 +1388,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   budget setup [--over <action>] [--escalate <mode>] [--quiet <HH:MM-HH:MM>|off]
       [--quiet-action <action>] [--off] [--yes]
       (the lead only) writes the team's budget policy into its config and turns the budget on (--off:
-      off); without --yes it shows the change and writes nothing; flags left out keep their values
+      off); without --yes it shows the change and writes nothing; flags left out keep their values; once the
+      owner enrolled a key (owner.proof), --yes runs only in the owner's own run, after that key signs it
   budget rollup [--from <day>] [--to <day>] [--apply] [--rewrite]
       the team's closed UTC days (from the day after the newest on disk, through yesterday) as a file a day of use
       by class and task; without --apply it only counts them; --rewrite also replaces a day that reads differently
