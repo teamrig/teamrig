@@ -598,16 +598,19 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       the lead's dry run of making its team, or one below it with no team below, a root team of
       its own: the roles a team above held go to its lead or the --role session, the week keys it
       inherited and the rules above it are written into it, its ids go on past the tree's; exit 2
-      on a refusal; --yes, the owner's alone, writes its rules.md and then its config
+      on a refusal; --yes, the owner's alone, writes its rules.md and then its config, once an
+      owner key is enrolled only after that key signed it
   team moved <team> --to <machine> [--yes]
       the lead's dry run of freezing its team, or one below it with no team below, once it was
       imported on another machine: every write of the team here is then refused, naming the
       machine, and no launch, idle reopen, logon restore or issue watch starts its sessions or
       imports for it (close still runs), while its files stay for a rollback; exit 2 on a refusal;
-      --yes, the owner's alone, writes team.moved into its config
+      --yes, the owner's alone, writes team.moved into its config, once an owner key is enrolled
+      only after that key signed it
   team unmove <team> [--yes]
       the lead's dry run of thawing a team marked moved, so it takes writes here again; exit 2 on
-      a refusal; --yes, the owner's alone, drops team.moved from its config
+      a refusal; --yes, the owner's alone, drops team.moved from its config, once an owner key is
+      enrolled only after that key signed it
   team split <team> --lead <id> --sessions <id,id> [--dry-run]
       moves sessions of the lead's team, with the tasks they own, into a new child team under it:
       the child's config and register, their files and renames, the parent's config trimmed; refused
