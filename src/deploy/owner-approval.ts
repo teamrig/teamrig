@@ -48,7 +48,7 @@ const short = (sha: string): string => sha.slice(0, 9);
  */
 export const deployCarry =
   (git: DeployApprovalGit, range: ApprovalRange, commits: readonly WorkCommit[]): CarryRule =>
-  (approved) => {
+  async (approved) => {
     const { main, target } = range;
     if (git.isAncestor(main, approved, target)) {
       const outside = commits.filter((commit) => !git.isAncestor(main, commit.sha, approved));
