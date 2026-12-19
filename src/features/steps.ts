@@ -60,6 +60,11 @@ export const STEPS = {
     doc: "Where `teamrig setup skills` copies teamrig's skills for a host, and when the host reads them.",
     fallback: 'Read the folder `teamrig setup skills --host <name>` prints: the host reads its skills there. Start a new host session to load the copied ones.',
   },
+  'codehost.private-report-fix': {
+    side: 'connector',
+    doc: 'How a fix the reporter offers inside a private security report reaches the repository through its usual checks.',
+    fallback: 'Once the report is confirmed, ask the reporter to open the fix as a normal change request on the repository, worded as a hardening, so it runs every check and review; never land it from inside the private report.',
+  },
 } as const satisfies Readonly<Record<string, Step>>;
 
 export type StepId = keyof typeof STEPS;

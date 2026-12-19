@@ -237,7 +237,7 @@ describe('reading the steps each adapter serves', () => {
       ['codex-cli', ['host.hooks-file', 'host.skills-folder']],
       ['antigravity-cli', ['host.hooks-file', 'host.skills-folder']],
       ['opencode', ['host.hooks-file', 'host.skills-folder']],
-      ['github', ['tracker.link-child', 'codehost.private-report', 'codehost.fetch-outside-change']],
+      ['github', ['tracker.link-child', 'codehost.private-report', 'codehost.fetch-outside-change', 'codehost.private-report-fix']],
       ['jira', []],
       ['local', []],
     ]);
