@@ -4,7 +4,8 @@ import { execRequest } from '../testing/exec-request.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
-import { parseObject } from '../core/jsonl.ts';
+import { OWNER_PROOF_RECORD } from '../testing/owner-proof-record.ts';
+import { parseObject, toJsonlLine } from '../core/jsonl.ts';
 import { MS_PER_MINUTE } from '../core/time.ts';
 import {
   activePin,
@@ -313,5 +314,52 @@ describe('AuditLog runtime pins (#870)', () => {
     await appended(requestLog, { type: 'request', request: execRequest() });
     const v2 = readAudit((linesOf(requestFiles)[0] ?? '').replace('"v":1', '"v":2'));
     assert.match(v2.ok ? '' : v2.reason, /not an audit line/u);
+  });
+});
+
+describe('AuditLog owner proofs (T7388)', () => {
+  const OWNER_APPROVAL: Partial<Review> = { reviewer: 'owner', ownerGated: true, ownerProof: OWNER_PROOF_RECORD };
+
+  /** `raw` with its hash made again, so only its content, not its hash, can break it. */
+  function rehashed(raw: string): string {
+    const record = parseObject(raw);
+    assert.ok(record !== undefined);
+    const body = Object.fromEntries(Object.entries(record).filter(([key]) => key !== 'hash'));
+    return toJsonlLine({ ...body, hash: sha256Hex(canonicalJson(body)) }).trimEnd();
+  }
+
+  it("reads an owner approval back with its proof, a request's and a pin's, and a review without one as it always was", async () => {
+    const { files, log } = setup();
+    const request = execRequest();
+    const dryRun = outcome('dry');
+    const filed: RuntimePin = { id: 'P1', path: '/usr/local/bin/node', sha256: 'a'.repeat(64), version: 'v22.11.0', requester: 'alpha', createdAt: START };
+    await appended(log, { type: 'request', request });
+    await appended(log, { type: 'dry-run', id: 'R1', outcome: dryRun });
+    await appended(log, { type: 'review', review: review(request, dryRun, OWNER_APPROVAL) });
+    await appended(log, { type: 'request', request: execRequest({ id: 'R2' }) });
+    await appended(log, { type: 'review', review: review(execRequest({ id: 'R2' }), null, REFUSED) });
+    await appended(log, { type: 'pin-request', pin: filed });
+    const pinReview: PinReview = { id: 'P1', decision: 'approved', reviewer: 'owner', note: 'release hash', pinSha256: pinSha256(filed), scheme: 'unsigned', signature: '', ownerProof: OWNER_PROOF_RECORD };
+    await appended(log, { type: 'pin-review', review: pinReview });
+    const state = stateOf(files.get(PATH) ?? '');
+    assert.deepEqual(state.records.get('R1')?.review?.ownerProof, OWNER_PROOF_RECORD);
+    assert.deepEqual(state.pins.get('P1')?.review?.ownerProof, OWNER_PROOF_RECORD);
+    const refusal = state.records.get('R2')?.review;
+    assert.ok(refusal !== undefined && !('ownerProof' in refusal), 'a review without a proof reads with none');
+  });
+
+  it('breaks the chain at a review whose owner proof is out of form, even with its hash made again', async () => {
+    const { files, log } = setup();
+    const request = execRequest();
+    const dryRun = outcome('dry');
+    await appended(log, { type: 'request', request });
+    await appended(log, { type: 'dry-run', id: 'R1', outcome: dryRun });
+    await appended(log, { type: 'review', review: review(request, dryRun, OWNER_APPROVAL) });
+    const [one = '', two = '', three = ''] = linesOf(files);
+    for (const broken of [three.replace('"signature":"c2lnbmF0dXJl"', '"signature":"not base64"'), three.replace('"actId":"00000000-0000-4000-8000-000000000001"', '"actId":"R1"')]) {
+      const read = readAudit([one, two, rehashed(broken)].join('\n'));
+      assert.deepEqual(read.ok ? [] : [read.line], [3]);
+      assert.match(read.ok ? '' : read.reason, /not an audit line/u);
+    }
   });
 });
