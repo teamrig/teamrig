@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.581.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.581.0...teamrig-v0.581.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **response-clock:** an assigned session is told first, as it answers the wait ([#1507](https://github.com/teamrig/teamrig/issues/1507)) ([614745b](https://github.com/teamrig/teamrig/commit/614745b86c50b1e024047a8f2fe1b0ce9dc7b471))
+* **response-clock:** GH-LATE goes to the thread's own session first, the lead a window later ([#1507](https://github.com/teamrig/teamrig/issues/1507)) ([d7bf9b9](https://github.com/teamrig/teamrig/commit/d7bf9b9a40b75ac9265db802341bea739e991012))
+
 ## [0.581.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.580.0...teamrig-v0.581.0) (2026-12-19)
 
 
