@@ -159,13 +159,13 @@ export const declaration: HostDeclaration = {
     // agy runs in a terminal and takes --model, --effort, --resume, --settings, --add-dir, and --prompt-interactive.
     'sessions.open': {
       kind: 'partial',
-      missing: 'settingsFile mapping (launch settings file holds Claude Code keys), display-name flag, and granular sandbox/approval restrictions (agy --sandbox is boolean)',
-      notice: 'opens agy with --model, --effort, --add-dir, and --prompt-interactive; ignores settingsFile and display name, and has no granular restriction flags',
+      missing: 'settingsFile mapping (launch settings file holds Claude Code keys), display-name flag, and granular sandbox restrictions (agy --sandbox is boolean)',
+      notice: 'opens agy with --model, --effort, --mode (accept-edits, auto, plan), --add-dir, and --prompt-interactive; ignores settingsFile and display name, and has no granular sandbox flag',
       proofs: [
         {
           os: 'windows',
           toolVersion: '1.5.27',
-          date: '2026-12-18',
+          date: '2026-12-19',
           evidence: 'proofs/antigravity-cli.md#sessionsopen',
         },
       ],
