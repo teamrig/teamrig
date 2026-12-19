@@ -236,4 +236,28 @@ describe('teamrig kit uninstall', () => {
     assert.notEqual(await kit.files.list(kitVersionFolder(KIT_HOME, VERSION)), []);
     assert.deepEqual(installed(), [undefined, undefined, undefined]);
   });
+
+  it("also removes Antigravity CLI's kit-launcher lines, preserving other groups", async () => {
+    const agy = shipped.find((source) => {
+      const { userHooks } = source(hostDeps());
+      return !isUnsupported(userHooks) && userHooks.host === 'antigravity-cli';
+    });
+    assert.ok(agy, 'antigravity-cli keeps a user hooks file');
+    const agyHooks = '/srv/ada/.gemini/config/hooks.json';
+    const custom = { custom: { Stop: [{ type: 'command', command: 'echo mine', timeout: 5 }] } };
+    await kit.files.write(agyHooks, `${JSON.stringify(custom)}\n`);
+    const agyOpts: RunOptions = {
+      userHome: '/srv/ada',
+      shippedHosts: { 'antigravity-cli': { name: 'Antigravity CLI', ports: agy, sessionVariables: { marks: [], identity: [] }, repoGlobs: [] } },
+      env: { TEAMRIG_HOME: KIT_HOME },
+      kitTree: tree,
+      restore: { ...quietRestore(), userPath },
+    };
+    const setup = await kit.run(['setup', 'hooks', '--host', 'antigravity-cli', '--yes'], agyOpts);
+    assert.equal(setup.code, EXIT.ok, setup.stdout.join('\n'));
+    const result = await kit.run(['kit', 'uninstall', '--yes'], agyOpts);
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.match(result.stdout[0] ?? '', /^WROTE \/srv\/ada\/\.gemini\/config\/hooks\.json: removed [1-9]\d*; the old file is at .*antigravity-cli-hooks.*\.json$/u);
+    assert.deepEqual(JSON.parse(kit.files.get(agyHooks) ?? '{}'), custom);
+  });
 });
