@@ -132,11 +132,32 @@ describe('runCli: a hook refusal goes to the security reviewer', () => {
     const kit = await working();
     const target = `${KIT}/current`;
     const command = `echo ${'x'.repeat(240)} && rm $TEAMRIG_HOME/current`;
-    const result = await kit.run(['hook', 'install-guard'], { ...AS_ALPHA, stdin: bash(command) });
+    const result = await kit.run(['hook', 'install-guard'], { ...AS_ALPHA, stdin: bash(command), platform: process.platform });
     assert.equal(decisionOf(result), 'deny', target);
     assert.equal(result.stdout.join('\n').includes('"reached"'), false);
     const lines = refusalLines(kit, 'bravo');
     assert.equal(lines.length, 1);
     assert.ok(lines[0]?.includes('Reached: $TEAMRIG_HOME/current. Judge'), lines[0]);
+  });
+
+  it('names the refused cd from picker-guard and combines every guard reached item in a guard set', async () => {
+    const kit = await working({ ...TRIAGED, pickerGuard: { enabled: true } });
+    const preToolBash = (command: string): string =>
+      JSON.stringify({ hook_event_name: 'PreToolUse', session_id: CLAUDE_SESSION, cwd: APP, tool_name: 'Bash', tool_input: { command } });
+    const dropCdCommand = `echo ${'x'.repeat(240)} && cd .. && npm test`;
+    const picked = await kit.run(['hook', 'picker-guard'], { ...AS_ALPHA, stdin: preToolBash(dropCdCommand), platform: process.platform });
+    assert.equal(decisionOf(picked), 'deny');
+    assert.equal(picked.stdout.join('\n').includes('"reached"'), false);
+    const rerunPicked = await kit.run(['hook', 'picker-guard'], { ...AS_ALPHA, stdin: preToolBash('cd sub && git status'), platform: process.platform });
+    assert.equal(decisionOf(rerunPicked), 'deny');
+    const bothCommand = `echo ${'x'.repeat(240)} && cd .. && rm $TEAMRIG_HOME/current`;
+    const combined = await kit.run(['hook', 'guards', 'install-guard', 'picker-guard'], { ...AS_ALPHA, stdin: preToolBash(bothCommand), platform: process.platform });
+    assert.equal(decisionOf(combined), 'deny');
+    assert.equal(combined.stdout.join('\n').includes('"reached"'), false);
+    const lines = refusalLines(kit, 'bravo');
+    assert.equal(lines.length, 3);
+    assert.ok(lines[0]?.includes('Reached: cd ... Judge'), lines[0]);
+    assert.ok(lines[1]?.includes('Reached: cd sub. Judge'), lines[1]);
+    assert.ok(lines[2]?.includes('Reached: $TEAMRIG_HOME/current, cd ... Judge'), lines[2]);
   });
 });
