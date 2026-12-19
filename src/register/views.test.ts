@@ -656,6 +656,12 @@ describe('formatEvent and formatTaskDetail', () => {
     assert.ok(!formatTaskDetail(testTask(), [], TREE, EXTRAS).includes('description'), 'a task with none prints no line');
   });
 
+  it('shows a description in sections as one block per section, in show order, before the machine fields (T7379)', () => {
+    const task = testTask({ ref: 'inbox:3', description: 'Why: carts are lost.\nWhat: Keep saved carts.\nDone when: a cart is there a week later.\nDetails: two stores:\n- web\n- app' });
+    const detail = formatTaskDetail(task, [], TREE, EXTRAS).split('\n');
+    assert.deepEqual(detail.slice(1, 9), ['What: Keep saved carts.', 'Why: carts are lost.', 'Done when: a cart is there a week later.', 'Details: two stores:', '  - web', '  - app', 'ref: inbox:3', 'history:']);
+  });
+
   it('prints a changed description on one quoted line, cut, and a cleared one as none', () => {
     const changed = (description: string | null): RegisterEvent => ({ v: 2, type: 'update', id: 'T1', at: AT, by: 'alpha', changes: { description }, note: null });
     assert.equal(formatEvent(changed('Why:\nusers ask'), TimeZone.UTC), '2030-01-07 09:00 UTC alpha update description="Why: users ask"');
