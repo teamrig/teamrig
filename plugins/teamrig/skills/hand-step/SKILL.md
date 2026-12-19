@@ -95,7 +95,10 @@ a secret needs the audited file below.
 - Never a step on the human's own login to the code host: no call of the host's CLI and no git command that reaches
   a remote (push, fetch, pull, clone), which take whatever key the human's keyring holds. `audit` refuses such a
   file, naming each call. A repository setting goes as click steps in the `.md`; a host call or a push you run
-  yourself after, through teamrig, which uses the key the team saved.
+  yourself after, through teamrig, which uses the key the team saved. A push only the human may make (say a file
+  the team's key has no right to) blanks every credential helper and ssh on its own line,
+  `git -c credential.helper= -c protocol.ssh.allow=never push ...`, with a one-repo token made for it, typed at
+  git's prompt and deleted after; `audit` passes that call.
 - A number a later step needs comes from the same run; one from an earlier run is stale.
 - An edit after the audit, a small fix too, is a new audit: the card prints `do not run` in place of the run line,
   and `check` flags `RUN-CHANGED`, until the reviewer pins it again.

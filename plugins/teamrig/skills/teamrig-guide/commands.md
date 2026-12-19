@@ -683,8 +683,11 @@ Flags:
 - `--session <id|name>`: the caller, the security reviewer.
 - `--file <path>`: the hand step file, read from the caller's folder; one of `--file` or `--verdict` is required.
   A file that calls the code host's CLI, or a git command reaching a remote, on the human's own login is refused,
-  naming each call. So is one that installs or upgrades Node in place (an MSI, a pkg, a package manager) with no
-  line saying every session stops, or, in a script, no prompt (`Read-Host`, `read`, `choice`) before the install.
+  naming each call. A git call whose own options blank every credential helper and ssh
+  (`git -c credential.helper= -c protocol.ssh.allow=never push ...`) can log in only by a token the human types at
+  git's prompt, so it passes. A file that installs or upgrades Node in place (an MSI, a pkg, a package manager)
+  with no line saying every session stops, or, in a script, no prompt (`Read-Host`, `read`, `choice`) before the
+  install, is refused too.
 - `--verdict "<what the review found>"`: the security verdict on the task's card, and whether the owner may
   approve it.
 - `--note "<text>"`: what you checked.
