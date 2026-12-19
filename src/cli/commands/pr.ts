@@ -92,8 +92,9 @@ interface Carried {
  * its live head, so the session holding its task can review an outside pull request on GitHub with no person's hand.
  * `--head` is the head the approval names; a live head past it is approved only when it is that head rebased, the
  * same work commits patch for patch (T5117). The team's answerer needs no leader's approval of a head that touches
- * only low-risk paths (owner order, T3448). It writes only once every gate in clearedPull passes. `--check` prints
- * what it would do and writes nothing. Exit 2 when refused, 1 when the host failed, else 0.
+ * only low-risk paths (owner order, T3448). With the owner proof on, a task that waited on the owner's approval also
+ * needs the owner's signed approve of a commit the head carries (T7421). It writes only once every gate in
+ * clearedPull passes. `--check` prints what it would do and writes nothing. Exit 2 when refused, 1 when the host failed, else 0.
  */
 export async function prApprove(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   return land(args, runtime, 'approve');
@@ -103,7 +104,7 @@ export async function prApprove(args: ParsedArgs, runtime: CliRuntime): Promise<
  * `pr merge <owner/name#n> --head <sha> [--check]` (T4817): lands one pull request of the team's repositories, through
  * its repository's merge queue when it has one, else merged by rebase, both pinned to the head read, so GitHub
  * refuses it if the head moved. The same gates as `pr approve` (an approved head carries to the same work rebased,
- * T5117), plus no conflicts, not queued already and the live head's checks all passed: an admin token may bypass the
+ * T5117; the owner's signed approval holds, T7421), plus no conflicts, not queued already and the live head's checks all passed: an admin token may bypass the
  * branch's own required checks, so this gate does not leave them to GitHub (T4958 C3). Exit 2 when refused, 1 when
  * the host failed, else 0.
  */
