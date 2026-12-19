@@ -111,8 +111,8 @@ describe('the ports node-main builds only when first used (T7036)', () => {
     const real = counted(folder);
     const deferred = deferredPrivateFolder(real.load);
     assert.equal(real.loads(), 0);
-    assert.deepEqual(await deferred.ensure('/kit/a'), { kind: 'created', path: '/kit/a' });
-    assert.deepEqual(await deferred.ensure('/kit/b'), { kind: 'created', path: '/kit/b' });
+    assert.deepEqual((await deferred.ensure('/kit/a')).outcome, { kind: 'created', path: '/kit/a' });
+    assert.deepEqual((await deferred.ensure('/kit/b')).outcome, { kind: 'created', path: '/kit/b' });
     assert.deepEqual(folder.ensured, ['/kit/a', '/kit/b']);
     assert.equal(real.loads(), 1);
   });

@@ -1,4 +1,4 @@
-import type { PrivateFolder, PrivateFolderOutcome } from '../core/private-folder.ts';
+import { privateFolderReport, type PrivateFolder, type PrivateFolderOutcome, type PrivateFolderReport } from '../core/private-folder.ts';
 
 /** What the fake answers for a path: the outcome a real POSIX folder would give. */
 export type PrivateFolderAnswer = (path: string) => PrivateFolderOutcome;
@@ -17,9 +17,9 @@ export class RecordingPrivateFolder implements PrivateFolder {
     this.onEnsure = onEnsure;
   }
 
-  async ensure(path: string): Promise<PrivateFolderOutcome> {
+  async ensure(path: string): Promise<PrivateFolderReport> {
     this.ensured.push(path);
     await this.onEnsure?.(path);
-    return this.answer(path);
+    return privateFolderReport(this.answer(path));
   }
 }

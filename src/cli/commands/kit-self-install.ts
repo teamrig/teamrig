@@ -1,7 +1,6 @@
 import { dirname } from 'node:path';
 import { errorMessage } from '../../core/guards.ts';
 import type { Mutex } from '../../core/lock.ts';
-import { privateFolderLine } from '../../core/private-folder.ts';
 import { resolveKitHome } from '../../core/home.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import { clientRootOf } from '../../exec/client-integrity.ts';
@@ -84,9 +83,9 @@ export async function trackKitSelfInstall(runtime: KitSelfInstallRuntime, kitHom
   const skipped: KitVersionTracked = { note: undefined, installed: false };
   try {
     // First, before any write creates the kit home with the umask's mode (T7239); a home an older teamrig left open heals here.
-    const privateLine = privateFolderLine(await runtime.privateFolder.ensure(kitHome));
-    if (privateLine !== undefined) {
-      await logged(`kit: ${privateLine}`);
+    const privacy = await runtime.privateFolder.ensure(kitHome);
+    if (privacy.line !== undefined) {
+      await logged(`kit: ${privacy.line}`);
     }
     const plan = await planRunningKit({ files: runtime.files, kitHome, clientRoot: clientRootOf(runtime.self.script), version: KIT_VERSION });
     if (plan.kind === 'settled') {

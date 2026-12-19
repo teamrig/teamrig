@@ -69,7 +69,7 @@ describe('the node adapters of the few-command ports, each built by its loader (
 
   it('loads a private folder that leaves a folder as it is on Windows and where no user id is given', async () => {
     for (const facts of [factsOn('win32', 501), factsOn('linux')]) {
-      assert.deepEqual(await (await loadPrivateFolder(facts)).ensure(userHome), { kind: 'not-posix', path: userHome });
+      assert.deepEqual((await (await loadPrivateFolder(facts)).ensure(userHome)).outcome, { kind: 'not-posix', path: userHome });
     }
   });
 
@@ -99,7 +99,7 @@ describe('nodeDeferredPorts (T7036)', () => {
     assert.equal(typeof ports.releaseVerifier, 'function');
     assert.equal(typeof ports.releaseAttestations.bundlesOf, 'function');
     assert.equal(typeof ports.installMark.set, 'function');
-    assert.deepEqual(await ports.privateFolder.ensure(userHome), { kind: 'not-posix', path: userHome });
+    assert.deepEqual((await ports.privateFolder.ensure(userHome)).outcome, { kind: 'not-posix', path: userHome });
     assert.equal(typeof ports.exec.checkout.head, 'function');
     assert.equal(typeof ports.exec.runtime.current, 'function');
     assert.equal(typeof ports.webhook.post, 'function');

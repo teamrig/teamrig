@@ -2,7 +2,6 @@ import { join } from 'node:path';
 import { writeConfigWithBackup } from '../../config/load.ts';
 import { errorMessage, type JsonRecord } from '../../core/guards.ts';
 import { resolveKitHome } from '../../core/home.ts';
-import { privateFolderLine, privateFolderWrote } from '../../core/private-folder.ts';
 import { WRITE_SWITCH } from '../../core/settings-writers.ts';
 import type { Mutex } from '../../core/lock.ts';
 import { KIT_VERSION } from '../../core/version.ts';
@@ -293,9 +292,8 @@ export async function installKitRelease(runtime: KitInstallRuntime, source: KitS
   }
   // Before the copy writes into it, so a new kit home is never left open by the umask and an open one is tightened (T7239).
   const privacy = await runtime.privateFolder.ensure(kitHome);
-  const privateLine = privateFolderLine(privacy);
-  if (privateLine !== undefined) {
-    runtime.out.stdout(`${privateFolderWrote(privacy) ? 'WROTE' : 'NOTE'} ${privateLine}`);
+  if (privacy.line !== undefined) {
+    runtime.out.stdout(`${privacy.wrote ? 'WROTE' : 'NOTE'} ${privacy.line}`);
   }
   const outcome = await installRunningKit({
     files: runtime.files,

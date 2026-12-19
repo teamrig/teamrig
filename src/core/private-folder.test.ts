@@ -3,7 +3,7 @@ import { chmod, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { modeText, NO_POSIX_MODES, nodePrivateFolder, posixPrivateFolder, privateFolderLine, privateFolderWrote, type PosixFolderOps, type PosixFolderStat } from './private-folder.ts';
+import { modeText, NO_POSIX_MODES, nodePrivateFolder, posixPrivateFolder, privateFolderLine, privateFolderReport, privateFolderWrote, reportedPrivateFolder, type PosixFolderOps, type PosixFolderStat } from './private-folder.ts';
 
 const OWN_UID = 1000;
 const KIT = '/srv/user/.teamrig';
@@ -70,9 +70,9 @@ describe('posixPrivateFolder (T7239)', () => {
   });
 
   it('sets nothing where the platform has no POSIX modes', async () => {
-    assert.deepEqual(await NO_POSIX_MODES.ensure('D:\\kits\\.teamrig'), { kind: 'not-posix', path: 'D:\\kits\\.teamrig' });
-    assert.deepEqual(await nodePrivateFolder('win32', 1000).ensure('D:\\kits\\.teamrig'), { kind: 'not-posix', path: 'D:\\kits\\.teamrig' });
-    assert.deepEqual(await nodePrivateFolder('linux', undefined).ensure(KIT), { kind: 'not-posix', path: KIT });
+    assert.deepEqual((await NO_POSIX_MODES.ensure('D:\\kits\\.teamrig')).outcome, { kind: 'not-posix', path: 'D:\\kits\\.teamrig' });
+    assert.deepEqual((await nodePrivateFolder('win32', 1000).ensure('D:\\kits\\.teamrig')).outcome, { kind: 'not-posix', path: 'D:\\kits\\.teamrig' });
+    assert.deepEqual((await nodePrivateFolder('linux', undefined).ensure(KIT)).outcome, { kind: 'not-posix', path: KIT });
   });
 });
 
@@ -96,6 +96,20 @@ describe('privateFolderWrote (T7239)', () => {
   });
 });
 
+describe('reportedPrivateFolder (T7239)', () => {
+  it('hands each outcome over with its line and whether it wrote, so a caller needs no runtime import', async () => {
+    const created = { kind: 'created', path: KIT } as const;
+    assert.deepEqual(privateFolderReport(created), { outcome: created, line: privateFolderLine(created), wrote: true });
+    const folder = reportedPrivateFolder({ ensure: async (path) => ({ kind: 'tightened', path, from: 0o755 }) });
+    assert.deepEqual(await folder.ensure(KIT), {
+      outcome: { kind: 'tightened', path: KIT, from: 0o755 },
+      line: `tightened the kit home ${KIT} from 755 to 700, so only your account reads it`,
+      wrote: true,
+    });
+    assert.deepEqual(await NO_POSIX_MODES.ensure(KIT), { outcome: { kind: 'not-posix', path: KIT }, line: undefined, wrote: false });
+  });
+});
+
 describe('nodePrivateFolder on this machine (T7239)', () => {
   const uid = process.getuid?.();
   it('creates a real folder user-only and tightens it again after a chmod 755, and on Windows sets nothing', async () => {
@@ -104,13 +118,13 @@ describe('nodePrivateFolder on this machine (T7239)', () => {
       const kit = join(root, 'nested', '.teamrig');
       const folder = nodePrivateFolder(process.platform, uid);
       if (process.platform === 'win32' || uid === undefined) {
-        assert.deepEqual(await folder.ensure(kit), { kind: 'not-posix', path: kit });
+        assert.deepEqual((await folder.ensure(kit)).outcome, { kind: 'not-posix', path: kit });
         return;
       }
-      assert.equal((await folder.ensure(kit)).kind, 'created');
+      assert.equal((await folder.ensure(kit)).outcome.kind, 'created');
       assert.equal(modeText((await stat(kit)).mode), '700');
       await chmod(kit, 0o755);
-      assert.deepEqual(await folder.ensure(kit), { kind: 'tightened', path: kit, from: 0o755 });
+      assert.deepEqual((await folder.ensure(kit)).outcome, { kind: 'tightened', path: kit, from: 0o755 });
       assert.equal(modeText((await stat(kit)).mode), '700');
     } finally {
       await rm(root, { recursive: true, force: true });
@@ -124,7 +138,7 @@ describe('nodePrivateFolder on this machine (T7239)', () => {
       await writeFile(file, '');
       const folder = nodePrivateFolder(process.platform, uid);
       if (process.platform === 'win32' || uid === undefined) {
-        assert.deepEqual(await folder.ensure(file), { kind: 'not-posix', path: file });
+        assert.deepEqual((await folder.ensure(file)).outcome, { kind: 'not-posix', path: file });
         return;
       }
       await assert.rejects(folder.ensure(file), { message: `${file} is not a folder` });
