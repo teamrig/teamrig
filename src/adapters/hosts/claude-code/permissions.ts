@@ -1,4 +1,5 @@
-import { isRecord, isStringArray, jsonSettingsDenyRules, jsonSettingsDocument, type HostBlockRule, type HostPaths, type HostPermissions, type JsonRecord, type PermissionsAnswer, type PermissionsReading, type TrustedRoutesPlan } from '../../../plugin-api/index.ts';
+import { posix, win32 } from 'node:path';
+import { isRecord, isStringArray, jsonSettingsDenyRules, jsonSettingsDocument, type HostBlockRule, type HostDeps, type HostPaths, type HostPermissions, type HostRulesPlace, type JsonRecord, type PermissionsAnswer, type PermissionsReading, type TrustedRoutesPlan } from '../../../plugin-api/index.ts';
 import { claudeAllowGrammar } from './allow-grammar.ts';
 
 /**
@@ -247,14 +248,63 @@ function sameList(left: readonly string[], right: readonly string[]): boolean {
 /** The name earlier backups of the person's settings were stored under; changing it would lose sight of them. */
 const BACKUP_NAME = 'claude-settings';
 
+const MANAGED_FILE = 'managed-settings.json';
+const MANAGED_DROP_IN_DIR = 'managed-settings.d';
+const WINDOWS_PROGRAM_FILES = 'C:\\Program Files';
+const UNIX_MANAGED_FOLDER = '/etc/claude-code';
+const MACOS_MANAGED_FOLDER = '/Library/Application Support/ClaudeCode';
+const WINDOWS_MANAGED_SUBFOLDER = 'ClaudeCode';
+
+/**
+ * Claude Code's system managed-settings folder on this platform: `/Library/Application Support/ClaudeCode` on macOS,
+ * `/etc/claude-code` on Linux/WSL, and `<ProgramFiles>\ClaudeCode` (`C:\Program Files\ClaudeCode` when unset) on
+ * Windows; Claude Code does not read the legacy `C:\ProgramData\ClaudeCode` path.
+ */
+function managedFolder(env: HostDeps['env'], platform: HostDeps['platform']): string {
+  if (platform === 'darwin') {
+    return MACOS_MANAGED_FOLDER;
+  }
+  if (platform === 'win32') {
+    const programFiles = env['ProgramFiles']?.trim() || env['PROGRAMFILES']?.trim();
+    return win32.join(programFiles ? programFiles : WINDOWS_PROGRAM_FILES, WINDOWS_MANAGED_SUBFOLDER);
+  }
+  return UNIX_MANAGED_FOLDER;
+}
+
+/**
+ * Managed settings file and drop-in directory (`managed-settings.d/*.json`, skipping dotfiles), always loaded by
+ * Claude Code alongside user, project and local settings.
+ */
+function managedPlaces(env: HostDeps['env'], platform: HostDeps['platform']): readonly HostRulesPlace[] {
+  const path = platform === 'win32' ? win32 : posix;
+  const folder = managedFolder(env, platform);
+  const dropIns = path.join(folder, MANAGED_DROP_IN_DIR);
+  return [
+    { kind: 'file', loads: 'always', path: path.join(folder, MANAGED_FILE) },
+    {
+      kind: 'folder',
+      loads: 'always',
+      folder: dropIns,
+      pathOf: (name) => (!name.startsWith('.') && name.endsWith('.json') ? path.join(dropIns, name) : undefined),
+    },
+  ];
+}
+
 /** The permissions port of the Claude Code adapter, over the person's own settings file where `paths` puts it. */
-export const hostPermissions = (paths: Pick<HostPaths, 'userSettings' | 'folderSettings'>): HostPermissions => ({
+export const hostPermissions = (
+  paths: Pick<HostPaths, 'userSettings' | 'folderSettings'>,
+  env: HostDeps['env'] = {},
+  platform: HostDeps['platform'] = 'linux',
+): HostPermissions => ({
   document: jsonSettingsDocument((userHome) => paths.userSettings(userHome), BACKUP_NAME),
   allowSetting: `${PERMISSIONS_KEY}.${ALLOW_KEY}`,
   denySetting: `${PERMISSIONS_KEY}.${DENY_KEY}`,
   read,
   denyLines: secretDenyLines,
-  denyRules: jsonSettingsDenyRules(paths, (settings) => read(settings).deny, `${PERMISSIONS_KEY}.${DENY_KEY}`),
+  denyRules: jsonSettingsDenyRules(paths, (settings) => read(settings).deny, `${PERMISSIONS_KEY}.${DENY_KEY}`, {
+    blockRules,
+    extraPlaces: () => managedPlaces(env, platform),
+  }),
   writeAllow,
   prefixAllowRules,
   allowGrammar: claudeAllowGrammar,

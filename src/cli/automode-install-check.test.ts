@@ -11,8 +11,12 @@ import { EXIT } from './runtime.ts';
 const SETTINGS = join(USER_HOME, '.claude', 'settings.json');
 
 /** The lead's AUTOMODE install rows of `check --all`, each cut to its flag word and file. */
-async function installRows(kit: CliHarness, host?: HostSource): Promise<string[]> {
-  const result = await kit.run(['check', '--all'], { env: { TEAMRIG_SESSION: 'lead' }, ...(host === undefined ? {} : { host }) });
+async function installRows(kit: CliHarness, host?: HostSource, extra?: { readonly platform?: NodeJS.Platform; readonly env?: Record<string, string> }): Promise<string[]> {
+  const result = await kit.run(['check', '--all'], {
+    env: { TEAMRIG_SESSION: 'lead', ...(extra?.env ?? {}) },
+    ...(host === undefined ? {} : { host }),
+    ...(extra?.platform === undefined ? {} : { platform: extra.platform }),
+  });
   assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
   return result.stdout.filter((line) => /AUTOMODE-(WIPED|MISSING|BLOCKED)/u.test(line));
 }
@@ -64,6 +68,42 @@ describe('check AUTOMODE-WIPED, AUTOMODE-MISSING and AUTOMODE-BLOCKED (T6902)', 
 
   it('says nothing on a host whose settings teamrig does not know', async () => {
     assert.deepEqual(await installRows(new CliHarness(TEAM), NO_PATHS_HOST), []);
+  });
+
+  it('reads block rules from project, local and managed settings layers, naming each with its file', async () => {
+    const kit = await installed();
+    const projectShared = join(APP, '.claude', 'settings.json');
+    const projectLocal = join(APP, '.claude', 'settings.local.json');
+    const managedFile = '/etc/claude-code/managed-settings.json';
+    const managedDropIn = '/etc/claude-code/managed-settings.d/10-policy.json';
+    const managedHidden = '/etc/claude-code/managed-settings.d/.hidden.json';
+    await kit.files.write(projectShared, JSON.stringify({ permissions: { deny: ['Bash(teamrig merge:*)'] } }));
+    await kit.files.write(projectLocal, JSON.stringify({ permissions: { ask: ['PowerShell(teamrig queue *)'] } }));
+    await kit.files.write(managedFile, JSON.stringify({ autoMode: { soft_deny: ['Never run teamrig deploy'] } }));
+    await kit.files.write(managedDropIn, JSON.stringify({ permissions: { deny: ['Bash(teamrig pr *)'] } }));
+    await kit.files.write(managedHidden, JSON.stringify({ permissions: { deny: ['Bash(teamrig list *)'] } }));
+
+    const rows = await installRows(kit, undefined, { platform: 'linux' });
+    assert.equal(rows.length, 1, rows.join('\n'));
+    const expected =
+      `AUTOMODE-BLOCKED 4 rule(s) stop or ask before teamrig commands (` +
+      `permissions.deny deny: Bash(teamrig merge:*) in ${projectShared}; ` +
+      `permissions.ask ask: PowerShell(teamrig queue *) in ${projectLocal}; ` +
+      `autoMode.soft_deny soft-deny: Never run teamrig deploy in ${managedFile}; ` +
+      `permissions.deny deny: Bash(teamrig pr *) in ${managedDropIn}): remove them in the AI CLI's settings; teamrig never edits them.`;
+    assert.ok(rows[0]?.includes(expected), rows.join('\n'));
+  });
+
+  it('skips an unreadable project or managed layer file and still reports block rules from the other layers', async () => {
+    const kit = await installed();
+    const projectShared = join(APP, '.claude', 'settings.json');
+    const projectLocal = join(APP, '.claude', 'settings.local.json');
+    await kit.files.write(projectShared, '{ not json');
+    await kit.files.write(projectLocal, JSON.stringify({ permissions: { deny: ['Bash(teamrig queue:*)'] } }));
+
+    const rows = await installRows(kit, undefined, { platform: 'linux' });
+    assert.equal(rows.length, 1, rows.join('\n'));
+    assert.ok(rows[0]?.includes(`AUTOMODE-BLOCKED 1 rule(s) stop or ask before teamrig commands (permissions.deny deny: Bash(teamrig queue:*) in ${projectLocal})`), rows.join('\n'));
   });
 });
 
