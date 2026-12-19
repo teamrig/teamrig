@@ -4287,6 +4287,13 @@ names are machine-wide.
 - `hiring.policy`: `off` refuses every hire; `owner` (the default) needs `--approved-by "<who>"`, after you ask
   the owner; `lead` lets the lead hire; `automatic` is `lead`, and a hired session whose last
   open task closes is asked once, at its next turn end, to write its handover, never to retire.
+- Under `owner`, once the owner enrolled a key (`owner.proof`), the owner's key approves a hire, not a typed name:
+  `--approved-by` is refused, and `--yes` runs only in the owner's own terminal (refused under `$CLAUDECODE` and where
+  an agent's run cannot be told), `--session` naming the hiring lead. The key signs the hire as planned, its review
+  day and launch filled in; a declined, turned-down or unverified proof writes nothing, and a hire or team changed
+  while the key was asked refuses the write. The hire records "the owner's key" as its approver. Without `--yes` any
+  run shows it. A keep takes no key, as it adds no session. While no key is enrolled, a hire under `owner` ends with a
+  NOTE that only a typed name approved it.
 - No cap counts hires; one the host has no room for starts home (below). A hire has no fixed daily budget: like any
   session, its part of the team's follows its share and queued work ([teamrig budget](#teamrig-budget)).
 - Its review day is `--review`, else `hiring.reviewDays` (7) days on.
@@ -4307,7 +4314,7 @@ names are machine-wide.
 - A burst hire (`--burst`) is for the burst in force ([teamrig burst start](#teamrig-burst-start)), within that burst's
   `--hires`. It runs on the lead's model at no lower effort: another `--model` or a lower
   `--effort` is refused. Under `hiring.policy` `owner` the burst's approver approves it unless `--approved-by`
-  names one. `teamrig check` flags it RETIRE-DUE once the burst is over.
+  names one; once an owner key is enrolled, the owner's key signs each burst hire, as a burst's approver is typed. `teamrig check` flags it RETIRE-DUE once the burst is over.
 
 Hiring a retired id again is a rehire: the same command. It shows the retire it comes back
 from and its handover, and measures its last Claude Code session (the one that last ran `inbox read` as it): it can
@@ -4326,9 +4333,11 @@ Flags:
 - `--model <model>`: the model it starts on; the lead's own by default. A name the host does not run is refused.
 - `--effort <level>`: the effort it starts at; the lead's own by default.
 - `--review <YYYY-MM-DD>`: its review day, or the new one of a hired session kept.
-- `--approved-by "<who>"`: who approved it; needed under `hiring.policy` `owner`.
+- `--approved-by "<who>"`: who approved it; needed under `hiring.policy` `owner` while no owner key is enrolled,
+  refused once one is.
 - `--burst`: hire it for the burst in force.
-- `--yes`: write it.
+- `--yes`: write it; under `hiring.policy` `owner` with an owner key enrolled, in the owner's own terminal, after the
+  owner's key signed it.
 
 Example:
 
