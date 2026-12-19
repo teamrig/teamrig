@@ -233,3 +233,57 @@ describe('Claude Code permissions: the rules that block a teamrig command (T6902
     assert.deepEqual(found({}), []);
   });
 });
+
+describe('Claude Code permissions: settings layers and per-file blockRules', () => {
+  it('places user, project, local and platform managed settings (file and drop-in directory)', () => {
+    const placeOf = (place: ReturnType<typeof hostPermissions.denyRules.places>[number]): string =>
+      `${place.loads} ${place.kind} ${place.kind === 'file' ? place.path : place.folder}`;
+    const forRun = (env: Record<string, string>, platform: NodeJS.Platform) => permissionsOver(hostPaths(env, platform), env, platform).denyRules;
+
+    const linuxPlaces = forRun({}, 'linux').places('/people/ada', '/work/app');
+    assert.deepEqual(linuxPlaces.slice(-2).map(placeOf), [
+      'always file /etc/claude-code/managed-settings.json',
+      'always folder /etc/claude-code/managed-settings.d',
+    ]);
+    const dropIn = linuxPlaces[linuxPlaces.length - 1];
+    assert.ok(dropIn !== undefined && dropIn.kind === 'folder');
+    assert.equal(dropIn.pathOf('10-security.json'), '/etc/claude-code/managed-settings.d/10-security.json');
+    assert.equal(dropIn.pathOf('.hidden.json'), undefined);
+    assert.equal(dropIn.pathOf('notes.txt'), undefined);
+
+    assert.deepEqual(forRun({}, 'darwin').places('/people/ada', '/work/app').slice(-2).map(placeOf), [
+      'always file /Library/Application Support/ClaudeCode/managed-settings.json',
+      'always folder /Library/Application Support/ClaudeCode/managed-settings.d',
+    ]);
+
+    assert.deepEqual(forRun({}, 'win32').places('C:\\people\\ada', 'C:\\work\\app').slice(-2).map(placeOf), [
+      'always file C:\\Program Files\\ClaudeCode\\managed-settings.json',
+      'always folder C:\\Program Files\\ClaudeCode\\managed-settings.d',
+    ]);
+    assert.deepEqual(forRun({ ProgramFiles: 'D:\\Apps' }, 'win32').places('C:\\people\\ada', 'C:\\work\\app').slice(-2).map(placeOf), [
+      'always file D:\\Apps\\ClaudeCode\\managed-settings.json',
+      'always folder D:\\Apps\\ClaudeCode\\managed-settings.d',
+    ]);
+    assert.deepEqual(forRun({ PROGRAMFILES: 'E:\\Programs' }, 'win32').places('C:\\people\\ada', 'C:\\work\\app').slice(-2).map(placeOf), [
+      'always file E:\\Programs\\ClaudeCode\\managed-settings.json',
+      'always folder E:\\Programs\\ClaudeCode\\managed-settings.d',
+    ]);
+  });
+
+  it('reads block rules per file text through denyRules.blockRules and refuses invalid JSON without quoting it', () => {
+    const perFile = hostPermissions.denyRules.blockRules;
+    assert.ok(perFile !== undefined);
+    const text = JSON.stringify({
+      permissions: { deny: ['Bash(teamrig merge:*)'], ask: ['PowerShell(teamrig queue *)'] },
+      autoMode: { soft_deny: ['Never run teamrig deploy'] },
+    });
+    assert.deepEqual(valueOf(perFile(`\u{FEFF}${text}`, 'teamrig')), [
+      { setting: 'permissions.deny', rule: 'Bash(teamrig merge:*)', effect: 'deny' },
+      { setting: 'permissions.ask', rule: 'PowerShell(teamrig queue *)', effect: 'ask' },
+      { setting: 'autoMode.soft_deny', rule: 'Never run teamrig deploy', effect: 'soft-deny' },
+    ]);
+    const bad = perFile('{ secret-token', 'teamrig');
+    assert.equal(bad.ok, false);
+    assert.ok(!bad.ok && !bad.problem.includes('secret-token'));
+  });
+});
