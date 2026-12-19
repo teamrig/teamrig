@@ -57,6 +57,24 @@ Home-folder lines, a second run:
   the Windows credential store, not a file under the home folder, so there is no login file to deny on Windows. macOS
   and Linux are unproved.
 
+Shared config layer, a third run:
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `agy` `1.6.1`
+- **Date:** `2026-12-19`
+- **What was run:** Under an isolated scratch home (`HOME` and `USERPROFILE`) and workspace, placed `command(...)` and
+  `read_file(...)` deny rules and a `command(...)` ask rule in `~/.gemini/config/config.json` under
+  `userSettings.globalPermissionGrants`, plus `command(...)` deny rules in `~/.gemini/antigravity-cli/settings.json`,
+  `<workspace>/.agents/settings.json`, `<workspace>/.agents/settings.local.json`, `<workspace>/.gemini/settings.json`,
+  `<workspace>/.gemini/antigravity-cli/settings.json` and `~/.gemini/config/projects/<id>.json`
+  (`permissionGrants.permissionGrants`), and ran `agy --no-server --print` calls against each target.
+- **What was seen:** `~/.gemini/antigravity-cli/settings.json` (`permissions.deny` and `permissions.ask`) and
+  `~/.gemini/config/config.json` (`userSettings.globalPermissionGrants.deny` for both `command(...)` and
+  `read_file(...)`, and `userSettings.globalPermissionGrants.ask` for `command(...)`) were enforced (`deny` refused
+  even under `toolPermission: "always-proceed"`, and `ask` triggered the permission prompt and auto-denied in headless
+  mode even with `permissions.allow: ["command(*)"]`). None of the workspace settings files or project JSON grant files
+  blocked commands in headless runs.
+
 ## `budget.transcripts`
 
 - **OS:** Windows (`win32`)

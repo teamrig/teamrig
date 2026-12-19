@@ -878,10 +878,10 @@ source checkout or a host whose folder is not on the machine never shows it, AUT
 person's permission settings, AUTOMODE-WIPED: the settings file no longer holds the allow rules `automode install`
 wrote there (its record in teamrig's home names them) nor any of the team's lines, so something rewrote the file
 whole and teamrig commands stop at a prompt or auto mode's classifier, AUTOMODE-MISSING: install never ran on this
-machine or part of it is gone, AUTOMODE-BLOCKED: a rule in the AI CLI's settings stops or asks before a teamrig
-command (a `permissions.deny` or `permissions.ask` rule on `teamrig` or one of its subcommands, an
-`autoMode.soft_deny` line naming it, on Codex CLI a `forbidden` or `prompt` `prefix_rule` on `teamrig` in any rules
-file it loads), listed with its setting and file for you to remove, as teamrig never edits it; the first
+machine or part of it is gone, AUTOMODE-BLOCKED: a rule in any settings or rules layer the AI CLI loads (user, project, local, managed or shared
+settings, or on Codex CLI any rules file it loads) stops or asks before a teamrig command (a `permissions.deny`,
+`permissions.ask`, `userSettings.globalPermissionGrants` or `autoMode.soft_deny` rule, or a `forbidden` or `prompt`
+`prefix_rule`), listed with its setting and file for you to remove, as teamrig never edits it; the first
 two name `teamrig automode install --yes`, which `doctor` and the session start say too, FIVE-HOUR: the account's five-hour
 window has reached 80% [budget.fiveHourWarnPct] or rises fast enough to fill before it resets, and at 100% every
 session stalls until that reset; it is raised once a window, and a plan with no such window never shows it,
