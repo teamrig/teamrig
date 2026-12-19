@@ -37,6 +37,17 @@ describe('teamrig skills step', () => {
     assert.match(lines[1] ?? '', /git fetch origin pull\/<number>\/head/);
   });
 
+  it("prints GitHub's route for a fix inside a private report: a pull request from the reporter's fork, never a merge from the advisory page", async () => {
+    const lines = printed(await new CliHarness(GITHUB_TEAM).run(['skills', 'step', 'codehost.private-report-fix']));
+    assert.equal(lines[0], 'GitHub:');
+    for (const rule of [/never merge from the advisory page/, /a pull request on the repository from their own fork/, /worded as a hardening/]) assert.match(lines[1] ?? '', rule);
+  });
+
+  it('prints the neutral route for a fix inside a private report where no connector serves it', async () => {
+    const lines = printed(await new CliHarness({ ...TEAM, connectors: { jira: { site: 'https://example.atlassian.net' } } }).run(['skills', 'step', 'codehost.private-report-fix']));
+    assert.deepEqual(lines, ['No connector in use here serves codehost.private-report-fix; GitHub would.', STEPS['codehost.private-report-fix'].fallback]);
+  });
+
   it("picks the connector by --for's ref prefix, whatever the team config uses", async () => {
     const lines = printed(await new CliHarness().run(['skills', 'step', 'tracker.link-child', '--for', 'gh:owner/name#12']));
     assert.equal(lines[0], 'GitHub:');

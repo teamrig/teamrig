@@ -4818,7 +4818,7 @@ Prints how the tool your team uses does one step a skill names, when no teamrig 
 tracker files a child issue under its parent, where the code host takes a private security report. A skill says
 "run `teamrig skills step <id>` and follow it", so it stays the same whichever host and tools a team runs. The steps
 are `tracker.link-child`, `codehost.private-report`, `codehost.fetch-outside-change`, `host.rename`,
-`host.slim-setup`, `host.denial-sources`, `host.hooks-file` and `host.skills-folder`. A host step prints the running host's text; a connector step prints
+`host.slim-setup`, `host.denial-sources`, `host.hooks-file`, `host.skills-folder` and `codehost.private-report-fix`. A host step prints the running host's text; a connector step prints
 the text of each connector the team config uses, or only the one `--for` names. When none in use serves the step it
 prints the step's neutral line and the tools that would serve it. Only the tools teamrig ships print a text.
 Refused (exit 64): an id that is no step, `--for` on a host step, or a ref no connector's prefix starts.
