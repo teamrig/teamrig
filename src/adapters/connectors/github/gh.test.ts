@@ -1390,6 +1390,7 @@ describe('isAdvisoryCollaboratorsEdit', () => {
 
   it("refuses any other key (the advisory's state, text or credits), a list of other things, another method, flag or path, or an id that is not one", () => {
     const good = advisoryCollaboratorsCall('acme/web', GHSA, ['a-user'], []);
+    const body = good.input ?? '';
     const withBody = (input: unknown): GhCall => ({ args: good.args, input: JSON.stringify(input) });
     const refused: GhCall[] = [
       withBody({ collaborating_users: ['a-user'], collaborating_teams: [], state: 'published' }),
@@ -1402,13 +1403,13 @@ describe('isAdvisoryCollaboratorsEdit', () => {
       withBody({ collaborating_users: [], collaborating_teams: ['Not A Slug'] }),
       { args: good.args, input: 'not json' },
       { args: good.args },
-      { args: ['api', `repos/acme/web/security-advisories/${GHSA}`, '-X', 'POST', '--input', '-'], input: good.input },
-      { args: ['api', `repos/acme/web/security-advisories/${GHSA}`, '-X', 'PATCH', '--input', 'body.json'], input: good.input },
-      { args: [...good.args, '-f', 'state=published'], input: good.input },
-      { args: ['api', 'repos/acme/web/security-advisories/GHSA-1111-2222-3333', '-X', 'PATCH', '--input', '-'], input: good.input },
-      { args: ['api', `repos/acme/web/security-advisories/${GHSA}/cve`, '-X', 'PATCH', '--input', '-'], input: good.input },
-      { args: ['api', `repos/acme/../security-advisories/${GHSA}`, '-X', 'PATCH', '--input', '-'], input: good.input },
-      { args: ['api', `repos/acme/web/issues/${GHSA}`, '-X', 'PATCH', '--input', '-'], input: good.input },
+      { args: ['api', `repos/acme/web/security-advisories/${GHSA}`, '-X', 'POST', '--input', '-'], input: body },
+      { args: ['api', `repos/acme/web/security-advisories/${GHSA}`, '-X', 'PATCH', '--input', 'body.json'], input: body },
+      { args: [...good.args, '-f', 'state=published'], input: body },
+      { args: ['api', 'repos/acme/web/security-advisories/GHSA-1111-2222-3333', '-X', 'PATCH', '--input', '-'], input: body },
+      { args: ['api', `repos/acme/web/security-advisories/${GHSA}/cve`, '-X', 'PATCH', '--input', '-'], input: body },
+      { args: ['api', `repos/acme/../security-advisories/${GHSA}`, '-X', 'PATCH', '--input', '-'], input: body },
+      { args: ['api', `repos/acme/web/issues/${GHSA}`, '-X', 'PATCH', '--input', '-'], input: body },
     ];
     for (const call of refused) {
       assert.equal(isAdvisoryCollaboratorsEdit(call), false, `${call.args.join(' ')} ${call.input ?? ''}`);
