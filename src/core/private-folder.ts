@@ -14,8 +14,25 @@ export type PrivateFolderOutcome =
   | { readonly kind: 'not-owned'; readonly path: string; readonly uid: number }
   | { readonly kind: 'not-posix'; readonly path: string };
 
-/** Makes a folder the user's alone: creates it so, or tightens one the user owns. */
+/**
+ * What making a folder private did, with the line a kit command prints for it. The port hands the line over so its
+ * callers on the session-start hook path import this module as types only: that hook's load ceiling has no room for it.
+ */
+export interface PrivateFolderReport {
+  readonly outcome: PrivateFolderOutcome;
+  /** The line to print or log, or undefined when it did nothing worth telling. */
+  readonly line: string | undefined;
+  /** Whether it wrote to the disk: created the folder or changed its mode. */
+  readonly wrote: boolean;
+}
+
+/** Makes a folder the user's alone: creates it so, or tightens one the user owns, and reports what it did. */
 export interface PrivateFolder {
+  ensure(path: string): Promise<PrivateFolderReport>;
+}
+
+/** The steps that make a folder private, before their outcome is reported. */
+export interface FolderPrivacy {
   ensure(path: string): Promise<PrivateFolderOutcome>;
 }
 
@@ -50,7 +67,7 @@ export interface PosixFolderOps {
  * owns with a group or other bit is set to 0700, so a kit home a teamrig before T7239 left 0755 under the usual umask 022
  * heals at the next start; one another account owns is left as it is, since only that account or root may change it.
  */
-export function posixPrivateFolder(ops: PosixFolderOps): PrivateFolder {
+export function posixPrivateFolder(ops: PosixFolderOps): FolderPrivacy {
   return {
     async ensure(path) {
       const found = await ops.stat(path);
@@ -71,8 +88,13 @@ export function posixPrivateFolder(ops: PosixFolderOps): PrivateFolder {
   };
 }
 
+/** A private folder that reports each outcome of `privacy`. */
+export function reportedPrivateFolder(privacy: FolderPrivacy): PrivateFolder {
+  return { ensure: async (path) => privateFolderReport(await privacy.ensure(path)) };
+}
+
 /** Where no POSIX modes exist: nothing to set. */
-export const NO_POSIX_MODES: PrivateFolder = { ensure: async (path) => ({ kind: 'not-posix', path }) };
+export const NO_POSIX_MODES: PrivateFolder = reportedPrivateFolder({ ensure: async (path) => ({ kind: 'not-posix', path }) });
 
 /** A folder's stat, or undefined when nothing is there; throws when something other than a folder is. */
 async function folderStatOf(path: string): Promise<PosixFolderStat | undefined> {
@@ -95,14 +117,16 @@ export function nodePrivateFolder(platform: NodeJS.Platform, uid: number | undef
   if (platform === 'win32' || uid === undefined) {
     return NO_POSIX_MODES;
   }
-  return posixPrivateFolder({
-    stat: folderStatOf,
-    makeFolder: async (path, mode) => {
-      await mkdir(path, { recursive: true, mode });
-    },
-    chmod,
-    uid,
-  });
+  return reportedPrivateFolder(
+    posixPrivateFolder({
+      stat: folderStatOf,
+      makeFolder: async (path, mode) => {
+        await mkdir(path, { recursive: true, mode });
+      },
+      chmod,
+      uid,
+    }),
+  );
 }
 
 /** The octal text of permission bits, `755`. */
@@ -131,4 +155,9 @@ export function privateFolderLine(outcome: PrivateFolderOutcome): string | undef
     case 'not-posix':
       return undefined;
   }
+}
+
+/** An outcome with its line and whether it wrote. */
+export function privateFolderReport(outcome: PrivateFolderOutcome): PrivateFolderReport {
+  return { outcome, line: privateFolderLine(outcome), wrote: privateFolderWrote(outcome) };
 }
