@@ -10,6 +10,7 @@ import {
   type ClientRules,
 } from './verbs.ts';
 import type { SqlClient } from './sql-run-text.ts';
+import { assertGrowsLinearly } from '../testing/time-bound.ts';
 
 const DOCUMENT: ClientRules = { nodeClients: [{ module: 'docstore', vocabulary: 'document' }], clientReceivers: [] };
 const KEY_VALUE: ClientRules = { nodeClients: [{ module: 'kvstore', vocabulary: 'key-value' }], clientReceivers: [] };
@@ -169,11 +170,11 @@ describe('clientWritesIn', () => {
     assert.deepEqual(clientWritesIn("import Kv from 'kvstore'; await $client.set(k, 1); a.b$.rename(x, y)", KEY_VALUE), ['set']);
   });
 
-  it('reads past a 64 KiB run of name characters with $ in it, which calls nothing, within two seconds', () => {
-    const code = "import Kv from 'kvstore'; " + 'a$'.repeat(32768) + '; await client.del(k)';
-    const started = performance.now();
-    assert.deepEqual(clientWritesIn(code, KEY_VALUE), ['del']);
-    assert.ok(performance.now() - started < 2000, `took ${Math.round(performance.now() - started)} ms`);
+  it('reads past a 64 KiB run of name characters with $ in it, which calls nothing, in linear time', () => {
+    const code = (pairs: number): string => "import Kv from 'kvstore'; " + 'a$'.repeat(pairs) + '; await client.del(k)';
+    assertGrowsLinearly('a run of a$', code, (text) => assert.deepEqual(clientWritesIn(text, KEY_VALUE), ['del']), {
+      base: 4096,
+    });
   });
 });
 
@@ -440,13 +441,15 @@ describe('sqlWritesIn', () => {
     assert.deepEqual(sqlWritesIn("SELECT $$, '$$ -- ', 'x'; DROP TABLE t", 'mysql'), ['DROP']);
   });
 
-  it('reads a 256 KiB run of one character or quote within two seconds, for each client (#2536)', () => {
+  it('reads a 256 KiB run of one character or quote in linear time, for each client (#2536)', () => {
     for (const client of CLIENTS) {
       for (const run of ['a', '1', '$', '$a', "'", '"', '/*', '-', ':', "E'' ", '\n', '\\g', '[', ' ', '\t', 'use a ', '--', '---']) {
-        const started = performance.now();
-        sqlWritesIn(run.repeat(Math.ceil((256 * 1024) / run.length)), client);
-        sqlWritesIn(`use a${run.repeat(Math.ceil((256 * 1024) / run.length))}x`, client);
-        assert.ok(performance.now() - started < 2000, `${client} ${JSON.stringify(run)}: ${Math.round(performance.now() - started)} ms`);
+        const make = (bytes: number): string => run.repeat(Math.ceil(bytes / run.length));
+        const read = (text: string): void => {
+          sqlWritesIn(text, client);
+          sqlWritesIn(`use a${text}x`, client);
+        };
+        assertGrowsLinearly(`${client} ${JSON.stringify(run)}`, make, read, { base: 32 * 1024 });
       }
     }
   });
@@ -457,12 +460,12 @@ describe('sqlWritesIn', () => {
     assert.deepEqual(sqlWritesIn('SELECT a$b$c -- x\nDROP TABLE t', 'psql'), ['DROP']);
   });
 
-  it('reads a 4 MiB file of print lines, comments and dollar signs within two seconds (#2536)', () => {
+  it('reads a 4 MiB file of print lines, comments and dollar signs in linear time (#2536)', () => {
     const line = "\\echo '== a count' -- and a comment\n/* drop */ SELECT $1, a$b, $$x$$;\n";
-    const big = line.repeat(Math.ceil((4 * 1024 * 1024) / line.length));
-    const started = performance.now();
-    assert.deepEqual(sqlWritesIn(big, 'psql'), []);
-    assert.ok(performance.now() - started < 2000, `took ${Math.round(performance.now() - started)} ms`);
+    const file = (bytes: number): string => line.repeat(Math.ceil(bytes / line.length));
+    assertGrowsLinearly('a psql file', file, (text) => assert.deepEqual(sqlWritesIn(text, 'psql'), []), {
+      base: 512 * 1024,
+    });
   });
 
   it('reads an unclosed comment or string to the end, a write after an unclosed string still counting (#2536)', () => {

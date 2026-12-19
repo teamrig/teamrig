@@ -198,14 +198,44 @@ jobs:
         with:
           subject-path: teamrig-v${{ needs.build.outputs.version }}.integrity.json
 
+  kit-gate:
+    name: kit gate (${{ matrix.os }})
+    # The built dist installed as a user's machine runs it, on every OS, before any channel can take it (T7071): into a
+    # scratch kit home, fresh, upgraded from each older release tools/ci/kit-gate.json pins and rolled back, every call
+    # through the kit launcher. It runs no npm package: the gate's tools load none, and the dist is the build's.
+    needs: build
+    if: ${{ always() && needs.build.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.build.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: plugins/teamrig/dist
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - run: node tools/ci/kit-gate-cli.ts
+
   publish:
     name: publish to the preview branch
     # The preview channel installs from the preview branch: main's released commit with the dist built above on top,
     # tagged v<version> (tools/release/publish.ts). Its first commit descends from the release branch, which stable
     # installs read and which only moves along preview's chain (T5133). It runs no npm package, only the repo's own
-    # reviewed code. It waits for the attestation, so no release is published that `kit update` would refuse.
-    needs: [build, attest]
-    if: ${{ always() && needs.build.result == 'success' && needs.attest.result == 'success' }}
+    # reviewed code. It waits for the attestation, so no release is published that `kit update` would refuse, and for
+    # the kit gate on every OS, so none is published that a user's machine cannot install, upgrade to or roll back from.
+    needs: [build, attest, kit-gate]
+    if: ${{ always() && needs.build.result == 'success' && needs.attest.result == 'success' && needs.kit-gate.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # The rulesets let one actor create or move the release and preview branches and a v<version> tag: a deploy key, whose private

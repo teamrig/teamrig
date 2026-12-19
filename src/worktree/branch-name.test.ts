@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_BRANCHES } from '../config/defaults.ts';
 import type { BranchesConfig } from '../config/types.ts';
+import { assertGrowsLinearly } from '../testing/time-bound.ts';
 import {
   type BranchTask,
   type BranchWords,
@@ -76,12 +77,10 @@ describe('branchPatternRefusal (#1433)', () => {
     const branches: BranchesConfig = { ...DEFAULT_BRANCHES, pattern: `${Array(6).fill('{slug}').join('-')}/{id}` };
     // A backtracking regex takes seconds at 120 characters, growing as the length to the sixth power; a matcher that
     // lists every end of every start takes seconds at 10,000.
-    for (const words of [80, 3_400]) {
-      const branch = `${'ab-'.repeat(words)}ab/x`;
-      const started = performance.now();
-      assert.match(branchPatternRefusal(branch, branches) ?? '', /does not match/);
-      assert.ok(performance.now() - started < 1000, `${branch.length} characters took ${Math.round(performance.now() - started)} ms`);
-    }
+    const branchOf = (words: number): string => `${'ab-'.repeat(words)}ab/x`;
+    const refuses = (branch: string): void => assert.match(branchPatternRefusal(branch, branches) ?? '', /does not match/);
+    refuses(branchOf(80));
+    assertGrowsLinearly('a long miss', branchOf, refuses, { base: 425 });
     assert.equal(branchPatternRefusal(`${'ab-'.repeat(3_400)}ab/t1`, branches), undefined, 'a long name it makes');
   });
 

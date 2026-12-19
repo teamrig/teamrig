@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { runsOf } from '../package-guard/programs.ts';
 import type { ShellDialect } from '../push-guard/tokenizer.ts';
+import { assertGrowsLinearly } from '../testing/time-bound.ts';
 import { credentialWriteFindings, scriptCredentialWriteFindings } from './credential-writes.ts';
 
 /** How the guard names each store write in `line`, read in `dialect`. */
@@ -97,11 +98,13 @@ describe('credentialWriteFindings (T6681)', () => {
   });
 
   it('reads a long line in time in proportion to it', () => {
-    const line = `gh ${'gh git git-credential-x security secret-tool cmdkey vaultcmd keyring credential auth '.repeat(10_000)}x`;
-    const runs = runsOf(line, { cwd: 'C:/w', home: 'C:/u', dialect: 'bash' });
-    const started = performance.now();
-    credentialWriteFindings(line, runs);
-    assert.ok(performance.now() - started < 1000);
+    const lineOf = (copies: number) => {
+      const line = `gh ${'gh git git-credential-x security secret-tool cmdkey vaultcmd keyring credential auth '.repeat(copies)}x`;
+      return { line, runs: runsOf(line, { cwd: 'C:/w', home: 'C:/u', dialect: 'bash' }) };
+    };
+    assertGrowsLinearly('a long line of store programs', lineOf, ({ line, runs }) => credentialWriteFindings(line, runs), {
+      base: 1_250,
+    });
   });
 });
 

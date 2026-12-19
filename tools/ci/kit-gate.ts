@@ -1,0 +1,424 @@
+import { join } from 'node:path';
+import { teamConfigFile } from '../../src/core/home.ts';
+import { isRecord, recordField, stringField } from '../lib/guards.ts';
+import type { RunRequest, RunResult } from './dist-smoke.ts';
+import type { SpawnOptions } from './spawn-run.ts';
+
+/**
+ * The kit-home release gate (T7071, after incident T7063): what a user's machine runs, the release installed into a kit
+ * home and every call made through its kit launcher (`<kit home>/bin/teamrig.mjs`, what PATH and the hook lines of a
+ * host with no plugin run). fresh-install.ts runs the plugin's own bin and never the launcher, so a launcher that
+ * refuses every call (0.562.0) and a `kit use` that keeps the old launcher (T7072) both passed it. Three runs, each in
+ * its own scratch home:
+ * - fresh: the built release installed by `kit install`, then the calls;
+ * - upgrade and rollback, per older release FROM (current stable and the oldest one supported): FROM installed by its
+ *   own code, the calls; the built release installed over it, the calls; `kit use FROM` back, the calls; `kit use
+ *   --latest` by the built release's code, as a session's plugin runs it, the calls; FROM's `kit install` again, which
+ *   must leave the built release current, the calls.
+ * The calls: `--version` names the version expected to run, `add` makes a task, `list` shows every task made so far
+ * (a register made on one version reads on the next and on the one rolled back to), `doctor` runs to its report, and
+ * the guard hook entry of each shipped AI CLI passes a harmless tool call.
+ */
+
+/**
+ * A release the gate installs: its version, the commit its tag names, its plugin folder holding the built dist, and
+ * the AI CLIs it ships (its config schema's `hosts` enum, schemaHosts).
+ */
+export interface GateRelease {
+  readonly version: string;
+  readonly commit: string;
+  readonly plugin: string;
+  readonly hosts: readonly string[];
+}
+
+export interface GateInput {
+  /** The scratch root; each run's home is a folder under it. */
+  readonly root: string;
+  readonly nodePath: string;
+  /** The release this checkout built. */
+  readonly built: GateRelease;
+  /** The older releases upgraded from and rolled back to, each cloned at its tag. */
+  readonly from: readonly GateRelease[];
+  /** The PATH programs are found on (git, node). */
+  readonly path: string;
+}
+
+export interface GateStep {
+  readonly label: string;
+  readonly request: RunRequest;
+  readonly cwd: string;
+  /** What is wrong with the step's result, or undefined when it ran as it must. */
+  readonly check: (result: RunResult) => string | undefined;
+}
+
+/** One home's run: its folder and its steps in order, each needing the ones before. */
+export interface GateRun {
+  readonly name: string;
+  readonly home: string;
+  readonly steps: readonly GateStep[];
+}
+
+export const TEAM = 'gate';
+export const LEAD = 'lead';
+export const WORKER = 'web';
+
+/** The words in a call's output that say the launcher or the kit refused the code it was to run. */
+const REFUSALS = /teamrig files changed|not in the list|refus/iu;
+
+/** The kit home, the project and the launcher of one run's home. */
+export function homeLayout(home: string): { readonly kit: string; readonly project: string; readonly launcher: string } {
+  const kit = join(home, '.teamrig');
+  return { kit, project: join(home, 'project'), launcher: join(kit, 'bin', 'teamrig.mjs') };
+}
+
+/**
+ * A run's environment: the home for every tool, a kit home inside it, git with no system config and no prompt, and
+ * nothing else inherited but what Windows needs to start programs. No AI CLI's mark of an agent's run is set, since
+ * kit install and kit use are the person's alone, and no team or session, so the runner's own never leaks in.
+ */
+export function gateEnv(input: Pick<GateInput, 'path'>, home: string, inherited: Readonly<Record<string, string | undefined>>): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const key of ['SystemRoot', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'TMPDIR']) {
+    const value = inherited[key];
+    if (value !== undefined) env[key] = value;
+  }
+  return {
+    ...env,
+    HOME: home,
+    USERPROFILE: home,
+    PATH: input.path,
+    TEAMRIG_HOME: homeLayout(home).kit,
+    CLAUDE_CONFIG_DIR: join(home, '.claude'),
+    CODEX_HOME: join(home, '.codex'),
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_AUTHOR_NAME: 'dev',
+    GIT_AUTHOR_EMAIL: 'dev@example.com',
+    GIT_COMMITTER_NAME: 'dev',
+    GIT_COMMITTER_EMAIL: 'dev@example.com',
+  };
+}
+
+function exitsZero(label: string): (result: RunResult) => string | undefined {
+  return (result) => (result.status === 0 ? undefined : `${label}: exit ${result.status ?? 'none'}: ${said(result)}`);
+}
+
+function said(result: RunResult): string {
+  return `${result.stdout}${result.stderr}`.trim().split('\n').slice(-3).join(' | ');
+}
+
+/** The release's own CLI, as its plugin runs it: `node <plugin>/dist/cli/main.js`. */
+function cli(input: GateInput, release: GateRelease, args: readonly string[]): RunRequest {
+  return { file: input.nodePath, args: [join(release.plugin, 'dist', 'cli', 'main.js'), ...args], input: '' };
+}
+
+/** A call through the kit launcher, as PATH's `teamrig` and a host's hook line make it. */
+function viaLauncher(input: GateInput, home: string, args: readonly string[], stdin: string = ''): RunRequest {
+  return { file: input.nodePath, args: [homeLayout(home).launcher, ...args], input: stdin };
+}
+
+function kitInstall(input: GateInput, home: string, release: GateRelease): GateStep {
+  const label = `${release.version}'s kit install`;
+  return { label, request: cli(input, release, ['kit', 'install', '--tag', `v${release.version}`, '--commit', release.commit, '--yes']), cwd: home, check: exitsZero(label) };
+}
+
+/** The project a team needs, set up once per home before the team is made. */
+function projectSteps(home: string): readonly GateStep[] {
+  const { project } = homeLayout(home);
+  const git = (label: string, args: readonly string[], cwd: string): GateStep => ({ label, request: { file: 'git', args, input: '' }, cwd, check: exitsZero(label) });
+  return [git('git init the project', ['init', '-q', project], home), git('git commit the project', ['commit', '-q', '--allow-empty', '-m', 'init'], project)];
+}
+
+/**
+ * The AI CLIs a run's team runs on: those every release in the run ships. A team config naming a host an older
+ * release does not know is refused by it (0.567.0 and opencode), as it is for a user who rolls back below the release
+ * that brought a host they use; the gate proves the moves of a team each release can run.
+ */
+export function sharedHosts(releases: readonly GateRelease[]): readonly string[] {
+  const [first, ...rest] = releases;
+  return (first?.hosts ?? []).filter((host) => rest.every((release) => release.hosts.includes(host)));
+}
+
+/** The team the calls work in, set to run on `hosts`, so each one's guard hook takes its calls. */
+function teamSteps(input: GateInput, home: string, hosts: readonly string[]): readonly GateStep[] {
+  const { project } = homeLayout(home);
+  const step = (label: string, args: readonly string[]): GateStep => ({ label, request: viaLauncher(input, home, args), cwd: project, check: exitsZero(label) });
+  return [
+    step('team create through the launcher', ['team', 'create', TEAM, '--sessions', `${LEAD},${WORKER}`, '--lead', LEAD, '--project', project]),
+    {
+      label: 'the team runs on every AI CLI the releases ship',
+      request: { file: input.nodePath, args: ['-e', SET_HOSTS, teamConfigFile(homeLayout(home).kit, TEAM), JSON.stringify(hosts)], input: '' },
+      cwd: project,
+      check: exitsZero('the team runs on every AI CLI the releases ship'),
+    },
+  ];
+}
+
+/**
+ * Sets `hosts` in the team config file argv[1] to the JSON list argv[2], as the owner does in their editor: the key is
+ * the owner's, so no teamrig command writes it.
+ */
+const SET_HOSTS =
+  "const fs = require('node:fs'); const [file, hosts] = process.argv.slice(1); const config = JSON.parse(fs.readFileSync(file, 'utf8')); config.hosts = JSON.parse(hosts); fs.writeFileSync(file, JSON.stringify(config, null, 2) + '\\n');";
+
+/** The title of the task the calls make while `version` runs, at its `step` in the run. */
+export function taskTitle(version: string, step: number): string {
+  return `made on ${version} at step ${String(step)}`;
+}
+
+/** A harmless tool call a guard hook must let through. */
+export function hookPayload(project: string): string {
+  return JSON.stringify({ session_id: 'kit-gate', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'git status' }, cwd: project });
+}
+
+/**
+ * The calls after a move, all through the launcher: the version that runs, a task made, every task made so far
+ * listed, doctor to its report, and the guard hook entry of each AI CLI in `hosts`.
+ */
+export function callSteps(input: GateInput, home: string, version: string, titles: readonly string[], hosts: readonly string[]): readonly GateStep[] {
+  const { project } = homeLayout(home);
+  const at = `on ${version}`;
+  const call = (label: string, args: readonly string[], check: GateStep['check'], stdin?: string): GateStep => ({ label: `${label} ${at}`, request: viaLauncher(input, home, args, stdin), cwd: project, check });
+  const title = titles[titles.length - 1] ?? taskTitle(version, 0);
+  return [
+    call('--version', ['--version'], (result) => {
+      const zero = exitsZero(`--version ${at}`)(result);
+      if (zero !== undefined) return zero;
+      return result.stdout.includes(version) ? undefined : `--version ${at}: runs ${result.stdout.trim()}, not ${version}`;
+    }),
+    call('add', ['add', '--team', TEAM, '--session', LEAD, '--owner', WORKER, '--priority', 'p2', '--title', title, '--description', 'a gate task'], exitsZero(`add ${at}`)),
+    call('list', ['list', '--team', TEAM, '--all'], (result) => {
+      const zero = exitsZero(`list ${at}`)(result);
+      if (zero !== undefined) return zero;
+      const missing = titles.filter((each) => !result.stdout.includes(each));
+      return missing.length === 0 ? undefined : `list ${at}: the register no longer holds ${missing.join(', ')}`;
+    }),
+    // A scratch home has findings (no AI CLI, teamrig not on this run's PATH), so doctor's exit 1 is its report.
+    call('doctor', ['doctor', '--team', TEAM], (result) =>
+      (result.status === 0 || result.status === 1) && !REFUSALS.test(said(result)) ? undefined : `doctor ${at}: exit ${result.status ?? 'none'}: ${said(result)}`,
+    ),
+    ...hosts.map((host) =>
+      call(
+        `${host}'s guard hook`,
+        ['--launcher-entry', 'guard-main', '--launcher-event', 'PreToolUse', 'hook', 'guards', 'push-guard', 'secret-guard', '--host', host],
+        exitsZero(`${host}'s guard hook ${at}`),
+        hookPayload(project),
+      ),
+    ),
+  ];
+}
+
+/** The built release installed into an empty kit home, then the calls. */
+export function freshRun(input: GateInput): GateRun {
+  const home = join(input.root, 'fresh');
+  const titles = [taskTitle(input.built.version, 1)];
+  return {
+    name: `fresh ${input.built.version}`,
+    home,
+    steps: [
+      ...projectSteps(home),
+      kitInstall(input, home, input.built),
+      ...teamSteps(input, home, input.built.hosts),
+      ...callSteps(input, home, input.built.version, titles, input.built.hosts),
+    ],
+  };
+}
+
+/**
+ * From `from` up to the built release and back: FROM installed by its own code, the built one installed over it,
+ * `kit use FROM`, `kit use --latest` by the built code, and FROM's `kit install` again, which leaves the built one
+ * current; the calls after each, the register carried through all of them.
+ */
+export function upgradeRun(input: GateInput, from: GateRelease): GateRun {
+  const home = join(input.root, `from-${from.version}`);
+  const { built } = input;
+  const hosts = sharedHosts([from, built]);
+  const titles: string[] = [];
+  const calls = (version: string): readonly GateStep[] => {
+    titles.push(taskTitle(version, titles.length + 1));
+    return callSteps(input, home, version, [...titles], hosts);
+  };
+  const step = (label: string, request: RunRequest): GateStep => ({ label, request, cwd: home, check: exitsZero(label) });
+  return {
+    name: `${from.version} -> ${built.version} -> back`,
+    home,
+    steps: [
+      ...projectSteps(home),
+      kitInstall(input, home, from),
+      ...teamSteps(input, home, hosts),
+      ...calls(from.version),
+      kitInstall(input, home, built),
+      ...calls(built.version),
+      step(`kit use ${from.version} through the launcher (rollback)`, viaLauncher(input, home, ['kit', 'use', from.version, '--yes'])),
+      ...calls(from.version),
+      step(`kit use --latest by ${built.version}'s own code`, cli(input, built, ['kit', 'use', '--latest', '--yes'])),
+      ...calls(built.version),
+      kitInstall(input, home, from),
+      ...calls(built.version),
+    ],
+  };
+}
+
+/** Every run of the gate: fresh, then one upgrade and rollback per older release that is older than the built one. */
+export function gateRuns(input: GateInput): readonly GateRun[] {
+  return [freshRun(input), ...input.from.filter((from) => from.version !== input.built.version).map((from) => upgradeRun(input, from))];
+}
+
+export interface GateReport {
+  readonly log: readonly string[];
+  readonly findings: readonly string[];
+}
+
+/**
+ * Where the gate says each log line the moment it has it, and the clock that times each step. On a CI runner the gate
+ * takes minutes; a line said only at the end left a job cancelled at its time limit with no word of the step it was
+ * on or of which steps took the time (T7071).
+ */
+export interface GateWatch {
+  readonly say: (line: string) => void;
+  /** Milliseconds, from any fixed start. */
+  readonly now: () => number;
+}
+
+/**
+ * Runs each run's steps in order, stopping a run at its first failed step, since each needs the ones before. Each log
+ * line is said through `watch` as it is made, a step's with the seconds it took.
+ */
+export function runGate(runs: readonly GateRun[], run: (request: RunRequest, cwd: string, home: string) => RunResult, watch: GateWatch): GateReport {
+  const log: string[] = [];
+  const findings: string[] = [];
+  const add = (line: string): void => {
+    log.push(line);
+    watch.say(line);
+  };
+  for (const each of runs) {
+    add(`run ${each.name}`);
+    for (const step of each.steps) {
+      const started = watch.now();
+      const result = run(step.request, step.cwd, each.home);
+      const finding = step.check(result);
+      add(`  exit ${result.status ?? 'none'} ${step.label} (${((watch.now() - started) / 1000).toFixed(1)} s)`);
+      if (finding !== undefined) {
+        findings.push(`${each.name}: ${finding}`);
+        break;
+      }
+    }
+  }
+  return { log, findings };
+}
+
+/** An older release kit-gate.json pins: its version and the commit its tag names. */
+export interface PinnedRelease {
+  readonly version: string;
+  readonly commit: string;
+}
+
+/** The pinned releases kit-gate.json lists, or why its text is no such list. */
+export function pinnedReleases(text: string): readonly PinnedRelease[] | string {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return 'kit-gate.json is no JSON';
+  }
+  const listed: unknown = isRecord(value) ? value['from'] : undefined;
+  if (!Array.isArray(listed) || listed.length === 0) return 'kit-gate.json lists no "from" releases';
+  const pinned: PinnedRelease[] = [];
+  for (const entry of listed) {
+    const version = isRecord(entry) ? stringField(entry, 'version') : undefined;
+    const commit = isRecord(entry) ? stringField(entry, 'commit') : undefined;
+    if (version === undefined || !/^\d+\.\d+\.\d+$/u.test(version) || commit === undefined || !/^[0-9a-f]{40}$/u.test(commit)) {
+      return `kit-gate.json: ${JSON.stringify(entry)} is no {version: "x.y.z", commit: <40-character sha>}`;
+    }
+    pinned.push({ version, commit });
+  }
+  return pinned;
+}
+
+/**
+ * The AI CLIs a release ships, read from its config schema's text (`config.schema.json`, its `hosts` items enum): the
+ * hosts a team config may name on that release. A string says why the text names none.
+ */
+export function schemaHosts(text: string): readonly string[] | string {
+  let schema: unknown;
+  try {
+    schema = JSON.parse(text);
+  } catch {
+    return 'config.schema.json is no JSON';
+  }
+  const properties = isRecord(schema) ? recordField(schema, 'properties') : undefined;
+  const hosts = properties === undefined ? undefined : recordField(properties, 'hosts');
+  const items = hosts === undefined ? undefined : recordField(hosts, 'items');
+  const listed: unknown = items === undefined ? undefined : items['enum'];
+  if (!Array.isArray(listed) || listed.length === 0) return 'config.schema.json names no hosts (properties.hosts.items.enum)';
+  const named = listed.filter((each): each is string => typeof each === 'string');
+  return named.length === listed.length ? named : 'config.schema.json names a host that is no string';
+}
+
+/** The user's own Path, read and written unexpanded: what kit install's PATH step writes on Windows. */
+export interface UserPath {
+  readonly read: () => string;
+  readonly write: (value: string) => void;
+}
+
+/**
+ * Writes back the user Path read before the gate, when a kit install of the run changed it; true when it wrote. With no
+ * user Path to keep (no Windows), it writes nothing.
+ */
+export function restoreUserPath(saved: string | undefined, userPath: UserPath | undefined): boolean {
+  if (saved === undefined || userPath === undefined || userPath.read() === saved) return false;
+  userPath.write(saved);
+  return true;
+}
+
+/** One PowerShell command run with `env`: its exit status and output. */
+export type PowerShell = (command: string, env: Readonly<Record<string, string | undefined>>) => RunResult;
+
+/** Starts a program with no shell in between and waits for its end, as spawn-run.ts's spawnRun does. */
+export type Spawn = (request: RunRequest, options: SpawnOptions) => RunResult;
+
+/**
+ * PowerShell through `spawn`, with no profile and no prompt, its stdin empty so it never waits on one. It lives here,
+ * not in the CLI, so the call it makes is specced on every runner, not only on Windows.
+ */
+export function powerShell(spawn: Spawn, cwd: string, timeout: number): PowerShell {
+  return (command, env) => spawn({ file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-Command', command], input: '' }, { env, cwd, timeout });
+}
+
+/** Reads or writes the user's own Path on Windows, unexpanded, as kit install's PATH step writes it. */
+const USER_PATH_READ = "(Get-Item 'HKCU:\\Environment').GetValue('Path', $null, 'DoNotExpandEnvironmentNames')";
+const USER_PATH_WRITE = "Set-ItemProperty -Path 'HKCU:\\Environment' -Name Path -Value $env:KIT_GATE_USER_PATH -Type ExpandString";
+
+/**
+ * The user's own Path in the Windows registry, which Windows keeps apart from the process's, through `run`. The new
+ * value goes in an environment variable, never in the command, so no quoting of it can break the command.
+ */
+export function windowsUserPath(run: PowerShell, env: Readonly<Record<string, string | undefined>>): UserPath {
+  const checked = (command: string, commandEnv: Readonly<Record<string, string | undefined>>): string => {
+    const result = run(command, commandEnv);
+    if (result.status !== 0) throw new Error(`powershell failed (exit ${String(result.status)}): ${result.stderr.trim()}`);
+    return result.stdout.replace(/\r?\n$/u, '');
+  };
+  return {
+    read: () => checked(USER_PATH_READ, env),
+    write: (value) => {
+      checked(USER_PATH_WRITE, { ...env, KIT_GATE_USER_PATH: value });
+    },
+  };
+}
+
+/** The user Path a gate keeps: `restore` writes it back and returns the lines that report what it did. */
+export interface KeptUserPath {
+  readonly restore: () => readonly string[];
+}
+
+/**
+ * Reads the user Path before the gate, on Windows only: elsewhere kit install's PATH step writes no user-wide Path, so
+ * there is nothing to keep. The platform choice lives here, not in the CLI, so every arm is specced on any runner.
+ */
+export function keepUserPath(platform: NodeJS.Platform, run: PowerShell, env: Readonly<Record<string, string | undefined>>): KeptUserPath {
+  if (platform !== 'win32') return { restore: () => [] };
+  const userPath = windowsUserPath(run, env);
+  const saved = userPath.read();
+  return { restore: () => (restoreUserPath(saved, userPath) ? ['the user Path the kit installs changed is written back'] : []) };
+}

@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.582.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.581.1...teamrig-v0.582.0) (2026-12-19)
+
+
+### Features
+
+* **ci:** kit-gate-cli runs the kit gate on this checkout's build against the pinned releases, the Windows user Path written back (T7071) ([6304c37](https://github.com/teamrig/teamrig/commit/6304c37e0189edeb61a399b3ffee4248c06e75ee))
+* **ci:** the kit gate installs a release into a scratch kit home, upgrades from older ones and rolls back, every call through the launcher (T7071) ([a31ec7c](https://github.com/teamrig/teamrig/commit/a31ec7c5d26561b5102081e9fed50c124bbb87df))
+
+
+### Bug Fixes
+
+* **ci:** the kit gate says each step as it ends, with its seconds (T7071) ([210e46d](https://github.com/teamrig/teamrig/commit/210e46daa9ea8d9d2ddbfa95dfbc1bf31661e6a4))
+* **ci:** the kit gate's team runs only on the AI CLIs every release in the run ships (T7071) ([adcdbb6](https://github.com/teamrig/teamrig/commit/adcdbb6787101274590f408f016d25be67cde89c))
+
 ## [0.581.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.581.0...teamrig-v0.581.1) (2026-12-19)
 
 

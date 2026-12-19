@@ -5,7 +5,7 @@
 ```sh
 npm ci                # installs the lockfile; the repo's .npmrc sets ignore-scripts, so no install script runs
 npm run setup         # points git at .githooks (scrub + DCO sign-off checks, the local gate before each push, no push to main); npm run check fails until it runs
-npm run check         # that git runs the repo hooks, then CI's gates on your tree: typecheck, build, tests with the coverage gate, dist smoke, fresh install, pictures, config reference, parity page, layer boundaries, doc links, scrub
+npm run check         # that git runs the repo hooks, then CI's gates on your tree: typecheck, build, tests with the coverage gate, dist smoke, fresh install, kit gate, pictures, config reference, parity page, layer boundaries, doc links, scrub
 npm run docs:images   # redraws the pictures in docs/images
 npm run docs:config   # redraws docs/configuration.md from the config schema
 npm run docs:parity   # redraws docs/parity.md from what each adapter declares and the feature registry
@@ -278,11 +278,16 @@ dependency review, which reads GitHub's dependency graph ([Security checks](#sec
   a push to any branch but `main` runs the pre-push checks, about 45 s: the scrubs of the tree and the commits, the
   DCO sign-off, the size rule, the commit subjects, the typecheck, the build, the plugin's tests
   and the docs checks. GitHub CI is the full gate: the whole suite with its coverage gate, the dist checks and the
-  fresh install run there, on every OS, before anything lands. The build writes the dist the plugin's tests load,
-  which main does not track, so it leaves the checkout clean. The plugin's tests need Claude Code: without it on the
-  `PATH`, light checks skip them with a printed note and record only the checks that ran; a maintainer's full checks
-  (`npm run check`, which still refuse without it) run them. A light pass is recorded apart
-  (`local-ci/light/<tree>.json`), never taken for a full or a short one; a full pass counts as a light one. A change
+  fresh install run there, on every OS, before anything lands, and so does the kit gate (`tools/ci/kit-gate-cli.ts`):
+  the built release installed into a scratch kit home, upgraded from each older release `tools/ci/kit-gate.json` pins
+  and rolled back, every call through the kit launcher. It runs in CI (on Windows in a leg of its own, part `kit`, as it
+  takes about 10 minutes there), in the release workflow before the preview
+  publish and in `npm run check` (the full local gate), never in the light checks: it clones the pinned releases, and
+  on Windows kit install writes the user's Path in the registry, which the tool reads first and writes back. Move its
+  pins when stable moves. The build writes the dist the plugin's tests load, which main does not track, so it leaves the checkout clean. The plugin's tests need
+  Claude Code: without it on the `PATH`, light checks skip them with a printed note and record only the checks that
+  ran; a maintainer's full checks (`npm run check`, which still refuse without it) run them. A light pass is recorded
+  apart (`local-ci/light/<tree>.json`), never taken for a full or a short one; a full pass counts as a light one. A change
   to the gate itself (the paths listed under the short checks) runs every check instead, as it does there. A push
   to your fork counts as one to the repository it forks: a remote named `<you>/<repo>` takes the checks of the one
   listed repository with that name, since its pull request runs that repository's required CI. A push

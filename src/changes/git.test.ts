@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { assertWithin } from '../testing/time-bound.ts';
+import { assertGrowsLinearly } from '../testing/time-bound.ts';
 import { COMMIT_FORMAT, logArgs, parseCommits, parseReleaseCommits, parseReleaseTags, releaseIndexOf, releaseVersionOf } from './git.ts';
 
 const R = '\x1e';
@@ -60,9 +60,9 @@ describe('the release index', () => {
     );
   });
 
-  it('reads a tag of any length in linear time', async () => {
-    const long = `${'a-'.repeat(60_000)}x`;
-    assert.deepEqual(await assertWithin(1000, () => parseReleaseTags(`${long}${F}2026-11-18T12:00:00Z${F}t1`)), []);
+  it('reads a tag of any length in linear time', () => {
+    const tag = (pairs: number): string => `${'a-'.repeat(pairs)}x${F}2026-11-18T12:00:00Z${F}t1`;
+    assertGrowsLinearly('a long tag', tag, (text) => assert.deepEqual(parseReleaseTags(text), []), { base: 7_500 });
   });
 
   it('lets a tag win over a commit naming its version, and sorts newest first', () => {

@@ -7,6 +7,7 @@ import { runGit } from '../core/git-run.ts';
 import { runsOf } from '../package-guard/programs.ts';
 import type { ShellDialect } from '../push-guard/tokenizer.ts';
 import { Location } from '../push-guard/location.ts';
+import { assertGrowsLinearly } from '../testing/time-bound.ts';
 import { credentialReadFindings, gitWorkTree, NO_SEARCH_START, type SearchStart } from './credential-reads.ts';
 
 /** The checkout the lines start in, as the walker resolves it. */
@@ -334,17 +335,20 @@ describe('credentialReadFindings', () => {
     }
   });
 
-  // The clock covers only the patterns under test. Splitting the line into runs costs more than they do, so timing it
-  // too failed the bound on a loaded host while the patterns stayed fast (#929). The line repeats each program a store
-  // pattern starts with: a pattern without its `^` then retries its lookahead from every copy, which is quadratic and
-  // takes seconds on this line, past the bound; with the `^` each pattern looks once.
+  // The clock covers only the patterns under test: splitting the line into runs costs more than they do (#929), so the
+  // line and its runs are made untimed. The line repeats each program a store pattern starts with: a pattern without
+  // its `^` then retries its lookahead from every copy, which is quadratic; with the `^` each pattern looks once.
   it('reads a long line in time in proportion to it', () => {
-    const line = `gh ${'gh git git-credential-x security secret-tool cmdkey vaultcmd keyring '.repeat(10_000)}x`;
-    const runs = runsOf(line, { cwd: 'C:/w', home: 'C:/u', dialect: 'bash' });
-    const started = performance.now();
-    assert.deepEqual(credentialReadFindings(line, runs, NO_SEARCH_START), []);
-    const took = performance.now() - started;
-    assert.ok(took < 2_000, `took ${Math.round(took)} ms`);
+    const lineOf = (copies: number) => {
+      const line = `gh ${'gh git git-credential-x security secret-tool cmdkey vaultcmd keyring '.repeat(copies)}x`;
+      return { line, runs: runsOf(line, { cwd: 'C:/w', home: 'C:/u', dialect: 'bash' }) };
+    };
+    assertGrowsLinearly(
+      'a long line of store programs',
+      lineOf,
+      ({ line, runs }) => assert.deepEqual(credentialReadFindings(line, runs, NO_SEARCH_START), []),
+      { base: 1_250 },
+    );
   });
 });
 
