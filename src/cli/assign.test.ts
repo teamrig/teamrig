@@ -16,20 +16,20 @@ async function inboxOf(kit: CliHarness, session: string): Promise<string[]> {
 describe('runCli: giving a task to another session posts it an inbox line', () => {
   it('tells the owner of a task added for it, and nobody of a task the caller keeps', async () => {
     const kit = new CliHarness();
-    const added = await kit.run(['add', '--title', 'Ship the docs', '--description', 'what and why', '--priority', 'p2', '--due', '2030-01-10', '--owner', 'bravo', '--session', 'alpha']);
+    const added = await kit.run(['add', '--title', 'Ship the docs', '--description', 'What: the work. Why: users wait. Done when: it ships.', '--priority', 'p2', '--due', '2030-01-10', '--owner', 'bravo', '--session', 'alpha']);
     assert.equal(added.code, EXIT.ok, added.stderr.join('\n'));
     assert.match(added.stdout[0] ?? '', /^ADDED T1 /);
     assert.deepEqual(added.stderr, [TOLD]);
     assert.deepEqual(await inboxOf(kit, 'bravo'), ['- 2030-01-08 10:00 UTC alpha: T1 is yours (p2, due 2030-01-10): Ship the docs']);
 
-    const kept = await kit.run(['add', '--title', 'Ship the CLI', '--description', 'what and why', '--priority', 'p1', '--session', 'alpha']);
+    const kept = await kit.run(['add', '--title', 'Ship the CLI', '--description', 'What: a command line. Why: scripts call it. Done when: npm has it.', '--priority', 'p1', '--session', 'alpha']);
     assert.deepEqual([kept.code, kept.stderr], [EXIT.ok, []]);
     assert.deepEqual(await inboxOf(kit, 'alpha'), []);
   });
 
   it('tells the new owner of a reassigned task, and nobody when the owner stays', async () => {
     const kit = new CliHarness();
-    await kit.run(['add', '--title', 'Ship the CLI', '--description', 'what and why', '--priority', 'p1', '--session', 'alpha']);
+    await kit.run(['add', '--title', 'Ship the CLI', '--description', 'What: the work. Why: users wait. Done when: it ships.', '--priority', 'p1', '--session', 'alpha']);
     const moved = await kit.run(['update', 'T1', '--owner', 'bravo', '--session', 'lead']);
     assert.equal(moved.code, EXIT.ok, moved.stderr.join('\n'));
     assert.deepEqual(moved.stderr, ['NOTE bravo has an inbox line: T1 is yours (p1): Ship the CLI']);
@@ -43,7 +43,7 @@ describe('runCli: giving a task to another session posts it an inbox line', () =
 
   it('takes a note alone on a task the caller does not own, and tells nobody', async () => {
     const kit = new CliHarness();
-    await kit.run(['add', '--title', 'Ship the CLI', '--description', 'what and why', '--priority', 'p1', '--session', 'alpha']);
+    await kit.run(['add', '--title', 'Ship the CLI', '--description', 'What: the work. Why: users wait. Done when: it ships.', '--priority', 'p1', '--session', 'alpha']);
     const noted = await kit.run(['update', 'T1', '--note', 'the ask came with 72 of 75 cold wakes', '--session', 'bravo']);
     assert.equal(noted.code, EXIT.ok, noted.stderr.join('\n'));
     assert.match(noted.stdout[0] ?? '', /^UPDATED T1 /);
@@ -57,7 +57,7 @@ describe('runCli: giving a task to another session posts it an inbox line', () =
 
   it('points a note-only set to update --note, which keeps the status and any answer (#701)', async () => {
     const kit = new CliHarness();
-    await kit.run(['add', '--title', 'Ship the CLI', '--description', 'what and why', '--priority', 'p1', '--session', 'alpha']);
+    await kit.run(['add', '--title', 'Ship the CLI', '--description', 'What: the work. Why: users wait. Done when: it ships.', '--priority', 'p1', '--session', 'alpha']);
     const noted = await kit.run(['set', 'T1', '--note', 'half the specs pass', '--session', 'alpha']);
     assert.notEqual(noted.code, EXIT.ok);
     assert.equal(
@@ -70,7 +70,7 @@ describe('runCli: giving a task to another session posts it an inbox line', () =
 
   it('names a line it could not post, and keeps the task', async () => {
     const kit = new CliHarness({ ...TEAM, register: { secretPatterns: ['is yours'] } });
-    const added = await kit.run(['add', '--title', 'Ship the docs', '--description', 'what and why', '--priority', 'p2', '--owner', 'bravo', '--session', 'alpha']);
+    const added = await kit.run(['add', '--title', 'Ship the docs', '--description', 'What: the work. Why: users wait. Done when: it ships.', '--priority', 'p2', '--owner', 'bravo', '--session', 'alpha']);
     assert.equal(added.code, EXIT.ok);
     assert.match(added.stdout[0] ?? '', /^ADDED T1 /);
     assert.deepEqual(added.stderr.map((line) => line.split(':')[0]), ['WARN bravo was not told of T1']);
@@ -80,13 +80,13 @@ describe('runCli: giving a task to another session posts it an inbox line', () =
   it('names a line its inbox append failed on, keeps the write and exits ok (#745)', async () => {
     const kit = new CliHarness();
     const files = new FaultyFiles(kit.files).fail('append', join(TEAM_HOME, 'state', 'inbox', 'bravo.md'), systemError('ENOSPC', 'ENOSPC: no space left on device'));
-    const added = await kit.run(['add', '--title', 'Ship the docs', '--description', 'what and why', '--priority', 'p2', '--owner', 'bravo', '--session', 'alpha'], { files });
+    const added = await kit.run(['add', '--title', 'Ship the docs', '--description', 'What: the work. Why: users wait. Done when: it ships.', '--priority', 'p2', '--owner', 'bravo', '--session', 'alpha'], { files });
     assert.equal(added.code, EXIT.ok, added.stderr.join('\n'));
     assert.match(added.stdout[0] ?? '', /^ADDED T1 /);
     assert.deepEqual(added.stderr, ['WARN bravo was not told of T1: the inbox write failed (ENOSPC: no space left on device)']);
     assert.match(kit.files.get(EVENTS_PATH) ?? '', /Ship the docs/);
 
-    await kit.run(['add', '--title', 'Ship the CLI', '--description', 'what and why', '--priority', 'p1', '--session', 'alpha']);
+    await kit.run(['add', '--title', 'Ship the CLI', '--description', 'What: the work. Why: users wait. Done when: it ships.', '--priority', 'p1', '--session', 'alpha']);
     const moved = await kit.run(['update', 'T2', '--owner', 'bravo', '--session', 'lead'], { files });
     assert.deepEqual([moved.code, moved.stderr], [EXIT.ok, ['WARN bravo was not told of T2: the inbox write failed (ENOSPC: no space left on device)']]);
     assert.match(moved.stdout[0] ?? '', /^UPDATED T2 /);
@@ -97,7 +97,7 @@ describe("runCli: a p0 handed to another session says its team's wake check wake
   const WOKEN = 'NOTE bravo is woken at its idle prompt for T1, a p0, so no --wake now is needed';
 
   async function handed(kit: CliHarness, priority: string): Promise<readonly string[]> {
-    const added = await kit.run(['add', '--title', 'Ship the change', '--description', 'what and why', '--priority', priority, '--owner', 'bravo', '--session', 'alpha']);
+    const added = await kit.run(['add', '--title', 'Ship the change', '--description', 'What: the work. Why: users wait. Done when: it ships.', '--priority', priority, '--owner', 'bravo', '--session', 'alpha']);
     assert.equal(added.code, EXIT.ok, added.stderr.join('\n'));
     return added.stderr;
   }
@@ -132,7 +132,7 @@ describe("runCli: a task made a blocker wakes the owner's leader and the lead at
 
   it("tells the owner's sub-lead, with a wake ask, and not the lead who added it", async () => {
     const kit = new CliHarness({ ...TEAM, leads: { alpha: ['bravo'] } });
-    const added = await kit.run(['add', '--title', 'Restore the queue', '--description', 'every merge waits on it', '--priority', 'blocker', '--owner', 'bravo', '--session', 'lead']);
+    const added = await kit.run(['add', '--title', 'Restore the queue', '--description', 'What: restore it. Why: every merge waits on it. Done when: merges run.', '--priority', 'blocker', '--owner', 'bravo', '--session', 'lead']);
     assert.equal(added.code, EXIT.ok, added.stderr.join('\n'));
     assert.deepEqual(await inboxOf(kit, 'alpha'), [`- 2030-01-08 10:00 UTC lead: ${NOTICE}`]);
     assert.deepEqual(await asksOf(kit, 'alpha'), [NOTICE]);
@@ -141,7 +141,7 @@ describe("runCli: a task made a blocker wakes the owner's leader and the lead at
 
   it('tells the lead when the owner raises its own task to a blocker, and nobody when it already was one', async () => {
     const kit = new CliHarness();
-    await kit.run(['add', '--title', 'Restore the queue', '--description', 'every merge waits on it', '--priority', 'p1', '--session', 'bravo']);
+    await kit.run(['add', '--title', 'Restore the queue', '--description', 'What: restore it. Why: every merge waits on it. Done when: merges run.', '--priority', 'p1', '--session', 'bravo']);
     const raised = await kit.run(['update', 'T1', '--priority', 'blocker', '--session', 'bravo']);
     assert.equal(raised.code, EXIT.ok, raised.stderr.join('\n'));
     assert.deepEqual(await inboxOf(kit, 'lead'), [`- 2030-01-08 10:00 UTC bravo: ${NOTICE}`]);
@@ -153,7 +153,7 @@ describe("runCli: a task made a blocker wakes the owner's leader and the lead at
 
   it('tells no leader of a p0', async () => {
     const kit = new CliHarness();
-    await kit.run(['add', '--title', 'Restore the queue', '--description', 'every merge waits on it', '--priority', 'p0', '--session', 'bravo']);
+    await kit.run(['add', '--title', 'Restore the queue', '--description', 'What: restore it. Why: every merge waits on it. Done when: merges run.', '--priority', 'p0', '--session', 'bravo']);
     assert.deepEqual(await inboxOf(kit, 'lead'), []);
   });
 });
