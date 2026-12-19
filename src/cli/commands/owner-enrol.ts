@@ -4,10 +4,10 @@ import type { JsonRecord } from '../../core/guards.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import { enrolmentOnRecord } from '../../owner-proof/enrolment.ts';
 import type { PinnedKey } from '../../owner-proof/pin.ts';
-import { isOwnerProofAdapterId, OWNER_PROOF_ADAPTERS, type OwnerProofAdapterId } from '../../owner-proof/port.ts';
+import { isOwnerProofAdapterId, OWNER_PROOF_ADAPTERS, type OwnerProofAdapter, type OwnerProofAdapterId } from '../../owner-proof/port.ts';
 import { refuseUnlessPerson } from '../agent-run.ts';
 import { noPositionals, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
-import { checkedNextConfig, configFileJson, configLockOf, openTeamKit, requireConfig, rewritableConfig } from '../kit.ts';
+import { checkedNextConfig, configFileJson, configLockOf, openTeamKit, requireConfig, rewritableConfig, type Kit, type LoadedConfig } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 
 /** The key name `owner enrol` makes when `--key` names none. */
@@ -44,9 +44,16 @@ function keyIdOf(text: string | undefined): string {
  * only the old key may sign over, and that is not built yet.
  */
 function refuseIfPinned(pins: readonly unknown[]): void {
-  if (pins.length > 0) {
-    throw new RefusedError(`owner.proof.pins holds a key already; ${KIT_NAME} owner enrol makes the first key only, and replacing a pinned key is not supported yet`);
+  const why = pinnedWhy(pins);
+  if (why !== undefined) {
+    throw new RefusedError(why);
   }
+}
+
+function pinnedWhy(pins: readonly unknown[]): string | undefined {
+  return pins.length > 0
+    ? `owner.proof.pins holds a key already; ${KIT_NAME} owner enrol makes the first key only, and replacing a pinned key is not supported yet`
+    : undefined;
 }
 
 /**
@@ -54,9 +61,16 @@ function refuseIfPinned(pins: readonly unknown[]): void {
  * (security T5908 G1), and a fresh key in its place would be a rotation the old key never signed (T4758 C4).
  */
 async function refuseIfEnrolled(runtime: Pick<CliRuntime, 'files'>, path: string): Promise<void> {
-  if (await enrolmentOnRecord(runtime.files, path)) {
-    throw new RefusedError(`an owner key was enrolled for this team before, so the owner proof is turned down, not unset; ${KIT_NAME} owner enrol makes the first key only, and replacing an enrolled key is not supported yet`);
+  const why = await enrolledWhy(runtime, path);
+  if (why !== undefined) {
+    throw new RefusedError(why);
   }
+}
+
+async function enrolledWhy(runtime: Pick<CliRuntime, 'files'>, path: string): Promise<string | undefined> {
+  return (await enrolmentOnRecord(runtime.files, path))
+    ? `an owner key was enrolled for this team before, so the owner proof is turned down, not unset; ${KIT_NAME} owner enrol makes the first key only, and replacing an enrolled key is not supported yet`
+    : undefined;
 }
 
 /** The pins the file as written holds, or none when it names no list. */
@@ -95,19 +109,61 @@ export async function ownerEnrol(args: ParsedArgs, runtime: CliRuntime): Promise
   noPositionals(args);
   const adapterId = adapterOf(requiredFlag(args.flags, 'adapter'));
   const keyId = keyIdOf(args.flags.get('key'));
-  const kit = await openTeamKit(runtime);
-  const config: KitConfig = requireConfig(kit, runtime, 'read');
-  const load = rewritableConfig(kit);
-  refuseIfPinned(config.owner.proof.pins);
-  await refuseIfEnrolled(runtime, kit.paths.ownerProofEnrolment);
-  const adapter = runtime.ownerProof(adapterId);
-  if (!(await adapter.available())) {
-    throw new RefusedError(`the ${adapterId} owner proof adapter cannot make a key on this system`);
+  const look = await readyEnrolment(runtime, adapterId);
+  if (look.kind !== 'ready') {
+    throw new RefusedError(look.why);
   }
+  const { ready } = look;
   if (!yes) {
     runtime.out.stdout(enrolPreviewLine(keyId, adapterId));
     return EXIT.ok;
   }
+  return enrolOwner(runtime, ready, keyId);
+}
+
+/** A team an owner key may be enrolled for, as {@link readyEnrolment} found it. */
+export interface ReadyEnrolment {
+  readonly kit: Kit;
+  readonly config: KitConfig;
+  readonly load: LoadedConfig;
+  readonly adapterId: OwnerProofAdapterId;
+  readonly adapter: OwnerProofAdapter;
+}
+
+/**
+ * Whether an enrol may go ahead: `held` where a key is pinned already or was ever enrolled, `unavailable` where the
+ * adapter cannot make a key on this system, each with why.
+ */
+export type EnrolmentLook =
+  | { readonly kind: 'ready'; readonly ready: ReadyEnrolment }
+  | { readonly kind: 'held'; readonly why: string }
+  | { readonly kind: 'unavailable'; readonly why: string };
+
+/**
+ * The run's team, read for an enrol: refused on a config that cannot be rewritten; held or unavailable as
+ * {@link EnrolmentLook} says. Nothing is asked or written.
+ */
+export async function readyEnrolment(runtime: CliRuntime, adapterId: OwnerProofAdapterId): Promise<EnrolmentLook> {
+  const kit = await openTeamKit(runtime);
+  const config: KitConfig = requireConfig(kit, runtime, 'read');
+  const load = rewritableConfig(kit);
+  const held = pinnedWhy(config.owner.proof.pins) ?? (await enrolledWhy(runtime, kit.paths.ownerProofEnrolment));
+  if (held !== undefined) {
+    return { kind: 'held', why: held };
+  }
+  const adapter = runtime.ownerProof(adapterId);
+  if (!(await adapter.available())) {
+    return { kind: 'unavailable', why: `the ${adapterId} owner proof adapter cannot make a key on this system` };
+  }
+  return { kind: 'ready', ready: { kit, config, load, adapterId, adapter } };
+}
+
+/**
+ * The owner's gesture makes the key, then it is pinned under the config lock: `owner enrol --yes`'s write, which
+ * `teamrig install`'s inputs step reuses once the person said yes. The caller has made sure a person runs it.
+ */
+export async function enrolOwner(runtime: CliRuntime, ready: ReadyEnrolment, keyId: string): Promise<ExitCode> {
+  const { kit, config, load, adapterId, adapter } = ready;
   const outcome = await adapter.enrol(keyId);
   if (outcome.kind === 'declined') {
     throw new RefusedError(`the owner declined ${adapterId}'s prompt, so no key was made and nothing was written`);

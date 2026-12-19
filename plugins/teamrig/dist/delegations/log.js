@@ -1,13 +1,20 @@
 import { isNonNegativeInteger, isRecord, isStringArray } from "../core/guards.js";
 import { localPath } from "../core/local-path.js";
+import { parseOwnerProofRecord } from "../owner-proof/record.js";
 /**
  * The owner's delegations (T2879, design T2743): an append-only log in the team's state folder where only the human
  * owner, at a terminal, grants one named class of an owner gate to a leader, or revokes it. Everything here is read
  * again on every read and fails closed (security C2): a shell can write the file as easily as the command can, so a
  * record the command would never write must never widen what is delegated.
  */
-/** The format of each record; a record of any other version suspends the log. */
+/** The format of a revoke and of a grant no owner key signed; a record of a version not named here suspends the log. */
 export const DELEGATION_FORMAT = 1;
+/**
+ * The format of a grant the owner's key signed (T7417): format 1 and its `ownerProof`. Only such a grant is written in
+ * it, so a team with no key enrolled keeps writing lines an older teamrig reads, and one with a key writes lines an
+ * older teamrig reads as a suspended log, never as a grant it cannot check.
+ */
+export const PROVED_GRANT_FORMAT = 2;
 /**
  * Owner gates no grant covers, whatever `ownerGates` lists: the owner's power over permissions and budget stays theirs.
  * Matched trimmed and in any case, as config keeps a gate as the team spells it (security F3).
@@ -33,6 +40,7 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
 /** How far ahead of the reader's clock a grant's `at` may be: two hosts' clocks drift, a log written in the future does not. */
 export const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
 const GRANT_FIELDS = new Set(['v', 'kind', 'class', 'gate', 'to', 'conditions', 'sha256', 'until', 'evidence', 'trialUses', 'vetoHours', 'by', 'at']);
+const PROVED_GRANT_FIELDS = new Set([...GRANT_FIELDS, 'ownerProof']);
 const REVOKE_FIELDS = new Set(['v', 'kind', 'class', 'by', 'at', 'note']);
 /** The record a line holds, or why it is no record the command writes. */
 export function parseDelegationLine(line) {
@@ -46,17 +54,22 @@ export function parseDelegationLine(line) {
     if (!isRecord(value)) {
         return 'not a JSON object';
     }
-    if (value['v'] !== DELEGATION_FORMAT) {
-        return `format ${JSON.stringify(value['v'])}, not ${DELEGATION_FORMAT}`;
+    const version = value['v'];
+    if (version !== DELEGATION_FORMAT && version !== PROVED_GRANT_FORMAT) {
+        return `format ${JSON.stringify(version)}, not ${DELEGATION_FORMAT} or ${PROVED_GRANT_FORMAT}`;
     }
     const kind = value['kind'];
     if (kind === 'grant') {
-        return parseGrant(value);
+        return version === PROVED_GRANT_FORMAT ? parseProvedGrant(value) : parseGrant(value, GRANT_FIELDS);
     }
     if (kind === 'revoke') {
-        return parseRevoke(value);
+        return version === DELEGATION_FORMAT ? parseRevoke(value) : `a revoke in format ${PROVED_GRANT_FORMAT}, which only a signed grant takes`;
     }
     return `unknown kind ${JSON.stringify(kind)}`;
+}
+/** The format a record is written in: a grant carrying the owner's proof in its own, every other in format 1. */
+export function recordFormat(record) {
+    return record.kind === 'grant' && record.ownerProof !== undefined ? PROVED_GRANT_FORMAT : DELEGATION_FORMAT;
 }
 function unknownField(record, known) {
     const extra = Object.keys(record).find((key) => !known.has(key));
@@ -69,8 +82,17 @@ function nonEmpty(record, key) {
 function isInstant(value) {
     return Number.isFinite(Date.parse(value));
 }
-function parseGrant(record) {
-    const extra = unknownField(record, GRANT_FIELDS);
+/** A format 2 grant: format 1's fields and an owner proof in form, which it never lacks. */
+function parseProvedGrant(record) {
+    const grant = parseGrant(record, PROVED_GRANT_FIELDS);
+    if (typeof grant === 'string') {
+        return grant;
+    }
+    const ownerProof = parseOwnerProofRecord(record['ownerProof']);
+    return typeof ownerProof === 'string' ? `grant of ${grant.class}: ${ownerProof}` : { ...grant, ownerProof };
+}
+function parseGrant(record, fields) {
+    const extra = unknownField(record, fields);
     if (extra !== undefined) {
         return extra;
     }
@@ -222,6 +244,19 @@ export function markChanged(fold, hashes) {
                 return entry;
             }
             return { ...entry, status: 'changed', reason: now === null || now === undefined ? `no conditions doc at ${entry.grant.conditions}` : `the conditions doc changed since the grant` };
+        }),
+    };
+}
+/**
+ * The fold with each active grant whose class `problems` names marked invalid for that reason: the read-time checks a
+ * pure fold cannot make, such as the owner's proof (T7417), which reads the pins, this host and the nonce ledger.
+ */
+export function markInvalid(fold, problems) {
+    return {
+        suspended: fold.suspended,
+        classes: fold.classes.map((entry) => {
+            const problem = problems.get(entry.class);
+            return entry.status !== 'active' || problem === undefined ? entry : { ...entry, status: 'invalid', reason: problem };
         }),
     };
 }

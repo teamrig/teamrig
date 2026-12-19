@@ -4,12 +4,15 @@ import { KIT_NAME } from "../../core/home.js";
 import { localPath } from "../../core/local-path.js";
 import { printable } from "../../core/printable.js";
 import { activeDelegations, CLASS_PATTERN, EVIDENCE_NAME, foldDelegations, grantProblem, LEAD_ROLE, latestUntil, } from "../../delegations/log.js";
+import { grantAct } from "../../delegations/owner-act.js";
 import { DelegationLog, sha256Of } from "../../delegations/store.js";
 import { refuseUnlessPerson } from "../agent-run.js";
 import { onePositional, requiredFlag, UsageError } from "../args.js";
 import { fileLockOf } from "../file-locks.js";
 import { listOf } from "../inputs.js";
 import { sessionIdOf, teamZone } from "../kit.js";
+import { grantOwnerCheck } from "../delegation-owner-check.js";
+import { ownerProofReader, proveOwnerAct, proveRefusalText, teamProofState } from "../owner-proof-act.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { openTeam } from "./register-team.js";
 /** The trial a grant gets when the owner names none: its first uses wait this long for the owner's veto (design T2743). */
@@ -43,6 +46,10 @@ function logAt(runtime, paths, config) {
 function logOf(runtime, team) {
     return logAt(runtime, team.paths, team.config);
 }
+/** The owner-proof check every read of the log makes on each active grant (T7417). */
+function grantCheckAt(runtime, paths, config) {
+    return grantOwnerCheck({ team: paths.team, state: () => teamProofState(runtime, paths, config), reads: ownerProofReader(runtime, paths, config) });
+}
 /**
  * Whether the owner holds a class delegated now, for the rules a session or a helper starts with (rules 6 and 11). A
  * log that cannot be read counts as none, as a suspended one does, so the rules then say the owner approves: the side
@@ -51,7 +58,7 @@ function logOf(runtime, team) {
 export async function ownerDelegatesNow(runtime, paths, config, roster) {
     const rules = delegationRules(config, { roster, zone: teamZone(config, runtime) });
     try {
-        return activeDelegations(await logAt(runtime, paths, config).read(rules, new Date(runtime.clock.now()))).length > 0;
+        return activeDelegations(await logAt(runtime, paths, config).read(rules, new Date(runtime.clock.now()), grantCheckAt(runtime, paths, config))).length > 0;
     }
     catch {
         return false;
@@ -102,7 +109,9 @@ function refuseSuspended(fold, path) {
  * `delegation grant <class> --gate "<owner gate>" --conditions <file> --until <YYYY-MM-DD> --evidence a,b,c [--to lead]
  * [--trial-uses 3] [--veto-hours 24]`: the owner lets a leader approve one named class of an owner gate in their place,
  * under the conditions doc, pinned by its sha256, until the day given (at most 90 days off). Granting a class again
- * renews it. Refused unless typed by the owner at a terminal.
+ * renews it. Refused unless typed by the owner at a terminal. With an owner key enrolled the key signs the grant
+ * (grantAct) and the line carries its proof, which every read checks again; a declined or failed signature writes
+ * nothing.
  */
 export async function delegationGrant(args, runtime) {
     refuseUnlessOwnerAtTerminal(runtime, 'grant');
@@ -153,15 +162,27 @@ export async function delegationGrant(args, runtime) {
     if (problem !== undefined) {
         throw new RefusedError(`no grant of ${name}: ${printable(problem)}${problem.startsWith('gate') ? ` (the owner gates: ${team.config.ownerGates.join('; ')})` : ''}`);
     }
+    // The key is asked outside the log's lock, as the owner may take long; the suspended check runs again under it.
+    const state = await teamProofState(runtime, team.paths, team.config);
+    const outcome = await proveOwnerAct(runtime, team.paths, team.config, state, grantAct(team.paths.team, grant));
+    if (outcome.kind === 'refused') {
+        throw new RefusedError(`no grant of ${name}: ${proveRefusalText(outcome.refusal)}`);
+    }
+    const record = outcome.kind === 'proved' ? { ...grant, ownerProof: outcome.record } : grant;
     const log = logOf(runtime, team);
-    await log.append(grant, (current) => refuseSuspended(foldDelegations(current, rules, now), log.path));
+    await log.append(record, (current) => refuseSuspended(foldDelegations(current, rules, now), log.path));
     const delegate = rules.delegateOf(to) ?? to;
     const nameOf = team.roster.nameOf(delegate) ?? delegate;
+    const signed = outcome.kind === 'proved' ? "signed by the owner's key" : 'no owner key is enrolled, so no key signed it';
     runtime.out.stdout(`GRANTED ${name}: ${nameOf} approves "${gate}" for this class in your place until ${until}, under ${conditions} (sha256 ${sha256.slice(0, 12)}); ` +
-        `each use carries ${evidence.join(', ')}; the first ${grant.trialUses} wait ${grant.vetoHours} h for your veto. An edit of the doc suspends it; ${KIT_NAME} delegation revoke ${name} ends it at once`);
+        `each use carries ${evidence.join(', ')}; the first ${grant.trialUses} wait ${grant.vetoHours} h for your veto. An edit of the doc suspends it; ${KIT_NAME} delegation revoke ${name} ends it at once; ${signed}`);
     return EXIT.ok;
 }
-/** `delegation revoke <class> [--note ".."]`: the owner ends a grant at once. Refused unless typed by the owner at a terminal. */
+/**
+ * `delegation revoke <class> [--note ".."]`: the owner ends a grant at once. Refused unless typed by the owner at a
+ * terminal. It asks no owner key, even with one enrolled: a revoke only takes approval back to the owner, so a forged
+ * one narrows what a delegate may do and never widens it.
+ */
 export async function delegationRevoke(args, runtime) {
     refuseUnlessOwnerAtTerminal(runtime, 'revoke');
     const name = classOf(args);
@@ -195,7 +216,7 @@ function classLine(entry, nameOf, zone) {
 export async function delegationList(_args, runtime) {
     const team = await openTeam(runtime, 'read');
     const log = logOf(runtime, team);
-    const fold = await log.read(delegationRules(team.config, team), new Date(runtime.clock.now()));
+    const fold = await log.read(delegationRules(team.config, team), new Date(runtime.clock.now()), grantCheckAt(runtime, team.paths, team.config));
     if (fold.suspended !== undefined) {
         runtime.out.stdout(`SUSPENDED every delegation: ${printable(fold.suspended)} of ${log.path}; the owner fixes or moves that file by hand`);
     }

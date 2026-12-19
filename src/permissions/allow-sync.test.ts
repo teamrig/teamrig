@@ -24,6 +24,8 @@ const REVIEWED: readonly string[] = [
   'show',
   'check',
   'plan',
+  // T7488: a route no wider than plan (tr-security); a write flag or another team's register needs a new verdict.
+  'trim',
   'refresh',
   'inbox read',
   'inbox status',

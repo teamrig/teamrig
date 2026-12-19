@@ -57,6 +57,13 @@ function stateText(read, scope) {
 export async function keyAdd(args, runtime) {
     const scope = scopeArg(args);
     requirePerson(runtime, 'add');
+    return saveKey(runtime, scope);
+}
+/**
+ * Saves the key for `scope` by the store's own save command at the person's terminal, then reads it back and checks it
+ * with its host: `key add`'s route once a person is known to be there, which `teamrig install`'s inputs step reuses.
+ */
+export async function saveKey(runtime, scope) {
     const before = await runtime.credentials.read(scope.credential);
     const { keeper, terminal } = runtime.keys;
     const save = await keeper.saveRequest(scope.credential);
@@ -138,14 +145,18 @@ async function reportCheck(runtime, scope, secret) {
             return EXIT.failed;
     }
 }
+/** The repositories of the team the run stands in: none outside a team, unknown where its config does not load. */
+export async function teamRepos(runtime) {
+    const guard = await guardLoadOf(runtime.cwd, runtime);
+    return guard === undefined ? { kind: 'none' } : githubReposOf(guard.load);
+}
 /** The team's scopes from its `github.repos`, refused when that list cannot be read. */
 async function teamScopes(runtime, verb) {
-    const guard = await guardLoadOf(runtime.cwd, runtime);
-    const github = guard === undefined ? { kind: 'none' } : githubReposOf(guard.load);
-    if (github.kind === 'unknown') {
-        throw new RefusedError(`teamrig key ${verb}: ${github.why}`);
+    const repos = await teamRepos(runtime);
+    if (repos.kind === 'unknown') {
+        throw new RefusedError(`teamrig key ${verb}: ${repos.why}`);
     }
-    return github.kind === 'none' ? [] : scopesOf([...github.repos]);
+    return repos.kind === 'none' ? [] : scopesOf([...repos.repos]);
 }
 /**
  * `teamrig key remove <owner|owner/name>`: removes the saved key, from a person at a terminal only; the key still works

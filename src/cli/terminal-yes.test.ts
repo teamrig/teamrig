@@ -6,7 +6,7 @@ import { bareHost } from '../testing/bare-host.ts';
 import { SHIPPED_HOST } from '../testing/host.ts';
 import { quietWorld } from '../testing/quiet-world.ts';
 import type { Output } from './runtime.ts';
-import { askYes, mayAskYes } from './terminal-yes.ts';
+import { askWord, askYes, mayAskYes, WORD_TRIES } from './terminal-yes.ts';
 
 const bare: HostSource = () => bareHost();
 
@@ -58,5 +58,34 @@ describe('askYes', () => {
     for (const typed of ['', 'n', 'no', 'yep', 'y es']) {
       assert.equal((await answer(typed)).yes, false, JSON.stringify(typed));
     }
+  });
+});
+
+/** Asks for a channel with `stdin` typed, returning the word and the lines printed. */
+async function word(stdin: string): Promise<{ readonly word: string | undefined; readonly printed: readonly string[] }> {
+  const printed: string[] = [];
+  const out: Output = { stdout: (line) => printed.push(line), stderr: (line) => printed.push(line) };
+  const chosen = await askWord({ out, readLine: quietWorld('dev', stdin).readLine }, 'Channel?', ['stable', 'preview']);
+  return { word: chosen, printed };
+}
+
+describe('askWord', () => {
+  it('takes a known word in any case or spacing, and an empty line as the first', async () => {
+    assert.deepEqual(await word(' Preview \n'), { word: 'preview', printed: ['Channel? (stable/preview) [stable]'] });
+    assert.equal((await word('\n')).word, 'stable');
+  });
+
+  it('asks again on an unknown word, and gives up after the last try', async () => {
+    assert.deepEqual(await word('nightly\nstable\n'), {
+      word: 'stable',
+      printed: ['Channel? (stable/preview) [stable]', '"nightly" is not one of stable, preview', 'Channel? (stable/preview) [stable]'],
+    });
+    const given = await word(`${Array.from({ length: WORD_TRIES }, () => 'nightly').join('\n')}\nstable\n`);
+    assert.equal(given.word, undefined);
+    assert.equal(given.printed.length, WORD_TRIES * 2);
+  });
+
+  it("answers nothing at the input's end", async () => {
+    assert.equal((await word('')).word, undefined);
   });
 });

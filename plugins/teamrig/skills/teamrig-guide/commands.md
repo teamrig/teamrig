@@ -5900,6 +5900,13 @@ it. `permissions` and `budget` are never delegated, and a gate not in `[ownerGat
 team's `state/delegations.jsonl`, which only this command writes: a line added or changed by hand suspends every
 delegation until the owner fixes or moves the file.
 
+Once an owner key is enrolled (`teamrig owner enrol`), the key signs each grant: the prompt names the class, its
+delegate, its last day and the sha256 of the whole grant, and the proof is kept on the line. Every read of the log
+(`delegation list`, the rules a session starts with) checks that proof again, so a grant the key did not sign, one
+whose proof was made for another grant, or one whose proof cannot be checked on this system reads INVALID and approves
+nothing. A grant written before the key was enrolled carries no proof: the owner grants it again. A declined prompt
+writes nothing.
+
 Only the owner runs it, typed at a terminal: it is refused wherever an AI CLI marks its agent's processes (an agent's
 tool call, a script it runs or a hook), and unless both its input and output are a terminal.
 
@@ -5922,13 +5929,13 @@ teamrig delegation grant rebuildable-data --gate "destructive data operations" -
 Output:
 
 ```text
-GRANTED rebuildable-data: shop-lead approves "destructive data operations" for this class in your place until 2030-03-31, under /work/conditions.md (sha256 3f1a0c9d2b7e); each use carries archive, dry-run, parity; the first 3 wait 24 h for your veto. An edit of the doc suspends it; teamrig delegation revoke rebuildable-data ends it at once
+GRANTED rebuildable-data: shop-lead approves "destructive data operations" for this class in your place until 2030-03-31, under /work/conditions.md (sha256 3f1a0c9d2b7e); each use carries archive, dry-run, parity; the first 3 wait 24 h for your veto. An edit of the doc suspends it; teamrig delegation revoke rebuildable-data ends it at once; signed by the owner's key
 ```
 
 ### teamrig delegation revoke
 
 The owner ends a grant at once (`teamrig delegation revoke <class>`): from then on only the owner approves that class
-again. Refused for a class never granted or revoked already, and refused as `delegation grant` is anywhere but the
+again. It asks no owner key, since it only takes approval back to the owner. Refused for a class never granted or revoked already, and refused as `delegation grant` is anywhere but the
 owner's own terminal.
 
 Flags:
@@ -5951,7 +5958,8 @@ REVOKED rebuildable-data: from now only you approve it again
 
 Each class the owner ever granted, its latest grant, and where it stands: ACTIVE, CHANGED (its conditions doc was
 edited since the grant), LAPSED (past its `--until` day), REVOKED, or INVALID (it fails a check on read, say a gate
-no longer in `[ownerGates]` or a delegate who leads no one now). A SUSPENDED line comes first when the log holds a line
+no longer in `[ownerGates]`, a delegate who leads no one now, or, once an owner key is enrolled, a proof that does not
+hold). A SUSPENDED line comes first when the log holds a line
 the command never wrote: no class is delegated then until the owner fixes or moves the file. Any session may run it.
 
 Flags: none.
@@ -6465,7 +6473,7 @@ teamrig kit auto-update on --channel preview --yes
 Output:
 
 ```text
-WROTE auto-update on, the preview channel (was off)
+WROTE auto-update on, the preview channel (was off, never chosen)
 ```
 
 ### teamrig kit auto-install
@@ -7722,7 +7730,7 @@ WROTE /home/me/<host home>/skills/teamrig: inserted 15, unchanged 0, changed 0, 
 
 ### teamrig install
 
-Sets teamrig up on this machine in one run, in eight steps, each under its own `STEP` line: the prerequisites
+Sets teamrig up on this machine in one run, in nine steps, each under its own `STEP` line: the prerequisites
 (Node.js, git, each AI CLI's version), each problem a `FAILED` line naming its fix while the other steps still run;
 the kit, as `teamrig kit install` does (the release `--tag` and `--commit` name copied into the kit home, its launcher
 written and `teamrig` put on your PATH), or `UNCHANGED` when the kit home already runs this version; then every AI CLI
@@ -7743,7 +7751,16 @@ its user settings (an `env` switch such as `CLAUDE_CODE_DISABLE_TERMINAL_TITLE`,
 state; it turns off that AI CLI's own title in every tab, teamrig's or not. `STEP restore`: on Windows, the logon
 check and the Start-menu shortcut that bring the sessions back after a crash or reboot, as `teamrig restore install`
 does; elsewhere it says `n/a` and names `teamrig restore run`. An AI CLI a step does not apply to says `n/a` with why;
-a changed settings file is kept in the backups folder first. A kit step that fails skips every step after it, which
+a changed settings file is kept in the backups folder first.
+
+Last, `STEP inputs` asks what only a person chooses or holds, after the yes: kit auto-update (`on` by default, then
+the `stable` or `preview` channel), as `teamrig kit auto-update` sets it; in a team's project, a key for each
+owner of the team's repositories with none saved, by `teamrig key add`'s route (your system key store's own hidden
+prompt, so the key never passes teamrig); and the owner key, where the team has none on record and your system's
+owner proof adapter can make one, as `teamrig owner enrol --yes` does. Outside a team one `NOTE` names the key and
+owner commands for later. An input chosen before is `UNCHANGED` and never asked again; one you skip or leave
+unanswered is a `PENDING` line naming the command that does it. With `--yes` nobody is asked: kit auto-update is
+turned on (`stable`) and the keys are `PENDING`. A kit step that fails skips every step after it, which
 run on the kit. Any failure exits 1; a run with nothing left to do prints only `UNCHANGED` and `n/a` lines. Without `--yes` it shows each step and writes nothing; in your own terminal it then asks one yes
 (`Install teamrig <version> as shown?`) and goes on with it, so you type one command and answer once. It installs the
 code every host's guards run and writes their hooks, so only the person writes it: `--yes` is refused where an agent
@@ -7798,6 +7815,9 @@ STEP tab title
   n/a <name>: it writes no tab title of its own, so teamrig's always shows
 STEP restore
   n/a this machine: teamrig can set up the logon check on Windows only so far, not on linux; after a crash or reboot, run teamrig restore run
+STEP inputs
+  ASK kit auto-update: whether a session start installs each new verified release itself, on (the stable channel) by default
+  NOTE no team here: a team's repository keys and owner key are asked by teamrig key add <owner> and teamrig owner enrol in its project
 Install teamrig 0.510.0 as shown? [y/N]
 ```
 

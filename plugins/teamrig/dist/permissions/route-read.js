@@ -4,6 +4,7 @@ export const READ_ROUTE_COMMANDS = new Map([
     ['show', 'any'],
     ['check', 'none'],
     ['plan', 'none'],
+    ['trim', 'none'],
     ['verify', 'none'],
     ['stats', 'none'],
     ['report done', 'none'],
@@ -59,7 +60,6 @@ export const READ_ROUTE_EXCLUDED = new Map([
     ['issue show', 'new with T4860: it reads the tracker with the key saved for the repository and prints outside text; a prompt judges it until the security reviewer reads it as a route'],
     ['kit versions', 'new with T5278: it stays judged by a prompt until the security reviewer reads it as a route'],
     ['memory audit', "new with T7279: it reads the host's transcripts and memory files and prints their names; a prompt judges it until the security reviewer reads it as a route"],
-    ['trim', 'new with T7480: it reads the own register and the stored week reading; a prompt judges it until the security reviewer reads it as a route'],
 ]);
 /** Flags that make a listed command no route: each opens a folder the caller names and prints from it (C4). */
 const REFUSED_OPTIONS = new Map([

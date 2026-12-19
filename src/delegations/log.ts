@@ -1,6 +1,7 @@
 import { isNonNegativeInteger, isRecord, isStringArray, type JsonRecord } from '../core/guards.ts';
 import { localPath } from '../core/local-path.ts';
 import type { TimeZone } from '../core/zone.ts';
+import { parseOwnerProofRecord, type OwnerProofRecord } from '../owner-proof/record.ts';
 
 /**
  * The owner's delegations (T2879, design T2743): an append-only log in the team's state folder where only the human
@@ -9,8 +10,15 @@ import type { TimeZone } from '../core/zone.ts';
  * record the command would never write must never widen what is delegated.
  */
 
-/** The format of each record; a record of any other version suspends the log. */
+/** The format of a revoke and of a grant no owner key signed; a record of a version not named here suspends the log. */
 export const DELEGATION_FORMAT = 1;
+
+/**
+ * The format of a grant the owner's key signed (T7417): format 1 and its `ownerProof`. Only such a grant is written in
+ * it, so a team with no key enrolled keeps writing lines an older teamrig reads, and one with a key writes lines an
+ * older teamrig reads as a suspended log, never as a grant it cannot check.
+ */
+export const PROVED_GRANT_FORMAT = 2;
 
 /**
  * Owner gates no grant covers, whatever `ownerGates` lists: the owner's power over permissions and budget stays theirs.
@@ -67,6 +75,11 @@ export interface Grant {
   readonly by: string;
   /** When it was written, an ISO instant. */
   readonly at: string;
+  /**
+   * The owner key's proof of this grant (T7417), kept while the team's owner proof is on: every read checks it again
+   * against the grant as the line holds it (grantAct), since any process of the owner's user can append a line.
+   */
+  readonly ownerProof?: OwnerProofRecord;
 }
 
 export interface Revoke {
@@ -80,6 +93,7 @@ export interface Revoke {
 export type DelegationRecord = Grant | Revoke;
 
 const GRANT_FIELDS: ReadonlySet<string> = new Set(['v', 'kind', 'class', 'gate', 'to', 'conditions', 'sha256', 'until', 'evidence', 'trialUses', 'vetoHours', 'by', 'at']);
+const PROVED_GRANT_FIELDS: ReadonlySet<string> = new Set([...GRANT_FIELDS, 'ownerProof']);
 const REVOKE_FIELDS: ReadonlySet<string> = new Set(['v', 'kind', 'class', 'by', 'at', 'note']);
 
 /** What a grant is checked against on every read. */
@@ -126,17 +140,23 @@ export function parseDelegationLine(line: string): DelegationRecord | string {
   if (!isRecord(value)) {
     return 'not a JSON object';
   }
-  if (value['v'] !== DELEGATION_FORMAT) {
-    return `format ${JSON.stringify(value['v'])}, not ${DELEGATION_FORMAT}`;
+  const version = value['v'];
+  if (version !== DELEGATION_FORMAT && version !== PROVED_GRANT_FORMAT) {
+    return `format ${JSON.stringify(version)}, not ${DELEGATION_FORMAT} or ${PROVED_GRANT_FORMAT}`;
   }
   const kind = value['kind'];
   if (kind === 'grant') {
-    return parseGrant(value);
+    return version === PROVED_GRANT_FORMAT ? parseProvedGrant(value) : parseGrant(value, GRANT_FIELDS);
   }
   if (kind === 'revoke') {
-    return parseRevoke(value);
+    return version === DELEGATION_FORMAT ? parseRevoke(value) : `a revoke in format ${PROVED_GRANT_FORMAT}, which only a signed grant takes`;
   }
   return `unknown kind ${JSON.stringify(kind)}`;
+}
+
+/** The format a record is written in: a grant carrying the owner's proof in its own, every other in format 1. */
+export function recordFormat(record: DelegationRecord): number {
+  return record.kind === 'grant' && record.ownerProof !== undefined ? PROVED_GRANT_FORMAT : DELEGATION_FORMAT;
 }
 
 function unknownField(record: JsonRecord, known: ReadonlySet<string>): string | undefined {
@@ -153,8 +173,18 @@ function isInstant(value: string): boolean {
   return Number.isFinite(Date.parse(value));
 }
 
-function parseGrant(record: JsonRecord): Grant | string {
-  const extra = unknownField(record, GRANT_FIELDS);
+/** A format 2 grant: format 1's fields and an owner proof in form, which it never lacks. */
+function parseProvedGrant(record: JsonRecord): Grant | string {
+  const grant = parseGrant(record, PROVED_GRANT_FIELDS);
+  if (typeof grant === 'string') {
+    return grant;
+  }
+  const ownerProof = parseOwnerProofRecord(record['ownerProof']);
+  return typeof ownerProof === 'string' ? `grant of ${grant.class}: ${ownerProof}` : { ...grant, ownerProof };
+}
+
+function parseGrant(record: JsonRecord, fields: ReadonlySet<string>): Grant | string {
+  const extra = unknownField(record, fields);
   if (extra !== undefined) {
     return extra;
   }
@@ -299,6 +329,20 @@ export function markChanged(fold: DelegationFold, hashes: ReadonlyMap<string, st
         return entry;
       }
       return { ...entry, status: 'changed', reason: now === null || now === undefined ? `no conditions doc at ${entry.grant.conditions}` : `the conditions doc changed since the grant` };
+    }),
+  };
+}
+
+/**
+ * The fold with each active grant whose class `problems` names marked invalid for that reason: the read-time checks a
+ * pure fold cannot make, such as the owner's proof (T7417), which reads the pins, this host and the nonce ledger.
+ */
+export function markInvalid(fold: DelegationFold, problems: ReadonlyMap<string, string>): DelegationFold {
+  return {
+    suspended: fold.suspended,
+    classes: fold.classes.map((entry) => {
+      const problem = problems.get(entry.class);
+      return entry.status !== 'active' || problem === undefined ? entry : { ...entry, status: 'invalid', reason: problem };
     }),
   };
 }

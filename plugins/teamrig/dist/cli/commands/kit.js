@@ -6,7 +6,7 @@ import { WRITE_SWITCH } from "../../core/settings-writers.js";
 import { KIT_VERSION } from "../../core/version.js";
 import { clientRootOf } from "../../exec/client-integrity.js";
 import { hookLauncher, launcherFollowing, syncKitLauncher } from "../../kit/hook-launcher.js";
-import { kitAutoUpdateText, readKitAutoUpdate, sameKitAutoUpdate, writeKitAutoUpdate } from "../../kit/kit-auto-update.js";
+import { kitAutoUpdateChosen, kitAutoUpdateHeldText, kitAutoUpdateText, readKitAutoUpdate, sameKitAutoUpdate, writeKitAutoUpdate } from "../../kit/kit-auto-update.js";
 import { recordKitAutoInstalled } from "../../kit/kit-auto-install.js";
 import { kitInstallMutex } from "../../kit/speed-cache-seed.js";
 import { isKitChannel, KIT_CHANNELS } from "../../kit/kit-release.js";
@@ -436,14 +436,24 @@ export async function kitAutoUpdate(args, runtime) {
         return EXIT.ok;
     }
     const wanted = kitAutoUpdateText(choice);
-    if (sameKitAutoUpdate(held, choice)) {
+    const chosen = await kitAutoUpdateChosen(runtime.files, kitHome);
+    if (chosen && sameKitAutoUpdate(held, choice)) {
         runtime.out.stdout(`UNCHANGED auto-update is ${wanted} already`);
         return EXIT.ok;
     }
     if (!args.switches.has(WRITE_SWITCH)) {
-        runtime.out.stdout(`PREVIEW nothing written (add --${WRITE_SWITCH} to write): auto-update ${kitAutoUpdateText(held)} -> ${wanted}`);
+        runtime.out.stdout(`PREVIEW nothing written (add --${WRITE_SWITCH} to write): auto-update ${kitAutoUpdateHeldText(held, chosen)} -> ${wanted}`);
         return EXIT.ok;
     }
+    return chooseKitAutoUpdate(runtime, choice);
+}
+/**
+ * Writes the person's auto-update choice under the kit home's install lock and says what it did: the write half of
+ * `kit auto-update on|off --yes`, which `teamrig install`'s inputs step reuses once the person answered its question.
+ */
+export async function chooseKitAutoUpdate(runtime, choice) {
+    const kitHome = kitHomeOf(runtime);
+    const wanted = kitAutoUpdateText(choice);
     const outcome = await writeKitAutoUpdate({ files: runtime.files, kitHome, lock: commandLockOf(runtime, kitHome) }, choice);
     switch (outcome.kind) {
         case 'busy':
@@ -452,7 +462,7 @@ export async function kitAutoUpdate(args, runtime) {
             runtime.out.stdout(`UNCHANGED auto-update is ${wanted} already`);
             return EXIT.ok;
         case 'written':
-            runtime.out.stdout(`WROTE auto-update ${wanted} (was ${kitAutoUpdateText(outcome.previous)})`);
+            runtime.out.stdout(`WROTE auto-update ${wanted} (was ${kitAutoUpdateHeldText(outcome.previous, outcome.chosenBefore)})`);
             return EXIT.ok;
     }
 }
