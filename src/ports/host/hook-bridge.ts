@@ -97,9 +97,20 @@ export interface HookEvent {
 /** What a hook rules on the moment it was called at. */
 export type HookVerdict =
   | { readonly kind: 'allow'; readonly reason?: string | undefined }
-  | { readonly kind: 'deny'; readonly reason: string }
+  | {
+      readonly kind: 'deny';
+      readonly reason: string;
+      /** What in the call the guard refused it for (paths or words as read); for refusal triage, never shown to the model. */
+      readonly reached?: readonly string[] | undefined;
+    }
   /** `hidePrompt` asks the host to keep a refused prompt out of the transcript. */
-  | { readonly kind: 'block'; readonly reason: string; readonly hidePrompt?: boolean | undefined }
+  | {
+      readonly kind: 'block';
+      readonly reason: string;
+      readonly hidePrompt?: boolean | undefined;
+      /** What in the call the guard refused it for (paths or words as read); for refusal triage, never shown to the model. */
+      readonly reached?: readonly string[] | undefined;
+    }
   /**
    * Run the tool call with `input` in place of the model's (T6012): the whole tool input, the host's own shape. Only a
    * bridge that declares {@link HookBridge.inputRewrite} is given one, and only before a tool call.

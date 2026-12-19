@@ -101,7 +101,11 @@ export async function pickerGuardReplyOf(runtime: CliRuntime, event: HookEvent):
     return undefined;
   }
   const config = kit.load.config;
-  const reason = compound === undefined ? await pickerRefusal(runtime, kit, config, event) : await cdCompoundRefusal(runtime, kit, config, event, compound);
+  if (compound !== undefined) {
+    const reason = await cdCompoundRefusal(runtime, kit, config, event, compound);
+    return reason === undefined ? undefined : refusal(reason, [compound.cd]);
+  }
+  const reason = await pickerRefusal(runtime, kit, config, event);
   return reason === undefined ? undefined : refusal(reason);
 }
 

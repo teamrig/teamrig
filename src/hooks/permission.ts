@@ -25,9 +25,10 @@ export function hookAsksOf(load: ConfigLoad | undefined): HookAsks {
   return load?.status === 'loaded' ? load.config.prompts.hookAsks : DEFAULT_PROMPTS.hookAsks;
 }
 
-/** A hook's reply refusing a call with its reason as given. */
-export function refusal(reason: string): HookReply {
-  return { verdict: { kind: 'deny', reason } };
+/** A hook's reply refusing a call with its reason as given, and any paths or words the guard reached for triage. */
+export function refusal(reason: string, reached?: readonly string[]): HookReply {
+  const items = reached?.filter((item) => item.trim() !== '');
+  return { verdict: { kind: 'deny', reason, ...(items === undefined || items.length === 0 ? {} : { reached: items }) } };
 }
 
 /**
@@ -35,6 +36,6 @@ export function refusal(reason: string): HookReply {
  * answers it (T3356). What it would have asked about is refused instead, its reason followed by what to do
  * (`ASK_REFUSED_NOTE`); a refusal stays a refusal with its own reason.
  */
-export function heldBack(decision: HoldBack, reason: string): HookReply {
-  return refusal(decision === 'ask' ? `${reason} ${ASK_REFUSED_NOTE}` : reason);
+export function heldBack(decision: HoldBack, reason: string, reached?: readonly string[]): HookReply {
+  return refusal(decision === 'ask' ? `${reason} ${ASK_REFUSED_NOTE}` : reason, reached);
 }

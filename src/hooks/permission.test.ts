@@ -17,13 +17,16 @@ describe('ASK_REFUSED_NOTE', () => {
 describe('refusal and heldBack', () => {
   it('never ask a person: a deny with the reason as given, and with the note when a guard would have asked (T3356)', () => {
     assert.deepEqual(refusal('Why.'), { verdict: { kind: 'deny', reason: 'Why.' } });
+    assert.deepEqual(refusal('Why.', ['/u/.teamrig/current', '  ']), { verdict: { kind: 'deny', reason: 'Why.', reached: ['/u/.teamrig/current'] } });
+    assert.deepEqual(refusal('Why.', ['']), { verdict: { kind: 'deny', reason: 'Why.' } });
     assert.deepEqual(heldBack('deny', 'Why.'), refusal('Why.'));
     assert.deepEqual(heldBack('ask', 'Why.'), refusal(`Why. ${ASK_REFUSED_NOTE}`));
+    assert.deepEqual(heldBack('ask', 'Why.', ['cd /other']), refusal(`Why. ${ASK_REFUSED_NOTE}`, ['cd /other']));
   });
 
-  it('are worded by the shipped host as a refusal before the tool runs, never a prompt', () => {
+  it('are worded by the shipped host as a refusal before the tool runs, never a prompt, and never show reached to the model', () => {
     assert.equal(
-      replyText('tool-start', refusal('Why.')),
+      replyText('tool-start', refusal('Why.', ['/u/.teamrig/current'])),
       '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Why."}}',
     );
     assert.deepEqual(JSON.parse(replyText('tool-start', heldBack('ask', 'Why.'))), {

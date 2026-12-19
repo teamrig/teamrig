@@ -584,7 +584,8 @@ With asks off no person reads a refusal, so a guard's false flag would go unseen
 teamrig hook's refusal before the call runs, or a refused permission prompt, in every AI CLI) also goes as one silent
 inbox line, with no wake, to the team's security reviewer [roles.securityReviewer]: the session, its task in progress,
 what the call acts on (the first 200 characters of a command, or the path, files, URL, skill, helper type or message
-receiver), masked as above, and the guard's reason. Security judges each one safe or a false flag,
+receiver), masked as above, the guard's reason, and `Reached:` naming up to three paths or words the guard reached in
+the call (masked and cut, never shown to the model) when the guard named any. Security judges each one safe or a false flag,
 and for a false flag raises with the lead whether the guard rule or the session guideline changes. A Stop block and a
 prompt refused for a secret are not sent. `prompts.refusalTriage: off` sends none [prompts.refusalTriage]; with no
 security reviewer, or with asks on, none goes. A line that cannot be posted is dropped: the refusal still stands.
