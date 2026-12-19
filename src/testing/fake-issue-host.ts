@@ -1,4 +1,4 @@
-import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type CommentEdits, type HostPostedComment, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type LabelNaming, type ThreadReads, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
+import { targetText, type Advisories, type AdvisoryCollaborators, type HostAdvisories, type OpenAdvisory, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type CommentEdits, type HostPostedComment, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type LabelNaming, type ThreadReads, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
 import type { FieldValue, HostField, HostFieldRead, IssueFields } from '../issues/fields.ts';
 import type { HostIssue, IssueComment, IssueThread, LinkedIssue } from '../issues/issue.ts';
 import { isInsideAuthor, isOurAuthor } from '../sync/trust.ts';
@@ -39,7 +39,8 @@ export type HostCall =
   | { readonly kind: 'approve'; readonly target: IssueTarget; readonly head: string }
   | { readonly kind: 'land'; readonly target: IssueTarget; readonly pull: PullStand }
   | { readonly kind: 'rerun'; readonly repo: string; readonly runId: number }
-  | { readonly kind: 'comment-edit'; readonly target: IssueTarget; readonly id: string; readonly body: string };
+  | { readonly kind: 'comment-edit'; readonly target: IssueTarget; readonly id: string; readonly body: string }
+  | { readonly kind: 'advisory-collaborators'; readonly repo: string; readonly id: string; readonly collaborators: AdvisoryCollaborators };
 
 /** A posted comment's key in the fake: its thread and id. */
 function postedKey(target: IssueTarget, id: string): string {
@@ -187,6 +188,64 @@ export class FakeIssueHost implements IssueHost {
   /** From now on, it cannot edit a posted comment, as a tracker without tracker.commentEdits. */
   withoutCommentEdits(): this {
     delete this.commentEdits;
+    return this;
+  }
+
+  private readonly openAdvisoriesHeld = new Map<string, OpenAdvisory[]>();
+  private advisoryReadFailure: string | undefined;
+  private advisoryEditEnd: HostEnd = { kind: 'done' };
+  /**
+   * Private security advisories (T7373): a read gives the open ones a test gave the repository (holdsAdvisory), oldest
+   * first; a collaborators edit is recorded, ends done unless a test made it fail, and a done one replaces both held
+   * lists whole, as GitHub's PATCH does; until a test takes it away (withoutAdvisories).
+   */
+  advisories?: Advisories = {
+    openAdvisories: (repo: string): Promise<HostAdvisories> => {
+      if (this.advisoryReadFailure !== undefined) {
+        return Promise.resolve({ kind: 'failed', reason: this.advisoryReadFailure });
+      }
+      return Promise.resolve({ kind: 'read', advisories: [...(this.openAdvisoriesHeld.get(repo.toLowerCase()) ?? [])] });
+    },
+    setCollaborators: (repo: string, id: string, collaborators: AdvisoryCollaborators): Promise<HostEnd> => {
+      this.calls.push({ kind: 'advisory-collaborators', repo, id, collaborators });
+      const held = this.openAdvisoriesHeld.get(repo.toLowerCase());
+      if (this.advisoryEditEnd.kind === 'done' && held !== undefined) {
+        this.openAdvisoriesHeld.set(
+          repo.toLowerCase(),
+          held.map((advisory) => (advisory.id === id ? { ...advisory, collaborators } : advisory)),
+        );
+      }
+      return Promise.resolve(this.advisoryEditEnd);
+    },
+  };
+
+  /** From now on, `repo` holds the open advisory `advisory`, after any it held. */
+  holdsAdvisory(repo: string, advisory: OpenAdvisory): this {
+    const key = repo.toLowerCase();
+    this.openAdvisoriesHeld.set(key, [...(this.openAdvisoriesHeld.get(key) ?? []), advisory]);
+    return this;
+  }
+
+  /** The open advisory `id` of `repo` as the fake holds it now, after any edit it took. */
+  advisoryOf(repo: string, id: string): OpenAdvisory | undefined {
+    return this.openAdvisoriesHeld.get(repo.toLowerCase())?.find((advisory) => advisory.id === id);
+  }
+
+  /** From now on, reading the open advisories fails for `reason`. */
+  failsAdvisoryRead(reason: string): this {
+    this.advisoryReadFailure = reason;
+    return this;
+  }
+
+  /** From now on, a collaborators edit fails for `reason`. */
+  failsAdvisoryEdit(reason: string): this {
+    this.advisoryEditEnd = { kind: 'failed', reason };
+    return this;
+  }
+
+  /** From now on, it keeps no private advisories, as a tracker without tracker.advisories. */
+  withoutAdvisories(): this {
+    delete this.advisories;
     return this;
   }
 

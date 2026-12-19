@@ -23,6 +23,7 @@ import type {
   LinkEnd,
   PostMarks,
   RepoRenames,
+  Advisories,
   ThreadReads,
   Tracker,
   WatchMarks,
@@ -61,6 +62,7 @@ export class StaleGuardTracker implements Tracker {
   readonly threadReads?: ThreadReads;
   readonly reopen?: IssueReopen;
   readonly renames?: RepoRenames;
+  readonly advisories?: Advisories;
   readonly commentEdits?: CommentEdits;
   readonly removeSubIssue?: (parent: IssueTarget, childId: number) => Promise<LinkEnd>;
   private readonly inner: Tracker;
@@ -89,6 +91,10 @@ export class StaleGuardTracker implements Tracker {
     }
     if (inner.renames !== undefined) {
       this.renames = inner.renames;
+    }
+    // An advisory is no issue thread a session reads first, so its collaborators edit passes straight through.
+    if (inner.advisories !== undefined) {
+      this.advisories = inner.advisories;
     }
     const reopen = inner.reopen;
     if (reopen !== undefined) {
