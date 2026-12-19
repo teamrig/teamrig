@@ -36,7 +36,7 @@ async function handoverFoldersOf(runtime: CliRuntime, kit: Kit | undefined): Pro
 
 /**
  * The handover write guard's reply (T6385): a refusal of a file tool's write in any team's handover folder but the
- * tab's own `<id>.md` in its own team's; none when it lets the call go. The tab's session is read only for a write
+ * tab's own `<id>/<id>.md` in its own team's; none when it lets the call go. The tab's session is read only for a write
  * that lands in a handover folder.
  */
 export async function handoverWriteGuardReplyOf(runtime: CliRuntime, guard: GuardLoad | undefined, event: HookEvent): Promise<HookReply | undefined> {
