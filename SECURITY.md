@@ -14,6 +14,12 @@ fix's branch, commits, pull request and tests describe the hardening, not the fl
 the fix there, and publish the advisory with the fixed version once it is out, crediting you unless you ask not to be
 named.
 
+Have a fix? Once we confirm the report, open it as a normal pull request from your own fork, worded as a hardening
+(what now holds, not how to get past the old code), and keep the attack steps in the report. GitHub runs no checks
+in an advisory's private fork, and a merge from there would skip our review and tests, so we never land a fix from
+it. Sign off each commit (`git commit -s`) and sign the CLA when the bot asks: you stay the commits' author, and we
+credit you in the advisory.
+
 ## What counts
 
 teamrig runs inside Claude Code with the rights of the user who runs it, so the flaws that matter most are those
