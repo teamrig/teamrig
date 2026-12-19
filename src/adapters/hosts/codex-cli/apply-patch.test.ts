@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readApplyPatch } from './apply-patch.ts';
 import type { PatchOperation } from './apply-patch.ts';
+import { assertGrowsLinearly } from '../../../testing/time-bound.ts';
 
 const BEGIN = '*** Begin Patch';
 const END = '*** End Patch';
@@ -376,21 +377,17 @@ describe('readApplyPatch, line endings', () => {
 });
 
 describe('readApplyPatch, the time it takes', () => {
-  it('reads lines of 200,000 spaces before a letter within two seconds', () => {
-    const spaces = ' '.repeat(200_000);
-    const patch = patchOf(
-      `*** Add File: a.txt${spaces}`,
-      `+${spaces}x`,
-      '*** Update File: b.txt',
-      `-${spaces}x`,
-      `${spaces}x`,
-      `+${spaces}`,
-    );
-    const started = performance.now();
-    assertReads(patch, [
-      { kind: 'add', path: 'a.txt', addedLines: [`${spaces}x`] },
-      { kind: 'update', path: 'b.txt', addedLines: [spaces], removedLines: [`${spaces}x`] },
-    ]);
-    assert.ok(performance.now() - started < 2000, `took ${Math.round(performance.now() - started)} ms`);
+  it('reads lines of 200,000 spaces before a letter in linear time', () => {
+    const make = (count: number): { readonly spaces: string; readonly patch: string } => {
+      const spaces = ' '.repeat(count);
+      const patch = patchOf(`*** Add File: a.txt${spaces}`, `+${spaces}x`, '*** Update File: b.txt', `-${spaces}x`, `${spaces}x`, `+${spaces}`);
+      return { spaces, patch };
+    };
+    const read = ({ spaces, patch }: { readonly spaces: string; readonly patch: string }): void =>
+      assertReads(patch, [
+        { kind: 'add', path: 'a.txt', addedLines: [`${spaces}x`] },
+        { kind: 'update', path: 'b.txt', addedLines: [spaces], removedLines: [`${spaces}x`] },
+      ]);
+    assertGrowsLinearly('lines of spaces', make, read, { base: 25_000 });
   });
 });
