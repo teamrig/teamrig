@@ -2845,7 +2845,7 @@
       "type": "object",
       "properties": {
         "policy": {
-          "description": "off: no hires. owner: a lead (the lead, or a sub-lead into its own group) hires once the owner approved (--approved-by, kept with the hire). lead: a lead hires. automatic: as lead, and a hired session whose last open task closes is asked to write its handover. Under every policy only a lead over a session retires it (teamrig retire).",
+          "description": "off: no hires. owner: a lead (the lead, or a sub-lead into its own group) hires once the owner approved (--approved-by, kept with the hire); once an owner key is enrolled (owner.proof), the owner hires with --yes in their own run, the key's proof approving it. lead: a lead hires. automatic: as lead, and a hired session whose last open task closes is asked to write its handover. Under every policy only a lead over a session retires it (teamrig retire).",
           "enum": ["off", "owner", "lead", "automatic"],
           "default": "owner"
         },
