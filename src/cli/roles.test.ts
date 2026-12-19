@@ -2,9 +2,12 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
+import { NO_OWNER_PROOF, type OwnerProofAdapter } from '../owner-proof/port.ts';
 import { SERVICE_COMMAND_REACH } from '../permissions/service-commands.ts';
-import { CliHarness, CONFIG_PATH, TEAM_HOME, USER_HOME, type CliResult } from '../testing/cli-harness.ts';
+import { CliHarness, CONFIG_PATH, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
+import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../testing/fake-owner-proof.ts';
 import { ok } from '../testing/hired-team.ts';
+import { OFF_NOTE, rolesGrantAct, rolesRevokeAct } from './commands/roles.ts';
 import { EXIT } from './runtime.ts';
 
 const TEAM: JsonRecord = { sessions: ['lead', 'alpha', 'bravo'], roles: { lead: 'lead' } };
@@ -49,7 +52,7 @@ describe('roles grant, revoke and list', () => {
     const before = kit.files.get(CONFIG_PATH);
     const result = ok(await kit.run(['roles', 'grant', 'github', '--holder', 'alpha', '--commands', 'issue close', '--yes']));
     assert.match(result.stdout[0] ?? '', /^GRANTED github: held by alpha; runs issue close; the old config is at .*config\.roles-grant\.json$/);
-    assert.deepEqual(result.stdout.slice(1), [`REACH issue close: ${SERVICE_COMMAND_REACH['issue close']}`]);
+    assert.deepEqual(result.stdout.slice(1), [`REACH issue close: ${SERVICE_COMMAND_REACH['issue close']}`, OFF_NOTE]);
     assert.equal(kit.files.get(join(TEAM_HOME, 'backups', 'config.roles-grant.json')), before);
     assert.deepEqual(rolesOf(kit), { github: { holders: ['alpha'], commands: ['issue close'] } });
     ok(await kit.run(['config', 'validate']));
@@ -148,5 +151,113 @@ describe('roles grant, revoke and list', () => {
     assert.equal(comment.code, EXIT.usage, 'a bare comment is no command a role holds (T3169)');
     assert.match(comment.stderr.join('\n'), /"issue comment" is no command a service role may hold; one of: issue close, issue migrate, queue ship, queue merge$/m);
     assert.equal((await kit.run(['roles', 'grant', 'github', '--commands', 'issue close'])).code, EXIT.usage);
+  });
+
+  it("says on a write that no owner key is enrolled, so only the host's ask held it, and not on a preview (T7418)", async () => {
+    const kit = new CliHarness(TEAM);
+    const preview = ok(await kit.run(['roles', 'grant', 'github', '--holder', 'alpha', '--commands', 'issue close']));
+    assert.ok(!preview.stdout.includes(OFF_NOTE), preview.stdout.join('\n'));
+    const revoked = ok(await new CliHarness({ ...TEAM, serviceRoles: GITHUB }).run(['roles', 'revoke', 'github', '--yes']));
+    assert.equal(revoked.stdout.at(-1), OFF_NOTE);
+  });
+});
+
+const GITHUB: JsonRecord = { github: { holders: ['alpha', 'bravo'], commands: ['issue close'] } };
+
+/** A team whose owner enrolled a key with the fake adapter, the world answering its prompts; a person's run by default. */
+async function provedTeam(world: OwnerProofWorld, serviceRoles: JsonRecord = {}, adapter: OwnerProofAdapter = fakeOwnerProof(world)): Promise<{ kit: CliHarness; options: RunOptions }> {
+  const enrolled = await adapter.enrol('teamrig-owner');
+  if (enrolled.kind !== 'enrolled') throw new Error(`not enrolled: ${enrolled.kind}`);
+  world.prompts.length = 0;
+  const roles = Object.keys(serviceRoles).length === 0 ? {} : { serviceRoles };
+  const kit = new CliHarness({ ...TEAM, ...roles, owner: { proof: { adapter: 'windows-hello', ttlSeconds: 300, pins: [{ ...enrolled.key }] } } });
+  return { kit, options: { env: {}, ownerProof: (id) => (id === 'windows-hello' ? adapter : NO_OWNER_PROOF) } };
+}
+
+describe("roles grant and revoke with the owner proof on: the owner's key signs them, as config set of an owner-gated key (T7418)", () => {
+  it("grants after one gesture of the owner's key, showing the act signed on stderr", async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world);
+    const result = await kit.run(['roles', 'grant', 'github', '--holder', 'alpha', '--commands', 'issue close', '--yes'], options);
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.match(result.stdout[0] ?? '', /^GRANTED github: held by alpha; runs issue close, signed by the owner's key; the old config is at .*config\.roles-grant\.json$/);
+    assert.equal(world.prompts.length, 1);
+    assert.ok(result.stderr.includes("the owner's key is asked to sign: teamrig roles grant github --holder alpha --commands issue close"), result.stderr.join('\n'));
+    assert.ok(!result.stdout.includes(OFF_NOTE));
+    assert.deepEqual(rolesOf(kit), { github: { holders: ['alpha'], commands: ['issue close'] } });
+  });
+
+  it("revokes after the owner's key signs the revoke of that holder", async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world, GITHUB);
+    const result = await kit.run(['roles', 'revoke', 'github', '--holder', 'alpha', '--yes'], options);
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.match(result.stdout[0] ?? '', /^REVOKED github: held by bravo; runs issue close, signed by the owner's key; the old config is at /);
+    assert.ok(result.stderr.includes("the owner's key is asked to sign: teamrig roles revoke github --holder alpha"), result.stderr.join('\n'));
+    assert.deepEqual(rolesOf(kit), { github: { holders: ['bravo'], commands: ['issue close'] } });
+  });
+
+  it('previews without --yes in any run, an agent run included, asking no gesture and writing nothing', async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world);
+    const before = kit.files.get(CONFIG_PATH);
+    const preview = ok(await kit.run(['roles', 'grant', 'github', '--holder', 'alpha', '--commands', 'issue close'], { ...options, env: { CLAUDECODE: '1' } }));
+    assert.equal(preview.stdout[0], "PREVIEW roles grant github: held by alpha; runs issue close; nothing written (add --yes: the owner's key signs it)");
+    assert.deepEqual(world.prompts, []);
+    assert.equal(kit.files.get(CONFIG_PATH), before);
+  });
+
+  it('refuses an agent run, a declined gesture and a turned-down proof, writing nothing', async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world, GITHUB);
+    const before = kit.files.get(CONFIG_PATH);
+    const agent = await kit.run(['roles', 'grant', 'github', '--holder', 'alpha', '--commands', 'issue migrate', '--yes'], { ...options, env: { CLAUDECODE: '1', TEAMRIG_SESSION: 'alpha' } });
+    assert.match(refusal(agent), /a service role is a permission, an owner gate, so teamrig roles grant --yes is refused where an agent runs it \(CLAUDECODE is set: /);
+    assert.deepEqual(world.prompts, []);
+    world.gesture = 'decline';
+    assert.match(refusal(await kit.run(['roles', 'revoke', 'github', '--yes'], options)), /the owner declined the proof at the prompt; the roles are unchanged$/);
+    world.gesture = 'approve';
+    world.ready = false;
+    assert.match(refusal(await kit.run(['roles', 'revoke', 'github', '--yes'], options)), /the owner proof is turned down: .*; the roles are unchanged$/);
+    assert.equal(kit.files.get(CONFIG_PATH), before);
+    assert.equal(kit.files.get(join(TEAM_HOME, 'backups', 'config.roles-revoke.json')), undefined);
+  });
+
+  it('asks no gesture for a change the roles refuse', async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world, GITHUB);
+    assert.match(refusal(await kit.run(['roles', 'revoke', 'docs', '--yes'], options)), /there is no role docs/);
+    assert.match(refusal(await kit.run(['roles', 'grant', 'github', '--holder', 'alpha', '--yes'], options)), /held so already/);
+    assert.deepEqual(world.prompts, []);
+  });
+
+  it("refuses the write when the roles changed while the owner's key was asked, keeping that change", async () => {
+    const world = ownerProofWorld();
+    let kit: CliHarness | undefined;
+    const adapter = fakeOwnerProof(world);
+    const racing: OwnerProofAdapter = {
+      ...adapter,
+      sign: async (keyId, digestHex) => {
+        const text = kit?.files.get(CONFIG_PATH);
+        const file: unknown = text === undefined ? undefined : JSON.parse(text);
+        if (kit !== undefined && isRecord(file)) {
+          await kit.files.write(CONFIG_PATH, JSON.stringify({ ...file, serviceRoles: { github: { holders: ['bravo'], commands: ['issue close'] } } }));
+        }
+        return adapter.sign(keyId, digestHex);
+      },
+    };
+    const proved = await provedTeam(world, GITHUB, racing);
+    kit = proved.kit;
+    assert.match(refusal(await kit.run(['roles', 'revoke', 'github', '--holder', 'alpha', '--yes'], proved.options)), /the roles changed while the owner's key was asked; nothing written, run roles revoke again$/);
+    assert.deepEqual(rolesOf(kit), { github: { holders: ['bravo'], commands: ['issue close'] } });
+  });
+});
+
+describe('rolesGrantAct and rolesRevokeAct', () => {
+  it('name the role, the holder by id or team, and the commands given, --yes left out', () => {
+    assert.deepEqual(rolesGrantAct('github', { kind: 'session', id: 'alpha' }, ['issue close', 'queue ship']), ['roles', 'grant', 'github', '--holder', 'alpha', '--commands', 'issue close,queue ship']);
+    assert.deepEqual(rolesGrantAct('github', { kind: 'team' }, []), ['roles', 'grant', 'github', '--holder', 'team']);
+    assert.deepEqual(rolesRevokeAct('github', undefined), ['roles', 'revoke', 'github']);
+    assert.deepEqual(rolesRevokeAct('github', 'bravo'), ['roles', 'revoke', 'github', '--holder', 'bravo']);
   });
 });
