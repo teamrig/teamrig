@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.584.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.583.0...teamrig-v0.584.0) (2026-12-19)
+
+
+### Features
+
+* **cli:** askWord asks a person for one of a few words, an empty line taking the first (T7020) ([4c810c9](https://github.com/teamrig/teamrig/commit/4c810c9ca71e05ccddce94b3ddb153a73b1b6d61))
+* **delegation:** a grant may carry the owner key's proof, read in its own format 2 (T7417) ([986a782](https://github.com/teamrig/teamrig/commit/986a7827f91498f2c83b8a9070a461eae695a53b))
+* **delegation:** every read checks a grant's owner proof (T7417) ([f313ffa](https://github.com/teamrig/teamrig/commit/f313ffac73ace54b6b61815351d49fed543c4eec))
+* **delegation:** the owner's key signs a grant once one is enrolled (T7417) ([24b49e8](https://github.com/teamrig/teamrig/commit/24b49e848147688a6e81642e2d36c3f25ba49a00))
+* **install:** an inputs step asks kit auto-update, the team's GitHub keys and owner key after the yes (T7020) ([8fed7b3](https://github.com/teamrig/teamrig/commit/8fed7b3a1f6f1f2ead0feb7d852bbbc1896d6b1f))
+* **kit:** kit auto-update records a chosen off and tells it from never chosen, its write half reusable (T7020) ([efcaf79](https://github.com/teamrig/teamrig/commit/efcaf794b7a63bb339ffd800b87a7844ba9b29bf))
+* **permissions:** teamrig trim runs on the read route after the security reviewer's verdict (T7480) ([25d7f17](https://github.com/teamrig/teamrig/commit/25d7f17ff90f708d13c44b1a0dfd3a07395f0afa))
+
 ## [0.583.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.582.0...teamrig-v0.583.0) (2026-12-19)
 
 
