@@ -1662,6 +1662,19 @@ describe('RegisterPolicy.setStatus: the decision card', () => {
     assert.match(error(set(resumed, { waits: OWNER_DECISION, card: { recommend: later } })), /^a card needs/, 'only a waiting task has a card to build on');
   });
 
+  // T7376: a task whose owner card was decided, then set waiting on the owner again with a part alone, re-asked the
+  // decided question, its options and recommendation beside the new part.
+  it("builds on no card the owner already decided: a new ask gives its card whole", () => {
+    const decided: Task = { ...ASKED, decided: { by: 'lead', at: '2030-01-08T09:00:00.000Z', note: 'Pro' } };
+    assert.match(error(set(decided, { waits: OWNER_DECISION, card: { recommend: 'Pro, now' } })), /^a card needs/, 'one part alone');
+    assert.match(error(set(decided, { waits: OWNER_DECISION, note: 'asked again' })), /^a wait on owner's decision needs a card/, 'no part');
+    const whole = set(decided, { waits: OWNER_DECISION, card: TEST_OWNER_CARD });
+    assert.deepEqual(whole.ok ? whole.value.card : undefined, TEST_OWNER_CARD, 'a whole card');
+    const leaders: Task = { ...ASKED, decided: { by: 'lead', at: '2030-01-08T09:00:00.000Z', note: 'go', of: 'lead' } };
+    const kept = set(leaders, { waits: OWNER_DECISION, note: 'asked again' });
+    assert.deepEqual(kept.ok ? kept.value.card : undefined, TEST_OWNER_CARD, "a leader's own decision leaves the owner's card standing");
+  });
+
   it('takes --why-ask only on an owner order waiting on the owner, and keeps it only while it does (T802)', () => {
     const whyAsk = 'the ordered tier cannot ship at that price';
     const ordered: Task = { ...TASK, source: 'owner' };
