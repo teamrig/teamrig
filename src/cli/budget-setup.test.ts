@@ -6,8 +6,12 @@ import { WarnStore } from '../budget/warn-store.ts';
 import { formatConfig } from '../config/load.ts';
 import { WakeAsks } from '../wake/asks.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
-import { APP, CliHarness, CONFIG_PATH, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
+import { NO_OWNER_PROOF, type OwnerProofAdapter } from '../owner-proof/port.ts';
+import { APP, CliHarness, CONFIG_PATH, TEAM, TEAM_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { CONFIG_LOCK_PATH, configChangedMeanwhile, hired } from '../testing/config-race.ts';
+import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../testing/fake-owner-proof.ts';
+import { NO_SESSION_HOST } from '../testing/host.ts';
+import { budgetSetupAct, OFF_NOTE } from './commands/budget-setup.ts';
 import { EXIT } from './runtime.ts';
 
 const BACKUP = join(TEAM_HOME, 'backups', 'config.budget.json');
@@ -17,6 +21,8 @@ const POLICY = ['--over', 'ask-lead', '--escalate', 'session-and-fleet', '--quie
 function setup(kit: CliHarness, ...argv: string[]): Promise<CliResult> {
   return kit.run(['budget', 'setup', '--session', 'lead', ...argv]);
 }
+
+const noReadingNote = (line: string): boolean => line.startsWith('NOTE no status line reading yet');
 
 function budgetIn(kit: CliHarness): unknown {
   const text = kit.files.get(CONFIG_PATH);
@@ -118,19 +124,28 @@ describe('budget setup', () => {
     const result = await setup(kit, '--off', '--yes');
     assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
     assert.deepEqual(budgetIn(kit), { enabled: false, overAction: 'ask' });
-    assert.ok(!result.stdout.some((line) => line.startsWith('NOTE')));
+    assert.ok(!result.stdout.some(noReadingNote));
   });
 
   it('notes when no status line reading or weekly limit tells the budget the week\'s use', async () => {
     const silent = await setup(new CliHarness(), '--yes');
-    assert.ok(silent.stdout.some((line) => line.startsWith('NOTE no status line reading yet')));
+    assert.ok(silent.stdout.some(noReadingNote));
     const limited = await setup(new CliHarness({ ...TEAM, budget: { weeklyLimitW: 1_000_000 } }), '--yes');
-    assert.ok(!limited.stdout.some((line) => line.startsWith('NOTE')));
+    assert.ok(!limited.stdout.some(noReadingNote));
     const kit = new CliHarness();
     const saved = await kit.run(['statusline'], { stdin: status() });
     assert.equal(saved.code, EXIT.ok, saved.stderr.join('\n'));
     const read = await setup(kit, '--yes');
-    assert.ok(!read.stdout.some((line) => line.startsWith('NOTE')), read.stdout.join('\n'));
+    assert.ok(!read.stdout.some(noReadingNote), read.stdout.join('\n'));
+  });
+
+  it("says on a write that no owner key is enrolled, so the lead's session wrote it, and not on a preview (T7422)", async () => {
+    const kit = new CliHarness();
+    const preview = await setup(kit, '--over', 'ask');
+    assert.ok(!preview.stdout.includes(OFF_NOTE), preview.stdout.join('\n'));
+    const wrote = await setup(kit, '--over', 'ask', '--yes');
+    assert.equal(wrote.code, EXIT.ok, wrote.stdout.join('\n'));
+    assert.ok(wrote.stdout.includes(OFF_NOTE), wrote.stdout.join('\n'));
   });
 
   it('is the lead\'s only', async () => {
@@ -189,5 +204,119 @@ describe('budget setup', () => {
     assert.deepEqual(isRecord(config) ? config['sessions'] : undefined, ['lead', 'alpha', 'bravo', 'dave']);
     assert.deepEqual(budgetIn(kit), { enabled: true, overAction: 'ask' });
     assert.equal(kit.files.get(CONFIG_LOCK_PATH), undefined);
+  });
+});
+
+/** A team whose owner enrolled a key with the fake adapter, the world answering its prompts; a person's run by default. */
+async function provedTeam(world: OwnerProofWorld, budget: JsonRecord = {}, adapter: OwnerProofAdapter = fakeOwnerProof(world)): Promise<{ kit: CliHarness; options: RunOptions }> {
+  const enrolled = await adapter.enrol('teamrig-owner');
+  if (enrolled.kind !== 'enrolled') throw new Error(`not enrolled: ${enrolled.kind}`);
+  world.prompts.length = 0;
+  const kit = new CliHarness({ ...TEAM, budget, owner: { proof: { adapter: 'windows-hello', ttlSeconds: 300, pins: [{ ...enrolled.key }] } } });
+  return { kit, options: { env: {}, ownerProof: (id) => (id === 'windows-hello' ? adapter : NO_OWNER_PROOF) } };
+}
+
+function ownerSetup(kit: CliHarness, options: RunOptions, ...argv: string[]): Promise<CliResult> {
+  return kit.run(['budget', 'setup', ...argv], options);
+}
+
+describe("budget setup with the owner proof on: the owner's key signs it, as config set of a budget key (T7422)", () => {
+  it("writes the policy after one gesture of the owner's key, showing the act signed on stderr, with no session named", async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world);
+    const result = await ownerSetup(kit, options, ...POLICY, '--yes');
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.match(result.stdout[0] ?? '', /^WROTE .*config\.json: 4 to change, 0 unchanged, signed by the owner's key; the old file is at .*config\.budget\.json$/);
+    assert.equal(world.prompts.length, 1);
+    assert.ok(
+      result.stderr.includes("the owner's key is asked to sign: teamrig budget setup --over ask-lead --escalate session-and-fleet --quiet 22:00-06:00 --quiet-action ask"),
+      result.stderr.join('\n'),
+    );
+    assert.ok(!result.stdout.includes(OFF_NOTE));
+    assert.deepEqual(budgetIn(kit), { enabled: true, overAction: 'ask-lead', escalate: 'session-and-fleet', quietHours: { startUtc: '22:00', endUtc: '06:00', action: 'ask' } });
+  });
+
+  it('previews without --yes in any run, an agent run included, asking no gesture and writing nothing', async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world);
+    const before = kit.files.get(CONFIG_PATH);
+    const preview = await ownerSetup(kit, { ...options, env: { CLAUDECODE: '1' } }, '--over', 'ask');
+    assert.equal(preview.code, EXIT.ok, preview.stdout.join('\n'));
+    assert.match(preview.stdout[0] ?? '', /^PREVIEW .*config\.json: 2 to change, 2 unchanged; nothing written \(add --yes: the owner's key signs it\)$/);
+    assert.ok(preview.stdout.includes('  CHANGE budget.overAction: warn (not set) -> ask'));
+    assert.deepEqual(world.prompts, []);
+    assert.equal(kit.files.get(CONFIG_PATH), before);
+  });
+
+  it("refuses the lead's session as it writes with --yes, an untold run, a declined gesture and a turned-down proof, writing nothing", async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world);
+    const before = kit.files.get(CONFIG_PATH);
+    const lead = await kit.run(['budget', 'setup', '--session', 'lead', '--over', 'ask', '--yes'], { ...options, env: { CLAUDECODE: '1', TEAMRIG_SESSION: 'lead' } });
+    assert.equal(lead.code, EXIT.refused);
+    assert.match(lead.stdout[0] ?? '', /the budget is an owner gate, so teamrig budget setup --yes is refused where an agent runs it \(CLAUDECODE is set: /);
+    const untold = await ownerSetup(kit, { ...options, host: NO_SESSION_HOST }, '--over', 'ask', '--yes');
+    assert.equal(untold.code, EXIT.refused);
+    assert.deepEqual(world.prompts, []);
+    world.gesture = 'decline';
+    const declined = await ownerSetup(kit, options, '--over', 'ask', '--yes');
+    assert.equal(declined.code, EXIT.refused);
+    assert.match(declined.stdout[0] ?? '', /the owner declined the proof at the prompt; the budget is unchanged$/);
+    world.gesture = 'approve';
+    world.ready = false;
+    const down = await ownerSetup(kit, options, '--over', 'ask', '--yes');
+    assert.equal(down.code, EXIT.refused);
+    assert.match(down.stdout[0] ?? '', /the owner proof is turned down: .*; the budget is unchanged$/);
+    assert.equal(kit.files.get(CONFIG_PATH), before);
+    assert.equal(kit.files.get(BACKUP), undefined);
+  });
+
+  it('asks no gesture when the budget already reads that way', async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world, { enabled: true, overAction: 'ask' });
+    const same = await ownerSetup(kit, options, '--over', 'ask', '--yes');
+    assert.equal(same.code, EXIT.ok, same.stdout.join('\n'));
+    assert.match(same.stdout[0] ?? '', /^UNCHANGED .*: the budget already reads this way$/);
+    assert.deepEqual(world.prompts, []);
+  });
+
+  it("refuses the write when the budget changed while the owner's key was asked, keeping that change", async () => {
+    const world = ownerProofWorld();
+    let kit: CliHarness | undefined;
+    const adapter = fakeOwnerProof(world);
+    const racing: OwnerProofAdapter = {
+      ...adapter,
+      sign: async (keyId, digestHex) => {
+        const text = kit?.files.get(CONFIG_PATH);
+        const file: unknown = text === undefined ? undefined : JSON.parse(text);
+        if (kit !== undefined && isRecord(file)) {
+          await kit.files.write(CONFIG_PATH, JSON.stringify({ ...file, budget: { enabled: true, overAction: 'warn' } }));
+        }
+        return adapter.sign(keyId, digestHex);
+      },
+    };
+    const proved = await provedTeam(world, {}, racing);
+    kit = proved.kit;
+    const result = await ownerSetup(kit, proved.options, '--over', 'ask', '--yes');
+    assert.equal(result.code, EXIT.refused);
+    assert.match(result.stdout[0] ?? '', /the budget changed while the owner's key was asked; nothing written, run budget setup again$/);
+    assert.deepEqual(budgetIn(kit), { enabled: true, overAction: 'warn' });
+  });
+
+  it("wakes the sessions a release frees, the owner named as who released them", async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world, { enabled: true, overAction: 'ask-lead' });
+    await new WarnStore(kit.files, join(TEAM_HOME, 'state', 'usage', 'warn')).write('alpha', { ...emptyWarnState('2030-01-08'), held: true });
+    const result = await ownerSetup(kit, options, '--over', 'warn', '--yes');
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.ok(result.stdout.includes('WOKE app-alpha: held past the daily budget, now free'), result.stdout.join('\n'));
+    assert.match(kit.files.get(join(TEAM_HOME, 'state', 'inbox', 'alpha.md')) ?? '', /Budget: owner set the team budget to warn only/);
+  });
+});
+
+describe('budgetSetupAct', () => {
+  it('names each flag given in one order, --off and --quiet off included, and leaves the rest out', () => {
+    assert.deepEqual(budgetSetupAct({ enabled: true }), ['budget', 'setup']);
+    assert.deepEqual(budgetSetupAct({ enabled: false, quiet: 'off', quietAction: 'warn' }), ['budget', 'setup', '--off', '--quiet', 'off', '--quiet-action', 'warn']);
   });
 });
