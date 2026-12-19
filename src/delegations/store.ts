@@ -2,7 +2,13 @@ import { createHash } from 'node:crypto';
 import type { FileBytes } from '../core/file-bytes.ts';
 import type { Files } from '../core/files.ts';
 import type { Mutex } from '../core/lock.ts';
-import { foldDelegations, markChanged, recordFormat, type DelegationFold, type DelegationRecord, type DelegationRules } from './log.ts';
+import { foldDelegations, markChanged, markInvalid, recordFormat, type DelegationFold, type DelegationRecord, type DelegationRules, type Grant } from './log.ts';
+
+/**
+ * A read-time check a pure fold cannot make, such as the owner's proof (T7417): why an active grant may not stand, or
+ * undefined when it may. Asked only of grants still active once the docs are hashed.
+ */
+export type GrantCheck = (grant: Grant) => Promise<string | undefined>;
 
 /** The files and lock the delegations log is read and written through. */
 export interface DelegationPorts {
@@ -28,8 +34,11 @@ export class DelegationLog {
     this.path = path;
   }
 
-  /** The log folded at `now`, with each active grant whose conditions doc moved marked changed. */
-  async read(rules: DelegationRules, now: Date): Promise<DelegationFold> {
+  /**
+   * The log folded at `now`, with each active grant whose conditions doc moved marked changed, then each still active
+   * that `check` refuses marked invalid. The check is required, so no read of the log can leave it out.
+   */
+  async read(rules: DelegationRules, now: Date, check: GrantCheck): Promise<DelegationFold> {
     const fold = foldDelegations((await this.ports.files.read(this.path)) ?? '', rules, now);
     const hashes = new Map<string, string | null>();
     for (const entry of fold.classes) {
@@ -37,7 +46,15 @@ export class DelegationLog {
         hashes.set(entry.grant.conditions, await sha256Of(this.ports.fileBytes, entry.grant.conditions));
       }
     }
-    return markChanged(fold, hashes);
+    const hashed = markChanged(fold, hashes);
+    const problems = new Map<string, string>();
+    for (const entry of hashed.classes) {
+      const problem = entry.status === 'active' ? await check(entry.grant) : undefined;
+      if (problem !== undefined) {
+        problems.set(entry.class, problem);
+      }
+    }
+    return markInvalid(hashed, problems);
   }
 
   /**

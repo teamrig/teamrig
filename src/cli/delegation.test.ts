@@ -245,6 +245,44 @@ describe("delegation grant with an owner key enrolled (T7417)", () => {
     ok(await kit.run(['delegation', 'revoke', 'rebuildable-data'], owner));
     assert.deepEqual(world.prompts, []);
   });
+
+  const CLAUSE = /A class the owner delegated \(`teamrig delegation list`\) is its delegate's to approve/;
+
+  it('lists a signed grant ACTIVE and names its delegate in the rules, days after the proof was spent', async () => {
+    const world = ownerProofWorld();
+    const { kit, owner } = await proofTeam(world);
+    ok(await kit.run(GRANT, owner));
+    assert.match(ok(await kit.run(['delegation', 'list'], owner)).stdout[0] ?? '', /^ACTIVE rebuildable-data/);
+    assert.match(ok(await kit.run(['rules'], owner)).stdout.join('\n'), CLAUSE);
+    kit.clock.advance(3 * 24 * 60 * 60 * 1000);
+    assert.match(ok(await kit.run(['delegation', 'list'], owner)).stdout[0] ?? '', /^ACTIVE rebuildable-data/);
+    assert.deepEqual(world.prompts.length, 1, 'a read asks the key nothing');
+  });
+
+  it('reads a grant with no proof INVALID while the key is enrolled, and drops it from the rules', async () => {
+    const world = ownerProofWorld();
+    const { kit, owner } = await proofTeam(world);
+    await kit.files.write(LOG, `${JSON.stringify({ v: 1, ...WRITTEN })}\n`);
+    assert.match(ok(await kit.run(['delegation', 'list'], owner)).stdout[0] ?? '', /^INVALID rebuildable-data \(it carries no owner proof: the owner grants it again\)/);
+    assert.doesNotMatch(ok(await kit.run(['rules'], owner)).stdout.join('\n'), CLAUSE);
+  });
+
+  it("reads a grant INVALID whose proof was copied from another class's grant", async () => {
+    const world = ownerProofWorld();
+    const { kit, owner } = await proofTeam(world);
+    ok(await kit.run(GRANT, owner));
+    await kit.files.write(LOG, `${JSON.stringify({ ...loggedLine(kit), class: 'raw-trades' })}\n`);
+    assert.match(ok(await kit.run(['delegation', 'list'], owner)).stdout[0] ?? '', /^INVALID raw-trades \(its owner proof does not hold \(other-act\)\)/);
+    assert.doesNotMatch(ok(await kit.run(['rules'], owner)).stdout.join('\n'), CLAUSE);
+  });
+
+  it('reads a signed grant INVALID while its proof cannot be checked on this system', async () => {
+    const world = ownerProofWorld();
+    const { kit, owner } = await proofTeam(world);
+    ok(await kit.run(GRANT, owner));
+    world.ready = false;
+    assert.match(ok(await kit.run(['delegation', 'list'], owner)).stdout[0] ?? '', /^INVALID rebuildable-data \(its owner proof cannot be checked: /);
+  });
 });
 
 describe('delegation list', () => {

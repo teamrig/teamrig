@@ -21,13 +21,14 @@ import {
   type Revoke,
 } from '../../delegations/log.ts';
 import { grantAct } from '../../delegations/owner-act.ts';
-import { DelegationLog, sha256Of } from '../../delegations/store.ts';
+import { DelegationLog, sha256Of, type GrantCheck } from '../../delegations/store.ts';
 import { refuseUnlessPerson } from '../agent-run.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { fileLockOf } from '../file-locks.ts';
 import { listOf } from '../inputs.ts';
 import { sessionIdOf, teamZone } from '../kit.ts';
-import { proveOwnerAct, proveRefusalText, teamProofState } from '../owner-proof-act.ts';
+import { grantOwnerCheck } from '../delegation-owner-check.ts';
+import { ownerProofReader, proveOwnerAct, proveRefusalText, teamProofState } from '../owner-proof-act.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { openTeam, type Team } from './register-team.ts';
 
@@ -67,6 +68,11 @@ function logOf(runtime: CliRuntime, team: Team): DelegationLog {
   return logAt(runtime, team.paths, team.config);
 }
 
+/** The owner-proof check every read of the log makes on each active grant (T7417). */
+function grantCheckAt(runtime: CliRuntime, paths: TeamPaths, config: KitConfig): GrantCheck {
+  return grantOwnerCheck({ team: paths.team, state: () => teamProofState(runtime, paths, config), reads: ownerProofReader(runtime, paths, config) });
+}
+
 /**
  * Whether the owner holds a class delegated now, for the rules a session or a helper starts with (rules 6 and 11). A
  * log that cannot be read counts as none, as a suspended one does, so the rules then say the owner approves: the side
@@ -75,7 +81,7 @@ function logOf(runtime: CliRuntime, team: Team): DelegationLog {
 export async function ownerDelegatesNow(runtime: CliRuntime, paths: TeamPaths, config: KitConfig, roster: Roster): Promise<boolean> {
   const rules = delegationRules(config, { roster, zone: teamZone(config, runtime) });
   try {
-    return activeDelegations(await logAt(runtime, paths, config).read(rules, new Date(runtime.clock.now()))).length > 0;
+    return activeDelegations(await logAt(runtime, paths, config).read(rules, new Date(runtime.clock.now()), grantCheckAt(runtime, paths, config))).length > 0;
   } catch {
     return false;
   }
@@ -248,7 +254,7 @@ function classLine(entry: ClassDelegation, nameOf: (id: string) => string, zone:
 export async function delegationList(_args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const team = await openTeam(runtime, 'read');
   const log = logOf(runtime, team);
-  const fold = await log.read(delegationRules(team.config, team), new Date(runtime.clock.now()));
+  const fold = await log.read(delegationRules(team.config, team), new Date(runtime.clock.now()), grantCheckAt(runtime, team.paths, team.config));
   if (fold.suspended !== undefined) {
     runtime.out.stdout(`SUSPENDED every delegation: ${printable(fold.suspended)} of ${log.path}; the owner fixes or moves that file by hand`);
   }
