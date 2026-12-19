@@ -1155,12 +1155,14 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   hire <id> --role security|delivery [--scope "<its job>"] [--reason "<why>"] [...the flags above]
       (a lead: the lead, or a sub-lead into its own group) adds a worker the leader is sure the team needs,
       or hires a retired one back, within hiring.policy, on the lead's model and effort unless given;
-      without --yes it shows the hire and writes nothing;
+      without --yes it shows the hire and writes nothing; under hiring.policy owner once an owner key is
+      enrolled, --yes runs only in the owner's own terminal, the owner's key signing the hire;
       --role: a hire for the team's unheld security reviewer or delivery owner, written as its holder
       (roles.securityReviewer, roles.deliveryOwner), its job and reason from the role's brief unless given;
       with no room on the host for one more session it is hired home, left closed until there is room;
       --burst: a hire for the burst in force, within its hires, never a cheaper model or lower effort, due to
-      retire when the burst is over (under hiring.policy owner the burst's approver approves it);
+      retire when the burst is over (under hiring.policy owner the burst's approver approves it, or once an
+      owner key is enrolled the owner's key);
       on a hired session already on the team, --review <YYYY-MM-DD> --reason "<why>" keeps it to that new
       review day instead (a lead over it), which clears its REVIEW-DUE
   retire <id|name> [--to <heir>] [--no-handover "<why>"] [--reason "<why>"] [--yes]

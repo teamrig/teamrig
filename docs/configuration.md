@@ -1175,7 +1175,7 @@ Hiring sessions with teamrig hire, each a worker the leader is sure the team nee
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `policy` | one of `"off"`, `"owner"`, `"lead"`, `"automatic"` | `"owner"` | off: no hires. owner: a lead (the lead, or a sub-lead into its own group) hires once the owner approved (--approved-by, kept with the hire). lead: a lead hires. automatic: as lead, and a hired session whose last open task closes is asked to write its handover. Under every policy only a lead over a session retires it (teamrig retire). |
+| `policy` | one of `"off"`, `"owner"`, `"lead"`, `"automatic"` | `"owner"` | off: no hires. owner: a lead (the lead, or a sub-lead into its own group) hires once the owner approved (--approved-by, kept with the hire); once an owner key is enrolled (owner.proof), the owner hires with --yes in their own run, the key's proof approving it. lead: a lead hires. automatic: as lead, and a hired session whose last open task closes is asked to write its handover. Under every policy only a lead over a session retires it (teamrig retire). |
 | `reviewDays` | integer (1 to 90) | `7` | Days from a hire to its review date, unless teamrig hire --review names one. |
 | `resumeMaxTokens` | integer (10000 to 1000000) | `250000` | The most context tokens a session's last Claude Code session may hold for teamrig open --resume to resume it (a rehired session's, or one whose tab ended outside teamrig); past it the session opens fresh. |
 | `resumeMaxIdleDays` | integer (1 to 90) | `7` | The most days a session's last Claude Code session may have gone unwritten for teamrig open --resume to resume it (a rehired session's, or one whose tab ended outside teamrig); past it the session opens fresh. |

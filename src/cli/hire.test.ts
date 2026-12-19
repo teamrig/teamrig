@@ -3,10 +3,14 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { formatConfig } from '../config/load.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
+import type { HireRecord } from '../hiring/record.ts';
+import { NO_OWNER_PROOF, type OwnerProofAdapter } from '../owner-proof/port.ts';
 import { homeCloseOf, SessionLog } from '../sessions/log.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
-import { CliHarness, CONFIG_PATH, KIT, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
+import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../testing/fake-owner-proof.ts';
+import { APP, CliHarness, CONFIG_PATH, KIT, TEAM_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
+import { hireAct, OFF_NOTE, OWNER_KEY_APPROVAL } from './commands/hire.ts';
 import { EXIT } from './runtime.ts';
 
 const BACKUP = join(TEAM_HOME, 'backups', 'config.hire.json');
@@ -218,5 +222,154 @@ describe('hire', () => {
     // --daily-pct went with the fixed daily budgets.
     assert.equal((await hire(kit, 'helper', ...JOB, '--daily-pct', '1')).code, EXIT.usage);
     assert.equal((await hire(kit, ...JOB)).code, EXIT.usage);
+  });
+
+  it('notes under hiring.policy owner with no key enrolled that a typed name approved the hire; hiring.policy lead does not', async () => {
+    const owner = new CliHarness({ ...LEAD_TEAM, hiring: { policy: 'owner' } });
+    const hired = await hire(owner, 'helper', ...JOB, '--approved-by', 'the owner', '--yes');
+    assert.equal(hired.code, EXIT.ok, hired.stdout.join('\n'));
+    assert.equal(hired.stdout.at(-1), OFF_NOTE);
+    const byLead = await hire(new CliHarness(LEAD_TEAM), 'helper', ...JOB, '--yes');
+    assert.ok(!byLead.stdout.includes(OFF_NOTE));
+  });
+});
+
+const KEY_PROMPT = "the owner's key is asked to sign: teamrig hire helper --scope port the importer --reason release week --model opus --effort high --review 2030-01-15 --session lead";
+
+/** A hiring.policy owner team whose owner enrolled a key with the fake adapter, the world answering its prompts; a person's run by default. */
+async function provedTeam(world: OwnerProofWorld, extra: JsonRecord = {}, adapter: OwnerProofAdapter = fakeOwnerProof(world)): Promise<{ kit: CliHarness; options: RunOptions }> {
+  const enrolled = await adapter.enrol('teamrig-owner');
+  if (enrolled.kind !== 'enrolled') throw new Error(`not enrolled: ${enrolled.kind}`);
+  world.prompts.length = 0;
+  const kit = new CliHarness({ ...LEAD_TEAM, hiring: { policy: 'owner' }, owner: { proof: { adapter: 'windows-hello', ttlSeconds: 300, pins: [{ ...enrolled.key }] } }, ...extra });
+  return { kit, options: { env: {}, ownerProof: (id) => (id === 'windows-hello' ? adapter : NO_OWNER_PROOF) } };
+}
+
+function loggedHires(kit: CliHarness): JsonRecord[] {
+  return (kit.files.get(HIRES) ?? '')
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => {
+      const record: unknown = JSON.parse(line);
+      assert.ok(isRecord(record));
+      return record;
+    });
+}
+
+describe("hire under hiring.policy owner with an owner key enrolled: the owner's key signs it (T7420)", () => {
+  it("hires after one gesture of the owner's key, showing the hire signed on stderr and recording the key as its approver", async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world);
+    const result = await kit.run(['hire', 'helper', ...JOB, '--yes', '--session', 'lead'], options);
+    assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+    assert.match(result.stdout[0] ?? '', /^HIRED helper \(name app-helper\) for "port the importer": model opus at high effort, review by 2030-01-15, signed by the owner's key; the old config is at .*config\.hire\.json$/);
+    assert.equal(world.prompts.length, 1);
+    assert.ok(result.stderr.includes(KEY_PROMPT), result.stderr.join('\n'));
+    assert.ok(!result.stdout.includes(OFF_NOTE));
+    assert.deepEqual(configOf(kit)['sessions'], ['lead', 'alpha', 'helper']);
+    assert.deepEqual(loggedHires(kit).map((record) => [record['session'], record['approvedBy']]), [['helper', OWNER_KEY_APPROVAL]]);
+  });
+
+  it('previews without --yes in any run, an agent run included, asking no gesture and writing nothing', async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world);
+    const before = kit.files.get(CONFIG_PATH);
+    const preview = await kit.run(['hire', 'helper', ...JOB, '--session', 'lead'], { ...options, env: { CLAUDECODE: '1' } });
+    assert.equal(preview.code, EXIT.ok, preview.stdout.join('\n'));
+    assert.deepEqual(preview.stdout, ['PREVIEW hire helper (name app-helper) for "port the importer": model opus at high effort, review by 2030-01-15; nothing written (add --yes: the owner\'s key signs it)']);
+    assert.deepEqual(world.prompts, []);
+    assert.equal(kit.files.get(CONFIG_PATH), before);
+  });
+
+  it('refuses --approved-by, an agent run, a declined gesture and a turned-down proof, writing nothing', async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world);
+    const before = kit.files.get(CONFIG_PATH);
+    const typed = await kit.run(['hire', 'helper', ...JOB, '--approved-by', 'the owner', '--yes', '--session', 'lead'], options);
+    assert.equal(typed.code, EXIT.usage);
+    assert.match(typed.stderr.join('\n'), /an owner key is enrolled \(owner\.proof\), so the owner's key approves a hire under hiring\.policy owner: drop --approved-by/);
+    const agent = await kit.run(['hire', 'helper', ...JOB, '--yes', '--session', 'lead'], { ...options, env: { CLAUDECODE: '1' } });
+    assert.match(refusal(agent), /a hire adds a session, an owner gate under hiring\.policy owner, so teamrig hire --yes is refused where an agent runs it \(CLAUDECODE is set: /);
+    assert.deepEqual(world.prompts, []);
+    world.gesture = 'decline';
+    assert.match(refusal(await kit.run(['hire', 'helper', ...JOB, '--yes', '--session', 'lead'], options)), /the owner declined the proof at the prompt; nothing written$/);
+    world.gesture = 'approve';
+    world.ready = false;
+    assert.match(refusal(await kit.run(['hire', 'helper', ...JOB, '--yes', '--session', 'lead'], options)), /the owner proof is turned down: .*; nothing written$/);
+    assert.equal(kit.files.get(CONFIG_PATH), before);
+    assert.equal(kit.files.get(HIRES), undefined);
+    assert.equal(kit.files.get(BACKUP), undefined);
+  });
+
+  it('asks no gesture for a hire the plan refuses', async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world, { names: { alpha: 'hand' } });
+    assert.match(refusal(await kit.run(['hire', 'helper', ...JOB, '--name', 'hand', '--yes', '--session', 'lead'], options)), /nothing written: names/);
+    assert.match(refusal(await kit.run(['hire', 'helper', ...JOB, '--review', '2030-01-07', '--yes', '--session', 'lead'], options)), /has passed/);
+    assert.deepEqual(world.prompts, []);
+    assert.equal(kit.files.get(HIRES), undefined);
+  });
+
+  it("refuses the write when the team changed while the owner's key was asked, keeping that change", async () => {
+    const world = ownerProofWorld();
+    let kit: CliHarness | undefined;
+    const adapter = fakeOwnerProof(world);
+    const racing: OwnerProofAdapter = {
+      ...adapter,
+      sign: async (keyId, digestHex) => {
+        const text = kit?.files.get(CONFIG_PATH);
+        const file: unknown = text === undefined ? undefined : JSON.parse(text);
+        if (kit !== undefined && isRecord(file)) {
+          await kit.files.write(CONFIG_PATH, JSON.stringify({ ...file, sessions: ['lead', 'alpha', 'bravo'] }));
+        }
+        return adapter.sign(keyId, digestHex);
+      },
+    };
+    const proved = await provedTeam(world, {}, racing);
+    kit = proved.kit;
+    assert.match(refusal(await kit.run(['hire', 'helper', ...JOB, '--yes', '--session', 'lead'], proved.options)), /the hire or the team changed while the owner's key was asked; nothing written, run hire again$/);
+    assert.deepEqual(configOf(kit)['sessions'], ['lead', 'alpha', 'bravo']);
+    assert.equal(kit.files.get(HIRES), undefined);
+  });
+
+  it('keeps a hired session to a new review day in an agent run: a keep adds no session, so it takes no key', async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world);
+    assert.equal((await kit.run(['hire', 'helper', ...JOB, '--yes', '--session', 'lead'], options)).code, EXIT.ok);
+    const kept = await kit.run(['hire', 'helper', '--review', '2030-02-01', '--reason', 'the importer grew', '--yes', '--session', 'lead'], { ...options, env: { CLAUDECODE: '1' } });
+    assert.equal(kept.code, EXIT.ok, kept.stdout.join('\n'));
+    assert.deepEqual(kept.stdout, ['KEPT helper on the team, review by 2030-02-01 (was 2030-01-15)']);
+    assert.equal(world.prompts.length, 1, 'only the hire asked the key');
+  });
+
+  it("asks the owner's key for a burst hire too: a burst's typed approver is no proof", async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world, { budget: { enabled: true, weeklyLimitW: 1_000_000_000 }, burst: { surplusHours: 167 } });
+    const status = { session_id: '0000000a-0000-4000-8000-000000000001', cwd: APP, workspace: { current_dir: APP }, rate_limits: { seven_day: { used_percentage: 5, resets_at: Date.parse('2030-01-14T01:00:00Z') / 1000 } } };
+    assert.equal((await kit.run(['statusline'], { stdin: JSON.stringify(status) })).code, EXIT.ok);
+    const started = await kit.run(['burst', 'start', 'surplus', '--reason', 'surplus', '--approved-by', 'the owner', '--hires', '1', '--yes', '--session', 'lead'], options);
+    assert.equal(started.code, EXIT.ok, [...started.stdout, ...started.stderr].join('\n'));
+    const asked = world.prompts.length;
+    const hired = await kit.run(['hire', 'helper', ...JOB, '--burst', '--yes', '--session', 'lead'], options);
+    assert.equal(hired.code, EXIT.ok, [...hired.stdout, ...hired.stderr].join('\n'));
+    assert.equal(world.prompts.length, asked + 1);
+    assert.ok(hired.stderr.some((line) => line.startsWith("the owner's key is asked to sign: teamrig hire helper ") && line.includes(' --burst 2030-01-08T10:00:00.000Z --session lead')), hired.stderr.join('\n'));
+    assert.deepEqual(loggedHires(kit).map((record) => [record['burst'], record['approvedBy']]), [['2030-01-08T10:00:00.000Z', OWNER_KEY_APPROVAL]]);
+  });
+});
+
+describe('hireAct', () => {
+  const record: HireRecord = { kind: 'hire', session: 'helper', scope: 'port', reason: 'release', reviewBy: '2030-01-15', by: 'lead', at: 0 };
+
+  it('names the hire as planned, the hirer by session id, with --yes and any typed approver left out', () => {
+    assert.deepEqual(hireAct({}, record), ['hire', 'helper', '--scope', 'port', '--reason', 'release', '--review', '2030-01-15', '--session', 'lead']);
+  });
+
+  it('adds the role, name, launch and burst it was planned with', () => {
+    const full: HireRecord = { ...record, model: 'opus', effort: 'xhigh', burst: Date.parse('2030-01-08T10:00:00.000Z'), approvedBy: 'anyone' };
+    assert.deepEqual(hireAct({ role: 'securityReviewer', name: 'hand' }, full), [
+      'hire', 'helper', '--scope', 'port', '--reason', 'release', '--role', 'securityReviewer', '--name', 'hand', '--model', 'opus', '--effort', 'xhigh',
+      '--review', '2030-01-15', '--burst', '2030-01-08T10:00:00.000Z', '--session', 'lead',
+    ]);
   });
 });
