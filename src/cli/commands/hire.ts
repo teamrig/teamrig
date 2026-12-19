@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { describeLaunch } from '../../config/launch.ts';
 import type { Roster } from '../../config/roster.ts';
 import { describeNameClash, teamNodeOf } from '../../config/tree.ts';
@@ -7,19 +8,22 @@ import { KIT_NAME } from '../../core/home.ts';
 import { burstHireOf } from '../../hiring/burst-hire.ts';
 import { planKeep } from '../../hiring/keep.ts';
 import { HiringLog } from '../../hiring/log.ts';
-import { activeHires, retiredSessions, type HireRecord, type RetireRecord } from '../../hiring/record.ts';
+import { activeHires, retiredSessions, type HireRecord, type HiringRecord, type RetireRecord } from '../../hiring/record.ts';
 import { isOversightWord, OVERSIGHT_ROLES, OVERSIGHT_WORDS, type OversightRole } from '../../hiring/oversight.ts';
-import { hirerProblem, planHire, type HireRequest } from '../../hiring/plan.ts';
+import { hirerProblem, planHire, type HirePlan, type HireRequest } from '../../hiring/plan.ts';
+import type { ProofState } from '../../owner-proof/state.ts';
 import type { ResumeVerdict } from '../../hiring/rehire.ts';
 import type { TimeZone } from '../../core/zone.ts';
 import { noRoomText } from '../../sessions/headroom.ts';
 import { homeCloseOf, SessionLog } from '../../sessions/log.ts';
+import { refuseUnlessPerson } from '../agent-run.ts';
 import { onePositional, requiredFlag, UsageError, type Flags, type ParsedArgs } from '../args.ts';
 import { readBursts } from '../burst-reading.ts';
 import { hostNameOf, launchHostOf, leadLaunchOf } from '../host.ts';
 import { headroomOf } from '../headroom.ts';
 import { callerOf } from '../inputs.ts';
 import { checkedNextConfig, configFileJson, configLockOf, findTeam, openKit, requireConfig, rosterOf, sessionIdOf, teamZone, type Kit } from '../kit.ts';
+import { proveOwnerAct, proveRefusalText, teamProofState } from '../owner-proof-act.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { loadTree } from '../tree.ts';
 import { freshOpenOf, resumeVerdictOf } from './rehire.ts';
@@ -39,6 +43,9 @@ import { sessionProjectOf } from './setup.ts';
  * `open` does; the preview says so.
  * On a hired session already on the team, `--review <day> --reason` keeps it to that new review day instead, which
  * clears its REVIEW-DUE (src/hiring/keep.ts): only the hire log changes, so it takes no room check.
+ * Under `hiring.policy` owner once the owner has enrolled a key (owner.proof), a typed --approved-by name is no proof:
+ * --yes runs only in the person's own run and the owner's key signs the hire (T7420), as burst start (T7419). A keep
+ * adds no session, so it takes no key.
  */
 
 /** The backup name of a config before `hire` changed it. */
@@ -149,6 +156,103 @@ function whenOpensOf(id: string, rehire: Rehire | undefined, home: boolean, idle
 /** The flags a keep refuses: it changes only the review day, the job and launch stay as hired. */
 const HIRE_ONLY_FLAGS = ['scope', 'role', 'name', 'model', 'effort', 'approved-by'] as const;
 
+/** What `hire --yes` prints under hiring.policy owner while the owner proof is off: only a typed name approved the hire. */
+export const OFF_NOTE =
+  "NOTE no owner key is enrolled (owner.proof), so a typed --approved-by name approved this hire; once the owner enrols one, hire --yes takes that key's proof in the owner's own run";
+
+/** The approval a hire records when the owner's key signed it. */
+export const OWNER_KEY_APPROVAL = "the owner's key";
+
+/**
+ * The words of `hire` the owner's key signs: the hire as planned, review day and launch filled in, so the key signs
+ * what is written rather than the flags typed; the hirer by session id, so a rename cannot shift it.
+ */
+export function hireAct(request: Pick<HireRequest, 'name' | 'role'>, record: HireRecord): readonly string[] {
+  return [
+    'hire',
+    record.session,
+    '--scope',
+    record.scope,
+    '--reason',
+    record.reason,
+    ...(request.role === undefined ? [] : ['--role', request.role]),
+    ...(request.name === undefined ? [] : ['--name', request.name]),
+    ...(record.model === undefined ? [] : ['--model', record.model]),
+    ...(record.effort === undefined ? [] : ['--effort', record.effort]),
+    '--review',
+    record.reviewBy,
+    ...(record.burst === undefined ? [] : ['--burst', new Date(record.burst).toISOString()]),
+    '--session',
+    record.by,
+  ];
+}
+
+/**
+ * The owner proof a hire takes: under hiring.policy owner once a key is enrolled (owner.proof), else none. A hire adds
+ * a session, a resource the owner gates, so a typed --approved-by name is no proof then; a burst's typed approver
+ * neither, so a burst hire takes the key too.
+ */
+async function hireProofOf(runtime: CliRuntime, kit: Kit, config: KitConfig): Promise<ProofState | undefined> {
+  if (config.hiring.policy !== 'owner') {
+    return undefined;
+  }
+  const proof = await teamProofState(runtime, kit.paths, config);
+  return proof.kind === 'off' ? undefined : proof;
+}
+
+/** A hire planned on one read of the hire log and the config file. */
+interface PlannedHire {
+  readonly request: HireRequest;
+  readonly plan: HirePlan;
+  readonly nextRoster: Roster;
+  readonly records: readonly HiringRecord[];
+  readonly skipped: number;
+  /** The words the owner's key signs for it. */
+  readonly act: readonly string[];
+  /** The config file's sessions it was planned on. */
+  readonly sessions: unknown;
+}
+
+/** The inputs of one hire, read again for each plan. */
+interface HireInputs {
+  readonly runtime: CliRuntime;
+  readonly kit: Kit;
+  readonly config: KitConfig;
+  readonly log: HiringLog;
+  readonly asked: HireRequest;
+  readonly burst: boolean;
+}
+
+/** Plans the hire on the hire log and the config file as they are now; refused when the plan or the name is. */
+async function plannedHire({ runtime, kit, config, log, asked, burst }: HireInputs): Promise<PlannedHire> {
+  const { records, skipped } = await log.read();
+  const request = burst ? await burstRequestOf(runtime, kit, config, asked, activeHires(records)) : asked;
+  const file = await configFileJson(runtime, kit.load.path);
+  const plan = planHire(file, config, request, launchHostOf(runtime));
+  if (!plan.ok) {
+    throw new RefusedError(plan.problem);
+  }
+  const next = checkedNextConfig(plan.value.config, runtime.userHome);
+  const nextRoster = await rosterOf(runtime, kit, next);
+  await refuseNameClash(runtime, kit.paths.team, request.id, next, nextRoster);
+  return { request, plan: plan.value, nextRoster, records, skipped, act: hireAct(request, plan.value.hire), sessions: file['sessions'] };
+}
+
+/**
+ * Under hiring.policy owner with a key enrolled, --yes runs only in the person's own run, and the owner's key signs the
+ * hire before anything is written. The gesture runs outside the config lock, as the owner may take long; the caller
+ * plans again under it and refuses a hire or team that changed meanwhile, since the key signed the hire it was shown.
+ */
+async function proveHire(inputs: HireInputs, proof: ProofState): Promise<PlannedHire> {
+  const { runtime, kit, config } = inputs;
+  const shown = await plannedHire(inputs);
+  const outcome = await proveOwnerAct(runtime, kit.paths, config, proof, { team: kit.paths.team, act: shown.act, commit: null, cardDigest: null });
+  if (outcome.kind === 'refused') {
+    throw new RefusedError(`${proveRefusalText(outcome.refusal)}; nothing written`);
+  }
+  return shown;
+}
+
 /** `hire <id> --review <YYYY-MM-DD> --reason "<why>" [--yes]` on a session already on the team: keep its hire. */
 async function keep(args: ParsedArgs, runtime: CliRuntime, kit: Kit, config: KitConfig, id: string, by: string): Promise<ExitCode> {
   const { flags } = args;
@@ -203,24 +307,34 @@ export async function hire(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
   if (refusal !== undefined) {
     throw new RefusedError(refusal);
   }
-  const asked = requestOf(args, runtime, id, by);
+  const proof = await hireProofOf(runtime, kit, config);
+  if (proof !== undefined && args.flags.has('approved-by')) {
+    throw new UsageError("an owner key is enrolled (owner.proof), so the owner's key approves a hire under hiring.policy owner: drop --approved-by; the owner runs hire --yes in their own terminal");
+  }
+  const yes = args.switches.has('yes');
+  const command = `${KIT_NAME} hire`;
+  if (yes && proof !== undefined) {
+    refuseUnlessPerson(
+      runtime,
+      command,
+      (mark) => `a hire adds a session, an owner gate under hiring.policy owner, so ${command} --yes is refused where an agent runs it (${mark} is set: an agent's tool call, a script it runs or a hook); the owner types it in their own terminal with --session <the hiring lead>`,
+    );
+  }
+  const typed = requestOf(args, runtime, id, by);
+  const asked = proof === undefined ? typed : { ...typed, approvedBy: OWNER_KEY_APPROVAL };
   // Outside the hire lock: listing the host's processes takes about a second.
   const headroom = await headroomOf(runtime, kit.paths, config, roster.ids);
-  const { files, clock } = runtime;
-  const { load } = kit;
-  const log = new HiringLog(files, kit.paths.hires);
+  const { files } = runtime;
+  const inputs: HireInputs = { runtime, kit, config, log: new HiringLog(files, kit.paths.hires), asked, burst: args.switches.has('burst') };
+  const signed = yes && proof !== undefined ? await proveHire(inputs, proof) : undefined;
   return configLockOf(runtime, kit, config).run(async (writer) => {
-    const { records, skipped } = await log.read();
-    const active = activeHires(records);
-    const request = args.switches.has('burst') ? await burstRequestOf(runtime, kit, config, asked, active) : asked;
-    const plan = planHire(await configFileJson(runtime, load.path), config, request, launchHostOf(runtime));
-    if (!plan.ok) {
-      throw new RefusedError(plan.problem);
+    const planned = await plannedHire(inputs);
+    if (signed !== undefined && (!isDeepStrictEqual(planned.act, signed.act) || !isDeepStrictEqual(planned.sessions, signed.sessions))) {
+      throw new RefusedError("the hire or the team changed while the owner's key was asked; nothing written, run hire again");
     }
-    const next = checkedNextConfig(plan.value.config, runtime.userHome);
-    const nextRoster = await rosterOf(runtime, kit, next);
-    await refuseNameClash(runtime, kit.paths.team, request.id, next, nextRoster);
-    const { hire: record, leader } = plan.value;
+    const { request, plan, nextRoster, records, skipped } = planned;
+    const { log } = inputs;
+    const { hire: record, leader } = plan;
     const ledBy = leader === config.roles.lead ? '' : `, led by ${nextRoster.nameOf(leader) ?? leader}`;
     const what = `${record.session} (name ${nextRoster.nameOf(record.session) ?? record.session}) for "${record.scope}"${ledBy}: ${describeLaunch(record)}, review by ${record.reviewBy}${record.burst === undefined ? '' : `, for the burst started ${teamZone(config, runtime).weekdayMinute(new Date(record.burst))}`}`;
     const from = retiredSessions(records).find((record) => record.session === request.id);
@@ -233,8 +347,9 @@ export async function hire(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
     }
     const home = headroom.short.length > 0;
     const noRoom = noRoomText(`open ${request.id}`, headroom);
-    if (!args.switches.has('yes')) {
-      runtime.out.stdout(`PREVIEW hire ${what}; nothing written (add --yes to write)`);
+    if (!yes) {
+      const add = proof === undefined ? 'add --yes to write' : "add --yes: the owner's key signs it";
+      runtime.out.stdout(`PREVIEW hire ${what}; nothing written (${add})`);
       rehireText.forEach((line) => runtime.out.stdout(line));
       if (home) {
         runtime.out.stdout(`NOTE ${noRoom}; with --yes it is hired home, closed until there is room`);
@@ -243,18 +358,22 @@ export async function hire(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
     }
     // The log first: a hire logged for a session the config does not hold counts toward no burst's hires.
     await log.append(record);
-    const backup = await writer.write(plan.value.config, HIRE_BACKUP_NAME);
+    const backup = await writer.write(plan.config, HIRE_BACKUP_NAME);
     // After the config: a home close of a session the config does not hold keeps nothing closed.
     if (home) {
       await new SessionLog(files, kit.paths.sessionLog).append(homeCloseOf(record.session, by, new Date(request.now).toISOString()));
     }
-    runtime.out.stdout(`HIRED ${what}${home ? ', home until the host has room' : ''}; the old config is at ${backup}`);
+    const signedBy = signed === undefined ? '' : ", signed by the owner's key";
+    runtime.out.stdout(`HIRED ${what}${home ? ', home until the host has room' : ''}${signedBy}; the old config is at ${backup}`);
     rehireText.forEach((line) => runtime.out.stdout(line));
     if (home) {
       runtime.out.stdout(`NOTE ${noRoom}`);
     }
     const opens = whenOpensOf(record.session, rehire, home, config.open.idle.mode);
     runtime.out.stdout(`NEXT give it its first task: ${KIT_NAME} add --owner ${record.session} --title "<task>" --description "<what and why>" --session ${by}; ${opens}`);
+    if (signed === undefined && config.hiring.policy === 'owner') {
+      runtime.out.stdout(OFF_NOTE);
+    }
     return EXIT.ok;
   });
 }
