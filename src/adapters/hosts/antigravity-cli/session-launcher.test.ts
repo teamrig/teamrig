@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { isUnsupported } from '../../../plugin-api/index.ts';
 import { AGENT_MARK, CHILD_ENVIRONMENT } from './child-env.ts';
 import { declaration } from './declaration.ts';
-import { launchArgs, PROGRAM } from './launch-args.ts';
+import { launchArgs, PROGRAM, RESTRICTIONS } from './launch-args.ts';
 import { antigravitySessionLauncher } from './session-launcher.ts';
 import { backgroundJobSession, isAntigravitySessionProcess, isForkOf, sessionPlaceOf } from './session-process.ts';
 
@@ -29,6 +29,7 @@ describe("Antigravity CLI's session launcher", () => {
     assert.equal(launcher.programName, 'Antigravity CLI');
     assert.equal(launcher.program, PROGRAM);
     assert.equal(launcher.launchArgs, launchArgs);
+    assert.equal(launcher.restrictions, RESTRICTIONS);
     assert.equal(launcher.variables, declaration.sessionVariables);
     assert.equal(launcher.childEnv, CHILD_ENVIRONMENT);
     assert.equal(launcher.isSessionProcess, isAntigravitySessionProcess);

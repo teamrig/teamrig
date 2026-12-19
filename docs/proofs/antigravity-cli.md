@@ -184,13 +184,15 @@ Third run, an MCP tool's answer:
 
 - **OS:** Windows (`win32`)
 - **Tool version:** `agy` `1.5.27`
-- **Date:** `2026-12-18`
+- **Date:** `2026-12-19`
 - **What was run:**
   1. In a temporary project with an isolated `TEAMRIG_HOME`, ran `teamrig team create proof --sessions lead,dev --project <project> --host antigravity-cli` followed by `teamrig open lead --team proof --host antigravity-cli --terminal print`.
   2. Ran `agy --dangerously-skip-permissions --effort low --add-dir <extra-dir> --print="..."` against `agy` `1.5.27`.
+  3. Ran `agy --mode <mode> --effort low --print="..."` for each of `plan`, `accept-edits`, and `auto`.
 - **What was seen:**
   1. `teamrig open` accepted `--host antigravity-cli` and emitted the PowerShell `session-launch.mjs launch lead --team proof ... --host antigravity-cli --encoded-prompt ...` command (exit `3`, manual print mode).
-  2. `agy` `1.5.27` accepted `--effort` and `--add-dir` together and exited `0`. (Granular sandbox/approval flags, display-name flags, and Claude Code launch `settingsFile` keys are not passed.)
+  2. `agy` `1.5.27` accepted `--effort` and `--add-dir` together and exited `0`. (Granular sandbox flags, display-name flags, and Claude Code launch `settingsFile` keys are not passed.)
+  3. `agy` `1.5.27` accepted `--mode plan`, `--mode accept-edits`, and `--mode auto` with exit `0` (on Windows 10, `--mode auto` warned that sandboxing requires Windows 11 24H2+ and fell back to default mode).
 
 ## `sessions.resume`
 
