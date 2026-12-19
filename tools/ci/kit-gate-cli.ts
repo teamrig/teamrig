@@ -76,8 +76,10 @@ async function main(): Promise<number> {
     const input: GateInput = { root, nodePath: process.execPath, built, from, path: inheritedValue(process.env, 'PATH', '') };
     runs = gateRuns(input);
     for (const each of runs) mkdirSync(each.home, { recursive: true });
-    const report = runGate(runs, (request, cwd, home) => spawnRun(request, { env: gateEnv(input, home, process.env), cwd, timeout: STEP_TIMEOUT_MS }));
-    report.log.forEach((line) => console.log(`  ${line}`));
+    const report = runGate(runs, (request, cwd, home) => spawnRun(request, { env: gateEnv(input, home, process.env), cwd, timeout: STEP_TIMEOUT_MS }), {
+      say: (line) => console.log(`  ${line}`),
+      now: () => performance.now(),
+    });
     findings.push(...report.findings);
   } finally {
     // A kit install marks its copy read-only to the account (src/kit/install-mark.ts), which a plain removal cannot take.

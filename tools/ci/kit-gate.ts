@@ -269,16 +269,35 @@ export interface GateReport {
   readonly findings: readonly string[];
 }
 
-/** Runs each run's steps in order, stopping a run at its first failed step, since each needs the ones before. */
-export function runGate(runs: readonly GateRun[], run: (request: RunRequest, cwd: string, home: string) => RunResult): GateReport {
+/**
+ * Where the gate says each log line the moment it has it, and the clock that times each step. On a CI runner the gate
+ * takes minutes; a line said only at the end left a job cancelled at its time limit with no word of the step it was
+ * on or of which steps took the time (T7071).
+ */
+export interface GateWatch {
+  readonly say: (line: string) => void;
+  /** Milliseconds, from any fixed start. */
+  readonly now: () => number;
+}
+
+/**
+ * Runs each run's steps in order, stopping a run at its first failed step, since each needs the ones before. Each log
+ * line is said through `watch` as it is made, a step's with the seconds it took.
+ */
+export function runGate(runs: readonly GateRun[], run: (request: RunRequest, cwd: string, home: string) => RunResult, watch: GateWatch): GateReport {
   const log: string[] = [];
   const findings: string[] = [];
+  const add = (line: string): void => {
+    log.push(line);
+    watch.say(line);
+  };
   for (const each of runs) {
-    log.push(`run ${each.name}`);
+    add(`run ${each.name}`);
     for (const step of each.steps) {
+      const started = watch.now();
       const result = run(step.request, step.cwd, each.home);
       const finding = step.check(result);
-      log.push(`  exit ${result.status ?? 'none'} ${step.label}`);
+      add(`  exit ${result.status ?? 'none'} ${step.label} (${((watch.now() - started) / 1000).toFixed(1)} s)`);
       if (finding !== undefined) {
         findings.push(`${each.name}: ${finding}`);
         break;

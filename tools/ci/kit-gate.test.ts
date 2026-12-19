@@ -22,6 +22,7 @@ import {
   type GateInput,
   type GateRelease,
   type GateStep,
+  type GateWatch,
   type PowerShell,
   type UserPath,
 } from './kit-gate.ts';
@@ -35,6 +36,20 @@ const ALL_HOSTS = '["claude-code","codex-cli","opencode"]';
 const SHARED_HOSTS = '["claude-code","codex-cli"]';
 
 const ok = (stdout: string = ''): RunResult => ({ status: 0, stdout, stderr: '' });
+
+/** A watch that keeps what it is told and a clock that moves only when `tick` moves it. */
+function fakeWatch(): GateWatch & { readonly said: string[]; tick: (ms: number) => void } {
+  const said: string[] = [];
+  let clock = 0;
+  return {
+    said,
+    say: (line) => said.push(line),
+    now: () => clock,
+    tick: (ms) => {
+      clock += ms;
+    },
+  };
+}
 
 /**
  * A kit home in memory: `kit install` of a release moves current to it unless a newer one is current, `kit use` moves
@@ -131,7 +146,7 @@ describe('kit gate', () => {
       const named = request.args.at(-1);
       const unknownHost = request.args.includes('-e') && named !== undefined && named.includes('opencode');
       return unknownHost ? { status: 2, stdout: '', stderr: 'hosts[2] opencode unknown' } : kit.run(request, cwd, home);
-    });
+    }, fakeWatch());
     assert.deepEqual(report.findings, []);
   });
 
@@ -158,7 +173,7 @@ describe('kit gate', () => {
 
   it('passes a kit that installs, upgrades, rolls back and keeps the register through every move', () => {
     const kit = fakeKit();
-    const report = runGate(gateRuns(INPUT), kit.run);
+    const report = runGate(gateRuns(INPUT), kit.run, fakeWatch());
     assert.deepEqual(report.findings, []);
     const moves = kit.ran.filter((line) => line.startsWith('kit '));
     assert.deepEqual(moves, [
@@ -174,17 +189,34 @@ describe('kit gate', () => {
   it('fails a move that leaves the old version running, naming the version that runs', () => {
     // A kit use --latest that moves nothing: the version after it is still the one rolled back to.
     const kit = fakeKit((request) => (request.args.includes('--latest') ? ok() : undefined));
-    const report = runGate(gateRuns(INPUT), kit.run);
+    const report = runGate(gateRuns(INPUT), kit.run, fakeWatch());
     assert.deepEqual(report.findings, ['0.561.0 -> 0.564.0 -> back: --version on 0.564.0: runs teamrig 0.561.0, not 0.564.0']);
   });
 
   it('fails a launcher that refuses every call, and stops that run at its first failed step', () => {
     const refusing: RunResult = { status: 1, stdout: '', stderr: 'teamrig: refused: dist/node_modules/x.js is not in the list' };
     const kit = fakeKit((request) => (request.args[1] === '--version' ? refusing : undefined));
-    const report = runGate([freshRun(INPUT)], kit.run);
+    const report = runGate([freshRun(INPUT)], kit.run, fakeWatch());
     assert.equal(report.findings.length, 1);
     assert.match(report.findings[0] ?? '', /^fresh 0\.564\.0: --version on 0\.564\.0: exit 1: teamrig: refused/u);
-    assert.equal(report.log.at(-1), '  exit 1 --version on 0.564.0');
+    assert.equal(report.log.at(-1), '  exit 1 --version on 0.564.0 (0.0 s)');
+  });
+
+  it('says each line the moment it is made, a step with the seconds it took, so a cut-off run names its step', () => {
+    const watch = fakeWatch();
+    const kit = fakeKit();
+    const sawAtStep: number[] = [];
+    const report = runGate([freshRun(INPUT)], (request, cwd, home) => {
+      // What was said before this step ran: every line of the steps before it, none held back to the end.
+      sawAtStep.push(watch.said.length);
+      watch.tick(request.args[1] === 'kit' ? 2500 : 100);
+      return kit.run(request, cwd, home);
+    }, watch);
+    assert.deepEqual(watch.said, report.log);
+    assert.deepEqual(sawAtStep, sawAtStep.map((_, index) => index + 1));
+    assert.equal(watch.said[0], 'run fresh 0.564.0');
+    assert.ok(watch.said.includes("  exit 0 0.564.0's kit install (2.5 s)"), watch.said.join('\n'));
+    assert.ok(watch.said.includes('  exit 0 add on 0.564.0 (0.1 s)'), watch.said.join('\n'));
   });
 
   it('fails a register that no longer reads after the rollback', () => {
@@ -194,7 +226,7 @@ describe('kit gate', () => {
       if (request.args.includes('0.561.0') && request.args.includes('use')) rolledBack = true;
       const result = kit.run(request, cwd, home);
       return rolledBack && request.args[1] === 'list' ? ok(taskTitle(OLD.version, 1)) : result;
-    });
+    }, fakeWatch());
     assert.deepEqual(report.findings, [`0.561.0 -> 0.564.0 -> back: list on 0.561.0: the register no longer holds ${taskTitle(BUILT.version, 2)}, ${taskTitle(OLD.version, 3)}`]);
   });
 
