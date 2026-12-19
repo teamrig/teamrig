@@ -2,9 +2,15 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
+import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { localPath } from '../core/local-path.ts';
+import type { Grant } from '../delegations/log.ts';
+import { grantAct } from '../delegations/owner-act.ts';
 import { JsonlRenameLog } from '../names/log.ts';
+import { NO_OWNER_PROOF } from '../owner-proof/port.ts';
+import { parseOwnerProofRecord } from '../owner-proof/record.ts';
 import { APP, CliHarness, TEAM, TEAM_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
+import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../testing/fake-owner-proof.ts';
 import { ok } from '../testing/hired-team.ts';
 import { openTeamKit, requireConfig } from './kit.ts';
 import { readLeadStart } from './lead-start.ts';
@@ -157,6 +163,87 @@ describe('the rules a session starts with', () => {
     ok(await kit.run(GRANT, AT_TERMINAL));
     assert.match(ok(await kit.run(['rules'])).stdout.join('\n'), CLAUSE);
     assert.ok((await leadStartChars()) > before, 'the clause an active grant adds is part of the lead start doctor measures');
+  });
+});
+
+describe("delegation grant with an owner key enrolled (T7417)", () => {
+  /** The grant GRANT writes, as the log holds it but for its format and proof. */
+  const WRITTEN: Grant = {
+    kind: 'grant',
+    class: 'rebuildable-data',
+    gate: 'destructive data operations',
+    to: 'lead',
+    conditions: DOC,
+    sha256: DOC_SHA,
+    until: '2030-03-31',
+    evidence: ['archive', 'dry-run', 'parity'],
+    trialUses: 3,
+    vetoHours: 24,
+    by: 'owner',
+    at: '2030-01-08T10:00:00.000Z',
+  };
+
+  /** A team whose owner enrolled a key with the fake adapter, so the owner proof is on, and the owner's terminal run there. */
+  async function proofTeam(world: OwnerProofWorld): Promise<{ readonly kit: CliHarness; readonly owner: RunOptions }> {
+    const adapter = fakeOwnerProof(world);
+    const enrolled = await adapter.enrol('teamrig-owner');
+    if (enrolled.kind !== 'enrolled') throw new Error(`not enrolled: ${enrolled.kind}`);
+    world.prompts.length = 0;
+    const kit = await team({ ...TEAM, owner: { proof: { adapter: 'windows-hello', ttlSeconds: 300, pins: [{ ...enrolled.key }] } } });
+    return { kit, owner: { ...AT_TERMINAL, ownerProof: (id) => (id === 'windows-hello' ? adapter : NO_OWNER_PROOF) } };
+  }
+
+  function loggedLine(kit: CliHarness): JsonRecord {
+    const line: unknown = JSON.parse(kit.files.get(LOG) ?? '');
+    assert.ok(isRecord(line), 'the log holds one JSON object');
+    return line;
+  }
+
+  it("asks the key once and writes the grant in format 2 with a proof bound to every field of it", async () => {
+    const world = ownerProofWorld();
+    const { kit, owner } = await proofTeam(world);
+    const granted = ok(await kit.run(GRANT, owner));
+    assert.equal(world.prompts.length, 1);
+    assert.match(granted.stdout.join('\n'), /^GRANTED rebuildable-data: .*; signed by the owner's key$/);
+    assert.match(granted.stderr.join('\n'), /the owner's key is asked to sign: teamrig delegation grant rebuildable-data --to lead --until 2030-03-31 --sha256 [0-9a-f]{64}/);
+    const { v, ownerProof, ...fields } = loggedLine(kit);
+    assert.equal(v, 2);
+    assert.deepEqual(fields, { ...WRITTEN, evidence: [...WRITTEN.evidence] });
+    const proof = parseOwnerProofRecord(ownerProof);
+    assert.ok(typeof proof !== 'string', String(proof));
+    assert.deepEqual(proof.challenge.act, grantAct(proof.challenge.team, WRITTEN).act);
+  });
+
+  it('writes nothing when the owner declines at the prompt', async () => {
+    const world = ownerProofWorld();
+    const { kit, owner } = await proofTeam(world);
+    world.gesture = 'decline';
+    refused(await kit.run(GRANT, owner), /no grant of rebuildable-data: the owner declined the proof at the prompt/);
+    assert.equal(world.prompts.length, 1);
+    assert.equal(kit.files.get(LOG), undefined);
+  });
+
+  it('writes nothing once the key enrolled can no longer sign on this system', async () => {
+    const world = ownerProofWorld();
+    const { kit, owner } = await proofTeam(world);
+    world.ready = false;
+    refused(await kit.run(GRANT, owner), /no grant of rebuildable-data: the owner proof is turned down: owner\.proof\.adapter's key cannot sign on this system now/);
+    assert.equal(kit.files.get(LOG), undefined);
+  });
+
+  it('says no key signed a grant while none is enrolled', async () => {
+    const kit = await team();
+    assert.match(ok(await kit.run(GRANT, AT_TERMINAL)).stdout.join('\n'), /; no owner key is enrolled, so no key signed it$/);
+    assert.equal(loggedLine(kit)['v'], 1);
+  });
+
+  it('revokes without asking the key: a revoke only takes approval back to the owner', async () => {
+    const world = ownerProofWorld();
+    const { kit, owner } = await proofTeam(world);
+    ok(await kit.run(GRANT, owner));
+    world.prompts.length = 0;
+    ok(await kit.run(['delegation', 'revoke', 'rebuildable-data'], owner));
+    assert.deepEqual(world.prompts, []);
   });
 });
 

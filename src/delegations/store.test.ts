@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { describe, it } from 'node:test';
 import type { FileBytes } from '../core/file-bytes.ts';
 import { TimeZone } from '../core/zone.ts';
+import { PROOF_DOMAIN } from '../owner-proof/challenge-shape.ts';
+import type { OwnerProofRecord } from '../owner-proof/record.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { textFileBytes } from '../testing/text-file-bytes.ts';
@@ -29,6 +31,30 @@ describe('DelegationLog', () => {
     await files.write(LOG, '{"hand":1}');
     await log.append(grant('a'.repeat(64)), () => undefined);
     assert.equal(await files.read(LOG), `{"hand":1}\n${JSON.stringify({ v: 1, ...grant('a'.repeat(64)) })}\n`);
+  });
+
+  it("writes a grant the owner's key signed in format 2, the one format that takes its proof (T7417)", async () => {
+    const { files, log } = setup();
+    const ownerProof: OwnerProofRecord = {
+      actId: '01234567-89ab-cdef-0123-456789abcdef',
+      challenge: {
+        domain: PROOF_DOMAIN,
+        keyId: 'teamrig-owner',
+        hostId: 'host-1',
+        team: '/team',
+        act: ['delegation', 'grant', 'rebuildable-data'],
+        commit: null,
+        cardDigest: null,
+        nonce: 'c'.repeat(64),
+        issuedAt: '2026-11-15T08:59:00.000Z',
+        expires: '2026-11-15T09:09:00.000Z',
+      },
+      signature: 'AAEC',
+    };
+    const signed: Grant = { ...grant('a'.repeat(64)), ownerProof };
+    await log.append(signed, () => undefined);
+    assert.equal(await files.read(LOG), `${JSON.stringify({ v: 2, ...signed })}\n`);
+    assert.equal((await log.read(RULES, NOW)).suspended, undefined, 'the line it wrote reads back');
   });
 
   it('writes nothing when the check on the current log throws', async () => {

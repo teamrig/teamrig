@@ -20,12 +20,14 @@ import {
   type Grant,
   type Revoke,
 } from '../../delegations/log.ts';
+import { grantAct } from '../../delegations/owner-act.ts';
 import { DelegationLog, sha256Of } from '../../delegations/store.ts';
 import { refuseUnlessPerson } from '../agent-run.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { fileLockOf } from '../file-locks.ts';
 import { listOf } from '../inputs.ts';
 import { sessionIdOf, teamZone } from '../kit.ts';
+import { proveOwnerAct, proveRefusalText, teamProofState } from '../owner-proof-act.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { openTeam, type Team } from './register-team.ts';
 
@@ -132,7 +134,9 @@ function refuseSuspended(fold: DelegationFold, path: string): void {
  * `delegation grant <class> --gate "<owner gate>" --conditions <file> --until <YYYY-MM-DD> --evidence a,b,c [--to lead]
  * [--trial-uses 3] [--veto-hours 24]`: the owner lets a leader approve one named class of an owner gate in their place,
  * under the conditions doc, pinned by its sha256, until the day given (at most 90 days off). Granting a class again
- * renews it. Refused unless typed by the owner at a terminal.
+ * renews it. Refused unless typed by the owner at a terminal. With an owner key enrolled the key signs the grant
+ * (grantAct) and the line carries its proof, which every read checks again; a declined or failed signature writes
+ * nothing.
  */
 export async function delegationGrant(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   refuseUnlessOwnerAtTerminal(runtime, 'grant');
@@ -183,18 +187,30 @@ export async function delegationGrant(args: ParsedArgs, runtime: CliRuntime): Pr
   if (problem !== undefined) {
     throw new RefusedError(`no grant of ${name}: ${printable(problem)}${problem.startsWith('gate') ? ` (the owner gates: ${team.config.ownerGates.join('; ')})` : ''}`);
   }
+  // The key is asked outside the log's lock, as the owner may take long; the suspended check runs again under it.
+  const state = await teamProofState(runtime, team.paths, team.config);
+  const outcome = await proveOwnerAct(runtime, team.paths, team.config, state, grantAct(team.paths.team, grant));
+  if (outcome.kind === 'refused') {
+    throw new RefusedError(`no grant of ${name}: ${proveRefusalText(outcome.refusal)}`);
+  }
+  const record: Grant = outcome.kind === 'proved' ? { ...grant, ownerProof: outcome.record } : grant;
   const log = logOf(runtime, team);
-  await log.append(grant, (current) => refuseSuspended(foldDelegations(current, rules, now), log.path));
+  await log.append(record, (current) => refuseSuspended(foldDelegations(current, rules, now), log.path));
   const delegate = rules.delegateOf(to) ?? to;
   const nameOf = team.roster.nameOf(delegate) ?? delegate;
+  const signed = outcome.kind === 'proved' ? "signed by the owner's key" : 'no owner key is enrolled, so no key signed it';
   runtime.out.stdout(
     `GRANTED ${name}: ${nameOf} approves "${gate}" for this class in your place until ${until}, under ${conditions} (sha256 ${sha256.slice(0, 12)}); ` +
-      `each use carries ${evidence.join(', ')}; the first ${grant.trialUses} wait ${grant.vetoHours} h for your veto. An edit of the doc suspends it; ${KIT_NAME} delegation revoke ${name} ends it at once`,
+      `each use carries ${evidence.join(', ')}; the first ${grant.trialUses} wait ${grant.vetoHours} h for your veto. An edit of the doc suspends it; ${KIT_NAME} delegation revoke ${name} ends it at once; ${signed}`,
   );
   return EXIT.ok;
 }
 
-/** `delegation revoke <class> [--note ".."]`: the owner ends a grant at once. Refused unless typed by the owner at a terminal. */
+/**
+ * `delegation revoke <class> [--note ".."]`: the owner ends a grant at once. Refused unless typed by the owner at a
+ * terminal. It asks no owner key, even with one enrolled: a revoke only takes approval back to the owner, so a forged
+ * one narrows what a delegate may do and never widens it.
+ */
 export async function delegationRevoke(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   refuseUnlessOwnerAtTerminal(runtime, 'revoke');
   const name = classOf(args);

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { FileBytes } from '../core/file-bytes.ts';
 import type { Files } from '../core/files.ts';
 import type { Mutex } from '../core/lock.ts';
-import { DELEGATION_FORMAT, foldDelegations, markChanged, type DelegationFold, type DelegationRecord, type DelegationRules } from './log.ts';
+import { foldDelegations, markChanged, recordFormat, type DelegationFold, type DelegationRecord, type DelegationRules } from './log.ts';
 
 /** The files and lock the delegations log is read and written through. */
 export interface DelegationPorts {
@@ -50,7 +50,7 @@ export class DelegationLog {
       const current = (await this.ports.files.read(this.path)) ?? '';
       check(current);
       const separator = current === '' || current.endsWith('\n') ? '' : '\n';
-      await this.ports.files.append(this.path, `${separator}${JSON.stringify({ v: DELEGATION_FORMAT, ...record })}\n`);
+      await this.ports.files.append(this.path, `${separator}${JSON.stringify({ v: recordFormat(record), ...record })}\n`);
     });
   }
 }
