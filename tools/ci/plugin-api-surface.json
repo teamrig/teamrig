@@ -610,6 +610,10 @@
       "optional": false,
       "text": "string"
     },
+    "ConnectorDeclaration.olderOffSwitches": {
+      "optional": true,
+      "text": "readonly string[]"
+    },
     "ConnectorDeclaration.refPrefix": {
       "optional": false,
       "text": "string"
@@ -1938,6 +1942,10 @@
       "optional": false,
       "text": "(userHome: string) => string | undefined"
     },
+    "HostPaths.skillOf": {
+      "optional": true,
+      "text": "(path: string) => string | undefined"
+    },
     "HostPaths.skills": {
       "optional": false,
       "text": "(userHome: string) => string"
@@ -2552,7 +2560,7 @@
     },
     "INTERFACE_VERSION": {
       "optional": false,
-      "text": "\"1.21\""
+      "text": "\"1.22\""
     },
     "IdleAnswer": {
       "optional": false,
