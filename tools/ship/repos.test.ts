@@ -234,6 +234,7 @@ test('the shipped repos.json still lists every job a teamrig pull request runs, 
     'test (windows-latest, node 22, 1/2)',
     'test (windows-latest, node 22, 2/2)',
     'test (windows-latest, node 22, checks)',
+    'test (windows-latest, node 22, kit)',
     'test (macos-latest, node 22)',
   ]);
   assert.match(workflow, /^ {8}os: \$\{\{ fromJSON\(needs\.changes\.outputs\.systems\) \}\}$/m, 'the matrix runs the systems change-kind-cli.ts names');
@@ -274,6 +275,7 @@ test('the shipped repos.json re-runs only teamrig\'s test legs once as flaky (T2
     'test (windows-latest, node 22, 1/2)',
     'test (windows-latest, node 22, 2/2)',
     'test (windows-latest, node 22, checks)',
+    'test (windows-latest, node 22, kit)',
     'test (macos-latest, node 22)',
   ]);
   assert.deepEqual(profileFor(profiles, 'teamrig/teamrig-pane').flaky, []);
@@ -296,6 +298,7 @@ test('the shipped repos.json leaves teamrig\'s windows and macOS test legs condi
     'test (windows-latest, node 22, 1/2)',
     'test (windows-latest, node 22, 2/2)',
     'test (windows-latest, node 22, checks)',
+    'test (windows-latest, node 22, kit)',
     'test (macos-latest, node 22)',
   ]);
 });

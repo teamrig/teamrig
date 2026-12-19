@@ -280,7 +280,8 @@ dependency review, which reads GitHub's dependency graph ([Security checks](#sec
   and the docs checks. GitHub CI is the full gate: the whole suite with its coverage gate, the dist checks and the
   fresh install run there, on every OS, before anything lands, and so does the kit gate (`tools/ci/kit-gate-cli.ts`):
   the built release installed into a scratch kit home, upgraded from each older release `tools/ci/kit-gate.json` pins
-  and rolled back, every call through the kit launcher. It runs in CI, in the release workflow before the preview
+  and rolled back, every call through the kit launcher. It runs in CI (on Windows in a leg of its own, part `kit`, as it
+  takes about 10 minutes there), in the release workflow before the preview
   publish and in `npm run check` (the full local gate), never in the light checks: it clones the pinned releases, and
   on Windows kit install writes the user's Path in the registry, which the tool reads first and writes back. Move its
   pins when stable moves. The build writes the dist the plugin's tests load, which main does not track, so it leaves the checkout clean. The plugin's tests need

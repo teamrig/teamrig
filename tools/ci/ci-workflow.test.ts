@@ -56,9 +56,11 @@ const NOT_DESIGN = "${{ needs.changes.outputs.kind != 'design' }}";
 const DOCS = "${{ needs.changes.outputs.kind == 'docs' }}";
 const WHOLE_SUITE = "${{ needs.changes.outputs.kind == 'code' && matrix.os != 'ubuntu-latest' && matrix.part == 'all' }}";
 const SHARD = "${{ needs.changes.outputs.kind == 'code' && contains(matrix.part, '/') }}";
-const NOT_SHARD = "!contains(matrix.part, '/')";
-const CODE_CHECK = `\${{ needs.changes.outputs.kind == 'code' && ${NOT_SHARD} }}`;
-const NOT_DESIGN_CHECK = `\${{ needs.changes.outputs.kind != 'design' && ${NOT_SHARD} }}`;
+const CHECKS_LEG = "(matrix.part == 'all' || matrix.part == 'checks')";
+/** The kit gate's leg: its own on Windows, where it takes about 10 minutes (T7071), the one leg elsewhere. */
+const KIT_CHECK = "${{ needs.changes.outputs.kind == 'code' && (matrix.part == 'all' || matrix.part == 'kit') }}";
+const CODE_CHECK = `\${{ needs.changes.outputs.kind == 'code' && ${CHECKS_LEG} }}`;
+const NOT_DESIGN_CHECK = `\${{ needs.changes.outputs.kind != 'design' && ${CHECKS_LEG} }}`;
 
 /** The step that runs npm test's suite a test file a core (tools/ci/suite.test.ts holds its suite equal to npm test's). */
 const SUITE = 'node tools/ci/suite-cli.ts';
@@ -78,7 +80,7 @@ function legsOf(test: string, systems: readonly string[]): ReadonlyMap<string, r
   const excluded = [...test.matchAll(/^ {10}- \{ os: ([\w-]+), part: ([^}]+) \}$/gm)].map((entry) => `${entry[1]} ${unquote(entry[2] ?? '')}`);
   return new Map(systems.map((os) => [os, parts.filter((part) => !excluded.includes(`${os} ${part}`))]));
 }
-const CODE_WITH_BASE = `\${{ needs.changes.outputs.kind == 'code' && ${NOT_SHARD} && (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}`;
+const CODE_WITH_BASE = `\${{ needs.changes.outputs.kind == 'code' && ${CHECKS_LEG} && (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}`;
 const BASE_FLAG = '${BASE_SHA:+--base "$BASE_SHA"}';
 
 describe('ci.yml', () => {
@@ -220,7 +222,7 @@ describe('ci.yml', () => {
       { does: 'node --test "tools/docs/*.test.ts" tools/ci/security-workflows.test.ts', when: DOCS },
       { does: 'node tools/ci/dist-smoke-cli.ts', when: CODE_CHECK },
       { does: 'node tools/ci/fresh-install-cli.ts', when: CODE_CHECK },
-      { does: 'node tools/ci/kit-gate-cli.ts', when: CODE_CHECK },
+      { does: 'node tools/ci/kit-gate-cli.ts', when: KIT_CHECK },
       { does: 'node tools/docs/images-cli.ts --check', when: NOT_DESIGN_CHECK },
       { does: 'node tools/docs/configuration-cli.ts --check', when: NOT_DESIGN_CHECK },
       { does: 'node tools/docs/parity-cli.ts --check', when: NOT_DESIGN_CHECK },
@@ -229,8 +231,8 @@ describe('ci.yml', () => {
       { does: `node tools/ci/provider-words-cli.ts ${BASE_FLAG}`, when: CODE_CHECK },
       { does: `node tools/ci/host-words-cli.ts ${BASE_FLAG}`, when: CODE_CHECK },
       { does: `node tools/ci/terminal-words-cli.ts ${BASE_FLAG}`, when: CODE_CHECK },
-      { does: 'node tools/docs/doc-check-cli.ts', when: `\${{ ${NOT_SHARD} }}` },
-      { does: 'node tools/release/stamp-cli.ts --check', when: `\${{ ${NOT_SHARD} }}` },
+      { does: 'node tools/docs/doc-check-cli.ts', when: `\${{ ${CHECKS_LEG} }}` },
+      { does: 'node tools/release/stamp-cli.ts --check', when: `\${{ ${CHECKS_LEG} }}` },
     ]);
   });
 
@@ -251,12 +253,12 @@ describe('ci.yml', () => {
     assert.equal(stepsOf(test).find((step) => step.does === SUITE)?.when, WHOLE_SUITE);
   });
 
-  it('splits the Windows leg into two suite shards and a checks leg, one leg on every other OS (T5030)', () => {
+  it('splits the Windows leg into two suite shards, a checks leg and a kit gate leg, one leg on every other OS (T5030, T7071)', () => {
     const test = jobs.get('test') ?? '';
     assert.ok(test.includes(`    name: ${LEG_NAME}\n`), 'each leg has its own name, so every-check-cli.ts reads each one');
     const legs = legsOf(test, TEST_SYSTEMS);
     for (const os of TEST_SYSTEMS) {
-      assert.deepEqual(legs.get(os), os === 'windows-latest' ? ['1/2', '2/2', 'checks'] : ['all'], `the legs of ${os}`);
+      assert.deepEqual(legs.get(os), os === 'windows-latest' ? ['1/2', '2/2', 'checks', 'kit'] : ['all'], `the legs of ${os}`);
     }
   });
 

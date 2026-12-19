@@ -171,8 +171,9 @@ jobs:
     # bill at 10x, Windows at 2x). Node 22 only, to ease the shared free GitHub runners. A docs or design change
     # changes no code, so it runs on ubuntu alone, only the steps its kind names; the runners come from change kind
     # above (TEST_SYSTEMS in tools/ci/change-kind.ts).
-    # Windows is the required check's critical path, so its leg is split in three runners (T5030): the suite in two
-    # shards (part 1/2 and 2/2) and every other step (part checks). ubuntu and macOS keep one leg (part all), whose
+    # Windows is the required check's critical path, so its leg is split in four runners (T5030): the suite in two
+    # shards (part 1/2 and 2/2), the kit gate (part kit: about 10 minutes there, which with the steps of part checks
+    # passed the 20-minute limit, T7071) and every other step (part checks). ubuntu and macOS keep one leg (part all), whose
     # name leaves the part out, as the names in tools/ship/repos.json read it.
     needs: changes
     if: ${{ !github.event.repository.private }}
@@ -181,15 +182,17 @@ jobs:
       matrix:
         os: ${{ fromJSON(needs.changes.outputs.systems) }}
         node: [22]
-        part: [all, '1/2', '2/2', checks]
+        part: [all, '1/2', '2/2', checks, kit]
         exclude:
           - { os: ubuntu-latest, part: '1/2' }
           - { os: ubuntu-latest, part: '2/2' }
           - { os: ubuntu-latest, part: checks }
+          - { os: ubuntu-latest, part: kit }
           - { os: windows-latest, part: all }
           - { os: macos-latest, part: '1/2' }
           - { os: macos-latest, part: '2/2' }
           - { os: macos-latest, part: checks }
+          - { os: macos-latest, part: kit }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -203,9 +206,9 @@ jobs:
       - run: npm ci --ignore-scripts
         if: ${{ needs.changes.outputs.kind != 'design' }}
       # A shard leg (a part with a /) runs only the install, the build and its half of the suite; every other step
-      # below runs on the all and checks legs.
+      # below runs on the all and checks legs, the kit gate on the all and kit legs.
       - run: npm run typecheck
-        if: ${{ needs.changes.outputs.kind == 'code' && !contains(matrix.part, '/') }}
+        if: ${{ needs.changes.outputs.kind == 'code' && (matrix.part == 'all' || matrix.part == 'checks') }}
       # Before the tests: specs load the built plugin (its hooks, launcher and integrity list).
       - run: npm run build
         if: ${{ needs.changes.outputs.kind != 'design' }}
@@ -222,66 +225,66 @@ jobs:
         if: ${{ needs.changes.outputs.kind == 'docs' }}
       # Runs the launcher and every hook from the dist, as an installed plugin runs them.
       - run: node tools/ci/dist-smoke-cli.ts
-        if: ${{ needs.changes.outputs.kind == 'code' && !contains(matrix.part, '/') }}
+        if: ${{ needs.changes.outputs.kind == 'code' && (matrix.part == 'all' || matrix.part == 'checks') }}
       # A new developer's first run: a clone with no login, a bare teamrig on the PATH, a new team on a new project, every hook.
       - run: node tools/ci/fresh-install-cli.ts
-        if: ${{ needs.changes.outputs.kind == 'code' && !contains(matrix.part, '/') }}
+        if: ${{ needs.changes.outputs.kind == 'code' && (matrix.part == 'all' || matrix.part == 'checks') }}
       # A user's machine: the built release in a scratch kit home, fresh, upgraded from each older release
       # tools/ci/kit-gate.json pins and rolled back, every call through the kit launcher (T7071).
       - run: node tools/ci/kit-gate-cli.ts
-        if: ${{ needs.changes.outputs.kind == 'code' && !contains(matrix.part, '/') }}
+        if: ${{ needs.changes.outputs.kind == 'code' && (matrix.part == 'all' || matrix.part == 'kit') }}
       # The docs' pictures are drawn in code, the commands screen from the CLI's real output; they must match on every OS.
       - run: node tools/docs/images-cli.ts --check
-        if: ${{ needs.changes.outputs.kind != 'design' && !contains(matrix.part, '/') }}
+        if: ${{ needs.changes.outputs.kind != 'design' && (matrix.part == 'all' || matrix.part == 'checks') }}
       # The configuration reference is drawn from the config schema; it must match the committed page.
       - run: node tools/docs/configuration-cli.ts --check
-        if: ${{ needs.changes.outputs.kind != 'design' && !contains(matrix.part, '/') }}
+        if: ${{ needs.changes.outputs.kind != 'design' && (matrix.part == 'all' || matrix.part == 'checks') }}
       # The parity page is drawn from what each adapter declares and the feature registry; it must match the committed
       # page, on a docs change too, which could edit the page by hand.
       - run: node tools/docs/parity-cli.ts --check
-        if: ${{ needs.changes.outputs.kind != 'design' && !contains(matrix.part, '/') }}
+        if: ${{ needs.changes.outputs.kind != 'design' && (matrix.part == 'all' || matrix.part == 'checks') }}
       # The two count checks below hold a pull request's counts to the base branch's baseline files too (--base), so a
       # change cannot raise a count by raising its own baseline; the checkout is shallow, so the base commit is fetched.
       - run: git fetch --quiet --no-tags --depth=1 origin "$BASE_SHA"
-        if: ${{ needs.changes.outputs.kind == 'code' && !contains(matrix.part, '/') && (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+        if: ${{ needs.changes.outputs.kind == 'code' && (matrix.part == 'all' || matrix.part == 'checks') && (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
       # The layer boundaries of src (what the core and an adapter import, who imports an adapter, where a tool is named): each count held to tools/ci/boundaries.json, failing a rise.
       # A docs or design change touches no file under src, so only a code change runs it.
       - run: node tools/ci/boundaries-cli.ts ${BASE_SHA:+--base "$BASE_SHA"}
-        if: ${{ needs.changes.outputs.kind == 'code' && !contains(matrix.part, '/') }}
+        if: ${{ needs.changes.outputs.kind == 'code' && (matrix.part == 'all' || matrix.part == 'checks') }}
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
       # The host and tool words in each skill (plugins/teamrig/skills, .claude/skills): a count may fall, never rise
       # over tools/ci/provider-words.json. Skills are code to the change kind, so only a code change runs it.
       - run: node tools/ci/provider-words-cli.ts ${BASE_SHA:+--base "$BASE_SHA"}
-        if: ${{ needs.changes.outputs.kind == 'code' && !contains(matrix.part, '/') }}
+        if: ${{ needs.changes.outputs.kind == 'code' && (matrix.part == 'all' || matrix.part == 'checks') }}
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
       # The AI CLI words in the code of src outside the host adapters, comments aside: a count may fall, never rise over
       # tools/ci/host-words.json, and a file it does not list may name no host. Only a code change touches src.
       - run: node tools/ci/host-words-cli.ts ${BASE_SHA:+--base "$BASE_SHA"}
-        if: ${{ needs.changes.outputs.kind == 'code' && !contains(matrix.part, '/') }}
+        if: ${{ needs.changes.outputs.kind == 'code' && (matrix.part == 'all' || matrix.part == 'checks') }}
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
       # The terminal words in the code of src outside the terminal adapters, comments aside: a count may fall, never
       # rise over tools/ci/terminal-words.json, and a file it does not list may name no terminal.
       - run: node tools/ci/terminal-words-cli.ts ${BASE_SHA:+--base "$BASE_SHA"}
-        if: ${{ needs.changes.outputs.kind == 'code' && !contains(matrix.part, '/') }}
+        if: ${{ needs.changes.outputs.kind == 'code' && (matrix.part == 'all' || matrix.part == 'checks') }}
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
       # Every link, anchor and Mermaid block in the Markdown must resolve on every OS; a design change's too, as
       # docs/design/ is Markdown a reader follows.
       - run: node tools/docs/doc-check-cli.ts
-        if: ${{ !contains(matrix.part, '/') }}
+        if: ${{ (matrix.part == 'all' || matrix.part == 'checks') }}
       # A release stamp still to set (since next, a migration's firstRelease) sits only where the release sets it.
       - run: node tools/release/stamp-cli.ts --check
-        if: ${{ !contains(matrix.part, '/') }}
+        if: ${{ (matrix.part == 'all' || matrix.part == 'checks') }}
 
   summary:
     name: every check passed
