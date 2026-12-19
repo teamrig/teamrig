@@ -43,6 +43,11 @@ describe('teamrig skills step', () => {
     for (const rule of [/never merge from the advisory page/, /a pull request on the repository from their own fork/, /worded as a hardening/]) assert.match(lines[1] ?? '', rule);
   });
 
+  it("splits GitHub's route by severity: low or medium merged and released the same day, high or critical in a private repository with Actions off until the release", async () => {
+    const lines = printed(await new CliHarness(GITHUB_TEAM).run(['skills', 'step', 'codehost.private-report-fix']));
+    for (const rule of [/low or medium severity hole/, /merged and released that same day/, /a private repository in the organization for that report alone/, /turn Actions off in it/, /Write role/, /on the release day push the reviewed commit/]) assert.match(lines[1] ?? '', rule);
+  });
+
   it('prints the neutral route for a fix inside a private report where no connector serves it', async () => {
     const lines = printed(await new CliHarness({ ...TEAM, connectors: { jira: { site: 'https://example.atlassian.net' } } }).run(['skills', 'step', 'codehost.private-report-fix']));
     assert.deepEqual(lines, ['No connector in use here serves codehost.private-report-fix; GitHub would.', STEPS['codehost.private-report-fix'].fallback]);
