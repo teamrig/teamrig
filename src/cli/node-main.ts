@@ -96,6 +96,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     pid: process.pid,
     execPath: process.execPath,
     version: process.version,
+    uid: process.getuid?.(),
   });
   return runCli(argv, {
     env: process.env,
@@ -179,6 +180,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     },
     kitTree: nodeKitTree(),
     installMark: deferred.installMark,
+    privateFolder: deferred.privateFolder,
     launcherFiles: nodeLauncherFiles,
     folderPrivacy: folderPrivacyOnUse({
       platform: process.platform,
