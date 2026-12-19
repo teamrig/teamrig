@@ -1067,6 +1067,65 @@ kept 1: p0 1
 
 With no week tagged at all: `REFUSED no week plan tagged yet: a trim reads the week in force`.
 
+### teamrig trim apply
+
+The lead applies the week trim: each task `teamrig trim` names moves to next week, its note naming the trim's day and
+forecast. The team day's record (under the team's `state/week-trim` folder) is written before the first move, so an
+undo finds every move even when a later one fails; a move the register refuses prints a `WARN` line, keeps its week
+and ends the run with exit 2. With nothing to move it says so and moves nothing; with no forecast it refuses. Only the
+lead: the week tag is a lead field.
+
+Flags:
+
+- `--keep <T1,T2>`: tasks this trim never moves, counted under `kept`; the trim picks others in their place.
+- `--session <id|name>`: the caller.
+
+Example:
+
+```sh
+teamrig trim apply --session lead
+```
+
+Output:
+
+```text
+MOVED T3 to week 2026-10-19
+week trim of 2026-10-12: forecast 115% to 95%
+undo: teamrig trim undo 2026-10-14 --yes
+```
+
+Not the lead: `REFUSED only the lead (lead) applies a week trim`.
+
+### teamrig trim undo
+
+Puts the tasks of a team day's newest standing trim back to the week they had, the newest day with a record when no
+day is named. A dry run unless `--yes`, which only the lead runs; a task replanned by hand since (its week no longer
+the trim's) or gone is skipped, its own tag standing. The run is marked undone, so a second undo of the same run is
+refused; an earlier run of that day is undone next.
+
+Flags:
+
+- `<YYYY-MM-DD>`: the team day whose trim to undo.
+- `--yes`: restore; without it nothing moves.
+- `--session <id|name>`: the caller.
+
+Example:
+
+```sh
+teamrig trim undo 2026-10-14 --yes --session lead
+```
+
+Output:
+
+```text
+RESTORED T3 to week 2026-10-12
+SKIP T5: replanned since: week 2026-10-26, not 2026-10-19
+UNDONE week trim of 2026-10-14
+```
+
+No trim that day: `REFUSED no week trim applied on 2026-10-14: nothing to undo`; every run undone:
+`REFUSED every week trim of 2026-10-14 is undone already`.
+
 ### teamrig verify
 
 Lists the caller's `verifying` tasks, oldest first (by when each was set verifying): when it was set, the date to
