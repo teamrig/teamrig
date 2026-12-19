@@ -118,6 +118,16 @@ describe('runCli: audit, the security reviewer pins a hand step file for a task 
     assert.equal(pinned.code, EXIT.ok, pinned.stdout.join('\n'));
   });
 
+  it("pins a hand step whose git push blanks every credential helper and ssh, so only a token typed at git's prompt logs in (T7375)", async () => {
+    const kit = await reviewed();
+    const path = join(APP, 'steps', 'owner-push.md');
+    const text = '1. Type:\n   `git -c credential.helper= -c protocol.ssh.allow=never push origin abc:refs/heads/feat/x`\n2. Paste the token at the Password prompt.\n';
+    await kit.files.write(path, text);
+    const pinned = await kit.run(['audit', 'T1', '--file', path, '--session', 'bravo']);
+    assert.equal(pinned.code, EXIT.ok, pinned.stdout.concat(pinned.stderr).join('\n'));
+    assert.deepEqual(lastPinOf(kit.files.get(EVENTS_PATH)), { path, sha256: createHash('sha256').update(text).digest('hex') });
+  });
+
   it('refuses a Node step that loads a package or another file, naming each load, and writes nothing (T5149)', async () => {
     const kit = await reviewed();
     const path = join(APP, 'steps', 'load.mjs');
