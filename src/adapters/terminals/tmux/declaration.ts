@@ -22,6 +22,7 @@ export const declaration: TerminalDeclaration = {
     'pane.open': SUPPORTED,
     'pane.split': SUPPORTED,
     'pane.window': { kind: 'unsupported', notice: 'a pane opens in the tmux session teamrig runs in: teamrig names no other' },
+    'pane.profile': { kind: 'unsupported', notice: 'tmux has no profiles: a pane takes the look of the terminal tmux runs in' },
     'pane.focus': SUPPORTED,
     'pane.close': NOT_ASKED,
     'pane.restart': NOT_ASKED,

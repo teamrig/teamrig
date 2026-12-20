@@ -98,6 +98,17 @@ const OPEN_IN_THE_NAMED_WINDOW: TerminalCase = {
   },
 };
 
+const OPEN_IN_THE_NAMED_PROFILE: TerminalCase = {
+  id: 'terminal.open-in-the-named-profile',
+  title: "opens a pane in the profile it is given the name of, and one given none in the terminal's default",
+  features: ['pane.profile'],
+  run: async (subject) => {
+    await opened(subject, { profile: 'Windows PowerShell' });
+    await opened(subject, { title: 'reviewer', wakeToken: 'token-of-reviewer' });
+    assert.deepEqual((await subject.world.panes()).map((shown) => shown.profile), ['Windows PowerShell', undefined]);
+  },
+};
+
 const OPEN_IDS_DIFFER: TerminalCase = {
   id: 'terminal.open-ids-differ',
   title: 'answers a different id for each pane it opens',
@@ -337,6 +348,7 @@ export const TERMINAL_CONTRACT: Contract<TerminalPort, TerminalWorld, 'terminal'
     SPLIT_SHOWS_THE_PANE,
     SPLIT_KEEPS_THE_FOCUS,
     OPEN_IN_THE_NAMED_WINDOW,
+    OPEN_IN_THE_NAMED_PROFILE,
     FOCUS_BRINGS_FORWARD,
     FOCUS_OF_A_GONE_PANE,
     CLOSE_ENDS_THE_PANE,

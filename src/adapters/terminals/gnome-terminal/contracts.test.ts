@@ -6,18 +6,23 @@ import { declaration } from './declaration.ts';
 import { gnomeTerminalPort } from './port.ts';
 
 const FOLDER_FLAG = '--working-directory=';
+const PROFILE_FLAG = '--profile=';
 
 /** GNOME Terminal itself, faked: `--tab` as the port calls it, read from its arguments. It gives a tab no id teamrig keeps, nor teamrig's title. */
 class FakeGnomeTerminal implements TerminalProcesses {
   private readonly shown: ShownPane[] = [];
 
   async start(request: StartRequest): Promise<StartOutcome> {
-    const [tab, folderArg, dashes, ...argv] = request.args;
+    const [tab, ...rest] = request.args;
+    // `--profile=<name>` comes right after `--tab` when the pane names a profile.
+    const profileArg = rest[0]?.startsWith(PROFILE_FLAG) === true ? rest[0] : undefined;
+    const profile = profileArg?.slice(PROFILE_FLAG.length);
+    const [folderArg, dashes, ...argv] = profileArg === undefined ? rest : rest.slice(1);
     if (request.command !== 'gnome-terminal' || tab !== '--tab' || folderArg === undefined || !folderArg.startsWith(FOLDER_FLAG) || dashes !== '--') {
       return { kind: 'failed', error: `fake gnome-terminal cannot read ${request.args.join(' ')}` };
     }
     const id = `tab ${this.shown.length + 1}`;
-    this.shown.push({ pane: id, title: id, folder: folderArg.slice(FOLDER_FLAG.length), argv, window: undefined });
+    this.shown.push({ pane: id, title: id, folder: folderArg.slice(FOLDER_FLAG.length), argv, window: undefined, ...(profile === undefined ? {} : { profile }) });
     return { kind: 'started', end: 'exited' };
   }
 

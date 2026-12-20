@@ -15,7 +15,8 @@ export function gnomeTerminalPort(deps: TerminalDeps): TerminalPort {
       // gnome-terminal returns once its server has opened the tab, so its exit code says whether that worked.
       const outcome = await deps.processes.start({
         command: 'gnome-terminal',
-        args: ['--tab', `--working-directory=${request.folder}`, '--', ...request.argv],
+        // `=` joins each value to its flag, so a profile or folder starting with `-` is never read as a flag.
+        args: ['--tab', ...(request.profile === undefined ? [] : [`--profile=${request.profile}`]), `--working-directory=${request.folder}`, '--', ...request.argv],
         cwd: request.folder,
         mode: 'exit',
       });

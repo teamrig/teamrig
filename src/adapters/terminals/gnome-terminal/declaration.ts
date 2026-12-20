@@ -23,6 +23,7 @@ export const declaration: TerminalDeclaration = {
     },
     'pane.split': { kind: 'unsupported', notice: 'GNOME Terminal has no call to split a tab' },
     'pane.window': { kind: 'unsupported', notice: 'a pane opens in the window GNOME Terminal picks: teamrig names none' },
+    'pane.profile': { kind: 'supported', proofs: [] },
     'pane.focus': NO_CALL,
     'pane.close': NO_CALL,
     'pane.restart': NO_CALL,

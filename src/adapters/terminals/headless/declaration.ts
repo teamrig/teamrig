@@ -30,6 +30,7 @@ export const declaration: TerminalDeclaration = {
     'pane.open': SUPPORTED,
     'pane.split': NO_WINDOW,
     'pane.window': NO_WINDOW,
+    'pane.profile': { kind: 'unsupported', notice: 'a headless pane is never shown, so it has no profile' },
     'pane.focus': WATCH,
     'pane.close': BY_LAUNCHER,
     'pane.restart': BY_LAUNCHER,

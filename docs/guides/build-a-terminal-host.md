@@ -72,8 +72,8 @@ Each request's `params` and the `result` it answers. Any request may also answer
 
 | Request | `params` | `result` |
 | --- | --- | --- |
-| `open` | `title`, `folder`, `argv` (the command as a list, never read by a shell), `window` (a named window, or `null`), `focus` (`take` or `keep`), `identity` (strings only), `wakeToken` | `{"kind":"opened","pane":"<your id>"}`, with `"focusLost":true` when a `keep` open could not hand the focus back to the window the person worked in |
-| `split` | `title`, `folder`, `argv`, `focus`, `identity`, `wakeToken`: as `open`, with no `window`, since the pane opens beside the one the person works in | `{"kind":"split"}`: no pane id, since a split pane is not one a host can find again |
+| `open` | `title`, `folder`, `argv` (the command as a list, never read by a shell), `window` (a named window, or `null`), `profile` (left out, or the name of one of the terminal's own profiles to open the pane in; a terminal with none opens it as usual), `focus` (`take` or `keep`), `identity` (strings only), `wakeToken` | `{"kind":"opened","pane":"<your id>"}`, with `"focusLost":true` when a `keep` open could not hand the focus back to the window the person worked in |
+| `split` | `title`, `folder`, `argv`, `focus`, `identity`, `wakeToken`: as `open`, with no `window` or `profile`, since the pane opens beside the one the person works in | `{"kind":"split"}`: no pane id, since a split pane is not one a host can find again |
 | `focus` | `pane` | `{"kind":"done"}`, or `{"kind":"gone"}` when the pane ended |
 | `close` | `pane` | `done` or `gone` |
 | `restart` | `pane`, `resume` (true: carry the conversation on) | `done` or `gone` |
@@ -172,7 +172,7 @@ extra requests, over a **fake terminal of its own**, never the real one, and onl
 
 | Request | `params` | `result` |
 | --- | --- | --- |
-| `kit.panes` | none | `{"panes":[{"pane":"...","title":"...","folder":"...","argv":[...],"window":null}]}`: every pane, oldest first; `window` is the named window, or `null` |
+| `kit.panes` | none | `{"panes":[{"pane":"...","title":"...","folder":"...","argv":[...],"window":null}]}`: every pane, oldest first; `window` is the named window, or `null`; `profile`, only for a pane opened in a named profile, is its name |
 | `kit.front` | none | `{"pane":"<id>"}` for the pane in front, or `{"pane":null}` |
 | `kit.put` | `pane`, `state` (`idle`, `busy`, `asking`, `draft`, `gone`) | `{"kind":"done"}` |
 | `kit.openByHand` | `title` | `{"pane":"<id>"}`: a pane opened as a person would, which teamrig did not ask for |

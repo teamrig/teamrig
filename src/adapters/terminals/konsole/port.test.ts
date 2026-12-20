@@ -16,6 +16,12 @@ describe('the Konsole port', () => {
     ]);
   });
 
+  it('opens the tab in the profile it names (T7481)', async () => {
+    const processes = new FakeProcesses().onStart('konsole', { kind: 'started', end: 'spawned' });
+    await konsolePort(terminalDeps({ processes })).open({ ...PANE, profile: 'Shell' });
+    assert.deepEqual(processes.started[0]?.args, ['--new-tab', '--profile', 'Shell', '--workdir', '/work/my repo', '-e', 'claude', '--resume']);
+  });
+
   it('answers failed, with why, when konsole is missing or cannot start', async () => {
     assert.deepEqual(await konsolePort(terminalDeps()).open(PANE), { kind: 'failed', why: 'konsole is not installed' });
     const failing = new FakeProcesses().onStart('konsole', { kind: 'failed', error: 'spawn EACCES' });

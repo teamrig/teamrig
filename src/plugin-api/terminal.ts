@@ -50,6 +50,12 @@ export interface PaneOpen {
   readonly argv: readonly string[];
   /** The named window the pane opens in; undefined: wherever the terminal opens one. */
   readonly window: string | undefined;
+  /**
+   * The terminal's own profile the pane opens in, by the name the terminal knows it by (a Windows Terminal profile's
+   * name, a Konsole or GNOME Terminal profile); absent: the terminal's default. A terminal that names no profiles
+   * (`pane.profile` unsupported) opens the pane as if none were given.
+   */
+  readonly profile?: string;
   /** Whether the new pane takes the focus or leaves it where it was. */
   readonly focus: 'take' | 'keep';
   readonly identity: PaneIdentity;
@@ -167,6 +173,8 @@ export interface ShownPane {
   readonly argv: readonly string[];
   /** The named window it is in; undefined when it opened in none teamrig named. */
   readonly window: string | undefined;
+  /** The profile it opened in, when it opened in one teamrig named; absent: the terminal's default. */
+  readonly profile?: string;
 }
 
 /**

@@ -16,6 +16,12 @@ describe('the GNOME Terminal port', () => {
     ]);
   });
 
+  it('opens the tab in the profile it names, joined to its flag (T7481)', async () => {
+    const processes = new FakeProcesses().onStart('gnome-terminal', { kind: 'started', end: 'exited' });
+    await gnomeTerminalPort(terminalDeps({ processes })).open({ ...PANE, profile: 'Unnamed' });
+    assert.deepEqual(processes.started[0]?.args, ['--tab', '--profile=Unnamed', '--working-directory=/work/my repo', '--', 'claude', '--resume']);
+  });
+
   it('answers failed, with why, when gnome-terminal is missing or fails', async () => {
     assert.deepEqual(await gnomeTerminalPort(terminalDeps()).open(PANE), { kind: 'failed', why: 'gnome-terminal is not installed' });
     const failing = new FakeProcesses().onStart('gnome-terminal', { kind: 'failed', error: 'exited with code 1: no display' });

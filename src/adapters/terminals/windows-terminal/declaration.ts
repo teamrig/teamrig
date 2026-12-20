@@ -31,6 +31,7 @@ export const declaration: TerminalDeclaration = {
       notice: "Windows Terminal splits the most recent window's pane, which need not be the person's own",
     },
     'pane.window': SUPPORTED,
+    'pane.profile': SUPPORTED,
     'pane.focus': SUPPORTED,
     'pane.close': NO_CALL,
     'pane.restart': NO_CALL,
