@@ -1084,15 +1084,15 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       team:<team> is every session of a team of your tree and tree:leads every team's lead in it;
       task:T<n> is that task's owner and the owner of each active task of your tree whose ref is T<n>; a
       group leaves you out; a comma-separated list posts the line to each receiver once
-      --wake now: also wakes each receiver idle at its prompt within about 3 minutes and says the
-      clock time it is due by and what that costs; a group only from a leader, another team only from a team lead: a team below its
-      own, any team's lead, or a session its config names in roles; a receiver teamrig closed has
-      its reopen started at once when the host has room (REOPENS), else CLOSED says why; a line
-      with neither flag that names an unfinished blocker by id wakes as --wake now, or posts with
-      no wake where that gate refuses it, and a NOTE says which; one naming p0 work does not; to
-      many receivers it wakes only the blocker's owner and the owners of work it waits on, the rest
-      read it at their prompt; a --wake now line that says "No reply needed" and asks nothing else
-      (no Ask:, verdict or order to the receiver) posts with no wake and a NOTE, unless it names a blocker
+      --wake now: also wakes each receiver idle at its prompt within about 3 minutes and says the clock
+      time it is due by and what that costs; a group only from a leader, another team only from a team
+      lead: a team below its own, any team's lead, or a session its config names in roles; a receiver
+      teamrig closed has its reopen started at once when the host has room (REOPENS), else CLOSED says
+      why; a line with neither flag that names an unfinished blocker by id wakes as --wake now, or posts
+      with no wake where that gate refuses it, and a NOTE says which; one naming p0 work does not; to
+      many receivers it wakes only the blocker's owner and the owners of work it waits on, the rest read
+      it at their prompt; a --wake now line that says "No reply needed" and asks nothing else (no Ask:,
+      verdict or order to the receiver) posts with no wake and a NOTE, unless it names a blocker
       --wake-by <time>: wakes each receiver at that time instead, only if it has not seen the line by
       then and its tab is idle; the same gate
       --from host:<job>: a line from a host scheduled job, which runs as no session: no --session,
