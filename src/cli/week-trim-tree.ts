@@ -2,9 +2,10 @@ import { readTeamWeek } from '../budget/team-week-file.ts';
 import type { TeamWeekSummary } from '../budget/team-week-summary.ts';
 import { TaskTree } from '../register/tree.ts';
 import { currentWeekOf } from '../register/week.ts';
+import { sizeText } from '../register/views.ts';
 import { weekTrim, type WeekTrim } from '../register/week-trim.ts';
 import { splitTrimNeed, treeNeedOf, type TeamTrimInput, type TrimSplit } from '../register/week-trim-split.ts';
-import { teamZone } from './kit.ts';
+import { openKit, teamZone } from './kit.ts';
 import { rootTeamOf, type LoadedTeam } from './root-team.ts';
 import { subtreeOf, type RolledTeam } from './roll-up.ts';
 import type { CliRuntime } from './runtime.ts';
@@ -62,6 +63,8 @@ export interface TreeTrim {
   /** The root team, whose lead asks the tree's one card. */
   readonly root: string;
   readonly teams: readonly TreeTeamTrim[];
+  /** How far the counted teams' forecasts together pass their shares together: what the split gives out. */
+  readonly needPct: number;
   readonly split: TrimSplit;
 }
 
@@ -116,5 +119,58 @@ export async function treeTrimOf(runtime: CliRuntime, own: LoadedTeam, usedPct: 
     read.push(await treeTeamOf(runtime, rolled, account, usedPct));
   }
   const inputs = read.flatMap((team) => (team.kind === 'counted' ? [team.input] : []));
-  return { root: root.kit.paths.team, teams: read, split: splitTrimNeed(treeNeedOf(inputs), inputs) };
+  const needPct = treeNeedOf(inputs);
+  return { root: root.kit.paths.team, teams: read, needPct, split: splitTrimNeed(needPct, inputs) };
+}
+
+/** The teams the split counts: only with two or more does a team trim its part rather than the whole account's need. */
+function countedOf(tree: TreeTrim): number {
+  return tree.teams.filter((team) => team.kind === 'counted').length;
+}
+
+/**
+ * The tree's trim when it is shared: two or more of its teams counted, so each moves only its part. Undefined for a
+ * team alone in its tree, or one whose tree cannot be read: it trims the account's need by itself, as before.
+ */
+export async function sharedTreeTrimOf(runtime: CliRuntime, team: string, usedPct: number): Promise<TreeTrim | undefined> {
+  const kit = await openKit(runtime, team);
+  if (kit.load.status !== 'loaded') {
+    return undefined;
+  }
+  const tree = await treeTrimOf(runtime, { kit, config: kit.load.config }, usedPct);
+  return tree !== undefined && countedOf(tree) >= 2 ? tree : undefined;
+}
+
+/** The part `team` is asked to save, % of the weekly limit; 0 for a team the split leaves out. */
+export function quotaOf(tree: TreeTrim, team: string): number {
+  return tree.split.parts.find((part) => part.team === team)?.quotaPct ?? 0;
+}
+
+const LEFT_OUT_WORDS: Readonly<Record<LeftOutWhy, string>> = {
+  'no-week': 'no week plan tagged',
+  'no-forecast': 'no forecast of its week',
+  'no-summary': 'no week summary of this week yet',
+  'other-account': 'its week is on another account',
+};
+
+/** The split as the dry run prints it: the tree's need, each team's overrun and part or why it is left out, and what falls on whom. */
+export function treeTrimLines(tree: TreeTrim): string[] {
+  const parts = new Map(tree.split.parts.map((part) => [part.team, part]));
+  const teamLines = tree.teams.map((team) => {
+    if (team.kind === 'left-out') {
+      return `  ${team.team}: left out (${LEFT_OUT_WORDS[team.why]}), moves nothing`;
+    }
+    const { input } = team;
+    const part = parts.get(team.team);
+    const off = input.off ? ', budget.weekTrim off' : '';
+    const over = sizeText(part?.overrunPct ?? 0);
+    return `  ${team.team}: forecast ${sizeText(input.forecastPct)} against its share ${sizeText(input.sharePct)} (over by ${over}${off}), its part ${sizeText(part?.quotaPct ?? 0)}`;
+  });
+  const { fromOffPct, uncoveredPct } = tree.split;
+  return [
+    `team tree of ${tree.root}: its teams together are ${sizeText(tree.needPct)} over their shares`,
+    ...teamLines,
+    ...(fromOffPct > 0 ? [`${sizeText(fromOffPct)} of it is of teams with budget.weekTrim off, so it falls on the others`] : []),
+    ...(uncoveredPct > 0 ? [`not covered: ${sizeText(uncoveredPct)} stays over after every team moved all it may`] : []),
+  ];
 }

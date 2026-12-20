@@ -26,13 +26,18 @@ import { callerOf, listOf, taskIdOf } from '../inputs.ts';
 import { leadOnly, teamZone } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { trimDayOf, trimDeadlineOf, trimRunLogOf, type TrimDay } from '../week-trim-start.ts';
+import { quotaOf, sharedTreeTrimOf, treeTrimLines, type TreeTrim } from '../week-trim-tree.ts';
 import { readRegisters } from './register.ts';
 import { openTeam, tellLine, type Team } from './register-team.ts';
 
 interface TrimRead {
+  /** The team whose register the trim is of. */
+  readonly team: string;
   readonly trimmed: WeekTrim;
   /** `budget.weekTrim`: whether a trim asks, runs by itself or stays off. */
   readonly mode: WeekTrimMode;
+  /** The tree's split when the trim is shared with other teams (T7480 design §7): the trim then moves only the own part. */
+  readonly tree?: TreeTrim;
 }
 
 /** A trim with a read forecast and at least one move: the only kind anything is applied or asked for. */
@@ -41,7 +46,11 @@ interface ReadTrim {
   readonly forecast: ReadForecast;
 }
 
-/** The week trim of the own register read now, `keep` naming tasks it never moves. */
+/**
+ * The week trim of the own register read now, `keep` naming tasks it never moves. In a tree whose split counts two or
+ * more teams, the own team moves only its part of the tree's need: its target is its forecast less its part, so a
+ * team with no part moves nothing.
+ */
 async function trimNow(args: ParsedArgs, runtime: CliRuntime, keep?: ReadonlySet<string>): Promise<TrimRead> {
   const now = new Date(runtime.clock.now());
   const { own } = await readRegisters(args, runtime);
@@ -53,17 +62,28 @@ async function trimNow(args: ParsedArgs, runtime: CliRuntime, keep?: ReadonlySet
   const { budget } = own.config;
   const use = await weekUseOnAccount(runtime, budget, own.paths, now.getTime());
   const tasks = own.snapshot.state.tasks;
-  const trimmed = weekTrim({
-    tasks,
-    tree: new TaskTree(tasks, now, zone, week, own.elsewhere, own.ranking),
-    elsewhere: own.elsewhere,
-    week,
-    usedPct: use?.usedPct,
-    targetPct: budget.targetPct,
-    ownerSource: own.config.register.ownerSource,
-    ...(keep === undefined ? {} : { keep }),
-  });
-  return { trimmed, mode: budget.weekTrim };
+  const trimAt = (targetPct: number): WeekTrim =>
+    weekTrim({
+      tasks,
+      tree: new TaskTree(tasks, now, zone, week, own.elsewhere, own.ranking),
+      elsewhere: own.elsewhere,
+      week,
+      usedPct: use?.usedPct,
+      targetPct,
+      ownerSource: own.config.register.ownerSource,
+      ...(keep === undefined ? {} : { keep }),
+    });
+  const alone = trimAt(budget.targetPct);
+  const tree = use === undefined ? undefined : await sharedTreeTrimOf(runtime, own.team, use.usedPct);
+  if (tree === undefined || alone.forecast.kind !== 'read') {
+    return { team: own.team, trimmed: alone, mode: budget.weekTrim };
+  }
+  return { team: own.team, trimmed: trimAt(alone.forecast.forecastPct - quotaOf(tree, own.team)), mode: budget.weekTrim, tree };
+}
+
+/** The lines a shared trim adds to the dry run: the tree's split, and the own team's part of it. */
+function sharedLines(team: string, tree: TreeTrim | undefined): string[] {
+  return tree === undefined ? [] : [...treeTrimLines(tree), `${team} moves its part: ${sizeText(quotaOf(tree, team))}`];
 }
 
 /** The trim when it has something to move under a read forecast; undefined when there is nothing to apply. */
@@ -80,8 +100,8 @@ function movingOf(trimmed: WeekTrim): ReadTrim | undefined {
  */
 export async function trim(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   noPositionals(args);
-  const { trimmed, mode } = await trimNow(args, runtime);
-  runtime.out.stdout([`week trim of ${trimmed.week} (budget.weekTrim ${mode}), dry run: nothing moves`, ...trimLines(trimmed)].join('\n'));
+  const { team, trimmed, mode, tree } = await trimNow(args, runtime);
+  runtime.out.stdout([`week trim of ${trimmed.week} (budget.weekTrim ${mode}), dry run: nothing moves`, ...sharedLines(team, tree), ...trimLines(trimmed)].join('\n'));
   return EXIT.ok;
 }
 
