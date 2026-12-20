@@ -12,10 +12,10 @@ describe('RELEASED_UI', () => {
     assert.match(RELEASED_UI.sha256, /^[0-9a-f]{64}$/);
   });
 
-  it("fetches the archive teamrig-pane's release of that same version carries", () => {
+  it("fetches the archive the teamrig/ui release of that same version carries", () => {
     assert.ok(RELEASED_UI !== undefined);
     const tag = `teamrig-pane-v${RELEASED_UI.version}`;
-    assert.equal(RELEASED_UI.url, `https://github.com/teamrig/teamrig-pane/releases/download/${tag}/teamrig-ui.json`);
+    assert.equal(RELEASED_UI.url, `https://github.com/teamrig/ui/releases/download/${tag}/teamrig-ui.json`);
   });
 
   it('is never set or replaced by the team config', () => {
