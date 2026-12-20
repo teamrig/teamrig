@@ -2655,7 +2655,7 @@ WROTE 2 link(s) on GitHub; the task list was only read
 
 ### teamrig github advisory collaborators
 
-Gives one person a seat on the private GitHub security advisories of the team's listed repositories that are still open (in
+Gives one person a seat on the private security advisories of the team's listed repositories that are still open (in
 triage or a draft), or takes it away, so a team never hand-edits who may read a vulnerability report. Without `--yes` it reads
 the open advisories and shows what it would change, writing nothing; with it, it sets each advisory's collaborator
 lists, every other user and team kept. Adding someone lets them read unpublished reports, so `--add --yes` needs
