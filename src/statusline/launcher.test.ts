@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -55,7 +55,7 @@ const LAUNCH_EXPORTS = [
 /** An entry that prints what it was given, and the kit home only the process that imported the launcher holds. */
 const SHARED_ENTRY = "let input = ''; for await (const chunk of process.stdin) input += chunk;\nprocess.stdout.write(JSON.stringify({ kitHome: globalThis.standInKitHome, argv: process.argv.slice(2), input }));\n";
 
-/** What a run of the launcher gave, with the temp kit home it ran in. */
+/** What a run of the launcher gave, with the real path of the temp kit home it ran in. */
 interface LaunchResult {
   readonly status: number | null;
   readonly stdout: string;
@@ -80,7 +80,8 @@ function launch(fixture: KitFixture, args: readonly string[], input: string, kit
       env: { ...process.env, CLAUDE_CONFIG_DIR: configDir, TEAMRIG_HOME: kitHome, TEAMRIG_TEAM: 'app', ...env },
       cwd: root,
     });
-    return { status: result.status, stdout: result.stdout, stderr: result.stderr, kitHome };
+    // Node runs a script by its real path, so the launcher names its kit home that way: /private/var under macOS's /var.
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr, kitHome: realpathSync.native(kitHome) };
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
