@@ -166,6 +166,20 @@ function assertRefused(result: CliResult, reason: RegExp): void {
 }
 
 describe('teamrig close', () => {
+  it("closes a second tab its launcher runs beside the recorded one, whatever its quiet, and keeps the session's own tab (T7569)", async () => {
+    const alpha = await runningAlpha(1);
+    alpha.processes
+      .add({ pid: 20, parentPid: 10, name: 'node.exe', commandLine: 'node C:\\kit\\main.js launch alpha --team app' })
+      .add({ pid: 6900, parentPid: 20, name: 'claude.exe', commandLine: 'claude' });
+    const preview = await close(alpha, ['alpha', '--session', 'lead']);
+    assert.deepEqual([preview.code, preview.stdout], [EXIT.ok, ['CLOSE second tab of app-alpha (session alpha): launcher 20 (AI CLI process 6900); its own tab runs on. Run again with --yes to close it']]);
+    assert.deepEqual(alpha.processes.ends, [], 'the preview ends nothing');
+    const closed = await close(alpha, ['alpha', '--yes', '--session', 'lead']);
+    assert.deepEqual([closed.code, closed.stdout], [EXIT.ok, ['CLOSED second tab of app-alpha (session alpha): launcher 20 (AI CLI process 6900); its own tab runs on']]);
+    assert.deepEqual(alpha.processes.ends, [{ pid: 20, how: 'ask' }]);
+    assert.ok(alpha.processes.alive(CLAUDE.pid), "the session's own tab runs on");
+  });
+
   it('shows the close of an idle session, then with --yes ends its tab and logs what it freed', async () => {
     const alpha = await runningAlpha();
     const preview = await close(alpha, ['alpha', '--session', 'lead']);

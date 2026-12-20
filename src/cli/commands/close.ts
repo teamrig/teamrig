@@ -4,6 +4,8 @@ import { closeSession } from '../close-session.ts';
 import { recordHostNameOf } from '../host.ts';
 import { closableText, idleFactsOf, idleVerdictOf } from '../idle-check.ts';
 import { restCapOf } from '../idle-pass.ts';
+import type { LaunchedRun } from '../../open/launched-runs.ts';
+import { endSecondTab, secondTabsOf, secondTabText } from '../second-tabs.ts';
 import { callerOf } from '../inputs.ts';
 import { findTeam, openKit, requireConfig, rosterOf, sessionIdOf } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
@@ -22,7 +24,8 @@ import { sessionProjectOf } from './setup.ts';
  * decision it put to the person, one running background work or shells, and one whose last session is too big or old
  * to resume. A team past `open.headroom.maxTabs` lets its lowest-ranked sessions close with work they could start
  * (`tabCapExcessOf`); every other check still holds them.
- * Without --yes it shows the close and ends nothing.
+ * Without --yes it shows the close and ends nothing. A session running in a second tab, beside its own (`secondTabsOf`),
+ * has that second tab closed first, with no idle check, and its own tab kept (T7569).
  */
 export async function close(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const target = onePositional(args, 'id|name');
@@ -36,6 +39,10 @@ export async function close(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   }
   const id = sessionIdOf(roster, target);
   const name = roster.nameOf(id) ?? id;
+  const seconds = await secondTabsOf(runtime, kit.paths, roster.ids, id);
+  if (seconds !== undefined && seconds.length > 0) {
+    return closeSecondTabs(runtime, `${name} (session ${id})`, seconds, args.switches.has('yes'));
+  }
   const project = await sessionProjectOf(runtime, config, id, args.flags.get('project'), found.from);
   const facts = await idleFactsOf(runtime, kit, config, roster);
   const cap = await restCapOf(runtime, kit, config, roster, { id, tasks: facts.tasks, elsewhere: facts.elsewhere }, Number.POSITIVE_INFINITY);
@@ -60,4 +67,25 @@ export async function close(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   }
   runtime.out.stdout(`CLOSED ${what}, now free; ${KIT_NAME} open ${name} ${ready ? 'starts it fresh on its handover' : 'resumes it'}`);
   return EXIT.ok;
+}
+
+/**
+ * Ends each second tab of `who` (`secondTabsOf`), whatever its quiet: it works beside the session's own tab on the same
+ * tasks, so no idle check keeps it (T7569). The session's own tab runs on; a later close closes it. Without `yes` it
+ * only lists them. Exit 0, or failed when one would not end.
+ */
+async function closeSecondTabs(runtime: CliRuntime, who: string, seconds: readonly LaunchedRun[], yes: boolean): Promise<ExitCode> {
+  if (!yes) {
+    for (const tab of seconds) {
+      runtime.out.stdout(`CLOSE second tab of ${who}: ${secondTabText(tab)}; its own tab runs on. Run again with --yes to close it`);
+    }
+    return EXIT.ok;
+  }
+  let failed = false;
+  for (const tab of seconds) {
+    const problem = await endSecondTab(runtime, tab);
+    failed ||= problem !== undefined;
+    runtime.out.stdout(problem === undefined ? `CLOSED second tab of ${who}: ${secondTabText(tab)}; its own tab runs on` : `FAILED second tab of ${who}: ${secondTabText(tab)} was not closed: ${problem}`);
+  }
+  return failed ? EXIT.failed : EXIT.ok;
 }
