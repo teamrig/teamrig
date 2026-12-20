@@ -4,7 +4,7 @@ import type { SecretGuardConfig, SecretReads, SecretWrites } from '../config/typ
 import type { EditCall, HookEvent, HookReply, SearchCall } from '../ports/host/index.ts';
 import { resolveDir } from '../push-guard/location.ts';
 import { gitWorkTree } from '../secret-guard/credential-reads.ts';
-import { describeFinding, uniqueFindings, type SecretFinding } from '../secret-guard/findings.ts';
+import { describeFinding, reachedOf, uniqueFindings, type SecretFinding } from '../secret-guard/findings.ts';
 import { braceAlternatives, hasWildcard } from '../secret-guard/glob.ts';
 import { globFiles, type GuardFolders } from '../secret-guard/glob-files.ts';
 import type { GuardLookups } from '../secret-guard/lookups.ts';
@@ -227,5 +227,6 @@ export function secretGuardReply(event: HookEvent, env: SecretGuardEnv): HookRep
     return undefined;
   }
   const decision = findings.some((finding) => actionOf(finding, env) === 'deny') ? 'deny' : 'ask';
-  return heldBack(decision, secretReason(findings));
+  const reached = findings.map(reachedOf).filter((item) => item !== undefined);
+  return heldBack(decision, secretReason(findings), reached);
 }
