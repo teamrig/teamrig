@@ -275,7 +275,7 @@ export function trimLines(trim: WeekTrim): string[] {
       ? `over ${target}, and no planned task may move`
       : `move ${trim.moves.length} task(s) (${sizeText(savedPct)}) to next week (${trim.nextWeek}): forecast ${sizeText(trim.afterPct ?? forecast.forecastPct)}`;
   const gap = trim.gapPct > 0 ? [`not enough: ${sizeText(trim.gapPct)} over ${target} after every task that may move`] : [];
-  return [...lines, movesHead, ...trim.moves.map(moveLine), ...gap, ...keptLines(trim.kept)];
+  return [...lines, movesHead, ...trim.moves.map(trimMoveLine), ...gap, ...keptLines(trim.kept)];
 }
 
 function noForecastLine(forecast: NoForecast): string {
@@ -292,7 +292,8 @@ function estimateLines(forecast: ReadForecast): string[] {
   return [`${forecast.estimated} without a size counted at ${sizeText(forecast.typicalPct)} each, the median of ${from}`];
 }
 
-function moveLine(move: TrimMove): string {
+/** A move as the dry run lists it: the task, its priority, owner and size, and why it moves with another. */
+export function trimMoveLine(move: TrimMove): string {
   const { task } = move;
   const marks = [...(move.estimated ? ['estimated'] : []), ...(move.with === undefined ? [] : [`with ${move.with}`])];
   const tail = marks.length > 0 ? ` (${marks.join(', ')})` : '';

@@ -78,13 +78,18 @@ export function recordFileOf(day: string): string {
   return `${day}${RECORD_SUFFIX}`;
 }
 
-/** The newest team day with a record, from the record folder's entry names; undefined with none. */
-export function newestRecordDay(names: readonly string[]): string | undefined {
+/** The team days with a record, newest first, from the record folder's entry names; other names are skipped. */
+export function recordDaysOf(names: readonly string[]): string[] {
   const days = names.flatMap((name) => {
     const day = name.endsWith(RECORD_SUFFIX) ? name.slice(0, -RECORD_SUFFIX.length) : '';
     return DAY.test(day) ? [day] : [];
   });
-  return days.sort().at(-1);
+  return days.sort().reverse();
+}
+
+/** The newest team day with a record, from the record folder's entry names; undefined with none. */
+export function newestRecordDay(names: readonly string[]): string | undefined {
+  return recordDaysOf(names)[0];
 }
 
 export function isTrimDay(text: string): boolean {

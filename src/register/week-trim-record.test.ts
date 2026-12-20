@@ -9,6 +9,7 @@ import {
   partsToApply,
   planPartApply,
   planTrimUndo,
+  recordDaysOf,
   recordFileOf,
   trimRecordText,
   withRun,
@@ -88,6 +89,10 @@ describe('week trim record', () => {
   it("names the newest day from the folder's entries, leaving out other files", () => {
     assert.equal(newestRecordDay([recordFileOf('2030-01-07'), recordFileOf(DAY), 'notes.txt', '2030-01-09.tmp']), DAY);
     assert.equal(newestRecordDay([]), undefined);
+  });
+
+  it('lists every day with a record, newest first', () => {
+    assert.deepEqual(recordDaysOf([recordFileOf('2030-01-07'), 'notes.txt', recordFileOf(DAY), recordFileOf('2030-01-06')]), [DAY, '2030-01-07', '2030-01-06']);
   });
 });
 
