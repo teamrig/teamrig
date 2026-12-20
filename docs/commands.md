@@ -688,6 +688,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       (the owner) lets the holder run a service role's teamrig commands past every permission check, from its
       own tab only: names from teamrig's table (issue close, issue migrate, queue ship, queue merge); team for
       every session only where each command checks its caller; teamrig's guard asks before a session's call;
+      once an owner key is enrolled, --yes runs only in your own run, after that key signs it (as revoke);
       without --yes it writes nothing
   roles revoke <role> [--holder <id|name>] [--yes]   (the owner) takes the role off one holder, or off the
       team when no --holder; the next call reads it; it rewrites the team's auto mode lines where they are

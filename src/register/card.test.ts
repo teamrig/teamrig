@@ -104,6 +104,18 @@ describe('the decision card', () => {
     ]);
   });
 
+  // T7376: a decided order left with only its audited run step still printed `decide:` over it, so the owner read it
+  // as the decision asked again.
+  it('prints a card that hands a run file and lists no options as the run step, never a decision', () => {
+    const step = { ...TEST_CARD, question: 'Run the audited grant of read access', options: [], run: '/w/tasks/T5/grant-read.ps1' };
+    const lines = cardLines(step, '  ', [], NO_FILES, null);
+    assert.deepEqual(lines.slice(0, 2), ['  run step: Run the audited grant of read access', '  run: do not run /w/tasks/T5/grant-read.ps1: no audit on the task pins it (core rule 11)']);
+    assert.equal(lines.some((line) => line.startsWith('  decide: ')), false);
+    const decision = cardLines({ ...step, options: TEST_CARD.options }, '  ', [], NO_FILES, null);
+    assert.equal(decision[0], '  decide: Run the audited grant of read access', 'a card with options still asks its decision');
+    assert.equal(decision.at(-1)?.startsWith('  run: '), true);
+  });
+
   it('prints the security verdict after the gate, and STALE once the card asks something else (T2761)', () => {
     const read = { question: TEST_CARD.question, options: TEST_CARD.options, recommend: TEST_CARD.recommend };
     const verdict = { text: 'Pass: read only', read, by: 'bravo', at: '2030-01-08T09:00:00.000Z' };

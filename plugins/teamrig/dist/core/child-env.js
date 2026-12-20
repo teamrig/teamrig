@@ -156,6 +156,18 @@ export function withoutSessionVariables(env, hostSession) {
     return Object.fromEntries(Object.entries(env).filter(([name]) => !isTeamrigVariable(name) && !session.has(name.toUpperCase())));
 }
 /**
+ * The environment a new tab or session gets of its opener's `env`: without `host.session`, so it is not taken for the
+ * opener's session, and, when `env` held one of those (a host's tool ran the opener), without `host.toolOutput`, so
+ * its AI CLI draws in color (T7479). Outside a host session a `toolOutput` name is the person's own and stays. Names
+ * compare without case, as Windows reads them.
+ */
+export function launchEnvOf(env, host) {
+    const session = upperCased(host.session);
+    const fromTool = Object.keys(env).some((name) => session.has(name.toUpperCase()));
+    const dropped = fromTool ? new Set([...session, ...upperCased(host.toolOutput ?? [])]) : session;
+    return Object.fromEntries(Object.entries(env).filter(([name]) => !dropped.has(name.toUpperCase())));
+}
+/**
  * The environment a parked step runs with: the dispatcher's, held in memory, with the step's parked variables over it.
  * The dispatcher's teamrig variables but the machine's (its kit home, the one a parker had too, and the connectors' off
  * switches, `olderOffSwitches` those the connectors declare beside `TEAMRIG_CONNECTOR_<ID>`) and `hostSession`, the

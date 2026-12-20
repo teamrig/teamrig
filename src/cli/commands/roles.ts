@@ -1,10 +1,17 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { ConfigWriter } from '../../config/config-lock.ts';
 import { describeRole, granted, revoked, type RoleHolder, type ServiceRoles } from '../../config/service-role-edits.ts';
+import type { KitConfig } from '../../config/types.ts';
 import type { JsonRecord } from '../../core/guards.ts';
+import { KIT_NAME } from '../../core/home.ts';
+import type { ProofState } from '../../owner-proof/state.ts';
 import { isServiceCommand, SERVICE_COMMAND_REACH, SERVICE_COMMANDS, type ServiceCommand } from '../../permissions/service-commands.ts';
 import type { Checked } from '../../setup/team-create.ts';
+import { refuseUnlessPerson } from '../agent-run.ts';
 import { noPositionals, onePositional, UsageError, type ParsedArgs } from '../args.ts';
 import { listOf } from '../inputs.ts';
-import { checkedNextConfig, checkedWholeConfig, configFileJson, configLockOf, openTeamKit, requireConfig, rosterOf, sessionIdOf } from '../kit.ts';
+import { checkedNextConfig, checkedWholeConfig, configFileJson, configLockOf, openTeamKit, requireConfig, rosterOf, sessionIdOf, type Kit } from '../kit.ts';
+import { proveOwnerAct, proveRefusalText, teamProofState } from '../owner-proof-act.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { rewriteInstalledLines } from './automode.ts';
 
@@ -12,8 +19,10 @@ import { rewriteInstalledLines } from './automode.ts';
  * `roles grant`, `roles revoke` and `roles list` (T2984): the team's service roles, each the teamrig commands for an
  * outside service its holders may run past every permission check from their own tab. A grant is a permission change,
  * an owner gate: teamrig's guard asks the owner before a session's call of grant or revoke whatever `--yes` says, so
- * the owner runs them, from their own terminal or prompt. Without --yes each only shows the change; with it the old
- * config is kept in the backups folder and `serviceRoles` is rewritten, read again by the next call.
+ * the owner runs them, from their own terminal or prompt; once the owner has enrolled a key, --yes also runs only in
+ * the person's own run and takes that key's proof (T7418), as config set of an owner-gated key, since a script run
+ * outside the host skips its ask. Without --yes each only shows the change; with it the old config is kept in the
+ * backups folder and `serviceRoles` is rewritten, read again by the next call.
  */
 
 /** The backup names of a config before `roles grant` or `roles revoke` changed it. */
@@ -43,39 +52,111 @@ function commandsOf(text: string | undefined): ServiceCommand[] {
 interface RolesChange {
   readonly verb: 'grant' | 'revoke';
   readonly backupName: string;
+  /** The words the owner's key signs: the verb, the role, and each flag given with its resolved value, --yes left out. */
+  readonly act: readonly string[];
   plan(roles: ServiceRoles): Checked<ServiceRoles>;
 }
+
+/** A change planned on one read of the config file: the file to write, the config it reads as, and its lines. */
+interface PlannedRoles {
+  readonly next: JsonRecord;
+  readonly nextConfig: KitConfig;
+  readonly what: string;
+  readonly reach: readonly string[];
+}
+
+function plannedRoles(file: JsonRecord, runtime: CliRuntime, name: string, change: RolesChange): PlannedRoles {
+  const current = checkedWholeConfig(file, runtime.userHome);
+  const planned = change.plan(current.serviceRoles);
+  if (!planned.ok) {
+    throw new RefusedError(planned.problem);
+  }
+  const next = withRoles(file, planned.value);
+  const role = planned.value[name];
+  // A grant shows what its commands reach, pull requests included, so the owner says yes to that (T2984).
+  const reach = change.verb === 'grant' && role !== undefined ? role.commands.map((command) => `REACH ${command}: ${SERVICE_COMMAND_REACH[command]}`) : [];
+  return { next, nextConfig: checkedNextConfig(next, runtime.userHome), what: describeRole(name, role), reach };
+}
+
+/**
+ * Only a revoke rewrites the auto mode lines: a stale grant there narrows nothing the hook allows, a stale revoke widens
+ * it (T6672 F1). A grant's new line waits for the owner's own `automode install`, as `check` flags.
+ */
+function rewriteLines(runtime: CliRuntime, kit: Kit, change: RolesChange, planned: PlannedRoles, write: boolean): Promise<boolean> {
+  return change.verb === 'revoke' ? rewriteInstalledLines(runtime, kit, planned.nextConfig, write) : Promise.resolve(true);
+}
+
+/** Writes the planned roles, keeping the old config, and prints the result line and its reach. */
+async function writeRoles(runtime: CliRuntime, kit: Kit, writer: ConfigWriter, change: RolesChange, planned: PlannedRoles, signed: boolean): Promise<ExitCode> {
+  const backup = await writer.write(planned.next, change.backupName);
+  const by = signed ? ", signed by the owner's key" : '';
+  runtime.out.stdout(`${change.verb === 'grant' ? 'GRANTED' : 'REVOKED'} ${planned.what}${by}; the old config is at ${backup}`);
+  planned.reach.forEach((line) => runtime.out.stdout(line));
+  const rewritten = await rewriteLines(runtime, kit, change, planned, true);
+  if (!signed) {
+    runtime.out.stdout(OFF_NOTE);
+  }
+  return rewritten ? EXIT.ok : EXIT.failed;
+}
+
+/** What a write prints while the owner proof is off, so the team knows only the host's ask held the permission change. */
+export const OFF_NOTE =
+  "NOTE no owner key is enrolled (owner.proof), so only the host's ask held this change; once the owner enrols one, roles grant --yes and roles revoke --yes take that key's proof in the owner's own run";
 
 async function changeRoles(args: ParsedArgs, runtime: CliRuntime, name: string, change: RolesChange): Promise<ExitCode> {
   const kit = await openTeamKit(runtime);
   const config = requireConfig(kit, runtime, 'write');
+  // A service role is a permission, an owner gate: once a key is enrolled, the host's ask alone no longer writes it.
+  const proof = await teamProofState(runtime, kit.paths, config);
+  const yes = args.switches.has('yes');
+  if (yes && proof.kind !== 'off') {
+    return ownerChange(runtime, kit, config, { proof, name, change });
+  }
   return configLockOf(runtime, kit, config).run(async (writer) => {
-    const file = await configFileJson(runtime, kit.load.path);
-    const current = checkedWholeConfig(file, runtime.userHome);
-    const planned = change.plan(current.serviceRoles);
-    if (!planned.ok) {
-      throw new RefusedError(planned.problem);
-    }
-    const next = withRoles(file, planned.value);
-    const nextConfig = checkedNextConfig(next, runtime.userHome);
-    const role = planned.value[name];
-    const what = describeRole(name, role);
-    // A grant shows what its commands reach, pull requests included, so the owner says yes to that (T2984).
-    const reach = change.verb === 'grant' && role !== undefined ? role.commands.map((command) => `REACH ${command}: ${SERVICE_COMMAND_REACH[command]}`) : [];
-    // Only a revoke rewrites the auto mode lines: a stale grant there narrows nothing the hook allows, a stale revoke
-    // widens it (T6672 F1). A grant's new line waits for the owner's own `automode install`, as `check` flags.
-    const rewrite = (write: boolean): Promise<boolean> => (change.verb === 'revoke' ? rewriteInstalledLines(runtime, kit, nextConfig, write) : Promise.resolve(true));
-    const yes = args.switches.has('yes');
+    const planned = plannedRoles(await configFileJson(runtime, kit.load.path), runtime, name, change);
     if (!yes) {
-      runtime.out.stdout(`PREVIEW roles ${change.verb} ${what}; nothing written (add --yes to write)`);
-      reach.forEach((line) => runtime.out.stdout(line));
-      await rewrite(false);
+      const add = proof.kind === 'off' ? 'add --yes to write' : "add --yes: the owner's key signs it";
+      runtime.out.stdout(`PREVIEW roles ${change.verb} ${planned.what}; nothing written (${add})`);
+      planned.reach.forEach((line) => runtime.out.stdout(line));
+      await rewriteLines(runtime, kit, change, planned, false);
       return EXIT.ok;
     }
-    const backup = await writer.write(next, change.backupName);
-    runtime.out.stdout(`${change.verb === 'grant' ? 'GRANTED' : 'REVOKED'} ${what}; the old config is at ${backup}`);
-    reach.forEach((line) => runtime.out.stdout(line));
-    return (await rewrite(true)) ? EXIT.ok : EXIT.failed;
+    return writeRoles(runtime, kit, writer, change, planned, false);
+  });
+}
+
+interface OwnerChange {
+  readonly proof: ProofState;
+  readonly name: string;
+  readonly change: RolesChange;
+}
+
+/**
+ * With the owner proof on, as config set of an owner-gated key: --yes only in the person's own run, after the owner's
+ * key signed the act. The gesture runs outside the config lock, as the owner may take long; the file is read again
+ * under it, and roles changed meanwhile refuse the write, since the owner signed against the change they were shown.
+ */
+async function ownerChange(runtime: CliRuntime, kit: Kit, config: KitConfig, run: OwnerChange): Promise<ExitCode> {
+  const { change, name } = run;
+  const command = `${KIT_NAME} roles ${change.verb}`;
+  refuseUnlessPerson(
+    runtime,
+    command,
+    (mark) => `a service role is a permission, an owner gate, so ${command} --yes is refused where an agent runs it (${mark} is set: an agent's tool call, a script it runs or a hook); the owner types it in their own terminal`,
+  );
+  const shown = await configFileJson(runtime, kit.load.path);
+  plannedRoles(shown, runtime, name, change);
+  const outcome = await proveOwnerAct(runtime, kit.paths, config, run.proof, { team: kit.paths.team, act: change.act, commit: null, cardDigest: null });
+  if (outcome.kind === 'refused') {
+    throw new RefusedError(`${proveRefusalText(outcome.refusal)}; the roles are unchanged`);
+  }
+  return configLockOf(runtime, kit, config).run(async (writer) => {
+    const file = await configFileJson(runtime, kit.load.path);
+    if (!isDeepStrictEqual(file['serviceRoles'], shown['serviceRoles'])) {
+      throw new RefusedError(`the roles changed while the owner's key was asked; nothing written, run roles ${change.verb} again`);
+    }
+    // Planned again on the file under the lock, so a hire or retire written meanwhile is kept.
+    return writeRoles(runtime, kit, writer, change, plannedRoles(file, runtime, name, change), true);
   });
 }
 
@@ -93,7 +174,18 @@ export async function grant(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     const roster = await rosterOf(runtime, kit, requireConfig(kit, runtime, 'write'));
     holder = { kind: 'session', id: sessionIdOf(roster, holderText) };
   }
-  return changeRoles(args, runtime, name, { verb: 'grant', backupName: GRANT_BACKUP_NAME, plan: (roles) => granted(roles, name, holder, commands) });
+  const act = rolesGrantAct(name, holder, commands);
+  return changeRoles(args, runtime, name, { verb: 'grant', backupName: GRANT_BACKUP_NAME, act, plan: (roles) => granted(roles, name, holder, commands) });
+}
+
+/** The words of `roles grant` the owner's key signs: the holder by session id, so a rename cannot shift it. */
+export function rolesGrantAct(name: string, holder: RoleHolder, commands: readonly ServiceCommand[]): readonly string[] {
+  return ['roles', 'grant', name, '--holder', holder.kind === 'team' ? 'team' : holder.id, ...(commands.length === 0 ? [] : ['--commands', commands.join(',')])];
+}
+
+/** The words of `roles revoke` the owner's key signs: the holder by session id, or none for the whole role. */
+export function rolesRevokeAct(name: string, holder: string | undefined): readonly string[] {
+  return ['roles', 'revoke', name, ...(holder === undefined ? [] : ['--holder', holder])];
 }
 
 /** `roles revoke <role> [--holder <id|name>] [--yes]`. */
@@ -105,7 +197,8 @@ export async function revoke(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
     const kit = await openTeamKit(runtime);
     holder = sessionIdOf(await rosterOf(runtime, kit, requireConfig(kit, runtime, 'write')), holderText);
   }
-  return changeRoles(args, runtime, name, { verb: 'revoke', backupName: REVOKE_BACKUP_NAME, plan: (roles) => revoked(roles, name, holder) });
+  const act = rolesRevokeAct(name, holder);
+  return changeRoles(args, runtime, name, { verb: 'revoke', backupName: REVOKE_BACKUP_NAME, act, plan: (roles) => revoked(roles, name, holder) });
 }
 
 /** `roles list`: each role, who holds it and what it runs. */

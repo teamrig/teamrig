@@ -30,5 +30,10 @@ const LOGIN = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_T
  * began in, whatever the resuming command's environment (T6500).
  */
 const MODES = ['CLAUDE_CODE_EXPERIMENTAL_CODE_MODE'];
+/**
+ * Claude Code sets `NO_COLOR=1` for what its PowerShell tool runs (Claude Code 2.1.353, Windows; its Bash tool sets
+ * none), so a tab a session opens from that tool would start its AI CLI without color (T7479).
+ */
+const TOOL_OUTPUT = ['NO_COLOR'];
 /** What a program started from a Claude Code session may inherit of the session's variables. */
-export const CHILD_ENVIRONMENT = { session: SESSION, parked: PARKED, login: LOGIN, modes: MODES, modesOnResume: 'kept' };
+export const CHILD_ENVIRONMENT = { session: SESSION, parked: PARKED, login: LOGIN, toolOutput: TOOL_OUTPUT, modes: MODES, modesOnResume: 'kept' };

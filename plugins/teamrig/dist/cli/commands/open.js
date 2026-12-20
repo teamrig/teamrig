@@ -30,7 +30,7 @@ import { urgentFirstPrompt } from "../../wake/asks.js";
 import { WakePrompts } from "../../wake/prompts.js";
 import { onePositional, requiredFlag, UsageError } from "../args.js";
 import { admitBusyText, admitTab, dropTabHold } from "../headroom.js";
-import { cacheBinOf, childEnvOf, hostNameOf, launcherOf, launchHostOf, modeVariablesOf, recordHostNameOf } from "../host.js";
+import { cacheBinOf, childEnvOf, hostNameOf, launcherOf, launchHostOf, modeVariablesOf, recordHostNameOf, tabOpenerOf } from "../host.js";
 import { findTeam, issueText, loadedConfig, openKit, reloadTeamConfig, requireConfig, rosterOf, sessionIdOf, teamZone } from "../kit.js";
 import { liveRunOf, liveRunText, unknownRunText } from "../live-run.js";
 import { movedRefusal } from "../moved-guard.js";
@@ -133,7 +133,7 @@ export async function openSessionTab(runtime, tab) {
         ...(tab.prompt === undefined ? ['--no-prompt'] : ['--encoded-prompt', encodePrompt(tab.prompt)]),
     ];
     const window = teamWindowOf(tab.teamWindow, tab.team);
-    return { outcome: await openTab(runtime, tab.terminal, { title: sessionDisplay(tab.team, tab.name), folder: tab.project, argv, window, focus: tab.focus }), argv };
+    return { outcome: await openTab(tabOpenerOf(runtime), tab.terminal, { title: sessionDisplay(tab.team, tab.name), folder: tab.project, argv, window, focus: tab.focus }), argv };
 }
 /**
  * `open <id|name> [--prompt <text>] [--terminal <name>] [--project <dir>] [--resume|--fresh]`: a new terminal tab in
@@ -492,7 +492,7 @@ async function launchContextOf(args, runtime, id, team) {
         throw new RefusedError(`the project folder ${project} does not exist`);
     }
     const inherited = childEnvOf(runtime);
-    const env = { ...sessionEnv(runtime.env, { id, team, home: args.flags.get('home') }, runtime.platform, cacheBinOf(runtime), inherited.session), [ENV.launched]: id };
+    const env = { ...sessionEnv(runtime.env, { id, team, home: args.flags.get('home') }, runtime.platform, cacheBinOf(runtime), inherited), [ENV.launched]: id };
     const sessionRuntime = { ...runtime, env };
     const kit = await openKit(sessionRuntime, team);
     const config = requireConfig(kit, sessionRuntime, 'read');

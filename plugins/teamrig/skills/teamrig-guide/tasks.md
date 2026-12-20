@@ -71,7 +71,9 @@ task number [register.requireDecisionCard]: `--question` (what is decided), `--o
 numbers, separated by `|`, with `\|` for a `|` inside a choice: at least two for a decision; none or as many for an
 approval), `--recommend` (which, and why) and `--default` (what happens with no answer by the due date). Each part says at least 3 plain words
 besides task ids. A wait on the lead may carry one too; any other status refuses the flags. Setting `waiting`
-again keeps the card, and a flag given then changes only its part. `show` prints the card, and the meeting
+again keeps the card, and a flag given then changes only its part; once the owner decided the card, a new ask
+gives its card whole, so the decided question is never asked again. A card handing an audited `--run` file with
+no options asks only that step: it prints `run step:` and the run line, never `decide:`. `show` prints the card, and the meeting
 agenda reads it out with the title of each other task it names. An owner's order approves its own work and proof,
 so a task the owner ordered asks the owner only with `--why-ask` (how the order must change, what new it needs, or
 why only the owner can see the result), printed as `why asked:`; `set` refuses one without it, and `check` flags

@@ -4,6 +4,7 @@ import {
   CREDENTIAL_VARIABLES,
   dispatchedEnvOf,
   heldBackCredentials,
+  launchEnvOf,
   PARKED_VARIABLES,
   parkedEnvOf,
   withoutCredentials,
@@ -205,5 +206,21 @@ describe('withoutSessionVariables (T4265)', () => {
     const session = Object.fromEntries(HOST_SESSION.map((name) => [name, VALUE]));
     const env = { ...session, TEAMRIG_SESSION: 'alpha', teamrig_home: '/kit', agent_socket: VALUE, PATH: '/usr/bin', GH_TOKEN: VALUE };
     assert.deepEqual(withoutSessionVariables(env, HOST_SESSION), { PATH: '/usr/bin', GH_TOKEN: VALUE });
+  });
+});
+
+describe('launchEnvOf (T7479)', () => {
+  const HOST = { session: HOST_SESSION, toolOutput: ['NO_COLOR'] };
+
+  it("drops the host's session variables and, as a tool of it ran the opener, its tool-output ones, in any case", () => {
+    assert.deepEqual(launchEnvOf({ agent_run: '1', No_Color: '1', PATH: '/usr/bin', TEAMRIG_SESSION: 'alpha' }, HOST), { PATH: '/usr/bin', TEAMRIG_SESSION: 'alpha' });
+  });
+
+  it("keeps a tool-output variable outside a host session, as it is the person's own", () => {
+    assert.deepEqual(launchEnvOf({ NO_COLOR: '1', PATH: '/usr/bin' }, HOST), { NO_COLOR: '1', PATH: '/usr/bin' });
+  });
+
+  it('drops only the session variables of a host that names no tool-output one', () => {
+    assert.deepEqual(launchEnvOf({ AGENT_RUN: '1', NO_COLOR: '1' }, { session: HOST_SESSION }), { NO_COLOR: '1' });
   });
 });

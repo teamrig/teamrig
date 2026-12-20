@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { isTerminalId } from "../composition/adapters.js";
 import { terminalPortOf } from "../composition/terminal-ports.js";
 import { readTerminalDeclarations } from "../composition/loader.js";
+import { launchEnvOf } from "../core/child-env.js";
 import { autoOrder, besideTerminal, paneLabel, windowClassAmong } from "./terminal-places.js";
 /**
  * The built-in terminals' declarations, in table order: their files alone, read with teamrig's own importer, as they
@@ -54,7 +55,7 @@ export function mintWakeToken() {
 /** Opens the tab in the chosen terminal, or the first `auto` finds that opens it; `print` tries none. */
 export async function openTab(deps, choice, tab) {
     const reasons = [];
-    const terminalDeps = { env: deps.env, platform: deps.platform, processes: deps.processes, cwd: deps.cwd };
+    const terminalDeps = { env: launchEnvOf(deps.env, deps.hostVariables), platform: deps.platform, processes: deps.processes, cwd: deps.cwd };
     for (const terminal of await candidatesOf(choice, deps)) {
         const reach = await terminalPortOf(terminal, terminalDeps, deps.importer);
         if (reach.kind === 'refused') {
@@ -88,7 +89,7 @@ export async function openSplit(deps, tab) {
         return { kind: 'none', reasons: [NO_SPLIT] };
     }
     const { terminal } = beside;
-    const reach = await terminalPortOf(terminal, { env: deps.env, platform: deps.platform, processes: deps.processes, cwd: deps.cwd }, deps.importer);
+    const reach = await terminalPortOf(terminal, { env: launchEnvOf(deps.env, deps.hostVariables), platform: deps.platform, processes: deps.processes, cwd: deps.cwd }, deps.importer);
     if (reach.kind === 'refused') {
         return { kind: 'none', reasons: [`${terminal}: ${reach.why}`] };
     }

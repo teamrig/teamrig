@@ -654,8 +654,9 @@ describe('childEnvOf', () => {
       session: [...SHIPPED_SESSION, 'OTHER_SOCKET', 'OTHER_AGENT', 'OTHER_SESSION', 'OTHER_ROOT', 'OTHER_TAB'],
       parked: [...SHIPPED_PARKED, 'OTHER_SESSION', 'OTHER_TAB', 'OTHER_AGENT'],
       login: ['OTHER_KEY'],
+      toolOutput: ['NO_COLOR'],
     });
-    assert.deepEqual(childEnvOf({ host: bare, shippedHosts: { bare: shippedHost(bare) }, env: {}, platform }), { session: [], parked: [], login: [] });
+    assert.deepEqual(childEnvOf({ host: bare, shippedHosts: { bare: shippedHost(bare) }, env: {}, platform }), { session: [], parked: [], login: [], toolOutput: [] });
   });
 
   it("parks the marks a shipped host declares while its session launcher is not built, and keeps its declared names from a child (T5188)", () => {

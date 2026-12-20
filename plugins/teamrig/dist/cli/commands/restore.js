@@ -22,7 +22,7 @@ import { noRoomText } from "../../sessions/headroom.js";
 import { onePositional, requiredFlag, UsageError } from "../args.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { admitBusyText, admitTab, dropTabHold } from "../headroom.js";
-import { cacheBinOf, childEnvOf, hostPortsById, launcherOf, modeVariablesOf, NO_TRANSCRIPTS_FOLDER } from "../host.js";
+import { cacheBinOf, childEnvOf, hostPortsById, launcherOf, modeVariablesOf, NO_TRANSCRIPTS_FOLDER, tabOpenerOf } from "../host.js";
 import { liveRunOf } from "../live-run.js";
 import { hostSessionRunOf } from "../session-process.js";
 import { loadTree } from "../tree.js";
@@ -153,7 +153,7 @@ async function openRestoredTab(runtime, tab, terminal) {
         ...(tab.prompt === undefined ? [] : ['--encoded-prompt', encodePrompt(tab.prompt)]),
     ];
     const window = team === undefined ? undefined : teamWindowOf(team.teamWindow, team.team);
-    const outcome = await openTab(runtime, terminal ?? team?.terminal ?? 'auto', { title: tab.title, folder: tab.folder, argv, window, focus: 'keep' });
+    const outcome = await openTab(tabOpenerOf(runtime), terminal ?? team?.terminal ?? 'auto', { title: tab.title, folder: tab.folder, argv, window, focus: 'keep' });
     return reopenOutcomeOf(runtime, outcome, tab.folder, argv);
 }
 /**
@@ -315,7 +315,7 @@ export async function restoreCheck(args, runtime) {
         ...homeArgs(homeRuntime),
     ];
     // Opened at login, unasked: the owner's first window keeps the focus (T2510).
-    const outcome = await openTab(runtime, terminal ?? 'auto', { title: RESTORE_TAB_TITLE, folder: runtime.userHome, argv, window: undefined, focus: 'keep' });
+    const outcome = await openTab(tabOpenerOf(runtime), terminal ?? 'auto', { title: RESTORE_TAB_TITLE, folder: runtime.userHome, argv, window: undefined, focus: 'keep' });
     if (outcome.kind === 'opened') {
         await restoreLogOf(homeRuntime)(`check: opened the restore tab; ${openedWords(outcome)}`);
         runtime.out.stdout(`OPENED the restore of ${count} Claude Code session${count === 1 ? '' : 's'} in a new ${outcome.label}`);
@@ -393,7 +393,7 @@ export async function restoreResume(args, runtime) {
     const effort = effortFlag(args.flags.get('effort'));
     const encoded = args.flags.get('encoded-prompt');
     const prompt = encoded === undefined ? undefined : encodedPromptFlag(encoded);
-    const plain = plainSessionEnv(runtime.env, args.flags.get('home'), runtime.platform, cacheBinOf(runtime), childEnvOf(runtime).session);
+    const plain = plainSessionEnv(runtime.env, args.flags.get('home'), runtime.platform, cacheBinOf(runtime), childEnvOf(runtime));
     // In the modes the session ran in, as one started in Code Mode resumes only in it (T6048), whatever the opener's.
     const entry = await new RestoreRegistry(runtime.files, restoreSessionsDir(resolveKitHome(plain, runtime.userHome))).read(hostSession);
     const env = withModes(plain, modeVariablesOf(runtime), entry?.modes);

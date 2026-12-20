@@ -32,6 +32,7 @@ import type { HostSource } from '../composition/host-ports.ts';
 import { modesOf, startModesOf, type HostModes, type StartModes } from '../open/host-modes.ts';
 import type { RunningHost } from '../requirements/requirements.ts';
 import type { SessionRecord } from '../sessions/record.ts';
+import type { TabOpenerDeps } from '../open/open-tab.ts';
 import type { LaunchHost } from '../config/launch.ts';
 import { isEffortLevel, type LaunchConfig } from '../config/types.ts';
 import type { ContextSource } from '../refresh/usage.ts';
@@ -320,8 +321,9 @@ function launchersOf(runtime: Pick<CliRuntime, 'host' | 'shippedHosts' | 'env' |
  * taken for that host's session. `parked` joins them the same way, with every mark: a step parked by an agent's run
  * keeps the mark of that run whichever host set it, so it never runs as the person's own. A shipped host's declared
  * variables count in both, its session launcher built or not, as `sessionVariablesOf` counts them. `login` is the
- * running host's alone, as the session started is a session of that host and keeps no other host's login. It never
- * refuses: a host that tells nothing of its sessions adds no name.
+ * running host's alone, as the session started is a session of that host and keeps no other host's login.
+ * `toolOutput` joins every host's, as `session` does: a tab opened from any host's tool run must draw in color (T7479).
+ * It never refuses: a host that tells nothing of its sessions adds no name.
  */
 export function childEnvOf(runtime: Pick<CliRuntime, 'host' | 'shippedHosts' | 'env' | 'platform'>): ChildEnvironment {
   const launchers = launchersOf(runtime);
@@ -336,7 +338,13 @@ export function childEnvOf(runtime: Pick<CliRuntime, 'host' | 'shippedHosts' | '
     session: [...new Set(session)],
     parked: [...new Set(parked)],
     login: isUnsupported(running) ? [] : [...new Set(running.childEnv.login)],
+    toolOutput: [...new Set(launchers.flatMap(({ childEnv }) => childEnv.toolOutput ?? []))],
   };
+}
+
+/** What a tab or split opens with: this run's own, and the host variables the new tab must not inherit of it (T7479). */
+export function tabOpenerOf(runtime: CliRuntime): TabOpenerDeps {
+  return { ...runtime, hostVariables: childEnvOf(runtime) };
 }
 
 /**

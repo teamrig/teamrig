@@ -259,8 +259,9 @@ function launchersOf(runtime) {
  * taken for that host's session. `parked` joins them the same way, with every mark: a step parked by an agent's run
  * keeps the mark of that run whichever host set it, so it never runs as the person's own. A shipped host's declared
  * variables count in both, its session launcher built or not, as `sessionVariablesOf` counts them. `login` is the
- * running host's alone, as the session started is a session of that host and keeps no other host's login. It never
- * refuses: a host that tells nothing of its sessions adds no name.
+ * running host's alone, as the session started is a session of that host and keeps no other host's login.
+ * `toolOutput` joins every host's, as `session` does: a tab opened from any host's tool run must draw in color (T7479).
+ * It never refuses: a host that tells nothing of its sessions adds no name.
  */
 export function childEnvOf(runtime) {
     const launchers = launchersOf(runtime);
@@ -275,7 +276,12 @@ export function childEnvOf(runtime) {
         session: [...new Set(session)],
         parked: [...new Set(parked)],
         login: isUnsupported(running) ? [] : [...new Set(running.childEnv.login)],
+        toolOutput: [...new Set(launchers.flatMap(({ childEnv }) => childEnv.toolOutput ?? []))],
     };
+}
+/** What a tab or split opens with: this run's own, and the host variables the new tab must not inherit of it (T7479). */
+export function tabOpenerOf(runtime) {
+    return { ...runtime, hostVariables: childEnvOf(runtime) };
 }
 /**
  * Whether a running process is a session's own host program, as any host adapter teamrig ships with or the running

@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.589.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.588.0...teamrig-v0.589.0) (2026-12-20)
+
+
+### Features
+
+* **roles:** roles grant and revoke take the owner's key proof once one is enrolled (T7418) ([b23a4b4](https://github.com/teamrig/teamrig/commit/b23a4b4782f96c9fed46a701fa8fd94347ab9372))
+
+
+### Bug Fixes
+
+* **open:** a tab a host's tool opens starts its AI CLI in color (T7479) ([466e9b3](https://github.com/teamrig/teamrig/commit/466e9b32a0e6098e1fe002c9b8fdfb5893c2060c))
+* **register:** a card handing only its run step prints it as the run step, never a decision (T7376) ([d5fb4d0](https://github.com/teamrig/teamrig/commit/d5fb4d0036be38db277d4ef5d8b87854ed1f97b3))
+* **register:** a new owner ask never builds on a card the owner already decided (T7376) ([63153dc](https://github.com/teamrig/teamrig/commit/63153dc6801335e69716bc49adeade372b456325))
+
 ## [0.588.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.587.0...teamrig-v0.588.0) (2026-12-20)
 
 

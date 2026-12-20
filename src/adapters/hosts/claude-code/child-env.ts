@@ -36,5 +36,11 @@ const LOGIN: readonly string[] = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', '
  */
 const MODES: readonly string[] = ['CLAUDE_CODE_EXPERIMENTAL_CODE_MODE'];
 
+/**
+ * Claude Code sets `NO_COLOR=1` for what its PowerShell tool runs (Claude Code 2.1.353, Windows; its Bash tool sets
+ * none), so a tab a session opens from that tool would start its AI CLI without color (T7479).
+ */
+const TOOL_OUTPUT: readonly string[] = ['NO_COLOR'];
+
 /** What a program started from a Claude Code session may inherit of the session's variables. */
-export const CHILD_ENVIRONMENT: ChildEnvironment = { session: SESSION, parked: PARKED, login: LOGIN, modes: MODES, modesOnResume: 'kept' };
+export const CHILD_ENVIRONMENT: ChildEnvironment = { session: SESSION, parked: PARKED, login: LOGIN, toolOutput: TOOL_OUTPUT, modes: MODES, modesOnResume: 'kept' };

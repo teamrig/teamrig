@@ -36,6 +36,10 @@ describe("Claude Code's child environment", () => {
     assert.ok(CHILD_ENVIRONMENT.login.every((name) => !CHILD_ENVIRONMENT.session.includes(name)));
   });
 
+  it('names the NO_COLOR its PowerShell tool sets, which a tab it opens leaves out (T7479)', () => {
+    assert.deepEqual(CHILD_ENVIRONMENT.toolOutput, ['NO_COLOR']);
+  });
+
   it('names Code Mode, which a resumed or compacted session keeps as it began (T6500)', () => {
     assert.deepEqual(CHILD_ENVIRONMENT.modes, ['CLAUDE_CODE_EXPERIMENTAL_CODE_MODE']);
     assert.equal(CHILD_ENVIRONMENT.modesOnResume, 'kept');

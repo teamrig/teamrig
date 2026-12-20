@@ -534,7 +534,7 @@ export class RegisterPolicy {
     /**
      * The card a status change writes (card.ts): none without a wait on a decision or an approval, where the card
      * flags are refused; the parts given over the card the task had while waiting, so one part can change alone; or,
-     * with none given, that card. A wait on the owner's decision or approval needs a card while
+     * with none given, that card. A card the owner already decided is no base: a new ask gives its card whole (T7376). A wait on the owner's decision or approval needs a card while
      * `register.requireDecisionCard` is on, so the owner decides from it alone (T514). `--why-ask` goes only on a
      * task the owner ordered that waits on the owner, and a card keeps it only while that holds (T802); while cards
      * are required, such a task asks the owner only with it (ownerOrderCard). `--gate` goes only with a wait on the
@@ -576,7 +576,9 @@ export class RegisterPolicy {
         if (given?.gate !== undefined && gate === undefined) {
             return refuse(`${GATE_FLAG} "${given.gate}" is no owner gate [ownerGates] and no business decision: ${gateUsage(this.config.ownerGates)}`);
         }
-        const kept = WAIT_STATUSES.includes(task.status) ? task.card : null;
+        // A card the owner already decided asks nothing more: a new ask on it would re-ask the decided question (T7376).
+        const ownerDecided = task.decided !== null && task.decided.of === undefined;
+        const kept = WAIT_STATUSES.includes(task.status) && !ownerDecided ? task.card : null;
         const before = kept === null ? null : keptCard(kept, { whyAsk: ordered, gate: decidesOwner, run: owners.length > 0, affects: owners.length > 0, commit: approvesOwner });
         if (given === undefined) {
             if (before !== null || owners.length === 0 || !requireDecisionCard || ordered) {

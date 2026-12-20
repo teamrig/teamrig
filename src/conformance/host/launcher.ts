@@ -139,7 +139,9 @@ const CASES: readonly LauncherCase[] = [
       assertNames([...variables.marks, ...variables.identity], 'the session variables');
       const told = Object.keys(world.env({ sessionId: TOLD.sessionId, projectDir: TOLD.projectDir }));
       assert.ok(told.length > 0 && told.every((name) => variables.identity.includes(name)), `the session's id and folder are told by ${JSON.stringify(told)}, not all named as identity`);
-      assertNames([...childEnv.session, ...childEnv.login], 'the child environment');
+      const toolOutput = childEnv.toolOutput ?? [];
+      assertNames([...childEnv.session, ...childEnv.login, ...toolOutput], 'the child environment');
+      assert.ok(toolOutput.every((name) => !childEnv.session.includes(name) && !childEnv.login.includes(name)), 'a tool-output variable is also a session or login one');
       assert.ok(childEnv.parked.every((name) => childEnv.session.includes(name)), 'a parked variable is none the host sets for a session');
       assert.ok(childEnv.login.every((name) => !childEnv.session.includes(name)), 'a login variable is also a session one');
       assert.ok(variables.marks.every((name) => childEnv.session.includes(name)), "a child would inherit the mark of its starter's run");

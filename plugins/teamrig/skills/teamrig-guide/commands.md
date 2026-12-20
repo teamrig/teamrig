@@ -4637,7 +4637,10 @@ a role in 24 hours
 A grant or a revoke changes a permission, an owner gate: teamrig's guard refuses any session's call of either,
 whatever `--yes` says, and refuses a session's direct edit of `serviceRoles`, so the owner runs them
 from their own terminal or prompt. Without `--yes` each shows the change and writes nothing. With it, the old
-config goes into the backups folder and `serviceRoles` is rewritten; the next call reads it.
+config goes into the backups folder and `serviceRoles` is rewritten; the next call reads it. Once the owner has
+enrolled a key (`owner.proof`), `--yes` runs only in the owner's own run, never an agent's, and the key signs the
+grant or revoke first, as `teamrig config set` of an owner-gated key: a declined or refused proof writes nothing,
+and roles changed while the key was asked refuse the write. With no key enrolled, a write says so in a `NOTE` line.
 
 `roles grant <role> --holder <id|name|team> [--commands <a,b>]` creates the role (it needs `--commands`), or adds
 the holder and any new commands to it. It refuses a grant that changes nothing. Its preview and its result add a
@@ -4661,6 +4664,7 @@ Output:
 ```text
 GRANTED github: held by backend; runs issue close; the old config is at ~/.teamrig/teams/shop/backups/config.roles-grant.json
 REACH issue close: closes any issue or pull request of github.repos, an outside author's too (a pull request closes unmerged), posting its --comment first
+NOTE no owner key is enrolled (owner.proof), so only the host's ask held this change; once the owner enrols one, roles grant --yes and roles revoke --yes take that key's proof in the owner's own run
 ```
 
 ### teamrig roles revoke
