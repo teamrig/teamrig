@@ -260,6 +260,22 @@ describe('teamrig trim day', () => {
     assert.deepEqual(await idsOfWeek(kit, NEXT_WEEK), []);
   });
 
+  it('lands no default on a card the owner answered: it is left to the lead, past its deadline or its day', async () => {
+    const kit = new CliHarness({ ...DAY_TEAM, budget: { weekTrim: 'ask', weekTrimDefault: 'apply' } });
+    await overWeek(kit);
+    await trimDayRun(kit);
+    assert.equal((await kit.run(['update', 'T4', '--decided', '--note', 'Keep all', '--session', 'lead'])).code, EXIT.ok);
+    kit.clock.advance(5 * HOUR);
+    const answered = 'ANSWERED T4: the owner answered "Keep all"; the lead acts on it: teamrig trim apply --card T4 [--keep <T1,T2> | --keep-all]';
+    const text = await trimDayRun(kit);
+    assert.match(text, new RegExp(`^${answered.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'));
+    assert.doesNotMatch(text, /MOVED|CLOSED/);
+    kit.clock.advance(24 * HOUR);
+    assert.doesNotMatch(await trimDayRun(kit), /DROPPED T4/);
+    assert.deepEqual(await idsOfWeek(kit, NEXT_WEEK), []);
+    assert.match(await shown(kit, 'T4'), /waiting/);
+  });
+
   it("drops an earlier day's open card, the new day's trim replacing it", async () => {
     const kit = new CliHarness({ ...DAY_TEAM, budget: { weekTrim: 'ask' } });
     await overWeek(kit);
@@ -280,6 +296,29 @@ describe('teamrig trim apply --card', () => {
     assert.match(applied.stdout.join('\n'), /^CLOSED T4: answered: moved 1 task\(s\) to the week of 2030-01-14/m);
     assert.deepEqual(await idsOfWeek(kit, NEXT_WEEK), ['T3']);
     assert.match(await shown(kit, 'T4'), /done/);
+  });
+
+  it('keeps all with --keep-all: the card closes and nothing moves', async () => {
+    const kit = new CliHarness({ ...DAY_TEAM, budget: { weekTrim: 'ask' } });
+    await overWeek(kit);
+    await trimDayRun(kit);
+    const kept = await kit.run(['trim', 'apply', '--card', 'T4', '--keep-all', '--session', 'lead']);
+    assert.equal(kept.code, EXIT.ok, kept.stderr.join('\n'));
+    assert.deepEqual(kept.stdout.join('\n').split('\n'), ['week trim: kept all, nothing moved', 'CLOSED T4: answered: keep all, nothing moved']);
+    assert.deepEqual(await idsOfWeek(kit, NEXT_WEEK), []);
+    assert.deepEqual(await kit.files.list(TRIMS), ['runs.log'], 'no day record: nothing to undo');
+    assert.match(await shown(kit, 'T4'), /done/);
+  });
+
+  it('refuses --keep-all with no --card, or beside --keep', async () => {
+    const kit = new CliHarness({ ...DAY_TEAM, budget: { weekTrim: 'ask' } });
+    await overWeek(kit);
+    await trimDayRun(kit);
+    for (const extra of [[], ['--card', 'T4', '--keep', 'T3']]) {
+      const result = await kit.run(['trim', 'apply', '--keep-all', ...extra, '--session', 'lead']);
+      assert.equal(result.code, EXIT.usage, result.stdout.join('\n'));
+    }
+    assert.match(await shown(kit, 'T4'), /waiting/);
   });
 
   it('refuses a task that is no open trim card before anything moves', async () => {

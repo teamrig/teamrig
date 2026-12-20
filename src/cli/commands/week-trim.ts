@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import type { WeekTrimMode } from '../../config/types.ts';
 import { formatUtcMinute, parseUtcDeadline } from '../../core/time.ts';
-import type { Task } from '../../register/fold.ts';
+import type { OwnerDecision, Task } from '../../register/fold.ts';
 import { NO_SKILL } from '../../register/policy.ts';
 import { TaskTree } from '../../register/tree.ts';
 import { sizeText } from '../../register/views.ts';
@@ -149,6 +149,11 @@ function undoLine(day: string): string {
   return `undo: teamrig trim undo ${day} --yes`;
 }
 
+/** The command that carries the owner's answer to card `id`: move all, move some (`--keep`) or keep all (`--keep-all`). */
+function answerRoute(id: string): string {
+  return `teamrig trim apply --card ${id} [--keep <T1,T2> | --keep-all]`;
+}
+
 /** The lead's open trim card `id`; refused before anything moves when `--card` names any other task. */
 function cardNamed(tasks: ReadonlyMap<string, Task>, lead: string, id: string): Task {
   const card = openTrimCards(tasks, lead).find((task) => task.id === id);
@@ -169,18 +174,29 @@ async function closeCard(runtime: CliRuntime, team: Team, lead: string, card: Ta
 }
 
 /**
- * `trim apply [--keep T1,T2] [--card T<id>]` (T7480 design §5-§6): the lead applies the week trim: each move retags its
- * task to next week. `--card` names the trim card the owner answered; it is checked before anything moves and closed
- * after. Only the lead: the week tag is a lead field.
+ * `trim apply [--keep T1,T2 | --keep-all] [--card T<id>]` (T7480 design §5-§6): the lead applies the week trim: each
+ * move retags its task to next week. `--card` names the trim card the owner answered; it is checked before anything
+ * moves and closed after. `--keep-all` is the card's "Keep all": it closes the card and moves nothing. Only the lead:
+ * the week tag is a lead field.
  */
 export async function trimApply(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   noPositionals(args);
   const keepText = args.flags.get('keep');
   const keep = keepText === undefined ? undefined : new Set(listOf('--keep', keepText).map(taskIdOf));
   const cardText = args.flags.get('card');
+  const keepAll = args.switches.has('keep-all');
+  if (keepAll && (cardText === undefined || keep !== undefined)) {
+    throw new UsageError('--keep-all answers a trim card: name it with --card, and leave out --keep');
+  }
   const team = await openTeam(runtime, 'write');
   const by = leadOnly(team.roster, callerOf(args.flags, runtime.env), 'applies a week trim');
   const card = cardText === undefined ? undefined : cardNamed((await team.register.snapshot()).state.tasks, by, taskIdOf(cardText));
+  if (keepAll && card !== undefined) {
+    const { day } = trimDayOf(team.zone, team.config.wake.dayStartUtc, runtime.clock.now());
+    const closed = await closeCard(runtime, team, by, card, 'answered: keep all, nothing moved', `week trim ${day}: kept all`);
+    runtime.out.stdout(['week trim: kept all, nothing moved', ...closed].join('\n'));
+    return closed.length === 0 ? EXIT.refused : EXIT.ok;
+  }
   const { trimmed } = await trimNow(args, runtime, keep);
   const head = `week trim of ${trimmed.week}`;
   if (trimmed.forecast.kind !== 'read') {
@@ -231,7 +247,7 @@ async function askCard(runtime: CliRuntime, team: Team, lead: string, today: Tri
   if (!waiting.ok) {
     runtime.out.stderr(`WARN ${id} does not wait on ${ownerSource}: ${waiting.error}`);
   }
-  return [`ASKED ${id}: move ${read.trimmed.moves.length} task(s) to next week? Answer: teamrig trim apply --card ${id} [--keep <T1,T2>]`];
+  return [`ASKED ${id}: move ${read.trimmed.moves.length} task(s) to next week? Answer: ${answerRoute(id)}`];
 }
 
 /** Lands an unanswered card's default (`budget.weekTrimDefault`): `apply` re-picks the trim fresh, `skip` moves nothing. */
@@ -251,11 +267,25 @@ async function cardDefault(args: ParsedArgs, runtime: CliRuntime, team: Team, le
   return [...applied.lines, ...closed];
 }
 
-/** Drops an earlier day's open card (the new day's trim replaces it) and lands the default of a card past its deadline. */
+/** The line of a card the owner answered: the answer is the lead's to act on, so the run neither drops nor defaults it. */
+function answeredLine(card: Task, decided: OwnerDecision): string {
+  const answer = decided.note === null ? '' : ` "${decided.note}"`;
+  return `ANSWERED ${card.id}: the owner answered${answer}; the lead acts on it: ${answerRoute(card.id)}`;
+}
+
+/**
+ * Drops an earlier day's open card (the new day's trim replaces it) and lands the default of a card past its deadline.
+ * A card the owner answered is left to the lead whatever its day or deadline: a default landing over a "Keep all" or a
+ * "Move some" not acted on yet would undo the owner's own answer.
+ */
 async function settleCards(args: ParsedArgs, runtime: CliRuntime, team: Team, lead: string, today: TrimDay): Promise<string[]> {
   const now = runtime.clock.now();
   const lines: string[] = [];
   for (const card of openTrimCards((await team.register.snapshot()).state.tasks, lead)) {
+    if (card.decided !== null) {
+      lines.push(answeredLine(card, card.decided));
+      continue;
+    }
     const cardDay = trimCardDay(card) ?? today.day;
     if (cardDay < today.day) {
       const verdict = await team.register.setStatus(lead, card.id, { status: 'dropped', note: `replaced by the week trim of ${today.day}`, followups: [] });
