@@ -102,7 +102,7 @@ describe('the cold-send hook during the daily meeting', () => {
 describe("the cold-send hook during a session's own meeting with the owner", () => {
   it('holds a message to the session met but a CRITICAL one, and lets go one to those joining and once it ended', async () => {
     const kit = new CliHarness(TEAM);
-    const started = await kit.run(['meeting', 'start', '--about', 'the cache design', '--with', 'bravo', '--session', 'alpha']);
+    const started = await kit.run(['meeting', 'start', '--about', 'the cache design', '--with', 'bravo', '--session', 'alpha'], { env: { CLAUDECODE: '1', TEAMRIG_SESSION: 'alpha' } });
     assert.equal(started.code, 0, started.stderr.join('\n'));
     const fromBravo = { env: { TEAMRIG_SESSION: 'bravo' } };
     const held = await kit.run(['hook', 'cold-send'], { stdin: send('alpha', 'the build is green'), ...fromBravo });

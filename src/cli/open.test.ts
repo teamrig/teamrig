@@ -194,7 +194,7 @@ describe('teamrig open', () => {
 
     it("keeps the focus while a session's own meeting with the owner is on, and gives it once it ended (T2985)", async () => {
       const kit = new CliHarness(TEAM);
-      assert.equal((await kit.run(['meeting', 'start', '--about', 'the cache design', '--session', 'bravo'])).code, EXIT.ok);
+      assert.equal((await kit.run(['meeting', 'start', '--about', 'the cache design', '--session', 'bravo'], { env: { CLAUDECODE: '1', TEAMRIG_SESSION: 'bravo' } })).code, EXIT.ok);
       const during = new FakeProcesses().onRun('powershell.exe', { kind: 'exited', code: 0 });
       assert.equal((await kit.run(['open', 'alpha'], { probe: FOLDERS, processes: during, platform: 'win32' })).code, EXIT.ok);
       assert.deepEqual(during.keptFocus, ['wt.exe']);

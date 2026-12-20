@@ -43,6 +43,8 @@ import { noPositionals, onePositional, requiredFlag, UsageError, type ParsedArgs
 import { callerOf, instantOf, listOf, taskIdOf } from '../inputs.ts';
 import { findTeam, openKit, requireConfig, rosterOf, sessionIdOf, teamZone, type Access, type Kit } from '../kit.ts';
 import { liveRunOf } from '../live-run.ts';
+import { runBy } from '../agent-run.ts';
+import { teamSessionOf } from './hook-input.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { inboxDepsOf } from '../inbox-deps.ts';
 import { focusLine, openSession } from './open.ts';
@@ -469,7 +471,8 @@ async function spotlightMeeting(runtime: CliRuntime, mk: MeetingsKit, meeting: S
  * to the front, and gets an urgent line it wakes on once idle, a running turn ending first; with `wake.enabled`
  * false, nothing beyond its inbox line. With no tab, a new one opens, in front, with the prompt ahead of its own first
  * prompt, as the idle pass reopens a closed session; when none can open (no terminal, no room, or the system cannot
- * tell whether its tab still runs, as open refuses then), the ask waits for its next tab.
+ * tell whether its tab still runs, or its project folder is gone, as open refuses then), the ask waits for its next
+ * tab: the meeting has started and its line is posted by then, so a tab that cannot open never refuses the start.
  */
 async function deliver(runtime: CliRuntime, mk: MeetingsKit, meeting: ScheduledMeeting, posted: boolean): Promise<string[]> {
   const id = meeting.session;
@@ -486,8 +489,8 @@ async function deliver(runtime: CliRuntime, mk: MeetingsKit, meeting: ScheduledM
     const within = posted ? `within about ${Math.ceil(WAKE_TICK_MS / SECOND_MS)} s` : `within about ${mk.config.wake.batchSeconds + Math.ceil(WAKE_TICK_MS / SECOND_MS)} s`;
     return [focused, `WAKES ${name} with the meeting's opening prompt once its tab is idle, ${within} (a running turn ends first)`];
   }
-  const project = await sessionProjectOf(runtime, mk.config, id, undefined, mk.from);
   try {
+    const project = await sessionProjectOf(runtime, mk.config, id, undefined, mk.from);
     // The meeting's own tab takes the focus, as focusTab gives it to a running one above (T2510).
     const opened = await openSession(runtime, mk.kit, mk.config, mk.roster, { team: mk.kit.paths.team, id, project, terminal: terminalOf(mk.config, id), asked: false, focus: 'take', urgent: [ask] });
     if (opened.kind === 'opened') {
@@ -629,16 +632,30 @@ async function endedForStart(runtime: CliRuntime, mk: MeetingsKit, ended: readon
 }
 
 /**
- * The meeting just started: printed, and its opening prompt brought to the session met. Started in that session's own
- * tab, the prompt prints there, as no line or wake reaches a tab that is mid-turn already; else it goes as an inbox
- * line and to its tab (deliver). Those joining get one line saying where it is held; the spotlight frames the tab.
+ * Whether this run is a tool run of `session`'s own agent, the one place a printed opening prompt reaches it: an
+ * agent's mark is set (runBy) and the tab the run comes from, by `$TEAMRIG_SESSION` or its host session's inbox mark,
+ * is that session. The caller alone proves nothing: a terminal, the pane, a `!` line in another tab or the phone
+ * resolve the same caller with no agent of that session reading what is printed (T7553).
+ */
+async function inOwnTab(runtime: CliRuntime, mk: MeetingsKit, session: string): Promise<boolean> {
+  if (runBy(runtime).kind !== 'agent') {
+    return false;
+  }
+  return (await teamSessionOf(runtime, mk.kit, mk.roster, identityOf(runtime).sessionId ?? null)) === session;
+}
+
+/**
+ * The meeting just started: printed, and its opening prompt brought to the session met. Started by that session's own
+ * agent in its tab (inOwnTab), the prompt prints there, as no line or wake reaches a tab that is mid-turn already;
+ * from anywhere else it goes as an inbox line and to its tab (deliver). Those joining get one line saying where it is
+ * held; the spotlight frames the tab.
  */
 async function announce(runtime: CliRuntime, mk: MeetingsKit, started: ScheduledMeeting): Promise<void> {
   runtime.out.stdout(`STARTED ${meetingLine(started, mk.zone, mk.now)}`);
   const { inboxes } = inboxDepsOf(runtime, mk.kit.paths);
   const secrets = new SecretScanner(mk.config.register.secretPatterns);
   let delivered: string[] = [];
-  if (started.session === mk.caller) {
+  if (await inOwnTab(runtime, mk, started.session)) {
     runtime.out.stdout(`MEETING in this tab: messages to ${nameOf(mk, started.session)} are held but CRITICAL ones. ${openingPrompt(started)}`);
   } else {
     const met = await postLines([{ inboxes, to: started.session, from: mk.caller }], secrets, { text: openingPrompt(started), now: new Date(mk.now) });

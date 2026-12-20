@@ -104,7 +104,7 @@ describe('hook picker-guard', () => {
   it('refuses the picker of a session in its own meeting, saying to ask in plain text, and as before once it ends', async () => {
     const kit = new CliHarness(ON_TEAM);
     const ask = { stdin: call('AskUserQuestion'), env: ALPHA };
-    assert.equal((await kit.run(['meeting', 'start', '--about', 'the cache design', '--session', 'alpha'])).code, EXIT.ok);
+    assert.equal((await kit.run(['meeting', 'start', '--about', 'the cache design', '--session', 'alpha'], { env: { CLAUDECODE: '1', TEAMRIG_SESSION: 'alpha' } })).code, EXIT.ok);
     const inMeeting = await kit.run(HOOK, ask);
     assert.equal(decisionOf(inMeeting), 'deny');
     assert.match(reasonOf(inMeeting) ?? '', /^teamrig picker guard: your meeting M1 with the owner is in this tab: ask in plain text/);
