@@ -61,7 +61,7 @@ describe('refusal line', () => {
     assert.match(refusalLine({ ...FACTS, refusal: { event: 'tool-start', reason: verdict.reason } }, SCANNER), /Reason: the package is not vetted\. Judge/);
   });
 
-  it('adds Reached: with up to three distinct items, masked, one-line and cut, and keeps trailing dots', () => {
+  it('adds Reached: with up to three distinct items, masked, one-line and cut, keeps trailing dots, and notes omitted items', () => {
     const secret = join('dir/--to', 'ken=', VALUE);
     const long = `path/${'x'.repeat(200)}`;
     const line = refusalLine(
@@ -70,7 +70,7 @@ describe('refusal line', () => {
         refusal: {
           event: 'tool-start',
           reason: 'install guard',
-          reached: ['~/.teamrig/current.', secret, `line1\n${long}`, 'fourth-item', '~/.teamrig/current.'],
+          reached: ['~/.teamrig/current.', secret, `line1\n${long}`, 'fourth-item', 'fifth-item', '~/.teamrig/current.'],
         },
       },
       SCANNER,
@@ -80,7 +80,13 @@ describe('refusal line', () => {
     assert.equal(line.includes('fourth-item'), false);
     assert.equal(REFUSAL_REACHED_MAX, 3);
     const expectedThird = `line1 ${long}`.slice(0, REFUSAL_REACHED_CHARS) + '…';
-    assert.ok(line.includes(`Reason: install guard. Reached: ~/.teamrig/current., dir/--token=[redacted], ${expectedThird}. Judge`), line);
+    assert.ok(line.includes(`Reason: install guard. Reached: ~/.teamrig/current., dir/--token=[redacted], ${expectedThird} and 2 more. Judge`), line);
+
+    const exactThree = refusalLine(
+      { ...FACTS, refusal: { event: 'tool-start', reason: 'install guard', reached: ['a', 'b', 'c', 'a'] } },
+      SCANNER,
+    );
+    assert.ok(exactThree.includes('Reason: install guard. Reached: a, b, c. Judge'), exactThree);
   });
 
   it('omits Reached: when no reached item is present or all are blank', () => {

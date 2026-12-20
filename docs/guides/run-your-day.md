@@ -124,7 +124,8 @@ each words the rule differently.
 With asks refused, nobody reads a refusal as it happens, so a guard that refuses good work would go unseen. Each
 refusal of a tool call therefore also goes as one silent inbox line, with no wake, to the team's security reviewer
 (`roles.securityReviewer`): the session, its task in progress, what the call acts on (the start of a command, or a path,
-files or URL) with any secret masked, and the guard's reason. The reviewer judges it safe or a false flag, and for a false flag raises with the lead whether
+files or URL) with any secret masked, the guard's reason, and what the guard reached (`Reached:`, up to three masked
+paths or words, when named). The reviewer judges it safe or a false flag, and for a false flag raises with the lead whether
 the guard rule or the session's guideline changes. `prompts.refusalTriage: off` turns the lines off.
 
 ## Notes between sessions
