@@ -1010,7 +1010,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       --by-slice: the week's tasks under each slice of the team's goals first, then the rest by band
   trim   the week trim as a dry run, nothing moves: the week's forecast (use so far plus planned
       work), the tasks that would move to next week to bring it under budget.targetPct, lowest
-      priority first, and the count a trim never moves (blocker, p0, in progress, waited on, due)
+      priority first, and the count a trim never moves (blocker, p0, in progress, waited on, due);
+      in a tree of teams on one account, the tree's need split by each team's overrun, the own part moved
   trim apply [--keep <T1,T2> | --keep-all] [--card <T<id>>]   the lead moves the trim's tasks to
       next week, --keep never moving the tasks it names; --card closes the day's trim card it
       answers, --keep-all closing it with nothing moved; the day's record is written first and the
@@ -1019,7 +1020,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       earlier day's dropped, one past its deadline lands budget.weekTrimDefault, one the owner
       answered left to the lead), then, once a day
       before the deadline, trims by budget.weekTrim (ask: a card to the owner; auto: moves, cards
-      what the owner ordered); its lines also go to the runs log
+      what the owner ordered); in a tree, the root's card asks every team's part, and a sub-team's
+      run applies the part the root recorded for it; its lines also go to the runs log
   trim undo [<YYYY-MM-DD>] [--yes]   puts a day's newest trim back (default: the newest day with
       one), a dry run unless --yes (the lead); a task replanned since is skipped, its tag standing
   verify [--session <id|name>]   the session's verifying tasks, oldest first, each with its proof and

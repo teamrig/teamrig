@@ -1066,6 +1066,14 @@ or one a kept task needs first: those are counted under `kept`. The first line n
 default; `auto`; `off`) and [budget.weekTrimDefault] decides an unanswered ask; with no status-line reading the
 forecast is `unknown`. With no week plan tagged it refuses.
 
+In a tree of teams on one account, the weekly limit counts every team, so the trim is the tree's: each team's forecast
+(its own use plus its planned work) is read against its share of the target, and the teams' need together is split
+over them, a team over its share giving first, in proportion to how far over it is; a team inside its share gives only
+what the others cannot, and a team with [budget.weekTrim] `off` gives nothing, its part falling on the others. The dry
+run then prints the split and moves only the own team's part. On the root team it also lists each sub-team's part, the
+tasks that team would move. A team left alone by the split (no other team with a week plan and a week summary on the
+account) trims the account's whole need, as a team on its own does.
+
 Flags:
 
 - `--session <id|name>`: the caller.
@@ -1138,6 +1146,13 @@ act on. Then, once a day and before the deadline, it trims by `budget.weekTrim`:
   never moved alone, so the rest comes as a card.
 - `off`: runs none.
 
+In a shared tree of teams, the root team's day start asks for the whole tree: its one card lists every team's moves
+under the team's name, and its record keeps each sub-team's part. A sub-team whose root trims never asks a card of its
+own: its day start applies the part the root's run recorded for it, once per run, telling its lead what moved and
+what it skipped. A task its lead changed since the card (replanned, started, re-prioritised, now waited on) keeps its
+week. With the root's `budget.weekTrim` `off`, a sub-team trims its part by itself. With no week plan in force there
+is nothing to trim, and the run says so.
+
 Its lines go to stdout and to the `runs.log` in the team's `state/week-trim` folder, since a hidden run's output is
 seen by no one. With no lead it refuses.
 
@@ -1163,7 +1178,8 @@ ASKED T42: move 1 task(s) to next week? Answer: teamrig trim apply --card T42 [-
 Puts the tasks of a team day's newest standing trim back to the week they had, the newest day with a record when no
 day is named. A dry run unless `--yes`, which only the lead runs; a task replanned by hand since (its week no longer
 the trim's) or gone is skipped, its own tag standing. The run is marked undone, so a second undo of the same run is
-refused; an earlier run of that day is undone next.
+refused; an earlier run of that day is undone next. Undoing a root team's run leaves its sub-teams' parts standing:
+each sub-team undoes its own part with `teamrig trim undo <day>` in its team.
 
 Flags:
 
