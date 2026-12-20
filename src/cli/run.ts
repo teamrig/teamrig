@@ -228,7 +228,8 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   plan: { effect: 'read', flags: ['session', 'week'], switches: ['tree', 'by-slice'], load: async () => (await registerCommands()).plan },
   trim: { effect: 'read', flags: ['session'], load: async () => (await weekTrimCommands()).trim },
   // The trim's writes take their own rows, never the read row's route (tr-security verdict, T7488).
-  'trim apply': { effect: 'write', flags: ['session', 'keep'], load: async () => (await weekTrimCommands()).trimApply },
+  'trim apply': { effect: 'write', flags: ['session', 'keep', 'card'], load: async () => (await weekTrimCommands()).trimApply },
+  'trim day': { effect: 'write', flags: ['session'], load: async () => (await weekTrimCommands()).trimDay },
   'trim undo': { effect: 'write', flags: ['session'], switches: ['yes'], load: async () => (await weekTrimCommands()).trimUndo },
   verify: { effect: 'read', flags: ['session'], load: async () => (await registerCommands()).verify },
   stats: { effect: 'read', flags: ['session', 'range'], switches: ['tree'], load: async () => (await statsCommands()).stats },
@@ -1005,8 +1006,13 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   trim   the week trim as a dry run, nothing moves: the week's forecast (use so far plus planned
       work), the tasks that would move to next week to bring it under budget.targetPct, lowest
       priority first, and the count a trim never moves (blocker, p0, in progress, waited on, due)
-  trim apply [--keep <T1,T2>]   the lead moves the trim's tasks to next week, --keep never moving
-      the tasks it names; the day's record is written first and the last line names its undo
+  trim apply [--keep <T1,T2>] [--card <T<id>>]   the lead moves the trim's tasks to next week, --keep
+      never moving the tasks it names; --card closes the day's trim card it answers; the day's record
+      is written first and the last line names its undo
+  trim day   the day start's run, started hidden by the wake check: settles the open trim cards (an
+      earlier day's dropped, one past its deadline lands budget.weekTrimDefault), then, once a day
+      before the deadline, trims by budget.weekTrim (ask: a card to the owner; auto: moves, cards
+      what the owner ordered); its lines also go to the runs log
   trim undo [<YYYY-MM-DD>] [--yes]   puts a day's newest trim back (default: the newest day with
       one), a dry run unless --yes (the lead); a task replanned since is skipped, its tag standing
   verify [--session <id|name>]   the session's verifying tasks, oldest first, each with its proof and

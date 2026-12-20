@@ -1,8 +1,13 @@
 import { join } from 'node:path';
 import type { WeekTrimMode } from '../../config/types.ts';
+import { formatUtcMinute, parseUtcDeadline } from '../../core/time.ts';
+import type { Task } from '../../register/fold.ts';
+import { NO_SKILL } from '../../register/policy.ts';
 import { TaskTree } from '../../register/tree.ts';
+import { sizeText } from '../../register/views.ts';
 import { currentWeekOf } from '../../register/week.ts';
-import { trimLines, weekTrim, type WeekTrim } from '../../register/week-trim.ts';
+import { trimLines, weekTrim, type ReadForecast, type WeekTrim } from '../../register/week-trim.ts';
+import { openTrimCards, trimCardDay, trimCardGate, trimCardOf } from '../../register/week-trim-card.ts';
 import {
   isTrimDay,
   markUndone,
@@ -12,6 +17,7 @@ import {
   recordFileOf,
   trimRecordText,
   withRun,
+  type TrimMode,
   type TrimRecord,
 } from '../../register/week-trim-record.ts';
 import { weekUseOnAccount } from '../account-teams.ts';
@@ -19,13 +25,20 @@ import { noPositionals, UsageError, type ParsedArgs } from '../args.ts';
 import { callerOf, listOf, taskIdOf } from '../inputs.ts';
 import { leadOnly, teamZone } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { trimDayOf, trimDeadlineOf, trimRunLogOf, type TrimDay } from '../week-trim-start.ts';
 import { readRegisters } from './register.ts';
-import { openTeam, type Team } from './register-team.ts';
+import { openTeam, tellLine, type Team } from './register-team.ts';
 
 interface TrimRead {
   readonly trimmed: WeekTrim;
   /** `budget.weekTrim`: whether a trim asks, runs by itself or stays off. */
   readonly mode: WeekTrimMode;
+}
+
+/** A trim with a read forecast and at least one move: the only kind anything is applied or asked for. */
+interface ReadTrim {
+  readonly trimmed: WeekTrim;
+  readonly forecast: ReadForecast;
 }
 
 /** The week trim of the own register read now, `keep` naming tasks it never moves. */
@@ -51,6 +64,12 @@ async function trimNow(args: ParsedArgs, runtime: CliRuntime, keep?: ReadonlySet
     ...(keep === undefined ? {} : { keep }),
   });
   return { trimmed, mode: budget.weekTrim };
+}
+
+/** The trim when it has something to move under a read forecast; undefined when there is nothing to apply. */
+function movingOf(trimmed: WeekTrim): ReadTrim | undefined {
+  const { forecast } = trimmed;
+  return forecast.kind === 'read' && trimmed.moves.length > 0 ? { trimmed, forecast } : undefined;
 }
 
 /**
@@ -84,35 +103,26 @@ async function recordOf(runtime: CliRuntime, team: Team, day: string): Promise<T
   return record;
 }
 
+interface Applied {
+  readonly lines: readonly string[];
+  readonly refused: number;
+  /** One line for the lead and the card: how many moved, and the forecast before and after. */
+  readonly summary: string;
+}
+
 /**
- * `trim apply [--keep T1,T2]` (T7480 design §6): the lead applies the week trim: each move retags its task to next
- * week. The day's record is written first, so an undo finds every move even when a retag after it fails; an undo skips
- * a task whose tag is not the trim's, so a move the register refused is never "restored". Only the lead: the week tag
- * is a lead field.
+ * Applies `read` as `by` in `mode` under the team day `day`. The day's record is written first, so an undo finds every
+ * move even when a retag after it fails; an undo skips a task whose tag is not the trim's, so a move the register
+ * refused is never "restored".
  */
-export async function trimApply(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
-  noPositionals(args);
-  const keepText = args.flags.get('keep');
-  const keep = keepText === undefined ? undefined : new Set(listOf('--keep', keepText).map(taskIdOf));
-  const team = await openTeam(runtime, 'write');
-  const by = leadOnly(team.roster, callerOf(args.flags, runtime.env), 'applies a week trim');
-  const { trimmed } = await trimNow(args, runtime, keep);
-  const head = `week trim of ${trimmed.week}`;
-  if (trimmed.forecast.kind !== 'read') {
-    throw new RefusedError([`${head}: no forecast, so nothing to apply`, ...trimLines(trimmed)].join('\n'));
-  }
-  if (trimmed.moves.length === 0) {
-    runtime.out.stdout([`${head}: nothing to move`, ...trimLines(trimmed)].join('\n'));
-    return EXIT.ok;
-  }
-  const now = new Date(runtime.clock.now());
-  const day = team.zone.day(now);
-  const { forecastPct } = trimmed.forecast;
+async function applyTrim(runtime: CliRuntime, team: Team, by: string, read: ReadTrim, mode: TrimMode, day: string): Promise<Applied> {
+  const { trimmed, forecast } = read;
+  const { forecastPct } = forecast;
   const afterPct = trimmed.afterPct ?? forecastPct;
   const record = withRun(await recordOf(runtime, team, day), day, {
-    stamp: now.toISOString(),
+    stamp: new Date(runtime.clock.now()).toISOString(),
     by,
-    mode: 'apply',
+    mode,
     forecastPct,
     afterPct,
     moves: trimmed.moves.map((move) => ({ id: move.task.id, weekBefore: trimmed.week, weekAfter: trimmed.nextWeek })),
@@ -130,9 +140,195 @@ export async function trimApply(args: ParsedArgs, runtime: CliRuntime): Promise<
       runtime.out.stderr(`WARN ${move.task.id} kept its week: ${verdict.error}`);
     }
   }
-  lines.push(`${head}: forecast ${forecastPct}% to ${afterPct}%`, `undo: teamrig trim undo ${day} --yes`);
-  runtime.out.stdout(lines.join('\n'));
-  return refused === 0 ? EXIT.ok : EXIT.refused;
+  const moved = trimmed.moves.length - refused;
+  const summary = `moved ${moved} task(s) to the week of ${trimmed.nextWeek}, forecast ${sizeText(forecastPct)} to ${sizeText(afterPct)}`;
+  return { lines, refused, summary };
+}
+
+function undoLine(day: string): string {
+  return `undo: teamrig trim undo ${day} --yes`;
+}
+
+/** The lead's open trim card `id`; refused before anything moves when `--card` names any other task. */
+function cardNamed(tasks: ReadonlyMap<string, Task>, lead: string, id: string): Task {
+  const card = openTrimCards(tasks, lead).find((task) => task.id === id);
+  if (card === undefined) {
+    throw new RefusedError(`${id} is no week trim card waiting on an answer: --card names the card the answer is for`);
+  }
+  return card;
+}
+
+/** Closes an answered or defaulted card as done; a close the register refuses is warned of, the trim standing. */
+async function closeCard(runtime: CliRuntime, team: Team, lead: string, card: Task, note: string, evidence: string): Promise<string[]> {
+  const verdict = await team.register.setStatus(lead, card.id, { status: 'done', note, evidence, skill: NO_SKILL, followups: [] });
+  if (!verdict.ok) {
+    runtime.out.stderr(`WARN ${card.id} stays open: ${verdict.error}`);
+    return [];
+  }
+  return [`CLOSED ${card.id}: ${note}`];
+}
+
+/**
+ * `trim apply [--keep T1,T2] [--card T<id>]` (T7480 design §5-§6): the lead applies the week trim: each move retags its
+ * task to next week. `--card` names the trim card the owner answered; it is checked before anything moves and closed
+ * after. Only the lead: the week tag is a lead field.
+ */
+export async function trimApply(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
+  noPositionals(args);
+  const keepText = args.flags.get('keep');
+  const keep = keepText === undefined ? undefined : new Set(listOf('--keep', keepText).map(taskIdOf));
+  const cardText = args.flags.get('card');
+  const team = await openTeam(runtime, 'write');
+  const by = leadOnly(team.roster, callerOf(args.flags, runtime.env), 'applies a week trim');
+  const card = cardText === undefined ? undefined : cardNamed((await team.register.snapshot()).state.tasks, by, taskIdOf(cardText));
+  const { trimmed } = await trimNow(args, runtime, keep);
+  const head = `week trim of ${trimmed.week}`;
+  if (trimmed.forecast.kind !== 'read') {
+    throw new RefusedError([`${head}: no forecast, so nothing to apply`, ...trimLines(trimmed)].join('\n'));
+  }
+  const { day } = trimDayOf(team.zone, team.config.wake.dayStartUtc, runtime.clock.now());
+  const read = movingOf(trimmed);
+  if (read === undefined) {
+    const closed = card === undefined ? [] : await closeCard(runtime, team, by, card, 'answered: nothing left to move', `week trim ${day}: nothing to move`);
+    runtime.out.stdout([`${head}: nothing to move`, ...trimLines(trimmed), ...closed].join('\n'));
+    return EXIT.ok;
+  }
+  const applied = await applyTrim(runtime, team, by, read, 'apply', day);
+  const closed = card === undefined ? [] : await closeCard(runtime, team, by, card, `answered: ${applied.summary}`, `week trim record ${day}`);
+  const { forecastPct } = read.forecast;
+  runtime.out.stdout([...applied.lines, `${head}: forecast ${forecastPct}% to ${trimmed.afterPct ?? forecastPct}%`, undoLine(day), ...closed].join('\n'));
+  return applied.refused === 0 ? EXIT.ok : EXIT.refused;
+}
+
+/** The tasks the owner ordered: `auto` never moves one of them without the owner's answer (lead's answer 4). */
+function ownerOrdered(tasks: ReadonlyMap<string, Task>, ownerSource: string): Set<string> {
+  return new Set([...tasks.values()].filter((task) => task.source === ownerSource).map((task) => task.id));
+}
+
+/** Posts one line to the lead's own inbox, who relays it to the owner; a line that cannot be posted is warned of. */
+async function tellLead(runtime: CliRuntime, team: Team, lead: string, text: string): Promise<void> {
+  await tellLine(runtime, team, lead, lead, text, `${lead} was not told of the week trim`);
+}
+
+/** Adds the day's card in the lead's register, waiting on the owner's decision until the day's deadline. */
+async function askCard(runtime: CliRuntime, team: Team, lead: string, today: TrimDay, read: ReadTrim, ownerOnly: boolean): Promise<string[]> {
+  const { config } = team;
+  const { ownerSource } = config.register;
+  const text = trimCardOf(today.day, read.trimmed, read.forecast, { byDefault: config.budget.weekTrimDefault, ownerOnly, gate: trimCardGate(config.ownerGates) });
+  const due = formatUtcMinute(new Date(trimDeadlineOf(today)));
+  const added = await team.register.add(lead, { title: text.title, description: text.description, owner: lead, source: lead, priority: 1, due, noGoal: true });
+  if (!added.ok) {
+    runtime.out.stderr(`WARN the week trim card was not added: ${added.error}`);
+    return [];
+  }
+  const { id } = added.value.task;
+  const waiting = await team.register.setStatus(lead, id, {
+    status: 'waiting',
+    waits: [{ kind: 'decision', who: ownerSource }],
+    card: text.card,
+    note: 'the day start asks the week trim',
+  });
+  if (!waiting.ok) {
+    runtime.out.stderr(`WARN ${id} does not wait on ${ownerSource}: ${waiting.error}`);
+  }
+  return [`ASKED ${id}: move ${read.trimmed.moves.length} task(s) to next week? Answer: teamrig trim apply --card ${id} [--keep <T1,T2>]`];
+}
+
+/** Lands an unanswered card's default (`budget.weekTrimDefault`): `apply` re-picks the trim fresh, `skip` moves nothing. */
+async function cardDefault(args: ParsedArgs, runtime: CliRuntime, team: Team, lead: string, card: Task, today: TrimDay): Promise<string[]> {
+  if (team.config.budget.weekTrimDefault === 'skip') {
+    const closed = await closeCard(runtime, team, lead, card, 'no answer by the deadline: skipped by default, nothing moved', 'budget.weekTrimDefault skip');
+    await tellLead(runtime, team, lead, `Week trim ${today.day}: no answer by the deadline, so nothing moved (budget.weekTrimDefault skip).`);
+    return closed;
+  }
+  const read = movingOf((await trimNow(args, runtime)).trimmed);
+  if (read === undefined) {
+    return closeCard(runtime, team, lead, card, 'no answer by the deadline, and nothing is left to move', `week trim ${today.day}: nothing to move`);
+  }
+  const applied = await applyTrim(runtime, team, lead, read, 'default', today.day);
+  const closed = await closeCard(runtime, team, lead, card, `no answer by the deadline: ${applied.summary}`, `week trim record ${today.day}`);
+  await tellLead(runtime, team, lead, `Week trim ${today.day}: no answer by the deadline, so the default ${applied.summary}. ${undoLine(today.day)}`);
+  return [...applied.lines, ...closed];
+}
+
+/** Drops an earlier day's open card (the new day's trim replaces it) and lands the default of a card past its deadline. */
+async function settleCards(args: ParsedArgs, runtime: CliRuntime, team: Team, lead: string, today: TrimDay): Promise<string[]> {
+  const now = runtime.clock.now();
+  const lines: string[] = [];
+  for (const card of openTrimCards((await team.register.snapshot()).state.tasks, lead)) {
+    const cardDay = trimCardDay(card) ?? today.day;
+    if (cardDay < today.day) {
+      const verdict = await team.register.setStatus(lead, card.id, { status: 'dropped', note: `replaced by the week trim of ${today.day}`, followups: [] });
+      lines.push(verdict.ok ? `DROPPED ${card.id}: replaced by the week trim of ${today.day}` : `WARN ${card.id} stays open: ${verdict.error}`);
+      continue;
+    }
+    const due = card.due === null ? undefined : parseUtcDeadline(card.due)?.getTime();
+    if (due === undefined || due > now) {
+      continue;
+    }
+    lines.push(...(await cardDefault(args, runtime, team, lead, card, today)));
+  }
+  return lines;
+}
+
+/** Whether the day's trim already ran: a card titled today, or a run of the day start (auto) or a default today. */
+async function ranToday(runtime: CliRuntime, team: Team, today: TrimDay): Promise<boolean> {
+  const tasks = (await team.register.snapshot()).state.tasks;
+  if ([...tasks.values()].some((task) => trimCardDay(task) === today.day)) {
+    return true;
+  }
+  const record = await recordOf(runtime, team, today.day);
+  return record?.runs.some((run) => run.mode !== 'apply') === true;
+}
+
+/** The day's trim: `ask` cards every move; `auto` moves what it may alone and cards the owner-ordered rest. */
+async function dayTrim(args: ParsedArgs, runtime: CliRuntime, team: Team, lead: string, today: TrimDay, mode: 'ask' | 'auto'): Promise<string[]> {
+  if (mode === 'ask') {
+    const read = movingOf((await trimNow(args, runtime)).trimmed);
+    return read === undefined ? ['nothing to move'] : askCard(runtime, team, lead, today, read, false);
+  }
+  const ordered = ownerOrdered((await team.register.snapshot()).state.tasks, team.config.register.ownerSource);
+  const auto = movingOf((await trimNow(args, runtime, ordered)).trimmed);
+  const lines: string[] = [];
+  if (auto !== undefined) {
+    const applied = await applyTrim(runtime, team, lead, auto, 'auto', today.day);
+    await tellLead(runtime, team, lead, `Week trim ${today.day}: ${applied.summary}. ${undoLine(today.day)}`);
+    lines.push(...applied.lines, undoLine(today.day));
+  }
+  const rest = movingOf((await trimNow(args, runtime)).trimmed);
+  if (rest !== undefined) {
+    lines.push(...(await askCard(runtime, team, lead, today, rest, true)));
+  }
+  return lines.length === 0 ? ['nothing to move'] : lines;
+}
+
+/**
+ * `trim day` (T7480 design §3-§5): the run the day start starts hidden. It settles the open cards (an earlier day's is
+ * dropped, one past its deadline lands its default), then, before the day's deadline and once a day, trims by
+ * `budget.weekTrim`. Its output goes to the runs log too, since a hidden program's output is seen by no one.
+ */
+export async function trimDay(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
+  noPositionals(args);
+  const team = await openTeam(runtime, 'write');
+  const mode = team.config.budget.weekTrim;
+  if (mode === 'off') {
+    runtime.out.stdout('week trim: budget.weekTrim is off, so the day start runs none');
+    return EXIT.ok;
+  }
+  const lead = team.roster.holderOf('lead');
+  if (lead === undefined) {
+    throw new RefusedError('the team has no lead (roles.lead) to trim its week for');
+  }
+  const now = runtime.clock.now();
+  const today = trimDayOf(team.zone, team.config.wake.dayStartUtc, now);
+  const lines = await settleCards(args, runtime, team, lead, today);
+  if (now < trimDeadlineOf(today) && !(await ranToday(runtime, team, today))) {
+    lines.push(...(await dayTrim(args, runtime, team, lead, today, mode)));
+  }
+  const text = [`week trim ${today.day} (budget.weekTrim ${mode})`, ...lines];
+  await runtime.files.append(trimRunLogOf(team), `${new Date(now).toISOString()} ${text.join(' | ')}\n`);
+  runtime.out.stdout(text.join('\n'));
+  return EXIT.ok;
 }
 
 /** The day `trim undo` names, else the newest day with a record; a word that is no day is a usage error. */
