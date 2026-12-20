@@ -1,4 +1,4 @@
-import type { EffortLevel, TabProfiles, TeamMoved, TerminalChoice } from '../config/types.ts';
+import type { EffortLevel, TabProfiles, TabShells, TeamMoved, TerminalChoice } from '../config/types.ts';
 import type { RestoreEntry } from './entry.ts';
 
 /** A team as the restore sees it: its sessions and names, its lead, its terminal and who last read each inbox. */
@@ -12,6 +12,8 @@ export interface RestoreTeam {
   readonly teamWindow: boolean;
   /** The profile each terminal opens its sessions' tabs in (`open.tabProfile`). */
   readonly tabProfile: TabProfiles;
+  /** The shell each terminal keeps its sessions' tabs open in (`open.tabShell`). */
+  readonly tabShell: TabShells;
   /** The session each Claude Code session last read the inbox of, from the team's inbox marks. */
   readonly areaBySession: ReadonlyMap<string, string>;
   /** The effort the config sets for each session (`launch.<id>.effort`); a session it leaves unset is not here. */
@@ -44,6 +46,8 @@ export interface TeamSession {
   readonly teamWindow: boolean;
   /** The profile each terminal opens its team's tabs in (`open.tabProfile`). */
   readonly tabProfile: TabProfiles;
+  /** The shell each terminal keeps its team's tabs open in (`open.tabShell`). */
+  readonly tabShell: TabShells;
   /**
    * It ran under its team's variables, as `teamrig launch` starts one, so the restore reopens it through
    * launch. One known only from the inbox it read was started by hand, and is resumed as it was.
@@ -60,7 +64,7 @@ function sessionOf(team: RestoreTeam, session: string, launched: boolean): TeamS
   const name = team.names.get(session);
   return name === undefined
     ? undefined
-    : { team: team.team, session, name, isLead: session === team.lead, terminal: team.terminals.get(session) ?? team.terminal, teamWindow: team.teamWindow, tabProfile: team.tabProfile, launched, effort: team.efforts.get(session) };
+    : { team: team.team, session, name, isLead: session === team.lead, terminal: team.terminals.get(session) ?? team.terminal, teamWindow: team.teamWindow, tabProfile: team.tabProfile, tabShell: team.tabShell, launched, effort: team.efforts.get(session) };
 }
 
 /**

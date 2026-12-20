@@ -117,6 +117,15 @@ describe('teamrig restart', () => {
     assert.deepEqual(tabs.started[0]?.args.slice(0, 5), ['-w', '0', 'new-tab', '--profile', 'Windows PowerShell']);
   });
 
+  it('runs the new tab under the shell open.tabShell names for the terminal (T7481)', async () => {
+    const { kit, processes } = await armed(false, { ...AUTO_RESTART_TEAM, open: { tabShell: { 'windows-terminal': 'powershell' } } });
+    const tabs = new FakeProcesses().onRun('powershell.exe', NO_POWERSHELL).onStart('wt.exe', { kind: 'started', end: 'exited' });
+    const result = await kit.run(RESTART_ALPHA, { sessionProcesses: processes, processes: tabs, platform: 'win32' });
+    assert.deepEqual(result, { code: EXIT.ok, stdout: ['RESTARTED app-alpha in a new tab'], stderr: [] });
+    const args = tabs.started[0]?.args ?? [];
+    assert.deepEqual(args.slice(args.indexOf('--') + 1, args.indexOf('--') + 4), ['powershell', '-NoExit', '-Command']);
+  });
+
   it('tells the session in its inbox when no restart happened, and exits 1', async () => {
     const { kit, processes } = await armed(false);
     const result = await kit.run(RESTART_ALPHA, { sessionProcesses: processes, processes: new FakeProcesses().onRun('powershell.exe', NO_POWERSHELL), platform: 'win32' });

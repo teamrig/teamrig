@@ -1,4 +1,4 @@
-import type { TabProfiles, TerminalChoice } from '../config/types.ts';
+import type { TabProfiles, TabShells, TerminalChoice } from '../config/types.ts';
 
 /** A terminal `teamrig open` can start a tab in. */
 export type Terminal = Exclude<TerminalChoice, 'auto' | 'print'>;
@@ -23,6 +23,11 @@ export interface TabRequest {
    * row for that terminal: its default profile. A tab of no team's (the UI, the restore tab) names none.
    */
   readonly profiles?: TabProfiles;
+  /**
+   * The shell each terminal keeps the tab open in once `argv` ends (`open.tabShell`), read for the terminal that opens
+   * it; absent, or no row for that terminal: the tab runs `argv` alone and ends with it.
+   */
+  readonly shells?: TabShells;
 }
 
 /** The window of a team's own its tabs open in when `open.teamWindow` is on, apart from other teams' tabs (T1427). */
