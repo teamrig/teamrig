@@ -16,6 +16,7 @@ import { foundTeamOf, lookForTeam, openKit, requireConfig, rosterOf, sessionIdOf
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { startCliUiGuard, uiEndText, type UiGuard } from '../ui-guard.ts';
 import { startUiIdleTicker, type UiIdleTicker } from '../ui-idle-ticker.ts';
+import { tabOpenerOf } from '../host.ts';
 import { homeArgs, homeRuntimeOf } from './open.ts';
 
 /**
@@ -246,7 +247,7 @@ async function confirmStarted(runtime: CliRuntime, kitHome: string, since: numbe
 async function openUiWindow(runtime: CliRuntime, config: KitConfig, kit: Kit, start: UiTeam, session: string | undefined, otherwise: string): Promise<Placed> {
   const tab = { title: uiWindowTitle(start), folder: runtime.cwd, argv: uiArgv(runtime, start, session), window: UI_WINDOW, focus: 'take' } as const;
   const since = runtime.clock.now();
-  const outcome = await openTab(runtime, config.open.terminal, tab);
+  const outcome = await openTab(tabOpenerOf(runtime), config.open.terminal, tab);
   if (outcome.kind === 'opened') {
     return confirmStarted(runtime, kit.paths.kitHome, since, `a ${outcome.terminal} window`);
   }
@@ -262,7 +263,7 @@ async function openUiWindow(runtime: CliRuntime, config: KitConfig, kit: Kit, st
 async function openUiSplit(runtime: CliRuntime, kit: Kit, start: UiTeam, session: string | undefined): Promise<Placed> {
   const tab = { title: uiWindowTitle(start), folder: runtime.cwd, argv: uiArgv(runtime, start, session), window: undefined, focus: 'keep' } as const;
   const since = runtime.clock.now();
-  const outcome = await openSplit(runtime, tab);
+  const outcome = await openSplit(tabOpenerOf(runtime), tab);
   if (outcome.kind === 'opened') {
     return confirmStarted(runtime, kit.paths.kitHome, since, `a split of this ${outcome.terminal} window`);
   }
@@ -278,7 +279,7 @@ async function openUiSplit(runtime: CliRuntime, kit: Kit, start: UiTeam, session
 async function openUiTab(runtime: CliRuntime, kit: Kit, start: UiTeam, session: string | undefined, terminal: Terminal): Promise<Placed> {
   const tab = { title: uiWindowTitle(start), folder: runtime.cwd, argv: uiArgv(runtime, start, session), window: undefined, focus: 'keep' } as const;
   const since = runtime.clock.now();
-  const outcome = await openTab(runtime, terminal, tab);
+  const outcome = await openTab(tabOpenerOf(runtime), terminal, tab);
   if (outcome.kind === 'opened') {
     return confirmStarted(runtime, kit.paths.kitHome, since, `a new tab of this ${outcome.terminal} window`);
   }

@@ -3,6 +3,7 @@ import { isTerminalId } from '../composition/adapters.ts';
 import { terminalPortOf } from '../composition/terminal-ports.ts';
 import { readTerminalDeclarations, type ModuleImporter } from '../composition/loader.ts';
 import type { TerminalChoice } from '../config/types.ts';
+import { launchEnvOf, type HostVariables } from '../core/child-env.ts';
 import type { Env } from '../core/home.ts';
 import type { TerminalDeclaration } from '../plugin-api/index.ts';
 import type { Processes } from './processes.ts';
@@ -68,6 +69,14 @@ export interface OpenTabDeps {
   readonly importer?: ModuleImporter;
 }
 
+/**
+ * What opens a tab or a split: `hostVariables`, those of a host the new tab must not inherit of `env` (`launchEnvOf`),
+ * so a tab a session's tool opens is neither taken for that session nor drawn without color (T7479), in every terminal.
+ */
+export interface TabOpenerDeps extends OpenTabDeps {
+  readonly hostVariables: HostVariables;
+}
+
 /** The terminals a choice tries, in order: the one chosen, those `auto` finds by their declarations (`autoOrder`), or none for `print`. */
 export async function candidatesOf(choice: TerminalChoice, deps: Pick<OpenTabDeps, 'env' | 'platform'>): Promise<readonly Terminal[]> {
   switch (choice) {
@@ -94,9 +103,9 @@ export function mintWakeToken(): string {
 }
 
 /** Opens the tab in the chosen terminal, or the first `auto` finds that opens it; `print` tries none. */
-export async function openTab(deps: OpenTabDeps, choice: TerminalChoice, tab: TabRequest): Promise<OpenOutcome> {
+export async function openTab(deps: TabOpenerDeps, choice: TerminalChoice, tab: TabRequest): Promise<OpenOutcome> {
   const reasons: string[] = [];
-  const terminalDeps = { env: deps.env, platform: deps.platform, processes: deps.processes, cwd: deps.cwd };
+  const terminalDeps = { env: launchEnvOf(deps.env, deps.hostVariables), platform: deps.platform, processes: deps.processes, cwd: deps.cwd };
   for (const terminal of await candidatesOf(choice, deps)) {
     const reach = await terminalPortOf(terminal, terminalDeps, deps.importer);
     if (reach.kind === 'refused') {
@@ -126,13 +135,13 @@ export const NO_SPLIT = 'this run works in no terminal that splits its own pane'
  * works in whose declaration splits the run's own pane (`besideOf`), whatever `open.terminal` says. The terminal's port
  * serves the split; how it keeps the focus is the port's own.
  */
-export async function openSplit(deps: OpenTabDeps, tab: TabRequest): Promise<SplitOutcome> {
+export async function openSplit(deps: TabOpenerDeps, tab: TabRequest): Promise<SplitOutcome> {
   const beside = await besideOf(deps.env);
   if (beside?.beside !== 'split') {
     return { kind: 'none', reasons: [NO_SPLIT] };
   }
   const { terminal } = beside;
-  const reach = await terminalPortOf(terminal, { env: deps.env, platform: deps.platform, processes: deps.processes, cwd: deps.cwd }, deps.importer);
+  const reach = await terminalPortOf(terminal, { env: launchEnvOf(deps.env, deps.hostVariables), platform: deps.platform, processes: deps.processes, cwd: deps.cwd }, deps.importer);
   if (reach.kind === 'refused') {
     return { kind: 'none', reasons: [`${terminal}: ${reach.why}`] };
   }

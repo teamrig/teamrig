@@ -1,4 +1,4 @@
-import { withoutListedCredentials } from '../core/child-env.ts';
+import { launchEnvOf, withoutListedCredentials, type HostVariables } from '../core/child-env.ts';
 import { ENV, type Env } from '../core/home.ts';
 import { envKey, pathList } from '../core/path-search.ts';
 
@@ -41,13 +41,14 @@ export interface SessionIdentity {
 
 /**
  * The environment a session starts in: the session and team set, so every hook and `teamrig` command in it knows who
- * it is, and the opener's own plugin `bin` folders and `hostSession` left out: the variables a host sets for a
- * session's own tools (the host port's `childEnv.session`), which would make the new session look nested in the
- * opener's and let it reach what the host keeps for that one.
+ * it is, and the opener's own plugin `bin` folders and `host` variables left out (`launchEnvOf`): those a host sets
+ * for a session's own tools (the host port's `childEnv.session`), which would make the new session look nested in the
+ * opener's and let it reach what the host keeps for that one, and, from a tool run, those that keep its output plain
+ * (`childEnv.toolOutput`), which would draw the new session without color (T7479).
  */
-export function sessionEnv(env: Env, identity: SessionIdentity, platform: NodeJS.Platform, isCacheBin: CacheBinTest, hostSession: readonly string[]): Env {
+export function sessionEnv(env: Env, identity: SessionIdentity, platform: NodeJS.Platform, isCacheBin: CacheBinTest, host: HostVariables): Env {
   return {
-    ...withoutVariables(withoutPluginBins(env, platform, isCacheBin), hostSession),
+    ...launchEnvOf(withoutPluginBins(env, platform, isCacheBin), host),
     [ENV.session]: identity.id,
     [ENV.team]: identity.team,
     ...(identity.home === undefined ? {} : { [ENV.home]: identity.home }),
@@ -65,13 +66,13 @@ export function sessionCredentialFree(env: Env, pass: readonly string[], login: 
 }
 
 /**
- * The environment a session outside any team resumes in: neither the opener's host session variables (`hostSession`,
- * as for sessionEnv) nor its teamrig session, so the resumed session is not taken for the opener, nor its plugin
- * `bin` folders; the kit home set when it is not the default.
+ * The environment a session outside any team resumes in: neither the opener's `host` variables (as for sessionEnv)
+ * nor its teamrig session, so the resumed session is not taken for the opener, nor its plugin `bin` folders; the kit
+ * home set when it is not the default.
  */
-export function plainSessionEnv(env: Env, home: string | undefined, platform: NodeJS.Platform, isCacheBin: CacheBinTest, hostSession: readonly string[]): Env {
+export function plainSessionEnv(env: Env, home: string | undefined, platform: NodeJS.Platform, isCacheBin: CacheBinTest, host: HostVariables): Env {
   return {
-    ...withoutVariables(withoutPluginBins(env, platform, isCacheBin), [...hostSession, ...TEAMRIG_SESSION_VARIABLES]),
+    ...withoutVariables(launchEnvOf(withoutPluginBins(env, platform, isCacheBin), host), TEAMRIG_SESSION_VARIABLES),
     ...(home === undefined ? {} : { [ENV.home]: home }),
   };
 }

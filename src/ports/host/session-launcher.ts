@@ -76,6 +76,12 @@ export interface ChildEnvironment {
   /** The host's own login. A session of the host keeps these; no other program teamrig starts gets them. */
   readonly login: readonly string[];
   /**
+   * The variables the host sets for its tools only so what they run prints plain text, such as `NO_COLOR`. A tab or
+   * session started from a tool run never inherits them, as its AI CLI would draw its whole screen without color
+   * (T7479); a step keeps them, as its log is plain text. None is one of `session`. Left out, the host sets none.
+   */
+  readonly toolOutput?: readonly string[];
+  /**
    * The variables that start a session in a mode of the host's, such as an experimental one, which a session started
    * in it resumes only in. teamrig records those a session runs with and sets them again when it resumes that
    * session (src/open/host-modes.ts), so a resume from another environment keeps the mode. What is named here lands
