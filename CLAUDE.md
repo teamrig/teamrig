@@ -36,9 +36,10 @@ CLIs that read only it (`npm run docs:agents`): edit this file, never that one.
 - **Docs in the same pull request**: `dev-update-docs` says which page each kind of change touches.
 - **No private data**: no home paths, e-mail addresses, host names or secrets in code, tests, docs or commit
   messages; the scrub refuses them.
-- **Gates**: `npm run check` before you push; the pre-push hook runs the local gate, only its short checks on a
-  branch when `tools/ship/repos.json` sets `"mergeChecks": "changed"` (required CI then runs the whole suite on the
-  pull request). Never `--no-verify`.
+- **Gates**: the push is the gate: a plain `git push`, whose pre-push hook runs the local gate, only its short checks
+  on a branch when `tools/ship/repos.json` sets `"mergeChecks": "changed"` (required CI then runs the whole suite on
+  the pull request). Never run `npm run check` before a push: it repeats CI's whole suite on the host, 20 min or more
+  a run, and holds every queued step behind it. Run it only to reproduce a CI failure. Never `--no-verify`.
 
 ## Project skills
 

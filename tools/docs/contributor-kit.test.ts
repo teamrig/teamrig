@@ -89,6 +89,27 @@ describe('the contributor kit', () => {
     }
   });
 
+  // A queued `npm run check` before each push repeated CI's whole suite on a shared host, 20 min or more a run, and
+  // held every queued step behind it (T7542): the push's own gate and required CI are the checks.
+  it('makes the push the gate, ordering no npm run check before it in the rules, CONTRIBUTING.md or a skill', () => {
+    const checkBeforePush = [
+      /^\s*\d+\.\s+(?:Run\s+)?`npm run check`/m,
+      /`npm run check` before you push/,
+      /`npm run check` yourself first/,
+      /and `npm run check`\.\s*$/m,
+      /`npm run check` passes locally/,
+    ];
+    const template: DocFile = { path: '.github/pull_request_template.md', text: read('.github/pull_request_template.md') };
+    for (const doc of [...kit, template]) {
+      const text = doc.text.replace(/\n\s+/g, ' ');
+      for (const order of checkBeforePush) {
+        assert.doesNotMatch(doc.text, order, `${doc.path} orders npm run check before a push`);
+        assert.doesNotMatch(text, order, `${doc.path} orders npm run check before a push`);
+      }
+    }
+    assert.ok(rules.text.replace(/\s+/g, ' ').includes('Never run `npm run check` before a push'), 'CLAUDE.md forbids it');
+  });
+
   it('points every way into an issue or a pull request at the guide for outside people and their AI tools', () => {
     const guide = 'docs/issues-and-pull-requests.md';
     assert.ok(existsSync(join(ROOT, guide)), `${guide} exists`);

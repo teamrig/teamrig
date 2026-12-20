@@ -21,7 +21,7 @@ Docs land in the same pull request as the change they describe. What each kind o
 | A field in a stored file | its format number (CONTRIBUTING, Stored files) | the store's `fieldPaths` spec |
 | How we build or ship | `CONTRIBUTING.md`, `CLAUDE.md` and these skills, then `npm run docs:agents` to redraw the agents file from the rules | `tools/docs/contributor-kit.test.ts`, `tools/docs/agents-file.test.ts`, `tools/docs/skill-commands.test.ts` (each `teamrig` line a skill shows is one the CLI reads) |
 
-Then `npm run docs:check` (relative links, anchors and Mermaid diagram types) and `npm run check`.
+Then `npm run docs:check` (relative links, anchors and Mermaid diagram types); the push's gate and CI run the rest.
 
 ## Traps
 
