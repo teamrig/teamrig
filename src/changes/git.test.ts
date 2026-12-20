@@ -53,16 +53,35 @@ describe('the release index', () => {
 
   it("reads a component's release-please tag, with or without its v, and no other tag", () => {
     const at = '2026-11-18T12:00:00Z';
-    const tags = ['teamrig-v0.492.0', 'teamrig-0.491.0', 'my-pkg-v1.2.3-rc.1', 'nightly', 'teamrig-v0.1.x', '-v0.1.0'];
+    const tags = [
+      'teamrig-v0.492.0',
+      'teamrig-0.491.0',
+      'my-pkg-v1.2.3-rc.1',
+      'nightly',
+      'teamrig-v0.1.x',
+      '-v0.1.0',
+      'a_b.c-d9-v0.1.0',
+      'v1.0.0-2.0.0',
+      '1a-1.2.3',
+      'a--1.2.3',
+      'a-b-',
+      'x-1.2',
+    ];
     assert.deepEqual(
       parseReleaseTags(tags.map((name, index) => `${name}${F}${at}${F}t${index}`).join('\n')).map((release) => `${release.sha} ${release.version}`),
-      ['t0 0.492.0', 't1 0.491.0', 't2 1.2.3-rc.1'],
+      ['t0 0.492.0', 't1 0.491.0', 't2 1.2.3-rc.1', 't6 0.1.0', 't7 2.0.0'],
     );
   });
 
   it('reads a tag of any length in linear time', () => {
     const tag = (pairs: number): string => `${'a-'.repeat(pairs)}x${F}2026-11-18T12:00:00Z${F}t1`;
     assertGrowsLinearly('a long tag', tag, (text) => assert.deepEqual(parseReleaseTags(text), []), { base: 7_500 });
+  });
+
+  it('reads a tag of eight million words without overflowing the stack, with a version after them or none (T7195)', () => {
+    const words = 'a-'.repeat(8_000_000);
+    assert.deepEqual(parseReleaseTags(`${words}x${F}2026-11-18T12:00:00Z${F}t1`), []);
+    assert.deepEqual(parseReleaseTags(`${words}v1.2.3${F}2026-11-18T12:00:00Z${F}t2`), [{ version: '1.2.3', at: '2026-11-18T12:00:00.000Z', sha: 't2' }]);
   });
 
   it('lets a tag win over a commit naming its version, and sorts newest first', () => {
