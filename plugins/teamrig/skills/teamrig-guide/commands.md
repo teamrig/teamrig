@@ -2939,7 +2939,7 @@ Output:
 POSTED to web; web is reminded at its next prompt
 POSTED to 2 sessions (web, ops); each is reminded at its next prompt
 POSTED to ops; ops is reminded at its next prompt
-WAKES ops if its tab is idle, within about 3 minutes: about 27k W, warm cache, 0.03% of the week, on shop's budget line
+WAKES ops if its tab is idle, within about 3 minutes (due ~10:03 UTC): about 27k W, warm cache, 0.03% of the week, on shop's budget line
 POSTED to web; web is reminded at its next prompt
 WAKES web at 14:30 UTC if it has not seen the line by then and its tab is idle: about 210k W, cold, 0.23% of the week, on shop's budget line
 ```
