@@ -7,6 +7,7 @@ import { launchEnvOf, type HostVariables } from '../core/child-env.ts';
 import type { Env } from '../core/home.ts';
 import type { TerminalDeclaration } from '../plugin-api/index.ts';
 import type { Processes } from './processes.ts';
+import { keepShellArgv } from './tab-shell.ts';
 import { autoOrder, besideTerminal, paneLabel, windowClassAmong } from './terminal-places.ts';
 import type { TabRequest, Terminal } from './terminals.ts';
 
@@ -106,8 +107,8 @@ export function mintWakeToken(): string {
 export async function openTab(deps: TabOpenerDeps, choice: TerminalChoice, tab: TabRequest): Promise<OpenOutcome> {
   const reasons: string[] = [];
   const terminalDeps = { env: launchEnvOf(deps.env, deps.hostVariables), platform: deps.platform, processes: deps.processes, cwd: deps.cwd };
-  // The table of profiles stays here: only the row of the terminal that opens the tab goes to its port.
-  const { profiles, ...pane } = tab;
+  // The tables of profiles and shells stay here: only the rows of the terminal that opens the tab go to its port.
+  const { profiles, shells, ...pane } = tab;
   for (const terminal of await candidatesOf(choice, deps)) {
     const reach = await terminalPortOf(terminal, terminalDeps, deps.importer);
     if (reach.kind === 'refused') {
@@ -115,7 +116,9 @@ export async function openTab(deps: TabOpenerDeps, choice: TerminalChoice, tab: 
       continue;
     }
     const profile = profiles?.[terminal];
-    const answer = await reach.port.open({ ...pane, ...(profile === undefined ? {} : { profile }), identity: {}, wakeToken: mintWakeToken() });
+    const shell = shells?.[terminal];
+    const argv = shell === undefined ? pane.argv : keepShellArgv(shell, pane.argv);
+    const answer = await reach.port.open({ ...pane, argv, ...(profile === undefined ? {} : { profile }), identity: {}, wakeToken: mintWakeToken() });
     switch (answer.kind) {
       case 'opened':
         return { kind: 'opened', terminal, label: paneLabel(reach.declaration), pane: answer.pane, ...(answer.focusLost === true ? { focusLost: true } : {}) };

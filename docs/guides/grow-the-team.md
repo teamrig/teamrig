@@ -198,7 +198,8 @@ sequenceDiagram
   With `open.teamWindow: true`, each tab of the team's sessions opens in a Windows Terminal window of the team's
   own (`teamrig-<team>`), apart from other teams' tabs, a restore after a reboot included. `open.tabProfile` names
   the terminal profile those tabs open in, such as `{ "windows-terminal": "Windows PowerShell" }` (Windows Terminal,
-  Konsole and GNOME Terminal).
+  Konsole and GNOME Terminal), and `open.tabShell` the shell a tab stays open in once its AI CLI ends, such as
+  `{ "windows-terminal": "powershell" }`.
   It refuses any session but the lead when the host has no room for one more (`hire --yes` then hires it home):
   free memory over `open.headroom.floorMb` (unset: `delivery.queue.memoryFloorMb` plus `heavyReserveMb`, so a heavy
   queued step still has room) and the commit charge within `open.headroom.commitMaxPct` (92%), with the session

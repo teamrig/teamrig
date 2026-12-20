@@ -1892,6 +1892,23 @@ export const TAB_PROFILE_MAX_LENGTH = 64;
 export const TAB_PROFILE_PATTERN = /^[^\r\n-][^\r\n]*$/;
 
 /**
+ * The shells a tab can stay open in once its AI CLI ends (`open.tabShell`). Not cmd: its `/k` strips the outer quotes
+ * of the line it runs by rules an argument list cannot hold to, so a quoted program path would break.
+ */
+export const TAB_SHELLS = ['powershell', 'pwsh', 'bash', 'zsh', 'sh'] as const;
+
+/** A shell a tab can stay open in (`TAB_SHELLS`). */
+export type TabShell = (typeof TAB_SHELLS)[number];
+
+/** Whether `value` names a shell a tab can stay open in. */
+export function isTabShell(value: unknown): value is TabShell {
+  return TAB_SHELLS.some((shell) => shell === value);
+}
+
+/** `open.tabShell`: the shell each terminal's tabs stay open in, by the terminal's id; a terminal left out runs the AI CLI alone. */
+export type TabShells = Readonly<Partial<Record<TerminalId, TabShell>>>;
+
+/**
  * The room `teamrig open` and `teamrig hire --yes` need on the host before they add a session (src/sessions/headroom.ts),
  * and when `teamrig close` may end one to free it.
  */
@@ -1969,6 +1986,11 @@ export interface OpenConfig {
    * default profile, and one whose adapter names no profiles (`pane.profile`) ignores it (T7481).
    */
   readonly tabProfile: TabProfiles;
+  /**
+   * The shell each terminal's tabs of the team's sessions stay open in once the AI CLI ends, by terminal; a terminal
+   * left out runs the AI CLI alone, so its tab ends with it (T7481).
+   */
+  readonly tabShell: TabShells;
   /**
    * Each start of a session (`teamrig open`, a restart, a reopen) runs its AI CLI under `teamrig run`, so the task view
    * is drawn over the session's own tab on the overlay key (docs/design/overlay.md); off, the AI CLI starts directly.

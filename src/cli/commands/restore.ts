@@ -65,6 +65,7 @@ async function restoreTeamsOf(runtime: CliRuntime, teams: ReadonlyMap<string, Tr
       terminal: config.open.terminal,
       teamWindow: config.open.teamWindow,
       tabProfile: config.open.tabProfile,
+      tabShell: config.open.tabShell,
       areaBySession: indexMarks(marks).areaBySession,
       closed: new Set(roster.ids.flatMap((id) => closedOf(records, id)?.hostSession ?? [])),
       moved: config.team?.moved,
@@ -149,6 +150,7 @@ async function openRestoredTab(runtime: CliRuntime, tab: ReopenTab, terminal: Te
       terminal: terminal ?? team.terminal,
       teamWindow: team.teamWindow,
       tabProfiles: team.tabProfile,
+      tabShells: team.tabShell,
       focus: 'keep',
       resume: tab.hostSession,
       ...(tab.effort === undefined ? {} : { effort: tab.effort }),
@@ -176,7 +178,7 @@ async function openRestoredTab(runtime: CliRuntime, tab: ReopenTab, terminal: Te
     argv,
     window,
     focus: 'keep',
-    ...(team === undefined ? {} : { profiles: team.tabProfile }),
+    ...(team === undefined ? {} : { profiles: team.tabProfile, shells: team.tabShell }),
   });
   return reopenOutcomeOf(runtime, outcome, tab.folder, argv);
 }

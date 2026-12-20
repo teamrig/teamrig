@@ -159,6 +159,20 @@ describe('teamrig open', () => {
     assert.deepEqual(others.started[0]?.args.slice(0, 4), ['-w', '0', 'new-tab', '--title']);
   });
 
+  it('runs the tab under the shell open.tabShell names for the terminal that opens it, so the shell stays once the AI CLI ends (T7481)', async () => {
+    const commandOf = (args: readonly string[] | undefined): readonly string[] => (args === undefined ? [] : args.slice(args.indexOf('--') + 1));
+    const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
+    const kept = await new CliHarness({ ...TEAM, open: { tabShell: { 'windows-terminal': 'powershell' } } }).run(['open', 'alpha'], { probe: FOLDERS, processes, platform: 'win32' });
+    assert.equal(kept.code, EXIT.ok, kept.stdout.join('\n'));
+    const command = commandOf(processes.started[0]?.args);
+    assert.deepEqual(command.slice(0, 3), ['powershell', '-NoExit', '-Command']);
+    assert.match(command[3] ?? '', /^& '/);
+    const others = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
+    const alone = await new CliHarness({ ...TEAM, open: { tabShell: { konsole: 'bash' } } }).run(['open', 'alpha'], { probe: FOLDERS, processes: others, platform: 'win32' });
+    assert.equal(alone.code, EXIT.ok, alone.stdout.join('\n'));
+    assert.notEqual(commandOf(others.started[0]?.args)[0], 'powershell', 'no row for the terminal: the AI CLI runs alone');
+  });
+
   describe('focus (T2510)', () => {
     const OPEN_MEETING: Meeting = { startedAt: '2030-01-08T09:30:00.000Z', by: 'lead', endedAt: null, since: null, carried: [], kind: 'daily' };
 

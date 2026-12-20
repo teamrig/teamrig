@@ -25,7 +25,7 @@ import {
   SERVICE_ROLE_LIMITS,
 } from './limits.ts';
 import { parseConfig } from './parse.ts';
-import { TAB_PROFILE_MAX_LENGTH, TAB_PROFILE_PATTERN } from './types.ts';
+import { TAB_PROFILE_MAX_LENGTH, TAB_PROFILE_PATTERN, TAB_SHELLS } from './types.ts';
 import { KEEP_RULE_PATTERN } from '../permissions/allow-rules.ts';
 import { SERVICE_COMMANDS } from '../permissions/service-commands.ts';
 import { SHARED_METHOD_NAMES } from '../db-write-guard/verbs.ts';
@@ -520,6 +520,13 @@ describe('config.schema.json', () => {
     assert.deepEqual(isRecord(keys) ? keys['enum'] : undefined, [...TERMINAL_IDS]);
     const name = nodeAt(schema, 'open.tabProfile.*');
     assert.deepEqual([name['minLength'], name['maxLength'], name['pattern']], [1, TAB_PROFILE_MAX_LENGTH, TAB_PROFILE_PATTERN.source]);
+  });
+
+  it('takes the tab shells the parser takes: a terminal teamrig opens tabs in, a shell of TAB_SHELLS (T7481)', async () => {
+    const schema = await loadSchema();
+    const keys = nodeAt(schema, 'open.tabShell')['propertyNames'];
+    assert.deepEqual(isRecord(keys) ? keys['enum'] : undefined, [...TERMINAL_IDS]);
+    assert.deepEqual(nodeAt(schema, 'open.tabShell.*')['enum'], [...TAB_SHELLS]);
   });
 
   it('takes the github accept labels the parser takes', async () => {

@@ -3,7 +3,7 @@ import { DEFAULT_HOST } from '../../composition/adapters.ts';
 import { describeLaunch, describeRestriction, launchModelProblem, launchOf, restrictionOf, terminalOf } from '../../config/launch.ts';
 import type { ConfigIssue } from '../../config/reader.ts';
 import type { Roster } from '../../config/roster.ts';
-import { isEffortLevel, isTerminalChoice, TERMINALS, type EffortLevel, type KitConfig, type LaunchConfig, type LaunchRestriction, type TabProfiles, type TerminalChoice } from '../../config/types.ts';
+import { isEffortLevel, isTerminalChoice, TERMINALS, type EffortLevel, type KitConfig, type LaunchConfig, type LaunchRestriction, type TabProfiles, type TabShells, type TerminalChoice } from '../../config/types.ts';
 import { splitAddress } from '../../core/address.ts';
 import { errorMessage } from '../../core/guards.ts';
 import { ENV, KIT_NAME, resolveKitHome, type Env, type TeamPaths } from '../../core/home.ts';
@@ -120,6 +120,8 @@ export interface SessionTab {
   readonly teamWindow: boolean;
   /** The profile each terminal opens the tab in (`open.tabProfile`). */
   readonly tabProfiles: TabProfiles;
+  /** The shell each terminal keeps the tab open in once the AI CLI ends (`open.tabShell`). */
+  readonly tabShells: TabShells;
   /** The Claude Code session to resume (`open --resume`); the automatic restart never resumes one. */
   readonly resume?: string;
   /** Whether the new tab takes the focus (T2510): only one the human asked for, outside a meeting. */
@@ -174,7 +176,7 @@ export async function openSessionTab(runtime: CliRuntime, tab: SessionTab): Prom
     ...(tab.prompt === undefined ? ['--no-prompt'] : ['--encoded-prompt', encodePrompt(tab.prompt)]),
   ];
   const window = teamWindowOf(tab.teamWindow, tab.team);
-  return { outcome: await openTab(tabOpenerOf(runtime), tab.terminal, { title: sessionDisplay(tab.team, tab.name), folder: tab.project, argv, window, focus: tab.focus, profiles: tab.tabProfiles }), argv };
+  return { outcome: await openTab(tabOpenerOf(runtime), tab.terminal, { title: sessionDisplay(tab.team, tab.name), folder: tab.project, argv, window, focus: tab.focus, profiles: tab.tabProfiles, shells: tab.tabShells }), argv };
 }
 
 /**
@@ -313,7 +315,7 @@ export async function openSession(caller: CliRuntime, kit: Kit, config: KitConfi
   if (admission.kind === 'busy') {
     throw new RefusedError(admitBusyText(what));
   }
-  const opening = openSessionTab(runtime, { team, id, name, project: folder, prompt, terminal, teamWindow: config.open.teamWindow, tabProfiles: config.open.tabProfile, focus, ...(resume === undefined ? {} : { resume }) });
+  const opening = openSessionTab(runtime, { team, id, name, project: folder, prompt, terminal, teamWindow: config.open.teamWindow, tabProfiles: config.open.tabProfile, tabShells: config.open.tabShell, focus, ...(resume === undefined ? {} : { resume }) });
   const { outcome, argv } = await opening.catch(async (error: unknown) => {
     await dropTabHold(runtime, kit.paths, config, admission.holdId);
     throw error;

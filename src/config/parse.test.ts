@@ -2522,7 +2522,7 @@ describe('parseConfig', () => {
   it('reads the terminal teamrig open uses and the room it needs, refusing a terminal it does not know or a bad size', () => {
     assert.deepEqual(parseConfig(ROSTER).config.open, DEFAULT_OPEN);
     assert.deepEqual([DEFAULT_OPEN.headroom.floorMb, DEFAULT_OPEN.headroom.loadMinutes], [undefined, 5], 'a tab floor unset is the queue floor plus a heavy reserve; a tab holds its MB 5 minutes');
-    const chosen = { terminal: 'tmux', teamWindow: true, tabProfile: { 'windows-terminal': 'Windows PowerShell', konsole: 'Shell' }, overlay: true, overlayKey: 'Ctrl+O', headroom: { sessionMb: 900, commitMaxPct: 95, closeIdleMinutes: 120, floorMb: 3000, loadMinutes: 8 } };
+    const chosen = { terminal: 'tmux', teamWindow: true, tabProfile: { 'windows-terminal': 'Windows PowerShell', konsole: 'Shell' }, tabShell: { 'windows-terminal': 'powershell', konsole: 'zsh' }, overlay: true, overlayKey: 'Ctrl+O', headroom: { sessionMb: 900, commitMaxPct: 95, closeIdleMinutes: 120, floorMb: 3000, loadMinutes: 8 } };
     const set = parseConfig({ ...ROSTER, open: chosen });
     assert.deepEqual(set.issues, []);
     assert.deepEqual(set.config.open, { ...chosen, idle: DEFAULT_IDLE, restriction: { sessions: {} } });
@@ -2544,6 +2544,17 @@ describe('parseConfig', () => {
     assert.deepEqual(config.open.tabProfile, { iterm2: 'Hotkey' }, 'each good row stays; a bad one is left out');
     assert.deepEqual(paths(parseConfig({ ...ROSTER, open: { tabProfile: 'Windows PowerShell' } }).issues), ['open.tabProfile']);
     assert.deepEqual(paths(parseConfig({ ...ROSTER, open: { headroom: 5 } }).issues), ['open.headroom']);
+  });
+
+  it('reads the shell each terminal keeps a tab open in, refusing a key no terminal has and a shell it does not take (T7481)', () => {
+    assert.deepEqual(DEFAULT_OPEN.tabShell, {}, 'unset, every tab runs the AI CLI alone');
+    const tabShell = { auto: 'bash', wezterm: 'bash', 'windows-terminal': 'cmd', konsole: 'fish', tmux: 1, 'gnome-terminal': 'bash', iterm2: 'zsh' };
+    const { config, issues } = parseConfig({ ...ROSTER, open: { tabShell } });
+    assert.deepEqual(paths(issues).sort(), ['open.tabShell.auto', 'open.tabShell.konsole', 'open.tabShell.tmux', 'open.tabShell.wezterm', 'open.tabShell.windows-terminal']);
+    assert.match(issues.find((issue) => issue.path === 'open.tabShell.windows-terminal')?.message ?? '', /expected one of powershell, pwsh, bash, zsh, sh/);
+    assert.match(issues.find((issue) => issue.path === 'open.tabShell.wezterm')?.message ?? '', /is not a terminal/);
+    assert.deepEqual(config.open.tabShell, { 'gnome-terminal': 'bash', iterm2: 'zsh' }, 'each good row stays; a bad one is left out');
+    assert.deepEqual(paths(parseConfig({ ...ROSTER, open: { tabShell: 'powershell' } }).issues), ['open.tabShell']);
   });
 
   it('reads the most tabs a team keeps open: unset is no cap, and 0, 1001 or a string is refused', () => {

@@ -5855,7 +5855,8 @@ Flags:
   `x-terminal-emulator`, `headless` or `print`; default the session's [launch.<id>.terminal], else the config's
   `open.terminal` (`auto`), which every reopen (a refresh restart, the idle pass, a meeting, a restore) reads too. With [open.teamWindow]
   on, a Windows Terminal tab opens in the team's own window, `teamrig-<team>`; [open.tabProfile] names the profile
-  each terminal opens it in (Windows Terminal, Konsole, GNOME Terminal). `headless` runs the session with no
+  each terminal opens it in (Windows Terminal, Konsole, GNOME Terminal), and [open.tabShell] the shell the tab stays
+  open in once the AI CLI ends. `headless` runs the session with no
   window, an opt-in `auto` never picks: under `conhost --headless` on Windows, else in a detached tmux session
   `teamrig-<title>` (watch it with `tmux attach -t`).
 - `--project <dir>`: the folder to open in; default the config's `launch.<id>.project`, else `team.project`, else

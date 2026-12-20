@@ -101,6 +101,9 @@ when none is open, so each team's tabs stay apart; the other terminals open as b
 [open.tabProfile] names the terminal's own profile those tabs open in, per terminal, such as
 `{ "windows-terminal": "Windows PowerShell" }`: Windows Terminal, Konsole and GNOME Terminal open it, the other
 terminals name no profiles; a terminal left out opens its default profile.
+[open.tabShell] keeps a tab open in a shell once its AI CLI ends, per terminal, such as
+`{ "windows-terminal": "powershell" }`: `powershell` and `pwsh` run it under `-NoExit`, `bash`, `zsh` and `sh` run
+it, then an interactive shell; a terminal left out runs the AI CLI alone, so its tab ends with it.
 The new tab runs `claude`, so Claude Code must be on that terminal's PATH.
 
 ## The status line (optional)
