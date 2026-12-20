@@ -94,18 +94,15 @@ function permissionTexts(settings: JsonRecord, key: string): readonly string[] {
 
 /**
  * The texts of a list under `userSettings.globalPermissionGrants`, the Shared scope in `~/.gemini/config/config.json`
- * that Antigravity CLI also enforces (proved live on `agy 1.6.1`).
+ * that Antigravity CLI also enforces (proved live on `agy 1.6.1`). Kept for `blockRules` (`AUTOMODE-BLOCKED`) only and
+ * not merged into `denyRules.read`: `globalPermissionGrants` is unproved on older `1.5.x` releases, so doctor's secret
+ * deny-line check (`missingDenyLines`) must not treat a line in `config.json` as protecting a secret on them.
  */
 function sharedGrantTexts(settings: JsonRecord, key: string): readonly string[] {
   const userSettings = settings[USER_SETTINGS_KEY];
   const grants = isRecord(userSettings) ? userSettings[GLOBAL_GRANTS_KEY] : undefined;
   const list = isRecord(grants) ? grants[key] : undefined;
   return Array.isArray(list) ? list.filter((rule): rule is string => typeof rule === 'string') : [];
-}
-
-/** Deny rules from either CLI `settings.json` (`permissions.deny`) or shared `config.json` (`userSettings.globalPermissionGrants.deny`). */
-function denyTexts(settings: JsonRecord): readonly string[] {
-  return [...permissionTexts(settings, DENY_KEY), ...sharedGrantTexts(settings, DENY_KEY)];
 }
 
 /**
@@ -179,7 +176,7 @@ function homeDenyLines(platform: NodeJS.Platform, userHome: string): readonly st
 /** The permissions port of the Antigravity CLI adapter, over the person's own settings file where `paths` puts it. */
 export const antigravityPermissions = (
   paths: Pick<HostPaths, 'home' | 'userSettings' | 'folderSettings'>,
-  platform: HostDeps['platform'] = 'linux',
+  platform: HostDeps['platform'],
 ): HostPermissions => {
   const path = platform === 'win32' ? win32 : posix;
   return {
@@ -189,8 +186,10 @@ export const antigravityPermissions = (
     read,
     denyLines: (targetPlatform, userHome) =>
       userHome === '' ? [...DENY_LINES] : [...DENY_LINES, ...homeDenyLines(targetPlatform, userHome)],
+    // Shared config.json is included for blockRules (AUTOMODE-BLOCKED) only; denyRules.read reads permissions.deny
+    // alone so missingDenyLines does not assume config.json enforces secret deny lines on unproved 1.5.x builds.
     denyRules: {
-      ...jsonSettingsDenyRules(paths, denyTexts, `${PERMISSIONS_KEY}.${DENY_KEY}`, {
+      ...jsonSettingsDenyRules(paths, (settings) => read(settings).deny, `${PERMISSIONS_KEY}.${DENY_KEY}`, {
         blockRules,
         extraPlaces: (userHome) => [{ kind: 'file', loads: 'always', path: path.join(paths.home(userHome), SHARED_CONFIG_FILE) }],
       }),

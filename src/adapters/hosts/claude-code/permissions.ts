@@ -272,8 +272,9 @@ function managedFolder(env: HostDeps['env'], platform: HostDeps['platform']): st
 }
 
 /**
- * Managed settings file and drop-in directory (`managed-settings.d/*.json`, skipping dotfiles), always loaded by
- * Claude Code alongside user, project and local settings.
+ * Managed settings file and drop-in directory (`managed-settings.d/*.json`, skipping dotfiles;
+ * see https://code.claude.com/docs/en/settings#managed-settings), always loaded by Claude Code alongside user, project
+ * and local settings files. OS policy stores and server-managed settings are not files on disk and are not read here.
  */
 function managedPlaces(env: HostDeps['env'], platform: HostDeps['platform']): readonly HostRulesPlace[] {
   const path = platform === 'win32' ? win32 : posix;
@@ -293,8 +294,8 @@ function managedPlaces(env: HostDeps['env'], platform: HostDeps['platform']): re
 /** The permissions port of the Claude Code adapter, over the person's own settings file where `paths` puts it. */
 export const hostPermissions = (
   paths: Pick<HostPaths, 'userSettings' | 'folderSettings'>,
-  env: HostDeps['env'] = {},
-  platform: HostDeps['platform'] = 'linux',
+  env: HostDeps['env'],
+  platform: HostDeps['platform'],
 ): HostPermissions => ({
   document: jsonSettingsDocument((userHome) => paths.userSettings(userHome), BACKUP_NAME),
   allowSetting: `${PERMISSIONS_KEY}.${ALLOW_KEY}`,

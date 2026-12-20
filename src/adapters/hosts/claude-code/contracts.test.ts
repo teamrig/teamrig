@@ -209,7 +209,7 @@ describeContracts({
     bind({ contract: TRANSCRIPT_CONTRACT, make: () => ({ port: transcriptReader, world: transcriptWorld }) }),
     bind({ contract: USAGE_CONTRACT, make: () => ({ port: usageMeter, world: usageWorld }) }),
     bind({ contract: STATUS_LINE_CONTRACT, make: () => ({ port: statusLine, world: statusLineWorld }) }),
-    bind({ contract: PERMISSIONS_CONTRACT, make: () => ({ port: hostPermissions(hostPaths({}, 'linux')), world: permissionsWorld }) }),
+    bind({ contract: PERMISSIONS_CONTRACT, make: () => ({ port: hostPermissions(hostPaths({}, 'linux'), {}, 'linux'), world: permissionsWorld }) }),
     bind({ contract: PLUGIN_CONTRACT, make: () => ({ port: hostPlugin, world: pluginWorld }) }),
     bind({ contract: MODELS_CONTRACT, make: () => ({ port: hostModels, world: modelsWorld }) }),
     bind({ contract: STEPS_CONTRACT, make: () => ({ port: hostSteps, world: stepsWorld }) }),

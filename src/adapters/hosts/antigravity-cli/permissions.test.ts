@@ -6,7 +6,7 @@ import { declaration } from './declaration.ts';
 import { hostPaths } from './paths.ts';
 import { antigravityPermissions as permissionsOver } from './permissions.ts';
 
-const antigravityPermissions = permissionsOver(hostPaths('linux'));
+const antigravityPermissions = permissionsOver(hostPaths('linux'), 'linux');
 
 describe('antigravityPermissions', () => {
   it('names permissions.allow, permissions.deny, and has no trusted routes', () => {
@@ -183,7 +183,7 @@ describe('antigravityPermissions: settings layers and per-file denyRules', () =>
     ]);
   });
 
-  it('reads deny lines and block rules per file text from both settings.json and shared config.json', () => {
+  it('reads block rules from shared config.json while keeping denyRules.read to permissions.deny alone', () => {
     const { denyRules } = antigravityPermissions;
     assert.ok(denyRules.blockRules !== undefined);
     const sharedText = JSON.stringify({
@@ -194,7 +194,12 @@ describe('antigravityPermissions: settings layers and per-file denyRules', () =>
         },
       },
     });
-    assert.deepEqual(denyRules.read(sharedText), { ok: true, value: ['read_file(.env)', 'command(teamrig queue)'] });
+    // Shared config.json grants are kept for AUTOMODE-BLOCKED only, not counted as holding secret deny lines.
+    assert.deepEqual(denyRules.read(sharedText), { ok: true, value: [] });
+    assert.deepEqual(denyRules.read(JSON.stringify({ permissions: { deny: ['read_file(.env)'] } })), {
+      ok: true,
+      value: ['read_file(.env)'],
+    });
     assert.deepEqual(denyRules.blockRules(sharedText, 'teamrig'), {
       ok: true,
       value: [

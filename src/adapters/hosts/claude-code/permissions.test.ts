@@ -4,7 +4,7 @@ import type { HostTrustedRoutes, JsonRecord, PermissionsAnswer, TrustedRoutesPla
 import { hostPaths } from './paths.ts';
 import { DEFAULTS_ITEM, hostPermissions as permissionsOver, secretDenyLines } from './permissions.ts';
 
-const hostPermissions = permissionsOver(hostPaths({}, 'linux'));
+const hostPermissions = permissionsOver(hostPaths({}, 'linux'), {}, 'linux');
 
 function routesOf(): HostTrustedRoutes {
   const { routes } = hostPermissions;
