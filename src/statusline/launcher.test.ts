@@ -80,8 +80,9 @@ function launch(fixture: KitFixture, args: readonly string[], input: string, kit
       env: { ...process.env, CLAUDE_CONFIG_DIR: configDir, TEAMRIG_HOME: kitHome, TEAMRIG_TEAM: 'app', ...env },
       cwd: root,
     });
-    // Node runs a script by its real path, so the launcher names its kit home that way: /private/var under macOS's /var.
-    return { status: result.status, stdout: result.stdout, stderr: result.stderr, kitHome: realpathSync.native(kitHome) };
+    // Node's loader runs a script by its real path as fs.realpathSync reads it, so the launcher names its kit home that
+    // way: macOS's /var link resolved to /private/var, a Windows 8.3 short name kept (realpathSync.native expands it).
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr, kitHome: realpathSync(kitHome) };
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
