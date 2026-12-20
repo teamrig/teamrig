@@ -4386,6 +4386,10 @@ why and exits 0, so the tab is never left on an error that offers to run its old
 A close also takes the session off the restore list, so a reboot's [restore](#teamrig-restore-run) leaves it closed.
 When it cannot (`WARN the restore entry of <id> was not dropped`), the session is still closed, but the next restore
 may reopen it: close it again then.
+A session running in a second tab beside its own (a later tab its launcher started while its record named an ended
+process) has that second tab closed first, whatever its quiet, and no idle check: `CLOSED second tab of <name>
+(session <id>): launcher <pid> (AI CLI process <pid>); its own tab runs on`. Its own tab is kept; a later close
+closes it by the checks above.
 
 Flags:
 
@@ -5785,7 +5789,10 @@ It refuses any session, the lead too, that already runs in a Claude Code, as [te
 tells it (its recorded process still runs Claude Code, started before the record and bound to no other session
 since), naming that process: a second one would work beside it on the same tasks. Use its tab, or end it first. It
 refuses too while the system cannot tell whether that process still runs (it is alive but would not be described, as on
-a host at full CPU), saying why: try again, or end that one first.
+a host at full CPU), saying why: try again, or end that one first. When its record names a process that has ended (its
+start hook timed out, so the record was never rewritten), a tab teamrig's launcher still runs for it counts as its run,
+the earliest one, so it is refused all the same; a later tab of that session is told to stop at its start, and
+[teamrig close](#teamrig-close) ends it.
 
 A session the lead closed while idle ([teamrig close](#teamrig-close)) goes on in its last Claude Code session (`claude --resume`) when that is small and
 recent enough by the `--resume` limits below, with a first prompt to read its inbox and list again; else it opens
