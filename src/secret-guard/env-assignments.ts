@@ -36,7 +36,13 @@ const WORD_GAP = /\s+/;
  * tab (`cat -n`), or a file and line number ending in `:` (grep), so a key after one is still a block map's (T7305).
  * Matched against the one word `followsProse` cuts out, never against the line, so a long line costs no backtracking.
  */
-const PROSE_WORD = /^[A-Za-z][\w'.)]*$/;
+const PROSE_WORD = /^[A-Za-z][\w'.)-]*$/;
+/**
+ * A word of prose that ends a clause before the key (`the card: PASS: ...`, `verdict, PASS: ...`): letters, then one
+ * `:` or `,`. No dot, so a file name grep prints before a line (`values.yaml:`) is still an output's own prefix, and a
+ * key after it keeps its block map's reading.
+ */
+const CLAUSE_WORD = /^[A-Za-z][\w')-]*[:,]$/;
 /** The space between a word of prose and the key after it. */
 const SPACE = ' ';
 /** The punctuation that ends a sentence or a clause after a word, which is not part of the value before it. */
@@ -159,7 +165,8 @@ function followsProse(text: string, at: number): boolean {
   if (wordEnd === at) return false;
   let wordStart = wordEnd;
   while (wordStart > 0 && !WORD_GAP.test(text.charAt(wordStart - 1))) wordStart -= 1;
-  return PROSE_WORD.test(text.slice(wordStart, wordEnd));
+  const word = text.slice(wordStart, wordEnd);
+  return PROSE_WORD.test(word) || CLAUSE_WORD.test(word);
 }
 
 /** True when the key at `at` in `text` opens a flow map: a `{` or a `,` comes right before it on its line. */

@@ -335,6 +335,34 @@ describe('GIT_WORKTREES', () => {
     }
   });
 
+  it('reads every local value of the keys a pattern matches, in order, none when none matches, unknown outside a repository (T5398)', () => {
+    const { repo } = repoWithWorktree('wt-config-read');
+    try {
+      const pattern = String.raw`^credential\..*\.helper$`;
+      assert.deepEqual(git.localConfigMatching(repo.dir, pattern), [], 'none set: no entry');
+      const key = 'credential.https://example.test.helper';
+      git.setLocalConfig(repo.dir, key, ['', "!'/opt/node' 'a\nb' git-credential"]);
+      git.setLocalConfig(repo.dir, 'credential.https://example.test.useHttpPath', ['true']);
+      assert.deepEqual(git.localConfigMatching(repo.dir, pattern), [
+        { key, value: '' },
+        { key, value: "!'/opt/node' 'a\nb' git-credential" },
+      ]);
+      assert.equal(git.localConfigMatching(join(tmpdir(), 'teamrig-no-such-repo'), pattern), undefined);
+    } finally {
+      repo.remove();
+    }
+  });
+
+  it('reads no config key pattern git would read as an option, running nothing (T5398)', () => {
+    const calls: (readonly string[])[] = [];
+    const recording = worktreeGit((_dir, args) => {
+      calls.push(args);
+      return { status: 0, stdout: '', stderr: '' };
+    });
+    assert.equal(recording.localConfigMatching('/repo', '--global'), undefined);
+    assert.deepEqual(calls, []);
+  });
+
   it('refuses a config key or value git would read as an option, running nothing (T4897)', () => {
     const calls: (readonly string[])[] = [];
     const recording = worktreeGit((_dir, args) => {

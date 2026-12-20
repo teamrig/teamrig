@@ -176,7 +176,7 @@ describe('ownerApprovalVerdict', () => {
   it('asks the carry rule it is given about the approved commit, and refuses with its reason', async () => {
     const world = worldOf();
     const askedAbout: string[] = [];
-    const carry = (approved: string): string => {
+    const carry = async (approved: string): Promise<string> => {
       askedAbout.push(approved);
       return 'the range names other work';
     };

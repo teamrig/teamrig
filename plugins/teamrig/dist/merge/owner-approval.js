@@ -14,7 +14,7 @@ const refused = (reason) => ({ kind: 'refused', reason });
  * under main's shas (landedRun). An equal sha carries at once; a range git cannot read, or an approved commit with no
  * work of its own, never does.
  */
-export const rebasedCarry = (workCommits, base, head) => (approved) => {
+export const rebasedCarry = (workCommits, base, head) => async (approved) => {
     if (approved === head)
         return undefined;
     const approvedWork = workCommits(base, approved);
@@ -58,7 +58,7 @@ export async function ownerApprovalVerdict(setup, ports, task, carry) {
     const { challenge } = ownerProof;
     if (challenge.commit === null)
         return refused(`${label}, but the owner's proof names no commit`);
-    const carried = carry(challenge.commit);
+    const carried = await carry(challenge.commit);
     if (carried !== undefined)
         return refused(`${label}: ${carried}; the new work needs the owner's approval again`);
     const expected = { team, hostId: await ports.hostId(), act: ownerDecideAct(team, task.id, answer), commit: challenge.commit, cardDigest: challenge.cardDigest };

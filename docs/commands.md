@@ -116,6 +116,11 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       the pane: to n hours from now, 09:00 on the team's clock tomorrow or next Monday, or a time; kept
       in the task's history as the owner's, the session told with no wake; refused on a task that
       waits on no decision or approval of the owner, a time gone by, and where Claude Code sets $CLAUDECODE
+  owner pin <host> [--preview] [--rollback]   the owner pins an outside terminal host (terminalHosts) to its
+      files as they are now, or with --rollback back to the pin before it: shows the two versions and the
+      files that differ, runs that version once for its capabilities, and refuses one that does not answer
+      or speaks no interface teamrig needs; the pin replaced is kept to go back to; --preview pins nothing;
+      every form is refused where an agent runs it, as each runs code not pinned yet
   owner wake <[team/]id|name> [--terminal <name>] [--project <dir>]   the owner wakes one session from the
       pane: a running idle tab gets an inbox line that wakes it at once to work its list (none more while
       that ask waits), a closed one opens in a new tab; refused on a tab in a turn, at a tool call or with
@@ -195,7 +200,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       restore log
   kit uninstall [--yes]        takes teamrig's handlers out of each hooks file of yours whose host runs the
       kit launcher, only those running this kit home's (your own and another kit home's stay, the old file is
-      backed up), then removes the launcher, its shims, the current records and every kept version, and last
+      backed up), then the secret deny lines and git hook blocks the install record says install added,
+      only those (a block you changed stays), then removes the launcher, its shims, the current records and every kept version, and last
       takes the bin folder off your PATH; teams, backups and the install clone stay; without --yes it counts
       what would go and removes nothing; a hooks file it cannot edit refuses the run first; only the person
       runs it; a file a running process holds stays (exit 1)
@@ -235,7 +241,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       the checkout is behind origin's main as last fetched (only when it is), today's scheduled meetings
       it is in (the lead: all), the replies it owes (only when it owes any), the unread inbox lines
       (marked read), the session's tasks, the other sessions' tasks waiting on it, the check flags it acts on (the lead: all) and the week's use
-      (not measured on a host whose transcripts it cannot read); --all: the tasks and flags in full,
+      (not measured on a host whose transcripts it cannot read); first re-wires a team repository's
+      git credential helper still naming an old teamrig; --all: the tasks and flags in full,
       and every task waiting on it
   meeting start | meeting agenda | meeting end [--session <id|name>]   the lead's daily meeting with
       the owner: start holds messages to the lead until its end (one starting CRITICAL goes; the hook
@@ -298,7 +305,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       --priority: p0 (urgent, right now), a level of register.priorities, or blocker, above p0: its owner
       drops everything and fixes it now; a blocker says why in its description and follows no task but a blocker
       --description: what the task is and why, in plain words for a person (newlines kept, at most 2,000
-      characters), needed unless register.requireDescription is off; show prints it under the title
+      characters), needed unless register.requireDescription is off; show prints it under the title.
+      Write it in sections, "What: <one plain sentence> Why: .. Done when: <the proof> Details: ..":
+      add and update print a NOTE naming the ones it lacks, and show prints each as its own block
       --after: the tasks to finish before this one starts; its line shows "after T5"
       --size: what the task still costs, in percent of the weekly usage limit (1.5 or 1.5%); plan sums
       the week's sizes against what is left of the limit
@@ -443,9 +452,12 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       sha256 of its bytes now (core rule 11), so a card may hand it to the owner; an edit needs a new
       audit; the task's owner gets an inbox line; REFUSED for a file that calls gh, or a git command
       reaching a remote (push, fetch, pull, clone, ls-remote, remote update, submodule update), on the
-      human's own login, naming each call, for one that installs or upgrades Node in place with no line
-      saying every session stops, or in a script no prompt before the install, and for a Node step
-      that loads anything but a node: built-in named by a literal, naming each load; each Node call that runs other code (child_process, vm,
+      human's own login, naming each call (a git call whose own options blank every credential helper
+      and ssh, -c credential.helper= -c protocol.ssh.allow=never, logs in only by a token typed at
+      git's prompt and passes), for one that installs or upgrades Node in place with no line saying
+      every session stops, or in a script no prompt before the install, and for a Node step that
+      loads anything but a node: built-in named by a literal, naming each load; each Node call that
+      runs other code (child_process, vm,
       eval, createRequire) is printed for the reader to clear;
       --team <child>: the reviewer on a team above audits a task of that team below
   audit T<n> --verdict "<what the review found>" [--note ..] [--team <child>]   the security reviewer
@@ -469,6 +481,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   trim   the week trim as a dry run, nothing moves: the week's forecast (use so far plus planned
       work), the tasks that would move to next week to bring it under budget.targetPct, lowest
       priority first, and the count a trim never moves (blocker, p0, in progress, waited on, due)
+  trim apply [--keep <T1,T2>]   the lead moves the trim's tasks to next week, --keep never moving
+      the tasks it names; the day's record is written first and the last line names its undo
+  trim undo [<YYYY-MM-DD>] [--yes]   puts a day's newest trim back (default: the newest day with
+      one), a dry run unless --yes (the lead); a task replanned since is skipped, its tag standing
   verify [--session <id|name>]   the session's verifying tasks, oldest first, each with its proof and
       the date to verify by, then its done tasks still watched for a sighting (--watch)
   stats [--range 7d|30d|90d|180d|1y|all] [--session <id|name>] [--tree]   the register's numbers
@@ -825,7 +841,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       (its ref), the caller owns that task, the caller's leader approved it with a note naming the full
       40-hex head (a root team's lead needs no one), and the pull request is open, no draft, on its default
       branch and at the full head --head names, or at that head's same commits rebased onto a newer base,
-      patch for patch (a CARRIED line says so); --check prints what it would do and writes nothing
+      patch for patch (a CARRIED line says so); with the owner proof on, a task that waited on the
+      owner's approval also needs the owner's signed approve of that head or one it carries to;
+      --check prints what it would do and writes nothing
   pr merge <owner/name#n> --head <sha> [--check]   lands that pull request with the same gates, also
       refused while it conflicts, is queued already or its head's checks have not all passed: into its
       merge queue where the repository has one, else merged by rebase, both pinned to the head read
@@ -877,7 +895,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   budget setup [--over <action>] [--escalate <mode>] [--quiet <HH:MM-HH:MM>|off]
       [--quiet-action <action>] [--off] [--yes]
       (the lead only) writes the team's budget policy into its config and turns the budget on (--off:
-      off); without --yes it shows the change and writes nothing; flags left out keep their values
+      off); without --yes it shows the change and writes nothing; flags left out keep their values; once the
+      owner enrolled a key (owner.proof), --yes runs only in the owner's own run, after that key signs it
   budget rollup [--from <day>] [--to <day>] [--apply] [--rewrite]
       the team's closed UTC days (from the day after the newest on disk, through yesterday) as a file a day of use
       by class and task; without --apply it only counts them; --rewrite also replaces a day that reads differently
@@ -955,8 +974,11 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       AI CLI as setup hosts does, or only the one --host names, then gives those AI CLIs the task UI: docked
       where one installs plugins (the old teamrig-pane name uninstalled), else the pinned standalone UI
       fetched into the kit home; then makes teamrig the status line and syncs its allow rules in each AI CLI
-      that draws or keeps them, as statusline install and automode install do, turns off the tab title of
-      its own where one writes it, and on Windows sets up the logon check and shortcut as restore install
+      that draws or keeps them, as statusline install and automode install do, adds the secret deny lines
+      each one that keeps permission rules lacks to your own file (named in the kit home's install record,
+      so kit uninstall takes out only those), adds the secret scan and stamp lines to the hook scripts of
+      each repository the team merges into as a marked block (recorded too; a core.hooksPath folder or a
+      script that is not sh is left to you, named), turns off the tab title of its own where one writes it, and on Windows sets up the logon check and shortcut as restore install
       does; last it asks what a person chooses or holds: kit auto-update, a key per owner of the team's
       repositories and the owner key, each saved by the system's own prompt, one chosen before left
       as it is; without --yes it shows each step and writes nothing, then in your own terminal asks one yes
@@ -1019,8 +1041,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       its setup fails, the worktree kept. Then makes teamrig git-credential git's credential helper
       in the repository's config, for every worktree of it, when origin is an https URL a connector
       serves and the host says the key saved for it can push there (the host's helper list reset
-      first, teamrig run by absolute path, refused from inside a worktree); otherwise a NOTE, git
-      left as it was. Undo: git config --local --remove-section credential.https://<host>
+      first, teamrig run by absolute path through the kit launcher, refused from inside a
+      worktree); otherwise a NOTE, git left as it was. Undo: git config --local --remove-section credential.https://<host>
   worktree remove <path> [--delete-branch [--base <ref>]] [--dry-run] [--session <id|name>]   removes a linked git worktree:
       unlinks each link in it (such as a node_modules junction) and sees it gone, so git cannot follow
       one and empty its target, then runs git worktree remove; a folder git no longer lists, directly in

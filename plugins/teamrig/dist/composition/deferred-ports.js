@@ -65,6 +65,16 @@ export function deferredTerminalPrograms(load) {
         run: deferredFunction(async () => (await real()).run),
     };
 }
+/** The owner's terminal host pins: their four operations, all from the one load. */
+export function deferredTerminalHosts(load) {
+    const real = once(load);
+    return {
+        found: deferredFunction(async () => (await real()).found),
+        pinned: deferredFunction(async () => (await real()).pinned),
+        serves: deferredFunction(async () => (await real()).serves),
+        prune: deferredFunction(async () => (await real()).prune),
+    };
+}
 /** Each adapter `id` names, built by the real adapters at its first call; its id is known before. */
 export function deferredOwnerProof(load) {
     const adapters = once(load);

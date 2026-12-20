@@ -12,6 +12,7 @@ import { removalRefusal } from "../../worktree/owner.js";
 import { carryOut, clearLeftover, describeLeftover, describePlan, planRemoval } from "../../worktree/remove.js";
 import { credentialFreeHooks } from "../../deploy/hooks.js";
 import { onePositional, UsageError } from "../args.js";
+import { helperRequestOf } from "../git-helper-request.js";
 import { hostNameOf, identityOf } from "../host.js";
 import { taskIdOf } from "../inputs.js";
 import { rosterOf } from "../kit.js";
@@ -45,13 +46,16 @@ export async function add(args, runtime) {
     }
 }
 /**
- * Makes `teamrig git-credential` git's helper for the repository's origin (worktree/credential-helper.ts): a skip or a
- * refusal leaves git as it was and is said as a NOTE, the worktree being made; a config write that fails is FAILED.
+ * Makes `teamrig git-credential` git's helper for the repository's origin (worktree/credential-helper.ts), through the
+ * kit launcher when there is one, so an update never leaves it naming a removed version (#3693): a skip or a refusal
+ * leaves git as it was and is said as a NOTE, the worktree being made; a config write that fails is FAILED.
  */
 async function wireHelper(mainDir, runtime) {
     const keys = gitKeys(runtime.credentials);
-    const { node, execArgv, script } = runtime.self;
-    const end = await wireCredentialHelper({ mainDir, node, execArgv, script, platform: runtime.platform }, { git: runtime.worktrees.git, scopeOf: async (url) => await keys.scopeOf(url, runtime.http) });
+    const end = await wireCredentialHelper(await helperRequestOf(runtime, mainDir), {
+        git: runtime.worktrees.git,
+        scopeOf: async (url) => await keys.scopeOf(url, runtime.http),
+    });
     switch (end.kind) {
         case 'wired':
             runtime.out.stdout(`OK ${end.line}`);

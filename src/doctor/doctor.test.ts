@@ -52,6 +52,7 @@ function input(overrides: Partial<DoctorInput> & { readonly names?: Record<strin
       lines: SECRET_DENY_LINES,
       unreadableDropsAll: false,
       addTo: '/u/.claude/settings.json',
+      installAdds: false,
       howToAdd: (file, lines) => `add ${lines.join(', ')} to ${file}`,
     },
     autoModeInstall: [],
@@ -416,13 +417,14 @@ describe('doctorFindings of the secret deny lines', () => {
   const USER = '/u/.claude/settings.json';
   const LOCAL = '/w/app/.claude/settings.local.json';
   const why =
-    "so a hook's allow or the AI CLI's automatic approval can approve reading a credential file or printing the environment; a deny line beats both, and teamrig never writes permissions:";
+    "so a hook's allow or the AI CLI's automatic approval can approve reading a credential file or printing the environment; a deny line beats both, and teamrig install cannot add them to this AI CLI's file:";
   const OWN = '/u/own.rules';
-  const deny = (files: SecretDeny['files'], unreadableDropsAll = false): SecretDeny => ({
+  const deny = (files: SecretDeny['files'], unreadableDropsAll = false, installAdds = false): SecretDeny => ({
     files,
     lines: SECRET_DENY_LINES,
     unreadableDropsAll,
     addTo: OWN,
+    installAdds,
     howToAdd: (file, missing) => `add ${missing.join(' | ')} to ${file}`,
   });
 
@@ -434,6 +436,15 @@ describe('doctorFindings of the secret deny lines', () => {
     ] as const;
     assert.deepEqual(lines(input({ settingsDeny: deny(files) })), [
       `WARN deny-missing 2 of ${SECRET_DENY_LINES.length} secret deny line(s) are in no file a session reads deny rules from (read: ${USER}, ${LOCAL}), ${why} add Bash(env) | Read(//**/*.key) to ${OWN}`,
+    ]);
+  });
+
+  it('names teamrig install as the fix where the host edits its deny lines, the hand route after it (T7021)', () => {
+    const count = SECRET_DENY_LINES.length;
+    assert.deepEqual(lines(input({ settingsDeny: deny([], false, true) })), [
+      `WARN deny-missing ${count} of ${count} secret deny line(s) are in no file a session reads deny rules from (no such file exists), ` +
+        "so a hook's allow or the AI CLI's automatic approval can approve reading a credential file or printing the environment; a deny line beats both: " +
+        `\`teamrig install --yes\` adds the missing ones, or add ${SECRET_DENY_LINES.join(' | ')} to ${OWN}`,
     ]);
   });
 

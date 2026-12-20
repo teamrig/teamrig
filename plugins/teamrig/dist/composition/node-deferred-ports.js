@@ -1,8 +1,9 @@
+import { nodeFileBytes } from "../core/file-bytes.js";
 import { nodeFiles } from "../core/files.js";
 import { resolveKitHome } from "../core/home.js";
 import { realSleep } from "../core/lock.js";
 import { nodeProgramRunner } from "../core/program-runner.js";
-import { deferredChatWebhook, deferredCheckoutProbe, deferredExecSpawner, deferredFunction, deferredHookRunner, deferredHttpClient, deferredInstallMark, deferredOwnerProof, deferredReleaseAttestations, deferredRuntimeProbe, deferredStepRunner, deferredTerminalPrograms, } from "./deferred-ports.js";
+import { deferredChatWebhook, deferredCheckoutProbe, deferredExecSpawner, deferredFunction, deferredHookRunner, deferredHttpClient, deferredInstallMark, deferredOwnerProof, deferredReleaseAttestations, deferredRuntimeProbe, deferredStepRunner, deferredTerminalHosts, deferredTerminalPrograms, } from "./deferred-ports.js";
 export async function loadOverlayPackages(facts) {
     const [{ installedPackagesSource }, { loadOverlayPackages: loadPackages }] = await Promise.all([import("../overlay/installed.js"), import("../overlay/packages.js")]);
     return installedPackagesSource(nodeFiles(realSleep), resolveKitHome(facts.env, facts.userHome), loadPackages);
@@ -12,6 +13,10 @@ export async function loadStepRunner(facts) {
 }
 export async function loadTerminalPrograms(facts) {
     return (await import("./terminal-programs.js")).nodeTerminalPrograms(resolveKitHome(facts.env, facts.userHome), facts.pid);
+}
+/** The owner's terminal host pins, read through files that wait out a busy lock: only `owner pin` and the host check use them. */
+export async function loadTerminalHosts(facts) {
+    return (await import("./terminal-host-repin.js")).nodeTerminalHosts(facts.env, facts.pid, nodeFileBytes(realSleep));
 }
 export async function loadHttpClient() {
     return (await import("../core/http.js")).nodeHttpClient();
@@ -55,6 +60,7 @@ export function nodeDeferredPorts(facts) {
         overlayPackages: deferredFunction(loadOverlayPackages.bind(undefined, facts)),
         steps: deferredStepRunner(loadStepRunner.bind(undefined, facts)),
         terminalPrograms: deferredTerminalPrograms(loadTerminalPrograms.bind(undefined, facts)),
+        terminalHosts: deferredTerminalHosts(loadTerminalHosts.bind(undefined, facts)),
         http: deferredHttpClient(loadHttpClient),
         releaseVerifier: deferredFunction(loadReleaseVerifier),
         releaseAttestations: deferredReleaseAttestations(loadReleaseAttestations),

@@ -25,6 +25,7 @@ import type { PathProbe } from '../core/path-probe.ts';
 import type { StoreFolders } from '../plugin-store/store.ts';
 import type { CredentialStore } from '../core/credentials.ts';
 import type { KeyPorts } from '../core/terminal.ts';
+import type { TerminalHostOps } from '../composition/terminal-host-repin.ts';
 import type { ProgramRunner } from '../core/program-runner.ts';
 import type { PullGit } from '../sync/pull-conflicts.ts';
 import type { TaskFilesGit } from '../overlap/task-files.ts';
@@ -46,6 +47,7 @@ import type { OverlayPorts } from '../overlay/overlay-ports.ts';
 import type { CommitLog } from '../push-guard/commit-size.ts';
 import type { ChangeGit } from '../changes/source.ts';
 import type { RepoState } from '../push-guard/push.ts';
+import type { GitHooks } from '../git-hooks/hooks-place.ts';
 import type { SecretsGit } from '../secret-guard/secrets-git.ts';
 import type { Checkout } from '../statusline/head-file.ts';
 import type { PointerGit } from '../setup/pointer-ignore.ts';
@@ -103,6 +105,8 @@ export interface CliRuntime {
   readonly commitLog: CommitLog;
   /** The staged change and the pushed commits `teamrig secrets` scans, read as the git hook that runs it sees them. */
   readonly secretsGit: SecretsGit;
+  /** Where each repository's git hook scripts live and their modes, for install's git hooks step (T7021). */
+  readonly gitHooks: GitHooks;
   readonly out: Output;
   /**
    * Whether this run's stdin and stdout are a terminal a person types in: false under an AI CLI's shell tool or a
@@ -157,6 +161,8 @@ export interface CliRuntime {
   readonly run: ProgramRunner;
   /** How `teamrig conformance terminal` stages and runs the pinned terminal program it checks: the protocol's limits. */
   readonly terminalPrograms: TerminalPrograms;
+  /** The files, copies and runs of pinned outside terminal hosts, for `teamrig owner pin`. */
+  readonly terminalHosts: TerminalHostOps;
   /** The system's saved secrets, where `teamrig issue sync` finds each owner's read-only GitHub token; only ever read. */
   readonly credentials: CredentialStore;
   /** The writes to those secrets and the person's terminal, for `teamrig key` alone. */

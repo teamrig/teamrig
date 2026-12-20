@@ -1,4 +1,4 @@
-import { isRecord } from "../../core/guards.js";
+import { isRecord, isStringArray } from "../../core/guards.js";
 /** What a JSON settings text that is not an object reads as; it never quotes the text, which can hold a credential. */
 export const NOT_A_JSON_OBJECT = 'not a JSON object';
 /** The text as a JSON object, a leading byte order mark skipped, else the problem. */
@@ -35,5 +35,31 @@ export function jsonSettingsDenyRules(paths, deny, setting) {
         },
         addTo: (userHome) => paths.userSettings(userHome),
         howToAdd: (file, lines) => `paste these into the ${setting} list of ${file} yourself: ${JSON.stringify(lines)}`,
+    };
+}
+/**
+ * The deny edit of a JSON settings file whose deny rules are the `listKey` text list of its `objectKey` object: an
+ * added line goes after the person's own, every other key kept; a file that is no JSON object, or whose object or list
+ * has another shape, is a problem the core words, never a file it rewrites.
+ */
+export function jsonDenyListEdit(objectKey, listKey) {
+    const change = (text, next) => {
+        const settings = text === undefined ? { ok: true, value: {} } : parseJsonObject(text);
+        if (!settings.ok)
+            return settings;
+        const rules = settings.value[objectKey] ?? {};
+        if (!isRecord(rules))
+            return { ok: false, problem: `${objectKey} is not an object` };
+        const list = rules[listKey] ?? [];
+        if (!isStringArray(list))
+            return { ok: false, problem: `${objectKey}.${listKey} is not a list of texts` };
+        const changed = next(list);
+        if (changed.length === list.length && text !== undefined)
+            return { ok: true, value: text };
+        return { ok: true, value: formatJsonObject({ ...settings.value, [objectKey]: { ...rules, [listKey]: [...changed] } }) };
+    };
+    return {
+        add: (text, lines) => change(text, (list) => [...list, ...lines.filter((line, at) => !list.includes(line) && lines.indexOf(line) === at)]),
+        remove: (text, lines) => change(text, (list) => list.filter((line) => !lines.includes(line))),
     };
 }

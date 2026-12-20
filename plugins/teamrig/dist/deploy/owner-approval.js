@@ -8,7 +8,7 @@ const short = (sha) => sha.slice(0, 9);
  * landed under new shas (a rebase merge): each commit's patch must be among `A`'s own work over its merge base with the
  * target. A merge commit shows no patch of its own, so it never carries there; a range git cannot read never does.
  */
-export const deployCarry = (git, range, commits) => (approved) => {
+export const deployCarry = (git, range, commits) => async (approved) => {
     const { main, target } = range;
     if (git.isAncestor(main, approved, target)) {
         const outside = commits.filter((commit) => !git.isAncestor(main, commit.sha, approved));

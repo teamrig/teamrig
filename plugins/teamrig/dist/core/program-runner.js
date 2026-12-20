@@ -20,7 +20,8 @@ export class ProgramOutputCapError extends Error {
 export function nodeProgramRunner(timeoutMs, maxBytes = Number.POSITIVE_INFINITY) {
     return (request) => new Promise((resolve, reject) => {
         const env = request.env === undefined ? {} : { env: request.env };
-        const child = spawn(request.program, [...request.args], { ...env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+        const cwd = request.cwd === undefined ? {} : { cwd: request.cwd };
+        const child = spawn(request.program, [...request.args], { ...env, ...cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
         const limit = setTimeout(() => {
             child.kill();
             child.stdout.destroy();

@@ -6,6 +6,7 @@ import type { EditCall, EditedFile, HookEvent, HookReply, TextChange, TextReplac
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 import { opaqueGuardedWords, runsOfReadings, teamrigLaunchOf } from './exec-guard.ts';
 import { aliasFormOf, nativePathOf, openedNameOf, samePathKey } from './path-spelling.ts';
+import { hostCopiesRefusalOf, isHostCopy, namesHostCopies } from './host-copies-guard.ts';
 import { heldBack, refusal } from './permission.ts';
 import { namesTeamConfig, TEAM_CONFIG_FILE } from './team-config-line.ts';
 
@@ -25,7 +26,8 @@ import { namesTeamConfig, TEAM_CONFIG_FILE } from './team-config-line.ts';
  *
  * It holds a team's exec audit log the same way (#870): the log carries every privileged command's approval and the
  * runtime pin's, so a session's file tool writing it, by any spelling that reaches it, and a shell line naming it are
- * refused; only `teamrig exec` appends to it, and `teamrig exec status` and the Read tool read it.
+ * refused; only `teamrig exec` appends to it, and `teamrig exec status` and the Read tool read it. And it holds each
+ * team's folder of checked terminal host copies (`host-copies-guard.ts`, #2282), which teamrig runs.
  */
 
 /** The `teamrig roles` commands that change who holds a role. */
@@ -226,6 +228,9 @@ async function editReply(call: EditCall, cwd: string, env: ServiceRoleGuardEnv):
     if (file.path !== undefined && (await isExecLog(file.path, cwd, env))) {
       return refusal(execLogRefusalOf(`this ${call.name} writes ${file.path}, a team's exec audit log`));
     }
+    if (file.path !== undefined && (await isHostCopy(file.path, cwd, env))) {
+      return refusal(hostCopiesRefusalOf(`this ${call.name} writes ${file.path}, in a team's terminal-hosts folder`));
+    }
     const reach = await editedFileReach(call, file, cwd, env);
     if (reach !== undefined) {
       return refusal(editRefusalOf(reach));
@@ -250,6 +255,9 @@ export async function serviceRoleGuardReply(event: HookEvent, env: ServiceRoleGu
   }
   if (namesExecLog(call.command, cwd, env)) {
     return refusal(execLogRefusalOf(`this ${call.name} line names a team's exec audit log, and a shell line's writes cannot be told from its reads`));
+  }
+  if (namesHostCopies([call.command, ...call.readings], cwd, env)) {
+    return refusal(hostCopiesRefusalOf(`this ${call.name} line names a team's terminal-hosts folder or runs in it, and a shell line's writes cannot be told from its reads`));
   }
   const context: ProgramsContext = { cwd, home: env.home, dialect: call.dialect };
   const runs = runsOfReadings(call.readings, context);

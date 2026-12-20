@@ -24,8 +24,6 @@ const REVIEWED: readonly string[] = [
   'show',
   'check',
   'plan',
-  // T7488: a route no wider than plan (tr-security); a write flag or another team's register needs a new verdict.
-  'trim',
   'refresh',
   'inbox read',
   'inbox status',
@@ -100,6 +98,11 @@ describe('ALLOW_COMMANDS', () => {
   it('keeps replies on the hook route alone, since a rule for it would approve replies assign (T6272)', () => {
     assert.ok(ROUTE_COMMANDS.includes('replies'));
     assert.ok(!ALLOW_COMMANDS.includes('replies'));
+  });
+
+  it('keeps trim on the hook route alone, since a rule for it would approve trim apply and undo (T7488)', () => {
+    assert.ok(ROUTE_COMMANDS.includes('trim'));
+    assert.ok(!ALLOW_COMMANDS.includes('trim'));
   });
 
   it('names each command once', () => {

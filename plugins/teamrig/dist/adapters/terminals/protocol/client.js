@@ -3,6 +3,18 @@ import { capabilitiesOf, deliverAnswerOf, deliverParams, failed, idleAnswerOf, l
 /** What teamrig knows of a program that answered no capabilities: it serves nothing, so nothing is asked of it. */
 const NOTHING = { requests: [], interfaces: [], seesDraft: false };
 const UNSERVED = { kind: 'unserved' };
+/** The id of the first request, its capabilities. */
+const FIRST_ID = 1;
+/** What a program serves, asked once over `transport`, whatever interfaces it lists; or why it told nothing. */
+export async function askCapabilities(transport) {
+    const answer = await transport(requestLine(FIRST_ID, 'capabilities', { interface: INTERFACE_VERSION }));
+    const reply = answer.kind === 'answered' ? replyOf(FIRST_ID, answer.output) : answer;
+    if (reply.kind !== 'result') {
+        return reply;
+    }
+    const capabilities = capabilitiesOf(reply.result);
+    return capabilities === undefined ? failed("the terminal's first answer lists no capabilities") : { kind: 'known', capabilities };
+}
 /**
  * A terminal reached through the terminal protocol: the port an outside program serves, so the same contract holds
  * it and a built-in terminal. Its first request asks what the program serves, once; a request it did not list answers
@@ -10,7 +22,7 @@ const UNSERVED = { kind: 'unserved' };
  * major or answered no capabilities, answers failed with why. Every answer is checked as outside data (`wire.ts`).
  */
 export function protocolTerminal(transport) {
-    let next = 0;
+    let next = FIRST_ID;
     const call = async (method, params) => {
         next += 1;
         const id = next;
@@ -19,15 +31,11 @@ export function protocolTerminal(transport) {
     };
     let known;
     const learn = async () => {
-        const reply = await call('capabilities', { interface: INTERFACE_VERSION });
-        if (reply.kind !== 'result') {
-            return reply;
+        const state = await askCapabilities(transport);
+        if (state.kind !== 'known' || speaksOurMajor(state.capabilities)) {
+            return state;
         }
-        const capabilities = capabilitiesOf(reply.result);
-        if (capabilities === undefined) {
-            return failed("the terminal's first answer lists no capabilities");
-        }
-        return speaksOurMajor(capabilities) ? { kind: 'known', capabilities } : failed(`the terminal speaks no interface version of ${INTERFACE_VERSION}'s major`);
+        return failed(`the terminal speaks no interface version of ${INTERFACE_VERSION}'s major`);
     };
     const knowing = () => {
         known ??= learn();

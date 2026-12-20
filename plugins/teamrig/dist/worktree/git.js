@@ -4,6 +4,16 @@ import { WORK_LOG_OPTIONS, workCommitsOfLog } from "../merge/git.js";
 const REMOVE_TIMEOUT_MS = 120_000;
 /** Long enough to fetch over a slow link, or for git to write out a large worktree. */
 const ADD_TIMEOUT_MS = 120_000;
+/**
+ * The output of `git config -z --get-regexp`: each entry is the key, a line break, the value, then NUL; a key with no
+ * value at all (`[section] key`) has no line break, and reads as an empty value.
+ */
+export function parseConfigEntries(text) {
+    return fields(text).map((entry) => {
+        const end = entry.indexOf('\n');
+        return end === -1 ? { key: entry, value: '' } : { key: entry.slice(0, end), value: entry.slice(end + 1) };
+    });
+}
 const BRANCH_REF = 'refs/heads/';
 /** Long enough for git to list the history of a large repository. */
 const LOG_TIMEOUT_MS = 60_000;
@@ -248,6 +258,17 @@ export function worktreeGit(run) {
                 set = outcome(run(dir, ['config', '--local', '--add', key, value]), 'git config');
             }
             return set;
+        },
+        localConfigMatching(dir, keyPattern) {
+            if (keyPattern.startsWith('-')) {
+                return undefined;
+            }
+            // -z: each entry ends in NUL, so a value holding a line break stays one. Exit 1: no key matches.
+            const read = ask(dir, ['config', '--local', '-z', '--get-regexp', keyPattern]);
+            if (read.status === 1 && read.unanswered === undefined) {
+                return [];
+            }
+            return read.status === 0 ? parseConfigEntries(read.stdout) : undefined;
         },
     };
 }

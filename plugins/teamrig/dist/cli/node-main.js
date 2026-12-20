@@ -6,6 +6,7 @@ import { HOST_PROGRAM_TIMEOUT_MS, loadHostPorts, loadShippedHosts } from "../com
 import { resolveKitHome } from "../core/home.js";
 import { nodeFileBytes } from "../core/file-bytes.js";
 import { nodeFiles } from "../core/files.js";
+import { runGit } from "../core/git-run.js";
 import { nodeLineReader } from "../core/line-reader.js";
 import { nodeFolderSignals } from "../core/folder-signals.js";
 import { GIT_TREES } from "../delivery/git-tree.js";
@@ -54,6 +55,20 @@ import { CMD_SHIM_LINE_ENV } from "./cmd-shim.js";
 import { runningHostOf, sessionProcessCheckOf } from "./host.js";
 import { runCli } from "./run.js";
 /**
+ * The git hooks port, its module loaded by `load` at the first call and once: no guard reads it, and a guard thread
+ * loads this file, so a guard's start pays nothing for it (T6807's ceiling on what that start loads).
+ */
+export function lazyGitHooks(load) {
+    let loaded;
+    const hooks = () => (loaded ??= load());
+    return {
+        place: async (dir) => (await hooks()).place(dir),
+        mode: async (path) => (await hooks()).mode(path),
+        setMode: async (path, mode) => (await hooks()).setMode(path, mode),
+        isLink: async (path) => (await hooks()).isLink(path),
+    };
+}
+/**
  * The process adapter: real files, clock, git, child processes and stdio around the testable runner. Its own module,
  * apart from the entry scripts, so the guard runner can load it inside a try (T1818): one CLI module that fails to load
  * fails this import, not the entry.
@@ -99,6 +114,7 @@ export async function runWithNode(argv, entry) {
         pointerGit: GIT_POINTER,
         commitLog: GIT_COMMIT_LOG,
         secretsGit: gitSecrets(process.env),
+        gitHooks: lazyGitHooks(async () => (await import("../git-hooks/hooks-place.js")).gitHooksOf(runGit)),
         out: entry.out,
         interactive: bothTerminals(process.stdin, process.stdout),
         platform: process.platform,
@@ -123,6 +139,7 @@ export async function runWithNode(argv, entry) {
         cpu: nodeHostCpu(),
         run: nodeProgramRunner(CONNECTOR_RUN_TIMEOUT_MS, CONNECTOR_RUN_MAX_BYTES),
         terminalPrograms: deferred.terminalPrograms,
+        terminalHosts: deferred.terminalHosts,
         credentials: systemCredentials(process.platform, nodeProgramRunner(CREDENTIAL_TIMEOUT_MS)),
         keys: {
             keeper: systemCredentialKeeper(process.platform, nodeProgramRunner(CREDENTIAL_TIMEOUT_MS), processStoreWriters(process, NODE_PATH_PROBE)),

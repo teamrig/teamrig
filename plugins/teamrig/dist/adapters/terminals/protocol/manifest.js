@@ -5,7 +5,7 @@ import { quoted } from "./wire.js";
  * protocol): `teamrig-host.json` beside the host's files, listing every file it runs by its sha256. The owner's pin
  * names the manifest by the sha256 of its bytes, so that one hash pins the whole bundle and its version.
  */
-/** What a host's entry is: `native` runs itself; `node` runs under the node teamrig itself runs on. */
+/** What a host's entry is: `native` runs itself; `node` is node's to run, which teamrig refuses for now (`bundleTransport`). */
 export const HOST_RUNTIMES = ['native', 'node'];
 /** The layout of the manifest this teamrig reads (its `teamrigHost`). */
 export const MANIFEST_LAYOUT = 1;

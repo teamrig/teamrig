@@ -113,6 +113,8 @@ export const TEAM_FILES = {
     sessionLog: machine(),
     // A leader's hold is the team's decision, so a team moved mid-hold stays held until the end it set.
     holds: team(),
+    // An applied trim's record moves with the register it retagged, so an undo still finds its moves.
+    weekTrims: team(true),
     secretIncidents: { side: 'private', folder: false },
     secretIncidentsLock: machine(),
     execAudit: machine(),

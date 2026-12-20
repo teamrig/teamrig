@@ -1,5 +1,6 @@
 import { parseDeadline, showStored, storedText } from "../core/time.js";
 import { cardLines } from "./card.js";
+import { descriptionShape } from "./description-shape.js";
 import { isTaskPrep } from "./events.js";
 import { shortSha256 } from "./hand-step.js";
 import { itemTypeOf } from "./item-types.js";
@@ -396,16 +397,29 @@ export function featurePartsText(task, tree) {
     const each = statuses.map(({ id, status }) => `${id} ${status ?? 'finished'}`);
     return `parts: ${finished} of ${statuses.length} finished: ${each.join(', ')}`;
 }
+/** A labelled block: its first line after the label, its later lines indented two spaces, a blank one kept blank. */
+function labelledLines(label, text) {
+    const [first = '', ...rest] = text.split('\n');
+    return [`${label}: ${first}`, ...rest.map((line) => (line.trim() === '' ? '' : `  ${line}`))];
+}
 /**
- * `show`: the task line, its description (what and why, its later lines indented two spaces), a feature's parts
+ * The description as a person reads it (T7379): one block per section it holds, What, Why, Done when, Details
+ * (register/description-shape.ts), or the whole text as one block when no label opens a section, as a description
+ * written before the shape has none.
+ */
+function descriptionLines(description) {
+    const { sections } = descriptionShape(description);
+    return sections.length === 0 ? labelledLines('description', description) : sections.flatMap(({ name, text }) => labelledLines(name, text));
+}
+/**
+ * `show`: the task line, its description (its sections, {@link descriptionLines}), a feature's parts
  * ({@link featurePartsText}), its status details, its files, then its history; `tree` reads the task line as {@link formatTask} does, and `extras.sizeCost` words its
  * size's cost beside the percent.
  */
 export function formatTaskDetail(task, events, tree, extras) {
     const lines = [formatTask(task, undefined, tree, extras.levelNames)];
     if (task.description !== null) {
-        const [first = '', ...rest] = task.description.split('\n');
-        lines.push(`description: ${first}`, ...rest.map((line) => (line.trim() === '' ? '' : `  ${line}`)));
+        lines.push(...descriptionLines(task.description));
     }
     if (task.ref !== null) {
         lines.push(`ref: ${task.ref}`);

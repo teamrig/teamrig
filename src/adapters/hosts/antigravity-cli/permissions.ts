@@ -2,6 +2,7 @@ import { posix, win32 } from 'node:path';
 import {
   isRecord,
   isStringArray,
+  jsonDenyListEdit,
   jsonSettingsDenyRules,
   jsonSettingsDocument,
   type HostBlockRule,
@@ -153,7 +154,7 @@ export const antigravityPermissions = (paths: Pick<HostPaths, 'userSettings' | '
   read,
   denyLines: (platform, userHome) =>
     userHome === '' ? [...DENY_LINES] : [...DENY_LINES, ...homeDenyLines(platform, userHome)],
-  denyRules: jsonSettingsDenyRules(paths, (settings) => read(settings).deny, `${PERMISSIONS_KEY}.${DENY_KEY}`),
+  denyRules: { ...jsonSettingsDenyRules(paths, (settings) => read(settings).deny, `${PERMISSIONS_KEY}.${DENY_KEY}`), edit: jsonDenyListEdit(PERMISSIONS_KEY, DENY_KEY) },
   writeAllow,
   /** `agy 1.5.14` did not match trailing `*` (`command(echo *)`) in `allow` or `deny`, so prefix allow sync is empty. */
   prefixAllowRules: () => [],

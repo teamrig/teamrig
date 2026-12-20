@@ -9,7 +9,7 @@ export async function hostChangedWarnings(hosts, changeOf) {
         const change = await changeOf(pin);
         if (change !== undefined) {
             const text = `HOST-CHANGED ${name}: its files no longer match the pin (${change}). It gets no requests and its sessions get no wakes ` +
-                `until the owner pins it again in terminalHosts.${name}`;
+                `until the owner runs: teamrig owner pin ${name}`;
             warnings.push({ key: `host-changed ${name}`, source: 'the terminal host check [terminalHosts]', text });
         }
     }

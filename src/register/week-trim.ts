@@ -51,7 +51,7 @@ export interface NoForecast {
 export type TrimForecast = ReadForecast | NoForecast;
 
 /** Why a to-do task never moves: the owner's list of what a trim leaves alone (design T7480 §2). */
-export const KEEP_REASONS = ['blocker', 'p0', 'in-progress', 'waited-on', 'exempted', 'due', 'needed'] as const;
+export const KEEP_REASONS = ['blocker', 'p0', 'in-progress', 'waited-on', 'exempted', 'due', 'named', 'needed'] as const;
 export type KeepReason = (typeof KEEP_REASONS)[number];
 
 export interface TrimKept {
@@ -102,6 +102,8 @@ export interface TrimInput {
   readonly targetPct: number;
   /** `config.ownerSource`: a task of that source is moved after the others of its priority. */
   readonly ownerSource: string;
+  /** Tasks the caller named to keep (`trim apply --keep`): never moved, as the owner's "move some" answer asks. */
+  readonly keep?: ReadonlySet<string>;
 }
 
 /** The week's forecast and the tasks that would move to bring it within the target. */
@@ -165,7 +167,7 @@ function typicalOf(tasks: ReadonlyMap<string, Task>, week: string, sizes: readon
 }
 
 /** Each to-do task the trim never moves, with its first reason, then those a kept task needs first. */
-function keptOf({ tasks, tree, elsewhere }: TrimInput, toDo: readonly Task[], nextStart: number): TrimKept[] {
+function keptOf({ tasks, tree, elsewhere, keep }: TrimInput, toDo: readonly Task[], nextStart: number): TrimKept[] {
   const waitedOn = waitedOnByOthers(tasks, elsewhere);
   const exempted = exemptedWork(tasks, elsewhere);
   const reasonOf = (task: Task): KeepReason | undefined => {
@@ -186,7 +188,10 @@ function keptOf({ tasks, tree, elsewhere }: TrimInput, toDo: readonly Task[], ne
       return 'exempted';
     }
     // Moved past its due, the task would be late by plan: next week starts after it.
-    return due !== undefined && due < nextStart ? 'due' : undefined;
+    if (due !== undefined && due < nextStart) {
+      return 'due';
+    }
+    return keep?.has(task.id) === true ? 'named' : undefined;
   };
   const kept = new Map<string, TrimKept>();
   for (const task of toDo) {

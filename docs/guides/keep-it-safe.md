@@ -260,7 +260,8 @@ an allow hook would approve reading a secret. `teamrig doctor` and `check` flag 
 Kubernetes secret) that no file a session reads deny rules from holds (`deny-missing`), on each AI CLI where it keeps
 them (Codex CLI: every `.rules` file of each config layer's rules folder, a project's only where you trust it), and print what to add to your own file in that AI CLI's form;
 they also name a rules file the AI CLI could not read, as it skips that file's rules (Codex CLI drops them all);
-teamrig never writes permissions itself
+`teamrig install` adds the missing ones to your own file, naming each in its install record so `teamrig kit uninstall`
+takes out only those
 ([doctor](../../plugins/teamrig/skills/teamrig-guide/commands.md#teamrig-doctor)).
 
 Your own terminal keeps what you type too: PowerShell saves each line typed in its console to its history file, a
@@ -285,7 +286,9 @@ list (`.env`, `*.pem`...) whatever it holds, named by place and shape, never by 
 commit made before the hooks were there, or past them, a value added only in a merge's conflict resolution (git 2.36
 or later) and one in a pushed annotated tag's message. Outside a team the default shapes and paths still scan; inside
 one, the team's `register.secretPatterns` and `secretGuard.paths` are added. `teamrig check` warns the lead
-(SECRET-HOOK) of each repository in `delivery.repos` whose hooks skip one of the three, with the line to add
+(SECRET-HOOK) of each repository in `delivery.repos` whose hooks skip one of the three, with the line to add;
+`teamrig install` run in the team's project adds the missing lines as one marked block to the scripts in the
+repository's own git folder, and `teamrig kit uninstall` takes out only that block
 ([the commands](../../plugins/teamrig/skills/teamrig-guide/commands.md#teamrig-secrets-staged)).
 
 ## Database writes after a preview
@@ -326,8 +329,8 @@ field of a request: [exec request](../../plugins/teamrig/skills/teamrig-guide/co
 The `exec` commands also refuse to run on a node told to load code beside teamrig (a `--require` or `--import`
 preload, or one in `NODE_OPTIONS`) or from a compile cache (`NODE_COMPILE_CACHE`); the reason names the option, and
 unsetting it lets the command run.
-The same hook refuses the owner's own actions on a task (`teamrig owner note`, `owner next`) from any session's tool
-call, as they write as the owner: the owner runs them in their own terminal, or types them after `/teamrig` in a tab.
+The same hook refuses the owner's own actions (`teamrig owner note` and `owner next` on a task, `owner pin` on an
+outside terminal host) from any session's tool call, as they write as the owner: the owner runs them in their own terminal, or types them after `/teamrig` in a tab.
 It also refuses a shell fed its commands from a pipe (`echo ... | bash`), as the pipe can carry a review the line
 never shows, and any of teamrig's hook commands, which take the tab they run for from what the caller hands them.
 A tab keeps the session it was first bound to: a tool call cannot make it another session by reading that session's

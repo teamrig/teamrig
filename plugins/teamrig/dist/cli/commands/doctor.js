@@ -87,6 +87,7 @@ export async function readSecretDeny(runtime, project) {
         lines: permissions.denyLines(runtime.platform, runtime.userHome),
         unreadableDropsAll: rules.unreadableDropsAll,
         addTo: rules.addTo(runtime.userHome),
+        installAdds: rules.edit !== undefined,
         howToAdd: (file, lines) => rules.howToAdd(file, lines),
     };
 }

@@ -20,10 +20,10 @@ export function namesOf(label) {
         ? { task: (id) => id, session: (id) => id }
         : { task: (id) => `${label}/${id}`, session: (id) => formatAddress({ team: label, id }) };
 }
-/** The pane button that runs each owner action. */
-const BUTTON = { note: 'Note', next: 'Next', wake: 'Wake', decide: 'an option, Approve or Decline', later: 'Later' };
+/** The pane button that runs each owner action; `pin` has none. */
+const BUTTON = { note: 'Note', next: 'Next', wake: 'Wake', decide: 'an option, Approve or Decline', later: 'Later', pin: undefined };
 /**
- * Refuses an owner action (note, next, wake, decide, later) in any run but the person's own (`runBy`): where a host set its mark,
+ * Refuses an owner action (note, next, wake, decide, later, pin) in any run but the person's own (`runBy`): where a host set its mark,
  * which is an agent's tool call, a script one runs or a hook command (T1780), and on a host that names no mark. The
  * exec guard reads only the tool call's own line, so a script the agent writes slips past it; this refusal holds
  * there too. The pane's buttons and a typed `/teamrig owner ..` run through the plugin's mod with the host's own
@@ -31,7 +31,7 @@ const BUTTON = { note: 'Note', next: 'Next', wake: 'Wake', decide: 'an option, A
  * session runs as the same OS user as the owner.
  */
 export function refuseUnlessOwner(runtime, command) {
-    refuseUnlessPerson(runtime, `${KIT_NAME} owner ${command}`, (mark) => `${KIT_NAME} owner ${command} acts as the owner, so it is refused where an agent runs it (${mark} is set: an agent's tool call, a script it runs or a hook); the owner presses ${BUTTON[command]} in the pane or types /${KIT_NAME} owner ${command} in a tab`);
+    refuseUnlessPerson(runtime, `${KIT_NAME} owner ${command}`, (mark) => `${KIT_NAME} owner ${command} acts as the owner, so it is refused where an agent runs it (${mark} is set: an agent's tool call, a script it runs or a hook); the owner ${BUTTON[command] === undefined ? 'runs it in their own terminal' : `presses ${BUTTON[command]} in the pane`} or types /${KIT_NAME} owner ${command} in a tab`);
 }
 /** The team holding the task `text` names: the caller's own for `T12`, another team of the tree for `web/T12`. */
 async function targetOf(runtime, text, access) {

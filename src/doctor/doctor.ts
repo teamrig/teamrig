@@ -150,6 +150,8 @@ export interface SecretDeny {
   /** The host's `HostDenyRules.unreadableDropsAll`: one unreadable file drops every file's rules. */
   readonly unreadableDropsAll: boolean;
   readonly addTo: string;
+  /** The host edits its deny lines (`HostDenyRules.edit`), so `teamrig install --yes` adds the missing ones. */
+  readonly installAdds: boolean;
   howToAdd(file: string, lines: readonly string[]): string;
 }
 
@@ -582,7 +584,7 @@ export function denyFindings(deny: SecretDeny | undefined): DenyFinding[] {
   if (deny === undefined) {
     return [];
   }
-  const { files, lines, unreadableDropsAll, addTo, howToAdd } = deny;
+  const { files, lines, unreadableDropsAll, addTo, installAdds, howToAdd } = deny;
   const missing = missingDenyLines(files, lines, unreadableDropsAll);
   const unreadable = files.flatMap((settings) => (settings.kind === 'unreadable' ? [`${settings.path} (${settings.problem})`] : []));
   if (missing.length === 0) {
@@ -593,7 +595,8 @@ export function denyFindings(deny: SecretDeny | undefined): DenyFinding[] {
   const skipped = unreadable.length === 0 ? '' : `; unread: ${unreadable.join(', ')}`;
   const detail =
     `${missing.length} of ${lines.length} secret deny line(s) are in no file a session reads deny rules from (${where}${skipped}), ` +
-    "so a hook's allow or the AI CLI's automatic approval can approve reading a credential file or printing the environment; a deny line beats both, and teamrig never writes permissions: " +
+    "so a hook's allow or the AI CLI's automatic approval can approve reading a credential file or printing the environment; a deny line beats both" +
+    (installAdds ? ": `teamrig install --yes` adds the missing ones, or " : ", and teamrig install cannot add them to this AI CLI's file: ") +
     howToAdd(addTo, missing);
   return [{ kind: 'deny-missing', detail }];
 }

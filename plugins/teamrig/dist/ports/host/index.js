@@ -3,7 +3,7 @@ export { SHELL_DIALECTS, TOOL_KINDS, isToolKind, } from "./tool-call.js";
 export { isUnsupported, unsupported } from "./unsupported.js";
 export { OBSERVED_FROM, UNKNOWN_WHY, hostCannotTell, knownFrom } from "./known.js";
 export { PERMISSION_MODES, effectiveOf, observedPermission } from "./permission-mode.js";
-export { NOT_A_JSON_OBJECT, formatJsonObject, jsonSettingsDenyRules, jsonSettingsDocument, parseJsonObject } from "./json-document.js";
+export { NOT_A_JSON_OBJECT, formatJsonObject, jsonDenyListEdit, jsonSettingsDenyRules, jsonSettingsDocument, parseJsonObject } from "./json-document.js";
 export { HOST_MOVE_KINDS, isHostMoveKind } from "./move-files.js";
 export { skippedUserHookLine, userHooksCounts, } from "./user-hooks.js";
 /** The name of every host port, held to {@link HostPorts} by its type: a port added there is a line missing here. */

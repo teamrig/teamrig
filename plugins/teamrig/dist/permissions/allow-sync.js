@@ -37,6 +37,7 @@ export const SYNC_EXCLUDED = new Map([
     ['decisions', 'its rule would approve decisions asked'],
     ['steps', 'its rule would approve steps run'],
     ['replies', 'its rule would approve replies assign'],
+    ['trim', 'its rule would approve trim apply and undo (T7488: the writes never ride the read route)'],
 ]);
 /** The commands whose allow rules install syncs. */
 export const ALLOW_COMMANDS = ROUTE_COMMANDS.filter((command) => !SYNC_EXCLUDED.has(command));

@@ -7,7 +7,7 @@ import { quoted } from './wire.ts';
  * names the manifest by the sha256 of its bytes, so that one hash pins the whole bundle and its version.
  */
 
-/** What a host's entry is: `native` runs itself; `node` runs under the node teamrig itself runs on. */
+/** What a host's entry is: `native` runs itself; `node` is node's to run, which teamrig refuses for now (`bundleTransport`). */
 export const HOST_RUNTIMES = ['native', 'node'] as const;
 export type HostRuntime = (typeof HOST_RUNTIMES)[number];
 

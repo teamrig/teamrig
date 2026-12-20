@@ -18,6 +18,6 @@ const STAMP_HOOK_CHECK = {
  * STAMP-HOOK (T4869), for `check`: while `commits.stamp` is on, each repository the team merges into
  * (`delivery.repos`) whose commit-msg script does not call `teamrig stamp commit`; none while it is off.
  */
-export async function stampHookWarnings(files, git, paths, config) {
-    return config.commits.stamp ? hookLineWarnings(files, git, paths, config.delivery.repos, STAMP_HOOK_CHECK) : [];
+export async function stampHookWarnings(files, git, places, paths, config) {
+    return config.commits.stamp ? hookLineWarnings(files, git, places, paths, config.delivery.repos, STAMP_HOOK_CHECK) : [];
 }

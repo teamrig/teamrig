@@ -116,8 +116,8 @@ async function firstLoosening(
  * and no project file the host may load over it sets one, each read with `read` (undefined for a file that is not
  * there). Otherwise, or for a host that names no such config, `start` as it is, passing every pin: a doubt never
  * refuses the start, it only costs the feature. A host whose start loses one to its pins (Codex CLI's wake, T6195)
- * then keeps it for a person who chose to hold them in their own config; teamrig never writes it (security verdict
- * T6462 C1, C2).
+ * then keeps it for a person who chose to hold them in their own config; a start never writes it, only `teamrig
+ * install` does, under its preview and the person's yes (security verdict T6462 C1, C2; condition T6953 C6).
  */
 export async function withConfigPins(
   start: SessionStart,

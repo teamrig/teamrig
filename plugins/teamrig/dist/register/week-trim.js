@@ -15,7 +15,7 @@ export const MIN_SIZED_FOR_TYPICAL = 3;
 /** How many week tags back, the current one included, the done tasks that stand in for a thin week are read from. */
 export const HISTORY_WEEKS = 4;
 /** Why a to-do task never moves: the owner's list of what a trim leaves alone (design T7480 §2). */
-export const KEEP_REASONS = ['blocker', 'p0', 'in-progress', 'waited-on', 'exempted', 'due', 'needed'];
+export const KEEP_REASONS = ['blocker', 'p0', 'in-progress', 'waited-on', 'exempted', 'due', 'named', 'needed'];
 /** The week's forecast and the tasks that would move to bring it within the target. */
 export function weekTrim(input) {
     const { tasks, tree, week, targetPct } = input;
@@ -72,7 +72,7 @@ function typicalOf(tasks, week, sizes) {
     return past === null ? undefined : { pct: past, from: 'history' };
 }
 /** Each to-do task the trim never moves, with its first reason, then those a kept task needs first. */
-function keptOf({ tasks, tree, elsewhere }, toDo, nextStart) {
+function keptOf({ tasks, tree, elsewhere, keep }, toDo, nextStart) {
     const waitedOn = waitedOnByOthers(tasks, elsewhere);
     const exempted = exemptedWork(tasks, elsewhere);
     const reasonOf = (task) => {
@@ -93,7 +93,10 @@ function keptOf({ tasks, tree, elsewhere }, toDo, nextStart) {
             return 'exempted';
         }
         // Moved past its due, the task would be late by plan: next week starts after it.
-        return due !== undefined && due < nextStart ? 'due' : undefined;
+        if (due !== undefined && due < nextStart) {
+            return 'due';
+        }
+        return keep?.has(task.id) === true ? 'named' : undefined;
     };
     const kept = new Map();
     for (const task of toDo) {

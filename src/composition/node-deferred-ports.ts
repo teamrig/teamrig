@@ -1,3 +1,4 @@
+import { nodeFileBytes } from '../core/file-bytes.ts';
 import { nodeFiles } from '../core/files.ts';
 import { resolveKitHome, type Env } from '../core/home.ts';
 import type { HttpClient } from '../core/http.ts';
@@ -27,8 +28,10 @@ import {
   deferredReleaseAttestations,
   deferredRuntimeProbe,
   deferredStepRunner,
+  deferredTerminalHosts,
   deferredTerminalPrograms,
 } from './deferred-ports.ts';
+import type { TerminalHostOps } from './terminal-host-repin.ts';
 import type { TerminalPrograms } from './terminal-programs.ts';
 
 /**
@@ -54,6 +57,7 @@ export interface NodeDeferredPorts {
   readonly overlayPackages: OverlayPorts['packages'];
   readonly steps: StepRunner;
   readonly terminalPrograms: TerminalPrograms;
+  readonly terminalHosts: TerminalHostOps;
   readonly http: HttpClient;
   readonly releaseVerifier: BundleVerifier;
   readonly releaseAttestations: ReleaseAttestations;
@@ -76,6 +80,11 @@ export async function loadStepRunner(facts: NodeProcessFacts): Promise<StepRunne
 
 export async function loadTerminalPrograms(facts: NodeProcessFacts): Promise<TerminalPrograms> {
   return (await import('./terminal-programs.ts')).nodeTerminalPrograms(resolveKitHome(facts.env, facts.userHome), facts.pid);
+}
+
+/** The owner's terminal host pins, read through files that wait out a busy lock: only `owner pin` and the host check use them. */
+export async function loadTerminalHosts(facts: NodeProcessFacts): Promise<TerminalHostOps> {
+  return (await import('./terminal-host-repin.ts')).nodeTerminalHosts(facts.env, facts.pid, nodeFileBytes(realSleep));
 }
 
 export async function loadHttpClient(): Promise<HttpClient> {
@@ -131,6 +140,7 @@ export function nodeDeferredPorts(facts: NodeProcessFacts): NodeDeferredPorts {
     overlayPackages: deferredFunction(loadOverlayPackages.bind(undefined, facts)),
     steps: deferredStepRunner(loadStepRunner.bind(undefined, facts)),
     terminalPrograms: deferredTerminalPrograms(loadTerminalPrograms.bind(undefined, facts)),
+    terminalHosts: deferredTerminalHosts(loadTerminalHosts.bind(undefined, facts)),
     http: deferredHttpClient(loadHttpClient),
     releaseVerifier: deferredFunction(loadReleaseVerifier),
     releaseAttestations: deferredReleaseAttestations(loadReleaseAttestations),

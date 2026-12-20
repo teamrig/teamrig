@@ -103,6 +103,20 @@ describe('weekTrim pick', () => {
     assert.equal(trim.gapPct, 0);
   });
 
+  it('keeps a task the caller named, and moves the next one in its place', () => {
+    const trim = trimOf(
+      [
+        { id: 'T1', size: 10, priority: 1 },
+        { id: 'T2', size: 10, priority: 3 },
+        { id: 'T3', size: 10, priority: 2 },
+      ],
+      { usedPct: 65, keep: new Set(['T2']) },
+    );
+    assert.deepEqual(movedIds(trim), ['T3']);
+    assert.equal(keptReasons(trim)['T2'], 'named');
+    assert.match(trimLines(trim).at(-1) ?? '', /^kept 1: named 1$/);
+  });
+
   it('moves the task plan order reaches last first among the same priority', () => {
     const input = inputOf([
       { id: 'T1', size: 10 },

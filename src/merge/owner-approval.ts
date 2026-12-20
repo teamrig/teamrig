@@ -46,9 +46,10 @@ const TURNED_DOWN: Readonly<Record<TurnedDownWhy, string>> = {
 
 /**
  * Why the owner's approved commit does not carry to what is about to land; undefined when it does. Merge and deploy
- * each bring their own: what they land differs (a rebased branch, a range of main).
+ * each bring their own: what they land differs (a rebased branch, a range of main). Async, as `pr merge`'s reads the
+ * code host.
  */
-export type CarryRule = (approved: string) => string | undefined;
+export type CarryRule = (approved: string) => Promise<string | undefined>;
 
 /** The work commits of `from..to` in a checkout; undefined when git could not tell. */
 export type WorkCommitsOf = (from: string, to: string) => readonly WorkCommit[] | undefined;
@@ -63,7 +64,7 @@ const refused = (reason: string): OwnerApprovalVerdict => ({ kind: 'refused', re
  */
 export const rebasedCarry =
   (workCommits: WorkCommitsOf, base: string, head: string): CarryRule =>
-  (approved) => {
+  async (approved) => {
     if (approved === head) return undefined;
     const approvedWork = workCommits(base, approved);
     const mainWork = workCommits(approved, base);
@@ -98,7 +99,7 @@ export async function ownerApprovalVerdict(setup: OwnerApprovalSetup, ports: Own
   if (answer?.kind !== 'approve') return refused(`${label}, but the Decided that cleared it holds no owner approve`);
   const { challenge } = ownerProof;
   if (challenge.commit === null) return refused(`${label}, but the owner's proof names no commit`);
-  const carried = carry(challenge.commit);
+  const carried = await carry(challenge.commit);
   if (carried !== undefined) return refused(`${label}: ${carried}; the new work needs the owner's approval again`);
   const expected = { team, hostId: await ports.hostId(), act: ownerDecideAct(team, task.id, answer), commit: challenge.commit, cardDigest: challenge.cardDigest };
   const verdict = verifyRecordedProof({

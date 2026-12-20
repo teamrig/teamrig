@@ -20,7 +20,7 @@ When the team's `hosts` does not list the host a hook line names (a team made af
 | `PreToolUse` on `Bash` and `PowerShell` | `hook exec-guard` | Refuses a privileged command's review run as another session or the owner, any `exec` call through a client that is no install of the plugin, or one changed after its build, every `owner note` or `owner next`, which act as the owner, a settings writer's `--yes` write, which changes a permission, every `key add` or `key remove`, which only the person runs, every `hook` command, which takes its tab from its stdin, a bound tab's `start` or `inbox read` as another session, a line that changes `$CLAUDECODE`, a shell fed its commands from a pipe, a raw `gh` write on one of the team's repositories, a raw read on one of their owners, and a raw `git worktree remove`, and names `teamrig worktree add` beside a raw `git worktree add` ([the exec guard](#before-a-shell-command-the-exec-guard)) |
 | `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook pass-record-guard` | Refuses a session's own write of a tree's pass record, the proof that lets a push or a merge skip the checks the tree passed ([the pass-record guard](#before-a-write-or-a-shell-command-the-pass-record-guard)), a file tool's write of the delivery queue's own files ([the delivery guard](#before-a-file-write-the-delivery-guard)), and a file tool's write of a handover not the session's own ([the handover guard](#before-a-file-write-the-handover-guard)) |
 | `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook install-guard` | Refuses a session's own write of teamrig's install in the kit home or a host's hook files, which every guard runs from, or of teamrig's skills copied into a host's skills folder ([the install guard](#before-a-write-or-a-shell-command-the-install-guard)) |
-| `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook service-role-guard` | Refuses a session's `teamrig roles grant` or `revoke` (the owner runs it from their own terminal), and refuses a session's own write of `serviceRoles` in the team config or of a team's exec audit log ([the service-role guard](#before-a-write-or-a-shell-command-the-service-role-guard)) |
+| `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook service-role-guard` | Refuses a session's `teamrig roles grant` or `revoke` (the owner runs it from their own terminal), and refuses a session's own write of `serviceRoles` in the team config, of a team's exec audit log or of its terminal host copies ([the service-role guard](#before-a-write-or-a-shell-command-the-service-role-guard)) |
 | `PreToolUse` on `Bash` and `PowerShell` | `hook readonly-allow` | With `readonlyShell.enabled`, lets a line whose every command provably only reads run without a permission prompt ([the read-only allow](#before-a-shell-command-the-read-only-allow)) |
 | `PreToolUse` on `Bash` | `hook route-allow` | With `prompts.hookAsks: refuse` (the default) and `prompts.routeAllow` on, lets a line that runs one of the session's own jobs (`teamrig merge`, `deploy`, `exec request`, `worktree remove`, `pr approve` or `pr merge` at the head your leader approved, a teamrig command that only reads, a `git commit` with its hooks), alone or piped into one read-only filter, run with no permission check, once every teamrig guard passed it ([No teamrig hook asks a person](#no-teamrig-hook-asks-a-person)); with `prompts.routeAllow` on, whatever asks say, lets a service role's holder run the role's `teamrig issue close` or `issue migrate --yes` from its own tab, up to a daily cap, or a queued ship or merge of its own task branch with the team's ship tool ([the service-role allow](#before-a-shell-command-the-service-role-allow)) |
 | `PreToolUse` on `Bash` and `PowerShell` | `hook sandbox-writer` | In a set only, after every other hook of the set answered and none refused: on a host that runs a rewritten call, for a session whose sandbox is `read-only` or `workspace-write`, runs the model's one plain `teamrig` line (a register or inbox command, its caller's own `--session` only; for a lead also `team create` of a sub-team under its own team, which pins the lead's own restriction on it, `hire` and `open` of one session, refused when it would start looser than the lead ([teamrig result](commands.md#teamrig-result)), `retire`, and `rules write` of its own team's `rules.md`) outside the sandbox as the session the hook proved, keeps what it printed under the call's id, and rewrites the call to `teamrig result <id>`, which only reads it; in a tab bound to no team it takes only `team create <new team>` with no `--parent`, `--project`, `--session` or `--team`, and binds the tab as the new team's lead once the team is made; any other `teamrig` line, or a call with no id, is refused, and a line that runs no `teamrig`, or one that only prints its help or version (`teamrig version`, `teamrig help`, `teamrig <command> --help`), passes and runs in the sandbox as typed, in a bound tab or not |
@@ -379,8 +379,10 @@ the guard cannot read (`--script-shell=node`, or a variable) is refused as a dou
 
 What to do: push your own branch and merge through a pull request, or write the push out plainly so the guard
 can read it. To keep it from refusing a line that pushes nothing, change files with the agent's file tools rather
-than a `perl` or `sed` line holding prose, and keep a long script in a file run by its path. Never route around a
-refusal; report it to the lead. On Windows a Git Bash drive folder (`cd /c/work`,
+than a `perl` or `sed` line holding prose, and keep a long script in a file run by its path. A scratch repository
+made for a test or a proof gets a branch of its own (`git init -b scratch`): the guard reads a push in every
+repository, so a push to a scratch `main` is refused like any other. Never route around a refusal; report it to the
+lead. On Windows a Git Bash drive folder (`cd /c/work`,
 `git -C /c/work`) is read as `C:\work`. The guard reads chains, subshells, nested shells
 (PowerShell's `[Diagnostics.Process]::Start("git", "push ...")` as the program it starts, for every guard;
 an argument holding a `"` is a doubt, as the program splits it by its own rules, and so are an array of two or
@@ -968,8 +970,8 @@ them (`echo "exec approve R1"`). A command word only known when it runs counts o
   command runs inside that client. Each install a line starts is checked once; the reason names up to five changed
   files, and the install when it is not the hook's own; reinstall the plugin.
 - **the owner's actions**: any `owner` command ([owner note](commands.md#teamrig-owner-note),
-  [owner next](commands.md#teamrig-owner-next)), whatever client starts it, `$T owner next ...` too: it writes as
-  the owner whoever runs it. The owner runs it in their own terminal, or types `/teamrig owner next T<n>` in a tab,
+  [owner next](commands.md#teamrig-owner-next), [owner pin](commands.md#teamrig-owner-pin)), whatever client starts
+  it, `$T owner next ...` too: it writes as the owner whoever runs it. The owner runs it in their own terminal, or types `/teamrig owner next T<n>` in a tab,
   which [the mod](#the-mod-the-teamrig-command) runs as a write only when the person types it.
 - **a settings writer's write**: `automode install` or `uninstall`, `permissions trim`, `statusline install`,
   `setup restore`, `setup hooks`, `setup hosts`, `config migrate`, `restore install` or `channel stable` or `preview`
@@ -1196,6 +1198,13 @@ command's approval and the runtime pin's ([exec node-pin](commands.md#teamrig-ex
 Edit or MultiEdit of it, by any spelling of its path (a link and the 8.3 short name `AUDIT~1.JSO` included), and a
 shell line naming it (`exec/audit.jsonl`, or `audit.jsonl` run from a team's exec folder or on a line that names
 one, as `cd` into it first) are refused: "teamrig exec log guard: ... only teamrig exec appends to it". `teamrig exec status` and the Read tool read it.
+
+It holds each team's folder of terminal host copies (`teams/<team>/terminal-hosts`) too: teamrig runs the copies there
+of the hosts the owner pinned ([owner pin](commands.md#teamrig-owner-pin)), and a host may open a file of its copy
+after teamrig checked it. A session's Write, Edit, MultiEdit or NotebookEdit of a path in it, through a link or by its
+short name `TERMIN~1` too, and a shell line that names it with a team's folder in reach (a `teams/` path, `.teamrig` or
+`TEAMRIG_HOME` on the line, or run from the kit home or a folder in `teams`) or that runs in it, a read included, are
+refused: "teamrig host copies guard: ... only teamrig itself writes there". The Read tool reads it.
 
 It has no setting, and a broken config keeps it on: the file is found and read again at each call. Like the
 pass-record guard it reads only the call, so it cannot see a script the line starts that writes the file: while

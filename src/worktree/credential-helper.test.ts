@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HelperScope, HelperSkip } from '../core/git-credential.ts';
 import { FakeWorktreeGit, type FakeGitAnswers } from '../testing/fake-worktrees.ts';
-import { helperLine, wireCredentialHelper, type HelperRequest, type HelperScopeOf } from './credential-helper.ts';
+import { helperLine, helperScriptOf, rewireStaleHelper, teamrigHelperScript, wireCredentialHelper, type HelperRequest, type HelperScopeOf } from './credential-helper.ts';
 
 const MAIN = '/src/app';
 const ORIGIN = 'https://forge.test/acme/app.git';
@@ -119,5 +119,105 @@ describe('wireCredentialHelper', () => {
       why: 'git config --local credential.https://forge.test.useHttpPath in /src/app: could not lock config file; undo it with git config --local --remove-section credential.https://forge.test there',
     });
     assert.equal(git.steps.length, 2);
+  });
+});
+
+describe('helperScriptOf (#3693)', () => {
+  it('names the kit launcher when there is one, so no update removes what the line runs', () => {
+    assert.equal(helperScriptOf('/kit/versions/0.583.0/dist/cli/main.js', '/kit/bin/teamrig.mjs'), '/kit/bin/teamrig.mjs');
+  });
+
+  it('names the script running now when there is no kit launcher, as from a source checkout', () => {
+    assert.equal(helperScriptOf('/opt/teamrig/dist/cli/main.js', undefined), '/opt/teamrig/dist/cli/main.js');
+  });
+});
+
+describe('teamrigHelperScript', () => {
+  const WINDOWS_OLD = String.raw`C:\Users\me\.teamrig\versions\0.583.0\dist\cli\main.js`;
+  const PLUGIN_CACHE = '/home/me/.claude/plugins/cache/teamrig/teamrig/0.582.0/dist/cli/main.js';
+  for (const [what, script] of [
+    ['a Windows versioned CLI', WINDOWS_OLD],
+    ['a plugin-cache CLI', PLUGIN_CACHE],
+    ['the kit launcher', '/kit/bin/teamrig.mjs'],
+    ['a path holding a quote', "/opt/it's/dist/cli/main.js"],
+  ] as const) {
+    it(`reads the script of a line teamrig wrote naming ${what}`, () => {
+      assert.equal(teamrigHelperScript(helperLine({ node: '/usr/bin/node', execArgv: ['--no-warnings'], script })), script);
+    });
+  }
+
+  for (const [what, value] of [
+    ["gh's helper", '!gh auth git-credential'],
+    ["the OS's manager", 'manager'],
+    ['the empty reset value', ''],
+    ['a quoted line naming another program', "!'/usr/bin/node' '/opt/tool/helper.js' git-credential"],
+    ['a line with words after git-credential', "!'/usr/bin/node' '/kit/bin/teamrig.mjs' git-credential --x"],
+  ] as const) {
+    it(`reads no script from ${what}`, () => {
+      assert.equal(teamrigHelperScript(value), undefined);
+    });
+  }
+});
+
+describe('rewireStaleHelper (#3693)', () => {
+  const KEY = 'credential.https://forge.test.helper';
+  const CURRENT: HelperRequest = { ...REQUEST, script: '/kit/bin/teamrig.mjs' };
+  const OLD = helperLine({ ...REQUEST, script: '/kit/versions/0.583.0/dist/cli/main.js' });
+  const NEW = helperLine(CURRENT);
+
+  it('writes the current line in place of an old one, keeping the reset and every foreign helper in order', () => {
+    const git = new FakeWorktreeGit({ worktrees: WORKTREES, localConfig: [{ key: KEY, value: '' }, { key: KEY, value: OLD }, { key: KEY, value: '!gh auth git-credential' }, { key: 'credential.https://forge.test.usehttppath', value: 'true' }] });
+    const end = rewireStaleHelper(CURRENT, git);
+    assert.deepEqual(end, { kind: 'wired', line: `git's credential helper in /src/app (${KEY}) now runs /kit/bin/teamrig.mjs, in every worktree of the repository` });
+    assert.deepEqual(git.steps, [`config --local ${KEY} = "", ${JSON.stringify(NEW)}, "!gh auth git-credential" in /src/app`]);
+  });
+
+  it('keeps one current line where a list held the old line beside it', () => {
+    const git = new FakeWorktreeGit({ worktrees: WORKTREES, localConfig: [{ key: KEY, value: '' }, { key: KEY, value: OLD }, { key: KEY, value: NEW }] });
+    assert.equal(rewireStaleHelper(CURRENT, git).kind, 'wired');
+    assert.deepEqual(git.steps, [`config --local ${KEY} = "", ${JSON.stringify(NEW)} in /src/app`]);
+  });
+
+  it('rewrites each URL prefix holding an old line, once each', () => {
+    const OTHER = 'credential.https://other.test.helper';
+    const git = new FakeWorktreeGit({ worktrees: WORKTREES, localConfig: [{ key: KEY, value: OLD }, { key: OTHER, value: OLD }, { key: OTHER, value: OLD }] });
+    assert.equal(rewireStaleHelper(CURRENT, git).kind, 'wired');
+    assert.deepEqual(git.steps, [`config --local ${KEY} = ${JSON.stringify(NEW)} in /src/app`, `config --local ${OTHER} = ${JSON.stringify(NEW)} in /src/app`]);
+  });
+
+  for (const [what, localConfig] of [
+    ['a current line', [{ key: KEY, value: '' }, { key: KEY, value: NEW }]],
+    ['no teamrig line', [{ key: KEY, value: '!gh auth git-credential' }]],
+    ['no helper at all', []],
+  ] as const) {
+    it(`skips a repository holding ${what}, writing nothing`, () => {
+      const git = new FakeWorktreeGit({ worktrees: WORKTREES, localConfig });
+      assert.deepEqual(rewireStaleHelper(CURRENT, git), { kind: 'skipped', why: 'no credential helper of /src/app runs a teamrig other than /kit/bin/teamrig.mjs' });
+      assert.deepEqual(git.steps, []);
+    });
+  }
+
+  it('skips a repository whose config git cannot read', () => {
+    const git = new FakeWorktreeGit({ worktrees: WORKTREES });
+    assert.deepEqual(rewireStaleHelper(CURRENT, git), { kind: 'skipped', why: 'git could not read the credential helpers of /src/app' });
+    assert.deepEqual(git.steps, []);
+  });
+
+  it('refuses to name a script inside a worktree, writing nothing', () => {
+    const git = new FakeWorktreeGit({ worktrees: WORKTREES, localConfig: [{ key: KEY, value: OLD }] });
+    const end = rewireStaleHelper({ ...CURRENT, script: '/src/app-t4/dist/cli/main.js' }, git);
+    assert.deepEqual(end, { kind: 'refused', why: '/src/app-t4/dist/cli/main.js is inside the worktree /src/app-t4, where a branch could change it: run the installed teamrig' });
+    assert.deepEqual(git.steps, []);
+  });
+
+  it('refuses node launched with an option that loads code, writing nothing', () => {
+    const git = new FakeWorktreeGit({ worktrees: WORKTREES, localConfig: [{ key: KEY, value: OLD }] });
+    assert.equal(rewireStaleHelper({ ...CURRENT, execArgv: ['--import', './x.mjs'] }, git).kind, 'refused');
+    assert.deepEqual(git.steps, []);
+  });
+
+  it('fails when git refuses the write', () => {
+    const git = new FakeWorktreeGit({ worktrees: WORKTREES, localConfig: [{ key: KEY, value: OLD }], configFailsOn: KEY });
+    assert.deepEqual(rewireStaleHelper(CURRENT, git), { kind: 'failed', why: `git config --local ${KEY} in /src/app: could not lock config file` });
   });
 });

@@ -26,6 +26,7 @@ import { currentWeekOf } from "../../register/week.js";
 import { fitLines, leftOfWeek, overLimitFlag, weekFit } from "../../register/fit.js";
 import { heldFirst } from "../../register/leader-wait.js";
 import { bugHint } from "../../register/bug-hint.js";
+import { descriptionShapeNote } from "../../register/description-shape.js";
 import { designHint } from "../../register/design-hint.js";
 import { similarTasks } from "../../register/similar-tasks.js";
 import { clipEnd } from "../../core/clip.js";
@@ -45,7 +46,6 @@ import { lacksEventsOf } from "../../register/snapshot.js";
 import { readStopgapTags, stopgapFlags, stopgapTags } from "../../register/stopgap.js";
 import { dueStartHolds, dueVerifyHold, heldStart, heldStartNotice, metStartNotice, startHolds, verifyQueue, watchQueue } from "../../register/verify.js";
 import { readAs, TaskTree } from "../../register/tree.js";
-import { trimLines, weekTrim } from "../../register/week-trim.js";
 import { approvalNotice, blockerNotice, endedNotice, formatTask, formatTaskDetail, formatTaskTree, formatVerifyRow, formatWatchRow, personWaitNotice, selectTasks } from "../../register/views.js";
 import { isPeerWait, sameWait, waitContext } from "../../register/waits.js";
 import { budgetExemptTasks } from "../../register/waited-on.js";
@@ -249,6 +249,7 @@ async function addHere(args, runtime, caller) {
     const by = sessionIdOf(team.roster, caller);
     const ids = addInputIds(team, issue.value.kind === 'local' || issue.value.kind === 'later' ? { ...input, ref: issue.value.ref } : input);
     if (args.switches.has('dry-run')) {
+        noteShape(runtime, '', input.description ?? null);
         await noteSimilar(runtime, team, { id: '', title: input.title, description: input.description }, true);
         runtime.out.stdout('DRY-RUN nothing written: no task added, no issue opened, no one told');
         return EXIT.ok;
@@ -263,6 +264,7 @@ async function addHere(args, runtime, caller) {
     if (end.verdict.ok) {
         noteTypeHint(runtime, team, end.verdict.value.task);
         const { task } = end.verdict.value;
+        noteShape(runtime, task.id, task.description);
         await noteSimilar(runtime, team, { id: task.id, title: task.title, description: input.description }, false);
         if (end.ref !== undefined) {
             runtime.out.stdout(`OPENED ${end.verdict.value.task.id} ${end.ref}`);
@@ -280,6 +282,16 @@ function noteTypeHint(runtime, team, task) {
     const hint = designHint(task) ?? bugHint(task, team.config.register.review.hintPattern);
     if (hint !== undefined) {
         runtime.out.stderr(`NOTE ${hint}`);
+    }
+}
+/**
+ * A NOTE naming the sections a description written by add or update lacks (register/description-shape.ts), so the
+ * writer can make it readable at once (T7379); advice only, as a record written before the shape must still be read.
+ */
+function noteShape(runtime, id, description) {
+    const note = description === null ? undefined : descriptionShapeNote(id, description);
+    if (note !== undefined) {
+        runtime.out.stderr(`NOTE ${note}`);
     }
 }
 /**
@@ -847,6 +859,9 @@ export async function update(args, runtime) {
     const sizeBase = typeof changes.size === 'number' ? await readSizeBase(runtime, team.paths, team.config.sessions, id, runtime.clock.now()) : undefined;
     const verdict = await team.register.update(by, id, changeIds(team.roster, changes), args.flags.get('note'), sizeBase, args.flags.get('why'));
     const code = report(runtime, verdict, 'UPDATED', team);
+    if (verdict.ok && changes.description !== undefined) {
+        noteShape(runtime, verdict.value.task.id, verdict.value.task.description);
+    }
     warnNotelessOwnerCall(runtime, team, verdict);
     const told = [...(await tellNewOwner(runtime, team, by, verdict)), ...(await tellLeadersOfBlocker(runtime, team, by, verdict))];
     noteRegisterOnly(runtime, team, by, args.flags.get('note'), verdict, [...told, ...(await wakeWaitedOn(runtime, team, by, verdict, told))]);
@@ -1278,13 +1293,13 @@ export async function checkReport(args, runtime) {
     const lint = lintSkills(skillFiles, now, own.config, skillOwnersElsewhere(loaded, own.paths));
     const { skills, unowned } = splitUnowned([...context, ...allow, ...deny], lint, new Set(own.config.sessions), own.paths.skills);
     const idle = await idlePassWarnings(runtime.files, own.paths, own.config.open.idle.mode, now.getTime());
-    const hooks = await secretHookWarnings(runtime.files, runtime.secretsGit, own.paths, own.config.delivery.repos);
+    const hooks = await secretHookWarnings(runtime.files, runtime.secretsGit, runtime.gitHooks, own.paths, own.config.delivery.repos);
     const leftover = leftoverBranchWarnings(runtime.worktrees.git, own.paths, {
         repos: own.config.delivery.repos,
         protectedBranches: own.config.pushGuard.protectedBranches,
         limit: own.config.register.check.leftoverBranches,
     });
-    const stamps = await stampHookWarnings(runtime.files, runtime.secretsGit, own.paths, own.config);
+    const stamps = await stampHookWarnings(runtime.files, runtime.secretsGit, runtime.gitHooks, own.paths, own.config);
     const settings = await knownSettingsScope(runtime, { paths: own.paths, config: own.config, project });
     const off = await secretGuardOffWarnings(runtime.files, own.config.secretGuard, settings);
     const drift = await hookDriftWarnings(runtime, own.config.hosts, own.team);
@@ -1348,35 +1363,5 @@ export async function plan(args, runtime) {
         ...(bySlice ? { bySlice: goals[index] ?? new Map() } : {}),
     }));
     runtime.out.stdout(sections.join('\n\n'));
-    return EXIT.ok;
-}
-/**
- * `trim` (T7480): the week trim as a dry run over the own register: the week in force's forecast (the newest
- * status-line reading on the account plus the planned work), the tasks a trim would move to next week to bring it
- * under `budget.targetPct`, and the ones it never moves. Nothing is written; `budget.weekTrim` is named on the first
- * line so the reader sees whether a trim would ask, run by itself or stay off.
- */
-export async function trim(args, runtime) {
-    noPositionals(args);
-    const now = new Date(runtime.clock.now());
-    const { own } = await readRegisters(args, runtime);
-    const zone = teamZone(own.config, runtime);
-    const week = currentWeekOf(own.snapshot, now, zone);
-    if (week === null) {
-        throw new RefusedError('no week plan tagged yet: a trim reads the week in force');
-    }
-    const { budget } = own.config;
-    const use = await weekUseOnAccount(runtime, budget, own.paths, now.getTime());
-    const tasks = own.snapshot.state.tasks;
-    const trimmed = weekTrim({
-        tasks,
-        tree: new TaskTree(tasks, now, zone, week, own.elsewhere, own.ranking),
-        elsewhere: own.elsewhere,
-        week,
-        usedPct: use?.usedPct,
-        targetPct: budget.targetPct,
-        ownerSource: own.config.register.ownerSource,
-    });
-    runtime.out.stdout([`week trim of ${week} (budget.weekTrim ${budget.weekTrim}), dry run: nothing moves`, ...trimLines(trimmed)].join('\n'));
     return EXIT.ok;
 }

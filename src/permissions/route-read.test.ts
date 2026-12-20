@@ -88,6 +88,13 @@ describe('fitsReadRoute', () => {
     }
   });
 
+  it('passes trim (security T7488), never trim apply or trim undo, which write', () => {
+    assert.equal(fits('trim --session tr-x'), true);
+    for (const line of ['trim 2026-10-12', 'trim apply', 'trim apply --keep T3', 'trim undo', 'trim undo 2026-10-14 --yes']) {
+      assert.equal(fits(line), false, line);
+    }
+  });
+
   it('passes overview and overview --since (security T6901), never with a positional or a flag value starting with -', () => {
     assert.equal(fits('overview --session tr-x'), true);
     assert.equal(fits('overview --since 24h'), true);

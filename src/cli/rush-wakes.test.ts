@@ -29,7 +29,7 @@ async function askTexts(kit: CliHarness, id: string): Promise<readonly string[]>
 }
 
 async function hand(kit: CliHarness, goals: readonly string[]): Promise<readonly string[]> {
-  const added = await kit.run(['add', '--title', 'Ship the page', '--description', 'what and why', '--priority', 'p2', '--owner', 'bravo', ...goals, '--session', 'alpha']);
+  const added = await kit.run(['add', '--title', 'Ship the page', '--description', 'What: the work. Why: users wait. Done when: it ships.', '--priority', 'p2', '--owner', 'bravo', ...goals, '--session', 'alpha']);
   assert.equal(added.code, EXIT.ok, added.stderr.join('\n'));
   return added.stderr;
 }
@@ -57,7 +57,7 @@ describe('runCli: routed goal work wakes its receiver at once in a rush (T2839)'
       const at = kit.clock.now() - MINUTE;
       const rush: Burst = { kind: 'rush', goal: 'PROD', sessions: ['lead', 'run'], helpers: 0, hires: 0, dailyPct: 5, stopPct: 99, endsAt: at + 240 * MINUTE, tasks: [], reason: 'ship PROD', by: 'lead', at };
       await new BurstLog(kit.files, join(teamHomeOf('ops'), 'state', 'usage', 'bursts.jsonl')).append(rush);
-      const argv = ['add', '--team', 'ops', '--owner', 'lead', '--title', 'Ship the page', '--description', 'what and why', '--priority', 'p2', '--goals', 'PROD', '--session', asker];
+      const argv = ['add', '--team', 'ops', '--owner', 'lead', '--title', 'Ship the page', '--description', 'What: the work. Why: users wait. Done when: it ships.', '--priority', 'p2', '--goals', 'PROD', '--session', asker];
       const added = await kit.run(argv, { env: { TEAMRIG_TEAM: 'web' } });
       assert.equal(added.code, EXIT.ok, added.stderr.join('\n'));
       assert.equal(added.stderr.includes('NOTE ops/lead is woken at once for T1: rush on PROD'), wakes, `${asker}: ${added.stderr.join(' | ')}`);
@@ -69,7 +69,7 @@ describe('runCli: routed goal work wakes its receiver at once in a rush (T2839)'
   it('wakes the reviewer of a wait set on goal work, and only in a rush', async () => {
     for (const rushing of [true, false]) {
       const kit = await team(rushing);
-      await kit.run(['add', '--title', 'Ship the CLI', '--description', 'what and why', '--priority', 'p1', '--goals', 'PROD', '--session', 'alpha']);
+      await kit.run(['add', '--title', 'Ship the CLI', '--description', 'What: the work. Why: users wait. Done when: it ships.', '--priority', 'p1', '--goals', 'PROD', '--session', 'alpha']);
       const set = await kit.run(['set', 'T1', '--status', 'waiting', '--waits', 'approval:lead', '--note', 'branch t1, the CLI fix', '--session', 'alpha']);
       assert.equal(set.code, EXIT.ok, set.stderr.join('\n'));
       assert.equal(set.stderr.includes('NOTE lead is woken at once for T1: rush on PROD'), rushing);

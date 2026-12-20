@@ -39,6 +39,69 @@ function reachesRemote(args) {
     const [sub] = rest;
     return sub !== undefined && !sub.dynamic && (NETWORK_GIT_SUBCOMMANDS.get(name)?.has(sub.text) ?? false);
 }
+/** Splits `credential.https://example.com.helper` as git does: the section up to the first dot, the variable after the last. */
+function configKey(text) {
+    const first = text.indexOf('.');
+    const last = text.lastIndexOf('.');
+    return {
+        section: (first < 0 ? text : text.slice(0, first)).toLowerCase(),
+        subsection: first < last ? text.slice(first + 1, last) : undefined,
+        variable: (last < 0 ? '' : text.slice(last + 1)).toLowerCase(),
+    };
+}
+/** Config sections whose setting may read another file, which can name a helper after the blank. */
+const INCLUDE_SECTIONS = new Set(['include', 'includeif']);
+/**
+ * True when a git call's own global options leave it no login of the human's but what the human types at git's
+ * prompt (T7375, the route a token typed there takes): `-c credential.helper=` clears every credential helper git read
+ * before it, generic and URL-scoped alike (git's credential.c reads them all in order and an empty value empties the
+ * list; the command line is read last, and the git commands it starts read the same `-c`), with no later `-c` adding
+ * one back or including a file, and `-c protocol.ssh.allow=never`, as an ssh remote, or an `insteadOf` rewriting the
+ * remote to one, takes the human's SSH key, which no helper governs. A word known only when it runs, or a
+ * `--config-env` naming one of those settings, may undo either, so it counts as not blanked. It reads the git words,
+ * not the human's files: a reviewer still reads for a `.netrc` or an `http.extraHeader` git would also send.
+ */
+function blanksHumanLogin(args) {
+    let blanked = false;
+    let sshNever = false;
+    for (let index = 0; index < args.length; index += 1) {
+        const word = args[index];
+        if (word === undefined || word.dynamic) {
+            return false;
+        }
+        if (!word.text.startsWith('-') || word.text === '--') {
+            break;
+        }
+        const equals = word.text.startsWith('--') ? word.text.indexOf('=') : -1;
+        const name = equals < 0 ? word.text : word.text.slice(0, equals);
+        if (!GIT_VALUED_OPTIONS.has(name)) {
+            continue;
+        }
+        const value = equals < 0 ? args[(index += 1)] : { text: word.text.slice(equals + 1), dynamic: false };
+        if (value === undefined || value.dynamic) {
+            return false;
+        }
+        if (name !== '-c' && name !== '--config-env') {
+            continue;
+        }
+        const assign = value.text.indexOf('=');
+        const key = configKey(assign < 0 ? value.text : value.text.slice(0, assign));
+        const setting = name === '-c' && assign >= 0 ? value.text.slice(assign + 1) : undefined;
+        if (INCLUDE_SECTIONS.has(key.section)) {
+            return false;
+        }
+        if (key.section === 'credential' && key.variable === 'helper') {
+            // A URL-scoped blank empties the list only for its URL: it adds no helper, so it neither blanks nor undoes one.
+            if (setting !== '' || key.subsection === undefined) {
+                blanked = setting === '' && key.subsection === undefined;
+            }
+        }
+        else if (key.section === 'protocol' && key.subsection === 'ssh' && key.variable === 'allow') {
+            sshNever = setting?.toLowerCase() === 'never';
+        }
+    }
+    return blanked && sshNever;
+}
 /** A file name written out in full, with no part known only when the shell runs it: `restic.exe`, `gh`. */
 const LITERAL_FILE_NAME = /^[\w.+-]+$/u;
 /** gh's own file names and the Windows shims that start it, in lowercase. */
@@ -68,7 +131,7 @@ function scriptCalls(script, dialect, home) {
         if (run.name === 'gh') {
             calls.push({ program: 'gh', words: wordsText([run.program, ...run.args]) });
         }
-        else if (run.name === 'git' && reachesRemote(run.args)) {
+        else if (run.name === 'git' && reachesRemote(run.args) && !blanksHumanLogin(run.args)) {
             calls.push({ program: 'git', words: wordsText([run.program, ...run.args]) });
         }
     }
@@ -136,5 +199,7 @@ export function loginCallProblem(path, calls) {
     const named = calls.map((call) => call.words).join('; ');
     return (`${path} runs on the human's own login: ${named}. A hand step never calls the code host's CLI or a git command that ` +
         "reaches a remote, which take whatever key the human's keyring holds (core rule 11): hand a repository setting as " +
-        'a click path in a .md file, and run a host call or a push yourself after, through teamrig, which uses the key the team saved');
+        'a click path in a .md file, and run a host call or a push yourself after, through teamrig, which uses the key the team saved; ' +
+        'a push only the human may make blanks every helper and ssh on its own line (git -c credential.helper= -c protocol.ssh.allow=never push ...), ' +
+        "so git asks for a token at its prompt");
 }

@@ -31,7 +31,8 @@ Flags:
 - `--description "<what and why>"`: required (`register.requireDescription`, on by default): what the task is
   and why, in plain words for a person. Newlines are kept; at most 2,000 characters. Without it the add is
   refused: `REFUSED add needs --description "<what and why, in plain words>"`. `teamrig show` prints it under
-  the title line.
+  the title line. Write it in sections, `What: <one plain sentence> Why: .. Done when: <the proof> Details: ..`
+  (the guide's tasks.md): a description that lacks What, Why or Done when is added with a `NOTE` naming them.
 - `--priority p<n>`: required; `p1` keep the lights on, `p2` correctness, `p3` scale, `p4` this week's owner
   decisions, `p5` if budget allows (the defaults); above them every team has `p0`, urgent right now, and `blocker`,
   drop everything and fix it now, which needs a description and no wait on another task (see the guide's tasks.md,
@@ -398,7 +399,8 @@ Flags:
 - `--session <id|name>`: the caller.
 - `--title "<one line>"`: a new title.
 - `--description "<what and why>"|none`: a new description; the owner only. `none` clears it only when
-  `register.requireDescription` is off.
+  `register.requireDescription` is off. A new one that lacks What, Why or Done when prints the same `NOTE` as
+  `add`; the history keeps every text the description had.
 - `--owner <session>`: hand the task to another session, which gets an inbox line naming it.
 - `--priority p<n>`: a new priority, `blocker` included; making a task a blocker posts its owner's leader and the
   lead a line with a wake ask.
@@ -681,8 +683,11 @@ Flags:
 - `--session <id|name>`: the caller, the security reviewer.
 - `--file <path>`: the hand step file, read from the caller's folder; one of `--file` or `--verdict` is required.
   A file that calls the code host's CLI, or a git command reaching a remote, on the human's own login is refused,
-  naming each call. So is one that installs or upgrades Node in place (an MSI, a pkg, a package manager) with no
-  line saying every session stops, or, in a script, no prompt (`Read-Host`, `read`, `choice`) before the install.
+  naming each call. A git call whose own options blank every credential helper and ssh
+  (`git -c credential.helper= -c protocol.ssh.allow=never push ...`) can log in only by a token the human types at
+  git's prompt, so it passes. A file that installs or upgrades Node in place (an MSI, a pkg, a package manager)
+  with no line saying every session stops, or, in a script, no prompt (`Read-Host`, `read`, `choice`) before the
+  install, is refused too.
 - `--verdict "<what the review found>"`: the security verdict on the task's card, and whether the owner may
   approve it.
 - `--note "<text>"`: what you checked.
@@ -768,7 +773,9 @@ marked `ready` has cleared: its task is done or dropped, or its time has passed.
 
 Prints one task with its description, pointer, latest note, decision card (while it waits), evidence, skill, its
 files and its last 3 history events. The description comes right under the task line; its later lines are indented
-two spaces. The files line names the task's folder (the one [`teamrig files`](#teamrig-files) gives) and what it
+two spaces. A description written in sections prints one block per section, `What:`, `Why:`, `Done when:` and
+`Details:` in that order, whatever order they were written in; one with no section label prints as one
+`description:` block. The files line names the task's folder (the one [`teamrig files`](#teamrig-files) gives) and what it
 holds, a folder marked with a slash, or `none yet`; for a task another team of your tree holds, the folder is in that
 team. A task with more events heads them `history (last 3 of 9; --history prints all):`. The history prints a changed
 description on one line, cut to 80 characters. Last come the team's inbox lines that name
@@ -852,7 +859,8 @@ skill whose `Owner:` line is missing or names no session on the team, and FLEET-
 closes and reopens no one, and SECRET-HOOK: a repository in `delivery.repos` whose pre-commit, commit-msg or
 pre-push hook (in the folder `core.hooksPath` names, else `.git/hooks`; husky's scripts in `.husky`) does not call
 `teamrig secrets staged`, `teamrig secrets message` or `teamrig secrets pushed`, so a secret there can be committed or
-pushed, with the line to add to each (a new hook file starts `#!/bin/sh` and must be executable), or one git cannot
+pushed, with the line to add to each (a new hook file starts `#!/bin/sh` and must be executable; `teamrig install` in
+the team's project adds them as a marked block where the scripts sit in the git folder), or one git cannot
 read, STAMP-HOOK: while `commits.stamp` is on, a repository in `delivery.repos` whose commit-msg hook does
 not call `teamrig stamp commit`, with the line to add (`teamrig stamp commit "$1" || true`; a repository git cannot
 read is SECRET-HOOK's alone), and SECRET-GUARD-OFF: a secret check turned off, which is the owner's call: `secretGuard.secretReads` or
@@ -888,7 +896,7 @@ deletes those it proves landed; it reads no network and is raised once a reposit
 first, lowest-ranked work first; it is raised once while the team stands over its cap, and a team with no cap never
 shows it, HOST-CHANGED: the files of an outside terminal host pinned in [terminalHosts] no longer match its pin, naming
 the pinned and the found version and hash and the changed files where they are known; teamrig does not run that host, so
-it gets no requests and its sessions no wakes until the owner pins it again; it is raised once a host, GH-LATE: an issue or pull request (on GitHub, or a Jira issue the import reads) has waited past its answer target
+it gets no requests and its sessions no wakes until the owner runs `teamrig owner pin <host>`; it is raised once a host, GH-LATE: an issue or pull request (on GitHub, or a Jira issue the import reads) has waited past its answer target
 in [replies.targetHours] (by default security 4 h, bug, pull request or a comment on an issue a task tracks 24 h,
 else 72 h; an active contributor's the shorter of that and [replies.activeTargetHours]) for an answer of ours, and
 its session, told at the target, a second window as long as the target and at most 24 h (at once when the lead
@@ -1058,6 +1066,65 @@ kept 1: p0 1
 ```
 
 With no week tagged at all: `REFUSED no week plan tagged yet: a trim reads the week in force`.
+
+### teamrig trim apply
+
+The lead applies the week trim: each task `teamrig trim` names moves to next week, its note naming the trim's day and
+forecast. The team day's record (under the team's `state/week-trim` folder) is written before the first move, so an
+undo finds every move even when a later one fails; a move the register refuses prints a `WARN` line, keeps its week
+and ends the run with exit 2. With nothing to move it says so and moves nothing; with no forecast it refuses. Only the
+lead: the week tag is a lead field.
+
+Flags:
+
+- `--keep <T1,T2>`: tasks this trim never moves, counted under `kept`; the trim picks others in their place.
+- `--session <id|name>`: the caller.
+
+Example:
+
+```sh
+teamrig trim apply --session lead
+```
+
+Output:
+
+```text
+MOVED T3 to week 2026-10-19
+week trim of 2026-10-12: forecast 115% to 95%
+undo: teamrig trim undo 2026-10-14 --yes
+```
+
+Not the lead: `REFUSED only the lead (lead) applies a week trim`.
+
+### teamrig trim undo
+
+Puts the tasks of a team day's newest standing trim back to the week they had, the newest day with a record when no
+day is named. A dry run unless `--yes`, which only the lead runs; a task replanned by hand since (its week no longer
+the trim's) or gone is skipped, its own tag standing. The run is marked undone, so a second undo of the same run is
+refused; an earlier run of that day is undone next.
+
+Flags:
+
+- `<YYYY-MM-DD>`: the team day whose trim to undo.
+- `--yes`: restore; without it nothing moves.
+- `--session <id|name>`: the caller.
+
+Example:
+
+```sh
+teamrig trim undo 2026-10-14 --yes --session lead
+```
+
+Output:
+
+```text
+RESTORED T3 to week 2026-10-12
+SKIP T5: replanned since: week 2026-10-26, not 2026-10-19
+UNDONE week trim of 2026-10-14
+```
+
+No trim that day: `REFUSED no week trim applied on 2026-10-14: nothing to undo`; every run undone:
+`REFUSED every week trim of 2026-10-14 is undone already`.
 
 ### teamrig verify
 
@@ -2366,6 +2433,13 @@ naming the full 40-hex head; the refusal names whom to ask. A head the code host
 an empty commit or a merge commit is refused. A `CLEARED` line says how it cleared before the write. Another
 session's open branch overlapping the PR is not read here: that costs its owner a rebase, not a safety gate.
 
+The owner's own approval is weighed as `teamrig merge` weighs it, on either route, before `--check` says anything:
+while the owner proof is on ([owner.proof]), a task that ever waited on `approval:<owner>` is refused while it still
+waits on it, and lands only on the owner's signed approve (`teamrig owner decide --approve`) of a commit the PR's head
+is, or carries patch for patch onto a newer base; the proof is checked again against the register and this machine.
+A line naming the owner key that signed it comes before the write. With the proof off, or a task that never asked
+the owner, there is nothing to weigh.
+
 Flags:
 
 - `--head <sha>`: the head the leader's approval names, all 40 hex digits, even after a rebase moved the PR's head;
@@ -2396,6 +2470,13 @@ The answerer, on a PR that changes only docs text:
 
 ```text
 CLEARED acme/web#12 at d00d5ee: low-risk, approved by answerer, the answerer: 1 changed path(s), none sensitive
+APPROVED acme/web#12 at d00d5ee
+```
+
+On a task the owner approved with the owner proof on:
+
+```text
+owner approval of T12: proved by owner key teamrig-owner
 APPROVED acme/web#12 at d00d5ee
 ```
 
@@ -4935,6 +5016,12 @@ When the checkout you run it in lacks commits of origin's default branch, a `BEH
 many: rebase before you edit. It counts against that branch as last fetched and never fetches itself; every worktree
 of a repository shares the ref, so a fetch in any of them (a rebase's, a ship's, a merge's) moves it.
 
+In each repository of [delivery.repos] whose own config still holds a git credential helper line teamrig wrote
+naming another teamrig (one an older version wrote naming its own folder, which an update removed), it writes the
+line [`worktree add`](#teamrig-worktree-add) writes now in its place, said as an `OK` line, so git's fetches and pushes
+work again before any of the block's. Every other helper stays as it was; it reads no key and asks no host. One it
+cannot write is a `WARN` line, the start going on.
+
 Flags:
 
 - `--session <area>`: who you are.
@@ -5828,6 +5915,51 @@ LATER T21 waiting, p1, owner web, from lead | Pick the launch pricing tier (wait
 NOTE web has an inbox line: owner put off your card on T21 until 2030-01-09 09:00 IST: it comes back to owner then, and waits on owner until answered
 ```
 
+### teamrig owner pin
+
+The owner pins an outside terminal host of `terminalHosts` again, as after its update (`teamrig owner pin <host>`;
+check says HOST-CHANGED), to its files as they are now. It shows the pinned and the new version, the files that
+differ where the pinned version's copy is kept, and, having run the new version once for its capabilities, the
+interface versions it speaks and the requests it serves; then it writes the new pin to the team's config, keeping the
+old config in the backups folder. That run goes by the rules of any run of a pinned host: the checked copy in the
+team's `terminal-hosts` folder, the short environment, the time limit and the output cap. It refuses a host it has
+no entry for, files that do not match their own manifest or are pinned already, a host whose manifest's runtime is
+`node` (node may load code from outside the pinned files), a version that does not answer or speaks no interface of
+teamrig's major, and an entry that changed while it ran. A host gets its first entry by the owner's edit of the config;
+this command changes one that is there.
+
+The pin it replaces is kept beside the new one (`previous`), and its copy in the folder, so `--rollback` goes back
+with no file of the host's: it shows the same the other way round, runs the kept copy, puts the pin before back and
+marks it `staged`, so the host runs from the team's copy until the owner pins its folder's files again. A pin that
+was never run has no copy to go back to. Copies no pin names, now or before, are removed at each pin.
+
+It writes as the owner, so the exec guard refuses it from an agent's tool call, and it refuses itself under
+`$CLAUDECODE`, as `owner note` does; `--preview` too, as it runs code the owner has not pinned.
+
+Flags:
+
+- `--preview`: shows the same, having run that version once, and pins nothing.
+- `--rollback`: goes back to the pin before.
+
+Example:
+
+```sh
+teamrig owner pin example-host
+```
+
+Output:
+
+```text
+example-host
+  pinned  1.4.0  manifest 3f2a…9c1d
+  new     1.5.0  manifest 8b07…e214
+  files   2 changed, 1 added, 0 removed (dist/chunk-meta.mjs, dist/chunk-wire.mjs, dist/host.mjs)
+  ran the new version once, for its capabilities
+  speaks  interface 1.0, 1.2; teamrig needs 1.x: compatible
+  serves  open focus close restart rename deliver isIdle list
+PINNED example-host 1.5.0; the old config is at .../teams/shop/backups/config.owner-pin.json
+```
+
 ### teamrig owner wake
 
 The owner wakes one session by hand (`teamrig owner wake <[team/]id|name>`), the pane's Wake on a session row. A
@@ -6529,13 +6661,18 @@ DONE kit self-install of 0.509.0: installed
 Removes teamrig's own install from the kit home. First it takes teamrig's handlers out of each hooks file of yours
 whose host runs the kit launcher (`teamrig setup hooks` wrote them), only those whose line runs this kit home's
 launcher, keeping your own handlers, another kit home's (such as a scratch one) and the old file in the kit's backups
-folder; then it removes the launcher (`<kit home>/bin/teamrig.mjs`, which the `teamrig` command on PATH runs too), the
+folder; then the secret deny lines `teamrig install` added, only the ones its install record
+(`<kit home>/install-record.json`) names, so a line of yours stays even when it reads the same, the old file kept in
+the backups folder too; then the marked block `teamrig install` put into each git hook script, only the blocks the record
+names and only while each reads as written (a block you changed stays, named as `UNCHANGED`), keeping the script's
+mode, and the script itself where install created it and nothing but its `#!/bin/sh` line is left; and the record
+once it names nothing; then it removes the launcher (`<kit home>/bin/teamrig.mjs`, which the `teamrig` command on PATH runs too), the
 `teamrig` and `teamrig.cmd` shims beside it, the `bin` folder once that leaves it empty, `current`, `current.json` and
 every kept version. Last it takes the `bin` folder back off your PATH (on Windows the user's `Path` in the registry,
 elsewhere the block a session start wrote in your shell start files), only that entry; terminals open already keep
 their PATH. Your teams, the backups and the install clone stay. Without `--yes` it counts what would go, names the PATH
 step, and removes nothing. A PATH it cannot change is named in a NOTE and exits 1, the rest removed; run it again. A
-hooks file it cannot edit refuses the run before anything is
+hooks file it cannot edit, or a rules file its AI CLI could not read, refuses the run before anything is
 removed. It changes a host's hooks, so only the person runs it: `--yes` is refused where an agent runs it. A host's
 teamrig plugin copies teamrig back in at its next session start, so remove the plugin first. The install is read-only
 to your account (see `teamrig kit versions`), so deleting the kit home by hand is refused until this has run.
@@ -6870,14 +7007,14 @@ read is named with why): a hook's allow or the AI CLI's automatic approval can a
 `~/.git-credentials`, gh's `hosts.yml` where gh keeps it on your platform, under
 `~/AppData/Roaming/GitHub CLI` on Windows, Claude Code's own login `~/.claude/.credentials.json`, `*.pem`, `*.key`)
 or prints the environment or a Kubernetes secret, and a deny
-line beats both. teamrig never writes permissions: the finding ends with what to add to your own file, in the AI CLI's
-own form. A file the AI CLI could not read is flagged even while every line is held elsewhere, since the AI CLI skips
+line beats both. `teamrig install --yes` adds the missing ones where it can edit the AI CLI's file, and the finding
+says so, then what to add to your own file by hand, in the AI CLI's own form. A file the AI CLI could not read is flagged even while every line is held elsewhere, since the AI CLI skips
 its rules; on an AI CLI that drops every file's rules once one cannot be read (Codex CLI), every line counts as
 missing. A rule ending in `:*` is the legacy prefix form, so `PowerShell(Get-ChildItem env:*)` misses
 `Get-ChildItem env:X`; the list uses `env*`. `check` shows it too, as a warning no session owns.
 
 ```text
-WARN deny-missing 2 of 20 secret deny line(s) are in no file a session reads deny rules from (read: /home/you/.claude/settings.json), so a hook's allow or the AI CLI's automatic approval can approve reading a credential file or printing the environment; a deny line beats both, and teamrig never writes permissions: paste these into the permissions.deny list of /home/you/.claude/settings.json yourself: ["Bash(env)","Read(//**/*.key)"]
+WARN deny-missing 2 of 20 secret deny line(s) are in no file a session reads deny rules from (read: /home/you/.claude/settings.json), so a hook's allow or the AI CLI's automatic approval can approve reading a credential file or printing the environment; a deny line beats both: `teamrig install --yes` adds the missing ones, or paste these into the permissions.deny list of /home/you/.claude/settings.json yourself: ["Bash(env)","Read(//**/*.key)"]
 ```
 
 `project-missing` is a `team.project` or `launch.<id>.project` that is missing or a file on this machine: a tab
@@ -7730,7 +7867,7 @@ WROTE /home/me/<host home>/skills/teamrig: inserted 15, unchanged 0, changed 0, 
 
 ### teamrig install
 
-Sets teamrig up on this machine in one run, in nine steps, each under its own `STEP` line: the prerequisites
+Sets teamrig up on this machine in one run, in eleven steps, each under its own `STEP` line: the prerequisites
 (Node.js, git, each AI CLI's version), each problem a `FAILED` line naming its fix while the other steps still run;
 the kit, as `teamrig kit install` does (the release `--tag` and `--commit` name copied into the kit home, its launcher
 written and `teamrig` put on your PATH), or `UNCHANGED` when the kit home already runs this version; then every AI CLI
@@ -7741,11 +7878,27 @@ pane's old name, `teamrig-pane`, has that install uninstalled; one installed for
 for you to uninstall there. Every other AI CLI found shares one line for the standalone UI `teamrig ui` starts: the
 release this teamrig pins, fetched into the kit home and held to its sha256, never started by the install.
 
-Then four steps that make the sessions easy to run. `STEP status line`: each AI CLI that draws a status line gets
+Then six steps that make the sessions easy to run, and safe. `STEP status line`: each AI CLI that draws a status line gets
 teamrig's in front of the one you had, as `teamrig statusline install` does, all of them running one launcher in the
 kit home (a status line it cannot replace is left to you in a `NOTE`). `STEP auto mode`: each AI CLI that keeps
 permission rules gets teamrig's allow rules synced, as `teamrig automode install` does; run from a team's project it
-also writes the team's own lines, else a `NOTE` says to run `teamrig automode install --yes` there. `STEP tab title`:
+also writes the team's own lines, else a `NOTE` says to run `teamrig automode install --yes` there. `STEP deny lines`: each AI CLI that keeps
+permission rules gets the secret deny lines `teamrig doctor` checks for (`deny-missing`) that no file it loads holds,
+added to your own file after your own rules, which stay as they are (the AI CLI's user settings or rules file, which
+the step names); a deny line beats any hook's allow and auto mode. Each line
+added is first named in the kit home's `install-record.json`, so `teamrig kit uninstall` takes out only those; an AI
+CLI whose file teamrig cannot edit gets a `PENDING` line naming what to add, and one whose rules file it cannot read
+fails the step, as its AI CLI would drop every rule. `STEP git hooks`: run from a team's project, each repository in
+`delivery.repos` gets the hook lines `teamrig check` asks for (SECRET-HOOK, and STAMP-HOOK while `commits.stamp` is
+on) that its pre-commit, commit-msg and pre-push scripts lack, as one marked block put right after the script's `#!`
+line, so it runs before any line of the script's own with git's own arguments (pre-push's block reads git's ref
+lines for the scan and gives them back to the script's own lines), in the hooks folder of the repository's common git
+folder only (a new script starts `#!/bin/sh` and is made executable; an old one keeps its mode). Each block is first
+named in the install record, so `teamrig kit uninstall` takes out only it. A repository whose `core.hooksPath` names
+another folder (husky's included), a script that is not sh, or one that is a symbolic link gets a `PENDING` line
+naming what to add, and nothing written (pre-push's as the block's own lines to paste right after the `#!` line,
+which hand git's ref lines on to the script's own); a repository git cannot read fails the step.
+Outside a team, or a team naming no repository, a `NOTE` says so. `STEP tab title`:
 each AI CLI that writes a tab title of its own gets the switch that leaves the title to teamrig's hooks turned on in
 its user settings (an `env` switch such as `CLAUDE_CODE_DISABLE_TERMINAL_TITLE`, named by its adapter), so a tab shows its session's task and
 state; it turns off that AI CLI's own title in every tab, teamrig's or not. `STEP restore`: on Windows, the logon
@@ -7811,6 +7964,10 @@ STEP status line
     CHANGE /home/me/<host home>/settings.json statusLine.command: (none) -> <the command that runs the launcher>
 STEP auto mode
   n/a <name>: no permission rule is kept
+STEP deny lines
+  n/a <name>: no permission rule is kept
+STEP git hooks
+  NOTE no team here: a team's repositories get teamrig's hook lines from teamrig install in its project
 STEP tab title
   n/a <name>: it writes no tab title of its own, so teamrig's always shows
 STEP restore
@@ -8164,8 +8321,10 @@ repository or its owner can push there, so git there pushes on that key and neve
 host first, with the request git's own push starts with: a key the host refuses (one saved for pull requests alone,
 for other repositories, or revoked) would turn every push from every worktree into a 403. It resets the host's helper
 list first, so no helper from the user's or the system's config answers after it, and has git send the repository's
-path. The helper line runs the Node.js program and the teamrig script running now, by absolute path; it is refused
-when either is relative or inside one of the repository's worktrees, where a branch could change it. The config is
+path. The helper line runs the Node.js program and the kit launcher (`<kit home>/bin/teamrig.mjs`), by absolute path,
+so an update that removes the folder of the version that wrote the line never breaks it; teamrig run from a checkout
+of its own source, with no kit launcher, names the script running now. It is refused when the program or the script
+is relative or inside one of the repository's worktrees, where a branch could change it. The config is
 shared by every worktree of the repository, so the first `worktree add` wires them all and the next ones change
 nothing. Any other origin, no saved key, a key that cannot push, a host that gives no clear answer (such as offline),
 or a refused program leaves git as it was, an earlier wiring too, said as a `NOTE` line, the worktree made; a config
@@ -10134,9 +10293,15 @@ the person each choice; run it again to change one. It sets no daily number: the
 recomputed at every reading from what is left of the week and the active time to the reset, and each session's is
 its part of that ([teamrig budget](#teamrig-budget)).
 
+The budget is an owner gate, as `config set` holds each `budget` key. With no owner key enrolled (`owner.proof`), the
+lead writes it, and a write ends with a `NOTE` saying the lead's session wrote it. Once the owner enrolled a key, the
+preview still runs anywhere, but `--yes` runs only in the owner's own terminal, never where an agent runs it: the
+owner's key is asked to sign the act (shown on stderr), a declined or failed proof writes nothing, and a budget
+changed while the key was asked refuses the write. No `--session` is needed then, and a release names the owner.
+
 Flags:
 
-- `--session <id|name>`: the caller; it must be the lead.
+- `--session <id|name>`: the caller; it must be the lead (not needed once the owner's key signs it).
 - `--over <action>`: for a session its budget holds (past its daily budget while the team has no room today),
   `warn` shows the lines only, `ask-lead` also writes the lead an
   inbox line, `ask` also asks the person before a helper launch, and `block` refuses helper launches

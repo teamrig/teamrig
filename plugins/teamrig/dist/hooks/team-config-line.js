@@ -52,7 +52,7 @@ const DRIVE_HEAD = /^[a-z]:[\\/]/i;
 /** What comes before a spelling standing alone as an argument's value: nothing, an option's `=` or `:`, or a list's `,`. */
 const VALUE_START = /^[=:,]?$/;
 /** The kit home a team config sits in: `<home>/teams/<team>/config.json`. */
-function kitHomeOf(configPath, platform) {
+export function kitHomeOf(configPath, platform) {
     const path = platform === 'win32' ? win32 : posix;
     return path.dirname(path.dirname(path.dirname(configPath)));
 }

@@ -24,6 +24,7 @@ import {
   deferredReleaseAttestations,
   deferredRuntimeProbe,
   deferredStepRunner,
+  deferredTerminalHosts,
   deferredTerminalPrograms,
 } from './deferred-ports.ts';
 
@@ -195,6 +196,36 @@ describe('the ports node-main builds only when first used (T7036)', () => {
     assert.equal(await programs.run(request), result);
     assert.deepEqual(staged, [`2 ${'e'.repeat(64)} wt.exe`]);
     assert.deepEqual(ran, [request]);
+    assert.equal(real.loads(), 1);
+  });
+
+  it('the terminal host pins load at their first call, once for all four operations', async () => {
+    const calls: string[] = [];
+    const pin = { path: '/opt/term/host', sha256: 'a'.repeat(64), args: [] };
+    const real = counted({
+      found: async () => {
+        calls.push('found');
+        return { kind: 'refused' as const, why: 'gone' };
+      },
+      pinned: async (dir: string) => {
+        calls.push(`pinned ${dir}`);
+        return { pin };
+      },
+      serves: async (dir: string) => {
+        calls.push(`serves ${dir}`);
+        return { kind: 'failed' as const, why: 'none' };
+      },
+      prune: async (dir: string, keep: ReadonlySet<string>) => {
+        calls.push(`prune ${dir} ${keep.size}`);
+      },
+    });
+    const hosts = deferredTerminalHosts(real.load);
+    assert.equal(real.loads(), 0);
+    assert.deepEqual(await hosts.found(pin), { kind: 'refused', why: 'gone' });
+    assert.deepEqual(await hosts.pinned('/copies', pin), { pin });
+    assert.deepEqual(await hosts.serves('/copies', pin), { kind: 'failed', why: 'none' });
+    assert.equal(await hosts.prune('/copies', new Set(['b'.repeat(64)])), undefined);
+    assert.deepEqual(calls, ['found', 'pinned /copies', 'serves /copies', 'prune /copies 1']);
     assert.equal(real.loads(), 1);
   });
 

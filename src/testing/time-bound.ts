@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 
 export interface GrowthOptions {
-  /** The small input's scale, passed to `make`: pick it so reading that input takes a few milliseconds. */
+  /** The small input's first scale, passed to `make`; it is doubled until reading it takes `SMALL_READ_MS`. */
   readonly base: number;
   /** How many times larger the large input is. */
   readonly factor?: number;
@@ -18,16 +18,27 @@ export interface GrowthOptions {
 const SHORTEST_MS = 0.5;
 
 /**
+ * The small read takes at least this long before it is compared. A read of well under a millisecond is mostly fixed
+ * cost, and its input fits in the processor's cache while the one `factor` times larger does not, so a linear read
+ * then looks three times slower per byte at the large size than at the small one (T7195: a 32 KiB read under 0.5 ms
+ * against 12.7 ms at 256 KiB failed a coverage run).
+ */
+const SMALL_READ_MS = 3;
+
+/** The most times the small input is doubled, so a slow host never builds an input past `base * 64 * factor`. */
+const MOST_DOUBLINGS = 6;
+
+/**
  * A spec's `timeout` cannot stop synchronous code (a backtracking regex holds the thread until it ends, and the spec
  * then passes), so a spec that holds a parser to linear time on outside text measures the reads itself.
  *
- * Fails when `read` grows faster than linearly with its input: it makes an input at `base` and one at `base * factor`,
- * times `read` on each in turns and compares the two; making the inputs is not timed. A wall-clock bound fails on a
- * loaded host (a full check runs every spec file at once) while the code stays linear; a ratio does not, since load
- * slows both reads alike. With the default factor of 8, linear work takes about 8 times as long and quadratic work
- * about 64 times, so the bound of 24 sits between them. Each side keeps its fastest time, and the check passes as
- * soon as the two are within the bound, so a pause in one pair only costs another pair. A warm-up read comes first,
- * so the first timed read does not carry the compile.
+ * Fails when `read` grows faster than linearly with its input: it makes an input at `base`, doubling it until one
+ * read takes a few milliseconds, and one `factor` times larger, times `read` on each in turns and compares the two;
+ * making the inputs is not timed. A wall-clock bound fails on a loaded host (a full check runs every spec file at once)
+ * while the code stays linear; a ratio does not, since load slows both reads alike. With the default factor of 8,
+ * linear work takes about 8 times as long and quadratic work about 64 times, so the bound of 24 sits between them.
+ * Each side keeps its fastest time, and the check passes as soon as the two are within the bound, so a pause in one
+ * pair only costs another pair. Each input is read once untimed first, so no timed read carries a compile.
  */
 export function assertGrowsLinearly<T>(
   label: string,
@@ -36,9 +47,16 @@ export function assertGrowsLinearly<T>(
   options: GrowthOptions,
 ): void {
   const { base, factor = 8, bound = 24, tries = 5, now = () => performance.now() } = options;
-  const smallInput = make(base);
-  const largeInput = make(base * factor);
+  let scale = base;
+  let smallInput = make(scale);
   read(smallInput);
+  for (let doublings = 0; doublings < MOST_DOUBLINGS; doublings += 1) {
+    if (timed(now, () => read(smallInput)) >= SMALL_READ_MS) break;
+    scale *= 2;
+    smallInput = make(scale);
+  }
+  const largeInput = make(scale * factor);
+  read(largeInput);
   let small = Number.POSITIVE_INFINITY;
   let large = Number.POSITIVE_INFINITY;
   for (let attempt = 0; attempt < tries; attempt += 1) {

@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { realpath } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { ProgramOutputCapError, nodeProgramRunner } from './program-runner.ts';
 
 /** Long enough for a Node start on a loaded host; the stop spec sets its own short limit. */
@@ -20,6 +22,14 @@ describe('nodeProgramRunner', () => {
     const own = await nodeProgramRunner(LIMIT_MS)({ program: process.execPath, args: print });
     assert.equal(set.stdout, 'from the request');
     assert.equal(own.stdout, 'unset');
+  });
+
+  it('runs the program in the folder the request sets, and in its own when it sets none', async () => {
+    const print = ['-e', 'process.stdout.write(process.cwd())'];
+    const set = await nodeProgramRunner(LIMIT_MS)({ program: process.execPath, args: print, cwd: tmpdir() });
+    const own = await nodeProgramRunner(LIMIT_MS)({ program: process.execPath, args: print });
+    assert.equal(await realpath(set.stdout), await realpath(tmpdir()));
+    assert.equal(own.stdout, process.cwd());
   });
 
   it('writes the request input to the program stdin and closes it', async () => {

@@ -44,12 +44,15 @@ export function resolveKitHome(env, userHome) {
     const fromEnv = env[ENV.home]?.trim();
     return fromEnv ? fromEnv : join(userHome, `.${KIT_NAME}`);
 }
+/** The kit home's record of what `teamrig install` wrote into the person's own files (src/cli/install-record.ts). */
+export const KIT_INSTALL_RECORD = 'install-record.json';
 /**
  * The kit home's entries that make up teamrig's own install (T5278): the versions it keeps, the pointer to the one in
  * use, the command it puts on PATH and the record of what it installed. Only teamrig writes them, as every session's
  * guards run from them (the install guard, src/hooks/install-guard.ts); `teams/` and the rest stay the teams' own.
+ * The install record is one of them: `kit uninstall` writes the person's own files from what it names (T7191 F1 b).
  */
-export const KIT_INSTALL_ENTRIES = ['versions', 'bin', 'current', 'current.json', 'installs.json'];
+export const KIT_INSTALL_ENTRIES = ['versions', 'bin', 'current', 'current.json', 'installs.json', KIT_INSTALL_RECORD];
 /**
  * The kit home's folder of the task view overlay's native packages (T6118): code every session a wrapped AI CLI
  * runs loads, so only `teamrig overlay install` writes it and the install guard keeps it from sessions.
@@ -171,6 +174,7 @@ export function teamPaths(kitHome, team, hostSkills, overrides = {}) {
         lifts: join(state, 'usage', 'lifts.jsonl'),
         cuts: join(state, 'usage', 'cuts.jsonl'),
         holds: join(state, 'holds.jsonl'),
+        weekTrims: join(state, 'week-trim'),
         bursts: join(state, 'usage', 'bursts.jsonl'),
         hires: join(state, 'hires.jsonl'),
         stackChecks: join(state, 'stack-checks.jsonl'),

@@ -2,11 +2,26 @@ import { execFile } from 'node:child_process';
 import { GIT_HARDENING_ARGS } from "../core/git-run.js";
 /** A version as releases write it: `1.2.3`, maybe with a pre-release part (`1.2.3-rc.1`). */
 const VERSION = String.raw `(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)`;
+/** A tag's version part: `v1.2.3` or `1.2.3`, maybe with a pre-release part. */
+const TAG_VERSION = new RegExp(`^v?${VERSION}$`);
+/** A component word before a tag's version: it starts with a letter and holds no `-`. */
+const COMPONENT_WORD = /^[A-Za-z][\w.]*$/;
 /**
- * A version tag: `v1.2.3`, `1.2.3`, or a component's `teamrig-v1.2.3` as release-please tags one. Each component
- * word starts with a letter and holds no `-`, so a tag of any length is read in linear time.
+ * The version a tag names: `v1.2.3`, `1.2.3`, or a component's `teamrig-v1.2.3` as release-please tags one; undefined
+ * for any other tag. A version holds at most one `-` and a component word none, so the version is the last `-` part
+ * or the last two, the longer component first. Read part by part, not by one pattern repeating a group: such a
+ * pattern keeps a backtrack entry per word, and a tag of a few million words overflows the stack (T7195).
  */
-const VERSION_TAG = new RegExp(`^(?:[A-Za-z][\\w.]*(?:-[A-Za-z][\\w.]*)*-)?v?${VERSION}$`);
+function tagVersionOf(name) {
+    const parts = name.split('-');
+    for (const cut of [parts.length - 1, parts.length - 2]) {
+        const version = cut < 0 ? undefined : TAG_VERSION.exec(parts.slice(cut).join('-'))?.[1];
+        if (version !== undefined && parts.slice(0, cut).every((word) => COMPONENT_WORD.test(word))) {
+            return version;
+        }
+    }
+    return undefined;
+}
 /**
  * A commit subject that names a release, for a project that tags none: `plugin: version 0.447.0, ...` (an area
  * prefix, then "version", "release" or "bump to"), release-please's `chore(main): release teamrig 1.2.3` (a
@@ -54,7 +69,7 @@ export function parseReleaseCommits(text) {
 export function parseReleaseTags(text) {
     return linesOf(text).flatMap((line) => {
         const [name = '', at = '', sha = ''] = line.split(FIELD);
-        const version = VERSION_TAG.exec(name)?.[1];
+        const version = tagVersionOf(name);
         return version === undefined || sha === '' || at === '' ? [] : [{ version, at: utcOf(at), sha }];
     });
 }

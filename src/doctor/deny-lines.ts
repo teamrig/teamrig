@@ -4,8 +4,9 @@ import type { HostDenyRules, HostRulesPlace } from '../ports/host/permissions.ts
 /**
  * The deny lines that keep a session's tools off the well-known credential homes come from the host
  * (`HostPermissions.denyLines`). A deny line beats any hook's allow and the AI CLI's automatic approval, so it holds
- * where a read-only allow hook would approve `cat` of a secret file. teamrig never writes permissions: doctor and
- * `check` print the missing ones for the user to add, where and how the host's `denyRules` say.
+ * where a read-only allow hook would approve `cat` of a secret file. `teamrig install` adds them where the host edits
+ * its deny lines (`HostDenyRules.edit`); doctor and `check` print the missing ones, with that command or, where the
+ * host cannot edit them, what the user adds and where, as the host's `denyRules` say.
  */
 
 /**

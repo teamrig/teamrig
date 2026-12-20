@@ -33,12 +33,14 @@ import type { CommitLog } from '../push-guard/commit-size.ts';
 import type { ChangeGit } from '../changes/source.ts';
 import type { RepoState } from '../push-guard/push.ts';
 import type { Checkout } from '../statusline/head-file.ts';
+import type { GitHooks } from '../git-hooks/hooks-place.ts';
 import type { SecretsGit } from '../secret-guard/secrets-git.ts';
 import type { CredentialStore } from '../core/credentials.ts';
 import type { KeyPorts } from '../core/terminal.ts';
 import type { OverlayPorts } from '../overlay/overlay-ports.ts';
 import type { ServePorts } from '../serve/ports.ts';
 import { givenAtStart } from './fake-serve.ts';
+import type { TerminalHostOps } from '../composition/terminal-host-repin.ts';
 import type { HttpClient } from '../core/http.ts';
 import type { BundleVerifier, ReleaseAttestations } from '../kit/kit-attestation.ts';
 import type { GhRunner } from '../adapters/connectors/github/gh.ts';
@@ -222,6 +224,8 @@ export interface RunOptions {
   readonly commitLog?: CommitLog;
   /** The repository `teamrig secrets` scans, such as a `FakeSecretsGit`; default none it can read. */
   readonly secretsGit?: SecretsGit;
+  /** Where each repository's hook scripts live and their modes, such as a `FakeGitHooks`; default git reads no repository. */
+  readonly gitHooks?: GitHooks;
   /** The operating system the CLI sees; default Linux. */
   readonly platform?: NodeJS.Platform;
   /** The machine's time zone; default UTC. */
@@ -246,6 +250,8 @@ export interface RunOptions {
   readonly gh?: GhRunner;
   /** The programs the CLI runs and waits for (`CliRuntime.run`), such as a host's wake program; default `gh`'s, else none answers. */
   readonly program?: ProgramRunner;
+  /** The pinned hosts' files, copies and runs; default none is there and none answers. */
+  readonly terminalHosts?: TerminalHostOps;
   /** The saved secrets `issue sync` reads tokens from; default a store with none. */
   readonly credentials?: CredentialStore;
   /** What `teamrig key` writes with; default no person at the terminal and writes to a store apart from `credentials`. */
@@ -411,6 +417,7 @@ export class CliHarness {
       ...(options.commitLog === undefined ? {} : { commitLog: options.commitLog }),
       ...(options.changeGit === undefined ? {} : { changeGit: options.changeGit }),
       ...(options.secretsGit === undefined ? {} : { secretsGit: options.secretsGit }),
+      ...(options.gitHooks === undefined ? {} : { gitHooks: options.gitHooks }),
       ...(options.platform === undefined ? {} : { platform: options.platform }),
       ...(options.processes === undefined ? {} : { processes: options.processes }),
       ...(options.stepHandoff === undefined ? {} : { stepHandoff: options.stepHandoff }),
@@ -418,6 +425,7 @@ export class CliHarness {
       sessionProcesses: options.sessionProcesses ?? this.sessionProcesses,
       ...(options.shell === undefined ? {} : { shell: options.shell }),
       ...programOf(options),
+      ...(options.terminalHosts === undefined ? {} : { terminalHosts: options.terminalHosts }),
       ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
       ...(options.keys === undefined ? {} : { keys: options.keys }),
       ...(options.overlay === undefined ? {} : { overlay: options.overlay }),

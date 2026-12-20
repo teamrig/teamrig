@@ -48,8 +48,8 @@ export {
 export { isUnsupported, unsupported, type Unsupported } from './unsupported.ts';
 export { OBSERVED_FROM, UNKNOWN_WHY, hostCannotTell, knownFrom, type Known, type ObservedFrom, type UnknownWhy } from './known.ts';
 export { PERMISSION_MODES, effectiveOf, observedPermission, type EffectiveConfig, type MappedPermissionMode, type ObservedPermission, type PermissionMode } from './permission-mode.ts';
-export type { HostAllowGrammar, HostBlockRule, HostBypassFiles, HostBypassPlace, HostDenyRules, HostPermissions, HostRulesPlace, HostProgramPins, HostTrustedRoutes, PermissionsAnswer, PermissionsDocument, PermissionsReading, TrustedRoutesPlan } from './permissions.ts';
-export { NOT_A_JSON_OBJECT, formatJsonObject, jsonSettingsDenyRules, jsonSettingsDocument, parseJsonObject } from './json-document.ts';
+export type { HostAllowGrammar, HostBlockRule, HostBypassFiles, HostBypassPlace, HostDenyEdit, HostDenyRules, HostPermissions, HostRulesPlace, HostProgramPins, HostTrustedRoutes, PermissionsAnswer, PermissionsDocument, PermissionsReading, TrustedRoutesPlan } from './permissions.ts';
+export { NOT_A_JSON_OBJECT, formatJsonObject, jsonDenyListEdit, jsonSettingsDenyRules, jsonSettingsDocument, parseJsonObject } from './json-document.ts';
 export type { ChannelAnswer, ChannelPlan, HostPlugin, InstallReach, MarketplaceRef, MarketplaceSource, PluginInstall } from './plugin.ts';
 export type { HostModels, ModelFamily, ModelLadder, ModelPlace, RoutingOverride } from './models.ts';
 export { HOST_MOVE_KINDS, isHostMoveKind, type HostMoveFiles, type HostMoveFolder, type HostMoveKind, type MoveScope } from './move-files.ts';
@@ -65,6 +65,10 @@ export type {
   ModesOnResume,
   ConfigEffort,
   ConfigPins,
+  ConfigPinChange,
+  ConfigPinRestored,
+  ConfigPinsRestore,
+  ConfigPinsWrite,
   PinnedStart,
   ProjectLoosening,
   RunningProgram,

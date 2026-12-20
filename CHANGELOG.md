@@ -1,5 +1,69 @@
 # Changelog
 
+## [0.585.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.584.0...teamrig-v0.585.0) (2026-12-20)
+
+
+### Features
+
+* **budget:** budget setup takes the owner's key proof once one is enrolled (T7422) ([9db2a53](https://github.com/teamrig/teamrig/commit/9db2a5388f73c90a56854d9e526bf52e9b5c73d1))
+* **check:** HOST-CHANGED names the owner's command that pins the host again ([#2282](https://github.com/teamrig/teamrig/issues/2282)) ([bffeccb](https://github.com/teamrig/teamrig/commit/bffeccb90cda6e96cfaa5b086951cd943d706158))
+* **check:** SECRET-HOOK and STAMP-HOOK name teamrig install as the fix where the scripts sit in the git folder (T7021) ([963a75e](https://github.com/teamrig/teamrig/commit/963a75eb1100e1f9c63a742e262c6202ead444f6))
+* **cli:** owner pin pins a terminal host's files as they are now, or goes back ([#2282](https://github.com/teamrig/teamrig/issues/2282)) ([e9114e8](https://github.com/teamrig/teamrig/commit/e9114e81c7d09deacce4b880b42b4eb0c4e5d341))
+* **cli:** trim apply and trim undo retag the week trim's moves and put them back (T7480) ([61f2fb1](https://github.com/teamrig/teamrig/commit/61f2fb1402f3039c36a3675d518a418029fe7826))
+* **codex-cli:** the config pins port writes a workspace-write start's pins into Codex's own config and puts them back (T7021) ([eb75a6b](https://github.com/teamrig/teamrig/commit/eb75a6b52e0e7002567a6464e36f8fa52e389728))
+* **codex-cli:** the config.toml line editor sets a key to any value and takes one out (T7021) ([80b69e4](https://github.com/teamrig/teamrig/commit/80b69e44acc73a904691cb18f59f498e10c3af43))
+* **config:** a terminal host pin keeps the pin before it and whether the team's copy runs ([#2282](https://github.com/teamrig/teamrig/issues/2282)) ([461e064](https://github.com/teamrig/teamrig/commit/461e064d1d7173f4fe08251cb5687351debd4ee3))
+* **git-hooks:** a marked block of hook lines a sh hook script takes before its first exit, and takes out as it was (T7021) ([9802490](https://github.com/teamrig/teamrig/commit/98024907a0f089b7cf976d26ca7847cd467d708b))
+* **git-hooks:** a port that tells where a repository's hook scripts live and keeps their modes (T7021) ([7b8210f](https://github.com/teamrig/teamrig/commit/7b8210fd7ec30ed2cc498ea1b362adb2c0a57672))
+* **hosts:** a deny edit port adds and takes out the secret deny lines in the person's own file (T7021) ([104cdff](https://github.com/teamrig/teamrig/commit/104cdff0381c9c3df38a5cf9cb22da3824973ff9))
+* **install:** a deny lines step adds the secret deny lines each AI CLI lacks to the person's own file, recorded first (T7021) ([1ee04a5](https://github.com/teamrig/teamrig/commit/1ee04a50a6bd57b3618577eb2b30d74fa4d6f5de))
+* **install:** a team under a workspace-write sandbox gets its pins in each AI CLI's own config where passing them costs the session a feature (T7021) ([fc525f9](https://github.com/teamrig/teamrig/commit/fc525f93fdeb81b9c1d49d47f29f79e06e7a6355))
+* **install:** an install record in the kit home names the deny lines install added to each file (T7021) ([9be0018](https://github.com/teamrig/teamrig/commit/9be00184bb1a8375ed9b9e7873834daf1909dd9e))
+* **install:** install adds the secret scan and stamp lines to each team repository's hook scripts as a marked block (T7021) ([ed1aa24](https://github.com/teamrig/teamrig/commit/ed1aa24526f8d47e4ad8471f6515a5427aca30ad))
+* **install:** kit uninstall puts back the sandbox settings install changed in a host's config (T7021) ([69c32dc](https://github.com/teamrig/teamrig/commit/69c32dc3e9aeaf24e3346f3b1ca2df529d09da82))
+* **install:** the install record names each sandbox setting install changes, with the value it had (T7021) ([4c2d840](https://github.com/teamrig/teamrig/commit/4c2d840994c617192de5845b9d3e5e0343d94890))
+* **install:** the install record names the block install put into each git hook script (T7021) ([9b91a83](https://github.com/teamrig/teamrig/commit/9b91a833b7d42bee41eb184f6ed3dfe4e1601801))
+* **kit:** kit uninstall takes out each git hook block install recorded, and nothing else (T7021) ([95b2196](https://github.com/teamrig/teamrig/commit/95b2196083aa3ece558ae506543d120ffd1b937f))
+* **kit:** kit uninstall takes out only the deny lines the install record says install added (T7021) ([1313c91](https://github.com/teamrig/teamrig/commit/1313c91401483dfaff66822eecb5cda4639383af))
+* **pr:** pr approve and pr merge check the owner's recorded approval (T7421) ([1e09546](https://github.com/teamrig/teamrig/commit/1e0954611311f061cd449b978ccfa9a424365012))
+* **register:** a description shape of plain sections, What, Why, Done when and Details (T7379) ([06700c6](https://github.com/teamrig/teamrig/commit/06700c6bee2ca596fd051ee47b983eea131ce326))
+* **register:** add and update name the sections a description lacks, never refusing it (T7379) ([48d521c](https://github.com/teamrig/teamrig/commit/48d521ca88a6f5c27a3e180228c70dd66a475de9))
+* **register:** show prints a description's sections as readable blocks, the machine fields after (T7379) ([efbeff2](https://github.com/teamrig/teamrig/commit/efbeff2903f4f2131df17601ccbbd82ed7c901d7))
+* **register:** the week trim's record and undo plan, and a named task kept (T7480) ([0c12231](https://github.com/teamrig/teamrig/commit/0c122315813146a857f57812bfe9ca8dd0300c19))
+* **terminals:** a host's files found, run from its copy and pruned for a new pin ([#2282](https://github.com/teamrig/teamrig/issues/2282)) ([033aad0](https://github.com/teamrig/teamrig/commit/033aad0f98b8dba1fe7a4bd687d32d4d1267b22f))
+* **terminals:** a program's capabilities asked once, whatever majors it lists ([#2282](https://github.com/teamrig/teamrig/issues/2282)) ([34fa16e](https://github.com/teamrig/teamrig/commit/34fa16ea033e470bcf40b3bb90c6ee943d6c5d27))
+* **uninstall:** kit uninstall names each sandbox setting it puts back, from and to (T7021) ([0944f36](https://github.com/teamrig/teamrig/commit/0944f36a696506dae4daada0909310bda12272be))
+* **worktree:** read every local value of the config keys a pattern matches (T5398) ([6c29d5e](https://github.com/teamrig/teamrig/commit/6c29d5e6fd5bbc35d1a4e29aa029e0b09db4ef8b))
+
+
+### Bug Fixes
+
+* **audit:** a hand step's git call that blanks every credential helper and ssh is pinned, not refused (T7375) ([5a03eb8](https://github.com/teamrig/teamrig/commit/5a03eb8aa1c549cd72407479d44e9fd7f908bd69))
+* **changes:** read a release tag of any length without overflowing the stack (T7195) ([5b0cb85](https://github.com/teamrig/teamrig/commit/5b0cb854d099848f794b8c0fa12788a868673219))
+* **cli:** owner pin reads the config against the user home, and its refusal names an agent, as main's owner commands now do ([#2282](https://github.com/teamrig/teamrig/issues/2282)) ([29abf98](https://github.com/teamrig/teamrig/commit/29abf987f66fb8d0f4420262d196e29b33ef9273))
+* **cli:** the terminal host pins load through the deferred ports at their first use, so a guard thread's start stays under its file ceiling ([#2282](https://github.com/teamrig/teamrig/issues/2282)) ([adf47f1](https://github.com/teamrig/teamrig/commit/adf47f1dc3fae0f84e6c0043c0c5a89e164e28c7))
+* **cli:** worktree add wires the kit launcher and start re-wires an old helper line (T5398) ([e992046](https://github.com/teamrig/teamrig/commit/e9920463326b91e009c2ab66f4e4737bbb790f76)), closes [#3693](https://github.com/teamrig/teamrig/issues/3693)
+* **codex-cli:** a restore skips a key already back at its old value instead of naming it kept (T7021) ([50d0944](https://github.com/teamrig/teamrig/commit/50d09449b9918c5079fc11b1fef6c1348799957a))
+* **codex:** putting back the sandbox pins refuses a key or value install could not have written, and names each one it puts back (T7021) ([c29cc93](https://github.com/teamrig/teamrig/commit/c29cc93427dcdaa8eccfca32b16362ff79cb749a))
+* **doctor:** the deny-missing finding names teamrig install as its fix where the AI CLI's deny lines can be edited (T7021) ([2e72850](https://github.com/teamrig/teamrig/commit/2e728507f1a0ba1d6d66eeef9ff386ec15ddf9ab))
+* **hooks:** a session's write in a team's folder of terminal host copies is refused, by a file tool or a shell line ([#2282](https://github.com/teamrig/teamrig/issues/2282)) ([795cd04](https://github.com/teamrig/teamrig/commit/795cd047628fca2bb4f147bedbc052216304e63b))
+* **install:** a PENDING pre-push line prints the block's own lines to paste, which hand git's ref lines back (T7021) ([b26cba6](https://github.com/teamrig/teamrig/commit/b26cba616402e7f023e6b26404b86961e9fb1241))
+* **install:** a PENDING pre-push line says to put it before any line that reads stdin (T7021) ([373044f](https://github.com/teamrig/teamrig/commit/373044f8a29141e3341093065884a96f3ff96404))
+* **install:** the hook block goes right after the #! line, pre-push's gives git's stdin back, and a linked hook script is left alone (T7021) ([1e7dec9](https://github.com/teamrig/teamrig/commit/1e7dec99ae1050d1d2a30261f4012f5d3617b8e2))
+* **install:** the install record is one of the kit entries the install guard keeps from sessions (T7021) ([c465600](https://github.com/teamrig/teamrig/commit/c465600433db10f743991490561d4b96c7963ed2))
+* **permissions:** install syncs no allow rule for trim, whose prefix would approve trim apply and undo (T7480) ([e665705](https://github.com/teamrig/teamrig/commit/e665705cbd520a72104288f741f3d1b10e3b0aad))
+* **register:** the description NOTE is one short line pointing to add's help (T7379) ([1ad7ec0](https://github.com/teamrig/teamrig/commit/1ad7ec0261eac6e049d176b26077e8138f5e0bb6))
+* **secret-guard:** a key after a word that ends a clause or holds a hyphen is read as prose (T7305) ([f1cdfb8](https://github.com/teamrig/teamrig/commit/f1cdfb89260f6d6992d64dda6fdd7f24d9e8cb16))
+* **terminals:** a host of one file is re-pinned and run on the bytes the check judges its pin by ([#2282](https://github.com/teamrig/teamrig/issues/2282)) ([0406ae7](https://github.com/teamrig/teamrig/commit/0406ae7219bf292847c38b3ec55de3e3dc833f88))
+* **terminals:** a node host is refused until node can be held to the pinned files, at the one place every caller passes ([#2282](https://github.com/teamrig/teamrig/issues/2282)) ([61798c0](https://github.com/teamrig/teamrig/commit/61798c04fd7cd10ee1d4c5d5917411f48f112457))
+* **terminals:** a pinned host runs in the folder of its copy, so no DLL loads from the folder teamrig was started in ([#2282](https://github.com/teamrig/teamrig/issues/2282)) ([ad4a5cf](https://github.com/teamrig/teamrig/commit/ad4a5cfb73b19778280c4453c1f37670887cfdfe))
+* **worktree:** the credential helper names the kit launcher, and a stale teamrig line is re-wired (T5398) ([c8219f8](https://github.com/teamrig/teamrig/commit/c8219f80f57049fb6f077de10c6acbabd80b8459))
+
+
+### Performance Improvements
+
+* **cli:** the CLI start loads the git hooks port at its first use, keeping a guard's start at 250 files (T7021) ([a6b7d21](https://github.com/teamrig/teamrig/commit/a6b7d212be5341e47f0698c6ab97d0ef9a4d899e))
+
 ## [0.584.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.583.0...teamrig-v0.584.0) (2026-12-19)
 
 

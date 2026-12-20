@@ -284,6 +284,22 @@ describe('EnvAssignments', () => {
       assert.deepEqual(values(assignments, `${'a'.repeat(200_000)} API_KEY: ${KEY}`), [KEY]);
     });
 
+    it('reads a key after a word that ends a clause or holds a hyphen as prose, one word (T7305, T7396, T7399)', () => {
+      const prose = [
+        "tr-security gave the security verdict on T7289's card: PASS: two pushes, same refspecs, lease e8f9d6fab9",
+        'teamrig approved T7032: Re-audit PASS: holds at 73b0d464d5, range-diff clean',
+        'the verdict, PASS: one commit e8f9d6fab9 and its spec',
+      ];
+      for (const line of prose) assert.deepEqual(values(assignments, line), [], line);
+      assert.deepEqual(values(assignments, `the card: API_KEY: ${HEX} and more words`), [HEX]);
+      assert.deepEqual(values(assignments, `Re-audit API_KEY: ${HEX}.`), [HEX]);
+    });
+
+    it("keeps a block map's reading after a file name grep prints with no line number (T7305)", () => {
+      const value = `${PASSWORD} with blanks`;
+      assert.deepEqual(values(assignments, `values.yaml:  DB_PASSWORD: ${value}`), [value]);
+    });
+
     it("keeps a block map's reading for a key at its line start, after a list dash or an output's own prefix (T7305)", () => {
       const value = `${PASSWORD} with blanks`;
       const lines = [
