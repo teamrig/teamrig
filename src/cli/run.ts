@@ -3,6 +3,7 @@ import { ENV, KIT_NAME } from '../core/home.ts';
 import { TEAM_POINTER } from '../core/team.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { isPersonWriter, isSettingsWriter, personWriteRefusal, settingsWriteRefusal, WRITE_SWITCH } from '../core/settings-writers.ts';
+import { ADVISORY_COLLABORATORS_COMMAND } from '../composition/advisory-command.ts';
 import { refuseUnlessPerson } from './agent-run.ts';
 import { ASK_SWITCH, mayAskYes } from './terminal-yes.ts';
 import { cutLineMessage, shimArgs } from './cmd-shim.ts';
@@ -383,7 +384,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'pr merge': { effect: 'write', flags: ['session', 'head'], switches: ['check'], load: async () => (await prCommands()).prMerge },
   'ci rerun': { effect: 'write', flags: ['session', 'run'], load: async () => (await ciCommands()).ciRerun },
   'issue links': { effect: 'write', flags: ['repo'], switches: ['yes'], load: async () => (await issueLinksCommands()).issueLinks },
-  'github advisory collaborators': {
+  [ADVISORY_COLLABORATORS_COMMAND]: {
     effect: 'write',
     flags: ['session', 'add', 'remove', 'advisory', 'repo', 'task'],
     switches: ['yes'],
@@ -1408,8 +1409,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       the links GitHub has and shows what it would change, writing nothing; never removes or moves a
       link a person set; skips and names a link GitHub refuses as a loop of links and adds the rest;
       any other failure stops a repository, and a rerun adds only what is still missing
-  github advisory collaborators --add <login> | --remove <login> [--advisory <id>] [--repo <owner/name>]
-      [--task <id>] [--yes]   gives a person a seat on the private GitHub security advisories of
+  ${ADVISORY_COLLABORATORS_COMMAND} --add <login> | --remove <login> [--advisory <id>] [--repo <owner/name>]
+      [--task <id>] [--yes]   gives a person a seat on the private security advisories of
       github.repos still open (in triage or a draft), or takes it away, keeping every other user and team;
       without --yes it reads them and shows what it would change, writing nothing; --advisory limits it
       to one; --add --yes needs --task, a task of yours your leader approved with a note naming the login;

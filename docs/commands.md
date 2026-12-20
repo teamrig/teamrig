@@ -877,7 +877,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       link a person set; skips and names a link GitHub refuses as a loop of links and adds the rest;
       any other failure stops a repository, and a rerun adds only what is still missing
   github advisory collaborators --add <login> | --remove <login> [--advisory <id>] [--repo <owner/name>]
-      [--task <id>] [--yes]   gives a person a seat on the private GitHub security advisories of
+      [--task <id>] [--yes]   gives a person a seat on the private security advisories of
       github.repos still open (in triage or a draft), or takes it away, keeping every other user and team;
       without --yes it reads them and shows what it would change, writing nothing; --advisory limits it
       to one; --add --yes needs --task, a task of yours your leader approved with a note naming the login;

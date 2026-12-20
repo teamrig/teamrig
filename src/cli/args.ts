@@ -109,7 +109,7 @@ export interface Renamed {
 }
 
 /**
- * The command a line names: three words when they form a command (`github advisory collaborators`), else two
+ * The command a line names: three words when they form a command (a group word, then a two-word command), else two
  * (`inbox read`), else one; a group word before `--help`.
  */
 function commandOf(
