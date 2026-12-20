@@ -1,8 +1,9 @@
-import { githubAdvisoriesOf, type Advisories } from '../../adapters/connectors/github/advisories.ts';
-import { planCollaborators, type CollaboratorChange } from '../../adapters/connectors/github/advisory-plan.ts';
+import { advisoriesOf } from '../../composition/advisories.ts';
+import { planCollaborators, type CollaboratorChange } from '../../issues/advisory-plan.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import { printable } from '../../core/printable.ts';
 import { SecretScanner } from '../../core/secrets.ts';
+import type { Advisories } from '../../issues/advisories.ts';
 import { isLogin } from '../../issues/login.ts';
 import { answerNamesLogin, approvedTaskOf } from '../../register/approval.ts';
 import type { Task } from '../../register/fold.ts';
@@ -40,7 +41,7 @@ export async function advisoryCollaborators(args: ParsedArgs, runtime: CliRuntim
   if (write && change.kind === 'add') {
     await clearAdd(args, runtime, repos[0] ?? '', change.login);
   }
-  const advisories = githubAdvisoriesOf(runtime.run, runtime.credentials, runtime.env, new SecretScanner(config.register.secretPatterns));
+  const advisories = advisoriesOf(runtime.run, runtime.credentials, runtime.env, new SecretScanner(config.register.secretPatterns));
   const told = new Set<string>();
   let failed = false;
   let changed = 0;

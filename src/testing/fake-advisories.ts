@@ -1,4 +1,4 @@
-import type { AdvisoryCollaborators, Advisories, HostAdvisories, OpenAdvisory } from '../adapters/connectors/github/advisories.ts';
+import type { AdvisoryCollaborators, Advisories, HostAdvisories, OpenAdvisory } from '../issues/advisories.ts';
 import type { HostEnd } from '../issues/host.ts';
 
 /** One collaborators set a FakeAdvisories took. */

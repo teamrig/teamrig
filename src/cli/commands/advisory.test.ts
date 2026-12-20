@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { OpenAdvisory } from '../../adapters/connectors/github/advisories.ts';
+import type { OpenAdvisory } from '../../issues/advisories.ts';
 import { FakeAdvisories } from '../../testing/fake-advisories.ts';
 import { testTask } from '../../testing/task.ts';
 import { addRefusal, collaboratorsOn, type CollaboratorRun } from './advisory.ts';

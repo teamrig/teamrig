@@ -395,6 +395,8 @@ export { areaLabelSpec, MANAGED_LABEL_SPECS } from '../issues/managed-labels.ts'
 // The shape of an account name, checked before one is put into a request.
 export { isLogin } from '../issues/login.ts';
 export type { HostPost, HostPosts } from '../issues/post.ts';
+// A repository's private security advisories and who collaborates on each, a port apart from the tracker (issues/advisories.ts).
+export type { AdvisoryCollaborators, Advisories, HostAdvisories, OpenAdvisory } from '../issues/advisories.ts';
 export type { FailedJob, HostPull, PullChecks, PullMergeable, PullReview, PullState } from '../issues/pull.ts';
 // How far a scan of mentions and reviews reads: a connector pages by them, and the scan's caller counts by them.
 export { MENTION_PAGE_SIZE, MENTION_PAGES_MAX, REVIEW_READS_MAX } from '../issues/scan-caps.ts';

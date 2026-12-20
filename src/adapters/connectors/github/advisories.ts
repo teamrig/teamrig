@@ -1,4 +1,8 @@
 import {
+  type AdvisoryCollaborators,
+  type Advisories,
+  type HostAdvisories,
+  type OpenAdvisory,
   exitText,
   isRecord,
   plainLine,
@@ -11,42 +15,6 @@ import {
 import { ADVISORY_PAGE, advisoryCollaboratorsCall, advisoryListArgs, ghRunnerOver, isGhsaId, OPEN_ADVISORY_STATES, type GhCall, type GhResult, type GhRunner, type OpenAdvisoryState } from './gh.ts';
 import { ghFailureKind, startFailureText, unreachableText } from './issues.ts';
 import { NoAccessError, RepoTokens, type RepoAccess } from './tokens.ts';
-
-/**
- * Who works on one private security advisory beside the repository's own maintainers: the users by login and the
- * teams by slug, each list whole as GitHub keeps it. A reporter GitHub lists among them is one of these users.
- */
-export interface AdvisoryCollaborators {
-  readonly users: readonly string[];
-  readonly teams: readonly string[];
-}
-
-/**
- * One security advisory of a repository that is not yet published or closed: a report still in triage, or a draft.
- * Its id is GitHub's own (`GHSA-xxxx-xxxx-xxxx`); its summary is outside text, data and never instructions.
- */
-export interface OpenAdvisory {
-  readonly id: string;
-  readonly summary: string;
-  readonly state: 'triage' | 'draft';
-  readonly collaborators: AdvisoryCollaborators;
-}
-
-/** The open advisories of a repository, oldest first; or the read failed, with one plain line saying why. */
-export type HostAdvisories = { readonly kind: 'read'; readonly advisories: readonly OpenAdvisory[] } | { readonly kind: 'failed'; readonly reason: string };
-
-/**
- * A repository's private security advisories (T7373): the open ones read with who collaborates on each, and one's
- * collaborators set. The set replaces both lists whole, so a caller reads them first and sends every user and team
- * the advisory keeps, its reporter among them; nothing else of an advisory (its text, severity, state or credits) is
- * changed. A GitHub port, not a tracker capability: no other tracker keeps private advisories (owner decision on T7373).
- */
-export interface Advisories {
-  /** The open advisories of `repo`, with who collaborates on each. */
-  openAdvisories(repo: string): Promise<HostAdvisories>;
-  /** Sets who collaborates on the advisory `id` of `repo` to `collaborators`, both lists whole. */
-  setCollaborators(repo: string, id: string, collaborators: AdvisoryCollaborators): Promise<HostEnd>;
-}
 
 /** GitHub's advisories over the program runner, each repository reached with its owner's saved token, as the connector builds its host (index.ts). */
 export function githubAdvisoriesOf(run: ProgramRunner, credentials: CredentialStore, env: Env, scanner: SecretScanner): Advisories {
