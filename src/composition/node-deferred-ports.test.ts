@@ -23,6 +23,7 @@ import {
   loadTerminalPrograms,
   nodeDeferredPorts,
   type NodeProcessFacts,
+  userIdOf,
 } from './node-deferred-ports.ts';
 
 /** A user home with no kit installed in it, so nothing a loader builds finds an install to act on. */
@@ -103,5 +104,12 @@ describe('nodeDeferredPorts (T7036)', () => {
     assert.equal(typeof ports.exec.checkout.head, 'function');
     assert.equal(typeof ports.exec.runtime.current, 'function');
     assert.equal(typeof ports.webhook.post, 'function');
+  });
+});
+
+describe('userIdOf (T7239)', () => {
+  it('gives the POSIX id a process has, and undefined where it has none, as on Windows', () => {
+    assert.equal(userIdOf({ getuid: () => 501 }), 501);
+    assert.equal(userIdOf({}), undefined);
   });
 });

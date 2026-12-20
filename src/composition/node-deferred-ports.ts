@@ -53,6 +53,11 @@ export interface NodeProcessFacts {
   readonly uid: number | undefined;
 }
 
+/** The user's POSIX id from a process, undefined where the platform gives none (Windows). */
+export function userIdOf(proc: { readonly getuid?: () => number }): number | undefined {
+  return proc.getuid?.();
+}
+
 /** The few-command ports node-main.ts hands the runtime, each built at its first call. */
 export interface NodeDeferredPorts {
   readonly overlayPackages: OverlayPorts['packages'];

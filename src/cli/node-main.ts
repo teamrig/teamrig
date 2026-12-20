@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { nodeTranscriptSource } from '../budget/discover.ts';
-import { nodeDeferredPorts } from '../composition/node-deferred-ports.ts';
+import { nodeDeferredPorts, userIdOf } from '../composition/node-deferred-ports.ts';
 import { HOST_PROGRAM_TIMEOUT_MS, loadHostPorts, loadShippedHosts } from '../composition/host-ports.ts';
 import { resolveKitHome } from '../core/home.ts';
 import { nodeFileBytes } from '../core/file-bytes.ts';
@@ -96,7 +96,7 @@ export async function runWithNode(argv: readonly string[], entry: NodeEntry): Pr
     pid: process.pid,
     execPath: process.execPath,
     version: process.version,
-    uid: process.getuid?.(),
+    uid: userIdOf(process),
   });
   return runCli(argv, {
     env: process.env,
