@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { CONFIG_MIGRATIONS, type ConfigFormat } from '../../config/migrate.ts';
 import { CONFIG_VERSION } from '../../config/types.ts';
 import type { Files } from '../../core/files.ts';
@@ -22,7 +22,7 @@ import { teamInboxOf } from '../../testing/team-tree.ts';
 import { WatchedFiles } from '../../testing/watched-files.ts';
 import type { Sleep } from '../../core/lock.ts';
 import { EXIT } from '../runtime.ts';
-import { EVENTS_FALLBACK_MS, EVENTS_PASS_MS } from './events.ts';
+import { EVENTS_FALLBACK_MS, EVENTS_PASS_MS, RELOAD_RETRY_PROBLEM } from './events.ts';
 import { PLAN_GAP_MS, PUBLISH_GAP_MS, PUBLISH_HEARTBEAT_MS, PUBLISHED_INDEX } from './events-publish.ts';
 import { PUBLISHED_DOCUMENTS, PUBLISHED_FINISHED_WITHIN_DAYS } from './read.ts';
 
@@ -860,7 +860,44 @@ describe('teamrig events', () => {
           },
         ]);
         framesOf(await kit.run(PUBLISH, { starters, sleep, folderSignals: signals }));
-        assert.deepEqual(afterBrokenGap, initialConfig);
+        const initialProblems = Array.isArray(initialConfig['problems']) ? initialConfig['problems'] : [];
+        assert.deepEqual(afterBrokenGap, { ...initialConfig, problems: [...initialProblems, RELOAD_RETRY_PROBLEM] });
+      });
+
+      it('ends with REFUSED on stderr when config.json is removed during reload instead of serving stale documents forever', async () => {
+        const kit = new CliHarness(TEAM);
+        const starters = new FakeStarterWatch();
+        const signals = new FakeFolderSignals();
+        const { sleep } = waits(starters, [
+          async () => {
+            await kit.files.remove(CONFIG_PATH);
+            signals.change(dirname(CONFIG_PATH));
+            kit.clock.advance(EVENTS_PASS_MS);
+          },
+        ]);
+        const answer = await kit.run(PUBLISH, { starters, sleep, folderSignals: signals });
+        assert.equal(answer.code, 2);
+        assert.match(answer.stderr.join('\n'), /REFUSED no team config/);
+      });
+
+      it('ends cleanly with ENDED when a reload resolves to a different team than the one whose lock it holds', async () => {
+        const kit = new CliHarness(TEAM);
+        const project = resolve('/work');
+        const pointer = join(project, '.teamrig.json');
+        await kit.files.write(pointer, `${JSON.stringify({ team: 'app' })}\n`);
+        await kit.files.write(join(dirname(TEAM_HOME), 'other', 'config.json'), `${JSON.stringify({ ...TEAM, team: 'other' })}\n`);
+        const starters = new FakeStarterWatch();
+        const signals = new FakeFolderSignals();
+        const { sleep } = waits(starters, [
+          async () => {
+            await kit.files.write(pointer, `${JSON.stringify({ team: 'other' })}\n`);
+            signals.change(project);
+            kit.clock.advance(EVENTS_PASS_MS);
+          },
+        ]);
+        const answer = await kit.run(PUBLISH, { cwd: project, env: { TEAMRIG_HOME: KIT }, starters, sleep, folderSignals: signals });
+        assert.equal(answer.code, 0, `stderr=${JSON.stringify(answer.stderr)}`);
+        assert.match(answer.stderr.join('\n'), /ENDED team changed from app to other/);
       });
 
       it('aborts a build if config.json moves while source.parts() runs, then rebuilds from the reloaded scope', async () => {

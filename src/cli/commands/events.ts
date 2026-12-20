@@ -1,5 +1,6 @@
 import { changedFrame, DOCUMENTS, helloFrame, isDocumentName, movedDocuments, type DocumentName, type DocumentRevision } from '../../interface/index.ts';
 import { UsageError, type ParsedArgs } from '../args.ts';
+import { UnreadableConfigError } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { Publisher, type InboxRevision } from './events-publish.ts';
 import {
@@ -26,6 +27,20 @@ export const EVENTS_PASS_MS = 1_000;
 export const EVENTS_FALLBACK_MS = 30_000;
 
 const DOCUMENTS_FORM = `--documents takes <document>[,<document>...]; the documents are ${DOCUMENTS.join(', ')}`;
+
+/** Problem surfaced on published documents while a mid-write team config cannot be parsed during reload. */
+export const RELOAD_RETRY_PROBLEM = 'team config could not be read during reload; serving the last good scope and retrying';
+
+/** Raised when a publisher's reload resolves to a different team than the one whose lock it holds. */
+class TeamChangedError extends Error {
+  readonly from: string;
+  readonly to: string;
+  constructor(from: string, to: string) {
+    super(`team changed from ${from} to ${to}`);
+    this.from = from;
+    this.to = to;
+  }
+}
 
 /**
  * `teamrig events --json`: the events side of the public interface (docs/design/public-interface.md), as a follower
@@ -62,8 +77,12 @@ export async function events(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
     }
     throw error;
   }
+  const initialTeam = followed.published?.paths.team;
   let publisher: Publisher | undefined;
   const looks = new Looks(runtime, reached, followed, resolveKitHome(runtime.env, runtime.userHome), open, (next) => {
+    if (initialTeam !== undefined && next.published?.paths.team !== initialTeam) {
+      throw new TeamChangedError(initialTeam, next.published?.paths.team ?? '(none)');
+    }
     if (next.published !== undefined) {
       publisher?.use(next.published);
     }
@@ -72,8 +91,9 @@ export async function events(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
     followed.published === undefined
       ? undefined
       : await Publisher.start(runtime, followed.published, {
-          sync: async () => (await looks.sync(true)) !== 'unreadable',
-          moved: () => looks.scopeMoved(),
+          sync: async () => ((await looks.sync(true)) === 'unreadable' ? looks.retryProblem() ?? RELOAD_RETRY_PROBLEM : undefined),
+          moved: (onlyFolders) => looks.scopeMoved(onlyFolders),
+          recordFolders: (fn) => reached.record(fn),
         });
   if (followed.published !== undefined && publisher === undefined) {
     runtime.out.stderr(`ENDED another events --publish serves team ${followed.published.paths.team}; read what it publishes`);
@@ -93,6 +113,7 @@ export async function events(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
     return EXIT.ok;
   };
   try {
+    looks.beginPass();
     const first = await looks.look();
     if (!(await published(first))) {
       return overtaken();
@@ -105,6 +126,7 @@ export async function events(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
       if (ended()) {
         break;
       }
+      looks.beginPass();
       if (looks.due()) {
         last = await looks.look();
         const superseding = last.current === first.current ? undefined : newerVersion(last.current, KIT_VERSION);
@@ -124,6 +146,16 @@ export async function events(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
       }
     }
     return EXIT.ok;
+  } catch (error) {
+    if (error instanceof TeamChangedError) {
+      runtime.out.stderr(`ENDED team changed from ${error.from} to ${error.to}; start events --publish again`);
+      return EXIT.ok;
+    }
+    if (error instanceof RefusedError) {
+      runtime.out.stderr(`REFUSED ${error.message}`);
+      return EXIT.refused;
+    }
+    throw error;
   } finally {
     looks.close();
     watching.close();
@@ -160,11 +192,8 @@ async function followedOf(request: ReadRequest, publish: boolean, runtime: CliRu
     inbox.sources.forEach((source, name) => sources.set(name, source));
     inboxMoved = inbox.scopeMoved;
   }
-  const scopeMoved: ScopeMoved = async (files) => {
-    const one = await published.scopeMoved(files);
-    const two = inboxMoved === undefined ? false : await inboxMoved(files);
-    return one || two;
-  };
+  const scopeMoved: ScopeMoved = async (files, onlyFolders) =>
+    (await published.scopeMoved(files, onlyFolders)) || (inboxMoved === undefined ? false : await inboxMoved(files, onlyFolders));
   return { sources, inboxes: published.inboxes, published, scopeMoved };
 }
 
@@ -199,6 +228,8 @@ export class Looks<T extends FollowTarget = FollowTarget> {
   private signalled = false;
   private lastLookAt = 0;
   private lastLook: Look | undefined;
+  private passSync: ScopeSyncResult | undefined;
+  private retryText: string | undefined;
 
   constructor(
     runtime: Pick<CliRuntime, 'folderSignals' | 'clock'>,
@@ -216,15 +247,25 @@ export class Looks<T extends FollowTarget = FollowTarget> {
     this.onReload = onReload;
   }
 
+  /** Resets the per-pass sync cache so `sync()` checks `scopeMoved` at most once for the upcoming pass. */
+  beginPass(): void {
+    this.passSync = undefined;
+  }
+
+  /** Problem text when the last reload hit a mid-write unreadable config; undefined once current or reloaded. */
+  retryProblem(): string | undefined {
+    return this.retryText;
+  }
+
   /** Whether a look is due now. */
   due(): boolean {
     const unwatched = this.watch === undefined || this.watch.unwatched().length > 0;
     return this.signalled || unwatched || this.runtime.clock.now() - this.lastLookAt >= EVENTS_FALLBACK_MS;
   }
 
-  /** Whether any scope file moved since the current target was loaded; marks a look due when one did. */
-  async scopeMoved(): Promise<boolean> {
-    const moved = await this.target.scopeMoved(this.reached);
+  /** Whether any scope file (optionally under `onlyFolders`) moved since the current target was loaded; marks a look due when one did. */
+  async scopeMoved(onlyFolders?: ReadonlySet<string>): Promise<boolean> {
+    const moved = await this.target.scopeMoved(this.reached, onlyFolders);
     if (moved) {
       this.signalled = true;
     }
@@ -232,25 +273,38 @@ export class Looks<T extends FollowTarget = FollowTarget> {
   }
 
   /**
-   * Reloads the scope when any file or folder it read at start moved. Returns `'current'` when nothing moved,
-   * `'reloaded'` once the new scope is active, or `'unreadable'` when reloading failed (such as a settings file
-   * halfway through a write), keeping the last good scope and marking the next pass due to retry.
+   * Reloads the scope when any file or folder it read at start moved, reusing the pass's answer when called again in
+   * the same pass. Returns `'current'` when nothing moved, `'reloaded'` once the new scope is active, or
+   * `'unreadable'` when reloading hit an {@link UnreadableConfigError} (a config file halfway through a write),
+   * keeping the last good scope and marking the next pass due to retry. All other errors propagate.
    */
   async sync(signalOnReload = false): Promise<ScopeSyncResult> {
+    if (this.passSync !== undefined) {
+      return this.passSync;
+    }
     if (!(await this.target.scopeMoved(this.reached))) {
+      this.retryText = undefined;
+      this.passSync = 'current';
       return 'current';
     }
     try {
       const next = await this.reload();
-      this.target = next;
       this.onReload?.(next);
+      this.target = next;
+      this.retryText = undefined;
+      this.passSync = 'reloaded';
       if (signalOnReload) {
         this.signalled = true;
       }
       return 'reloaded';
-    } catch {
-      this.signalled = true;
-      return 'unreadable';
+    } catch (error) {
+      if (error instanceof UnreadableConfigError) {
+        this.signalled = true;
+        this.retryText = RELOAD_RETRY_PROBLEM;
+        this.passSync = 'unreadable';
+        return 'unreadable';
+      }
+      throw error;
     }
   }
 
@@ -259,6 +313,7 @@ export class Looks<T extends FollowTarget = FollowTarget> {
    * when they differ from the last look's: the kit home's among them, so an install wakes the follower as a change does.
    */
   async look(): Promise<Look> {
+    this.passSync = undefined;
     this.signalled = false;
     let unreadable = false;
     const { value, folders } = await this.reached.record(async () => {

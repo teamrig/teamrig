@@ -51,12 +51,15 @@ export interface PublishedDocument extends DocumentRevision {
   readonly at: string;
 }
 
-/** What one build of a document left: its revision, when it was built, and when its body goes stale by the clock. */
+/** What one build of a document left: its revision, when it was built, when its body goes stale by the clock, and its last body for retry notices. */
 interface Build {
   readonly revision: string;
   readonly builtAt: number;
   /** The body's `validUntil` in ms; null for a body that serves none, which only a file move makes stale. */
   readonly validUntil: number | null;
+  readonly body: object;
+  readonly baseProblems: readonly string[];
+  readonly retryProblem: string | undefined;
 }
 
 /** What a look found of the published documents and the inboxes: the revisions their stamps hash to now. */
@@ -69,10 +72,15 @@ export type PublisherRuntime = Pick<CliRuntime, 'files' | 'clock' | 'sleep' | 'p
 
 /** Coordinates a publisher's builds with the follower's scope reload so a revision is never written over stale settings. */
 export interface PublishSync {
-  /** Reloads the publisher's sources when any scope file moved; false when the settings cannot be read right now. */
-  sync(): Promise<boolean>;
-  /** Whether any scope file moved since the current sources were loaded. */
-  moved(): Promise<boolean>;
+  /**
+   * Reloads the publisher's sources when any scope file moved; returns undefined when current or reloaded, or a
+   * problem text when the config is unreadable mid-write (retrying on the next pass). Reuses the pass's sync answer.
+   */
+  sync(): Promise<string | undefined>;
+  /** Whether any scope file in `onlyFolders` (or the whole scope when omitted) moved since the current sources were loaded. */
+  moved(onlyFolders?: ReadonlySet<string>): Promise<boolean>;
+  /** Runs `fn` and returns the folders its file operations reached, scoping the `parts()` race check to them. */
+  recordFolders<T>(fn: () => Promise<T>): Promise<{ readonly value: T; readonly folders: readonly string[] }>;
 }
 
 /**
@@ -137,8 +145,12 @@ export class Publisher {
       }
       if (!synced) {
         synced = true;
-        if (this.sync !== undefined && !(await this.sync.sync())) {
-          // Settings cannot be read right now (mid-write): keep the last good copies and retry on the next pass.
+        const retryProblem = this.sync === undefined ? undefined : await this.sync.sync();
+        if (retryProblem !== undefined) {
+          // Settings cannot be read right now (mid-write): keep the last good bodies, note the retry in problems, and retry next pass.
+          if (await this.markRetry(retryProblem, now)) {
+            built = true;
+          }
           break;
         }
       }
@@ -169,21 +181,43 @@ export class Publisher {
     await this.hold.release();
   }
 
+  /** Surfaces a mid-write reload retry in each already-published document's `problems`, keeping its last good body and revision. */
+  private async markRetry(retryProblem: string, now: number): Promise<boolean> {
+    let updated = false;
+    for (const [document, held] of this.published) {
+      if (held.retryProblem === retryProblem) {
+        continue;
+      }
+      const body = answerOf(document, held.revision, [...held.baseProblems, retryProblem], held.body);
+      await this.runtime.files.write(join(this.sources.paths.published, `${document}.json`), `${JSON.stringify(body)}\n`);
+      this.published.set(document, { ...held, builtAt: now, retryProblem });
+      updated = true;
+    }
+    return updated;
+  }
+
   /** Builds one document and writes its answer, the revision taken before the build, as `read` takes it. */
   private async build(document: DocumentName, now: number): Promise<boolean> {
     const source = this.sources.documents.get(document);
     if (source === undefined) {
       return false;
     }
-    const revision = revisionOf(await source.parts());
-    // Never publish a revision hashed from a newer settings file over a body built from the previous scope.
-    if (this.sync !== undefined && (await this.sync.moved())) {
-      return false;
+    let revision: string;
+    if (this.sync !== undefined) {
+      const { value: parts, folders } = await this.sync.recordFolders(() => source.parts());
+      revision = revisionOf(parts);
+      // Never publish a revision hashed from a newer settings file over a body built from the previous scope.
+      if (await this.sync.moved(new Set(folders))) {
+        return false;
+      }
+    } else {
+      revision = revisionOf(await source.parts());
     }
     const answer = await source.build();
-    const body = answerOf(document, revision, [...this.sources.warnings, ...answer.problems], answer.body);
+    const baseProblems = [...this.sources.warnings, ...answer.problems];
+    const body = answerOf(document, revision, baseProblems, answer.body);
     await this.runtime.files.write(join(this.sources.paths.published, `${document}.json`), `${JSON.stringify(body)}\n`);
-    this.published.set(document, { revision, builtAt: now, validUntil: validUntilOf(answer.body) });
+    this.published.set(document, { revision, builtAt: now, validUntil: validUntilOf(answer.body), body: answer.body, baseProblems, retryProblem: undefined });
     return true;
   }
 

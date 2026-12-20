@@ -70,15 +70,14 @@ describe('ScopeInputs', () => {
     assert.equal(await tracker.removeFolder('/other/sub'), true);
     assert.equal(await inputs.moved(), false);
 
-    // Stamp error on a tracked file counts as moved.
+    // Stamp and list errors propagate instead of being swallowed as a move.
     files.fail('stamp', '/team/config.json', systemError('EACCES'));
-    assert.equal(await inputs.moved(), true);
+    await assert.rejects(() => inputs.moved(), { code: 'EACCES' });
     files.mend('stamp', '/team/config.json');
     assert.equal(await inputs.moved(), false);
 
-    // List error on a tracked directory counts as moved.
     files.fail('list', '/team', systemError('EACCES'));
-    assert.equal(await inputs.moved(), true);
+    await assert.rejects(() => inputs.moved(), { code: 'EACCES' });
     files.mend('list', '/team');
     assert.equal(await inputs.moved(), false);
 
@@ -88,8 +87,25 @@ describe('ScopeInputs', () => {
     await base.remove('/team/new.json');
     assert.equal(await inputs.moved(), false);
 
-    // Editing a tracked file moves its stamp.
+    // Editing a tracked file moves its stamp and returns early before checking later entries.
     await base.write('/team/config.json', '{"a":1}');
+    files.fail('stamp', '/team/head.txt', systemError('EACCES'));
+    assert.equal(await inputs.moved(), true);
+    // Scoped check on an unrelated folder skips the changed file.
+    assert.equal(await inputs.moved(files, new Set(['/unrelated'])), false);
+    files.mend('stamp', '/team/head.txt');
+  });
+
+  it('compares sorted folder listings as arrays so commas in names never collide', async () => {
+    const base = new MemoryFiles({ '/dir/a,b': '1', '/dir/c': '2' });
+    const inputs = new ScopeInputs(base);
+    await inputs.tracker().list('/dir');
+    assert.equal(await inputs.moved(), false);
+
+    await base.remove('/dir/a,b');
+    await base.remove('/dir/c');
+    await base.write('/dir/a', '1');
+    await base.write('/dir/b,c', '2');
     assert.equal(await inputs.moved(), true);
   });
 });
