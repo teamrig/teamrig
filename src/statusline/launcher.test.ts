@@ -12,20 +12,75 @@ const MAIN = fileURLToPath(new URL('../cli/main.ts', import.meta.url));
 /** A stand-in CLI that prints the words and input it was given. */
 const ECHO_CLI = "let input = ''; for await (const chunk of process.stdin) input += chunk;\nprocess.stdout.write(JSON.stringify({ argv: process.argv.slice(2), input }));\n";
 
-/** Runs the real launcher with Node from the bin folder of a temp kit home, beside the fixture's Claude Code config. */
-function launch(fixture: KitFixture, args: readonly string[], input: string): { readonly status: number | null; readonly stdout: string; readonly stderr: string } {
+/**
+ * A stand-in kit launcher: like the real one (src/kit/launcher.ts isRunBy), it runs `body` only when Node runs the file
+ * itself, never when the status line launcher imports it, and it exports `exports`.
+ */
+function asKitLauncher(body: string, exports = ''): string {
+  return [
+    "import { realpathSync } from 'node:fs';",
+    "import { fileURLToPath } from 'node:url';",
+    exports,
+    'const self = fileURLToPath(import.meta.url);',
+    'if (process.argv[1] !== undefined && realpathSync.native(process.argv[1]) === realpathSync.native(self)) {',
+    body,
+    '}',
+    '',
+  ].join('\n');
+}
+
+/** The fixture with its kit launcher made a stand-in one (asKitLauncher) of its CLI text; its plugins keep that text. */
+function withKitLauncher(fixture: KitFixture): KitFixture {
+  if (fixture.kitLauncher !== true) return fixture;
+  const cli = fixture.cliText ?? ECHO_CLI;
+  return { ...fixture, cliText: asKitLauncher(cli), pluginText: fixture.pluginText ?? cli };
+}
+
+/**
+ * The exports of a kit launcher that runs `entry.mjs` of the kit home in the importing process, as the real `launch`
+ * does once the install checks out; it refuses through the host's exit when STAND_IN_REFUSES is set. It leaves the kit
+ * home where the entry finds it only within one process.
+ */
+const LAUNCH_EXPORTS = [
+  "import { join } from 'node:path';",
+  'export const textHash = (text) => String(text.length);',
+  'export const nodeLauncherFiles = {};',
+  'export async function launch(host) {',
+  "  if (process.env.STAND_IN_REFUSES === '1') return host.exit(1);",
+  '  globalThis.standInKitHome = host.kitHome;',
+  "  await host.run(join(host.kitHome, 'entry.mjs'), host.argv.slice(2));",
+  '}',
+].join('\n');
+
+/** An entry that prints what it was given, and the kit home only the process that imported the launcher holds. */
+const SHARED_ENTRY = "let input = ''; for await (const chunk of process.stdin) input += chunk;\nprocess.stdout.write(JSON.stringify({ kitHome: globalThis.standInKitHome, argv: process.argv.slice(2), input }));\n";
+
+/** What a run of the launcher gave, with the temp kit home it ran in. */
+interface LaunchResult {
+  readonly status: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly kitHome: string;
+}
+
+/**
+ * Runs the real launcher with Node from the bin folder of a temp kit home, beside the fixture's Claude Code config;
+ * `kitFiles` are written into the kit home, `env` added to the run's.
+ */
+function launch(fixture: KitFixture, args: readonly string[], input: string, kitFiles: Readonly<Record<string, string>> = {}, env: Readonly<Record<string, string>> = {}): LaunchResult {
   const root = mkdtempSync(join(tmpdir(), 'teamrig-launcher-'));
   try {
-    const { kitHome, configDir } = writeKit(root, fixture, ECHO_CLI);
+    const { kitHome, configDir } = writeKit(root, withKitLauncher(fixture), ECHO_CLI);
+    for (const [name, text] of Object.entries(kitFiles)) writeFileSync(join(kitHome, name), text);
     const launcher = launcherPath(kitHome);
     writeFileSync(launcher, LAUNCHER_SCRIPT);
     const result = spawnSync(process.execPath, [launcher, ...args], {
       input,
       encoding: 'utf8',
-      env: { ...process.env, CLAUDE_CONFIG_DIR: configDir, TEAMRIG_HOME: kitHome, TEAMRIG_TEAM: 'app' },
+      env: { ...process.env, CLAUDE_CONFIG_DIR: configDir, TEAMRIG_HOME: kitHome, TEAMRIG_TEAM: 'app', ...env },
       cwd: root,
     });
-    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr, kitHome };
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -44,6 +99,34 @@ describe('statusline launcher', () => {
       const passing = launch(fixture, ['--pass'], '{"a":1}');
       assert.deepEqual(JSON.parse(passing.stdout), { argv: [...words, '--pass'], input: '{"a":1}' });
     }
+  });
+
+  it("runs the lean entry in its own process through the kit launcher's launch, on the unread input, with --pass when given", () => {
+    const kitFiles = { 'bin/teamrig.mjs': asKitLauncher(ECHO_CLI, LAUNCH_EXPORTS), 'entry.mjs': SHARED_ENTRY };
+    for (const args of [[], ['--pass']]) {
+      const result = launch(KIT, args, '{"a":1}', kitFiles);
+      assert.deepEqual([result.status, JSON.parse(result.stdout), result.stderr], [0, { kitHome: result.kitHome, argv: args, input: '{"a":1}' }, '']);
+    }
+  });
+
+  it('runs the child processes on the whole input when the kit launcher refuses in its process, saying nothing twice', () => {
+    const kitFiles = { 'bin/teamrig.mjs': asKitLauncher(ECHO_CLI, LAUNCH_EXPORTS), 'entry.mjs': SHARED_ENTRY };
+    const result = launch(KIT, ['--pass'], '{"a":1}', kitFiles, { STAND_IN_REFUSES: '1' });
+    assert.deepEqual([result.status, JSON.parse(result.stdout), result.stderr], [0, { argv: ['--launcher-entry', 'statusline', '--pass'], input: '{"a":1}' }, '']);
+  });
+
+  it('runs nothing again when the entry failed in its process, and still exits 0', () => {
+    const kitFiles = { 'bin/teamrig.mjs': asKitLauncher(ECHO_CLI, LAUNCH_EXPORTS), 'entry.mjs': "throw new Error('entry broke');\n" };
+    const plain = launch(KIT, [], '{"a":1}', kitFiles);
+    assert.deepEqual([plain.status, plain.stdout, plain.stderr], [0, 'teamrig failed\n', 'teamrig statusline: teamrig failed\n']);
+    assert.deepEqual([launch(KIT, ['--pass'], '{"a":1}', kitFiles).stdout], ['']);
+  });
+
+  it("names what the kit launcher exports, and hands launch every part of the process it runs in", async () => {
+    const kit = await import('../kit/launcher.ts');
+    assert.deepEqual([typeof kit.launch, typeof kit.textHash, typeof kit.nodeLauncherFiles], ['function', 'function', 'object']);
+    const parts = Object.keys(kit.processLauncher(fileURLToPath(new URL('../kit/launcher.ts', import.meta.url))));
+    for (const part of parts) assert.match(LAUNCHER_SCRIPT, new RegExp(`^ {6}${part}: `, 'm'), part);
   });
 
   it('runs teamrig statusline when an older kit launcher has no lean entry', () => {
