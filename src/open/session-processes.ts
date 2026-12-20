@@ -435,6 +435,7 @@ export function nodeSessionProcesses(options: SessionProcessesOptions = {}): Ses
     return looked.kind === 'listed' ? { kind: 'listed', lineage: lineageOf(pid, looked.listed) } : looked;
   };
   return {
+    // Own process on purpose: the default of a caller in its own process; a run's runtime passes its caller's (node-main.ts).
     parentPid: options.parentPid ?? process.ppid,
     alive(pid) {
       if (!isPid(pid)) {

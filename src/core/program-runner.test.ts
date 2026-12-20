@@ -32,6 +32,17 @@ describe('nodeProgramRunner', () => {
     assert.equal(own.stdout, process.cwd());
   });
 
+  it('runs a request that sets no environment or folder in the runner defaults, and one that sets them in its own', async () => {
+    const print = ['-e', 'process.stdout.write(`${process.env.TEAMRIG_PROGRAM_PROBE ?? "unset"}|${process.cwd()}`)'];
+    const defaults = { env: { ...process.env, TEAMRIG_PROGRAM_PROBE: 'from the run' }, cwd: tmpdir() };
+    const runner = nodeProgramRunner(LIMIT_MS, Number.POSITIVE_INFINITY, defaults);
+    const taken = (await runner({ program: process.execPath, args: print })).stdout.split('|');
+    const own = (await runner({ program: process.execPath, args: print, env: { ...process.env, TEAMRIG_PROGRAM_PROBE: 'from the request' }, cwd: process.cwd() })).stdout.split('|');
+    assert.equal(taken[0], 'from the run');
+    assert.equal(await realpath(taken[1] ?? ''), await realpath(tmpdir()));
+    assert.deepEqual(own, ['from the request', process.cwd()]);
+  });
+
   it('writes the request input to the program stdin and closes it', async () => {
     const echo = ['-e', 'let s = ""; process.stdin.on("data", (c) => { s += c; }); process.stdin.on("end", () => process.stdout.write(`[${s}]`))'];
     const result = await nodeProgramRunner(LIMIT_MS)({ program: process.execPath, args: echo, input: '{"id":1}\n' });

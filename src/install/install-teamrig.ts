@@ -600,6 +600,7 @@ export function runInstall(argv: readonly string[], env: InstallEnvironment): nu
   return report.ok ? 0 : 1;
 }
 
+// Own process on purpose: the install script's entry, run as its own process.
 if (isEntry()) {
   process.exit(
     runInstall(process.argv.slice(2), {
