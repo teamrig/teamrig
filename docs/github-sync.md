@@ -565,9 +565,10 @@ the repository, or someone who took part in it, such as a commenter asking to ta
 Each names its target as `owner/name#number`.
 
 Each text teamrig posts (a comment, a close comment, a claim reply, a migrated issue, a replaced body) ends with a
-one-line footer, `Made with teamrig <version>` linking to the project, then a hidden `<!-- teamrig-stamp -->` marker.
-The marker is how a later write finds the footer: posting a stamped text again, or editing a body read back with its
-footer, keeps one footer at the current version. A text the footer would push past the 65,536 characters GitHub holds
+one-line footer, `Made with teamrig <version>` linking to the project, then a hidden marker naming the team that posted it,
+`<!-- teamrig-stamp team=<team> -->` (a text posted outside a team carries the bare `<!-- teamrig-stamp -->`). The
+marker is how a later write finds the footer: posting a stamped text again, or editing a body read back with its
+footer, keeps one footer, at the current version and naming the team that wrote it last. A text the footer would push past the 65,536 characters GitHub holds
 is posted without it. A team that wants no footer sets `github.stamp` to false.
 
 ```sh
