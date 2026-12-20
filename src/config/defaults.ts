@@ -509,7 +509,7 @@ export const DEFAULT_IDLE: IdleConfig = { mode: 'on', keepOpen: [], leaders: 'ro
  * No restriction of teamrig's: every session starts on the host's own sandbox and approval, as before T6012. The overlay
  * ships off for every AI CLI until each OS has its live proof (docs/design/overlay.md, T6118).
  */
-export const DEFAULT_OPEN: OpenConfig = { terminal: 'auto', teamWindow: false, overlay: false, overlayKey: 'Ctrl+]', headroom: DEFAULT_HEADROOM, idle: DEFAULT_IDLE, restriction: { sessions: {} } };
+export const DEFAULT_OPEN: OpenConfig = { terminal: 'auto', teamWindow: false, tabProfile: {}, overlay: false, overlayKey: 'Ctrl+]', headroom: DEFAULT_HEADROOM, idle: DEFAULT_IDLE, restriction: { sessions: {} } };
 
 /** No plugin folder beyond the installed plugins. */
 export const DEFAULT_PLUGIN_DIRS: readonly string[] = [];

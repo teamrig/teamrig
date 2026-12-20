@@ -98,6 +98,9 @@ of iTerm2's current window instead of a Terminal window. macOS asks once to let 
 With [open.teamWindow] on, each tab of the team's sessions (`open`, a meeting start, a refresh restart, the idle
 pass's reopen, a restore after a reboot) opens in a Windows Terminal window of the team's own, `teamrig-<team>`, made
 when none is open, so each team's tabs stay apart; the other terminals open as before.
+[open.tabProfile] names the terminal's own profile those tabs open in, per terminal, such as
+`{ "windows-terminal": "Windows PowerShell" }`: Windows Terminal, Konsole and GNOME Terminal open it, the other
+terminals name no profiles; a terminal left out opens its default profile.
 The new tab runs `claude`, so Claude Code must be on that terminal's PATH.
 
 ## The status line (optional)

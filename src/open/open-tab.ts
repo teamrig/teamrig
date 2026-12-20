@@ -106,13 +106,16 @@ export function mintWakeToken(): string {
 export async function openTab(deps: TabOpenerDeps, choice: TerminalChoice, tab: TabRequest): Promise<OpenOutcome> {
   const reasons: string[] = [];
   const terminalDeps = { env: launchEnvOf(deps.env, deps.hostVariables), platform: deps.platform, processes: deps.processes, cwd: deps.cwd };
+  // The table of profiles stays here: only the row of the terminal that opens the tab goes to its port.
+  const { profiles, ...pane } = tab;
   for (const terminal of await candidatesOf(choice, deps)) {
     const reach = await terminalPortOf(terminal, terminalDeps, deps.importer);
     if (reach.kind === 'refused') {
       reasons.push(`${terminal}: ${reach.why}`);
       continue;
     }
-    const answer = await reach.port.open({ ...tab, identity: {}, wakeToken: mintWakeToken() });
+    const profile = profiles?.[terminal];
+    const answer = await reach.port.open({ ...pane, ...(profile === undefined ? {} : { profile }), identity: {}, wakeToken: mintWakeToken() });
     switch (answer.kind) {
       case 'opened':
         return { kind: 'opened', terminal, label: paneLabel(reach.declaration), pane: answer.pane, ...(answer.focusLost === true ? { focusLost: true } : {}) };

@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { HOST_ADAPTERS } from '../composition/adapters.ts';
+import { HOST_ADAPTERS, TERMINAL_IDS } from '../composition/adapters.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { NAME_PATTERN, RESERVED_NAMES } from '../core/ids.ts';
 import { MODEL_NAME_MAX_LENGTH, MODEL_NAME_PATTERN } from './launch.ts';
@@ -25,6 +25,7 @@ import {
   SERVICE_ROLE_LIMITS,
 } from './limits.ts';
 import { parseConfig } from './parse.ts';
+import { TAB_PROFILE_MAX_LENGTH, TAB_PROFILE_PATTERN } from './types.ts';
 import { KEEP_RULE_PATTERN } from '../permissions/allow-rules.ts';
 import { SERVICE_COMMANDS } from '../permissions/service-commands.ts';
 import { SHARED_METHOD_NAMES } from '../db-write-guard/verbs.ts';
@@ -510,6 +511,15 @@ describe('config.schema.json', () => {
       [colour['pattern'], heldText['minLength'], heldText['maxLength'], heldText['pattern']],
       [MEETING_COLOUR_PATTERN.source, 1, MEETING_HELD_TEXT_MAX_LENGTH, '^[^\\r\\n]+$'],
     );
+  });
+
+  it('takes the tab profiles the parser takes: a terminal teamrig opens tabs in, a one-line name (T7481)', async () => {
+    const schema = await loadSchema();
+    const map = nodeAt(schema, 'open.tabProfile');
+    const keys = map['propertyNames'];
+    assert.deepEqual(isRecord(keys) ? keys['enum'] : undefined, [...TERMINAL_IDS]);
+    const name = nodeAt(schema, 'open.tabProfile.*');
+    assert.deepEqual([name['minLength'], name['maxLength'], name['pattern']], [1, TAB_PROFILE_MAX_LENGTH, TAB_PROFILE_PATTERN.source]);
   });
 
   it('takes the github accept labels the parser takes', async () => {

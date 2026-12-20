@@ -196,7 +196,9 @@ sequenceDiagram
   `open.headroom.closeIdleMinutes`, 60 by default, or at once when its refresh is ready; sooner, or a stalled one, with `tmux kill-session -t <its
   session>`, or on Windows by ending its process), then run `teamrig open <session> --terminal <a tab terminal>`.
   With `open.teamWindow: true`, each tab of the team's sessions opens in a Windows Terminal window of the team's
-  own (`teamrig-<team>`), apart from other teams' tabs, a restore after a reboot included.
+  own (`teamrig-<team>`), apart from other teams' tabs, a restore after a reboot included. `open.tabProfile` names
+  the terminal profile those tabs open in, such as `{ "windows-terminal": "Windows PowerShell" }` (Windows Terminal,
+  Konsole and GNOME Terminal).
   It refuses any session but the lead when the host has no room for one more (`hire --yes` then hires it home):
   free memory over `open.headroom.floorMb` (unset: `delivery.queue.memoryFloorMb` plus `heavyReserveMb`, so a heavy
   queued step still has room) and the commit charge within `open.headroom.commitMaxPct` (92%), with the session

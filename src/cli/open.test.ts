@@ -148,6 +148,17 @@ describe('teamrig open', () => {
     assert.deepEqual(processes.started[0]?.args.slice(0, 3), ['-w', 'teamrig-app', 'new-tab']);
   });
 
+  it('opens the tab in the profile open.tabProfile names for the terminal that opens it, and in its default with no row for it (T7481)', async () => {
+    const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
+    const named = await new CliHarness({ ...TEAM, open: { tabProfile: { 'windows-terminal': 'Windows PowerShell' } } }).run(['open', 'alpha'], { probe: FOLDERS, processes, platform: 'win32' });
+    assert.equal(named.code, EXIT.ok, named.stdout.join('\n'));
+    assert.deepEqual(processes.started[0]?.args.slice(0, 5), ['-w', '0', 'new-tab', '--profile', 'Windows PowerShell']);
+    const others = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
+    const unnamed = await new CliHarness({ ...TEAM, open: { tabProfile: { konsole: 'Shell' } } }).run(['open', 'alpha'], { probe: FOLDERS, processes: others, platform: 'win32' });
+    assert.equal(unnamed.code, EXIT.ok, unnamed.stdout.join('\n'));
+    assert.deepEqual(others.started[0]?.args.slice(0, 4), ['-w', '0', 'new-tab', '--title']);
+  });
+
   describe('focus (T2510)', () => {
     const OPEN_MEETING: Meeting = { startedAt: '2030-01-08T09:30:00.000Z', by: 'lead', endedAt: null, since: null, carried: [], kind: 'daily' };
 

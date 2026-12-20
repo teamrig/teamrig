@@ -1,4 +1,4 @@
-import { TERMINAL_IDS } from '../composition/adapters.ts';
+import { TERMINAL_IDS, type TerminalId } from '../composition/adapters.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import type { TaskStatus } from '../register/model.ts';
 import type { ItemType } from '../register/events.ts';
@@ -1882,6 +1882,15 @@ export function isTerminalChoice(value: unknown): value is TerminalChoice {
   return TERMINALS.some((terminal) => terminal === value);
 }
 
+/** `open.tabProfile`: the profile a terminal opens each tab in, by the terminal's id; a terminal left out opens its default. */
+export type TabProfiles = Readonly<Partial<Record<TerminalId, string>>>;
+
+/** The longest profile name `open.tabProfile` takes. */
+export const TAB_PROFILE_MAX_LENGTH = 64;
+
+/** A profile name is handed to the terminal as one argument: one line, never read as a flag. */
+export const TAB_PROFILE_PATTERN = /^[^\r\n-][^\r\n]*$/;
+
 /**
  * The room `teamrig open` and `teamrig hire --yes` need on the host before they add a session (src/sessions/headroom.ts),
  * and when `teamrig close` may end one to free it.
@@ -1955,6 +1964,11 @@ export interface OpenConfig {
   readonly terminal: TerminalChoice;
   /** Each tab of the team's sessions opens in a window of the team's own, apart from other teams', where the terminal's adapter names windows (`pane.window`). */
   readonly teamWindow: boolean;
+  /**
+   * The terminal's own profile each tab of the team's sessions opens in, by terminal; a terminal left out opens its
+   * default profile, and one whose adapter names no profiles (`pane.profile`) ignores it (T7481).
+   */
+  readonly tabProfile: TabProfiles;
   /**
    * Each start of a session (`teamrig open`, a restart, a reopen) runs its AI CLI under `teamrig run`, so the task view
    * is drawn over the session's own tab on the overlay key (docs/design/overlay.md); off, the AI CLI starts directly.

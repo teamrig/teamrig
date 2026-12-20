@@ -2522,7 +2522,7 @@ describe('parseConfig', () => {
   it('reads the terminal teamrig open uses and the room it needs, refusing a terminal it does not know or a bad size', () => {
     assert.deepEqual(parseConfig(ROSTER).config.open, DEFAULT_OPEN);
     assert.deepEqual([DEFAULT_OPEN.headroom.floorMb, DEFAULT_OPEN.headroom.loadMinutes], [undefined, 5], 'a tab floor unset is the queue floor plus a heavy reserve; a tab holds its MB 5 minutes');
-    const chosen = { terminal: 'tmux', teamWindow: true, overlay: true, overlayKey: 'Ctrl+O', headroom: { sessionMb: 900, commitMaxPct: 95, closeIdleMinutes: 120, floorMb: 3000, loadMinutes: 8 } };
+    const chosen = { terminal: 'tmux', teamWindow: true, tabProfile: { 'windows-terminal': 'Windows PowerShell', konsole: 'Shell' }, overlay: true, overlayKey: 'Ctrl+O', headroom: { sessionMb: 900, commitMaxPct: 95, closeIdleMinutes: 120, floorMb: 3000, loadMinutes: 8 } };
     const set = parseConfig({ ...ROSTER, open: chosen });
     assert.deepEqual(set.issues, []);
     assert.deepEqual(set.config.open, { ...chosen, idle: DEFAULT_IDLE, restriction: { sessions: {} } });
@@ -2532,6 +2532,17 @@ describe('parseConfig', () => {
     assert.deepEqual(paths(parseConfig({ ...ROSTER, open: { headroom: { floorMb: '4096', loadMinutes: 61 } } }).issues).sort(), ['open.headroom.floorMb', 'open.headroom.loadMinutes']);
     assert.match(bad.issues.find((issue) => issue.path === 'open.terminal')?.message ?? '', /expected one of auto, tmux, windows-terminal/);
     assert.deepEqual(bad.config.open, DEFAULT_OPEN);
+  });
+
+  it('reads the profile each terminal opens a tab in, refusing a key no terminal has and a name it cannot pass as one argument (T7481)', () => {
+    assert.deepEqual(DEFAULT_OPEN.tabProfile, {}, 'unset, every terminal opens its default profile');
+    const tabProfile = { auto: 'X', print: 'X', wezterm: 'X', 'windows-terminal': '-p evil', konsole: 'two\nlines', 'gnome-terminal': 'x'.repeat(65), tmux: 3, iterm2: 'Hotkey' };
+    const { config, issues } = parseConfig({ ...ROSTER, open: { tabProfile } });
+    assert.deepEqual(paths(issues).sort(), ['open.tabProfile.auto', 'open.tabProfile.gnome-terminal', 'open.tabProfile.konsole', 'open.tabProfile.print', 'open.tabProfile.tmux', 'open.tabProfile.wezterm', 'open.tabProfile.windows-terminal']);
+    assert.match(issues.find((issue) => issue.path === 'open.tabProfile.wezterm')?.message ?? '', /is not a terminal: expected one of tmux, windows-terminal/);
+    assert.match(issues.find((issue) => issue.path === 'open.tabProfile.windows-terminal')?.message ?? '', /not starting with -/);
+    assert.deepEqual(config.open.tabProfile, { iterm2: 'Hotkey' }, 'each good row stays; a bad one is left out');
+    assert.deepEqual(paths(parseConfig({ ...ROSTER, open: { tabProfile: 'Windows PowerShell' } }).issues), ['open.tabProfile']);
     assert.deepEqual(paths(parseConfig({ ...ROSTER, open: { headroom: 5 } }).issues), ['open.headroom']);
   });
 

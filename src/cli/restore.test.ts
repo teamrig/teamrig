@@ -331,6 +331,17 @@ describe('teamrig restore run', () => {
     );
   });
 
+  it("reopens a team's session in the profile open.tabProfile names, and one outside any team in the default (T7481)", async () => {
+    const kit = await restoreKit(undefined, { ...TEAM, open: { tabProfile: { 'windows-terminal': 'Windows PowerShell' } } });
+    const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
+    okResult(await kit.run(['restore', 'run'], machine(kit, processes)));
+    assert.deepEqual(
+      processes.started.map((request) => request.args[3]),
+      ['--profile', '--title'],
+    );
+    assert.equal(processes.started[0]?.args[4], 'Windows PowerShell');
+  });
+
   it('in its own tab, stays a moment once all are open and longer, exiting 1, when one did not open', async () => {
     const opened = await restoreKit();
     okResult(await opened.run(['restore', 'run', '--tab'], machine(opened, new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' }))));

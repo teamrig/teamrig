@@ -1,4 +1,4 @@
-import { HOST_ADAPTERS } from '../composition/adapters.ts';
+import { HOST_ADAPTERS, isTerminalId, TERMINAL_IDS, type TerminalId } from '../composition/adapters.ts';
 import { ADMISSION_MODES, isAdmissionMode } from '../delivery/admission.ts';
 import { ASSIGNED_SCOPES, isAssignedScope } from '../sync/scope.ts';
 import { CHANGE_SOURCE_IDS, isChangeSourceId } from '../changes/ids.ts';
@@ -155,6 +155,9 @@ import {
   isSecretWrites,
   isSkipHooks,
   isTerminalChoice,
+  TAB_PROFILE_MAX_LENGTH,
+  TAB_PROFILE_PATTERN,
+  type TabProfiles,
   isLaunchSandbox,
   isExpiringResetKind,
   isResetKind,
@@ -2337,11 +2340,35 @@ function overlayKeyRefusal(name: string): string | undefined {
   return read.kind === 'refused' ? read.why : undefined;
 }
 
+/** A profile name, free text in Windows Terminal, Konsole and GNOME Terminal alike, within the shape a terminal argument allows. */
+const isProfileName: Check<string> = (name) =>
+  TAB_PROFILE_PATTERN.test(name) && name.length <= TAB_PROFILE_MAX_LENGTH
+    ? undefined
+    : `expected a profile name: one line of at most ${TAB_PROFILE_MAX_LENGTH} characters, not starting with -`;
+
+/** `open.tabProfile`: each key a terminal teamrig opens tabs in (not auto or print), each value its profile's name. */
+function parseTabProfiles(read: ConfigReader, raw: JsonRecord): TabProfiles {
+  const profiles: Partial<Record<TerminalId, string>> = {};
+  for (const key of Object.keys(raw)) {
+    const name = read.optionalString(raw, key, 'open.tabProfile', isProfileName);
+    if (name === undefined) {
+      continue;
+    }
+    if (!isTerminalId(key)) {
+      read.report(`open.tabProfile.${key}`, `is not a terminal: expected one of ${TERMINAL_IDS.join(', ')}`);
+      continue;
+    }
+    profiles[key] = name;
+  }
+  return profiles;
+}
+
 function parseOpen(read: ConfigReader, raw: JsonRecord, sessions: readonly string[]): OpenConfig {
   const terminal = read.string(raw, 'terminal', 'open', DEFAULT_OPEN.terminal, isTerminalName);
   return {
     terminal: isTerminalChoice(terminal) ? terminal : DEFAULT_OPEN.terminal,
     teamWindow: read.boolean(raw, 'teamWindow', 'open', DEFAULT_OPEN.teamWindow),
+    tabProfile: parseTabProfiles(read, read.section(raw, 'tabProfile', 'open')),
     overlay: read.boolean(raw, 'overlay', 'open', DEFAULT_OPEN.overlay),
     overlayKey: read.string(raw, 'overlayKey', 'open', DEFAULT_OPEN.overlayKey, overlayKeyRefusal),
     headroom: parseHeadroom(read, read.section(raw, 'headroom', 'open')),
