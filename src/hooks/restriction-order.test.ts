@@ -2,7 +2,18 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { LaunchRestriction, LaunchSandbox } from '../config/types.ts';
 import type { SandboxKind, SessionRestriction } from '../ports/host/index.ts';
-import { looserThan, pinnedRestrictionOf } from './restriction-order.ts';
+import { looserThan as looserUnder, pinnedRestrictionOf as pinnedUnder, type ApprovalOrder } from './restriction-order.ts';
+
+/** A host's approval order as its launcher declares it: four words, the middle two of one tier. */
+const ORDER: ApprovalOrder = [['untrusted'], ['on-request', 'on-failure'], ['never']];
+
+function looserThan(target: LaunchRestriction, caller: SessionRestriction): string | undefined {
+  return looserUnder(target, caller, ORDER);
+}
+
+function pinnedRestrictionOf(caller: SessionRestriction): ReturnType<typeof pinnedUnder> {
+  return pinnedUnder(caller, ORDER);
+}
 
 function caller(sandbox: SandboxKind, approval: string, network: boolean | undefined): SessionRestriction {
   return { sandbox, approval, network, profile: undefined };
@@ -99,6 +110,30 @@ describe('looserThan', () => {
 
   it('names the sandbox first when more than one part is looser', () => {
     assert.match(looserThan(target('none', 'never'), caller('read-only', 'untrusted', false)) ?? '', /sandbox none is looser than the caller's read-only/);
+  });
+});
+
+describe("the approval order is the host's", () => {
+  // Another host's words, as its launcher would declare them: none of them in the order above.
+  const other: ApprovalOrder = [['plan'], ['accept-edits'], ['auto']];
+
+  it("ranks another host's words by that host's order", () => {
+    assert.equal(looserUnder(target('read-only', 'plan'), caller('read-only', 'accept-edits', true), other), undefined);
+    assert.equal(looserUnder(target('read-only', 'accept-edits'), caller('read-only', 'accept-edits', true), other), undefined);
+    assert.match(looserUnder(target('read-only', 'auto'), caller('read-only', 'accept-edits', true), other) ?? '', /its approval auto is looser than the caller's accept-edits/);
+    assert.deepEqual(pinnedUnder(caller('read-only', 'plan', true), other), { ok: true, restriction: { sandbox: 'read-only', approval: 'plan' } });
+  });
+
+  it("ranks no word of one host by another's order", () => {
+    assert.match(looserUnder(target('read-only', 'never'), caller('read-only', 'never', true), other) ?? '', /caller's approval never is not one teamrig can rank/);
+    assert.match(looserUnder(target('read-only', 'never'), caller('read-only', 'plan', true), other) ?? '', /its approval never is not one teamrig can rank/);
+  });
+
+  it('refuses every approval under a host that declares no order', () => {
+    for (const approval of APPROVALS) {
+      assert.match(looserUnder(target('read-only', approval), caller('read-only', approval, true), []) ?? '', /caller's approval .* is not one teamrig can rank/);
+      assert.deepEqual(pinnedUnder(caller('read-only', approval, true), []), { ok: false, problem: `the caller's approval ${approval} is not one teamrig can rank` });
+    }
   });
 });
 
