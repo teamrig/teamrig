@@ -1,4 +1,6 @@
 import { readTeamWeek } from '../budget/team-week-file.ts';
+import type { WeekTrimMode } from '../config/types.ts';
+import type { Task } from '../register/fold.ts';
 import type { TeamWeekSummary } from '../budget/team-week-summary.ts';
 import { TaskTree } from '../register/tree.ts';
 import { currentWeekOf } from '../register/week.ts';
@@ -62,15 +64,37 @@ export function teamTrimInputOf(facts: TeamTrimFacts): TreeTeamTrim {
 export interface TreeTrim {
   /** The root team, whose lead asks the tree's one card. */
   readonly root: string;
+  /** The root's `budget.weekTrim`: while it is not off, a sub-team applies the part the root's card settled, never trims alone. */
+  readonly rootMode: WeekTrimMode;
+  /** The registers of the counted teams, by team, which a part's trim is picked in. */
+  readonly registers: ReadonlyMap<string, RolledTeam>;
   readonly teams: readonly TreeTeamTrim[];
   /** How far the counted teams' forecasts together pass their shares together: what the split gives out. */
   readonly needPct: number;
   readonly split: TrimSplit;
 }
 
-function trimOf(runtime: CliRuntime, rolled: RolledTeam, week: string, usedPct: number, targetPct: number): WeekTrim {
+/**
+ * What a trim never moves beyond its own rules: the tasks the owner's "move some" answer named (`ids`, one numbering
+ * across the tree, so one set serves every register), and with `ownerOrdered` every task the owner ordered, which
+ * `auto` leaves to the owner's card (lead's answer 4).
+ */
+export interface TrimKeep {
+  readonly ids?: ReadonlySet<string>;
+  readonly ownerOrdered?: boolean;
+}
+
+/** The ids `keep` keeps in one register: its named ids, and its owner-ordered tasks when asked. */
+export function keepSetOf(keep: TrimKeep, tasks: ReadonlyMap<string, Task>, ownerSource: string): ReadonlySet<string> | undefined {
+  const ordered = keep.ownerOrdered === true ? [...tasks.values()].filter((task) => task.source === ownerSource).map((task) => task.id) : [];
+  return keep.ids === undefined && ordered.length === 0 ? undefined : new Set([...(keep.ids ?? []), ...ordered]);
+}
+
+function trimOf(runtime: CliRuntime, rolled: RolledTeam, week: string, usedPct: number, targetPct: number, keep: TrimKeep = {}): WeekTrim {
   const tasks = rolled.snapshot.state.tasks;
   const zone = teamZone(rolled.config, runtime);
+  const { ownerSource } = rolled.config.register;
+  const kept = keepSetOf(keep, tasks, ownerSource);
   return weekTrim({
     tasks,
     tree: new TaskTree(tasks, new Date(runtime.clock.now()), zone, week, rolled.elsewhere, rolled.ranking),
@@ -78,7 +102,8 @@ function trimOf(runtime: CliRuntime, rolled: RolledTeam, week: string, usedPct: 
     week,
     usedPct,
     targetPct,
-    ownerSource: rolled.config.register.ownerSource,
+    ownerSource,
+    ...(kept === undefined ? {} : { keep: kept }),
   });
 }
 
@@ -115,12 +140,41 @@ export async function treeTrimOf(runtime: CliRuntime, own: LoadedTeam, usedPct: 
   const account = (await readTeamWeek(runtime.files, own.kit.paths.teamWeek))?.account;
   const { teams } = await subtreeOf(runtime, rootTeam, kitTree);
   const read: TreeTeamTrim[] = [];
+  const registers = new Map<string, RolledTeam>();
   for (const rolled of teams) {
-    read.push(await treeTeamOf(runtime, rolled, account, usedPct));
+    const team = await treeTeamOf(runtime, rolled, account, usedPct);
+    read.push(team);
+    if (team.kind === 'counted') {
+      registers.set(rolled.team, rolled);
+    }
   }
   const inputs = read.flatMap((team) => (team.kind === 'counted' ? [team.input] : []));
   const needPct = treeNeedOf(inputs);
-  return { root: root.kit.paths.team, teams: read, needPct, split: splitTrimNeed(needPct, inputs) };
+  return { root: root.kit.paths.team, rootMode: root.config.budget.weekTrim, registers, teams: read, needPct, split: splitTrimNeed(needPct, inputs) };
+}
+
+/** A sub-team's part of the tree's trim: what the split asks of it, and the moves its register gives to meet it. */
+export interface PartTrim {
+  readonly team: string;
+  readonly quotaPct: number;
+  readonly trimmed: WeekTrim;
+}
+
+/**
+ * Each sub-team's part, picked in its own register by the same rules at its forecast less its quota (`keep` held):
+ * every counted team but the root, whose own part is its own trim. A team with no quota, or with `budget.weekTrim`
+ * off, has no part.
+ */
+export function partTrimsOf(runtime: CliRuntime, tree: TreeTrim, usedPct: number, keep: TrimKeep = {}): PartTrim[] {
+  return tree.teams.flatMap((team) => {
+    const rolled = team.kind === 'counted' && team.team !== tree.root ? tree.registers.get(team.team) : undefined;
+    const quotaPct = quotaOf(tree, team.team);
+    if (team.kind !== 'counted' || rolled === undefined || team.input.off || quotaPct <= 0 || team.trimmed.forecast.kind !== 'read') {
+      return [];
+    }
+    const targetPct = team.trimmed.forecast.forecastPct - quotaPct;
+    return [{ team: team.team, quotaPct, trimmed: trimOf(runtime, rolled, team.trimmed.week, usedPct, targetPct, keep) }];
+  });
 }
 
 /** The teams the split counts: only with two or more does a team trim its part rather than the whole account's need. */
