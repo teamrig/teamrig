@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.588.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.587.0...teamrig-v0.588.0) (2026-12-20)
+
+
+### Features
+
+* **burst:** under burst.policy owner, an enrolled owner key signs burst start (T7419) ([12821f2](https://github.com/teamrig/teamrig/commit/12821f2dc350f62256b16f8b38436618435e4207))
+* **cli:** start the week trim's day run hidden once per team day and stage (T7480) ([0fda8bf](https://github.com/teamrig/teamrig/commit/0fda8bf9d97c4167df37facc7677b69428a2545b))
+* **cli:** trim day asks or applies the week trim at the day start, and trim apply --card answers its card (T7480) ([65ed658](https://github.com/teamrig/teamrig/commit/65ed6584802feefd58da1670eec0c7d6abc93193))
+* **host:** let a permissions writer name the allow rules it leaves out ([c3a26df](https://github.com/teamrig/teamrig/commit/c3a26dfd63ff27da6f6b799279bfa615705f69a5))
+* **host:** let deny rules report the lines that still hold ([de7b985](https://github.com/teamrig/teamrig/commit/de7b985c0010d25746b966a59c57322ebd2c8ab1))
+* **install:** name the allow rules the auto mode step leaves out ([b0f1ffc](https://github.com/teamrig/teamrig/commit/b0f1ffc5d502e30e3f2d22a04ef1fe39a0332cd7))
+* **opencode:** bridge permission.evaluate and route MCP tools ([53f2fbd](https://github.com/teamrig/teamrig/commit/53f2fbdeb07bd0109673026f45b3c0d19b5fa929))
+* **opencode:** judge a tool call again at permission.evaluate when its input changed ([b512432](https://github.com/teamrig/teamrig/commit/b5124323c068ba3f0528b603bddd304cb3a8276a))
+* **opencode:** write allow rules in the legacy permission object ([0113595](https://github.com/teamrig/teamrig/commit/0113595a9953ac22d50924fe663c59fb7544d150))
+* **register:** the week trim card's words, its day and the owner gate it names (T7480) ([63dfd9f](https://github.com/teamrig/teamrig/commit/63dfd9fe6cb59722564c8a0ef5afef8ad920c7d9))
+
+
+### Bug Fixes
+
+* **budget:** the day trim leaves a card the owner answered to the lead, and Keep all gets its --keep-all route (T7480) ([d73dc01](https://github.com/teamrig/teamrig/commit/d73dc016d6319d57e253f707591b453693f6ce37))
+* **opencode:** read patchText and v2 tool fields for guards ([cba2609](https://github.com/teamrig/teamrig/commit/cba2609ce27e5ff9654932e3097a27f06f766c38))
+
 ## [0.587.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.586.0...teamrig-v0.587.0) (2026-12-20)
 
 
