@@ -30,7 +30,7 @@ Open Claude Code in your project (in a tab already open, type `/reload-plugins` 
 lead what you want done. No config files to write. The first session start lists the secret deny lines your Claude
 settings lack, for you to paste: teamrig never writes your permissions.
 
-- **Your tasks in view:** install [teamrig-pane](https://github.com/teamrig/teamrig-pane) and run `/teamrig-pane`
+- **Your tasks in view:** install [teamrig-pane](https://github.com/teamrig/ui) and run `/teamrig-pane`
   in a tab. It shows the session's tasks beside the conversation and makes no model calls, so it costs no tokens.
 - **A command by hand:** type it after `/teamrig`, such as `/teamrig budget`. It runs on your machine and shows what
   it printed, also with no model call.

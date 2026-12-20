@@ -21,7 +21,7 @@ This page is the model and the daily loop. The detail lives beside it:
 | [requirements.md](requirements.md) | What teamrig needs: Claude Code, Node.js, git, terminals, operating systems |
 
 The task pane, a separate plugin that shows a session's tasks beside the conversation, has its own guide:
-[teamrig-pane guide](https://github.com/teamrig/teamrig-pane/blob/main/plugins/teamrig-pane/skills/teamrig-pane-guide/SKILL.md).
+[teamrig-ui guide](https://github.com/teamrig/ui/blob/main/plugins/teamrig-ui/skills/teamrig-ui-guide/SKILL.md).
 The design notes are in [how it works](https://github.com/teamrig/teamrig/blob/main/docs/how-it-works.md).
 To update an installed teamrig, follow
 [Updating the plugin](https://github.com/teamrig/teamrig/blob/main/docs/how-it-works.md#updating-the-plugin).
