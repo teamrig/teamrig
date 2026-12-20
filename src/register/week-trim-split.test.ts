@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { splitTrimNeed, type TeamTrimInput, type TrimSplit } from './week-trim-split.ts';
+import { splitTrimNeed, treeNeedOf, type TeamTrimInput, type TrimSplit } from './week-trim-split.ts';
 
 function teamOf(team: string, fields: Partial<TeamTrimInput> = {}): TeamTrimInput {
   return { team, forecastPct: 50, sharePct: 50, movablePct: 100, off: false, ...fields };
@@ -67,5 +67,19 @@ describe('week trim split over a team tree', () => {
   it('gives a lone team the whole need', () => {
     const split = splitTrimNeed(12, [teamOf('top', { forecastPct: 112, sharePct: 100 })]);
     assert.deepEqual(quotas(split), { top: 12 });
+  });
+});
+
+describe('week trim need of a team tree', () => {
+  it('is the teams’ forecasts less their shares, a team inside its share offsetting one over', () => {
+    assert.equal(treeNeedOf([teamOf('top', { forecastPct: 60, sharePct: 40 }), teamOf('ui', { forecastPct: 30, sharePct: 40 })]), 10);
+  });
+
+  it('counts an off team’s overrun, which still lands on the account', () => {
+    assert.equal(treeNeedOf([teamOf('top', { forecastPct: 45, sharePct: 40 }), teamOf('ui', { forecastPct: 50, sharePct: 40, off: true })]), 15);
+  });
+
+  it('is none when the tree is within its shares', () => {
+    assert.equal(treeNeedOf([teamOf('top', { forecastPct: 30, sharePct: 40 })]), 0);
   });
 });

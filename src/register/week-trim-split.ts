@@ -38,6 +38,15 @@ export interface TrimSplit {
 /** Shares below this are rounding, not saving. */
 const EPSILON = 1e-9;
 
+/**
+ * The tree's need: how far its teams' forecasts together pass their shares together, an `off` team's included (its
+ * overrun still counts on the account). The shares of every team on the account add up to its target, so with one
+ * team this is the account's forecast less its target, and two trees on one account each trim their own overrun.
+ */
+export function treeNeedOf(teams: readonly TeamTrimInput[]): number {
+  return Math.max(0, sum(teams.map((team) => team.forecastPct - team.sharePct)));
+}
+
 /** Splits the account's need (`needPct`: its forecast less its target) over the teams, as the design §7 orders. */
 export function splitTrimNeed(needPct: number, teams: readonly TeamTrimInput[]): TrimSplit {
   const overrun = new Map(teams.map((team) => [team.team, Math.max(0, team.forecastPct - team.sharePct)]));
