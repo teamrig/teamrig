@@ -1082,6 +1082,10 @@ lead: the week tag is a lead field.
 Flags:
 
 - `--keep <T1,T2>`: tasks this trim never moves, counted under `kept`; the trim picks others in their place.
+- `--card <T<id>>`: the day's trim card this run answers (see `teamrig trim day`); it is checked before anything
+  moves and closed as done after, its note naming what moved.
+- `--keep-all`: the card's "Keep all" answer: with `--card`, it closes the card as done and moves nothing. Without
+  `--card`, or with `--keep`, it is a usage error.
 - `--session <id|name>`: the caller.
 
 Example:
@@ -1098,7 +1102,44 @@ week trim of 2026-10-12: forecast 115% to 95%
 undo: teamrig trim undo 2026-10-14 --yes
 ```
 
-Not the lead: `REFUSED only the lead (lead) applies a week trim`.
+Not the lead: `REFUSED only the lead (lead) applies a week trim`. A `--card` that names no open trim card:
+`REFUSED T1 is no week trim card waiting on an answer: --card names the card the answer is for`, nothing moved.
+
+### teamrig trim day
+
+The day start's week trim. The wake check starts it hidden, once per team day (by `wake.dayStartUtc`) and once more at
+the card's deadline, 8 hours later; you rarely run it by hand. It first settles the lead's open trim cards: an
+earlier day's card is dropped, the new day's trim replacing it, and one past its deadline lands
+`budget.weekTrimDefault` (`apply` re-picks the trim fresh and moves it, `skip` moves nothing). A card the owner
+answered is neither dropped nor defaulted: its line, `ANSWERED T<id>`, names the answer and leaves it to the lead to
+act on. Then, once a day and before the deadline, it trims by `budget.weekTrim`:
+
+- `ask`: one card in the lead's register, waiting on the owner's decision, naming the moves; nothing moves until the
+  answer or the default. The lead carries the answer: `teamrig trim apply --card T<id>` moves all, with
+  `--keep <T1,T2>` moves some, and with `--keep-all` keeps all.
+- `auto`: moves what it may alone and tells the lead in their inbox, with the undo line; a task the owner ordered is
+  never moved alone, so the rest comes as a card.
+- `off`: runs none.
+
+Its lines go to stdout and to the `runs.log` in the team's `state/week-trim` folder, since a hidden run's output is
+seen by no one. With no lead it refuses.
+
+Flags:
+
+- `--session <id|name>`: the caller.
+
+Example:
+
+```sh
+teamrig trim day --session lead
+```
+
+Output:
+
+```text
+week trim 2026-10-14 (budget.weekTrim ask)
+ASKED T42: move 1 task(s) to next week? Answer: teamrig trim apply --card T42 [--keep <T1,T2> | --keep-all]
+```
 
 ### teamrig trim undo
 
@@ -10703,6 +10744,14 @@ The bursts are kept in the team's `state/usage/bursts.jsonl`.
 `burst.policy`: `owner` (the default) needs `--approved-by "<who>"`, after you ask the owner, as a burst spends
 more of the week; `lead` lets the lead start one; `off` refuses every burst. No value starts a burst by itself.
 
+Under `owner`, once the owner enrolled a key (`owner.proof`), the owner's key approves a burst, not a typed name:
+`--approved-by` is refused, and `--yes` runs only in the owner's own terminal (refused under `$CLAUDECODE` and where
+an agent's run cannot be told). The key signs the burst as decided, its sessions, caps and end filled in; a declined,
+turned-down or unverified proof starts nothing, and a burst written while the key was asked refuses the start. The
+burst is the lead's, approved by "the owner's key", which the hires made for it inherit. Without `--yes` any run
+shows it, and `teamrig burst` names the owner's run in its POLICY line and drops `--approved-by` from NEXT. While no
+key is enrolled, a start under `owner` ends with a NOTE that only a typed name approved it.
+
 Flags:
 
 - `--session <id|name>`: the caller; it must be the lead.
@@ -10714,8 +10763,10 @@ Flags:
 - `--by <HH:MM|date>`: a deadline burst's deadline or a rush's end: `HH:MM` today or `"YYYY-MM-DD HH:MM"`, on the team's clock unless marked `UTC`.
 - `--task <ids>`: a deadline burst's tasks, comma-separated; worked first.
 - `--goal <tag>`: a rush's goal; required for a rush, refused on the other kinds.
-- `--approved-by "<who>"`: who approved it; needed under `burst.policy` `owner`.
-- `--yes`: start it.
+- `--approved-by "<who>"`: who approved it; needed under `burst.policy` `owner` while no owner key is enrolled,
+  refused once one is.
+- `--yes`: start it; under `burst.policy` `owner` with an owner key enrolled, in the owner's own terminal, after the
+  owner's key signed it.
 
 Example:
 

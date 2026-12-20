@@ -297,7 +297,7 @@ export function denyFindings(deny) {
         return [];
     }
     const { files, lines, unreadableDropsAll, addTo, installAdds, howToAdd } = deny;
-    const missing = missingDenyLines(files, lines, unreadableDropsAll);
+    const missing = missingDenyLines(files, lines, unreadableDropsAll, deny.effective);
     const unreadable = files.flatMap((settings) => (settings.kind === 'unreadable' ? [`${settings.path} (${settings.problem})`] : []));
     if (missing.length === 0) {
         return unreadable.length === 0 ? [] : [{ kind: 'deny-missing', detail: unreadableOnlyText(unreadable, unreadableDropsAll) }];

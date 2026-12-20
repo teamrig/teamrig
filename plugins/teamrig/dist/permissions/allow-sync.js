@@ -64,12 +64,19 @@ export function planAllowSync(permissions, settings, owned, commands = ALLOW_COM
         return standing;
     }
     const { allow, missing, stale, kept } = standing.value;
-    const nextOwned = [...kept, ...missing];
     if (missing.length === 0 && stale.length === 0) {
-        return { ok: true, value: { settings: undefined, removed: [], added: [], owned: nextOwned } };
+        return { ok: true, value: { settings: undefined, removed: [], added: [], owned: [...kept], leftOut: [] } };
     }
-    const written = permissions.writeAllow(settings, [...allow.filter((rule) => !stale.includes(rule)), ...missing]);
-    return written.ok ? { ok: true, value: { settings: written.value, removed: stale, added: missing, owned: nextOwned } } : written;
+    const requested = [...allow.filter((rule) => !stale.includes(rule)), ...missing];
+    const leftOut = permissions.leftOutAllowRules?.(settings, requested) ?? [];
+    const leftOutNames = new Set(leftOut.map((one) => one.rule));
+    const added = missing.filter((rule) => !leftOutNames.has(rule));
+    const nextOwned = [...kept, ...added];
+    if (added.length === 0 && stale.length === 0) {
+        return { ok: true, value: { settings: undefined, removed: [], added: [], owned: nextOwned, leftOut } };
+    }
+    const written = permissions.writeAllow(settings, requested);
+    return written.ok ? { ok: true, value: { settings: written.value, removed: stale, added, owned: nextOwned, leftOut } } : written;
 }
 function standingOf(permissions, settings, owned, commands) {
     const allow = permissions.read(settings).allow;

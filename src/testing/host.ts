@@ -1,11 +1,17 @@
-import { isAbsolute } from 'node:path';
+import { isAbsolute, posix } from 'node:path';
 import { DEFAULT_HOST } from '../composition/adapters.ts';
 import { loadHostPorts, type HostSource, type ShippedHost } from '../composition/host-ports.ts';
 import { loadHost } from '../composition/loader.ts';
 import { isRecord, isStringArray, type JsonRecord } from '../core/guards.ts';
 import {
+  formatJsonObject,
   isUnsupported,
+  parseJsonObject,
+  type HostPermissions,
   type HostProgramPins,
+  type LeftOutAllowRule,
+  type PermissionsAnswer,
+  type PermissionsReading,
   unsupported,
   type ChildEnvironment,
   type ConfigEffort,
@@ -145,6 +151,109 @@ export const PINS_HOST: HostSource = (given) => {
   const ports = SHIPPED_HOST(given);
   const { permissions } = ports;
   return isUnsupported(permissions) ? ports : { ...ports, permissions: { ...permissions, routes: undefined, programPins: FAKE_PROGRAM_PINS } };
+};
+
+/** The legacy `permission` settings file the fake host below reads and writes. */
+export const LEGACY_PERMISSION_SETTINGS = (userHome: string): string => posix.join(userHome, '.config', 'opencode', 'opencode.json');
+
+/** The allow and deny rules in a legacy `permission` object, each as `tool(resource)` (`tool(*)` for a tool-level effect). */
+function legacyRulesIn(settings: JsonRecord): { readonly allow: string[]; readonly deny: string[] } {
+  const allow: string[] = [];
+  const deny: string[] = [];
+  const permission = settings['permission'];
+  if (!isRecord(permission)) return { allow, deny };
+  for (const [tool, value] of Object.entries(permission)) {
+    if (typeof value === 'string') {
+      if (value === 'allow') allow.push(`${tool}(*)`);
+      else if (value === 'deny') deny.push(`${tool}(*)`);
+      continue;
+    }
+    if (!isRecord(value)) continue;
+    for (const [resource, effect] of Object.entries(value)) {
+      if (effect === 'allow') allow.push(`${tool}(${resource})`);
+      else if (effect === 'deny') deny.push(`${tool}(${resource})`);
+    }
+  }
+  return { allow, deny };
+}
+
+function legacyRead(settings: JsonRecord): PermissionsReading {
+  const { allow, deny } = legacyRulesIn(settings);
+  return { allow: { ok: true, value: allow }, deny, bypass: undefined };
+}
+
+function wildcardDenyBefore(settings: JsonRecord, tool: string): boolean {
+  const permission = settings['permission'];
+  if (!isRecord(permission)) return false;
+  const keys = Object.keys(permission);
+  const wildcard = keys.indexOf('*');
+  const index = keys.indexOf(tool);
+  if (wildcard === -1 || index === -1 || wildcard > index) return false;
+  const value = permission['*'];
+  return value === 'deny' || (isRecord(value) && value['*'] === 'deny');
+}
+
+/** The rules among `allow` the fake writer leaves out when a person's `*` deny key sits before the `bash` key. */
+function legacyLeftOut(settings: JsonRecord, allow: readonly string[]): readonly LeftOutAllowRule[] {
+  if (!wildcardDenyBefore(settings, 'bash')) return [];
+  const present = new Set(legacyRulesIn(settings).allow);
+  const reason = 'the earlier permission key "*" denies "*" (the last matching rule wins, so writing this allow would override your deny)';
+  return allow.filter((rule) => !present.has(rule) && rule.startsWith('bash(')).map((rule) => ({ rule, reason }));
+}
+
+/** The settings with the `allow` rules the person still asks for, keeping the person's `*` deny key before `bash`. */
+function legacyWriteAllow(settings: JsonRecord, allow: readonly string[]): PermissionsAnswer<JsonRecord> {
+  const leftOut = new Set(legacyLeftOut(settings, allow).map((one) => one.rule));
+  const allowed = new Set(allow.filter((rule) => !leftOut.has(rule)));
+  const permission = settings['permission'];
+  if (!isRecord(permission)) return { ok: true, value: settings };
+  const next: [string, unknown][] = [];
+  for (const [tool, value] of Object.entries(permission)) {
+    if (!isRecord(value)) {
+      next.push([tool, value]);
+      continue;
+    }
+    const entries: [string, unknown][] = [];
+    for (const [resource, effect] of Object.entries(value)) {
+      if (effect === 'allow' && !allowed.has(`${tool}(${resource})`)) continue;
+      entries.push([resource, effect]);
+    }
+    next.push([tool, Object.fromEntries(entries)]);
+  }
+  return { ok: true, value: { ...settings, permission: Object.fromEntries(next) } };
+}
+
+/**
+ * The shipped host's permissions replaced by a fake legacy `permission` object writer whose `leftOutAllowRules` names a
+ * new bash allow left out when the person's `*` deny key sits before the existing `bash` key: for automode and doctor
+ * output specs at the port commit, before the host adapter itself lands.
+ */
+export const LEGACY_PERMISSION_HOST: HostSource = (given) => {
+  const ports = SHIPPED_HOST(given);
+  const { permissions } = ports;
+  if (isUnsupported(permissions)) return ports;
+  const fake: HostPermissions = {
+    document: {
+      path: (userHome) => LEGACY_PERMISSION_SETTINGS(userHome),
+      backupName: 'legacy-permission-settings',
+      backupExtension: '.json',
+      parse: parseJsonObject,
+      format: formatJsonObject,
+    },
+    allowSetting: 'permission allow rules',
+    denySetting: 'permission deny rule',
+    read: legacyRead,
+    denyLines: permissions.denyLines,
+    denyRules: permissions.denyRules,
+    writeAllow: legacyWriteAllow,
+    leftOutAllowRules: legacyLeftOut,
+    prefixAllowRules: (prefix) => [`bash(${prefix} *)`],
+    allowGrammar: undefined,
+    routes: undefined,
+    programPins: undefined,
+    bypassFiles: undefined,
+  };
+  return { ...ports, permissions: fake };
 };
 
 /**

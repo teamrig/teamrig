@@ -2,7 +2,7 @@ import { launchModelProblem, launchOf, ownLaunchOf } from "../../config/launch.j
 import { Roster } from "../../config/roster.js";
 import { KIT_NAME, resolveKitHome } from "../../core/home.js";
 import { readContextFiles } from "../../doctor/context-files.js";
-import { readDenyRules } from "../../doctor/deny-lines.js";
+import { readDenyRules, readEffectiveDenyLines } from "../../doctor/deny-lines.js";
 import { doctorFindings, formatFinding } from "../../doctor/doctor.js";
 import { readSessionLists } from "../../doctor/session-lists.js";
 import { readSettingsEnv, sessionSettingsFiles } from "../../doctor/settings-env.js";
@@ -81,6 +81,7 @@ export async function readSecretDeny(runtime, project) {
         return undefined;
     }
     const rules = permissions.denyRules;
+    const effective = await readEffectiveDenyLines(rules, runtime.files, runtime.userHome, project);
     return {
         files: await readDenyRules(rules, runtime.files, runtime.userHome, project),
         lines: permissions.denyLines(runtime.platform, runtime.userHome),
@@ -88,6 +89,7 @@ export async function readSecretDeny(runtime, project) {
         addTo: rules.addTo(runtime.userHome),
         installAdds: rules.edit !== undefined,
         howToAdd: (file, lines) => rules.howToAdd(file, lines),
+        ...(effective === undefined ? {} : { effective }),
     };
 }
 /** The doctor's view of a page check: only a page webhook that gives no URL is a finding. */

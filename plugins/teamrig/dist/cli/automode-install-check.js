@@ -62,21 +62,28 @@ export async function readAutoModeInstall(runtime, paths, config, project) {
     const { routes } = permissions;
     const held = routes?.uninstallRoutes(settings, kitTag(paths.team));
     const allow = permissions.read(settings).allow;
+    const wanted = allowRulesOf(permissions, ALLOW_COMMANDS);
     const state = installStateOf({
         wantedLines: routes === undefined ? [] : kitLines(autoModeFactsOf(paths.team, homeRelative(paths.home, runtime.userHome), config, automodeCodeHostOf(config))),
         heldLines: held?.ok === true ? held.value.removed : [],
         missingRules: probe.ok ? probe.value.missing : [],
-        wantedRules: allowRulesOf(permissions, ALLOW_COMMANDS).length,
+        wantedRules: wanted.length,
         owned,
         allow: allow.ok ? allow.value : [],
     });
-    return { path: target.settingsPath, state, blocks: await blocksOf(runtime, permissions, { path: target.settingsPath, settings }, project) };
+    const leftOut = permissions.leftOutAllowRules?.(settings, wanted) ?? [];
+    return { path: target.settingsPath, state, blocks: await blocksOf(runtime, permissions, { path: target.settingsPath, settings }, project), leftOut };
 }
 /** The flag line of an install that does not stand, or of host rules that stop teamrig; none while both are fine. */
 export function autoModeInstallTexts(install, team) {
-    const { path, state, blocks } = install;
+    const { path, state, blocks, leftOut } = install;
     const texts = [];
     const owners = "it changes the person's permission settings, the owner's call";
+    if (leftOut.length > 0) {
+        const named = leftOut.map((one) => `${one.rule} (${one.reason})`).join('; ');
+        texts.push(`AUTOMODE-LEFT-OUT ${path} leaves out ${String(leftOut.length)} of teamrig's allow rule(s) so your own deny still holds: ${named}. ` +
+            `Change your rules or their order yourself, then run \`${INSTALL_LINE}\``);
+    }
     if (state.kind === 'wiped') {
         texts.push(`AUTOMODE-WIPED ${path} no longer holds the ${String(state.lostRules)} allow rule(s) teamrig wrote there nor team ${team}'s auto mode lines: ` +
             `the file was rewritten, so teamrig commands stop at a prompt or auto mode's classifier. Type \`${INSTALL_LINE}\` to put them back (${owners}).`);

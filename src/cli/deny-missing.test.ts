@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { formatConfig } from '../config/load.ts';
 import { CliHarness, APP, USER_SETTINGS as USER, type RunOptions } from '../testing/cli-harness.ts';
 import type { HostSource } from '../composition/host-ports.ts';
-import { unsupported } from '../ports/host/index.ts';
+import { isUnsupported, unsupported } from '../ports/host/index.ts';
 import { NO_PATHS_HOST, SHIPPED_HOST } from '../testing/host.ts';
 import { shippedPermissions } from '../testing/shipped-permissions.ts';
 import { EXIT } from './runtime.ts';
@@ -15,6 +15,12 @@ const SECRET_DENY_LINES = shippedPermissions().denyLines('linux', '/people/sam')
 const MISSING = ['Bash(env)', 'Read(//**/*.pem)'];
 /** The shipped host telling none of its folders, as a host whose paths port is not built yet, its permissions port kept. */
 const NO_FOLDERS_HOST: HostSource = (given) => ({ ...SHIPPED_HOST(given), paths: unsupported('no folder of the host is known') });
+/** The shipped host's permissions with a last-match effective reader that holds none of the lines. */
+const EFFECTIVE_HOST: HostSource = (given) => {
+  const base = SHIPPED_HOST(given);
+  if (isUnsupported(base.permissions)) return base;
+  return { ...base, permissions: { ...base.permissions, denyRules: { ...base.permissions.denyRules, effective: () => ({ ok: true, value: [] }) } } };
+};
 const FLAG =
   `WARN deny-missing 2 of ${SECRET_DENY_LINES.length} secret deny line(s) are in no file a session reads deny rules from (read: ${USER}, ${LOCAL}), ` +
   "so a hook's allow or the AI CLI's automatic approval can approve reading a credential file or printing the environment; a deny line beats both: `teamrig install --yes` adds the missing ones, or " +
@@ -58,6 +64,14 @@ describe('the deny-missing flag', () => {
     const check = await kit.run(['check', '--all', '--session', 'lead'], options);
     assert.deepEqual([doctor.code, check.code], [EXIT.ok, EXIT.ok], [...doctor.stderr, ...check.stderr].join('\n'));
     assert.ok(![...doctor.stdout, ...check.stdout].some((line) => line.includes('deny-missing')), [...doctor.stdout, ...check.stdout].join('\n'));
+  });
+
+  it('reads the host effective deny lines when it has them instead of joining each file read', async () => {
+    const kit = new CliHarness();
+    await kit.holdSetUpMachine();
+    const doctor = await kit.run(['doctor'], { ...OPTIONS, host: EFFECTIVE_HOST });
+    const flag = doctor.stdout.find((line) => line.includes('deny-missing'));
+    assert.ok(flag?.includes(`${SECRET_DENY_LINES.length} of ${SECRET_DENY_LINES.length} secret deny line(s)`), doctor.stdout.join('\n'));
   });
 
   it('is quiet once the settings hold every line', async () => {

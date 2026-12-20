@@ -1,3 +1,8 @@
+function withLoads(place, loads) {
+    return place.kind === 'file'
+        ? { kind: 'file', loads, path: place.path }
+        : { kind: 'folder', loads, folder: place.folder, pathOf: place.pathOf };
+}
 async function textOf(files, file) {
     const text = await files.read(file.path);
     return text === undefined ? undefined : { ...file, text };
@@ -5,12 +10,12 @@ async function textOf(files, file) {
 /** The files of one place: the file itself, or each file of the folder the host loads, by name order. */
 async function filesOf(place, files) {
     if (place.kind === 'file') {
-        return [{ path: place.path, loads: place.loads }];
+        return [{ place, path: place.path, loads: place.loads }];
     }
     const names = [...(await files.list(place.folder))].sort();
     return names.flatMap((name) => {
         const path = place.pathOf(name);
-        return path === undefined ? [] : [{ path, loads: place.loads }];
+        return path === undefined ? [] : [{ place, path, loads: place.loads }];
     });
 }
 /**
@@ -22,7 +27,7 @@ function onceEach(found) {
     for (const file of found) {
         const seen = byPath.get(file.path);
         if (seen === undefined || (seen.loads !== 'always' && file.loads === 'always')) {
-            byPath.set(file.path, seen === undefined ? file : { path: file.path, loads: 'always' });
+            byPath.set(file.path, seen === undefined ? file : { ...seen, loads: 'always', place: withLoads(seen.place, 'always') });
         }
     }
     return [...byPath.values()];
@@ -43,16 +48,29 @@ export async function readDenyRules(rules, files, userHome, project) {
         return read.ok ? { kind: 'deny', path, loads, deny: read.value } : { kind: 'unreadable', path, loads, problem: read.problem };
     });
 }
+/** The host's effective deny lines read across every placed file in load order, or undefined on a host without `effective`. */
+export async function readEffectiveDenyLines(rules, files, userHome, project) {
+    const effective = rules.effective;
+    if (effective === undefined) {
+        return undefined;
+    }
+    const texts = await readPlacedTexts(rules, files, userHome, project);
+    return effective(texts.map(({ place, text }) => ({ place, text })));
+}
 /**
  * The secret deny `lines` (the host's lines for the platform) no readable file the host always loads holds, word for
  * word (spaces at either end aside), in their order. A deny rule in any file a session reads applies to it, so the
  * files count as one list; a `trusted-project` file may not load, so its rules count for none. On a host where one
- * unreadable file drops them all (`unreadableDropsAll`), a single unreadable file leaves every line missing.
+ * unreadable file drops them all (`unreadableDropsAll`), a single unreadable file leaves every line missing. On a host
+ * whose later rule overrides an earlier deny (`effective`), the lines that still hold are that result instead, and a
+ * problem from it leaves every line missing.
  */
-export function missingDenyLines(read, lines, unreadableDropsAll) {
+export function missingDenyLines(read, lines, unreadableDropsAll, effective) {
     if (unreadableDropsAll && read.some((settings) => settings.kind === 'unreadable')) {
         return [...lines];
     }
-    const held = new Set(read.flatMap((settings) => (settings.kind === 'deny' && settings.loads === 'always' ? settings.deny.map((rule) => rule.trim()) : [])));
+    const held = effective === undefined
+        ? new Set(read.flatMap((settings) => (settings.kind === 'deny' && settings.loads === 'always' ? settings.deny.map((rule) => rule.trim()) : [])))
+        : new Set(effective.ok ? effective.value.map((rule) => rule.trim()) : []);
     return lines.filter((line) => !held.has(line));
 }

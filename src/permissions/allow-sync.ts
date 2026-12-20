@@ -1,7 +1,7 @@
 import { REGISTER_COMMANDS } from '../automode/lines.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import { KIT_NAME } from '../core/home.ts';
-import type { HostPermissions, PermissionsAnswer } from '../ports/host/index.ts';
+import type { HostPermissions, LeftOutAllowRule, PermissionsAnswer } from '../ports/host/index.ts';
 import { KeepList } from './allow-rules.ts';
 import { READ_ROUTE_COMMANDS } from './route-read.ts';
 
@@ -73,6 +73,8 @@ export interface AllowSyncPlan {
   readonly added: readonly string[];
   /** The rules the sync owns once the change is written: the ones it wrote that the file still holds. */
   readonly owned: readonly string[];
+  /** Rules among the synced ones the host's writer leaves out because the person's deny overlaps them, with why. */
+  readonly leftOut: readonly LeftOutAllowRule[];
 }
 
 /**
@@ -95,12 +97,19 @@ export function planAllowSync(permissions: HostPermissions, settings: JsonRecord
     return standing;
   }
   const { allow, missing, stale, kept } = standing.value;
-  const nextOwned = [...kept, ...missing];
   if (missing.length === 0 && stale.length === 0) {
-    return { ok: true, value: { settings: undefined, removed: [], added: [], owned: nextOwned } };
+    return { ok: true, value: { settings: undefined, removed: [], added: [], owned: [...kept], leftOut: [] } };
   }
-  const written = permissions.writeAllow(settings, [...allow.filter((rule) => !stale.includes(rule)), ...missing]);
-  return written.ok ? { ok: true, value: { settings: written.value, removed: stale, added: missing, owned: nextOwned } } : written;
+  const requested = [...allow.filter((rule) => !stale.includes(rule)), ...missing];
+  const leftOut = permissions.leftOutAllowRules?.(settings, requested) ?? [];
+  const leftOutNames = new Set(leftOut.map((one) => one.rule));
+  const added = missing.filter((rule) => !leftOutNames.has(rule));
+  const nextOwned = [...kept, ...added];
+  if (added.length === 0 && stale.length === 0) {
+    return { ok: true, value: { settings: undefined, removed: [], added: [], owned: nextOwned, leftOut } };
+  }
+  const written = permissions.writeAllow(settings, requested);
+  return written.ok ? { ok: true, value: { settings: written.value, removed: stale, added, owned: nextOwned, leftOut } } : written;
 }
 
 interface Standing {

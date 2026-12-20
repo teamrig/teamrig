@@ -96,7 +96,10 @@ function burstModelLine(burst, zone) {
 const BURST_END_LINE = `${BURST_COMMAND}: the burst has ended. Finish the step in hand and start no new helpers; ` +
     `the burst's hires are due to retire (${KIT_NAME} check lists them). ${MORE_BURST}`;
 function surplusLine(surplus, zone) {
-    const approval = surplus.ownerAsk === undefined ? '' : ` burst.policy is owner, so first ask ${surplus.ownerAsk}, then add --approved-by "<who>".`;
+    // The hook reads no owner proof, so the hint covers both: a typed approval, or the owner's own run once a key is enrolled.
+    const approval = surplus.ownerAsk === undefined
+        ? ''
+        : ` burst.policy is owner, so first ask ${surplus.ownerAsk}, then add --approved-by "<who>"; once an owner key is enrolled (owner.proof), the owner starts it with --yes in their own run.`;
     return (`${BURST_COMMAND}: about ${formatPct(surplus.sparePct)} of the week${spareShareNote(surplus)} is projected unused at the pace end (${zone.weekdayMinute(new Date(surplus.paceEnd))}). ` +
         `A surplus burst can spend it on independent tasks; preview one: ${BURST_COMMAND} start surplus --reason "<why>".${approval} ${MORE_BURST}`);
 }

@@ -1,4 +1,5 @@
 import { isRecord, stringField } from "../../../plugin-api/index.js";
+import { readApplyPatch } from "./patch-text.js";
 function pathOf(input) {
     return stringField(input, 'filePath') ?? stringField(input, 'path') ?? stringField(input, 'file');
 }
@@ -55,7 +56,32 @@ function edit(name, input) {
         ],
     };
 }
+function patchFilesOf(operation) {
+    switch (operation.kind) {
+        case 'add': {
+            const text = operation.addedLines.map((line) => `${line}\n`).join('');
+            return [{ path: operation.path, texts: [text], change: { kind: 'whole', text } }];
+        }
+        case 'delete':
+            return [{ path: operation.path, texts: [], change: undefined }];
+        case 'update': {
+            const texts = operation.addedLines.length === 0 ? [] : [operation.addedLines.join('\n')];
+            const source = { path: operation.path, texts, change: undefined };
+            return operation.moveTo === undefined ? [source] : [source, { path: operation.moveTo, texts, change: undefined }];
+        }
+    }
+}
 function patch(name, input) {
+    const patchText = stringField(input, 'patchText');
+    if (patchText !== undefined) {
+        const reading = readApplyPatch(patchText);
+        // OpenCode's patch tool passes patchText to Patch.parse as given, so it carries the Begin/End markers; a text it
+        // cannot read still exposes its text so a guard scans it, and names no path rather than a safe one.
+        const files = reading.ok && reading.operations.length > 0
+            ? reading.operations.flatMap(patchFilesOf)
+            : [{ path: undefined, texts: [patchText], change: undefined }];
+        return { kind: 'edit', name, input, files };
+    }
     const path = pathOf(input);
     if (path === undefined) {
         // A patch that names no one file cannot be read as an edit of a file; a guard reads it as other, never as safe.
@@ -64,12 +90,14 @@ function patch(name, input) {
     return { kind: 'edit', name, input, files: [{ path, texts: [], change: undefined }] };
 }
 function search(name, input, showsContent) {
+    const pattern = stringField(input, 'pattern');
+    const include = stringField(input, 'include');
     return {
         kind: 'search',
         name,
         input,
         path: stringField(input, 'path'),
-        glob: stringField(input, 'pattern'),
+        glob: showsContent ? include ?? pattern : pattern ?? include,
         showsContent,
         // No spec holds OpenCode's real match line shape yet; a line is never read as a path until one does.
         linesNamePaths: false,
@@ -90,10 +118,10 @@ const READERS = {
     glob: (name, input) => search(name, input, false),
     grep: (name, input) => search(name, input, true),
     webfetch: (name, input) => ({ kind: 'web', name, input, url: stringField(input, 'url') }),
-    websearch: (name, input) => ({ kind: 'web', name, input, url: undefined }),
+    websearch: (name, input) => ({ kind: 'web', name, input, url: stringField(input, 'url') }),
     task: (name, input) => ({ kind: 'helper', name, input, type: stringField(input, 'subagent_type') ?? stringField(input, 'agent') }),
     subagent: (name, input) => ({ kind: 'helper', name, input, type: stringField(input, 'agent') ?? stringField(input, 'subagent_type') }),
-    skill: (name, input) => ({ kind: 'skill', name, input, skill: stringField(input, 'name') ?? stringField(input, 'skill') }),
+    skill: (name, input) => ({ kind: 'skill', name, input, skill: stringField(input, 'id') ?? stringField(input, 'name') ?? stringField(input, 'skill') }),
     question: (name, input) => ({ kind: 'ask', name, input, asks: 'question', question: firstQuestionOf(input) }),
     todowrite: (name, input) => ({ kind: 'task-input', name, input }),
     todoread: (name, input) => ({ kind: 'task-input', name, input }),

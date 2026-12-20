@@ -132,7 +132,7 @@ describe('burstPromptLines', () => {
     assert.deepEqual(first.lines, [
       'teamrig burst: about 34.0% of the week is projected unused at the pace end (Wed 01-09 00:00 UTC). ' +
         'A surplus burst can spend it on independent tasks; preview one: teamrig burst start surplus --reason "<why>". ' +
-        'burst.policy is owner, so first ask the owner, then add --approved-by "<who>". More: teamrig burst',
+        'burst.policy is owner, so first ask the owner, then add --approved-by "<who>"; once an owner key is enrolled (owner.proof), the owner starts it with --yes in their own run. More: teamrig burst',
     ]);
     assert.equal(first.surplusShown, RESET);
     assert.deepEqual(burstPromptLines(facts({ surplus: HINT }), { ...NONE, surplusShown: RESET }).lines, []);
@@ -140,7 +140,7 @@ describe('burstPromptLines', () => {
     const [byLead] = burstPromptLines(facts({ surplus: { ...HINT, ownerAsk: undefined } }), NONE).lines;
     assert.ok(byLead !== undefined && !byLead.includes('--approved-by'));
     const [child] = burstPromptLines(facts({ surplus: { ...HINT, ownerAsk: 'the lead of team app, who takes it to the owner' } }), NONE).lines;
-    assert.ok(child?.includes(' so first ask the lead of team app, who takes it to the owner, then add --approved-by "<who>".'), child);
+    assert.ok(child?.includes(' so first ask the lead of team app, who takes it to the owner, then add --approved-by "<who>";'), child);
     assert.equal(burstPromptLines(facts({ surplus: HINT, burst: SURPLUS_BURST }), { ...NONE, modelBurstAt: NOW }).surplusShown, undefined);
   });
 

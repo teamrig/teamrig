@@ -5,7 +5,7 @@ import { isUnsupported } from '../../ports/host/index.ts';
 import { cliShimPaths } from '../../restore/cli-launcher.ts';
 import { lookForTeam } from '../kit.ts';
 import { RefusedError, EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
-import { factsOf, installPlanner, permissionsChangeOf, writePermissionsChange } from './automode.ts';
+import { factsOf, installPlanner, noteLines, permissionsChangeOf, writePermissionsChange } from './automode.ts';
 import { hostPresence, type HostOutcome } from './setup-hosts.ts';
 
 /**
@@ -81,19 +81,20 @@ async function hostOutcome(
     const change = await plan();
     const where = change.target.settingsPath;
     const what = routedFacts === undefined ? "teamrig's allow rules" : `team ${routedFacts.team}'s lines and teamrig's allow rules`;
+    const notes = noteLines(change.notices).map((line) => `  ${line}`);
     if (change.next === undefined) {
       if (write) {
         await writePermissionsChange(runtime, change);
       }
-      return { lines: [`UNCHANGED ${name}: ${what} are already in ${where}`], failed: false };
+      return { lines: [`UNCHANGED ${name}: ${what} are already in ${where}`, ...notes], failed: false };
     }
     const steps = change.lines.map((line) => `  ${line}`);
     if (!write) {
-      return { lines: [`PREVIEW nothing written (add --yes to write) ${name}: ${what} join ${where}`, ...steps], failed: false };
+      return { lines: [`PREVIEW nothing written (add --yes to write) ${name}: ${what} join ${where}`, ...steps, ...notes], failed: false };
     }
     const backup = await writePermissionsChange(runtime, change);
     const kept = backup === undefined ? '' : `; the old settings file is at ${backup}`;
-    return { lines: [`INSTALLED ${name}: ${what} are in ${where}${kept}`, ...steps], failed: false };
+    return { lines: [`INSTALLED ${name}: ${what} are in ${where}${kept}`, ...steps, ...notes], failed: false };
   } catch (error) {
     if (error instanceof RefusedError) {
       return { lines: [`FAILED ${name}: ${error.message}`], failed: true };

@@ -38,6 +38,7 @@ import { logWake, WakeStore } from "../../wake/store.js";
 import { noPositionals } from "../args.js";
 import { teamZone } from "../kit.js";
 import { startDailyRollup } from "../rollup-start.js";
+import { startWeekTrim } from "../week-trim-start.js";
 import { readStartGate } from "../start-gate.js";
 import { EXIT } from "../runtime.js";
 import { readMeasuredTurns, readTodayWPerPct } from "../stored-week.js";
@@ -258,6 +259,8 @@ async function momentsOf(runtime, scope, login, tasks, elsewhere, state, now) {
         // Ahead of the startable gate: a day with no work to wake for still closes a day of spend. The rollup keeps the
         // team's configured day, whatever the schedule moves a session's start to.
         await startDailyRollup(runtime, kit, id, dayStartUtc, now);
+        // The week trim keeps the team's day too: its card and its deadline are the team's, never one session's.
+        await startWeekTrim(runtime, kit, { session: id, mode: config.budget.weekTrim, zone: teamZone(config, runtime), dayStartUtc }, now);
     }
     const { next } = dayStart;
     const none = { verdict: { kind: 'none' }, state, lastTurnAt: undefined, next, watch: [] };

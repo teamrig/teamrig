@@ -1,25 +1,14 @@
 import { posix, win32 } from 'node:path';
 import {} from "../../../plugin-api/index.js";
 import { writtenLoadStamp } from "./load-stamp.js";
+import { CODE_MODE_DENY_NOTICE } from "./permissions.js";
 import { bridgePluginFile, mergePluginList, PLUGIN_DIR } from "./plugin-writer.js";
 import { buildRouting } from "./routing.js";
-/**
- * teamrig's OpenCode plugin, written beside the person's own plugins.
- *
- * OpenCode loads a plugin from a directory under its config folder's `plugins/`, not from a hooks file. The writer
- * therefore keeps the plugin folder teamrig owns (`plugins/teamrig/`), adds one entry for it to `opencode.json`, and
- * leaves every other plugin folder and every other config setting as it was. The bridge file is a shim; the setup's
- * node path and teamrig's plugin root are written into it, so the plugin never starts OpenCode's own runtime by
- * mistake.
- */
 export function opencodeUserHooks(deps, paths) {
     const path = deps.platform === 'win32' ? win32 : posix;
-    /** The installed teamrig plugin's root, and the node path, both written by `setup` before the files are planned. */
-    let root;
-    let node;
-    /** The commands the shipped hooks file gives each moment, read from `source` in `merge`. */
-    let routing;
-    /** The home folder the core last asked the files of, so a file's own folder is known when its text is planned. */
+    /** The plan `merge` builds; the config-line writers refuse to run without it or before their own `file`. */
+    let plan;
+    /** The home folder the core last asked the config lines of, so a generated file's folder is known. */
     let home;
     const pluginFolder = (userHome) => path.join(paths.home(userHome), 'plugins', PLUGIN_DIR);
     const pluginFile = (userHome) => path.join(pluginFolder(userHome), 'index.ts');
@@ -31,10 +20,10 @@ export function opencodeUserHooks(deps, paths) {
         },
         setting: "teamrig's OpenCode bridge plugin",
         merge: (current) => {
-            if (root === undefined || node === undefined || home === undefined || routing === undefined) {
+            if (plan === undefined || home === undefined) {
                 return { ok: false, problem: 'teamrig setup did not say where its plugin is, which node runs it, or how it routes the hooks' };
             }
-            return bridgePluginFile(current, { node, root, dir: pluginFolder(home), routing });
+            return bridgePluginFile(current, { node: plan.node, root: plan.root, dir: pluginFolder(home), routing: plan.routing });
         },
     };
     const stamp = {
@@ -44,10 +33,10 @@ export function opencodeUserHooks(deps, paths) {
         },
         setting: "teamrig's OpenCode load stamp",
         merge: (current) => {
-            if (node === undefined) {
+            if (plan === undefined) {
                 return { ok: false, problem: 'teamrig setup did not say which node runs it' };
             }
-            const written = writtenLoadStamp(current, node, new Date().toISOString());
+            const written = writtenLoadStamp(current, plan.node, new Date().toISOString());
             return written.ok ? { ok: true, text: written.text } : { ok: false, problem: written.problem };
         },
     };
@@ -55,6 +44,9 @@ export function opencodeUserHooks(deps, paths) {
         host: 'opencode',
         file: (userHome) => paths.userSettings(userHome),
         merge: (current, source, pluginRoot, _launcher, launchNode) => {
+            // A failed or new setup never leaves an earlier plan for the config-line writers to use.
+            plan = undefined;
+            home = undefined;
             if (launchNode === undefined || launchNode.trim() === '') {
                 return { ok: false, problem: 'teamrig setup did not say which node runs it; nothing written' };
             }
@@ -62,11 +54,9 @@ export function opencodeUserHooks(deps, paths) {
             if (built === undefined) {
                 return { ok: false, problem: 'teamrig\'s hooks file holds no command the OpenCode bridge can route; nothing written' };
             }
-            root = pluginRoot;
-            node = launchNode;
-            routing = built;
             try {
                 const merged = mergePluginList(current);
+                plan = { node: launchNode, root: pluginRoot, routing: built };
                 return { ok: true, value: { file: merged.file, counts: { inserted: merged.inserted, unchanged: merged.unchanged, changed: 0, removed: 0 }, skipped: [] } };
             }
             catch (error) {
@@ -75,6 +65,7 @@ export function opencodeUserHooks(deps, paths) {
         },
         afterWrite: [
             "restart OpenCode, or run /reload-plugins in it, to load teamrig's plugin; a session already open is not guarded until it restarts",
+            `teamrig's guards need OpenCode's Code Mode \`execute\` tool denied in your opencode.json's permission object (\`"execute": "deny"\`), which teamrig never writes for you. ${CODE_MODE_DENY_NOTICE}`,
         ],
         configLines: [plugin, stamp],
     };

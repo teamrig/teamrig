@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { jsonSettingsDenyRules, type HostDenyRules } from '../ports/host/index.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { shippedPermissions } from '../testing/shipped-permissions.ts';
-import { missingDenyLines, readDenyRules } from './deny-lines.ts';
+import { missingDenyLines, readDenyRules, readEffectiveDenyLines } from './deny-lines.ts';
 
 const HOME = '/u';
 const PROJECT = '/w/app';
@@ -203,5 +203,44 @@ describe('missingDenyLines', () => {
       { kind: 'deny', path: SHARED, loads: 'trusted-project', deny: [first] },
     ] as const;
     assert.deepEqual(missingDenyLines(read, LINES, false), [first]);
+  });
+
+  it('reads the lines that still hold from effective instead of joining each file read, and misses all when it fails', () => {
+    const [first, ...rest] = LINES;
+    assert.ok(first !== undefined);
+    const read = [{ kind: 'deny', path: USER, loads: 'always', deny: [first, ...rest] }] as const;
+    assert.deepEqual(missingDenyLines(read, LINES, false, { ok: true, value: rest }), [first]);
+    assert.deepEqual(missingDenyLines(read, LINES, false, { ok: true, value: [first, ...rest] }), []);
+    assert.deepEqual(missingDenyLines(read, LINES, false, { ok: false, problem: 'unreadable' }), [...LINES]);
+  });
+});
+
+describe('readEffectiveDenyLines', () => {
+  it('passes every placed file text in load order with its place, and is undefined on a host without effective', async () => {
+    const files = new MemoryFiles({
+      [join(RULES_FOLDER, 'b.deny')]: 'deny printenv',
+      [join(RULES_FOLDER, 'a.deny')]: 'deny env',
+      [join(PROJECT, 'project.deny')]: 'deny cat',
+    });
+    const seen: string[] = [];
+    const lines = await readEffectiveDenyLines(
+      {
+        ...FOLDER_RULES,
+        effective: (texts) => {
+          seen.push(...texts.map(({ place, text }) => `${place.kind}:${place.loads}:${text}`));
+          return { ok: true, value: ['env'] };
+        },
+      },
+      files,
+      HOME,
+      PROJECT,
+    );
+    assert.deepEqual(lines, { ok: true, value: ['env'] });
+    assert.deepEqual(seen, [
+      `folder:always:deny env`,
+      `folder:always:deny printenv`,
+      `file:trusted-project:deny cat`,
+    ]);
+    assert.equal(await readEffectiveDenyLines(FOLDER_RULES, files, HOME, PROJECT), undefined);
   });
 });

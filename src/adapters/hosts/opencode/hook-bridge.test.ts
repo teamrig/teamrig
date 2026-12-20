@@ -52,9 +52,35 @@ describe('an OpenCode hook input', () => {
     assert.equal(bridge.parse('[]', 'tool-start'), undefined);
   });
 
+  it('refuses at the pre-tool step a patch whose text the reader cannot read', () => {
+    const payload = (patchText: string): string =>
+      JSON.stringify({ tool: 'patch', sessionID: 's1', id: 'c1', input: { patchText }, __teamrig_host: 'tool.execute.before' });
+    const readable = bridge.unreadable?.(
+      payload('*** Begin Patch\n*** Add File: notes.md\n+hello\n*** End Patch'),
+      'tool-start',
+    );
+    assert.equal(readable, undefined);
+    const unreadable = bridge.unreadable?.(payload('not a patch'), 'tool-start');
+    assert.ok(typeof unreadable === 'string' && unreadable.includes('patch'), String(unreadable));
+    const unwrapped = bridge.unreadable?.(payload('*** Update File: .env\n@@\n-A=1\n+A=2'), 'tool-start');
+    assert.ok(typeof unwrapped === 'string' && unwrapped.includes('Begin Patch'), String(unwrapped));
+  });
+
+  it('reads a websearch permission resource into query, not url', () => {
+    const event = bridge.parse(
+      JSON.stringify({ sessionID: 's1', action: 'websearch', resources: ['teamrig docs'], __teamrig_host: 'permission.evaluate' }),
+      'permission-prompt',
+    );
+    assert.equal(event?.call?.kind, 'web');
+    assert.equal(event?.call?.kind === 'web' ? event.call.url : undefined, undefined);
+    assert.equal(event?.call?.kind === 'web' ? event.call.input['query'] : undefined, 'teamrig docs');
+  });
+
   it('reads every named event, the fields a tool end and a stop carry, and the host delivery', () => {
     const permission = bridge.parse(JSON.stringify({ sessionID: 's', action: 'edit', resources: ['/a'] }), 'permission-prompt');
     assert.equal(permission?.name, 'permission-prompt');
+    assert.equal(permission?.call?.kind, 'edit');
+    assert.equal(permission?.call?.kind === 'edit' ? permission.call.files[0]?.path : undefined, '/a');
     assert.equal(bridge.parse(JSON.stringify({ sessionID: 's' }), 'stop')?.name, 'stop');
     const failed = bridge.parse(JSON.stringify({ sessionID: 's', tool: 'read', error: { message: 'nope' } }), 'tool-failed');
     assert.equal(failed?.error, 'nope');
@@ -68,5 +94,30 @@ describe('an OpenCode hook input', () => {
     assert.equal(bridge.unreadable?.(JSON.stringify({ sessionID: 's', __teamrig_host: 'session.prompt' }), 'prompt'), undefined);
     assert.equal(bridge.reply('prompt', { context: 'x' }), JSON.stringify({ context: 'x' }));
     assert.equal(bridge.reply('stop', {}), '{}');
+  });
+
+  it('builds the normalized call of a permission evaluation from its action, resources and source id', () => {
+    const shell = bridge.parse(
+      JSON.stringify({
+        sessionID: 's1',
+        action: 'bash',
+        resources: ['git push origin main'],
+        source: { type: 'tool', messageID: 'm1', id: 'c1' },
+        effect: 'ask',
+        __teamrig_host: 'permission.evaluate',
+      }),
+      'permission-prompt',
+    );
+    assert.equal(shell?.name, 'permission-prompt');
+    assert.equal(shell?.hostName, 'permission.evaluate');
+    assert.equal(shell?.call?.kind, 'shell');
+    assert.equal(shell?.call?.kind === 'shell' ? shell.call.command : undefined, 'git push origin main');
+    assert.equal(shell?.call?.id, 'c1');
+    const read = bridge.parse(JSON.stringify({ sessionID: 's1', action: 'read', resources: ['/srv/work/.ssh/id_rsa'] }), 'permission-prompt');
+    assert.equal(read?.call?.kind, 'read');
+    assert.equal(read?.call?.kind === 'read' ? read.call.path : undefined, '/srv/work/.ssh/id_rsa');
+    const patched = bridge.parse(JSON.stringify({ sessionID: 's1', action: 'edit', metadata: { filePath: 'app/.env' }, resources: [] }), 'permission-prompt');
+    assert.equal(patched?.call?.kind, 'edit');
+    assert.equal(patched?.call?.kind === 'edit' ? patched.call.files[0]?.path : undefined, 'app/.env');
   });
 });

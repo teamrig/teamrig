@@ -22,21 +22,29 @@ describe('the OpenCode adapter', () => {
     }
   });
 
+  it('names OPENCODE_CONFIG_CONTENT as a known gap on the deny-lines row', () => {
+    const row = declaration.manifest['permissions.deny-lines'];
+    assert.ok(row.kind === 'partial' && row.notice.includes('OPENCODE_CONFIG_CONTENT'));
+  });
+
   it('declares the shell mark and the session id the live 2.5.1 run proved', () => {
     assert.deepEqual(declaration.sessionVariables, { marks: ['OPENCODE'], identity: ['OPENCODE_SESSION_ID'] });
     assert.ok(declaration.repoGlobs.includes('**/.opencode/**'));
     assert.ok(declaration.repoGlobs.includes('opencode.jsonc'));
   });
 
-  it('names every port, builds the bridge, its calls, paths, secrets and writer, and unsupports the rest', () => {
+  it('names every port, builds the bridge, its calls, paths, secrets, permissions and writer, and unsupports the rest', () => {
     const ports = adapter.create(hostDeps());
     assert.deepEqual(Object.keys(ports), ['hooks', 'toolCall', 'transcripts', 'transcriptFiles', 'usage', 'statusLine', 'paths', 'secrets', 'permissions', 'plugin', 'launcher', 'models', 'steps', 'userHooks', 'pluginSkills', 'moveFiles']);
-    for (const name of ['hooks', 'toolCall', 'paths', 'secrets', 'userHooks'] as const) {
+    for (const name of ['hooks', 'toolCall', 'paths', 'secrets', 'permissions', 'userHooks'] as const) {
       assert.equal(isUnsupported(ports[name]), false, name);
     }
-    for (const name of ['transcripts', 'transcriptFiles', 'usage', 'statusLine', 'permissions', 'plugin', 'launcher', 'models', 'steps', 'pluginSkills', 'moveFiles'] as const) {
+    for (const name of ['transcripts', 'transcriptFiles', 'usage', 'statusLine', 'plugin', 'launcher', 'models', 'steps', 'pluginSkills', 'moveFiles'] as const) {
       assert.equal(isUnsupported(ports[name]), true, name);
     }
+    const secrets = ports.secrets;
+    assert.equal(isUnsupported(secrets), false);
+    assert.deepEqual(isUnsupported(secrets) ? undefined : secrets.secretFiles(), []);
     assert.deepEqual(installRouteProblems(ports), []);
   });
 });

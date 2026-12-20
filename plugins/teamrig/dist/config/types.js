@@ -166,7 +166,8 @@ export function isHiringPolicy(value) {
 /**
  * Who may start a burst (`teamrig burst start`), a time-boxed scale-out onto helpers and hired sessions
  * that spends more of the week: `off` nobody; `owner` the lead, once the owner approved (`--approved-by`,
- * kept with the burst); `lead` the lead, within the caps. No policy starts a burst on its own: it spends
+ * kept with the burst), or once an owner key is enrolled (`owner.proof`) the owner in their own run, the
+ * key's proof approving it; `lead` the lead, within the caps. No policy starts a burst on its own: it spends
  * more of the week, a decision the owner gates, so a person always starts it by command.
  */
 export const BURST_POLICIES = ['off', 'owner', 'lead'];

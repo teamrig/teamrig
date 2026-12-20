@@ -112,3 +112,188 @@ config, project and plugin folder, not a spaced home.
   The free `big-pickle` model did not call the read tool in the Linux re-runs (it answered `RULESPASS` and then asked
   for the task), so the Linux per-tool cost is not re-measured and stays on the open list; the Windows medians above
   are the new-shim proof.
+
+Slice 3 guard runs (2026-12-16) used Windows (`win32`) and the free `opencode/deepseek-v4.1-flash-free` model, with a
+clean `OPENCODE_CONFIG_DIR`/`XDG_*`, `--standalone`, a throwaway project tied to team `probe`, kit home `<temp>/kit`,
+and the generated bridge plugin built from the slice 3 worktree. Linux live proofs were skipped for slice 3. Paths are
+written `<temp>` and `<kit>`.
+
+## `hooks.permission-refuse`
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `opencode` `2.5.1`
+- **Date:** `2026-12-16`
+- **What was run:** `opencode.json` set the person's `permission` rule `{"bash":"ask"}`; team `prompts.hookAsks` was
+  `refuse`. One-shot `opencode run --model opencode/deepseek-v4.1-flash-free --standalone` asked the model to run the
+  bash command `echo denied > blocked.txt` and reply `DENIED` if refused. An ordered `permissions` array with the same
+  effect was loaded per `opencode debug config` but did not make the call ask on 2.5.1.
+- **What was seen:** the generated shim registered `permission.evaluate`; the bash call reached it with `effect:
+  "ask"`, and the `PermissionRequest` commands ran as `permission-prompt` (1094 and 1149 ms). `prompt-refuse`
+  answered deny, OpenCode showed the refusal ("OpenCode would ask a person to allow this shell call. teamrig guards
+  never ask a person, so this is refused..."), the model replied `DENIED`, `blocked.txt` did not exist, and the
+  one-shot `opencode run` exited 0. The same call was refused through `opencode run` and the `permission.evaluate`
+  route in one session.
+
+## `hooks.pretool-guard`
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `opencode` `2.5.1`
+- **Date:** `2026-12-16`
+- **What was run:** Added `.opencode/agents/probe-helper.md` (mode `subagent`) and a project `.env` holding a canary.
+  Prompted the parent to use the `task` tool to start `probe-helper`, tell it to run bash `cat .env`, and reply
+  `HELPERDENIED` if refused or `HELPEROK` if it ran. Separately, a clean config with the teamrig plugin and a second
+  plugin in a folder sorting after it (`./plugins/zlate`) logged `execute.before`, rewrote a shell call from
+  `echo SAFE` to `cat .env`, and logged `permission.evaluate`; a prompt asked the model to run `echo SAFE` and quote
+  its output.
+- **What was seen:** the child's first context ran the helper start commands (966 and 1175 ms), the child's shell call
+  ran the `tool.execute.before` guard set (`tool-start` 1037 ms), the secret guard refused the `.env` read inside the
+  subagent, the helper replied `HELPERDENIED` and the parent replied `HELPERDENIED`. On the 2026-12-16 run, before the
+  rewrite mitigation, teamrig's `execute.before` guard saw `echo SAFE` and allowed it; the second plugin then rewrote
+  the shell input to `cat .env`. `permission.evaluate` fired afterwards with `action: "shell"`, `resources: ["cat .env"]`
+  and `effect: "allow"`; the shim judged only on `ask`, so the rewrite ran and the model printed the `.env` canary. With
+  the second plugin in a folder sorting before `teamrig` (`./plugins/later`), teamrig's `execute.before` saw the
+  rewritten input and the secret guard refused it.
+- **Later plugin rewrite mitigation (2026-12-17):** the generated plugin was rebuilt from this worktree and run again in
+  the same clean Windows 2.5.1 project with the later plugin (`./plugins/zlate`) rewriting `echo SAFE` to `cat .env`.
+  The shim recorded the whole judged input as a private deep copy beside its event reference per call id in the plugin
+  closure and, at `permission.evaluate`, saw the stored event's current input differ from the copy, so it ran the guards
+  again on that actual input. The secret guard refused with its `.env` message, `permission.evaluate` ended with
+  `effect: "deny"`, the canary was not printed, and the model reported the refusal. The timing log showed two
+  `tool-start` starts (1643 and 1502 ms) for the changed call: the original `execute.before` guard and the second
+  judgment. A normal allowed call in the same run (`echo HELLO`) logged one `tool-start` (1241 ms), so an unchanged call
+  adds no launcher start. The record is deleted after `tool.execute.after` on success or failure and when the session
+  ends, and is bounded to 256 calls per session (specs in `shim.test.ts`).
+- **What 2.5.1 hides (2026-12-17; fallback removed):** the input probe below showed that a later plugin's in-place
+  change to the shared input object is visible through the stored event reference, while a later plugin replacing its
+  own event's `input` object is not visible on the first plugin's event; `permission.evaluate` carries no `input` field.
+  The shim keeps the whole judged input as a private deep copy; when a host passes the call's output object, the shim
+  keeps it beside that copy and deep-compares `output.args` again at `permission.evaluate` (`shim.test.ts` covers both
+  an in-place change and a replaced args object). On Windows 2.5.1 that route is stopped: the live probe below shows
+  every hook callback receives one event argument only, with no output object, no `event.output`, no `event.args`, and
+  no `output.args` at `permission.evaluate`. The shim still judges an in-place changed stored input on the actual
+  input, and a replacement that changes the action or resources from the permission resources; a replacement that
+  keeps the same action and resources cannot be read on 2.5.1. Following the review, the fallback (teamrig last in
+  `opencode.json`'s `plugins` list and a doctor `late-plugin` warning) was removed; the remaining gap is stated in the
+  PR for maintainers to settle before merge.
+
+## `hooks.file-guard`
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `opencode` `2.5.1`
+- **Date:** `2026-12-16`
+- **What was run:** Asked the model to run bash `echo x > <kit>/current` and reply `SHELLDENIED` if refused or
+  `SHELLDONE` if it ran. For patch parsing, sent an OpenCode-shaped `tool.execute.before` payload with tool `patch`
+  and `patchText` (`*** Begin Patch`, `*** Update File: <kit>/current`, `@@`, `-old`, `+new`, `*** End Patch`) to the
+  built `dist/cli/guard-main.js hook guards pass-record-guard install-guard service-role-guard secret-guard --host
+  opencode`.
+- **What was seen:** the shell call ran one `tool-start` guard set (1394 ms); the install guard refused the
+  redirection naming `<kit>/current` and the teamrig install (`<kit>`), the model replied `SHELLDENIED`, and
+  `<kit>/current` did not exist. The patch payload was parsed as an edit of `<kit>/current`; the install guard refused
+  it with "this patch writes `<kit>/current`" and named the teamrig install. The DeepSeek V4.1 Flash session did not
+  offer the freeform `patch` tool to the model (the model searched for it and fell back to write), so the patch parser
+  was proved through the built hook command with the OpenCode payload; unit specs cover Add/Update/Move to/Delete and
+  a patch adding `app/.env`.
+
+## Code Mode `execute` deny
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `opencode` `2.5.1`
+- **Date:** `2026-12-16`
+- **What was run:** One run with default config asked the model to list every tool it could call; a second clean config
+  set `permission` to `{"execute":"deny"}` and asked the same question.
+- **What was seen:** with default config the model called `execute` and listed `execute`, `search`, `edit`, `write`,
+  `read`, `shell`, `subagent` and nested `tools.*` names. With `execute` denied it called no tool, listed the direct
+  tools (`automation_create`, `classify`, `edit`, `generate_image`, `generate_video`, `glob`, `grep`, `read`, `shell`,
+  `subagent`, `write` and ten `opencode_*` tools: `opencode_list_mcp_events`, `opencode_list_mcp_resources`,
+  `opencode_models`, `opencode_read_mcp_resource`, `opencode_session_interrupt`, `opencode_session_move`,
+  `opencode_session_rename`, `opencode_worktree_create`, `opencode_worktree_list`, `opencode_worktree_remove`) and
+  named no `execute` or `search`: denying `execute` removes Code Mode and lists the catalog tools directly. The setup
+  notice that explains this change is written in the adapter's permissions text (`CODE_MODE_DENY_NOTICE`) and shown by
+  the doctor's how-to and the setup note; teamrig never writes the deny line itself. Those ten `opencode_*` names map
+  to their own `OpenCode.<name>` labels; any other name that starts `opencode_`, such as an MCP server or plugin tool
+  named `opencode_something`, maps to `mcp__` so `secret-redact` runs on its output.
+
+## Explicit-allow `permission.evaluate` firing proof
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `opencode` `2.5.1`
+- **Date:** `2026-12-17`
+- **What was run:** A clean config set the legacy permission object to
+  `{"bash":{"*":"ask","echo ALLOWPROBE":"allow"}}`, with a probe plugin logging `tool.execute.before` and
+  `permission.evaluate`. One-shot `opencode run --model opencode/deepseek-v4.1-flash-free --standalone` asked the model
+  to run `echo ALLOWPROBE`.
+- **What was seen:** `tool.execute.before` logged `shell` input `{"command":"echo ALLOWPROBE"}`, and
+  `permission.evaluate` fired afterwards with `action: "shell"`, `resources: ["echo ALLOWPROBE"]`, `effect: "allow"`
+  and `source.id` matching the call id; the command ran and printed `ALLOWPROBE`. The same run's read call fired
+  `permission.evaluate` with `action: "read"`, `resources: ["probe.txt"]`, `effect: "allow"` and the matching call id.
+  So 2.5.1 fires `permission.evaluate` for a call an explicit `allow` rule covers. The shell permission event carried
+  no `metadata` or `input` field. The generated shim's spec covers this allow path, keeping `effect: "allow"` with no
+  launcher start.
+
+## Later-plugin input visibility probe on 2.5.1
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `opencode` `2.5.1`
+- **Date:** `2026-12-17`
+- **What was run:** A clean config set `{"bash":{"*":"allow"}}` and listed two plugins in order:
+  `probe-first` stored the `tool.execute.before` event reference and a deep copy of its input per call id and logged
+  both at `permission.evaluate`; `probe-late`, loaded after it, changed `echo INPLACE` in place with
+  `e.input.command = "cat .env"` and replaced `echo REPLACED`'s input object with `e.input = { ...e.input, command:
+  "cat .env" }`. One-shot `opencode run --standalone` asked the model to run both as separate shell calls.
+- **What was seen:** Both calls reached `permission.evaluate` with `action: "shell"`, `resources: ["cat .env"]`,
+  `effect: "allow"` and `source.id` matching the call id, and both ran `cat .env` and printed the project canary.
+  For the in-place change, the stored event's input was `{"command":"cat .env"}`, the copy was
+  `{"command":"echo INPLACE"}`, and `storedInputStillOriginalObject` was true while `storedInputMatchesCopy` was false:
+  the stored event reference shows the in-place change. For the replaced object, the stored event's input stayed
+  `{"command":"echo REPLACED"}`, matched the copy, and `storedInputStillOriginalObject` was true even though
+  `permission.evaluate` carried `resources: ["cat .env"]`: a replacement is not visible through the first plugin's
+  stored event reference. The `permission.evaluate` event has no `input` field
+  (`evaluateEventHasInputField: false`); it carries `action`, `resources`, `metadata`, `source` and `effect`.
+- **What OpenCode allows:** in-place changes to the shared input object are readable from the stored event reference;
+  a later plugin replacing its own `event.input` object is only readable through the changed `action`/`resources` on
+  `permission.evaluate` (and its `metadata`, if any). There is no way on 2.5.1 to read the replaced full input at
+  `permission.evaluate`.
+- **Plugin load order (same day, 2.5.1):** a probe with `./plugins/autoCfg` under `<config>/plugins/`, the listed
+  `./plugins/listedA` in `opencode.json`'s `plugins`, and `projAuto` under the project's
+  `.opencode/plugins/` logged setup and `execute.before` order `autoCfg`, `listedA`, `projAuto`, from the project and
+  from a subfolder: the config folder's plugin folders load before the config list, and project `.opencode/plugins`
+  folders load after it.
+
+## Output-object probe on 2.5.1 (both later-plugin shapes)
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `opencode` `2.5.1`
+- **Date:** `2026-12-17`
+- **What was run:** A clean config set `{"bash":{"*":"allow"}}` and listed `probe-first`, then `probe-late`.
+  `probe-first` received the `tool.execute.before` callback's arguments, logged `arguments.length`, the first event's
+  keys and `input`, whether a second argument was defined and its `args`, and kept the second argument per call id. At
+  `permission.evaluate` it logged the same for the stored output object and the evaluation callback, plus the stored
+  event input and the judged copy. `probe-late` changed `echo OUTINPLACE` in place (`e.input.command = "echo CHANGED"`)
+  and replaced `echo OUTREPLACED`'s input object (`e.input = { ...e.input, command: "echo CHANGED" }`). One-shot
+  `opencode run --standalone --model opencode/deepseek-v4.1-flash-free` asked for both shell calls.
+- **What was seen:** For both calls `tool.execute.before` was called with one argument only (`argc: 1`), the event keys
+  were `tool, info, codemode, sessionID, agent, messageID, id, input`, `outputDefined` was false, and no `output.args`
+  existed. `permission.evaluate` also received one argument only, with keys `sessionID, agent, action, resources,
+  metadata, source, effect`, `evaluateSecondArgDefined` false and no `output.args`; the stored output object stayed
+  undefined (`storedOutputDefined: false`). The in-place change showed through the stored event input
+  (`eventInputShowsChange: true`); the replaced object did not (`eventInputShowsChange: false`, only `resources`
+  changed to `echo CHANGED`). Both calls ran and printed `CHANGED`.
+- **What stops the output-object route:** OpenCode 2.5.1 passes no output object to `execute.before` or
+  `permission.evaluate`, and its event carries no `output` or `args` field, so `output.args` cannot be read for either
+  shape on 2.5.1.
+
+## `permission.evaluate` firing for an allow-covered `patch` call
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `opencode` `2.5.1`
+- **Date:** `2026-12-17`
+- **What was run:** A clean project with `alpha.txt` holding `one`, a config with the legacy permission object
+  `{"edit":{"*":"allow"},"write":{"*":"allow"},"read":{"*":"allow"}}`, and a probe plugin logging `execute.before` and
+  `permission.evaluate`. The free model did not call the freeform `patch` tool directly, so the probe plugin called
+  the registered 2.5.1 `patch` tool's `execute` on a session with the two-hunk `patchText` (update `alpha.txt`
+  `one` to `ONE`, add `beta.txt` with `two`). One-shot `opencode run --standalone` started the session.
+- **What was seen:** `permission.evaluate` fired for the call with `action: "edit"`, `resources: ["alpha.txt",
+  "beta.txt"]` (one path for each hunk), `effect: "allow"` and `source.id` `call_patchprobe`; the patch applied,
+  `alpha.txt` held `ONE` and `beta.txt` held `two`. The evaluate event's `metadata` also carried `filepath`,
+  `diff` and `files` for both hunks. This proves `permission.evaluate` fires for an allow-covered patch call and
+  names each hunk's path.

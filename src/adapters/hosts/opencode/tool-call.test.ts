@@ -34,8 +34,18 @@ describe('an OpenCode tool call', () => {
   it('reads grep as a content search and glob as a name search', () => {
     const grep = shape.normalize('grep', { path: '/work', pattern: 'secret' });
     assert.equal(grep.kind === 'search' ? grep.showsContent : undefined, true);
+    const included = shape.normalize('grep', { path: '/work', pattern: 'secret', include: '*.ts' });
+    assert.equal(included.kind === 'search' ? included.glob : undefined, '*.ts');
     const glob = shape.normalize('glob', { path: '/work', pattern: '**/*.ts' });
     assert.equal(glob.kind === 'search' ? glob.showsContent : undefined, false);
+  });
+
+  it('reads the v2 skill id and websearch query fields', () => {
+    const skill = shape.normalize('skill', { id: 'teamrig-guide' });
+    assert.equal(skill.kind === 'skill' ? skill.skill : undefined, 'teamrig-guide');
+    const web = shape.normalize('websearch', { query: 'teamrig docs' });
+    assert.equal(web.kind === 'web' ? web.url : undefined, undefined);
+    assert.equal(web.kind === 'web' ? web.input['query'] : undefined, 'teamrig docs');
   });
 
   it('reads a subagent, a skill and a question by their own fields', () => {
@@ -44,6 +54,53 @@ describe('an OpenCode tool call', () => {
     assert.equal(skill.kind === 'skill' ? skill.skill : undefined, 'teamrig-guide');
     const ask = shape.normalize('question', { questions: [{ prompt: 'Which one?' }] });
     assert.equal(ask.kind === 'ask' ? ask.question : undefined, 'Which one?');
+  });
+
+  it('reads an OpenCode patchText as the files it adds, updates, moves and deletes', () => {
+    const patchText = [
+      '*** Begin Patch',
+      '*** Add File: notes.md',
+      '+hello',
+      '*** Update File: src/app.ts',
+      '*** Move to: src/moved.ts',
+      '@@',
+      '-old',
+      '+new',
+      '*** Delete File: old.txt',
+      '*** End Patch',
+    ].join('\n');
+    const call = shape.normalize('patch', { patchText });
+    assert.equal(call.kind, 'edit');
+    const files = call.kind === 'edit' ? call.files : [];
+    assert.deepEqual(files.map((file) => file.path), ['notes.md', 'src/app.ts', 'src/moved.ts', 'old.txt']);
+    assert.deepEqual(files[0]?.change, { kind: 'whole', text: 'hello\n' });
+    assert.deepEqual(files[2]?.texts, ['new']);
+  });
+
+  it('exposes a patch that edits a guarded file so the file guards see its path and text', () => {
+    const patchText = [
+      '*** Begin Patch',
+      '*** Add File: app/.env',
+      '+API_KEY=secret',
+      '*** End Patch',
+    ].join('\n');
+    const call = shape.normalize('patch', { patchText });
+    assert.equal(call.kind, 'edit');
+    const files = call.kind === 'edit' ? call.files : [];
+    assert.equal(files[0]?.path, 'app/.env');
+    assert.deepEqual(files[0]?.change, { kind: 'whole', text: 'API_KEY=secret\n' });
+  });
+
+  it('refuses a patch body without Begin/End markers, and an unreadable patch without dropping its text', () => {
+    const unwrapped = ['*** Update File: .env', '@@', '-A=1', '+A=2'].join('\n');
+    const call = shape.normalize('patch', { patchText: unwrapped });
+    const files = call.kind === 'edit' ? call.files : [];
+    assert.equal(files[0]?.path, undefined);
+    assert.deepEqual(files[0]?.texts, [unwrapped]);
+    const broken = shape.normalize('patch', { patchText: 'not a patch' });
+    const brokenFiles = broken.kind === 'edit' ? broken.files : [];
+    assert.equal(brokenFiles[0]?.path, undefined);
+    assert.deepEqual(brokenFiles[0]?.texts, ['not a patch']);
   });
 
   it('reads a tool no rule names as other, never as safe', () => {

@@ -4,7 +4,7 @@ import type { ContextFilesConfig, KitConfig } from '../../config/types.ts';
 import { KIT_NAME, resolveKitHome } from '../../core/home.ts';
 import type { PathProbe } from '../../core/path-probe.ts';
 import { readContextFiles } from '../../doctor/context-files.ts';
-import { readDenyRules } from '../../doctor/deny-lines.ts';
+import { readDenyRules, readEffectiveDenyLines } from '../../doctor/deny-lines.ts';
 import { doctorFindings, formatFinding, type CliPathState, type ConfiguredProject, type ContextInput, type HandoverSize, type PageProblem, type SecretDeny, type SessionLaunch } from '../../doctor/doctor.ts';
 import { readSessionLists } from '../../doctor/session-lists.ts';
 import { readSettingsEnv, sessionSettingsFiles } from '../../doctor/settings-env.ts';
@@ -89,6 +89,7 @@ export async function readSecretDeny(runtime: CliRuntime, project: string): Prom
     return undefined;
   }
   const rules = permissions.denyRules;
+  const effective = await readEffectiveDenyLines(rules, runtime.files, runtime.userHome, project);
   return {
     files: await readDenyRules(rules, runtime.files, runtime.userHome, project),
     lines: permissions.denyLines(runtime.platform, runtime.userHome),
@@ -96,6 +97,7 @@ export async function readSecretDeny(runtime: CliRuntime, project: string): Prom
     addTo: rules.addTo(runtime.userHome),
     installAdds: rules.edit !== undefined,
     howToAdd: (file, lines) => rules.howToAdd(file, lines),
+    ...(effective === undefined ? {} : { effective }),
   };
 }
 

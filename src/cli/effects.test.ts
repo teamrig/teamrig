@@ -22,6 +22,7 @@ const EXPECTED = {
   plan: 'read',
   trim: 'read',
   'trim apply': 'write',
+  'trim day': 'write',
   'trim undo': 'write',
   verify: 'read',
   stats: 'read',

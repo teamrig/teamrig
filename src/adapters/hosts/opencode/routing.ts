@@ -161,7 +161,11 @@ export function buildRouting(source: unknown, root: string): Routing | undefined
   return empty ? undefined : routing;
 }
 
-/** The Claude tool name an OpenCode tool is matched by, for the hooks file's matchers. */
+/**
+ * The Claude tool name an OpenCode tool is matched by, for the hooks file's matchers. Any name it cannot place maps to
+ * `mcp__`, so a hooks-file MCP matcher such as `mcp__.*` runs output redaction on it (fail closed); built-ins that must
+ * not be redacted get their own names here.
+ */
 export function claudeToolOf(tool: string): string {
   switch (tool) {
     case 'bash':
@@ -194,6 +198,38 @@ export function claudeToolOf(tool: string): string {
       return 'TodoRead';
     case 'execute':
       return 'Execute';
+    case 'skill':
+      return 'Skill';
+    case 'generate_image':
+      return 'GenerateImage';
+    case 'generate_video':
+      return 'GenerateVideo';
+    case 'classify':
+      return 'Classify';
+    case 'automation_create':
+      return 'AutomationCreate';
+    case 'search':
+      return 'Search';
+    case 'opencode_list_mcp_events':
+      return 'OpenCode.list_mcp_events';
+    case 'opencode_list_mcp_resources':
+      return 'OpenCode.list_mcp_resources';
+    case 'opencode_models':
+      return 'OpenCode.models';
+    case 'opencode_read_mcp_resource':
+      return 'OpenCode.read_mcp_resource';
+    case 'opencode_session_interrupt':
+      return 'OpenCode.session_interrupt';
+    case 'opencode_session_move':
+      return 'OpenCode.session_move';
+    case 'opencode_session_rename':
+      return 'OpenCode.session_rename';
+    case 'opencode_worktree_create':
+      return 'OpenCode.worktree_create';
+    case 'opencode_worktree_list':
+      return 'OpenCode.worktree_list';
+    case 'opencode_worktree_remove':
+      return 'OpenCode.worktree_remove';
     default:
       return `mcp__${tool}`;
   }

@@ -3,14 +3,17 @@ import assert from 'node:assert/strict';
 import { join, posix } from 'node:path';
 import { hostPaths as antigravityPaths } from '../adapters/hosts/antigravity-cli/paths.ts';
 import { antigravityPermissions } from '../adapters/hosts/antigravity-cli/permissions.ts';
+import { formatConfig } from '../config/load.ts';
 import { APP, CLAUDE_SESSION, CliHarness, contextOf, TEAM, USER_HOME } from '../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import type { HostSource } from '../composition/host-ports.ts';
 import { isUnsupported, type HostBlockRule, type HostRulesPlace, type PermissionsAnswer } from '../ports/host/index.ts';
-import { NO_PATHS_HOST, SHIPPED_HOST } from '../testing/host.ts';
+import { LEGACY_PERMISSION_HOST, LEGACY_PERMISSION_SETTINGS, NO_PATHS_HOST, SHIPPED_HOST } from '../testing/host.ts';
+import { autoModeInstallTexts, INSTALL_LINE } from './automode-install-check.ts';
 import { EXIT } from './runtime.ts';
 
 const SETTINGS = join(USER_HOME, '.claude', 'settings.json');
+const LEGACY_SETTINGS = LEGACY_PERMISSION_SETTINGS(USER_HOME);
 
 /** The lead's AUTOMODE install rows of `check --all`, each cut to its flag word and file. */
 async function installRows(kit: CliHarness, host?: HostSource, extra?: { readonly platform?: NodeJS.Platform; readonly env?: Record<string, string> }): Promise<string[]> {
@@ -106,6 +109,32 @@ describe('check AUTOMODE-WIPED, AUTOMODE-MISSING and AUTOMODE-BLOCKED (T6902)', 
     const rows = await installRows(kit, undefined, { platform: 'linux' });
     assert.equal(rows.length, 1, rows.join('\n'));
     assert.ok(rows[0]?.includes(`AUTOMODE-BLOCKED 1 rule(s) stop or ask before teamrig commands (permissions.deny deny: Bash(teamrig queue:*) in ${projectLocal})`), rows.join('\n'));
+  });
+
+  it('names each allow rule the host leaves out and why, with the install line to type', () => {
+    const texts = autoModeInstallTexts(
+      {
+        path: SETTINGS,
+        state: { kind: 'installed' },
+        blocks: [],
+        leftOut: [{ rule: 'bash(teamrig list *)', reason: 'the earlier permission key "*" denies "*"' }],
+      },
+      'app',
+    );
+    assert.equal(texts.length, 1);
+    assert.match(texts[0] ?? '', /^AUTOMODE-LEFT-OUT .*bash\(teamrig list \*\) \(the earlier permission key "\*" denies "\*"\)/u);
+    assert.ok(texts[0]?.includes(INSTALL_LINE));
+  });
+
+  it("prints AUTOMODE-LEFT-OUT through doctor when the writer leaves an allow out after a person's earlier wildcard deny", async () => {
+    const kit = new CliHarness(TEAM);
+    await kit.files.write(LEGACY_SETTINGS, formatConfig({ permission: { '*': 'deny', bash: { ls: 'allow' } } }));
+    const result = await kit.run(['doctor'], { host: LEGACY_PERMISSION_HOST, platform: 'linux' });
+    assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+    const line = result.stdout.find((one) => one.includes('AUTOMODE-LEFT-OUT'));
+    assert.ok(line !== undefined, result.stdout.join('\n'));
+    assert.match(line, /^WARN automode-install AUTOMODE-LEFT-OUT .*bash\(teamrig list \*\) \(the earlier permission key "\*" denies "\*" \(the last matching rule wins/u);
+    assert.ok(line.includes('teamrig automode install --yes'));
   });
 });
 

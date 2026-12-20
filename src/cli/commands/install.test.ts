@@ -16,7 +16,7 @@ import type { UiPin } from '../../ui/released.ts';
 import { writeKitRelease } from '../../testing/kit-release.ts';
 import { isUnsupported } from '../../ports/host/index.ts';
 import { launcherPath } from '../../statusline/launcher.ts';
-import { SHIPPED_HOST, testHooks, testPaths } from '../../testing/host.ts';
+import { LEGACY_PERMISSION_HOST, LEGACY_PERMISSION_SETTINGS, SHIPPED_HOST, testHooks, testPaths } from '../../testing/host.ts';
 import { MemoryPathProbe } from '../../testing/memory-files.ts';
 import { shippedPermissions } from '../../testing/shipped-permissions.ts';
 import { ALLOW_COMMANDS, allowRulesOf } from '../../permissions/allow-sync.ts';
@@ -63,6 +63,12 @@ const INSTALLED_UI = ['STEP task UI', '  INSTALLED Claude Code: the task UI team
 const SKIPPED_UI = ['STEP task UI', '  SKIPPED the task UI: it runs on the kit, whose step failed'];
 const SKIPPED_STATUS = ['STEP status line', '  SKIPPED the status line: it runs on the kit, whose step failed'];
 const SETTINGS = testPaths().userSettings(USER_HOME);
+const LEGACY_SETTINGS = LEGACY_PERMISSION_SETTINGS(USER_HOME);
+const LEGACY_SHIPPED: ShippedHosts = { 'claude-code': { name: 'Claude Code', ports: LEGACY_PERMISSION_HOST, sessionVariables: NO_VARIABLES, repoGlobs: [] } };
+const DENY_BEFORE_BASH = formatConfig({ permission: { '*': 'deny', bash: { ls: 'allow' } } });
+const DENY_BEFORE_BASH_WITH_STALE = formatConfig({ permission: { '*': 'deny', bash: { ls: 'allow', 'teamrig budget *': 'allow' } } });
+const LEGACY_LEFT_OUT = 'NOTE permission allow rules: bash(teamrig list *) is left out: the earlier permission key "*" denies "*" (the last matching rule wins, so writing this allow would override your deny)';
+const ALLOW_RECORD = join(KIT_HOME, 'synced-allow-rules.json');
 const LAUNCHER = launcherPath(KIT_HOME);
 const STATUS_COMMAND = statusCommandOf(LAUNCHER);
 const PREVIEW_STATUS = [
@@ -624,6 +630,50 @@ describe('teamrig install', () => {
       assert.equal(result.code, EXIT.failed);
       assert.match(stepLines(result.stdout, 'auto mode')[1] ?? '', /^ {2}FAILED Claude Code: /u);
       assert.equal(kit.files.get(join(KIT_HOME, 'synced-allow-rules.json')), undefined);
+    });
+
+    it("prints the NOTE naming each left-out allow rule in the preview, writing nothing", async () => {
+      const kit = await machine();
+      await kit.files.write(LEGACY_SETTINGS, DENY_BEFORE_BASH_WITH_STALE);
+      await kit.files.write(ALLOW_RECORD, formatConfig({ [LEGACY_SETTINGS]: ['bash(teamrig budget *)'] }));
+      const result = await run(kit, [], { interactive: false, shippedHosts: LEGACY_SHIPPED });
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      const lines = stepLines(result.stdout, 'auto mode');
+      assert.equal(lines[1], `  PREVIEW nothing written (add --yes to write) Claude Code: teamrig's allow rules join ${LEGACY_SETTINGS}`);
+      assert.ok(lines.includes(`    ${LEGACY_LEFT_OUT}`), lines.join('\n'));
+      assert.equal(kit.files.get(LEGACY_SETTINGS), DENY_BEFORE_BASH_WITH_STALE);
+    });
+
+    it("prints the NOTE naming each left-out allow rule when it writes with --yes", async () => {
+      const kit = await machine();
+      await kit.files.write(LEGACY_SETTINGS, DENY_BEFORE_BASH_WITH_STALE);
+      await kit.files.write(ALLOW_RECORD, formatConfig({ [LEGACY_SETTINGS]: ['bash(teamrig budget *)'] }));
+      const result = await run(kit, ['--yes'], { shippedHosts: LEGACY_SHIPPED });
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      const lines = stepLines(result.stdout, 'auto mode');
+      assert.match(lines[1] ?? '', new RegExp(`^ {2}INSTALLED Claude Code: teamrig's allow rules are in ${LEGACY_SETTINGS.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}; the old settings file is at `, 'u'));
+      assert.ok(lines.includes(`    ${LEGACY_LEFT_OUT}`), lines.join('\n'));
+      assert.deepEqual(JSON.parse(kit.files.get(LEGACY_SETTINGS) ?? '{}'), { permission: { '*': 'deny', bash: { ls: 'allow' } } });
+    });
+
+    it("prints the NOTE naming each left-out allow rule on UNCHANGED when nothing is written", async () => {
+      const kit = await machine();
+      await kit.files.write(LEGACY_SETTINGS, DENY_BEFORE_BASH);
+      const result = await run(kit, ['--yes'], { shippedHosts: LEGACY_SHIPPED });
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      const lines = stepLines(result.stdout, 'auto mode');
+      assert.equal(lines[1], `  UNCHANGED Claude Code: teamrig's allow rules are already in ${LEGACY_SETTINGS}`);
+      assert.ok(lines.includes(`    ${LEGACY_LEFT_OUT}`), lines.join('\n'));
+    });
+
+    it('prints no NOTE for a host whose writer leaves no allow rule out', async () => {
+      const kit = await machine();
+      await kit.files.write(LEGACY_SETTINGS, formatConfig({ permission: { bash: { ls: 'allow' } } }));
+      const result = await run(kit, [], { interactive: false, shippedHosts: LEGACY_SHIPPED });
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      const lines = stepLines(result.stdout, 'auto mode');
+      assert.ok(lines.some((line) => line.startsWith(`    ADD ${LEGACY_SETTINGS} permission allow rules: bash(teamrig list *)`)), lines.join('\n'));
+      assert.ok(!lines.some((line) => line.includes('is left out')), lines.join('\n'));
     });
 
     it('says n/a for an AI CLI that keeps no permission rule, and skips when none is on the machine', async () => {

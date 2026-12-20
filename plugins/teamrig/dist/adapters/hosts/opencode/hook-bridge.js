@@ -1,4 +1,5 @@
 import { isRecord, isStringArray, recordField, stringField, } from "../../../plugin-api/index.js";
+import { readApplyPatch } from "./patch-text.js";
 /** The OpenCode hook names the bridge maps, and the teamrig event each one reaches. */
 export const OPENCODE_EVENT_OF = {
     'session.context': 'session-start',
@@ -89,6 +90,44 @@ function callOf(payload, shape, after) {
         ...(replaceable === undefined ? {} : { replaceable }),
     };
 }
+function permissionInputOf(action, payload) {
+    const metadata = recordField(payload, 'metadata');
+    const input = metadata === undefined ? {} : { ...metadata };
+    const resources = payload['resources'];
+    const first = Array.isArray(resources) ? resources.find((one) => typeof one === 'string' && one !== '') : undefined;
+    if (first === undefined || stringField(input, 'command') !== undefined || stringField(input, 'filePath') !== undefined || stringField(input, 'path') !== undefined || stringField(input, 'url') !== undefined) {
+        return input;
+    }
+    switch (action) {
+        case 'bash':
+        case 'shell':
+            return { ...input, command: first };
+        case 'read':
+        case 'write':
+        case 'edit':
+        case 'patch':
+            return { ...input, filePath: first };
+        case 'webfetch':
+            return { ...input, url: first };
+        case 'websearch':
+            return { ...input, query: first };
+        case 'grep':
+        case 'glob':
+            return { ...input, path: first };
+        default:
+            return input;
+    }
+}
+function permissionCallOf(payload, shape) {
+    const action = stringField(payload, 'action')?.trim();
+    if (action === undefined || action === '') {
+        return undefined;
+    }
+    const source = recordField(payload, 'source');
+    const id = (source === undefined ? undefined : stringField(source, 'id')) ?? stringField(payload, 'id');
+    const read = shape.normalize(action, permissionInputOf(action, payload));
+    return id === undefined ? read : { ...read, id };
+}
 function promptOf(payload) {
     const prompt = recordField(payload, 'prompt');
     return prompt === undefined ? stringField(payload, 'prompt') : stringField(prompt, 'text');
@@ -105,7 +144,11 @@ function eventOf(payload, shape, name, hostName) {
         transcript: undefined,
         title: undefined,
         helper: helperOf(payload),
-        call: name === 'tool-start' || name === 'tool-end' || name === 'tool-failed' ? callOf(payload, shape, name !== 'tool-start') : undefined,
+        call: name === 'tool-start' || name === 'tool-end' || name === 'tool-failed'
+            ? callOf(payload, shape, name !== 'tool-start')
+            : name === 'permission-prompt'
+                ? permissionCallOf(payload, shape)
+                : undefined,
         prompt: name === 'prompt' ? promptOf(payload) : undefined,
         // OpenCode names a prompt the host itself delivered in `delivery`; a person's typed one is not hostPrompt.
         hostPrompt: payload['delivery'] !== undefined && payload['delivery'] !== 'person',
@@ -133,6 +176,21 @@ function coreEvent(value) {
  * A guard's refusal is a `deny` in the reply, which the shim throws or turns into `effect: "deny"`; the reply is the
  * whole {@link HookReply} as JSON, which the shim maps back.
  */
+function patchProblemOf(input) {
+    const patchText = stringField(input, 'patchText');
+    if (patchText === undefined) {
+        const path = stringField(input, 'filePath') ?? stringField(input, 'path') ?? stringField(input, 'file');
+        return path === undefined ? 'the patch names no patch text or file path this bridge can read' : undefined;
+    }
+    const reading = readApplyPatch(patchText);
+    if (!reading.ok) {
+        return `the patch text cannot be read: ${reading.reason}`;
+    }
+    if (reading.operations.length === 0) {
+        return 'the patch names no file this bridge can read';
+    }
+    return undefined;
+}
 export function hookBridge(shape) {
     return {
         parse: (raw, hostEvent) => {
@@ -155,11 +213,21 @@ export function hookBridge(shape) {
             if (payload === undefined) {
                 return `the ${hostEvent} hook input is no JSON object`;
             }
-            if (coreEvent(hostEvent) !== undefined) {
-                return undefined;
-            }
             const hostName = stringField(payload, '__teamrig_host');
-            return hostName !== undefined && OPENCODE_EVENT_OF[hostName] !== undefined ? undefined : `${hostEvent ?? 'the hook'} is no event this bridge knows`;
+            const named = coreEvent(hostEvent) ?? (hostName === undefined ? undefined : OPENCODE_EVENT_OF[hostName]);
+            if (named === undefined) {
+                return `${hostEvent ?? 'the hook'} is no event this bridge knows`;
+            }
+            if (named === 'tool-start' && stringField(payload, 'tool') === 'patch') {
+                const input = recordField(payload, 'input');
+                if (input !== undefined) {
+                    const problem = patchProblemOf(input);
+                    if (problem !== undefined) {
+                        return problem;
+                    }
+                }
+            }
+            return undefined;
         },
         reply: (_on, reply) => JSON.stringify(reply),
         titleSwitch: undefined,

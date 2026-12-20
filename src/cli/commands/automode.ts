@@ -7,7 +7,7 @@ import { planAllowSync, planProgramPin } from '../../permissions/allow-sync.ts';
 import { cliShimPaths } from '../../restore/cli-launcher.ts';
 import { readAllowRecord, sameRecord, withOwned, writeAllowRecord, type AllowRecord } from '../allow-record.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
-import type { HostPermissions, PermissionsDocument } from '../../ports/host/index.ts';
+import type { HostPermissions, LeftOutAllowRule, PermissionsDocument } from '../../ports/host/index.ts';
 import { checked, type SettingsTarget, type UserSettings } from '../user-settings.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { permissionsIfKept, permissionsOf } from '../host.ts';
@@ -60,6 +60,7 @@ export function installPlanner(permissions: HostPermissions, facts: AutoModeFact
         { setting: permissions.allowSetting, removed: allow.removed, added: allow.added },
       ],
       owned: allow.owned,
+      notices: noticeLines(permissions, allow.leftOut),
     };
   };
 }
@@ -77,7 +78,7 @@ export async function uninstall(args: ParsedArgs, runtime: CliRuntime): Promise<
   }
   const plan: Planner = (settings) => {
     const removal = checked(routes.uninstallRoutes(settings, kitTag(team)));
-    return { settings: removal.settings, changes: [{ setting: routes.routesSetting, removed: removal.removed, added: removal.added }], owned: undefined };
+    return { settings: removal.settings, changes: [{ setting: routes.routesSetting, removed: removal.removed, added: removal.added }], owned: undefined, notices: [] };
   };
   return apply(args, runtime, permissions.document, plan, `team ${team} has no lines there`);
 }
@@ -153,10 +154,33 @@ export interface SettingsPlan {
   readonly changes: readonly SettingChange[];
   /** The allow rules the sync owns in the file once written; undefined when the change syncs none. */
   readonly owned: readonly string[] | undefined;
+  /** What the person is told about rules the sync leaves out, one line each. */
+  readonly notices: readonly string[];
 }
 
 /** The change to the settings read now, given the rules the record says a sync wrote there; a problem is refused. */
 export type Planner = (settings: JsonRecord, owned: readonly string[]) => SettingsPlan;
+
+/** The lines telling the person which synced allows the host's writer left out, and why. */
+function noticeLines(permissions: Pick<HostPermissions, 'allowSetting'>, leftOut: readonly LeftOutAllowRule[]): readonly string[] {
+  const lines: string[] = [];
+  for (const one of leftOut) {
+    lines.push(`${permissions.allowSetting}: ${one.rule} is left out: ${one.reason}`);
+  }
+  return lines;
+}
+
+/** The NOTE lines telling the person which rules the sync left out, worded as every command prints them. */
+export function noteLines(notices: readonly string[]): readonly string[] {
+  return notices.map((line) => `NOTE ${line}`);
+}
+
+/** Prints the notes about rules the sync left out, one NOTE line each. */
+function printNotices(runtime: Pick<CliRuntime, 'out'>, notices: readonly string[]): void {
+  for (const line of noteLines(notices)) {
+    runtime.out.stdout(line);
+  }
+}
 
 /** One line per rule or route a change takes out, then per one it puts in, each naming its setting. */
 function stepsOf(path: string, changes: readonly SettingChange[]): string[] {
@@ -176,6 +200,8 @@ export interface PermissionsChange {
   readonly next: JsonRecord | undefined;
   /** What the change does, one line per rule or route, unindented. */
   readonly lines: readonly string[];
+  /** What the person is told about rules the sync leaves out, one line each. */
+  readonly notices: readonly string[];
   readonly record: AllowRecord;
   readonly during: AllowRecord;
   readonly after: AllowRecord;
@@ -187,13 +213,14 @@ export async function permissionsChangeOf(runtime: CliRuntime, document: Permiss
   const settings = await readPermissionsFile(runtime, document, target.settingsPath);
   const record = await readAllowRecord(runtime.files, target.allowRecordPath);
   const owned = record.get(target.settingsPath) ?? [];
-  const { settings: next, changes, owned: kept } = plan(settings.json, owned);
+  const { settings: next, changes, owned: kept, notices } = plan(settings.json, owned);
   return {
     document,
     target,
     settings,
     next,
     lines: stepsOf(target.settingsPath, changes),
+    notices,
     record,
     during: kept === undefined || next === undefined ? record : withOwned(record, target.settingsPath, [...owned, ...kept]),
     after: kept === undefined ? record : withOwned(record, target.settingsPath, kept),
@@ -221,6 +248,7 @@ export async function writePermissionsChange(runtime: CliRuntime, change: Permis
 /** Plans, and with --yes writes. */
 async function apply(args: ParsedArgs, runtime: CliRuntime, document: PermissionsDocument, plan: Planner, unchanged: string): Promise<ExitCode> {
   const change = await permissionsChangeOf(runtime, document, plan);
+  const { notices } = change;
   const yes = args.switches.has('yes');
   const path = change.target.settingsPath;
   if (change.next === undefined) {
@@ -228,16 +256,19 @@ async function apply(args: ParsedArgs, runtime: CliRuntime, document: Permission
       await writePermissionsChange(runtime, change);
     }
     runtime.out.stdout(`UNCHANGED ${path}: ${unchanged}`);
+    printNotices(runtime, notices);
     return EXIT.ok;
   }
   const steps = change.lines.map((line) => `  ${line}`);
   if (!yes) {
     runtime.out.stdout('PREVIEW nothing written (add --yes to write)');
     steps.forEach((line) => runtime.out.stdout(line));
+    printNotices(runtime, notices);
     return EXIT.ok;
   }
   const backup = await writePermissionsChange(runtime, change);
   runtime.out.stdout(`WROTE the changes below${backup === undefined ? '' : `; the old settings file is at ${backup}`}`);
   steps.forEach((line) => runtime.out.stdout(line));
+  printNotices(runtime, notices);
   return EXIT.ok;
 }

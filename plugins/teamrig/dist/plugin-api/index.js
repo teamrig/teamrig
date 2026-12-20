@@ -7,6 +7,7 @@ export { OSES, isManifest, isOs, isProofRef, isSupport, manifestProblems, proved
 export { MAX_LEVEL_LABEL, NAMED_LEVELS, isLevelNames } from "../register/level-names.js";
 export { ADAPTER_ID, adapterEntry, declarationProblems } from "./declaration.js";
 export { defineHost, hostAdapterProblems, hostDeclarationProblems, isHostAdapter, isHostDeclaration } from "./host.js";
+export { readApplyPatch } from "../hooks/apply-patch.js";
 export { HOST_PORT_FEATURES, isHostPortName, portFeatureProblems } from "./port-features.js";
 export { installRouteProblems } from "./install-route.js";
 export { CONNECTOR_RUN_MAX_BYTES, CONNECTOR_RUN_TIMEOUT_MS, connectorAdapterProblems, chatDepsOf, connectorDeclarationProblems, defineChatConnector, defineConnector, isConnectorAdapter, isConnectorDeclaration, } from "./connector.js";

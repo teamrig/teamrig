@@ -61,24 +61,57 @@ describe('the OpenCode bridge plugin', () => {
       if (typeof toolOf !== 'function' || typeof commands !== 'function') {
         assert.fail('the generated plugin did not export its tool mapping');
       }
-      const names: readonly string[] = [...openCodeToolNames(), 'unknown_tool'];
+      const names: readonly string[] = [
+        ...openCodeToolNames(),
+        'unknown_tool',
+        'generate_image',
+        'classify',
+        'generate_video',
+        'automation_create',
+        'atlassian_search',
+        'opencode_something',
+        'opencode_list_mcp_events',
+        'opencode_list_mcp_resources',
+        'opencode_models',
+        'opencode_read_mcp_resource',
+        'opencode_session_interrupt',
+        'opencode_session_move',
+        'opencode_session_rename',
+        'opencode_worktree_create',
+        'opencode_worktree_list',
+        'opencode_worktree_remove',
+      ];
       for (const tool of names) {
         assert.equal(toolOf(tool), claudeToolOf(tool), tool);
         assert.deepEqual(commands(OPTIONS.routing.preTool, tool), commandsFor(OPTIONS.routing.preTool, tool), tool);
         assert.deepEqual(commands(OPTIONS.routing.postTool, tool), commandsFor(OPTIONS.routing.postTool, tool), tool);
       }
+      assert.equal(commands(OPTIONS.routing.postTool, 'atlassian_search').length, 1);
+      assert.equal(commands(OPTIONS.routing.postTool, 'unknown_tool').length, 1);
+      assert.equal(commands(OPTIONS.routing.postTool, 'opencode_something').length, 1);
+      assert.equal(toolOf('atlassian_search'), 'mcp__atlassian_search');
+      assert.equal(toolOf('opencode_something'), 'mcp__opencode_something');
+      assert.equal(toolOf('unknown_tool'), 'mcp__unknown_tool');
+      assert.equal(toolOf('classify'), 'Classify');
+      assert.equal(toolOf('generate_video'), 'GenerateVideo');
+      assert.equal(toolOf('automation_create'), 'AutomationCreate');
+      assert.equal(toolOf('opencode_session_rename'), 'OpenCode.session_rename');
+      assert.equal(toolOf('opencode_worktree_list'), 'OpenCode.worktree_list');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it('adds teamrig once to the plugins list, keeping every other entry in order', () => {
+  it('adds teamrig once to the plugins list, keeps every other entry in order', () => {
     const first = mergePluginList({ plugins: ['./plugins/other'] });
     assert.deepEqual(first.file?.['plugins'], ['./plugins/other', './plugins/teamrig']);
     assert.equal(first.inserted, 1);
     const second = mergePluginList({ plugins: ['./plugins/other', './plugins/teamrig'] });
     assert.equal(second.file, undefined);
     assert.equal(second.unchanged, 1);
+    const kept = mergePluginList({ plugins: ['./plugins/teamrig', './plugins/other'] });
+    assert.equal(kept.file, undefined);
+    assert.equal(kept.unchanged, 1);
   });
 
   it('refuses a plugins setting that is not a list', () => {
