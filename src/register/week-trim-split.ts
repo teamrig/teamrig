@@ -47,50 +47,57 @@ export function treeNeedOf(teams: readonly TeamTrimInput[]): number {
   return Math.max(0, sum(teams.map((team) => team.forecastPct - team.sharePct)));
 }
 
+/** One team's place in the split: its overrun, fixed, and the quota the split builds up. */
+interface TrimEntry {
+  readonly input: TeamTrimInput;
+  readonly overrunPct: number;
+  quotaPct: number;
+}
+
 /** Splits the account's need (`needPct`: its forecast less its target) over the teams, as the design §7 orders. */
 export function splitTrimNeed(needPct: number, teams: readonly TeamTrimInput[]): TrimSplit {
-  const overrun = new Map(teams.map((team) => [team.team, Math.max(0, team.forecastPct - team.sharePct)]));
-  const quota = new Map(teams.map((team) => [team.team, 0]));
-  const totalOverrun = sum(teams.map((team) => overrun.get(team.team) ?? 0));
-  const offOverrun = sum(teams.filter((team) => team.off).map((team) => overrun.get(team.team) ?? 0));
+  const entries: TrimEntry[] = teams.map((input) => ({ input, overrunPct: Math.max(0, input.forecastPct - input.sharePct), quotaPct: 0 }));
+  const totalOverrun = sum(entries.map((entry) => entry.overrunPct));
+  const offOverrun = sum(entries.filter((entry) => entry.input.off).map((entry) => entry.overrunPct));
   const need = Math.max(0, needPct);
   const fromOffPct = totalOverrun > EPSILON ? (need * offOverrun) / totalOverrun : 0;
-  const giving = teams.filter((team) => !team.off);
-  const over = giving.filter((team) => (overrun.get(team.team) ?? 0) > EPSILON);
-  let left = fillByWeight(need, over, (team) => overrun.get(team.team) ?? 0, quota);
-  const inside = giving.filter((team) => !over.includes(team));
-  left = fillByWeight(left, [...inside, ...over], (team) => team.movablePct - (quota.get(team.team) ?? 0), quota);
+  const giving = entries.filter((entry) => !entry.input.off);
+  const over = giving.filter((entry) => entry.overrunPct > EPSILON);
+  let left = fillByWeight(need, over, (entry) => entry.overrunPct);
+  const inside = giving.filter((entry) => !over.includes(entry));
+  left = fillByWeight(left, [...inside, ...over], roomOf);
   return {
-    parts: teams.map((team) => ({ team: team.team, overrunPct: overrun.get(team.team) ?? 0, quotaPct: quota.get(team.team) ?? 0 })),
+    parts: entries.map((entry) => ({ team: entry.input.team, overrunPct: entry.overrunPct, quotaPct: entry.quotaPct })),
     fromOffPct,
     uncoveredPct: left > EPSILON ? left : 0,
   };
 }
 
 /**
- * Gives `amount` to `teams` in proportion to `weightOf`, none past what it can still move; what a capped team cannot
- * take goes round again to the rest. Adds to `quota` and returns what is left once every team is full.
+ * Gives `amount` to `entries` in proportion to `weightOf`, none past what it can still move; what a capped team cannot
+ * take goes round again to the rest. Adds to each entry's quota and returns what is left once every team is full.
  */
-function fillByWeight(amount: number, teams: readonly TeamTrimInput[], weightOf: (team: TeamTrimInput) => number, quota: Map<string, number>): number {
+function fillByWeight(amount: number, entries: readonly TrimEntry[], weightOf: (entry: TrimEntry) => number): number {
   let left = amount;
-  let open = teams.filter((team) => roomOf(team, quota) > EPSILON && weightOf(team) > EPSILON);
+  let open = entries.filter((entry) => roomOf(entry) > EPSILON && weightOf(entry) > EPSILON);
   while (left > EPSILON && open.length > 0) {
-    const weights = open.map((team) => weightOf(team));
-    const total = sum(weights);
+    const weighted = open.map((entry) => ({ entry, weight: weightOf(entry) }));
+    const total = sum(weighted.map(({ weight }) => weight));
     let given = 0;
-    open.forEach((team, index) => {
-      const share = Math.min((left * (weights[index] ?? 0)) / total, roomOf(team, quota));
-      quota.set(team.team, (quota.get(team.team) ?? 0) + share);
+    for (const { entry, weight } of weighted) {
+      const share = Math.min((left * weight) / total, roomOf(entry));
+      entry.quotaPct += share;
       given += share;
-    });
+    }
     left -= given;
-    open = open.filter((team) => roomOf(team, quota) > EPSILON);
+    open = open.filter((entry) => roomOf(entry) > EPSILON);
   }
   return left;
 }
 
-function roomOf(team: TeamTrimInput, quota: ReadonlyMap<string, number>): number {
-  return team.movablePct - (quota.get(team.team) ?? 0);
+/** What a team can still move: its movable work less the quota it was given. */
+function roomOf(entry: TrimEntry): number {
+  return entry.input.movablePct - entry.quotaPct;
 }
 
 function sum(values: readonly number[]): number {

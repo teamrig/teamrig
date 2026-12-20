@@ -64,6 +64,13 @@ describe('week trim split over a team tree', () => {
     assert.equal(split.fromOffPct, 0);
   });
 
+  it('asks the teams by their room when none is over its share', () => {
+    const split = splitTrimNeed(10, [teamOf('top', { forecastPct: 30, sharePct: 40, movablePct: 15 }), teamOf('ui', { forecastPct: 20, sharePct: 40, movablePct: 5 })]);
+    assert.deepEqual(quotas(split), { top: 7.5, ui: 2.5 });
+    assert.equal(split.fromOffPct, 0);
+    assert.equal(split.uncoveredPct, 0);
+  });
+
   it('gives a lone team the whole need', () => {
     const split = splitTrimNeed(12, [teamOf('top', { forecastPct: 112, sharePct: 100 })]);
     assert.deepEqual(quotas(split), { top: 12 });
