@@ -617,6 +617,34 @@ export function runsOfReadings(readings: readonly string[], context: ProgramsCon
   };
 }
 
+/** A teamrig command as the line names it, `owner grant` or `hook`, its group alone when the line names none the CLI has. */
+function commandWords(group: string, command: string | undefined): string {
+  return command === undefined ? group : `${group} ${command}`;
+}
+
+/**
+ * What a refused line hinges on, for the security reviewer's triage line: each mark of an agent's run the line
+ * changes, each program only known when it runs, and each owner, hook or settings command it runs.
+ */
+function reachedWords(line: {
+  readonly calls: readonly { readonly call: GuardedCall }[];
+  readonly cleared: readonly string[];
+  readonly opaque: readonly OpaqueRun[];
+  readonly opaqueOwner: readonly (readonly ShellWord[])[];
+  readonly opaqueHook: readonly (readonly ShellWord[])[];
+}): string[] {
+  const named = line.calls.flatMap(({ call }) =>
+    call.kind === 'owner' ? [commandWords('owner', call.action)] : call.kind === 'hook' ? [commandWords('hook', call.name)] : call.kind === 'settings' ? [call.command] : [],
+  );
+  return [
+    ...line.cleared,
+    ...line.opaque.map((run) => run.program.text),
+    ...named,
+    ...line.opaqueOwner.map((words) => commandWords('owner', ownerActionOf(words))),
+    ...line.opaqueHook.map((words) => commandWords('hook', hookNameOf(words))),
+  ];
+}
+
 /**
  * The PreToolUse output for a Bash or PowerShell call: a refusal when the line runs a `teamrig exec` review as anyone
  * but the tab's own session, named by `--session` (the flag wins over `$TEAMRIG_SESSION` in the CLI, so a variable
@@ -700,6 +728,7 @@ export async function execGuardReply(event: HookEvent, env: ExecGuardEnv): Promi
   reasons.push(...opaqueSettings.map((command) => agentWriteRefusal(command, env.agentMark)));
   reasons.push(...opaqueHook.map((words) => hookRefusalOf(hookNameOf(words))));
   const roots = new Set<string>();
+  const refusedRoots: string[] = [];
   for (const { call, client, at } of calls) {
     if (call.kind === 'review' || call.kind === 'plain') {
       const placed = await clientRootOf(client, at, env);
@@ -714,6 +743,7 @@ export async function execGuardReply(event: HookEvent, env: ExecGuardEnv): Promi
     const refusal = clientRefusalOf(await env.checkClient(root), root, env.installs);
     if (refusal !== undefined) {
       reasons.push(refusal);
+      refusedRoots.push(root);
     }
   }
   const reviews = calls.map(({ call }) => call).filter((call) => call.kind === 'review');
@@ -722,7 +752,9 @@ export async function execGuardReply(event: HookEvent, env: ExecGuardEnv): Promi
     reasons.push(...reviews.map((call) => reviewRefusalOf(call, identity)).filter((reason) => reason !== undefined));
     reasons.push(...checkedBinds.map((call) => bindRefusalOf(call, identity, steered)).filter((reason) => reason !== undefined));
   }
-  return reasons.length === 0 ? hintReply(rawGitHints(runs)) : heldBack('deny', `teamrig exec guard: ${[...new Set(reasons)].join(' ')}`);
+  return reasons.length === 0
+    ? hintReply(rawGitHints(runs))
+    : heldBack('deny', `teamrig exec guard: ${[...new Set(reasons)].join(' ')}`, [...new Set([...reachedWords({ calls, cleared, opaque, opaqueOwner, opaqueHook }), ...refusedRoots])]);
 }
 
 /** The reply for a line the guard lets through: the teamrig command for each raw call it holds one for, else nothing. */

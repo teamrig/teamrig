@@ -944,3 +944,28 @@ describe('execGuardReply, the variable Claude Code marks its tool calls with', (
     assert.equal((await verdict(line, { ...env(), agentMark: undefined }))?.reason, `teamrig exec guard: ${settingsWriteRefusal('permissions trim', undefined)}`);
   });
 });
+
+describe('execGuardReply: what a refused line hinges on, for refusal triage (T7454)', () => {
+  const reachedOf = async (payload: JsonRecord, guardEnv: SpecEnv = env()): Promise<readonly string[] | undefined> => {
+    const reply = await execGuardReply(hookEventOf(payload, guardEnv.platform), guardEnv);
+    return reply?.verdict?.kind === 'deny' ? reply.verdict.reached : undefined;
+  };
+
+  it('names the owner, hook and settings commands a line runs, once each', async () => {
+    assert.deepEqual(await reachedOf(bash('teamrig owner next T1 && teamrig owner next T2 && teamrig permissions trim --yes')), ['owner next', 'permissions trim']);
+    assert.deepEqual(await reachedOf(bash('teamrig hook after < x.json')), ['hook after']);
+  });
+
+  it('names the program only known when it runs, and the mark of a run the line changes', async () => {
+    assert.deepEqual(await reachedOf(bash('$T exec approve R1 --session alpha')), ['$T']);
+    assert.deepEqual(await reachedOf(bash('env -u CLAUDECODE teamrig inbox read')), ['CLAUDECODE']);
+  });
+
+  it('names the install whose files differ from its build', async () => {
+    assert.deepEqual(await reachedOf(bash('teamrig exec status R1'), env(ALPHA, { kind: 'changed', paths: ['bin/teamrig'] })), [INSTALL]);
+  });
+
+  it('names nothing where the refusal hinges on no word of its own', async () => {
+    assert.equal(await reachedOf(bash('teamrig exec approve R1 --session bravo')), undefined);
+  });
+});
