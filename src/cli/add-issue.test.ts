@@ -1,10 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { JsonRecord } from '../core/guards.ts';
-import { withStampFooter } from '../core/stamp.ts';
 import { foldEvents, type Task } from '../register/fold.ts';
 import { readEvents } from '../register/snapshot.ts';
-import { CliHarness, EVENTS_PATH, TEAM } from '../testing/cli-harness.ts';
+import { CliHarness, EVENTS_PATH, TEAM, teamStamped } from '../testing/cli-harness.ts';
 import { FakeCredentials } from '../testing/fake-credentials.ts';
 import { FakeGh, sentBody, sentOf } from '../testing/fake-gh.ts';
 import { EXIT } from './runtime.ts';
@@ -35,7 +34,7 @@ describe('teamrig add with its issue', () => {
       [
         {
           args: ['api', 'repos/acme/web/issues', '-X', 'POST', '--input', '-'],
-          input: JSON.stringify({ title: 'Add a health check', body: withStampFooter('A probe the load balancer reads.'), labels: ['bug', 'p2'] }),
+          input: JSON.stringify({ title: 'Add a health check', body: teamStamped('A probe the load balancer reads.'), labels: ['bug', 'p2'] }),
         },
       ],
     );

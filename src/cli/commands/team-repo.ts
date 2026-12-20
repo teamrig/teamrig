@@ -8,7 +8,7 @@ import { RegisterPolicy } from '../../register/policy.ts';
 import type { ParsedArgs } from '../args.ts';
 import { CONNECTOR_OFF } from '../connector-off.ts';
 import { callerOf } from '../inputs.ts';
-import { hostsOf, type Hosts } from '../issue-hosts.ts';
+import { connectorTeamOf, hostsOf, type Hosts } from '../issue-hosts.ts';
 import { sessionIdOf } from '../kit.ts';
 import { RefusedError, type CliRuntime } from '../runtime.ts';
 import { githubOffBy } from './issue-sync-auto.ts';
@@ -84,5 +84,5 @@ export async function hostsAfter(checked: CheckedRepo, runtime: CliRuntime, post
     runtime.out.stdout(`OFF ${offBy}=${CONNECTOR_OFF} turns GitHub off on this machine; nothing was ${effect === 'read' ? 'read' : 'written'}`);
     return undefined;
   }
-  return hostsOf(kind, runtime, scanner, config.github.stamp, config.connectors);
+  return hostsOf(kind, runtime, scanner, connectorTeamOf(checked.team.paths.team, config));
 }

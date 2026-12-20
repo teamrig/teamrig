@@ -132,7 +132,7 @@ function importer(load: ConnectorLoader): { readonly files: MemoryFiles; readonl
   const scopes = fileScopeStore(files, PATHS);
   const reporters = fileReporterStore(files, PATHS);
   const history = historyOnce(async () => (await register.history()).state.tasks.values());
-  return { files, run: (kind) => ({ runtime, config, register, history, rules: importRules(config), since: '2030-01-01', kind, scopes, reporters, load }) };
+  return { files, run: (kind) => ({ runtime, config, team: PATHS.team, register, history, rules: importRules(config), since: '2030-01-01', kind, scopes, reporters, load }) };
 }
 
 /** The team folders the scope files of `importer` are kept under. */
