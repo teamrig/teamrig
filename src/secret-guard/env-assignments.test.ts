@@ -330,6 +330,32 @@ describe('EnvAssignments', () => {
       assert.deepEqual(values(assignments, join("'  API_", 'KEY: ', KEY)), [KEY], 'a string with no close on its line reads to the line end');
     });
 
+    it('reads a key after a prose word that opens with a quote, backtick, paren, bracket or diff sign as prose (T7520)', () => {
+      const status = join('PA', 'SS');
+      const rest = `${status}: T4182 at b839ef7fe on main (T7294), every check green`;
+      const prose = [
+        `'verdict ${rest}`,
+        `"verdict ${rest}`,
+        `\`verdict ${rest}`,
+        `(verdict ${rest}`,
+        `[verdict ${rest}`,
+        `+verdict ${rest}`,
+        `-verdict ${rest}`,
+        `+    '("verdict ${rest}`,
+        `('the verdict, ${rest}`,
+      ];
+      for (const line of prose) assert.deepEqual(values(assignments, line), [], line);
+      assert.deepEqual(values(assignments, `'note ${status}: ${KEY} and more words`), [KEY]);
+      assert.deepEqual(values(assignments, `('card: ${status}: ${HEX}.`), [HEX]);
+    });
+
+    it("keeps a block map's reading after a bare diff sign or a list dash, which holds no letter (T7520)", () => {
+      const value = `${PASSWORD} with blanks`;
+      const name = join('PASS', 'WORD');
+      const lines = [`+ ${name}: ${value}`, `- ${name}: ${value}`, `+  ${name}: ${value}`, `+- ${name}: ${value}`];
+      for (const line of lines) assert.deepEqual(values(assignments, line), [value], line);
+    });
+
     it('still finds a value glued to a placeholder, as the assignment form does', () => {
       assert.deepEqual(values(assignments, join('API_', 'KEY: ${API_KEY}', KEY)), [join('${API_KEY}', KEY)]);
     });
