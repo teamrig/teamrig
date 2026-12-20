@@ -89,6 +89,46 @@ tool's own way of doing it, run `teamrig skills step <id>` and follow what it pr
    queue, a budget, a hold or "our side"; work left for later is an issue you link, never "tracked on our side".
    `teamrig issue reply` refuses a session's name and those role phrases.
 
+## A fix inside a private report
+
+A reporter who sends a security hole privately may offer a fix inside the report. The code host runs none of the
+repository's checks on a fix there, so it never lands from the report; `teamrig skills step
+codehost.private-report-fix` says how your code host holds one.
+
+A public change request shows the fix before the fixed version is out, so the hole's severity picks the route. The
+security verdict rates it (low, medium, high or critical, from its CVSS score); the reporter's own rating is input
+only, and unsure counts as high. A rating raised mid-way moves the fix to the private route before anything more goes
+public.
+
+**Low or medium: a public change request, merged and released the same day.**
+
+1. Once the security verdict confirms the report, the first answer in it (the same day) asks the reporter to open
+   the fix as a normal change request on the repository from their own copy, on a day the maintainers name: its
+   title and commits worded as a hardening, what now holds and never the way past the old code; the attack steps
+   kept in the report; each commit signed off, and the contributor agreement signed, where the repository asks;
+   credit in the published advisory. Name a day the release can follow the merge.
+2. It is then taken in as any change request from outside (above): the security reviewer approves its guarded
+   paths, the fix task links it, every check runs, and the reporter stays its commits' author. It is merged and
+   released that same day.
+3. A reporter who declines, or opens none within 7 days: a maintainer writes the fix (the lead's exception for a
+   security fix that cannot wait, step 7 above) and credits the reporter in the advisory. The fix inside the report
+   stays unlanded and goes away with the report.
+
+**High or critical: kept off the public repository until the release.**
+
+1. The fix is worked in private: in a private repository made for that one report, never shared between reports (a
+   reporter invited to it would read every other unpublished fix there), its automation turned off (a collaborator
+   with write rights can push workflow files), the reporter invited with write rights to push their branch and
+   removed after the advisory is out; or, where the team keeps no such repository, on a maintainer's own local
+   branch, the reporter credited in the advisory.
+2. Your full local gate runs on it, and the security reviewer reviews one commit and approves it by its full id: the
+   landing takes that commit, never the private branch's tip at the time.
+3. On the release day that commit is pushed to the public repository as a hardening change request and merged, the
+   release follows at once, and the advisory is published after it. The private repository is then archived.
+
+**Either route**: never land a fix from inside the private report, and never open a private workspace in one
+yourself: that route skips every check and review. A team that wants it takes on those missing checks itself.
+
 ## Replying: the state with the words
 
 A reply never says more than the thread shows. Every comment goes through `teamrig issue reply`, which sets the

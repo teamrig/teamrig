@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.587.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.586.0...teamrig-v0.587.0) (2026-12-20)
+
+
+### Features
+
+* **connectors:** a codehost.private-report-fix step says how a reporter's fix lands (T7453) ([a690560](https://github.com/teamrig/teamrig/commit/a690560d8da722213e1395e208eab33b3c1f9703))
+* **connectors:** a private report's fix takes its route by severity (T7453) ([7e94baa](https://github.com/teamrig/teamrig/commit/7e94baaa193a8d8fc903069fb9816e3e916096f8))
+
 ## [0.586.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.585.0...teamrig-v0.586.0) (2026-12-20)
 
 

@@ -1,6 +1,6 @@
 ---
 name: dev-ship-change
-description: Land a finished teamrig change through small signed commits with Conventional subjects, npm run check, a push through the local gate and a rebase-merged pull request.
+description: Land a finished teamrig change through small signed commits with Conventional subjects, a plain push through the local gate and a rebase-merged pull request.
 ---
 
 # Ship a change
@@ -27,11 +27,11 @@ own on top of it.
 5. Never raise the version in `plugins/teamrig/.claude-plugin/plugin.json` or `src/core/version.ts`: the release
    pull request does, from the subjects. While the version is 0.x, a `feat` or a breaking change (`!`) raises the
    minor, a `fix` or `perf` the patch, so pick the type for what the change does for users.
-6. `npm run check`: every gate CI runs, on your tree.
-7. `git push -u origin <branch>`: the pre-push hook runs the local gate's light checks (`tools/ci/local.ts`, its
-   lists in `tools/ci/local-checks.ts`) on the committed tree, about 45 s; GitHub CI runs the rest on the pull request.
-   Never `--no-verify`.
-8. Open the pull request and fill in the template (`.github/pull_request_template.md`): its `## Reach` and
+6. `git push -u origin <branch>`, alone: the pre-push hook is the gate. It runs the local gate's scope
+   (`tools/ci/local.ts`, its lists in `tools/ci/local-checks.ts`) on the committed tree, about a minute; GitHub CI
+   runs the whole suite on the pull request. No `npm run check` before it: on a shared host that repeats the whole
+   suite, 20 min or more, and holds every queued step behind it. Never `--no-verify`.
+7. Open the pull request and fill in the template (`.github/pull_request_template.md`): its `## Reach` and
    `## Risks` always ([What a change is held to](../../../CONTRIBUTING.md#what-a-change-is-held-to)). A pull request
    `tools/ship` opens takes its text from `--note-file`: give that file a `## Reach` and a `## Risks` section. The
    merge opens no pull request without them (`pullSections` in
@@ -61,13 +61,12 @@ own on top of it.
   `--merge`, for an approval, leaves the work alone on the head.
 - The local gate proves a committed tree, so it refuses uncommitted changes: commit or stash them first.
 - The pre-push hook's light checks leave the suite to CI: a failing spec shows on the pull request, not at the push.
-  Run `npm run check` yourself first when the change reaches far.
+  Reproduce such a failure with the failing spec alone, or `npm run check`; never run it as a step before a push.
 - With `"mergeChecks": "changed"` on the repository in `tools/ship/repos.json`, the pre-push hook and the `--merge`
   run take the short checks (scrub, DCO, size rule, commit subjects, typecheck, the changed files' specs) and
   leave the whole suite to required CI; a spec only a changed file's neighbour misses fails there, not here. A change
   to the gate itself (hooks, workflows, `tools/ci`, `tools/ship`, `tools/lib`, `tools/scrub`, `tools/dco`,
-  `tools/build`, the push guard, the package or a tsconfig) runs every check. Run `npm run check` yourself first when
-  the change reaches far.
+  `tools/build`, the push guard, the package or a tsconfig) runs every check.
 - A missing sign-off: `git commit --amend -s` for the last commit; the `commit-msg` hook from `npm run setup` catches
   it before the push.
 - A branch you pushed yourself gets no pull request from your own gh login: only the ship token may open one. Run

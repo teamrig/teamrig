@@ -57,7 +57,7 @@ gets it, so it is generic by its nature (CONTRIBUTING.md, Where a change lives),
 8. Docs: `npm run docs:parity` redraws `docs/parity.md` from the manifests; the adapter's proof page; the guide or
    README line naming the tools teamrig supports; `dev-update-docs` for the rest. An outside builder's terminal host
    follows `docs/guides/build-a-terminal-host.md`, which changes with any terminal contract change.
-9. `npm run check`, then land it with `dev-ship-change` as a `feat` commit, the area its id. The pull request's
+9. Land it with `dev-ship-change` as a `feat` commit, the area its id. The pull request's
    `## Reach` says which users get it; the owner of that side's area reviews its part.
 
 ## Traps

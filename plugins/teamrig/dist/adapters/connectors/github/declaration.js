@@ -21,7 +21,7 @@ export const declaration = {
     kinds: ['tracker', 'codehost'],
     refPrefix: 'gh:',
     terms: ['GitHub', 'gh', 'pull request'],
-    steps: ['tracker.link-child', 'codehost.private-report', 'codehost.fetch-outside-change'],
+    steps: ['tracker.link-child', 'codehost.private-report', 'codehost.fetch-outside-change', 'codehost.private-report-fix'],
     // GitHub's first switch, from before every connector had one: `off` still turns it off on a machine.
     olderOffSwitches: ['TEAMRIG_GITHUB'],
     // GitHub's keys are still the team config's own `github` section, which the commands read.

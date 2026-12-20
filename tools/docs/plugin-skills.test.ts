@@ -113,6 +113,28 @@ describe('the intake skill', () => {
     assert.ok(text.includes('`teamrig skills step codehost.private-report`'));
   });
 
+  it("lands a reporter's fix from a private report only as a normal change request, never from inside the report", () => {
+    assert.ok(skill.includes('## A fix inside a private report'));
+    for (const rule of ['`teamrig skills step codehost.private-report-fix`', 'open the fix as a normal change request on the repository', 'worded as a hardening', 'or opens none within 7 days', 'never land a fix from inside the private report']) {
+      assert.ok(text.includes(rule), rule);
+    }
+  });
+
+  it('picks the route by severity: low or medium public and released the same day, high or critical private until the release', () => {
+    for (const rule of [
+      'unsure counts as high',
+      '**Low or medium: a public change request, merged and released the same day.**',
+      'on a day the maintainers name',
+      '**High or critical: kept off the public repository until the release.**',
+      'a private repository made for that one report, never shared between reports',
+      'its automation turned off',
+      'the landing takes that commit, never the private branch\'s tip at the time',
+      'the advisory is published after it',
+    ]) {
+      assert.ok(text.includes(rule), rule);
+    }
+  });
+
   it("stays generic: no repository, session or task id of teamrig's own", () => {
     assert.doesNotMatch(skill, /GeneralA6|teamrig\/teamrig|\bT\d+\b|teamrig-github|tr-[a-z]/u);
   });
