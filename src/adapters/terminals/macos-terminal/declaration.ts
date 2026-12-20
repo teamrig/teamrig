@@ -23,6 +23,7 @@ export const declaration: TerminalDeclaration = {
     },
     'pane.split': { kind: 'unsupported', notice: 'Terminal has no call to split a window' },
     'pane.window': { kind: 'unsupported', notice: 'every pane is a window of its own' },
+    'pane.profile': { kind: 'unsupported', notice: 'a pane opens in the default Terminal profile: teamrig names no other' },
     'pane.focus': NOT_ASKED,
     'pane.close': NOT_ASKED,
     'pane.restart': NOT_ASKED,

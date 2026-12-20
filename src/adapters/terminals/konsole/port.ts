@@ -15,7 +15,7 @@ export function konsolePort(deps: TerminalDeps): TerminalPort {
       // konsole is the window itself and stays up as long as it, so starting it is all there is to wait for.
       const outcome = await deps.processes.start({
         command: 'konsole',
-        args: ['--new-tab', '--workdir', request.folder, '-e', ...request.argv],
+        args: ['--new-tab', ...(request.profile === undefined ? [] : ['--profile', request.profile]), '--workdir', request.folder, '-e', ...request.argv],
         cwd: request.folder,
         mode: 'spawn',
       });

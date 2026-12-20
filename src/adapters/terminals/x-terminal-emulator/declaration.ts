@@ -21,6 +21,7 @@ export const declaration: TerminalDeclaration = {
     'pane.open': SUPPORTED,
     'pane.split': NO_CALL,
     'pane.window': { kind: 'unsupported', notice: 'every pane is a window of its own' },
+    'pane.profile': { kind: 'unsupported', notice: 'the terminal behind x-terminal-emulator is unknown, so no profile can be named' },
     'pane.focus': NO_CALL,
     'pane.close': NO_CALL,
     'pane.restart': NO_CALL,

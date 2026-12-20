@@ -45,6 +45,7 @@ describe('protocolTerminal', () => {
     ['a terminal blind to drafts', { seesDraft: false }],
     ['an eager deliverer', { eager: true }],
     ['a terminal with one window', { oneWindow: true }],
+    ['a terminal with one profile', { oneProfile: true }],
   ];
   for (const [name, options] of variants) {
     it(`fails the same cases through the protocol as directly, for ${name}`, async () => {

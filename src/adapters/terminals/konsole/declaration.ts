@@ -23,6 +23,7 @@ export const declaration: TerminalDeclaration = {
     },
     'pane.split': NOT_ASKED,
     'pane.window': { kind: 'unsupported', notice: 'a pane opens in the window Konsole picks: teamrig names none' },
+    'pane.profile': { kind: 'supported', proofs: [] },
     'pane.focus': NOT_ASKED,
     'pane.close': NOT_ASKED,
     'pane.restart': NOT_ASKED,

@@ -10,12 +10,16 @@ class FakeKonsole implements TerminalProcesses {
   private readonly shown: ShownPane[] = [];
 
   async start(request: StartRequest): Promise<StartOutcome> {
-    const [newTab, workdir, folder, execute, ...argv] = request.args;
-    if (request.command !== 'konsole' || newTab !== '--new-tab' || workdir !== '--workdir' || folder === undefined || execute !== '-e') {
+    const [newTab, ...rest] = request.args;
+    // `--profile <name>` comes right after `--new-tab` when the pane names a profile.
+    const profiled = rest[0] === '--profile';
+    const profile = profiled ? rest[1] : undefined;
+    const [workdir, folder, execute, ...argv] = profiled ? rest.slice(2) : rest;
+    if (request.command !== 'konsole' || newTab !== '--new-tab' || (profiled && profile === undefined) || workdir !== '--workdir' || folder === undefined || execute !== '-e') {
       return { kind: 'failed', error: `fake konsole cannot read ${request.args.join(' ')}` };
     }
     const id = `tab ${this.shown.length + 1}`;
-    this.shown.push({ pane: id, title: id, folder, argv, window: undefined });
+    this.shown.push({ pane: id, title: id, folder, argv, window: undefined, ...(profile === undefined ? {} : { profile }) });
     return { kind: 'started', end: 'spawned' };
   }
 
