@@ -5,7 +5,6 @@ import { join, resolve, win32 } from 'node:path';
 import { projectLoosening } from '../adapters/hosts/codex-cli/project-config.ts';
 import { loadShippedHosts } from '../composition/host-ports.ts';
 import { formatConfig } from '../config/load.ts';
-import { stampFooter } from '../core/stamp.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import type { RunOutcome, RunRequest } from '../open/processes.ts';
 import { decodePrompt, defaultPrompt, encodePrompt, refreshPrompt, reopenPrompt } from '../open/prompt.ts';
@@ -24,7 +23,7 @@ import { RefreshStore } from '../refresh/store.ts';
 import { type Meeting, MeetingStore } from '../meeting/state.ts';
 import { SessionLog, type CloseRecord } from '../sessions/log.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
-import { APP, CLAUDE_SESSION, CliHarness, CONFIG_PATH, KIT, SKILLS_DIR, TEAM, TEAM_HOME, USER_HOME, type RunOptions } from '../testing/cli-harness.ts';
+import { APP, CLAUDE_SESSION, CliHarness, CONFIG_PATH, KIT, SKILLS_DIR, TEAM, TEAM_HOME, teamStampFooter, USER_HOME, type RunOptions } from '../testing/cli-harness.ts';
 import { SUB_TEAMS, teamConfigOf, teamHomeOf, treeHarness } from '../testing/team-tree.ts';
 import { TimeZone } from '../core/zone.ts';
 import { movedRefusal } from './moved-guard.ts';
@@ -635,7 +634,7 @@ describe('teamrig launch', () => {
 
   const SETTINGS = join(TEAM_HOME, 'state', 'launch', 'alpha.settings.json');
   /** The attribution every launch carries while github.stamp is on, as it is by default (#1455). */
-  const ATTRIBUTION = { pr: stampFooter() };
+  const ATTRIBUTION = { pr: teamStampFooter() };
 
   /** Writes a skill into the default skills folder, its body `Owner: <owner>` and the lines after it. */
   function writeSkill(kit: CliHarness, name: string, owner: string, ...lines: string[]): Promise<void> {
@@ -695,7 +694,7 @@ describe('teamrig launch', () => {
 
   it("launches with teamrig's pull request footer at this version, and leaves the user's own settings untouched (#1455)", async () => {
     const kit = new CliHarness({ ...TEAM, skills: { otherAreas: 'on' } });
-    await kit.files.write(SETTINGS, `${JSON.stringify({ attribution: { pr: stampFooter('0.0.1') } })}\n`);
+    await kit.files.write(SETTINGS, `${JSON.stringify({ attribution: { pr: teamStampFooter('0.0.1') } })}\n`);
     const processes = new FakeProcesses();
     const result = await kit.run([...LAUNCH, '--no-prompt'], { probe: ON_PATH, processes, env: { PATH: '/usr/local/bin' } });
     assert.deepEqual(result.stdout, [`Starting Claude Code as app-alpha (session alpha of team app) in ${APP}, on the default model and effort`]);
@@ -1220,7 +1219,7 @@ describe('teamrig launch', () => {
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
     const args = processes.ran[0]?.args ?? [];
     assert.ok(!args.some((arg) => arg.includes('settings')), args.join(' '));
-    assert.deepEqual(JSON.parse((await kit.files.read(SETTINGS)) ?? 'null'), { attribution: { pr: stampFooter(), commit: '' } }, 'written host-blind, unread by Codex');
+    assert.deepEqual(JSON.parse((await kit.files.read(SETTINGS)) ?? 'null'), { attribution: { pr: teamStampFooter(), commit: '' } }, 'written host-blind, unread by Codex');
   });
 
   it("starts a Codex CLI session with no effort override when the person's own Codex config gives that effort, so codex queue reaches it (T6195)", async () => {

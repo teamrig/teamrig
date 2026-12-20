@@ -69,6 +69,11 @@ export interface ConnectorDeps {
   readonly scanner: SecretScanner;
   /** Whether text the connector posts ends with the made-with-teamrig footer. */
   readonly stamp: boolean;
+  /**
+   * The team the connector posts for, which the footer's hidden marker names (core/stamp.ts stampMarker, #3673), so a
+   * reader of one GitHub account's posts tells its teams apart. Left out, the marker names no team.
+   */
+  readonly team?: string;
 }
 
 /** The ports a connector builds, one per kind it declares: a tool that is both kinds, as GitHub is, builds both. */

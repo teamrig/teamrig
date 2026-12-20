@@ -15,6 +15,7 @@ import type { Files } from '../core/files.ts';
 import { isRecord, stringField, type JsonRecord } from '../core/guards.ts';
 import { KIT_NAME, resolveKitHome, type Env } from '../core/home.ts';
 import { KIT_VERSION } from '../core/version.ts';
+import { stampFooter, withStampFooter } from '../core/stamp.ts';
 import { cliLauncherFolder } from '../restore/cli-launcher.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
 import type { PathProbe } from '../core/path-probe.ts';
@@ -84,7 +85,19 @@ export const USER_HOME = join('/', 'u');
 export const KIT = join('/', 'kit');
 /** The default kit home of `USER_HOME`, the one whose session starts write the user's PATH (`atDefaultHome`). */
 export const DEFAULT_KIT = join(USER_HOME, '.teamrig');
-export const TEAM_HOME = join(KIT, 'teams', 'app');
+/** The id of the team the harness runs, which its stamped posts name in their hidden marker (stamp.ts). */
+export const TEAM_ID = 'app';
+export const TEAM_HOME = join(KIT, 'teams', TEAM_ID);
+
+/** `body` ending with the footer the harness team's posts carry at this kit's version, its marker naming {@link TEAM_ID}. */
+export function teamStamped(body: string): string {
+  return withStampFooter(body, KIT_VERSION, TEAM_ID);
+}
+
+/** The footer alone the harness team's posts carry at `version`, its marker naming {@link TEAM_ID}. */
+export function teamStampFooter(version: string = KIT_VERSION): string {
+  return stampFooter(version, TEAM_ID);
+}
 export const CONFIG_PATH = join(TEAM_HOME, 'config.json');
 export const EVENTS_PATH = join(TEAM_HOME, 'state', 'events.jsonl');
 export const EVENTS_LOCK_PATH = join(TEAM_HOME, 'state', 'events.lock');

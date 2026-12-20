@@ -2,11 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { JsonRecord } from '../core/guards.ts';
-import { withStampFooter } from '../core/stamp.ts';
 import { isIssueCreate, isIssueQuery, issueAssignArgs } from '../adapters/connectors/github/gh.ts';
 import { foldEvents, type Task } from '../register/fold.ts';
 import { readEvents } from '../register/snapshot.ts';
-import { APP, CliHarness, EVENTS_PATH, TEAM } from '../testing/cli-harness.ts';
+import { APP, CliHarness, EVENTS_PATH, TEAM, teamStamped } from '../testing/cli-harness.ts';
 import { FakeCredentials } from '../testing/fake-credentials.ts';
 import { FakeGh, sentOf } from '../testing/fake-gh.ts';
 import { EXIT } from './runtime.ts';
@@ -91,11 +90,11 @@ describe('teamrig issue migrate', () => {
       [
         {
           args: ['api', 'repos/acme/web/issues', '-X', 'POST', '--input', '-'],
-          input: JSON.stringify({ title: 'Add a health check', body: withStampFooter('Why Add a health check.'), labels: ['enhancement', 'p2'] }),
+          input: JSON.stringify({ title: 'Add a health check', body: teamStamped('Why Add a health check.'), labels: ['enhancement', 'p2'] }),
         },
         {
           args: ['api', 'repos/acme/api/issues', '-X', 'POST', '--input', '-'],
-          input: JSON.stringify({ title: 'Login fails on retry', body: withStampFooter('Why Login fails on retry.'), labels: ['bug', 'p1'] }),
+          input: JSON.stringify({ title: 'Login fails on retry', body: teamStamped('Why Login fails on retry.'), labels: ['bug', 'p1'] }),
         },
       ],
     );
@@ -226,7 +225,7 @@ describe('teamrig issue migrate', () => {
     assert.deepEqual(writes, [
       {
         args: ['api', 'repos/acme/web/issues', '-X', 'POST', '--input', '-'],
-        input: JSON.stringify({ title: 'How should retries work', body: withStampFooter('Why How should retries work.'), labels: ['design', 'p3'] }),
+        input: JSON.stringify({ title: 'How should retries work', body: teamStamped('Why How should retries work.'), labels: ['design', 'p3'] }),
       },
       { args: issueAssignArgs({ repo: 'acme/web', number: 1 }, ['MonaLisa']) },
     ]);

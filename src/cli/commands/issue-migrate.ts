@@ -10,7 +10,7 @@ import { GITHUB_REPOS_HOST } from '../../issues/host.ts';
 import { RegisterPolicy } from '../../register/policy.ts';
 import { onePositional, type ParsedArgs } from '../args.ts';
 import { callerOf } from '../inputs.ts';
-import { hostsOf } from '../issue-hosts.ts';
+import { connectorTeamOf, hostsOf } from '../issue-hosts.ts';
 import { sessionIdOf } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { CONNECTOR_OFF } from '../connector-off.ts';
@@ -106,7 +106,7 @@ function planLines(plan: MigratePlan): string[] {
 async function openIssues(runtime: CliRuntime, team: Team, by: string, creates: readonly MigrateCreate[], scanner: SecretScanner): Promise<ExitCode> {
   const say = (line: string): void => runtime.out.stdout(line);
   // planMigration plans issues only for github.repos, GitHub's list, so every one opens on GitHub's tracker.
-  const host = (await hostsOf(GITHUB_REPOS_HOST, runtime, scanner, team.config.github.stamp, team.config.connectors)).tracker;
+  const host = (await hostsOf(GITHUB_REPOS_HOST, runtime, scanner, connectorTeamOf(team.paths.team, team.config))).tracker;
   const told = new Set<string>();
   let opened = 0;
   const stopped = (id: string): string => `STOPPED at ${id} after opening ${opened} issue(s); fix the cause and rerun: tasks holding their issue are skipped`;
