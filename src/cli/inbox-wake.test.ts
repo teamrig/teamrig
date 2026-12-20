@@ -135,6 +135,13 @@ describe('teamrig inbox add --wake now', () => {
     assert.equal(result.stdout[1], "WAKES web/front if its tab is idle, within about 11 minutes (due ~10:11 UTC): at least about 210k W for the first call, cold; whole turns usually cost more, on web's budget line");
   });
 
+  it("names the due time on the sender's team clock, not the receiver's", async () => {
+    const kit = await treeHarness(LED);
+    await kit.files.write(teamConfigOf('web'), formatConfig({ ...SUB_TEAMS['web'], timeZone: 'Asia/Jerusalem' }));
+    const result = await kit.run(['inbox', 'add', '--to', 'web/front', '--text', 'deploy at 18:00', '--wake', 'now', '--session', 'lead']);
+    assert.equal(result.stdout[1], "WAKES web/front if its tab is idle, within about 3 minutes (due ~10:03 UTC): at least about 210k W for the first call, cold; whole turns usually cost more, on web's budget line", 'the receiver on Asia/Jerusalem reads 12:03');
+  });
+
   it('takes only now, refusing any other value before posting', async () => {
     const kit = new CliHarness();
     const result = await kit.run(['inbox', 'add', '--to', 'bravo', '--text', 'hi', '--wake', 'later', '--session', 'alpha']);
