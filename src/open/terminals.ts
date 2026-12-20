@@ -1,4 +1,4 @@
-import type { TerminalChoice } from '../config/types.ts';
+import type { TabProfiles, TerminalChoice } from '../config/types.ts';
 
 /** A terminal `teamrig open` can start a tab in. */
 export type Terminal = Exclude<TerminalChoice, 'auto' | 'print'>;
@@ -18,6 +18,11 @@ export interface TabRequest {
   readonly window: string | undefined;
   /** How each terminal keeps the focus is its adapter's own; the Linux terminals have no call for it. */
   readonly focus: TabFocus;
+  /**
+   * The profile each terminal opens the tab in (`open.tabProfile`), read for the terminal that opens it; absent, or no
+   * row for that terminal: its default profile. A tab of no team's (the UI, the restore tab) names none.
+   */
+  readonly profiles?: TabProfiles;
 }
 
 /** The window of a team's own its tabs open in when `open.teamWindow` is on, apart from other teams' tabs (T1427). */
