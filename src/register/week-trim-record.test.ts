@@ -1,7 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { TimeZone } from '../core/zone.ts';
 import { testTask } from '../testing/task.ts';
 import type { Task } from './fold.ts';
+import { NO_TASKS_ELSEWHERE, TaskTree } from './tree.ts';
+import { keptAt, type TrimKept } from './week-trim.ts';
 import {
   markUndone,
   newestRecordDay,
@@ -46,6 +49,13 @@ function webPart(): TrimPart {
 
 function tasksOf(...tasks: readonly Partial<Task>[]): Map<string, Task> {
   return new Map(tasks.map((fields) => testTask(fields)).map((task) => [task.id, task]));
+}
+
+/** What the keep rules keep of the week 2030-01-07 in `tasks`, read as a sub-team's day start reads it. */
+function keptIn(tasks: ReadonlyMap<string, Task>): ReadonlyMap<string, TrimKept> {
+  const week = '2030-01-07';
+  const tree = new TaskTree(tasks, new Date('2030-01-08T10:00:00.000Z'), TimeZone.UTC, week);
+  return keptAt({ tasks, tree, elsewhere: NO_TASKS_ELSEWHERE, week });
 }
 
 describe('week trim record', () => {
@@ -156,7 +166,8 @@ describe('partsToApply', () => {
 
 describe('planPartApply', () => {
   it('moves each task as the root picked it', () => {
-    const plan = planPartApply(webPart(), tasksOf({ id: 'T1', week: '2030-01-07', priority: 2 }, { id: 'T2', week: '2030-01-07', priority: 3 }), new Set());
+    const tasks = tasksOf({ id: 'T1', week: '2030-01-07', priority: 2 }, { id: 'T2', week: '2030-01-07', priority: 3 });
+    const plan = planPartApply(webPart(), tasks, keptIn(tasks));
     assert.deepEqual(plan, {
       apply: [
         { id: 'T1', weekBefore: '2030-01-07', weekAfter: '2030-01-14' },
@@ -167,21 +178,61 @@ describe('planPartApply', () => {
   });
 
   it("skips a task its team's lead changed since the card: started, re-prioritised, replanned, waited on, gone", () => {
-    const part: TrimPart = { ...webPart(), moves: ['T1', 'T2', 'T3', 'T4', 'T5'].map((id) => ({ ...PART_MOVE, id })) };
+    const part: TrimPart = { ...webPart(), moves: ['T1', 'T2', 'T3', 'T4', 'T5', 'T6'].map((id) => ({ ...PART_MOVE, id })) };
     const tasks = tasksOf(
       { id: 'T1', week: '2030-01-07', priority: 2, status: 'in-progress' },
       { id: 'T2', week: '2030-01-07', priority: 1 },
       { id: 'T3', week: '2030-01-21', priority: 2 },
       { id: 'T4', week: '2030-01-07', priority: 2 },
+      { id: 'T6', week: '2030-01-07', priority: 2, status: 'verifying' },
+      { id: 'T7', week: '2030-01-07', priority: 2, owner: 'beta', status: 'waiting', waits: [{ kind: 'task', id: 'T4' }] },
     );
-    assert.deepEqual(planPartApply(part, tasks, new Set(['T4'])), {
+    assert.deepEqual(planPartApply(part, tasks, keptIn(tasks)), {
       apply: [],
       skipped: [
-        { id: 'T1', why: 'changed since: in-progress, not open' },
+        { id: 'T1', why: 'kept: in-progress' },
         { id: 'T2', why: 're-prioritised since: p1, not p2' },
         { id: 'T3', why: 'replanned since: week 2030-01-21, not 2030-01-07' },
-        { id: 'T4', why: 'waited on by another task since' },
+        { id: 'T4', why: 'kept: waited-on' },
         { id: 'T5', why: 'no such task any more' },
+        { id: 'T6', why: 'changed since: verifying, not open' },
+      ],
+    });
+  });
+
+  it("re-runs the keep rules in its own register: exempted, due, a blocker or needed since the root's run all stay", () => {
+    const part: TrimPart = { ...webPart(), moves: ['T1', 'T2', 'T3', 'T4'].map((id) => ({ ...PART_MOVE, id })) };
+    const tasks = tasksOf(
+      { id: 'T1', week: '2030-01-07', priority: 2, exempt: 'lead' },
+      { id: 'T2', week: '2030-01-07', priority: 2, due: '2030-01-10' },
+      { id: 'T3', week: '2030-01-07', priority: 2 },
+      { id: 'T4', week: '2030-01-07', priority: 2 },
+      { id: 'T5', week: '2030-01-07', priority: 0, after: ['T4'] },
+    );
+    // T3 became a blocker since: the record's p2 no longer matches, yet the keep rule names it first.
+    const blocker = new Map(tasks).set('T3', testTask({ id: 'T3', week: '2030-01-07', priority: -1 }));
+    assert.deepEqual(planPartApply(part, blocker, keptIn(blocker)).skipped, [
+      { id: 'T1', why: 'kept: exempted' },
+      { id: 'T2', why: 'kept: due' },
+      { id: 'T3', why: 'kept: blocker' },
+      { id: 'T4', why: 'kept: needed, needed by T5' },
+    ]);
+  });
+
+  it('never moves a p0 or an in-progress task a record names, even with its status and priority matching', () => {
+    const part: TrimPart = {
+      ...webPart(),
+      moves: [
+        { ...PART_MOVE, id: 'T1', priority: 0 },
+        { ...PART_MOVE, id: 'T2', status: 'in-progress' },
+      ],
+    };
+    const tasks = tasksOf({ id: 'T1', week: '2030-01-07', priority: 0 }, { id: 'T2', week: '2030-01-07', priority: 2, status: 'in-progress' });
+    assert.deepEqual(planPartApply(part, tasks, keptIn(tasks)), {
+      apply: [],
+      skipped: [
+        { id: 'T1', why: 'kept: p0' },
+        { id: 'T2', why: 'kept: in-progress' },
       ],
     });
   });

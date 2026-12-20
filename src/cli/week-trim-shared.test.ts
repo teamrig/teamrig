@@ -151,13 +151,13 @@ describe('teamrig trim of a tree: the root asks, each sub-team moves its own par
     assert.match(await run(kit, ['trim', 'undo', DAY]), /the parts of web stand: each sub-team undoes its own with teamrig trim undo 2030-01-08/);
   });
 
-  it('keeps the week of a task the sub-team’s lead changed since the card', async () => {
+  it('keeps the week of a task the sub-team’s lead raised to p0 since the card: the keep rules run again in its register', async () => {
     const kit = await overTree();
     await run(kit, ['trim', 'day']);
     await run(kit, ['trim', 'apply', '--card', 'T6']);
     await run(kit, ['update', 'T5', '--priority', 'p0'], WEB);
     const day = await run(kit, ['trim', 'day'], WEB);
-    assert.match(day, /\nMOVED T4 to week 2030-01-14\nSKIP T5: re-prioritised since: p0, not p1\n/);
+    assert.match(day, /\nMOVED T4 to week 2030-01-14\nSKIP T5: kept: p0\n/);
     assert.equal(await weekOf(kit, 'T5'), '01-07');
   });
 

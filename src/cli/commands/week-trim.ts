@@ -6,9 +6,8 @@ import { NO_SKILL } from '../../register/policy.ts';
 import { TaskTree } from '../../register/tree.ts';
 import { sizeText } from '../../register/views.ts';
 import { currentWeekOf } from '../../register/week.ts';
-import { trimLines, trimMoveLine, weekTrim, type ReadForecast, type WeekTrim } from '../../register/week-trim.ts';
+import { keptAt, trimLines, trimMoveLine, weekTrim, type ReadForecast, type TrimKept, type WeekTrim } from '../../register/week-trim.ts';
 import { openTrimCards, trimCardDay, trimCardGate, trimCardOf, type TrimCardTree } from '../../register/week-trim-card.ts';
-import { waitedOnByOthers } from '../../register/waited-on.ts';
 import {
   isTrimDay,
   markUndone,
@@ -465,9 +464,18 @@ async function applyParts(runtime: CliRuntime, team: Team, lead: string, root: s
 async function applyPart(runtime: CliRuntime, team: Team, lead: string, root: string, day: string, run: TrimRun, part: TrimPart): Promise<string[]> {
   const [snapshot, elsewhere] = await Promise.all([team.register.snapshot(), team.register.elsewhere()]);
   const tasks = snapshot.state.tasks;
-  const plan = planPartApply(part, tasks, waitedOnByOthers(tasks, elsewhere));
+  const now = new Date(runtime.clock.now());
+  const tree = new TaskTree(tasks, now, team.zone, currentWeekOf(snapshot, now, team.zone), elsewhere);
+  // The keep rules run again here, in this team's register as it stands: the root's pick may be stale or wrong.
+  const kept = new Map<string, TrimKept>();
+  for (const week of new Set(part.moves.map((move) => move.weekBefore))) {
+    for (const [id, entry] of keptAt({ tasks, tree, elsewhere, week })) {
+      kept.set(id, entry);
+    }
+  }
+  const plan = planPartApply(part, tasks, kept);
   const record = withRun(await recordOf(runtime, team, day), day, {
-    stamp: new Date(runtime.clock.now()).toISOString(),
+    stamp: now.toISOString(),
     by: lead,
     mode: 'part',
     forecastPct: run.forecastPct,

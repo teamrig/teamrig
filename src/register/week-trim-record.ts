@@ -2,6 +2,7 @@ import { isRecord, numberField, stringField, type JsonRecord } from '../core/gua
 import { parseObject } from '../core/jsonl.ts';
 import type { Task } from './fold.ts';
 import { isTaskStatus, type TaskStatus } from './model.ts';
+import type { TrimKept } from './week-trim.ts';
 
 /**
  * The week trim's record (T7480 design §6): each applied trim of a team day, so `trim undo` can put every moved task
@@ -268,14 +269,15 @@ export interface PartPlan {
 
 /**
  * What applying a part does in the sub-team's register: each move whose task is as the root picked it, skipping one
- * that is gone, replanned, started, re-prioritised or now waited on by another task since (`waitedOn`): the sub-team's
- * lead changed it after the card, and that choice stands.
+ * that is gone, that the keep rules keep in this register now (`kept`, from `keptAt`: the root's record is untrusted
+ * and a task may have become exempted, due, a blocker or needed since), or that was replanned, started or
+ * re-prioritised since: the sub-team's lead changed it after the card, and that choice stands.
  */
-export function planPartApply(part: TrimPart, tasks: ReadonlyMap<string, Task>, waitedOn: ReadonlySet<string>): PartPlan {
+export function planPartApply(part: TrimPart, tasks: ReadonlyMap<string, Task>, kept: ReadonlyMap<string, TrimKept>): PartPlan {
   const apply: TrimRecordMove[] = [];
   const skipped: UndoSkip[] = [];
   for (const move of part.moves) {
-    const why = partSkipOf(move, tasks.get(move.id), waitedOn);
+    const why = partSkipOf(move, tasks.get(move.id), kept.get(move.id));
     if (why === undefined) {
       apply.push({ id: move.id, weekBefore: move.weekBefore, weekAfter: move.weekAfter });
     } else {
@@ -285,9 +287,12 @@ export function planPartApply(part: TrimPart, tasks: ReadonlyMap<string, Task>, 
   return { apply, skipped };
 }
 
-function partSkipOf(move: TrimPartMove, task: Task | undefined, waitedOn: ReadonlySet<string>): string | undefined {
+function partSkipOf(move: TrimPartMove, task: Task | undefined, kept: TrimKept | undefined): string | undefined {
   if (task === undefined) {
     return 'no such task any more';
+  }
+  if (kept !== undefined) {
+    return `kept: ${kept.reason}${kept.by === undefined ? '' : `, needed by ${kept.by}`}`;
   }
   if (task.week !== move.weekBefore) {
     return `replanned since: week ${task.week ?? 'none'}, not ${move.weekBefore}`;
@@ -298,7 +303,7 @@ function partSkipOf(move: TrimPartMove, task: Task | undefined, waitedOn: Readon
   if (task.priority !== move.priority) {
     return `re-prioritised since: p${task.priority}, not p${move.priority}`;
   }
-  return waitedOn.has(task.id) ? 'waited on by another task since' : undefined;
+  return undefined;
 }
 
 /** The record with run `index` marked undone at `stamp`. */
