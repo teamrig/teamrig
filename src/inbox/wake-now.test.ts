@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { TimeZone } from '../core/zone.ts';
 import { JERUSALEM } from '../testing/zone.ts';
 import { wakeCost } from '../wake/decide.ts';
-import { WAKE_AT_ONCE, wakeByOf, wakeRefusal, wakesLine, type ReceiverWake, type WakeSender, type WakeTarget, type WakeWhen } from './wake-now.ts';
+import { WAKE_AT_ONCE, wakeByOf, wakeDueClock, wakeRefusal, wakesLine, type ReceiverWake, type WakeSender, type WakeTarget, type WakeWhen } from './wake-now.ts';
 
 const MINUTE = 60_000;
 const NOW = Date.parse('2030-01-08T10:00:00Z');
@@ -92,6 +92,22 @@ describe('wakeByOf', () => {
     assert.deepEqual(wakeByOf(evening, NOW, JERUSALEM), { kind: 'by', at: evening, clock: '18:30 IST' });
     assert.deepEqual(wakeByOf(late, NOW, JERUSALEM), { kind: 'by', at: late, clock: '01-09 00:30 IST' }, 'tomorrow in Jerusalem');
     assert.deepEqual(wakeByOf(late, NOW, TimeZone.UTC), { kind: 'by', at: late, clock: '22:30 UTC' }, 'still today in UTC');
+  });
+});
+
+describe('wakeDueClock', () => {
+  it("is the post time plus the minutes the line says, set by the slowest receiver's team, on the team's clock", () => {
+    const posted = Date.parse('2030-01-08T10:00:00Z');
+    assert.equal(wakeDueClock([warm('bravo', 'app')], posted, TimeZone.UTC), '10:03 UTC', 'within about 3 minutes');
+    assert.equal(wakeDueClock([warm('bravo', 'app'), { ...cold('web/front', 'web'), batchSeconds: 600 }], posted, JERUSALEM), '12:11 IST', 'within about 11 minutes');
+  });
+
+  it('is named in the WAKES line only when given', () => {
+    assert.equal(
+      wakesLine([warm('bravo', 'app')], [], { kind: 'now', due: '10:03 UTC' }),
+      "WAKES bravo if its tab is idle, within about 3 minutes (due ~10:03 UTC): at least about 27k W for the first call, warm cache; whole turns usually cost more, on app's budget line",
+    );
+    assert.match(wakesLine([warm('bravo', 'app'), warm('charlie', 'app')], [], { kind: 'now', due: '10:03 UTC' }), /^WAKES at most 2 sessions, those whose tab is idle, within about 3 minutes \(due ~10:03 UTC\): /);
   });
 });
 

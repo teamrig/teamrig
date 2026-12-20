@@ -17,7 +17,7 @@ import { reachOf } from '../../inbox/reach.ts';
 import { asksNothing } from '../../inbox/asks-nothing.ts';
 import { actorsOf, blockerNamedIn } from '../../inbox/blocker-named.ts';
 import { routeReminderOf } from '../../inbox/route.ts';
-import { WAKE_AT_ONCE, WAKE_NOW, wakeByOf, wakeRefusal, wakesLine, type ReceiverWake, type WakeSender, type WakeTarget, type WakeWhen } from '../../inbox/wake-now.ts';
+import { WAKE_AT_ONCE, WAKE_NOW, wakeByOf, wakeDueClock, wakeRefusal, wakesLine, type ReceiverWake, type WakeSender, type WakeTarget, type WakeWhen } from '../../inbox/wake-now.ts';
 import { WakeAsks } from '../../wake/asks.ts';
 import { wakeCost } from '../../wake/decide.ts';
 import { refuseUnlessPerson, runBy, untoldRefusal } from '../agent-run.ts';
@@ -455,7 +455,12 @@ async function postWakes(runtime: CliRuntime, own: SenderTeam, recipients: reado
     const cost = wakeCost(last === undefined ? undefined : wakeAt - last, recipient.config.messages.coldAfterMinutes, wPerPct, measured);
     wakes.push({ label: recipient.label, team: recipient.team, batchSeconds: recipient.config.wake.batchSeconds, cost });
   }
-  return wakes.length === 0 && off.length === 0 ? [...failed, ...closedLines] : [...failed, ...closedLines, wakesLine(wakes, off, when)];
+  if (wakes.length === 0 && off.length === 0) {
+    return [...failed, ...closedLines];
+  }
+  // `--wake now` names the clock time it is due by too, on the sender's team clock, so a late wake shows as late.
+  const due = when.kind === 'now' && wakes.length > 0 ? { ...when, due: wakeDueClock(wakes, now, teamZone(own.config, runtime)) } : when;
+  return [...failed, ...closedLines, wakesLine(wakes, off, due)];
 }
 
 /**

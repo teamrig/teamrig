@@ -33,7 +33,7 @@ describe('teamrig inbox add --wake now', () => {
       code: EXIT.ok,
       stdout: [
         'POSTED to bravo; bravo is reminded at its next prompt',
-        "WAKES bravo if its tab is idle, within about 3 minutes: at least about 210k W for the first call, cold; whole turns usually cost more, on app's budget line",
+        "WAKES bravo if its tab is idle, within about 3 minutes (due ~10:03 UTC): at least about 210k W for the first call, cold; whole turns usually cost more, on app's budget line",
       ],
       stderr: [],
     });
@@ -47,14 +47,14 @@ describe('teamrig inbox add --wake now', () => {
     const transcripts = new MemoryTranscripts();
     transcripts.set(transcriptOf(BRAVO_TAB), '{}\n', NOW - 5 * MINUTE);
     const result = await kit.run(['inbox', 'add', '--to', 'bravo', '--text', 'hi', '--wake', 'now', '--session', 'alpha'], { transcripts });
-    assert.equal(result.stdout[1], "WAKES bravo if its tab is idle, within about 3 minutes: at least about 27k W for the first call, warm cache; whole turns usually cost more, on app's budget line");
+    assert.equal(result.stdout[1], "WAKES bravo if its tab is idle, within about 3 minutes (due ~10:03 UTC): at least about 27k W for the first call, warm cache; whole turns usually cost more, on app's budget line");
   });
 
   it("prices the wake at today's W per percent, as the wake check does, on a day dearer than its week (T1138)", async () => {
     const kit = await treeHarness({ ...LED, budget: { weeklyLimitW: 1_000_000_000 } });
     await meterDearDay(kit, 'alpha', ALPHA_TAB);
     const result = await kit.run(['inbox', 'add', '--to', 'bravo', '--text', 'hi', '--wake', 'now', '--session', 'alpha']);
-    assert.equal(result.stdout[1], "WAKES bravo if its tab is idle, within about 3 minutes: at least about 210k W for the first call, cold, 0.04% of the week; whole turns usually cost more, on app's budget line", 'the week rate would say 0.02%');
+    assert.equal(result.stdout[1], "WAKES bravo if its tab is idle, within about 3 minutes (due ~10:03 UTC): at least about 210k W for the first call, cold, 0.04% of the week; whole turns usually cost more, on app's budget line", 'the week rate would say 0.02%');
   });
 
   it('lets a leader wake its group, and refuses a group to a session that leads no one, posting nothing', async () => {
@@ -62,7 +62,7 @@ describe('teamrig inbox add --wake now', () => {
     const group = await kit.run(['inbox', 'add', '--to', 'group:bravo', '--text', 'merge slot is yours', '--wake', 'now', '--session', 'bravo']);
     assert.deepEqual(group.stdout, [
       'POSTED to charlie; charlie is reminded at its next prompt',
-      "WAKES charlie if its tab is idle, within about 3 minutes: at least about 210k W for the first call, cold; whole turns usually cost more, on app's budget line",
+      "WAKES charlie if its tab is idle, within about 3 minutes (due ~10:03 UTC): at least about 210k W for the first call, cold; whole turns usually cost more, on app's budget line",
     ]);
     const member = await kit.run(['inbox', 'add', '--to', 'all', '--text', 'main is frozen', '--wake', 'now', '--session', 'alpha']);
     assert.deepEqual(
@@ -78,7 +78,7 @@ describe('teamrig inbox add --wake now', () => {
     const result = await kit.run(['inbox', 'add', '--to', 'web/front,ui/pixel', '--text', 'new icons', '--wake', 'now', '--session', 'lead']);
     assert.deepEqual(result.stdout, [
       'POSTED to 2 sessions (web/front, ui/pixel); each is reminded at its next prompt',
-      'WAKES at most 2 sessions, those whose tab is idle, within about 3 minutes: about 420k W (2 cold), on the budget lines of web, ui',
+      'WAKES at most 2 sessions, those whose tab is idle, within about 3 minutes (due ~10:03 UTC): about 420k W (2 cold), on the budget lines of web, ui',
     ]);
     assert.equal(askOf(kit, 'web', 'front'), formatWakeAsk({ from: 'app/lead', text: 'new icons', at: NOW }));
     assert.equal(askOf(kit, 'ui', 'pixel'), formatWakeAsk({ from: 'app/lead', text: 'new icons', at: NOW }));
@@ -122,7 +122,7 @@ describe('teamrig inbox add --wake now', () => {
     const result = await kit.run(['inbox', 'add', '--to', 'web/front,ops/run', '--text', 'deploy at 18:00', '--wake', 'now', '--session', 'lead']);
     assert.deepEqual(result.stdout, [
       'POSTED to 2 sessions (web/front, ops/run); each is reminded at its next prompt',
-      "WAKES ops/run if its tab is idle, within about 3 minutes: at least about 210k W for the first call, cold; whole turns usually cost more, on ops's budget line; wake.enabled is false on the team of web/front, so its line wakes no one",
+      "WAKES ops/run if its tab is idle, within about 3 minutes (due ~10:03 UTC): at least about 210k W for the first call, cold; whole turns usually cost more, on ops's budget line; wake.enabled is false on the team of web/front, so its line wakes no one",
     ]);
     assert.equal(kit.files.get(teamInboxOf('web', 'front')), '- 2030-01-08 10:00 app/lead: deploy at 18:00\n');
     assert.equal(askOf(kit, 'web', 'front'), undefined);
@@ -132,7 +132,7 @@ describe('teamrig inbox add --wake now', () => {
     const kit = await treeHarness(LED);
     await kit.files.write(teamConfigOf('web'), formatConfig({ ...SUB_TEAMS['web'], wake: { batchSeconds: 600 } }));
     const result = await kit.run(['inbox', 'add', '--to', 'web/front', '--text', 'deploy at 18:00', '--wake', 'now', '--session', 'lead']);
-    assert.equal(result.stdout[1], "WAKES web/front if its tab is idle, within about 11 minutes: at least about 210k W for the first call, cold; whole turns usually cost more, on web's budget line");
+    assert.equal(result.stdout[1], "WAKES web/front if its tab is idle, within about 11 minutes (due ~10:11 UTC): at least about 210k W for the first call, cold; whole turns usually cost more, on web's budget line");
   });
 
   it('takes only now, refusing any other value before posting', async () => {
@@ -166,7 +166,7 @@ describe('teamrig inbox add naming blocker work (T4414, T4329)', () => {
       code: EXIT.ok,
       stdout: [
         'POSTED to bravo; bravo is reminded at its next prompt',
-        "WAKES bravo if its tab is idle, within about 3 minutes: at least about 210k W for the first call, cold; whole turns usually cost more, on app's budget line",
+        "WAKES bravo if its tab is idle, within about 3 minutes (due ~10:03 UTC): at least about 210k W for the first call, cold; whole turns usually cost more, on app's budget line",
       ],
       stderr: ['NOTE T1 is blocker work, so the line wakes as --wake now'],
     });
@@ -290,7 +290,7 @@ describe('teamrig inbox add naming blocker work to many sessions (T4431, T4329)'
     assert.deepEqual(result.stderr, [
       'NOTE T1 is blocker work, so the line wakes as --wake now only the receivers who act on it now, its owner and the owners of work it waits on: bravo; the other 7 read it at their next prompt',
     ]);
-    assert.equal(result.stdout[1], "WAKES bravo if its tab is idle, within about 3 minutes: at least about 210k W for the first call, cold; whole turns usually cost more, on app's budget line");
+    assert.equal(result.stdout[1], "WAKES bravo if its tab is idle, within about 3 minutes (due ~10:03 UTC): at least about 210k W for the first call, cold; whole turns usually cost more, on app's budget line");
     assertEachHasLine(kit, 'T1 blocks the release');
     for (const id of RECEIVERS) {
       assert.equal(await askedFor(kit, 'app', id, 'T1 blocks the release'), id === 'bravo', `only bravo is asked to wake, not ${id}`);
