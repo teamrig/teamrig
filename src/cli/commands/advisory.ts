@@ -14,7 +14,7 @@ import { listedTracker } from './listed-tracker.ts';
 import { checkedRepo } from './team-repo.ts';
 
 /**
- * `advisory collaborators --add <login> | --remove <login> [--advisory <id>] [--repo <owner/name>] [--task <T id>]
+ * `github advisory collaborators --add <login> | --remove <login> [--advisory <id>] [--repo <owner/name>] [--task <T id>]
  * [--yes]` (T7373): gives one person a seat on the private security advisories of the team's listed repositories that are
  * still open (in triage or a draft), or takes it away, so a team never hand-edits who may read a report. Without
  * `--yes` it reads the open advisories and prints what it would change, writing nothing; with it, it sets each
@@ -60,7 +60,7 @@ export async function advisoryCollaborators(args: ParsedArgs, runtime: CliRuntim
     failed ||= end.failed;
   }
   const flag = `--${change.kind} ${change.login}`;
-  say(write ? `WROTE ${String(changed)} advisory change(s)` : `PREVIEW nothing was written; ${KIT_NAME} advisory collaborators ${flag} --yes makes the changes above`);
+  say(write ? `WROTE ${String(changed)} advisory change(s)` : `PREVIEW nothing was written; ${KIT_NAME} github advisory collaborators ${flag} --yes makes the changes above`);
   return failed ? EXIT.failed : EXIT.ok;
 }
 

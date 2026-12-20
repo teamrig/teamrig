@@ -15,7 +15,7 @@ function runOn(host: FakeAdvisories, overrides: Partial<CollaboratorRun> = {}): 
   return { run, said };
 }
 
-describe('advisory collaborators: one repository (T7373)', () => {
+describe('github advisory collaborators: one repository (T7373)', () => {
   it('previews the advisories to change, the summary escaped, and writes nothing', async () => {
     const host = new FakeAdvisories().holds(REPO, OPEN).holds(REPO, DRAFT);
     const { run, said } = runOn(host, { write: false });
@@ -54,7 +54,7 @@ describe('advisory collaborators: one repository (T7373)', () => {
   });
 });
 
-describe('advisory collaborators: the approval an add needs (T7373)', () => {
+describe('github advisory collaborators: the approval an add needs (T7373)', () => {
   const approved = testTask({
     id: 'T9',
     owner: 'gh',

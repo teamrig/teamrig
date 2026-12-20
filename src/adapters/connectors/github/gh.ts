@@ -44,7 +44,7 @@ export const GH_PROGRAM = 'gh';
  * removal of more than one assignee at once, label create but teamrig's own, label edit or delete, blocker removal,
  * sub-issue reorder, a merge not pinned to a head, a review other than that approval, branch delete, run rerun or
  * cancel, or log download. It also reads a repository's open security advisories and sets who collaborates on one
- * (`advisory collaborators`, T7373), never an advisory's text, severity, state or credits.
+ * (`github advisory collaborators`, T7373), never an advisory's text, severity, state or credits.
  *
  * isIssueQuery is true for `gh api graphql -f query=<a text of queries.ts> -f <variable>=<value> ...` and nothing more: the query
  * word for word, each variable one it declares and given once, every field raw (`-f`). Any other flag (`-F`,

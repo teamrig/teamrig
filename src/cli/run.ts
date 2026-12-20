@@ -383,7 +383,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'pr merge': { effect: 'write', flags: ['session', 'head'], switches: ['check'], load: async () => (await prCommands()).prMerge },
   'ci rerun': { effect: 'write', flags: ['session', 'run'], load: async () => (await ciCommands()).ciRerun },
   'issue links': { effect: 'write', flags: ['repo'], switches: ['yes'], load: async () => (await issueLinksCommands()).issueLinks },
-  'advisory collaborators': {
+  'github advisory collaborators': {
     effect: 'write',
     flags: ['session', 'add', 'remove', 'advisory', 'repo', 'task'],
     switches: ['yes'],
@@ -1408,11 +1408,11 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       the links GitHub has and shows what it would change, writing nothing; never removes or moves a
       link a person set; skips and names a link GitHub refuses as a loop of links and adds the rest;
       any other failure stops a repository, and a rerun adds only what is still missing
-  advisory collaborators --add <login> | --remove <login> [--advisory <id>] [--repo <owner/name>]
-      [--task <id>] [--yes]   gives a person a seat on the private security advisories of github.repos
-      still open (in triage or a draft), or takes it away, keeping every other user and team; without
-      --yes it reads them and shows what it would change, writing nothing; --advisory limits it to one;
-      --add --yes needs --task, a task of yours your leader approved with a note naming the login;
+  github advisory collaborators --add <login> | --remove <login> [--advisory <id>] [--repo <owner/name>]
+      [--task <id>] [--yes]   gives a person a seat on the private GitHub security advisories of
+      github.repos still open (in triage or a draft), or takes it away, keeping every other user and team;
+      without --yes it reads them and shows what it would change, writing nothing; --advisory limits it
+      to one; --add --yes needs --task, a task of yours your leader approved with a note naming the login;
       the token needs Repository security advisories (read to preview, write to change)
   budget [<id|name>] [--loops|--burn|--misses] [--day <YYYY-MM-DD>] [--all]
       each session's use today, measured from the Claude Code transcripts, against the week's pace,
