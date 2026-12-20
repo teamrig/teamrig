@@ -793,9 +793,10 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   meeting start <id> [--switch]   the owner starts a scheduled meeting, from any session: the session met
       gets its opening prompt (the topic, tasks, brief and those joining), its running tab brought to the
       front and woken once idle or a closed one opened, and those joining are told by one inbox line;
-      started in the session met's own tab, the prompt prints there instead. Refused while another
-      meeting is on in the tree, naming both: remind with meeting move <id> --in <minutes>, or --switch
-      ends the team's live booked one first (a daily meeting or another team's ends in its own team)
+      started by the session met's own agent in its tab, the prompt prints there instead. Refused
+      while another meeting is on in the tree, naming both: remind with meeting move <id> --in
+      <minutes>, or --switch ends the team's live booked one first (a daily meeting or another team's
+      ends in its own team)
   meeting start --about "<one line>" [--meets <id|name|team/id>] [--minutes <n>] [--with a,b] [--tasks T1,T2]
       [--brief <path>] [--switch]   the owner's meeting on the spot with any session, a worker too: the
       caller's own, else --meets's; booked and started at once (M3), refused while another is on, as above.
