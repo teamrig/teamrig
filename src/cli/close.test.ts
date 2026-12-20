@@ -180,6 +180,37 @@ describe('teamrig close', () => {
     assert.ok(alpha.processes.alive(CLAUDE.pid), "the session's own tab runs on");
   });
 
+  it('says which second tab would not end, exits failed, and keeps the AI CLI it could not reach (T7569)', async () => {
+    const alpha = await runningAlpha(1);
+    alpha.processes
+      .add({ pid: 20, parentPid: 10, name: 'node.exe', commandLine: 'node C:\\kit\\main.js launch alpha --team app' })
+      .add({ pid: 6900, parentPid: 20, name: 'claude.exe', commandLine: 'claude' })
+      .failEnd(20, 'Access is denied');
+    const closed = await close(alpha, ['alpha', '--yes', '--session', 'lead']);
+    assert.deepEqual(
+      [closed.code, closed.stdout],
+      [EXIT.failed, ['FAILED second tab of app-alpha (session alpha): launcher 20 (AI CLI process 6900) was not closed: could not end process 20: Access is denied']],
+    );
+    assert.deepEqual(alpha.processes.ends, [{ pid: 20, how: 'ask' }]);
+    assert.ok(alpha.processes.alive(6900) && alpha.processes.alive(CLAUDE.pid));
+  });
+
+  it('takes no launched tab for a second one while the processes cannot be listed, or the run cannot be told (T7569)', async () => {
+    for (const blind of ['listing', 'run'] as const) {
+      const alpha = await runningAlpha(1);
+      alpha.processes
+        .add({ pid: 20, parentPid: 10, name: 'node.exe', commandLine: 'node C:\\kit\\main.js launch alpha --team app' })
+        .add({ pid: 6900, parentPid: 20, name: 'claude.exe', commandLine: 'claude' });
+      if (blind === 'listing') {
+        alpha.processes.hideListing();
+      }
+      const options = blind === 'run' ? { ...alpha.options, memory: new FakeHostMemory().lists(undefined) } : alpha.options;
+      const result = await alpha.kit.run(['close', 'alpha', '--yes', '--session', 'lead'], options);
+      assert.doesNotMatch(result.stdout.join('\n'), /second tab/, blind);
+      assert.ok(alpha.processes.alive(20) && alpha.processes.alive(6900), `${blind}: the launched tab runs on`);
+    }
+  });
+
   it('shows the close of an idle session, then with --yes ends its tab and logs what it freed', async () => {
     const alpha = await runningAlpha();
     const preview = await close(alpha, ['alpha', '--session', 'lead']);
