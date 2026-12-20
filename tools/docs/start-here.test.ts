@@ -56,7 +56,7 @@ describe('docs/guides/start-here.md', () => {
   });
 
   it('links the task pane, teamrig-pane, and names its command', () => {
-    assert.match(section('### Claude Code'), /\[teamrig-pane\]\(https:\/\/github\.com\/teamrig\/teamrig-pane\) and run `\/teamrig-pane`/);
+    assert.match(section('### Claude Code'), /\[teamrig-pane\]\(https:\/\/github\.com\/teamrig\/ui\) and run `\/teamrig-pane`/);
   });
 
   it('links no README anchor, since the README holds no install steps', () => {
