@@ -4957,6 +4957,12 @@ When the checkout you run it in lacks commits of origin's default branch, a `BEH
 many: rebase before you edit. It counts against that branch as last fetched and never fetches itself; every worktree
 of a repository shares the ref, so a fetch in any of them (a rebase's, a ship's, a merge's) moves it.
 
+In each repository of [delivery.repos] whose own config still holds a git credential helper line teamrig wrote
+naming another teamrig (one an older version wrote naming its own folder, which an update removed), it writes the
+line [`worktree add`](#teamrig-worktree-add) writes now in its place, said as an `OK` line, so git's fetches and pushes
+work again before any of the block's. Every other helper stays as it was; it reads no key and asks no host. One it
+cannot write is a `WARN` line, the start going on.
+
 Flags:
 
 - `--session <area>`: who you are.
@@ -8256,8 +8262,10 @@ repository or its owner can push there, so git there pushes on that key and neve
 host first, with the request git's own push starts with: a key the host refuses (one saved for pull requests alone,
 for other repositories, or revoked) would turn every push from every worktree into a 403. It resets the host's helper
 list first, so no helper from the user's or the system's config answers after it, and has git send the repository's
-path. The helper line runs the Node.js program and the teamrig script running now, by absolute path; it is refused
-when either is relative or inside one of the repository's worktrees, where a branch could change it. The config is
+path. The helper line runs the Node.js program and the kit launcher (`<kit home>/bin/teamrig.mjs`), by absolute path,
+so an update that removes the folder of the version that wrote the line never breaks it; teamrig run from a checkout
+of its own source, with no kit launcher, names the script running now. It is refused when the program or the script
+is relative or inside one of the repository's worktrees, where a branch could change it. The config is
 shared by every worktree of the repository, so the first `worktree add` wires them all and the next ones change
 nothing. Any other origin, no saved key, a key that cannot push, a host that gives no clear answer (such as offline),
 or a refused program leaves git as it was, an earlier wiring too, said as a `NOTE` line, the worktree made; a config

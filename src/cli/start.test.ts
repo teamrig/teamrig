@@ -2,11 +2,14 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HostSource } from '../composition/host-ports.ts';
 import { unsupported } from '../ports/host/index.ts';
-import { join } from 'node:path';
-import { APP, CliHarness, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
+import { join, resolve } from 'node:path';
+import { cliLauncherPath } from '../restore/cli-launcher.ts';
+import { APP, CliHarness, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
 import { FakeMergeGit, MAIN_CHECKOUT } from '../testing/fake-merge-git.ts';
+import { FakeWorktreeFiles, FakeWorktreeGit, type FakeGitAnswers } from '../testing/fake-worktrees.ts';
 import { SHIPPED_HOST } from '../testing/host.ts';
-import { EXIT } from './runtime.ts';
+import { helperLine } from '../worktree/credential-helper.ts';
+import { EXIT, type SelfLocation } from './runtime.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -24,6 +27,44 @@ function checkPart(stdout: readonly string[]): string[] {
   const from = stdout.findIndex((line) => line.startsWith('CHECK '));
   return stdout.slice(from, -1);
 }
+
+describe("runCli: start re-wires a team repository's old git credential helper (#3693)", () => {
+  const MAIN = resolve('/w/main');
+  const KEY = 'credential.https://github.com.helper';
+  const SELF: SelfLocation = { node: '/usr/bin/node', script: '/kit/versions/0.584.0/dist/cli/main.js', execArgv: [] };
+  const OLD = helperLine({ ...SELF, script: '/kit/versions/0.583.0/dist/cli/main.js' });
+  const repoTeam = (): CliHarness => new CliHarness({ ...TEAM, delivery: { repos: { app: { mainCheckout: '/w/main' } } } });
+  const gitWith = (localConfig: FakeGitAnswers['localConfig']): FakeWorktreeGit =>
+    new FakeWorktreeGit({ worktrees: [{ path: '/w/main', branch: 'main', locked: undefined, head: undefined }], localConfig });
+
+  it('writes the kit launcher in place of a line naming a removed version, before the rest of the start', async () => {
+    const kit = repoTeam();
+    await kit.files.write(cliLauncherPath(KIT), 'the launcher');
+    const git = gitWith([{ key: KEY, value: '' }, { key: KEY, value: OLD }]);
+    const started = await kit.run(['start', '--session', 'alpha'], { worktrees: { git, files: new FakeWorktreeFiles() }, self: SELF });
+    assert.equal(started.code, EXIT.ok, [...started.stdout, ...started.stderr].join('\n'));
+    const line = helperLine({ ...SELF, script: cliLauncherPath(KIT) });
+    assert.deepEqual(git.steps, [`config --local ${KEY} = "", ${JSON.stringify(line)} in ${MAIN}`]);
+    assert.ok(started.stdout.includes(`OK git's credential helper in ${MAIN} (${KEY}) now runs ${cliLauncherPath(KIT)}, in every worktree of the repository`), started.stdout.join('\n'));
+  });
+
+  it('says nothing of a repository whose helper is already current', async () => {
+    const kit = repoTeam();
+    const git = gitWith([{ key: KEY, value: helperLine(SELF) }]);
+    const started = await kit.run(['start', '--session', 'alpha'], { worktrees: { git, files: new FakeWorktreeFiles() }, self: SELF });
+    assert.equal(started.code, EXIT.ok);
+    assert.deepEqual(git.steps, []);
+    assert.ok(![...started.stdout, ...started.stderr].some((text) => text.includes('credential helper')), started.stdout.join('\n'));
+  });
+
+  it('warns, the start going on, when git refuses the write', async () => {
+    const kit = repoTeam();
+    const git = new FakeWorktreeGit({ worktrees: [{ path: '/w/main', branch: 'main', locked: undefined, head: undefined }], localConfig: [{ key: KEY, value: OLD }], configFailsOn: KEY });
+    const started = await kit.run(['start', '--session', 'alpha'], { worktrees: { git, files: new FakeWorktreeFiles() }, self: SELF });
+    assert.equal(started.code, EXIT.ok);
+    assert.ok(started.stderr.includes(`WARN git's credential helper in ${MAIN} names an old teamrig: git config --local ${KEY} in ${MAIN}: could not lock config file`), started.stderr.join('\n'));
+  });
+});
 
 describe('runCli: start prints the start of a work block in one call', () => {
   it("gives a session the time, its inbox marked read, its own tasks and flags, then the week's use", async () => {

@@ -23,6 +23,7 @@ import { checkReport, list, waitingReport } from './register.ts';
 import { fileLockOf } from '../file-locks.ts';
 import { repliesOwedLineOf } from '../replies-state.ts';
 import { sweepDeadDetachedRuns } from '../detached-sweep.ts';
+import { rewireTeamHelpers } from '../helper-rewire.ts';
 import { sweepOldStepBackups } from '../step-backup-sweep.ts';
 import { pendingSteps, startStepLines } from '../../steps/pending.ts';
 
@@ -41,7 +42,8 @@ export const MAX_UNOWNED_NOTICES = 5;
  * week's use (the first line of `budget`), then for the lead the account's resets in stock (T2450). `--all` prints the list and the flags in their long form, as `list
  * --all` and `check --all` do, and every task waiting on it. Any session's start also posts the lead one inbox line on
  * each warning no session owns that the lead was not told of yet (T951), at most MAX_UNOWNED_NOTICES per start; a told
- * warning is told again only after no start saw it for a day. Before its inbox lines it tells each of the team's
+ * warning is told again only after no start saw it for a day. Before its inbox lines it re-wires git's credential helper
+ * in each of the team's repositories still naming an old teamrig (src/cli/helper-rewire.ts, #3693), and tells each of the team's
  * detached queue runs that died with no end of its own (src/cli/detached-sweep.ts), and the lead's removes the step
  * backups kept past `steps.backupDays` (src/cli/step-backup-sweep.ts) and names each step the person must take
  * (`teamrig steps`). It records the flags it showed,
@@ -70,6 +72,10 @@ export async function start(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   if (replies !== undefined) {
     runtime.out.stdout(replies);
   }
+  // Before the block's first fetch or push, which an old helper line would fail (#3693).
+  const rewires = await rewireTeamHelpers(runtime, kit, config);
+  rewires.lines.forEach((line) => runtime.out.stdout(line));
+  rewires.warnings.forEach((warning) => runtime.out.stderr(`WARN ${warning}`));
   // Before the inbox read, so a death it tells this session of is in this start's lines.
   (await sweepDeadDetachedRuns(runtime, kit, config)).problems.forEach((problem) => runtime.out.stderr(`WARN ${problem}`));
   if (id === tree.lead) {

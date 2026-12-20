@@ -241,7 +241,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       the checkout is behind origin's main as last fetched (only when it is), today's scheduled meetings
       it is in (the lead: all), the replies it owes (only when it owes any), the unread inbox lines
       (marked read), the session's tasks, the other sessions' tasks waiting on it, the check flags it acts on (the lead: all) and the week's use
-      (not measured on a host whose transcripts it cannot read); --all: the tasks and flags in full,
+      (not measured on a host whose transcripts it cannot read); first re-wires a team repository's
+      git credential helper still naming an old teamrig; --all: the tasks and flags in full,
       and every task waiting on it
   meeting start | meeting agenda | meeting end [--session <id|name>]   the lead's daily meeting with
       the owner: start holds messages to the lead until its end (one starting CRITICAL goes; the hook
@@ -1036,8 +1037,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       its setup fails, the worktree kept. Then makes teamrig git-credential git's credential helper
       in the repository's config, for every worktree of it, when origin is an https URL a connector
       serves and the host says the key saved for it can push there (the host's helper list reset
-      first, teamrig run by absolute path, refused from inside a worktree); otherwise a NOTE, git
-      left as it was. Undo: git config --local --remove-section credential.https://<host>
+      first, teamrig run by absolute path through the kit launcher, refused from inside a
+      worktree); otherwise a NOTE, git left as it was. Undo: git config --local --remove-section credential.https://<host>
   worktree remove <path> [--delete-branch [--base <ref>]] [--dry-run] [--session <id|name>]   removes a linked git worktree:
       unlinks each link in it (such as a node_modules junction) and sees it gone, so git cannot follow
       one and empty its target, then runs git worktree remove; a folder git no longer lists, directly in

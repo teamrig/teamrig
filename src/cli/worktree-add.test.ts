@@ -2,12 +2,14 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import type { JsonRecord } from '../core/guards.ts';
-import { APP, CliHarness, TEAM, type CliResult } from '../testing/cli-harness.ts';
+import { cliLauncherPath } from '../restore/cli-launcher.ts';
+import { APP, CliHarness, KIT, TEAM, type CliResult } from '../testing/cli-harness.ts';
 import { FakeCredentials } from '../testing/fake-credentials.ts';
 import { FakeHttp } from '../testing/fake-http.ts';
 import { FakeHooks } from '../testing/fake-hooks.ts';
 import { FakeWorktreeFiles, FakeWorktreeGit, type FakeGitAnswers } from '../testing/fake-worktrees.ts';
 import { NO_PATHS_HOST } from '../testing/host.ts';
+import { helperLine } from '../worktree/credential-helper.ts';
 import type { WorktreePorts } from '../worktree/remove.ts';
 import { EXIT, type SelfLocation } from './runtime.ts';
 
@@ -151,6 +153,19 @@ describe("runCli: worktree add makes teamrig git's credential helper (T4897)", (
     assert.deepEqual(git.steps.filter((step) => step.startsWith('config')).map((step) => step.split(' = ')[0]), [`config --local ${HELPER}`, 'config --local credential.https://github.com.useHttpPath']);
     assert.match(git.steps.find((step) => step.startsWith(`config --local ${HELPER}`)) ?? '', / = "", "!'.+' git-credential" in /u);
     assert.doesNotMatch(result.stdout.join('\n'), /acme-key/u);
+  });
+
+  // An update removes the folder of the version that wrote the line, so a line naming it fails every later fetch and push.
+  it('names the kit launcher, not the versioned script running now, when the kit home has one (#3693)', async () => {
+    const { git, ports } = world({ origin: ORIGIN });
+    const kit = new CliHarness(null, null);
+    await kit.files.write(cliLauncherPath(KIT), 'the launcher');
+    const self: SelfLocation = { node: '/usr/bin/node', script: '/kit/versions/0.583.0/dist/cli/main.js', execArgv: [] };
+    const credentials = new FakeCredentials().saves('teamrig-gh-acme', 'acme-key');
+    const result = await kit.run(['worktree', 'add', 't9/parser'], { worktrees: ports, cwd: '/w/t4', credentials, http: canPush(), self });
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    const line = helperLine({ ...self, script: cliLauncherPath(KIT) });
+    assert.ok(git.steps.includes(`config --local ${HELPER} = "", ${JSON.stringify(line)} in ${MAIN}`), git.steps.join('\n'));
   });
 
   it('leaves git as it was, the worktree added, for an owner with no saved key', async () => {
