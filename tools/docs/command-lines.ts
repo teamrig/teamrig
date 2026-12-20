@@ -15,6 +15,9 @@ const FENCE = /^\s*(`{3,})\s*([\w-]*)/;
 const INLINE_COMMAND = /`(teamrig [^`]+)`/g;
 const QUOTED = /"[^"]*"/g;
 
+/** How many words a command may take, longest first, as the CLI reads them (args.ts commandOf): `inbox read`, `add`. */
+const COMMAND_WORDS: readonly number[] = [3, 2, 1];
+
 /** The flags and switches the CLI accepts for a command, sorted; none for help and version. */
 export function codeFlags(command: string): string[] {
   return [...(COMMAND_FLAGS[command] ?? []), ...(COMMAND_SWITCHES[command] ?? [])].sort();
@@ -63,15 +66,12 @@ export function parseCommand(text: string): { readonly command: string; readonly
   if (isCommandHelp(first, second)) {
     return { command: HELP_COMMAND, flags: [] };
   }
-  const pair = `${first} ${second}`;
+  const named = COMMAND_WORDS.map((count) => words.slice(0, count)).find((head, index) => head.length === COMMAND_WORDS[index] && Object.hasOwn(COMMAND_FLAGS, head.join(' ')));
   let command: string;
   let rest: readonly string[];
-  if (Object.hasOwn(COMMAND_FLAGS, pair)) {
-    command = pair;
-    rest = words.slice(2);
-  } else if (Object.hasOwn(COMMAND_FLAGS, first)) {
-    command = first;
-    rest = words.slice(1);
+  if (named !== undefined) {
+    command = named.join(' ');
+    rest = words.slice(named.length);
   } else if (HELP.has(first) || VERSION.has(first)) {
     command = HELP.has(first) ? HELP_COMMAND : VERSION_COMMAND;
     rest = words.slice(1);

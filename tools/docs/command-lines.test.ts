@@ -24,8 +24,9 @@ describe('commandLines', () => {
 });
 
 describe('parseCommand', () => {
-  it('reads a two-word command before a one-word one, and drops quoted text and words after a bare --', () => {
+  it('reads a three-word command before a two-word one and that before a one-word one, and drops quoted text and words after a bare --', () => {
     assert.deepEqual(parseCommand('teamrig inbox add --to web --text "say --nothing"'), { command: 'inbox add', flags: ['to', 'text'] });
+    assert.deepEqual(parseCommand('teamrig github advisory collaborators --add dave --yes'), { command: 'github advisory collaborators', flags: ['add', 'yes'] });
     assert.deepEqual(parseCommand('teamrig test --what x -- npm test --watch'), { command: 'test', flags: ['what'] });
   });
 
