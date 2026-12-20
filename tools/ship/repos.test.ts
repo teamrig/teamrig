@@ -80,7 +80,7 @@ test('the shipped repos.json lands teamrig\'s release pull request through the m
 test('the shipped repos.json names teamrig-pane\'s release-please branch, from its component teamrig-ui, and its CHANGELOG (T4821, T6601)', () => {
   // The pane's release-please-config.json lives in its own repo: component teamrig-ui since the plugin's rename,
   // changelog-path CHANGELOG.md.
-  assert.deepEqual(readProfiles().get('teamrig/teamrig-pane')?.release, { head: 'release-please--branches--main--components--teamrig-ui', changelog: 'CHANGELOG.md', queue: false });
+  assert.deepEqual(readProfiles().get('teamrig/ui')?.release, { head: 'release-please--branches--main--components--teamrig-ui', changelog: 'CHANGELOG.md', queue: false });
 });
 
 test('refuses a missing or unknown gate', () => {
@@ -154,14 +154,14 @@ test('the shipped repos.json keeps every repo\'s merge on the whole local suite 
 
 test('the shipped repos.json names each repo\'s every-check-passed job its summary', () => {
   const profiles = readProfiles();
-  for (const slug of ['teamrig/teamrig', 'teamrig/teamrig-pane']) assert.equal(profileFor(profiles, slug).summary, 'every check passed', slug);
+  for (const slug of ['teamrig/teamrig', 'teamrig/ui']) assert.equal(profileFor(profiles, slug).summary, 'every check passed', slug);
 });
 
 test('the shipped repos.json calls regenerated exactly the dist, the version files and the release manifest a ship writes again', () => {
   const profiles = readProfiles();
   assert.deepEqual(profileFor(profiles, 'teamrig/teamrig').regenerated, [`${DIST}/`, ...[...TEAMRIG_VERSION_FILES, TEAMRIG_RELEASE_MANIFEST].map(file => file.path)]);
   // The pane's release raises teamrig-ui's manifest and that of the teamrig-pane copy beside it.
-  assert.deepEqual(profileFor(profiles, 'teamrig/teamrig-pane').regenerated, ['plugins/teamrig-ui/.claude-plugin/plugin.json', 'plugins/teamrig-pane/.claude-plugin/plugin.json', TEAMRIG_RELEASE_MANIFEST.path]);
+  assert.deepEqual(profileFor(profiles, 'teamrig/ui').regenerated, ['plugins/teamrig-ui/.claude-plugin/plugin.json', 'plugins/teamrig-pane/.claude-plugin/plugin.json', TEAMRIG_RELEASE_MANIFEST.path]);
 });
 
 /** The rulesets that guard main, each one's file under .github/rulesets. */
@@ -206,7 +206,7 @@ function requiredChecksOf(file: string): string[] {
 test('the shipped repos.json waits on GitHub for every check main\'s ruleset requires, so a merge is never refused while CI runs', () => {
   const required = rulesetRequiredChecks();
   assert.ok(required.length > 0, 'the ruleset requires a status check');
-  for (const slug of ['teamrig/teamrig', 'teamrig/teamrig-pane']) {
+  for (const slug of ['teamrig/teamrig', 'teamrig/ui']) {
     const profile = profileFor(readProfiles(), slug);
     assert.equal(profile.gate, 'ci', slug);
     for (const check of required) assert.ok(profile.checks.includes(check), `${slug} waits for ${check}`);
@@ -215,7 +215,7 @@ test('the shipped repos.json waits on GitHub for every check main\'s ruleset req
 
 test('finds the GitHub slug in an SSH or HTTPS remote', () => {
   assert.equal(slugOf('git@github.com:teamrig/teamrig.git'), 'teamrig/teamrig');
-  assert.equal(slugOf('https://github.com/teamrig/teamrig-pane'), 'teamrig/teamrig-pane');
+  assert.equal(slugOf('https://github.com/teamrig/ui'), 'teamrig/ui');
   assert.equal(slugOf('https://github.com/Owner/repo.js.git/\n'), 'Owner/repo.js');
   assert.throws(() => slugOf('git@example.com:Owner/repo.git'), /is not a GitHub remote/);
 });
@@ -245,15 +245,15 @@ test('the shipped repos.json still lists every job a teamrig pull request runs, 
 
 test('neither repo waits for a plugin version gate, as each release pull request raises the version; the pane waits for its commit subject gate (T4678)', () => {
   const profiles = readProfiles();
-  for (const slug of ['teamrig/teamrig', 'teamrig/teamrig-pane']) {
+  for (const slug of ['teamrig/teamrig', 'teamrig/ui']) {
     assert.ok(!profileFor(profiles, slug).checks.includes('plugin version gate'), slug);
   }
-  assert.ok(profileFor(profiles, 'teamrig/teamrig-pane').checks.includes('commit subject gate'));
+  assert.ok(profileFor(profiles, 'teamrig/ui').checks.includes('commit subject gate'));
 });
 
 test('both repos keep their own local CI runner, which a ship runs before it pushes', () => {
   const profiles = readProfiles();
-  for (const slug of ['teamrig/teamrig', 'teamrig/teamrig-pane']) {
+  for (const slug of ['teamrig/teamrig', 'teamrig/ui']) {
     assert.deepEqual(profileFor(profiles, slug).local, { runner: 'tools/ci/local.ts' }, slug);
   }
 });
@@ -278,7 +278,7 @@ test('the shipped repos.json re-runs only teamrig\'s test legs once as flaky (T2
     'test (windows-latest, node 22, kit)',
     'test (macos-latest, node 22)',
   ]);
-  assert.deepEqual(profileFor(profiles, 'teamrig/teamrig-pane').flaky, []);
+  assert.deepEqual(profileFor(profiles, 'teamrig/ui').flaky, []);
 });
 
 test('reads the conditional checks, and refuses them without a summary, or one not among the checks, the summary, a blank or a repeat (T4617)', () => {
@@ -305,7 +305,7 @@ test('the shipped repos.json leaves teamrig\'s windows and macOS test legs condi
 
 test('the shipped repos.json requires every teamrig-pane Node 24 test leg, now its main runs Node 24 only (T5288)', () => {
   // T4033 moved the pane to Node 24 only, so a run lacking a Node 24 leg is not green, even with its summary passed.
-  const pane = profileFor(readProfiles(), 'teamrig/teamrig-pane');
+  const pane = profileFor(readProfiles(), 'teamrig/ui');
   assert.deepEqual(pane.conditional, []);
   assert.deepEqual(pane.checks.filter(name => name.includes('node 22')), []);
   const job = (name: string): Job => ({ name, status: 'completed', conclusion: 'success', runId: 1, runAttempt: 1, started: true });
@@ -338,9 +338,10 @@ test('refuses an alias that is no <owner>/<repo> name, or a name that would find
 test('the shipped repos.json finds each repo under the name it had before the move as well', () => {
   const profiles = readProfiles();
   assert.equal(profileFor(profiles, 'teamrig/teamrig'), profileFor(profiles, 'GeneralA6/teamrig'));
-  assert.equal(profileFor(profiles, 'teamrig/teamrig-pane'), profileFor(profiles, 'GeneralA6/teamrig-pane'));
+  assert.equal(profileFor(profiles, 'teamrig/ui'), profileFor(profiles, 'GeneralA6/teamrig-pane'));
+  assert.equal(profileFor(profiles, 'teamrig/ui'), profileFor(profiles, 'teamrig/teamrig-pane'));
   assert.equal(profileFor(profiles, 'teamrig/relay'), profileFor(profiles, 'teamrig/teamrig-relay'));
-  assert.deepEqual(repoSlugs(profiles), ['teamrig/teamrig', 'teamrig/teamrig-pane', 'teamrig/relay']);
+  assert.deepEqual(repoSlugs(profiles), ['teamrig/teamrig', 'teamrig/ui', 'teamrig/relay']);
 });
 
 test('the shipped repos.json lets ship open and merge relay pull requests on its CI jobs (T5879, renamed T7224)', () => {

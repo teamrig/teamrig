@@ -29,8 +29,8 @@
     "pullSections": ["Reach", "Risks"],
     "release": { "head": "release-please--branches--main--components--teamrig", "changelog": "CHANGELOG.md", "queue": true }
   },
-  "teamrig/teamrig-pane": {
-    "aliases": ["GeneralA6/teamrig-pane"],
+  "teamrig/ui": {
+    "aliases": ["teamrig/teamrig-pane", "GeneralA6/teamrig-pane"],
     "main": "main",
     "gate": "ci",
     "checks": [
