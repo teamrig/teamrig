@@ -104,6 +104,29 @@ export interface WorktreeGit {
   originUrl(dir: string): string | undefined;
   /** Sets `key` in the repository's own config (`--local`) to exactly `values`, in order, replacing any it held. */
   setLocalConfig(dir: string, key: string, values: readonly [string, ...string[]]): GitOutcome;
+  /**
+   * Every key and value in the repository's own config (`--local`) whose key matches the regular expression `keyPattern`,
+   * in the config's order, a key set many times once per value: none when no key matches.
+   */
+  localConfigMatching(dir: string, keyPattern: string): readonly LocalConfigEntry[] | undefined;
+}
+
+/** One value of a key in a repository's config. */
+export interface LocalConfigEntry {
+  /** The key as git prints it: section and name lowercased, a subsection as written, such as `credential.https://forge.test.helper`. */
+  readonly key: string;
+  readonly value: string;
+}
+
+/**
+ * The output of `git config -z --get-regexp`: each entry is the key, a line break, the value, then NUL; a key with no
+ * value at all (`[section] key`) has no line break, and reads as an empty value.
+ */
+export function parseConfigEntries(text: string): LocalConfigEntry[] {
+  return fields(text).map((entry) => {
+    const end = entry.indexOf('\n');
+    return end === -1 ? { key: entry, value: '' } : { key: entry.slice(0, end), value: entry.slice(end + 1) };
+  });
 }
 
 const BRANCH_REF = 'refs/heads/';
@@ -366,6 +389,17 @@ export function worktreeGit(run: GitRunner): WorktreeGit {
         set = outcome(run(dir, ['config', '--local', '--add', key, value]), 'git config');
       }
       return set;
+    },
+    localConfigMatching(dir, keyPattern) {
+      if (keyPattern.startsWith('-')) {
+        return undefined;
+      }
+      // -z: each entry ends in NUL, so a value holding a line break stays one. Exit 1: no key matches.
+      const read = ask(dir, ['config', '--local', '-z', '--get-regexp', keyPattern]);
+      if (read.status === 1 && read.unanswered === undefined) {
+        return [];
+      }
+      return read.status === 0 ? parseConfigEntries(read.stdout) : undefined;
     },
   };
 }

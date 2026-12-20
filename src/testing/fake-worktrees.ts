@@ -1,6 +1,6 @@
 import { basename, dirname, resolve } from 'node:path';
 import type { EntryKind, MoveProbe, ProgramsRead, TreeEntry, WorktreeFiles } from '../worktree/files.ts';
-import type { GitOutcome, LocalBranch, LoggedCommit, WorktreeEntry, WorktreeGit } from '../worktree/git.ts';
+import type { GitOutcome, LocalBranch, LocalConfigEntry, LoggedCommit, WorktreeEntry, WorktreeGit } from '../worktree/git.ts';
 import type { WorktreePorts } from '../worktree/remove.ts';
 
 /** One thing in a fake tree: a folder, a file, or a link (a symlink or a junction) to `target`. */
@@ -218,6 +218,8 @@ export interface FakeGitAnswers {
   readonly origin?: string | undefined;
   /** The config key whose `setLocalConfig` fails; every other one is set. */
   readonly configFailsOn?: string | undefined;
+  /** The repository's own config, in order. Left out: git cannot read it. */
+  readonly localConfig?: readonly LocalConfigEntry[] | undefined;
 }
 
 /** A `WorktreeGit` with set answers, which records each step that would change something. */
@@ -366,6 +368,11 @@ export class FakeWorktreeGit implements WorktreeGit {
   setLocalConfig(dir: string, key: string, values: readonly [string, ...string[]]): GitOutcome {
     this.steps.push(`config --local ${key} = ${values.map((value) => JSON.stringify(value)).join(', ')} in ${dir}`);
     return this.answers.configFailsOn === key ? { ok: false, reason: 'could not lock config file' } : { ok: true };
+  }
+
+  localConfigMatching(_dir: string, keyPattern: string): readonly LocalConfigEntry[] | undefined {
+    const pattern = new RegExp(keyPattern, 'u');
+    return this.answers.localConfig?.filter((entry) => pattern.test(entry.key));
   }
 }
 
