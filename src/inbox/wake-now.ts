@@ -96,7 +96,7 @@ export interface ReceiverWake {
  * `wake.batchSeconds` old (src/wake/asks.ts), at the first tick of its tab's wake hand after that, so the slowest team
  * of the receivers sets it.
  */
-export function wakeWithinMinutes(wakes: readonly ReceiverWake[]): number {
+function wakeWithinMinutes(wakes: readonly ReceiverWake[]): number {
   const batchMs = Math.max(...wakes.map((wake) => wake.batchSeconds)) * SECOND_MS;
   return Math.max(1, Math.ceil((batchMs + WAKE_TICK_MS) / MINUTE_MS));
 }
