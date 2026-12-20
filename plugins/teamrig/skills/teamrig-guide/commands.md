@@ -7963,7 +7963,7 @@ the kit, as `teamrig kit install` does (the release `--tag` and `--commit` name 
 written and `teamrig` put on your PATH), or `UNCHANGED` when the kit home already runs this version; then every AI CLI
 teamrig ships an adapter for, as `teamrig setup hosts` does, or only the one `--host` names; then the task UI for
 those AI CLIs (`STEP task UI`). An AI CLI whose program installs plugins gets it docked: the `teamrig-ui` plugin from
-the `teamrig-pane` marketplace (`teamrig/teamrig-pane`), `UNCHANGED` where it is installed. A machine still on the
+the `teamrig-pane` marketplace (`teamrig/ui`), `UNCHANGED` where it is installed. A machine still on the
 pane's old name, `teamrig-pane`, has that install uninstalled; one installed for a single project is named in a `NOTE`
 for you to uninstall there. Every other AI CLI found shares one line for the standalone UI `teamrig ui` starts: the
 release this teamrig pins, fetched into the kit home and held to its sha256, never started by the install.

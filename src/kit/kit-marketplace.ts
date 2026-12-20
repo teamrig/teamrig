@@ -6,7 +6,7 @@
 export const KIT_MARKETPLACE = { name: 'teamrig', repository: 'teamrig/teamrig' } as const;
 
 /**
- * The marketplace the docked task pane installs from on a host that loads plugins: the name the teamrig-pane
+ * The marketplace the docked task pane installs from on a host that loads plugins: the name the teamrig/ui
  * repository's catalog gives it, and that repository.
  */
-export const PANE_MARKETPLACE = { name: 'teamrig-pane', repository: 'teamrig/teamrig-pane' } as const;
+export const PANE_MARKETPLACE = { name: 'teamrig-pane', repository: 'teamrig/ui' } as const;

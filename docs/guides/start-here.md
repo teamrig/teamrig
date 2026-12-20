@@ -18,7 +18,7 @@ Install teamrig, and teamrig-pane to keep your tasks beside the conversation:
 claude plugin marketplace add teamrig/teamrig
 claude plugin install teamrig@teamrig
 
-claude plugin marketplace add teamrig/teamrig-pane
+claude plugin marketplace add teamrig/ui
 claude plugin install teamrig-pane@teamrig-pane
 ```
 

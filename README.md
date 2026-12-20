@@ -27,7 +27,7 @@ claude plugin install teamrig@teamrig
 On Windows, add teamrig-pane to keep your tasks beside the conversation:
 
 ```sh
-claude plugin marketplace add teamrig/teamrig-pane
+claude plugin marketplace add teamrig/ui
 claude plugin install teamrig-pane@teamrig-pane
 ```
 
