@@ -1149,8 +1149,9 @@ act on. Then, once a day and before the deadline, it trims by `budget.weekTrim`:
 In a shared tree of teams, the root team's day start asks for the whole tree: its one card lists every team's moves
 under the team's name, and its record keeps each sub-team's part. A sub-team whose root trims never asks a card of its
 own: its day start applies the part the root's run recorded for it, once per run, telling its lead what moved and
-what it skipped. A task its lead changed since the card (replanned, started, re-prioritised, now waited on) keeps its
-week. With the root's `budget.weekTrim` `off`, a sub-team trims its part by itself. With no week plan in force there
+what it skipped. The keep rules run again in the sub-team's own register first, so a task kept there now (a
+blocker, p0, started, waited on, exempted, due or needed) stays, whatever the record says; so does one its lead
+replanned or re-prioritised since the card. With the root's `budget.weekTrim` `off`, a sub-team trims its part by itself. With no week plan in force there
 is nothing to trim, and the run says so.
 
 Its lines go to stdout and to the `runs.log` in the team's `state/week-trim` folder, since a hidden run's output is
