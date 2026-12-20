@@ -466,6 +466,20 @@ describe('teamrig open', () => {
     assert.deepEqual(processes.started, []);
   });
 
+  it('refuses a session its launcher runs in a tab though its record names a Claude Code that ended, as when its start hook timed out (T7569)', async () => {
+    const kit = new CliHarness(TEAM);
+    await recordStart(kit, 6800);
+    const launcher = { pid: 20, parentPid: 10, name: 'node.exe', commandLine: launchArgv().join(' ') };
+    const sessionProcesses = new FakeSessionProcesses()
+      .add({ pid: 10, parentPid: 1, name: 'WindowsTerminal.exe', commandLine: 'wt' }, Date.parse('2030-01-08T08:00:00Z'))
+      .add(launcher, Date.parse('2030-01-08T09:00:00Z'))
+      .add({ pid: 6700, parentPid: 20, name: 'claude.exe', commandLine: 'claude' }, Date.parse('2030-01-08T09:00:01Z'));
+    const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
+    const refused = await kit.run(['open', 'alpha'], { probe: FOLDERS, processes, platform: 'win32', sessionProcesses, memory: new FakeHostMemory().lists([]) });
+    assert.deepEqual([refused.code, refused.stdout], [EXIT.refused, [liveLine(6700)]]);
+    assert.deepEqual(processes.started, []);
+  });
+
   it('refuses a session while the system cannot tell whether its recorded Claude Code still runs, so it gets no second tab (T4041)', async () => {
     const undescribed = new FakeSessionProcesses().add({ pid: 6900, parentPid: 1, name: 'claude.exe', commandLine: 'claude' }).failLookups(1);
     for (const [cause, unsure] of [

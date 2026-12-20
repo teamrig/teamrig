@@ -32,7 +32,7 @@ async function arm(record: object | undefined, commandLine: string, parent = 1):
     .add({ pid: TUI, parentPid: 1, name: 'claude.exe', commandLine: 'claude' })
     .add({ pid: WORKER, parentPid: parent, name: 'claude.exe', commandLine });
   const runtime = kit.runtime({ sessionProcesses: processes, memory: new FakeHostMemory().lists(ROWS(parent)) });
-  return forkedOutsideTab(runtime, { sessions: SESSIONS }, IDS, 'alpha', WORKER);
+  return forkedOutsideTab(runtime, { sessions: SESSIONS, team: 'app' }, IDS, 'alpha', WORKER);
 }
 
 describe('a Stop hook in a forked worker outside the tab, which arms no restart', () => {
@@ -55,7 +55,7 @@ describe('a Stop hook in a forked worker outside the tab, which arms no restart'
       .add({ pid: TUI, parentPid: 1, name: 'claude.exe', commandLine: 'claude' })
       .add({ pid: WORKER, parentPid: 1, name: 'claude.exe', commandLine: FORK });
     const runtime = kit.runtime({ sessionProcesses: processes, memory: new FakeHostMemory().lists(undefined) });
-    assert.equal(await forkedOutsideTab(runtime, { sessions: SESSIONS }, IDS, 'alpha', WORKER), false);
+    assert.equal(await forkedOutsideTab(runtime, { sessions: SESSIONS, team: 'app' }, IDS, 'alpha', WORKER), false);
   });
 
   it('is not a fork of another conversation, or a Claude Code that is no fork', async () => {
@@ -68,7 +68,7 @@ describe('a Stop hook in a forked worker outside the tab, which arms no restart'
     await new SessionRecordStore(kit.files, { sessions: SESSIONS }).write('alpha', LIVE);
     const processes = new FakeSessionProcesses(TUI).add({ pid: TUI, parentPid: 1, name: 'claude.exe', commandLine: 'claude' });
     const runtime = kit.runtime({ sessionProcesses: processes, memory: new FakeHostMemory().lists([TUI_ROW]) });
-    assert.equal(await forkedOutsideTab(runtime, { sessions: SESSIONS }, IDS, 'alpha', TUI), false);
+    assert.equal(await forkedOutsideTab(runtime, { sessions: SESSIONS, team: 'app' }, IDS, 'alpha', TUI), false);
   });
 
   it('is not the background job the tab handed its conversation to: the job runs the session', async () => {
@@ -81,6 +81,6 @@ describe('a Stop hook in a forked worker outside the tab, which arms no restart'
       .add({ pid: HOST, parentPid: 1, name: 'claude', commandLine: `claude bg-pty-host --bg-pty-host /tmp/d/pty/job.sock 77 25 -- ${job}` })
       .add({ pid: WORKER, parentPid: HOST, name: 'claude.exe', commandLine: job });
     const runtime = kit.runtime({ sessionProcesses: processes, memory: new FakeHostMemory().lists(ROWS(HOST)) });
-    assert.equal(await forkedOutsideTab(runtime, { sessions: SESSIONS }, IDS, 'alpha', WORKER), false);
+    assert.equal(await forkedOutsideTab(runtime, { sessions: SESSIONS, team: 'app' }, IDS, 'alpha', WORKER), false);
   });
 });

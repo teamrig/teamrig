@@ -6,7 +6,7 @@ import type { StartKind } from '../../ports/host/index.ts';
 import { SessionRecordStore, type SessionRecord } from '../../sessions/record.ts';
 import { hostIdOf, hostNameOf, hostStartModesOf, recordHostNameOf } from '../host.ts';
 import type { Kit } from '../kit.ts';
-import { isLiveRunOwn, liveRunOf, type LiveRun } from '../live-run.ts';
+import { isLiveRunOwn, liveRunHostNameOf, liveRunOf, type LiveRun } from '../live-run.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { hookSession } from '../session-process.ts';
 
@@ -61,7 +61,7 @@ export async function recordSessionStart(
     if (look.kind === 'running') {
       const live = look.run;
       // Its own tree, a fork of its conversation or the background job it handed it to is no second one.
-      return { failure: undefined, duplicate: (await isLiveRunOwn(runtime, live, sessionPid)) ? undefined : duplicateText(id, sessionPid, live, { live: recordHostNameOf(runtime, live.record), own: hostNameOf(runtime) }) };
+      return { failure: undefined, duplicate: (await isLiveRunOwn(runtime, live, sessionPid)) ? undefined : duplicateText(id, sessionPid, live, { live: liveRunHostNameOf(runtime, live), own: hostNameOf(runtime) }) };
     }
     if (look.kind === 'unknown') {
       // Overwriting it could take the record off a tab that still runs, and its wakes and closes with it (T4041).

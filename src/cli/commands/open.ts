@@ -39,7 +39,7 @@ import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../arg
 import { admitBusyText, admitTab, dropTabHold } from '../headroom.ts';
 import { cacheBinOf, childEnvOf, hostNameOf, launcherOf, launchHostOf, modeVariablesOf, recordHostNameOf, tabOpenerOf } from '../host.ts';
 import { findTeam, issueText, loadedConfig, openKit, reloadTeamConfig, requireConfig, rosterOf, sessionIdOf, teamZone, type Kit } from '../kit.ts';
-import { liveRunOf, liveRunText, unknownRunText } from '../live-run.ts';
+import { liveRunHostNameOf, liveRunOf, liveRunText, unknownRunText } from '../live-run.ts';
 import { movedRefusal } from '../moved-guard.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { launchListing, type LaunchListing } from '../skill-listing.ts';
@@ -372,7 +372,7 @@ async function reopenOf(runtime: CliRuntime, config: KitConfig, closed: CloseRec
 async function refuseLiveRun(runtime: CliRuntime, kit: Kit, roster: Roster, id: string, name: string): Promise<void> {
   const look = await liveRunOf(runtime, kit.paths, roster.ids, id);
   if (look.kind === 'running') {
-    throw new RefusedError(liveRunText(name, id, look.run, recordHostNameOf(runtime, look.run.record)));
+    throw new RefusedError(liveRunText(name, id, look.run, liveRunHostNameOf(runtime, look.run)));
   }
   if (look.kind === 'unknown') {
     throw new RefusedError(unknownRunText(name, id, look, recordHostNameOf(runtime, look.record)));

@@ -778,3 +778,17 @@ export function hostNameOf(runtime: Pick<CliRuntime, 'host' | 'shippedHosts' | '
 export function recordHostNameOf(runtime: Pick<CliRuntime, 'shippedHosts'>, record: Pick<SessionRecord, 'host'>): string {
   return runtime.shippedHosts[record.host ?? DEFAULT_HOST]?.name ?? UNNAMED_HOST;
 }
+
+/**
+ * The name of the shipped host whose session program `process` is, for a run found with no record to name it (T7569):
+ * the first shipped adapter whose launcher tells it as one of its sessions, else the running host's name. It never
+ * refuses: a word in a text is no reason to stop a command.
+ */
+export function processHostNameOf(runtime: Pick<CliRuntime, 'host' | 'shippedHosts' | 'env' | 'platform'>, process: RunningProgram): string {
+  const seen = { env: runtime.env, platform: runtime.platform };
+  const shipped = Object.values(runtime.shippedHosts).find((host) => {
+    const { launcher } = host.ports(seen);
+    return !isUnsupported(launcher) && launcher.isSessionProcess(process);
+  });
+  return shipped?.name ?? hostNameOf(runtime);
+}

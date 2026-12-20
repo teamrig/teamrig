@@ -61,7 +61,7 @@ export interface RestartScope {
  * tab that ends no turn after it arms no restart at all, which is safer than arming the worker. False for the
  * background job the tab handed its conversation to (`isHandedOffJob`): the job runs the session itself.
  */
-export async function forkedOutsideTab(runtime: CliRuntime, paths: Pick<TeamPaths, 'sessions'>, ids: readonly string[], id: string, pid: number | undefined): Promise<boolean> {
+export async function forkedOutsideTab(runtime: CliRuntime, paths: Pick<TeamPaths, 'sessions' | 'team'>, ids: readonly string[], id: string, pid: number | undefined): Promise<boolean> {
   if (pid === undefined) {
     return false;
   }
