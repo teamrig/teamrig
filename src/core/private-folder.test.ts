@@ -3,7 +3,7 @@ import { chmod, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { modeText, NO_POSIX_MODES, nodePrivateFolder, posixPrivateFolder, privateFolderLine, privateFolderReport, privateFolderWrote, reportedPrivateFolder, type PosixFolderOps, type PosixFolderStat } from './private-folder.ts';
+import { modeText, NO_POSIX_MODES, nodeFolderOps, nodePrivateFolder, PRIVATE_FOLDER_MODE, posixPrivateFolder, privateFolderLine, privateFolderReport, privateFolderWrote, reportedPrivateFolder, type PosixFolderOps, type PosixFolderStat } from './private-folder.ts';
 
 const OWN_UID = 1000;
 const KIT = '/srv/user/.teamrig';
@@ -143,6 +143,39 @@ describe('nodePrivateFolder on this machine (T7239)', () => {
       }
       await assert.rejects(folder.ensure(file), { message: `${file} is not a folder` });
       await assert.rejects(folder.ensure(join(file, '.teamrig')), { code: 'ENOTDIR' });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('nodeFolderOps on this machine, on every platform (T7239)', () => {
+  const ops = nodeFolderOps(OWN_UID);
+
+  it('makes nested folders, stats a folder, and gives undefined for a missing path', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'teamrig-private-'));
+    try {
+      const kit = join(root, 'nested', '.teamrig');
+      assert.equal(await ops.stat(kit), undefined);
+      await ops.makeFolder(kit, PRIVATE_FOLDER_MODE);
+      const found = await ops.stat(kit);
+      assert.ok(found !== undefined);
+      assert.equal(found.mode & FOLDER_TYPE, FOLDER_TYPE);
+      assert.equal(typeof found.uid, 'number');
+      await ops.chmod(kit, PRIVATE_FOLDER_MODE);
+      assert.equal(ops.uid, OWN_UID);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a file in the folder\'s place and passes on an error other than a missing path', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'teamrig-private-'));
+    try {
+      const file = join(root, 'file');
+      await writeFile(file, '');
+      await assert.rejects(ops.stat(file), { message: `${file} is not a folder` });
+      await assert.rejects(ops.stat(`${root}\0bad`), { code: 'ERR_INVALID_ARG_VALUE' });
     } finally {
       await rm(root, { recursive: true, force: true });
     }

@@ -112,21 +112,24 @@ async function folderStatOf(path: string): Promise<PosixFolderStat | undefined> 
   }
 }
 
+/** The real filesystem's folder steps for the user `uid`. */
+export function nodeFolderOps(uid: number): PosixFolderOps {
+  return {
+    stat: folderStatOf,
+    makeFolder: async (path, mode) => {
+      await mkdir(path, { recursive: true, mode });
+    },
+    chmod,
+    uid,
+  };
+}
+
 /** The real filesystem: POSIX modes where the platform gives a user id, nothing on Windows. */
 export function nodePrivateFolder(platform: NodeJS.Platform, uid: number | undefined): PrivateFolder {
   if (platform === 'win32' || uid === undefined) {
     return NO_POSIX_MODES;
   }
-  return reportedPrivateFolder(
-    posixPrivateFolder({
-      stat: folderStatOf,
-      makeFolder: async (path, mode) => {
-        await mkdir(path, { recursive: true, mode });
-      },
-      chmod,
-      uid,
-    }),
-  );
+  return reportedPrivateFolder(posixPrivateFolder(nodeFolderOps(uid)));
 }
 
 /** The octal text of permission bits, `755`. */
