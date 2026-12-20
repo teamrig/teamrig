@@ -8,6 +8,8 @@ import { missingDenyLines, readDenyRules, readEffectiveDenyLines } from './deny-
 
 const HOME = '/u';
 const PROJECT = '/w/app';
+/** The tests' paths are POSIX spellings, so the files are told apart by POSIX rules. */
+const PLATFORM = 'linux';
 const USER = join(HOME, '.claude', 'settings.json');
 const SHARED = join(PROJECT, '.claude', 'settings.json');
 const LOCAL = join(PROJECT, '.claude', 'settings.local.json');
@@ -47,7 +49,7 @@ describe('readDenyRules', () => {
       [USER]: JSON.stringify({ permissions: { allow: ['Bash(git log)'], deny: ['Bash(env)', 7, 'Read(~/.npmrc)'] } }),
       [LOCAL]: JSON.stringify({ permissions: { deny: ['Read(//**/.env)'] } }),
     });
-    assert.deepEqual(await readDenyRules(JSON_RULES, files, HOME, PROJECT), [
+    assert.deepEqual(await readDenyRules(JSON_RULES, files, HOME, PROJECT, PLATFORM), [
       { kind: 'deny', path: USER, loads: 'always', deny: ['Bash(env)', 'Read(~/.npmrc)'] },
       { kind: 'deny', path: LOCAL, loads: 'always', deny: ['Read(//**/.env)'] },
     ]);
@@ -58,7 +60,7 @@ describe('readDenyRules', () => {
       [USER]: JSON.stringify({ model: 'opus' }),
       [SHARED]: JSON.stringify({ permissions: { deny: 'Bash(env)' } }),
     });
-    assert.deepEqual(await readDenyRules(JSON_RULES, files, HOME, PROJECT), [
+    assert.deepEqual(await readDenyRules(JSON_RULES, files, HOME, PROJECT, PLATFORM), [
       { kind: 'deny', path: USER, loads: 'always', deny: [] },
       { kind: 'deny', path: SHARED, loads: 'always', deny: [] },
     ]);
@@ -66,7 +68,7 @@ describe('readDenyRules', () => {
 
   it("marks a file the host cannot read unreadable with the host's problem, and skips a leading byte order mark", async () => {
     const files = new MemoryFiles({ [USER]: '{ not json', [LOCAL]: `\u{FEFF}${JSON.stringify({ permissions: { deny: ['Bash(env)'] } })}` });
-    assert.deepEqual(await readDenyRules(JSON_RULES, files, HOME, PROJECT), [
+    assert.deepEqual(await readDenyRules(JSON_RULES, files, HOME, PROJECT, PLATFORM), [
       { kind: 'unreadable', path: USER, loads: 'always', problem: 'not a JSON object' },
       { kind: 'deny', path: LOCAL, loads: 'always', deny: ['Bash(env)'] },
     ]);
@@ -80,18 +82,18 @@ describe('readDenyRules', () => {
       [join(RULES_FOLDER, 'c.deny')]: 'deny !',
       [join(PROJECT, 'project.deny')]: 'deny cat',
     });
-    assert.deepEqual(await readDenyRules(FOLDER_RULES, files, HOME, PROJECT), [
+    assert.deepEqual(await readDenyRules(FOLDER_RULES, files, HOME, PROJECT, PLATFORM), [
       { kind: 'deny', path: join(RULES_FOLDER, 'a.deny'), loads: 'always', deny: ['env'] },
       { kind: 'deny', path: join(RULES_FOLDER, 'b.deny'), loads: 'always', deny: ['printenv'] },
       { kind: 'unreadable', path: join(RULES_FOLDER, 'c.deny'), loads: 'always', problem: 'a rule never ends' },
       { kind: 'deny', path: join(PROJECT, 'project.deny'), loads: 'trusted-project', deny: ['cat'] },
     ]);
-    assert.deepEqual(await readDenyRules(FOLDER_RULES, new MemoryFiles({}), HOME, PROJECT), []);
+    assert.deepEqual(await readDenyRules(FOLDER_RULES, new MemoryFiles({}), HOME, PROJECT, PLATFORM), []);
   });
 
   it('reads a file two places name once, as when the project folder is the home folder (T6356)', async () => {
     const files = new MemoryFiles({ [USER]: JSON.stringify({ permissions: { deny: ['Bash(env)'] } }) });
-    assert.deepEqual(await readDenyRules(JSON_RULES, files, HOME, HOME), [{ kind: 'deny', path: USER, loads: 'always', deny: ['Bash(env)'] }]);
+    assert.deepEqual(await readDenyRules(JSON_RULES, files, HOME, HOME, PLATFORM), [{ kind: 'deny', path: USER, loads: 'always', deny: ['Bash(env)'] }]);
   });
 
   it('counts a file one place loads always and another only in a trusted project as always loaded, at its first place (T6356)', async () => {
@@ -105,9 +107,38 @@ describe('readDenyRules', () => {
       ],
     };
     const files = new MemoryFiles({ [shared]: 'deny env', [join(HOME, 'own.deny')]: 'deny printenv' });
-    assert.deepEqual(await readDenyRules(twice, files, HOME, PROJECT), [
+    assert.deepEqual(await readDenyRules(twice, files, HOME, PROJECT, PLATFORM), [
       { kind: 'deny', path: shared, loads: 'always', deny: ['env'] },
       { kind: 'deny', path: join(HOME, 'own.deny'), loads: 'always', deny: ['printenv'] },
+    ]);
+  });
+
+  /** Two places naming one file in two spellings, the first only in a trusted project; the files answer both. */
+  function twoSpellings(first: string, second: string): { rules: HostDenyRules; files: MemoryFiles } {
+    return {
+      rules: {
+        ...FOLDER_RULES,
+        places: () => [
+          { kind: 'file', loads: 'trusted-project', path: first },
+          { kind: 'file', loads: 'always', path: second },
+        ],
+      },
+      files: new MemoryFiles({ [first]: 'deny env', [second]: 'deny env' }),
+    };
+  }
+
+  it("reads a file two places spell apart by case or separator once on Windows, at its first spelling, always loaded (T6460)", async () => {
+    const { rules, files } = twoSpellings('C:\\Team\\Rules\\own.deny', 'c:/team/rules/OWN.deny');
+    assert.deepEqual(await readDenyRules(rules, files, 'C:\\Team', 'C:\\Work', 'win32'), [
+      { kind: 'deny', path: 'C:\\Team\\Rules\\own.deny', loads: 'always', deny: ['env'] },
+    ]);
+  });
+
+  it('reads two paths apart only by case as two files on Linux, whose files tell case apart (T6460)', async () => {
+    const { rules, files } = twoSpellings('/people/sam/rules/own.deny', '/people/sam/rules/OWN.deny');
+    assert.deepEqual(await readDenyRules(rules, files, '/people/sam', '/work', 'linux'), [
+      { kind: 'deny', path: '/people/sam/rules/own.deny', loads: 'trusted-project', deny: ['env'] },
+      { kind: 'deny', path: '/people/sam/rules/OWN.deny', loads: 'always', deny: ['env'] },
     ]);
   });
 });
@@ -151,7 +182,7 @@ describe('jsonSettingsDenyRules', () => {
     const invalid = rules.blockRules('{ secret-token-value', 'teamrig');
     assert.deepEqual(invalid, { ok: false, problem: 'not a JSON object' });
     const files = new MemoryFiles({ [managed]: JSON.stringify({ permissions: { deny: ['Bash(env)'] } }) });
-    assert.deepEqual(await readDenyRules(rules, files, HOME, PROJECT), [{ kind: 'deny', path: managed, loads: 'always', deny: ['Bash(env)'] }]);
+    assert.deepEqual(await readDenyRules(rules, files, HOME, PROJECT, PLATFORM), [{ kind: 'deny', path: managed, loads: 'always', deny: ['Bash(env)'] }]);
   });
 });
 
@@ -234,6 +265,7 @@ describe('readEffectiveDenyLines', () => {
       files,
       HOME,
       PROJECT,
+      PLATFORM,
     );
     assert.deepEqual(lines, { ok: true, value: ['env'] });
     assert.deepEqual(seen, [
@@ -241,6 +273,6 @@ describe('readEffectiveDenyLines', () => {
       `folder:always:deny printenv`,
       `file:trusted-project:deny cat`,
     ]);
-    assert.equal(await readEffectiveDenyLines(FOLDER_RULES, files, HOME, PROJECT), undefined);
+    assert.equal(await readEffectiveDenyLines(FOLDER_RULES, files, HOME, PROJECT, PLATFORM), undefined);
   });
 });
