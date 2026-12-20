@@ -232,6 +232,11 @@ describe('teamrig trim day', () => {
     assert.equal(await trimDayRun(kit), `week trim ${TODAY} (budget.weekTrim ask)`);
   });
 
+  it('trims nothing, and refuses nothing, for a team with no week plan in force', async () => {
+    const kit = new CliHarness({ ...DAY_TEAM, budget: { weekTrim: 'ask' } });
+    assert.equal(await trimDayRun(kit), `week trim ${TODAY} (budget.weekTrim ask)\nno week plan tagged: nothing to trim`);
+  });
+
   it('runs none while budget.weekTrim is off', async () => {
     const kit = new CliHarness({ ...DAY_TEAM, budget: { weekTrim: 'off' } });
     await overWeek(kit);

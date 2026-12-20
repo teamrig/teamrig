@@ -277,7 +277,7 @@ async function cardDefault(args: ParsedArgs, runtime: CliRuntime, team: Team, le
     await tellLead(runtime, team, lead, `Week trim ${today.day}: no answer by the deadline, so nothing moved (budget.weekTrimDefault skip).`);
     return closed;
   }
-  const read = movingOf((await trimNow(args, runtime)).trimmed);
+  const read = (await weekInForce(runtime, team)) ? movingOf((await trimNow(args, runtime)).trimmed) : undefined;
   if (read === undefined) {
     return closeCard(runtime, team, lead, card, 'no answer by the deadline, and nothing is left to move', `week trim ${today.day}: nothing to move`);
   }
@@ -319,6 +319,14 @@ async function settleCards(args: ParsedArgs, runtime: CliRuntime, team: Team, le
     lines.push(...(await cardDefault(args, runtime, team, lead, card, today)));
   }
   return lines;
+}
+
+/** The day start's line for a team with no week plan in force: nothing to trim, which is no failure of the run. */
+const NO_WEEK = 'no week plan tagged: nothing to trim';
+
+/** Whether the team has a week plan in force; a trim reads that week, and with none there is nothing to move. */
+async function weekInForce(runtime: CliRuntime, team: Team): Promise<boolean> {
+  return currentWeekOf(await team.register.snapshot(), new Date(runtime.clock.now()), team.zone) !== null;
 }
 
 /** Whether the day's trim already ran: a card titled today, or a run of the day start (auto) or a default today. */
@@ -373,7 +381,7 @@ export async function trimDay(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
   const today = trimDayOf(team.zone, team.config.wake.dayStartUtc, now);
   const lines = await settleCards(args, runtime, team, lead, today);
   if (now < trimDeadlineOf(today) && !(await ranToday(runtime, team, today))) {
-    lines.push(...(await dayTrim(args, runtime, team, lead, today, mode)));
+    lines.push(...((await weekInForce(runtime, team)) ? await dayTrim(args, runtime, team, lead, today, mode) : [NO_WEEK]));
   }
   const text = [`week trim ${today.day} (budget.weekTrim ${mode})`, ...lines];
   await runtime.files.append(trimRunLogOf(team), `${new Date(now).toISOString()} ${text.join(' | ')}\n`);
