@@ -10915,8 +10915,9 @@ FIVE-HOUR.
 
 Makes `teamrig statusline` Claude Code's status line on this machine. A plugin cannot set the status line, so this
 writes it into your own Claude Code settings (`settings.json` in `$CLAUDE_CONFIG_DIR`, else in `~/.claude`). It
-first writes a small launcher to `<kit home>/bin/statusline.mjs`, which each time it runs starts the kit launcher,
-which checks the current version before it runs it, else the installed plugin's CLI, so an update needs no new
+first writes a small launcher to `<kit home>/bin/statusline.mjs`, which each time it runs loads the kit launcher in
+its own process, which checks the current version before it runs it, else starts the installed plugin's CLI, so an
+update needs no new
 setup. Each refresh first runs a lean entry that draws the line from what the last full run kept for the session,
 while none of the files it read has changed and it is under a minute old; else, or with an older version that has
 no lean entry, it runs the full `teamrig statusline`. With no status line, the launcher becomes it. With one already there,
