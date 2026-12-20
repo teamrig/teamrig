@@ -249,7 +249,9 @@ Three shapes, split by the list:
   teamrig's own `p0`, for urgent work done right now: `check` flags an open one `URGENT`, so its owner parks the task
   in hand and starts it; a session held by its budget still wakes for it, and it goes on past the daily stop, helpers
   too. Above `p0` sits `blocker` (`--priority blocker`): something blocks the team, or does damage that cannot be
-  undone, so its owner drops everything and fixes it now. It goes wherever a `p0` goes, and more: `add` and `update`
+  undone, so its owner drops everything and fixes it now. A defect a session finds is a task with its issue that turn,
+  never "a fix task follows"; one that breaks installs or every call, or loses data, is added as a `blocker` and its
+  owner woken that turn, before its cause is read (core rule 4). It goes wherever a `p0` goes, and more: `add` and `update`
   refuse one with no description (what leaving it unfixed costs) or one that waits on, or comes after, another task
   that is no blocker itself (a plain wait at `p0` or lower); making a task a blocker posts its owner's leader and the lead a line with
   a wake ask; while its owner holds one it can take up (open or in progress, nothing it waits on), `start` and `set
