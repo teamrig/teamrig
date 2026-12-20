@@ -18,11 +18,15 @@ import { posix, win32 } from 'node:path';
 import {
   isRecord,
   skippedUserHookLine,
+  takenByMerge,
+  takenByRemoval,
+  teamrigLine,
   userHooksCounts,
   type HookLauncher,
   type HostDeps,
   type HostUserHooks,
   type JsonRecord,
+  type Taken,
   type UserHooksAnswer,
 } from '../../../plugin-api/index.ts';
 import { withBooleanKey, withBooleanKeyInEach, withBooleanKeyWhereSet, withStringsInRootList } from './config-toml.ts';
@@ -78,58 +82,6 @@ function posixWords(line: string): readonly string[] | undefined {
   if (word === '') return undefined;
   words.push(word);
   return words;
-}
-
-/** A path's last part, by either separator: a Windows line names the launcher with backslashes. */
-function lastPart(path: string): string {
-  return path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
-}
-
-/** Which of teamrig's lines an edit takes for its own. */
-interface Taken {
-  readonly launcher: HookLauncher;
-  /** Whether a launcher-form line naming this script is taken. */
-  readonly runs: (script: string) => boolean;
-  /** Whether a plugin-folder-form line, which names no kit home, is taken. */
-  readonly folderForm: boolean;
-}
-
-/** A merge takes every kit home's lines and the plugin-folder form: one teamrig writes the person's file. */
-function takenByMerge(launcher: HookLauncher): Taken {
-  return { launcher, runs: (script) => lastPart(script) === lastPart(launcher.path), folderForm: true };
-}
-
-/** A removal takes only the lines running this launcher, its path read as `path` compares one. */
-function takenByRemoval(launcher: HookLauncher, platform: HostDeps['platform']): Taken {
-  const key = platform === 'win32' ? (at: string) => win32.normalize(at).toLowerCase() : (at: string) => posix.normalize(at);
-  const own = key(launcher.path);
-  return { launcher, runs: (script) => key(script) === own, folderForm: false };
-}
-
-interface TeamrigLine {
-  /** The launcher's word for the entry script the line runs. */
-  readonly entry: string;
-  /** The CLI's words, from `hook` on. */
-  readonly rest: readonly string[];
-}
-
-/**
- * The entry and the CLI's words of a line's words past `node`: `<launcher> <entry flag> <entry> <event flag> <event>
- * <words>` in the launcher form, `<folder>/<entry script> <words>` in the plugin-folder form; undefined for any other.
- */
-function teamrigLine(words: readonly string[], taken: Taken): TeamrigLine | undefined {
-  const { launcher } = taken;
-  const [script, ...after] = words;
-  if (script === undefined) return undefined;
-  if (lastPart(script) === lastPart(launcher.path)) {
-    const [entryFlag, entry, eventFlag, event, ...rest] = after;
-    const known = entry !== undefined && [...launcher.entries.values()].includes(entry);
-    const ours = entryFlag === launcher.entryFlag && eventFlag === launcher.eventFlag && event !== undefined && known;
-    return ours && taken.runs(script) ? { entry, rest } : undefined;
-  }
-  if (!taken.folderForm) return undefined;
-  const below = [...launcher.entries].find(([path]) => script.endsWith(`/${path}`));
-  return below === undefined ? undefined : { entry: below[1], rest: after };
 }
 
 /** The handler's identity when the edit takes it: its event, matcher, entry and words; undefined for any other. */
