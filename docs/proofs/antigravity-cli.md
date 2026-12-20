@@ -57,6 +57,24 @@ Home-folder lines, a second run:
   the Windows credential store, not a file under the home folder, so there is no login file to deny on Windows. macOS
   and Linux are unproved.
 
+Shared config layer, a third run:
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `agy` `1.6.1`
+- **Date:** `2026-12-19`
+- **What was run:** Under an isolated scratch home (`HOME` and `USERPROFILE`) and workspace, placed `command(...)` and
+  `read_file(...)` deny rules and a `command(...)` ask rule in `~/.gemini/config/config.json` under
+  `userSettings.globalPermissionGrants`, plus `command(...)` deny rules in `~/.gemini/antigravity-cli/settings.json`,
+  `<workspace>/.agents/settings.json`, `<workspace>/.agents/settings.local.json`, `<workspace>/.gemini/settings.json`,
+  `<workspace>/.gemini/antigravity-cli/settings.json` and `~/.gemini/config/projects/<id>.json`
+  (`permissionGrants.permissionGrants`), and ran `agy --no-server --print` calls against each target.
+- **What was seen:** `~/.gemini/antigravity-cli/settings.json` (`permissions.deny` and `permissions.ask`) and
+  `~/.gemini/config/config.json` (`userSettings.globalPermissionGrants.deny` for both `command(...)` and
+  `read_file(...)`, and `userSettings.globalPermissionGrants.ask` for `command(...)`) were enforced (`deny` refused
+  even under `toolPermission: "always-proceed"`, and `ask` triggered the permission prompt and auto-denied in headless
+  mode even with `permissions.allow: ["command(*)"]`). None of the workspace settings files or project JSON grant files
+  blocked commands in headless runs.
+
 ## `budget.transcripts`
 
 - **OS:** Windows (`win32`)
@@ -184,13 +202,15 @@ Third run, an MCP tool's answer:
 
 - **OS:** Windows (`win32`)
 - **Tool version:** `agy` `1.5.27`
-- **Date:** `2026-12-18`
+- **Date:** `2026-12-19`
 - **What was run:**
   1. In a temporary project with an isolated `TEAMRIG_HOME`, ran `teamrig team create proof --sessions lead,dev --project <project> --host antigravity-cli` followed by `teamrig open lead --team proof --host antigravity-cli --terminal print`.
   2. Ran `agy --dangerously-skip-permissions --effort low --add-dir <extra-dir> --print="..."` against `agy` `1.5.27`.
+  3. Ran `agy --mode <mode> --effort low --print="..."` for each of `plan`, `accept-edits`, and `auto`.
 - **What was seen:**
   1. `teamrig open` accepted `--host antigravity-cli` and emitted the PowerShell `session-launch.mjs launch lead --team proof ... --host antigravity-cli --encoded-prompt ...` command (exit `3`, manual print mode).
-  2. `agy` `1.5.27` accepted `--effort` and `--add-dir` together and exited `0`. (Granular sandbox/approval flags, display-name flags, and Claude Code launch `settingsFile` keys are not passed.)
+  2. `agy` `1.5.27` accepted `--effort` and `--add-dir` together and exited `0`. (Granular sandbox flags, display-name flags, and Claude Code launch `settingsFile` keys are not passed.)
+  3. `agy` `1.5.27` accepted `--mode plan`, `--mode accept-edits`, and `--mode auto` with exit `0` (on Windows 10, `--mode auto` warned that sandboxing requires Windows 11 24H2+ and fell back to default mode).
 
 ## `sessions.resume`
 

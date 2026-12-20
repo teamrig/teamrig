@@ -13,6 +13,7 @@ import {
   costText,
   decideWake,
   effectivePriority,
+  isAwake,
   isNews,
   isWakeWorthy,
   NO_SETTLED_MOMENTS,
@@ -343,6 +344,53 @@ describe('openedWakeState', () => {
   it('does not count a parked task among what the resumed tab knows (T2090)', () => {
     const tasks = tasksOf(p1({ ...parkedFacts(NOW) }), p1({ id: 'T2' }));
     assert.deepEqual(openedWakeState(opened(tasks, QUIET)).known, ['T2']);
+  });
+});
+
+describe('a cleared wait past wake.priority (#2993)', () => {
+  const LATER = NOW + 60 * MINUTE;
+  /** A p2 task of alpha's, past the cap of 1, waiting until 10:30, untouched by alpha since 09:00. */
+  const timed = (overrides: Partial<Task> = {}): Task =>
+    testTask({ priority: 2, status: 'waiting', waits: [{ kind: 'time', at: '2030-01-08 10:30' }], ownerSeenAt: '2030-01-08T09:00:00.000Z', ...overrides });
+  const idsOf = (decision: ReturnType<typeof decideWake>): readonly string[] => (decision.verdict.kind === 'wake' ? decision.verdict.tasks.map((task) => task.id) : []);
+
+  it('wakes the owner once its time wait passes or the task it waits on finishes, while the rest is awake', () => {
+    const before = decideWake(input(tasksOf(timed()), QUIET, { batchMs: 0, awake: true }));
+    assert.deepEqual(before.verdict, { kind: 'none' });
+    assert.deepEqual(idsOf(decideWake(input(tasksOf(timed()), before.state, { now: LATER, batchMs: 0, awake: true }))), ['T1']);
+    const onFix = timed({ waits: [{ kind: 'task', id: 'T2' }] });
+    const fix = testTask({ id: 'T2', owner: 'bravo', status: 'in-progress' });
+    const open = decideWake(input(tasksOf(onFix, fix), QUIET, { batchMs: 0, awake: true }));
+    assert.deepEqual(open.verdict, { kind: 'none' });
+    const fixed = { ...fix, status: 'done' as const, statusAt: '2030-01-08T10:30:00.000Z', updatedBy: 'bravo' };
+    assert.deepEqual(idsOf(decideWake(input(tasksOf(onFix, fixed), open.state, { now: LATER, batchMs: 0, awake: true }))), ['T1']);
+  });
+
+  it('keeps the priority rule while a rest caps the wake, and for an approval answered', () => {
+    const before = decideWake(input(tasksOf(timed()), QUIET, { batchMs: 0 }));
+    assert.deepEqual(decideWake(input(tasksOf(timed()), before.state, { now: LATER, batchMs: 0 })).verdict, { kind: 'none' }, 'a rest that is not awake');
+    const answered = timed({ waits: [ON_LEAD], answer: { ...APPROVED, at: '2030-01-08T10:30:00.000Z' } });
+    const asked = decideWake(input(tasksOf(timed({ waits: [ON_LEAD] })), QUIET, { batchMs: 0, awake: true }));
+    assert.deepEqual(decideWake(input(tasksOf(answered), asked.state, { now: LATER, batchMs: 0, awake: true })).verdict, { kind: 'none' });
+  });
+
+  it("wakes nothing while the week's stop holds the session, quiet hours and the budget's hold aside", () => {
+    const awake = isAwake({ held: false, quiet: false, weekStopped: true });
+    const before = decideWake(input(tasksOf(timed()), QUIET, { batchMs: 0, awake }));
+    assert.deepEqual(decideWake(input(tasksOf(timed()), before.state, { now: LATER, batchMs: 0, awake })).verdict, { kind: 'none' });
+  });
+
+  it('fires exactly once across a /clear, whose new tab rebuilds the wake state, and a resumed open', () => {
+    const before = decideWake(input(tasksOf(timed()), QUIET, { batchMs: 0, awake: true }));
+    const woke = decideWake(input(tasksOf(timed()), before.state, { now: LATER, batchMs: 0, awake: true }));
+    assert.deepEqual(idsOf(woke), ['T1']);
+    const cleared = decideWake(input(tasksOf(timed()), woke.state, { tab: 'tab-2', now: LATER + MINUTE, batchMs: 0, awake: true }));
+    assert.deepEqual(cleared.verdict, { kind: 'none' });
+    const next = decideWake(input(tasksOf(timed()), cleared.state, { tab: 'tab-2', now: LATER + 30 * MINUTE, batchMs: 0, awake: true }));
+    assert.deepEqual(next.verdict, { kind: 'none' }, 'the first check in the new tab took it as known');
+    const opened = openedWakeState({ ...input(tasksOf(timed()), woke.state, { now: LATER, awake: true }), tab: 'tab-3' });
+    assert.deepEqual(opened.known, ['T1']);
+    assert.deepEqual(decideWake(input(tasksOf(timed()), opened, { tab: 'tab-3', now: LATER + 30 * MINUTE, batchMs: 0, awake: true })).verdict, { kind: 'none' });
   });
 });
 

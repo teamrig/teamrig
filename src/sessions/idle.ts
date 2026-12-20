@@ -9,7 +9,7 @@ import { asksDecision, inputTextOf } from '../tabs/status.ts';
 import { replyOf } from '../turn-log/reply.ts';
 import type { WakeAsk } from '../wake/asks.ts';
 import { startableTasks } from '../wake/day-start.ts';
-import { isNews, type WakeRest } from '../wake/decide.ts';
+import { clearedWaitWakes, isAwake, isNews, type WakeRest } from '../wake/decide.ts';
 import type { RestExemption } from '../wake/exempt.ts';
 import { exemptedWork } from '../register/waited-on.ts';
 import { startableUnderGate, type StartGate } from '../wake/start-gate.ts';
@@ -113,16 +113,20 @@ export interface SoonTimeWait {
 
 /**
  * The soonest time wait of the session's own unfinished tasks within `maxPriority` that ends after `now` and within
- * `TIME_WAIT_GUARD_MINUTES`; undefined when none does.
+ * `TIME_WAIT_GUARD_MINUTES`; undefined when none does. While the session is `awake` a less urgent task's counts too:
+ * its end wakes the session whatever the task's priority (`clearedWaitWakes`), so closing it would only reopen it.
  */
-export function soonTimeWaitOf(tasks: ReadonlyMap<string, Task>, session: string, maxPriority: number, now: number, zone: TimeZone): SoonTimeWait | undefined {
+export function soonTimeWaitOf(tasks: ReadonlyMap<string, Task>, session: string, maxPriority: number, now: number, zone: TimeZone, awake = false): SoonTimeWait | undefined {
   const until = now + TIME_WAIT_GUARD_MINUTES * MS_PER_MINUTE;
   let soonest: SoonTimeWait | undefined;
   for (const task of tasks.values()) {
-    if (task.owner !== session || task.priority > maxPriority || task.status === 'done' || task.status === 'dropped') {
+    if (task.owner !== session || task.status === 'done' || task.status === 'dropped') {
       continue;
     }
     for (const reason of task.waits) {
+      if (task.priority > maxPriority && !clearedWaitWakes(task, awake, (cleared) => cleared === reason)) {
+        continue;
+      }
       const at = reason.kind === 'time' ? parseDeadline(reason.at, zone)?.getTime() : undefined;
       if (at !== undefined && at > now && at <= until && (soonest === undefined || at < soonest.at)) {
         soonest = { task, at };
@@ -212,7 +216,7 @@ export function reopenVerdict(input: ReopenInput): ReopenVerdict {
   if (waiting.length > 0) {
     return { kind: 'needed', waiting };
   }
-  const news = startableTasks(tasks, elsewhere, session, now, zone, parking, input.maxPriority, input.exemption).filter((task) => isNews(task, session, tasks, elsewhere, zone));
+  const news = startableTasks(tasks, elsewhere, session, now, zone, parking, input.maxPriority, input.exemption, isAwake(input.rest)).filter((task) => isNews(task, session, tasks, elsewhere, zone));
   const handed = startableUnderGate(news, tasks, elsewhere, now, zone, input.startGate);
   if (handed.length > 0) {
     return { kind: 'handed', tasks: handed };

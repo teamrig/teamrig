@@ -593,6 +593,26 @@ describe('teamrig idle-close', () => {
     assert.deepEqual(urgent.processes.ends, []);
   });
 
+  it("keeps open, awake, a session whose p2 time wait past wake.priority ends soon, and closes it under its budget's hold (#2993)", async () => {
+    const waitOn = async (alpha: Alpha): Promise<void> => {
+      ok(await alpha.kit.run(['add', '--title', 'Ship the release', '--description', 'what and why', '--priority', 'p2', '--owner', 'alpha', '--session', 'lead']));
+      ok(await alpha.kit.run(['set', 'T1', '--status', 'waiting', '--waits', 'time:2030-01-08 10:20', '--note', 'after the window', '--session', 'alpha']));
+    };
+    const config = { ...WAKES_P1, budget: HOLDING_BUDGET };
+    const awake = await runningAlpha(75, reply(40_000), undefined, config);
+    await waitOn(awake);
+    const kept = await idleClose(awake);
+    assert.match(kept.stdout.join('\n'), /^KEPT app-alpha \(session alpha\) waits until .+ on T1, under 30 min away/, [...kept.stdout, ...kept.stderr].join('\n'));
+    assert.deepEqual(awake.processes.ends, []);
+
+    const held = await runningAlpha(75, reply(40_000), undefined, config);
+    await holdAlpha(held.kit, CLAUDE_SESSION, LEAD_TAB);
+    await waitOn(held);
+    const closed = await idleClose(held);
+    assert.match(closed.stdout.join('\n'), /^CLOSED app-alpha \(session alpha\): quiet 75 min/, [...closed.stdout, ...closed.stderr].join('\n'));
+    assert.deepEqual(held.processes.ends, [{ pid: TAB.pid, how: 'ask' }]);
+  });
+
   it('keeps open a session with an urgent line waiting to wake it, in close and the pass alike', async () => {
     const alpha = await runningAlpha();
     const asks = new WakeAsks(alpha.kit.files, ASKS);

@@ -170,7 +170,7 @@ export function neverClosedWhy(config, roster, facts, id) {
  */
 export function startableOf(config, facts, id, cap) {
     const { tasks, elsewhere, now, zone, startGate } = facts;
-    return startableUnderGate(startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config), cap.maxPriority, cap.exemption), tasks, elsewhere, now, zone, startGate);
+    return startableUnderGate(startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config), cap.maxPriority, cap.exemption, cap.awake === true), tasks, elsewhere, now, zone, startGate);
 }
 /**
  * Whether `id` closes, with the checks in the order they cost: the delivery owner's role or a lead's that
@@ -218,7 +218,7 @@ export async function idleVerdictOf(runtime, config, roster, facts, id, options)
     if (hold !== undefined) {
         return keep(hold);
     }
-    const soon = soonTimeWaitOf(tasks, id, options.maxPriority, now, zone);
+    const soon = soonTimeWaitOf(tasks, id, options.maxPriority, now, zone, options.awake === true);
     if (soon !== undefined) {
         return keep(`waits until ${zone.clock(new Date(soon.at))} on ${soon.task.id}, under ${TIME_WAIT_GUARD_MINUTES} min away`);
     }

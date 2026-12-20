@@ -1,7 +1,7 @@
 import { unsupported } from "../../../plugin-api/index.js";
 import { AGENT_MARK, CHILD_ENVIRONMENT } from "./child-env.js";
 import { declaration } from "./declaration.js";
-import { launchArgs, PROGRAM } from "./launch-args.js";
+import { launchArgs, PROGRAM, RESTRICTIONS } from "./launch-args.js";
 import { backgroundJobSession, isAntigravitySessionProcess, isForkOf, sessionPlaceOf } from "./session-process.js";
 /** The variable's value trimmed, or undefined when it is unset or blank: a blank one tells nothing. */
 function told(env, name) {
@@ -18,6 +18,7 @@ export function antigravitySessionLauncher(env) {
         programName: declaration.name,
         program: PROGRAM,
         launchArgs,
+        restrictions: RESTRICTIONS,
         variables: declaration.sessionVariables,
         childEnv: CHILD_ENVIRONMENT,
         identity: () => ({

@@ -18,12 +18,11 @@ import { noPositionals } from "../args.js";
 import { hostNameIfKnown, launchHostOf, modelsIfKnown, pathsIfKnown, permissionsIfKept, sessionTranscriptsIfKnown } from "../host.js";
 import { stepLines } from "../../install/steps.js";
 import { statusLines } from "../../status/report.js";
-import { readStatus, seatOf } from "../status.js";
-import { envSession } from "./hook-input.js";
-import { findTeam, openKit, projectFolder, requireConfig, teamZone } from "../kit.js";
+import { doctorStatus, lookForKit } from "../doctor-status.js";
+import { projectFolder, requireConfig, teamZone } from "../kit.js";
 import { readLeadStart } from "../lead-start.js";
 import { pageCheckOf } from "../login-page.js";
-import { EXIT, RefusedError } from "../runtime.js";
+import { EXIT } from "../runtime.js";
 import { readTeamRules } from "../team-rules.js";
 import { loadTree } from "../tree.js";
 import { TreeTasks } from "../tree-tasks.js";
@@ -108,40 +107,6 @@ async function cliPathOf(runtime, config) {
     const { userPath } = runtime.restore;
     const folder = cliLauncherFolder(resolveKitHome(runtime.env, runtime.userHome));
     return { folder, where: userPath.where, onPath: await userPath.holds(folder), enabled: config.cliOnPath.enabled };
-}
-async function lookForKit(runtime) {
-    try {
-        const { team } = await findTeam(runtime);
-        return { kind: 'found', team, kit: await openKit(runtime, team) };
-    }
-    catch (error) {
-        if (error instanceof RefusedError) {
-            return { kind: 'none', refusal: error };
-        }
-        throw error;
-    }
-}
-function teamLookOf(look) {
-    return look.kind === 'none' ? { kind: 'none', why: look.refusal.message } : { kind: 'found', team: look.team, load: look.kit.load };
-}
-/**
- * The status report doctor opens with (status/report.ts): the line a session opens with, from the same report. A tab's
- * seat is told by `$TEAMRIG_SESSION`; a plain terminal names none, so its seat is unknown, not a problem.
- */
-async function doctorStatus(runtime, look) {
-    if (look.kind === 'none') {
-        return readStatus(runtime, { kind: 'none' }, teamLookOf(look));
-    }
-    const { kit } = look;
-    const session = envSession(runtime);
-    const seat = kit.load.status !== 'loaded' || session === undefined ? { kind: 'unknown' } : seatOfNamed(kit.load.config, kit, session);
-    return readStatus(runtime, { kind: 'team', team: look.team, seat }, teamLookOf(look), kit);
-}
-/** The seat `$TEAMRIG_SESSION` names: its session when the roster knows the name, else unbound. */
-function seatOfNamed(config, kit, name) {
-    const roster = new Roster(config, kit.paths.team, []);
-    const found = roster.lookup(name);
-    return seatOf(roster, config, found.ok ? found.id : undefined);
 }
 /**
  * `doctor`: what teamrig lacks on this machine (git, Claude Code, Node.js), then the team's health checks

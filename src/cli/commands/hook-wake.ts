@@ -41,7 +41,7 @@ import {
   type DayStartLogin,
   type DayStartVerdict,
 } from '../../wake/day-start.ts';
-import { decideWake, effectivePriority, HELD_PRIORITY, pileUpOf, wakeCost, wakeRestOf, type WakeDecision, type WakeInput, type WakeState, type WakeVerdict } from '../../wake/decide.ts';
+import { decideWake, effectivePriority, HELD_PRIORITY, isAwake, pileUpOf, wakeCost, wakeRestOf, type WakeDecision, type WakeInput, type WakeState, type WakeVerdict } from '../../wake/decide.ts';
 import { isExemptFromRest, restExemptionOf } from '../../wake/exempt.ts';
 import { startableUnderGate } from '../../wake/start-gate.ts';
 import { apiRetryPrompt, apiRetryToast, type ApiRetryFacts } from '../../wake/api-retry.ts';
@@ -181,7 +181,7 @@ async function restCappedDecision(runtime: CliRuntime, scope: WakeTarget, input:
   const maxPriority = effectivePriority(input.maxPriority, rest, config.budget.quietHours);
   // Unheld and outside quiet hours, the cap is the configured one, and a pile below it (T6895) wakes as decided. A rest
   // is read from the rest itself: quiet hours cap at p1, which may equal a configured cap and lower nothing.
-  if (!rest.held && !rest.quiet && rest.weekStopped !== true) {
+  if (isAwake(rest)) {
     return decision;
   }
   const exemption = restExemptionOf(rest, input.maxPriority, input.tasks, input.elsewhere);
@@ -190,7 +190,8 @@ async function restCappedDecision(runtime: CliRuntime, scope: WakeTarget, input:
     return decision;
   }
   // A rest wakes for urgent work alone: no pile below the configured cap either.
-  const capped = decideWake({ ...input, maxPriority, exemption, pileUp: undefined });
+  // Nor does a cleared wait wake past the cap (`clearedWaitWakes`): the cut keeps it unknown, so it wakes once awake.
+  const capped = decideWake({ ...input, maxPriority, exemption, awake: false, pileUp: undefined });
   return { verdict: capped.verdict, state: { ...capped.state, known: decision.state.known.filter((id) => !cut.has(id)) } };
 }
 
@@ -478,6 +479,7 @@ async function decide(
       now,
       zone: teamZone(config, runtime),
       maxPriority: config.wake.priority,
+      awake: true,
       parking: parkRulesOf(config),
       batchMs,
       minGapMs: config.wake.minGapMinutes * MINUTE_MS,

@@ -14,7 +14,7 @@ import { noRoomText } from '../sessions/headroom.ts';
 import { awayVerdict, reopenVerdict, type AwayVerdict, type ReopenInput, type ReopenVerdict } from '../sessions/idle.ts';
 import { closedOf, SessionLog, type SessionLogRecord } from '../sessions/log.ts';
 import { urgentLinesText } from '../wake/asks.ts';
-import { byUrgency, COLD_WAKE_W, effectivePriority, HELD_PRIORITY, wakeRestOf, type WakeRest } from '../wake/decide.ts';
+import { byUrgency, clearedWaitWakes, COLD_WAKE_W, effectivePriority, HELD_PRIORITY, isAwake, wakeRestOf, type WakeRest } from '../wake/decide.ts';
 import { restExemptionOf, type RestExemption } from '../wake/exempt.ts';
 import { budgetFactsOf } from './commands/hook-budget.ts';
 import { dayStartFor } from './day-schedule.ts';
@@ -135,7 +135,7 @@ export type JudgedStep = Exclude<PassStep, { readonly kind: 'reopen' }> | Reopen
 async function wakeWeightOf(runtime: CliRuntime, kit: Kit, config: KitConfig, roster: Roster, work: RestWork, configured: number): Promise<RestCap & { readonly rest: WakeRest }> {
   const { id } = work;
   const rest = config.budget.enabled ? wakeRestOf(await budgetFactsOf(runtime, { kit, config, roster, id }, undefined), config.budget, runtime.clock.now(), COLD_WAKE_W) : AWAKE;
-  return { rest, maxPriority: effectivePriority(configured, rest, config.budget.quietHours), exemption: restExemptionOf(rest, configured, work.tasks, work.elsewhere) };
+  return { rest, maxPriority: effectivePriority(configured, rest, config.budget.quietHours), exemption: restExemptionOf(rest, configured, work.tasks, work.elsewhere), awake: isAwake(rest) };
 }
 
 /** The session a rest is weighed for, and the register it reads who waits on its work in. */
@@ -149,6 +149,8 @@ export interface RestWork {
 export interface RestCap {
   readonly maxPriority: number;
   readonly exemption: RestExemption | undefined;
+  /** True while no rest caps `maxPriority`: a cleared wait then counts past it (`clearedWaitWakes`). */
+  readonly awake: boolean;
 }
 
 /**
@@ -157,7 +159,9 @@ export interface RestCap {
  * blockers (floor `BLOCKER_PRIORITY_ID`, T5393).
  */
 function hasWorkARestCuts(tasks: ReadonlyMap<string, Task>, id: string, configured: number, floor: number): boolean {
-  return [...tasks.values()].some((task) => task.owner === id && task.priority > floor && task.priority <= configured && task.status !== 'done' && task.status !== 'dropped');
+  // A task past `configured` with a time or task wait counts too: awake, that wait wakes it once cleared, a rest not.
+  const capped = (task: Task): boolean => task.priority <= configured || clearedWaitWakes(task, true, () => true);
+  return [...tasks.values()].some((task) => task.owner === id && task.priority > floor && capped(task) && task.status !== 'done' && task.status !== 'dropped');
 }
 
 /**
@@ -167,15 +171,15 @@ function hasWorkARestCuts(tasks: ReadonlyMap<string, Task>, id: string, configur
  * work only while the week's stop may hold, by its one-file check (`mayWeekStopHold`).
  */
 export async function restCapOf(runtime: CliRuntime, kit: Kit, config: KitConfig, roster: Roster, work: RestWork, configured: number): Promise<RestCap> {
-  const awake = { maxPriority: configured, exemption: undefined };
+  const awake = { maxPriority: configured, exemption: undefined, awake: true };
   if (!hasWorkARestCuts(work.tasks, work.id, configured, BLOCKER_PRIORITY_ID)) {
     return awake;
   }
   if (!hasWorkARestCuts(work.tasks, work.id, configured, HELD_PRIORITY) && !(await mayWeekStopHold(runtime.files, kit.paths.teamWeek, config.budget.targetPct, runtime.clock.now()))) {
     return awake;
   }
-  const { maxPriority, exemption } = await wakeWeightOf(runtime, kit, config, roster, work, configured);
-  return { maxPriority, exemption };
+  const { maxPriority, exemption, awake: unheld } = await wakeWeightOf(runtime, kit, config, roster, work, configured);
+  return { maxPriority, exemption, awake: unheld };
 }
 
 /** Whether the running session `id` closes, its work weighed as `hook wake-check` weighs it: work that would wake it keeps it open. */

@@ -117,7 +117,7 @@ import { markBoundary } from './refresh.ts';
 import { markKeepWorkingAsk } from './keep-working.ts';
 import { markLastTaskAsk } from './last-task-ask.ts';
 import { readSpentClasses } from '../class-share.ts';
-import { openTeam, postNamed, postNotice, teamOf, tellAnswer, tellAssigned, tellLine, tellRaised, wakeWaitedOn, type Team } from './register-team.ts';
+import { openTeam, postNamed, postNotice, teamOf, tellAnswer, tellAssigned, tellLine, tellRaised, tellWaitedOnOwners, wakeWaitedOn, type Team } from './register-team.ts';
 import { noteOverlaps, teamOverlapFlags } from './start-overlap.ts';
 import { askTeam, treeCallerOf } from './team-ask.ts';
 import { levelLabelsFor, type LevelLabelSources } from '../level-labels.ts';
@@ -720,7 +720,9 @@ export async function set(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCo
     await markKeepWorkingAsk(runtime, paths, verdict.value);
   }
   const heard = [...told, ...(await tellRaised(runtime, team, by, verdict, told))];
-  noteRegisterOnly(runtime, team, by, input.note, verdict, [...heard, ...(await wakeWaitedOn(runtime, team, by, verdict, heard))]);
+  const woken = await wakeWaitedOn(runtime, team, by, verdict, heard);
+  const waitedOn = await tellWaitedOnOwners(runtime, team, by, input.note, verdict, heard, woken);
+  noteRegisterOnly(runtime, team, by, input.note, verdict, [...heard, ...woken, ...waitedOn]);
   return exit;
 }
 

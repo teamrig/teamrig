@@ -31,7 +31,7 @@ import { meetingsSource } from "./read-meetings.js";
 import { planSource } from "./read-plan.js";
 import { selfOf, sessionsSource } from "./read-sessions.js";
 import { once } from "../../core/once.js";
-import { configProblemsOf, skippedOf, stampsOf, workingSetOf } from "./read-source.js";
+import { configProblemsOf, ScopeInputs, skippedOf, stampsOf, workingSetOf } from "./read-source.js";
 /** How far back `inbox` serves the lines already read, when `--since` names no other reach. */
 const READ_LINES_HOURS = 24;
 const HOUR_MS = 3_600_000;
@@ -318,20 +318,27 @@ function answerKeyOf(team, document, request) {
  * caller's team, which a service started outside any project has none of, is never looked for.
  */
 export async function sourcesOf(request, runtime, reach = 'session') {
-    const own = reach === 'kit' && request.team !== undefined ? request.team : await callerTeamOf(request, runtime);
+    const inputs = new ScopeInputs(runtime.files);
+    const scopeRuntime = { ...runtime, files: inputs.tracker() };
+    const own = reach === 'kit' && request.team !== undefined ? request.team : await callerTeamOf(request, runtime, scopeRuntime);
     if (typeof own !== 'string') {
-        return { team: null, sources: own, warnings: [] };
+        return { team: null, sources: own, warnings: [], scopeMoved: (files) => inputs.moved(files) };
     }
-    const scope = await scopeOf(request, runtime, own);
-    return { team: scope.kit.paths.team, sources: new Map(request.documents.map((name) => [name, SOURCES[name](scope)])), warnings: scope.warnings };
+    const scope = await scopeOf(request, runtime, scopeRuntime, own);
+    return {
+        team: scope.kit.paths.team,
+        sources: new Map(request.documents.map((name) => [name, SOURCES[name](scope)])),
+        warnings: scope.warnings,
+        scopeMoved: (files) => inputs.moved(files),
+    };
 }
 /** The caller's own team, or the teamless sources when the caller has none and every document asked has one. */
-async function callerTeamOf(request, runtime) {
-    const found = await lookForTeam(runtime);
+async function callerTeamOf(request, runtime, scopeRuntime) {
+    const found = await lookForTeam(scopeRuntime);
     if (found.kind === 'none' && request.team === undefined) {
         const teamless = new Map();
         for (const name of request.documents) {
-            const source = TEAMLESS[name]?.(runtime);
+            const source = TEAMLESS[name]?.(runtime, scopeRuntime);
             if (source !== undefined) {
                 teamless.set(name, source);
             }
@@ -357,7 +364,9 @@ export const PUBLISHED_DOCUMENTS = ['tasks', 'sessions', 'config', 'plan', 'step
 export const PUBLISHED_FINISHED_WITHIN_DAYS = RETAIN_DAYS;
 /** The sources `events --publish` builds from, always of the caller's own team and of no one session. */
 export async function publishedSourcesOf(flags, runtime) {
-    const own = foundTeamOf(await lookForTeam(runtime)).team;
+    const inputs = new ScopeInputs(runtime.files);
+    const scopeRuntime = { ...runtime, files: inputs.tracker() };
+    const own = foundTeamOf(await lookForTeam(scopeRuntime)).team;
     const request = {
         documents: PUBLISHED_DOCUMENTS,
         team: undefined,
@@ -372,12 +381,13 @@ export async function publishedSourcesOf(flags, runtime) {
         unless: new Map(),
         speaks: undefined,
     };
-    const scope = await scopeOf(request, runtime, own);
+    const scope = await scopeOf(request, runtime, scopeRuntime, own);
     return {
         paths: scope.kit.paths,
         documents: new Map(PUBLISHED_DOCUMENTS.map((name) => [name, SOURCES[name](scope)])),
         inboxes: new Map(scope.roster.ids.map((id) => [id, inboxSource({ ...scope, asker: id })])),
         warnings: scope.warnings,
+        scopeMoved: (files) => inputs.moved(files),
     };
 }
 /**
@@ -386,17 +396,17 @@ export async function publishedSourcesOf(flags, runtime) {
  * With `--conversation` and no session named, the asker is the session of the caller's team that conversation runs
  * in, so a host that knows only its conversation still reads its own inbox.
  */
-async function scopeOf(request, runtime, own) {
-    const tree = once(() => loadTree(runtime));
+async function scopeOf(request, runtime, scopeRuntime, own) {
+    const tree = once(() => loadTree(scopeRuntime));
     const team = request.team ?? own;
     if (team !== own && !(await tree()).tree.ancestorsOf(own).includes(team)) {
         throw new RefusedError(`read serves your own team (${own}) and the teams above it; --team ${team} names neither`);
     }
-    const kit = await openKit(runtime, team);
+    const kit = await openKit(scopeRuntime, team);
     const load = loadedConfig(kit);
-    const roster = await rosterOf(runtime, kit, load.config);
+    const roster = await rosterOf(scopeRuntime, kit, load.config);
     const conversation = request.conversation ?? null;
-    const self = conversation === null ? null : await selfOf(runtime, await tree(), own, conversation);
+    const self = conversation === null ? null : await selfOf(scopeRuntime, await tree(), own, conversation);
     return {
         runtime,
         own,

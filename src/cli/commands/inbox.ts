@@ -135,7 +135,7 @@ interface Recipient {
 }
 
 /** The sender's own team, as the recipients on it are resolved. */
-interface SenderTeam {
+export interface SenderTeam {
   readonly from: SessionAddress;
   readonly paths: TeamPaths;
   readonly config: KitConfig;
@@ -456,6 +456,44 @@ async function postWakes(runtime: CliRuntime, own: SenderTeam, recipients: reado
     wakes.push({ label: recipient.label, team: recipient.team, batchSeconds: recipient.config.wake.batchSeconds, cost });
   }
   return wakes.length === 0 && off.length === 0 ? [...failed, ...closedLines] : [...failed, ...closedLines, wakesLine(wakes, off, when)];
+}
+
+/**
+ * One line from the sender to `to`, a session of its tree, and a wake as `inbox add --wake now` gives it, for a write
+ * that tells a session of its own accord (#2994): through the same gate ({@link wakeRefusal}), whose refusal posts the
+ * line with no wake and a NOTE saying why, then {@link postWakes}, so a closed session reopens and a team with wakes off
+ * is named. A session the write already `told` gets the wake alone. Each line goes to stderr, as the write keeps its
+ * one stdout line, and nothing is thrown: the write already landed. True when the session was reached.
+ */
+export async function tellAndWake(runtime: CliRuntime, own: SenderTeam, to: SessionAddress, text: string, told: boolean): Promise<boolean> {
+  const reads = new SenderTreeReads(runtime, own.from.team);
+  let recipient: Recipient;
+  try {
+    recipient = to.team === own.from.team ? ownTeamRecipient(own, to.id) : recipientInTree(runtime, await reads.tree(), own.from, to);
+  } catch (error) {
+    runtime.out.stderr(`WARN ${formatAddress(to)} was not told: ${errorMessage(error)}`);
+    return false;
+  }
+  const now = runtime.clock.now();
+  if (!told) {
+    const secrets = new SecretScanner([...own.config.register.secretPatterns, ...(recipient.crossing ? recipient.config.register.secretPatterns : [])]);
+    const target = { inboxes: inboxDepsOf(runtime, recipient.paths).inboxes, to: recipient.id, from: recipient.sender };
+    const problem = await postLines([target], secrets, { text, now: new Date(now) }).catch((error: unknown) => `the inbox write failed (${errorMessage(error)})`);
+    if (problem !== undefined) {
+      runtime.out.stderr(`WARN ${recipient.label} was not told: ${problem}`);
+      return false;
+    }
+    runtime.out.stderr(`NOTE ${recipient.label} has an inbox line: ${text}`);
+  }
+  const refusal = wakeRefusal(await wakeSenderOf(own, [recipient], reads), false, [wakeTargetOf(own, recipient)], WAKE_AT_ONCE);
+  if (refusal !== undefined) {
+    runtime.out.stderr(`NOTE ${recipient.label} has the line with no wake: ${refusal}`);
+    return true;
+  }
+  for (const line of await postWakes(runtime, own, [recipient], text, now, WAKE_AT_ONCE)) {
+    runtime.out.stderr(line);
+  }
+  return true;
 }
 
 /**

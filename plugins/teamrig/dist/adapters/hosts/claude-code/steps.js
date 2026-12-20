@@ -12,7 +12,10 @@ export function claudeCodeVersion(env) {
  * added in 2.1.139. Below it the hooks never start, so only a command run by hand says so.
  */
 export const CLAUDE_CODE_VERSION = { minimum: '2.1.139', running: claudeCodeVersion };
-/** Claude Code's slash commands and its `claude` program's commands. */
+/**
+ * Claude Code's slash commands and its `claude` program's commands. By hand, Claude Code asks a person to sign in and,
+ * at a folder's first session, to trust the folder.
+ */
 export const hostSteps = {
     reloadPlugins: '/reload-plugins',
     exit: '/exit',
@@ -21,4 +24,8 @@ export const hostSteps = {
     updatePlugin: (plugin, marketplace) => `${PROGRAM} plugin update ${plugin}@${marketplace}`,
     updateHost: `${PROGRAM} update`,
     version: CLAUDE_CODE_VERSION,
+    byHand: () => [
+        `sign in: run ${PROGRAM}, then type /login if it says you are not signed in`,
+        `trust each of the team's project folders when ${PROGRAM} asks at its first session there`,
+    ],
 };

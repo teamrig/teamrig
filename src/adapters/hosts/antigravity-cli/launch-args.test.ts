@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionStart } from '../../../plugin-api/index.ts';
-import { AntigravityLaunchRefusedError, launchArgs, PROGRAM } from './launch-args.ts';
+import { AntigravityLaunchRefusedError, launchArgs, PROGRAM, RESTRICTIONS } from './launch-args.ts';
 
 const EMPTY: SessionStart = {
   name: undefined,
@@ -23,13 +23,14 @@ describe("Antigravity CLI's launchArgs", () => {
     assert.deepEqual(launchArgs(EMPTY), []);
   });
 
-  it('passes --conversation, --model, --effort, --add-dir, and --prompt-interactive, and ignores name and settingsFile', () => {
+  it('passes --conversation, --model, --effort, --mode, --add-dir, and --prompt-interactive, and ignores name and settingsFile', () => {
     const args = launchArgs({
       ...EMPTY,
       name: 'ignored-display-name',
       resume: 'conv-7f3a',
       model: 'gemini-4-neon',
       effort: 'high',
+      approval: 'accept-edits',
       settingsFile: '/home/me/settings.json',
       writeFolders: ['/team/tasks', '/team/rules'],
       prompt: 'read your handover',
@@ -41,6 +42,8 @@ describe("Antigravity CLI's launchArgs", () => {
       'gemini-4-neon',
       '--effort',
       'high',
+      '--mode',
+      'accept-edits',
       '--add-dir',
       '/team/tasks',
       '--add-dir',
@@ -50,8 +53,19 @@ describe("Antigravity CLI's launchArgs", () => {
     ]);
   });
 
-  it('refuses a resume id or write folder starting with "-" so neither is read as a flag', () => {
+  it('declares agy --mode approvals only, leaving sandboxes empty and network unset', () => {
+    assert.deepEqual(RESTRICTIONS, {
+      sandboxes: [],
+      approvals: ['accept-edits', 'auto', 'plan'],
+    });
+    for (const approval of RESTRICTIONS.approvals) {
+      assert.deepEqual(launchArgs({ ...EMPTY, approval }), ['--mode', approval]);
+    }
+  });
+
+  it('refuses a resume id, approval mode, or write folder starting with "-" so none is read as a flag', () => {
     assert.throws(() => launchArgs({ ...EMPTY, resume: '--dangerously-skip-permissions' }), AntigravityLaunchRefusedError);
+    assert.throws(() => launchArgs({ ...EMPTY, approval: '--dangerously-skip-permissions' }), AntigravityLaunchRefusedError);
     assert.throws(() => launchArgs({ ...EMPTY, writeFolders: ['--sandbox'] }), AntigravityLaunchRefusedError);
   });
 });

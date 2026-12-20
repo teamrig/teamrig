@@ -1,6 +1,91 @@
-import { basename, isAbsolute, relative, sep } from 'node:path';
+import { basename, dirname, isAbsolute, relative, sep } from 'node:path';
 import { layoutPaths, MissingSegmentError, readHistory, readWorkingSet } from "../../register/layout.js";
 import { lacksEventsOf, windowOpensAfter } from "../../register/snapshot.js";
+function sameNames(one, other) {
+    return one.length === other.length && one.every((name, index) => name === other[index]);
+}
+/**
+ * Records every file read and folder listed while opening a scope (and while its lazy `tree()` runs), along with each
+ * file's stamp and each folder's listing before it was read. Comparing those against the files now tells a long-lived
+ * follower or publisher whether its loaded settings moved, using stamps and listings only and opening no file while idle.
+ */
+export class ScopeInputs {
+    files = new Map();
+    dirs = new Map();
+    inner;
+    constructor(inner) {
+        this.inner = inner;
+    }
+    /** A `Files` view that records every read and folder listing into this tracker. */
+    tracker() {
+        const inner = this.inner;
+        const trackFile = async (path) => {
+            if (!this.files.has(path)) {
+                this.files.set(path, (await inner.stamp(path)) ?? null);
+            }
+        };
+        const trackDir = async (dir) => {
+            const names = await inner.list(dir);
+            if (!this.dirs.has(dir)) {
+                this.dirs.set(dir, [...names].sort());
+            }
+            return names;
+        };
+        return {
+            read: async (path) => {
+                await trackFile(path);
+                return inner.read(path);
+            },
+            readTail: async (path, maxBytes) => {
+                await trackFile(path);
+                return inner.readTail(path, maxBytes);
+            },
+            readHead: async (path, maxBytes) => {
+                await trackFile(path);
+                return inner.readHead(path, maxBytes);
+            },
+            append: (path, text) => inner.append(path, text),
+            write: (path, text) => inner.write(path, text),
+            createExclusive: (path, text) => inner.createExclusive(path, text),
+            list: trackDir,
+            makeFolder: (path) => inner.makeFolder(path),
+            remove: (path) => inner.remove(path),
+            removeFolder: (path) => inner.removeFolder(path),
+            move: (from, to) => inner.move(from, to),
+            stamp: (path) => inner.stamp(path),
+            modifiedAt: (path) => inner.modifiedAt(path),
+            size: (path) => inner.size(path),
+            realPath: (path) => inner.realPath(path),
+            isPlainFile: (path) => inner.isPlainFile(path),
+        };
+    }
+    /**
+     * Whether any tracked file's stamp or tracked folder's listing differs from when it was loaded, returning as soon as
+     * one entry differs. Stamps through `files` (so a `ReachedFolders` wrapper watches every scope folder too). When
+     * `onlyFolders` is given, checks only tracked entries under those folders. Stamp or list errors propagate to the caller.
+     */
+    async moved(files = this.inner, onlyFolders) {
+        for (const [path, recorded] of this.files) {
+            if (onlyFolders !== undefined && !onlyFolders.has(dirname(path))) {
+                continue;
+            }
+            const now = (await files.stamp(path)) ?? null;
+            if (now !== recorded) {
+                return true;
+            }
+        }
+        for (const [dir, recorded] of this.dirs) {
+            if (onlyFolders !== undefined && !onlyFolders.has(dir)) {
+                continue;
+            }
+            const now = [...(await files.list(dir))].sort();
+            if (!sameNames(now, recorded)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
 /** Each path's stamp, in order; null for a file that is not there. */
 export async function stampsOf(runtime, paths) {
     const stamps = [];

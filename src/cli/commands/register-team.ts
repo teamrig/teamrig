@@ -12,7 +12,8 @@ import { priorityText } from '../../register/model.ts';
 import type { Verdict } from '../../register/policy.ts';
 import type { Register, WriteResult } from '../../register/register.ts';
 import { TaskTree } from '../../register/tree.ts';
-import { assignedNotice, dueTime, waitingOnYouText } from '../../register/views.ts';
+import { assignedNotice, cut, dueTime, waitingOnYouText } from '../../register/views.ts';
+import { sameWait } from '../../register/waits.ts';
 import { WakeAsks } from '../../wake/asks.ts';
 import { HELD_PRIORITY } from '../../wake/decide.ts';
 import { rushWakeNote, wakeForRush } from '../../wake/rush-asks.ts';
@@ -191,6 +192,72 @@ export async function wakeWaitedOn(runtime: CliRuntime, team: Team, by: string, 
       runtime.out.stderr(`WARN ${session} has the line, but ${problem}: ${KIT_NAME} inbox add --to ${session} --text "..." --wake now`);
     }
     reached.push(session);
+  }
+  return reached;
+}
+
+/** The most of a `set`'s note the line to a waited-on task's owner quotes ({@link tellWaitedOnOwners}). */
+export const WAIT_NOTE_CHARS = 200;
+
+/**
+ * The owners of the tasks a `set` left its task waiting or verifying on anew (#2994): each hears `set T5 waiting on
+ * your T7: <note, cut>` and is woken as `inbox add --wake now` wakes it (`tellAndWake`, its gate and its NOTE when
+ * refused included), since a wait on a task is news to that task's owner only once the task finishes: a review handed
+ * back by a wait on the author's task sat unread for hours. Any priority; a wait on another team's task goes to its
+ * owner there. Never the writer, a finished task, nor a wait the task held before (a re-set that changes only the note);
+ * a session right-now work already woke (`woken`, {@link wakeWaitedOn}) gets nothing more, one this write already told
+ * (`told`) the wake alone. Not called for `set --ask`: the asked task is new work, which wakes its owner as its priority
+ * does, as any handed task. The sessions of the writer's team it reached.
+ */
+export async function tellWaitedOnOwners(
+  runtime: CliRuntime,
+  team: Team,
+  by: string,
+  note: string | undefined,
+  verdict: Verdict<WriteResult>,
+  told: readonly string[],
+  woken: readonly string[],
+): Promise<readonly string[]> {
+  if (!verdict.ok || (verdict.value.task.status !== 'waiting' && verdict.value.task.status !== 'verifying')) {
+    return [];
+  }
+  const { task, before, state, elsewhere } = verdict.value;
+  const own = team.paths.team;
+  const earlier = before?.waits ?? [];
+  const owners: { readonly team: string; readonly waited: Task }[] = [];
+  for (const reason of task.waits) {
+    if (reason.kind !== 'task' || earlier.some((held) => sameWait(held, reason))) {
+      continue;
+    }
+    const local = state.tasks.get(reason.id);
+    const owner = local === undefined ? elsewhere.get(reason.id) : { team: own, task: local };
+    if (owner === undefined || owner.task.owner === by || owner.task.status === 'done' || owner.task.status === 'dropped') {
+      continue;
+    }
+    if (owner.team === own && woken.includes(owner.task.owner)) {
+      continue;
+    }
+    owners.push({ team: owner.team, waited: owner.task });
+  }
+  if (owners.length === 0) {
+    return [];
+  }
+  // Loaded only when a line goes out: the inbox command is a lazy part of the CLI.
+  const { tellAndWake } = await import('./inbox.ts');
+  const sender = { from: { team: own, id: by }, paths: team.paths, config: team.config, roster: team.roster };
+  // An inbox item is one line, and a verdict handed back often spans several: each run of whitespace becomes a space.
+  const flat = (note ?? '').replace(/\s+/g, ' ').trim();
+  const said = flat === '' ? '' : `: ${cut(flat, WAIT_NOTE_CHARS)}`;
+  const reached: string[] = [];
+  for (const { team: holder, waited } of owners) {
+    const named = holder === own ? task.id : `${own}/${task.id}`;
+    const text = `set ${named} waiting on your ${waited.id}${said}`;
+    const inTeam = holder === own;
+    if (await tellAndWake(runtime, sender, { team: holder, id: waited.owner }, text, inTeam && told.includes(waited.owner))) {
+      if (inTeam) {
+        reached.push(waited.owner);
+      }
+    }
   }
   return reached;
 }

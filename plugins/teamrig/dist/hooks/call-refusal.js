@@ -11,5 +11,9 @@ function isRefusalEvent(on) {
  */
 export function callRefusalOf(on, reply) {
     const refusal = refusalOf(reply.verdict);
-    return refusal !== undefined && isRefusalEvent(on) ? { event: on, reason: refusal.reason } : undefined;
+    if (refusal === undefined || !isRefusalEvent(on)) {
+        return undefined;
+    }
+    const reached = refusal.reached?.filter((item) => item.trim() !== '');
+    return { event: on, reason: refusal.reason, ...(reached === undefined || reached.length === 0 ? {} : { reached }) };
 }

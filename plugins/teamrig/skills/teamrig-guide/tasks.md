@@ -58,7 +58,10 @@ A peer's work is never a decision or an approval, so `approval:api` is refused: 
 and goals, its description naming T3), tells api, and sets T3 waiting on it, in one write; `--due` is then the
 asked task's due date. A budget hold is a time (`time:<date>`), never an approval. A new decision or approval wait
 posts the lead one inbox line (`T3 waits on your approval: <the card's question, else the note>`; an owner wait too,
-since the lead keeps the owner's decision queue), unless the lead set it. The lead asks the owner in batches
+since the lead keeps the owner's decision queue), unless the lead set it. A new `task:` wait on another session's
+unfinished task tells that task's owner (`set T3 waiting on your T5: <the note>`) and wakes it as `inbox add --wake
+now` does, at any priority, so a review handed back by a wait on the author's task never sits unread; a set again
+that changes only the note posts nothing. The lead asks the owner in batches
 (`teamrig decisions`), so an owner wait's line ends with when the owner hears of it: `AT ONCE` when it is due
 before the next batch (the line then wakes the lead; through a sub-lead you are given the `--wake now` line to post
 the lead; with wakes off, message the lead), else in the batch due now or the next.

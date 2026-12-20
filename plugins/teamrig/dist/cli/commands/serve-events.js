@@ -16,8 +16,11 @@ export function serveFollow(runtime) {
         try {
             const request = followRequestOf(queryArgsOf('events', query, ACCEPTED), {});
             const reached = new ReachedFolders(runtime.files);
-            const { sources } = await sourcesOf(request, { ...runtime, files: reached }, 'kit');
-            const looks = new Looks(runtime, reached, sources, new Map(), resolveKitHome(runtime.env, runtime.userHome));
+            const open = async () => {
+                const { sources, scopeMoved } = await sourcesOf(request, { ...runtime, files: reached }, 'kit');
+                return { sources, inboxes: new Map(), scopeMoved };
+            };
+            const looks = new Looks(runtime, reached, await open(), resolveKitHome(runtime.env, runtime.userHome), open);
             return {
                 kind: 'looks',
                 looks: {

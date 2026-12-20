@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.586.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.585.0...teamrig-v0.586.0) (2026-12-20)
+
+
+### Features
+
+* **antigravity-cli:** read block rules from CLI settings and shared config.json ([6d005dd](https://github.com/teamrig/teamrig/commit/6d005dd978674b44a2c19476aa2988112aaa7dcc))
+* **antigravity:** map approval modes to agy --mode in launcher restrictions ([f2f5049](https://github.com/teamrig/teamrig/commit/f2f50494a107c8139e8c5f348f1fa545bdccf010))
+* **claude-code:** read block rules from project, local and managed settings layers ([9115b44](https://github.com/teamrig/teamrig/commit/9115b44e0824b19cbcda81cb58514801f382c683))
+* **hooks:** carry reached paths or words in refusal verdicts and triage lines ([b2250d5](https://github.com/teamrig/teamrig/commit/b2250d523e54afa83b4ce0783218a0ef3fd5dd88))
+* **host:** the steps port names what a person does by hand after a plugin install, per AI CLI (T7022) ([a53f308](https://github.com/teamrig/teamrig/commit/a53f308e07d906f747d90275a0bc09cd041a2496))
+* **install-guard:** report the path or word reached in refusals ([ca9efc6](https://github.com/teamrig/teamrig/commit/ca9efc6963e1eec86a863f2a9e0ab5930be3b3c1))
+* **install:** a last hand-off step names each install problem with its fix and the steps left by hand, in order (T7022) ([df84258](https://github.com/teamrig/teamrig/commit/df84258c4487a3d2d027dd72a594e8c60535dd22))
+* **picker-guard:** report the refused cd in cd-compound refusals ([57824c5](https://github.com/teamrig/teamrig/commit/57824c502c31f3afb09c2f055bd7befb71d53082))
+* **ports:** read block rules and extra settings places in jsonSettingsDenyRules ([837573b](https://github.com/teamrig/teamrig/commit/837573b7efacff4d29919a2ed85a50b2f1bf7150))
+
+
+### Bug Fixes
+
+* **events:** reload scope when settings move while publishing ([#3647](https://github.com/teamrig/teamrig/issues/3647)) ([56448af](https://github.com/teamrig/teamrig/commit/56448af656fcd1d5c15e46757b3a3692d40a4678))
+* **install:** the trust step names the team's own project folders, not any folder (T7022) ([4289709](https://github.com/teamrig/teamrig/commit/42897093d12b7bbe4001b4c8830a1f3687b2890e))
+* **register:** a new wait on another session's task tells and wakes its owner ([#2994](https://github.com/teamrig/teamrig/issues/2994)) ([a371a3a](https://github.com/teamrig/teamrig/commit/a371a3ada6a019b10b3893f258cdaed8bf36f5b9))
+* **register:** a waited-on owner is told and woken when the note spans lines ([#2994](https://github.com/teamrig/teamrig/issues/2994)) ([1f5c3c6](https://github.com/teamrig/teamrig/commit/1f5c3c69cf391235e2e56449e34368619f3ae3d2))
+* **wake:** a wait that clears wakes its owner past wake.priority, once ([#2993](https://github.com/teamrig/teamrig/issues/2993)) ([4b753a3](https://github.com/teamrig/teamrig/commit/4b753a346cbb1761b64ca6ce5e0f478f502e6a3d))
+
 ## [0.585.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.584.0...teamrig-v0.585.0) (2026-12-20)
 
 

@@ -586,7 +586,8 @@ With asks off no person reads a refusal, so a guard's false flag would go unseen
 teamrig hook's refusal before the call runs, or a refused permission prompt, in every AI CLI) also goes as one silent
 inbox line, with no wake, to the team's security reviewer [roles.securityReviewer]: the session, its task in progress,
 what the call acts on (the first 200 characters of a command, or the path, files, URL, skill, helper type or message
-receiver), masked as above, and the guard's reason. Security judges each one safe or a false flag,
+receiver), masked as above, the guard's reason, and `Reached:` naming up to three paths or words the guard reached in
+the call (masked and cut, never shown to the model) when the guard named any. Security judges each one safe or a false flag,
 and for a false flag raises with the lead whether the guard rule or the session guideline changes. A Stop block and a
 prompt refused for a secret are not sent. `prompts.refusalTriage: off` sends none [prompts.refusalTriage]; with no
 security reviewer, or with asks on, none goes. A line that cannot be posted is dropped: the refusal still stands.
@@ -1710,7 +1711,8 @@ passed. It wakes the tab's session for a task it owns that another
 session handed to it, raised, reopened or freed, whose waited-for time came, or whose approval its giver answered
 (its own changes are not news), that it can go on with: open or in-progress, or waiting (a verifying task's proof
 waits) with every wait cleared or answered, and, when never started, with every task it comes `--after` finished; at
-`wake.priority` or more urgent (p1 by default). The wake names a cleared task as `(p2, waiting: every wait cleared)`,
+`wake.priority` or more urgent (p1 by default), or at any priority once a time it waits for came or a task it waits
+on finished, unless a rest below holds it. The wake names a cleared task as `(p2, waiting: every wait cleared)`,
 and an answered one as `(p2, waiting: lead approved it)` or `declined it` (back to work on the answer's note), so the
 session sets its next status. Held by its budget (past
 its daily budget while the team has no room today), or in the budget's quiet hours unless its lift exempts it, only

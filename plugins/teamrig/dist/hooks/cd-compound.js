@@ -10,16 +10,19 @@ export function guardsCdCompound(enabled, event) {
     const { call } = event;
     return enabled && event.name === 'tool-start' && call?.kind === 'shell' && call.dialect === 'bash';
 }
+function rerunCompound(command, place) {
+    const rerun = rerunOf('bash', command);
+    if (rerun?.folder === undefined) {
+        return undefined;
+    }
+    return rerun.programs.includes('git') || leaves(rerun.folder, place) ? { form: rerun.form, cd: `cd ${rerun.folder}` } : undefined;
+}
 /**
  * The rerun form of a Bash `command` whose leading `cd D &&` Claude Code asks about: git runs after the move, or D lies
  * outside `place.cwd`. Undefined for any other line, and for one with no rerun form.
  */
 export function cdCompoundForm(command, place) {
-    const rerun = rerunOf('bash', command);
-    if (rerun?.folder === undefined) {
-        return undefined;
-    }
-    return rerun.programs.includes('git') || leaves(rerun.folder, place) ? rerun.form : undefined;
+    return rerunCompound(command, place)?.form;
 }
 /**
  * What the guard holds against a Bash `command` Claude Code asks about: its rerun form when {@link cdCompoundForm}
@@ -28,9 +31,9 @@ export function cdCompoundForm(command, place) {
  * the folder and runs no git.
  */
 export function cdCompoundOf(command, place) {
-    const form = cdCompoundForm(command, place);
-    if (form !== undefined) {
-        return { kind: 'rerun', form };
+    const rerun = rerunCompound(command, place);
+    if (rerun !== undefined) {
+        return { kind: 'rerun', ...rerun };
     }
     const commands = parseShell(command, 'bash').commands;
     const first = commands.findIndex(isCd);

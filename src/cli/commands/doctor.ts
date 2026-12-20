@@ -18,15 +18,13 @@ import { cliLauncherFolder } from '../../restore/cli-launcher.ts';
 import { readWideAllow } from '../allow-scope.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { hostNameIfKnown, launchHostOf, modelsIfKnown, pathsIfKnown, permissionsIfKept, sessionTranscriptsIfKnown } from '../host.ts';
-import type { TeamLook } from '../../install/core-steps.ts';
 import { stepLines } from '../../install/steps.ts';
-import { statusLines, type StatusReport, type StatusSeat } from '../../status/report.ts';
-import { readStatus, seatOf } from '../status.ts';
-import { envSession } from './hook-input.ts';
-import { findTeam, openKit, projectFolder, requireConfig, teamZone, type Kit } from '../kit.ts';
+import { statusLines } from '../../status/report.ts';
+import { doctorStatus, lookForKit } from '../doctor-status.ts';
+import { projectFolder, requireConfig, teamZone } from '../kit.ts';
 import { readLeadStart } from '../lead-start.ts';
 import { pageCheckOf, type PageCheck } from '../login-page.ts';
-import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { readTeamRules } from '../team-rules.ts';
 import { loadTree, type KitTree } from '../tree.ts';
 import { TreeTasks } from '../tree-tasks.ts';
@@ -122,45 +120,6 @@ async function cliPathOf(runtime: CliRuntime, config: KitConfig): Promise<CliPat
   return { folder, where: userPath.where, onPath: await userPath.holds(folder), enabled: config.cliOnPath.enabled };
 }
 
-/** What doctor found for a team: its kit, or the refusal a team command gives where there is none. */
-type KitLook = { readonly kind: 'found'; readonly team: string; readonly kit: Kit } | { readonly kind: 'none'; readonly refusal: RefusedError };
-
-async function lookForKit(runtime: CliRuntime): Promise<KitLook> {
-  try {
-    const { team } = await findTeam(runtime);
-    return { kind: 'found', team, kit: await openKit(runtime, team) };
-  } catch (error) {
-    if (error instanceof RefusedError) {
-      return { kind: 'none', refusal: error };
-    }
-    throw error;
-  }
-}
-
-function teamLookOf(look: KitLook): TeamLook {
-  return look.kind === 'none' ? { kind: 'none', why: look.refusal.message } : { kind: 'found', team: look.team, load: look.kit.load };
-}
-
-/**
- * The status report doctor opens with (status/report.ts): the line a session opens with, from the same report. A tab's
- * seat is told by `$TEAMRIG_SESSION`; a plain terminal names none, so its seat is unknown, not a problem.
- */
-async function doctorStatus(runtime: CliRuntime, look: KitLook): Promise<StatusReport> {
-  if (look.kind === 'none') {
-    return readStatus(runtime, { kind: 'none' }, teamLookOf(look));
-  }
-  const { kit } = look;
-  const session = envSession(runtime);
-  const seat: StatusSeat = kit.load.status !== 'loaded' || session === undefined ? { kind: 'unknown' } : seatOfNamed(kit.load.config, kit, session);
-  return readStatus(runtime, { kind: 'team', team: look.team, seat }, teamLookOf(look), kit);
-}
-
-/** The seat `$TEAMRIG_SESSION` names: its session when the roster knows the name, else unbound. */
-function seatOfNamed(config: KitConfig, kit: Kit, name: string): StatusSeat {
-  const roster = new Roster(config, kit.paths.team, []);
-  const found = roster.lookup(name);
-  return seatOf(roster, config, found.ok ? found.id : undefined);
-}
 
 /**
  * `doctor`: what teamrig lacks on this machine (git, Claude Code, Node.js), then the team's health checks

@@ -17,6 +17,7 @@ process.stdin.on("end", () => {
   appendFileSync(join(here, "calls.log"), JSON.stringify({ argv: process.argv.slice(2), input: input.length }) + "\n");
   if (mode.kind === "exit") process.exit(mode.code);
   if (mode.kind === "hang") { setTimeout(() => {}, 60000); return; }
+  if (mode.kind === "slow") { setTimeout(() => { process.stdout.write(JSON.stringify(mode.reply)); process.exit(0); }, mode.ms); return; }
   if (mode.kind === "raw") { process.stdout.write(mode.text); process.exit(0); }
   if (mode.kind === "reply") { process.stdout.write(JSON.stringify(mode.reply)); process.exit(0); }
   process.exit(0);
@@ -104,7 +105,15 @@ export interface HarnessOptions {
   readonly events?: readonly FakeEvent[];
   /** A load stamp written before the plugin loads, to prove a newer format is not overwritten. */
   readonly initialStamp?: string;
+  /**
+   * The plugin's limit on each hook call, in milliseconds. The default is far past any real launcher's start, so a
+   * host loaded by a full check never turns an answering call into a refusal; only a spec of the timeout sets it low.
+   */
+  readonly hookTimeoutMs?: number;
 }
+
+/** Long enough for a real Node child to start and answer on a host running every core at once. */
+export const ANSWER_TIMEOUT_MS = 60_000;
 
 function lines(file: string): readonly Record<string, unknown>[] {
   if (!existsSync(file)) return [];
@@ -140,13 +149,14 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     rmSync(dir, { recursive: true, force: true });
     throw new Error('the test source has no route');
   }
+  const hookTimeoutMs = options.hookTimeoutMs ?? ANSWER_TIMEOUT_MS;
   const bridge: BridgeOptions = {
     node: options.node ?? process.execPath,
     root,
     dir,
     routing,
     logMaxBytes: options.logMaxBytes ?? 4096,
-    timeouts: { guardMs: 2000, textMs: 2000, toolEndMs: 2000 },
+    timeouts: { guardMs: hookTimeoutMs, textMs: hookTimeoutMs, toolEndMs: hookTimeoutMs },
   };
   const file = join(dir, 'index.ts');
   writeFileSync(file, bridgePluginSource(bridge));

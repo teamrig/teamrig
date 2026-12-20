@@ -37,4 +37,9 @@ export interface HostSteps {
    * the host tells no running version, and the requirements check then skips the host.
    */
   readonly version?: HostVersion;
+  /**
+   * What a person does by hand, once, after `plugin` is installed, before the host's sessions run it: sign in, trust
+   * the plugin's hooks or a project folder. Each step is one line, in order; left out when the host asks nothing.
+   */
+  byHand?(plugin: string): readonly string[];
 }

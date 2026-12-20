@@ -212,7 +212,10 @@ Flags:
   `time:<YYYY-MM-DD HH:MM>` (on the team's clock unless marked UTC; a bare day lasts to its end; a budget hold is a time, never an approval). It
   stays waiting until every reason has cleared. A new decision or approval wait posts the lead one inbox line
   (`T1 waits on your approval: <the card's question, else the note>`; an owner wait too, since the lead keeps the
-  owner's queue), unless the lead set it. A task wait (or an `--ask`) that would close a loop is refused with the fix
+  owner's queue), unless the lead set it. A new `task:` wait on another session's unfinished task, at any priority,
+  posts that task's owner `set T1 waiting on your T5: <the note>` and wakes it as `inbox add --wake now` does; where
+  that may not wake it (another team, from a session that is not a lead) the line goes alone and a NOTE says why, and
+  a set again that changes only the note posts nothing. A task wait (or an `--ask`) that would close a loop is refused with the fix
   ([errors](errors.md)). A task wait (or an `--ask`) on another session's less urgent task raises it in the same
   write to the waiter's priority, and a review or approval ask (a task of the waiter's leader or the security
   reviewer) to p1 at least, and tells its owner why (`your T5 "..": Raised to p1: T1 (web, p2) waits on its review or
@@ -878,10 +881,11 @@ source checkout or a host whose folder is not on the machine never shows it, AUT
 person's permission settings, AUTOMODE-WIPED: the settings file no longer holds the allow rules `automode install`
 wrote there (its record in teamrig's home names them) nor any of the team's lines, so something rewrote the file
 whole and teamrig commands stop at a prompt or auto mode's classifier, AUTOMODE-MISSING: install never ran on this
-machine or part of it is gone, AUTOMODE-BLOCKED: a rule in the AI CLI's settings stops or asks before a teamrig
-command (a `permissions.deny` or `permissions.ask` rule on `teamrig` or one of its subcommands, an
-`autoMode.soft_deny` line naming it, on Codex CLI a `forbidden` or `prompt` `prefix_rule` on `teamrig` in any rules
-file it loads), listed with its setting and file for you to remove, as teamrig never edits it; the first
+machine or part of it is gone, AUTOMODE-BLOCKED: a rule in the settings files the AI CLI loads (user, project, local
+and managed settings files where the host has them; CLI settings and shared `config.json` on Antigravity CLI; or on
+Codex CLI any rules file it loads) stops or asks before a teamrig command (a `permissions.deny`, `permissions.ask`,
+`userSettings.globalPermissionGrants` or `autoMode.soft_deny` rule, or a `forbidden` or `prompt` `prefix_rule`),
+listed with its setting and file for you to remove, as teamrig never edits it; the first
 two name `teamrig automode install --yes`, which `doctor` and the session start say too, FIVE-HOUR: the account's five-hour
 window has reached 80% [budget.fiveHourWarnPct] or rises fast enough to fill before it resets, and at 100% every
 session stalls until that reset; it is raised once a window, and a plan with no such window never shows it,
@@ -7906,14 +7910,18 @@ check and the Start-menu shortcut that bring the sessions back after a crash or 
 does; elsewhere it says `n/a` and names `teamrig restore run`. An AI CLI a step does not apply to says `n/a` with why;
 a changed settings file is kept in the backups folder first.
 
-Last, `STEP inputs` asks what only a person chooses or holds, after the yes: kit auto-update (`on` by default, then
+`STEP inputs` asks what only a person chooses or holds, after the yes: kit auto-update (`on` by default, then
 the `stable` or `preview` channel), as `teamrig kit auto-update` sets it; in a team's project, a key for each
 owner of the team's repositories with none saved, by `teamrig key add`'s route (your system key store's own hidden
 prompt, so the key never passes teamrig); and the owner key, where the team has none on record and your system's
 owner proof adapter can make one, as `teamrig owner enrol --yes` does. Outside a team one `NOTE` names the key and
 owner commands for later. An input chosen before is `UNCHANGED` and never asked again; one you skip or leave
 unanswered is a `PENDING` line naming the command that does it. With `--yes` nobody is asked: kit auto-update is
-turned on (`stable`) and the keys are `PENDING`. A kit step that fails skips every step after it, which
+turned on (`stable`) and the keys are `PENDING`. Last, `STEP hand-off` names what the install could not do for you:
+after a writing run, each problem `teamrig doctor` finds as a `MISSING` line with its fix (or one `OK` line), then
+`BY HAND`, numbered in the order to take them: each AI CLI's own steps (sign in, trust a folder or its hooks), the
+plugin reload in a session opened before the install, a new terminal (one opened before keeps its old PATH), and each
+one-time step the team's config waits on, with what to type. It only reads, and never fails the run. A kit step that fails skips every step after it, which
 run on the kit. Any failure exits 1; a run with nothing left to do prints only `UNCHANGED` and `n/a` lines. Without `--yes` it shows each step and writes nothing; in your own terminal it then asks one yes
 (`Install teamrig <version> as shown?`) and goes on with it, so you type one command and answer once. It installs the
 code every host's guards run and writes their hooks, so only the person writes it: `--yes` is refused where an agent
@@ -7975,6 +7983,12 @@ STEP restore
 STEP inputs
   ASK kit auto-update: whether a session start installs each new verified release itself, on (the stable channel) by default
   NOTE no team here: a team's repository keys and owner key are asked by teamrig key add <owner> and teamrig owner enrol in its project
+STEP hand-off
+  PREVIEW the install's own checks run once it has written, each problem named with its fix
+  BY HAND, in this order:
+    1. <name>: sign in: <its sign-in command>
+    2. <name>: in a session opened before this install, type <its reload>
+    3. open a new terminal: one opened before this install keeps the PATH it had, without teamrig
 Install teamrig 0.510.0 as shown? [y/N]
 ```
 
@@ -11662,7 +11676,8 @@ it, and logs each wake with its cost (W, and the share of the week at today's W 
 `<team>/state/wakes.jsonl`. A task wakes the session once, when it is the
 session's, open or in progress, at `wake.priority` or more urgent (p1 by default; p0 only while the session's
 budget holds it, past its daily budget with no room left in the team's day, or a short day pauses it, and p0 and p1
-only in quiet hours), with every task it comes after finished, and changed by someone else
+only in quiet hours), or at any priority once a time it waits for came or a task it waits on finished outside
+those rests, with every task it comes after finished, and changed by someone else
 since the session last touched it. Work below `wake.priority` the session can start and has not seen wakes it once all
 the same when it piles up: `wake.pileUpTasks` (3) such tasks or more, or the oldest unseen `wake.pileUpHours` (2)
 hours, never while its budget holds it or in quiet hours (T6895). Tasks handed within `wake.batchSeconds` wake it once, and wakes are

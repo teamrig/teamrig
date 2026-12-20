@@ -10,7 +10,7 @@ import { noRoomText } from "../sessions/headroom.js";
 import { awayVerdict, reopenVerdict } from "../sessions/idle.js";
 import { closedOf, SessionLog } from "../sessions/log.js";
 import { urgentLinesText } from "../wake/asks.js";
-import { byUrgency, COLD_WAKE_W, effectivePriority, HELD_PRIORITY, wakeRestOf } from "../wake/decide.js";
+import { byUrgency, clearedWaitWakes, COLD_WAKE_W, effectivePriority, HELD_PRIORITY, isAwake, wakeRestOf } from "../wake/decide.js";
 import { restExemptionOf } from "../wake/exempt.js";
 import { budgetFactsOf } from "./commands/hook-budget.js";
 import { dayStartFor } from "./day-schedule.js";
@@ -84,7 +84,7 @@ export function byReopenOrder(a, b) {
 async function wakeWeightOf(runtime, kit, config, roster, work, configured) {
     const { id } = work;
     const rest = config.budget.enabled ? wakeRestOf(await budgetFactsOf(runtime, { kit, config, roster, id }, undefined), config.budget, runtime.clock.now(), COLD_WAKE_W) : AWAKE;
-    return { rest, maxPriority: effectivePriority(configured, rest, config.budget.quietHours), exemption: restExemptionOf(rest, configured, work.tasks, work.elsewhere) };
+    return { rest, maxPriority: effectivePriority(configured, rest, config.budget.quietHours), exemption: restExemptionOf(rest, configured, work.tasks, work.elsewhere), awake: isAwake(rest) };
 }
 /**
  * True when the session has an unfinished task past `floor` within `configured`: the only tasks a rest can take out of
@@ -92,7 +92,9 @@ async function wakeWeightOf(runtime, kit, config, roster, work, configured) {
  * blockers (floor `BLOCKER_PRIORITY_ID`, T5393).
  */
 function hasWorkARestCuts(tasks, id, configured, floor) {
-    return [...tasks.values()].some((task) => task.owner === id && task.priority > floor && task.priority <= configured && task.status !== 'done' && task.status !== 'dropped');
+    // A task past `configured` with a time or task wait counts too: awake, that wait wakes it once cleared, a rest not.
+    const capped = (task) => task.priority <= configured || clearedWaitWakes(task, true, () => true);
+    return [...tasks.values()].some((task) => task.owner === id && task.priority > floor && capped(task) && task.status !== 'done' && task.status !== 'dropped');
 }
 /**
  * The least urgent priority up to `configured` whose work keeps the running session open, and the waited-on work past
@@ -101,15 +103,15 @@ function hasWorkARestCuts(tasks, id, configured, floor) {
  * work only while the week's stop may hold, by its one-file check (`mayWeekStopHold`).
  */
 export async function restCapOf(runtime, kit, config, roster, work, configured) {
-    const awake = { maxPriority: configured, exemption: undefined };
+    const awake = { maxPriority: configured, exemption: undefined, awake: true };
     if (!hasWorkARestCuts(work.tasks, work.id, configured, BLOCKER_PRIORITY_ID)) {
         return awake;
     }
     if (!hasWorkARestCuts(work.tasks, work.id, configured, HELD_PRIORITY) && !(await mayWeekStopHold(runtime.files, kit.paths.teamWeek, config.budget.targetPct, runtime.clock.now()))) {
         return awake;
     }
-    const { maxPriority, exemption } = await wakeWeightOf(runtime, kit, config, roster, work, configured);
-    return { maxPriority, exemption };
+    const { maxPriority, exemption, awake: unheld } = await wakeWeightOf(runtime, kit, config, roster, work, configured);
+    return { maxPriority, exemption, awake: unheld };
 }
 /** Whether the running session `id` closes, its work weighed as `hook wake-check` weighs it: work that would wake it keeps it open. */
 export async function runningVerdictOf(runtime, kit, config, roster, facts, id, project) {

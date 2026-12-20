@@ -166,6 +166,12 @@ describe('soonTimeWaitOf', () => {
     );
     assert.equal(soonTimeWaitOf(tasks, 'alpha', 2, NOW, UTC), undefined);
   });
+
+  it('counts a less urgent task while the rest is awake, as its end then wakes the session whatever its priority (#2993)', () => {
+    const tasks = tasksOf(timeWait('T3', '2030-01-08 10:20', { priority: 3 }));
+    assert.equal(soonTimeWaitOf(tasks, 'alpha', 2, NOW, UTC, true)?.task.id, 'T3');
+    assert.equal(soonTimeWaitOf(tasks, 'alpha', 2, NOW, UTC, false), undefined);
+  });
 });
 
 describe('awayVerdict (T7188)', () => {
@@ -234,6 +240,14 @@ describe('reopenVerdict', () => {
     const verdict = reopen({ tasks });
     assert.equal(verdict.kind, 'handed');
     assert.deepEqual(idsOf(verdict), ['T3', 'T4', 'T7']);
+  });
+
+  it('reopens for a less urgent task whose time wait passed while awake, and stays closed while a rest holds it (#2993)', () => {
+    const tasks = tasksOf(timeWait('T4', '2030-01-08 09:30', { priority: 3, ownerSeenAt: SEEN }));
+    assert.deepEqual(idsOf(reopen({ tasks })), ['T4']);
+    assert.deepEqual(reopen({ tasks, rest: { held: true, quiet: false } }), { kind: 'stay' });
+    assert.deepEqual(reopen({ tasks, rest: { held: false, quiet: true } }), { kind: 'stay' });
+    assert.deepEqual(reopen({ tasks, rest: { held: false, quiet: false, weekStopped: true } }), { kind: 'stay' });
   });
 
   it("reopens once another team of the tree finished a task it waits on, and stays closed while that task is open (T1139)", () => {

@@ -136,7 +136,7 @@ async function editReply(call: EditCall, cwd: string, env: InstallGuardEnv): Pro
     if (alias !== undefined) {
       const named = env.places.find((place) => namesPlacePart(path, place, env.platform));
       if (named !== undefined) {
-        return refusal(reasonOf(`this ${call.name} names ${path} through ${alias}, a spelling the guard cannot hold to one file`, named));
+        return refusal(reasonOf(`this ${call.name} names ${path} through ${alias}, a spelling the guard cannot hold to one file`, named), [path]);
       }
       continue;
     }
@@ -144,7 +144,7 @@ async function editReply(call: EditCall, cwd: string, env: InstallGuardEnv): Pro
     const real = await realKeyOf(absolute, env);
     const place = await placeOfKeys([keyOf(absolute, env), ...(real === undefined ? [] : [real])], env);
     if (place !== undefined) {
-      return refusal(reasonOf(`this ${call.name} writes ${path}`, place));
+      return refusal(reasonOf(`this ${call.name} writes ${path}`, place), [path]);
     }
   }
   return undefined;
@@ -391,13 +391,13 @@ interface WordWalk {
   readonly seen: Set<string>;
 }
 
-/** The guarded place a command's words and redirection targets reach from the folder it runs in, with how. */
+/** The guarded place a command's words and redirection targets reach from the folder it runs in, with how and the word read. */
 async function commandReach(
-  paths: readonly (string | undefined)[],
+  words: readonly { readonly text: string; readonly path: string | undefined }[],
   at: string | undefined,
   walk: WordWalk,
-): Promise<{ readonly place: GuardedPlace; readonly how: string } | undefined> {
-  for (const path of paths) {
+): Promise<{ readonly place: GuardedPlace; readonly how: string; readonly word: string } | undefined> {
+  for (const { text, path } of words) {
     const key = `${at ?? ''}\u{0}${path ?? ''}`;
     if (path === undefined || walk.seen.has(key)) {
       continue;
@@ -405,7 +405,7 @@ async function commandReach(
     walk.seen.add(key);
     const reach = await wordReach(path, at, walk.env);
     if (reach !== undefined) {
-      return reach;
+      return { ...reach, word: text };
     }
   }
   return undefined;
@@ -444,9 +444,16 @@ async function scriptReply(script: string, dialect: ShellDialect, location: Loca
     location.enter(command.subshells);
     const targets = command.redirections.flatMap((redirection) => (redirection.target === undefined ? [] : [redirection.target]));
     const paths = command.words.map((word) => wordPathOf(word, dialect, wordEnv));
-    const reach = await commandReach([...paths, ...targets.map((word) => wordPathOf(word, dialect, wordEnv))], location.dir, walk);
+    const reach = await commandReach(
+      [
+        ...command.words.map((word, index) => ({ text: word.text, path: paths[index] })),
+        ...targets.map((word) => ({ text: word.text, path: wordPathOf(word, dialect, wordEnv) })),
+      ],
+      location.dir,
+      walk,
+    );
     if (reach !== undefined) {
-      return refusal(reasonOf(`this ${walk.tool} line names ${reach.how}, and a shell line's writes cannot be told from its reads`, reach.place));
+      return refusal(reasonOf(`this ${walk.tool} line names ${reach.how}, and a shell line's writes cannot be told from its reads`, reach.place), [reach.word]);
     }
     const moved = location.apply(
       command.words.map((word, index) => locationWord(word, paths[index])),
@@ -538,32 +545,50 @@ async function recordReply(call: ShellCall, words: readonly ShellWord[], cwd: st
   const wordEnv = { home: env.home, platform: env.platform, variables: env.variables };
   const walk: WordWalk = { tool: call.name, env, seen: new Set<string>() };
   const at = new Location(cwd, env.home, pathsOf(env.platform)).dir;
-  const reach = await commandReach(words.map((word) => wordPathOf(word, call.dialect, wordEnv)), at, walk);
-  return reach === undefined ? undefined : refusal(reasonOf(`this ${call.name} line names ${reach.how}, and a shell line's writes cannot be told from its reads`, reach.place));
+  const reach = await commandReach(
+    words.map((word) => ({ text: word.text, path: wordPathOf(word, call.dialect, wordEnv) })),
+    at,
+    walk,
+  );
+  return reach === undefined
+    ? undefined
+    : refusal(reasonOf(`this ${call.name} line names ${reach.how}, and a shell line's writes cannot be told from its reads`, reach.place), [reach.word]);
 }
 
 /**
- * Why a shell line reaches a guarded place, or undefined when it names none; a line of only teamrig record commands
- * by its words without their prose (`record`), any other by its raw text.
+ * Why a shell line reaches a guarded place, with the path or words reached, or undefined when it names none; a line
+ * of only teamrig record commands by its words without their prose (`record`), any other by its raw text.
  */
-async function shellReach(call: ShellCall, cwd: string, place: GuardedPlace, env: InstallGuardEnv, record: readonly ShellWord[] | undefined): Promise<string | undefined> {
+async function shellReach(
+  call: ShellCall,
+  cwd: string,
+  place: GuardedPlace,
+  env: InstallGuardEnv,
+  record: readonly ShellWord[] | undefined,
+): Promise<{ readonly reason: string; readonly reached: readonly string[] } | undefined> {
   const cwdKey = keyOf(cwd, env);
   const readings = record === undefined ? readingsOf(call) : record.map((word) => word.text);
   const wordTexts = record === undefined ? readings.flatMap((reading) => wordsOf(reading, call)) : readings;
   for (const folderKey of await folderKeysOf(place.folder, env)) {
     if (entryKeyPattern(folderKey, place).test(cwdKey)) {
-      return `this ${call.name} line runs in ${cwd}`;
+      return { reason: `this ${call.name} line runs in ${cwd}`, reached: [cwd] };
     }
     const spellings = `(?:${folderSpellings(folderKey, cwd, env).join('|')})`;
     const entry = new RegExp(`${spellings}[\\\\/]+${entriesPattern(place)}${SEGMENT_END}`, 'i');
-    if (readings.some((reading) => entry.test(reading))) {
-      return `this ${call.name} line names a path in it, and a shell line's writes cannot be told from its reads`;
+    const entryMatch = readings.map((reading) => entry.exec(reading)).find((found) => found !== null);
+    if (entryMatch !== undefined) {
+      return { reason: `this ${call.name} line names a path in it, and a shell line's writes cannot be told from its reads`, reached: [entryMatch[0]] };
     }
     const folder = new RegExp(`${spellings}${SEGMENT_END}`, 'i');
-    const named = cwdKey === folderKey || readings.some((reading) => folder.test(reading));
+    const folderMatch = readings.map((reading) => folder.exec(reading)).find((found) => found !== null);
+    const named = cwdKey === folderKey || folderMatch !== undefined;
     const word = new RegExp(`^(?:\\.[\\\\/]+)?${entriesPattern(place)}(?:[\\\\/]|$)`, 'i');
-    if (named && wordTexts.some((text) => word.test(text))) {
-      return `this ${call.name} line names the folder and one of its guarded entries, and a shell line's writes cannot be told from its reads`;
+    const matchedWord = wordTexts.find((text) => word.test(text));
+    if (named && matchedWord !== undefined) {
+      return {
+        reason: `this ${call.name} line names the folder and one of its guarded entries, and a shell line's writes cannot be told from its reads`,
+        reached: [folderMatch === undefined ? cwd : folderMatch[0], matchedWord],
+      };
     }
   }
   return undefined;
@@ -584,7 +609,7 @@ export async function installGuardReply(event: HookEvent, env: InstallGuardEnv):
   for (const place of env.places) {
     const reach = await shellReach(call, cwd, place, env, record);
     if (reach !== undefined) {
-      return refusal(reasonOf(reach, place));
+      return refusal(reasonOf(reach.reason, place), reach.reached);
     }
   }
   return record === undefined ? wordsReply(call, cwd, env) : recordReply(call, record, cwd, env);

@@ -83,8 +83,9 @@ export function startableTasks(
   parking: ParkRules,
   maxPriority = Number.POSITIVE_INFINITY,
   exemption?: RestExemption,
+  awake = false,
 ): readonly Task[] {
-  const context = wakeContext(tasks, elsewhere, now, zone, parking, exemption);
+  const context = wakeContext(tasks, elsewhere, now, zone, parking, exemption, awake);
   return [...tasks.values()].filter((task) => isWakeWorthy(task, session, maxPriority, context)).sort(byUrgency);
 }
 

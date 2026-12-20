@@ -108,6 +108,8 @@ export interface IdleOptions {
   readonly maxPriority: number;
   /** The waited-on work past `maxPriority` that still keeps a held session open (`restExemptionOf`); absent: none. */
   readonly exemption?: RestExemption | undefined;
+  /** True while no rest caps `maxPriority`: a cleared wait of its own then keeps it open past the cap (`clearedWaitWakes`); absent: false. */
+  readonly awake?: boolean | undefined;
   readonly project: string;
   /**
    * Why the team's tab cap holds the session's work (`tabCapHoldText`): its work it can start then keeps it open no
@@ -268,9 +270,9 @@ export function neverClosedWhy(config: KitConfig, roster: Roster, facts: Pick<Id
  * The work `id` can start within `maxPriority` and its rest's exemption, most urgent first (`startableTasks`), less the
  * work the WIP rule would refuse at its start (`startableUnderGate`, T6534).
  */
-export function startableOf(config: KitConfig, facts: Pick<IdleFacts, 'tasks' | 'elsewhere' | 'now' | 'zone' | 'startGate'>, id: string, cap: Pick<IdleOptions, 'maxPriority' | 'exemption'>): readonly Task[] {
+export function startableOf(config: KitConfig, facts: Pick<IdleFacts, 'tasks' | 'elsewhere' | 'now' | 'zone' | 'startGate'>, id: string, cap: Pick<IdleOptions, 'maxPriority' | 'exemption' | 'awake'>): readonly Task[] {
   const { tasks, elsewhere, now, zone, startGate } = facts;
-  return startableUnderGate(startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config), cap.maxPriority, cap.exemption), tasks, elsewhere, now, zone, startGate);
+  return startableUnderGate(startableTasks(tasks, elsewhere, id, now, zone, parkRulesOf(config), cap.maxPriority, cap.exemption, cap.awake === true), tasks, elsewhere, now, zone, startGate);
 }
 
 /**
@@ -319,7 +321,7 @@ export async function idleVerdictOf(runtime: CliRuntime, config: KitConfig, rost
   if (hold !== undefined) {
     return keep(hold);
   }
-  const soon = soonTimeWaitOf(tasks, id, options.maxPriority, now, zone);
+  const soon = soonTimeWaitOf(tasks, id, options.maxPriority, now, zone, options.awake === true);
   if (soon !== undefined) {
     return keep(`waits until ${zone.clock(new Date(soon.at))} on ${soon.task.id}, under ${TIME_WAIT_GUARD_MINUTES} min away`);
   }

@@ -34,4 +34,21 @@ describe('callRefusalOf', () => {
   it('keeps an empty reason when the refusal gives none', () => {
     assert.deepEqual(callRefusalOf('tool-start', refusal('')), { event: 'tool-start', reason: '' });
   });
+
+  it('carries reached paths or words when the refusal names any, omitting blank ones', () => {
+    assert.deepEqual(callRefusalOf('tool-start', refusal('guarded', ['/u/.teamrig/current', '  '])), {
+      event: 'tool-start',
+      reason: 'guarded',
+      reached: ['/u/.teamrig/current'],
+    });
+    assert.deepEqual(callRefusalOf('permission-prompt', { verdict: { kind: 'block', reason: 'held', reached: ['cd /other'] } }), {
+      event: 'permission-prompt',
+      reason: 'held',
+      reached: ['cd /other'],
+    });
+    assert.deepEqual(callRefusalOf('tool-start', { verdict: { kind: 'deny', reason: 'no', reached: [' '] } }), {
+      event: 'tool-start',
+      reason: 'no',
+    });
+  });
 });

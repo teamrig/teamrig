@@ -1,5 +1,6 @@
 import { changedFrame, DOCUMENTS, helloFrame, isDocumentName, movedDocuments } from "../../interface/index.js";
 import { UsageError } from "../args.js";
+import { UnreadableConfigError } from "../kit.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { Publisher } from "./events-publish.js";
 import { documentFlagsOf, PUBLISHED_DOCUMENTS, publishedSourcesOf, revisionOf, scopeFlagsOf, sourcesOf, } from "./read.js";
@@ -12,6 +13,18 @@ export const EVENTS_PASS_MS = 1_000;
 /** The longest the follower goes without a look while its folders tell of no change, for a change they missed. */
 export const EVENTS_FALLBACK_MS = 30_000;
 const DOCUMENTS_FORM = `--documents takes <document>[,<document>...]; the documents are ${DOCUMENTS.join(', ')}`;
+/** Problem surfaced on published documents while a mid-write team config cannot be parsed during reload. */
+export const RELOAD_RETRY_PROBLEM = 'team config could not be read during reload; serving the last good scope and retrying';
+/** Raised when a publisher's reload resolves to a different team than the one whose lock it holds. */
+class TeamChangedError extends Error {
+    from;
+    to;
+    constructor(from, to) {
+        super(`team changed from ${from} to ${to}`);
+        this.from = from;
+        this.to = to;
+    }
+}
 /**
  * `teamrig events --json`: the events side of the public interface (docs/design/public-interface.md), as a follower
  * a program starts and reads. Each frame is one JSON line on stdout and nothing else is ever written there: `hello`
@@ -28,17 +41,18 @@ const DOCUMENTS_FORM = `--documents takes <document>[,<document>...]; the docume
  * start ends nothing, so a reader whose CLI lags the kit (a plugin cache not yet updated) is never ended in a loop;
  * the reader starts it again, from wherever it finds the CLI then.
  *
- * The scope is opened once: a config edit moves every revision, but the sessions and paths the follower holds are
- * the ones it started with until it is started again. A revision it then names may differ from the one `read`
- * answers, which costs the reader one full answer and nothing else.
+ * When any file or folder the scope read at start moves (such as a config migration, setting edit, rename or roster
+ * change), the scope and its sources reload before computing revisions or building published documents; while the
+ * settings file cannot be read halfway through a write, the last good scope stays in place and the next pass retries.
  */
 export async function events(args, runtime) {
     const publish = args.switches.has('publish');
     const request = publish ? publishRequestOf(args, runtime) : followRequestOf(args, runtime.env);
     const reached = new ReachedFolders(runtime.files);
+    const open = () => followedOf(request, publish, { ...runtime, files: reached });
     let followed;
     try {
-        followed = await followedOf(request, publish, { ...runtime, files: reached });
+        followed = await open();
     }
     catch (error) {
         if (error instanceof RefusedError) {
@@ -47,14 +61,30 @@ export async function events(args, runtime) {
         }
         throw error;
     }
-    const publisher = followed.published === undefined ? undefined : await Publisher.start(runtime, followed.published);
+    const initialTeam = followed.published?.paths.team;
+    let publisher;
+    const looks = new Looks(runtime, reached, followed, resolveKitHome(runtime.env, runtime.userHome), open, (next) => {
+        if (initialTeam !== undefined && next.published?.paths.team !== initialTeam) {
+            throw new TeamChangedError(initialTeam, next.published?.paths.team ?? '(none)');
+        }
+        if (next.published !== undefined) {
+            publisher?.use(next.published);
+        }
+    });
+    publisher =
+        followed.published === undefined
+            ? undefined
+            : await Publisher.start(runtime, followed.published, {
+                sync: async () => ((await looks.sync(true)) === 'unreadable' ? looks.retryProblem() ?? RELOAD_RETRY_PROBLEM : undefined),
+                moved: (onlyFolders) => looks.scopeMoved(onlyFolders),
+                recordFolders: (fn) => reached.record(fn),
+            });
     if (followed.published !== undefined && publisher === undefined) {
         runtime.out.stderr(`ENDED another events --publish serves team ${followed.published.paths.team}; read what it publishes`);
         return EXIT.ok;
     }
     const watching = await runtime.starters.watch();
     const ended = () => watching.stop.aborted || runtime.out.closed?.aborted === true;
-    const looks = new Looks(runtime, reached, followed.sources, followed.published?.inboxes ?? new Map(), resolveKitHome(runtime.env, runtime.userHome));
     const published = async (look) => {
         if (publisher === undefined) {
             return true;
@@ -67,6 +97,7 @@ export async function events(args, runtime) {
         return EXIT.ok;
     };
     try {
+        looks.beginPass();
         const first = await looks.look();
         if (!(await published(first))) {
             return overtaken();
@@ -79,6 +110,7 @@ export async function events(args, runtime) {
             if (ended()) {
                 break;
             }
+            looks.beginPass();
             if (looks.due()) {
                 last = await looks.look();
                 const superseding = last.current === first.current ? undefined : newerVersion(last.current, KIT_VERSION);
@@ -99,6 +131,17 @@ export async function events(args, runtime) {
         }
         return EXIT.ok;
     }
+    catch (error) {
+        if (error instanceof TeamChangedError) {
+            runtime.out.stderr(`ENDED team changed from ${error.from} to ${error.to}; start events --publish again`);
+            return EXIT.ok;
+        }
+        if (error instanceof RefusedError) {
+            runtime.out.stderr(`REFUSED ${error.message}`);
+            return EXIT.refused;
+        }
+        throw error;
+    }
     finally {
         looks.close();
         watching.close();
@@ -111,15 +154,19 @@ export async function events(args, runtime) {
  */
 async function followedOf(request, publish, runtime) {
     if (!publish) {
-        return { sources: (await sourcesOf(request, runtime)).sources, published: undefined };
+        const read = await sourcesOf(request, runtime);
+        return { sources: read.sources, inboxes: new Map(), published: undefined, scopeMoved: read.scopeMoved };
     }
     const published = await publishedSourcesOf(request, runtime);
     const sources = new Map(published.documents);
+    let inboxMoved;
     if (request.session !== undefined) {
-        const { sources: inbox } = await sourcesOf({ ...request, documents: ['inbox'] }, runtime);
-        inbox.forEach((source, name) => sources.set(name, source));
+        const inbox = await sourcesOf({ ...request, documents: ['inbox'] }, runtime);
+        inbox.sources.forEach((source, name) => sources.set(name, source));
+        inboxMoved = inbox.scopeMoved;
     }
-    return { sources, published };
+    const scopeMoved = async (files, onlyFolders) => (await published.scopeMoved(files, onlyFolders)) || (inboxMoved === undefined ? false : await inboxMoved(files, onlyFolders));
+    return { sources, inboxes: published.inboxes, published, scopeMoved };
 }
 /**
  * When the follower looks at its files again (T5758). A look stamps each file every document reads, which over a
@@ -131,38 +178,107 @@ async function followedOf(request, publish, runtime) {
 export class Looks {
     runtime;
     reached;
-    sources;
-    inboxes;
+    target;
     current;
+    reload;
+    onReload;
     watch;
     folders = [];
     signalled = false;
     lastLookAt = 0;
-    constructor(runtime, reached, sources, inboxes, kitHome) {
+    lastLook;
+    passSync;
+    retryText;
+    constructor(runtime, reached, initial, kitHome, reload, onReload) {
         this.runtime = runtime;
         this.reached = reached;
-        this.sources = sources;
-        this.inboxes = inboxes;
+        this.target = initial;
         this.current = new CurrentVersionReader(reached, kitHome);
+        this.reload = reload;
+        this.onReload = onReload;
+    }
+    /** Resets the per-pass sync cache so `sync()` checks `scopeMoved` at most once for the upcoming pass. */
+    beginPass() {
+        this.passSync = undefined;
+    }
+    /** Problem text when the last reload hit a mid-write unreadable config; undefined once current or reloaded. */
+    retryProblem() {
+        return this.retryText;
     }
     /** Whether a look is due now. */
     due() {
         const unwatched = this.watch === undefined || this.watch.unwatched().length > 0;
         return this.signalled || unwatched || this.runtime.clock.now() - this.lastLookAt >= EVENTS_FALLBACK_MS;
     }
+    /** Whether any scope file (optionally under `onlyFolders`) moved since the current target was loaded; marks a look due when one did. */
+    async scopeMoved(onlyFolders) {
+        const moved = await this.target.scopeMoved(this.reached, onlyFolders);
+        if (moved) {
+            this.signalled = true;
+        }
+        return moved;
+    }
+    /**
+     * Reloads the scope when any file or folder it read at start moved, reusing the pass's answer when called again in
+     * the same pass. Returns `'current'` when nothing moved, `'reloaded'` once the new scope is active, or
+     * `'unreadable'` when reloading hit an {@link UnreadableConfigError} (a config file halfway through a write),
+     * keeping the last good scope and marking the next pass due to retry. All other errors propagate.
+     */
+    async sync(signalOnReload = false) {
+        if (this.passSync !== undefined) {
+            return this.passSync;
+        }
+        if (!(await this.target.scopeMoved(this.reached))) {
+            this.retryText = undefined;
+            this.passSync = 'current';
+            return 'current';
+        }
+        try {
+            const next = await this.reload();
+            this.onReload?.(next);
+            this.target = next;
+            this.retryText = undefined;
+            this.passSync = 'reloaded';
+            if (signalOnReload) {
+                this.signalled = true;
+            }
+            return 'reloaded';
+        }
+        catch (error) {
+            if (error instanceof UnreadableConfigError) {
+                this.signalled = true;
+                this.retryText = RELOAD_RETRY_PROBLEM;
+                this.passSync = 'unreadable';
+                return 'unreadable';
+            }
+            throw error;
+        }
+    }
     /**
      * Every document's revision now and the version `<kit home>/current` names, watching the folders this look reached
      * when they differ from the last look's: the kit home's among them, so an install wakes the follower as a change does.
      */
     async look() {
+        this.passSync = undefined;
         this.signalled = false;
-        const { value, folders } = await this.reached.record(async () => ({
-            revisions: await revisionsOf(this.sources),
-            inbox: await inboxRevisionsOf(this.inboxes),
-            current: await this.current.version(),
-        }));
+        let unreadable = false;
+        const { value, folders } = await this.reached.record(async () => {
+            const synced = await this.sync();
+            const current = await this.current.version();
+            if (synced === 'unreadable' && this.lastLook !== undefined) {
+                unreadable = true;
+                // Keep the last good revisions while settings cannot be read: never hash a moved file over an older scope.
+                return { ...this.lastLook, current };
+            }
+            return {
+                revisions: await revisionsOf(this.target.sources),
+                inbox: await inboxRevisionsOf(this.target.inboxes),
+                current,
+            };
+        });
         this.lastLookAt = this.runtime.clock.now();
-        if (this.watch === undefined || !sameFolders(folders, this.folders)) {
+        this.lastLook = value;
+        if (!unreadable && (this.watch === undefined || !sameFolders(folders, this.folders))) {
             this.watch?.close();
             this.folders = folders;
             this.watch = this.runtime.folderSignals.watch(folders, () => {

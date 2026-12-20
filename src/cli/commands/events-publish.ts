@@ -51,12 +51,15 @@ export interface PublishedDocument extends DocumentRevision {
   readonly at: string;
 }
 
-/** What one build of a document left: its revision, when it was built, and when its body goes stale by the clock. */
+/** What one build of a document left: its revision, when it was built, when its body goes stale by the clock, and its last body for retry notices. */
 interface Build {
   readonly revision: string;
   readonly builtAt: number;
   /** The body's `validUntil` in ms; null for a body that serves none, which only a file move makes stale. */
   readonly validUntil: number | null;
+  readonly body: object;
+  readonly baseProblems: readonly string[];
+  readonly retryProblem: string | undefined;
 }
 
 /** What a look found of the published documents and the inboxes: the revisions their stamps hash to now. */
@@ -66,6 +69,19 @@ export interface PublishLook {
 }
 
 export type PublisherRuntime = Pick<CliRuntime, 'files' | 'clock' | 'sleep' | 'pid' | 'sessionProcesses' | 'newId' | 'lockDeadline'>;
+
+/** Coordinates a publisher's builds with the follower's scope reload so a revision is never written over stale settings. */
+export interface PublishSync {
+  /**
+   * Reloads the publisher's sources when any scope file moved; returns undefined when current or reloaded, or a
+   * problem text when the config is unreadable mid-write (retrying on the next pass). Reuses the pass's sync answer.
+   */
+  sync(): Promise<string | undefined>;
+  /** Whether any scope file in `onlyFolders` (or the whole scope when omitted) moved since the current sources were loaded. */
+  moved(onlyFolders?: ReadonlySet<string>): Promise<boolean>;
+  /** Runs `fn` and returns the folders its file operations reached, scoping the `parts()` race check to them. */
+  recordFolders<T>(fn: () => Promise<T>): Promise<{ readonly value: T; readonly folders: readonly string[] }>;
+}
 
 /**
  * The one `events --publish` of a team (T5655): it builds each team-wide document once a change moves it and writes
@@ -78,24 +94,31 @@ export type PublisherRuntime = Pick<CliRuntime, 'files' | 'clock' | 'sleep' | 'p
  */
 export class Publisher {
   private readonly runtime: PublisherRuntime;
-  private readonly sources: PublishedSources;
+  private sources: PublishedSources;
   private readonly hold: LockHold;
+  private readonly sync: PublishSync | undefined;
   private readonly published = new Map<DocumentName, Build>();
   private seen: PublishLook = { documents: [], inbox: [] };
   private inbox: readonly InboxRevision[] = [];
   private indexAt: number | undefined;
 
-  private constructor(runtime: PublisherRuntime, sources: PublishedSources, hold: LockHold) {
+  private constructor(runtime: PublisherRuntime, sources: PublishedSources, hold: LockHold, sync?: PublishSync) {
     this.runtime = runtime;
     this.sources = sources;
     this.hold = hold;
+    this.sync = sync;
   }
 
   /** Takes the publisher's lock, never waiting: undefined while a live publisher holds it. */
-  static async start(runtime: PublisherRuntime, sources: PublishedSources): Promise<Publisher | undefined> {
+  static async start(runtime: PublisherRuntime, sources: PublishedSources, sync?: PublishSync): Promise<Publisher | undefined> {
     const lock = fileLockOf(runtime, sources.paths.publisherLock, { ttlMs: PUBLISHER_STALE_MS, pollMs: PUBLISH_GAP_MS, waitMs: 0 });
     const hold = await lock.hold();
-    return hold === undefined ? undefined : new Publisher(runtime, sources, hold);
+    return hold === undefined ? undefined : new Publisher(runtime, sources, hold, sync);
+  }
+
+  /** Switches to reloaded sources after settings moved, keeping each document's last build time and revision. */
+  use(sources: PublishedSources): void {
+    this.sources = sources;
   }
 
   /** Takes in what a look found, which the next {@link pass} builds from. */
@@ -112,6 +135,7 @@ export class Publisher {
   async pass(): Promise<boolean> {
     const now = this.runtime.clock.now();
     let built = false;
+    let synced = false;
     for (const { document, revision } of this.seen.documents) {
       const held = this.published.get(document);
       const gap = document === 'plan' ? PLAN_GAP_MS : PUBLISH_GAP_MS;
@@ -119,8 +143,20 @@ export class Publisher {
       if (revision === null || (held !== undefined && (!isDue(held, revision, now) || now - held.builtAt < gap))) {
         continue;
       }
-      await this.build(document, now);
-      built = true;
+      if (!synced) {
+        synced = true;
+        const retryProblem = this.sync === undefined ? undefined : await this.sync.sync();
+        if (retryProblem !== undefined) {
+          // Settings cannot be read right now (mid-write): keep the last good bodies, note the retry in problems, and retry next pass.
+          if (await this.markRetry(retryProblem, now)) {
+            built = true;
+          }
+          break;
+        }
+      }
+      if (await this.build(document, now)) {
+        built = true;
+      }
     }
     const inboxMoved = !sameInbox(this.inbox, this.seen.inbox);
     const heartbeat = this.indexAt === undefined || now - this.indexAt >= PUBLISH_HEARTBEAT_MS;
@@ -145,17 +181,44 @@ export class Publisher {
     await this.hold.release();
   }
 
+  /** Surfaces a mid-write reload retry in each already-published document's `problems`, keeping its last good body and revision. */
+  private async markRetry(retryProblem: string, now: number): Promise<boolean> {
+    let updated = false;
+    for (const [document, held] of this.published) {
+      if (held.retryProblem === retryProblem) {
+        continue;
+      }
+      const body = answerOf(document, held.revision, [...held.baseProblems, retryProblem], held.body);
+      await this.runtime.files.write(join(this.sources.paths.published, `${document}.json`), `${JSON.stringify(body)}\n`);
+      this.published.set(document, { ...held, builtAt: now, retryProblem });
+      updated = true;
+    }
+    return updated;
+  }
+
   /** Builds one document and writes its answer, the revision taken before the build, as `read` takes it. */
-  private async build(document: DocumentName, now: number): Promise<void> {
+  private async build(document: DocumentName, now: number): Promise<boolean> {
     const source = this.sources.documents.get(document);
     if (source === undefined) {
-      return;
+      return false;
     }
-    const revision = revisionOf(await source.parts());
+    let revision: string;
+    if (this.sync !== undefined) {
+      const { value: parts, folders } = await this.sync.recordFolders(() => source.parts());
+      revision = revisionOf(parts);
+      // Never publish a revision hashed from a newer settings file over a body built from the previous scope.
+      if (await this.sync.moved(new Set(folders))) {
+        return false;
+      }
+    } else {
+      revision = revisionOf(await source.parts());
+    }
     const answer = await source.build();
-    const body = answerOf(document, revision, [...this.sources.warnings, ...answer.problems], answer.body);
+    const baseProblems = [...this.sources.warnings, ...answer.problems];
+    const body = answerOf(document, revision, baseProblems, answer.body);
     await this.runtime.files.write(join(this.sources.paths.published, `${document}.json`), `${JSON.stringify(body)}\n`);
-    this.published.set(document, { revision, builtAt: now, validUntil: validUntilOf(answer.body) });
+    this.published.set(document, { revision, builtAt: now, validUntil: validUntilOf(answer.body), body: answer.body, baseProblems, retryProblem: undefined });
+    return true;
   }
 
   private async writeIndex(now: number): Promise<void> {

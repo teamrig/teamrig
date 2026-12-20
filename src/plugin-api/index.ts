@@ -196,6 +196,7 @@ export {
   jsonDenyListEdit,
   jsonSettingsDenyRules,
   jsonSettingsDocument,
+  type JsonSettingsDenyOptions,
   type PlainCall,
   type PluginInstall,
   type QueuedPromptEntry,

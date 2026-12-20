@@ -108,7 +108,7 @@ import { markBoundary } from "./refresh.js";
 import { markKeepWorkingAsk } from "./keep-working.js";
 import { markLastTaskAsk } from "./last-task-ask.js";
 import { readSpentClasses } from "../class-share.js";
-import { openTeam, postNamed, postNotice, teamOf, tellAnswer, tellAssigned, tellLine, tellRaised, wakeWaitedOn } from "./register-team.js";
+import { openTeam, postNamed, postNotice, teamOf, tellAnswer, tellAssigned, tellLine, tellRaised, tellWaitedOnOwners, wakeWaitedOn } from "./register-team.js";
 import { noteOverlaps, teamOverlapFlags } from "./start-overlap.js";
 import { askTeam, treeCallerOf } from "./team-ask.js";
 import { levelLabelsFor } from "../level-labels.js";
@@ -662,7 +662,9 @@ export async function set(args, runtime) {
         await markKeepWorkingAsk(runtime, paths, verdict.value);
     }
     const heard = [...told, ...(await tellRaised(runtime, team, by, verdict, told))];
-    noteRegisterOnly(runtime, team, by, input.note, verdict, [...heard, ...(await wakeWaitedOn(runtime, team, by, verdict, heard))]);
+    const woken = await wakeWaitedOn(runtime, team, by, verdict, heard);
+    const waitedOn = await tellWaitedOnOwners(runtime, team, by, input.note, verdict, heard, woken);
+    noteRegisterOnly(runtime, team, by, input.note, verdict, [...heard, ...woken, ...waitedOn]);
     return exit;
 }
 /**

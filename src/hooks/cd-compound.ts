@@ -17,10 +17,12 @@ import { rerunOf } from './rerun-forms.ts';
  */
 
 /**
- * Why the guard refuses a Bash line: it reruns as `form`, or it has no form, so its `cd` must go; `cd` is the one found,
- * as its words read, which the reason quotes so a reader whose preview cuts the line before it still sees why (T6731).
+ * Why the guard refuses a Bash line: it reruns as `form`, or it has no form, so its `cd` must go; `cd` is the refused
+ * `cd` command as its words read, carried in the refusal for security triage (T6731, #3649).
  */
-export type CdCompound = { readonly kind: 'rerun'; readonly form: string } | { readonly kind: 'drop-cd'; readonly cd: string };
+export type CdCompound =
+  | { readonly kind: 'rerun'; readonly form: string; readonly cd: string }
+  | { readonly kind: 'drop-cd'; readonly cd: string };
 
 /** A leading `NAME=value` word, which sets a variable for the command instead of naming its program. */
 const ASSIGNMENT = /^[A-Za-z_]\w*=/;
@@ -39,16 +41,20 @@ export function guardsCdCompound(enabled: boolean, event: HookEvent): boolean {
   return enabled && event.name === 'tool-start' && call?.kind === 'shell' && call.dialect === 'bash';
 }
 
+function rerunCompound(command: string, place: SessionPlace): { readonly form: string; readonly cd: string } | undefined {
+  const rerun = rerunOf('bash', command);
+  if (rerun?.folder === undefined) {
+    return undefined;
+  }
+  return rerun.programs.includes('git') || leaves(rerun.folder, place) ? { form: rerun.form, cd: `cd ${rerun.folder}` } : undefined;
+}
+
 /**
  * The rerun form of a Bash `command` whose leading `cd D &&` Claude Code asks about: git runs after the move, or D lies
  * outside `place.cwd`. Undefined for any other line, and for one with no rerun form.
  */
 export function cdCompoundForm(command: string, place: SessionPlace): string | undefined {
-  const rerun = rerunOf('bash', command);
-  if (rerun?.folder === undefined) {
-    return undefined;
-  }
-  return rerun.programs.includes('git') || leaves(rerun.folder, place) ? rerun.form : undefined;
+  return rerunCompound(command, place)?.form;
 }
 
 /**
@@ -58,9 +64,9 @@ export function cdCompoundForm(command: string, place: SessionPlace): string | u
  * the folder and runs no git.
  */
 export function cdCompoundOf(command: string, place: SessionPlace): CdCompound | undefined {
-  const form = cdCompoundForm(command, place);
-  if (form !== undefined) {
-    return { kind: 'rerun', form };
+  const rerun = rerunCompound(command, place);
+  if (rerun !== undefined) {
+    return { kind: 'rerun', ...rerun };
   }
   const commands = parseShell(command, 'bash').commands;
   const first = commands.findIndex(isCd);

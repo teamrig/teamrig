@@ -6,7 +6,7 @@ import { declaration } from './declaration.ts';
 import { hostPaths } from './paths.ts';
 import { antigravityPermissions as permissionsOver } from './permissions.ts';
 
-const antigravityPermissions = permissionsOver(hostPaths('linux'));
+const antigravityPermissions = permissionsOver(hostPaths('linux'), 'linux');
 
 describe('antigravityPermissions', () => {
   it('names permissions.allow, permissions.deny, and has no trusted routes', () => {
@@ -140,6 +140,76 @@ describe('antigravityPermissions: the rules that block a teamrig command (T6904)
     assert.deepEqual(found({ permissions: { deny: 'command(teamrig queue)', ask: [42] } }), []);
     assert.deepEqual(found({ permissions: [] }), []);
     assert.deepEqual(found({}), []);
+  });
+
+  it('lists deny and ask rules from shared config.json userSettings.globalPermissionGrants', () => {
+    const shared = {
+      userSettings: {
+        globalPermissionGrants: {
+          deny: ['read_file(.env)', 'command(teamrig queue)'],
+          ask: ['command(teamrig merge)', 'command(*)'],
+          allow: ['command(teamrig list)'],
+        },
+      },
+    };
+    assert.deepEqual(found(shared), [
+      'deny userSettings.globalPermissionGrants.deny: command(teamrig queue)',
+      'ask userSettings.globalPermissionGrants.ask: command(teamrig merge)',
+      'ask userSettings.globalPermissionGrants.ask: command(*)',
+    ]);
+    assert.deepEqual(found({ userSettings: 'bad' }), []);
+    assert.deepEqual(found({ userSettings: { globalPermissionGrants: { deny: ['command(teamrig *)'], ask: 'command(teamrig)' } } }), []);
+  });
+});
+
+describe('antigravityPermissions: settings layers and per-file denyRules', () => {
+  it('places both CLI settings.json and shared config.json on every platform', () => {
+    const placePaths = (platform: NodeJS.Platform, home: string, project: string): readonly string[] =>
+      permissionsOver(hostPaths(platform), platform)
+        .denyRules.places(home, project)
+        .map((place) => `${place.loads} ${place.kind === 'file' ? place.path : place.folder}`);
+
+    assert.deepEqual(placePaths('linux', '/people/ada', '/work/app'), [
+      'always /people/ada/.gemini/antigravity-cli/settings.json',
+      'always /people/ada/.gemini/config/config.json',
+    ]);
+    assert.deepEqual(placePaths('darwin', '/people/ada', '/work/app'), [
+      'always /people/ada/.gemini/antigravity-cli/settings.json',
+      'always /people/ada/.gemini/config/config.json',
+    ]);
+    assert.deepEqual(placePaths('win32', 'C:\\people\\ada', 'C:\\work\\app'), [
+      'always C:\\people\\ada\\.gemini\\antigravity-cli\\settings.json',
+      'always C:\\people\\ada\\.gemini\\config\\config.json',
+    ]);
+  });
+
+  it('reads block rules from shared config.json while keeping denyRules.read to permissions.deny alone', () => {
+    const { denyRules } = antigravityPermissions;
+    assert.ok(denyRules.blockRules !== undefined);
+    const sharedText = JSON.stringify({
+      userSettings: {
+        globalPermissionGrants: {
+          deny: ['read_file(.env)', 'command(teamrig queue)'],
+          ask: ['command(teamrig merge)'],
+        },
+      },
+    });
+    // Shared config.json grants are kept for AUTOMODE-BLOCKED only, not counted as holding secret deny lines.
+    assert.deepEqual(denyRules.read(sharedText), { ok: true, value: [] });
+    assert.deepEqual(denyRules.read(JSON.stringify({ permissions: { deny: ['read_file(.env)'] } })), {
+      ok: true,
+      value: ['read_file(.env)'],
+    });
+    assert.deepEqual(denyRules.blockRules(sharedText, 'teamrig'), {
+      ok: true,
+      value: [
+        { setting: 'userSettings.globalPermissionGrants.deny', rule: 'command(teamrig queue)', effect: 'deny' },
+        { setting: 'userSettings.globalPermissionGrants.ask', rule: 'command(teamrig merge)', effect: 'ask' },
+      ],
+    });
+    const invalid = denyRules.blockRules('{ secret-value', 'teamrig');
+    assert.equal(invalid.ok, false);
+    assert.ok(!invalid.ok && !invalid.problem.includes('secret-value'));
   });
 });
 

@@ -7,6 +7,10 @@ import { LOGGED_COMMAND_CHARS } from './prompt-refuse.ts';
 
 /** How many characters of a guard's reason the security reviewer's line keeps. */
 export const REFUSAL_REASON_CHARS = 300;
+/** How many reached items (paths or words) the security reviewer's line names. */
+export const REFUSAL_REACHED_MAX = 3;
+/** How many characters of each reached item the security reviewer's line keeps. */
+export const REFUSAL_REACHED_CHARS = 120;
 
 /** Where a refused call stood when its hook refused it, as the reviewer's line says it. */
 const EVENT_WORDS: Readonly<Record<RefusalEvent, string>> = {
@@ -80,6 +84,23 @@ function shown(text: string, max: number, scanner: SecretScanner): string {
   return cut(oneLine(maskCommand(text.replace(ASK_REFUSED_NOTE, ''), scanner)).replace(/\.$/, ''), max);
 }
 
+/**
+ * Up to {@link REFUSAL_REACHED_MAX} distinct reached paths or words, each masked as a hook log masks a command,
+ * collapsed to one line and cut to {@link REFUSAL_REACHED_CHARS}, plus how many further distinct items were omitted.
+ * Trailing dots are kept: a path's trailing dot can be the bypass the guard refused it for.
+ */
+function reachedShown(items: readonly string[] | undefined, scanner: SecretScanner): { readonly shown: readonly string[]; readonly more: number } {
+  if (items === undefined || items.length === 0) {
+    return { shown: [], more: 0 };
+  }
+  const formatted = items
+    .map((item) => cut(oneLine(maskCommand(item, scanner)), REFUSAL_REACHED_CHARS))
+    .filter((item) => item !== '');
+  const unique = [...new Set(formatted)];
+  const kept = unique.slice(0, REFUSAL_REACHED_MAX);
+  return { shown: kept, more: unique.length - kept.length };
+}
+
 /** The one silent inbox line that asks the security reviewer to judge a hook refusal safe or a false flag. */
 export function refusalLine(facts: RefusalFacts, scanner: SecretScanner): string {
   const who = facts.session ?? 'a tab with no team session';
@@ -87,9 +108,12 @@ export function refusalLine(facts: RefusalFacts, scanner: SecretScanner): string
   const tool = facts.tool ?? 'tool';
   const call = facts.call === undefined ? undefined : shown(facts.call, LOGGED_COMMAND_CHARS, scanner);
   const reason = shown(facts.refusal.reason, REFUSAL_REASON_CHARS, scanner);
+  const reached = reachedShown(facts.refusal.reached, scanner);
+  const more = reached.more > 0 ? ` and ${reached.more} more` : '';
+  const reachedPart = reached.shown.length === 0 ? '' : ` Reached: ${reached.shown.join(', ')}${more}.`;
   return (
     `Hook refusal to triage: ${who} (${tasks}) had a ${tool} call refused ${EVENT_WORDS[facts.refusal.event]}` +
-    `${call === undefined ? '' : `: ${call}`}. Reason: ${reason === '' ? 'none given' : reason}. ` +
+    `${call === undefined ? '' : `: ${call}`}. Reason: ${reason === '' ? 'none given' : reason}.${reachedPart} ` +
     `Judge it safe or a false flag; for a false flag, raise with ${facts.lead} whether the guard rule or the session guideline changes.`
   );
 }

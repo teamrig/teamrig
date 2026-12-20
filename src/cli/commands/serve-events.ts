@@ -2,7 +2,7 @@ import type { CliRuntime } from '../runtime.ts';
 import type { OpenFollow } from '../../serve/events-route.ts';
 import { ReachedFolders } from '../../core/reached-folders.ts';
 import { resolveKitHome } from '../../core/home.ts';
-import { followRequestOf, Looks } from './events.ts';
+import { followRequestOf, Looks, type FollowTarget } from './events.ts';
 import { sourcesOf } from './read.ts';
 import { queryArgsOf, queryRefusalOf } from './serve-query.ts';
 
@@ -21,8 +21,11 @@ export function serveFollow(runtime: CliRuntime): OpenFollow {
     try {
       const request = followRequestOf(queryArgsOf('events', query, ACCEPTED), {});
       const reached = new ReachedFolders(runtime.files);
-      const { sources } = await sourcesOf(request, { ...runtime, files: reached }, 'kit');
-      const looks = new Looks(runtime, reached, sources, new Map(), resolveKitHome(runtime.env, runtime.userHome));
+      const open = async (): Promise<FollowTarget> => {
+        const { sources, scopeMoved } = await sourcesOf(request, { ...runtime, files: reached }, 'kit');
+        return { sources, inboxes: new Map(), scopeMoved };
+      };
+      const looks = new Looks(runtime, reached, await open(), resolveKitHome(runtime.env, runtime.userHome), open);
       return {
         kind: 'looks',
         looks: {

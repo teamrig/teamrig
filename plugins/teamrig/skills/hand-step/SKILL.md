@@ -100,5 +100,9 @@ a secret needs the audited file below.
   `git -c credential.helper= -c protocol.ssh.allow=never push ...`, with a one-repo token made for it, typed at
   git's prompt and deleted after; `audit` passes that call.
 - A number a later step needs comes from the same run; one from an earlier run is stale.
+- A confirm prompt takes `y` or `yes` in any case and says so: a `[ "$ok" = y ]` test reads the human's `Y` as no
+  and stops with nothing written. Bash: `read -r -p "Write this change? [y/N] (y or yes, any case) " ok`, then
+  `case "$ok" in [yY]|[yY][eE][sS]) ;; *) echo "STOPPED: nothing written"; exit 1 ;; esac`. PowerShell:
+  `if ($ok -notmatch '^(?i)y(es)?$') { 'STOPPED: nothing written'; exit 1 }`.
 - An edit after the audit, a small fix too, is a new audit: the card prints `do not run` in place of the run line,
   and `check` flags `RUN-CHANGED`, until the reviewer pins it again.

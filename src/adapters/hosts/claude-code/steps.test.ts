@@ -15,6 +15,13 @@ describe('Claude Code steps', () => {
     assert.equal(hostSteps.updateHost, 'claude update');
   });
 
+  it('names its sign-in and the folder trust as what a person does by hand after a plugin install (T7022)', () => {
+    assert.deepEqual(hostSteps.byHand?.('teamrig'), [
+      'sign in: run claude, then type /login if it says you are not signed in',
+      'trust each of the team\'s project folders when claude asks at its first session there',
+    ]);
+  });
+
   it("reads the running Claude Code from $AI_AGENT, a hook's or the Bash tool's", () => {
     assert.equal(claudeCodeVersion({ AI_AGENT: 'claude-code_2-1-300_harness' }), '2.1.300');
     assert.equal(claudeCodeVersion({ AI_AGENT: 'claude-code_2-1-139_agent' }), '2.1.139');

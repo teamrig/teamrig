@@ -14,4 +14,11 @@ describe('Codex CLI steps', () => {
     assert.equal(hostSteps.updatePlugin('teamrig', 'teamrig'), 'codex plugin add teamrig@teamrig');
     assert.equal(hostSteps.updateHost, 'codex update');
   });
+
+  it("names its login and the plugin's hooks trust in /hooks as what a person does by hand after an install (T7022)", () => {
+    assert.deepEqual(hostSteps.byHand?.('teamrig'), [
+      'sign in: codex login',
+      "in a codex session, type /hooks and trust each of teamrig's hooks",
+    ]);
+  });
 });

@@ -611,7 +611,7 @@
           "default": 10
         },
         "refusalTriage": {
-          "description": "While hookAsks is refuse no person sees a hook's refusal, so a false flag would go unseen: on posts each refusal of a tool call (a PreToolUse deny or a refused permission prompt) as one silent inbox line, with no wake, to roles.securityReviewer, naming the session, its task in progress, the masked command and the guard's reason, for security to judge safe or a false flag; off posts none. Inert while hookAsks is ask or with no security reviewer.",
+          "description": "While hookAsks is refuse no person sees a hook's refusal, so a false flag would go unseen: on posts each refusal of a tool call (a PreToolUse deny or a refused permission prompt) as one silent inbox line, with no wake, to roles.securityReviewer, naming the session, its task in progress, the masked command, the guard's reason and what the guard reached (Reached: with up to three masked paths or words, when named), for security to judge safe or a false flag; off posts none. Inert while hookAsks is ask or with no security reviewer.",
           "type": "string",
           "enum": ["on", "off"],
           "default": "on"
@@ -2562,7 +2562,7 @@
               "enum": ["read-only", "workspace-write", "none"]
             },
             "approval": {
-              "description": "When the AI CLI asks a person before a step, in its own word: Codex CLI takes untrusted, on-request, on-failure and never (--ask-for-approval). A word the session's AI CLI does not pass refuses the start.",
+              "description": "When the AI CLI asks a person before a step, in its own word: Codex CLI takes untrusted, on-request, on-failure and never (--ask-for-approval), and Antigravity CLI takes accept-edits, auto and plan (--mode). A word the session's AI CLI does not pass refuses the start.",
               "type": "string",
               "pattern": "^[a-z][a-z-]{0,39}$"
             },

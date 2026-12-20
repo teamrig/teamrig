@@ -47,6 +47,20 @@ const CASES = [
             assert.equal(floor.running({}), undefined, 'the running version is read from no variable at all');
         },
     },
+    {
+        id: 'steps.by-hand',
+        title: 'names, when it asks any, the steps a person does by hand after a plugin install, each on one line and none twice',
+        features: ['plugin.install-update'],
+        run: ({ port, world }) => {
+            const steps = port.byHand?.(world.plugin);
+            if (steps === undefined) {
+                return;
+            }
+            assert.notEqual(steps.length, 0, 'the host names by-hand steps but lists none: it leaves them out instead');
+            steps.forEach((step, index) => assertStep(step, `is done by hand, number ${index + 1},`));
+            assert.equal(new Set(steps).size, steps.length, 'a by-hand step is named twice');
+        },
+    },
 ];
 /** The liars' world: names no liar's fixed answer holds. */
 const WORLD = { session: 'session-one', plugin: 'plugin-one', marketplace: 'market-one' };
@@ -54,7 +68,7 @@ const WORLD = { session: 'session-one', plugin: 'plugin-one', marketplace: 'mark
 export function nothingSteps() {
     return {
         world: WORLD,
-        port: { reloadPlugins: '', exit: '', pluginCommand: () => '', resume: () => '', updatePlugin: () => '', updateHost: '' },
+        port: { reloadPlugins: '', exit: '', pluginCommand: () => '', resume: () => '', updatePlugin: () => '', updateHost: '', byHand: () => [] },
     };
 }
 /** A liar with one fixed step for everything, naming nothing it acts on. */
@@ -69,6 +83,7 @@ export function yesSteps() {
             updatePlugin: () => 'do it',
             updateHost: 'do it',
             version: { minimum: 'do it', running: () => 'do it' },
+            byHand: () => ['do it', 'do it'],
         },
     };
 }

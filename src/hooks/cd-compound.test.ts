@@ -61,8 +61,8 @@ const HELD = [
 
 describe('cdCompoundOf', () => {
   it('gives the rerun form when the line has one', () => {
-    assert.deepEqual(cdCompoundOf('cd sub && git status', POSIX), { kind: 'rerun', form: 'git -C sub status' });
-    assert.deepEqual(cdCompoundOf(STALLED, WINDOWS), { kind: 'rerun', form: STALLED_FORM });
+    assert.deepEqual(cdCompoundOf('cd sub && git status', POSIX), { kind: 'rerun', form: 'git -C sub status', cd: 'cd sub' });
+    assert.deepEqual(cdCompoundOf(STALLED, WINDOWS), { kind: 'rerun', form: STALLED_FORM, cd: 'cd /c/Projects/teamrig/.worktrees/t2667-public-repo-security' });
   });
 
   // T2802: with no form the line went on to Claude Code's prompt, which held the lead's tab 14 hours.
@@ -126,7 +126,7 @@ describe('cdCompoundOfEvent', () => {
   const lineOf = (command: string) => hookEventOf({ tool_name: 'Bash', tool_input: { command } });
 
   it("reads the line of a hook event's shell call, and gives none without one", () => {
-    assert.deepEqual(cdCompoundOfEvent(lineOf('cd sub && git status'), POSIX), { kind: 'rerun', form: 'git -C sub status' });
+    assert.deepEqual(cdCompoundOfEvent(lineOf('cd sub && git status'), POSIX), { kind: 'rerun', form: 'git -C sub status', cd: 'cd sub' });
     assert.deepEqual(cdCompoundOfEvent(lineOf('cd "$S" && npm test'), POSIX), { kind: 'drop-cd', cd: 'cd $S' });
     assert.equal(cdCompoundOfEvent(hookEventOf({ tool_name: 'Bash', tool_input: {} }), POSIX), undefined);
     assert.equal(cdCompoundOfEvent(hookEventOf({ tool_name: 'Read', tool_input: { command: 'cd sub && git status' } }), POSIX), undefined);
@@ -147,7 +147,7 @@ describe('guardsCdCompound', () => {
 
 describe('cdCompoundReason', () => {
   it('says why and quotes the form to rerun', () => {
-    const reason = cdCompoundReason({ kind: 'rerun', form: 'git -C /w status' });
+    const reason = cdCompoundReason({ kind: 'rerun', form: 'git -C /w status', cd: 'cd /w' });
     assert.match(reason, /^teamrig picker guard: Claude Code asks a person before a `cd` compound/);
     assert.match(reason, /Do not retry this line; rerun it as: git -C \/w status$/);
   });
@@ -163,7 +163,7 @@ describe('cdCompoundReason', () => {
   it('quotes the cd it found within the first 200 characters, which a cut preview still shows', () => {
     const reason = cdCompoundReason({ kind: 'drop-cd', cd: 'cd $S' });
     assert.match(reason.slice(0, 200), /a `cd` compound \(here `cd \$S`\) that runs git/);
-    assert.doesNotMatch(cdCompoundReason({ kind: 'rerun', form: 'git -C /w status' }), /\(here /);
+    assert.doesNotMatch(cdCompoundReason({ kind: 'rerun', form: 'git -C /w status', cd: 'cd /w' }), /\(here /);
   });
 
   it('never sends the line into a script file, which the guards read less of than the line (T3291)', () => {

@@ -253,6 +253,9 @@ export function requireConfig(kit, runtime, access) {
     }
     return load.config;
 }
+/** A team config file that exists on disk could not be parsed (such as halfway through a write). */
+export class UnreadableConfigError extends RefusedError {
+}
 /** The kit's config as it loaded; refused when the team has none, or it cannot be read at all. */
 export function loadedConfig(kit) {
     const { load } = kit;
@@ -260,7 +263,7 @@ export function loadedConfig(kit) {
         case 'missing':
             throw new RefusedError(`no team config at ${load.path}; create it with: ${KIT_NAME} team create ${kit.paths.team} --sessions <id,id>`);
         case 'unreadable':
-            throw new RefusedError(`the team config at ${load.path} cannot be read: ${issueText(load.issue)}`);
+            throw new UnreadableConfigError(`the team config at ${load.path} cannot be read: ${issueText(load.issue)}`);
         case 'loaded':
             return load;
     }

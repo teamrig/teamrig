@@ -15,7 +15,7 @@ import { taskNumber, type Task } from '../register/fold.ts';
 import { BLOCKER_PRIORITY_ID, isFeature, priorityText, type TaskStatus } from '../register/model.ts';
 import { wouldPark, type ParkRules } from '../register/park.ts';
 import { neededIds, type TasksElsewhere } from '../register/tree.ts';
-import { unfinishedAfter, waitContext, type WaitContext } from '../register/waits.ts';
+import { isReady, unfinishedAfter, waitContext, type WaitContext, type WaitReason } from '../register/waits.ts';
 import { isExemptFromRest, type RestExemption } from './exempt.ts';
 
 /**
@@ -90,6 +90,24 @@ export interface WakeContext extends WaitContext {
   isParked(task: Task): boolean;
   /** The work a held session takes past its priority cap ({@link isExemptFromRest}); absent: none. */
   readonly exemption?: RestExemption | undefined;
+  /** True while no rest caps the session's wakes ({@link isAwake}): a cleared wait then wakes past the cap ({@link clearedWaitWakes}). */
+  readonly awake?: boolean | undefined;
+}
+
+/** True when no rest caps the session's wakes: neither its budget's hold, the week's stop nor quiet hours. */
+export function isAwake(rest: WakeRest): boolean {
+  return !rest.held && !rest.quiet && rest.weekStopped !== true;
+}
+
+/**
+ * True when the session is `awake` and one of the task's waits its owner set to be woken by, a time or a task, has
+ * cleared (`cleared`): that wait is the owner's own appointment, so it wakes the owner past `wake.priority`, while the
+ * budget's hold, the week's stop and quiet hours still win. Decisions and approvals keep the priority rule. The wake
+ * check, a resumed tab's open and a closed session's reopen ask it of the waits cleared now ({@link isWakeWorthy}),
+ * and the idle guard of a time wait that ends soon (`soonTimeWaitOf`), so the three cannot drift.
+ */
+export function clearedWaitWakes(task: Task, awake: boolean, cleared: (reason: WaitReason) => boolean): boolean {
+  return awake && task.waits.some((reason) => (reason.kind === 'time' || reason.kind === 'task') && cleared(reason));
 }
 
 /**
@@ -104,6 +122,7 @@ export function wakeContext(
   zone: TimeZone,
   parking: ParkRules,
   exemption?: RestExemption,
+  awake = false,
 ): WakeContext {
   let needed: ReadonlySet<string> | undefined;
   const isNeeded = (id: string): boolean => {
@@ -111,16 +130,20 @@ export function wakeContext(
     return needed.has(id);
   };
   const context = { ...waitContext(tasks, new Date(now), zone, elsewhere), isParked: (task: Task) => wouldPark(task, { ...parking, now, needed: isNeeded }) };
-  return exemption === undefined ? context : { ...context, exemption };
+  return { ...context, ...(exemption === undefined ? {} : { exemption }), ...(awake ? { awake } : {}) };
 }
 
 /**
- * True when the task is the session's, it can go on with it now, it is urgent enough to wake it (or its rest's
- * exemption lets it past the cap: {@link isExemptFromRest}), and it is not parked.
+ * True when the task is urgent enough to wake its owner: within `maxPriority`, let past it by its rest's exemption
+ * ({@link isExemptFromRest}), or by a wait of its own that cleared while the session is awake ({@link clearedWaitWakes}).
  */
+function isUrgent(task: Task, maxPriority: number, context: WakeContext): boolean {
+  return task.priority <= maxPriority || isExemptFromRest(task, context.exemption) || clearedWaitWakes(task, context.awake === true, (reason) => isReady(reason, context));
+}
+
+/** True when the task is the session's, it can go on with it now, it is urgent enough to wake it ({@link isUrgent}), and it is not parked. */
 export function isWakeWorthy(task: Task, session: string, maxPriority: number, context: WakeContext): boolean {
-  const urgent = task.priority <= maxPriority || isExemptFromRest(task, context.exemption);
-  return task.owner === session && urgent && canGoOn(task, context) && !context.isParked(task);
+  return task.owner === session && isUrgent(task, maxPriority, context) && canGoOn(task, context) && !context.isParked(task);
 }
 
 function timeOf(at: string | null): number {
@@ -226,6 +249,8 @@ export interface WakeInput {
   readonly maxPriority: number;
   /** The work past `maxPriority` a held session still wakes for (`restExemptionOf`); absent: none. */
   readonly exemption?: RestExemption | undefined;
+  /** True while no rest caps `maxPriority` ({@link isAwake}): a cleared wait then wakes past it ({@link clearedWaitWakes}); absent: false. */
+  readonly awake?: boolean | undefined;
   readonly parking: ParkRules;
   readonly batchMs: number;
   /** The least gap after the last wake, for one task due (`wake.minGapMinutes`). */
@@ -287,14 +312,14 @@ export function byUrgency(a: Task, b: Task): number {
 }
 
 /** What picks the tasks that could wake a session at a moment. */
-export type WorthyInput = Pick<WakeInput, 'tasks' | 'elsewhere' | 'session' | 'now' | 'zone' | 'maxPriority' | 'exemption' | 'parking' | 'pileUp'>;
+export type WorthyInput = Pick<WakeInput, 'tasks' | 'elsewhere' | 'session' | 'now' | 'zone' | 'maxPriority' | 'exemption' | 'awake' | 'parking' | 'pileUp'>;
 
 /**
  * The session's tasks that could wake it at `now`: those urgent enough ({@link isWakeWorthy}), in the register's
  * order, then a pile of less urgent ones once it is big or old enough ({@link pileOf}).
  */
 export function worthyTasksOf(input: WorthyInput): Task[] {
-  const context = wakeContext(input.tasks, input.elsewhere, input.now, input.zone, input.parking, input.exemption);
+  const context = wakeContext(input.tasks, input.elsewhere, input.now, input.zone, input.parking, input.exemption, input.awake === true);
   const urgent = [...input.tasks.values()].filter((task) => isWakeWorthy(task, input.session, input.maxPriority, context));
   return input.pileUp === undefined ? urgent : [...urgent, ...pileOf(input, input.pileUp, context)];
 }
@@ -305,7 +330,7 @@ function newsAt(task: Task): number {
 }
 
 /**
- * The session's tasks below `maxPriority` it can go on with now, not parked, and not seen since they last changed
+ * The session's tasks not urgent enough to wake it ({@link isUrgent}) it can go on with now, not parked, and not seen since they last changed
  * ({@link isNews}), when there are `pileUp.tasks` or more of them or the oldest has waited `pileUp.waitMs` (T6895);
  * else none. Only unseen work counts: work the session already read waits for its next turn, so a pile wakes it once,
  * not at every check. Each task of the pile is then known (`WakeState.known`) like an urgent one, so it never wakes
@@ -316,7 +341,7 @@ export function pileOf(input: WorthyInput, pileUp: PileUp, context: WakeContext)
   const below = [...tasks.values()].filter(
     (task) =>
       task.owner === session &&
-      task.priority > input.maxPriority &&
+      !isUrgent(task, input.maxPriority, context) &&
       canGoOn(task, context) &&
       !context.isParked(task) &&
       isNews(task, session, tasks, elsewhere, zone),

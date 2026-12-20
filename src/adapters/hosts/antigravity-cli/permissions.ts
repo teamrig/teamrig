@@ -6,6 +6,7 @@ import {
   jsonSettingsDenyRules,
   jsonSettingsDocument,
   type HostBlockRule,
+  type HostDeps,
   type HostPaths,
   type HostPermissions,
   type JsonRecord,
@@ -77,6 +78,9 @@ function writeAllow(settings: JsonRecord, allow: readonly string[]): Permissions
 }
 
 const ASK_KEY = 'ask';
+const USER_SETTINGS_KEY = 'userSettings';
+const GLOBAL_GRANTS_KEY = 'globalPermissionGrants';
+const SHARED_CONFIG_FILE = 'config.json';
 
 /** `command(<line>)`: the one tool whose rules reach a shell line. */
 const COMMAND_RULE = /^command\((.*)\)$/su;
@@ -85,6 +89,19 @@ const COMMAND_RULE = /^command\((.*)\)$/su;
 function permissionTexts(settings: JsonRecord, key: string): readonly string[] {
   const permissions = settings[PERMISSIONS_KEY];
   const list = isRecord(permissions) ? permissions[key] : undefined;
+  return Array.isArray(list) ? list.filter((rule): rule is string => typeof rule === 'string') : [];
+}
+
+/**
+ * The texts of a list under `userSettings.globalPermissionGrants`, the Shared scope in `~/.gemini/config/config.json`
+ * that Antigravity CLI also enforces (proved live on `agy 1.6.1`). Kept for `blockRules` (`AUTOMODE-BLOCKED`) only and
+ * not merged into `denyRules.read`: `globalPermissionGrants` is unproved on older `1.5.x` releases, so doctor's secret
+ * deny-line check (`missingDenyLines`) must not treat a line in `config.json` as protecting a secret on them.
+ */
+function sharedGrantTexts(settings: JsonRecord, key: string): readonly string[] {
+  const userSettings = settings[USER_SETTINGS_KEY];
+  const grants = isRecord(userSettings) ? userSettings[GLOBAL_GRANTS_KEY] : undefined;
+  const list = isRecord(grants) ? grants[key] : undefined;
   return Array.isArray(list) ? list.filter((rule): rule is string => typeof rule === 'string') : [];
 }
 
@@ -107,15 +124,25 @@ function ruleReaches(rule: string, program: string): boolean {
 }
 
 /**
- * The `permissions.deny` then `permissions.ask` rules that stop or ask before a shell line starting with `program`
- * (T6904, on T6902's port). Antigravity has no prose rule its automatic approval reads, so no soft-deny is listed.
+ * The `permissions.deny` / `permissions.ask` and `userSettings.globalPermissionGrants.deny` / `ask` rules that stop or
+ * ask before a shell line starting with `program` (T6904, on T6902's port). Antigravity has no prose rule its automatic
+ * approval reads, so no soft-deny is listed.
  */
 function blockRules(settings: JsonRecord, program: string): readonly HostBlockRule[] {
-  const listed = (key: string, effect: HostBlockRule['effect']): HostBlockRule[] =>
+  const fromPermissions = (key: string, effect: HostBlockRule['effect']): HostBlockRule[] =>
     permissionTexts(settings, key)
       .filter((rule) => ruleReaches(rule, program))
       .map((rule) => ({ setting: `${PERMISSIONS_KEY}.${key}`, rule, effect }));
-  return [...listed(DENY_KEY, 'deny'), ...listed(ASK_KEY, 'ask')];
+  const fromShared = (key: string, effect: HostBlockRule['effect']): HostBlockRule[] =>
+    sharedGrantTexts(settings, key)
+      .filter((rule) => ruleReaches(rule, program))
+      .map((rule) => ({ setting: `${USER_SETTINGS_KEY}.${GLOBAL_GRANTS_KEY}.${key}`, rule, effect }));
+  return [
+    ...fromPermissions(DENY_KEY, 'deny'),
+    ...fromPermissions(ASK_KEY, 'ask'),
+    ...fromShared(DENY_KEY, 'deny'),
+    ...fromShared(ASK_KEY, 'ask'),
+  ];
 }
 
 /** The name the person's settings are backed up under before a change, apart from other hosts' backups. */
@@ -147,23 +174,37 @@ function homeDenyLines(platform: NodeJS.Platform, userHome: string): readonly st
 }
 
 /** The permissions port of the Antigravity CLI adapter, over the person's own settings file where `paths` puts it. */
-export const antigravityPermissions = (paths: Pick<HostPaths, 'userSettings' | 'folderSettings'>): HostPermissions => ({
-  document: jsonSettingsDocument((userHome) => paths.userSettings(userHome), BACKUP_NAME),
-  allowSetting: `${PERMISSIONS_KEY}.${ALLOW_KEY}`,
-  denySetting: `${PERMISSIONS_KEY}.${DENY_KEY}`,
-  read,
-  denyLines: (platform, userHome) =>
-    userHome === '' ? [...DENY_LINES] : [...DENY_LINES, ...homeDenyLines(platform, userHome)],
-  denyRules: { ...jsonSettingsDenyRules(paths, (settings) => read(settings).deny, `${PERMISSIONS_KEY}.${DENY_KEY}`), edit: jsonDenyListEdit(PERMISSIONS_KEY, DENY_KEY) },
-  writeAllow,
-  /** `agy 1.5.14` did not match trailing `*` (`command(echo *)`) in `allow` or `deny`, so prefix allow sync is empty. */
-  prefixAllowRules: () => [],
-  allowGrammar: antigravityAllowGrammar,
-  /** Antigravity CLI has no setting of routes its automatic approval reads. */
-  routes: undefined,
-  /** It syncs no prefix allow rule (above), so no rule of teamrig's can approve another file of its name. */
-  programPins: undefined,
-  /** `toolPermission` in the same settings file turns its prompts off (`read`'s `bypass`). */
-  bypassFiles: undefined,
-  blockRules,
-});
+export const antigravityPermissions = (
+  paths: Pick<HostPaths, 'home' | 'userSettings' | 'folderSettings'>,
+  platform: HostDeps['platform'],
+): HostPermissions => {
+  const path = platform === 'win32' ? win32 : posix;
+  return {
+    document: jsonSettingsDocument((userHome) => paths.userSettings(userHome), BACKUP_NAME),
+    allowSetting: `${PERMISSIONS_KEY}.${ALLOW_KEY}`,
+    denySetting: `${PERMISSIONS_KEY}.${DENY_KEY}`,
+    read,
+    denyLines: (targetPlatform, userHome) =>
+      userHome === '' ? [...DENY_LINES] : [...DENY_LINES, ...homeDenyLines(targetPlatform, userHome)],
+    // Shared config.json is included for blockRules (AUTOMODE-BLOCKED) only; denyRules.read reads permissions.deny
+    // alone so missingDenyLines does not assume config.json enforces secret deny lines on unproved 1.5.x builds.
+    denyRules: {
+      ...jsonSettingsDenyRules(paths, (settings) => read(settings).deny, `${PERMISSIONS_KEY}.${DENY_KEY}`, {
+        blockRules,
+        extraPlaces: (userHome) => [{ kind: 'file', loads: 'always', path: path.join(paths.home(userHome), SHARED_CONFIG_FILE) }],
+      }),
+      edit: jsonDenyListEdit(PERMISSIONS_KEY, DENY_KEY),
+    },
+    writeAllow,
+    /** `agy 1.5.14` did not match trailing `*` (`command(echo *)`) in `allow` or `deny`, so prefix allow sync is empty. */
+    prefixAllowRules: () => [],
+    allowGrammar: antigravityAllowGrammar,
+    /** Antigravity CLI has no setting of routes its automatic approval reads. */
+    routes: undefined,
+    /** It syncs no prefix allow rule (above), so no rule of teamrig's can approve another file of its name. */
+    programPins: undefined,
+    /** `toolPermission` in the same settings file turns its prompts off (`read`'s `bypass`). */
+    bypassFiles: undefined,
+    blockRules,
+  };
+};

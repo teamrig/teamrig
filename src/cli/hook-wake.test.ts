@@ -327,6 +327,27 @@ describe('hook wake-check', () => {
     assert.equal((await check(kit)).stdout[0]?.includes('"kind":"wake","ids":["T1"]'), true, "a new day's room ends the hold");
   });
 
+  it('wakes the owner once when the time wait of a task below wake.priority passes, the wait being its own appointment (#2993)', async () => {
+    const kit = await teamWithAlphaTab({ ...TEAM, wake: { priority: 1, batchSeconds: 0 } });
+    await hand(kit, 'Ship the page', 'p2');
+    assert.equal((await kit.run(['set', 'T1', '--status', 'waiting', '--waits', 'time:2030-01-08 10:20', '--note', 'after the window', '--session', 'alpha'])).code, EXIT.ok);
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null });
+    kit.clock.advance(30 * MINUTE);
+    assert.equal((await check(kit)).stdout[0]?.includes('"kind":"wake","ids":["T1"]'), true);
+    kit.clock.advance(30 * MINUTE);
+    assert.equal((await check(kit)).stdout[0]?.includes('"kind":"wake"'), false, 'one cleared wait wakes it once');
+  });
+
+  it('keeps quiet hours over a cleared wait below their cap (#2993)', async () => {
+    const budget = { enabled: true, overAction: 'ask', quietHours: { startUtc: '09:00', endUtc: '11:00', action: 'ask' } };
+    const kit = await teamWithAlphaTab({ ...TEAM, wake: { priority: 1, batchSeconds: 0 }, budget });
+    await hand(kit, 'Ship the page', 'p2');
+    await kit.run(['set', 'T1', '--status', 'waiting', '--waits', 'time:2030-01-08 10:20', '--note', 'after the window', '--session', 'alpha']);
+    await check(kit);
+    kit.clock.advance(30 * MINUTE);
+    assert.equal((await check(kit)).stdout[0]?.includes('"kind":"wake"'), false);
+  });
+
   it("ignores the session's own task and work that waits on an unfinished task", async () => {
     const kit = await teamWithAlphaTab({ ...TEAM, wake: { batchSeconds: 0 } });
     await check(kit);

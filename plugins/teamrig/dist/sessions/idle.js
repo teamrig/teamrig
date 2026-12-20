@@ -4,7 +4,7 @@ import { isRightNow } from "../config/priorities.js";
 import { asksDecision, inputTextOf } from "../tabs/status.js";
 import { replyOf } from "../turn-log/reply.js";
 import { startableTasks } from "../wake/day-start.js";
-import { isNews } from "../wake/decide.js";
+import { clearedWaitWakes, isAwake, isNews } from "../wake/decide.js";
 import { exemptedWork } from "../register/waited-on.js";
 import { startableUnderGate } from "../wake/start-gate.js";
 /**
@@ -83,16 +83,20 @@ export function lastTurnAtOf(reader, text, cut) {
 }
 /**
  * The soonest time wait of the session's own unfinished tasks within `maxPriority` that ends after `now` and within
- * `TIME_WAIT_GUARD_MINUTES`; undefined when none does.
+ * `TIME_WAIT_GUARD_MINUTES`; undefined when none does. While the session is `awake` a less urgent task's counts too:
+ * its end wakes the session whatever the task's priority (`clearedWaitWakes`), so closing it would only reopen it.
  */
-export function soonTimeWaitOf(tasks, session, maxPriority, now, zone) {
+export function soonTimeWaitOf(tasks, session, maxPriority, now, zone, awake = false) {
     const until = now + TIME_WAIT_GUARD_MINUTES * MS_PER_MINUTE;
     let soonest;
     for (const task of tasks.values()) {
-        if (task.owner !== session || task.priority > maxPriority || task.status === 'done' || task.status === 'dropped') {
+        if (task.owner !== session || task.status === 'done' || task.status === 'dropped') {
             continue;
         }
         for (const reason of task.waits) {
+            if (task.priority > maxPriority && !clearedWaitWakes(task, awake, (cleared) => cleared === reason)) {
+                continue;
+            }
             const at = reason.kind === 'time' ? parseDeadline(reason.at, zone)?.getTime() : undefined;
             if (at !== undefined && at > now && at <= until && (soonest === undefined || at < soonest.at)) {
                 soonest = { task, at };
@@ -135,7 +139,7 @@ export function reopenVerdict(input) {
     if (waiting.length > 0) {
         return { kind: 'needed', waiting };
     }
-    const news = startableTasks(tasks, elsewhere, session, now, zone, parking, input.maxPriority, input.exemption).filter((task) => isNews(task, session, tasks, elsewhere, zone));
+    const news = startableTasks(tasks, elsewhere, session, now, zone, parking, input.maxPriority, input.exemption, isAwake(input.rest)).filter((task) => isNews(task, session, tasks, elsewhere, zone));
     const handed = startableUnderGate(news, tasks, elsewhere, now, zone, input.startGate);
     if (handed.length > 0) {
         return { kind: 'handed', tasks: handed };

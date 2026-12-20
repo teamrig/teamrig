@@ -20,7 +20,7 @@ export async function noteResumedTab(runtime, kit, config, id, tab) {
             const previous = await store.read(id);
             const zone = teamZone(config, runtime);
             const parking = parkRulesOf(config);
-            await store.write(id, openedWakeState({ tasks: snapshot.state.tasks, elsewhere, session: id, tab, now: runtime.clock.now(), zone, maxPriority: config.wake.priority, parking, previous }));
+            await store.write(id, openedWakeState({ tasks: snapshot.state.tasks, elsewhere, session: id, tab, now: runtime.clock.now(), zone, maxPriority: config.wake.priority, awake: true, parking, previous }));
         });
         return undefined;
     }

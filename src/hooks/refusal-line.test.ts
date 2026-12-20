@@ -4,7 +4,7 @@ import { SecretScanner } from '../core/secrets.ts';
 import { shellCallOf } from '../testing/host.ts';
 import { heldBack } from './permission.ts';
 import { LOGGED_COMMAND_CHARS } from './prompt-refuse.ts';
-import { callShownOf, REFUSAL_REASON_CHARS, refusalLine, type RefusalFacts } from './refusal-line.ts';
+import { callShownOf, REFUSAL_REACHED_CHARS, REFUSAL_REACHED_MAX, REFUSAL_REASON_CHARS, refusalLine, type RefusalFacts } from './refusal-line.ts';
 
 /** Secret-shaped values are assembled at run time so none sits in the source for the scrub to flag. */
 const join = (...parts: string[]): string => parts.join('');
@@ -59,6 +59,39 @@ describe('refusal line', () => {
     const { verdict } = heldBack('ask', 'the package is not vetted.');
     assert.ok(verdict?.kind === 'deny');
     assert.match(refusalLine({ ...FACTS, refusal: { event: 'tool-start', reason: verdict.reason } }, SCANNER), /Reason: the package is not vetted\. Judge/);
+  });
+
+  it('adds Reached: with up to three distinct items, masked, one-line and cut, keeps trailing dots, and notes omitted items', () => {
+    const secret = join('dir/--to', 'ken=', VALUE);
+    const long = `path/${'x'.repeat(200)}`;
+    const line = refusalLine(
+      {
+        ...FACTS,
+        refusal: {
+          event: 'tool-start',
+          reason: 'install guard',
+          reached: ['~/.teamrig/current.', secret, `line1\n${long}`, 'fourth-item', 'fifth-item', '~/.teamrig/current.'],
+        },
+      },
+      SCANNER,
+    );
+    assert.equal(line.includes(VALUE), false);
+    assert.equal(/[\r\n]/.test(line), false);
+    assert.equal(line.includes('fourth-item'), false);
+    assert.equal(REFUSAL_REACHED_MAX, 3);
+    const expectedThird = `line1 ${long}`.slice(0, REFUSAL_REACHED_CHARS) + '…';
+    assert.ok(line.includes(`Reason: install guard. Reached: ~/.teamrig/current., dir/--token=[redacted], ${expectedThird} and 2 more. Judge`), line);
+
+    const exactThree = refusalLine(
+      { ...FACTS, refusal: { event: 'tool-start', reason: 'install guard', reached: ['a', 'b', 'c', 'a'] } },
+      SCANNER,
+    );
+    assert.ok(exactThree.includes('Reason: install guard. Reached: a, b, c. Judge'), exactThree);
+  });
+
+  it('omits Reached: when no reached item is present or all are blank', () => {
+    const line = refusalLine({ ...FACTS, refusal: { event: 'tool-start', reason: 'no', reached: ['  ', ''] } }, SCANNER);
+    assert.equal(line.includes('Reached:'), false);
   });
 });
 

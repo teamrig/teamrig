@@ -21,18 +21,33 @@ export function jsonSettingsDocument(path, backupName) {
     return { path, backupName, backupExtension: '.json', parse: parseJsonObject, format: formatJsonObject };
 }
 /**
- * The deny rules of a host that keeps them in JSON settings files: the person's own file, then each settings file of
- * the project folder, read through `deny` (the port's own `read(...).deny`); a missing line goes into the `setting`
- * list of the person's own file. Each file loads with the session, and one that is no JSON object is skipped alone.
+ * The deny rules of a host that keeps them in JSON settings files: the person's own file, each settings file of the
+ * project folder, and any extra places `options.extraPlaces` names, read through `deny` (the port's own
+ * `read(...).deny`) and, when `options.blockRules` is given, its per-file block-rule reader; a missing line goes into
+ * the `setting` list of the person's own file. Each file loads with the session, and one that is no JSON object is
+ * skipped alone.
  */
-export function jsonSettingsDenyRules(paths, deny, setting) {
+export function jsonSettingsDenyRules(paths, deny, setting, options) {
+    const readBlocks = options?.blockRules;
+    const extraPlaces = options?.extraPlaces;
     return {
-        places: (userHome, project) => [paths.userSettings(userHome), ...paths.folderSettings(project).map((file) => file.path)].map((path) => ({ kind: 'file', path, loads: 'always' })),
+        places: (userHome, project) => [
+            ...[paths.userSettings(userHome), ...paths.folderSettings(project).map((file) => file.path)].map((path) => ({ kind: 'file', path, loads: 'always' })),
+            ...(extraPlaces === undefined ? [] : extraPlaces(userHome, project)),
+        ],
         unreadableDropsAll: false,
         read: (text) => {
             const settings = parseJsonObject(text);
             return settings.ok ? { ok: true, value: deny(settings.value) } : settings;
         },
+        ...(readBlocks === undefined
+            ? {}
+            : {
+                blockRules: (text, program) => {
+                    const settings = parseJsonObject(text);
+                    return settings.ok ? { ok: true, value: readBlocks(settings.value, program) } : settings;
+                },
+            }),
         addTo: (userHome) => paths.userSettings(userHome),
         howToAdd: (file, lines) => `paste these into the ${setting} list of ${file} yourself: ${JSON.stringify(lines)}`,
     };

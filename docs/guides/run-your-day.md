@@ -124,7 +124,8 @@ each words the rule differently.
 With asks refused, nobody reads a refusal as it happens, so a guard that refuses good work would go unseen. Each
 refusal of a tool call therefore also goes as one silent inbox line, with no wake, to the team's security reviewer
 (`roles.securityReviewer`): the session, its task in progress, what the call acts on (the start of a command, or a path,
-files or URL) with any secret masked, and the guard's reason. The reviewer judges it safe or a false flag, and for a false flag raises with the lead whether
+files or URL) with any secret masked, the guard's reason, and what the guard reached (`Reached:`, up to three masked
+paths or words, when named). The reviewer judges it safe or a false flag, and for a false flag raises with the lead whether
 the guard rule or the session's guideline changes. `prompts.refusalTriage: off` turns the lines off.
 
 ## Notes between sessions
@@ -192,7 +193,8 @@ sequenceDiagram
   are not news), that it can go on with: open or in-progress, or waiting (a verifying task's proof waits) with every
   wait cleared, as `teamrig check` flags READY, an approval it waits on answered either way (a decline sends it back
   to work); a task never started also has every task it comes `--after` finished. At `wake.priority` or more
-  urgent (p1 by default). Held by its budget (past its daily budget
+  urgent (p1 by default), or at any priority once a time it waits for came or a task it waits on finished: the
+  owner set that wait to be woken by it, so it wakes once. Held by its budget (past its daily budget
   while the team has no room today), or in the budget's quiet hours unless a lift of the session exempts it (a group's lift does not), only p0 and p1 wake it (p0 alone in quiet hours that block, since a woken
   p1 turn chain would run on until the morning), whatever `wake.priority` says. While the owner's
   daily meeting is open the lead is not woken; the work waits for the first check after the meeting.
