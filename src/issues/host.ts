@@ -467,6 +467,31 @@ export interface CommentEditable {
   readonly commentEdits?: CommentEdits;
 }
 
+/**
+ * How one issue's move to another repository ended: moved, with the place it holds now (its number there is new);
+ * refused before anything was written (a pull request, which no tracker moves, or a repository the access cannot see);
+ * or failed with one plain line.
+ */
+export type HostTransfer =
+  | { readonly kind: 'moved'; readonly target: IssueTarget }
+  | { readonly kind: 'refused'; readonly reason: string }
+  | { readonly kind: 'failed'; readonly reason: string };
+
+/** A tracker's move of one issue to another of its repositories, its comments, labels and assignees going with it as the tracker carries them. */
+export interface IssueTransfers {
+  /** Moves the issue `target` to the repository `toRepo`, read with the access `target.repo` is reached with. */
+  transferIssue(target: IssueTarget, toRepo: string): Promise<HostTransfer>;
+}
+
+/** A tracker's issue move, when it has one. */
+export interface Transferable {
+  /**
+   * A capability (an optional member, so no plugin API version rises), so a tracker that cannot move an issue leaves
+   * it out and `issue transfer` says so.
+   */
+  readonly transfers?: IssueTransfers;
+}
+
 /** A tracker: where a team's issues live, with every capability over them. */
 export interface Tracker
   extends HostAccess,
@@ -482,7 +507,8 @@ export interface Tracker
     Clocked,
     ThreadReadable,
     Renamable,
-    CommentEditable {}
+    CommentEditable,
+    Transferable {}
 
 /** A code host's pull requests, read. */
 export interface PullRequests {
