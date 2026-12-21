@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.592.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.591.0...teamrig-v0.592.0) (2026-12-21)
+
+
+### Features
+
+* **opencode:** launch OpenCode sessions, resume them and read their identity ([1dedbbe](https://github.com/teamrig/teamrig/commit/1dedbbe3084d8bfc0dd962fbe4656ef8c600f4e0))
+* **opencode:** read OpenCode session transcripts from session export ([f018f02](https://github.com/teamrig/teamrig/commit/f018f0299ceb8aa1a91ba3f1135463ccf633c493))
+* **register:** check flags WAIT-CYCLE for a handed-back review deadlock and READY-LATE for work ready over an hour ([#2995](https://github.com/teamrig/teamrig/issues/2995)) ([c117073](https://github.com/teamrig/teamrig/commit/c117073e3514a27d32c16482f91fc6ace9b0ab3e))
+
 ## [0.591.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.590.0...teamrig-v0.591.0) (2026-12-21)
 
 

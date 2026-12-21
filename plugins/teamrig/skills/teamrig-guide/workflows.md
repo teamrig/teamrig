@@ -433,6 +433,8 @@ each flag (full table: [tasks.md](tasks.md#check-flags)):
   (`teamrig hire <id> --review <YYYY-MM-DD> --reason "<why>" --session lead --yes`), else retire it.
 - `OVERDUE` or `STALE`: ask the owner what blocks it, then re-date it (`--due`), have it split a `STALE` task at a proof point, or tell the human.
 - `READY`: a waiting task can go on: one inbox line to its owner, if it has not set the next status.
+- `READY-LATE`: that task has been ready over an hour: wake its owner (`inbox add --wake now`), as one line may sit
+  unread.
 - `ANSWERED?`: the party a task waits on answered it by inbox line, not in the register: one inbox line to its owner
   to read it and set the next status.
 - `FEATURE-READY`: every part of a feature is finished: one inbox line to its owner to close it.
@@ -465,6 +467,8 @@ each flag (full table: [tasks.md](tasks.md#check-flags)):
 - `VERIFY-BLOCKS`: work waits on a shipped change: one inbox line to its owner to prove it or reopen it.
 - `LOOP`: tasks need each other in a circle, so none can finish: one inbox line to the first one's owner to make
   the step its own task (the flag prints the command), or re-plan it yourself (`update --after`).
+- `WAIT-CYCLE`: a task handed back to its owner waits on that owner's task, which waits on something else: one inbox
+  line to that owner to act on the handed-back task's note and set its own task's next status.
 - `PILE-UP`: a session ships faster than it proves: one inbox line asking it to work its queue (`teamrig verify`)
   before new work.
 - `REPARKED`: a proof keeps moving to other waits and never runs: one inbox line to its owner to run it now

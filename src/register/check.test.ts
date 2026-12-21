@@ -5,7 +5,7 @@ import { TEST_CARD, TEST_OWNER_CARD } from '../testing/card.ts';
 import { testConfig } from '../testing/config.ts';
 import { testRanking } from '../testing/ranking.ts';
 import { testTask } from '../testing/task.ts';
-import { checkTasks, formatFlag, leaderWaitFlags, noIssueFlags, PACE_DAYS, peerWaitFlags, runFileFlags, unknownGoalFlags, untriagedFlags } from './check.ts';
+import { checkTasks, formatFlag, leaderWaitFlags, noIssueFlags, PACE_DAYS, peerWaitFlags, READY_LATE_MINUTES, runFileFlags, unknownGoalFlags, untriagedFlags } from './check.ts';
 import { RETAIN_DAYS } from './compaction.ts';
 import type { Task } from './fold.ts';
 import { BLOCKER_PRIORITY_ID } from './model.ts';
@@ -110,7 +110,7 @@ describe('checkTasks', () => {
     assert.deepEqual(kinds([testTask({ status: 'open', ...old })]), []);
     assert.deepEqual(kinds([testTask({ status: 'verifying', due: null, ...old })]), []);
     assert.deepEqual(kinds([testTask({ status: 'waiting', waits: [{ kind: 'decision', who: 'lead' }], ...old })]), []);
-    assert.deepEqual(kinds([testTask({ status: 'waiting', waits: [{ kind: 'time', at: '2030-01-09 09:00' }], ...old })]), ['READY T1']);
+    assert.deepEqual(kinds([testTask({ status: 'waiting', waits: [{ kind: 'time', at: '2030-01-09 09:00' }], ...old })]), ['READY T1', 'READY-LATE T1']);
   });
 
   it('calls a task 100 h old with 2 h in progress and 98 h waiting not stale, as the owner put it (T5043)', () => {
@@ -906,5 +906,91 @@ describe('unknownGoalFlags (#846)', () => {
       unknownGoalFlags(tasks, new Set(['A1'])).map((flag) => `${flag.task.id} ${flag.detail.split(' has ')[0] ?? ''}`),
       ['T1 goal X1, X2', 'T2 goal X1'],
     );
+  });
+});
+
+describe('checkTasks: WAIT-CYCLE (#2995)', () => {
+  const seen = { ownerSeenAt: FRESH, updatedAt: FRESH };
+  /** Alpha's T1, waiting on `waits`; bravo reviews it in T2, which alpha handed out, set waiting on T1. */
+  const handback = (waits: Task['waits'], review: Partial<Task> = {}): Task[] => [
+    testTask({ id: 'T1', owner: 'alpha', status: 'waiting', waits, ...seen }),
+    testTask({ id: 'T2', owner: 'bravo', createdBy: 'alpha', status: 'waiting', waits: [{ kind: 'task', id: 'T1' }], ...seen, ...review }),
+  ];
+  const lines = (tasks: readonly Task[]): string[] =>
+    checkTasks(tasks, NOW, TimeZone.UTC, null, CONFIG)
+      .filter((flag) => flag.kind === 'WAIT-CYCLE' || flag.kind === 'LOOP')
+      .map((flag) => `${flag.kind} ${flag.task.id}: ${flag.detail}`);
+
+  it("flags a review handed back to an author who waits on a time or on a leader's decision, on the author's task", () => {
+    assert.deepEqual(lines(handback([{ kind: 'time', at: '2030-01-10 15:00' }])), [
+      "WAIT-CYCLE T1: T2 (owner bravo), which alpha handed out, waits on it while it waits until Thu 01-10 15:00 UTC: alpha acts on T2's note, then sets T1's next status",
+    ]);
+    assert.deepEqual(lines(handback([{ kind: 'decision', who: 'lead' }])), [
+      "WAIT-CYCLE T1: T2 (owner bravo), which alpha handed out, waits on it while it waits decision lead: alpha acts on T2's note, then sets T1's next status",
+    ]);
+    assert.equal(lines(handback([{ kind: 'time', at: '2030-01-10 15:00' }], { status: 'verifying' })).length, 1, 'a verifying review whose proof waits on it');
+  });
+
+  it('flags none when a third session handed the review out, the author owns it, or the author is not waiting', () => {
+    const time = [{ kind: 'time' as const, at: '2030-01-10 15:00' }];
+    assert.deepEqual(lines(handback(time, { createdBy: 'lead' })), []);
+    assert.deepEqual(lines(handback(time, { owner: 'alpha' })), []);
+    const [author, review] = handback(time);
+    assert.ok(author !== undefined && review !== undefined);
+    assert.deepEqual(lines([{ ...author, status: 'in-progress', waits: [] }, review]), [], 'the author works on');
+    assert.deepEqual(lines([{ ...author, status: 'done', waits: [] }, review]), [], 'the author finished');
+    assert.deepEqual(lines([author, { ...review, status: 'done', waits: [] }]), [], 'the review finished');
+    assert.deepEqual(lines([author, { ...review, status: 'in-progress' }]), [], 'the reviewer took the review up again');
+  });
+
+  it('leaves a real loop to LOOP alone', () => {
+    assert.deepEqual(lines(handback([{ kind: 'task', id: 'T2' }])).map((line) => line.split(':')[0]), ['LOOP T1']);
+  });
+});
+
+describe('checkTasks: READY-LATE (#2995)', () => {
+  const minutesAgo = (minutes: number): Date => new Date(NOW.getTime() - minutes * 60_000);
+  /** `2030-01-10 10:30` on the team's clock (UTC here), `minutes` before now. */
+  const clock = (minutes: number): string => minutesAgo(minutes).toISOString().slice(0, 16).replace('T', ' ');
+  const flagged = (tasks: readonly Task[]): string[] =>
+    checkTasks(tasks, NOW, TimeZone.UTC, null, CONFIG)
+      .filter((flag) => flag.kind === 'READY' || flag.kind === 'READY-LATE')
+      .map((flag) => `${flag.kind} ${flag.task.id}`);
+  /** Alpha's T1, waiting on `waits`, its own last event `updatedAt`. */
+  const waiting = (waits: Task['waits'], updatedAt = minutesAgo(5).toISOString()): Task =>
+    testTask({ id: 'T1', owner: 'alpha', status: 'waiting', waits, ownerSeenAt: updatedAt, updatedAt });
+  /** Bravo's T2, finished `minutes` ago, its last event a note 1 minute ago. */
+  const finished = (minutes: number): Task =>
+    testTask({ id: 'T2', owner: 'bravo', status: 'done', statusAt: minutesAgo(minutes).toISOString(), updatedAt: minutesAgo(1).toISOString() });
+
+  it(`flags a READY whose last reason cleared over ${READY_LATE_MINUTES} minutes ago beside it, from the time that passed`, () => {
+    assert.equal(READY_LATE_MINUTES, 60);
+    assert.deepEqual(flagged([waiting([{ kind: 'time', at: clock(30) }])]), ['READY T1']);
+    assert.deepEqual(flagged([waiting([{ kind: 'time', at: clock(90) }])]), ['READY T1', 'READY-LATE T1']);
+    const [late] = checkTasks([waiting([{ kind: 'time', at: clock(90) }])], NOW, TimeZone.UTC, null, CONFIG).filter((flag) => flag.kind === 'READY-LATE');
+    assert.equal(late?.detail, 'ready since 01-10 10:30 UTC, 90 min ago, and still waiting: its owner sets its next status');
+    assert.deepEqual(flagged([waiting([{ kind: 'time', at: clock(READY_LATE_MINUTES) }])]), ['READY T1'], 'ready exactly the limit is not late yet');
+  });
+
+  it('says a verifying task is unverified, and leaves a decided task to READY alone', () => {
+    const proof = testTask({ id: 'T1', owner: 'alpha', status: 'verifying', waits: [{ kind: 'time', at: clock(90) }], ownerSeenAt: FRESH, updatedAt: FRESH });
+    const [late] = checkTasks([proof], NOW, TimeZone.UTC, null, CONFIG).filter((flag) => flag.kind === 'READY-LATE');
+    assert.equal(late?.detail, 'ready since 01-10 10:30 UTC, 90 min ago, and unverified: its owner verifies it now');
+    const decided = { ...waiting([{ kind: 'time', at: clock(90) }]), decided: { by: 'lead', at: minutesAgo(90).toISOString(), note: 'human decided: ship it' } };
+    assert.deepEqual(flagged([decided]), ['READY T1']);
+  });
+
+  it("reads a task wait's clear from that task's finish, never from either task's last event", () => {
+    assert.deepEqual(flagged([waiting([{ kind: 'task', id: 'T2' }]), finished(30)]), ['READY T1'], 'finished 30 min ago, though T1 last changed 5 min ago');
+    assert.deepEqual(flagged([waiting([{ kind: 'task', id: 'T2' }]), finished(90)]), ['READY T1', 'READY-LATE T1'], 'finished 90 min ago, though noted on 1 min ago');
+    assert.deepEqual(flagged([waiting([{ kind: 'task', id: 'T2' }], minutesAgo(300).toISOString()), finished(30)]), ['READY T1'], "T1's own last event 5 h ago");
+  });
+
+  it('counts from the latest clear, reads another register for it, and skips a task no register holds', () => {
+    assert.deepEqual(flagged([waiting([{ kind: 'time', at: clock(300) }, { kind: 'task', id: 'T2' }]), finished(30)]), ['READY T1']);
+    const elsewhere = new Map([['T20', { team: 'web', task: testTask({ id: 'T20', status: 'dropped', statusAt: minutesAgo(90).toISOString() }) }]]);
+    const away = checkTasks([waiting([{ kind: 'task', id: 'T20' }])], NOW, TimeZone.UTC, null, CONFIG, elsewhere).map((flag) => flag.kind);
+    assert.deepEqual(away.filter((kind) => kind.startsWith('READY')), ['READY', 'READY-LATE']);
+    assert.deepEqual(flagged([waiting([{ kind: 'task', id: 'T99' }])]), ['READY T1'], 'a retired task has no finish to count from');
   });
 });

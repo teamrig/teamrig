@@ -1,4 +1,4 @@
-import { MS_PER_DAY, MS_PER_HOUR, parseDayStart, showStored } from "../core/time.js";
+import { MS_PER_DAY, MS_PER_HOUR, MS_PER_MINUTE, parseDayStart, parseDeadline, showStored } from "../core/time.js";
 import { isRightNow, topPriority } from "../config/priorities.js";
 import { approvalCleared, waitAnswerersOf } from "./approval.js";
 import { AFFECTS_USAGE, CARD_FLAGS, GATE_FLAG, proofWordOf, RUN_FLAG, whyAskUsage } from "./card.js";
@@ -12,7 +12,7 @@ import { isUntriaged } from "./park.js";
 import { loopFix, NO_TASKS_ELSEWHERE, pathText, planBand, TaskTree } from "./tree.js";
 import { WATCH_USAGE } from "./verify.js";
 import { formatTask } from "./views.js";
-import { allReady, isPeerWait, isReady, unfinishedAfter, waitSpelling } from "./waits.js";
+import { allReady, isPeerWait, isReady, unfinishedAfter, waitSpelling, waitsText } from "./waits.js";
 /** In report order: the most urgent first. */
 export const FLAG_KINDS = [
     'URGENT',
@@ -21,8 +21,10 @@ export const FLAG_KINDS = [
     'VERIFY-OVERDUE',
     'SLICE-LATE',
     'LOOP',
+    'WAIT-CYCLE',
     'VERIFY-BLOCKS',
     'READY',
+    'READY-LATE',
     'ANSWERED?',
     'FEATURE-READY',
     'ROADMAP-WAITS-ON-LEAD',
@@ -60,6 +62,11 @@ export const FLAG_KINDS = [
  * check reads the working set, and a compaction retires finished tasks older than that from it.
  */
 export const PACE_DAYS = 7;
+/**
+ * The minutes a READY task may stay ready before READY-LATE flags it beside READY: ready work its owner has not
+ * acted on for an hour is work the owner missed, as a READY line alone in a long check is easy to miss.
+ */
+export const READY_LATE_MINUTES = 60;
 /** OVER-PACE's held work: a top task neither finished nor shipped. */
 const HELD_STATUSES = ['open', 'in-progress', 'waiting'];
 /** OVER-PACE's pace: a top task finished, or shipped and waiting for its proof. */
@@ -86,6 +93,11 @@ const IN_HAND = 1;
  *   reason its proof waited for is ready, so the proof should exist: its owner verifies it now; or decided (a leader
  *   recorded the owner's answer to its card, `update --decided`, T1366) with every wait left ready, none counting:
  *   its owner acts on the decision;
+ * - READY-LATE: beside READY on a waiting or verifying task (never a decided one), when its last reason cleared more
+ *   than READY_LATE_MINUTES ago: a time from that time, a task from its finish; its owner acts on it now;
+ * - WAIT-CYCLE: waiting or verifying, while an active task of another session that this task's owner handed out waits
+ *   on it (a review handed back to its author, whose own task waits on a time or a decision): no LOOP links them and
+ *   neither clears by itself, so its owner acts on that task's note and sets this task's next status;
  * - ANSWERED? (answered.ts, T6311): an active task with a decision or approval no answer met in the register, whose
  *   waited-on party posted a line naming it to its owner's inbox since the wait began: its owner reads the line and
  *   sets the next status, or waits again. A flag only: the inbox is a notice, the register the one source of status;
@@ -147,7 +159,9 @@ const IN_HAND = 1;
 export function checkTasks(tasks, now, zone, week, config, elsewhere = NO_TASKS_ELSEWHERE, ranking) {
     const at = now.getTime();
     const all = [...tasks];
-    const tree = new TaskTree(new Map(all.map((task) => [task.id, task])), now, zone, week, elsewhere, ranking);
+    const byId = new Map(all.map((task) => [task.id, task]));
+    const tree = new TaskTree(byId, now, zone, week, elsewhere, ranking);
+    const taskOf = (id) => byId.get(id) ?? elsewhere.get(id)?.task;
     const active = tree.inPlanOrder(all.filter((candidate) => ACTIVE_STATUSES.includes(candidate.status) && !tree.isParked(candidate)));
     const plan = weekPlan(week, config.check.weekLengthDays, zone);
     const top = topPriority(config.priorities);
@@ -163,6 +177,8 @@ export function checkTasks(tasks, now, zone, week, config, elsewhere = NO_TASKS_
         ...selfMadeFlags(task, runs, config.check.maxSelfMadePerDay),
         ...overPaceFlags(task, paces),
         ...readyFlags(task, tree.context, config.ownerSource),
+        ...readyLateFlags(task, tree.context, taskOf),
+        ...waitCycleFlags(task, active, tree),
         ...(isFeatureDoneReady(task, tree.context) ? [{ kind: 'FEATURE-READY', task, detail: `every part (${task.after.join(', ')}) is finished: close it` }] : []),
         ...(task.status === 'waiting' && task.waits.length === 0 && task.decided === null ? [{ kind: 'NO-REASON', task, detail: 'set what it waits for (--waits) or its next status' }] : []),
         ...noCardFlags(task, config),
@@ -374,6 +390,66 @@ function readyFlags(task, context, ownerSource) {
         return [{ kind: 'READY', task, detail: `${task.answer?.by ?? 'the lead'} approved it; push or merge it, then set its next status` }];
     }
     return [];
+}
+/**
+ * READY-LATE, beside READY: every reason a waiting task waits for, or a verifying task's proof waits for, cleared more
+ * than READY_LATE_MINUTES ago, counted from the latest clear: a time from that time, a task from its finish
+ * (`statusAt`, never a later note's `updatedAt`). Never on a decided task, whose READY counts from the owner's answer,
+ * nor when a clear has no time to read: a task no register holds any more.
+ */
+function readyLateFlags(task, context, taskOf) {
+    if (task.decided !== null || !allReady(task.waits, context)) {
+        return [];
+    }
+    let since = -Infinity;
+    for (const reason of task.waits) {
+        const at = clearedAt(reason, context.zone, taskOf);
+        if (at === undefined || Number.isNaN(at)) {
+            return [];
+        }
+        since = Math.max(since, at);
+    }
+    const minutes = Math.floor((context.now - since) / MS_PER_MINUTE);
+    if (minutes <= READY_LATE_MINUTES) {
+        return [];
+    }
+    const next = task.status === 'verifying' ? 'unverified: its owner verifies it now' : 'still waiting: its owner sets its next status';
+    return [{ kind: 'READY-LATE', task, detail: `ready since ${minute(since, context.zone)}, ${minutes} min ago, and ${next}` }];
+}
+/** When a ready reason cleared, in ms; undefined when there is no time to read. */
+function clearedAt(reason, zone, taskOf) {
+    if (reason.kind === 'time') {
+        return parseDeadline(reason.at, zone)?.getTime();
+    }
+    if (reason.kind === 'task') {
+        const waited = taskOf(reason.id);
+        return waited !== undefined && (waited.status === 'done' || waited.status === 'dropped') ? Date.parse(waited.statusAt) : undefined;
+    }
+    return undefined;
+}
+/**
+ * WAIT-CYCLE, on a waiting or verifying task: an active task of another session, which this task's owner handed out
+ * (created), waits on this task, while this task waits on something else (a time, a decision): a review handed back to
+ * its author, whose own task waits on its next round. Neither clears by itself, as no task here finishes the other,
+ * yet no LOOP links them: the author reads the review's note and sets its own task's next status. A real loop (this
+ * task waits on or is planned after that one) is LOOP's alone.
+ */
+function waitCycleFlags(task, active, tree) {
+    if (task.status !== 'waiting' && task.status !== 'verifying') {
+        return [];
+    }
+    return active
+        .filter((other) => (other.status === 'waiting' || other.status === 'verifying') &&
+        other.owner !== task.owner &&
+        other.createdBy === task.owner &&
+        other.waits.some((reason) => reason.kind === 'task' && reason.id === task.id) &&
+        !task.waits.some((reason) => reason.kind === 'task' && reason.id === other.id) &&
+        !task.after.includes(other.id))
+        .map((other) => ({
+        kind: 'WAIT-CYCLE',
+        task,
+        detail: `${other.id} (owner ${other.owner}), which ${task.owner} handed out, waits on it while it waits ${waitsText(task.waits, tree.zone)}: ${task.owner} acts on ${other.id}'s note, then sets ${task.id}'s next status`,
+    }));
 }
 /** URGENT, with the lead's deadline burst on the effective due, typed on the team's clock, when the task has one. */
 function urgentFlags(task, tree) {
