@@ -2536,9 +2536,11 @@ describe('parseConfig', () => {
     const set = parseConfig({ ...ROSTER, open: chosen });
     assert.deepEqual(set.issues, []);
     assert.deepEqual(set.config.open, { ...chosen, idle: DEFAULT_IDLE, restriction: { sessions: {} } });
-    const bad = parseConfig({ ...ROSTER, open: { terminal: 'iterm', teamWindow: 'yes', overlay: 'on', overlayKey: 'Ctrl+M', headroom: { sessionMb: 99, commitMaxPct: 101, closeIdleMinutes: 5, floorMb: -1, loadMinutes: 0 } } });
+    const bad = parseConfig({ ...ROSTER, open: { terminal: 'iterm', teamWindow: 'yes', overlay: 'on', overlayKey: 'Ctrl+M', headroom: { sessionMb: 99, commitMaxPct: 101, closeIdleMinutes: 0, floorMb: -1, loadMinutes: 0 } } });
     assert.deepEqual(paths(bad.issues).sort(), ['open.headroom.closeIdleMinutes', 'open.headroom.commitMaxPct', 'open.headroom.floorMb', 'open.headroom.loadMinutes', 'open.headroom.sessionMb', 'open.overlay', 'open.overlayKey', 'open.teamWindow', 'open.terminal']);
     assert.match(bad.issues.find((issue) => issue.path === 'open.overlayKey')?.message ?? '', /Ctrl\+M cannot be the overlay key/);
+    const short = parseConfig({ ...ROSTER, open: { headroom: { closeIdleMinutes: 5 } } });
+    assert.deepEqual([short.issues, short.config.open.headroom.closeIdleMinutes], [[], 5], 'an owner may close quiet tabs after 5 minutes (#3768)');
     assert.deepEqual(paths(parseConfig({ ...ROSTER, open: { headroom: { floorMb: '4096', loadMinutes: 61 } } }).issues).sort(), ['open.headroom.floorMb', 'open.headroom.loadMinutes']);
     assert.match(bad.issues.find((issue) => issue.path === 'open.terminal')?.message ?? '', /expected one of auto, tmux, windows-terminal/);
     assert.deepEqual(bad.config.open, DEFAULT_OPEN);

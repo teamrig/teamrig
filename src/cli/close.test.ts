@@ -329,6 +329,14 @@ describe('teamrig close', () => {
     assert.deepEqual(closed.stdout, ['CLOSED app-alpha (session alpha): quiet 15 min, its AI CLI holds 1300 MB, now free; teamrig open app-alpha resumes it']);
   });
 
+  it('closes a session after the owner\'s short open.headroom.closeIdleMinutes, still read as minutes (#3768)', async () => {
+    const team = { ...TEAM, open: { headroom: { closeIdleMinutes: 5 } } };
+    assertRefused(await close(await runningAlpha(4, reply(40_000), undefined, team), ['alpha', '--yes', '--session', 'lead']), /quiet 4 min; it closes after 5 \(open\.headroom\.closeIdleMinutes\)/);
+    const closed = await close(await runningAlpha(5, reply(40_000), undefined, team), ['alpha', '--yes', '--session', 'lead']);
+    assert.equal(closed.code, 0, closed.stderr.join('\n'));
+    assert.match(closed.stdout[0] ?? '', /^CLOSED app-alpha \(session alpha\): quiet 5 min/);
+  });
+
   it('keeps open a session with work it can start, one quiet too briefly, and one running background work', async () => {
     const busy = await runningAlpha();
     const added = await busy.kit.run(['add', '--title', 'Ship the release', '--description', 'what and why', '--priority', 'p2', '--owner', 'alpha', '--session', 'lead']);
