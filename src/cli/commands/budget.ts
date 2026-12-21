@@ -47,6 +47,7 @@ import {
   snapshotDirOf,
   snapshotOfStatus,
   statusLineText,
+  transcriptOfStatus,
   type StatusSnapshot,
 } from '../../budget/snapshot.ts';
 import { readFolderFiveHour } from '../../budget/five-hour-summary.ts';
@@ -57,7 +58,9 @@ import { readWeek, wSince, type WeekReading } from '../../budget/week.ts';
 import { NO_WORK, queuedWork, readTasks, readTreeAsks, readWork, type WorkByPriority } from '../../budget/work.ts';
 import { JsonlMarkLog } from '../../inbox/store.ts';
 import { indexMarks } from '../../inbox/marks.ts';
+import { hooksOffReads, hooksOffShown } from '../../statusline/hooks-off-read.ts';
 import { pacePctOf, statusLineView, type StatusLineReading } from '../../statusline/view.ts';
+import { portIfSupported } from '../../ports/host/unsupported.ts';
 import { ReadStampingFiles, writeContext, type StatusLineContext } from '../../statusline/context.ts';
 import { resolveKitHome } from '../../core/home.ts';
 import { TASK_ID } from '../../register/model.ts';
@@ -836,12 +839,15 @@ export async function statusline(args: ParsedArgs, runtime: CliRuntime): Promise
     return EXIT.ok;
   }
   const dir = snapshot.cwd === '' ? runtime.cwd : snapshot.cwd;
+  const warn = (line: string): void => runtime.out.stderr(line);
+  const reads = hooksOffReads({ files: runtime.files, kitHome: resolveKitHome(runtime.env, runtime.userHome), transcripts: runtime.transcripts, reader: portIfSupported(hostOf(runtime).transcripts) });
   const reading: StatusLineReading = {
     host,
     effort: effortOfStatus(statusLine, input),
-    pacePct: await pacePctOf(runtime.files, (line) => runtime.out.stderr(line), runtime.clock.now(), snapshot, shown.show, shown.paceSource),
+    pacePct: await pacePctOf(runtime.files, warn, runtime.clock.now(), snapshot, shown.show, shown.paceSource),
     meeting,
     rush,
+    hooksOff: await hooksOffShown(reads, warn, snapshot.sessionId, transcriptOfStatus(statusLine, input), runtime.clock.now()),
   };
   runtime.out.stdout(statusLineText(snapshot, statusLineView(runtime.checkout, dir, shown.show, reading)));
   return EXIT.ok;

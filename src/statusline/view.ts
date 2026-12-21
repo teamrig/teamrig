@@ -22,6 +22,8 @@ export interface StatusLineReading {
   readonly pacePct: number | undefined;
   readonly meeting: StatusLineMeeting | undefined;
   readonly rush: string | undefined;
+  /** Whether the session runs with teamrig's hooks off (restore/hooks-off.ts). */
+  readonly hooksOff: boolean;
 }
 
 /**
@@ -78,5 +80,6 @@ export function statusLineView(git: Checkout, dir: string, show: StatusLineConfi
     ...(reading.pacePct === undefined ? {} : { pacePct: reading.pacePct }),
     ...(reading.meeting === undefined ? {} : { meeting: reading.meeting }),
     ...(reading.rush === undefined ? {} : { rush: reading.rush }),
+    ...(reading.hooksOff ? { hooksOff: true } : {}),
   };
 }

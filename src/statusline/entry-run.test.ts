@@ -48,7 +48,8 @@ function depsOf(kit: CliHarness): EntryDeps {
     kitHome: KIT,
     cwd: APP,
     checkout: runtime.checkout,
-    host: { name: hostNameIfKnown(runtime), statusLine: hostOf(runtime).statusLine, usage: usageIfMetered(runtime) },
+    transcripts: runtime.transcripts,
+    host: { name: hostNameIfKnown(runtime), statusLine: hostOf(runtime).statusLine, usage: usageIfMetered(runtime), transcripts: undefined },
   };
 }
 
