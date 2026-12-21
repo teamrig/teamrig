@@ -15,6 +15,7 @@ const MEETING: ScheduledMeeting = {
   status: 'started',
   notifiedAt: null,
   by: 'lead',
+  startedAt: Date.parse('2030-01-08T14:00:00Z'),
   changedAt: Date.parse('2030-01-08T14:00:00Z'),
   note: null,
 };

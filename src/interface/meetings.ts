@@ -29,6 +29,10 @@ export interface ServedMeeting {
    * `status` being `scheduled` and `at` plus `minutes` being past.
    */
   readonly missed: boolean;
+  /** When it was started, as an ISO instant; null while it never was. The owner may start it well off `at`. */
+  readonly startedAt: string | null;
+  /** When a started meeting ended or was dropped, as an ISO instant; null while it is on or was never started. */
+  readonly endedAt: string | null;
 }
 
 /** The `meetings` document's own fields. */
@@ -68,6 +72,8 @@ export function meetingsBody(input: MeetingsInput): MeetingsBody {
     brief: served.plainOrNull(row.id, 'brief', row.brief),
     status: row.status,
     missed: row.missed,
+    startedAt: row.startedAt,
+    endedAt: row.endedAt,
   }));
   return { meetings, cuts: served.cuts };
 }

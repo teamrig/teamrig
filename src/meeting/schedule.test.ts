@@ -5,6 +5,7 @@ import { MS_PER_DAY, MS_PER_MINUTE } from '../core/time.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import {
   byTime,
+  endedAtOf,
   inBookedMeeting,
   isMeetingId,
   isMissed,
@@ -33,6 +34,7 @@ function meeting(overrides: Partial<ScheduledMeeting> = {}): ScheduledMeeting {
     about: 'the release plan',
     brief: null,
     status: 'scheduled',
+    startedAt: null,
     notifiedAt: null,
     by: 'lead',
     changedAt: AT - MS_PER_DAY,
@@ -85,6 +87,25 @@ describe('readMeetings', () => {
     const text = [meeting({ id: 'M4' }), meeting({ id: 'M2' })].map((record) => JSON.stringify({ v: 1, ...record, at: new Date(record.at).toISOString(), changedAt: new Date(record.changedAt).toISOString() })).join('\n');
     assert.equal(nextMeetingId(readMeetings(text)), 'M5');
     assert.equal(nextMeetingId(readMeetings('')), 'M1');
+  });
+
+  it('keeps when a meeting was started, apart from its slot and its end (T7554)', async () => {
+    const files = new MemoryFiles();
+    const schedule = new MeetingSchedule(files, PATH);
+    const held = meeting({ status: 'done', startedAt: AT - 210 * MS_PER_MINUTE, changedAt: AT - 180 * MS_PER_MINUTE });
+    await schedule.write(held, AT);
+    assert.deepEqual((await schedule.read()).meetings, [held]);
+    assert.equal(endedAtOf(held), AT - 180 * MS_PER_MINUTE);
+    assert.equal(endedAtOf(meeting({ status: 'dropped', changedAt: AT })), null, 'one dropped before its start never ended');
+    assert.equal(endedAtOf(meeting({ status: 'started', startedAt: AT, changedAt: AT })), null, 'one on has no end yet');
+  });
+
+  it("reads a record written before starts were kept: a started one's change is its start, a finished one's is lost", () => {
+    const line = (status: string): string => JSON.stringify({ v: 1, id: 'M1', at: '2030-01-08T09:15:00.000Z', minutes: 30, session: 'ops', with: [], tasks: [], about: 'x', brief: null, status, notifiedAt: null, by: 'lead', changedAt: '2030-01-08T06:00:00.000Z', note: null });
+    assert.deepEqual(readMeetings(line('started')).meetings.map((read) => read.startedAt), [Date.parse('2030-01-08T06:00:00.000Z')]);
+    assert.deepEqual(readMeetings(line('done')).meetings.map((read) => read.startedAt), [null]);
+    const damaged = JSON.stringify({ ...JSON.parse(line('started')), startedAt: 'soon' });
+    assert.equal(readMeetings(damaged).skipped, 1, 'a start that is no instant is a damaged line');
   });
 });
 

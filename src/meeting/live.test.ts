@@ -8,7 +8,7 @@ import type { Meeting } from './state.ts';
 const NOW = Date.parse('2030-01-08T10:00:00Z');
 
 function bookedMeeting(id: string, status: ScheduledMeeting['status'], startedAgoMs = 0): ScheduledMeeting {
-  return { id, at: NOW, minutes: 30, session: 'alpha', with: [], tasks: [], about: 'the pane.', brief: null, status, notifiedAt: null, by: 'lead', changedAt: NOW - startedAgoMs, note: null };
+  return { id, at: NOW, minutes: 30, session: 'alpha', with: [], tasks: [], about: 'the pane.', brief: null, status, startedAt: status === 'scheduled' ? null : NOW - startedAgoMs, notifiedAt: null, by: 'lead', changedAt: NOW - startedAgoMs, note: null };
 }
 
 function daily(endedAt: string | null, startedAgoMs = 0): Meeting {

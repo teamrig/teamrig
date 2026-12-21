@@ -36,8 +36,8 @@ describe('teamrig read meetings', () => {
     assert.deepEqual([answer['interface'], answer['document'], answer['problems'], answer['cuts']], [INTERFACE_VERSION, 'meetings', [], []]);
     assert.match(String(answer['revision']), /^[0-9a-f]{16}$/);
     assert.deepEqual(meetingsOf(answer), [
-      { id: 'M2', at: '2030-01-08T11:00:00.000Z', atText: 'Tue 01-08 11:00 UTC', minutes: 30, session: 'bravo', with: [], tasks: [], about: 'the docs', brief: null, status: 'scheduled', missed: false },
-      { id: 'M1', at: '2030-01-08T14:00:00.000Z', atText: 'Tue 01-08 14:00 UTC', minutes: 45, session: 'alpha', with: ['bravo'], tasks: [], about: 'the release plan', brief: null, status: 'scheduled', missed: false },
+      { id: 'M2', at: '2030-01-08T11:00:00.000Z', atText: 'Tue 01-08 11:00 UTC', minutes: 30, session: 'bravo', with: [], tasks: [], about: 'the docs', brief: null, status: 'scheduled', missed: false, startedAt: null, endedAt: null },
+      { id: 'M1', at: '2030-01-08T14:00:00.000Z', atText: 'Tue 01-08 14:00 UTC', minutes: 45, session: 'alpha', with: ['bravo'], tasks: [], about: 'the release plan', brief: null, status: 'scheduled', missed: false, startedAt: null, endedAt: null },
     ]);
   });
 

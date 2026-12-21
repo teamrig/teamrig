@@ -56,6 +56,11 @@ export interface ScheduledMeeting {
   /** The brief's path, when it has one. */
   readonly brief: string | null;
   readonly status: MeetingStatus;
+  /**
+   * When `meeting start` started it, epoch ms; null while it was never started. The owner may start one before or
+   * after its slot, so `at` is only when it was booked for. A done or dropped one's `changedAt` is its end.
+   */
+  readonly startedAt: number | null;
   /** When its last notice went out (before, at or missed: src/meeting/notice-stage.ts), epoch ms; null before, and again after a move. */
   readonly notifiedAt: number | null;
   /** Who changed it last, when (epoch ms) and why (a move, an end or a drop). */
@@ -103,7 +108,27 @@ export function parseScheduledMeeting(record: JsonRecord): ScheduledMeeting | un
   if (!isMeetingStatus(status) || notifiedAt === undefined || by === undefined || changedAt === undefined || note === undefined) {
     return undefined;
   }
-  return { id, at, minutes, session, with: joining, tasks, about, brief, status, notifiedAt, by, changedAt, note };
+  const startedAt = startedAtOf(record, status, changedAt);
+  if (startedAt === undefined) {
+    return undefined;
+  }
+  return { id, at, minutes, session, with: joining, tasks, about, brief, status, startedAt, notifiedAt, by, changedAt, note };
+}
+
+/**
+ * A record's start. One written before the field existed has none: a started one's `changedAt` is its start then,
+ * since nothing changes a started meeting but its end or drop; a done or dropped one's start is lost, so null.
+ */
+function startedAtOf(record: JsonRecord, status: MeetingStatus, changedAt: number): number | null | undefined {
+  if (!('startedAt' in record)) {
+    return status === 'started' ? changedAt : null;
+  }
+  return nullableInstant(record, 'startedAt');
+}
+
+/** When a started meeting ended or was dropped, epoch ms; null while it is on or was never started. */
+export function endedAtOf(meeting: ScheduledMeeting): number | null {
+  return meeting.startedAt !== null && (meeting.status === 'done' || meeting.status === 'dropped') ? meeting.changedAt : null;
 }
 
 function iso(at: number): string {
@@ -122,6 +147,7 @@ function recordOf(meeting: ScheduledMeeting): JsonRecord {
     about: meeting.about,
     brief: meeting.brief,
     status: meeting.status,
+    startedAt: meeting.startedAt === null ? null : iso(meeting.startedAt),
     notifiedAt: meeting.notifiedAt === null ? null : iso(meeting.notifiedAt),
     by: meeting.by,
     changedAt: iso(meeting.changedAt),

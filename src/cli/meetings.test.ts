@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { MS_PER_MINUTE } from '../core/time.ts';
 import { formatConfig } from '../config/load.ts';
 import { loadShippedHosts } from '../composition/host-ports.ts';
@@ -190,10 +191,39 @@ describe('runCli: meeting list', () => {
     const result = await kit.run(['meeting', 'list', '--json', '--session', 'alpha']);
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
     assert.deepEqual(JSON.parse(result.stdout.join('')), {
-      meetings: [{ id: 'M1', at: '2030-01-08T14:00:00.000Z', atText: 'Tue 01-08 14:00 UTC', minutes: 30, session: 'alpha', with: ['bravo'], tasks: ['T1'], about: 'the release plan', brief: null, status: 'scheduled', missed: false }],
+      meetings: [{ id: 'M1', at: '2030-01-08T14:00:00.000Z', atText: 'Tue 01-08 14:00 UTC', minutes: 30, session: 'alpha', with: ['bravo'], tasks: ['T1'], about: 'the release plan', brief: null, status: 'scheduled', missed: false, startedAt: null, endedAt: null }],
     });
   });
+
+  it('shows a meeting started hours before its slot by when it was held, its booked slot after, in list, --all and --json (T7554)', async () => {
+    const kit = await team();
+    await booked(kit, '--session', 'lead');
+    kit.clock.advance(30 * MS_PER_MINUTE);
+    const options = { ...(await alphaRuns(kit)), platform: 'win32' as const, processes: new FakeProcesses().onRun('powershell.exe', { kind: 'exited', code: 0 }) };
+    const started = await kit.run(['meeting', 'start', 'M1', '--session', 'lead'], options);
+    assert.equal(started.code, EXIT.ok, said(started));
+    kit.clock.advance(25 * MS_PER_MINUTE);
+
+    const on = await kit.run(['meeting', 'list', '--session', 'alpha']);
+    assert.deepEqual(on.stdout, ['MEETINGS 1 scheduled or started', '  M1 started Tue 01-08 10:30 UTC (booked Tue 01-08 14:00 UTC), 30 min, alpha | the release plan']);
+    const ended = await kit.run(['meeting', 'end', 'M1', '--note', 'ship on Friday', '--session', 'lead']);
+    assert.equal(ended.code, EXIT.ok, said(ended));
+    assert.equal(ended.stdout[0], 'ENDED M1 done, held Tue 01-08 10:30-10:55 UTC (booked Tue 01-08 14:00 UTC), 30 min, alpha | the release plan');
+
+    const all = await kit.run(['meeting', 'list', '--all', '--session', 'alpha']);
+    assert.ok(all.stdout.includes('  M1 done, held Tue 01-08 10:30-10:55 UTC (booked Tue 01-08 14:00 UTC), 30 min, alpha | the release plan'), all.stdout.join('\n'));
+    const json = await kit.run(['meeting', 'list', '--all', '--json', '--session', 'alpha']);
+    const [row] = jsonRowsOf(json.stdout.join(''));
+    assert.deepEqual([row?.['at'], row?.['startedAt'], row?.['endedAt']], ['2030-01-08T14:00:00.000Z', '2030-01-08T10:30:00.000Z', '2030-01-08T10:55:00.000Z']);
+  });
 });
+
+/** The rows `meeting list --json` printed, each a JSON record. */
+function jsonRowsOf(text: string): JsonRecord[] {
+  const parsed: unknown = JSON.parse(text);
+  const meetings = isRecord(parsed) ? parsed['meetings'] : undefined;
+  return Array.isArray(meetings) ? meetings.filter(isRecord) : [];
+}
 
 describe('runCli: meeting move, end and drop', () => {
   it('moves a scheduled meeting, so its notification fires again at the new time, and tells those it meets', async () => {
@@ -321,7 +351,7 @@ describe('runCli: meeting postpone <id> (T2775)', () => {
     assert.equal(postponed.code, EXIT.ok, postponed.stderr.join('\n'));
     assert.deepEqual(postponed.stdout, ['POSTPONED M1 scheduled, Wed 01-09 10:00 UTC, 30 min, alpha, tasks T2 | the release plan', 'TOLD alpha']);
     const after = await stored(kit, 'M1');
-    assert.deepEqual([after?.status, after?.tasks, after?.notifiedAt, after?.note], ['scheduled', ['T2'], null, 'part held Tue 01-08 14:00 UTC: 1 of 2 decided']);
+    assert.deepEqual([after?.status, after?.tasks, after?.startedAt, after?.notifiedAt, after?.note], ['scheduled', ['T2'], null, null, 'part held Tue 01-08 14:00 UTC: 1 of 2 decided']);
     assert.deepEqual(await spotlitOf(kit), { id: 'M1', startedAt: '2030-01-08T14:00:00.000Z', endedAt: '2030-01-08T14:10:00.000Z' });
     const lines = await inboxOf(kit, 'alpha');
     const told = 'Meeting M1 with the owner postponed: Wed 01-09 10:00 UTC (30 min) with alpha: the release plan; tasks T2 (part held Tue 01-08 14:00 UTC: 1 of 2 decided)';
@@ -379,7 +409,7 @@ describe('runCli: meeting start <id>', () => {
     const result = await kit.run(['meeting', 'start', 'M1', '--session', 'lead'], await alphaRuns(kit));
     assert.equal(result.code, EXIT.ok, said(result));
     assert.deepEqual(result.stdout, [
-      'STARTED M1 started, Tue 01-08 14:00 UTC, 30 min, alpha with bravo, tasks T1 | the release plan',
+      'STARTED M1 started Tue 01-08 10:00 UTC (booked Tue 01-08 14:00 UTC), 30 min, alpha with bravo, tasks T1 | the release plan',
       'TOLD alpha',
       'TOLD bravo',
       "NOT FOCUSED app-alpha's tab, [app] alpha: gnome-terminal: GNOME Terminal has no call for it on a tab already open; konsole: teamrig does not ask Konsole for it yet; x-terminal-emulator: the terminal has no call for it on a window already open",
@@ -636,7 +666,7 @@ describe('runCli: meeting start --about, a meeting on the spot (T2985)', () => {
     const kit = await team();
     const started = await kit.run(['meeting', 'start', '--about', 'the cache design.', '--with', 'bravo', '--tasks', 'T1'], { env: { CLAUDECODE: '1', TEAMRIG_SESSION: 'alpha' } });
     assert.equal(started.code, EXIT.ok, said(started));
-    assert.equal(started.stdout[0], 'STARTED M1 started, Tue 01-08 10:00 UTC, 30 min, alpha with bravo, tasks T1 | the cache design.');
+    assert.equal(started.stdout[0], 'STARTED M1 started Tue 01-08 10:00 UTC (booked Tue 01-08 10:00 UTC), 30 min, alpha with bravo, tasks T1 | the cache design.');
     assert.match(said(started), /MEETING in this tab: messages to app-alpha are held but CRITICAL ones\. The owner starts meeting M1 now \(30 min\): the cache design\./);
     assert.doesNotMatch(said(started), /TOLD alpha/);
     const meeting = await stored(kit, 'M1');
@@ -679,7 +709,7 @@ describe('runCli: meeting start --about, a meeting on the spot (T2985)', () => {
     const kit = await team();
     // Both on at once is a state from before T4299, when a start did not wait: written as it was left.
     const now = kit.clock.now();
-    const own: ScheduledMeeting = { id: 'M1', at: now, minutes: 30, session: 'lead', with: [], tasks: [], about: 'the hiring plan', brief: null, status: 'started', notifiedAt: null, by: 'lead', changedAt: now, note: null };
+    const own: ScheduledMeeting = { id: 'M1', at: now, minutes: 30, session: 'lead', with: [], tasks: [], about: 'the hiring plan', brief: null, status: 'started', startedAt: now, notifiedAt: null, by: 'lead', changedAt: now, note: null };
     await new MeetingSchedule(kit.files, MEETINGS_PATH).write(own, now);
     await new MeetingStore(kit.files, join(TEAM_HOME, 'state', 'meeting.json')).write({ startedAt: new Date(now).toISOString(), by: 'lead', endedAt: null, since: null, carried: [], kind: 'daily' });
     assert.equal((await kit.run(['meeting', 'end', '--session', 'lead'])).code, EXIT.ok);
@@ -692,7 +722,7 @@ describe('runCli: meeting start --about, a meeting on the spot (T2985)', () => {
 // T4299: the owner meets one at a time, so a start waits while another meeting is on anywhere in the tree.
 describe('runCli: meeting start over a live meeting (T4299)', () => {
   function startedIn(team: string, id: string, about: string): ScheduledMeeting {
-    return { id, at: Date.parse('2030-01-08T09:50:00Z'), minutes: 30, session: team === 'web' ? 'front' : 'till', with: [], tasks: [], about, brief: null, status: 'started', notifiedAt: null, by: 'lead', changedAt: Date.parse('2030-01-08T09:50:00Z'), note: null };
+    return { id, at: Date.parse('2030-01-08T09:50:00Z'), minutes: 30, session: team === 'web' ? 'front' : 'till', with: [], tasks: [], about, brief: null, status: 'started', startedAt: Date.parse('2030-01-08T09:50:00Z'), notifiedAt: null, by: 'lead', changedAt: Date.parse('2030-01-08T09:50:00Z'), note: null };
   }
 
   it('refuses a start over a live booked meeting, naming both, and --switch ends the live one first', async () => {
@@ -720,7 +750,7 @@ describe('runCli: meeting start over a live meeting (T4299)', () => {
     const switched = await kit.run(['meeting', 'start', 'M2', '--switch', '--session', 'lead'], options);
     assert.equal(switched.code, EXIT.ok, said(switched));
     assert.match(switched.stdout[0] ?? '', /^ENDED M1 done, /);
-    assert.ok(switched.stdout.some((line) => line.startsWith('STARTED M2 started, ')), said(switched));
+    assert.ok(switched.stdout.some((line) => line.startsWith('STARTED M2 started Tue 01-08 10:01 UTC (booked Tue 01-08 15:00 UTC), ')), said(switched));
     const ended = await stored(kit, 'M1');
     assert.deepEqual({ status: ended?.status, note: ended?.note, by: ended?.by }, { status: 'done', note: 'ended to start M2', by: 'lead' });
     assert.ok((await inboxOf(kit, 'alpha')).some((line) => line.endsWith('Meeting M1 with the owner (Tue 01-08 14:00 UTC) ended: ended to start M2')));
@@ -796,7 +826,7 @@ describe('runCli: meeting start over a live meeting (T4299)', () => {
 
 describe('openingPrompt', () => {
   it('names the meeting, and its tasks, those joining and its brief only when it has them', () => {
-    const meeting: ScheduledMeeting = { id: 'M2', at: 0, minutes: 20, session: 'alpha', with: [], tasks: [], about: 'the pane.', brief: null, status: 'scheduled', notifiedAt: null, by: 'lead', changedAt: 0, note: null };
+    const meeting: ScheduledMeeting = { id: 'M2', at: 0, minutes: 20, session: 'alpha', with: [], tasks: [], about: 'the pane.', brief: null, status: 'scheduled', startedAt: null, notifiedAt: null, by: 'lead', changedAt: 0, note: null };
     assert.equal(openingPrompt(meeting), 'The owner starts meeting M2 now (20 min): the pane. Meet the owner here now. When it is over: teamrig meeting end M2 --note "<what came of it>".');
   });
 });
@@ -818,7 +848,7 @@ describe("runCli: today's meetings in start and the daily agenda", () => {
     assert.equal(startM2.code, EXIT.ok, said(startM2));
     const dropM1 = await kit.run(['meeting', 'drop', 'M1', '--note', 'held in the daily', '--session', 'lead']);
     assert.equal(dropM1.code, EXIT.ok, said(dropM1));
-    assert.equal((await kit.run(['start', '--session', 'bravo'])).stdout[1], 'MEETINGS today: M2 started 15:00 UTC bravo');
+    assert.equal((await kit.run(['start', '--session', 'bravo'])).stdout[1], 'MEETINGS today: M2 started 10:00 UTC bravo');
     assert.equal((await kit.run(['start', '--session', 'alpha'])).stdout.some((line) => line.startsWith('MEETINGS')), false, 'none of its own: no line');
   });
 

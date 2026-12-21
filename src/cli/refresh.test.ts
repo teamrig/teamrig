@@ -80,7 +80,7 @@ async function openTask(kit: CliHarness, session: string): Promise<void> {
 async function bookedMeetingStarted(kit: CliHarness): Promise<void> {
   const now = kit.clock.now();
   await new MeetingSchedule(kit.files, join(TEAM_HOME, 'state', 'meetings.jsonl')).write(
-    { id: 'M1', at: now, minutes: 30, session: 'alpha', with: ['bravo'], tasks: [], about: 'the release plan', brief: null, status: 'started', notifiedAt: null, by: 'lead', changedAt: now, note: null },
+    { id: 'M1', at: now, minutes: 30, session: 'alpha', with: ['bravo'], tasks: [], about: 'the release plan', brief: null, status: 'started', startedAt: now, notifiedAt: null, by: 'lead', changedAt: now, note: null },
     now,
   );
 }

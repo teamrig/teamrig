@@ -581,7 +581,7 @@ const CHARGE = { usedMb: 85_300, limitMb: 100_700 };
 
 /** Books the owner's meeting M1 with alpha into the team's schedule, as `meeting book` and `meeting start` leave it. */
 async function bookMeeting(alpha: Alpha, fields: Pick<ScheduledMeeting, 'status' | 'changedAt'> & Partial<Pick<ScheduledMeeting, 'session' | 'with'>>): Promise<void> {
-  const meeting: ScheduledMeeting = { id: 'M1', at: NOW - 70 * MINUTE_MS, minutes: 30, session: 'alpha', with: [], tasks: [], about: 'the release plan', brief: null, notifiedAt: null, by: 'lead', note: null, ...fields };
+  const meeting: ScheduledMeeting = { id: 'M1', at: NOW - 70 * MINUTE_MS, minutes: 30, session: 'alpha', with: [], tasks: [], about: 'the release plan', brief: null, startedAt: fields.status === 'started' ? fields.changedAt : null, notifiedAt: null, by: 'lead', note: null, ...fields };
   await new MeetingSchedule(alpha.kit.files, MEETINGS).write(meeting, NOW);
 }
 

@@ -18,6 +18,7 @@ function meeting(overrides: Partial<ScheduledMeeting> = {}): ScheduledMeeting {
     about: 'the release plan',
     brief: null,
     status: 'scheduled',
+    startedAt: null,
     notifiedAt: null,
     by: 'lead',
     changedAt: AT - MS_PER_DAY,
@@ -52,6 +53,8 @@ describe('meetingRows', () => {
         brief: 'notes/ops/brief.md',
         status: 'scheduled',
         missed: false,
+        startedAt: null,
+        endedAt: null,
       },
     ]);
   });
