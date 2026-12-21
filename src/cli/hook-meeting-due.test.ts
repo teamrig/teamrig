@@ -130,6 +130,22 @@ describe('runCli: hook meeting-due', () => {
     assert.equal(processes.hidden.length, 2);
   });
 
+  it('fires a started meeting the owner postponed again at its new slot (T7554)', async () => {
+    const kit = await booked();
+    kit.clock.advance(TO_SLOT);
+    const processes = new FakeProcesses();
+    answerOf(await due(kit, processes));
+    const started = await kit.run(['meeting', 'start', 'M1', '--session', 'lead'], { probe: new FakePathProbe({ folders: [APP] }) });
+    assert.equal(started.code, EXIT.ok, started.stdout.join('\n'));
+    kit.clock.advance(10 * MS_PER_MINUTE);
+    const postponed = await kit.run(['meeting', 'postpone', 'M1', '--at', '2030-01-08 16:00', '--session', 'lead']);
+    assert.equal(postponed.code, EXIT.ok, postponed.stdout.join('\n'));
+    assert.deepEqual(answerOf(await due(kit, processes)), fired([], AT + 2 * HOUR - 5 * MS_PER_MINUTE));
+    kit.clock.advance(2 * HOUR - 10 * MS_PER_MINUTE);
+    assert.deepEqual(answerOf(await due(kit, processes)), fired([NOTICE], AT + 2 * HOUR + 5 * MS_PER_MINUTE, true));
+    assert.equal(processes.hidden.length, 2, 'the slot notice and the new slot notice, nothing while it ran');
+  });
+
   it('names the meetings still on in its notice and offers remind or switch instead of a plain start', async () => {
     const kit = await booked();
     kit.clock.advance(TO_SLOT - 20 * MS_PER_MINUTE);
