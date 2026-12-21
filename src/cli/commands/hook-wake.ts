@@ -213,20 +213,41 @@ async function meetingHoldsWake(runtime: CliRuntime, scope: WakeTarget): Promise
 export const RESTART_RECHECK_MS = MINUTE_MS;
 
 /**
+ * How long a pending restart that does not end the session holds the wake (#2996): one that fires at once is done
+ * within it, so only a restart the tab keeps holding for activity (`refresh.holdAfterActivityMinutes`) is woken through.
+ */
+export const RESTART_WAKE_GRACE_MS = 3 * MINUTE_MS;
+
+/** The line a wake sent through a pending restart ends with: its turn is not in the handover the fresh session reads. */
+export const RESTART_NEXT_LINE = 'Your automatic restart runs when this turn ends: add what this turn did to your handover before it ends.';
+
+/**
  * How soon a tab waiting for another tab's day-start probe looks again, at the latest. It watches the probe's file, so
  * a release wakes it at once; this backs up a watch that missed the change.
  */
 export const DAY_PROBE_RECHECK_MS = MINUTE_MS;
 
 /**
- * While the session's automatic restart may still act (src/refresh/restart.ts), it is not woken: the wake's prompt
- * would cancel the restart as a typed one does (`hook prompt`), leaving the session with its handover written and no
- * fresh start. The work handed meanwhile stays new, so it wakes the fresh session. A restart whose runner died is
- * re-armed from this tab first (`rearmDeadRestart`), and holds the wake the same way once it is.
+ * How the session's automatic restart bears on its wake: `held`, no wake; `through`, a wake goes on, sent through the
+ * pending restart asked at `at`; `none`, no restart may act.
  */
-async function restartHoldsWake(runtime: CliRuntime, store: RefreshStore, rearm: RearmScope): Promise<boolean> {
+type RestartHold = { readonly kind: 'held' } | { readonly kind: 'through'; readonly at: string } | { readonly kind: 'none' };
+
+/**
+ * While the session's automatic restart may still act (src/refresh/restart.ts), it is held: a fresh start is due, and
+ * the work handed meanwhile stays new, so it wakes the fresh session. A restart still pending past
+ * RESTART_WAKE_GRACE_MS, which the tab holds for activity, is woken through (#2996): the wake's prompt is marked as sent
+ * through that request, so the prompt hook leaves it armed (`hook prompt`), and the restart acts once the woken turn
+ * ends. One ending the session is held all along. A restart whose runner died is re-armed from this tab first
+ * (`rearmDeadRestart`), and holds the wake the same way once it is.
+ */
+async function restartHoldOf(runtime: CliRuntime, store: RefreshStore, rearm: RearmScope): Promise<RestartHold> {
   const request = await store.restart(rearm.id);
-  return restartMayAct(request, runtime.clock.now()) || (await rearmDeadRestart(runtime, store, rearm, request));
+  const now = runtime.clock.now();
+  if (request !== undefined && restartMayAct(request, now)) {
+    return request.phase === 'pending' && now - Date.parse(request.at) >= RESTART_WAKE_GRACE_MS ? { kind: 'through', at: request.at } : { kind: 'held' };
+  }
+  return (await rearmDeadRestart(runtime, store, rearm, request)) ? { kind: 'held' } : { kind: 'none' };
 }
 
 /**
@@ -588,9 +609,11 @@ export async function wakeAnswerOf(runtime: CliRuntime, scope: WakeTarget, cwd: 
   }
   const restarts = new RefreshStore(runtime.files, kit.paths);
   const rearm: RearmScope = { team: kit.paths.team, id, tab, refresh: { enabled: config.refresh.enabled, autoRestart: autoRestartOf(config, id) }, cwd };
-  if (await restartHoldsWake(runtime, restarts, rearm)) {
+  const hold = await restartHoldOf(runtime, restarts, rearm);
+  if (hold.kind === 'held') {
     return waitAnswer(scope, runtime.clock.now() + RESTART_RECHECK_MS);
   }
+  const through = hold.kind === 'through' ? hold.at : undefined;
   const parked = await parkedHere(restarts, rearm);
   const fresh = parked === undefined ? undefined : (): Promise<boolean> => armParkedRestart(runtime, restarts, rearm, parked);
   const store = new WakeStore(runtime.files, kit.paths.wake);
@@ -619,38 +642,38 @@ export async function wakeAnswerOf(runtime: CliRuntime, scope: WakeTarget, cwd: 
     await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'wake', at: now, session: id, tab, ids: [], cost, retry: 'login' });
     await runtime.files.append(login.log, `${new Date(now).toISOString()} ${loginRetryLine(`${kit.paths.team}/${id} (${tab})`, verdict.why)}\n`);
     const text = loginRetryPrompt(id, verdict.failAt, verdict.why, cost, teamZone(config, runtime));
-    return rememberWake(runtime, scope, { kind: 'wake', ids: [], text, toast: loginRetryToast(verdict.why, cost) });
+    return rememberWake(runtime, scope, through, { kind: 'wake', ids: [], text, toast: loginRetryToast(verdict.why, cost) });
   }
   if (verdict.kind === 'api') {
     const { retry } = verdict;
     await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'wake', at: now, session: id, tab, ids: [], cost, retry: 'api' });
     await runtime.files.append(login.log, `${new Date(now).toISOString()} ${apiRetryLine(`${kit.paths.team}/${id} (${tab})`, retry.code, retry.n)}\n`);
     const text = apiRetryPrompt(id, retry, cost, teamZone(config, runtime));
-    return rememberWake(runtime, scope, { kind: 'wake', ids: [], text, toast: apiRetryToast(retry, cost) });
+    return rememberWake(runtime, scope, through, { kind: 'wake', ids: [], text, toast: apiRetryToast(retry, cost) });
   }
   if (verdict.kind === 'limit') {
     const { resume } = verdict;
     await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'wake', at: now, session: id, tab, ids: [], cost, retry: 'limit' });
     await runtime.files.append(login.log, `${new Date(now).toISOString()} ${limitResumeLine(`${kit.paths.team}/${id} (${tab})`, resume.code)}\n`);
     const text = limitResumePrompt(id, resume, cost, teamZone(config, runtime));
-    return rememberWake(runtime, scope, { kind: 'wake', ids: [], text, toast: limitResumeToast(resume, cost) });
+    return rememberWake(runtime, scope, through, { kind: 'wake', ids: [], text, toast: limitResumeToast(resume, cost) });
   }
   if (verdict.kind === 'poke') {
     const { rush, task, idleMs, plannedAfter } = verdict;
     await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'wake', at: now, session: id, tab, ids: [task.id], cost, poke: true });
-    return rememberWake(runtime, scope, { kind: 'wake', ids: [task.id], text: rushPokePrompt(id, rush, task, idleMs, cost, plannedAfter), toast: rushPokeToast(rush, task, idleMs, cost) });
+    return rememberWake(runtime, scope, through, { kind: 'wake', ids: [task.id], text: rushPokePrompt(id, rush, task, idleMs, cost, plannedAfter), toast: rushPokeToast(rush, task, idleMs, cost) });
   }
   const ids = verdict.tasks.map((task) => task.id);
   if (verdict.kind === 'handed') {
     const { tasks, asks } = verdict;
     await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'wake', at: now, session: id, tab, ids, cost, ...(asks.length === 0 ? {} : { asks: asks.length }) });
     const text = handedPrompt(id, tasks, asks, cost, teamZone(config, runtime));
-    return rememberWake(runtime, scope, { kind: 'wake', ids, text, toast: handedToast(tasks, asks, cost) });
+    return rememberWake(runtime, scope, through, { kind: 'wake', ids, text, toast: handedToast(tasks, asks, cost) });
   }
   const moments = verdict.moments.map((moment) => moment.kind);
   await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'wake', at: now, session: id, tab, ids, cost, moments });
   const text = dayStartPrompt(id, scope.roster.nameOf(id) ?? id, verdict.moments, verdict.tasks, cost, teamZone(config, runtime));
-  return rememberWake(runtime, scope, { kind: 'wake', ids, text, toast: dayStartToast(verdict.moments, verdict.tasks, cost) });
+  return rememberWake(runtime, scope, through, { kind: 'wake', ids, text, toast: dayStartToast(verdict.moments, verdict.tasks, cost) });
 }
 
 /**
@@ -659,15 +682,19 @@ export async function wakeAnswerOf(runtime: CliRuntime, scope: WakeTarget, cwd: 
  * restart, which runs with the turn log off too, and marked as teamrig's for the tab (#921), so the turn it starts is
  * recorded as one teamrig started. The text is teamrig's own, not the person's. A mark that cannot be written is said
  * and the wake goes on: it is logged already, and an unmarked prompt only reads as the owner's, which lets `meeting
- * end` through as before.
+ * end` through as before. `through` is the request time of the pending restart the wake is sent through (#2996), kept
+ * with the text so its prompt leaves that restart armed. Such a turn runs on the old context after the handover was
+ * written, so its text says the restart comes next; the line is added before the mark and the kept copy, which must
+ * match the sent prompt exactly.
  */
-async function rememberWake(runtime: CliRuntime, scope: WakeTarget, value: Extract<WakeAnswer, { kind: 'wake' }>): Promise<WakeAnswer> {
+async function rememberWake(runtime: CliRuntime, scope: WakeTarget, through: string | undefined, handed: Extract<WakeAnswer, { kind: 'wake' }>): Promise<WakeAnswer> {
+  const value = through === undefined ? handed : { ...handed, text: `${handed.text}\n${RESTART_NEXT_LINE}` };
   try {
     await new PromptMarks(runtime.files, promptMarksDir(scope.kit.paths.kitHome)).mark({ tab: scope.tab }, value.text, runtime.clock.now());
   } catch (error) {
     runtime.out.stderr(`WARN the wake was not marked as teamrig's, so its turn reads as the owner's: ${errorMessage(error)}`);
   }
-  await new WakePrompts(runtime.files, scope.kit.paths.wake).remember(scope.id, { tab: scope.tab, text: value.text });
+  await new WakePrompts(runtime.files, scope.kit.paths.wake).remember(scope.id, { tab: scope.tab, text: value.text, ...(through === undefined ? {} : { throughRestart: through }) });
   return value;
 }
 

@@ -1,12 +1,13 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 /** PowerShell reading its commands from standard input, each line run as it arrives. */
-export function powerShellSpec(timeoutMs, maxBytes) {
+export function powerShellSpec(timeoutMs, startMs, maxBytes) {
     return {
         file: 'powershell.exe',
         args: ['-NoProfile', '-NonInteractive', '-Command', '-'],
         echo: (marker) => `'${marker}'`,
         timeoutMs,
+        startMs,
         maxBytes,
     };
 }
@@ -90,9 +91,10 @@ export function lineShellOf(spec) {
         }
         count += 1;
         const marker = `teamrig-shell-done-${id}-${count}`;
+        const fresh = child === undefined;
         return new Promise((settle) => {
             waiting = { marker, settle };
-            timer = setTimeout(fail, spec.timeoutMs);
+            timer = setTimeout(fail, fresh ? spec.timeoutMs + spec.startMs : spec.timeoutMs);
             started().stdin.write(`${script}\n${spec.echo(marker)}\n`);
         });
     };

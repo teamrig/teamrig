@@ -68,6 +68,7 @@ const BOOKED: BookedQuietFacts = {
     status: 'started',
     notifiedAt: null,
     by: 'lead',
+    startedAt: Date.parse('2030-01-08T10:05:00.000Z'),
     changedAt: Date.parse('2030-01-08T10:05:00.000Z'),
     note: null,
   },

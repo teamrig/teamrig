@@ -1633,8 +1633,8 @@ refreshes at 800k`. The team's `refresh.contextTokens` holds as set, on every wi
 Before Claude Code compacts the main conversation on its own (its automatic compaction, or the summary it computes
 ahead), the mod runs `teamrig hook compact-check` with Claude Code's estimate of the context. While your handover
 is asked for or written and the estimate is under `refresh.compactCeilingTokens` (185,000 by default: past the
-167k where Claude Code compacts a 200k window, 15k under the window; 0 turns it off), the mod skips the compaction,
-since the fresh start replaces it. Once per tab it also holds back the first automatic compaction with no refresh
+167k where Claude Code compacts a 200k window, 15k under the window; 0 turns it off), or under 80% of a larger
+window reported (800k on a 1M one), the mod skips the compaction, since the fresh start replaces it. Once per tab it also holds back the first automatic compaction with no refresh
 pending, or one that comes after a handover announced whose restart never came, at any size: it records an ask for
 the handover, so the turn's end asks for it and the fresh start follows in place of the compaction. A fresh
 session's own start, before its context grew past the size it started at, is not taken for one. A tab is never held

@@ -8,6 +8,7 @@ import {
   SHELL_BLOCK_START,
   shellBlock,
   systemUserPath,
+  WINDOWS_ENVIRONMENT_BROADCAST_SCRIPT,
   WINDOWS_ENVIRONMENT_KEY,
   WINDOWS_READ_PATH_SCRIPT,
   windowsAddPathScript,
@@ -183,7 +184,7 @@ describe('systemUserPath on Windows', () => {
     assert.match(WINDOWS_READ_PATH_SCRIPT, /DoNotExpandEnvironmentNames/);
   });
 
-  it('adds the folder through the registry, keeping the value kind, and tells running programs, never through setx', async () => {
+  it('adds the folder through the registry, keeping the value kind, then tells running programs in a run of its own, never through setx', async () => {
     const { run, ran } = recordingRunner();
     await systemUserPath('win32', run, new MemoryFiles(), 'D:\\kits\\Zoë').add(WINDOWS_BIN);
     const script = scriptOf(ran[0]);
@@ -191,11 +192,14 @@ describe('systemUserPath on Windows', () => {
     assert.ok(script.includes(`FromBase64String('${base64(WINDOWS_BIN)}')`));
     assert.match(script, /\$key\.SetValue\('Path', \$joined, \$kind\)/);
     assert.match(script, /GetValueKind\('Path'\)/);
-    assert.match(script, /SendMessageTimeout\(\[IntPtr\]0xffff, 0x1A/);
+    assert.doesNotMatch(script, /Add-Type|SendMessageTimeout/);
     assert.doesNotMatch(script, /setx/i);
+    assert.equal(scriptOf(ran[1]), WINDOWS_ENVIRONMENT_BROADCAST_SCRIPT);
+    assert.match(WINDOWS_ENVIRONMENT_BROADCAST_SCRIPT, /SendMessageTimeout\(\[IntPtr\]0xffff, 0x1A/);
+    assert.equal(ran.length, 2);
   });
 
-  it('removes only entries equal to the folder through the registry, keeping the value kind, and tells running programs', async () => {
+  it('removes only entries equal to the folder through the registry, keeping the value kind, then tells running programs in a run of its own', async () => {
     const { run, ran } = recordingRunner();
     await systemUserPath('win32', run, new MemoryFiles(), 'D:\\kits\\Zoë').remove(WINDOWS_BIN);
     const script = scriptOf(ran[0]);
@@ -203,8 +207,10 @@ describe('systemUserPath on Windows', () => {
     assert.ok(script.includes(`FromBase64String('${base64(WINDOWS_BIN)}')`));
     assert.match(script, /Where-Object \{ \$_\.Trim\(\)\.TrimEnd\('\\'\) -ne \$wanted \}/);
     assert.match(script, /if \(\$joined -ne \$path\) \{ \$key\.SetValue\('Path', \$joined, \$kind\) \}/);
-    assert.match(script, /SendMessageTimeout\(\[IntPtr\]0xffff, 0x1A/);
+    assert.doesNotMatch(script, /Add-Type|SendMessageTimeout/);
     assert.doesNotMatch(script, /setx/i);
+    assert.equal(scriptOf(ran[1]), WINDOWS_ENVIRONMENT_BROADCAST_SCRIPT);
+    assert.equal(ran.length, 2);
   });
 
   it('names the folder exactly where it holds it, the one Path value', async () => {
@@ -218,5 +224,44 @@ describe('systemUserPath on Windows', () => {
     const userPath = systemUserPath('win32', run, new MemoryFiles(), 'D:\\kits\\Zoë');
     await assert.rejects(userPath.holds(WINDOWS_BIN), /PowerShell ended with exit 1: Access denied/);
     await assert.rejects(userPath.add(WINDOWS_BIN), /Requested registry access is not allowed/);
+  });
+
+  it('tells no running program when the write fails', async () => {
+    const { run, ran } = recordingRunner([exited(1, '', 'Requested registry access is not allowed.\r\n'), exited(1, '', 'Access denied\r\n')]);
+    const userPath = systemUserPath('win32', run, new MemoryFiles(), 'D:\\kits\\Zoë');
+    await assert.rejects(userPath.add(WINDOWS_BIN), /Requested registry access is not allowed/);
+    await assert.rejects(userPath.remove(WINDOWS_BIN), /Access denied/);
+    assert.deepEqual(
+      ran.map((request) => scriptOf(request)),
+      [windowsAddPathScript(WINDOWS_BIN), windowsRemovePathScript(WINDOWS_BIN)],
+    );
+  });
+
+  it('adds and removes all the same when telling running programs is stopped at the time limit, fails or cannot start', async () => {
+    const ends: readonly (ProgramResult | Error)[] = [
+      { end: { kind: 'signal', signal: 'SIGTERM' }, stdout: '', stderr: '' },
+      exited(1, '', 'Add-Type : Cannot add type.\r\n'),
+      new Error('spawn powershell.exe ENOENT'),
+    ];
+    for (const end of ends) {
+      const ran: ProgramRequest[] = [];
+      const run: ProgramRunner = async (request) => {
+        ran.push(request);
+        if (scriptOf(request) !== WINDOWS_ENVIRONMENT_BROADCAST_SCRIPT) {
+          return exited(0);
+        }
+        if (end instanceof Error) {
+          throw end;
+        }
+        return end;
+      };
+      const userPath = systemUserPath('win32', run, new MemoryFiles(), 'D:\\kits\\Zoë');
+      await userPath.add(WINDOWS_BIN);
+      await userPath.remove(WINDOWS_BIN);
+      assert.deepEqual(
+        ran.map((request) => scriptOf(request)),
+        [windowsAddPathScript(WINDOWS_BIN), WINDOWS_ENVIRONMENT_BROADCAST_SCRIPT, windowsRemovePathScript(WINDOWS_BIN), WINDOWS_ENVIRONMENT_BROADCAST_SCRIPT],
+      );
+    }
   });
 });

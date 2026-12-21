@@ -17,6 +17,8 @@ export function meetingsBody(input) {
         brief: served.plainOrNull(row.id, 'brief', row.brief),
         status: row.status,
         missed: row.missed,
+        startedAt: row.startedAt,
+        endedAt: row.endedAt,
     }));
     return { meetings, cuts: served.cuts };
 }

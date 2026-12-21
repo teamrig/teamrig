@@ -18,6 +18,7 @@ function meeting(id: string, session: string, fields: Partial<ScheduledMeeting> 
     about: `the ${id} plan.`,
     brief: null,
     status: 'scheduled',
+    startedAt: null,
     notifiedAt: null,
     by: 'lead',
     changedAt: AT,

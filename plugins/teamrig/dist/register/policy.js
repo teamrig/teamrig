@@ -544,6 +544,7 @@ export class RegisterPolicy {
      * `--affects` goes only with a wait on the owner's decision or approval, and a card keeps it only while that holds;
      * while cards are required, a card asking the owner about a test, measure or proof asks only with it (proofCard, T2623).
      * `--commit` goes only with a wait on the owner's approval, and a card keeps it only while that holds (T5900).
+     * A security-related card parked on the leader's decision for the reviewer's read keeps all three (parksForReview).
      */
     cardChange(task, input, waits) {
         const asks = waits.filter((reason) => reason.kind === 'decision' || reason.kind === 'approval');
@@ -557,8 +558,13 @@ export class RegisterPolicy {
         if (asks.length === 0) {
             return given === undefined ? ok(null) : refuse(`${CARD_FLAGS} go only with --status ${WAIT_STATUSES.join(' or ')} on a decision or an approval`);
         }
-        const ordered = task.source === ownerSource && owners.length > 0;
-        const decidesOwner = owners.some((reason) => reason.kind === 'decision');
+        // A card the owner already decided asks nothing more: a new ask on it would re-ask the decided question (T7376).
+        const ownerDecided = task.decided !== null && task.decided.of === undefined;
+        const kept = WAIT_STATUSES.includes(task.status) && !ownerDecided ? task.card : null;
+        // A card on a security gate waits on the leader first for the reviewer's read, whole, so it moves to the owner unchanged (#2197).
+        const parked = owners.length === 0 && this.parksForReview(task, asks, given, kept);
+        const ordered = task.source === ownerSource && (owners.length > 0 || parked);
+        const decidesOwner = owners.some((reason) => reason.kind === 'decision') || parked;
         const approvesOwner = owners.some((reason) => reason.kind === 'approval');
         if (given?.commit !== undefined && !approvesOwner) {
             return refuse(`${COMMIT_FLAG} names the commit ${ownerSource} approves, which the owner's proof signs: it goes only with a wait on ${ownerSource}'s approval`);
@@ -566,7 +572,7 @@ export class RegisterPolicy {
         if (given?.whyAsk !== undefined && !ordered) {
             return refuse(`${WHY_ASK_FLAG} says why ${ownerSource} is asked about what ${ownerSource} ordered: it goes only with a wait on ${ownerSource}'s decision or approval of a task from ${ownerSource}`);
         }
-        if (given?.affects !== undefined && owners.length === 0) {
+        if (given?.affects !== undefined && owners.length === 0 && !parked) {
             return refuse(`${AFFECTS_FLAG} says what a test, measure or proof asks ${ownerSource} for: it goes only with a wait on ${ownerSource}'s decision or approval`);
         }
         if (given?.gate !== undefined && !decidesOwner) {
@@ -576,10 +582,7 @@ export class RegisterPolicy {
         if (given?.gate !== undefined && gate === undefined) {
             return refuse(`${GATE_FLAG} "${given.gate}" is no owner gate [ownerGates] and no business decision: ${gateUsage(this.config.ownerGates)}`);
         }
-        // A card the owner already decided asks nothing more: a new ask on it would re-ask the decided question (T7376).
-        const ownerDecided = task.decided !== null && task.decided.of === undefined;
-        const kept = WAIT_STATUSES.includes(task.status) && !ownerDecided ? task.card : null;
-        const before = kept === null ? null : keptCard(kept, { whyAsk: ordered, gate: decidesOwner, run: owners.length > 0, affects: owners.length > 0, commit: approvesOwner });
+        const before = kept === null ? null : keptCard(kept, { whyAsk: ordered, gate: decidesOwner, run: owners.length > 0, affects: owners.length > 0 || parked, commit: approvesOwner });
         if (given === undefined) {
             if (before !== null || owners.length === 0 || !requireDecisionCard || ordered) {
                 return this.ownerAsk(task, owners, before);
@@ -605,6 +608,20 @@ export class RegisterPolicy {
         };
         const problem = cardProblem(card, asks.some((reason) => reason.kind === 'decision'));
         return problem === undefined ? this.ownerAsk(task, owners, card) : refuse(problem);
+    }
+    /**
+     * True when a status change parks a security-related card on a wait on the leader's decision, the route
+     * securityProblem names for the reviewer's read: a card on a gate in `securityGates` or marked `security`, given now
+     * or kept. Such a card keeps `--gate`, `--why-ask` and `--affects` there, so it moves to the owner unchanged (#2197).
+     */
+    parksForReview(task, asks, given, kept) {
+        const leader = this.leaderOf(task);
+        if (leader === undefined || !asks.some((reason) => reason.kind === 'decision' && reason.who === leader)) {
+            return false;
+        }
+        const gate = (given?.gate ?? kept?.gate)?.toLowerCase();
+        const marked = (given?.security ?? kept?.security) === true;
+        return marked || (gate !== undefined && this.config.securityGates.some((security) => security.toLowerCase() === gate));
     }
     /**
      * Why a card may not hand the owner the hand step file `run` names (T2312, core rule 11): it goes only with a wait

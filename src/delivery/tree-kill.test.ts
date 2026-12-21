@@ -282,6 +282,8 @@ describe('windowsSweepOpenerOf', () => {
       specs.map((spec) => [spec.file, spec.args]),
       [['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '-']]],
     );
+    // A loaded host's PowerShell start gets its own allowance, so it never eats the first list's limit (T5667).
+    assert.deepEqual(specs.map((spec) => [spec.timeoutMs, spec.startMs]), [[30_000, 30_000]]);
     assert.deepEqual(table.pids(), [1, 20]);
     assert.equal(closes, 1);
   });

@@ -67,7 +67,25 @@ export function parseScheduledMeeting(record) {
     if (!isMeetingStatus(status) || notifiedAt === undefined || by === undefined || changedAt === undefined || note === undefined) {
         return undefined;
     }
-    return { id, at, minutes, session, with: joining, tasks, about, brief, status, notifiedAt, by, changedAt, note };
+    const startedAt = startedAtOf(record, status, changedAt);
+    if (startedAt === undefined) {
+        return undefined;
+    }
+    return { id, at, minutes, session, with: joining, tasks, about, brief, status, startedAt, notifiedAt, by, changedAt, note };
+}
+/**
+ * A record's start. One written before the field existed has none: a started one's `changedAt` is its start then,
+ * since nothing changes a started meeting but its end or drop; a done or dropped one's start is lost, so null.
+ */
+function startedAtOf(record, status, changedAt) {
+    if (!('startedAt' in record)) {
+        return status === 'started' ? changedAt : null;
+    }
+    return nullableInstant(record, 'startedAt');
+}
+/** When a started meeting ended or was dropped, epoch ms; null while it is on or was never started. */
+export function endedAtOf(meeting) {
+    return meeting.startedAt !== null && (meeting.status === 'done' || meeting.status === 'dropped') ? meeting.changedAt : null;
 }
 function iso(at) {
     return new Date(at).toISOString();
@@ -84,6 +102,7 @@ function recordOf(meeting) {
         about: meeting.about,
         brief: meeting.brief,
         status: meeting.status,
+        startedAt: meeting.startedAt === null ? null : iso(meeting.startedAt),
         notifiedAt: meeting.notifiedAt === null ? null : iso(meeting.notifiedAt),
         by: meeting.by,
         changedAt: iso(meeting.changedAt),

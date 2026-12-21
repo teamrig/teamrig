@@ -649,6 +649,32 @@ describe('decideCompact', () => {
     assert.deepEqual(decideCompact(ASKED, roomy, compactFacts(300_000, undefined)), { kind: 'go' }, 'the same window untold lets go');
   });
 
+  it('holds a retry past the ceiling on a large window reported, so the ask it held for comes at the turn end', () => {
+    // One prompt takes a measured session from 145k to 402k on a 1M window: the first compaction is held once, and
+    // the host tries again before the turn ends. Let go at the 185k ceiling, the compacted start dropped the ask.
+    const refreshed: RefreshState = { phase: 'refreshed', task: null, at: BEFORE, baseline: 20_000 };
+    const first = decideCompact(refreshed, askContext(), compactFacts(401_665, 1_000_000));
+    assert.deepEqual(first, heldOnce(401_665));
+    const held = first.kind === 'skip' && first.state !== undefined ? first.state : refreshed;
+    assert.deepEqual(decideCompact(held, askContext(), compactFacts(404_526, 1_000_000)), {
+      kind: 'skip',
+      reason: 'teamrig: the handover is asked for and the fresh start follows this turn, so compaction waits until 800k (now 405k)',
+    });
+    const turnEnd = decideStop(held, stopContext(), facts({ tokens: 404_526 }));
+    assert.equal(turnEnd.kind, 'block', 'the turn end asks for the handover');
+  });
+
+  it('holds a pending ask to the larger of the ceiling and 80% of the window reported, and to the ceiling with none reported', () => {
+    const held: RefreshState = { ...MID_TURN, compactHeld: true };
+    assert.equal(decideCompact(held, askContext(), compactFacts(799_999, 1_000_000)).kind, 'skip', 'under 80% of 1M');
+    assert.deepEqual(decideCompact(held, askContext(), compactFacts(800_000, 1_000_000)), { kind: 'go' }, 'at 80% of 1M the retry goes');
+    assert.equal(decideCompact(held, askContext(), compactFacts(184_999, 200_000)).kind, 'skip', 'a 200k window: under the ceiling');
+    assert.deepEqual(decideCompact(held, askContext(), compactFacts(185_000, 200_000)), { kind: 'go' }, 'a 200k window: the 185k ceiling as before');
+    assert.deepEqual(decideCompact(held, askContext(), compactFacts(185_000, undefined)), { kind: 'go' }, 'no window reported: the ceiling as before');
+    const roomy = askContext({ ...SIZE_ONLY, compactCeilingTokens: 900_000 });
+    assert.equal(decideCompact(held, roomy, compactFacts(850_000, 1_000_000)).kind, 'skip', 'a ceiling past 80% holds to itself');
+  });
+
   it('keeps the marker on every ask and handover after the hold, until the fresh start', () => {
     const held: RefreshState = { ...ASKED, compactHeld: true };
     const again = decideMidTurn(held, askContext(), midTurnFacts(312_144));

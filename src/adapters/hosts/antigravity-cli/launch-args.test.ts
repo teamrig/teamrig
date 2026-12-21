@@ -57,6 +57,7 @@ describe("Antigravity CLI's launchArgs", () => {
     assert.deepEqual(RESTRICTIONS, {
       sandboxes: [],
       approvals: ['accept-edits', 'auto', 'plan'],
+      approvalOrder: [['plan'], ['accept-edits'], ['auto']],
     });
     for (const approval of RESTRICTIONS.approvals) {
       assert.deepEqual(launchArgs({ ...EMPTY, approval }), ['--mode', approval]);

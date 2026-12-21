@@ -2,7 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_REFRESH } from '../config/defaults.ts';
 import { parseConfig } from '../config/parse.ts';
-import { sessionSettingsOf, windowCapOf, windowWarningOf, WINDOW_SHARE } from './window.ts';
+import { WINDOW_SHARE } from './decide.ts';
+import { sessionSettingsOf, windowCapOf, windowWarningOf } from './window.ts';
 
 const ROSTER = { sessions: ['lead', 'web', 'api'], roles: { lead: 'lead' } };
 

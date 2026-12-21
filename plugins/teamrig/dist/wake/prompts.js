@@ -14,10 +14,16 @@ export function parseWakePrompt(text) {
     if (prompt === undefined) {
         return undefined;
     }
-    return tab === undefined ? { text: prompt } : { tab, text: prompt };
+    const throughRestart = stringField(record, 'throughRestart');
+    return { ...(tab === undefined ? {} : { tab }), text: prompt, ...(throughRestart === undefined ? {} : { throughRestart }) };
 }
 export function formatWakePrompt(prompt) {
-    return toJsonlLine({ [VERSION_FIELD]: WAKE_PROMPT_FORMAT, ...(prompt.tab === undefined ? {} : { tab: prompt.tab }), text: prompt.text });
+    return toJsonlLine({
+        [VERSION_FIELD]: WAKE_PROMPT_FORMAT,
+        ...(prompt.tab === undefined ? {} : { tab: prompt.tab }),
+        text: prompt.text,
+        ...(prompt.throughRestart === undefined ? {} : { throughRestart: prompt.throughRestart }),
+    });
 }
 /**
  * The text of each session's last wake or teamrig-passed first prompt, one small file per session (`<id>.prompt.json`), kept until a prompt in the
@@ -41,16 +47,17 @@ export class WakePrompts {
         await this.files.write(this.pathOf(id), formatWakePrompt(prompt));
     }
     /**
-     * Whether `prompt` is the wake the tab was told to submit, or the first prompt teamrig passed (any tab). A match is
-     * removed, so it marks one prompt only; of two hooks taking it at once, only the one that removed it is told true.
+     * The kept wake when `prompt` is the one the tab was told to submit, or the first prompt teamrig passed (any tab);
+     * else undefined. A match is removed, so it marks one prompt only; of two hooks taking it at once, only the one that
+     * removed it gets it.
      */
     async take(id, prompt) {
         const stored = await this.read(id);
         const tabMatches = stored?.tab === undefined || stored.tab === prompt.tab;
         if (stored === undefined || !tabMatches || stored.text.trim() !== prompt.text.trim()) {
-            return false;
+            return undefined;
         }
-        return this.files.remove(this.pathOf(id));
+        return (await this.files.remove(this.pathOf(id))) ? stored : undefined;
     }
     /** Removes the tab's wake that Claude Code dropped; a later wake of another tab is kept. */
     async forget(id, tab) {

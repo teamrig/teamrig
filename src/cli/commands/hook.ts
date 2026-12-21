@@ -89,7 +89,7 @@ import { writeReply } from '../hook-reply.ts';
 import { ownerDelegatesNow } from './delegation.ts';
 import { recordTabNeed } from './hook-tab-need.ts';
 import { tabStatusOn, tabTitleOf } from './hook-tab-status.ts';
-import { logPrompt, logReply, logStart, noteLastTyped, promptOriginOf, sentPromptOf } from './hook-turn-log.ts';
+import { logPrompt, logReply, logStart, noteLastTyped, promptOriginOf, sentPromptOf, type SentPrompt } from './hook-turn-log.ts';
 import { keepWorkingReasonOf } from './keep-working.ts';
 import { lastTaskAskReasonOf } from './last-task-ask.ts';
 import { verifyByLinesOf, verifyStartNoteOf } from './verify-queue.ts';
@@ -131,6 +131,24 @@ async function restartWaits(runtime: CliRuntime, kit: Kit, id: string): Promise<
   const store = new RefreshStore(runtime.files, kit.paths);
   try {
     return (await store.parked(id)) !== undefined || (await store.restart(id))?.phase === 'pending';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether `sent` is teamrig's wake that the wake check sent through the restart pending now (#2996): that prompt alone
+ * leaves the request armed, and the restart's runner acts once the turn it starts ends. Any other prompt, a later
+ * restart's request, or a store that does not read cancels as before.
+ */
+async function wokeThroughRestart(runtime: CliRuntime, kit: Kit, id: string, sent: SentPrompt | null | undefined): Promise<boolean> {
+  const through = sent?.throughRestart;
+  if (through === undefined) {
+    return false;
+  }
+  try {
+    const request = await new RefreshStore(runtime.files, kit.paths).restart(id);
+    return request?.phase === 'pending' && request.at === through;
   } catch {
     return false;
   }
@@ -197,7 +215,7 @@ async function cancelledRestartLine(
  * UserPromptSubmit: first stops a prompt that holds a secret, in a team or under a broken pointer, and cleans it out
  * of Claude Code's prompt history (hook-prompt-secret.ts); a stopped prompt gets nothing below. Else it
  * logs a team session's prompt for the task pane (hook-turn-log.ts), cancels a pending
- * automatic restart, binds a hand-started tab by its title, notes a Claude Code rename of the session, titles a
+ * automatic restart (not for a wake the wake check sent through it), binds a hand-started tab by its title, notes a Claude Code rename of the session, titles a
  * bound tab that has no title after its session (so a /clear keeps it bound), says once how to bind a tab that is
  * not bound, shows the session's new inbox lines, to a leader the register changes in its tree since its last prompt
  * (hook-leader-digest.ts) and, once per level while it is past its daily budget and the
@@ -253,10 +271,12 @@ export async function inboxReminder(args: ParsedArgs, runtime: CliRuntime): Prom
     await logPrompt(runtime, { config, paths: kit.paths, id: session }, sent).catch(() => undefined);
     await noteLastTyped(runtime, kit.paths, session, sent).catch(() => undefined);
   }
-  // A scheduled job's prompt is no one typing: it leaves the restart armed, which waits for the turn it starts to end.
+  // A scheduled job's prompt is no one typing, and a wake sent through the restart was sent to run before it: either
+  // leaves the restart armed, which waits for the turn it starts to end.
   const waits = session !== undefined && (await restartWaits(runtime, kit, session));
   const scheduled = session !== undefined && waits && (await scheduledPrompt(runtime, kit, session, { transcript: event.transcript, prompt: event.prompt }));
-  const cancelled = session === undefined || !waits || scheduled ? undefined : await cancelledRestartLine(runtime, kit, config, session, hostSession, origin).catch(() => undefined);
+  const kept = session !== undefined && waits && !scheduled && (await wokeThroughRestart(runtime, kit, session, sent));
+  const cancelled = session === undefined || !waits || scheduled || kept ? undefined : await cancelledRestartLine(runtime, kit, config, session, hostSession, origin).catch(() => undefined);
   const budgetLine = session === undefined ? undefined : await promptBudgetLine(runtime, { kit, config, roster: own.roster, id: session }).catch(() => undefined);
   // Like the inbox lines below, reading the digest moves its cursor, so it is read late; only a leader gets one.
   const digest = session === undefined ? undefined : await leaderDigestText(runtime, kit.paths, config, session).catch(() => undefined);

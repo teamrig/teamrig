@@ -401,6 +401,16 @@ describe('runCli: hook pre-compact', () => {
     assert.equal(await tab.preCompact(), undefined, 'at the ceiling');
   });
 
+  it('holds it while the handover is asked for to 80% of the window the mod is told, and the classic hook to the ceiling', async () => {
+    const tab = new Tab();
+    await tab.transcript(replyLine(400_000));
+    assert.equal(kindOf(answerOf(await tab.run('refresh-mid', { tokens: 130_000, window: 1_000_000 }))), 'ask');
+    const held = 'teamrig: the handover is asked for and the fresh start follows this turn, so compaction waits until 800k (now 400k)';
+    assert.deepEqual(await tab.compact(400_000, 1_000_000), { kind: 'skip', reason: held }, 'the mod, told the window');
+    // A /model switch keeps the host session, so a stored 1M window may be stale: held to 800k on a 200k window, nothing would compact.
+    assert.equal(await tab.preCompact(), undefined, 'the classic hook, with a stored 1M window and no current report: the ceiling');
+  });
+
   it('lets the compaction go on a host that keeps no transcript it can read, never by a refusal', async () => {
     const tab = new Tab();
     await tab.transcript(replyLine(170_000));

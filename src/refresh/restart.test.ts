@@ -708,6 +708,19 @@ describe('runRestart while the tab holds its ask (a helper still runs)', () => {
     assert.ok(world.asksClosed());
   });
 
+  // #2996: a wake sent through the held restart leaves the request pending, so the turn it starts only delays the restart.
+  it('acts once a turn woken through its held ask ends: it waits a whole quiet delay after that turn and asks again', async () => {
+    const woken = JSON.stringify({ type: 'user', message: { role: 'user', content: 'New work was handed to you: T1.' } });
+    const world = await new World().arm({ supervised: false });
+    // Wait 3 is the first look for the tab's answer; 4 settles, 5 is a quiet window the woken turn runs in, 6 the next.
+    world.onSleep(3, () => world.holdAsk());
+    world.onSleep(5, () => world.files.append(TRANSCRIPT, `${woken}\n${REPLY}\n${TURN_END}\n`));
+    world.onSleep(7, () => world.claimAsk());
+    assert.deepEqual(await runRestart(world.deps, PLAN), { kind: 'cleared' });
+    assert.equal(world.claimed?.askedAt, new Date(START + 3 * DELAY_MS + 500).toISOString(), 'asked again a whole quiet delay after the woken turn');
+    assert.deepEqual([world.processes.ends, world.opened], [[], []]);
+  });
+
   it('keeps the request pending between held rounds, so a prompt typed then still cancels', async () => {
     const world = await new World().arm();
     world.onSleep(3, () => world.holdAsk());

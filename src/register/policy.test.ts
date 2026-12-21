@@ -2094,6 +2094,47 @@ describe("RegisterPolicy.setStatus: a card on a security gate reaches the owner 
     assert.deepEqual(set({ ...asked, securityVerdict: VERDICT }, { waits: OWNER_DECISION, card: { gate: 'budget' } }).ok, true);
   });
 
+  it("parks the whole card of a security gate on the leader's wait, as the route says, and moves it to the owner unchanged (#2197)", () => {
+    const ordered: Task = { ...TASK, source: 'owner' };
+    const full: DecisionCard = { ...GATED, whyAsk: 'the owner ordered the grant last week', affects: 'which repository the deploy key may read' };
+    const parked = set(ordered, { waits: [{ kind: 'decision', who: 'lead' }], card: full });
+    assert.deepEqual(parked.ok ? parked.value.card : error(parked), full);
+    const onLead: Task = { ...ordered, status: 'waiting', waits: [{ kind: 'decision', who: 'lead' }], card: full };
+    const again = set(onLead, { waits: [{ kind: 'decision', who: 'lead' }], note: 'still with the reviewer' });
+    assert.deepEqual(again.ok ? again.value.card : error(again), full, 'kept while it stays parked');
+    assert.match(error(set(onLead, { waits: OWNER_DECISION })), /^T1's card asks owner about permissions/, 'still no verdict');
+    const moved = set({ ...onLead, securityVerdict: VERDICT }, { waits: OWNER_DECISION });
+    assert.deepEqual(moved.ok ? moved.value.card : error(moved), full);
+  });
+
+  it('parks a card marked --security on an ordinary gate the same way, and moves it to the owner unchanged once read', () => {
+    const ordered: Task = { ...TASK, source: 'owner' };
+    const full: DecisionCard = { ...TEST_OWNER_CARD, security: true, whyAsk: 'the owner set the cap last month', affects: 'what the nightly run may spend' };
+    const parked = set(ordered, { waits: [{ kind: 'decision', who: 'lead' }], card: full });
+    assert.deepEqual(parked.ok ? parked.value.card : error(parked), full, 'budget is no security gate: the mark alone parks it');
+    const onLead: Task = { ...ordered, status: 'waiting', waits: [{ kind: 'decision', who: 'lead' }], card: full };
+    assert.match(error(set(onLead, { waits: OWNER_DECISION })), /^T1's card is marked --security/, 'still no verdict');
+    const moved = set({ ...onLead, securityVerdict: VERDICT }, { waits: OWNER_DECISION });
+    assert.deepEqual(moved.ok ? moved.value.card : error(moved), full);
+  });
+
+  it("refuses those parts of a security card on the decision wait of a leader above, who is not the task's leader", () => {
+    // alpha's leader is the sub-lead charlie; the lead above it may still be asked, but is not where the card parks.
+    const tree = new RegisterPolicy(testConfig({ sessions: ['lead', 'alpha', 'bravo', 'charlie'], leads: { charlie: ['alpha'] }, roles: { lead: 'lead', securityReviewer: 'bravo' } }));
+    const ordered: Task = { ...TASK, source: 'owner' };
+    const onCharlie = set(ordered, { waits: [{ kind: 'decision', who: 'charlie' }], card: GATED }, tree);
+    assert.deepEqual(onCharlie.ok ? onCharlie.value.card : error(onCharlie), GATED, "parked on the leader's wait");
+    const onLead = (card: DecisionCard) => error(set(ordered, { waits: [{ kind: 'decision', who: 'lead' }], card }, tree));
+    assert.match(onLead(GATED), /^--gate names the owner gate/);
+    assert.match(onLead({ ...GATED, whyAsk: 'the owner ordered the grant last week' }), /^--why-ask says why/);
+    assert.match(onLead({ ...TEST_CARD, security: true, affects: 'which repository the deploy key may read' }), /^--affects says what/);
+  });
+
+  it("still refuses those parts on a leader's wait for a card on no security gate", () => {
+    assert.match(error(set(TASK, { waits: [{ kind: 'decision', who: 'lead' }], card: TEST_OWNER_CARD })), /^--gate names the owner gate/);
+    assert.match(error(set(TASK, { waits: [{ kind: 'decision', who: 'lead' }], card: { ...TEST_CARD, affects: 'which repository the deploy key may read' } })), /^--affects says what/);
+  });
+
   it("routes the lead, who has no leader to wait on, through the security reviewer's wait", () => {
     const lead = testTask({ status: 'in-progress', startedAt: TASK.startedAt, owner: 'lead' });
     assert.match(

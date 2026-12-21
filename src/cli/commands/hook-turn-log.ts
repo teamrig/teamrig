@@ -57,6 +57,8 @@ export interface SentPrompt {
   readonly text: string;
   readonly woke: boolean;
   readonly byHost: boolean;
+  /** For teamrig's wake sent through a pending restart, that restart's request time (#2996): the prompt leaves it armed. */
+  readonly throughRestart?: string;
 }
 
 /**
@@ -68,8 +70,9 @@ export async function sentPromptOf(runtime: CliRuntime, wake: string, id: string
     return undefined;
   }
   // The host's own prompt is never teamrig's wake, so it leaves the kept wake for the prompt that is.
-  const woke = !hostPrompt && (await new WakePrompts(runtime.files, wake).take(id, { tab: session, text: prompt }));
-  return { tab: session, text: prompt, woke, byHost: hostPrompt };
+  const kept = hostPrompt ? undefined : await new WakePrompts(runtime.files, wake).take(id, { tab: session, text: prompt });
+  const throughRestart = kept?.throughRestart;
+  return { tab: session, text: prompt, woke: kept !== undefined, byHost: hostPrompt, ...(throughRestart === undefined ? {} : { throughRestart }) };
 }
 
 /** A peer's message as the host hands it to the session, with the sending session when it names one. */

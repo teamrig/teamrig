@@ -1,8 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { MS_PER_MINUTE } from '../core/time.ts';
 import { formatConfig } from '../config/load.ts';
+import { loadShippedHosts } from '../composition/host-ports.ts';
+import { hostDeps } from '../testing/adapter-deps.ts';
 import { MeetingSchedule, readMeetings, type ScheduledMeeting } from '../meeting/schedule.ts';
 import { SPOTLIGHT_VARS } from '../meeting/spotlight.ts';
 import { MeetingStore } from '../meeting/state.ts';
@@ -188,10 +191,39 @@ describe('runCli: meeting list', () => {
     const result = await kit.run(['meeting', 'list', '--json', '--session', 'alpha']);
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
     assert.deepEqual(JSON.parse(result.stdout.join('')), {
-      meetings: [{ id: 'M1', at: '2030-01-08T14:00:00.000Z', atText: 'Tue 01-08 14:00 UTC', minutes: 30, session: 'alpha', with: ['bravo'], tasks: ['T1'], about: 'the release plan', brief: null, status: 'scheduled', missed: false }],
+      meetings: [{ id: 'M1', at: '2030-01-08T14:00:00.000Z', atText: 'Tue 01-08 14:00 UTC', minutes: 30, session: 'alpha', with: ['bravo'], tasks: ['T1'], about: 'the release plan', brief: null, status: 'scheduled', missed: false, startedAt: null, endedAt: null }],
     });
   });
+
+  it('shows a meeting started hours before its slot by when it was held, its booked slot after, in list, --all and --json (T7554)', async () => {
+    const kit = await team();
+    await booked(kit, '--session', 'lead');
+    kit.clock.advance(30 * MS_PER_MINUTE);
+    const options = { ...(await alphaRuns(kit)), platform: 'win32' as const, processes: new FakeProcesses().onRun('powershell.exe', { kind: 'exited', code: 0 }) };
+    const started = await kit.run(['meeting', 'start', 'M1', '--session', 'lead'], options);
+    assert.equal(started.code, EXIT.ok, said(started));
+    kit.clock.advance(25 * MS_PER_MINUTE);
+
+    const on = await kit.run(['meeting', 'list', '--session', 'alpha']);
+    assert.deepEqual(on.stdout, ['MEETINGS 1 scheduled or started', '  M1 started Tue 01-08 10:30 UTC (booked Tue 01-08 14:00 UTC), 30 min, alpha | the release plan']);
+    const ended = await kit.run(['meeting', 'end', 'M1', '--note', 'ship on Friday', '--session', 'lead']);
+    assert.equal(ended.code, EXIT.ok, said(ended));
+    assert.equal(ended.stdout[0], 'ENDED M1 done, held Tue 01-08 10:30-10:55 UTC (booked Tue 01-08 14:00 UTC), 30 min, alpha | the release plan');
+
+    const all = await kit.run(['meeting', 'list', '--all', '--session', 'alpha']);
+    assert.ok(all.stdout.includes('  M1 done, held Tue 01-08 10:30-10:55 UTC (booked Tue 01-08 14:00 UTC), 30 min, alpha | the release plan'), all.stdout.join('\n'));
+    const json = await kit.run(['meeting', 'list', '--all', '--json', '--session', 'alpha']);
+    const [row] = jsonRowsOf(json.stdout.join(''));
+    assert.deepEqual([row?.['at'], row?.['startedAt'], row?.['endedAt']], ['2030-01-08T14:00:00.000Z', '2030-01-08T10:30:00.000Z', '2030-01-08T10:55:00.000Z']);
+  });
 });
+
+/** The rows `meeting list --json` printed, each a JSON record. */
+function jsonRowsOf(text: string): JsonRecord[] {
+  const parsed: unknown = JSON.parse(text);
+  const meetings = isRecord(parsed) ? parsed['meetings'] : undefined;
+  return Array.isArray(meetings) ? meetings.filter(isRecord) : [];
+}
 
 describe('runCli: meeting move, end and drop', () => {
   it('moves a scheduled meeting, so its notification fires again at the new time, and tells those it meets', async () => {
@@ -260,6 +292,26 @@ describe('runCli: meeting move, end and drop', () => {
     assert.deepEqual(ended.stdout, ['ENDED M1 done, Tue 01-08 14:00 UTC, 30 min, alpha | the release plan']);
   });
 
+  it('tells those joining when the session met ends or drops a started meeting, not the session itself (T7554)', async () => {
+    const kit = await team();
+    await booked(kit, '--with', 'bravo', '--session', 'lead');
+    await kit.run(['meeting', 'schedule', '--meets', 'alpha', '--with', 'bravo', '--at', '2030-01-08 15:00', '--about', 'the pane', '--session', 'lead']);
+    const probe = new FakePathProbe({ folders: [APP] });
+    assert.equal((await kit.run(['meeting', 'start', 'M1', '--session', 'lead'], { probe })).code, EXIT.ok);
+    const ended = await kit.run(['meeting', 'end', 'M1', '--note', 'ship on Friday', '--session', 'alpha']);
+    assert.equal(ended.code, EXIT.ok, said(ended));
+    assert.deepEqual(ended.stdout.slice(1), ['TOLD bravo']);
+    assert.equal((await kit.run(['meeting', 'start', 'M2', '--session', 'lead'], { probe })).code, EXIT.ok);
+    const dropped = await kit.run(['meeting', 'drop', 'M2', '--note', 'settled by mail', '--session', 'alpha']);
+    assert.equal(dropped.code, EXIT.ok, said(dropped));
+    assert.deepEqual(dropped.stdout.slice(1), ['TOLD bravo']);
+    const bravo = await inboxOf(kit, 'bravo');
+    assert.ok(bravo.some((line) => line.endsWith('Meeting M1 with the owner (Tue 01-08 14:00 UTC) ended: ship on Friday')), bravo.join('\n'));
+    assert.ok(bravo.some((line) => line.endsWith('Meeting M2 with the owner (Tue 01-08 15:00 UTC) is dropped: settled by mail')), bravo.join('\n'));
+    const alpha = await inboxOf(kit, 'alpha');
+    assert.ok(!alpha.some((line) => line.includes(' ended: ') || line.includes(' is dropped: ')), alpha.join('\n'));
+  });
+
   it('drops a meeting only with a note, tells those it meets why, and refuses another session', async () => {
     const kit = await team();
     await booked(kit, '--session', 'lead');
@@ -319,7 +371,7 @@ describe('runCli: meeting postpone <id> (T2775)', () => {
     assert.equal(postponed.code, EXIT.ok, postponed.stderr.join('\n'));
     assert.deepEqual(postponed.stdout, ['POSTPONED M1 scheduled, Wed 01-09 10:00 UTC, 30 min, alpha, tasks T2 | the release plan', 'TOLD alpha']);
     const after = await stored(kit, 'M1');
-    assert.deepEqual([after?.status, after?.tasks, after?.notifiedAt, after?.note], ['scheduled', ['T2'], null, 'part held Tue 01-08 14:00 UTC: 1 of 2 decided']);
+    assert.deepEqual([after?.status, after?.tasks, after?.startedAt, after?.notifiedAt, after?.note], ['scheduled', ['T2'], null, null, 'part held Tue 01-08 14:00 UTC: 1 of 2 decided']);
     assert.deepEqual(await spotlitOf(kit), { id: 'M1', startedAt: '2030-01-08T14:00:00.000Z', endedAt: '2030-01-08T14:10:00.000Z' });
     const lines = await inboxOf(kit, 'alpha');
     const told = 'Meeting M1 with the owner postponed: Wed 01-09 10:00 UTC (30 min) with alpha: the release plan; tasks T2 (part held Tue 01-08 14:00 UTC: 1 of 2 decided)';
@@ -377,7 +429,7 @@ describe('runCli: meeting start <id>', () => {
     const result = await kit.run(['meeting', 'start', 'M1', '--session', 'lead'], await alphaRuns(kit));
     assert.equal(result.code, EXIT.ok, said(result));
     assert.deepEqual(result.stdout, [
-      'STARTED M1 started, Tue 01-08 14:00 UTC, 30 min, alpha with bravo, tasks T1 | the release plan',
+      'STARTED M1 started Tue 01-08 10:00 UTC (booked Tue 01-08 14:00 UTC), 30 min, alpha with bravo, tasks T1 | the release plan',
       'TOLD alpha',
       'TOLD bravo',
       "NOT FOCUSED app-alpha's tab, [app] alpha: gnome-terminal: GNOME Terminal has no call for it on a tab already open; konsole: teamrig does not ask Konsole for it yet; x-terminal-emulator: the terminal has no call for it on a window already open",
@@ -415,6 +467,63 @@ describe('runCli: meeting start <id>', () => {
     assert.match(said(own), /MEETING in this tab: messages to app-alpha are held but CRITICAL ones\. The owner starts meeting M1 now/);
     assert.doesNotMatch(said(own), /TOLD alpha/);
     assert.deepEqual(await asksOf(kit, 'alpha'), []);
+  });
+
+  // T7554: every way the owner or a session starts the met session's meeting, so a route the specs never ran cannot
+  // leave its tab unwoken again (T7553).
+  it('wakes the session met from every route but its own agent, whose tab prints the prompt in place, on every AI CLI host', async () => {
+    const routes: readonly (readonly [string, Record<string, string>, 'prints' | 'wakes'])[] = [
+      ["alpha's own Claude Code agent", { CLAUDECODE: '1', TEAMRIG_SESSION: 'alpha' }, 'prints'],
+      ["alpha's own Codex CLI agent", { CODEX_THREAD_ID: 'thread-alpha', TEAMRIG_SESSION: 'alpha' }, 'prints'],
+      ["alpha's own Antigravity CLI agent", { ANTIGRAVITY_CONVERSATION_ID: 'conversation-alpha', TEAMRIG_SESSION: 'alpha' }, 'prints'],
+      ["bravo's Codex CLI agent", { CODEX_THREAD_ID: 'thread-bravo', TEAMRIG_SESSION: 'bravo' }, 'wakes'],
+      ["bravo's Antigravity CLI agent", { ANTIGRAVITY_CONVERSATION_ID: 'conversation-bravo', TEAMRIG_SESSION: 'bravo' }, 'wakes'],
+      ["a ! line in bravo's tab", { CLAUDECODE: '1', TEAMRIG_SESSION: 'bravo' }, 'wakes'],
+      ["the person's terminal with TEAMRIG_SESSION alpha", { TEAMRIG_SESSION: 'alpha' }, 'wakes'],
+      ["the pane's button in the lead's tab", { TEAMRIG_SESSION: 'lead' }, 'wakes'],
+      ['an agent with no session of the team', { CLAUDECODE: '1' }, 'wakes'],
+    ];
+    // Every host adapter teamrig ships with, as a real run loads them, so each host's own mark tells its agent's run.
+    const shippedHosts = await loadShippedHosts(hostDeps().run);
+    for (const [where, env, expected] of routes) {
+      const kit = await team();
+      await booked(kit, '--session', 'lead');
+      const result = await kit.run(['meeting', 'start', 'M1', '--session', 'alpha'], { ...(await alphaRuns(kit)), env, shippedHosts });
+      assert.equal(result.code, EXIT.ok, `${where}: ${said(result)}`);
+      assert.equal((await stored(kit, 'M1'))?.status, 'started', where);
+      if (expected === 'prints') {
+        assert.match(said(result), /MEETING in this tab: .+ The owner starts meeting M1 now/, where);
+        assert.deepEqual(await asksOf(kit, 'alpha'), [], `${where}: no wake of a tab already in its turn`);
+        continue;
+      }
+      assert.doesNotMatch(said(result), /MEETING in this tab/, where);
+      assert.match(said(result), /^TOLD alpha$/m, where);
+      assert.match(said(result), /^WAKES app-alpha with the meeting's opening prompt once its tab is idle/m, where);
+      assert.equal((await asksOf(kit, 'alpha')).length, 1, `${where}: the tab wakes with the opening prompt`);
+      assert.ok((await inboxOf(kit, 'alpha')).some((line) => line.includes('The owner starts meeting M1 now')), where);
+    }
+  });
+
+  it("opens the session met's closed tab when the person starts its meeting as it from a terminal", async () => {
+    const kit = await team();
+    await booked(kit, '--session', 'lead');
+    const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
+    const result = await kit.run(['meeting', 'start', 'M1', '--session', 'alpha'], { platform: 'win32', processes, probe: new FakePathProbe({ folders: [APP] }) });
+    assert.equal(result.code, EXIT.ok, said(result));
+    assert.doesNotMatch(said(result), /MEETING in this tab/);
+    assert.match(said(result), /^OPENED app-alpha \(session alpha\) in a new Windows Terminal tab .+; its first prompt opens the meeting$/m);
+    const args = processes.started[0]?.args ?? [];
+    assert.match(decodePrompt(args[args.indexOf('--encoded-prompt') + 1] ?? '') ?? '', /The owner starts meeting M1 now/);
+  });
+
+  it('posts the inbox line but no ask while wake.enabled is false, when the person starts the meeting as the session met', async () => {
+    const kit = await team({ ...TEAM, wake: { enabled: false } });
+    await booked(kit, '--session', 'lead');
+    const result = await kit.run(['meeting', 'start', 'M1', '--session', 'alpha'], await alphaRuns(kit));
+    assert.equal(result.code, EXIT.ok, said(result));
+    assert.equal(result.stdout.at(-1), 'NOT WOKEN app-alpha: wake.enabled is false on the team, so the meeting waits in its inbox for its next prompt');
+    assert.deepEqual(await asksOf(kit, 'alpha'), []);
+    assert.ok((await inboxOf(kit, 'alpha')).some((line) => line.includes('The owner starts meeting M1 now')));
   });
 
   it('focuses the session met in its own launch terminal, and says how to watch one that runs headless (T5093)', async () => {
@@ -577,7 +686,7 @@ describe('runCli: meeting start --about, a meeting on the spot (T2985)', () => {
     const kit = await team();
     const started = await kit.run(['meeting', 'start', '--about', 'the cache design.', '--with', 'bravo', '--tasks', 'T1'], { env: { CLAUDECODE: '1', TEAMRIG_SESSION: 'alpha' } });
     assert.equal(started.code, EXIT.ok, said(started));
-    assert.equal(started.stdout[0], 'STARTED M1 started, Tue 01-08 10:00 UTC, 30 min, alpha with bravo, tasks T1 | the cache design.');
+    assert.equal(started.stdout[0], 'STARTED M1 started Tue 01-08 10:00 UTC (booked Tue 01-08 10:00 UTC), 30 min, alpha with bravo, tasks T1 | the cache design.');
     assert.match(said(started), /MEETING in this tab: messages to app-alpha are held but CRITICAL ones\. The owner starts meeting M1 now \(30 min\): the cache design\./);
     assert.doesNotMatch(said(started), /TOLD alpha/);
     const meeting = await stored(kit, 'M1');
@@ -620,7 +729,7 @@ describe('runCli: meeting start --about, a meeting on the spot (T2985)', () => {
     const kit = await team();
     // Both on at once is a state from before T4299, when a start did not wait: written as it was left.
     const now = kit.clock.now();
-    const own: ScheduledMeeting = { id: 'M1', at: now, minutes: 30, session: 'lead', with: [], tasks: [], about: 'the hiring plan', brief: null, status: 'started', notifiedAt: null, by: 'lead', changedAt: now, note: null };
+    const own: ScheduledMeeting = { id: 'M1', at: now, minutes: 30, session: 'lead', with: [], tasks: [], about: 'the hiring plan', brief: null, status: 'started', startedAt: now, notifiedAt: null, by: 'lead', changedAt: now, note: null };
     await new MeetingSchedule(kit.files, MEETINGS_PATH).write(own, now);
     await new MeetingStore(kit.files, join(TEAM_HOME, 'state', 'meeting.json')).write({ startedAt: new Date(now).toISOString(), by: 'lead', endedAt: null, since: null, carried: [], kind: 'daily' });
     assert.equal((await kit.run(['meeting', 'end', '--session', 'lead'])).code, EXIT.ok);
@@ -633,7 +742,7 @@ describe('runCli: meeting start --about, a meeting on the spot (T2985)', () => {
 // T4299: the owner meets one at a time, so a start waits while another meeting is on anywhere in the tree.
 describe('runCli: meeting start over a live meeting (T4299)', () => {
   function startedIn(team: string, id: string, about: string): ScheduledMeeting {
-    return { id, at: Date.parse('2030-01-08T09:50:00Z'), minutes: 30, session: team === 'web' ? 'front' : 'till', with: [], tasks: [], about, brief: null, status: 'started', notifiedAt: null, by: 'lead', changedAt: Date.parse('2030-01-08T09:50:00Z'), note: null };
+    return { id, at: Date.parse('2030-01-08T09:50:00Z'), minutes: 30, session: team === 'web' ? 'front' : 'till', with: [], tasks: [], about, brief: null, status: 'started', startedAt: Date.parse('2030-01-08T09:50:00Z'), notifiedAt: null, by: 'lead', changedAt: Date.parse('2030-01-08T09:50:00Z'), note: null };
   }
 
   it('refuses a start over a live booked meeting, naming both, and --switch ends the live one first', async () => {
@@ -661,7 +770,7 @@ describe('runCli: meeting start over a live meeting (T4299)', () => {
     const switched = await kit.run(['meeting', 'start', 'M2', '--switch', '--session', 'lead'], options);
     assert.equal(switched.code, EXIT.ok, said(switched));
     assert.match(switched.stdout[0] ?? '', /^ENDED M1 done, /);
-    assert.ok(switched.stdout.some((line) => line.startsWith('STARTED M2 started, ')), said(switched));
+    assert.ok(switched.stdout.some((line) => line.startsWith('STARTED M2 started Tue 01-08 10:01 UTC (booked Tue 01-08 15:00 UTC), ')), said(switched));
     const ended = await stored(kit, 'M1');
     assert.deepEqual({ status: ended?.status, note: ended?.note, by: ended?.by }, { status: 'done', note: 'ended to start M2', by: 'lead' });
     assert.ok((await inboxOf(kit, 'alpha')).some((line) => line.endsWith('Meeting M1 with the owner (Tue 01-08 14:00 UTC) ended: ended to start M2')));
@@ -737,7 +846,7 @@ describe('runCli: meeting start over a live meeting (T4299)', () => {
 
 describe('openingPrompt', () => {
   it('names the meeting, and its tasks, those joining and its brief only when it has them', () => {
-    const meeting: ScheduledMeeting = { id: 'M2', at: 0, minutes: 20, session: 'alpha', with: [], tasks: [], about: 'the pane.', brief: null, status: 'scheduled', notifiedAt: null, by: 'lead', changedAt: 0, note: null };
+    const meeting: ScheduledMeeting = { id: 'M2', at: 0, minutes: 20, session: 'alpha', with: [], tasks: [], about: 'the pane.', brief: null, status: 'scheduled', startedAt: null, notifiedAt: null, by: 'lead', changedAt: 0, note: null };
     assert.equal(openingPrompt(meeting), 'The owner starts meeting M2 now (20 min): the pane. Meet the owner here now. When it is over: teamrig meeting end M2 --note "<what came of it>".');
   });
 });
@@ -759,7 +868,7 @@ describe("runCli: today's meetings in start and the daily agenda", () => {
     assert.equal(startM2.code, EXIT.ok, said(startM2));
     const dropM1 = await kit.run(['meeting', 'drop', 'M1', '--note', 'held in the daily', '--session', 'lead']);
     assert.equal(dropM1.code, EXIT.ok, said(dropM1));
-    assert.equal((await kit.run(['start', '--session', 'bravo'])).stdout[1], 'MEETINGS today: M2 started 15:00 UTC bravo');
+    assert.equal((await kit.run(['start', '--session', 'bravo'])).stdout[1], 'MEETINGS today: M2 started 10:00 UTC bravo');
     assert.equal((await kit.run(['start', '--session', 'alpha'])).stdout.some((line) => line.startsWith('MEETINGS')), false, 'none of its own: no line');
   });
 

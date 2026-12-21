@@ -259,8 +259,9 @@ Flags:
   call operator, a write cmdlet, a JSON object, or an ask to paste) is refused unless it hands the step with `--run`.
 - `--security`: marks the card security-related whatever its gate (a guard line, a secret, a grant), kept as long as
   the card is. Such a card, like one whose `--gate` is in [securityGates] (permissions by default), reaches the owner
-  only with the security reviewer's verdict on it (core rule 9): set the card on your leader's wait first, have the
-  reviewer give `teamrig audit T<n> --verdict "<what the review found>"`, then move the wait to the owner with the
+  only with the security reviewer's verdict on it (core rule 9): set the card on your leader's wait first
+  (`--waits decision:<leader>`, where it keeps its `--gate`, `--why-ask` and `--affects`), have the reviewer give
+  `teamrig audit T<n> --verdict "<what the review found>"`, then move the wait to the owner with the
   card unchanged. An edit to its question, options or recommendation needs a new verdict. The card prints the verdict
   after its gate, or `STALE` once it asks something else; a card handing an audited `--run` file counts as reviewed.
 - `--ask <id|name>`: allowed only with `waiting`, and needs `--text`: adds the work you need as that session's task
@@ -4394,7 +4395,7 @@ with an urgent line waiting to wake it or work it can start (unless the idle pas
 `open.headroom.closeIdleMinutes` ago and it stayed
 quiet; a task whose own run waits in the host queue does not count) or a time wait of its own ending within 30
 minutes, one quiet under
-`open.headroom.closeIdleMinutes` (30) since its transcript's last entry of the person or the model (a slash command,
+`open.headroom.closeIdleMinutes` (15) since its transcript's last entry of the person or the model (a slash command,
 an away summary or a file change with no entry is no activity), its tab's start, or teamrig's newest reopen of it in
 `state/session-log.jsonl`, whichever is latest: a tab reopened moments ago is never closed as quiet since before its
 close. A tab whose newest reopen resumed its AI CLI session and took no turn since (its host never ran the resume) is
@@ -5759,12 +5760,15 @@ still loading hold, must stay over the floor a new tab keeps free with the sessi
 with those tabs counted, within `open.headroom.commitMaxPct` (92%; Windows, and Linux under strict overcommit) of the
 commit limit, on Windows the limit its page files can grow to (each at its maximum, as its volume's free space
 allows). The floor is `open.headroom.floorMb` when set, else `delivery.queue.memoryFloorMb` plus
-`delivery.queue.heavyReserveMb` (4096 + 2048), so a tab opened at the floor still leaves a heavy queued step the room it starts at. A session is counted at
+`delivery.queue.heavyReserveMb` (4096 + 2048), each at most an eighth of the host's RAM (6144 MB from 32 GB up, 4096
+on 16 GB, 2048 on 8 GB), so a tab opened at the floor still leaves a heavy queued step the room it starts at. A session is counted at
 the median running session's Claude Code process tree, else at `open.headroom.sessionMb` (1200 MB): what it holds
 resident against free memory, and what it committed (about twice that) against the commit charge.
 [teamrig sessions](#teamrig-sessions) shows what each one holds and committed. The refusal names the numbers
 (`8000 MB free, 1500 MB of it held for 1 tab still loading, under the 6144 MB a new tab keeps free (...) plus 1200 MB
-for it`): close an idle session, or open it once the tabs loading are up.
+for it (the owner may keep less free, ...)`): close an idle session, open it once the tabs loading are up, or, where
+nothing heavy runs in the queue, the owner lowers the floor in their own terminal with
+`teamrig config set open.headroom.floorMb <MB> --yes` (an owner gate: a resource change).
 
 A team that sets `open.headroom.maxTabs` (unset by default: no cap) has no room for one more tab once that many of its
 sessions run or still load, whatever the host holds: `open`, `hire --yes` (the hire is made with its tab closed),
@@ -11856,9 +11860,12 @@ as a `login: retried` line in `<home>/restore/restore.log`. A tab whose last tur
 `overloaded` comes next: its turn is sent on up to 3 times, 1, 5 and 15 minutes apart, each logged with `retry` and
 as an `api-error: retried` line in the same log. A tab whose last turn stopped on the plan's usage limit (`rate_limit`)
 is held until a minute after that limit resets, read from its last status line, then sent on once, logged with `retry`
-and as a `usage-limit: resumed` line. No session is woken while its automatic restart may still act (`refresh.autoRestart`),
-since the wake's prompt would cancel it as a typed one does: the check looks again each minute, and the work handed
-meanwhile wakes the fresh session. A session whose restart waits for work (its handover written with nothing it could
+and as a `usage-limit: resumed` line. No session is woken while its automatic restart may still act (`refresh.autoRestart`)
+and was asked less than 3 minutes ago, or is ending the session: the check looks again each minute, and the work
+handed meanwhile wakes the fresh session. A restart still pending after that, which the tab holds while a person was
+active in it, is woken through: the wake's prompt is marked so it leaves the restart armed, where any other prompt
+cancels it, and the restart acts once the woken turn ends. That wake's text ends by saying so, and asks the turn to
+add what it did to its handover, which was written before it. A session whose restart waits for work (its handover written with nothing it could
 start) is not woken with its old context either: the check that finds work for it starts its restart and looks again
 each minute, and the work wakes the fresh session; a restart that cannot start lets the wake go ahead. A restart that ended without a word (its process was killed) leaves its request
 behind; once no restart could act on it any more (70 minutes after it was asked), the check in the tab it was asked

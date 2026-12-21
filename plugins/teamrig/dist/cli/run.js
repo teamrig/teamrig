@@ -759,8 +759,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       from the daily one: it prints its id (M3) and tells the session met and those joining by one inbox
       line; the lead or the session met books, moves, ends and drops one
   meeting list [--all] [--json]   the scheduled and started meetings by time, one line each, a scheduled
-      one past its slot shown as missed; --all: those done or dropped in the last week too; --json: as
-      JSON, for the task pane
+      one past its slot shown as missed, a started one by when it was held and its booked slot after;
+      --all: those done or dropped in the last week too; --json: as JSON, for the task pane
   meeting move <id> --at <time>|--in <minutes> [--note "<why>"]   a new time for a scheduled meeting, or
       one N minutes from now; those it meets are told
   meeting start <id> [--switch]   the owner starts a scheduled meeting, from any session: the session met

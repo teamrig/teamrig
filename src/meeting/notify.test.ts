@@ -16,6 +16,7 @@ const MEETING: ScheduledMeeting = {
   about: "the pricing tiers; it's $(Get-Date) & \"quoted\"",
   brief: null,
   status: 'scheduled',
+  startedAt: null,
   notifiedAt: null,
   by: 'lead',
   changedAt: 0,

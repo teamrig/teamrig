@@ -17,6 +17,11 @@ export interface WakePrompt {
    */
   readonly tab?: string;
   readonly text: string;
+  /**
+   * The request time of the pending restart this wake was sent through (#2996): its prompt leaves that request armed,
+   * where any other prompt cancels it. Absent for a wake sent with no restart pending.
+   */
+  readonly throughRestart?: string;
 }
 
 /** A prompt a tab sent, matched against the stored wake prompt. */
@@ -36,11 +41,17 @@ export function parseWakePrompt(text: string): WakePrompt | undefined {
   if (prompt === undefined) {
     return undefined;
   }
-  return tab === undefined ? { text: prompt } : { tab, text: prompt };
+  const throughRestart = stringField(record, 'throughRestart');
+  return { ...(tab === undefined ? {} : { tab }), text: prompt, ...(throughRestart === undefined ? {} : { throughRestart }) };
 }
 
 export function formatWakePrompt(prompt: WakePrompt): string {
-  return toJsonlLine({ [VERSION_FIELD]: WAKE_PROMPT_FORMAT, ...(prompt.tab === undefined ? {} : { tab: prompt.tab }), text: prompt.text });
+  return toJsonlLine({
+    [VERSION_FIELD]: WAKE_PROMPT_FORMAT,
+    ...(prompt.tab === undefined ? {} : { tab: prompt.tab }),
+    text: prompt.text,
+    ...(prompt.throughRestart === undefined ? {} : { throughRestart: prompt.throughRestart }),
+  });
 }
 
 /**
@@ -69,16 +80,17 @@ export class WakePrompts {
   }
 
   /**
-   * Whether `prompt` is the wake the tab was told to submit, or the first prompt teamrig passed (any tab). A match is
-   * removed, so it marks one prompt only; of two hooks taking it at once, only the one that removed it is told true.
+   * The kept wake when `prompt` is the one the tab was told to submit, or the first prompt teamrig passed (any tab);
+   * else undefined. A match is removed, so it marks one prompt only; of two hooks taking it at once, only the one that
+   * removed it gets it.
    */
-  async take(id: string, prompt: SentWakePrompt): Promise<boolean> {
+  async take(id: string, prompt: SentWakePrompt): Promise<WakePrompt | undefined> {
     const stored = await this.read(id);
     const tabMatches = stored?.tab === undefined || stored.tab === prompt.tab;
     if (stored === undefined || !tabMatches || stored.text.trim() !== prompt.text.trim()) {
-      return false;
+      return undefined;
     }
-    return this.files.remove(this.pathOf(id));
+    return (await this.files.remove(this.pathOf(id))) ? stored : undefined;
   }
 
   /** Removes the tab's wake that Claude Code dropped; a later wake of another tab is kept. */

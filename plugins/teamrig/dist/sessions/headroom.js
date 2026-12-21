@@ -1,20 +1,23 @@
 import { commitCeilingMb } from "../delivery/memory.js";
-import { tabsText } from "../delivery/memory-gate.js";
+import { hostFloorMb, tabsText } from "../delivery/memory-gate.js";
 import { KIT_NAME } from "../core/home.js";
 import { median } from "../core/quantile.js";
 /**
- * The floor a new tab leaves free: `open.headroom.floorMb` when set, else what queued steps keep free plus one heavy
- * step's reserve, so a tab opened at the floor still leaves a heavy step the room the host lock admits it at.
+ * The floor a new tab leaves free on a host of `hostMb` RAM: `open.headroom.floorMb` when set, else what queued steps
+ * keep free plus one heavy step's reserve, each at most an eighth of the host's RAM (as the memory gate scales its own
+ * floor), so a tab opened at the floor still leaves a heavy step room. Fixed, the 6144 MB a 32 GB host keeps left a
+ * 16 GB host running Windows and a browser no room for a second session (T7632); from 32 GB up nothing changes.
  */
-export function tabFloorOf(headroom, queue) {
+export function tabFloorOf(headroom, queue, hostMb) {
     if (headroom.floorMb !== undefined) {
         return { mb: headroom.floorMb, key: 'open.headroom.floorMb' };
     }
-    return {
-        mb: queue.memoryFloorMb + queue.heavyReserveMb,
-        key: 'delivery.queue.memoryFloorMb + heavyReserveMb, while open.headroom.floorMb is unset',
-    };
+    const mb = hostFloorMb(queue.memoryFloorMb, hostMb) + hostFloorMb(queue.heavyReserveMb, hostMb);
+    const scaled = mb < queue.memoryFloorMb + queue.heavyReserveMb ? `, each at most an eighth of the host's ${hostMb} MB` : '';
+    return { mb, key: `delivery.queue.memoryFloorMb + heavyReserveMb${scaled}, while open.headroom.floorMb is unset` };
 }
+/** How a person keeps less free for a new tab: only the owner changes an `open.headroom` key (a resource change). */
+export const LOWER_FLOOR_TEXT = `the owner may keep less free, in their own terminal: ${KIT_NAME} config set open.headroom.floorMb <MB> --yes`;
 /** The median size in whole MB, or undefined for none. */
 function medianOf(values) {
     const middle = median(values);
@@ -40,7 +43,7 @@ export function headroomFor(room, floor, config) {
     const short = [];
     if (room.freeMb - heldMb < floor.mb + needMb) {
         const held = room.loading.length === 0 ? '' : `, ${heldMb} MB of it held for ${loading} still loading`;
-        short.push(`${room.freeMb} MB free${held}, under the ${floor.mb} MB a new tab keeps free (${floor.key}) plus ${needMb} MB for it`);
+        short.push(`${room.freeMb} MB free${held}, under the ${floor.mb} MB a new tab keeps free (${floor.key}) plus ${needMb} MB for it (${LOWER_FLOOR_TEXT})`);
     }
     const { commit } = room;
     const committed = commit === undefined ? 0 : commit.usedMb + heldCommittedMb + needCommittedMb;

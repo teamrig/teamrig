@@ -40,17 +40,21 @@ if ($null -ne $key) {
 }
 `;
 
-/** Tells running programs the environment changed, so Explorer starts new terminals with the PATH just written. */
-const WINDOWS_ENVIRONMENT_BROADCAST = `Add-Type -Namespace Teamrig -Name EnvironmentBroadcast -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr wParam, string lParam, uint flags, uint timeout, out UIntPtr result);'
+/**
+ * Tells running programs the environment changed, so Explorer starts new terminals with the PATH just written. A run of
+ * its own after the write, and only a best effort: `Add-Type` compiles C# first, which a cold or virus-scanned machine
+ * can stretch past the run's time limit, and the PATH is in place without it (a new sign-in reads it all the same).
+ */
+export const WINDOWS_ENVIRONMENT_BROADCAST_SCRIPT = `$ErrorActionPreference = 'Stop'
+Add-Type -Namespace Teamrig -Name EnvironmentBroadcast -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr wParam, string lParam, uint flags, uint timeout, out UIntPtr result);'
 $result = [UIntPtr]::Zero
 [void][Teamrig.EnvironmentBroadcast]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
 `;
 
 /**
  * Adds `folder` at the end of the user's `Path` value unless an entry names it already (any case), keeping the value's
- * kind, so `%USERPROFILE%` entries stay ones Windows expands, then tells running programs the environment changed, so
- * Explorer starts new terminals with it. `setx` is not used: it cuts the value at 1024 characters and stores it
- * expanded.
+ * kind, so `%USERPROFILE%` entries stay ones Windows expands. `setx` is not used: it cuts the value at 1024 characters
+ * and stores it expanded. Running programs are told apart from it (WINDOWS_ENVIRONMENT_BROADCAST_SCRIPT).
  */
 export function windowsAddPathScript(folder: string): string {
   const encoded = Buffer.from(folder, 'utf8').toString('base64');
@@ -65,13 +69,13 @@ try {
     $key.SetValue('Path', $joined, $kind)
   }
 } finally { $key.Close() }
-${WINDOWS_ENVIRONMENT_BROADCAST}`;
+`;
 }
 
 /**
  * Takes out of the user's `Path` value each entry equal to `folder` (any case, a trailing backslash or blanks aside,
- * as `windowsPathHolds` matches), keeping every other entry where it stands and the value's kind, then tells running
- * programs, as the add does. A value that names no such entry is not written.
+ * as `windowsPathHolds` matches), keeping every other entry where it stands and the value's kind. A value that names no
+ * such entry is not written. Running programs are told apart from it, as after the add.
  */
 export function windowsRemovePathScript(folder: string): string {
   const encoded = Buffer.from(folder, 'utf8').toString('base64');
@@ -89,7 +93,7 @@ if ($null -ne $key) {
     }
   } finally { $key.Close() }
 }
-${WINDOWS_ENVIRONMENT_BROADCAST}`;
+`;
 }
 
 /** Whether a Windows PATH value holds `folder`: an entry equal to it in any case, a trailing backslash aside. */
@@ -103,16 +107,22 @@ function windowsUserPath(run: ProgramRunner): UserPath {
     const printed = powerShellOutput(await run(powerShellRequest(WINDOWS_READ_PATH_SCRIPT))).trim();
     return printed !== '' && windowsPathHolds(Buffer.from(printed, 'base64').toString('utf8'), folder);
   };
+  // Whatever way the broadcast ends, the write before it stands: an install or uninstall never fails on it.
+  const tellRunningPrograms = async (): Promise<void> => {
+    await run(powerShellRequest(WINDOWS_ENVIRONMENT_BROADCAST_SCRIPT)).catch(() => undefined);
+  };
   return {
     where: `${WINDOWS_ENVIRONMENT_KEY} Path`,
     holds,
     async add(folder) {
       powerShellOutput(await run(powerShellRequest(windowsAddPathScript(folder))));
+      await tellRunningPrograms();
     },
     // One value holds the PATH, so naming the folder anywhere is holding it.
     names: holds,
     async remove(folder) {
       powerShellOutput(await run(powerShellRequest(windowsRemovePathScript(folder))));
+      await tellRunningPrograms();
     },
   };
 }

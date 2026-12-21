@@ -3,10 +3,14 @@ export const PROGRAM = 'agy';
 /**
  * Approval modes `agy --mode` accepts (`agy 1.5.22`+). Sandboxes and network are left empty/unset because `agy`'s
  * `--sandbox` is boolean rather than granular, so core refuses sandbox/network restrictions instead of weakening them.
+ * `approvalOrder` ranks the modes strictest first, one per tier, as each asks before a strict superset of what the
+ * next one asks for: `plan` holds file edits and commands, `accept-edits` makes edits but holds commands, `auto` asks
+ * nothing (an account without it falls back to agy's default mode, which is no stricter).
  */
 export const RESTRICTIONS = {
     sandboxes: [],
     approvals: ['accept-edits', 'auto', 'plan'],
+    approvalOrder: [['plan'], ['accept-edits'], ['auto']],
 };
 /** A start whose parts Antigravity CLI would misread as another flag, refused before the program runs. */
 export class AntigravityLaunchRefusedError extends Error {

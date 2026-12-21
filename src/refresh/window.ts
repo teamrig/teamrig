@@ -1,6 +1,6 @@
 import { ownContextTokensOf, sessionRefreshOf } from '../config/refresh.ts';
 import type { KitConfig, RefreshConfig } from '../config/types.ts';
-import { SMALLEST_MODEL_WINDOW, thousands } from './decide.ts';
+import { SMALLEST_MODEL_WINDOW, thousands, WINDOW_SHARE } from './decide.ts';
 import type { RefreshWindow } from './state.ts';
 
 /**
@@ -8,13 +8,6 @@ import type { RefreshWindow } from './state.ts';
  * never guesses the window from the model's name: it takes the one the plugin's mod last reported for the session's
  * tab, kept in its state file (`RefreshWindow`), and one not reported counts as the smallest a current model has.
  */
-
-/**
- * The share of its context window a session's own limit may reach: where the window compacts is not documented, and
- * this leaves room under it. 160k on a 200k window, under the 185k `refresh.compactCeilingTokens` holds a pending
- * compaction to; 800k on a 1M one.
- */
-export const WINDOW_SHARE = 0.8;
 
 /** The window a limit is checked against: the one reported, else the smallest of a current model. */
 function countedWindow(window: number | undefined): number {

@@ -1,4 +1,4 @@
-import { byTime, isMissed, isOpenMeeting, type MeetingStatus, type ScheduledMeeting } from './schedule.ts';
+import { byTime, endedAtOf, isMissed, isOpenMeeting, type MeetingStatus, type ScheduledMeeting } from './schedule.ts';
 
 /** One meeting as `meeting list --json` prints it and the `meetings` document serves it. */
 export interface MeetingRow {
@@ -20,6 +20,14 @@ export interface MeetingRow {
   readonly status: MeetingStatus;
   /** Still scheduled although its slot is over. */
   readonly missed: boolean;
+  /** When it was started, as an ISO instant; null while it never was. It may lie well before or after `at`. */
+  readonly startedAt: string | null;
+  /** When a started meeting ended or was dropped, as an ISO instant; null while it is on or was never started. */
+  readonly endedAt: string | null;
+}
+
+function isoOrNull(at: number | null): string | null {
+  return at === null ? null : new Date(at).toISOString();
 }
 
 export interface MeetingRowsInput {
@@ -49,6 +57,8 @@ export function meetingRows(input: MeetingRowsInput): MeetingRow[] {
       brief: meeting.brief,
       status: meeting.status,
       missed: isMissed(meeting, input.now),
+      startedAt: isoOrNull(meeting.startedAt),
+      endedAt: isoOrNull(endedAtOf(meeting)),
     };
   });
 }

@@ -20,6 +20,8 @@ function row(overrides: Partial<MeetingInput> = {}): MeetingInput {
     about: 'the release plan',
     brief: null,
     status: 'scheduled',
+    startedAt: null,
+    endedAt: null,
     missed: false,
     ...overrides,
   };
@@ -34,7 +36,7 @@ describe('meetingsBody', () => {
     const full = row({ with: ['bravo'], tasks: ['T1', 'T2'], brief: 'app/notes/alpha/brief.md', status: 'started' });
     const body = bodyOf(full);
     assert.deepEqual(body, { meetings: [full], cuts: [] });
-    assert.deepEqual(Object.keys(body.meetings[0] ?? {}), ['id', 'at', 'atText', 'minutes', 'session', 'with', 'tasks', 'about', 'brief', 'status', 'missed']);
+    assert.deepEqual(Object.keys(body.meetings[0] ?? {}), ['id', 'at', 'atText', 'minutes', 'session', 'with', 'tasks', 'about', 'brief', 'status', 'missed', 'startedAt', 'endedAt']);
   });
 
   it('keeps the order it is handed', () => {

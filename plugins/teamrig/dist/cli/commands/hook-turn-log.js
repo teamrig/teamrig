@@ -31,8 +31,9 @@ export async function sentPromptOf(runtime, wake, id, { session, prompt, hostPro
         return undefined;
     }
     // The host's own prompt is never teamrig's wake, so it leaves the kept wake for the prompt that is.
-    const woke = !hostPrompt && (await new WakePrompts(runtime.files, wake).take(id, { tab: session, text: prompt }));
-    return { tab: session, text: prompt, woke, byHost: hostPrompt };
+    const kept = hostPrompt ? undefined : await new WakePrompts(runtime.files, wake).take(id, { tab: session, text: prompt });
+    const throughRestart = kept?.throughRestart;
+    return { tab: session, text: prompt, woke: kept !== undefined, byHost: hostPrompt, ...(throughRestart === undefined ? {} : { throughRestart }) };
 }
 /** A peer's message as the host hands it to the session, with the sending session when it names one. */
 const PEER_MESSAGE = /^<cross-session-message\b(?:[^>]*\bfrom="([^"]*)")?/;

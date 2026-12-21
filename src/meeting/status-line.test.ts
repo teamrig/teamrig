@@ -24,6 +24,7 @@ const TECH: ScheduledMeeting = {
   status: 'started',
   notifiedAt: null,
   by: 'lead',
+  startedAt: START,
   changedAt: START,
   note: null,
 };

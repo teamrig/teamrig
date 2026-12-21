@@ -7,6 +7,13 @@ import { lineHash } from "../inbox/line-hash.js";
  * (src/refresh/window.ts), which errs the same safe way.
  */
 export const SMALLEST_MODEL_WINDOW = 200_000;
+/**
+ * The share of its context window a session's own limit may reach (src/refresh/window.ts), and that a compaction held
+ * for a pending refresh waits up to on a window reported larger than `compactCeilingTokens` is sized for
+ * (`decideCompact`): where the window compacts is not documented, and this leaves room under it. 160k on a 200k window,
+ * under the 185k ceiling; 800k on a 1M one.
+ */
+export const WINDOW_SHARE = 0.8;
 const NONE = { kind: 'none' };
 const MEASURE = { kind: 'measure' };
 const GO = { kind: 'go' };
@@ -466,7 +473,10 @@ function holdsOnce(state, settings, tokens) {
  * the tab let it go, or the user's), as long as Claude Code's estimate of the context is under `compactCeilingTokens`.
  * Past the ceiling it goes, so a session never runs out of room: a prompt too long for the window, which compacts with
  * the same trigger, is past it too. A ceiling at or past the window (`SMALLEST_MODEL_WINDOW` when not told) would not
- * leave that room, so it skips nothing. The feature off, or a ceiling of 0, holds back no compaction at all.
+ * leave that room, so it skips nothing. On a window reported, the hold goes on to `WINDOW_SHARE` of it where that is
+ * past the ceiling, which is sized for a 200k window: on a 1M one the host's next try after the hold once can come
+ * past 185k, before the turn end that asks, and the compacted start drops an ask made within the turn. The feature
+ * off, or a ceiling of 0, holds back no compaction at all.
  */
 export function decideCompact(state, context, facts) {
     const { enabled, compactCeilingTokens: ceiling } = context.settings;
@@ -484,13 +494,14 @@ export function decideCompact(state, context, facts) {
     const written = state?.phase === 'ready';
     const pending = written || standingAsk(state) !== null;
     const window = facts.window ?? SMALLEST_MODEL_WINDOW;
-    if (!pending || ceiling >= window || facts.tokens >= ceiling) {
+    const holdsTo = facts.window === undefined ? ceiling : Math.max(ceiling, Math.floor(facts.window * WINDOW_SHARE));
+    if (!pending || ceiling >= window || facts.tokens >= holdsTo) {
         return GO;
     }
     const handover = written ? 'written' : 'asked for';
     return {
         kind: 'skip',
-        reason: `${context.command}: the handover is ${handover} and the fresh start follows this turn, so compaction waits until ${thousands(ceiling)} (now ${thousands(facts.tokens)})`,
+        reason: `${context.command}: the handover is ${handover} and the fresh start follows this turn, so compaction waits until ${thousands(holdsTo)} (now ${thousands(facts.tokens)})`,
     };
 }
 /** The fingerprint `decideStop` and `decideReady` compare; null for no handover. */

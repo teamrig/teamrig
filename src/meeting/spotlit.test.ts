@@ -20,6 +20,7 @@ const MEETING: ScheduledMeeting = {
   status: 'started',
   notifiedAt: null,
   by: 'lead',
+  startedAt: 0,
   changedAt: 0,
   note: null,
 };

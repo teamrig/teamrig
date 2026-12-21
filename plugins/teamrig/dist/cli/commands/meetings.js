@@ -8,7 +8,7 @@ import { MS_PER_MINUTE } from "../../core/time.js";
 import { SecretScanner } from "../../core/secrets.js";
 import { inboxLineOf, postLines } from "../../inbox/inbox.js";
 import { lineHash } from "../../inbox/line-hash.js";
-import { ABOUT_MAX, byTime, DEFAULT_MEETING_MINUTES, isMeetingId, isMissed, isOpenMeeting, meetingInTabOf, meetingsOnOf, MeetingSchedule, nextMeetingId, } from "../../meeting/schedule.js";
+import { ABOUT_MAX, byTime, DEFAULT_MEETING_MINUTES, endedAtOf, isMeetingId, isMissed, isOpenMeeting, meetingInTabOf, meetingsOnOf, MeetingSchedule, nextMeetingId, } from "../../meeting/schedule.js";
 import { answeredIds } from "../../meeting/carried.js";
 import { liveMeetingsOf, liveRefusal } from "../../meeting/live.js";
 import { inMinutes, minutesIn, partHeldNote, POSTPONE_IN_MAX_MINUTES, restOf } from "../../meeting/postpone.js";
@@ -105,12 +105,33 @@ async function meetsOf(runtime, mk, access, meets) {
     };
     return { mk: other, session: sessionIdOf(roster, meets.slice(slash + 1)) };
 }
-/** One meeting as a list line: its id, status (a scheduled one past its slot reads missed), time, length, sessions, tasks and what it is about. */
+/**
+ * One meeting as a list line: its id, status (a scheduled one past its slot reads missed), time, length, sessions,
+ * tasks and what it is about. A started meeting's time is when it was held, its booked slot after it, since the owner
+ * may start one hours off its slot.
+ */
 export function meetingLine(meeting, zone, now) {
-    const status = isMissed(meeting, now) ? 'missed' : meeting.status;
     const joining = meeting.with.length === 0 ? '' : ` with ${meeting.with.join(', ')}`;
     const tasks = meeting.tasks.length === 0 ? '' : `, tasks ${meeting.tasks.join(' ')}`;
-    return `${meeting.id} ${status}, ${zone.weekdayMinute(new Date(meeting.at))}, ${meeting.minutes} min, ${meeting.session}${joining}${tasks} | ${meeting.about}`;
+    return `${meeting.id} ${statusAndWhen(meeting, zone, now)}, ${meeting.minutes} min, ${meeting.session}${joining}${tasks} | ${meeting.about}`;
+}
+/**
+ * `<status>, <booked slot>` for a meeting never started; `started <at> (booked <slot>)` for one on; `<status>, held
+ * <start> to <end> (booked <slot>)` for one ended or dropped after its start.
+ */
+function statusAndWhen(meeting, zone, now) {
+    const booked = zone.weekdayMinute(new Date(meeting.at));
+    if (meeting.startedAt === null) {
+        return `${isMissed(meeting, now) ? 'missed' : meeting.status}, ${booked}`;
+    }
+    const start = new Date(meeting.startedAt);
+    const endedAt = endedAtOf(meeting);
+    if (endedAt === null) {
+        return `started ${zone.weekdayMinute(start)} (booked ${booked})`;
+    }
+    const end = new Date(endedAt);
+    const held = zone.day(start) === zone.day(end) ? `${zone.weekday(start)} ${zone.day(start).slice(5)} ${zone.clockSpan(start, end)}` : `${zone.weekdayMinute(start)} to ${zone.weekdayMinute(end)}`;
+    return `${meeting.status}, held ${held} (booked ${booked})`;
 }
 /** The open meetings to hold by the end of today on the team's clock, by time: today's, and any missed before. */
 export function meetingsToday(meetings, zone, now) {
@@ -129,6 +150,10 @@ export function agendaMeetingLines(meetings, zone, now) {
         `  The owner starts one with ${KIT_NAME} meeting start <id>; a missed one is moved (${KIT_NAME} meeting move <id> --at <time>) or dropped.`,
     ];
 }
+/** A meeting's clock on `start`'s line: when it was started, else its booked slot. */
+function startClockOf(meeting, zone) {
+    return meeting.status === 'started' && meeting.startedAt !== null ? `started ${zone.clock(new Date(meeting.startedAt))}` : zone.clock(new Date(meeting.at));
+}
 /**
  * `start`'s MEETINGS line: today's and the missed meetings `session` is met in or joins, every one for the lead;
  * undefined when there are none.
@@ -139,7 +164,7 @@ export function startMeetingLine(meetings, zone, now, session, lead) {
         return undefined;
     }
     const entries = shown.map((meeting) => {
-        const when = isMissed(meeting, now) ? `missed (${zone.weekdayMinute(new Date(meeting.at))})` : `${meeting.status === 'started' ? 'started ' : ''}${zone.clock(new Date(meeting.at))}`;
+        const when = isMissed(meeting, now) ? `missed (${zone.weekdayMinute(new Date(meeting.at))})` : startClockOf(meeting, zone);
         const joining = meeting.with.length === 0 ? '' : ` with ${meeting.with.join(', ')}`;
         const tasks = meeting.tasks.length === 0 ? '' : ` on ${meeting.tasks.join(' ')}`;
         return `${meeting.id} ${when} ${meeting.session}${joining}${tasks}`;
@@ -281,7 +306,7 @@ export async function meetingSchedule(args, runtime) {
     mayChange(mk, session, `book a meeting with ${session}`);
     const fields = await bookingOf(args, runtime, mk, session, futureAt(requiredFlag(args.flags, 'at'), mk));
     const meeting = await mk.lock.run(async () => {
-        const booked = { id: nextMeetingId(await mk.schedule.read()), session, ...fields, status: 'scheduled', notifiedAt: null, by: mk.caller, changedAt: mk.now, note: null };
+        const booked = { id: nextMeetingId(await mk.schedule.read()), session, ...fields, status: 'scheduled', startedAt: null, notifiedAt: null, by: mk.caller, changedAt: mk.now, note: null };
         await mk.schedule.write(booked, mk.now);
         return booked;
     });
@@ -449,7 +474,7 @@ export async function meetingStartScheduled(args, runtime) {
             switchTo: `${KIT_NAME} meeting start ${id} --switch`,
         };
         const cleared = await clearToStart(args, runtime, mk, { read, others, ways, startingName: id });
-        const changed = { ...meeting, status: 'started', by: mk.caller, changedAt: mk.now };
+        const changed = { ...meeting, status: 'started', startedAt: mk.now, by: mk.caller, changedAt: mk.now };
         await mk.schedule.write(changed, mk.now);
         return { started: changed, ended: cleared };
     });
@@ -480,7 +505,7 @@ export async function meetingStartNow(args, runtime) {
             switchTo: `${KIT_NAME} meeting start --about "<what>"${meets === undefined ? '' : ` --meets ${meets}`} --switch`,
         };
         const cleared = await clearToStart(args, runtime, mk, { read, others, ways, startingName: id });
-        const meeting = { id, session, ...fields, status: 'started', notifiedAt: null, by: mk.caller, changedAt: mk.now, note: null };
+        const meeting = { id, session, ...fields, status: 'started', startedAt: mk.now, notifiedAt: null, by: mk.caller, changedAt: mk.now, note: null };
         await mk.schedule.write(meeting, mk.now);
         return { started: meeting, ended: cleared };
     });
@@ -711,10 +736,10 @@ export async function meetingPostponeScheduled(args, runtime) {
         if (meeting.status === 'scheduled') {
             return { ...meeting, at, notifiedAt: null, note: note ?? meeting.note };
         }
-        // A start is the meeting's last change before this one, so changedAt is when it started.
-        const rest = restOf(meeting, answeredIds(events, meeting.changedAt, undefined));
-        const heldAt = mk.zone.weekdayMinute(new Date(meeting.changedAt));
-        return { ...meeting, status: 'scheduled', at, notifiedAt: null, tasks: rest.tasks, note: partHeldNote(heldAt, rest, note) };
+        const startedAt = meeting.startedAt ?? meeting.changedAt;
+        const rest = restOf(meeting, answeredIds(events, startedAt, undefined));
+        const heldAt = mk.zone.weekdayMinute(new Date(startedAt));
+        return { ...meeting, status: 'scheduled', at, startedAt: null, notifiedAt: null, tasks: rest.tasks, note: partHeldNote(heldAt, rest, note) };
     });
     if (before.status === 'started') {
         await liftSpotlight(runtime, mk, postponed.id);
@@ -741,6 +766,7 @@ export async function bookDailyRest(args, runtime, rest) {
             about: rest.about,
             brief: null,
             status: 'scheduled',
+            startedAt: null,
             notifiedAt: null,
             by: mk.caller,
             changedAt: mk.now,

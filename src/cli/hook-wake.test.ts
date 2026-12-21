@@ -23,7 +23,7 @@ import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { FakePathProbe, FakeProcesses } from '../testing/fake-processes.ts';
 import { EXIT } from './runtime.ts';
 import { formatIdlePassState, IDLE_PASS_LOG_EVERY_MS, passedState, TREE_PASS_AFTER_MS } from './idle-pass-log.ts';
-import { DAY_PROBE_RECHECK_MS, RESTART_RECHECK_MS } from './commands/hook-wake.ts';
+import { DAY_PROBE_RECHECK_MS, RESTART_NEXT_LINE, RESTART_RECHECK_MS, RESTART_WAKE_GRACE_MS } from './commands/hook-wake.ts';
 import { GIVE_UP_MS } from '../refresh/restart.ts';
 import type { RefreshState, RestartRequest } from '../refresh/state.ts';
 import { RefreshStore } from '../refresh/store.ts';
@@ -384,7 +384,35 @@ describe('hook wake-check', () => {
     await store.setRestart('alpha', { ...request, phase: 'ending' });
     assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: kit.clock.now() + RESTART_RECHECK_MS }, 'ending too');
     await store.clearRestart('alpha');
-    assert.equal((await check(kit)).stdout[0]?.includes('"kind":"wake","ids":["T1"]'), true);
+    const woke = answerOf(await check(kit));
+    assert.ok(isRecord(woke) && woke['kind'] === 'wake' && typeof woke['text'] === 'string');
+    assert.deepEqual(woke['ids'], ['T1']);
+    assert.equal(woke['text'].includes(RESTART_NEXT_LINE), false, 'a plain wake says no restart comes next');
+    assert.deepEqual(await keptPrompt(kit), { tab: ALPHA_TAB, text: woke['text'] });
+  });
+
+  it('wakes through a restart still pending past the grace, its prompt marked to keep the restart; inside the grace or while ending it holds (#2996)', async () => {
+    const kit = await teamWithAlphaTab({ ...TEAM, wake: { batchSeconds: 0 } });
+    const store = new RefreshStore(kit.files, { refresh: join(TEAM_HOME, 'state', 'refresh'), handover: join(TEAM_HOME, 'handover') });
+    const request: RestartRequest = { phase: 'pending', at: new Date(kit.clock.now()).toISOString(), pid: 4100, hostSession: ALPHA_TAB, transcript: null, cwd: null, supervised: false, effort: null };
+    await check(kit);
+    await store.setRestart('alpha', request);
+    await hand(kit, 'Fix the login', 'p0');
+    kit.clock.advance(RESTART_WAKE_GRACE_MS - SECOND);
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: kit.clock.now() + RESTART_RECHECK_MS }, 'inside the grace');
+    kit.clock.advance(SECOND);
+    await store.setRestart('alpha', { ...request, phase: 'ending' });
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: kit.clock.now() + RESTART_RECHECK_MS }, 'ending the session');
+    await store.setRestart('alpha', request);
+    const woke = answerOf(await check(kit));
+    assert.ok(isRecord(woke) && woke['kind'] === 'wake' && typeof woke['text'] === 'string', 'past the grace it wakes');
+    assert.deepEqual(woke['ids'], ['T1']);
+    assert.ok(woke['text'].endsWith(`\n${RESTART_NEXT_LINE}`), 'it tells the woken turn its restart runs when the turn ends');
+    assert.deepEqual(await keptPrompt(kit), { tab: ALPHA_TAB, text: woke['text'], throughRestart: request.at }, 'marked as sent through the restart, the line kept too');
+    const prompted = await kit.run(['hook', 'inbox-reminder'], { env: { TEAMRIG_SESSION: 'alpha' }, stdin: JSON.stringify({ session_id: ALPHA_TAB, cwd: APP, prompt: woke['text'] }) });
+    assert.equal(prompted.code, EXIT.ok, prompted.stderr.join('\n'));
+    assert.deepEqual(await store.restart('alpha'), request, 'its prompt leaves the restart pending, to act after the turn');
+    assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null }, 'one wake');
   });
 
   it('wakes a session whose restart request is older than any restart that could act on it, with the automatic restart off', async () => {
@@ -1241,9 +1269,9 @@ describe('hook wake-check runs the idle pass', () => {
     await pass(processes);
     const wakeLine =
       'The idle pass found you quiet with work you can start: T1. Start it now; one you cannot move yet, set waiting on what it waits for (teamrig set <id> --status waiting --waits ...). ' +
-      'Still quiet at 10:30 UTC, you are closed to free the host, and reopened when work is handed to you or a line wakes you.';
+      'Still quiet at 10:15 UTC, you are closed to free the host, and reopened when work is handed to you or a line wakes you.';
     assert.deepEqual(await bravoLines(kit), [
-      'WAKE app-bravo (session bravo) has work it can start (T1) and has been quiet 75 min: the idle pass wakes it for that work, and closes it if it stays quiet 30 min after (open.headroom.closeIdleMinutes)',
+      'WAKE app-bravo (session bravo) has work it can start (T1) and has been quiet 75 min: the idle pass wakes it for that work, and closes it if it stays quiet 15 min after (open.headroom.closeIdleMinutes)',
       `wake: ${wakeLine}`,
     ]);
     const state: unknown = JSON.parse(kit.files.get(PASS_STATE) ?? '');
@@ -1252,13 +1280,13 @@ describe('hook wake-check runs the idle pass', () => {
     assert.deepEqual(await new WakeAsks(kit.files, ASKS).read('bravo'), [], 'dry-run posts no wake');
     kit.clock.advance(MINUTE);
     await pass(processes);
-    kit.clock.advance(28 * MINUTE);
+    kit.clock.advance(13 * MINUTE);
     await pass(processes);
     assert.equal((await bravoLines(kit)).length, 3, 'kept once woken, logged as it changed');
-    assert.match((await bravoLines(kit))[2] ?? '', /^KEEP app-bravo \(session bravo\) has work it can start \(T1\), woken for it at 10:00 UTC: it closes at 10:30 UTC if still quiet$/);
+    assert.match((await bravoLines(kit))[2] ?? '', /^KEEP app-bravo \(session bravo\) has work it can start \(T1\), woken for it at 10:00 UTC: it closes at 10:15 UTC if still quiet$/);
     kit.clock.advance(MINUTE);
     await pass(processes);
-    assert.match((await bravoLines(kit))[3] ?? '', /^CLOSE app-bravo \(session bravo\): quiet 105 min/);
+    assert.match((await bravoLines(kit))[3] ?? '', /^CLOSE app-bravo \(session bravo\): quiet 90 min/);
     assert.deepEqual(processes.hidden, [], 'and dry-run starts no close');
   });
 
@@ -1278,7 +1306,7 @@ describe('hook wake-check runs the idle pass', () => {
     await pass(new FakeProcesses());
     const asks = (await new WakeAsks(kit.files, ASKS).read('bravo')).map(({ ask }) => `${ask?.from}: ${ask?.text}`);
     assert.equal(asks.length, 1);
-    assert.match(asks[0] ?? '', /^teamrig: The idle pass found you quiet with work you can start: T1\. Start it now; .+ Still quiet at 10:30 UTC, you are closed/);
+    assert.match(asks[0] ?? '', /^teamrig: The idle pass found you quiet with work you can start: T1\. Start it now; .+ Still quiet at 10:15 UTC, you are closed/);
     assert.match((await bravoLines(kit))[1] ?? '', /^wake: The idle pass found you quiet/);
   });
 

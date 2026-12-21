@@ -27,7 +27,7 @@ export async function headroomOf(runtime: CliRuntime, paths: TeamPaths, config: 
     loading,
     teamTabs: teamTabsOf(paths.team, running.map((place) => place.id), loading),
   };
-  return headroomFor(room, tabFloorOf(config.open.headroom, config.delivery.queue), config.open.headroom);
+  return headroomFor(room, tabFloorOf(config.open.headroom, config.delivery.queue, runtime.memory.totalMb()), config.open.headroom);
 }
 
 /**

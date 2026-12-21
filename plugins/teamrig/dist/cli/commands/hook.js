@@ -123,6 +123,24 @@ async function restartWaits(runtime, kit, id) {
     }
 }
 /**
+ * Whether `sent` is teamrig's wake that the wake check sent through the restart pending now (#2996): that prompt alone
+ * leaves the request armed, and the restart's runner acts once the turn it starts ends. Any other prompt, a later
+ * restart's request, or a store that does not read cancels as before.
+ */
+async function wokeThroughRestart(runtime, kit, id, sent) {
+    const through = sent?.throughRestart;
+    if (through === undefined) {
+        return false;
+    }
+    try {
+        const request = await new RefreshStore(runtime.files, kit.paths).restart(id);
+        return request?.phase === 'pending' && request.at === through;
+    }
+    catch {
+        return false;
+    }
+}
+/**
  * Whether the prompt a UserPromptSubmit hook sees (`seen`) was fired by one of the session's live scheduled jobs; a
  * transcript or store that does not read counts as typed, so the prompt still cancels the restart.
  */
@@ -175,7 +193,7 @@ async function cancelledRestartLine(runtime, kit, config, id, hostSession, origi
  * UserPromptSubmit: first stops a prompt that holds a secret, in a team or under a broken pointer, and cleans it out
  * of Claude Code's prompt history (hook-prompt-secret.ts); a stopped prompt gets nothing below. Else it
  * logs a team session's prompt for the task pane (hook-turn-log.ts), cancels a pending
- * automatic restart, binds a hand-started tab by its title, notes a Claude Code rename of the session, titles a
+ * automatic restart (not for a wake the wake check sent through it), binds a hand-started tab by its title, notes a Claude Code rename of the session, titles a
  * bound tab that has no title after its session (so a /clear keeps it bound), says once how to bind a tab that is
  * not bound, shows the session's new inbox lines, to a leader the register changes in its tree since its last prompt
  * (hook-leader-digest.ts) and, once per level while it is past its daily budget and the
@@ -231,10 +249,12 @@ export async function inboxReminder(args, runtime) {
         await logPrompt(runtime, { config, paths: kit.paths, id: session }, sent).catch(() => undefined);
         await noteLastTyped(runtime, kit.paths, session, sent).catch(() => undefined);
     }
-    // A scheduled job's prompt is no one typing: it leaves the restart armed, which waits for the turn it starts to end.
+    // A scheduled job's prompt is no one typing, and a wake sent through the restart was sent to run before it: either
+    // leaves the restart armed, which waits for the turn it starts to end.
     const waits = session !== undefined && (await restartWaits(runtime, kit, session));
     const scheduled = session !== undefined && waits && (await scheduledPrompt(runtime, kit, session, { transcript: event.transcript, prompt: event.prompt }));
-    const cancelled = session === undefined || !waits || scheduled ? undefined : await cancelledRestartLine(runtime, kit, config, session, hostSession, origin).catch(() => undefined);
+    const kept = session !== undefined && waits && !scheduled && (await wokeThroughRestart(runtime, kit, session, sent));
+    const cancelled = session === undefined || !waits || scheduled || kept ? undefined : await cancelledRestartLine(runtime, kit, config, session, hostSession, origin).catch(() => undefined);
     const budgetLine = session === undefined ? undefined : await promptBudgetLine(runtime, { kit, config, roster: own.roster, id: session }).catch(() => undefined);
     // Like the inbox lines below, reading the digest moves its cursor, so it is read late; only a leader gets one.
     const digest = session === undefined ? undefined : await leaderDigestText(runtime, kit.paths, config, session).catch(() => undefined);

@@ -80,7 +80,7 @@ async function openTask(kit: CliHarness, session: string): Promise<void> {
 async function bookedMeetingStarted(kit: CliHarness): Promise<void> {
   const now = kit.clock.now();
   await new MeetingSchedule(kit.files, join(TEAM_HOME, 'state', 'meetings.jsonl')).write(
-    { id: 'M1', at: now, minutes: 30, session: 'alpha', with: ['bravo'], tasks: [], about: 'the release plan', brief: null, status: 'started', notifiedAt: null, by: 'lead', changedAt: now, note: null },
+    { id: 'M1', at: now, minutes: 30, session: 'alpha', with: ['bravo'], tasks: [], about: 'the release plan', brief: null, status: 'started', startedAt: now, notifiedAt: null, by: 'lead', changedAt: now, note: null },
     now,
   );
 }
@@ -655,6 +655,41 @@ describe('runCli: context refresh', () => {
       assert.deepEqual(await store.takeCancel('alpha', request.at), { at: request.at, origin }, `${origin.kind}${turnLogOff === true ? ', turn log off' : ''}`);
       assert.equal(await store.restart('alpha'), undefined);
     }
+  });
+
+  // #2996: a wake sent through a restart the tab holds must not cancel it, or the woken turn ends with no fresh start.
+  it('keeps the pending restart through the one wake the wake check sent through it; any other prompt still cancels it', async () => {
+    const env = { TEAMRIG_SESSION: 'alpha', CLAUDE_PROJECT_DIR: APP };
+    const wakeText = 'You have new work: T1';
+    const prompted = (kit: CliHarness, prompt: string): Promise<CliResult> =>
+      kit.run(['hook', 'inbox-reminder'], { env, stdin: JSON.stringify({ session_id: CLAUDE_SESSION, cwd: APP, prompt, session_title: 'app-alpha' }) });
+    const armed = async (): Promise<{ kit: CliHarness; store: RefreshStore; request: RestartRequest }> => {
+      const kit = new CliHarness(AUTO_RESTART_TEAM);
+      const store = await handoverWritten(kit);
+      await openTask(kit, 'alpha');
+      stopJson(await kit.run(['hook', 'stop'], { env, stdin: stopPayload(true), sessionProcesses: UNDER_CLAUDE(), processes: new FakeProcesses() }));
+      const request = await store.restart('alpha');
+      assert.ok(request?.phase === 'pending');
+      return { kit, store, request };
+    };
+
+    const { kit, store, request } = await armed();
+    await new WakePrompts(kit.files, join(TEAM_HOME, 'state', 'wake')).remember('alpha', { tab: CLAUDE_SESSION, text: wakeText, throughRestart: request.at });
+    assert.ok(!(await prompted(kit, wakeText)).stdout.some((line) => line.includes('restart')), 'no cancel line');
+    assert.deepEqual(await store.restart('alpha'), request, 'the marked wake keeps the request');
+    assert.equal(await store.takeCancel('alpha', request.at), undefined, 'and records no cancel');
+    assert.ok((await prompted(kit, wakeText)).stdout.some((line) => line.includes('teamrig: the user typed, so the automatic restart is cancelled')), 'the same text again is a person typing');
+    assert.equal(await store.restart('alpha'), undefined);
+
+    const peer = await armed();
+    await new WakePrompts(peer.kit.files, join(TEAM_HOME, 'state', 'wake')).remember('alpha', { tab: CLAUDE_SESSION, text: wakeText, throughRestart: peer.request.at });
+    assert.ok((await prompted(peer.kit, '<cross-session-message from="lead">Ship T1 first</cross-session-message>')).stdout.some((line) => line.includes('a message from lead arrived')));
+    assert.equal(await peer.store.restart('alpha'), undefined, "a peer's message still cancels it");
+
+    const older = await armed();
+    await new WakePrompts(older.kit.files, join(TEAM_HOME, 'state', 'wake')).remember('alpha', { tab: CLAUDE_SESSION, text: wakeText, throughRestart: '2030-01-08T08:00:00.000Z' });
+    assert.ok((await prompted(older.kit, wakeText)).stdout.some((line) => line.includes("teamrig's wake of the tab arrived, so the automatic restart is cancelled")));
+    assert.equal(await older.store.restart('alpha'), undefined, 'a wake sent through an earlier request cancels a later one');
   });
 
   it('leaves a restart that is already ending the session alone', async () => {

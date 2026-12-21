@@ -24,13 +24,13 @@ describe('WakePrompts', () => {
     const files = new MemoryFiles();
     const prompts = new WakePrompts(files, FOLDER);
     await prompts.remember('alpha', WOKE);
-    assert.equal(await prompts.take('alpha', { tab: 'tab-2', text: WOKE.text }), false, 'another tab of the session');
-    assert.equal(await prompts.take('alpha', { tab: 'tab-1', text: 'New work was handed to you: T2.' }), false, 'other words');
-    assert.equal(await prompts.take('bravo', WOKE), false, 'another session');
+    assert.equal(await prompts.take('alpha', { tab: 'tab-2', text: WOKE.text }), undefined, 'another tab of the session');
+    assert.equal(await prompts.take('alpha', { tab: 'tab-1', text: 'New work was handed to you: T2.' }), undefined, 'other words');
+    assert.equal(await prompts.take('bravo', WOKE), undefined, 'another session');
     assert.deepEqual(await prompts.read('alpha'), WOKE, 'kept while no prompt matched');
-    assert.equal(await prompts.take('alpha', { tab: 'tab-1', text: `${WOKE.text}\n` }), true);
+    assert.deepEqual(await prompts.take('alpha', { tab: 'tab-1', text: `${WOKE.text}\n` }), WOKE);
     assert.equal(await prompts.read('alpha'), undefined);
-    assert.equal(await prompts.take('alpha', WOKE), false, 'the same text typed again is the person’s');
+    assert.equal(await prompts.take('alpha', WOKE), undefined, 'the same text typed again is the person’s');
   });
 
   it("takes a first prompt kept with no tab from any tab, once, and keeps it through another tab's dropped wake", async () => {
@@ -41,9 +41,20 @@ describe('WakePrompts', () => {
     assert.equal(formatWakePrompt(first), `${JSON.stringify({ v: 1, text: first.text })}\n`);
     assert.deepEqual(await prompts.read('alpha'), first);
     await prompts.forget('alpha', 'tab-9');
-    assert.equal(await prompts.take('alpha', { tab: 'tab-9', text: 'Something else' }), false, 'other words');
-    assert.equal(await prompts.take('alpha', { tab: 'tab-9', text: first.text }), true);
-    assert.equal(await prompts.take('alpha', { tab: 'tab-9', text: first.text }), false, 'typed again it is the person’s');
+    assert.equal(await prompts.take('alpha', { tab: 'tab-9', text: 'Something else' }), undefined, 'other words');
+    assert.deepEqual(await prompts.take('alpha', { tab: 'tab-9', text: first.text }), first);
+    assert.equal(await prompts.take('alpha', { tab: 'tab-9', text: first.text }), undefined, 'typed again it is the person’s');
+  });
+
+  it('keeps and hands back the restart a wake was sent through, written only when there is one (#2996)', async () => {
+    const files = new MemoryFiles();
+    const prompts = new WakePrompts(files, FOLDER);
+    const through: WakePrompt = { ...WOKE, throughRestart: '2030-01-08T09:57:00.000Z' };
+    assert.equal(formatWakePrompt(through), `${JSON.stringify({ v: 1, ...WOKE, throughRestart: through.throughRestart })}\n`);
+    await prompts.remember('alpha', through);
+    assert.deepEqual(await prompts.read('alpha'), through);
+    assert.deepEqual(await prompts.take('alpha', WOKE), through);
+    assert.equal(await prompts.take('alpha', WOKE), undefined, 'once');
   });
 
   it('forgets a dropped wake of its own tab only', async () => {
@@ -64,7 +75,7 @@ describe('WakePrompts', () => {
     for (const text of ['{not json', JSON.stringify({ v: 2, tab: 'tab-1', text: WOKE.text }), JSON.stringify({ v: 1, tab: 'tab-1' }), JSON.stringify({ v: 1 })]) {
       await files.write(path, text);
       assert.equal(await prompts.read('alpha'), undefined, text);
-      assert.equal(await prompts.take('alpha', WOKE), false, text);
+      assert.equal(await prompts.take('alpha', WOKE), undefined, text);
     }
     assert.equal(formatWakePrompt(WOKE), `${JSON.stringify({ v: 1, ...WOKE })}\n`);
   });
