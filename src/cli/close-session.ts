@@ -1,6 +1,6 @@
 import { errorMessage } from '../core/guards.ts';
 import { resolveKitHome, type TeamPaths } from '../core/home.ts';
-import { endAndWait, tabProcessOf } from '../open/end-tab.ts';
+import { endTab, tabProcessOf } from '../open/end-tab.ts';
 import { RestoreRegistry, restoreSessionsDir } from '../restore/registry.ts';
 import { CloseMarks } from '../sessions/close-mark.ts';
 import { SessionLog, type CloseRecord } from '../sessions/log.ts';
@@ -32,7 +32,7 @@ export async function closeSession(runtime: CliRuntime, paths: Pick<TeamPaths, '
   const target = await tabProcessOf(ender, cli);
   const marks = new CloseMarks(runtime.files, paths);
   await markClose(runtime, marks, closeRecordOf(runtime, closing));
-  const problem = await endAndWait(ender, target, cli.pid);
+  const problem = await endTab(ender, target, cli.pid);
   if (problem !== undefined && runtime.sessionProcesses.alive(cli.pid)) {
     await dropMark(runtime, marks, id);
     return problem;

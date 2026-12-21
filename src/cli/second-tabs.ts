@@ -1,5 +1,5 @@
 import type { TeamPaths } from '../core/home.ts';
-import { endAndWait } from '../open/end-tab.ts';
+import { endAndWait, endTab } from '../open/end-tab.ts';
 import { launchedRunsOf, type LaunchedRun } from '../open/launched-runs.ts';
 import { sessionProcessCheckOf } from './host.ts';
 import { enderOf } from './idle-check.ts';
@@ -34,12 +34,12 @@ export async function secondTabsOf(runtime: SecondTabRuntime, paths: Pick<TeamPa
 }
 
 /**
- * Ends a second tab: its launcher, asked then forced, which on Windows ends the tab's whole tree; then its AI CLI if it
+ * Ends a second tab: its keep-shell (`open.tabShell`) when it has one, then its launcher, asked then forced (`endTab`), which on Windows ends the tab's whole tree; then its AI CLI if it
  * outlived that, as where an end reaches the launcher alone. Why it failed, or undefined once both are gone.
  */
 export async function endSecondTab(runtime: CliRuntime, tab: LaunchedRun): Promise<string | undefined> {
   const ender = enderOf(runtime);
-  const launcher = await endAndWait(ender, tab.launcher.pid, tab.launcher.pid);
+  const launcher = await endTab(ender, tab.launcher.pid, tab.launcher.pid);
   if (launcher !== undefined) {
     return launcher;
   }
