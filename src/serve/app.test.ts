@@ -5,6 +5,7 @@ import { FakeClock } from '../testing/fake-clock.ts';
 import { OPEN_CODE_PATH, SECURITY_HEADERS, serveApp, textAnswer, type Route } from './app.ts';
 import { isProof, ServeCredentials } from './credentials.ts';
 import { cookieNameOf } from './gate.ts';
+import { HOOK_MAC_HEADER, HOOK_NONCE_HEADER, HOOK_PATH } from './hook-signing.ts';
 import type { ServeReply, ServeRequest } from './listener.ts';
 
 const TOKEN = 'a-start-token';
@@ -97,6 +98,28 @@ describe('serveApp', () => {
     assert.equal(bodyOf(await handler(request('/app.js', { authorization: bearer(TOKEN) }))), 'a page');
     assert.equal(bodyOf(await handler(request('/api/read', { authorization: bearer(TOKEN) }))), 'read');
     assert.deepEqual(asked, ['/app.js']);
+  });
+
+  it('hands a hook call to the hook route alone, and the hook route nothing the gate let through another way', async () => {
+    const hooked: string[] = [];
+    const hook: Route = async (request) => {
+      hooked.push(request.method);
+      return textAnswer(200, 'hook ran');
+    };
+    let next = 0;
+    const credentials = new ServeCredentials(TOKEN, new FakeClock(1_000), () => `minted-${++next}`);
+    const handler = serveApp({ port: PORT, credentials, routes: new Map([[HOOK_PATH, hook]]), fallback: NO_PAGE, hook });
+    const signed = { [HOOK_NONCE_HEADER]: 'a-fresh-nonce-0123456789', [HOOK_MAC_HEADER]: 'a_mac_of_the_body_0123456789' };
+    assert.equal(bodyOf(await handler(request(HOOK_PATH, signed, 'POST'))), 'hook ran');
+    assert.equal(answerOf(await handler(request(HOOK_PATH, { authorization: bearer(TOKEN) }, 'POST'))).status, 403);
+    assert.equal(answerOf(await handler(request(HOOK_PATH, {}, 'POST'))).status, 401);
+    assert.deepEqual(hooked, ['POST']);
+  });
+
+  it('answers a hook call 404 when the service runs no hooks', async () => {
+    const { handler } = app();
+    const signed = { [HOOK_NONCE_HEADER]: 'a-fresh-nonce-0123456789', [HOOK_MAC_HEADER]: 'a_mac_of_the_body_0123456789' };
+    assert.equal(answerOf(await handler(request(HOOK_PATH, signed, 'POST'))).status, 404);
   });
 
   it('sends every answer with the security headers and no-store, and a 404 for a path no route holds', async () => {

@@ -11,6 +11,26 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
  * no two nonce and byte pairs give the same input.
  */
 
+/** The path a hook client posts its call to. */
+export const HOOK_PATH = '/api/hook';
+
+/** The header a hook request carries its fresh nonce in, and the answer is signed under. */
+export const HOOK_NONCE_HEADER = 'x-teamrig-hook-nonce';
+
+/** The header a hook request carries its body's MAC in. */
+export const HOOK_MAC_HEADER = 'x-teamrig-hook-mac';
+
+/** The header the service's answer to a hook call carries the answer's MAC in. */
+export const HOOK_ANSWER_MAC_HEADER = 'x-teamrig-hook-answer-mac';
+
+/** A nonce or MAC as the wire carries it: base64url, long enough to be fresh, short enough to read in one look. */
+const WIRE_VALUE = /^[A-Za-z0-9_-]{16,128}$/;
+
+/** Whether `value` has the shape of a nonce or MAC on the wire; it says nothing of whether the MAC is right. */
+export function isHookWireValue(value: string | undefined): value is string {
+  return value !== undefined && WIRE_VALUE.test(value);
+}
+
 /** What one MAC is taken over. */
 type Signed = string | Uint8Array;
 
