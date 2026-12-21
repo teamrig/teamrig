@@ -22,6 +22,7 @@ describe('ghRouteOf (T4819)', () => {
       ['pr close 3', 'teamrig issue close'],
       ['issue reopen 7', 'teamrig issue reopen'],
       ['pr reopen 3', 'teamrig issue reopen'],
+      ['issue transfer 7 acme/ui', 'teamrig issue transfer'],
       ['issue edit 7 --add-label bug', 'teamrig issue label'],
       ['pr edit 3 --add-assignee me', 'teamrig issue assign'],
       ['issue create --title x', 'teamrig add'],
