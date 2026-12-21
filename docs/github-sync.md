@@ -16,7 +16,8 @@ only host teamrig writes to so far. Each run also reads the repositories' pull r
 happened to its own ([Pull request news](#pull-request-news)), tells it when someone on GitHub names one of your
 users with an `@` ([Mentions of your users](#mentions-of-your-users)), and tells each task's owner, and each session
 following the item, the new comments, reviews, labels and closes of its issue or pull request
-([Activity on your tasks](#activity-on-your-tasks)).
+([Activity on your tasks](#activity-on-your-tasks)). It can also watch workflows you name and wake you when one fails
+on its default branch ([Failed workflow runs](#failed-workflow-runs)).
 
 Setting it up takes three steps: list the repositories, give teamrig read access to their issues, then preview and
 write. After that it runs on its own within a minute of a change on GitHub while your sessions work, and reminds you of an issue waiting
@@ -97,6 +98,7 @@ Give the token only what the commands you run need:
 | `teamrig issue links` | **Issues: Read-only** for the preview, **Issues: Read and write** with `--yes` |
 | `teamrig issue intake` | **Pull requests: Read-only** (the paths a pull request changes) |
 | `teamrig github advisory collaborators` | **Repository security advisories: Read-only** for the preview, **Repository security advisories: Read and write** with `--yes` |
+| `teamrig issue sync` with [`github.failedRuns`](#failed-workflow-runs) | also **Actions: Read-only** on each watched workflow's repository |
 
 ### Why one token per owner
 
@@ -438,6 +440,37 @@ open, is closed and reopened, or loses the label and gets it again never pages a
 most 3 such issues; anyone can open issues with the form, so the rest of a burst go to the lead in one line and one
 page that count them and name their refs (ten at most), and their sessions are not told. When no page goes, the lead
 is woken with why.
+
+### Failed workflow runs
+
+A workflow whose failure needs a hand soon, a release or a publish, say, can be watched. Name it in
+`github.failedRuns`, as `owner/name/file.yml` of a repository in `github.repos`, with the sessions to tell:
+
+```json
+"github": { "failedRuns": { "workflows": ["acme/web/release.yml"], "notify": ["release-owner"] } }
+```
+
+Each automatic run reads the latest finished run of each watched workflow on its repository's default branch, with the
+owner's token, which then also needs **Actions: Read-only**. A run that ends failed, timed out, cancelled or never
+started, after one that passed or as the first one read, wakes each session in `notify` (the lead when it names none)
+with a line naming the workflow, the commit and the run's link, and pages the owner through the `alerts` page webhook;
+when no page goes, the lead is woken with why. A cancelled run counts as failed: a watched run cancelled by hand, or
+by a newer run that never ends, did not do its job. A workflow that keeps failing is not told again; its next passing
+run is told once, unwoken. A run waiting on a person changes nothing.
+
+A scheduled workflow that stops running, or one disabled, would otherwise read as one that keeps passing. Give it a
+number of hours (2 to 720) in `staleHours`, and its newest finished run ending longer ago than that is told and paged
+like a failure, once, naming when that run ended:
+
+```json
+"github": { "failedRuns": { "workflows": ["acme/web/release.yml"], "staleHours": { "acme/web/release.yml": 26 } } }
+```
+
+A run within the hours again is told once, unwoken. A failing workflow is never also told as stale, and a workflow
+not named in `staleHours` never goes stale (the default). A workflow GitHub does not show (renamed,
+removed, or a token without Actions: Read) fails the run, which the lead hears once, as for a repository it could not
+read. Only sessions of your own team are told: a team above hears it through your lead. With no workflow listed (the
+default), nothing is read.
 
 ## Answer times
 

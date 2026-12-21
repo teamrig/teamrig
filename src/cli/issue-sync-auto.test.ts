@@ -107,7 +107,7 @@ describe('teamrig issue sync --auto', () => {
     kit.clock.advance(15 * MINUTE);
     assert.equal((await kit.run(['issue', 'sync', '--auto'], { gh: new FakeGh().holds('acme/web', issues).holds('acme/api', []) })).code, EXIT.ok);
     assert.equal(githubLines(kit, 'lead')[2], 'GitHub sync reads every repository again (acme/api failed before)');
-    assert.deepEqual(parseSyncState(kit.files.get(STATE) ?? ''), { startedAt: first, finishedAt: kit.clock.now(), failing: [], leftOut: new Map(), pulls: new Map([['acme/web', NO_PULLS], ['acme/api', NO_PULLS]]), paged: new Map(), mentions: new Map([['acme/web', SCAN_START], ['acme/api', SCAN_START]]), mentionWakes: new Map(), issues: new Map([['acme/web', new Map([[7, OPEN_BARE], [8, OPEN_BARE]])], ['acme/api', new Map()]]) });
+    assert.deepEqual(parseSyncState(kit.files.get(STATE) ?? ''), { startedAt: first, finishedAt: kit.clock.now(), failing: [], leftOut: new Map(), pulls: new Map([['acme/web', NO_PULLS], ['acme/api', NO_PULLS]]), paged: new Map(), mentions: new Map([['acme/web', SCAN_START], ['acme/api', SCAN_START]]), mentionWakes: new Map(), issues: new Map([['acme/web', new Map([[7, OPEN_BARE], [8, OPEN_BARE]])], ['acme/api', new Map()]]), runs: new Map() });
   });
 
   it("tells the lead an outsider's issue it left out once, again only for a new one, also across a failed read", async () => {
@@ -642,5 +642,83 @@ describe('teamrig issue sync --auto, duplicate candidates of a new issue (T3295)
     const result = await kit.run(['issue', 'sync', '--yes'], { gh: new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { title: 'Fix login' })]) });
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
     assert.ok(!result.stdout.some((line) => line.startsWith('DUPLICATES ')), result.stdout.join('\n'));
+  });
+});
+
+describe('teamrig issue sync --auto, failed workflow runs (T6803)', () => {
+  const SHA = 'a'.repeat(40);
+  const hookFile = '/chat/page-url';
+  const RUNS_TEAM: JsonRecord = { ...WIDE_TEAM, timeZone: 'UTC', wake: { enabled: true }, alerts: { pageWebhookFile: hookFile }, github: { repos: ['acme/web'], failedRuns: { workflows: ['acme/web/release.yml'], notify: ['bravo'] } } };
+
+  function run(id: number, conclusion: string, updatedAt = '2030-01-08T09:50:00Z'): JsonRecord {
+    return { id, status: 'completed', conclusion, html_url: `https://github.com/acme/web/actions/runs/${id}`, head_sha: SHA, updated_at: updatedAt };
+  }
+
+  it('wakes the sessions told and pages the owner once when a watched workflow fails, then tells its pass again quietly', async () => {
+    const kit = await takenKit(RUNS_TEAM);
+    await kit.files.write(hookFile, 'https://chat.example/x\n');
+    const webhook = new FakeWebhook();
+    for (const latest of [run(1, 'success'), run(2, 'failure'), run(3, 'failure'), run(4, 'cancelled'), run(5, 'success')]) {
+      kit.clock.advance(15 * MINUTE);
+      const result = await kit.run(['issue', 'sync', '--auto'], { gh: new FakeGh().holds('acme/web', []).holdsWorkflowRuns('acme/web', 'release.yml', [latest]), webhook });
+      assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+    }
+    assert.deepEqual(webhook.posts.map(({ content }) => content), ['teamrig: workflow acme/web/release.yml failed on its default branch (failure): https://github.com/acme/web/actions/runs/2']);
+    assert.deepEqual(githubLines(kit, 'bravo'), [
+      'Workflow acme/web/release.yml failed on its default branch (failure, commit aaaaaaaaaa): read the run, then fix it or hand it on: https://github.com/acme/web/actions/runs/2',
+      'Workflow acme/web/release.yml passes again on its default branch (commit aaaaaaaaaa): https://github.com/acme/web/actions/runs/5',
+    ]);
+    assert.equal((await new WakeAsks(kit.files, join(TEAM_HOME, 'state', 'wake-asks')).read('bravo')).length, 1);
+    assert.deepEqual(parseSyncState(kit.files.get(STATE) ?? '')?.runs, new Map([['acme/web/release.yml', { id: 5, failed: false, stale: false }]]));
+  });
+
+  it('wakes the sessions told and pages the owner once when a watched workflow goes stale, then tells its run again quietly (D3)', async () => {
+    const kit = await takenKit({ ...RUNS_TEAM, github: { repos: ['acme/web'], failedRuns: { workflows: ['acme/web/release.yml'], staleHours: { 'acme/web/release.yml': 6 }, notify: ['bravo'] } } });
+    await kit.files.write(hookFile, 'https://chat.example/x\n');
+    const webhook = new FakeWebhook();
+    // The clock starts at 10:00 UTC: a run that ended at 03:00 is 7 h old, one at 09:50 is not.
+    for (const latest of [run(1, 'success', '2030-01-08T03:00:00Z'), run(1, 'success', '2030-01-08T03:00:00Z'), run(2, 'success')]) {
+      kit.clock.advance(15 * MINUTE);
+      const result = await kit.run(['issue', 'sync', '--auto'], { gh: new FakeGh().holds('acme/web', []).holdsWorkflowRuns('acme/web', 'release.yml', [latest]), webhook });
+      assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+    }
+    assert.deepEqual(webhook.posts.map(({ content }) => content), ['teamrig: workflow acme/web/release.yml has had no finished run on its default branch for over 6 h: https://github.com/acme/web/actions/runs/1']);
+    assert.deepEqual(githubLines(kit, 'bravo'), [
+      'Workflow acme/web/release.yml has had no finished run on its default branch for over 6 h (the newest ended 2030-01-08T03:00:00Z): its schedule may have stopped or the workflow been disabled; read it, then fix it or hand it on: https://github.com/acme/web/actions/runs/1',
+      'Workflow acme/web/release.yml ran again on its default branch within 6 h (commit aaaaaaaaaa): https://github.com/acme/web/actions/runs/2',
+    ]);
+    assert.equal((await new WakeAsks(kit.files, join(TEAM_HOME, 'state', 'wake-asks')).read('bravo')).length, 1);
+    assert.deepEqual(parseSyncState(kit.files.get(STATE) ?? '')?.runs, new Map([['acme/web/release.yml', { id: 2, failed: false, stale: false }]]));
+  });
+
+  it('tells the lead when no session is named, and wakes it again when the owner could not be paged', async () => {
+    const kit = await takenKit({ ...RUNS_TEAM, alerts: {}, github: { repos: ['acme/web'], failedRuns: { workflows: ['acme/web/release.yml'] } } });
+    const result = await kit.run(['issue', 'sync', '--auto'], { gh: new FakeGh().holds('acme/web', []).holdsWorkflowRuns('acme/web', 'release.yml', [run(2, 'timed_out')]), webhook: new FakeWebhook() });
+    assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+    assert.ok(result.stdout.includes('NO PAGE for workflow acme/web/release.yml: no team from app up names alerts.pageWebhookFile or alerts.pageWebhookEnv'), result.stdout.join('\n'));
+    assert.deepEqual(githubLines(kit, 'lead'), [
+      'Workflow acme/web/release.yml failed on its default branch (timed_out, commit aaaaaaaaaa): read the run, then fix it or hand it on: https://github.com/acme/web/actions/runs/2',
+      'Workflow acme/web/release.yml failed on its default branch, but the owner was not paged: no team from app up names alerts.pageWebhookFile or alerts.pageWebhookEnv',
+    ]);
+  });
+
+  it('fails the run for a workflow GitHub does not show, keeps its watch, and tells the lead once', async () => {
+    const kit = await takenKit(RUNS_TEAM);
+    for (let index = 0; index < 2; index += 1) {
+      kit.clock.advance(15 * MINUTE);
+      const result = await kit.run(['issue', 'sync', '--auto'], { gh: new FakeGh().holds('acme/web', []), webhook: new FakeWebhook() });
+      assert.equal(result.code, EXIT.failed);
+      assert.ok(result.stdout.some((line) => line.startsWith('FAILED acme/web/release.yml: workflow runs: the code host shows no such workflow')), result.stdout.join('\n'));
+    }
+    assert.equal(githubLines(kit, 'lead').filter((text) => text.includes('acme/web/release.yml')).length, 1);
+    assert.deepEqual(parseSyncState(kit.files.get(STATE) ?? '')?.failing, ['acme/web/release.yml']);
+  });
+
+  it('reads no workflow run while github.failedRuns names none', async () => {
+    const kit = await takenKit({ ...WIDE_TEAM, github: { repos: ['acme/web'] } });
+    const gh = new FakeGh().holds('acme/web', []);
+    const result = await kit.run(['issue', 'sync', '--auto'], { gh, webhook: new FakeWebhook() });
+    assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+    assert.ok(!gh.ran.some((request) => request.args.some((arg) => arg.includes('/actions/'))));
   });
 });

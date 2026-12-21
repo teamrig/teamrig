@@ -456,6 +456,7 @@ export const DEFAULT_GITHUB: GithubConfig = {
   followMax: 20,
   stamp: true,
   fields: DEFAULT_ISSUE_FIELDS,
+  failedRuns: { workflows: [], staleHours: {}, notify: [] },
 };
 
 /**

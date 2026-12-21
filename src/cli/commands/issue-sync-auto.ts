@@ -36,6 +36,7 @@ import { fileLockOf } from '../file-locks.ts';
 import { githubWatcher } from '../../sync/watcher.ts';
 import { githubState } from '../github-state.ts';
 import { duplicateLine } from '../../sync/duplicates.ts';
+import { failedRunPage, isUrgent, runNewsLine, unpagedRunLine } from '../../sync/failed-runs.ts';
 
 /**
  * The automatic GitHub sync's report: `issue watch` (issue-watch.ts) runs `issue sync --auto` when GitHub changed,
@@ -81,7 +82,8 @@ async function writableState(runtime: CliRuntime, kit: Kit): Promise<SyncState |
  * the activity on a task's or a followed item (activity.ts), which wakes it for a question within the same gap, one to
  * each session told a watched issue's close, reopen or labels (issue-marks.ts), never woken, and one to the watcher for a
  * repository whose posts it could not read through, and one to the watcher naming the new issues that may be
- * duplicates (duplicates.ts), never woken. It gives a line for each inbox line that was refused, such as an
+ * duplicates (duplicates.ts), never woken, and one to each session the failed-run watch tells (the lead when it names none)
+ * for a watched workflow that turned (failed-runs.ts): a failure wakes it and pages the owner, a pass again is quiet. It gives a line for each inbox line that was refused, such as an
  * issue title that matches a secret pattern.
  */
 export async function reportAutoSync(runtime: CliRuntime, kit: Kit, config: KitConfig, run: SyncRun): Promise<string[]> {
@@ -132,16 +134,31 @@ export async function reportAutoSync(runtime: CliRuntime, kit: Kit, config: KitC
   const team = kit.paths.team;
   for (const issue of each) {
     posts.push({ to: issue.to, text: securityLine(issue), wake: true });
-    const page = await securityPage(runtime, team, `security issue ${issueRef(issue.repo, issue.number)}`, (clock) => securityPageText(issue, team, clock));
+    const page = await ownerPage(runtime, team, `security issue ${issueRef(issue.repo, issue.number)}`, (clock) => securityPageText(issue, team, clock));
     lines.push(page.line);
     if (page.why !== undefined) {
       posts.push({ to: config.roles.lead, text: unpagedLine(issue, page.why), wake: true });
     }
   }
   if (overCap.length > 0) {
-    const page = await securityPage(runtime, team, `${overCap.length} security issues past the cap`, (clock) => overCapPageText(overCap, team, config.roles.lead, clock));
+    const page = await ownerPage(runtime, team, `${overCap.length} security issues past the cap`, (clock) => overCapPageText(overCap, team, config.roles.lead, clock));
     lines.push(page.line);
     posts.push({ to: config.roles.lead, text: overCapLine(overCap, page.why), wake: true });
+  }
+  // A watched workflow that now fails or has gone stale wakes each session told and pages the owner; one passing or
+  // running again is a quiet line (failedRuns, T6803). The state holds the turn already, so a page that failed is told
+  // to the lead once.
+  const runTold = run.runNotify.length > 0 ? run.runNotify : [config.roles.lead];
+  for (const news of run.runNews) {
+    const urgent = isUrgent(news);
+    runTold.forEach((to) => posts.push({ to, text: runNewsLine(news), wake: urgent }));
+    if (urgent) {
+      const page = await ownerPage(runtime, team, `workflow ${news.workflow}`, () => failedRunPage(news));
+      lines.push(page.line);
+      if (page.why !== undefined) {
+        posts.push({ to: config.roles.lead, text: unpagedRunLine(news, page.why), wake: true });
+      }
+    }
   }
   const inboxes = inboxDepsOf(runtime, kit.paths).inboxes;
   const secrets = new SecretScanner(config.register.secretPatterns);
@@ -158,8 +175,8 @@ export async function reportAutoSync(runtime: CliRuntime, kit: Kit, config: KitC
   return refused;
 }
 
-/** Pages the owner with `text` about `what`: the run's line, and why no page went (undefined once one did). */
-async function securityPage(runtime: CliRuntime, team: string, what: string, text: (clock: string) => string): Promise<{ readonly line: string; readonly why: string | undefined }> {
+/** Pages the owner with `text` about `what` (a security issue, a failed workflow run): the run's line, and why no page went (undefined once one did). */
+async function ownerPage(runtime: CliRuntime, team: string, what: string, text: (clock: string) => string): Promise<{ readonly line: string; readonly why: string | undefined }> {
   try {
     const sent = await sendOwnerPage(runtime, team, (zone) => text(zone.clock(new Date(runtime.clock.now()))));
     if (sent.status === 'ok') {
