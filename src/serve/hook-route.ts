@@ -24,10 +24,14 @@ export interface HookCall {
   readonly parentPid: number;
 }
 
-/** What a hook run came to: what it printed and its exit code, or that it ran past its time and was stopped. */
+/**
+ * What a hook run came to: what it printed and its exit code, that it ran past its time and was stopped, or that its
+ * thread failed or the server is closing, so nothing ran to an answer.
+ */
 export type HookOutcome =
   | { readonly kind: 'ran'; readonly stdout: string; readonly stderr: string; readonly exitCode: number }
-  | { readonly kind: 'timed-out' };
+  | { readonly kind: 'timed-out' }
+  | { readonly kind: 'failed' };
 
 /** Runs one hook call apart from every other, so no run reads or leaves another's state. */
 export type HookRunner = (call: HookCall) => Promise<HookOutcome>;
@@ -87,6 +91,9 @@ export function hookRoute(parts: HookRouteParts): Route {
     const outcome = await parts.run(call);
     if (outcome.kind === 'timed-out') {
       return textAnswer(504, 'the hook ran past its time\n');
+    }
+    if (outcome.kind === 'failed') {
+      return textAnswer(502, 'the hook did not run to an answer\n');
     }
     const answer: HookAnswer = { stdout: outcome.stdout, stderr: outcome.stderr, exitCode: outcome.exitCode };
     return signedAnswer(parts.key, nonce, `${JSON.stringify(answer)}\n`);
