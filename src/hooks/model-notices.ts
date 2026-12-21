@@ -4,22 +4,21 @@ import { isStringArray } from '../core/guards.ts';
 import { hostSessionOf } from '../core/host-session.ts';
 import { parseObject, toJsonlLine, VERSION_FIELD } from '../core/jsonl.ts';
 
-/** The format of the notice files this code writes; a file in a format it does not read reads as none told. */
-export const MODEL_NOTICES_FORMAT = 1;
 /**
- * The format a later teamrig writes, naming the tab `hostSession` where this one names it `claude` (T4762,
- * src/core/host-session.ts): read from now on and written by none yet, so every tab reads it before the first one
- * writes it.
+ * The format of the notice files this code writes: 2 names the tab `hostSession` (T6416, src/core/host-session.ts).
+ * Every teamrig since T4762 reads it; a file in a format this code does not read reads as none told.
  */
-export const MODEL_NOTICES_NEXT_FORMAT = 2;
+export const MODEL_NOTICES_FORMAT = 2;
+/** The format older teamrig wrote, naming the tab `claude`: still read. */
+const MODEL_NOTICES_CLAUDE_FORMAT = 1;
 
-/** At most this many notices are remembered per Claude Code session; the oldest go first. */
+/** At most this many notices are remembered per host session; the oldest go first. */
 export const MAX_TOLD = 20;
 
-/** The model notices a team session was shown in one Claude Code session, so each shows once. */
+/** The model notices a team session was shown in one host session, so each shows once. */
 export interface ToldNotices {
-  /** The Claude Code session id; a new one (a /clear, a new start) starts the list over. */
-  readonly claude: string;
+  /** The host session id; a new one (a /clear, a new start) starts the list over. */
+  readonly hostSession: string;
   /** The notices' keys, oldest first. */
   readonly told: readonly string[];
 }
@@ -31,16 +30,16 @@ export function parseToldNotices(text: string): ToldNotices | undefined {
     return undefined;
   }
   const format = record[VERSION_FIELD];
-  if (format !== MODEL_NOTICES_FORMAT && format !== MODEL_NOTICES_NEXT_FORMAT) {
+  if (format !== MODEL_NOTICES_FORMAT && format !== MODEL_NOTICES_CLAUDE_FORMAT) {
     return undefined;
   }
-  const claude = hostSessionOf(record, 'claude');
+  const hostSession = hostSessionOf(record, 'claude');
   const told = record['told'];
-  return claude === undefined || !isStringArray(told) ? undefined : { claude, told };
+  return hostSession === undefined || !isStringArray(told) ? undefined : { hostSession, told };
 }
 
 export function formatToldNotices(notices: ToldNotices): string {
-  return toJsonlLine({ [VERSION_FIELD]: MODEL_NOTICES_FORMAT, claude: notices.claude, told: [...notices.told] });
+  return toJsonlLine({ [VERSION_FIELD]: MODEL_NOTICES_FORMAT, hostSession: notices.hostSession, told: [...notices.told] });
 }
 
 /**
@@ -57,17 +56,17 @@ export class ModelNoticeStore {
     this.folder = folder;
   }
 
-  /** The keys shown to the session in this Claude Code session; none for another Claude Code session or a damaged file. */
-  async told(id: string, claude: string): Promise<readonly string[]> {
+  /** The keys shown to the session in this host session; none for another host session or a damaged file. */
+  async told(id: string, hostSession: string): Promise<readonly string[]> {
     const text = await this.files.read(this.pathOf(id));
     const notices = text === undefined ? undefined : parseToldNotices(text);
-    return notices === undefined || notices.claude !== claude ? [] : notices.told;
+    return notices === undefined || notices.hostSession !== hostSession ? [] : notices.told;
   }
 
-  /** Adds `keys` to what this Claude Code session was told, keeping the newest `MAX_TOLD`. */
-  async remember(id: string, claude: string, keys: readonly string[]): Promise<void> {
-    const told = [...(await this.told(id, claude)), ...keys];
-    await this.files.write(this.pathOf(id), formatToldNotices({ claude, told: told.slice(-MAX_TOLD) }));
+  /** Adds `keys` to what this host session was told, keeping the newest `MAX_TOLD`. */
+  async remember(id: string, hostSession: string, keys: readonly string[]): Promise<void> {
+    const told = [...(await this.told(id, hostSession)), ...keys];
+    await this.files.write(this.pathOf(id), formatToldNotices({ hostSession, told: told.slice(-MAX_TOLD) }));
   }
 
   private pathOf(id: string): string {

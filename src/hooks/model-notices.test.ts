@@ -47,17 +47,20 @@ describe('ModelNoticeStore', () => {
 });
 
 describe('the notice file format', () => {
-  it('reads back what it writes', () => {
-    const notices = { claude: CLAUDE, told: ['effort:low'] };
-    assert.equal(formatToldNotices(notices), '{"v":1,"claude":"claude-session-1","told":["effort:low"]}\n');
+  it('writes format 2, naming the tab hostSession, and reads back what it writes (T6416)', () => {
+    const notices = { hostSession: CLAUDE, told: ['effort:low'] };
+    assert.equal(formatToldNotices(notices), '{"v":2,"hostSession":"claude-session-1","told":["effort:low"]}\n');
     assert.deepEqual(parseToldNotices(formatToldNotices(notices)), notices);
   });
 
-  it('reads a file a later teamrig wrote, naming the tab hostSession, so its notices are not told twice (T4762)', async () => {
-    const later = '{"v":2,"hostSession":"claude-session-1","told":["effort:low"]}\n';
-    assert.deepEqual(parseToldNotices(later), { claude: CLAUDE, told: ['effort:low'] });
+  it('reads a file an older teamrig wrote, naming the tab claude, so its notices are not told twice (T6416)', async () => {
+    const older = '{"v":1,"claude":"claude-session-1","told":["effort:low"]}\n';
+    assert.deepEqual(parseToldNotices(older), { hostSession: CLAUDE, told: ['effort:low'] });
     const files = new MemoryFiles();
-    await files.write(join(FOLDER, 'alpha.json'), later);
-    assert.deepEqual(await new ModelNoticeStore(files, FOLDER).told('alpha', CLAUDE), ['effort:low']);
+    await files.write(join(FOLDER, 'alpha.json'), older);
+    const store = new ModelNoticeStore(files, FOLDER);
+    assert.deepEqual(await store.told('alpha', CLAUDE), ['effort:low']);
+    await store.remember('alpha', CLAUDE, ['effort:high']);
+    assert.equal(files.get(join(FOLDER, 'alpha.json')), '{"v":2,"hostSession":"claude-session-1","told":["effort:low","effort:high"]}\n');
   });
 });
