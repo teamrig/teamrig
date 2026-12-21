@@ -21,7 +21,7 @@ import { PREFIX_PATTERN } from "../readonly-shell/rules.js";
 import { CORE_RULE_KEYS, isCoreRuleKey } from "../rules/keys.js";
 import { isNeedKind, NEED_KINDS } from "../tabs/need-kind.js";
 import { isNoticeKind, NOTICE_KINDS } from "../chat/kind.js";
-import { DEFAULT_ALERTS, DEFAULT_BUDGET, DEFAULT_BURST, DEFAULT_RUSH, DEFAULT_REPLIES, DEFAULT_COMMITS, DEFAULT_CONTEXT_FILES, DEFAULT_MEMORY, DEFAULT_FREEZES, DEFAULT_DECISIONS, DEFAULT_DELIVERY_WAIT, DEFAULT_CHECK_TIMEOUT_SECONDS, DEFAULT_PASS_ENV, DEFAULT_GITHUB, DEFAULT_SYNC, DEFAULT_ISSUE_FIELDS, DEFAULT_QUEUE, DEFAULT_HIRING, DEFAULT_EXEC, DEFAULT_CHANGES, DEFAULT_LEVELS, DEFAULT_LOCK, DEFAULT_LEAD_BOUNDARY, DEFAULT_TURN_LOG, DEFAULT_NEEDS_YOU, DEFAULT_CHAT, DEFAULT_MEETING_NOTICES, DEFAULT_LOOPS, DEFAULT_MERGE_REMOTE, DEFAULT_MERGE_CHECKS, DEFAULT_MESSAGES, DEFAULT_HEADROOM, DEFAULT_IDLE, DEFAULT_OPEN, DEFAULT_OWNER_GATES, DEFAULT_PLUGIN_DIRS, DEFAULT_SECURITY_GATES, DEFAULT_HOSTS, DEFAULT_COMMIT_GUARD, DEFAULT_DB_WRITE_GUARD, DEFAULT_SECRET_GUARD, DEFAULT_PACKAGE_GUARD, DEFAULT_PERMISSIONS, DEFAULT_PROMPTS, DEFAULT_PUSH_GUARD, DEFAULT_READONLY_SHELL, DEFAULT_REFRESH, DEFAULT_REGISTER, DEFAULT_SCALE_OUT, DEFAULT_SESSION_SHARE, DEFAULT_SKILLS, DEFAULT_STATUS_LINE, DEFAULT_PRIORITIES, DEFAULT_STACK_CHECK, DEFAULT_STEPS, DEFAULT_TESTS, DEFAULT_WAKE, DEFAULT_STABLE_PERIODS, DEFAULT_BRANCHES, DEFAULT_MEETING, QUEUE_TTL_MARGIN_MINUTES, DEFAULT_UI, DEFAULT_OWNER, } from "./defaults.js";
+import { DEFAULT_ALERTS, DEFAULT_BUDGET, DEFAULT_BURST, DEFAULT_RUSH, DEFAULT_REPLIES, DEFAULT_COMMITS, DEFAULT_CONTEXT_FILES, DEFAULT_MEMORY, DEFAULT_FREEZES, DEFAULT_DECISIONS, DEFAULT_DELIVERY_WAIT, DEFAULT_CHECK_TIMEOUT_SECONDS, DEFAULT_PASS_ENV, DEFAULT_GITHUB, DEFAULT_SYNC, DEFAULT_ISSUE_FIELDS, DEFAULT_QUEUE, DEFAULT_HIRING, DEFAULT_EXEC, DEFAULT_CHANGES, DEFAULT_LEVELS, DEFAULT_LOCK, DEFAULT_LEAD_BOUNDARY, DEFAULT_TURN_LOG, DEFAULT_NEEDS_YOU, DEFAULT_CHAT, DEFAULT_MEETING_NOTICES, DEFAULT_LOOPS, DEFAULT_MERGE_REMOTE, DEFAULT_MERGE_CHECKS, DEFAULT_MESSAGES, DEFAULT_HEADROOM, DEFAULT_IDLE, DEFAULT_OPEN, DEFAULT_OWNER_GATES, DEFAULT_PLUGIN_DIRS, DEFAULT_SECURITY_GATES, DEFAULT_HOSTS, DEFAULT_COMMIT_GUARD, DEFAULT_DB_WRITE_GUARD, DEFAULT_SECRET_GUARD, DEFAULT_PACKAGE_GUARD, DEFAULT_PERMISSIONS, DEFAULT_POLICY, DEFAULT_PROMPTS, DEFAULT_PUSH_GUARD, DEFAULT_READONLY_SHELL, DEFAULT_REFRESH, DEFAULT_REGISTER, DEFAULT_SCALE_OUT, DEFAULT_SESSION_SHARE, DEFAULT_SKILLS, DEFAULT_STATUS_LINE, DEFAULT_PRIORITIES, DEFAULT_STACK_CHECK, DEFAULT_STEPS, DEFAULT_TESTS, DEFAULT_WAKE, DEFAULT_STABLE_PERIODS, DEFAULT_BRANCHES, DEFAULT_MEETING, QUEUE_TTL_MARGIN_MINUTES, DEFAULT_UI, DEFAULT_OWNER, } from "./defaults.js";
 import { OWNER_PROOF_ADAPTERS, isOwnerProofAdapterId } from "../owner-proof/port.js";
 import { SIGNATURE_ALGORITHMS, isSignatureAlgorithm, pinKeyProblem } from "../owner-proof/pin.js";
 import { isApprovalWord, isEffort, isModel, isSandboxName, isTerminalName } from "./launch.js";
@@ -30,7 +30,7 @@ import { APPLY_FLAG_PATTERN, BUDGET_ACCOUNT_MAX_LENGTH, CLIENT_RECEIVER_PATTERN,
 import { HIRE_CAP_DROPPED, IDLE_RETIRE_DROPPED, LARGE_WINDOW_DROPPED } from "./migrate.js";
 import { ConfigReader, describe, isValidRegex, shortLine } from "./reader.js";
 import { splitAreaGlob } from "./areas.js";
-import { AUTO_RESTART_LEAD, AD_HOC_RUNNERS, PACKAGE_INSTALLS, BURST_POLICIES, CONFLICT_WINNERS, DB_CLIENT_VOCABULARIES, DB_PROGRAM_SHAPES, DB_WRITES, ESCALATIONS, GOALS_MODES, isDbClientVocabulary, isDbProgramShape, isDbWrites, HIRING_POLICIES, isAdHocRunners, isPackageInstalls, isBurstPolicy, isCommitGate, isCoAuthorChoice, isConflictWinner, isEffortLevel, isEscalation, isGoalsMode, isHiringPolicy, isOverAction, isWeekTrimDefault, isWeekTrimMode, isHookAsks, isIdleLeaderKeep, isIdleMode, isOtherAreaListing, isPushToProtected, isReviewClass, isReviewPathMode, isRefusalTriage, isRouteAllow, isSecretReads, isSecretWrites, isSkipHooks, isTerminalChoice, isLaunchSandbox, isExpiringResetKind, isResetKind, isReviewMode, isVerifyGate, isWeekday, RESET_KINDS, HOOK_ASKS, IDLE_LEADER_KEEPS, IDLE_MODES, OTHER_AREA_LISTINGS, OVER_ACTIONS, WEEK_TRIM_DEFAULTS, WEEK_TRIMS, PUSH_TO_PROTECTED, REVIEW_CLASSES, REVIEW_PATH_MODES, REFUSAL_TRIAGES, ROUTE_ALLOWS, SECRET_READS, SECRET_WRITES, SKIP_HOOKS, REVIEW_MODES, VERIFY_GATES, WEEKDAYS, isWipMode, WIP_MODES, ALLOCATION_POLICIES, isAllocationPolicy, UI_MODES, isUiMode, UPDATE_CHANNELS, isUpdateChannel, } from "./types.js";
+import { AUTO_RESTART_LEAD, AD_HOC_RUNNERS, PACKAGE_INSTALLS, BURST_POLICIES, CONFLICT_WINNERS, DB_CLIENT_VOCABULARIES, DB_PROGRAM_SHAPES, DB_WRITES, ESCALATIONS, GOALS_MODES, isDbClientVocabulary, isDbProgramShape, isDbWrites, HIRING_POLICIES, isAdHocRunners, isPackageInstalls, isBurstPolicy, isCommitGate, isCoAuthorChoice, isConflictWinner, isEffortLevel, EFFORT_LEVELS, WORK_KINDS, isWorkKind, isEscalation, isGoalsMode, isHiringPolicy, isOverAction, isWeekTrimDefault, isWeekTrimMode, isHookAsks, isIdleLeaderKeep, isIdleMode, isOtherAreaListing, isPushToProtected, isReviewClass, isReviewPathMode, isRefusalTriage, isRouteAllow, isSecretReads, isSecretWrites, isSkipHooks, isTerminalChoice, isLaunchSandbox, isExpiringResetKind, isResetKind, isReviewMode, isVerifyGate, isWeekday, RESET_KINDS, HOOK_ASKS, IDLE_LEADER_KEEPS, IDLE_MODES, OTHER_AREA_LISTINGS, OVER_ACTIONS, WEEK_TRIM_DEFAULTS, WEEK_TRIMS, PUSH_TO_PROTECTED, REVIEW_CLASSES, REVIEW_PATH_MODES, REFUSAL_TRIAGES, ROUTE_ALLOWS, SECRET_READS, SECRET_WRITES, SKIP_HOOKS, REVIEW_MODES, VERIFY_GATES, WEEKDAYS, isWipMode, WIP_MODES, ALLOCATION_POLICIES, isAllocationPolicy, UI_MODES, isUiMode, UPDATE_CHANNELS, isUpdateChannel, } from "./types.js";
 const isSessionName = (name) => SESSION_NAME.test(name) ? undefined : 'expected a lowercase name: a letter, then letters, digits or -, at most 32';
 /** A role a team may leave to a team above it (ANCESTOR_ROLES): one of its sessions, or `<team>/<id>` (T1143). */
 const isRoleHolder = (holder) => SESSION_NAME.test(holder) || ADDRESS_PATTERN.test(holder) ? undefined : 'expected a session id of the team, or <team>/<id> of a team above it';
@@ -442,6 +442,7 @@ export function parseConfig(raw, above) {
         commits: parseCommits(read, read.section(raw, 'commits', '')),
         delivery: parseDelivery(read, read.section(raw, 'delivery', '')),
         budget,
+        policy: parsePolicy(read, read.section(raw, 'policy', ''), sessions),
         leadBoundary: parseLeadBoundary(read, read.section(raw, 'leadBoundary', '')),
         loops: {
             chainNudgeAt: read.integer(read.section(raw, 'loops', ''), 'chainNudgeAt', 'loops', DEFAULT_LOOPS.chainNudgeAt, CONFIG_LIMITS.chainNudgeAt),
@@ -1844,6 +1845,116 @@ function parseMemory(read, raw) {
         auditDays: read.integer(raw, 'auditDays', path, DEFAULT_MEMORY.auditDays, CONFIG_LIMITS.memoryAuditDays),
         procedureReads: read.integer(raw, 'procedureReads', path, DEFAULT_MEMORY.procedureReads, CONFIG_LIMITS.memoryProcedureReads),
     };
+}
+// The model and effort range rules (T391, slice P2a) live in two stores: the user's own policy file, holding rules for
+// every team of that person, and the team config's `policy` block, holding the project's and its areas' rules. Both
+// are read here, by one parser, so a rule means the same in either; the stores differ only in that a team rule may
+// name an area. The reader sits in this file rather than beside the range code so a hook loading the config loads no
+// more files (hook-guard-closure.test.ts holds that count).
+/** Past this many rules a store is refused: a range is a handful of rules, so more is a mistake, not a need. */
+export const MAX_POLICY_RULES = 100;
+const POLICY_RULE_KEYS = ['kind', 'model', 'effort'];
+const POLICY_MODEL_KEYS = ['lowest', 'usual', 'highest', 'pin'];
+const POLICY_EFFORT_KEYS = ['lowest', 'usual', 'highest'];
+/** Refuses any key outside `known`: a misspelt end would otherwise leave that end unbounded without a word. */
+function onlyKeys(read, raw, path, known) {
+    for (const key of Object.keys(raw)) {
+        if (!known.includes(key)) {
+            read.report(`${path}.${key}`, `is no key here; it holds only ${known.join(', ')}`);
+        }
+    }
+}
+function readModelPart(read, rule, path) {
+    const raw = read.section(rule, 'model', path);
+    const modelPath = `${path}.model`;
+    onlyKeys(read, raw, modelPath, POLICY_MODEL_KEYS);
+    // A model end is a family name and the pin a model id: both are checked against the host's ladder where the band is
+    // resolved, since the config is shared by every AI CLI and only the host knows its models.
+    const lowest = read.optionalString(raw, 'lowest', modelPath);
+    const usual = read.optionalString(raw, 'usual', modelPath);
+    const highest = read.optionalString(raw, 'highest', modelPath);
+    const pin = read.optionalString(raw, 'pin', modelPath);
+    const part = {
+        ...(lowest === undefined ? {} : { lowest }),
+        ...(usual === undefined ? {} : { usual }),
+        ...(highest === undefined ? {} : { highest }),
+        ...(pin === undefined ? {} : { pin }),
+    };
+    return Object.keys(part).length === 0 ? undefined : part;
+}
+function effortEnd(read, raw, key, path) {
+    const value = read.optionalString(raw, key, path, oneOf(EFFORT_LEVELS));
+    return isEffortLevel(value) ? value : undefined;
+}
+function readEffortPart(read, rule, path) {
+    const raw = read.section(rule, 'effort', path);
+    const effortPath = `${path}.effort`;
+    onlyKeys(read, raw, effortPath, POLICY_EFFORT_KEYS);
+    const lowest = effortEnd(read, raw, 'lowest', effortPath);
+    const usual = effortEnd(read, raw, 'usual', effortPath);
+    const highest = effortEnd(read, raw, 'highest', effortPath);
+    const part = {
+        ...(lowest === undefined ? {} : { lowest }),
+        ...(usual === undefined ? {} : { usual }),
+        ...(highest === undefined ? {} : { highest }),
+    };
+    return Object.keys(part).length === 0 ? undefined : part;
+}
+function readPolicyRule(read, value, path, areas) {
+    const raw = read.objectItem(value, path);
+    if (raw === undefined) {
+        return undefined;
+    }
+    onlyKeys(read, raw, path, areas.allowed ? ['area', ...POLICY_RULE_KEYS] : POLICY_RULE_KEYS);
+    const area = areas.allowed ? read.optionalString(raw, 'area', path, areas.check) : undefined;
+    if (areas.allowed && raw['area'] !== undefined && area === undefined) {
+        // A refused area must not leave the rule holding for the whole project.
+        return undefined;
+    }
+    const kindValue = read.optionalString(raw, 'kind', path, oneOf(WORK_KINDS));
+    const kind = isWorkKind(kindValue) ? kindValue : undefined;
+    const model = readModelPart(read, raw, path);
+    const effort = readEffortPart(read, raw, path);
+    if (model === undefined && effort === undefined) {
+        read.report(path, 'sets no end: give it a model or effort end');
+        return undefined;
+    }
+    return {
+        ...(area === undefined ? {} : { area }),
+        ...(kind === undefined ? {} : { kind }),
+        ...(model === undefined ? {} : { model }),
+        ...(effort === undefined ? {} : { effort }),
+    };
+}
+function placeKey(rule) {
+    return `${rule.area ?? ''}\u0000${rule.kind ?? ''}`;
+}
+/**
+ * The `rules` list under `parent`. `areas` says whether a rule may name an area (a team store) or not (the user store).
+ * Two rules for one place are refused: which of them holds would hang on their order in the file.
+ */
+export function readPolicyRules(read, parent, path, areas) {
+    const rules = read.list(parent, 'rules', path, [], (value, itemPath) => readPolicyRule(read, value, itemPath, areas), MAX_POLICY_RULES);
+    const seen = new Set();
+    const kept = [];
+    const rulesPath = path === '' ? 'rules' : `${path}.rules`;
+    for (const rule of rules) {
+        const key = placeKey(rule);
+        if (seen.has(key)) {
+            const where = [rule.area === undefined ? undefined : `area ${rule.area}`, rule.kind === undefined ? undefined : `${rule.kind} work`].filter((part) => part !== undefined);
+            read.report(rulesPath, `holds two rules for ${where.length === 0 ? 'every area and kind' : where.join(', ')}; merge them into one`);
+            continue;
+        }
+        seen.add(key);
+        kept.push(rule);
+    }
+    return kept;
+}
+/** The project's range rules; a rule's area must be one of the team's sessions, or it would bound no one without a word. */
+function parsePolicy(read, raw, sessions) {
+    const check = (area) => (sessions.includes(area) ? undefined : 'is not one of the team\'s sessions');
+    const rules = readPolicyRules(read, raw, 'policy', { allowed: true, check });
+    return rules.length === 0 ? DEFAULT_POLICY : { rules };
 }
 function parseSkills(read, raw) {
     const path = 'skills';

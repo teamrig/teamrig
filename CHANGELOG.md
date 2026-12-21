@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.591.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.590.0...teamrig-v0.591.0) (2026-12-21)
+
+
+### Features
+
+* **idle:** the idle pass closes a quiet session after 30 min by default, not 60 ([#1944](https://github.com/teamrig/teamrig/issues/1944)) ([c562c03](https://github.com/teamrig/teamrig/commit/c562c038378087f6c62bfa730c91ec7dccea388d))
+
 ## [0.590.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.589.0...teamrig-v0.590.0) (2026-12-21)
 
 

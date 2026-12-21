@@ -227,3 +227,8 @@ export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
 export function isEffortLevel(value) {
     return EFFORT_LEVELS.some((level) => level === value);
 }
+/** The kinds of work a model and effort range may set apart; a session's own turns are always `work`. */
+export const WORK_KINDS = ['work', 'research', 'checklist', 'lookup'];
+export function isWorkKind(value) {
+    return WORK_KINDS.some((kind) => kind === value);
+}

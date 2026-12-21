@@ -12,7 +12,7 @@ import { configRecordOf } from "./team-create.js";
  * parent's and two queued steps never overlap; the budget and the idle pass hold only the moved sessions' entries, and the
  * budget none of the keys of the account's week, which the child reads from the parent.
  */
-const REWORKED = { delivery: sharedDeliveryOf, budget: movedBudgetOf, open: movedOpenOf };
+const REWORKED = { delivery: sharedDeliveryOf, budget: movedBudgetOf, open: movedOpenOf, policy: movedPolicyOf };
 /**
  * How the child takes every other key of the parent's config, so a key added to the config cannot be left out without
  * a choice here: `github` is the parent's alone, as each repository's issues go to one team, and so is `connectors`,
@@ -190,6 +190,10 @@ function movedBudgetOf(block, { parent, moved }) {
 function movedOpenOf(block, { moved }) {
     return block === undefined ? undefined : idleKeptBy(block, (id) => moved.has(id));
 }
+/** The parent's `policy` block with its project rules and only the moved sessions' area rules. */
+function movedPolicyOf(block, { moved }) {
+    return block === undefined ? undefined : policyKeptBy(block, (id) => moved.has(id));
+}
 /** The parent's blocks as the child takes them: a copy as the parent holds them (CHILD_TAKES), or reworked (REWORKED). */
 function takenBlocks(scope) {
     const { current } = scope.parent;
@@ -269,13 +273,14 @@ function treeProblem(tree, parent, child) {
     return added === undefined ? undefined : `team ${child.team} cannot join that tree: ${describeTreeProblem(added, KIT_NAME)}`;
 }
 function trimOf(parent, moved) {
-    const { names, launch, leads, budget, open } = parent.config;
+    const { names, launch, leads, budget, open, policy } = parent.config;
     const keys = [...moved].flatMap((id) => [
         ...(Object.hasOwn(names, id) ? [`names.${id}`] : []),
         ...(Object.hasOwn(launch, id) ? [`launch.${id}`] : []),
         ...(Object.hasOwn(leads, id) ? [`leads.${id}`] : []),
         ...(Object.hasOwn(budget.sessions, id) ? [`budget.sessions.${id}`] : []),
         ...(open.idle.keepOpen.includes(id) ? [`open.idle.keepOpen[${id}]`] : []),
+        ...(policy.rules.some((rule) => rule.area === id) ? [`policy.rules[area ${id}]`] : []),
     ]);
     const listed = Object.entries(leads).flatMap(([lead, ids]) => ids.map((id) => ({ lead, id })));
     return {
@@ -384,6 +389,31 @@ function idleKeptBy(open, keep) {
         }),
     };
 }
+/** The area a range rule names, if it is a rule that names one. */
+function ruleArea(rule) {
+    if (!isRecord(rule)) {
+        return undefined;
+    }
+    const area = rule['area'];
+    return typeof area === 'string' ? area : undefined;
+}
+/**
+ * A `policy` block keeping the project rules and the area rules of the sessions `keep` keeps: a team's config refuses
+ * a rule for an area that is none of its sessions. A damaged list is left for the config check.
+ */
+function policyKeptBy(policy, keep) {
+    const rules = policy['rules'];
+    if (!Array.isArray(rules)) {
+        return policy;
+    }
+    return {
+        ...policy,
+        rules: rules.filter((rule) => {
+            const area = ruleArea(rule);
+            return area === undefined || keep(area);
+        }),
+    };
+}
 /** The sub-leads' lists without a moved sub-lead's, and each staying one's without the moved sessions, an emptied one dropped. */
 function trimmedLeads(record, moved) {
     const leads = recordField(record, 'leads');
@@ -414,5 +444,6 @@ export function trimmedParentOf(record, moved) {
         ...trimmedLeads(record, moved),
         ...changedBlock(record, 'budget', (budget) => ({ ...budget, ...keptIn(budget, 'sessions', stays) })),
         ...changedBlock(record, 'open', (open) => idleKeptBy(open, stays)),
+        ...changedBlock(record, 'policy', (policy) => policyKeptBy(policy, stays)),
     };
 }

@@ -2163,6 +2163,49 @@ export interface MemoryConfig {
   readonly procedureReads: number;
 }
 
+/** The kinds of work a model and effort range may set apart; a session's own turns are always `work`. */
+export const WORK_KINDS = ['work', 'research', 'checklist', 'lookup'] as const;
+export type WorkKind = (typeof WORK_KINDS)[number];
+
+export function isWorkKind(value: unknown): value is WorkKind {
+  return WORK_KINDS.some((kind) => kind === value);
+}
+
+/** A range rule's model part: family names on the host's ladder, and a model the launch passes instead of the usual one. */
+export interface ModelPart {
+  readonly lowest?: string;
+  readonly highest?: string;
+  readonly usual?: string;
+  readonly pin?: string;
+}
+
+/** A range rule's effort part, on teamrig's scale. */
+export interface EffortPart {
+  readonly lowest?: EffortLevel;
+  readonly highest?: EffortLevel;
+  readonly usual?: EffortLevel;
+}
+
+/** One stored range rule; its scope comes from the store and from `area`, which only a team rule may set. */
+export interface PolicyRule {
+  /** The session id of the area it holds for; absent, the whole project (or, in the user file, every project). */
+  readonly area?: string;
+  /** The kind of work it holds for; absent, every kind. */
+  readonly kind?: WorkKind;
+  readonly model?: ModelPart;
+  readonly effort?: EffortPart;
+}
+
+/**
+ * The project's model and effort range (T391): rules bounding the model and effort its sessions run on, per area and
+ * kind of work, under the user's own rules in `<kit home>/policy.json`. `teamrig policy` shows the band each session
+ * gets and where each end comes from.
+ */
+export interface PolicyConfig {
+  /** Each rule holds for the whole project, or for one area (a session id) when it names one. */
+  readonly rules: readonly PolicyRule[];
+}
+
 export interface PathsConfig {
   readonly state?: string;
   readonly inbox?: string;
@@ -2310,6 +2353,7 @@ export interface KitConfig {
   readonly commits: CommitsConfig;
   readonly delivery: DeliveryConfig;
   readonly budget: BudgetConfig;
+  readonly policy: PolicyConfig;
   readonly leadBoundary: LeadBoundaryConfig;
   readonly loops: LoopsConfig;
   readonly wake: WakeConfig;

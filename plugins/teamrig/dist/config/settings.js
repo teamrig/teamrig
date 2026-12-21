@@ -16,6 +16,8 @@ const GATED_KEYS = new Map([
     ['priorities.allocationPolicy', 'budget'],
     ['burst', 'budget'],
     ['hiring.policy', 'budget'],
+    // The model and effort range sets what each session's turns cost (T391).
+    ['policy', 'budget'],
     ['permissions', 'permissions'],
     ['prompts', 'permissions'],
     ['exec', 'permissions'],

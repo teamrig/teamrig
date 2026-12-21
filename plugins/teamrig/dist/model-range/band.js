@@ -1,6 +1,4 @@
 import { EFFORT_LEVELS } from "../config/types.js";
-/** The kinds of work a range may set apart; a session's own turns are always `work`. */
-export const WORK_KINDS = ['work', 'research', 'checklist', 'lookup'];
 function labelOf(rule) {
     const where = rule.scope === 'user' ? 'your general rule' : `${rule.scope} ${rule.target}`;
     return rule.kind === undefined ? where : `${where}, ${rule.kind} work`;
@@ -104,6 +102,10 @@ export function resolveBand(rules, place, fallback, ladder) {
         band: {
             model: { lowest: model.lowest.value, usual: model.usual.value, highest: model.highest.value, ...(pin === undefined ? {} : { pin: pin.value }) },
             effort: { lowest: effort.lowest.value, usual: effort.usual.value, highest: effort.highest.value },
+        },
+        from: {
+            model: { lowest: model.lowest.from, usual: model.usual.from, highest: model.highest.from, ...(pin === undefined ? {} : { pin: pin.from }) },
+            effort: { lowest: effort.lowest.from, usual: effort.usual.from, highest: effort.highest.from },
         },
     };
 }

@@ -42,6 +42,7 @@ Team settings for the teamrig plugin. Only the roster (sessions, roles.lead) is 
 | `commits` | [object](#commits) |  | The small-commits rule: one logical change per commit; a commit over either bound needs a reason line. |
 | `delivery` | [object](#delivery) |  | The delivery flow: teamrig queue runs one queued step on the host at a time, under the host lock, teamrig merge merges a branch into its repository's default branch, teamrig deploy deploys it and teamrig freeze holds deploys while a session measures; each step is recorded in the ledger. |
 | `budget` | [object](#budget) |  | The weekly token budget: the pace line the team is measured against and each session's daily part of it. Usage is in weighted tokens (W) read from the session transcripts, and in % of the week from the status line when there is one. The defaults only measure and show; nothing blocks or acts. |
+| `policy` | [object](#policy) |  | The project's model and effort range: rules bounding the model and effort its sessions run on, under the user's own rules in policy.json in the teamrig home. Each end of a session's band comes from the narrowest rule that sets it (area and kind, area, project and kind, project, then the user's), else from teamrig's default; teamrig policy shows each session's band and where each end comes from. |
 | `leadBoundary` | [object](#leadboundary) |  | How teamrig keeps the lead leading: its own edits, tests and code searches are nudged and shown, never blocked. |
 | `loops` | [object](#loops) |  | Loop discipline inside a turn. |
 | `wake` | [object](#wake) |  | Waking a session idle at its prompt when work is handed to it, instead of at its next prompt. Only work the session can go on with wakes (open or started past every task it comes after, or waiting with every wait cleared or answered), tasks handed together wake once, and each wake says what it costs. |
@@ -644,6 +645,46 @@ Bounds on a leader's lift of a session's or a sub-lead's group's daily budget (t
 | `maxStopPct` | number (1 to 100) | `99.3` | The highest stop % a lift may carry. |
 | `reserveStopPct` | number (1 to 100) | `99.9` | The highest stop % of a --reserve lift, given only in the last hour before the reset; it ends 15 minutes before the reset. Never below maxStopPct. |
 
+## `policy`
+
+The project's model and effort range: rules bounding the model and effort its sessions run on, under the user's own rules in policy.json in the teamrig home. Each end of a session's band comes from the narrowest rule that sets it (area and kind, area, project and kind, project, then the user's), else from teamrig's default; teamrig policy shows each session's band and where each end comes from.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `rules` | array (at most 100 items) of [object](#policyrules) | `[]` | The rules; two for one area and kind are refused, as which holds would hang on their order. |
+
+## `policy.rules[]`
+
+The rules; two for one area and kind are refused, as which holds would hang on their order.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `area` | string (at least 1 character) |  | The session whose work it bounds; absent, the whole project. |
+| `kind` | one of `"work"`, `"research"`, `"checklist"`, `"lookup"` |  | The kind of work it bounds; absent, every kind. A session's own turns are work. |
+| `model` | [object](#policyrulesmodel) |  | The model ends, each a model family name the AI CLI's adapter knows, lowest to highest, and a pin: a model id launched in place of the usual family, which must sit inside the range. |
+| `effort` | [object](#policyruleseffort) |  | The effort ends, lowest to highest. |
+
+## `policy.rules[].model`
+
+The model ends, each a model family name the AI CLI's adapter knows, lowest to highest, and a pin: a model id launched in place of the usual family, which must sit inside the range.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `lowest` | string (at least 1 character) |  | The lowest model family the work may run on. |
+| `usual` | string (at least 1 character) |  | The model family the work runs on unless it asks for another inside the range. |
+| `highest` | string (at least 1 character) |  | The highest model family the work may run on. |
+| `pin` | string (at least 1 character) |  | A model id launched in place of the usual family; it must sit inside the range. |
+
+## `policy.rules[].effort`
+
+The effort ends, lowest to highest.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `lowest` | one of `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"` |  | The lowest effort the work may run at. |
+| `usual` | one of `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"` |  | The effort the work runs at unless it asks for another inside the range. |
+| `highest` | one of `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"` |  | The highest effort the work may run at. |
+
 ## `leadBoundary`
 
 How teamrig keeps the lead leading: its own edits, tests and code searches are nudged and shown, never blocked.
@@ -1042,7 +1083,7 @@ The room teamrig open and teamrig hire --yes need on the host before they add a 
 | --- | --- | --- | --- |
 | `sessionMb` | integer (100 to 65536) | `1200` | The MB a new session is counted to need while no session runs to measure; else the median running session's Claude Code process tree. |
 | `commitMaxPct` | integer (50 to 100) | `92` | The most of the host's commit limit, in %, its commit charge may reach with the new session counted (Windows, and Linux under strict overcommit, vm.overcommit\_memory 2; elsewhere free memory alone is checked). On Windows the limit is the most it can grow to: each page file at its maximum, as far as its volume's free space reaches. |
-| `closeIdleMinutes` | integer (15 to 10080) | `60` | How long, in minutes, a session stays quiet before teamrig close may end it to free the host; teamrig open resumes it. A session whose refresh is ready closes at once, and teamrig open starts it fresh on its handover. |
+| `closeIdleMinutes` | integer (15 to 10080) | `30` | How long, in minutes, a session stays quiet before teamrig close may end it to free the host; teamrig open resumes it. A session whose refresh is ready closes at once, and teamrig open starts it fresh on its handover. |
 | `floorMb` | integer (0 to 1048576) |  | The MB free memory must keep with a new tab and the tabs still loading counted. Unset: delivery.queue.memoryFloorMb plus delivery.queue.heavyReserveMb, so a new tab leaves room for one heavy queued step. |
 | `loadMinutes` | integer (1 to 60) | `5` | How long, in minutes, a tab just opened holds the MB it was counted at, while it loads and free memory does not show it yet. Tab opens and queued steps on the host count the held MB as taken. |
 | `maxTabs` | integer (1 to 1000) |  | The most tabs the team keeps open, its lead's counted: its running sessions plus its tabs still loading. At the cap, teamrig open, hire --yes, restore and the idle pass's reopen refuse every session but the lead, naming this key. Unset: no cap. |

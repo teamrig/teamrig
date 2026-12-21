@@ -98,6 +98,8 @@ export const DEFAULT_CONTEXT_FILES = {
 };
 /** Two weeks covers a note a session reads every few days; five reads in them is a step a session keeps redoing. */
 export const DEFAULT_MEMORY = { auditDays: 14, procedureReads: 5 };
+/** No project rule: each session's band is the user's rules over teamrig's default (src/model-range/band.ts). */
+export const DEFAULT_POLICY = { rules: [] };
 export const DEFAULT_LOCK = { ttlMs: 300_000, pollMs: 50, waitMs: 20_000 };
 /** No change sources named: `teamrig changes` reads every one that applies to the project. */
 export const DEFAULT_CHANGES = { sources: [] };
@@ -393,11 +395,11 @@ export const DEFAULT_REFRESH = {
 /**
  * A session is counted at 1.2 GB (on 10-19, 18 sessions held 21.9 GB with their helpers and MCP servers), and the
  * commit charge stays at most 92% with it (it reached 100% that morning, and Claude Code then killed running steps).
- * A session quiet an hour may be closed: the owner's pick on 10-19. A new tab holds its MB 5 minutes, an estimate of
- * how long a resumed session takes to load its transcript and MCP servers (not measured yet); a longer hold only counts
- * a loaded tab twice, both in free memory and in its hold, for longer.
+ * A session quiet 30 minutes may be closed: the owner's pick on 11-19, down from an hour (10-19). A new tab holds its
+ * MB 5 minutes, an estimate of how long a resumed session takes to load its transcript and MCP servers (not measured
+ * yet); a longer hold only counts a loaded tab twice, both in free memory and in its hold, for longer.
  */
-export const DEFAULT_HEADROOM = { sessionMb: 1200, commitMaxPct: 92, closeIdleMinutes: 60, loadMinutes: 5 };
+export const DEFAULT_HEADROOM = { sessionMb: 1200, commitMaxPct: 92, closeIdleMinutes: 30, loadMinutes: 5 };
 /**
  * The idle pass closes and reopens sessions unless the team sets it to dry-run or off, so an idle tab spends no tokens
  * on any team (owner order, T1409); it keeps open only the sessions its roles name.
