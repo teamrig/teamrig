@@ -214,7 +214,7 @@ describe('teamrig open', () => {
     assert.equal(refused.code, EXIT.refused);
     assert.deepEqual(refused.stdout, [
       'REFUSED no room on the host to open app-alpha (session alpha), counted at 1200 MB resident and 1200 MB committed: 5000 MB free, under the 6144 MB ' +
-        'a new tab keeps free (delivery.queue.memoryFloorMb + heavyReserveMb, while open.headroom.floorMb is unset) plus 1200 MB for it. Close a session ' +
+        'a new tab keeps free (delivery.queue.memoryFloorMb + heavyReserveMb, while open.headroom.floorMb is unset) plus 1200 MB for it (the owner may keep less free, in their own terminal: teamrig config set open.headroom.floorMb <MB> --yes). Close a session ' +
         'first: teamrig sessions lists what each one holds',
     ]);
     assert.deepEqual(processes.started, []);
@@ -262,7 +262,7 @@ describe('teamrig open', () => {
     assert.deepEqual(second.stdout, [
       'REFUSED no room on the host to open app-bravo (session bravo), counted at 1200 MB resident and 1200 MB committed: 8000 MB free, 1200 MB of it held ' +
         'for 1 tab still loading, under the 6144 MB a new tab keeps free (delivery.queue.memoryFloorMb + heavyReserveMb, while open.headroom.floorMb is ' +
-        'unset) plus 1200 MB for it. Close a session first: teamrig sessions lists what each one holds',
+        'unset) plus 1200 MB for it (the owner may keep less free, in their own terminal: teamrig config set open.headroom.floorMb <MB> --yes). Close a session first: teamrig sessions lists what each one holds',
     ]);
     assert.equal(processes.started.length, 1);
   });
@@ -316,7 +316,7 @@ describe('teamrig open', () => {
     const refused = await kit.run(['open', 'alpha'], { probe: FOLDERS, processes, platform: 'win32', memory: resident });
     assert.deepEqual(refused.stdout, [
       'REFUSED no room on the host to open app-alpha (session alpha), counted at 3000 MB resident and 1200 MB committed: 8000 MB free, under the 6144 MB ' +
-        'a new tab keeps free (delivery.queue.memoryFloorMb + heavyReserveMb, while open.headroom.floorMb is unset) plus 3000 MB for it. Close a session ' +
+        'a new tab keeps free (delivery.queue.memoryFloorMb + heavyReserveMb, while open.headroom.floorMb is unset) plus 3000 MB for it (the owner may keep less free, in their own terminal: teamrig config set open.headroom.floorMb <MB> --yes). Close a session ' +
         'first: teamrig sessions lists what each one holds',
     ]);
     const unlisted = new FakeHostMemory().lists(undefined);
@@ -336,7 +336,7 @@ describe('teamrig open', () => {
     assert.deepEqual(refused.stdout, [
       'REFUSED no room on the host to open app-alpha (session alpha), counted at 1200 MB resident and 1200 MB committed: 8000 MB free, 1000 MB of it held ' +
         'for 1 tab still loading, under the 6144 MB a new tab keeps free (delivery.queue.memoryFloorMb + heavyReserveMb, while open.headroom.floorMb is ' +
-        'unset) plus 1200 MB for it. Close a session first: teamrig sessions lists what each one holds',
+        'unset) plus 1200 MB for it (the owner may keep less free, in their own terminal: teamrig config set open.headroom.floorMb <MB> --yes). Close a session first: teamrig sessions lists what each one holds',
     ]);
     await kit.files.write(hold, JSON.stringify({ ...loading, expiresAt: '2030-01-08T10:00:00.000Z' }));
     const opened = await kit.run(['open', 'alpha'], { probe: FOLDERS, processes, platform: 'win32', memory: new FakeHostMemory() });

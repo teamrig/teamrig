@@ -360,7 +360,7 @@ describe('teamrig restore run', () => {
     const noRoom =
       'no room on the host to reopen app-alpha, counted at 1200 MB resident and 1200 MB committed: 5000 MB free, 1200 MB of it held for 1 tab still ' +
       'loading, under the 6144 MB a new tab keeps free (delivery.queue.memoryFloorMb + heavyReserveMb, while open.headroom.floorMb is unset) plus 1200 MB ' +
-      'for it. Close a session first: teamrig sessions lists what each one holds';
+      'for it (the owner may keep less free, in their own terminal: teamrig config set open.headroom.floorMb <MB> --yes). Close a session first: teamrig sessions lists what each one holds';
     assert.ok(result.stdout.includes(`Waiting up to 5 min for room to reopen app-alpha: ${noRoom}`), result.stdout.join('\n'));
     assert.ok(result.stdout.some((line) => line.startsWith('HELD app-alpha: no room on the host to reopen app-alpha')), result.stdout.join('\n'));
     assert.equal((await new RestoreRegistry(kit.files, restoreSessionsDir(KIT)).read(ALPHA))?.restoreAttempts, 0);

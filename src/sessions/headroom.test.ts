@@ -8,18 +8,58 @@ const FLOOR: TabFloor = { mb: 4096, key: 'open.headroom.floorMb' };
 const ROOMY = { freeMb: 20_000, commit: undefined, runningCommittedMb: [], loading: [], teamTabs: 0 };
 const NONE_RUNNING = { runningMb: [], runningCommittedMb: [], loading: [], teamTabs: 0 };
 
+const QUEUE = { memoryFloorMb: 4096, heavyReserveMb: 2048 };
+const GB = 1024;
+
 describe('tabFloorOf', () => {
-  it('is open.headroom.floorMb when set', () => {
-    assert.deepEqual(tabFloorOf({ floorMb: 3000 }, { memoryFloorMb: 4096, heavyReserveMb: 2048 }), { mb: 3000, key: 'open.headroom.floorMb' });
+  it('is open.headroom.floorMb when set, whatever the host', () => {
+    assert.deepEqual(tabFloorOf({ floorMb: 3000 }, QUEUE, 64 * GB), { mb: 3000, key: 'open.headroom.floorMb' });
+    assert.deepEqual(tabFloorOf({ floorMb: 3000 }, QUEUE, 8 * GB), { mb: 3000, key: 'open.headroom.floorMb' });
   });
 
-  it("is what queued steps keep free plus one heavy step's reserve while open.headroom.floorMb is unset", () => {
-    assert.deepEqual(tabFloorOf({}, { memoryFloorMb: 4096, heavyReserveMb: 2048 }), {
-      mb: 6144,
-      key: 'delivery.queue.memoryFloorMb + heavyReserveMb, while open.headroom.floorMb is unset',
+  it("is what queued steps keep free plus one heavy step's reserve on a host of 32 GB or more", () => {
+    const key = 'delivery.queue.memoryFloorMb + heavyReserveMb, while open.headroom.floorMb is unset';
+    assert.deepEqual(tabFloorOf({}, QUEUE, 32 * GB), { mb: 6144, key });
+    assert.deepEqual(tabFloorOf({}, QUEUE, 64 * GB), { mb: 6144, key });
+  });
+
+  it("scales each part to at most an eighth of a smaller host's RAM, and the key says so (T7632)", () => {
+    assert.deepEqual(tabFloorOf({}, QUEUE, 16 * GB), {
+      mb: 4096,
+      key: "delivery.queue.memoryFloorMb + heavyReserveMb, each at most an eighth of the host's 16384 MB, while open.headroom.floorMb is unset",
     });
+    assert.equal(tabFloorOf({}, QUEUE, 8 * GB).mb, 2048);
+    assert.equal(tabFloorOf({}, QUEUE, 15_800).mb, 3950, "a 16 GB Windows host reports a little under 16 GB: 1975 + 1975");
+  });
+
+  it('opens at least 3 sessions on a 16 GB host with a normal load, where the fixed floor opened 1 (T7632)', () => {
+    // Windows, a browser and an editor hold 8 GB; each session takes 1200 MB resident and commits twice that.
+    const opened = (floor: TabFloor): number => {
+      const runningMb: number[] = [];
+      const runningCommittedMb: number[] = [];
+      for (;;) {
+        const sessions = runningMb.length;
+        const room = {
+          freeMb: 8 * GB - sessions * 1200,
+          commit: { usedMb: 14_000 + sessions * 2400, limitMb: 19_456, reachMb: 49_152 },
+          runningMb,
+          runningCommittedMb,
+          loading: [],
+          teamTabs: sessions,
+        };
+        if (headroomFor(room, floor, CONFIG).short.length > 0) {
+          return sessions;
+        }
+        runningMb.push(1200);
+        runningCommittedMb.push(2400);
+      }
+    };
+    assert.equal(opened(tabFloorOf({}, QUEUE, 16 * GB)), 3);
+    assert.equal(opened(tabFloorOf({}, QUEUE, 32 * GB)), 1, 'the 6144 MB floor a 32 GB host keeps');
   });
 });
+
+const LOWER = 'the owner may keep less free, in their own terminal: teamrig config set open.headroom.floorMb <MB> --yes';
 
 describe('headroomFor', () => {
   it('counts a session at the median running tree, else at sessionMb', () => {
@@ -56,7 +96,7 @@ describe('headroomFor', () => {
 
   it('is short one MB under the floor plus the session, and names the key of the floor', () => {
     assert.deepEqual(headroomFor({ freeMb: 5295, commit: undefined, ...NONE_RUNNING }, FLOOR, CONFIG).short, [
-      '5295 MB free, under the 4096 MB a new tab keeps free (open.headroom.floorMb) plus 1200 MB for it',
+      `5295 MB free, under the 4096 MB a new tab keeps free (open.headroom.floorMb) plus 1200 MB for it (${LOWER})`,
     ]);
   });
 
@@ -75,7 +115,7 @@ describe('headroomFor', () => {
     const room = { freeMb: 8295, commit: undefined, runningMb: [], runningCommittedMb: [], loading, teamTabs: 0 };
     assert.deepEqual(headroomFor({ ...room, freeMb: 8296 }, FLOOR, CONFIG).short, []);
     assert.deepEqual(headroomFor(room, FLOOR, CONFIG).short, [
-      '8295 MB free, 3000 MB of it held for 2 tabs still loading, under the 4096 MB a new tab keeps free (open.headroom.floorMb) plus 1200 MB for it',
+      '8295 MB free, 3000 MB of it held for 2 tabs still loading, under the 4096 MB a new tab keeps free (open.headroom.floorMb) plus 1200 MB for it (' + LOWER + ')',
     ]);
   });
 
@@ -92,7 +132,7 @@ describe('headroomFor', () => {
     assert.equal(
       noRoomText('open web', headroomFor(room, FLOOR, CONFIG)),
       'no room on the host to open web, counted at 1500 MB resident and 1700 MB committed: 3000 MB free, under the 4096 MB ' +
-        'a new tab keeps free (open.headroom.floorMb) plus 1500 MB for it; with it the commit charge would be ' +
+        `a new tab keeps free (open.headroom.floorMb) plus 1500 MB for it (${LOWER}); with it the commit charge would be ` +
         '100700 MB, over 92% of its 100700 MB limit (open.headroom.commitMaxPct). Close a session first: teamrig sessions ' +
         'lists what each one holds',
     );
