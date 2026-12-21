@@ -201,6 +201,7 @@ describe('the regression-check skill', () => {
       'Say what could break for each.',
       'Give each a test or a reason.',
       'Carry the list with the change.',
+      'Open a task for each risk left over.',
     ]);
   });
 
