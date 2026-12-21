@@ -2,6 +2,7 @@ import { defineHost, unsupported } from '../../../plugin-api/index.ts';
 import { declaration } from './declaration.ts';
 import { hookBridge } from './hook-bridge.ts';
 import { hostModels } from './models.ts';
+import { hostMoveFiles } from './move-files.ts';
 import { hostPaths } from './paths.ts';
 import { antigravityPermissions } from './permissions.ts';
 import { antigravityPluginSkills } from './plugin-skills.ts';
@@ -39,7 +40,7 @@ export default defineHost({
       steps: hostSteps,
       userHooks: antigravityUserHooks(deps.platform),
       pluginSkills: antigravityPluginSkills(deps.platform),
-      moveFiles: unsupported('Antigravity CLI move files port is not built yet'),
+      moveFiles: hostMoveFiles(paths),
     };
   },
 });

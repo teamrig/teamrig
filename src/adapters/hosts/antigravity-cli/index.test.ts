@@ -39,6 +39,12 @@ describe('the Antigravity CLI adapter', () => {
     assert.equal(isUnsupported(ports.transcripts), false);
     assert.equal(isUnsupported(ports.usage), false);
     assert.equal(!isUnsupported(ports.pluginSkills) && ports.pluginSkills.host, 'antigravity-cli');
+    assert.equal(isUnsupported(ports.moveFiles), false);
+    assert.equal(!isUnsupported(ports.moveFiles) && ports.moveFiles.folderName, undefined);
+    assert.deepEqual(
+      !isUnsupported(ports.moveFiles) && ports.moveFiles.folders({ userHome: '/people/sam', projects: new Map(), skillPrefixes: ['team-'] }),
+      [{ kind: 'team-skill', project: undefined, folder: '/people/sam/.gemini/config/skills', namePrefixes: ['team-'] }],
+    );
   });
 
   it('wires its models, steps, and session launcher ports', () => {

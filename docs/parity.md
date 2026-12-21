@@ -114,7 +114,7 @@ The AI CLIs a session runs in.
 
 | Feature | What it does | Claude Code | Codex CLI | Antigravity CLI | OpenCode |
 | --- | --- | --- | --- | --- | --- |
-| `move.host-files` | the AI CLI's files of a moved team: project memory and team skills | supported, built, not proven live | unsupported: not built for Codex CLI yet | unsupported: carrying its files in a team move is not built yet | unsupported: A move route is not built yet: OpenCode's install and setup slice comes later, so the person does it by hand |
+| `move.host-files` | the AI CLI's files of a moved team: project memory and team skills | supported, built, not proven live | unsupported: not built for Codex CLI yet | supported, built, not proven live | unsupported: A move route is not built yet: OpenCode's install and setup slice comes later, so the person does it by hand |
 
 ### plugin
 
