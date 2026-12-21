@@ -160,21 +160,21 @@ describe('promptAnswerRecord', () => {
 
   it('keeps who answered, the tool, the answer and the command', () => {
     const record = promptAnswerRecord({ at: AT, session: 'alpha', hostSession: 'c1', answer: { kind: 'rerun', form: 'git -C /w status' }, call: bashCall('cd /w && git status') }, SCANNER);
-    assert.deepEqual(record, { v: 1, at: '2030-01-08T10:00:00.000Z', session: 'alpha', claudeSession: 'c1', tool: 'Bash', answer: 'rerun', command: 'cd /w && git status' });
+    assert.deepEqual(record, { v: 2, at: '2030-01-08T10:00:00.000Z', session: 'alpha', hostSession: 'c1', tool: 'Bash', answer: 'rerun', command: 'cd /w && git status' });
   });
 
-  it('writes the line as it does today, naming the tab claudeSession: no code reads the id back, so the rename moves it in one release (T4762)', () => {
+  it('writes the line as version 2, naming the tab hostSession: no code reads the id back (T6416)', () => {
     const record = promptAnswerRecord({ at: AT, session: 'alpha', hostSession: 'c1', answer: { kind: 'route', route: 'merge' }, call: bashCall('teamrig merge') }, SCANNER);
     assert.equal(
       toJsonlLine(record),
-      '{"v":1,"at":"2030-01-08T10:00:00.000Z","session":"alpha","claudeSession":"c1","tool":"Bash","answer":"route","route":"merge","command":null}\n',
+      '{"v":2,"at":"2030-01-08T10:00:00.000Z","session":"alpha","hostSession":"c1","tool":"Bash","answer":"route","route":"merge","command":null}\n',
     );
   });
 
   it("keeps a route's id and never its command, whose commit message is free text", () => {
     const message = join('ship ', 'ghp', '_', 'a1'.repeat(18), ' private words');
     const record = promptAnswerRecord({ at: AT, session: 'alpha', hostSession: 'c1', answer: { kind: 'route', route: 'git-commit' }, call: bashCall(`git commit -s -m "${message}"`) }, SCANNER);
-    assert.deepEqual(record, { v: 1, at: '2030-01-08T10:00:00.000Z', session: 'alpha', claudeSession: 'c1', tool: 'Bash', answer: 'route', route: 'git-commit', command: null });
+    assert.deepEqual(record, { v: 2, at: '2030-01-08T10:00:00.000Z', session: 'alpha', hostSession: 'c1', tool: 'Bash', answer: 'route', route: 'git-commit', command: null });
     assert.doesNotMatch(JSON.stringify(record), /private words|ghp_/);
   });
 
