@@ -63,7 +63,8 @@ its type, default and meaning.
 | The room `teamrig open` and `hire --yes` need on the host | `open.headroom` in the team config (since 0.112.0): `sessionMb`, what a new session is counted at while none runs to measure (else the median running session's process tree), and `commitMaxPct`, the most of the commit limit the commit charge may reach with it; `floorMb`, what free memory must keep with it (unset: `delivery.queue.memoryFloorMb` plus `heavyReserveMb`); `loadMinutes`, how long a tab just opened holds its MB while it loads. The lead opens whatever the room. `closeIdleMinutes`: how long a session stays quiet before `teamrig close` may end it, unless its refresh is ready | `1200`, `92`, unset, `5`, `15` |
 
 `teamrig config validate` reports a broken config; `teamrig config migrate` moves an older one to the current format.
-A field teamrig cannot read is used at its default and writes are refused until it is fixed; a config from a newer
+A field teamrig cannot read is used at its default with a warning; writes are refused until it is fixed only when it is
+a permissions key (one that grants, guards or takes away what a session may do); a config from a newer
 teamrig is read best-effort and never written. The other keys and their defaults are in
 [the config schema](../plugins/teamrig/config.schema.json). The full command list is `teamrig help`, also in
 [Every command](commands.md).
