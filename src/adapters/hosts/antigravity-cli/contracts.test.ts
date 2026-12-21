@@ -6,9 +6,11 @@ import {
   LAUNCHER_CONTRACT,
   MODELS_CONTRACT,
   STEPS_CONTRACT,
+  TRANSCRIPT_CONTRACT,
   type LauncherWorld,
   type ModelsWorld,
   type StepsWorld,
+  type TranscriptWorld,
 } from '../../../conformance/index.ts';
 import { suiteOf } from '../../../testing/contracts.ts';
 import { AGENT_MARK } from './child-env.ts';
@@ -16,6 +18,7 @@ import { declaration } from './declaration.ts';
 import { hostModels } from './models.ts';
 import { antigravitySessionLauncher } from './session-launcher.ts';
 import { hostSteps } from './steps.ts';
+import { antigravityTranscriptReader } from './transcript.ts';
 
 /** Two Gemini models agy runs, and another provider's that it routes and teamrig cannot place. */
 const modelsWorld: ModelsWorld = { model: 'gemini-4-hydrogen', otherModel: 'gemini-4-neon', unplaced: 'claude-sonnet-5-5-medium' };
@@ -34,6 +37,25 @@ const launcherWorld: LauncherWorld = {
   places: { tab: {}, background: {}, elsewhere: {} },
 };
 
+const transcriptWorld: TranscriptWorld = {
+  prompt: (text) => JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', created_at: '2026-12-19T10:00:00Z', content: text }),
+  reply: ({ text, call }) =>
+    JSON.stringify({
+      step_index: 1,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      created_at: '2026-12-19T10:00:01Z',
+      content: text,
+      tool_calls: [{ name: call.name, args: {} }],
+    }),
+  result: (_call, text) => JSON.stringify({ step_index: 2, source: 'MODEL', type: 'GENERIC', status: 'DONE', created_at: '2026-12-19T10:00:02Z', content: text }),
+  title: (text) => JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: text }),
+  unknown: () => JSON.stringify({ step_index: 3, type: 'SYSTEM_EVENT' }),
+  torn: () => '{"step_index":0,"type":"USER_INPUT"',
+  planned: (slug) => JSON.stringify({ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', content: slug }),
+};
+
 const BOUND = [
   bind({
     contract: LAUNCHER_CONTRACT,
@@ -49,12 +71,24 @@ const BOUND = [
   }),
   bind({ contract: MODELS_CONTRACT, make: () => ({ port: hostModels, world: modelsWorld }) }),
   bind({ contract: STEPS_CONTRACT, make: () => ({ port: hostSteps, world: stepsWorld }) }),
+  bind({
+    contract: TRANSCRIPT_CONTRACT,
+    make: () => ({ port: antigravityTranscriptReader, world: transcriptWorld }),
+    without: {
+      'transcript.helper-prompt': 'Antigravity CLI transcript_full.jsonl has no helper thread marker yet (budget.helper-weight is unsupported)',
+      'transcript.reply-with-call': 'Antigravity CLI tool_calls carry no call id field, so calls are numbered by step_index:index (sessions.turn-end is partial)',
+      'transcript.call-result': 'Antigravity CLI GENERIC tool result lines carry no tool call id (sessions.carry is unsupported)',
+      'transcript.failed-result': 'Antigravity CLI GENERIC tool result lines carry no tool call id or failure flag (sessions.carry is unsupported)',
+      'transcript.person-title': 'Antigravity CLI writes no title line into transcript_full.jsonl (tabs.title-status is unsupported)',
+      'transcript.last-plan-slug': 'Antigravity CLI files no plan slug in transcript_full.jsonl (sessions.carry is unsupported)',
+    },
+  }),
 ];
 
 /**
- * Every bound case of agy's launcher, models, and steps contracts runs here, whatever the OS a manifest's proofs name.
+ * Every bound case of agy's launcher, models, steps, and transcript contracts runs here, whatever the OS a manifest's proofs name.
  */
-describe('Antigravity CLI launcher, models, and steps contracts', () => {
+describe('Antigravity CLI launcher, models, steps, and transcript contracts', () => {
   const suite = suiteOf({ side: 'host', declaration, bound: BOUND }, { os: 'windows', kit: CONTRACTS });
 
   for (const group of suite.groups) {
@@ -65,14 +99,14 @@ describe('Antigravity CLI launcher, models, and steps contracts', () => {
     });
   }
 
-  it('picks launcher, models, and steps contracts as it ships with no launcher binding problems', () => {
+  it('picks launcher, models, steps, and transcript contracts as it ships with no binding problems for them', () => {
     assert.deepEqual(
-      suite.problems.filter((problem) => problem.includes('launcher')),
+      suite.problems.filter((problem) => problem.includes('launcher') || problem.includes('transcript.')),
       [],
     );
     assert.deepEqual(
       suite.groups.map((group) => group.port),
-      [LAUNCHER_CONTRACT.port, MODELS_CONTRACT.port, STEPS_CONTRACT.port],
+      [LAUNCHER_CONTRACT.port, MODELS_CONTRACT.port, STEPS_CONTRACT.port, TRANSCRIPT_CONTRACT.port],
     );
   });
 });
