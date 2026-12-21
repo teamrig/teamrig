@@ -322,11 +322,11 @@ describe('teamrig close', () => {
     assert.match(told.stdout[0] ?? '', /^CLOSE app-alpha \(session alpha\): quiet 75 min/);
   });
 
-  it('closes a session quiet 30 minutes when the team sets no open.headroom.closeIdleMinutes (T4588)', async () => {
-    const alpha = await runningAlpha(30);
+  it('closes a session quiet 15 minutes when the team sets no open.headroom.closeIdleMinutes (T4588)', async () => {
+    const alpha = await runningAlpha(15);
     const closed = await close(alpha, ['alpha', '--yes', '--session', 'lead']);
     assert.equal(closed.code, 0, closed.stderr.join('\n'));
-    assert.deepEqual(closed.stdout, ['CLOSED app-alpha (session alpha): quiet 30 min, its AI CLI holds 1300 MB, now free; teamrig open app-alpha resumes it']);
+    assert.deepEqual(closed.stdout, ['CLOSED app-alpha (session alpha): quiet 15 min, its AI CLI holds 1300 MB, now free; teamrig open app-alpha resumes it']);
   });
 
   it('keeps open a session with work it can start, one quiet too briefly, and one running background work', async () => {
@@ -335,7 +335,7 @@ describe('teamrig close', () => {
     assert.equal(added.code, 0, added.stderr.join('\n'));
     assertRefused(await close(busy, ['alpha', '--yes', '--session', 'lead']), /alpha \(session alpha\) has work it can start \(T\d+\)/);
 
-    assertRefused(await close(await runningAlpha(29), ['alpha', '--yes', '--session', 'lead']), /quiet 29 min; it closes after 30 \(open\.headroom\.closeIdleMinutes\)/);
+    assertRefused(await close(await runningAlpha(14), ['alpha', '--yes', '--session', 'lead']), /quiet 14 min; it closes after 15 \(open\.headroom\.closeIdleMinutes\)/);
 
     // Recorded at its start, so the bare host below, which names no transcripts folder, still measures it there.
     const helping = await runningAlpha(75, `${reply(40_000)}${backgroundAgent(80)}${reply(40_000)}`, TRANSCRIPT);
@@ -357,12 +357,12 @@ describe('teamrig close', () => {
     const preview = await close(touched, ['alpha', '--session', 'lead']);
     assert.equal(preview.code, 0, [...preview.stdout, ...preview.stderr].join('\n'));
     assert.match(preview.stdout[0] ?? '', /^CLOSE app-alpha \(session alpha\): quiet 75 min, /);
-    assertRefused(await close(await runningAlpha(2, `${reply(40_000, 20)}${away}`), ['alpha', '--yes', '--session', 'lead']), /quiet 20 min; it closes after 30/);
+    assertRefused(await close(await runningAlpha(2, `${reply(40_000, 10)}${away}`), ['alpha', '--yes', '--session', 'lead']), /quiet 10 min; it closes after 15/);
   });
 
   it('reads an entry stamped after the check began, as one written while it reads, as quiet 0 min, never negative (#1737)', async () => {
     const ahead = await runningAlpha(0, reply(40_000, -3));
-    assertRefused(await close(ahead, ['alpha', '--yes', '--session', 'lead']), /has been quiet 0 min; it closes after 30 \(open\.headroom\.closeIdleMinutes\)/);
+    assertRefused(await close(ahead, ['alpha', '--yes', '--session', 'lead']), /has been quiet 0 min; it closes after 15 \(open\.headroom\.closeIdleMinutes\)/);
     assert.deepEqual(ahead.processes.ends, []);
   });
 
@@ -645,7 +645,7 @@ describe('teamrig idle-close', () => {
     await log.append({ kind: 'reopen', session: 'alpha', at: new Date(NOW - MINUTE_MS).toISOString(), resumed: CLAUDE_SESSION });
     const kept = await idleClose(alpha);
     assert.equal(kept.code, 0, kept.stderr.join('\n'));
-    assert.match(kept.stdout.join('\n'), /^KEPT app-alpha \(session alpha\) has been quiet 1 min; it closes after 30 \(open\.headroom\.closeIdleMinutes\)$/);
+    assert.match(kept.stdout.join('\n'), /^KEPT app-alpha \(session alpha\) has been quiet 1 min; it closes after 15 \(open\.headroom\.closeIdleMinutes\)$/);
     assert.deepEqual(alpha.processes.ends, []);
   });
 
@@ -654,7 +654,7 @@ describe('teamrig idle-close', () => {
     await new SessionRecordStore(alpha.kit.files, { sessions: SESSIONS }).write('alpha', { claudePid: CLAUDE.pid, hostSession: CLAUDE_SESSION, at: new Date(NOW - 2 * MINUTE_MS).toISOString() });
     const kept = await idleClose(alpha);
     assert.equal(kept.code, 0, kept.stderr.join('\n'));
-    assert.match(kept.stdout.join('\n'), /^KEPT app-alpha \(session alpha\) has been quiet 2 min; it closes after 30/);
+    assert.match(kept.stdout.join('\n'), /^KEPT app-alpha \(session alpha\) has been quiet 2 min; it closes after 15/);
     assert.deepEqual(alpha.processes.ends, []);
   });
 
@@ -823,7 +823,7 @@ describe('teamrig idle-close', () => {
     await store.setState('alpha', { phase: 'ready', task: 'T3', at: new Date(ready.kit.clock.now()).toISOString(), tokens: 40_000, noticed: true, transcript: null, claudePid: CLAUDE.pid });
     const kept = await idleClose(ready);
     assert.equal(kept.code, 0, kept.stderr.join('\n'));
-    assert.match(kept.stdout.join('\n'), /^KEPT app-alpha \(session alpha\) has been quiet 0 min; it closes after 30 \(open\.headroom\.closeIdleMinutes\)/);
+    assert.match(kept.stdout.join('\n'), /^KEPT app-alpha \(session alpha\) has been quiet 0 min; it closes after 15 \(open\.headroom\.closeIdleMinutes\)/);
     assert.deepEqual(ready.processes.ends, []);
   });
 
@@ -871,7 +871,7 @@ describe('work it can start never keeps a quiet session for good (T1247, #1354)'
     const kept = await idleClose(alpha);
     assert.equal(kept.code, 0, kept.stderr.join('\n'));
     assert.deepEqual(kept.stdout, [
-      'KEPT app-alpha (session alpha) has work it can start (T1) and has been quiet 75 min: the idle pass wakes it for that work, and closes it if it stays quiet 30 min after (open.headroom.closeIdleMinutes)',
+      'KEPT app-alpha (session alpha) has work it can start (T1) and has been quiet 75 min: the idle pass wakes it for that work, and closes it if it stays quiet 15 min after (open.headroom.closeIdleMinutes)',
     ]);
     assertRefused(await close(alpha, ['alpha', '--yes', '--session', 'lead']), /has work it can start \(T1\) and has been quiet 75 min: the idle pass wakes it/);
     assert.deepEqual(alpha.processes.ends, []);
@@ -887,8 +887,8 @@ describe('work it can start never keeps a quiet session for good (T1247, #1354)'
   });
 
   it('keeps a session woken under the threshold ago, and wakes it again for new work or after it worked on past its wake', async () => {
-    const fresh = await quietWithWork({ at: NOW - 20 * MINUTE_MS, ids: ['T1'], posted: true });
-    assert.deepEqual((await idleClose(fresh)).stdout, ['KEPT app-alpha (session alpha) has work it can start (T1), woken for it at 09:40 UTC: it closes at 10:10 UTC if still quiet']);
+    const fresh = await quietWithWork({ at: NOW - 10 * MINUTE_MS, ids: ['T1'], posted: true });
+    assert.deepEqual((await idleClose(fresh)).stdout, ['KEPT app-alpha (session alpha) has work it can start (T1), woken for it at 09:50 UTC: it closes at 10:05 UTC if still quiet']);
 
     const handed = await quietWithWork({ at: NOW - 61 * MINUTE_MS, ids: ['T1'], posted: true });
     ok(await handed.kit.run(['add', '--title', 'Fix the outage', '--description', 'what and why', '--priority', 'p1', '--owner', 'alpha', '--session', 'lead']));
@@ -902,8 +902,8 @@ describe('work it can start never keeps a quiet session for good (T1247, #1354)'
   });
 
   it('wakes again, in mode on, a session whose wake posted no line (a dry-run mark, a failed post) once it is the threshold old, never closing it', async () => {
-    const fresh = await quietWithWork({ at: NOW - 20 * MINUTE_MS, ids: ['T1'], posted: false });
-    assert.deepEqual((await idleClose(fresh)).stdout, ['KEPT app-alpha (session alpha) has work it can start (T1), woken for it at 09:40 UTC: it closes at 10:10 UTC if still quiet']);
+    const fresh = await quietWithWork({ at: NOW - 10 * MINUTE_MS, ids: ['T1'], posted: false });
+    assert.deepEqual((await idleClose(fresh)).stdout, ['KEPT app-alpha (session alpha) has work it can start (T1), woken for it at 09:50 UTC: it closes at 10:05 UTC if still quiet']);
 
     const unposted = await quietWithWork({ at: NOW - 61 * MINUTE_MS, ids: ['T1'], posted: false });
     assert.deepEqual((await idleClose(unposted)).stdout, [
