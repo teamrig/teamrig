@@ -258,7 +258,7 @@ type EntryFields = Readonly<Record<string, string | number | boolean | Readonly<
 export function entryRecord(entry: RestoreEntry): EntryFields {
   const { apiError } = entry;
   return {
-    claudeSession: entry.hostSession,
+    hostSession: entry.hostSession,
     projectDir: entry.projectDir,
     transcriptPath: entry.transcriptPath,
     entrypoint: entry.entrypoint,
@@ -334,8 +334,9 @@ export function parseEntry(text: string): RestoreEntry | undefined {
 }
 
 /**
- * The entry an `entryRecord` object holds; undefined when it is of another shape. The files carry no format, so a
- * later teamrig's entry, naming the session `hostSession` (T4762), is told by that field alone.
+ * The entry an `entryRecord` object holds; undefined when it is of another shape. The files carry no format: one
+ * names the session `hostSession` (written since T6416, read since T4762) or, written by an older teamrig,
+ * `claudeSession`, and the field alone tells them apart.
  */
 export function entryOfRecord(record: JsonRecord): RestoreEntry | undefined {
   const hostSession = hostSessionOf(record, 'claudeSession');
