@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { MS_PER_MINUTE } from '../core/time.ts';
 import { formatConfig } from '../config/load.ts';
+import { loadShippedHosts } from '../composition/host-ports.ts';
+import { hostDeps } from '../testing/adapter-deps.ts';
 import { MeetingSchedule, readMeetings, type ScheduledMeeting } from '../meeting/schedule.ts';
 import { SPOTLIGHT_VARS } from '../meeting/spotlight.ts';
 import { MeetingStore } from '../meeting/state.ts';
@@ -415,6 +417,63 @@ describe('runCli: meeting start <id>', () => {
     assert.match(said(own), /MEETING in this tab: messages to app-alpha are held but CRITICAL ones\. The owner starts meeting M1 now/);
     assert.doesNotMatch(said(own), /TOLD alpha/);
     assert.deepEqual(await asksOf(kit, 'alpha'), []);
+  });
+
+  // T7554: every way the owner or a session starts the met session's meeting, so a route the specs never ran cannot
+  // leave its tab unwoken again (T7553).
+  it('wakes the session met from every route but its own agent, whose tab prints the prompt in place, on every AI CLI host', async () => {
+    const routes: readonly (readonly [string, Record<string, string>, 'prints' | 'wakes'])[] = [
+      ["alpha's own Claude Code agent", { CLAUDECODE: '1', TEAMRIG_SESSION: 'alpha' }, 'prints'],
+      ["alpha's own Codex CLI agent", { CODEX_THREAD_ID: 'thread-alpha', TEAMRIG_SESSION: 'alpha' }, 'prints'],
+      ["alpha's own Antigravity CLI agent", { ANTIGRAVITY_CONVERSATION_ID: 'conversation-alpha', TEAMRIG_SESSION: 'alpha' }, 'prints'],
+      ["bravo's Codex CLI agent", { CODEX_THREAD_ID: 'thread-bravo', TEAMRIG_SESSION: 'bravo' }, 'wakes'],
+      ["bravo's Antigravity CLI agent", { ANTIGRAVITY_CONVERSATION_ID: 'conversation-bravo', TEAMRIG_SESSION: 'bravo' }, 'wakes'],
+      ["a ! line in bravo's tab", { CLAUDECODE: '1', TEAMRIG_SESSION: 'bravo' }, 'wakes'],
+      ["the person's terminal with TEAMRIG_SESSION alpha", { TEAMRIG_SESSION: 'alpha' }, 'wakes'],
+      ["the pane's button in the lead's tab", { TEAMRIG_SESSION: 'lead' }, 'wakes'],
+      ['an agent with no session of the team', { CLAUDECODE: '1' }, 'wakes'],
+    ];
+    // Every host adapter teamrig ships with, as a real run loads them, so each host's own mark tells its agent's run.
+    const shippedHosts = await loadShippedHosts(hostDeps().run);
+    for (const [where, env, expected] of routes) {
+      const kit = await team();
+      await booked(kit, '--session', 'lead');
+      const result = await kit.run(['meeting', 'start', 'M1', '--session', 'alpha'], { ...(await alphaRuns(kit)), env, shippedHosts });
+      assert.equal(result.code, EXIT.ok, `${where}: ${said(result)}`);
+      assert.equal((await stored(kit, 'M1'))?.status, 'started', where);
+      if (expected === 'prints') {
+        assert.match(said(result), /MEETING in this tab: .+ The owner starts meeting M1 now/, where);
+        assert.deepEqual(await asksOf(kit, 'alpha'), [], `${where}: no wake of a tab already in its turn`);
+        continue;
+      }
+      assert.doesNotMatch(said(result), /MEETING in this tab/, where);
+      assert.match(said(result), /^TOLD alpha$/m, where);
+      assert.match(said(result), /^WAKES app-alpha with the meeting's opening prompt once its tab is idle/m, where);
+      assert.equal((await asksOf(kit, 'alpha')).length, 1, `${where}: the tab wakes with the opening prompt`);
+      assert.ok((await inboxOf(kit, 'alpha')).some((line) => line.includes('The owner starts meeting M1 now')), where);
+    }
+  });
+
+  it("opens the session met's closed tab when the person starts its meeting as it from a terminal", async () => {
+    const kit = await team();
+    await booked(kit, '--session', 'lead');
+    const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
+    const result = await kit.run(['meeting', 'start', 'M1', '--session', 'alpha'], { platform: 'win32', processes, probe: new FakePathProbe({ folders: [APP] }) });
+    assert.equal(result.code, EXIT.ok, said(result));
+    assert.doesNotMatch(said(result), /MEETING in this tab/);
+    assert.match(said(result), /^OPENED app-alpha \(session alpha\) in a new Windows Terminal tab .+; its first prompt opens the meeting$/m);
+    const args = processes.started[0]?.args ?? [];
+    assert.match(decodePrompt(args[args.indexOf('--encoded-prompt') + 1] ?? '') ?? '', /The owner starts meeting M1 now/);
+  });
+
+  it('posts the inbox line but no ask while wake.enabled is false, when the person starts the meeting as the session met', async () => {
+    const kit = await team({ ...TEAM, wake: { enabled: false } });
+    await booked(kit, '--session', 'lead');
+    const result = await kit.run(['meeting', 'start', 'M1', '--session', 'alpha'], await alphaRuns(kit));
+    assert.equal(result.code, EXIT.ok, said(result));
+    assert.equal(result.stdout.at(-1), 'NOT WOKEN app-alpha: wake.enabled is false on the team, so the meeting waits in its inbox for its next prompt');
+    assert.deepEqual(await asksOf(kit, 'alpha'), []);
+    assert.ok((await inboxOf(kit, 'alpha')).some((line) => line.includes('The owner starts meeting M1 now')));
   });
 
   it('focuses the session met in its own launch terminal, and says how to watch one that runs headless (T5093)', async () => {
