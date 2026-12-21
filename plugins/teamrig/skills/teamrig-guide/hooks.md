@@ -520,8 +520,8 @@ allow, in a mode that asks, or a check of its own that always asks): `hook promp
   `teamrig worktree remove` (no `--base`), `teamrig pr approve|merge <owner/name#n> --head <full 40-hex head>
   [--session <you>] [--check]` from a tab bound to you, for a session that has a leader (a root team's lead keeps the
   check: no one approves its landings), a teamrig command that only reads (`list`, `show`, `budget`, `doctor`...; not
-  `secrets message`, nor `sessions` or `setup scan` with `--project`, which open a path you name), a register or inbox
-  command (`start`, `add`, `set`, `inbox`...), a
+  `secrets message` or `secrets file`, nor `sessions` or `setup scan` with `--project`, which open a path you name), a
+  register or inbox command (`start`, `add`, `set`, `inbox`...), a
   `git commit` with its hooks running (only `-a -s -q -m -F` and paths), or a `git push [-u] [-q] <remote> <branch>`
   of a task branch you own (`t<id>-...`) to a remote the repository names, never a protected branch, and only while
   git pushes it to the remote branch of its own name. A rebased branch goes back to that same branch, so its review
