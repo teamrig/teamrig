@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { posix, win32 } from 'node:path';
-import type { TranscriptFolders } from '../../../plugin-api/index.ts';
+import type { TranscriptFolders, TranscriptPlaces } from '../../../plugin-api/index.ts';
 import { MemoryTranscripts } from '../../../testing/memory-transcripts.ts';
 import { hostPaths } from './paths.ts';
 import { antigravitySessionTranscripts, antigravityTranscriptFiles } from './transcript-files.ts';
@@ -88,6 +88,8 @@ describe('Antigravity CLI transcriptFiles', () => {
     const linuxSessions = antigravityTranscriptFiles(hostPaths('linux'), 'linux').of(world(), HOME) ?? assert.fail('brain folder is known');
     assert.equal(linuxSessions.resumeFolderOf(fullLog(BRAIN, A), '', PROJECT), PROJECT);
     assert.equal(linuxSessions.resumeFolderOf(posix.join(BRAIN, A, '.system_generated', 'logs', 'transcript.jsonl'), '', PROJECT), undefined);
+    assert.equal(linuxSessions.resumeFolderOf(posix.join(BRAIN, A, '.system_generated', 'other', 'transcript_full.jsonl'), '', PROJECT), undefined);
+    assert.equal(linuxSessions.resumeFolderOf(posix.join(BRAIN, A, 'other', 'logs', 'transcript_full.jsonl'), '', PROJECT), undefined);
     assert.equal(linuxSessions.resumeFolderOf(posix.join(BRAIN, 'not-a-uuid', '.system_generated', 'logs', 'transcript_full.jsonl'), '', PROJECT), undefined);
     assert.equal(linuxSessions.resumeFolderOf(posix.join('/', 'other', A, '.system_generated', 'logs', 'transcript_full.jsonl'), '', PROJECT), undefined);
 
@@ -103,9 +105,12 @@ describe('Antigravity CLI transcriptFiles', () => {
     const winHome = win32.join('C:', 'people', 'sam');
     const winBrain = win32.join(winHome, '.gemini', 'antigravity-cli', 'brain');
     const file = fullLog(winBrain, A, win32);
-    const files = new MemoryTranscripts();
-    files.set(file, '{"type":"USER_INPUT"}\n', SINCE);
-    const sessions = antigravityTranscriptFiles(hostPaths('win32'), 'win32').of(files, winHome) ?? assert.fail('win32 brain folder is known');
+    const places: TranscriptPlaces = {
+      entries: async (dir) => (dir === winBrain ? [{ name: A, folder: true, changedAt: SINCE }] : []),
+      changedAt: async (candidate) => (candidate === file ? SINCE : undefined),
+      read: async () => Buffer.alloc(0),
+    };
+    const sessions = antigravityTranscriptFiles(hostPaths('win32'), 'win32').of(places, winHome) ?? assert.fail('win32 brain folder is known');
     assert.deepEqual(await sessions.sessionsSince(SINCE), [{ hostSession: A, main: [file], subagents: [] }]);
     assert.equal(await sessions.fileOf(A, undefined), file);
   });
