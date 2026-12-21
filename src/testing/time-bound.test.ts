@@ -39,7 +39,7 @@ describe('assertGrowsLinearly', () => {
       () => assertGrowsLinearly('quadratic', work.make, work.read, { base: 4000, tries: 3, now: work.now }),
       (error: unknown) =>
         error instanceof Error &&
-        error.message === 'quadratic: 8x the input took 64.0x the time (16.0 ms, then 1024.0 ms; the bound is 24x) in each of 3 tries',
+        error.message === 'quadratic: 8x the input took 64.0x the time (16.0 ms, then 1024.0 ms; the bound is 40x) in each of 3 tries',
     );
     assert.equal(work.reads.length, 9);
   });
@@ -96,6 +96,13 @@ describe('assertGrowsLinearly', () => {
       () => assertGrowsLinearly('slow', slow.make, slow.read, { base: 1, tries: 1, now: slow.now }),
       /took 100\.0x the time/,
     );
+  });
+
+  it('passes a quick linear read whose large input leaves the cache, at 3.2 times the cost per byte (T7195)', () => {
+    // The CI read: six doublings leave the small read under 3 ms and in the cache, and the large one costs 25.6x.
+    const work = fakeWork((scale) => scale * 0.01 * (scale > 64 ? 3.2 : 1));
+    assertGrowsLinearly('cache', work.make, work.read, { base: 1, tries: 1, now: work.now });
+    assert.deepEqual(work.reads, [1, 1, 2, 4, 8, 16, 32, 512, 64, 512]);
   });
 
   it('passes a factor and a bound of its own', () => {
