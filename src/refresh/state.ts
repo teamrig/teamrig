@@ -1,16 +1,16 @@
 import { isEffortLevel, type EffortLevel } from '../config/types.ts';
 import { isNonNegativeInteger, isRecord, stringField, type JsonRecord } from '../core/guards.ts';
-import { hostSessionOf, legacyHostSessionRecord } from '../core/host-session.ts';
+import { hostSessionOf } from '../core/host-session.ts';
 import { parseObject, recordVersion, toJsonlLine, VERSION_FIELD } from '../core/jsonl.ts';
 
 /** The format of the refresh files this code reads and writes; a file in another format reads as absent. */
 export const REFRESH_FORMAT = 1;
 /**
- * The format a later teamrig writes the two restart files in (the restart request and the parked restart), naming
- * the tab `hostSession` (T4762, src/core/host-session.ts): read from now on and written by none yet, so every tab
- * reads it before the first one writes it. The lead's request and the kept crons name no tab and stay exact.
+ * The format the two restart files (the restart request and the parked restart) are written in: it names the tab
+ * `hostSession` (T6416, src/core/host-session.ts), and every teamrig since T4762 reads it. Their `REFRESH_FORMAT`
+ * files named it `claudeSession` and are still read. The lead's request and the kept crons name no tab and stay exact.
  */
-export const REFRESH_RESTART_NEXT_FORMAT = 2;
+export const REFRESH_RESTART_FORMAT = 2;
 
 /**
  * The format of the state file (`<id>.json`): 2 adds the `baseline` of a fresh start, 3 added a `largeWindow` that
@@ -194,11 +194,11 @@ function recordOf(text: string): JsonRecord | undefined {
   return record !== undefined && record[VERSION_FIELD] === REFRESH_FORMAT ? record : undefined;
 }
 
-/** A restart file as an object, in this format or the next; undefined for a damaged file or another format. */
+/** A restart file as an object, in its format or the one before; undefined for a damaged file or another format. */
 function restartRecordOf(text: string): JsonRecord | undefined {
   const record = parseObject(text.trim());
   const format = record?.[VERSION_FIELD];
-  return format === REFRESH_FORMAT || format === REFRESH_RESTART_NEXT_FORMAT ? record : undefined;
+  return format === REFRESH_FORMAT || format === REFRESH_RESTART_FORMAT ? record : undefined;
 }
 
 /** A state file's record: format 1, 2 or 3; undefined for a damaged file or another format. */
@@ -396,7 +396,7 @@ export function parseRestartRequest(text: string): RestartRequest | undefined {
 }
 
 export function formatRestartRequest(request: RestartRequest): string {
-  return toJsonlLine(legacyHostSessionRecord({ [VERSION_FIELD]: REFRESH_FORMAT, ...request }, 'claudeSession'));
+  return toJsonlLine({ [VERSION_FIELD]: REFRESH_RESTART_FORMAT, ...request });
 }
 
 /** A parked restart file's content; undefined when it is damaged or from a format this code does not read. */
@@ -411,7 +411,7 @@ export function parseParkedRestart(text: string): ParkedRestart | undefined {
 }
 
 export function formatParkedRestart(parked: ParkedRestart): string {
-  return toJsonlLine(legacyHostSessionRecord({ [VERSION_FIELD]: REFRESH_FORMAT, ...parked }, 'claudeSession'));
+  return toJsonlLine({ [VERSION_FIELD]: REFRESH_RESTART_FORMAT, ...parked });
 }
 
 /** The tab fields of a restart file; undefined when one is missing or of the wrong type. */
