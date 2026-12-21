@@ -5,6 +5,8 @@ import { projectTranscriptPath } from '../adapters/hosts/claude-code/transcript-
 import type { HostSource } from '../composition/host-ports.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { MeetingSchedule, type ScheduledMeeting } from '../meeting/schedule.ts';
+import type { ProcessInfo } from '../open/session-processes.ts';
+import { keepShellArgv } from '../open/tab-shell.ts';
 import { bareHost } from '../testing/bare-host.ts';
 import type { RestoreEntry } from '../restore/entry.ts';
 import { RefreshStore } from '../refresh/store.ts';
@@ -113,6 +115,23 @@ async function runningAlpha(idleMinutes = 75, transcript = reply(40_000), record
   return { kit, processes, options };
 }
 
+/** A `teamrig launch` of alpha, as `open` writes it. */
+const ALPHA_LAUNCH = ['node', 'C:\\kit\\main.js', 'launch', 'alpha', '--team', 'app'];
+
+/** The shell `open.tabShell` keeps a tab open with (T7481), started as `pid` by `parentPid`. */
+function keepShell(pid: number, parentPid: number): ProcessInfo {
+  return { pid, parentPid, name: 'powershell.exe', commandLine: keepShellArgv('powershell', ALPHA_LAUNCH).join(' ') };
+}
+
+/** `alpha` with its tab as `open.tabShell` opens it: keep-shell 7900 runs launcher 8000, which runs Claude Code 8100. */
+function keepShelled(alpha: Alpha): Alpha {
+  const processes = new FakeSessionProcesses()
+    .add(keepShell(7900, 7800))
+    .add({ pid: TAB.pid, parentPid: 7900, name: 'node.exe', commandLine: ALPHA_LAUNCH.join(' ') })
+    .add(CLAUDE);
+  return { ...alpha, processes, options: { ...alpha.options, sessionProcesses: processes } };
+}
+
 function close(alpha: Alpha, args: readonly string[]): Promise<CliResult> {
   return alpha.kit.run(['close', ...args], alpha.options);
 }
@@ -178,6 +197,27 @@ describe('teamrig close', () => {
     assert.deepEqual([closed.code, closed.stdout], [EXIT.ok, ['CLOSED second tab of app-alpha (session alpha): launcher 20 (AI CLI process 6900); its own tab runs on']]);
     assert.deepEqual(alpha.processes.ends, [{ pid: 20, how: 'ask' }]);
     assert.ok(alpha.processes.alive(CLAUDE.pid), "the session's own tab runs on");
+  });
+
+  it('closes a second tab open.tabShell keeps open by ending its keep-shell first, so that tab closes too (T7481)', async () => {
+    const alpha = await runningAlpha(1);
+    alpha.processes
+      .add(keepShell(10, 5))
+      .add({ pid: 20, parentPid: 10, name: 'node.exe', commandLine: ALPHA_LAUNCH.join(' ') })
+      .add({ pid: 6900, parentPid: 20, name: 'claude.exe', commandLine: 'claude' });
+    const closed = await close(alpha, ['alpha', '--yes', '--session', 'lead']);
+    assert.equal(closed.code, EXIT.ok, closed.stdout.join('\n'));
+    assert.deepEqual(alpha.processes.ends, [{ pid: 10, how: 'ask' }]);
+    assert.deepEqual([10, 20, 6900].map((pid) => alpha.processes.alive(pid)), [false, false, false]);
+    assert.ok(alpha.processes.alive(CLAUDE.pid), "the session's own tab runs on");
+  });
+
+  it('closes an idle session whose tab open.tabShell keeps open by ending that keep-shell, so the tab closes (T7481)', async () => {
+    const alpha = keepShelled(await runningAlpha());
+    const closed = await close(alpha, ['alpha', '--yes', '--session', 'lead']);
+    assert.equal(closed.code, EXIT.ok, closed.stdout.join('\n'));
+    assert.deepEqual(alpha.processes.ends, [{ pid: 7900, how: 'ask' }]);
+    assert.deepEqual([7900, TAB.pid, CLAUDE.pid].map((pid) => alpha.processes.alive(pid)), [false, false, false]);
   });
 
   it('says which second tab would not end, exits failed, and keeps the AI CLI it could not reach (T7569)', async () => {
@@ -595,6 +635,14 @@ function actsOf(alpha: Alpha): JsonRecord[] {
 }
 
 describe('teamrig idle-close', () => {
+  it('ends the keep-shell of a tab open.tabShell keeps open, so the idle close closes that tab (T7481)', async () => {
+    const alpha = keepShelled(await runningAlpha(75, reply(40_000), undefined, WAKES_P1));
+    const closed = await idleClose(alpha);
+    assert.equal(closed.code, 0, closed.stderr.join('\n'));
+    assert.deepEqual(alpha.processes.ends, [{ pid: 7900, how: 'ask' }]);
+    assert.deepEqual([7900, TAB.pid, CLAUDE.pid].map((pid) => alpha.processes.alive(pid)), [false, false, false]);
+  });
+
   it('closes an idle session as the idle pass, and logs the act with the commit charge before and after', async () => {
     const alpha = await runningAlpha(75, reply(40_000), undefined, WAKES_P1);
     const charged = { ...alpha, options: { ...alpha.options, memory: new FakeHostMemory().lists(ROWS, CHARGE) } };

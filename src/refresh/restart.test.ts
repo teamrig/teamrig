@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { SHELL_RECHECK_MS } from '../open/end-tab.ts';
 import type { ProcessInfo } from '../open/session-processes.ts';
+import { keepShellArgv } from '../open/tab-shell.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { testSessionProcess } from '../testing/host.ts';
@@ -282,6 +283,30 @@ describe('runRestart', () => {
     await runRestart(windows.deps, PLAN);
     assert.deepEqual(windows.processes.ends, [{ pid: CLAUDE.pid, how: 'ask' }]);
     assert.equal(windows.processes.alive(terminal.pid), true);
+  });
+
+  describe('a tab open.tabShell keeps open (T7481)', () => {
+    const LAUNCH = ['node', '/kit/bin/session-launch.mjs', 'launch', 'alpha', '--team', 'app'];
+    const LAUNCHER: ProcessInfo = { pid: 4000, parentPid: 3900, name: 'node.exe', commandLine: LAUNCH.join(' ') };
+    const keepOf = (shell: 'powershell' | 'bash'): ProcessInfo => ({ pid: 3900, parentPid: 1, name: shell === 'powershell' ? 'powershell.exe' : 'bash', commandLine: keepShellArgv(shell, LAUNCH).join(' ') });
+
+    for (const [platform, shell] of [['win32', 'powershell'], ['linux', 'bash']] as const) {
+      it(`on ${platform} a restart into a new tab ends the old tab's keep-shell, so that tab closes`, async () => {
+        const keep = keepOf(shell);
+        const world = await new World({ platform, running: [keep, LAUNCHER, CLAUDE] }).arm({ supervised: false });
+        assert.deepEqual(await runRestart(world.deps, PLAN), { kind: 'restarted', where: 'new tab', endCommand: { kind: 'done' } });
+        assert.deepEqual(world.processes.ends, [{ pid: keep.pid, how: 'ask' }]);
+        assert.deepEqual([keep.pid, LAUNCHER.pid, CLAUDE.pid].map((pid) => world.processes.alive(pid)), [false, false, false]);
+      });
+
+      it(`on ${platform} a supervised restart in the same tab keeps the keep-shell: the launcher starts the fresh session there`, async () => {
+        const keep = keepOf(shell);
+        const world = await new World({ platform, running: [keep, LAUNCHER, CLAUDE] }).arm();
+        assert.equal((await runRestart(world.deps, PLAN)).kind, 'restarted');
+        assert.deepEqual(world.processes.ends, [{ pid: CLAUDE.pid, how: 'ask' }]);
+        assert.deepEqual([keep.pid, LAUNCHER.pid].map((pid) => world.processes.alive(pid)), [true, true]);
+      });
+    }
   });
 
   it('ends nothing when no new tab opens, and says why', async () => {
