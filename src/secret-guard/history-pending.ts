@@ -11,8 +11,8 @@ import type { PromptSecret, PromptSecrets } from './prompt-secrets.ts';
 export interface PendingClean {
   /** When the prompt was blocked, in epoch milliseconds. */
   readonly at: number;
-  /** The Claude Code session that sent it. */
-  readonly claude: string;
+  /** The host session that sent it. */
+  readonly hostSession: string;
   /** The Claude Code folder holding its history. */
   readonly claudeDir: string;
   readonly hashes: readonly string[];
@@ -21,7 +21,8 @@ export interface PendingClean {
 /** What the history-clean log records, as counts and shape ids. */
 export type HistoryEvent = 'blocked' | 'cleaned' | 'settled' | 'expired' | 'failed';
 
-const PENDING_FORMAT = 1;
+/** 2 names the session `hostSession` (T6416); a format 1 record named it `claude` and is still cleaned for. */
+const PENDING_FORMAT = 2;
 const LOG_FORMAT = 1;
 /** A record still pending after this long is dropped: its prompt was written long ago, or never will be. */
 const EXPIRE_MS = 24 * 60 * 60 * 1000;
@@ -57,10 +58,10 @@ export class HistoryPending {
   }
 
   /** At a block: records the prompt as pending, then cleans; the clean, or undefined when it failed (logged). */
-  async blocked(claude: string, claudeDir: string, found: readonly PromptSecret[]): Promise<HistoryClean | undefined> {
+  async blocked(hostSession: string, claudeDir: string, found: readonly PromptSecret[]): Promise<HistoryClean | undefined> {
     const hashes = [...new Set(found.map(({ hash }) => hash))];
     const at = this.clock.now();
-    const record: PendingClean = { at, claude, claudeDir, hashes };
+    const record: PendingClean = { at, hostSession, claudeDir, hashes };
     await this.files.createExclusive(join(this.pendingDir, `${at}-${hashes[0]?.slice(0, 12) ?? 'none'}${RECORD_SUFFIX}`), JSON.stringify({ [VERSION_FIELD]: PENDING_FORMAT, ...record }));
     const shapes = [...new Set(found.map(({ id }) => id))];
     try {
@@ -124,9 +125,9 @@ export class HistoryPending {
 }
 
 /**
- * A pending record from its file; undefined for a damaged or foreign one, which the sweep drops. A later teamrig's
- * record names the session `hostSession` (T4762, src/core/host-session.ts) and is cleaned for all the same: both
- * share the folder until every tab has reloaded, and a record dropped here would leave its secret in the history.
+ * A pending record from its file; undefined for a damaged or foreign one, which the sweep drops. An older teamrig's
+ * record names the session `claude` (src/core/host-session.ts) and is cleaned for all the same: both share the
+ * folder until every tab has reloaded, and a record dropped here would leave its secret in the history.
  */
 function pendingOf(text: string | undefined): PendingClean | undefined {
   const record = text === undefined ? undefined : parseObject(text);
@@ -134,8 +135,8 @@ function pendingOf(text: string | undefined): PendingClean | undefined {
     return undefined;
   }
   const at = numberField(record, 'at');
-  const claude = hostSessionOf(record, 'claude');
+  const hostSession = hostSessionOf(record, 'claude');
   const claudeDir = stringField(record, 'claudeDir');
   const hashes = record['hashes'];
-  return at === undefined || claude === undefined || claudeDir === undefined || !isStringArray(hashes) ? undefined : { at, claude, claudeDir, hashes };
+  return at === undefined || hostSession === undefined || claudeDir === undefined || !isStringArray(hashes) ? undefined : { at, hostSession, claudeDir, hashes };
 }

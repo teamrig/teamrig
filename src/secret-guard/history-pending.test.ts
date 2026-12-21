@@ -100,19 +100,19 @@ describe('HistoryPending', () => {
     assert.deepEqual(events(files), ['blocked', 'expired', 'expired']);
   });
 
-  it('writes the pending record as it does today, naming the session claude (T4762)', async () => {
+  it('writes the pending record as format 2, naming the session hostSession (T6416)', async () => {
     const files = new MemoryFiles({ [places.history]: KEEP });
     await new HistoryPending(files, new FakeClock(BLOCKED_AT), secrets, KIT).blocked('c1', CLAUDE_DIR, found);
 
     assert.deepEqual(
       pendingNames(files).map((path) => files.get(path)),
-      [`{"v":1,"at":${Date.parse(BLOCKED_AT)},"claude":"c1","claudeDir":"${CLAUDE_DIR}","hashes":${JSON.stringify(HASHES)}}`],
+      [`{"v":2,"at":${Date.parse(BLOCKED_AT)},"hostSession":"c1","claudeDir":"${CLAUDE_DIR}","hashes":${JSON.stringify(HASHES)}}`],
     );
   });
 
-  it('cleans for a record a later teamrig wrote, naming the session hostSession (T4762)', async () => {
-    const later = `{"v":2,"at":${Date.parse(BLOCKED_AT)},"hostSession":"c1","claudeDir":"${CLAUDE_DIR}","hashes":${JSON.stringify(HASHES)}}`;
-    const files = new MemoryFiles({ [places.history]: KEEP + entry(blockedPrompt), [`${KIT}/history-clean/pending/1-later.json`]: later });
+  it('cleans for a record an older teamrig wrote, naming the session claude (T6416)', async () => {
+    const older = `{"v":1,"at":${Date.parse(BLOCKED_AT)},"claude":"c1","claudeDir":"${CLAUDE_DIR}","hashes":${JSON.stringify(HASHES)}}`;
+    const files = new MemoryFiles({ [places.history]: KEEP + entry(blockedPrompt), [`${KIT}/history-clean/pending/1-older.json`]: older });
     const clock = new FakeClock(BLOCKED_AT);
     clock.advance(MINUTE);
 
