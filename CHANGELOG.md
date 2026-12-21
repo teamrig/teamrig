@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.593.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.592.0...teamrig-v0.593.0) (2026-12-21)
+
+
+### Features
+
+* **antigravity-cli:** the launcher ranks agy's modes plan, accept-edits, auto for the sandbox writer (T7544) ([c2d2a0b](https://github.com/teamrig/teamrig/commit/c2d2a0bb57c59ef388cace46be18f83243b84373))
+
+
+### Bug Fixes
+
+* **delivery:** a fresh line shell's start is bounded apart from its first script (T5667) ([18c34eb](https://github.com/teamrig/teamrig/commit/18c34eb99966fb46c1ac6e5d20a5dae584b20856))
+* **meetings:** a started meeting lists when it was held, its booked slot after (T7554) ([e3f86af](https://github.com/teamrig/teamrig/commit/e3f86af4328ef460101f4e61da6effead23a798f))
+
 ## [0.592.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.591.0...teamrig-v0.592.0) (2026-12-21)
 
 
