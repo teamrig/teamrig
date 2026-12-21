@@ -240,8 +240,8 @@ export const declaration: HostDeclaration = {
     'plugin.cli-on-path': UNPROVED,
     'budget.transcripts': {
       kind: 'partial',
-      missing: 'helper/subagent thread split and disk discovery outside hook transcriptPath',
-      notice: 'reads agy transcript_full.jsonl steps (USER_INPUT, PLANNER_RESPONSE, GENERIC); helper threads are not split yet',
+      missing: 'helper/subagent thread split and per-project transcript filtering',
+      notice: 'discovers and reads agy brain/<id>/.system_generated/logs/transcript_full.jsonl; helper threads are not split yet and transcripts carry no project folder',
       proofs: [WIN_TRANSCRIPT_PROOF],
     },
     'budget.usage': {
