@@ -292,6 +292,26 @@ describe('runCli: meeting move, end and drop', () => {
     assert.deepEqual(ended.stdout, ['ENDED M1 done, Tue 01-08 14:00 UTC, 30 min, alpha | the release plan']);
   });
 
+  it('tells those joining when the session met ends or drops a started meeting, not the session itself (T7554)', async () => {
+    const kit = await team();
+    await booked(kit, '--with', 'bravo', '--session', 'lead');
+    await kit.run(['meeting', 'schedule', '--meets', 'alpha', '--with', 'bravo', '--at', '2030-01-08 15:00', '--about', 'the pane', '--session', 'lead']);
+    const probe = new FakePathProbe({ folders: [APP] });
+    assert.equal((await kit.run(['meeting', 'start', 'M1', '--session', 'lead'], { probe })).code, EXIT.ok);
+    const ended = await kit.run(['meeting', 'end', 'M1', '--note', 'ship on Friday', '--session', 'alpha']);
+    assert.equal(ended.code, EXIT.ok, said(ended));
+    assert.deepEqual(ended.stdout.slice(1), ['TOLD bravo']);
+    assert.equal((await kit.run(['meeting', 'start', 'M2', '--session', 'lead'], { probe })).code, EXIT.ok);
+    const dropped = await kit.run(['meeting', 'drop', 'M2', '--note', 'settled by mail', '--session', 'alpha']);
+    assert.equal(dropped.code, EXIT.ok, said(dropped));
+    assert.deepEqual(dropped.stdout.slice(1), ['TOLD bravo']);
+    const bravo = await inboxOf(kit, 'bravo');
+    assert.ok(bravo.some((line) => line.endsWith('Meeting M1 with the owner (Tue 01-08 14:00 UTC) ended: ship on Friday')), bravo.join('\n'));
+    assert.ok(bravo.some((line) => line.endsWith('Meeting M2 with the owner (Tue 01-08 15:00 UTC) is dropped: settled by mail')), bravo.join('\n'));
+    const alpha = await inboxOf(kit, 'alpha');
+    assert.ok(!alpha.some((line) => line.includes(' ended: ') || line.includes(' is dropped: ')), alpha.join('\n'));
+  });
+
   it('drops a meeting only with a note, tells those it meets why, and refuses another session', async () => {
     const kit = await team();
     await booked(kit, '--session', 'lead');
