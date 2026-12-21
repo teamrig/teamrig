@@ -112,7 +112,7 @@ describe('the read entry', () => {
     const hash: read.LineHash = (line) => `fake:${line}`;
     const lines = read.inboxLines('- 2030-01-07 09:00 lead: first\r\n- 2030-01-07 10:00 lead: second\r\n');
     const marks = read.readMarks(
-      `${JSON.stringify({ v: read.MARK_VERSION, area: 'alpha', line: 1, at: '2030-01-07T09:30:00.000Z', claudeSession: null, lastLineHash: hash(lines[0] ?? '') })}\n`,
+      `${JSON.stringify({ v: read.MARK_VERSION, area: 'alpha', line: 1, at: '2030-01-07T09:30:00.000Z', hostSession: null, lastLineHash: hash(lines[0] ?? '') })}\n`,
     );
     const unread = read.unreadOf('alpha', lines, read.indexMarks(marks.marks).byArea.get('alpha') ?? null, hash);
     assert.deepEqual([unread.resume, unread.lines], ['grew', ['- 2030-01-07 10:00 lead: second']]);
