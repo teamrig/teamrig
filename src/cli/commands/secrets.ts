@@ -1,11 +1,13 @@
 import { resolve } from 'node:path';
 import { secretGuardOf, secretPatternsOf } from '../../hooks/secret-guard.ts';
 import { CommitScanner, type CommitFinding } from '../../secret-guard/commit-scan.ts';
+import { secretFindersOf } from '../../secret-guard/finders.ts';
 import { messageLines, type CommitAdds, type TagMessage } from '../../secret-guard/git-adds.ts';
 import { pushRanges, rangeArgs } from '../../secret-guard/push-range.ts';
 import { MIN_GIT, versionText } from '../../requirements/requirements.ts';
-import { secretRulesOf } from '../../secret-guard/rules.ts';
+import { secretRulesOf, type SecretRules } from '../../secret-guard/rules.ts';
 import { MAX_TAG_DEPTH } from '../../secret-guard/secrets-git.ts';
+import { textFindings } from '../../secret-guard/text-scan.ts';
 import { UsageError, noPositionals, onePositional, type ParsedArgs } from '../args.ts';
 import { secretFilesOf } from '../secret-files.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
@@ -45,6 +47,28 @@ export async function message(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
   }
   refuseFound('the commit message holds', (await scannerOf(runtime, runtime.cwd)).message(messageLines(text)), 'take it out of the message');
   runtime.out.stdout('OK no secret in the commit message');
+  return EXIT.ok;
+}
+
+/**
+ * `secrets file <file>`: the secrets a file holds, for a file no git hook scans (a fixture, an eval scenario): by the
+ * read-time redactor's finders, so the built-in shapes, the team's `register.secretPatterns` and a secret variable's
+ * value, over the whole file, a commit's cut line included. Any one is REFUSED, exit 2, named by line and shape, never
+ * by value. A file names its own place, so it needs no repository.
+ */
+export async function file(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
+  const typed = onePositional(args, 'file');
+  const path = resolve(runtime.cwd, typed);
+  const text = await runtime.files.read(path);
+  if (text === undefined) {
+    throw new Error(`no file at ${path}`);
+  }
+  const findings = textFindings(text, secretFindersOf(await rulesOf(runtime))).map(({ line, description }) => ({
+    where: line === undefined ? typed : `${typed}:${line}`,
+    description,
+  }));
+  refuseFound(`${typed} holds`, findings, `take it out of the file, ${BY_REFERENCE}`);
+  runtime.out.stdout(`OK no secret in ${typed}`);
   return EXIT.ok;
 }
 
@@ -101,10 +125,15 @@ function repoRoot(runtime: CliRuntime): string {
  * Outside a team, or with a config that cannot be read, the defaults still scan: the repo's owner put the hook there.
  */
 async function scannerOf(runtime: CliRuntime, root: string): Promise<CommitScanner> {
-  const load = (await guardLoadOf(undefined, runtime))?.load;
-  const rules = secretRulesOf(secretGuardOf(load), runtime.userHome, runtime.platform, secretFilesOf(runtime), secretPatternsOf(load));
+  const rules = await rulesOf(runtime);
   const git = runtime.secretsGit;
   return new CommitScanner(rules.shapes, rules.paths, root, (revision, path) => git.blob(runtime.cwd, revision, path));
+}
+
+/** The secret rules of the team found from the folder as the guards find it, else the defaults: see `scannerOf`. */
+async function rulesOf(runtime: CliRuntime): Promise<SecretRules> {
+  const load = (await guardLoadOf(undefined, runtime))?.load;
+  return secretRulesOf(secretGuardOf(load), runtime.userHome, runtime.platform, secretFilesOf(runtime), secretPatternsOf(load));
 }
 
 function refuseFound(head: string, findings: readonly CommitFinding[], fix: string): void {

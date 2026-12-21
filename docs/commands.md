@@ -1054,6 +1054,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       pre-push hooks: a secret the staged change, the message or the pushed commits and tags add is REFUSED,
       named by place and shape, never by value; default shapes and paths outside a team, plus the team's own
       inside one
+  secrets file <file>   a whole file no git hook scans (a fixture, an eval scenario), by the shapes the
+      read-time redactor uses, a secret variable's value included; a secret is REFUSED, exit 2, named by line
+      and shape, never by value
   stamp commit <file>   for git's commit-msg hook: adds Made-with: teamrig <version> and, in a session,
       Made-by naming its program, model and effort to the commit message; commits.stamp false leaves it as written
   worktree add <branch> | --task <T id> [--type <branch type>] [--repo <name>]   makes a session's new worktree the same way every time: fetches

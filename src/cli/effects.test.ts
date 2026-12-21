@@ -201,6 +201,7 @@ const EXPECTED = {
   changes: 'read',
   'secrets staged': 'read',
   'secrets message': 'read',
+  'secrets file': 'read',
   'secrets pushed': 'read',
   'worktree add': 'write',
   'worktree remove': 'write',

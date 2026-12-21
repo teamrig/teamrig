@@ -8407,6 +8407,30 @@ OK no secret in the commit message
 
 A secret is `REFUSED` (exit 2), named by its message line; a message file that is not there is `FAILED` (exit 1).
 
+### teamrig secrets file
+
+Finds the secrets a whole file holds, for a file no git hook scans: a test fixture, an eval scenario, a file about to be
+shared. It judges the file as the secret redactor judges a tool's output of it: the built-in shapes, the team's
+`register.secretPatterns`, and the value of a variable the secret guard calls secret (`secretGuard.envNames` added
+inside a team). Unlike `secrets message`, a commit's cut line does not end the scan. It needs no repository.
+
+Flags: none.
+
+Example:
+
+```sh
+teamrig secrets file evals/scenario.md
+```
+
+Output:
+
+```text
+OK no secret in evals/scenario.md
+```
+
+A secret is `REFUSED` (exit 2), named by the file's line and its shape, never by value; a file that is not there is
+`FAILED` (exit 1).
+
 ### teamrig secrets pushed
 
 For a git pre-push hook: finds the secrets the pushed commits add, in their patches and messages, and the messages of

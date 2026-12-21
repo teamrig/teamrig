@@ -292,6 +292,10 @@ one, the team's `register.secretPatterns` and `secretGuard.paths` are added. `te
 repository's own git folder, and `teamrig kit uninstall` takes out only that block
 ([the commands](../../plugins/teamrig/skills/teamrig-guide/commands.md#teamrig-secrets-staged)).
 
+A file no hook scans, such as a test fixture or an eval scenario before it is frozen or shared, is scanned whole with
+`teamrig secrets file <file>`: the redactor's shapes, the value of a secret variable included, every line, a commit's
+cut line too ([the command](../../plugins/teamrig/skills/teamrig-guide/commands.md#teamrig-secrets-file)).
+
 ## Database writes after a preview
 
 A write to a database run by hand cannot be taken back like a code change, so it should follow counts or a preview
