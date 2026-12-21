@@ -8099,7 +8099,12 @@ prompt, so the key never passes teamrig); and the owner key, where the team has 
 owner proof adapter can make one, as `teamrig owner enrol --yes` does. Outside a team one `NOTE` names the key and
 owner commands for later. An input chosen before is `UNCHANGED` and never asked again; one you skip or leave
 unanswered is a `PENDING` line naming the command that does it. With `--yes` nobody is asked: kit auto-update is
-turned on (`stable`) and the keys are `PENDING`. Last, `STEP hand-off` names what the install could not do for you:
+turned on (`stable`) and the keys are `PENDING`. `STEP self-check` then reads back what a writing run set up, so a
+step that went wrong unseen fails the install rather than leaving an AI CLI that runs without teamrig: the kit home runs
+a current, intact version with its launcher, your PATH as a new terminal gets it holds the kit's `bin` folder, and each
+AI CLI on this machine has teamrig as `teamrig setup hosts` set it up (its plugin list holds teamrig's plugin, or its
+own hooks file holds teamrig's hooks). Each part that is not there is a `FAILED` line with its fix; all there is one
+`OK` line; a preview only says what it will read. Last, `STEP hand-off` names what the install could not do for you:
 after a writing run, each problem `teamrig doctor` finds as a `MISSING` line with its fix (or one `OK` line), then
 `BY HAND`, numbered in the order to take them: each AI CLI's own steps (sign in, trust a folder or its hooks), the
 plugin reload in a session opened before the install, a new terminal (one opened before keeps its old PATH), and each
@@ -8165,6 +8170,8 @@ STEP restore
 STEP inputs
   ASK kit auto-update: whether a session start installs each new verified release itself, on (the stable channel) by default
   NOTE no team here: a team's repository keys and owner key are asked by teamrig key add <owner> and teamrig owner enrol in its project
+STEP self-check
+  PREVIEW the self-check reads back what the install wrote: the kit home, your PATH and teamrig in each AI CLI
 STEP hand-off
   PREVIEW the install's own checks run once it has written, each problem named with its fix
   BY HAND, in this order:

@@ -16,6 +16,7 @@ import { denyLinesStep } from './install-deny-lines.ts';
 import { gitHooksStep } from './install-git-hooks.ts';
 import { restoreStep } from './install-restore.ts';
 import { sandboxLinesStep } from './install-sandbox-lines.ts';
+import { selfCheckStep } from './install-self-check.ts';
 import { statusLineStep } from './install-status-line.ts';
 import { tabTitleStep } from './install-tab-title.ts';
 import { taskUiStep } from './install-task-ui.ts';
@@ -36,7 +37,9 @@ import { hostSetup } from './setup-hosts.ts';
  * where passing them at start costs the session a feature (install-sandbox-lines.ts), then the switch in
  * each that leaves the tab's title to teamrig (install-tab-title.ts), then the logon check and shortcut that restore the sessions after a
  * crash or reboot, once for the machine (install-restore.ts), then the inputs a person chooses or holds: kit
- * auto-update, the team's repository keys and owner key (install-inputs.ts), and last the hand-off: the problems the
+ * auto-update, the team's repository keys and owner key (install-inputs.ts), then the self-check, which reads back the
+ * kit home, the user's PATH and teamrig in each AI CLI and fails the install on each part missing
+ * (install-self-check.ts), and last the hand-off: the problems the
  * install's own checks still find, then, numbered, what its person does by hand in each AI CLI, a new terminal and
  * each one-time step the team waits on (install-hand-off.ts). Without --yes it shows what each step would do
  * and writes nothing; in the person's own terminal it then asks one yes and goes on with it, asking each input left
@@ -94,6 +97,7 @@ async function installSteps(args: ParsedArgs, runtime: CliRuntime, source: KitSo
     onKit('tab title', () => tabTitleStep(runtime, hosts(), write)),
     onKit('restore', () => restoreStep(runtime, write)),
     onKit('inputs', () => inputsStep(runtime, mode)),
+    onKit('self-check', () => selfCheckStep(runtime, hosts(), write, args.common.get('team'))),
     onKit('hand-off', () => handOffStep(runtime, hosts(), write)),
   ];
   const failed = await runInOrder((line) => runtime.out.stdout(line), parts, write);

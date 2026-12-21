@@ -59,13 +59,19 @@ export async function hostSetup(runtime: CliRuntime, name: string, ports: HostPo
     case 'own files':
       return ownFilesSetup(runtime, name, ports, write, team);
     case 'program': {
-      const { plugin } = ports;
-      if (!isUnsupported(plugin) && plugin.installSteps !== undefined) {
+      const plugin = installingPlugin(ports);
+      if (plugin !== undefined) {
         return pluginSetup(runtime, name, ports, plugin, presence.program, write);
       }
       return ownFilesSetup(runtime, name, ports, write, team);
     }
   }
+}
+
+/** The host's plugin port when its program installs teamrig's plugin, so its setup goes through it; else undefined. */
+export function installingPlugin(ports: HostPorts): HostPlugin | undefined {
+  const { plugin } = ports;
+  return !isUnsupported(plugin) && plugin.installSteps !== undefined ? plugin : undefined;
 }
 
 /** The host's program as this machine runs it, and its name as a person types it. */
@@ -99,10 +105,16 @@ export async function hostPresence(runtime: CliRuntime, ports: HostPorts): Promi
   return { kind: 'program', program: { found: found.program, name: launcher.program } };
 }
 
+/** Where `file` of the host's plugins folder is; undefined when the host names no plugins folder. */
+export function pluginFilePath(runtime: Pick<CliRuntime, 'userHome'>, ports: HostPorts, file: string): string | undefined {
+  const folder = isUnsupported(ports.paths) ? undefined : ports.paths.pluginsFolder(runtime.userHome);
+  return folder === undefined ? undefined : join(folder, file);
+}
+
 /** The text of `file` in the host's plugins folder; empty when the host names no folder or the file is not there. */
 export async function pluginFileText(runtime: CliRuntime, ports: HostPorts, file: string): Promise<string> {
-  const folder = isUnsupported(ports.paths) ? undefined : ports.paths.pluginsFolder(runtime.userHome);
-  return folder === undefined ? '' : ((await runtime.files.read(join(folder, file))) ?? '');
+  const path = pluginFilePath(runtime, ports, file);
+  return path === undefined ? '' : ((await runtime.files.read(path)) ?? '');
 }
 
 /** Installs teamrig's plugin through the host's own program, unless its plugin list already holds teamrig. */
