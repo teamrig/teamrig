@@ -8981,6 +8981,9 @@ Flags:
   whose checks waited over a minute for the lock (see above).
 - `--detach`: return at once with `QUEUED <id>` and run the step hidden, its output in a log and its start and end in
   the session's inbox (see above); refused with `--pre-push` and under a live host lock (exit 64).
+- `--after-run <id>`: with `--detach`, park the step until detached run `<id>` of the same session ends, and run it
+  only when that run passed, so a chain of steps wakes the session at its last end or first failure (see above);
+  refused (exit 64) without `--detach`, for a value that is not a run id, and for an id no run of the session holds.
 - `--detached-run <id>`: the hidden run `--detach` or a hand-over starts, `<id>` its `<UTC yyyymmdd-hhmmss>-<pid>`; set
   by them only, so another value is refused (exit 64), as is `--detach` with it.
 - `--dispatch`: the team's hidden dispatcher that runs the parked steps (see above); started by `--detach` and the
