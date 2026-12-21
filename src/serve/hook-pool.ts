@@ -9,10 +9,12 @@ export interface HookThreadAnswer {
 }
 
 /**
- * One hook thread (hook-thread.ts on node): `run` waits until the thread loaded the CLI, then answers one run at a
- * time; it rejects when the thread fails to load, crashes on the run or ends, after which the thread is spent.
+ * One hook thread (hook-thread.ts on node): `loaded` settles once the thread loaded the CLI or failed to; `run`
+ * answers one run at a time and rejects when the thread fails to load, crashes on the run or ends, after which the
+ * thread is spent.
  */
 export interface HookThread {
+  readonly loaded: Promise<void>;
   run(run: HookThreadRun): Promise<HookThreadAnswer>;
   terminate(): void;
 }
@@ -59,6 +61,7 @@ interface Job {
  */
 export function hookPool(parts: HookPoolParts): HookPool {
   const idle: HookThread[] = [];
+  const loading = new Set<HookThread>();
   const running = new Set<Job>();
   const waiting: Job[] = [];
   let started = 0;
@@ -69,22 +72,39 @@ export function hookPool(parts: HookPoolParts): HookPool {
     started -= 1;
   };
 
-  const threadFor = (): HookThread | undefined => {
-    const reused = idle.pop();
-    if (reused !== undefined) {
-      return reused;
-    }
-    if (started >= parts.size) {
-      return undefined;
-    }
+  // A load outlives the call that started it: a call past its cap while the thread loads goes to the client, and the
+  // thread, once loaded, serves the next. Stopping it there would restart every load on a slow host, and none finish.
+  const load = (): void => {
     started += 1;
-    return parts.startThread();
+    const thread = parts.startThread();
+    loading.add(thread);
+    thread.loaded.then(
+      () => {
+        if (loading.delete(thread)) {
+          idle.push(thread);
+          drain();
+        }
+      },
+      () => {
+        if (loading.delete(thread)) {
+          spend(thread);
+          // A load that fails will fail again for the calls still waiting: each goes to the client now.
+          for (const job of waiting.splice(0)) {
+            job.settle({ kind: 'failed' });
+          }
+        }
+      },
+    );
   };
 
   const drain = (): void => {
     while (!closed && waiting.length > 0) {
-      const thread = threadFor();
+      const thread = idle.pop();
       if (thread === undefined) {
+        if (started < parts.size && loading.size < waiting.length) {
+          load();
+          continue;
+        }
         return;
       }
       const job = waiting.shift();
@@ -155,9 +175,10 @@ export function hookPool(parts: HookPoolParts): HookPool {
     run,
     close: () => {
       closed = true;
-      for (const thread of idle.splice(0)) {
+      for (const thread of [...idle.splice(0), ...loading]) {
         thread.terminate();
       }
+      loading.clear();
       for (const job of [...running]) {
         running.delete(job);
         job.thread?.terminate();

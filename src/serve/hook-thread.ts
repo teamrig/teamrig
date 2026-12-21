@@ -65,6 +65,7 @@ export function nodeHookThread(workerScript: URL): HookThread {
   });
   worker.on('exit', (code: number) => fail(thrown === undefined ? new Error(`the hook thread ended with exit ${code}`) : thrown.cause));
   return {
+    loaded,
     run: async (run: HookThreadRun) => {
       await loaded;
       return new Promise<HookThreadAnswer>((resolve, reject) => {
