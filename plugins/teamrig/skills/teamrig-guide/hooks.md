@@ -1016,7 +1016,7 @@ them (`echo "exec approve R1"`). A command word only known when it runs counts o
   on its `-R` repository, before or after the command, and those its words name, else on `GH_REPO` or the folder's
   git remotes (gh's `{owner}/{repo}` and `:owner/:repo` in a `gh api` path too). The reason names
   the teamrig command that writes it with the team's saved key: `teamrig issue reply` for a comment, `issue close`,
-  `issue reopen`, `issue edit`, `issue label` and `issue assign`, `teamrig add --issue` or `teamrig issue open` to
+  `issue reopen`, `issue edit`, `issue label`, `issue assign` and `issue transfer`, `teamrig add --issue` or `teamrig issue open` to
   open an issue, `teamrig pr approve` for an approving review, `teamrig pr merge` to land a pull request, `teamrig
   merge` to land your own branch and `teamrig ci rerun` to run a failed check again; a write no command does is one
   no session can do on the team's saved key, so a person does it by hand or it gets a teamrig command of its own. A

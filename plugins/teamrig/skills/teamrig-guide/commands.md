@@ -2270,10 +2270,7 @@ teamrig issue transfer acme/web#12 --to acme/ui --yes
 Output:
 
 ```text
-ACCESS acme: writes with the token saved as teamrig-gh-acme
-ACCESS acme: writes with the token saved as teamrig-gh-acme
 MOVED acme/web#12 -> acme/ui#40
-REF T120 gh:acme/ui#40
 ```
 
 ### teamrig issue label
