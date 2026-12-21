@@ -12,8 +12,8 @@ import { LIGHT_TEXT } from './commands/queue.ts';
 import { isRecord } from '../core/guards.ts';
 import { pathKey } from '../core/paths.ts';
 import { recordPass } from '../delivery/push-pass.ts';
-import { park, PARKED_AFTER_FORMAT, parkedDirOf, parseParked, PARKED_SUFFIX, type ParkedStep } from '../delivery/parked.ts';
-import { readRunEnd, RUN_END_FORMAT } from '../delivery/run-ends.ts';
+import { park, PARKED_AFTER_FORMAT, PARKED_FORMAT, parkedDirOf, parseParked, PARKED_SUFFIX, type ParkedStep } from '../delivery/parked.ts';
+import { keepRunEnd, readRunEnd, RUN_END_FORMAT } from '../delivery/run-ends.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { APP, CliHarness, CONFIG_PATH, KIT, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { BUSY_HOLDERS, BUSY_HOLDERS_TEXT, FakeHostMemory } from '../testing/fake-host-memory.ts';
@@ -1234,6 +1234,11 @@ function followerOf(after: string): ParkedStep {
   return { v: PARKED_AFTER_FORMAT, id: FOLLOWER_ID, team: 'app', session: 'alpha', what: 'push api', log: join(DETACHED_DIR, `${FOLLOWER_ID}.log`), argv, cwd: APP, env: {}, parkedAt: '2030-01-08T10:05:00.000Z', after };
 }
 
+/** A build of `session` parked as run `id`, waiting for no run. */
+function buildOf(id: string, session: string): ParkedStep {
+  return { v: PARKED_FORMAT, id, team: 'app', session, what: 'build api', log: join(DETACHED_DIR, `${id}.log`), argv: ['queue', '--detached-run', id], cwd: APP, env: {}, parkedAt: '2030-01-08T09:50:00.000Z' };
+}
+
 /** The parked step `id` (T4093), read back as the dispatcher would. */
 function parkedOf(kit: CliHarness, id: string): ParkedStep | undefined {
   const text = kit.files.get(join(parkedDirOf(DETACHED_DIR), `${id}${PARKED_SUFFIX}`));
@@ -1501,6 +1506,48 @@ describe('teamrig queue --detached-run (T2227)', () => {
     await park(kit.files, parkedDirOf(DETACHED_DIR), followerOf('20300108-095000-1111'));
     assert.equal((await kit.run(DETACHED_BUILD, { steps: steps.ends(0) })).code, 0);
     assert.deepEqual(await alphaWakes(kit), [`alpha: queue ${DETACHED_ID} ended: build api: DONE exit 0; log ${DETACHED_LOG}`]);
+  });
+
+  it('queues a step after a run of its session, parked to wait for it, and refuses a run no folder knows or of another session (T7656)', async () => {
+    const { kit, steps } = harness();
+    const before = '20300108-095000-1111';
+    const push = ['queue', '--what', 'push api', '--after-run', before, '--detach', '--', 'git', 'push'];
+    const env = { TEAMRIG_SESSION: 'alpha' };
+    const unknown = await kit.run(push, { steps, env });
+    await park(kit.files, parkedDirOf(DETACHED_DIR), buildOf(before, 'beta'));
+    const others = await kit.run(push, { steps, env });
+    await park(kit.files, parkedDirOf(DETACHED_DIR), buildOf(before, 'alpha'));
+    const queued = await kit.run(push, { steps, env, processes: new FakeProcesses() });
+    assert.deepEqual(
+      [unknown.code, others.code, queued.code, queued.stdout],
+      [EXIT.usage, EXIT.usage, EXIT.ok, [`QUEUED ${DETACHED_ID}: push api runs detached once ${before} passes; log ${DETACHED_LOG}; alpha's inbox gets a line when it starts and when it ends`]],
+    );
+    assert.match(unknown.stderr.join('\n'), /--after-run 20300108-095000-1111: no detached run has that id/);
+    assert.match(others.stderr.join('\n'), /that run is beta's/);
+    const parked = parkedOf(kit, DETACHED_ID);
+    assert.deepEqual([parked?.v, parked?.after, parked?.argv.includes('--after-run')], [PARKED_AFTER_FORMAT, before, true]);
+  });
+
+  it('does not run a step queued after a run that failed or left no end, keeping its own NOT RUN end and waking no one (T7656)', async () => {
+    for (const last of ['FAILED exit 3', undefined]) {
+      const { kit, steps } = harness();
+      const before = '20300108-095000-1111';
+      if (last !== undefined) {
+        await keepRunEnd(kit.files, DETACHED_DIR, { v: RUN_END_FORMAT, id: before, session: 'alpha', last, endedAt: '2030-01-08T09:55:00.000Z' });
+      }
+      const result = await kit.run([...DETACHED_BUILD.slice(0, -4), '--after-run', before, '--', 'npm', 'run', 'build'], { steps });
+      const why = last === undefined ? `${before} ended with no end recorded` : `${before} ended ${last}`;
+      assert.deepEqual([result.code, steps.ran.length, await alphaWakes(kit), await alphaLines(kit)], [EXIT.failed, 0, [], [`queue ${DETACHED_ID} not run: build api: ${why}; log ${DETACHED_LOG}`]]);
+      assert.equal((await readRunEnd(kit.files, DETACHED_DIR, DETACHED_ID))?.last, `NOT RUN: ${why}`, 'a step queued after this one drops too');
+    }
+  });
+
+  it('runs a step queued after a run that passed (T7656)', async () => {
+    const { kit, steps } = harness();
+    const before = '20300108-095000-1111';
+    await keepRunEnd(kit.files, DETACHED_DIR, { v: RUN_END_FORMAT, id: before, session: 'alpha', last: 'DONE exit 0', endedAt: '2030-01-08T09:55:00.000Z' });
+    const result = await kit.run([...DETACHED_BUILD.slice(0, -4), '--after-run', before, '--', 'npm', 'run', 'build'], { steps: steps.ends(0) });
+    assert.deepEqual([result.code, result.stdout.at(-1)], [EXIT.ok, 'DONE exit 0']);
   });
 
   it('tells its session of a failed step with its exit code', async () => {

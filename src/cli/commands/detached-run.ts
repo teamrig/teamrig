@@ -1,6 +1,6 @@
 import { formatRunRecord, RUN_RECORD_FORMAT, runRecordPathOf, type DetachedCommand, type DetachedRunRecord, type LedgerStep } from '../../delivery/detached-runs.ts';
 import { DETACHED_RUN_ID } from '../../delivery/ledger.ts';
-import { PARKED_FORMAT, parkedAfter, parkedDirOf } from '../../delivery/parked.ts';
+import { PARKED_AFTER_FORMAT, PARKED_FORMAT, parkedAfter, parkedDirOf, type ParkedStep } from '../../delivery/parked.ts';
 import { keepRunEnd, passed, RUN_END_FORMAT } from '../../delivery/run-ends.ts';
 import type { HostLock } from '../../delivery/host-lock.ts';
 import { detachedDirOf, detachedLogOf } from '../../delivery/places.ts';
@@ -198,6 +198,8 @@ export interface ParkedRun {
   readonly session: string;
   readonly what: string;
   readonly argv: readonly string[];
+  /** The run of its session it waits for (`queue --after-run`, T7656): the dispatcher holds it until that run ends. */
+  readonly after?: string;
 }
 
 /**
@@ -208,8 +210,8 @@ export interface ParkedRun {
  * does: the rest, credentials too, the run gets from the dispatcher's environment.
  */
 export async function startDetached(runtime: CliRuntime, places: DetachedPlaces, run: ParkedRun): Promise<ExitCode> {
-  const { id, session, what, argv } = run;
-  await parkStep(runtime, places.dir, {
+  const { id, session, what, argv, after } = run;
+  const step: ParkedStep = {
     v: PARKED_FORMAT,
     id,
     team: places.team,
@@ -220,7 +222,9 @@ export async function startDetached(runtime: CliRuntime, places: DetachedPlaces,
     cwd: runtime.cwd,
     env: parkedEnvOf(runtime.env, childEnvOf(runtime).parked),
     parkedAt: new Date(runtime.clock.now()).toISOString(),
-  });
-  runtime.out.stdout(`QUEUED ${id}: ${what} runs detached; log ${places.log}; ${session}'s inbox gets a line when it starts and when it ends`);
+  };
+  await parkStep(runtime, places.dir, after === undefined ? step : { ...step, v: PARKED_AFTER_FORMAT, after });
+  const when = after === undefined ? '' : ` once ${after} passes`;
+  runtime.out.stdout(`QUEUED ${id}: ${what} runs detached${when}; log ${places.log}; ${session}'s inbox gets a line when it starts and when it ends`);
   return EXIT.ok;
 }

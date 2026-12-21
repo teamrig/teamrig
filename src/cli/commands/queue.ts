@@ -27,6 +27,7 @@ import { errorMessage } from '../../core/guards.ts';
 import { heldBackCredentials, withoutCredentials } from '../../core/child-env.ts';
 import { MERGE_FLAGS, MERGE_SWITCHES } from './merge-args.ts';
 import { QUEUE_FLAGS, QUEUE_SWITCHES } from './queue-args.ts';
+import { afterRunOf, afterRunRefusal, refuseUnknownRun } from './queue-after-run.ts';
 import { DISPATCH_SWITCH, dispatch, type DetachedRunners } from './queue-dispatch.ts';
 import { teamLineSampler } from './queue-line-sampler.ts';
 import { stepGuardRefusal } from './queue-step-guards.ts';
@@ -468,12 +469,15 @@ interface DetachedStart {
   readonly what: string;
   readonly words: readonly string[];
   readonly arrivedAt?: number;
+  /** The run of its session it waits for (`--after-run`). */
+  readonly after?: string;
 }
 
 /** Parks the queued step `run` as a `queue --detached-run` of this command's flags (`startDetached`). */
 function startQueueDetached(runtime: CliRuntime, places: DetachedPlaces, args: ParsedArgs, run: DetachedStart): Promise<ExitCode> {
-  const { id, session, what, words, arrivedAt } = run;
-  return startDetached(runtime, places, { id, session, what, argv: detachedArgsOf(args, words, session, id, arrivedAt) });
+  const { id, session, what, words, arrivedAt, after } = run;
+  const argv = detachedArgsOf(args, words, session, id, arrivedAt);
+  return startDetached(runtime, places, after === undefined ? { id, session, what, argv } : { id, session, what, argv, after });
 }
 
 /**
@@ -702,6 +706,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const request = requestOf(args, words, what);
   const declaredMb = declaredMbOf(args);
   const afterFlag = afterFlagOf(args.flags.get('after'));
+  const afterRun = afterRunOf(args);
   const detach = args.switches.has('detach');
   if (detach) {
     refuseDetachUsage(args);
@@ -736,13 +741,24 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     }
     await refuseUnstartable(runtime, gate, false);
     await refuseStaleInstall(runtime, request.kind, folder, say);
+    if (afterRun !== undefined) {
+      await refuseUnknownRun(runtime.files, detachedDirOf(delivery, kit.paths), afterRun, session);
+    }
     const id = detachedIdOf(runtime.clock.now(), runtime.pid);
-    return await startQueueDetached(runtime, detachedPlacesOf(kit, config, id), args, { id, session, what, words });
+    const start = { id, session, what, words };
+    return await startQueueDetached(runtime, detachedPlacesOf(kit, config, id), args, afterRun === undefined ? start : { ...start, after: afterRun });
   }
   const reporting =
     detachedId === undefined
       ? UNREPORTED
       : await detachedReporting(runtime, kit, config, say, { command: 'queue', id: detachedId, session, what, log: detachedLogOf(delivery, kit.paths, detachedId), dir: detachedDirOf(delivery, kit.paths) });
+  // The dispatcher started it once the run it follows ended; it runs only if that run passed (T7656).
+  const notRun = afterRun === undefined || detachedId === undefined ? undefined : await afterRunRefusal(runtime.files, detachedDirOf(delivery, kit.paths), afterRun);
+  if (notRun !== undefined) {
+    say(`not run: ${notRun}`);
+    await reporting.notRun(notRun);
+    return EXIT.failed;
+  }
   const watching = detachedId === undefined ? await watchStarters(runtime, say) : unwatched();
   try {
     const step: Step = { what, words, maxRunMinutes, watching, reporting, env: withoutCredentials(runtime.env, delivery.passEnv) };
