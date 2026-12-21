@@ -57,10 +57,16 @@ describe("Antigravity CLI's launchArgs", () => {
     assert.deepEqual(RESTRICTIONS, {
       sandboxes: [],
       approvals: ['accept-edits', 'auto', 'plan'],
+      approvalOrder: [['plan'], ['accept-edits'], ['auto']],
     });
     for (const approval of RESTRICTIONS.approvals) {
       assert.deepEqual(launchArgs({ ...EMPTY, approval }), ['--mode', approval]);
     }
+  });
+
+  it('ranks its approval modes strictest first for the sandbox writer (#3764)', () => {
+    assert.deepEqual(RESTRICTIONS.approvalOrder, [['plan'], ['accept-edits'], ['auto']]);
+    assert.deepEqual([...(RESTRICTIONS.approvalOrder ?? []).flat()].sort(), [...RESTRICTIONS.approvals].sort());
   });
 
   it('refuses a resume id, approval mode, or write folder starting with "-" so none is read as a flag', () => {

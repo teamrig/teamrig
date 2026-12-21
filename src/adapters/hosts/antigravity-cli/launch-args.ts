@@ -4,12 +4,15 @@ import type { SessionStart, StartRestrictions } from '../../../plugin-api/index.
 export const PROGRAM = 'agy';
 
 /**
- * Approval modes `agy --mode` accepts (`agy 1.5.22`+). Sandboxes and network are left empty/unset because `agy`'s
- * `--sandbox` is boolean rather than granular, so core refuses sandbox/network restrictions instead of weakening them.
+ * Approval modes `agy --mode` accepts (`agy 1.5.22`+), ranked strictest first for the sandbox writer (#3764):
+ * `plan` holds edits and commands, `accept-edits` allows edits and holds commands, and `auto` allows both. Sandboxes
+ * and network are left empty/unset because `agy`'s `--sandbox` is boolean rather than granular, so core refuses
+ * sandbox/network restrictions instead of weakening them.
  */
 export const RESTRICTIONS: StartRestrictions = {
   sandboxes: [],
   approvals: ['accept-edits', 'auto', 'plan'],
+  approvalOrder: [['plan'], ['accept-edits'], ['auto']],
 };
 
 /** A start whose parts Antigravity CLI would misread as another flag, refused before the program runs. */
