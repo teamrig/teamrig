@@ -12,7 +12,7 @@ import { hostModesField, type HostModes } from '../open/host-modes.ts';
  */
 export const SESSION_RECORD_FORMAT = 2;
 /** The format before, naming the tab `claudeSession`: still read. */
-const SESSION_RECORD_CLAUDE_FORMAT = 1;
+const SESSION_RECORD_PRIOR_FORMAT = 1;
 
 /**
  * Where a session last started, `<id>.json` each: its SessionStart hook records the Claude Code process its tab
@@ -52,7 +52,7 @@ export function parseSessionRecord(text: string): SessionRecord | undefined {
     return undefined;
   }
   const format = record[VERSION_FIELD];
-  if (format !== SESSION_RECORD_FORMAT && format !== SESSION_RECORD_CLAUDE_FORMAT) {
+  if (format !== SESSION_RECORD_FORMAT && format !== SESSION_RECORD_PRIOR_FORMAT) {
     return undefined;
   }
   const claudePid = record['claudePid'];

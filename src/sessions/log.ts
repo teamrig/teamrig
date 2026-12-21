@@ -17,7 +17,7 @@ import { assertWritable, parseJsonl, toJsonlLine, VERSION_FIELD } from '../core/
  */
 export const SESSION_LOG_FORMAT = 2;
 /** The format before, naming a close's tab `claudeSession`: still read, and a write beside its lines goes through. */
-const SESSION_LOG_CLAUDE_FORMAT = 1;
+const SESSION_LOG_PRIOR_FORMAT = 1;
 
 /**
  * Where the log sits under the team's state folder (`<kit home>/teams/<team>/state`, unless the team config's
@@ -152,7 +152,7 @@ export function readSessionLog(text: string): SessionLogRead {
   const parse = parseJsonl(text);
   const records: SessionLogRecord[] = [];
   for (const { record, version } of parse.records) {
-    const parsed = version === SESSION_LOG_FORMAT || version === SESSION_LOG_CLAUDE_FORMAT ? parseSessionLogRecord(record) : undefined;
+    const parsed = version === SESSION_LOG_FORMAT || version === SESSION_LOG_PRIOR_FORMAT ? parseSessionLogRecord(record) : undefined;
     if (parsed !== undefined) {
       records.push(parsed);
     }
