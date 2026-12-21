@@ -1549,7 +1549,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       repositories and the owner key, each saved by the system's own prompt, one chosen before left
       as it is; without --yes it shows each step and writes nothing, then in your own terminal asks one yes
       and goes on; with --yes it asks nothing, turns kit auto-update on and names the rest as PENDING; a
-      failed step is named and the run exits 1; a failed kit step skips every step after it; only the
+      failed step is named, a writing run stops there and names each later step SKIPPED, the run exits 1 and its last line is its PASS or FAILED verdict; only the
       person writes it, never an agent's tool call; --ask shows and asks the same yes but writes nothing
       and exits 10 on a typed yes (npx teamrig install runs it)
   setup hosts [--yes]   sets teamrig up in every AI CLI it ships an adapter for and finds on PATH: one that

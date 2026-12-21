@@ -8054,7 +8054,7 @@ WROTE /home/me/<host home>/skills/teamrig: inserted 15, unchanged 0, changed 0, 
 ### teamrig install
 
 Sets teamrig up on this machine in one run, in eleven steps, each under its own `STEP` line: the prerequisites
-(Node.js, git, each AI CLI's version), each problem a `FAILED` line naming its fix while the other steps still run;
+(Node.js, git, each AI CLI's version), each problem a `FAILED` line naming its fix;
 the kit, as `teamrig kit install` does (the release `--tag` and `--commit` name copied into the kit home, its launcher
 written and `teamrig` put on your PATH), or `UNCHANGED` when the kit home already runs this version; then every AI CLI
 teamrig ships an adapter for, as `teamrig setup hosts` does, or only the one `--host` names; then the task UI for
@@ -8103,8 +8103,8 @@ turned on (`stable`) and the keys are `PENDING`. Last, `STEP hand-off` names wha
 after a writing run, each problem `teamrig doctor` finds as a `MISSING` line with its fix (or one `OK` line), then
 `BY HAND`, numbered in the order to take them: each AI CLI's own steps (sign in, trust a folder or its hooks), the
 plugin reload in a session opened before the install, a new terminal (one opened before keeps its old PATH), and each
-one-time step the team's config waits on, with what to type. It only reads, and never fails the run. A kit step that fails skips every step after it, which
-run on the kit. Any failure exits 1; a run with nothing left to do prints only `UNCHANGED` and `n/a` lines. Without `--yes` it shows each step and writes nothing; in your own terminal it then asks one yes
+one-time step the team's config waits on, with what to type. It only reads, and never fails the run. A failed step stops a writing run there: each step after it is a `SKIPPED` line naming the step it stopped at, so nothing builds on a machine half set up. A preview runs on past a failure, skipping only the steps that run on a failed kit.
+Any failure exits 1. A writing run's last line is its verdict: `PASS`, or `FAILED` naming the step it stopped at, as an AI CLI started before the install passes may run without teamrig; a failed preview's names each step that would fail. A run with nothing left to do prints only `UNCHANGED` and `n/a` lines before its `PASS`. Without `--yes` it shows each step and writes nothing; in your own terminal it then asks one yes
 (`Install teamrig <version> as shown?`) and goes on with it, so you type one command and answer once. It installs the
 code every host's guards run and writes their hooks, so only the person writes it: `--yes` is refused where an agent
 runs it, and an agent's run ends at the preview with a `NOTE` naming the command to type.
