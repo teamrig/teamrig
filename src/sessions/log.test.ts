@@ -8,9 +8,9 @@ const PATH = '/team/state/session-log.jsonl';
 const CLOSE: CloseRecord = { kind: 'close', session: 'alpha', by: 'lead', at: '2030-01-08T10:00:00.000Z', hostSession: 'claude-1', idleMinutes: 75, freedMb: 1300 };
 const RESUMED: ReopenRecord = { kind: 'reopen', session: 'alpha', at: '2030-01-08T12:00:00.000Z', resumed: 'claude-1' };
 
-/** A close as format 1 stores it: the tab under its old key `claudeSession`, in the same place (T4762). */
-function storedClose(record: CloseRecord, fields: Readonly<Record<string, unknown>> = {}): string {
-  return JSON.stringify({ v: SESSION_LOG_FORMAT, ...record, ...fields }).replace('"hostSession":', '"claudeSession":');
+/** A close as an older teamrig stored it in format 1: the tab under its old key `claudeSession`, in the same place. */
+function olderClose(record: CloseRecord, fields: Readonly<Record<string, unknown>> = {}): string {
+  return JSON.stringify({ v: 1, ...record, ...fields }).replace('"hostSession":', '"claudeSession":');
 }
 
 describe('the session log', () => {
@@ -22,7 +22,7 @@ describe('the session log', () => {
       await log.append(record);
     }
     assert.deepEqual(await log.read(), { records: [CLOSE, RESUMED, fresh], skipped: 0 });
-    const stored = '{"v":1,"kind":"close","session":"alpha","by":"lead","at":"2030-01-08T10:00:00.000Z","claudeSession":"claude-1","idleMinutes":75,"freedMb":1300}';
+    const stored = '{"v":2,"kind":"close","session":"alpha","by":"lead","at":"2030-01-08T10:00:00.000Z","hostSession":"claude-1","idleMinutes":75,"freedMb":1300}';
     assert.equal(files.get(PATH)?.split('\n')[0], stored);
   });
 
@@ -30,7 +30,7 @@ describe('the session log', () => {
     const files = new MemoryFiles();
     const inWorktree: CloseRecord = { ...CLOSE, folder: '/work/app/.claude/worktrees/fix' };
     await new SessionLog(files, PATH).append(inWorktree);
-    await files.append(PATH, `${storedClose(CLOSE, { folder: 7 })}\n`);
+    await files.append(PATH, `${olderClose(CLOSE, { folder: 7 })}\n`);
     assert.deepEqual(await new SessionLog(files, PATH).read(), { records: [inWorktree, CLOSE], skipped: 0 });
   });
 
@@ -39,7 +39,7 @@ describe('the session log', () => {
     const home = homeCloseOf('bravo', 'lead', '2030-01-08T11:00:00.000Z');
     assert.deepEqual(home, { kind: 'close', session: 'bravo', by: 'lead', at: '2030-01-08T11:00:00.000Z', idleMinutes: 0, freedMb: 0 });
     await new SessionLog(files, PATH).append(home);
-    await files.append(PATH, `${JSON.stringify({ v: SESSION_LOG_FORMAT, ...home, claudeSession: 7 })}\n`);
+    await files.append(PATH, `${JSON.stringify({ v: SESSION_LOG_FORMAT, ...home, hostSession: 7 })}\n`);
     assert.deepEqual(await new SessionLog(files, PATH).read(), { records: [home, home], skipped: 0 });
     assert.equal(closedOf([home], 'bravo'), home);
   });
@@ -63,36 +63,34 @@ describe('the session log', () => {
     const files = new MemoryFiles();
     const stalled: CloseRecord = { ...CLOSE, resumeStalled: true };
     await new SessionLog(files, PATH).append(stalled);
-    await files.append(PATH, `${storedClose(CLOSE, { resumeStalled: 'yes' })}\n`);
+    await files.append(PATH, `${olderClose(CLOSE, { resumeStalled: 'yes' })}\n`);
     assert.deepEqual(await new SessionLog(files, PATH).read(), { records: [stalled, CLOSE], skipped: 0 });
   });
 
-  it('writes a close as the very line every installed teamrig reads (T4762)', async () => {
+  it('writes a close as format 2, naming the tab hostSession (T6416)', async () => {
     const files = new MemoryFiles();
     await new SessionLog(files, PATH).append(CLOSE);
     // The record's own keys are spread into the line, so a renamed property renames the key on disk: this line may
     // change only in the commit that raises the written format.
-    assert.equal(files.get(PATH), '{"v":1,"kind":"close","session":"alpha","by":"lead","at":"2030-01-08T10:00:00.000Z","claudeSession":"claude-1","idleMinutes":75,"freedMb":1300}\n');
+    assert.equal(files.get(PATH), '{"v":2,"kind":"close","session":"alpha","by":"lead","at":"2030-01-08T10:00:00.000Z","hostSession":"claude-1","idleMinutes":75,"freedMb":1300}\n');
   });
 
-  it('reads the lines a later teamrig wrote, naming the tab hostSession, and writes beside them (T4762)', async () => {
+  it('reads the format 1 lines an older teamrig wrote, naming the tab claudeSession, and writes beside them (T6416)', async () => {
     const files = new MemoryFiles();
-    const { hostSession, ...close } = CLOSE;
-    const later = [{ v: 2, ...close, hostSession }, { v: 2, ...RESUMED }];
-    await files.write(PATH, later.map((line) => `${JSON.stringify(line)}\n`).join(''));
+    await files.write(PATH, `${olderClose(CLOSE)}\n${JSON.stringify({ v: 1, ...RESUMED })}\n`);
     const log = new SessionLog(files, PATH);
     assert.deepEqual(await log.read(), { records: [CLOSE, RESUMED], skipped: 0 });
-    // A tab still on this code logs its close beside them: refused, the close would end the tab unlogged.
+    // A close beside them goes through: refused, it would end the tab unlogged.
     const again: CloseRecord = { ...CLOSE, at: '2030-01-09T10:00:00.000Z' };
     await log.append(again);
     assert.deepEqual(await log.read(), { records: [CLOSE, RESUMED, again], skipped: 0 });
-    assert.equal(files.get(PATH)?.trimEnd().split('\n').at(-1), storedClose(again));
+    assert.equal(files.get(PATH)?.trimEnd().split('\n').at(-1), JSON.stringify({ v: SESSION_LOG_FORMAT, ...again }));
   });
 
   it('skips a damaged or newer line, and refuses to write beside a newer one', async () => {
     const files = new MemoryFiles();
-    const damaged = storedClose(CLOSE, { freedMb: 'lots' });
-    const newer = JSON.stringify({ v: SESSION_LOG_FORMAT + 2, ...CLOSE });
+    const damaged = olderClose(CLOSE, { freedMb: 'lots' });
+    const newer = JSON.stringify({ v: SESSION_LOG_FORMAT + 1, ...CLOSE });
     await files.write(PATH, `${damaged}\nnot json\n${JSON.stringify({ v: SESSION_LOG_FORMAT, ...RESUMED })}\n${newer}`);
     const log = new SessionLog(files, PATH);
     assert.deepEqual(await log.read(), { records: [RESUMED], skipped: 3 });
