@@ -161,7 +161,7 @@ describe('snapshotOfStatus and formatSnapshot', () => {
   });
 
   describe('on a host that reads its status input otherwise', () => {
-    const read = { sessionId: OTHER, cwd: '/else', agentName: undefined, model: 'Other 1', effort: 'low', hostVersion: '9.1', costUsd: 2, contextUsedPct: undefined, contextInputTokens: 7 };
+    const read = { sessionId: OTHER, cwd: '/else', agentName: undefined, model: 'Other 1', effort: 'low', hostVersion: '9.1', costUsd: 2, contextUsedPct: undefined, contextInputTokens: 7, transcriptPath: undefined };
     const told: StatusSource = {
       statusLine: { parse: () => read },
       usage: { weekReading: () => ({ fiveHour: null, sevenDay: { usedPct: 3, resetsAt: 5000 } }) },
