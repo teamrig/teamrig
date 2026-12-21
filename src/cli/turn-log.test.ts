@@ -56,7 +56,7 @@ describe('turn log hooks', () => {
         { kind: 'reply', text: 'Part two.', upTo: 'a2' },
       ],
     );
-    assert.ok(entriesOf(kit).every((entry) => entry.claude === CLAUDE_SESSION && entry.at === '2030-01-08T10:00:00.000Z'));
+    assert.ok(entriesOf(kit).every((entry) => entry.hostSession === CLAUDE_SESSION && entry.at === '2030-01-08T10:00:00.000Z'));
   });
 
   it('logs the message Claude Code gives the stop when the transcript does not hold it yet', async () => {

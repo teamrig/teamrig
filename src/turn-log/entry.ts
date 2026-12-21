@@ -2,14 +2,14 @@ import { stringField, type JsonRecord } from '../core/guards.ts';
 import { hostSessionOf } from '../core/host-session.ts';
 import { recordVersion, toJsonlLine, VERSION_FIELD } from '../core/jsonl.ts';
 
-/** The format version of a turn log line. */
-export const TURN_LOG_VERSION = 1;
-
 /**
- * The version a later teamrig writes, naming the session `hostSession` (T4762, src/core/host-session.ts): read from
- * now on and written by none yet.
+ * The format version of a turn log line: 2 names the session `hostSession` (T6416, src/core/host-session.ts), read by
+ * every teamrig since T4762 and by the pane's vendored reader.
  */
-export const TURN_LOG_NEXT_VERSION = 2;
+export const TURN_LOG_VERSION = 2;
+
+/** The version before, naming the session `claude`: still read. */
+const TURN_LOG_CLAUDE_VERSION = 1;
 
 /** The most text one entry keeps: a longer reply keeps its end, where the turn's answer is. */
 export const MAX_TEXT_CHARS = 64_000;
@@ -33,8 +33,8 @@ export interface TurnLogEntry {
   readonly kind: TurnLogKind;
   /** Secret shapes redacted; at most MAX_TEXT_CHARS. */
   readonly text: string;
-  /** The Claude Code session it came from; a /clear starts a new one in the same tab. */
-  readonly claude: string;
+  /** The host session it came from; a /clear starts a new one in the same tab. */
+  readonly hostSession: string;
   /** The text was cut to MAX_TEXT_CHARS, or the reply began before the part of the transcript teamrig read. */
   readonly truncated?: true;
   /** A reply's last transcript entry (its `uuid`): a later reply of the same turn starts after it. */
@@ -53,17 +53,17 @@ export function formatEntry(entry: TurnLogEntry): string {
   return toJsonlLine({ [VERSION_FIELD]: TURN_LOG_VERSION, ...entry });
 }
 
-/** A parsed line as an entry; undefined for a line of a version past the next one, or one missing a field. */
+/** A parsed line as an entry; undefined for a line of another version, or one missing a field. */
 export function parseEntry(record: JsonRecord): TurnLogEntry | undefined {
   const version = recordVersion(record);
-  if (version !== TURN_LOG_VERSION && version !== TURN_LOG_NEXT_VERSION) {
+  if (version !== TURN_LOG_VERSION && version !== TURN_LOG_CLAUDE_VERSION) {
     return undefined;
   }
   const at = stringField(record, 'at');
   const kind = stringField(record, 'kind');
   const text = stringField(record, 'text');
-  const claude = hostSessionOf(record, 'claude');
-  if (at === undefined || !isKind(kind) || text === undefined || claude === undefined) {
+  const hostSession = hostSessionOf(record, 'claude');
+  if (at === undefined || !isKind(kind) || text === undefined || hostSession === undefined) {
     return undefined;
   }
   const upTo = stringField(record, 'upTo');
@@ -71,7 +71,7 @@ export function parseEntry(record: JsonRecord): TurnLogEntry | undefined {
     at,
     kind,
     text,
-    claude,
+    hostSession,
     ...(record['truncated'] === true ? { truncated: true } : {}),
     ...(upTo === undefined ? {} : { upTo }),
     ...(record['from'] === 'teamrig' ? { from: 'teamrig' } : {}),
