@@ -201,10 +201,10 @@ describe('formatEntry and parseEntry', () => {
     }
   });
 
-  it('writes an entry as the very text every installed teamrig reads (T4762)', () => {
+  it('writes an entry naming the session hostSession (T6416)', () => {
     // The file names each field itself, so this text may change only in the commit that moves the written name.
     const lines = [
-      `"claudeSession": "${ID}"`,
+      `"hostSession": "${ID}"`,
       '"projectDir": "/work/first"',
       '"transcriptPath": "/u/.claude/projects/app/x.jsonl"',
       '"entrypoint": "cli"',
@@ -220,17 +220,17 @@ describe('formatEntry and parseEntry', () => {
     assert.equal(formatEntry(ENTRY), `{\n  ${lines.join(',\n  ')}\n}\n`);
   });
 
-  it('reads an entry a later teamrig wrote, naming the session hostSession (T4762)', () => {
-    const later = formatEntry(ENTRY).replace('"claudeSession"', '"hostSession"');
-    assert.match(later, /"hostSession": "0123abcd/);
-    assert.deepEqual(parseEntry(later), ENTRY);
-    assert.equal(parseEntry(later.replace(ID, '../x')), undefined);
+  it('reads an entry an older teamrig wrote, naming the session claudeSession (T6416)', () => {
+    const older = formatEntry(ENTRY).replace('"hostSession"', '"claudeSession"');
+    assert.match(older, /"claudeSession": "0123abcd/);
+    assert.deepEqual(parseEntry(older), ENTRY);
+    assert.equal(parseEntry(older.replace(ID, '../x')), undefined);
   });
 
   it('refuses a damaged entry or one of another shape', () => {
     const record = JSON.parse(formatEntry(ENTRY));
-    assert.equal(parseEntry('{"claudeSe'), undefined);
-    assert.equal(parseEntry(JSON.stringify({ ...record, claudeSession: '../x' })), undefined);
+    assert.equal(parseEntry('{"hostSe'), undefined);
+    assert.equal(parseEntry(JSON.stringify({ ...record, hostSession: '../x' })), undefined);
     assert.equal(parseEntry(JSON.stringify({ ...record, state: 'asleep' })), undefined);
     assert.equal(parseEntry(JSON.stringify({ ...record, updatedAt: 'soon' })), undefined);
     assert.equal(parseEntry(JSON.stringify({ ...record, pid: -1 })), undefined);
