@@ -10,7 +10,8 @@ import { SessionRecordStore } from '../sessions/record.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../testing/fake-owner-proof.ts';
 import { APP, CliHarness, CONFIG_PATH, KIT, TEAM_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
-import { hireAct, OFF_NOTE, OWNER_KEY_APPROVAL } from './commands/hire.ts';
+import { hireAct, OFF_NOTE } from './commands/hire.ts';
+import { OWNER_KEY_APPROVAL } from './owner-proof-act.ts';
 import { EXIT } from './runtime.ts';
 
 const BACKUP = join(TEAM_HOME, 'backups', 'config.hire.json');
@@ -342,12 +343,13 @@ describe("hire under hiring.policy owner with an owner key enrolled: the owner's
     assert.equal(world.prompts.length, 1, 'only the hire asked the key');
   });
 
-  it("asks the owner's key for a burst hire too: a burst's typed approver is no proof", async () => {
+  // A key-signed burst does not yet carry its approval to the hires made for it, so each still asks the key (T7443).
+  it("asks the owner's key for a burst hire too, the burst itself signed by the key", async () => {
     const world = ownerProofWorld();
     const { kit, options } = await provedTeam(world, { budget: { enabled: true, weeklyLimitW: 1_000_000_000 }, burst: { surplusHours: 167 } });
     const status = { session_id: '0000000a-0000-4000-8000-000000000001', cwd: APP, workspace: { current_dir: APP }, rate_limits: { seven_day: { used_percentage: 5, resets_at: Date.parse('2030-01-14T01:00:00Z') / 1000 } } };
     assert.equal((await kit.run(['statusline'], { stdin: JSON.stringify(status) })).code, EXIT.ok);
-    const started = await kit.run(['burst', 'start', 'surplus', '--reason', 'surplus', '--approved-by', 'the owner', '--hires', '1', '--yes', '--session', 'lead'], options);
+    const started = await kit.run(['burst', 'start', 'surplus', '--reason', 'surplus', '--hires', '1', '--yes', '--session', 'lead'], options);
     assert.equal(started.code, EXIT.ok, [...started.stdout, ...started.stderr].join('\n'));
     const asked = world.prompts.length;
     const hired = await kit.run(['hire', 'helper', ...JOB, '--burst', '--yes', '--session', 'lead'], options);

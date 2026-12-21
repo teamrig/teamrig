@@ -38,7 +38,7 @@ import { noPositionals, onePositional, requiredFlag, UsageError, type Flags, typ
 import { readBursts } from '../burst-reading.ts';
 import { KitTreeGoals } from '../tree-goals.ts';
 import { callerOf, listOf } from '../inputs.ts';
-import { proveOwnerAct, proveRefusalText, teamProofState } from '../owner-proof-act.ts';
+import { OWNER_KEY_APPROVAL, proveOwnerAct, proveRefusalText, teamProofState } from '../owner-proof-act.ts';
 import { leadOnly, openTeamKit, requireConfig, rosterOf, sessionIdOf, teamZone, type Kit } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { pctFlag, timeFlag, usageReadingOf } from './budget.ts';
@@ -321,10 +321,6 @@ export async function start(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
 /** What a write under burst.policy owner prints while the owner proof is off: only a typed name approved the burst. */
 export const OFF_NOTE =
   "NOTE no owner key is enrolled (owner.proof), so a typed --approved-by name approved this burst; once the owner enrols one, burst start --yes takes that key's proof in the owner's own run";
-
-/** The approval a burst records when the owner's key signed it: the hires made for it inherit it (hire --burst). */
-const OWNER_KEY_APPROVAL = "the owner's key";
-
 /**
  * Who starts a burst. Under burst.policy owner with an owner key enrolled (owner.proof), the owner does, in their own
  * run, their key's proof approving it: a typed --approved-by name is no proof, and an agent's --yes is refused, since

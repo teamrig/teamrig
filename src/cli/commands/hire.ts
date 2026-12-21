@@ -23,7 +23,7 @@ import { hostNameOf, launchHostOf, leadLaunchOf } from '../host.ts';
 import { headroomOf } from '../headroom.ts';
 import { callerOf } from '../inputs.ts';
 import { checkedNextConfig, configFileJson, configLockOf, findTeam, openKit, requireConfig, rosterOf, sessionIdOf, teamZone, type Kit } from '../kit.ts';
-import { proveOwnerAct, proveRefusalText, teamProofState } from '../owner-proof-act.ts';
+import { OWNER_KEY_APPROVAL, proveOwnerAct, proveRefusalText, teamProofState } from '../owner-proof-act.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { loadTree } from '../tree.ts';
 import { freshOpenOf, resumeVerdictOf } from './rehire.ts';
@@ -159,10 +159,6 @@ const HIRE_ONLY_FLAGS = ['scope', 'role', 'name', 'model', 'effort', 'approved-b
 /** What `hire --yes` prints under hiring.policy owner while the owner proof is off: only a typed name approved the hire. */
 export const OFF_NOTE =
   "NOTE no owner key is enrolled (owner.proof), so a typed --approved-by name approved this hire; once the owner enrols one, hire --yes takes that key's proof in the owner's own run";
-
-/** The approval a hire records when the owner's key signed it. */
-export const OWNER_KEY_APPROVAL = "the owner's key";
-
 /**
  * The words of `hire` the owner's key signs: the hire as planned, review day and launch filled in, so the key signs
  * what is written rather than the flags typed; the hirer by session id, so a rename cannot shift it.
