@@ -15,6 +15,22 @@ describe('callerEnv', () => {
     assert.equal(env['teamrig_team'], 'app');
   });
 
+  it('on Windows holds no symbol-keyed variable: reads none, sets none, deletes as a no-op', () => {
+    const env = callerEnv({ Path: 'C:\\bin' }, 'win32');
+    const key = Symbol('key');
+    assert.equal(Reflect.get(env, key), undefined);
+    assert.equal(Reflect.has(env, key), false);
+    assert.equal(Reflect.set(env, key, 'x'), false);
+    assert.equal(Reflect.deleteProperty(env, key), true);
+    assert.equal(Reflect.getOwnPropertyDescriptor(env, key), undefined);
+    assert.deepEqual(Object.entries(env), [['Path', 'C:\\bin']]);
+  });
+
+  it('on Windows gives a sent name its descriptor under any case', () => {
+    const env = callerEnv({ Path: 'C:\\bin' }, 'win32');
+    assert.equal(Reflect.getOwnPropertyDescriptor(env, 'PATH')?.value, 'C:\\bin');
+  });
+
   it('elsewhere reads a name exactly as sent', () => {
     const env = callerEnv({ Path: '/usr/bin' }, 'linux');
     assert.deepEqual([env['Path'], env['PATH']], ['/usr/bin', undefined]);
