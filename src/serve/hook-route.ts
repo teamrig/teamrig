@@ -54,7 +54,7 @@ export interface HookAnswer {
   readonly exitCode: number;
 }
 
-/** A host's id on a hook line, as the hook files write it (`claude-code`, `codex`). */
+/** A host's id on a hook line, as each host adapter's hook file writes it: lower-case words joined by dashes. */
 const HOST_ID = /^[a-z][a-z0-9-]{0,63}$/;
 
 /**
