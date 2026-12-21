@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { SecretScanner } from '../core/secrets.ts';
+import { INJECT_CAPS } from '../inbox/shown.ts';
 import { shellCallOf } from '../testing/host.ts';
 import { heldBack } from './permission.ts';
 import { LOGGED_COMMAND_CHARS } from './prompt-refuse.ts';
@@ -38,8 +39,24 @@ describe('refusal line', () => {
     assert.match(line, /^Hook refusal to triage: a tab with no team session \(no task in progress\) had a tool call refused at its permission prompt\. Reason: none given\./);
   });
 
-  it('lists every task in progress', () => {
-    assert.match(refusalLine({ ...FACTS, tasks: ['T12', 'team/T7'] }, SCANNER), /alpha \(T12, team\/T7\)/);
+  it('names up to three tasks in progress, then how many more', () => {
+    const named = (...tasks: string[]): string | undefined => /alpha \((.*?)\)/.exec(refusalLine({ ...FACTS, tasks }, SCANNER))?.[1];
+    assert.equal(named(), 'no task in progress');
+    assert.equal(named('T12'), 'T12');
+    assert.equal(named('T12', 'team/T7'), 'T12, team/T7');
+    assert.equal(named('T12', 'team/T7', 'T3'), 'T12, team/T7, T3');
+    assert.equal(named('T12', 'team/T7', 'T3', 'T4'), 'T12, team/T7, T3, +1 more');
+  });
+
+  it('keeps the call, the reason and the reached part inside the inbox cut, with 500 tasks', () => {
+    const tasks = Array.from({ length: 500 }, (_, at) => `T${14_000 + at}`);
+    const call = 'echo one two '.repeat(13).slice(0, 160).trimEnd().padEnd(160, 'x');
+    const reason = 'the rule says no '.repeat(18).slice(0, 300).trimEnd().padEnd(300, 'x');
+    const reached = Array.from({ length: REFUSAL_REACHED_MAX + 2 }, (_, at) => `/srv/data-${at}/`.padEnd(REFUSAL_REACHED_CHARS, 'y'));
+    const line = refusalLine({ ...FACTS, tasks, call, refusal: { event: 'tool-start', reason, reached } }, SCANNER);
+    assert.ok(line.length < INJECT_CAPS.maxChars, String(line.length));
+    const shown = reached.slice(0, REFUSAL_REACHED_MAX).join(', ');
+    assert.ok(line.includes(`alpha (T14000, T14001, T14002, +497 more) had a Bash call refused before it ran: ${call}. Reason: ${reason}. Reached: ${shown} and 2 more. Judge it`), line);
   });
 
   it('masks a secret in the command and the reason before it goes', () => {

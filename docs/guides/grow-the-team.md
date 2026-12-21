@@ -104,7 +104,7 @@ child team's lead hires the same way into its own team:
   over it retires it.
 
 When its job is done, the lead retires it with `teamrig retire <id>`. It refuses while the session owns open tasks
-unless `--to <heir>` takes them, and without its handover note (`handover/<id>.md`) unless `--no-handover "<why>"`.
+unless `--to <heir>` takes them, and without its handover note (`handover/<id>/<id>.md`) unless `--no-handover "<why>"`.
 It takes the session's keys out of `sessions`, `names`, `launch` and `budget.sessions`, keeping the old config in
 `backups/`, and logs the retire in `state/hires.jsonl`. Its tasks, inbox and records stay where they are, readable by
 its id, and `teamrig doctor` reads its inbox as kept, not orphaned.

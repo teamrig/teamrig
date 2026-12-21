@@ -1,15 +1,12 @@
 import { KIT_NAME } from '../../core/home.ts';
-import { SecretScanner } from '../../core/secrets.ts';
-import { GITHUB_REPOS_HOST, type IssueLinks, type LinkEnd } from '../../issues/host.ts';
+import type { IssueLinks, LinkEnd } from '../../issues/host.ts';
 import { changedIssues, planLinks, type LinkPlan, type LinkWrite } from '../../issues/links.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
-import { hostsOf, reposOf } from '../issue-hosts.ts';
 import { openTeamKit, requireConfig } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { teamRegister } from '../team-register.ts';
-import { CONNECTOR_OFF } from '../connector-off.ts';
-import { githubOffBy } from './issue-sync-auto.ts';
 import { shown } from './issue-sync-lines.ts';
+import { listedTracker } from './listed-tracker.ts';
 
 /**
  * `issue links [--repo <owner/name>] [--yes]`: puts the task tree on the GitHub issues of the team's `github.repos`.
@@ -28,22 +25,17 @@ export async function issueLinks(args: ParsedArgs, runtime: CliRuntime): Promise
   const kit = await openTeamKit(runtime);
   const config = requireConfig(kit, runtime, 'read');
   const say = (line: string): void => runtime.out.stdout(line);
-  const offBy = githubOffBy(runtime.env);
-  if (offBy !== undefined) {
-    say(`OFF ${offBy}=${CONNECTOR_OFF} turns GitHub off on this machine; nothing was read or written`);
-    return EXIT.ok;
-  }
-  if (config.github.repos.length === 0) {
-    say('OFF no repository to link: list them as "owner/name" under github.repos in the team config; nothing was read or written');
+  const listed = await listedTracker(runtime, config, 'link', args.flags.get('repo'));
+  if (listed.kind === 'off') {
+    say(listed.line);
     return EXIT.ok;
   }
   const tasks = (await teamRegister(runtime, kit.paths, config).snapshot()).state.tasks;
-  // github.repos is GitHub's list, so every repository it names is GitHub's; the links are its tracker's.
-  const host = (await hostsOf(GITHUB_REPOS_HOST, runtime, new SecretScanner(config.register.secretPatterns), config.github.stamp, config.connectors)).tracker;
+  const host = listed.tracker;
   const told = new Set<string>();
   let failed = false;
   let added = 0;
-  for (const repo of reposOf(config.github.repos, args.flags.get('repo'))) {
+  for (const repo of listed.repos) {
     const reach = await host.reach(repo, write ? 'write' : 'read');
     if (reach.kind === 'unreachable') {
       say(`FAILED ${repo}: ${reach.reason}`);

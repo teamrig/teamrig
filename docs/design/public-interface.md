@@ -33,7 +33,7 @@ small interface, versioned on its own, lets a terminal app, a task pane, an edit
 release whose interface version it supports.
 
 Today the public part is small: the pure reader `src/read/index.ts`, which the
-[teamrig-pane](https://github.com/teamrig/teamrig-pane) task pane uses ([Room for other
+[teamrig-pane](https://github.com/teamrig/ui) task pane uses ([Room for other
 tools](../how-it-works.md#room-for-other-tools)), and the `--json` output of `teamrig config` and `teamrig meetings`.
 Everything else (file layouts, other commands' text, hook fields, environment variables) is internal and may change in
 any release.

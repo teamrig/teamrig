@@ -35,7 +35,7 @@ async function blocksOf(runtime, permissions, document, project) {
     if (perFile === undefined) {
         return permissions.blockRules?.(document.settings, PROGRAM).map((block) => ({ ...block, file: document.path }));
     }
-    const texts = await readPlacedTexts(denyRules, runtime.files, runtime.userHome, project);
+    const texts = await readPlacedTexts(denyRules, runtime.files, runtime.userHome, project, runtime.platform);
     return texts.flatMap(({ path, text }) => {
         const read = perFile(text, PROGRAM);
         return read.ok ? read.value.map((block) => ({ ...block, file: path })) : [];

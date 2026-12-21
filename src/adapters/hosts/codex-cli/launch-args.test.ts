@@ -149,4 +149,8 @@ describe("Codex CLI's launch arguments", () => {
     assert.deepEqual(RESTRICTIONS.approvals, ['untrusted', 'on-request', 'on-failure', 'never']);
     assert.equal(RESTRICTIONS.network, true);
   });
+
+  it('ranks its approval words strictest first, on-request and on-failure one tier as neither asks at every step the other does (T7504)', () => {
+    assert.deepEqual(RESTRICTIONS.approvalOrder, [['untrusted'], ['on-request', 'on-failure'], ['never']]);
+  });
 });

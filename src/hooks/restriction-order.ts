@@ -1,12 +1,16 @@
 import type { LaunchRestriction, LaunchSandbox } from '../config/types.ts';
-import type { SandboxKind, SessionRestriction } from '../ports/host/index.ts';
+import type { SandboxKind, SessionRestriction, StartRestrictions } from '../ports/host/index.ts';
 
 /**
- * The fixed order the sandbox writer holds a session it starts to (T6012, security verdict T6079 E3): a session a
- * sandboxed caller opens, hires or makes a team for never runs looser than the caller itself. Every part is ranked
- * in code, and anything the order cannot rank (a word off the table, a pair of equal rank, a part left to the host's
- * own config, an outside sandbox) is refused, so a gap in the order fails closed.
+ * The order the sandbox writer holds a session it starts to (T6012, security verdict T6079 E3): a session a sandboxed
+ * caller opens, hires or makes a team for never runs looser than the caller itself. Sandboxes and the network are
+ * teamrig's own words, ranked here; approval words are the host's, ranked by the order its launcher declares
+ * (`StartRestrictions.approvalOrder`). Anything the order cannot rank (a word in no tier, a pair of one tier, a part
+ * left to the host's own config, an outside sandbox) is refused, so a gap in the order fails closed.
  */
+
+/** The host's approval words from strictest to loosest, in tiers of equal rank; empty when the host ranks none. */
+export type ApprovalOrder = NonNullable<StartRestrictions['approvalOrder']>;
 
 /** Sandboxes from strictest to loosest: where a session's commands may write. */
 const SANDBOX_RANK: Readonly<Record<LaunchSandbox, number>> = {
@@ -15,20 +19,10 @@ const SANDBOX_RANK: Readonly<Record<LaunchSandbox, number>> = {
   none: 2,
 };
 
-/**
- * Approval words from strictest to loosest: `untrusted` asks before most steps, `never` asks before none. The two
- * middle words share a rank, as neither asks before every step the other does, so the pair is never ranked.
- */
-const APPROVAL_RANK: Readonly<Record<string, number>> = {
-  untrusted: 0,
-  'on-request': 1,
-  'on-failure': 1,
-  never: 2,
-};
-
-function approvalRankOf(word: string): number | undefined {
-  // By its own keys only, so a word such as `constructor` never reads the object's prototype.
-  return Object.entries(APPROVAL_RANK).find(([key]) => key === word)?.[1];
+/** The tier `word` sits in, strictest 0; undefined when no tier holds it. An array search never reads a prototype. */
+function approvalRankOf(word: string, order: ApprovalOrder): number | undefined {
+  const rank = order.findIndex((tier) => tier.includes(word));
+  return rank === -1 ? undefined : rank;
 }
 
 function callerSandboxRank(sandbox: SandboxKind): number | undefined {
@@ -48,15 +42,15 @@ function sandboxProblem(target: LaunchSandbox | undefined, caller: SandboxKind):
 }
 
 /** Why the approval part is looser than the caller's or cannot be ranked; undefined when it is no looser. */
-function approvalProblem(target: string | undefined, caller: string): string | undefined {
-  const callerRank = approvalRankOf(caller);
+function approvalProblem(target: string | undefined, caller: string, order: ApprovalOrder): string | undefined {
+  const callerRank = approvalRankOf(caller, order);
   if (callerRank === undefined) {
     return `the caller's approval ${caller} is not one teamrig can rank`;
   }
   if (target === undefined) {
     return "its approval is left to the AI CLI's own config, which open.restriction does not pin";
   }
-  const targetRank = approvalRankOf(target);
+  const targetRank = approvalRankOf(target, order);
   if (targetRank === undefined) {
     return `its approval ${target} is not one teamrig can rank`;
   }
@@ -108,14 +102,15 @@ export type PinnedRestriction = { readonly ok: true; readonly restriction: Pinne
  * the writer makes starts its sessions under its maker's own restriction, never looser by construction. A caller the
  * order cannot rank, in an outside sandbox or under an approval word off the table, is refused, so the keys are never
  * written unset. The network is pinned only under workspace-write, the one sandbox that reads it, so a host that pins
- * no network still takes a read-only or unsandboxed team; a network the host does not say of is pinned off.
+ * no network still takes a read-only or unsandboxed team; a network the host does not say of is pinned off. `order` is
+ * the caller's host's approval order.
  */
-export function pinnedRestrictionOf(caller: SessionRestriction): PinnedRestriction {
+export function pinnedRestrictionOf(caller: SessionRestriction, order: ApprovalOrder): PinnedRestriction {
   const { sandbox, approval } = caller;
   if (sandbox === 'external') {
     return { ok: false, problem: 'the caller runs in a sandbox outside the AI CLI, which teamrig cannot rank or pass on' };
   }
-  if (approvalRankOf(approval) === undefined) {
+  if (approvalRankOf(approval, order) === undefined) {
     return { ok: false, problem: `the caller's approval ${approval} is not one teamrig can rank` };
   }
   return { ok: true, restriction: { sandbox, approval, ...(sandbox === 'workspace-write' ? { network: callerNetwork(caller) } : {}) } };
@@ -123,8 +118,9 @@ export function pinnedRestrictionOf(caller: SessionRestriction): PinnedRestricti
 
 /**
  * Why a session starting under `target` would run looser than the `caller`, or could not be ranked against it, in
- * words for the refusal; undefined when every part is at least as strict as the caller's.
+ * words for the refusal; undefined when every part is at least as strict as the caller's. `order` is the approval
+ * order of the host both run on: the writer starts a session on its caller's own host.
  */
-export function looserThan(target: LaunchRestriction, caller: SessionRestriction): string | undefined {
-  return sandboxProblem(target.sandbox, caller.sandbox) ?? approvalProblem(target.approval, caller.approval) ?? networkProblem(target, caller);
+export function looserThan(target: LaunchRestriction, caller: SessionRestriction, order: ApprovalOrder): string | undefined {
+  return sandboxProblem(target.sandbox, caller.sandbox) ?? approvalProblem(target.approval, caller.approval, order) ?? networkProblem(target, caller);
 }

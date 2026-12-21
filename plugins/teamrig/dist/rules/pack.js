@@ -13,9 +13,10 @@ import { helperPackClause } from "./helper-default.js";
  * as the worst case now counts the security reviewer, whom it had left unset; up from 7,645 for rule 11's private
  * reporting of a security hole (T3098), an owner order for every team, which no team rules file need carry now. Down
  * from 7,721 for the shorter words of every rule (T2539), each clause moved out landing in the teamrig guide. Up from
- * 6,305 for rule 11's numbered hand steps (owner order 11-15, T2973), an order for every team's sessions.
+ * 6,305 for rule 11's numbered hand steps (owner order 11-15, T2973), an order for every team's sessions. Up from
+ * 6,381 for rule 4's found-defect and risk clause (owner order 12-13, T7073), which every team's sessions follow.
  */
-export const CORE_PACK_MAX_CHARS = 6_381;
+export const CORE_PACK_MAX_CHARS = 6_594;
 /**
  * The rule 6 and 11 clauses that name a delegate as the approver fit in this many characters (a CI test holds it).
  * They print only while the owner holds a class delegated (T2743), on top of CORE_PACK_MAX_CHARS as the lead's lines
@@ -26,9 +27,10 @@ export const DELEGATED_CLAUSES_MAX_CHARS = 170;
 export const KEPT_RULES_MAX_CHARS = 420;
 /**
  * The team rules files a session is shown in full, its own and those of the teams above it, share this size; one that
- * does not fit gets a pointer. Down from 2,750 as rules moved into the core pack (CORE_PACK_MAX_CHARS), 2,330 the last.
+ * does not fit gets a pointer. Down from 2,750 as rules moved into the core pack (CORE_PACK_MAX_CHARS), 2,254 the last
+ * (rule 4's found-defect and risk clause, T7073).
  */
-export const TEAM_RULES_MAX_CHARS = 2_254;
+export const TEAM_RULES_MAX_CHARS = 2_041;
 /** Claude Code caps a SessionStart hook's `additionalContext` at this size. */
 export const CONTEXT_MAX_CHARS = 10_000;
 /**
@@ -228,6 +230,12 @@ export function coreRuleTexts(config, command, platform, clock, delegated = fals
         // on it (T2539); `add` refuses an empty description, so "what and why" is the command's to say.
         'Status is pulled from the register, never asked.' +
             ` An ask that creates work is a task its asker adds that turn (\`${command} add --owner <session>\`), else its receiver.` +
+            // Owner orders 12-13 (T7073, after T7063): a session found that kit use broke every call, said "a fix task
+            // follows", and none existed until the owner asked; the lead then filed it p1. A found defect is work its finder
+            // adds unasked, a breaker at the blocker level before its cause is read, and each change's next risks too, a
+            // lead's for its whole area (here, not in the lead's lines, which have no room left).
+            ' A defect you find is a task with its issue that turn, one breaking installs, every call or data a `blocker` woken at once;' +
+            " so is each real risk a change, release or incident opens (a lead: its whole area's), unasked." +
             ` ${statusDemands(config, command)}` +
             ` Wait on a peer by its task; a shipped change is verifying until its proof exists (\`${command} verify\`).`,
         'task-order': `Work your task list in plan order (\`${command} list --session <you>\`). Add self-made work first and start it` +

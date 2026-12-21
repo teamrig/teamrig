@@ -1,28 +1,13 @@
-/**
- * The fixed order the sandbox writer holds a session it starts to (T6012, security verdict T6079 E3): a session a
- * sandboxed caller opens, hires or makes a team for never runs looser than the caller itself. Every part is ranked
- * in code, and anything the order cannot rank (a word off the table, a pair of equal rank, a part left to the host's
- * own config, an outside sandbox) is refused, so a gap in the order fails closed.
- */
 /** Sandboxes from strictest to loosest: where a session's commands may write. */
 const SANDBOX_RANK = {
     'read-only': 0,
     'workspace-write': 1,
     none: 2,
 };
-/**
- * Approval words from strictest to loosest: `untrusted` asks before most steps, `never` asks before none. The two
- * middle words share a rank, as neither asks before every step the other does, so the pair is never ranked.
- */
-const APPROVAL_RANK = {
-    untrusted: 0,
-    'on-request': 1,
-    'on-failure': 1,
-    never: 2,
-};
-function approvalRankOf(word) {
-    // By its own keys only, so a word such as `constructor` never reads the object's prototype.
-    return Object.entries(APPROVAL_RANK).find(([key]) => key === word)?.[1];
+/** The tier `word` sits in, strictest 0; undefined when no tier holds it. An array search never reads a prototype. */
+function approvalRankOf(word, order) {
+    const rank = order.findIndex((tier) => tier.includes(word));
+    return rank === -1 ? undefined : rank;
 }
 function callerSandboxRank(sandbox) {
     return sandbox === 'external' ? undefined : SANDBOX_RANK[sandbox];
@@ -39,15 +24,15 @@ function sandboxProblem(target, caller) {
     return SANDBOX_RANK[target] > callerRank ? `its sandbox ${target} is looser than the caller's ${caller}` : undefined;
 }
 /** Why the approval part is looser than the caller's or cannot be ranked; undefined when it is no looser. */
-function approvalProblem(target, caller) {
-    const callerRank = approvalRankOf(caller);
+function approvalProblem(target, caller, order) {
+    const callerRank = approvalRankOf(caller, order);
     if (callerRank === undefined) {
         return `the caller's approval ${caller} is not one teamrig can rank`;
     }
     if (target === undefined) {
         return "its approval is left to the AI CLI's own config, which open.restriction does not pin";
     }
-    const targetRank = approvalRankOf(target);
+    const targetRank = approvalRankOf(target, order);
     if (targetRank === undefined) {
         return `its approval ${target} is not one teamrig can rank`;
     }
@@ -89,22 +74,24 @@ function networkProblem(target, caller) {
  * the writer makes starts its sessions under its maker's own restriction, never looser by construction. A caller the
  * order cannot rank, in an outside sandbox or under an approval word off the table, is refused, so the keys are never
  * written unset. The network is pinned only under workspace-write, the one sandbox that reads it, so a host that pins
- * no network still takes a read-only or unsandboxed team; a network the host does not say of is pinned off.
+ * no network still takes a read-only or unsandboxed team; a network the host does not say of is pinned off. `order` is
+ * the caller's host's approval order.
  */
-export function pinnedRestrictionOf(caller) {
+export function pinnedRestrictionOf(caller, order) {
     const { sandbox, approval } = caller;
     if (sandbox === 'external') {
         return { ok: false, problem: 'the caller runs in a sandbox outside the AI CLI, which teamrig cannot rank or pass on' };
     }
-    if (approvalRankOf(approval) === undefined) {
+    if (approvalRankOf(approval, order) === undefined) {
         return { ok: false, problem: `the caller's approval ${approval} is not one teamrig can rank` };
     }
     return { ok: true, restriction: { sandbox, approval, ...(sandbox === 'workspace-write' ? { network: callerNetwork(caller) } : {}) } };
 }
 /**
  * Why a session starting under `target` would run looser than the `caller`, or could not be ranked against it, in
- * words for the refusal; undefined when every part is at least as strict as the caller's.
+ * words for the refusal; undefined when every part is at least as strict as the caller's. `order` is the approval
+ * order of the host both run on: the writer starts a session on its caller's own host.
  */
-export function looserThan(target, caller) {
-    return sandboxProblem(target.sandbox, caller.sandbox) ?? approvalProblem(target.approval, caller.approval) ?? networkProblem(target, caller);
+export function looserThan(target, caller, order) {
+    return sandboxProblem(target.sandbox, caller.sandbox) ?? approvalProblem(target.approval, caller.approval, order) ?? networkProblem(target, caller);
 }

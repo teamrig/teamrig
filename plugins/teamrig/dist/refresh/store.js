@@ -20,9 +20,57 @@ export class RefreshStore {
         this.files = files;
         this.paths = paths;
     }
+    /**
+     * The folder holding the session's handover and no other session's file, nor its `.owner.md`: the one handover
+     * folder a write-limited start may be granted (T6381 R1).
+     */
+    handoverFolder(id) {
+        return join(this.paths.handover, id);
+    }
     /** Where the session writes its handover before a refresh. */
     handoverPath(id) {
-        return join(this.paths.handover, `${id}.md`);
+        return join(this.handoverFolder(id), `${id}.md`);
+    }
+    /**
+     * Moves the handover a teamrig before T6412 wrote straight in the handover folder into the session's own folder,
+     * so a session refreshed, closed or retired before the upgrade still starts on it. Nothing when there is none, or
+     * the session's folder already holds one, which is newer. Of two starts moving it at once, the one that finds it
+     * gone does nothing.
+     */
+    async adoptOlderHandover(id) {
+        const path = this.handoverPath(id);
+        if ((await this.files.size(path)) !== undefined) {
+            return;
+        }
+        try {
+            await this.files.move(this.olderHandoverPath(id), path);
+        }
+        catch (error) {
+            if ((await this.files.size(path)) === undefined) {
+                throw error;
+            }
+        }
+    }
+    /**
+     * The session's handover folder, made now with any older handover moved in, for a start that grants it as a write
+     * root: a sandbox grants a folder that is there, so the session can write its handover from its first turn.
+     */
+    async writableHandoverFolder(id) {
+        await this.adoptOlderHandover(id);
+        const folder = this.handoverFolder(id);
+        await this.files.makeFolder(folder);
+        return folder;
+    }
+    /**
+     * Where a handover a record names is now: a retire before T6412 recorded the older path, so its handover is moved
+     * into the session's folder and that path given; any other path as recorded.
+     */
+    async handoverNow(id, recorded) {
+        if (recorded !== this.olderHandoverPath(id)) {
+            return recorded;
+        }
+        await this.adoptOlderHandover(id);
+        return this.handoverPath(id);
     }
     /** Where a fresh start finds what the owner typed in the session its refresh replaced (owner-turns.ts). */
     ownerTurnsPath(id) {
@@ -34,10 +82,15 @@ export class RefreshStore {
      * Undefined in any other phase.
      */
     async readyHandover(id) {
-        return (await this.state(id))?.phase === 'ready' ? this.handoverPath(id) : undefined;
+        if ((await this.state(id))?.phase !== 'ready') {
+            return undefined;
+        }
+        await this.adoptOlderHandover(id);
+        return this.handoverPath(id);
     }
     /** The handover's text; undefined when the session has not written one. */
-    handover(id) {
+    async handover(id) {
+        await this.adoptOlderHandover(id);
         return this.files.read(this.handoverPath(id));
     }
     /** The session's state; undefined when it has none, or the file is damaged or from another format. */
@@ -142,6 +195,10 @@ export class RefreshStore {
     }
     async clearCarried(id) {
         await this.files.remove(this.carriedPath(id));
+    }
+    /** Where a teamrig before T6412 wrote the session's handover: straight in the handover folder. */
+    olderHandoverPath(id) {
+        return join(this.paths.handover, `${id}.md`);
     }
     statePath(id) {
         return join(this.paths.refresh, `${id}.json`);

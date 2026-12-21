@@ -106,6 +106,13 @@ const HANDS_X: readonly string[] = [
   'echo X | make -sf/dev/stdin',
   'echo X | make --fil=-',
   'echo X | make -f "$F"',
+  // the shortest prefixes getopt_long takes for --file and --makefile
+  'echo X | make --f -',
+  'echo X | make --f=-',
+  'echo X | make --mak /dev/stdin',
+  'echo X | make --make=-',
+  // podman's --remote is a flag: the build after it is the command, not its value
+  'echo X | podman --remote build -f - load',
   // a compose, stack or build file on stdin names the commands docker or podman runs
   'echo X | docker compose -f - up',
   'echo X | podman compose -f - up',
@@ -164,6 +171,8 @@ const UNCHANGED: readonly (readonly [string, string])[] = [
   ['echo X | docker secret create s -', 'pass'],
   ['echo X | make -C sub', 'pass'],
   ['echo X | make -sf Makefile', 'pass'],
+  ['echo X | make --max-load 2', 'pass'],
+  ['echo X | podman --remote load', 'pass'],
 ];
 
 describe('findGitInvocations: programs that run a command the guard cannot read', () => {

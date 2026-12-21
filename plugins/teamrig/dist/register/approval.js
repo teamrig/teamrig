@@ -68,6 +68,17 @@ export function answerNamesFullHead(task, head) {
     const named = task.answer?.note?.match(FULL_COMMIT_SHA_RUN) ?? [];
     return named.includes(head);
 }
+/** What splits an answer note into words a login could be: anything but a login's letters, digits and hyphens. */
+const NOT_LOGIN_CHARS = /[^A-Za-z0-9-]+/u;
+/**
+ * Whether the task's answer note names `login` as a whole word, case aside (a host's logins ignore case): what `advisory
+ * collaborators --add` holds an approval to (T7373), so an approval to add one person never lets in another, and a
+ * login inside a longer one (`ann` in `anna`) does not count.
+ */
+export function answerNamesLogin(task, login) {
+    const wanted = login.toLowerCase();
+    return (task.answer?.note ?? '').split(NOT_LOGIN_CHARS).some((word) => word.toLowerCase() === wanted);
+}
 /**
  * The first task of `owner`'s, in register order, that waits on the approval of one of `approvers` (its leaders,
  * `LeadTree.chainOf`) and has it: what lets `owner` push to a protected branch under `pushGuard.pushToProtected: lead`

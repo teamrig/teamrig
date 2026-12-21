@@ -30,4 +30,4 @@
 
 ## Optional
 
-- [teamrig-pane guide](https://github.com/teamrig/teamrig-pane/blob/main/plugins/teamrig-pane/skills/teamrig-pane-guide/SKILL.md): the task pane plugin that shows a session's tasks beside the conversation
+- [teamrig-ui guide](https://github.com/teamrig/ui/blob/main/plugins/teamrig-ui/skills/teamrig-ui-guide/SKILL.md): the task pane plugin that shows a session's tasks beside the conversation

@@ -2,7 +2,7 @@ import { chmod, lstat, readdir } from 'node:fs/promises';
 import { join, win32 } from 'node:path';
 import type { Mutex } from '../core/lock.ts';
 import { powerShellRequest } from '../core/powershell.ts';
-import type { ProgramRunner } from '../core/program-runner.ts';
+import type { ProgramResult, ProgramRunner } from '../core/program-runner.ts';
 import { cliLauncherPath } from '../restore/cli-launcher.ts';
 import { kitAutoUpdatePath } from './kit-auto-update.ts';
 import { kitCurrentPath, kitCurrentRecordPath, kitVersionsFolder } from './kit-versions.ts';
@@ -155,8 +155,24 @@ export function windowsMarkScript(paths: readonly MarkedPath[], set: boolean): s
 }
 
 export interface WindowsMarkPorts {
+  /** Runs PowerShell, stopping it at `timeoutMs`. */
   readonly run: ProgramRunner;
   readonly systemRoot: string;
+  /** The time limit `run` holds each run to, named when a run is stopped. */
+  readonly timeoutMs: number;
+}
+
+/**
+ * Why a PowerShell run that lifts or sets the mark failed. The runner stops a run at its limit with SIGTERM, so that
+ * end reads as a timeout (a loaded host can starve PowerShell's start that long), never as a run that printed nothing.
+ */
+export function markFailureOf(result: ProgramResult, timeoutMs: number): string {
+  const printed = result.stderr.trim() || result.stdout.trim();
+  if (result.end.kind === 'signal') {
+    const why = result.end.signal === 'SIGTERM' ? `PowerShell timed out after ${timeoutMs} ms` : `PowerShell was ended by ${result.end.signal}`;
+    return printed === '' ? why : `${why}: ${printed}`;
+  }
+  return printed === '' ? `PowerShell exited with code ${result.end.code} and printed nothing` : printed;
 }
 
 /**
@@ -169,7 +185,7 @@ export function windowsInstallMark(ports: WindowsMarkPorts): InstallMark {
   const ran = async (paths: readonly MarkedPath[], set: boolean): Promise<void> => {
     const result = await ports.run({ program, args: powerShellRequest(windowsMarkScript(paths, set)).args });
     if (result.end.kind !== 'exited' || result.end.code !== 0) {
-      throw new Error(`the install mark could not be ${set ? 'set' : 'lifted'}: ${result.stderr.trim() || result.stdout.trim() || 'no output'}`);
+      throw new Error(`the install mark could not be ${set ? 'set' : 'lifted'}: ${markFailureOf(result, ports.timeoutMs)}`);
     }
   };
   return {
@@ -178,10 +194,16 @@ export function windowsInstallMark(ports: WindowsMarkPorts): InstallMark {
   };
 }
 
-/** How long one Windows PowerShell run that lifts or sets the mark may take: its start alone is about half a second. */
+/**
+ * How long one Windows PowerShell run that lifts or sets the mark may take: its start alone is about half a second, so
+ * only a host starved of every core comes near it (a full test gate, T7340), and a failed lift refuses the
+ * locked change, which the next run retries.
+ */
 export const INSTALL_MARK_TIMEOUT_MS = 60_000;
 
-/** The mark of this platform: Windows access lists, else POSIX modes. */
-export function nodeInstallMark(platform: NodeJS.Platform, run: ProgramRunner, systemRoot: string | undefined): InstallMark {
-  return platform === 'win32' ? windowsInstallMark({ run, systemRoot: systemRoot ?? 'C:\\Windows' }) : posixInstallMark();
+/** The mark of this platform: Windows access lists, else POSIX modes; `runnerOf` makes the runner held to the mark's time limit. */
+export function nodeInstallMark(platform: NodeJS.Platform, systemRoot: string | undefined, runnerOf: (timeoutMs: number) => ProgramRunner): InstallMark {
+  return platform === 'win32'
+    ? windowsInstallMark({ run: runnerOf(INSTALL_MARK_TIMEOUT_MS), systemRoot: systemRoot ?? 'C:\\Windows', timeoutMs: INSTALL_MARK_TIMEOUT_MS })
+    : posixInstallMark();
 }

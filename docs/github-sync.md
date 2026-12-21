@@ -96,6 +96,7 @@ Give the token only what the commands you run need:
 | `teamrig issue reply`, `teamrig issue label`, `teamrig issue edit`, `teamrig issue assign`, `teamrig issue close` | **Issues: Read and write** and **Pull requests: Read and write** (a pull request's comments, labels, description, assignees and state are written through its issue) |
 | `teamrig issue links` | **Issues: Read-only** for the preview, **Issues: Read and write** with `--yes` |
 | `teamrig issue intake` | **Pull requests: Read-only** (the paths a pull request changes) |
+| `teamrig github advisory collaborators` | **Repository security advisories: Read-only** for the preview, **Repository security advisories: Read and write** with `--yes` |
 
 ### Why one token per owner
 

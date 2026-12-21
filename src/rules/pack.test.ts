@@ -150,6 +150,14 @@ describe('renderCorePack', () => {
     assert.doesNotMatch(pack, /board|teamrig start --session|what and why/);
   });
 
+  it('has a found defect added that turn, a breaker as a blocker, and each change its next risks, unasked (T7073)', () => {
+    const pack = renderCorePack(testConfig(), COMMAND, 'win32', RULES_CLOCK);
+    assert.match(
+      pack,
+      /^4\. .* else its receiver\. A defect you find is a task with its issue that turn, one breaking installs, every call or data a `blocker` woken at once; so is each real risk a change, release or incident opens \(a lead: its whole area's\), unasked\. /m,
+    );
+  });
+
   it('names the [register] key once while add demands a description or set demands anything', () => {
     const none = { requireNoteOn: [], requireEvidenceOnDone: false, requireSkillOnDone: false, requireFollowupsOn: [] };
     const described = renderCorePack(testConfig({ register: none }), COMMAND, 'win32', RULES_CLOCK);

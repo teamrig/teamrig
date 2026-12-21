@@ -19,11 +19,20 @@ import { resultLine } from './hook-sandbox-writer.ts';
 const TRANSCRIPT = join(APP, 'rollout.jsonl');
 const SANDBOXED: SessionRestriction = { approval: 'never', sandbox: 'workspace-write', network: false, profile: undefined };
 /** The sandboxes, approvals and network a start can pass on the test hosts that pass any. */
-const PASSED = { sandboxes: ['read-only', 'workspace-write', 'none'], approvals: ['untrusted', 'on-request', 'on-failure', 'never'], network: true } as const;
+const PASSED = {
+  sandboxes: ['read-only', 'workspace-write', 'none'],
+  approvals: ['untrusted', 'on-request', 'on-failure', 'never'],
+  approvalOrder: [['untrusted'], ['on-request', 'on-failure'], ['never']],
+  network: true,
+} as const;
 /** A host whose launcher reads every transcript as a sandboxed session's, and passes every restriction to a start. */
 const SANDBOXED_HOST = hostReadingRestriction(() => SANDBOXED, PASSED);
 /** A sandboxed host that passes no restriction to a start. */
 const UNPASSING_HOST = hostReadingRestriction(() => SANDBOXED);
+/** A sandboxed host that ranks the caller's approval but passes no sandbox, so the rank holds and the run refuses. */
+const SANDBOXLESS_HOST = hostReadingRestriction(() => SANDBOXED, { sandboxes: [], approvals: ['never'], approvalOrder: [['never']] });
+/** A sandboxed host that passes approvals but ranks none of them (T7504). */
+const UNRANKING_HOST = hostReadingRestriction(() => SANDBOXED, { sandboxes: PASSED.sandboxes, approvals: PASSED.approvals, network: true });
 const UNSANDBOXED_HOST = hostReadingRestriction(() => ({ ...SANDBOXED, sandbox: 'none' }));
 
 /** A sandboxed host that says the session started in `projectDir`, whatever folder a call runs in. */
@@ -241,7 +250,7 @@ describe('the sandbox writer: team create (T6012 W2)', () => {
 
   it("keeps the run's refusal on a host that cannot pass the caller's restriction, writing no team", async () => {
     const kit = new CliHarness(TEAM);
-    await writer(kit, SUB_TEAM, { ...options, host: UNPASSING_HOST });
+    await writer(kit, SUB_TEAM, { ...options, host: SANDBOXLESS_HOST });
     const stored: unknown = JSON.parse((await kit.files.read(join(TEAM_HOME, 'state', 'results', 'lead', `${CALL}.json`))) ?? '{}');
     assert.ok(isRecord(stored) && stored['code'] !== 0, JSON.stringify(stored));
     assert.match(JSON.stringify([stored['stdout'], stored['stderr']]), /cannot start a session under/);
@@ -517,10 +526,20 @@ describe('the sandbox writer: bootstrap (T6012 W2, D4)', () => {
 
   it("refuses with the run's words on a host that cannot pass the maker's restriction, binding nothing", async () => {
     const kit = unbound();
-    const result = await writer(kit, CREATE, { ...options, host: UNPASSING_HOST });
+    const result = await writer(kit, CREATE, { ...options, host: SANDBOXLESS_HOST });
     assert.equal(decisionOf(result), 'deny');
     assert.match(reasonOf(result), /bound this tab to no team\. It printed:\n.*cannot start a session under/s);
     assert.deepEqual([await kit.files.read(WEB_CONFIG), await kit.files.read(MARKS)], [undefined, undefined]);
+  });
+
+  it('refuses a maker on a host that ranks none of its approvals, or passes none, making and binding no team (T7504)', async () => {
+    for (const host of [UNRANKING_HOST, UNPASSING_HOST]) {
+      const kit = unbound();
+      const result = await writer(kit, CREATE, { ...options, host });
+      assert.equal(decisionOf(result), 'deny');
+      assert.match(reasonOf(result), /the caller's approval never is not one teamrig can rank/);
+      assert.deepEqual([await kit.files.read(WEB_CONFIG), await kit.files.read(MARKS)], [undefined, undefined]);
+    }
   });
 
   it('reads a repeat of the same call back from its kept result, running team create once', async () => {

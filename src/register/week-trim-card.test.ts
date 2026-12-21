@@ -94,4 +94,39 @@ describe('trimCardOf', () => {
     assert.equal(text.card.byDefault, 'at the deadline nothing moves, and the card closes');
     assert.equal('gate' in text.card, false);
   });
+
+  it("asks a tree's trim on one card, each team's moves under its name, a team with none left out", () => {
+    const front = { task: testTask({ id: 'T9', title: 'Polish the login page', priority: 2, owner: 'front' }), pct: 10, estimated: true };
+    const tree = {
+      needPct: 35.5,
+      uncoveredPct: 0.5,
+      parts: [
+        { team: 'app', quotaPct: 25.5, moves: trimOf().moves },
+        { team: 'ops', quotaPct: 0, moves: [] },
+        { team: 'web', quotaPct: 10, moves: [front] },
+      ],
+    };
+    const text = trimCardOf('2030-01-08', trimOf(), FORECAST, { byDefault: 'apply', ownerOnly: false, gate: 'budget', tree });
+    assert.equal(text.title, 'Week trim 2030-01-08: move planned tasks to next week?');
+    assert.equal(
+      text.description,
+      [
+        "The week of 2030-01-07: the teams of the tree together are 35.5% over their shares of the week's target (99.5%). Each team over its share moves its part, its own lowest-priority tasks first.",
+        'Moving 2 task(s) (30%) to the week of 2030-01-14; each sub-team moves its own at its next day start:',
+        'app (its part 25.5%):',
+        '- T3 "Record the demo" (p2, 20%, owner alpha)',
+        'web (its part 10%):',
+        '- T9 "Polish the login page" (p2, 10% estimated, owner front)',
+        '1 of them have no size and count the typical one.',
+        'Not enough: 0.5% stays over after every task that may move.',
+      ].join('\n'),
+    );
+    assert.deepEqual(text.card, {
+      question: "The teams of the tree together plan 35.5% over their shares of the week's target (99.5%). Move these 2 planned task(s) (30%) to next week?",
+      options: ['Move all 2 (saves 30%)', 'Keep all (stays 35.5% over)', 'Move some: name the ones to keep'],
+      recommend: "1: it brings the tree's planned work under the week's target (99.5%), and each team's lowest-priority tasks go first",
+      byDefault: 'at the deadline the trim is applied: each task is checked again then, and one started or waited on since stays',
+      gate: 'budget',
+    });
+  });
 });

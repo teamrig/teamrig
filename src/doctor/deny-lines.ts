@@ -1,4 +1,5 @@
 import type { Files } from '../core/files.ts';
+import { pathKey } from '../core/paths.ts';
 import type { HostDenyRules, HostRulesPlace, PermissionsAnswer } from '../ports/host/permissions.ts';
 
 /**
@@ -55,33 +56,35 @@ async function filesOf(place: HostRulesPlace, files: Files): Promise<RulesFile[]
 }
 
 /**
- * Each file once, at its first place: a project folder that is the home folder names the person's own settings file
- * again as the project's. A file any of its places always loads counts as always loaded.
+ * Each file once, at its first place and spelling: a project folder that is the home folder names the person's own
+ * settings file again as the project's, and on `platform` two spellings (case, `/` or `\` on Windows) can name one
+ * file. A file any of its places always loads counts as always loaded.
  */
-function onceEach(found: readonly RulesFile[]): RulesFile[] {
-  const byPath = new Map<string, RulesFile>();
+function onceEach(found: readonly RulesFile[], platform: NodeJS.Platform): RulesFile[] {
+  const byKey = new Map<string, RulesFile>();
   for (const file of found) {
-    const seen = byPath.get(file.path);
+    const key = pathKey(file.path, platform);
+    const seen = byKey.get(key);
     if (seen === undefined || (seen.loads !== 'always' && file.loads === 'always')) {
-      byPath.set(file.path, seen === undefined ? file : { ...seen, loads: 'always', place: withLoads(seen.place, 'always') });
+      byKey.set(key, seen === undefined ? file : { ...seen, loads: 'always', place: withLoads(seen.place, 'always') });
     }
   }
-  return [...byPath.values()];
+  return [...byKey.values()];
 }
 
 /**
- * The text of each file a session started in `project` reads rules from, in the order the host's places give, each
- * file once. A missing file or folder is left out; it only reads.
+ * The text of each file a session started in `project` on `platform` reads rules from, in the order the host's places
+ * give, each file once. A missing file or folder is left out; it only reads.
  */
-export async function readPlacedTexts(rules: Pick<HostDenyRules, 'places'>, files: Files, userHome: string, project: string): Promise<PlacedText[]> {
-  const found = onceEach((await Promise.all(rules.places(userHome, project).map((place) => filesOf(place, files)))).flat());
+export async function readPlacedTexts(rules: Pick<HostDenyRules, 'places'>, files: Files, userHome: string, project: string, platform: NodeJS.Platform): Promise<PlacedText[]> {
+  const found = onceEach((await Promise.all(rules.places(userHome, project).map((place) => filesOf(place, files)))).flat(), platform);
   const read = await Promise.all(found.map((file) => textOf(files, file)));
   return read.filter((placed): placed is PlacedText => placed !== undefined);
 }
 
 /** The deny rules of each file a session started in `project` reads, as {@link readPlacedTexts} finds them. */
-export async function readDenyRules(rules: HostDenyRules, files: Files, userHome: string, project: string): Promise<SettingsDeny[]> {
-  return (await readPlacedTexts(rules, files, userHome, project)).map(({ path, loads, text }): SettingsDeny => {
+export async function readDenyRules(rules: HostDenyRules, files: Files, userHome: string, project: string, platform: NodeJS.Platform): Promise<SettingsDeny[]> {
+  return (await readPlacedTexts(rules, files, userHome, project, platform)).map(({ path, loads, text }): SettingsDeny => {
     const read = rules.read(text);
     return read.ok ? { kind: 'deny', path, loads, deny: read.value } : { kind: 'unreadable', path, loads, problem: read.problem };
   });
@@ -93,12 +96,13 @@ export async function readEffectiveDenyLines(
   files: Files,
   userHome: string,
   project: string,
+  platform: NodeJS.Platform,
 ): Promise<PermissionsAnswer<readonly string[]> | undefined> {
   const effective = rules.effective;
   if (effective === undefined) {
     return undefined;
   }
-  const texts = await readPlacedTexts(rules, files, userHome, project);
+  const texts = await readPlacedTexts(rules, files, userHome, project, platform);
   return effective(texts.map(({ place, text }) => ({ place, text })));
 }
 

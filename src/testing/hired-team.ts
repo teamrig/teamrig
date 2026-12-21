@@ -7,7 +7,7 @@ import { CliHarness, TEAM_HOME, type CliResult } from './cli-harness.ts';
 /** A test team where the lead hires `helper`, for the hire, retire, check and doctor tests through the CLI. */
 
 export const HIRES = join(TEAM_HOME, 'state', 'hires.jsonl');
-export const HELPER_HANDOVER = join(TEAM_HOME, 'handover', 'helper.md');
+export const HELPER_HANDOVER = join(TEAM_HOME, 'handover', 'helper', 'helper.md');
 export const LEAD_TEAM: JsonRecord = { sessions: ['lead', 'alpha'], roles: { lead: 'lead' }, hiring: { policy: 'lead' } };
 
 /** The result, after asserting the command succeeded (its output names why when it did not). */

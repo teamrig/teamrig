@@ -612,6 +612,7 @@ async function refreshStartOf(runtime, kit, config, roster, start) {
             return NO_REFRESH;
         }
         const store = new RefreshStore(runtime.files, kit.paths);
+        await store.adoptOlderHandover(id);
         const now = new Date(runtime.clock.now()).toISOString();
         const state = await store.state(id);
         const decision = decideStart(state, start.start, config.refresh, store.handoverPath(id), now);

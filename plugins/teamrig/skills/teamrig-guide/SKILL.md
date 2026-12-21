@@ -21,7 +21,7 @@ This page is the model and the daily loop. The detail lives beside it:
 | [requirements.md](requirements.md) | What teamrig needs: Claude Code, Node.js, git, terminals, operating systems |
 
 The task pane, a separate plugin that shows a session's tasks beside the conversation, has its own guide:
-[teamrig-pane guide](https://github.com/teamrig/teamrig-pane/blob/main/plugins/teamrig-pane/skills/teamrig-pane-guide/SKILL.md).
+[teamrig-ui guide](https://github.com/teamrig/ui/blob/main/plugins/teamrig-ui/skills/teamrig-ui-guide/SKILL.md).
 The design notes are in [how it works](https://github.com/teamrig/teamrig/blob/main/docs/how-it-works.md).
 To update an installed teamrig, follow
 [Updating the plugin](https://github.com/teamrig/teamrig/blob/main/docs/how-it-works.md#updating-the-plugin).
@@ -41,7 +41,7 @@ To update an installed teamrig, follow
 - **Task register**: an append-only log of task events. Every ask that creates work is a task with an id like
   `T12`, an owner session, a priority `p1` (most urgent) to `p5`, and a status. Only the task's owner sets its
   status, except on a task `teamrig issue sync` imported from a GitHub issue (source `github`): it opens, finishes or
-  drops it as GitHub has the issue. Nothing goes from the task list to GitHub.
+  drops it as the tracker has the issue. Nothing goes from the task list to the tracker.
 - **Inbox**: one file per session. A line there is a note the receiver reads at its next work block or prompt;
   it wakes an idle session only when sent with `--wake now`, or with `--wake-by <time>` at that time if still
   unseen. Urgent work handed to an idle session as a task does wake it ([the wake](hooks.md#the-mod-the-wake-on-urgent-work)).
@@ -99,7 +99,7 @@ current folder or above it, else in `$CLAUDE_PROJECT_DIR` or above. Everything e
   config.json            sessions, roles, names and every setting (teamrig config validate checks it)
   rules.md               the team's own rules, injected after the core rules and the teams' above (optional)
   backups/               old configs kept by teamrig config migrate
-  handover/<id>.md       a session's handover, written before a context refresh
+  handover/<id>/<id>.md  a session's handover, in a folder of its own, written before a context refresh
   tasks/T<id>/           a task's files: design.md, build.md, plan.md, review.md, evidence/, scripts/, out/
                          (teamrig files T<id> prints and makes it, in the team that holds the task)
   notes/<id>/            a session's notes that belong to no task (teamrig files --notes)

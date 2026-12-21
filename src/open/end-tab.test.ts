@@ -64,4 +64,18 @@ describe('ending a tab', () => {
     const hidden = enderOf(new FakeSessionProcesses().add(CLAUDE).hideChildren());
     assert.equal(await workCutOffBy(hidden, CLAUDE), `teamrig could not list what its AI CLI (${CLAUDE.pid}) runs`);
   });
+
+  it('takes no second look that would end past its look deadline, and counts the shells seen once as lasting (#2901)', async () => {
+    const shell = { pid: 8200, parentPid: CLAUDE.pid, name: 'bash.exe', commandLine: 'bash -c npm test' };
+    const late = enderOf(new FakeSessionProcesses().add(CLAUDE).add(shell));
+    const near = { ...late, lookDeadline: late.clock.now() + SHELL_RECHECK_MS - 1 };
+    assert.equal(await workCutOffBy(near, CLAUDE), `ending its AI CLI may also end the background shells it runs (pid ${shell.pid}), and no time was left for a second look`);
+    assert.deepEqual(late.clock.sleeps, [], 'no wait for a look it will not take');
+    const inTime = enderOf(new FakeSessionProcesses().add(CLAUDE).add(shell));
+    const room = { ...inTime, lookDeadline: inTime.clock.now() + SHELL_RECHECK_MS };
+    assert.equal(await workCutOffBy(room, CLAUDE), `ending its AI CLI would also end the background shells it runs (pid ${shell.pid})`);
+    assert.deepEqual(inTime.clock.sleeps, [SHELL_RECHECK_MS], 'a look that ends by the deadline is taken');
+    const quiet = enderOf(new FakeSessionProcesses().add(CLAUDE));
+    assert.equal(await workCutOffBy({ ...quiet, lookDeadline: quiet.clock.now() - 1 }, CLAUDE), undefined, 'no shell needs no second look, deadline or not');
+  });
 });

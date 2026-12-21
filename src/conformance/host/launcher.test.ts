@@ -65,4 +65,13 @@ describe('the launcher contract, restrictions', () => {
     assert.equal(await outcomeOf(CASE, launcherWith((start) => spelled({ ...start, approval: undefined }), PASSES)), 'failed');
     assert.equal(await outcomeOf(CASE, launcherWith((start) => spelled({ ...start, approval: start.approval ?? 'never' }), PASSES)), 'failed');
   });
+
+  it('passes an approval order whose every word the launcher passes, each in one tier (T7504)', async () => {
+    assert.equal(await outcomeOf(CASE, launcherWith(spelled, { ...PASSES, approvalOrder: [['on-request'], ['never']] })), 'passed');
+  });
+
+  it('fails an approval order naming a word the launcher does not pass, or one word in two tiers', async () => {
+    assert.equal(await outcomeOf(CASE, launcherWith(spelled, { ...PASSES, approvalOrder: [['untrusted'], ['never']] })), 'failed');
+    assert.equal(await outcomeOf(CASE, launcherWith(spelled, { ...PASSES, approvalOrder: [['on-request'], ['on-request', 'never']] })), 'failed');
+  });
 });

@@ -7,6 +7,8 @@ export const REFUSAL_REASON_CHARS = 300;
 export const REFUSAL_REACHED_MAX = 3;
 /** How many characters of each reached item the security reviewer's line keeps. */
 export const REFUSAL_REACHED_CHARS = 120;
+/** how many tasks in progress the line names. A session may hold hundreds, and the inbox cuts a long line. */
+export const REFUSAL_TASKS_NAMED = 3;
 /** Where a refused call stood when its hook refused it, as the reviewer's line says it. */
 const EVENT_WORDS = {
     'tool-start': 'before it ran',
@@ -75,10 +77,18 @@ function reachedShown(items, scanner) {
     const kept = unique.slice(0, REFUSAL_REACHED_MAX);
     return { shown: kept, more: unique.length - kept.length };
 }
+/** The tasks in progress as the line names them: the first REFUSAL_TASKS_NAMED, then how many more there are. */
+function tasksShown(tasks) {
+    if (tasks.length === 0) {
+        return 'no task in progress';
+    }
+    const named = tasks.slice(0, REFUSAL_TASKS_NAMED).join(', ');
+    return tasks.length > REFUSAL_TASKS_NAMED ? `${named}, +${tasks.length - REFUSAL_TASKS_NAMED} more` : named;
+}
 /** The one silent inbox line that asks the security reviewer to judge a hook refusal safe or a false flag. */
 export function refusalLine(facts, scanner) {
     const who = facts.session ?? 'a tab with no team session';
-    const tasks = facts.tasks.length === 0 ? 'no task in progress' : facts.tasks.join(', ');
+    const tasks = tasksShown(facts.tasks);
     const tool = facts.tool ?? 'tool';
     const call = facts.call === undefined ? undefined : shown(facts.call, LOGGED_COMMAND_CHARS, scanner);
     const reason = shown(facts.refusal.reason, REFUSAL_REASON_CHARS, scanner);

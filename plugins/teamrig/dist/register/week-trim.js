@@ -19,20 +19,38 @@ export const KEEP_REASONS = ['blocker', 'p0', 'in-progress', 'waited-on', 'exemp
 /** The week's forecast and the tasks that would move to bring it within the target. */
 export function weekTrim(input) {
     const { tasks, tree, week, targetPct } = input;
-    const nextWeek = addUtcDays(week, 7);
-    const nextStart = nextWeek === undefined ? undefined : parseDayStart(nextWeek, tree.zone);
-    if (nextWeek === undefined || nextStart === undefined) {
-        throw new RangeError(`week tag ${week} is not a day`);
-    }
-    const toDo = [...tasks.values()].filter((task) => task.week === week && FIT_STATUSES.includes(task.status) && !tree.isParked(task));
+    const { nextWeek, nextStart } = nextWeekOf(week, tree);
+    const toDo = toDoOf(tasks, tree, week);
     const forecast = forecastOf(input, toDo);
-    const kept = keptOf(input, toDo, nextStart.getTime());
+    const kept = keptOf(input, toDo, nextStart);
     if (forecast.kind === 'none') {
         return { week, nextWeek, targetPct, forecast, moves: [], kept, afterPct: undefined, gapPct: 0 };
     }
     const moves = forecast.forecastPct > targetPct ? pickMoves(input, toDo, kept, forecast) : [];
     const afterPct = forecast.forecastPct - moves.reduce((sum, move) => sum + move.pct, 0);
     return { week, nextWeek, targetPct, forecast, moves, kept, afterPct, gapPct: Math.max(0, afterPct - targetPct) };
+}
+/**
+ * The to-do tasks of `week` a trim never moves, by id, read from the register as it stands: a sub-team applying its
+ * part of the root's trim re-runs the same keep rules in its own register, since the root's pick may be stale or wrong.
+ */
+export function keptAt(input) {
+    const { nextStart } = nextWeekOf(input.week, input.tree);
+    const kept = keptOf(input, toDoOf(input.tasks, input.tree, input.week), nextStart);
+    return new Map(kept.map((entry) => [entry.task.id, entry]));
+}
+/** The tag a moved task gets, and when that week starts in the tree's zone, in ms. */
+function nextWeekOf(week, tree) {
+    const nextWeek = addUtcDays(week, 7);
+    const nextStart = nextWeek === undefined ? undefined : parseDayStart(nextWeek, tree.zone);
+    if (nextWeek === undefined || nextStart === undefined) {
+        throw new RangeError(`week tag ${week} is not a day`);
+    }
+    return { nextWeek, nextStart: nextStart.getTime() };
+}
+/** The week's to-do tasks: tagged with it, of a status that fits the week, and not parked. */
+function toDoOf(tasks, tree, week) {
+    return [...tasks.values()].filter((task) => task.week === week && FIT_STATUSES.includes(task.status) && !tree.isParked(task));
 }
 function forecastOf({ tasks, week, usedPct }, toDo) {
     const sizes = toDo.flatMap((task) => (task.size === null ? [] : [task.size]));
@@ -177,7 +195,7 @@ export function trimLines(trim) {
         ? `over ${target}, and no planned task may move`
         : `move ${trim.moves.length} task(s) (${sizeText(savedPct)}) to next week (${trim.nextWeek}): forecast ${sizeText(trim.afterPct ?? forecast.forecastPct)}`;
     const gap = trim.gapPct > 0 ? [`not enough: ${sizeText(trim.gapPct)} over ${target} after every task that may move`] : [];
-    return [...lines, movesHead, ...trim.moves.map(moveLine), ...gap, ...keptLines(trim.kept)];
+    return [...lines, movesHead, ...trim.moves.map(trimMoveLine), ...gap, ...keptLines(trim.kept)];
 }
 function noForecastLine(forecast) {
     return forecast.why === 'no-reading'
@@ -191,7 +209,8 @@ function estimateLines(forecast) {
     const from = forecast.typicalFrom === 'history' ? `done tasks of the last ${HISTORY_WEEKS} weeks` : "this week's sized tasks";
     return [`${forecast.estimated} without a size counted at ${sizeText(forecast.typicalPct)} each, the median of ${from}`];
 }
-function moveLine(move) {
+/** A move as the dry run lists it: the task, its priority, owner and size, and why it moves with another. */
+export function trimMoveLine(move) {
     const { task } = move;
     const marks = [...(move.estimated ? ['estimated'] : []), ...(move.with === undefined ? [] : [`with ${move.with}`])];
     const tail = marks.length > 0 ? ` (${marks.join(', ')})` : '';

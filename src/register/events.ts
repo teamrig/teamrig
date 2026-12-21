@@ -30,6 +30,8 @@ import { parseWaits, type WaitReason } from './waits.ts';
  * each reads there as none (an answered update as a note alone). An older teamrig re-serialized the events of the snapshot a rotation or
  * `compact` rewrites, so it dropped such a field there (the archive keeps the lines as written); this one copies
  * each kept line as written (compaction.ts).
+ * It later gained an update's `card` (#3699) the same way: an older reader ignores it and shows the card of the
+ * task's latest status change.
  * Version 3 adds the `moved` record (T1144), and only a moved line carries it: an older teamrig reads that line as a
  * newer format and writes to the register no more, so no session of it changes a task that moved to another team.
  * Parsing checks the FORMAT only (any priority from 0, and p0 marked blocker, any goal string): team policy is applied
@@ -265,6 +267,11 @@ export interface UpdateEvent extends EventBase {
   readonly audit?: AuditPin;
   /** The security reviewer's verdict on the task's card, with the card parts it read (T2761); only `audit --verdict` writes it. */
   readonly securityVerdict?: SecurityVerdictPin;
+  /**
+   * The card a waiting or verifying task asks the owner from then on (#3699), given by its owner or a leader above it
+   * with no change to its status or waits; only a card edit (`update <id> --question ..`) writes it.
+   */
+  readonly card?: DecisionCard;
 }
 
 /**
@@ -489,6 +496,10 @@ export function parseEvent(line: JsonlRecord): EventParse {
       if (typeof securityVerdict === 'string') {
         return unreadable(securityVerdict);
       }
+      const card = parseCard(record['card']);
+      if (typeof card === 'string') {
+        return unreadable(card);
+      }
       const event: UpdateEvent = {
         ...base,
         type: 'update',
@@ -503,6 +514,7 @@ export function parseEvent(line: JsonlRecord): EventParse {
         ...(sizeBase === undefined ? {} : { sizeBase }),
         ...(audit === undefined ? {} : { audit }),
         ...(securityVerdict === undefined ? {} : { securityVerdict }),
+        ...(card === undefined ? {} : { card }),
       };
       return { kind: 'event', event };
     }

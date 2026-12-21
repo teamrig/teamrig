@@ -28,6 +28,8 @@ import { parseWaits } from "./waits.js";
  * each reads there as none (an answered update as a note alone). An older teamrig re-serialized the events of the snapshot a rotation or
  * `compact` rewrites, so it dropped such a field there (the archive keeps the lines as written); this one copies
  * each kept line as written (compaction.ts).
+ * It later gained an update's `card` (#3699) the same way: an older reader ignores it and shows the card of the
+ * task's latest status change.
  * Version 3 adds the `moved` record (T1144), and only a moved line carries it: an older teamrig reads that line as a
  * newer format and writes to the register no more, so no session of it changes a task that moved to another team.
  * Parsing checks the FORMAT only (any priority from 0, and p0 marked blocker, any goal string): team policy is applied
@@ -258,6 +260,10 @@ export function parseEvent(line) {
             if (typeof securityVerdict === 'string') {
                 return unreadable(securityVerdict);
             }
+            const card = parseCard(record['card']);
+            if (typeof card === 'string') {
+                return unreadable(card);
+            }
             const event = {
                 ...base,
                 type: 'update',
@@ -272,6 +278,7 @@ export function parseEvent(line) {
                 ...(sizeBase === undefined ? {} : { sizeBase }),
                 ...(audit === undefined ? {} : { audit }),
                 ...(securityVerdict === undefined ? {} : { securityVerdict }),
+                ...(card === undefined ? {} : { card }),
             };
             return { kind: 'event', event };
         }

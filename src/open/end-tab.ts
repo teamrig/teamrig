@@ -9,6 +9,11 @@ export interface TabEnder {
   readonly platform: NodeJS.Platform;
   /** The programs the hosts start a session with (`SessionLauncher.program`): a tab shell's command line names one. */
   readonly hostPrograms: readonly string[];
+  /**
+   * The time after which `workCutOffBy` takes no second look, inside a hook whose time limit would otherwise cut its
+   * caller off before it answers; undefined: no limit.
+   */
+  readonly lookDeadline?: number | undefined;
 }
 
 /** How long an ended process may take to go. */
@@ -93,6 +98,8 @@ async function shellsUnder(ender: TabEnder, pid: number): Promise<readonly Proce
  * it started, so a shell still there on two looks `SHELL_RECHECK_MS` apart (a background command, a Monitor)
  * would die with it, as would one the transcript's running work (`refresh/running.ts`) no longer shows: that
  * reads only the transcript's end and the last hours. A process list the system would not give counts as unsafe.
+ * A second look that would end past `ender.lookDeadline` is not taken: the shells seen once then count as lasting,
+ * the safe side, and the next look weighs them again.
  * A /clear needs no such look: it keeps the background shells.
  */
 export async function workCutOffBy(ender: TabEnder, claude: ProcessInfo): Promise<string | undefined> {
@@ -103,6 +110,9 @@ export async function workCutOffBy(ender: TabEnder, claude: ProcessInfo): Promis
   }
   if (seen.length === 0) {
     return undefined;
+  }
+  if (ender.lookDeadline !== undefined && ender.clock.now() + SHELL_RECHECK_MS > ender.lookDeadline) {
+    return `ending its AI CLI may also end the background shells it runs (pid ${seen.map((shell) => shell.pid).join(', ')}), and no time was left for a second look`;
   }
   await ender.sleep(SHELL_RECHECK_MS);
   const again = await shellsUnder(ender, claude.pid);

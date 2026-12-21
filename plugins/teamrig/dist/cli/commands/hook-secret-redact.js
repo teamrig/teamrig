@@ -10,7 +10,8 @@ import { writeReply } from "../hook-reply.js";
 import { fileRotations } from "./secret-rotation.js";
 /**
  * PostToolUse on Bash, PowerShell, Read and Grep (T1369 R7): replaces each secret the tool's result holds before the
- * model and the transcript see it, by the write-time shapes, the team's own patterns and the value of a secret variable.
+ * model and the transcript see it, by the write-time shapes, the team's own patterns, the value of a secret variable
+ * and the value of a password field in a form dump.
  * A helper's calls are redacted too. Where the host takes no replaced answer but drops a blocked one whole, a result
  * holding a secret is blocked instead, the line for the model in its place (T5569). Each kind found gets a rotation
  * task (R8, see `fileRotations`), named in the line for the model, except a kind every hit of which is a likely test

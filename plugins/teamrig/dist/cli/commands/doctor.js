@@ -81,9 +81,9 @@ export async function readSecretDeny(runtime, project) {
         return undefined;
     }
     const rules = permissions.denyRules;
-    const effective = await readEffectiveDenyLines(rules, runtime.files, runtime.userHome, project);
+    const effective = await readEffectiveDenyLines(rules, runtime.files, runtime.userHome, project, runtime.platform);
     return {
-        files: await readDenyRules(rules, runtime.files, runtime.userHome, project),
+        files: await readDenyRules(rules, runtime.files, runtime.userHome, project, runtime.platform),
         lines: permissions.denyLines(runtime.platform, runtime.userHome),
         unreadableDropsAll: rules.unreadableDropsAll,
         addTo: rules.addTo(runtime.userHome),

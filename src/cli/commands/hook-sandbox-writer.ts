@@ -11,7 +11,7 @@ import { posixQuote, powershellQuote } from '../../open/quote.ts';
 import type { HookEvent, HookReply, SessionRestriction, ShellCall } from '../../ports/host/index.ts';
 import type { SandboxKind } from '../../ports/host/session-launcher.ts';
 import { cmdShimPath, shShimPath } from '../../restore/cli-launcher.ts';
-import { hooksOf } from '../host.ts';
+import { hooksOf, launcherIfTold } from '../host.ts';
 import { openKit, rosterOf, type Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ProcessExit } from '../runtime.ts';
 import type { GuardLoad } from './hook-guard-load.ts';
@@ -19,7 +19,7 @@ import { markedSessionOf, teamSessionOf } from './hook-input.ts';
 import { inboxDepsOf } from '../inbox-deps.ts';
 import { loadTree } from '../tree.ts';
 import { restrictionOfEvent } from './hook-restriction.ts';
-import { looserThan, pinnedRestrictionOf } from '../../hooks/restriction-order.ts';
+import { looserThan, pinnedRestrictionOf, type ApprovalOrder } from '../../hooks/restriction-order.ts';
 
 /**
  * The sandbox writer's hook (T6012 W1): a model in a sandboxed AI CLI cannot write the team's register, which lies
@@ -79,6 +79,14 @@ async function writerRestrictionOf(runtime: CliRuntime, event: HookEvent): Promi
   return restriction !== undefined && WRITER_SANDBOXES.has(restriction.sandbox) ? restriction : undefined;
 }
 
+/**
+ * The running host's approval order, which ranks the caller's approval word and its target's: the writer runs on the
+ * caller's own host and starts its sessions there (D2). A host that declares none ranks no word, so a start is refused.
+ */
+function approvalOrderOf(runtime: CliRuntime): ApprovalOrder {
+  return launcherIfTold(runtime)?.restrictions?.approvalOrder ?? [];
+}
+
 /** The command whose new team's sessions start under its maker's restriction (security verdict T6079 E2). */
 const TEAM_CREATE = 'team create';
 
@@ -90,11 +98,11 @@ type WriterRun = { readonly ok: true; readonly argv: readonly string[] } | { rea
  * makes never starts its sessions looser than its maker; the model never sets them (E6, off the line's flag list). A
  * caller whose restriction cannot be ranked is refused before anything runs, so the keys are never left unset.
  */
-function writerRunOf(line: WriterTake, caller: SessionRestriction): WriterRun {
+function writerRunOf(line: WriterTake, caller: SessionRestriction, order: ApprovalOrder): WriterRun {
   if (line.command !== TEAM_CREATE) {
     return { ok: true, argv: line.argv };
   }
-  const pinned = pinnedRestrictionOf(caller);
+  const pinned = pinnedRestrictionOf(caller, order);
   if (!pinned.ok) {
     return { ok: false, reply: refuse(writerRefusal(`${TEAM_CREATE} gives the new team its caller's restriction, but ${pinned.problem}`).reason) };
   }
@@ -129,7 +137,7 @@ async function openableTeamOf(runtime: CliRuntime, own: TeamRead, team: string):
  * Why the writer will not run `line`'s `open` for a caller under `caller`, or undefined when it may: the session must
  * be on the caller's own team or a direct child, and start under a restriction no looser than the caller's (E3).
  */
-async function openProblemOf(runtime: CliRuntime, own: TeamRead, line: WriterTake, caller: SessionRestriction): Promise<string | undefined> {
+async function openProblemOf(runtime: CliRuntime, own: TeamRead, line: WriterTake, caller: SessionRestriction, order: ApprovalOrder): Promise<string | undefined> {
   const target = openTargetOf(line.argv.slice(1)) ?? '';
   const address = splitAddress(target);
   if (address === undefined) {
@@ -143,7 +151,7 @@ async function openProblemOf(runtime: CliRuntime, own: TeamRead, line: WriterTak
   if (!found.ok) {
     return found.error;
   }
-  const looser = looserThan(restrictionOf(team.config, found.id), caller);
+  const looser = looserThan(restrictionOf(team.config, found.id), caller, order);
   return looser === undefined ? undefined : `${OPEN} ${target} would start a session looser than this one: ${looser}`;
 }
 
@@ -157,18 +165,18 @@ const HIRE = 'hire';
  * is its first start's: a writer `open` runs on the caller's host, as the writer's run keeps the caller's `--host`
  * (D2), and a start on a host that cannot pass the pinned keys is refused (src/open/session-start.ts).
  */
-function hireProblemOf(own: TeamRead, line: WriterTake, caller: SessionRestriction): string | undefined {
+function hireProblemOf(own: TeamRead, line: WriterTake, caller: SessionRestriction, order: ApprovalOrder): string | undefined {
   const id = hireTargetOf(line.argv.slice(1)) ?? '';
-  const looser = looserThan(restrictionOf(own.config, id), caller);
+  const looser = looserThan(restrictionOf(own.config, id), caller, order);
   return looser === undefined ? undefined : `${HIRE} ${id} would add a session that starts looser than this one: ${looser}`;
 }
 
 /** Why the writer will not run a line that starts or adds a session, or undefined when it may, or the line does neither. */
-async function startProblemOf(runtime: CliRuntime, own: TeamRead, line: WriterTake, caller: SessionRestriction): Promise<string | undefined> {
+async function startProblemOf(runtime: CliRuntime, own: TeamRead, line: WriterTake, caller: SessionRestriction, order: ApprovalOrder): Promise<string | undefined> {
   if (line.command === OPEN) {
-    return openProblemOf(runtime, own, line, caller);
+    return openProblemOf(runtime, own, line, caller, order);
   }
-  return line.command === HIRE ? hireProblemOf(own, line, caller) : undefined;
+  return line.command === HIRE ? hireProblemOf(own, line, caller, order) : undefined;
 }
 
 /** The line that reads call `id`'s result, by the program the model ran, quoted for its shell. */
@@ -263,11 +271,12 @@ export async function sandboxWriterReplyOf(runtime: CliRuntime, guard: GuardLoad
   if (line.command === BINDING_COMMAND && (await markedSessionOf(runtime, kit, roster, event.session ?? null)) !== session) {
     return refuse(writerRefusal(`${BINDING_COMMAND} would bind this tab to ${session}; run it outside the sandbox once`).reason);
   }
-  const startProblem = await startProblemOf(runtime, { team: kit.paths.team, config: kit.load.config, roster }, line, restriction);
+  const order = approvalOrderOf(runtime);
+  const startProblem = await startProblemOf(runtime, { team: kit.paths.team, config: kit.load.config, roster }, line, restriction, order);
   if (startProblem !== undefined) {
     return refuse(writerRefusal(startProblem).reason);
   }
-  const run = writerRunOf(line, restriction);
+  const run = writerRunOf(line, restriction, order);
   if (!run.ok) {
     return run.reply;
   }
@@ -365,7 +374,7 @@ export async function sandboxBootstrapReplyOf(runtime: CliRuntime, event: HookEv
   if (unfit !== undefined) {
     return refuse(writerRefusal(unfit).reason);
   }
-  const pinned = writerRunOf(line, restriction);
+  const pinned = writerRunOf(line, restriction, approvalOrderOf(runtime));
   if (!pinned.ok) {
     return pinned.reply;
   }

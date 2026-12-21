@@ -187,6 +187,13 @@ const CASES: readonly LauncherCase[] = [
         assert.ok(args.includes(approval), `the approval ${approval} is not one argument of ${JSON.stringify(args)}`);
         assert.ok(!launchArgs(EMPTY).includes(approval), `a start that asks no approval passes ${approval}`);
       }
+      // The writer ranks a started session's approval against its caller's by this order (T7504): a word it does not
+      // pass, or one in two tiers, would rank a start it cannot make or rank one word two ways.
+      const ordered = (restrictions?.approvalOrder ?? []).flat();
+      for (const word of ordered) {
+        assert.ok(restrictions?.approvals.includes(word), `the approval order names ${word}, which the launcher does not pass`);
+      }
+      assert.equal(new Set(ordered).size, ordered.length, `an approval sits in two tiers: ${JSON.stringify(restrictions?.approvalOrder)}`);
       // A launcher that says it pins the network starts workspace-write apart with the network on and off.
       if (restrictions?.network === true) {
         const on = JSON.stringify(launchArgs({ ...EMPTY, sandbox: 'workspace-write', network: true }));

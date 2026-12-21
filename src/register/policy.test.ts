@@ -2152,6 +2152,56 @@ describe('RegisterPolicy.defer: a Later (T1295)', () => {
   });
 });
 
+describe('RegisterPolicy.editCard: a card edit on a task waiting on the owner (#3699)', () => {
+  const policy = new RegisterPolicy(testConfig());
+  const asking = testTask({ status: 'waiting', waits: OWNER_DECISION, card: TEST_OWNER_CARD });
+  const options = ['Basic ships right now', 'Basic ships after the next release'];
+
+  it("lets a leader above the task's owner change the parts it names, keeping the rest, with no field changed", () => {
+    assert.deepEqual(policy.editCard(asking, 'lead', { card: { options, recommend: 'Basic right now, the cheaper launch' } }, ' tidied for the batch '), {
+      ok: true,
+      value: { changes: {}, note: 'tidied for the batch', card: { ...TEST_OWNER_CARD, options, recommend: 'Basic right now, the cheaper launch' } },
+    });
+    assert.deepEqual(policy.editCard(asking, 'alpha', { card: { options } }, undefined), { ok: true, value: { changes: {}, note: null, card: { ...TEST_OWNER_CARD, options } } }, 'its owner');
+    const tree = new RegisterPolicy(testConfig({ sessions: ['lead', 'alpha', 'bravo', 'charlie', 'delta'], leads: { alpha: ['bravo'], charlie: ['delta'] } }));
+    const bravos = testTask({ owner: 'bravo', status: 'waiting', waits: OWNER_DECISION, card: TEST_OWNER_CARD });
+    assert.equal(error(tree.editCard(bravos, 'alpha', { card: { options } }, undefined)), 'allowed', 'its sub-lead');
+  });
+
+  it("refuses a session that is neither the task's owner nor a leader above it", () => {
+    assert.equal(error(policy.editCard(asking, 'bravo', { card: { options } }, undefined)), "only the owner (alpha) or the lead (lead) edits T1's card");
+    const tree = new RegisterPolicy(testConfig({ sessions: ['lead', 'alpha', 'bravo', 'charlie', 'delta'], leads: { alpha: ['bravo'], charlie: ['delta'] } }));
+    const bravos = testTask({ owner: 'bravo', status: 'waiting', waits: OWNER_DECISION, card: TEST_OWNER_CARD });
+    assert.equal(error(tree.editCard(bravos, 'charlie', { card: { options } }, undefined)), "only the owner (bravo) or a leader above bravo (alpha or lead) edits T1's card", 'a leader of another branch');
+  });
+
+  it("refuses a task that waits on no decision or approval of the owner's, whose card is its owner's to set", () => {
+    const refusal = 'T1 waits on no decision or approval of owner: its card is its owner\'s to set, with set --status';
+    assert.equal(error(policy.editCard(TASK, 'lead', { card: TEST_CARD }, undefined)), refusal);
+    const leads = testTask({ status: 'waiting', waits: [{ kind: 'decision', who: 'lead' }], card: TEST_CARD });
+    assert.equal(error(policy.editCard(leads, 'lead', { card: { options } }, undefined)), refusal, "a card on the lead's own decision");
+  });
+
+  it('holds the card to the checks of a set, and refuses an edit that names nothing or changes nothing', () => {
+    assert.match(error(policy.editCard(asking, 'lead', { card: { gate: 'colour' } }, undefined)), /^--gate "colour" is no owner gate \[ownerGates\]/);
+    assert.notEqual(error(policy.editCard(asking, 'lead', { card: { recommend: `Basic ${credentialUrl()}` } }, undefined)), 'allowed');
+    assert.notEqual(error(policy.editCard(asking, 'lead', { card: { options } }, credentialUrl())), 'allowed');
+    assert.equal(error(policy.editCard(asking, 'lead', {}, undefined)), `a card edit names the parts it changes: ${CARD_USAGE}`);
+    assert.equal(error(policy.editCard(asking, 'lead', { card: { question: TEST_OWNER_CARD.question } }, undefined)), "T1's card already says that: name a part that changes");
+  });
+
+  it("stales the security verdict when a leader changes the question, options or recommendation, as the owner's edit does", () => {
+    const reviewed = new RegisterPolicy(testConfig({ roles: { lead: 'lead', securityReviewer: 'bravo' } }));
+    const gated: DecisionCard = { ...TEST_CARD, gate: 'permissions' };
+    const read = { question: gated.question, options: gated.options, recommend: gated.recommend };
+    const carded = testTask({ status: 'waiting', waits: OWNER_DECISION, card: gated, securityVerdict: { text: 'Pass: read only', read, by: 'bravo', at: '2030-01-08T09:00:00.000Z' } });
+    const stale = /^the security verdict bravo gave on T1's card read another question, options or recommendation: an edit needs a new verdict \(core rule 9\)/;
+    assert.match(error(reviewed.editCard(carded, 'lead', { card: { recommend: 'Pro, the bigger launch' } }, undefined)), stale);
+    assert.match(error(reviewed.editCard(carded, 'lead', { card: { options } }, undefined)), stale);
+    assert.equal(error(reviewed.editCard(carded, 'lead', { card: { byDefault: 'Pro ships on the due date' } }, undefined)), 'allowed', 'the default is no part the verdict read');
+  });
+});
+
 describe('RegisterPolicy.decide: a Decided (T1366)', () => {
   const policy = new RegisterPolicy(testConfig());
   const later: WaitReason = { kind: 'time', at: '2030-01-09 09:00' };

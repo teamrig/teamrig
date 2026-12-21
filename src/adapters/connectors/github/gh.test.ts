@@ -11,6 +11,12 @@ import {
   type ProgramRunner,
 } from '../../../plugin-api/index.ts';
 import {
+  advisoryCollaboratorsCall,
+  advisoryListArgs,
+  isAdvisoryCollaboratorsEdit,
+  isAdvisoryList,
+  isGhsaId,
+  OPEN_ADVISORY_STATES,
   assigneeReadArgs,
   blockedByAddArgs,
   commentEditCall,
@@ -1339,6 +1345,86 @@ describe('isRunRerun', () => {
   });
 });
 
+describe('isAdvisoryList', () => {
+  it("takes one page of a repository's advisories in triage or draft, as advisoryListArgs makes it", () => {
+    assert.deepEqual(advisoryListArgs('acme/web', 'draft'), ['api', 'repos/acme/web/security-advisories?state=draft&per_page=100']);
+    for (const state of OPEN_ADVISORY_STATES) {
+      const args = advisoryListArgs('acme/web.site', state);
+      assert.equal(isAdvisoryList(args), true, args.join(' '));
+      assert.equal(isAllowedGh(args), true, args.join(' '));
+    }
+  });
+
+  it('refuses a published or closed list, another page or query, a method, field or flag, or a repository that is not one', () => {
+    const READ = advisoryListArgs('acme/web', 'triage');
+    const refused: string[][] = [
+      ['api', 'repos/acme/web/security-advisories?state=published&per_page=100'],
+      ['api', 'repos/acme/web/security-advisories?state=closed&per_page=100'],
+      ['api', 'repos/acme/web/security-advisories?per_page=100'],
+      ['api', 'repos/acme/web/security-advisories?state=draft&per_page=100&page=2'],
+      ['api', 'repos/acme/web/security-advisories?state=draft&per_page=30'],
+      ['api', 'repos/acme/web/security-advisories/GHSA-2222-3333-4444?state=draft&per_page=100'],
+      ['api', 'repos/acme/../security-advisories?state=draft&per_page=100'],
+      [...READ, '-X', 'POST'],
+      [...READ, '-f', 'state=draft'],
+      [...READ, '--paginate'],
+    ];
+    for (const args of refused) {
+      assert.equal(isAdvisoryList(args), false, args.join(' '));
+      assert.equal(isAllowedGh(args), false, args.join(' '));
+    }
+  });
+});
+
+describe('isAdvisoryCollaboratorsEdit', () => {
+  const GHSA = 'GHSA-2c3f-4g5h-6j7m';
+
+  it("takes one advisory's whole collaborator lists on stdin, as advisoryCollaboratorsCall makes them", () => {
+    const call = advisoryCollaboratorsCall('acme/web', GHSA, ['reporter-1', 'new-helper'], ['security']);
+    assert.deepEqual(call.args, ['api', `repos/acme/web/security-advisories/${GHSA}`, '-X', 'PATCH', '--input', '-']);
+    assert.deepEqual(JSON.parse(call.input ?? ''), { collaborating_users: ['reporter-1', 'new-helper'], collaborating_teams: ['security'] });
+    assert.equal(isAdvisoryCollaboratorsEdit(call), true);
+    assert.equal(isAllowedGhCall(call), true);
+    assert.equal(isAllowedGhCall(advisoryCollaboratorsCall('acme/web', GHSA, [], [])), true);
+  });
+
+  it("refuses any other key (the advisory's state, text or credits), a list of other things, another method, flag or path, or an id that is not one", () => {
+    const good = advisoryCollaboratorsCall('acme/web', GHSA, ['a-user'], []);
+    const body = good.input ?? '';
+    const withBody = (input: unknown): GhCall => ({ args: good.args, input: JSON.stringify(input) });
+    const refused: GhCall[] = [
+      withBody({ collaborating_users: ['a-user'], collaborating_teams: [], state: 'published' }),
+      withBody({ collaborating_users: ['a-user'], collaborating_teams: [], summary: 'x' }),
+      withBody({ collaborating_users: ['a-user'] }),
+      withBody({ credits: [{ login: 'a-user', type: 'reporter' }] }),
+      withBody({ collaborating_users: 'a-user', collaborating_teams: [] }),
+      withBody({ collaborating_users: [7], collaborating_teams: [] }),
+      withBody({ collaborating_users: ['a user'], collaborating_teams: [] }),
+      withBody({ collaborating_users: [], collaborating_teams: ['Not A Slug'] }),
+      { args: good.args, input: 'not json' },
+      { args: good.args },
+      { args: ['api', `repos/acme/web/security-advisories/${GHSA}`, '-X', 'POST', '--input', '-'], input: body },
+      { args: ['api', `repos/acme/web/security-advisories/${GHSA}`, '-X', 'PATCH', '--input', 'body.json'], input: body },
+      { args: [...good.args, '-f', 'state=published'], input: body },
+      { args: ['api', 'repos/acme/web/security-advisories/GHSA-1111-2222-3333', '-X', 'PATCH', '--input', '-'], input: body },
+      { args: ['api', `repos/acme/web/security-advisories/${GHSA}/cve`, '-X', 'PATCH', '--input', '-'], input: body },
+      { args: ['api', `repos/acme/../security-advisories/${GHSA}`, '-X', 'PATCH', '--input', '-'], input: body },
+      { args: ['api', `repos/acme/web/issues/${GHSA}`, '-X', 'PATCH', '--input', '-'], input: body },
+    ];
+    for (const call of refused) {
+      assert.equal(isAdvisoryCollaboratorsEdit(call), false, `${call.args.join(' ')} ${call.input ?? ''}`);
+      assert.equal(isAllowedGhCall(call), false, `${call.args.join(' ')} ${call.input ?? ''}`);
+    }
+  });
+
+  it('knows a GitHub advisory id from any other text', () => {
+    assert.equal(isGhsaId(GHSA), true);
+    for (const text of ['GHSA-2c3f-4g5h-6j7', 'ghsa-2c3f-4g5h-6j7m', 'GHSA-1111-2222-3333', 'CVE-2030-1234', `${GHSA}/x`, '']) {
+      assert.equal(isGhsaId(text), false, text);
+    }
+  });
+});
+
 describe('isMentionRead', () => {
   const SINCE = '2030-01-10T08:00:00Z';
 
@@ -1429,7 +1515,7 @@ describe('ghRunnerOver', () => {
     }
     await assert.rejects(
       ghRunnerOver(run).run({ args: ['issue', 'close', '7'], env: {} }),
-      /teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh issue close with these arguments/,
+      /teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read a repository's open security advisories and set who collaborates on one, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh issue close with these arguments/,
     );
     assert.deepEqual(asked, []);
   });

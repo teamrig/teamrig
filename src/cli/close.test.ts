@@ -16,6 +16,7 @@ import { HOLDING_BUDGET, holdAlpha } from '../testing/budget-hold.ts';
 import { APP, CLAUDE_SESSION, CliHarness, KIT, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { ok } from '../testing/hired-team.ts';
 import { hostRunning, NO_PATHS_HOST } from '../testing/host.ts';
+import type { FakeClock } from '../testing/fake-clock.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { FakePathProbe } from '../testing/fake-processes.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
@@ -69,6 +70,25 @@ interface Alpha {
   readonly kit: CliHarness;
   readonly processes: FakeSessionProcesses;
   readonly options: RunOptions;
+}
+
+/** A process list whose first look under a process finds `spentMs` gone, as after a pass's slow earlier looks. */
+class SlowLook extends FakeSessionProcesses {
+  private readonly clock: FakeClock;
+  private spentMs: number;
+
+  constructor(clock: FakeClock, spentMs: number) {
+    super();
+    this.clock = clock;
+    this.spentMs = spentMs;
+  }
+
+  override async children(pid: number): ReturnType<FakeSessionProcesses['children']> {
+    const seen = await super.children(pid);
+    this.clock.advance(this.spentMs);
+    this.spentMs = 0;
+    return seen;
+  }
 }
 
 /**
@@ -146,6 +166,51 @@ function assertRefused(result: CliResult, reason: RegExp): void {
 }
 
 describe('teamrig close', () => {
+  it("closes a second tab its launcher runs beside the recorded one, whatever its quiet, and keeps the session's own tab (T7569)", async () => {
+    const alpha = await runningAlpha(1);
+    alpha.processes
+      .add({ pid: 20, parentPid: 10, name: 'node.exe', commandLine: 'node C:\\kit\\main.js launch alpha --team app' })
+      .add({ pid: 6900, parentPid: 20, name: 'claude.exe', commandLine: 'claude' });
+    const preview = await close(alpha, ['alpha', '--session', 'lead']);
+    assert.deepEqual([preview.code, preview.stdout], [EXIT.ok, ['CLOSE second tab of app-alpha (session alpha): launcher 20 (AI CLI process 6900); its own tab runs on. Run again with --yes to close it']]);
+    assert.deepEqual(alpha.processes.ends, [], 'the preview ends nothing');
+    const closed = await close(alpha, ['alpha', '--yes', '--session', 'lead']);
+    assert.deepEqual([closed.code, closed.stdout], [EXIT.ok, ['CLOSED second tab of app-alpha (session alpha): launcher 20 (AI CLI process 6900); its own tab runs on']]);
+    assert.deepEqual(alpha.processes.ends, [{ pid: 20, how: 'ask' }]);
+    assert.ok(alpha.processes.alive(CLAUDE.pid), "the session's own tab runs on");
+  });
+
+  it('says which second tab would not end, exits failed, and keeps the AI CLI it could not reach (T7569)', async () => {
+    const alpha = await runningAlpha(1);
+    alpha.processes
+      .add({ pid: 20, parentPid: 10, name: 'node.exe', commandLine: 'node C:\\kit\\main.js launch alpha --team app' })
+      .add({ pid: 6900, parentPid: 20, name: 'claude.exe', commandLine: 'claude' })
+      .failEnd(20, 'Access is denied');
+    const closed = await close(alpha, ['alpha', '--yes', '--session', 'lead']);
+    assert.deepEqual(
+      [closed.code, closed.stdout],
+      [EXIT.failed, ['FAILED second tab of app-alpha (session alpha): launcher 20 (AI CLI process 6900) was not closed: could not end process 20: Access is denied']],
+    );
+    assert.deepEqual(alpha.processes.ends, [{ pid: 20, how: 'ask' }]);
+    assert.ok(alpha.processes.alive(6900) && alpha.processes.alive(CLAUDE.pid));
+  });
+
+  it('takes no launched tab for a second one while the processes cannot be listed, or the run cannot be told (T7569)', async () => {
+    for (const blind of ['listing', 'run'] as const) {
+      const alpha = await runningAlpha(1);
+      alpha.processes
+        .add({ pid: 20, parentPid: 10, name: 'node.exe', commandLine: 'node C:\\kit\\main.js launch alpha --team app' })
+        .add({ pid: 6900, parentPid: 20, name: 'claude.exe', commandLine: 'claude' });
+      if (blind === 'listing') {
+        alpha.processes.hideListing();
+      }
+      const options = blind === 'run' ? { ...alpha.options, memory: new FakeHostMemory().lists(undefined) } : alpha.options;
+      const result = await alpha.kit.run(['close', 'alpha', '--yes', '--session', 'lead'], options);
+      assert.doesNotMatch(result.stdout.join('\n'), /second tab/, blind);
+      assert.ok(alpha.processes.alive(20) && alpha.processes.alive(6900), `${blind}: the launched tab runs on`);
+    }
+  });
+
   it('shows the close of an idle session, then with --yes ends its tab and logs what it freed', async () => {
     const alpha = await runningAlpha();
     const preview = await close(alpha, ['alpha', '--session', 'lead']);
@@ -371,6 +436,72 @@ describe('teamrig close', () => {
     shelled.processes.add({ pid: 8200, parentPid: CLAUDE.pid, name: 'bash.exe', commandLine: 'bash -c npm test' });
     assertRefused(await close(shelled, ['alpha', '--yes', '--session', 'lead']), /would also end the background shells it runs \(pid 8200\)/);
     assert.deepEqual(shelled.processes.ends, []);
+  });
+
+  it("takes no second look at a session's shells past the wake check's look deadline, keeps it, and the pass still records (#2901)", async () => {
+    const SHELL = { pid: 8200, parentPid: CLAUDE.pid, name: 'bash.exe', commandLine: 'bash -c npm test' };
+    // The hook's lock deadline is its 30 s limit less its 3 s output margin; the look deadline is 10 s before that.
+    const passAfter = async (spentMs: number): Promise<{ alpha: Alpha; processes: SlowLook; sleeps: readonly number[]; kinds: unknown }> => {
+      const alpha = await runningAlpha(75, reply(40_000), undefined, { ...TEAM, open: { idle: { mode: 'dry-run' } } });
+      const processes = new SlowLook(alpha.kit.clock, spentMs).add(TAB).add(CLAUDE).add(SHELL);
+      // The lead's tab runs the wake check, and with it the team's pass.
+      ok(await alpha.kit.run(['inbox', 'read', '--session', 'lead'], { env: { CLAUDE_CODE_SESSION_ID: LEAD_TAB } }));
+      const before = alpha.kit.clock.sleeps.length;
+      const checked = await alpha.kit.run(['hook', 'wake-check'], { ...alpha.options, sessionProcesses: processes, stdin: JSON.stringify({ session_id: LEAD_TAB, cwd: APP }) });
+      assert.equal(checked.code, 0, [...checked.stdout, ...checked.stderr].join('\n'));
+      const state: unknown = JSON.parse(alpha.kit.files.get(PASS_STATE) ?? 'null');
+      return { alpha, processes, sleeps: alpha.kit.clock.sleeps.slice(before), kinds: isRecord(state) ? state['kinds'] : state };
+    };
+    const late = await passAfter(16_000);
+    assert.equal(late.sleeps.includes(2_000), false, 'no second look 16 s in: it would end past 17 s');
+    assert.ok(isRecord(late.kinds), 'the pass recorded');
+    assert.equal(late.kinds['alpha'], 'keep');
+    assert.match(late.alpha.kit.files.get(PASS_LOG) ?? '', /may also end the background shells it runs \(pid 8200\), and no time was left for a second look/);
+    assert.deepEqual(late.processes.ends, []);
+
+    const inTime = await passAfter(10_000);
+    assert.equal(inTime.sleeps.includes(2_000), true, 'a second look 10 s in still ends by the look deadline');
+    assert.match(inTime.alpha.kit.files.get(PASS_LOG) ?? '', /would also end the background shells it runs \(pid 8200\)/);
+  });
+
+  it("judges two quiet sessions' shells at once, so their second looks' waits do not add up (#2901)", async () => {
+    const alpha = await runningAlpha(75, reply(40_000), undefined, { ...TEAM, open: { idle: { mode: 'dry-run' } } });
+    const BRAVO_SESSION = '0123abcd-0000-4000-8000-0000000000f6';
+    const bravoTab = { pid: 9000, parentPid: 7900, name: 'powershell.exe', commandLine: `powershell -NoExit -Command claude --resume ${BRAVO_SESSION}` };
+    const bravoClaude = { pid: 9100, parentPid: bravoTab.pid, name: 'claude.exe', commandLine: `claude --resume ${BRAVO_SESSION}` };
+    await new SessionRecordStore(alpha.kit.files, { sessions: SESSIONS }).write('bravo', { claudePid: bravoClaude.pid, hostSession: BRAVO_SESSION, at: '2030-01-08T08:00:00.000Z' });
+    const bravoTranscript = projectTranscriptPath(join(USER_HOME, '.claude', 'projects'), APP, BRAVO_SESSION);
+    await alpha.kit.files.write(bravoTranscript, reply(40_000));
+    // Each look at a session's shells, by its AI CLI's pid, in the order the pass takes them.
+    const looks: number[] = [];
+    const processes = new (class extends FakeSessionProcesses {
+      override async children(pid: number): ReturnType<FakeSessionProcesses['children']> {
+        looks.push(pid);
+        return super.children(pid);
+      }
+    })()
+      .add(TAB)
+      .add(CLAUDE)
+      .add({ pid: 8200, parentPid: CLAUDE.pid, name: 'bash.exe', commandLine: 'bash -c npm test' })
+      .add(bravoTab)
+      .add(bravoClaude)
+      .add({ pid: 9200, parentPid: bravoClaude.pid, name: 'bash.exe', commandLine: 'bash -c npm test' });
+    const transcripts = new MemoryTranscripts({ [TRANSCRIPT]: reply(40_000), [bravoTranscript]: reply(40_000) }, NOW - 75 * MINUTE_MS);
+    ok(await alpha.kit.run(['inbox', 'read', '--session', 'lead'], { env: { CLAUDE_CODE_SESSION_ID: LEAD_TAB } }));
+    // A session runs where the memory listing has its AI CLI.
+    const memory = new FakeHostMemory().lists([...ROWS, { pid: bravoClaude.pid, parent: bravoTab.pid, bytes: 1100 * MB }]);
+    const checked = await alpha.kit.run(['hook', 'wake-check'], { ...alpha.options, sessionProcesses: processes, transcripts, memory, stdin: JSON.stringify({ session_id: LEAD_TAB, cwd: APP }) });
+    assert.equal(checked.code, 0, [...checked.stdout, ...checked.stderr].join('\n'));
+    const alphaLooks = looks.flatMap((pid, at) => (pid === CLAUDE.pid ? [at] : []));
+    const bravoLooks = looks.flatMap((pid, at) => (pid === bravoClaude.pid ? [at] : []));
+    assert.equal(alphaLooks.length, 2, `alpha's shells were looked at twice: ${JSON.stringify(looks)}`);
+    assert.equal(bravoLooks.length, 2, `bravo's shells were looked at twice: ${JSON.stringify(looks)}`);
+    assert.ok(Math.max(alphaLooks[0] ?? Infinity, bravoLooks[0] ?? Infinity) < Math.min(alphaLooks[1] ?? -1, bravoLooks[1] ?? -1), `both first looks came before either second look: ${JSON.stringify(looks)}`);
+    const state: unknown = JSON.parse(alpha.kit.files.get(PASS_STATE) ?? 'null');
+    const kinds = isRecord(state) ? state['kinds'] : state;
+    assert.ok(isRecord(kinds), 'the pass recorded');
+    assert.deepEqual([kinds['alpha'], kinds['bravo']], ['keep', 'keep']);
+    assert.deepEqual(processes.ends, []);
   });
 
   it('closes a session too big to resume when its refresh is ready, as its reopen starts fresh on its handover (T1248)', async () => {

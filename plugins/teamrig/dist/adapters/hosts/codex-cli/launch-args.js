@@ -19,11 +19,14 @@ const CODEX_SANDBOX = {
 /**
  * What `launchArgs` passes: every sandbox, and the approval words `--ask-for-approval` takes (`on-failure` is the
  * older name of `on-request`). Codex's `granular` approval is a config table no flag sets, so it is not one. The network
- * is pinned under workspace-write by `workspaceWriteArgs`.
+ * is pinned under workspace-write by `workspaceWriteArgs`. The order runs from `untrusted`, which asks before most
+ * steps, to `never`, which asks before none; `on-request` and `on-failure` share a tier, as neither asks before every
+ * step the other does.
  */
 export const RESTRICTIONS = {
     sandboxes: ['read-only', 'workspace-write', 'none'],
     approvals: ['untrusted', 'on-request', 'on-failure', 'never'],
+    approvalOrder: [['untrusted'], ['on-request', 'on-failure'], ['never']],
     network: true,
 };
 /** The Codex config table that holds the workspace-write sandbox's settings. */

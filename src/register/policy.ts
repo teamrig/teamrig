@@ -329,6 +329,11 @@ export interface DeferChange extends UpdateChange {
   readonly waits: readonly WaitReason[];
 }
 
+/** A card edit (#3699): an update that changes no field and gives a task waiting on the owner the card it asks from then on. */
+export interface CardChange extends UpdateChange {
+  readonly card: DecisionCard;
+}
+
 /** A Decided (T1366): an update that changes no field, with what the owner decided and the waits left without the owner's. */
 export interface DecideChange extends DeferChange {
   readonly decided: true;
@@ -1129,6 +1134,37 @@ export class RegisterPolicy {
     }
     const waits: readonly WaitReason[] = until === null ? untimed : [...untimed, { kind: 'time', at: until }];
     return ok({ changes: {}, note: text, waits });
+  }
+
+  /**
+   * A card edit (#3699): the task's owner or a leader above it, as for a Later, sets the parts of the card a task
+   * waiting on the owner asks, its status and waits unchanged. The card goes through the checks a set's card does
+   * (cardChange), so an edit to the question, options or recommendation of a security-related card needs a new
+   * verdict, whoever wrote it. A task waiting on no decision or approval of the owner gets a card from its owner's set
+   * alone; an edit that leaves the card as it was is refused, as it would tell the owner of nothing.
+   */
+  editCard(task: Task, caller: string, input: Pick<StatusInput, 'card' | 'run'>, note: string | undefined): Verdict<CardChange> {
+    if (caller !== task.owner && caller !== this.tree.lead && !this.tree.leads(caller, task.owner)) {
+      return refuse(`only the owner (${task.owner}) or ${this.approversText(task.owner)} edits ${task.id}'s card`);
+    }
+    const { ownerSource } = this.config.register;
+    if (!waitsOnOwner(task, ownerSource)) {
+      return refuse(`${task.id} waits on no decision or approval of ${ownerSource}: its card is its owner's to set, with set --status`);
+    }
+    if (input.card === undefined && input.run === undefined) {
+      return refuse(`a card edit names the parts it changes: ${CARD_USAGE}`);
+    }
+    const card = this.cardChange(task, { status: task.status, ...input }, task.waits);
+    if (!card.ok) {
+      return card;
+    }
+    if (card.value === null || sameCard(card.value, task.card)) {
+      return refuse(`${task.id}'s card already says that: name a part that changes`);
+    }
+    const text = blankToNull(note);
+    const texts: readonly [string, string | null][] = [['note', text], ...cardTexts(card.value).map((part): [string, string] => ['card', part])];
+    const problem = texts.map(([name, part]) => this.checkText(name, part)).find((found) => found !== undefined);
+    return problem === undefined ? ok({ changes: {}, note: text, card: card.value }) : refuse(problem);
   }
 
   /**

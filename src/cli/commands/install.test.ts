@@ -49,14 +49,14 @@ const PREVIEW_HOST = [
   '    RUN claude plugin marketplace add teamrig/teamrig',
   '    RUN claude plugin install teamrig@teamrig',
 ];
-const PANE_ADD = '/bin/claude plugin marketplace add teamrig/teamrig-pane';
+const PANE_ADD = '/bin/claude plugin marketplace add teamrig/ui';
 const PANE_INSTALL = '/bin/claude plugin install teamrig-ui@teamrig-pane';
 const OLD_PANE_UNINSTALL = '/bin/claude plugin uninstall teamrig-pane@teamrig-pane';
 const EVERY_COMMAND = [ADD, INSTALL, PANE_ADD, PANE_INSTALL];
 const PREVIEW_UI = [
   'STEP task UI',
-  '  PREVIEW nothing run (add --yes to run) Claude Code: docks the task UI teamrig-ui from the teamrig-pane marketplace (teamrig/teamrig-pane)',
-  '    RUN claude plugin marketplace add teamrig/teamrig-pane',
+  '  PREVIEW nothing run (add --yes to run) Claude Code: docks the task UI teamrig-ui from the teamrig-pane marketplace (teamrig/ui)',
+  '    RUN claude plugin marketplace add teamrig/ui',
   '    RUN claude plugin install teamrig-ui@teamrig-pane',
 ];
 const INSTALLED_UI = ['STEP task UI', '  INSTALLED Claude Code: the task UI teamrig-ui is docked; a new session shows it'];

@@ -5,7 +5,7 @@ import { Roster } from '../config/roster.ts';
 import { TimeZone } from '../core/zone.ts';
 import type { Task } from '../register/fold.ts';
 import { testTask } from '../testing/task.ts';
-import { byReopenOrder, heldStepOf, passLineOf, passTotalOf, type JudgedStep, type PassStep, type ReopenWish } from './idle-pass.ts';
+import { byReopenOrder, heldStepOf, JUDGED_AT_ONCE, mapAtMost, passLineOf, passTotalOf, type JudgedStep, type PassStep, type ReopenWish } from './idle-pass.ts';
 
 const ROSTER = new Roster({ sessions: ['lead', 'alpha', 'bravo'], names: { alpha: 'api' }, roles: { lead: 'lead' } }, 'app');
 const APP = resolve('/', 'work', 'app');
@@ -108,5 +108,51 @@ describe('passTotalOf', () => {
       { kind: 'later', id: 'bravo', reopening: HANDED, why: 'no room' },
     ];
     assert.equal(passTotalOf(steps), 'PASS 3 session(s): 1 to close, 0 to wake, 0 to reopen, 1 to reopen later, 1 kept open, 0 closed, 0 away; nothing changed');
+  });
+});
+
+describe('mapAtMost (#2901)', () => {
+  it(`judges 14 sessions in two rounds of at most ${JUDGED_AT_ONCE}, the verdicts in roster order however the judging ends`, async () => {
+    const ids = Array.from({ length: 14 }, (_, index) => `s${index + 1}`);
+    const waiting = new Map<string, () => void>();
+    let running = 0;
+    let most = 0;
+    const started: string[] = [];
+    const judged = mapAtMost(ids, JUDGED_AT_ONCE, async (id) => {
+      started.push(id);
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise<void>((done) => waiting.set(id, done));
+      running -= 1;
+      return `verdict ${id}`;
+    });
+    await new Promise((settle) => setImmediate(settle));
+    assert.deepEqual(started, ids.slice(0, JUDGED_AT_ONCE), 'the first round starts at once, the rest wait for room');
+    // The first round ends last to first: each end lets one more start.
+    for (const id of ids.slice(0, JUDGED_AT_ONCE).reverse()) {
+      waiting.get(id)?.();
+      await new Promise((settle) => setImmediate(settle));
+    }
+    assert.deepEqual(started, ids, 'the second round started as the first ended');
+    for (const id of ids.slice(JUDGED_AT_ONCE)) {
+      waiting.get(id)?.();
+    }
+    assert.deepEqual(await judged, ids.map((id) => `verdict ${id}`));
+    assert.equal(most, JUDGED_AT_ONCE);
+  });
+
+  it('runs one at a time at a limit of 1 or less, and gives nothing for no sessions', async () => {
+    const order: string[] = [];
+    assert.deepEqual(
+      await mapAtMost(['a', 'b'], 0, async (id) => {
+        order.push(`start ${id}`);
+        await new Promise((settle) => setImmediate(settle));
+        order.push(`end ${id}`);
+        return id;
+      }),
+      ['a', 'b'],
+    );
+    assert.deepEqual(order, ['start a', 'end a', 'start b', 'end b']);
+    assert.deepEqual(await mapAtMost([], JUDGED_AT_ONCE, async () => 1), []);
   });
 });

@@ -1,6 +1,8 @@
 import { isRecord, numberField, stringField, type JsonRecord } from '../core/guards.ts';
 import { parseObject } from '../core/jsonl.ts';
 import type { Task } from './fold.ts';
+import { isTaskStatus, type TaskStatus } from './model.ts';
+import type { TrimKept } from './week-trim.ts';
 
 /**
  * The week trim's record (T7480 design §6): each applied trim of a team day, so `trim undo` can put every moved task
@@ -8,8 +10,11 @@ import type { Task } from './fold.ts';
  * run of that day in it; a run is marked undone, never removed, so an undo cannot run twice.
  */
 
-/** Who applied a run: the lead by hand, the day start on its own (`budget.weekTrim auto`), or an unanswered card's default. */
-export const TRIM_MODES = ['apply', 'auto', 'default'] as const;
+/**
+ * Who applied a run: the lead by hand, the day start on its own (`budget.weekTrim auto`), an unanswered card's
+ * default, or a sub-team's day start applying its part of the tree's trim from the root team's record (design §7).
+ */
+export const TRIM_MODES = ['apply', 'auto', 'default', 'part'] as const;
 export type TrimMode = (typeof TRIM_MODES)[number];
 
 export interface TrimRecordMove {
@@ -18,6 +23,30 @@ export interface TrimRecordMove {
   readonly weekBefore: string;
   /** The tag the trim gave it: a task whose tag is no longer this was replanned by hand since, so an undo skips it. */
   readonly weekAfter: string;
+}
+
+/**
+ * A move of a sub-team's part as the root team picked it: the status and priority the task had then, so the sub-team
+ * moves it only while its own lead has not changed it since (started it, re-prioritised it).
+ */
+export interface TrimPartMove extends TrimRecordMove {
+  readonly status: TaskStatus;
+  readonly priority: number;
+}
+
+/** A sub-team's part of the tree's trim, written in the root team's record by the run the owner's card settled. */
+export interface TrimPart {
+  readonly team: string;
+  /** What the split asked of the team, % of the weekly limit. */
+  readonly quotaPct: number;
+  readonly moves: readonly TrimPartMove[];
+}
+
+/** The root team's run a sub-team's `part` run applied: one run of the root's record, by its day and stamp. */
+export interface TrimRunFrom {
+  readonly team: string;
+  readonly day: string;
+  readonly stamp: string;
 }
 
 export interface TrimRun {
@@ -30,6 +59,10 @@ export interface TrimRun {
   readonly moves: readonly TrimRecordMove[];
   /** When it was undone, ISO; absent while it stands. */
   readonly undone?: string;
+  /** The root team's run: each sub-team's part, which that team's own day start applies in its register. */
+  readonly parts?: readonly TrimPart[];
+  /** A `part` run's source: the root team's run whose part it applied, so a part is applied once. */
+  readonly from?: TrimRunFrom;
 }
 
 export interface TrimRecord {
@@ -46,13 +79,18 @@ export function recordFileOf(day: string): string {
   return `${day}${RECORD_SUFFIX}`;
 }
 
-/** The newest team day with a record, from the record folder's entry names; undefined with none. */
-export function newestRecordDay(names: readonly string[]): string | undefined {
+/** The team days with a record, newest first, from the record folder's entry names; other names are skipped. */
+export function recordDaysOf(names: readonly string[]): string[] {
   const days = names.flatMap((name) => {
     const day = name.endsWith(RECORD_SUFFIX) ? name.slice(0, -RECORD_SUFFIX.length) : '';
     return DAY.test(day) ? [day] : [];
   });
-  return days.sort().at(-1);
+  return days.sort().reverse();
+}
+
+/** The newest team day with a record, from the record folder's entry names; undefined with none. */
+export function newestRecordDay(names: readonly string[]): string | undefined {
+  return recordDaysOf(names)[0];
 }
 
 export function isTrimDay(text: string): boolean {
@@ -81,16 +119,69 @@ function runOf(value: unknown): TrimRun | undefined {
   const forecastPct = numberField(value, 'forecastPct');
   const afterPct = numberField(value, 'afterPct');
   const undone = stringField(value, 'undone');
-  const moves = value['moves'];
-  if (stamp === undefined || by === undefined || mode === undefined || forecastPct === undefined || afterPct === undefined || !Array.isArray(moves)) {
+  const moves = listOf(value['moves'], moveOf);
+  const parts = value['parts'] === undefined ? [] : listOf(value['parts'], partOf);
+  const from = value['from'] === undefined ? null : fromOf(value['from']);
+  if (stamp === undefined || by === undefined || mode === undefined || forecastPct === undefined || afterPct === undefined || moves === undefined || parts === undefined || from === undefined) {
     return undefined;
   }
-  const parsed = moves.map(moveOf);
-  if (!parsed.every((move) => move !== undefined)) {
+  return {
+    stamp,
+    by,
+    mode,
+    forecastPct,
+    afterPct,
+    moves,
+    ...(undone === undefined ? {} : { undone }),
+    ...(value['parts'] === undefined ? {} : { parts }),
+    ...(from === null ? {} : { from }),
+  };
+}
+
+/** Every item of `value` read by `read`; undefined when it is no list or any item is not read. */
+function listOf<T>(value: unknown, read: (item: unknown) => T | undefined): T[] | undefined {
+  if (!Array.isArray(value)) {
     return undefined;
   }
-  const run = { stamp, by, mode, forecastPct, afterPct, moves: parsed.filter((move) => move !== undefined) };
-  return undone === undefined ? run : { ...run, undone };
+  const items: T[] = [];
+  for (const item of value) {
+    const parsed = read(item);
+    if (parsed === undefined) {
+      return undefined;
+    }
+    items.push(parsed);
+  }
+  return items;
+}
+
+function partOf(value: unknown): TrimPart | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const team = stringField(value, 'team');
+  const quotaPct = numberField(value, 'quotaPct');
+  const moves = listOf(value['moves'], partMoveOf);
+  return team === undefined || quotaPct === undefined || moves === undefined ? undefined : { team, quotaPct, moves };
+}
+
+function partMoveOf(value: unknown): TrimPartMove | undefined {
+  const move = moveOf(value);
+  if (move === undefined || !isRecord(value)) {
+    return undefined;
+  }
+  const status = value['status'];
+  const priority = numberField(value, 'priority');
+  return isTaskStatus(status) && priority !== undefined ? { ...move, status, priority } : undefined;
+}
+
+function fromOf(value: unknown): TrimRunFrom | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const team = stringField(value, 'team');
+  const day = stringField(value, 'day');
+  const stamp = stringField(value, 'stamp');
+  return team === undefined || day === undefined || !DAY.test(day) || stamp === undefined ? undefined : { team, day, stamp };
 }
 
 function moveOf(value: unknown): TrimRecordMove | undefined {
@@ -151,6 +242,68 @@ export function planTrimUndo(record: TrimRecord, tasks: ReadonlyMap<string, Task
     }
   }
   return { kind: 'plan', run: index, restore, skipped };
+}
+
+/** A standing run of the root team's record that holds a part for `team`, with that part. */
+export interface PartToApply {
+  readonly run: TrimRun;
+  readonly part: TrimPart;
+}
+
+/**
+ * The parts of the root's record `root` that `team` has still to apply: each standing run's part for it, less a run
+ * whose part the team's own record of the same day (`own`) already applied. A part is applied once, whatever its outcome.
+ */
+export function partsToApply(root: TrimRecord, team: string, own: TrimRecord | undefined): PartToApply[] {
+  const applied = new Set((own?.runs ?? []).flatMap((run) => (run.from === undefined ? [] : [run.from.stamp])));
+  return root.runs.flatMap((run) => {
+    const part = run.undone === undefined && !applied.has(run.stamp) ? run.parts?.find((each) => each.team === team) : undefined;
+    return part === undefined ? [] : [{ run, part }];
+  });
+}
+
+export interface PartPlan {
+  readonly apply: readonly TrimRecordMove[];
+  readonly skipped: readonly UndoSkip[];
+}
+
+/**
+ * What applying a part does in the sub-team's register: each move whose task is as the root picked it, skipping one
+ * that is gone, that the keep rules keep in this register now (`kept`, from `keptAt`: the root's record is untrusted
+ * and a task may have become exempted, due, a blocker or needed since), or that was replanned, started or
+ * re-prioritised since: the sub-team's lead changed it after the card, and that choice stands.
+ */
+export function planPartApply(part: TrimPart, tasks: ReadonlyMap<string, Task>, kept: ReadonlyMap<string, TrimKept>): PartPlan {
+  const apply: TrimRecordMove[] = [];
+  const skipped: UndoSkip[] = [];
+  for (const move of part.moves) {
+    const why = partSkipOf(move, tasks.get(move.id), kept.get(move.id));
+    if (why === undefined) {
+      apply.push({ id: move.id, weekBefore: move.weekBefore, weekAfter: move.weekAfter });
+    } else {
+      skipped.push({ id: move.id, why });
+    }
+  }
+  return { apply, skipped };
+}
+
+function partSkipOf(move: TrimPartMove, task: Task | undefined, kept: TrimKept | undefined): string | undefined {
+  if (task === undefined) {
+    return 'no such task any more';
+  }
+  if (kept !== undefined) {
+    return `kept: ${kept.reason}${kept.by === undefined ? '' : `, needed by ${kept.by}`}`;
+  }
+  if (task.week !== move.weekBefore) {
+    return `replanned since: week ${task.week ?? 'none'}, not ${move.weekBefore}`;
+  }
+  if (task.status !== move.status) {
+    return `changed since: ${task.status}, not ${move.status}`;
+  }
+  if (task.priority !== move.priority) {
+    return `re-prioritised since: p${task.priority}, not p${move.priority}`;
+  }
+  return undefined;
 }
 
 /** The record with run `index` marked undone at `stamp`. */

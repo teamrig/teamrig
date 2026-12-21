@@ -161,6 +161,13 @@ export interface StartRestrictions {
   readonly sandboxes: readonly StartSandbox[];
   readonly approvals: readonly string[];
   /**
+   * The approval words from strictest to loosest, in tiers: the words of one tier share a rank, as neither asks before
+   * every step the other does, so a pair of them is never ranked. Each is one of `approvals`, in one tier only. A
+   * sandboxed session's writer holds the sessions it starts to this order, never looser than itself (T6012); a word
+   * in no tier cannot be ranked, so left out, every start of a sandboxed caller with an approval is refused.
+   */
+  readonly approvalOrder?: readonly (readonly string[])[];
+  /**
    * Whether `launchArgs` pins the network a start asks for over every config the host reads, a project's too. Left
    * out, it does not, so a start that sets the network is refused.
    */

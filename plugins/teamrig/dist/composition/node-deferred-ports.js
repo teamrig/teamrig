@@ -32,8 +32,8 @@ export async function loadMarkExecutable(facts) {
     return (await import("../restore/cli-on-path.js")).nodeMarkExecutable(facts.platform);
 }
 export async function loadInstallMark(facts) {
-    const { INSTALL_MARK_TIMEOUT_MS, nodeInstallMark } = await import("../kit/install-mark.js");
-    return nodeInstallMark(facts.platform, nodeProgramRunner(INSTALL_MARK_TIMEOUT_MS), facts.env['SystemRoot']);
+    const { nodeInstallMark } = await import("../kit/install-mark.js");
+    return nodeInstallMark(facts.platform, facts.env['SystemRoot'], nodeProgramRunner);
 }
 export async function loadHookRunner(facts) {
     return (await import("../deploy/hooks.js")).nodeHookRunner(facts.platform);

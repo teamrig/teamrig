@@ -297,6 +297,13 @@ export class Register {
         return this.write((snapshot, elsewhere) => onTask(snapshot, elsewhere, id, (task) => single(this.noFieldEvent(task, asker, this.deps.policy.deferFrom(task, until, note, this.timeContext())))));
     }
     /**
+     * `update <id> --question ..` and the other card flags (#3699): the task's owner or a leader above it gives a task
+     * waiting on the owner the card it asks, an update that changes no field and keeps its status and waits.
+     */
+    editCard(caller, id, input, note) {
+        return this.commit(caller, (snapshot, elsewhere) => onTask(snapshot, elsewhere, id, (task) => single(this.noFieldEvent(task, caller, this.deps.policy.editCard(task, caller, input, note)))));
+    }
+    /**
      * `update <id> --decided`: the owner's answer to a card (T1366), an update that changes no field, drops the task's
      * wait on the owner and marks it decided for its session to act on; refused while `proof`, the team's owner proof
      * state, is not off (RegisterPolicy.decideFrom). A leader's answer to the task's wait on its own decision (T4325)
@@ -326,7 +333,7 @@ export class Register {
     auditFrom(asker, id, subject, note) {
         return this.write((snapshot, elsewhere) => onTask(snapshot, elsewhere, id, (task) => single(this.noFieldEvent(task, asker, this.deps.policy.auditFrom(task, asker, subject, note)))));
     }
-    /** The update a Later, a Decided or an audit writes: no field changed; the task's waits from then on, or the file pinned. */
+    /** The update a Later, a Decided, a card edit or an audit writes: no field changed; the task's waits or card from then on, or the file pinned. */
     noFieldEvent(task, by, change) {
         return change.ok ? { ok: true, value: { ...this.base(task.id, by), type: 'update', ...change.value } } : change;
     }

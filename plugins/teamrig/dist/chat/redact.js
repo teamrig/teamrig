@@ -5,8 +5,16 @@ import { privateShapeIn } from "../core/private-shapes.js";
  * a blocker's title, a lead's answer) carries any, and that text is redacted in this order: the secret scanner; URL
  * user info and query values; absolute paths (a user's home and any other); e-mail addresses; host names (private
  * addresses, internal names and the machine's own). URLs go before the paths and e-mails, so a `user:pass@host` is
- * cut whole, never half read as an address. What is left is checked again, and a text that still fails is not sent.
+ * cut whole, never half read as an address. Invisible format characters go first of all, as one inside a shape stops
+ * its pattern while the phone still shows the whole shape. What is left is checked again, and a text that still fails
+ * is not sent. Nothing here cuts the text to a length: a cut, if any, comes after, so it never ends a shape early.
  */
+/**
+ * Format characters (Unicode category Cf: a zero-width space or joiner, a word joiner, a direction mark or override, a
+ * byte order mark, a soft hyphen, the tag characters), the set the repository's invisible-character check refuses in
+ * source. Each draws as nothing, so removing one changes nothing a reader sees.
+ */
+const FORMAT_CHARS = /\p{Cf}/gu;
 /** What a redacted URL keeps of a query value: the key says what it was, the value goes. */
 const QUERY_VALUE = 'redacted';
 const URL_IN_TEXT = /\bhttps?:\/\/[^\s<>"'`]+/gi;
@@ -15,6 +23,10 @@ const URL_IN_TEXT = /\bhttps?:\/\/[^\s<>"'`]+/gi;
  * `~bob/x`), a Windows drive path and a UNC share. One that starts inside a word, a URL or a relative path is not one.
  */
 const ABSOLUTE_PATHS = [
+    // A home folder first, its name up to the next separator with any spaces in it, so a `First Last` home is cut
+    // whole and never leaves `Last` and the rest of the path behind.
+    /(?<![\w.:/~\\-])\/(?:home|Users)\/[^/\r\n"'`<>]{1,64}?\/[^\s"'`<>()[\]]*/g,
+    /(?<![\w])[A-Za-z]:[\\/]Users[\\/][^\\/\r\n"'`<>]{1,64}?[\\/][^\s"'`<>()[\]]*/gi,
     /(?<![\w.:/~\\-])\/[^\s/"'`<>()[\]]+(?:\/[^\s"'`<>()[\]]*)+/g,
     /(?<![\w.:/~\\-])~[\w.-]*\/[^\s"'`<>()[\]]*/g,
     /(?<![\w])[A-Za-z]:[\\/][^\s"'`<>()[\]]*/g,
@@ -23,6 +35,11 @@ const ABSOLUTE_PATHS = [
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/g;
 const IPV4 = /(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.]*\d)/g;
 const IPV6 = /(?<![\w:])(?:[0-9A-Fa-f]{1,4}:){3,7}[0-9A-Fa-f]{1,4}(?![\w:])/g;
+/**
+ * A shortened (`::`) address in the private IPv6 ranges, link-local (RFC 4291) and unique-local (RFC 4193), whose
+ * first group is written in full; the full form is `IPV6`'s.
+ */
+const PRIVATE_IPV6_SHORT = /(?<![\w:])(?:f[cd][0-9a-f]{2}|fe[89ab][0-9a-f])(?=[0-9a-f:]*::)(?::[0-9a-f]{0,4}){1,7}(?![\w:])/gi;
 const INTERNAL_HOST = /\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:internal|intranet|corp|local|lan|home|localdomain)\b/gi;
 function escapeRegExp(text) {
     return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -49,13 +66,13 @@ function keepTrailing(match, replace) {
 }
 /** `text` redacted in the order the module states. */
 export function redactText(text, deps) {
-    let out = deps.scanner.redact(text);
+    let out = deps.scanner.redact(text.replace(FORMAT_CHARS, ''));
     out = out.replace(URL_IN_TEXT, (match) => keepTrailing(match, (url) => cleanUrl(url) ?? '[link]'));
     for (const pattern of ABSOLUTE_PATHS) {
         out = out.replace(pattern, (match) => keepTrailing(match, () => '[path]'));
     }
     out = out.replace(EMAIL, '[email]');
-    out = out.replace(IPV4, '[host]').replace(IPV6, '[host]').replace(INTERNAL_HOST, '[host]');
+    out = out.replace(IPV4, '[host]').replace(IPV6, '[host]').replace(PRIVATE_IPV6_SHORT, '[host]').replace(INTERNAL_HOST, '[host]');
     for (const name of deps.hostNames) {
         if (name.trim().length >= 2) {
             out = out.replace(new RegExp(`(?<![\\w-])${escapeRegExp(name)}(?![\\w-])`, 'gi'), '[host]');
@@ -67,7 +84,9 @@ export function redactText(text, deps) {
  * Why `text` may not be sent even redacted, naming the shape and never the text; undefined when it is clean. The
  * same shapes the redaction cuts, read again, so a text the redaction missed is held, not sent (fail closed).
  */
-export function unsafeShape(text, deps) {
+export function unsafeShape(given, deps) {
+    // Read as it shows: a format character inside a shape hides it from the patterns, not from the reader.
+    const text = given.replace(FORMAT_CHARS, '');
     const secret = deps.scanner.find(text);
     if (secret !== undefined) {
         return `a secret shape (${secret.description})`;
@@ -88,7 +107,7 @@ export function unsafeShape(text, deps) {
     if (new RegExp(EMAIL.source).test(text)) {
         return 'an e-mail address';
     }
-    if ([IPV4, IPV6, INTERNAL_HOST].some((pattern) => new RegExp(pattern.source, pattern.flags.replace('g', '')).test(text))) {
+    if ([IPV4, IPV6, PRIVATE_IPV6_SHORT, INTERNAL_HOST].some((pattern) => new RegExp(pattern.source, pattern.flags.replace('g', '')).test(text))) {
         return 'a host name or address';
     }
     const name = deps.hostNames.find((each) => each.trim().length >= 2 && new RegExp(`(?<![\\w-])${escapeRegExp(each)}(?![\\w-])`, 'i').test(text));

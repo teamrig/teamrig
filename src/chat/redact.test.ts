@@ -49,6 +49,51 @@ describe('redactText (#2473 C3)', () => {
     }
   });
 
+  it('cuts a shortened link-local or unique-local IPv6 address like a private IPv4 one', () => {
+    for (const address of [join('fe80', '::1'), join('fd12:3456', '::42'), join('FEBF', '::a:b'), join('fc00', '::')]) {
+      const out = redactText(`reach ${address} now`, DEPS);
+      assert.equal(out, 'reach [host] now', address);
+      assert.equal(unsafeShape(`reach ${address} now`, DEPS), 'a host name or address', address);
+    }
+    for (const text of ['std::fs::read', 'a fe7f::1 b', 'cafe::1 is no private range']) {
+      assert.equal(redactText(text, DEPS), text);
+    }
+  });
+
+  it('cuts a home folder whose name holds a space whole, never leaving its tail', () => {
+    const cases = [
+      join('on C:', BACKSLASH, 'Users', BACKSLASH, 'First Last', BACKSLASH, 'secret.txt'),
+      join('on ', '/', 'home', '/', 'First Last', '/', 'notes.md'),
+      join('on ', '/', 'Users', '/', 'First Last', '/', 'notes.md'),
+    ];
+    for (const text of cases) {
+      const out = redactText(text, DEPS);
+      assert.equal(out, 'on [path]', text);
+      assert.equal(unsafeShape(out, DEPS), undefined, out);
+    }
+  });
+
+  it('removes invisible format characters before it redacts, so one cannot split a shape', () => {
+    const zeroWidth = '\u200b';
+    const cases: [string, string][] = [
+      [join('ask sa', zeroWidth, 'm', '@', 'acme.io'), 'ask [email]'],
+      [join('ask sam', '@', 'ac', '\u2060', 'me.io'), 'ask [email]'],
+      [join('on db', zeroWidth, '.', 'corp'), 'on [host]'],
+      [join('a', '\u202e', 'b', '\ufeff'), 'ab'],
+    ];
+    for (const [text, want] of cases) {
+      assert.equal(redactText(text, DEPS), want, JSON.stringify(text));
+    }
+    assert.equal(unsafeShape(join('ask sa', zeroWidth, 'm', '@', 'acme.io'), DEPS), 'a private shape (e-mail address)');
+  });
+
+  it('redacts the whole text, a shape at its very end too: any cut to length comes after redaction', () => {
+    const text = `${'word '.repeat(119)}${MAIL}`;
+    const out = redactText(text, DEPS);
+    assert.ok(out.endsWith('[email]'), out.slice(-20));
+    assert.equal(unsafeShape(out, DEPS), undefined);
+  });
+
   it('names the shape a text still holds, never the text (fail closed)', () => {
     assert.match(unsafeShape(`x ${TOKEN}`, DEPS) ?? '', /^a secret shape/);
     assert.equal(unsafeShape(`mail ${MAIL}`, DEPS), 'a private shape (e-mail address)');

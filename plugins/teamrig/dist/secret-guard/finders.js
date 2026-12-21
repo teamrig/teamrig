@@ -1,13 +1,15 @@
 import { SecretShapes } from "../core/secret-shapes.js";
 import { EnvAssignments } from "./env-assignments.js";
+import { FormFields } from "./form-fields.js";
 import { DEFAULT_SECRET_ENV_NAMES, SecretNames } from "./names.js";
 /**
- * What finds a secret in text no hook judged as it was written, a tool's output or a file: the write-time shapes and
- * the value of a variable the rules call secret. `hook secret-redact` and `teamrig redact-exec` redact by them, so both
- * paths redact the exact same secret shapes and variable assignments.
+ * What finds a secret in text no hook judged as it was written, a tool's output or a file: the write-time shapes, the
+ * value of a variable the rules call secret, and the value of a password-like field in a form dump. `hook
+ * secret-redact` and `teamrig redact-exec` redact by them, so both paths redact the exact same secret shapes, variable
+ * assignments and password-field values.
  */
 export function secretFindersOf(rules) {
-    return [rules.shapes, new EnvAssignments(rules.names)];
+    return [rules.shapes, new EnvAssignments(rules.names), new FormFields()];
 }
 /**
  * The finders for files several teams hold (a team export, T6722): {@link secretFindersOf} with each team's

@@ -3,9 +3,11 @@ import { KIT_NAME } from "../core/home.js";
 import { KIND_TAIL_BYTES, transcriptKindOf } from "../restore/transcript-kind.js";
 import { measureSessions, runningPlaces } from "../sessions/measure.js";
 import { SessionRecordStore } from "../sessions/record.js";
-import { sessionCommandLinesOf, transcriptsIfKept } from "./host.js";
+import { processHostNameOf, recordHostNameOf, sessionCommandLinesOf, sessionProcessCheckOf, transcriptsIfKept } from "./host.js";
 import { RefusedError } from "./runtime.js";
 import { hostSessionRunOf } from "./session-process.js";
+import { launchedRunsOf } from "../open/launched-runs.js";
+import { lineageOf } from "../open/session-processes.js";
 /**
  * Session `id`'s start record while its Claude Code runs now, of a team whose sessions are `ids`; undefined when it runs
  * in none. Every session's record counts: a later one on the same process (a /clear that bound the tab to it) wins it.
@@ -19,20 +21,27 @@ export async function runningRecordOf(runtime, paths, ids, id) {
     }
     return runningPlaces(measureSessions(records, rows)).some((place) => place.id === id) ? records.get(id) : undefined;
 }
+/** The name of the host `run` runs in: its record's, else its program's. */
+export function liveRunHostNameOf(runtime, run) {
+    return run.record === undefined ? processHostNameOf(runtime, run.program) : recordHostNameOf(runtime, run.record);
+}
 const NO_LIVE_RUN = { kind: 'none' };
 /**
- * The Claude Code process session `id`, of a team whose sessions are `ids`, runs in now, unless that is `own`: its
- * recorded process while it still runs Claude Code and, as `teamrig sessions` tells it (src/sessions/measure.ts),
- * started before the record and is recorded by no other session since. Unknown when that process still runs but the
- * system would not describe it, or the host cannot list its processes; only a recorded process that may still run
- * the host's program costs that listing.
+ * The AI CLI process session `id`, of team `paths.team` whose sessions are `ids`, runs in now, unless that is `own`:
+ * its recorded process while it still runs the host's program and, as `teamrig sessions` tells it
+ * (src/sessions/measure.ts), started before the record and is recorded by no other session since. Unknown when that
+ * process still runs but the system would not describe it, or the host cannot list its processes; only a recorded
+ * process that may still run the host's program costs that listing. With no such process, a tab the session's
+ * launcher runs (`launchedTabOf`) is its run all the same: a start hook that timed out wrote no record for it (T7569).
  */
 export async function liveRunOf(runtime, paths, ids, id, own) {
     const records = await new SessionRecordStore(runtime.files, paths).readEach(ids);
     const record = records.get(id);
-    if (record === undefined) {
-        return NO_LIVE_RUN;
-    }
+    const recorded = record === undefined ? NO_LIVE_RUN : await recordedRunOf(runtime, records, id, record, own);
+    return recorded.kind === 'none' ? launchedTabOf(runtime, { session: id, team: paths.team }, own) : recorded;
+}
+/** {@link liveRunOf} as session `id`'s record `record`, one of `records`, tells it. */
+async function recordedRunOf(runtime, records, id, record, own) {
     const pid = record.claudePid;
     if (pid === own) {
         return NO_LIVE_RUN;
@@ -51,6 +60,29 @@ export async function liveRunOf(runtime, paths, ids, id, own) {
     }
     const place = runningPlaces(measureSessions(records, rows)).find((running) => running.id === id);
     return place === undefined ? NO_LIVE_RUN : { kind: 'running', run: { pid: place.claudePid, tree: new Set(treeOf(place.claudePid, rows).map((row) => row.pid)), record } };
+}
+/**
+ * The tab `who` runs in by its launcher (`launchedRunsOf`), not by its record (T7569): the earliest one, so a second
+ * tab is the one told it is second. For a start whose own AI CLI is `own`, only a tab launched before its own counts,
+ * and a tab whose tree holds `own` (a headless run inside it) is its run, which `isLiveRunOwn` then calls its own. None
+ * when the host's processes cannot be listed: that says nothing of a run the record names, which was read before.
+ */
+async function launchedTabOf(runtime, who, own) {
+    const listed = await runtime.sessionProcesses.list();
+    if (listed === undefined) {
+        return NO_LIVE_RUN;
+    }
+    const runs = launchedRunsOf(listed, who, sessionProcessCheckOf(runtime));
+    const above = own === undefined ? new Set() : new Set(lineageOf(own, listed).map((info) => info.pid));
+    const ownIndex = runs.findIndex((run) => above.has(run.launcher.pid));
+    const holding = runs[ownIndex];
+    const before = ownIndex === -1 ? runs : runs.slice(0, ownIndex);
+    const live = holding !== undefined && holding.host.pid !== own ? holding : before[0];
+    if (live === undefined) {
+        return NO_LIVE_RUN;
+    }
+    const rows = listed.map((entry) => ({ pid: entry.info.pid, parent: entry.info.parentPid, ...(entry.startedMs === undefined ? {} : { startedMs: entry.startedMs }) }));
+    return { kind: 'running', run: { pid: live.host.pid, tree: new Set(treeOf(live.host.pid, rows).map((row) => row.pid)), record: undefined, program: live.host } };
 }
 /** Why `name` (session `id`) gets no second run while it runs in `run`, a process of the host named `host`. */
 export function liveRunText(name, id, run, host) {
@@ -79,6 +111,10 @@ export async function isLiveRunOwn(runtime, live, pid) {
  * <the record's session or transcript>`), read from its command line alone: no transcript, no process lineage.
  */
 export async function isForkedWorker(runtime, live, pid) {
+    // A run found by its launcher alone names no conversation a fork could resume.
+    if (live.record === undefined) {
+        return false;
+    }
     return sessionCommandLinesOf(runtime).isForkOf((await runtime.sessionProcesses.describe(pid))?.commandLine, live.record.hostSession);
 }
 /**
@@ -91,7 +127,7 @@ export async function isForkedWorker(runtime, live, pid) {
  * processes cannot be listed.
  */
 export async function isHandedOffJob(runtime, live, pid) {
-    const transcript = live.record.transcript;
+    const transcript = live.record?.transcript;
     const reader = transcriptsIfKept(runtime);
     if (transcript === undefined || reader === undefined) {
         return false;

@@ -456,6 +456,23 @@ Flags:
   `none` brings it back at once. It goes with a `--note` alone (what the owner said), only on a task waiting on the
   owner's decision or approval, by its owner or a leader above it, or as `<team>/<id>` by the lead who asks the owner
   that team's decisions; a time already passed is refused.
+- `--question "<what is decided>"`: a card edit, with the other card flags below. The task's owner or a leader above
+  it changes the parts of the card a task waiting on the owner's decision or approval asks, its status and waits
+  unchanged, so a leader putting the owner's batch or the meeting together makes an unclear card answerable without
+  waking its session. The parts given replace the card's, the rest kept, and go through the checks a `set`'s card
+  does: a new question, options or recommendation on a security-related card needs a new security verdict, whoever
+  wrote it. A card edit goes with a `--note` alone; one that changes nothing, or one on a task waiting on no decision
+  or approval of the owner, is refused (that card is its owner's to set). The task's owner gets an inbox line naming
+  the editor, and a later `set` keeps the edited card but for the parts it names.
+- `--options "<a> | <b>"`: on a card edit, the card's choices, as on `set`.
+- `--recommend ..`: on a card edit, which choice and why, as on `set`.
+- `--default ..`: on a card edit, what happens with no answer by the due date, as on `set`.
+- `--why-ask ..`: on a card edit, why the owner is asked about what the owner ordered, as on `set`.
+- `--gate <gate>`: on a card edit, the owner gate or business decision the card asks about, as on `set`.
+- `--affects ..`: on a card edit, what a test, measure or proof asks the owner for, as on `set`.
+- `--commit <sha>`: on a card edit, the commit the owner approves, as on `set`.
+- `--run <path>`: on a card edit, the audited hand step file the card hands the owner, as on `set`.
+- `--security`: on a card edit, marks the card security-related, as on `set`.
 - `--decided`: records the owner's answer to a waiting card, the `--note` saying what the owner decided
   (`--note "owner decided: <decision>"`). The task drops its waits on the owner's decision and approval (a waiting
   task its time waits too), so the card leaves the meeting's DECISIONS and the batches, and it stays in its status
@@ -1049,6 +1066,14 @@ or one a kept task needs first: those are counted under `kept`. The first line n
 default; `auto`; `off`) and [budget.weekTrimDefault] decides an unanswered ask; with no status-line reading the
 forecast is `unknown`. With no week plan tagged it refuses.
 
+In a tree of teams on one account, the weekly limit counts every team, so the trim is the tree's: each team's forecast
+(its own use plus its planned work) is read against its share of the target, and the teams' need together is split
+over them, a team over its share giving first, in proportion to how far over it is; a team inside its share gives only
+what the others cannot, and a team with [budget.weekTrim] `off` gives nothing, its part falling on the others. The dry
+run then prints the split and moves only the own team's part. On the root team it also lists each sub-team's part, the
+tasks that team would move. A team left alone by the split (no other team with a week plan and a week summary on the
+account) trims the account's whole need, as a team on its own does.
+
 Flags:
 
 - `--session <id|name>`: the caller.
@@ -1121,6 +1146,14 @@ act on. Then, once a day and before the deadline, it trims by `budget.weekTrim`:
   never moved alone, so the rest comes as a card.
 - `off`: runs none.
 
+In a shared tree of teams, the root team's day start asks for the whole tree: its one card lists every team's moves
+under the team's name, and its record keeps each sub-team's part. A sub-team whose root trims never asks a card of its
+own: its day start applies the part the root's run recorded for it, once per run, telling its lead what moved and
+what it skipped. The keep rules run again in the sub-team's own register first, so a task kept there now (a
+blocker, p0, started, waited on, exempted, due or needed) stays, whatever the record says; so does one its lead
+replanned or re-prioritised since the card. With the root's `budget.weekTrim` `off`, a sub-team trims its part by itself. With no week plan in force there
+is nothing to trim, and the run says so.
+
 Its lines go to stdout and to the `runs.log` in the team's `state/week-trim` folder, since a hidden run's output is
 seen by no one. With no lead it refuses.
 
@@ -1146,7 +1179,8 @@ ASKED T42: move 1 task(s) to next week? Answer: teamrig trim apply --card T42 [-
 Puts the tasks of a team day's newest standing trim back to the week they had, the newest day with a record when no
 day is named. A dry run unless `--yes`, which only the lead runs; a task replanned by hand since (its week no longer
 the trim's) or gone is skipped, its own tag standing. The run is marked undone, so a second undo of the same run is
-refused; an earlier run of that day is undone next.
+refused; an earlier run of that day is undone next. Undoing a root team's run leaves its sub-teams' parts standing:
+each sub-team undoes its own part with `teamrig trim undo <day>` in its team.
 
 Flags:
 
@@ -2617,6 +2651,40 @@ REPO acme/web: 1 issue(s) to change, 2 link(s) to add, 0 already there
 BLOCKED-BY #9 by #10
 SUB-ISSUE #10 under #9
 WROTE 2 link(s) on GitHub; the task list was only read
+```
+
+### teamrig github advisory collaborators
+
+Gives one person a seat on the private security advisories of the team's listed repositories that are still open (in
+triage or a draft), or takes it away, so a team never hand-edits who may read a vulnerability report. Without `--yes` it reads
+the open advisories and shows what it would change, writing nothing; with it, it sets each advisory's collaborator
+lists, every other user and team kept. Adding someone lets them read unpublished reports, so `--add --yes` needs
+`--task`: a task of yours your leader approved with a note naming the login as a whole word (a root team's lead acts
+alone). A removal and any preview need no task. The first failed write stops that repository; a rerun reads again
+and changes only what is left. Exit 1 when a repository could not be read or an advisory not changed, 2 when refused.
+
+Flags:
+
+- `--session <id|name>`: the caller.
+- `--add <login>`: the login to give a seat.
+- `--remove <login>`: the login to take off.
+- `--advisory <id>`: only that advisory (its `GHSA-` id).
+- `--repo <owner/name>`: only that repository, one of the team's listed repositories.
+- `--task <id>`: the approved task the add rests on; needed with `--add --yes`.
+- `--yes`: make the changes shown.
+
+Example:
+
+```sh
+teamrig github advisory collaborators --add octocat --task T12 --yes
+```
+
+Output:
+
+```text
+REPO acme/web: 1 open advisory(ies) to change, 0 already as asked
+ADD octocat GHSA-abcd-efgh-ijkl (triage): Path traversal in the export route
+WROTE 1 advisory change(s)
 ```
 
 ### teamrig follow
@@ -4352,6 +4420,10 @@ why and exits 0, so the tab is never left on an error that offers to run its old
 A close also takes the session off the restore list, so a reboot's [restore](#teamrig-restore-run) leaves it closed.
 When it cannot (`WARN the restore entry of <id> was not dropped`), the session is still closed, but the next restore
 may reopen it: close it again then.
+A session running in a second tab beside its own (a later tab its launcher started while its record named an ended
+process) has that second tab closed first, whatever its quiet, and no idle check: `CLOSED second tab of <name>
+(session <id>): launcher <pid> (AI CLI process <pid>); its own tab runs on`. Its own tab is kept; a later close
+closes it by the checks above.
 
 Flags:
 
@@ -4507,7 +4579,7 @@ NEXT give it its first task: teamrig add --owner importer --title "<task>" --des
 A rehire adds two lines after the HIRED line, and its NEXT names how to open it:
 
 ```text
-REHIRE importer retired 2030-01-10 (its job is done); its handover: ~/.teamrig/teams/shop/handover/importer.md
+REHIRE importer retired 2030-01-10 (its job is done); its handover: ~/.teamrig/teams/shop/handover/importer/importer.md
   its last Claude Code session can be resumed: its last Claude Code session 0123abcd-0000-4000-8000-00000000000a holds 120000 tokens of context, idle 2.0 day(s)
 NEXT ... then resume its last Claude Code session: teamrig open importer --resume, or open it fresh on its handover: teamrig open importer
 ```
@@ -4559,7 +4631,7 @@ teamrig retire importer --to backend --session lead --yes
 Output:
 
 ```text
-RETIRED importer (name shop-importer, hired): its job is done; its open task(s) T12 go to backend; handover ~/.teamrig/teams/shop/handover/importer.md; the old config is at ~/.teamrig/teams/shop/backups/config.retire.json
+RETIRED importer (name shop-importer, hired): its job is done; its open task(s) T12 go to backend; handover ~/.teamrig/teams/shop/handover/importer/importer.md; the old config is at ~/.teamrig/teams/shop/backups/config.retire.json
 NEXT its records stay readable by its id (teamrig list --session importer --all); close its tab if it is open
 ```
 
@@ -5721,7 +5793,7 @@ again`.
 
 Under `workspace-write`, the key's network part, [open.restriction.network] (true or false), says whether the
 session's commands reach the network. An AI CLI that pins it starts with no extra write roots but the team's task
-folder (never the handover folder), its temp folders left out, and the network off unless the key says true, whatever its own
+folder and the session's own handover folder (never the one holding every `.owner.md`), its temp folders left out, and the network off unless the key says true, whatever its own
 config file widened. A network set without `sandbox: workspace-write` is pinned by nothing, so that start is refused
 (`... under network off without sandbox workspace-write ...`), and `team create --network` without `--sandbox
 workspace-write` too. A start under the key is
@@ -5751,7 +5823,10 @@ It refuses any session, the lead too, that already runs in a Claude Code, as [te
 tells it (its recorded process still runs Claude Code, started before the record and bound to no other session
 since), naming that process: a second one would work beside it on the same tasks. Use its tab, or end it first. It
 refuses too while the system cannot tell whether that process still runs (it is alive but would not be described, as on
-a host at full CPU), saying why: try again, or end that one first.
+a host at full CPU), saying why: try again, or end that one first. When its record names a process that has ended (its
+start hook timed out, so the record was never rewritten), a tab teamrig's launcher still runs for it counts as its run,
+the earliest one, so it is refused all the same; a later tab of that session is told to stop at its start, and
+[teamrig close](#teamrig-close) ends it.
 
 A session the lead closed while idle ([teamrig close](#teamrig-close)) goes on in its last Claude Code session (`claude --resume`) when that is small and
 recent enough by the `--resume` limits below, with a first prompt to read its inbox and list again; else it opens
@@ -6916,7 +6991,7 @@ teamrig refresh web --session lead
 Output:
 
 ```text
-REQUESTED a refresh of shop-web: at its next turn end it writes its handover to /home/you/.teamrig/teams/shop/handover/web.md; then type /clear in its tab
+REQUESTED a refresh of shop-web: at its next turn end it writes its handover to /home/you/.teamrig/teams/shop/handover/web/web.md; then type /clear in its tab
 ```
 
 `teamrig refresh --ready --session web` prints `Ready. Ask the user to type /clear; your next start reads
@@ -7922,7 +7997,7 @@ the kit, as `teamrig kit install` does (the release `--tag` and `--commit` name 
 written and `teamrig` put on your PATH), or `UNCHANGED` when the kit home already runs this version; then every AI CLI
 teamrig ships an adapter for, as `teamrig setup hosts` does, or only the one `--host` names; then the task UI for
 those AI CLIs (`STEP task UI`). An AI CLI whose program installs plugins gets it docked: the `teamrig-ui` plugin from
-the `teamrig-pane` marketplace (`teamrig/teamrig-pane`), `UNCHANGED` where it is installed. A machine still on the
+the `teamrig-pane` marketplace (`teamrig/ui`), `UNCHANGED` where it is installed. A machine still on the
 pane's old name, `teamrig-pane`, has that install uninstalled; one installed for a single project is named in a `NOTE`
 for you to uninstall there. Every other AI CLI found shares one line for the standalone UI `teamrig ui` starts: the
 release this teamrig pins, fetched into the kit home and held to its sha256, never started by the install.
@@ -10898,8 +10973,9 @@ FIVE-HOUR.
 
 Makes `teamrig statusline` Claude Code's status line on this machine. A plugin cannot set the status line, so this
 writes it into your own Claude Code settings (`settings.json` in `$CLAUDE_CONFIG_DIR`, else in `~/.claude`). It
-first writes a small launcher to `<kit home>/bin/statusline.mjs`, which each time it runs starts the kit launcher,
-which checks the current version before it runs it, else the installed plugin's CLI, so an update needs no new
+first writes a small launcher to `<kit home>/bin/statusline.mjs`, which each time it runs loads the kit launcher in
+its own process, which checks the current version before it runs it, else starts the installed plugin's CLI, so an
+update needs no new
 setup. Each refresh first runs a lean entry that draws the line from what the last full run kept for the session,
 while none of the files it read has changed and it is under a minute old; else, or with an older version that has
 no lean entry, it runs the full `teamrig statusline`. With no status line, the launcher becomes it. With one already there,
@@ -11190,7 +11266,7 @@ Before a Write, Edit, MultiEdit, NotebookEdit, Bash or PowerShell call, refuses 
 record: a file tool naming a path in a `local-ci` folder, or a shell line naming `local-ci` as a word of its own. It
 also refuses a file tool's write of the delivery queue's own files (the parked and detached runs, the ledger, the line
 samples, the host lock and its line, the pipeline freezes), and a file tool's write in any team's handover folder but
-the session's own `<id>.md` in its own team's. The Read and Grep tools stay open. See
+the session's own `<id>/<id>.md` in its own team's. The Read and Grep tools stay open. See
 [Hooks and permissions](hooks.md#before-a-write-or-a-shell-command-the-pass-record-guard),
 [the delivery guard](hooks.md#before-a-file-write-the-delivery-guard) and
 [the handover guard](hooks.md#before-a-file-write-the-handover-guard).

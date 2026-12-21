@@ -6,6 +6,8 @@ import {
   isCommentsRead,
   isCommentRead,
   isCommentEdit,
+  isAdvisoryList,
+  isAdvisoryCollaboratorsEdit,
   COMMENTS_PAGE,
   isUserRead,
   isViewerRead,
@@ -61,6 +63,26 @@ import { nodesOf } from '../adapters/connectors/github/issues.ts';
 import { FAKE_VIEWER } from './fake-issue-host.ts';
 import type { PullMark } from '../issues/thread-read.ts';
 import { BRANCH_PULLS_QUERY, HEAD_VARIABLES, CLOSED_ISSUES_QUERY, ISSUE_FIELDS_QUERY, ISSUE_LINKS_QUERY, ISSUE_PAGE_SIZE, OPEN_ISSUES_QUERY, OPEN_PULLS_QUERY, PULL_PAGE_SIZE, PULL_REQUESTS_QUERY, RAW_FIELD } from '../adapters/connectors/github/queries.ts';
+
+/** A security advisory as FakeGh.holdsAdvisories keeps it: its id, state, summary and who collaborates on it. */
+export interface FakeAdvisory {
+  readonly id: string;
+  readonly state: 'triage' | 'draft' | 'published' | 'closed';
+  readonly summary: string;
+  readonly users: readonly string[];
+  readonly teams: readonly string[];
+}
+
+/** One advisory in the shape GitHub's REST answer gives it, null for an empty collaborator list as GitHub prints one. */
+export function restAdvisory(advisory: FakeAdvisory): JsonRecord {
+  return {
+    ghsa_id: advisory.id,
+    summary: advisory.summary,
+    state: advisory.state,
+    collaborating_users: advisory.users.length === 0 ? null : advisory.users.map((login) => ({ login, type: 'User' })),
+    collaborating_teams: advisory.teams.length === 0 ? null : advisory.teams.map((slug) => ({ slug, name: slug })),
+  };
+}
 
 /** What a test sets on an issue; the rest takes a plain default. */
 export interface IssueSpec {
@@ -541,6 +563,22 @@ export class FakeGh implements GhRunner {
   private readonly taken = new Map<string, Took>();
   /** By `<repo> <id>`: the posted comments one comment's read answers and its edit changes. */
   private readonly postedComments = new Map<string, FakePostedComment>();
+  /** By repository: its security advisories, which an advisory list read answers and a collaborator edit changes. */
+  private readonly advisories = new Map<string, FakeAdvisory[]>();
+
+  /**
+   * From now on, `repo` holds `advisories`: a list read of one state answers those in it in REST's shape, and a
+   * collaborator edit replaces both lists of the one it names; an id it does not hold answers Not Found, as GitHub does.
+   */
+  holdsAdvisories(repo: string, advisories: readonly FakeAdvisory[]): this {
+    this.advisories.set(repo, advisories.map((advisory) => ({ ...advisory })));
+    return this;
+  }
+
+  /** The advisories `repo` holds now, as the edits taken left them. */
+  advisoriesOf(repo: string): readonly FakeAdvisory[] {
+    return this.advisories.get(repo) ?? [];
+  }
 
   /**
    * From now on, `repo` holds the comment numbered `id` on its thread `comment.issue`: one comment's read answers it
@@ -852,6 +890,12 @@ export class FakeGh implements GhRunner {
     }
     if (isCommentEdit(request)) {
       return this.writeFailure ?? this.postedCommentEdit(request);
+    }
+    if (isAdvisoryList(request.args)) {
+      return this.advisoryList(request.args[1] ?? '');
+    }
+    if (isAdvisoryCollaboratorsEdit(request)) {
+      return this.writeFailure ?? this.advisoryEdit(request);
     }
     if (isIssueRead(request.args)) {
       return this.issueRead(request.args[1] ?? '');
@@ -1180,6 +1224,34 @@ export class FakeGh implements GhRunner {
     return { end: { kind: 'exited', code: 0 }, stdout: '{}', stderr: '' };
   }
 
+  /** One page of a repository's advisories in the state the path asks for, as GitHub's REST API lists them; what a test set first. */
+  private advisoryList(path: string): GhResult {
+    const [, repo = '', state = ''] = /^repos\/([^/]+\/[^/?]+)\/security-advisories\?state=([a-z]+)&/u.exec(path) ?? [];
+    const listed = this.advisoryAt(repo).filter((advisory) => advisory.state === state);
+    return this.canned.get(repo) ?? { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify(listed.map(restAdvisory)), stderr: '' };
+  }
+
+  /** One advisory's collaborator edit as GitHub takes it: both lists become those sent on stdin; Not Found for one it does not hold. */
+  private advisoryEdit(request: GhRequest): GhResult {
+    const [, repo = '', id = ''] = /^repos\/([^/]+\/[^/]+)\/security-advisories\/(.+)$/u.exec(request.args[1] ?? '') ?? [];
+    const held = this.advisoryAt(repo);
+    const index = held.findIndex((advisory) => advisory.id === id);
+    const sent: unknown = JSON.parse(request.input ?? '{}');
+    const advisory = held[index];
+    if (advisory === undefined || !isRecord(sent)) {
+      return { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Not Found (HTTP 404)\n' };
+    }
+    const edited: FakeAdvisory = { ...advisory, users: stringsOf(sent['collaborating_users']), teams: stringsOf(sent['collaborating_teams']) };
+    held[index] = edited;
+    return { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify(restAdvisory(edited)), stderr: '' };
+  }
+
+  private advisoryAt(repo: string): FakeAdvisory[] {
+    const held = this.advisories.get(repo) ?? [];
+    this.advisories.set(repo, held);
+    return held;
+  }
+
   /** One page of the pull request's files, in REST's shape with a patch beside each name; Not Found for one it does not hold. */
   private filesRead(path: string): GhResult {
     const [, owner = '', name = '', , number = ''] = path.split('/');
@@ -1375,6 +1447,11 @@ const LINK_WRITE = /^repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/(sub_issues|dependenc
 const SUB_ISSUE_REMOVE = /^repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/sub_issue$/;
 
 /** A comment node of the issue queries' shape, as GitHub's REST API spells it. */
+/** The strings of a list sent in a request's body; none for anything else. */
+function stringsOf(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+}
+
 /** The repository and comment id of `repos/<owner>/<name>/issues/comments/<id>`, as `[repo, id]`. */
 function postedCommentKey(path: string): readonly [string, string] {
   const [, owner = '', name = '', , , id = ''] = path.split('/');

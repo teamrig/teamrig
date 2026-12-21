@@ -469,7 +469,20 @@ export interface CommentEditable {
 
 /** A tracker: where a team's issues live, with every capability over them. */
 export interface Tracker
-  extends HostAccess, IssueStore, Comments, Labels, Assignees, IssueLinks, IssueEvents, StatusFields, Searchable, Reopenable, Clocked, ThreadReadable, Renamable, CommentEditable {}
+  extends HostAccess,
+    IssueStore,
+    Comments,
+    Labels,
+    Assignees,
+    IssueLinks,
+    IssueEvents,
+    StatusFields,
+    Searchable,
+    Reopenable,
+    Clocked,
+    ThreadReadable,
+    Renamable,
+    CommentEditable {}
 
 /** A code host's pull requests, read. */
 export interface PullRequests {

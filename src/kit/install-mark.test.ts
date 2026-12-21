@@ -13,8 +13,10 @@ import { cliLauncherPath } from '../restore/cli-launcher.ts';
 import { kitAutoUpdatePath } from './kit-auto-update.ts';
 import { kitCurrentPath, kitCurrentRecordPath, kitVersionsFolder } from './kit-versions.ts';
 import {
+  INSTALL_MARK_TIMEOUT_MS,
   kitMarkedPaths,
   markedMutex,
+  markFailureOf,
   NO_INSTALL_MARK,
   nodeInstallMark,
   posixInstallMark,
@@ -149,7 +151,7 @@ describe('windowsInstallMark', () => {
       requests.push(request);
       return ok;
     };
-    const mark = windowsInstallMark({ run, systemRoot: 'D:\\Win' });
+    const mark = windowsInstallMark({ run, systemRoot: 'D:\\Win', timeoutMs: 60_000 });
     await mark.set(PATHS);
     await mark.lift(PATHS);
     assert.deepEqual(
@@ -167,14 +169,46 @@ describe('windowsInstallMark', () => {
     const mark = windowsInstallMark({
       run: async () => ({ end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'Access is denied.\r\n' }),
       systemRoot: 'C:\\Windows',
+      timeoutMs: 60_000,
     });
     await assert.rejects(mark.set(PATHS), /the install mark could not be set: Access is denied\.$/);
     await assert.rejects(mark.lift(PATHS), /the install mark could not be lifted: Access is denied\.$/);
   });
 
-  it('throws when PowerShell was stopped by a signal', async () => {
-    const mark = windowsInstallMark({ run: async () => ({ end: { kind: 'signal', signal: 'SIGTERM' }, stdout: '', stderr: '' }), systemRoot: 'C:\\Windows' });
-    await assert.rejects(mark.set(PATHS), /could not be set: no output/);
+  it('names a run stopped at its time limit as a timeout, never as no output (T7340)', async () => {
+    const mark = windowsInstallMark({ run: async () => ({ end: { kind: 'signal', signal: 'SIGTERM' }, stdout: '', stderr: '' }), systemRoot: 'C:\\Windows', timeoutMs: 45_000 });
+    await assert.rejects(mark.lift(PATHS), /^Error: the install mark could not be lifted: PowerShell timed out after 45000 ms$/);
+  });
+});
+
+describe('markFailureOf', () => {
+  const end = (signal: string): ProgramResult => ({ end: { kind: 'signal', signal }, stdout: '', stderr: '' });
+
+  it('reads SIGTERM as the time limit, another signal by its name, each with what PowerShell printed', () => {
+    assert.equal(markFailureOf(end('SIGTERM'), 60_000), 'PowerShell timed out after 60000 ms');
+    assert.equal(markFailureOf(end('SIGKILL'), 60_000), 'PowerShell was ended by SIGKILL');
+    assert.equal(markFailureOf({ ...end('SIGTERM'), stderr: 'partial\r\n' }, 60_000), 'PowerShell timed out after 60000 ms: partial');
+  });
+
+  it('gives a non-zero exit what PowerShell printed, stderr first, else its code', () => {
+    assert.equal(markFailureOf({ end: { kind: 'exited', code: 1 }, stdout: 'out', stderr: 'err' }, 60_000), 'err');
+    assert.equal(markFailureOf({ end: { kind: 'exited', code: 1 }, stdout: 'out\n', stderr: '' }, 60_000), 'out');
+    assert.equal(markFailureOf({ end: { kind: 'exited', code: 3 }, stdout: '', stderr: '' }, 60_000), 'PowerShell exited with code 3 and printed nothing');
+  });
+});
+
+describe('nodeInstallMark', () => {
+  it('holds the Windows runner to the mark time limit it names in a timeout, and asks POSIX for no runner', async () => {
+    const asked: number[] = [];
+    const runnerOf = (timeoutMs: number) => {
+      asked.push(timeoutMs);
+      return async (): Promise<ProgramResult> => ({ end: { kind: 'signal', signal: 'SIGTERM' }, stdout: '', stderr: '' });
+    };
+    nodeInstallMark('linux', undefined, runnerOf);
+    assert.deepEqual(asked, []);
+    const mark = nodeInstallMark('win32', 'C:\\Windows', runnerOf);
+    assert.deepEqual(asked, [INSTALL_MARK_TIMEOUT_MS]);
+    await assert.rejects(mark.set(PATHS), new RegExp(`could not be set: PowerShell timed out after ${INSTALL_MARK_TIMEOUT_MS} ms$`));
   });
 });
 
@@ -251,7 +285,7 @@ describe('the mark of the running platform, on real files', () => {
   let versions = '';
   let current = '';
   let paths: readonly MarkedPath[] = [];
-  const mark = nodeInstallMark(process.platform, nodeProgramRunner(60_000), process.env['SystemRoot']);
+  const mark = nodeInstallMark(process.platform, process.env['SystemRoot'], nodeProgramRunner);
 
   before(async () => {
     root = await mkdtemp(join(tmpdir(), 'install-mark-'));

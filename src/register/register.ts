@@ -8,7 +8,7 @@ import { NO_SLICED_GOALS, type SlicedGoal } from './focus.ts';
 import { NO_GOAL_TAGS } from './goals.ts';
 import type { OwnerProofRecord } from '../owner-proof/record.ts';
 import type { ProofState } from '../owner-proof/state.ts';
-import { NO_SKILL, type AddInput, type AskInput, type AuditChange, type AuditSubject, type DecideChange, type DeferChange, type ImportChanges, type ImportInput, type OwnerChange, type RegisterPolicy, type SignedAnswer, type StatusContext, type StatusInput, type TriageChanges, type UpdateChange, type Verdict } from './policy.ts';
+import { NO_SKILL, type AddInput, type AskInput, type AuditChange, type AuditSubject, type CardChange, type DecideChange, type DeferChange, type ImportChanges, type ImportInput, type OwnerChange, type RegisterPolicy, type SignedAnswer, type StatusContext, type StatusInput, type TriageChanges, type UpdateChange, type Verdict } from './policy.ts';
 import type { OwnerAnswer } from './owner-answer.ts';
 import { ACTIVE_STATUSES, type ImportSource } from './model.ts';
 import type { TaskNumbering } from './numbering.ts';
@@ -461,6 +461,14 @@ export class Register {
   }
 
   /**
+   * `update <id> --question ..` and the other card flags (#3699): the task's owner or a leader above it gives a task
+   * waiting on the owner the card it asks, an update that changes no field and keeps its status and waits.
+   */
+  editCard(caller: string, id: string, input: Pick<StatusInput, 'card' | 'run'>, note: string | undefined): Promise<Verdict<WriteResult>> {
+    return this.commit(caller, (snapshot, elsewhere) => onTask(snapshot, elsewhere, id, (task) => single(this.noFieldEvent(task, caller, this.deps.policy.editCard(task, caller, input, note)))));
+  }
+
+  /**
    * `update <id> --decided`: the owner's answer to a card (T1366), an update that changes no field, drops the task's
    * wait on the owner and marks it decided for its session to act on; refused while `proof`, the team's owner proof
    * state, is not off (RegisterPolicy.decideFrom). A leader's answer to the task's wait on its own decision (T4325)
@@ -498,8 +506,8 @@ export class Register {
     return this.write((snapshot, elsewhere) => onTask(snapshot, elsewhere, id, (task) => single(this.noFieldEvent(task, asker, this.deps.policy.auditFrom(task, asker, subject, note)))));
   }
 
-  /** The update a Later, a Decided or an audit writes: no field changed; the task's waits from then on, or the file pinned. */
-  private noFieldEvent(task: Task, by: string, change: Verdict<DeferChange | AuditChange>): Verdict<UpdateEvent> {
+  /** The update a Later, a Decided, a card edit or an audit writes: no field changed; the task's waits or card from then on, or the file pinned. */
+  private noFieldEvent(task: Task, by: string, change: Verdict<DeferChange | CardChange | AuditChange>): Verdict<UpdateEvent> {
     return change.ok ? { ok: true, value: { ...this.base(task.id, by), type: 'update', ...change.value } } : change;
   }
 

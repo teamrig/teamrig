@@ -46,6 +46,15 @@ describe('parseArgs', () => {
     assert.equal(args.flags.get('session'), 'alpha');
   });
 
+  it('reads a three-word command, and lists it among the actions of its group word (T7373)', () => {
+    const grouped: CommandFlags = { ...COMMANDS, 'github advisory collaborators': ['add'] };
+    const args = parseArgs(['github', 'advisory', 'collaborators', '--add', 'octocat'], grouped);
+    assert.equal(args.command, 'github advisory collaborators');
+    assert.equal(args.flags.get('add'), 'octocat');
+    assert.equal(usageMessage(() => parseArgs(['github'], grouped)), 'github advisory collaborators');
+    assert.equal(usageMessage(() => parseArgs(['github', 'advisory'], grouped)), 'github advisory collaborators');
+  });
+
   it('lists the actions of a group named without one, or with an unknown one', () => {
     assert.equal(usageMessage(() => parseArgs(['inbox'], COMMANDS)), 'inbox read|add');
     assert.equal(usageMessage(() => parseArgs(['inbox', 'drop'], COMMANDS)), 'inbox read|add');

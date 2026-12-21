@@ -162,7 +162,7 @@ describe('releaseRefusal: the release pull request merges only when it holds onl
 });
 
 describe("releaseRefusal on teamrig-pane's release, read by the shipped repos.json as ship.ts merge reads it (T4821)", () => {
-  const profile = profileFor(readProfiles(), 'teamrig/teamrig-pane');
+  const profile = profileFor(readProfiles(), 'teamrig/ui');
   // The pane's release raises teamrig-ui's manifest and that of the teamrig-pane copy beside it (T6601).
   const UI_PLUGIN = 'plugins/teamrig-ui/.claude-plugin/plugin.json';
   const PANE_PLUGIN = 'plugins/teamrig-pane/.claude-plugin/plugin.json';

@@ -22,7 +22,8 @@ export const GH_PROGRAM = 'gh';
  * refuses any other command line before it starts: no title or state edit besides the close and the bare reopen,
  * removal of more than one assignee at once, label create but teamrig's own, label edit or delete, blocker removal,
  * sub-issue reorder, a merge not pinned to a head, a review other than that approval, branch delete, run rerun or
- * cancel, or log download.
+ * cancel, or log download. It also reads a repository's open security advisories and sets who collaborates on one
+ * (`github advisory collaborators`, T7373), never an advisory's text, severity, state or credits.
  *
  * isIssueQuery is true for `gh api graphql -f query=<a text of queries.ts> -f <variable>=<value> ...` and nothing more: the query
  * word for word, each variable one it declares and given once, every field raw (`-f`). Any other flag (`-F`,
@@ -756,6 +757,60 @@ export function isRunRerun(args) {
     const runId = match?.[2] ?? '';
     return REPO_NAME.test(repo) && JOB_ID.test(runId) && sameArgs(args, runRerunArgs(repo, Number(runId)));
 }
+/** The states of a repository's security advisories that are still private: a report in triage, and a draft. */
+export const OPEN_ADVISORY_STATES = ['triage', 'draft'];
+/** How many advisories one read takes: GitHub's most per page, so one page holds every open advisory a repository has. */
+export const ADVISORY_PAGE = 100;
+/** The command line that reads one page of `repo`'s security advisories in `state` (T7373): a GET, never a write. */
+export function advisoryListArgs(repo, state) {
+    return ['api', `repos/${repo}/security-advisories?state=${state}&per_page=${String(ADVISORY_PAGE)}`];
+}
+/** `repos/<owner>/<name>/security-advisories?state=<triage|draft>&per_page=100`: the open advisories, one page. */
+const ADVISORY_LIST_PATH = /^repos\/([^/]+\/[^/?]+)\/security-advisories\?state=(triage|draft)&per_page=100$/u;
+/** True for advisoryListArgs's line and nothing more: one page of one repository's open advisories read, no method, field or flag. */
+export function isAdvisoryList(args) {
+    const match = args.length === 2 && args[0] === 'api' ? ADVISORY_LIST_PATH.exec(args[1] ?? '') : null;
+    return match !== null && REPO_NAME.test(match[1] ?? '');
+}
+/** A GitHub security advisory's id, `GHSA-xxxx-xxxx-xxxx`, each part four of GitHub's id letters and digits. */
+const GHSA_ID = /^GHSA(-[23456789cfghjmpqrvwx]{4}){3}$/u;
+/** Whether `text` is a GitHub security advisory id, so a path built from it steps to no other API. */
+export function isGhsaId(text) {
+    return GHSA_ID.test(text);
+}
+/** A GitHub team's slug: lower-case letters, digits, `-` and `_`. */
+const TEAM_SLUG = /^[a-z0-9][a-z0-9_-]{0,99}$/u;
+/**
+ * The run that sets who collaborates on one advisory of `repo` (T7373). GitHub's PATCH replaces each list whole, so
+ * the caller sends every user and team the advisory keeps, the new one among them, never only a change.
+ */
+export function advisoryCollaboratorsCall(repo, ghsaId, users, teams) {
+    const fields = { collaborating_users: users, collaborating_teams: teams };
+    return { args: ['api', `repos/${repo}/security-advisories/${ghsaId}`, '-X', 'PATCH', ...STDIN_BODY], input: JSON.stringify(fields) };
+}
+/** `repos/<owner>/<name>/security-advisories/<GHSA id>`: one advisory of a repository. */
+const ADVISORY_PATH = /^repos\/([^/]+\/[^/]+)\/security-advisories\/([^/]+)$/u;
+/**
+ * True for `gh api repos/<owner>/<name>/security-advisories/<GHSA id> -X PATCH --input -` with a stdin of JSON holding
+ * exactly a list of logins as `collaborating_users` and a list of team slugs as `collaborating_teams`, and nothing
+ * more: who collaborates on one advisory set. Its summary, description, severity, state or credits, another key in the
+ * body, a field or flag on the command line, or `--input` naming a file is refused, so the edit cannot publish, close
+ * or rewrite the advisory.
+ */
+export function isAdvisoryCollaboratorsEdit(call) {
+    const match = ADVISORY_PATH.exec(call.args[1] ?? '');
+    if (call.args[0] !== 'api' || match === null || !REPO_NAME.test(match[1] ?? '') || !isGhsaId(match[2] ?? '')) {
+        return false;
+    }
+    const fields = bodyFields(call.input, ['collaborating_users', 'collaborating_teams']);
+    const users = fields?.['collaborating_users'];
+    const teams = fields?.['collaborating_teams'];
+    return (sameArgs(call.args.slice(2), ['-X', 'PATCH', ...STDIN_BODY]) &&
+        isStringList(users) &&
+        users.every((login) => isLogin(login)) &&
+        isStringList(teams) &&
+        teams.every((slug) => TEAM_SLUG.test(slug)));
+}
 /** A host id as a link write sends it: 1 to 15 digits, so it stays an exact JavaScript number. */
 export const HOST_ID = /^[1-9][0-9]{0,14}$/;
 /** The id field of each link endpoint: a sub-issue's, and the blocking issue's. */
@@ -997,22 +1052,23 @@ export function isPullMerge(args) {
     const head = field.startsWith('sha=') ? field.slice('sha='.length) : '';
     return target !== undefined && FULL_SHA.test(head) && sameArgs(args, pullMergeArgs(target, head));
 }
-/** A command line the runner will not start: none of a shipped query's page, a watch probe, one issue's creation, comment, body, labels, close, reopen, link, type or field, one comment's read or edit, a failed job's log, a CI run's read or re-run, a mention scan's read, or a pull request's changed files, stand read, approval or landing. */
+/** A command line the runner will not start: none of a shipped query's page, a watch probe, one issue's creation, comment, body, labels, close, reopen, link, type or field, one comment's read or edit, a failed job's log, a CI run's read or re-run, the open security advisories' read or one's collaborators set, a mention scan's read, or a pull request's changed files, stand read, approval or landing. */
 export class GhRefusedError extends Error {
     name = 'GhRefusedError';
     constructor(args) {
-        super(`teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh ${args.slice(0, 2).join(' ')} with these arguments`);
+        super(`teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read a repository's open security advisories and set who collaborates on one, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh ${args.slice(0, 2).join(' ')} with these arguments`);
     }
 }
 /**
  * True for each fixed run the runner starts with stdin (isAllowedGh for one without): the four that send an issue's
- * text there, an issue's create, a comment, a body edit and a comment's edit, and nothing else.
+ * text there, an issue's create, a comment, a body edit and a comment's edit, and an advisory's collaborator lists
+ * (T7373), and nothing else.
  */
 export function isAllowedGhCall(call) {
     if (call.input === undefined) {
         return isAllowedGh(call.args);
     }
-    return isIssueCreate(call) || isIssueComment(call) || isIssueBodyEdit(call) || isCommentEdit(call);
+    return isIssueCreate(call) || isIssueComment(call) || isIssueBodyEdit(call) || isCommentEdit(call) || isAdvisoryCollaboratorsEdit(call);
 }
 /**
  * True for each fixed command line the runner starts with no stdin, an area label's create among them; it also makes a
@@ -1049,6 +1105,7 @@ export function isAllowedGh(args) {
         isJobLogRead(args) ||
         isRunRead(args) ||
         isRunRerun(args) ||
+        isAdvisoryList(args) ||
         isMentionRead(args) ||
         isReviewRead(args) ||
         isPullFilesRead(args) ||

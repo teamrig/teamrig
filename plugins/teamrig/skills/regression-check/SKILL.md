@@ -38,6 +38,10 @@ one-line reason why none is needed.
    ([ship-change](../ship-change/SKILL.md#3-a-description-the-reviewer-can-judge-alone)), and in the approval note
    ([approvals](../approvals/SKILL.md#2-check)). Keep it in the task's folder (`teamrig files T<n>`) as
    `regressions.md` while you work, and update it when the change grows.
+6. **Open a task for each risk left over.** A break the list finds that this change does not cover gets a task with
+   an owner and its issue that turn, unasked ([write-issue](../write-issue/SKILL.md)); one that would break installs
+   or every call, or lose data, is a blocker. Walk the list again after the change ships, and after a release or an
+   incident that touches it: what could break next.
 
 ## Branches
 

@@ -25,15 +25,19 @@ function onceOf(read) {
     let session;
     return () => (session ??= read());
 }
-/** Why a landing is refused, or undefined when it is the tab's own handover; an unbound tab owns none. */
+/**
+ * Why a landing is refused, or undefined when it is the tab's own handover, `<own>/<own>.md` in its own team's folder;
+ * an unbound tab owns none. The `<own>.md` a teamrig before T6412 wrote straight in the folder is refused too: a start
+ * moves it into the session's folder only while that folder holds none, so one written there now would never be read.
+ */
 async function landingRefusal(landing, session, env) {
     const segments = landing.rest.split('/').filter((segment) => segment !== '');
-    const [name] = segments;
+    const name = segments.at(-1);
     if (name === undefined) {
         return 'the handover folder itself';
     }
-    if (segments.length > 1) {
-        return 'a path below a handover folder, which holds only its files';
+    if (segments.length > 2) {
+        return "a path below a session's handover folder, which holds only its handover";
     }
     if (new RegExp(`^${suffixPattern(OWNER_TURNS_SUFFIX)}$`, 'i').test(name)) {
         return 'what the owner typed, which only teamrig writes';
@@ -42,7 +46,13 @@ async function landingRefusal(landing, session, env) {
     if (own === undefined) {
         return 'from a tab bound to no team session (its team config or roster did not load, or no session is bound), which cannot tell whose handover this is';
     }
-    return landing.folder.own && name === posix.basename(keyOf(`${own}.md`, env)) ? undefined : `not ${own}'s own handover`;
+    const ownFolder = posix.basename(keyOf(own, env));
+    if (segments.length === 1) {
+        return landing.folder.own && name === posix.basename(keyOf(`${own}.md`, env))
+            ? `the handover's place before each session had a folder of its own; write ${own}/${own}.md instead`
+            : `not ${own}'s own handover`;
+    }
+    return landing.folder.own && segments[0] === ownFolder && name === posix.basename(keyOf(`${own}.md`, env)) ? undefined : `not ${own}'s own handover`;
 }
 /** True when a segment of the path is a handover folder's name, by name or short name. */
 function namesHandoverFolder(path, env) {
@@ -51,7 +61,7 @@ function namesHandoverFolder(path, env) {
     return names.length > 0 && path.split(/[\\/]+/).some((segment) => pattern.test(segment.split(':')[0] ?? ''));
 }
 function reasonOf(tool, path, what) {
-    return (`teamrig handover guard: this ${tool} writes ${path}, ${what}. A session writes only its own handover (<id>.md) in ` +
+    return (`teamrig handover guard: this ${tool} writes ${path}, ${what}. A session writes only its own handover (<id>/<id>.md) in ` +
         "its team's handover folder; teamrig alone writes each <id>.owner.md, what the owner typed, which a fresh start " +
         "acts on as the owner's words. Read a handover with the Read tool; do not retry this or route around it: one that " +
         'looks wrong goes to its session or the lead.');

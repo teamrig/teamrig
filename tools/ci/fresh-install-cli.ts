@@ -7,7 +7,7 @@ import { DIST_DIR } from '../build/dist-dir.ts';
 import { EXIT_CLEAN, EXIT_FINDINGS } from '../lib/exit.ts';
 import { runMain } from '../lib/run-main.ts';
 import { nodeProgramRunner } from '../../src/core/program-runner.ts';
-import { INSTALL_MARK_TIMEOUT_MS, nodeInstallMark } from '../../src/kit/install-mark.ts';
+import { nodeInstallMark } from '../../src/kit/install-mark.ts';
 import { nodeSessionProcesses } from '../../src/open/session-processes.ts';
 import {
   awaitScratchProcesses,
@@ -66,7 +66,7 @@ async function main(): Promise<number> {
     findings.forEach((finding) => console.log(`  ${finding}`));
     return EXIT_FINDINGS;
   } finally {
-    const mark = nodeInstallMark(process.platform, nodeProgramRunner(INSTALL_MARK_TIMEOUT_MS), process.env['SystemRoot']);
+    const mark = nodeInstallMark(process.platform, process.env['SystemRoot'], nodeProgramRunner);
     // The retries cover a scanner or indexer that opens a new file for a moment on Windows; the run's own processes were awaited above.
     await removeScratchHome(home, mark, (path) => rmSync(path, { recursive: true, force: true, maxRetries: 5 }));
   }

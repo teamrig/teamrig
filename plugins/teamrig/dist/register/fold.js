@@ -232,9 +232,9 @@ function imported(task, { at, by }) {
  * handing the task on clears it, unless the same update pins it (T637). An update that gives a size, or clears it,
  * gives its size base too (T649). An update with an `audit` pins a hand step file for the task, by the session that
  * wrote it (T2312). An update that gives a description, or clears it, ends the mark of a cut one (T4781): the task
- * holds its text whole again.
+ * holds its text whole again. An update's `card` (#3699) replaces a waiting or verifying task's card, its waits kept.
  */
-function withChanges(task, { changes, note, at, by, verdict, waits, decided, decidedOf, ownerProof, answer: ownerAnswer, sizeBase, audit, securityVerdict }) {
+function withChanges(task, { changes, note, at, by, verdict, waits, decided, decidedOf, ownerProof, answer: ownerAnswer, sizeBase, audit, securityVerdict, card }) {
     const priorityAt = changes.priority === undefined || changes.priority === task.priority ? task.priorityAt : at;
     const shown = note !== null && by === task.owner ? note : task.note;
     const answer = verdict === undefined ? task.answer : { verdict, by, at, note };
@@ -263,6 +263,7 @@ function withChanges(task, { changes, note, at, by, verdict, waits, decided, dec
         decided: decision,
         approvals,
         waits: kept,
+        card: card !== undefined && waitable ? card : task.card,
         waitsAt: namesNewWait(task.waits, kept) ? at : task.waitsAt,
         sizeBase: base,
         audits: audit === undefined ? task.audits : withAudit(task.audits, { ...audit, by, at }),

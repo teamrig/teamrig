@@ -3,6 +3,7 @@ import { ENV, KIT_NAME } from '../core/home.ts';
 import { TEAM_POINTER } from '../core/team.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { isPersonWriter, isSettingsWriter, personWriteRefusal, settingsWriteRefusal, WRITE_SWITCH } from '../core/settings-writers.ts';
+import { ADVISORY_COLLABORATORS_COMMAND } from '../composition/advisory-command.ts';
 import { refuseUnlessPerson } from './agent-run.ts';
 import { ASK_SWITCH, mayAskYes } from './terminal-yes.ts';
 import { cutLineMessage, shimArgs } from './cmd-shim.ts';
@@ -175,6 +176,7 @@ const issueIntakeCommands = () => import('./commands/issue-intake.ts');
 const prCommands = () => import('./commands/pr.ts');
 const ciCommands = () => import('./commands/ci.ts');
 const issueLinksCommands = () => import('./commands/issue-links.ts');
+const advisoryCommands = () => import('./commands/advisory.ts');
 const startCommands = () => import('./commands/start.ts');
 const meetingCommands = () => import('./commands/meeting.ts');
 const meetingsCommands = () => import('./commands/meetings.ts');
@@ -209,7 +211,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   add: { effect: 'write', flags: ['session', 'source', 'team', ...TASK_FIELDS, 'issue', 'issue-body', 'issue-repo', 'local', 'issue-later'], switches: ['critical', 'dry-run'], load: async () => (await registerCommands()).add },
   set: { effect: 'write', flags: ['session', 'status', 'note', 'evidence', 'skill', 'followups', 'waits', 'question', 'options', 'recommend', 'default', 'why-ask', 'gate', 'affects', 'commit', 'run', 'proof', 'watch', 'met', 'due', 'ask', 'text', ...REVIEW_FLAGS], switches: ['one-commit', 'security', 'drop-approval'], load: async () => (await registerCommands()).set },
   // --prepares and --design-file only here: they mark a task that exists, so `add` (which shares TASK_FIELDS) never takes them.
-  update: { effect: 'write', flags: ['session', 'note', 'why', 'later', 'answers', 'prepares', 'design-file', ...TASK_FIELDS], switches: ['pin', 'unpin', 'exempt', 'not-exempt', 'critical', 'not-critical', 'decided'], load: async () => (await registerCommands()).update },
+  update: { effect: 'write', flags: ['session', 'note', 'why', 'later', 'answers', 'prepares', 'design-file', ...TASK_FIELDS, 'question', 'options', 'recommend', 'default', 'why-ask', 'gate', 'affects', 'commit', 'run'], switches: ['pin', 'unpin', 'exempt', 'not-exempt', 'critical', 'not-critical', 'decided', 'security'], load: async () => (await registerCommands()).update },
   'refs apply': { effect: 'write', flags: ['session'], switches: ['yes'], load: async () => (await refsCommands()).apply },
   // No register changes, but --out writes the path the line names: a line no person typed must not reach that.
   sweep: { effect: 'write', flags: ['session', 'out'], switches: ['tree'], load: async () => (await sweepCommands()).sweep },
@@ -382,6 +384,12 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'pr merge': { effect: 'write', flags: ['session', 'head'], switches: ['check'], load: async () => (await prCommands()).prMerge },
   'ci rerun': { effect: 'write', flags: ['session', 'run'], load: async () => (await ciCommands()).ciRerun },
   'issue links': { effect: 'write', flags: ['repo'], switches: ['yes'], load: async () => (await issueLinksCommands()).issueLinks },
+  [ADVISORY_COLLABORATORS_COMMAND]: {
+    effect: 'write',
+    flags: ['session', 'add', 'remove', 'advisory', 'repo', 'task'],
+    switches: ['yes'],
+    load: async () => (await advisoryCommands()).advisoryCollaborators,
+  },
   follow: { effect: 'write', flags: ['session'], switches: ['list'], load: async () => (await followCommands()).follow },
   unfollow: { effect: 'write', flags: ['session'], load: async () => (await followCommands()).unfollow },
   budget: { effect: 'read', flags: ['day', 'task', 'by', 'range', 'session'], switches: ['loops', 'burn', 'misses', 'all', 'usage', 'json', 'tree'], load: async () => (await budgetCommands()).budget },
@@ -793,9 +801,10 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   meeting start <id> [--switch]   the owner starts a scheduled meeting, from any session: the session met
       gets its opening prompt (the topic, tasks, brief and those joining), its running tab brought to the
       front and woken once idle or a closed one opened, and those joining are told by one inbox line;
-      started in the session met's own tab, the prompt prints there instead. Refused while another
-      meeting is on in the tree, naming both: remind with meeting move <id> --in <minutes>, or --switch
-      ends the team's live booked one first (a daily meeting or another team's ends in its own team)
+      started by the session met's own agent in its tab, the prompt prints there instead. Refused
+      while another meeting is on in the tree, naming both: remind with meeting move <id> --in
+      <minutes>, or --switch ends the team's live booked one first (a daily meeting or another team's
+      ends in its own team)
   meeting start --about "<one line>" [--meets <id|name|team/id>] [--minutes <n>] [--with a,b] [--tasks T1,T2]
       [--brief <path>] [--switch]   the owner's meeting on the spot with any session, a worker too: the
       caller's own, else --meets's; booked and started at once (M3), refused while another is on, as above.
@@ -952,6 +961,11 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       it decided by that leader (READY once nothing else waits) and wakes the task's owner; a leader above the
       owner may answer a lower leader's wait. Never the task's own owner, and never a wait on the security
       reviewer (an approval it answers with approve). --answers names the decision when more than one waits
+  update <id> --question .. [--options ..] [--recommend ..] [--default ..] [--why-ask ..] [--gate ..]
+      [--affects ..] [--commit <sha>] [--run <path>] [--security] [--note ..]   edits the card of a task
+      waiting on the owner, its status and waits unchanged (its owner or a leader above it): the parts given
+      replace the card's and are checked as a set's are, so a new question, options or recommendation on a
+      security-related card needs a new verdict; the task's owner gets an inbox line naming the editor
   update <team>/<id> --note .. [--later <date>|none|--decided [--answers <leader>|owner]]   the lead at a team
       tree's root, who asks the owner the decisions of the teams under it, notes their tasks, puts a card off or
       records the owner's or its own answer, named as its batch prints them: web/T12
@@ -1005,7 +1019,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       --by-slice: the week's tasks under each slice of the team's goals first, then the rest by band
   trim   the week trim as a dry run, nothing moves: the week's forecast (use so far plus planned
       work), the tasks that would move to next week to bring it under budget.targetPct, lowest
-      priority first, and the count a trim never moves (blocker, p0, in progress, waited on, due)
+      priority first, and the count a trim never moves (blocker, p0, in progress, waited on, due);
+      in a tree of teams on one account, the tree's need split by each team's overrun, the own part moved
   trim apply [--keep <T1,T2> | --keep-all] [--card <T<id>>]   the lead moves the trim's tasks to
       next week, --keep never moving the tasks it names; --card closes the day's trim card it
       answers, --keep-all closing it with nothing moved; the day's record is written first and the
@@ -1014,7 +1029,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       earlier day's dropped, one past its deadline lands budget.weekTrimDefault, one the owner
       answered left to the lead), then, once a day
       before the deadline, trims by budget.weekTrim (ask: a card to the owner; auto: moves, cards
-      what the owner ordered); its lines also go to the runs log
+      what the owner ordered); in a tree, the root's card asks every team's part, and a sub-team's
+      run applies the part the root recorded for it; its lines also go to the runs log
   trim undo [<YYYY-MM-DD>] [--yes]   puts a day's newest trim back (default: the newest day with
       one), a dry run unless --yes (the lead); a task replanned since is skipped, its tag standing
   verify [--session <id|name>]   the session's verifying tasks, oldest first, each with its proof and
@@ -1393,6 +1409,12 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       the links GitHub has and shows what it would change, writing nothing; never removes or moves a
       link a person set; skips and names a link GitHub refuses as a loop of links and adds the rest;
       any other failure stops a repository, and a rerun adds only what is still missing
+  ${ADVISORY_COLLABORATORS_COMMAND} --add <login> | --remove <login> [--advisory <id>] [--repo <owner/name>]
+      [--task <id>] [--yes]   gives a person a seat on the private security advisories of
+      github.repos still open (in triage or a draft), or takes it away, keeping every other user and team;
+      without --yes it reads them and shows what it would change, writing nothing; --advisory limits it
+      to one; --add --yes needs --task, a task of yours your leader approved with a note naming the login;
+      the token needs Repository security advisories (read to preview, write to change)
   budget [<id|name>] [--loops|--burn|--misses] [--day <YYYY-MM-DD>] [--all]
       each session's use today, measured from the Claude Code transcripts, against the week's pace,
       the team's spend by class against priorities.allocation, and the use outside the team by folder;

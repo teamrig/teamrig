@@ -86,6 +86,9 @@ export type {
 } from './session-launcher.ts';
 export {
   skippedUserHookLine,
+  takenByMerge,
+  takenByRemoval,
+  teamrigLine,
   userHooksCounts,
   type ConfigLinesAnswer,
   type HostConfigFileSet,
@@ -94,6 +97,8 @@ export {
   type HostUserHooks,
   type KitLauncherLines,
   type SkippedUserHook,
+  type Taken,
+  type TeamrigLine,
   type UserHooksAnswer,
   type UserHooksCounts,
   type UserHooksPlan,

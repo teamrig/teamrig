@@ -861,6 +861,21 @@ describe('Register.defer and deferFrom: a Later (T1295)', () => {
     assert.equal(files.get(LOG), before);
   });
 
+  it("writes a card edit (#3699) as one update line that gives the card and keeps the status, waits and owner's note", async () => {
+    const { files, register } = await asking();
+    const appended = files.get(LOG)?.length ?? 0;
+    const card = { ...TEST_OWNER_CARD, recommend: 'Basic, the cheaper launch, as sales asked' };
+    const { task, event } = written(await register.editCard('lead', 'T1', { card: { recommend: card.recommend } }, 'clearer pick'));
+    assert.deepEqual(readEvents((files.get(LOG) ?? '').slice(appended)).events, [event]);
+    assert.deepEqual(event, { v: TASK_LINE_VERSION, type: 'update', id: 'T1', at: START, by: 'lead', changes: {}, note: 'clearer pick', card });
+    assert.deepEqual([task.status, task.waits, task.note, task.card], ['waiting', [OWNER], 'ship the export', card]);
+    const kept = written(await register.setStatus('alpha', 'T1', { status: 'waiting', waits: [OWNER], note: 'still asking' }));
+    assert.deepEqual(kept.task.card, card, "the owner's later set keeps the edited card");
+    const before = files.get(LOG);
+    assert.equal(errorOf(await register.editCard('bravo', 'T1', { card: { recommend: 'Pro' } }, undefined)), "only the owner (alpha) or the lead (lead) edits T1's card");
+    assert.equal(files.get(LOG), before);
+  });
+
   it('writes a Decided as one update line that drops the wait on the owner and marks the task decided (T1366)', async () => {
     const { files, register } = await asking();
     const appended = files.get(LOG)?.length ?? 0;

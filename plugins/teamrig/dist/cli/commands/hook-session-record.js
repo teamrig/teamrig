@@ -4,7 +4,7 @@ import { DEFAULT_HOST } from "../../composition/adapters.js";
 import { modesText } from "../../open/host-modes.js";
 import { SessionRecordStore } from "../../sessions/record.js";
 import { hostIdOf, hostNameOf, hostStartModesOf, recordHostNameOf } from "../host.js";
-import { isLiveRunOwn, liveRunOf } from "../live-run.js";
+import { isLiveRunOwn, liveRunHostNameOf, liveRunOf } from "../live-run.js";
 import { hookSession } from "../session-process.js";
 const RECORDED = { failure: undefined, duplicate: undefined };
 /** The note for a host session that runs in `modes` (undefined: unknown) while this start's environment set `unapplied`. */
@@ -35,7 +35,7 @@ export async function recordSessionStart(runtime, kit, ids, id, hostSession, tra
         if (look.kind === 'running') {
             const live = look.run;
             // Its own tree, a fork of its conversation or the background job it handed it to is no second one.
-            return { failure: undefined, duplicate: (await isLiveRunOwn(runtime, live, sessionPid)) ? undefined : duplicateText(id, sessionPid, live, { live: recordHostNameOf(runtime, live.record), own: hostNameOf(runtime) }) };
+            return { failure: undefined, duplicate: (await isLiveRunOwn(runtime, live, sessionPid)) ? undefined : duplicateText(id, sessionPid, live, { live: liveRunHostNameOf(runtime, live), own: hostNameOf(runtime) }) };
         }
         if (look.kind === 'unknown') {
             // Overwriting it could take the record off a tab that still runs, and its wakes and closes with it (T4041).

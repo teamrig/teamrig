@@ -776,7 +776,9 @@ space around `=`, or as a YAML or JSON map writes it (a Kubernetes secret's `str
 bare value on a block map's line runs to the line's end, blanks, `#`, `,`, `(` and `;` inside it too and at its start,
 as YAML keeps them, and a `# comment` after a blank is no part of it; a line of plain words (`token expired`) is a
 sentence, not a value. In a flow map (`{NAME: value, PORT: 80}`) it stops where the map goes on. A digest under a name that is not a
-secret one (`IMAGE_DIGEST: <sha256>`) stays. A value found once goes from every part of the result, `stdout` and `stderr` alike. A value that
+secret one (`IMAGE_DIGEST: <sha256>`) stays. The value of a password field in a form dump goes too (a field typed `password` or named like one:
+an `<input type=password value=...>`, a JSON field object, or a pipe-separated field record). A value found once
+goes from every part of the result, `stdout` and `stderr` alike. A value that
 only names or points to a secret stays: a placeholder or a reference, a number (`TOKEN_LIMIT=200000`), a path
 (`KEY_FILE=~/.ssh/id`), one lower-case word (`AUTH_MODE=oauth`) or a function's name right before `(`
 (`TOKEN=makeToken(`, a call no dump prints; a token-shaped value before `(` is still a hit); source code (`token = x`, `token: string`, a
@@ -1151,14 +1153,16 @@ the step on any refusal (see [teamrig queue](commands.md#teamrig-queue)).
 
 ## Before a file write: the handover guard
 
-A fresh start acts on two files in its team's handover folder: the session's own handover (`<id>.md`), the next steps
-it carries on with, and `<id>.owner.md`, what the owner typed in the session a refresh replaced, which it reads as the
-owner's words. The same hook, `hook pass-record-guard`, refuses a Write, Edit, MultiEdit or NotebookEdit call that
-writes in any team's handover folder (each team's under the kit home, wherever its config moves it) unless the file is
-the session's own `<id>.md` in its own team's: another session's handover, any `<id>.owner.md`, a path below the
-folder or the folder itself, in any spelling of the path (slashes, `.` and `..`, case, a link or a short name). The
-reason starts "teamrig handover guard: this Write writes <path>, ..." and names why: not the session's own handover,
-or what the owner typed, which only teamrig writes. A tab not bound to a session of the team (its team config or
+A fresh start acts on two files in its team's handover folder: the session's own handover (`<id>/<id>.md`, in a folder
+of its own), the next steps it carries on with, and `<id>.owner.md`, what the owner typed in the session a refresh
+replaced, which it reads as the owner's words. The same hook, `hook pass-record-guard`, refuses a Write, Edit,
+MultiEdit or NotebookEdit call that writes in any team's handover folder (each team's under the kit home, wherever its
+config moves it) unless the file is the session's own `<id>/<id>.md` in its own team's: another session's handover,
+any other file in the session's folder, any `<id>.owner.md`, an `<id>.md` straight in the handover folder (where an
+older teamrig kept it, and a start moves it from), a deeper path or the folder itself, in any spelling of the path
+(slashes, `.` and `..`, case, a link or a short name). The reason starts "teamrig handover guard: this Write writes
+<path>, ..." and names why: not the session's own handover, the handover's older place with where to write it now, or
+what the owner typed, which only teamrig writes. A tab not bound to a session of the team (its team config or
 roster did not load, or no session is bound) is refused every handover write, its own team's folder too, as it cannot
 tell whose handover a file is: fix the config, or bind the tab, before a refresh. Read a handover with the Read tool; one that looks wrong goes to its session or the lead. Like the
 delivery guard it reads only file tools' calls.
@@ -1518,7 +1522,7 @@ the lead's tab (`roles.lead`), the same hook counts the turn's calls that are wo
   the like);
 - a test run or a build;
 - research: a `WebFetch` or `WebSearch`, or a search (a `Grep` or `Glob`, a shell `grep`, `rg` or `find`) of another
-  session's place in the team's teamrig folder (`notes/<session>`, `handover/<session>.md`, the folder `tasks/T<id>`
+  session's place in the team's teamrig folder (`notes/<session>`, `handover/<session>/`, the folder `tasks/T<id>`
   of a task the register gives another owner) or of a shared folder there, such as all the notes, or of a sub-team's
   folder, whose questions go to the lead of the child team it hangs under (`web/lead`, for a grandchild team `ui`
   under `web` too);
@@ -1560,7 +1564,7 @@ At the end of every turn, the Stop hook measures your context from the transcrip
 `refresh.contextTokens` (120,000 by default) or the session's own size in `refresh.sessionContextTokens`, at a task end
 after every `refresh.everyTasks` finished tasks (3) with the context at
 `refresh.everyTasksMinTokens` (80,000) or more, or when the lead asked with `teamrig refresh <id>`, it keeps you going with one instruction: write your handover to
-`<home>/teams/<team>/handover/<id>.md`, replacing the whole file, with only the state the register lacks (a how-to goes
+`<home>/teams/<team>/handover/<id>/<id>.md`, replacing the whole file, with only the state the register lacks (a how-to goes
 in a skill, a code map in a reference file it names), not task statuses (the fresh start
 [lists them live](#session-start)), in a `## State` and a `## Next steps` section, then end your turn and start
 nothing new (mid-task it says `refresh now rather than at a task end`). The turn's end takes a handover written since

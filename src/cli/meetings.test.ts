@@ -391,6 +391,32 @@ describe('runCli: meeting start <id>', () => {
     assert.ok((await inboxOf(kit, 'bravo')).some((line) => line.endsWith("lead: Meeting M1 with the owner started in alpha's tab: the release plan")));
   });
 
+  // T7553: a start naming the session met as its caller took any run for that session's own tab, so the owner's
+  // terminal, the pane or another tab printed the opening prompt where no agent of it reads, and its tab never woke.
+  it("wakes the session met when a run outside its own agent's tab starts its meeting as it, and prints it only in that tab", async () => {
+    const outside: readonly (readonly [string, Record<string, string>])[] = [
+      ["the person's terminal", {}],
+      ["another session's agent", { CLAUDECODE: '1', TEAMRIG_SESSION: 'bravo' }],
+    ];
+    for (const [where, env] of outside) {
+      const kit = await team();
+      await booked(kit, '--session', 'lead');
+      const result = await kit.run(['meeting', 'start', 'M1', '--session', 'alpha'], { ...(await alphaRuns(kit)), env });
+      assert.equal(result.code, EXIT.ok, said(result));
+      assert.match(said(result), /^TOLD alpha$/m, where);
+      assert.doesNotMatch(said(result), /MEETING in this tab/, where);
+      assert.equal((await asksOf(kit, 'alpha')).length, 1, `${where}: the tab wakes with the opening prompt`);
+      assert.ok((await inboxOf(kit, 'alpha')).some((line) => line.includes('The owner starts meeting M1 now')), where);
+    }
+    const kit = await team();
+    await booked(kit, '--session', 'lead');
+    const own = await kit.run(['meeting', 'start', 'M1', '--session', 'alpha'], { ...(await alphaRuns(kit)), env: { CLAUDECODE: '1', TEAMRIG_SESSION: 'alpha' } });
+    assert.equal(own.code, EXIT.ok, said(own));
+    assert.match(said(own), /MEETING in this tab: messages to app-alpha are held but CRITICAL ones\. The owner starts meeting M1 now/);
+    assert.doesNotMatch(said(own), /TOLD alpha/);
+    assert.deepEqual(await asksOf(kit, 'alpha'), []);
+  });
+
   it('focuses the session met in its own launch terminal, and says how to watch one that runs headless (T5093)', async () => {
     const kit = await team({ ...TEAM, launch: { alpha: { terminal: 'headless' } } });
     await booked(kit, '--session', 'lead');
@@ -510,6 +536,18 @@ describe('runCli: meeting start <id>', () => {
     assert.equal((await asksOf(kit, 'alpha')).length, 1);
   });
 
+  // T7553: the project folder was read outside the open's refusal, so a start from outside the tab refused after the
+  // meeting had started and its line was posted.
+  it("starts the meeting and keeps its urgent line when the session met's project folder is gone", async () => {
+    const kit = await team();
+    await booked(kit, '--session', 'lead');
+    const result = await kit.run(['meeting', 'start', 'M1', '--session', 'lead']);
+    assert.equal(result.code, EXIT.ok, said(result));
+    assert.match(said(result), /^NOT OPENED app-alpha: the project folder .+ does not exist; the meeting waits as an urgent line for its next tab$/m);
+    assert.equal((await stored(kit, 'M1'))?.status, 'started');
+    assert.equal((await asksOf(kit, 'alpha')).length, 1);
+  });
+
   it('posts no ask while wake.enabled is false, and says the meeting waits in its inbox', async () => {
     const kit = await team({ ...TEAM, wake: { enabled: false } });
     await booked(kit, '--session', 'lead');
@@ -537,7 +575,7 @@ describe('runCli: meeting start <id>', () => {
 describe('runCli: meeting start --about, a meeting on the spot (T2985)', () => {
   it("starts a worker's own meeting in its tab, refuses a second, and meeting end with no id ends it", async () => {
     const kit = await team();
-    const started = await kit.run(['meeting', 'start', '--about', 'the cache design.', '--with', 'bravo', '--tasks', 'T1', '--session', 'alpha']);
+    const started = await kit.run(['meeting', 'start', '--about', 'the cache design.', '--with', 'bravo', '--tasks', 'T1'], { env: { CLAUDECODE: '1', TEAMRIG_SESSION: 'alpha' } });
     assert.equal(started.code, EXIT.ok, said(started));
     assert.equal(started.stdout[0], 'STARTED M1 started, Tue 01-08 10:00 UTC, 30 min, alpha with bravo, tasks T1 | the cache design.');
     assert.match(said(started), /MEETING in this tab: messages to app-alpha are held but CRITICAL ones\. The owner starts meeting M1 now \(30 min\): the cache design\./);
@@ -550,7 +588,7 @@ describe('runCli: meeting start --about, a meeting on the spot (T2985)', () => {
     assert.doesNotMatch((await inboxOf(kit, 'alpha')).join('\n'), /meeting M1/, 'the opening prompt printed in its own tab');
     assert.ok((await inboxOf(kit, 'bravo')).some((line) => line.endsWith("Meeting M1 with the owner started in alpha's tab: the cache design.")));
 
-    const again = await kit.run(['meeting', 'start', '--about', 'another', '--session', 'alpha']);
+    const again = await kit.run(['meeting', 'start', '--about', 'another', '--session', 'alpha'], { env: { CLAUDECODE: '1', TEAMRIG_SESSION: 'alpha' } });
     assert.equal(again.code, EXIT.refused);
     assert.match(
       said(again),
@@ -766,7 +804,8 @@ function inTab(tab: string): RunOptions {
 describe('runCli: meeting end while the owner is still in the meeting (#921)', () => {
   it('refuses a turn teamrig started while the owner prompted in the meeting tab under meeting.ownerLeftMinutes ago, and --owner-left ends it', async () => {
     const kit = await team();
-    assert.equal((await kit.run(['meeting', 'start', '--about', 'the cache design', '--session', 'alpha'])).code, EXIT.ok);
+    const begun = await kit.run(['meeting', 'start', '--about', 'the cache design', '--session', 'alpha'], { env: { CLAUDECODE: '1', TEAMRIG_SESSION: 'alpha' } });
+    assert.equal(begun.code, EXIT.ok, said(begun));
     await promptIn(kit, 'alpha', ALPHA_TAB, 'walk me through the cache design');
     kit.clock.advance(5 * MS_PER_MINUTE);
     // The idle pass closed and reopened alpha's tab: its reopen note starts the turn.
@@ -788,19 +827,19 @@ describe('runCli: meeting end while the owner is still in the meeting (#921)', (
 
   it('ends it as before when the owner started the turn, when the owner was quiet meeting.ownerLeftMinutes, or outside a tab', async () => {
     const kit = await team({ ...TEAM, meeting: { ownerLeftMinutes: 10 } });
-    assert.equal((await kit.run(['meeting', 'start', '--about', 'the cache design', '--session', 'alpha'])).code, EXIT.ok);
+    assert.equal((await kit.run(['meeting', 'start', '--about', 'the cache design', '--session', 'alpha'], { env: { CLAUDECODE: '1', TEAMRIG_SESSION: 'alpha' } })).code, EXIT.ok);
     await promptIn(kit, 'alpha', ALPHA_TAB, 'thanks, end the meeting');
     const asked = await kit.run(['meeting', 'end', '--session', 'alpha'], inTab(ALPHA_TAB));
     assert.equal(asked.code, EXIT.ok, said(asked));
 
-    assert.equal((await kit.run(['meeting', 'start', '--about', 'the API', '--session', 'alpha'])).code, EXIT.ok);
+    assert.equal((await kit.run(['meeting', 'start', '--about', 'the API', '--session', 'alpha'], { env: { CLAUDECODE: '1', TEAMRIG_SESSION: 'alpha' } })).code, EXIT.ok);
     await promptIn(kit, 'alpha', ALPHA_TAB, 'walk me through the API');
     kit.clock.advance(10 * MS_PER_MINUTE);
     await teamrigPromptIn(kit, 'alpha', ALPHA_TAB, reopenPrompt('app', 'alpha', SHIPPED_HOST_NAME));
     const quiet = await kit.run(['meeting', 'end', '--session', 'alpha'], inTab(ALPHA_TAB));
     assert.equal(quiet.code, EXIT.ok, said(quiet));
 
-    assert.equal((await kit.run(['meeting', 'start', '--about', 'the docs', '--session', 'alpha'])).code, EXIT.ok);
+    assert.equal((await kit.run(['meeting', 'start', '--about', 'the docs', '--session', 'alpha'], { env: { CLAUDECODE: '1', TEAMRIG_SESSION: 'alpha' } })).code, EXIT.ok);
     await promptIn(kit, 'alpha', ALPHA_TAB, 'walk me through the docs');
     await teamrigPromptIn(kit, 'alpha', ALPHA_TAB, reopenPrompt('app', 'alpha', SHIPPED_HOST_NAME));
     const shell = await kit.run(['meeting', 'end', '--session', 'alpha']);
@@ -809,7 +848,7 @@ describe('runCli: meeting end while the owner is still in the meeting (#921)', (
 
   it("refuses the lead a turn teamrig started while the owner is in the session met's tab", async () => {
     const kit = await team();
-    assert.equal((await kit.run(['meeting', 'start', '--about', 'the cache design', '--session', 'alpha'])).code, EXIT.ok);
+    assert.equal((await kit.run(['meeting', 'start', '--about', 'the cache design', '--session', 'alpha'], { env: { CLAUDECODE: '1', TEAMRIG_SESSION: 'alpha' } })).code, EXIT.ok);
     await promptIn(kit, 'alpha', ALPHA_TAB, 'walk me through the cache design');
     kit.clock.advance(2 * MS_PER_MINUTE);
     await teamrigPromptIn(kit, 'lead', LEAD_TAB, 'New work was handed to you while this tab was idle.');
@@ -874,7 +913,7 @@ describe('runCli: meeting end while the owner is still in the meeting (#921)', (
     const ahead = await kit.run(['meeting', 'postpone', 'M1', '--in', '2h', '--session', 'alpha'], inTab(ALPHA_TAB));
     assert.equal(ahead.code, EXIT.ok, said(ahead));
 
-    assert.equal((await kit.run(['meeting', 'start', '--about', 'the cache design', '--session', 'alpha'])).code, EXIT.ok);
+    assert.equal((await kit.run(['meeting', 'start', '--about', 'the cache design', '--session', 'alpha'], { env: { CLAUDECODE: '1', TEAMRIG_SESSION: 'alpha' } })).code, EXIT.ok);
     await promptIn(kit, 'alpha', ALPHA_TAB, 'walk me through the cache design');
     kit.clock.advance(5 * MS_PER_MINUTE);
     await teamrigPromptIn(kit, 'alpha', ALPHA_TAB, reopenPrompt('app', 'alpha', SHIPPED_HOST_NAME));
@@ -889,7 +928,7 @@ describe('runCli: meeting end while the owner is still in the meeting (#921)', (
 
   it('says in the first prompt of a session reopened while its meeting is on that only the owner ends it', async () => {
     const kit = await team();
-    assert.equal((await kit.run(['meeting', 'start', '--about', 'the cache design', '--session', 'alpha'])).code, EXIT.ok);
+    assert.equal((await kit.run(['meeting', 'start', '--about', 'the cache design', '--session', 'alpha'], { env: { CLAUDECODE: '1', TEAMRIG_SESSION: 'alpha' } })).code, EXIT.ok);
     // No terminal opens here, so open prints the tab's command line, the first prompt in it.
     const opened = await kit.run(['open', 'alpha', '--session', 'lead'], { probe: new FakePathProbe({ folders: [APP] }) });
     const encoded = /'--encoded-prompt' '([A-Za-z0-9_-]+)'/.exec(said(opened))?.[1] ?? '';

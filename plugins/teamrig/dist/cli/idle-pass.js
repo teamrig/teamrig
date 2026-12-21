@@ -24,6 +24,24 @@ import { LeadTree } from "../config/lead-tree.js";
 import { holdClause, HoldLog, holdOver } from "../sessions/hold.js";
 /** A session the budget neither holds nor puts in quiet hours. */
 const AWAKE = { held: false, quiet: false };
+/**
+ * How many sessions a pass judges at once (#2901): each quiet one with a shell waits `SHELL_RECHECK_MS` for its second
+ * look, and in sequence those waits added up past the wake check's time limit. A cap keeps the process listings few.
+ */
+export const JUDGED_AT_ONCE = 8;
+/** `each` of `items`, at most `limit` running at once, the results in the order of `items`. */
+export async function mapAtMost(items, limit, each) {
+    const results = new Array(items.length);
+    // One iterator shared by every worker: each takes the next item when its last one ends.
+    const entries = items.entries();
+    const worker = async () => {
+        for (const [index, item] of entries) {
+            results[index] = await each(item);
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), items.length) }, worker));
+    return results;
+}
 /** The session's folder; one refused holds only its own session, so the pass goes on for the rest. */
 async function folderOrRefusalOf(folderOf, id) {
     try {
@@ -194,12 +212,11 @@ export async function idlePassOf(runtime, kit, config, roster, folderOf) {
     const { holds } = await new HoldLog(runtime.files, kit.paths.holds).read();
     const tree = new LeadTree(config);
     const nameOf = (id) => roster.nameOf(id) ?? id;
-    const judged = [];
-    for (const id of roster.ids) {
+    const judged = await mapAtMost(roster.ids, JUDGED_AT_ONCE, async (id) => {
         const step = await judgeSession(runtime, kit, config, roster, facts, id, folderOf, closes);
         const hold = holdOver(holds, tree, id, facts.now);
-        judged.push(hold === undefined ? step : heldStepOf(step, `${nameOf(id)} (session ${id})`, holdClause(hold, nameOf, facts.zone)));
-    }
+        return hold === undefined ? step : heldStepOf(step, `${nameOf(id)} (session ${id})`, holdClause(hold, nameOf, facts.zone));
+    });
     const [first] = judged.filter((step) => step.kind === 'wish').sort(byReopenOrder);
     const hold = first === undefined ? undefined : await reopenHoldOf(runtime, kit, config, roster, first.project, first.id);
     return judged.map((step) => {

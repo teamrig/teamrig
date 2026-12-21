@@ -19,7 +19,8 @@ import { WakePrompts } from '../wake/prompts.ts';
 import { EXIT } from './runtime.ts';
 
 const STATE = (id: string): string => join(TEAM_HOME, 'state', 'refresh', `${id}.json`);
-const HANDOVER = (id: string): string => join(TEAM_HOME, 'handover', `${id}.md`);
+// Each session's handover sits in a folder of its own (T6412).
+const HANDOVER = (id: string): string => join(TEAM_HOME, 'handover', id, `${id}.md`);
 const TRANSCRIPT = join(USER_HOME, '.claude', 'projects', 'app', `${CLAUDE_SESSION}.jsonl`);
 const SILENT: CliResult = { code: EXIT.ok, stdout: [], stderr: [] };
 
@@ -1029,7 +1030,7 @@ describe('runCli: context refresh', () => {
     assert.equal((await kit.run(['refresh', 'zulu', '--session', 'lead'])).code, EXIT.refused);
 
     const requested = await kit.run(['refresh', 'app-bravo', '--session', 'lead']);
-    const handover = join(TEAM_HOME, 'notes', 'bravo.md');
+    const handover = join(TEAM_HOME, 'notes', 'bravo', 'bravo.md');
     assert.deepEqual(requested.stdout, [
       `REQUESTED a refresh of app-bravo: at its next turn end it writes its handover to ${handover}; then type /clear in its tab`,
     ]);

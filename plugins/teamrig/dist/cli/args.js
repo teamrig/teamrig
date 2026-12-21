@@ -29,10 +29,17 @@ export function isHookCommand(command) {
 }
 /** Ends a command's own flags: every word after it belongs to the command line it runs. */
 export const REST_MARKER = '--';
-/** The command a line names: two words when they form a command (`inbox read`), else one; a group word before `--help`. */
+/**
+ * The command a line names: three words when they form a command (a group word, then a two-word command), else two
+ * (`inbox read`), else one; a group word before `--help`.
+ */
 function commandOf(argv, commandFlags, renamedCommands) {
-    const [first = '', second] = argv;
+    const [first = '', second, third] = argv;
     const pair = `${first} ${second ?? ''}`;
+    const triple = `${pair} ${third ?? ''}`;
+    if (third !== undefined && commandFlags[triple] !== undefined) {
+        return { command: triple, tail: argv.slice(3) };
+    }
     const renamedPair = second === undefined ? undefined : renamedCommands[pair];
     if (renamedPair !== undefined) {
         throw new UsageError(`${pair} was renamed: use ${renamedPair}`);

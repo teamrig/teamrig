@@ -10,6 +10,10 @@ issue and the repository. Each question it leaves open costs a round trip, and e
 the first draft. Write it so the taker can finish without asking. The steps hold for any repository and any tracker;
 a tracker's own commands for them are in its section at the end.
 
+Open it the turn you find the defect or the risk, with its task, unasked: never "an issue follows". One that breaks
+installs or every call, or loses data, is a blocker, opened and its owner woken before its cause is read; the body can
+grow as the cause is found.
+
 ## 1. Read what binds the work
 
 Before writing a line, read what the repository already has that the work must follow, and name each in the issue

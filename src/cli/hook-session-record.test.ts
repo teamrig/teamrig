@@ -344,3 +344,40 @@ describe('the SessionStart hook of a session that runs in another Claude Code', 
     }
   });
 });
+
+describe('the SessionStart hook of a session whose record names a process that ended, while its launcher runs a tab (T7569)', () => {
+  /** Alpha's record from a run that ended: its Claude Code 6800 runs no more, as when both tabs' start hooks timed out. */
+  const STALE = { claudePid: 6800, hostSession: 'c0', at: '2030-01-07T09:00:00.000Z' };
+  const launch = (pid: number, startedMs: number) => ({ info: { pid, parentPid: 10, name: 'node.exe', commandLine: 'node C:\\kit\\main.js launch alpha --team app' }, startedMs });
+
+  /** Tab one: launcher 20 since 09:00, its Claude Code 6700; tab two: launcher 30 since 09:30, its Claude Code 6900. The hook runs under `under`. */
+  function twoTabs(under: number): FakeSessionProcesses {
+    const processes = new FakeSessionProcesses(under).add({ pid: 10, parentPid: 1, name: 'WindowsTerminal.exe', commandLine: 'wt' }, Date.parse('2030-01-08T08:00:00Z'));
+    for (const [launcher, claude, at] of [
+      [20, 6700, '2030-01-08T09:00:00Z'],
+      [30, 6900, '2030-01-08T09:30:00Z'],
+    ] as const) {
+      const { info, startedMs } = launch(launcher, Date.parse(at));
+      processes.add(info, startedMs).add({ pid: claude, parentPid: launcher, name: 'claude.exe', commandLine: 'claude' }, startedMs + 1000);
+    }
+    return processes;
+  }
+
+  it('tells the later tab to stop, naming the earlier tab its launcher runs, and keeps the record', async () => {
+    const kit = new CliHarness(TEAM);
+    const store = new SessionRecordStore(kit.files, { sessions: SESSIONS });
+    await store.write('alpha', STALE);
+    const result = await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('startup'), sessionProcesses: twoTabs(6900), memory: new FakeHostMemory().lists([]) });
+    assert.match(notesOf(result) ?? '', /^STOP: session alpha already runs in Claude Code process 6700, so this Claude Code \(process 6900\) is a second one, /);
+    assert.deepEqual(await store.read('alpha'), STALE);
+  });
+
+  it('records the earlier tab as the live one, never told it is a second', async () => {
+    const kit = new CliHarness(TEAM);
+    const store = new SessionRecordStore(kit.files, { sessions: SESSIONS });
+    await store.write('alpha', STALE);
+    const result = await kit.run(['hook', 'session-start'], { env: AS_ALPHA, stdin: start('clear', CLEARED), sessionProcesses: twoTabs(6700), memory: new FakeHostMemory().lists([]) });
+    assert.equal(notesOf(result), undefined);
+    assert.equal((await store.read('alpha'))?.claudePid, 6700);
+  });
+});

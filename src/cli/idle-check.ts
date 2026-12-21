@@ -395,7 +395,7 @@ export async function idleVerdictOf(runtime: CliRuntime, config: KitConfig, rost
   if (claude === undefined || !sessionProcessCheckOf(runtime)(claude)) {
     return keep(notRunning);
   }
-  const cutOff = await workCutOffBy(enderOf(runtime), claude);
+  const cutOff = await workCutOffBy(lookEnderOf(runtime), claude);
   if (cutOff !== undefined) {
     return { kind: 'keep', why: `${label}: ${cutOff}` };
   }
@@ -405,4 +405,16 @@ export async function idleVerdictOf(runtime: CliRuntime, config: KitConfig, rost
 /** What ends a session's tab and checks what that would cut off, from the runtime. */
 export function enderOf(runtime: CliRuntime): TabEnder {
   return { processes: runtime.sessionProcesses, clock: runtime.clock, sleep: runtime.sleep, platform: runtime.platform, hostPrograms: hostProgramsOf(runtime) };
+}
+
+/**
+ * The time a hook's idle verdicts leave before the hook's lock deadline: a second look at a session's shells that
+ * would end later is not taken, so the pass still records and the hook still answers its own tab (#2901).
+ */
+export const LOOK_MARGIN_MS = 10_000;
+
+/** {@link enderOf} for an idle verdict: inside a hook, its second looks end `LOOK_MARGIN_MS` before the lock deadline. */
+function lookEnderOf(runtime: CliRuntime): TabEnder {
+  const ender = enderOf(runtime);
+  return runtime.lockDeadline === undefined ? ender : { ...ender, lookDeadline: runtime.lockDeadline - LOOK_MARGIN_MS };
 }

@@ -698,6 +698,17 @@ export function approvalNotice(task: Pick<Task, 'id'>, answer: ApprovalAnswer): 
 }
 
 /**
+ * The inbox line telling a task's owner that a leader edited the card it asks the owner (#3699), with its question as
+ * it reads now and the leader's note: the card is the one the owner is asked from, and a later set keeps it but for
+ * the parts that set names.
+ */
+export function cardEditNotice(task: Pick<Task, 'id' | 'card'>, by: string, note: string | null): string {
+  const question = task.card === null ? '' : `: "${task.card.question.replace(/\s+/g, ' ')}"`;
+  const why = note === null ? '' : ` (${note.replace(/\s+/g, ' ')})`;
+  return `${by} edited ${task.id}'s card${question}${why}; the owner is asked from it now, and a set keeps it but for the parts it names`;
+}
+
+/**
  * The inbox line a session of another team gets when a task it asked of `team` ends (T509, T1141), the task named
  * `<team>/<id>`: a done one with its evidence, a dropped one with its note, `web/T1 done: Ship login | evidence: PR #12 merged`.
  */

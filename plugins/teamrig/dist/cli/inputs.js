@@ -209,6 +209,14 @@ export function criticalOf(switches) {
 export function withSecurityCard(status, switches) {
     return switches.has('security') ? { ...status, card: { ...status.card, security: true } } : status;
 }
+/**
+ * The card parts a card edit gives (#3699), `update <id> --question ..`: the card flags `set` takes, `--security`
+ * marking the card security-related; undefined when it gives none. The command reads its `--run` file itself.
+ */
+export function cardEditOf(flags, switches) {
+    const card = cardInputOf(flags);
+    return switches.has('security') ? { ...card, security: true } : card;
+}
 /** `--one-commit`: the start is a one-commit fix, which the WIP rule lets through; nothing without it. */
 export function oneCommitOf(switches) {
     return switches.has('one-commit') ? { oneCommit: true } : {};

@@ -32,7 +32,7 @@ import { onePositional, requiredFlag, UsageError } from "../args.js";
 import { admitBusyText, admitTab, dropTabHold } from "../headroom.js";
 import { cacheBinOf, childEnvOf, hostNameOf, launcherOf, launchHostOf, modeVariablesOf, recordHostNameOf, tabOpenerOf } from "../host.js";
 import { findTeam, issueText, loadedConfig, openKit, reloadTeamConfig, requireConfig, rosterOf, sessionIdOf, teamZone } from "../kit.js";
-import { liveRunOf, liveRunText, unknownRunText } from "../live-run.js";
+import { liveRunHostNameOf, liveRunOf, liveRunText, unknownRunText } from "../live-run.js";
 import { movedRefusal } from "../moved-guard.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { launchListing } from "../skill-listing.js";
@@ -216,14 +216,15 @@ export async function openSession(caller, kit, config, roster, request) {
     const runtime = await ownHostRun(caller, kit, id);
     const name = roster.nameOf(id) ?? id;
     await refuseLiveRun(runtime, kit, roster, id, name);
-    const from = rehiredFrom((await new HiringLog(runtime.files, kit.paths.hires).read()).records, id);
+    const store = new RefreshStore(runtime.files, kit.paths);
+    const from = await rehiredOn(store, rehiredFrom((await new HiringLog(runtime.files, kit.paths.hires).read()).records, id), id);
     const sessionLog = new SessionLog(runtime.files, kit.paths.sessionLog);
     const closed = closedOf((await sessionLog.read()).records, id);
     const fresh = request.fresh === true;
     // A closed session whose refresh is ready starts from its handover: a resume keeps the old context, and a start
     // takes a ready handover only when fresh, so a resume would lose it (T2354). An asked fresh start takes it too, as
     // the first prompt unless the opener gives its own (meet's).
-    const handover = closed === undefined ? undefined : await new RefreshStore(runtime.files, kit.paths).readyHandover(id);
+    const handover = closed === undefined ? undefined : await store.readyHandover(id);
     const closedIn = closed?.hostSession === undefined || fresh ? undefined : handover === undefined ? await reopenOf(runtime, config, closed, project, request.projectGiven === true) : { verdict: READY_FRESH, folder: project };
     const reopen = closedIn?.verdict;
     // A closed session opened fresh still logs its reopen below, so the idle pass knows it runs again.
@@ -295,7 +296,7 @@ async function reopenOf(runtime, config, closed, project, given) {
 async function refuseLiveRun(runtime, kit, roster, id, name) {
     const look = await liveRunOf(runtime, kit.paths, roster.ids, id);
     if (look.kind === 'running') {
-        throw new RefusedError(liveRunText(name, id, look.run, recordHostNameOf(runtime, look.run.record)));
+        throw new RefusedError(liveRunText(name, id, look.run, liveRunHostNameOf(runtime, look.run)));
     }
     if (look.kind === 'unknown') {
         throw new RefusedError(unknownRunText(name, id, look, recordHostNameOf(runtime, look.record)));
@@ -335,6 +336,10 @@ function startNoteOf(host, resume, reopen) {
         return `, resuming ${host} session ${resume}`;
     }
     return reopen?.kind === 'fresh' ? `, fresh (${reopen.detail})` : '';
+}
+/** A rehired session's retire record, its handover named where it is now (RefreshStore.handoverNow). */
+async function rehiredOn(store, from, id) {
+    return from?.handover === undefined ? from : { ...from, handover: await store.handoverNow(id, from.handover) };
 }
 /**
  * The sentence teamrig's own first prompt ends with while a meeting with the owner is on in the session's tab (#921):
@@ -587,7 +592,7 @@ async function runOf(ctx, start) {
         resume: start.resuming,
         settingsFile: start.listing.settingsFile,
         prompt: start.first,
-        writeFolders: teamWriteFoldersOf(ctx.kit.paths),
+        writeFolders: teamWriteFoldersOf(ctx.kit.paths, await ctx.store.writableHandoverFolder(id)),
     }), ctx.launcher.configEffort, where, read), ctx.launcher.configPins, ctx.launcher.projectLoosening, where, read);
     // teamrig wrote this first prompt, not the person: kept like a wake's text, so the turn log marks it teamrig's and
     // the UI does not follow it (T5388), and marked for the tab, so meeting end knows the turn is teamrig's (#921). A

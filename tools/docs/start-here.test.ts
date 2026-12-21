@@ -34,7 +34,7 @@ describe('docs/guides/start-here.md', () => {
     const shipped = readCatalog(text).plugins;
     assert.ok(shipped.length > 0, `${MARKETPLACE} lists a plugin`);
     for (const plugin of shipped) assert.ok(lines.includes(`claude plugin install ${plugin.name}@${marketplace}`), plugin.name);
-    assert.ok(lines.includes('claude plugin marketplace add teamrig/teamrig-pane'), 'adds the teamrig-pane marketplace');
+    assert.ok(lines.includes('claude plugin marketplace add teamrig/ui'), 'adds the teamrig-pane marketplace');
     assert.ok(lines.includes('claude plugin install teamrig-pane@teamrig-pane'), 'installs teamrig-pane');
   });
 
@@ -56,7 +56,7 @@ describe('docs/guides/start-here.md', () => {
   });
 
   it('links the task pane, teamrig-pane, and names its command', () => {
-    assert.match(section('### Claude Code'), /\[teamrig-pane\]\(https:\/\/github\.com\/teamrig\/teamrig-pane\) and run `\/teamrig-pane`/);
+    assert.match(section('### Claude Code'), /\[teamrig-pane\]\(https:\/\/github\.com\/teamrig\/ui\) and run `\/teamrig-pane`/);
   });
 
   it('links no README anchor, since the README holds no install steps', () => {

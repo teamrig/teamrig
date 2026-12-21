@@ -46,7 +46,7 @@ import { lacksEventsOf } from "../../register/snapshot.js";
 import { readStopgapTags, stopgapFlags, stopgapTags } from "../../register/stopgap.js";
 import { dueStartHolds, dueVerifyHold, heldStart, heldStartNotice, metStartNotice, startHolds, verifyQueue, watchQueue } from "../../register/verify.js";
 import { readAs, TaskTree } from "../../register/tree.js";
-import { approvalNotice, blockerNotice, endedNotice, formatTask, formatTaskDetail, formatTaskTree, formatVerifyRow, formatWatchRow, personWaitNotice, selectTasks } from "../../register/views.js";
+import { approvalNotice, blockerNotice, cardEditNotice, endedNotice, formatTask, formatTaskDetail, formatTaskTree, formatVerifyRow, formatWatchRow, personWaitNotice, selectTasks } from "../../register/views.js";
 import { isPeerWait, sameWait, waitContext } from "../../register/waits.js";
 import { budgetExemptTasks } from "../../register/waited-on.js";
 import { wipHold } from "../../register/wip.js";
@@ -60,7 +60,7 @@ import { autoModeStaleWarnings } from "../automode-stale-check.js";
 import { noPositionals, onePositional, requiredFlag, somePositionals, UsageError } from "../args.js";
 import { handStepPin, readRunFiles } from "../hand-step-file.js";
 import { KitTreeGoals } from "../tree-goals.js";
-import { addInputOf, callerOf, changesOf, criticalOf, deadlineOf, dropApprovalOf, exemptOf, listFilterOf, NONE, oneCommitOf, pinOf, setInputOf, taskIdOf, taskRefOf, weekOf, withSecurityCard } from "../inputs.js";
+import { addInputOf, callerOf, cardEditOf, changesOf, criticalOf, deadlineOf, dropApprovalOf, exemptOf, listFilterOf, NONE, oneCommitOf, pinOf, setInputOf, taskIdOf, taskRefOf, weekOf, withSecurityCard } from "../inputs.js";
 import { findTeam, openKit, pastOrPresentIdOf, projectFolder, sessionIdOf, teamZone } from "../kit.js";
 import { teamProofState } from "../owner-proof-act.js";
 import { checkLines, listLines, SHORT_TITLE_CHARS, waitingOnLines } from "../reports.js";
@@ -835,6 +835,44 @@ async function endMeetingIfAnswered(runtime, caller) {
     const { endDailyIfAnswered } = await import("./meeting.js");
     await endDailyIfAnswered(runtime, { kind: 'session', caller });
 }
+/** The flags of a card edit (#3699) besides --note: the card flags `set` takes, with the hand step file `--run` names. */
+const CARD_EDIT_FLAGS = ['question', 'options', 'recommend', 'default', 'why-ask', 'gate', 'affects', 'commit', 'run'];
+/** `--security` beside a card edit: the card is security-related whatever its gate, as on a set. */
+const SECURITY_SWITCH = 'security';
+/**
+ * Whether the update is a card edit, `update <id> --question ..` (#3699): one naming a card flag or --security. It
+ * changes no field, so it goes with a --note alone.
+ */
+function isCardEdit(args) {
+    if (!CARD_EDIT_FLAGS.some((flag) => args.flags.has(flag)) && !args.switches.has(SECURITY_SWITCH)) {
+        return false;
+    }
+    const others = [
+        ...[...args.flags.keys()].filter((flag) => flag !== 'session' && flag !== 'note' && !CARD_EDIT_FLAGS.includes(flag)),
+        ...[...args.switches].filter((name) => name !== SECURITY_SWITCH),
+    ];
+    if (others.length > 0) {
+        throw new UsageError(`a card edit gives the card flags and a --note alone: it takes no --${others.join(', --')}`);
+    }
+    return true;
+}
+/**
+ * `update <id> --question .. [--options ..] [--recommend ..] ... [--note ..]` (#3699): the task's owner or a leader
+ * above it edits the card a task waiting on the owner asks, its status and waits unchanged. The task's owner gets an
+ * inbox line naming the editor, unwoken, as it changes no work of the owner's.
+ */
+async function editCard(args, runtime, team, by, id) {
+    const card = cardEditOf(args.flags, args.switches);
+    const input = { ...(card === undefined ? {} : { card }), ...(await runOf(args.flags, runtime)) };
+    const written = await team.register.editCard(by, id, input, args.flags.get('note'));
+    const code = report(runtime, written, 'UPDATED', team);
+    if (written.ok && written.value.task.owner !== by) {
+        const { task, event } = written.value;
+        const note = event.type === 'update' ? event.note : null;
+        await tellLine(runtime, team, by, task.owner, cardEditNotice(task, by, note), `${task.owner} was not told of the card edit on ${task.id}`);
+    }
+    return code;
+}
 export async function update(args, runtime) {
     const ref = taskRefOf(onePositional(args, 'id'));
     const caller = callerOf(args.flags, runtime.env);
@@ -856,6 +894,9 @@ export async function update(args, runtime) {
         const code = report(runtime, await team.register.defer(by, id, later, args.flags.get('note')), 'UPDATED', team);
         await endMeetingIfAnswered(runtime, caller);
         return code;
+    }
+    if (isCardEdit(args)) {
+        return editCard(args, runtime, team, by, id);
     }
     const changes = { ...changesOf(args.flags, typedTimes(runtime, team.zone)), ...criticalOf(args.switches), ...pinOf(args.switches, by), ...exemptOf(args.switches, by) };
     const sizeBase = typeof changes.size === 'number' ? await readSizeBase(runtime, team.paths, team.config.sessions, id, runtime.clock.now()) : undefined;

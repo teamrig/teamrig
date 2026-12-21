@@ -39,7 +39,7 @@ import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../arg
 import { admitBusyText, admitTab, dropTabHold } from '../headroom.ts';
 import { cacheBinOf, childEnvOf, hostNameOf, launcherOf, launchHostOf, modeVariablesOf, recordHostNameOf, tabOpenerOf } from '../host.ts';
 import { findTeam, issueText, loadedConfig, openKit, reloadTeamConfig, requireConfig, rosterOf, sessionIdOf, teamZone, type Kit } from '../kit.ts';
-import { liveRunOf, liveRunText, unknownRunText } from '../live-run.ts';
+import { liveRunHostNameOf, liveRunOf, liveRunText, unknownRunText } from '../live-run.ts';
 import { movedRefusal } from '../moved-guard.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { launchListing, type LaunchListing } from '../skill-listing.ts';
@@ -282,14 +282,15 @@ export async function openSession(caller: CliRuntime, kit: Kit, config: KitConfi
   const runtime = await ownHostRun(caller, kit, id);
   const name = roster.nameOf(id) ?? id;
   await refuseLiveRun(runtime, kit, roster, id, name);
-  const from = rehiredFrom((await new HiringLog(runtime.files, kit.paths.hires).read()).records, id);
+  const store = new RefreshStore(runtime.files, kit.paths);
+  const from = await rehiredOn(store, rehiredFrom((await new HiringLog(runtime.files, kit.paths.hires).read()).records, id), id);
   const sessionLog = new SessionLog(runtime.files, kit.paths.sessionLog);
   const closed = closedOf((await sessionLog.read()).records, id);
   const fresh = request.fresh === true;
   // A closed session whose refresh is ready starts from its handover: a resume keeps the old context, and a start
   // takes a ready handover only when fresh, so a resume would lose it (T2354). An asked fresh start takes it too, as
   // the first prompt unless the opener gives its own (meet's).
-  const handover = closed === undefined ? undefined : await new RefreshStore(runtime.files, kit.paths).readyHandover(id);
+  const handover = closed === undefined ? undefined : await store.readyHandover(id);
   const closedIn = closed?.hostSession === undefined || fresh ? undefined : handover === undefined ? await reopenOf(runtime, config, closed, project, request.projectGiven === true) : { verdict: READY_FRESH, folder: project };
   const reopen = closedIn?.verdict;
   // A closed session opened fresh still logs its reopen below, so the idle pass knows it runs again.
@@ -371,7 +372,7 @@ async function reopenOf(runtime: CliRuntime, config: KitConfig, closed: CloseRec
 async function refuseLiveRun(runtime: CliRuntime, kit: Kit, roster: Roster, id: string, name: string): Promise<void> {
   const look = await liveRunOf(runtime, kit.paths, roster.ids, id);
   if (look.kind === 'running') {
-    throw new RefusedError(liveRunText(name, id, look.run, recordHostNameOf(runtime, look.run.record)));
+    throw new RefusedError(liveRunText(name, id, look.run, liveRunHostNameOf(runtime, look.run)));
   }
   if (look.kind === 'unknown') {
     throw new RefusedError(unknownRunText(name, id, look, recordHostNameOf(runtime, look.record)));
@@ -434,6 +435,11 @@ interface StartOf {
   readonly from: RetireRecord | undefined;
   readonly resume: string | undefined;
   readonly reopen: ResumeVerdict | undefined;
+}
+
+/** A rehired session's retire record, its handover named where it is now (RefreshStore.handoverNow). */
+async function rehiredOn(store: RefreshStore, from: RetireRecord | undefined, id: string): Promise<RetireRecord | undefined> {
+  return from?.handover === undefined ? from : { ...from, handover: await store.handoverNow(id, from.handover) };
 }
 
 /**
@@ -753,7 +759,7 @@ async function runOf(ctx: LaunchContext, start: LaunchStart): Promise<RunRequest
         resume: start.resuming,
         settingsFile: start.listing.settingsFile,
         prompt: start.first,
-        writeFolders: teamWriteFoldersOf(ctx.kit.paths),
+        writeFolders: teamWriteFoldersOf(ctx.kit.paths, await ctx.store.writableHandoverFolder(id)),
       }),
       ctx.launcher.configEffort,
       where,

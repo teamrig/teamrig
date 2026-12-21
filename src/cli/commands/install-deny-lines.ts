@@ -44,7 +44,7 @@ export function denyBackupName(permissions: HostPermissions): string {
 async function hostOutcome(runtime: CliRuntime, name: string, permissions: HostPermissions, write: boolean): Promise<HostOutcome> {
   const { denyRules: rules } = permissions;
   const { files, userHome } = runtime;
-  const read = await readDenyRules(rules, files, userHome, userHome);
+  const read = await readDenyRules(rules, files, userHome, userHome, runtime.platform);
   const unreadable = read.find((settings) => settings.kind === 'unreadable');
   if (rules.unreadableDropsAll && unreadable !== undefined) {
     // Lines added elsewhere would load no more than the ones already there: the file must be fixed first.

@@ -109,20 +109,44 @@ export interface TrimInput {
 /** The week's forecast and the tasks that would move to bring it within the target. */
 export function weekTrim(input: TrimInput): WeekTrim {
   const { tasks, tree, week, targetPct } = input;
-  const nextWeek = addUtcDays(week, 7);
-  const nextStart = nextWeek === undefined ? undefined : parseDayStart(nextWeek, tree.zone);
-  if (nextWeek === undefined || nextStart === undefined) {
-    throw new RangeError(`week tag ${week} is not a day`);
-  }
-  const toDo = [...tasks.values()].filter((task) => task.week === week && FIT_STATUSES.includes(task.status) && !tree.isParked(task));
+  const { nextWeek, nextStart } = nextWeekOf(week, tree);
+  const toDo = toDoOf(tasks, tree, week);
   const forecast = forecastOf(input, toDo);
-  const kept = keptOf(input, toDo, nextStart.getTime());
+  const kept = keptOf(input, toDo, nextStart);
   if (forecast.kind === 'none') {
     return { week, nextWeek, targetPct, forecast, moves: [], kept, afterPct: undefined, gapPct: 0 };
   }
   const moves = forecast.forecastPct > targetPct ? pickMoves(input, toDo, kept, forecast) : [];
   const afterPct = forecast.forecastPct - moves.reduce((sum, move) => sum + move.pct, 0);
   return { week, nextWeek, targetPct, forecast, moves, kept, afterPct, gapPct: Math.max(0, afterPct - targetPct) };
+}
+
+/** What {@link keptAt} reads: a register, its tree and the week whose to-do tasks it keeps. */
+export type KeepInput = Pick<TrimInput, 'tasks' | 'tree' | 'elsewhere' | 'week' | 'keep'>;
+
+/**
+ * The to-do tasks of `week` a trim never moves, by id, read from the register as it stands: a sub-team applying its
+ * part of the root's trim re-runs the same keep rules in its own register, since the root's pick may be stale or wrong.
+ */
+export function keptAt(input: KeepInput): ReadonlyMap<string, TrimKept> {
+  const { nextStart } = nextWeekOf(input.week, input.tree);
+  const kept = keptOf(input, toDoOf(input.tasks, input.tree, input.week), nextStart);
+  return new Map(kept.map((entry) => [entry.task.id, entry]));
+}
+
+/** The tag a moved task gets, and when that week starts in the tree's zone, in ms. */
+function nextWeekOf(week: string, tree: TaskTree): { nextWeek: string; nextStart: number } {
+  const nextWeek = addUtcDays(week, 7);
+  const nextStart = nextWeek === undefined ? undefined : parseDayStart(nextWeek, tree.zone);
+  if (nextWeek === undefined || nextStart === undefined) {
+    throw new RangeError(`week tag ${week} is not a day`);
+  }
+  return { nextWeek, nextStart: nextStart.getTime() };
+}
+
+/** The week's to-do tasks: tagged with it, of a status that fits the week, and not parked. */
+function toDoOf(tasks: ReadonlyMap<string, Task>, tree: TaskTree, week: string): Task[] {
+  return [...tasks.values()].filter((task) => task.week === week && FIT_STATUSES.includes(task.status) && !tree.isParked(task));
 }
 
 function forecastOf({ tasks, week, usedPct }: TrimInput, toDo: readonly Task[]): TrimForecast {
@@ -167,7 +191,7 @@ function typicalOf(tasks: ReadonlyMap<string, Task>, week: string, sizes: readon
 }
 
 /** Each to-do task the trim never moves, with its first reason, then those a kept task needs first. */
-function keptOf({ tasks, tree, elsewhere, keep }: TrimInput, toDo: readonly Task[], nextStart: number): TrimKept[] {
+function keptOf({ tasks, tree, elsewhere, keep }: Omit<KeepInput, 'week'>, toDo: readonly Task[], nextStart: number): TrimKept[] {
   const waitedOn = waitedOnByOthers(tasks, elsewhere);
   const exempted = exemptedWork(tasks, elsewhere);
   const reasonOf = (task: Task): KeepReason | undefined => {
@@ -275,7 +299,7 @@ export function trimLines(trim: WeekTrim): string[] {
       ? `over ${target}, and no planned task may move`
       : `move ${trim.moves.length} task(s) (${sizeText(savedPct)}) to next week (${trim.nextWeek}): forecast ${sizeText(trim.afterPct ?? forecast.forecastPct)}`;
   const gap = trim.gapPct > 0 ? [`not enough: ${sizeText(trim.gapPct)} over ${target} after every task that may move`] : [];
-  return [...lines, movesHead, ...trim.moves.map(moveLine), ...gap, ...keptLines(trim.kept)];
+  return [...lines, movesHead, ...trim.moves.map(trimMoveLine), ...gap, ...keptLines(trim.kept)];
 }
 
 function noForecastLine(forecast: NoForecast): string {
@@ -292,7 +316,8 @@ function estimateLines(forecast: ReadForecast): string[] {
   return [`${forecast.estimated} without a size counted at ${sizeText(forecast.typicalPct)} each, the median of ${from}`];
 }
 
-function moveLine(move: TrimMove): string {
+/** A move as the dry run lists it: the task, its priority, owner and size, and why it moves with another. */
+export function trimMoveLine(move: TrimMove): string {
   const { task } = move;
   const marks = [...(move.estimated ? ['estimated'] : []), ...(move.with === undefined ? [] : [`with ${move.with}`])];
   const tail = marks.length > 0 ? ` (${marks.join(', ')})` : '';

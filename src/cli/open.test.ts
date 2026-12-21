@@ -194,7 +194,7 @@ describe('teamrig open', () => {
 
     it("keeps the focus while a session's own meeting with the owner is on, and gives it once it ended (T2985)", async () => {
       const kit = new CliHarness(TEAM);
-      assert.equal((await kit.run(['meeting', 'start', '--about', 'the cache design', '--session', 'bravo'])).code, EXIT.ok);
+      assert.equal((await kit.run(['meeting', 'start', '--about', 'the cache design', '--session', 'bravo'], { env: { CLAUDECODE: '1', TEAMRIG_SESSION: 'bravo' } })).code, EXIT.ok);
       const during = new FakeProcesses().onRun('powershell.exe', { kind: 'exited', code: 0 });
       assert.equal((await kit.run(['open', 'alpha'], { probe: FOLDERS, processes: during, platform: 'win32' })).code, EXIT.ok);
       assert.deepEqual(during.keptFocus, ['wt.exe']);
@@ -463,6 +463,20 @@ describe('teamrig open', () => {
     assert.deepEqual([refused.code, refused.stdout], [EXIT.refused, [liveLine(6900)]]);
     const lead = await kit.run(['open', 'lead'], { probe: FOLDERS, processes, platform: 'win32', ...claudeRuns(6800) });
     assert.deepEqual([lead.code, lead.stdout[0]?.startsWith('REFUSED app-lead (session lead) already runs in Claude Code process 6800')], [EXIT.refused, true]);
+    assert.deepEqual(processes.started, []);
+  });
+
+  it('refuses a session its launcher runs in a tab though its record names a Claude Code that ended, as when its start hook timed out (T7569)', async () => {
+    const kit = new CliHarness(TEAM);
+    await recordStart(kit, 6800);
+    const launcher = { pid: 20, parentPid: 10, name: 'node.exe', commandLine: launchArgv().join(' ') };
+    const sessionProcesses = new FakeSessionProcesses()
+      .add({ pid: 10, parentPid: 1, name: 'WindowsTerminal.exe', commandLine: 'wt' }, Date.parse('2030-01-08T08:00:00Z'))
+      .add(launcher, Date.parse('2030-01-08T09:00:00Z'))
+      .add({ pid: 6700, parentPid: 20, name: 'claude.exe', commandLine: 'claude' }, Date.parse('2030-01-08T09:00:01Z'));
+    const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
+    const refused = await kit.run(['open', 'alpha'], { probe: FOLDERS, processes, platform: 'win32', sessionProcesses, memory: new FakeHostMemory().lists([]) });
+    assert.deepEqual([refused.code, refused.stdout], [EXIT.refused, [liveLine(6700)]]);
     assert.deepEqual(processes.started, []);
   });
 
@@ -1125,8 +1139,9 @@ describe('teamrig launch', () => {
       [`Starting Codex CLI as app-alpha (session alpha of team app) in ${APP}, on the default model and effort, resuming Codex CLI session ${CODEX_THREAD}`],
       [],
     ]);
-    // The team's task folder is a write root of the person's own sandbox; the handover folder never is (T5989, T6381).
-    const added = ['--add-dir', join(TEAM_HOME, 'tasks')];
+    // The team's task folder and the session's own handover folder are write roots of the person's own sandbox; the folder
+    // holding every .owner.md never is (T5989, T6381, T6412).
+    const added = ['--add-dir', join(TEAM_HOME, 'tasks'), '--add-dir', join(TEAM_HOME, 'handover', 'alpha')];
     assert.deepEqual(processes.ran.map((run) => [run.command, run.args]), [[codex, ['resume', CODEX_THREAD, '-c', 'features.unified_exec_tty=false', ...added, '--', 'Go on']]]);
   });
 
@@ -1174,8 +1189,9 @@ describe('teamrig launch', () => {
     assert.equal(started.code, EXIT.ok, [...started.stdout, ...started.stderr].join('\n'));
     assert.deepEqual(processes.ran.map((run) => run.args), [['run', 'as=app-alpha']]);
     const settingsFile = join(TEAM_HOME, 'state', 'launch', 'alpha.settings.json');
-    // The team's task folder, which the session edits outside its project; never the handover folder (T5989, T6381).
-    const writeFolders = [join(TEAM_HOME, 'tasks')];
+    // The team's task folder, which the session edits outside its project, and the session's own handover folder, made
+    // for the start; never the handover folder that holds every .owner.md (T5989, T6381, T6412).
+    const writeFolders = [join(TEAM_HOME, 'tasks'), join(TEAM_HOME, 'handover', 'alpha')];
     assert.deepEqual(seen, [{ name: 'app-alpha', model: undefined, effort: 'max', resume: CLAUDE_SESSION, settingsFile, prompt: 'Go on', sandbox: undefined, approval: undefined, network: undefined, writeFolders, pinsInConfig: false }]);
   });
 
@@ -1225,7 +1241,7 @@ describe('teamrig launch', () => {
       const argv = [...LAUNCH, '--host', 'codex-cli', '--no-prompt'];
       const result = await new CliHarness({ ...RESTRICTED, hosts: ['claude-code', 'codex-cli'] }).run(argv, { probe: new FakePathProbe({ folders: [APP], files: [codex] }), processes, env: { PATH: '/usr/local/bin' }, shippedHosts });
       assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
-      assert.deepEqual(processes.ran.map((run) => run.args), [['-c', 'features.unified_exec_tty=false', '--sandbox', 'workspace-write', '-c', 'sandbox_workspace_write.writable_roots=[]', '-c', 'sandbox_workspace_write.network_access=false', '-c', 'sandbox_workspace_write.exclude_tmpdir_env_var=true', '-c', 'sandbox_workspace_write.exclude_slash_tmp=true', '--add-dir', join(TEAM_HOME, 'tasks'), '--ask-for-approval', 'never']]);
+      assert.deepEqual(processes.ran.map((run) => run.args), [['-c', 'features.unified_exec_tty=false', '--sandbox', 'workspace-write', '-c', 'sandbox_workspace_write.writable_roots=[]', '-c', 'sandbox_workspace_write.network_access=false', '-c', 'sandbox_workspace_write.exclude_tmpdir_env_var=true', '-c', 'sandbox_workspace_write.exclude_slash_tmp=true', '--add-dir', join(TEAM_HOME, 'tasks'), '--add-dir', join(TEAM_HOME, 'handover', 'alpha'), '--ask-for-approval', 'never']]);
     });
 
     it("passes no Codex CLI workspace-write pin the person's own config holds, and every pin while a project file sets one (T6512, T6462 C2)", async () => {
@@ -1243,7 +1259,7 @@ describe('teamrig launch', () => {
         assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
         return processes.ran.map((run) => run.args);
       };
-      const unpinned = ['-c', 'features.unified_exec_tty=false', '--sandbox', 'workspace-write', '--add-dir', join(TEAM_HOME, 'tasks'), '--ask-for-approval', 'never'];
+      const unpinned = ['-c', 'features.unified_exec_tty=false', '--sandbox', 'workspace-write', '--add-dir', join(TEAM_HOME, 'tasks'), '--add-dir', join(TEAM_HOME, 'handover', 'alpha'), '--ask-for-approval', 'never'];
       assert.deepEqual(await started({ [own]: holding }), [unpinned]);
       const pins = (args: readonly string[]): number => args.filter((arg) => arg.startsWith('sandbox_workspace_write.')).length;
       assert.deepEqual((await started({ [own]: holding.replace('network_access = false', 'network_access = true') })).map(pins), [4]);
