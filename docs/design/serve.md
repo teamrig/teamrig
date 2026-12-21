@@ -134,6 +134,15 @@ secret to those guards, and holding the port alone gives nothing.
   never sends it: the call carries a fresh nonce and HMAC-SHA256 of the key over a request label, the nonce and the
   sha256 of the body; the answer carries the same over an answer label, which the client checks before it prints a
   byte (T7567, M1). At its end a start removes the key only while the file still holds its own.
+- **The hook route.** `POST /api/hook` checks that MAC before it parses a byte of the body, runs only a
+  `hook <name>.. --host <id>` line whose names are all `teamrig hook` commands, and passes the client's variables
+  only when the hosts' session variables, the terminals' inside variables, the system ones or a `TEAMRIG_` name
+  allow them (M2). Each call runs on a pool of worker threads that keep the CLI loaded: at most 4 (fewer on a machine
+  with fewer cores) run at once, the rest wait first in, first out, and a call gets 10 s from its ask, wait included.
+  A call past that ends its thread, and a thread that fails is replaced. Each run reads its client's folder, process
+  and variables, never the service's, and no module keeps one run's state for another (M3). A timed-out (504), failed
+  (502) or refused call is answered unsigned, so the client runs the hook in its own process: a server's answer never
+  stands in for a guard that did not run.
 - **Reuse after proof.** A second start trusts a recorded service only when its pid is alive and it answers
   `GET /proof?n=<nonce>` with the HMAC-SHA256 of a fresh nonce under the token. `/proof` takes no credential and its
   answer gives the asker nothing. Another local user may have taken a dead service's port: then the proof fails, and
