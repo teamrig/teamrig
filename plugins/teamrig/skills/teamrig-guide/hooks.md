@@ -1852,7 +1852,10 @@ Work a session can start never keeps it open for good. A session quiet `open.hea
 can start, its last turn ended, is woken for that work first (`WAKE` in the log): in `on` an [urgent
 line](#urgent-lines) from teamrig names its tasks, says how to be left alone (set a task it cannot move waiting on
 what it waits for) and when it closes; in both modes the log keeps the line and `state/idle-pass.json` marks the
-session woken for those tasks, and whether the line went out. It stays open while that wake is under
+session woken for those tasks, and whether the line went out. That line is quiet: once the tab runs a turn after it
+was posted (its transcript written since), it is spent and wakes nothing, so a tab that started working on its own
+(a fresh start after a refresh, say) is never woken again by it; on an AI CLI whose transcript files teamrig does not
+read (Antigravity CLI, OpenCode) it wakes as any urgent line. It stays open while that wake is under
 `closeIdleMinutes` old; still quiet after, it closes as any idle session, and reopens when work is handed to it or a
 line wakes it. In `on`, a wake whose line never went out (one marked in `dry-run`, or a post that failed) closes
 nobody: once it is `closeIdleMinutes` old the session is woken again, a try at most each `closeIdleMinutes`. New work
