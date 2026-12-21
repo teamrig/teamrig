@@ -15,7 +15,7 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
 };
 
 /** Added to every answer that is not a page: no browser or proxy keeps it. */
-const NO_STORE: Readonly<Record<string, string>> = { 'cache-control': 'no-store' };
+export const NO_STORE: Readonly<Record<string, string>> = { 'cache-control': 'no-store' };
 
 /** A route behind the gate, by path: what it answers a request the gate let through. */
 export type Route = (request: ServeRequest) => Promise<ServeReply>;
