@@ -13,11 +13,17 @@ export const PARKED_SUFFIX = '.parked.json';
 export const PARKED_FORMAT = 1;
 
 /**
+ * The format of a step queued after another run (`queue --after-run`, T7656): format 1 and `after`. Only such a step
+ * is written in it, so a teamrig from before it still runs every other step, and leaves this one, unread, to a newer one.
+ */
+export const PARKED_AFTER_FORMAT = 2;
+
+/**
  * A step `queue --detach` parked (T4093): what the host's one dispatcher (`queue --dispatch`) needs to run it as a
  * detached run in its own process, so a step waiting for its turn holds a file, not a node process of its own.
  */
 export interface ParkedStep {
-  readonly v: typeof PARKED_FORMAT;
+  readonly v: typeof PARKED_FORMAT | typeof PARKED_AFTER_FORMAT;
   /** The detached run's id (`detachedIdOf`), which names its log and run record too. */
   readonly id: string;
   /** The team whose step it is: the detached folder may be shared by every team pointing `delivery.dir` at one place. */
@@ -32,6 +38,8 @@ export interface ParkedStep {
   readonly env: Env;
   /** An ISO time: when it was parked. */
   readonly parkedAt: string;
+  /** Format 2 only: the id of the run of its session it waits for (`queue --after-run`). */
+  readonly after?: string;
 }
 
 /** The parked folder of the detached folder `detachedDir`. */
@@ -71,17 +79,22 @@ export function parseParked(text: string): ParkedStep | undefined {
   } catch {
     return undefined;
   }
-  if (!isRecord(value) || value['v'] !== PARKED_FORMAT) {
+  if (!isRecord(value) || (value['v'] !== PARKED_FORMAT && value['v'] !== PARKED_AFTER_FORMAT)) {
     return undefined;
   }
   const record = value;
+  const after = stringField(record, 'after');
+  if ((value['v'] === PARKED_AFTER_FORMAT) !== (after !== undefined)) {
+    return undefined;
+  }
   const [id, team, session, what, log, cwd, parkedAt] = ['id', 'team', 'session', 'what', 'log', 'cwd', 'parkedAt'].map((key) => stringField(record, key));
   const argv = record['argv'];
   const env = envOf(record['env']);
   if (id === undefined || team === undefined || session === undefined || what === undefined || log === undefined || cwd === undefined || parkedAt === undefined || !isStringArray(argv) || env === undefined) {
     return undefined;
   }
-  return { v: PARKED_FORMAT, id, team, session, what, log, argv, cwd, env, parkedAt };
+  const step: ParkedStep = { v: PARKED_FORMAT, id, team, session, what, log, argv, cwd, env, parkedAt };
+  return after === undefined ? step : { ...step, v: PARKED_AFTER_FORMAT, after };
 }
 
 /** Parks a step in the parked folder `dir`: written whole (write then rename), so a dispatcher never reads half of it. */
@@ -99,20 +112,31 @@ export async function hasParked(files: Pick<Files, 'list'>, dir: string, skip: R
   return (await files.list(dir)).some((name) => name.endsWith(PARKED_SUFFIX) && !isTemporaryName(name) && !skip.has(join(dir, name)));
 }
 
-/** What claiming the parked folder found: the steps this call took, oldest first, and the files that are no step. */
+/** What claiming the parked folder found: the steps this call took, oldest first, the files that are no step, and how many steps wait on a run. */
 export interface Claimed {
   readonly steps: readonly ParkedStep[];
   readonly unreadable: readonly string[];
+  readonly held: number;
 }
+
+/**
+ * Whether the run `id` a parked step waits for (`after`) is still to end: given in by the dispatcher, which knows
+ * the runs it runs. A step queued after a run is left parked until this says no.
+ */
+export type RunPending = (id: string) => Promise<boolean>;
+
+const NONE_PENDING: RunPending = async () => false;
 
 /**
  * Takes every parked step in `dir`, oldest first: each is read, then removed, and only a step whose removal this
  * call made is taken, so of two dispatchers that both read one, only one runs it. A file that is no parked step is
- * left and named, for the caller to report, never run.
+ * left and named, for the caller to report, never run. A step queued after a run (`after`) is left while that run is
+ * `pending`, or was taken by this call, so it starts only once that run ended.
  */
-export async function claimParked(files: Pick<Files, 'list' | 'read' | 'remove'>, dir: string): Promise<Claimed> {
+export async function claimParked(files: Pick<Files, 'list' | 'read' | 'remove'>, dir: string, pending: RunPending = NONE_PENDING): Promise<Claimed> {
   const steps: ParkedStep[] = [];
   const unreadable: string[] = [];
+  let held = 0;
   for (const name of (await files.list(dir)).sort()) {
     if (!name.endsWith(PARKED_SUFFIX) || isTemporaryName(name)) {
       continue;
@@ -127,9 +151,14 @@ export async function claimParked(files: Pick<Files, 'list' | 'read' | 'remove'>
       unreadable.push(path);
       continue;
     }
+    const after = step.after;
+    if (after !== undefined && (steps.some(({ id }) => id === after) || (await pending(after)))) {
+      held += 1;
+      continue;
+    }
     if (await files.remove(path)) {
       steps.push(step);
     }
   }
-  return { steps: steps.sort((a, b) => a.parkedAt.localeCompare(b.parkedAt)), unreadable };
+  return { steps: steps.sort((a, b) => a.parkedAt.localeCompare(b.parkedAt)), unreadable, held };
 }

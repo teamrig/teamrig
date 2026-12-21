@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { fieldPaths } from '../testing/field-paths.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
-import { claimParked, formatParked, hasParked, park, PARKED_FORMAT, parkedDirOf, parkedPathOf, parseParked, type ParkedStep } from './parked.ts';
+import { claimParked, formatParked, hasParked, park, PARKED_AFTER_FORMAT, PARKED_FORMAT, parkedDirOf, parkedPathOf, parseParked, type ParkedStep } from './parked.ts';
 
 const DETACHED = resolve('/', 'deploys', 'detached');
 const DIR = parkedDirOf(DETACHED);
@@ -20,6 +20,7 @@ const STEP: ParkedStep = {
   parkedAt: '2030-01-08T10:00:00.000Z',
 };
 const LATER: ParkedStep = { ...STEP, id: '20300108-100500-4343', what: 'test api', parkedAt: '2030-01-08T10:05:00.000Z' };
+const AFTER: ParkedStep = { ...STEP, v: PARKED_AFTER_FORMAT, id: '20300108-101000-4444', what: 'push api', parkedAt: '2030-01-08T10:10:00.000Z', after: STEP.id };
 
 describe('the parked step', () => {
   it('reads back what it wrote, in the parked folder of the detached folder', () => {
@@ -30,6 +31,18 @@ describe('the parked step', () => {
   it('writes the fields of format 1: a field added is a new format (CONTRIBUTING, Stored files)', () => {
     const written: unknown = JSON.parse(formatParked(STEP));
     assert.deepEqual(fieldPaths(written), ['argv[]', 'cwd', 'env.PATH', 'env.TEAMRIG_SESSION', 'id', 'log', 'parkedAt', 'session', 'team', 'v', 'what']);
+  });
+
+  it('writes format 2 only for a step queued after a run, and reads it back', () => {
+    assert.deepEqual(parseParked(formatParked(AFTER)), AFTER);
+    const written: unknown = JSON.parse(formatParked(AFTER));
+    assert.deepEqual(fieldPaths(written), ['after', 'argv[]', 'cwd', 'env.PATH', 'env.TEAMRIG_SESSION', 'id', 'log', 'parkedAt', 'session', 'team', 'v', 'what']);
+  });
+
+  it('reads no step from format 1 naming a run to follow, nor format 2 naming none', () => {
+    assert.equal(parseParked(JSON.stringify({ ...STEP, after: STEP.id })), undefined);
+    assert.equal(parseParked(JSON.stringify({ ...AFTER, after: undefined })), undefined);
+    assert.equal(parseParked(JSON.stringify({ ...AFTER, after: 7 })), undefined);
   });
 
   it('reads no step from a torn file, another format, a missing field or an env value that is not text', () => {
@@ -48,9 +61,9 @@ describe('parking and claiming', () => {
     await park(files, DIR, STEP);
     assert.equal(await hasParked(files, DIR), true);
     const claimed = await claimParked(files, DIR);
-    assert.deepEqual(claimed, { steps: [STEP, LATER], unreadable: [] });
+    assert.deepEqual(claimed, { steps: [STEP, LATER], unreadable: [], held: 0 });
     assert.equal(await hasParked(files, DIR), false);
-    assert.deepEqual(await claimParked(files, DIR), { steps: [], unreadable: [] });
+    assert.deepEqual(await claimParked(files, DIR), { steps: [], unreadable: [], held: 0 });
   });
 
   it('takes no step another claim removed first', async () => {
@@ -62,21 +75,43 @@ describe('parking and claiming', () => {
       // The other dispatcher's removal lands between this one's read and its own removal.
       remove: async (path: string) => (await files.remove(path)) && (await files.remove(path)),
     };
-    assert.deepEqual(await claimParked(racing, DIR), { steps: [], unreadable: [] });
+    assert.deepEqual(await claimParked(racing, DIR), { steps: [], unreadable: [], held: 0 });
   });
 
   it('names a file that is no parked step and leaves it, ignoring other files and a write not yet renamed', async () => {
     const torn = parkedPathOf(DIR, '20300108-100000-1');
     const files = new MemoryFiles({ [torn]: '{"v":1,', [join(DIR, 'notes.txt')]: 'x', [`${parkedPathOf(DIR, 'x')}.12.1.tmp`]: '{' });
     assert.equal(await hasParked(files, DIR), true);
-    assert.deepEqual(await claimParked(files, DIR), { steps: [], unreadable: [torn] });
+    assert.deepEqual(await claimParked(files, DIR), { steps: [], unreadable: [torn], held: 0 });
     assert.equal(files.get(torn), '{"v":1,');
     assert.equal(await hasParked(files, DIR, new Set([torn])), false, 'a file already found no step keeps no dispatcher running');
+  });
+
+  it('leaves a step queued after a run that is still to end, and takes it once that run ended', async () => {
+    const files = new MemoryFiles();
+    await park(files, DIR, AFTER);
+    const asked: string[] = [];
+    const held = await claimParked(files, DIR, async (id) => {
+      asked.push(id);
+      return true;
+    });
+    assert.deepEqual(held, { steps: [], unreadable: [], held: 1 });
+    assert.deepEqual(asked, [STEP.id]);
+    assert.equal(await hasParked(files, DIR), true, 'a held step keeps its dispatcher running');
+    assert.deepEqual(await claimParked(files, DIR, async () => false), { steps: [AFTER], unreadable: [], held: 0 });
+  });
+
+  it('leaves a step queued after a run this same claim took, whatever the folder order', async () => {
+    const files = new MemoryFiles();
+    await park(files, DIR, STEP);
+    await park(files, DIR, AFTER);
+    assert.deepEqual(await claimParked(files, DIR, async () => false), { steps: [STEP], unreadable: [], held: 1 });
+    assert.deepEqual(await claimParked(files, DIR, async () => false), { steps: [AFTER], unreadable: [], held: 0 });
   });
 
   it('finds nothing in a folder that does not exist', async () => {
     const files = new MemoryFiles();
     assert.equal(await hasParked(files, DIR), false);
-    assert.deepEqual(await claimParked(files, DIR), { steps: [], unreadable: [] });
+    assert.deepEqual(await claimParked(files, DIR), { steps: [], unreadable: [], held: 0 });
   });
 });
