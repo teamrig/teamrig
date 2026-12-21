@@ -820,6 +820,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   issue reopen <owner/name#n> [--comment <text>]   reopens one closed issue or pull request of the
       team's repositories, first posting --comment when given, with the same checks; a failed comment
       reopens nothing; refused on a tracker that cannot reopen
+  issue transfer <owner/name#n> --to <owner/name> [--yes]   moves one issue to another of the team's
+      repositories, with the same checks; without --yes it only says the move; each task holding the
+      old ref then holds the new one; refused on a pull request or a tracker that cannot move one
   issue label <owner/name#n> [--add <label,...>] [--remove <label,...>]   adds labels to and takes
       labels off one issue or pull request of the team's repositories, with the same access; each
       label to add must already be one of the repository's, but design (talk only, not work to take

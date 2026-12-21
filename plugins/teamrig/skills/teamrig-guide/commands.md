@@ -2245,6 +2245,37 @@ COMMENTED acme/web#12
 REOPENED acme/web#12
 ```
 
+### teamrig issue transfer
+
+Moves one issue to another of the team's repositories, with the same access and checks as `teamrig issue close`, the
+thread as your session read it among them. Both repositories are reached for a write first; without `--yes` it only
+says the move (`WOULD MOVE`). The host moves an issue only between repositories of one owner, never a change request
+and never from a private repository to a public one: each is refused before anything is written. The issue's number
+is new in its new repository, so every task holding the old ref then holds the new one (`REF` lines); a task the
+register refuses is named with the `teamrig update <id> --ref` that sets it. A tracker that cannot move an issue is
+refused. Exit 1 when it failed, 2 when refused, else 0.
+
+Flags:
+
+- `--session <id|name>`: the caller, a session of the team.
+- `--to <owner/name>`: the repository to move it to, one of the team's.
+- `--yes`: move it; without it, the move is only said.
+
+Example:
+
+```sh
+teamrig issue transfer acme/web#12 --to acme/ui --yes
+```
+
+Output:
+
+```text
+ACCESS acme: writes with the token saved as teamrig-gh-acme
+ACCESS acme: writes with the token saved as teamrig-gh-acme
+MOVED acme/web#12 -> acme/ui#40
+REF T120 gh:acme/ui#40
+```
+
 ### teamrig issue label
 
 Adds labels to and takes labels off one issue or change request of the team's repositories, with the same access as

@@ -148,6 +148,7 @@ const EXPECTED = {
   'issue edit': 'write',
   'issue close': 'write',
   'issue reopen': 'write',
+  'issue transfer': 'write',
   'issue label': 'write',
   'issue similar': 'read',
   'issue search': 'read',
