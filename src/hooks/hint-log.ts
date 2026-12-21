@@ -3,7 +3,8 @@ import { hostSessionOf } from '../core/host-session.ts';
 import { parseJsonl, toJsonlLine } from '../core/jsonl.ts';
 import type { LogFile } from '../core/log-file.ts';
 
-export const HINT_VERSION = 1;
+/** The version written: 2 names the tab `hostSession` (T6416); 1 named it `claudeSession`. Every version is read. */
+export const HINT_VERSION = 2;
 
 /**
  * The hints the hooks already gave, so each is given once per Claude Code session: the prompt hook's
@@ -17,8 +18,8 @@ export interface HintLog {
 }
 
 /**
- * `bind-hints.jsonl`: one `{"v":1,"claudeSession":"…","reason":"…","at":"…"}` line per hint given. A later
- * teamrig's line names the tab `hostSession`, and its hint counts here too: both share the log until every tab
+ * `bind-hints.jsonl`: one `{"v":2,"hostSession":"…","reason":"…","at":"…"}` line per hint given. An older
+ * teamrig's line names the tab `claudeSession`, and its hint counts here too: both share the log until every tab
  * has reloaded.
  */
 export class JsonlHintLog implements HintLog {
@@ -35,7 +36,7 @@ export class JsonlHintLog implements HintLog {
   }
 
   async record(hostSession: string, reason: string, at: Date): Promise<void> {
-    await this.log.append(toJsonlLine({ v: HINT_VERSION, claudeSession: hostSession, reason, at: at.toISOString() }));
+    await this.log.append(toJsonlLine({ v: HINT_VERSION, hostSession, reason, at: at.toISOString() }));
   }
 }
 
