@@ -4394,7 +4394,7 @@ with an urgent line waiting to wake it or work it can start (unless the idle pas
 `open.headroom.closeIdleMinutes` ago and it stayed
 quiet; a task whose own run waits in the host queue does not count) or a time wait of its own ending within 30
 minutes, one quiet under
-`open.headroom.closeIdleMinutes` (30) since its transcript's last entry of the person or the model (a slash command,
+`open.headroom.closeIdleMinutes` (15) since its transcript's last entry of the person or the model (a slash command,
 an away summary or a file change with no entry is no activity), its tab's start, or teamrig's newest reopen of it in
 `state/session-log.jsonl`, whichever is latest: a tab reopened moments ago is never closed as quiet since before its
 close. A tab whose newest reopen resumed its AI CLI session and took no turn since (its host never ran the resume) is
