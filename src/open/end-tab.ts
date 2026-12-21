@@ -1,5 +1,6 @@
 import type { Clock, Sleep } from '../core/lock.ts';
 import type { ProcessInfo, SessionProcesses } from './session-processes.ts';
+import { isKeepShell } from './tab-shell.ts';
 
 /** What ending a session's Claude Code and its tab needs: the automatic restart's and `teamrig close`'s. */
 export interface TabEnder {
@@ -53,6 +54,31 @@ export async function endAndWait(ender: TabEnder, target: number, watched: numbe
     }
   }
   return `process ${watched} still runs after it was ended`;
+}
+
+/**
+ * The shell `open.tabShell` keeps `pid`'s tab open with (`isKeepShell`): the nearest of its starters that is one;
+ * undefined when none is, or the system would not list them, so the end goes on as for a tab with no such shell.
+ */
+export async function keepShellOf(ender: TabEnder, pid: number): Promise<number | undefined> {
+  return (await ender.processes.lineage(pid))?.slice(1).find(isKeepShell)?.pid;
+}
+
+/**
+ * Ends a tab teamrig closes itself: `target` (`tabProcessOf`) until `watched` is gone, as `endAndWait`. When the tab
+ * runs under a keep-shell (`open.tabShell`), that shell ends first: else it stays at its prompt and the tab with it.
+ * It goes first while it still waits on the launch: a POSIX shell that has turned interactive ignores SIGTERM, and on
+ * Windows its end takes the whole tab's tree. Why it failed, or undefined once both are gone.
+ */
+export async function endTab(ender: TabEnder, target: number, watched: number): Promise<string | undefined> {
+  const keepShell = await keepShellOf(ender, watched);
+  if (keepShell !== undefined) {
+    const problem = await endAndWait(ender, keepShell, keepShell);
+    if (problem !== undefined) {
+      return problem;
+    }
+  }
+  return ender.processes.alive(watched) ? endAndWait(ender, target, watched) : undefined;
 }
 
 /**

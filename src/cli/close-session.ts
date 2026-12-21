@@ -1,6 +1,6 @@
 import { errorMessage } from '../core/guards.ts';
 import { resolveKitHome, type TeamPaths } from '../core/home.ts';
-import { endAndWait, tabProcessOf } from '../open/end-tab.ts';
+import { endTab, tabProcessOf } from '../open/end-tab.ts';
 import { RestoreRegistry, restoreSessionsDir } from '../restore/registry.ts';
 import { SessionLog } from '../sessions/log.ts';
 import { enderOf, type Closable } from './idle-check.ts';
@@ -22,7 +22,7 @@ export interface Closing {
 export async function closeSession(runtime: CliRuntime, paths: Pick<TeamPaths, 'sessionLog'>, closing: Closing): Promise<string | undefined> {
   const { id, by, closable } = closing;
   const ender = enderOf(runtime);
-  const problem = await endAndWait(ender, await tabProcessOf(ender, closable.claude), closable.claude.pid);
+  const problem = await endTab(ender, await tabProcessOf(ender, closable.claude), closable.claude.pid);
   if (problem !== undefined) {
     return problem;
   }

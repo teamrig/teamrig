@@ -3,7 +3,7 @@ import type { Files } from '../core/files.ts';
 import type { Env } from '../core/home.ts';
 import { typedEffortsOf } from '../effort/typed-effort.ts';
 import { CLAIM_END, CLAIM_HELD, CLAIM_TAKEN, isClaudeSessionId, type ClaimOutcome, type ClearMode, type PersonHold } from '../mod/clear-hand.ts';
-import { endAndWait, tabProcessOf, workCutOffBy, type TabEnder } from '../open/end-tab.ts';
+import { endAndWait, endTab, tabProcessOf, workCutOffBy, type TabEnder } from '../open/end-tab.ts';
 import type { FeedOutcome, ProcessInfo, SessionProcessCheck, SessionProcesses } from '../open/session-processes.ts';
 import type { TranscriptReader } from '../ports/host/index.ts';
 import type { RestoreRegistry } from '../restore/registry.ts';
@@ -356,7 +356,7 @@ async function endSession(deps: RestartDeps, plan: RestartPlan, request: Restart
     await deps.store.clearRestart(plan.id);
     return { kind: 'failed', why: `no new tab opened (${opened.reasons.join('; ')})` };
   }
-  const problem = await endAndWait(deps, await tabProcessOf(deps, claude), claude.pid);
+  const problem = await endTab(deps, await tabProcessOf(deps, claude), claude.pid);
   await deps.store.clearRestart(plan.id);
   if (problem !== undefined) {
     return { kind: 'failed', why: `${problem}; the fresh session runs in a new tab, so close the old one` };
