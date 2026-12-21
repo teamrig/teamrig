@@ -10,7 +10,7 @@ import { parseObject, toJsonlLine, VERSION_FIELD } from '../core/jsonl.ts';
  */
 export const MODEL_NOTICES_FORMAT = 2;
 /** The format older teamrig wrote, naming the tab `claude`: still read. */
-const MODEL_NOTICES_CLAUDE_FORMAT = 1;
+const MODEL_NOTICES_PRIOR_FORMAT = 1;
 
 /** At most this many notices are remembered per host session; the oldest go first. */
 export const MAX_TOLD = 20;
@@ -30,7 +30,7 @@ export function parseToldNotices(text: string): ToldNotices | undefined {
     return undefined;
   }
   const format = record[VERSION_FIELD];
-  if (format !== MODEL_NOTICES_FORMAT && format !== MODEL_NOTICES_CLAUDE_FORMAT) {
+  if (format !== MODEL_NOTICES_FORMAT && format !== MODEL_NOTICES_PRIOR_FORMAT) {
     return undefined;
   }
   const hostSession = hostSessionOf(record, 'claude');

@@ -9,7 +9,7 @@ import { recordVersion, toJsonlLine, VERSION_FIELD } from '../core/jsonl.ts';
 export const TURN_LOG_VERSION = 2;
 
 /** The version before, naming the session `claude`: still read. */
-const TURN_LOG_CLAUDE_VERSION = 1;
+const TURN_LOG_PRIOR_VERSION = 1;
 
 /** The most text one entry keeps: a longer reply keeps its end, where the turn's answer is. */
 export const MAX_TEXT_CHARS = 64_000;
@@ -56,7 +56,7 @@ export function formatEntry(entry: TurnLogEntry): string {
 /** A parsed line as an entry; undefined for a line of another version, or one missing a field. */
 export function parseEntry(record: JsonRecord): TurnLogEntry | undefined {
   const version = recordVersion(record);
-  if (version !== TURN_LOG_VERSION && version !== TURN_LOG_CLAUDE_VERSION) {
+  if (version !== TURN_LOG_VERSION && version !== TURN_LOG_PRIOR_VERSION) {
     return undefined;
   }
   const at = stringField(record, 'at');
