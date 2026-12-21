@@ -78,11 +78,24 @@ function absoluteOf(path: string, cwd: string | undefined): string {
   return win32.isAbsolute(path) || posix.isAbsolute(path) || cwd === undefined ? path : `${cwd}/${path}`;
 }
 
-/** What in the call writes a delivery file, for the reason; undefined when nothing does. */
-export function deliveryWriteReach(event: HookEvent, places: DeliveryWritePlaces): string | undefined {
+/** The delivery file a call writes, as the call names it, with the reason's words for it. */
+interface DeliveryWrite {
+  readonly path: string;
+  readonly reach: string;
+}
+
+/** The first delivery file the call writes; undefined when it writes none. */
+function deliveryWriteOf(event: HookEvent, places: DeliveryWritePlaces): DeliveryWrite | undefined {
   const call = editCallOf(event);
   const written = call?.files.find(({ path }) => path !== undefined && isDeliveryPlace(absoluteOf(path, event.cwd), places));
-  return call === undefined || written?.path === undefined ? undefined : `this ${call.name} writes ${written.path}, a file of the delivery queue`;
+  return call === undefined || written?.path === undefined
+    ? undefined
+    : { path: written.path, reach: `this ${call.name} writes ${written.path}, a file of the delivery queue` };
+}
+
+/** What in the call writes a delivery file, for the reason; undefined when nothing does. */
+export function deliveryWriteReach(event: HookEvent, places: DeliveryWritePlaces): string | undefined {
+  return deliveryWriteOf(event, places)?.reach;
 }
 
 /** Why the call is refused, with what to do instead. */
@@ -95,8 +108,8 @@ export function deliveryWriteReason(reach: string): string {
   );
 }
 
-/** The guard's reply to a call: a refusal when it writes a delivery file, else none. */
+/** The guard's reply to a call: a refusal naming the file when it writes a delivery file, else none. */
 export function deliveryWriteGuardReply(event: HookEvent, places: DeliveryWritePlaces): HookReply | undefined {
-  const reach = deliveryWriteReach(event, places);
-  return reach === undefined ? undefined : refusal(deliveryWriteReason(reach));
+  const write = deliveryWriteOf(event, places);
+  return write === undefined ? undefined : refusal(deliveryWriteReason(write.reach), [write.path]);
 }

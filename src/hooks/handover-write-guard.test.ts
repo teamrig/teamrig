@@ -70,6 +70,12 @@ describe('handoverWriteGuardReply', () => {
     assert.match(reason ?? '', /teamrig alone writes each <id>\.owner\.md.*Read a handover with the Read tool; do not retry this/);
   });
 
+  it('names the handover it refused, for refusal triage (T7454)', async () => {
+    const reply = await handoverWriteGuardReply(hookEventOf(call('Edit', { file_path: `${OTHER}/web.md`, old_string: 'a', new_string: 'b' })), env());
+    assert.equal(reply?.verdict?.kind, 'deny');
+    assert.deepEqual(reply.verdict.reached, [`${OTHER}/web.md`]);
+  });
+
   it('refuses every .owner.md, the own one too, and any 8.3 short name of an .md', async () => {
     for (const path of [`${OWN}/dev.owner.md`, `${OWN}/lead.owner.md`, `${OWN}/DEV.OWNER.MD..`, `${OWN}/DEVOWN~1.MD`, `${OWN}/DEV~1.MD`]) {
       assert.match((await reasonOf(path)) ?? '', /^teamrig handover guard: /, path);

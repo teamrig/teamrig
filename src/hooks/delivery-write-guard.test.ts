@@ -100,6 +100,12 @@ describe('deliveryWriteGuardReply', () => {
     assert.match(reply?.verdict?.reason ?? '', /teamrig delivery guard: this Write writes .*Only the teamrig CLI writes the queue's files.*teamrig queue/);
   });
 
+  it('names the delivery file it refused, as the call spells it, for refusal triage (T7454)', () => {
+    const reply = deliveryWriteGuardReply(write('state/deploys/detached/parked/a.json', 'C:/kit/teams/app'), DEFAULTS);
+    assert.equal(reply?.verdict?.kind, 'deny');
+    assert.deepEqual(reply.verdict.reached, ['state/deploys/detached/parked/a.json']);
+  });
+
   it('gives no reply for any other call', () => {
     assert.equal(deliveryWriteGuardReply(write('C:/work/app/a.ts'), DEFAULTS), undefined);
     assert.equal(deliveryWriteGuardReply(call('Bash', { command: 'ls' }), DEFAULTS), undefined);
