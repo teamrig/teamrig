@@ -4,7 +4,7 @@ import { readDeclarations } from '../composition/loader.ts';
 import type { Env } from '../core/home.ts';
 import { isTerminalDeclaration, PLATFORMS, type TerminalDeclaration } from '../plugin-api/index.ts';
 import { terminalDeclarationData } from '../testing/manifests.ts';
-import { autoOrder, besideTerminal, paneLabel, windowClassAmong, type BesideTerminal } from './terminal-places.ts';
+import { autoOrder, besideTerminal, insideVariables, paneLabel, windowClassAmong, type BesideTerminal } from './terminal-places.ts';
 
 /** Whether a pane variable is set and not empty, as a terminal sets it in its panes. */
 function set(value: string | undefined): boolean {
@@ -168,5 +168,20 @@ describe('windowClassAmong', () => {
       declarations.flatMap((declaration) => (declaration.place?.windowClass === undefined ? [] : [[declaration.id, declaration.place.windowClass]])),
       [['windows-terminal', 'CASCADIA_HOSTING_WINDOW_CLASS']],
     );
+  });
+});
+
+describe('insideVariables', () => {
+  it('names each variable a terminal sets in its panes once, in table order, and none for a terminal that declares none', () => {
+    const tmux = declared('tmux-like', { inside: 'IN_MUX' });
+    const twin = declared('twin', { inside: 'IN_MUX' });
+    const tab = declared('tabbed', { inside: 'TABBED' });
+    assert.deepEqual(insideVariables([tmux, declared('none', {}), placeless(), twin, tab]), ['IN_MUX', 'TABBED']);
+    assert.deepEqual(insideVariables([]), []);
+  });
+
+  it('names what the built-in terminals set, tmux and Windows Terminal among them', async () => {
+    const names = insideVariables(await builtIn());
+    assert.ok(names.includes('TMUX') && names.includes('WT_SESSION'), names.join(' '));
   });
 });

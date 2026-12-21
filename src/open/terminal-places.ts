@@ -68,3 +68,8 @@ export function windowClassAmong(declarations: readonly TerminalDeclaration[], i
   }
   return undefined;
 }
+
+/** The variables the terminals set in their panes to tell a run it works inside them, each once, in table order. */
+export function insideVariables(declarations: readonly TerminalDeclaration[]): readonly string[] {
+  return [...new Set(declarations.flatMap((declaration) => (declaration.place?.inside === undefined ? [] : [declaration.place.inside])))];
+}

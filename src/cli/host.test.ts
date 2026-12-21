@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import {
   childEnvOf,
   contextSourceIfTold,
+  hookCallVariablesOf,
   hooksOf,
   hostHomeIfKnown,
   hostHomeOf,
@@ -684,6 +685,58 @@ describe('childEnvOf', () => {
       const { parked } = childEnvOf({ host, shippedHosts: {}, env: {}, platform });
       assert.deepEqual(parked.filter((variable) => secretLooking.test(variable)), [], name);
     }
+  });
+});
+
+describe('hookCallVariablesOf', () => {
+  const SHIPPED_HOOK_CALL = [
+    'CLAUDECODE',
+    'CLAUDE_CODE_SESSION_ID',
+    'CLAUDE_PROJECT_DIR',
+    'CLAUDE_CODE_ENTRYPOINT',
+    'CLAUDE_CODE_EXPERIMENTAL_CODE_MODE',
+    'NO_COLOR',
+    'CLAUDE_CONFIG_DIR',
+    'CLAUDE_CODE_TMPDIR',
+  ];
+  const OTHER = hostNaming(
+    { marks: ['OTHER_AGENT'], identity: ['OTHER_SESSION', 'OTHER_ROOT'] },
+    {},
+    { session: ['OTHER_SOCKET'], parked: ['OTHER_SESSION', 'OTHER_TAB'], login: ['OTHER_KEY'], modes: ['OTHER_MODE'], toolOutput: ['OTHER_PLAIN'], folders: ['OTHER_HOME'] },
+  );
+
+  it("carries a shipped host's marks, identity, parked, mode, tool-output and folder variables, each once, whatever host the run works in", () => {
+    const { shippedHosts, platform } = quietWorld();
+    for (const [name, host] of RUNNING_HOSTS) {
+      assert.deepEqual(hookCallVariablesOf({ host, shippedHosts, env: {}, platform }).slice(0, SHIPPED_HOOK_CALL.length), SHIPPED_HOOK_CALL, name);
+    }
+  });
+
+  it('adds what the running host names after the shipped names', () => {
+    const { shippedHosts, platform } = quietWorld();
+    assert.deepEqual(hookCallVariablesOf({ host: OTHER, shippedHosts, env: {}, platform }), [
+      ...SHIPPED_HOOK_CALL,
+      'OTHER_AGENT',
+      'OTHER_SESSION',
+      'OTHER_ROOT',
+      'OTHER_TAB',
+      'OTHER_MODE',
+      'OTHER_PLAIN',
+      'OTHER_HOME',
+    ]);
+  });
+
+  it("carries no host's login nor a session variable no teamrig code reads, such as a messaging socket or token", () => {
+    const { shippedHosts, platform } = quietWorld();
+    const carried = hookCallVariablesOf({ host: OTHER, shippedHosts, env: {}, platform });
+    for (const left of ['OTHER_KEY', 'OTHER_SOCKET', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN']) {
+      assert.ok(!carried.includes(left), left);
+    }
+    assert.ok(carried.every((name) => !CREDENTIAL_VARIABLES.includes(name)), carried.join(' '));
+  });
+
+  it('carries nothing on a host that tells nothing of its sessions, with no shipped host', () => {
+    assert.deepEqual(hookCallVariablesOf({ host: bare, shippedHosts: {}, env: {}, platform: 'linux' }), []);
   });
 });
 

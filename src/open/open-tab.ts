@@ -7,7 +7,7 @@ import { launchEnvOf, type HostVariables } from '../core/child-env.ts';
 import type { Env } from '../core/home.ts';
 import type { TerminalDeclaration } from '../plugin-api/index.ts';
 import type { Processes } from './processes.ts';
-import { autoOrder, besideTerminal, paneLabel, windowClassAmong } from './terminal-places.ts';
+import { autoOrder, besideTerminal, insideVariables, paneLabel, windowClassAmong } from './terminal-places.ts';
 import type { TabRequest, Terminal } from './terminals.ts';
 
 /**
@@ -35,6 +35,11 @@ async function placedTerminals(): Promise<readonly TerminalDeclaration[]> {
 export interface Beside {
   readonly terminal: Terminal;
   readonly beside: 'split' | 'tab';
+}
+
+/** The variables a terminal sets in its panes that tells a run it works inside it: a hook run elsewhere carries them (T7567). */
+export async function terminalInsideVariables(): Promise<readonly string[]> {
+  return insideVariables(await placedTerminals());
 }
 
 /** The terminal this run works in that shows a pane beside it, as the terminals declare it (`besideTerminal`); undefined when none does. */

@@ -45,6 +45,10 @@ describe("Claude Code's child environment", () => {
     assert.equal(CHILD_ENVIRONMENT.modesOnResume, 'kept');
   });
 
+  it('names the variables that move its config and temporary folders, which a hook run in a resident teamrig takes from its caller (T7567)', () => {
+    assert.deepEqual(CHILD_ENVIRONMENT.folders, ['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_TMPDIR']);
+  });
+
   it('is what the session launcher hands a run, whatever the environment holds', () => {
     assert.equal(sessionLauncher({}).childEnv, CHILD_ENVIRONMENT);
     assert.equal(sessionLauncher({ CLAUDECODE: '1', ANTHROPIC_API_KEY: 'not-a-real-credential' }).childEnv, CHILD_ENVIRONMENT);

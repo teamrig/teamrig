@@ -1,5 +1,6 @@
 import type { ChildEnvironment } from '../../../plugin-api/index.ts';
 import { AGENT_MARK } from './session-variables.ts';
+import { HOME_VAR } from './codex-home.ts';
 
 /**
  * Codex CLI sets it to the id of the tool call a command runs for, and resets it on each call
@@ -25,4 +26,4 @@ const PARKED: readonly string[] = [AGENT_MARK];
 const LOGIN: readonly string[] = ['OPENAI_API_KEY'];
 
 /** What a program started from a Codex session may inherit of the session's variables. */
-export const CHILD_ENVIRONMENT: ChildEnvironment = { session: SESSION, parked: PARKED, login: LOGIN };
+export const CHILD_ENVIRONMENT: ChildEnvironment = { session: SESSION, parked: PARKED, login: LOGIN, folders: [HOME_VAR] };

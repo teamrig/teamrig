@@ -67,6 +67,10 @@ describe("Codex CLI's session launcher", () => {
     assert.deepEqual(childEnv.login, ['OPENAI_API_KEY']);
   });
 
+  it('names CODEX_HOME, which moves its folder, for a hook run in a resident teamrig to take from its caller (T7567)', () => {
+    assert.deepEqual(sessionLauncher({}, 'linux').childEnv.folders, ['CODEX_HOME']);
+  });
+
   it("tells Codex's own program as a session's, and no other", () => {
     const { isSessionProcess } = sessionLauncher({}, 'linux');
     assert.equal(isSessionProcess({ name: 'codex.exe', commandLine: '' }), true);
