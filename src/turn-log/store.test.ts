@@ -9,7 +9,7 @@ const DIR = join('/', 'kit', 'teams', 'app', 'state', 'turn-log');
 const CLAUDE = '0123abcd-0000-4000-8000-00000000000a';
 
 function entry(at: string, text: string): TurnLogEntry {
-  return { at, kind: 'prompt', text, claude: CLAUDE };
+  return { at, kind: 'prompt', text, hostSession: CLAUDE };
 }
 
 /** The log's files, below its folder. */

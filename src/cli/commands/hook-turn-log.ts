@@ -21,7 +21,7 @@ export interface TurnLogScope {
 /** What one entry says, before its text is redacted and capped. */
 interface Said {
   readonly kind: TurnLogKind;
-  readonly claude: string;
+  readonly hostSession: string;
   readonly text: string;
   readonly cut?: boolean;
   readonly upTo?: string;
@@ -37,7 +37,7 @@ function entryOf(runtime: CliRuntime, scope: TurnLogScope, said: Said): TurnLogE
     at: new Date(runtime.clock.now()).toISOString(),
     kind: said.kind,
     text,
-    claude: said.claude,
+    hostSession: said.hostSession,
     ...(cut || said.cut === true ? { truncated: true } : {}),
     ...(said.upTo === undefined ? {} : { upTo: said.upTo }),
     ...(said.from === undefined ? {} : { from: said.from }),
@@ -95,7 +95,7 @@ export async function logPrompt(runtime: CliRuntime, scope: TurnLogScope, sent: 
   if (!scope.config.turnLog.enabled) {
     return;
   }
-  const said: Said = { kind: 'prompt', claude: sent.tab, text: sent.text, ...(sent.woke ? { from: 'teamrig' } : {}) };
+  const said: Said = { kind: 'prompt', hostSession: sent.tab, text: sent.text, ...(sent.woke ? { from: 'teamrig' } : {}) };
   await logOf(runtime, scope).append(scope.id, entryOf(runtime, scope, said));
 }
 
@@ -137,13 +137,13 @@ function replyWithLast(reply: Reply | undefined, last: string | undefined, after
  * a turn, so a later stop of the same turn starts after the last entry this one took (`upTo`). On a host whose
  * transcript teamrig cannot read, the reply is the last reply the event names alone.
  */
-export async function logReply(runtime: CliRuntime, scope: TurnLogScope, { session: claude, transcript, lastReply }: Pick<HookEvent, 'session' | 'transcript' | 'lastReply'>): Promise<void> {
-  if (!scope.config.turnLog.enabled || claude === undefined) {
+export async function logReply(runtime: CliRuntime, scope: TurnLogScope, { session: hostSession, transcript, lastReply }: Pick<HookEvent, 'session' | 'transcript' | 'lastReply'>): Promise<void> {
+  if (!scope.config.turnLog.enabled || hostSession === undefined) {
     return;
   }
   const log = logOf(runtime, scope);
   const last = await log.last(scope.id);
-  const after = last?.kind === 'reply' && last.claude === claude ? last.upTo : undefined;
+  const after = last?.kind === 'reply' && last.hostSession === hostSession ? last.upTo : undefined;
   const reader = transcriptsIfKept(runtime);
   const tail = reader === undefined || transcript === undefined ? undefined : await runtime.files.readTail(transcript, REPLY_TAIL_BYTES);
   const fromTranscript = reader === undefined || tail === undefined ? undefined : replyOf(reader, tail, after, Buffer.byteLength(tail, 'utf8') < REPLY_TAIL_BYTES);
@@ -152,7 +152,7 @@ export async function logReply(runtime: CliRuntime, scope: TurnLogScope, { sessi
     return;
   }
   const { text, cut, upTo } = reply;
-  await log.append(scope.id, entryOf(runtime, scope, { kind: 'reply', claude, text, cut, ...(upTo === undefined ? {} : { upTo }) }));
+  await log.append(scope.id, entryOf(runtime, scope, { kind: 'reply', hostSession, text, cut, ...(upTo === undefined ? {} : { upTo }) }));
 }
 
 /**
@@ -166,7 +166,7 @@ export async function logStart(runtime: CliRuntime, scope: TurnLogScope, { sessi
   const log = logOf(runtime, scope);
   const wipe = start === undefined ? undefined : WIPES[start];
   if (session !== undefined && wipe !== undefined) {
-    await log.append(scope.id, entryOf(runtime, scope, { kind: 'clear', claude: session, text: wipe }));
+    await log.append(scope.id, entryOf(runtime, scope, { kind: 'clear', hostSession: session, text: wipe }));
   }
   await log.prune(runtime.clock.now(), scope.config.turnLog.keepHours);
 }
