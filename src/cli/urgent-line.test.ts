@@ -13,6 +13,11 @@ describe('urgentAskOf', () => {
     assert.deepEqual(urgentAskOf({ ...line, atOnce: false }, line.text, AT), { from: 'owner', text: 'bring your cards', at: AT });
   });
 
+  it('marks the ask quiet for a line posted because its receiver is quiet (T7657)', () => {
+    const line = { to: 'alpha', from: 'teamrig', text: 'start T1', quiet: true };
+    assert.deepEqual(urgentAskOf(line, line.text, AT), { from: 'teamrig', text: 'start T1', at: AT, quiet: true });
+  });
+
   it('is due at its post time and bound to the posted inbox line when atOnce', () => {
     const line = { to: 'alpha', from: 'owner', text: 'bring your cards', atOnce: true };
     const by = { at: AT, line: lineHash(inboxLineOf(new Date(AT), 'owner', 'bring your cards')) };

@@ -14,6 +14,7 @@ import {
   handedPrompt,
   handedToast,
   parseWakeAsk,
+  QUIET_ASK_FORMAT,
   TIMED_ASK_FORMAT,
   urgentFirstPrompt,
   WAKE_ASK_FORMAT,
@@ -29,6 +30,7 @@ const AT = Date.parse('2030-01-08T10:00:00.000Z');
 const MINUTE = 60_000;
 const CLOSED: WakeAsk = { from: 'teamrig', text: 'The idle pass closed bravo.', at: AT };
 const REOPEN: WakeAsk = { from: 'alpha', text: 'Bravo has a reply waiting.', at: AT + MINUTE };
+const QUIET: WakeAsk = { from: 'teamrig', text: 'The idle pass found you quiet with work you can start: T1.', at: AT, quiet: true };
 const TIMED: WakeAsk = { from: 'lead', text: 'Answer on T7 by noon.', at: AT, by: { at: AT + 10 * MINUTE, line: 'a1b2c3d4e5f60718' } };
 
 describe('WakeAsks', () => {
@@ -82,19 +84,24 @@ describe('WakeAsks', () => {
       '{"v":1,"from":"a","text":"t","at":"1"}',
       '{"v":2,"from":"a","text":"t","at":1,"line":"x"}',
       '{"v":2,"from":"a","text":"t","at":1,"dueAt":2}',
+      '{"v":3,"from":"a","text":"t","at":1}',
+      '{"v":3,"from":"a","text":"t","at":1,"quiet":"yes"}',
     ];
     for (const text of damaged) {
       assert.equal(parseWakeAsk(text), undefined, text);
     }
     assert.deepEqual(parseWakeAsk(formatWakeAsk(CLOSED)), CLOSED);
     assert.deepEqual(parseWakeAsk(formatWakeAsk(TIMED)), TIMED);
+    assert.deepEqual(parseWakeAsk(formatWakeAsk(QUIET)), QUIET);
   });
 
   it('writes the pinned fields of each format, a plain ask in the one an older teamrig reads: a field added raises its format', () => {
     const written: Readonly<Record<number, readonly string[]>> = {
       [WAKE_ASK_FORMAT]: ['at', 'from', 'text', 'v'],
       [TIMED_ASK_FORMAT]: ['at', 'dueAt', 'from', 'line', 'text', 'v'],
+      [QUIET_ASK_FORMAT]: ['at', 'from', 'quiet', 'text', 'v'],
     };
+    assert.deepEqual(fieldPaths(parseObject(formatWakeAsk(QUIET).trim())), written[QUIET_ASK_FORMAT]);
     assert.deepEqual(fieldPaths(parseObject(formatWakeAsk(CLOSED).trim())), written[WAKE_ASK_FORMAT]);
     assert.deepEqual(fieldPaths(parseObject(formatWakeAsk(TIMED).trim())), written[TIMED_ASK_FORMAT]);
     assert.equal(parseObject(formatWakeAsk(CLOSED).trim())?.['v'], WAKE_ASK_FORMAT);
@@ -119,6 +126,14 @@ describe('asksNowOf', () => {
     const found = await asksNowOf(all, AT + MINUTE, inbox.unseen);
     assert.deepEqual(found, { asks: [CLOSED], taken: [all[0], all[1]], spent: [all[1]], nextAt: AT + 5 * MINUTE });
     assert.equal(inbox.calls(), 0);
+  });
+
+  it("spends a quiet ask once the tab ran a turn after it, and takes it while the tab sat quiet or its host reads no turns (T7657)", async () => {
+    const all = stored(QUIET, CLOSED);
+    assert.deepEqual(await asksNowOf(all, AT + MINUTE, lines().unseen, undefined, AT + 1), { asks: [CLOSED], taken: [all[1], all[0]], spent: [all[0]], nextAt: undefined });
+    for (const lastTurnAt of [AT - MINUTE, AT, undefined]) {
+      assert.deepEqual(await asksNowOf(all, AT + MINUTE, lines().unseen, undefined, lastTurnAt), { asks: [QUIET, CLOSED], taken: all, spent: [], nextAt: undefined }, String(lastTurnAt));
+    }
   });
 
   it('takes a timed ask due while its line is unseen, else spends it, reading the inbox once', async () => {
