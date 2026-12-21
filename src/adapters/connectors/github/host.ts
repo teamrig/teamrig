@@ -56,6 +56,7 @@ import {
   type IssueState,
   type IssueTarget,
   type IssueThread,
+  type IssueTransfers,
   type LabelSpec,
   type LinkEnd,
   type PostMarks,
@@ -131,6 +132,7 @@ import { listLinks } from './links.ts';
 import { githubPostMarks } from './post-marks.ts';
 import { readPosts } from './posts.ts';
 import { pullStandIn } from './pull-stand.ts';
+import { transferThrough, type TransferWrite } from './transfer.ts';
 import { COMMIT_FILES_MAX, COMPARE_COMMITS_MAX, commitIn, compareIn } from './pull-work.ts';
 import { listPulls, PULL_LIMIT } from './pulls.ts';
 import { PULL_PAGE_SIZE } from './queries.ts';
@@ -468,6 +470,15 @@ export class GitHubIssueHost implements IssueHost {
 
   /** The name a repository goes by now: GitHub answers a read of a renamed or moved one under its new name (#1496). */
   readonly renames: RepoRenames = { repoName: (via, repo) => this.repoNameRead(via, repo) };
+
+  /**
+   * The move of one issue to another repository of its owner (transfer.ts, T7571): its reads, then the one allowlisted
+   * mutation (gh.ts isIssueTransfer), whose answer names the issue's new number.
+   */
+  readonly transfers: IssueTransfers = {
+    transferIssue: (target, toRepo) =>
+      transferThrough({ read: (repo, args, what) => this.read(repo, args, what), write: (issue, args, what) => this.writeOut(issue, { args }, what) }, target, toRepo),
+  };
 
   private async repoNameRead(via: string, repo: string): Promise<HostRepoName> {
     const read = await this.read(via, repoReadArgs(repo), `the repository ${repo}`);
@@ -921,7 +932,10 @@ export class GitHubIssueHost implements IssueHost {
   /** One write; `missing`, when given, says what a Not Found means for it in place of the issue not being there. */
   private async write(target: IssueTarget, call: GhCall, what: string, missing?: string): Promise<HostEnd> {
     const run = await this.runWrite(target, call, what);
-    if (run.kind !== 'exited') {
+    if (run.kind === 'done') {
+      return { kind: 'done' };
+    }
+    if (run.kind === 'failed') {
       return run;
     }
     const notThere = missing !== undefined && ghFailureKind(run.code, run.stderr) === 'not-visible';
@@ -931,7 +945,10 @@ export class GitHubIssueHost implements IssueHost {
   /** One link added: refused when GitHub turns down that link alone as a cycle, so the run may add the next one (T6160). */
   private async linkWrite(target: IssueTarget, call: GhCall, what: string): Promise<LinkEnd> {
     const run = await this.runWrite(target, call, what);
-    if (run.kind !== 'exited') {
+    if (run.kind === 'done') {
+      return { kind: 'done' };
+    }
+    if (run.kind === 'failed') {
       return run;
     }
     return LINK_CYCLE.test(run.stderr)
@@ -939,7 +956,16 @@ export class GitHubIssueHost implements IssueHost {
       : { kind: 'failed', reason: this.scanner.redact(writeFailureText(target, what, run.code, run.stderr, run.access)) };
   }
 
-  /** One write's gh run: done, failed before or while gh ran, or exited non-zero with what it printed, for the caller to read. */
+  /** One write that keeps what gh printed on success, for a write whose answer the caller reads. */
+  private async writeOut(target: IssueTarget, call: GhCall, what: string): Promise<TransferWrite> {
+    const run = await this.runWrite(target, call, what);
+    if (run.kind === 'exited') {
+      return { kind: 'failed', reason: this.scanner.redact(writeFailureText(target, what, run.code, run.stderr, run.access)) };
+    }
+    return run;
+  }
+
+  /** One write's gh run: done with what gh printed, failed before or while gh ran, or exited non-zero with what it printed, for the caller to read. */
   private async runWrite(target: IssueTarget, call: GhCall, what: string): Promise<WriteRun> {
     const access = await this.tokens.accessFor(target.repo);
     if (access instanceof NoAccessError) {
@@ -954,12 +980,12 @@ export class GitHubIssueHost implements IssueHost {
     if (result.end.kind === 'signal') {
       return { kind: 'failed', reason: `gh was stopped (${result.end.signal}) on its way to ${what} ${targetText(target)}: look on GitHub before a rerun` };
     }
-    return result.end.code === 0 ? { kind: 'done' } : { kind: 'exited', code: result.end.code, stderr: result.stderr, access };
+    return result.end.code === 0 ? { kind: 'done', stdout: result.stdout } : { kind: 'exited', code: result.end.code, stderr: result.stderr, access };
   }
 }
 
-/** A write's gh run as `runWrite` ends it: as a write ends, or exited non-zero with its stderr and the access it ran with. */
-type WriteRun = HostEnd | { readonly kind: 'exited'; readonly code: number; readonly stderr: string; readonly access: RepoAccess };
+/** A write's gh run as `runWrite` ends it: done with its stdout, failed, or exited non-zero with its stderr and the access it ran with. */
+type WriteRun = TransferWrite | { readonly kind: 'exited'; readonly code: number; readonly stderr: string; readonly access: RepoAccess };
 
 /**
  * GitHub's answer (HTTP 422) to a blocked-by or sub-issue link that would close a loop, as gh prints it: "this

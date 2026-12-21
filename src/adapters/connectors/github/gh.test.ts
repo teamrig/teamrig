@@ -36,6 +36,9 @@ import {
   isPullApprove,
   isPullEnqueue,
   isPullMerge,
+  isIssueTransfer,
+  issueTransferArgs,
+  TRANSFER_MUTATION,
   isPullStandRead,
   isPullCompareRead,
   isCommitRead,
@@ -1515,7 +1518,7 @@ describe('ghRunnerOver', () => {
     }
     await assert.rejects(
       ghRunnerOver(run).run({ args: ['issue', 'close', '7'], env: {} }),
-      /teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read a repository's open security advisories and set who collaborates on one, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh issue close with these arguments/,
+      /teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, move, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read a repository's open security advisories and set who collaborates on one, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh issue close with these arguments/,
     );
     assert.deepEqual(asked, []);
   });
@@ -1657,6 +1660,36 @@ describe('pull request landing lines (T4817)', () => {
     ];
     for (const args of refused) {
       assert.equal(isPullEnqueue(args) || isPullMerge(args), false, args.join(' '));
+      assert.equal(isAllowedGh(args), false, args.join(' '));
+    }
+  });
+});
+
+describe('issue transfer line (T7571)', () => {
+  const MOVE = issueTransferArgs('I_kwDOAbc-1_x', 'R_kgDOXyz');
+
+  it('takes the one mutation over an issue node id and a repository node id, and the runner allows it', () => {
+    assert.deepEqual(MOVE, ['api', 'graphql', '-f', `query=${TRANSFER_MUTATION}`, '-f', 'issue=I_kwDOAbc-1_x', '-f', 'repo=R_kgDOXyz']);
+    assert.equal(isIssueTransfer(MOVE), true);
+    assert.equal(isAllowedGh(MOVE), true);
+  });
+
+  it('refuses another mutation, a pull request or repository id for the issue, an issue id for the repository, a typed or extra field', () => {
+    const refused: string[][] = [
+      issueTransferArgs('PR_kwDOAbc', 'R_kgDOXyz'),
+      issueTransferArgs('R_kgDOAbc', 'R_kgDOXyz'),
+      issueTransferArgs('I_kwDOAbc', 'I_kwDOXyz'),
+      issueTransferArgs('I_kwDOAbc', 'R_kg DOXyz'),
+      issueTransferArgs('I_', 'R_kgDOXyz'),
+      issueTransferArgs(`I_${'a'.repeat(101)}`, 'R_kgDOXyz'),
+      [...MOVE.slice(0, 3), 'query=mutation($issue:ID!,$repo:ID!){transferIssue(input:{issueId:$issue,repositoryId:$repo,createLabelsIfMissing:true}){issue{number}}}', ...MOVE.slice(4)],
+      [...MOVE.slice(0, 6), '-F', ...MOVE.slice(7)],
+      [...MOVE, '-f', 'extra=1'],
+      MOVE.slice(0, 6),
+      [MOVE[0] ?? '', 'graphq1', ...MOVE.slice(2)],
+    ];
+    for (const args of refused) {
+      assert.equal(isIssueTransfer(args), false, args.join(' '));
       assert.equal(isAllowedGh(args), false, args.join(' '));
     }
   });

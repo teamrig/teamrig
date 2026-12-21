@@ -39,7 +39,8 @@ export const GH_PROGRAM = 'gh';
  * and pull request bodies changed since a time and of one pull request's reviews (the mention scan), the read of one
  * page of a pull request's changed files (issue intake, which keeps their paths), and `pr approve` and `pr merge`'s
  * lines (T4817): one pull request's stand read, its APPROVE review pinned to a full head sha with a fixed body, and
- * its landing pinned to that sha, by enqueue where the repository has a merge queue, else a rebase merge. The runner
+ * its landing pinned to that sha, by enqueue where the repository has a merge queue, else a rebase merge, and one
+ * issue's move to another repository of the same owner by its node id (issue transfer, isIssueTransfer). The runner
  * refuses any other command line before it starts: no title or state edit besides the close and the bare reopen,
  * removal of more than one assignee at once, label create but teamrig's own, label edit or delete, blocker removal,
  * sub-issue reorder, a merge not pinned to a head, a review other than that approval, branch delete, run rerun or
@@ -1290,6 +1291,30 @@ export function pullEnqueueArgs(id: string, head: string): string[] {
   return ['api', 'graphql', RAW_FIELD, `query=${ENQUEUE_MUTATION}`, RAW_FIELD, `id=${id}`, RAW_FIELD, `head=${head}`];
 }
 
+/** An issue's GraphQL node id as GitHub writes one: `I_` then a bounded run of base64url characters. */
+export const ISSUE_NODE_ID = /^I_[A-Za-z0-9_-]{1,100}$/;
+
+/** A repository's GraphQL node id as GitHub writes one: `R_` then a bounded run of base64url characters. */
+export const REPO_NODE_ID = /^R_[A-Za-z0-9_-]{1,100}$/;
+
+/**
+ * The move of one issue, by its node id, to a repository, by its node id: GitHub moves only between repositories of
+ * one owner, and keeps the comments, labels and assignees it can. Only the issue's number there is read back.
+ */
+export const TRANSFER_MUTATION = 'mutation($issue:ID!,$repo:ID!){transferIssue(input:{issueId:$issue,repositoryId:$repo}){issue{number}}}';
+
+/** The command line that moves one issue, by its node id, to the repository whose node id is `repoId`. */
+export function issueTransferArgs(issueId: string, repoId: string): string[] {
+  return ['api', 'graphql', RAW_FIELD, `query=${TRANSFER_MUTATION}`, RAW_FIELD, `issue=${issueId}`, RAW_FIELD, `repo=${repoId}`];
+}
+
+/** True for issueTransferArgs's line and nothing more: the one mutation, an issue's node id and a repository's. */
+export function isIssueTransfer(args: readonly string[]): boolean {
+  const issue = (args[5] ?? '').startsWith('issue=') ? (args[5] ?? '').slice('issue='.length) : '';
+  const repo = (args[7] ?? '').startsWith('repo=') ? (args[7] ?? '').slice('repo='.length) : '';
+  return ISSUE_NODE_ID.test(issue) && REPO_NODE_ID.test(repo) && sameArgs(args, issueTransferArgs(issue, repo));
+}
+
 /** True for pullEnqueueArgs's line and nothing more: the one mutation, a pull request's node id, a full sha. */
 export function isPullEnqueue(args: readonly string[]): boolean {
   const id = (args[5] ?? '').startsWith('id=') ? (args[5] ?? '').slice('id='.length) : '';
@@ -1313,12 +1338,12 @@ export function isPullMerge(args: readonly string[]): boolean {
   return target !== undefined && FULL_SHA.test(head) && sameArgs(args, pullMergeArgs(target, head));
 }
 
-/** A command line the runner will not start: none of a shipped query's page, a watch probe, one issue's creation, comment, body, labels, close, reopen, link, type or field, one comment's read or edit, a failed job's log, a CI run's read or re-run, the open security advisories' read or one's collaborators set, a mention scan's read, or a pull request's changed files, stand read, approval or landing. */
+/** A command line the runner will not start: none of a shipped query's page, a watch probe, one issue's creation, comment, body, labels, close, reopen, move, link, type or field, one comment's read or edit, a failed job's log, a CI run's read or re-run, the open security advisories' read or one's collaborators set, a mention scan's read, or a pull request's changed files, stand read, approval or landing. */
 export class GhRefusedError extends Error {
   override readonly name = 'GhRefusedError';
 
   constructor(args: readonly string[]) {
-    super(`teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read a repository's open security advisories and set who collaborates on one, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh ${args.slice(0, 2).join(' ')} with these arguments`);
+    super(`teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, move, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read a repository's open security advisories and set who collaborates on one, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh ${args.slice(0, 2).join(' ')} with these arguments`);
   }
 }
 
@@ -1346,6 +1371,7 @@ export function isAllowedGh(args: readonly string[]): boolean {
     isCommentRead(args) ||
     isIssueClose(args) ||
     isIssueReopen(args) ||
+    isIssueTransfer(args) ||
     isLabelAdd(args) ||
     isLabelRemove(args) ||
     isLabelRead(args) ||

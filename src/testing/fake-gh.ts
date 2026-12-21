@@ -38,6 +38,7 @@ import {
   isPullApprove,
   isPullEnqueue,
   isPullMerge,
+  isIssueTransfer,
   isPullStandRead,
   isPullCompareRead,
   isCommitRead,
@@ -169,15 +170,22 @@ interface Took {
   readonly assignees?: readonly string[];
 }
 
+/** A repository's node id as the fake writes one: `R_` then its name with each character a node id cannot hold as `_`. */
+function repoNodeId(name: string): string {
+  return `R_${name.replace(/[^A-Za-z0-9_-]/gu, '_')}`;
+}
+
 /**
- * A held issue (ghIssue's GraphQL shape) as GitHub's REST issue read prints it: its id 1000 + the number, its title,
- * the state in lowercase, labels and assignees as lists of records, a null body for an empty one, its comment count,
- * and a `pull_request` field on a pull request only; each as the writes the fake took since (`took`) left it.
+ * A held issue (ghIssue's GraphQL shape) as GitHub's REST issue read prints it: its id 1000 + the number, its node id
+ * (`I_kw` or, for a pull request, `PR_kw` then the number), its title, the state in lowercase, labels and assignees as
+ * lists of records, a null body for an empty one, its comment count, and a `pull_request` field on a pull request
+ * only; each as the writes the fake took since (`took`) left it.
  */
 function heldIssueRest(issue: JsonRecord, number: number, took?: Took, pull = false): JsonRecord {
   const body = took?.body ?? stringField(issue, 'body') ?? '';
   return {
     id: 1000 + number,
+    node_id: `${pull ? 'PR' : 'I'}_kw${String(number)}`,
     number,
     title: stringField(issue, 'title') ?? '',
     state: took?.state ?? (stringField(issue, 'state') ?? 'OPEN').toLowerCase(),
@@ -956,6 +964,9 @@ export class FakeGh implements GhRunner {
     if (isPullApprove(request.args) || isPullEnqueue(request.args) || isPullMerge(request.args) || isRunRerun(request.args)) {
       return this.writeFailure ?? { end: { kind: 'exited', code: 0 }, stdout: '{}', stderr: '' };
     }
+    if (isIssueTransfer(request.args)) {
+      return this.writeFailure ?? this.transferAnswer(request.args);
+    }
     if (isSubIssueRemove(request.args)) {
       return this.writeFailure ?? this.unlink(request.args);
     }
@@ -1107,7 +1118,13 @@ export class FakeGh implements GhRunner {
     const name = this.moves.get(repo.toLowerCase()) ?? (this.issues.has(repo) || this.pulls.has(repo) ? repo : undefined);
     return name === undefined
       ? { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Not Found (HTTP 404)\n' }
-      : { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify({ full_name: name, private: false }), stderr: '' };
+      : { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify({ node_id: repoNodeId(name), full_name: name, private: false }), stderr: '' };
+  }
+
+  /** The answer to an issue's move (gh.ts TRANSFER_MUTATION): its number there is its node id's number plus 100. */
+  private transferAnswer(args: readonly string[]): GhResult {
+    const number = Number(/^issue=I_kw(\d+)$/u.exec(args[5] ?? '')?.[1] ?? '0') + 100;
+    return { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify({ data: { transferIssue: { issue: { number } } } }), stderr: '' };
   }
 
   /** A user read as GitHub answers it: the user with its login as GitHub spells it, whatever case the path names. */
