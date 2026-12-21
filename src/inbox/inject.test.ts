@@ -8,7 +8,7 @@ import { JERUSALEM } from '../testing/zone.ts';
 import type { InboxDeps } from './inbox.ts';
 import { fitLines, injectFor, injectionOf, type InjectionInput } from './inject.ts';
 import { lineHash } from './line-hash.ts';
-import type { InboxMark } from './marks.ts';
+import { MARK_VERSION, type InboxMark } from './marks.ts';
 import { cutWhenShown, INJECT_CAPS, newestShownOf, unshownOf } from './shown.ts';
 import { InboxDir, JsonlMarkLog } from './store.ts';
 
@@ -24,7 +24,7 @@ const SHOWN_LINES = Array.from({ length: 8 }, (_, index) => `- 2030-01-07 0${ind
 
 function markAt(lines: readonly string[], through: number, hostSession: string | null, area = 'alpha'): InboxMark {
   const last = lines[through - 1];
-  return { v: 1, area, line: through, at: NOW.toISOString(), hostSession, lastLineHash: last === undefined ? null : lineHash(last) };
+  return { v: MARK_VERSION, area, line: through, at: NOW.toISOString(), hostSession, lastLineHash: last === undefined ? null : lineHash(last) };
 }
 
 function input(fields: Partial<InjectionInput> = {}): InjectionInput {

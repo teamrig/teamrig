@@ -46,7 +46,7 @@ describe('readInbox', () => {
     const first = await readInbox(deps, { area: 'alpha', hostSession: SESSION, now: NOW });
     assert.deepEqual(first.unread.lines, LINES);
     assert.deepEqual(first.mark, {
-      v: 1,
+      v: 2,
       area: 'alpha',
       line: 3,
       at: NOW.toISOString(),
