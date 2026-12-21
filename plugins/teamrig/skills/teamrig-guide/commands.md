@@ -5759,12 +5759,15 @@ still loading hold, must stay over the floor a new tab keeps free with the sessi
 with those tabs counted, within `open.headroom.commitMaxPct` (92%; Windows, and Linux under strict overcommit) of the
 commit limit, on Windows the limit its page files can grow to (each at its maximum, as its volume's free space
 allows). The floor is `open.headroom.floorMb` when set, else `delivery.queue.memoryFloorMb` plus
-`delivery.queue.heavyReserveMb` (4096 + 2048), so a tab opened at the floor still leaves a heavy queued step the room it starts at. A session is counted at
+`delivery.queue.heavyReserveMb` (4096 + 2048), each at most an eighth of the host's RAM (6144 MB from 32 GB up, 4096
+on 16 GB, 2048 on 8 GB), so a tab opened at the floor still leaves a heavy queued step the room it starts at. A session is counted at
 the median running session's Claude Code process tree, else at `open.headroom.sessionMb` (1200 MB): what it holds
 resident against free memory, and what it committed (about twice that) against the commit charge.
 [teamrig sessions](#teamrig-sessions) shows what each one holds and committed. The refusal names the numbers
 (`8000 MB free, 1500 MB of it held for 1 tab still loading, under the 6144 MB a new tab keeps free (...) plus 1200 MB
-for it`): close an idle session, or open it once the tabs loading are up.
+for it (the owner may keep less free, ...)`): close an idle session, open it once the tabs loading are up, or, where
+nothing heavy runs in the queue, the owner lowers the floor in their own terminal with
+`teamrig config set open.headroom.floorMb <MB> --yes` (an owner gate: a resource change).
 
 A team that sets `open.headroom.maxTabs` (unset by default: no cap) has no room for one more tab once that many of its
 sessions run or still load, whatever the host holds: `open`, `hire --yes` (the hire is made with its tab closed),
