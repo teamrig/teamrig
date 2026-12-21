@@ -1,6 +1,5 @@
 import { snapshotDirOf } from '../../budget/snapshot.ts';
 import { LeadTree } from '../../config/lead-tree.ts';
-import { runRecordPathOf } from '../../delivery/detached-runs.ts';
 import { teamRequestsOf } from '../../delivery/line-requests.ts';
 import { burstRushOf } from '../../delivery/line-rush.ts';
 import { deliveryPlaces, detachedDirOf, detachedLogOf, teamPlace } from '../../delivery/places.ts';
@@ -73,7 +72,7 @@ export async function merge(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
           session,
           what: `merge ${branch ?? runtime.cwd}`,
           log: detachedLogOf(delivery, kit.paths, detachedId),
-          record: runRecordPathOf(detachedDirOf(delivery, kit.paths), detachedId),
+          dir: detachedDirOf(delivery, kit.paths),
         });
   const watching = detachedId === undefined ? await watchStarters(runtime, say) : unwatched();
   try {

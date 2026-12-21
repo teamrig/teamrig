@@ -112,6 +112,24 @@ export async function hasParked(files: Pick<Files, 'list'>, dir: string, skip: R
   return (await files.list(dir)).some((name) => name.endsWith(PARKED_SUFFIX) && !isTemporaryName(name) && !skip.has(join(dir, name)));
 }
 
+/**
+ * The id of the step parked in `dir` that waits for run `id` (`queue --after-run`, T7656), or undefined when none
+ * does: the run that ends tells its session that step runs next instead of waking it.
+ */
+export async function parkedAfter(files: Pick<Files, 'list' | 'read'>, dir: string, id: string): Promise<string | undefined> {
+  for (const name of (await files.list(dir)).sort()) {
+    if (!name.endsWith(PARKED_SUFFIX) || isTemporaryName(name)) {
+      continue;
+    }
+    const text = await files.read(join(dir, name));
+    const step = text === undefined ? undefined : parseParked(text);
+    if (step?.after === id) {
+      return step.id;
+    }
+  }
+  return undefined;
+}
+
 /** What claiming the parked folder found: the steps this call took, oldest first, the files that are no step, and how many steps wait on a run. */
 export interface Claimed {
   readonly steps: readonly ParkedStep[];

@@ -31,8 +31,8 @@ export interface RunEnd {
 /** The last line of a run that passed: what lets a step queued after it run. */
 export const PASSED_LAST = 'DONE';
 
-/** Whether the run `end` passed, so a step queued after it runs. */
-export function passed(end: RunEnd): boolean {
+/** Whether the run that ended with `end`'s last line passed, so a step queued after it runs. */
+export function passed(end: Pick<RunEnd, 'last'>): boolean {
   return end.last.startsWith(PASSED_LAST);
 }
 

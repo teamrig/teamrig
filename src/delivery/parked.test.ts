@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { fieldPaths } from '../testing/field-paths.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
-import { claimParked, formatParked, hasParked, park, PARKED_AFTER_FORMAT, PARKED_FORMAT, parkedDirOf, parkedPathOf, parseParked, type ParkedStep } from './parked.ts';
+import { claimParked, formatParked, hasParked, park, parkedAfter, PARKED_AFTER_FORMAT, PARKED_FORMAT, parkedDirOf, parkedPathOf, parseParked, type ParkedStep } from './parked.ts';
 
 const DETACHED = resolve('/', 'deploys', 'detached');
 const DIR = parkedDirOf(DETACHED);
@@ -107,6 +107,15 @@ describe('parking and claiming', () => {
     await park(files, DIR, AFTER);
     assert.deepEqual(await claimParked(files, DIR, async () => false), { steps: [STEP], unreadable: [], held: 1 });
     assert.deepEqual(await claimParked(files, DIR, async () => false), { steps: [AFTER], unreadable: [], held: 0 });
+  });
+
+  it('names the step parked after a run, and none for a run no step follows or a folder that does not exist (T7656)', async () => {
+    const files = new MemoryFiles();
+    assert.equal(await parkedAfter(files, DIR, STEP.id), undefined);
+    await park(files, DIR, STEP);
+    await park(files, DIR, AFTER);
+    await files.write(join(DIR, 'torn.parked.json'), '{"v":2');
+    assert.deepEqual([await parkedAfter(files, DIR, STEP.id), await parkedAfter(files, DIR, AFTER.id), await parkedAfter(files, DIR, LATER.id)], [AFTER.id, undefined, undefined]);
   });
 
   it('finds nothing in a folder that does not exist', async () => {

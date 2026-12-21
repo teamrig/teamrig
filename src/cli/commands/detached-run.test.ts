@@ -34,6 +34,7 @@ function counting(): Reporting & { starts: number } {
     },
     opened: async () => undefined,
     ended: async () => undefined,
+    notRun: async () => undefined,
   };
   return report;
 }
