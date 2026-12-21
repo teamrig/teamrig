@@ -24,46 +24,43 @@ export function nodeHookThread(workerScript: URL): HookThread {
   const worker = new Worker(workerScript);
   let failure: { readonly cause: unknown } | undefined;
   let pending: PendingRun | undefined;
-  let markLoaded: () => void = () => undefined;
-  let markLoadFailed: (cause: unknown) => void = () => undefined;
-  const loaded = new Promise<void>((resolve, reject) => {
-    markLoaded = resolve;
-    markLoadFailed = reject;
+  // The listeners sit in the executor so they settle the load directly; a reject after the load settled does nothing.
+  const loaded = new Promise<void>((markLoaded, markLoadFailed) => {
+    const fail = (cause: unknown): void => {
+      failure ??= { cause };
+      markLoadFailed(failure.cause);
+      pending?.reject(failure.cause);
+      pending = undefined;
+    };
+    worker.on('message', (value: unknown) => {
+      if (!isHookThreadMessage(value)) {
+        fail(new Error('the hook thread sent a message the server cannot read'));
+        return;
+      }
+      switch (value.kind) {
+        case 'loaded':
+          markLoaded();
+          return;
+        case 'load-failed':
+        case 'crashed':
+          fail(new Error(value.message));
+          return;
+        case 'answered': {
+          const answered = pending;
+          pending = undefined;
+          answered?.resolve({ stdout: value.stdout, stderr: value.stderr, exitCode: value.exitCode });
+          return;
+        }
+      }
+    });
+    let thrown: { readonly cause: unknown } | undefined;
+    worker.on('error', (cause: unknown) => {
+      thrown = { cause };
+    });
+    worker.on('exit', (code: number) => fail(thrown === undefined ? new Error(`the hook thread ended with exit ${code}`) : thrown.cause));
   });
   // A thread that fails before any run asks for it must not leave an unhandled rejection.
   loaded.catch(() => undefined);
-  const fail = (cause: unknown): void => {
-    failure ??= { cause };
-    markLoadFailed(failure.cause);
-    pending?.reject(failure.cause);
-    pending = undefined;
-  };
-  worker.on('message', (value: unknown) => {
-    if (!isHookThreadMessage(value)) {
-      fail(new Error('the hook thread sent a message the server cannot read'));
-      return;
-    }
-    switch (value.kind) {
-      case 'loaded':
-        markLoaded();
-        return;
-      case 'load-failed':
-      case 'crashed':
-        fail(new Error(value.message));
-        return;
-      case 'answered': {
-        const answered = pending;
-        pending = undefined;
-        answered?.resolve({ stdout: value.stdout, stderr: value.stderr, exitCode: value.exitCode });
-        return;
-      }
-    }
-  });
-  let thrown: { readonly cause: unknown } | undefined;
-  worker.on('error', (cause: unknown) => {
-    thrown = { cause };
-  });
-  worker.on('exit', (code: number) => fail(thrown === undefined ? new Error(`the hook thread ended with exit ${code}`) : thrown.cause));
   return {
     loaded,
     run: async (run: HookThreadRun) => {
