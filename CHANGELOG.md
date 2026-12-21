@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.594.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.593.0...teamrig-v0.594.0) (2026-12-21)
+
+
+### Features
+
+* **open:** a quiet session closes after 15 min by default, the owner's pick (T7632) ([4a482af](https://github.com/teamrig/teamrig/commit/4a482af63ca631536c57588f7155e616504e6b0b))
+
+
+### Bug Fixes
+
+* **open:** a new tab's memory floor scales with the host's RAM, and the refusal says how to lower it (T7632) ([efd4a9e](https://github.com/teamrig/teamrig/commit/efd4a9ec4f92b4a38e88fa6333f0d081a5b3a43b))
+* **refresh:** a wake sent through a pending restart keeps it armed for that prompt alone ([#2996](https://github.com/teamrig/teamrig/issues/2996)) ([36e10a4](https://github.com/teamrig/teamrig/commit/36e10a432a18fb668c8339ed89334d76d0b20303))
+* **refresh:** hold a pending refresh's compaction to 80% of a large window reported ([#3757](https://github.com/teamrig/teamrig/issues/3757)) ([0eb1094](https://github.com/teamrig/teamrig/commit/0eb1094b1ca47d0b2a8d9963522345de41fd7b7f))
+* **register:** a security card parked on the leader's wait keeps its owner parts ([#2197](https://github.com/teamrig/teamrig/issues/2197)) ([f4cfac8](https://github.com/teamrig/teamrig/commit/f4cfac89327cf71b4bcf78b1f9adefe6564bdcb2))
+* **restore:** a slow environment broadcast no longer fails the Windows PATH write ([70bf035](https://github.com/teamrig/teamrig/commit/70bf035a26118aeefa5c67340754e9bef8745617))
+* **wake:** wake through a restart the tab still holds past a short grace ([#2996](https://github.com/teamrig/teamrig/issues/2996)) ([ff34cb1](https://github.com/teamrig/teamrig/commit/ff34cb1ff2efe419c1b51770a0cd9b546b81379e))
+
 ## [0.593.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.592.0...teamrig-v0.593.0) (2026-12-21)
 
 
