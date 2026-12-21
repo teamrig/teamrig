@@ -7,6 +7,7 @@ import { parseVersion } from '../../core/release-version.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import { proofOf } from '../../serve/credentials.ts';
 import { OPEN_CODE_KEY, OPEN_PATH, PROOF_NONCE_KEY, PROOF_PATH } from '../../serve/gate.ts';
+import { HOOK_ANSWER_MAC_HEADER, HOOK_MAC_HEADER, HOOK_NONCE_HEADER, HOOK_PATH, hookRequestMac, isHookAnswerMac } from '../../serve/hook-signing.ts';
 import type { ServeReply, ServeRequest } from '../../serve/listener.ts';
 import { parseServeRecord, serveRecordText, type ServeRecord } from '../../serve/record.ts';
 import { CLI_PID, CliHarness, KIT, type CliResult } from '../../testing/cli-harness.ts';
@@ -122,6 +123,37 @@ describe('teamrig serve', () => {
       assert.equal(serve.records.get(HOOK_KEY_PATH), other);
     });
 
+    it('runs a hook call signed with its hook key on its hook threads, the variables cut to the allowlist, and closes them at its end', async () => {
+      const kit = new CliHarness();
+      const call = { argv: ['hook', 'guards', '--host', 'claude-code'], stdin: '{}', cwd: '/work/app', env: { PATH: '/usr/bin', NOT_A_HOOK_VARIABLE: 'kept out' }, callerPid: 4100, parentPid: 4000 };
+      const body = JSON.stringify(call);
+      let status = 0;
+      let signedAnswer = false;
+      const { serve, signals, sleep } = world([
+        async (machine) => {
+          const handler = machine.handler;
+          assert.ok(handler !== undefined, 'the service listens');
+          const nonce = 'hook-nonce-0123456789';
+          const headers = new Map([
+            ['host', `127.0.0.1:${machine.port}`],
+            [HOOK_NONCE_HEADER, nonce],
+            [HOOK_MAC_HEADER, hookRequestMac('minted-2', nonce, body)],
+          ]);
+          const reply = await handler({ method: 'POST', path: HOOK_PATH, query: new URLSearchParams(), headers, readBody: fakeBodyReader(body) });
+          status = statusOf(reply);
+          const mac = reply.kind === 'answer' ? reply.headers[HOOK_ANSWER_MAC_HEADER] : undefined;
+          signedAnswer = mac !== undefined && isHookAnswerMac('minted-2', nonce, bodyOf(reply), mac);
+        },
+      ]);
+      serve.hookOutcome = { kind: 'ran', stdout: '{"decision":"allow"}\n', stderr: '', exitCode: 0 };
+      const result = await kit.run(['serve'], { serve: serve.ports, signals, sleep });
+      assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+      assert.deepEqual([status, signedAnswer], [200, true]);
+      assert.deepEqual(serve.hookCalls, [{ ...call, env: { PATH: '/usr/bin' } }]);
+      assert.equal(serve.hookPoolScripts.length, 1);
+      assert.equal(serve.hookPoolsClosed, 1, 'its hook threads stop at its end');
+    });
+
     it('listens on the port --port names', async () => {
       const kit = new CliHarness();
       const { serve, signals, sleep } = world();
@@ -138,6 +170,7 @@ describe('teamrig serve', () => {
       assert.equal(result.code, EXIT.refused);
       assert.match(result.stderr.join('\n'), /^REFUSED 127\.0\.0\.1:4321 could not be listened on .*name a free one with --port, or leave it out for any$/u);
       assert.deepEqual(serve.privateWrites, []);
+      assert.equal(serve.hookPoolsClosed, serve.hookPoolScripts.length, 'a refused start leaves no hook thread running');
     });
 
     it('judges the kit home before it listens, and starts in one that is the user\'s alone', async () => {
