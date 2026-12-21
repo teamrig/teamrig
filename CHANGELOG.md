@@ -1,5 +1,68 @@
 # Changelog
 
+## [0.590.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.589.0...teamrig-v0.590.0) (2026-12-21)
+
+
+### Features
+
+* **budget:** the root asks one week trim card for its tree, and each sub-team's day start moves its own part once (T7480) ([2b256ff](https://github.com/teamrig/teamrig/commit/2b256ffea8cb79f02bada5ce51ee0a249bb0127c))
+* **cli:** a command may be three words (T7373) ([5b133a6](https://github.com/teamrig/teamrig/commit/5b133a65ea6d91e49f7e01926bf00e9e482c4817))
+* **cli:** a team in a shared tree trims only its part of the tree's need, and the dry run prints the split (T7480) ([e84fce4](https://github.com/teamrig/teamrig/commit/e84fce4bac059361477c02402b9014acf505a515))
+* **cli:** advisory collaborators moves under the github group (T7373) ([8310ca1](https://github.com/teamrig/teamrig/commit/8310ca12179cb14dc7116a6e91c0c1307ec980e3))
+* **cli:** pick each sub-team's part of the tree's trim in its own register, the owner's keeps held (T7480) ([4447cd0](https://github.com/teamrig/teamrig/commit/4447cd05917e3cb0964808ec27e471bd566a8440))
+* **cli:** read the week trim of the whole team tree, each team's forecast against its share, split by overrun (T7480) ([08b6811](https://github.com/teamrig/teamrig/commit/08b681141d4e3c1ed880d4b279009f8522900389))
+* **cli:** register advisory collaborators as a write command with its usage lines (T7373) ([54a095b](https://github.com/teamrig/teamrig/commit/54a095b79777ebcb123dc9180b387699acc1467b))
+* **cli:** the advisory collaborators handler: preview, approved add, removal, each other seat kept (T7373) ([2e558e8](https://github.com/teamrig/teamrig/commit/2e558e8ff912c3f284c812c9c0b2e87f8e22c5bc))
+* **cli:** update takes the card flags and tells the task's owner who edited the card ([#3699](https://github.com/teamrig/teamrig/issues/3699)) ([5ddb6d8](https://github.com/teamrig/teamrig/commit/5ddb6d814d040f0cc025b7b09450fdca69fcc0f9))
+* **github:** gh runner takes the open advisories' read and one advisory's collaborator lists (T7373) ([b36d3b3](https://github.com/teamrig/teamrig/commit/b36d3b3b1a9493e8439207bc0ed08f1afd3ccf93))
+* **github:** the tracker port reads open security advisories and sets who collaborates on one (T7373) ([6ff3d3e](https://github.com/teamrig/teamrig/commit/6ff3d3e82d7497314ed8321a26a1b3d55154b5e0))
+* **hooks:** the handover guard lets a session write only its own &lt;id&gt;/&lt;id&gt;.md (T6412) ([15fd796](https://github.com/teamrig/teamrig/commit/15fd796960c6b76f0463390bad4fc253740fea4c))
+* **issues:** plan an advisory collaborator change as whole lists, each other user and team kept (T7373) ([d1fd1d2](https://github.com/teamrig/teamrig/commit/d1fd1d211ea16f5ae8cc6dfb6adbf39c6ed7e9d2))
+* **open:** a session's running tabs read from its launchers, not its record (T7569) ([96c8b53](https://github.com/teamrig/teamrig/commit/96c8b531a3bb0333baf49c7a3ee87710288a712e))
+* **open:** grant a write-limited start its own handover folder as a write root (T6412) ([fb242d9](https://github.com/teamrig/teamrig/commit/fb242d9343ffa7fe162cf40d5059c92e71fad17a))
+* **refresh:** keep each session's handover in a folder of its own (T6412) ([0280e75](https://github.com/teamrig/teamrig/commit/0280e753f43f42e34c24bd92c5822166047f39cf))
+* **register:** a leader edits the card of a task waiting on the owner ([#3699](https://github.com/teamrig/teamrig/issues/3699)) ([e85e658](https://github.com/teamrig/teamrig/commit/e85e6587a8458cd77440d3bdb7a6074412cc0482))
+* **register:** an approval's note names a login only as a whole word, case aside (T7373) ([ea7746b](https://github.com/teamrig/teamrig/commit/ea7746b63190f812a98669c92850fe30902222b0))
+* **register:** split the week trim's need over a team tree, over-share teams first, off teams kept out (T7480) ([7a45b5a](https://github.com/teamrig/teamrig/commit/7a45b5a7a31aa4edd14777f3bf638cc5b65eb9fe))
+* **register:** the week trim card of a team tree asks every team's moves on one card, grouped by team (T7480) ([a1869f6](https://github.com/teamrig/teamrig/commit/a1869f61ddf4ba1c0b546edd99a1c6026936a17c))
+* **register:** the week trim record holds each sub-team's part, and a sub-team plans its part's moves once (T7480) ([2e20f17](https://github.com/teamrig/teamrig/commit/2e20f176cbdb7299c497b2573c46b5415522f0e5))
+* **rules:** rule 4 has a found defect, and each real risk, added as a task with its issue that turn (T7073) ([63c5072](https://github.com/teamrig/teamrig/commit/63c50724bac744b3d2736c2537f5db22b46edbbc))
+
+
+### Bug Fixes
+
+* **antigravity-cli:** run hook lines through the kit launcher ([#2936](https://github.com/teamrig/teamrig/issues/2936)) ([f2768c6](https://github.com/teamrig/teamrig/commit/f2768c68847655136edee8689b6a62fe90114694))
+* **budget:** the day start trims nothing for a team with no week plan in force, never refuses (T7480) ([ddfcaaa](https://github.com/teamrig/teamrig/commit/ddfcaaa6a49d46ce0be3946f199a0ba47f4c249e))
+* **chat:** redaction removes format characters first, and cuts shortened private IPv6 addresses and home folders with a space in their name ([#3613](https://github.com/teamrig/teamrig/issues/3613)) ([f2cbd78](https://github.com/teamrig/teamrig/commit/f2cbd78fd3f07a45285a3cb4636f0191358e652c))
+* **close:** close ends a session's second tab, found by its launcher, and keeps its own (T7569) ([6f0b99b](https://github.com/teamrig/teamrig/commit/6f0b99b1a1aaf8daf84b895eb55a5df8ed95b455))
+* **docs:** the command-line check reads a three-word command, as the CLI does (T7373) ([0e0e78b](https://github.com/teamrig/teamrig/commit/0e0e78ba272eed1a3abef79d23582afcae2490f6))
+* **doctor:** read a deny-rules file once whatever its spelling on the OS (T6460) ([16fb004](https://github.com/teamrig/teamrig/commit/16fb004346a7a00883d21dbc19d98c0e79d9a572))
+* **hooks:** a hook refusal's triage line names the first 3 tasks in progress, then how many more ([bc1d0d8](https://github.com/teamrig/teamrig/commit/bc1d0d873876ead524751aaad4f499abbf45991e))
+* **hooks:** the approval rank comes from each host's declared order, not a fixed list (T7504) ([4681ad3](https://github.com/teamrig/teamrig/commit/4681ad3f60ed33808ac871ee5eb9700cd6103ae0))
+* **idle:** the idle pass judges at most 8 sessions at once and takes no second look past the wake check's deadline ([#2901](https://github.com/teamrig/teamrig/issues/2901)) ([a258838](https://github.com/teamrig/teamrig/commit/a258838a155e26eefbfe26f9dcf1bd99b91086b5))
+* **install:** the task UI's marketplace is added from teamrig/ui, its new repository name (T6212) ([e7345fa](https://github.com/teamrig/teamrig/commit/e7345fa8ceffdf50b57790344a00a57af20554a7))
+* **kit:** a Windows install mark run stopped at its time limit says it timed out, not no output (T7340) ([aef0b12](https://github.com/teamrig/teamrig/commit/aef0b12923344b1c789fd809013952ab1ca69ed4))
+* **meetings:** a booked meeting started from outside the met session's own agent wakes its tab (T7553) ([abfc6e3](https://github.com/teamrig/teamrig/commit/abfc6e363a6127c014ff4a3c3df108103145b073))
+* **open:** a tab its launcher runs counts as the session's live run when its record names an ended process (T7569) ([608239b](https://github.com/teamrig/teamrig/commit/608239b9bf0f8f20a0475ad58fda5edc9530815b))
+* **push-guard:** read make's shortest --file prefixes, and podman's --remote as a flag ([b84663a](https://github.com/teamrig/teamrig/commit/b84663af2476ca8a7bb766cbc2987b2868e0f604))
+* **register:** a sub-team applying its part of the week trim re-runs the keep rules in its own register (T7480) ([f38418f](https://github.com/teamrig/teamrig/commit/f38418f3f8daab55104c664c7f4df606ebb3b7d4))
+* **secret-guard:** a camelCase password field name marks its value ([cdd8fed](https://github.com/teamrig/teamrig/commit/cdd8fed5bce97fe1cf5e3282811ec4c333c0236d))
+* **secret-guard:** a YAML line inside a code string ends its value where the string closes (T7412) ([a6d3e9e](https://github.com/teamrig/teamrig/commit/a6d3e9e0bac15287ab3d22bb8916c8a53d5b3032)), closes [#3641](https://github.com/teamrig/teamrig/issues/3641)
+* **secret-guard:** redactor treats password-field values in form dumps as secret-like ([02e524d](https://github.com/teamrig/teamrig/commit/02e524d94388692b844175f5b6886bd2375610da))
+* **secret-guard:** the brace scan looks inside a span that does not parse ([86468fe](https://github.com/teamrig/teamrig/commit/86468feb8cbb53447acd3077a082684fb93ca162))
+* **secret-guard:** the brace scan walks objects after up to 32 stray braces ([c167c86](https://github.com/teamrig/teamrig/commit/c167c86c7547157d86807acfcb4a8f22c32f2565))
+* **secret-guard:** the form-field finder names each value as the result shows it ([fb83305](https://github.com/teamrig/teamrig/commit/fb833057de1abbebddf3b9955afee15160e0922d))
+* **secret-guard:** the form-field finder takes whole values and named attributes only ([9f9de33](https://github.com/teamrig/teamrig/commit/9f9de3395af66ce04e25fe645f9c240e2be99c8b))
+* **secret-guard:** the form-field finder walks JSON past a brace that never closes ([500e30e](https://github.com/teamrig/teamrig/commit/500e30e7b8b7b580140759bb9fbf0a6e365e85e1))
+* **secret-guard:** the form-field walk reads a parsed dump at any depth, with a stack of its own ([a6ac267](https://github.com/teamrig/teamrig/commit/a6ac267fbdeca8a51bd4511cb2a9f1af58b0c3e3))
+* **ship:** the pane's ship profile is keyed teamrig/ui, its old names kept as aliases (T6212) ([0b8fd41](https://github.com/teamrig/teamrig/commit/0b8fd41ef9690f0e03279320ecc7318dfcef95b1))
+* **ui:** the pinned UI release is fetched from teamrig/ui, its repository's new name (T6212) ([a844ab6](https://github.com/teamrig/teamrig/commit/a844ab60fc879e96229f4259ffb094e6f2794205))
+
+
+### Performance Improvements
+
+* **statusline:** the status line launcher runs the lean entry in its own process (T7567) ([b0d2385](https://github.com/teamrig/teamrig/commit/b0d2385d278a87387cdab0ee466cca0ed2a50760))
+
 ## [0.589.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.588.0...teamrig-v0.589.0) (2026-12-20)
 
 
