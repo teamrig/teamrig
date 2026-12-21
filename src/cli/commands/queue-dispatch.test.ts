@@ -2,7 +2,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import type { HostSource } from '../../composition/host-ports.ts';
-import { park, PARKED_FORMAT, parkedDirOf, parkedPathOf, type ParkedStep } from '../../delivery/parked.ts';
+import { formatRunRecord, RUN_RECORD_FORMAT, runRecordPathOf } from '../../delivery/detached-runs.ts';
+import { park, PARKED_AFTER_FORMAT, PARKED_FORMAT, parkedDirOf, parkedPathOf, type ParkedStep } from '../../delivery/parked.ts';
+import { keepRunEnd, RUN_END_FORMAT } from '../../delivery/run-ends.ts';
 import { CliHarness, CLI_PID, KIT } from '../../testing/cli-harness.ts';
 import { FakeProcesses } from '../../testing/fake-processes.ts';
 import { FakeSessionProcesses } from '../../testing/fake-session-processes.ts';
@@ -248,6 +250,61 @@ describe('queue --dispatch (T4093)', () => {
     await runDispatcher(kit, recording(seen, gate));
     assert.deepEqual(seen.map(({ id }) => id), [BUILD.id, TEST.id]);
     assert.ok(kit.clock.now() - start >= DISPATCH_POLL_MS);
+  });
+});
+
+describe('a step queued after a run (T7656)', () => {
+  const PUSH: ParkedStep = { ...stepOf('20300108-100002-3', 'push', resolve('/', 'work', 'api'), '2030-01-08T10:00:02.000Z'), v: PARKED_AFTER_FORMAT, after: BUILD.id };
+
+  it('waits parked while the run it follows runs here, and starts once that run wrote its end', async () => {
+    const kit = new CliHarness();
+    await park(kit.files, PARKED, BUILD);
+    await park(kit.files, PARKED, PUSH);
+    const seen: Seen[] = [];
+    let ended = false;
+    const run: StepRun = async (args, runtime) => {
+      const id = args.flags.get('detached-run');
+      seen.push({ id, cwd: runtime.cwd, env: runtime.env });
+      if (id === BUILD.id) {
+        assert.equal(await kit.files.read(parkedPathOf(PARKED, PUSH.id)) === undefined, false, 'the push is still parked while the build runs');
+        await kit.clock.sleep(DISPATCH_POLL_MS * 3);
+        assert.equal(await kit.files.read(parkedPathOf(PARKED, PUSH.id)) === undefined, false, 'and still after several polls');
+        await keepRunEnd(kit.files, DETACHED, { v: RUN_END_FORMAT, id, session: 'alpha', last: 'DONE exit 0', endedAt: new Date(kit.clock.now()).toISOString() });
+        ended = true;
+      } else {
+        assert.equal(ended, true, 'the push starts only after the build ended');
+      }
+      return EXIT.ok;
+    };
+    const { lines } = await runDispatcher(kit, run);
+    assert.deepEqual(seen.map(({ id }) => id), [BUILD.id, PUSH.id]);
+    assert.equal(lines.at(-1), 'dispatcher ends: nothing parked or running');
+  });
+
+  it('waits while the run it follows has the record of a live process, and starts once that process is gone', async () => {
+    const kit = new CliHarness();
+    const sessionProcesses = new FakeSessionProcesses().add({ pid: 5150, parentPid: 1, name: 'node', commandLine: 'node main.js queue --dispatch' });
+    await kit.files.write(runRecordPathOf(DETACHED, BUILD.id), formatRunRecord({ v: RUN_RECORD_FORMAT, command: 'queue', id: BUILD.id, team: 'app', session: 'alpha', what: 'build', log: BUILD.log, pid: 5150, startedAt: '2030-01-08T10:00:00.000Z' }));
+    await park(kit.files, PARKED, PUSH);
+    const start = kit.clock.now();
+    const dying = kit.clock.sleep(DISPATCH_POLL_MS * 2).then(() => sessionProcesses.exit(5150));
+    const seen: Seen[] = [];
+    await runDispatcher(kit, recording(seen), { sessionProcesses });
+    await dying;
+    assert.deepEqual(seen.map(({ id }) => id), [PUSH.id]);
+    assert.ok(kit.clock.now() - start >= DISPATCH_POLL_MS * 2, 'it started only once the live run was gone');
+  });
+
+  it('starts at once after a run with no end, parked file or live record: that run itself says it was not run', async () => {
+    const kit = new CliHarness();
+    await park(kit.files, PARKED, PUSH);
+    const seen: Seen[] = [];
+    const start = kit.clock.now();
+    let startedAfter: number | undefined;
+    await runDispatcher(kit, recording(seen, async () => {
+      startedAfter = kit.clock.now() - start;
+    }));
+    assert.deepEqual([seen.map(({ id }) => id), startedAfter], [[PUSH.id], 0]);
   });
 });
 
