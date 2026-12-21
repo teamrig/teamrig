@@ -1,9 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { request as httpRequest } from 'node:http';
 import { FakeClock } from '../testing/fake-clock.ts';
+import { fakeBodyReader } from '../testing/serve-request.ts';
 import { serveApp, textAnswer } from './app.ts';
 import { isProof, ServeCredentials } from './credentials.ts';
-import type { ServeHandler } from './listener.ts';
+import type { BodyRead, ServeHandler } from './listener.ts';
 import { nodeAskOneTimeCode, nodeAskProof, nodeLocalListener, serveRequestOf } from './node-listener.ts';
 
 const TOKEN = 'a-start-token';
@@ -130,10 +132,87 @@ describe('nodeAskOneTimeCode', () => {
 
 describe('serveRequestOf', () => {
   it('reads the path and query, lower-cases header names and joins a header sent twice', () => {
-    const read = serveRequestOf('GET', '/api/read?team=t1&documents=tasks', { Host: '127.0.0.1:1', 'x-twice': ['a', 'b'] });
+    const read = serveRequestOf('GET', '/api/read?team=t1&documents=tasks', { Host: '127.0.0.1:1', 'x-twice': ['a', 'b'] }, fakeBodyReader());
     assert.equal(read.path, '/api/read');
     assert.equal(read.query.get('team'), 't1');
     assert.equal(read.headers.get('host'), '127.0.0.1:1');
     assert.equal(read.headers.get('x-twice'), 'a, b');
+  });
+});
+
+/** How a spec's client sends its body: whole with its length, in chunks with none, or a first part and then nothing. */
+type Sending =
+  | { readonly kind: 'whole'; readonly text: string }
+  | { readonly kind: 'chunked'; readonly parts: readonly string[] }
+  | { readonly kind: 'stalled'; readonly first: string };
+
+const CAP = 16;
+const WAIT_MS = 300;
+
+/** What a route reading the body with {@link CAP} and {@link WAIT_MS} gets, twice, for a body sent as `sending` says. */
+async function bodyReadOf(sending: Sending): Promise<readonly [BodyRead, BodyRead]> {
+  let reads: Promise<readonly [BodyRead, BodyRead]> | undefined;
+  const listening = await nodeLocalListener.listen(0, async (request) => {
+    const first = request.readBody(CAP, WAIT_MS);
+    reads = Promise.all([first, request.readBody(CAP, WAIT_MS)]);
+    await first;
+    return textAnswer(200, 'read\n');
+  });
+  try {
+    await new Promise<void>((done) => {
+      const headers = sending.kind === 'whole' ? { 'content-length': Buffer.byteLength(sending.text) } : {};
+      const client = httpRequest({ host: '127.0.0.1', port: listening.port, method: 'POST', path: '/', headers }, (response) => {
+        response.resume();
+        response.once('end', done);
+      });
+      client.once('error', () => done());
+      if (sending.kind === 'whole') {
+        client.end(sending.text);
+      } else if (sending.kind === 'chunked') {
+        for (const part of sending.parts) {
+          client.write(part);
+        }
+        client.end();
+      } else {
+        client.write(sending.first);
+      }
+    });
+    assert.ok(reads !== undefined, 'the handler ran');
+    return await reads;
+  } finally {
+    await listening.close();
+  }
+}
+
+function textOf(read: BodyRead): string {
+  assert.equal(read.kind, 'read');
+  return read.kind === 'read' ? new TextDecoder().decode(read.bytes) : '';
+}
+
+describe('nodeBodyReader', () => {
+  it('reads a body within the cap, and a second read answers as the first', async () => {
+    const [first, second] = await bodyReadOf({ kind: 'whole', text: '{"a":1}' });
+    assert.equal(textOf(first), '{"a":1}');
+    assert.equal(second, first);
+  });
+
+  it('reads a chunked body with no length that stays within the cap', async () => {
+    const [first] = await bodyReadOf({ kind: 'chunked', parts: ['12345', '678'] });
+    assert.equal(textOf(first), '12345678');
+  });
+
+  it('is too large by a Content-Length past the cap, and the answer still goes out', async () => {
+    const [first] = await bodyReadOf({ kind: 'whole', text: 'x'.repeat(CAP + 1) });
+    assert.deepEqual(first, { kind: 'too-large' });
+  });
+
+  it('is too large once the bytes of a body with no length pass the cap', async () => {
+    const [first] = await bodyReadOf({ kind: 'chunked', parts: ['x'.repeat(CAP), 'y'] });
+    assert.deepEqual(first, { kind: 'too-large' });
+  });
+
+  it('fails when the body is not whole within the wait, and still answers', async () => {
+    const [first] = await bodyReadOf({ kind: 'stalled', first: 'part' });
+    assert.deepEqual(first, { kind: 'failed' });
   });
 });

@@ -12,6 +12,7 @@ import { parseServeRecord, serveRecordText, type ServeRecord } from '../../serve
 import { CLI_PID, CliHarness, KIT, type CliResult } from '../../testing/cli-harness.ts';
 import { FakeFolderPrivacy } from '../../testing/fake-folder-privacy.ts';
 import { FAKE_FREE_PORT, FakeServe } from '../../testing/fake-serve.ts';
+import { fakeBodyReader } from '../../testing/serve-request.ts';
 import { seedKitHome } from '../../testing/kit-home.ts';
 import { EXIT } from '../runtime.ts';
 import { hookKeyText } from './serve.ts';
@@ -46,7 +47,7 @@ function world(steps: readonly Step[] = []): { readonly serve: FakeServe; readon
 async function ask(serve: FakeServe, path: string, query: Record<string, string> = {}): Promise<ServeReply> {
   const handler = serve.handler;
   assert.ok(handler !== undefined, 'the service listens');
-  const request: ServeRequest = { method: 'GET', path, query: new URLSearchParams(query), headers: new Map([['host', `127.0.0.1:${serve.port}`]]) };
+  const request: ServeRequest = { method: 'GET', path, query: new URLSearchParams(query), headers: new Map([['host', `127.0.0.1:${serve.port}`]]), readBody: fakeBodyReader() };
   return handler(request);
 }
 

@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { fakeBodyReader } from '../testing/serve-request.ts';
 import { changedFrame, helloFrame, type DocumentRevision } from '../interface/index.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { SECURITY_HEADERS } from './app.ts';
@@ -9,7 +10,7 @@ import type { ServeReply, ServeRequest, StreamSink } from './listener.ts';
 const PASS_MS = 1_000;
 
 function request(query: string, method = 'GET'): ServeRequest {
-  return { method, path: EVENTS_PATH, query: new URLSearchParams(query), headers: new Map() };
+  return { method, path: EVENTS_PATH, query: new URLSearchParams(query), headers: new Map(), readBody: fakeBodyReader() };
 }
 
 function revisions(tasks: string, plan: string): DocumentRevision[] {

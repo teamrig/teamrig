@@ -1,11 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { fakeBodyReader } from '../testing/serve-request.ts';
 import { SECURITY_HEADERS } from './app.ts';
 import type { ServeReply, ServeRequest } from './listener.ts';
 import { readRoute, type ReadOutcome } from './read-route.ts';
 
 function request(method: string, query = ''): ServeRequest {
-  return { method, path: '/api/read', query: new URLSearchParams(query), headers: new Map() };
+  return { method, path: '/api/read', query: new URLSearchParams(query), headers: new Map(), readBody: fakeBodyReader() };
 }
 
 function answered(reply: ServeReply): Extract<ServeReply, { kind: 'answer' }> {

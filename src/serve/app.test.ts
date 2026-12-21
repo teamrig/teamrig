@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { fakeBodyReader } from '../testing/serve-request.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { OPEN_CODE_PATH, SECURITY_HEADERS, serveApp, textAnswer, type Route } from './app.ts';
 import { isProof, ServeCredentials } from './credentials.ts';
@@ -14,7 +15,7 @@ function bearer(token: string): string {
 }
 
 function request(path: string, headers: Record<string, string> = {}, method = 'GET', query = ''): ServeRequest {
-  return { method, path, query: new URLSearchParams(query), headers: new Map(Object.entries({ host: `127.0.0.1:${PORT}`, ...headers })) };
+  return { method, path, query: new URLSearchParams(query), headers: new Map(Object.entries({ host: `127.0.0.1:${PORT}`, ...headers })), readBody: fakeBodyReader() };
 }
 
 const NO_PAGE: Route = async () => textAnswer(404, 'no such path\n');
