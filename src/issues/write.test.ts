@@ -4,8 +4,7 @@ import { SecretScanner } from '../core/secrets.ts';
 import { FAKE_VIEWER, FakeIssueHost } from '../testing/fake-issue-host.ts';
 import { codeHostOnly, trackerOnly } from '../testing/split-hosts.ts';
 import { areaLabelSpec } from './managed-labels.ts';
-import { editIssueBody, editPostedComment, labelIssue, type CommentEditEnd, labelRefusal, MAX_COMMENT, MAX_LABEL, postRefusal, reopenIssue, transferIssue, writeIssue, type IssueWrite, type LabelWrite } from './write.ts';
-import type { IssueTarget } from './host.ts';
+import { editIssueBody, editPostedComment, labelIssue, type CommentEditEnd, labelRefusal, MAX_COMMENT, MAX_LABEL, postRefusal, reopenIssue, transferIssue, writeIssue, type IssueWrite, type LabelWrite, type TransferEnd } from './write.ts';
 
 const TARGET = { repo: 'acme/web', number: 7 };
 
@@ -182,17 +181,17 @@ describe('reopenIssue', () => {
 });
 
 /** Runs a move of TARGET to `toRepo` on `host`, giving the place it holds now and the lines it said. */
-async function transfer(host: FakeIssueHost, toRepo: string, confirmed = true): Promise<{ moved: IssueTarget | undefined; lines: string[] }> {
+async function transfer(host: FakeIssueHost, toRepo: string, confirmed = true): Promise<{ end: TransferEnd; lines: string[] }> {
   const lines: string[] = [];
-  const moved = await transferIssue(trackerOnly(host), { target: TARGET, toRepo, confirmed }, (line) => lines.push(line));
-  return { moved, lines };
+  const end = await transferIssue(trackerOnly(host), { target: TARGET, toRepo, confirmed }, (line) => lines.push(line));
+  return { end, lines };
 }
 
 describe('transferIssue', () => {
   it('reaches both repositories for a write, then moves the issue, saying where it is now', async () => {
     const host = new FakeIssueHost();
     assert.deepEqual(await transfer(host, 'acme/ui'), {
-      moved: { repo: 'acme/ui', number: 107 },
+      end: { kind: 'moved', target: { repo: 'acme/ui', number: 107 } },
       lines: ['ACCESS acme: writes as the test', 'ACCESS acme: writes as the test', 'MOVED acme/web#7 -> acme/ui#107'],
     });
     assert.deepEqual(host.calls, [{ kind: 'transfer', target: TARGET, toRepo: 'acme/ui' }]);
@@ -200,29 +199,29 @@ describe('transferIssue', () => {
 
   it('only says the move when it is not confirmed, writing nothing', async () => {
     const host = new FakeIssueHost();
-    assert.deepEqual((await transfer(host, 'acme/ui', false)).lines.slice(2), ['WOULD MOVE acme/web#7 -> acme/ui: rerun with --yes to move it']);
+    assert.deepEqual((await transfer(host, 'acme/ui', false)), { end: { kind: 'said' }, lines: ['ACCESS acme: writes as the test', 'ACCESS acme: writes as the test', 'WOULD MOVE acme/web#7 -> acme/ui: rerun with --yes to move it'] });
     assert.deepEqual(host.calls, []);
   });
 
   it('writes nothing, not reaching the host, on a tracker that cannot move an issue or to the repository it is in', async () => {
     const without = new FakeIssueHost().withoutTransfer();
-    assert.deepEqual(await transfer(without, 'acme/ui'), { moved: undefined, lines: ['FAILED acme/web#7: its tracker cannot move an issue to another repository; nothing was written'] });
+    assert.deepEqual(await transfer(without, 'acme/ui'), { end: { kind: 'failed' }, lines: ['FAILED acme/web#7: its tracker cannot move an issue to another repository; nothing was written'] });
     const host = new FakeIssueHost();
-    assert.deepEqual(await transfer(host, 'ACME/Web'), { moved: undefined, lines: ['FAILED acme/web#7: it is in ACME/Web already; nothing was written'] });
+    assert.deepEqual(await transfer(host, 'ACME/Web'), { end: { kind: 'failed' }, lines: ['FAILED acme/web#7: it is in ACME/Web already; nothing was written'] });
     assert.deepEqual([...without.calls, ...host.calls], []);
   });
 
   it('moves nothing when a repository cannot be reached for a write', async () => {
     const host = new FakeIssueHost().unreachable('the keyring is locked');
-    assert.deepEqual((await transfer(host, 'acme/ui')).lines, ['FAILED acme/web#7: the keyring is locked; nothing was written']);
+    assert.deepEqual(await transfer(host, 'acme/ui'), { end: { kind: 'failed' }, lines: ['FAILED acme/web#7: the keyring is locked; nothing was written'] });
     assert.deepEqual(host.calls, []);
   });
 
   it("says the tracker's refusal as nothing written, and its failure as it is", async () => {
     const refused = await transfer(new FakeIssueHost().failsTransfer({ kind: 'refused', reason: 'a pull request cannot be moved' }), 'acme/ui');
-    assert.deepEqual(refused, { moved: undefined, lines: ['ACCESS acme: writes as the test', 'ACCESS acme: writes as the test', 'FAILED acme/web#7: a pull request cannot be moved; nothing was written'] });
+    assert.deepEqual(refused, { end: { kind: 'failed' }, lines: ['ACCESS acme: writes as the test', 'ACCESS acme: writes as the test', 'FAILED acme/web#7: a pull request cannot be moved; nothing was written'] });
     const failed = await transfer(new FakeIssueHost().failsTransfer({ kind: 'failed', reason: 'HTTP 502' }), 'acme/ui');
-    assert.deepEqual(failed.lines.slice(2), ['FAILED acme/web#7: HTTP 502']);
+    assert.deepEqual(failed, { end: { kind: 'failed' }, lines: ['ACCESS acme: writes as the test', 'ACCESS acme: writes as the test', 'FAILED acme/web#7: HTTP 502'] });
   });
 });
 

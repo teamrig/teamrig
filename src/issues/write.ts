@@ -383,40 +383,45 @@ export interface TransferWrite {
  * Moves `write.target` to `write.toRepo` through `host`, one line said for each step: ACCESS for each repository,
  * then MOVED with the place it holds now, WOULD MOVE when not confirmed, or FAILED with the reason. A tracker without
  * the move capability is refused before anything is reached, as is a move to the repository it is in; both
- * repositories are reached for a write first, so an access that cannot write to either moves nothing. The place it
- * holds now when it moved, else undefined.
+ * repositories are reached for a write first, so an access that cannot write to either moves nothing. Ends `moved`
+ * with the place it holds now, `said` when only said as not confirmed, else `failed`.
  */
-export async function transferIssue(host: HostAccess & Transferable, write: TransferWrite, say: (line: string) => void): Promise<IssueTarget | undefined> {
+export async function transferIssue(host: HostAccess & Transferable, write: TransferWrite, say: (line: string) => void): Promise<TransferEnd> {
   const shown = targetText(write.target);
   const transfers = host.transfers;
   if (transfers === undefined) {
     say(`FAILED ${shown}: its tracker cannot move an issue to another repository; nothing was written`);
-    return undefined;
+    return FAILED_TRANSFER;
   }
   if (write.toRepo.toLowerCase() === write.target.repo.toLowerCase()) {
     say(`FAILED ${shown}: it is in ${write.toRepo} already; nothing was written`);
-    return undefined;
+    return FAILED_TRANSFER;
   }
   for (const repo of new Set([write.target.repo, write.toRepo])) {
     const reach = await host.reach(repo, 'write');
     if (reach.kind === 'unreachable') {
       say(`FAILED ${shown}: ${reach.reason}; nothing was written`);
-      return undefined;
+      return FAILED_TRANSFER;
     }
     say(`ACCESS ${reach.access}`);
   }
   if (!write.confirmed) {
     say(`WOULD MOVE ${shown} -> ${write.toRepo}: rerun with --yes to move it`);
-    return undefined;
+    return { kind: 'said' };
   }
   const moved = await transfers.transferIssue(write.target, write.toRepo);
   if (moved.kind !== 'moved') {
     say(`FAILED ${shown}: ${moved.reason}${moved.kind === 'refused' ? '; nothing was written' : ''}`);
-    return undefined;
+    return FAILED_TRANSFER;
   }
   say(`MOVED ${shown} -> ${targetText(moved.target)}`);
-  return moved.target;
+  return { kind: 'moved', target: moved.target };
 }
+
+/** How a move ended: moved to the place it holds now, only said (not confirmed), or failed with its reason said. */
+export type TransferEnd = { readonly kind: 'moved'; readonly target: IssueTarget } | { readonly kind: 'said' } | { readonly kind: 'failed' };
+
+const FAILED_TRANSFER: TransferEnd = { kind: 'failed' };
 
 /** The host's id of the issue a duplicate close names, or why it cannot be named: the host has no such issue, or the read failed. */
 async function duplicateIdOf(host: IssueStore, original: IssueTarget): Promise<{ readonly kind: 'found'; readonly id: number } | { readonly kind: 'refused'; readonly reason: string }> {
