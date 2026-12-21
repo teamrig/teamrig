@@ -8897,6 +8897,16 @@ ledger and `a teamrig guard refused its line: <the guard's reason>` as its end l
 who runs it (a privileged command's review run, a lead's push to a protected branch) is refused from a detached run:
 run it in the foreground.
 
+A chain of detached steps (a check, then the push it clears) wakes its session once, not at every step: queue the
+first with `--detach`, then each next one with `--detach --after-run <id>`, the id the step before it printed
+(`QUEUED <id>`). A step queued so stays parked, holding no place, memory or ship slot, until that run ends, and the
+dispatcher never drops it. When the run before it passed (`DONE`), that run's end line wakes no one and says
+`next: <id> runs now`, and the step joins the line. When it failed, timed out, was refused or died with no end of
+its own, its waking end line adds `<id>, queued after it, will not run`, and the step ends `NOT RUN` with a
+`queue <id> not run: ...` line that wakes no one. So the session wakes at the chain's last end or its first
+failure. `--after-run` is refused (exit 64) without `--detach`, for an id that is not a run id, and for one no
+run of the same session holds, waiting, running or ended in the last day.
+
 Everything after `--` is the command, read as `teamrig test` reads it: one quoted word runs as a shell line, several
 run as one command with each word passed as is, and a word that is only `&&`, `||` or `;` is REFUSED (exit 64) before
 the step joins the line. In a team, `teamrig test` queues its own command (`--small` for one spec file, else heavy);
