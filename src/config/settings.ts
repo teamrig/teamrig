@@ -270,6 +270,16 @@ export function isOwnerSettable(row: SettingRow): boolean {
 
 const GUARD_KEY = /^[a-z][A-Za-z]*Guard$/;
 
+/**
+ * Whether a problem in the team config stops every write until it is fixed: one on a key that grants, guards or takes
+ * away what a session may do, whose default might be looser than what the owner meant. A problem elsewhere, a budget
+ * or resource key among them, reads as its default with a warning, so one typo never locks the team out of recording
+ * its work or messaging (#3768).
+ */
+export function blocksWrites(issue: ConfigIssue): boolean {
+  return gateOf(issue.path.replace(/\[\d+\]/g, '')) === 'permissions';
+}
+
 function gateOf(path: string): string | undefined {
   const parts = path.split('.');
   if (GUARD_KEY.test(parts[0] ?? '')) {

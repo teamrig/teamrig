@@ -7,6 +7,7 @@ import { formatConfig, loadConfig, type ConfigLoad } from '../config/load.ts';
 import { SHIPPED_CONFIG_FORMAT } from '../config/migrate.ts';
 import type { ConfigIssue } from '../config/reader.ts';
 import { Roster } from '../config/roster.ts';
+import { blocksWrites } from '../config/settings.ts';
 import { parseConfigText } from '../config/text.ts';
 import type { KitConfig } from '../config/types.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
@@ -287,19 +288,21 @@ export function rulesClockOf(runtime: Pick<CliRuntime, 'clock' | 'timeZone'>): R
 
 /**
  * The team config. A config with problems still loads, each bad field on its default: reads go
- * on with a warning, writes are refused until it is fixed. A config from a newer teamrig is read
- * best-effort and never written through.
+ * on with a warning, and so do writes, unless a problem sits on a permissions key (`blocksWrites`),
+ * when writes are refused until it is fixed. A config from a newer teamrig is read best-effort and
+ * never written through.
  */
 export function requireConfig(kit: Kit, runtime: CliRuntime, access: Access): KitConfig {
   const load = loadedConfig(kit);
-  const [first] = load.issues;
   const newer = newerConfigText(load);
   if (access === 'write') {
     if (newer !== undefined) {
       throw new RefusedError(`${newer} before writing`);
     }
+    const blocking = load.issues.filter(blocksWrites);
+    const [first] = blocking;
     if (first !== undefined) {
-      throw new RefusedError(`the team config has ${load.issues.length} problem(s) (first: ${issueText(first)}); run: teamrig config validate`);
+      throw new RefusedError(`the team config has ${blocking.length} problem(s) on a permissions key (first: ${issueText(first)}); run: teamrig config validate`);
     }
   }
   for (const warning of configWarnings(load)) {

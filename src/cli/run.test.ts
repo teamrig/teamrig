@@ -315,7 +315,7 @@ describe('runCli: the task register', () => {
     assert.match(result.stdout[0] ?? '', /^REFUSED no team config at /);
   });
 
-  it('reads through a config with problems but refuses to write through it', async () => {
+  it('reads through a config with a problem on a permissions key but refuses to write through it', async () => {
     const kit = new CliHarness({ ...TEAM, pushGuard: { protectedBranches: 'main' } });
     const listed = await kit.run(['list', '--session', 'alpha']);
     assert.equal(listed.code, EXIT.ok);
@@ -323,7 +323,14 @@ describe('runCli: the task register', () => {
 
     const added = await kit.run(['add', '--title', 'x', '--description', 'what and why', '--priority', 'p1', '--session', 'alpha']);
     assert.equal(added.code, EXIT.refused);
-    assert.match(added.stdout[0] ?? '', /^REFUSED the team config has 1 problem\(s\)/);
+    assert.match(added.stdout[0] ?? '', /^REFUSED the team config has 1 problem\(s\) on a permissions key \(first: pushGuard.protectedBranches/);
+  });
+
+  it('writes through a config whose only problem is a resource key, warning that it reads as its default (#3768)', async () => {
+    const kit = new CliHarness({ ...TEAM, open: { headroom: { closeIdleMinutes: 0 } } });
+    const added = await kit.run(['add', '--title', 'x', '--description', 'what and why', '--priority', 'p1', '--session', 'alpha']);
+    assert.equal(added.code, EXIT.ok, added.stdout.join('\n'));
+    assert.match(added.stderr[0] ?? '', /^WARN config: 1 problem\(s\), defaults used \(first: open.headroom.closeIdleMinutes/);
   });
 
   it('reads a config from a newer teamrig best-effort but never writes through it', async () => {
