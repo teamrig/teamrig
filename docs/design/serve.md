@@ -128,6 +128,12 @@ secret to those guards, and holding the port alone gives nothing.
   same home with the line that fixes it. It is on the secret guard's paths, at the kit home's default place and where
   `TEAMRIG_HOME` moves it, so neither a session's file tools nor its shell lines read it. A session never needs it: its
   `teamrig` calls read the register directly.
+- **The hook key.** A start also mints a second random key (32 bytes) for hook calls alone and writes it to
+  `<kit home>/serve-hook.key` the same user-only way, before the record names the start, so a client that reads this
+  start's record never finds a former start's key. It is on the secret guard's paths beside the record. A hook call
+  never sends it: the call carries a fresh nonce and HMAC-SHA256 of the key over a request label, the nonce and the
+  sha256 of the body; the answer carries the same over an answer label, which the client checks before it prints a
+  byte (T7567, M1). At its end a start removes the key only while the file still holds its own.
 - **Reuse after proof.** A second start trusts a recorded service only when its pid is alive and it answers
   `GET /proof?n=<nonce>` with the HMAC-SHA256 of a fresh nonce under the token. `/proof` takes no credential and its
   answer gives the asker nothing. Another local user may have taken a dead service's port: then the proof fails, and

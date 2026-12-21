@@ -14,8 +14,10 @@ import { FakeFolderPrivacy } from '../../testing/fake-folder-privacy.ts';
 import { FAKE_FREE_PORT, FakeServe } from '../../testing/fake-serve.ts';
 import { seedKitHome } from '../../testing/kit-home.ts';
 import { EXIT } from '../runtime.ts';
+import { hookKeyText } from './serve.ts';
 
 const RECORD_PATH = join(KIT, 'serve.json');
+const HOOK_KEY_PATH = join(KIT, 'serve-hook.key');
 const RECORDED_PID = 5150;
 const RECORDED_PORT = 4200;
 const RECORDED: ServeRecord = { port: RECORDED_PORT, pid: RECORDED_PID, token: 'held-token', version: '0.1.0' };
@@ -84,11 +86,39 @@ describe('teamrig serve', () => {
       assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
       assert.deepEqual(result.stdout, [`teamrig serve runs at http://127.0.0.1:${FAKE_FREE_PORT}/; Ctrl-C ends it`]);
       assert.deepEqual(held, { port: FAKE_FREE_PORT, pid: CLI_PID, token: 'minted-1', version: KIT_VERSION });
-      assert.deepEqual(serve.privateWrites, [RECORD_PATH]);
+      assert.deepEqual(serve.privateWrites, [HOOK_KEY_PATH, RECORD_PATH], 'the hook key goes down before the record names this start');
       assert.equal(proof, proofOf('minted-1', 'nonce-1'));
       assert.equal(serve.handler, undefined, 'the socket is closed at the end');
       assert.equal(serve.records.has(RECORD_PATH), false, 'its own record is removed');
-      assert.doesNotMatch(printed(result), /minted-1/u, 'the token is never printed');
+      assert.equal(serve.records.has(HOOK_KEY_PATH), false, 'its own hook key is removed');
+      assert.doesNotMatch(printed(result), /minted-/u, 'neither the token nor the hook key is ever printed');
+    });
+
+    it('writes a hook key of its own apart from the token, user-only beside the record (T7567, M1)', async () => {
+      const kit = new CliHarness();
+      let key: string | undefined;
+      const { serve, signals, sleep } = world([
+        (machine) => {
+          key = machine.records.get(HOOK_KEY_PATH);
+        },
+      ]);
+      const result = await kit.run(['serve'], { serve: serve.ports, signals, sleep });
+      assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+      assert.equal(key, hookKeyText('minted-2'));
+      assert.notEqual(key?.trim(), 'minted-1', 'never the token');
+    });
+
+    it('leaves a hook key another start wrote over its own', async () => {
+      const kit = new CliHarness();
+      const other = hookKeyText('another-start-key');
+      const { serve, signals, sleep } = world([
+        (machine) => {
+          machine.records.set(HOOK_KEY_PATH, other);
+        },
+      ]);
+      const result = await kit.run(['serve'], { serve: serve.ports, signals, sleep });
+      assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+      assert.equal(serve.records.get(HOOK_KEY_PATH), other);
     });
 
     it('listens on the port --port names', async () => {
@@ -184,7 +214,7 @@ describe('teamrig serve', () => {
       ]);
       const result = await kit.run(['serve', '--open'], { serve: serve.ports, signals, sleep });
       assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
-      assert.deepEqual(serve.opened, [`http://127.0.0.1:${FAKE_FREE_PORT}${OPEN_PATH}?${OPEN_CODE_KEY}=minted-2`]);
+      assert.deepEqual(serve.opened, [`http://127.0.0.1:${FAKE_FREE_PORT}${OPEN_PATH}?${OPEN_CODE_KEY}=minted-3`], 'minted after the token and the hook key');
       assert.deepEqual(swaps, [303, 401], 'the code opens once, and a replay is refused');
       assert.doesNotMatch(printed(result), /minted-/u);
     });
