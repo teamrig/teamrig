@@ -1,12 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { ToolUse } from '../budget/line.ts';
+import { toolUseOf, type ToolUse } from '../budget/line.ts';
+import type { JsonRecord } from '../core/guards.ts';
 import { promptLine, replyLine, resultsLine, transcript } from '../testing/transcript-lines.ts';
 import { commandNormalized, leadNudgeLine, leadStopLine, leadTallyOf, leadWorkOf, OwnPaths, taskOwnersOf, tasksSearched, TeamFolders, type LeadPaths, type SubTeamPlace } from './lead-boundary.ts';
-import { shippedTranscripts } from '../testing/shipped-transcripts.ts';
+import { everyShippedToolCall, shippedToolCall, shippedToolUse, shippedTranscripts } from '../testing/shipped-transcripts.ts';
 import { turnTasksOf, turnToolsOf } from './loop-nudge.ts';
 
 const reader = shippedTranscripts();
+const toolCall = shippedToolCall();
 
 const TEAM_HOME = '~/.teamrig/teams/app';
 const OWN = new OwnPaths([TEAM_HOME, '~/ops/lead', '~/ops/board/lead.md', '~/.claude/projects/*/memory'], 'D:\\team\\lee');
@@ -41,8 +43,18 @@ function teamFolders(taskOwners: ReadonlyMap<string, string>): TeamFolders {
 const TEAM = teamFolders(TASK_OWNERS);
 const PATHS: LeadPaths = { own: OWN, team: TEAM };
 
+/** Claude Code's tools that name their folder `path`; its file tools name their file `file_path`. */
+const FOLDER_TOOLS: ReadonlySet<string> = new Set(['Grep', 'Glob']);
+
+/** A call of the shipped host's tool `name`, its input keyed as that tool keys it, read through the host's tool-call shape. */
 function tool(name: string, input: { readonly path?: string; readonly command?: string; readonly url?: string } = {}, id = 'x'): ToolUse {
-  return { id, name, command: input.command, ...(input.path === undefined ? {} : { path: input.path }), ...(input.url === undefined ? {} : { url: input.url }) };
+  const { path, command, url } = input;
+  const pathKey = FOLDER_TOOLS.has(name) ? 'path' : 'file_path';
+  return shippedToolUse(
+    name,
+    { ...(path === undefined ? {} : { [pathKey]: path }), ...(command === undefined ? {} : { command }), ...(url === undefined ? {} : { url }) },
+    id,
+  );
 }
 
 const g1 = tool('Grep', {}, 'g1');
@@ -59,6 +71,38 @@ describe('the lead boundary', () => {
     assert.equal(leadWorkOf(tool('Bash', { command: 'cat > ~/ops/lead/notes.md <<EOF' }), PATHS), undefined);
     assert.equal(leadWorkOf(tool('PowerShell', { command: 'Set-Content -Path $HOME\\ops\\board\\lead.md -Value x' }), PATHS), undefined);
     assert.equal(leadWorkOf(tool('Bash', { command: "sed -i 's/a/b/' /d/work/app/CLAUDE.md" }), PATHS), 'edit');
+  });
+
+  it("counts a search and research by what each shipped AI CLI's tool does, whatever it names the tool (T7705)", async () => {
+    type HostCall = readonly [name: string, input: JsonRecord, work: 'search' | 'research'];
+    const CALLS: Readonly<Record<string, readonly HostCall[]>> = {
+      'claude-code': [
+        ['Grep', { path: 'D:/work/app/src' }, 'search'],
+        ['Read', { file_path: 'D:/work/app/src/a.ts' }, 'search'],
+        ['WebFetch', { url: 'https://example.com/a' }, 'research'],
+        ['WebSearch', { query: 'x' }, 'research'],
+      ],
+      'antigravity-cli': [
+        ['grep_search', { SearchPath: 'D:/work/app/src' }, 'search'],
+        ['view_file', { AbsolutePath: 'D:/work/app/src/a.ts' }, 'search'],
+        ['read_url_content', { Url: 'https://example.com/a' }, 'research'],
+        ['search_web', { query: 'x' }, 'research'],
+      ],
+      opencode: [
+        ['grep', { path: 'D:/work/app/src', pattern: 'x' }, 'search'],
+        ['read', { filePath: 'D:/work/app/src/a.ts' }, 'search'],
+        ['webfetch', { url: 'https://example.com/a' }, 'research'],
+        ['websearch', { query: 'x' }, 'research'],
+      ],
+      'codex-cli': [['Bash', { command: 'rg foo src' }, 'search']],
+    };
+    const shapes = await everyShippedToolCall();
+    assert.deepEqual([...shapes.keys()].sort(), Object.keys(CALLS).sort());
+    for (const [host, shape] of shapes) {
+      for (const [name, input, work] of CALLS[host] ?? []) {
+        assert.equal(leadWorkOf(toolUseOf('t', shape.normalize(name, input)), PATHS), work, `${host} ${name}`);
+      }
+    }
   });
 
   it('counts a shell edit by the program that writes, not by its words in an argument', () => {
@@ -297,8 +341,8 @@ describe('the lead boundary', () => {
     const at = '2030-01-08T10:00:00.000Z';
     const reply = replyLine({ id: 'm1', requestId: 'r1', at, usage: { cacheRead: 1 }, tools: [{ id: 't1', name: 'Read', path: 'C:/app/a.ts' }] });
     const text = transcript([promptLine(at, 'see T9'), reply, promptLine(at, 'T12 asks: does T7 hold? T12 again, not T0 or XT5'), reply]);
-    assert.deepEqual(turnTasksOf(reader, text, false), ['T12', 'T7']);
-    assert.deepEqual(turnTasksOf(reader, transcript([promptLine(at), reply]), false), []);
+    assert.deepEqual(turnTasksOf(reader, toolCall, text, false), ['T12', 'T7']);
+    assert.deepEqual(turnTasksOf(reader, toolCall, transcript([promptLine(at), reply]), false), []);
   });
 
   it('reads the turn calls with their paths from the transcript, adding the current call', () => {
@@ -308,7 +352,7 @@ describe('the lead boundary', () => {
       replyLine({ id: 'm1', requestId: 'r1', at, usage: { cacheRead: 1 }, tools: [{ id: 't1', name: 'Edit', path: 'C:/app/a.ts' }] }),
       resultsLine(at, [{ id: 't1', text: 'ok' }]),
     ]);
-    const turn = turnToolsOf(reader, text, false, tool('Read', { path: 'C:/app/b.ts' }, 't2'));
+    const turn = turnToolsOf(reader, toolCall, text, false, tool('Read', { path: 'C:/app/b.ts' }, 't2'));
     assert.deepEqual(
       turn.map((call) => [call.name, call.path]),
       [

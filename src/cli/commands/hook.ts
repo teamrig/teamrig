@@ -57,7 +57,7 @@ import { readContextTokens } from '../../refresh/usage.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { agedLogOf } from '../aged-logs.ts';
 import { handoverCaseLines } from '../case-draft.ts';
-import { contextSourceIfTold, fileRoutesOf, hostHomeIfKnown, hostNameIfKnown, hostNameOf, leadLaunchFrom, modelsIfKnown, pathsIfKnown, transcriptsIfKept, transcriptsOf } from '../host.ts';
+import { contextSourceIfTold, fileRoutesOf, hostHomeIfKnown, hostNameIfKnown, hostNameOf, leadLaunchFrom, modelsIfKnown, pathsIfKnown, toolCallIfShaped, transcriptsIfKept, transcriptsOf } from '../host.ts';
 import { openKit, renameDepsOf, rosterOf, rulesClockOf, teamZone, type Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { readStatus, seatOf } from '../status.ts';
@@ -796,10 +796,11 @@ async function leadStopLines(runtime: CliRuntime, scope: SessionScope, transcrip
     return [];
   }
   const text = await runtime.files.readTail(transcript, TRANSCRIPT_TAIL_BYTES);
-  if (text === undefined) {
+  const toolCall = toolCallIfShaped(runtime);
+  if (text === undefined || toolCall === undefined) {
     return [];
   }
-  const turn = turnToolsOf(transcriptsOf(runtime), text, Buffer.byteLength(text, 'utf8') >= TRANSCRIPT_TAIL_BYTES, undefined);
+  const turn = turnToolsOf(transcriptsOf(runtime), toolCall, text, Buffer.byteLength(text, 'utf8') >= TRANSCRIPT_TAIL_BYTES, undefined);
   const line = leadStopLine(leadTallyOf(turn, await turnLeadPathsOf(runtime, kit, config, await loadTree(runtime), turn)), config.leadBoundary.searchNudgeAt);
   return line === undefined ? [] : [line];
 }

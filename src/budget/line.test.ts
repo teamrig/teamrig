@@ -13,7 +13,7 @@ const reader = shippedTranscripts();
 
 /** The line as the meter counts it, read through the shipped host's reader. */
 function lineOf(raw: string): TranscriptLine | undefined {
-  return transcriptLineOf(reader, raw);
+  return transcriptLineOf(reader, raw, shippedToolCall());
 }
 
 function stopFeedback(raw: string): PromptLine | undefined {
@@ -54,18 +54,16 @@ describe('transcriptLineOf', () => {
       mainThread: true,
       usage: { input: 2, cacheWrite5m: 0, cacheWrite1h: 0, cacheWriteUnsplit: 0, cacheRead: 100, output: 7 },
       tools: [
-        { id: 't1', name: 'Bash', command: 'npm test' },
-        { id: 't2', name: 'Read', command: undefined },
+        { id: 't1', name: 'Bash', kind: 'shell', dialect: 'bash', command: 'npm test', edits: [] },
+        { id: 't2', name: 'Read', kind: 'read', command: undefined, edits: [] },
       ],
     });
   });
 
-  it("lists the files each call edits only when read with the host's tool-call shape (T5588)", () => {
+  it("lists the files each call edits, as the host's tool-call shape reads its input (T5588)", () => {
     const raw = replyLine({ id: 'm', at: AT, usage: {}, tools: [{ id: 'e', name: 'Edit', path: '/a.md' }, { id: 'b', name: 'Bash', command: 'ls' }] });
-    const shaped = transcriptLineOf(reader, raw, shippedToolCall());
+    const shaped = lineOf(raw);
     assert.deepEqual(shaped?.kind === 'call' ? shaped.tools.map((tool) => tool.edits) : 'no call', [['/a.md'], []]);
-    const plain = lineOf(raw);
-    assert.deepEqual(plain?.kind === 'call' ? plain.tools.map((tool) => tool.edits) : 'no call', [undefined, undefined]);
   });
 
   it('keys a reply without a request id by its message id, and leaves one without a message id unkeyed', () => {
@@ -100,7 +98,7 @@ describe('transcriptLineOf', () => {
       },
     });
     const line = lineOf(raw);
-    assert.deepEqual(line?.kind === 'call' ? line.tools : undefined, [{ id: 'y', name: 'Grep', command: undefined }]);
+    assert.deepEqual(line?.kind === 'call' ? line.tools : undefined, [{ id: 'y', name: 'Grep', kind: 'search', command: undefined, edits: [] }]);
   });
 
   it('reads tool results from a string or from text blocks, with their error mark', () => {

@@ -1,42 +1,43 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { shippedToolUse } from '../testing/shipped-transcripts.ts';
 import { runWorkOf, shellLineRunsOf, shellRunsOf, teamrigArgsOf, type RunWork } from './run-work.ts';
 
 /** What each program a Bash line starts does, in order; `-` for a program that does none of it. */
 function worksOf(command: string, name = 'Bash'): readonly (RunWork | '-')[] {
-  return shellRunsOf({ name, command }).map((run) => runWorkOf(run) ?? '-');
+  return shellRunsOf(shippedToolUse(name, { command })).map((run) => runWorkOf(run) ?? '-');
 }
 
 describe('shellRunsOf', () => {
   it('reads the programs of a Bash or PowerShell call, and none of any other tool or a call without a command', () => {
     assert.deepEqual(
-      shellRunsOf({ name: 'Bash', command: 'cd /repo && git status | grep x' }).map((run) => run.name),
+      shellRunsOf(shippedToolUse('Bash', { command: 'cd /repo && git status | grep x' })).map((run) => run.name),
       ['git', 'grep'],
     );
     assert.deepEqual(
-      shellRunsOf({ name: 'PowerShell', command: 'Set-Location C:\\repo; npx.cmd tsc' }).map((run) => run.name),
+      shellRunsOf(shippedToolUse('PowerShell', { command: 'Set-Location C:\\repo; npx.cmd tsc' })).map((run) => run.name),
       ['npx', 'tsc'],
     );
-    assert.deepEqual(shellRunsOf({ name: 'Read', command: 'git status' }), []);
-    assert.deepEqual(shellRunsOf({ name: 'Bash', command: undefined }), []);
+    assert.deepEqual(shellRunsOf(shippedToolUse('Read', { command: 'git status' })), []);
+    assert.deepEqual(shellRunsOf(shippedToolUse('Bash')), []);
   });
 });
 
 describe('shellLineRunsOf', () => {
   it('keeps what a call runs that it cannot read beside its programs', () => {
-    assert.deepEqual(shellLineRunsOf({ name: 'Bash', command: '$X list' })?.opaque.map((run) => run.program.text), ['$X']);
-    assert.deepEqual(shellLineRunsOf({ name: 'Bash', command: 'git status' })?.programs.map((run) => run.name), ['git']);
+    assert.deepEqual(shellLineRunsOf(shippedToolUse('Bash', { command: '$X list' }))?.opaque.map((run) => run.program.text), ['$X']);
+    assert.deepEqual(shellLineRunsOf(shippedToolUse('Bash', { command: 'git status' }))?.programs.map((run) => run.name), ['git']);
   });
 
   it('is undefined for any other tool and a call without a command', () => {
-    assert.equal(shellLineRunsOf({ name: 'Read', command: 'git status' }), undefined);
-    assert.equal(shellLineRunsOf({ name: 'Bash', command: undefined }), undefined);
+    assert.equal(shellLineRunsOf(shippedToolUse('Read', { command: 'git status' })), undefined);
+    assert.equal(shellLineRunsOf(shippedToolUse('Bash')), undefined);
   });
 });
 
 describe('teamrigArgsOf', () => {
   it("reads a teamrig command's own arguments, through node and teamrig's build too, and none of any other program", () => {
-    const argsOf = (command: string) => shellRunsOf({ name: 'Bash', command }).map((run) => teamrigArgsOf(run)?.map((word) => word.text) ?? '-');
+    const argsOf = (command: string) => shellRunsOf(shippedToolUse('Bash', { command })).map((run) => teamrigArgsOf(run)?.map((word) => word.text) ?? '-');
     assert.deepEqual(argsOf('teamrig.cmd set T1 --note "a b"; node "C:\\kit\\dist\\cli\\main.js" show T2'), [
       ['set', 'T1', '--note', 'a b'],
       ['show', 'T2'],

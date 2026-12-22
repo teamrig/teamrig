@@ -1,7 +1,7 @@
 import { runsOf, type LineRuns, type ProgramRun, type ProgramsContext } from '../package-guard/programs.ts';
 import { NPM_VALUED } from '../package-guard/runners.ts';
 import { programName } from '../push-guard/launchers.ts';
-import type { ShellDialect, ShellWord } from '../push-guard/tokenizer.ts';
+import type { ShellWord } from '../push-guard/tokenizer.ts';
 import type { ToolUse } from './line.ts';
 
 /**
@@ -23,11 +23,6 @@ import type { ToolUse } from './line.ts';
  */
 export type RunWork = 'edit' | 'gitPatch' | 'gitWrite' | 'testFull' | 'testTargeted' | 'build' | 'search' | 'teamrig';
 
-/** The shells whose calls start programs, by tool name. */
-export const SHELL_DIALECTS: ReadonlyMap<string, ShellDialect> = new Map<string, ShellDialect>([
-  ['Bash', 'bash'],
-  ['PowerShell', 'powershell'],
-]);
 /** A command is read long after it ran, in no known folder: no work here depends on one. */
 const NO_FOLDER: Omit<ProgramsContext, 'dialect'> = { cwd: undefined, home: '/' };
 
@@ -101,14 +96,14 @@ const DEVICE = /^\/dev\/|^nul$/i;
 const SEARCHES: ReadonlySet<string> = new Set(['grep', 'rg', 'find', 'select-string']);
 const NO_VALUED: ReadonlySet<string> = new Set();
 
-/** All a shell tool call runs, with what could not be read; undefined for any other tool or a call without a command. */
-export function shellLineRunsOf(tool: Pick<ToolUse, 'name' | 'command'>): LineRuns | undefined {
-  const dialect = SHELL_DIALECTS.get(tool.name);
+/** All a shell call runs, with what could not be read; undefined for any other call (no dialect) or a call without a command. */
+export function shellLineRunsOf(tool: Pick<ToolUse, 'dialect' | 'command'>): LineRuns | undefined {
+  const { dialect } = tool;
   return dialect === undefined || tool.command === undefined ? undefined : runsOf(tool.command, { ...NO_FOLDER, dialect });
 }
 
 /** The programs a shell tool call starts, in the order it starts them; none for any other tool or a call without a command. */
-export function shellRunsOf(tool: Pick<ToolUse, 'name' | 'command'>): readonly ProgramRun[] {
+export function shellRunsOf(tool: Pick<ToolUse, 'dialect' | 'command'>): readonly ProgramRun[] {
   return shellLineRunsOf(tool)?.programs ?? [];
 }
 

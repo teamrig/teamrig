@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { claudeSessionTranscripts } from '../adapters/hosts/claude-code/transcript-files.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
-import { shippedTranscripts } from '../testing/shipped-transcripts.ts';
+import { shippedToolCall, shippedTranscripts } from '../testing/shipped-transcripts.ts';
 import { replyLine, transcript } from '../testing/transcript-lines.ts';
 import { countMemoryReads, type MemoryReads } from './reads.ts';
 
@@ -23,7 +23,7 @@ function call(at: string, name: string, path: string): string {
 
 function count(transcripts: MemoryTranscripts, maxBytes = 1024 * 1024, folder = FOLDER, platform: NodeJS.Platform = 'linux'): Promise<MemoryReads> {
   return countMemoryReads(
-    { source: transcripts, reader: shippedTranscripts(), sessions: claudeSessionTranscripts(transcripts, PROJECTS, 'linux') },
+    { source: transcripts, reader: shippedTranscripts(), toolCall: shippedToolCall(), sessions: claudeSessionTranscripts(transcripts, PROJECTS, 'linux') },
     { folder, files: ['a.md', 'b.md'], since: SINCE, maxBytes, platform },
   );
 }

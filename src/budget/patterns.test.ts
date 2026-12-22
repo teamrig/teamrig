@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { shippedToolUse } from '../testing/shipped-transcripts.ts';
 import type { CallUsage, UsageMeter } from '../ports/host/index.ts';
 import { shippedUsage } from '../testing/shipped-usage.ts';
 import type { ToolResult, ToolUse } from './line.ts';
@@ -62,7 +63,7 @@ describe('kindOf', () => {
   ];
   for (const [name, command, kind] of cases) {
     it(`reads ${name} ${command ?? ''} as ${kind}`, () => {
-      assert.equal(kindOf({ name, command }), kind);
+      assert.equal(kindOf(shippedToolUse(name, command === undefined ? {} : { command })), kind);
     });
   }
 
@@ -77,7 +78,7 @@ describe('kindOf', () => {
   ];
   for (const [command, kind] of quoted) {
     it(`reads ${command} as ${kind}, by the programs it runs`, () => {
-      assert.equal(kindOf({ name: 'Bash', command }), kind);
+      assert.equal(kindOf(shippedToolUse('Bash', { command })), kind);
     });
   }
 });
@@ -107,11 +108,11 @@ function recorder(): { count: Count; counts: Record<PatternField, number> } {
 }
 
 function bash(id: string, command: string): ToolUse {
-  return { id, name: 'Bash', command };
+  return shippedToolUse('Bash', { command }, id);
 }
 
 function tool(id: string, name: string): ToolUse {
-  return { id, name, command: undefined };
+  return shippedToolUse(name, {}, id);
 }
 
 function result(id: string, text: string, isError = false): ToolResult {
