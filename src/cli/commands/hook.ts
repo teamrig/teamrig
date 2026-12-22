@@ -18,7 +18,10 @@ import { ModelNoticeStore } from '../../hooks/model-notices.ts';
 import { sentMessageOf } from '../../hooks/cold-send.ts';
 import { failedSendLine, failedSendOf } from '../../hooks/failed-send.ts';
 import { deliveredSendOf } from '../../hooks/route-reminder.ts';
-import { JsonlHintLog } from '../../hooks/hint-log.ts';
+import { firstHint, JsonlHintLog } from '../../hooks/hint-log.ts';
+import { SessionLog } from '../../sessions/log.ts';
+import { SessionRecordStore } from '../../sessions/record.ts';
+import { missedStartOf } from '../hookless-reopen.ts';
 import { showsLiveTasks } from '../../hooks/live-tasks.ts';
 import { requirementsNoteOnce } from '../../hooks/requirements-note.ts';
 import { helperOf } from '../../hooks/helper-start.ts';
@@ -216,7 +219,8 @@ async function cancelledRestartLine(
  * UserPromptSubmit: first stops a prompt that holds a secret, in a team or under a broken pointer, and cleans it out
  * of Claude Code's prompt history (hook-prompt-secret.ts); a stopped prompt gets nothing below. Else it
  * logs a team session's prompt for the task pane (hook-turn-log.ts), cancels a pending
- * automatic restart (not for a wake the wake check sent through it), binds a hand-started tab by its title, notes a Claude Code rename of the session, titles a
+ * automatic restart (not for a wake the wake check sent through it), binds a hand-started tab by its title, gives the
+ * start of a reopened tab whose start hook did not run (`missedStartText`), notes a Claude Code rename of the session, titles a
  * bound tab that has no title after its session (so a /clear keeps it bound), says once how to bind a tab that is
  * not bound, shows the session's new inbox lines, to a leader the register changes in its tree since its last prompt
  * (hook-leader-digest.ts) and, once per level while it is past its daily budget and the
@@ -263,6 +267,8 @@ export async function inboxReminder(args: ParsedArgs, runtime: CliRuntime): Prom
   const hint = await bindHintOnce(runtime, kit, binding, hostSession);
   // Found like a rename: `$TEAMRIG_SESSION` first, so a session is shown its lines before its first `inbox read`.
   const session = await teamSessionOf(runtime, kit, own.roster, hostSession);
+  // As the start would have, before anything else reads the session's state; never fails the prompt.
+  const missedStart = session === undefined ? undefined : await missedStartText(runtime, kit, found.team, own.roster, session, event).catch(() => undefined);
   // Taken once: teamrig's wake is known by the text it kept for the tab, which marks one prompt only.
   // A prompt whose wake record cannot be read is told as unknown (null), not as a person's.
   const sent = session === undefined ? undefined : await sentPromptOf(runtime, kit.paths.wake, session, event).catch(() => null);
@@ -285,9 +291,36 @@ export async function inboxReminder(args: ParsedArgs, runtime: CliRuntime): Prom
   const lines = session === undefined ? undefined : await inboxLinesFor(runtime, kit, session, hostSession, teamZone(config, runtime));
   // An unreadable title may be one the user set, so only a title read as absent is given.
   const sessionTitle = title.kind === 'read' ? tabTitleFor(own.roster, session, title.title) : undefined;
-  const texts = [bound, renamed, hint, cancelled, lines, digest, budgetLine].filter((text): text is string => text !== undefined);
+  const texts = [missedStart, bound, renamed, hint, cancelled, lines, digest, budgetLine].filter((text): text is string => text !== undefined);
   writeReply(runtime, 'prompt', { context: texts.length === 0 ? undefined : texts.join('\n'), sessionTitle });
   return EXIT.ok;
+}
+
+/**
+ * The start of session `session` when its tab's start hook did not run (T7644): under load a reopened tab can run no
+ * start hook while its later hooks run, which leaves the session's record on the closed tab's process (wakes and the
+ * idle pass go by it) and the session without its rules. Its prompt finds the reopen (`missedStartOf`) and runs the
+ * start there, once per reopen and host session; undefined when no start was missed.
+ */
+async function missedStartText(runtime: CliRuntime, kit: Kit, team: string, roster: Roster, session: string, event: HookEvent): Promise<string | undefined> {
+  const id = rosterIdOf(roster, session);
+  const hostSession = event.session;
+  if (id === undefined || hostSession === undefined) {
+    return undefined;
+  }
+  const { records } = await new SessionLog(runtime.files, kit.paths.sessionLog).read();
+  const missed = missedStartOf(records, await new SessionRecordStore(runtime.files, kit.paths).read(id), id);
+  if (missed === undefined) {
+    return undefined;
+  }
+  // Recorded before the start runs: a start whose record cannot be written gives its rules once, not at every prompt.
+  const log = new JsonlHintLog(agedLogOf(runtime, kit.paths, 'bind-hints'));
+  if (!(await firstHint(log, hostSession, `missed-start ${new Date(missed.at).toISOString()}`, new Date(runtime.clock.now())))) {
+    return undefined;
+  }
+  const { context, parts } = await startContextOf(runtime, kit, team, { ...event, start: missed.resumed === hostSession ? 'resumed' : 'new' });
+  const notes = [parts.duplicateNote, parts.modelNote, parts.recordNote, parts.modesNote, parts.envBindNote].filter((note): note is string => note !== undefined);
+  return [`${KIT_NAME}: this tab's start hook did not run, so its start comes with this prompt.`, context, ...notes].join('\n');
 }
 
 /**
