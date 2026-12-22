@@ -11089,8 +11089,10 @@ last; only that mark takes `meeting.statusLine.colour` (`#8b57e3`, teamrig's pur
 meeting, any session's, a worker's too, leads its line with `Meeting: <its title> | `, what the meeting is about cut
 to 24 characters, in the same colour, until `meeting end` or its lapse (T2985); those joining keep their line. While
 a rush is in force ([teamrig burst start](#teamrig-burst-start)), every tab of the team adds `RUSH <goal> to <end>`
-after the five-hour use. A tab whose last reply came over 30 minutes after its teamrig hooks last wrote its restore entry, or that replied with no entry at all (an install that failed part-way, a plugin its AI CLI never loaded), leads its line with `teamrig hooks off` in red, in or out of a team: Claude Code is read by the transcript its status input names, Antigravity by its hooks' entry (T7631). The tab is known by `$TEAMRIG_SESSION` or its inbox mark, and the meeting files of its team
-and the teams above are read once a tick. To go on in a session by hand,
+after the five-hour use. A tab whose last reply came over 30 minutes after its teamrig hooks last wrote its restore
+entry, or that replied with no entry at all (an install that failed part-way, a plugin its AI CLI never loaded), leads
+its line with "teamrig hooks off" in red, in or out of a team; each AI CLI's adapter says where its last reply is read
+(T7631). The tab is known by `$TEAMRIG_SESSION` or its inbox mark, and the meeting files of its team and the teams above are read once a tick. To go on in a session by hand,
 [teamrig restore](#teamrig-restore) brings it back by its recorded Claude session. It also removes the folder's snapshots written more than
 8 days ago, which hold no reading of the current week, and the temporary files over an hour old that a status line
 stopped before its rename left, sweeping the folder at most once an hour (its `.pruned` file says when it last did),
