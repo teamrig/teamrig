@@ -109,6 +109,7 @@ describe("Claude Code's other tools", () => {
     assert.deepEqual(call('ScheduleWakeup', { delaySeconds: 60 }), { kind: 'schedule', name: 'ScheduleWakeup', input: { delaySeconds: 60 } });
     const message = { to: 'lead', message: 'done' };
     assert.deepEqual(call('SendMessage', message), { kind: 'message', name: 'SendMessage', input: message, to: 'lead', text: 'done' });
+    assert.deepEqual(call('ListAgents', {}), { kind: 'message', name: 'ListAgents', input: {}, to: undefined, text: undefined });
   });
 
   it('give an ask its first question as written, and none where the input lists no question', () => {

@@ -140,6 +140,8 @@ const READERS: Readonly<Record<string, Reader>> = {
   CronCreate: schedule,
   ScheduleWakeup: schedule,
   SendMessage: (name, input) => ({ kind: 'message', name, input, to: receiverOf(input), text: stringField(input, 'message') }),
+  // Lists who a message can reach: part of sending one, though it names no receiver and sends no text.
+  ListAgents: (name, input) => ({ kind: 'message', name, input, to: undefined, text: undefined }),
 };
 
 /**
