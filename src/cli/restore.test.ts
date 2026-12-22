@@ -14,6 +14,8 @@ import { APP, CliHarness, KIT, TEAM, TEAM_HOME, USER_HOME, type CliResult, type 
 import { FakePathProbe, FakeProcesses, NO_POWERSHELL } from '../testing/fake-processes.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { FakeStepHandoff } from '../testing/fake-step-handoff.ts';
+import { FakeTerminalModes } from '../testing/fake-terminal-modes.ts';
+import type { RunOutcome } from '../open/processes.ts';
 import type { ConfigEffort, SessionStart } from '../ports/host/index.ts';
 import { hostNaming, hostStarting, NO_SESSION_HOST, SHIPPED_HOST, SHIPPED_REPO_GLOBS, shippedHost } from '../testing/host.ts';
 import { DEFAULT_HOST } from '../composition/adapters.ts';
@@ -407,6 +409,17 @@ describe('teamrig restore resume', () => {
     const result = await new CliHarness(TEAM).run(['restore', 'resume', NOTES, '--project', APP, '--effort', 'high', '--encoded-prompt', encodePrompt('Go on')], { probe: ON_PATH, processes, env: OPENER_ENV });
     assert.deepEqual(result, { code: EXIT.ok, stdout: [`Resuming Claude Code session ${NOTES} in ${APP} at high effort`], stderr: [] });
     assert.deepEqual(processes.ran, [{ command: CLAUDE, args: ['--effort', 'high', '--resume', NOTES, '--', 'Go on'], cwd: APP, env: { TEAMRIG_HOME: KIT, PATH: '/usr/local/bin' } }]);
+  });
+
+  it('turns the terminal modes the resumed session may have left on off after it ends, killed or failed too (T7708)', async () => {
+    const outcomes: readonly RunOutcome[] = [{ kind: 'exited', code: 0 }, { kind: 'exited', code: 137 }, { kind: 'failed', error: 'EACCES' }];
+    for (const outcome of outcomes) {
+      const processes = new FakeProcesses().onRun(CLAUDE, outcome);
+      const terminalModes = new FakeTerminalModes();
+      await new CliHarness(TEAM).run(['restore', 'resume', NOTES, '--project', APP], { probe: ON_PATH, processes, env: OPENER_ENV, terminalModes });
+      assert.equal(processes.ran.length, 1, JSON.stringify(outcome));
+      assert.equal(terminalModes.resets, 1, JSON.stringify(outcome));
+    }
   });
 
   it('resumes with the arguments the running host spells, telling it the session, effort and prompt and no flag of its own', async () => {

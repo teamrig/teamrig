@@ -31,7 +31,7 @@ import { cacheBinOf, childEnvOf, hostPortsById, launcherOf, modeVariablesOf, NO_
 import { liveRunOf } from '../live-run.ts';
 import { hostSessionRunOf } from '../session-process.ts';
 import { loadTree, type TreeTeam } from '../tree.ts';
-import { handStep, hostExit, hostSessionArg, effortFlag, encodedPromptFlag, homeArgs, homeRuntimeOf, hostProgramOf, openSessionTab, stepFlagsOf, tabScriptOf, terminalFlag } from './open.ts';
+import { handStep, hostExit, hostSessionArg, effortFlag, encodedPromptFlag, homeArgs, homeRuntimeOf, hostProgramOf, openSessionTab, runHostInTab, stepFlagsOf, tabScriptOf, terminalFlag } from './open.ts';
 
 /** The title of the tab `restore check` opens for the restore. */
 export const RESTORE_TAB_TITLE = 'Restore Claude sessions';
@@ -441,5 +441,5 @@ export async function restoreResume(args: ParsedArgs, runtime: CliRuntime): Prom
   if (step) {
     return handStep(runtime, run, 'restore resume', `${KIT_NAME} restore resume ${hostSession} --project ${project}`);
   }
-  return hostExit(runtime, command, await runtime.processes.run(run));
+  return hostExit(runtime, command, await runHostInTab(runtime, run));
 }
