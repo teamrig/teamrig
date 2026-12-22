@@ -66,7 +66,7 @@ node Downloads/install-teamrig.ts --host codex-cli --yes
 It gives your AI CLI teamrig's hooks and skills, the guided team setup among them. Then open a new terminal and
 trust teamrig's hooks in your AI CLI's `/hooks`.
 
-[Install](docs/guides/start-here.md#an-ai-cli-with-no-teamrig-plugin) says what each step writes.
+[What the install file does](docs/guides/start-here.md#what-the-install-file-does) lists each step it takes.
 
 <!-- When T6213 ships, add: you see "teamrig active" when your AI CLI opens. -->
 
