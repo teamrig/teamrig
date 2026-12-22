@@ -4,7 +4,7 @@ import { beforeEach, describe, it } from 'node:test';
 import type { ProgramRequest, ProgramResult } from '../../core/program-runner.ts';
 import { readKitAutoInstall, takeKitAutoInstalledNote } from '../../kit/kit-auto-install.ts';
 import { attestedListName } from '../../kit/kit-attestation.ts';
-import { channelListingArgs } from '../../kit/kit-release.ts';
+import { channelListingArgs, KIT_CHANNELS } from '../../kit/kit-release.ts';
 import { kitCurrentPath } from '../../kit/kit-versions.ts';
 import { restoreLogPath } from '../../restore/registry.ts';
 import { CLI_PID, CliHarness, KIT, type RunOptions } from '../../testing/cli-harness.ts';
@@ -71,10 +71,20 @@ describe('teamrig kit auto-install (T6180)', () => {
     assert.equal(use.code, EXIT.ok, use.stdout.join('\n'));
   });
 
-  it('checks nothing while auto-update is off', async () => {
+  it('checks nothing while the person turned auto-update off', async () => {
+    const off = await kit.run(['kit', 'auto-update', 'off', '--yes'], { env: {} });
+    assert.equal(off.code, EXIT.ok, off.stdout.join('\n'));
     const result = await kit.run(['kit', 'auto-install'], options());
     assert.deepEqual([result.code, result.stdout], [EXIT.ok, ['UNCHANGED auto-update is off: nothing checked']]);
     assert.deepEqual(asked, []);
+  });
+
+  it("installs the stable channel's verified release for a person who never chose (T7650)", async () => {
+    const result = await kit.run(['kit', 'auto-install'], options());
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.equal(kit.files.get(kitCurrentPath(KIT)), `${NEWER}\n`);
+    assert.deepEqual(asked[0]?.args, channelListingArgs(KIT_CHANNELS.stable));
+    assert.equal(attestations.asked.length, 1, 'the attestation is always checked');
   });
 
   it("installs the chosen channel's verified release under an agent's environment, records it for the next start and logs it", async () => {

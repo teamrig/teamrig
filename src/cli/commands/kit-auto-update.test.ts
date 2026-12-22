@@ -16,21 +16,23 @@ describe('teamrig kit auto-update (T6180)', () => {
     kit = new CliHarness();
   });
 
-  it('is off with no record, and says so bare', async () => {
+  it('follows the stable channel with no record, says so bare, and writes nothing (T7650)', async () => {
     const result = await kit.run(['kit', 'auto-update']);
-    assert.deepEqual([result.code, result.stdout], [EXIT.ok, ['auto-update off']]);
+    assert.deepEqual([result.code, result.stdout], [EXIT.ok, ['auto-update on, the stable channel by default']]);
+    assert.deepEqual(await readKitAutoUpdate(kit.files, KIT), { kind: 'on', channel: 'stable' });
     assert.equal(kit.files.get(kitAutoUpdatePath(KIT)), undefined);
   });
 
   it('shows the change and writes nothing without --yes', async () => {
     const result = await kit.run(['kit', 'auto-update', 'on', '--channel', 'preview']);
-    assert.deepEqual([result.code, result.stdout], [EXIT.ok, ['PREVIEW nothing written (add --yes to write): auto-update off, never chosen -> on, the preview channel']]);
+    assert.deepEqual([result.code, result.stdout], [EXIT.ok, ['PREVIEW nothing written (add --yes to write): auto-update on, the stable channel by default -> on, the preview channel']]);
     assert.equal(kit.files.get(kitAutoUpdatePath(KIT)), undefined);
   });
 
-  it('turns on for the stable channel by default, then reads it back', async () => {
+  it('writes the default as a choice, so a later default never moves it, then reads it back', async () => {
     const result = await kit.run(['kit', 'auto-update', 'on', '--yes']);
-    assert.deepEqual([result.code, result.stdout], [EXIT.ok, ['WROTE auto-update on, the stable channel (was off, never chosen)']]);
+    assert.deepEqual([result.code, result.stdout], [EXIT.ok, ['WROTE auto-update on, the stable channel (was on, the stable channel by default)']]);
+    assert.equal(await kitAutoUpdateChosen(kit.files, KIT), true);
     assert.deepEqual(await readKitAutoUpdate(kit.files, KIT), { kind: 'on', channel: 'stable' });
     const status = await kit.run(['kit', 'auto-update']);
     assert.deepEqual(status.stdout, ['auto-update on, the stable channel']);

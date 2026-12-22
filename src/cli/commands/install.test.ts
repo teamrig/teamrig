@@ -129,8 +129,9 @@ const SKIPPED_TITLE =['STEP tab title', '  SKIPPED the tab title: it runs on the
 const NA_RESTORE = ['STEP restore', '  n/a this machine: teamrig can set up the logon check on Windows only so far, not on linux; after a crash or reboot, run teamrig restore run'];
 const SKIPPED_RESTORE = ['STEP restore', '  SKIPPED the restore: it runs on the kit, whose step failed'];
 const NO_TEAM_INPUTS = "  NOTE no team here: a team's repository keys and owner key are asked by teamrig key add <owner> and teamrig owner enrol in its project";
-const PREVIEW_INPUTS = ['STEP inputs', '  ASK kit auto-update: whether a session start installs each new verified release itself, on (the stable channel) by default', NO_TEAM_INPUTS];
-const DEFAULT_INPUTS = ['STEP inputs', '  WROTE auto-update on, the stable channel (was off, never chosen)', NO_TEAM_INPUTS];
+const PREVIEW_INPUTS = ['STEP inputs', '  ASK kit auto-update: whether a session start installs each new verified release itself, on, the stable channel by default', NO_TEAM_INPUTS];
+const HELD_AUTO_UPDATE = 'kit auto-update is on, the stable channel by default; teamrig kit auto-update off --yes turns it off';
+const DEFAULT_INPUTS = ['STEP inputs', `  UNCHANGED ${HELD_AUTO_UPDATE}`, NO_TEAM_INPUTS];
 const SKIPPED_INPUTS = ['STEP inputs', '  SKIPPED the inputs: it runs on the kit, whose step failed'];
 const BY_HAND = [
   '  BY HAND, in this order:',
@@ -973,12 +974,19 @@ describe('teamrig install', () => {
     }
 
     describe('kit auto-update', () => {
-      it('with --yes turns it on, the stable channel, and a rerun leaves it as chosen', async () => {
+      it('with --yes leaves it on the stable channel by default, writing nothing, so a later default still reaches it (T7650)', async () => {
         const kit = await machine();
-        await run(kit, ['--yes']);
+        const { lines } = await inputLines(kit, ['--yes']);
+        assert.deepEqual(lines, DEFAULT_INPUTS);
         assert.deepEqual(await readKitAutoUpdate(kit.files, KIT_HOME), { kind: 'on', channel: 'stable' });
+        assert.equal(await kitAutoUpdateChosen(kit.files, KIT_HOME), false);
+      });
+
+      it('with --yes keeps an on the person chose', async () => {
+        const kit = await machine();
+        await run(kit, [], { stdin: 'y\n\npreview\n' });
         const again = await inputLines(kit, ['--yes']);
-        assert.deepEqual(again.lines, ['STEP inputs', '  UNCHANGED kit auto-update is on, the stable channel, as chosen before', NO_TEAM_INPUTS]);
+        assert.deepEqual(again.lines, ['STEP inputs', '  UNCHANGED kit auto-update is on, the preview channel, as chosen before', NO_TEAM_INPUTS]);
       });
 
       it("keeps a person's own off and never asks it again", async () => {
@@ -998,7 +1006,7 @@ describe('teamrig install', () => {
           'STEP inputs',
           'Kit auto-update: install each new verified release at session start? (on/off) [on]',
           'Which channel? (stable/preview) [stable]',
-          '  WROTE auto-update on, the preview channel (was off, never chosen)',
+          '  WROTE auto-update on, the preview channel (was on, the stable channel by default)',
           NO_TEAM_INPUTS,
         ]);
         assert.deepEqual(await readKitAutoUpdate(kit.files, KIT_HOME), { kind: 'on', channel: 'preview' });
@@ -1007,16 +1015,16 @@ describe('teamrig install', () => {
       it('writes an off the person types, so it is never asked again', async () => {
         const kit = await machine();
         const { lines } = await inputLines(kit, [], { stdin: 'y\noff\n' });
-        assert.equal(lines.at(-2), '  WROTE auto-update off (was off, never chosen)');
+        assert.equal(lines.at(-2), '  WROTE auto-update off (was on, the stable channel by default)');
         assert.equal(await kitAutoUpdateChosen(kit.files, KIT_HOME), true);
       });
 
-      it('leaves it unchosen, with the command for later, when the input ends unanswered', async () => {
+      it('leaves it unchosen, on by default with the command that turns it off, when the input ends unanswered', async () => {
         for (const stdin of ['y\n', 'y\non']) {
           const kit = await machine();
           const { code, lines } = await inputLines(kit, [], { stdin });
           assert.equal(code, EXIT.ok);
-          assert.equal(lines.at(-2), '  PENDING kit auto-update, unanswered: teamrig kit auto-update on --yes, or off', JSON.stringify(stdin));
+          assert.equal(lines.at(-2), `  UNCHANGED unanswered: ${HELD_AUTO_UPDATE}`, JSON.stringify(stdin));
           assert.equal(await kitAutoUpdateChosen(kit.files, KIT_HOME), false, JSON.stringify(stdin));
         }
       });
