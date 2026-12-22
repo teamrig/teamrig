@@ -65,7 +65,7 @@ Team settings for the teamrig plugin. Only the roster (sessions, roles.lead) is 
 | `pickerGuard` | [object](#pickerguard) |  | Refuses Claude Code's question picker (AskUserQuestion) in every session and helper of the team, the lead's own thread included, in the owner's daily meeting too, where the lead asks each card in plain text: the picker stops the session until the person answers, and the owner may be away for hours, so none of its other tasks moves meanwhile. The refusal tells the session to decide it when it is its own, else to record it on its task (a waiting status with its decision card, --default included), which reaches the owner through the lead, and go on with its next task; only with no task left, to end its turn with the question and a `Decision needed:` line. A helper ends its report with the decision instead. Plan mode's ExitPlanMode stays allowed. It also refuses a session's Bash line that leads with `cd D &&` and runs git or leaves the session's folder, which Claude Code would hold on a permission prompt, quoting the line's git -C / env -C form to rerun (since 0.375.0). |
 | `guards` | [object](#guards) |  | How long the guards that check each tool call may take. The owner's keys: the config guard refuses a session changing any of them. |
 | `cliOnPath` | [object](#clionpath) |  | Puts the teamrig command on the user's PATH, so it runs in any terminal: at each session start, a session of the team writes the teamrig launchers in the bin folder of the teamrig home and adds that folder to the user's PATH when it lacks it (on Windows the user's Path in the registry, elsewhere a marked block in the shell's startup file). Only the default teamrig home, .teamrig in the user's home folder, goes on the PATH: a session in a home TEAMRIG\_HOME names elsewhere writes its launchers and leaves the PATH alone. Terminals opened before that keep their PATH. `teamrig doctor` names a teamrig home whose bin folder is not on the PATH. |
-| `autoUpdate` | [object](#autoupdate) |  | The team's word on teamrig kit auto-update, which each person turns on for themselves on their machine: the team only suggests a release channel. It never turns auto-update on. |
+| `autoUpdate` | [object](#autoupdate) |  | The team's word on teamrig kit auto-update, which each person sets for themselves on their machine (on for the stable channel until they choose): the team only suggests a release channel. It never turns auto-update on. |
 | `meeting` | [object](#meeting) |  | The owner's daily meeting with the lead, in the lead's tab. |
 | `turnLog` | [object](#turnlog) |  | Each session's prompts and replies, kept in state/turn-log/\<session>/\<UTC hour>.jsonl for the task pane, so a /clear or a compaction never takes away what the person was reading in the tab. Secret shapes are redacted. |
 | `ui` | [object](#ui) |  | The dedicated UI that teamrig ui starts: always the released UI this teamrig pins. path, which named a UI build of your own, is reported until deleted; work on the UI runs with npm run ui:dev in teamrig-pane. |
@@ -982,11 +982,11 @@ Puts the teamrig command on the user's PATH, so it runs in any terminal: at each
 
 ## `autoUpdate`
 
-The team's word on teamrig kit auto-update, which each person turns on for themselves on their machine: the team only suggests a release channel. It never turns auto-update on.
+The team's word on teamrig kit auto-update, which each person sets for themselves on their machine (on for the stable channel until they choose): the team only suggests a release channel. It never turns auto-update on.
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `suggestedChannel` | one of `"stable"`, `"preview"` |  | The release channel to suggest: a session start of a member who has not turned teamrig kit auto-update on shows once, per team and channel, the line that turns it on for this channel. Unset, no hint is shown. |
+| `suggestedChannel` | one of `"stable"`, `"preview"` |  | The release channel to suggest: a session start of a member who turned teamrig kit auto-update off shows once, per team and channel, the line that turns it on for this channel. Unset, no hint is shown. |
 
 ## `meeting`
 

@@ -739,7 +739,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       release older than current (only kit use goes down) and changes no hooks file; without --yes it shows the
       release and writes nothing; only the person writes it
   kit auto-update [on [--channel stable|preview] | off] [--yes]   whether a session start installs the
-      channel's newest release by itself (default off; on takes stable unless --channel names preview), held
+      channel's newest release by itself (on for stable until you choose; on takes stable unless --channel names preview), held
       to the same tag and attestation checks as kit update, never moving current down nor past a kit use pin;
       bare, it says the choice; without --yes it shows the change and writes nothing; only the person writes it
   kit auto-install   started hidden by a session start while kit auto-update is on, at most every 6 hours: installs
@@ -1603,7 +1603,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       does; last it asks what a person chooses or holds: kit auto-update, a key per owner of the team's
       repositories and the owner key, each saved by the system's own prompt, one chosen before left
       as it is; without --yes it shows each step and writes nothing, then in your own terminal asks one yes
-      and goes on; with --yes it asks nothing, turns kit auto-update on and names the rest as PENDING; a
+      and goes on; with --yes it asks nothing, leaves kit auto-update on stable by default and names the rest as PENDING; a
       failed step is named, a writing run stops there and names each later step SKIPPED, the run exits 1 and its last line is its PASS or FAILED verdict; only the
       person writes it, never an agent's tool call; --ask shows and asks the same yes but writes nothing
       and exits 10 on a typed yes (npx teamrig install runs it)

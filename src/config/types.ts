@@ -723,7 +723,7 @@ export function isUpdateChannel(value: unknown): value is UpdateChannel {
 
 /**
  * The team's word on `teamrig kit auto-update` (T6180). The choice itself is each person's, in their kit home: the team
- * only suggests a channel, which a session start shows a member once as a hint while they have not turned it on.
+ * only suggests a channel, which a session start shows a member once as a hint after they turned it off (T7650).
  */
 export interface AutoUpdateConfig {
   /** The channel to suggest; unset, no hint is shown. */

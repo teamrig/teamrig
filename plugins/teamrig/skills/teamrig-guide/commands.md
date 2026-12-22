@@ -7086,14 +7086,16 @@ release's name or naming more than one subject, more than one that verifies, and
 ### teamrig kit auto-update
 
 Says, or sets, whether a session start installs teamrig's newest release of a channel by itself, so nobody has to
-type `teamrig kit update` after each release. It is off until you turn it on, and it holds for you on this machine
-(the choice lives in the kit home), for every team and every AI CLI. When on, a session start checks the channel now
+type `teamrig kit update` after each release. Until you choose, it is on for the stable channel, so a new install never
+sits on an old or broken release unaware; `off --yes` turns it off, and your choice holds for you on this machine
+(it lives in the kit home), for every team and every AI CLI. When on, a session start checks the channel now
 and then and installs a newer release exactly as `teamrig kit update` does, the tag's commit and the release
 workflow's attestation checked first; any failed check installs nothing and says so. It never moves current to an
 older release, and a version pinned with `teamrig kit use <version>` stays in use. The release takes effect at a
 later session start, never in one already running, and that start says what it installed and how to go back.
-A team may suggest a channel [autoUpdate.suggestedChannel]: while yours is not on, a session start of that team
-shows once the line that turns it on for that channel; the suggestion never turns it on. Bare, it prints the choice; `on` and `off` without `--yes` show the change and write nothing. It lets a session
+A team may suggest a channel [autoUpdate.suggestedChannel]: once you turned it off, a session start of that team
+shows once the line that turns it on for that channel; the suggestion never turns it on. Bare, it prints the choice,
+or `on, the stable channel by default` while you never chose; `on` and `off` without `--yes` show the change and write nothing. It lets a session
 start move the code every host's guards run, so only the person writes it: `--yes` is refused where an agent runs it.
 
 Flags:
@@ -7111,7 +7113,7 @@ teamrig kit auto-update on --channel preview --yes
 Output:
 
 ```text
-WROTE auto-update on, the preview channel (was off, never chosen)
+WROTE auto-update on, the preview channel (was on, the stable channel by default)
 ```
 
 ### teamrig kit auto-install
@@ -8433,9 +8435,10 @@ prompt, so the key never passes teamrig); and the owner key, where the team has 
 owner proof adapter can make one, as `teamrig owner enrol --yes` does. A `NOTE` first says what that key is for. It is
 optional: a key your system cannot make, or a prompt you decline or that fails, is a `PENDING` line with the reason,
 the fix where one is known and how to skip it, and the install goes on. Outside a team one `NOTE` names the key and
-owner commands for later. An input chosen before is `UNCHANGED` and never asked again; one you skip or leave
-unanswered is a `PENDING` line naming the command that does it. With `--yes` nobody is asked: kit auto-update is
-turned on (`stable`) and the keys are `PENDING`. `STEP self-check` then reads back what a writing run set up, so a
+owner commands for later. An input chosen before is `UNCHANGED` and never asked again; kit auto-update skipped or
+left unanswered stays on `stable` by default, writing nothing, its line naming `teamrig kit auto-update off --yes`, and
+any other input skipped or left unanswered is a `PENDING` line naming the command that does it. With `--yes` nobody is
+asked: kit auto-update stays on `stable` by default and the keys are `PENDING`. `STEP self-check` then reads back what a writing run set up, so a
 step that went wrong unseen fails the install rather than leaving an AI CLI that runs without teamrig: the kit home runs
 a current, intact version with its launcher, your PATH as a new terminal gets it holds the kit's `bin` folder, and each
 AI CLI on this machine has teamrig as `teamrig setup hosts` set it up (its plugin list holds teamrig's plugin, not one
