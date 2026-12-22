@@ -1388,7 +1388,7 @@ export interface QueueConfig {
    * While a queued step runs, its process tree's memory and the host's free memory are sampled this often, for its
    * ledger record's `peakTreeMb`, `startFreeMb` and `lowFreeMb`, and for a killed step the host's free memory
    * (`endFreeMb`) and commit charge (`commitMb`, `commitLimitMb`) at the kill; 0 samples nothing and records none. The
-   * running steps of the host share one list of its processes per interval (`process-sample.txt` in the kit home), so
+   * running steps of the host share one list of its processes per interval (`process-sample-v2.txt` in the kit home), so
    * it is listed about once an interval however many steps run.
    */
   readonly memorySampleSeconds: number;

@@ -13,6 +13,8 @@ import {
   parseHolders,
   parseMeminfoCommit,
   parseProcessRows,
+  parsePsRows,
+  psTimeMs,
   parseVmStatAvailable,
   parseWindowsCommit,
   treeCommittedMb,
@@ -138,11 +140,41 @@ describe('parseProcessRows', () => {
     ]);
   });
 
-  it('reads a fourth number as when the process started, a fifth as what it committed, and leaves out a line of six', () => {
-    assert.deepEqual(parseProcessRows('4,0,1024,0\r\n77,4,2048,1760000000000\n78,4,2048,1760000000000,4096\n8,4,1,2,3,5\n'), [
+  it('reads a fourth number as when the process started, a fifth as what it committed, a sixth as its CPU ms, and leaves out a line of seven', () => {
+    assert.deepEqual(parseProcessRows('4,0,1024,0\r\n77,4,2048,1760000000000\n78,4,2048,1760000000000,4096\n79,4,2048,1760000000000,4096,1250\n8,4,1,2,3,5,6\n'), [
       { pid: 4, parent: 0, bytes: 1024, startedMs: 0 },
       { pid: 77, parent: 4, bytes: 2048, startedMs: 1_760_000_000_000 },
       { pid: 78, parent: 4, bytes: 2048, startedMs: 1_760_000_000_000, committed: 4096 },
+      { pid: 79, parent: 4, bytes: 2048, startedMs: 1_760_000_000_000, committed: 4096, cpuMs: 1250 },
+    ]);
+  });
+});
+
+describe('psTimeMs (T7734)', () => {
+  it("reads Linux's [dd-]hh:mm:ss", () => {
+    assert.equal(psTimeMs('00:00:00'), 0);
+    assert.equal(psTimeMs('01:02:03'), 3_723_000);
+    assert.equal(psTimeMs('2-00:00:05'), 172_805_000);
+  });
+
+  it("reads macOS's [h:]m:ss.cc, whose minutes may pass 59", () => {
+    assert.equal(psTimeMs('0:01.25'), 1250);
+    assert.equal(psTimeMs('123:45.67'), 7_425_670);
+    assert.equal(psTimeMs('1:02:03.5'), 3_723_500);
+  });
+
+  it('reads nothing that is not a time', () => {
+    for (const text of ['', '12', 'TIME', '1:2:3:4', '-01:02', '01:02.']) {
+      assert.equal(psTimeMs(text), undefined, text);
+    }
+  });
+});
+
+describe('parsePsRows (T7734)', () => {
+  it('reads pid, parent, resident KB and CPU time, leaving out headers and damaged lines', () => {
+    assert.deepEqual(parsePsRows('    1     0  1024 00:01:02\n  77    1 2048   0:00.50\r\n  PID  PPID   RSS     TIME\n 9 x 1 00:00:01\n 9 1 1\n 9 1 1 00:00:01 extra\n'), [
+      { pid: 1, parent: 0, bytes: 1024, cpuMs: 62_000 },
+      { pid: 77, parent: 1, bytes: 2048, cpuMs: 500 },
     ]);
   });
 });
@@ -257,6 +289,27 @@ describe('watchMemory', () => {
     assert.deepEqual(await stopped, { peakTreeMb: 1000, lowFreeMb: 8000, startFreeMb: 8000 });
   });
 
+  it("sums the most CPU time seen of each process of the tree, a reused pid counted apart, and none beside it (T7734)", async () => {
+    const probe = new FakeProbe();
+    const timer = new FakeTimer();
+    probe.lists.push(
+      [
+        { pid: 10, parent: 1, bytes: MB, startedMs: 100, cpuMs: 1_000 },
+        { pid: 11, parent: 10, bytes: MB, startedMs: 200, cpuMs: 5_000 },
+        { pid: 20, parent: 1, bytes: MB, startedMs: 100, cpuMs: 90_000 },
+      ],
+      [
+        { pid: 10, parent: 1, bytes: MB, startedMs: 100, cpuMs: 3_000 },
+        { pid: 11, parent: 10, bytes: MB, startedMs: 900, cpuMs: 2_000 },
+      ],
+    );
+    const watch = watchMemory(probe, () => 10, 15_000, timer.every);
+    await new Promise((resolve) => setImmediate(resolve));
+    timer.tick?.();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(await watch.stop(), { peakTreeMb: 2, lowFreeMb: 8000, startFreeMb: 8000, cpuMs: 10_000 }, '3 s of 10, 5 s of the first 11 and 2 s of the second; 20 is not of the tree');
+  });
+
   it('measures free memory alone when no process list could be read', async () => {
     const probe = new FakeProbe();
     const watch = watchMemory(probe, () => 10, 15_000, new FakeTimer().every);
@@ -286,6 +339,8 @@ describe('nodeMemoryProbe', () => {
     const rows = await probe.processes();
     assert.ok(rows !== undefined, 'the host lists its processes');
     assert.ok(treeMb(process.pid, rows) > 0, 'this process is listed with its memory');
+    const cpuMs = rows.find((row) => row.pid === process.pid)?.cpuMs;
+    assert.ok(cpuMs !== undefined && cpuMs >= 0, 'this process is listed with its CPU time (T7734)');
     const committed = treeCommittedMb(process.pid, rows);
     if (process.platform === 'win32') {
       assert.ok(committed !== undefined && committed > 0, 'Windows lists what this process committed');

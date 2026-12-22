@@ -11,8 +11,8 @@ import type { Every, ProcessRow } from './memory.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { nodeProcessSharing, parseSample, type ProcessSharing, sampleText, sharedHostMemory, sharedProcessList } from './shared-processes.ts';
 
-const FILE = '/kit/process-sample.txt';
-const CLAIM = '/kit/process-sample.claim';
+const FILE = '/kit/process-sample-v2.txt';
+const CLAIM = '/kit/process-sample-v2.claim';
 const INTERVAL = 15_000;
 const TIMINGS: LockTimings = { ttlMs: 60_000, pollMs: 50, waitMs: 0 };
 /** This process (42) and another step's (7). */
@@ -46,13 +46,19 @@ describe('sampleText and parseSample', () => {
     assert.deepEqual(parseSample(sampleText(1_000, ROWS)), { takenAt: 1_000, rows: ROWS });
   });
 
-  it('write a start of 0 for a row that tells only what it committed, so the commit stays in its column', () => {
-    const text = sampleText(5, [{ pid: 4, parent: 1, bytes: 8, committed: 16 }]);
-    assert.equal(text, 'taken 5\n4,1,8,0,16\n');
+  it('write six cells a row, - for a number its lister does not give, and read the - back as absent (T7734)', () => {
+    const rows: readonly ProcessRow[] = [
+      { pid: 4, parent: 1, bytes: 8, startedMs: 3, committed: 16, cpuMs: 1250 },
+      { pid: 5, parent: 4, bytes: 8, cpuMs: 40 },
+      { pid: 6, parent: 4, bytes: 8, committed: 16 },
+    ];
+    const text = sampleText(5, rows);
+    assert.equal(text, 'taken 5\n4,1,8,3,16,1250\n5,4,8,-,-,40\n6,4,8,-,16,-\n');
+    assert.deepEqual(parseSample(text), { takenAt: 5, rows });
   });
 
-  it('keep the start of a ps row that tells no commit', () => {
-    assert.equal(sampleText(5, [{ pid: 4, parent: 1, bytes: 8, startedMs: 3 }]), 'taken 5\n4,1,8,3\n');
+  it('leave out a line that is not six cells, or whose pid, parent or bytes is unknown or damaged', () => {
+    assert.deepEqual(parseSample('taken 5\r\n4,1,8,3,16\n4,1,8,3,16,1,2\n-,1,8,-,-,-\n4,1,x,-,-,-\n4,1,8,,-,-\n7,1,8,-,-,-\r\n'), { takenAt: 5, rows: [{ pid: 7, parent: 1, bytes: 8 }] });
   });
 
   it('find no sample in text without a taken line', () => {
@@ -229,7 +235,7 @@ describe('sharedHostMemory', () => {
 describe('nodeProcessSharing', () => {
   it('keeps the sample in the kit home', () => {
     const home = join('kit', 'home');
-    assert.equal(nodeProcessSharing(home, { alive: () => true }).file, join(home, 'process-sample.txt'));
+    assert.equal(nodeProcessSharing(home, { alive: () => true }).file, join(home, 'process-sample-v2.txt'));
   });
 });
 
@@ -247,7 +253,7 @@ describe('nodeProcessSharing, on real files', () => {
   it('takes over a claim whose holder has ended, then writes the sample beside it', async () => {
     const home = await mkdtemp(join(tmpdir(), 'teamrig-sample-'));
     try {
-      await writeFile(join(home, 'process-sample.claim'), JSON.stringify({ pid: 999_999, at: Date.now(), id: 'gone' }));
+      await writeFile(join(home, 'process-sample-v2.claim'), JSON.stringify({ pid: 999_999, at: Date.now(), id: 'gone' }));
       const sharing = nodeProcessSharing(home, { alive: (pid) => pid !== 999_999 });
       assert.deepEqual(await sharedProcessList(sharing, INTERVAL, lister(ROWS).list)(), ROWS);
       assert.deepEqual(parseSample((await sharing.files.read(sharing.file)) ?? '')?.rows, ROWS);

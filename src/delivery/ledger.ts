@@ -76,6 +76,11 @@ export interface QueuedStepRecord {
   readonly commitMb?: number;
   /** With `commitMb`: the most the host can commit (RAM plus page files), in MB. */
   readonly commitLimitMb?: number;
+  /**
+   * On the end record: the CPU time the step's process tree used, kernel plus user, in ms (`MemoryPeaks.cpuMs`), a
+   * lower bound; with the run's length, how many cores it kept busy.
+   */
+  readonly cpuMs?: number;
 }
 
 /** The memory fields a queued step's records may carry, each a whole number of MB. */
@@ -271,8 +276,10 @@ function parsedTreeFieldsOf(record: JsonRecord): Pick<QueuedStepRecord, 'cwd' | 
 }
 
 /** The optional fields a record carries, each left out when it is missing or bad, since they only add to it. */
-function queuedStepExtrasOf(record: JsonRecord): Pick<QueuedStepRecord, 'kind' | 'task' | 'priority' | 'run' | 'kit' | 'queuedAt' | 'waits' | 'shared' | 'cwd' | 'gitTop' | 'head' | 'dirty' | 'ownPeak' | StepMemoryField> {
-  const [kit, queuedAt, waits] = [stringField(record, 'kit'), timeField(record, 'queuedAt'), waitsField(record)];
+function queuedStepExtrasOf(
+  record: JsonRecord,
+): Pick<QueuedStepRecord, 'kind' | 'task' | 'priority' | 'run' | 'kit' | 'queuedAt' | 'waits' | 'shared' | 'cwd' | 'gitTop' | 'head' | 'dirty' | 'ownPeak' | 'cpuMs' | StepMemoryField> {
+  const [kit, queuedAt, waits, cpuMs] = [stringField(record, 'kit'), timeField(record, 'queuedAt'), waitsField(record), wholeField(record, 'cpuMs')];
   const memory: Partial<Record<StepMemoryField, number>> = {};
   for (const field of STEP_MEMORY_FIELDS) {
     const mb = wholeField(record, field);
@@ -289,6 +296,7 @@ function queuedStepExtrasOf(record: JsonRecord): Pick<QueuedStepRecord, 'kind' |
     ...parsedTreeFieldsOf(record),
     ...memory,
     ...(record['ownPeak'] === true && memory.peakTreeMb !== undefined ? { ownPeak: true } : {}),
+    ...(cpuMs === undefined ? {} : { cpuMs }),
   };
 }
 
