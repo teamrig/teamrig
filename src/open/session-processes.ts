@@ -193,7 +193,9 @@ function windowsChildren(pid: number): readonly string[] {
 /** Every process, with when it started in milliseconds since 1970 (0 where Windows does not say, as for its own). */
 function windowsListing(): readonly string[] {
   const started = "@{n='Started';e={if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { 0 }}}";
-  const script = `$a = @(Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,${started}); ConvertTo-Json -Compress -InputObject $a`;
+  // Kernel and user time come in 100 ns units: a tenth of a microsecond, so 10 000 make a millisecond.
+  const cpu = "@{n='CpuMs';e={[long][math]::Floor(([double]$_.KernelModeTime + [double]$_.UserModeTime) / 10000)}}";
+  const script = `$a = @(Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,${started},${cpu}); ConvertTo-Json -Compress -InputObject $a`;
   return windowsArgs(script);
 }
 
@@ -201,6 +203,8 @@ function windowsListing(): readonly string[] {
 export interface ListedProcess {
   readonly info: ProcessInfo;
   readonly startedMs?: number;
+  /** The CPU time it has used since it started, kernel and user, in milliseconds; absent where the listing does not say. */
+  readonly cpuMs?: number;
 }
 
 /** One process of PowerShell's JSON; undefined for another shape. */
@@ -293,7 +297,12 @@ export function parseWindowsListing(stdout: string): readonly ListedProcess[] | 
   return entries.flatMap((entry) => {
     const info = isRecord(entry) ? processOfRecord(entry) : undefined;
     const started = isRecord(entry) ? entry['Started'] : undefined;
-    return info === undefined || !isNonNegativeInteger(started) ? [] : [{ info, startedMs: started }];
+    if (info === undefined || !isNonNegativeInteger(started)) {
+      return [];
+    }
+    // A CPU time of another shape (an older listing, or one Windows would not give) is left out, never guessed.
+    const cpu = isRecord(entry) ? entry['CpuMs'] : undefined;
+    return [isNonNegativeInteger(cpu) ? { info, startedMs: started, cpuMs: cpu } : { info, startedMs: started }];
   });
 }
 
