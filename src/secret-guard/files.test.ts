@@ -170,6 +170,8 @@ describe('fileFindings', () => {
       const unsettled = [
         "git -c core.pager=less grep x -- 'src/**'",
         "git -CC:/v grep x -- 'src/**'",
+        "git -C a/.. grep -e x -- 'src/**'",
+        "git -C a -C .. grep x -- 'src/**'",
         "git --git-dir=C:/v/.git grep x -- 'src/**'",
         "git grep --untracked x -- 'src/**'",
         "git grep --no-index x -- 'src/**'",

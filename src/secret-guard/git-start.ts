@@ -23,13 +23,19 @@ function known(word: ShellWord, run: ProgramRun): boolean {
   return run.dialect === 'bash' ? isStaticWord(word) : !word.dynamic;
 }
 
+/** True when a folder holds a `..` segment, between either separator. */
+function climbs(folder: string): boolean {
+  return folder.split(/[\\/]/).includes('..');
+}
+
 /**
  * The options before a git run's subcommand, when each is one the guard can follow: `--no-pager`, `-P`, or `-C`
  * with a separate word naming a folder. Undefined for any other option, every abbreviation and joined form
  * (`-Cdir`) included, since git takes a unique prefix of a long option and a deny-list would miss one; for a `-C`
  * value the shell expands or that starts with `~` (PowerShell expands it for a native program, git never does); for
- * an empty one (PowerShell 5.1 drops an empty argument, so git would take the next word as the folder); and for a
- * run with no subcommand.
+ * an empty one (PowerShell 5.1 drops an empty argument, so git would take the next word as the folder); for one
+ * holding a `..` segment, since git's chdir climbs from where a symbolic link leads on Linux and macOS while the
+ * guard can only read the path as written (T7730); and for a run with no subcommand.
  */
 export function gitOptionsOf(run: ProgramRun): GitOptions | undefined {
   const chdirs: ShellWord[] = [];
@@ -43,7 +49,14 @@ export function gitOptionsOf(run: ProgramRun): GitOptions | undefined {
       continue;
     }
     const value = run.args[at + 1];
-    if (word.text !== '-C' || value === undefined || !known(value, run) || value.text === '' || value.text.startsWith('~')) {
+    if (
+      word.text !== '-C' ||
+      value === undefined ||
+      !known(value, run) ||
+      value.text === '' ||
+      value.text.startsWith('~') ||
+      climbs(value.text)
+    ) {
       return undefined;
     }
     chdirs.push(value);

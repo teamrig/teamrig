@@ -305,8 +305,10 @@ describe('credentialReadFindings', () => {
       ['./git grep teamrig-gh-', ['teamrig-gh-<owner>']],
       ['/tmp/git grep teamrig-gh-', ['teamrig-gh-<owner>']],
       ['xargs git grep teamrig-gh- < f', ['teamrig-gh-<owner>']],
-      // A `-C` the guard cannot follow: a joined form, an empty folder, one bash or PowerShell expands, one git reads with an option it is no folder for.
+      // A `-C` the guard cannot follow: a joined form, an empty folder, one bash or PowerShell expands, one git reads with an option it is no folder for, one that climbs with `..` (T7730).
       ['git -CC:/w grep -n teamrig-gh-', ['teamrig-gh-<owner>']],
+      ['git -C w -C .. grep -n teamrig-gh-', ['teamrig-gh-<owner>']],
+      ['git -C w/.. grep -n teamrig-gh-', ['teamrig-gh-<owner>']],
       ["git -C '' grep -n teamrig-gh-", ['teamrig-gh-<owner>']],
       ['git -C ~/w grep -n teamrig-gh-', ['teamrig-gh-<owner>']],
       ['git -C $X grep -n teamrig-gh-', ['teamrig-gh-<owner>']],

@@ -45,13 +45,30 @@ describe('gitOptionsOf', () => {
       assert.equal(gitOptionsOf(runOf(line, dialect)), undefined, line);
     }
   });
+
+  it('follows no -C that climbs with a .. segment, since git climbs from where a link leads (T7730)', () => {
+    for (const [line, dialect] of [
+      ['git -C a/.. grep x', 'bash'],
+      ['git -C a -C .. grep x', 'bash'],
+      ['git -C ../v grep x', 'bash'],
+      ['git -C C:/a/../b grep x', 'bash'],
+      ['git -C a\\.. grep x', 'powershell'],
+      ['git -C .. grep x', 'powershell'],
+    ] as const) {
+      assert.equal(gitOptionsOf(runOf(line, dialect)), undefined, line);
+    }
+    assert.deepEqual(
+      gitOptionsOf(runOf('git -C a..b -C ./c grep x'))?.chdirs.map((word) => word.text),
+      ['a..b', './c'],
+      'a name holding two dots is no climb',
+    );
+  });
 });
 
 describe('gitStartOf', () => {
   it('resolves each -C from the one before, as git applies them', () => {
     assert.equal(gitStartOf(runOf('git grep x'), 'C:/u')?.dir, 'C:\\w');
     assert.equal(gitStartOf(runOf('git -C C:/a -C b grep x'), 'C:/u')?.dir, 'C:\\a\\b');
-    assert.equal(gitStartOf(runOf('git -C ../v grep x'), 'C:/u')?.dir, 'C:\\v');
     assert.equal(gitStartOf(runOf('git -C C:/a grep x', 'powershell'), 'C:/u')?.dir, 'C:\\a');
   });
 
