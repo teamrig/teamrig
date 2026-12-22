@@ -92,7 +92,7 @@ export function opencodeUserHooks(deps: HostDeps, paths: HostPaths): HostUserHoo
     },
     afterWrite: [
       "restart OpenCode to load teamrig's plugin, or run `opencode reload` in a terminal to reload the running server's configuration; a session already open is not guarded until it restarts",
-      `teamrig's guards need OpenCode's Code Mode \`execute\` tool denied in your opencode.json's permission object (\`"execute": "deny"\`), which teamrig never writes for you. ${CODE_MODE_DENY_NOTICE}`,
+      `teamrig's guards need OpenCode's Code Mode \`execute\` tool denied in your opencode.json's permission object (\`"execute": "deny"\`): \`teamrig install --yes\` adds that line and the secret deny lines to your opencode.json, naming them in its install record so \`teamrig kit uninstall\` takes out only those; \`setup hooks\` alone writes no deny line. ${CODE_MODE_DENY_NOTICE}`,
     ],
     configLines: [plugin, stamp],
   };

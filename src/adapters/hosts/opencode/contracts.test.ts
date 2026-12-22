@@ -118,7 +118,7 @@ const BOUND = [
   }),
   bind({
     contract: PERMISSIONS_CONTRACT,
-    make: () => ({ port: opencodePermissions({ env: {}, platform: 'linux' }, hostPaths({}, 'linux')), world: opencodePermissionsWorld }),
+    make: () => ({ port: opencodePermissions({ env: {}, platform: 'linux' }, hostPaths({}, 'linux'), () => undefined), world: opencodePermissionsWorld }),
     without: { 'permissions.names-bypass': NO_BYPASS },
   }),
   bind({

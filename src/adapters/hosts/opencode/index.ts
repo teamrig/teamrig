@@ -4,6 +4,7 @@ import { hookBridge } from './hook-bridge.ts';
 import { hostModels } from './models.ts';
 import { hostPaths } from './paths.ts';
 import { opencodePermissions } from './permissions.ts';
+import { opencodePluginSkills } from './plugin-skills.ts';
 import { sessionLauncher } from './session-launcher.ts';
 import { hostSteps } from './steps.ts';
 import { toolCallShape } from './tool-call.ts';
@@ -36,7 +37,7 @@ export default defineHost({
       models: hostModels,
       steps: hostSteps(deps.platform),
       userHooks: opencodeUserHooks(deps, paths),
-      pluginSkills: unsupported('OpenCode plugin skills port is not built yet'),
+      pluginSkills: opencodePluginSkills(deps.env, deps.platform),
       moveFiles: unsupported('OpenCode move files port is not built yet'),
     };
   },

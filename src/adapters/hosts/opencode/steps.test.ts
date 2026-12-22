@@ -55,6 +55,14 @@ describe('OpenCode steps', () => {
     assert.match(text, /opencode reload/u);
   });
 
+  it('names the config folder skills route and no longer says the skills step is unbuilt', () => {
+    const text = stepTexts['host.skills-folder'] ?? '';
+    assert.match(text, /skills\/teamrig/u);
+    assert.match(text, /\.opencode\/skills/u);
+    assert.match(text, /\.claude\/skills/u);
+    assert.equal(text.includes('not built yet'), false);
+  });
+
   it('declares OpenCode 2.5.1 as the oldest build', () => {
     assert.equal(LINUX.version?.minimum, '2.5.1');
   });

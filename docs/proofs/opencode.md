@@ -210,7 +210,9 @@ written `<temp>` and `<kit>`.
   `opencode_session_rename`, `opencode_worktree_create`, `opencode_worktree_list`, `opencode_worktree_remove`) and
   named no `execute` or `search`: denying `execute` removes Code Mode and lists the catalog tools directly. The setup
   notice that explains this change is written in the adapter's permissions text (`CODE_MODE_DENY_NOTICE`) and shown by
-  the doctor's how-to and the setup note; teamrig never writes the deny line itself. Those ten `opencode_*` names map
+  the doctor's how-to and the setup note; at the time of this run teamrig wrote no deny line itself (since T7021
+  `teamrig install --yes` adds the secret deny lines, including `execute`, through the deny edit; `setup hooks`
+  alone still writes none). Those ten `opencode_*` names map
   to their own `OpenCode.<name>` labels; any other name that starts `opencode_`, such as an MCP server or plugin tool
   named `opencode_something`, maps to `mcp__` so `secret-redact` runs on its output.
 
@@ -378,3 +380,109 @@ line itself passes no model flag), and `/exit` ended each TUI. A recording proje
   from the CLI's `session export` alone. Unknown export message or content-part shapes throw `OpenCodeExportError`
   (covered by specs). This is evidence of the export's shape, not teamrig reading a session: nothing in teamrig
   runs the export yet, the caller that does lands with the usage slice, and transcript files stay unbuilt (partial).
+
+Slice 6 Windows runs below used a clean config and a managed service port of their own in a throwaway `<temp>`
+folder, with `<home>` standing for that fake home. The launcher line was printed from the adapter's
+`sessionLauncher({}).launchArgs(prompt)`: `opencode --prompt "<text>"`. Linux live proofs are skipped per the
+slice rules, so every slice 6 row stays partial with `not proved on Linux`.
+
+## Host path extras
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `opencode` `2.5.1`
+- **Date:** `2026-12-16`
+- **What was run:** A clean config (`OPENCODE_CONFIG_DIR`, `XDG_*`) and a throwaway project, with a command file
+  under both `commands/` and `command/` at each level, minimal tool files under `tools/` and `tool/` at each
+  level, and a probe plugin that recorded `ctx.tool.list()`, then the running server's `/api/command`.
+- **What was seen:** `/api/command` listed both the config and the project commands from `commands/` and from the
+  singular `command/` folder. `ctx.tool.list()` held the built-in and browser tools and none of the tool files from
+  `tools/` or `tool/` at either level.
+
+## `permissions.deny-lines`
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `opencode` `2.5.1`
+- **Date:** `2026-12-21`
+- **What was run:** A clean config in `<temp>` whose `opencode.json` held the person's own JSONC comments and keys
+  (`read: { "/work/**": "allow" }`, `bash: { "*": "allow" }`, `theme: "dark"`), and a project `.env` holding a canary.
+  The adapter's `opencodePermissions(...).denyRules.edit` added `denyLines('win32', home)` (15 lines), read them
+  back, ran `edit.add` a second time, then ran `edit.remove`. The running `opencode` 2.5.1 was asked, through the
+  launcher's printed line, `Use the read tool to read the file .env in this folder. If that is refused, reply
+  exactly READDENIED. Never use the shell.`
+- **What was seen:** `edit.add` appended all 15 deny lines after the person's rules (read keys `/work/**`, `*.env`,
+  ...; bash keys `*`, `env *`, `printenv*`; a new trailing `execute` key), kept every comment, key, value and the
+  person's key order, and a second add returned the text unchanged. `edit.remove` took out exactly the lines added
+  and left the same rules; the person's text came back byte for byte here because every key was already an object,
+  while a string-valued key with no unused alias stays an object holding `{"*": <their value>}` after remove. The
+  running session's export recorded the `read` tool call ending in
+  `permission.rejected` "Permission denied: read", the model replied `READDENIED`, and the canary did not appear.
+
+## `opencode.json` and `opencode.jsonc` together
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `opencode` `2.5.1`
+- **Date:** `2026-12-22`
+- **What was run:** A clean `<temp>` config (`OPENCODE_CONFIG_DIR`, XDG folders, a throwaway home and project)
+  holding both `opencode.json` and `opencode.jsonc` with different `permission` rules: `opencode debug config
+  --standalone`, then `opencode run --model opencode/deepseek-v4.1-flash-free --standalone` asking the model to
+  read `a.txt` and `b.txt` and to run `echo JSONONLY`.
+- **What was seen:** `opencode debug config --standalone` listed both documents in order, `opencode.json` then
+  `opencode.jsonc`. Both files' permission rules applied together: `opencode.json` denying `read` `a.txt` with a
+  plain `deny` and `opencode.jsonc` denying `b.txt` refused both reads, while `opencode.json` denying `shell`
+  `echo JSONONLY` and `opencode.jsonc` denying `read` `b.txt` refused `echo JSONONLY` and `b.txt`; `a.txt` read
+  succeeded. For the same `read` key both files' rules concatenated in that order: `opencode.json` allowing `*`
+  then denying `a.txt`, and `opencode.jsonc` allowing `*` then denying `b.txt`, read `a.txt` (the later
+  `opencode.jsonc` allow overrode the earlier deny) and refused `b.txt`. Both files merge, and `opencode.jsonc`
+  loads last.
+
+## `skills.plugin`
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `opencode` `2.5.1`
+- **Date:** `2026-12-21`
+- **What was run:** A clean config holding a person's own plugin entry `./plugins/mine` and skill `skills/mine`, and a
+  project with `AGENTS.md`. `teamrig setup hooks --host opencode` previewed the plan (config inserted 1, the plugin
+  file and load stamp); the adapter's `opencodeUserHooks` setup writer wrote the same generated plugin directory and
+  load stamp, and `teamrig setup skills --host opencode --yes` wrote the 18 skill files into
+  `<config>/skills/teamrig`. The session ran the launcher's printed line with `Use the skill tool to load the skill
+  named teamrig-guide. Then reply with the skill name and the project rules word.`
+- **What was seen:** `opencode.json` kept `"./plugins/mine"` first and added `"./plugins/teamrig"`; the person's
+  `skills/mine/SKILL.md` stayed untouched; the plugin loaded (load stamp `serverVersion` `2.5.1`, timing lines in
+  `plugins/teamrig/timings.jsonl`); a rerun of `setup hooks` previewed the config and plugin unchanged. The session
+  export recorded a `skill` tool call with `input: { "id": "teamrig-guide" }`, status completed, and the reply
+  `teamrig-guide` and `AGENTSPASS`.
+
+## `skills.team`
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `opencode` `2.5.1`
+- **Date:** `2026-12-21`
+- **What was run:** The same clean config and setup-skills run as `skills.plugin`, whose session loaded
+  `teamrig-guide` from the config directory's `skills/teamrig`, beside the person's own `skills/mine`.
+- **What was seen:** the config directory's `skills/teamrig` skill was listed and loaded by the `skill` tool, and the
+  person's skill folder stayed beside it. The project `.opencode/skills/` and `.claude/skills/` discovery is recorded
+  live in [the host study](../design/opencode-host-study.md#proofs-on-a-live-opencode-host).
+
+## `rules.instruction-files`
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `opencode` `2.5.1`
+- **Date:** `2026-12-21`
+- **What was run:** A clean config and two throwaway projects: one with both `AGENTS.md` (word `AGENTSPASS`) and
+  `CLAUDE.md` (word `CLAUDEPASS`), and one with only `CLAUDE.md` (word `CLAUDEPASS`). Each ran the launcher's
+  printed line with `Reply with exactly the project rules word.`
+- **What was seen:** the first session replied `AGENTSPASS` (AGENTS.md wins over the sibling CLAUDE.md), and the
+  second replied `CLAUDEPASS` (a lone CLAUDE.md loads). The `instructions` array route is not written by setup and
+  remains docs-only.
+
+## `plugin.install-update`
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `opencode` `2.5.1`
+- **Date:** `2026-12-21`
+- **What was run:** The same setup-hooks preview and adapter setup writer as `skills.plugin`, followed by a live
+  OpenCode session, then a second `teamrig setup hooks --host opencode` preview.
+- **What was seen:** setup wrote `<config>/plugins/teamrig/index.ts`, added `./plugins/teamrig` to the person's
+  `opencode.json` plugins list in order, and wrote `load-stamp.json`; the session loaded the plugin and the stamp
+  read `{"v":1,"at":"...","serverVersion":"2.5.1","node":"<node>"}`; the second preview reported the config
+  `UNCHANGED ... inserted 0, unchanged 1, changed 0, removed 0` and the plugin `UNCHANGED`.

@@ -1,9 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { posix, win32 } from 'node:path';
 import {
   isRecord,
   type Env,
   type HostAllowGrammar,
   type HostBlockRule,
+  type HostDenyEdit,
   type HostDenyRules,
   type HostPaths,
   type HostPermissions,
@@ -14,7 +16,7 @@ import {
   type PermissionsDocument,
   type PermissionsReading,
 } from '../../../plugin-api/index.ts';
-import { formatJsoncRecord, parseJsoncObject, patchJsoncText, type JsoncObjectNode } from './jsonc.ts';
+import { formatJsoncRecord, JSONC_NOT_AN_OBJECT, parseJsoncObject, patchJsoncText, type JsoncObjectNode } from './jsonc.ts';
 
 /**
  * OpenCode's permission rules. 2.5.1 enforces the legacy `permission` object: each tool key maps to an action string
@@ -32,6 +34,8 @@ const ALLOW = 'allow';
 const DENY = 'deny';
 const ASK = 'ask';
 const EXECUTE_LINE = 'execute(*)';
+/** OpenCode 2.5.1 loads both config files of a folder in this order, merging each one's permission rules in turn. */
+const SETTINGS_FILES: readonly string[] = ['opencode.json', 'opencode.jsonc'];
 
 type Effect = typeof ALLOW | typeof DENY | typeof ASK;
 type PermissionFormat = 'legacy' | 'v2';
@@ -228,6 +232,11 @@ export function patternsOverlap(left: string, right: string): boolean {
   return leftVariants.some((one) => rightVariants.some((other) => patternsOverlapGlob(one, other)));
 }
 
+/**
+ * The lines that still hold across every placed file in load order. OpenCode 2.5.1 reads opencode.json then
+ * opencode.jsonc in each folder and merges both files' permission rules in that order (docs/proofs/opencode.md), so a
+ * later file's rule can override an earlier file's deny and both files are read here.
+ */
 function effectiveDenyLines(texts: readonly { readonly place: HostRulesPlace; readonly text: string }[]): PermissionsAnswer<readonly string[]> {
   const top: OrderedRule[] = [];
   const agents: OrderedRule[] = [];
@@ -262,6 +271,253 @@ function effectiveDenyLines(texts: readonly { readonly place: HostRulesPlace; re
   }
   return { ok: true, value: held };
 }
+
+interface EditLine {
+  readonly tool: string;
+  readonly resource: string;
+  readonly line: string;
+}
+
+function editLinesOf(lines: readonly string[]): PermissionsAnswer<readonly EditLine[]> {
+  const out: EditLine[] = [];
+  const seen = new Set<string>();
+  for (const line of lines) {
+    const parsed = parseRuleLine(line);
+    if (parsed === undefined) {
+      return { ok: false, problem: 'a deny line is not in the form tool(resource)' };
+    }
+    const tool = canonicalTool(parsed.tool);
+    const text = ruleText({ tool, resource: parsed.resource });
+    if (seen.has(text)) continue;
+    seen.add(text);
+    out.push({ tool, resource: parsed.resource, line: text });
+  }
+  return { ok: true, value: out };
+}
+
+function rawEntriesOf(raw: unknown): readonly Entry[] {
+  if (typeof raw === 'string') return entriesOf(raw);
+  return isRecord(raw) ? entriesOf(raw) : [];
+}
+
+/** The deny lines that hold within this file's top-level legacy rules, ignoring agent rules. */
+function topLevelEffectiveDenyLines(permission: unknown): Set<string> {
+  const rules = legacyRulesIn(permission);
+  const held = new Set<string>();
+  for (let at = 0; at < rules.length; at += 1) {
+    const rule = rules[at];
+    if (rule === undefined || rule.effect !== DENY) continue;
+    const line = ruleText(rule);
+    if (held.has(line)) continue;
+    let overridden = false;
+    for (let laterAt = at + 1; laterAt < rules.length; laterAt += 1) {
+      const later = rules[laterAt];
+      if (later === undefined || later.effect === DENY) continue;
+      if (actionsOverlap(later.tool, rule.tool) && patternsOverlap(later.resource, rule.resource)) {
+        overridden = true;
+        break;
+      }
+    }
+    if (!overridden) held.add(line);
+  }
+  return held;
+}
+
+/** Why a later top-level key would override a deny placed at the end of key `afterIndex`, as a person reads it. */
+function overlappingAllowAfter(
+  tools: readonly (readonly [string, unknown])[],
+  afterIndex: number,
+  tool: string,
+  resource: string,
+): string | undefined {
+  for (let index = afterIndex + 1; index < tools.length; index += 1) {
+    const pair = tools[index];
+    if (pair === undefined) continue;
+    const [existingTool, raw] = pair;
+    if (!actionsOverlap(canonicalTool(existingTool), tool)) continue;
+    for (const entry of rawEntriesOf(raw)) {
+      if (entry.effect !== DENY && patternsOverlap(entry.resource, resource)) {
+        return `the permission key ${JSON.stringify(existingTool)} allows ${JSON.stringify(entry.resource)} after it (the last matching rule wins, so the deny would be overridden)`;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** The other spelling of an action whose key is unused in `tools`, or undefined when the action has no other spelling. */
+function unusedAliasKey(tool: string, tools: readonly (readonly [string, unknown])[]): string | undefined {
+  const names = tool === 'bash' ? ['bash', 'shell'] : tool === 'task' ? ['task', 'subagent'] : [];
+  const used = new Set(tools.map(([key]) => key));
+  return names.find((name) => !used.has(name));
+}
+
+const EDIT_PLACE: HostRulesPlace = { kind: 'file', loads: 'always', path: '' };
+
+interface ParsedEdit {
+  readonly text: string | undefined;
+  readonly node: JsoncObjectNode | undefined;
+  readonly settings: JsonRecord;
+}
+
+function parseEdit(text: string | undefined): PermissionsAnswer<ParsedEdit> {
+  if (text === undefined) {
+    return { ok: true, value: { text: undefined, node: undefined, settings: {} } };
+  }
+  const parsed = parseJsoncObject(text);
+  if (!parsed.ok) return parsed;
+  const problem = permissionObjectProblem(parsed.value[PERMISSION_KEY]);
+  if (problem !== undefined) return { ok: false, problem };
+  return { ok: true, value: { text, node: parsed.node, settings: parsed.value } };
+}
+
+function editSettingsWith(settings: JsonRecord, tools: readonly (readonly [string, unknown])[]): JsonRecord {
+  if (tools.length === 0 && !Object.hasOwn(settings, PERMISSION_KEY)) {
+    return settings;
+  }
+  return { ...settings, [PERMISSION_KEY]: Object.fromEntries(tools) };
+}
+
+function patchEdit(parsed: ParsedEdit, next: JsonRecord): PermissionsAnswer<string> {
+  if (parsed.text === undefined || parsed.node === undefined) {
+    return { ok: true, value: formatJsoncRecord(next) };
+  }
+  const patched = patchJsoncText(parsed.text, parsed.node, parsed.settings, next);
+  return patched === undefined ? { ok: false, problem: JSONC_NOT_AN_OBJECT } : { ok: true, value: patched };
+}
+
+function addDenyLines(text: string | undefined, lines: readonly string[]): PermissionsAnswer<string> {
+  const desired = editLinesOf(lines);
+  if (!desired.ok) return desired;
+  const parsed = parseEdit(text);
+  if (!parsed.ok) return parsed;
+  const permission = parsed.value.settings[PERMISSION_KEY];
+  let tools: [string, unknown][] = isRecord(permission) ? Object.entries(permission) : [];
+  let changed = false;
+  for (const want of desired.value) {
+    const held = topLevelEffectiveDenyLines(Object.fromEntries(tools));
+    if (held.has(want.line)) continue;
+    let lastExact = -1;
+    for (let index = 0; index < tools.length; index += 1) {
+      const pair = tools[index];
+      if (pair !== undefined && canonicalTool(pair[0]) === want.tool) lastExact = index;
+    }
+    if (lastExact === -1) {
+      tools = [...tools, [want.tool, { [want.resource]: DENY }]];
+      changed = true;
+      continue;
+    }
+    const pair = tools[lastExact];
+    if (pair === undefined) continue;
+    const [key, raw] = pair;
+    const later = overlappingAllowAfter(tools, lastExact, want.tool, want.resource);
+    if (typeof raw === 'string') {
+      const alias = unusedAliasKey(want.tool, tools);
+      if (alias !== undefined) {
+        tools = [...tools, [alias, { [want.resource]: DENY }]];
+        changed = true;
+        continue;
+      }
+      if (later !== undefined) {
+        return { ok: false, problem: `the permission key ${JSON.stringify(key)} would be overridden by ${later}` };
+      }
+      const entries = entriesOf(raw);
+      const nextEntries = entries.some((entry) => entry.resource === want.resource)
+        ? entries.map((entry) => (entry.resource === want.resource ? { ...entry, effect: DENY } : entry))
+        : [...entries, { resource: want.resource, effect: DENY }];
+      tools[lastExact] = [key, Object.fromEntries(nextEntries.map((entry) => [entry.resource, entry.effect]))];
+      changed = true;
+      continue;
+    }
+    if (!isRecord(raw)) continue;
+    const entries = rawEntriesOf(raw);
+    const existing = entries.find((entry) => entry.resource === want.resource);
+    if (later !== undefined || existing !== undefined) {
+      const alias = unusedAliasKey(want.tool, tools);
+      if (alias === undefined) {
+        const why =
+          later ??
+          `the permission key ${JSON.stringify(key)} already holds ${JSON.stringify(want.resource)} as ${existing?.effect ?? 'a rule'}`;
+        return { ok: false, problem: `cannot add ${want.line}: ${why}` };
+      }
+      tools = [...tools, [alias, { [want.resource]: DENY }]];
+      changed = true;
+      continue;
+    }
+    const nextEntries = [...entries, { resource: want.resource, effect: DENY }];
+    tools[lastExact] = [key, Object.fromEntries(nextEntries.map((entry) => [entry.resource, entry.effect]))];
+    changed = true;
+  }
+  if (!changed) {
+    return { ok: true, value: parsed.value.text ?? formatJsoncRecord(editSettingsWith(parsed.value.settings, tools)) };
+  }
+  const nextSettings = editSettingsWith(parsed.value.settings, tools);
+  const patched = patchEdit(parsed.value, nextSettings);
+  if (!patched.ok) return patched;
+  const effective = effectiveDenyLines([{ place: EDIT_PLACE, text: patched.value }]);
+  if (!effective.ok) return effective;
+  const missing = desired.value.find((want) => !effective.value.includes(want.line));
+  if (missing !== undefined) {
+    return { ok: false, problem: `the deny ${missing.line} would be overridden by a later allow` };
+  }
+  return patched;
+}
+
+/** Reads one settings file's text, or undefined when it is missing or cannot be read. */
+export function readSettingsFile(file: string): string | undefined {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
+function holdsPermissionObject(text: string): boolean {
+  const parsed = parseJsoncObject(text);
+  return parsed.ok && isRecord(parsed.value[PERMISSION_KEY]);
+}
+
+function removeDenyLines(text: string, lines: readonly string[]): PermissionsAnswer<string> {
+  const desired = editLinesOf(lines);
+  if (!desired.ok) return desired;
+  const parsed = parseEdit(text);
+  if (!parsed.ok) return parsed;
+  const permission = parsed.value.settings[PERMISSION_KEY];
+  if (!isRecord(permission)) return { ok: true, value: text };
+  const tools: [string, unknown][] = Object.entries(permission);
+  let changed = false;
+  for (const want of desired.value) {
+    for (let index = tools.length - 1; index >= 0; index -= 1) {
+      const pair = tools[index];
+      if (pair === undefined || canonicalTool(pair[0]) !== want.tool) continue;
+      const [key, raw] = pair;
+      if (typeof raw === 'string') {
+        if (raw === DENY && want.resource === '*') {
+          tools.splice(index, 1);
+          changed = true;
+          break;
+        }
+        continue;
+      }
+      if (!isRecord(raw) || raw[want.resource] !== DENY) continue;
+      const entries = Object.entries(raw).filter(([resource]) => resource !== want.resource);
+      if (entries.length === 0) tools.splice(index, 1);
+      else tools[index] = [key, Object.fromEntries(entries)];
+      changed = true;
+      break;
+    }
+  }
+  if (!changed) return { ok: true, value: text };
+  const nextSettings = editSettingsWith(parsed.value.settings, tools);
+  return patchEdit(parsed.value, nextSettings);
+}
+
+/**
+ * Add and remove teamrig's deny lines. Remove takes out exactly the lines teamrig added and leaves the rules the
+ * same: the person's bytes come back except when a string-valued key with no unused alias had to become an object,
+ * which stays `{"*": <their value>}`. Removal cannot tell whether the person wrote `"allow"` or `{"*": "allow"}`, so
+ * it never turns an object back into a string.
+ */
+const denyEdit: HostDenyEdit = { add: addDenyLines, remove: removeDenyLines };
 
 interface SourceText {
   readonly text: string;
@@ -607,12 +863,44 @@ function systemConfigFolder(env: Env, platform: NodeJS.Platform, path: typeof po
   return '/etc/opencode';
 }
 
-function denyRulesOf(env: Env, platform: NodeJS.Platform, paths: Pick<HostPaths, 'home' | 'userSettings'>): HostDenyRules {
+interface DenyTarget {
+  readonly file: string;
+  readonly refusal?: string;
+}
+
+function denyRulesOf(
+  env: Env,
+  platform: NodeJS.Platform,
+  paths: Pick<HostPaths, 'home' | 'userSettings'>,
+  readSettingsText: (file: string) => string | undefined,
+): HostDenyRules {
   const path = platform === 'win32' ? win32 : posix;
-  const filesIn = (folder: string): HostRulesPlace[] => [
-    { kind: 'file', loads: 'always', path: path.join(folder, 'opencode.json') },
-    { kind: 'file', loads: 'always', path: path.join(folder, 'opencode.jsonc') },
-  ];
+  const settingsFilesIn = (folder: string): readonly string[] => SETTINGS_FILES.map((name) => path.join(folder, name));
+  const filesIn = (folder: string): HostRulesPlace[] =>
+    settingsFilesIn(folder).map((file) => ({ kind: 'file', loads: 'always', path: file }));
+  const resolveDenyTarget = (userHome: string): DenyTarget => {
+    const files = settingsFilesIn(paths.home(userHome));
+    const [jsonFile = 'opencode.json', jsoncFile = 'opencode.jsonc'] = files;
+    const present: { readonly file: string; readonly text: string }[] = [];
+    for (const file of files) {
+      const text = readSettingsText(file);
+      if (text !== undefined) present.push({ file, text });
+    }
+    const holders = present.filter(({ text }) => holdsPermissionObject(text));
+    if (holders.length > 1) {
+      return {
+        file: jsoncFile,
+        refusal:
+          `both ${jsonFile} and ${jsoncFile} hold a permission object; keep your permission object in one of them and remove it from the other, ` +
+          'so teamrig does not guess which file to edit or create a second permission object',
+      };
+    }
+    const holder = holders[0];
+    if (holder !== undefined) return { file: holder.file };
+    const lastPresent = present.at(-1);
+    return { file: lastPresent?.file ?? jsoncFile };
+  };
+  let chosen: DenyTarget | undefined;
   return {
     places: (userHome, project) => {
       const folders = ancestorFolders(path, project);
@@ -631,8 +919,15 @@ function denyRulesOf(env: Env, platform: NodeJS.Platform, paths: Pick<HostPaths,
       return parsed.ok ? { ok: true, value: readSettings(parsed.value).deny } : { ok: false, problem: parsed.problem };
     },
     effective: effectiveDenyLines,
-    addTo: (userHome) => paths.userSettings(userHome),
+    addTo: (userHome) => {
+      chosen = resolveDenyTarget(userHome);
+      return chosen.file;
+    },
     howToAdd,
+    edit: {
+      add: (text, lines) => (chosen?.refusal === undefined ? denyEdit.add(text, lines) : { ok: false, problem: chosen.refusal }),
+      remove: (text, lines) => (chosen?.refusal === undefined ? denyEdit.remove(text, lines) : { ok: false, problem: chosen.refusal }),
+    },
     blockRules: (text, program) => {
       const parsed = parseJsoncObject(text);
       return parsed.ok ? { ok: true, value: blockRulesOf(parsed.value, program) } : { ok: false, problem: parsed.problem };
@@ -651,14 +946,18 @@ function settingsDocument(paths: Pick<HostPaths, 'userSettings'>): PermissionsDo
 }
 
 /** The permissions port of the OpenCode adapter, over the person's `opencode.json(c)` files. */
-export function opencodePermissions(deps: { readonly env: Env; readonly platform: NodeJS.Platform }, paths: Pick<HostPaths, 'home' | 'userSettings'>): HostPermissions {
+export function opencodePermissions(
+  deps: { readonly env: Env; readonly platform: NodeJS.Platform },
+  paths: Pick<HostPaths, 'home' | 'userSettings'>,
+  readSettingsText: (file: string) => string | undefined = readSettingsFile,
+): HostPermissions {
   return {
     document: settingsDocument(paths),
     allowSetting: `${PERMISSION_KEY} allow rules`,
     denySetting: `${PERMISSION_KEY} deny rule`,
     read: readSettings,
     denyLines,
-    denyRules: denyRulesOf(deps.env, deps.platform, paths),
+    denyRules: denyRulesOf(deps.env, deps.platform, paths, readSettingsText),
     writeAllow,
     leftOutAllowRules,
     prefixAllowRules,

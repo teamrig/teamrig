@@ -43,13 +43,15 @@ describe("the person's OpenCode setup", () => {
     assert.equal(port.merge({}, {}, ROOT, undefined, NODE).ok, false);
   });
 
-  it('tells the person to restart OpenCode and why Code Mode execute is denied, without writing a deny line', () => {
+  it('tells the person to restart OpenCode, what install writes and why Code Mode execute is denied', () => {
     assert.ok(port.afterWrite.some((line) => /restart OpenCode/u.test(line)));
     const notice = port.afterWrite.find((line) => /Code Mode/u.test(line));
     assert.ok(notice !== undefined);
     assert.match(notice, /"execute": "deny"/u);
     assert.match(notice, /removes Code Mode/u);
-    assert.match(notice, /never writes/u);
+    assert.match(notice, /teamrig install --yes/u);
+    assert.match(notice, /kit uninstall/u);
+    assert.match(notice, /setup hooks.*writes no deny line/u);
   });
 
   it('writes the bridge plugin with the routing table and the load stamp beside the plugins folder', () => {

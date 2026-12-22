@@ -1,14 +1,33 @@
+import { posix, win32 } from 'node:path';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { PERMISSIONS_CONTRACT } from '../../../conformance/index.ts';
-import { isRecord, type JsonRecord } from '../../../plugin-api/index.ts';
+import { isRecord, type Env, type HostDenyEdit, type HostRulesPlace, type JsonRecord } from '../../../plugin-api/index.ts';
 import { hostPaths } from './paths.ts';
 import { opencodePermissions, patternsOverlap, permissionFormatFor } from './permissions.ts';
 import { opencodePermissionsWorld } from '../../../testing/opencode-permissions-world.ts';
 
 const HOME = '/people/sam';
 const PROJECT = '/work/app';
-const permissions = opencodePermissions({ env: {}, platform: 'linux' }, hostPaths({}, 'linux'));
+const NO_FILES = (): string | undefined => undefined;
+const permissions = opencodePermissions({ env: {}, platform: 'linux' }, hostPaths({}, 'linux'), NO_FILES);
+
+function permissionsWith(
+  files: Readonly<Record<string, string>>,
+  platform: NodeJS.Platform = 'linux',
+  env: Env = {},
+): ReturnType<typeof opencodePermissions> {
+  return opencodePermissions({ env, platform }, hostPaths(env, platform), (file) => files[file]);
+}
+
+const PLATFORMS = ['linux', 'win32'] as const;
+
+function configFilesOf(platform: NodeJS.Platform): { readonly home: string; readonly json: string; readonly jsonc: string } {
+  const path = platform === 'win32' ? win32 : posix;
+  const home = platform === 'win32' ? 'C:\\people\\sam' : '/people/sam';
+  const folder = hostPaths({}, platform).home(home);
+  return { home, json: path.join(folder, 'opencode.json'), jsonc: path.join(folder, 'opencode.jsonc') };
+}
 
 function valueOf<T>(answer: { readonly ok: true; readonly value: T } | { readonly ok: false; readonly problem: string }, what: string): T {
   assert.ok(answer.ok, answer.ok ? '' : `${what}: ${answer.problem}`);
@@ -280,6 +299,33 @@ describe('OpenCode deny lines and their rule places', () => {
     assert.equal(patternsOverlap('a*', '*b'), true);
   });
 
+  it('reads both opencode.json and opencode.jsonc in load order, so the later file overrides an earlier rule', () => {
+    const deny = '{"permission":{"read":{"*.env":"deny"}}}';
+    const allow = '{"permission":{"read":{"*.env":"allow"}}}';
+    for (const platform of PLATFORMS) {
+      const { json, jsonc } = configFilesOf(platform);
+      const jsonPlace: HostRulesPlace = { kind: 'file', loads: 'always', path: json };
+      const jsoncPlace: HostRulesPlace = { kind: 'file', loads: 'always', path: jsonc };
+      const effective = permissionsWith({}, platform).denyRules.effective;
+      assert.ok(effective !== undefined);
+      assert.deepEqual(
+        valueOf(effective([{ place: jsonPlace, text: deny }, { place: jsoncPlace, text: allow }]), 'jsonc allow overrides json deny'),
+        [],
+        platform,
+      );
+      assert.deepEqual(
+        valueOf(effective([{ place: jsonPlace, text: allow }, { place: jsoncPlace, text: deny }]), 'jsonc deny holds after json allow'),
+        ['read(*.env)'],
+        platform,
+      );
+      assert.deepEqual(
+        valueOf(effective([{ place: jsonPlace, text: deny }, { place: jsoncPlace, text: deny }]), 'both deny once'),
+        ['read(*.env)'],
+        platform,
+      );
+    }
+  });
+
   it('tells the person why a v2-only deny is missing, where the block goes last, and how denying execute changes the agent', () => {
     const file = '/people/sam/.config/opencode/opencode.json';
     const add = permissions.denyRules.howToAdd(file, ['read(*.env)', 'execute(*)']);
@@ -293,7 +339,7 @@ describe('OpenCode deny lines and their rule places', () => {
     assert.ok(add.includes('"execute":{"*":"deny"}'));
     const secretsOnly = permissions.denyRules.howToAdd(file, ['read(*.env)']);
     assert.ok(!secretsOnly.includes('Code Mode'));
-    assert.equal(permissions.denyRules.addTo(HOME), `${HOME}/.config/opencode/opencode.json`);
+    assert.equal(permissions.denyRules.addTo(HOME), `${HOME}/.config/opencode/opencode.jsonc`);
     assert.equal(permissions.denyRules.unreadableDropsAll, false);
   });
 
@@ -318,6 +364,276 @@ describe('OpenCode deny lines and their rule places', () => {
     assert.deepEqual(valueOf(perFile(text, 'teamrig'), 'block rules'), listed);
     assert.deepEqual(perFile('{ bad', 'teamrig'), { ok: false, problem: 'not a JSON object' });
     assert.deepEqual(permissions.blockRules?.({ permission: [] }, 'teamrig') ?? [], []);
+  });
+});
+
+describe('OpenCode deny line edit in the legacy permission object', () => {
+  const edit = permissions.denyRules.edit;
+  if (edit === undefined) throw new Error('OpenCode has no deny edit');
+  const lines = ['read(*.env)', 'bash(env *)', 'execute(*)'];
+  const place = { kind: 'file', loads: 'always', path: '/people/sam/.config/opencode/opencode.json' } as const;
+
+  function effectiveOf(text: string): readonly string[] {
+    return valueOf(permissions.denyRules.effective?.([{ place, text }]) ?? { ok: false, problem: 'no effective reader' }, 'effective');
+  }
+
+  it('creates a new file whose legacy permission object reads back every line as a deny', () => {
+    const created = valueOf(edit.add(undefined, [...lines, 'read(*.env)']), 'create');
+    assert.deepEqual(permissions.read(readBack(created)).deny, lines);
+    assert.deepEqual(valueOf(permissions.denyRules.read(created), 'read'), lines);
+  });
+
+  it('leaves a string-valued read or edit key as an object after add then remove, with the same rules', () => {
+    for (const tool of ['read', 'edit'] as const) {
+      const text = `// person's config\n{\n  "permission": {\n    "${tool}": "allow"\n  }\n}\n`;
+      const added: string = valueOf(edit.add(text, [`${tool}(*.env)`]), `${tool} add`);
+      const addedPermission = readBack(added)['permission'];
+      assert.ok(isRecord(addedPermission), tool);
+      assert.deepEqual(addedPermission[tool], { '*': 'allow', '*.env': 'deny' }, tool);
+      const removed: string = valueOf(edit.remove(added, [`${tool}(*.env)`]), `${tool} remove`);
+      const removedSettings = readBack(removed);
+      assert.deepEqual(removedSettings, { permission: { [tool]: { '*': 'allow' } } }, tool);
+      assert.deepEqual(permissions.read(removedSettings), permissions.read(readBack(text)), tool);
+    }
+  });
+
+  it('round-trips a read or edit key that already was an object byte for byte', () => {
+    for (const tool of ['read', 'edit'] as const) {
+      const text = `// person's config\n{\n  "permission": {\n    "${tool}": { "*": "allow" }\n  }\n}\n`;
+      const added: string = valueOf(edit.add(text, [`${tool}(*.env)`]), `${tool} add`);
+      const addedPermission = readBack(added)['permission'];
+      assert.ok(isRecord(addedPermission), tool);
+      assert.deepEqual(addedPermission[tool], { '*': 'allow', '*.env': 'deny' }, tool);
+      assert.equal(valueOf(edit.remove(added, [`${tool}(*.env)`]), `${tool} remove`), text, tool);
+    }
+  });
+
+  it("adds after the person's own allow, keeps keys, order and comments, is idempotent, and removes back byte for byte when every key was already an object", () => {
+    const text = `// person's config
+{
+  "model": "openai/grok-4",
+  "permission": {
+    // my own rules stay
+    "read": { "/work/**": "allow", }, // read rules
+    "bash": { "*": "allow" },
+  },
+}
+`;
+    const added = valueOf(edit.add(text, lines), 'add');
+    for (const comment of ["// person's config", '// my own rules stay', '// read rules']) {
+      assert.ok(added.includes(comment), comment);
+    }
+    const settings = readBack(added);
+    const permission = settings['permission'];
+    assert.ok(isRecord(permission));
+    assert.deepEqual(Object.keys(permission), ['read', 'bash', 'execute']);
+    assert.deepEqual(Object.keys(isRecord(permission['read']) ? permission['read'] : {}), ['/work/**', '*.env']);
+    assert.deepEqual(Object.keys(isRecord(permission['bash']) ? permission['bash'] : {}), ['*', 'env *']);
+    assert.deepEqual(effectiveOf(added), lines);
+    assert.deepEqual(edit.add(added, lines), { ok: true, value: added });
+    assert.equal(valueOf(edit.remove(added, lines), 'remove'), text);
+  });
+
+  it('adds a deny into an existing alias key and keeps that key as the person wrote it', () => {
+    const text = '{"permission":{"shell":{"*":"allow"}}}';
+    const added = valueOf(edit.add(text, ['bash(env *)']), 'alias add');
+    const settings = readBack(added);
+    const permission = settings['permission'];
+    assert.ok(isRecord(permission));
+    assert.deepEqual(Object.keys(permission), ['shell']);
+    assert.deepEqual(permission['shell'], { '*': 'allow', 'env *': 'deny' });
+    assert.deepEqual(effectiveOf(added), ['bash(env *)']);
+    assert.equal(valueOf(edit.remove(added, ['bash(env *)']), 'alias remove'), text);
+
+    const bareText = '{"permission":{"bash":"allow"}}';
+    const bareAdded = valueOf(edit.add(bareText, ['bash(env *)']), 'bare alias add');
+    const barePermission = readBack(bareAdded)['permission'];
+    assert.ok(isRecord(barePermission));
+    assert.deepEqual(Object.keys(barePermission), ['bash', 'shell']);
+    assert.equal(barePermission['bash'], 'allow');
+    assert.deepEqual(effectiveOf(bareAdded), ['bash(env *)']);
+    assert.equal(valueOf(edit.remove(bareAdded, ['bash(env *)']), 'bare alias remove'), bareText);
+  });
+
+  it('adds new tool keys after a wildcard allow, and a later wildcard allow gets an unused alias key', () => {
+    const afterWildcard = valueOf(edit.add('{"permission":{"*":"allow"}}', ['read(*.env)', 'bash(env *)']), 'wildcard');
+    const settings = readBack(afterWildcard);
+    assert.ok(isRecord(settings['permission']));
+    assert.deepEqual(Object.keys(settings['permission']), ['*', 'read', 'bash']);
+    assert.deepEqual(effectiveOf(afterWildcard), ['read(*.env)', 'bash(env *)']);
+    assert.equal(valueOf(edit.remove(afterWildcard, ['read(*.env)', 'bash(env *)']), 'wildcard remove'), '{"permission":{"*":"allow"}}');
+
+    const text = '{"permission":{"bash":{"*":"allow"},"*":"allow"}}';
+    const aliased = valueOf(edit.add(text, ['bash(env *)']), 'alias after wildcard');
+    const aliasSettings = readBack(aliased);
+    const aliasPermission = aliasSettings['permission'];
+    assert.ok(isRecord(aliasPermission));
+    assert.deepEqual(Object.keys(aliasPermission), ['bash', '*', 'shell']);
+    assert.deepEqual(aliasPermission['shell'], { 'env *': 'deny' });
+    assert.deepEqual(effectiveOf(aliased), ['bash(env *)']);
+    assert.equal(valueOf(edit.remove(aliased, ['bash(env *)']), 'alias after wildcard remove'), text);
+  });
+
+  it("re-adds a deny a person's own later allow overrides in an unused alias key, leaving the person's rule and order", () => {
+    const text = '{"permission":{"bash":{"env *":"deny","*":"allow"}}}';
+    const added = valueOf(edit.add(text, ['bash(env *)']), 'overridden add');
+    const settings = readBack(added);
+    const permission = settings['permission'];
+    assert.ok(isRecord(permission));
+    assert.deepEqual(Object.keys(permission), ['bash', 'shell']);
+    assert.deepEqual(permission['bash'], { 'env *': 'deny', '*': 'allow' });
+    assert.deepEqual(permission['shell'], { 'env *': 'deny' });
+    assert.deepEqual(effectiveOf(added), ['bash(env *)']);
+    assert.equal(valueOf(edit.remove(added, ['bash(env *)']), 'overridden remove'), text);
+  });
+
+  it('refuses a deny it cannot place without overriding a rule or keeping the person keys in order', () => {
+    const allowed = edit.add('{"permission":{"read":{"*.env":"allow"}}}', ['read(*.env)']);
+    assert.equal(allowed.ok, false);
+    assert.match(allowed.ok ? '' : allowed.problem, /read/u);
+    const overridden = edit.add('{"permission":{"read":{"*.env":"deny","*":"allow"}}}', ['read(*.env)']);
+    assert.equal(overridden.ok, false);
+    assert.match(overridden.ok ? '' : overridden.problem, /read/u);
+  });
+
+  it('refuses malformed files and lines without quoting the text, and leaves a file without the lines unchanged', () => {
+    assert.equal(edit.add('{ "token": "hunter2-secret"', ['read(*.env)']).ok, false);
+    const badFile = edit.add('{ "token": "hunter2-secret"', ['read(*.env)']);
+    assert.ok(!JSON.stringify(badFile).includes('hunter2-secret'));
+    assert.equal(edit.add('{"permission":[]}', ['read(*.env)']).ok, false);
+    assert.deepEqual(edit.add('{}', ['not a rule']), { ok: false, problem: 'a deny line is not in the form tool(resource)' });
+    const added = edit.add('{}', lines);
+    assert.equal(added.ok, true);
+    assert.deepEqual(
+      added.ok ? permissions.read(readBack(added.value)) : undefined,
+      { allow: { ok: true, value: [] }, deny: lines, bypass: undefined },
+    );
+    const text = '{\n  "permission": {\n    "read": { "*.env": "deny" }\n  }\n}\n';
+    assert.deepEqual(edit.remove(text, ['bash(env *)']), { ok: true, value: text });
+    assert.deepEqual(edit.remove('{ bad', ['read(*.env)']), edit.add('{ bad', ['read(*.env)']));
+  });
+});
+
+describe('OpenCode deny edit target across opencode.json and opencode.jsonc', () => {
+  const lines = ['read(*.env)', 'bash(env *)'];
+  function editOf(port: ReturnType<typeof opencodePermissions>): HostDenyEdit {
+    const edit = port.denyRules.edit;
+    if (edit === undefined) throw new Error('OpenCode has no deny edit');
+    return edit;
+  }
+
+  it('edits opencode.json when only it holds a permission object, leaving opencode.jsonc alone', () => {
+    for (const platform of PLATFORMS) {
+      const { home, json, jsonc } = configFilesOf(platform);
+      const files: Record<string, string> = {
+        [json]: '{"permission":{"read":{"*":"allow"}}}\n',
+        [jsonc]: '{"theme":"dark"}\n',
+      };
+      const port = permissionsWith(files, platform);
+      assert.equal(port.denyRules.addTo(home), json, platform);
+      const added = valueOf(editOf(port).add(files[json] ?? '', lines), 'add to json');
+      const permission = readBack(added)['permission'];
+      assert.ok(isRecord(permission) && isRecord(permission['read']), platform);
+      assert.equal(permission['read']['*.env'], 'deny', platform);
+      assert.deepEqual(readBack(files[jsonc] ?? ''), { theme: 'dark' }, platform);
+    }
+  });
+
+  it('edits opencode.jsonc when only it holds a permission object, leaving opencode.json alone', () => {
+    for (const platform of PLATFORMS) {
+      const { home, json, jsonc } = configFilesOf(platform);
+      const files: Record<string, string> = {
+        [json]: '{"theme":"dark"}\n',
+        [jsonc]: '{"permission":{"read":{"*":"allow"}}}\n',
+      };
+      const port = permissionsWith(files, platform);
+      assert.equal(port.denyRules.addTo(home), jsonc, platform);
+      const added = valueOf(editOf(port).add(files[jsonc] ?? '', lines), 'add to jsonc');
+      const permission = readBack(added)['permission'];
+      assert.ok(isRecord(permission) && isRecord(permission['read']), platform);
+      assert.equal(permission['read']['*.env'], 'deny', platform);
+      assert.deepEqual(readBack(files[json] ?? ''), { theme: 'dark' }, platform);
+    }
+  });
+
+  it('edits opencode.jsonc when both files exist and neither holds a permission object, never creating a second one', () => {
+    for (const platform of PLATFORMS) {
+      const { home, json, jsonc } = configFilesOf(platform);
+      const files: Record<string, string> = {
+        [json]: '{"theme":"dark"}\n',
+        [jsonc]: '{"model":"probe"}\n',
+      };
+      const port = permissionsWith(files, platform);
+      assert.equal(port.denyRules.addTo(home), jsonc, platform);
+      const added = valueOf(editOf(port).add(files[jsonc] ?? '', lines), 'add to last read jsonc');
+      const permission = readBack(added)['permission'];
+      assert.ok(isRecord(permission) && isRecord(permission['read']), platform);
+      assert.equal(permission['read']['*.env'], 'deny', platform);
+      assert.deepEqual(readBack(files[json] ?? ''), { theme: 'dark' }, platform);
+    }
+  });
+
+  it('edits opencode.json when it is the only config file present with no permission object', () => {
+    for (const platform of PLATFORMS) {
+      const { home, json, jsonc } = configFilesOf(platform);
+      const files: Record<string, string> = { [json]: '{"theme":"dark"}\n' };
+      const port = permissionsWith(files, platform);
+      assert.equal(port.denyRules.addTo(home), json, platform);
+      const added = valueOf(editOf(port).add(files[json] ?? '', lines), 'add to only json');
+      const permission = readBack(added)['permission'];
+      assert.ok(isRecord(permission) && isRecord(permission['read']), platform);
+      assert.equal(permission['read']['*.env'], 'deny', platform);
+      assert.equal(files[jsonc], undefined, platform);
+    }
+  });
+
+  it('edits opencode.jsonc when it is the only config file present with no permission object', () => {
+    for (const platform of PLATFORMS) {
+      const { home, jsonc } = configFilesOf(platform);
+      const files: Record<string, string> = { [jsonc]: '{"model":"probe"}\n' };
+      const port = permissionsWith(files, platform);
+      assert.equal(port.denyRules.addTo(home), jsonc, platform);
+      const added = valueOf(editOf(port).add(files[jsonc] ?? '', lines), 'add to only jsonc');
+      const permission = readBack(added)['permission'];
+      assert.ok(isRecord(permission) && isRecord(permission['read']), platform);
+      assert.equal(permission['read']['*.env'], 'deny', platform);
+    }
+  });
+
+  it('creates opencode.jsonc when neither file exists, never a second file', () => {
+    for (const platform of PLATFORMS) {
+      const { home, jsonc } = configFilesOf(platform);
+      const port = permissionsWith({}, platform);
+      assert.equal(port.denyRules.addTo(home), jsonc, platform);
+      const created = valueOf(editOf(port).add(undefined, lines), 'create jsonc');
+      const permission = readBack(created)['permission'];
+      assert.ok(isRecord(permission) && isRecord(permission['read']) && isRecord(permission['bash']), platform);
+      assert.equal(permission['read']['*.env'], 'deny', platform);
+      assert.equal(permission['bash']['env *'], 'deny', platform);
+    }
+  });
+
+  it('refuses both add and remove when both files hold a permission object, naming both files', () => {
+    for (const platform of PLATFORMS) {
+      const { home, json, jsonc } = configFilesOf(platform);
+      const files: Record<string, string> = {
+        [json]: '{"permission":{"read":{"*.env":"deny"}}}\n',
+        [jsonc]: '{"permission":{"read":{"*":"allow"}}}\n',
+      };
+      const port = permissionsWith(files, platform);
+      const file = port.denyRules.addTo(home);
+      const edit = editOf(port);
+      const text = files[file] ?? '';
+      const added = edit.add(text, lines);
+      assert.equal(added.ok, false, platform);
+      if (added.ok) throw new Error('the edit added a deny line although both files hold a permission object');
+      assert.ok(added.problem.includes(json) && added.problem.includes(jsonc), `${platform}: ${added.problem}`);
+      assert.match(added.problem, /keep your permission object in one/u);
+      const removed = edit.remove(text, ['bash(env *)']);
+      assert.equal(removed.ok, false, platform);
+      if (removed.ok) throw new Error('the edit removed a deny line although both files hold a permission object');
+      assert.ok(removed.problem.includes(json) && removed.problem.includes(jsonc), `${platform}: ${removed.problem}`);
+    }
   });
 });
 

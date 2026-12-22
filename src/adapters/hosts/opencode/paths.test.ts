@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { posix, win32 } from 'node:path';
 import { hostPaths } from './paths.ts';
 
 describe('OpenCode paths', () => {
@@ -37,6 +38,64 @@ describe('OpenCode paths', () => {
     ]);
   });
 
+  it('names the JSONC config, commands and project plugin and Claude-compat skill folders as other setup places on Linux', () => {
+    const home = posix.join('/', 'people', 'sam');
+    const project = posix.join('/', 'work', 'app');
+    const paths = hostPaths({}, 'linux');
+    assert.deepEqual(paths.userSetupExtras(home), [
+      posix.join(home, '.config', 'opencode', 'opencode.jsonc'),
+      posix.join(home, '.config', 'opencode', 'commands'),
+      posix.join(home, '.config', 'opencode', 'command'),
+    ]);
+    assert.deepEqual(paths.projectSetupExtras(project), [
+      posix.join(project, '.opencode', 'plugins'),
+      posix.join(project, '.opencode', 'commands'),
+      posix.join(project, '.opencode', 'command'),
+      posix.join(project, '.claude', 'skills'),
+    ]);
+    const moved = hostPaths({ OPENCODE_CONFIG_DIR: posix.join('/', 'cfg') }, 'linux');
+    assert.deepEqual(moved.userSetupExtras(home), [
+      posix.join('/', 'cfg', 'opencode.jsonc'),
+      posix.join('/', 'cfg', 'commands'),
+      posix.join('/', 'cfg', 'command'),
+    ]);
+    assert.deepEqual(moved.projectSetupExtras(project), [
+      posix.join(project, '.opencode', 'plugins'),
+      posix.join(project, '.opencode', 'commands'),
+      posix.join(project, '.opencode', 'command'),
+      posix.join(project, '.claude', 'skills'),
+    ], 'the variable moves no project folder');
+  });
+
+  it('names the JSONC config, commands and project plugin and Claude-compat skill folders as other setup places on Windows', () => {
+    const home = win32.join('C:', 'people', 'sam');
+    const project = win32.join('C:', 'work', 'app');
+    const paths = hostPaths({}, 'win32');
+    assert.deepEqual(paths.userSetupExtras(home), [
+      win32.join(home, '.config', 'opencode', 'opencode.jsonc'),
+      win32.join(home, '.config', 'opencode', 'commands'),
+      win32.join(home, '.config', 'opencode', 'command'),
+    ]);
+    assert.deepEqual(paths.projectSetupExtras(project), [
+      win32.join(project, '.opencode', 'plugins'),
+      win32.join(project, '.opencode', 'commands'),
+      win32.join(project, '.opencode', 'command'),
+      win32.join(project, '.claude', 'skills'),
+    ]);
+    const moved = hostPaths({ OPENCODE_CONFIG_DIR: win32.join('C:', 'cfg') }, 'win32');
+    assert.deepEqual(moved.userSetupExtras(home), [
+      win32.join('C:', 'cfg', 'opencode.jsonc'),
+      win32.join('C:', 'cfg', 'commands'),
+      win32.join('C:', 'cfg', 'command'),
+    ]);
+    assert.deepEqual(moved.projectSetupExtras(project), [
+      win32.join(project, '.opencode', 'plugins'),
+      win32.join(project, '.opencode', 'commands'),
+      win32.join(project, '.opencode', 'command'),
+      win32.join(project, '.claude', 'skills'),
+    ], 'the variable moves no project folder');
+  });
+
   it('answers every other folder, and none of the places OpenCode does not keep', () => {
     const paths = hostPaths({ XDG_DATA_HOME: '/srv/data' }, 'linux');
     assert.equal(paths.worktrees('/work'), undefined);
@@ -47,8 +106,6 @@ describe('OpenCode paths', () => {
     assert.equal(paths.projectSkills('/work/app'), '/work/app/.opencode/skills');
     assert.equal(paths.userAgents('/srv/ada'), '/srv/ada/.config/opencode/agents');
     assert.equal(paths.projectAgents('/work/app'), '/work/app/.opencode/agents');
-    assert.deepEqual(paths.userSetupExtras('/srv/ada'), []);
-    assert.deepEqual(paths.projectSetupExtras('/work/app'), []);
     assert.equal(paths.memoryFolder('/srv/ada', '/work/app'), undefined);
     assert.equal(paths.memoryIndex('/srv/ada', '/work/app'), undefined);
     assert.equal(paths.memoryFolders('/srv/ada'), undefined);

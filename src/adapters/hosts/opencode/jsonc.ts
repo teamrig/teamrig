@@ -261,8 +261,9 @@ function prettyValue(value: unknown, indent: string): string {
 }
 
 /** Commas outside comments removed from a gap between two JSONC values; the text's comments stay as written. */
-function withoutCommas(segment: string): string {
+function withoutCommasInfo(segment: string): { readonly text: string; readonly comma: boolean } {
   let out = '';
+  let comma = false;
   let at = 0;
   while (at < segment.length) {
     const ch = segment[at];
@@ -280,10 +281,15 @@ function withoutCommas(segment: string): string {
       at = stop;
       continue;
     }
-    if (ch !== ',') out += ch;
+    if (ch === ',') comma = true;
+    else out += ch;
     at += 1;
   }
-  return out;
+  return { text: out, comma };
+}
+
+function withoutCommas(segment: string): string {
+  return withoutCommasInfo(segment).text;
 }
 
 function lineIndentAt(text: string, at: number): string {
@@ -302,9 +308,16 @@ function patchObject(text: string, node: JsoncObjectNode, oldObj: JsonRecord, ne
   const byKey = new Map(original.map((entry) => [entry.prop.key, entry]));
   const keys = Object.keys(newObj).filter((key) => newObj[key] !== undefined);
   const kept = new Set(keys);
-  const orphans = original.filter((entry) => !kept.has(entry.prop.key)).map((entry) => withoutCommas(entry.gap)).join('');
+  // A removed property keeps the comments of its gap; an added property's bare gap goes with it, so taking out
+  // what a writer added restores the person's text for added properties. A value the writer turned from a string
+  // into an object stays an object (its caller cannot tell a string rule from an object holding its wildcard).
+  const orphans = original
+    .filter((entry) => !kept.has(entry.prop.key))
+    .map((entry) => withoutCommas(entry.gap))
+    .filter((gap) => /\/[/*]/u.test(gap))
+    .join('');
   const lastEnd = node.props[node.props.length - 1]?.value.end ?? node.open + 1;
-  const tail = withoutCommas(text.slice(lastEnd, node.close));
+  const tail = withoutCommasInfo(text.slice(lastEnd, node.close));
 
   let out = '{';
   let first = true;
@@ -329,9 +342,10 @@ function patchObject(text: string, node: JsoncObjectNode, oldObj: JsonRecord, ne
     }
   }
   if (first) {
-    out += `${orphans}${tail}`;
+    out += `${orphans}${tail.text}`;
   } else {
-    out += tail;
+    if (tail.comma) out += ',';
+    out += tail.text;
   }
   return `${out}}`;
 }

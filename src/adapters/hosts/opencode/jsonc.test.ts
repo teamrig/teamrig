@@ -156,6 +156,40 @@ describe('the OpenCode JSONC reader and text patcher', () => {
     assert.equal(formatJsoncRecord({ a: 1 }), '{\n  "a": 1\n}\n');
   });
 
+  it("keeps comments and trailing commas and restores the person's text when added properties are removed", () => {
+    const text = `// person's config
+{
+  // permission rules
+  "permission": {
+    "read": { "*.env": "deny", }, // read rules
+    "bash": "allow",
+  },
+}
+// trailing comment`;
+    const parsed = parseJsoncObject(text);
+    assert.ok(parsed.ok);
+    if (!parsed.ok) return;
+    const next = {
+      ...parsed.value,
+      permission: {
+        read: { '*.env': 'deny', '*.key': 'deny' },
+        bash: { '*': 'allow', 'env *': 'deny' },
+        execute: { '*': 'deny' },
+      },
+    };
+    const added = patchJsoncText(text, parsed.node, parsed.value, next);
+    assert.ok(added !== undefined);
+    for (const comment of ["// person's config", '// permission rules', '// read rules', '// trailing comment']) {
+      assert.ok(added.includes(comment), comment);
+    }
+    const reread = parseJsoncObject(added);
+    assert.ok(reread.ok);
+    if (!reread.ok) return;
+    assert.deepEqual(reread.value, next);
+    const restored = patchJsoncText(added, reread.node, reread.value, parsed.value);
+    assert.equal(restored, text);
+  });
+
   it('handles an empty object made to hold a new property, and an object whose additions are only removed', () => {
     const singleEmpty = '{}';
     const parsed = parseJsoncObject(singleEmpty);

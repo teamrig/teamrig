@@ -50,8 +50,19 @@ export function hostPaths(env: Env, platform: HostDeps['platform']): HostPaths {
     projectSkills: (project) => path.join(project, '.opencode', 'skills'),
     userAgents: (userHome) => path.join(home(userHome), 'agents'),
     projectAgents: (project) => path.join(project, '.opencode', 'agents'),
-    userSetupExtras: () => [],
-    projectSetupExtras: () => [],
+    // The JSONC config beside the JSON one, commands (and its legacy singular folder), the project's discovered
+    // plugins and its compatibility skills.
+    userSetupExtras: (userHome) => [
+      path.join(home(userHome), 'opencode.jsonc'),
+      path.join(home(userHome), 'commands'),
+      path.join(home(userHome), 'command'),
+    ],
+    projectSetupExtras: (project) => [
+      path.join(project, '.opencode', 'plugins'),
+      path.join(project, '.opencode', 'commands'),
+      path.join(project, '.opencode', 'command'),
+      path.join(project, '.claude', 'skills'),
+    ],
     memoryFolder: () => undefined,
     memoryIndex: () => undefined,
     memoryFolders: () => undefined,
