@@ -1,7 +1,6 @@
 import { basename, posix } from 'node:path';
-import { WEB_FETCH_TOOL, type ToolUse } from '../budget/line.ts';
-import { kindOf } from '../budget/patterns.ts';
-import { runWorkOf, SHELL_DIALECTS } from '../budget/run-work.ts';
+import type { ToolUse } from '../budget/line.ts';
+import { runWorkOf } from '../budget/run-work.ts';
 import { programsOf, type ProgramRun } from '../package-guard/programs.ts';
 import type { ShellDialect } from '../push-guard/tokenizer.ts';
 import { TASK_ID } from '../register/model.ts';
@@ -22,8 +21,6 @@ type LeadRunWork = LeadWork | 'git';
 
 /** A source file: reading one is research. */
 const CODE_FILE = /\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|cs|rb|php|sh|ps1|sql)$/i;
-const SEARCH_TOOLS: ReadonlySet<string> = new Set(['Grep', 'Glob']);
-const WEB_SEARCH_TOOL = 'WebSearch';
 /** The turn-end line names this many edited files or research lookups, then counts the rest; a research nudge names this many owners. */
 const MAX_NAMES = 3;
 const HAND_OFF =
@@ -349,15 +346,11 @@ function hostOf(url: string | undefined): string {
 }
 
 function callWorkOf(tool: ToolUse, paths: LeadPaths): CallWork | undefined {
-  if (tool.name === WEB_FETCH_TOOL) {
-    return { work: 'research', name: hostOf(tool.url) };
+  if (tool.kind === 'web') {
+    return { work: 'research', name: tool.url === undefined ? 'a web search' : hostOf(tool.url) };
   }
-  if (tool.name === WEB_SEARCH_TOOL) {
-    return { work: 'research', name: 'a web search' };
-  }
-  const dialect = SHELL_DIALECTS.get(tool.name);
-  if (dialect !== undefined) {
-    return shellWorkOf(tool.command ?? '', dialect, paths);
+  if (tool.dialect !== undefined) {
+    return shellWorkOf(tool.command ?? '', tool.dialect, paths);
   }
   const path = tool.path;
   // A path named for a task the lead holds (a backup it made for it, its worktree) is its own; the task rides on the
@@ -366,13 +359,13 @@ function callWorkOf(tool: ToolUse, paths: LeadPaths): CallWork | undefined {
   const mine = path !== undefined && (paths.own.owns(path) || (task !== undefined && paths.team.leadsTask(task)));
   const name = path === undefined ? 'shell' : basename(path.replace(/\\/g, '/'));
   const named = task === undefined ? {} : { task };
-  if (kindOf(tool) === 'edit') {
+  if (tool.kind === 'edit') {
     return mine ? undefined : { work: 'edit', name, ...named };
   }
-  if (tool.name === 'Read') {
+  if (tool.kind === 'read') {
     return path !== undefined && CODE_FILE.test(path) && !mine ? { work: 'search', name, ...named } : undefined;
   }
-  if (!SEARCH_TOOLS.has(tool.name)) {
+  if (tool.kind !== 'search') {
     return undefined;
   }
   const research = path === undefined ? undefined : paths.team.researchOf(path);

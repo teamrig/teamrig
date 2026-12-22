@@ -1,10 +1,10 @@
 import { readLines } from '../budget/cursor.ts';
 import type { TranscriptSource } from '../budget/discover.ts';
-import { AGENT_TOOL, SKILL_TOOL, transcriptLineOf } from '../budget/line.ts';
+import { transcriptLineOf } from '../budget/line.ts';
 import { stringField } from '../core/guards.ts';
 import { parseObject } from '../core/jsonl.ts';
 import { isAtOrBelow, pathKey } from '../core/paths.ts';
-import type { HostPaths, SessionTranscripts, TranscriptReader } from '../ports/host/index.ts';
+import type { HostPaths, SessionTranscripts, ToolCallShape, TranscriptReader } from '../ports/host/index.ts';
 import { addHookRun, hookRunOf, mayRecordHookRun, type HookOutput, type HookOutputs } from './scan-hook-output.ts';
 
 /**
@@ -57,6 +57,8 @@ export type WorktreePaths = Pick<HostPaths, 'worktreeRepo'>;
 export interface TranscriptUseDeps {
   readonly source: TranscriptSource;
   readonly reader: TranscriptReader;
+  /** How the host shapes a tool call, so a skill or helper call is known whatever the host names its tool. */
+  readonly toolCall: ToolCallShape;
   readonly paths: WorktreePaths;
 }
 
@@ -76,11 +78,6 @@ interface OneTranscript {
   readonly hooks: Map<string, HookOutput>;
 }
 
-/** A cheap test before parsing: only a line naming the Skill or Agent tool or a slash command can show a use. */
-function mayNameUse(line: string): boolean {
-  return line.includes(`"${SKILL_TOOL}"`) || line.includes(`"${AGENT_TOOL}"`) || line.includes('<command-name>');
-}
-
 function addCwd(line: string, one: OneTranscript): void {
   if (one.cwd === undefined && line.includes('"cwd"')) {
     const entry = parseObject(line);
@@ -88,8 +85,10 @@ function addCwd(line: string, one: OneTranscript): void {
   }
 }
 
-function addUses(reader: TranscriptReader, line: string, one: OneTranscript): void {
-  const parsed = transcriptLineOf(reader, line);
+// Every line goes to the reader, which skips the kinds it does not count before parsing, as the meter's read does: a
+// skill or helper call is known by its kind, which a host's own tool name in the raw text cannot tell.
+function addUses(reader: TranscriptReader, toolCall: ToolCallShape, line: string, one: OneTranscript): void {
+  const parsed = transcriptLineOf(reader, line, toolCall);
   if (parsed?.kind === 'call') {
     for (const tool of parsed.tools) {
       if (tool.skill !== undefined) {
@@ -104,15 +103,13 @@ function addUses(reader: TranscriptReader, line: string, one: OneTranscript): vo
   }
 }
 
-async function readOne({ source, reader }: TranscriptUseDeps, path: string, one: OneTranscript, chunkBytes: number): Promise<number> {
+async function readOne({ source, reader, toolCall }: TranscriptUseDeps, path: string, one: OneTranscript, chunkBytes: number): Promise<number> {
   const size = (await source.size(path)) ?? 0;
   for (let offset = 0; offset < size; ) {
     const batch = await readLines(source, path, offset, size, chunkBytes);
     for (const line of batch.lines) {
       addCwd(line, one);
-      if (mayNameUse(line)) {
-        addUses(reader, line, one);
-      }
+      addUses(reader, toolCall, line, one);
       const run = mayRecordHookRun(line) ? hookRunOf(line) : undefined;
       if (run !== undefined) {
         addHookRun(one.hooks, run);

@@ -12,7 +12,7 @@ import { MemoryTranscripts } from './memory-transcripts.ts';
 import { hookMatches, hookNamesOf, pluginHooks, type WiredHook } from './plugin-hooks.ts';
 import { quietWorld } from './quiet-world.ts';
 import { hookFile, loadRecording, type RecordedHost, type Recording } from './recorded.ts';
-import { shippedTranscripts } from './shipped-transcripts.ts';
+import { shippedToolCall, shippedTranscripts } from './shipped-transcripts.ts';
 
 /** The pinned file that holds what teamrig reads out of each recorded transcript. */
 export const TRANSCRIPT_LINES_FILE = 'transcript-lines.json';
@@ -140,10 +140,11 @@ export async function recordedPins(host: RecordedHost): Promise<Readonly<Record<
   }
   const denies = await guardDenies(recording, hooks, env, named);
   const reader = shippedTranscripts();
+  const toolCall = shippedToolCall();
   const lines = recording.transcripts.map(({ file, text }) => {
     const raw = text.split('\n').filter((line) => line !== '');
     const read = raw.flatMap((line, index) => {
-      const value = transcriptLineOf(reader, line);
+      const value = transcriptLineOf(reader, line, toolCall);
       return value === undefined ? [] : [{ line: index + 1, value: withStrings(value, named) }];
     });
     return { file, lines: raw.length, read };

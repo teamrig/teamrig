@@ -1,15 +1,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeReasonContext } from '../testing/fake-reason-context.ts';
-import { toolUseFrom } from './line.ts';
+import { shippedToolUse } from '../testing/shipped-transcripts.ts';
 import { NO_REASON_CONTEXT, reasonsOf, signalOf, type ReasonContext, type ReasonTool, type TurnOpening } from './reason.ts';
 import type { Reason } from './reasons.ts';
 
-const bash = (command: string): ReasonTool => toolUseFrom('t', 'Bash', { command });
-const powershell = (command: string): ReasonTool => toolUseFrom('t', 'PowerShell', { command });
-const skill = (name: string): ReasonTool => toolUseFrom('t', 'Skill', { skill: name });
-const read = (path: string): ReasonTool => toolUseFrom('t', 'Read', { file_path: path });
-const edit = (path: string): ReasonTool => toolUseFrom('t', 'Edit', { file_path: path });
+const bash = (command: string): ReasonTool => shippedToolUse('Bash', { command });
+const powershell = (command: string): ReasonTool => shippedToolUse('PowerShell', { command });
+const skill = (name: string): ReasonTool => shippedToolUse('Skill', { skill: name });
+const read = (path: string): ReasonTool => shippedToolUse('Read', { file_path: path });
+const edit = (path: string): ReasonTool => shippedToolUse('Edit', { file_path: path });
 
 const signal = (tool: ReasonTool, context: ReasonContext = NO_REASON_CONTEXT): Reason | undefined => signalOf([tool], context);
 

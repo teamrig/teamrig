@@ -2,7 +2,7 @@ import type { ModelWeight } from '../config/types.ts';
 import type { Clock } from '../core/lock.ts';
 import { formatUtcDay, formatUtcHour, MS_PER_DAY } from '../core/time.ts';
 import { findLineAtOrAfter, readLines, type TranscriptBytes } from './cursor.ts';
-import type { TranscriptReader, TranscriptSet, UsageMeter } from '../ports/host/index.ts';
+import type { ToolCallShape, TranscriptReader, TranscriptSet, UsageMeter } from '../ports/host/index.ts';
 import { transcriptLineOf, type CallLine } from './line.ts';
 import { MissTracker } from './misses.ts';
 import { emptyPatterns, PatternTracker, type Count, type PatternField } from './patterns.ts';
@@ -24,6 +24,8 @@ export interface MeterDeps {
   readonly bytes: TranscriptBytes;
   /** The host's reading of one transcript line. */
   readonly reader: TranscriptReader;
+  /** How the host shapes a tool call, so each call's tools are read by what they are for, not by name. */
+  readonly toolCall: ToolCallShape;
   /** The host's price of one call. */
   readonly usage: UsageMeter;
   readonly store: UsageStorage;
@@ -177,10 +179,12 @@ class TranscriptFold {
   private readonly weight: number;
   private readonly modelWeights: readonly ModelWeight[];
   private readonly reader: TranscriptReader;
+  private readonly toolCall: ToolCallShape;
   private readonly usage: UsageMeter;
 
-  constructor(cursor: TranscriptCursor, tally: Tally, transcript: WeightedTranscript, host: Pick<MeterDeps, 'reader' | 'usage'>) {
+  constructor(cursor: TranscriptCursor, tally: Tally, transcript: WeightedTranscript, host: Pick<MeterDeps, 'reader' | 'toolCall' | 'usage'>) {
     this.reader = host.reader;
+    this.toolCall = host.toolCall;
     this.usage = host.usage;
     this.call = cursor.call;
     this.tracker = new PatternTracker(cursor.patterns, host.usage, transcript.weight);
@@ -197,7 +201,7 @@ class TranscriptFold {
   }
 
   line(raw: string): void {
-    const line = transcriptLineOf(this.reader, raw);
+    const line = transcriptLineOf(this.reader, raw, this.toolCall);
     if (line === undefined) {
       return;
     }

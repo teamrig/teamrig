@@ -1,10 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { toolUseFrom } from './line.ts';
+import { shippedToolUse } from '../testing/shipped-transcripts.ts';
 import { isCoordinationTool } from './use-class.ts';
 
-const bash = (command: string): boolean => isCoordinationTool(toolUseFrom('t', 'Bash', { command }));
-const powershell = (command: string): boolean => isCoordinationTool(toolUseFrom('t', 'PowerShell', { command }));
+const bash = (command: string): boolean => isCoordinationTool(shippedToolUse('Bash', { command }));
+const powershell = (command: string): boolean => isCoordinationTool(shippedToolUse('PowerShell', { command }));
 
 describe('isCoordinationTool, a shell call', () => {
   it('takes the commands that read or write the register, however teamrig is started', () => {
@@ -70,33 +70,33 @@ describe('isCoordinationTool, a shell call', () => {
   });
 
   it('is work with no command to read', () => {
-    assert.equal(isCoordinationTool(toolUseFrom('t', 'Bash', {})), false);
+    assert.equal(isCoordinationTool(shippedToolUse('Bash', {})), false);
   });
 });
 
 describe('isCoordinationTool, any other tool', () => {
   it('takes Read, Edit and Write only on a handover', () => {
-    assert.equal(isCoordinationTool(toolUseFrom('t', 'Read', { file_path: '/kit/teams/a/handover/b.md' })), true);
-    assert.equal(isCoordinationTool(toolUseFrom('t', 'Edit', { file_path: 'C:\\teams\\a\\handover\\b.md' })), true);
-    assert.equal(isCoordinationTool(toolUseFrom('t', 'Write', { file_path: '/kit/teams/a/handover/b.md' })), true);
-    assert.equal(isCoordinationTool(toolUseFrom('t', 'Read', { file_path: 'src/a.ts' })), false);
-    assert.equal(isCoordinationTool(toolUseFrom('t', 'Read', {})), false);
+    assert.equal(isCoordinationTool(shippedToolUse('Read', { file_path: '/kit/teams/a/handover/b.md' })), true);
+    assert.equal(isCoordinationTool(shippedToolUse('Edit', { file_path: 'C:\\teams\\a\\handover\\b.md' })), true);
+    assert.equal(isCoordinationTool(shippedToolUse('Write', { file_path: '/kit/teams/a/handover/b.md' })), true);
+    assert.equal(isCoordinationTool(shippedToolUse('Read', { file_path: 'src/a.ts' })), false);
+    assert.equal(isCoordinationTool(shippedToolUse('Read', {})), false);
   });
 
   it('takes messages to a peer', () => {
-    assert.equal(isCoordinationTool(toolUseFrom('t', 'SendMessage', { to: 'a', message: 'b' })), true);
-    assert.equal(isCoordinationTool(toolUseFrom('t', 'ListAgents', {})), true);
+    assert.equal(isCoordinationTool(shippedToolUse('SendMessage', { to: 'a', message: 'b' })), true);
+    assert.equal(isCoordinationTool(shippedToolUse('ListAgents', {})), true);
   });
 
   it('takes only the skills that run the team', () => {
-    assert.equal(isCoordinationTool(toolUseFrom('t', 'Skill', { skill: 'team-assign-task' })), true);
-    assert.equal(isCoordinationTool(toolUseFrom('t', 'Skill', { skill: 'teamrig:approvals' })), true);
-    assert.equal(isCoordinationTool(toolUseFrom('t', 'Skill', { skill: 'dev-ship-change' })), false);
-    assert.equal(isCoordinationTool(toolUseFrom('t', 'Skill', {})), false);
+    assert.equal(isCoordinationTool(shippedToolUse('Skill', { skill: 'team-assign-task' })), true);
+    assert.equal(isCoordinationTool(shippedToolUse('Skill', { skill: 'teamrig:approvals' })), true);
+    assert.equal(isCoordinationTool(shippedToolUse('Skill', { skill: 'dev-ship-change' })), false);
+    assert.equal(isCoordinationTool(shippedToolUse('Skill', {})), false);
   });
 
   it('is work for the rest', () => {
-    assert.equal(isCoordinationTool(toolUseFrom('t', 'Grep', { pattern: 'a', path: 'src' })), false);
-    assert.equal(isCoordinationTool(toolUseFrom('t', 'Agent', { prompt: 'a' })), false);
+    assert.equal(isCoordinationTool(shippedToolUse('Grep', { pattern: 'a', path: 'src' })), false);
+    assert.equal(isCoordinationTool(shippedToolUse('Agent', { prompt: 'a' })), false);
   });
 });
