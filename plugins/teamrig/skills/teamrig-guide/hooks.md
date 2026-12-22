@@ -1545,12 +1545,14 @@ the lead's tab (`roles.lead`), the same hook counts the turn's calls that are wo
 - an edit outside its own files, or a git step that changes a repository (`commit`, `push`, `merge`, `rebase` and
   the like);
 - a test run or a build;
-- research: a `WebFetch` or `WebSearch`, or a search (a `Grep` or `Glob`, a shell `grep`, `rg` or `find`) of another
+- research: a web page read or a web search, or a search (a search tool, a shell `grep`, `rg` or `find`) of another
   session's place in the team's teamrig folder (`notes/<session>`, `handover/<session>/`, the folder `tasks/T<id>`
   of a task the register gives another owner) or of a shared folder there, such as all the notes, or of a sub-team's
   folder, whose questions go to the lead of the child team it hangs under (`web/lead`, for a grandchild team `ui`
   under `web` too);
-- a code search: a `Read` of a source file, a `Grep` or `Glob`, a shell `grep`, `rg` or `find`.
+- a code search: a read of a source file, a search tool, a shell `grep`, `rg` or `find`.
+
+Each call counts by what the tool does, whatever your AI CLI names it.
 
 Its own files are the team's teamrig folder, Claude Code's memory folders and session scratchpads, its sub-teams'
 configs, rules and states, and `leadBoundary.ownPaths` (`~` is your home, `*` one folder name), so its board, notes, agenda and scratch files never
