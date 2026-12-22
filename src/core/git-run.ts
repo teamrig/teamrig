@@ -171,11 +171,12 @@ const GIT_QUERIES = queriesBy(runGit);
 /**
  * A query fed `input` on stdin whose stdout is kept as bytes, for an answer that counts its lengths in bytes, such as
  * `git cat-file --batch` (T4035); asked again once when git stalled on it, and undefined unless git exits 0.
- * Own process on purpose: git takes the machine's environment, as {@link runGit} says.
+ * Own process on purpose: git takes the machine's environment, as {@link runGit} says. `timeout` as {@link runGit}
+ * takes it: a read whose work grows with its input gives a limit that grows with it.
  */
-export function queryBytes(dir: string, args: readonly string[], input: string, maxBuffer: number): Buffer | undefined {
+export function queryBytes(dir: string, args: readonly string[], input: string, maxBuffer: number, timeout: number = QUERY_TIMEOUT_MS): Buffer | undefined {
   const result = againIfUnanswered(() => {
-    const run = spawnSync('git', [...GIT_HARDENING_ARGS, ...args], { cwd: dir, windowsHide: true, env: gitEnvironment(process.env), input, timeout: scaledLimitMs(QUERY_TIMEOUT_MS), maxBuffer });
+    const run = spawnSync('git', [...GIT_HARDENING_ARGS, ...args], { cwd: dir, windowsHide: true, env: gitEnvironment(process.env), input, timeout: scaledLimitMs(timeout), maxBuffer });
     return { status: run.status, stdout: run.stdout, ...unansweredIn(dir, run) };
   });
   return result.unanswered === undefined && result.status === 0 ? result.stdout : undefined;

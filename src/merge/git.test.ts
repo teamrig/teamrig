@@ -2,7 +2,8 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { TempRepo } from '../../tools/lib/temp-repo.ts';
-import { catFileBatchOf, GIT_MERGE as git, gitVersionIn, ORIGIN, rebaseStopReason } from './git.ts';
+import { QUERY_TIMEOUT_MS } from '../core/git-run.ts';
+import { batchReadLimitMs, catFileBatchOf, GIT_MERGE as git, gitVersionIn, ORIGIN, rebaseStopReason } from './git.ts';
 import type { WorkCommit } from './work-commits.ts';
 
 /** The bare origin's folder inside a repo's outside folder. */
@@ -333,6 +334,13 @@ describe('GIT_MERGE reading origin and a range', () => {
     } finally {
       repo.remove();
     }
+  });
+
+  it("gives a files read a limit that grows with the files it asks for, so a whole tree's read outlasts the query limit (T7724)", () => {
+    assert.equal(batchReadLimitMs(0), QUERY_TIMEOUT_MS);
+    assert.ok(batchReadLimitMs(200) > batchReadLimitMs(100));
+    // A whole tree's sources, some 3,800 files, read in 9.9 s at rest: the limit leaves that read near four times as long.
+    assert.ok(batchReadLimitMs(3_800) >= 4 * 9_900, String(batchReadLimitMs(3_800)));
   });
 
   it('reads the text of each asked file at a commit in one read, leaving out a path with no file and a folder (T4035)', () => {
