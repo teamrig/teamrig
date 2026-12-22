@@ -25,8 +25,17 @@ export function runningPlaces(places: readonly SessionPlace[]): RunningPlace[] {
  * Each session's place, in the order of `records`, from its record and the host's processes. A session runs while
  * its recorded Claude Code process is listed, did not start after the record (that is a later process given the
  * ended one's id), and no other session recorded the same process later (a /clear that bound the tab to it).
+ *
+ * `launched` names, per session, the AI CLI process its launcher runs now (src/open/launched-runs.ts): a session whose
+ * record binds no running process runs in that one all the same, unless another session's record binds it. A start
+ * hook that timed out or never ran, as under a restore that opens every tab at once, writes no record, and without this
+ * every reader but `open` called a running tab closed (T7569, T7746).
  */
-export function measureSessions(records: ReadonlyMap<string, SessionRecord | undefined>, rows: readonly ProcessRow[]): SessionPlace[] {
+export function measureSessions(
+  records: ReadonlyMap<string, SessionRecord | undefined>,
+  rows: readonly ProcessRow[],
+  launched: ReadonlyMap<string, number> = new Map(),
+): SessionPlace[] {
   const owners = new Map<number, { readonly id: string; readonly atMs: number }>();
   for (const [id, record] of records) {
     const owner = record === undefined ? undefined : owners.get(record.claudePid);
@@ -35,14 +44,28 @@ export function measureSessions(records: ReadonlyMap<string, SessionRecord | und
     }
   }
   const byPid = new Map(rows.map((row) => [row.pid, row]));
+  const runningAt = (id: string, claudePid: number): RunningPlace => ({ id, state: 'running', claudePid, treeMb: treeMb(claudePid, rows), committedMb: treeCommittedMb(claudePid, rows) });
   return [...records].map(([id, record]): SessionPlace => {
-    if (record === undefined) {
-      return { id, state: 'unrecorded' };
+    if (record !== undefined) {
+      const row = byPid.get(record.claudePid);
+      const sameProcess = row !== undefined && (row.startedMs === undefined || row.startedMs <= Date.parse(record.at));
+      if (sameProcess && owners.get(record.claudePid)?.id === id) {
+        return runningAt(id, record.claudePid);
+      }
     }
-    const row = byPid.get(record.claudePid);
-    const sameProcess = row !== undefined && (row.startedMs === undefined || row.startedMs <= Date.parse(record.at));
-    return sameProcess && owners.get(record.claudePid)?.id === id
-      ? { id, state: 'running', claudePid: record.claudePid, treeMb: treeMb(record.claudePid, rows), committedMb: treeCommittedMb(record.claudePid, rows) }
-      : { id, state: 'closed' };
+    const tab = launched.get(id);
+    const tabRow = tab === undefined ? undefined : byPid.get(tab);
+    if (tab !== undefined && tabRow !== undefined && !boundElsewhere(owners.get(tab), id, tabRow)) {
+      return runningAt(id, tab);
+    }
+    return record === undefined ? { id, state: 'unrecorded' } : { id, state: 'closed' };
   });
+}
+
+/**
+ * Whether another session's record binds the process `row`: its newest recorder is not `id`, and recorded it after it
+ * started (an older record names an ended process whose id the host gave again).
+ */
+function boundElsewhere(owner: { readonly id: string; readonly atMs: number } | undefined, id: string, row: ProcessRow): boolean {
+  return owner !== undefined && owner.id !== id && (row.startedMs === undefined || row.startedMs <= owner.atMs);
 }

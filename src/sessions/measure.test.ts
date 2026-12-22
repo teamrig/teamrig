@@ -89,3 +89,47 @@ describe('measureSessions', () => {
     );
   });
 });
+
+describe('measureSessions with launched tabs (T7746)', () => {
+  it('runs a session in the tab its launcher runs when its record names an ended process, as after a restore whose start hook wrote none', () => {
+    const records = new Map([['alpha', record(4242, '2030-01-08T08:00:00.000Z')]]);
+    assert.deepEqual(measureSessions(records, ROWS, new Map([['alpha', 7100]])), [{ id: 'alpha', state: 'running', claudePid: 7100, treeMb: 900, committedMb: undefined }]);
+  });
+
+  it('runs a session with no record yet in the tab its launcher runs', () => {
+    const records = new Map([['alpha', undefined]]);
+    assert.deepEqual(measureSessions(records, ROWS, new Map([['alpha', 8000]])), [{ id: 'alpha', state: 'running', claudePid: 8000, treeMb: 300, committedMb: undefined }]);
+  });
+
+  it('keeps the recorded process over the launched one while the recorded one runs', () => {
+    const records = new Map([['alpha', record(6900, '2030-01-08T10:00:00.000Z')]]);
+    assert.deepEqual(measureSessions(records, ROWS, new Map([['alpha', 8000]])), [{ id: 'alpha', state: 'running', claudePid: 6900, treeMb: 800, committedMb: 1500 }]);
+  });
+
+  it('leaves a session closed when its launched process is no longer listed', () => {
+    const records = new Map([['alpha', record(4242, '2030-01-08T08:00:00.000Z')]]);
+    assert.deepEqual(measureSessions(records, ROWS, new Map([['alpha', 9999]])), [{ id: 'alpha', state: 'closed' }]);
+  });
+
+  it('gives no session a launched process another session recorded since it started', () => {
+    const records = new Map([
+      ['alpha', record(4242, '2030-01-08T08:00:00.000Z')],
+      ['bravo', record(6900, '2030-01-08T10:00:00.000Z')],
+    ]);
+    assert.deepEqual(measureSessions(records, ROWS, new Map([['alpha', 6900]])), [
+      { id: 'alpha', state: 'closed' },
+      { id: 'bravo', state: 'running', claudePid: 6900, treeMb: 800, committedMb: 1500 },
+    ]);
+  });
+
+  it("runs a session in its launched process though another session's older record names that process id, given since to it", () => {
+    const records = new Map([
+      ['alpha', undefined],
+      ['bravo', record(7100, '2030-01-08T10:00:00.000Z')],
+    ]);
+    assert.deepEqual(measureSessions(records, ROWS, new Map([['alpha', 7100]])), [
+      { id: 'alpha', state: 'running', claudePid: 7100, treeMb: 900, committedMb: undefined },
+      { id: 'bravo', state: 'closed' },
+    ]);
+  });
+});
