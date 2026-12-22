@@ -9162,6 +9162,9 @@ Flags:
   start or idle pass only, it takes no other flag or command (exit 64), and a second one ends at once.
 - `--arrived-at <ms>`: the epoch milliseconds a handed-over step first joined the line, so its detached run keeps that
   place; set by the hand-over only, with `--detached-run`; refused (exit 64) by hand or past now.
+- `--claimed`: the dispatcher holds a claim on the detached run's step, which a newer dispatcher may adopt while it
+  waits; the run then lets its turn go and reports nothing, as its adopter runs the step under the same id. Set by the
+  dispatcher only, with `--detached-run`; refused (exit 64) by hand.
 - `--json`: run nothing and print the host queue as one JSON object, for a tool such as a pane: the steps running,
   each with its detached run and log, when its limit kills it, an estimate from its kind's past runs and, for a merge,
   its last read of its change request's checks; the line in order with what each step waits on; the last 20 steps that
@@ -9632,6 +9635,9 @@ Flags:
   merges above); refused (exit 64) on a detached HEAD and with `--detached-run`.
 - `--detached-run <id>`: the hidden run `--detach` starts, `<id>` its `<UTC yyyymmdd-hhmmss>-<pid>`; set by
   `--detach` only.
+- `--claimed`: the dispatcher holds a claim on the detached merge, which a newer dispatcher may adopt while it waits
+  for the host lock; the run then lets its turn go and reports nothing, as its adopter merges under the same id. Set
+  by the dispatcher only, with `--detached-run`; refused (exit 64) by hand.
 
 Example:
 

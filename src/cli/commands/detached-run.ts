@@ -1,4 +1,5 @@
 import { formatRunRecord, RUN_RECORD_FORMAT, runRecordPathOf, type DetachedCommand, type DetachedRunRecord, type LedgerStep } from '../../delivery/detached-runs.ts';
+import { AdoptedError, claimPathOf, claimsDirOf } from '../../delivery/claims.ts';
 import { DETACHED_RUN_ID } from '../../delivery/ledger.ts';
 import { PARKED_AFTER_FORMAT, PARKED_FORMAT, parkedAfter, parkedDirOf, type ParkedStep } from '../../delivery/parked.ts';
 import { keepRunEnd, passed, RUN_END_FORMAT } from '../../delivery/run-ends.ts';
@@ -29,9 +30,22 @@ export interface Reporting {
   ended(last: string): Promise<void>;
   /** The step was not run, as `reason` says: the run it was queued after (`queue --after-run`) did not pass. */
   notRun(reason: string): Promise<void>;
+  /**
+   * Whether this run still holds its step, asked before it starts it or ends with a refusal: false once a newer
+   * dispatcher adopted it (T7748), which runs it under the same id, so this run then reports nothing. The same
+   * answer every time.
+   */
+  holdsStep(): Promise<boolean>;
 }
 
-export const UNREPORTED: Reporting = { started: async () => undefined, opened: async () => undefined, ended: async () => undefined, notRun: async () => undefined };
+export const UNREPORTED: Reporting = { started: async () => undefined, opened: async () => undefined, ended: async () => undefined, notRun: async () => undefined, holdsStep: async () => true };
+
+/** Ends a run whose step a newer dispatcher adopted (`AdoptedError`), before it starts the step or records a refusal. */
+export async function refuseAdopted(reporting: Pick<Reporting, 'holdsStep'>): Promise<void> {
+  if (!(await reporting.holdsStep())) {
+    throw new AdoptedError();
+  }
+}
 
 /** The last line of a run that never ran its step, as its end record holds it, so a step queued after it drops too. */
 export const NOT_RUN_LAST = 'NOT RUN';
@@ -44,6 +58,12 @@ export interface DetachedRun {
   readonly session: string;
   readonly what: string;
   readonly log: string;
+}
+
+/** Where a detached run keeps its records, and whether its dispatcher holds a claim on its step (`--claimed`, T7748). */
+export interface RunHolding {
+  readonly dir: string;
+  readonly claimed: boolean;
 }
 
 /** Writes the detached run's record; a record that cannot be written is said in the log, never failing the step. */
@@ -64,9 +84,30 @@ async function keepRunRecord(runtime: CliRuntime, say: Say, path: string, record
  * record goes, so a step queued after it (`queue --after-run`, T7656) never finds neither; when that step runs next on
  * a pass, its end line wakes no one: the chain's last step does.
  */
-export async function detachedReporting(runtime: CliRuntime, kit: Kit, config: KitConfig, say: Say, run: DetachedRun & { readonly dir: string }): Promise<Reporting> {
-  const { command, id, session, what, log, dir } = run;
+export async function detachedReporting(runtime: CliRuntime, kit: Kit, config: KitConfig, say: Say, run: DetachedRun & RunHolding): Promise<Reporting> {
+  const { command, id, session, what, log, dir, claimed } = run;
   const recordPath = runRecordPathOf(dir, id);
+  /**
+   * Removing its dispatcher's claim is how it keeps its step: of it and an adopter, which removes the same claim, only
+   * one removes the file. A removal that throws is said and counts as held: a step left unrun with no end line is worse
+   * than the rare step run twice.
+   */
+  const holding = async (): Promise<boolean> => {
+    if (!claimed) {
+      return true;
+    }
+    try {
+      return await runtime.files.remove(claimPathOf(claimsDirOf(dir), id, runtime.pid));
+    } catch (error) {
+      say(`its claim was not removed, so it runs its step as its own: ${errorMessage(error)}`);
+      return true;
+    }
+  };
+  let held: Promise<boolean> | undefined;
+  const holdsStep = (): Promise<boolean> => {
+    held ??= holding();
+    return held;
+  };
   const record: DetachedRunRecord = { v: RUN_RECORD_FORMAT, command, id, team: kit.paths.team, session, what, log, pid: runtime.pid, startedAt: new Date(runtime.clock.now()).toISOString() };
   say(`detached run ${id}: pid ${runtime.pid}`);
   await keepRunRecord(runtime, say, recordPath, record);
@@ -116,6 +157,10 @@ export async function detachedReporting(runtime: CliRuntime, kit: Kit, config: K
       await keepRunRecord(runtime, say, recordPath, { ...running, step });
     },
     ended: async (last) => {
+      if (!(await holdsStep())) {
+        // Adopted: its adopter runs the step under this id and keeps its record, end and line.
+        return;
+      }
       await close(last);
       const after = await next();
       const ended = `${command} ${id} ended: ${what}: ${last}`;
@@ -131,10 +176,14 @@ export async function detachedReporting(runtime: CliRuntime, kit: Kit, config: K
       }
     },
     notRun: async (reason) => {
+      if (!(await holdsStep())) {
+        return;
+      }
       await close(`${NOT_RUN_LAST}: ${reason}`);
       // No wake: the run it followed woke the session when it did not pass, naming this step.
       await tell('end', `${command} ${id} not run: ${what}: ${reason}; log ${log}`);
     },
+    holdsStep,
   };
 }
 
@@ -143,7 +192,8 @@ export type TurnLock = Pick<HostLock, 'acquire' | 'release'>;
 
 /**
  * `lock`, telling `reporting` the run started the first time it takes the lock: a command that waits in the lock's line
- * inside its own flow (`teamrig merge`) starts when it gets its turn, as a queued step does.
+ * inside its own flow (`teamrig merge`) starts when it gets its turn, as a queued step does. A run whose step a newer
+ * dispatcher adopted meanwhile (T7748) lets that turn go and ends (`AdoptedError`): its adopter merges.
  */
 export function startedOnTurn(lock: TurnLock, reporting: Reporting): TurnLock {
   let told = false;
@@ -151,6 +201,10 @@ export function startedOnTurn(lock: TurnLock, reporting: Reporting): TurnLock {
     acquire: async (...asked) => {
       const taking = await lock.acquire(...asked);
       if (taking.kind === 'taken' && !told) {
+        if (!(await reporting.holdsStep())) {
+          await lock.release(taking.lock);
+          throw new AdoptedError();
+        }
         told = true;
         await reporting.started();
       }
@@ -178,6 +232,17 @@ export function detachedRunIdOf(args: ParsedArgs): string | undefined {
     throw new UsageError('--detached-run is set by --detach: run the step with --detach');
   }
   return id;
+}
+
+/** `--claimed`: its dispatcher holds a claim on its step (T7748); set only by the dispatcher, on a detached run. */
+export function claimedOf(args: ParsedArgs): boolean {
+  if (!args.switches.has('claimed')) {
+    return false;
+  }
+  if (!args.flags.has('detached-run')) {
+    throw new UsageError('--claimed is set by the dispatcher on a detached run: never give it by hand');
+  }
+  return true;
 }
 
 /** Where a detached run goes: its team, the detached folder its step is parked in and its log. */

@@ -382,6 +382,15 @@ describe('teamrig merge --detach (T5419)', () => {
     assert.deepEqual([processes.hidden, parkedOf(kit, DETACHED_ID)], [[], undefined]);
   });
 
+  it('prints the usage for --claimed by hand, merging nothing (T7748)', async () => {
+    const { kit, git, steps } = world();
+    const processes = new FakeProcesses();
+    const byHand = await kit.run([...MERGE_RUN, '--claimed'], { ...IN_WORKTREE, mergeGit: git, steps, processes });
+    assert.equal(byHand.code, EXIT.usage);
+    assert.match(byHand.stderr.join('\n'), /--claimed is set by the dispatcher on a detached run/);
+    assert.deepEqual([processes.hidden, git.log], [[], []]);
+  });
+
   it('prints the usage for --detach in a folder with no branch checked out, parking nothing', async () => {
     const { kit, git, steps } = world();
     git.checkouts.set(WORKTREE, { top: WORKTREE, branch: undefined, mainCheckout: MAIN_CHECKOUT, linked: true });

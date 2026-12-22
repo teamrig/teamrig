@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import type { HostSource } from '../../composition/host-ports.ts';
 import type { Sleep } from '../../core/lock.ts';
 import { KIT_VERSION } from '../../core/version.ts';
+import { AdoptedError } from '../../delivery/claims.ts';
 import { formatRunRecord, RUN_RECORD_FORMAT, runRecordPathOf } from '../../delivery/detached-runs.ts';
 import { park, PARKED_AFTER_FORMAT, PARKED_FORMAT, parkedDirOf, parkedPathOf, type ParkedStep } from '../../delivery/parked.ts';
 import { keepRunEnd, RUN_END_FORMAT } from '../../delivery/run-ends.ts';
@@ -184,6 +185,17 @@ describe('queue --dispatch (T4093)', () => {
     assert.equal(second, EXIT.ok);
     assert.match(kit.files.get(BUILD.log) ?? '', /^FAILED .+\n$/);
     assert.equal(kit.files.get(TEST.log), 'FAILED a parked step runs only a detached queue or merge run: queue --what test -- npm test\n');
+  });
+
+  it('writes only the adoption to the log of a step a newer dispatcher adopted, never FAILED: its adopter ends it (T7748)', async () => {
+    const kit = new CliHarness();
+    await park(kit.files, PARKED, BUILD);
+    const adopted: StepRun = async () => {
+      throw new AdoptedError();
+    };
+    const { code } = await runDispatcher(kit, adopted);
+    assert.equal(code, EXIT.ok);
+    assert.equal(kit.files.get(BUILD.log), 'its step was adopted by a newer dispatcher, which runs it under the same id\n');
   });
 
   it('runs a parked detached merge as merge, read with its own switches, in its own folder and log (T5419)', async () => {

@@ -4,6 +4,7 @@ import { dispatchedEnvOf } from '../../core/child-env.ts';
 import { errorMessage, isRecord, numberField, stringField } from '../../core/guards.ts';
 import { compareVersions, parseVersion } from '../../core/release-version.ts';
 import { KIT_VERSION } from '../../core/version.ts';
+import { AdoptedError } from '../../delivery/claims.ts';
 import { DETACHED_COMMANDS, isDetachedCommand, parseRunRecord, RUN_RECORD_SUFFIX, runRecordPathOf, type DetachedCommand } from '../../delivery/detached-runs.ts';
 import { claimParked, hasParked, park, parkedDirOf, parkedPathOf, parseParked, type ParkedStep, type RunPending } from '../../delivery/parked.ts';
 import { readRunEnd } from '../../delivery/run-ends.ts';
@@ -317,6 +318,17 @@ function stepRuntimeOf(runtime: CliRuntime, step: ParkedStep, out: Output): CliR
 }
 
 /**
+ * The last line a parked step's run that broke off leaves in its log: an adopted one (T7748) only says so, as its
+ * adopter runs the step under the same id and log and ends it with its own last line.
+ */
+function endOfParked(error: unknown): string {
+  if (error instanceof AdoptedError) {
+    return error.message;
+  }
+  return error instanceof RefusedError ? `REFUSED ${error.message}` : `FAILED ${errorMessage(error)}`;
+}
+
+/**
  * Runs one parked step as its detached run would, every end of it in its log, never failing the dispatcher. Its
  * arguments are read with its own command's flags and refused unless they are a detached run of a command in
  * `runners`, as a parked step is a file anyone can write.
@@ -335,7 +347,7 @@ async function runParked(runtime: CliRuntime, step: ParkedStep, runners: Detache
     }
     await runner.run(args, stepRuntimeOf(runtime, step, out));
   } catch (error) {
-    out.stdout(error instanceof RefusedError ? `REFUSED ${error.message}` : `FAILED ${errorMessage(error)}`);
+    out.stdout(endOfParked(error));
   }
   await out.flushed();
 }

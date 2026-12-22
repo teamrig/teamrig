@@ -4,4 +4,4 @@
  */
 export const MERGE_FLAGS: readonly string[] = ['session', 'detached-run'];
 
-export const MERGE_SWITCHES: readonly string[] = ['keep-remote', 'no-delete-local', 'detach'];
+export const MERGE_SWITCHES: readonly string[] = ['keep-remote', 'no-delete-local', 'detach', 'claimed'];

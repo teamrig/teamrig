@@ -31,6 +31,18 @@ export interface Claim {
   readonly step: ParkedStep;
 }
 
+/**
+ * Ends a run whose step a newer dispatcher adopted while it waited (T7748): the adopter runs the step under the same
+ * id, so this run writes no refusal, end record or line of its own.
+ */
+export class AdoptedError extends Error {
+  override readonly name = 'AdoptedError';
+
+  constructor() {
+    super('its step was adopted by a newer dispatcher, which runs it under the same id');
+  }
+}
+
 /** A claim read from the claims folder, with the file it was read from. */
 export interface ClaimFile {
   readonly path: string;
