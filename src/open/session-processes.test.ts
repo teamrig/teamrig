@@ -201,6 +201,23 @@ describe('parseWindowsListing, parsePosixListing and lineageOf', () => {
     }
   });
 
+  it('read each process its CPU time in milliseconds, leaving out one of another shape (T7645)', () => {
+    const withCpu = (pid: number, cpu: unknown): string => JSON.stringify({ ProcessId: pid, ParentProcessId: 1, Name: 'sed.exe', CommandLine: 'sed', Started: 100, CpuMs: cpu });
+    const stdout = `[${withCpu(61, 51_000_000)},${withCpu(62, 0)},${withCpu(63, -1)},${withCpu(64, '9')},${withCpu(65, null)},${listingEntry(66, 1, 'bash.exe', 100)}]`;
+    assert.deepEqual(
+      parseWindowsListing(stdout)?.map((entry) => [entry.info.pid, entry.cpuMs]),
+      [
+        [61, 51_000_000],
+        [62, 0],
+        [63, undefined],
+        [64, undefined],
+        [65, undefined],
+        [66, undefined],
+      ],
+    );
+    assert.equal(Object.hasOwn(parseWindowsListing(`[${listingEntry(66, 1, 'bash.exe', 100)}]`)?.[0] ?? {}, 'cpuMs'), false, 'no CPU time adds no key');
+  });
+
   it('read every process ps lists', () => {
     assert.deepEqual(parsePosixListing('    1     0 /sbin/init\n   51    41 -bash\n\n'), [
       { pid: 1, parentPid: 0, name: 'init', commandLine: '/sbin/init' },
