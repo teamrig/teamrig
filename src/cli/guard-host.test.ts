@@ -2,7 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
-import { nodeGuardHost, type GuardHostDeps, type GuardProcess } from './guard-host.ts';
+import type { HookProcessContext } from '../serve/hook-client-node.ts';
+import { nodeGuardHost, type GuardHookClient, type GuardHostDeps, type GuardProcess } from './guard-host.ts';
 
 /** A stand-in for Node.js's process and globals that records what the host asks of them. */
 class FakeNode {
@@ -23,11 +24,31 @@ class FakeNode {
       },
       exitCode: undefined,
       stdin: Readable.from([input]),
+      env: { TEAMRIG_TEAM: 'a' },
+      cwd: () => '/work',
+      pid: 11,
+      ppid: 10,
     };
   }
 
+  loads = 0;
+  readonly asks: { readonly argv: readonly string[]; readonly stdin: string; readonly context: HookProcessContext }[] = [];
+  /** The client module as the dynamic import gives it, or the import's failure. */
+  client: () => Promise<GuardHookClient> = () =>
+    Promise.resolve({
+      nodeAskServe: (argv, stdin, context) => {
+        this.asks.push({ argv, stdin, context });
+        return Promise.resolve({ kind: 'fallback', reason: 'no-record' });
+      },
+    });
+
   deps(): GuardHostDeps {
     return {
+      homedir: () => '/users-folder/u',
+      loadClient: () => {
+        this.loads += 1;
+        return this.client();
+      },
       process: this.process,
       setTimeout: (fire, ms) => {
         const timer = { ms, fire, unrefs: 0 };
@@ -100,5 +121,21 @@ describe('nodeGuardHost', () => {
   it("reads the hook's input as the whole of stdin", async () => {
     const node = new FakeNode('{"tool_name":"Bash"}');
     assert.equal(await nodeGuardHost(node.deps()).readStdin(), '{"tool_name":"Bash"}');
+  });
+
+  it("loads the hook client only when asked, and asks with the process's own facts", async () => {
+    const node = new FakeNode('');
+    const host = nodeGuardHost(node.deps());
+    assert.equal(node.loads, 0);
+    const argv = ['hook', 'push-guard', '--host', 'claude-code'];
+    assert.deepEqual(await host.askServe(argv, '{}'), { kind: 'fallback', reason: 'no-record' });
+    assert.equal(node.loads, 1);
+    assert.deepEqual(node.asks, [{ argv, stdin: '{}', context: { env: { TEAMRIG_TEAM: 'a' }, cwd: '/work', callerPid: 11, parentPid: 10, userHome: '/users-folder/u' } }]);
+  });
+
+  it('rejects the ask when the client cannot load, leaving the run to the runner', async () => {
+    const node = new FakeNode('');
+    node.client = () => Promise.reject(new Error("Cannot find module './hook-client-node.js'"));
+    await assert.rejects(nodeGuardHost(node.deps()).askServe(['hook', 'push-guard', '--host', 'codex'], '{}'), /Cannot find module/);
   });
 });

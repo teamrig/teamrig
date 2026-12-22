@@ -235,6 +235,7 @@ async function inProcess(args: readonly string[], input: string, env: NodeJS.Pro
       status = code;
     },
     readStdin: () => Promise.resolve(input),
+    askServe: () => Promise.resolve({ kind: 'fallback', reason: 'no-record' }),
   };
   for (const key of TEAM_KEYS) {
     setEnv(key, env[key]);

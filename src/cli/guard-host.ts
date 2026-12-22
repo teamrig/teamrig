@@ -1,3 +1,4 @@
+import type { nodeAskServe } from '../serve/hook-client-node.ts';
 import type { GuardHost } from './guard-runner.ts';
 
 /** The parts of Node.js's `process` the guard entry's host reaches. */
@@ -6,6 +7,15 @@ export interface GuardProcess {
   exit(code: number): unknown;
   exitCode: number | string | null | undefined;
   readonly stdin: NodeJS.ReadableStream;
+  readonly env: NodeJS.ProcessEnv;
+  cwd(): string;
+  readonly pid: number;
+  readonly ppid: number;
+}
+
+/** The service's hook client, loaded only when a guard asks it (hook-client-node.ts). */
+export interface GuardHookClient {
+  readonly nodeAskServe: typeof nodeAskServe;
 }
 
 /** What the guard entry's host is built from: Node.js's process, timer, file write and stream reader as they are. */
@@ -14,6 +24,12 @@ export interface GuardHostDeps {
   readonly setTimeout: (fire: () => void, ms: number) => { unref(): unknown };
   readonly writeSync: (fd: number, text: string) => unknown;
   readonly text: (stream: NodeJS.ReadableStream) => Promise<string>;
+  readonly homedir: () => string;
+  /**
+   * Loads the hook client when the guard runs (T7567): a dynamic import, so a client module that cannot load fails
+   * only the ask, which the runner then runs in-process, and never the entry's start.
+   */
+  readonly loadClient: () => Promise<GuardHookClient>;
 }
 
 /**
@@ -40,5 +56,9 @@ export function nodeGuardHost(deps: GuardHostDeps): GuardHost {
       process.exitCode = code;
     },
     readStdin: () => deps.text(process.stdin),
+    askServe: async (argv, stdin) => {
+      const client = await deps.loadClient();
+      return client.nodeAskServe(argv, stdin, { env: process.env, cwd: process.cwd(), callerPid: process.pid, parentPid: process.ppid, userHome: deps.homedir() });
+    },
   };
 }
