@@ -139,6 +139,7 @@ export {
   type ContinuedEntry,
   type EditCall,
   type EditedFile,
+  type FileRoutes,
   type EntryKind,
   type EntryThread,
   type EnvironmentEntry,

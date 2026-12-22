@@ -29,6 +29,7 @@ export {
   type AskCall,
   type EditCall,
   type EditedFile,
+  type FileRoutes,
   type HelperCall,
   type MessageCall,
   type PlainCall,

@@ -129,4 +129,10 @@ describe('an OpenCode tool call', () => {
     assert.equal(isOpenCodeToolName('bash'), true);
     assert.equal(isOpenCodeToolName('nope'), false);
   });
+
+  it('names its own read and grep tools as its file routes, with no read-before-edit rule', () => {
+    assert.deepEqual(shape.fileRoutes, { read: 'the read tool', search: 'the grep tool' });
+    assert.equal(shape.normalize('read', { filePath: 'a' }).kind, 'read');
+    assert.equal(shape.normalize('grep', { pattern: 'x' }).kind, 'search');
+  });
 });

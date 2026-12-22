@@ -1,4 +1,4 @@
-import { isRecord, stringField, type EditedFile, type HostDeps, type JsonRecord, type TextReplacement, type ToolCall, type ToolCallShape } from '../../../plugin-api/index.ts';
+import { isRecord, stringField, type EditedFile, type FileRoutes, type HostDeps, type JsonRecord, type TextReplacement, type ToolCall, type ToolCallShape } from '../../../plugin-api/index.ts';
 import { readApplyPatch, type PatchOperation } from './patch-text.ts';
 
 /** Reads one OpenCode tool's arguments into the call the core knows. */
@@ -159,5 +159,12 @@ export function openCodeToolNames(): readonly OpenCodeToolName[] {
 export function toolCallShape(platform: HostDeps['platform']): ToolCallShape {
   return {
     normalize: (name, input) => (isOpenCodeToolName(name) ? READERS[name](name, input, platform) : { kind: 'other', name, input }),
+    fileRoutes: FILE_ROUTES,
   };
 }
+
+/** OpenCode's own file read and content search, named as {@link READERS} keys them. */
+const FILE_ROUTES: FileRoutes = {
+  read: 'the read tool',
+  search: 'the grep tool',
+};
