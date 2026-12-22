@@ -9476,10 +9476,11 @@ Shows the host's queued steps (`queue`, `merge`, `deploy`) in one read, taking n
 session that waits on the host lock sees why without reading the lock, the tickets and the ledger by hand:
 
 - `HOST`: free memory of the RAM, the floor kept free (`delivery.queue.memoryFloorMb`, or an eighth of a smaller
-  host's RAM), the commit charge, the MB
-  held for the steps sharing the host (heavy and small) and for the tabs still loading (each named by its team and
-  session, held for `open.headroom.loadMinutes` after its open), what the running steps' process trees use, and the
-  top memory holders.
+  host's RAM), the share of CPU time idle over 2 s (`CPU 15% idle`; left out when the host's CPU time did not move),
+  the commit charge, the MB held for the steps sharing the host (heavy and small) and for the tabs still loading (each
+  named by its team and session, held for `open.headroom.loadMinutes` after its open), what the running steps'
+  process trees use (MB, and the cores their CPU time kept busy over the same 2 s, where the host lists CPU time per
+  process), and the top memory holders.
 - `FROZEN`: the [pipeline freezes](#teamrig-pipeline-freeze) not yet ended (`none`, or their count and one line
   each: id, start and end, the step kinds it holds, who set it and why, and the process holding a `--while` one), the
   one holding now marked `holding now`.
@@ -9507,7 +9508,7 @@ teamrig pipeline
 Output:
 
 ```text
-HOST 7000 MB free of 32768 MB, 4096 MB kept free (delivery.queue.memoryFloorMb); commit charge 30000 of 48000 MB; 2048 MB held for 1 small step; 1500 MB held for 1 tab still loading (shop/web); the running steps' trees use 3500 MB
+HOST 7000 MB free of 32768 MB, 4096 MB kept free (delivery.queue.memoryFloorMb); CPU 15% idle; commit charge 30000 of 48000 MB; 2048 MB held for 1 small step; 1500 MB held for 1 tab still loading (shop/web); the running steps' trees use 3500 MB, 6.5 cores
   top memory holders: vmmem 22.4 GB, msedge 20.9 GB in 35 processes, claude 900 MB in 12 processes
 FROZEN 1
   F3 2030-01-09 02:00 IST → 2030-01-09 04:00 IST, all steps, by lead (backup)

@@ -1211,8 +1211,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       the place of its first taking, waiting as queue does. BACK exit 0, or NONE when none is set
       aside; GAVE UP or WITHDRAWN exit 1; refused outside a queued step
   pipeline                    the host's queued steps now, taking nothing: HOST (free memory, RAM,
-      the floor, the commit charge, the MB held for the steps sharing the host and for the tabs still
-      loading, what the running steps' process trees use, the top memory holders), FROZEN (the pipeline
+      the floor, the CPU idle share over 2 s, the commit charge, the MB held for the steps sharing
+      the host and for the tabs still loading, what the running steps' process trees use (MB, and
+      cores kept busy over the same 2 s), the top memory holders), FROZEN (the pipeline
       freezes not yet ended, each marked when it holds now), RUNNING (the lock's holder and each step
       sharing the host, a heavy one named so: run time, MB held, tree use), WAITING (the line in the
       order steps are let in: how long each waited and what its ticket says it waits on, with that

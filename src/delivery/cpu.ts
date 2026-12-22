@@ -38,6 +38,12 @@ export type CpuLook = { readonly kind: 'room'; readonly idlePct: number } | { re
  */
 export const CPU_READ_GAP_MS = 2_000;
 
+/** The share of CPU time idle from `before` to `after`, rounded to a whole percent; undefined when the host's CPU time did not move between them. */
+export function idlePctBetween(before: CpuTimes, after: CpuTimes): number | undefined {
+  const totalMs = after.totalMs - before.totalMs;
+  return totalMs <= 0 ? undefined : Math.round(((after.idleMs - before.idleMs) * 100) / totalMs);
+}
+
 /**
  * Whether the host has CPU room for one more heavy step (T2700): the share of CPU time idle between two reads
  * `CPU_READ_GAP_MS` apart is at least `needPct` (`delivery.queue.heavyIdleCpuPct`). Two heavy steps each fanning a test
@@ -72,12 +78,10 @@ export class CpuGate {
     }
     const before = this.cpu.times();
     await this.sleep(CPU_READ_GAP_MS);
-    const after = this.cpu.times();
-    const totalMs = after.totalMs - before.totalMs;
-    if (totalMs <= 0) {
+    const idlePct = idlePctBetween(before, this.cpu.times());
+    if (idlePct === undefined) {
       return { kind: 'room', idlePct: 100 };
     }
-    const idlePct = Math.round(((after.idleMs - before.idleMs) * 100) / totalMs);
     return idlePct >= this.needPct ? { kind: 'room', idlePct } : { kind: 'cpu', idlePct, needPct: this.needPct };
   }
 }

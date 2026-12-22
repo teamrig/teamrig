@@ -126,6 +126,28 @@ export function treeCommittedMb(root: number, rows: readonly ProcessRow[]): numb
   return Math.round(total / MB);
 }
 
+/** One process told from an ended one that had its id: its pid and, where the host says, when it started. */
+function processKey(row: ProcessRow): string {
+  return `${row.pid}@${row.startedMs ?? ''}`;
+}
+
+/**
+ * The CPU time the tree of `root` used from the list `before` to the list `after`, in ms: each process of the tree in
+ * `after` counts what it used since `before` listed it, all of its time when it started in between. A process that
+ * ended in between is missed. Undefined when a process of it is listed without its CPU time.
+ */
+export function treeCpuDeltaMs(root: number, before: readonly ProcessRow[], after: readonly ProcessRow[]): number | undefined {
+  const earlier = new Map(before.map((row) => [processKey(row), row.cpuMs ?? 0]));
+  let total = 0;
+  for (const row of treeOf(root, after)) {
+    if (row.cpuMs === undefined) {
+      return undefined;
+    }
+    total += Math.max(0, row.cpuMs - (earlier.get(processKey(row)) ?? 0));
+  }
+  return total;
+}
+
 /**
  * Watches the tree of `root`: a sample now and every `intervalMs`, a tick skipped while the last sample still runs
  * (a slow process list never piles up), and one last look at free memory when stopped. While `root` reads undefined,
@@ -149,7 +171,7 @@ export function watchMemory(probe: MemoryProbe, root: WatchRoot, intervalMs: num
       peakTreeMb = Math.max(peakTreeMb ?? 0, treeMb(pid, rows));
       for (const row of treeOf(pid, rows)) {
         if (row.cpuMs !== undefined) {
-          const key = `${row.pid}@${row.startedMs ?? ''}`;
+          const key = processKey(row);
           cpuByProcess.set(key, Math.max(cpuByProcess.get(key) ?? 0, row.cpuMs));
         }
       }

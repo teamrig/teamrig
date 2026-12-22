@@ -18,6 +18,7 @@ import {
   parseVmStatAvailable,
   parseWindowsCommit,
   treeCommittedMb,
+  treeCpuDeltaMs,
   treeMb,
   watchMemory,
   type CommitCharge,
@@ -176,6 +177,37 @@ describe('parsePsRows (T7734)', () => {
       { pid: 1, parent: 0, bytes: 1024, cpuMs: 62_000 },
       { pid: 77, parent: 1, bytes: 2048, cpuMs: 500 },
     ]);
+  });
+});
+
+describe('treeCpuDeltaMs (T7734)', () => {
+  const before: ProcessRow[] = [
+    { pid: 10, parent: 1, bytes: MB, cpuMs: 1000, startedMs: 5 },
+    { pid: 11, parent: 10, bytes: MB, cpuMs: 4000, startedMs: 6 },
+    { pid: 20, parent: 1, bytes: MB, cpuMs: 7000, startedMs: 7 },
+  ];
+
+  it('counts what each process of the tree used since the first list, and all the time of one started in between', () => {
+    const after: ProcessRow[] = [
+      { pid: 10, parent: 1, bytes: MB, cpuMs: 1200, startedMs: 5 },
+      { pid: 11, parent: 10, bytes: MB, cpuMs: 4500, startedMs: 6 },
+      { pid: 12, parent: 11, bytes: MB, cpuMs: 300, startedMs: 8 },
+      { pid: 20, parent: 1, bytes: MB, cpuMs: 9000, startedMs: 7 },
+    ];
+    assert.equal(treeCpuDeltaMs(10, before, after), 1000);
+  });
+
+  it('counts a reused pid with a new start as a new process, never as negative time', () => {
+    const after: ProcessRow[] = [
+      { pid: 10, parent: 1, bytes: MB, cpuMs: 1000, startedMs: 5 },
+      { pid: 11, parent: 10, bytes: MB, cpuMs: 250, startedMs: 9 },
+    ];
+    assert.equal(treeCpuDeltaMs(10, before, after), 250);
+  });
+
+  it('is undefined when a process of the tree is listed without its CPU time, and 0 for a root not listed', () => {
+    assert.equal(treeCpuDeltaMs(10, before, [{ pid: 10, parent: 1, bytes: MB }]), undefined);
+    assert.equal(treeCpuDeltaMs(99, before, before), 0);
   });
 });
 

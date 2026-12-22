@@ -37,6 +37,7 @@ export class FakeHostMemory implements HostMemory {
   /** How many times the holders were asked for. */
   holderLooks = 0;
   private readonly nextFree: number[] = [];
+  private readonly nextRows: (readonly ProcessRow[])[] = [];
 
   constructor(free: number = 8000) {
     this.free = free;
@@ -63,8 +64,14 @@ export class FakeHostMemory implements HostMemory {
     return this;
   }
 
+  /** The next process lists give `lists` in turn, as a running tree's CPU time grows between them; later ones `rows`. */
+  listsInTurn(...lists: readonly (readonly ProcessRow[])[]): this {
+    this.nextRows.push(...lists);
+    return this;
+  }
+
   async processes(): Promise<readonly ProcessRow[] | undefined> {
-    return this.rows;
+    return this.nextRows.shift() ?? this.rows;
   }
 
   async commit(): Promise<CommitCharge | undefined> {

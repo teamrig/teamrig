@@ -2,11 +2,13 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { KIT_VERSION } from '../core/version.ts';
+import type { HostCpu } from '../delivery/cpu.ts';
 import type { FollowWaiter } from '../delivery/follow-waits.ts';
 import type { HostShare, LockWaiter } from '../delivery/host-lock.ts';
 import type { LedgerRecord } from '../delivery/ledger.ts';
 import type { ProcessRow } from '../delivery/memory.ts';
 import { CliHarness, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
+import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
 import { BUSY_HOLDERS, BUSY_HOLDERS_TEXT, FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 
@@ -85,7 +87,27 @@ describe('teamrig pipeline', () => {
     const kit = new CliHarness(TEAM);
     const memory = new FakeHostMemory(16000).lists(undefined);
     const result = await kit.run(['pipeline'], { memory });
-    assert.deepEqual(result, { code: 0, stdout: ['HOST 16000 MB free of 32768 MB, 4096 MB kept free (delivery.queue.memoryFloorMb)', ...NO_STEPS], stderr: [] });
+    assert.deepEqual(result, { code: 0, stdout: ['HOST 16000 MB free of 32768 MB, 4096 MB kept free (delivery.queue.memoryFloorMb); CPU 100% idle', ...NO_STEPS], stderr: [] });
+  });
+
+  it("says the host's CPU idle share and the cores the running steps' trees kept busy over the read gap (T7734)", async () => {
+    const kit = new CliHarness(TEAM);
+    await kit.files.write(LOCK, JSON.stringify(HELD));
+    const before = [{ ...row(HOLDER, 1, 100), cpuMs: 1000 }, { ...row(9101, HOLDER, 2900), cpuMs: 5000 }, { ...row(7, 1, 9000), cpuMs: 90_000 }];
+    // 2 s later: the holder used 500 ms, its child 3500 ms, a child started in between 1000 ms; pid 7 is no step's.
+    const after = [{ ...row(HOLDER, 1, 100), cpuMs: 1500 }, { ...row(9101, HOLDER, 2900), cpuMs: 8500 }, { ...row(9103, HOLDER, 0), cpuMs: 1000 }, { ...row(7, 1, 9000), cpuMs: 99_000 }];
+    const memory = new FakeHostMemory(16000).listsInTurn(before, after);
+    const result = await kit.run(['pipeline'], { memory, cpu: new FakeHostCpu(15), sessionProcesses: running(HOLDER) });
+    assert.equal(result.stdout[0], "HOST 16000 MB free of 32768 MB, 4096 MB kept free (delivery.queue.memoryFloorMb); CPU 15% idle; the running steps' trees use 3000 MB, 2.5 cores");
+  });
+
+  it("leaves the CPU out where the host's CPU time did not move, and the cores where it lists no CPU time (T7734)", async () => {
+    const kit = new CliHarness(TEAM);
+    await kit.files.write(LOCK, JSON.stringify(HELD));
+    const memory = new FakeHostMemory(16000).lists([row(HOLDER, 1, 100)]);
+    const still: HostCpu = { times: () => ({ idleMs: 0, totalMs: 0 }) };
+    const result = await kit.run(['pipeline'], { memory, cpu: still, sessionProcesses: running(HOLDER) });
+    assert.equal(result.stdout[0], "HOST 16000 MB free of 32768 MB, 4096 MB kept free (delivery.queue.memoryFloorMb); the running steps' trees use 100 MB");
   });
 
   it('names the floor a small host keeps free as an eighth of its RAM, under the config (T5676)', async () => {
@@ -93,7 +115,7 @@ describe('teamrig pipeline', () => {
     const memory = new FakeHostMemory(3038).lists(undefined);
     memory.total = 7168;
     const result = await kit.run(['pipeline'], { memory });
-    assert.equal(result.stdout[0], "HOST 3038 MB free of 7168 MB, 896 MB kept free (an eighth of the host, under delivery.queue.memoryFloorMb's 4096)");
+    assert.equal(result.stdout[0], "HOST 3038 MB free of 7168 MB, 896 MB kept free (an eighth of the host, under delivery.queue.memoryFloorMb's 4096); CPU 100% idle");
   });
 
   it("shows the host, the lock's holder and the small steps with their trees, the line with what each waits on, and the last day's refusals on the team's clock", async () => {
@@ -110,7 +132,7 @@ describe('teamrig pipeline', () => {
     assert.deepEqual(result, {
       code: 0,
       stdout: [
-        "HOST 7000 MB free of 32768 MB, 4096 MB kept free (delivery.queue.memoryFloorMb); commit charge 30000 of 48000 MB; 2048 MB held for 1 small step; the running steps' trees use 3500 MB",
+        "HOST 7000 MB free of 32768 MB, 4096 MB kept free (delivery.queue.memoryFloorMb); CPU 100% idle; commit charge 30000 of 48000 MB; 2048 MB held for 1 small step; the running steps' trees use 3500 MB",
         `  ${BUSY_HOLDERS_TEXT}`,
         'FROZEN none',
         'RUNNING 2',
@@ -163,7 +185,7 @@ describe('teamrig pipeline', () => {
     const memory = new FakeHostMemory(16000).lists(undefined);
     const result = await kit.run(['pipeline'], { memory, sessionProcesses: running(SHARER) });
     assert.deepEqual(result.stdout, [
-      "HOST 16000 MB free of 32768 MB, 4096 MB kept free (delivery.queue.memoryFloorMb); 2048 MB held for 1 small step; the running steps' trees unknown (the host lists no processes)",
+      "HOST 16000 MB free of 32768 MB, 4096 MB kept free (delivery.queue.memoryFloorMb); CPU 100% idle; 2048 MB held for 1 small step; the running steps' trees unknown (the host lists no processes)",
       'FROZEN none',
       'RUNNING 1',
       '  the host lock is free: the lock of lead (heavy: build) since 2030-01-08 09:48 UTC is stale, and the next step removes it',
@@ -181,7 +203,7 @@ describe('teamrig pipeline', () => {
     const result = await kit.run(['pipeline'], { memory, sessionProcesses: running(SHARER) });
     assert.equal(
       result.stdout[0],
-      "HOST 16000 MB free of 32768 MB, 4096 MB kept free (delivery.queue.memoryFloorMb); 6144 MB held for 1 heavy step and 1 small step; the running steps' trees unknown (the host lists no processes)",
+      "HOST 16000 MB free of 32768 MB, 4096 MB kept free (delivery.queue.memoryFloorMb); CPU 100% idle; 6144 MB held for 1 heavy step and 1 small step; the running steps' trees unknown (the host lists no processes)",
     );
   });
 
@@ -197,7 +219,7 @@ describe('teamrig pipeline', () => {
     const result = await kit.run(['pipeline'], { memory, sessionProcesses: running(SHARER) });
     assert.equal(
       result.stdout[0],
-      "HOST 16000 MB free of 32768 MB, 4096 MB kept free (delivery.queue.memoryFloorMb); 2048 MB held for 1 small step; 2500 MB held for 2 tabs still loading (alpha/web, bravo/api); the running steps' trees unknown (the host lists no processes)",
+      "HOST 16000 MB free of 32768 MB, 4096 MB kept free (delivery.queue.memoryFloorMb); CPU 100% idle; 2048 MB held for 1 small step; 2500 MB held for 2 tabs still loading (alpha/web, bravo/api); the running steps' trees unknown (the host lists no processes)",
     );
     assert.equal(kit.files.get(join(`${LOCK}.tabs`, 't0.json')), loaded);
   });

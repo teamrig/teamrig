@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
-import { CPU_READ_GAP_MS, CpuGate, nodeHostCpu, type CpuTimes, type HostCpu } from './cpu.ts';
+import { CPU_READ_GAP_MS, CpuGate, idlePctBetween, nodeHostCpu, type CpuTimes, type HostCpu } from './cpu.ts';
 
 describe('CpuGate', () => {
   it('finds room when the idle share between two reads reaches the need', async () => {
@@ -53,6 +53,16 @@ describe('CpuGate', () => {
     assert.equal(gate.takesEveryCore('build'), false);
     assert.equal(gate.takesEveryCore(undefined), false);
     assert.equal(new CpuGate(new FakeHostCpu(80), new FakeClock().sleep, 25, []).takesEveryCore('test'), false);
+  });
+});
+
+describe('idlePctBetween (T7734)', () => {
+  it('is the share of CPU time idle between two reads, to a whole percent', () => {
+    assert.equal(idlePctBetween({ idleMs: 1000, totalMs: 4000 }, { idleMs: 1333, totalMs: 5000 }), 33);
+  });
+
+  it('is undefined when the CPU time did not move', () => {
+    assert.equal(idlePctBetween({ idleMs: 10, totalMs: 40 }, { idleMs: 10, totalMs: 40 }), undefined);
   });
 });
 
