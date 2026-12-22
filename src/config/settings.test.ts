@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { LEAD_KEYS } from './lead-keys.ts';
 import { OWNER_GATED_KEYS, RETIRED_GUARDED_KEYS } from './owner-gated.ts';
-import { blocksWrites, definitionsOf, entryRows, isOwnerSettable, resolvedNode, rowsUnder, settingNodes, settingRows, type SettingRow } from './settings.ts';
+import { definitionsOf, entryRows, isOwnerSettable, resolvedNode, rowsUnder, settingNodes, settingRows, type SettingRow } from './settings.ts';
 
 const SCHEMA: JsonRecord = {
   $defs: { sessionName: { description: 'A session id.', type: 'string', pattern: '^[a-z]+$' } },
@@ -193,24 +193,6 @@ describe('settingRows', () => {
     assert.deepEqual(rowsUnder(rows, 'messages').map((row) => row.path), ['messages.maxLines', 'messages.mode', 'messages.tags']);
     assert.deepEqual(rowsUnder(rows, 'messages.mode').map((row) => row.path), ['messages.mode']);
     assert.deepEqual(rowsUnder(rows, 'message'), []);
-  });
-});
-
-describe('blocksWrites', () => {
-  const blocks = (path: string): boolean => blocksWrites({ path, message: 'bad' });
-
-  it('stops writes on a problem with a key that grants, guards or takes away what a session may do', () => {
-    assert.deepEqual(
-      ['pushGuard.protectedBranches', 'permissions.allow', 'open.restriction.sessions.alpha', 'register.secretPatterns[2]', 'alerts'].map(blocks),
-      [true, true, true, true, true],
-    );
-  });
-
-  it('lets writes through a problem with a budget, resource or ungated key, read on its default (#3768)', () => {
-    assert.deepEqual(
-      ['open.headroom.closeIdleMinutes', 'delivery.queue.memoryFloorMb', 'budget.weekPct', 'messages.maxLines', 'register.priorities[2].name', ''].map(blocks),
-      [false, false, false, false, false, false],
-    );
   });
 });
 

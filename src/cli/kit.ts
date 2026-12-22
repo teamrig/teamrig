@@ -7,7 +7,7 @@ import { formatConfig, loadConfig, type ConfigLoad } from '../config/load.ts';
 import { SHIPPED_CONFIG_FORMAT } from '../config/migrate.ts';
 import type { ConfigIssue } from '../config/reader.ts';
 import { Roster } from '../config/roster.ts';
-import { blocksWrites } from '../config/settings.ts';
+import { blocksWrites } from '../config/gates.ts';
 import { parseConfigText } from '../config/text.ts';
 import type { KitConfig } from '../config/types.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
