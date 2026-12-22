@@ -14,7 +14,8 @@ team's data out.
 
 | Kind | Sent when | Urgent | Fields |
 | --- | --- | --- | --- |
-| `decision` | A tab asks for you (a permission prompt, a question, a form), and each card of the owner's batch the lead asks (`teamrig decisions asked`) | no | the question, its default, its due day |
+| `decision` | The lead asks a card of the owner's batch (`teamrig decisions asked`) | no | the question, its default, its due day |
+| `ask` | A tab asks for you: a permission prompt, a question, a form | no | the asking tab, the kind of ask |
 | `blocker` | The lead makes a task a blocker | yes | the task's title, its status |
 | `page` | The owner is paged: an expired Claude login, a security issue left unanswered, a tab held on a permission prompt | yes | where it fails, what fails, for how many hours |
 | `meeting` | A booked meeting's notice is due: before its slot, at it, or missed | no | the stage, the slot, the cards it settles |
@@ -25,9 +26,21 @@ An urgent notice goes on its own at once. Every other folds into one digest per 
 
 ## Who sends
 
-Only a team's lead and the host's own alert jobs send (the needs-you look, the meeting notices, the pages). A
-worker never does: it reaches you through its leader, who hears it and may send its own. So a blocker a worker sets
-reaches the lead's inbox, and a chat notice only once the lead sets one.
+Only a team's lead and the host's own alert jobs send, and the kind says which: `decision`, `blocker` and `answer`
+are the lead's; `ask`, `page` and `meeting` are the alert jobs'. A worker never sends: it reaches you through its
+leader, who hears it and may send its own. So a blocker a worker sets reaches the lead's inbox, and a chat notice
+only once the lead sets one.
+
+A lead's kind goes only from the tab bound to the lead. A `--session` flag and the `TEAMRIG_SESSION` variable are the
+caller's own words and never count: from an unbound tab, or a run no host session started, the command still does its
+work, no notice goes, and the lead is told.
+
+What waits to be sent is a file, the outbox in the team's `state/chat/` folder. A session's file tool may not write
+in that folder, and a session's shell line may not name it
+([the delivery guard](../plugins/teamrig/skills/teamrig-guide/hooks.md#before-a-file-write-the-delivery-guard) and
+[the service-role guard](../plugins/teamrig/skills/teamrig-guide/hooks.md#before-a-write-or-a-shell-command-the-service-role-guard)).
+Just before each send teamrig also works out the sender again from the notice's kind and checks the entry's team,
+text and links. An entry that fails is dropped with a line to the lead, and never tried again.
 
 ## What a notice holds, and never holds
 
