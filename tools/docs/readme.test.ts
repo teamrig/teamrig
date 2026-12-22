@@ -85,6 +85,18 @@ describe('README.md', () => {
     assert.match(quick, /<!-- Until `npx teamrig install` ships \(T6211\)/, 'marks where the one install command goes');
   });
 
+  it('walks a person through install, a check that teamrig runs, then the ask, in that order (T7634)', () => {
+    const quick = section('## Quick start');
+    const steps = ['**1. Install.**', '**2. Check it is running.**', '**3. Ask for a team.**'].map((step) => quick.indexOf(step));
+    assert.ok(steps.every((at) => at >= 0), 'names the three steps');
+    assert.deepEqual([...steps].sort((a, b) => a - b), steps, 'in order');
+    const check = quick.slice(steps[1], steps[2]);
+    assert.match(check, /run `teamrig doctor`/);
+    assert.match(check, /`STATUS teamrig <version> active`/, "quotes the doctor's first line when teamrig runs");
+    assert.ok(check.includes('](docs/guides/start-here.md#check-it-is-running)'), 'links the full check');
+    assert.match(quick, /starts with `PASS`[^]*starts with `FAILED`/, "says what the install's last line means");
+  });
+
   it("names Antigravity's host word beside the install line, so its user does not copy it as codex (T6374)", () => {
     const quick = section('## Quick start');
     const command = 'node Downloads/install-teamrig.ts --host codex-cli --yes';

@@ -17,7 +17,10 @@ comes back to you only for the calls that are yours.
 
 ## Quick start
 
-Install teamrig from a terminal:
+Three steps: install teamrig on your AI CLI, check that it is running, and ask for a team.
+[Start here](docs/guides/start-here.md) has each step for every AI CLI and system, with what you should see.
+
+**1. Install.** On Claude Code, from a terminal:
 
 ```sh
 claude plugin marketplace add teamrig/teamrig
@@ -31,7 +34,27 @@ claude plugin marketplace add teamrig/ui
 claude plugin install teamrig-pane@teamrig-pane
 ```
 
-Open Claude Code in your project (in a tab already open, type `/reload-plugins` first) and ask:
+On Codex CLI or Antigravity CLI, download
+[install-teamrig.ts](https://raw.githubusercontent.com/teamrig/teamrig/release/src/install/install-teamrig.ts) into
+your Downloads folder and run it from your home folder (`--host antigravity-cli` for Antigravity):
+
+```sh
+cd ~
+node Downloads/install-teamrig.ts --host codex-cli --yes
+```
+
+It gives your AI CLI teamrig's hooks and skills, the guided team setup among them, then lists what is left for you
+by hand, such as trusting teamrig's hooks in your AI CLI's `/hooks`. Its last line starts with `PASS` when teamrig is
+installed; one that starts with `FAILED` means it is not, and says what to fix.
+[What the install file does](docs/guides/start-here.md#what-the-install-file-does) lists each step it takes. OpenCode
+is not installable yet.
+
+**2. Check it is running.** Open a new terminal and run `teamrig doctor`. Its first line starts with
+`STATUS teamrig <version> active` when teamrig is running. `command not found`, or no `STATUS` line, means your AI
+CLI is a plain one, not teamrig: [Check it is running](docs/guides/start-here.md#check-it-is-running) says what to do.
+
+**3. Ask for a team.** Open your AI CLI in your project (on Claude Code, in a tab already open, type
+`/reload-plugins` first) and ask:
 
 ```text
 Set up a team to <what you want done>.
@@ -48,29 +71,11 @@ teamrig automode install --yes
 
 It adds teamrig's allow rules, and the team's auto mode lines where your AI CLI has them, to your own settings,
 keeping a backup; without `--yes` it only shows the change. `teamrig doctor` and each session start say when they
-are missing, gone after something rewrote your settings, or blocked by a rule of yours.
+are missing, gone after something rewrote your settings, or blocked by a rule of yours. On Claude Code, the first
+session start lists the secret deny lines your settings lack, for you to paste: teamrig never writes your
+permissions.
 
-Not sure teamrig is running? Run `teamrig doctor` in a terminal: it checks every install step and prints the fix
-for any that is missing. The first session start lists the secret deny lines your Claude settings lack, for you to
-paste: teamrig never writes your permissions.
-
-On Codex CLI or Antigravity, download
-[install-teamrig.ts](https://raw.githubusercontent.com/teamrig/teamrig/release/src/install/install-teamrig.ts) and
-run it from your home folder (`--host antigravity-cli` for Antigravity):
-
-```sh
-cd ~
-node Downloads/install-teamrig.ts --host codex-cli --yes
-```
-
-It gives your AI CLI teamrig's hooks and skills, the guided team setup among them. Then open a new terminal and
-trust teamrig's hooks in your AI CLI's `/hooks`.
-
-[What the install file does](docs/guides/start-here.md#what-the-install-file-does) lists each step it takes.
-
-<!-- When T6213 ships, add: you see "teamrig active" when your AI CLI opens. -->
-
-**Requirements:** Node.js 22.18+ and Claude Code, Codex CLI or Antigravity
+**Requirements:** Node.js 22.18+ and Claude Code, Codex CLI or Antigravity CLI
 ([request another](https://github.com/teamrig/teamrig/issues/new)).
 [Documentation](docs/guides/start-here.md) · [Features](docs/features.md) · Free and open source, runs on your
 machine, no account.
