@@ -26,6 +26,7 @@ import {
   type HostSecrets,
   type ProjectLoosening,
   type RunningProgram,
+  type SandboxSetup,
   type SessionIdentity,
   type SessionLauncher,
   type SessionRestriction,
@@ -345,8 +346,11 @@ export function hostStarting(program: string, launchArgs: SessionLauncher['launc
  * `restrictions` names: for a spec of a start under `open.restriction` that must know no host's flag itself.
  * `projectLoosening`, where given, is the project files it refuses a restricted start over.
  */
-export function hostRestricting(restrictions: StartRestrictions, launchArgs: SessionLauncher['launchArgs'], projectLoosening?: ProjectLoosening): HostSource {
-  return (given) => ({ ...SHIPPED_HOST(given), launcher: { ...shippedLauncher(), launchArgs, restrictions, ...(projectLoosening === undefined ? {} : { projectLoosening }) } });
+export function hostRestricting(restrictions: StartRestrictions, launchArgs: SessionLauncher['launchArgs'], projectLoosening?: ProjectLoosening, sandboxSetup?: SandboxSetup): HostSource {
+  return (given) => ({
+    ...SHIPPED_HOST(given),
+    launcher: { ...shippedLauncher(), launchArgs, restrictions, ...(projectLoosening === undefined ? {} : { projectLoosening }), ...(sandboxSetup === undefined ? {} : { sandboxSetup }) },
+  });
 }
 
 /**

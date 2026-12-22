@@ -210,6 +210,7 @@ export {
   type PinnedStart,
   type ProjectLoosening,
   type RunningProgram,
+  type SandboxSetup,
   type ScheduledCarryEntry,
   type ScheduledJob,
   type SearchCall,

@@ -3,7 +3,7 @@ import { isDefaultModel } from '../config/launch.ts';
 import type { ConfigIssue } from '../config/reader.ts';
 import type { LaunchConfig, LaunchRestriction } from '../config/types.ts';
 import type { TeamPaths } from '../core/home.ts';
-import type { ConfigEffort, ConfigPins, PinnedStart, ProjectLoosening, SessionStart, StartRestrictions } from '../ports/host/index.ts';
+import type { ConfigEffort, ConfigPins, PinnedStart, ProjectLoosening, SandboxSetup, SessionStart, StartRestrictions } from '../ports/host/index.ts';
 
 /**
  * What a launch asks of the host's session launcher: the session's settings and restriction with what this start adds
@@ -100,6 +100,31 @@ export async function looseningFileOf(
 ): Promise<LooseningFile | undefined> {
   const { sandbox, approval, network } = restriction;
   return firstLoosening({ sandbox, approval, network, pinsInConfig: false }, loosening, where, read);
+}
+
+/** The person's own config file of the host, and what a start's sandbox needs set in it. */
+export interface MissingSetup {
+  readonly file: string;
+  readonly step: string;
+}
+
+/**
+ * What the person's own config of the host lacks for it to run `restriction`'s sandbox as asked, read with `read`
+ * (undefined for a file that is not there); undefined when the restriction sets no sandbox, the host needs no setting,
+ * or the file holds it. Run without it, the host would start the session under another sandbox than the team asked
+ * (Codex CLI on Windows: read-only, then an exit on the write folders, T7676).
+ */
+export async function missingSetupOf(
+  restriction: LaunchRestriction,
+  setup: SandboxSetup | undefined,
+  userHome: string,
+  read: (file: string) => Promise<string | undefined>,
+): Promise<MissingSetup | undefined> {
+  const { sandbox } = restriction;
+  if (setup === undefined || sandbox === undefined) return undefined;
+  const file = setup.ownFile(userHome);
+  const step = setup.missing(await read(file), sandbox);
+  return step === undefined ? undefined : { file, step };
 }
 
 /** The first of the host's project files that loosens a start under `pinned`; undefined when it pins nothing. */

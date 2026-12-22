@@ -73,6 +73,7 @@ export type {
   PinnedStart,
   ProjectLoosening,
   RunningProgram,
+  SandboxSetup,
   SessionIdentity,
   SessionLauncher,
   SandboxKind,

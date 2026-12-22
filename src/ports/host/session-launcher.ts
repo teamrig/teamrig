@@ -262,6 +262,22 @@ export type ConfigPinsRestore =
   | { readonly ok: false; readonly problem: string };
 
 /**
+ * The setting the person's own config of the host must hold before the host runs a start's sandbox as asked, for a
+ * host that otherwise runs it as another one: Codex CLI on Windows runs `--sandbox workspace-write` as read-only
+ * unless its config picks a Windows sandbox, and then exits on the start's write folders. teamrig refuses such a start,
+ * naming the setting; it never writes it, as which sandbox runs every session of the person's is their choice.
+ */
+export interface SandboxSetup {
+  /** The person's own config file of the host, their home folder being `userHome`. */
+  ownFile(userHome: string): string;
+  /**
+   * What a start under `sandbox` needs set in that file, its text being `text` (undefined when there is none), worded
+   * as the step that sets it; undefined when the file already does, or the sandbox needs nothing.
+   */
+  missing(text: string | undefined, sandbox: StartSandbox): string | undefined;
+}
+
+/**
  * Where the effort a session starts at with none passed comes from: the person's own config file of the host, and the
  * files a project folder may hold that the host loads over it. teamrig only reads them, and writes none: they are the
  * person's, read by their own sessions outside teamrig too.
@@ -316,6 +332,11 @@ export interface SessionLauncher {
    * passes every pin.
    */
   readonly configPins?: ConfigPins;
+  /**
+   * The setting the person's own config must hold before the host runs a start's sandbox as asked: teamrig refuses a
+   * start under a sandbox it lacks, naming it. Left out, every sandbox the launcher passes runs as asked.
+   */
+  readonly sandboxSetup?: SandboxSetup;
   /** The variables the host tells a run about its session by, the ones its declaration names. */
   readonly variables: SessionVariables;
   /** The variables the host sets for a session, by what a new session or a queued step may inherit of them. */
