@@ -10,6 +10,7 @@ written for an AI CLI to follow, if you would rather ask yours to do it.
 - [Check it is running](#check-it-is-running)
 - [Your first team](#your-first-team)
 - [Five words to know](#five-words-to-know)
+- [Troubleshooting](#troubleshooting)
 - [Where to go next](#where-to-go-next)
 
 ## What teamrig is
@@ -270,6 +271,26 @@ small files it writes, if you'd rather write them yourself.
 - **verifying**: a change that has shipped and waits for what proves it, such as a test run, a night's flow or a
   number. It stays in view until its owner records that proof and sets it done, so a shipped change is proven, not
   assumed.
+
+## Troubleshooting
+
+| What you see | What it means | What to do |
+| --- | --- | --- |
+| The install's last line is `FAILED the install stopped at the <step> step` | A step went wrong, so the install stopped there and teamrig is not set up | Fix the `FAILED` line under `STEP <step>`: it names its fix. Then run the install again |
+| A `FAILED` line under `STEP self-check` | The install wrote its steps, but reading them back found a part missing: your PATH, or teamrig in one of your AI CLIs | Each line names the part and its fix, usually to run the install again; then open a new terminal |
+| `teamrig: command not found`, or on Windows `The term 'teamrig' is not recognized` | This terminal does not find teamrig: it was opened before the install, or the install did not finish | Open a new terminal and [check it is running](#check-it-is-running) again |
+| A Claude Code tab opened before the install has no teamrig | Claude Code loads plugins when a session starts | Type `/reload-plugins` in it, or open a new tab |
+| You ask for a team and get a plain answer | The AI CLI you are in runs without teamrig | [Check it is running](#check-it-is-running) and fix what its first line names |
+| teamrig's own commands stop at a permission prompt, and `teamrig doctor` names `AUTOMODE-MISSING` | The allow rules for teamrig's commands are not in your AI CLI's settings on this machine | Run `teamrig automode install --yes` once, in your own terminal |
+
+<details><summary>Steps for your AI CLI</summary>
+
+1. Match what the person sees to a row above and tell them its meaning and what to do.
+2. Never run the install or `teamrig automode install --yes` for the person: both change their setup, and teamrig
+   refuses them from an agent. Tell the person the line to type.
+3. If no row matches, run `teamrig doctor` and show the person each `PROBLEM` line with its fix.
+
+</details>
 
 ## Where to go next
 

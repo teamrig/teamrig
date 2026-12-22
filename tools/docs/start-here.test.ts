@@ -118,13 +118,26 @@ describe('docs/guides/start-here.md', () => {
   });
 
   it('holds each step for an AI CLI in a closed box under it, after the text a person reads (T7634)', () => {
-    for (const heading of [`### ${CLAUDE_CODE}`, ...INSTALL_FILE_HOSTS.map((host) => `### ${host.name}`), '## Check it is running', '## Your first team']) {
+    for (const heading of [`### ${CLAUDE_CODE}`, ...INSTALL_FILE_HOSTS.map((host) => `### ${host.name}`), '## Check it is running', '## Your first team', '## Troubleshooting']) {
       const text = section(heading);
       const box = text.indexOf(MACHINE_STEPS);
       assert.ok(box > 0, `${heading} has a closed "Steps for your AI CLI" box`);
       assert.ok(text.slice(box).includes('</details>'), `${heading}: its box closes`);
     }
     assert.doesNotMatch(PAGE, /<details open/, 'every box starts closed');
+  });
+
+  it("troubleshoots a failed install by the lines the install prints, its self-check's too (T7634, T7631)", () => {
+    const text = section('## Troubleshooting');
+    const [failed] = verdictLines(['hooks'], true);
+    const stopped = /^(FAILED the install stopped at the )hooks( step)/.exec(failed ?? '');
+    assert.ok(stopped !== null, `the failed verdict still reads: ${failed ?? ''}`);
+    assert.ok(text.includes(`\`${stopped[1]}<step>${stopped[2]}\``), 'quotes the failed verdict');
+    assert.match(text, /under `STEP <step>`/);
+    assert.match(text, /A `FAILED` line under `STEP self-check`/);
+    assert.match(text, /`teamrig automode install --yes`/);
+    assert.match(text, /`\/reload-plugins`/);
+    assert.ok(PAGE.includes('\n- [Troubleshooting](#troubleshooting)\n'), 'the contents list links it');
   });
 
   it('names only the major needs, Claude Code and Node.js, and says teamrig checks the rest', () => {
