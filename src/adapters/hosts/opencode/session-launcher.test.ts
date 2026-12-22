@@ -12,6 +12,7 @@ const START: SessionStart = {
   effort: 'high',
   resume: undefined,
   settingsFile: undefined,
+  pluginDirs: [],
   prompt: undefined,
   sandbox: undefined,
   approval: undefined,
@@ -38,6 +39,12 @@ describe("OpenCode's session launcher", () => {
     assert.equal(launcher.program, PROGRAM);
     assert.deepEqual(launcher.variables, { marks: ['OPENCODE'], identity: ['OPENCODE_SESSION_ID'] });
     assert.equal(isUnsupported(launcher.wake), true);
+  });
+
+  it('names no plugin manifest, so a start with pluginDirs is refused, and passes no plugin folder on', () => {
+    const launcher = sessionLauncher({});
+    assert.equal(launcher.pluginManifest, undefined);
+    assert.deepEqual(launcher.launchArgs({ ...START, pluginDirs: ['/opt/app/teamrig'] }), []);
   });
 
   it('starts OpenCode with no --auto, passes the prompt and resumes by --session', () => {

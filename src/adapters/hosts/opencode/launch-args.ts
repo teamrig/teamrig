@@ -23,6 +23,7 @@ function sessionArgs(resume: string | undefined): readonly string[] {
  * The `opencode` arguments that start a session as `start` says. The full-screen TUI takes `--session` and `--prompt`
  * and no flag for a model, effort, settings file or title. The model and effort are left to OpenCode: setting them
  * needs the launcher port to return an environment (`OPENCODE_CONFIG_CONTENT`), which passes arguments only today.
+ * `pluginDirs` passes nothing: a start naming one is refused for OpenCode before it runs (no `pluginManifest`).
  * The launcher never passes `--auto`: that approves every permission not denied, wider than any teamrig mode.
  */
 export function launchArgs(start: SessionStart): readonly string[] {

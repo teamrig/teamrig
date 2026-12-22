@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, resolve, win32 } from 'node:path';
 import { projectLoosening } from '../adapters/hosts/codex-cli/project-config.ts';
+import { sessionLauncher as openCodeLauncher } from '../adapters/hosts/opencode/session-launcher.ts';
 import { loadShippedHosts } from '../composition/host-ports.ts';
 import { formatConfig } from '../config/load.ts';
 import { stampFooter } from '../core/stamp.ts';
@@ -803,17 +804,21 @@ describe('teamrig launch', () => {
   it('refuses pluginDirs on a host that loads no plugin folder, rather than start it without the hooks the team expects', async () => {
     const dirs = ['/opt/app/teamrig'];
     const probe = new FakePathProbe({ folders: [APP, ...dirs], files: [CLAUDE, `${dirs[0]}/.claude-plugin/plugin.json`] });
-    const none = new FakeProcesses();
-    const refused = await new CliHarness({ ...TEAM, pluginDirs: dirs }).run(LAUNCH, {
-      probe,
-      processes: none,
-      env: { PATH: '/usr/local/bin' },
-      host: (given) => {
-        const host = hostStarting('claude')(given);
-        return { ...host, launcher: { ...host.launcher, programName: 'Agent', pluginManifest: undefined } };
-      },
-    });
-    assert.deepEqual([refused.code, refused.stdout, none.ran], [EXIT.refused, ['REFUSED pluginDirs names /opt/app/teamrig, but Agent loads no plugin folder'], []]);
+    // A host naming no manifest, and OpenCode's own launcher as it ships.
+    const { programName, pluginManifest } = openCodeLauncher({});
+    for (const part of [{ programName: 'Agent', pluginManifest: undefined }, { programName, pluginManifest }]) {
+      const none = new FakeProcesses();
+      const refused = await new CliHarness({ ...TEAM, pluginDirs: dirs }).run(LAUNCH, {
+        probe,
+        processes: none,
+        env: { PATH: '/usr/local/bin' },
+        host: (given) => {
+          const host = hostStarting('claude')(given);
+          return { ...host, launcher: { ...host.launcher, ...part } };
+        },
+      });
+      assert.deepEqual([refused.code, refused.stdout, none.ran], [EXIT.refused, [`REFUSED pluginDirs names /opt/app/teamrig, but ${part.programName} loads no plugin folder`], []]);
+    }
   });
 
   it('refuses a plugin folder inside a project folder a session works in, since a session could rewrite its hooks', async () => {
