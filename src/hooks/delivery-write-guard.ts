@@ -1,66 +1,20 @@
-import { posix, win32 } from 'node:path';
-import type { DeliveryConfig } from '../config/types.ts';
-import type { TeamPaths } from '../core/home.ts';
-import { LEDGER_FILE } from '../delivery/ledger.ts';
-import { LINE_SAMPLES_FILE, LINE_SAMPLES_ROLLED_FILE } from '../delivery/line-samples.ts';
-import { deliveryDirOf, DETACHED_DIR, hostLockOf } from '../delivery/places.ts';
-import { PIPELINE_FREEZES_FILE, PIPELINE_FREEZES_LOCK_FILE } from '../delivery/pipeline-freezes.ts';
+import { absoluteWriteOf, isWritePlace, type StateWriteSet } from '../core/write-places.ts';
 import type { EditCall, HookEvent, HookReply } from '../ports/host/index.ts';
 import { refusal } from './permission.ts';
 
+export { isWritePlace as isDeliveryPlace } from '../core/write-places.ts';
+export { deliveryWritePlacesOf } from '../delivery/write-places.ts';
+
 /**
- * The delivery write guard (T4265): the queue runs what its own files say (a parked step is a command line, the
- * detached run records, the host lock and its line, the ledger it learns memory needs from), so only the teamrig CLI
- * writes them. The guard refuses a session's file tool writing one: anything in the detached folder (the parked steps
- * with it), the ledger, the host lock and the files beside it named after it, and the pipeline freezes; and the
- * dispatcher's line samples (T4266), which the queue never runs but whose reads judge it, so a hand edit would skew the
- * evidence. It reads only
- * the call, so a shell line or a script still reaches them; the queue checks a parked step's words again before it
- * runs (queue-step-guards.ts). The hand-written ledger.md stays open.
+ * The state write guard (#2806): the delivery queue runs what its own files say and the chat outbox sends what
+ * it holds, so only the teamrig CLI writes them. The guard refuses a session's file tool writing a place of any set it
+ * is handed. The module whose files a set holds builds it, its refusal's words included (src/delivery/write-places.ts,
+ * src/chat/places.ts), so another kind of state file is another set, not another guard. It reads only the call, so a
+ * script still reaches the files.
  */
 
-/** The places of one team only the teamrig CLI writes, each as `placeOf` compares it. */
-export interface DeliveryWritePlaces {
-  /** Folders refused with everything in them. */
-  readonly folders: readonly string[];
-  /** Files refused by their own name. */
-  readonly files: readonly string[];
-  /** Files refused with every file beside them named `<file>.<more>` (the host lock's line, tabs, turns). */
-  readonly stems: readonly string[];
-}
-
-/** A path as the guard compares it: one slash, `.` and `..` resolved, any case (Windows paths are case-blind). */
-function placeOf(path: string): string {
-  return posix.normalize(path.replaceAll('\\', '/')).replace(/\/+$/, '').toLowerCase();
-}
-
-/** The team's delivery places the guard refuses, from its delivery config (the defaults when it has none). */
-export function deliveryWritePlacesOf(delivery: Pick<DeliveryConfig, 'dir'> & { readonly queue: Pick<DeliveryConfig['queue'], 'lockPath'> }, paths: Pick<TeamPaths, 'home' | 'state' | 'kitHome'>): DeliveryWritePlaces {
-  const dir = deliveryDirOf(delivery, paths);
-  const hostLock = hostLockOf(delivery.queue, paths);
-  const lockDir = win32.dirname(hostLock);
-  return {
-    folders: [placeOf(win32.join(dir, DETACHED_DIR))],
-    files: [
-      win32.join(dir, LEDGER_FILE),
-      win32.join(dir, LINE_SAMPLES_FILE),
-      win32.join(dir, LINE_SAMPLES_ROLLED_FILE),
-      win32.join(lockDir, PIPELINE_FREEZES_FILE),
-      win32.join(lockDir, PIPELINE_FREEZES_LOCK_FILE),
-    ].map(placeOf),
-    stems: [placeOf(hostLock)],
-  };
-}
-
-/** Whether `path` is one of `places`. */
-export function isDeliveryPlace(path: string, places: DeliveryWritePlaces): boolean {
-  const place = placeOf(path);
-  return (
-    places.folders.some((folder) => place.startsWith(`${folder}/`)) ||
-    places.files.includes(place) ||
-    places.stems.some((stem) => place === stem || place.startsWith(`${stem}.`))
-  );
-}
+/** The delivery queue's places, one set of the guard's. */
+export type DeliveryWritePlaces = StateWriteSet;
 
 /** The event's file-tool call, the only kind the guard reads; undefined for any other call. */
 function editCallOf(event: HookEvent): EditCall | undefined {
@@ -73,43 +27,35 @@ export function writesAFile(event: HookEvent): boolean {
   return editCallOf(event)?.files.some(({ path }) => path !== undefined) ?? false;
 }
 
-/** A written path as the guard reads it: a relative one from the call's folder. */
-function absoluteOf(path: string, cwd: string | undefined): string {
-  return win32.isAbsolute(path) || posix.isAbsolute(path) || cwd === undefined ? path : `${cwd}/${path}`;
-}
-
-/** The delivery file a call writes, as the call names it, with the reason's words for it. */
-interface DeliveryWrite {
+/** The guarded file a call writes, as the call names it, with its set and the reason's words for it. */
+interface StateWrite {
   readonly path: string;
+  readonly set: StateWriteSet;
   readonly reach: string;
 }
 
-/** The first delivery file the call writes; undefined when it writes none. */
-function deliveryWriteOf(event: HookEvent, places: DeliveryWritePlaces): DeliveryWrite | undefined {
+/** The first guarded file the call writes; undefined when it writes none. */
+function stateWriteOf(event: HookEvent, sets: readonly StateWriteSet[]): StateWrite | undefined {
   const call = editCallOf(event);
-  const written = call?.files.find(({ path }) => path !== undefined && isDeliveryPlace(absoluteOf(path, event.cwd), places));
-  return call === undefined || written?.path === undefined
-    ? undefined
-    : { path: written.path, reach: `this ${call.name} writes ${written.path}, a file of the delivery queue` };
+  if (call === undefined) {
+    return undefined;
+  }
+  for (const { path } of call.files) {
+    const set = path === undefined ? undefined : sets.find((each) => isWritePlace(absoluteWriteOf(path, event.cwd), each));
+    if (path !== undefined && set !== undefined) {
+      return { path, set, reach: `this ${call.name} writes ${path}, ${set.what}` };
+    }
+  }
+  return undefined;
 }
 
-/** What in the call writes a delivery file, for the reason; undefined when nothing does. */
-export function deliveryWriteReach(event: HookEvent, places: DeliveryWritePlaces): string | undefined {
-  return deliveryWriteOf(event, places)?.reach;
+/** What in the call writes a file of one of `sets`, for the reason; undefined when nothing does. */
+export function deliveryWriteReach(event: HookEvent, ...sets: readonly StateWriteSet[]): string | undefined {
+  return stateWriteOf(event, sets)?.reach;
 }
 
-/** Why the call is refused, with what to do instead. */
-export function deliveryWriteReason(reach: string): string {
-  return (
-    `teamrig delivery guard: ${reach}. Only the teamrig CLI writes the queue's files (its parked and detached runs, ` +
-    "the host lock and its line, the ledger, the line samples, the pipeline freezes): the queue runs and learns from what they say. Use " +
-    'the commands that keep them (`teamrig queue`, `teamrig withdraw`, `teamrig pipeline`), and read a file with a ' +
-    'read tool. Do not retry this or route around it: a file that looks wrong goes to the lead.'
-  );
-}
-
-/** The guard's reply to a call: a refusal naming the file when it writes a delivery file, else none. */
-export function deliveryWriteGuardReply(event: HookEvent, places: DeliveryWritePlaces): HookReply | undefined {
-  const write = deliveryWriteOf(event, places);
-  return write === undefined ? undefined : refusal(deliveryWriteReason(write.reach), [write.path]);
+/** The guard's reply to a call: a refusal in the set's words, naming the file, when it writes one of `sets`, else none. */
+export function deliveryWriteGuardReply(event: HookEvent, ...sets: readonly StateWriteSet[]): HookReply | undefined {
+  const write = stateWriteOf(event, sets);
+  return write === undefined ? undefined : refusal(`teamrig ${write.set.guard}: ${write.reach}. ${write.set.why}`, [write.path]);
 }

@@ -1,6 +1,7 @@
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { ALERTS_SENDER, NOTICE_KIND_SPECS, type NoticeKind } from '../chat/kind.ts';
+import { chatDirOf } from '../chat/places.ts';
 import { ChatNotices, type NoticeCaller, type RaiseResult } from '../chat/service.ts';
 import { startChats } from '../chat/start.ts';
 import type { Roster } from '../config/roster.ts';
@@ -76,11 +77,6 @@ export async function raiseChatPage(runtime: CliRuntime, team: string, fields: P
   } catch (error) {
     return { kind: 'error', reason: errorMessage(error) };
   }
-}
-
-/** The team's chat state folder: the outbox, its lock and the notice table. */
-export function chatDirOf(paths: Pick<TeamPaths, 'state'>): string {
-  return join(paths.state, 'chat');
 }
 
 /** The machine's names a notice must never carry: its full host name and its first label. */
