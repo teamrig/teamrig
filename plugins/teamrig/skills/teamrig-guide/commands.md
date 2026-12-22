@@ -4320,6 +4320,9 @@ It is a command for a person or the app: `/teamrig serve` is refused, since it r
   service ran 0.511.0; start it again` once an update makes a newer teamrig current. At its end it removes
   `serve.json` while the file is still its own.
 - A program sends the token as `Authorization: Bearer <token>`. A browser never sees it: see `--open`.
+- While it runs, teamrig's own hooks ask it to run the guards and the other per-call hooks with the CLI already loaded,
+  signed with a second key it keeps beside the record, and run a hook in their own process whenever it does not answer
+  ([Hooks and permissions](hooks.md)).
 
 Flags:
 

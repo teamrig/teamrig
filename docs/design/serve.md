@@ -143,6 +143,14 @@ secret to those guards, and holding the port alone gives nothing.
   and variables, never the service's, and no module keeps one run's state for another (M3). A timed-out (504), failed
   (502) or refused call is answered unsigned, so the client runs the hook in its own process: a server's answer never
   stands in for a guard that did not run.
+- **The hook client.** `main.js` and `guard-main.js` ask the service first, before they load the CLI, for a line of
+  the hooks every tool call or prompt runs, whose answer is all they do and which may run twice without harm (the
+  guards, the allows, the `after` set, `tool-end`, `tab-status` and the like). A hook that changes a session's state
+  once (`session-start`, `stop`, the subagent hooks), waits long (`refresh-wake`) or carries `--host-event` always
+  runs in its own process. The client reads the record, checks the service's proof of the token, signs the call and
+  checks the answer's MAC, all within 3.5 s; a missing record, a failed proof, a refusal, a timeout or an answer
+  without the MAC each make it run the hook in its own process, as before. Nothing starts the service for the hooks
+  yet: with no `teamrig serve` running, every hook runs in its own process (T7567, slice 3).
 - **Reuse after proof.** A second start trusts a recorded service only when its pid is alive and it answers
   `GET /proof?n=<nonce>` with the HMAC-SHA256 of a fresh nonce under the token. `/proof` takes no credential and its
   answer gives the asker nothing. Another local user may have taken a dead service's port: then the proof fails, and
