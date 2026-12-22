@@ -42,4 +42,11 @@ describe('check OWNER-GATE-UNPROVEN (T7521)', () => {
     assert.equal(signed.code, EXIT.ok, signed.stdout.join('\n'));
     assert.deepEqual(await gateRows(kit, options), [], 'the signed act accounts for the value now in the file');
   });
+
+  it('clears once the owner signs the value as it stands, the config unchanged', async () => {
+    const { kit, options } = await handSetTeam();
+    const signed = await kit.run(['config', 'set', 'budget.targetPct', '95', '--yes'], options);
+    assert.equal(signed.code, EXIT.ok, signed.stdout.join('\n'));
+    assert.deepEqual(await gateRows(kit, options), []);
+  });
 });

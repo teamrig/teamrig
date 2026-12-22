@@ -233,15 +233,36 @@ describe("config set of an owner-gated key with the owner's proof (T5900 S4)", (
     assert.equal(await kit.files.read(CONFIG_PATH), before);
   });
 
-  it('keeps a gated structure read-only, and an unchanged value asks no gesture', async () => {
+  it('keeps a gated structure read-only', async () => {
     const world = ownerProofWorld();
     const { kit, options } = await provedTeam(world);
     const structure = await kit.run(['config', 'set', 'priorities.allocation', '{}', '--yes'], options);
     assert.equal(structure.code, EXIT.refused);
     assert.match(structure.stdout[0] ?? '', /^REFUSED priorities\.allocation is read-only: [^;]*$/);
-    const same = await kit.run(['config', 'set', 'budget.targetPct', '95', '--yes'], options);
-    assert.deepEqual([same.code, same.stdout], [EXIT.ok, ['UNCHANGED budget.targetPct 95']]);
     assert.deepEqual(world.prompts, []);
+  });
+
+  it("signs a value set before the key as it stands, writing nothing, then holds it unchanged with no gesture (T7521)", async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world);
+    const before = await kit.files.read(CONFIG_PATH);
+    const preview = await kit.run(['config', 'set', 'budget.targetPct', '95'], options);
+    assert.deepEqual(
+      [preview.code, preview.stdout],
+      [EXIT.ok, ["PREVIEW sign budget.targetPct 95 as it stands, which no act the owner's key signed set; nothing written (add --yes: the owner's key signs it)"]],
+    );
+    assert.deepEqual(world.prompts, []);
+
+    const signed = await kit.run(['config', 'set', 'budget.targetPct', '95', '--yes'], options);
+    assert.deepEqual([signed.code, signed.stdout], [EXIT.ok, ["SIGNED budget.targetPct 95 as it stands, by the owner's key; the config is unchanged"]]);
+    assert.equal(world.prompts.length, 1);
+    assert.equal(await kit.files.read(CONFIG_PATH), before, 'no write, no backup');
+    const acts = readOwnerActs(kit.files.get(join(TEAM_HOME, 'state', 'owner-acts.jsonl')) ?? '');
+    assert.deepEqual(acts.map((entry) => (entry.kind === 'act' ? entry.line.act : entry.why)), [['config', 'set', 'budget.targetPct', '95']]);
+
+    const again = await kit.run(['config', 'set', 'budget.targetPct', '95', '--yes'], options);
+    assert.deepEqual([again.code, again.stdout], [EXIT.ok, ['UNCHANGED budget.targetPct 95']]);
+    assert.equal(world.prompts.length, 1, 'a signed value asks no gesture');
   });
 
   it('refuses the write when the key changed while the gesture waited, keeping that change', async () => {
