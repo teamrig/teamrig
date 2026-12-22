@@ -136,6 +136,15 @@ export function pathsIfKnown(runtime: Pick<CliRuntime, 'host' | 'env' | 'platfor
   return isUnsupported(paths) ? undefined : paths;
 }
 
+/** How the run's host shapes a tool call; refused on a host whose calls teamrig cannot read. */
+export function toolCallOf(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'>): ToolCallShape {
+  const { toolCall } = hostOf(runtime);
+  if (isUnsupported(toolCall)) {
+    throw new RefusedError(toolCall.notice);
+  }
+  return toolCall;
+}
+
 /**
  * How the run's host shapes a tool call, or undefined on a host whose calls teamrig cannot read: for a caller that
  * goes on without what a call would tell, such as the files it edits.
