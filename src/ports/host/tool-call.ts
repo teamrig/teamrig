@@ -159,7 +159,7 @@ export type ToolCall = ShellCall | ReadCall | EditCall | SearchCall | WebCall | 
 /**
  * The tools a host's model reads and searches files with outside the shell, as a notice names them (T7703). A guard
  * that refuses a call reaching a place it keeps points the session at the route left open, so it must name a tool
- * the session's host has: a Claude Code tool name sent to a Codex CLI session names nothing it can call.
+ * the session's host has: one host's tool name sent to a session of another names nothing it can call.
  */
 export interface FileRoutes {
   /** The tool that reads one file, as a notice names it: `the Read tool`. */
