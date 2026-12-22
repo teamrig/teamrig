@@ -175,6 +175,9 @@ export interface TeamPaths {
   readonly ownerProofNoncesLock: string;
   /** The record that the owner once enrolled a key (owner-proof/enrolment.ts), so a config that lost its pins turns the proof down, not off. */
   readonly ownerProofEnrolment: string;
+  /** The owner-only acts the owner's key signed, append-only (src/owner-acts/log.ts, T7521), so a reader checks the config still holds them. */
+  readonly ownerActs: string;
+  readonly ownerActsLock: string;
   /** The owner's delegations of an owner gate's class to a leader, append-only (src/delegations/log.ts, T2879). */
   readonly delegations: string;
   readonly delegationsLock: string;
@@ -406,6 +409,8 @@ export function teamPaths(kitHome: string, team: string, hostSkills: string | un
     ownerProofNonces: join(state, 'owner-proof-nonces.json'),
     ownerProofNoncesLock: join(state, 'owner-proof-nonces.lock'),
     ownerProofEnrolment: join(state, 'owner-proof-enrolment.json'),
+    ownerActs: join(state, 'owner-acts.jsonl'),
+    ownerActsLock: join(state, 'owner-acts.lock'),
     delegations: join(state, 'delegations.jsonl'),
     delegationsLock: join(state, 'delegations.lock'),
     skills: inHome(overrides.skills) ?? hostSkills ?? join(home, 'skills'),
