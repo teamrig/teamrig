@@ -1144,7 +1144,7 @@ describe('evaluatePushes: the protected updates', () => {
 
   it('lists nothing for --all, a refusal or a push it allows', () => {
     assert.deepEqual(evaluatePushes('git push --all origin', context()), { decision: 'ask', updates: [], protectedPush: 'normal' });
-    assert.deepEqual(evaluatePushes('git push origin main && git push -f origin main', context()), { decision: 'deny', updates: [] });
+    assert.deepEqual(evaluatePushes('git push origin main && git push -f origin main', context()), { decision: 'deny', updates: [], reached: ['main', '--force'] });
     assert.deepEqual(evaluatePushes('git push origin feature', context()), { decision: 'allow', updates: [] });
     assert.deepEqual(evaluatePushes('git status', context()), { decision: 'allow', updates: [] });
   });
@@ -1277,5 +1277,33 @@ describe('decisionReason, leasedReason and doubtReason', () => {
       doubtReason('its folder is only known when it runs', ['main', 'master']),
       'The guard cannot tell whether this command pushes to a protected branch (main, master): its folder is only known when it runs. Write the push out plainly, a branch named and no command built at run time.',
     );
+  });
+});
+
+describe('evaluatePushes: what a refusal or a doubt hinges on (T7454)', () => {
+  const reachedOf = (command: string, state: RepoFake = {}): readonly string[] | undefined =>
+    evaluatePushes(command, { cwd: CWD, home: HOME, dialect: 'bash', protectedBranches: ['main', 'master'], pushToProtected: 'ask', repo: fakeRepo(state) }).reached;
+
+  it('names the refspec as written and the flag that makes a push to a protected branch a refusal', () => {
+    assert.deepEqual(reachedOf('git push --force origin main'), ['main', '--force']);
+    assert.deepEqual(reachedOf('git push origin +HEAD:main'), ['+HEAD:main']);
+    assert.deepEqual(reachedOf('git push --delete origin main'), ['main', '--delete']);
+  });
+
+  it('names --mirror, and the remote whose mirror setting turns a bare push into one', () => {
+    assert.deepEqual(reachedOf('git push --mirror origin'), ['--mirror']);
+    assert.deepEqual(reachedOf('git push backup', { config: { 'remote.backup.url': 'https://example.test/b.git', 'remote.backup.mirror': 'true' } }), ['backup']);
+  });
+
+  it('names the word only known when it runs, and the folder a git read did not answer for', () => {
+    assert.deepEqual(reachedOf('git push origin $REF'), ['$REF']);
+    assert.deepEqual(reachedOf('git push $ARGS'), ['$ARGS']);
+    assert.deepEqual(reachedOf('git push', { unanswered: ['pushTarget'] }), [CWD]);
+  });
+
+  it('names nothing for a push it only asks about or lets through, nor for a doubt with nothing written to name', () => {
+    assert.equal(reachedOf('git push origin main'), undefined);
+    assert.equal(reachedOf('git push origin feature'), undefined);
+    assert.equal(reachedOf('cd "$(mktemp -d)" && git push'), undefined);
   });
 });

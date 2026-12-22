@@ -56,6 +56,7 @@ const CHILD_TAKES = {
     commitGuard: 'copy',
     prompts: 'copy',
     secretGuard: 'copy',
+    publicText: 'copy',
     dbWriteGuard: 'copy',
     commits: 'copy',
     leadBoundary: 'copy',

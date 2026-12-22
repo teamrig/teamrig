@@ -63,6 +63,7 @@ import {
   DEFAULT_COMMIT_GUARD,
   DEFAULT_DB_WRITE_GUARD,
   DEFAULT_SECRET_GUARD,
+  DEFAULT_PUBLIC_TEXT,
   DEFAULT_PACKAGE_GUARD,
   DEFAULT_PERMISSIONS,
   DEFAULT_POLICY,
@@ -238,6 +239,7 @@ import {
   type PromptsConfig,
   type QuietHours,
   type SecretGuardConfig,
+  type PublicTextConfig,
   type DbWriteEntrypoint,
   type DbWriteGuardConfig,
   type DbWriteNodeClient,
@@ -786,6 +788,7 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
     commitGuard: { skipHooks: parseSkipHooks(read, read.section(raw, 'commitGuard', '')) },
     prompts: parsePrompts(read, read.section(raw, 'prompts', '')),
     secretGuard: parseSecretGuard(read, read.section(raw, 'secretGuard', '')),
+    publicText: parsePublicText(read, read.section(raw, 'publicText', '')),
     dbWriteGuard: parseDbWriteGuard(read, read.section(raw, 'dbWriteGuard', '')),
     commits: parseCommits(read, read.section(raw, 'commits', '')),
     delivery: parseDelivery(read, read.section(raw, 'delivery', '')),
@@ -2795,6 +2798,20 @@ function parseSecretGuard(read: ConfigReader, raw: JsonRecord): SecretGuardConfi
     fixtureSkip: read.boolean(raw, 'fixtureSkip', path, defaults.fixtureSkip),
   };
 }
+
+function parsePublicText(read: ConfigReader, raw: JsonRecord): PublicTextConfig {
+  const path = 'publicText';
+  const defaults = DEFAULT_PUBLIC_TEXT;
+  const { publicTextWords, publicTextAllow } = CONFIG_LIMITS;
+  return {
+    enabled: read.boolean(raw, 'enabled', path, defaults.enabled),
+    words: read.stringList(raw, 'words', path, defaults.words, shortLine(publicTextWords.maxLength, isPublicWord), publicTextWords.maxItems),
+    allow: read.stringList(raw, 'allow', path, defaults.allow, shortLine(publicTextAllow.maxLength, isPublicWord), publicTextAllow.maxItems),
+  };
+}
+
+/** A word or phrase with a letter or digit in it: one of only spaces or marks would match everywhere or nowhere. */
+const isPublicWord: Check<string> = (value) => (/[\p{L}\p{N}]/u.test(value) ? undefined : 'expected a word or phrase with a letter or digit in it');
 
 /** A glob with something to match after its `!`. */
 const isSecretGlob: Check<string> = (value) => (value.replace(/^!/, '').trim() === '' ? 'expected a glob, with a leading ! to keep a path readable' : undefined);

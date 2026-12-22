@@ -91,10 +91,17 @@ export function unclearedPushReason(clearance, protectedBranches, choice) {
         : `${refused}Ask on the register: \`teamrig set <task> --status waiting --waits approval:${clearance.approver} --note "<branch, what it lands, its tests>"\`, ` +
             `take your next task, and push once ${clearance.approver} approves it (\`teamrig approve\`). [pushGuard.pushToProtected]`;
 }
+/**
+ * What a held-back push hinges on, for the security reviewer's triage line: the words or folder the verdict names,
+ * else each remote branch its protected pushes update (`origin/main`), once.
+ */
+function reachedOf(verdict) {
+    return verdict.reached ?? [...new Set(verdict.updates.map((update) => update.base))];
+}
 /** Under `pushToProtected: lead` or `gated`: the note when the push is cleared, else a refusal, whatever `hookAsks` says. */
-function clearedPushReply(clearance, listing, env, choice) {
+function clearedPushReply(clearance, listing, env, choice, reached) {
     return clearance.kind === 'none'
-        ? heldBack('deny', `${unclearedPushReason(clearance, env.protectedBranches, choice)}${listing}`)
+        ? heldBack('deny', `${unclearedPushReason(clearance, env.protectedBranches, choice)}${listing}`, reached)
         : { notice: `${clearedPushNote(clearance, env.protectedBranches, choice)}${listing}` };
 }
 /**
@@ -164,7 +171,7 @@ export async function pushGuardReply(event, env) {
         // A push the guard already holds back names its own doubt about the line, which says more than a hooks doubt.
         const skips = readings.flatMap(({ found }) => hookSkips(found.invocations)).filter((skip) => !skip.doubt || verdict.decision === 'allow');
         if (skips.length > 0 && (env.skipHooks === 'deny' || verdict.decision !== 'deny')) {
-            return heldBack(skipHooksHold(env.skipHooks, skips), skipHooksReason(skips));
+            return heldBack(skipHooksHold(env.skipHooks, skips), skipHooksReason(skips), [...new Set(skips.map((skip) => skip.by))]);
         }
     }
     if (verdict.decision === 'allow' && verdict.protectedPush === undefined) {
@@ -173,13 +180,13 @@ export async function pushGuardReply(event, env) {
     const large = verdict.decision === 'deny' ? [] : largeCommitsIn(verdict.updates, env);
     const listing = large.length === 0 ? '' : ` ${describeLargeCommits(large, env.commits)}`;
     if (large.length > 0 && env.commits.gate === 'refuse') {
-        return heldBack('deny', `This push to a protected branch (${env.protectedBranches.join(', ')}) is refused: ${describeLargeCommits(large, env.commits)}`);
+        return heldBack('deny', `This push to a protected branch (${env.protectedBranches.join(', ')}) is refused: ${describeLargeCommits(large, env.commits)}`, reachedOf(verdict));
     }
     if (verdict.decision === 'allow') {
         const choice = env.pushToProtected;
         return choice === 'lead' || choice === 'gated'
-            ? clearedPushReply(await env.clearance(), listing, env, choice)
+            ? clearedPushReply(await env.clearance(), listing, env, choice, reachedOf(verdict))
             : { notice: `${allowedPushNote(env.protectedBranches)}${listing}` };
     }
-    return heldBack(verdict.decision, `${stopReason(verdict, verdict.decision, env.protectedBranches)}${listing}`);
+    return heldBack(verdict.decision, `${stopReason(verdict, verdict.decision, env.protectedBranches)}${listing}`, reachedOf(verdict));
 }

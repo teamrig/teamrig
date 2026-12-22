@@ -39,6 +39,8 @@ export const declaration: HostDeclaration = {
     'rules.instruction-files': partial("setup hooks has Codex read the team's other rules files (CLAUDE.md) after AGENTS.md, only in a trusted project and only the first a folder holds; no paths port yet"),
     'rules.rules-folder': NOT_BUILT,
     'rules.memory': NOT_BUILT,
+    // The drafts are written by the CLI, and the handover's lines join the start text the session-start hook gives.
+    'rules.case-records': BUILT,
     'rules.start-size': partial('the AGENTS.md 32 KiB cap and the skill-listing limit are not modelled'),
     'inbox.prompt-line': provedOnWindows('inbox.prompt-line'),
     // The hook input names the rollout (transcript_path), so the hold reads its context estimate with no paths port.

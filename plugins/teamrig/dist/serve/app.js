@@ -10,11 +10,11 @@ export const SECURITY_HEADERS = {
     'cross-origin-resource-policy': 'same-origin',
 };
 /** Added to every answer that is not a page: no browser or proxy keeps it. */
-const NO_STORE = { 'cache-control': 'no-store' };
+export const NO_STORE = { 'cache-control': 'no-store' };
 /**
  * The service's handler: every request passes the gate first (docs/design/serve.md, Security), then `/proof` answers
  * a second start's nonce, `/open` sets the browser's cookie and sends it to the page, `/api/open-code` gives a bearer a
- * fresh open code, and the rest goes to its route. A refusal says why in a word or two and nothing of the register.
+ * fresh open code, a hook call goes to the hook route alone, and the rest goes to its route. A refusal says why in a word or two and nothing of the register.
  */
 export function serveApp(parts) {
     return async (request) => {
@@ -25,6 +25,9 @@ export function serveApp(parts) {
         if (verdict.by === 'proof') {
             const nonce = request.query.get(PROOF_NONCE_KEY);
             return nonce === null || nonce === '' ? textAnswer(400, 'a nonce is needed\n') : textAnswer(200, parts.credentials.proofOf(nonce));
+        }
+        if (verdict.by === 'hook') {
+            return parts.hook === undefined ? textAnswer(404, 'this service runs no hooks\n') : parts.hook(request);
         }
         if (verdict.by === 'open') {
             return { kind: 'answer', status: 303, headers: { ...SECURITY_HEADERS, ...NO_STORE, location: '/', 'set-cookie': browserCookieOf(parts.port, verdict.cookie) }, body: '' };

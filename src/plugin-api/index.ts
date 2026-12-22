@@ -356,6 +356,7 @@ export {
   type HostRepoName,
   type HostThread,
   type HostThreadRead,
+  type HostTransfer,
   type HostUse,
   type HostViewer,
   type HostWatch,
@@ -365,6 +366,7 @@ export {
   type IssueReopen,
   type IssueSearch,
   type IssueTarget,
+  type IssueTransfers,
   type LabelSpec,
   type Clocked,
   type CommentEditable,
@@ -381,6 +383,7 @@ export {
   type Searchable,
   type ThreadReads,
   type Tracker,
+  type Transferable,
   type WatchMarks,
 } from '../issues/host.ts';
 // The scope a tracker's list may be asked with: which of a place's issues the import takes (sync/scope.ts).

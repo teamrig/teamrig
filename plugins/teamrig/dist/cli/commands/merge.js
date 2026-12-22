@@ -1,6 +1,5 @@
 import { snapshotDirOf } from "../../budget/snapshot.js";
 import { LeadTree } from "../../config/lead-tree.js";
-import { runRecordPathOf } from "../../delivery/detached-runs.js";
 import { teamRequestsOf } from "../../delivery/line-requests.js";
 import { burstRushOf } from "../../delivery/line-rush.js";
 import { deliveryPlaces, detachedDirOf, detachedLogOf, teamPlace } from "../../delivery/places.js";
@@ -71,7 +70,7 @@ export async function merge(args, runtime) {
             session,
             what: `merge ${branch ?? runtime.cwd}`,
             log: detachedLogOf(delivery, kit.paths, detachedId),
-            record: runRecordPathOf(detachedDirOf(delivery, kit.paths), detachedId),
+            dir: detachedDirOf(delivery, kit.paths),
         });
     const watching = detachedId === undefined ? await watchStarters(runtime, say) : unwatched();
     try {

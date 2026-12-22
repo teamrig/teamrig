@@ -6,8 +6,8 @@
 export const SERVED_MARK = 'x-teamrig-served';
 /**
  * `value`: the key is served with its value, each text of it still looked at for a secret's shape.
- * `location`: the value says where a secret is kept (a file's path, a key in that file), so the row is served
- * without it.
+ * `location`: the value says where a secret is kept (a file's path, a key in that file), or is itself the team's
+ * private words (`publicText.words`), so the row is served without it.
  */
 export const SERVED_MARKS = ['value', 'location'];
 /**

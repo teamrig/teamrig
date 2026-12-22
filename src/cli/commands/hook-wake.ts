@@ -493,7 +493,14 @@ async function decide(
     const { tasks } = snapshot.state;
     const batchMs = config.wake.batchSeconds * SECOND_MS;
     const asks = new WakeAsks(files, kit.paths.wakeAsks);
-    const found = await asksNowOf(await asks.read(id), now, () => unseenLinesOf(inboxDepsOf(runtime, kit.paths), id), () => seenLinesOf(inboxDepsOf(runtime, kit.paths), id));
+    const lastTurnAt = await sessionTranscriptsIfKnown(runtime)?.lastWriteOf([tab]);
+    const found = await asksNowOf(
+      await asks.read(id),
+      now,
+      () => unseenLinesOf(inboxDepsOf(runtime, kit.paths), id),
+      () => seenLinesOf(inboxDepsOf(runtime, kit.paths), id),
+      lastTurnAt,
+    );
     const asked = askVerdictOf(found, now, batchMs);
     const decision = await restCappedDecision(runtime, scope, {
       tasks,

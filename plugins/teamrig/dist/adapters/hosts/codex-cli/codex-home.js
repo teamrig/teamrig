@@ -1,6 +1,6 @@
 import { posix, win32 } from 'node:path';
 /** Moves Codex's own folder (config, hooks, skills, login) away from `~/.codex`. */
-const HOME_VAR = 'CODEX_HOME';
+export const HOME_VAR = 'CODEX_HOME';
 const DEFAULT_HOME = '.codex';
 /** Codex's config file, in its own folder and in a project's `.codex` folder. */
 export const CODEX_CONFIG_FILE = 'config.toml';

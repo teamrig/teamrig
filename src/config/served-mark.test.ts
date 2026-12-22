@@ -46,8 +46,10 @@ describe('the served mark over the shipped schema', async () => {
     assert.deepEqual(nodes.filter(([, node]) => SERVED_MARK in node && statedMarkOf(node) === undefined).map(([path]) => path), []);
   });
 
-  it('keeps as a location the three keys that say where a secret is kept, and no other', () => {
+  it('keeps as a location the three keys that say where a secret is kept, the two that hold private words, and no other', () => {
     assert.deepEqual(nodes.filter(([path, node]) => servedMarkOf(path, node) === 'location').map(([path]) => path), [
+      'publicText.words',
+      'publicText.allow',
       'secretGuard.paths',
       'alerts.pageWebhookFile',
       'alerts.pageWebhookKey',

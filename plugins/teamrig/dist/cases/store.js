@@ -139,16 +139,16 @@ export class FileCaseStore {
 /** The record after `patch`, or why it cannot take it. */
 function patched(record, patch) {
     const { header } = record;
-    if ('confirm' in patch) {
-        const why = patch.confirm.why.trim();
-        // Only a draft takes a confirm: a dropped record was turned down, and stays so.
+    if ('confirm' in patch || 'drop' in patch) {
+        const [why, status, verb] = 'confirm' in patch ? [patch.confirm.why.trim(), 'confirmed', 'confirmed'] : [patch.drop.why.trim(), 'dropped', 'dropped'];
+        // Only a draft is confirmed or dropped: a confirmed record never goes to dropped, nor a dropped one back.
         if (header.status !== 'draft') {
             throw new CaseStoreError(`${header.id} is ${header.status} already`);
         }
         if (why === '') {
-            throw new CaseStoreError(`${header.id} needs a why to be confirmed`);
+            throw new CaseStoreError(`${header.id} needs a why to be ${verb}`);
         }
-        return { header: { ...header, status: 'confirmed' }, body: withSection(record.body, WHY_SECTION, why) };
+        return { header: { ...header, status }, body: withSection(record.body, WHY_SECTION, why) };
     }
     if (header.kind !== 'change' || header.change === undefined) {
         throw new CaseStoreError(`${header.id} is a ${header.kind} record; only a change record takes a result`);

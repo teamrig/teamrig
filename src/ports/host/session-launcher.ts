@@ -82,6 +82,12 @@ export interface ChildEnvironment {
    */
   readonly toolOutput?: readonly string[];
   /**
+   * The variables that move the host's own folders, such as its config or temporary folder, which a teamrig run reads
+   * to find the host's files. A hook run in a resident teamrig (T7567) takes them from its caller, as the hook's own
+   * process would have. None is a secret. Left out, the host's folders never move.
+   */
+  readonly folders?: readonly string[];
+  /**
    * The variables that start a session in a mode of the host's, such as an experimental one, which a session started
    * in it resumes only in. teamrig records those a session runs with and sets them again when it resumes that
    * session (src/open/host-modes.ts), so a resume from another environment keeps the mode. What is named here lands

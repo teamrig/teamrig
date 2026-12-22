@@ -53,3 +53,7 @@ export function windowClassAmong(declarations, ids) {
     }
     return undefined;
 }
+/** The variables the terminals set in their panes to tell a run it works inside them, each once, in table order. */
+export function insideVariables(declarations) {
+    return [...new Set(declarations.flatMap((declaration) => (declaration.place?.inside === undefined ? [] : [declaration.place.inside])))];
+}

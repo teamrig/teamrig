@@ -163,8 +163,11 @@ describe('teamrig inbox add across a tree of teams', () => {
       'the receiving team secret patterns apply too',
     );
     await kit.files.write(teamConfigOf('ops'), formatConfig({ configVersion: 1, team: { id: 'ops', parent: 'app' }, sessions: ['lead', 'run'], roles: { lead: 'lead' }, messages: { maxLines: 1 } }));
+    const loose = await kit.run(['inbox', 'add', '--to', 'ops/lead', '--text', 'hi', '--session', 'lead']);
+    assert.equal(loose.code, EXIT.ok, `a problem off the permissions keys never stops a line (#3768): ${loose.stdout.join('\n')}`);
+    await kit.files.write(teamConfigOf('ops'), formatConfig({ configVersion: 1, team: { id: 'ops', parent: 'app' }, sessions: ['lead', 'run'], roles: { lead: 'lead' }, pushGuard: { protectedBranches: 'main' } }));
     const broken = await kit.run(['inbox', 'add', '--to', 'ops/lead', '--text', 'hi', '--session', 'lead']);
-    assert.match(broken.stdout[0] ?? '', /^REFUSED the team config has 1 problem\(s\)/);
+    assert.match(broken.stdout[0] ?? '', /^REFUSED the team config has 1 problem\(s\) on a permissions key/);
     const bad = await kit.run(['inbox', 'add', '--to', 'web/lead/x', '--text', 'hi', '--session', 'lead']);
     assert.equal(bad.code, EXIT.usage);
     assert.match(bad.stderr[0] ?? '', /^--to "web\/lead\/x" is not a session id or name, <team>\/<id>, all, leads, group:<leader>, team:<team>, tree:leads, task:T<n>, or a comma-separated list/);

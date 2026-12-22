@@ -51,6 +51,8 @@ import {
   PULL_FILES_PAGE,
   userReadArgs,
   repoReadArgs,
+  issueReadArgs,
+  issueTransferArgs,
   type GhRequest,
   type GhResult,
   type GhRunner,
@@ -599,6 +601,26 @@ describe('GitHubIssueHost', () => {
     const denied = new FakeGh().failsWrite({ end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Resource not accessible by personal access token (HTTP 403)\n' });
     const end = await hostWith(denied, new FakeCredentials().saves('teamrig-gh-acme', 'k')).reopen.reopenIssue(TARGET);
     assert.ok(end.kind === 'failed' && end.reason.startsWith('the token saved as teamrig-gh-acme may not reopen acme/web#7'), JSON.stringify(end));
+  });
+
+  it("moves an issue through its reads and the one allowlisted mutation, with the owner's token, and says a refused one in plain words (T7571)", async () => {
+    const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7)]).holds('acme/docs', []);
+    const host = hostWith(gh, new FakeCredentials().saves('teamrig-gh-acme', 'acme-issues-token'));
+    assert.deepEqual(await host.transfers.transferIssue(TARGET, 'acme/docs'), { kind: 'moved', target: { repo: 'acme/docs', number: 107 } });
+    assert.deepEqual(gh.ran.map((request) => request.args), [
+      issueReadArgs(TARGET),
+      repoReadArgs('acme/web'),
+      repoReadArgs('acme/docs'),
+      issueTransferArgs('I_kw7', 'R_acme_docs'),
+    ]);
+    assert.ok(gh.ran.every((request) => isAllowedGh(request.args)));
+    assert.deepEqual(gh.ran.map((request) => request.env['GH_TOKEN']), ['acme-issues-token', 'acme-issues-token', 'acme-issues-token', 'acme-issues-token']);
+    const denied = new FakeGh()
+      .holds('acme/web', [ghIssue('acme/web', 7)])
+      .holds('acme/docs', [])
+      .failsWrite({ end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Resource not accessible by personal access token (HTTP 403)\n' });
+    const end = await hostWith(denied, new FakeCredentials().saves('teamrig-gh-acme', 'k')).transfers.transferIssue(TARGET, 'acme/docs');
+    assert.ok(end.kind === 'failed' && end.reason.startsWith('the token saved as teamrig-gh-acme may not move acme/web#7'), JSON.stringify(end));
   });
 
   it("reads an issue's comments since a time with their claim match, and fails on an issue GitHub does not show", async () => {

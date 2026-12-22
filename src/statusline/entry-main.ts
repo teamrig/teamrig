@@ -25,6 +25,7 @@ ignoreClosedPipe(process.stderr);
 /** `.ts` in a checkout, `.js` in the build: the scripts this one names carry the same. */
 const extension = extname(fileURLToPath(import.meta.url));
 
+// Own process on purpose: the status line's entry script, run as its own process for one session.
 async function entryDeps(): Promise<EntryDeps> {
   const running = await loadRunningHost(nodeProgramRunner(HOST_PROGRAM_TIMEOUT_MS));
   const { statusLine, usage } = running.ports({ env: process.env, platform: process.platform });

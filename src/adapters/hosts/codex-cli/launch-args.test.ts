@@ -124,8 +124,11 @@ describe("Codex CLI's launch arguments", () => {
       assert.deepEqual(launchArgs({ ...NEW, sandbox: 'workspace-write', writeFolders: FOLDERS }), [...NO_TTY, '--sandbox', 'workspace-write', ...pinned(false), ...ADDED]);
     });
 
-    it("adds each when the sandbox is left to the person's config, a resume too", () => {
-      assert.deepEqual(launchArgs({ ...NEW, resume: 't', writeFolders: FOLDERS, prompt: 'go' }), ['resume', 't', ...NO_TTY, ...ADDED, '--', 'go']);
+    // Codex exits 1 on an --add-dir its effective sandbox cannot take, and an untrusted project's default is read-only
+    // (T7648): a start that leaves the sandbox to the person's config adds none, a resume neither.
+    it("adds none when the sandbox is left to the person's config, a resume neither", () => {
+      assert.deepEqual(launchArgs({ ...NEW, writeFolders: FOLDERS }), [...NO_TTY]);
+      assert.deepEqual(launchArgs({ ...NEW, resume: 't', writeFolders: FOLDERS, prompt: 'go' }), ['resume', 't', ...NO_TTY, '--', 'go']);
     });
 
     it('adds none under read-only, which writes nowhere, or full access, which writes there already', () => {
@@ -140,7 +143,7 @@ describe("Codex CLI's launch arguments", () => {
     });
 
     it('refuses a folder starting with "-" rather than pass it where Codex reads a flag', () => {
-      assert.throws(() => launchArgs({ ...NEW, writeFolders: ['--dangerously-bypass-approvals-and-sandbox'] }), CodexLaunchRefusedError);
+      assert.throws(() => launchArgs({ ...NEW, sandbox: 'workspace-write', writeFolders: ['--dangerously-bypass-approvals-and-sandbox'] }), CodexLaunchRefusedError);
     });
   });
 

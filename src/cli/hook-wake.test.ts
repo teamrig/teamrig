@@ -443,6 +443,28 @@ describe('hook wake-check', () => {
     assert.deepEqual(answerOf(await check(kit)), { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null }, 'never twice for one line');
   });
 
+  it("spends the idle pass's quiet line once its tab ran a turn after it, and wakes for one the tab sat quiet through (T7657)", async () => {
+    for (const turned of [false, true]) {
+      const kit = await teamWithAlphaTab();
+      await check(kit);
+      const asks = new WakeAsks(kit.files, ASKS);
+      const at = kit.clock.now();
+      await asks.post('alpha', { from: 'teamrig', text: 'The idle pass found you quiet with work you can start: T1.', at, quiet: true });
+      kit.clock.advance(120 * SECOND);
+      // A refreshed tab starts on its handover, not a prompt, so only its transcript says it worked meanwhile.
+      const transcripts = new MemoryTranscripts();
+      transcripts.set(join(USER_HOME, '.claude', 'projects', 'work-app', `${ALPHA_TAB}.jsonl`), '{}\n', turned ? at + MINUTE : at - MINUTE);
+      const answer = answerOf(await check(kit, transcripts));
+      if (turned) {
+        assert.deepEqual(answer, { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null });
+      } else {
+        assert.ok(typeof answer === 'object' && answer !== null && 'text' in answer);
+        assert.match(String(answer.text), /teamrig: The idle pass found you quiet with work you can start: T1\./);
+      }
+      assert.deepEqual(await asks.read('alpha'), [], `turned: ${turned}`);
+    }
+  });
+
   it('wakes for an unread urgent line, but never lists one already read through the inbox', async () => {
     for (const read of [false, true]) {
       const kit = await teamWithAlphaTab();
@@ -1304,7 +1326,9 @@ describe('hook wake-check runs the idle pass', () => {
     const kit = await idleTeam(ON);
     const pass = await quietBravo(kit, kit.clock.now() - 75 * MINUTE);
     await pass(new FakeProcesses());
-    const asks = (await new WakeAsks(kit.files, ASKS).read('bravo')).map(({ ask }) => `${ask?.from}: ${ask?.text}`);
+    const stored = await new WakeAsks(kit.files, ASKS).read('bravo');
+    assert.equal(stored[0]?.ask?.quiet, true, 'spent once bravo runs a turn after it (T7657)');
+    const asks = stored.map(({ ask }) => `${ask?.from}: ${ask?.text}`);
     assert.equal(asks.length, 1);
     assert.match(asks[0] ?? '', /^teamrig: The idle pass found you quiet with work you can start: T1\. Start it now; .+ Still quiet at 10:15 UTC, you are closed/);
     assert.match((await bravoLines(kit))[1] ?? '', /^wake: The idle pass found you quiet/);

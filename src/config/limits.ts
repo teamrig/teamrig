@@ -60,6 +60,8 @@ export const CONFIG_LIMITS = {
   secretPaths: { maxItems: 32, maxLength: 200 },
   secretEnvNames: { maxItems: 16, maxLength: 120 },
   secretCommands: { maxItems: 16, maxLength: 200 },
+  publicTextWords: { maxItems: 64, maxLength: 120 },
+  publicTextAllow: { maxItems: 64, maxLength: 120 },
   dbWriteEntrypoints: { maxItems: 32 },
   dbWritePrograms: { maxItems: 16 },
   dbWriteNodeClients: { maxItems: 16 },
@@ -149,7 +151,8 @@ export const CONFIG_LIMITS = {
   queueAfterAlertMinutes: { min: 1, max: 10_080 },
   headroomSessionMb: { min: 100, max: 65_536 },
   headroomCommitMaxPct: { min: 50, max: 100 },
-  headroomCloseIdleMinutes: { min: 15, max: 10_080 },
+  // The owner's own trade-off: a short close frees memory sooner but reopens tabs that only wait on a build (#3768).
+  headroomCloseIdleMinutes: { min: 1, max: 10_080 },
   headroomFloorMb: { min: 0, max: 1_048_576 },
   headroomLoadMinutes: { min: 1, max: 60 },
   headroomMaxTabs: { min: 1, max: 1_000 },

@@ -23,7 +23,7 @@ const CURRENT_TEAM: JsonRecord = { ...TEAM, configVersion: CONFIG_VERSION, messa
 const SECRET = ['pass', 'word', '=', 'hunter2'].join('');
 const SHAPE = new SecretScanner().find(SECRET)?.description ?? '';
 /** The keys the schema marks as naming where a secret is kept. */
-const KEPT_PATHS: readonly string[] = ['secretGuard.paths', 'alerts.pageWebhookFile', 'alerts.pageWebhookKey'];
+const KEPT_PATHS: readonly string[] = ['secretGuard.paths', 'alerts.pageWebhookFile', 'alerts.pageWebhookKey', 'publicText.words', 'publicText.allow'];
 const FIELDS = ['path', 'group', 'type', 'items', 'enum', 'min', 'max', 'value', 'default', 'isDefault', 'meaning', 'editable', 'gatedBy', 'readOnly', 'problem', 'kept'];
 
 async function withSchema(kit: CliHarness): Promise<CliHarness> {

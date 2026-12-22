@@ -12,6 +12,7 @@ import type {
   HostOpen,
   HostReach,
   HostThread,
+  HostTransfer,
   HostUse,
   HostViewer,
   HostWatch,
@@ -19,6 +20,7 @@ import type {
   IssueReopen,
   IssueSearch,
   IssueTarget,
+  IssueTransfers,
   LabelSpec,
   LinkEnd,
   PostMarks,
@@ -62,6 +64,7 @@ export class StaleGuardTracker implements Tracker {
   readonly reopen?: IssueReopen;
   readonly renames?: RepoRenames;
   readonly commentEdits?: CommentEdits;
+  readonly transfers?: IssueTransfers;
   readonly removeSubIssue?: (parent: IssueTarget, childId: number) => Promise<LinkEnd>;
   private readonly inner: Tracker;
   private readonly seen: ReadonlyMap<string, Seen>;
@@ -95,6 +98,10 @@ export class StaleGuardTracker implements Tracker {
       this.reopen = {
         reopenIssue: (target) => this.guarded(target, () => reopen.reopenIssue(target), (mark) => ({ ...mark, state: 'open' })),
       };
+    }
+    const transfers = inner.transfers;
+    if (transfers !== undefined) {
+      this.transfers = { transferIssue: (target, toRepo) => this.guardedMove(target, () => transfers.transferIssue(target, toRepo)) };
     }
     const edits = inner.commentEdits;
     if (edits !== undefined) {
@@ -173,6 +180,22 @@ export class StaleGuardTracker implements Tracker {
     const mark = this.marks.get(ref);
     if (end.kind === 'done' && mark !== undefined) {
       this.marks.set(ref, effect(mark));
+    }
+    return end;
+  }
+
+  /**
+   * Runs a move once the thread checks fresh. A stale thread is refused, as nothing was written; a move the tracker
+   * took drops the thread's mark, as the issue is no longer at that place and its new one holds no read yet.
+   */
+  private async guardedMove(target: IssueTarget, move: () => Promise<HostTransfer>): Promise<HostTransfer> {
+    const checked = await this.checked(target);
+    if ('reason' in checked) {
+      return { kind: 'refused', reason: checked.reason };
+    }
+    const end = await move();
+    if (end.kind === 'moved') {
+      this.marks.delete(seenRef(target));
     }
     return end;
   }

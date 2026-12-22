@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { JsonRecord } from '../core/guards.ts';
 import { withStampFooter } from '../core/stamp.ts';
-import { isAreaLabelCreate, isCommentEdit, isIssueAssign, isIssueAssigneeRead, isIssueBodyEdit, isIssueClose, isIssueComment, isIssueCreate, isIssueRead, isIssueReopen, isIssueSearch, isIssueUnassign, issueSearchArgs, isLabelAdd, isLabelFileRead, isLabelRead, isLabelRemove, isUserRead, labelCreateArgs } from '../adapters/connectors/github/gh.ts';
+import { isAreaLabelCreate, isCommentEdit, isIssueAssign, isIssueAssigneeRead, isIssueBodyEdit, isIssueClose, isIssueComment, isIssueCreate, isIssueRead, isIssueReopen, isIssueSearch, isIssueTransfer, isIssueUnassign, issueSearchArgs, isLabelAdd, isLabelFileRead, isLabelRead, isLabelRemove, isUserRead, labelCreateArgs } from '../adapters/connectors/github/gh.ts';
 import { areaLabelSpec } from '../issues/managed-labels.ts';
 import { APP, CliHarness, EVENTS_PATH, TEAM } from '../testing/cli-harness.ts';
 import { FakeCredentials } from '../testing/fake-credentials.ts';
@@ -320,6 +320,60 @@ describe('teamrig issue reopen (T5612)', () => {
     assert.equal(unlisted.code, EXIT.refused);
     assert.match([...unlisted.stdout, ...unlisted.stderr].join('\n'), /acme\/api is not one of the team's repositories/u);
     assert.deepEqual(gh.ran, []);
+  });
+});
+
+describe('teamrig issue transfer (T7571)', () => {
+  const TWO_REPOS: JsonRecord = { ...TEAM, github: { repos: ['acme/web', 'acme/api'] } };
+
+  /** acme/web holding open issue #7, acme/api holding none. */
+  function twoRepos(): FakeGh {
+    return holding(7).holds('acme/api', []);
+  }
+
+  it('without --yes only says the move, writing nothing', async () => {
+    const gh = twoRepos();
+    const kit = new CliHarness(TWO_REPOS);
+    await readFirst(kit, gh, 'acme/web#7');
+    const result = await kit.run(['issue', 'transfer', 'acme/web#7', '--to', 'acme/api'], { ...AS_LEAD, gh });
+    assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+    assert.equal(result.stdout.at(-1), 'WOULD MOVE acme/web#7 -> acme/api: rerun with --yes to move it');
+    assert.ok(!gh.ran.some((request) => isIssueTransfer(request.args)));
+  });
+
+  it('with --yes moves the issue and points the task holding its ref at the new one', async () => {
+    const gh = twoRepos();
+    const kit = new CliHarness(TWO_REPOS);
+    const added = await kit.run(['add', '--title', 'Moved issue', '--description', 'Work tracked on an issue that moves.', '--priority', 'p2', '--ref', 'gh:acme/web#7'], AS_LEAD);
+    assert.equal(added.code, EXIT.ok, [...added.stdout, ...added.stderr].join('\n'));
+    await readFirst(kit, gh, 'acme/web#7');
+    const result = await kit.run(['issue', 'transfer', 'acme/web#7', '--to', 'acme/api', '--yes'], { ...AS_LEAD, gh });
+    const printed = [...result.stdout, ...result.stderr].join('\n');
+    assert.equal(result.code, EXIT.ok, printed);
+    assert.ok(result.stdout.includes('MOVED acme/web#7 -> acme/api#107'), printed);
+    assert.ok(result.stdout.includes('REF T1 gh:acme/api#107'), printed);
+    assert.equal(gh.ran.filter((request) => isIssueTransfer(request.args)).length, 1);
+    const shown = await kit.run(['show', 'T1'], AS_LEAD);
+    assert.match(shown.stdout.join('\n'), /gh:acme\/api#107/u);
+  });
+
+  it('refuses, running no gh, a --to repository not listed', async () => {
+    const kit = new CliHarness(TWO_REPOS);
+    const gh = new FakeGh();
+    const result = await kit.run(['issue', 'transfer', 'acme/web#7', '--to', 'acme/docs', '--yes'], { ...AS_LEAD, gh });
+    assert.equal(result.code, EXIT.refused);
+    assert.match([...result.stdout, ...result.stderr].join('\n'), /acme\/docs is not one of the team's repositories/u);
+    assert.deepEqual(gh.ran, []);
+  });
+
+  it('fails, writing nothing, a move to the repository the issue is in', async () => {
+    const gh = twoRepos();
+    const kit = new CliHarness(TWO_REPOS);
+    await readFirst(kit, gh, 'acme/web#7');
+    const result = await kit.run(['issue', 'transfer', 'acme/web#7', '--to', 'acme/web', '--yes'], { ...AS_LEAD, gh });
+    assert.equal(result.code, EXIT.failed);
+    assert.deepEqual(result.stdout, ['FAILED acme/web#7: it is in acme/web already; nothing was written']);
+    assert.ok(!gh.ran.some((request) => isIssueTransfer(request.args)));
   });
 });
 
@@ -852,6 +906,30 @@ describe('teamrig issue open (T4860)', () => {
       assert.match([...refused.stdout, ...refused.stderr].join('\n'), error, argv.join(' '));
       assert.deepEqual(gh.ran, [], argv.join(' '));
     }
+  });
+
+  it('refuses before any call a title or body that holds one of the owner\'s publicText words, naming its place, never the word, and lets a longer word that holds it pass', async () => {
+    const config: JsonRecord = { ...GITHUB_TEAM, publicText: { enabled: false, words: ['Bluefin Labs'], allow: [] } };
+    const refusals: ReadonlyArray<readonly [readonly string[], string, RegExp]> = [
+      [['issue', 'open', '--repo', 'acme/web', '--title', 'Seen at bluefin  labs', '--body-file', 'issue.md'], 'Steps.', /^REFUSED --title holds one of the owner's private words \(publicText\.words, owner word at 1:9\)/u],
+      [OPEN, 'Steps.\nAs Bluefin Labs saw it.', /^REFUSED --body-file holds one of the owner's private words \(publicText\.words, owner word at 2:4\)/u],
+    ];
+    for (const [argv, body, error] of refusals) {
+      const kit = new CliHarness(config);
+      await kit.files.write(BODY, body);
+      const gh = new FakeGh();
+      const refused = await kit.run([...argv], { ...AS_LEAD, gh });
+      const printed = [...refused.stdout, ...refused.stderr].join('\n');
+      assert.equal(refused.code, EXIT.refused, `${argv.join(' ')}\n${printed}`);
+      assert.match(printed, error, argv.join(' '));
+      assert.doesNotMatch(printed, /bluefin/iu);
+      assert.deepEqual(gh.ran, [], argv.join(' '));
+    }
+    const kit = new CliHarness(config);
+    await kit.files.write(BODY, 'Steps: run the Bluefin Labsmith CLI, then log in.');
+    const gh = new FakeGh().holds('acme/web', []);
+    const opened = await kit.run(OPEN, { ...AS_LEAD, gh });
+    assert.equal(opened.code, EXIT.ok, [...opened.stdout, ...opened.stderr].join('\n'));
   });
 
   it('takes no positional: the issue it opens has no number yet', async () => {

@@ -1,6 +1,7 @@
-import { formatRunRecord, RUN_RECORD_FORMAT } from "../../delivery/detached-runs.js";
+import { formatRunRecord, RUN_RECORD_FORMAT, runRecordPathOf } from "../../delivery/detached-runs.js";
 import { DETACHED_RUN_ID } from "../../delivery/ledger.js";
-import { PARKED_FORMAT } from "../../delivery/parked.js";
+import { PARKED_AFTER_FORMAT, PARKED_FORMAT, parkedAfter, parkedDirOf } from "../../delivery/parked.js";
+import { keepRunEnd, passed, RUN_END_FORMAT } from "../../delivery/run-ends.js";
 import { detachedDirOf, detachedLogOf } from "../../delivery/places.js";
 import { parkedEnvOf } from "../../core/child-env.js";
 import { errorMessage } from "../../core/guards.js";
@@ -12,7 +13,9 @@ import { EXIT } from "../runtime.js";
 import { postUrgentLine } from "../urgent-line.js";
 import { inboxDepsOf } from "../inbox-deps.js";
 import { parkStep } from "./queue-dispatch.js";
-export const UNREPORTED = { started: async () => undefined, opened: async () => undefined, ended: async () => undefined };
+export const UNREPORTED = { started: async () => undefined, opened: async () => undefined, ended: async () => undefined, notRun: async () => undefined };
+/** The last line of a run that never ran its step, as its end record holds it, so a step queued after it drops too. */
+export const NOT_RUN_LAST = 'NOT RUN';
 /** Writes the detached run's record; a record that cannot be written is said in the log, never failing the step. */
 async function keepRunRecord(runtime, say, path, record) {
     try {
@@ -27,45 +30,84 @@ async function keepRunRecord(runtime, say, path, record) {
  * no shell waits for its last line; a line that cannot be posted is said in the log, never failing the step. The run
  * keeps its record (detached-runs.ts) from now until its end line, so a sweep tells its session if it dies before
  * then, and with its step's start record once that is in the ledger, so the sweep closes it too (T2942); it logs its
- * pid, so a death can be traced to what ended it.
+ * pid, so a death can be traced to what ended it. As it ends it keeps its end record (run-ends.ts) before its run
+ * record goes, so a step queued after it (`queue --after-run`, T7656) never finds neither; when that step runs next on
+ * a pass, its end line wakes no one: the chain's last step does.
  */
 export async function detachedReporting(runtime, kit, config, say, run) {
-    const { command, id, session, what, log, record: recordPath } = run;
+    const { command, id, session, what, log, dir } = run;
+    const recordPath = runRecordPathOf(dir, id);
     const record = { v: RUN_RECORD_FORMAT, command, id, team: kit.paths.team, session, what, log, pid: runtime.pid, startedAt: new Date(runtime.clock.now()).toISOString() };
     say(`detached run ${id}: pid ${runtime.pid}`);
     await keepRunRecord(runtime, say, recordPath, record);
     let running = record;
+    /** Posts `text` to the session's inbox with no wake; a line not posted is said in the log as its `kind` line. */
+    const tell = async (kind, text) => {
+        let problem;
+        try {
+            problem = await postLine(inboxDepsOf(runtime, kit.paths).inboxes, new SecretScanner(config.register.secretPatterns), { to: session, from: session, text, now: new Date(runtime.clock.now()) });
+        }
+        catch (error) {
+            problem = errorMessage(error);
+        }
+        if (problem !== undefined) {
+            say(`its ${kind} line was not posted to ${session}'s inbox: ${problem}`);
+        }
+    };
+    /** Keeps the end record, then removes the run record: a step queued after this run waits while either is there. */
+    const close = async (last) => {
+        try {
+            await keepRunEnd(runtime.files, dir, { v: RUN_END_FORMAT, id, session, last, endedAt: new Date(runtime.clock.now()).toISOString() });
+        }
+        catch (error) {
+            say(`its end record was not written, so a step queued after it does not run: ${errorMessage(error)}`);
+        }
+        // Removed before the line: of this run and a sweep, only the one whose removal takes the record reports a death.
+        try {
+            await runtime.files.remove(recordPath);
+        }
+        catch (error) {
+            say(`its run record was not removed: ${errorMessage(error)}`);
+        }
+    };
+    /** The step parked to run after this one, if any; one not found leaves the end line waking, as it did before. */
+    const next = async () => {
+        try {
+            return await parkedAfter(runtime.files, parkedDirOf(dir), id);
+        }
+        catch (error) {
+            say(`the step queued after it was not looked for: ${errorMessage(error)}`);
+            return undefined;
+        }
+    };
     return {
         started: async () => {
             running = { ...record, runningAt: new Date(runtime.clock.now()).toISOString() };
             await keepRunRecord(runtime, say, recordPath, running);
-            const text = `${command} ${id} started: ${what}; log ${log}`;
-            let problem;
-            try {
-                problem = await postLine(inboxDepsOf(runtime, kit.paths).inboxes, new SecretScanner(config.register.secretPatterns), { to: session, from: session, text, now: new Date(runtime.clock.now()) });
-            }
-            catch (error) {
-                problem = errorMessage(error);
-            }
-            if (problem !== undefined) {
-                say(`its start line was not posted to ${session}'s inbox: ${problem}`);
-            }
+            await tell('start', `${command} ${id} started: ${what}; log ${log}`);
         },
         opened: async (step) => {
             await keepRunRecord(runtime, say, recordPath, { ...running, step });
         },
         ended: async (last) => {
-            // Removed before the line: of this run and a sweep, only the one whose removal takes the record reports a death.
-            try {
-                await runtime.files.remove(recordPath);
+            await close(last);
+            const after = await next();
+            const ended = `${command} ${id} ended: ${what}: ${last}`;
+            if (after !== undefined && passed({ last })) {
+                // The chain goes on: the step after it ends with its own line, which wakes the session if it is the last.
+                await tell('end', `${ended}; next: ${after} runs now; log ${log}`);
+                return;
             }
-            catch (error) {
-                say(`its run record was not removed: ${errorMessage(error)}`);
-            }
-            const problem = await postUrgentLine(runtime, kit, config, { to: session, from: session, text: `${command} ${id} ended: ${what}: ${last}; log ${log}` });
+            const dropped = after === undefined ? '' : `; ${after}, queued after it, will not run`;
+            const problem = await postUrgentLine(runtime, kit, config, { to: session, from: session, text: `${ended}${dropped}; log ${log}` });
             if (problem !== undefined) {
                 say(`its end line was not posted to ${session}'s inbox: ${problem}`);
             }
+        },
+        notRun: async (reason) => {
+            await close(`${NOT_RUN_LAST}: ${reason}`);
+            // No wake: the run it followed woke the session when it did not pass, naming this step.
+            await tell('end', `${command} ${id} not run: ${what}: ${reason}; log ${log}`);
         },
     };
 }
@@ -116,8 +158,8 @@ export function detachedPlacesOf(kit, config, id) {
  * does: the rest, credentials too, the run gets from the dispatcher's environment.
  */
 export async function startDetached(runtime, places, run) {
-    const { id, session, what, argv } = run;
-    await parkStep(runtime, places.dir, {
+    const { id, session, what, argv, after } = run;
+    const step = {
         v: PARKED_FORMAT,
         id,
         team: places.team,
@@ -128,7 +170,9 @@ export async function startDetached(runtime, places, run) {
         cwd: runtime.cwd,
         env: parkedEnvOf(runtime.env, childEnvOf(runtime).parked),
         parkedAt: new Date(runtime.clock.now()).toISOString(),
-    });
-    runtime.out.stdout(`QUEUED ${id}: ${what} runs detached; log ${places.log}; ${session}'s inbox gets a line when it starts and when it ends`);
+    };
+    await parkStep(runtime, places.dir, after === undefined ? step : { ...step, v: PARKED_AFTER_FORMAT, after });
+    const when = after === undefined ? '' : ` once ${after} passes`;
+    runtime.out.stdout(`QUEUED ${id}: ${what} runs detached${when}; log ${places.log}; ${session}'s inbox gets a line when it starts and when it ends`);
     return EXIT.ok;
 }

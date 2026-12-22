@@ -65,7 +65,7 @@ function isGraphqlPath(path) {
     return path === 'graphql' || path.endsWith('/graphql');
 }
 /** What one flag word sets: its name, and its value when written in the same word (`-XPATCH`, `--method=PATCH`). */
-function flagOf(text) {
+export function flagOf(text) {
     if (text.startsWith('--')) {
         const equals = text.indexOf('=');
         return equals === -1 ? { name: text, value: undefined } : { name: text.slice(0, equals), value: text.slice(equals + 1) };

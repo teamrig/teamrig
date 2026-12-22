@@ -21,4 +21,12 @@ describe('CASE-UNCONFIRMED: a draft case record left unconfirmed', () => {
     assert.deepEqual(caseDraftFlags([caseHeader({ tasks: ['T2'], status: 'confirmed' })], TASKS, CASE_AT + 48 * HOUR, 24), []);
     assert.deepEqual(caseDraftFlags([caseHeader({ tasks: ['T7'] })], TASKS, CASE_AT + 48 * HOUR, 24), []);
   });
+
+  it("names the session that decided it, not its task's owner, and the task's owner for one the owner decided", () => {
+    const peer = caseDraftFlags([caseHeader({ tasks: ['T2'], decidedBy: 'web' })], TASKS, CASE_AT + 25 * HOUR, 24)[0];
+    assert.equal(peer?.task.id, 'T2');
+    assert.match(peer?.detail ?? '', /: web confirms it with case confirm C3/);
+    const owners = caseDraftFlags([caseHeader({ tasks: ['T2'], decidedBy: 'owner' })], TASKS, CASE_AT + 25 * HOUR, 24)[0];
+    assert.match(owners?.detail ?? '', /: api confirms it with case confirm C3/);
+  });
 });

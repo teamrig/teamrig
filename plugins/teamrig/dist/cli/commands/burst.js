@@ -19,7 +19,7 @@ import { noPositionals, onePositional, requiredFlag, UsageError } from "../args.
 import { readBursts } from "../burst-reading.js";
 import { KitTreeGoals } from "../tree-goals.js";
 import { callerOf, listOf } from "../inputs.js";
-import { proveOwnerAct, proveRefusalText, teamProofState } from "../owner-proof-act.js";
+import { OWNER_KEY_APPROVAL, proveOwnerAct, proveRefusalText, teamProofState } from "../owner-proof-act.js";
 import { leadOnly, openTeamKit, requireConfig, rosterOf, sessionIdOf, teamZone } from "../kit.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { pctFlag, timeFlag, usageReadingOf } from "./budget.js";
@@ -280,8 +280,6 @@ export async function start(args, runtime) {
 }
 /** What a write under burst.policy owner prints while the owner proof is off: only a typed name approved the burst. */
 export const OFF_NOTE = "NOTE no owner key is enrolled (owner.proof), so a typed --approved-by name approved this burst; once the owner enrols one, burst start --yes takes that key's proof in the owner's own run";
-/** The approval a burst records when the owner's key signed it: the hires made for it inherit it (hire --burst). */
-const OWNER_KEY_APPROVAL = "the owner's key";
 async function starterOf(args, runtime, kit, config, roster) {
     const approvedBy = args.flags.get('approved-by');
     const proof = await burstProofOf(runtime, kit, config);

@@ -3,7 +3,7 @@ import { isTerminalId } from "../composition/adapters.js";
 import { terminalPortOf } from "../composition/terminal-ports.js";
 import { readTerminalDeclarations } from "../composition/loader.js";
 import { launchEnvOf } from "../core/child-env.js";
-import { autoOrder, besideTerminal, paneLabel, windowClassAmong } from "./terminal-places.js";
+import { autoOrder, besideTerminal, insideVariables, paneLabel, windowClassAmong } from "./terminal-places.js";
 /**
  * The built-in terminals' declarations, in table order: their files alone, read with teamrig's own importer, as they
  * ship with it. One that does not load places nothing; its adapter's own load says why when it is asked to open.
@@ -11,6 +11,10 @@ import { autoOrder, besideTerminal, paneLabel, windowClassAmong } from "./termin
 async function placedTerminals() {
     const loads = await readTerminalDeclarations();
     return loads.flatMap((load) => (load.kind === 'loaded' ? [load.value] : []));
+}
+/** The variables a terminal sets in its panes that tells a run it works inside it: a hook run elsewhere carries them (T7567). */
+export async function terminalInsideVariables() {
+    return insideVariables(await placedTerminals());
 }
 /** The terminal this run works in that shows a pane beside it, as the terminals declare it (`besideTerminal`); undefined when none does. */
 export async function besideOf(env) {

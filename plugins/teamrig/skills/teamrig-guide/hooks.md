@@ -17,7 +17,7 @@ When the team's `hosts` does not list the host a hook line names (a team made af
 | `PreToolUse` on `Bash`, `PowerShell`, `Read`, `Grep`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook secret-guard` | Refuses a call that would print a secret file, a secret variable, the whole environment, a Kubernetes secret's data or a dump command's output into the conversation, or whose command line or written text holds a secret ([the secret guard](#before-a-shell-command-or-a-read-the-secret-guard)) |
 | `PreToolUse` on `Bash` and `PowerShell` | `hook db-write-guard` | Refuses a line that writes to a database by hand (a built-in SQL client, a database program or Node client module the team names, a data script the team names run with its apply flag), naming the counts or preview to show the owner first, unless `dbWriteGuard.writes` is `allow` ([the db-write guard](#before-a-shell-command-the-db-write-guard)) |
 | `PostToolUse` on `Bash`, `PowerShell`, `Read`, `Grep` and every MCP tool (`mcp__.*`) | `hook secret-redact` | Replaces each secret a call's result holds before Claude and the transcript see it, and tells the session which kinds it held and the task it filed to rotate each ([the secret redactor](#after-a-tool-call-the-secret-redactor)) |
-| `PreToolUse` on `Bash` and `PowerShell` | `hook exec-guard` | Refuses a privileged command's review run as another session or the owner, any `exec` call through a client that is no install of the plugin, or one changed after its build, every `owner note` or `owner next`, which act as the owner, a settings writer's `--yes` write, which changes a permission, every `key add` or `key remove`, which only the person runs, every `hook` command, which takes its tab from its stdin, a bound tab's `start` or `inbox read` as another session, a line that changes `$CLAUDECODE`, a shell fed its commands from a pipe, a raw `gh` write on one of the team's repositories, a raw read on one of their owners, and a raw `git worktree remove`, and names `teamrig worktree add` beside a raw `git worktree add` ([the exec guard](#before-a-shell-command-the-exec-guard)) |
+| `PreToolUse` on `Bash` and `PowerShell` | `hook exec-guard` | Refuses a privileged command's review run as another session or the owner, any `exec` call through a client that is no install of the plugin, or one changed after its build, every `owner note` or `owner next`, which act as the owner, a settings writer's `--yes` write, which changes a permission, every `key add` or `key remove`, which only the person runs, every `hook` command, which takes its tab from its stdin, a bound tab's `start` or `inbox read` as another session, a line that changes `$CLAUDECODE`, a shell fed its commands from a pipe, a raw `gh` write on one of the team's repositories, a raw read on one of their owners, and a raw `git worktree remove`, names `teamrig worktree add` beside a raw `git worktree add`, and, with `publicText.enabled` on, warns when a raw write to the code host sends private text to a public repository ([the exec guard](#before-a-shell-command-the-exec-guard)) |
 | `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook pass-record-guard` | Refuses a session's own write of a tree's pass record, the proof that lets a push or a merge skip the checks the tree passed ([the pass-record guard](#before-a-write-or-a-shell-command-the-pass-record-guard)), a file tool's write of the delivery queue's own files ([the delivery guard](#before-a-file-write-the-delivery-guard)), and a file tool's write of a handover not the session's own ([the handover guard](#before-a-file-write-the-handover-guard)) |
 | `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook install-guard` | Refuses a session's own write of teamrig's install in the kit home or a host's hook files, which every guard runs from, or of teamrig's skills copied into a host's skills folder ([the install guard](#before-a-write-or-a-shell-command-the-install-guard)) |
 | `PreToolUse` on `Bash`, `PowerShell`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook service-role-guard` | Refuses a session's `teamrig roles grant` or `revoke` (the owner runs it from their own terminal), and refuses a session's own write of `serviceRoles` in the team config, of a team's exec audit log or of its terminal host copies ([the service-role guard](#before-a-write-or-a-shell-command-the-service-role-guard)) |
@@ -520,8 +520,8 @@ allow, in a mode that asks, or a check of its own that always asks): `hook promp
   `teamrig worktree remove` (no `--base`), `teamrig pr approve|merge <owner/name#n> --head <full 40-hex head>
   [--session <you>] [--check]` from a tab bound to you, for a session that has a leader (a root team's lead keeps the
   check: no one approves its landings), a teamrig command that only reads (`list`, `show`, `budget`, `doctor`...; not
-  `secrets message`, nor `sessions` or `setup scan` with `--project`, which open a path you name), a register or inbox
-  command (`start`, `add`, `set`, `inbox`...), a
+  `secrets message` or `secrets file`, nor `sessions` or `setup scan` with `--project`, which open a path you name), a
+  register or inbox command (`start`, `add`, `set`, `inbox`...), a
   `git commit` with its hooks running (only `-a -s -q -m -F` and paths), or a `git push [-u] [-q] <remote> <branch>`
   of a task branch you own (`t<id>-...`) to a remote the repository names, never a protected branch, and only while
   git pushes it to the remote branch of its own name. A rebased branch goes back to that same branch, so its review
@@ -1016,7 +1016,7 @@ them (`echo "exec approve R1"`). A command word only known when it runs counts o
   on its `-R` repository, before or after the command, and those its words name, else on `GH_REPO` or the folder's
   git remotes (gh's `{owner}/{repo}` and `:owner/:repo` in a `gh api` path too). The reason names
   the teamrig command that writes it with the team's saved key: `teamrig issue reply` for a comment, `issue close`,
-  `issue reopen`, `issue edit`, `issue label` and `issue assign`, `teamrig add --issue` or `teamrig issue open` to
+  `issue reopen`, `issue edit`, `issue label`, `issue assign` and `issue transfer`, `teamrig add --issue` or `teamrig issue open` to
   open an issue, `teamrig pr approve` for an approving review, `teamrig pr merge` to land a pull request, `teamrig
   merge` to land your own branch and `teamrig ci rerun` to run a failed check again; a write no command does is one
   no session can do on the team's saved key, so a person does it by hand or it gets a teamrig command of its own. A
@@ -1040,6 +1040,20 @@ them (`echo "exec approve R1"`). A command word only known when it runs counts o
 - **a raw git call teamrig does safely**: `git worktree remove`, in any repository, as it empties the folder a
   worktree's link points to (a `node_modules` junction into the main checkout); `teamrig worktree remove <path>`
   unlinks the links first, then has git remove the worktree.
+
+With `publicText.enabled` on (the owner's key, off by default), the guard also reads the text each raw write to the code
+host on the line sends, on any repository, before it reaches a public one: its title, body and notes (`--title`, `--body`,
+`--body-file`, `--notes`, `--notes-file`), an API call's field (`-f`, `-F`, `--field`, `--raw-field`, `=@file`) and an
+`--input` file, a file read as the call would read it. It looks for the owner's `publicText.words`, the team's
+session names, task ids and the private shapes, the same list `teamrig public-text check` reads; teamrig's own post
+check (`issue open`, `issue reply`) refuses the owner's words from it too. A repository counts as
+public unless the code host says it is private, asked with the saved key and no prompt, within 2 s; a "private" answer is
+kept for an hour in the team's state folder, and an error, a timeout or a repository it cannot place counts as
+public. Text it cannot read before the call (stdin, a word only known when it runs) is warned about as unread. In
+this first release a hit only warns: the call runs, and the warning names the first 10 hits of each text by kind and
+place, never by text, and counts the rest (`teamrig public-text check` lists every one), with the routes to take
+(reword it, or post it to the team's private tracker). It is no refusal, so a line the guard refuses for another
+reason is refused as before.
 
 Each raw git call teamrig has a command for, and what the guard does with it (the raw writes on the team's
 repositories are above). A call whose teamrig command does only part of what it may mean passes, and the guard hands
@@ -1852,7 +1866,10 @@ Work a session can start never keeps it open for good. A session quiet `open.hea
 can start, its last turn ended, is woken for that work first (`WAKE` in the log): in `on` an [urgent
 line](#urgent-lines) from teamrig names its tasks, says how to be left alone (set a task it cannot move waiting on
 what it waits for) and when it closes; in both modes the log keeps the line and `state/idle-pass.json` marks the
-session woken for those tasks, and whether the line went out. It stays open while that wake is under
+session woken for those tasks, and whether the line went out. That line is quiet: once the tab runs a turn after it
+was posted (its transcript written since), it is spent and wakes nothing, so a tab that started working on its own
+(a fresh start after a refresh, say) is never woken again by it; on an AI CLI whose transcript files teamrig does not
+read (Antigravity CLI, OpenCode) it wakes as any urgent line. It stays open while that wake is under
 `closeIdleMinutes` old; still quiet after, it closes as any idle session, and reopens when work is handed to it or a
 line wakes it. In `on`, a wake whose line never went out (one marked in `dry-run`, or a post that failed) closes
 nobody: once it is `closeIdleMinutes` old the session is woken again, a try at most each `closeIdleMinutes`. New work

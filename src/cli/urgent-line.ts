@@ -21,6 +21,8 @@ export interface UrgentLine {
   readonly from: string;
   readonly text: string;
   readonly atOnce?: boolean;
+  /** Posted because the receiver is quiet (the idle pass, T7657): its ask is spent once the receiver runs a turn after it. */
+  readonly quiet?: boolean;
 }
 
 /**
@@ -29,7 +31,7 @@ export interface UrgentLine {
  * receiver saw it at a prompt; any other is plain.
  */
 export function urgentAskOf(line: UrgentLine, text: string, at: number): WakeAsk {
-  const ask = { from: line.from, text, at };
+  const ask = line.quiet === true ? { from: line.from, text, at, quiet: true } : { from: line.from, text, at };
   return line.atOnce === true ? { ...ask, by: { at, line: lineHash(inboxLineOf(new Date(at), line.from, text)) } } : ask;
 }
 

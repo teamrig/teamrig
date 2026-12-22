@@ -215,9 +215,20 @@ function coversProtected(destination, protectedBranches) {
     return [...protectedBranches].some((branch) => pattern.test(branch));
 }
 const ALLOW = { decision: 'allow', updates: [] };
-const DENY = { decision: 'deny', updates: [] };
 const ASK_UNLISTED = { decision: 'ask', updates: [] };
-const askInDoubt = (doubt) => ({ decision: 'ask', updates: [], doubt });
+/** `reached` only when there is something to name, so a verdict with nothing to name reads as before. */
+const reachedPart = (reached) => (reached.length === 0 ? {} : { reached });
+const denyOn = (...reached) => ({ decision: 'deny', updates: [], ...reachedPart(reached) });
+const doubted = (reason, ...reached) => ({ reason, reached });
+const askInDoubt = ({ reason, reached }) => ({ decision: 'ask', updates: [], doubt: reason, ...reachedPart(reached) });
+/** The word a shell word stands for, as written: none for a word the line leaves out. */
+const wordOf = (word) => (word === undefined ? [] : [word.text]);
+/** The folder a push runs in, which a doubt about a git read there hinges on: none when only known when it runs. */
+const folderOf = (push) => (push.dir === undefined ? [] : [push.dir]);
+/** The flags that turn a push to a protected branch into a refusal, as git spells them in full. */
+function refusingFlags(push) {
+    return [...(push.force ? ['--force'] : []), ...(push.delete ? ['--delete'] : []), ...(push.prune ? ['--prune'] : [])];
+}
 /** A variable in the remote's place may hold several words (`$ARGS` = `origin main`), refspecs and force flags included. */
 const DYNAMIC_REMOTE = 'its remote is only known when it runs, and may carry refspecs or flags';
 /** `-c remote.<name>.push=...` or a GIT_CONFIG file can map a bare push, or a refspec with no `:<dst>`, onto any remote branch. */
@@ -244,7 +255,7 @@ class PushJudge {
             return ALLOW;
         }
         if (push.mirror) {
-            return DENY;
+            return denyOn('--mirror');
         }
         if (push.all || push.matching) {
             return this.everyBranch(push, view);
@@ -252,7 +263,7 @@ class PushJudge {
         if (push.refspecs.length > 0) {
             return this.explicit(push, view, change);
         }
-        return push.dir === undefined ? askInDoubt('the folder it runs in is only known when it runs') : this.bare(push, push.dir, view);
+        return push.dir === undefined ? askInDoubt(doubted('the folder it runs in is only known when it runs')) : this.bare(push, push.dir, view);
     }
     current(dir, view) {
         if (view.kind === 'branch') {
@@ -274,41 +285,41 @@ class PushJudge {
     /** A push with no refspec: it updates the branch's push target, else the branch of the same name. */
     bare(push, dir, view) {
         if (unsettled(push.remote)) {
-            return askInDoubt(DYNAMIC_REMOTE);
+            return askInDoubt(doubted(DYNAMIC_REMOTE, ...wordOf(push.remote)));
         }
         if (push.configOverride) {
-            return askInDoubt(CONFIG_OVERRIDE);
+            return askInDoubt(doubted(CONFIG_OVERRIDE));
         }
         // A remote's mirror setting wins over push.default: git then pushes every ref, forced, and deletes the rest.
         const mirror = this.mirrorOf(push, dir, view);
         if (mirror.kind === 'mirror') {
-            return DENY;
+            return denyOn(...wordOf(push.remote));
         }
         const pushDefault = this.repo.config(dir, 'push.default');
         if (pushDefault.kind === 'set' && pushDefault.value.trim().toLowerCase() === 'matching') {
-            return push.force || push.prune ? DENY : ASK_UNLISTED;
+            return push.force || push.prune ? denyOn(...refusingFlags(push)) : ASK_UNLISTED;
         }
         if (view.kind === 'unknown' || (view.kind === 'branch' && view.target === 'unknown')) {
-            return askInDoubt('an earlier command in the line changes the branch or its upstream');
+            return askInDoubt(doubted('an earlier command in the line changes the branch or its upstream'));
         }
         if (mirror.kind === 'doubt') {
-            return askInDoubt(mirror.doubt);
+            return askInDoubt(doubted(mirror.doubt, dir));
         }
         const targetRead = view.kind === 'branch' && view.target === 'same' ? NO_TARGET : this.repo.pushTarget(dir, view.kind === 'branch' ? view.branch : undefined);
         if (!targetRead.ok) {
-            return askInDoubt(unansweredDoubt(targetRead.reason));
+            return askInDoubt(doubted(unansweredDoubt(targetRead.reason), dir));
         }
         const pushTarget = targetRead.value;
         const localRead = view.kind === 'branch' ? { ok: true, value: view.branch } : this.repo.branch(dir);
         if (!localRead.ok) {
-            return askInDoubt(unansweredDoubt(localRead.reason));
+            return askInDoubt(doubted(unansweredDoubt(localRead.reason), dir));
         }
         const target = branchName(pushTarget === undefined ? localRead.value : pushTarget.replace(/^[^/]+\//, ''));
         if (!this.protectedBranches.has(target)) {
             return ALLOW;
         }
         if (push.force) {
-            return DENY;
+            return denyOn('--force', target);
         }
         const via = push.remote === undefined ? (pushTarget?.split('/')[0] ?? 'origin') : unsettled(push.remote) ? undefined : push.remote.text;
         const source = this.headSource(view);
@@ -321,10 +332,10 @@ class PushJudge {
      */
     everyBranch(push, view) {
         if (push.force || push.prune) {
-            return DENY;
+            return denyOn(...refusingFlags(push));
         }
         const dir = push.mapsNamed && !unsettled(push.remote) && !push.configOverride ? push.dir : undefined;
-        return dir !== undefined && this.mirrorOf(push, dir, view).kind === 'mirror' ? DENY : ASK_UNLISTED;
+        return dir !== undefined && this.mirrorOf(push, dir, view).kind === 'mirror' ? denyOn(...wordOf(push.remote)) : ASK_UNLISTED;
     }
     /**
      * Whether a push with no refspec mirrors by its remote's config. Only `git push` reads `remote.<name>.mirror` (a
@@ -348,7 +359,7 @@ class PushJudge {
     /** A push with refspecs: each destination that is (or, as a glob, covers) a protected branch asks, or denies when forced or deleted. */
     explicit(push, view, change) {
         let asked = false;
-        let doubt = unsettled(push.remote) ? DYNAMIC_REMOTE : undefined;
+        let doubt = unsettled(push.remote) ? doubted(DYNAMIC_REMOTE, ...wordOf(push.remote)) : undefined;
         const updates = [];
         const remote = push.remote === undefined || unsettled(push.remote) ? undefined : push.remote.text;
         for (let index = 0; index < push.refspecs.length; index += 1) {
@@ -359,17 +370,17 @@ class PushJudge {
             }
             const text = word.dynamic ? currentBranchIdiom(word.text) : word.text;
             if (text === undefined) {
-                doubt ??= 'a refspec is only known when it runs';
+                doubt ??= doubted('a refspec is only known when it runs', word.text);
                 continue;
             }
             if (globs(word)) {
                 // Still read as written: with no file matching it, bash hands git the glob itself.
-                doubt ??= GLOB_REFSPEC;
+                doubt ??= doubted(GLOB_REFSPEC, word.text);
             }
             if (text === ':' || text === '+:') {
                 // `:` pushes every branch the remote also has, protected ones included.
                 if (push.force || push.prune || text.startsWith('+')) {
-                    return DENY;
+                    return denyOn(word.text, ...refusingFlags(push));
                 }
                 asked = true;
                 continue;
@@ -378,11 +389,11 @@ class PushJudge {
             const named = branchName(destination);
             const target = named === 'HEAD' || named === '@' ? this.current(push.dir, view) : { kind: 'known', name: named };
             if (target.kind === 'unknown') {
-                doubt ??= push.dir === undefined ? 'the folder it runs in is only known when it runs' : 'an earlier command in the line changes the branch HEAD names';
+                doubt ??= doubted(push.dir === undefined ? 'the folder it runs in is only known when it runs' : 'an earlier command in the line changes the branch HEAD names', word.text);
                 continue;
             }
             if (target.kind === 'unanswered') {
-                doubt ??= unansweredDoubt(target.reason);
+                doubt ??= doubted(unansweredDoubt(target.reason), word.text, ...folderOf(push));
                 continue;
             }
             const dest = branchName(target.name);
@@ -390,19 +401,19 @@ class PushJudge {
             const alone = push.mapsNamed && !text.includes(':') && !plus && !push.delete && dest !== '' && !dest.includes('*') && (word.dynamic || dest === branchName(source));
             const mapped = alone ? this.namedTarget(push, dest, change) : { kind: 'to', ref: dest };
             if (mapped.kind === 'doubt') {
-                doubt ??= mapped.doubt;
+                doubt ??= doubted(mapped.doubt, word.text, ...folderOf(push));
                 continue;
             }
             const branch = branchName(mapped.ref);
             if (!coversProtected(branch, this.protectedBranches)) {
                 // A `-c` setting is read only when the line runs; keep the doubt for any refspec without its `:<dst>`.
                 if (push.configOverride && !text.includes(':')) {
-                    doubt ??= CONFIG_OVERRIDE;
+                    doubt ??= doubted(CONFIG_OVERRIDE, word.text);
                 }
                 continue;
             }
             if (plus || push.force || push.delete || source === '' || (push.prune && branch.includes('*'))) {
-                return DENY;
+                return denyOn(word.text, ...refusingFlags(push));
             }
             asked = true;
             const sent = source === 'HEAD' || source === '@' ? this.headSource(view) : source;
@@ -473,22 +484,25 @@ export function judgePushes(found, context) {
         if (push !== undefined) {
             const judgement = judge.judge(push, push.dir === undefined ? { kind: 'unknown' } : moves.view(push.dir), moves.mapChange());
             if (judgement.decision === 'deny') {
-                return { decision: 'deny', updates: [] };
+                return { decision: 'deny', updates: [], ...reachedPart(judgement.reached ?? []) };
             }
             if (judgement.decision === 'ask' && judgement.doubt === undefined) {
                 protectedPush = push.leased || protectedPush === 'leased' ? 'leased' : 'normal';
                 updates.push(...judgement.updates);
             }
-            doubt ??= judgement.doubt;
+            if (judgement.doubt !== undefined) {
+                doubt ??= doubted(judgement.doubt, ...(judgement.reached ?? []));
+            }
         }
         moves.observe(invocation);
     }
     if (protectedPush === 'leased' || (protectedPush === 'normal' && context.pushToProtected === 'ask')) {
         return { decision: 'ask', updates, protectedPush };
     }
-    doubt ??= found.doubts.find((candidate) => !candidate.gated || found.mentionsPush)?.reason;
+    const lineDoubt = found.doubts.find((candidate) => !candidate.gated || found.mentionsPush)?.reason;
+    doubt ??= lineDoubt === undefined ? undefined : doubted(lineDoubt);
     if (doubt !== undefined) {
-        return { decision: 'ask', updates, doubt };
+        return { decision: 'ask', updates, doubt: doubt.reason, ...reachedPart(doubt.reached) };
     }
     return protectedPush === undefined ? { decision: 'allow', updates: [] } : { decision: 'allow', updates, protectedPush };
 }

@@ -4,7 +4,6 @@ import { parseLedger } from "../../delivery/ledger.js";
 import { teamRequestsOf } from "../../delivery/line-requests.js";
 import { burstRushOf } from "../../delivery/line-rush.js";
 import { pipelineFrozenRefusal } from "../../delivery/pipeline-freezes.js";
-import { runRecordPathOf } from "../../delivery/detached-runs.js";
 import { deliveryPlaces, detachedDirOf, detachedLogOf } from "../../delivery/places.js";
 import { queueJson } from "./queue-json.js";
 import { passOf, PRE_PUSH_MAX_WAIT_MS, recordPass } from "../../delivery/push-pass.js";
@@ -25,6 +24,7 @@ import { errorMessage } from "../../core/guards.js";
 import { heldBackCredentials, withoutCredentials } from "../../core/child-env.js";
 import { MERGE_FLAGS, MERGE_SWITCHES } from "./merge-args.js";
 import { QUEUE_FLAGS, QUEUE_SWITCHES } from "./queue-args.js";
+import { afterRunOf, afterRunRefusal, refuseUnknownRun } from "./queue-after-run.js";
 import { DISPATCH_SWITCH, dispatch } from "./queue-dispatch.js";
 import { teamLineSampler } from "./queue-line-sampler.js";
 import { stepGuardRefusal } from "./queue-step-guards.js";
@@ -375,8 +375,9 @@ function detachedArgsOf(args, words, session, id, arrivedAt) {
 }
 /** Parks the queued step `run` as a `queue --detached-run` of this command's flags (`startDetached`). */
 function startQueueDetached(runtime, places, args, run) {
-    const { id, session, what, words, arrivedAt } = run;
-    return startDetached(runtime, places, { id, session, what, argv: detachedArgsOf(args, words, session, id, arrivedAt) });
+    const { id, session, what, words, arrivedAt, after } = run;
+    const argv = detachedArgsOf(args, words, session, id, arrivedAt);
+    return startDetached(runtime, places, after === undefined ? { id, session, what, argv } : { id, session, what, argv, after });
 }
 /**
  * What a parked step may run: a detached `queue`, and a detached `merge`, loaded only when one is parked, as a
@@ -561,6 +562,7 @@ export async function queue(args, runtime) {
     const request = requestOf(args, words, what);
     const declaredMb = declaredMbOf(args);
     const afterFlag = afterFlagOf(args.flags.get('after'));
+    const afterRun = afterRunOf(args);
     const detach = args.switches.has('detach');
     if (detach) {
         refuseDetachUsage(args);
@@ -595,12 +597,23 @@ export async function queue(args, runtime) {
         }
         await refuseUnstartable(runtime, gate, false);
         await refuseStaleInstall(runtime, request.kind, folder, say);
+        if (afterRun !== undefined) {
+            await refuseUnknownRun(runtime.files, detachedDirOf(delivery, kit.paths), afterRun, session);
+        }
         const id = detachedIdOf(runtime.clock.now(), runtime.pid);
-        return await startQueueDetached(runtime, detachedPlacesOf(kit, config, id), args, { id, session, what, words });
+        const start = { id, session, what, words };
+        return await startQueueDetached(runtime, detachedPlacesOf(kit, config, id), args, afterRun === undefined ? start : { ...start, after: afterRun });
     }
     const reporting = detachedId === undefined
         ? UNREPORTED
-        : await detachedReporting(runtime, kit, config, say, { command: 'queue', id: detachedId, session, what, log: detachedLogOf(delivery, kit.paths, detachedId), record: runRecordPathOf(detachedDirOf(delivery, kit.paths), detachedId) });
+        : await detachedReporting(runtime, kit, config, say, { command: 'queue', id: detachedId, session, what, log: detachedLogOf(delivery, kit.paths, detachedId), dir: detachedDirOf(delivery, kit.paths) });
+    // The dispatcher started it once the run it follows ended; it runs only if that run passed (T7656).
+    const notRun = afterRun === undefined || detachedId === undefined ? undefined : await afterRunRefusal(runtime.files, detachedDirOf(delivery, kit.paths), afterRun);
+    if (notRun !== undefined) {
+        say(`not run: ${notRun}`);
+        await reporting.notRun(notRun);
+        return EXIT.failed;
+    }
     const watching = detachedId === undefined ? await watchStarters(runtime, say) : unwatched();
     try {
         const step = { what, words, maxRunMinutes, watching, reporting, env: withoutCredentials(runtime.env, delivery.passEnv) };

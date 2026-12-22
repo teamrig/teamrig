@@ -1,9 +1,9 @@
 import { basename, dirname, join, posix, win32 } from 'node:path';
 import { claudeProjectSlug } from "./transcript-layout.js";
 /** Moves Claude Code's own folder (settings, plugins, transcripts) away from `~/.claude`. */
-const CONFIG_DIR = 'CLAUDE_CONFIG_DIR';
+export const CONFIG_DIR = 'CLAUDE_CONFIG_DIR';
 /** Moves Claude Code's temporary files, session scratchpads among them, away from the system's temporary folder. */
-const TEMP_DIR = 'CLAUDE_CODE_TMPDIR';
+export const TEMP_DIR = 'CLAUDE_CODE_TMPDIR';
 /** The folder Claude Code keeps a project's own files in, under the project folder or one of its worktrees. */
 const PROJECT_DIR = '.claude';
 /** The settings files in that folder, in the order Claude Code reads them, with whose each one is. */

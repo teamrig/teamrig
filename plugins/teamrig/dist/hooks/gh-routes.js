@@ -7,6 +7,7 @@ import { apiEndpointOf, endpointPath, ghCommandSlotOf } from "./gh-writes.js";
 const REPLY = '`teamrig issue reply <owner/name#n> --body-file <file>` comments on an issue or pull request';
 const CLOSE = '`teamrig issue close <owner/name#n> [--comment <text>]` closes an issue or pull request';
 const REOPEN = '`teamrig issue reopen <owner/name#n> [--comment <text>]` reopens a closed issue or pull request';
+const TRANSFER = '`teamrig issue transfer <owner/name#n> --to <owner/name> [--yes]` moves an issue to another of the team\'s repositories';
 const LABEL = '`teamrig issue label <owner/name#n> --add|--remove <label,...>` sets its labels';
 const ASSIGN = '`teamrig issue assign <owner/name#n> --add|--remove <login,...>` sets its assignees';
 const EDIT = `\`teamrig issue edit <owner/name#n> --body-file <file>\` replaces its body; ${LABEL}; ${ASSIGN}; ${CLOSE}; ${REOPEN}`;
@@ -29,6 +30,7 @@ export const GH_WRITE_ROUTES = new Map([
     ['pr close', CLOSE],
     ['issue reopen', REOPEN],
     ['pr reopen', REOPEN],
+    ['issue transfer', TRANSFER],
     ['issue edit', EDIT],
     ['pr edit', EDIT],
     ['issue create', OPEN_ISSUE],

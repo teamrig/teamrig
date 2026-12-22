@@ -53,6 +53,7 @@ import { sessionSettingsOf, windowWarningOf } from '../../refresh/window.ts';
 import { readContextTokens } from '../../refresh/usage.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { agedLogOf } from '../aged-logs.ts';
+import { handoverCaseLines } from '../case-draft.ts';
 import { contextSourceIfTold, hostHomeIfKnown, hostNameIfKnown, hostNameOf, leadLaunchFrom, modelsIfKnown, pathsIfKnown, transcriptsIfKept, transcriptsOf } from '../host.ts';
 import { openKit, renameDepsOf, rosterOf, rulesClockOf, teamZone, type Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
@@ -719,7 +720,8 @@ async function refreshStartOf(runtime: CliRuntime, kit: Kit, config: KitConfig, 
         ? await carriedLinesOf(runtime, store, id, state.transcript, start, teamZone(config, runtime))
         : [await carryRecordAt(runtime, store, id, start)].filter((line) => line !== undefined);
     const read = await readSinceNoteOf(runtime, kit, store, id, state?.phase === 'ready' ? state.at : undefined, teamZone(config, runtime));
-    return { note: [decision.note, ...carried, ...read].join('\n'), refreshed: true };
+    const cases = await handoverCaseLines(runtime, { config, paths: kit.paths }, id, store.handoverPath(id));
+    return { note: [decision.note, ...carried, ...read, ...cases].join('\n'), refreshed: true };
   } catch (error) {
     return { note: `${KIT_NAME} could not check for a refresh handover (${errorMessage(error)}); if you wrote one before a /clear, read it first.`, refreshed: false };
   }

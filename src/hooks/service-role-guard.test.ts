@@ -479,6 +479,9 @@ describe('config guard: every owner-gated key (T3083)', () => {
     assert.deepEqual(changedGatedKeys(text, JSON.stringify({ ...base, exec: undefined })), ['exec']);
     assert.deepEqual(changedGatedKeys(undefined, 'not json'), []);
     assert.ok(OWNER_GATED_KEYS.some((keyPath) => keyPath.join('.') === 'serviceRoles'));
+    // The owner's private words and the check's switch are the owner's to change (#3599 condition 6).
+    assert.ok(OWNER_GATED_KEYS.some((keyPath) => keyPath.join('.') === 'publicText'));
+    assert.deepEqual(changedGatedKeys(JSON.stringify({ sessions: [] }), JSON.stringify({ sessions: [], publicText: { enabled: false, words: [], allow: [] } })), ['publicText']);
   });
 
   it("names any write of a chat key or a chat connector's senders as gated (#2473 C1)", () => {
@@ -569,5 +572,25 @@ describe('host copies guard: the folder of checked terminal hosts teamrig runs (
     assert.equal(await decide(call('Write', { file_path: 'C:/u/.teamrig/teams/shop/handover/lead.md', content: '' })), undefined);
     assert.equal(await decide(call('Write', { file_path: 'C:/w/terminal-hosts/x.ts', content: '' })), undefined);
     assert.equal(await decide(call('Bash', { command: 'ls terminal-hosts' })), undefined);
+  });
+});
+
+describe('service-role guard: what a refused edit names, for refusal triage (T7454)', () => {
+  async function reachedOf(payload: JsonRecord): Promise<readonly string[] | undefined> {
+    const reply = await serviceRoleGuardReply(hookEventOf(payload, 'win32'), env());
+    assert.equal(reply?.verdict?.kind, 'deny', JSON.stringify(payload));
+    return reply.verdict.reached;
+  }
+
+  it('names the exec log, the host copy or the config file an edit writes, as the call spells it', async () => {
+    assert.deepEqual(await reachedOf(call('Write', { file_path: 'C:/w/log-link.jsonl', content: '' })), ['C:/w/log-link.jsonl']);
+    const hostCopy = 'C:/u/.teamrig/teams/shop/terminal-hosts/ab12/host.exe';
+    assert.deepEqual(await reachedOf(call('Write', { file_path: hostCopy, content: '' })), [hostCopy]);
+    const added = { old_string: '"alpha"\n      ]', new_string: '"alpha",\n        "bravo"\n      ]' };
+    assert.deepEqual(await reachedOf(call('Edit', { file_path: CONFIG, ...added })), [CONFIG]);
+  });
+
+  it('names nothing for a shell line, whose writes cannot be told from its reads', async () => {
+    assert.equal(await reachedOf(call('Bash', { command: 'teamrig roles grant github --holder alpha' })), undefined);
   });
 });

@@ -38,7 +38,9 @@ export const PRIVATE_SHAPES: readonly PrivateShape[] = [
   {
     id: 'email',
     description: 'e-mail address',
-    pattern: /[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})\b/g,
+    // 64 characters is the longest local part an address may have. The bound keeps a long run with no `@` linear to
+    // read; an over-long run before an `@` still matches, from its last 64 characters.
+    pattern: /[A-Za-z0-9._%+-]{1,64}@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})\b/g,
     isAllowed: isAllowedEmail,
   },
   {
@@ -50,7 +52,9 @@ export const PRIVATE_SHAPES: readonly PrivateShape[] = [
   {
     id: 'internal-host',
     description: 'internal host name',
-    pattern: /\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:internal|intranet|corp)\b/g,
+    // 63 characters is the longest label a host name may have, so a longer unbroken run before the ending is none. The
+    // bounds keep a long run of labels linear to read; a name of more labels still matches, from its last ones.
+    pattern: /\b[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,8}\.(?:internal|intranet|corp)\b/g,
   },
 ];
 

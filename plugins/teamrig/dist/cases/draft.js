@@ -20,7 +20,7 @@ export function doneCaseKind(facts) {
     return facts.ownerDecided ? 'decision' : undefined;
 }
 /** A text cut to `max` characters, so a long note never makes a header the schema refuses. */
-function cut(text, max) {
+export function cut(text, max) {
     const one = text.replace(/\s+/g, ' ').trim();
     return one.length <= max ? one : `${one.slice(0, max - 1)}…`;
 }

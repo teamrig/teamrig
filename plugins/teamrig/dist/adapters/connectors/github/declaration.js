@@ -44,6 +44,7 @@ export const declaration = {
         'tracker.edit-body': SUPPORTED,
         'tracker.close': SUPPORTED,
         'tracker.reopen': SUPPORTED,
+        'tracker.transfer': SUPPORTED,
         'tracker.labels': SUPPORTED,
         'tracker.status-push': SUPPORTED,
         'tracker.assign': SUPPORTED,

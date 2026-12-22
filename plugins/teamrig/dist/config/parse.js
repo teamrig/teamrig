@@ -21,7 +21,7 @@ import { PREFIX_PATTERN } from "../readonly-shell/rules.js";
 import { CORE_RULE_KEYS, isCoreRuleKey } from "../rules/keys.js";
 import { isNeedKind, NEED_KINDS } from "../tabs/need-kind.js";
 import { isNoticeKind, NOTICE_KINDS } from "../chat/kind.js";
-import { DEFAULT_ALERTS, DEFAULT_BUDGET, DEFAULT_BURST, DEFAULT_RUSH, DEFAULT_REPLIES, DEFAULT_COMMITS, DEFAULT_CONTEXT_FILES, DEFAULT_MEMORY, DEFAULT_FREEZES, DEFAULT_DECISIONS, DEFAULT_DELIVERY_WAIT, DEFAULT_CHECK_TIMEOUT_SECONDS, DEFAULT_PASS_ENV, DEFAULT_GITHUB, DEFAULT_SYNC, DEFAULT_ISSUE_FIELDS, DEFAULT_QUEUE, DEFAULT_HIRING, DEFAULT_EXEC, DEFAULT_CHANGES, DEFAULT_LEVELS, DEFAULT_LOCK, DEFAULT_LEAD_BOUNDARY, DEFAULT_TURN_LOG, DEFAULT_NEEDS_YOU, DEFAULT_CHAT, DEFAULT_MEETING_NOTICES, DEFAULT_LOOPS, DEFAULT_MERGE_REMOTE, DEFAULT_MERGE_CHECKS, DEFAULT_MESSAGES, DEFAULT_HEADROOM, DEFAULT_IDLE, DEFAULT_OPEN, DEFAULT_OWNER_GATES, DEFAULT_PLUGIN_DIRS, DEFAULT_SECURITY_GATES, DEFAULT_HOSTS, DEFAULT_COMMIT_GUARD, DEFAULT_DB_WRITE_GUARD, DEFAULT_SECRET_GUARD, DEFAULT_PACKAGE_GUARD, DEFAULT_PERMISSIONS, DEFAULT_POLICY, DEFAULT_PROMPTS, DEFAULT_PUSH_GUARD, DEFAULT_READONLY_SHELL, DEFAULT_REFRESH, DEFAULT_REGISTER, DEFAULT_SCALE_OUT, DEFAULT_SESSION_SHARE, DEFAULT_SKILLS, DEFAULT_STATUS_LINE, DEFAULT_PRIORITIES, DEFAULT_STACK_CHECK, DEFAULT_STEPS, DEFAULT_TESTS, DEFAULT_WAKE, DEFAULT_STABLE_PERIODS, DEFAULT_BRANCHES, DEFAULT_MEETING, QUEUE_TTL_MARGIN_MINUTES, DEFAULT_UI, DEFAULT_OWNER, } from "./defaults.js";
+import { DEFAULT_ALERTS, DEFAULT_BUDGET, DEFAULT_BURST, DEFAULT_RUSH, DEFAULT_REPLIES, DEFAULT_COMMITS, DEFAULT_CONTEXT_FILES, DEFAULT_MEMORY, DEFAULT_FREEZES, DEFAULT_DECISIONS, DEFAULT_DELIVERY_WAIT, DEFAULT_CHECK_TIMEOUT_SECONDS, DEFAULT_PASS_ENV, DEFAULT_GITHUB, DEFAULT_SYNC, DEFAULT_ISSUE_FIELDS, DEFAULT_QUEUE, DEFAULT_HIRING, DEFAULT_EXEC, DEFAULT_CHANGES, DEFAULT_LEVELS, DEFAULT_LOCK, DEFAULT_LEAD_BOUNDARY, DEFAULT_TURN_LOG, DEFAULT_NEEDS_YOU, DEFAULT_CHAT, DEFAULT_MEETING_NOTICES, DEFAULT_LOOPS, DEFAULT_MERGE_REMOTE, DEFAULT_MERGE_CHECKS, DEFAULT_MESSAGES, DEFAULT_HEADROOM, DEFAULT_IDLE, DEFAULT_OPEN, DEFAULT_OWNER_GATES, DEFAULT_PLUGIN_DIRS, DEFAULT_SECURITY_GATES, DEFAULT_HOSTS, DEFAULT_COMMIT_GUARD, DEFAULT_DB_WRITE_GUARD, DEFAULT_SECRET_GUARD, DEFAULT_PUBLIC_TEXT, DEFAULT_PACKAGE_GUARD, DEFAULT_PERMISSIONS, DEFAULT_POLICY, DEFAULT_PROMPTS, DEFAULT_PUSH_GUARD, DEFAULT_READONLY_SHELL, DEFAULT_REFRESH, DEFAULT_REGISTER, DEFAULT_SCALE_OUT, DEFAULT_SESSION_SHARE, DEFAULT_SKILLS, DEFAULT_STATUS_LINE, DEFAULT_PRIORITIES, DEFAULT_STACK_CHECK, DEFAULT_STEPS, DEFAULT_TESTS, DEFAULT_WAKE, DEFAULT_STABLE_PERIODS, DEFAULT_BRANCHES, DEFAULT_MEETING, QUEUE_TTL_MARGIN_MINUTES, DEFAULT_UI, DEFAULT_OWNER, } from "./defaults.js";
 import { OWNER_PROOF_ADAPTERS, isOwnerProofAdapterId } from "../owner-proof/port.js";
 import { SIGNATURE_ALGORITHMS, isSignatureAlgorithm, pinKeyProblem } from "../owner-proof/pin.js";
 import { isApprovalWord, isEffort, isModel, isSandboxName, isTerminalName } from "./launch.js";
@@ -438,6 +438,7 @@ export function parseConfig(raw, above) {
         commitGuard: { skipHooks: parseSkipHooks(read, read.section(raw, 'commitGuard', '')) },
         prompts: parsePrompts(read, read.section(raw, 'prompts', '')),
         secretGuard: parseSecretGuard(read, read.section(raw, 'secretGuard', '')),
+        publicText: parsePublicText(read, read.section(raw, 'publicText', '')),
         dbWriteGuard: parseDbWriteGuard(read, read.section(raw, 'dbWriteGuard', '')),
         commits: parseCommits(read, read.section(raw, 'commits', '')),
         delivery: parseDelivery(read, read.section(raw, 'delivery', '')),
@@ -2279,6 +2280,18 @@ function parseSecretGuard(read, raw) {
         fixtureSkip: read.boolean(raw, 'fixtureSkip', path, defaults.fixtureSkip),
     };
 }
+function parsePublicText(read, raw) {
+    const path = 'publicText';
+    const defaults = DEFAULT_PUBLIC_TEXT;
+    const { publicTextWords, publicTextAllow } = CONFIG_LIMITS;
+    return {
+        enabled: read.boolean(raw, 'enabled', path, defaults.enabled),
+        words: read.stringList(raw, 'words', path, defaults.words, shortLine(publicTextWords.maxLength, isPublicWord), publicTextWords.maxItems),
+        allow: read.stringList(raw, 'allow', path, defaults.allow, shortLine(publicTextAllow.maxLength, isPublicWord), publicTextAllow.maxItems),
+    };
+}
+/** A word or phrase with a letter or digit in it: one of only spaces or marks would match everywhere or nowhere. */
+const isPublicWord = (value) => (/[\p{L}\p{N}]/u.test(value) ? undefined : 'expected a word or phrase with a letter or digit in it');
 /** A glob with something to match after its `!`. */
 const isSecretGlob = (value) => (value.replace(/^!/, '').trim() === '' ? 'expected a glob, with a leading ! to keep a path readable' : undefined);
 /** A regular expression with something to match after its `!`, which does what `keeps` says. */

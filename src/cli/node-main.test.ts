@@ -1,7 +1,16 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { FakeGitHooks } from '../testing/fake-git-hooks.ts';
-import { lazyGitHooks } from './node-main.ts';
+import { lazyGitHooks, nodeRuntimeOf, type NodeEntry, type NodeProcessContext } from './node-main.ts';
+
+const QUIET_ENTRY: NodeEntry = {
+  out: { stdout: () => undefined, stderr: () => undefined },
+  script: 'main.js',
+  readStdin: () => Promise.resolve(''),
+};
 
 /** A fake port and a loader that counts how often it was called. */
 function counted(): { fake: FakeGitHooks; loads: () => number; load: () => Promise<FakeGitHooks> } {
@@ -45,5 +54,33 @@ describe('lazyGitHooks', () => {
     const hooks = lazyGitHooks(load);
     await Promise.all([hooks.place('/a'), hooks.mode('/b'), hooks.isLink('/c')]);
     assert.equal(loads(), 1);
+  });
+});
+
+describe('nodeRuntimeOf', () => {
+  it("takes the caller's environment, folder, parent process and shim line from its context, the process's own pid kept", async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'teamrig-context-'));
+    try {
+      const context: NodeProcessContext = {
+        env: { ...process.env, TEAMRIG_CONTEXT_PROBE: 'from the caller' },
+        cwd: folder,
+        callerPid: 424242,
+        parentPid: 434343,
+        cmdShimLine: 'teamrig list',
+      };
+      const runtime = await nodeRuntimeOf(QUIET_ENTRY, context);
+      assert.equal(runtime.env, context.env);
+      assert.equal(runtime.cwd, folder);
+      assert.equal(runtime.cmdShimLine, 'teamrig list');
+      assert.equal(runtime.sessionProcesses.parentPid, 434343);
+      assert.equal(runtime.pid, process.pid);
+      // A program the run starts with no environment or folder of its own takes the caller's, not this process's.
+      const print = ['-e', 'process.stdout.write(`${process.env.TEAMRIG_CONTEXT_PROBE ?? "unset"}|${process.cwd()}`)'];
+      const [probe, cwd] = (await runtime.run({ program: process.execPath, args: print })).stdout.split('|');
+      assert.equal(probe, 'from the caller');
+      assert.equal(realpathSync(cwd ?? ''), realpathSync(folder));
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });

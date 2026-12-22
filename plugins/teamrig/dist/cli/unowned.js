@@ -1,5 +1,8 @@
 import { clipEnd } from "../core/clip.js";
+import { isAbsolute } from 'node:path';
 import { KIT_NAME } from "../core/home.js";
+import { homeRelative } from "../core/paths.js";
+import { ACTIVE_STATUSES } from "../register/model.js";
 import { formatFinding } from "../doctor/doctor.js";
 import { formatSkillFlag } from "../skills/lint.js";
 import { formatIdlePassTrouble } from "./idle-pass-log.js";
@@ -27,6 +30,12 @@ import { formatIdlePassTrouble } from "./idle-pass-log.js";
  */
 /** The most of a warning's text its inbox line carries; `check --all` prints it in full. */
 export const UNOWNED_NOTICE_CHARS = 300;
+/**
+ * The budgets on one file, the memory index: a task naming that file covers its warning. The other budgets total many
+ * files (every instructions file, every skill folder), which a task names for its own reasons ("add a rule to" one,
+ * any task about one skill), so only the config key covers such a warning (#814).
+ */
+const ONE_FILE_BUDGETS = new Set(['maxMemoryIndexChars']);
 function findingWarning(finding) {
     const text = formatFinding(finding);
     switch (finding.kind) {
@@ -35,7 +44,12 @@ function findingWarning(finding) {
         case 'deny-missing':
             return { key: 'permissions deny-missing', source: "the secret deny check of the AI CLI's deny rules", text };
         default:
-            return { key: `context ${finding.budget}`, source: `the context check [contextFiles.${finding.budget}]`, text };
+            return {
+                key: `context ${finding.budget}`,
+                source: `the context check [contextFiles.${finding.budget}]`,
+                text,
+                names: [`contextFiles.${finding.budget}`, ...(ONE_FILE_BUDGETS.has(finding.budget) ? (finding.paths ?? []) : [])],
+            };
     }
 }
 function skillWarning(flag, skillsDir) {
@@ -55,6 +69,38 @@ export function splitUnowned(findings, skills, sessions, skillsDir) {
         skills: skills.filter(owned),
         unowned: [...findings.map(findingWarning), ...skills.filter((flag) => !owned(flag)).map((flag) => skillWarning(flag, skillsDir))],
     };
+}
+/**
+ * The warnings an open task already covers, each with the first such task in `tasks`' order, and the rest, still
+ * unowned. A task covers a warning when its title or description names one of the warning's names, a file under
+ * `userHome` by its full path or as `~/...`; a done or dropped
+ * task covers nothing, so a warning that comes back after its fix is told again.
+ */
+export function coverUnowned(warnings, tasks, userHome) {
+    const open = [...tasks].filter((task) => ACTIVE_STATUSES.includes(task.status));
+    // A task names a file under the home folder as `~/...` as often as by its full path (`homeRelative`).
+    const formsOf = (name) => (isAbsolute(name) ? [name, homeRelative(name, userHome)] : [name]);
+    const unowned = [];
+    const covered = [];
+    for (const warning of warnings) {
+        const names = (warning.names ?? []).flatMap(formsOf);
+        const task = open.find(({ title, description }) => names.some((name) => title.includes(name) || (description ?? '').includes(name)));
+        if (task === undefined) {
+            unowned.push(warning);
+        }
+        else {
+            covered.push({ warning, task });
+        }
+    }
+    return { unowned, covered };
+}
+/** `COVERED 1 warning(s) an open task already covers, so no new task: ...`, the heading `check` puts over them. */
+export function coveredHeading(count) {
+    return `COVERED ${count} warning(s) an open task already covers, so no new task: work them in that task`;
+}
+/** `from the context check [contextFiles.maxMemoryIndexChars]: WARN context-size ...; covered by T<n> (alpha)`. */
+export function coveredRow({ warning, task }) {
+    return `${unownedRow(warning)}; covered by ${task.id} (${task.owner})`;
 }
 /** `UNOWNED 2 warning(s) no session owns, so they go to the lead (lead): ...`, the heading `check` prints over them. */
 export function unownedHeading(count, lead) {

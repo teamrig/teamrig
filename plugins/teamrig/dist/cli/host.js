@@ -279,6 +279,27 @@ export function childEnvOf(runtime) {
         toolOutput: [...new Set(launchers.flatMap(({ childEnv }) => childEnv.toolOutput ?? []))],
     };
 }
+/**
+ * The host variables a hook call to a resident teamrig carries from its client (T7567, tr-security's M2), each name
+ * once: every shipped and the running host's marks and identity, what a parked step keeps, the modes, tool-output and
+ * folder variables. What the hook's own process would read of its host. A host's login and the session's other
+ * variables (its messaging socket and token, a CSRF token) stay out: no teamrig code reads them, they only strip them
+ * from what a run starts, and a variable the run never had needs no stripping.
+ */
+export function hookCallVariablesOf(runtime) {
+    const named = [
+        ...declaredOf(runtime).flatMap(({ marks, identity }) => [...marks, ...identity]),
+        ...launchersOf(runtime).flatMap(({ childEnv, variables }) => [
+            ...variables.marks,
+            ...variables.identity,
+            ...childEnv.parked,
+            ...(childEnv.modes ?? []),
+            ...(childEnv.toolOutput ?? []),
+            ...(childEnv.folders ?? []),
+        ]),
+    ];
+    return [...new Set(named)];
+}
 /** What a tab or split opens with: this run's own, and the host variables the new tab must not inherit of it (T7479). */
 export function tabOpenerOf(runtime) {
     return { ...runtime, hostVariables: childEnvOf(runtime) };

@@ -86,7 +86,11 @@ export function unansweredOf(end: GitEnd): string | undefined {
   return undefined;
 }
 
-/** One git run with `timeout` as its limit, stretched by `$TEAMRIG_TIME_SCALE` (time-limit.ts). */
+/**
+ * One git run with `timeout` as its limit, stretched by `$TEAMRIG_TIME_SCALE` (time-limit.ts). Own process on purpose:
+ * git takes the machine's environment with its repository and prompt variables cut (gitEnvironment), so no session's
+ * variable changes its answer.
+ */
 export function runGit(dir: string, args: readonly string[], timeout: number = QUERY_TIMEOUT_MS): GitRun {
   const result = spawnSync('git', [...GIT_HARDENING_ARGS, ...args], { cwd: dir, windowsHide: true, env: gitEnvironment(process.env), encoding: 'utf8', timeout: scaledLimitMs(timeout), maxBuffer: 16 * 1024 * 1024 });
   const unanswered = unansweredOf(result);
@@ -138,6 +142,7 @@ const GIT_QUERIES = queriesBy(runGit);
 /**
  * A query fed `input` on stdin whose stdout is kept as bytes, for an answer that counts its lengths in bytes, such as
  * `git cat-file --batch` (T4035); asked again once when git stalled on it, and undefined unless git exits 0.
+ * Own process on purpose: git takes the machine's environment, as {@link runGit} says.
  */
 export function queryBytes(dir: string, args: readonly string[], input: string, maxBuffer: number): Buffer | undefined {
   const result = againIfUnanswered(() => {

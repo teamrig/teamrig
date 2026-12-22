@@ -315,7 +315,7 @@ describe('runCli: the task register', () => {
     assert.match(result.stdout[0] ?? '', /^REFUSED no team config at /);
   });
 
-  it('reads through a config with problems but refuses to write through it', async () => {
+  it('reads through a config with a problem on a permissions key but refuses to write through it', async () => {
     const kit = new CliHarness({ ...TEAM, pushGuard: { protectedBranches: 'main' } });
     const listed = await kit.run(['list', '--session', 'alpha']);
     assert.equal(listed.code, EXIT.ok);
@@ -323,7 +323,14 @@ describe('runCli: the task register', () => {
 
     const added = await kit.run(['add', '--title', 'x', '--description', 'what and why', '--priority', 'p1', '--session', 'alpha']);
     assert.equal(added.code, EXIT.refused);
-    assert.match(added.stdout[0] ?? '', /^REFUSED the team config has 1 problem\(s\)/);
+    assert.match(added.stdout[0] ?? '', /^REFUSED the team config has 1 problem\(s\) on a permissions key \(first: pushGuard.protectedBranches/);
+  });
+
+  it('writes through a config whose only problem is a resource key, warning that it reads as its default (#3768)', async () => {
+    const kit = new CliHarness({ ...TEAM, open: { headroom: { closeIdleMinutes: 0 } } });
+    const added = await kit.run(['add', '--title', 'x', '--description', 'what and why', '--priority', 'p1', '--session', 'alpha']);
+    assert.equal(added.code, EXIT.ok, added.stdout.join('\n'));
+    assert.match(added.stderr[0] ?? '', /^WARN config: 1 problem\(s\), defaults used \(first: open.headroom.closeIdleMinutes/);
   });
 
   it('reads a config from a newer teamrig best-effort but never writes through it', async () => {
@@ -958,6 +965,16 @@ describe('runCli: hook secret-guard', () => {
     assert.equal(decisionOf(await kit.run(['hook', 'secret-guard'], { ...run, stdin: read(join(userHome, '.teamrig', 'serve.json')) })), 'deny', 'the default place');
     assert.equal(decisionOf(await kit.run(['hook', 'secret-guard'], { ...run, stdin: bash('cat ~/.teamrig/serve.json') })), 'deny', 'cat at the default place');
     assert.deepEqual((await kit.run(['hook', 'secret-guard'], { ...run, stdin: read(join(KIT, 'current.json')) })).stdout, [], 'the rest of the kit home stays readable');
+  });
+
+  it("refuses a Read and a shell read of serve's hook key, so no tool call can sign a hook answer (T7567, M1)", async () => {
+    const kit = new CliHarness();
+    const userHome = resolve(USER_HOME);
+    const run: RunOptions = { userHome, platform: process.platform };
+    const key = join(KIT, 'serve-hook.key');
+    assert.equal(decisionOf(await kit.run(['hook', 'secret-guard'], { ...run, stdin: read(key) })), 'deny');
+    assert.equal(decisionOf(await kit.run(['hook', 'secret-guard'], { ...run, stdin: bash(`cat ${key.replaceAll('\\', '/')}`) })), 'deny');
+    assert.equal(decisionOf(await kit.run(['hook', 'secret-guard'], { ...run, stdin: bash('cat ~/.teamrig/serve-hook.key') })), 'deny', 'cat at the default place');
   });
 
   it('keeps to the default place when CLAUDE_CONFIG_DIR is blank', async () => {

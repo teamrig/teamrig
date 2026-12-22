@@ -952,6 +952,10 @@ too, and any session's `start` posts the lead one inbox line per warning it was 
 start; `state/unowned-notices.json` remembers which and when a start last saw each, so a warning is told again only
 after no start saw it for a day and it comes back (whether a start sees one depends on its project folder and newest
 transcript).
+A context warning an open task of the team already names shows under COVERED with that task instead, and does not go
+to the lead, so it asks for no second task: the task's title or description names the warning's config key (such as
+`contextFiles.maxClaudeMdChars`) or, for the memory index alone, its file, by its full path or as `~/...`. A done or
+dropped task covers nothing, so a warning that comes back after its fix is UNOWNED again.
 By default it prints a short form
 within 3,000 characters: each kind with its count (and its detail when every flag of it shares one), at most 5
 of its tasks as short rows, then `+N more`; the same for skill flags. `--all` prints every flag in full.
@@ -1397,8 +1401,34 @@ CONFIRMED C4 (bug) Fix the blank-row skip
 ```
 
 Refused, writing nothing: another session (`REFUSED C4 is confirmed by its owning session, api, not web`), a record
-confirmed already (`REFUSED C4 is confirmed already`), and an id with no readable record (`REFUSED there is no
-readable case record C9`).
+confirmed or dropped already (`REFUSED C4 is confirmed already`), and an id with no readable record (`REFUSED there
+is no readable case record C9`).
+
+### teamrig case drop
+
+Turns a draft case record down, in one step, by adding why it is no lesson to keep; only the owning session may, as
+for `case confirm`. The record becomes `dropped`: its file stays, so what was proposed and turned down stays readable,
+and recall skips it. Only a draft is dropped: a confirmed record never is, nor a dropped one again.
+
+Flags:
+
+- `--session <id|name>`: the caller: the owning session.
+- `--why "<why not>"`: required: 1 to 2000 characters, no secret; it fills the record's `## Why` section.
+
+Example:
+
+```sh
+teamrig case drop C5 --why "A one-off typo, nothing to repeat" --session api
+```
+
+Output:
+
+```text
+DROPPED C5 (decision) Keep the old parser
+```
+
+Refused, writing nothing: another session (`REFUSED C5 is dropped by its owning session, api, not web`), a record
+confirmed or dropped already (`REFUSED C5 is dropped already`), and an id with no readable record.
 
 ### teamrig goal add
 
@@ -2217,6 +2247,34 @@ Output:
 ACCESS acme: writes with the token saved as teamrig-gh-acme
 COMMENTED acme/web#12
 REOPENED acme/web#12
+```
+
+### teamrig issue transfer
+
+Moves one issue to another of the team's repositories, with the same access and checks as `teamrig issue close`, the
+thread as your session read it among them. Both repositories are reached for a write first; without `--yes` it only
+says the move (`WOULD MOVE`). The host moves an issue only between repositories of one owner, never a change request
+and never from a private repository to a public one: each is refused before anything is written. The issue's number
+is new in its new repository, so every task holding the old ref then holds the new one (`REF` lines); a task the
+register refuses is named with the `teamrig update <id> --ref` that sets it. A tracker that cannot move an issue is
+refused. Exit 1 when it failed, 2 when refused, else 0.
+
+Flags:
+
+- `--session <id|name>`: the caller, a session of the team.
+- `--to <owner/name>`: the repository to move it to, one of the team's.
+- `--yes`: move it; without it, the move is only said.
+
+Example:
+
+```sh
+teamrig issue transfer acme/web#12 --to acme/ui --yes
+```
+
+Output:
+
+```text
+MOVED acme/web#12 -> acme/ui#40
 ```
 
 ### teamrig issue label
@@ -4521,6 +4579,13 @@ names are machine-wide.
 - `hiring.policy`: `off` refuses every hire; `owner` (the default) needs `--approved-by "<who>"`, after you ask
   the owner; `lead` lets the lead hire; `automatic` is `lead`, and a hired session whose last
   open task closes is asked once, at its next turn end, to write its handover, never to retire.
+- Under `owner`, once the owner enrolled a key (`owner.proof`), the owner's key approves a hire, not a typed name:
+  `--approved-by` is refused, and `--yes` runs only in the owner's own terminal (refused under `$CLAUDECODE` and where
+  an agent's run cannot be told), `--session` naming the hiring lead. The key signs the hire as planned, its review
+  day and launch filled in; a declined, turned-down or unverified proof writes nothing, and a hire or team changed
+  while the key was asked refuses the write. The hire records "the owner's key" as its approver. Without `--yes` any
+  run shows it. A keep takes no key, as it adds no session. While no key is enrolled, a hire under `owner` ends with a
+  NOTE that only a typed name approved it.
 - No cap counts hires; one the host has no room for starts home (below). A hire has no fixed daily budget: like any
   session, its part of the team's follows its share and queued work ([teamrig budget](#teamrig-budget)).
 - Its review day is `--review`, else `hiring.reviewDays` (7) days on.
@@ -4541,7 +4606,7 @@ names are machine-wide.
 - A burst hire (`--burst`) is for the burst in force ([teamrig burst start](#teamrig-burst-start)), within that burst's
   `--hires`. It runs on the lead's model at no lower effort: another `--model` or a lower
   `--effort` is refused. Under `hiring.policy` `owner` the burst's approver approves it unless `--approved-by`
-  names one. `teamrig check` flags it RETIRE-DUE once the burst is over.
+  names one; once an owner key is enrolled, the owner's key signs each burst hire, as a burst's approver is typed. `teamrig check` flags it RETIRE-DUE once the burst is over.
 
 Hiring a retired id again is a rehire: the same command. It shows the retire it comes back
 from and its handover, and measures its last Claude Code session (the one that last ran `inbox read` as it): it can
@@ -4560,9 +4625,11 @@ Flags:
 - `--model <model>`: the model it starts on; the lead's own by default. A name the host does not run is refused.
 - `--effort <level>`: the effort it starts at; the lead's own by default.
 - `--review <YYYY-MM-DD>`: its review day, or the new one of a hired session kept.
-- `--approved-by "<who>"`: who approved it; needed under `hiring.policy` `owner`.
+- `--approved-by "<who>"`: who approved it; needed under `hiring.policy` `owner` while no owner key is enrolled,
+  refused once one is.
 - `--burst`: hire it for the burst in force.
-- `--yes`: write it.
+- `--yes`: write it; under `hiring.policy` `owner` with an owner key enrolled, in the owner's own terminal, after the
+  owner's key signed it.
 
 Example:
 
@@ -7996,7 +8063,7 @@ WROTE /home/me/<host home>/skills/teamrig: inserted 15, unchanged 0, changed 0, 
 ### teamrig install
 
 Sets teamrig up on this machine in one run, in eleven steps, each under its own `STEP` line: the prerequisites
-(Node.js, git, each AI CLI's version), each problem a `FAILED` line naming its fix while the other steps still run;
+(Node.js, git, each AI CLI's version), each problem a `FAILED` line naming its fix;
 the kit, as `teamrig kit install` does (the release `--tag` and `--commit` name copied into the kit home, its launcher
 written and `teamrig` put on your PATH), or `UNCHANGED` when the kit home already runs this version; then every AI CLI
 teamrig ships an adapter for, as `teamrig setup hosts` does, or only the one `--host` names; then the task UI for
@@ -8041,12 +8108,17 @@ prompt, so the key never passes teamrig); and the owner key, where the team has 
 owner proof adapter can make one, as `teamrig owner enrol --yes` does. Outside a team one `NOTE` names the key and
 owner commands for later. An input chosen before is `UNCHANGED` and never asked again; one you skip or leave
 unanswered is a `PENDING` line naming the command that does it. With `--yes` nobody is asked: kit auto-update is
-turned on (`stable`) and the keys are `PENDING`. Last, `STEP hand-off` names what the install could not do for you:
+turned on (`stable`) and the keys are `PENDING`. `STEP self-check` then reads back what a writing run set up, so a
+step that went wrong unseen fails the install rather than leaving an AI CLI that runs without teamrig: the kit home runs
+a current, intact version with its launcher, your PATH as a new terminal gets it holds the kit's `bin` folder, and each
+AI CLI on this machine has teamrig as `teamrig setup hosts` set it up (its plugin list holds teamrig's plugin, or its
+own hooks file holds teamrig's hooks). Each part that is not there is a `FAILED` line with its fix; all there is one
+`OK` line; a preview only says what it will read. Last, `STEP hand-off` names what the install could not do for you:
 after a writing run, each problem `teamrig doctor` finds as a `MISSING` line with its fix (or one `OK` line), then
 `BY HAND`, numbered in the order to take them: each AI CLI's own steps (sign in, trust a folder or its hooks), the
 plugin reload in a session opened before the install, a new terminal (one opened before keeps its old PATH), and each
-one-time step the team's config waits on, with what to type. It only reads, and never fails the run. A kit step that fails skips every step after it, which
-run on the kit. Any failure exits 1; a run with nothing left to do prints only `UNCHANGED` and `n/a` lines. Without `--yes` it shows each step and writes nothing; in your own terminal it then asks one yes
+one-time step the team's config waits on, with what to type. It only reads, and never fails the run. A failed step stops a writing run there: each step after it is a `SKIPPED` line naming the step it stopped at, so nothing builds on a machine half set up. A preview runs on past a failure, skipping only the steps that run on a failed kit.
+Any failure exits 1. A writing run's last line is its verdict: `PASS`, or `FAILED` naming the step it stopped at, as an AI CLI started before the install passes may run without teamrig; a failed preview's names each step that would fail. A run with nothing left to do prints only `UNCHANGED` and `n/a` lines before its `PASS`. Without `--yes` it shows each step and writes nothing; in your own terminal it then asks one yes
 (`Install teamrig <version> as shown?`) and goes on with it, so you type one command and answer once. It installs the
 code every host's guards run and writes their hooks, so only the person writes it: `--yes` is refused where an agent
 runs it, and an agent's run ends at the preview with a `NOTE` naming the command to type.
@@ -8107,6 +8179,8 @@ STEP restore
 STEP inputs
   ASK kit auto-update: whether a session start installs each new verified release itself, on (the stable channel) by default
   NOTE no team here: a team's repository keys and owner key are asked by teamrig key add <owner> and teamrig owner enrol in its project
+STEP self-check
+  PREVIEW the self-check reads back what the install wrote: the kit home, your PATH and teamrig in each AI CLI
 STEP hand-off
   PREVIEW the install's own checks run once it has written, each problem named with its fix
   BY HAND, in this order:
@@ -8381,6 +8455,30 @@ OK no secret in the commit message
 
 A secret is `REFUSED` (exit 2), named by its message line; a message file that is not there is `FAILED` (exit 1).
 
+### teamrig secrets file
+
+Finds the secrets a whole file holds, for a file no git hook scans: a test fixture, an eval scenario, a file about to be
+shared. It judges the file as the secret redactor judges a tool's output of it: the built-in shapes, the team's
+`register.secretPatterns`, and the value of a variable the secret guard calls secret (`secretGuard.envNames` added
+inside a team). Unlike `secrets message`, a commit's cut line does not end the scan. It needs no repository.
+
+Flags: none.
+
+Example:
+
+```sh
+teamrig secrets file evals/scenario.md
+```
+
+Output:
+
+```text
+OK no secret in evals/scenario.md
+```
+
+A secret is `REFUSED` (exit 2), named by the file's line and its shape, never by value; a file that is not there is
+`FAILED` (exit 1).
+
 ### teamrig secrets pushed
 
 For a git pre-push hook: finds the secrets the pushed commits add, in their patches and messages, and the messages of
@@ -8416,6 +8514,32 @@ reads them too (`git lfs pre-push`, a CI gate) reads them once and gives each st
 updates=$(cat)
 printf '%s\n' "$updates" | teamrig secrets pushed "$1" || exit 1
 printf '%s\n' "$updates" | git lfs pre-push "$@"
+```
+
+### teamrig public-text check
+
+Reads a file, or stdin with no file (or `-`), for the private text it holds before it goes to a public place: the
+owner's `publicText.words` (whole words, any case, less `publicText.allow`), the team's session names as a post
+could name them, task ids, and the private shapes (a home path, an email, an IP, an internal host name). It reads the
+same list as the exec guard's public-text check, found from the folder as the guards find their team; outside a team
+it reads task ids and the shapes alone. Each hit is named by its kind and line:column, never by its text, so the
+output never repeats what it keeps out. Exit 1 on a hit, else 0.
+
+Flags: none.
+
+Example, with the owner's word `Bluefin Labs` in `publicText.words`:
+
+```sh
+teamrig public-text check reply.md
+```
+
+Output:
+
+```text
+FOUND 2 private match(es) in /work/app/reply.md, named by kind and place, never by text:
+  owner word at 1:11
+  task id at 2:10
+Fix: reword each, or post it to the team's private tracker instead.
 ```
 
 ### teamrig stamp commit
@@ -8897,6 +9021,16 @@ ledger and `a teamrig guard refused its line: <the guard's reason>` as its end l
 who runs it (a privileged command's review run, a lead's push to a protected branch) is refused from a detached run:
 run it in the foreground.
 
+A chain of detached steps (a check, then the push it clears) wakes its session once, not at every step: queue the
+first with `--detach`, then each next one with `--detach --after-run <id>`, the id the step before it printed
+(`QUEUED <id>`). A step queued so stays parked, holding no place, memory or ship slot, until that run ends, and the
+dispatcher never drops it. When the run before it passed (`DONE`), that run's end line wakes no one and says
+`next: <id> runs now`, and the step joins the line. When it failed, timed out, was refused or died with no end of
+its own, its waking end line adds `<id>, queued after it, will not run`, and the step ends `NOT RUN` with a
+`queue <id> not run: ...` line that wakes no one. So the session wakes at the chain's last end or its first
+failure. `--after-run` is refused (exit 64) without `--detach`, for an id that is not a run id, and for one no
+run of the same session holds, waiting, running or ended in the last day.
+
 Everything after `--` is the command, read as `teamrig test` reads it: one quoted word runs as a shell line, several
 run as one command with each word passed as is, and a word that is only `&&`, `||` or `;` is REFUSED (exit 64) before
 the step joins the line. In a team, `teamrig test` queues its own command (`--small` for one spec file, else heavy);
@@ -8971,6 +9105,9 @@ Flags:
   whose checks waited over a minute for the lock (see above).
 - `--detach`: return at once with `QUEUED <id>` and run the step hidden, its output in a log and its start and end in
   the session's inbox (see above); refused with `--pre-push` and under a live host lock (exit 64).
+- `--after-run <id>`: with `--detach`, park the step until detached run `<id>` of the same session ends, and run it
+  only when that run passed, so a chain of steps wakes the session at its last end or first failure (see above);
+  refused (exit 64) without `--detach`, for a value that is not a run id, and for an id no run of the session holds.
 - `--detached-run <id>`: the hidden run `--detach` or a hand-over starts, `<id>` its `<UTC yyyymmdd-hhmmss>-<pid>`; set
   by them only, so another value is refused (exit 64), as is `--detach` with it.
 - `--dispatch`: the team's hidden dispatcher that runs the parked steps (see above); started by `--detach` and the

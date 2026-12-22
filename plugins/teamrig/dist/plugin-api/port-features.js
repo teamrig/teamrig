@@ -8,6 +8,7 @@ import { isUnsupported } from "../ports/host/index.js";
 export const HOST_PORT_FEATURES = {
     hooks: [
         'rules.session-start',
+        'rules.case-records',
         'inbox.prompt-line',
         'context.compact-hold',
         'hooks.pretool-guard',

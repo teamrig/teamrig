@@ -89,3 +89,31 @@ describe('runCli case confirm (#2931)', () => {
     assert.deepEqual(await c1(kit), { status: 'confirmed', why: WHY });
   });
 });
+
+describe('runCli case drop (#2931)', () => {
+  const WHY_NOT = 'A one-off pick, nothing a later session would repeat';
+
+  it("drops the owning session's draft in one step, keeping its file with why not", async () => {
+    const kit = await drafted();
+    const result = await kit.run(['case', 'drop', 'C1', '--why', WHY_NOT, '--session', 'alpha']);
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.deepEqual(result.stdout, ['DROPPED C1 (decision) Pick the lock library']);
+    assert.deepEqual(await c1(kit), { status: 'dropped', why: WHY_NOT });
+  });
+
+  it('refuses another session, and a record confirmed or dropped already, leaving it as it was', async () => {
+    const kit = await drafted();
+    const other = await kit.run(['case', 'drop', 'C1', '--why', WHY_NOT, '--session', 'bravo']);
+    assert.deepEqual([other.code, other.stdout], [EXIT.refused, ['REFUSED C1 is dropped by its owning session, alpha, not bravo']]);
+    await kit.run(['case', 'confirm', 'C1', '--why', WHY, '--session', 'alpha']);
+    const confirmed = await kit.run(['case', 'drop', 'C1', '--why', WHY_NOT, '--session', 'alpha']);
+    assert.deepEqual(confirmed.stdout, ['REFUSED C1 is confirmed already']);
+    assert.deepEqual(await c1(kit), { status: 'confirmed', why: WHY });
+  });
+
+  it('needs a why', async () => {
+    const kit = await drafted();
+    assert.equal((await kit.run(['case', 'drop', 'C1', '--session', 'alpha'])).code, EXIT.usage);
+    assert.deepEqual(await c1(kit), { status: 'draft', why: '' });
+  });
+});

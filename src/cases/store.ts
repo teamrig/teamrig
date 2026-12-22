@@ -41,9 +41,11 @@ export interface CaseDraft {
 
 /**
  * What an update changes: `confirm` turns a draft into a confirmed record with the owning session's why in its
- * `## Why` section (only confirmed records are recalled); `result` sets a change record's measured result (#2590).
+ * `## Why` section (only confirmed records are recalled); `drop` turns a draft down, with why not in that section, and
+ * keeps the file, so the store stays append-only and what was proposed stays readable (#2931); `result` sets a change
+ * record's measured result (#2590).
  */
-export type CasePatch = { readonly confirm: { readonly why: string } } | { readonly result: JsonRecord };
+export type CasePatch = { readonly confirm: { readonly why: string } } | { readonly drop: { readonly why: string } } | { readonly result: JsonRecord };
 
 /** The port a session's commands, the recall index and the hooks reach the records by (#2539 condition 2). */
 export interface CaseStore {
@@ -200,16 +202,16 @@ export class FileCaseStore implements CaseStore {
 /** The record after `patch`, or why it cannot take it. */
 function patched(record: CaseRecord, patch: CasePatch): CaseRecord {
   const { header } = record;
-  if ('confirm' in patch) {
-    const why = patch.confirm.why.trim();
-    // Only a draft takes a confirm: a dropped record was turned down, and stays so.
+  if ('confirm' in patch || 'drop' in patch) {
+    const [why, status, verb] = 'confirm' in patch ? [patch.confirm.why.trim(), 'confirmed', 'confirmed'] as const : [patch.drop.why.trim(), 'dropped', 'dropped'] as const;
+    // Only a draft is confirmed or dropped: a confirmed record never goes to dropped, nor a dropped one back.
     if (header.status !== 'draft') {
       throw new CaseStoreError(`${header.id} is ${header.status} already`);
     }
     if (why === '') {
-      throw new CaseStoreError(`${header.id} needs a why to be confirmed`);
+      throw new CaseStoreError(`${header.id} needs a why to be ${verb}`);
     }
-    return { header: { ...header, status: 'confirmed' }, body: withSection(record.body, WHY_SECTION, why) };
+    return { header: { ...header, status }, body: withSection(record.body, WHY_SECTION, why) };
   }
   if (header.kind !== 'change' || header.change === undefined) {
     throw new CaseStoreError(`${header.id} is a ${header.kind} record; only a change record takes a result`);

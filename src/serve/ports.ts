@@ -1,5 +1,6 @@
 import type { BrowserOpener } from '../core/browser-opener.ts';
 import type { Mint } from './credentials.ts';
+import type { HookPool } from './hook-pool.ts';
 import type { LocalListener } from './listener.ts';
 import type { ServeRecordStore } from './record.ts';
 
@@ -17,4 +18,6 @@ export interface ServePorts {
   readonly openBrowser: BrowserOpener;
   /** The start's token and the nonces of its proof asks. */
   readonly mint: Mint;
+  /** The threads hook calls run on, each handed the CLI's entry script (T7567); closed at the service's end. */
+  hookPool(script: string): HookPool;
 }

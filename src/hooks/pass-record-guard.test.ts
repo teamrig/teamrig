@@ -112,4 +112,13 @@ describe('passRecordGuardReply', () => {
     assert.match(reason, /read a record with the Read tool/);
     assert.match(reason, /Do not retry this or route around it/);
   });
+
+  it('names the record a write reaches, or the folder a shell line names, for refusal triage (T7454)', () => {
+    const reachedOf = (payload: JsonRecord): readonly string[] | undefined => {
+      const reply = passRecordGuardReply(hookEventOf(payload), HOME);
+      return reply?.verdict?.kind === 'deny' ? reply.verdict.reached : undefined;
+    };
+    assert.deepEqual(reachedOf(call('Write', { file_path: RECORD })), [RECORD]);
+    assert.deepEqual(reachedOf(shell('rm -rf .git/local-ci')), ['local-ci']);
+  });
 });

@@ -15,7 +15,7 @@ or take it to the lead.
 | `REFUSED this tab is alpha's: a session runs teamrig's writes only as itself, not as lead` | This tab is bound to alpha, and a write runs only as the tab's own session. Run it as `--session alpha`, or ask the session it names (here lead) to run it. |
 | `REFUSED this tab is web's front: a session runs teamrig's writes only as itself, in its own team, not as app's lead` | This tab is bound to front of team web, and `$TEAMRIG_TEAM` or the project folder's team pointer ran the write in team app. Run it from a tab of team app, or ask the session it names (here app's lead) to run it. |
 | `REFUSED db is not a session on this team (sessions: lead (shop-lead), api (shop-api), web (shop-web))` | Use one of the ids or names listed. |
-| `REFUSED the team config has 2 problem(s) (first: ...); run: teamrig config validate` | Run `teamrig config validate` and fix each problem it lists in the config; reads still work meanwhile. |
+| `REFUSED the team config has 2 problem(s) on a permissions key (first: ...); run: teamrig config validate` | Run `teamrig config validate` and fix each problem it lists in the config; reads still work meanwhile. A problem on any other key reads as its default with a `WARN` line and stops no write. |
 | `REFUSED no team config at <path>; create it with: teamrig team create <team> --sessions <id,id>` | The pointer names a team with no config: create it, or fix `.teamrig.json`. |
 
 ## Tasks

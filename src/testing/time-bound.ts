@@ -36,7 +36,10 @@ const MOST_DOUBLINGS = 6;
  * read takes a few milliseconds, and one `factor` times larger, times `read` on each in turns and compares the two;
  * making the inputs is not timed. A wall-clock bound fails on a loaded host (a full check runs every spec file at once)
  * while the code stays linear; a ratio does not, since load slows both reads alike. With the default factor of 8,
- * linear work takes about 8 times as long and quadratic work about 64 times, so the bound of 24 sits between them.
+ * quadratic work takes about 64 times as long. Linear work takes about 8 times as long, and up to about 26 times when
+ * a read too quick to reach `SMALL_READ_MS` within `MOST_DOUBLINGS` keeps its small input in the processor's cache
+ * (T7195: a 2 MiB sqlite read of 0.7 ms against 17.1 ms at 16 MiB failed macOS CI at a bound of 24). The bound of 40
+ * sits between the two, near their geometric mean, so neither a cache crossing nor quadratic work lands near it.
  * Each side keeps its fastest time, and the check passes as soon as the two are within the bound, so a pause in one
  * pair only costs another pair. Each input is read once untimed first, so no timed read carries a compile.
  */
@@ -46,7 +49,7 @@ export function assertGrowsLinearly<T>(
   read: (input: T) => void,
   options: GrowthOptions,
 ): void {
-  const { base, factor = 8, bound = 24, tries = 5, now = () => performance.now() } = options;
+  const { base, factor = 8, bound = 40, tries = 5, now = () => performance.now() } = options;
   let scale = base;
   let smallInput = make(scale);
   read(smallInput);

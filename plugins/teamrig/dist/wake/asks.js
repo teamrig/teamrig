@@ -12,17 +12,23 @@ import { costText, idsText, wakePrompt, wakeToast } from "./decide.js";
 export const WAKE_ASK_FORMAT = 1;
 /** The format of a timed ask's file (T1148): a plain ask's fields, and `dueAt` and `line` for its `by`. */
 export const TIMED_ASK_FORMAT = 2;
+/**
+ * The format of a quiet ask's file (T7657): a plain ask's fields and `quiet`. An older teamrig reads it as damaged and
+ * drops it, which leaves its inbox line unwoken rather than waking a session that is no longer quiet.
+ */
+export const QUIET_ASK_FORMAT = 3;
 export function formatWakeAsk(ask) {
     const plain = { from: ask.from, text: ask.text, at: ask.at };
-    return ask.by === undefined
-        ? toJsonlLine({ [VERSION_FIELD]: WAKE_ASK_FORMAT, ...plain })
-        : toJsonlLine({ [VERSION_FIELD]: TIMED_ASK_FORMAT, ...plain, dueAt: ask.by.at, line: ask.by.line });
+    if (ask.by !== undefined) {
+        return toJsonlLine({ [VERSION_FIELD]: TIMED_ASK_FORMAT, ...plain, dueAt: ask.by.at, line: ask.by.line });
+    }
+    return ask.quiet === true ? toJsonlLine({ [VERSION_FIELD]: QUIET_ASK_FORMAT, ...plain, quiet: true }) : toJsonlLine({ [VERSION_FIELD]: WAKE_ASK_FORMAT, ...plain });
 }
 /** An ask file's content; undefined when it is damaged or from another format. */
 export function parseWakeAsk(text) {
     const record = parseObject(text.trim());
     const format = record?.[VERSION_FIELD];
-    if (record === undefined || (format !== WAKE_ASK_FORMAT && format !== TIMED_ASK_FORMAT)) {
+    if (record === undefined || (format !== WAKE_ASK_FORMAT && format !== TIMED_ASK_FORMAT && format !== QUIET_ASK_FORMAT)) {
         return undefined;
     }
     const from = stringField(record, 'from');
@@ -33,6 +39,9 @@ export function parseWakeAsk(text) {
     }
     if (format === WAKE_ASK_FORMAT) {
         return { from, text: said, at };
+    }
+    if (format === QUIET_ASK_FORMAT) {
+        return record['quiet'] === true ? { from, text: said, at, quiet: true } : undefined;
     }
     const dueAt = numberField(record, 'dueAt');
     const line = stringField(record, 'line');
@@ -96,12 +105,13 @@ export class WakeAsks {
     }
 }
 /**
- * Sorts the stored asks at `now`. A plain ask whose line the session already saw (`seen`) is spent. A timed ask is
+ * Sorts the stored asks at `now`. A plain ask whose line the session already saw (`seen`) is spent, and so is a quiet
+ * one older than the tab's last turn (`lastTurnAt`, undefined where the host reads no turns). A timed ask is
  * absent until its time, then present only while its line is among the session's unseen lines: `unseen` hands their
  * hashes (lines neither read nor shown at a prompt), and is called only once a timed ask is due, since it reads the
  * inbox. `seen` is read once, at the first plain ask.
  */
-export async function asksNowOf(stored, now, unseen, seen) {
+export async function asksNowOf(stored, now, unseen, seen, lastTurnAt) {
     const asks = [];
     const taken = [];
     const spent = [];
@@ -111,6 +121,10 @@ export async function asksNowOf(stored, now, unseen, seen) {
     for (const each of stored) {
         const { ask } = each;
         if (ask === undefined) {
+            spent.push(each);
+        }
+        else if (ask.quiet === true && lastTurnAt !== undefined && lastTurnAt > ask.at) {
+            // The session ran a turn after the line said it was quiet: it is working, so a wake for being quiet is stale.
             spent.push(each);
         }
         else if (ask.by === undefined) {

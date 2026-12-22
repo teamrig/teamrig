@@ -2,8 +2,9 @@ import { join } from 'node:path';
 import { OLDER_OFF_SWITCHES } from '../../composition/connector-switches.ts';
 import { dispatchedEnvOf } from '../../core/child-env.ts';
 import { errorMessage, isRecord, numberField, stringField } from '../../core/guards.ts';
-import { DETACHED_COMMANDS, isDetachedCommand, type DetachedCommand } from '../../delivery/detached-runs.ts';
-import { claimParked, hasParked, park, parkedDirOf, type ParkedStep } from '../../delivery/parked.ts';
+import { DETACHED_COMMANDS, isDetachedCommand, parseRunRecord, runRecordPathOf, type DetachedCommand } from '../../delivery/detached-runs.ts';
+import { claimParked, hasParked, park, parkedDirOf, parkedPathOf, parseParked, type ParkedStep, type RunPending } from '../../delivery/parked.ts';
+import { readRunEnd } from '../../delivery/run-ends.ts';
 import { parseArgs, UsageError, type ParsedArgs } from '../args.ts';
 import { childEnvOf } from '../host.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode, type Output } from '../runtime.ts';
@@ -308,6 +309,8 @@ export async function dispatch(runtime: CliRuntime, dir: string, runners: Detach
   await dropOwnWait(runtime, dir);
   runtime.out.stdout(`dispatcher pid ${runtime.pid} for ${dir}`);
   const running = new Set<Promise<void>>();
+  const runningIds = new Set<string>();
+  const pending = runPendingOf(runtime, dir, runningIds);
   const told = new Set<string>();
   const sampled = sample === undefined ? undefined : pacedSampler(runtime, sample);
   let handedTo: DispatcherRecord | undefined;
@@ -319,13 +322,18 @@ export async function dispatch(runtime: CliRuntime, dir: string, runners: Detach
         runtime.out.stdout(`hands ${dir} to dispatcher pid ${handedTo.pid} of ${handedTo.script ?? ''}; ends once its ${running.size} running step(s) end`);
       }
     }
-    const claimed = handedTo === undefined ? await claimAndTell(runtime, dir, told, sampled) : { steps: [] };
+    const claimed = handedTo === undefined ? await claimAndTell(runtime, dir, told, sampled, pending) : { steps: [], held: 0 };
     for (const step of claimed.steps) {
       runtime.out.stdout(`running parked step ${step.id}: ${step.what}`);
-      const done: Promise<void> = runParked(runtime, step, runners).finally(() => running.delete(done));
+      runningIds.add(step.id);
+      const done: Promise<void> = runParked(runtime, step, runners).finally(() => {
+        running.delete(done);
+        runningIds.delete(step.id);
+      });
       running.add(done);
     }
-    if (claimed.steps.length === 0 && running.size === 0) {
+    // A step held for a run still to end keeps the dispatcher polling: that run is running here or, alive, elsewhere.
+    if (claimed.steps.length === 0 && running.size === 0 && claimed.held === 0) {
       // The record goes before the last look: a step parked after that look finds no dispatcher and starts one. A
       // dispatcher that handed the folder over gave its record up already; the one there now is its taker's.
       if (handedTo === undefined) {
@@ -343,10 +351,33 @@ export async function dispatch(runtime: CliRuntime, dir: string, runners: Detach
   }
 }
 
+/**
+ * Whether the run `id` of the detached folder `dir` is still to end (T7656): it has no end record, and it runs in
+ * this dispatcher, waits parked, or has the record of a run whose process lives. A run that died with no end is not
+ * pending, so a step queued after it starts and says it was not run, rather than waiting for ever.
+ */
+function runPendingOf(runtime: CliRuntime, dir: string, runningIds: ReadonlySet<string>): RunPending {
+  return async (id) => {
+    if ((await readRunEnd(runtime.files, dir, id)) !== undefined) {
+      return false;
+    }
+    if (runningIds.has(id)) {
+      return true;
+    }
+    const parked = await runtime.files.read(parkedPathOf(parkedDirOf(dir), id));
+    if (parked !== undefined && parseParked(parked) !== undefined) {
+      return true;
+    }
+    const text = await runtime.files.read(runRecordPathOf(dir, id));
+    const record = text === undefined ? undefined : parseRunRecord(text);
+    return record !== undefined && runtime.sessionProcesses.alive(record.pid);
+  };
+}
+
 /** Samples the line when due, then claims every parked step, naming once each file that is no parked step. */
-async function claimAndTell(runtime: CliRuntime, dir: string, told: Set<string>, sampled: (() => Promise<void>) | undefined): Promise<{ readonly steps: readonly ParkedStep[] }> {
+async function claimAndTell(runtime: CliRuntime, dir: string, told: Set<string>, sampled: (() => Promise<void>) | undefined, pending: RunPending): Promise<{ readonly steps: readonly ParkedStep[]; readonly held: number }> {
   await sampled?.();
-  const claimed = await claimParked(runtime.files, parkedDirOf(dir));
+  const claimed = await claimParked(runtime.files, parkedDirOf(dir), pending);
   for (const path of claimed.unreadable.filter((name) => !told.has(name))) {
     told.add(path);
     runtime.out.stdout(`left ${path}: it is no parked step`);

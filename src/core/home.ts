@@ -72,11 +72,18 @@ export const KIT_OVERLAY_FOLDER = 'overlay';
 export const SERVE_RECORD = 'serve.json';
 
 /**
+ * The kit home's file of the running `teamrig serve`'s hook key (T7567, M1): the key a hook client signs its call with
+ * and checks the answer by, apart from the serve record's token and new at each start.
+ */
+export const SERVE_HOOK_KEY = 'serve-hook.key';
+
+/**
  * The kit home's files whose content is a secret. The serve record holds the token that reads every team under the
  * kit home, so a session reading it would pass its own "own team and above" limit (T7185, C1); its own `teamrig`
- * calls never need it, as the CLI reads the register directly.
+ * calls never need it, as the CLI reads the register directly. The hook key would let a tool call forge a guard's
+ * answer to a hook client (T7567, M1), and only the hook client the AI CLI starts reads it.
  */
-export const KIT_SECRET_ENTRIES: readonly string[] = [SERVE_RECORD];
+export const KIT_SECRET_ENTRIES: readonly string[] = [SERVE_RECORD, SERVE_HOOK_KEY];
 
 /**
  * The kit home's folder of teamrig's release clones (T5714): the install script's (`install/teamrig`,

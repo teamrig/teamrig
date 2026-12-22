@@ -155,7 +155,8 @@ export const ACCOUNT_BUDGET_KEYS = ['enabled', 'account', 'accountLead', 'weekly
 export const AUTO_RESTART_LEAD = 'lead';
 /**
  * Who may hire a session onto the team (`teamrig hire`): `off` nobody; `owner` a lead (the lead, or a sub-lead
- * into its own group), once the owner approved (`--approved-by`, kept with the hire); `lead` a lead; `automatic` as
+ * into its own group), once the owner approved (`--approved-by`, kept with the hire), or once an owner key is enrolled
+ * (`owner.proof`) by the owner's own run, the key signing the hire; `lead` a lead; `automatic` as
  * `lead`, and a hired session whose last open task closes is asked to write its handover (hiring/last-task-ask.ts).
  * Under every policy only a lead over a session retires it (`teamrig retire`).
  */

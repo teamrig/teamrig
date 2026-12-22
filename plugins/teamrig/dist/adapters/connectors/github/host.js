@@ -10,6 +10,7 @@ import { listLinks } from "./links.js";
 import { githubPostMarks } from "./post-marks.js";
 import { readPosts } from "./posts.js";
 import { pullStandIn } from "./pull-stand.js";
+import { transferThrough } from "./transfer.js";
 import { COMMIT_FILES_MAX, COMPARE_COMMITS_MAX, commitIn, compareIn } from "./pull-work.js";
 import { listPulls, PULL_LIMIT } from "./pulls.js";
 import { PULL_PAGE_SIZE } from "./queries.js";
@@ -326,6 +327,13 @@ export class GitHubIssueHost {
     threadReads = { threadRead: (target) => this.wholeRead(target) };
     /** The name a repository goes by now: GitHub answers a read of a renamed or moved one under its new name (#1496). */
     renames = { repoName: (via, repo) => this.repoNameRead(via, repo) };
+    /**
+     * The move of one issue to another repository of its owner (transfer.ts, T7571): its reads, then the one allowlisted
+     * mutation (gh.ts isIssueTransfer), whose answer names the issue's new number.
+     */
+    transfers = {
+        transferIssue: (target, toRepo) => transferThrough({ read: (repo, args, what) => this.read(repo, args, what), write: (issue, args, what) => this.writeOut(issue, { args }, what) }, target, toRepo),
+    };
     async repoNameRead(via, repo) {
         const read = await this.read(via, repoReadArgs(repo), `the repository ${repo}`);
         if (read.kind !== 'found') {
@@ -748,7 +756,10 @@ export class GitHubIssueHost {
     /** One write; `missing`, when given, says what a Not Found means for it in place of the issue not being there. */
     async write(target, call, what, missing) {
         const run = await this.runWrite(target, call, what);
-        if (run.kind !== 'exited') {
+        if (run.kind === 'done') {
+            return { kind: 'done' };
+        }
+        if (run.kind === 'failed') {
             return run;
         }
         const notThere = missing !== undefined && ghFailureKind(run.code, run.stderr) === 'not-visible';
@@ -757,14 +768,25 @@ export class GitHubIssueHost {
     /** One link added: refused when GitHub turns down that link alone as a cycle, so the run may add the next one (T6160). */
     async linkWrite(target, call, what) {
         const run = await this.runWrite(target, call, what);
-        if (run.kind !== 'exited') {
+        if (run.kind === 'done') {
+            return { kind: 'done' };
+        }
+        if (run.kind === 'failed') {
             return run;
         }
         return LINK_CYCLE.test(run.stderr)
             ? { kind: 'refused', reason: 'GitHub refuses it as a cycle: the issues are already linked the other way round, directly or through others' }
             : { kind: 'failed', reason: this.scanner.redact(writeFailureText(target, what, run.code, run.stderr, run.access)) };
     }
-    /** One write's gh run: done, failed before or while gh ran, or exited non-zero with what it printed, for the caller to read. */
+    /** One write that keeps what gh printed on success, for a write whose answer the caller reads. */
+    async writeOut(target, call, what) {
+        const run = await this.runWrite(target, call, what);
+        if (run.kind === 'exited') {
+            return { kind: 'failed', reason: this.scanner.redact(writeFailureText(target, what, run.code, run.stderr, run.access)) };
+        }
+        return run;
+    }
+    /** One write's gh run: done with what gh printed, failed before or while gh ran, or exited non-zero with what it printed, for the caller to read. */
     async runWrite(target, call, what) {
         const access = await this.tokens.accessFor(target.repo);
         if (access instanceof NoAccessError) {
@@ -780,7 +802,7 @@ export class GitHubIssueHost {
         if (result.end.kind === 'signal') {
             return { kind: 'failed', reason: `gh was stopped (${result.end.signal}) on its way to ${what} ${targetText(target)}: look on GitHub before a rerun` };
         }
-        return result.end.code === 0 ? { kind: 'done' } : { kind: 'exited', code: result.end.code, stderr: result.stderr, access };
+        return result.end.code === 0 ? { kind: 'done', stdout: result.stdout } : { kind: 'exited', code: result.end.code, stderr: result.stderr, access };
     }
 }
 /**

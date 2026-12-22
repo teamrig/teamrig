@@ -3,6 +3,7 @@ import type { KitConfig } from '../../config/types.ts';
 import { hostKindOf, type HostKind } from '../../issues/host.ts';
 import { insideWordsOf, voiceRefusal } from '../../issues/voice.ts';
 import { postRefusal } from '../../issues/write.ts';
+import { ownerWordRefusal, publicWordsOf } from '../../public-text/words.ts';
 import { RegisterPolicy } from '../../register/policy.ts';
 import type { ParsedArgs } from '../args.ts';
 import { CONNECTOR_OFF } from '../connector-off.ts';
@@ -55,6 +56,15 @@ export function teamWordsOf(checked: CheckedRepo): ReadonlySet<string> {
   return insideWordsOf(roster.ids.map((id) => ({ id, name: roster.nameOf(id) })), checked.repos);
 }
 
+/**
+ * Why `text` may not be posted as `subject` for a word of the team's (`teamWordsOf`) or of the owner's own list
+ * (`publicText.words`, less `publicText.allow`), or undefined when it holds none: the owner keeps one list that both
+ * this check and the exec guard's public-text check read (#3599).
+ */
+export function wordsRefusal(checked: CheckedRepo, subject: string, text: string): string | undefined {
+  return voiceRefusal(subject, text, teamWordsOf(checked)) ?? ownerWordRefusal(subject, text, publicWordsOf([], checked.repos, checked.config.publicText));
+}
+
 /** Whether a command reads its host or writes to it, which the OFF line says it did not do. */
 export type HostEffect = 'read' | 'write';
 
@@ -65,7 +75,7 @@ export type HostEffect = 'read' | 'write';
 export async function hostsAfter(checked: CheckedRepo, runtime: CliRuntime, posted: Posted | undefined, effect: HostEffect = 'write'): Promise<Hosts | undefined> {
   const { config, kind } = checked;
   const scanner = new SecretScanner(config.register.secretPatterns);
-  const refused = posted === undefined ? undefined : (postRefusal(posted.flag, posted.text, scanner) ?? voiceRefusal(posted.flag, posted.text, teamWordsOf(checked)));
+  const refused = posted === undefined ? undefined : (postRefusal(posted.flag, posted.text, scanner) ?? wordsRefusal(checked, posted.flag, posted.text));
   if (refused !== undefined) {
     throw new RefusedError(refused);
   }

@@ -28,18 +28,22 @@ function judgedTexts(call, cwd, home) {
     const record = recordWordsOfLine(readings, { cwd, home, dialect: call.dialect });
     return record === undefined ? [line] : record.map((word) => word.text);
 }
-/** What in the call reaches the pass records, for the reason; undefined when nothing does. */
-export function passRecordReach(event, home) {
+/** What in the call reaches the pass records; undefined when nothing does. */
+function passRecordHitOf(event, home) {
     const { call } = event;
     if (call?.kind === 'edit') {
         const path = call.files.map((file) => file.path).find((each) => each !== undefined && IN_RECORD_FOLDER.test(each));
-        return path === undefined ? undefined : `this ${call.name} writes ${path}, in the folder of the trees' pass records`;
+        return path === undefined ? undefined : { reached: path, reach: `this ${call.name} writes ${path}, in the folder of the trees' pass records` };
     }
     if (call?.kind === 'shell') {
         const named = judgedTexts(call, event.cwd, home).some((text) => NAMES_RECORD_FOLDER.test(text));
-        return named ? `this ${call.name} line names ${PASS_RECORD_FOLDER}, the folder of the trees' pass records` : undefined;
+        return named ? { reached: PASS_RECORD_FOLDER, reach: `this ${call.name} line names ${PASS_RECORD_FOLDER}, the folder of the trees' pass records` } : undefined;
     }
     return undefined;
+}
+/** What in the call reaches the pass records, for the reason; undefined when nothing does. */
+export function passRecordReach(event, home) {
+    return passRecordHitOf(event, home)?.reach;
 }
 /** Why the call is refused, with what to do instead. */
 export function passRecordReason(reach) {
@@ -53,6 +57,6 @@ export function passRecordReason(reach) {
  * `home` is the user's home, where a `~` in the line's program words points.
  */
 export function passRecordGuardReply(event, home) {
-    const reach = passRecordReach(event, home);
-    return reach === undefined ? undefined : refusal(passRecordReason(reach));
+    const hit = passRecordHitOf(event, home);
+    return hit === undefined ? undefined : refusal(passRecordReason(hit.reach), [hit.reached]);
 }

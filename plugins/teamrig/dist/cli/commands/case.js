@@ -11,30 +11,42 @@ import { openTeam } from "./register-team.js";
 /** The longest why a confirm takes, in characters: a few sentences, which a later reader weighs the record by. */
 export const CASE_WHY_MAX = 2000;
 /**
- * The session a record is the owning session's of: its first task's owner, read from the working set and then the
- * archive; the session that decided it when the task is gone, and the lead when only the owner did. A record can name a
- * task neither holds (one written by hand, or a task of another register), so an owner-decided one still has a
- * session that confirms it.
+ * The session a record is the owning session's of: the session that decided it, which holds the context its why
+ * needs (a handover line about a peer's task is still its writer's to settle); for one the owner decided, its first
+ * task's owner, read from the working set and then the archive, and the lead when the register holds that task
+ * nowhere (one written by hand, or a task of another register), so every record has a session that confirms it.
  */
 async function owningSession(register, record, lead) {
-    const task = record.header.tasks[0];
-    if (task !== undefined) {
-        const owner = (await register.snapshot()).state.tasks.get(task)?.owner ?? (await register.history()).state.tasks.get(task)?.owner;
-        if (owner !== undefined) {
-            return owner;
-        }
+    if (record.header.decidedBy !== OWNER_DECIDER) {
+        return record.header.decidedBy;
     }
-    return record.header.decidedBy === OWNER_DECIDER ? lead : record.header.decidedBy;
+    const task = record.header.tasks[0];
+    const owner = task === undefined ? undefined : ((await register.snapshot()).state.tasks.get(task)?.owner ?? (await register.history()).state.tasks.get(task)?.owner);
+    return owner ?? lead;
 }
+const SETTLED = {
+    confirm: { word: 'CONFIRMED', why: 'the reason the case went as it did' },
+    drop: { word: 'DROPPED', why: 'why the draft is no lesson to keep' },
+};
 /** `case confirm <C<n>> --why "<why>"`: the owning session confirms a draft case record, adding the why, in one step. */
 export async function caseConfirm(args, runtime) {
+    return settleCase(args, runtime, 'confirm');
+}
+/**
+ * `case drop <C<n>> --why "<why not>"`: the owning session turns a draft down, as after a handover capture it does
+ * not stand by. The file stays, so what was proposed and turned down stays readable, and recall skips it.
+ */
+export async function caseDrop(args, runtime) {
+    return settleCase(args, runtime, 'drop');
+}
+async function settleCase(args, runtime, settle) {
     const id = onePositional(args, 'case id').trim().toUpperCase();
     if (!CASE_ID.test(id)) {
         throw new UsageError(`${id} is no case id: a case record's id is C<n>, such as C3`);
     }
     const why = requiredFlag(args.flags, 'why').trim();
     if (why === '' || [...why].length > CASE_WHY_MAX) {
-        throw new UsageError(`--why is the reason the case went as it did, 1 to ${CASE_WHY_MAX} characters`);
+        throw new UsageError(`--why is ${SETTLED[settle].why}, 1 to ${CASE_WHY_MAX} characters`);
     }
     const team = await openTeam(runtime, 'write');
     const refusal = new SecretScanner(team.config.register.secretPatterns).refusal('--why', why);
@@ -49,11 +61,11 @@ export async function caseConfirm(args, runtime) {
     }
     const owner = await owningSession(team.register, record, team.config.roles.lead);
     if (owner !== by) {
-        throw new RefusedError(`${id} is confirmed by its owning session, ${owner}, not ${by}`);
+        throw new RefusedError(`${id} is ${settle === 'confirm' ? 'confirmed' : 'dropped'} by its owning session, ${owner}, not ${by}`);
     }
     try {
-        const confirmed = await store.update(id, { confirm: { why } });
-        runtime.out.stdout(`CONFIRMED ${id} (${confirmed.header.kind}) ${confirmed.header.title}`);
+        const settled = await store.update(id, settle === 'confirm' ? { confirm: { why } } : { drop: { why } });
+        runtime.out.stdout(`${SETTLED[settle].word} ${id} (${settled.header.kind}) ${settled.header.title}`);
         return EXIT.ok;
     }
     catch (error) {

@@ -26,6 +26,16 @@ export interface ProgramResult {
 /** Runs a program to its end, with the request's input as its stdin or none. It rejects when the program cannot start, such as when it is not installed. */
 export type ProgramRunner = (request: ProgramRequest) => Promise<ProgramResult>;
 
+/**
+ * The environment and folder a run takes when its request sets none: the run's own (`NodeProcessContext` in
+ * src/cli/node-main.ts), which a resident teamrig answering a session's hook gets from that session's request and not
+ * from its own process. Unset, the program takes this process's.
+ */
+export interface ProgramDefaults {
+  readonly env?: Env;
+  readonly cwd?: string;
+}
+
 /** A run stopped for printing more than its cap; nothing it printed is used. */
 export class ProgramOutputCapError extends Error {
   override readonly name = 'ProgramOutputCapError';
@@ -45,11 +55,13 @@ export class ProgramOutputCapError extends Error {
  * stderr open (a helper or a compiler it started) would keep `close` from coming until that child ends, so at the
  * limit the runner stops the program if it still runs and stops reading its pipes, and the run ends with what came.
  */
-export function nodeProgramRunner(timeoutMs: number, maxBytes: number = Number.POSITIVE_INFINITY): ProgramRunner {
+export function nodeProgramRunner(timeoutMs: number, maxBytes: number = Number.POSITIVE_INFINITY, defaults: ProgramDefaults = {}): ProgramRunner {
   return (request) =>
     new Promise((resolve, reject) => {
-      const env = request.env === undefined ? {} : { env: request.env };
-      const cwd = request.cwd === undefined ? {} : { cwd: request.cwd };
+      const runEnv = request.env ?? defaults.env;
+      const runCwd = request.cwd ?? defaults.cwd;
+      const env = runEnv === undefined ? {} : { env: runEnv };
+      const cwd = runCwd === undefined ? {} : { cwd: runCwd };
       const child = spawn(request.program, [...request.args], { ...env, ...cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
       const limit = setTimeout(() => {
         child.kill();

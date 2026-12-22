@@ -25,7 +25,10 @@ export function timeScale(env) {
     }
     return Math.min(scale, MAX_TIME_SCALE);
 }
-/** `limitMs` stretched by the scale `env` sets, in whole milliseconds. */
+/**
+ * `limitMs` stretched by the scale `env` sets, in whole milliseconds. Own process on purpose: the scale is the
+ * machine's (a check or a slow host sets it), not a session's.
+ */
 export function scaledLimitMs(limitMs, env = process.env) {
     return Math.round(limitMs * timeScale(env));
 }

@@ -2,6 +2,7 @@ import { SecretScanner } from "../../core/secrets.js";
 import { hostKindOf } from "../../issues/host.js";
 import { insideWordsOf, voiceRefusal } from "../../issues/voice.js";
 import { postRefusal } from "../../issues/write.js";
+import { ownerWordRefusal, publicWordsOf } from "../../public-text/words.js";
 import { RegisterPolicy } from "../../register/policy.js";
 import { CONNECTOR_OFF } from "../connector-off.js";
 import { callerOf } from "../inputs.js";
@@ -35,13 +36,21 @@ export function teamWordsOf(checked) {
     return insideWordsOf(roster.ids.map((id) => ({ id, name: roster.nameOf(id) })), checked.repos);
 }
 /**
+ * Why `text` may not be posted as `subject` for a word of the team's (`teamWordsOf`) or of the owner's own list
+ * (`publicText.words`, less `publicText.allow`), or undefined when it holds none: the owner keeps one list that both
+ * this check and the exec guard's public-text check read (#3599).
+ */
+export function wordsRefusal(checked, subject, text) {
+    return voiceRefusal(subject, text, teamWordsOf(checked)) ?? ownerWordRefusal(subject, text, publicWordsOf([], checked.repos, checked.config.publicText));
+}
+/**
  * The hosts of a checked repository once the text to post (if any) may be posted; undefined, after an OFF line saying
  * nothing was read or written (as `effect` says), while GitHub is off.
  */
 export async function hostsAfter(checked, runtime, posted, effect = 'write') {
     const { config, kind } = checked;
     const scanner = new SecretScanner(config.register.secretPatterns);
-    const refused = posted === undefined ? undefined : (postRefusal(posted.flag, posted.text, scanner) ?? voiceRefusal(posted.flag, posted.text, teamWordsOf(checked)));
+    const refused = posted === undefined ? undefined : (postRefusal(posted.flag, posted.text, scanner) ?? wordsRefusal(checked, posted.flag, posted.text));
     if (refused !== undefined) {
         throw new RefusedError(refused);
     }

@@ -123,6 +123,53 @@ describe('teamrig secrets message', () => {
   });
 });
 
+describe('teamrig secrets file', () => {
+  const FILE = join(APP, 'evals', 'scenario.md');
+  const VARIABLE_VALUE = glue('Qx7mRt', '_Lp4wZn');
+
+  it("refuses a secret variable's value and a secret past a cut line, by line and shape, never by value", async () => {
+    const kit = new CliHarness();
+    const scissors = '# ------------------------ >8 ------------------------';
+    await kit.files.write(FILE, ['# scenario', glue('API_', 'KEY=', VARIABLE_VALUE), scissors, `use ${TOKEN}`, ''].join('\n'));
+
+    const refused = await kit.run(['secrets', 'file', 'evals/scenario.md']);
+
+    assert.equal(refused.code, 2);
+    const text = output(refused);
+    assert.match(text, /^REFUSED evals\/scenario\.md holds 2 secret\(s\), named by place and shape, never by value:/);
+    assert.match(text, /\n {2}evals\/scenario\.md:2: value of a secret variable\n/);
+    assert.match(text, /\n {2}evals\/scenario\.md:4: GitHub token\n/);
+    assert.match(text, /take it out of the file, read the value by reference .* rotate it\.$/);
+    assert.equal(text.includes(TOKEN) || text.includes(VARIABLE_VALUE), false);
+  });
+
+  it("adds the team's secret patterns and secret variable names inside a team, and passes a clean file", async () => {
+    const outside = new CliHarness();
+    const team = new CliHarness({ ...TEAM, secretGuard: { envNames: ['ACME_DEPLOY'] }, register: { secretPatterns: ['acme_[0-9a-f]{12}'] } });
+    const body = [`const id = '${TEAM_SECRET}';`, glue('ACME_', 'DEPLOY=', VARIABLE_VALUE), ''].join('\n');
+    for (const kit of [outside, team]) await kit.files.write(FILE, body);
+
+    const passed = await outside.run(['secrets', 'file', FILE]);
+    const refused = await team.run(['secrets', 'file', FILE]);
+
+    assert.equal(passed.code, 0);
+    assert.deepEqual(passed.stdout, [`OK no secret in ${FILE}`]);
+    assert.equal(refused.code, 2);
+    assert.match(output(refused), /holds 2 secret\(s\)/);
+    assert.match(output(refused), /scenario\.md:1: /);
+    assert.match(output(refused), /scenario\.md:2: value of a secret variable\n/);
+  });
+
+  it('fails on a file that is not there, and needs a file', async () => {
+    const missing = await new CliHarness().run(['secrets', 'file', 'NOPE']);
+    const bare = await new CliHarness().run(['secrets', 'file']);
+
+    assert.equal(missing.code, 1);
+    assert.match(output(missing), /no file at .*NOPE/);
+    assert.equal(bare.code, 64);
+  });
+});
+
 describe('teamrig secrets pushed', () => {
   it("reads each ref's range, scans a commit two refs send once, and skips a delete", async () => {
     const git = new FakeSecretsGit(APP);

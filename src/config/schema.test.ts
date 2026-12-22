@@ -190,6 +190,8 @@ const LIMIT_PATHS: { readonly [Name in keyof typeof CONFIG_LIMITS]: string } = {
   secretPaths: 'secretGuard.paths',
   secretEnvNames: 'secretGuard.envNames',
   secretCommands: 'secretGuard.commands',
+  publicTextWords: 'publicText.words',
+  publicTextAllow: 'publicText.allow',
   dbWriteEntrypoints: 'dbWriteGuard.entrypoints',
   dbWritePrograms: 'dbWriteGuard.programs',
   dbWriteNodeClients: 'dbWriteGuard.nodeClients',

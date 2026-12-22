@@ -1,4 +1,5 @@
 import { AGENT_MARK } from "./session-variables.js";
+import { HOME_VAR } from "./codex-home.js";
 /**
  * Codex CLI sets it to the id of the tool call a command runs for, and resets it on each call
  * (`set_tool_call_id_env_var` in `codex-rs/protocol/src/shell_environment.rs`, tag rust-v0.170.0).
@@ -19,4 +20,4 @@ const PARKED = [AGENT_MARK];
  */
 const LOGIN = ['OPENAI_API_KEY'];
 /** What a program started from a Codex session may inherit of the session's variables. */
-export const CHILD_ENVIRONMENT = { session: SESSION, parked: PARKED, login: LOGIN };
+export const CHILD_ENVIRONMENT = { session: SESSION, parked: PARKED, login: LOGIN, folders: [HOME_VAR] };

@@ -627,3 +627,22 @@ describe('secretFindingsOf on a git grep for a credential name (#1469)', () => {
     }
   });
 });
+
+describe('secretGuardReply: reached words for refusal triage (T7454)', () => {
+  const reachedOf = (payload: JsonRecord, guardEnv: SpecEnv = env()): readonly string[] | undefined => {
+    const reply = secretGuardReply(hookEventOf(payload, guardEnv.platform), guardEnv);
+    return reply?.verdict?.kind === 'deny' ? reply.verdict.reached : undefined;
+  };
+
+  it('names the file and the variable a refused read would print', () => {
+    assert.deepEqual(reachedOf(call('Bash', { command: 'cat .env; printenv NPM_TOKEN' })), ['.env', '$NPM_TOKEN']);
+  });
+
+  it('names nothing for a secret the line holds as text, as its only word is the secret', () => {
+    assert.equal(reachedOf(call('Bash', { command: join('curl -s https://app:', PASSWORD, '@queue.local/q > /dev/null') })), undefined);
+  });
+
+  it('names nothing for a secret the written text holds', () => {
+    assert.equal(reachedOf(call('Write', { file_path: 'src/a.ts', content: TOKEN })), undefined);
+  });
+});

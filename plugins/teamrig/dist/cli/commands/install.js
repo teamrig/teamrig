@@ -15,6 +15,7 @@ import { denyLinesStep } from "./install-deny-lines.js";
 import { gitHooksStep } from "./install-git-hooks.js";
 import { restoreStep } from "./install-restore.js";
 import { sandboxLinesStep } from "./install-sandbox-lines.js";
+import { selfCheckStep } from "./install-self-check.js";
 import { statusLineStep } from "./install-status-line.js";
 import { tabTitleStep } from "./install-tab-title.js";
 import { taskUiStep } from "./install-task-ui.js";
@@ -34,13 +35,16 @@ import { hostSetup } from "./setup-hosts.js";
  * where passing them at start costs the session a feature (install-sandbox-lines.ts), then the switch in
  * each that leaves the tab's title to teamrig (install-tab-title.ts), then the logon check and shortcut that restore the sessions after a
  * crash or reboot, once for the machine (install-restore.ts), then the inputs a person chooses or holds: kit
- * auto-update, the team's repository keys and owner key (install-inputs.ts), and last the hand-off: the problems the
+ * auto-update, the team's repository keys and owner key (install-inputs.ts), then the self-check, which reads back the
+ * kit home, the user's PATH and teamrig in each AI CLI and fails the install on each part missing
+ * (install-self-check.ts), and last the hand-off: the problems the
  * install's own checks still find, then, numbered, what its person does by hand in each AI CLI, a new terminal and
  * each one-time step the team waits on (install-hand-off.ts). Without --yes it shows what each step would do
  * and writes nothing; in the person's own terminal it then asks one yes and goes on with it, asking each input left
- * open, so a person types one command and answers there; --yes asks nothing and leaves a PENDING line per open input. A failed prerequisite is named and the rest still runs; a failed
- * kit step skips the steps after it, which run on the kit. Any failure exits 1; a run with nothing left to do
- * says UNCHANGED.
+ * open, so a person types one command and answers there; --yes asks nothing and leaves a PENDING line per open input. A writing run stops at its first failed
+ * step and names each later one SKIPPED; a preview runs on past a failure, skipping only the steps that run on a
+ * failed kit (runInOrder). Every run ends with its verdict line (verdictLines); any failure exits 1; a run with
+ * nothing left to do says UNCHANGED.
  * Its write is a settings writer's (src/core/settings-writers.ts): it installs the code every host's guards run and
  * writes their hooks, so only the person runs it.
  *
@@ -75,29 +79,75 @@ export async function install(args, runtime) {
 /** Every step in order; `mode` says whether it writes (any but `preview`) and whether the inputs step may ask. */
 async function installSteps(args, runtime, source, mode) {
     const write = mode !== 'preview';
-    const prerequisites = await prerequisitesStep(runtime);
-    const kit = await kitStep(runtime, source, write);
-    const hosts = kit === EXIT.ok ? await hostsStep(args, runtime, write) : skippedHosts(runtime);
-    const taskUi = kit === EXIT.ok ? await taskUiStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'task UI');
-    const statusLine = kit === EXIT.ok ? await statusLineStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'status line');
-    const autoMode = kit === EXIT.ok ? await autoModeStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'auto mode');
-    const denyLines = kit === EXIT.ok ? await denyLinesStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'deny lines');
-    const gitHooks = kit === EXIT.ok ? await gitHooksStep(runtime, write) : skippedOnKit(runtime, 'git hooks');
-    const sandboxLines = kit === EXIT.ok ? await sandboxLinesStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'sandbox lines');
-    const tabTitle = kit === EXIT.ok ? await tabTitleStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'tab title');
-    const restore = kit === EXIT.ok ? await restoreStep(runtime, write) : skippedOnKit(runtime, 'restore');
-    const inputs = kit === EXIT.ok ? await inputsStep(runtime, mode) : skippedOnKit(runtime, 'inputs');
-    const handOff = kit === EXIT.ok ? await handOffStep(runtime, chosenHosts(args, runtime), write) : skippedOnKit(runtime, 'hand-off');
-    const codes = [prerequisites, kit, hosts, taskUi, statusLine, autoMode, denyLines, gitHooks, sandboxLines, tabTitle, restore, inputs, handOff];
-    return codes.every((code) => code === EXIT.ok) ? EXIT.ok : EXIT.failed;
+    const hosts = () => chosenHosts(args, runtime);
+    const onKit = (name, run) => ({ name, run, skipped: { what: `the ${name}`, why: 'it runs on the kit' } });
+    const parts = [
+        { name: 'prerequisites', run: () => prerequisitesStep(runtime) },
+        { name: 'kit', run: () => kitStep(runtime, source, write) },
+        { name: 'hosts', run: () => hostsStep(args, runtime, write), skipped: { what: 'every AI CLI', why: 'their hooks run the kit' } },
+        onKit('task UI', () => taskUiStep(runtime, hosts(), write)),
+        onKit('status line', () => statusLineStep(runtime, hosts(), write)),
+        onKit('auto mode', () => autoModeStep(runtime, hosts(), write)),
+        onKit('deny lines', () => denyLinesStep(runtime, hosts(), write)),
+        onKit('git hooks', () => gitHooksStep(runtime, write)),
+        onKit('sandbox lines', () => sandboxLinesStep(runtime, hosts(), write)),
+        onKit('tab title', () => tabTitleStep(runtime, hosts(), write)),
+        onKit('restore', () => restoreStep(runtime, write)),
+        onKit('inputs', () => inputsStep(runtime, mode)),
+        onKit('self-check', () => selfCheckStep(runtime, hosts(), write, args.common.get('team'))),
+        onKit('hand-off', () => handOffStep(runtime, hosts(), write)),
+    ];
+    const failed = await runInOrder((line) => runtime.out.stdout(line), parts, write);
+    verdictLines(failed, write).forEach((line) => runtime.out.stdout(line));
+    return failed.length === 0 ? EXIT.ok : EXIT.failed;
 }
-/** A step that runs on the kit, skipped as the kit's step failed. */
-function skippedOnKit(runtime, step) {
-    runtime.out.stdout(`STEP ${step}`);
-    runtime.out.stdout(`  SKIPPED the ${step}: it runs on the kit, whose step failed`);
-    return EXIT.ok;
+/**
+ * Runs `parts` in order, printing each line by `print`, and gives the names of those that failed. A writing run stops at its first failed step: each
+ * step after it is named SKIPPED, so no step builds on a machine left half set up and the failure is the last thing
+ * done (T7631: a person's install failed a step unseen, and they worked on in an AI CLI without teamrig). A preview
+ * writes nothing, so it runs every step to show the whole run, skipping only those that run on a failed kit.
+ */
+export async function runInOrder(print, parts, write) {
+    const failed = [];
+    for (const part of parts) {
+        const [stoppedAt] = failed;
+        if (write && stoppedAt !== undefined) {
+            skipPart(print, part, `the install stopped at the ${stoppedAt} step, which failed`);
+            continue;
+        }
+        if (part.skipped !== undefined && failed.includes('kit')) {
+            skipPart(print, part, `${part.skipped.why}, whose step failed`);
+            continue;
+        }
+        if ((await part.run()) !== EXIT.ok) {
+            failed.push(part.name);
+        }
+    }
+    return failed;
 }
-/** What teamrig needs on the machine: each problem named with its fix; none stops the other steps. */
+function skipPart(print, part, why) {
+    print(`STEP ${part.name}`);
+    print(`  SKIPPED ${part.skipped?.what ?? `the ${part.name}`}: ${why}`);
+}
+/**
+ * A writing run's last line, so its outcome is what a person reads last, never a FAILED line scrolled away above the
+ * hand-off: a writing run's failure names the step it stopped at, that the AI CLIs may run without teamrig until the
+ * install passes, and the fix; a passing write says it passed; a failed preview names the steps that would fail, before its NOTE.
+ */
+export function verdictLines(failed, write) {
+    const [first] = failed;
+    if (first === undefined) {
+        return write ? [`PASS ${KIT_NAME} ${KIT_VERSION} is installed: take the BY HAND steps above, then start a new session of your AI CLI`] : [];
+    }
+    if (!write) {
+        return [`FAILED the ${failed.join(', ')} step(s) would fail: fix each FAILED line above before you install`];
+    }
+    return [
+        `FAILED the install stopped at the ${first} step, so ${KIT_NAME} is not set up: an AI CLI started now may run ` +
+            `without ${KIT_NAME}. Fix the FAILED line under STEP ${first}, then run the install again`,
+    ];
+}
+/** What teamrig needs on the machine: each problem named with its fix; any one fails the step, which stops a writing run. */
 async function prerequisitesStep(runtime) {
     runtime.out.stdout('STEP prerequisites');
     const problems = await runtime.requirements.problems();
@@ -150,11 +200,6 @@ async function hostsStep(args, runtime, write) {
         failed ||= outcome.failed;
     }
     return failed ? EXIT.failed : EXIT.ok;
-}
-function skippedHosts(runtime) {
-    runtime.out.stdout('STEP hosts');
-    runtime.out.stdout(`  SKIPPED every AI CLI: their hooks run the kit, whose step failed`);
-    return EXIT.ok;
 }
 function chosenHosts(args, runtime) {
     const name = args.flags.get('host');

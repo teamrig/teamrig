@@ -1,3 +1,4 @@
+import type { HookCall, HookOutcome } from '../serve/hook-route.ts';
 import type { Listening, LocalListener, ServeHandler } from '../serve/listener.ts';
 import type { ServePorts } from '../serve/ports.ts';
 import type { ServeRecordStore } from '../serve/record.ts';
@@ -34,9 +35,29 @@ export class FakeServe {
   answerProof: (port: number, nonce: string) => string | undefined = () => undefined;
   /** What a recorded service answers an open-code ask; default nothing answers. */
   answerOneTimeCode: (port: number, token: string) => string | undefined = () => undefined;
+  /** What a hook call comes to; default it ran and printed nothing. */
+  hookOutcome: HookOutcome = { kind: 'ran', stdout: '', stderr: '', exitCode: 0 };
+  /** Every hook call the pool ran, in order. */
+  readonly hookCalls: HookCall[] = [];
+  /** The entry script each pool was built with, in order. */
+  readonly hookPoolScripts: string[] = [];
+  /** How many pools were closed. */
+  hookPoolsClosed = 0;
   #minted = 0;
 
   readonly ports: ServePorts = {
+    hookPool: (script) => {
+      this.hookPoolScripts.push(script);
+      return {
+        run: (call) => {
+          this.hookCalls.push(call);
+          return Promise.resolve(this.hookOutcome);
+        },
+        close: () => {
+          this.hookPoolsClosed += 1;
+        },
+      };
+    },
     listener: this.#listener(),
     recordAt: (path) => this.#recordAt(path),
     askProof: (port, nonce) => Promise.resolve(this.answerProof(port, nonce)),

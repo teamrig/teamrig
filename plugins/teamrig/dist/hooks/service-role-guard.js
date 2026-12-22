@@ -182,14 +182,14 @@ async function editedFileReach(call, file, cwd, env) {
 async function editReply(call, cwd, env) {
     for (const file of call.files) {
         if (file.path !== undefined && (await isExecLog(file.path, cwd, env))) {
-            return refusal(execLogRefusalOf(`this ${call.name} writes ${file.path}, a team's exec audit log`));
+            return refusal(execLogRefusalOf(`this ${call.name} writes ${file.path}, a team's exec audit log`), [file.path]);
         }
         if (file.path !== undefined && (await isHostCopy(file.path, cwd, env))) {
-            return refusal(hostCopiesRefusalOf(`this ${call.name} writes ${file.path}, in a team's terminal-hosts folder`));
+            return refusal(hostCopiesRefusalOf(`this ${call.name} writes ${file.path}, in a team's terminal-hosts folder`), [file.path]);
         }
         const reach = await editedFileReach(call, file, cwd, env);
         if (reach !== undefined) {
-            return refusal(editRefusalOf(reach));
+            return refusal(editRefusalOf(reach), file.path === undefined ? undefined : [file.path]);
         }
     }
     return undefined;

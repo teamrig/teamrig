@@ -170,6 +170,29 @@ describe('FileCaseStore.update', () => {
     assert.equal(await files.read(join(FOLDER, 'C4-dropped.md')), before);
   });
 
+  it('drops a draft with why not in the Why section, keeping its file, under the lock', async () => {
+    const { store, files, mutex } = storeOf();
+    const id = await store.add(draftOf());
+    const record = await store.update(id, { drop: { why: ' Not a lesson: a one-off typo. ' } });
+    assert.equal(record.header.status, 'dropped');
+    assert.equal(sectionText(record.body, 'Why'), 'Not a lesson: a one-off typo.');
+    assert.equal(sectionText(record.body, 'Situation'), 'The sync stopped.');
+    assert.deepEqual(await store.read(id), record);
+    assert.deepEqual((await files.list(FOLDER)).length, 1);
+    assert.equal(mutex.runs, 2);
+  });
+
+  it('drops only a draft, and only with a why: a confirmed record never goes to dropped, nor a dropped one again', async () => {
+    const { store } = storeOf();
+    const confirmed = await store.add(draftOf());
+    const dropped = await store.add(draftOf({ title: 'A second one' }));
+    await assert.rejects(store.update(dropped, { drop: { why: ' ' } }), /C2 needs a why to be dropped/);
+    await store.update(confirmed, { confirm: { why: 'y' } });
+    await assert.rejects(store.update(confirmed, { drop: { why: 'n' } }), /C1 is confirmed already/);
+    await store.update(dropped, { drop: { why: 'n' } });
+    await assert.rejects(store.update(dropped, { drop: { why: 'again' } }), /C2 is dropped already/);
+  });
+
   it("sets a change record's result, keeping its other change fields, and refuses one on any other kind", async () => {
     const { store } = storeOf();
     const change = await store.add(draftOf({ kind: 'change', change: { subject: 'a guard rule' } }));

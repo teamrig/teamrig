@@ -7,7 +7,7 @@ import { serveFollow } from "./serve-events.js";
 import { EVENTS_PASS_MS } from "./events.js";
 import { stopOnSignal } from "../../core/ending-signals.js";
 import { privacyProblem } from "../../core/folder-privacy.js";
-import { resolveKitHome, SERVE_RECORD } from "../../core/home.js";
+import { resolveKitHome, SERVE_HOOK_KEY, SERVE_RECORD } from "../../core/home.js";
 import { KIT_VERSION } from "../../core/version.js";
 import { CurrentVersionReader, newerVersion } from "../../kit/newer-current.js";
 import { LruAnswerCache } from "../../serve/answer-cache.js";
@@ -15,6 +15,11 @@ import { serveApp, textAnswer } from "../../serve/app.js";
 import { ServeCredentials } from "../../serve/credentials.js";
 import { EVENTS_PATH, eventsRoute } from "../../serve/events-route.js";
 import { OPEN_CODE_KEY, OPEN_PATH } from "../../serve/gate.js";
+import { HOOK_COMMANDS } from "../../hooks/exec-guard.js";
+import { terminalInsideVariables } from "../../open/open-tab.js";
+import { hookEnvAllowlist } from "../../serve/hook-env.js";
+import { hookRoute } from "../../serve/hook-route.js";
+import { hookCallVariablesOf } from "../host.js";
 import { pagesRoute } from "../../serve/pages-route.js";
 import { READ_PATH, readRoute } from "../../serve/read-route.js";
 import { parseServeRecord, reusableService, serveRecordText } from "../../serve/record.js";
@@ -25,7 +30,8 @@ const HIGHEST_PORT = 65_535;
  * `teamrig serve`: the local service the app reads (docs/design/serve.md). A kit home any account besides the user's
  * can read, or one whose access teamrig cannot judge, refuses the start before anything else (T7185, F2). A start that finds a recorded service which
  * proves it holds the recorded token (T7185, C4) says where it runs and ends; otherwise it mints a token, listens on
- * 127.0.0.1 alone, records itself user-only in `<kit home>/serve.json` (C3) and serves until Ctrl-C, a kill signal, or
+ * 127.0.0.1 alone, writes a hook key of its own user-only to `<kit home>/serve-hook.key` (T7567, M1), records itself
+ * user-only in `<kit home>/serve.json` (C3) and serves until Ctrl-C, a kill signal, or
  * `<kit home>/current` naming a newer teamrig than its own (as `events` ends). `--open` hands the browser a one-time
  * open code, never the token (C2). Neither the token nor a code is ever printed. At its end it removes the record only
  * while the record is still its own, so a start that took over after it keeps its own.
@@ -63,7 +69,10 @@ export async function serve(args, runtime) {
         return openAt(runtime, ports, reused.port, code);
     }
     const token = ports.mint();
+    const hookKey = ports.mint();
     const credentials = new ServeCredentials(token, runtime.clock, ports.mint);
+    const allowedEnv = hookEnvAllowlist([...hookCallVariablesOf(runtime), ...(await terminalInsideVariables())], runtime.platform);
+    const hooks = ports.hookPool(runtime.self.script);
     let port = 0;
     const handler = serveApp({
         get port() {
@@ -75,18 +84,23 @@ export async function serve(args, runtime) {
             [EVENTS_PATH, eventsRoute({ open: serveFollow(runtime), sleep: runtime.sleep, clock: runtime.clock, passMs: EVENTS_PASS_MS })],
         ]),
         fallback: pagesFallback(runtime),
+        hook: hookRoute({ key: hookKey, hookNames: HOOK_COMMANDS, isAllowedEnv: allowedEnv, run: hooks.run }),
     });
     let listening;
     try {
         listening = await ports.listener.listen(wanted ?? 0, handler);
     }
     catch (error) {
+        hooks.close();
         runtime.out.stderr(`REFUSED 127.0.0.1:${wanted ?? 0} could not be listened on (${error instanceof Error ? error.message : String(error)}); name a free one with --port, or leave it out for any`);
         return EXIT.refused;
     }
     port = listening.port;
+    const hookKeyStore = ports.recordAt(join(kitHome, SERVE_HOOK_KEY));
     const onSignal = stopOnSignal(runtime.signals, runtime.platform);
     try {
+        // The key goes down before the record, so a client that reads this start's record never finds a former start's key.
+        await hookKeyStore.writePrivate(hookKeyText(hookKey));
         await store.writePrivate(serveRecordText({ port, pid: runtime.pid, token, version: KIT_VERSION }));
         runtime.out.stdout(`teamrig serve runs at ${addressOf(port)}; Ctrl-C ends it`);
         if (open) {
@@ -97,7 +111,9 @@ export async function serve(args, runtime) {
     finally {
         onSignal.close();
         await listening.close();
+        hooks.close();
         await removeIfOwn(store, token);
+        await removeKeyIfOwn(hookKeyStore, hookKey);
     }
 }
 /** Serves until `stop` aborts or `<kit home>/current` moves to a version newer than this one. */
@@ -149,6 +165,17 @@ function privacyRefusal(verdict) {
 async function removeIfOwn(store, token) {
     const text = await store.read();
     if (text !== undefined && parseServeRecord(text)?.token === token) {
+        await store.remove();
+    }
+}
+/** The hook key file's text: the key on one line. */
+export function hookKeyText(key) {
+    return `${key}\n`;
+}
+/** Removes the hook key file only while it still holds this start's key, as {@link removeIfOwn} does the record. */
+async function removeKeyIfOwn(store, key) {
+    const text = await store.read();
+    if (text !== undefined && text.trim() === key) {
         await store.remove();
     }
 }

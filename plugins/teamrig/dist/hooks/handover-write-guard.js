@@ -91,7 +91,7 @@ async function editReply(call, cwd, env) {
         }
         const refused = await pathRefusal(path, cwd, session, env);
         if (refused !== undefined) {
-            return refusal(reasonOf(call.name, path, refused));
+            return refusal(reasonOf(call.name, path, refused), [path]);
         }
     }
     return undefined;

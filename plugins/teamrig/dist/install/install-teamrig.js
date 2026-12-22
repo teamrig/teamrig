@@ -483,6 +483,7 @@ export function runInstall(argv, env) {
     report.lines.forEach((line) => (report.ok ? env.print(line) : env.printError(line)));
     return report.ok ? 0 : 1;
 }
+// Own process on purpose: the install script's entry, run as its own process.
 if (isEntry()) {
     process.exit(runInstall(process.argv.slice(2), {
         teamrigHome: process.env['TEAMRIG_HOME'],

@@ -64,12 +64,14 @@ function addDirArgs(folders) {
     });
 }
 /**
- * Whether a start's sandbox takes added write roots: workspace-write, and a start that leaves the sandbox to the
- * person's config, which is workspace-write by default in a trusted project. Read-only writes nowhere by design and
- * full access already writes there, so neither gets one.
+ * Whether a start's sandbox takes added write roots: only a start that asks for workspace-write. Codex exits 1 at the
+ * start ("Error adding directories") on an `--add-dir` its effective sandbox cannot take, and a start that leaves the
+ * sandbox to the person's config cannot know that sandbox: an untrusted project defaults to read-only (owner live
+ * proof T6195 step 3, Codex CLI 0.172, T7648). Read-only writes nowhere by design and full access already writes
+ * there, so neither gets one either.
  */
 function takesWriteRoots(sandbox) {
-    return sandbox === 'workspace-write' || sandbox === undefined;
+    return sandbox === 'workspace-write';
 }
 /** The flag with its value, or nothing when the value is left to Codex CLI. */
 function flag(name, value) {

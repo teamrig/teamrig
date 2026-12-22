@@ -96,7 +96,7 @@ async function wakeQuiet(runtime, kit, config, steps, now) {
             continue;
         }
         const line = idleWakeLine(step.ids, closesAt);
-        const problem = mode === 'on' ? await postUrgentLine(runtime, kit, config, { to: step.id, from: KIT_NAME, text: line }) : undefined;
+        const problem = mode === 'on' ? await postUrgentLine(runtime, kit, config, { to: step.id, from: KIT_NAME, text: line, quiet: true }) : undefined;
         if (mode === 'on' && problem === undefined) {
             posted.add(step.id);
         }

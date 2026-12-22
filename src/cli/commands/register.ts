@@ -100,7 +100,7 @@ import { tabCapWarnings } from '../tab-cap-check.ts';
 import { oversightRoleWarnings } from '../oversight-role-check.ts';
 import { chatConfigWarnings } from '../chat-check.ts';
 import { teamChatConnectors } from '../../composition/team-connectors.ts';
-import { splitUnowned } from '../unowned.ts';
+import { coverUnowned, splitUnowned } from '../unowned.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { addIssuePlan } from '../../sync/issue-at-add.ts';
 import { ADD_ISSUE_FLAGS, addIssueAskOf, addIssueHost, addWithIssue } from './add-issue.ts';
@@ -1547,7 +1547,8 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   const roles = oversightRoleWarnings(loaded.tree, own.team, own.config.hiring.policy);
   const chat = chatConfigWarnings(own.team, own.config.chat, own.config.connectors, await teamChatConnectors(own.config));
   const lead = own.config.roles.lead;
-  return { sections, scope, skills, skillsDir: own.paths.skills, hires, duties, unowned: [...unowned, ...idle, ...hooks, ...leftover, ...stamps, ...off, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...stalled, ...roles, ...chat], lead, decisions };
+  const cover = coverUnowned([...unowned, ...idle, ...hooks, ...leftover, ...stamps, ...off, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...stalled, ...roles, ...chat], own.snapshot.state.tasks.values(), runtime.userHome);
+  return { sections, scope, skills, skillsDir: own.paths.skills, hires, duties, unowned: cover.unowned, covered: cover.covered, lead, decisions };
 }
 
 /**

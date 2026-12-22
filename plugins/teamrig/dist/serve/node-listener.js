@@ -66,7 +66,7 @@ export async function nodeAskOneTimeCode(port, token) {
     }
 }
 /** The request as the service reads it: header names in lower case, a header sent twice joined by `, `. */
-export function serveRequestOf(method, url, headers) {
+export function serveRequestOf(method, url, headers, readBody) {
     const parsed = new URL(url ?? '/', 'http://local.invalid');
     const read = new Map();
     for (const [name, value] of Object.entries(headers)) {
@@ -74,12 +74,55 @@ export function serveRequestOf(method, url, headers) {
             read.set(name.toLowerCase(), Array.isArray(value) ? value.join(', ') : value);
         }
     }
-    return { method: method ?? 'GET', path: parsed.pathname, query: parsed.searchParams, headers: read };
+    return { method: method ?? 'GET', path: parsed.pathname, query: parsed.searchParams, headers: read, readBody };
+}
+/**
+ * The body of `request`, read only when a route asks and once: a `Content-Length` past the cap is too large before a
+ * byte is read, and bytes past it end the read as too large too, the rest let drain unread, so the answer still goes
+ * out. Not whole within the wait, or the caller left first: failed.
+ */
+export function nodeBodyReader(request) {
+    let reading;
+    return (limit, waitMs) => {
+        reading ??= readBody(request, limit, waitMs);
+        return reading;
+    };
+}
+function readBody(request, limit, waitMs) {
+    const declared = Number(request.headers['content-length'] ?? Number.NaN);
+    if (declared > limit) {
+        request.resume();
+        return Promise.resolve({ kind: 'too-large' });
+    }
+    return new Promise((resolve) => {
+        const chunks = [];
+        let size = 0;
+        const timer = setTimeout(() => settle({ kind: 'failed' }), waitMs);
+        const onData = (chunk) => {
+            size += chunk.byteLength;
+            if (size > limit) {
+                settle({ kind: 'too-large' });
+                return;
+            }
+            chunks.push(chunk);
+        };
+        const onEnd = () => settle({ kind: 'read', bytes: new Uint8Array(Buffer.concat(chunks)) });
+        const onFail = () => settle({ kind: 'failed' });
+        function settle(read) {
+            clearTimeout(timer);
+            request.off('data', onData).off('end', onEnd).off('error', onFail).off('aborted', onFail);
+            if (read.kind !== 'read') {
+                request.resume();
+            }
+            resolve(read);
+        }
+        request.on('data', onData).once('end', onEnd).once('error', onFail).once('aborted', onFail);
+    });
 }
 async function answer(request, response, handler) {
     let reply;
     try {
-        reply = await handler(serveRequestOf(request.method, request.url, request.headers));
+        reply = await handler(serveRequestOf(request.method, request.url, request.headers, nodeBodyReader(request)));
     }
     catch {
         // The reason may hold register text, so the caller gets none of it.

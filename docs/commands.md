@@ -511,6 +511,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       other work and dropped as one line, or their rows with --all; --session: one owner's tasks
   case confirm <C<n>> --why "<why>"   the owning session confirms a draft case record (one a bug,
       incident, reopened or owner-decided task gets when set done), adding why the case went as it did
+  case drop <C<n>> --why "<why not>"   the owning session turns a draft case record down, adding why
+      it is no lesson to keep; the file stays, and recall skips it
   goal add <tag> --title "<title>" --target <YYYY-MM-DD> [--start <YYYY-MM-DD>] [--parent <tag>]
       the lead adds one of the team's goals: a tag (A1, A2.1), a title and its planned window from
       --start (default today) to --target; --parent: the goal it is part of (a key result, refused past
@@ -675,12 +677,14 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   hire <id> --role security|delivery [--scope "<its job>"] [--reason "<why>"] [...the flags above]
       (a lead: the lead, or a sub-lead into its own group) adds a worker the leader is sure the team needs,
       or hires a retired one back, within hiring.policy, on the lead's model and effort unless given;
-      without --yes it shows the hire and writes nothing;
+      without --yes it shows the hire and writes nothing; under hiring.policy owner once an owner key is
+      enrolled, --yes runs only in the owner's own terminal, the owner's key signing the hire;
       --role: a hire for the team's unheld security reviewer or delivery owner, written as its holder
       (roles.securityReviewer, roles.deliveryOwner), its job and reason from the role's brief unless given;
       with no room on the host for one more session it is hired home, left closed until there is room;
       --burst: a hire for the burst in force, within its hires, never a cheaper model or lower effort, due to
-      retire when the burst is over (under hiring.policy owner the burst's approver approves it);
+      retire when the burst is over (under hiring.policy owner the burst's approver approves it, or once an
+      owner key is enrolled the owner's key);
       on a hired session already on the team, --review <YYYY-MM-DD> --reason "<why>" keeps it to that new
       review day instead (a lead over it), which clears its REVIEW-DUE
   retire <id|name> [--to <heir>] [--no-handover "<why>"] [--reason "<why>"] [--yes]
@@ -818,6 +822,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   issue reopen <owner/name#n> [--comment <text>]   reopens one closed issue or pull request of the
       team's repositories, first posting --comment when given, with the same checks; a failed comment
       reopens nothing; refused on a tracker that cannot reopen
+  issue transfer <owner/name#n> --to <owner/name> [--yes]   moves one issue to another of the team's
+      repositories, with the same checks; without --yes it only says the move; each task holding the
+      old ref then holds the new one; refused on a pull request or a tracker that cannot move one
   issue label <owner/name#n> [--add <label,...>] [--remove <label,...>]   adds labels to and takes
       labels off one issue or pull request of the team's repositories, with the same access; each
       label to add must already be one of the repository's, but design (talk only, not work to take
@@ -1006,7 +1013,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       repositories and the owner key, each saved by the system's own prompt, one chosen before left
       as it is; without --yes it shows each step and writes nothing, then in your own terminal asks one yes
       and goes on; with --yes it asks nothing, turns kit auto-update on and names the rest as PENDING; a
-      failed step is named and the run exits 1; a failed kit step skips every step after it; only the
+      failed step is named, a writing run stops there and names each later step SKIPPED, the run exits 1 and its last line is its PASS or FAILED verdict; only the
       person writes it, never an agent's tool call; --ask shows and asks the same yes but writes nothing
       and exits 10 on a typed yes (npx teamrig install runs it)
   setup hosts [--yes]   sets teamrig up in every AI CLI it ships an adapter for and finds on PATH: one that
@@ -1052,6 +1059,12 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       pre-push hooks: a secret the staged change, the message or the pushed commits and tags add is REFUSED,
       named by place and shape, never by value; default shapes and paths outside a team, plus the team's own
       inside one
+  secrets file <file>   a whole file no git hook scans (a fixture, an eval scenario), by the shapes the
+      read-time redactor uses, a secret variable's value included; a secret is REFUSED, exit 2, named by line
+      and shape, never by value
+  public-text check [<file>]   the private text a file, or stdin, holds before it goes to a public place:
+      the owner's publicText words, the team's session names, task ids and private shapes (a home path, an
+      email, an IP), each named by kind and line:column, never by text; exit 1 on a hit
   stamp commit <file>   for git's commit-msg hook: adds Made-with: teamrig <version> and, in a session,
       Made-by naming its program, model and effort to the commit message; commits.stamp false leaves it as written
   worktree add <branch> | --task <T id> [--type <branch type>] [--repo <name>]   makes a session's new worktree the same way every time: fetches
@@ -1096,7 +1109,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       the tip it was judged at. A dry run by default: lists each delete and the counts; --yes deletes
       them. REFUSED when git cannot list the local branches and history; FAILED when a delete failed,
       the rest carried out
-  queue --what <label> [--session <id|name>] [--max-minutes <n>] [--kind <kind>] [--task <T id>] [--memory-mb <MB>] [--after T5,T6|none] [--small] [--exclusive] [--light] [--pre-push] [--detach] -- <command ...> | queue --json   runs one queued step
+  queue --what <label> [--session <id|name>] [--max-minutes <n>] [--kind <kind>] [--task <T id>] [--memory-mb <MB>] [--after T5,T6|none] [--small] [--exclusive] [--light] [--pre-push] [--detach] [--after-run <id>] -- <command ...> | queue --json   runs one queued step
       (a build, a test run, a database script) in its turn under the host lock, so the host runs only what its memory allows, and at
       below-normal CPU priority (nice 10 on POSIX), which every process it starts inherits, so your
       terminal and apps win the CPU: waits in line for the lock, kills the step and every process it started after
@@ -1144,7 +1157,11 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       holds a file, not a node process (set only by --detach and that hand-over, which adds --arrived-at <ms>), which outlives its shell, so no shell watch stops it, its output and lines in
       <delivery dir>/detached/<id>.log; its session's inbox gets a line when it starts and a waking one
       when it ends or is refused, or, from the next start or idle pass, when it died with no end of its
-      own (queue <id> died ...). Refused with --pre-push and under a live host lock. --json (no --what, step flags or
+      own (queue <id> died ...). Refused with --pre-push and under a live host lock. --after-run <id> (with --detach):
+      parks the step until that detached run of its session ends, and runs it only when that run passed, else ends it
+      NOT RUN with a line that wakes no one; the run before it ends with a line that wakes no one and names it next,
+      so a chain of steps wakes its session only at its last step or its first failure (that run's waking end line
+      says the step after it will not run); refused for a run id no run of the session holds. --json (no --what, step flags or
       command): prints the host queue as one JSON object and runs nothing: the running steps with their run limit, an
       estimate and a merge's read of its checks, the line with what each waits on, the last 20 ended (docs/queue-json.md)
   withdraw (--what <text> | --all) [--session <id|name>]   takes this session's steps waiting for the

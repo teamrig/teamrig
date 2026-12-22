@@ -49,7 +49,7 @@ export function doneCaseKind(facts: DoneFacts): CaseKind | undefined {
 }
 
 /** A text cut to `max` characters, so a long note never makes a header the schema refuses. */
-function cut(text: string, max: number): string {
+export function cut(text: string, max: number): string {
   const one = text.replace(/\s+/g, ' ').trim();
   return one.length <= max ? one : `${one.slice(0, max - 1)}…`;
 }

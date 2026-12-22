@@ -136,8 +136,27 @@ describe('the stale-write gate (T3211)', () => {
     assert.equal((await stale.reopen?.reopenIssue(TARGET))?.kind, 'failed');
   });
 
+  it('guards a move (T7571): a stale thread is refused, moving nothing, and a moved one keeps no mark', async () => {
+    const stale = new FakeIssueHost().holdsRead(7, { ...READ, comments: 3 });
+    const refused = await guarded(stale).transfers?.transferIssue(TARGET, 'acme/ui');
+    assert.deepEqual(refused, { kind: 'refused', reason: 'acme/web#7 changed since your read (comments 2 -> 3): run teamrig issue read acme/web#7, then write again' });
+    assert.deepEqual(stale.calls, []);
+    const host = new FakeIssueHost().holdsRead(7, READ);
+    const guard = guarded(host);
+    assert.deepEqual(await guard.transfers?.transferIssue(TARGET, 'acme/ui'), { kind: 'moved', target: { repo: 'acme/ui', number: 107 } });
+    assert.deepEqual(host.calls, [{ kind: 'transfer', target: TARGET, toRepo: 'acme/ui' }]);
+    assert.deepEqual(guard.kept(), []);
+  });
+
+  it('keeps the mark of a thread whose move the tracker refused', async () => {
+    const host = new FakeIssueHost().holdsRead(7, READ).failsTransfer({ kind: 'refused', reason: 'a pull request' });
+    const guard = guarded(host);
+    assert.deepEqual(await guard.transfers?.transferIssue(TARGET, 'acme/ui'), { kind: 'refused', reason: 'a pull request' });
+    assert.deepEqual(guard.kept().map((seen) => seen.mark), [markOf(READ)]);
+  });
+
   it('stops every guarded write on a tracker with no whole read, and carries the capabilities it lacks as absent', async () => {
-    const host = new FakeIssueHost().holdsRead(7, READ).withoutThreadReads().withoutReopen().withoutRenames();
+    const host = new FakeIssueHost().holdsRead(7, READ).withoutThreadReads().withoutReopen().withoutRenames().withoutTransfer();
     const guard = guarded(host);
     const reason = 'the test host cannot read a thread whole (tracker.threadReads), so no write on acme/web#7 can be checked as you read it';
     assert.deepEqual(await guard.comment(TARGET, 'Thanks'), { kind: 'failed', reason });
@@ -145,6 +164,7 @@ describe('the stale-write gate (T3211)', () => {
     assert.equal(guard.threadReads, undefined);
     assert.equal(guard.reopen, undefined);
     assert.equal(guard.renames, undefined);
+    assert.equal(guard.transfers, undefined);
     assert.deepEqual(host.calls, []);
   });
 

@@ -1,7 +1,21 @@
 import type { GateRequest } from './gate.ts';
 
-/** A request as the service reads it: what the gate judges, and nothing of its body (slice 1 reads none). */
-export type ServeRequest = GateRequest;
+/** A request body as a route read it: its bytes, or why there are none to act on. */
+export type BodyRead =
+  | { readonly kind: 'read'; readonly bytes: Uint8Array }
+  /** Past the route's cap, by its `Content-Length` or by the bytes that came. */
+  | { readonly kind: 'too-large' }
+  /** Not whole in the route's time, or the caller left. */
+  | { readonly kind: 'failed' };
+
+/**
+ * A request as the service reads it: what the gate judges, and its body for a route to read once the gate let it
+ * through. No body is read before then, so a caller the gate refuses never makes the service hold its bytes.
+ */
+export interface ServeRequest extends GateRequest {
+  /** The body, at most `limit` bytes within `waitMs`; a second call answers as the first did. */
+  readBody(limit: number, waitMs: number): Promise<BodyRead>;
+}
 
 /** Where a stream's frames go; `write` or `end` after the caller left does nothing. */
 export interface StreamSink {

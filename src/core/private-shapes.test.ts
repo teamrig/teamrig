@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { assertGrowsLinearly } from '../testing/time-bound.ts';
 import { PRIVATE_SHAPES, privateShapeIn } from './private-shapes.ts';
 
 // Fixtures are assembled at runtime so this file never holds a literal the scrub would flag.
@@ -37,6 +38,22 @@ describe('privateShapeIn', () => {
   it('reports the first shape in list order, and reads past an allowed match', () => {
     assert.equal(idIn(join('dana', '@', 'acme.io on /', 'home/dana')), 'home-path');
     assert.equal(idIn(join('/', 'home/user/x then /', 'home/dana/y')), 'home-path');
+  });
+
+  it('finds an address with an over-long local part, and an internal host of many labels', () => {
+    assert.equal(idIn(join('a'.repeat(200), '@', 'acme.io')), 'email');
+    assert.equal(idIn(join('a.'.repeat(40), 'internal')), 'internal-host');
+    assert.equal(idIn(join('a'.repeat(63), '.', 'internal')), 'internal-host');
+    assert.equal(idIn(join('a'.repeat(64), '.', 'internal')), undefined, 'no host name has a label over 63 characters');
+  });
+
+  it('reads a long run that never becomes a match in linear time, for every shape', () => {
+    for (const unit of ['a', 'a.', 'a-', '1.']) {
+      for (const { id, pattern } of PRIVATE_SHAPES) {
+        const read = (text: string): void => assert.equal([...text.matchAll(new RegExp(pattern))].length, 0);
+        assertGrowsLinearly(`${id} on ${JSON.stringify(unit)}`, (count) => unit.repeat(count), read, { base: 250 });
+      }
+    }
   });
 
   it('gives each shape a global pattern and a distinct id', () => {

@@ -91,7 +91,7 @@ import { tabCapWarnings } from "../tab-cap-check.js";
 import { oversightRoleWarnings } from "../oversight-role-check.js";
 import { chatConfigWarnings } from "../chat-check.js";
 import { teamChatConnectors } from "../../composition/team-connectors.js";
-import { splitUnowned } from "../unowned.js";
+import { coverUnowned, splitUnowned } from "../unowned.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { addIssuePlan } from "../../sync/issue-at-add.js";
 import { ADD_ISSUE_FLAGS, addIssueAskOf, addIssueHost, addWithIssue } from "./add-issue.js";
@@ -1365,7 +1365,8 @@ export async function checkReport(args, runtime) {
     const roles = oversightRoleWarnings(loaded.tree, own.team, own.config.hiring.policy);
     const chat = chatConfigWarnings(own.team, own.config.chat, own.config.connectors, await teamChatConnectors(own.config));
     const lead = own.config.roles.lead;
-    return { sections, scope, skills, skillsDir: own.paths.skills, hires, duties, unowned: [...unowned, ...idle, ...hooks, ...leftover, ...stamps, ...off, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...stalled, ...roles, ...chat], lead, decisions };
+    const cover = coverUnowned([...unowned, ...idle, ...hooks, ...leftover, ...stamps, ...off, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...stalled, ...roles, ...chat], own.snapshot.state.tasks.values(), runtime.userHome);
+    return { sections, scope, skills, skillsDir: own.paths.skills, hires, duties, unowned: cover.unowned, covered: cover.covered, lead, decisions };
 }
 /**
  * The batch of the owner's decisions a root team's lead asks next, over its register and every register under it; none

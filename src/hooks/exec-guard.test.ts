@@ -7,6 +7,8 @@ import { personWriteRefusal, settingsWriteRefusal } from '../core/settings-write
 import type { ClientCheck } from '../exec/client-integrity.ts';
 import { ClientInstalls } from '../exec/client-launch.ts';
 import type { SessionVariables } from '../ports/host/index.ts';
+import type { PublicTextEnv } from '../public-text/gh-check.ts';
+import { publicWordsOf } from '../public-text/words.ts';
 import { hookEventOf, replyText } from '../testing/host.ts';
 import { EXEC_COMMANDS, execGuardReply, HOOK_COMMANDS, OWNER_COMMANDS, type ExecGuardEnv, type TabIdentity } from './exec-guard.ts';
 
@@ -360,6 +362,29 @@ describe('execGuardReply', () => {
     assert.equal(await verdict(bash('gh issue view 7'), { ...quiet, ghWrites: { ...quiet.ghWrites, github: { kind: 'none' } } }), undefined);
     assert.equal(quiet.reads(), 0);
     assert.equal(quiet.checks(), 0);
+  });
+
+  it('warns, never refuses, when the public-text check is on and a raw gh write sends a private word to a public repository (#3599)', async () => {
+    const asked: string[] = [];
+    const publicText: PublicTextEnv = {
+      words: publicWordsOf([{ id: 'alpha', name: undefined }], ['acme/web'], { words: ['bluefin'], allow: [] }),
+      visibility: (repo) => {
+        asked.push(repo);
+        return Promise.resolve('public');
+      },
+      readFile: () => undefined,
+    };
+    const on: SpecEnv = { ...env(), publicText };
+    for (const payload of [bash('gh issue comment 7 --body bluefin -R someone/fork'), powershell('gh issue comment 7 --body bluefin -R someone/fork')]) {
+      const output = await execGuardOutput(payload, on);
+      assert.equal(verdictOf(output)?.decision, undefined, output);
+      assert.match(output, /teamrig public-text check \(warn only\): `gh issue comment` sends text to someone\/fork, a public repository: --body holds owner word at 1:1\./);
+      assert.ok(!output.includes('bluefin'), output);
+    }
+    assert.equal(await execGuardOutput(bash('gh issue comment 7 --body fine -R someone/fork'), on), '');
+    assert.equal(await execGuardOutput(bash('gh issue comment 7 --body bluefin -R someone/fork'), env()), '');
+    // Only the two writes with a finding ask the host: clean text, and a check that is off, ask nothing.
+    assert.deepEqual(asked, ['someone/fork', 'someone/fork']);
   });
 
   it('refuses a raw git worktree remove naming teamrig worktree remove, without reading the tab or checking a client (T4639)', async () => {
@@ -942,5 +967,30 @@ describe('execGuardReply, the variable Claude Code marks its tool calls with', (
     const line = bash('teamrig permissions trim --yes');
     assert.equal((await verdict(line, { ...env(), agentMark: 'OTHER_AGENT' }))?.reason, `teamrig exec guard: ${settingsWriteRefusal('permissions trim', 'OTHER_AGENT')}`);
     assert.equal((await verdict(line, { ...env(), agentMark: undefined }))?.reason, `teamrig exec guard: ${settingsWriteRefusal('permissions trim', undefined)}`);
+  });
+});
+
+describe('execGuardReply: what a refused line hinges on, for refusal triage (T7454)', () => {
+  const reachedOf = async (payload: JsonRecord, guardEnv: SpecEnv = env()): Promise<readonly string[] | undefined> => {
+    const reply = await execGuardReply(hookEventOf(payload, guardEnv.platform), guardEnv);
+    return reply?.verdict?.kind === 'deny' ? reply.verdict.reached : undefined;
+  };
+
+  it('names the owner, hook and settings commands a line runs, once each', async () => {
+    assert.deepEqual(await reachedOf(bash('teamrig owner next T1 && teamrig owner next T2 && teamrig permissions trim --yes')), ['owner next', 'permissions trim']);
+    assert.deepEqual(await reachedOf(bash('teamrig hook after < x.json')), ['hook after']);
+  });
+
+  it('names the program only known when it runs, and the mark of a run the line changes', async () => {
+    assert.deepEqual(await reachedOf(bash('$T exec approve R1 --session alpha')), ['$T']);
+    assert.deepEqual(await reachedOf(bash('env -u CLAUDECODE teamrig inbox read')), ['CLAUDECODE']);
+  });
+
+  it('names the install whose files differ from its build', async () => {
+    assert.deepEqual(await reachedOf(bash('teamrig exec status R1'), env(ALPHA, { kind: 'changed', paths: ['bin/teamrig'] })), [INSTALL]);
+  });
+
+  it('names nothing where the refusal hinges on no word of its own', async () => {
+    assert.equal(await reachedOf(bash('teamrig exec approve R1 --session bravo')), undefined);
   });
 });

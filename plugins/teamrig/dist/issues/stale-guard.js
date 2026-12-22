@@ -21,6 +21,7 @@ export class StaleGuardTracker {
     reopen;
     renames;
     commentEdits;
+    transfers;
     removeSubIssue;
     inner;
     seen;
@@ -53,6 +54,10 @@ export class StaleGuardTracker {
             this.reopen = {
                 reopenIssue: (target) => this.guarded(target, () => reopen.reopenIssue(target), (mark) => ({ ...mark, state: 'open' })),
             };
+        }
+        const transfers = inner.transfers;
+        if (transfers !== undefined) {
+            this.transfers = { transferIssue: (target, toRepo) => this.guardedMove(target, () => transfers.transferIssue(target, toRepo)) };
         }
         const edits = inner.commentEdits;
         if (edits !== undefined) {
@@ -126,6 +131,21 @@ export class StaleGuardTracker {
         const mark = this.marks.get(ref);
         if (end.kind === 'done' && mark !== undefined) {
             this.marks.set(ref, effect(mark));
+        }
+        return end;
+    }
+    /**
+     * Runs a move once the thread checks fresh. A stale thread is refused, as nothing was written; a move the tracker
+     * took drops the thread's mark, as the issue is no longer at that place and its new one holds no read yet.
+     */
+    async guardedMove(target, move) {
+        const checked = await this.checked(target);
+        if ('reason' in checked) {
+            return { kind: 'refused', reason: checked.reason };
+        }
+        const end = await move();
+        if (end.kind === 'moved') {
+            this.marks.delete(seenRef(target));
         }
         return end;
     }

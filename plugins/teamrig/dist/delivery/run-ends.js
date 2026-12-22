@@ -1,0 +1,67 @@
+import { join } from 'node:path';
+import { isRecord, stringField } from "../core/guards.js";
+/** The folder of detached runs' end records, inside the detached folder (`detachedDirOf`). */
+export const RUN_ENDS_DIR = 'ended';
+/** The suffix of a run's end record. */
+export const RUN_END_SUFFIX = '.end.json';
+/** The end record's format; a field added is a new format (CONTRIBUTING, Stored files). */
+export const RUN_END_FORMAT = 1;
+/** How long an end record is kept: a step queued after a run (`queue --after-run`) is queued the same day. */
+export const RUN_END_KEEP_MS = 24 * 60 * 60 * 1_000;
+/** The last line of a run that passed: what lets a step queued after it run. */
+export const PASSED_LAST = 'DONE';
+/** Whether the run that ended with `end`'s last line passed, so a step queued after it runs. */
+export function passed(end) {
+    return end.last.startsWith(PASSED_LAST);
+}
+/** The end records' folder of the detached folder `detachedDir`. */
+export function runEndsDirOf(detachedDir) {
+    return join(detachedDir, RUN_ENDS_DIR);
+}
+/** The end record of run `id` in the detached folder `detachedDir`. */
+export function runEndPathOf(detachedDir, id) {
+    return join(runEndsDirOf(detachedDir), `${id}${RUN_END_SUFFIX}`);
+}
+export function formatRunEnd(end) {
+    return `${JSON.stringify(end)}\n`;
+}
+/** The end record in `text`, or undefined when it is not one. */
+export function parseRunEnd(text) {
+    let value;
+    try {
+        value = JSON.parse(text);
+    }
+    catch {
+        return undefined;
+    }
+    if (!isRecord(value) || value['v'] !== RUN_END_FORMAT) {
+        return undefined;
+    }
+    const [id, session, last, endedAt] = [stringField(value, 'id'), stringField(value, 'session'), stringField(value, 'last'), stringField(value, 'endedAt')];
+    if (id === undefined || session === undefined || last === undefined || endedAt === undefined) {
+        return undefined;
+    }
+    return { v: RUN_END_FORMAT, id, session, last, endedAt };
+}
+/** The end record of run `id`, or undefined while it has none (it still waits or runs, or died with no end). */
+export async function readRunEnd(files, detachedDir, id) {
+    const text = await files.read(runEndPathOf(detachedDir, id));
+    return text === undefined ? undefined : parseRunEnd(text);
+}
+/** Writes the end record of a run, written whole, and removes those older than {@link RUN_END_KEEP_MS}, so the folder stays small. */
+export async function keepRunEnd(files, detachedDir, end) {
+    await files.write(runEndPathOf(detachedDir, end.id), formatRunEnd(end));
+    const dir = runEndsDirOf(detachedDir);
+    const oldest = Date.parse(end.endedAt) - RUN_END_KEEP_MS;
+    for (const name of await files.list(dir)) {
+        if (!name.endsWith(RUN_END_SUFFIX)) {
+            continue;
+        }
+        const path = join(dir, name);
+        const text = await files.read(path);
+        const old = text === undefined ? undefined : parseRunEnd(text);
+        if (old !== undefined && Date.parse(old.endedAt) < oldest) {
+            await files.remove(path);
+        }
+    }
+}

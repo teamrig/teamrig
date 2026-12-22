@@ -4,10 +4,11 @@ import { describe, it } from 'node:test';
 import { loadShippedHosts, type ShippedHosts } from '../../composition/host-ports.ts';
 import { VERSION_FIELD } from '../../core/jsonl.ts';
 import { KIT_VERSION } from '../../core/version.ts';
-import { KIT_CURRENT_FORMAT, kitCurrentPath, kitCurrentRecordPath } from '../../kit/kit-versions.ts';
+import { kitCurrentPath } from '../../kit/kit-versions.ts';
 import type { RequirementProblem } from '../../requirements/requirements.ts';
 import { hostDeps } from '../../testing/adapter-deps.ts';
 import { bareHost } from '../../testing/bare-host.ts';
+import { seedKitHome } from '../../testing/kit-home.ts';
 import { CliHarness, TEAM, USER_HOME, type RunOptions } from '../../testing/cli-harness.ts';
 import { FakeHooks } from '../../testing/fake-hooks.ts';
 import { FakeHttp } from '../../testing/fake-http.ts';
@@ -23,7 +24,8 @@ import { ALLOW_COMMANDS, allowRulesOf } from '../../permissions/allow-sync.ts';
 import { formatConfig } from '../../config/load.ts';
 import { isRecord, type JsonRecord } from '../../core/guards.ts';
 import type { RestorePorts } from '../../restore/ports.ts';
-import { FakeLogonEntry, quietRestore } from '../../testing/fake-restore.ts';
+import { FakeLogonEntry, FakeUserPath, quietRestore } from '../../testing/fake-restore.ts';
+import { cliLauncherFolder } from '../../restore/cli-launcher.ts';
 import type { HostDenyEdit, TitleSwitch } from '../../ports/host/index.ts';
 import { EXIT } from '../runtime.ts';
 import type { CredentialStore } from '../../core/credentials.ts';
@@ -36,6 +38,7 @@ import { FakeCredentials } from '../../testing/fake-credentials.ts';
 import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../../testing/fake-owner-proof.ts';
 import { FakeTerminal } from '../../testing/fake-terminal.ts';
 import { ownerProofAdapterOf } from './install-inputs.ts';
+import { runInOrder, verdictLines, type InstallPart } from './install.ts';
 
 const ADD = '/bin/claude plugin marketplace add teamrig/teamrig';
 const INSTALL = '/bin/claude plugin install teamrig@teamrig';
@@ -138,6 +141,23 @@ const BY_HAND = [
 const PREVIEW_HAND_OFF = ['STEP hand-off', "  PREVIEW the install's own checks run once it has written, each problem named with its fix", ...BY_HAND];
 const DEFAULT_HAND_OFF = ['STEP hand-off', '  MISSING no teamrig on PATH; fix: start a new session of a host with the teamrig plugin enabled', ...BY_HAND];
 const SKIPPED_HAND_OFF = ['STEP hand-off', '  SKIPPED the hand-off: it runs on the kit, whose step failed'];
+const PREVIEW_SELF_CHECK = ['STEP self-check', '  PREVIEW the self-check reads back what the install wrote: the kit home, your PATH and teamrig in each AI CLI'];
+const OK_SELF_CHECK = ['STEP self-check', '  OK teamrig is set up: the kit home runs it, your PATH holds it and each AI CLI here loads it'];
+const SKIPPED_SELF_CHECK = ['STEP self-check', '  SKIPPED the self-check: it runs on the kit, whose step failed'];
+const PASSED = `PASS teamrig ${KIT_VERSION} is installed: take the BY HAND steps above, then start a new session of your AI CLI`;
+/** The verdict of a writing run that stopped at the step `step`. */
+function stoppedAt(step: string): string {
+  return `FAILED the install stopped at the ${step} step, so teamrig is not set up: an AI CLI started now may run without teamrig. Fix the FAILED line under STEP ${step}, then run the install again`;
+}
+/** What a writing run that stopped at the step `step` prints for the step `skipped` after it. */
+function skippedAfter(step: string, skipped: string, what = `the ${skipped}`): readonly string[] {
+  return [`STEP ${skipped}`, `  SKIPPED ${what}: the install stopped at the ${step} step, which failed`];
+}
+/** Every step after the kit's, as a writing run that stopped at the kit's names it. */
+const SKIPPED_AFTER_KIT = [
+  ...skippedAfter('kit', 'hosts', 'every AI CLI'),
+  ...['task UI', 'status line', 'auto mode', 'deny lines', 'git hooks', 'sandbox lines', 'tab title', 'restore', 'inputs', 'self-check', 'hand-off'].flatMap((step) => skippedAfter('kit', step)),
+];
 
 function routesSettingOf(): string {
   const { routes } = PERMISSIONS;
@@ -154,10 +174,10 @@ function statusCommandOf(launcher: string): string {
   return planned.value.after;
 }
 
-/** The lines of the step `step`, up to the next step. */
+/** The lines of the step `step`, up to the next step or the run's verdict. */
 function stepLines(stdout: readonly string[], step: string): readonly string[] {
   const from = stdout.indexOf(`STEP ${step}`);
-  const next = stdout.findIndex((line, at) => at > from && line.startsWith('STEP '));
+  const next = stdout.findIndex((line, at) => at > from && /^(STEP|PASS|FAILED) /u.test(line));
   return stdout.slice(from, next === -1 ? undefined : next);
 }
 const PLUGIN_LIST = join(USER_HOME, '.claude', 'plugins', 'installed_plugins.json');
@@ -190,11 +210,19 @@ async function machine(kit = true, inTeam = false, claude = true): Promise<CliHa
     await harness.files.write('/bin/claude', '');
   }
   if (kit) {
-    const record = { [VERSION_FIELD]: KIT_CURRENT_FORMAT, version: KIT_VERSION, listHash: 'a'.repeat(64), source: { kind: 'claude-code-plugin' }, pinned: false };
-    await harness.files.write(kitCurrentRecordPath(KIT_HOME), `${JSON.stringify(record)}\n`);
-    await harness.files.write(kitCurrentPath(KIT_HOME), `${KIT_VERSION}\n`);
+    await seedKitHome(harness.files, KIT_HOME, KIT_VERSION);
   }
   return harness;
+}
+
+/** The plugin list holding teamrig's plugin, as claude's plugin install leaves it. */
+async function listTeamrig(kit: CliHarness): Promise<void> {
+  await kit.files.write(PLUGIN_LIST, JSON.stringify({ version: 2, plugins: { 'teamrig@teamrig': [{ scope: 'user', installPath: '/p/teamrig', version: KIT_VERSION }] } }));
+}
+
+/** Hooks under which claude's plugin install lands, as the real program's does: the plugin list then holds teamrig. */
+function landing(kit: CliHarness): FakeHooks {
+  return new FakeHooks().answer(INSTALL.split(' '), { during: () => listTeamrig(kit) });
 }
 
 interface InstallRun {
@@ -227,7 +255,7 @@ interface InstallRun {
 function run(kit: CliHarness, argv: readonly string[], given: InstallRun = {}): ReturnType<CliHarness['run']> {
   const problems = given.problems ?? [];
   const options: RunOptions = {
-    hooks: given.hooks ?? new FakeHooks(),
+    hooks: given.hooks ?? landing(kit),
     platform: given.platform ?? 'linux',
     env: { PATH: given.path ?? '/bin', TEAMRIG_HOME: KIT_HOME, ...(given.agent === true ? { CLAUDECODE: '1' } : {}), ...(given.mark === undefined ? {} : { [given.mark]: '1' }) },
     probe: new MemoryPathProbe(kit.files),
@@ -249,16 +277,16 @@ function run(kit: CliHarness, argv: readonly string[], given: InstallRun = {}): 
 describe('teamrig install', () => {
   it('shows each step without --yes off a terminal, runs nothing, and names the run that installs', async () => {
     const kit = await machine();
-    const hooks = new FakeHooks();
+    const hooks = landing(kit);
     const result = await run(kit, [], { hooks, interactive: false });
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
-    assert.deepEqual(result.stdout, [...READY, ...PREVIEW_HOST, ...PREVIEW_UI, ...PREVIEW_STATUS, ...PREVIEW_AUTO, ...PREVIEW_DENY, ...NO_TEAM_HOOKS, ...NA_SANDBOX, ...PREVIEW_TITLE, ...NA_RESTORE, ...PREVIEW_INPUTS, ...PREVIEW_HAND_OFF, 'NOTE nothing written: run teamrig install --yes in your own terminal to install']);
+    assert.deepEqual(result.stdout, [...READY, ...PREVIEW_HOST, ...PREVIEW_UI, ...PREVIEW_STATUS, ...PREVIEW_AUTO, ...PREVIEW_DENY, ...NO_TEAM_HOOKS, ...NA_SANDBOX, ...PREVIEW_TITLE, ...NA_RESTORE, ...PREVIEW_INPUTS, ...PREVIEW_SELF_CHECK, ...PREVIEW_HAND_OFF, 'NOTE nothing written: run teamrig install --yes in your own terminal to install']);
     assert.deepEqual(hooks.ran, []);
   });
 
   it('with --yes takes the current kit as it is and sets up each AI CLI', async () => {
     const kit = await machine();
-    const hooks = new FakeHooks();
+    const hooks = landing(kit);
     const result = await run(kit, ['--yes'], { hooks });
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
     assert.deepEqual(result.stdout, [
@@ -273,19 +301,34 @@ describe('teamrig install', () => {
       ...INSTALLED_TITLE,
       ...NA_RESTORE,
       ...DEFAULT_INPUTS,
+      ...OK_SELF_CHECK,
       ...DEFAULT_HAND_OFF,
+      PASSED,
     ]);
     assert.deepEqual(hooks.commands, EVERY_COMMAND);
   });
 
-  it('fails the kit step where this version is not installed and the run names no release, and skips the AI CLIs', async () => {
+  it('fails the kit step where this version is not installed and the run names no release, stops there and says so last', async () => {
     const kit = await machine(false);
-    const hooks = new FakeHooks();
+    const hooks = landing(kit);
     const result = await run(kit, ['--yes'], { hooks });
     assert.equal(result.code, EXIT.failed);
     assert.deepEqual(result.stdout.slice(2), [
       'STEP kit',
       `  FAILED teamrig ${KIT_VERSION} is not installed in ${KIT_HOME}, and this run names no release to install: run npx teamrig install, which names it`,
+      ...SKIPPED_AFTER_KIT,
+      stoppedAt('kit'),
+    ]);
+    assert.deepEqual(hooks.ran, []);
+  });
+
+  it('previews past a failed kit step, skipping each step that runs on the kit, and names the step that would fail last', async () => {
+    const kit = await machine(false);
+    const hooks = landing(kit);
+    const result = await run(kit, [], { hooks, interactive: false });
+    assert.equal(result.code, EXIT.failed);
+    assert.match(result.stdout[3] ?? '', /^ {2}FAILED /u);
+    assert.deepEqual(result.stdout.slice(4), [
       'STEP hosts',
       '  SKIPPED every AI CLI: their hooks run the kit, whose step failed',
       ...SKIPPED_UI,
@@ -296,19 +339,32 @@ describe('teamrig install', () => {
       ...SKIPPED_TITLE,
       ...SKIPPED_RESTORE,
       ...SKIPPED_INPUTS,
+      ...SKIPPED_SELF_CHECK,
       ...SKIPPED_HAND_OFF,
+      'FAILED the kit step(s) would fail: fix each FAILED line above before you install',
+      'NOTE nothing written: run teamrig install --yes in your own terminal to install',
     ]);
     assert.deepEqual(hooks.ran, []);
   });
 
-  it('names a missing prerequisite and exits failed, and still runs the other steps', async () => {
+  it('names a missing prerequisite, exits failed and stops there, writing nothing', async () => {
     const kit = await machine();
-    const hooks = new FakeHooks();
+    const hooks = landing(kit);
     const result = await run(kit, ['--yes'], { hooks, problems: [{ kind: 'git-missing' }] });
     assert.equal(result.code, EXIT.failed);
     assert.equal(result.stdout[0], 'STEP prerequisites');
     assert.match(result.stdout[1] ?? '', /^ {2}FAILED .*git/);
-    assert.deepEqual(hooks.commands, EVERY_COMMAND);
+    assert.deepEqual(result.stdout.slice(-3), [...skippedAfter('prerequisites', 'hand-off'), stoppedAt('prerequisites')]);
+    assert.equal(result.stdout.filter((line) => line.startsWith('  SKIPPED ')).length, 13);
+    assert.deepEqual(hooks.commands, []);
+  });
+
+  it('previews past a missing prerequisite, running every other step, and names it last', async () => {
+    const kit = await machine();
+    const result = await run(kit, [], { interactive: false, problems: [{ kind: 'git-missing' }] });
+    assert.equal(result.code, EXIT.failed);
+    assert.deepEqual(result.stdout.filter((line) => line.startsWith('  SKIPPED ')), []);
+    assert.equal(result.stdout.at(-2), 'FAILED the prerequisites step(s) would fail: fix each FAILED line above before you install');
   });
 
   describe('with the release --tag and --commit name', () => {
@@ -327,12 +383,12 @@ describe('teamrig install', () => {
 
     it('fails the kit step on a refused release, naming why, and skips the AI CLIs', async () => {
       const kit = await machine(false);
-      const hooks = new FakeHooks();
+      const hooks = landing(kit);
       const source = join('/', 'srv', 'src', 'teamrig', 'plugins', 'teamrig', 'dist', 'cli', 'main.js');
       const result = await run(kit, [...RELEASE, '--yes'], { hooks, self: source });
       assert.equal(result.code, EXIT.failed);
       assert.match(result.stdout[3] ?? '', /^ {2}FAILED teamrig install: .* holds no integrity list/u);
-      assert.deepEqual(result.stdout.slice(4), ['STEP hosts', '  SKIPPED every AI CLI: their hooks run the kit, whose step failed', ...SKIPPED_UI, ...SKIPPED_STATUS, ...SKIPPED_AUTO, ...SKIPPED_DENY, ...SKIPPED_HOOKS, ...SKIPPED_SANDBOX, ...SKIPPED_TITLE, ...SKIPPED_RESTORE, ...SKIPPED_INPUTS, ...SKIPPED_HAND_OFF]);
+      assert.deepEqual(result.stdout.slice(4), [...SKIPPED_AFTER_KIT, stoppedAt('kit')]);
       assert.deepEqual([hooks.ran, kit.files.get(kitCurrentPath(KIT_HOME))], [[], undefined]);
     });
   });
@@ -347,7 +403,7 @@ describe('teamrig install', () => {
 
   it("asks the person a yes in their own terminal after the preview, and writes on a typed y", async () => {
     const kit = await machine();
-    const hooks = new FakeHooks();
+    const hooks = landing(kit);
     const result = await run(kit, [], { hooks, stdin: 'y\n' });
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
     assert.ok(result.stdout.includes(`Install teamrig ${KIT_VERSION} as shown? [y/N]`), result.stdout.join('\n'));
@@ -357,7 +413,7 @@ describe('teamrig install', () => {
   it('writes nothing when the person types no yes', async () => {
     for (const stdin of ['\n', 'no\n', '']) {
       const kit = await machine();
-      const hooks = new FakeHooks();
+      const hooks = landing(kit);
       const result = await run(kit, [], { hooks, stdin });
       assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
       assert.equal(result.stdout.at(-1), 'NOTE nothing written: no yes was typed', JSON.stringify(stdin));
@@ -367,7 +423,7 @@ describe('teamrig install', () => {
 
   it("never asks in an agent's run, even in a terminal, and refuses its --yes", async () => {
     const kit = await machine();
-    const hooks = new FakeHooks();
+    const hooks = landing(kit);
     const preview = await run(kit, [], { hooks, agent: true, stdin: 'y\n' });
     assert.equal(preview.code, EXIT.ok, preview.stderr.join('\n'));
     assert.ok(!preview.stdout.some((line) => line.includes('[y/N]')), preview.stdout.join('\n'));
@@ -387,7 +443,7 @@ describe('teamrig install', () => {
       assert.ok(host.sessionVariables.marks.length > 0, `${id} names a mark of its agent's runs`);
       for (const mark of host.sessionVariables.marks) {
         const kit = await machine();
-        const hooks = new FakeHooks();
+        const hooks = landing(kit);
         const before = new Map(kit.files.paths().map((path) => [path, kit.files.get(path)]));
         const result = await run(kit, [], { hooks, mark, shippedHosts, stdin: 'y\n' });
         assert.equal(result.code, EXIT.ok, `${id} ${mark}: ${result.stderr.join('\n')}`);
@@ -413,7 +469,7 @@ describe('teamrig install', () => {
     it('leaves the docked task UI as it is when the plugin list holds it', async () => {
       const kit = await machine();
       await listing(kit, { 'teamrig-ui@teamrig-pane': [{ scope: 'user', installPath: '/p/ui', version: '0.90.0' }] });
-      const hooks = new FakeHooks();
+      const hooks = landing(kit);
       const result = await run(kit, ['--yes'], { hooks });
       assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
       assert.deepEqual(taskUiLines(result.stdout), ['STEP task UI', '  UNCHANGED Claude Code: the docked task UI teamrig-ui 0.90.0 is installed']);
@@ -428,7 +484,7 @@ describe('teamrig install', () => {
           { scope: 'project', projectPath: '/work/app', installPath: '/p/old', version: '0.80.0' },
         ],
       });
-      const hooks = new FakeHooks();
+      const hooks = landing(kit);
       const result = await run(kit, ['--yes'], { hooks });
       assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
       assert.deepEqual(taskUiLines(result.stdout), [
@@ -450,7 +506,7 @@ describe('teamrig install', () => {
         '  PREVIEW nothing run (add --yes to run) Claude Code: uninstalls teamrig-pane, its name before the rename',
         '    RUN claude plugin uninstall teamrig-pane@teamrig-pane',
       ]);
-      const hooks = new FakeHooks();
+      const hooks = landing(kit);
       assert.equal((await run(kit, ['--yes'], { hooks })).code, EXIT.ok);
       assert.deepEqual(hooks.commands, [OLD_PANE_UNINSTALL]);
     });
@@ -458,7 +514,7 @@ describe('teamrig install', () => {
     it('fails the step, naming the step, when the docking run fails', async () => {
       const kit = await machine();
       await listing(kit, {});
-      const hooks = new FakeHooks().answer(PANE_INSTALL.split(' '), { lines: ['no such plugin'], end: 1 });
+      const hooks = landing(kit).answer(PANE_INSTALL.split(' '), { lines: ['no such plugin'], end: 1 });
       const result = await run(kit, ['--yes'], { hooks });
       assert.equal(result.code, EXIT.failed);
       assert.match(taskUiLines(result.stdout)[1] ?? '', /^ {2}FAILED Claude Code: .*plugin install teamrig-ui@teamrig-pane/u);
@@ -505,7 +561,7 @@ describe('teamrig install', () => {
 
     it('says a typed yes by exit 10 alone, after the same preview and question, and writes nothing', async () => {
       const kit = await machine();
-      const hooks = new FakeHooks();
+      const hooks = landing(kit);
       const before = snapshot(kit);
       // A second answer stands ready, so an inputs step asking after the yes would take it and show its question.
       const result = await run(kit, ['--ask'], { hooks, stdin: 'y\nan-answer\n' });
@@ -526,7 +582,7 @@ describe('teamrig install', () => {
       ];
       for (const [name, given] of runs) {
         const kit = await machine();
-        const hooks = new FakeHooks();
+        const hooks = landing(kit);
         const before = snapshot(kit);
         const result = await run(kit, ['--ask'], { ...given, hooks });
         assert.equal(result.code, EXIT.ok, `${name}: ${result.stderr.join('\n')}`);
@@ -537,7 +593,7 @@ describe('teamrig install', () => {
 
     it('refuses --ask with --yes as a usage error, running nothing', async () => {
       const kit = await machine();
-      const hooks = new FakeHooks();
+      const hooks = landing(kit);
       const result = await run(kit, ['--ask', '--yes'], { hooks, stdin: 'y\n' });
       assert.equal(result.code, EXIT.usage);
       assert.deepEqual(hooks.ran, []);
@@ -623,10 +679,10 @@ describe('teamrig install', () => {
       assert.match(lines.at(-1) ?? '', /^ {2}NOTE team app's lines are left out \(no team config at .*\), so only teamrig's allow rules are synced; /u);
     });
 
-    it('fails on settings that are not JSON, naming the file, and writes no record', async () => {
+    it('fails on settings that are not JSON, naming the file, in the preview that runs past the status line step on the same file, and writes no record', async () => {
       const kit = await machine();
       await kit.files.write(SETTINGS, '{ nope');
-      const result = await run(kit, ['--yes']);
+      const result = await run(kit, [], { interactive: false });
       assert.equal(result.code, EXIT.failed);
       assert.match(stepLines(result.stdout, 'auto mode')[1] ?? '', /^ {2}FAILED Claude Code: /u);
       assert.equal(kit.files.get(join(KIT_HOME, 'synced-allow-rules.json')), undefined);
@@ -836,7 +892,7 @@ describe('teamrig install', () => {
     it('previews the logon check, then sets it up with --yes, then leaves it as it is', async () => {
       const kit = await machine();
       const entry = new FakeLogonEntry();
-      const restore = { ...quietRestore(), logon: entry };
+      const restore = { ...quietRestore(), userPath: new FakeUserPath([cliLauncherFolder(KIT_HOME)]), logon: entry };
       const preview = stepLines((await run(kit, [], { interactive: false, restore })).stdout, 'restore');
       assert.deepEqual(preview.slice(0, 2), ['STEP restore', '  PREVIEW nothing written (add --yes to write)']);
       assert.ok(preview.some((line) => line.startsWith(`    SET ${entry.where}: (none) -> `)), preview.join('\n'));
@@ -853,7 +909,7 @@ describe('teamrig install', () => {
       const kit = await machine();
       const entry = new FakeLogonEntry();
       entry.failWith = 'access is denied';
-      const result = await run(kit, ['--yes'], { restore: { ...quietRestore(), logon: entry } });
+      const result = await run(kit, ['--yes'], { restore: { ...quietRestore(), userPath: new FakeUserPath([cliLauncherFolder(KIT_HOME)]), logon: entry } });
       assert.equal(result.code, EXIT.failed);
       assert.match(stepLines(result.stdout, 'restore')[1] ?? '', /^ {2}FAILED SET .*access is denied/u);
     });
@@ -1101,5 +1157,47 @@ describe('teamrig install: the hand-off (T7022)', () => {
     const result = await run(kit, ['--yes'], { path: '/bin:/opt/teamrig/bin' });
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
     assert.deepEqual(stepLines(result.stdout, 'hand-off'), ['STEP hand-off', '  OK every install check passes (teamrig doctor shows each)', ...BY_HAND]);
+  });
+});
+
+describe('teamrig install: a failed step (T7631)', () => {
+  const NAMES = ['prerequisites', 'kit', 'hosts', 'task UI', 'status line', 'auto mode', 'deny lines', 'git hooks', 'sandbox lines', 'tab title', 'restore', 'inputs', 'self-check', 'hand-off'];
+
+  /** A part per name in NAMES, the one named `failing` failing; each run's name lands in `ran`. */
+  function parts(failing: string, ran: string[]): readonly InstallPart[] {
+    return NAMES.map((name) => ({
+      name,
+      run: async () => {
+        ran.push(name);
+        return name === failing ? EXIT.failed : EXIT.ok;
+      },
+      ...(NAMES.indexOf(name) > NAMES.indexOf('kit') ? { skipped: { what: `the ${name}`, why: 'it runs on the kit' } } : {}),
+    }));
+  }
+
+  for (const failing of NAMES) {
+    it(`stops a writing run at the ${failing} step, names each later step SKIPPED and ends on the verdict`, async () => {
+      const ran: string[] = [];
+      const lines: string[] = [];
+      const failed = await runInOrder((line) => lines.push(line), parts(failing, ran), true);
+      const after = NAMES.slice(NAMES.indexOf(failing) + 1);
+      assert.deepEqual([failed, ran], [[failing], NAMES.slice(0, NAMES.indexOf(failing) + 1)]);
+      assert.deepEqual(lines, after.flatMap((name) => [`STEP ${name}`, `  SKIPPED the ${name}: the install stopped at the ${failing} step, which failed`]));
+      assert.deepEqual(verdictLines(failed, true), [
+        `FAILED the install stopped at the ${failing} step, so teamrig is not set up: an AI CLI started now may run without teamrig. Fix the FAILED line under STEP ${failing}, then run the install again`,
+      ]);
+    });
+  }
+
+  it('previews on past a failed step that the kit does not need, naming each failed step last', async () => {
+    const ran: string[] = [];
+    const failed = await runInOrder(() => undefined, parts('status line', ran), false);
+    assert.deepEqual([failed, ran], [['status line'], NAMES]);
+    assert.deepEqual(verdictLines(failed, false), ['FAILED the status line step(s) would fail: fix each FAILED line above before you install']);
+  });
+
+  it('ends a passing write on PASS, and a passing preview on no verdict', () => {
+    assert.deepEqual(verdictLines([], true), [`PASS teamrig ${KIT_VERSION} is installed: take the BY HAND steps above, then start a new session of your AI CLI`]);
+    assert.deepEqual(verdictLines([], false), []);
   });
 });

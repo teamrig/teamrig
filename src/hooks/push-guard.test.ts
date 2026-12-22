@@ -497,3 +497,25 @@ describe('skipHooksOf', () => {
     assert.equal(skipHooksOf(undefined), 'deny');
   });
 });
+
+describe('pushGuardReply: what a held-back line hinges on, for refusal triage (T7454)', () => {
+  const reachedOf = async (command: string, guardEnv: PushGuardEnv): Promise<readonly string[] | undefined> => {
+    const reply = await pushGuardReply(hookEventOf(payload(command), 'linux'), guardEnv);
+    return reply?.verdict?.kind === 'deny' ? reply.verdict.reached : undefined;
+  };
+
+  it("names the push's refspec and flag on a refusal, and the word it could not read on a doubt", async () => {
+    assert.deepEqual(await reachedOf('git push -f origin main', env()), ['main', '--force']);
+    assert.deepEqual(await reachedOf('git push $ARGS', env()), ['$ARGS']);
+  });
+
+  it('names each remote branch a held normal push updates, under ask and an uncleared lead push', async () => {
+    assert.deepEqual(await reachedOf('git push origin main', env()), ['origin/main']);
+    const lead = { ...env(), pushToProtected: 'lead', clearance: async (): Promise<PushClearance> => ({ kind: 'none', approver: 'boss', why: 'no approval' }) } satisfies PushGuardEnv;
+    assert.deepEqual(await reachedOf('git push origin HEAD:main', lead), ['origin/main']);
+  });
+
+  it('names each hook skip once', async () => {
+    assert.deepEqual(await reachedOf('git commit --no-verify -m a && git commit --no-verify -m b && HUSKY=0 git push origin feature', env()), ['--no-verify', 'HUSKY=0']);
+  });
+});

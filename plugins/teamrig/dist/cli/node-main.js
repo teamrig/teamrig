@@ -33,7 +33,7 @@ import { GIT_PULLS } from "../sync/pull-conflicts.js";
 import { GIT_TASK_FILES } from "../overlap/task-files.js";
 import { GIT_MERGE, gitVersionIn } from "../merge/git.js";
 import { nodeProcesses } from "../open/processes.js";
-import { nodeSessionProcesses } from "../open/session-processes.js";
+import { LOOKUP_TIMEOUT_MS, nodeSessionProcesses } from "../open/session-processes.js";
 import { nodeStepHandoff } from "../open/step-handoff.js";
 import { httpPackageRegistry } from "../package-guard/registry.js";
 import { GIT_CLI, GIT_COMMIT_LOG } from "../push-guard/git.js";
@@ -69,6 +69,22 @@ export function lazyGitHooks(load) {
     };
 }
 /**
+ * This process's context; Own process on purpose: it is the one place a run reads them from `process`. The shim's
+ * command line is this run's alone: it is taken out of `process.env`, which the
+ * steps, hooks and commands it starts inherit, as a teamrig among them that read it would refuse its own arguments.
+ */
+export function ownProcessContext() {
+    const cmdShimLine = process.env[CMD_SHIM_LINE_ENV];
+    delete process.env[CMD_SHIM_LINE_ENV];
+    return {
+        env: process.env,
+        cwd: process.cwd(),
+        callerPid: process.pid,
+        parentPid: process.ppid,
+        ...(cmdShimLine === undefined ? {} : { cmdShimLine }),
+    };
+}
+/**
  * The process adapter: real files, clock, git, child processes and stdio around the testable runner. Its own module,
  * apart from the entry scripts, so the guard runner can load it inside a try (T1818): one CLI module that fails to load
  * fails this import, not the entry.
@@ -77,30 +93,33 @@ export function lazyGitHooks(load) {
  * proof, installs, release checks) loads its module at its first call, through composition/node-deferred-ports.ts
  * (T7036), and serve's and folder privacy's through on-use-ports.ts (T7171): a guard run never loads them.
  */
-export async function runWithNode(argv, entry) {
-    // The shim's command line is this run's alone: the steps, hooks and commands it starts take `process.env`, and a
-    // teamrig among them that reads it would refuse its own arguments.
-    const cmdShimLine = process.env[CMD_SHIM_LINE_ENV];
-    delete process.env[CMD_SHIM_LINE_ENV];
-    const sessionProcesses = nodeSessionProcesses();
-    const hostPrograms = nodeProgramRunner(HOST_PROGRAM_TIMEOUT_MS);
+export async function runWithNode(argv, entry, context = ownProcessContext()) {
+    return runCli(argv, await nodeRuntimeOf(entry, context));
+}
+/** The runtime one run gets: the process's ports, with what the run takes from its caller read from `context`. */
+export async function nodeRuntimeOf(entry, context) {
+    const { env, cwd, cmdShimLine } = context;
+    // A program the run starts without its own environment or folder takes the run's, not the running process's.
+    const runnerFor = (timeoutMs, maxBytes) => nodeProgramRunner(timeoutMs, maxBytes, { env, cwd });
+    const sessionProcesses = nodeSessionProcesses({ parentPid: context.parentPid, run: runnerFor(LOOKUP_TIMEOUT_MS) });
+    const hostPrograms = runnerFor(HOST_PROGRAM_TIMEOUT_MS);
     const host = await loadHostPorts(hostPrograms);
     const shippedHosts = await loadShippedHosts(hostPrograms);
     // The watch of this run's starters stops at the session that started it, which the hosts tell: built here, as the
     // watch is a part of the runtime the hosts are handed to.
-    const isSessionProcess = sessionProcessCheckOf({ host, shippedHosts, env: process.env, platform: process.platform });
+    const isSessionProcess = sessionProcessCheckOf({ host, shippedHosts, env, platform: process.platform });
     const deferred = nodeDeferredPorts({
-        env: process.env,
+        env,
         userHome: homedir(),
         platform: process.platform,
         pid: process.pid,
         execPath: process.execPath,
         version: process.version,
     });
-    return runCli(argv, {
-        env: process.env,
+    return {
+        env,
         userHome: homedir(),
-        cwd: process.cwd(),
+        cwd,
         pid: process.pid,
         files: nodeFiles(realSleep),
         fileBytes: nodeFileBytes(realSleep),
@@ -113,7 +132,7 @@ export async function runWithNode(argv, entry) {
         checkout: HEAD_FILE_CHECKOUT,
         pointerGit: GIT_POINTER,
         commitLog: GIT_COMMIT_LOG,
-        secretsGit: gitSecrets(process.env),
+        secretsGit: gitSecrets(env),
         gitHooks: lazyGitHooks(async () => (await import("../git-hooks/hooks-place.js")).gitHooksOf(runGit)),
         out: entry.out,
         interactive: bothTerminals(process.stdin, process.stdout),
@@ -121,28 +140,28 @@ export async function runWithNode(argv, entry) {
         host,
         shippedHosts,
         processes: nodeProcesses(),
-        stepHandoff: nodeStepHandoff(process.env),
+        stepHandoff: nodeStepHandoff(env),
         overlay: {
             packages: deferred.overlayPackages,
             host: nodeHostTerminal(process.stdin, process.stdout),
             plain: nodeTerminal(process.stdin, process.stdout),
             runner: nodeFolderRunner(),
         },
-        serve: servePortsOnUse({ files: nodeFiles(realSleep), sleep: realSleep, runnerFor: nodeProgramRunner, platform: process.platform }),
+        serve: servePortsOnUse({ files: nodeFiles(realSleep), sleep: realSleep, runnerFor, platform: process.platform }),
         sessionProcesses,
-        starters: starterWatch(sessionProcesses, { pid: process.pid, shells: launchingShellsOf(process.env, process.ppid) }, isSessionProcess, nodeEvery),
+        starters: starterWatch(sessionProcesses, { pid: context.callerPid, shells: launchingShellsOf(env, context.parentPid) }, isSessionProcess, nodeEvery),
         folderSignals: nodeFolderSignals,
         signals: process,
         shell: nodeShellRunner(),
         steps: deferred.steps,
-        memory: sharedHostMemory(nodeHostMemory(process.platform), nodeProcessSharing(resolveKitHome(process.env, homedir()), sessionProcesses), nodeEvery),
+        memory: sharedHostMemory(nodeHostMemory(process.platform), nodeProcessSharing(resolveKitHome(env, homedir()), sessionProcesses), nodeEvery),
         cpu: nodeHostCpu(),
-        run: nodeProgramRunner(CONNECTOR_RUN_TIMEOUT_MS, CONNECTOR_RUN_MAX_BYTES),
+        run: runnerFor(CONNECTOR_RUN_TIMEOUT_MS, CONNECTOR_RUN_MAX_BYTES),
         terminalPrograms: deferred.terminalPrograms,
         terminalHosts: deferred.terminalHosts,
-        credentials: systemCredentials(process.platform, nodeProgramRunner(CREDENTIAL_TIMEOUT_MS)),
+        credentials: systemCredentials(process.platform, runnerFor(CREDENTIAL_TIMEOUT_MS)),
         keys: {
-            keeper: systemCredentialKeeper(process.platform, nodeProgramRunner(CREDENTIAL_TIMEOUT_MS), processStoreWriters(process, NODE_PATH_PROBE)),
+            keeper: systemCredentialKeeper(process.platform, runnerFor(CREDENTIAL_TIMEOUT_MS), processStoreWriters(process, NODE_PATH_PROBE)),
             terminal: nodeTerminal(process.stdin, process.stdout),
         },
         http: deferred.http,
@@ -154,21 +173,21 @@ export async function runWithNode(argv, entry) {
         transcripts: nodeTranscriptSource,
         self: { node: process.execPath, script: entry.script, execArgv: process.execArgv },
         requirements: requirementsCheck({
-            env: process.env,
+            env,
             platform: process.platform,
             probe: NODE_PATH_PROBE,
             nodeVersion: process.versions.node,
-            gitVersion: gitVersionIn(GIT_MERGE, process),
-            host: () => runningHostOf({ host, shippedHosts, env: process.env, platform: process.platform }),
+            gitVersion: gitVersionIn(GIT_MERGE, { cwd: () => cwd }),
+            host: () => runningHostOf({ host, shippedHosts, env, platform: process.platform }),
         }),
         worktrees: { git: GIT_WORKTREES, files: NODE_WORKTREE_FILES },
         restore: {
-            shutdowns: systemShutdownLog(process.platform, nodeProgramRunner(SHUTDOWN_QUERY_TIMEOUT_MS)),
+            shutdowns: systemShutdownLog(process.platform, runnerFor(SHUTDOWN_QUERY_TIMEOUT_MS)),
             countdown: terminalCountdown(stdioCountdownTerminal(process.stdin, process.stdout)),
             stops: processStopWatch(process),
-            logon: systemLogonEntry(process.platform, process.env['SystemRoot'], nodeProgramRunner(LOGON_QUERY_TIMEOUT_MS)),
-            shortcuts: systemShortcutPlace(process.platform, nodeProgramRunner(SHORTCUT_QUERY_TIMEOUT_MS)),
-            userPath: systemUserPath(process.platform, nodeProgramRunner(USER_PATH_TIMEOUT_MS), nodeFiles(realSleep), homedir()),
+            logon: systemLogonEntry(process.platform, env['SystemRoot'], runnerFor(LOGON_QUERY_TIMEOUT_MS)),
+            shortcuts: systemShortcutPlace(process.platform, runnerFor(SHORTCUT_QUERY_TIMEOUT_MS)),
+            userPath: systemUserPath(process.platform, runnerFor(USER_PATH_TIMEOUT_MS), nodeFiles(realSleep), homedir()),
             markExecutable: deferred.markExecutable,
         },
         kitTree: nodeKitTree(),
@@ -177,8 +196,8 @@ export async function runWithNode(argv, entry) {
         folderPrivacy: folderPrivacyOnUse({
             platform: process.platform,
             files: nodeFiles(realSleep),
-            runnerFor: nodeProgramRunner,
-            systemRoot: process.env['SystemRoot'],
+            runnerFor,
+            systemRoot: env['SystemRoot'],
         }),
         mergeGit: GIT_MERGE,
         pulls: GIT_PULLS,
@@ -194,5 +213,5 @@ export async function runWithNode(argv, entry) {
         readStdin: entry.readStdin,
         readLine: nodeLineReader(process.stdin),
         newId: randomUUID,
-    });
+    };
 }

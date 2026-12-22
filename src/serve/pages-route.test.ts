@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { fakeBodyReader } from '../testing/serve-request.ts';
 import type { FileBytes } from '../core/file-bytes.ts';
 import { SECURITY_HEADERS } from './app.ts';
 import type { ServeReply, ServeRequest } from './listener.ts';
@@ -24,7 +25,7 @@ class FolderFiles implements Pick<FileBytes, 'read'> {
 }
 
 function request(path: string, method = 'GET'): ServeRequest {
-  return { method, path, query: new URLSearchParams(), headers: new Map() };
+  return { method, path, query: new URLSearchParams(), headers: new Map(), readBody: fakeBodyReader() };
 }
 
 function answerOf(reply: ServeReply): Extract<ServeReply, { kind: 'answer' }> {

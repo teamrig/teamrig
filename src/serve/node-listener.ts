@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { isRecord } from '../core/guards.ts';
 import { OPEN_CODE_PATH } from './app.ts';
 import { PROOF_NONCE_KEY, PROOF_PATH } from './gate.ts';
-import type { Listening, LocalListener, ServeHandler, ServeReply, ServeRequest } from './listener.ts';
+import type { BodyRead, Listening, LocalListener, ServeHandler, ServeReply, ServeRequest } from './listener.ts';
 
 /** The only address the service binds: this machine's loopback, reached by no other machine. */
 export const LOOPBACK = '127.0.0.1';
@@ -72,7 +72,7 @@ export async function nodeAskOneTimeCode(port: number, token: string): Promise<s
 }
 
 /** The request as the service reads it: header names in lower case, a header sent twice joined by `, `. */
-export function serveRequestOf(method: string | undefined, url: string | undefined, headers: IncomingHttpHeaders): ServeRequest {
+export function serveRequestOf(method: string | undefined, url: string | undefined, headers: IncomingHttpHeaders, readBody: ServeRequest['readBody']): ServeRequest {
   const parsed = new URL(url ?? '/', 'http://local.invalid');
   const read = new Map<string, string>();
   for (const [name, value] of Object.entries(headers)) {
@@ -80,13 +80,58 @@ export function serveRequestOf(method: string | undefined, url: string | undefin
       read.set(name.toLowerCase(), Array.isArray(value) ? value.join(', ') : value);
     }
   }
-  return { method: method ?? 'GET', path: parsed.pathname, query: parsed.searchParams, headers: read };
+  return { method: method ?? 'GET', path: parsed.pathname, query: parsed.searchParams, headers: read, readBody };
+}
+
+/**
+ * The body of `request`, read only when a route asks and once: a `Content-Length` past the cap is too large before a
+ * byte is read, and bytes past it end the read as too large too, the rest let drain unread, so the answer still goes
+ * out. Not whole within the wait, or the caller left first: failed.
+ */
+export function nodeBodyReader(request: IncomingMessage): ServeRequest['readBody'] {
+  let reading: Promise<BodyRead> | undefined;
+  return (limit, waitMs) => {
+    reading ??= readBody(request, limit, waitMs);
+    return reading;
+  };
+}
+
+function readBody(request: IncomingMessage, limit: number, waitMs: number): Promise<BodyRead> {
+  const declared = Number(request.headers['content-length'] ?? Number.NaN);
+  if (declared > limit) {
+    request.resume();
+    return Promise.resolve({ kind: 'too-large' });
+  }
+  return new Promise<BodyRead>((resolve) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    const timer = setTimeout(() => settle({ kind: 'failed' }), waitMs);
+    const onData = (chunk: Buffer): void => {
+      size += chunk.byteLength;
+      if (size > limit) {
+        settle({ kind: 'too-large' });
+        return;
+      }
+      chunks.push(chunk);
+    };
+    const onEnd = (): void => settle({ kind: 'read', bytes: new Uint8Array(Buffer.concat(chunks)) });
+    const onFail = (): void => settle({ kind: 'failed' });
+    function settle(read: BodyRead): void {
+      clearTimeout(timer);
+      request.off('data', onData).off('end', onEnd).off('error', onFail).off('aborted', onFail);
+      if (read.kind !== 'read') {
+        request.resume();
+      }
+      resolve(read);
+    }
+    request.on('data', onData).once('end', onEnd).once('error', onFail).once('aborted', onFail);
+  });
 }
 
 async function answer(request: IncomingMessage, response: ServerResponse, handler: ServeHandler): Promise<void> {
   let reply: ServeReply;
   try {
-    reply = await handler(serveRequestOf(request.method, request.url, request.headers));
+    reply = await handler(serveRequestOf(request.method, request.url, request.headers, nodeBodyReader(request)));
   } catch {
     // The reason may hold register text, so the caller gets none of it.
     reply = { kind: 'answer', status: 500, headers: { 'content-type': 'text/plain; charset=utf-8' }, body: 'the service failed\n' };

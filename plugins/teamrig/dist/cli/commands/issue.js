@@ -18,17 +18,16 @@ import { SeenStore, seenRef } from "../../issues/seen-store.js";
 import { StaleGuardTracker } from "../../issues/stale-guard.js";
 import { holderOf } from "../../issues/status-push.js";
 import { issueAssigneesOf } from "../../composition/issue-assignees.js";
-import { editIssueBody, editPostedComment, labelIssue, labelRefusal, postRefusal, reopenIssue, writeIssue } from "../../issues/write.js";
-import { publicIssueText } from "../../sync/migrate.js";
+import { editIssueBody, editPostedComment, labelIssue, labelRefusal, postRefusal, reopenIssue, transferIssue, writeIssue } from "../../issues/write.js";
+import { publicIssueText, replacedRefNote } from "../../sync/migrate.js";
 import { secretRulesOf } from "../../secret-guard/rules.js";
 import { noPositionals, onePositional, requiredFlag, somePositionals } from "../args.js";
 import { withDescriptions } from "../card-texts.js";
 import { secretFilesOf } from "../secret-files.js";
 import { EXIT, RefusedError } from "../runtime.js";
-import { set } from "./register.js";
+import { reportRotation, set } from "./register.js";
 import { openTeam } from "./register-team.js";
-import { checkedRepo, hostsAfter, teamWordsOf } from "./team-repo.js";
-import { voiceRefusal } from "../../issues/voice.js";
+import { checkedRepo, hostsAfter, wordsRefusal } from "./team-repo.js";
 /**
  * `issue reply <owner/name#n> --body-file <path> [--status <status>] [--pr <n>] [--followup <title>
  * [--followup-body-file <path>]] [--assign <login,...>]` (T3169, replacing `issue comment`): a maintainer's reply that
@@ -58,8 +57,7 @@ export async function issueReply(args, runtime) {
     const body = await bodyFileOf(requiredFlag(args.flags, 'body-file'), runtime, checked.config);
     const followup = await followupOf(args.flags, runtime, checked.config);
     const scanner = new SecretScanner(checked.config.register.secretPatterns);
-    const words = teamWordsOf(checked);
-    const followupRefused = followup === undefined ? undefined : (postRefusal('--followup', followup.title, scanner) ?? voiceRefusal('--followup', followup.title, words) ?? (followup.body === '' ? undefined : (postRefusal('--followup-body-file', followup.body, scanner) ?? voiceRefusal('--followup-body-file', followup.body, words))));
+    const followupRefused = followup === undefined ? undefined : (postRefusal('--followup', followup.title, scanner) ?? wordsRefusal(checked, '--followup', followup.title) ?? (followup.body === '' ? undefined : (postRefusal('--followup-body-file', followup.body, scanner) ?? wordsRefusal(checked, '--followup-body-file', followup.body))));
     if (followupRefused !== undefined) {
         throw new RefusedError(followupRefused);
     }
@@ -231,6 +229,53 @@ export async function issueReopen(args, runtime) {
     const posted = comment === undefined ? undefined : { flag: '--comment', text: comment };
     const write = { target, ...(comment === undefined ? {} : { comment }) };
     return gated(await checkedRepo(args, runtime, target.repo), runtime, posted, [target], async (hosts) => ((await reopenIssue(hosts.tracker, write, (line) => runtime.out.stdout(line))) ? EXIT.ok : EXIT.failed));
+}
+/**
+ * `issue transfer <owner/name#n> --to <owner/name> [--yes]` (T7571): moves one issue to another of the team's
+ * repositories, through the same host and checks as `issue close`, the thread checked as the session read it. Without
+ * `--yes` it only says the move. Once moved, every task of the working set holding the old ref holds the new one, as
+ * the issue's number there is new; a task the register refuses is named with the command that sets it. Exit 1 when the
+ * host failed, 2 when refused (a task's ref included), else 0.
+ */
+export async function issueTransfer(args, runtime) {
+    const target = targetOf(args);
+    const toRepo = requiredFlag(args.flags, 'to');
+    const checked = await checkedRepo(args, runtime, target.repo);
+    const to = await checkedRepo(args, runtime, toRepo);
+    if (to.kind !== checked.kind) {
+        throw new RefusedError(`${toRepo} is on another host than ${target.repo}, and an issue moves only within one; nothing was written`);
+    }
+    const write = { target, toRepo, confirmed: args.switches.has('yes') };
+    return gated(checked, runtime, undefined, [target], async (hosts) => {
+        const end = await transferIssue(hosts.tracker, write, (line) => runtime.out.stdout(line));
+        if (end.kind === 'moved') {
+            return movedRefs(runtime, checked.caller, target, end.target);
+        }
+        return end.kind === 'said' ? EXIT.ok : EXIT.failed;
+    });
+}
+/**
+ * Points every task of the working set holding `from`'s ref at `to`'s, each by `by` as `update <id> --ref` would, so
+ * the register's policy judges each write. A REF line per task moved; a REFUSED line naming the command that sets it
+ * per task refused, then exit 2.
+ */
+async function movedRefs(runtime, by, from, to) {
+    const team = await openTeam(runtime, 'write');
+    const old = refOf(from).toLowerCase();
+    const ref = refOf(to);
+    const holders = [...(await team.register.snapshot()).state.tasks.values()].filter((task) => task.ref?.toLowerCase() === old);
+    let refused = false;
+    for (const task of holders) {
+        const verdict = await team.register.update(by, task.id, { ref }, replacedRefNote(refOf(from)));
+        if (!verdict.ok) {
+            runtime.out.stdout(`REFUSED ${task.id}: ${verdict.error}; set it with ${KIT_NAME} update ${task.id} --ref ${ref}`);
+            refused = true;
+            continue;
+        }
+        reportRotation(runtime, verdict.value.rotation, team.paths);
+        runtime.out.stdout(`REF ${task.id} ${ref}`);
+    }
+    return refused ? EXIT.refused : EXIT.ok;
 }
 /**
  * `issue label <owner/name#n> [--add <label,...>] [--remove <label,...>]` (T2679): adds labels to and takes labels
@@ -463,7 +508,7 @@ export async function issueOpen(args, runtime) {
     if (!text.ok) {
         throw new RefusedError(text.error);
     }
-    const titleRefused = voiceRefusal('--title', text.value.title, teamWordsOf(checked));
+    const titleRefused = wordsRefusal(checked, '--title', text.value.title);
     if (titleRefused !== undefined) {
         throw new RefusedError(titleRefused);
     }

@@ -5,6 +5,11 @@ import { NonceLedger } from "../owner-proof/nonce-store.js";
 import { proveAct } from "../owner-proof/prove.js";
 import { proofState } from "../owner-proof/state.js";
 import { fileLockOf } from "./file-locks.js";
+/**
+ * The approval a hire or a burst records when the owner's key signed it, in place of a typed --approved-by name; the
+ * hires made for a key-signed burst inherit it (hire --burst).
+ */
+export const OWNER_KEY_APPROVAL = "the owner's key";
 /** How long past its expiry a nonce stays in the ledger, so a late proof reads as expired rather than unknown. */
 export const NONCE_GRACE_MS = 86_400_000;
 /**

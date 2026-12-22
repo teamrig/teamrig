@@ -1,4 +1,4 @@
-import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type CommentEdits, type HostPostedComment, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type LabelNaming, type ThreadReads, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
+import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type CommentEdits, type HostPostedComment, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type IssueTransfers, type HostTransfer, type LabelNaming, type ThreadReads, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
 import type { FieldValue, HostField, HostFieldRead, IssueFields } from '../issues/fields.ts';
 import type { HostIssue, IssueComment, IssueThread, LinkedIssue } from '../issues/issue.ts';
 import { isInsideAuthor, isOurAuthor } from '../sync/trust.ts';
@@ -26,6 +26,7 @@ export type HostCall =
   | { readonly kind: 'body'; readonly target: IssueTarget; readonly body: string }
   | { readonly kind: 'close'; readonly target: IssueTarget; readonly reason?: CloseReason; readonly duplicateId?: number }
   | { readonly kind: 'reopen'; readonly target: IssueTarget }
+  | { readonly kind: 'transfer'; readonly target: IssueTarget; readonly toRepo: string }
   | { readonly kind: 'label-add'; readonly target: IssueTarget; readonly labels: readonly string[] }
   | { readonly kind: 'label-remove'; readonly target: IssueTarget; readonly label: string }
   | { readonly kind: 'label-create'; readonly repo: string; readonly label: LabelSpec }
@@ -199,6 +200,30 @@ export class FakeIssueHost implements IssueHost {
   /** From now on, it cannot take a sub-issue off, as a tracker without IssueLinks.removeSubIssue. */
   withoutSubIssueRemove(): this {
     delete this.removeSubIssue;
+    return this;
+  }
+
+  private transferEnd: HostTransfer | undefined;
+  /**
+   * A move, recorded and ending moved to the number the issue had plus 100 in the repository asked, unless a test
+   * made it end otherwise (failsTransfer), until a test takes it away (withoutTransfer).
+   */
+  transfers?: IssueTransfers = {
+    transferIssue: (target: IssueTarget, toRepo: string): Promise<HostTransfer> => {
+      this.calls.push({ kind: 'transfer', target, toRepo });
+      return Promise.resolve(this.transferEnd ?? { kind: 'moved', target: { repo: toRepo, number: target.number + 100 } });
+    },
+  };
+
+  /** From now on, it cannot move an issue, as a tracker without the transfers capability. */
+  withoutTransfer(): this {
+    delete this.transfers;
+    return this;
+  }
+
+  /** From now on, a move ends as `end`: refused or failed. */
+  failsTransfer(end: Exclude<HostTransfer, { readonly kind: 'moved' }>): this {
+    this.transferEnd = end;
     return this;
   }
 

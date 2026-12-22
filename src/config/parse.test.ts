@@ -2171,6 +2171,19 @@ describe('parseConfig', () => {
     assert.deepEqual(bad.config.secretGuard, none);
   });
 
+  it('reads the public-text check, off with no words until the team sets it (#3599)', () => {
+    const none = { enabled: false, words: [], allow: [] };
+    assert.deepEqual(parseConfig(ROSTER).config.publicText, none);
+    const own = { enabled: true, words: ['bluefin', 'north wing'], allow: ['Bluefin Docs'] };
+    const set = parseConfig({ ...ROSTER, publicText: own });
+    assert.deepEqual(set.issues, []);
+    assert.deepEqual(set.config.publicText, own);
+    const bad = parseConfig({ ...ROSTER, publicText: { enabled: 'yes', words: ['  ', 'x'.repeat(121)], allow: ['-'] } });
+    assert.deepEqual(paths(bad.issues), ['publicText.enabled', 'publicText.words[0]', 'publicText.words[1]', 'publicText.allow[0]']);
+    assert.match(bad.issues.find(({ path }) => path === 'publicText.allow[0]')?.message ?? '', /letter or digit/);
+    assert.deepEqual(bad.config.publicText, none);
+  });
+
   it('reads the read-only shell hook, off and trusting no prefix by default', () => {
     assert.deepEqual(parseConfig(ROSTER).config.readonlyShell, { enabled: false, allowPrefixes: [] });
     const allowPrefixes = ['npx tsc --noEmit', 'npx jest', '@scope/tool run', 'node --test=x'];
@@ -2536,9 +2549,11 @@ describe('parseConfig', () => {
     const set = parseConfig({ ...ROSTER, open: chosen });
     assert.deepEqual(set.issues, []);
     assert.deepEqual(set.config.open, { ...chosen, idle: DEFAULT_IDLE, restriction: { sessions: {} } });
-    const bad = parseConfig({ ...ROSTER, open: { terminal: 'iterm', teamWindow: 'yes', overlay: 'on', overlayKey: 'Ctrl+M', headroom: { sessionMb: 99, commitMaxPct: 101, closeIdleMinutes: 5, floorMb: -1, loadMinutes: 0 } } });
+    const bad = parseConfig({ ...ROSTER, open: { terminal: 'iterm', teamWindow: 'yes', overlay: 'on', overlayKey: 'Ctrl+M', headroom: { sessionMb: 99, commitMaxPct: 101, closeIdleMinutes: 0, floorMb: -1, loadMinutes: 0 } } });
     assert.deepEqual(paths(bad.issues).sort(), ['open.headroom.closeIdleMinutes', 'open.headroom.commitMaxPct', 'open.headroom.floorMb', 'open.headroom.loadMinutes', 'open.headroom.sessionMb', 'open.overlay', 'open.overlayKey', 'open.teamWindow', 'open.terminal']);
     assert.match(bad.issues.find((issue) => issue.path === 'open.overlayKey')?.message ?? '', /Ctrl\+M cannot be the overlay key/);
+    const short = parseConfig({ ...ROSTER, open: { headroom: { closeIdleMinutes: 5 } } });
+    assert.deepEqual([short.issues, short.config.open.headroom.closeIdleMinutes], [[], 5], 'an owner may close quiet tabs after 5 minutes (#3768)');
     assert.deepEqual(paths(parseConfig({ ...ROSTER, open: { headroom: { floorMb: '4096', loadMinutes: 61 } } }).issues).sort(), ['open.headroom.floorMb', 'open.headroom.loadMinutes']);
     assert.match(bad.issues.find((issue) => issue.path === 'open.terminal')?.message ?? '', /expected one of auto, tmux, windows-terminal/);
     assert.deepEqual(bad.config.open, DEFAULT_OPEN);

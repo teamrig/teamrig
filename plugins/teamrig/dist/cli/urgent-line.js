@@ -14,7 +14,7 @@ import { RefusedError } from "./runtime.js";
  * receiver saw it at a prompt; any other is plain.
  */
 export function urgentAskOf(line, text, at) {
-    const ask = { from: line.from, text, at };
+    const ask = line.quiet === true ? { from: line.from, text, at, quiet: true } : { from: line.from, text, at };
     return line.atOnce === true ? { ...ask, by: { at, line: lineHash(inboxLineOf(new Date(at), line.from, text)) } } : ask;
 }
 /**

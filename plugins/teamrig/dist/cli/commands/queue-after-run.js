@@ -1,0 +1,66 @@
+import { parseRunRecord, runRecordPathOf } from "../../delivery/detached-runs.js";
+import { DETACHED_RUN_ID } from "../../delivery/ledger.js";
+import { parkedDirOf, parkedPathOf, parseParked } from "../../delivery/parked.js";
+import { passed, readRunEnd } from "../../delivery/run-ends.js";
+import { UsageError } from "../args.js";
+/** The flag that queues a detached step after another detached run of its session (T7656). */
+export const AFTER_RUN_FLAG = 'after-run';
+/**
+ * `--after-run <id>`: the detached run this step waits for, or undefined when not given. It holds a parked step, so it
+ * goes with `--detach` (or the `--detached-run` that one starts), and names a run id as `--detach` prints it.
+ */
+export function afterRunOf(args) {
+    const id = args.flags.get(AFTER_RUN_FLAG);
+    if (id === undefined) {
+        return undefined;
+    }
+    if (!args.switches.has('detach') && !args.flags.has('detached-run')) {
+        throw new UsageError('--after-run holds a detached step until that run ends: give it with --detach');
+    }
+    if (!DETACHED_RUN_ID.test(id)) {
+        throw new UsageError(`--after-run takes the id a detached run printed (QUEUED <id>), such as 20300108-100000-4242: ${id}`);
+    }
+    return id;
+}
+/**
+ * The session of detached run `id` in the detached folder `dir`, read from what it leaves at each stage: its end
+ * record once it ended, its run record while it runs, its parked file while it waits; undefined when none is there.
+ */
+async function sessionOfRun(files, dir, id) {
+    const end = await readRunEnd(files, dir, id);
+    if (end !== undefined) {
+        return end.session;
+    }
+    const record = await files.read(runRecordPathOf(dir, id));
+    const running = record === undefined ? undefined : parseRunRecord(record);
+    if (running !== undefined) {
+        return running.session;
+    }
+    const parked = await files.read(parkedPathOf(parkedDirOf(dir), id));
+    return parked === undefined ? undefined : parseParked(parked)?.session;
+}
+/**
+ * Refuses `--after-run <id>` at queue time unless `id` is a run of `session` that waits, runs or ended within the end
+ * records' day: a step queued after a run no one knows would wait for nothing, and one after another session's run
+ * would tie two sessions' steps.
+ */
+export async function refuseUnknownRun(files, dir, id, session) {
+    const owner = await sessionOfRun(files, dir, id);
+    if (owner === undefined) {
+        throw new UsageError(`--after-run ${id}: no detached run has that id, waiting, running or ended in the last day; queue it without --after-run`);
+    }
+    if (owner !== session) {
+        throw new UsageError(`--after-run ${id}: that run is ${owner}'s, and a step follows only a run of its own session (${session})`);
+    }
+}
+/**
+ * Why the detached step queued after run `id` must not run, or undefined when it may: that run passed. One with no end
+ * record died with none, so whether it passed is unknown, and the step does not run.
+ */
+export async function afterRunRefusal(files, dir, id) {
+    const end = await readRunEnd(files, dir, id);
+    if (end === undefined) {
+        return `${id} ended with no end recorded`;
+    }
+    return passed(end) ? undefined : `${id} ended ${end.last}`;
+}

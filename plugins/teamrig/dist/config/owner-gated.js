@@ -28,6 +28,8 @@ export const OWNER_GATED_KEYS = [
     ['permissions'],
     ['pushGuard'],
     ['secretGuard'],
+    // The words a public post may not hold: a session that could drop one could post it (#3599 condition 6).
+    ['publicText'],
     ['packageGuard'],
     ['dbWriteGuard'],
     ['commitGuard'],

@@ -1,7 +1,7 @@
 import { DEFAULT_SECRET_GUARD } from "../config/defaults.js";
 import { resolveDir } from "../push-guard/location.js";
 import { gitWorkTree } from "../secret-guard/credential-reads.js";
-import { describeFinding, uniqueFindings } from "../secret-guard/findings.js";
+import { describeFinding, reachedOf, uniqueFindings } from "../secret-guard/findings.js";
 import { braceAlternatives, hasWildcard } from "../secret-guard/glob.js";
 import { globFiles } from "../secret-guard/glob-files.js";
 import { literalFindings, writtenFindings } from "../secret-guard/literals.js";
@@ -186,5 +186,6 @@ export function secretGuardReply(event, env) {
         return undefined;
     }
     const decision = findings.some((finding) => actionOf(finding, env) === 'deny') ? 'deny' : 'ask';
-    return heldBack(decision, secretReason(findings));
+    const reached = findings.map(reachedOf).filter((item) => item !== undefined);
+    return heldBack(decision, secretReason(findings), reached);
 }

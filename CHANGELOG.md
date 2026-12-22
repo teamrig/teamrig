@@ -1,5 +1,69 @@
 # Changelog
 
+## [0.595.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.594.0...teamrig-v0.595.0) (2026-12-22)
+
+
+### Features
+
+* **cases:** a handover's decisions and dead ends become draft case records at the fresh start ([#2931](https://github.com/teamrig/teamrig/issues/2931)) ([85f2b70](https://github.com/teamrig/teamrig/commit/85f2b70e57b354c6273b7c28d84bb9191119fed3))
+* **cases:** the owning session turns a draft case record down with case drop, keeping its file ([#2931](https://github.com/teamrig/teamrig/issues/2931)) ([a7dc4f8](https://github.com/teamrig/teamrig/commit/a7dc4f806f8ac8fdf5948b7d78f5fd7e694c3004))
+* **cases:** the parity page has a case-records row for each AI CLI ([#2931](https://github.com/teamrig/teamrig/issues/2931)) ([37c36c8](https://github.com/teamrig/teamrig/commit/37c36c866011c4f1aa05da5c3447704b72ea52ff))
+* **check:** a warning an open task already covers names that task, not UNOWNED ([#814](https://github.com/teamrig/teamrig/issues/814)) ([4bb906a](https://github.com/teamrig/teamrig/commit/4bb906a7b1ac7d5dbf6c64cd857750a6c2bff70e))
+* **cli:** issue transfer moves an issue to another of the team's repositories, its tasks' refs following it (T7571) ([e0432d1](https://github.com/teamrig/teamrig/commit/e0432d1e83071b689cb184020e54e8d9dde1c42c))
+* **cli:** teamrig secrets file scans a whole file by the redactor's shapes (T7599) ([7f2fd6a](https://github.com/teamrig/teamrig/commit/7f2fd6ae95ca134dcda94a8cc831d5faebbbf156))
+* **config:** add the owner-gated publicText key ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([7a5ecfc](https://github.com/teamrig/teamrig/commit/7a5ecfc18a6d1ae2510d074424f0d1e6e4400d92))
+* **exec-guard:** warn when a raw gh write sends private words to a public repository ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([749001d](https://github.com/teamrig/teamrig/commit/749001d89b11c8ef195566c243a8983d504459c1))
+* **github:** the GitHub connector moves an issue to another repository of its owner (T7571) ([675f91d](https://github.com/teamrig/teamrig/commit/675f91dd4c08e3ce086f738ef351be8cfaa4e39e))
+* **hire:** under hiring.policy owner with an owner key enrolled, the owner's key signs a hire (T7420) ([102c9d2](https://github.com/teamrig/teamrig/commit/102c9d2815e67f60fba69a0194396796cf67f6d1))
+* **hooks:** the exec guard names the command, program or client it refused (T7454) ([3f890e2](https://github.com/teamrig/teamrig/commit/3f890e23c179b2b971983389d675b9995dc93041))
+* **hooks:** the gh write guard routes issue transfer to teamrig issue transfer (T7571) ([a695998](https://github.com/teamrig/teamrig/commit/a6959985d716ce99b9459f84f80e0edf54e14925))
+* **hooks:** the path guards name the file or folder they refused (T7454) ([f763494](https://github.com/teamrig/teamrig/commit/f763494d5f3e482ee85db4415168067232de42a1))
+* **hooks:** the push guard names the refspec, flag or folder it held back (T7454) ([f7c76d5](https://github.com/teamrig/teamrig/commit/f7c76d590ada6507e7fe500083543bba8fee2300))
+* **hooks:** the secret guard names the file, variable or route it refused (T7454) ([25a0607](https://github.com/teamrig/teamrig/commit/25a0607918124b9e81a72ecde9397d7dcb4a6e01))
+* **install:** a self-check step per AI CLI fails the install where teamrig is not set up (T7631) ([506419f](https://github.com/teamrig/teamrig/commit/506419f6476c7c0fb3b936f17f52d8297c286ac0))
+* **issue:** refuse a post that holds one of the owner's publicText words ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([9582ca0](https://github.com/teamrig/teamrig/commit/9582ca085165128c89d17c5eb4bfef329e21f1d2))
+* **issues:** a move says whether the tracker moved, answered or failed, and runs only on a fresh thread (T7571) ([411517c](https://github.com/teamrig/teamrig/commit/411517c9ce9798fca166d06989b711da2d653b00))
+* **issues:** a tracker may move an issue to another repository, as an optional capability (T7571) ([c4dbe91](https://github.com/teamrig/teamrig/commit/c4dbe9150ee45f4a0443aee4255804cde1de8ed3))
+* **permissions:** secrets file stays off the read route (T7599) ([16a356f](https://github.com/teamrig/teamrig/commit/16a356ffbab493ec79810fe92beb44c7926ff15c))
+* **public-text:** add teamrig public-text check for a file or stdin ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([11788f5](https://github.com/teamrig/teamrig/commit/11788f5352df94b7caa431b87029ec0eb6a0a322))
+* **public-text:** read the private text a raw gh write sends to a public repository ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([35cff8b](https://github.com/teamrig/teamrig/commit/35cff8bdee64aab36fdd60a037b6d452001391e6))
+* **queue:** --after-run queues a detached step after another run of its session (T7656) ([3c7fb44](https://github.com/teamrig/teamrig/commit/3c7fb448f8071771033350b74ac3f90c92aceae4))
+* **queue:** a detached run keeps its end record, and wakes no one when the step after it runs next (T7656) ([500e015](https://github.com/teamrig/teamrig/commit/500e015bc1d02a766fdc1db5a0a6ff4dc650f266))
+* **queue:** a parked step can wait for a run's end record (T7656) ([a39092a](https://github.com/teamrig/teamrig/commit/a39092a4cf3307f853bf95e03cf056f24780ddf3))
+* **queue:** the dispatcher holds a step until the run it follows ends (T7656) ([c6653d2](https://github.com/teamrig/teamrig/commit/c6653d244198ae11cac91ce3137ff3ee539af2ae))
+* **secret-guard:** a text's secrets by the redactor's finders, each named by the line it starts on (T7599) ([c9b4d7e](https://github.com/teamrig/teamrig/commit/c9b4d7ed4fd7f4b7fcfc409cc022781009eef3b2))
+* **serve:** a capped pool of hook threads runs hook calls in turn and replaces one past its time (T7567) ([e75b9ad](https://github.com/teamrig/teamrig/commit/e75b9ad573e9ac006ba6a9d3129ab893fc74f145))
+* **serve:** a hook call carries only its host's and terminal's variables (T7567) ([415b9a5](https://github.com/teamrig/teamrig/commit/415b9a511d8b43331662276f0ff31c7ef51677a1))
+* **serve:** a hook call whose run failed is answered 502, unsigned (T7567) ([054c295](https://github.com/teamrig/teamrig/commit/054c295000e8142d7ffb2e11286f8e0059d77904))
+* **serve:** a hook route runs a signed hook call and signs its answer (T7567) ([5adeb92](https://github.com/teamrig/teamrig/commit/5adeb92b2ffa28778fffcff0cc056923b947e601))
+* **serve:** a hook worker thread runs one hook call at a time with the caller's own variables (T7567) ([ad0ef29](https://github.com/teamrig/teamrig/commit/ad0ef29de68af607a54056d6047ef2d05a858a10))
+* **serve:** a route reads its request's body once, capped and timed, never before the gate (T7567) ([60c4b68](https://github.com/teamrig/teamrig/commit/60c4b6889e488358b757e5a6b272887a89c641a1))
+* **serve:** a start writes a hook key of its own, user-only and on the secret paths (T7567) ([5e1a2a7](https://github.com/teamrig/teamrig/commit/5e1a2a782fb443e881c99a27db2ea377609a9365))
+* **serve:** sign a hook call and its answer with the hook route's own key (T7567) ([8ca9c57](https://github.com/teamrig/teamrig/commit/8ca9c57ad0434cd48e6631d45882cf78ffbeb7b3))
+* **serve:** teamrig serve answers signed hook calls on its hook threads (T7567) ([a77a286](https://github.com/teamrig/teamrig/commit/a77a286e2edc92db4188bba551a1fa8adb98569d))
+* **serve:** the gate lets a signed hook call through to the hook route alone (T7567) ([6d1f04e](https://github.com/teamrig/teamrig/commit/6d1f04e73fe82f30cc38f3a900800b9cd98f7658))
+
+
+### Bug Fixes
+
+* **cases:** a handover draft is its writer's to settle, and a line holding a secret is left out ([#2931](https://github.com/teamrig/teamrig/issues/2931)) ([ffe3af9](https://github.com/teamrig/teamrig/commit/ffe3af9e1f06eedf6172304bb98dd7d762ad93f5))
+* **check:** a path covers only a one-file context warning; a total across files only by its config key ([#814](https://github.com/teamrig/teamrig/issues/814)) ([4ebc7b0](https://github.com/teamrig/teamrig/commit/4ebc7b05017cafd182bbbef9122e615ee6cedca0))
+* **check:** a task naming a warned file as ~/... covers it too ([#814](https://github.com/teamrig/teamrig/issues/814)) ([1434c62](https://github.com/teamrig/teamrig/commit/1434c626c7a25eb6c75dc88d47011bf7655c6e5c))
+* **codex:** a start that leaves the sandbox to the person's config adds no write root (T7648) ([ecef216](https://github.com/teamrig/teamrig/commit/ecef216cd4762520218ba96ff904f123020527c2))
+* **config:** a bad budget or resource key no longer refuses every write (T7628) ([66f76ad](https://github.com/teamrig/teamrig/commit/66f76ad81846d4ece3a5564e1bd1b81476e791f1)), closes [#3768](https://github.com/teamrig/teamrig/issues/3768)
+* **config:** open.headroom.closeIdleMinutes takes 1 minute and up (T7628) ([fd146af](https://github.com/teamrig/teamrig/commit/fd146afab1c5c14b0b1d8d823ca243afa413330d)), closes [#3768](https://github.com/teamrig/teamrig/issues/3768)
+* **core:** bound the email and host shapes, so a long run reads in linear time ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([7a165ff](https://github.com/teamrig/teamrig/commit/7a165ffa2155b9c425e0f64387d53a7651040cd3))
+* **install:** a failed step stops the install and its verdict is the last line (T7631) ([8d2a77a](https://github.com/teamrig/teamrig/commit/8d2a77a7cc108029feda6c080d8dcdea2f466126))
+* **public-text:** find the --fill command past -R and its new alias ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([53d91ef](https://github.com/teamrig/teamrig/commit/53d91ef4d932bfec36d9b328b4f24b26471f6de4))
+* **public-text:** name a warned call by its command words only ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([e4c179d](https://github.com/teamrig/teamrig/commit/e4c179dc364086b1f668146cbc55d0e148f41123))
+* **public-text:** name text gh builds when it runs as unreadable ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([a5ddeb0](https://github.com/teamrig/teamrig/commit/a5ddeb0cc1c49d4c95c0200cfcf2c95792528935))
+* **public-text:** place every hit in one pass and list the first ten ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([46ffd8c](https://github.com/teamrig/teamrig/commit/46ffd8c400b094fd57ab3d586c1aa51bbdb1e22f))
+* **public-text:** read a file a gh write names only up to a cap ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([1a10e31](https://github.com/teamrig/teamrig/commit/1a10e31dd1fc5c03a048a80c7274d6cfb290647d))
+* **public-text:** read the text first and bound a line's lookups together ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([cf511bc](https://github.com/teamrig/teamrig/commit/cf511bcbdc967bdc04dddbb086b02db7fe1e4066))
+* **serve:** a hook thread's load outlives a call's cap, so a slow host still gets a loaded thread (T7567) ([b4ee092](https://github.com/teamrig/teamrig/commit/b4ee09253a558b226a4d70e8363e73ecfa6a6b3a))
+* **ship:** put a merge group back in the queue when no runner took a leg (T6946) ([8111485](https://github.com/teamrig/teamrig/commit/81114850c38cbe62345ddd95b5c62fa1ca90e101))
+* **wake:** the idle pass's quiet line is spent once its tab runs a turn after it (T7657) ([8ba28f6](https://github.com/teamrig/teamrig/commit/8ba28f6dd7fe09e8bd4a50d95005dbb3e2985f56))
+
 ## [0.594.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.593.0...teamrig-v0.594.0) (2026-12-21)
 
 
