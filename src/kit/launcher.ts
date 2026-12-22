@@ -8,9 +8,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
  * The kit launcher (T5278 design D, section 5): `<kit home>/bin/teamrig.mjs`, the one file every host's hook line and
  * every terminal's `teamrig` runs. A host trusts a hook line by its text, and this line names no version, so the
  * check moves here: before it runs a line of teamrig, it reads `current`, matches `current.json` against that
- * version's integrity list, keeps every path inside `versions/`, refuses a file the list does not name, and checks
- * each listed file (C2). A failure, or a crash in the code it runs, ends with the exit the call's event allows (C4):
- * a guard event is blocked, never let through.
+ * version's integrity list, keeps every path inside `versions/`, refuses a file in `dist/` the list does not name and a
+ * node_modules outside `dist/node_modules`, and checks each listed file (C2). This walk keeps the code Node runs:
+ * only `dist/` and a node_modules hold code Node loads, so an unlisted file elsewhere in the folder is no code this
+ * launcher runs, and the walk lets it be. A failure, or a crash in the code it runs, ends with the exit the call's
+ * event allows (C4): a guard event is blocked, never let through.
  *
  * The file is copied as it is from the client's `dist/kit/launcher.js`, so it imports only Node's own modules: it runs
  * before any teamrig code is checked. A spec holds what it repeats from teamrig's own modules (the record names, the
