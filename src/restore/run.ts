@@ -78,6 +78,10 @@ export interface RestoreHost {
   readonly placeOf: SessionLauncher['sessionPlaceOf'];
   /** The folder the host resumes a session in, from its transcript, last lines and start folder (`SessionTranscripts.resumeFolderOf`). */
   readonly resumeFolderOf: SessionTranscripts['resumeFolderOf'];
+  /** Reads a transcript handle the host's reader offers, when it does; else the restore reads the handle as a path. */
+  readonly readTail?: (transcript: string, maxBytes: number) => Promise<string | undefined>;
+  /** When a transcript handle last changed; else the restore reads the handle as a path. */
+  readonly changedAt?: (transcript: string) => Promise<number | undefined>;
   /** Where the session's transcript is now; undefined when none is left. */
   transcriptOf(entry: RestoreEntry): Promise<string | undefined>;
 }
@@ -189,10 +193,10 @@ async function factsOf(deps: RestoreDeps, entries: readonly RestoreEntry[], sinc
     const transcript = await host.transcriptOf(entry);
     if (transcript !== undefined) {
       transcripts.set(entry.hostSession, transcript);
-      const tail = await deps.readTail(transcript, KIND_TAIL_BYTES);
+      const tail = await (host.readTail ?? deps.readTail)(transcript, KIND_TAIL_BYTES);
       if (tail !== undefined) {
         kinds.set(entry.hostSession, transcriptKindOf(host.reader, tail));
-        if (live && turnRunning(host.reader, tail) && (await stalledSince(deps, transcript, now))) {
+        if (live && turnRunning(host.reader, tail) && (await stalledSince(deps, host, transcript, now))) {
           stalled.add(entry.hostSession);
         }
       }
@@ -224,8 +228,8 @@ function movedToOf(entries: readonly RestoreEntry[], teams: readonly RestoreTeam
 }
 
 /** Whether the transcript was last written HUNG_AFTER_MS ago or more: a live turn writes it at each step. */
-async function stalledSince(deps: RestoreDeps, transcript: string, now: number): Promise<boolean> {
-  const modifiedAt = await deps.modifiedAt(transcript);
+async function stalledSince(deps: RestoreDeps, host: RestoreHost, transcript: string, now: number): Promise<boolean> {
+  const modifiedAt = await (host.changedAt ?? deps.modifiedAt)(transcript);
   return modifiedAt !== undefined && now - modifiedAt >= HUNG_AFTER_MS;
 }
 
@@ -241,7 +245,7 @@ async function itemOf(deps: RestoreDeps, facts: JudgeFacts, judged: Judged): Pro
   const host = deps.hostOf(entry);
   const read = host.kind === 'read' ? host : undefined;
   const transcript = read === undefined ? undefined : facts.transcripts.get(entry.hostSession);
-  const text = (transcript === undefined ? undefined : await deps.readTail(transcript, CARRY_TAIL_BYTES)) ?? '';
+  const text = (transcript === undefined ? undefined : await (read?.readTail ?? deps.readTail)(transcript, CARRY_TAIL_BYTES)) ?? '';
   const lost = read === undefined ? NOTHING_READ : lostWorkOf(read.reader, text, Buffer.byteLength(text, 'utf8') >= CARRY_TAIL_BYTES, diedAt(entry, facts.shutdown?.start));
   const team = teamSessionOf(entry, deps.teams);
   const title = read === undefined ? undefined : customTitleOf(read.reader, text);

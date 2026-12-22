@@ -79,10 +79,26 @@ export interface SessionTranscripts {
   resumeFolderOf(transcript: string, tail: string, project: string): string | undefined;
 }
 
+/**
+ * How the core reads the handles `of()` names when they are not files on disk: the transcript places' byte reader
+ * (`read` and `changedAt`) plus `size`, scoped to the adapter's handles. Nothing past the port learns that a handle is
+ * not a file path.
+ */
+export interface TranscriptContent extends Pick<TranscriptPlaces, 'read' | 'changedAt'> {
+  /** The handle's size in bytes, or undefined when it is gone. */
+  size(handle: string): Promise<number | undefined>;
+}
+
 export interface TranscriptFiles {
   /**
    * The transcripts of the person whose home folder is `userHome`, found through `places`; undefined where teamrig
    * has not verified where the host keeps them for that person.
    */
   of(places: TranscriptPlaces, userHome: string): SessionTranscripts | undefined;
+  /**
+   * A host whose sessions are not files of their own returns its reader for the handles `of()` names, so the core
+   * reads them the same way it reads a file path. Hosts with files leave it out, and the run's file reader reads
+   * their handles.
+   */
+  content?(places: TranscriptPlaces, userHome: string): TranscriptContent | undefined;
 }

@@ -144,12 +144,12 @@ export function runningWorkOf(reader: TranscriptReader, text: string, cut: boole
  * The kind of each background work still running, from the transcript's last `RUNNING_TAIL_BYTES`;
  * none when the transcript is missing. A tail as long as the limit is taken as cut.
  */
-export async function readRunningKinds(reader: TranscriptReader, files: Files, transcript: string, now: number): Promise<readonly BackgroundKind[]> {
+export async function readRunningKinds(reader: TranscriptReader, files: Pick<Files, 'readTail'>, transcript: string, now: number): Promise<readonly BackgroundKind[]> {
   const text = await files.readTail(transcript, RUNNING_TAIL_BYTES);
   return text === undefined ? [] : runningKindsOf(reader, text, Buffer.byteLength(text, 'utf8') >= RUNNING_TAIL_BYTES, now);
 }
 
 /** How many background works are still running, from the transcript's tail (`readRunningKinds`); 0 when it is missing. */
-export async function readRunningWork(reader: TranscriptReader, files: Files, transcript: string, now: number): Promise<number> {
+export async function readRunningWork(reader: TranscriptReader, files: Pick<Files, 'readTail'>, transcript: string, now: number): Promise<number> {
   return (await readRunningKinds(reader, files, transcript, now)).length;
 }

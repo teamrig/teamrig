@@ -163,15 +163,15 @@ describe('readCarry', () => {
       [join(scratchpad, 'tools', 'a.cjs')]: 'a',
       [join(CLAUDE, 'plans', 'quiet-river-otter.md')]: '# plan',
     });
-    const carry = await readCarry(reader, files,TRANSCRIPT, NOW, PLACES, []);
+    const carry = await readCarry(reader, files, files, TRANSCRIPT, NOW, PLACES, []);
     assert.deepEqual(carry?.scratchpad, { path: scratchpad, entries: 2 });
     assert.equal(carry?.plan, join(CLAUDE, 'plans', 'quiet-river-otter.md'));
   });
 
   it('leaves out an empty scratchpad and a missing plan, and reads nothing from a missing transcript', async () => {
     const files = new MemoryFiles({ [TRANSCRIPT]: lines({ type: 'assistant', slug: 'quiet-river-otter' }) });
-    assert.deepEqual(await readCarry(reader, files,TRANSCRIPT, NOW, PLACES, []), { crons: [], wake: undefined, planSlug: 'quiet-river-otter', scratchpad: undefined, plan: undefined });
-    assert.equal(await readCarry(reader, new MemoryFiles(),TRANSCRIPT, NOW, PLACES, []), undefined);
+    assert.deepEqual(await readCarry(reader, files, files, TRANSCRIPT, NOW, PLACES, []), { crons: [], wake: undefined, planSlug: 'quiet-river-otter', scratchpad: undefined, plan: undefined });
+    assert.equal(await readCarry(reader, new MemoryFiles(), new MemoryFiles(), TRANSCRIPT, NOW, PLACES, []), undefined);
   });
 
   it('names the scratchpad Claude Code last gave the session, though its transcript moved to another project folder', async () => {
@@ -185,7 +185,7 @@ describe('readCarry', () => {
       ),
       [join(told, 'notes.md')]: 'n',
     });
-    const carry = await readCarry(reader, files,TRANSCRIPT, NOW, PLACES, []);
+    const carry = await readCarry(reader, files, files, TRANSCRIPT, NOW, PLACES, []);
     assert.deepEqual(carry?.scratchpad, { path: told, entries: 1 });
   });
 
@@ -193,9 +193,9 @@ describe('readCarry', () => {
     const told = join(TEMP, 'claude', 'C--work-first', '6f1c2d3e', 'scratchpad');
     const kept = { [join(GUESSED, 'notes.md')]: 'n', [join(CLAUDE, 'plans', 'quiet-river-otter.md')]: '# plan' };
     const untold = new MemoryFiles({ ...kept, [TRANSCRIPT]: lines({ type: 'assistant', slug: 'quiet-river-otter' }) });
-    assert.deepEqual(await readCarry(reader, untold, TRANSCRIPT, NOW, undefined, []), { crons: [], wake: undefined, planSlug: 'quiet-river-otter', scratchpad: undefined, plan: undefined });
+    assert.deepEqual(await readCarry(reader, untold, untold, TRANSCRIPT, NOW, undefined, []), { crons: [], wake: undefined, planSlug: 'quiet-river-otter', scratchpad: undefined, plan: undefined });
     const named = new MemoryFiles({ ...kept, [TRANSCRIPT]: lines(environment({ scratchpadDirectory: told }), { type: 'assistant', slug: 'quiet-river-otter' }), [join(told, 'notes.md')]: 'n' });
-    const carry = await readCarry(reader, named, TRANSCRIPT, NOW, undefined, []);
+    const carry = await readCarry(reader, named, named, TRANSCRIPT, NOW, undefined, []);
     assert.deepEqual(carry?.scratchpad, { path: told, entries: 1 });
     assert.equal(carry?.plan, undefined);
   });
@@ -207,7 +207,7 @@ describe('readCarry', () => {
       [join(GUESSED, 'notes.md')]: 'n',
       [join(CLAUDE, 'plans', 'quiet-river-otter.md')]: '# plan',
     });
-    assert.deepEqual(await readCarry(reader, files, TRANSCRIPT, NOW, unknown, []), { crons: [], wake: undefined, planSlug: 'quiet-river-otter', scratchpad: undefined, plan: undefined });
+    assert.deepEqual(await readCarry(reader, files, files, TRANSCRIPT, NOW, unknown, []), { crons: [], wake: undefined, planSlug: 'quiet-river-otter', scratchpad: undefined, plan: undefined });
   });
 });
 

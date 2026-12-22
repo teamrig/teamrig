@@ -9,7 +9,7 @@ import type { RefreshWindow } from '../../refresh/state.ts';
 import { RefreshStore } from '../../refresh/store.ts';
 import { sessionSettingsOf } from '../../refresh/window.ts';
 import { readContextEstimate } from '../../refresh/usage.ts';
-import { contextSourceIfTold, identityOf, sessionTranscriptsIfKnown, transcriptsIfKept } from '../host.ts';
+import { contextSourceIfTold, identityOf, sessionTranscriptsIfKnown, transcriptTailsOf, transcriptsIfKept } from '../host.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { hookScopeOf, readHookInput, readModRequest, type HookOrigin, type SessionScope } from './hook-input.ts';
@@ -48,14 +48,14 @@ function countOf(fields: JsonRecord, key: string): number | undefined {
  * a new one from it, and the turn end can take a new one as ready), and the background work still running in
  * `transcript`, which a fresh start must wait for.
  */
-export async function dueFactsAt(runtime: CliRuntime, store: RefreshStore, id: string, transcript: string | undefined): Promise<DueFacts> {
+export async function dueFactsAt(runtime: CliRuntime, store: Pick<RefreshStore, 'handover'>, id: string, transcript: string | undefined): Promise<DueFacts> {
   const handover = await store.handover(id);
   // A host that keeps no transcript teamrig can read shows no running work, as a missing transcript shows none.
   const reader = transcriptsIfKept(runtime);
   return {
     handoverHash: handoverHashOf(handover),
     handover,
-    running: transcript === undefined || reader === undefined ? 0 : await readRunningWork(reader, runtime.files, transcript, runtime.clock.now()),
+    running: transcript === undefined || reader === undefined ? 0 : await readRunningWork(reader, transcriptTailsOf(runtime), transcript, runtime.clock.now()),
   };
 }
 
@@ -231,7 +231,7 @@ export async function preCompact(args: ParsedArgs, runtime: CliRuntime): Promise
   }
   // No readable transcript or no meter, no estimate: the compaction goes, since a refusal here would block it.
   const source = contextSourceIfTold(runtime);
-  const tokens = source === undefined ? undefined : await readContextEstimate(source, runtime.files, transcript);
+  const tokens = source === undefined ? undefined : await readContextEstimate(source, transcriptTailsOf(runtime), transcript);
   const decision = tokens === undefined ? GO : await compactAnswerOf(runtime, scope, { tokens, window: undefined });
   if (decision.kind === 'skip') {
     writeReply(runtime, 'compact-start', { verdict: { kind: 'block', reason: decision.reason } });

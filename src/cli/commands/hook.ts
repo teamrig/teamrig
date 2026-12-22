@@ -57,7 +57,7 @@ import { readContextTokens } from '../../refresh/usage.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { agedLogOf } from '../aged-logs.ts';
 import { handoverCaseLines } from '../case-draft.ts';
-import { contextSourceIfTold, hostHomeIfKnown, hostNameIfKnown, hostNameOf, leadLaunchFrom, modelsIfKnown, pathsIfKnown, transcriptsIfKept, transcriptsOf } from '../host.ts';
+import { contextSourceIfTold, hostHomeIfKnown, hostNameIfKnown, hostNameOf, leadLaunchFrom, modelsIfKnown, pathsIfKnown, transcriptTailsOf, transcriptsIfKept, transcriptsOf } from '../host.ts';
 import { openKit, renameDepsOf, rosterOf, rulesClockOf, teamZone, type Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { readStatus, seatOf } from '../status.ts';
@@ -591,7 +591,7 @@ interface CarryRead {
  */
 async function carryOfTranscript(runtime: CliRuntime, transcript: string, now: number, inherited: readonly CarriedCron[], handoverPath?: string): Promise<Carry | undefined> {
   const reader = transcriptsIfKept(runtime);
-  return reader === undefined ? undefined : readCarry(reader, runtime.files, transcript, now, carryPlaces(runtime), inherited, handoverPath);
+  return reader === undefined ? undefined : readCarry(reader, runtime.files, transcriptTailsOf(runtime), transcript, now, carryPlaces(runtime), inherited, handoverPath);
 }
 
 async function carryFrom(runtime: CliRuntime, store: RefreshStore, id: string, transcript: string, now: number): Promise<CarryRead> {

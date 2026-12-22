@@ -8,6 +8,8 @@ import { sessionLauncher } from './session-launcher.ts';
 import { hostSteps } from './steps.ts';
 import { toolCallShape } from './tool-call.ts';
 import { opencodeTranscriptReader } from './transcript.ts';
+import { opencodeTranscriptFiles } from './transcript-files.ts';
+import { opencodeUsageMeter } from './usage.ts';
 import { opencodeUserHooks } from './user-hooks.ts';
 
 /**
@@ -24,8 +26,8 @@ export default defineHost({
       hooks: hookBridge(toolCall),
       toolCall,
       transcripts: opencodeTranscriptReader,
-      transcriptFiles: unsupported('OpenCode keeps sessions in one database; teamrig reads session export, not transcript files'),
-      usage: unsupported('OpenCode usage port is not built yet'),
+      transcriptFiles: opencodeTranscriptFiles(deps),
+      usage: opencodeUsageMeter,
       statusLine: unsupported('OpenCode status line port is not built yet'),
       paths,
       // OpenCode names no file of its own as a secret home; the guards read the core's list.

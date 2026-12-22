@@ -7,7 +7,7 @@ import { JsonlMarkLog } from '../../inbox/store.ts';
 import { resumeVerdict, type ResumeVerdict } from '../../hiring/rehire.ts';
 import type { RetireRecord } from '../../hiring/record.ts';
 import { readContextTokens } from '../../refresh/usage.ts';
-import { contextSourceIfTold, hostNameOf, sessionTranscriptsOf } from '../host.ts';
+import { contextSourceIfTold, hostNameOf, sessionTranscriptsOf, tailOfTranscript, transcriptSourceOf } from '../host.ts';
 import type { CliRuntime } from '../runtime.ts';
 
 /**
@@ -58,9 +58,13 @@ export async function lastSessionOf(runtime: CliRuntime, hostSession: string, pr
 
 /** Measures the session transcript at `transcript`, in whatever folder it sits. It throws when a read fails. */
 export async function measureTranscript(runtime: CliRuntime, transcript: string): Promise<LastSession> {
-  const changedAt = await runtime.transcripts.changedAt(transcript);
+  const reader = transcriptSourceOf(runtime);
+  const changedAt = await reader.changedAt(transcript);
   const source = contextSourceIfTold(runtime);
-  const tokens = changedAt === undefined || source === undefined ? undefined : await readContextTokens(source, runtime.files, transcript);
+  const tokens =
+    changedAt === undefined || source === undefined
+      ? undefined
+      : await readContextTokens(source, { readTail: (path, maxBytes) => tailOfTranscript(reader, path, maxBytes) }, transcript);
   return { transcript, changedAt, tokens };
 }
 

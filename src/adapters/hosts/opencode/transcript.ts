@@ -1,5 +1,6 @@
 import {
   errorMessage,
+  INPUT_ORIGINS,
   isRecord,
   recordField,
   stringField,
@@ -7,7 +8,9 @@ import {
   type EntryKind,
   type EntryThread,
   type InputEntry,
+  type InputOrigin,
   type JsonRecord,
+  type ProgramRequest,
   type ProgramRunner,
   type ReplyCall,
   type ReplyEntry,
@@ -33,9 +36,13 @@ export class OpenCodeExportError extends Error {
   override readonly name = 'OpenCodeExportError';
 }
 
-/** The parsed session export: its id and its entries in order. */
+/** The parsed session export: its id, where it ran, who it helps and its entries in order. */
 export interface OpenCodeExport {
   readonly session: string;
+  readonly parent: string | undefined;
+  readonly title: string | undefined;
+  readonly directory: string | undefined;
+  readonly updatedAt: number | undefined;
   readonly entries: readonly TranscriptEntry[];
 }
 
@@ -342,6 +349,8 @@ export function parseExport(text: string): OpenCodeExport {
   }
   const parent = stringField(info, 'parentID');
   const thread: EntryThread = parent === undefined || parent === '' ? 'main' : 'helper';
+  const location = recordField(info, 'location');
+  const time = recordField(info, 'time');
   const entries: TranscriptEntry[] = [];
   for (const [index, message] of messages.entries()) {
     if (!isRecord(message)) {
@@ -349,7 +358,14 @@ export function parseExport(text: string): OpenCodeExport {
     }
     entries.push(...messageEntries(message, session, thread, `the OpenCode session export message ${index}`));
   }
-  return { session, entries };
+  return {
+    session,
+    parent: parent === undefined || parent === '' ? undefined : parent,
+    title: stringField(info, 'title'),
+    directory: location === undefined ? undefined : stringField(location, 'directory'),
+    updatedAt: time === undefined ? undefined : nonNegativeNumber(time['updated']),
+    entries,
+  };
 }
 
 function eventBase(value: JsonRecord, id?: string): Pick<TranscriptEntry, 'at' | 'id' | 'parent' | 'session' | 'thread' | 'meta' | 'job'> {
@@ -359,15 +375,58 @@ function eventBase(value: JsonRecord, id?: string): Pick<TranscriptEntry, 'at' |
     id,
     parent: undefined,
     session: stringField(value, 'sessionID'),
-    thread: 'main',
-    meta: false,
+    thread: value['thread'] === 'helper' ? 'helper' : 'main',
+    meta: value['meta'] === true,
     job: undefined,
   };
+}
+
+function originOf(value: unknown): InputOrigin | undefined {
+  return typeof value === 'string' ? INPUT_ORIGINS.find((origin) => origin === value) : undefined;
+}
+
+function callsOfPart(part: JsonRecord): readonly ReplyCall[] {
+  const value = part['calls'];
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const calls: ReplyCall[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) {
+      continue;
+    }
+    const id = stringField(item, 'id');
+    const name = stringField(item, 'name');
+    if (id === undefined || id === '' || name === undefined || name === '') {
+      continue;
+    }
+    const input = recordField(item, 'input');
+    calls.push({ id, name, input });
+  }
+  return calls;
 }
 
 function eventEntry(value: JsonRecord): TranscriptEntry {
   const type = stringField(value, 'type') ?? 'unknown';
   const part = recordField(value, 'part');
+  if (type === 'prompt') {
+    const text = stringField(value, 'text');
+    if (text !== undefined) {
+      const input: InputEntry = {
+        ...eventBase(value, stringField(value, 'id')),
+        kind: 'input',
+        text,
+        parts: [],
+        results: [],
+        origin: originOf(value['origin']),
+        turnOrigin: originOf(value['turnOrigin']),
+        continuation: value['continuation'] === true,
+        fromTool: false,
+        background: undefined,
+      };
+      return input;
+    }
+  }
   if (type === 'text' && part !== undefined && part['type'] === 'text') {
     const text = stringField(part, 'text');
     if (text !== undefined) {
@@ -403,10 +462,10 @@ function eventEntry(value: JsonRecord): TranscriptEntry {
       kind: 'reply',
       key: stringField(part, 'messageID') ?? stringField(part, 'id'),
       model: modelOf(part),
-      effort: effortOf(part),
+      effort: effortOf(part) ?? stringField(part, 'effort'),
       usage: usageOf(part),
       texts: [],
-      calls: [],
+      calls: callsOfPart(part),
       synthetic: false,
       failed: false,
       error: undefined,
@@ -414,6 +473,91 @@ function eventEntry(value: JsonRecord): TranscriptEntry {
     return reply;
   }
   return { ...eventBase(value), kind: 'other', type };
+}
+
+function tokensOfUsage(usage: CallUsage | 'unreadable' | undefined): JsonRecord | null | undefined {
+  if (usage === undefined) {
+    return undefined;
+  }
+  if (usage === 'unreadable') {
+    return null;
+  }
+  return {
+    input: usage.input,
+    output: usage.output,
+    reasoning: 0,
+    cache: {
+      read: usage.cacheRead,
+      write: usage.cacheWrite5m + usage.cacheWrite1h + usage.cacheWriteUnsplit,
+    },
+  };
+}
+
+function toolLineOf(outcome: ToolOutcome, where: string): JsonRecord {
+  const state = outcome.isError
+    ? { status: 'error', input: {}, error: { message: outcome.text } }
+    : { status: 'completed', input: {}, content: [{ type: 'text', text: outcome.text }] };
+  return {
+    type: 'tool_use',
+    sessionID: where,
+    part: { type: 'tool', id: outcome.call ?? '', tool: 'tool', state },
+  };
+}
+
+/**
+ * A parsed session export as a stable append-only transcript stream: one event line per message part in order, built
+ * from `parseExport`'s entries, so an earlier message keeps its bytes as the session grows. `entry()` reads these
+ * lines like the CLI's event lines.
+ */
+export function exportTranscript(exported: OpenCodeExport): string {
+  const lines: string[] = [];
+  for (const entry of exported.entries) {
+    if (entry.kind === 'input') {
+      if (entry.results.length > 0) {
+        for (const result of entry.results) {
+          lines.push(JSON.stringify(toolLineOf(result, exported.session)));
+        }
+      } else if (entry.text !== undefined && !entry.meta) {
+        lines.push(
+          JSON.stringify({
+            type: 'prompt',
+            sessionID: entry.session ?? exported.session,
+            timestamp: entry.at,
+            id: entry.id,
+            thread: entry.thread,
+            meta: entry.meta,
+            text: entry.text,
+            ...(entry.origin === undefined ? {} : { origin: entry.origin }),
+            ...(entry.turnOrigin === undefined ? {} : { turnOrigin: entry.turnOrigin }),
+            ...(entry.continuation ? { continuation: true } : {}),
+          }),
+        );
+      }
+    } else if (entry.kind === 'reply') {
+      const tokens = tokensOfUsage(entry.usage);
+      const part: JsonRecord = {
+        id: entry.key ?? entry.id ?? '',
+        messageID: entry.key,
+        ...(entry.model === undefined ? {} : { model: entry.model }),
+        ...(entry.effort === undefined ? {} : { effort: entry.effort }),
+        ...(tokens === undefined ? {} : { tokens }),
+        ...(entry.calls.length === 0
+          ? {}
+          : { calls: entry.calls.map((call) => ({ id: call.id, name: call.name, ...(call.input === undefined ? {} : { input: call.input }) })) }),
+      };
+      lines.push(
+        JSON.stringify({
+          type: 'step_finish',
+          sessionID: entry.session ?? exported.session,
+          timestamp: entry.at,
+          thread: entry.thread,
+          meta: entry.meta,
+          part,
+        }),
+      );
+    }
+  }
+  return lines.length === 0 ? '' : `${lines.join('\n')}\n`;
 }
 
 function entryOfValue(value: JsonRecord): TranscriptEntry | UnreadLine {
@@ -458,20 +602,47 @@ export const opencodeTranscriptReader: TranscriptReader = {
   lastPlanSlug: () => undefined,
 };
 
+/** The shape of an OpenCode 2.5.1 session id, as recorded on the live proof page and read by slice 4. */
+const SESSION_ID = /^ses_[A-Za-z0-9]+$/u;
+/**
+ * A word cmd.exe reads as itself: letters, digits and `_./:=+-` only. `%`, `^`, `!`, `"`, `&`, `|`, `<`, `>`, spaces
+ * and line breaks stay out, so no word can expand a variable, close a quote or start another command.
+ */
+const CMD_SAFE_WORD = /^[A-Za-z0-9_./:=+-]+$/u;
+
 /** The arguments that read one session's export through OpenCode's own CLI, which needs no database driver. */
 export function exportArgs(session: string): readonly string[] {
-  if (session.trim() === '' || session.startsWith('-')) {
-    throw new OpenCodeExportError(`the OpenCode session id to export, ${JSON.stringify(session)}, is blank or starts with "-"`);
+  if (!SESSION_ID.test(session)) {
+    throw new OpenCodeExportError(`the OpenCode session id to export, ${JSON.stringify(session)}, is not a ses_<id> session id`);
   }
   return ['session', 'export', session, '--standalone'];
+}
+
+/**
+ * One OpenCode command line as the runner starts it: direct on POSIX, through cmd.exe for Windows' npm shim. Every
+ * word must match the safe set or the request is refused, never quoted: cmd.exe reads `\"` as a literal backslash
+ * and does not let it escape a `"`. With only safe words the line holds no quote, so Node quotes the whole line as one
+ * command line argument for cmd.exe and `/d /s /c` strips that outer pair, leaving the plain line.
+ */
+export function opencodeRequest(platform: NodeJS.Platform, args: readonly string[]): ProgramRequest {
+  if (platform !== 'win32') {
+    return { program: PROGRAM, args };
+  }
+  const words = [PROGRAM, ...args];
+  for (const word of words) {
+    if (!CMD_SAFE_WORD.test(word)) {
+      throw new OpenCodeExportError(`the OpenCode command word ${JSON.stringify(word)} is not a safe cmd.exe word`);
+    }
+  }
+  return { program: 'cmd.exe', args: ['/d', '/s', '/c', words.join(' ')] };
 }
 
 /**
  * Reads session `session`'s export by running `opencode session export <id> --standalone` through the runner teamrig
  * hands its adapter, and parses its JSON. It touches no database file and opens no package of its own.
  */
-export async function readSessionExport(run: ProgramRunner, session: string): Promise<OpenCodeExport> {
-  const result = await run({ program: PROGRAM, args: exportArgs(session) });
+export async function readSessionExport(run: ProgramRunner, session: string, platform: NodeJS.Platform = 'linux'): Promise<OpenCodeExport> {
+  const result = await run(opencodeRequest(platform, exportArgs(session)));
   if (result.end.kind !== 'exited' || result.end.code !== 0) {
     const detail = result.stderr.trim() === '' ? '' : `: ${result.stderr.trim()}`;
     throw new OpenCodeExportError(`opencode session export ${session} failed (${result.end.kind})${detail}`);

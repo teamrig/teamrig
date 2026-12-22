@@ -3,7 +3,7 @@ import { KIT_NAME, type TeamPaths } from '../core/home.ts';
 import { KIND_TAIL_BYTES, transcriptKindOf } from '../restore/transcript-kind.ts';
 import { measureSessions, runningPlaces } from '../sessions/measure.ts';
 import { SessionRecordStore, type SessionRecord } from '../sessions/record.ts';
-import { processHostNameOf, recordHostNameOf, sessionCommandLinesOf, sessionProcessCheckOf, transcriptsIfKept } from './host.ts';
+import { processHostNameOf, readTranscriptTail, recordHostNameOf, sessionCommandLinesOf, sessionProcessCheckOf, transcriptsIfKept } from './host.ts';
 import { RefusedError, type CliRuntime } from './runtime.ts';
 import { hostSessionRunOf, type SessionProcessRuntime } from './session-process.ts';
 import { launchedRunsOf, type LaunchedSession } from '../open/launched-runs.ts';
@@ -13,7 +13,7 @@ import { lineageOf, type ProcessInfo } from '../open/session-processes.ts';
  * What telling a tab's own fork or background job takes: its transcript's end, the host's reader of it, the process
  * list, and the hosts' readers of a session's command line.
  */
-type HandOffRuntime = Pick<CliRuntime, 'files' | 'sessionProcesses' | 'host' | 'shippedHosts' | 'env' | 'platform'>;
+type HandOffRuntime = Pick<CliRuntime, 'files' | 'sessionProcesses' | 'host' | 'shippedHosts' | 'env' | 'platform' | 'userHome' | 'transcripts'>;
 
 /**
  * Session `id`'s start record while its Claude Code runs now, of a team whose sessions are `ids`; undefined when it runs
@@ -185,7 +185,7 @@ export async function isHandedOffJob(runtime: HandOffRuntime, live: LiveRun, pid
   if (transcript === undefined || reader === undefined) {
     return false;
   }
-  const tail = await runtime.files.readTail(transcript, KIND_TAIL_BYTES).catch(() => undefined);
+  const tail = await readTranscriptTail(runtime, transcript, KIND_TAIL_BYTES).catch(() => undefined);
   const handedTo = transcriptKindOf(reader, tail ?? '').continuedIn;
   if (handedTo === undefined) {
     return false;

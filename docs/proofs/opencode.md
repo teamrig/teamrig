@@ -364,17 +364,65 @@ line itself passes no model flag), and `/exit` ended each TUI. A recording proje
 
 ## `budget.transcripts`
 
-- **OS:** Windows (`win32`) and Linux (WSL2 Ubuntu 26.04)
-- **Tool version:** `opencode` `2.5.1` on both
-- **Date:** `2026-12-16`
-- **What was run:** On each OS, `opencode session export <id> --standalone` was run for the session above and its
-  stdout JSON was passed to `parseExport` in the adapter's `transcript.ts` (built from this branch); the source was
-  checked for database and SQLite imports.
-- **What was seen:** The export's JSON has the shape `parseExport` expects: Windows read session
-  `ses_d7fb0f928ffeeZdReu1PMx8v32` as 14 entries (6 inputs, 6 replies, 2 turn ends) with both prompts, both replies,
-  four `shell` calls and no unread messages; Linux read session `ses_d7fad6295ffe2LuEOXDqweSgYS` as 10 entries
-  (4 inputs, 4 replies, 2 turn ends) with both prompts, both replies and two `shell` calls. The adapter holds no
-  SQLite dependency and opens no database path; the throwaway data folder held `opencode.db`, but the JSON came
-  from the CLI's `session export` alone. Unknown export message or content-part shapes throw `OpenCodeExportError`
-  (covered by specs). This is evidence of the export's shape, not teamrig reading a session: nothing in teamrig
-  runs the export yet, the caller that does lands with the usage slice, and transcript files stay unbuilt (partial).
+- **OS:** Windows (`win32`)
+- **Tool version:** `opencode` `2.5.1`
+- **Date:** `2026-12-21`
+- **What was run:** In a clean throwaway project and data folder under `%TEMP%\opencode\slice5\proof-win` (config
+  and XDG folders set to the throwaway root, `OPENCODE_CONFIG_CONTENT` naming
+  `opencode/nemotron-3.5-lightning-free`, no `OPENCODE_SESSION_ID`), the adapter's launcher line
+  `opencode --prompt "Reply with exactly TURN1."` started session `ses_d6691e1e4ffeXwZgrQFanqujaC`, then
+  `opencode --session ses_d6691e1e4ffeXwZgrQFanqujaC --prompt "Reply with exactly TURN2."` and
+  `... --prompt "Reply with exactly TURN3."` resumed it. The adapter's Windows request line for the export,
+  printed by `opencodeRequest` from `exportArgs`, was
+  `cmd.exe /d /s /c opencode session export ses_d6691e1e4ffeXwZgrQFanqujaC --standalone` (the npm `opencode.cmd`
+  shim needs `cmd.exe` on Windows); `opencode session list --format json --standalone` was run through the same
+  adapter request. The team's `teamrig budget` ran through the built CLI in the same project.
+- **Raw export byte check (point 3):** raw `opencode session export <id> --standalone` stdout was captured as bytes
+  with the same environment before and after the third turn: 3955 bytes before, 5556 bytes after, and they differed
+  first at byte 311 (the export document rewrites `info.tokens` and update times, so it is not append-only). The
+  adapter therefore serves a stable append-only stream built from `parseExport`: one event line per message part.
+  The stream was 1160 bytes before and 1740 bytes after, and the earlier 1160 bytes were byte-for-byte identical
+  (`580` bytes added at the end). `changedAt` moved from the earlier update time to the later one.
+- **What was seen:** `teamrig budget` read the session from `session list` and `session export` with no database
+  file opened. It showed `probe4-probe` (the team's session `probe`) with `28k` W and `3` calls today (the meter's
+  exact weighted sum is `27503` W; the report rounds to `28k`), and the three replies' weighted tokens came from the
+  export's `tokens` fields (`input`, `output`, `reasoning` inside output, `cache.read`, `cache.write`) priced by
+  `opencodeUsageMeter`. The export's `cost` is `0` on the free model. The earlier shape evidence from 2026-12-16
+  (Windows session `ses_d7fb0f928ffeeZdReu1PMx8v32`, 14 entries; Linux session `ses_d7fad6295ffe2LuEOXDqweSgYS`,
+  10 entries) still holds, and unknown export message or content-part shapes throw `OpenCodeExportError`. Linux
+  live proofs are skipped; this row stays partial with `not proved on Linux`. Transcript files do not exist; the
+  handles are export-backed.
+
+## `budget.usage`
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `opencode` `2.5.1`
+- **Date:** `2026-12-21`
+- **What was run:** The same live session and built `teamrig budget` run as `budget.transcripts` above; the
+  export's token counts were summed independently with `opencodeUsageMeter.ofCall` over its three assistant
+  replies and compared with the budget row.
+- **What was seen:** The export gives three replies with `tokens` input/output/reasoning/cache.read/cache.write;
+  `opencodeUsageMeter.ofCall` summed to `27503` W and `teamrig budget` printed `28k` W in `3` calls for
+  `probe4-probe`. The weights are an estimate (input 1, cache writes 1.25 to 2, cache reads 0.1, output 5), not
+  fitted to an OpenCode plan. The session's model was `opencode/nemotron-3.5-lightning-free`; the export `cost`
+  field was `0` on the free model. Linux live proofs are skipped; the row stays partial naming fitted weights and
+  Linux.
+
+## `budget.pools`
+
+- **OS:** Windows (`win32`)
+- **Tool version:** `opencode` `2.5.1`
+- **Date:** `2026-12-21`
+- **What was run:** The same live session and built `teamrig budget` run as `budget.transcripts` above, with no
+  `budget.weeklyLimitW` and no status-line reading (OpenCode has no status-line command).
+- **What was seen:** `teamrig budget` printed
+  `Week: its use is unknown: no status line reading (run teamrig statusline install) and no budget.weeklyLimitW.`
+  with no pace line, then the session's W row. No week or quota reading is invented; the pool has W and no pace
+  line. The core keeps one usage pool per team and account, not per provider; a pool-by-provider reading is not
+  core behaviour and nothing is built for it. `teamrig trim`/fit keep their generic no-status-line-reading notice
+  for the week.
+
+## `budget.tuning`
+
+- No live proof: OpenCode has no plan reading to fit weights against.
+

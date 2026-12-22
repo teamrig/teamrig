@@ -17,7 +17,7 @@ import { RefreshStore } from '../../refresh/store.ts';
 import { cliLauncherFolder } from '../../restore/cli-launcher.ts';
 import { readWideAllow } from '../allow-scope.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
-import { hostNameIfKnown, launchHostOf, modelsIfKnown, pathsIfKnown, permissionsIfKept, sessionTranscriptsIfKnown } from '../host.ts';
+import { hostNameIfKnown, launchHostOf, modelsIfKnown, pathsIfKnown, permissionsIfKept, sessionTranscriptsIfKnown, transcriptSourceOf } from '../host.ts';
 import { stepLines } from '../../install/steps.ts';
 import { statusLines } from '../../status/report.ts';
 import { doctorStatus, lookForKit } from '../doctor-status.ts';
@@ -43,7 +43,7 @@ export async function readContextInput(runtime: CliRuntime, project: string, ski
   const sessions = sessionTranscriptsIfKnown(runtime);
   return {
     contextFiles: { read: await readContextFiles(runtime.files, at), budgets },
-    sessionLists: await readSessionLists(runtime.transcripts, sessions, project),
+    sessionLists: await readSessionLists(transcriptSourceOf(runtime), sessions, project),
   };
 }
 

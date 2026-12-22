@@ -5,6 +5,7 @@ import { nothingModels, yesModels } from './models.ts';
 import { nothingPermissionMode, yesPermissionMode } from './permission-mode.ts';
 import { nothingSandboxWriter, yesSandboxWriter } from './sandbox-writer.ts';
 import { nothingSteps, yesSteps } from './steps.ts';
+import { nothingTranscriptFiles, yesTranscriptFiles } from './transcript-files.ts';
 
 /**
  * A contract's cases stop at a liar's first wrong answer, so they never ask it the rest. These hold each liar of the
@@ -123,5 +124,35 @@ describe('the sandbox-writer liars', () => {
       const reply = port.reply('tool-start', { verdict });
       assert.deepEqual([world.ranInput(reply), world.refused(reply)], [{ command: 'teamrig who' }, false]);
     }
+  });
+});
+
+describe('the transcript-files liars', () => {
+  it('nothingTranscriptFiles names no session and reads nothing through blank places', async () => {
+    const { port, world } = nothingTranscriptFiles();
+    assert.equal(port.of(world.places, world.userHome), undefined);
+    assert.deepEqual(await world.places.entries('/p'), []);
+    assert.equal(await world.places.changedAt('/p'), undefined);
+    assert.deepEqual([...(await world.places.read('/p', 0, 1))], []);
+    world.write(['one']);
+    assert.deepEqual([...(await world.places.read('/p', 0, 1))], []);
+  });
+
+  it('yesTranscriptFiles names one handle, has one byte at offset zero and the empty blank sessions otherwise', async () => {
+    const { port, world } = yesTranscriptFiles();
+    const sessions = port.of(world.places, world.userHome);
+    assert.ok(sessions);
+    assert.equal(await sessions.fileOf(world.session, undefined), 'handle-one');
+    assert.deepEqual(await sessions.sessionsSince(0), []);
+    assert.equal(await sessions.resumeFileOf('/p', world.session), undefined);
+    assert.equal(await sessions.newestIn('/p'), undefined);
+    assert.equal(await sessions.lastWriteOf([world.session]), undefined);
+    assert.equal(sessions.resumeFolderOf('handle-one', '', '/p'), undefined);
+    const reader = port.content?.(world.places, world.userHome);
+    assert.ok(reader);
+    assert.equal(await reader.size('handle-one'), 1);
+    assert.equal(await reader.changedAt('handle-one'), 1);
+    assert.deepEqual([...(await reader.read('handle-one', 0, 1))], [65]);
+    assert.deepEqual([...(await reader.read('handle-one', 1, 1))], []);
   });
 });

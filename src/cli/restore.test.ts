@@ -289,6 +289,22 @@ describe('teamrig restore run', () => {
     assert.deepEqual(result.stdout, [`RESTORE  ${NOTES}  renamed notes  killed without exiting; continue: mid-turn; effort default  ${APP}`]);
   });
 
+  it('drops a stored transcript path that is now a folder on a file host and finds the moved transcript (T6195)', async () => {
+    const movedSession = '50000000-2222-4333-8444-555555555555';
+    const folderPath = join('/', 't', 'now-a-folder.jsonl');
+    const kit = await restoreKit([entry(movedSession, 2, { state: 'working', pid: REUSED_PID, transcriptPath: folderPath })]);
+    await kit.files.makeFolder(folderPath);
+    const moved = join(USER_HOME, '.claude', 'projects', 'C--work-renamed', `${movedSession}.jsonl`);
+    const titled = `${JSON.stringify({ type: 'custom-title', customTitle: 'renamed folder notes', sessionId: movedSession })}\n`;
+    const folderTranscript = `${JSON.stringify({ type: 'custom-title', customTitle: 'folder path notes', sessionId: movedSession })}\n`;
+    const result = await kit.run(['restore'], {
+      ...machine(kit, new FakeProcesses()),
+      transcripts: new MemoryTranscripts({ [folderPath]: folderTranscript, [moved]: titled }),
+    });
+    okResult(result);
+    assert.deepEqual(result.stdout, [`RESTORE  ${movedSession}  renamed folder notes  killed without exiting; continue: mid-turn; effort default  ${APP}`]);
+  });
+
   it('reopens a tab opened by hand through restore resume after a session read its inbox there, as a tab of no launch (#820)', async () => {
     const kit = await restoreKit([]);
     okResult(await kit.run(['inbox', 'read', '--session', 'alpha'], { env: { CLAUDE_CODE_SESSION_ID: NOTES } }));

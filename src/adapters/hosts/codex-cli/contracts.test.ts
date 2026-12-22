@@ -1,3 +1,4 @@
+import type { TranscriptFilesWorld } from '../../../conformance/index.ts';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -10,6 +11,7 @@ import {
   SANDBOX_WRITER_CONTRACT,
   STEPS_CONTRACT,
   TRANSCRIPT_CONTRACT,
+  TRANSCRIPT_FILES_CONTRACT,
   USAGE_CONTRACT,
   type LauncherWorld,
   type ModelsWorld,
@@ -35,6 +37,7 @@ import { SOURCE_BUILT_HOOK_INPUTS } from './testing/hook-inputs.ts';
 import { functionCallLine, messageLine, sessionMetaLine, shellOutputLine } from './testing/rollout-lines.ts';
 import { toolCallShape } from './tool-call.ts';
 import { transcriptReader } from './transcript.ts';
+import { codexTranscriptFiles as transcriptFiles } from './transcript-files.ts';
 import { usageMeter } from './usage.ts';
 
 /**
@@ -124,12 +127,23 @@ const NO_ROUTES = 'Codex CLI has no setting of routes its automatic approval rea
 /** What Codex CLI tells of a run: its session's id under its mark, and nothing else (`sessions.identity` is partial). */
 const ONLY_THE_ID = "Codex CLI tells only the session's id, by its mark: no start folder, start word, kind or forced effort";
 
+const filesWorld: TranscriptFilesWorld = {
+  places: { entries: async () => [], changedAt: async () => undefined, read: async () => new Uint8Array() },
+  userHome: '/u',
+  session: 'session-one',
+  write: () => undefined,
+};
+
 /**
  * The ports Codex CLI has built, each bound to its contract, so a manifest row turned on runs its cases. A launcher
  * case for what Codex does not tell is left out, its row partial and naming what is missing.
  */
 const BOUND = [
   bind({ contract: USAGE_CONTRACT, make: () => ({ port: usageMeter, world: usageWorld }) }),
+  bind({
+    contract: TRANSCRIPT_FILES_CONTRACT,
+    make: () => ({ port: transcriptFiles({}, 'linux'), world: filesWorld }),
+  }),
   bind({
     contract: TRANSCRIPT_CONTRACT,
     make: () => ({ port: transcriptReader, world: transcriptWorld }),
@@ -181,10 +195,10 @@ describe('Codex CLI as it ships', () => {
 
   it('runs the usage cases, the transcript cases its claimed rows name, the launcher cases of what it tells, the models, steps, permission-mode, sandbox-writer and permissions cases but routes, with nothing its bindings break (T5559, T5082, T6144, T6195)', () => {
     assert.deepEqual(suite.problems, []);
-    const [usage, transcript, launcher, models, steps] = suite.groups;
+    const [usage, , transcript, launcher, models, steps] = suite.groups;
     assert.deepEqual(
       suite.groups.map((group) => group.port),
-      ['usage', 'transcript', 'launcher', 'models', 'steps', 'permission-mode', 'sandbox-writer', 'permissions'],
+      ['usage', 'transcript-files', 'transcript', 'launcher', 'models', 'steps', 'permission-mode', 'sandbox-writer', 'permissions'],
     );
     assert.ok(usage !== undefined && usage.cases.length > 0);
     assert.deepEqual(

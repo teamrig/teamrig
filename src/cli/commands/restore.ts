@@ -27,7 +27,7 @@ import { noRoomText } from '../../sessions/headroom.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { admitBusyText, admitTab, dropTabHold } from '../headroom.ts';
-import { cacheBinOf, childEnvOf, hostPortsById, launcherOf, modeVariablesOf, NO_TRANSCRIPTS_FOLDER, tabOpenerOf } from '../host.ts';
+import { cacheBinOf, childEnvOf, hostPortsById, launcherOf, modeVariablesOf, NO_TRANSCRIPTS_FOLDER, tabOpenerOf, tailOfTranscript, transcriptSourceFor, transcriptSourceOf } from '../host.ts';
 import { liveRunOf } from '../live-run.ts';
 import { hostSessionRunOf } from '../session-process.ts';
 import { loadTree, type TreeTeam } from '../tree.ts';
@@ -221,21 +221,30 @@ function restoreHostOf(runtime: CliRuntime, id: string): RestoreHost | UnreadHos
   if (sessions === undefined) {
     return { kind: 'unread', why: NO_TRANSCRIPTS_FOLDER };
   }
+  const content = transcriptFiles.content?.(runtime.transcripts, runtime.userHome);
+  const source = transcriptSourceFor(transcriptFiles, runtime, content);
+  const keptPath =
+    content === undefined
+      ? async (path: string): Promise<boolean> => (await runtime.probe.kind(path)) === 'file'
+      : async (path: string): Promise<boolean> => (await content.changedAt(path)) !== undefined;
   return {
     kind: 'read',
     reader: transcripts,
     placeOf: launcher.sessionPlaceOf,
     resumeFolderOf: (transcript, tail, project) => sessions.resumeFolderOf(transcript, tail, project),
-    transcriptOf: (entry) => transcriptOf(runtime, sessions, entry),
+    readTail: (transcript, maxBytes) => tailOfTranscript(source, transcript, maxBytes),
+    changedAt: (transcript) => source.changedAt(transcript),
+    transcriptOf: (entry) => transcriptOf(sessions, keptPath, entry),
   };
 }
 
 /**
- * Where a recorded session's transcript is now: the path its hooks reported while it is a file, else the one the
- * host's transcript files find for it, since a moved or renamed project leaves the stored path stale.
+ * Where a recorded session's transcript is now: the path its hooks reported while it is still there (a file for a
+ * file host, a live handle for a host with a content reader), else the one the host's transcript files find for it,
+ * since a moved or renamed project leaves the stored path stale.
  */
-async function transcriptOf(runtime: CliRuntime, sessions: SessionTranscripts, entry: RestoreEntry): Promise<string | undefined> {
-  if (entry.transcriptPath !== undefined && (await runtime.probe.kind(entry.transcriptPath)) === 'file') {
+async function transcriptOf(sessions: SessionTranscripts, keptPath: (path: string) => Promise<boolean>, entry: RestoreEntry): Promise<string | undefined> {
+  if (entry.transcriptPath !== undefined && (await keptPath(entry.transcriptPath))) {
     return entry.transcriptPath;
   }
   return sessions.fileOf(entry.hostSession, entry.projectDir);
@@ -281,6 +290,7 @@ async function teamSessionRunOf(runtime: CliRuntime, teams: ReadonlyMap<string, 
 async function restoreDepsOf(runtime: CliRuntime, terminal: TerminalChoice | undefined): Promise<RestoreDeps> {
   const kitHome = resolveKitHome(runtime.env, runtime.userHome);
   const { teams } = await loadTree(runtime);
+  const fallbackSource = transcriptSourceOf(runtime);
   return {
     registry: new RestoreRegistry(runtime.files, restoreSessionsDir(kitHome)),
     archive: new RestoreArchive(runtime.files, restoreArchiveDir(kitHome)),
@@ -299,7 +309,7 @@ async function restoreDepsOf(runtime: CliRuntime, terminal: TerminalChoice | und
     hostOf: restoreHostsOf(runtime),
     modifiedAt: (path) => runtime.files.modifiedAt(path),
     end: (entry) => endSession(runtime, entry),
-    readTail: (path, maxBytes) => runtime.files.readTail(path, maxBytes),
+    readTail: (path, maxBytes) => tailOfTranscript(fallbackSource, path, maxBytes),
     reopen: (tab) => reopen(runtime, teams, tab, terminal),
     print: (line) => runtime.out.stdout(line),
     log: restoreLogOf(runtime),

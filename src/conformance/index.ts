@@ -12,6 +12,7 @@ import { STEPS_CONTRACT } from './host/steps.ts';
 import { PLUGIN_CONTRACT } from './host/plugin.ts';
 import { STATUS_LINE_CONTRACT } from './host/status-line.ts';
 import { TRANSCRIPT_CONTRACT } from './host/transcript.ts';
+import { TRANSCRIPT_FILES_CONTRACT } from './host/transcript-files.ts';
 import { USAGE_CONTRACT } from './host/usage.ts';
 import { entryOf, type KitEntry } from './kit.ts';
 import { TERMINAL_CONTRACT } from './terminal/terminal.ts';
@@ -26,6 +27,7 @@ export { TERMINAL_CONTRACT, type TerminalCase, type TerminalSubject } from './te
 export type { ShownPane, TerminalWorld } from '../plugin-api/index.ts';
 export { nothingTerminal, referenceTerminal, yesTerminal, type ReferenceOptions } from './terminal/reference.ts';
 export { nothingTranscripts, TRANSCRIPT_CONTRACT, yesTranscripts, type TranscriptCase, type TranscriptSubject, type TranscriptWorld, type WorldReply } from './host/transcript.ts';
+export { nothingTranscriptFiles, TRANSCRIPT_FILES_CONTRACT, yesTranscriptFiles, type TranscriptFilesCase, type TranscriptFilesSubject, type TranscriptFilesWorld } from './host/transcript-files.ts';
 export { nothingUsage, USAGE_CONTRACT, yesUsage, type UsageCase, type UsageSubject, type UsageWorld, type WorldLimits } from './host/usage.ts';
 export { nothingStatusLine, STATUS_LINE_CONTRACT, yesStatusLine, type StatusLineCase, type StatusLineSubject, type StatusLineWorld, type WorldStatus } from './host/status-line.ts';
 export { nothingPermissions, PERMISSIONS_CONTRACT, yesPermissions, type PermissionsCase, type PermissionsSubject, type PermissionsWorld, type WorldRules } from './host/permissions.ts';
@@ -50,6 +52,7 @@ export { LAUNCHER_CONTRACT, nothingLauncher, yesLauncher, type LauncherCase, typ
 export const CONTRACTS: readonly KitEntry[] = [
   entryOf(TERMINAL_CONTRACT),
   entryOf(TRANSCRIPT_CONTRACT),
+  entryOf(TRANSCRIPT_FILES_CONTRACT),
   entryOf(USAGE_CONTRACT),
   entryOf(STATUS_LINE_CONTRACT),
   entryOf(PERMISSIONS_CONTRACT),

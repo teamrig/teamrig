@@ -73,17 +73,17 @@ export function contextEstimateOf(source: ContextSource, text: string, cut: bool
  * the transcript is missing. A tail as long as the limit is taken as cut (a file of exactly that
  * size only loses its first line).
  */
-async function fromTail(files: Files, transcript: string, read: (text: string, cut: boolean) => number | undefined): Promise<number | undefined> {
+async function fromTail(files: Pick<Files, 'readTail'>, transcript: string, read: (text: string, cut: boolean) => number | undefined): Promise<number | undefined> {
   const text = await files.readTail(transcript, TRANSCRIPT_TAIL_BYTES);
   return text === undefined ? undefined : read(text, Buffer.byteLength(text, 'utf8') >= TRANSCRIPT_TAIL_BYTES);
 }
 
 /** The context size from the transcript's tail (`contextTokensOf`); undefined when it is missing or no reply there has usage. */
-export function readContextTokens(source: ContextSource, files: Files, transcript: string): Promise<number | undefined> {
+export function readContextTokens(source: ContextSource, files: Pick<Files, 'readTail'>, transcript: string): Promise<number | undefined> {
   return fromTail(files, transcript, (text, cut) => contextTokensOf(source, text, cut));
 }
 
 /** The context estimate from the transcript's tail (`contextEstimateOf`); undefined when it is missing or no reply there has usage. */
-export function readContextEstimate(source: ContextSource, files: Files, transcript: string): Promise<number | undefined> {
+export function readContextEstimate(source: ContextSource, files: Pick<Files, 'readTail'>, transcript: string): Promise<number | undefined> {
   return fromTail(files, transcript, (text, cut) => contextEstimateOf(source, text, cut));
 }

@@ -74,7 +74,7 @@ import { findTeam, openKit, pastOrPresentIdOf, projectFolder, sessionIdOf, teamZ
 import { teamProofState } from '../owner-proof-act.ts';
 import { checkLines, listLines, SHORT_TITLE_CHARS, waitingOnLines, type CheckReport, type CheckSection, type LeadDecisions, type TaskRow } from '../reports.ts';
 import { fiveHourWarnings } from '../five-hour-check.ts';
-import { transcriptsIfKept } from '../host.ts';
+import { transcriptTailsOf, transcriptsIfKept } from '../host.ts';
 import { idleFactsOf } from '../idle-check.ts';
 import { hostPinChanges, terminalHostsDir } from '../../composition/terminal-host-pins.ts';
 import { hostChangedWarnings } from '../host-changed-check.ts';
@@ -1542,7 +1542,7 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   }, (id) => own.roster.nameOf(id) ?? id);
   // A tab the system would not describe may still run: the warning stays, since leaving it out hides a stalled tab.
   const sessionRuns = async (pid: number): Promise<boolean> => (await hostSessionRunOf(runtime, pid)) !== 'other';
-  const stalled = await restartStalledWarnings(transcriptsIfKept(runtime), runtime.files, sessionRuns, own.paths, own.config, zone, now.getTime());
+  const stalled = await restartStalledWarnings(transcriptsIfKept(runtime), runtime.files, transcriptTailsOf(runtime), sessionRuns, own.paths, own.config, zone, now.getTime());
   const autoMode = [...(await autoModeStaleWarnings(runtime, own.paths, own.config)), ...(await autoModeInstallWarnings(runtime, own.paths, own.config, project))];
   const roles = oversightRoleWarnings(loaded.tree, own.team, own.config.hiring.policy);
   const chat = chatConfigWarnings(own.team, own.config.chat, own.config.connectors, await teamChatConnectors(own.config));

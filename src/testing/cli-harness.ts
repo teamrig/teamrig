@@ -398,13 +398,14 @@ export class CliHarness {
   runtime(options: RunOptions = {}, out: Output = { stdout: () => undefined, stderr: () => undefined }): CliRuntime {
     const env: Env = { TEAMRIG_HOME: KIT, ...options.env };
     const userHome = options.userHome ?? USER_HOME;
+    const files = options.files ?? this.files;
     return {
       env,
       userHome,
       cwd: options.cwd ?? APP,
       pid: CLI_PID,
-      files: options.files ?? this.files,
-      fileBytes: options.fileBytes ?? bytesOver(options.files ?? this.files),
+      files,
+      fileBytes: options.fileBytes ?? bytesOver(files),
       clock: this.clock,
       timeZone: options.timeZone ?? 'UTC',
       sleep: options.sleep ?? this.clock.sleep,
@@ -436,7 +437,7 @@ export class CliHarness {
       ...(options.probe === undefined ? {} : { probe: options.probe }),
       ...(options.pluginStore === undefined ? {} : { pluginStore: options.pluginStore }),
       ...(options.requirements === undefined ? {} : { requirements: options.requirements }),
-      ...(options.transcripts === undefined ? {} : { transcripts: options.transcripts }),
+      ...(options.transcripts === undefined ? { transcripts: fileTranscriptsOf(files) } : { transcripts: options.transcripts }),
       ...(options.host === undefined ? {} : { host: options.host }),
       ...(options.shippedHosts === undefined ? {} : { shippedHosts: options.shippedHosts }),
       ...(options.worktrees === undefined ? {} : { worktrees: options.worktrees }),
@@ -468,6 +469,30 @@ export class CliHarness {
       ...(options.cmdShimLine === undefined ? {} : { cmdShimLine: options.cmdShimLine }),
     };
   }
+}
+
+/** The transcript source of a test's file world: the files it holds, read as a real machine's transcripts. */
+function fileTranscriptsOf(files: Files): TranscriptSource {
+  return {
+    size: (path) => files.size(path),
+    async read(path, offset, length) {
+      const text = await files.read(path);
+      if (text === undefined) {
+        throw new Error(`ENOENT: ${path}`);
+      }
+      return Buffer.from(text, 'utf8').subarray(offset, offset + length);
+    },
+    changedAt: (path) => files.modifiedAt(path),
+    async entries(dir) {
+      const entries: { readonly name: string; readonly folder: boolean; readonly changedAt: number }[] = [];
+      for (const name of await files.list(dir)) {
+        const path = `${dir}/${name}`;
+        const size = await files.size(path);
+        entries.push({ name, folder: size === undefined, changedAt: (await files.modifiedAt(path)) ?? 0 });
+      }
+      return entries;
+    },
+  };
 }
 
 /** The program runner a run is given: the spec's own, else one over its `gh`, else the quiet world's. */

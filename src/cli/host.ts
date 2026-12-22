@@ -20,6 +20,9 @@ import {
   type SessionLauncher,
   type SessionTranscripts,
   type SessionVariables,
+  type TranscriptContent,
+  type TranscriptFiles,
+  type Unsupported,
   type ModesOnResume,
   type StartKind,
   type StatusLine,
@@ -35,6 +38,7 @@ import type { SessionRecord } from '../sessions/record.ts';
 import type { TabOpenerDeps } from '../open/open-tab.ts';
 import type { LaunchHost } from '../config/launch.ts';
 import { isEffortLevel, type LaunchConfig } from '../config/types.ts';
+import type { TranscriptSource } from '../budget/discover.ts';
 import type { ContextSource } from '../refresh/usage.ts';
 import { RefusedError, type CliRuntime } from './runtime.ts';
 
@@ -641,6 +645,53 @@ export const NO_TRANSCRIPTS_FOLDER = `${KIT_NAME} does not know where this host 
 export function sessionTranscriptsIfKnown(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform' | 'userHome' | 'transcripts'>): SessionTranscripts | undefined {
   const { transcriptFiles } = hostOf(runtime);
   return isUnsupported(transcriptFiles) ? undefined : transcriptFiles.of(runtime.transcripts, runtime.userHome);
+}
+
+/**
+ * How the core reads the transcript handles `transcriptFiles.of()` names: the host's own reader for them when the
+ * port offers one, else the run's file reader. The handles and byte operations are the same either way, so a caller
+ * never learns whether a handle is a file path.
+ */
+export function transcriptSourceFor(
+  transcriptFiles: TranscriptFiles | Unsupported,
+  runtime: Pick<CliRuntime, 'transcripts' | 'userHome'>,
+  content: TranscriptContent | undefined = isUnsupported(transcriptFiles) ? undefined : transcriptFiles.content?.(runtime.transcripts, runtime.userHome),
+): TranscriptSource {
+  if (content === undefined) {
+    return runtime.transcripts;
+  }
+  return {
+    ...runtime.transcripts,
+    size: (handle) => content.size(handle),
+    changedAt: (handle) => content.changedAt(handle),
+    read: async (handle, offset, length) => Buffer.from(await content.read(handle, offset, length)),
+  };
+}
+
+/** The run's transcript reading for the handles its host's `transcriptFiles.of()` names. */
+export function transcriptSourceOf(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform' | 'userHome' | 'transcripts'>): TranscriptSource {
+  return transcriptSourceFor(hostOf(runtime).transcriptFiles, runtime);
+}
+
+/** At most the last `maxBytes` bytes of transcript handle `transcript` as text; undefined when it is gone. */
+export async function tailOfTranscript(source: Pick<TranscriptSource, 'size' | 'read'>, transcript: string, maxBytes: number): Promise<string | undefined> {
+  const size = await source.size(transcript);
+  if (size === undefined) {
+    return undefined;
+  }
+  const length = Math.min(size, maxBytes);
+  return (await source.read(transcript, size - length, length)).toString('utf8');
+}
+
+/** The last bytes of a transcript handle, read through the host's reader when it offers one. */
+export function readTranscriptTail(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform' | 'userHome' | 'transcripts'>, transcript: string, maxBytes: number): Promise<string | undefined> {
+  return tailOfTranscript(transcriptSourceOf(runtime), transcript, maxBytes);
+}
+
+/** The tail reader run code expects, backed by the host's transcript source for the handles `of()` names. */
+export function transcriptTailsOf(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform' | 'userHome' | 'transcripts'>): { readTail(transcript: string, maxBytes: number): Promise<string | undefined> } {
+  const source = transcriptSourceOf(runtime);
+  return { readTail: (transcript, maxBytes) => tailOfTranscript(source, transcript, maxBytes) };
 }
 
 /** The run's permission rules. A host that keeps none refuses with its own reason, as `transcriptsOf` does. */

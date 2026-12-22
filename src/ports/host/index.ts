@@ -58,7 +58,7 @@ export type { HostSteps, HostVersion } from './steps.ts';
 export type { StatusLine, StatusLineAnswer, StatusLinePlan, StatusReading } from './status-line.ts';
 export type { DatedRateLimits, RateLimits, RateWindow, TokenWeights, UsageMeter } from './usage-meter.ts';
 export type { FolderSettings, HostPaths } from './paths.ts';
-export type { FolderEntry, HostSessionFiles, SessionTranscripts, TranscriptFiles, TranscriptFolders, TranscriptPlaces, TranscriptSet } from './transcript-files.ts';
+export type { FolderEntry, HostSessionFiles, SessionTranscripts, TranscriptContent, TranscriptFiles, TranscriptFolders, TranscriptPlaces, TranscriptSet } from './transcript-files.ts';
 export type { HostSecrets } from './secrets.ts';
 export type {
   ChildEnvironment,

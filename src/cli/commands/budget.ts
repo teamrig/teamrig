@@ -64,7 +64,7 @@ import { TASK_ID } from '../../register/model.ts';
 import { accountWeekOn, kitHomeAccountsOf, otherTeamsOnAccount, peerMarksOf } from '../account-teams.ts';
 import { UsageError, onePositional, requiredFlag, type Flags, type ParsedArgs } from '../args.ts';
 import { budgetUsage, usageOnlyFlags } from '../budget-usage.ts';
-import { hostNameIfKnown, hostOf, sessionTranscriptsIfKnown, transcriptsOf, usageIfMetered, usageOf } from '../host.ts';
+import { hostNameIfKnown, hostOf, sessionTranscriptsIfKnown, transcriptSourceOf, transcriptsOf, usageIfMetered, usageOf } from '../host.ts';
 import { isUnsupported } from '../../ports/host/index.ts';
 import { callerOf, type TypedTimes } from '../inputs.ts';
 import { rushLine, rushSegment } from '../../budget/rush.ts';
@@ -123,12 +123,13 @@ async function readBudget(runtime: CliRuntime, kit: Kit, config: KitConfig, rost
   const account = recount ? undefined : await accountWeekOn(runtime, config.budget, kit.paths, now);
   const peers = account === undefined ? [] : await peerMarksOf(files, account.peers);
   const reader = transcriptsOf(runtime);
+  const source = transcriptSourceOf(runtime);
   const measured = await measure(
     {
-      transcripts: runtime.transcripts,
+      transcripts: source,
       reader,
       usage: usageOf(runtime),
-      titleOf: (path) => transcriptTitleOf(reader, runtime.transcripts, path),
+      titleOf: (path) => transcriptTitleOf(reader, source, path),
       team: recount ? new MemoryUsageStore() : new UsageStore(files, kit.paths.usage),
       outside: recount ? new MemoryUsageStore() : new UsageStore(files, outsideUsageDir(kit.paths.usage)),
       clock,

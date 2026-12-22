@@ -18,7 +18,8 @@ export type TabOpening = { readonly kind: 'opened'; readonly focusLost?: true } 
 
 export interface RestartDeps extends TabEnder {
   readonly store: RefreshStore;
-  readonly files: Files;
+  /** Reads the transcript's tail, through the host's reader for its handles. */
+  readonly files: Pick<Files, 'readTail'>;
   /** Reads the lines of the session's transcript. */
   readonly reader: TranscriptReader;
   /** The asks a tab's mod claims to run /clear itself, or holds while a helper runs (`mod/clear-hand.ts`). */

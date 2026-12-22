@@ -266,14 +266,15 @@ export function toldScratchpadOf(reader: TranscriptReader, text: string): string
  */
 export async function readCarry(
   reader: TranscriptReader,
-  files: Files,
+  files: Pick<Files, 'list' | 'read'>,
+  tail: Pick<Files, 'readTail'>,
   transcript: string,
   now: number,
   places: CarryPlaces | undefined,
   inherited: readonly CarriedCron[],
   handoverPath?: string,
 ): Promise<Carry | undefined> {
-  const text = await files.readTail(transcript, CARRY_TAIL_BYTES);
+  const text = await tail.readTail(transcript, CARRY_TAIL_BYTES);
   if (text === undefined) {
     return undefined;
   }

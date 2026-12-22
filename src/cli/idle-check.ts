@@ -34,7 +34,7 @@ import { readStartGate } from './start-gate.ts';
 import { readIdlePassState } from './idle-pass-check.ts';
 import type { WokenMark } from './idle-pass-log.ts';
 import { measureTranscript, type LastSession } from './commands/rehire.ts';
-import { hostProgramsOf, recordHostNameOf, sessionProcessCheckOf, sessionTranscriptsIfKnown, transcriptsIfKept } from './host.ts';
+import { hostProgramsOf, readTranscriptTail, recordHostNameOf, sessionProcessCheckOf, sessionTranscriptsIfKnown, transcriptTailsOf, transcriptsIfKept } from './host.ts';
 import { teamZone, type Kit } from './kit.ts';
 import { RefusedError, type CliRuntime } from './runtime.ts';
 import { teamRegister } from './team-register.ts';
@@ -190,7 +190,7 @@ async function measuredTranscriptOf(runtime: CliRuntime, record: SessionRecord, 
 
 /** The last REPLY_TAIL_BYTES of `transcript`, and whether that cut off its start. */
 async function transcriptTailOf(runtime: CliRuntime, transcript: string): Promise<{ readonly tail: string; readonly cut: boolean }> {
-  const tail = (await runtime.files.readTail(transcript, REPLY_TAIL_BYTES)) ?? '';
+  const tail = (await readTranscriptTail(runtime, transcript, REPLY_TAIL_BYTES)) ?? '';
   return { tail, cut: Buffer.byteLength(tail, 'utf8') >= REPLY_TAIL_BYTES };
 }
 
@@ -363,7 +363,7 @@ export async function idleVerdictOf(runtime: CliRuntime, config: KitConfig, rost
   if (activity !== 'idle') {
     return keep(TAB_ACTIVITY_CLAUSES[activity]);
   }
-  if ((await readRunningWork(reader, runtime.files, last.transcript, now)) > 0) {
+  if ((await readRunningWork(reader, transcriptTailsOf(runtime), last.transcript, now)) > 0) {
     return keep('still runs background work its transcript shows');
   }
   const queued = facts.queued.get(id);

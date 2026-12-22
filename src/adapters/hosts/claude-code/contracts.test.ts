@@ -1,3 +1,4 @@
+import type { TranscriptFilesWorld } from '../../../conformance/index.ts';
 import {
   bind,
   LAUNCHER_CONTRACT,
@@ -8,6 +9,7 @@ import {
   STATUS_LINE_CONTRACT,
   STEPS_CONTRACT,
   TRANSCRIPT_CONTRACT,
+  TRANSCRIPT_FILES_CONTRACT,
   USAGE_CONTRACT,
   type LauncherWorld,
   type ModelsWorld,
@@ -37,6 +39,7 @@ import { hostPlugin } from './plugin.ts';
 import { statusLine } from './status-line.ts';
 import { toolCallShape } from './tool-call.ts';
 import { transcriptReader } from './transcript.ts';
+import { transcriptFiles } from './transcript-files.ts';
 import { usageMeter } from './usage.ts';
 
 const AT = '2026-01-05T10:00:00.000Z';
@@ -202,12 +205,23 @@ const pluginWorld: PluginWorld = {
   pluginsFolder: PLUGINS_FOLDER,
 };
 
+const filesWorld: TranscriptFilesWorld = {
+  places: { entries: async () => [], changedAt: async () => undefined, read: async () => new Uint8Array() },
+  userHome: '/u',
+  session: 'session-one',
+  write: () => undefined,
+};
+
 describeContracts({
   side: 'host',
   declaration,
   bound: [
     bind({ contract: TRANSCRIPT_CONTRACT, make: () => ({ port: transcriptReader, world: transcriptWorld }) }),
     bind({ contract: USAGE_CONTRACT, make: () => ({ port: usageMeter, world: usageWorld }) }),
+    bind({
+      contract: TRANSCRIPT_FILES_CONTRACT,
+      make: () => ({ port: transcriptFiles(hostPaths({}, 'linux'), 'linux'), world: filesWorld }),
+    }),
     bind({ contract: STATUS_LINE_CONTRACT, make: () => ({ port: statusLine, world: statusLineWorld }) }),
     bind({ contract: PERMISSIONS_CONTRACT, make: () => ({ port: hostPermissions(hostPaths({}, 'linux'), {}, 'linux'), world: permissionsWorld }) }),
     bind({ contract: PLUGIN_CONTRACT, make: () => ({ port: hostPlugin, world: pluginWorld }) }),

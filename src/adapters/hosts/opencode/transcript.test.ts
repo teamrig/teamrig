@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import type { InputEntry, ReplyEntry, TranscriptEntry } from '../../../plugin-api/index.ts';
 import { PROGRAM } from './launch-args.ts';
-import { exportArgs, OpenCodeExportError, opencodeTranscriptReader, parseExport, readSessionExport } from './transcript.ts';
+import { exportArgs, exportTranscript, OpenCodeExportError, opencodeRequest, opencodeTranscriptReader, parseExport, readSessionExport } from './transcript.ts';
 
 const SAMPLE = readFileSync(new URL('./testing/export-sample.json', import.meta.url), 'utf8');
 
@@ -414,3 +414,129 @@ describe('reading the export through OpenCode CLI', () => {
     assert.deepEqual(exportArgs('ses_probe'), ['session', 'export', 'ses_probe', '--standalone']);
   });
 });
+
+describe('the OpenCode command line through cmd.exe', () => {
+  const RECORDED = [
+    'ses_d6b7bc21fffeLDYXTiK7ovOwVt',
+    'ses_d6b79d81bffe4zqARDivdZl0hc',
+    'ses_d6691e1e4ffeXwZgrQFanqujaC',
+    'ses_d7fb0f928ffeeZdReu1PMx8v32',
+    'ses_d7fad6295ffe2LuEOXDqweSgYS',
+  ] as const;
+
+  it('accepts every session id recorded on the 2.5.1 proof page and builds the plain cmd.exe line', () => {
+    for (const session of RECORDED) {
+      assert.deepEqual(exportArgs(session), ['session', 'export', session, '--standalone']);
+    }
+    const line = `opencode session export ${RECORDED[2]} --standalone`;
+    assert.deepEqual(opencodeRequest('win32', exportArgs(RECORDED[2])), { program: 'cmd.exe', args: ['/d', '/s', '/c', line] });
+    assert.ok(!line.includes('"') && !line.includes("'"), 'the line has no quote for cmd.exe to pair or drop');
+  });
+
+  it('runs OpenCode directly on POSIX with no shell', () => {
+    for (const platform of ['linux', 'darwin'] as const) {
+      assert.deepEqual(opencodeRequest(platform, exportArgs(RECORDED[0])), {
+        program: PROGRAM,
+        args: ['session', 'export', RECORDED[0], '--standalone'],
+      });
+    }
+  });
+
+  it('refuses a session id with a quote, &, %, ^, a space or a newline before anything runs', async () => {
+    const unsafe = ['ses_closed"quote', 'ses_amp&ersand', 'ses_percent%path', 'ses_caret^word', 'ses_bang!word', 'ses_pipe|word', 'ses_has space', 'ses_line\nbreak', 'ses_cr\rbreak'];
+    for (const session of [...unsafe, 'ses_', 'ses-dash']) {
+      assert.throws(() => exportArgs(session), OpenCodeExportError, session);
+      let ran = false;
+      await assert.rejects(
+        readSessionExport(async () => {
+          ran = true;
+          return { end: { kind: 'exited', code: 0 }, stdout: SAMPLE, stderr: '' };
+        }, session),
+        OpenCodeExportError,
+        session,
+      );
+      assert.equal(ran, false, `${JSON.stringify(session)} started the program`);
+    }
+    for (const session of unsafe) {
+      assert.throws(() => opencodeRequest('win32', ['session', 'export', session, '--standalone']), OpenCodeExportError, session);
+    }
+  });
+
+  it('refuses any command word outside the safe set rather than quoting it', () => {
+    for (const word of ['ses_a"b', 'ses_a&b', 'ses_a%b', 'ses_a^b', 'ses_a!b', 'ses_a|b', 'ses_a<b', 'ses_a>b', 'ses_a b', 'ses_a\nb', 'ses_a\tb', "ses_a'b"]) {
+      assert.throws(() => opencodeRequest('win32', ['session', 'export', word, '--standalone']), OpenCodeExportError, word);
+    }
+    assert.throws(() => opencodeRequest('win32', ['session', 'list', '--format', 'json', '--standalone;calc']), OpenCodeExportError);
+  });
+});
+
+describe('the OpenCode transcript stream built from the export', () => {
+  it('reads the export info it needs for a handle: child parent, title, folder and update time', () => {
+    const child = parseExport(
+      JSON.stringify({
+        info: { id: 'ses_child', parentID: 'ses_parent', title: 'helper title', time: { created: 1, updated: 77 }, location: { directory: '/project/app' } },
+        messages: [],
+      }),
+    );
+    assert.deepEqual([child.session, child.parent, child.title, child.directory, child.updatedAt], ['ses_child', 'ses_parent', 'helper title', '/project/app', 77]);
+  });
+
+  it('keeps the bytes of earlier entries when the session grows, and entry reads the grown stream', () => {
+    const first = parseExport(
+      JSON.stringify({
+        info: { id: 'ses_probe', time: { created: 1, updated: 10 } },
+        messages: [
+          { id: 'u1', time: { created: 10 }, type: 'user', text: 'hello', files: [] },
+          {
+            id: 'a1',
+            time: { created: 20, completed: 30 },
+            type: 'assistant',
+            model: { id: 'm', providerID: 'opencode', variant: 'high' },
+            content: [{ type: 'tool', id: 'c1', name: 'read', state: { status: 'completed', input: { path: 'a' }, content: [{ type: 'text', text: 'res' }] } }],
+            finish: 'tool-calls',
+            tokens: { input: 10, output: 2, reasoning: 3, cache: { read: 4, write: 5 } },
+          },
+        ],
+      }),
+    );
+    const secondExport = parseExport(
+      JSON.stringify({
+        info: { id: 'ses_probe', time: { created: 1, updated: 90 } },
+        messages: [
+          { id: 'u1', time: { created: 10 }, type: 'user', text: 'hello', files: [] },
+          {
+            id: 'a1',
+            time: { created: 20, completed: 30 },
+            type: 'assistant',
+            model: { id: 'm', providerID: 'opencode', variant: 'high' },
+            content: [{ type: 'tool', id: 'c1', name: 'read', state: { status: 'completed', input: { path: 'a' }, content: [{ type: 'text', text: 'res' }] } }],
+            finish: 'tool-calls',
+            tokens: { input: 10, output: 2, reasoning: 3, cache: { read: 4, write: 5 } },
+          },
+          { id: 'u2', time: { created: 50 }, type: 'user', text: 'next', files: [] },
+          {
+            id: 'a2',
+            time: { created: 60, completed: 70 },
+            type: 'assistant',
+            model: { id: 'm', providerID: 'opencode', variant: 'default' },
+            content: [{ type: 'text', text: 'done' }],
+            finish: 'stop',
+            tokens: { input: 20, output: 1, reasoning: 0, cache: { read: 6, write: 0 } },
+          },
+        ],
+      }),
+    );
+    const earlier = exportTranscript(first);
+    const grown = exportTranscript(secondExport);
+    assert.ok(earlier.length > 0);
+    assert.ok(grown.startsWith(earlier));
+    const entries = grown.trimEnd().split('\n').map((line) => opencodeTranscriptReader.entry(line));
+    assert.deepEqual(entries.map((one) => one?.kind), ['input', 'reply', 'input', 'input', 'reply']);
+    const secondReply = reply(entries[1] ?? undefined);
+    assert.equal(secondReply.model, 'opencode/m#high');
+    assert.equal(secondReply.effort, 'high');
+    assert.deepEqual(secondReply.usage, { input: 10, cacheWrite5m: 0, cacheWrite1h: 0, cacheWriteUnsplit: 5, cacheRead: 4, output: 5 });
+    assert.deepEqual(secondReply.calls, [{ id: 'c1', name: 'read', input: { path: 'a' } }]);
+  });
+});
+

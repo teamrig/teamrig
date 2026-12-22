@@ -31,8 +31,8 @@ interface Stalled {
  * while a turn runs or waits at a tool call. A transcript it cannot read counts from the ready state, and so does
  * every transcript of a host that gives no `reader`.
  */
-async function quietSinceOf(reader: TranscriptReader | undefined, files: Files, transcript: string | null, readyAt: number): Promise<number | undefined> {
-  const tail = reader === undefined || transcript === null ? undefined : await files.readTail(transcript, REPLY_TAIL_BYTES);
+async function quietSinceOf(reader: TranscriptReader | undefined, tails: Pick<Files, 'readTail'>, transcript: string | null, readyAt: number): Promise<number | undefined> {
+  const tail = reader === undefined || transcript === null ? undefined : await tails.readTail(transcript, REPLY_TAIL_BYTES);
   if (reader === undefined || tail === undefined) {
     return readyAt;
   }
@@ -50,17 +50,17 @@ type SessionRuns = (pid: number) => Promise<boolean>;
  */
 interface StalledSources {
   readonly reader: TranscriptReader | undefined;
-  readonly files: Files;
+  readonly tails: Pick<Files, 'readTail'>;
   readonly sessionRuns: SessionRuns;
 }
 
-async function stalledOf({ reader, files, sessionRuns }: StalledSources, store: RefreshStore, log: RestartLog, session: string, now: number, waitMs: number): Promise<Stalled | undefined> {
+async function stalledOf({ reader, tails, sessionRuns }: StalledSources, store: RefreshStore, log: RestartLog, session: string, now: number, waitMs: number): Promise<Stalled | undefined> {
   const state = await store.state(session);
   if (state?.phase !== 'ready' || !state.noticed || (await store.restart(session)) !== undefined || (await store.parked(session)) !== undefined) {
     return undefined;
   }
   const readyAt = Date.parse(state.at);
-  const quietSince = Number.isNaN(readyAt) ? undefined : await quietSinceOf(reader, files, state.transcript, readyAt);
+  const quietSince = Number.isNaN(readyAt) ? undefined : await quietSinceOf(reader, tails, state.transcript, readyAt);
   if (quietSince === undefined || now - quietSince <= waitMs) {
     return undefined;
   }
@@ -93,6 +93,7 @@ function rowText(row: RestartRow | undefined, zone: TimeZone): string {
 export async function restartStalledWarnings(
   reader: TranscriptReader | undefined,
   files: Files,
+  tails: Pick<Files, 'readTail'>,
   sessionRuns: SessionRuns,
   paths: Pick<TeamPaths, 'refresh' | 'handover' | 'team'>,
   config: Pick<KitConfig, 'refresh' | 'roles' | 'sessions'>,
@@ -104,7 +105,7 @@ export async function restartStalledWarnings(
   const { restartDelaySeconds } = config.refresh;
   const waitMs = restartDelaySeconds * 1000 + STALLED_MARGIN_MINUTES * MS_PER_MINUTE;
   const covered = config.sessions.filter((session) => autoRestartOf(config, session));
-  const stalled = await Promise.all(covered.map((session) => stalledOf({ reader, files, sessionRuns }, store, log, session, now, waitMs)));
+  const stalled = await Promise.all(covered.map((session) => stalledOf({ reader, tails, sessionRuns }, store, log, session, now, waitMs)));
   return stalled.flatMap((each) => {
     if (each === undefined) {
       return [];

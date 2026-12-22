@@ -107,9 +107,9 @@ describe('a rehire', () => {
 
   it('starts fresh, with why, when its last session cannot be measured', async () => {
     const kit = await retiredHelper();
-    const transcripts = await lastSession(kit, 1000, 1);
-    const files = new FaultyFiles(kit.files).fail('readTail', TRANSCRIPT, systemError('EACCES'));
-    assert.match(rehireLines(ok(await hire(kit, [], { transcripts, files })))[1] ?? '', /^ {2}it opens fresh \(not resumed: its last Claude Code session could not be measured: .*EACCES/);
+    await kit.files.write(TRANSCRIPT, reply(1000));
+    const files = new FaultyFiles(kit.files).fail('read', TRANSCRIPT, systemError('EACCES'));
+    assert.match(rehireLines(ok(await hire(kit, [], { files })))[1] ?? '', /^ {2}it opens fresh \(not resumed: its last Claude Code session could not be measured: .*EACCES/);
   });
 
   it('hired home with no room on the host, opens on its handover, not resumed (T1364)', async () => {

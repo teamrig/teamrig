@@ -1,4 +1,5 @@
 import { readLines } from '../../budget/cursor.ts';
+import type { TranscriptSource } from '../../budget/discover.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { KIT_NAME, resolveKitHome } from '../../core/home.ts';
 import { indexMarks } from '../../inbox/marks.ts';
@@ -20,7 +21,7 @@ import {
 } from '../../restore/hookless.ts';
 import { RestoreRegistry, restoreSessionsDir } from '../../restore/registry.ts';
 import { postToHolder, sessionNameOn } from '../holder-team.ts';
-import { stepsOf, transcriptsOf } from '../host.ts';
+import { stepsOf, transcriptSourceOf, transcriptsOf } from '../host.ts';
 import { teamZone, type Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { inboxDepsOf } from '../inbox-deps.ts';
@@ -31,13 +32,13 @@ async function readState(runtime: CliRuntime, kit: Kit): Promise<HooklessState |
 }
 
 /** The main thread's last reply in the end of a transcript (`HOOKLESS_TAIL_BYTES`); undefined with no file or no reply there. */
-async function replyAtEnd(runtime: CliRuntime, path: string): Promise<number | undefined> {
-  const size = await runtime.transcripts.size(path);
+async function replyAtEnd(runtime: CliRuntime, source: TranscriptSource, path: string): Promise<number | undefined> {
+  const size = await source.size(path);
   if (size === undefined) {
     return undefined;
   }
   const offset = Math.max(0, size - HOOKLESS_TAIL_BYTES);
-  const { lines } = await readLines(runtime.transcripts, path, offset, size, HOOKLESS_TAIL_BYTES);
+  const { lines } = await readLines(source, path, offset, size, HOOKLESS_TAIL_BYTES);
   // A read from inside the file starts mid-line.
   return lastReplyAt(transcriptsOf(runtime), offset === 0 ? lines : lines.slice(1));
 }
@@ -52,11 +53,12 @@ async function findHooklessTabs(runtime: CliRuntime, kit: Kit, config: KitConfig
   const { marks } = await inboxDepsOf(runtime, kit.paths).marks.read();
   const team = { team: kit.paths.team, sessions: config.sessions, areaBySession: indexMarks(marks).areaBySession };
   const stale = staleEntries(await registry.list(), team, now);
+  const source = transcriptSourceOf(runtime);
   const replies = new Map<string, number>();
   for (const { entry } of stale) {
     const path = entry.transcriptPath;
-    const changed = path === undefined ? undefined : await runtime.transcripts.changedAt(path);
-    const found = path === undefined || changed === undefined || !workedPastHook(entry.updatedAt, changed, now) ? undefined : await replyAtEnd(runtime, path);
+    const changed = path === undefined ? undefined : await source.changedAt(path);
+    const found = path === undefined || changed === undefined || !workedPastHook(entry.updatedAt, changed, now) ? undefined : await replyAtEnd(runtime, source, path);
     if (found !== undefined) {
       replies.set(entry.hostSession, found);
     }

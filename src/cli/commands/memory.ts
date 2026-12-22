@@ -12,7 +12,7 @@ import { coreRuleTexts } from '../../rules/pack.ts';
 import { RULE_HASH_CLOCK } from '../../rules/verdicts.ts';
 import { SkillDir } from '../../skills/store.ts';
 import { noPositionals, UsageError, type ParsedArgs } from '../args.ts';
-import { pathsIfKnown, sessionTranscriptsOf, transcriptsOf } from '../host.ts';
+import { pathsIfKnown, sessionTranscriptsOf, transcriptSourceOf, transcriptsOf } from '../host.ts';
 import { openTeamKit, projectFolder, requireConfig, type Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { readTeamRules } from '../team-rules.ts';
@@ -44,7 +44,7 @@ export async function memoryAudit(args: ParsedArgs, runtime: CliRuntime): Promis
   const files = await memoryFiles(runtime, folder, indexPath);
   const now = runtime.clock.now();
   const reads = await countMemoryReads(
-    { source: runtime.transcripts, reader: transcriptsOf(runtime), sessions: sessionTranscriptsOf(runtime) },
+    { source: transcriptSourceOf(runtime), reader: transcriptsOf(runtime), sessions: sessionTranscriptsOf(runtime) },
     { folder, files: files.map((file) => file.name), since: now - days * MS_PER_DAY, maxBytes: MEMORY_SCAN_MAX_BYTES, platform: runtime.platform },
   );
   const report = auditMemory({
