@@ -226,12 +226,66 @@ describe("roles grant and revoke with the owner proof on: the owner's key signs 
     assert.equal(kit.files.get(join(TEAM_HOME, 'backups', 'config.roles-revoke.json')), undefined);
   });
 
-  it('asks no gesture for a change the roles refuse', async () => {
+  it('asks no gesture for a change the roles refuse, a grant the owner signed already included', async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world);
+    assert.match(refusal(await kit.run(['roles', 'revoke', 'docs', '--yes'], options)), /there is no role docs/);
+    assert.deepEqual(world.prompts, []);
+    ok(await kit.run(['roles', 'grant', 'github', '--holder', 'alpha', '--commands', 'issue close', '--yes'], options));
+    assert.equal(world.prompts.length, 1);
+    assert.match(refusal(await kit.run(['roles', 'grant', 'github', '--holder', 'alpha', '--yes'], options)), /held so already/);
+    assert.match(refusal(await kit.run(['roles', 'grant', 'github', '--holder', 'alpha', '--commands', 'issue close', '--yes'], options)), /held so already/);
+    assert.equal(world.prompts.length, 1, 'a signed grant asks no gesture again');
+  });
+
+  it("signs a grant the roles hold but no act of the owner's key granted as it stands, writing nothing (T7521)", async () => {
     const world = ownerProofWorld();
     const { kit, options } = await provedTeam(world, GITHUB);
-    assert.match(refusal(await kit.run(['roles', 'revoke', 'docs', '--yes'], options)), /there is no role docs/);
-    assert.match(refusal(await kit.run(['roles', 'grant', 'github', '--holder', 'alpha', '--yes'], options)), /held so already/);
+    const before = kit.files.get(CONFIG_PATH);
+    const preview = ok(await kit.run(['roles', 'grant', 'github', '--holder', 'alpha', '--commands', 'issue close'], { ...options, env: { CLAUDECODE: '1' } }));
+    assert.deepEqual(preview.stdout, [
+      "PREVIEW sign roles grant github: held by alpha, bravo; runs issue close as it stands, which no act the owner's key signed granted; nothing written (add --yes: the owner's key signs it)",
+    ]);
     assert.deepEqual(world.prompts, []);
+    const agent = await kit.run(['roles', 'grant', 'github', '--holder', 'alpha', '--commands', 'issue close', '--yes'], { ...options, env: { CLAUDECODE: '1' } });
+    assert.match(refusal(agent), /teamrig roles grant --yes is refused where an agent runs it/);
+    assert.deepEqual(world.prompts, []);
+
+    const signed = ok(await kit.run(['roles', 'grant', 'github', '--holder', 'alpha', '--commands', 'issue close', '--yes'], options));
+    assert.deepEqual(signed.stdout, ["SIGNED roles grant github: held by alpha, bravo; runs issue close as it stands, by the owner's key; the config is unchanged"]);
+    assert.equal(world.prompts.length, 1);
+    assert.equal(kit.files.get(CONFIG_PATH), before, 'no write');
+    assert.equal(kit.files.get(join(TEAM_HOME, 'backups', 'config.roles-grant.json')), undefined, 'no backup');
+    const acts = readOwnerActs(kit.files.get(join(TEAM_HOME, 'state', 'owner-acts.jsonl')) ?? '');
+    assert.deepEqual(acts.map((entry) => (entry.kind === 'act' ? entry.line.act : entry.why)), [rolesGrantAct('github', { kind: 'session', id: 'alpha' }, ['issue close'])]);
+
+    // bravo's hold is still no act of the owner's key, so its grant signs too; alpha's is held so already.
+    assert.match(refusal(await kit.run(['roles', 'grant', 'github', '--holder', 'alpha', '--yes'], options)), /held so already/);
+    const bravo = ok(await kit.run(['roles', 'grant', 'github', '--holder', 'bravo', '--yes'], options));
+    assert.match(bravo.stdout[0] ?? '', /^SIGNED roles grant github: held by alpha, bravo; runs issue close as it stands/);
+    assert.equal(world.prompts.length, 2);
+  });
+
+  it("keeps no signed act when the roles changed while the owner's key was asked to sign them as they stand (T7521)", async () => {
+    const world = ownerProofWorld();
+    let kit: CliHarness | undefined;
+    const adapter = fakeOwnerProof(world);
+    const racing: OwnerProofAdapter = {
+      ...adapter,
+      sign: async (keyId, digestHex) => {
+        const text = kit?.files.get(CONFIG_PATH);
+        const file: unknown = text === undefined ? undefined : JSON.parse(text);
+        if (kit !== undefined && isRecord(file)) {
+          await kit.files.write(CONFIG_PATH, JSON.stringify({ ...file, serviceRoles: { github: { holders: ['bravo'], commands: ['issue close'] } } }));
+        }
+        return adapter.sign(keyId, digestHex);
+      },
+    };
+    const proved = await provedTeam(world, GITHUB, racing);
+    kit = proved.kit;
+    const raced = await kit.run(['roles', 'grant', 'github', '--holder', 'alpha', '--yes'], proved.options);
+    assert.match(refusal(raced), /the roles changed while the owner's key was asked; nothing kept, run roles grant again$/);
+    assert.equal(kit.files.get(join(TEAM_HOME, 'state', 'owner-acts.jsonl')), undefined, 'no act kept');
   });
 
   it("refuses the write when the roles changed while the owner's key was asked, keeping that change", async () => {

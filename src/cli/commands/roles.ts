@@ -1,9 +1,10 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { ConfigWriter } from '../../config/config-lock.ts';
-import { describeRole, granted, revoked, type RoleHolder, type ServiceRoles } from '../../config/service-role-edits.ts';
+import { describeRole, granted, heldSo, revoked, type RoleHolder, type ServiceRoles } from '../../config/service-role-edits.ts';
 import type { KitConfig } from '../../config/types.ts';
 import type { JsonRecord } from '../../core/guards.ts';
 import { KIT_NAME } from '../../core/home.ts';
+import { roleCommandTarget, roleHolderTarget } from '../../owner-acts/gate-check.ts';
 import type { ProofState } from '../../owner-proof/state.ts';
 import { isServiceCommand, SERVICE_COMMAND_REACH, SERVICE_COMMANDS, type ServiceCommand } from '../../permissions/service-commands.ts';
 import type { Checked } from '../../setup/team-create.ts';
@@ -11,6 +12,7 @@ import { refuseUnlessPerson } from '../agent-run.ts';
 import { noPositionals, onePositional, UsageError, type ParsedArgs } from '../args.ts';
 import { listOf } from '../inputs.ts';
 import { checkedNextConfig, checkedWholeConfig, configFileJson, configLockOf, openTeamKit, requireConfig, rosterOf, sessionIdOf, type Kit } from '../kit.ts';
+import { ownerGateKey, teamOwnerGateWarnings } from '../owner-gate-check.ts';
 import { proveOwnerAct, proveRefusalText, recordOwnerAct, teamProofState } from '../owner-proof-act.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { rewriteInstalledLines } from './automode.ts';
@@ -55,6 +57,11 @@ interface RolesChange {
   /** The words the owner's key signs: the verb, the role, and each flag given with its resolved value, --yes left out. */
   readonly act: readonly string[];
   plan(roles: ServiceRoles): Checked<ServiceRoles>;
+  /**
+   * For a grant the roles already hold: the owner gate check's targets its act accounts for, the holder and each
+   * command named (T7521); undefined when the grant changes the roles, and for a revoke.
+   */
+  standing?(roles: ServiceRoles): readonly string[] | undefined;
 }
 
 /** A change planned on one read of the config file: the file to write, the config it reads as, and its lines. */
@@ -109,6 +116,13 @@ async function changeRoles(args: ParsedArgs, runtime: CliRuntime, name: string, 
   // A service role is a permission, an owner gate: once a key is enrolled, the host's ask alone no longer writes it.
   const proof = await teamProofState(runtime, kit.paths, config);
   const yes = args.switches.has('yes');
+  if (proof.kind !== 'off' && change.standing !== undefined) {
+    const shown = await configFileJson(runtime, kit.load.path);
+    const standing = checkedWholeConfig(shown, runtime.userHome);
+    if (await unsignedStanding(runtime, kit, standing, change.standing(standing.serviceRoles))) {
+      return signAsItStands(runtime, kit, standing, { proof, name, change }, { shown, yes });
+    }
+  }
   if (yes && proof.kind !== 'off') {
     return ownerChange(runtime, kit, config, { proof, name, change });
   }
@@ -138,12 +152,7 @@ interface OwnerChange {
  */
 async function ownerChange(runtime: CliRuntime, kit: Kit, config: KitConfig, run: OwnerChange): Promise<ExitCode> {
   const { change, name } = run;
-  const command = `${KIT_NAME} roles ${change.verb}`;
-  refuseUnlessPerson(
-    runtime,
-    command,
-    (mark) => `a service role is a permission, an owner gate, so ${command} --yes is refused where an agent runs it (${mark} is set: an agent's tool call, a script it runs or a hook); the owner types it in their own terminal`,
-  );
+  refuseAgentRun(runtime, change);
   const shown = await configFileJson(runtime, kit.load.path);
   plannedRoles(shown, runtime, name, change);
   const at = runtime.clock.now();
@@ -163,6 +172,61 @@ async function ownerChange(runtime: CliRuntime, kit: Kit, config: KitConfig, run
   });
 }
 
+/** --yes of a roles change takes the owner's key, so only the person's own run may ask it. */
+function refuseAgentRun(runtime: CliRuntime, change: RolesChange): void {
+  const command = `${KIT_NAME} roles ${change.verb}`;
+  refuseUnlessPerson(
+    runtime,
+    command,
+    (mark) => `a service role is a permission, an owner gate, so ${command} --yes is refused where an agent runs it (${mark} is set: an agent's tool call, a script it runs or a hook); the owner types it in their own terminal`,
+  );
+}
+
+/** Whether the owner gate check flags any of `targets`: a grant the roles hold that no act the owner's key signed accounts for. */
+async function unsignedStanding(runtime: CliRuntime, kit: Kit, config: KitConfig, targets: readonly string[] | undefined): Promise<boolean> {
+  if (targets === undefined) {
+    return false;
+  }
+  // Roles only: the settings' rows are not read, so none of their warnings shows here.
+  const warnings = await teamOwnerGateWarnings(runtime, { paths: kit.paths, config }, async () => undefined);
+  return warnings.some((warning) => targets.some((target) => warning.key === ownerGateKey(target)));
+}
+
+/** The file as it was read to judge the grant, and whether --yes was given. */
+interface StandingRead {
+  readonly shown: JsonRecord;
+  readonly yes: boolean;
+}
+
+/**
+ * A grant the roles already hold, which no act the owner's key signed accounts for (one written before the key was
+ * enrolled, or by hand), is signed as it stands (T7521): the owner's way to clear its OWNER-GATE-UNPROVEN. Nothing is
+ * written to the config; the act is kept only while the roles are still as they were read when the owner's key signed.
+ */
+async function signAsItStands(runtime: CliRuntime, kit: Kit, config: KitConfig, run: OwnerChange, read: StandingRead): Promise<ExitCode> {
+  const { change, name } = run;
+  const what = `roles ${change.verb} ${describeRole(name, config.serviceRoles[name])} as it stands`;
+  if (!read.yes) {
+    runtime.out.stdout(`PREVIEW sign ${what}, which no act the owner's key signed granted; nothing written (add --yes: the owner's key signs it)`);
+    return EXIT.ok;
+  }
+  refuseAgentRun(runtime, change);
+  const at = runtime.clock.now();
+  const outcome = await proveOwnerAct(runtime, kit.paths, config, run.proof, { team: kit.paths.team, act: change.act, commit: null, cardDigest: null });
+  if (outcome.kind === 'refused') {
+    throw new RefusedError(`${proveRefusalText(outcome.refusal)}; the roles stay unsigned`);
+  }
+  return configLockOf(runtime, kit, config).run(async () => {
+    const file = await configFileJson(runtime, kit.load.path);
+    if (!isDeepStrictEqual(file['serviceRoles'], read.shown['serviceRoles'])) {
+      throw new RefusedError(`the roles changed while the owner's key was asked; nothing kept, run roles ${change.verb} again`);
+    }
+    await recordOwnerAct(runtime, kit.paths, config, { at, act: change.act, outcome });
+    runtime.out.stdout(`SIGNED ${what}, by the owner's key; the config is unchanged`);
+    return EXIT.ok;
+  });
+}
+
 /** `roles grant <role> --holder <id|name|team> [--commands <a,b>] [--yes]`. */
 export async function grant(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const name = onePositional(args, 'role');
@@ -178,7 +242,10 @@ export async function grant(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     holder = { kind: 'session', id: sessionIdOf(roster, holderText) };
   }
   const act = rolesGrantAct(name, holder, commands);
-  return changeRoles(args, runtime, name, { verb: 'grant', backupName: GRANT_BACKUP_NAME, act, plan: (roles) => granted(roles, name, holder, commands) });
+  const holderWord = holder.kind === 'team' ? 'team' : holder.id;
+  const standing = (roles: ServiceRoles): readonly string[] | undefined =>
+    heldSo(roles, name, holder, commands) ? [roleHolderTarget(name, holderWord), ...commands.map((command) => roleCommandTarget(name, command))] : undefined;
+  return changeRoles(args, runtime, name, { verb: 'grant', backupName: GRANT_BACKUP_NAME, act, plan: (roles) => granted(roles, name, holder, commands), standing });
 }
 
 /** The words of `roles grant` the owner's key signs: the holder by session id, so a rename cannot shift it. */
