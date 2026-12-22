@@ -1,8 +1,22 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { describeRole, granted, revoked, type ServiceRoles } from './service-role-edits.ts';
+import { describeRole, granted, heldSo, revoked, type ServiceRoles } from './service-role-edits.ts';
 
 const GITHUB: ServiceRoles = { github: { holders: ['bravo'], commands: ['issue close'] } };
+
+describe('heldSo', () => {
+  it('holds a named session or team with every command listed, and nothing past that', () => {
+    const team: ServiceRoles = { ship: { holders: 'team', commands: ['issue close'] } };
+    assert.equal(heldSo(GITHUB, 'github', { kind: 'session', id: 'bravo' }, ['issue close']), true);
+    assert.equal(heldSo(GITHUB, 'github', { kind: 'session', id: 'bravo' }, []), true);
+    assert.equal(heldSo(team, 'ship', { kind: 'team' }, ['issue close']), true);
+    assert.equal(heldSo(GITHUB, 'github', { kind: 'session', id: 'charlie' }, []), false, 'another session');
+    assert.equal(heldSo(GITHUB, 'github', { kind: 'session', id: 'bravo' }, ['issue migrate']), false, 'a command not listed');
+    assert.equal(heldSo(GITHUB, 'github', { kind: 'team' }, []), false, 'named sessions are not team');
+    assert.equal(heldSo(team, 'ship', { kind: 'session', id: 'bravo' }, []), false, 'a team role names no session');
+    assert.equal(heldSo(GITHUB, 'ship', { kind: 'team' }, []), false, 'no such role');
+  });
+});
 
 describe('granted', () => {
   it('creates a role with its commands, and refuses a new role without them', () => {

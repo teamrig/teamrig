@@ -23,13 +23,26 @@ export function granted(roles: ServiceRoles, name: string, holder: RoleHolder, c
   if (held === 'team' && holder.kind === 'session') {
     return { ok: false, problem: `every session of the team holds ${name} already` };
   }
+  if (heldSo(roles, name, holder, commands)) {
+    return { ok: false, problem: `${name} is held so already; nothing to change` };
+  }
   const holders = holder.kind === 'team' ? 'team' : held === 'team' || held.includes(holder.id) ? held : [...held, holder.id];
   const listed = current?.commands ?? [];
   const next: ServiceRoleConfig = { holders, commands: [...listed, ...commands.filter((command) => !listed.includes(command))] };
-  if (current !== undefined && sameRole(current, next)) {
-    return { ok: false, problem: `${name} is held so already; nothing to change` };
-  }
   return { ok: true, value: { ...roles, [name]: next } };
+}
+
+/**
+ * Whether the role already holds what a grant names, so the grant would change nothing: `team` only when every session
+ * holds it, a session only when it is named, and every command already listed.
+ */
+export function heldSo(roles: ServiceRoles, name: string, holder: RoleHolder, commands: readonly ServiceCommand[]): boolean {
+  const role = roles[name];
+  if (role === undefined) {
+    return false;
+  }
+  const holds = holder.kind === 'team' ? role.holders === 'team' : role.holders !== 'team' && role.holders.includes(holder.id);
+  return holds && commands.every((command) => role.commands.includes(command));
 }
 
 /**
@@ -62,8 +75,4 @@ export function describeRole(name: string, role: ServiceRoleConfig | undefined):
   }
   const holders = role.holders === 'team' ? 'every session of the team' : role.holders.join(', ');
   return `${name}: held by ${holders}; runs ${role.commands.join(', ')}`;
-}
-
-function sameRole(left: ServiceRoleConfig, right: ServiceRoleConfig): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
 }
