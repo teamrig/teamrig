@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { HOOK_ANSWER_MAC_HEADER } from './hook-signing.ts';
-import { askServe, isServedHook, sentEnvOf, servePathsOf, type HookAsk, type HookClientPorts, type HookClientReply, type HookClientRequest } from './hook-client.ts';
+import { askServe, isServedHook, servePathsOf, type HookAsk, type HookClientPorts, type HookClientReply, type HookClientRequest } from './hook-client.ts';
 
 /** The facts of the hook's own process the call carries and the paths come from. */
 export interface HookProcessContext {
@@ -21,7 +21,7 @@ export function nodeAskServe(argv: readonly string[], stdin: string, context: Ho
   if (!isServedHook(argv)) {
     return Promise.resolve({ kind: 'fallback', reason: 'not-served' });
   }
-  const call = { argv, stdin, cwd: context.cwd, env: sentEnvOf(context.env), callerPid: context.callerPid, parentPid: context.parentPid };
+  const call = { argv, stdin, cwd: context.cwd, env: context.env, callerPid: context.callerPid, parentPid: context.parentPid };
   return askServe(call, servePathsOf(context.env, context.userHome), ports);
 }
 

@@ -3,14 +3,17 @@ import { resolveKitHome, SERVE_HOOK_KEY, SERVE_RECORD, type Env } from '../core/
 import { isRecord } from '../core/guards.ts';
 import { isProof } from './credentials.ts';
 import { PROOF_NONCE_KEY, PROOF_PATH } from './gate.ts';
+import { hookEnvAllows } from './hook-env.ts';
+import { parseHookKeyFile } from './hook-key-file.ts';
 import { HOOK_ANSWER_MAC_HEADER, HOOK_MAC_HEADER, HOOK_NONCE_HEADER, HOOK_PATH, hookRequestMac, isHookAnswerMac } from './hook-signing.ts';
 import { parseServeRecord } from './record.ts';
 
 /**
  * The client side of `POST /api/hook` (T7567, slice 3): a hook's entry asks the running `teamrig serve` to run the hook
  * with its modules already loaded, and runs it in its own process when the service cannot answer. A failure of any
- * kind, a service that is not there, that cannot prove it holds the serve record's token, that refuses or that answers
- * without the hook key's MAC, is a fallback and never an answer, so a guard never lets a call through on a failure.
+ * kind, a service that is not there, that cannot prove it holds the serve record's token, that publishes no variable
+ * allowlist beside its hook key, that refuses or that answers without the hook key's MAC, is a fallback and never an
+ * answer, so a guard never lets a call through on a failure.
  */
 
 /**
@@ -65,13 +68,13 @@ export function isServedHook(argv: readonly string[]): boolean {
  */
 export const HOOK_CLIENT_WAIT_MS = 3_500;
 
-/** One hook run the client asks for; the route's body (hook-route.ts `HookCall`). */
+/** One hook run the client asks for; the route's body (hook-route.ts `HookCall`) but for its variables, cut before it is sent. */
 export interface HookClientCall {
   readonly argv: readonly string[];
   readonly stdin: string;
   readonly cwd: string;
-  /** The client's variables; the service lets through only those its allowlist names. */
-  readonly env: Readonly<Record<string, string>>;
+  /** The client's variables; only those the service's published allowlist names are sent (T7731, C1). */
+  readonly env: NodeJS.ProcessEnv;
   readonly callerPid: number;
   readonly parentPid: number;
 }
@@ -135,10 +138,12 @@ export async function askServe(call: HookClientCall, paths: { readonly record: s
   if (record === undefined) {
     return fallback('no-record');
   }
-  const key = (await ports.readText(paths.key))?.trim();
-  if (key === undefined || key === '') {
+  const keyText = await ports.readText(paths.key);
+  const keyFile = keyText === undefined ? undefined : parseHookKeyFile(keyText);
+  if (keyFile === undefined) {
     return fallback('no-key');
   }
+  const { key } = keyFile;
   const deadline = ports.now() + HOOK_CLIENT_WAIT_MS;
   const left = (): number => Math.max(0, deadline - ports.now());
 
@@ -152,7 +157,7 @@ export async function askServe(call: HookClientCall, paths: { readonly record: s
   }
 
   const nonce = ports.mint();
-  const body = JSON.stringify(call);
+  const body = JSON.stringify({ ...call, env: sentEnvOf(call.env, hookEnvAllows(keyFile.env)) });
   const headers = { 'content-type': 'application/json', [HOOK_NONCE_HEADER]: nonce, [HOOK_MAC_HEADER]: hookRequestMac(key, nonce, body) };
   const reply = await ports.send({ method: 'POST', port: record.port, path: HOOK_PATH, headers, body, timeoutMs: left() });
   if (reply === undefined) {
@@ -186,11 +191,14 @@ function answerOf(bytes: Uint8Array): { readonly stdout: string; readonly stderr
   return { stdout, stderr, exitCode };
 }
 
-/** The caller's variables as the call carries them: those that hold text. */
-export function sentEnvOf(env: NodeJS.ProcessEnv): Readonly<Record<string, string>> {
+/**
+ * The caller's variables as the call carries them: those that hold text and that `allows` lets through, so a token or
+ * key the service would drop never crosses the socket (T7731, C1).
+ */
+export function sentEnvOf(env: NodeJS.ProcessEnv, allows: (name: string) => boolean): Readonly<Record<string, string>> {
   const sent: [string, string][] = [];
   for (const [name, value] of Object.entries(env)) {
-    if (value !== undefined) {
+    if (value !== undefined && allows(name)) {
       sent.push([name, value]);
     }
   }

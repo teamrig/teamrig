@@ -4,6 +4,8 @@ import { HOOK_ROUTE_NAMES } from '../cli/commands/serve.ts';
 import { proofOf } from './credentials.ts';
 import { askServe, HOOK_CLIENT_WAIT_MS, isServedHook, SERVED_HOOKS, sentEnvOf, servePathsOf, type HookClientCall, type HookClientPorts, type HookClientReply, type HookClientRequest } from './hook-client.ts';
 import { HOOK_MAC_HEADER, HOOK_NONCE_HEADER, HOOK_PATH, hookAnswerMac, isHookRequestMac } from './hook-signing.ts';
+import { hookEnvListOf } from './hook-env.ts';
+import { hookKeyFileText } from './hook-key-file.ts';
 import { serveRecordText } from './record.ts';
 
 /** Built from parts at run time, so no file holds a secret-shaped value whole. */
@@ -14,7 +16,9 @@ const TOKEN = secretOf('service', 'token', '0123456789abcdef');
 const KEY = secretOf('hook', 'key', '0123456789abcdefghij');
 const OTHER_KEY = secretOf('another', 'key', '0123456789abcdef');
 const PORT = 47_123;
-const CALL: HookClientCall = { argv: ['hook', 'tab-status', '--host', 'claude-code'], stdin: '{"tool_name":"Bash"}', cwd: '/work', env: { TEAMRIG_TEAM: 'a' }, callerPid: 11, parentPid: 10 };
+const CALL: HookClientCall = { argv: ['hook', 'tab-status', '--host', 'claude-code'], stdin: '{"tool_name":"Bash"}', cwd: '/work', env: { TEAMRIG_TEAM: 'a', CLAUDECODE: '1', GH_TOKEN: secretOf('gh', 'token', '0123456789abcdef'), NODE_OPTIONS: '--require x' }, callerPid: 11, parentPid: 10 };
+/** What the service publishes beside its key: a host that declares `CLAUDECODE`. */
+const ENV_LIST = hookEnvListOf(['CLAUDECODE'], 'linux');
 const ANSWER = `${JSON.stringify({ stdout: '{"decision":"allow"}\n', stderr: 'a note\n', exitCode: 0 })}\n`;
 
 type Service = (sent: HookClientRequest) => HookClientReply | undefined;
@@ -60,7 +64,7 @@ function portsOf(service: Service, files: Readonly<Record<string, string>> = def
 }
 
 function defaultFiles(): Record<string, string> {
-  return { [PATHS.record]: serveRecordText({ port: PORT, pid: 4242, token: TOKEN, version: '1.0.0' }), [PATHS.key]: `${KEY}\n` };
+  return { [PATHS.record]: serveRecordText({ port: PORT, pid: 4242, token: TOKEN, version: '1.0.0' }), [PATHS.key]: hookKeyFileText({ key: KEY, env: ENV_LIST }) };
 }
 
 describe('isServedHook', () => {
@@ -101,7 +105,7 @@ describe('askServe', () => {
         ['POST', PORT, HOOK_PATH],
       ],
     );
-    assert.deepEqual(JSON.parse(ports.sent[1]?.body ?? ''), CALL);
+    assert.deepEqual(JSON.parse(ports.sent[1]?.body ?? ''), { ...CALL, env: { TEAMRIG_TEAM: 'a', CLAUDECODE: '1' } });
   });
 
   it('gives both requests no more than the client wait together', async () => {
@@ -113,13 +117,24 @@ describe('askServe', () => {
     );
   });
 
-  it('falls back with no record, a torn record or no key, sending nothing', async () => {
+  it('sends only the variables the published allowlist names: a declared host mark, never a token (T7731, C1)', async () => {
+    const ports = portsOf(realService());
+    await askServe(CALL, PATHS, ports);
+    const body = ports.sent[1]?.body ?? '';
+    assert.deepEqual(Object.keys(JSON.parse(body).env), ['TEAMRIG_TEAM', 'CLAUDECODE']);
+    assert.doesNotMatch(body, /gh-token|NODE_OPTIONS/u);
+  });
+
+  it('falls back with no record, a torn record, no key or a key with no allowlist, sending nothing', async () => {
     const record = defaultFiles()[PATHS.record] ?? '';
     const cases: readonly (readonly [Record<string, string>, string])[] = [
       [{}, 'no-record'],
       [{ [PATHS.record]: '{"port":' }, 'no-record'],
       [{ [PATHS.record]: record }, 'no-key'],
       [{ [PATHS.record]: record, [PATHS.key]: '\n' }, 'no-key'],
+      [{ [PATHS.record]: record, [PATHS.key]: `${KEY}\n` }, 'no-key'],
+      [{ [PATHS.record]: record, [PATHS.key]: `${JSON.stringify({ key: KEY })}\n` }, 'no-key'],
+      [{ [PATHS.record]: record, [PATHS.key]: `${JSON.stringify({ key: KEY, env: { names: 'PATH', prefix: 'TEAMRIG_', foldCase: false } })}\n` }, 'no-key'],
     ];
     for (const [files, reason] of cases) {
       const ports = portsOf(realService(), files);
@@ -176,7 +191,7 @@ describe('servePathsOf', () => {
 });
 
 describe('sentEnvOf', () => {
-  it('carries each variable that holds text', () => {
-    assert.deepEqual(sentEnvOf({ A: '1', B: undefined, C: '' }), { A: '1', C: '' });
+  it('carries each variable that holds text and that the allowlist lets through', () => {
+    assert.deepEqual(sentEnvOf({ A: '1', B: undefined, C: '', D: '4' }, (name) => name !== 'D'), { A: '1', C: '' });
   });
 });

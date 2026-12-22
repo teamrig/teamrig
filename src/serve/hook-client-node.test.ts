@@ -11,6 +11,8 @@ import { serveApp, textAnswer } from './app.ts';
 import { ServeCredentials } from './credentials.ts';
 import { askServe, type HookClientCall, type HookClientPorts } from './hook-client.ts';
 import { nodeAskServe, nodeHookClientPorts, nodeHookSend, type HookProcessContext } from './hook-client-node.ts';
+import { hookEnvListOf } from './hook-env.ts';
+import { hookKeyFileText } from './hook-key-file.ts';
 import { hookRoute, type HookCall } from './hook-route.ts';
 import { nodeLocalListener } from './node-listener.ts';
 import { serveRecordText } from './record.ts';
@@ -56,13 +58,13 @@ describe('askServe through node:http', () => {
     });
     const listening = await nodeLocalListener.listen(0, (request) => serveApp({ port, credentials, routes: new Map(), hook, fallback: async () => textAnswer(404, 'no\n') })(request));
     port = listening.port;
-    const files: Record<string, string> = { [PATHS.record]: serveRecordText({ port, pid: 4242, token: TOKEN, version: '1.0.0' }), [PATHS.key]: `${KEY}\n` };
+    const files: Record<string, string> = { [PATHS.record]: serveRecordText({ port, pid: 4242, token: TOKEN, version: '1.0.0' }), [PATHS.key]: hookKeyFileText({ key: KEY, env: hookEnvListOf([], 'linux') }) };
     const ports = { ...nodeHookClientPorts(), readText: (path: string) => Promise.resolve(files[path]) };
     const call: HookClientCall = { argv: ['hook', 'tab-status', '--host', 'claude-code'], stdin: '{}', cwd: '/work', env: { TEAMRIG_TEAM: 'a', OTHER: 'b' }, callerPid: 11, parentPid: 10 };
     try {
       assert.deepEqual(await askServe(call, PATHS, ports), { kind: 'answered', stdout: 'ran tab-status\n', stderr: '', exitCode: 0 });
       assert.deepEqual(ran.map((one) => one.env), [{ TEAMRIG_TEAM: 'a' }]);
-      files[PATHS.key] = secretOf('a', 'stale', 'key', '0123456789abcdef');
+      files[PATHS.key] = hookKeyFileText({ key: secretOf('a', 'stale', 'key', '0123456789abcdef'), env: hookEnvListOf([], 'linux') });
       assert.deepEqual(await askServe(call, PATHS, ports), { kind: 'fallback', reason: 'refused' });
       assert.equal(ran.length, 1);
     } finally {

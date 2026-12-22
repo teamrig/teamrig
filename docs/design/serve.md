@@ -133,7 +133,10 @@ secret to those guards, and holding the port alone gives nothing.
   start's record never finds a former start's key. It is on the secret guard's paths beside the record. A hook call
   never sends it: the call carries a fresh nonce and HMAC-SHA256 of the key over a request label, the nonce and the
   sha256 of the body; the answer carries the same over an answer label, which the client checks before it prints a
-  byte (T7567, M1). At its end a start removes the key only while the file still holds its own.
+  byte (T7567, M1). The same file holds the hook route's variable allowlist (its names, the `TEAMRIG_` prefix and
+  whether names are read in any case), and the client sends only the variables it lets through, so a token or key in
+  the client's environment never crosses the socket; a file with no whole list, as an older start wrote, is a
+  fallback (T7731, C1). At its end a start removes the key only while the file still holds its own.
 - **The hook route.** `POST /api/hook` checks that MAC before it parses a byte of the body, runs only a
   `hook <name>.. --host <id>` line whose names are all `teamrig hook` commands, and passes the client's variables
   only when the hosts' session variables, the terminals' inside variables, the system ones or a `TEAMRIG_` name
