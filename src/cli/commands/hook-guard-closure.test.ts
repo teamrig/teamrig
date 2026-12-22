@@ -22,8 +22,10 @@ const SET_ONLY_MODULES = ['hook-picker-guard.ts', 'hook-readonly-allow.ts', 'hoo
 /**
  * The most files one guard's start may load. hook.ts, which every guard once ran through, loads near 700; each guard
  * alone loads 140 to 190 (12-09). A guard past this has pulled in a lifecycle hook's or a command's graph again.
+ * hook-tool-end.ts, which reads the team config through kit.ts, loads 252 since a config write checks which keys are
+ * owner gates (config/gates.ts and owner-gated.ts, two data modules, T7628, 12-22).
  */
-const GUARD_CEILING = 250;
+const GUARD_CEILING = 255;
 
 /**
  * The most files node-main.ts may load: 250 before its few-command ports went behind a first-call import, 202 after

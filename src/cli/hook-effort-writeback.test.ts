@@ -206,12 +206,13 @@ describe('hook effort-writeback, at SessionEnd (T2441)', () => {
     assert.equal(kit.files.get(CONFIG_PATH), formatConfig(ALPHA_HIGH));
   });
 
-  it('writes nothing to a config with a problem, and still ends quietly', async () => {
+  it('writes nothing to a config with a problem, and ends with only the config warning every read gives (T7628)', async () => {
     const kit = new CliHarness({ ...ALPHA_HIGH, refresh: { enabled: 'yes' } });
     const broken = kit.files.get(CONFIG_PATH);
     await stopAs(kit, 'alpha', 'high');
     await typeEffort(kit, 'medium');
-    assert.deepEqual(await endAs(kit, 'alpha'), QUIET);
+    const warning = 'WARN config: 1 problem(s), defaults used (first: refresh.enabled: expected true or false, got "yes"); run: teamrig config validate';
+    assert.deepEqual(await endAs(kit, 'alpha'), { ...QUIET, stderr: [warning] });
     assert.equal(kit.files.get(CONFIG_PATH), broken);
     assert.deepEqual(changesOf(kit), []);
   });
