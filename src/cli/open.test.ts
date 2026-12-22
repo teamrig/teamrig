@@ -1139,10 +1139,9 @@ describe('teamrig launch', () => {
       [`Starting Codex CLI as app-alpha (session alpha of team app) in ${APP}, on the default model and effort, resuming Codex CLI session ${CODEX_THREAD}`],
       [],
     ]);
-    // The team's task folder and the session's own handover folder are write roots of the person's own sandbox; the folder
-    // holding every .owner.md never is (T5989, T6381, T6412).
-    const added = ['--add-dir', join(TEAM_HOME, 'tasks'), '--add-dir', join(TEAM_HOME, 'handover', 'alpha')];
-    assert.deepEqual(processes.ran.map((run) => [run.command, run.args]), [[codex, ['resume', CODEX_THREAD, '-c', 'features.unified_exec_tty=false', ...added, '--', 'Go on']]]);
+    // The team sets no sandbox, so the start adds no write root: Codex exits 1 on one its effective sandbox, read-only in
+    // an untrusted project, cannot take (T7648).
+    assert.deepEqual(processes.ran.map((run) => [run.command, run.args]), [[codex, ['resume', CODEX_THREAD, '-c', 'features.unified_exec_tty=false', '--', 'Go on']]]);
   });
 
   it('starts a Codex CLI session with no settings file, so github.stamp and commits.coAuthor drop do not reach it (#1455)', async () => {
