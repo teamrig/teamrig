@@ -63,6 +63,15 @@ export function permissionOf(payload: unknown): string {
   return permission;
 }
 
+/**
+ * Whether a gh call failed on GitHub's 404, which gh prints as `(HTTP 404)` on stderr and execFile's error carries in
+ * its message. Only the permission read may take this as an answer: anyone may review a public pull request, so a 404
+ * for a reviewer who is no collaborator must count as no access, not fail every group of that pull request.
+ */
+export function isNotFound(error: unknown): boolean {
+  return error instanceof Error && /\(HTTP 404\)/.test(error.message);
+}
+
 /** The most reviews the API returns on one page. */
 export const REVIEWS_PER_PAGE = 100;
 
@@ -81,7 +90,17 @@ export function ghPullReads(gh: RunGh, repo: string): PullReads {
         }
       }
     },
-    permission: async (login) => permissionOf(await read(`repos/${repo}/collaborators/${encodeURIComponent(login)}/permission`)),
+    permission: async (login) => {
+      try {
+        return permissionOf(await read(`repos/${repo}/collaborators/${encodeURIComponent(login)}/permission`));
+      } catch (error) {
+        // A 404 can only take a reviewer out of the writers, never pass a group; any other failure still rejects.
+        if (isNotFound(error)) {
+          return 'none';
+        }
+        throw error;
+      }
+    },
   };
 }
 

@@ -6,6 +6,7 @@ import {
   checkApprovedHead,
   ghPullReads,
   headShaOf,
+  isNotFound,
   permissionOf,
   queuedPullNumber,
   queueRunFromEnv,
@@ -45,7 +46,7 @@ function readsOf(head: string, reviews: readonly Review[], permissions: Readonly
       permission: (login) => {
         read.push(`permission ${login}`);
         const permission = permissions[login];
-        return permission === undefined ? Promise.reject(new Error(`HTTP 404 for ${login}`)) : Promise.resolve(permission);
+        return permission === undefined ? Promise.reject(new Error(`HTTP 502 for ${login}`)) : Promise.resolve(permission);
       },
     },
   };
@@ -177,7 +178,25 @@ describe('checkApprovedHead', () => {
     const reads: PullReads = { headSha: () => Promise.reject(new Error('HTTP 502')), reviews: () => Promise.resolve([review('APPROVED')]), permission: () => Promise.resolve('admin') };
     await assert.rejects(checkApprovedHead(GROUP, reads, () => undefined), /HTTP 502/);
     const { reads: unknownReviewer } = readsOf(HEAD, [review('APPROVED')], {});
-    await assert.rejects(checkApprovedHead(GROUP, unknownReviewer, () => undefined), /HTTP 404 for maintainer/);
+    await assert.rejects(checkApprovedHead(GROUP, unknownReviewer, () => undefined), /HTTP 502 for maintainer/);
+  });
+
+  it("passes a writer's approval at the head beside a review by someone GitHub answers 404 for, as no access", async () => {
+    const bodies: Readonly<Record<string, unknown>> = {
+      'repos/acme/web/pulls/4242': { head: { sha: HEAD } },
+      'repos/acme/web/pulls/4242/reviews?per_page=100&page=1': [
+        { user: { login: 'maintainer' }, state: 'APPROVED', commit_id: HEAD },
+        { user: { login: 'passer-by' }, state: 'CHANGES_REQUESTED', commit_id: HEAD },
+      ],
+      'repos/acme/web/collaborators/maintainer/permission': { permission: 'admin' },
+    };
+    const gh: RunGh = ([, path]) => {
+      const body = path === undefined ? undefined : bodies[path];
+      return body === undefined ? Promise.reject(new Error(`Command failed: gh api ${path ?? ''}\ngh: Not Found (HTTP 404)\n`)) : Promise.resolve(JSON.stringify(body));
+    };
+    const lines: string[] = [];
+    assert.equal(await checkApprovedHead(GROUP, ghPullReads(gh, 'acme/web'), (line) => lines.push(line)), EXIT_CLEAN);
+    assert.deepEqual(lines, [`approved-head: pull request #4242 is approved at its head ${HEAD}`]);
   });
 });
 
@@ -245,5 +264,28 @@ describe('ghPullReads', () => {
     const { gh, calls } = ghServing([{ permission: 'read', role_name: 'read' }]);
     assert.equal(await ghPullReads(gh, 'acme/web').permission('dana-example'), 'read');
     assert.deepEqual(calls, [['api', 'repos/acme/web/collaborators/dana-example/permission']]);
+  });
+
+  it('reads a 404 for the reviewer as no access, and rejects on any other failure', async () => {
+    const failing = (message: string): RunGh => () => Promise.reject(new Error(message));
+    assert.equal(await ghPullReads(failing('Command failed: gh api x\ngh: Not Found (HTTP 404)\n'), 'acme/web').permission('passer-by'), 'none');
+    for (const message of ['Command failed: gh api x\ngh: Resource not accessible by integration (HTTP 403)\n', 'Command failed: gh api x\ngh: Server Error (HTTP 502)\n', 'spawn gh ENOENT']) {
+      await assert.rejects(ghPullReads(failing(message), 'acme/web').permission('passer-by'), { message }, message);
+    }
+  });
+
+  it('reads no 404 into the head or the reviews, which still reject', async () => {
+    const notFound: RunGh = () => Promise.reject(new Error('Command failed: gh api x\ngh: Not Found (HTTP 404)\n'));
+    await assert.rejects(ghPullReads(notFound, 'acme/web').headSha(12), /HTTP 404/);
+    await assert.rejects(ghPullReads(notFound, 'acme/web').reviews(12), /HTTP 404/);
+  });
+});
+
+describe('isNotFound', () => {
+  it("names gh's 404 only, in an error", () => {
+    assert.equal(isNotFound(new Error('Command failed: gh api x\ngh: Not Found (HTTP 404)\n')), true);
+    for (const error of [new Error('gh: Forbidden (HTTP 403)'), new Error('HTTP 4040'), new Error('spawn gh ENOENT'), '(HTTP 404)', undefined]) {
+      assert.equal(isNotFound(error), false, String(error));
+    }
   });
 });
