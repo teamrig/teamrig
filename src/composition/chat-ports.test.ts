@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { defineChatConnector, type ConnectorDeclaration } from '../plugin-api/index.ts';
+import { defineChatConnector, isConnectorDeclaration } from '../plugin-api/index.ts';
 import { connectorDeps } from '../testing/adapter-deps.ts';
 import { FakeChat } from '../testing/fake-chat.ts';
 import { chatDeclarationData } from '../testing/manifests.ts';
@@ -9,8 +9,10 @@ import { importModule, type ModuleImporter } from './loader.ts';
 
 /** #2473: the table's `local` connector stands in for a chat app, so the loader's own checks run on it. */
 const fake = new FakeChat();
+const declaration = chatDeclarationData({ id: 'local', configKeys: { room: 'the room notices go to' } });
+assert.ok(isConnectorDeclaration(declaration));
 const chatAdapter = defineChatConnector({
-  declaration: chatDeclarationData({ id: 'local', configKeys: { room: 'the room notices go to' } }) as unknown as ConnectorDeclaration,
+  declaration,
   parseConfig: (section, report) => {
     if (section['room'] !== undefined && typeof section['room'] !== 'string') {
       report('room', 'is not text');

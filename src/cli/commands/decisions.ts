@@ -9,7 +9,7 @@ import { AskedStore } from '../../decisions/store.ts';
 import { taskLabel } from '../../register/views.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { asRead, withCardTexts, type CardRead } from '../card-texts.ts';
-import { leadSender, raiseChatNotice } from '../chat-raise.ts';
+import { raiseChatNotice } from '../chat-raise.ts';
 import { readRunFiles } from '../hand-step-file.ts';
 import { callerOf } from '../inputs.ts';
 import { openTeamKit, requireConfig, rosterOf, sessionIdOf, teamZone, type Access, type Kit } from '../kit.ts';
@@ -80,7 +80,7 @@ export async function decisions(args: ParsedArgs, runtime: CliRuntime): Promise<
  * notice's task field is its own team's.
  */
 async function chatTheBatch(runtime: CliRuntime, dk: DecisionsKit): Promise<void> {
-  const sender = leadSender(dk.config, (id) => dk.roster.nameOf(id));
+  const team = { paths: dk.kit.paths, config: dk.config, roster: dk.roster };
   for (const wait of [...dk.batch.pending, ...dk.batch.overdue]) {
     const { card, due } = wait.task;
     if (card === null) {
@@ -88,7 +88,7 @@ async function chatTheBatch(runtime: CliRuntime, dk: DecisionsKit): Promise<void
     }
     const question = wait.team === undefined ? card.question : `${taskLabel(wait.task, wait.team)}: ${card.question}`;
     const fields = { question, ...(card.byDefault === '' ? {} : { default: card.byDefault }), ...(due === null ? {} : { due: dk.zone.day(new Date(due)).slice(5) }) };
-    await raiseChatNotice(runtime, dk.kit.paths, dk.config, sender, { kind: 'decision', ...(wait.team === undefined ? { task: wait.task.id } : {}), fields });
+    await raiseChatNotice(runtime, team, { kind: 'decision', ...(wait.team === undefined ? { task: wait.task.id } : {}), fields });
   }
 }
 

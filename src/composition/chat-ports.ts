@@ -1,6 +1,6 @@
 import type { KitConfig } from '../config/types.ts';
 import { errorMessage, isRecord } from '../core/guards.ts';
-import type { ChatPort, ConnectorDeps, JsonRecord } from '../plugin-api/index.ts';
+import type { ChatPort, ConnectorDeps } from '../plugin-api/index.ts';
 import { importModule, loadConnector, type ModuleImporter } from './loader.ts';
 import { teamChatConnectors } from './team-connectors.ts';
 
@@ -30,12 +30,13 @@ export async function chatPortsOf(config: Pick<KitConfig, 'connectors'>, deps: C
     }
     const sectionProblems: string[] = [];
     try {
-      const build = load.value.configure(isRecord(section) ? (section as JsonRecord) : {}, (key, problem) => sectionProblems.push(`${key}: ${problem}`));
+      const build = load.value.configure(isRecord(section) ? section : {}, (key, problem) => sectionProblems.push(`${key}: ${problem}`));
       if (sectionProblems.length > 0) {
         problems.push(`chat connector ${id} not started: its section has problems (${sectionProblems.join('; ')})`);
         continue;
       }
-      const port = (build(deps) as { readonly chat?: unknown }).chat;
+      const built: unknown = build(deps);
+      const port = isRecord(built) ? built['chat'] : undefined;
       if (isChatPort(port)) {
         ports[id] = port;
       } else {

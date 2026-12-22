@@ -176,7 +176,7 @@ export async function meetingDue(args: ParsedArgs, runtime: CliRuntime): Promise
     const meeting = marked.due[index]?.meeting;
     if (meeting !== undefined) {
       // Beside the OS notice (#2806), from the host's alert job: the stage, the slot and the cards, never the about line.
-      await raiseChatNotice(runtime, kit.paths, config, { kind: 'alerts' }, { kind: 'meeting', fields: { stage: notice.stage, slot: zone.clock(new Date(meeting.at)).slice(0, 5), cards: meeting.tasks.length } });
+      await raiseChatNotice(runtime, { paths: kit.paths, config, roster: scope.roster }, { kind: 'meeting', fields: { stage: notice.stage, slot: zone.clock(new Date(meeting.at)).slice(0, 5), cards: meeting.tasks.length } });
     }
     if (settings.osToast) {
       await showNotice(runtime.processes, runtime.platform, notice, runtime.env, runtime.cwd);

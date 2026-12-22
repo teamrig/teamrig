@@ -130,13 +130,14 @@ async function notifyNew(runtime: CliRuntime, scope: Found): Promise<void> {
     }
     throw error;
   }
+  const team = { paths: scope.kit.paths, config: scope.config, roster: scope.roster };
   for (const need of fresh) {
-    const tab = tabOf(scope, need.session);
     if (scope.config.needsYou.osToast) {
+      const tab = tabOf(scope, need.session);
       await showNotice(runtime.processes, runtime.platform, { title: `${tab} needs you`, text: need.text }, runtime.env, runtime.cwd);
     }
     const task = need.task !== null && OWN_TASK.test(need.task) ? { task: need.task } : {};
-    await raiseChatNotice(runtime, scope.kit.paths, scope.config, { kind: 'alerts' }, { kind: 'decision', ...task, fields: { question: `${tab} needs you (${need.kind})` } });
+    await raiseChatNotice(runtime, team, { kind: 'ask', ...task, fields: { tab: scope.roster.nameOf(need.session) ?? need.session, ask: need.kind } });
   }
 }
 
@@ -164,7 +165,7 @@ export async function needsYou(args: ParsedArgs, runtime: CliRuntime): Promise<E
   }
   if (chats) {
     // This hook ticks in every tab, so it is where a digest held past its window goes out (#2806).
-    await flushChatOutbox(runtime, scope.kit.paths, scope.config);
+    await flushChatOutbox(runtime, { paths: scope.kit.paths, config: scope.config, roster: scope.roster });
   }
   const asks = await liveAsks(runtime, scope, scope.id);
   const focus = await focusGateOf(runtime, scope, asks);

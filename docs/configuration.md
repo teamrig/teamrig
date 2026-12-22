@@ -890,7 +890,7 @@ The team's chat notices (#2473): which chat connector gets each kind of notice, 
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `notices` | map from one of `"decision"`, `"blocker"`, `"page"`, `"meeting"`, `"answer"` to array (at most 8 items) of string (matching `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`) | `{}` | Each notice kind (decision, blocker, page, meeting, answer) to the ids of the chat connectors it goes to, each a section under connectors. A kind left out goes to none; with this map empty and exactly one chat connector configured, every kind goes to it. |
+| `notices` | map from one of `"decision"`, `"ask"`, `"blocker"`, `"page"`, `"meeting"`, `"answer"` to array (at most 8 items) of string (matching `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`) | `{}` | Each notice kind (decision, ask, blocker, page, meeting, answer) to the ids of the chat connectors it goes to, each a section under connectors. A kind left out goes to none; with this map empty and exactly one chat connector configured, every kind goes to it. |
 | `caps` | [object](#chatcaps) |  | Rule 7's numbers. A blocker or a page goes out on its own at once; every other notice folds into one digest per sender. Past a cap, a notice is held and counted, never dropped, and goes out once the hour has room. |
 | `aliases` | map (at most 64 keys) from string to string (matching `^[A-Za-z0-9][A-Za-z0-9 ._-]{0,23}$`) | `{}` | A team's short name on a notice's first line, by team id; a team left out shows its id. |
 

@@ -2,7 +2,7 @@ import type { ChatCapsConfig } from '../config/types.ts';
 import { isNonNegativeInteger, isRecord, isStringArray } from '../core/guards.ts';
 import type { ChatBody, ChatMark } from '../plugin-api/chat.ts';
 import { isNoticeKind, NOTICE_KIND_SPECS, type NoticeKind } from './kind.ts';
-import { digestBody, singleBody, type BuildDeps, type BuiltNotice, type Segment } from './notice.ts';
+import { digestBody, type BodyDeps, type BuiltNotice, type Segment } from './notice.ts';
 
 /**
  * The outbox's rules (#2473 rule 7), with no I/O: what waits, what goes now and what the caps hold. An urgent notice
@@ -11,6 +11,10 @@ import { digestBody, singleBody, type BuildDeps, type BuiltNotice, type Segment 
  * in the outbox, counted as held, and goes once the hour has room. A digest holds at most `MAX_DIGEST_TEXT` characters,
  * so one counted message stays one app message; the notices past it wait for the sender's next window, counted as
  * held. Nothing is dropped.
+ *
+ * It stores no sender and no finished body: both are made from the notices' kinds when a message goes, so what the
+ * file says cannot make a notice look like another sender's. An entry that names a sender anyway was not written here,
+ * and `senderProblem` refuses it.
  */
 
 const MINUTE_MS = 60_000;
@@ -26,31 +30,22 @@ export const MAX_RETRIES = 3;
  */
 export const MAX_DIGEST_TEXT = 4000;
 
-/** A notice in the outbox, the id of the session that sent it, and the chat connectors its kind goes to. */
+/** A notice in the outbox, and the chat connectors its kind goes to. */
 export interface PendingNotice {
   readonly notice: BuiltNotice;
-  readonly sessionId: string;
   readonly connectors: readonly string[];
 }
 
-/** What the notice table keeps of a notice a message carries: ids only. */
-export interface NoticeRef {
-  readonly id: number;
-  readonly kind: BuiltNotice['kind'];
-  readonly team: string;
-  readonly sessionId: string;
-  readonly task?: string;
-}
-
-/** One message for one connector: its body, the notices it carries, and when it may next be tried. */
+/** One message for one connector: the notices it carries, when it was made, and when it may next be tried. */
 export interface Delivery {
   readonly connector: string;
-  readonly sender: string;
-  readonly body: ChatBody;
-  readonly notices: readonly NoticeRef[];
+  /** The entries as the outbox held them, so one that names a sender still does when it is checked. */
+  readonly notices: readonly PendingNotice[];
+  /** When the message was made: a digest's first line shows it, on a later try too. */
+  readonly at: number;
   readonly tries: number;
   readonly notBefore: number;
-  /** True on the one plain-text resend of a body whose marks the app refused: it is never resent again. */
+  /** True on the one plain-text resend of a message whose marks the app refused: it is never resent again. */
   readonly plain?: boolean;
 }
 
@@ -101,7 +96,6 @@ function isBuiltNotice(value: unknown): value is BuiltNotice {
     isNonNegativeInteger(value['id']) &&
     isKind(value['kind']) &&
     typeof value['team'] === 'string' &&
-    typeof value['session'] === 'string' &&
     isOptionalString(value['task']) &&
     typeof value['at'] === 'number' &&
     Array.isArray(value['line']) &&
@@ -110,29 +104,16 @@ function isBuiltNotice(value: unknown): value is BuiltNotice {
 }
 
 function isPendingNotice(value: unknown): value is PendingNotice {
-  return isRecord(value) && isBuiltNotice(value['notice']) && typeof value['sessionId'] === 'string' && isStringArray(value['connectors']);
-}
-
-function isChatMark(value: unknown): value is ChatMark {
-  return isRecord(value) && typeof value['kind'] === 'string' && MARK_KINDS.includes(value['kind']) && isNonNegativeInteger(value['start']) && isNonNegativeInteger(value['end']) && isOptionalString(value['target']);
-}
-
-function isChatBody(value: unknown): value is ChatBody {
-  return isRecord(value) && typeof value['text'] === 'string' && Array.isArray(value['marks']) && value['marks'].every(isChatMark);
-}
-
-function isNoticeRef(value: unknown): value is NoticeRef {
-  return isRecord(value) && isNonNegativeInteger(value['id']) && isKind(value['kind']) && typeof value['team'] === 'string' && typeof value['sessionId'] === 'string' && isOptionalString(value['task']);
+  return isRecord(value) && isBuiltNotice(value['notice']) && isStringArray(value['connectors']);
 }
 
 function isDelivery(value: unknown): value is Delivery {
   return (
     isRecord(value) &&
     typeof value['connector'] === 'string' &&
-    typeof value['sender'] === 'string' &&
-    isChatBody(value['body']) &&
     Array.isArray(value['notices']) &&
-    value['notices'].every(isNoticeRef) &&
+    value['notices'].every(isPendingNotice) &&
+    typeof value['at'] === 'number' &&
     isNonNegativeInteger(value['tries']) &&
     typeof value['notBefore'] === 'number' &&
     (value['plain'] === undefined || typeof value['plain'] === 'boolean')
@@ -163,28 +144,45 @@ export function isOutboxState(value: unknown): value is OutboxState {
   );
 }
 
-/** The key a notice's sender is counted by: its team and session. */
-export function senderOf(notice: Pick<BuiltNotice, 'team' | 'session'>): string {
-  return `${notice.team}/${notice.session}`;
+/** The key a notice's sender is counted by: its team, and the sender its kind says. */
+export function senderOf(notice: Pick<BuiltNotice, 'team' | 'kind'>): string {
+  return `${notice.team}/${NOTICE_KIND_SPECS[notice.kind].sender}`;
+}
+
+/** The keys an entry could name a sender under; the outbox writes none of them on an entry. */
+const SENDER_KEYS: readonly string[] = ['sender', 'session', 'sessionId'];
+
+/**
+ * Why a message may not go for who it says it is from, or undefined when it may: an entry that names a sender, one of
+ * another team, or notices of two senders in one message. teamrig writes none of these, so the file was changed by
+ * something else.
+ */
+export function senderProblem(delivery: Delivery, team: string): string | undefined {
+  const notices = delivery.notices.map((item) => item.notice);
+  const records: readonly object[] = [delivery, ...delivery.notices, ...notices];
+  if (records.some((record) => SENDER_KEYS.some((key) => Object.hasOwn(record, key)))) {
+    return 'its outbox entry names a sender, which teamrig never writes there';
+  }
+  if (notices.some((notice) => notice.team !== team)) {
+    return 'its outbox entry is of another team';
+  }
+  return new Set(notices.map(senderOf)).size > 1 ? 'its outbox entry mixes the notices of two senders' : undefined;
+}
+
+/** The body of a message, made from its notices as it goes: no marks on the plain-text resend. */
+export function deliveryBody(delivery: Delivery, deps: BodyDeps): ChatBody {
+  const body = digestBody(delivery.notices.map((item) => item.notice), delivery.at, deps);
+  return delivery.plain === true ? { text: body.text, marks: [] } : body;
 }
 
 /** The deliveries of one message: one per connector, each carrying the notices addressed to it. */
-function deliveriesOf(items: readonly PendingNotice[], sender: string, now: number, deps: Pick<BuildDeps, 'zone' | 'aliases'>): Delivery[] {
+function deliveriesOf(items: readonly PendingNotice[], now: number): Delivery[] {
   const connectors = [...new Set(items.flatMap((item) => item.connectors))];
-  return connectors.flatMap((connector) => {
-    const addressed = items.filter((item) => item.connectors.includes(connector));
-    const mine = addressed.map((item) => item.notice);
-    const [only] = mine;
-    if (only === undefined) {
-      return [];
-    }
-    const refs = addressed.map(({ notice, sessionId }) => ({ id: notice.id, kind: notice.kind, team: notice.team, sessionId, ...(notice.task === undefined ? {} : { task: notice.task }) }));
-    return [{ connector, sender, body: mine.length === 1 ? singleBody(only, deps) : digestBody(mine, now, deps), notices: refs, tries: 0, notBefore: now }];
-  });
+  return connectors.map((connector) => ({ connector, notices: items.filter((item) => item.connectors.includes(connector)), at: now, tries: 0, notBefore: now }));
 }
 
 /** The first of `folded` whose digest at `now` stays within `MAX_DIGEST_TEXT`: at least one, so a sender always moves. */
-function digestFit(folded: readonly PendingNotice[], now: number, deps: Pick<BuildDeps, 'zone' | 'aliases'>): readonly PendingNotice[] {
+function digestFit(folded: readonly PendingNotice[], now: number, deps: BodyDeps): readonly PendingNotice[] {
   let count = 1;
   while (count < folded.length && digestBody(folded.slice(0, count + 1).map((item) => item.notice), now, deps).text.length <= MAX_DIGEST_TEXT) {
     count += 1;
@@ -196,7 +194,7 @@ function digestFit(folded: readonly PendingNotice[], now: number, deps: Pick<Bui
  * The outbox at `now`: each sender's urgent notices made into messages one by one, its others folded into one digest
  * once its digest window has passed, while its own cap and the tree's have room; the rest left pending and counted.
  */
-export function planOutbox(state: OutboxState, now: number, caps: ChatCapsConfig, deps: Pick<BuildDeps, 'zone' | 'aliases'>): OutboxState {
+export function planOutbox(state: OutboxState, now: number, caps: ChatCapsConfig, deps: BodyDeps): OutboxState {
   const made = state.made.filter((each) => each.at > now - HOUR_MS).map((each) => ({ ...each }));
   const lastDigest: Record<string, number> = { ...state.lastDigest };
   const deliveries: Delivery[] = [...state.deliveries];
@@ -210,7 +208,7 @@ export function planOutbox(state: OutboxState, now: number, caps: ChatCapsConfig
     let heldHere = 0;
     for (const item of mine.filter((each) => NOTICE_KIND_SPECS[each.notice.kind].urgent)) {
       if (room(sender)) {
-        deliveries.push(...deliveriesOf([item], sender, now, deps));
+        deliveries.push(...deliveriesOf([item], now));
         made.push({ at: now, sender });
       } else {
         later.push(item);
@@ -221,7 +219,7 @@ export function planOutbox(state: OutboxState, now: number, caps: ChatCapsConfig
     const due = now - (lastDigest[sender] ?? Number.NEGATIVE_INFINITY) >= caps.digestMinutes * MINUTE_MS;
     if (folded.length > 0 && due && room(sender)) {
       const fits = digestFit(folded, now, deps);
-      deliveries.push(...deliveriesOf(fits, sender, now, deps));
+      deliveries.push(...deliveriesOf(fits, now));
       made.push({ at: now, sender });
       lastDigest[sender] = now;
       const rest = folded.slice(fits.length);

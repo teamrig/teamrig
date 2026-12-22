@@ -2124,9 +2124,9 @@
       "type": "object",
       "properties": {
         "notices": {
-          "description": "Each notice kind (decision, blocker, page, meeting, answer) to the ids of the chat connectors it goes to, each a section under connectors. A kind left out goes to none; with this map empty and exactly one chat connector configured, every kind goes to it.",
+          "description": "Each notice kind (decision, ask, blocker, page, meeting, answer) to the ids of the chat connectors it goes to, each a section under connectors. A kind left out goes to none; with this map empty and exactly one chat connector configured, every kind goes to it.",
           "type": "object",
-          "propertyNames": { "enum": ["decision", "blocker", "page", "meeting", "answer"] },
+          "propertyNames": { "enum": ["decision", "ask", "blocker", "page", "meeting", "answer"] },
           "additionalProperties": {
             "type": "array",
             "maxItems": 8,

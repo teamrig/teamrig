@@ -1,22 +1,21 @@
 import type { TimeZone } from '../core/zone.ts';
 import type { ChatBody, ChatMark } from '../plugin-api/chat.ts';
-import { NOTICE_KIND_SPECS, type NoticeField, type NoticeKind } from './kind.ts';
+import { ALERTS_SENDER, NOTICE_KIND_SPECS, type NoticeField, type NoticeKind } from './kind.ts';
 import { redactText, safeLinkTarget, unsafeShape, type RedactDeps } from './redact.ts';
 
 /**
  * A chat notice built from structured fields (#2473 slice 1, C3), and the body it is sent as. The first line tells
  * senders apart (rule 6): `team · session · T<id>`, then the time with its zone and the notice's short id (`N42`).
  * The second line starts with the kind's word and shows its fields in the kind's order. The text reads well with no
- * marks; the first line is bold and a link is marked on its own text.
+ * marks; the first line is bold and a link is marked on its own text. A notice stores no sender: the session on the
+ * first line is read from its kind each time a body is made.
  */
 
-/** What raises a notice: the sender, the task it is about, and the kind's fields, by name. */
+/** What raises a notice: its kind, which says who sends it, the team, the task it is about, and the kind's fields, by name. */
 export interface NoticeInput {
   readonly kind: NoticeKind;
   /** The sender's team id, shown as its alias when the config names one. */
   readonly team: string;
-  /** The sending session's name, or `alerts` for the host's alert jobs. */
-  readonly session: string;
   /** The task the notice is about, `T<n>`; left out for one about none (a page). */
   readonly task?: string;
   readonly fields: Readonly<Record<string, string | number>>;
@@ -33,7 +32,6 @@ export interface BuiltNotice {
   readonly id: number;
   readonly kind: NoticeKind;
   readonly team: string;
-  readonly session: string;
   readonly task?: string;
   readonly at: number;
   readonly line: readonly Segment[];
@@ -41,10 +39,20 @@ export interface BuiltNotice {
 
 export type BuildResult = { readonly kind: 'built'; readonly notice: BuiltNotice } | { readonly kind: 'refused'; readonly reason: string };
 
-export interface BuildDeps extends RedactDeps {
+/** What a notice's body is made with, beside the notice: read from the config when it is made, never stored. */
+export interface BodyDeps {
   readonly zone: TimeZone;
   /** A team's short name in the chat, by team id (`chat.aliases`). */
   readonly aliases: Readonly<Record<string, string>>;
+  /** The name of the team's lead (`roles.lead`), which a lead kind's first line shows. */
+  readonly leadName: string;
+}
+
+export interface BuildDeps extends RedactDeps, BodyDeps {}
+
+/** The session a notice of `kind` is sent as: the team's lead, or `alerts` for the host's alert jobs. */
+function sessionOf(kind: NoticeKind, deps: Pick<BodyDeps, 'leadName'>): string {
+  return NOTICE_KIND_SPECS[kind].sender === 'lead' ? deps.leadName : ALERTS_SENDER;
 }
 
 const ID_VALUE = /^[A-Za-z0-9][A-Za-z0-9.:_-]{0,39}$/;
@@ -90,7 +98,7 @@ function fieldSegments(field: NoticeField, value: string | number, deps: RedactD
 export function buildNotice(input: NoticeInput, id: number, at: number, deps: BuildDeps): BuildResult {
   const spec = NOTICE_KIND_SPECS[input.kind];
   const refused = (reason: string): BuildResult => ({ kind: 'refused', reason: `a ${input.kind} notice: ${reason}` });
-  if (!NAME.test(input.team) || !NAME.test(input.session)) {
+  if (!NAME.test(input.team) || !NAME.test(sessionOf(input.kind, deps))) {
     return refused('its team and session must be ids');
   }
   if (input.task !== undefined && !TASK.test(input.task)) {
@@ -120,7 +128,7 @@ export function buildNotice(input: NoticeInput, id: number, at: number, deps: Bu
       first = false;
     }
   }
-  const notice: BuiltNotice = { id, kind: input.kind, team: input.team, session: input.session, at, line, ...(input.task === undefined ? {} : { task: input.task }) };
+  const notice: BuiltNotice = { id, kind: input.kind, team: input.team, at, line, ...(input.task === undefined ? {} : { task: input.task }) };
   // The check again on the whole message as it would go, first line included: an id field, the session or a team's
   // alias goes out as typed, never redacted, so the finished text is held to the same shapes as free text.
   const unsafe = unsafeShape(singleBody(notice, deps).text, deps);
@@ -153,9 +161,9 @@ export function bodyOf(segments: readonly Segment[]): ChatBody {
 }
 
 /** One notice as its own message: the bold first line, then its line. */
-export function singleBody(notice: BuiltNotice, deps: Pick<BuildDeps, 'zone' | 'aliases'>): ChatBody {
+export function singleBody(notice: BuiltNotice, deps: BodyDeps): ChatBody {
   const task = notice.task === undefined ? '' : ` · ${notice.task}`;
-  const head = `${teamName(notice.team, deps.aliases)} · ${notice.session}${task} · ${clockOf(notice.at, deps.zone)} · N${notice.id}`;
+  const head = `${teamName(notice.team, deps.aliases)} · ${sessionOf(notice.kind, deps)}${task} · ${clockOf(notice.at, deps.zone)} · N${notice.id}`;
   return bodyOf([{ text: head, mark: { kind: 'bold' } }, { text: '\n' }, ...notice.line]);
 }
 
@@ -164,7 +172,7 @@ export function singleBody(notice: BuiltNotice, deps: Pick<BuildDeps, 'zone' | '
  * the time; each notice is a list item led by its short id and task, so a reply can name the one it answers. One
  * notice alone goes as itself.
  */
-export function digestBody(notices: readonly BuiltNotice[], at: number, deps: Pick<BuildDeps, 'zone' | 'aliases'>): ChatBody {
+export function digestBody(notices: readonly BuiltNotice[], at: number, deps: BodyDeps): ChatBody {
   const [only] = notices;
   if (only === undefined) {
     throw new Error('a digest folds one notice or more');
@@ -172,7 +180,7 @@ export function digestBody(notices: readonly BuiltNotice[], at: number, deps: Pi
   if (notices.length === 1) {
     return singleBody(only, deps);
   }
-  const head = `${teamName(only.team, deps.aliases)} · ${only.session} · ${notices.length} notices · ${clockOf(at, deps.zone)}`;
+  const head = `${teamName(only.team, deps.aliases)} · ${sessionOf(only.kind, deps)} · ${notices.length} notices · ${clockOf(at, deps.zone)}`;
   let text = head;
   const marks: ChatMark[] = [{ kind: 'bold', start: 0, end: head.length }];
   for (const notice of notices) {
