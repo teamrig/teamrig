@@ -11,7 +11,7 @@ import { refuseUnlessPerson } from '../agent-run.ts';
 import { noPositionals, onePositional, UsageError, type ParsedArgs } from '../args.ts';
 import { listOf } from '../inputs.ts';
 import { checkedNextConfig, checkedWholeConfig, configFileJson, configLockOf, openTeamKit, requireConfig, rosterOf, sessionIdOf, type Kit } from '../kit.ts';
-import { proveOwnerAct, proveRefusalText, teamProofState } from '../owner-proof-act.ts';
+import { proveOwnerAct, proveRefusalText, recordOwnerAct, teamProofState } from '../owner-proof-act.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { rewriteInstalledLines } from './automode.ts';
 
@@ -146,6 +146,7 @@ async function ownerChange(runtime: CliRuntime, kit: Kit, config: KitConfig, run
   );
   const shown = await configFileJson(runtime, kit.load.path);
   plannedRoles(shown, runtime, name, change);
+  const at = runtime.clock.now();
   const outcome = await proveOwnerAct(runtime, kit.paths, config, run.proof, { team: kit.paths.team, act: change.act, commit: null, cardDigest: null });
   if (outcome.kind === 'refused') {
     throw new RefusedError(`${proveRefusalText(outcome.refusal)}; the roles are unchanged`);
@@ -156,7 +157,9 @@ async function ownerChange(runtime: CliRuntime, kit: Kit, config: KitConfig, run
       throw new RefusedError(`the roles changed while the owner's key was asked; nothing written, run roles ${change.verb} again`);
     }
     // Planned again on the file under the lock, so a hire or retire written meanwhile is kept.
-    return writeRoles(runtime, kit, writer, change, plannedRoles(file, runtime, name, change), true);
+    const written = await writeRoles(runtime, kit, writer, change, plannedRoles(file, runtime, name, change), true);
+    await recordOwnerAct(runtime, kit.paths, config, { at, act: change.act, outcome });
+    return written;
   });
 }
 

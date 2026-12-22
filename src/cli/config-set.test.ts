@@ -6,7 +6,8 @@ import { CONFIG_MIGRATIONS, type ConfigFormat } from '../config/migrate.ts';
 import { CONFIG_VERSION } from '../config/types.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { NO_OWNER_PROOF, type OwnerProofAdapter } from '../owner-proof/port.ts';
-import { CliHarness, CONFIG_PATH, TEAM, type RunOptions } from '../testing/cli-harness.ts';
+import { readOwnerActs } from '../owner-acts/log.ts';
+import { CliHarness, CONFIG_PATH, TEAM, TEAM_HOME, type RunOptions } from '../testing/cli-harness.ts';
 import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../testing/fake-owner-proof.ts';
 import { NO_SESSION_HOST } from '../testing/host.ts';
 import { configSchemaPathOf } from './commands/config.ts';
@@ -178,6 +179,8 @@ describe("config set of an owner-gated key with the owner's proof (T5900 S4)", (
     assert.equal(world.prompts.length, 1);
     assert.ok(result.stderr.includes("the owner's key is asked to sign: teamrig config set budget.targetPct 90"), result.stderr.join('\n'));
     assert.equal(budgetOf(await fileOf(kit)), 90);
+    const acts = readOwnerActs(kit.files.get(join(TEAM_HOME, 'state', 'owner-acts.jsonl')) ?? '');
+    assert.deepEqual(acts.map((entry) => (entry.kind === 'act' ? entry.line.act : entry.why)), [['config', 'set', 'budget.targetPct', '90']], 'the signed act is kept for a later reader (T7521)');
   });
 
   it('signs --unset as the act, and previews without --yes asking no gesture, even in an agent run', async () => {

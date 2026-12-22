@@ -29,7 +29,7 @@ import {
   type Kit,
   type LoadedConfig,
 } from '../kit.ts';
-import { proveOwnerAct, proveRefusalText, teamProofState } from '../owner-proof-act.ts';
+import { proveOwnerAct, proveRefusalText, recordOwnerAct, teamProofState } from '../owner-proof-act.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { loadTree } from '../tree.ts';
 
@@ -251,6 +251,7 @@ async function ownerSet(runtime: CliRuntime, set: OwnerSet): Promise<ExitCode> {
     runtime.out.stdout(`PREVIEW set ${what}; nothing written (add --yes: the owner's key signs it)`);
     return EXIT.ok;
   }
+  const at = runtime.clock.now();
   const outcome = await proveOwnerAct(runtime, kit.paths, config, set.proof, { team: kit.paths.team, act: set.act, commit: null, cardDigest: null });
   if (outcome.kind === 'refused') {
     throw new RefusedError(`${proveRefusalText(outcome.refusal)}; ${key} is unchanged`);
@@ -263,6 +264,7 @@ async function ownerSet(runtime: CliRuntime, set: OwnerSet): Promise<ExitCode> {
     const next = withSetting(file, key, value);
     checkedNextConfig(next, runtime.userHome);
     const backup = await writer.write(next, SET_BACKUP_NAME);
+    await recordOwnerAct(runtime, kit.paths, config, { at, act: set.act, outcome });
     runtime.out.stdout(`SET ${what}, signed by the owner's key; the old config is at ${backup}`);
     return EXIT.ok;
   });

@@ -14,7 +14,8 @@ import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../testin
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { challengeCode } from '../owner-proof/challenge.ts';
-import { ownerProofReader, proveOwnerAct, proveRefusalText, shownActLines, teamProofState, type OwnerAct, type OwnerProofRuntime } from './owner-proof-act.ts';
+import { readOwnerActs } from '../owner-acts/log.ts';
+import { ownerProofReader, proveOwnerAct, proveRefusalText, recordOwnerAct, shownActLines, teamProofState, type OwnerAct, type OwnerProofRuntime } from './owner-proof-act.ts';
 
 const KIT = '/kit';
 const PATHS = teamPaths(KIT, 'app', undefined);
@@ -133,6 +134,25 @@ describe('proveOwnerAct', () => {
     r.world.gesture = 'decline';
     const outcome = await proveOwnerAct(r.runtime, PATHS, config, await teamProofState(r.runtime, PATHS, config), ACT);
     assert.deepEqual(outcome, { kind: 'refused', refusal: { kind: 'declined' } });
+  });
+});
+
+describe('recordOwnerAct (T7521)', () => {
+  const AT = Date.parse('2030-01-08T09:59:59.000Z');
+
+  it("appends the signed act, when it was dated and the key's proof to the team's owner-act log", async () => {
+    const r = rig();
+    const config = configOf([await pinOf(r.adapter)]);
+    const outcome = await proveOwnerAct(r.runtime, PATHS, config, await teamProofState(r.runtime, PATHS, config), ACT);
+    if (outcome.kind !== 'proved') throw new Error(JSON.stringify(outcome));
+    await recordOwnerAct(r.runtime, PATHS, config, { at: AT, act: ACT.act, outcome });
+    assert.deepEqual(readOwnerActs(r.files.get(PATHS.ownerActs) ?? ''), [{ kind: 'act', line: { at: new Date(AT).toISOString(), act: ACT.act, ownerProof: outcome.record } }]);
+  });
+
+  it('writes nothing for an act run with the proof off', async () => {
+    const r = rig();
+    await recordOwnerAct(r.runtime, PATHS, testConfig(), { at: AT, act: ACT.act, outcome: { kind: 'off' } });
+    assert.equal(r.files.get(PATHS.ownerActs), undefined);
   });
 });
 
