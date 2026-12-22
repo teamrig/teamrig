@@ -2,7 +2,28 @@ import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { HOOK_ANSWER_MAC_HEADER } from './hook-signing.ts';
-import type { HookClientPorts, HookClientReply, HookClientRequest } from './hook-client.ts';
+import { askServe, isServedHook, sentEnvOf, servePathsOf, type HookAsk, type HookClientPorts, type HookClientReply, type HookClientRequest } from './hook-client.ts';
+
+/** The facts of the hook's own process the call carries and the paths come from. */
+export interface HookProcessContext {
+  readonly env: NodeJS.ProcessEnv;
+  readonly cwd: string;
+  readonly callerPid: number;
+  readonly parentPid: number;
+  readonly userHome: string;
+}
+
+/**
+ * Asks the running service to run the hook line `argv` with `stdin`: a line the entries never send is a `not-served`
+ * fallback before any file is read; any other goes through {@link askServe} on the real filesystem and network.
+ */
+export function nodeAskServe(argv: readonly string[], stdin: string, context: HookProcessContext, ports: HookClientPorts = nodeHookClientPorts()): Promise<HookAsk> {
+  if (!isServedHook(argv)) {
+    return Promise.resolve({ kind: 'fallback', reason: 'not-served' });
+  }
+  const call = { argv, stdin, cwd: context.cwd, env: sentEnvOf(context.env), callerPid: context.callerPid, parentPid: context.parentPid };
+  return askServe(call, servePathsOf(context.env, context.userHome), ports);
+}
 
 /** The loopback address the service listens on alone (node-listener.ts `LOOPBACK`, not imported: it loads the server). */
 const LOOPBACK = '127.0.0.1';

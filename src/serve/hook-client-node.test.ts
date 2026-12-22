@@ -1,12 +1,16 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ENV, SERVE_RECORD } from '../core/home.ts';
 import { HOOK_COMMANDS } from '../hooks/exec-guard.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { serveApp, textAnswer } from './app.ts';
 import { ServeCredentials } from './credentials.ts';
-import { askServe, type HookClientCall } from './hook-client.ts';
-import { nodeHookClientPorts, nodeHookSend } from './hook-client-node.ts';
+import { askServe, type HookClientCall, type HookClientPorts } from './hook-client.ts';
+import { nodeAskServe, nodeHookClientPorts, nodeHookSend, type HookProcessContext } from './hook-client-node.ts';
 import { hookRoute, type HookCall } from './hook-route.ts';
 import { nodeLocalListener } from './node-listener.ts';
 import { serveRecordText } from './record.ts';
@@ -63,6 +67,45 @@ describe('askServe through node:http', () => {
       assert.equal(ran.length, 1);
     } finally {
       await listening.close();
+    }
+  });
+});
+
+describe('nodeAskServe', () => {
+  const context = (env: NodeJS.ProcessEnv): HookProcessContext => ({ env, cwd: '/work', callerPid: 11, parentPid: 10, userHome: '/users-folder/u' });
+  const unread = (): HookClientPorts => ({
+    readText: () => Promise.reject(new Error('read a file')),
+    send: () => Promise.reject(new Error('sent a request')),
+    mint: () => 'nonce',
+    now: () => 0,
+  });
+
+  it('falls back as not-served for a line the entries never send, reading and sending nothing', async () => {
+    for (const argv of [['hook', 'session-start', '--host', 'claude-code'], ['hook', 'guards', '--host-event', 'x'], ['list']]) {
+      assert.deepEqual(await nodeAskServe(argv, '{}', context({}), unread()), { kind: 'fallback', reason: 'not-served' });
+    }
+  });
+
+  it('reads the record from the kit home the variables name', async () => {
+    const read: string[] = [];
+    const ports: HookClientPorts = {
+      ...unread(),
+      readText: (path) => {
+        read.push(path);
+        return Promise.resolve(undefined);
+      },
+    };
+    const asked = await nodeAskServe(['hook', 'guards', '--host', 'codex'], '{}', context({ [ENV.home]: join('/kit-home') }), ports);
+    assert.deepEqual(asked, { kind: 'fallback', reason: 'no-record' });
+    assert.deepEqual(read, [join('/kit-home', SERVE_RECORD)]);
+  });
+
+  it('finds no record in an empty kit home on the real filesystem', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'hook-client-'));
+    try {
+      assert.deepEqual(await nodeAskServe(['hook', 'tab-status', '--host', 'claude-code'], '{}', context({ [ENV.home]: home })), { kind: 'fallback', reason: 'no-record' });
+    } finally {
+      await rm(home, { recursive: true, force: true });
     }
   });
 });

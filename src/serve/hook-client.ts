@@ -106,8 +106,8 @@ export interface HookClientPorts {
   now(): number;
 }
 
-/** Why the client runs a hook in its own process. */
-export type HookFallbackReason = 'no-record' | 'no-key' | 'no-proof' | 'unreachable' | 'refused' | 'unsigned' | 'malformed';
+/** Why the client runs a hook in its own process; `not-served` is a line the entries never send (see {@link isServedHook}). */
+export type HookFallbackReason = 'not-served' | 'no-record' | 'no-key' | 'no-proof' | 'unreachable' | 'refused' | 'unsigned' | 'malformed';
 
 /** What asking the service came to. */
 export type HookAsk =
