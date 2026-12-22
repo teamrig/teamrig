@@ -2,7 +2,7 @@ import { posix, win32 } from 'node:path';
 import type { FileRoutes } from '../ports/host/index.ts';
 import { nativePathOf, samePathKey } from './path-spelling.ts';
 import { readRouteOf } from './read-route.ts';
-import { kitHomeOf } from './team-config-line.ts';
+import { namesTeamFolder, type TeamFolderEnv } from './team-folder-line.ts';
 
 /**
  * Whether a session's call may write in a team's `terminal-hosts` folder (#2282), for the service-role guard: the
@@ -23,18 +23,7 @@ const COPIES_PATH = new RegExp(String.raw`(?:^|/)teams/+[^/]+/+${NAME}(?:[/:]|$)
 /** The folder's name as a path segment of its own in a shell line, the trailing dots Windows drops included. */
 const COPIES_WORD = new RegExp(String.raw`(?<![\w.-])${NAME}(?![\w-]|\.+[\w-])`, 'i');
 
-/** A line that reaches a team's folder: a path into a `teams` folder, or the kit home by its name or its variable. */
-const TEAM_REACH = /(?<![\w-])teams[\\/]|(?<![\w-])\.teamrig(?![\w-])|TEAMRIG_HOME/i;
-
-/** A `teams` folder or one inside it, on a path in its compare form. */
-const IN_TEAMS = /(?:^|\/)teams(?:\/|$)/i;
-
-export interface HostCopiesEnv {
-  /** The folder the hook runs in, against which a relative cwd resolves. */
-  readonly cwd: string;
-  readonly platform: NodeJS.Platform;
-  /** The session's team config, whose kit home holds every team's folder; undefined when there is none. */
-  readonly configPath: string | undefined;
+export interface HostCopiesEnv extends TeamFolderEnv {
   /** The real path of an existing path (links and case resolved), or undefined when nothing is there. */
   readonly canonical: (path: string) => Promise<string | undefined>;
 }
@@ -63,20 +52,9 @@ export async function isHostCopy(file: string, cwd: string, env: HostCopiesEnv):
   return COPIES_PATH.test(samePathKey(await realPathOf(absolute, env), cwd, env.platform));
 }
 
-/**
- * True when a shell line may write in a team's folder of host copies: one run from inside the folder, or one naming
- * it with a team's folder in reach, which the line itself names or runs in. `texts` are the line and its readings.
- */
+/** True when a shell line may write in a team's folder of host copies; `texts` are the line and its readings. */
 export function namesHostCopies(texts: readonly string[], cwd: string, env: HostCopiesEnv): boolean {
-  const here = samePathKey(cwd, env.cwd, env.platform);
-  if (COPIES_PATH.test(here)) {
-    return true;
-  }
-  if (!texts.some((text) => COPIES_WORD.test(text))) {
-    return false;
-  }
-  const atKitHome = env.configPath !== undefined && here === samePathKey(kitHomeOf(env.configPath, env.platform), env.cwd, env.platform);
-  return atKitHome || IN_TEAMS.test(here) || texts.some((text) => TEAM_REACH.test(text));
+  return namesTeamFolder({ path: COPIES_PATH, word: COPIES_WORD }, texts, cwd, env);
 }
 
 export function hostCopiesRefusalOf(reach: string, routes: FileRoutes | undefined): string {

@@ -5,6 +5,7 @@ import type { ProgramsContext } from '../package-guard/programs.ts';
 import type { EditCall, EditedFile, FileRoutes, HookEvent, HookReply, TextChange, TextReplacement } from '../ports/host/index.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 import { opaqueGuardedWords, runsOfReadings, teamrigLaunchOf } from './exec-guard.ts';
+import { chatFolderRefusalOf, namesChatFolder } from './chat-folder-line.ts';
 import { aliasFormOf, nativePathOf, openedNameOf, samePathKey } from './path-spelling.ts';
 import { hostCopiesRefusalOf, isHostCopy, namesHostCopies } from './host-copies-guard.ts';
 import { heldBack, refusal } from './permission.ts';
@@ -29,7 +30,8 @@ import { isLoneTeamrigView } from './teamrig-view-line.ts';
  * It holds a team's exec audit log the same way (#870): the log carries every privileged command's approval and the
  * runtime pin's, so a session's file tool writing it, by any spelling that reaches it, and a shell line naming it are
  * refused; only `teamrig exec` appends to it, and `teamrig exec status`, `teamrig view` and the host's file read tool read it. And it holds each
- * team's folder of checked terminal host copies (`host-copies-guard.ts`, #2282), which teamrig runs.
+ * team's folder of checked terminal host copies (`host-copies-guard.ts`, #2282), which teamrig runs, and
+ * refuses a shell line that names a team's chat folder (`chat-folder-line.ts`, #2806), whose outbox speaks as the lead.
  */
 
 /** The `teamrig roles` commands that change who holds a role. */
@@ -265,6 +267,9 @@ export async function serviceRoleGuardReply(event: HookEvent, env: ServiceRoleGu
   }
   if (namesHostCopies([call.command, ...call.readings], cwd, env)) {
     return refusal(hostCopiesRefusalOf(`this ${call.name} line names a team's terminal-hosts folder or runs in it, and a shell line's writes cannot be told from its reads`, env.fileRoutes));
+  }
+  if (namesChatFolder([call.command, ...call.readings], cwd, env)) {
+    return refusal(chatFolderRefusalOf(`this ${call.name} line names a team's chat folder or runs in it, and a shell line's writes cannot be told from its reads`));
   }
   const context: ProgramsContext = { cwd, home: env.home, dialect: call.dialect };
   const runs = runsOfReadings(call.readings, context);
