@@ -14,7 +14,7 @@ import { credentialReadFindings, gitWorkTree, NO_SEARCH_START, type SearchStart 
 const CHECKOUT = new Location('C:/w', 'C:/u').dir;
 
 /** How the guard names each credential read in `line`, read in `dialect`, started in a work tree unless `start` says. */
-function reads(line: string, dialect: ShellDialect = 'bash', start: SearchStart = { dir: CHECKOUT, inWorkTree: () => true }): string[] {
+function reads(line: string, dialect: ShellDialect = 'bash', start: SearchStart = { dir: CHECKOUT, home: 'C:/u', inWorkTree: () => true }): string[] {
   const runs = runsOf(line, { cwd: 'C:/w', home: 'C:/u', dialect });
   return credentialReadFindings(line, runs, start).map((finding) => (finding.kind === 'credential' ? finding.via : finding.kind));
 }
@@ -114,9 +114,24 @@ describe('credentialReadFindings', () => {
       // A quoted glob reaches git as written, so the guard reads the word git gets.
       "git grep -e 'teamrig-gh-*'",
       'git grep teamrig-gh- -- "*.ts"',
+      // A `-C` folder the guard resolves, which git finds a work tree in (#3784).
+      'git -C C:/w grep -n teamrig-gh-',
+      'git --no-pager -C C:/x -C y grep -n teamrig-gh- && git -C /c/z grep -l teamrig-ship-gh',
     ]) {
       assert.deepEqual(reads(line), [], line);
     }
+  });
+
+  it('asks git about each folder a -C leads a search to, once, and names the credential name when one is no work tree (#3784)', () => {
+    const line = 'git -C C:/x -C y grep -n teamrig-gh- && git -C /c/z grep -l teamrig-gh- && git -C C:/x/y grep teamrig-gh-';
+    const asked: string[] = [];
+    const work: SearchStart = { dir: CHECKOUT, home: 'C:/u', inWorkTree: (dir) => (asked.push(dir), true) };
+    assert.deepEqual(reads(line, 'bash', work), []);
+    assert.deepEqual(asked, ['C:\\x\\y', 'C:\\z'], 'each -C resolved from the one before, a Git Bash /c/z as C:/z');
+    const outside: SearchStart = { dir: CHECKOUT, home: 'C:/u', inWorkTree: (dir) => dir !== 'C:\\z' };
+    assert.deepEqual(reads(line, 'bash', outside), ['teamrig-gh-<owner>'], 'one -C folder outside any work tree');
+    assert.deepEqual(reads('git -C C:/x grep -n teamrig-gh-', 'bash', { dir: undefined, home: 'C:/u', inWorkTree: () => true }), ['teamrig-gh-<owner>'], 'no start folder known');
+    assert.deepEqual(reads('git -C C:/x grep -n teamrig-gh-', 'powershell'), [], 'the same search in PowerShell');
   });
 
   it('names the credential name when the search runs anywhere but the folder the line starts in, which git finds a work tree in', () => {
@@ -144,15 +159,15 @@ describe('credentialReadFindings', () => {
     }
     assert.deepEqual(reads(line, 'powershell'), [], 'the same search in PowerShell, with no move');
     let asked: string | undefined;
-    const outside: SearchStart = { dir: CHECKOUT, inWorkTree: (dir) => ((asked = dir), false) };
+    const outside: SearchStart = { dir: CHECKOUT, home: 'C:/u', inWorkTree: (dir) => ((asked = dir), false) };
     assert.deepEqual(reads(line, 'bash', outside), ['teamrig-gh-<owner>'], 'a start folder outside any work tree');
     assert.equal(asked, CHECKOUT, 'git is asked about the folder the line starts in');
     assert.deepEqual(reads(line, 'bash', NO_SEARCH_START), ['teamrig-gh-<owner>'], 'no start folder known');
-    assert.deepEqual(reads(line, 'bash', { dir: undefined, inWorkTree: () => true }), ['teamrig-gh-<owner>'], 'a start folder only known when the line runs');
+    assert.deepEqual(reads(line, 'bash', { dir: undefined, home: 'C:/u', inWorkTree: () => true }), ['teamrig-gh-<owner>'], 'a start folder only known when the line runs');
   });
 
   it('asks git nothing for a line with no credential name on it', () => {
-    const never: SearchStart = { dir: CHECKOUT, inWorkTree: () => assert.fail('git asked') };
+    const never: SearchStart = { dir: CHECKOUT, home: 'C:/u', inWorkTree: () => assert.fail('git asked') };
     assert.deepEqual(reads('git grep -n token', 'bash', never), []);
     assert.deepEqual(reads('git grep -n keytar', 'bash', never), [], 'a store API needs no work tree to stand aside');
   });
@@ -290,9 +305,13 @@ describe('credentialReadFindings', () => {
       ['./git grep teamrig-gh-', ['teamrig-gh-<owner>']],
       ['/tmp/git grep teamrig-gh-', ['teamrig-gh-<owner>']],
       ['xargs git grep teamrig-gh- < f', ['teamrig-gh-<owner>']],
-      // `-C <dir>` may name a folder that is no repository, which git searches whole under `grep.fallbackToNoIndex`.
-      ['git -C C:/w grep -n teamrig-gh-', ['teamrig-gh-<owner>']],
+      // A `-C` the guard cannot follow: a joined form, an empty folder, one bash or PowerShell expands, one git reads with an option it is no folder for.
       ['git -CC:/w grep -n teamrig-gh-', ['teamrig-gh-<owner>']],
+      ["git -C '' grep -n teamrig-gh-", ['teamrig-gh-<owner>']],
+      ['git -C ~/w grep -n teamrig-gh-', ['teamrig-gh-<owner>']],
+      ['git -C $X grep -n teamrig-gh-', ['teamrig-gh-<owner>']],
+      ['git -C C:/w -c core.pager=less grep -n teamrig-gh-', ['teamrig-gh-<owner>']],
+      ['git -C teamrig-gh-', ['teamrig-gh-<owner>']],
       // A word the shell expands may hold any option, so the allow-list cannot read it.
       ['git grep $X teamrig-gh-', ['teamrig-gh-<owner>']],
       ['git grep "$X" teamrig-gh-', ['teamrig-gh-<owner>']],
