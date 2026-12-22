@@ -79,6 +79,11 @@ export function parseParked(text: string): ParkedStep | undefined {
   } catch {
     return undefined;
   }
+  return parkedOf(value);
+}
+
+/** `value` read as a parked step, or undefined when it is not one: for a file that holds a step inside it (claims.ts). */
+export function parkedOf(value: unknown): ParkedStep | undefined {
   if (!isRecord(value) || (value['v'] !== PARKED_FORMAT && value['v'] !== PARKED_AFTER_FORMAT)) {
     return undefined;
   }
