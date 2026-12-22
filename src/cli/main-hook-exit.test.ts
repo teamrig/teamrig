@@ -1,14 +1,18 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadClosure } from '../testing/load-closure.ts';
 
-const HERE = fileURLToPath(new URL('.', import.meta.url));
-/** The entry, the module it ends a hook with and its stdio, copied beside a stand-in `node-main.ts`. */
-const COPIED = ['main.ts', 'hook-exit.ts', 'closed-pipe.ts'];
+const SRC = fileURLToPath(new URL('..', import.meta.url));
+/**
+ * What Node loads when it starts the entry, copied in `src`'s layout beside a stand-in `cli/node-main.ts`, which the
+ * entry loads only by a dynamic import: the copy follows the entry's imports, the hook client's included (T7567).
+ */
+const COPIED = loadClosure(fileURLToPath(new URL('./main.ts', import.meta.url)), SRC, (file) => readFileSync(file, 'utf8'));
 const DENY = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message: 'no' } } });
 /** How long the stand-in's dropped work holds the event loop: past any hook timeout, so only an exit ends the run. */
 const HELD_MS = 30_000;
@@ -36,12 +40,13 @@ function runCopy(args: readonly string[]): Promise<Ended> {
   const folder = mkdtempSync(join(tmpdir(), 'teamrig-main-exit-'));
   writeFileSync(join(folder, 'package.json'), '{ "type": "module" }\n');
   for (const name of COPIED) {
-    copyFileSync(join(HERE, name), join(folder, name));
+    mkdirSync(dirname(join(folder, name)), { recursive: true });
+    copyFileSync(join(SRC, name), join(folder, name));
   }
-  writeFileSync(join(folder, 'node-main.ts'), NODE_MAIN);
+  writeFileSync(join(folder, 'cli', 'node-main.ts'), NODE_MAIN);
   const started = Date.now();
   return new Promise<Ended>((resolve, reject) => {
-    const child = spawn(process.execPath, [join(folder, 'main.ts'), ...args], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const child = spawn(process.execPath, [join(folder, 'cli', 'main.ts'), ...args], { stdio: ['pipe', 'pipe', 'ignore'] });
     const kill = setTimeout(() => child.kill(), KILL_MS);
     let stdout = '';
     child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
