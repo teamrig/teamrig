@@ -1,11 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { JsonRecord } from '../core/guards.ts';
+import type { FileRoutes } from '../ports/host/index.ts';
 import { editEventOf, hookEventOf, replyText } from '../testing/host.ts';
 import { passRecordGuardReply, passRecordReach as reachOf, passRecordReason } from './pass-record-guard.ts';
 
 const RECORD = 'C:/work/repo/.git/local-ci/0123abcd.json';
 const HOME = 'C:/Users/someone';
+/** A host with its own file read and search tools, as Claude Code's shape names them. */
+const HOST_ROUTES: FileRoutes = { read: 'the Read tool', search: 'the Grep tool' };
 
 const call = (tool_name: string, tool_input: Record<string, string>): JsonRecord => ({ hook_event_name: 'PreToolUse', tool_name, tool_input });
 const shell = (command: string, tool = 'Bash'): JsonRecord => call(tool, { command });
@@ -13,7 +16,7 @@ const shell = (command: string, tool = 'Bash'): JsonRecord => call(tool, { comma
 /** The guard on a hook payload, as the shipped host reads it. */
 const passRecordReach = (payload: JsonRecord): string | undefined => reachOf(hookEventOf(payload), HOME);
 /** What the hook prints for a payload. */
-const passRecordGuardOutput = (payload: JsonRecord): string => replyText('tool-start', passRecordGuardReply(hookEventOf(payload), HOME));
+const passRecordGuardOutput = (payload: JsonRecord): string => replyText('tool-start', passRecordGuardReply(hookEventOf(payload), HOME, HOST_ROUTES));
 
 describe('passRecordReach', () => {
   it('names a file tool writing in the records folder, whatever its slashes, case or root', () => {
@@ -90,32 +93,46 @@ describe('passRecordReach', () => {
     assert.equal(passRecordReach({ tool_name: 'Bash', tool_input: { command: 1 } }), undefined);
     assert.equal(passRecordReach({ tool_input: { command: 'cat .git/local-ci/x.json' } }), undefined);
   });
+
+  it('passes a line that only runs teamrig view on a record, and refuses one that also writes (T7703)', () => {
+    assert.equal(passRecordReach(shell(`teamrig view ${RECORD}`)), undefined);
+    assert.equal(passRecordReach(shell('teamrig view .git\\local-ci --lines 1-20', 'PowerShell')), undefined);
+    for (const command of [`teamrig view ${RECORD} > ${RECORD}`, `teamrig view ${RECORD}; rm ${RECORD}`, `./teamrig view ${RECORD}`]) {
+      assert.equal(passRecordReach(shell(command)), `this Bash line names local-ci, the folder of the trees' pass records`, command);
+    }
+  });
 });
 
 describe('passRecordGuardReply', () => {
   it('refuses a call that reaches a record, with the reason', () => {
     const reach = `this Write writes ${RECORD}, in the folder of the trees' pass records`;
     assert.deepEqual(JSON.parse(passRecordGuardOutput(call('Write', { file_path: RECORD }))), {
-      hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: passRecordReason(reach) },
+      hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: passRecordReason(reach, HOST_ROUTES) },
     });
   });
 
   it('gives no reply for a call that does not, or an event with no call', () => {
     assert.equal(passRecordGuardOutput(shell('git status')), '');
-    assert.equal(passRecordGuardReply(hookEventOf(shell('git status')), HOME), undefined);
-    assert.equal(passRecordGuardReply(hookEventOf({ hook_event_name: 'PreToolUse' }), HOME), undefined);
+    assert.equal(passRecordGuardReply(hookEventOf(shell('git status')), HOME, HOST_ROUTES), undefined);
+    assert.equal(passRecordGuardReply(hookEventOf({ hook_event_name: 'PreToolUse' }), HOME, HOST_ROUTES), undefined);
   });
 
-  it('says what to do instead and that it is not to be routed around', () => {
-    const reason = passRecordReason('this Bash line names local-ci');
+  it("says what to do instead, naming teamrig view and the host's own read and search tools, and that it is not to be routed around (T7703)", () => {
+    const reason = passRecordReason('this Bash line names local-ci', HOST_ROUTES);
     assert.match(reason, /^teamrig pass-record guard: this Bash line names local-ci\. Only the repo's local runner writes a record/);
-    assert.match(reason, /read a record with the Read tool/);
+    assert.match(reason, /read a record with `teamrig view <path>` or the Read tool and search code with the Grep tool\./);
     assert.match(reason, /Do not retry this or route around it/);
+  });
+
+  it("names only teamrig view and a shell search on a host with no file tools of its own, never another host's tool (T7703)", () => {
+    const reason = passRecordReason('this Bash line names local-ci', undefined);
+    assert.match(reason, /read a record with `teamrig view <path>` and search code with a shell search/);
+    assert.doesNotMatch(reason, /Read tool|Grep tool/);
   });
 
   it('names the record a write reaches, or the folder a shell line names, for refusal triage (T7454)', () => {
     const reachedOf = (payload: JsonRecord): readonly string[] | undefined => {
-      const reply = passRecordGuardReply(hookEventOf(payload), HOME);
+      const reply = passRecordGuardReply(hookEventOf(payload), HOME, HOST_ROUTES);
       return reply?.verdict?.kind === 'deny' ? reply.verdict.reached : undefined;
     };
     assert.deepEqual(reachedOf(call('Write', { file_path: RECORD })), [RECORD]);

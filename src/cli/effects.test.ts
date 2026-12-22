@@ -102,6 +102,7 @@ const EXPECTED = {
   'idle-open': 'internal',
   who: 'read',
   read: 'read',
+  view: 'read',
   events: 'internal',
   serve: 'internal',
   sessions: 'read',

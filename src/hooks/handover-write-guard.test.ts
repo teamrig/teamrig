@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { JsonRecord } from '../core/guards.ts';
+import type { FileRoutes } from '../ports/host/index.ts';
 import { editEventOf, hookEventOf } from '../testing/host.ts';
 import { handoverWriteGuardReply, type HandoverWriteGuardEnv } from './handover-write-guard.ts';
 
@@ -27,10 +28,16 @@ const REAL: Readonly<Record<string, string>> = {
 interface GuardOptions {
   readonly session?: string | undefined;
   readonly reads?: string[];
+  /** The host's own file tools; a host that reads files through its shell has none. */
+  readonly fileRoutes?: FileRoutes | undefined;
 }
+
+/** A host with its own file read and search tools, as Claude Code's shape names them. */
+const HOST_ROUTES: FileRoutes = { read: 'the Read tool', search: 'the Grep tool' };
 
 function env(options: GuardOptions = { session: 'dev' }): HandoverWriteGuardEnv {
   return {
+    fileRoutes: 'fileRoutes' in options ? options.fileRoutes : HOST_ROUTES,
     cwd: 'C:/w',
     platform: 'win32',
     folders: [
@@ -68,6 +75,12 @@ describe('handoverWriteGuardReply', () => {
     const reason = await reasonOf(`${OWN}/lead.md`);
     assert.match(reason ?? '', /^teamrig handover guard: this Write writes C:\/u\/\.teamrig\/teams\/app\/handover\/lead\.md, not dev's own handover\./);
     assert.match(reason ?? '', /teamrig alone writes each <id>\.owner\.md.*Read a handover with the Read tool; do not retry this/);
+  });
+
+  it("names a shell read on a host with no file read tool of its own, never another host's tool nor teamrig view (T7703)", async () => {
+    const reason = await reasonOf(`${OWN}/lead.md`, env({ session: 'dev', fileRoutes: undefined }));
+    assert.match(reason ?? '', /Read a handover with a shell read \(cat, Get-Content\); do not retry this/);
+    assert.doesNotMatch(reason ?? '', /Read tool|teamrig view/);
   });
 
   it('names the handover it refused, for refusal triage (T7454)', async () => {

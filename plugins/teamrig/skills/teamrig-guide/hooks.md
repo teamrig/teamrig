@@ -1107,8 +1107,12 @@ one whose file sits in a `local-ci` folder; before a Bash or PowerShell call, on
 word of its own (`.git/local-ci/x.json`, `'local-ci'` in inline code, not `my-local-ci`), its reads too, since a
 shell line's writes cannot be told from its reads. A line of only teamrig record commands (`add`, `set`, `update`,
 `approve`, `inbox add`, every word known before it runs) is judged without its prose flags' values, so a note naming
-the folder is text the register stores; a redirection or any other program on the line is still judged. The Read and
-Grep tools stay open for reading a record and searching code. The reason: "teamrig pass-record guard: this Write writes .git/local-ci/x.json, in the folder of the trees' pass records. Only the repo's local runner writes a record, after every check passed on the tree (its pre-push hook, `ship.ts check`); one a session writes, moves or deletes would let a push or a merge skip the tree's tests. Run the repo's local checks instead; read a record with the Read tool and search code with the Grep tool. Do not retry this or route around it: a record that looks wrong goes to the lead."
+the folder is text the register stores; a redirection or any other program on the line is still judged. A line that
+does nothing but run `teamrig view <path>` (the bare `teamrig` program, every word known, no pipe, redirection or
+second command) passes too, as `view` only reads and masks secrets in what it prints; it reads a record on every AI
+CLI, and the host's own read and search tools (Claude Code's Read and Grep) stay open where it has them. The reason
+names `teamrig view` and the read and search tools of the host the call came from, or a shell search that names none
+of the folder on a host with none. On Claude Code: "teamrig pass-record guard: this Write writes .git/local-ci/x.json, in the folder of the trees' pass records. Only the repo's local runner writes a record, after every check passed on the tree (its pre-push hook, `ship.ts check`); one a session writes, moves or deletes would let a push or a merge skip the tree's tests. Run the repo's local checks instead; read a record with `teamrig view <path>` or the Read tool and search code with the Grep tool. Do not retry this or route around it: a record that looks wrong goes to the lead."
 
 It has no setting, and a missing or broken config keeps it on. It reads only the call, so it cannot see a script the
 line starts (`node write-record.js`), a path built when the line runs, or a write by a program that is not a Claude
@@ -1130,20 +1134,22 @@ terminal and `teamrig kit update --yes` write it. Before Claude runs a
 Write, Edit, MultiEdit or NotebookEdit call, `hook install-guard` refuses one whose file reaches a guarded place by any
 spelling (an 8.3 short name, trailing dots, a Git Bash drive, a link); before a Bash or PowerShell call, one whose line
 names a guarded place at all, its reads too, since a shell line's writes cannot be told from its reads. The kit's
-`teams/` folder and the Read tool stay open. A Windows data stream (`current.json:s`) counts as the file it is on, so
+`teams/` folder, a line that only runs `teamrig view <path>` (as for the pass-record guard) and the host's own read
+tool stay open. A Windows data stream (`current.json:s`) counts as the file it is on, so
 a word that only holds a colon, such as `--note "done: <kit home>/teams/t/x.md"`, passes; a device or share path
 that names a guarded part is refused, as no spelling check holds it to one file. A line that runs only `teamrig add`,
 `set`, `update`, `approve` or `inbox add`, every word written out, is read without its prose flags' values (`--note`,
 `--text`, `--proof` and the rest), so `teamrig set T1 --note 'rm ~/.teamrig/versions'` passes, while a redirection,
-a substitution, another program or `npx teamrig` keeps the whole line read. The reason: "teamrig install guard: this Write writes
+a substitution, another program or `npx teamrig` keeps the whole line read. The reason, on Claude Code: "teamrig install guard: this Write writes
 <kit home>/current.json. the teamrig install (<kit home>) is what every session's guards run from, so no session
-writes it: run `teamrig` from PATH, whose install and upgrade write it. Read it with the Read tool; do not retry this
-or route around it: the lead takes the change." For a hook file the writer is `teamrig setup hooks`; for teamrig's
+writes it: run `teamrig` from PATH, whose install and upgrade write it. Read it with `teamrig view <path>` or the Read tool; do not retry this
+or route around it: the lead takes the change." On another host it names that host's read tool, or only
+`teamrig view` where the host has none. For a hook file the writer is `teamrig setup hooks`; for teamrig's
 copied skills, `teamrig setup skills`.
 
 The same holds every plugin folder the team's config loads (`pluginDirs`), whole: anything in it may be a hook every
 session runs, so a write at or below the folder is refused, and so is a shell line naming it, one that only reads
-included: read a file there with the Read tool. A sibling whose name only starts the same (`kit-plugin-old`) stays
+included: read a file there with `teamrig view <path>` or the host's own read tool. A sibling whose name only starts the same (`kit-plugin-old`) stays
 open. Its writer in the reason: the owner updates it outside the sessions.
 
 It has no setting. Its kit and hook-file places read no team config, so a missing or broken config keeps them on; the
@@ -1163,7 +1169,7 @@ and `..`, case). The reason: "teamrig delivery guard: this Write writes <path>, 
 teamrig CLI writes the queue's files (its parked and detached runs, the host lock and its line, the ledger, the line
 samples, the pipeline freezes): the queue runs and learns from what they say. Use the commands that keep them
 (`teamrig queue`, `teamrig withdraw`, `teamrig pipeline`), and read a file with a read tool. Do not retry this or route around it: a file that looks wrong goes to the lead." The hand-written `ledger.md`
-stays open, as do the Read and Grep tools. It reads only file tools' calls, so a shell call opens no team config.
+stays open, as do the host's own read and search tools and shell reads. It reads only file tools' calls, so a shell call opens no team config.
 
 As the guard reads only the call, the queue checks again where it runs: before a parked step waits for its turn,
 `teamrig queue` puts its command through the same shell guards a typed line meets, bound to no session, and refuses
@@ -1182,7 +1188,7 @@ older teamrig kept it, and a start moves it from), a deeper path or the folder i
 <path>, ..." and names why: not the session's own handover, the handover's older place with where to write it now, or
 what the owner typed, which only teamrig writes. A tab not bound to a session of the team (its team config or
 roster did not load, or no session is bound) is refused every handover write, its own team's folder too, as it cannot
-tell whose handover a file is: fix the config, or bind the tab, before a refresh. Read a handover with the Read tool; one that looks wrong goes to its session or the lead. Like the
+tell whose handover a file is: fix the config, or bind the tab, before a refresh. Read a handover with the host's own read tool, or a shell read on a host with none (the guard refuses no shell line), which the reason names; one that looks wrong goes to its session or the lead. Like the
 delivery guard it reads only file tools' calls.
 
 ## Before a write or a shell command: the service-role guard
@@ -1214,20 +1220,20 @@ kit home passes. Like the install guard, it reads a line of only teamrig record 
 config path in a `--note` or `--ref` passes. On Windows a file tool's device path (`\\?\`, `\\.\`),
 share path or data stream naming a `config.json` is refused too, as no spelling check holds it to one file. An edit
 of the config's other keys stays open, and so
-does the Read tool. The reason names the keys the call changes: "teamrig config guard: this Edit changes roles, exec in the team config (...). Its owner-gated keys (...) are permissions or owner gates, the owner's to change: a service role's holders with `teamrig roles grant` or `revoke`, which ask the owner, the rest in the owner's own editor. ..."
+do a line that only runs `teamrig view <path>` and the host's own read tool, which the reason names. The reason names the keys the call changes: "teamrig config guard: this Edit changes roles, exec in the team config (...). Its owner-gated keys (...) are permissions or owner gates, the owner's to change: a service role's holders with `teamrig roles grant` or `revoke`, which ask the owner, the rest in the owner's own editor. ..."
 
 It holds each team's exec audit log (`teams/<team>/exec/audit.jsonl`) the same way: the log carries every privileged
 command's approval and the runtime pin's ([exec node-pin](commands.md#teamrig-exec-node-pin)), so a session's Write,
 Edit or MultiEdit of it, by any spelling of its path (a link and the 8.3 short name `AUDIT~1.JSO` included), and a
 shell line naming it (`exec/audit.jsonl`, or `audit.jsonl` run from a team's exec folder or on a line that names
-one, as `cd` into it first) are refused: "teamrig exec log guard: ... only teamrig exec appends to it". `teamrig exec status` and the Read tool read it.
+one, as `cd` into it first) are refused: "teamrig exec log guard: ... only teamrig exec appends to it". `teamrig exec status`, `teamrig view <path>` and the host's own read tool read it.
 
 It holds each team's folder of terminal host copies (`teams/<team>/terminal-hosts`) too: teamrig runs the copies there
 of the hosts the owner pinned ([owner pin](commands.md#teamrig-owner-pin)), and a host may open a file of its copy
 after teamrig checked it. A session's Write, Edit, MultiEdit or NotebookEdit of a path in it, through a link or by its
 short name `TERMIN~1` too, and a shell line that names it with a team's folder in reach (a `teams/` path, `.teamrig` or
 `TEAMRIG_HOME` on the line, or run from the kit home or a folder in `teams`) or that runs in it, a read included, are
-refused: "teamrig host copies guard: ... only teamrig itself writes there". The Read tool reads it.
+refused: "teamrig host copies guard: ... only teamrig itself writes there". `teamrig view <path>` and the host's own read tool read it.
 
 It has no setting, and a broken config keeps it on: the file is found and read again at each call. Like the
 pass-record guard it reads only the call, so it cannot see a script the line starts that writes the file: while

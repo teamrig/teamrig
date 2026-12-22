@@ -7,6 +7,7 @@ import { toolCallShape } from '../adapters/hosts/opencode/tool-call.ts';
 describe('an OpenCode shell redirection write', () => {
   const bridge = hookBridge(toolCallShape('linux'));
   const env: InstallGuardEnv = {
+    fileRoutes: toolCallShape('linux').fileRoutes,
     cwd: '/srv/w',
     home: '/srv/u',
     platform: 'linux',

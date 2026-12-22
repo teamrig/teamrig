@@ -4346,6 +4346,42 @@ Output:
 teamrig serve runs at http://127.0.0.1:52144/; Ctrl-C ends it
 ```
 
+### teamrig view
+
+Reads a file in a place teamrig's guards keep a shell line from naming at all, since a line's writes cannot be told
+from its reads: teamrig's install in the kit home, a team's config and exec log, its copies of its pinned terminal
+hosts, and the pass records in a repository's `.git/local-ci` folder. A refusal that keeps your shell from one of
+them names `teamrig view <path>` and your AI CLI's own file tool, either of which reads it.
+
+- It prints the file as numbered lines, `<number>`, a tab, then the line, with any secret masked as the secret guard
+  masks a tool's output; a folder prints its entry names.
+- One run prints at most 2000 lines or 256 KB, then `[cut at line <n>: read on with --lines <n>-<m>]`; it reads at
+  most the first 8 MiB of a file and says so after its lines.
+- A path in none of those places is refused with `REFUSED ... read it with your AI CLI's own file tool.` and exit 2,
+  and so is a link in one of them that leads out of it: the path is judged by where it really leads. A path where
+  nothing is gives `REFUSED nothing is at <path>`. A `--lines` not of the form `<first>-<last>` from 1, or a `--grep`
+  that is no regular expression, is a usage error, exit 64.
+- It writes nothing but the rotation task a masked secret files, named on stderr.
+
+Flags:
+
+- `--lines <first>-<last>`: keeps only those lines, counted from 1.
+- `--grep <pattern>`: keeps only the lines matching that regular expression, case ignored. With `--lines`, it keeps
+  the lines in the range that match.
+- `--session <id|name>`: the session a masked secret's rotation task is filed for.
+
+Example:
+
+```sh
+teamrig view ~/.teamrig/teams/app/config.json --grep secretGuard
+```
+
+Output:
+
+```text
+41	  "secretGuard": {
+```
+
 ### teamrig sessions
 
 Prints each session: running, with the memory its Claude Code's process tree holds (its helpers, shells and MCP

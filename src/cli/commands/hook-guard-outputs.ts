@@ -1,5 +1,6 @@
 import type { HookEvent, HookReply } from '../../ports/host/index.ts';
 import { passRecordGuardReply } from '../../hooks/pass-record-guard.ts';
+import { fileRoutesOf } from '../host.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { dbWriteGuardReplyOf } from './hook-db-write-guard.ts';
 import { execGuardReplyOf } from './hook-exec-guard.ts';
@@ -25,5 +26,5 @@ export async function bashGuardAnswersOf(runtime: CliRuntime, guard: GuardLoad, 
     serviceRoleGuardReplyOf(runtime, guard, event),
     installGuardReplyOf(runtime, event, () => Promise.resolve(guard)),
   ]);
-  return [...answers, secretGuardReplyOf(runtime, guard, event), passRecordGuardReply(event, runtime.userHome)];
+  return [...answers, secretGuardReplyOf(runtime, guard, event), passRecordGuardReply(event, runtime.userHome, fileRoutesOf(runtime))];
 }

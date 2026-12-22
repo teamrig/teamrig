@@ -2,13 +2,15 @@ import { posix, win32 } from 'node:path';
 import { CONFIG_GUARD_KEYS } from '../config/owner-gated.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import type { ProgramsContext } from '../package-guard/programs.ts';
-import type { EditCall, EditedFile, HookEvent, HookReply, TextChange, TextReplacement } from '../ports/host/index.ts';
+import type { EditCall, EditedFile, FileRoutes, HookEvent, HookReply, TextChange, TextReplacement } from '../ports/host/index.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 import { opaqueGuardedWords, runsOfReadings, teamrigLaunchOf } from './exec-guard.ts';
 import { aliasFormOf, nativePathOf, openedNameOf, samePathKey } from './path-spelling.ts';
 import { hostCopiesRefusalOf, isHostCopy, namesHostCopies } from './host-copies-guard.ts';
 import { heldBack, refusal } from './permission.ts';
+import { readRouteOf } from './read-route.ts';
 import { namesTeamConfig, TEAM_CONFIG_FILE } from './team-config-line.ts';
+import { isLoneTeamrigView } from './teamrig-view-line.ts';
 
 /**
  * The service-role guard (T2984, security condition C2): a service role lets its holders run a few teamrig commands
@@ -19,14 +21,14 @@ import { namesTeamConfig, TEAM_CONFIG_FILE } from './team-config-line.ts';
  * folders a launch loads; and the retired keys an older teamrig still acts on)
  * is refused: a file tool whose result changes one in any team's config, or cannot be read, by any spelling that
  * reaches the file (T2984), and a shell line that may name a team config file at all (`namesTeamConfig`, #2199),
- * since a shell line's writes cannot be told from its reads (the Read tool stays open). The config's other keys stay a
+ * since a shell line's writes cannot be told from its reads (`teamrig view` and the host's file read tool stay open). The config's other keys stay a
  * session's to edit. Like the pass-record guard it reads only the call: a script the session writes and starts still reaches the file, as
  * sessions and the owner share one account (stopgap T791). A teamrig call whose subcommand is only known when it runs,
  * and a shell fed by a pipe, are the exec guard's to refuse.
  *
  * It holds a team's exec audit log the same way (#870): the log carries every privileged command's approval and the
  * runtime pin's, so a session's file tool writing it, by any spelling that reaches it, and a shell line naming it are
- * refused; only `teamrig exec` appends to it, and `teamrig exec status` and the Read tool read it. And it holds each
+ * refused; only `teamrig exec` appends to it, and `teamrig exec status`, `teamrig view` and the host's file read tool read it. And it holds each
  * team's folder of checked terminal host copies (`host-copies-guard.ts`, #2282), which teamrig runs.
  */
 
@@ -44,13 +46,15 @@ export interface ServiceRoleGuardEnv {
   readonly readConfig: (path: string) => Promise<string | undefined>;
   /** The real path of an existing path (links and case resolved), or undefined when nothing is there. */
   readonly canonical: (path: string) => Promise<string | undefined>;
+  /** The host's file read and search tools, which a refusal names; undefined on a host that reads files through its shell. */
+  readonly fileRoutes: FileRoutes | undefined;
 }
 
 /** A team config's file name, or its 8.3 short name (`CONFIG~1.JSO`), as a path's last segment. */
 const CONFIG_NAME = /^config(?:\.json|~\d+\.jso)$/i;
 
 /** A team's exec audit log by its tail, on a path in its compare form: `teams/<team>/exec/audit.jsonl`, its 8.3 short name too. */
-const EXEC_LOG_FILE = /(?:^|\/)teams\/+[^/]+\/+exec\/+audit(?:\.jsonl|~\d+\.jso)$/i;
+export const EXEC_LOG_FILE = /(?:^|\/)teams\/+[^/]+\/+exec\/+audit(?:\.jsonl|~\d+\.jso)$/i;
 
 /** The exec audit log's file name, or its 8.3 short name, as a path's last segment. */
 const EXEC_LOG_NAME = /^audit(?:\.jsonl|~\d+\.jso)$/i;
@@ -119,11 +123,11 @@ function namesExecLog(command: string, cwd: string, env: ServiceRoleGuardEnv): b
   return EXEC_LOG_WORD.test(command) || (inExecFolder && EXEC_LOG_BARE.test(command));
 }
 
-function execLogRefusalOf(reach: string): string {
+function execLogRefusalOf(reach: string, routes: FileRoutes | undefined): string {
   return (
     `teamrig exec log guard: ${reach}. The exec audit log is hash-chained and only teamrig exec appends to it; its ` +
     "approvals, a runtime pin's (teamrig exec node-pin) too, are the security reviewer's, so a line a session writes by " +
-    'hand has none and breaks or fails the chain. Read it with teamrig exec status or the Read tool, and do not retry ' +
+    `hand has none and breaks or fails the chain. Read it with \`teamrig exec status\` or ${readRouteOf(routes)}, and do not retry ` +
     'this or route around it: a log that looks wrong goes to the lead.'
   );
 }
@@ -199,12 +203,12 @@ const ROLE_CHANGE_ASK =
   'whatever --yes says. The owner runs it from their own terminal, where a grant first shows what its commands ' +
   'reach, pull requests and outside authors included; a session puts the change to its lead.';
 
-function editRefusalOf(reach: string): string {
+function editRefusalOf(reach: string, routes: FileRoutes | undefined): string {
   return (
     `teamrig config guard: ${reach}. Its owner-gated keys (${CONFIG_GUARD_KEYS.map((keyPath) => keyPath.join('.')).join(', ')}) ` +
     'are permissions or owner gates, the owner\'s to change: a service role\'s holders with `teamrig roles grant` or ' +
     '`revoke`, which ask the owner, the rest in the owner\'s own editor. Change the config\'s other keys without touching ' +
-    'them, read it with the Read tool, and do not retry this or route around it: the lead puts the change to the owner.'
+    `them, read it with ${readRouteOf(routes)}, and do not retry this or route around it: the lead puts the change to the owner.`
   );
 }
 
@@ -226,14 +230,14 @@ async function editedFileReach(call: EditCall, file: EditedFile, cwd: string, en
 async function editReply(call: EditCall, cwd: string, env: ServiceRoleGuardEnv): Promise<HookReply | undefined> {
   for (const file of call.files) {
     if (file.path !== undefined && (await isExecLog(file.path, cwd, env))) {
-      return refusal(execLogRefusalOf(`this ${call.name} writes ${file.path}, a team's exec audit log`), [file.path]);
+      return refusal(execLogRefusalOf(`this ${call.name} writes ${file.path}, a team's exec audit log`, env.fileRoutes), [file.path]);
     }
     if (file.path !== undefined && (await isHostCopy(file.path, cwd, env))) {
-      return refusal(hostCopiesRefusalOf(`this ${call.name} writes ${file.path}, in a team's terminal-hosts folder`), [file.path]);
+      return refusal(hostCopiesRefusalOf(`this ${call.name} writes ${file.path}, in a team's terminal-hosts folder`, env.fileRoutes), [file.path]);
     }
     const reach = await editedFileReach(call, file, cwd, env);
     if (reach !== undefined) {
-      return refusal(editRefusalOf(reach), file.path === undefined ? undefined : [file.path]);
+      return refusal(editRefusalOf(reach, env.fileRoutes), file.path === undefined ? undefined : [file.path]);
     }
   }
   return undefined;
@@ -250,20 +254,21 @@ export async function serviceRoleGuardReply(event: HookEvent, env: ServiceRoleGu
   if (call?.kind === 'edit') {
     return editReply(call, cwd, env);
   }
-  if (call?.kind !== 'shell' || call.command === undefined) {
+  // `teamrig view` only reads, only in the guarded places, so a line that runs it alone is no write (T7703).
+  if (call?.kind !== 'shell' || call.command === undefined || isLoneTeamrigView(call)) {
     return undefined;
   }
   if (namesExecLog(call.command, cwd, env)) {
-    return refusal(execLogRefusalOf(`this ${call.name} line names a team's exec audit log, and a shell line's writes cannot be told from its reads`));
+    return refusal(execLogRefusalOf(`this ${call.name} line names a team's exec audit log, and a shell line's writes cannot be told from its reads`, env.fileRoutes));
   }
   if (namesHostCopies([call.command, ...call.readings], cwd, env)) {
-    return refusal(hostCopiesRefusalOf(`this ${call.name} line names a team's terminal-hosts folder or runs in it, and a shell line's writes cannot be told from its reads`));
+    return refusal(hostCopiesRefusalOf(`this ${call.name} line names a team's terminal-hosts folder or runs in it, and a shell line's writes cannot be told from its reads`, env.fileRoutes));
   }
   const context: ProgramsContext = { cwd, home: env.home, dialect: call.dialect };
   const runs = runsOfReadings(call.readings, context);
   const line = { command: call.command, readings: call.readings, dialect: call.dialect, runs, cwd };
   if (env.configPath !== undefined && (await namesTeamConfig(line, { ...env, configPath: env.configPath }))) {
-    return refusal(editRefusalOf(`this ${call.name} line names the team config file, and a shell line's writes cannot be told from its reads`));
+    return refusal(editRefusalOf(`this ${call.name} line names the team config file, and a shell line's writes cannot be told from its reads`, env.fileRoutes));
   }
   const changes =
     runs.programs.some((run) => {

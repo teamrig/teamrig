@@ -1,7 +1,9 @@
-import type { HookEvent, HookReply, ShellCall } from '../ports/host/index.ts';
+import type { FileRoutes, HookEvent, HookReply, ShellCall } from '../ports/host/index.ts';
 import { PASS_RECORD_FOLDER } from '../push-guard/pass-record.ts';
 import { refusal } from './permission.ts';
+import { readRouteOf, searchRouteOf } from './read-route.ts';
 import { recordWordsOfLine } from './record-prose.ts';
+import { isLoneTeamrigView } from './teamrig-view-line.ts';
 
 /**
  * The pass-record guard: a tree's pass record (src/push-guard/pass-record.ts) lets a push or a merge skip the checks
@@ -15,6 +17,11 @@ import { recordWordsOfLine } from './record-prose.ts';
 
 /** A path with the records' folder as one of its folders, either slash, any case. */
 const IN_RECORD_FOLDER = new RegExp(`(^|[\\\\/])${PASS_RECORD_FOLDER}[\\\\/]`, 'i');
+
+/** True when the path has the records' folder as one of its folders: a record, or anything else in that folder. */
+export function inPassRecordFolder(path: string): boolean {
+  return IN_RECORD_FOLDER.test(path);
+}
 
 /** The folder's name as a word of its own: `.git/local-ci/x.json`, `'local-ci'`, not `my-local-ci`. */
 const NAMES_RECORD_FOLDER = new RegExp(`(?<![\\w-])${PASS_RECORD_FOLDER}(?![\\w-])`, 'i');
@@ -47,7 +54,8 @@ function passRecordHitOf(event: HookEvent, home: string): PassRecordHit | undefi
     const path = call.files.map((file) => file.path).find((each) => each !== undefined && IN_RECORD_FOLDER.test(each));
     return path === undefined ? undefined : { reached: path, reach: `this ${call.name} writes ${path}, in the folder of the trees' pass records` };
   }
-  if (call?.kind === 'shell') {
+  // `teamrig view` only reads, only in the guarded places, so a line that runs it alone is no write (T7703).
+  if (call?.kind === 'shell' && !isLoneTeamrigView(call)) {
     const named = judgedTexts(call, event.cwd, home).some((text) => NAMES_RECORD_FOLDER.test(text));
     return named ? { reached: PASS_RECORD_FOLDER, reach: `this ${call.name} line names ${PASS_RECORD_FOLDER}, the folder of the trees' pass records` } : undefined;
   }
@@ -59,21 +67,24 @@ export function passRecordReach(event: HookEvent, home: string): string | undefi
   return passRecordHitOf(event, home)?.reach;
 }
 
-/** Why the call is refused, with what to do instead. */
-export function passRecordReason(reach: string): string {
+/**
+ * Why the call is refused, with what to do instead: the read and search routes of the host the call came from
+ * (`routes`, undefined on a host that reads files through its shell).
+ */
+export function passRecordReason(reach: string, routes: FileRoutes | undefined): string {
   return (
     `teamrig pass-record guard: ${reach}. Only the repo's local runner writes a record, after every check passed on ` +
     'the tree (its pre-push hook, `ship.ts check`); one a session writes, moves or deletes would let a push or a merge ' +
-    "skip the tree's tests. Run the repo's local checks instead; read a record with the Read tool and search code with " +
-    'the Grep tool. Do not retry this or route around it: a record that looks wrong goes to the lead.'
+    `skip the tree's tests. Run the repo's local checks instead; read a record with ${readRouteOf(routes)} and search ` +
+    `code with ${searchRouteOf(routes)}. Do not retry this or route around it: a record that looks wrong goes to the lead.`
   );
 }
 
 /**
  * The reply to a file write or a shell call about to run: a refusal when it reaches the pass records, else none.
- * `home` is the user's home, where a `~` in the line's program words points.
+ * `home` is the user's home, where a `~` in the line's program words points; `routes` the host's file tools.
  */
-export function passRecordGuardReply(event: HookEvent, home: string): HookReply | undefined {
+export function passRecordGuardReply(event: HookEvent, home: string, routes: FileRoutes | undefined): HookReply | undefined {
   const hit = passRecordHitOf(event, home);
-  return hit === undefined ? undefined : refusal(passRecordReason(hit.reach), [hit.reached]);
+  return hit === undefined ? undefined : refusal(passRecordReason(hit.reach, routes), [hit.reached]);
 }

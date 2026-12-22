@@ -1,5 +1,7 @@
 import { posix, win32 } from 'node:path';
+import type { FileRoutes } from '../ports/host/index.ts';
 import { nativePathOf, samePathKey } from './path-spelling.ts';
+import { readRouteOf } from './read-route.ts';
 import { kitHomeOf } from './team-config-line.ts';
 
 /**
@@ -77,10 +79,10 @@ export function namesHostCopies(texts: readonly string[], cwd: string, env: Host
   return atKitHome || IN_TEAMS.test(here) || texts.some((text) => TEAM_REACH.test(text));
 }
 
-export function hostCopiesRefusalOf(reach: string): string {
+export function hostCopiesRefusalOf(reach: string, routes: FileRoutes | undefined): string {
   return (
     `teamrig host copies guard: ${reach}. The folder holds the checked copies of the terminal hosts the owner pinned, ` +
-    'which teamrig runs, so only teamrig itself writes there. Read a file of it with the Read tool, and do not retry ' +
+    `which teamrig runs, so only teamrig itself writes there. Read a file of it with ${readRouteOf(routes)}, and do not retry ` +
     'this or route around it: a copy that looks wrong goes to the lead.'
   );
 }

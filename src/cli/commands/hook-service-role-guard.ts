@@ -1,5 +1,6 @@
 import { serviceRoleGuardReply } from '../../hooks/service-role-guard.ts';
 import type { HookEvent, HookReply } from '../../ports/host/index.ts';
+import { fileRoutesOf } from '../host.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { guardHook } from './hook-guard-command.ts';
 import type { GuardLoad } from './hook-guard-load.ts';
@@ -18,6 +19,7 @@ export function serviceRoleGuardReplyOf(runtime: CliRuntime, guard: GuardLoad, e
     configPath: guard.kit?.load.path,
     readConfig: (path) => runtime.files.read(path),
     canonical: (path) => runtime.worktrees.files.canonical(path),
+    fileRoutes: fileRoutesOf(runtime),
   });
 }
 

@@ -3,6 +3,7 @@ import { deliveryWriteGuardReply, deliveryWritePlacesOf, writesAFile } from '../
 import { handoverWriteGuardReply, type HandoverFolder } from '../../hooks/handover-write-guard.ts';
 import { passRecordGuardReply } from '../../hooks/pass-record-guard.ts';
 import type { HookEvent, HookReply } from '../../ports/host/index.ts';
+import { fileRoutesOf } from '../host.ts';
 import { openKit, type Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { teamsFolderOf } from '../tree.ts';
@@ -50,6 +51,7 @@ export async function handoverWriteGuardReplyOf(runtime: CliRuntime, guard: Guar
       const identity = await tabIdentityOf(runtime, kit, event.session ?? null);
       return identity.kind === 'bound' ? identity.session : undefined;
     },
+    fileRoutes: fileRoutesOf(runtime),
   });
 }
 
@@ -60,7 +62,7 @@ export async function handoverWriteGuardReplyOf(runtime: CliRuntime, guard: Guar
  * config.
  */
 export async function passRecordGuardReplyOf(runtime: CliRuntime, event: HookEvent, guard: () => Promise<GuardLoad | undefined>): Promise<HookReply | undefined> {
-  const passRecord = passRecordGuardReply(event, runtime.userHome);
+  const passRecord = passRecordGuardReply(event, runtime.userHome, fileRoutesOf(runtime));
   if (passRecord !== undefined || !writesAFile(event)) {
     return passRecord;
   }

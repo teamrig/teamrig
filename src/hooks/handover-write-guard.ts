@@ -1,7 +1,8 @@
 import { posix } from 'node:path';
-import type { EditCall, HookEvent, HookReply } from '../ports/host/index.ts';
+import type { EditCall, FileRoutes, HookEvent, HookReply } from '../ports/host/index.ts';
 import { nativePathOf } from './path-spelling.ts';
 import { refusal } from './permission.ts';
+import { openReadRouteOf } from './read-route.ts';
 import { folderKeySource, folderKeysOf, keyOf, openedPathOf, pathsOf, realKeyOf, segmentPattern, suffixPattern, unheldAliasOf, type PlaceKeyEnv } from './place-keys.ts';
 
 /**
@@ -31,6 +32,8 @@ export interface HandoverWriteGuardEnv extends PlaceKeyEnv {
    * overwrite a teammate's next steps (security T6677, T6680).
    */
   readonly session: () => Promise<string | undefined>;
+  /** The host's file read and search tools, which a refusal names; undefined on a host that reads files through its shell. */
+  readonly fileRoutes: FileRoutes | undefined;
 }
 
 /** The name ending of the file teamrig alone writes: what the owner typed, which a fresh start acts on. */
@@ -102,12 +105,12 @@ function namesHandoverFolder(path: string, env: HandoverWriteGuardEnv): boolean 
   return names.length > 0 && path.split(/[\\/]+/).some((segment) => pattern.test(segment.split(':')[0] ?? ''));
 }
 
-function reasonOf(tool: string, path: string, what: string): string {
+function reasonOf(tool: string, path: string, what: string, routes: FileRoutes | undefined): string {
   return (
     `teamrig handover guard: this ${tool} writes ${path}, ${what}. A session writes only its own handover (<id>/<id>.md) in ` +
     "its team's handover folder; teamrig alone writes each <id>.owner.md, what the owner typed, which a fresh start " +
-    "acts on as the owner's words. Read a handover with the Read tool; do not retry this or route around it: one that " +
-    'looks wrong goes to its session or the lead.'
+    `acts on as the owner's words. Read a handover with ${openReadRouteOf(routes)}; do not retry this or route around it: ` +
+    'one that looks wrong goes to its session or the lead.'
   );
 }
 
@@ -137,7 +140,7 @@ async function editReply(call: EditCall, cwd: string, env: HandoverWriteGuardEnv
     }
     const refused = await pathRefusal(path, cwd, session, env);
     if (refused !== undefined) {
-      return refusal(reasonOf(call.name, path, refused), [path]);
+      return refusal(reasonOf(call.name, path, refused, env.fileRoutes), [path]);
     }
   }
   return undefined;
