@@ -1008,34 +1008,7 @@ export async function sessionStart(args: ParsedArgs, runtime: CliRuntime): Promi
     writeReply(runtime, 'session-start', sessionStartReply(await helperContextOf(runtime, kit, event?.session, helper.agentType)));
     return EXIT.ok;
   }
-  const parts: TeamParts =
-    kit.load.status === 'loaded'
-      ? await teamPartsOf(runtime, kit, kit.load.config, event ?? UNKNOWN_START)
-      : {
-          recordNote: undefined,
-          modesNote: undefined,
-          envBindNote: undefined,
-          teamRules: [],
-          keptRulesAbove: [],
-          delegated: false,
-          renames: [],
-          titleNote: undefined,
-          refreshNote: undefined,
-          liveTasksNote: undefined,
-          modelNote: undefined,
-          verifyNote: undefined,
-          duplicateNote: undefined,
-          worktreeNote: undefined,
-          treeNote: undefined,
-          autoModeNote: undefined,
-          session: undefined,
-          sessionInEnv: false,
-          tree: undefined,
-        };
-  const rules = sessionStartContext({ team: found.team, load: kit.load, ...parts, command: KIT_NAME, platform: runtime.platform, clock: rulesClockOf(runtime) });
-  // A resumed or compacted session's transcript tells the restriction its last turn ran under; a new one's tells none yet.
-  const restriction = event === undefined ? undefined : await restrictionOfEvent(runtime, event);
-  const context = restriction === undefined ? rules : `${rules}\n${restrictionLine(restriction, KIT_NAME)}`;
+  const { context, parts } = await startContextOf(runtime, kit, found.team, event);
   const requirementsNote = await requirementsNoteOnce({
     // The status line an opening session shows names what the node and git steps find: the note keeps the rest.
     problems: (await runtime.requirements.problems()).filter((problem) => !opens || !shownByInstallSteps(problem)),
@@ -1051,6 +1024,49 @@ export async function sessionStart(args: ParsedArgs, runtime: CliRuntime): Promi
   const status = opens ? await statusNoticeOf(runtime, { kind: 'team', team: found.team, seat: startSeatOf(kit, parts) }, { kind: 'found', team: found.team, load: kit.load }, kit) : undefined;
   writeReply(runtime, 'session-start', sessionStartReply(context, [status, parts.duplicateNote, parts.modelNote, parts.recordNote, parts.modesNote, parts.envBindNote, requirementsNote]));
   return EXIT.ok;
+}
+
+/** A start's team parts where the team config does not load: no session is known, and nothing is bound or recorded. */
+const UNLOADED_PARTS: TeamParts = {
+  recordNote: undefined,
+  modesNote: undefined,
+  envBindNote: undefined,
+  teamRules: [],
+  keptRulesAbove: [],
+  delegated: false,
+  renames: [],
+  titleNote: undefined,
+  refreshNote: undefined,
+  liveTasksNote: undefined,
+  modelNote: undefined,
+  verifyNote: undefined,
+  duplicateNote: undefined,
+  worktreeNote: undefined,
+  treeNote: undefined,
+  autoModeNote: undefined,
+  session: undefined,
+  sessionInEnv: false,
+  tree: undefined,
+};
+
+/** What a session's start gives the model: its rules and, from a transcript that tells it, the restriction its last turn ran under. */
+interface StartContext {
+  readonly context: string;
+  /** The team parts the rules came from, with the start's notes for the person. */
+  readonly parts: TeamParts;
+}
+
+/**
+ * A session's start in team `team` (`teamPartsOf`, with its side effects: the session record, bindings, the turn log),
+ * and the context it gives the model. The SessionStart hook runs it, and the prompt hook of a tab whose start that hook
+ * missed (T7644).
+ */
+async function startContextOf(runtime: CliRuntime, kit: Kit, team: string, event: HookEvent | undefined): Promise<StartContext> {
+  const parts = kit.load.status === 'loaded' ? await teamPartsOf(runtime, kit, kit.load.config, event ?? UNKNOWN_START) : UNLOADED_PARTS;
+  const rules = sessionStartContext({ team, load: kit.load, ...parts, command: KIT_NAME, platform: runtime.platform, clock: rulesClockOf(runtime) });
+  // A resumed or compacted session's transcript tells the restriction its last turn ran under; a new one's tells none yet.
+  const restriction = event === undefined ? undefined : await restrictionOfEvent(runtime, event);
+  return { context: restriction === undefined ? rules : `${rules}\n${restrictionLine(restriction, KIT_NAME)}`, parts };
 }
 
 /** What the TEAM install step says where no pointer names a team: the status line says "no team yet" in its place. */
