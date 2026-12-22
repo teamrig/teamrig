@@ -28,6 +28,11 @@ interface ToolCallBase {
   readonly input: JsonRecord;
   /** The host's id of this one call, where it gives one. */
   readonly id?: string | undefined;
+  /**
+   * True for a call the host runs in the background, whose end a later notification reports; unset where the call
+   * waits for its answer or the host runs nothing in the background.
+   */
+  readonly background?: true | undefined;
   /** What the tool answered, on the events that come after it ran. */
   readonly response?: unknown;
   /**
@@ -122,6 +127,7 @@ export interface WebCall extends ToolCallBase {
 /** A helper agent started. */
 export interface HelperCall extends ToolCallBase {
   readonly kind: 'helper';
+  /** The agent type the helper runs: the one the call names, else the host's default; undefined where neither is known. */
   readonly type: string | undefined;
 }
 
