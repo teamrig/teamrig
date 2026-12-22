@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.597.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.597.0...teamrig-v0.597.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **queue:** a waiter passes over another step being admitted once its wait was told, so the log no longer flaps every poll (T7666) ([fa5c80e](https://github.com/teamrig/teamrig/commit/fa5c80e59d7e4178504f1aa2ad46d599ce40a0be))
+
 ## [0.597.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.596.0...teamrig-v0.597.0) (2026-12-22)
 
 
