@@ -2,6 +2,7 @@ import type { ProgramRun } from '../package-guard/programs.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
 import type { SecretFinding } from './findings.ts';
 import type { GitGrepSearch, GitPicks } from './git-picks.ts';
+import { gitStartOf } from './git-start.ts';
 import { fileOperands, gitGrepOperands, gitGrepRevisions } from './operands.ts';
 import { BY_NAME, FROM_DISK, wordPath, type KeySource, type WordPlace, type WordReading } from './paths.ts';
 import type { SecretRules } from './rules.ts';
@@ -118,9 +119,9 @@ interface Judging {
   readonly source: KeySource;
 }
 
-/** The secret file each text may name. */
-function namedFindings(texts: readonly string[], run: ProgramRun, rules: SecretRules, { reading, source }: Judging): SecretFinding[] {
-  const place: WordPlace = { dialect: run.dialect, dir: run.dir, home: rules.home };
+/** The secret file each text may name, a relative one read from `dir`. */
+function namedFindings(texts: readonly string[], run: ProgramRun, rules: SecretRules, { reading, source }: Judging, dir = run.dir): SecretFinding[] {
+  const place: WordPlace = { dialect: run.dialect, dir, home: rules.home };
   return texts.flatMap((text): SecretFinding[] => {
     if (ENVIRON.test(text)) {
       return [{ kind: 'environment' }];
@@ -133,14 +134,17 @@ function namedFindings(texts: readonly string[], run: ProgramRun, rules: SecretR
  * The secret files a git call prints, judged by name: it prints a revision, or a diff against one, not only the
  * working file the content check would read. The pathspecs of a `git grep` whose text may name a secret are dropped
  * when git lists the tracked files that search reads and none is a secret; the ask runs only then, so a line whose
- * text passes starts no git.
+ * text passes starts no git. Each is read from where git starts the subcommand: a `-C` the guard follows moves it
+ * (git-start.ts); with any other option before the subcommand the search is not asked about.
  */
 function gitFindings(run: ProgramRun, rules: SecretRules, picks: GitPicks): SecretFinding[] {
-  const named = gitNamed(run.args);
-  const bySpec = namedFindings(named.pathspecs, run, rules, GIT_NAMED);
-  const settled = bySpec.length > 0 && named.search !== undefined && run.dir !== undefined ? picks.files(run.dir, named.search) : undefined;
+  const start = gitStartOf(run, rules.home);
+  const dir = start?.dir ?? run.dir;
+  const named = gitNamed(run.args, start !== undefined);
+  const bySpec = namedFindings(named.pathspecs, run, rules, GIT_NAMED, dir);
+  const settled = bySpec.length > 0 && named.search !== undefined && start !== undefined ? picks.files(start.dir, named.search) : undefined;
   const picksSecret = settled === undefined || settled.some((file) => rules.paths.listed(file, BY_NAME));
-  return [...namedFindings(named.before, run, rules, GIT_NAMED), ...(picksSecret ? bySpec : [])];
+  return [...namedFindings(named.before, run, rules, GIT_NAMED, dir), ...(picksSecret ? bySpec : [])];
 }
 
 /** The texts a word may name a file by: the word, a `--file=x` option's value, `dd if=x`; never a bare option. */
@@ -172,9 +176,10 @@ const NOTHING_NAMED: GitNamed = { before: [], pathspecs: [], search: undefined }
 /**
  * What a git call prints by name: each path and `rev:path` of `show`, `diff`, `blame` and their kind, and those of
  * `log` with a patch option; after `--`, each pathspec's pattern, none for one that excludes. A diff with no path, or
- * a search, may print a tracked secret it never names: a gap.
+ * a search, may print a tracked secret it never names: a gap. `followed` says the options before the subcommand are
+ * ones the guard follows, so a `git grep`'s search can be asked about.
  */
-function gitNamed(args: readonly ShellWord[]): GitNamed {
+function gitNamed(args: readonly ShellWord[], followed: boolean): GitNamed {
   const texts = args.map((arg) => arg.text);
   let index = 0;
   let literal = false;
@@ -200,7 +205,7 @@ function gitNamed(args: readonly ShellWord[]): GitNamed {
     }),
     // After `--` git reads every word as a path, never a revision or an option.
     pathspecs: pathspecs.flatMap((text) => (literal ? [text] : pathspecPattern(text))),
-    search: subcommand === 'grep' && index === 0 && end !== -1 ? grepSearchOf(restWords, pathspecs) : undefined,
+    search: subcommand === 'grep' && followed && end !== -1 ? grepSearchOf(restWords, pathspecs) : undefined,
   };
 }
 
@@ -208,7 +213,7 @@ function gitNamed(args: readonly ShellWord[]): GitNamed {
 const GREP_UNSETTLED = ['--untracked', '--no-index', '--recurse-submodules'];
 
 /**
- * The search a `git grep` (with no git option before it) runs, for git to list its files: its revisions, whether it
+ * The search a `git grep` (with only options the guard follows before it) runs, for git to list its files: its revisions, whether it
  * searches the index, and its pathspecs. Undefined where our ask could differ from the line's: an option that reads
  * untracked files, files outside the repository or submodules, or a revision holding `:` (a `rev:path` names a file,
  * not a tree). Any abbreviation of `--cached` counts as it, as git takes one.
