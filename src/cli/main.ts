@@ -18,6 +18,7 @@ const argv = process.argv.slice(2);
 const code = await routeEntry(argv, {
   isServed: isServedHook,
   readStdin: () => text(process.stdin),
+  // Own process on purpose: this hook process is the caller the service runs the hook for, so its values are sent.
   ask: (line, stdin) => nodeAskServe(line, stdin, { env: process.env, cwd: process.cwd(), callerPid: process.pid, parentPid: process.ppid, userHome: homedir() }),
   runCli: async (line, readStdin) => {
     const { runWithNode } = await import('./node-main.ts');
