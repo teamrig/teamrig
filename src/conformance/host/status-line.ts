@@ -137,7 +137,7 @@ export function nothingStatusLine(): StatusLineSubject {
  * by writing settings with no status line in them.
  */
 export function yesStatusLine(): StatusLineSubject {
-  const reading: StatusReading = { sessionId: 'session', cwd: '/', agentName: 'agent', model: 'model', effort: 'max', hostVersion: '1.0.0', costUsd: 1, contextUsedPct: 1, contextInputTokens: 1 };
+  const reading: StatusReading = { sessionId: 'session', cwd: '/', agentName: 'agent', model: 'model', effort: 'max', hostVersion: '1.0.0', costUsd: 1, contextUsedPct: 1, contextInputTokens: 1, transcriptPath: '/transcript.jsonl' };
   const emptied = (): { ok: true; value: StatusLinePlan } => ({ ok: true, value: { settings: {}, before: undefined, after: undefined } });
   return { world: WORLD, port: { setting: 'line', parse: () => reading, install: emptied, uninstall: emptied } };
 }

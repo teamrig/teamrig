@@ -9,6 +9,7 @@ import { KIT, INSTALLED, writeKit, type KitFixture } from '../testing/kit-fixtur
 import type { RunRequest } from './processes.ts';
 import { SESSION_LAUNCHER_SCRIPT, sessionLauncherPath } from './session-launcher.ts';
 import { STEP_HANDOFF_VAR } from './step-handoff.ts';
+import { TERMINAL_RESET } from './terminal-reset.ts';
 
 /**
  * A stand-in CLI for `launch --step`: it adds the words it was given to CALLS_OUT, hands PLAN on the step pipe on the
@@ -112,8 +113,19 @@ describe('session launcher', () => {
     }
   });
 
+  it('turns the terminal modes the program may have left on off after it ends, killed too, before the next step (T7708)', () => {
+    const programs = [HOST_PROGRAM, 'process.kill(process.pid, "SIGKILL")'];
+    for (const program of programs) {
+      const run = tab(KIT, (root) => ({ ...hostPlan(root), args: ['-e', program] }));
+      assert.equal(run.status, 0, program);
+      assert.equal(run.stdout, TERMINAL_RESET, program);
+      assert.equal(run.calls.length, 2, program);
+    }
+  });
+
   it('tells the next step the program is missing when it is not there', () => {
     const run = tab(KIT, (root) => hostPlan(root, join(root, 'no-such-program')));
+    assert.equal(run.stdout, TERMINAL_RESET);
     assert.equal(run.status, 0);
     assert.deepEqual(run.calls[1]?.slice(LINE.length, -1), ['--step', '--ended', 'missing', '--started-at']);
   });

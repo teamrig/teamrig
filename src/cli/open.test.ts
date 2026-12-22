@@ -28,6 +28,7 @@ import { SUB_TEAMS, teamConfigOf, teamHomeOf, treeHarness } from '../testing/tea
 import { TimeZone } from '../core/zone.ts';
 import { movedRefusal } from './moved-guard.ts';
 import { FakeStepHandoff } from '../testing/fake-step-handoff.ts';
+import { FakeTerminalModes } from '../testing/fake-terminal-modes.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { CLOSE_LOG_WAIT_MS, endedFlag } from './commands/open.ts';
 import { EXIT } from './runtime.ts';
@@ -950,6 +951,17 @@ describe('teamrig launch', () => {
     assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
     assert.deepEqual(processes.ran[0]?.command, NODE);
     assert.deepEqual(processes.ran[0]?.args, [cli, '--settings', SETTINGS, '--name', 'app-alpha', '--', defaultPrompt('app', 'alpha')]);
+  });
+
+  it('turns the terminal modes Claude Code may have left on off after it ends on a terminal, however it ended (T7708)', async () => {
+    const outcomes: readonly RunOutcome[] = [{ kind: 'exited', code: 0 }, { kind: 'exited', code: 7 }, { kind: 'failed', error: 'EACCES' }, { kind: 'missing' }];
+    for (const outcome of outcomes) {
+      const processes = new FakeProcesses().onRun(CLAUDE, outcome);
+      const terminalModes = new FakeTerminalModes();
+      await new CliHarness(TEAM).run([...LAUNCH, '--no-prompt'], { probe: ON_PATH, processes, env: { PATH: '/usr/local/bin' }, terminalModes });
+      assert.equal(processes.ran.length, 1, JSON.stringify(outcome));
+      assert.equal(terminalModes.resets, 1, JSON.stringify(outcome));
+    }
   });
 
   it('uses the kit home it is given', async () => {

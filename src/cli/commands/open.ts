@@ -586,6 +586,16 @@ export async function hostProgramOf(runtime: CliRuntime, env: Env): Promise<Host
   return found.program;
 }
 
+/**
+ * Runs the host program on this terminal, as a tab does when this CLI holds it itself, and turns off the terminal modes
+ * it may have left on once it ends, however it ended (`terminalModes`, T7708). The session launcher does the same.
+ */
+export async function runHostInTab(runtime: CliRuntime, run: RunRequest): Promise<RunOutcome> {
+  const result = await runtime.processes.run(run);
+  runtime.terminalModes.reset();
+  return result;
+}
+
 /** The exit for how the running host's program ended, named as people know it, for a command that ran it on this terminal. */
 export function hostExit(runtime: CliRuntime, command: string, result: RunOutcome): ExitCode {
   switch (result.kind) {
@@ -925,7 +935,7 @@ export async function launch(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
   for (;;) {
     const run = await runOf(ctx, start);
     const startedAt = runtime.clock.now();
-    const after = await afterRunOf(ctx, await runtime.processes.run(run), startedAt);
+    const after = await afterRunOf(ctx, await runHostInTab(runtime, run), startedAt);
     if (after !== 'restart') {
       return after;
     }

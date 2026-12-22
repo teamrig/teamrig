@@ -1,17 +1,14 @@
-import { readLines } from '../../budget/cursor.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { KIT_NAME, resolveKitHome } from '../../core/home.ts';
 import { indexMarks } from '../../inbox/marks.ts';
 import {
   checkedState,
   formatHooklessState,
-  HOOKLESS_TAIL_BYTES,
   hooklessLine,
   hooklessNews,
   hooklessReader,
   hooklessTabs,
   isCheckDue,
-  lastReplyAt,
   parseHooklessState,
   staleEntries,
   workedPastHook,
@@ -19,6 +16,7 @@ import {
   type HooklessTab,
 } from '../../restore/hookless.ts';
 import { RestoreRegistry, restoreSessionsDir } from '../../restore/registry.ts';
+import { replyAtEnd } from '../../restore/transcript-end.ts';
 import { postToHolder, sessionNameOn } from '../holder-team.ts';
 import { stepsOf, transcriptsOf } from '../host.ts';
 import { teamZone, type Kit } from '../kit.ts';
@@ -28,18 +26,6 @@ import { fileLockOf } from '../file-locks.ts';
 
 async function readState(runtime: CliRuntime, kit: Kit): Promise<HooklessState | undefined> {
   return parseHooklessState((await runtime.files.read(kit.paths.hookless)) ?? '');
-}
-
-/** The main thread's last reply in the end of a transcript (`HOOKLESS_TAIL_BYTES`); undefined with no file or no reply there. */
-async function replyAtEnd(runtime: CliRuntime, path: string): Promise<number | undefined> {
-  const size = await runtime.transcripts.size(path);
-  if (size === undefined) {
-    return undefined;
-  }
-  const offset = Math.max(0, size - HOOKLESS_TAIL_BYTES);
-  const { lines } = await readLines(runtime.transcripts, path, offset, size, HOOKLESS_TAIL_BYTES);
-  // A read from inside the file starts mid-line.
-  return lastReplyAt(transcriptsOf(runtime), offset === 0 ? lines : lines.slice(1));
 }
 
 /**
@@ -56,7 +42,7 @@ async function findHooklessTabs(runtime: CliRuntime, kit: Kit, config: KitConfig
   for (const { entry } of stale) {
     const path = entry.transcriptPath;
     const changed = path === undefined ? undefined : await runtime.transcripts.changedAt(path);
-    const found = path === undefined || changed === undefined || !workedPastHook(entry.updatedAt, changed, now) ? undefined : await replyAtEnd(runtime, path);
+    const found = path === undefined || changed === undefined || !workedPastHook(entry.updatedAt, changed, now) ? undefined : await replyAtEnd(runtime.transcripts, transcriptsOf(runtime), path);
     if (found !== undefined) {
       replies.set(entry.hostSession, found);
     }

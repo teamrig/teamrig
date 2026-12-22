@@ -91,6 +91,13 @@ export function snapshotOfTranscript(session, reading, now) {
 export function effortOfStatus(statusLine, input) {
     return statusLine.parse(input)?.effort;
 }
+/**
+ * The session's transcript file as the host's status input names it; undefined on a host whose input names none the
+ * transcript reader reads, where the session's hooks' restore entry names it instead (restore/hooks-off.ts).
+ */
+export function transcriptOfStatus(statusLine, input) {
+    return statusLine.parse(input)?.transcriptPath;
+}
 function storedWindow(window) {
     return window === null ? null : { used_percentage: window.usedPct, resets_at: Math.round(window.resetsAt / MS_PER_SECOND) };
 }
@@ -244,6 +251,10 @@ export function weekUseAt(fold, now) {
     const { best } = fold;
     return best === undefined || best.resetsAt <= now ? undefined : best;
 }
+/** The mark a session running with teamrig's hooks off leads its status line with (T7631), in `HOOKS_OFF_COLOUR`. */
+export const HOOKS_OFF_MARK = 'teamrig hooks off';
+/** Red: the mark tells of a tab that has lost its guards, inbox and tab status. */
+export const HOOKS_OFF_COLOUR = '#e5484d';
 /** Where the session works, such as `app on main`, `app at 1a2b3c4` (a detached HEAD) or `app`; empty when the view names nothing. */
 function placeText(view) {
     const parts = view.folder === undefined ? [] : [view.folder];
@@ -261,7 +272,7 @@ function placeText(view) {
  */
 export function statusLineText(snapshot, view) {
     const model = snapshot.model ?? view.host;
-    const parts = [];
+    const parts = view.hooksOff === true ? [coloured(HOOKS_OFF_MARK, HOOKS_OFF_COLOUR)] : [];
     if (model !== undefined) {
         parts.push(view.effort === undefined ? model : `${model} (${view.effort})`);
     }

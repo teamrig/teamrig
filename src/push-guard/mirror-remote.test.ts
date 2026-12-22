@@ -67,13 +67,13 @@ describe('pushRemoteOf', () => {
       }
     }
     const unreadable = pushRemoteOf(fakeConfig({}, ['remote.origin.pushurl']), DIR, 'b');
-    assert.match(unreadable.kind === 'doubt' ? unreadable.doubt : '', /git cannot read remote\.origin\.pushurl/);
+    assert.match(unreadable.kind === 'doubt' ? unreadable.doubt : '', /git cannot read remote\.origin\.pushurl \(exit 128: fatal: bad config line 1\)/);
   });
 
   it('is a doubt at the first key git cannot read', () => {
     const reading = pushRemoteOf(fakeConfig({ 'branch.b.remote': 'three' }, ['remote.pushDefault']), DIR, 'b');
     assert.equal(reading.kind, 'doubt');
-    assert.match(reading.kind === 'doubt' ? reading.doubt : '', /git cannot read remote\.pushDefault/);
+    assert.match(reading.kind === 'doubt' ? reading.doubt : '', /git cannot read remote\.pushDefault \(exit 128: fatal: bad config line 1\)/);
   });
 });
 
@@ -91,5 +91,13 @@ describe('bareMirror', () => {
       assert.equal(reading.kind, 'doubt');
       assert.match(reading.kind === 'doubt' ? reading.doubt : '', /remote\.origin\.mirror/);
     }
+    const missing = bareMirror(
+      { config: () => ({ kind: 'unreadable', reason: 'the working folder does not exist: /gone' }) },
+      '/gone',
+      'origin',
+      undefined,
+    );
+    assert.equal(missing.kind, 'doubt');
+    assert.match(missing.kind === 'doubt' ? missing.doubt : '', /the working folder does not exist: \/gone/);
   });
 });

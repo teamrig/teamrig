@@ -225,6 +225,10 @@ until its line is found or a clean runs 10 minutes after the stop (a day at most
 inbox lines: they come at the next prompt. Under a broken `.teamrig.json` it stops prompts too, with the shipped
 shapes only. Transcripts of earlier prompts are not cleaned.
 
+A tab teamrig reopened whose start hook did not run (an AI CLI under load can skip it while later hooks run) gets its
+start with its first prompt instead, once per reopen: the team rules, the session's record on the tab that runs it
+(wakes and the idle pass go by it) and the start's notes, under a line saying the start hook did not run.
+
 When your inbox has lines this Claude Code session has not been shown, they are added to your prompt, at most 5
 lines and 1,500 characters at a time:
 

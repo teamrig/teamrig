@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { FIND_TEAMRIG_CLI, TEAMRIG_NOT_FOUND } from "../core/launcher-script.js";
 import { STEP_HANDOFF_VAR } from "./step-handoff.js";
+import { TERMINAL_RESET } from "./terminal-reset.js";
 /** The session launcher's place under the kit home: `<kit home>/bin/session-launch.mjs`. */
 export function sessionLauncherPath(kitHome) {
     return join(kitHome, 'bin', 'session-launch.mjs');
@@ -13,7 +14,8 @@ const HANDOFF_PIPE = 3;
  * that stays. It runs `teamrig launch ... --step` once per start, found afresh each time (FIND_TEAMRIG_CLI), so a
  * restart runs the newest install. A step that hands a plan on the pipe `$TEAMRIG_STEP_HANDOFF` names gets it run
  * here, in the tab, and the next step is told how it ended (`--ended exited:<code>|missing|failed:<why>
- * --started-at <ms>`); a step that hands none ends the tab with its exit. Ctrl+C reaches every process in the
+ * --started-at <ms>`), after the terminal modes the program may have left on are turned off (TERMINAL_RESET); a step
+ * that hands none ends the tab with its exit. Ctrl+C reaches every process in the
  * terminal: the host program handles it, and this script ignores it for life, as the tab ends when it does. The
  * plan's program starts without `$TEAMRIG_STEP_HANDOFF`, so nothing it starts writes to a pipe of this script's.
  * The text carries no kit version, so an update leaves it alone.
@@ -30,6 +32,7 @@ ${FIND_TEAMRIG_CLI}
 
 const HANDOFF_VAR = ${JSON.stringify(STEP_HANDOFF_VAR)};
 const HANDOFF_PIPE = ${HANDOFF_PIPE};
+const TERMINAL_RESET = ${JSON.stringify(TERMINAL_RESET)};
 process.on('SIGINT', () => {});
 
 const isStrings = (value) => Array.isArray(value) && value.every((word) => typeof word === 'string');
@@ -68,9 +71,21 @@ function step(main, words) {
   });
 }
 
-/** Runs the host program a step named in this tab; resolves to how it ended, as --ended spells it. */
+/**
+ * Runs the host program a step named in this tab; resolves to how it ended, as --ended spells it. However it ended,
+ * killed too, the terminal modes it may have left on are turned off first, so the tab's shell gets no mouse reports.
+ */
 function host(plan) {
-  return new Promise((resolve) => {
+  return new Promise((settle) => {
+    let settled = false;
+    const resolve = (how) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      process.stdout.write(TERMINAL_RESET);
+      settle(how);
+    };
     const env = { ...plan.env };
     delete env[HANDOFF_VAR];
     const ended = (error) => resolve(error.code === 'ENOENT' ? 'missing' : 'failed:' + error.message);

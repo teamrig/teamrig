@@ -168,6 +168,9 @@ function parse(input) {
         costUsd: undefined,
         contextUsedPct: finite(recordField(status, 'context_window')?.['used_percentage']),
         contextInputTokens: undefined,
+        // The docs name a transcript_path, but not the transcript_full.jsonl agy's transcript reader reads; the restore
+        // entry's path, from agy's hooks, stands in until the live read (T4770) shows which file it is.
+        transcriptPath: undefined,
     };
 }
 /** Antigravity CLI's status line. */

@@ -35,6 +35,7 @@ import { GIT_MERGE, gitVersionIn } from "../merge/git.js";
 import { nodeProcesses } from "../open/processes.js";
 import { LOOKUP_TIMEOUT_MS, nodeSessionProcesses } from "../open/session-processes.js";
 import { nodeStepHandoff } from "../open/step-handoff.js";
+import { nodeTerminalModes } from "../open/terminal-reset.js";
 import { httpPackageRegistry } from "../package-guard/registry.js";
 import { GIT_CLI, GIT_COMMIT_LOG } from "../push-guard/git.js";
 import { GIT_CHANGES } from "../changes/git.js";
@@ -141,6 +142,7 @@ export async function nodeRuntimeOf(entry, context) {
         shippedHosts,
         processes: nodeProcesses(),
         stepHandoff: nodeStepHandoff(env),
+        terminalModes: nodeTerminalModes(process.stdout),
         overlay: {
             packages: deferred.overlayPackages,
             host: nodeHostTerminal(process.stdin, process.stdout),

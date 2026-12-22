@@ -6,9 +6,13 @@ import { hostNameIfKnown, hostOf, usageIfMetered } from '../cli/host.ts';
 import { EXIT } from '../cli/runtime.ts';
 import type { Files } from '../core/files.ts';
 import type { JsonRecord } from '../core/guards.ts';
+import { portIfSupported } from '../ports/host/unsupported.ts';
 import { bareHost } from '../testing/bare-host.ts';
-import { APP, CliHarness, CONFIG_PATH, KIT, TEAM } from '../testing/cli-harness.ts';
+import { APP, CliHarness, CONFIG_PATH, KIT, TEAM, USER_HOME } from '../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
+import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
+import { replyLine, transcript } from '../testing/transcript-lines.ts';
+import { MS_PER_MINUTE } from '../core/time.ts';
 import { CONTEXT_MAX_AGE_MS } from './context.ts';
 import { statusLineFromContext, type EntryDeps } from './entry.ts';
 
@@ -31,15 +35,16 @@ function status(cwd: string, usedPct: number): string {
 }
 
 /** The entry's deps on `kit`'s files, clock and host, as the command's runtime there has them. */
-function depsOf(kit: CliHarness, files: Files = kit.files): EntryDeps {
-  const runtime = kit.runtime({ files });
+function depsOf(kit: CliHarness, files: Files = kit.files, transcripts?: MemoryTranscripts): EntryDeps {
+  const runtime = kit.runtime({ files, ...(transcripts === undefined ? {} : { transcripts }) });
   return {
     files,
     now: () => kit.clock.now(),
     kitHome: KIT,
     cwd: APP,
     checkout: runtime.checkout,
-    host: { name: hostNameIfKnown(runtime), statusLine: hostOf(runtime).statusLine, usage: usageIfMetered(runtime) },
+    transcripts: runtime.transcripts,
+    host: { name: hostNameIfKnown(runtime), statusLine: hostOf(runtime).statusLine, usage: usageIfMetered(runtime), transcripts: portIfSupported(hostOf(runtime).transcripts) },
   };
 }
 
@@ -75,6 +80,21 @@ describe('statusLineFromContext', () => {
     const answer = await statusLineFromContext(depsOf(kit, files), status(APP, 40), false);
     assert.equal(answer.kind, 'shown');
     assert.deepEqual(answer.kind === 'shown' ? answer.stderr : [], ['teamrig statusline: the snapshot was not saved: ENOSPC: simulated']);
+  });
+
+  it("leads the line with the hooks-off mark as the full command does, for a session that replied long past its hooks' last write (T7631)", async () => {
+    const [command, entry] = [await primed(), await primed()];
+    const path = join(USER_HOME, '.claude', 'projects', 'app', `${SESSION}.jsonl`);
+    const input = JSON.stringify({ ...JSON.parse(status(APP, 40)), transcript_path: path });
+    const transcriptsOf = (kit: CliHarness): MemoryTranscripts => {
+      const at = kit.clock.now() - MS_PER_MINUTE;
+      return new MemoryTranscripts({ [path]: transcript([replyLine({ at: new Date(at).toISOString(), usage: { output: 1 } })]) }, at);
+    };
+    // No restore entry: its hooks never wrote one, yet the session replied.
+    const ran = await command.run(['statusline'], { stdin: input, transcripts: transcriptsOf(command) });
+    const answer = await statusLineFromContext(depsOf(entry, entry.files, transcriptsOf(entry)), input, false);
+    assert.deepEqual(answer, { kind: 'shown', stdout: ran.stdout.join('\n'), stderr: ran.stderr });
+    assert.match(ran.stdout[0] ?? '', /^\x1b\[38;2;229;72;77mteamrig hooks off\x1b\[0m, Opus 5\.5 \(high\), app on dev/);
   });
 
   describe('answers slow, saving nothing, for the full command to answer', () => {
@@ -113,7 +133,7 @@ describe('statusLineFromContext', () => {
 
     it('on a host that draws no status line', async () => {
       const kit = await primed();
-      await assertSlow(kit, { ...depsOf(kit), host: { name: undefined, statusLine: bareHost().statusLine, usage: undefined } }, status(APP, 40));
+      await assertSlow(kit, { ...depsOf(kit), host: { name: undefined, statusLine: bareHost().statusLine, usage: undefined, transcripts: undefined } }, status(APP, 40));
     });
 
     it('when the context cannot be read', async () => {

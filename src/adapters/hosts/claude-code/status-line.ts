@@ -169,6 +169,7 @@ function parse(input: string): StatusReading | undefined {
     costUsd: finite(recordField(status, 'cost')?.['total_cost_usd']),
     contextUsedPct: finite(context?.['used_percentage']),
     contextInputTokens: finite(context?.['total_input_tokens']),
+    transcriptPath: told(status['transcript_path']),
   };
 }
 

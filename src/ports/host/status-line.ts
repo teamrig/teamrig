@@ -18,6 +18,8 @@ export interface StatusReading {
   readonly costUsd: number | undefined;
   readonly contextUsedPct: number | undefined;
   readonly contextInputTokens: number | undefined;
+  /** The session's transcript file, where the host names one its transcript reader reads; the status line judges from it whether the session's hooks run (restore/hooks-off.ts). */
+  readonly transcriptPath: string | undefined;
 }
 
 /** A change to the host's settings, or none when they already read this way. */

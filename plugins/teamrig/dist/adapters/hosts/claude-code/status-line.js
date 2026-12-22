@@ -156,6 +156,7 @@ function parse(input) {
         costUsd: finite(recordField(status, 'cost')?.['total_cost_usd']),
         contextUsedPct: finite(context?.['used_percentage']),
         contextInputTokens: finite(context?.['total_input_tokens']),
+        transcriptPath: told(status['transcript_path']),
     };
 }
 /** Claude Code's status line. */

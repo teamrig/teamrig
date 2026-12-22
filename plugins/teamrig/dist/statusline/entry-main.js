@@ -3,6 +3,7 @@ import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ignoreClosedPipe, processOutput } from "../cli/closed-pipe.js";
 import { HOST_PROGRAM_TIMEOUT_MS, loadRunningHost } from "../composition/host-ports.js";
+import { nodeTranscriptSource } from "../budget/discover.js";
 import { nodeFiles } from "../core/files.js";
 import { resolveKitHome } from "../core/home.js";
 import { realSleep, systemClock } from "../core/lock.js";
@@ -23,14 +24,15 @@ const extension = extname(fileURLToPath(import.meta.url));
 // Own process on purpose: the status line's entry script, run as its own process for one session.
 async function entryDeps() {
     const running = await loadRunningHost(nodeProgramRunner(HOST_PROGRAM_TIMEOUT_MS));
-    const { statusLine, usage } = running.ports({ env: process.env, platform: process.platform });
+    const { statusLine, usage, transcripts } = running.ports({ env: process.env, platform: process.platform });
     return {
         files: nodeFiles(realSleep),
         now: systemClock.now,
         kitHome: resolveKitHome(process.env, homedir()),
         cwd: process.cwd(),
         checkout: HEAD_FILE_CHECKOUT,
-        host: { name: running.name, statusLine, usage: portIfSupported(usage) },
+        transcripts: nodeTranscriptSource,
+        host: { name: running.name, statusLine, usage: portIfSupported(usage), transcripts: portIfSupported(transcripts) },
     };
 }
 async function runFull(argv, input) {

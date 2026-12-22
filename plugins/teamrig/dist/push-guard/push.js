@@ -235,9 +235,9 @@ const DYNAMIC_REMOTE = 'its remote is only known when it runs, and may carry ref
 const CONFIG_OVERRIDE = 'a -c option or GIT_CONFIG variable can change where it pushes';
 /** bash puts the file names a glob matches in its place, so `ma?n` may push `main`, and `fe*` a refspec such as `+HEAD:main`. */
 const GLOB_REFSPEC = 'a refspec holds a glob the shell may turn into file names';
-/** The doubt of a push whose branch or push target git did not answer for (T3384): where it goes is not known. */
+/** The doubt of a push whose branch or push target failed to read (T3384): where it goes is not known. */
 function unansweredDoubt(reason) {
-    return `git did not answer a read of where it pushes (${reason})`;
+    return reason.startsWith('the working folder ') ? reason : `git did not answer a read of where it pushes (${reason})`;
 }
 /** The push target of a branch the line pushes to its own name: none. */
 const NO_TARGET = { ok: true, value: undefined };

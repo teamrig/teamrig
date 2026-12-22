@@ -2,9 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { TempRepo } from '../../tools/lib/temp-repo.ts';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gitEnvironment, outcome, queriesBy, query, queryBytes, queryLine, runGit, unansweredOf, type GitRun, type GitRunner } from './git-run.ts';
+import { gitEnvironment, outcome, queriesBy, query, queryBytes, queryLine, runGit, unansweredIn, unansweredOf, type GitRun, type GitRunner } from './git-run.ts';
 
 describe('git hardening (T6144)', () => {
   /** A repo whose own config names an fsmonitor program that leaves a marker file outside it when git starts it. */
@@ -143,10 +144,45 @@ describe('unansweredOf (T3368)', () => {
     const repo = new TempRepo('git-run').init();
     try {
       assert.equal(runGit(repo.dir, ['rev-parse', '--verify', '--quiet', 'HEAD']).unanswered, undefined, "git's no");
-      assert.notEqual(runGit(join(repo.outside, 'gone'), ['status']).unanswered, undefined, 'a folder git cannot start in');
+      const missing = join(repo.outside, 'gone');
+      const run = runGit(missing, ['status']);
+      assert.equal(run.unanswered, `the working folder does not exist: ${missing}`);
+      assert.equal(run.missingDir, true);
+      assert.equal(queryBytes(missing, ['status'], '', 1024), undefined);
     } finally {
       repo.remove();
     }
+  });
+
+  it('names a working folder that does not exist or is a file, while keeping spawnSync ENOENT when the folder exists (#3642)', () => {
+    const base = mkdtempSync(join(tmpdir(), 'teamrig-git-run-'));
+    try {
+      const missing = join(base, 'gone');
+      const file = join(base, 'not-a-dir');
+      writeFileSync(file, 'x');
+      assert.deepEqual(unansweredIn(missing, { error: Object.assign(new Error('spawnSync git ENOENT'), { code: 'ENOENT' }), status: null, signal: null }), {
+        unanswered: `the working folder does not exist: ${missing}`,
+        missingDir: true,
+      });
+      const fromFile = runGit(file, ['status']);
+      assert.equal(fromFile.unanswered, `the working folder is not a directory: ${file}`);
+      assert.equal(fromFile.missingDir, true);
+      assert.deepEqual(unansweredIn(base, { error: Object.assign(new Error('spawnSync git ENOENT'), { code: 'ENOENT' }), status: null, signal: null }), {
+        unanswered: 'spawnSync git ENOENT',
+      });
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it('skips retrying queries when the working folder itself does not exist', () => {
+    let calls = 0;
+    const queries = queriesBy((dir) => {
+      calls += 1;
+      return { status: null, stdout: '', stderr: '', unanswered: `the working folder does not exist: ${dir}`, missingDir: true };
+    });
+    assert.equal(queries.query('/missing', ['status']), undefined);
+    assert.equal(calls, 1);
   });
 });
 

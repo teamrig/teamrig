@@ -29,6 +29,7 @@ import type { RestorePorts } from '../restore/ports.ts';
 import type { Processes } from '../open/processes.ts';
 import type { SessionProcesses } from '../open/session-processes.ts';
 import type { StepHandoff } from '../open/step-handoff.ts';
+import type { TerminalModes } from '../open/terminal-reset.ts';
 import type { CommitLog } from '../push-guard/commit-size.ts';
 import type { ChangeGit } from '../changes/source.ts';
 import type { RepoState } from '../push-guard/push.ts';
@@ -234,6 +235,8 @@ export interface RunOptions {
   readonly processes?: Processes;
   /** The session launcher a `launch --step` hands its plan to; default none started the run. */
   readonly stepHandoff?: StepHandoff;
+  /** The run's terminal modes, such as a `FakeTerminalModes` that counts resets; default one that counts them unseen. */
+  readonly terminalModes?: TerminalModes;
   /** Whether stdin and stdout are a terminal a person types in; default true, false as under an AI CLI's shell tool. */
   readonly interactive?: boolean;
   /** The running session's processes; default the kit's own (`CliHarness.sessionProcesses`). */
@@ -421,6 +424,7 @@ export class CliHarness {
       ...(options.platform === undefined ? {} : { platform: options.platform }),
       ...(options.processes === undefined ? {} : { processes: options.processes }),
       ...(options.stepHandoff === undefined ? {} : { stepHandoff: options.stepHandoff }),
+      ...(options.terminalModes === undefined ? {} : { terminalModes: options.terminalModes }),
       ...(options.interactive === undefined ? {} : { interactive: options.interactive }),
       sessionProcesses: options.sessionProcesses ?? this.sessionProcesses,
       ...(options.shell === undefined ? {} : { shell: options.shell }),

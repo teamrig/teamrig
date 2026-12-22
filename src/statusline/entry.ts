@@ -1,12 +1,15 @@
 import { storeSnapshot } from '../budget/snapshot-save.ts';
-import { effortOfStatus, snapshotOfStatus, statusLineText } from '../budget/snapshot.ts';
+import type { TranscriptSource } from '../budget/discover.ts';
+import { effortOfStatus, snapshotOfStatus, statusLineText, transcriptOfStatus } from '../budget/snapshot.ts';
 import type { Files } from '../core/files.ts';
 import { errorMessage } from '../core/guards.ts';
+import type { TranscriptReader } from '../ports/host/index.ts';
 import type { StatusLine } from '../ports/host/status-line.ts';
 import { isUnsupported, type Unsupported } from '../ports/host/unsupported.ts';
 import type { UsageMeter } from '../ports/host/usage-meter.ts';
 import { contextPathOf, isContextFresh, parseContext, type StatusLineContext } from './context.ts';
 import type { Checkout } from './head-file.ts';
+import { hooksOffReads, hooksOffShown } from './hooks-off-read.ts';
 import { pacePctOf, statusLineView } from './view.ts';
 
 /**
@@ -21,6 +24,8 @@ export interface EntryHost {
   readonly name: string | undefined;
   readonly statusLine: StatusLine | Unsupported;
   readonly usage: UsageMeter | undefined;
+  /** The host's transcript reader; undefined on a host that keeps none teamrig reads. */
+  readonly transcripts: TranscriptReader | undefined;
 }
 
 /** What the entry runs on: the files, the clock, the kit home, the folder it runs in, the checkout reader and the host. */
@@ -31,6 +36,8 @@ export interface EntryDeps {
   /** The folder the status line runs in, for an input whose `cwd` is empty, as the command's `runtime.cwd`. */
   readonly cwd: string;
   readonly checkout: Checkout;
+  /** The transcripts' bytes and change times, for the hooks-off mark (hooks-off-read.ts). */
+  readonly transcripts: Pick<TranscriptSource, 'size' | 'read' | 'changedAt'>;
   readonly host: EntryHost;
 }
 
@@ -85,6 +92,8 @@ export async function statusLineFromContext(deps: EntryDeps, input: string, pass
   }
   const dir = snapshot.cwd === '' ? deps.cwd : snapshot.cwd;
   const pacePct = await pacePctOf(deps.files, warn, deps.now(), snapshot, context.show, context.pace);
-  const reading = { host: deps.host.name, effort: effortOfStatus(statusLine, input), pacePct, meeting: context.meeting, rush: context.rush };
+  const reads = hooksOffReads({ files: deps.files, kitHome: deps.kitHome, transcripts: deps.transcripts, reader: deps.host.transcripts });
+  const hooksOff = await hooksOffShown(reads, warn, snapshot.sessionId, transcriptOfStatus(statusLine, input), deps.now());
+  const reading = { host: deps.host.name, effort: effortOfStatus(statusLine, input), pacePct, meeting: context.meeting, rush: context.rush, hooksOff };
   return { kind: 'shown', stdout: statusLineText(snapshot, statusLineView(deps.checkout, dir, context.show, reading)), stderr };
 }

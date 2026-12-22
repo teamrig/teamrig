@@ -9,6 +9,9 @@ import {
   datedSnapshot,
   defaultSnapshotDir,
   effortOfStatus,
+  HOOKS_OFF_COLOUR,
+  HOOKS_OFF_MARK,
+  transcriptOfStatus,
   formatSnapshot,
   mergeWeekFolds,
   parseSnapshot,
@@ -161,7 +164,7 @@ describe('snapshotOfStatus and formatSnapshot', () => {
   });
 
   describe('on a host that reads its status input otherwise', () => {
-    const read = { sessionId: OTHER, cwd: '/else', agentName: undefined, model: 'Other 1', effort: 'low', hostVersion: '9.1', costUsd: 2, contextUsedPct: undefined, contextInputTokens: 7 };
+    const read = { sessionId: OTHER, cwd: '/else', agentName: undefined, model: 'Other 1', effort: 'low', hostVersion: '9.1', costUsd: 2, contextUsedPct: undefined, contextInputTokens: 7, transcriptPath: undefined };
     const told: StatusSource = {
       statusLine: { parse: () => read },
       usage: { weekReading: () => ({ fiveHour: null, sevenDay: { usedPct: 3, resetsAt: 5000 } }) },
@@ -449,6 +452,32 @@ describe('statusLineText', () => {
       statusLineText(both, { ...view, meeting: { kind: 'other', colour: '#8b57e3', text: 'owner in meeting', title: 'daily' } }),
       'Opus 5.5, app on main, week 57%, 5h 6%, \x1b[38;2;139;87;227mowner in meeting: daily\x1b[0m',
     );
+  });
+});
+
+describe('the hooks-off mark (T7631)', () => {
+  const both = snapshot({ rateLimits: { fiveHour: { usedPct: 5.6, resetsAt: NOW }, sevenDay: { usedPct: 57.2, resetsAt: NOW } } });
+
+  it("leads the line with the red mark, before the model and a meeting tab's title", () => {
+    const mark = '\x1b[38;2;229;72;77mteamrig hooks off\x1b[0m';
+    assert.equal(HOOKS_OFF_COLOUR, '#e5484d');
+    assert.equal(HOOKS_OFF_MARK, 'teamrig hooks off');
+    assert.equal(statusLineText(both, { hooksOff: true, folder: 'app' }), `${mark}, Opus 5.5, app, week 57%, 5h 6%`);
+    assert.equal(statusLineText(snapshot({ model: null, rateLimits: null }), { hooksOff: true }), mark, 'alone on an otherwise empty line');
+    assert.match(statusLineText(both, { hooksOff: true, meeting: { kind: 'tab', colour: '#8b57e3', title: 'daily' } }), /\| \x1b\[38;2;229;72;77mteamrig hooks off/);
+  });
+
+  it('shows nothing with the hooks on or unjudged', () => {
+    assert.equal(statusLineText(both, { hooksOff: false, folder: 'app' }), 'Opus 5.5, app, week 57%, 5h 6%');
+    assert.equal(statusLineText(both, { folder: 'app' }), 'Opus 5.5, app, week 57%, 5h 6%');
+  });
+});
+
+describe('transcriptOfStatus', () => {
+  it("reads the transcript path the host's status input names, undefined with none or an input it cannot read", () => {
+    assert.equal(transcriptOfStatus(SOURCE.statusLine, JSON.stringify({ ...STATUS_INPUT, transcript_path: '/t/s.jsonl' })), '/t/s.jsonl');
+    assert.equal(transcriptOfStatus(SOURCE.statusLine, JSON.stringify({ ...STATUS_INPUT, transcript_path: undefined })), undefined);
+    assert.equal(transcriptOfStatus(SOURCE.statusLine, 'not json'), undefined);
   });
 });
 

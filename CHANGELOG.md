@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.597.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.596.0...teamrig-v0.597.0) (2026-12-22)
+
+
+### Features
+
+* **open:** a TerminalModes port resets the AI CLI's terminal modes on a TTY (T7708) ([d5389f0](https://github.com/teamrig/teamrig/commit/d5389f00e9759368968bdd43d0a528b092ba7903))
+
+
+### Bug Fixes
+
+* **open:** a tab's launcher turns the AI CLI's terminal modes off after it ends (T7708) ([55099a9](https://github.com/teamrig/teamrig/commit/55099a92e17c2ab9fc6b3b3ede78e9b55c54d0b1))
+* **push-guard:** name missing working folder instead of git spawn error ([#3642](https://github.com/teamrig/teamrig/issues/3642)) ([b4b23b0](https://github.com/teamrig/teamrig/commit/b4b23b00d733d3b07d8d3fab3d76bcbbc9d39f3f))
+
+## [0.596.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.595.0...teamrig-v0.596.0) (2026-12-22)
+
+
+### Features
+
+* **budget:** the status line leads with a red teamrig hooks off mark, and reads the input's transcript path (T7631) ([4d03838](https://github.com/teamrig/teamrig/commit/4d038389953a6a64cb1fff83402d3a13218d27b0))
+* **hosts:** a status input's transcript path, Claude Code's read and Antigravity's left to its hooks' entry (T7631) ([e51f16c](https://github.com/teamrig/teamrig/commit/e51f16c6765e9bd3db7163c03f3cfdce6480031e))
+* **restore:** judge whether one session runs with its hooks off, from its restore entry and its last reply (T7631) ([fb7b827](https://github.com/teamrig/teamrig/commit/fb7b827145fa750120d99ae144b85fa531a0f094))
+* **statusline:** a tab running with its hooks off says so on its own status line, full command and lean entry alike (T7631) ([69aac1e](https://github.com/teamrig/teamrig/commit/69aac1e81848be090ea3e9a23d13bf9118090da1))
+
+
+### Bug Fixes
+
+* **docs:** the hooks-off line names no AI CLI and quotes the mark as text, not a command (T7631) ([2a0cf5d](https://github.com/teamrig/teamrig/commit/2a0cf5d985c2b9791c18130a158c26435aceadf6))
+* **hooks:** a prompt in a reopened tab whose start hook did not run gives the session its start (T7644) ([a3644ff](https://github.com/teamrig/teamrig/commit/a3644ff7359125882d9f938eda616898f161732b))
+
 ## [0.595.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.594.0...teamrig-v0.595.0) (2026-12-22)
 
 

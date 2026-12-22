@@ -6,7 +6,7 @@ import type { SessionLogRecord } from '../sessions/log.ts';
 import type { SessionRecord } from '../sessions/record.ts';
 import { OTHER_STEPS, shippedSteps } from '../testing/shipped-steps.ts';
 import type { RunningProgram } from '../ports/host/index.ts';
-import { FIRST_HOOK_MS, hooklessReopenLine, hooklessReopensOf, runningReopensOf, type HooklessReopen, type RunningReopen } from './hookless-reopen.ts';
+import { FIRST_HOOK_MS, hooklessReopenLine, hooklessReopensOf, missedStartOf, runningReopensOf, type HooklessReopen, type RunningReopen } from './hookless-reopen.ts';
 
 const STEPS = shippedSteps();
 const ROSTER = new Roster({ sessions: ['lead', 'alpha', 'bravo'], names: { alpha: 'api' }, roles: { lead: 'lead' } }, 'app');
@@ -55,6 +55,21 @@ describe('hooklessReopensOf', () => {
     const now = REOPEN + FIRST_HOOK_MS;
     assert.deepEqual(hooklessReopensOf([REOPEN_ALPHA], startsOf(started('2030-01-08T09:30:00.000Z')), ROSTER.ids, now), [{ id: 'alpha', at: REOPEN, resumed: 'c-alpha' }]);
     assert.deepEqual(hooklessReopensOf([REOPEN_ALPHA], startsOf(started('2030-01-08T10:00:01.000Z')), ROSTER.ids, now), []);
+  });
+});
+
+describe('missedStartOf (T7644)', () => {
+  it('names a reopen at any age whose start record is missing or no newer than its close', () => {
+    const missed = { id: 'alpha', at: REOPEN, resumed: 'c-alpha' };
+    assert.deepEqual(missedStartOf(LOG, undefined, 'alpha'), missed);
+    assert.deepEqual(missedStartOf(LOG, started(CLOSED_AT), 'alpha'), missed);
+    assert.deepEqual(missedStartOf([{ kind: 'reopen', session: 'alpha', at: REOPENED_AT }], undefined, 'alpha'), { ...missed, resumed: undefined }, 'a fresh reopen');
+  });
+
+  it('names none whose tab recorded a start after the close, whose newest record is a close, or with no record of it', () => {
+    assert.equal(missedStartOf(LOG, started('2030-01-08T09:59:58.000Z'), 'alpha'), undefined);
+    assert.equal(missedStartOf([...LOG, { ...CLOSE_ALPHA, at: '2030-01-08T10:30:00.000Z' }], undefined, 'alpha'), undefined);
+    assert.equal(missedStartOf(LOG, undefined, 'bravo'), undefined);
   });
 });
 

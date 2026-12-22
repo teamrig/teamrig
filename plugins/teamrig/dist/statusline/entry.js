@@ -1,8 +1,9 @@
 import { storeSnapshot } from "../budget/snapshot-save.js";
-import { effortOfStatus, snapshotOfStatus, statusLineText } from "../budget/snapshot.js";
+import { effortOfStatus, snapshotOfStatus, statusLineText, transcriptOfStatus } from "../budget/snapshot.js";
 import { errorMessage } from "../core/guards.js";
 import { isUnsupported } from "../ports/host/unsupported.js";
 import { contextPathOf, isContextFresh, parseContext } from "./context.js";
+import { hooksOffReads, hooksOffShown } from "./hooks-off-read.js";
 import { pacePctOf, statusLineView } from "./view.js";
 const SLOW = { kind: 'slow' };
 /** The command name the entry's warnings go under, the same as the full command's so a reader sees one status line. */
@@ -51,6 +52,8 @@ export async function statusLineFromContext(deps, input, pass) {
     }
     const dir = snapshot.cwd === '' ? deps.cwd : snapshot.cwd;
     const pacePct = await pacePctOf(deps.files, warn, deps.now(), snapshot, context.show, context.pace);
-    const reading = { host: deps.host.name, effort: effortOfStatus(statusLine, input), pacePct, meeting: context.meeting, rush: context.rush };
+    const reads = hooksOffReads({ files: deps.files, kitHome: deps.kitHome, transcripts: deps.transcripts, reader: deps.host.transcripts });
+    const hooksOff = await hooksOffShown(reads, warn, snapshot.sessionId, transcriptOfStatus(statusLine, input), deps.now());
+    const reading = { host: deps.host.name, effort: effortOfStatus(statusLine, input), pacePct, meeting: context.meeting, rush: context.rush, hooksOff };
     return { kind: 'shown', stdout: statusLineText(snapshot, statusLineView(deps.checkout, dir, context.show, reading)), stderr };
 }

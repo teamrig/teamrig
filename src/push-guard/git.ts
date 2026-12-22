@@ -9,15 +9,18 @@ const STATE_READ_TIMEOUT_MS = 5_000;
 
 /**
  * One git query, trimmed: git's answer, where a failed or empty one (no upstream, a detached HEAD) reads as none, or
- * which query git did not answer and why (T3384). A git that did not start, was stopped by the timeout or died starting
- * says nothing of the repository, so the guard never reads it as a branch with no upstream.
+ * why it could not run or did not answer (T3384). A git that did not start, was stopped by the timeout or died
+ * starting says nothing of the repository, so the guard never reads it as a branch with no upstream.
  */
-function readGit(dir: string, args: readonly string[]): GitRead<string | undefined> {
-  const run = runKitGit(dir, args, STATE_READ_TIMEOUT_MS);
-  if (run.unanswered !== undefined) {
-    return { ok: false, reason: `git ${args.join(' ')} in ${dir} did not answer: ${run.unanswered}` };
+function readGit(run: GitRunner, dir: string, args: readonly string[]): GitRead<string | undefined> {
+  const done = run(dir, args, STATE_READ_TIMEOUT_MS);
+  if (done.unanswered !== undefined) {
+    return {
+      ok: false,
+      reason: done.missingDir === true ? done.unanswered : `git ${args.join(' ')} in ${dir} did not answer: ${done.unanswered}`,
+    };
   }
-  const value = run.status === 0 ? run.stdout.trim() : '';
+  const value = done.status === 0 ? done.stdout.trim() : '';
   return { ok: true, value: value === '' ? undefined : value };
 }
 
@@ -30,12 +33,13 @@ function answerOf(read: GitRead<string | undefined>): string | undefined {
 const MAX_REASON_LENGTH = 200;
 
 /**
- * Why a config read failed (T3148): why git gave no answer of its own, else its exit code with its first error line (a
- * bad config line, a repository git does not trust), so the doubt names what to fix instead of leaving a guess.
+ * Why a config read failed (T3148): a missing working folder directly, else why git gave no answer of its own, else its
+ * exit code with its first error line (a bad config line, a repository git does not trust), so the doubt names what to
+ * fix instead of leaving a guess.
  */
 export function configFailureOf(run: GitRun): string {
   if (run.unanswered !== undefined) {
-    return `git did not answer: ${run.unanswered}`;
+    return run.missingDir === true ? run.unanswered : `git did not answer: ${run.unanswered}`;
   }
   const line = run.stderr.split(/\r?\n/).map((text) => text.trim()).find((text) => text !== '')?.slice(0, MAX_REASON_LENGTH);
   const exit = `git exited ${run.status ?? 'without a code'}`;
@@ -43,23 +47,28 @@ export function configFailureOf(run: GitRun): string {
 }
 
 /** One config value as git in `dir` reads it: git exits 1 for a key that is not set, and fails otherwise for no git or no folder. */
-function readConfig(dir: string, key: string): ConfigValue {
-  const run = runKitGit(dir, ['config', '--get', key], STATE_READ_TIMEOUT_MS);
-  if (run.unanswered === undefined && run.status === 0) {
-    return { kind: 'set', value: run.stdout.replace(/\r?\n$/, '') };
+function readConfig(run: GitRunner, dir: string, key: string): ConfigValue {
+  const done = run(dir, ['config', '--get', key], STATE_READ_TIMEOUT_MS);
+  if (done.unanswered === undefined && done.status === 0) {
+    return { kind: 'set', value: done.stdout.replace(/\r?\n$/, '') };
   }
-  return run.unanswered === undefined && run.status === 1 ? { kind: 'unset' } : { kind: 'unreadable', reason: configFailureOf(run) };
+  return done.unanswered === undefined && done.status === 1 ? { kind: 'unset' } : { kind: 'unreadable', reason: configFailureOf(done) };
+}
+
+/** Repository state read through `run`; `GIT_CLI` binds this to {@link runKitGit} on local drives only. */
+export function repoStateWith(run: GitRunner): RepoState {
+  return {
+    // symbolic-ref names a branch before its first commit, and nothing on a detached HEAD.
+    branch: (dir) => readGit(run, dir, ['symbolic-ref', '--short', '-q', 'HEAD']),
+    head: (dir) => answerOf(readGit(run, dir, ['rev-parse', '--short', '-q', '--verify', 'HEAD'])),
+    // A name starting with `-` would read as an option, so it has no push target the guard can ask for.
+    pushTarget: (dir, branch) => (branch?.startsWith('-') === true ? { ok: true, value: undefined } : readGit(run, dir, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', `${branch ?? ''}@{push}`])),
+    config: (dir, key) => readConfig(run, dir, key),
+  };
 }
 
 /** Repository state from the git CLI, read only in a folder on this host's drives (T3339). */
-export const GIT_CLI: RepoState = onLocalDrivesOnly({
-  // symbolic-ref names a branch before its first commit, and nothing on a detached HEAD.
-  branch: (dir) => readGit(dir, ['symbolic-ref', '--short', '-q', 'HEAD']),
-  head: (dir) => answerOf(readGit(dir, ['rev-parse', '--short', '-q', '--verify', 'HEAD'])),
-  // A name starting with `-` would read as an option, so it has no push target the guard can ask for.
-  pushTarget: (dir, branch) => (branch?.startsWith('-') === true ? { ok: true, value: undefined } : readGit(dir, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', `${branch ?? ''}@{push}`])),
-  config: readConfig,
-});
+export const GIT_CLI: RepoState = onLocalDrivesOnly(repoStateWith(runKitGit));
 
 /**
  * The limit on one commit-log query. The push guard runs it, once per update a Bash line pushes, inside its own 12 s

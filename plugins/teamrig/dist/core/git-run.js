@@ -1,4 +1,6 @@
 import { spawnSync } from 'node:child_process';
+import { statSync } from 'node:fs';
+import { errorCode } from "./guards.js";
 import { scaledLimitMs } from "./time-limit.js";
 /** A query answers in well under a second. */
 export const QUERY_TIMEOUT_MS = 10_000;
@@ -45,6 +47,31 @@ export function unansweredOf(end) {
     }
     return undefined;
 }
+/** Why `dir` cannot hold a spawned git run, or undefined when `dir` exists as a directory. */
+function workingFolderProblem(dir) {
+    try {
+        return statSync(dir).isDirectory() ? undefined : `the working folder is not a directory: ${dir}`;
+    }
+    catch (error) {
+        const code = errorCode(error);
+        return code === 'ENOENT' || code === 'ENOTDIR' ? `the working folder does not exist: ${dir}` : undefined;
+    }
+}
+/**
+ * Classifies an unanswered git spawn in `dir`: when `spawnSync` fails with ENOENT or ENOTDIR because `dir` is absent
+ * or not a directory, names `dir` instead of reporting a misleading `spawnSync git ENOENT`.
+ */
+export function unansweredIn(dir, end) {
+    const code = errorCode(end.error);
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+        const problem = workingFolderProblem(dir);
+        if (problem !== undefined) {
+            return { unanswered: problem, missingDir: true };
+        }
+    }
+    const unanswered = unansweredOf(end);
+    return unanswered === undefined ? {} : { unanswered };
+}
 /**
  * One git run with `timeout` as its limit, stretched by `$TEAMRIG_TIME_SCALE` (time-limit.ts). Own process on purpose:
  * git takes the machine's environment with its repository and prompt variables cut (gitEnvironment), so no session's
@@ -52,8 +79,7 @@ export function unansweredOf(end) {
  */
 export function runGit(dir, args, timeout = QUERY_TIMEOUT_MS) {
     const result = spawnSync('git', [...GIT_HARDENING_ARGS, ...args], { cwd: dir, windowsHide: true, env: gitEnvironment(process.env), encoding: 'utf8', timeout: scaledLimitMs(timeout), maxBuffer: 16 * 1024 * 1024 });
-    const unanswered = unansweredOf(result);
-    return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '', ...(unanswered === undefined ? {} : { unanswered }) };
+    return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '', ...unansweredIn(dir, result) };
 }
 /**
  * A runner for queries that runs a query git gave no answer of its own to (stopped at its timeout on a loaded host,
@@ -63,10 +89,10 @@ export function runGit(dir, args, timeout = QUERY_TIMEOUT_MS) {
 export function retryUnanswered(run) {
     return (dir, args, timeout) => againIfUnanswered(() => run(dir, args, timeout));
 }
-/** `attempt` once more when git gave no answer of its own to the first, as {@link retryUnanswered} reads one. */
+/** `attempt` once more when git gave no answer of its own to the first, except when the working folder itself is missing. */
 function againIfUnanswered(attempt) {
     const first = attempt();
-    return first.unanswered === undefined ? first : attempt();
+    return first.unanswered === undefined || first.missingDir === true ? first : attempt();
 }
 /** The query readers over `run`, each query asked again once when git stalled on it ({@link retryUnanswered}). */
 export function queriesBy(run) {
@@ -90,8 +116,7 @@ const GIT_QUERIES = queriesBy(runGit);
 export function queryBytes(dir, args, input, maxBuffer) {
     const result = againIfUnanswered(() => {
         const run = spawnSync('git', [...GIT_HARDENING_ARGS, ...args], { cwd: dir, windowsHide: true, env: gitEnvironment(process.env), input, timeout: scaledLimitMs(QUERY_TIMEOUT_MS), maxBuffer });
-        const unanswered = unansweredOf(run);
-        return { status: run.status, stdout: run.stdout, ...(unanswered === undefined ? {} : { unanswered }) };
+        return { status: run.status, stdout: run.stdout, ...unansweredIn(dir, run) };
     });
     return result.unanswered === undefined && result.status === 0 ? result.stdout : undefined;
 }

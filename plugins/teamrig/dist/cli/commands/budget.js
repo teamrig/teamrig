@@ -22,7 +22,7 @@ import { budgetSplitOf, crossLiftPlaceOf, dailyBudgetOf, groupPartsOf, liftPlace
 import { fundForDay, isPaused, pausableOf } from "../../budget/pause.js";
 import { nextPeriod, sightOf } from "../../budget/period.js";
 import { burnLines, loopLines, missLines, missMatrixLines, outsideBurnLines, recountLines, sessionLines, sumDays, taskLines, todayLines, unmeasuredWeekLine, weekLine, } from "../../budget/report.js";
-import { effortOfStatus, snapshotDirOf, snapshotOfStatus, statusLineText, } from "../../budget/snapshot.js";
+import { effortOfStatus, snapshotDirOf, snapshotOfStatus, statusLineText, transcriptOfStatus, } from "../../budget/snapshot.js";
 import { readFolderFiveHour } from "../../budget/five-hour-summary.js";
 import { CURSOR_DAYS_KEPT, DAYS_KEPT, EMPTY_USAGE, MemoryUsageStore, sumUsage, UsageStore } from "../../budget/store.js";
 import { attributedW, taskUseOf } from "../../budget/task-use.js";
@@ -31,7 +31,9 @@ import { readWeek, wSince } from "../../budget/week.js";
 import { NO_WORK, queuedWork, readTasks, readTreeAsks, readWork } from "../../budget/work.js";
 import { JsonlMarkLog } from "../../inbox/store.js";
 import { indexMarks } from "../../inbox/marks.js";
+import { hooksOffReads, hooksOffShown } from "../../statusline/hooks-off-read.js";
 import { pacePctOf, statusLineView } from "../../statusline/view.js";
+import { portIfSupported } from "../../ports/host/unsupported.js";
 import { ReadStampingFiles, writeContext } from "../../statusline/context.js";
 import { resolveKitHome } from "../../core/home.js";
 import { TASK_ID } from "../../register/model.js";
@@ -706,12 +708,15 @@ export async function statusline(args, runtime) {
         return EXIT.ok;
     }
     const dir = snapshot.cwd === '' ? runtime.cwd : snapshot.cwd;
+    const warn = (line) => runtime.out.stderr(line);
+    const reads = hooksOffReads({ files: runtime.files, kitHome: resolveKitHome(runtime.env, runtime.userHome), transcripts: runtime.transcripts, reader: portIfSupported(hostOf(runtime).transcripts) });
     const reading = {
         host,
         effort: effortOfStatus(statusLine, input),
-        pacePct: await pacePctOf(runtime.files, (line) => runtime.out.stderr(line), runtime.clock.now(), snapshot, shown.show, shown.paceSource),
+        pacePct: await pacePctOf(runtime.files, warn, runtime.clock.now(), snapshot, shown.show, shown.paceSource),
         meeting,
         rush,
+        hooksOff: await hooksOffShown(reads, warn, snapshot.sessionId, transcriptOfStatus(statusLine, input), runtime.clock.now()),
     };
     runtime.out.stdout(statusLineText(snapshot, statusLineView(runtime.checkout, dir, shown.show, reading)));
     return EXIT.ok;

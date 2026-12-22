@@ -26,7 +26,7 @@ import { cacheBinOf, childEnvOf, hostPortsById, launcherOf, modeVariablesOf, NO_
 import { liveRunOf } from "../live-run.js";
 import { hostSessionRunOf } from "../session-process.js";
 import { loadTree } from "../tree.js";
-import { handStep, hostExit, hostSessionArg, effortFlag, encodedPromptFlag, homeArgs, homeRuntimeOf, hostProgramOf, openSessionTab, stepFlagsOf, tabScriptOf, terminalFlag } from "./open.js";
+import { handStep, hostExit, hostSessionArg, effortFlag, encodedPromptFlag, homeArgs, homeRuntimeOf, hostProgramOf, openSessionTab, runHostInTab, stepFlagsOf, tabScriptOf, terminalFlag } from "./open.js";
 /** The title of the tab `restore check` opens for the restore. */
 export const RESTORE_TAB_TITLE = 'Restore Claude sessions';
 /** How long the restore's own tab stays once it reopened every session: the last one starts meanwhile. */
@@ -410,5 +410,5 @@ export async function restoreResume(args, runtime) {
     if (step) {
         return handStep(runtime, run, 'restore resume', `${KIT_NAME} restore resume ${hostSession} --project ${project}`);
     }
-    return hostExit(runtime, command, await runtime.processes.run(run));
+    return hostExit(runtime, command, await runHostInTab(runtime, run));
 }

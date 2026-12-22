@@ -16,25 +16,30 @@ function closeBefore(records, index, id) {
     return before?.kind === 'close' ? before : undefined;
 }
 /**
- * The sessions of `ids` whose newest log record is a reopen at least `FIRST_HOOK_MS` old (one after now, the clock
- * gone back, is not) and whose start record, in `starts`, is missing or no newer than the close before it. The close,
- * not the reopen: no tab of the session runs between the two, and the reopen is logged only after its tab opened, so
- * a quick tab's first hook can come before it. With no close found, the reopen's own time.
+ * Session `id`'s reopen whose start no SessionStart hook recorded, at any age: its newest log record is a reopen and
+ * its start record (`start`) is missing or no newer than the close before it. The close, not the reopen: no tab of
+ * the session runs between the two, and the reopen is logged only after its tab opened, so a quick tab's first hook
+ * can come before it. With no close found, the reopen's own time. A tab whose prompt hook finds one gives its start
+ * there (T7644): under load a reopen can run no SessionStart hook while its later hooks run.
+ */
+export function missedStartOf(records, start, id) {
+    const index = records.findLastIndex((record) => record.session === id);
+    const reopen = records[index];
+    if (reopen?.kind !== 'reopen') {
+        return undefined;
+    }
+    const since = Date.parse(closeBefore(records, index, id)?.at ?? reopen.at);
+    return start === undefined || !(Date.parse(start.at) > since) ? { id, at: Date.parse(reopen.at), resumed: reopen.resumed } : undefined;
+}
+/**
+ * The sessions of `ids` whose start was missed (`missedStartOf`, their start records in `starts`) by a reopen at least
+ * `FIRST_HOOK_MS` old (one after now, the clock gone back, is not): a tab with a hook in it gave its start at its first
+ * prompt, so such a tab has no teamrig hook at all.
  */
 export function hooklessReopensOf(records, starts, ids, now) {
     return ids.flatMap((id) => {
-        const index = records.findLastIndex((record) => record.session === id);
-        const reopen = records[index];
-        if (reopen?.kind !== 'reopen') {
-            return [];
-        }
-        const at = Date.parse(reopen.at);
-        if (!(now - at >= FIRST_HOOK_MS)) {
-            return [];
-        }
-        const since = Date.parse(closeBefore(records, index, id)?.at ?? reopen.at);
-        const start = starts.get(id);
-        return start === undefined || !(Date.parse(start.at) > since) ? [{ id, at, resumed: reopen.resumed }] : [];
+        const missed = missedStartOf(records, starts.get(id), id);
+        return missed !== undefined && now - missed.at >= FIRST_HOOK_MS ? [missed] : [];
     });
 }
 /** Whether `commandLine` names host session `session`: as a word of its own (`--resume <id>`, `resume <id>`) or a flag's value (`--resume=<id>`). */

@@ -48,5 +48,6 @@ export function statusLineView(git, dir, show, reading) {
         ...(reading.pacePct === undefined ? {} : { pacePct: reading.pacePct }),
         ...(reading.meeting === undefined ? {} : { meeting: reading.meeting }),
         ...(reading.rush === undefined ? {} : { rush: reading.rush }),
+        ...(reading.hooksOff ? { hooksOff: true } : {}),
     };
 }

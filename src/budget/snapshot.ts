@@ -173,6 +173,14 @@ export function effortOfStatus(statusLine: Pick<StatusLine, 'parse'>, input: str
   return statusLine.parse(input)?.effort;
 }
 
+/**
+ * The session's transcript file as the host's status input names it; undefined on a host whose input names none the
+ * transcript reader reads, where the session's hooks' restore entry names it instead (restore/hooks-off.ts).
+ */
+export function transcriptOfStatus(statusLine: Pick<StatusLine, 'parse'>, input: string): string | undefined {
+  return statusLine.parse(input)?.transcriptPath;
+}
+
 function storedWindow(window: RateWindow | null): JsonRecord | null {
   return window === null ? null : { used_percentage: window.usedPct, resets_at: Math.round(window.resetsAt / MS_PER_SECOND) };
 }
@@ -366,8 +374,16 @@ export function weekUseAt(fold: WeekFold, now: number): WeekUse | undefined {
   return best === undefined || best.resetsAt <= now ? undefined : best;
 }
 
+/** The mark a session running with teamrig's hooks off leads its status line with (T7631), in `HOOKS_OFF_COLOUR`. */
+export const HOOKS_OFF_MARK = 'teamrig hooks off';
+
+/** Red: the mark tells of a tab that has lost its guards, inbox and tab status. */
+export const HOOKS_OFF_COLOUR = '#e5484d';
+
 /** What the status line shows beside the snapshot: the session's effort level, where it works, and where the team's pace line stands. */
 export interface StatusLineView {
+  /** True when the session runs with teamrig's hooks off (restore/hooks-off.ts): the line leads with `HOOKS_OFF_MARK`. */
+  readonly hooksOff?: boolean;
   /** The host's name as people know it, shown in the model's place when the status input names no model. */
   readonly host?: string;
   /** The session's effort level, shown after the model. */
@@ -403,7 +419,7 @@ function placeText(view: StatusLineView): string {
  */
 export function statusLineText(snapshot: StatusSnapshot, view: StatusLineView): string {
   const model = snapshot.model ?? view.host;
-  const parts: string[] = [];
+  const parts: string[] = view.hooksOff === true ? [coloured(HOOKS_OFF_MARK, HOOKS_OFF_COLOUR)] : [];
   if (model !== undefined) {
     parts.push(view.effort === undefined ? model : `${model} (${view.effort})`);
   }

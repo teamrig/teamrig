@@ -18,7 +18,7 @@ export function gitBoolean(value) {
 /** A config value that names a remote, unset when it is not set or empty, or why it cannot be read. */
 function nameOf(value, key) {
     if (value.kind === 'unreadable') {
-        return { kind: 'doubt', doubt: `git cannot read ${key}, which names the remote a bare push goes to` };
+        return { kind: 'doubt', doubt: `git cannot read ${key} (${value.reason}), which names the remote a bare push goes to` };
     }
     const name = value.kind === 'set' ? value.value.trim() : '';
     return name === '' ? { kind: 'unset' } : { kind: 'name', name };
@@ -34,7 +34,7 @@ function originFallback(repo, dir) {
         const key = `remote.origin.${field}`;
         const value = repo.config(dir, key);
         if (value.kind === 'unreadable') {
-            return { kind: 'doubt', doubt: `git cannot read ${key}, which says whether a bare push goes to origin` };
+            return { kind: 'doubt', doubt: `git cannot read ${key} (${value.reason}), which says whether a bare push goes to origin` };
         }
         if (value.kind === 'set' && value.value.trim() !== '') {
             return { kind: 'name', name: 'origin' };
@@ -72,7 +72,7 @@ export function bareMirror(repo, dir, remote, branch) {
         return PLAIN;
     }
     if (value.kind === 'unreadable') {
-        return { kind: 'doubt', doubt: `git cannot read ${key}, which turns a push there into a forced mirror push` };
+        return { kind: 'doubt', doubt: `git cannot read ${key} (${value.reason}), which turns a push there into a forced mirror push` };
     }
     const mirrors = gitBoolean(value.value);
     if (mirrors === undefined) {
