@@ -204,6 +204,19 @@ describe('checkInstall', () => {
     assert.deepEqual(await checkInstall(link, KIT, MAIN, LAUNCHER_HASH), { kind: 'broken', why: 'teamrig files changed: dist/cli/linked.js not in the list' });
   });
 
+  it('lets be a file outside dist/ the list does not name, as Node loads no code from there, but not a node_modules there', async () => {
+    const root = installed();
+    root.put(join(FOLDER, 'notes.txt'), 'x');
+    const hooks = installed();
+    hooks.put(join(FOLDER, 'hooks/extra.json'), '{}');
+    const nested = installed();
+    nested.addFolder(join(FOLDER, 'hooks/node_modules'));
+    for (const files of [root, hooks]) {
+      assert.deepEqual(await checkInstall(files, KIT, MAIN, LAUNCHER_HASH), { kind: 'intact', entry: join(FOLDER, MAIN) });
+    }
+    assert.deepEqual(await checkInstall(nested, KIT, MAIN, LAUNCHER_HASH), { kind: 'broken', why: 'teamrig files changed: hooks/node_modules not in the list' });
+  });
+
   it('runs a version whose build copied its runtime dependencies into dist/node_modules, each file listed', async () => {
     const files = installedWith({ ...SHIPPED, ...VENDORED });
     assert.deepEqual(await checkInstall(files, KIT, MAIN, LAUNCHER_HASH), { kind: 'intact', entry: join(FOLDER, MAIN) });
