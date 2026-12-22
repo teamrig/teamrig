@@ -15,6 +15,7 @@ import { MemoryTranscripts } from './memory-transcripts.ts';
 import { PACKAGES_NOT_INSTALLED } from '../overlay/overlay-ports.ts';
 import { FakeHostTerminal } from './fake-pty.ts';
 import { FakeTerminal } from './fake-terminal.ts';
+import { FakeTerminalModes } from './fake-terminal-modes.ts';
 import { FakeFolderRunner } from './fake-folder-runner.ts';
 
 /** The machine a run works on: the AI CLI host and its sessions, the operating system, its programs and stdin. */
@@ -28,6 +29,7 @@ export type HostWorld = Pick<
   | 'shippedHosts'
   | 'processes'
   | 'stepHandoff'
+  | 'terminalModes'
   | 'overlay'
   | 'serve'
   | 'sessionProcesses'
@@ -70,6 +72,7 @@ export function quietHost(stdin: string): HostWorld {
       startHidden: async () => ({ kind: 'missing' }),
     },
     stepHandoff: new FakeStepHandoff({ kind: 'none' }),
+    terminalModes: new FakeTerminalModes(),
     // No packages installed, so a run goes plain and its terminal exits 0; no install program can start.
     overlay: { packages: async () => PACKAGES_NOT_INSTALLED, host: new FakeHostTerminal(), plain: new FakeTerminal(true), runner: new FakeFolderRunner().run },
     // A socket held in memory, no recorded service, a browser that opens nothing real.
