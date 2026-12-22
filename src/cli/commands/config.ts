@@ -126,6 +126,12 @@ export async function schemaSettingsOf(runtime: CliRuntime, load: LoadedConfig):
   return { schema, rows: settingRows(schema, raw, load.issues) };
 }
 
+/** The rows of {@link schemaSettingsOf} for `team`'s config; undefined when it did not load or the schema could not be read. */
+export async function teamSettingRows(runtime: CliRuntime, team: string): Promise<readonly SettingRow[] | undefined> {
+  const kit = await openKit(runtime, team);
+  return kit.load.status === 'loaded' ? (await schemaSettingsOf(runtime, kit.load))?.rows : undefined;
+}
+
 /**
  * The rows of {@link schemaSettingsOf} for `config get` and `config set`, which refuse without a schema; with `key` under
  * an entry of a map the file holds (`delivery.repos.<name>.shipTool`), that entry's rows, which the full list shows only
