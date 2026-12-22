@@ -1110,9 +1110,9 @@ shell line's writes cannot be told from its reads. A line of only teamrig record
 the folder is text the register stores; a redirection or any other program on the line is still judged. A line that
 does nothing but run `teamrig view <path>` (the bare `teamrig` program, every word known, no pipe, redirection or
 second command) passes too, as `view` only reads and masks secrets in what it prints; it reads a record on every AI
-CLI, and the host's own read and search tools (Claude Code's Read and Grep) stay open where it has them. The reason
+CLI, and the host's own read and search tools stay open where it has them. The reason
 names `teamrig view` and the read and search tools of the host the call came from, or a shell search that names none
-of the folder on a host with none. On Claude Code: "teamrig pass-record guard: this Write writes .git/local-ci/x.json, in the folder of the trees' pass records. Only the repo's local runner writes a record, after every check passed on the tree (its pre-push hook, `ship.ts check`); one a session writes, moves or deletes would let a push or a merge skip the tree's tests. Run the repo's local checks instead; read a record with `teamrig view <path>` or the Read tool and search code with the Grep tool. Do not retry this or route around it: a record that looks wrong goes to the lead."
+of the folder on a host with none. From a host with Read and Grep tools: "teamrig pass-record guard: this Write writes .git/local-ci/x.json, in the folder of the trees' pass records. Only the repo's local runner writes a record, after every check passed on the tree (its pre-push hook, `ship.ts check`); one a session writes, moves or deletes would let a push or a merge skip the tree's tests. Run the repo's local checks instead; read a record with `teamrig view <path>` or the Read tool and search code with the Grep tool. Do not retry this or route around it: a record that looks wrong goes to the lead."
 
 It has no setting, and a missing or broken config keeps it on. It reads only the call, so it cannot see a script the
 line starts (`node write-record.js`), a path built when the line runs, or a write by a program that is not a Claude
@@ -1140,7 +1140,7 @@ a word that only holds a colon, such as `--note "done: <kit home>/teams/t/x.md"`
 that names a guarded part is refused, as no spelling check holds it to one file. A line that runs only `teamrig add`,
 `set`, `update`, `approve` or `inbox add`, every word written out, is read without its prose flags' values (`--note`,
 `--text`, `--proof` and the rest), so `teamrig set T1 --note 'rm ~/.teamrig/versions'` passes, while a redirection,
-a substitution, another program or `npx teamrig` keeps the whole line read. The reason, on Claude Code: "teamrig install guard: this Write writes
+a substitution, another program or `npx teamrig` keeps the whole line read. The reason, from a host with a Read tool: "teamrig install guard: this Write writes
 <kit home>/current.json. the teamrig install (<kit home>) is what every session's guards run from, so no session
 writes it: run `teamrig` from PATH, whose install and upgrade write it. Read it with `teamrig view <path>` or the Read tool; do not retry this
 or route around it: the lead takes the change." On another host it names that host's read tool, or only
