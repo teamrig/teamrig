@@ -1265,6 +1265,25 @@ describe('hook restore-track: the auto-install (T6180)', () => {
     assert.equal(await kit.files.read(kitAutoInstallPath(KIT)), undefined);
   });
 
+  for (const [what, text] of [
+    ['not JSON', '{"v":1,"on":tr'],
+    ['another format', JSON.stringify({ v: 99, on: true, channel: 'stable' })],
+    ['no on field', JSON.stringify({ v: 1, channel: 'stable' })],
+    ['an on that is no boolean', JSON.stringify({ v: 1, on: 'yes', channel: 'stable' })],
+    ['an unknown channel', JSON.stringify({ v: 1, on: true, channel: 'nightly' })],
+  ] as const) {
+    it(`starts no kit auto-install for a malformed record (${what}), unlike no record at all (T7650)`, async () => {
+      const kit = new CliHarness();
+      const processes = new FakeProcesses();
+      await seedKitHome(kit.files, KIT, KIT_VERSION);
+      await kit.files.write(kitAutoUpdatePath(KIT), text);
+      await start(kit, processes);
+      assert.deepEqual(processes.hidden.filter((request) => request.args.includes('auto-install')), []);
+      assert.equal(await kit.files.read(kitAutoInstallPath(KIT)), undefined);
+      assert.equal(await kit.files.read(kitAutoUpdatePath(KIT)), text, 'a malformed record is left as it was');
+    });
+  }
+
   it('starts kit auto-install hidden for a person who never chose: the stable channel by default (T7650)', async () => {
     const kit = new CliHarness();
     const processes = new FakeProcesses();
