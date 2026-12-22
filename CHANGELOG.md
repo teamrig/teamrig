@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.597.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.596.0...teamrig-v0.597.0) (2026-12-22)
+
+
+### Features
+
+* **open:** a TerminalModes port resets the AI CLI's terminal modes on a TTY (T7708) ([d5389f0](https://github.com/teamrig/teamrig/commit/d5389f00e9759368968bdd43d0a528b092ba7903))
+
+
+### Bug Fixes
+
+* **open:** a tab's launcher turns the AI CLI's terminal modes off after it ends (T7708) ([55099a9](https://github.com/teamrig/teamrig/commit/55099a92e17c2ab9fc6b3b3ede78e9b55c54d0b1))
+* **push-guard:** name missing working folder instead of git spawn error ([#3642](https://github.com/teamrig/teamrig/issues/3642)) ([b4b23b0](https://github.com/teamrig/teamrig/commit/b4b23b00d733d3b07d8d3fab3d76bcbbc9d39f3f))
+
 ## [0.596.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.595.0...teamrig-v0.596.0) (2026-12-22)
 
 
