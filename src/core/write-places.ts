@@ -3,7 +3,7 @@ import { posix, win32 } from 'node:path';
 /**
  * The state files only the teamrig CLI writes, as sets of places: each set is built by the module whose files they
  * are, from the same paths that module writes them at, so a guard of them cannot drift from where they are. The state
- * write guard (src/hooks/delivery-write-guard.ts) refuses a session's file tool writing a place of any set.
+ * write guard (src/hooks/state-write-guard.ts) refuses a session's file tool writing a place of any set.
  */
 
 /** Places of the kit's state, each as {@link writePlaceOf} spells it. */

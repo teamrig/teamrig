@@ -2,9 +2,6 @@ import { absoluteWriteOf, isWritePlace, type StateWriteSet } from '../core/write
 import type { EditCall, HookEvent, HookReply } from '../ports/host/index.ts';
 import { refusal } from './permission.ts';
 
-export { isWritePlace as isDeliveryPlace } from '../core/write-places.ts';
-export { deliveryWritePlacesOf } from '../delivery/write-places.ts';
-
 /**
  * The state write guard (#2806): the delivery queue runs what its own files say and the chat outbox sends what
  * it holds, so only the teamrig CLI writes them. The guard refuses a session's file tool writing a place of any set it
@@ -12,9 +9,6 @@ export { deliveryWritePlacesOf } from '../delivery/write-places.ts';
  * src/chat/places.ts), so another kind of state file is another set, not another guard. It reads only the call, so a
  * script still reaches the files.
  */
-
-/** The delivery queue's places, one set of the guard's. */
-export type DeliveryWritePlaces = StateWriteSet;
 
 /** The event's file-tool call, the only kind the guard reads; undefined for any other call. */
 function editCallOf(event: HookEvent): EditCall | undefined {
@@ -50,12 +44,12 @@ function stateWriteOf(event: HookEvent, sets: readonly StateWriteSet[]): StateWr
 }
 
 /** What in the call writes a file of one of `sets`, for the reason; undefined when nothing does. */
-export function deliveryWriteReach(event: HookEvent, ...sets: readonly StateWriteSet[]): string | undefined {
+export function stateWriteReach(event: HookEvent, ...sets: readonly StateWriteSet[]): string | undefined {
   return stateWriteOf(event, sets)?.reach;
 }
 
 /** The guard's reply to a call: a refusal in the set's words, naming the file, when it writes one of `sets`, else none. */
-export function deliveryWriteGuardReply(event: HookEvent, ...sets: readonly StateWriteSet[]): HookReply | undefined {
+export function stateWriteGuardReply(event: HookEvent, ...sets: readonly StateWriteSet[]): HookReply | undefined {
   const write = stateWriteOf(event, sets);
   return write === undefined ? undefined : refusal(`teamrig ${write.set.guard}: ${write.reach}. ${write.set.why}`, [write.path]);
 }

@@ -2,9 +2,9 @@ import { chatWritePlacesOf } from '../../chat/places.ts';
 import type { TeamPaths } from '../../core/home.ts';
 import { ID_PATTERN } from '../../core/ids.ts';
 import { deliveryWritePlacesOf } from '../../delivery/write-places.ts';
-import { deliveryWriteGuardReply, writesAFile } from '../../hooks/delivery-write-guard.ts';
 import { handoverWriteGuardReply } from '../../hooks/handover-write-guard.ts';
 import { passRecordGuardReply } from '../../hooks/pass-record-guard.ts';
+import { stateWriteGuardReply, writesAFile } from '../../hooks/state-write-guard.ts';
 import type { HookEvent, HookReply } from '../../ports/host/index.ts';
 import { fileRoutesOf } from '../host.ts';
 import { openKit, type Kit } from '../kit.ts';
@@ -42,7 +42,7 @@ function ownStateWriteGuardReplyOf(guard: GuardLoad | undefined, event: HookEven
     return undefined;
   }
   const delivery = guard.load?.status === 'loaded' ? guard.load.config.delivery : { queue: {} };
-  return deliveryWriteGuardReply(event, deliveryWritePlacesOf(delivery, guard.kit.paths), chatWritePlacesOf(guard.kit.paths));
+  return stateWriteGuardReply(event, deliveryWritePlacesOf(delivery, guard.kit.paths), chatWritePlacesOf(guard.kit.paths));
 }
 
 /**
@@ -83,7 +83,7 @@ export async function passRecordGuardReplyOf(runtime: CliRuntime, event: HookEve
   }
   const teams = await guardedTeamsOf(runtime, load?.kit);
   const chats = teams.map(({ paths }) => chatWritePlacesOf(paths));
-  return deliveryWriteGuardReply(event, ...chats) ?? (await handoverWriteGuardReplyOf(runtime, load?.kit, teams, event));
+  return stateWriteGuardReply(event, ...chats) ?? (await handoverWriteGuardReplyOf(runtime, load?.kit, teams, event));
 }
 
 /**
