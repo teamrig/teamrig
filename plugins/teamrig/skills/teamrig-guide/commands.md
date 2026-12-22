@@ -9030,7 +9030,14 @@ without a messaging socket or token. No credential variable is parked, whatever 
 once nothing is parked or running, and its own lines go to `<delivery dir>/detached/dispatcher.log`. A busy host may
 never reach that end, so after an upgrade a step parked by the new teamrig starts a dispatcher of its own teamrig,
 which waits as the taker (`dispatcher.next.json`): the old one takes no more steps, gives the folder up at once and
-ends when its running steps end, and every step parked since runs on the new teamrig. While it runs,
+ends when its running steps end, and every step parked since runs on the new teamrig. The folder goes only to a newer
+release, named in the dispatcher's record: one release installed under two paths (a plugin cache and a versions
+folder) is one teamrig, and an older release in use beside a newer one parks its steps for the newer one's dispatcher,
+so two teamrigs in use at once never stack dispatchers. The old one leaves the folder free while its taker lives,
+and takes it back only if the taker ended first. A dispatcher also stops an older release's dispatcher of its folder
+that runs no step, holding the folder or waiting for it, at its start and at each poll: a teamrig from before this
+rule never hands the folder over to stay given. One a step's run record names is never stopped, as its steps run in
+it; it hands over once they end. A stop that fails is told once in the dispatcher's log. While it runs,
 it samples the host lock's line once a minute into `<delivery dir>/line-samples.jsonl`: what ran against the team's
 `maxHeavyParallel` and `maxSmallParallel` caps, how many steps waited and on what cause, and the step at the front.
 The ledger sums a step's wait only when it starts; the samples say why the line waited while capacity looked free. The

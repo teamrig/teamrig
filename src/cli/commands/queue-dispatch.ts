@@ -2,7 +2,9 @@ import { join } from 'node:path';
 import { OLDER_OFF_SWITCHES } from '../../composition/connector-switches.ts';
 import { dispatchedEnvOf } from '../../core/child-env.ts';
 import { errorMessage, isRecord, numberField, stringField } from '../../core/guards.ts';
-import { DETACHED_COMMANDS, isDetachedCommand, parseRunRecord, runRecordPathOf, type DetachedCommand } from '../../delivery/detached-runs.ts';
+import { compareVersions, parseVersion } from '../../core/release-version.ts';
+import { KIT_VERSION } from '../../core/version.ts';
+import { DETACHED_COMMANDS, isDetachedCommand, parseRunRecord, RUN_RECORD_SUFFIX, runRecordPathOf, type DetachedCommand } from '../../delivery/detached-runs.ts';
 import { claimParked, hasParked, park, parkedDirOf, parkedPathOf, parseParked, type ParkedStep, type RunPending } from '../../delivery/parked.ts';
 import { readRunEnd } from '../../delivery/run-ends.ts';
 import { parseArgs, UsageError, type ParsedArgs } from '../args.ts';
@@ -75,10 +77,15 @@ interface DispatcherRecord {
   readonly pid: number;
   readonly startedAt: string;
   /**
-   * The entry script the dispatcher runs (`runtime.self.script`), which names its teamrig: the record of a teamrig
-   * from before T4642 has none, and is then never asked to hand over.
+   * The entry script the dispatcher runs (`runtime.self.script`): the record of a teamrig from before T4642 has none,
+   * and is then never asked to hand over.
    */
   readonly script?: string;
+  /**
+   * The teamrig release the dispatcher runs (T7740), which names its teamrig: one release under two install paths
+   * is one teamrig. The record of a teamrig from before T7740 has none, and its script names it then.
+   */
+  readonly version?: string;
 }
 
 function parseDispatcher(text: string): DispatcherRecord | undefined {
@@ -91,16 +98,16 @@ function parseDispatcher(text: string): DispatcherRecord | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
-  const [pid, startedAt, script] = [numberField(value, 'pid'), stringField(value, 'startedAt'), stringField(value, 'script')];
+  const [pid, startedAt, script, version] = [numberField(value, 'pid'), stringField(value, 'startedAt'), stringField(value, 'script'), stringField(value, 'version')];
   if (pid === undefined || startedAt === undefined || !Number.isSafeInteger(pid)) {
     return undefined;
   }
-  return script === undefined ? { pid, startedAt } : { pid, startedAt, script };
+  return { pid, startedAt, ...(script === undefined ? {} : { script }), ...(version === undefined ? {} : { version }) };
 }
 
-/** The record of the dispatcher this process runs as: its pid, its start, its script. */
+/** The record of the dispatcher this process runs as: its pid, its start, its script, its release. */
 function ownRecord(runtime: CliRuntime): string {
-  return `${JSON.stringify({ pid: runtime.pid, startedAt: new Date(runtime.clock.now()).toISOString(), script: runtime.self.script })}\n`;
+  return `${JSON.stringify({ pid: runtime.pid, startedAt: new Date(runtime.clock.now()).toISOString(), script: runtime.self.script, version: KIT_VERSION })}\n`;
 }
 
 /**
@@ -127,30 +134,114 @@ async function liveDispatcher(runtime: CliRuntime, dir: string): Promise<Dispatc
   return await liveRecord(runtime, dir, DISPATCHER_RECORD);
 }
 
-/** Whether `record` names a dispatcher of another teamrig than this process's: a record naming no script is no other. */
-function ofAnotherTeamrig(runtime: CliRuntime, record: DispatcherRecord): boolean {
-  return record.script !== undefined && record.script !== runtime.self.script;
+/** A teamrig dispatcher's command line: a teamrig entry script (`dist/cli/main.js`) run as `queue --dispatch` and nothing more. */
+const DISPATCHER_LINE = /[\\/]dist[\\/]cli[\\/]main\.js"?\s+queue\s+--dispatch\s*$/;
+
+/** Whether `commandLine` is a teamrig dispatcher's: an empty line, which the system shows for another user's process, is not. */
+export function isDispatcherLine(commandLine: string): boolean {
+  return DISPATCHER_LINE.test(commandLine.trim());
+}
+
+/** Whether the dispatcher `pid` runs a step of the detached folder `dir`: a run record there names it, waiting for its turn or running. */
+async function runsAStep(runtime: CliRuntime, dir: string, pid: number): Promise<boolean> {
+  for (const name of await runtime.files.list(dir)) {
+    if (!name.endsWith(RUN_RECORD_SUFFIX)) {
+      continue;
+    }
+    const text = await runtime.files.read(join(dir, name));
+    if (text !== undefined && parseRunRecord(text)?.pid === pid) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
- * Whether a dispatcher of this process's teamrig runs, or waits for the folder: a parker then starts none, while a
- * dispatcher of another teamrig, such as the one installed before an upgrade, gets one of this teamrig to take over
- * (T4642), so a step runs on the teamrig its parker runs.
+ * Stops the dispatcher the record `name` of the detached folder `dir` names when it is of an older teamrig and runs no
+ * step (T7740). A dispatcher installed before T7740 never retires and hands the folder back and forth with another
+ * one, so the newer one ends it: on its start, at each wait for the folder and at each poll while it holds the folder,
+ * so one an old tab starts later is ended at the next poll. Only a process this folder's own record names counts,
+ * as every team's dispatcher runs the same command line, and only when the system shows it as a teamrig dispatcher's.
+ * One still running a step is left to end it: ending it would end its step too; it gives the folder up and ends on
+ * its own, or, when it takes the folder again, is ended at the next poll once its steps ended. A stop that fails is
+ * tried again at each poll, and told once per pid (`failed`), so the dispatcher's log does not fill with it.
+ */
+async function retireOlder(runtime: CliRuntime, dir: string, name: string, failed: Set<number>): Promise<void> {
+  const text = await runtime.files.read(join(dir, name));
+  const record = text === undefined ? undefined : parseDispatcher(text);
+  if (record === undefined || record.pid === runtime.pid || !ofOlderTeamrig(runtime, record) || !runtime.sessionProcesses.alive(record.pid)) {
+    return;
+  }
+  const info = await runtime.sessionProcesses.describe(record.pid);
+  if (info === undefined || !isDispatcherLine(info.commandLine) || (await runsAStep(runtime, dir, record.pid))) {
+    return;
+  }
+  const ended = await runtime.sessionProcesses.end(record.pid, 'force');
+  if (ended.kind !== 'failed') {
+    runtime.out.stdout(`stopped dispatcher pid ${record.pid} of ${record.script ?? ''}: an older teamrig, running no step`);
+  } else if (!failed.has(record.pid)) {
+    failed.add(record.pid);
+    runtime.out.stdout(`could not stop dispatcher pid ${record.pid} of ${record.script ?? ''}, an older teamrig: ${ended.error}`);
+  }
+}
+
+/**
+ * Stops the folder's holder and its waiting taker where either is an older teamrig's dispatcher running no step
+ * (`retireOlder`); `failed` holds the pids whose stop failed and was told.
+ */
+async function retireOlderDispatchers(runtime: CliRuntime, dir: string, failed: Set<number>): Promise<void> {
+  await retireOlder(runtime, dir, DISPATCHER_RECORD, failed);
+  await retireOlder(runtime, dir, DISPATCHER_NEXT, failed);
+}
+
+/**
+ * How the release `record` names stands to this process's (T7740): negative when older, zero when the same, positive
+ * when newer; undefined when the record names no release.
+ */
+function releaseOrder(record: DispatcherRecord): number | undefined {
+  const [theirs, own] = [record.version === undefined ? undefined : parseVersion(record.version), parseVersion(KIT_VERSION)];
+  return theirs === undefined || own === undefined ? undefined : compareVersions(theirs, own);
+}
+
+/**
+ * Whether `record` names a dispatcher of an older teamrig than this process's, which this one takes the folder over
+ * from (T4642): an older release, or one from before T7740 that names no release but another script. One release
+ * under two install paths is no older teamrig, and nor is a newer one, so the folder never goes back and forth
+ * between two teamrigs in use at once (T7740). A record naming no script, from before T4642, is never older.
+ */
+function ofOlderTeamrig(runtime: CliRuntime, record: DispatcherRecord): boolean {
+  if (record.script === undefined) {
+    return false;
+  }
+  const order = releaseOrder(record);
+  return order === undefined ? record.version === undefined && record.script !== runtime.self.script : order < 0;
+}
+
+/** Whether `record` names a dispatcher of a newer teamrig release than this process's (T7740), which this one hands the folder to. */
+function ofNewerTeamrig(record: DispatcherRecord): boolean {
+  const order = releaseOrder(record);
+  return order !== undefined && order > 0;
+}
+
+/**
+ * Whether a dispatcher of this process's teamrig or a newer one runs, or waits for the folder: a parker then starts
+ * none, while a dispatcher of an older teamrig, such as the one installed before an upgrade, gets one of this teamrig
+ * to take over (T4642), so a step runs on the newest teamrig that parked one.
  */
 async function dispatcherServes(runtime: CliRuntime, dir: string): Promise<boolean> {
   const holder = await liveDispatcher(runtime, dir);
   if (holder === undefined) {
     return false;
   }
-  if (!ofAnotherTeamrig(runtime, holder)) {
+  if (!ofOlderTeamrig(runtime, holder)) {
     return true;
   }
   const waiting = await liveRecord(runtime, dir, DISPATCHER_NEXT);
-  return waiting !== undefined && !ofAnotherTeamrig(runtime, waiting);
+  return waiting !== undefined && !ofOlderTeamrig(runtime, waiting);
 }
 
 /**
- * Starts the dispatcher of the detached folder `dir` unless one of this teamrig runs or waits for the folder, hidden
+ * Starts the dispatcher of the detached folder `dir` unless one of this teamrig or a newer one runs or waits for the folder, hidden
  * and outliving this command. It gets this command's whole environment in memory, never on disk: the credentials
  * `delivery.passEnv` lets a step have come from it. Two parkers that both start one are settled by the dispatcher's
  * record (`holdFolder`): one runs on.
@@ -250,36 +341,47 @@ async function runParked(runtime: CliRuntime, step: ParkedStep, runners: Detache
 }
 
 /**
- * For a dispatcher that found the folder held by a live dispatcher of another teamrig (T4642): records itself as the
+ * For a dispatcher that found the folder held by a live dispatcher of an older teamrig (T4642): records itself as the
  * one waiting to take over and polls until the holder gives the folder up or ends. True once this process holds the
- * folder; false when the holder is of this teamrig, or another dispatcher waits in its place.
+ * folder; false when the holder is of this teamrig or a newer one, or one of those waits already or in its place.
+ * `failed` holds the pids of older dispatchers whose stop failed and was told (`retireOlder`).
  */
-async function awaitHandOver(runtime: CliRuntime, dir: string): Promise<boolean> {
+async function awaitHandOver(runtime: CliRuntime, dir: string, failed: Set<number>): Promise<boolean> {
   const holder = await liveDispatcher(runtime, dir);
   if (holder === undefined) {
     return await holdFolder(runtime, dir);
   }
-  if (!ofAnotherTeamrig(runtime, holder)) {
+  const waiting = await liveRecord(runtime, dir, DISPATCHER_NEXT);
+  if (!ofOlderTeamrig(runtime, holder) || (waiting !== undefined && !ofOlderTeamrig(runtime, waiting))) {
     return false;
   }
   await runtime.files.write(join(dir, DISPATCHER_NEXT), ownRecord(runtime));
   runtime.out.stdout(`dispatcher pid ${runtime.pid} waits for dispatcher pid ${holder.pid} of ${holder.script ?? ''} to hand ${dir} over`);
   for (;;) {
     await runtime.sleep(DISPATCH_POLL_MS);
+    await retireOlderDispatchers(runtime, dir, failed);
     if (await holdFolder(runtime, dir)) {
       return true;
     }
-    const [now, waiting] = [await liveDispatcher(runtime, dir), await liveRecord(runtime, dir, DISPATCHER_NEXT)];
-    if ((now !== undefined && !ofAnotherTeamrig(runtime, now)) || (waiting !== undefined && waiting.pid !== runtime.pid)) {
+    const [now, next] = [await liveDispatcher(runtime, dir), await liveRecord(runtime, dir, DISPATCHER_NEXT)];
+    if ((now !== undefined && !ofOlderTeamrig(runtime, now)) || (next !== undefined && next.pid !== runtime.pid)) {
       return false;
     }
   }
 }
 
-/** The live dispatcher of another teamrig waiting to take the folder `dir` over, or undefined. */
+/** The live dispatcher of a newer teamrig waiting to take the folder `dir` over, or undefined. */
 async function takerOf(runtime: CliRuntime, dir: string): Promise<DispatcherRecord | undefined> {
   const waiting = await liveRecord(runtime, dir, DISPATCHER_NEXT);
-  return waiting !== undefined && ofAnotherTeamrig(runtime, waiting) ? waiting : undefined;
+  return waiting !== undefined && ofNewerTeamrig(waiting) ? waiting : undefined;
+}
+
+/**
+ * Whether the folder `dir`, given up by this dispatcher, is still free with a live taker polling for it (T7740): this
+ * one then leaves it free, as taking it back would beat the taker to it at every poll and hand it over again.
+ */
+async function takerStillComing(runtime: CliRuntime, dir: string): Promise<boolean> {
+  return (await liveDispatcher(runtime, dir)) === undefined && (await takerOf(runtime, dir)) !== undefined;
 }
 
 /** Removes the waiting record once this process took the folder, unless a later dispatcher wrote its own there. */
@@ -296,13 +398,18 @@ async function dropOwnWait(runtime: CliRuntime, dir: string): Promise<void> {
  * runs it in this process, at once and side by side, so every step waits for its turn here and none holds a node
  * process of its own; a step's tickets and run record carry this pid, so they live and die with the dispatcher, and
  * a sweep tells a dead dispatcher's steps as died (detached-sweep.ts). It ends once nothing is parked or running.
- * A second dispatcher finds the first's record and ends at once, unless the first runs another teamrig (T4642): then
- * it waits, and the first, seeing it wait, takes no more steps, gives up the folder and ends once its own running
- * steps end, so a teamrig installed while the host stays busy still runs every step parked since. Given `sample`, it
+ * A second dispatcher finds the first's record and ends at once, unless the first runs an older teamrig release
+ * (T4642, T7740): then it waits, and the first, seeing it wait, takes no more steps, gives up the folder and ends once
+ * its own running steps end, so a teamrig installed while the host stays busy still runs every step parked since. One
+ * release under two install paths is one teamrig, and the folder never goes back to an older one, so two teamrigs in
+ * use at once never stack dispatchers; a dispatcher that gave the folder up leaves it free while its taker lives,
+ * rather than beat the taker to it at every poll (T7740). Given `sample`, it
  * samples the host lock's line once a minute while it holds the folder (T4266).
  */
 export async function dispatch(runtime: CliRuntime, dir: string, runners: DetachedRunners, sample?: LineSampler): Promise<ExitCode> {
-  if (!(await holdFolder(runtime, dir)) && !(await awaitHandOver(runtime, dir))) {
+  const failedStops = new Set<number>();
+  await retireOlderDispatchers(runtime, dir, failedStops);
+  if (!(await holdFolder(runtime, dir)) && !(await awaitHandOver(runtime, dir, failedStops))) {
     runtime.out.stdout(`a dispatcher already runs for ${dir}`);
     return EXIT.ok;
   }
@@ -316,6 +423,7 @@ export async function dispatch(runtime: CliRuntime, dir: string, runners: Detach
   let handedTo: DispatcherRecord | undefined;
   for (;;) {
     if (handedTo === undefined) {
+      await retireOlderDispatchers(runtime, dir, failedStops);
       handedTo = await takerOf(runtime, dir);
       if (handedTo !== undefined) {
         await runtime.files.remove(join(dir, DISPATCHER_RECORD));
@@ -335,9 +443,13 @@ export async function dispatch(runtime: CliRuntime, dir: string, runners: Detach
     // A step held for a run still to end keeps the dispatcher polling: that run is running here or, alive, elsewhere.
     if (claimed.steps.length === 0 && running.size === 0 && claimed.held === 0) {
       // The record goes before the last look: a step parked after that look finds no dispatcher and starts one. A
-      // dispatcher that handed the folder over gave its record up already; the one there now is its taker's.
+      // dispatcher that handed the folder over gave its record up already; the one there now is its taker's, and
+      // until its taker holds the folder, this one waits for that rather than taking it back.
       if (handedTo === undefined) {
         await runtime.files.remove(join(dir, DISPATCHER_RECORD));
+      } else if (await takerStillComing(runtime, dir)) {
+        await runtime.sleep(DISPATCH_POLL_MS);
+        continue;
       }
       if (!(await hasParked(runtime.files, parkedDirOf(dir), told)) || !(await holdFolder(runtime, dir))) {
         runtime.out.stdout(handedTo === undefined ? 'dispatcher ends: nothing parked or running' : 'dispatcher ends: handed the folder over');

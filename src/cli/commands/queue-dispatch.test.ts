@@ -2,6 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import type { HostSource } from '../../composition/host-ports.ts';
+import type { Sleep } from '../../core/lock.ts';
+import { KIT_VERSION } from '../../core/version.ts';
 import { formatRunRecord, RUN_RECORD_FORMAT, runRecordPathOf } from '../../delivery/detached-runs.ts';
 import { park, PARKED_AFTER_FORMAT, PARKED_FORMAT, parkedDirOf, parkedPathOf, type ParkedStep } from '../../delivery/parked.ts';
 import { keepRunEnd, RUN_END_FORMAT } from '../../delivery/run-ends.ts';
@@ -14,7 +16,7 @@ import type { ParsedArgs } from '../args.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { MERGE_FLAGS, MERGE_SWITCHES } from './merge-args.ts';
 import { QUEUE_FLAGS, QUEUE_SWITCHES } from './queue-args.ts';
-import { DISPATCH_POLL_MS, DISPATCHER_LOG, DISPATCHER_NEXT, DISPATCHER_RECORD, dispatch, ensureDispatcher, LINE_SAMPLE_EVERY_MS, parkStep, type DetachedRunners, type LineSampler, type StepRun } from './queue-dispatch.ts';
+import { DISPATCH_POLL_MS, DISPATCHER_LOG, DISPATCHER_NEXT, DISPATCHER_RECORD, dispatch, ensureDispatcher, isDispatcherLine, LINE_SAMPLE_EVERY_MS, parkStep, type DetachedRunners, type LineSampler, type StepRun } from './queue-dispatch.ts';
 
 const DETACHED = resolve('/', 'deploys', 'detached');
 const PARKED = parkedDirOf(DETACHED);
@@ -72,14 +74,33 @@ function runnersOf(run: StepRun, merge: StepRun = mergeRecording([])): DetachedR
   };
 }
 
-/** A dispatcher's lines and its end, over `files` and `sessionProcesses`. */
+/**
+ * The polls past which a dispatcher under test counts as one that never ends (T7740). The fake clock's sleep ends at
+ * once, so such a dispatcher would spin on promises, which the test runner's time limit never interrupts: it fails
+ * here instead. No spec's dispatcher comes near it.
+ */
+const POLL_CAP = 1_000;
+
+/** The fake clock's sleep, refused past `POLL_CAP` polls. */
+function cappedSleep(kit: CliHarness): Sleep {
+  let polls = 0;
+  return async (ms) => {
+    polls += 1;
+    if (polls > POLL_CAP) {
+      throw new Error(`the dispatcher polled ${POLL_CAP} times and never ended`);
+    }
+    await kit.clock.sleep(ms);
+  };
+}
+
+/** A dispatcher's lines and its end, over `files` and `sessionProcesses`; one polling past `POLL_CAP` times fails. */
 async function runDispatcher(
   kit: CliHarness,
   run: StepRun,
   options: { readonly files?: MemoryFiles; readonly sessionProcesses?: FakeSessionProcesses; readonly env?: Record<string, string>; readonly host?: HostSource; readonly merge?: StepRun } = {},
 ): Promise<{ code: ExitCode; lines: string[] }> {
   const lines: string[] = [];
-  const runtime = kit.runtime({ ...options, env: { GH_TOKEN: 'dispatcher-token', ...options.env } }, { stdout: (line) => lines.push(line), stderr: (line) => lines.push(line) });
+  const runtime = kit.runtime({ ...options, sleep: cappedSleep(kit), env: { GH_TOKEN: 'dispatcher-token', ...options.env } }, { stdout: (line) => lines.push(line), stderr: (line) => lines.push(line) });
   const code = await dispatch(runtime, DETACHED, runnersOf(run, options.merge));
   return { code, lines };
 }
@@ -309,22 +330,35 @@ describe('a step queued after a run (T7656)', () => {
 });
 
 describe('a dispatcher of another teamrig takes the folder over (T4642)', () => {
-  /** The test runtime's own script (`quiet-host.ts`), and two other teamrigs' scripts. */
+  /** The test runtime's own script (`quiet-host.ts`), and other teamrigs' scripts: this release under another install path, an older and a newer one. */
   const MINE = '/opt/teamrig/dist/cli/main.js';
+  const SAME_RELEASE = `/kit/plugins/cache/teamrig/${KIT_VERSION}/dist/cli/main.js`;
   const OLDER = '/kit/versions/0.1.0/dist/cli/main.js';
-  const NEWER = '/kit/versions/0.2.0/dist/cli/main.js';
+  const NEWER = '/kit/versions/9999.0.0/dist/cli/main.js';
+  const [OLDER_RELEASE, NEWER_RELEASE] = ['0.1.0', '9999.0.0'];
   const NEXT = join(DETACHED, DISPATCHER_NEXT);
 
-  function recordOf(pid: number, script: string): string {
-    return JSON.stringify({ pid, startedAt: '2030-01-08T09:00:00.000Z', script });
+  /** A dispatcher record; `version` undefined is the record of a teamrig from before T7740. */
+  function recordOf(pid: number, script: string, version: string | undefined): string {
+    return JSON.stringify({ pid, startedAt: '2030-01-08T09:00:00.000Z', script, version });
   }
 
+  /** Live processes `pids`, each with a teamrig dispatcher's command line. */
   function dispatchers(...pids: number[]): FakeSessionProcesses {
     const processes = new FakeSessionProcesses();
     for (const pid of pids) {
-      processes.add({ pid, parentPid: 1, name: 'node', commandLine: 'node main.js queue --dispatch' });
+      processes.add({ pid, parentPid: 1, name: 'node', commandLine: `node ${OLDER} queue --dispatch` });
     }
     return processes;
+  }
+
+  /** Records a step of the dispatcher `pid` as running in the folder, as its run record says. */
+  async function runningStepOf(kit: CliHarness, pid: number): Promise<void> {
+    const id = `20300108-090000-${pid}`;
+    await kit.files.write(
+      runRecordPathOf(DETACHED, id),
+      formatRunRecord({ v: RUN_RECORD_FORMAT, command: 'queue', id, team: 'app', session: 'alpha', what: 'build', log: join(DETACHED, `${id}.log`), pid, startedAt: '2030-01-08T09:00:00.000Z' }),
+    );
   }
 
   /** Waits, a poll at a time, until the dispatcher gave its record up; at most 100 polls. */
@@ -341,16 +375,16 @@ describe('a dispatcher of another teamrig takes the folder over (T4642)', () => 
     await park(kit.files, PARKED, BUILD);
     const seen: Seen[] = [];
     const gate = async (): Promise<void> => {
-      await kit.files.write(NEXT, recordOf(5200, NEWER));
+      await kit.files.write(NEXT, recordOf(5200, NEWER, NEWER_RELEASE));
       await park(kit.files, PARKED, TEST);
       await recordGone(kit);
-      await kit.files.write(RECORD, recordOf(5200, NEWER));
+      await kit.files.write(RECORD, recordOf(5200, NEWER, NEWER_RELEASE));
     };
     const { code, lines } = await runDispatcher(kit, recording(seen, gate), { sessionProcesses });
     assert.equal(code, EXIT.ok);
     assert.deepEqual(seen.map(({ id }) => id), [BUILD.id], 'the step parked after the taker waited is left for it');
     assert.deepEqual(lines.slice(-2), [`hands ${DETACHED} to dispatcher pid 5200 of ${NEWER}; ends once its 1 running step(s) end`, 'dispatcher ends: handed the folder over']);
-    assert.deepEqual([kit.files.get(RECORD), kit.files.get(parkedPathOf(PARKED, TEST.id)) !== undefined], [recordOf(5200, NEWER), true]);
+    assert.deepEqual([kit.files.get(RECORD), kit.files.get(parkedPathOf(PARKED, TEST.id)) !== undefined], [recordOf(5200, NEWER, NEWER_RELEASE), true]);
   });
 
   it('the holder takes the folder back and runs on when its taker ended before taking it', async () => {
@@ -360,7 +394,7 @@ describe('a dispatcher of another teamrig takes the folder over (T4642)', () => 
     const seen: Seen[] = [];
     const gate = async (): Promise<void> => {
       if (seen.length === 1) {
-        await kit.files.write(NEXT, recordOf(5200, NEWER));
+        await kit.files.write(NEXT, recordOf(5200, NEWER, NEWER_RELEASE));
         await park(kit.files, PARKED, TEST);
         await recordGone(kit);
         sessionProcesses.exit(5200);
@@ -371,10 +405,11 @@ describe('a dispatcher of another teamrig takes the folder over (T4642)', () => 
     assert.deepEqual([lines.at(-1), kit.files.get(RECORD)], ['dispatcher ends: nothing parked or running', undefined]);
   });
 
-  it('a dispatcher finding the folder held by another teamrig waits as its taker, then holds it, recording its script', async () => {
+  it('a dispatcher finding the folder held by an older teamrig running a step waits as its taker, stopping none, then holds it, recording its script', async () => {
     const kit = new CliHarness();
     const sessionProcesses = dispatchers(5100);
-    await kit.files.write(RECORD, recordOf(5100, OLDER));
+    await kit.files.write(RECORD, recordOf(5100, OLDER, OLDER_RELEASE));
+    await runningStepOf(kit, 5100);
     await park(kit.files, PARKED, BUILD);
     const waited: (string | undefined)[] = [];
     const sleep = async (ms: number): Promise<void> => {
@@ -390,53 +425,209 @@ describe('a dispatcher of another teamrig takes the folder over (T4642)', () => 
     });
     assert.equal(await dispatch(runtime, DETACHED, runnersOf(run)), EXIT.ok);
     assert.deepEqual(lines.slice(0, 3), [`dispatcher pid ${CLI_PID} waits for dispatcher pid 5100 of ${OLDER} to hand ${DETACHED} over`, `dispatcher pid ${CLI_PID} for ${DETACHED}`, `running parked step ${BUILD.id}: build`]);
-    assert.match(waited[0] ?? '', new RegExp(`^\\{"pid":${CLI_PID},"startedAt":"[^"]+","script":"${MINE}"\\}\\n$`));
+    assert.match(waited[0] ?? '', new RegExp(`^\\{"pid":${CLI_PID},"startedAt":"[^"]+","script":"${MINE}","version":"${KIT_VERSION.replaceAll('.', '\\.')}"\\}\\n$`));
     assert.match(held ?? '', new RegExp(`"script":"${MINE}"`));
     assert.equal(kit.files.get(NEXT), undefined, 'its wait record goes once it holds the folder');
+    assert.deepEqual(sessionProcesses.ends, [], 'a dispatcher running a step is never stopped (T7740)');
   });
 
   it('a waiting dispatcher ends when another waits in its place', async () => {
     const kit = new CliHarness();
     const sessionProcesses = dispatchers(5100, 5300);
-    await kit.files.write(RECORD, recordOf(5100, OLDER));
+    await kit.files.write(RECORD, recordOf(5100, OLDER, OLDER_RELEASE));
+    await runningStepOf(kit, 5100);
     await park(kit.files, PARKED, BUILD);
     const sleep = async (ms: number): Promise<void> => {
       kit.clock.advance(ms);
-      await kit.files.write(NEXT, recordOf(5300, MINE));
+      await kit.files.write(NEXT, recordOf(5300, MINE, KIT_VERSION));
     };
     const lines: string[] = [];
     const seen: Seen[] = [];
     const runtime = kit.runtime({ sessionProcesses, sleep }, { stdout: (line) => lines.push(line), stderr: (line) => lines.push(line) });
     assert.equal(await dispatch(runtime, DETACHED, runnersOf(recording(seen))), EXIT.ok);
-    assert.deepEqual([lines.at(-1), seen.length, kit.files.get(RECORD)], [`a dispatcher already runs for ${DETACHED}`, 0, recordOf(5100, OLDER)]);
+    assert.deepEqual([lines.at(-1), seen.length, kit.files.get(RECORD)], [`a dispatcher already runs for ${DETACHED}`, 0, recordOf(5100, OLDER, OLDER_RELEASE)]);
   });
 
-  for (const [label, script] of [
-    ['this teamrig', MINE],
-    ['a teamrig from before T4642, which names none', undefined],
+  for (const [label, record] of [
+    ['this teamrig', recordOf(5100, MINE, KIT_VERSION)],
+    ['this release under another install path (T7740)', recordOf(5100, SAME_RELEASE, KIT_VERSION)],
+    ['a newer release (T7740)', recordOf(5100, NEWER, NEWER_RELEASE)],
+    ['this teamrig from before T7740, which names no release', recordOf(5100, MINE, undefined)],
+    ['a teamrig from before T4642, which names no script', JSON.stringify({ pid: 5100, startedAt: '2030-01-08T09:00:00.000Z' })],
   ] as const) {
     it(`ends at once, waiting for nothing, when the holder runs ${label}`, async () => {
       const kit = new CliHarness();
-      await kit.files.write(RECORD, JSON.stringify({ pid: 5100, startedAt: '2030-01-08T09:00:00.000Z', script }));
+      await kit.files.write(RECORD, record);
       const { lines } = await runDispatcher(kit, recording([]), { sessionProcesses: dispatchers(5100) });
       assert.deepEqual([lines, kit.files.get(NEXT)], [[`a dispatcher already runs for ${DETACHED}`], undefined]);
     });
   }
 
-  for (const [label, waiter, starts] of [
-    ['no dispatcher waits to take it over', undefined, 1],
-    ['a dispatcher of yet another teamrig waits', recordOf(5300, NEWER), 1],
-    ['a dispatcher of this teamrig waits already', recordOf(5300, MINE), 0],
+  for (const [label, waiter] of [
+    ['this release under another install path', recordOf(5300, SAME_RELEASE, KIT_VERSION)],
+    ['a newer release', recordOf(5300, NEWER, NEWER_RELEASE)],
   ] as const) {
-    it(`a parker of another teamrig than the holder's starts ${starts === 1 ? 'a dispatcher' : 'none'} when ${label}`, async () => {
+    it(`ends at once, writing no wait, when a dispatcher of ${label} waits already for an older holder's folder (T7740)`, async () => {
       const kit = new CliHarness();
-      await kit.files.write(RECORD, recordOf(5100, OLDER));
+      await kit.files.write(RECORD, recordOf(5100, OLDER, OLDER_RELEASE));
+      await runningStepOf(kit, 5100);
+      await kit.files.write(NEXT, waiter);
+      const { lines } = await runDispatcher(kit, recording([]), { sessionProcesses: dispatchers(5100, 5300) });
+      assert.deepEqual([lines, kit.files.get(NEXT)], [[`a dispatcher already runs for ${DETACHED}`], waiter]);
+    });
+  }
+
+  for (const [label, waiter] of [
+    ['this release under another install path', recordOf(5300, SAME_RELEASE, KIT_VERSION)],
+    ['an older release', recordOf(5300, OLDER, OLDER_RELEASE)],
+    ['another teamrig from before T7740, which names no release', recordOf(5300, OLDER, undefined)],
+  ] as const) {
+    it(`the holder hands nothing to a waiting dispatcher of ${label}, and runs every step (T7740)`, async () => {
+      const kit = new CliHarness();
+      const files = new RemovalCap(kit, RECORD, 3);
+      await park(files, PARKED, BUILD);
+      await files.write(NEXT, waiter);
+      const seen: Seen[] = [];
+      const { lines } = await runDispatcher(kit, recording(seen), { files, sessionProcesses: dispatchers(5300) });
+      assert.deepEqual(
+        [seen.map(({ id }) => id), lines.filter((line) => line.startsWith('hands ')), lines.at(-1)],
+        [[BUILD.id], [], 'dispatcher ends: nothing parked or running'],
+      );
+    });
+  }
+
+  it('a holder that handed the folder over leaves it free while its taker lives, rather than take it back at every poll (T7740)', async () => {
+    const kit = new CliHarness();
+    const files = new RemovalCap(kit, RECORD, 3);
+    const taker = recordOf(5200, NEWER, NEWER_RELEASE);
+    await park(files, PARKED, TEST);
+    await files.write(NEXT, taker);
+    const sleep = async (ms: number): Promise<void> => {
+      kit.clock.advance(ms);
+      await files.write(RECORD, taker);
+    };
+    const lines: string[] = [];
+    const seen: Seen[] = [];
+    const runtime = kit.runtime({ files, sessionProcesses: dispatchers(5200), sleep }, { stdout: (line) => lines.push(line), stderr: (line) => lines.push(line) });
+    assert.equal(await dispatch(runtime, DETACHED, runnersOf(recording(seen))), EXIT.ok);
+    assert.deepEqual(
+      [lines.filter((line) => line.startsWith('hands ')), lines.at(-1)],
+      [[`hands ${DETACHED} to dispatcher pid 5200 of ${NEWER}; ends once its 0 running step(s) end`], 'dispatcher ends: handed the folder over'],
+    );
+    assert.deepEqual([seen.length, files.get(parkedPathOf(PARKED, TEST.id)) !== undefined, files.get(RECORD)], [0, true, taker], "the parked step is left for the taker, which holds the folder");
+  });
+
+  for (const [label, record] of [
+    ['an older release', recordOf(5100, OLDER, OLDER_RELEASE)],
+    ['another teamrig from before T7740, which names no release', recordOf(5100, OLDER, undefined)],
+  ] as const) {
+    it(`stops the folder's holder of ${label} running no step, then holds the folder and runs every step (T7740)`, async () => {
+      const kit = new CliHarness();
+      const sessionProcesses = dispatchers(5100);
+      await kit.files.write(RECORD, record);
+      await park(kit.files, PARKED, BUILD);
+      const seen: Seen[] = [];
+      const { lines } = await runDispatcher(kit, recording(seen), { sessionProcesses });
+      assert.deepEqual(
+        [sessionProcesses.ends, lines[0], seen.map(({ id }) => id), lines.at(-1)],
+        [[{ pid: 5100, how: 'force' }], `stopped dispatcher pid 5100 of ${OLDER}: an older teamrig, running no step`, [BUILD.id], 'dispatcher ends: nothing parked or running'],
+      );
+    });
+  }
+
+  it('stops a dispatcher of an older release that comes to wait for the folder while this one holds it, at its next poll (T7740)', async () => {
+    const kit = new CliHarness();
+    const sessionProcesses = dispatchers();
+    await park(kit.files, PARKED, BUILD);
+    const gate = async (): Promise<void> => {
+      sessionProcesses.add({ pid: 5300, parentPid: 1, name: 'node', commandLine: `node ${OLDER} queue --dispatch` });
+      await kit.files.write(NEXT, recordOf(5300, OLDER, OLDER_RELEASE));
+      await kit.clock.sleep(DISPATCH_POLL_MS * 2);
+    };
+    const { lines } = await runDispatcher(kit, recording([], gate), { sessionProcesses });
+    assert.deepEqual(sessionProcesses.ends, [{ pid: 5300, how: 'force' }]);
+    assert.deepEqual(
+      lines.filter((line) => line.startsWith('stopped ') || line.startsWith('hands ')),
+      [`stopped dispatcher pid 5300 of ${OLDER}: an older teamrig, running no step`],
+    );
+  });
+
+  for (const [label, record, commandLine] of [
+    ['this release under another install path', recordOf(5100, SAME_RELEASE, KIT_VERSION), `node ${SAME_RELEASE} queue --dispatch`],
+    ['a newer release', recordOf(5100, NEWER, NEWER_RELEASE), `node ${NEWER} queue --dispatch`],
+    ["an older release the system shows with no command line, as another user's process", recordOf(5100, OLDER, OLDER_RELEASE), ''],
+    ['an older release whose pid a process that is no dispatcher took', recordOf(5100, OLDER, OLDER_RELEASE), `node ${OLDER} queue --detached-run 20300108-090000-1`],
+  ] as const) {
+    it(`stops no holder of ${label} (T7740)`, async () => {
+      const kit = new CliHarness();
+      const sessionProcesses = new FakeSessionProcesses().add({ pid: 5100, parentPid: 1, name: 'node', commandLine });
+      await kit.files.write(RECORD, record);
+      await park(kit.files, PARKED, BUILD);
+      const sleep = async (ms: number): Promise<void> => {
+        kit.clock.advance(ms);
+        sessionProcesses.exit(5100);
+      };
+      const runtime = kit.runtime({ sessionProcesses, sleep }, { stdout: () => undefined, stderr: () => undefined });
+      assert.equal(await dispatch(runtime, DETACHED, runnersOf(recording([]))), EXIT.ok);
+      assert.deepEqual(sessionProcesses.ends, []);
+    });
+  }
+
+  it('tells a failed stop of an older dispatcher once, trying it again at each poll (T7740)', async () => {
+    const kit = new CliHarness();
+    const sessionProcesses = dispatchers(5100).failEnd(5100, 'access denied');
+    await kit.files.write(RECORD, recordOf(5100, OLDER, OLDER_RELEASE));
+    await park(kit.files, PARKED, BUILD);
+    let polls = 0;
+    const sleep = async (ms: number): Promise<void> => {
+      kit.clock.advance(ms);
+      polls += 1;
+      if (polls === 3) {
+        sessionProcesses.exit(5100);
+      }
+    };
+    const lines: string[] = [];
+    const seen: Seen[] = [];
+    const runtime = kit.runtime({ sessionProcesses, sleep }, { stdout: (line) => lines.push(line), stderr: (line) => lines.push(line) });
+    assert.equal(await dispatch(runtime, DETACHED, runnersOf(recording(seen))), EXIT.ok);
+    assert.deepEqual(lines.filter((line) => line.startsWith('could not stop ')), [`could not stop dispatcher pid 5100 of ${OLDER}, an older teamrig: access denied`]);
+    assert.deepEqual([sessionProcesses.ends.length, seen.map(({ id }) => id)], [3, [BUILD.id]], 'tried at its start and at the two polls before the holder ended');
+  });
+
+  for (const [label, holder, waiter, starts] of [
+    ['an older release holds the folder and no dispatcher waits to take it over', recordOf(5100, OLDER, OLDER_RELEASE), undefined, 1],
+    ['an older release holds the folder and a dispatcher of an older release waits', recordOf(5100, OLDER, OLDER_RELEASE), recordOf(5300, OLDER, OLDER_RELEASE), 1],
+    ['an older release holds the folder and a dispatcher of a newer release waits (T7740)', recordOf(5100, OLDER, OLDER_RELEASE), recordOf(5300, NEWER, NEWER_RELEASE), 0],
+    ['an older release holds the folder and a dispatcher of this teamrig waits already', recordOf(5100, OLDER, OLDER_RELEASE), recordOf(5300, MINE, KIT_VERSION), 0],
+    ['an older release holds the folder and this release under another install path waits (T7740)', recordOf(5100, OLDER, OLDER_RELEASE), recordOf(5300, SAME_RELEASE, KIT_VERSION), 0],
+    ['this release under another install path holds the folder (T7740)', recordOf(5100, SAME_RELEASE, KIT_VERSION), undefined, 0],
+    ['a newer release holds the folder (T7740)', recordOf(5100, NEWER, NEWER_RELEASE), undefined, 0],
+  ] as const) {
+    it(`a parker starts ${starts === 1 ? 'a dispatcher' : 'none'} when ${label}`, async () => {
+      const kit = new CliHarness();
+      await kit.files.write(RECORD, holder);
       if (waiter !== undefined) {
         await kit.files.write(NEXT, waiter);
       }
       const processes = new FakeProcesses();
       assert.equal(await ensureDispatcher(kit.runtime({ processes, sessionProcesses: dispatchers(5100, 5300) }), DETACHED), undefined);
       assert.equal(processes.hidden.length, starts);
+    });
+  }
+});
+
+describe("a teamrig dispatcher's command line (T7740)", () => {
+  for (const [label, commandLine, expected] of [
+    ['a Windows line', '"C:\\Program Files\\node\\node.exe" C:\\kit\\versions\\0.597.0\\dist\\cli\\main.js queue --dispatch', true],
+    ['a Windows line with a quoted script', '"C:\\node\\node.exe" "C:\\Program Files\\kit\\dist\\cli\\main.js" queue --dispatch', true],
+    ['a POSIX line', '/usr/bin/node /opt/teamrig/dist/cli/main.js queue --dispatch', true],
+    ['a dispatcher line with more arguments', '/usr/bin/node /opt/teamrig/dist/cli/main.js queue --dispatch --session alpha', false],
+    ['a step run', '/usr/bin/node /opt/teamrig/dist/cli/main.js queue --detached-run 20300108-100000-1', false],
+    ['another program run as queue --dispatch', '/usr/bin/node /opt/app/main.js queue --dispatch', false],
+    ["the empty line the system shows for another user's process", '', false],
+  ] as const) {
+    it(`${expected ? 'is' : 'is not'} ${label}`, () => {
+      assert.equal(isDispatcherLine(commandLine), expected);
     });
   }
 });
@@ -516,6 +707,29 @@ describe('parking a step (T4093)', () => {
     assert.deepEqual(await kit.files.list(PARKED), []);
   });
 });
+
+/** Files that refuse a removal of `path` past `cap` of them, so a dispatcher that gives its folder up and takes it back with no sleep fails rather than spins. */
+class RemovalCap extends MemoryFiles {
+  private removals = 0;
+  private readonly path: string;
+  private readonly cap: number;
+
+  constructor(kit: CliHarness, path: string, cap: number) {
+    super({}, kit.clock);
+    this.path = path;
+    this.cap = cap;
+  }
+
+  override async remove(path: string): Promise<boolean> {
+    if (path === this.path) {
+      this.removals += 1;
+      if (this.removals > this.cap) {
+        throw new Error(`${path} removed ${this.removals} times: the dispatcher gives the folder up and takes it back with no sleep`);
+      }
+    }
+    return await super.remove(path);
+  }
+}
 
 /** Files where the first removal of `record` parks `step` right after, as a parker landing after the dispatcher's last look. */
 class ParkOnFirstRemove extends MemoryFiles {
