@@ -4359,7 +4359,9 @@ them names `teamrig view <path>` and your AI CLI's own file tool, either of whic
   most the first 8 MiB of a file and says so after its lines.
 - A path in none of those places is refused with `REFUSED ... read it with your AI CLI's own file tool.` and exit 2,
   and so is a link in one of them that leads out of it: the path is judged by where it really leads. A path where
-  nothing is gives `REFUSED nothing is at <path>`. A `--lines` not of the form `<first>-<last>` from 1, or a `--grep`
+  nothing is gives `REFUSED nothing is at <path>`. A secret file (`secretGuard.paths`), named as given or where its
+  link leads, is refused with the secret guard's own reason before any of it is read, unless
+  `secretGuard.secretReads` is `allow`. A `--lines` not of the form `<first>-<last>` from 1, or a `--grep`
   that is no regular expression, is a usage error, exit 64.
 - It writes nothing but the rotation task a masked secret files, named on stderr.
 

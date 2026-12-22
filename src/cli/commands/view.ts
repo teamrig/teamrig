@@ -1,9 +1,12 @@
 import { guardedPlaceOf, type GuardedReadEnv } from '../../hooks/guarded-read.ts';
 import { pathsOf } from '../../hooks/place-keys.ts';
+import { secretGuardOf, secretReason } from '../../hooks/secret-guard.ts';
+import { secretRulesOf } from '../../secret-guard/rules.ts';
 import { onePositional, UsageError, type ParsedArgs } from '../args.ts';
 import { namedCallerOf } from '../inputs.ts';
 import { writeRedacted } from '../redacted-output.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { secretFilesOf } from '../secret-files.ts';
 import { guardLoadOf, type GuardLoad } from './hook-guard-load.ts';
 import { installPlacesOf } from './hook-install-guard.ts';
 
@@ -88,6 +91,21 @@ function readEnvOf(runtime: CliRuntime, guard: GuardLoad | undefined, places: Gu
   };
 }
 
+/**
+ * The first of `paths` that is a secret file by the secret guard's globs (its defaults, every host's and the team's
+ * `secretGuard.paths`), or undefined when none is or the team lets secret reads through (`secretReads: allow`). The
+ * shell line's check reads the path as written, while `view` reads where it leads: a link whose name is no secret file
+ * still reaches here, so both the path as given and its real path are judged, as a host read of either would be.
+ */
+function secretFileAmong(paths: readonly string[], runtime: CliRuntime, guard: GuardLoad | undefined): string | undefined {
+  const config = secretGuardOf(guard?.load);
+  if (config.secretReads === 'allow') {
+    return undefined;
+  }
+  const rules = secretRulesOf(config, runtime.userHome, runtime.platform, secretFilesOf(runtime));
+  return paths.find((path) => rules.paths.listed(path));
+}
+
 /** The file's text and whether it was longer than `view` reads, or undefined when no regular file is there. */
 async function fileTextOf(runtime: CliRuntime, real: string): Promise<{ readonly text: string; readonly longer: boolean } | undefined> {
   const text = await runtime.files.readHead(real, VIEW_READ_BYTES);
@@ -102,7 +120,8 @@ async function fileTextOf(runtime: CliRuntime, real: string): Promise<{ readonly
  * in a place teamrig's guards keep a session's shell line from naming at all (the install, a team's config and exec
  * log, its terminal host copies, the pass records), as numbered lines, at most a page at a time, with secrets masked.
  * The path is judged by where it really leads, so a link out of a place is refused like any path outside them; a
- * path in none of them is refused, as every AI CLI's own file tool reads it.
+ * path in none of them is refused, as every AI CLI's own file tool reads it. A secret file, by its name as given or
+ * where it leads, is refused as the secret guard refuses a host read of it, before any of it is read.
  */
 export async function view(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const path = onePositional(args, 'path');
@@ -114,6 +133,10 @@ export async function view(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
     throw new RefusedError(`nothing is at ${absolute}`);
   }
   const guard = await guardLoadOf(runtime.cwd, runtime);
+  const secret = secretFileAmong([absolute, real], runtime, guard);
+  if (secret !== undefined) {
+    throw new RefusedError(secretReason([{ kind: 'file', path: secret }]));
+  }
   const place = await guardedPlaceOf(real, readEnvOf(runtime, guard, await installPlacesOf(runtime, guard)));
   if (place === undefined) {
     throw new RefusedError(

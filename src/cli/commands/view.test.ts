@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { CliHarness, type CliResult } from '../../testing/cli-harness.ts';
+import { CliHarness, TEAM, type CliResult } from '../../testing/cli-harness.ts';
 import { EXIT } from '../runtime.ts';
 import { VIEW_MAX_LINES } from './view.ts';
 
@@ -70,15 +70,37 @@ describe('teamrig view', () => {
   });
 
   it('refuses a path in no guarded place, and a link in one that leads out of it', async () => {
-    const harness = await harnessWith({ '/work/app/notes.md': 'notes\n', '/u/.ssh/id_ed25519': 'private\n' });
-    harness.files.link(`${HOST_COPIES}/key`, '/u/.ssh/id_ed25519');
-    for (const path of ['/work/app/notes.md', `${HOST_COPIES}/key`]) {
+    const harness = await harnessWith({ '/work/app/notes.md': 'notes\n', '/u/notes/kept.md': 'private\n' });
+    harness.files.link(`${HOST_COPIES}/notes.md`, '/u/notes/kept.md');
+    for (const path of ['/work/app/notes.md', `${HOST_COPIES}/notes.md`]) {
       const result = await harness.run(['view', path]);
       assert.equal(result.code, EXIT.refused, path);
       assert.equal(result.stdout.length, 1, path);
       assert.match(result.stdout[0] ?? '', /^REFUSED .* in none of them: read it with your AI CLI's own file tool\.$/, path);
       assert.equal(result.stdout.join('\n').includes('private'), false, path);
     }
+  });
+
+  it('refuses a secret file in a guarded place, by its name or by where a link to it leads, printing none of it', async () => {
+    const harness = new CliHarness({ ...TEAM, pluginDirs: ['~/plugins/kit'] });
+    await harness.files.write('/u/plugins/kit/.env', 'API_VALUE=plain-words-no-shape\n');
+    await harness.files.write('/u/plugins/kit/README.md', 'readme\n');
+    harness.files.link('/work/app/notes.md', '/u/plugins/kit/.env');
+    harness.files.link('/u/plugins/kit/.env.local', '/u/plugins/kit/README.md');
+    assert.deepEqual(printed(await harness.run(['view', '/u/plugins/kit/README.md'])), ['1\treadme']);
+    for (const path of ['/u/plugins/kit/.env', '/work/app/notes.md', '/u/plugins/kit/.env.local']) {
+      const result = await harness.run(['view', path]);
+      assert.equal(result.code, EXIT.refused, path);
+      assert.match(result.stdout.join('\n'), /^REFUSED teamrig secret guard: this call would print the content of .*\[secretGuard\.secretReads\]$/, path);
+      assert.equal(result.stdout.join('\n').includes('plain-words-no-shape'), false, path);
+      assert.equal(result.stdout.join('\n').includes('readme'), false, path);
+    }
+  });
+
+  it('prints a secret file in a guarded place when the team lets secret reads through', async () => {
+    const harness = new CliHarness({ ...TEAM, pluginDirs: ['~/plugins/kit'], secretGuard: { secretReads: 'allow' } });
+    await harness.files.write('/u/plugins/kit/.env', 'API_VALUE=plain-words-no-shape\n');
+    assert.deepEqual(printed(await harness.run(['view', '/u/plugins/kit/.env'])), ['1\tAPI_VALUE=plain-words-no-shape']);
   });
 
   it('refuses a path where nothing is', async () => {
