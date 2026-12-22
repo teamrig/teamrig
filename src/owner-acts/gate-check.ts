@@ -108,14 +108,24 @@ function roleFindings(roles: Readonly<Record<string, ServiceRoleConfig>>, signed
     const holders = role.holders === TEAM_HOLDER ? [TEAM_HOLDER] : role.holders;
     for (const holder of holders) {
       if (granted?.holders.has(holder) === true) continue;
-      findings.push({ target: `serviceRoles.${name}.holders.${holder}`, text: `${holder} holds the service role ${name}, which no act the owner's key signed granted` });
+      findings.push({ target: roleHolderTarget(name, holder), text: `${holder} holds the service role ${name}, which no act the owner's key signed granted` });
     }
     for (const command of role.commands) {
       if (granted?.commands.has(command) === true) continue;
-      findings.push({ target: `serviceRoles.${name}.commands.${command}`, text: `the service role ${name} runs ${command}, which no act the owner's key signed granted` });
+      findings.push({ target: roleCommandTarget(name, command), text: `the service role ${name} runs ${command}, which no act the owner's key signed granted` });
     }
   }
   return findings;
+}
+
+/** The finding's target for a holder of a role: a session id, or `team` for every session. */
+export function roleHolderTarget(name: string, holder: string): string {
+  return `serviceRoles.${name}.holders.${holder}`;
+}
+
+/** The finding's target for a command a role runs. */
+export function roleCommandTarget(name: string, command: string): string {
+  return `serviceRoles.${name}.commands.${command}`;
 }
 
 /** Every owner-settable key and service role grant the signed acts do not account for, keys first, in schema order. */

@@ -35,7 +35,12 @@ const OWNER_CALL = "Only the owner's key sets an owner-gated key or a service ro
 const SOURCE = 'the owner gate check [owner.proof]';
 
 function warning(target: string, text: string, names: readonly string[]): UnownedWarning {
-  return { key: `owner-gate-unproven ${target}`, source: SOURCE, text: `OWNER-GATE-UNPROVEN ${text} ${OWNER_CALL}`, names };
+  return { key: ownerGateKey(target), source: SOURCE, text: `OWNER-GATE-UNPROVEN ${text} ${OWNER_CALL}`, names };
+}
+
+/** The key of the warning for one target: an owner-settable key's path, or a service role's holder or command. */
+export function ownerGateKey(target: string): string {
+  return `owner-gate-unproven ${target}`;
 }
 
 /** Why a line's proof does not hold for the words and time on its line, or undefined when it does. */
