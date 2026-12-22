@@ -16,6 +16,7 @@ import { ServeCredentials } from '../../serve/credentials.ts';
 import { EVENTS_PATH, eventsRoute } from '../../serve/events-route.ts';
 import { OPEN_CODE_KEY, OPEN_PATH } from '../../serve/gate.ts';
 import { HOOK_COMMANDS } from '../../hooks/exec-guard.ts';
+import { SET_GUARDS } from '../guard-runner.ts';
 import { terminalInsideVariables } from '../../open/open-tab.ts';
 import { hookEnvAllowlist } from '../../serve/hook-env.ts';
 import { hookRoute } from '../../serve/hook-route.ts';
@@ -89,7 +90,7 @@ export async function serve(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
       [EVENTS_PATH, eventsRoute({ open: serveFollow(runtime), sleep: runtime.sleep, clock: runtime.clock, passMs: EVENTS_PASS_MS })],
     ]),
     fallback: pagesFallback(runtime),
-    hook: hookRoute({ key: hookKey, hookNames: HOOK_COMMANDS, isAllowedEnv: allowedEnv, run: hooks.run }),
+    hook: hookRoute({ key: hookKey, hookNames: HOOK_ROUTE_NAMES, isAllowedEnv: allowedEnv, run: hooks.run }),
   });
   let listening: Listening;
   try {
@@ -176,6 +177,12 @@ async function removeIfOwn(store: ServeRecordStore, token: string): Promise<void
     await store.remove();
   }
 }
+
+/**
+ * Every word a hook line the hook route takes may name (T7567): each `teamrig hook` command, and each member `hook
+ * guards` runs, some of which (sandbox-writer) are no hook alone, so the shell guards' set line is served whole.
+ */
+export const HOOK_ROUTE_NAMES: ReadonlySet<string> = new Set([...HOOK_COMMANDS, ...SET_GUARDS]);
 
 /** The hook key file's text: the key on one line. */
 export function hookKeyText(key: string): string {
