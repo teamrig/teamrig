@@ -6,7 +6,9 @@ import { PROOF_DOMAIN, type OwnerProofChallenge } from './challenge-shape.ts';
 import type { PinnedKey, SignatureAlgorithm } from './pin.ts';
 import {
   ISSUED_AT_SKEW_MS,
+  MAX_LIFETIME_MS,
   actDigest,
+  issuedNear,
   verifyProof,
   verifyRecordedProof,
   type ActBinding,
@@ -234,5 +236,26 @@ describe('verifyRecordedProof', () => {
     flipped[0] = (flipped[0] ?? 0) ^ 1;
     assert.deepEqual(verifyRecordedProof({ ...signed, signature: flipped }), { ok: false, reason: 'bad-signature' });
     assert.deepEqual(verifyRecordedProof(recorded(rsa, { pins: [{ ...rsa.pin, algorithm: 'ed25519' }] })), { ok: false, reason: 'bad-signature' });
+  });
+});
+
+describe('issuedNear', () => {
+  const at = '2026-12-22T10:00:00.000Z';
+  const shifted = (ms: number): string => new Date(Date.parse(at) + ms).toISOString();
+
+  it('holds a challenge issued from the skew before the line to the longest lifetime after it', () => {
+    assert.equal(issuedNear(at, shifted(-ISSUED_AT_SKEW_MS)), true);
+    assert.equal(issuedNear(at, at), true);
+    assert.equal(issuedNear(at, shifted(MAX_LIFETIME_MS)), true);
+  });
+
+  it('refuses one issued further before or after the line', () => {
+    assert.equal(issuedNear(at, shifted(-ISSUED_AT_SKEW_MS - 1)), false);
+    assert.equal(issuedNear(at, shifted(MAX_LIFETIME_MS + 1)), false);
+  });
+
+  it('refuses an unreadable time on either side', () => {
+    assert.equal(issuedNear('not a time', at), false);
+    assert.equal(issuedNear(at, 'not a time'), false);
   });
 });

@@ -55,6 +55,17 @@ export const ISSUED_AT_SKEW_MS = 30_000;
 /** The longest a challenge may live (owner.proof.ttlSeconds' ceiling). */
 export const MAX_LIFETIME_MS = 600_000;
 
+/**
+ * Whether a challenge issued at `issuedAt` was made for a line written at `atIso`: a command dates its line, then asks
+ * the key at once, so a proof issued well before or after the line's time was made for some other moment than the one
+ * the line shows. An unreadable time on either side never holds.
+ */
+export function issuedNear(atIso: string, issuedAt: string): boolean {
+  const at = Date.parse(atIso);
+  const issued = instantOf(issuedAt);
+  return issued !== undefined && issued >= at - ISSUED_AT_SKEW_MS && issued <= at + MAX_LIFETIME_MS;
+}
+
 /** The SHA-256 hex of an act binding's canonical JSON: what the nonce ledger keeps for the act a nonce was issued for. */
 export function actDigest(binding: ActBinding): string {
   const text = jcs({
