@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.596.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.595.0...teamrig-v0.596.0) (2026-12-22)
+
+
+### Features
+
+* **budget:** the status line leads with a red teamrig hooks off mark, and reads the input's transcript path (T7631) ([4d03838](https://github.com/teamrig/teamrig/commit/4d038389953a6a64cb1fff83402d3a13218d27b0))
+* **hosts:** a status input's transcript path, Claude Code's read and Antigravity's left to its hooks' entry (T7631) ([e51f16c](https://github.com/teamrig/teamrig/commit/e51f16c6765e9bd3db7163c03f3cfdce6480031e))
+* **restore:** judge whether one session runs with its hooks off, from its restore entry and its last reply (T7631) ([fb7b827](https://github.com/teamrig/teamrig/commit/fb7b827145fa750120d99ae144b85fa531a0f094))
+* **statusline:** a tab running with its hooks off says so on its own status line, full command and lean entry alike (T7631) ([69aac1e](https://github.com/teamrig/teamrig/commit/69aac1e81848be090ea3e9a23d13bf9118090da1))
+
+
+### Bug Fixes
+
+* **docs:** the hooks-off line names no AI CLI and quotes the mark as text, not a command (T7631) ([2a0cf5d](https://github.com/teamrig/teamrig/commit/2a0cf5d985c2b9791c18130a158c26435aceadf6))
+* **hooks:** a prompt in a reopened tab whose start hook did not run gives the session its start (T7644) ([a3644ff](https://github.com/teamrig/teamrig/commit/a3644ff7359125882d9f938eda616898f161732b))
+
 ## [0.595.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.594.0...teamrig-v0.595.0) (2026-12-22)
 
 
