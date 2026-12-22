@@ -30,6 +30,10 @@ describe('READ_ROUTE_COMMANDS', () => {
     assert.equal(fits('secrets file C:/w/notes.md'), false);
   });
 
+  it('C4: leaves out view, which prints a file the caller names', () => {
+    assert.equal(fits('view C:/w/notes.md'), false);
+  });
+
   it('leaves out key list and key check, which read the credential store', () => {
     assert.equal(fits('key list'), false);
     assert.equal(fits('key check'), false);
