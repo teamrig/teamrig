@@ -112,7 +112,7 @@ export interface MissingSetup {
  * What the person's own config of the host lacks for it to run `restriction`'s sandbox as asked, read with `read`
  * (undefined for a file that is not there); undefined when the restriction sets no sandbox, the host needs no setting,
  * or the file holds it. Run without it, the host would start the session under another sandbox than the team asked
- * (Codex CLI on Windows: read-only, then an exit on the write folders, T7676).
+ * (T7676).
  */
 export async function missingSetupOf(
   restriction: LaunchRestriction,

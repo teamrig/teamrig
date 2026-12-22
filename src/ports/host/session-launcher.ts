@@ -263,8 +263,8 @@ export type ConfigPinsRestore =
 
 /**
  * The setting the person's own config of the host must hold before the host runs a start's sandbox as asked, for a
- * host that otherwise runs it as another one: Codex CLI on Windows runs `--sandbox workspace-write` as read-only
- * unless its config picks a Windows sandbox, and then exits on the start's write folders. teamrig refuses such a start,
+ * host that otherwise runs it as another one, such as a writable sandbox run read-only on some OS until the config
+ * picks how it runs there (each adapter says which, T7676). teamrig refuses such a start,
  * naming the setting; it never writes it, as which sandbox runs every session of the person's is their choice.
  */
 export interface SandboxSetup {
