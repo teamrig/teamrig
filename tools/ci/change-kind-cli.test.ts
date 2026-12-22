@@ -83,6 +83,32 @@ describe('change-kind cli', () => {
     assert.equal(readFileSync(output, 'utf8'), DOCS_OUTPUT);
   });
 
+  it('tests a merge queue group of a code change on ubuntu and Windows, leaving macOS to its pull request and main (T7727)', () => {
+    repo.write('src/a.ts', 'export const queued = 1;\n');
+    const head = commit('code');
+    const event = join(repo.outside, 'event.json');
+    const output = join(repo.outside, 'output.txt');
+    writeFileSync(event, JSON.stringify({ merge_group: { base_sha: mainSha, head_sha: head } }));
+    writeFileSync(output, '');
+    const result = repo.run(CLI, ['--github'], { GITHUB_EVENT_NAME: 'merge_group', GITHUB_EVENT_PATH: event, GITHUB_SHA: head, GITHUB_OUTPUT: output });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^change-kind: macOS leg left out: a merge queue group/m);
+    assert.equal(readFileSync(output, 'utf8'), 'kind=code\nsystems=["ubuntu-latest","windows-latest"]\n');
+  });
+
+  it('tests a push of code to main on every system, macOS included (T7727)', () => {
+    repo.write('src/a.ts', 'export const landed = 1;\n');
+    const head = commit('code');
+    const event = join(repo.outside, 'event.json');
+    const output = join(repo.outside, 'output.txt');
+    writeFileSync(event, JSON.stringify({ before: mainSha, after: head }));
+    writeFileSync(output, '');
+    const result = repo.run(CLI, ['--github'], { GITHUB_EVENT_NAME: 'push', GITHUB_EVENT_PATH: event, GITHUB_SHA: head, GITHUB_OUTPUT: output });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^change-kind: macOS leg kept: not a pull request push$/m);
+    assert.equal(readFileSync(output, 'utf8'), CODE_OUTPUT);
+  });
+
   it('is code for a push that creates a branch, with nothing to compare', () => {
     const event = join(repo.outside, 'event.json');
     const output = join(repo.outside, 'output.txt');

@@ -256,10 +256,21 @@ describe('macosCall', () => {
     assert.deepEqual(gh.calls, []);
   });
 
-  it('keeps macOS, with no git or GitHub call, on a merge queue group or any run but a pull request push', async () => {
+  it('leaves macOS out of a merge queue group, with no git or GitHub call, so a runner GitHub never starts drops no group (T7727)', async () => {
     const git = new FakeGit({});
     const gh = checksGh(BEFORE, []);
-    assert.deepEqual(await macosCall({ ...syncEvent(), name: 'merge_group' }, git, gh), { skip: false, why: 'not a pull request push' });
+    const group: GithubEvent = { name: 'merge_group', headSha: AFTER, payload: { merge_group: { base_sha: BASE, head_sha: AFTER } } };
+    assert.deepEqual(await macosCall(group, git, gh), { skip: true, why: 'a merge queue group: its pull request passed macOS, and main runs it once it lands' });
+    assert.deepEqual(git.calls, []);
+    assert.deepEqual(gh.calls, []);
+  });
+
+  it('keeps macOS, with no git or GitHub call, on a push to main and any run but a pull request push', async () => {
+    const git = new FakeGit({});
+    const gh = checksGh(BEFORE, []);
+    const mainPush: GithubEvent = { name: 'push', headSha: AFTER, payload: { before: BEFORE, after: AFTER } };
+    assert.deepEqual(await macosCall(mainPush, git, gh), { skip: false, why: 'not a pull request push' });
+    assert.deepEqual(await macosCall({ ...mainPush, name: 'workflow_dispatch' }, git, gh), { skip: false, why: 'not a pull request push' });
     assert.deepEqual(git.calls, []);
     assert.deepEqual(gh.calls, []);
   });
