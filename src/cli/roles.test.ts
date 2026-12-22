@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
+import { readOwnerActs } from '../owner-acts/log.ts';
 import { NO_OWNER_PROOF, type OwnerProofAdapter } from '../owner-proof/port.ts';
 import { SERVICE_COMMAND_REACH } from '../permissions/service-commands.ts';
 import { CliHarness, CONFIG_PATH, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
@@ -195,6 +196,8 @@ describe("roles grant and revoke with the owner proof on: the owner's key signs 
     assert.match(result.stdout[0] ?? '', /^REVOKED github: held by bravo; runs issue close, signed by the owner's key; the old config is at /);
     assert.ok(result.stderr.includes("the owner's key is asked to sign: teamrig roles revoke github --holder alpha"), result.stderr.join('\n'));
     assert.deepEqual(rolesOf(kit), { github: { holders: ['bravo'], commands: ['issue close'] } });
+    const acts = readOwnerActs(kit.files.get(join(TEAM_HOME, 'state', 'owner-acts.jsonl')) ?? '');
+    assert.deepEqual(acts.map((entry) => (entry.kind === 'act' ? entry.line.act : entry.why)), [rolesRevokeAct('github', 'alpha')], 'the signed act is kept for a later reader (T7521)');
   });
 
   it('previews without --yes in any run, an agent run included, asking no gesture and writing nothing', async () => {
