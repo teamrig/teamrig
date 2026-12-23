@@ -891,7 +891,8 @@ run under (the user's, the project folder's, each `delivery.repos` repository's 
 proof is on (`owner.proof`), an owner-gated key off its default, or a service role's holder or command, that is not
 what the newest act the owner's key signed left, or a line of the team's owner-act log whose proof does not hold (its
 change then counts for nothing); a value set before the key was enrolled shows too, until the owner signs it as it
-stands (`config set`, `roles grant`) or sets it back, HOOK-DRIFT: a host in the team's
+stands (`config set`, `roles grant`) or sets it back (the `owner.proof.adapter` that `owner enrol` wrote does not
+show), HOOK-DRIFT: a host in the team's
 `hosts` whose hooks live in a file of the person's (Codex CLI's `hooks.json`, `config.toml` and its profiles) where
 `teamrig setup hooks --host <name>` would write anything today: a teamrig handler missing, changed or stale, the file
 gone, or a setting the guards need taken out, so that host's sessions may run unguarded; it is planned afresh at each
