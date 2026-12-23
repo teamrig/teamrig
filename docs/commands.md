@@ -931,6 +931,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       its text, severity and credits kept; without --yes it finds it and shows what it would do,
       writing nothing; a draft is left as it is; --yes needs --task, a task of yours your leader
       approved with a note naming the advisory id; the token needs Repository security advisories
+  github discussion create <owner/name> --category <name> --title <text> --body-file <path>
+      opens one discussion on one of the team's repositories, adding no task: the category is one the
+      repository has, by its name in any case, and the title and body pass the checks of a reply;
+      the token needs Discussions (read and write)
   budget [<id|name>] [--loops|--burn|--misses] [--day <YYYY-MM-DD>] [--all]
       each session's use today, measured from the Claude Code transcripts, against the week's pace,
       the team's spend by class against priorities.allocation, and the use outside the team by folder;

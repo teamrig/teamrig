@@ -3,7 +3,7 @@ import { ENV, KIT_NAME } from '../core/home.ts';
 import { TEAM_POINTER } from '../core/team.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { isPersonWriter, isSettingsWriter, personWriteRefusal, settingsWriteRefusal, WRITE_SWITCH } from '../core/settings-writers.ts';
-import { ADVISORY_ACCEPT_COMMAND, ADVISORY_COLLABORATORS_COMMAND } from '../composition/advisory-command.ts';
+import { ADVISORY_ACCEPT_COMMAND, ADVISORY_COLLABORATORS_COMMAND, DISCUSSION_CREATE_COMMAND } from '../composition/connector-commands.ts';
 import { refuseUnlessPerson } from './agent-run.ts';
 import { ASK_SWITCH, mayAskYes } from './terminal-yes.ts';
 import { cutLineMessage, shimArgs } from './cmd-shim.ts';
@@ -179,6 +179,7 @@ const prCommands = () => import('./commands/pr.ts');
 const ciCommands = () => import('./commands/ci.ts');
 const issueLinksCommands = () => import('./commands/issue-links.ts');
 const advisoryCommands = () => import('./commands/advisory.ts');
+const discussionCommands = () => import('./commands/discussion.ts');
 const startCommands = () => import('./commands/start.ts');
 const meetingCommands = () => import('./commands/meeting.ts');
 const meetingsCommands = () => import('./commands/meetings.ts');
@@ -403,6 +404,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
     switches: ['yes'],
     load: async () => (await advisoryCommands()).advisoryAccept,
   },
+  [DISCUSSION_CREATE_COMMAND]: { effect: 'write', flags: ['session', 'category', 'title', 'body-file'], load: async () => (await discussionCommands()).discussionCreate },
   follow: { effect: 'write', flags: ['session'], switches: ['list'], load: async () => (await followCommands()).follow },
   unfollow: { effect: 'write', flags: ['session'], load: async () => (await followCommands()).unfollow },
   budget: { effect: 'read', flags: ['day', 'task', 'by', 'range', 'session'], switches: ['loops', 'burn', 'misses', 'all', 'usage', 'json', 'tree'], load: async () => (await budgetCommands()).budget },
@@ -1480,6 +1482,10 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       its text, severity and credits kept; without --yes it finds it and shows what it would do,
       writing nothing; a draft is left as it is; --yes needs --task, a task of yours your leader
       approved with a note naming the advisory id; the token needs Repository security advisories
+  ${DISCUSSION_CREATE_COMMAND} <owner/name> --category <name> --title <text> --body-file <path>
+      opens one discussion on one of the team's repositories, adding no task: the category is one the
+      repository has, by its name in any case, and the title and body pass the checks of a reply;
+      the token needs Discussions (read and write)
   budget [<id|name>] [--loops|--burn|--misses] [--day <YYYY-MM-DD>] [--all]
       each session's use today, measured from the Claude Code transcripts, against the week's pace,
       the team's spend by class against priorities.allocation, and the use outside the team by folder;

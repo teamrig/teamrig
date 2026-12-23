@@ -2344,7 +2344,7 @@ UNLABELED acme/web#12: "needs triage"
 ### teamrig issue similar
 
 Lists the issues the task list mirrors that may be duplicates of the one named as `owner/name#number`, best first,
-with no model and no GitHub call. It scores TF-IDF over each issue's title (counted twice) and the first 1,000
+with no model and no tracker call. It scores TF-IDF over each issue's title (counted twice) and the first 1,000
 characters of its body, and keeps at most 3 whose cosine is at or above `github.similarThreshold` (0.35 by
 default), among the issues still open in the task list or closed within `github.closedDays` days. It reads the task
 list only, so the issue must be in it: REFUSED (exit 2) until `teamrig issue sync` adds it. The first line names the
@@ -2550,7 +2550,7 @@ when refused, else 0.
 Flags:
 
 - `--session <id|name>`: the caller, a session of the team.
-- `--add <login,...>`: the logins to assign, each one GitHub may assign to the item.
+- `--add <login,...>`: the logins to assign, each one the tracker may assign to the item.
 - `--remove <login,...>`: the logins to take off.
 
 Example:
@@ -2570,7 +2570,7 @@ ASSIGNED acme/web#12: octocat
 
 Run in a clone of the pull request's repository, it fetches the pull request's head (a fork's too) and the newest
 base from `origin`, then prints each file the two conflict on, without a merge: no local branch, file or index of the
-clone changes, and nothing is written to GitHub. Use it to tell an outside author which files to rebase, in a
+clone changes, and nothing is written to the tracker. Use it to tell an outside author which files to rebase, in a
 comment through `teamrig issue reply`, or to see what to redo before rebasing a team pull request onto the newest
 base and pushing it back to the same branch with a lease. A folder whose `origin` is another repository, or not on
 GitHub, fails before any fetch. Exit 1 when it failed, 2 when refused, else 0, for a clean merge too.
@@ -2729,8 +2729,8 @@ both mirrored in one repository (their `ref`s are `gh:owner/name#n`), becomes bl
 exactly one feature (a task with `--level feature`, whose parts are the tasks it is planned after) becomes its
 sub-issue too. Planning a task that is not a feature after another is ordering only, never a sub-issue: a sub-issue
 an older teamrig hung under such a task is taken off first (a `TAKE-OFF` line), the one link it removes. Without
-`--yes` it reads the links GitHub has and shows what it would change, writing nothing. A link a person set, or a part
-under another parent, stays as it is, and an edge to another repository is left for a person (the `LEFT` line counts them). A link
+`--yes` it reads the links the tracker has and shows what it would change, writing nothing. A link a person set, or a
+part under another parent, stays as it is, and an edge to another repository is left for a person (the `LEFT` line counts them). A link
 GitHub refuses on its own, because it would close a loop of links (the issues are already linked the other way round,
 directly or through others), is printed `SKIPPED` and the rest are added; a `SKIPPED <repo>` line counts them. Any
 other failed link stops the repository; a rerun reads again and adds only what is still missing. The task list
@@ -2820,6 +2820,35 @@ Output:
 ```text
 ACCEPT acme/web GHSA-abcd-efgh-ijkl (triage to draft): Path traversal in the export route
 WROTE GHSA-abcd-efgh-ijkl accepted as a draft
+```
+
+### teamrig github discussion create
+
+Opens one discussion on one of the team's repositories, named `owner/name`, with the team's saved token; it adds no
+task. The category is one the repository has, given by its name in any case: a name it lacks is refused with the ones
+it has, and so is a repository with its discussions turned off. The title and body pass the checks of `teamrig issue
+reply`: a title of one line of 1 to 256 characters, a body that is not empty, and in neither a secret shape, private
+data, a task id or a word of the team's. REFUSED (exit 2) on any of these or a repository not in the team's, with
+nothing opened. Exit 1 when the open failed, else 0.
+
+Flags:
+
+- `--session <id|name>`: the caller, a session of the team.
+- `--category <name>`: the category it opens in; required.
+- `--title <text>`: the discussion's title; required.
+- `--body-file <path>`: the file holding its body, read as `teamrig issue reply` reads it; required.
+
+Example:
+
+```sh
+teamrig github discussion create acme/web --category Ideas --title "Which export formats do you need?" --body-file post.md
+```
+
+Output:
+
+```text
+ACCESS acme: writes with the token saved as teamrig-gh-acme
+OPENED https://github.com/acme/web/discussions/12: Which export formats do you need?
 ```
 
 ### teamrig follow
