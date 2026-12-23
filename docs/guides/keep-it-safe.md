@@ -245,6 +245,11 @@ sit in a file of yours (Codex CLI) is checked the same way: once that file or it
 `teamrig setup hooks` writes, `teamrig check` warns the lead (HOOK-DRIFT) until `teamrig setup hooks --host <name>
 --yes` puts it back.
 
+Once you enrolled a key (`owner.proof`), `teamrig check` also compares the owner-gated config with the acts that key
+signed, and warns the lead (OWNER-GATE-UNPROVEN) of each owner-gated key or service role that no signed act accounts
+for, such as one edited by hand or set before you enrolled the key. To keep it, run the same `teamrig config set` or
+`teamrig roles grant` with `--yes` in your own terminal: your key signs it as it stands and the config is not changed.
+
 A secret typed or pasted into a prompt goes the same way: the prompt hook stops a prompt that holds a token,
 credentials in a URL, an Authorization or API key header, a quoted literal given to a secret-like name or a
 `register.secretPatterns` match before Claude reads it, keeps it out of the transcript and removes the value from
