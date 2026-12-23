@@ -348,7 +348,7 @@ export function readStoredRequest(raw: unknown): ExecRequest | undefined {
   };
 }
 
-/** The SHA-256 of the command the executor starts: the resolved program, then argv's arguments. */
+/** The SHA-256 of the command as the request resolved it: the program's path, then argv's arguments. The file that path leads to is in the request's own hash. */
 export function argvSha256(request: Pick<ExecRequest, 'program' | 'argv'>): string {
   return sha256Hex(canonicalJson([request.program, ...request.argv.slice(1)]));
 }
