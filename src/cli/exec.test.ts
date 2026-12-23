@@ -56,6 +56,7 @@ class ExecTeam {
 
   constructor(config: JsonRecord = EXEC_TEAM, { env = {}, webhook = new FakeWebhook(), execArgv = [], pinned = true, onDisk = ['C:/nodejs/node.exe'], execPath = NODE_RUNTIME.path }: ExecTeamOptions = {}) {
     this.kit = new CliHarness(config);
+    this.programs.hold(NODE_RUNTIME.path, { path: NODE_RUNTIME.path, sha256: PROGRAM_SHA });
     this.webhook = webhook;
     this.pinned = !pinned;
     this.options = {
@@ -196,7 +197,7 @@ describe('runCli: exec request binds the files its programs lead to', () => {
     assertOk(await team.request(twoPrograms));
     const shown = (await team.run('status', 'R1')).stdout;
     const files = shown.filter((line) => line.startsWith('    program file: '));
-    assert.deepEqual(files, [`    program file: C:/nodejs/node.exe, SHA-256 ${PROGRAM_SHA}`, `    program file: C:/tools/seed-2/seed.exe, SHA-256 ${'e'.repeat(64)}`]);
+    assert.deepEqual(files, [`    program file: C:\\nodejs\\node.exe, SHA-256 ${PROGRAM_SHA}`, `    program file: C:/tools/seed-2/seed.exe, SHA-256 ${'e'.repeat(64)}`]);
   });
 
   it('refuses a request whose program or dry-run program cannot be read, and logs nothing', async () => {

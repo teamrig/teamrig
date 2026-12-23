@@ -144,7 +144,7 @@ describe('the ports node-main builds only when first used (T7036)', () => {
     const real = counted(spawner);
     const deferred = deferredExecSpawner(real.load);
     assert.equal(real.loads(), 0);
-    const ask = { program: 'node', args: ['script.ts'], cwd: '/repo', env: {}, timeoutMs: 1_000 };
+    const ask = { program: 'node', argv0: 'node', args: ['script.ts'], cwd: '/repo', env: {}, timeoutMs: 1_000 };
     assert.deepEqual(await deferred.run(ask), { exitCode: 0, timedOut: false, output: 'inserted 12\n' });
     assert.deepEqual(spawner.asks, [ask]);
     assert.equal(real.loads(), 1);

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { TempRepo } from '../../tools/lib/temp-repo.ts';
@@ -30,7 +30,7 @@ describe('Executor over real program files', () => {
   beforeEach(async () => {
     repo = new TempRepo('exec-program').init();
     repo.write('package-lock.json', '{"lockfileVersion":3}\n');
-    repo.write(SCRIPT, "process.stdout.write('filled 12');\n");
+    repo.write(SCRIPT, 'process.stdout.write(`started ${process.execPath}\\ncalled ${process.argv0}`);\n');
     repo.git('add', '.');
     repo.git('commit', '-q', '-m', 'first');
     tools = await mkdtemp(join(tmpdir(), 'exec-tools-'));
@@ -135,12 +135,13 @@ describe('Executor over real program files', () => {
     });
   }
 
-  it('starts an unchanged program reached through a link', async () => {
+  it('starts an unchanged program by its real path, called by the link it was reached through', async () => {
     await pointCurrentTo(dirname(process.execPath));
-    const { executor, approve } = await filed(join(tools, 'current', basename(process.execPath)), 'preview');
+    const linked = join(tools, 'current', basename(process.execPath));
+    const { executor, approve } = await filed(linked, 'preview');
     await approve();
     const result = await executor.run('R1');
     assert.ok(result.ok, result.ok ? '' : result.refusal);
-    assert.deepEqual([result.outcome.exitCode, result.outcome.tail], [0, 'filled 12']);
+    assert.deepEqual([result.outcome.exitCode, result.outcome.tail], [0, `started ${await realpath(process.execPath)}\ncalled ${linked}`]);
   });
 });

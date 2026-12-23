@@ -16,7 +16,10 @@ export const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 
 /** What the executor starts: a program with its arguments, never a shell line. */
 export interface SpawnAsk {
+  /** The file started: the real path of the file the binding check just hashed, so a link moved since then changes nothing. */
   readonly program: string;
+  /** The name the process is called by (its argv[0]): the path the program resolved to, as some programs act on their name. */
+  readonly argv0: string;
   readonly args: readonly string[];
   readonly cwd: string;
   /**
@@ -84,6 +87,7 @@ export function nodeExecSpawner(platform: NodeJS.Platform, kill: TreeKill = node
     run: (ask) =>
       new Promise((resolve, reject) => {
         const child = spawn(ask.program, [...ask.args], {
+          argv0: ask.argv0,
           shell: false,
           cwd: ask.cwd,
           env: { ...ask.env },
@@ -228,13 +232,14 @@ export class Executor {
     const command = stageCommand(request, stage);
     if (command === undefined) return `${request.id} has no dry run`;
     const problems = await bindingProblems(request, stage, this.deps.binding);
-    if (problems.length > 0) return `${request.id} does not match its binding: ${problems.join('; ')}`;
+    const { program: argv0, file, argv } = command;
+    if (problems.length > 0 || file === undefined) return `${request.id} does not match its binding: ${problems.join('; ')}`;
     const values = names.map((name) => ({ name, value: this.deps.credentials.get(name) }));
     const missing = values.filter(({ value }) => value === undefined).map(({ name }) => name);
     if (missing.length > 0) return `${request.id} needs ${missing.join(', ')}, which the executor does not have`;
     const injected = values.flatMap(({ name, value }) => (value === undefined ? [] : [{ name, value }]));
     const env = { ...Object.fromEntries(injected.map(({ name, value }) => [name, value])), ...this.deps.baseEnv };
-    return { ask: { program: command.program, args: command.argv.slice(1), cwd: request.cwd, env, timeoutMs: request.maxRuntimeSec * 1000 }, injected };
+    return { ask: { program: file.path, argv0, args: argv.slice(1), cwd: request.cwd, env, timeoutMs: request.maxRuntimeSec * 1000 }, injected };
   }
 
   /** Starts the process, keeps its redacted output in a file, and returns the outcome to log; a failed start is an outcome too. */
