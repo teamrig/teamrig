@@ -77,6 +77,8 @@ export interface MergeRequest {
   readonly keepRemote: boolean;
   /** Keep the local branch (and the checkout on it) after merging it. */
   readonly keepLocal: boolean;
+  /** When the merge first joined the host lock's line (epoch ms), for a detached run that took it over (T7748). */
+  readonly arrivedAt?: number;
 }
 
 export interface MergeSetup {
@@ -780,6 +782,7 @@ export async function mergeBranch(setup: MergeSetup, ports: MergePorts, request:
     pollMs: wait.pollSeconds * 1_000,
     zone: setup.zone,
     onWait: sayingWaits(waits, ports.say),
+    ...(request.arrivedAt === undefined ? {} : { arrivedAt: request.arrivedAt }),
   });
   if (clearance.kind !== 'taken') {
     return { kind: 'refused', reason: await recordRefusal(ports, setup.places.ledger, waits, refusalOf(clearance, { ...owner, what: `merge ${repo.name}: ${plan.branch}` })) };

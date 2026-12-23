@@ -60,7 +60,7 @@ import {
 } from '../ship-role-check.ts';
 import { postUrgentLine } from '../urgent-line.ts';
 import { linkedInstallCheck } from '../../worktree/linked-install.ts';
-import { claimedOf, detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, refuseAdopted, startDetached, unwatched, UNREPORTED, type DetachedPlaces, type Reporting } from './detached-run.ts';
+import { arrivedAtOf, claimedOf, detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, refuseAdopted, startDetached, unwatched, UNREPORTED, type DetachedPlaces, type Reporting } from './detached-run.ts';
 import { envSession, markedSessionOf } from './hook-input.ts';
 
 const MINUTE_MS = 60_000;
@@ -417,25 +417,6 @@ function runTree(runtime: CliRuntime, say: Say, folder: string, startTree: RunTr
     say(`the tree changed while it waited; it runs on ${treeText(tree)}`);
   }
   return tree;
-}
-
-/**
- * `--arrived-at`: the epoch ms a step handed over (`handOver`) first joined the host lock's line, so its detached run
- * keeps that place; set only by the hand-over, with `--detached-run`, and never past now.
- */
-function arrivedAtOf(args: ParsedArgs, now: number): number | undefined {
-  const text = args.flags.get('arrived-at');
-  if (text === undefined) {
-    return undefined;
-  }
-  if (!args.flags.has('detached-run')) {
-    throw new UsageError('--arrived-at is set by queue when it hands a waiting step over to a detached run: never give it by hand');
-  }
-  const at = Number(text);
-  if (!/^\d+$/.test(text) || !Number.isSafeInteger(at) || at <= 0 || at > now) {
-    throw new UsageError(`--arrived-at takes the epoch milliseconds the step joined the line, at most now: ${text}`);
-  }
-  return at;
 }
 
 /**

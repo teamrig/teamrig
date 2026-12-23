@@ -1723,7 +1723,7 @@ describe('teamrig queue hands a waiting step over when its shell ended under a l
   });
 
   for (const [label, argv, message] of [
-    ['--arrived-at by hand', ['queue', '--session', 'alpha', '--what', 'checks', '--arrived-at', ARRIVED, '--', 'npm', 'test'], /--arrived-at is set by queue when it hands a waiting step over/],
+    ['--arrived-at by hand', ['queue', '--session', 'alpha', '--what', 'checks', '--arrived-at', ARRIVED, '--', 'npm', 'test'], /--arrived-at is set by teamrig on a detached run, to keep a waiting step its place in line/],
     ['--arrived-at past now', ['queue', '--detached-run', HANDED_ID, '--session', 'alpha', '--what', 'checks', '--arrived-at', String(Date.parse('2030-01-09T00:00:00.000Z')), '--', 'npm', 'test'], /--arrived-at takes the epoch milliseconds the step joined the line, at most now/],
     ['--arrived-at that is no time', ['queue', '--detached-run', HANDED_ID, '--session', 'alpha', '--what', 'checks', '--arrived-at', '1e12', '--', 'npm', 'test'], /--arrived-at takes the epoch milliseconds/],
     ['--claimed by hand (T7748)', ['queue', '--session', 'alpha', '--what', 'checks', '--claimed', '--', 'npm', 'test'], /--claimed is set by the dispatcher on a detached run/],

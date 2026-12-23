@@ -44,6 +44,8 @@ interface World {
   readonly request: ClearanceRequest;
   /** The request of each ticket in the host lock's line, read each time the lock sleeps between polls. */
   readonly asked: unknown[];
+  /** The names of the tickets in the host lock's line, read each time the lock sleeps between polls. */
+  readonly tickets: string[];
 }
 
 /**
@@ -54,12 +56,13 @@ interface World {
 function world(initial: Readonly<Record<string, string>> = {}, maxWaitMs: number = 60 * 60_000, memory?: FakeHostMemory, admission?: AdmissionRules): World {
   const files = new MemoryFiles(initial);
   const clock = new FakeClock('2030-01-08T10:00:00Z');
-  const asked: unknown[] = [];
+  const [asked, tickets]: [unknown[], string[]] = [[], []];
   const lock = new HostLock(LOCK_PATH, 150 * 60_000, {
     files,
     clock,
     sleep: async (ms) => {
       asked.push(...(await lineRequests(files, LOCK_PATH)));
+      tickets.push(...(await files.list(`${LOCK_PATH}.queue`)));
       await clock.sleep(ms);
     },
     pid: ME,
@@ -74,7 +77,7 @@ function world(initial: Readonly<Record<string, string>> = {}, maxWaitMs: number
     waits.push(told.text);
     causes.push(told.cause);
   };
-  return { files, clock, lock, waits, causes, asked, request: { session: 'api', purpose: 'merge api', line: LINE, maxWaitMs, pollMs: POLL_MS, onWait, zone: TimeZone.UTC } };
+  return { files, clock, lock, waits, causes, asked, tickets, request: { session: 'api', purpose: 'merge api', line: LINE, maxWaitMs, pollMs: POLL_MS, onWait, zone: TimeZone.UTC } };
 }
 
 /** Answers the readiness checks in turn, the last one from then on. */
@@ -202,6 +205,19 @@ describe('takeWhenClear', () => {
     assert.deepEqual(
       [held.asked, short.asked],
       [held.asked.map(() => ({ ...LINE, needMb: 0, heavy: true, exclusive: true })), short.asked.map(() => ({ ...LINE, needMb: 4096, heavy: true, exclusive: true }))],
+    );
+  });
+
+  it("joins the host lock's line at the step's first arrival when the request carries one, and at now when not (T7748)", async () => {
+    const firstArrival = Date.parse('2030-01-08T09:55:00.000Z');
+    const adopted = world({ [LOCK_PATH]: OTHERS_LOCK }, 60_000);
+    await takeWhenClear(answers(GO), { lock: adopted.lock, clock: adopted.clock, sleep: adopted.clock.sleep }, { ...adopted.request, arrivedAt: firstArrival });
+    const fresh = world({ [LOCK_PATH]: OTHERS_LOCK }, 60_000);
+    await takeWhenClear(answers(GO), { lock: fresh.lock, clock: fresh.clock, sleep: fresh.clock.sleep }, fresh.request);
+    const placesOf = (tickets: readonly string[]): string[] => [...new Set(tickets.map((name) => name.split('-')[0] ?? ''))];
+    assert.deepEqual(
+      [placesOf(adopted.tickets), placesOf(fresh.tickets)],
+      [[String(firstArrival).padStart(15, '0')], [String(Date.parse('2030-01-08T10:00:00.000Z')).padStart(15, '0')]],
     );
   });
 });

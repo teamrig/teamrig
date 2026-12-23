@@ -391,6 +391,31 @@ describe('teamrig merge --detach (T5419)', () => {
     assert.deepEqual([processes.hidden, git.log], [[], []]);
   });
 
+  it('prints the usage for --arrived-at by hand, merging nothing (T7748)', async () => {
+    const { kit, git, steps } = world();
+    const processes = new FakeProcesses();
+    const byHand = await kit.run([...MERGE_RUN, '--arrived-at', String(Date.parse('2030-01-08T09:55:00.000Z'))], { ...IN_WORKTREE, mergeGit: git, steps, processes });
+    assert.equal(byHand.code, EXIT.usage);
+    assert.match(byHand.stderr.join('\n'), /--arrived-at is set by teamrig on a detached run/);
+    assert.deepEqual([processes.hidden, git.log, steps.ran], [[], [], []]);
+  });
+
+  it("waits in the host lock's line at the first arrival a detached run of an adopted merge carries, then merges (T7748)", async () => {
+    const { kit, git, steps } = world();
+    await kit.files.write(LOCK, heldBy());
+    const firstArrival = String(Date.parse('2030-01-08T09:55:00.000Z'));
+    const seen: string[] = [];
+    const look = async (ms: number): Promise<void> => {
+      seen.push(...(await kit.files.list(`${LOCK}.queue`)));
+      await kit.clock.sleep(ms);
+      await kit.files.remove(LOCK);
+    };
+    steps.whileRunning(async (request) => git.pushed('main', git.heads.get(request.cwd) ?? ''));
+    const result = await kit.run([...DETACHED_MERGE, '--arrived-at', firstArrival], { ...IN_WORKTREE, mergeGit: git, steps, sleep: look, sessionProcesses: otherRuns() });
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    assert.deepEqual([...new Set(seen.map((name) => name.split('-')[0]))], [firstArrival.padStart(15, '0')], 'one ticket, named by the first arrival');
+  });
+
   it('prints the usage for --detach in a folder with no branch checked out, parking nothing', async () => {
     const { kit, git, steps } = world();
     git.checkouts.set(WORKTREE, { top: WORKTREE, branch: undefined, mainCheckout: MAIN_CHECKOUT, linked: true });

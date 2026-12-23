@@ -20,7 +20,7 @@ import { refuseUnderParentLock } from '../parent-lock.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { credentialFreeHooks } from '../../deploy/hooks.ts';
 import { stoppableHooks, stoppableLock, stoppableSleep, stoppableSteps, stoppedWhileWaiting, unlessStopped, watchStarters } from '../stoppable.ts';
-import { claimedOf, detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, startDetached, startedOnTurn, UNREPORTED, unwatched, type Reporting } from './detached-run.ts';
+import { arrivedAtOf, claimedOf, detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, startDetached, startedOnTurn, UNREPORTED, unwatched, type Reporting } from './detached-run.ts';
 import { MERGE_SWITCHES } from './merge-args.ts';
 
 /**
@@ -44,6 +44,7 @@ export async function merge(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   }
   const detachedId = detachedRunIdOf(args);
   const claimed = claimedOf(args);
+  const arrivedAt = arrivedAtOf(args, runtime.clock.now());
   const caller = callerOf(args.flags, runtime.env);
   const kit = await openTeamKit(runtime);
   const config = requireConfig(kit, runtime, 'read');
@@ -117,7 +118,7 @@ export async function merge(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
           newId: () => runtime.newId(),
           say,
         },
-        { session, dir: runtime.cwd, keepRemote: args.switches.has('keep-remote'), keepLocal: args.switches.has('no-delete-local') },
+        { session, dir: runtime.cwd, keepRemote: args.switches.has('keep-remote'), keepLocal: args.switches.has('no-delete-local'), ...(arrivedAt === undefined ? {} : { arrivedAt }) },
       ),
     );
     if (end === undefined) {

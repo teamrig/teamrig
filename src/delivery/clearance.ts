@@ -44,6 +44,8 @@ export interface ClearanceRequest {
   readonly onWait: (told: WaitTold) => void;
   /** The team's clock, for the lock holder's time in a wait line. */
   readonly zone: TimeZone;
+  /** When the step first joined the lock's line (epoch ms), for a run that took it over: it keeps that place (T7748). */
+  readonly arrivedAt?: number;
 }
 
 export interface ClearancePorts {
@@ -93,7 +95,7 @@ export async function takeWhenClear(readiness: (phase: ClearancePhase) => Promis
       Math.max(0, deadline - clock.now()),
       request.pollMs,
       (holder, ahead, arrivedAfter) => request.onWait({ cause: causeOfLockWait(holder), text: `the host lock: ${waitText(holder, ahead, request.zone, arrivedAfter)}` }),
-      { request: request.line, exclusive: true },
+      { request: request.line, exclusive: true, ...(request.arrivedAt === undefined ? {} : { arrivedAt: request.arrivedAt }) },
     );
     if (taking.kind === 'busy') {
       return { kind: 'gaveUp', reason: busyText(taking.holder, request.zone) };

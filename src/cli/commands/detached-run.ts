@@ -245,6 +245,26 @@ export function claimedOf(args: ParsedArgs): boolean {
   return true;
 }
 
+/**
+ * `--arrived-at`: the epoch ms a waiting step first joined the host lock's line, so the detached run that takes it on
+ * keeps that place instead of going to the end: set by queue's hand-over of a step whose shell ended and by the
+ * dispatcher on a step it adopts (T7748), only with `--detached-run`, and never past now.
+ */
+export function arrivedAtOf(args: ParsedArgs, now: number): number | undefined {
+  const text = args.flags.get('arrived-at');
+  if (text === undefined) {
+    return undefined;
+  }
+  if (!args.flags.has('detached-run')) {
+    throw new UsageError('--arrived-at is set by teamrig on a detached run, to keep a waiting step its place in line: never give it by hand');
+  }
+  const at = Number(text);
+  if (!/^\d+$/.test(text) || !Number.isSafeInteger(at) || at <= 0 || at > now) {
+    throw new UsageError(`--arrived-at takes the epoch milliseconds the step joined the line, at most now: ${text}`);
+  }
+  return at;
+}
+
 /** Where a detached run goes: its team, the detached folder its step is parked in and its log. */
 export interface DetachedPlaces {
   readonly team: string;
