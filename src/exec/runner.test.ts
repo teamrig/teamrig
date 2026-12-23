@@ -10,6 +10,7 @@ import { MS_PER_MINUTE } from '../core/time.ts';
 import { execRequest } from '../testing/exec-request.ts';
 import { FakeCheckout, searchOf } from '../testing/fake-checkout.ts';
 import { FakeExecSpawner } from '../testing/fake-exec-spawner.ts';
+import { FakeProgramProbe } from '../testing/fake-program-probe.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
@@ -50,6 +51,7 @@ interface World {
   readonly executor: Executor;
   readonly spawner: FakeExecSpawner;
   readonly checkout: FakeCheckout;
+  readonly programs: FakeProgramProbe;
   readonly clock: FakeClock;
   readonly files: MemoryFiles;
   /** Decides on the request, as the security reviewer approving it unless `ask` says otherwise. */
@@ -66,9 +68,10 @@ async function world({ request = execRequest(), credentials = CREDENTIALS, verif
   assert.ok(logged.ok, logged.ok ? '' : logged.refusal);
   const spawner = new FakeExecSpawner();
   const checkout = new FakeCheckout();
+  const programs = new FakeProgramProbe();
   const executor = new Executor({
     audit,
-    binding: { checkout, search: searchOf('C:/nodejs', NODE), node: NODE },
+    binding: { checkout, programs, search: searchOf('C:/nodejs', NODE), node: NODE },
     spawner,
     credentials: credentialsOf(credentials),
     verifier,
@@ -82,6 +85,7 @@ async function world({ request = execRequest(), credentials = CREDENTIALS, verif
     executor,
     spawner,
     checkout,
+    programs,
     clock,
     files,
     review: async (ask = {}) => {
@@ -214,6 +218,14 @@ describe('Executor.run', () => {
     const w = await approved();
     w.checkout.commit = 'c'.repeat(40);
     assert.match(refusalOf(await w.executor.run('R1')), /is at cccccccccccc, bound to aaaaaaaaaaaa/u);
+    assert.equal(w.spawner.asks.length, 1);
+    assert.equal((await w.record()).runStart, undefined);
+  });
+
+  it('refuses a run whose program file changed after the approval, before it burns the nonce', async () => {
+    const w = await approved();
+    w.programs.hold(NODE, { path: NODE, sha256: 'e'.repeat(64) });
+    assert.match(refusalOf(await w.executor.run('R1')), /does not match its binding: .+ is not the file the request bound/u);
     assert.equal(w.spawner.asks.length, 1);
     assert.equal((await w.record()).runStart, undefined);
   });

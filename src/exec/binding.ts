@@ -4,7 +4,9 @@ import { posix, win32 } from 'node:path';
 import { query, queryLine } from '../core/git-run.ts';
 import { errorCode } from '../core/guards.ts';
 import { findProgram, type PathSearchDeps } from '../core/path-search.ts';
+import type { ProgramFile, ProgramProbe } from './program-file.ts';
 import { programLookup, type ExecRequest } from './request.ts';
+import { HASH_PREFIX } from './runtime-pin.ts';
 
 /** The lockfiles a repository root may hold; a binding needs exactly one, so which install it pins is never a guess. */
 export const LOCKFILES = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock'] as const;
@@ -46,9 +48,10 @@ export const GIT_CHECKOUT: CheckoutProbe = {
   },
 };
 
-/** What the binding check reads: the checkout, the exec PATH a program name is looked up on, and the runtime a bare `node` starts. */
+/** What the binding check reads: the checkout, the files programs lead to, the exec PATH a program name is looked up on, and the runtime a bare `node` starts. */
 export interface BindingDeps {
   readonly checkout: CheckoutProbe;
+  readonly programs: ProgramProbe;
   readonly search: PathSearchDeps;
   /** The Node.js program the client runs under (`process.execPath`), the one the runtime pin names (#870). */
   readonly node: string;
@@ -57,10 +60,19 @@ export interface BindingDeps {
 /** Which of a request's commands is about to start: the read-only dry run, or the approved run. */
 export type ExecStage = 'dry-run' | 'run';
 
-/** The command a stage starts: its program as the request stored it, resolved, and its argv; undefined for a dry run the request has none of. */
-export function stageCommand(request: ExecRequest, stage: ExecStage): { readonly program: string; readonly argv: readonly string[] } | undefined {
-  if (stage === 'run') return { program: request.program, argv: request.argv };
-  return request.dryRunArgv === null || request.dryRunProgram === null ? undefined : { program: request.dryRunProgram, argv: request.dryRunArgv };
+/** The command a stage starts, as the request stored it. */
+export interface StageCommand {
+  /** The program, resolved. */
+  readonly program: string;
+  /** The file the program led to when the request was filed; undefined on a request from before files were bound. */
+  readonly file: ProgramFile | undefined;
+  readonly argv: readonly string[];
+}
+
+/** The command `stage` starts; undefined for a dry run the request has none of. */
+export function stageCommand(request: ExecRequest, stage: ExecStage): StageCommand | undefined {
+  if (stage === 'run') return { program: request.program, file: request.programFile, argv: request.argv };
+  return request.dryRunArgv === null || request.dryRunProgram === null ? undefined : { program: request.dryRunProgram, file: request.dryRunProgramFile, argv: request.dryRunArgv };
 }
 
 /** Whether a program name names Node.js: `node`, and on Windows any case of it or `node.exe`. */
@@ -106,10 +118,31 @@ async function lockfileProblems(repo: string, lockSha256: string, deps: BindingD
   return lock.sha === lockSha256 ? [] : [`${lock.name} changed since the request (SHA-256 ${lock.sha.slice(0, 12)}, bound ${lockSha256.slice(0, 12)})`];
 }
 
+/** A program's file in words for a refusal: its real path and its hash's first digits. */
+function described(file: ProgramFile): string {
+  return `${file.path} (SHA-256 ${file.sha256.slice(0, HASH_PREFIX)})`;
+}
+
+/** Why the file `program` leads to now is not the `bound` one; undefined when it is, by its real path and its hash. */
+async function programFileProblem(id: string, program: string, bound: ProgramFile | undefined, deps: BindingDeps): Promise<string | undefined> {
+  if (bound === undefined) {
+    return `${id} was filed before teamrig bound a program's file: file a new request`;
+  }
+  const found = await deps.programs.read(program);
+  if (found === undefined) {
+    return `${program} cannot be read, so it cannot be held to the file the request bound: file a new request once it can`;
+  }
+  if (samePath(found.path, bound.path, deps.search.platform) && found.sha256 === bound.sha256) {
+    return undefined;
+  }
+  return `${program} is not the file the request bound: it is now ${described(found)}, bound to ${described(bound)}; file a new request`;
+}
+
 /**
  * Why `stage` of `request` must not start now; empty when it may (spec §8). The code must be what was reviewed: the cwd's
  * checkout is the bound repository at the bound commit, with no uncommitted change and the bound lockfile, and the
- * program re-resolves to the file the request stored. An image binding (a pod exec) cannot be checked yet, so it is refused.
+ * program re-resolves to the path the request stored, which still leads to the file it bound. An image binding (a pod
+ * exec) cannot be checked yet, so it is refused.
  */
 export async function bindingProblems(request: ExecRequest, stage: ExecStage, deps: BindingDeps): Promise<readonly string[]> {
   const { binding } = request;
@@ -120,7 +153,7 @@ export async function bindingProblems(request: ExecRequest, stage: ExecStage, de
   if (command === undefined) {
     return [`${request.id} has no dry run`];
   }
-  const { program: stored, argv } = command;
+  const { program: stored, file, argv } = command;
   const { checkout, search } = deps;
   const [topLevel, head, changes, program] = await Promise.all([checkout.topLevel(request.cwd), checkout.head(binding.repo), checkout.changes(binding.repo), resolveProgram(argv[0] ?? '', search, deps.node)]);
   const problems: string[] = [];
@@ -140,6 +173,9 @@ export async function bindingProblems(request: ExecRequest, stage: ExecStage, de
   problems.push(...(await lockfileProblems(binding.repo, binding.lockSha256, deps)));
   if (program === undefined || !samePath(program, stored, search.platform)) {
     problems.push(`${argv[0] ?? ''} now resolves to ${program ?? 'nothing'}, not the reviewed ${stored}`);
+  } else {
+    const problem = await programFileProblem(request.id, program, file, deps);
+    problems.push(...(problem === undefined ? [] : [problem]));
   }
   return problems;
 }

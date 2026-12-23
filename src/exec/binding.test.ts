@@ -4,8 +4,9 @@ import { createHash } from 'node:crypto';
 import { join, relative, resolve, win32 } from 'node:path';
 import { TempRepo } from '../../tools/lib/temp-repo.ts';
 import type { PathSearchDeps } from '../core/path-search.ts';
-import { execRequest } from '../testing/exec-request.ts';
+import { execRequest, unboundExecRequest } from '../testing/exec-request.ts';
 import { FakeCheckout, searchOf } from '../testing/fake-checkout.ts';
+import { FakeProgramProbe } from '../testing/fake-program-probe.ts';
 import { bindingProblems, GIT_CHECKOUT, isNodeName, resolveProgram, type BindingDeps, type CheckoutProbe } from './binding.ts';
 
 const REPO = 'C:/work/app';
@@ -13,7 +14,7 @@ const LOCK_SHA = 'b'.repeat(64);
 const NODE = 'C:/nodejs/node.exe';
 
 function deps(checkout: CheckoutProbe = new FakeCheckout(), search: PathSearchDeps = searchOf('C:/nodejs', NODE), node: string = NODE): BindingDeps {
-  return { checkout, search, node };
+  return { checkout, programs: new FakeProgramProbe(), search, node };
 }
 
 describe('bindingProblems', () => {
@@ -77,6 +78,34 @@ describe('bindingProblems', () => {
     assert.deepEqual(await bindingProblems(tsx, 'run', deps(new FakeCheckout(), shadowed)), ['tsx now resolves to C:\\evil\\tsx.exe, not the reviewed C:/nodejs/tsx.exe']);
     const gone = searchOf('C:/nodejs');
     assert.deepEqual(await bindingProblems(tsx, 'dry-run', deps(new FakeCheckout(), gone)), ['tsx now resolves to nothing, not the reviewed C:/nodejs/tsx.exe']);
+  });
+
+  it('refuses a program whose file changed, moved or cannot be read, naming both files', async () => {
+    const changed = new FakeProgramProbe();
+    changed.hold(NODE, { path: NODE, sha256: 'e'.repeat(64) });
+    assert.deepEqual(await bindingProblems(execRequest(), 'run', { ...deps(), programs: changed }), [
+      'C:/nodejs/node.exe is not the file the request bound: it is now C:/nodejs/node.exe (SHA-256 eeeeeeeeeeee), bound to C:/nodejs/node.exe (SHA-256 ffffffffffff); file a new request',
+    ]);
+    const moved = new FakeProgramProbe();
+    moved.hold(NODE, { path: 'C:/nodejs-2/node.exe', sha256: 'f'.repeat(64) });
+    assert.match((await bindingProblems(execRequest(), 'dry-run', { ...deps(), programs: moved })).join(), /it is now C:\/nodejs-2\/node\.exe/u);
+    const gone = new FakeProgramProbe();
+    gone.drop(NODE);
+    assert.deepEqual(await bindingProblems(execRequest(), 'run', { ...deps(), programs: gone }), [
+      'C:/nodejs/node.exe cannot be read, so it cannot be held to the file the request bound: file a new request once it can',
+    ]);
+  });
+
+  it('reads the same real path in any case and with either slash on Windows', async () => {
+    const programs = new FakeProgramProbe();
+    programs.hold(NODE, { path: 'c:\\NODEJS\\node.exe', sha256: 'f'.repeat(64) });
+    assert.deepEqual(await bindingProblems(execRequest(), 'run', { ...deps(), programs }), []);
+  });
+
+  it('refuses a request from before files were bound', async () => {
+    for (const stage of ['run', 'dry-run'] as const) {
+      assert.deepEqual(await bindingProblems(unboundExecRequest(), stage, deps()), ["R1 was filed before teamrig bound a program's file: file a new request"]);
+    }
   });
 
   it("starts a bare node as the client's own runtime, never a PATH lookup, and refuses a request reviewed under another (#870)", async () => {

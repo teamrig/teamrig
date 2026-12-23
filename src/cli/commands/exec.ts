@@ -355,7 +355,7 @@ export async function nodePin(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
 function executorOf(team: ExecTeam, runtime: CliRuntime, node: string): Executor {
   return new Executor({
     audit: team.audit,
-    binding: { checkout: runtime.exec.checkout, search: team.search, node },
+    binding: { checkout: runtime.exec.checkout, programs: runtime.exec.programs, search: team.search, node },
     spawner: runtime.exec.spawner,
     credentials: environmentCredentials(runtime.env, runtime.platform),
     verifier: new UnsignedReviews(),
