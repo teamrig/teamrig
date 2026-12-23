@@ -7,6 +7,7 @@ import { FakeExecSpawner } from '../testing/fake-exec-spawner.ts';
 import { FakeHooks } from '../testing/fake-hooks.ts';
 import { FakeHttp } from '../testing/fake-http.ts';
 import { fakeOwnerProof, ownerProofWorld } from '../testing/fake-owner-proof.ts';
+import { FakeProgramProbe } from '../testing/fake-program-probe.ts';
 import { FakeReleaseAttestations } from '../testing/fake-release-attestations.ts';
 import { FAKE_RUNTIME, FakeRuntimeProbe } from '../testing/fake-runtime-probe.ts';
 import { FakeSteps } from '../testing/fake-steps.ts';
@@ -21,6 +22,7 @@ import {
   deferredHttpClient,
   deferredInstallMark,
   deferredOwnerProof,
+  deferredProgramProbe,
   deferredReleaseAttestations,
   deferredRuntimeProbe,
   deferredStepRunner,
@@ -161,6 +163,18 @@ describe('the ports node-main builds only when first used (T7036)', () => {
     assert.equal(await probe.head('/repo'), 'c'.repeat(40));
     assert.deepEqual(await probe.changes('/repo'), ['M src/a.ts']);
     assert.equal(await probe.fileSha256('\\repo\\lock.json'), 'd'.repeat(64));
+    assert.equal(real.loads(), 1);
+  });
+
+  it("the program probe reads each program's file through the real one", async () => {
+    const programs = new FakeProgramProbe();
+    const file = { path: 'C:/tools/v2/tool.exe', sha256: 'd'.repeat(64) };
+    programs.hold('C:/tools/tool.exe', file);
+    const real = counted(programs);
+    const probe = deferredProgramProbe(real.load);
+    assert.equal(real.loads(), 0);
+    assert.deepEqual(await probe.read('C:/tools/tool.exe'), file);
+    assert.equal(await probe.read('C:/tools/missing.exe'), undefined);
     assert.equal(real.loads(), 1);
   });
 

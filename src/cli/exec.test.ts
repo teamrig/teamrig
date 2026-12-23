@@ -7,6 +7,7 @@ import { APP, CliHarness, TEAM, TEAM_HOME, type CliResult, type RunOptions } fro
 import { execDraft } from '../testing/exec-request.ts';
 import { FakeCheckout, probeOf } from '../testing/fake-checkout.ts';
 import { FakeExecSpawner } from '../testing/fake-exec-spawner.ts';
+import { FakeProgramProbe } from '../testing/fake-program-probe.ts';
 import { FakeRuntimeProbe } from '../testing/fake-runtime-probe.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { AuditLog } from '../exec/audit.ts';
@@ -45,6 +46,7 @@ interface ExecTeamOptions {
 class ExecTeam {
   readonly kit: CliHarness;
   readonly spawner = new FakeExecSpawner();
+  readonly programs = new FakeProgramProbe();
   readonly runtime = new FakeRuntimeProbe(NODE_RUNTIME);
   readonly webhook: FakeWebhook;
   private readonly options: RunOptions;
@@ -58,7 +60,7 @@ class ExecTeam {
       self: { ...quietWorld().self, node: execPath, execArgv },
       platform: 'win32',
       probe: probeOf('C:/nodejs/node.exe'),
-      exec: { spawner: this.spawner, checkout: new FakeCheckout(), runtime: this.runtime },
+      exec: { spawner: this.spawner, checkout: new FakeCheckout(), programs: this.programs, runtime: this.runtime },
       webhook,
       env: { DB_READ_URI: 'db://read', DB_WRITE_URI: 'db://write', ...env },
     };

@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GIT_CHECKOUT } from '../exec/binding.ts';
+import { NODE_PROGRAMS } from '../exec/program-file.ts';
 import { PACKAGES_NOT_INSTALLED } from '../overlay/overlay-ports.ts';
 import {
   loadChatWebhook,
@@ -15,6 +16,7 @@ import {
   loadMarkExecutable,
   loadOverlayPackages,
   loadOwnerProof,
+  loadProgramProbe,
   loadReleaseAttestations,
   loadReleaseVerifier,
   loadRuntimeProbe,
@@ -74,8 +76,9 @@ describe('the node adapters of the few-command ports, each built by its loader (
     assert.equal(typeof installMark.set, 'function');
   });
 
-  it('loads git as the checkout probe, and the runtime probe of the given Node.js', async () => {
+  it('loads git as the checkout probe, the real files as the program probe, and the runtime probe of the given Node.js', async () => {
     assert.equal(await loadCheckoutProbe(), GIT_CHECKOUT);
+    assert.equal(await loadProgramProbe(), NODE_PROGRAMS);
     const runtime = await loadRuntimeProbe(factsOn('linux'));
     assert.equal(typeof runtime.path, 'function');
     assert.equal(typeof runtime.current, 'function');
@@ -102,6 +105,7 @@ describe('nodeDeferredPorts (T7036)', () => {
     assert.equal(typeof ports.releaseAttestations.bundlesOf, 'function');
     assert.equal(typeof ports.installMark.set, 'function');
     assert.equal(typeof ports.exec.checkout.head, 'function');
+    assert.equal(typeof ports.exec.programs.read, 'function');
     assert.equal(typeof ports.exec.runtime.current, 'function');
     assert.equal(typeof ports.webhook.post, 'function');
   });
