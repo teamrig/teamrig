@@ -132,6 +132,10 @@ const NO_TEAM_INPUTS = "  NOTE no team here: a team's repository keys and owner 
 const PREVIEW_INPUTS = ['STEP inputs', '  ASK kit auto-update: whether a session start installs each new verified release itself, on, the stable channel by default', NO_TEAM_INPUTS];
 const HELD_AUTO_UPDATE = 'kit auto-update is on, the stable channel by default; teamrig kit auto-update off --yes turns it off';
 const DEFAULT_INPUTS = ['STEP inputs', `  UNCHANGED ${HELD_AUTO_UPDATE}`, NO_TEAM_INPUTS];
+const PREVIEW_UPDATES = ['STEP plugin updates', `  PREVIEW nothing written (add --yes to write) Claude Code: updating the teamrig marketplace by itself is turned on in ${SETTINGS} once the plugin is installed, unless you chose otherwise`];
+/** The fake install lists no marketplace, so there is none to update. */
+const NA_UPDATES = ['STEP plugin updates', '  n/a Claude Code: it has no teamrig marketplace it could update by itself'];
+const SKIPPED_UPDATES = ['STEP plugin updates', '  SKIPPED the plugin updates: it runs on the kit, whose step failed'];
 const SKIPPED_INPUTS = ['STEP inputs', '  SKIPPED the inputs: it runs on the kit, whose step failed'];
 const BY_HAND = [
   '  BY HAND, in this order:',
@@ -163,7 +167,7 @@ function skippedAfter(step: string, skipped: string, what = `the ${skipped}`): r
 /** Every step after the kit's, as a writing run that stopped at the kit's names it. */
 const SKIPPED_AFTER_KIT = [
   ...skippedAfter('kit', 'hosts', 'every AI CLI'),
-  ...['task UI', 'status line', 'auto mode', 'deny lines', 'git hooks', 'sandbox lines', 'tab title', 'restore', 'inputs', 'self-check', 'hand-off'].flatMap((step) => skippedAfter('kit', step)),
+  ...['task UI', 'status line', 'auto mode', 'deny lines', 'git hooks', 'sandbox lines', 'tab title', 'restore', 'inputs', 'plugin updates', 'self-check', 'hand-off'].flatMap((step) => skippedAfter('kit', step)),
 ];
 
 function routesSettingOf(): string {
@@ -287,7 +291,7 @@ describe('teamrig install', () => {
     const hooks = landing(kit);
     const result = await run(kit, [], { hooks, interactive: false });
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
-    assert.deepEqual(result.stdout, [...READY, ...PREVIEW_HOST, ...PREVIEW_UI, ...PREVIEW_STATUS, ...PREVIEW_AUTO, ...PREVIEW_DENY, ...NO_TEAM_HOOKS, ...NA_SANDBOX, ...PREVIEW_TITLE, ...NA_RESTORE, ...PREVIEW_INPUTS, ...PREVIEW_SELF_CHECK, ...PREVIEW_HAND_OFF, 'NOTE nothing written: run teamrig install --yes in your own terminal to install']);
+    assert.deepEqual(result.stdout, [...READY, ...PREVIEW_HOST, ...PREVIEW_UI, ...PREVIEW_STATUS, ...PREVIEW_AUTO, ...PREVIEW_DENY, ...NO_TEAM_HOOKS, ...NA_SANDBOX, ...PREVIEW_TITLE, ...NA_RESTORE, ...PREVIEW_INPUTS, ...PREVIEW_UPDATES, ...PREVIEW_SELF_CHECK, ...PREVIEW_HAND_OFF, 'NOTE nothing written: run teamrig install --yes in your own terminal to install']);
     assert.deepEqual(hooks.ran, []);
   });
 
@@ -308,6 +312,7 @@ describe('teamrig install', () => {
       ...INSTALLED_TITLE,
       ...NA_RESTORE,
       ...DEFAULT_INPUTS,
+      ...NA_UPDATES,
       ...OK_SELF_CHECK,
       ...DEFAULT_HAND_OFF,
       PASSED,
@@ -346,6 +351,7 @@ describe('teamrig install', () => {
       ...SKIPPED_TITLE,
       ...SKIPPED_RESTORE,
       ...SKIPPED_INPUTS,
+      ...SKIPPED_UPDATES,
       ...SKIPPED_SELF_CHECK,
       ...SKIPPED_HAND_OFF,
       'FAILED the kit step(s) would fail: fix each FAILED line above before you install',
@@ -362,7 +368,7 @@ describe('teamrig install', () => {
     assert.equal(result.stdout[0], 'STEP prerequisites');
     assert.match(result.stdout[1] ?? '', /^ {2}FAILED .*git/);
     assert.deepEqual(result.stdout.slice(-3), [...skippedAfter('prerequisites', 'hand-off'), stoppedAt('prerequisites')]);
-    assert.equal(result.stdout.filter((line) => line.startsWith('  SKIPPED ')).length, 13);
+    assert.equal(result.stdout.filter((line) => line.startsWith('  SKIPPED ')).length, 14);
     assert.deepEqual(hooks.commands, []);
   });
 
@@ -1017,6 +1023,23 @@ describe('teamrig install', () => {
         const { lines } = await inputLines(kit, [], { stdin: 'y\noff\n' });
         assert.equal(lines.at(-2), '  WROTE auto-update off (was on, the stable channel by default)');
         assert.equal(await kitAutoUpdateChosen(kit.files, KIT_HOME), true);
+      });
+
+      it("has the AI CLI update teamrig's marketplace by itself only after the answer, which an off typed there keeps from it", async () => {
+        for (const [answer, on] of [['on\nstable', true], ['off', undefined]] as const) {
+          const kit = await machine();
+          const hooks = new FakeHooks().answer(INSTALL.split(' '), {
+            during: async () => {
+              await listTeamrig(kit);
+              await kit.files.write(join(USER_HOME, '.claude', 'plugins', 'known_marketplaces.json'), JSON.stringify({ teamrig: { source: { source: 'github', repo: 'teamrig/teamrig' }, installLocation: '/clones/teamrig' } }));
+            },
+          });
+          const result = await run(kit, [], { stdin: `y\n${answer}\n`, hooks });
+          const settings: unknown = JSON.parse(kit.files.get(SETTINGS) ?? '{}');
+          const extra = isRecord(settings) ? settings['extraKnownMarketplaces'] : undefined;
+          const entry = isRecord(extra) ? extra['teamrig'] : undefined;
+          assert.equal(isRecord(entry) ? entry['autoUpdate'] : undefined, on, result.stdout.join('\n'));
+        }
       });
 
       it('leaves it unchosen, on by default with the command that turns it off, when the input ends unanswered', async () => {
