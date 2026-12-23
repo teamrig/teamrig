@@ -12,6 +12,7 @@ import {
   withoutStampFooter,
   withStampFooter,
   type CloseReason,
+  type Discussions,
   type Env,
   type FieldValue,
   type HostAssignee,
@@ -132,6 +133,7 @@ import {
 } from './gh.ts';
 import { type ProbeAnswer, probeAnswerOf } from './probe.ts';
 import { createdNumber, failureText, ghFailureKind, ISSUE_LIMIT, type IssueList, latestIssues, listIssues, PULL_PATH_MAX, readCommentsIn, readPullFilesIn, type ReadKind, runRead, startFailureText, threadCommentsIn, unreachableText } from './issues.ts';
+import { openDiscussionThrough } from './discussion.ts';
 import { readFields } from './fields.ts';
 import { readBranchPulls } from './branch-pulls.ts';
 import { searchIn } from './search.ts';
@@ -505,6 +507,21 @@ export class GitHubIssueHost implements IssueHost {
     transferIssue: (target, toRepo) =>
       transferThrough({ read: (repo, args, what) => this.read(repo, args, what), write: (issue, args, what) => this.writeOut(issue, { args }, what) }, target, toRepo),
   };
+
+  /**
+   * One discussion opened (discussion.ts): the read of the repository's categories, then the one allowlisted mutation
+   * (gh.ts isDiscussionCreate), its text stamped as an issue's is.
+   */
+  readonly discussions: Discussions = {
+    openDiscussion: (draft) =>
+      openDiscussionThrough({ read: (repo, args, what) => this.read(repo, args, what), write: (repo, call) => this.discussionWrite(repo, call) }, { ...draft, body: this.stamped(draft.body) }),
+  };
+
+  /** The opening's write: a run stopped by a signal may still have opened it, so its line says to look before a rerun. */
+  private async discussionWrite(repo: string, call: GhCall): Promise<TransferWrite> {
+    const run = await this.runWriteIn(repo, call, `open a discussion in ${repo}`);
+    return run.kind === 'exited' ? { kind: 'failed', reason: this.scanner.redact(discussionFailureText(repo, run.code, run.stderr, run.access)) } : run;
+  }
 
   private async repoNameRead(via: string, repo: string): Promise<HostRepoName> {
     const read = await this.read(via, repoReadArgs(repo), `the repository ${repo}`);
@@ -1016,8 +1033,13 @@ export class GitHubIssueHost implements IssueHost {
   }
 
   /** One write's gh run: done with what gh printed, failed before or while gh ran, or exited non-zero with what it printed, for the caller to read. */
-  private async runWrite(target: IssueTarget, call: GhCall, what: string): Promise<WriteRun> {
-    const access = await this.tokens.accessFor(target.repo);
+  private runWrite(target: IssueTarget, call: GhCall, what: string): Promise<WriteRun> {
+    return this.runWriteIn(target.repo, call, `${what} ${targetText(target)}`);
+  }
+
+  /** One write's gh run in `repo`; `doing` words the whole act, for a run stopped on its way. */
+  private async runWriteIn(repo: string, call: GhCall, doing: string): Promise<WriteRun> {
+    const access = await this.tokens.accessFor(repo);
     if (access instanceof NoAccessError) {
       return { kind: 'failed', reason: access.message };
     }
@@ -1028,7 +1050,7 @@ export class GitHubIssueHost implements IssueHost {
       return { kind: 'failed', reason: startFailureText(error) };
     }
     if (result.end.kind === 'signal') {
-      return { kind: 'failed', reason: `gh was stopped (${result.end.signal}) on its way to ${what} ${targetText(target)}: look on GitHub before a rerun` };
+      return { kind: 'failed', reason: `gh was stopped (${result.end.signal}) on its way to ${doing}: look on GitHub before a rerun` };
     }
     return result.end.code === 0 ? { kind: 'done', stdout: result.stdout } : { kind: 'exited', code: result.end.code, stderr: result.stderr, access };
   }
@@ -1070,6 +1092,23 @@ export function writeFailureText(target: IssueTarget, what: string, code: number
       return `${shown} is not there for ${token}: check the number, and that the token reaches ${target.repo}`;
     case undefined:
       return plainLine(`gh api to ${what} ${shown} ${exitText(code, stderr)}`);
+  }
+}
+
+/** Why a discussion's opening failed, with the fix when it is a known one: a refused token, a missing Discussions write, no such repository. */
+export function discussionFailureText(repo: string, code: number, stderr: string, access: RepoAccess): string {
+  const token = `the token saved as ${access.credential}`;
+  switch (ghFailureKind(code, stderr)) {
+    case 'unreachable':
+      return unreachableText(token);
+    case 'no-login':
+      return `GitHub refused ${token} (expired or revoked?): create a new one and save it again with: ${access.save}`;
+    case 'no-permission':
+      return `${token} may not open a discussion in ${repo}: on GitHub, edit that token and set Discussions to Read and write; its text stays the same, so nothing needs saving again`;
+    case 'not-visible':
+      return `${repo} is not there for ${token}: check its name, and that the token reaches it`;
+    case undefined:
+      return plainLine(`gh api to open a discussion in ${repo} ${exitText(code, stderr)}`);
   }
 }
 

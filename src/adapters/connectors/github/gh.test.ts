@@ -40,6 +40,9 @@ import {
   isIssueTransfer,
   issueTransferArgs,
   TRANSFER_MUTATION,
+  DISCUSSION_MUTATION,
+  discussionCreateCall,
+  isDiscussionCreate,
   isPullStandRead,
   isPullCompareRead,
   isCommitRead,
@@ -1613,7 +1616,7 @@ describe('ghRunnerOver', () => {
     }
     await assert.rejects(
       ghRunnerOver(run).run({ args: ['issue', 'close', '7'], env: {} }),
-      /teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, move, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read a repository's open security advisories, set who collaborates on one and accept a report as a draft, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh issue close with these arguments/,
+      /teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, move, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read a repository's open security advisories, set who collaborates on one and accept a report as a draft, to open a discussion, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh issue close with these arguments/,
     );
     assert.deepEqual(asked, []);
   });
@@ -1756,6 +1759,52 @@ describe('pull request landing lines (T4817)', () => {
     for (const args of refused) {
       assert.equal(isPullEnqueue(args) || isPullMerge(args), false, args.join(' '));
       assert.equal(isAllowedGh(args), false, args.join(' '));
+    }
+  });
+});
+
+describe('discussion opening call (T7756)', () => {
+  const FIELDS = { repo: 'R_kgDOXyz', category: 'DIC_kwDOAbc-1_x', title: 'A dark theme', body: LONG_BODY };
+  const OPEN = discussionCreateCall(FIELDS);
+
+  /** The opening's run with this JSON on its stdin. */
+  function sending(sent: unknown): GhCall {
+    return { args: OPEN.args, input: JSON.stringify(sent) };
+  }
+
+  it('takes the one mutation with its four variables on stdin, and the runner allows it there alone', () => {
+    assert.deepEqual(OPEN, { args: ['api', 'graphql', '--input', '-'], input: JSON.stringify({ query: DISCUSSION_MUTATION, variables: FIELDS }) });
+    assert.equal(isDiscussionCreate(OPEN), true);
+    assert.equal(isAllowedGhCall(OPEN), true);
+    assert.equal(isAllowedGh(OPEN.args), false);
+  });
+
+  it('refuses another query, a missing, extra or mistyped variable, a wrong id, another or a repeated key, and any other flag', () => {
+    const sent = OPEN.input ?? '';
+    const refused: GhCall[] = [
+      { args: OPEN.args, input: `{"query":"mutation{x}",${sent.slice(1)}` },
+      { args: OPEN.args, input: sent.replace('"title":', '"title":"Another","title":') },
+      { args: OPEN.args, input: `${sent} ` },
+      sending({ query: DISCUSSION_MUTATION.replace('createDiscussion', 'updateDiscussion'), variables: FIELDS }),
+      sending({ query: `${DISCUSSION_MUTATION} `, variables: FIELDS }),
+      sending({ query: DISCUSSION_MUTATION }),
+      sending({ query: DISCUSSION_MUTATION, variables: [FIELDS] }),
+      sending({ query: DISCUSSION_MUTATION, variables: { repo: FIELDS.repo, category: FIELDS.category, title: FIELDS.title } }),
+      sending({ query: DISCUSSION_MUTATION, variables: { ...FIELDS, clientMutationId: 'x' } }),
+      sending({ query: DISCUSSION_MUTATION, variables: { ...FIELDS, title: 7 } }),
+      sending({ query: DISCUSSION_MUTATION, variables: { ...FIELDS, repo: 'I_kgDOXyz' } }),
+      sending({ query: DISCUSSION_MUTATION, variables: { ...FIELDS, category: 'R_kwDOAbc' } }),
+      sending({ query: DISCUSSION_MUTATION, variables: { ...FIELDS, category: `DIC_${'a'.repeat(101)}` } }),
+      sending({ query: DISCUSSION_MUTATION, variables: FIELDS, operationName: 'x' }),
+      { args: OPEN.args, input: 'not json' },
+      { args: OPEN.args },
+      { ...OPEN, args: [...OPEN.args, '--paginate'] },
+      { ...OPEN, args: ['api', 'graphql', '-f', 'extra=1', '--input', '-'] },
+    ];
+    for (const call of refused) {
+      const shown = `${call.args.join(' ')} ${(call.input ?? '').slice(0, 200)}`;
+      assert.equal(isDiscussionCreate(call), false, shown);
+      assert.equal(isAllowedGhCall(call), false, shown);
     }
   });
 });
