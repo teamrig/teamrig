@@ -21,18 +21,47 @@ export interface GhSpawned {
   status: number | null;
   stdout: string;
   stderr: string;
+  /** Why the child was stopped or never ran (out of time, answer too large), when it was. */
+  error?: string;
 }
 
 export type GhSpawn = (args: readonly string[], env: NodeJS.ProcessEnv) => GhSpawned;
 
-const spawnGh: GhSpawn = (args, env) => {
-  const result = spawnSync('gh', args, { encoding: 'utf8', env, windowsHide: true });
-  return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
-};
+/** How long a child may run and how much it may print before it is stopped. */
+export interface SpawnLimits {
+  readonly timeoutMs: number;
+  readonly maxBuffer: number;
+}
+
+/**
+ * A gh call's limits. ship's steps hold the host lock, so a gh read that hangs would hold every other step
+ * until the step's own cap (T7531: a merge's sweep held it 17 min); none of ship's reads takes near 2 min.
+ * The buffer is well past any answer ship reads, so only a runaway one is stopped, never a large real one.
+ */
+export const GH_LIMITS: SpawnLimits = { timeoutMs: 120_000, maxBuffer: 64 * 1024 * 1024 };
+
+const codeOf = (error: Error): string | null => ('code' in error && typeof error.code === 'string' ? error.code : null);
+
+function stopReason(error: Error, limits: SpawnLimits): string {
+  const code = codeOf(error);
+  if (code === 'ETIMEDOUT') return `no answer in ${limits.timeoutMs / 1000} s, stopped`;
+  if (code === 'ENOBUFS') return `answer over ${limits.maxBuffer} bytes, stopped`;
+  return error.message;
+}
+
+/** Runs `file` within `limits`: past either, the child is killed and `error` says which limit it passed. */
+export function spawnBounded(file: string, args: readonly string[], env: NodeJS.ProcessEnv, limits: SpawnLimits): GhSpawned {
+  const result = spawnSync(file, args, { encoding: 'utf8', env, windowsHide: true, timeout: limits.timeoutMs, maxBuffer: limits.maxBuffer, killSignal: 'SIGKILL' });
+  const spawned: GhSpawned = { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
+  return result.error === undefined ? spawned : { ...spawned, error: stopReason(result.error, limits) };
+}
+
+const spawnGh: GhSpawn = (args, env) => spawnBounded('gh', args, env, GH_LIMITS);
 
 export function ghWithToken(token: string, spawn: GhSpawn = spawnGh): Gh {
   return args => {
     const result = spawn(args, { ...process.env, GH_TOKEN: token, GH_PROMPT_DISABLED: '1' });
+    if (result.error !== undefined) throw new Error(`gh ${args.slice(0, 2).join(' ')}: ${result.error}`);
     if (result.status !== 0) {
       const firstLine = result.stderr.split(/\r?\n/).find(line => line.trim() !== '') ?? `exit ${result.status ?? 'by a signal'}`;
       throw new Error(`gh ${args.slice(0, 2).join(' ')}: ${firstLine}`);
