@@ -60,7 +60,7 @@ import {
 } from '../ship-role-check.ts';
 import { postUrgentLine } from '../urgent-line.ts';
 import { linkedInstallCheck } from '../../worktree/linked-install.ts';
-import { detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, startDetached, unwatched, UNREPORTED, type DetachedPlaces, type Reporting } from './detached-run.ts';
+import { arrivedAtOf, claimedOf, detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, refuseAdopted, startDetached, unwatched, UNREPORTED, type DetachedPlaces, type Reporting } from './detached-run.ts';
 import { envSession, markedSessionOf } from './hook-input.ts';
 
 const MINUTE_MS = 60_000;
@@ -420,25 +420,6 @@ function runTree(runtime: CliRuntime, say: Say, folder: string, startTree: RunTr
 }
 
 /**
- * `--arrived-at`: the epoch ms a step handed over (`handOver`) first joined the host lock's line, so its detached run
- * keeps that place; set only by the hand-over, with `--detached-run`, and never past now.
- */
-function arrivedAtOf(args: ParsedArgs, now: number): number | undefined {
-  const text = args.flags.get('arrived-at');
-  if (text === undefined) {
-    return undefined;
-  }
-  if (!args.flags.has('detached-run')) {
-    throw new UsageError('--arrived-at is set by queue when it hands a waiting step over to a detached run: never give it by hand');
-  }
-  const at = Number(text);
-  if (!/^\d+$/.test(text) || !Number.isSafeInteger(at) || at <= 0 || at > now) {
-    throw new UsageError(`--arrived-at takes the epoch milliseconds the step joined the line, at most now: ${text}`);
-  }
-  return at;
-}
-
-/**
  * `--detach`: checks a step needs its result at once refuse. A pre-push hook's checks decide its push; a step under a
  * live host lock is part of its parent step, which waits for it, and `--detached-run` is the run `--detach` starts.
  */
@@ -712,6 +693,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     refuseDetachUsage(args);
   }
   const detachedId = detachedRunIdOf(args);
+  const claimed = claimedOf(args);
   // A detached run's log starts with the tree it was started on (#708): the log is what a reviewer is shown.
   // The folder the line moves into (`cd /d <worktree> && ...`) holds the tree it tests, not the one it was queued from (T5550).
   const folder = stepFolderOf(words, runtime.cwd, runtime.platform);
@@ -751,7 +733,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const reporting =
     detachedId === undefined
       ? UNREPORTED
-      : await detachedReporting(runtime, kit, config, say, { command: 'queue', id: detachedId, session, what, log: detachedLogOf(delivery, kit.paths, detachedId), dir: detachedDirOf(delivery, kit.paths) });
+      : await detachedReporting(runtime, kit, config, say, { command: 'queue', id: detachedId, session, what, log: detachedLogOf(delivery, kit.paths, detachedId), dir: detachedDirOf(delivery, kit.paths), claimed });
   // The dispatcher started it once the run it follows ended; it runs only if that run passed (T7656).
   const notRun = afterRun === undefined || detachedId === undefined ? undefined : await afterRunRefusal(runtime.files, detachedDirOf(delivery, kit.paths), afterRun);
   if (notRun !== undefined) {
@@ -789,6 +771,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     // A parked step is a file anyone can write: its words meet the session's Bash guards again before it waits (T4265).
     const guarded = detachedId === undefined ? undefined : await stepGuardRefusal(runtime, kit, words);
     if (guarded !== undefined) {
+      await refuseAdopted(reporting);
       throw new RefusedError(await recordRefusalAlways(runtime, places.ledger, waits, { ...owner, what, outcome: 'refused', reason: `a teamrig guard refused its line: ${guarded}` }));
     }
     const need = await needOf(runtime, places.ledger, { session, what, kind: request.kind, small, ...(declaredMb === undefined ? {} : { declaredMb }) }, delivery.queue);
@@ -829,6 +812,10 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
       if (followed === undefined) {
         return await stopped();
       }
+      if (followed.kind !== 'go') {
+        // A newer dispatcher that adopted it meanwhile (T7748) waits again and records how it ends.
+        await refuseAdopted(reporting);
+      }
       if (followed.kind === 'refused') {
         return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'refused', reason: `${what} follows ${follows.join(', ')}: ${followed.reason}` });
       }
@@ -856,6 +843,9 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
         ),
       );
     const start = await takeToStart(runtime, gate, lock, take, say);
+    if (start.kind !== 'took') {
+      await refuseAdopted(reporting);
+    }
     if (start.kind === 'unread') {
       return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'refused', reason: start.refusal });
     }
@@ -873,6 +863,8 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     const waited = waits.end();
     const waitedMs = runtime.clock.now() - waited.queuedAt;
     try {
+      // Adopted by a newer dispatcher while it waited (T7748): it lets its turn go and its adopter runs the step.
+      await refuseAdopted(reporting);
       if (start.refusal !== undefined) {
         return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'refused', reason: start.refusal });
       }

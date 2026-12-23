@@ -581,6 +581,7 @@ export async function mergeBranch(setup, ports, request) {
         pollMs: wait.pollSeconds * 1_000,
         zone: setup.zone,
         onWait: sayingWaits(waits, ports.say),
+        ...(request.arrivedAt === undefined ? {} : { arrivedAt: request.arrivedAt }),
     });
     if (clearance.kind !== 'taken') {
         return { kind: 'refused', reason: await recordRefusal(ports, setup.places.ledger, waits, refusalOf(clearance, { ...owner, what: `merge ${repo.name}: ${plan.branch}` })) };

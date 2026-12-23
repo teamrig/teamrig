@@ -2,6 +2,7 @@ import { defineHost, unsupported } from "../../../plugin-api/index.js";
 import { declaration } from "./declaration.js";
 import { hookBridge } from "./hook-bridge.js";
 import { hostModels } from "./models.js";
+import { hostMoveFiles } from "./move-files.js";
 import { hostPaths } from "./paths.js";
 import { antigravityPermissions } from "./permissions.js";
 import { antigravityPluginSkills } from "./plugin-skills.js";
@@ -38,7 +39,7 @@ export default defineHost({
             steps: hostSteps,
             userHooks: antigravityUserHooks(deps.platform),
             pluginSkills: antigravityPluginSkills(deps.platform),
-            moveFiles: unsupported('Antigravity CLI move files port is not built yet'),
+            moveFiles: hostMoveFiles(paths),
         };
     },
 });

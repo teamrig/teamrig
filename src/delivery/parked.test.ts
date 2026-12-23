@@ -78,6 +78,44 @@ describe('parking and claiming', () => {
     assert.deepEqual(await claimParked(racing, DIR), { steps: [], unreadable: [], held: 0 });
   });
 
+  it('writes the claim before it removes the parked file, so the step is always named by one of them (T7748)', async () => {
+    const files = new MemoryFiles();
+    await park(files, DIR, STEP);
+    const claimPath = join(DETACHED, 'claims', `${STEP.id}.claim.json`);
+    const seen: (string | undefined)[] = [];
+    const hold = async (step: ParkedStep): Promise<string> => {
+      seen.push(await files.read(parkedPathOf(DIR, step.id)));
+      await files.write(claimPath, step.id);
+      return claimPath;
+    };
+    assert.deepEqual(await claimParked(files, DIR, undefined, hold), { steps: [STEP], unreadable: [], held: 0 });
+    assert.deepEqual(seen, [formatParked(STEP)]);
+    assert.equal(await files.read(claimPath), STEP.id);
+  });
+
+  it('removes its own claim again when another claim removed the parked file first (T7748)', async () => {
+    const files = new MemoryFiles();
+    await park(files, DIR, STEP);
+    const claimPath = join(DETACHED, 'claims', `${STEP.id}.claim.json`);
+    const racing = {
+      list: (dir: string) => files.list(dir),
+      read: (path: string) => files.read(path),
+      remove: async (path: string) => (path === claimPath ? await files.remove(path) : (await files.remove(path)) && (await files.remove(path))),
+    };
+    const hold = async (): Promise<string> => {
+      await files.write(claimPath, STEP.id);
+      return claimPath;
+    };
+    assert.deepEqual(await claimParked(racing, DIR, undefined, hold), { steps: [], unreadable: [], held: 0 });
+    assert.equal(await files.read(claimPath), undefined);
+  });
+
+  it('takes a step its hold wrote no claim for, which then runs unclaimed', async () => {
+    const files = new MemoryFiles();
+    await park(files, DIR, STEP);
+    assert.deepEqual(await claimParked(files, DIR, undefined, async () => undefined), { steps: [STEP], unreadable: [], held: 0 });
+  });
+
   it('names a file that is no parked step and leaves it, ignoring other files and a write not yet renamed', async () => {
     const torn = parkedPathOf(DIR, '20300108-100000-1');
     const files = new MemoryFiles({ [torn]: '{"v":1,', [join(DIR, 'notes.txt')]: 'x', [`${parkedPathOf(DIR, 'x')}.12.1.tmp`]: '{' });

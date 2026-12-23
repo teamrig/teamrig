@@ -44,7 +44,7 @@ import { rerunAdvice, stoppedWhileWaiting, unlessStopped, watchStarters } from "
 import { SHIP_TOOL_READS, SHIP_TOOL_REREAD_MS, shipKindRefusal, shipSlotRepoOf, shipTaskOfWords, shipToolOfWords, shipToolPinOf, shipToolStartRead, shipToolStartRefusal, unreadShipToolText, } from "../ship-role-check.js";
 import { postUrgentLine } from "../urgent-line.js";
 import { linkedInstallCheck } from "../../worktree/linked-install.js";
-import { detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, startDetached, unwatched, UNREPORTED } from "./detached-run.js";
+import { arrivedAtOf, claimedOf, detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, refuseAdopted, startDetached, unwatched, UNREPORTED } from "./detached-run.js";
 import { envSession, markedSessionOf } from "./hook-input.js";
 const MINUTE_MS = 60_000;
 /** The word a step's line starts with once it runs, after any wait for its turn; `teamrig test` times a queued run's silence from it. */
@@ -334,24 +334,6 @@ function runTree(runtime, say, folder, startTree) {
     return tree;
 }
 /**
- * `--arrived-at`: the epoch ms a step handed over (`handOver`) first joined the host lock's line, so its detached run
- * keeps that place; set only by the hand-over, with `--detached-run`, and never past now.
- */
-function arrivedAtOf(args, now) {
-    const text = args.flags.get('arrived-at');
-    if (text === undefined) {
-        return undefined;
-    }
-    if (!args.flags.has('detached-run')) {
-        throw new UsageError('--arrived-at is set by queue when it hands a waiting step over to a detached run: never give it by hand');
-    }
-    const at = Number(text);
-    if (!/^\d+$/.test(text) || !Number.isSafeInteger(at) || at <= 0 || at > now) {
-        throw new UsageError(`--arrived-at takes the epoch milliseconds the step joined the line, at most now: ${text}`);
-    }
-    return at;
-}
-/**
  * `--detach`: checks a step needs its result at once refuse. A pre-push hook's checks decide its push; a step under a
  * live host lock is part of its parent step, which waits for it, and `--detached-run` is the run `--detach` starts.
  */
@@ -568,6 +550,7 @@ export async function queue(args, runtime) {
         refuseDetachUsage(args);
     }
     const detachedId = detachedRunIdOf(args);
+    const claimed = claimedOf(args);
     // A detached run's log starts with the tree it was started on (#708): the log is what a reviewer is shown.
     // The folder the line moves into (`cd /d <worktree> && ...`) holds the tree it tests, not the one it was queued from (T5550).
     const folder = stepFolderOf(words, runtime.cwd, runtime.platform);
@@ -606,7 +589,7 @@ export async function queue(args, runtime) {
     }
     const reporting = detachedId === undefined
         ? UNREPORTED
-        : await detachedReporting(runtime, kit, config, say, { command: 'queue', id: detachedId, session, what, log: detachedLogOf(delivery, kit.paths, detachedId), dir: detachedDirOf(delivery, kit.paths) });
+        : await detachedReporting(runtime, kit, config, say, { command: 'queue', id: detachedId, session, what, log: detachedLogOf(delivery, kit.paths, detachedId), dir: detachedDirOf(delivery, kit.paths), claimed });
     // The dispatcher started it once the run it follows ended; it runs only if that run passed (T7656).
     const notRun = afterRun === undefined || detachedId === undefined ? undefined : await afterRunRefusal(runtime.files, detachedDirOf(delivery, kit.paths), afterRun);
     if (notRun !== undefined) {
@@ -644,6 +627,7 @@ export async function queue(args, runtime) {
         // A parked step is a file anyone can write: its words meet the session's Bash guards again before it waits (T4265).
         const guarded = detachedId === undefined ? undefined : await stepGuardRefusal(runtime, kit, words);
         if (guarded !== undefined) {
+            await refuseAdopted(reporting);
             throw new RefusedError(await recordRefusalAlways(runtime, places.ledger, waits, { ...owner, what, outcome: 'refused', reason: `a teamrig guard refused its line: ${guarded}` }));
         }
         const need = await needOf(runtime, places.ledger, { session, what, kind: request.kind, small, ...(declaredMb === undefined ? {} : { declaredMb }) }, delivery.queue);
@@ -676,6 +660,10 @@ export async function queue(args, runtime) {
             if (followed === undefined) {
                 return await stopped();
             }
+            if (followed.kind !== 'go') {
+                // A newer dispatcher that adopted it meanwhile (T7748) waits again and records how it ends.
+                await refuseAdopted(reporting);
+            }
             if (followed.kind === 'refused') {
                 return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'refused', reason: `${what} follows ${follows.join(', ')}: ${followed.reason}` });
             }
@@ -692,6 +680,9 @@ export async function queue(args, runtime) {
             say(text);
         }, { need, request: line, exclusive, arrivedAt, maxRunMinutes, ...(gate.cutoffUtc === undefined ? {} : { cutoffUtc: gate.cutoffUtc }), ...(detachedId === undefined ? {} : { run: detachedId }) }, watching.stop));
         const start = await takeToStart(runtime, gate, lock, take, say);
+        if (start.kind !== 'took') {
+            await refuseAdopted(reporting);
+        }
         if (start.kind === 'unread') {
             return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'refused', reason: start.refusal });
         }
@@ -709,6 +700,8 @@ export async function queue(args, runtime) {
         const waited = waits.end();
         const waitedMs = runtime.clock.now() - waited.queuedAt;
         try {
+            // Adopted by a newer dispatcher while it waited (T7748): it lets its turn go and its adopter runs the step.
+            await refuseAdopted(reporting);
             if (start.refusal !== undefined) {
                 return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'refused', reason: start.refusal });
             }

@@ -4,6 +4,7 @@ import { dispatchedEnvOf } from "../../core/child-env.js";
 import { errorMessage, isRecord, numberField, stringField } from "../../core/guards.js";
 import { compareVersions, parseVersion } from "../../core/release-version.js";
 import { KIT_VERSION } from "../../core/version.js";
+import { AdoptedError, CLAIM_FORMAT, claimsDirOf, listClaims, writeClaim } from "../../delivery/claims.js";
 import { DETACHED_COMMANDS, isDetachedCommand, parseRunRecord, RUN_RECORD_SUFFIX, runRecordPathOf } from "../../delivery/detached-runs.js";
 import { claimParked, hasParked, park, parkedDirOf, parkedPathOf, parseParked } from "../../delivery/parked.js";
 import { readRunEnd } from "../../delivery/run-ends.js";
@@ -262,11 +263,50 @@ function stepRuntimeOf(runtime, step, out) {
     };
 }
 /**
+ * The last line a parked step's run that broke off leaves in its log: an adopted one (T7748) only says so, as its
+ * adopter runs the step under the same id and log and ends it with its own last line.
+ */
+function endOfParked(error) {
+    if (error instanceof AdoptedError) {
+        return error.message;
+    }
+    return error instanceof RefusedError ? `REFUSED ${error.message}` : `FAILED ${errorMessage(error)}`;
+}
+/** The switch the dispatcher adds to a step it runs under its claim (T7748), which the run removes at its turn. */
+const CLAIMED_SWITCH = 'claimed';
+/** `argv` with the dispatcher's `words` before its command's `--`, so they stay the run's own arguments. */
+function withDispatcherWords(argv, words) {
+    const end = argv.indexOf('--');
+    return end === -1 ? [...argv, ...words] : [...argv.slice(0, end), ...words, ...argv.slice(end)];
+}
+/**
+ * The words the dispatcher adds to a step it runs (T7748): `--claimed` under its claim, and an adopted step's first
+ * arrival as `--arrived-at` where its command takes one and its step names none, so it keeps its place in the line.
+ */
+function dispatcherWordsOf(runner, args, taking) {
+    const claimed = taking.claim === undefined ? [] : [`--${CLAIMED_SWITCH}`];
+    const keepsPlace = taking.arrivedAt !== undefined && runner.flags.includes('arrived-at') && !args.flags.has('arrived-at');
+    return keepsPlace ? [...claimed, '--arrived-at', String(taking.arrivedAt)] : claimed;
+}
+/** Removes this dispatcher's claim on a step whose run ended: its run removed it already unless it never reached its turn. */
+async function dropClaim(runtime, claim) {
+    if (claim === undefined) {
+        return;
+    }
+    try {
+        await runtime.files.remove(claim);
+    }
+    catch (error) {
+        runtime.out.stdout(`could not remove the claim ${claim}: ${errorMessage(error)}`);
+    }
+}
+/**
  * Runs one parked step as its detached run would, every end of it in its log, never failing the dispatcher. Its
  * arguments are read with its own command's flags and refused unless they are a detached run of a command in
- * `runners`, as a parked step is a file anyone can write.
+ * `runners`, as a parked step is a file anyone can write; one naming `--claimed` itself is refused too, as only the
+ * dispatcher sets it (T7748). Its claim goes once the run ended.
  */
-async function runParked(runtime, step, runners) {
+async function runParked(runtime, step, runners, taking) {
     const out = logOutput(runtime, step.log);
     try {
         const [command, ...rest] = step.argv;
@@ -274,16 +314,163 @@ async function runParked(runtime, step, runners) {
             throw new UsageError(`a parked step runs only a detached ${DETACHED_COMMANDS.join(' or ')} run: ${step.argv.join(' ')}`);
         }
         const runner = runners[command];
-        const args = parseArgs([command, ...rest], { [command]: runner.flags }, { [command]: runner.switches }, {}, new Set(['queue']));
-        if (!args.flags.has('detached-run')) {
+        const read = (argv) => parseArgs([command, ...argv], { [command]: runner.flags }, { [command]: runner.switches }, {}, new Set(['queue']));
+        const parked = read(rest);
+        if (!parked.flags.has('detached-run')) {
             throw new UsageError(`a parked step runs only a detached ${DETACHED_COMMANDS.join(' or ')} run: ${step.argv.join(' ')}`);
         }
-        await runner.run(args, stepRuntimeOf(runtime, step, out));
+        if (parked.switches.has(CLAIMED_SWITCH)) {
+            throw new UsageError(`a parked step never names --${CLAIMED_SWITCH}, which only the dispatcher sets: ${step.argv.join(' ')}`);
+        }
+        const words = dispatcherWordsOf(runner, parked, taking);
+        await runner.run(words.length === 0 ? parked : read(withDispatcherWords(rest, words)), stepRuntimeOf(runtime, step, out));
     }
     catch (error) {
-        out.stdout(error instanceof RefusedError ? `REFUSED ${error.message}` : `FAILED ${errorMessage(error)}`);
+        out.stdout(endOfParked(error));
     }
     await out.flushed();
+    await dropClaim(runtime, taking.claim);
+}
+/** This dispatcher's claim on `step`, taken now. */
+function ownClaimOf(runtime, step) {
+    return { v: CLAIM_FORMAT, pid: runtime.pid, version: KIT_VERSION, script: runtime.self.script, claimedAt: new Date(runtime.clock.now()).toISOString(), step };
+}
+/**
+ * Writes this dispatcher's claim on `step` in the detached folder `dir` (T7748); undefined, said in its log, when it
+ * cannot be written: the step then runs unclaimed, which no newer dispatcher adopts, rather than not at all.
+ */
+async function writeOwnClaim(runtime, dir, step) {
+    try {
+        return await writeClaim(runtime.files, claimsDirOf(dir), ownClaimOf(runtime, step));
+    }
+    catch (error) {
+        runtime.out.stdout(`could not write the claim on step ${step.id}, which runs unclaimed: ${errorMessage(error)}`);
+        return undefined;
+    }
+}
+/** The epoch ms of the ISO time `at`, or undefined when it is none or later than `now`. */
+function arrivalOf(at, now) {
+    const ms = Date.parse(at);
+    return Number.isSafeInteger(ms) && ms > 0 && ms <= now ? ms : undefined;
+}
+const LEFT = { kind: 'left' };
+/**
+ * Whether the dispatcher `pid` that wrote a claim has ended: its process is gone, or the pid now runs a process the
+ * system shows as no teamrig dispatcher. A pid whose command line it cannot read is taken as still running.
+ */
+async function holderEnded(runtime, pid) {
+    if (!runtime.sessionProcesses.alive(pid)) {
+        return true;
+    }
+    const info = await runtime.sessionProcesses.describe(pid);
+    return info !== undefined && info.commandLine !== '' && !isDispatcherLine(info.commandLine);
+}
+/** The state of `claim` in the detached folder `dir` (`ClaimState`). */
+async function claimStateOf(runtime, dir, claim) {
+    if (claim.pid === runtime.pid) {
+        return LEFT;
+    }
+    const text = await runtime.files.read(runRecordPathOf(dir, claim.step.id));
+    const record = text === undefined ? undefined : parseRunRecord(text);
+    if (await holderEnded(runtime, claim.pid)) {
+        // A run record is written before the run starts waiting: with none and no end, the step never ran anywhere.
+        const named = record !== undefined || (await readRunEnd(runtime.files, dir, claim.step.id)) !== undefined;
+        return named ? { kind: 'stale' } : { kind: 'orphan' };
+    }
+    const holder = { pid: claim.pid, startedAt: claim.claimedAt, script: claim.script, version: claim.version };
+    const info = await runtime.sessionProcesses.describe(claim.pid);
+    if (!ofOlderTeamrig(runtime, holder) || info === undefined || !isDispatcherLine(info.commandLine)) {
+        return LEFT;
+    }
+    if (record === undefined || record.pid !== claim.pid || record.runningAt !== undefined) {
+        return LEFT;
+    }
+    return { kind: 'waiting', arrivedAt: arrivalOf(record.startedAt, runtime.clock.now()) };
+}
+/**
+ * Takes the step of the claim at `path` over under this dispatcher's own claim: it writes its own claim, then removes
+ * the old one, and only the remover holds the step, as the old run removes that same claim at its turn and lets the
+ * turn go when it finds it gone. Its own claim, or undefined when it could not write one or another removed the old
+ * claim first. A dispatcher killed between the two leaves its own claim, which the next one takes as an orphan.
+ */
+async function takeOver(runtime, dir, path, step) {
+    const own = await writeOwnClaim(runtime, dir, step);
+    if (own === undefined) {
+        return undefined;
+    }
+    if (!(await runtime.files.remove(path))) {
+        await runtime.files.remove(own);
+        return undefined;
+    }
+    return own;
+}
+/**
+ * Adopts every step another dispatcher claims that would otherwise wait on it (T7748): a live dispatcher of an older
+ * teamrig's while its run still waits for its turn, and an ended dispatcher's taken before its run began, which
+ * nothing else names, so a dispatcher killed between taking a step and its run record loses no step. An ended
+ * dispatcher's claim whose run has a record or an end is removed: the sweep tells that run. So is an ended
+ * dispatcher's claim on a step a live one claims too, as an adopter killed between its two writes leaves both: a step
+ * runs once. The steps this call adopted, for the caller to run under the same id and log; exported so `teamrig
+ * cleanup` merges dispatchers the same way.
+ */
+export async function adoptWaitingSteps(runtime, dir) {
+    const claims = await listClaims(runtime.files, claimsDirOf(dir));
+    const states = await Promise.all(claims.map(async ({ claim }) => await claimStateOf(runtime, dir, claim)));
+    // The steps a live dispatcher, this one included, still claims: an ended one's claim on one of them only goes.
+    const held = new Set(claims.filter((_, at) => states[at]?.kind === 'left' || states[at]?.kind === 'waiting').map(({ claim }) => claim.step.id));
+    const adopted = [];
+    for (const [at, { path, claim }] of claims.entries()) {
+        const state = states[at];
+        if (state === undefined || state.kind === 'left') {
+            continue;
+        }
+        if (state.kind === 'stale' || (state.kind === 'orphan' && held.has(claim.step.id))) {
+            await runtime.files.remove(path);
+            continue;
+        }
+        const own = await takeOver(runtime, dir, path, claim.step);
+        if (own === undefined) {
+            continue;
+        }
+        if (state.kind === 'orphan') {
+            held.add(claim.step.id);
+            runtime.out.stdout(`adopted step ${claim.step.id} of dispatcher pid ${claim.pid}, which ended before its run began`);
+            adopted.push({ step: claim.step, claim: own, arrivedAt: undefined, from: undefined });
+        }
+        else {
+            runtime.out.stdout(`adopted waiting step ${claim.step.id} from dispatcher pid ${claim.pid} of ${claim.script}`);
+            adopted.push({ step: claim.step, claim: own, arrivedAt: state.arrivedAt, from: claim.pid });
+        }
+    }
+    return adopted;
+}
+/**
+ * Stops each dispatcher in `from` that this one adopted steps from (T7748), once no claim or run record of the
+ * detached folder `dir` names it: its adopted runs then wait in it for nothing, as their records name the adopter.
+ * One still running a step of its own, or holding a claim not adopted, is left until it holds none. A pid that ended
+ * or is no dispatcher now leaves `from`; a failed stop is tried again at each poll and told once (`failed`).
+ */
+export async function retireAdopted(runtime, dir, from, failed) {
+    const claims = await listClaims(runtime.files, claimsDirOf(dir));
+    for (const pid of [...from]) {
+        const info = runtime.sessionProcesses.alive(pid) ? await runtime.sessionProcesses.describe(pid) : undefined;
+        if (info === undefined || !isDispatcherLine(info.commandLine)) {
+            from.delete(pid);
+            continue;
+        }
+        if (claims.some(({ claim }) => claim.pid === pid) || (await runsAStep(runtime, dir, pid))) {
+            continue;
+        }
+        const ended = await runtime.sessionProcesses.end(pid, 'force');
+        if (ended.kind !== 'failed') {
+            from.delete(pid);
+            runtime.out.stdout(`stopped dispatcher pid ${pid}, whose waiting steps this one adopted`);
+        }
+        else if (!failed.has(pid)) {
+            failed.add(pid);
+            runtime.out.stdout(`could not stop dispatcher pid ${pid}, whose waiting steps this one adopted: ${ended.error}`);
+        }
+    }
 }
 /**
  * For a dispatcher that found the folder held by a live dispatcher of an older teamrig (T4642): records itself as the
@@ -344,8 +531,11 @@ async function dropOwnWait(runtime, dir) {
  * its own running steps end, so a teamrig installed while the host stays busy still runs every step parked since. One
  * release under two install paths is one teamrig, and the folder never goes back to an older one, so two teamrigs in
  * use at once never stack dispatchers; a dispatcher that gave the folder up leaves it free while its taker lives,
- * rather than beat the taker to it at every poll (T7740). Given `sample`, it
- * samples the host lock's line once a minute while it holds the folder (T4266).
+ * rather than beat the taker to it at every poll (T7740). Each step it takes runs under its claim (T7748), and at
+ * each poll it adopts the steps an older teamrig's live dispatcher claims while their runs still wait for their turn,
+ * runs them under the same id and log at their first place in the line, and stops that dispatcher once nothing names
+ * it, so an older dispatcher's waiting steps never wait on its retiring. Given `sample`, it samples the host lock's
+ * line once a minute while it holds the folder (T4266).
  */
 export async function dispatch(runtime, dir, runners, sample) {
     const failedStops = new Set();
@@ -361,9 +551,25 @@ export async function dispatch(runtime, dir, runners, sample) {
     const pending = runPendingOf(runtime, dir, runningIds);
     const told = new Set();
     const sampled = sample === undefined ? undefined : pacedSampler(runtime, sample);
+    const adoptedFrom = new Set();
+    const start = (step, taking) => {
+        runningIds.add(step.id);
+        const done = runParked(runtime, step, runners, taking).finally(() => {
+            running.delete(done);
+            runningIds.delete(step.id);
+        });
+        running.add(done);
+    };
     let handedTo;
     for (;;) {
         if (handedTo === undefined) {
+            for (const adopted of await adoptWaitingSteps(runtime, dir)) {
+                if (adopted.from !== undefined) {
+                    adoptedFrom.add(adopted.from);
+                }
+                start(adopted.step, adopted.arrivedAt === undefined ? { claim: adopted.claim } : { claim: adopted.claim, arrivedAt: adopted.arrivedAt });
+            }
+            await retireAdopted(runtime, dir, adoptedFrom, failedStops);
             await retireOlderDispatchers(runtime, dir, failedStops);
             handedTo = await takerOf(runtime, dir);
             if (handedTo !== undefined) {
@@ -372,14 +578,9 @@ export async function dispatch(runtime, dir, runners, sample) {
             }
         }
         const claimed = handedTo === undefined ? await claimAndTell(runtime, dir, told, sampled, pending) : { steps: [], held: 0 };
-        for (const step of claimed.steps) {
+        for (const { step, claim } of claimed.steps) {
             runtime.out.stdout(`running parked step ${step.id}: ${step.what}`);
-            runningIds.add(step.id);
-            const done = runParked(runtime, step, runners).finally(() => {
-                running.delete(done);
-                runningIds.delete(step.id);
-            });
-            running.add(done);
+            start(step, { claim });
         }
         // A step held for a run still to end keeps the dispatcher polling: that run is running here or, alive, elsewhere.
         if (claimed.steps.length === 0 && running.size === 0 && claimed.held === 0) {
@@ -426,13 +627,24 @@ function runPendingOf(runtime, dir, runningIds) {
         return record !== undefined && runtime.sessionProcesses.alive(record.pid);
     };
 }
-/** Samples the line when due, then claims every parked step, naming once each file that is no parked step. */
+/**
+ * Samples the line when due, then claims every parked step, each under this dispatcher's claim written before its
+ * parked file goes (T7748), naming once each file that is no parked step.
+ */
 async function claimAndTell(runtime, dir, told, sampled, pending) {
     await sampled?.();
-    const claimed = await claimParked(runtime.files, parkedDirOf(dir), pending);
+    const claims = new Map();
+    const hold = async (step) => {
+        const claim = await writeOwnClaim(runtime, dir, step);
+        if (claim !== undefined) {
+            claims.set(step.id, claim);
+        }
+        return claim;
+    };
+    const claimed = await claimParked(runtime.files, parkedDirOf(dir), pending, hold);
     for (const path of claimed.unreadable.filter((name) => !told.has(name))) {
         told.add(path);
         runtime.out.stdout(`left ${path}: it is no parked step`);
     }
-    return claimed;
+    return { steps: claimed.steps.map((step) => ({ step, claim: claims.get(step.id) })), held: claimed.held };
 }

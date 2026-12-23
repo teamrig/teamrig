@@ -20,7 +20,7 @@ import { refuseUnderParentLock } from '../parent-lock.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { credentialFreeHooks } from '../../deploy/hooks.ts';
 import { stoppableHooks, stoppableLock, stoppableSleep, stoppableSteps, stoppedWhileWaiting, unlessStopped, watchStarters } from '../stoppable.ts';
-import { detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, startDetached, startedOnTurn, UNREPORTED, unwatched, type Reporting } from './detached-run.ts';
+import { arrivedAtOf, claimedOf, detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, startDetached, startedOnTurn, UNREPORTED, unwatched, type Reporting } from './detached-run.ts';
 import { MERGE_SWITCHES } from './merge-args.ts';
 
 /**
@@ -43,6 +43,8 @@ export async function merge(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     throw new UsageError('--detached-run is set by --detach: give only --detach');
   }
   const detachedId = detachedRunIdOf(args);
+  const claimed = claimedOf(args);
+  const arrivedAt = arrivedAtOf(args, runtime.clock.now());
   const caller = callerOf(args.flags, runtime.env);
   const kit = await openTeamKit(runtime);
   const config = requireConfig(kit, runtime, 'read');
@@ -60,7 +62,7 @@ export async function merge(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
       throw new UsageError('--detach merges the branch checked out here, and this folder has none: run it in the branch\'s checkout');
     }
     const id = detachedIdOf(runtime.clock.now(), runtime.pid);
-    const switches = MERGE_SWITCHES.filter((name) => name !== 'detach' && args.switches.has(name)).map((name) => `--${name}`);
+    const switches = MERGE_SWITCHES.filter((name) => name !== 'detach' && name !== 'claimed' && args.switches.has(name)).map((name) => `--${name}`);
     return await startDetached(runtime, detachedPlacesOf(kit, config, id), { id, session, what: `merge ${branch}`, argv: ['merge', '--detached-run', id, '--session', session, ...switches] });
   }
   const reporting =
@@ -73,6 +75,7 @@ export async function merge(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
           what: `merge ${branch ?? runtime.cwd}`,
           log: detachedLogOf(delivery, kit.paths, detachedId),
           dir: detachedDirOf(delivery, kit.paths),
+          claimed,
         });
   const watching = detachedId === undefined ? await watchStarters(runtime, say) : unwatched();
   try {
@@ -115,7 +118,7 @@ export async function merge(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
           newId: () => runtime.newId(),
           say,
         },
-        { session, dir: runtime.cwd, keepRemote: args.switches.has('keep-remote'), keepLocal: args.switches.has('no-delete-local') },
+        { session, dir: runtime.cwd, keepRemote: args.switches.has('keep-remote'), keepLocal: args.switches.has('no-delete-local'), ...(arrivedAt === undefined ? {} : { arrivedAt }) },
       ),
     );
     if (end === undefined) {

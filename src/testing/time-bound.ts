@@ -4,7 +4,7 @@ import { performance } from 'node:perf_hooks';
 export interface GrowthOptions {
   /** The small input's first scale, passed to `make`; it is doubled until reading it takes `SMALL_READ_MS`. */
   readonly base: number;
-  /** How many times larger the large input is. */
+  /** How many times larger the large input is, a whole number: the small input is read this many times in a row. */
   readonly factor?: number;
   /** The most the large run may take, as a multiple of the small run's time. */
   readonly bound?: number;
@@ -25,6 +25,9 @@ const SHORTEST_MS = 0.5;
  */
 const SMALL_READ_MS = 3;
 
+/** The small input stops doubling once this many readings in a row all take `SMALL_READ_MS`, so one paused reading does not. */
+const SIZE_READINGS = 3;
+
 /** The most times the small input is doubled, so a slow host never builds an input past `base * 64 * factor`. */
 const MOST_DOUBLINGS = 6;
 
@@ -35,7 +38,10 @@ const MOST_DOUBLINGS = 6;
  * Fails when `read` grows faster than linearly with its input: it makes an input at `base`, doubling it until one
  * read takes a few milliseconds, and one `factor` times larger, times `read` on each in turns and compares the two;
  * making the inputs is not timed. A wall-clock bound fails on a loaded host (a full check runs every spec file at once)
- * while the code stays linear; a ratio does not, since load slows both reads alike. With the default factor of 8,
+ * while the code stays linear; a ratio does not, as long as load slows both sides alike. So the small input is read
+ * `factor` times in a row and its time is their mean: a single small read is over before the host gives the processor to
+ * another process, while the large read is interrupted in every try (0.8 ms against 37.7 ms where an idle host takes
+ * 6 ms, 44x, failed a full check on a loaded host). With the default factor of 8,
  * quadratic work takes about 64 times as long. Linear work takes about 8 times as long, and up to about 26 times when
  * a read too quick to reach `SMALL_READ_MS` within `MOST_DOUBLINGS` keeps its small input in the processor's cache
  * (T7195: a 2 MiB sqlite read of 0.7 ms against 17.1 ms at 16 MiB failed macOS CI at a bound of 24). The bound of 40
@@ -53,8 +59,17 @@ export function assertGrowsLinearly<T>(
   let scale = base;
   let smallInput = make(scale);
   read(smallInput);
+  const longEnough = (): boolean => {
+    for (let reading = 0; reading < SIZE_READINGS; reading += 1) {
+      if (timed(now, () => read(smallInput)) < SMALL_READ_MS) return false;
+    }
+    return true;
+  };
+  const readSmallInARow = (): void => {
+    for (let count = 0; count < factor; count += 1) read(smallInput);
+  };
   for (let doublings = 0; doublings < MOST_DOUBLINGS; doublings += 1) {
-    if (timed(now, () => read(smallInput)) >= SMALL_READ_MS) break;
+    if (longEnough()) break;
     scale *= 2;
     smallInput = make(scale);
   }
@@ -63,7 +78,7 @@ export function assertGrowsLinearly<T>(
   let small = Number.POSITIVE_INFINITY;
   let large = Number.POSITIVE_INFINITY;
   for (let attempt = 0; attempt < tries; attempt += 1) {
-    small = Math.min(small, timed(now, () => read(smallInput)));
+    small = Math.min(small, timed(now, readSmallInARow) / factor);
     large = Math.min(large, timed(now, () => read(largeInput)));
     if (large <= bound * Math.max(small, SHORTEST_MS)) return;
   }

@@ -46,6 +46,10 @@ export function parseParked(text) {
     catch {
         return undefined;
     }
+    return parkedOf(value);
+}
+/** `value` read as a parked step, or undefined when it is not one: for a file that holds a step inside it (claims.ts). */
+export function parkedOf(value) {
     if (!isRecord(value) || (value['v'] !== PARKED_FORMAT && value['v'] !== PARKED_AFTER_FORMAT)) {
         return undefined;
     }
@@ -94,13 +98,15 @@ export async function parkedAfter(files, dir, id) {
     return undefined;
 }
 const NONE_PENDING = async () => false;
+const NO_HOLD = async () => undefined;
 /**
  * Takes every parked step in `dir`, oldest first: each is read, then removed, and only a step whose removal this
- * call made is taken, so of two dispatchers that both read one, only one runs it. A file that is no parked step is
+ * call made is taken, so of two dispatchers that both read one, only one runs it. `hold` writes the caller's claim
+ * before the removal, and the claim is removed again when the removal was another's. A file that is no parked step is
  * left and named, for the caller to report, never run. A step queued after a run (`after`) is left while that run is
  * `pending`, or was taken by this call, so it starts only once that run ended.
  */
-export async function claimParked(files, dir, pending = NONE_PENDING) {
+export async function claimParked(files, dir, pending = NONE_PENDING, hold = NO_HOLD) {
     const steps = [];
     const unreadable = [];
     let held = 0;
@@ -123,8 +129,12 @@ export async function claimParked(files, dir, pending = NONE_PENDING) {
             held += 1;
             continue;
         }
+        const claim = await hold(step);
         if (await files.remove(path)) {
             steps.push(step);
+        }
+        else if (claim !== undefined) {
+            await files.remove(claim);
         }
     }
     return { steps: steps.sort((a, b) => a.parkedAt.localeCompare(b.parkedAt)), unreadable, held };

@@ -14,6 +14,7 @@ import { pathKey } from '../core/paths.ts';
 import { recordPass } from '../delivery/push-pass.ts';
 import { park, PARKED_AFTER_FORMAT, PARKED_FORMAT, parkedDirOf, parseParked, PARKED_SUFFIX, type ParkedStep } from '../delivery/parked.ts';
 import { keepRunEnd, readRunEnd, RUN_END_FORMAT } from '../delivery/run-ends.ts';
+import { claimPathOf, claimsDirOf } from '../delivery/claims.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { APP, CliHarness, CONFIG_PATH, KIT, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { BUSY_HOLDERS, BUSY_HOLDERS_TEXT, FakeHostMemory } from '../testing/fake-host-memory.ts';
@@ -1486,6 +1487,24 @@ describe('teamrig queue --detached-run (T2227)', () => {
     ]);
   });
 
+  it('runs its step as before when it still holds its claim (--claimed), and lets the claim go (T7748)', async () => {
+    const { kit, steps } = harness();
+    const claim = claimPathOf(claimsDirOf(DETACHED_DIR), DETACHED_ID, 4242);
+    await kit.files.write(claim, '{}\n');
+    const result = await kit.run([...DETACHED_BUILD.slice(0, 3), '--claimed', ...DETACHED_BUILD.slice(3)], { steps: steps.ends(0) });
+    assert.deepEqual([result.code, result.stdout.at(-1), steps.ran.length, kit.files.get(claim)], [0, 'DONE exit 0', 1, undefined]);
+    assert.equal(ledgerOf(kit).length, 2);
+  });
+
+  it('runs nothing and reports nothing once a newer dispatcher adopted its step, whose run record its adopter keeps (T7748)', async () => {
+    const { kit, steps } = harness();
+    const result = await kit.run([...DETACHED_BUILD.slice(0, 3), '--claimed', ...DETACHED_BUILD.slice(3)], { steps: steps.ends(0) });
+    assert.notEqual(result.code, 0);
+    assert.match([...result.stdout, ...result.stderr].join('\n'), /its step was adopted by a newer dispatcher, which runs it under the same id/);
+    assert.deepEqual([steps.ran, ledgerOf(kit), await alphaLines(kit), await alphaWakes(kit), await readRunEnd(kit.files, DETACHED_DIR, DETACHED_ID)], [[], [], [], [], undefined]);
+    assert.notEqual(kit.files.get(DETACHED_RECORD), undefined, 'the record names the run its adopter runs');
+  });
+
   it('wakes no one when it passes and a step queued after it runs next, naming that step (T7656)', async () => {
     const { kit, steps } = harness();
     await park(kit.files, parkedDirOf(DETACHED_DIR), followerOf(DETACHED_ID));
@@ -1704,9 +1723,10 @@ describe('teamrig queue hands a waiting step over when its shell ended under a l
   });
 
   for (const [label, argv, message] of [
-    ['--arrived-at by hand', ['queue', '--session', 'alpha', '--what', 'checks', '--arrived-at', ARRIVED, '--', 'npm', 'test'], /--arrived-at is set by queue when it hands a waiting step over/],
+    ['--arrived-at by hand', ['queue', '--session', 'alpha', '--what', 'checks', '--arrived-at', ARRIVED, '--', 'npm', 'test'], /--arrived-at is set by teamrig on a detached run, to keep a waiting step its place in line/],
     ['--arrived-at past now', ['queue', '--detached-run', HANDED_ID, '--session', 'alpha', '--what', 'checks', '--arrived-at', String(Date.parse('2030-01-09T00:00:00.000Z')), '--', 'npm', 'test'], /--arrived-at takes the epoch milliseconds the step joined the line, at most now/],
     ['--arrived-at that is no time', ['queue', '--detached-run', HANDED_ID, '--session', 'alpha', '--what', 'checks', '--arrived-at', '1e12', '--', 'npm', 'test'], /--arrived-at takes the epoch milliseconds/],
+    ['--claimed by hand (T7748)', ['queue', '--session', 'alpha', '--what', 'checks', '--claimed', '--', 'npm', 'test'], /--claimed is set by the dispatcher on a detached run/],
   ] as const) {
     it(`prints the usage for ${label}, running nothing`, async () => {
       const { kit, steps } = harness();
