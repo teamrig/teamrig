@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import type { Files } from '../core/files.ts';
 import type { TeamPaths } from '../core/home.ts';
 import { ADAPTER_ID } from '../plugin-api/index.ts';
 
@@ -8,6 +9,11 @@ const CONNECTORS_FOLDER = 'connectors';
 /** The folder of every connector's state, which the team file inventory (team-move/inventory.ts) declares team data. */
 export function connectorsFolder(paths: Pick<TeamPaths, 'state'>): string {
   return join(paths.state, CONNECTORS_FOLDER);
+}
+
+/** The ids of the connectors that keep state for the team, sorted; a name in the folder that is no adapter id is left out. */
+export async function connectorIds(files: Pick<Files, 'list'>, paths: Pick<TeamPaths, 'state'>): Promise<string[]> {
+  return (await files.list(connectorsFolder(paths))).filter((name) => ADAPTER_ID.test(name)).sort();
 }
 
 /**
@@ -39,7 +45,7 @@ export interface ConnectorState {
   readonly reporters: string;
   /** The area labels on each place's open issues at the last writing sync, which `check` holds to the area map (sync/area-labels.ts). */
   readonly areas: string;
-  /** Each GitHub thread whose labels disagree with what is happening on it, as the last writing sync read it (sync/drift.ts). */
+  /** Each thread whose labels disagree with what is happening on it, as the last writing sync read it (sync/drift.ts). */
   readonly drift: string;
   /** Each outside pull request author's newest pull request time, for the active contributor clock (sync/contributors.ts). */
   readonly contributors: string;

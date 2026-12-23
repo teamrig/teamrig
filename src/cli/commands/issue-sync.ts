@@ -100,7 +100,7 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
     throw new RefusedError('--auto reads every repository of github.repos, to know which still fail; leave out --repo');
   }
   const kit = await openTeamKit(runtime);
-  await openGithubState(runtime.files, kit.paths);
+  const connector = await openGithubState(runtime.files, kit.paths);
   const config = requireConfig(kit, runtime, write ? 'write' : 'read');
   const say = (line: string): void => runtime.out.stdout(line);
   const register = teamRegister(runtime, kit.paths, config);
@@ -171,7 +171,7 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
   const threads: Thread[] = [...others.threads];
   const clocked = new Set<string>(others.clocked);
   /**
-   * The GitHub threads out of step, for GH-DRIFT, and the repositories whose issues and whose pull requests were read for
+   * The threads out of step, for GH-DRIFT, and the repositories whose issues and whose pull requests were read for
    * it: a failed pull request read keeps that repository's pull request rows while its issue rows move on.
    */
   const drift: Drift[] = [];
@@ -367,7 +367,7 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
   if (write) {
     (await recordClocks(runtime, kit, config, clocked, threads, { pulls: readPullList, ours })).forEach(say);
     await recordAreaLabels(runtime, kit, config, areas);
-    await recordDrift(runtime, kit, config, { issues: issued, pulls: pulled }, drift);
+    await recordDrift(runtime, connector, config, { issues: issued, pulls: pulled }, drift);
   }
   if (pushing) {
     const hour = await reserveHour(runtime, kit, config);

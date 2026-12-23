@@ -2,8 +2,11 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { JsonRecord } from '../core/guards.ts';
-import { CliHarness, TEAM, TEAM_HOME, type RunOptions } from '../testing/cli-harness.ts';
+import { teamPaths } from '../core/home.ts';
+import { formatDrift } from '../sync/drift.ts';
+import { CliHarness, KIT, TEAM, TEAM_HOME, type RunOptions } from '../testing/cli-harness.ts';
 import { FakeGh, ghIssue, ghPull } from '../testing/fake-gh.ts';
+import { connectorsFolder, connectorState } from './connector-state.ts';
 import { EXIT } from './runtime.ts';
 
 const GITHUB_TEAM: JsonRecord = { ...TEAM, github: { repos: ['acme/web'], owners: { octocat: 'bravo' } } };
@@ -59,6 +62,19 @@ describe('check GH-DRIFT (T3205)', () => {
     const kit = new CliHarness(GITHUB_TEAM);
     await sync(kit, reviewed(['status:open']), false);
     assert.deepEqual(await driftRows(kit), []);
+  });
+
+  it("shows each connector's own rows, and passes over a name in their folder that is no connector", async () => {
+    const kit = new CliHarness(GITHUB_TEAM);
+    await sync(kit, reviewed(['status:open']));
+    const paths = teamPaths(KIT, 'app', undefined);
+    const row = { repo: 'acme/ops', ref: 'other:acme/ops#4', kind: 'pull-unlabelled' } as const;
+    await kit.files.write(connectorState(paths, 'other-tracker').drift, formatDrift([row]));
+    await kit.files.write(join(connectorsFolder(paths), '.DS_Store'), 'x');
+    const rows = await driftRows(kit);
+    assert.equal(rows.length, 2, rows.join('\n'));
+    assert.ok(rows.some((line) => line.includes('GH-DRIFT gh:acme/web#9')));
+    assert.ok(rows.some((line) => line.includes('GH-DRIFT other:acme/ops#4')));
   });
 
   it('tells the lead once while it stands', async () => {
