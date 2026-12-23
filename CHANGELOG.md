@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.601.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.600.0...teamrig-v0.601.0) (2026-12-23)
+
+
+### Features
+
+* **antigravity-cli:** implement transcriptFiles port and transcriptsFolder path ([3d8615b](https://github.com/teamrig/teamrig/commit/3d8615b502d59691848517810cf33bfb85f0d947))
+
+
+### Bug Fixes
+
+* **github:** read an issue page again when GitHub left out part of its label history ([#3876](https://github.com/teamrig/teamrig/issues/3876)) ([9d3d866](https://github.com/teamrig/teamrig/commit/9d3d8669349d89d9b60ac38dd1084400d42fd573))
+* **github:** say how many issues the sync read with no label history ([#3876](https://github.com/teamrig/teamrig/issues/3876)) ([5a16efe](https://github.com/teamrig/teamrig/commit/5a16efe66ddc34dd39cd31a2ad44ed4d4124b62a))
+
 ## [0.600.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.599.0...teamrig-v0.600.0) (2026-12-23)
 
 
