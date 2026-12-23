@@ -1161,7 +1161,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       connection may have closed meanwhile: push again, it reuses the pass. --detach (a step longer than a
       Bash tool's wait): prints QUEUED <id> at once and parks the step for the team's one hidden dispatcher
       (queue --dispatch; one of an older release hands it over to a newer parker's), which runs it as queue --detached-run <id> in its own process, so a waiting step
-      holds a file, not a node process (set only by --detach and that hand-over, which adds --arrived-at <ms>; the dispatcher adds --claimed), which outlives its shell, so no shell watch stops it, its output and lines in
+      holds a file, not a node process (set only by --detach and that hand-over, which adds --arrived-at <ms>; the dispatcher adds --claimed, and --arrived-at to a step it adopts from an older one), which outlives its shell, so no shell watch stops it, its output and lines in
       <delivery dir>/detached/<id>.log; its session's inbox gets a line when it starts and a waking one
       when it ends or is refused, or, from the next start or idle pass, when it died with no end of its
       own (queue <id> died ...). Refused with --pre-push and under a live host lock. --after-run <id> (with --detach):
@@ -1235,7 +1235,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       the main checkout; once the shell that started it ends, it stops waiting, or kills the push
       and frees the lock (exit 129). --detach parks the merge for the queue's dispatcher and returns
       QUEUED <id> at once, as queue --detach does: it runs as merge --detached-run <id>, set only by
-      --detach, with no shell to watch, its lines in a log and its start and end in the session's
+      --detach (the dispatcher adds --claimed, and --arrived-at <ms> to a merge it adopts), with no shell to watch, its lines in a log and its start and end in the session's
       inbox; exit 0 merged (or parked), 1 failed or stopped, 2 refused, 75 the merge waits
   deploy [--repo <name>] [--session <id|name>]   brings what was pushed to a repository's default
       branch to the running system: pulls its main checkout fast-forward to origin, runs its

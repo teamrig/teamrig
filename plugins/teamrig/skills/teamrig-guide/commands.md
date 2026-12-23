@@ -9040,7 +9040,13 @@ so two teamrigs in use at once never stack dispatchers. The old one leaves the f
 and takes it back only if the taker ended first. A dispatcher also stops an older release's dispatcher of its folder
 that runs no step, holding the folder or waiting for it, at its start and at each poll: a teamrig from before this
 rule never hands the folder over to stay given. One a step's run record names is never stopped, as its steps run in
-it; it hands over once they end. A stop that fails is told once in the dispatcher's log. While it runs,
+it; it hands over once they end. A stop that fails is told once in the dispatcher's log. Each step a dispatcher
+takes runs under its claim, a file in the detached folder, and at each poll a dispatcher adopts the steps an older
+release's live dispatcher claims while their runs still wait for their turn: it runs them under the same id and log
+at their first place in the line (`--arrived-at`), the old run lets its turn go and reports nothing, and the old
+dispatcher is stopped once no claim or run record names it, so an older dispatcher's waiting steps never wait on its
+retiring. When a dispatcher ended after it took a step and before the step's run began, as when it was killed, the
+next dispatcher adopts that step as new, so no step is lost. While it runs,
 it samples the host lock's line once a minute into `<delivery dir>/line-samples.jsonl`: what ran against the team's
 `maxHeavyParallel` and `maxSmallParallel` caps, how many steps waited and on what cause, and the step at the front.
 The ledger sums a step's wait only when it starts; the samples say why the line waited while capacity looked free. The
@@ -9160,8 +9166,9 @@ Flags:
   by them only, so another value is refused (exit 64), as is `--detach` with it.
 - `--dispatch`: the team's hidden dispatcher that runs the parked steps (see above); started by `--detach` and the
   start or idle pass only, it takes no other flag or command (exit 64), and a second one ends at once.
-- `--arrived-at <ms>`: the epoch milliseconds a handed-over step first joined the line, so its detached run keeps that
-  place; set by the hand-over only, with `--detached-run`; refused (exit 64) by hand or past now.
+- `--arrived-at <ms>`: the epoch milliseconds a handed-over or adopted step first joined the line, so its detached run
+  keeps that place; set by the hand-over and the dispatcher only, with `--detached-run`; refused (exit 64) by hand or
+  past now.
 - `--claimed`: the dispatcher holds a claim on the detached run's step, which a newer dispatcher may adopt while it
   waits; the run then lets its turn go and reports nothing, as its adopter runs the step under the same id. Set by the
   dispatcher only, with `--detached-run`; refused (exit 64) by hand.
@@ -9638,6 +9645,8 @@ Flags:
 - `--claimed`: the dispatcher holds a claim on the detached merge, which a newer dispatcher may adopt while it waits
   for the host lock; the run then lets its turn go and reports nothing, as its adopter merges under the same id. Set
   by the dispatcher only, with `--detached-run`; refused (exit 64) by hand.
+- `--arrived-at <ms>`: the epoch milliseconds an adopted merge first joined the host lock's line, so it keeps that
+  place; set by the dispatcher only, with `--detached-run`; refused (exit 64) by hand or past now.
 
 Example:
 
