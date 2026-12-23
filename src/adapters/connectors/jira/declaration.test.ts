@@ -17,6 +17,7 @@ const TRACKER_ROWS: Readonly<Record<string, Support['kind']>> = {
   'tracker.close': 'partial',
   'tracker.reopen': 'unsupported',
   'tracker.transfer': 'unsupported',
+  'tracker.discussion': 'unsupported',
   'tracker.labels': 'partial',
   'tracker.status-push': 'partial',
   'tracker.assign': 'partial',

@@ -45,7 +45,8 @@ export const GH_PROGRAM = 'gh';
  * sub-issue reorder, a merge not pinned to a head, a review other than that approval, branch delete, run rerun or
  * cancel, or log download. It also reads a repository's open security advisories, sets who collaborates on one
  * (`github advisory collaborators`, T7373) and accepts a report in triage as a draft (`github advisory accept`,
- * T7616), never an advisory's text, severity or credits, nor any other state.
+ * T7616), never an advisory's text, severity or credits, nor any other state. It opens one discussion
+ * (`github discussion create`, isDiscussionCreate), never a comment, edit, answer or delete on one.
  *
  * isIssueQuery is true for `gh api graphql -f query=<a text of queries.ts> -f <variable>=<value> ...` and nothing more: the query
  * word for word, each variable one it declares and given once, every field raw (`-f`). Any other flag (`-F`,
@@ -107,11 +108,16 @@ function bodyFields(input: string | undefined, keys: readonly string[]): JsonRec
   } catch {
     return undefined;
   }
-  if (!isRecord(parsed)) {
+  return exactRecord(parsed, keys);
+}
+
+/** `value` when it is a record naming exactly `keys`, else undefined. */
+function exactRecord(value: unknown, keys: readonly string[]): JsonRecord | undefined {
+  if (!isRecord(value)) {
     return undefined;
   }
-  const own = Object.keys(parsed);
-  return own.length === keys.length && keys.every((key) => own.includes(key)) ? parsed : undefined;
+  const own = Object.keys(value);
+  return own.length === keys.length && keys.every((key) => own.includes(key)) ? value : undefined;
 }
 
 /** Whether `value` is a list of strings alone. */
@@ -1363,6 +1369,55 @@ export function isIssueTransfer(args: readonly string[]): boolean {
   return ISSUE_NODE_ID.test(issue) && REPO_NODE_ID.test(repo) && sameArgs(args, issueTransferArgs(issue, repo));
 }
 
+/** A discussion category's GraphQL node id as GitHub writes one: `DIC_` then a bounded run of base64url characters. */
+export const CATEGORY_NODE_ID = /^DIC_[A-Za-z0-9_-]{1,100}$/;
+
+/** The opening of one discussion in a category of a repository, each by its node id. Only its number and page are read back. */
+export const DISCUSSION_MUTATION =
+  'mutation($repo:ID!,$category:ID!,$title:String!,$body:String!){createDiscussion(input:{repositoryId:$repo,categoryId:$category,title:$title,body:$body}){discussion{number url}}}';
+
+/** The variables of DISCUSSION_MUTATION: the repository's and the category's node ids, the title and the text. */
+export interface DiscussionCreateFields {
+  readonly repo: string;
+  readonly category: string;
+  readonly title: string;
+  readonly body: string;
+}
+
+/** The run that opens one discussion: the mutation and its variables a JSON body on stdin, so the text can be of any length. */
+export function discussionCreateCall({ repo, category, title, body }: DiscussionCreateFields): GhCall {
+  return { args: ['api', 'graphql', ...STDIN_BODY], input: JSON.stringify({ query: DISCUSSION_MUTATION, variables: { repo, category, title, body } }) };
+}
+
+/** The variables a discussion's opening sends, when its stdin holds DISCUSSION_MUTATION word for word and exactly those, each of its shape; else undefined. */
+export function discussionCreateFields(input: string | undefined): DiscussionCreateFields | undefined {
+  const sent = bodyFields(input, ['query', 'variables']);
+  if (sent?.['query'] !== DISCUSSION_MUTATION) {
+    return undefined;
+  }
+  const variables = exactRecord(sent['variables'], ['repo', 'category', 'title', 'body']);
+  const repo = variables?.['repo'];
+  const category = variables?.['category'];
+  const title = variables?.['title'];
+  const body = variables?.['body'];
+  return typeof repo === 'string' && REPO_NODE_ID.test(repo) && typeof category === 'string' && CATEGORY_NODE_ID.test(category) && typeof title === 'string' && typeof body === 'string'
+    ? { repo, category, title, body }
+    : undefined;
+}
+
+/**
+ * True for discussionCreateCall's run and nothing more: any other query, variable, id shape, flag or field is refused.
+ * The stdin is compared as text too, since JSON.parse keeps the last of a repeated key while gh sends them all.
+ */
+export function isDiscussionCreate(call: GhCall): boolean {
+  const fields = discussionCreateFields(call.input);
+  if (fields === undefined) {
+    return false;
+  }
+  const built = discussionCreateCall(fields);
+  return sameArgs(call.args, built.args) && call.input === built.input;
+}
+
 /** True for pullEnqueueArgs's line and nothing more: the one mutation, a pull request's node id, a full sha. */
 export function isPullEnqueue(args: readonly string[]): boolean {
   const id = (args[5] ?? '').startsWith('id=') ? (args[5] ?? '').slice('id='.length) : '';
@@ -1386,25 +1441,25 @@ export function isPullMerge(args: readonly string[]): boolean {
   return target !== undefined && FULL_SHA.test(head) && sameArgs(args, pullMergeArgs(target, head));
 }
 
-/** A command line the runner will not start: none of a shipped query's page, a watch probe, one issue's creation, comment, body, labels, close, reopen, move, link, type or field, one comment's read or edit, a failed job's log, a CI run's read or re-run, the open security advisories' read, one's collaborators set or a report's accept, a mention scan's read, or a pull request's changed files, stand read, approval or landing. */
+/** A command line the runner will not start: none of a shipped query's page, a watch probe, one issue's creation, comment, body, labels, close, reopen, move, link, type or field, one comment's read or edit, a failed job's log, a CI run's read or re-run, the open security advisories' read, one's collaborators set or a report's accept, one discussion's opening, a mention scan's read, or a pull request's changed files, stand read, approval or landing. */
 export class GhRefusedError extends Error {
   override readonly name = 'GhRefusedError';
 
   constructor(args: readonly string[]) {
-    super(`teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, move, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read a repository's open security advisories, set who collaborates on one and accept a report as a draft, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh ${args.slice(0, 2).join(' ')} with these arguments`);
+    super(`teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, move, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read a repository's open security advisories, set who collaborates on one and accept a report as a draft, to open a discussion, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh ${args.slice(0, 2).join(' ')} with these arguments`);
   }
 }
 
 /**
  * True for each fixed run the runner starts with stdin (isAllowedGh for one without): the four that send an issue's
  * text there, an issue's create, a comment, a body edit and a comment's edit, an advisory's collaborator lists
- * (T7373) and a report's accept as a draft (T7616), and nothing else.
+ * (T7373), a report's accept as a draft (T7616) and a discussion's opening (T7756), and nothing else.
  */
 export function isAllowedGhCall(call: GhCall): boolean {
   if (call.input === undefined) {
     return isAllowedGh(call.args);
   }
-  return isIssueCreate(call) || isIssueComment(call) || isIssueBodyEdit(call) || isCommentEdit(call) || isAdvisoryCollaboratorsEdit(call) || isAdvisoryAccept(call);
+  return isIssueCreate(call) || isIssueComment(call) || isIssueBodyEdit(call) || isCommentEdit(call) || isAdvisoryCollaboratorsEdit(call) || isAdvisoryAccept(call) || isDiscussionCreate(call);
 }
 
 /**
