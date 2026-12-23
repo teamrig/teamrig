@@ -1,5 +1,5 @@
 /**
- * The README's reboot picture: after a reboot, the tab teamrig opens at logon (`Restore Claude sessions`) lists the
+ * The README's reboot picture: after a reboot, the tab teamrig opens at logon (`Restore AI CLI sessions`) lists the
  * Claude Code sessions the shutdown killed, counts down, and reopens each in its own tab, the ones that had work going
  * prompted to carry on; then it closes by itself and the lead's tab comes into view, its first prompt saying how its
  * team came back. The restore's lines are built by the CLI's own code (src/restore), so the picture says what the

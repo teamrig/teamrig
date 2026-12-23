@@ -6474,7 +6474,7 @@ Opened shop-web (continue: mid-turn)
 ### teamrig restore check
 
 What runs at logon, once `restore install` has set it up. It drops the recorded sessions no restore needs and, when
-the shutdown killed sessions, opens a tab titled `Restore Claude sessions` that runs `restore run --tab` for them;
+the shutdown killed sessions, opens a tab titled `Restore AI CLI sessions` that runs `restore run --tab` for them;
 that tab closes by itself once they are open. With no terminal to open, it prints the command to run and exits 3.
 It writes `check: started` to `<home>/restore/restore.log` before it reads anything, then
 `check: <n> to restore, <k> kept`, and once its tab opens, `check: opened the restore tab;` with how the terminal's
@@ -6494,7 +6494,7 @@ teamrig restore check
 Output:
 
 ```text
-OPENED the restore of 2 Claude Code sessions in a new Windows Terminal tab
+OPENED the restore of 2 AI CLI sessions in a new Windows Terminal tab
 ```
 
 ### teamrig restore install

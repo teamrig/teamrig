@@ -305,7 +305,7 @@ describe('scanReport', () => {
     const winPaths = {
       ...testPaths(),
       projectSkills: (project: string) => `${project}\\.agents\\skills`,
-      projectAgents: (project: string) => project,
+      projectAgents: (project: string) => `${project}\\.agents\\agents`,
     };
     const winScan: SetupScan = {
       ...scan,
@@ -313,7 +313,7 @@ describe('scanReport', () => {
     };
     const winLines = unusedLines(winScan, { ...AT, project: winProject, paths: winPaths });
     assert.match(winLines[1] ?? '', /move it to their \.agents\/skills/);
-    assert.match(winLines[2] ?? '', /move it to their C:\/work\/app/);
+    assert.match(winLines[2] ?? '', /move it to their \.agents\/agents/);
   });
 
   it('tells how old the newest backup is, from under a minute to days', () => {
