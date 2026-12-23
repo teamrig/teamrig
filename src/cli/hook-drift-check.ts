@@ -42,7 +42,7 @@ function driftOf(plan: HooksSetupPlan): readonly { readonly file: string; readon
 }
 
 async function hostDrift(runtime: CliRuntime, listed: ListedUserHooks, pluginRoot: string, team: string): Promise<UnownedWarning[]> {
-  const heal = `${KIT_NAME} setup hooks --host ${listed.port.host} --yes`;
+  const heal = `${KIT_NAME} setup hooks --host ${listed.id} --yes`;
   const warn = (file: string, why: string): UnownedWarning => ({
     key: `hook-drift ${listed.id} ${file}`,
     source: SOURCE,

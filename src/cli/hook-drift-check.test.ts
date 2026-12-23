@@ -52,7 +52,7 @@ describe('hookDriftWarnings (HOOK-DRIFT)', () => {
     await kit.files.write(CODEX_HOOKS, JSON.stringify({ hooks: {} }));
     const warnings = await hookDriftWarnings(kit.runtime(options()), LISTED, TEAM_NAME);
     assert.deepEqual(warnings.map((warning) => warning.key), [`hook-drift codex-cli ${CODEX_HOOKS}`]);
-    assert.match(warnings[0]?.text ?? '', /^HOOK-DRIFT \/srv\/codex\/hooks\.json differs from this install's hooks \([1-9]\d* missing, 0 changed, 0 stale\), .*teamrig setup hooks --host codex --yes/u);
+    assert.match(warnings[0]?.text ?? '', /^HOOK-DRIFT \/srv\/codex\/hooks\.json differs from this install's hooks \([1-9]\d* missing, 0 changed, 0 stale\), .*teamrig setup hooks --host codex-cli --yes/u);
     assert.equal(warnings[0]?.source, 'the hook drift check [hosts]');
   });
 
