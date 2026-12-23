@@ -579,7 +579,7 @@ export class RegisterPolicy {
 
   setStatus(task: Task, caller: string, input: StatusInput, context: StatusContext): Verdict<StatusChange> {
     if (caller !== task.owner) {
-      return refuse(ownerOnly(task));
+      return refuse(this.leaderEditsCard(task, caller) ? `${ownerOnly(task)}; ${cardEditRoute(task)}` : ownerOnly(task));
     }
     if (input.oneCommit === true && input.status !== 'in-progress') {
       return refuse('--one-commit goes only with --status in-progress');
@@ -1162,7 +1162,7 @@ export class RegisterPolicy {
    * alone; an edit that leaves the card as it was is refused, as it would tell the owner of nothing.
    */
   editCard(task: Task, caller: string, input: Pick<StatusInput, 'card' | 'run'>, note: string | undefined): Verdict<CardChange> {
-    if (caller !== task.owner && caller !== this.tree.lead && !this.tree.leads(caller, task.owner)) {
+    if (caller !== task.owner && !this.isLeaderAbove(task, caller)) {
       return refuse(`only the owner (${task.owner}) or ${this.approversText(task.owner)} edits ${task.id}'s card`);
     }
     const { ownerSource } = this.config.register;
@@ -1183,6 +1183,16 @@ export class RegisterPolicy {
     const texts: readonly [string, string | null][] = [['note', text], ...cardTexts(card.value).map((part): [string, string] => ['card', part])];
     const problem = texts.map(([name, part]) => this.checkText(name, part)).find((found) => found !== undefined);
     return problem === undefined ? ok({ changes: {}, note: text, card: card.value }) : refuse(problem);
+  }
+
+  /** Whether `caller` is the lead or a leader above the task's owner. */
+  private isLeaderAbove(task: Task, caller: string): boolean {
+    return caller === this.tree.lead || this.tree.leads(caller, task.owner);
+  }
+
+  /** Whether `caller`, not the task's owner, may still edit its card ({@link editCard}): a `set` refused to it names that route. */
+  private leaderEditsCard(task: Task, caller: string): boolean {
+    return this.isLeaderAbove(task, caller) && waitsOnOwner(task, this.config.register.ownerSource);
   }
 
   /**
@@ -2076,6 +2086,11 @@ function notStarted(task: Task): boolean {
 
 function ownerOnly(task: Task): string {
   return `only the owner (${task.owner}) sets the status of ${task.id}`;
+}
+
+/** The command a leader edits the card of a task waiting on the owner with (#2589), as a `set` of its is refused. */
+function cardEditRoute(task: Task): string {
+  return `to change its card, use teamrig update ${task.id} with the card flags (--question, --options, --recommend, --default)`;
 }
 
 /** The active task with this title, compared as {@link normaliseTitle} does: a new one would track the same work twice. */
