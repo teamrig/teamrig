@@ -19,7 +19,7 @@ export const STAMP_LINK = 'https://github.com/teamrig/teamrig';
 export const STAMP_MARKER = '<!-- teamrig-stamp -->';
 
 /**
- * The hidden line of a team's footer, `<!-- teamrig-stamp team=<name> -->` (#3673): when one GitHub account posts for
+ * The hidden line of a team's footer, `<!-- teamrig-stamp team=<name> -->` (#3673): when one account posts for
  * several teams, it tells a reader which team's session wrote the text, where the account alone names the person who
  * owns it. A name that is no team name (ids.ts NAME_PATTERN) gives STAMP_MARKER, so no outside text lands in the
  * comment.

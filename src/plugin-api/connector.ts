@@ -71,7 +71,7 @@ export interface ConnectorDeps {
   readonly stamp: boolean;
   /**
    * The team the connector posts for, which the footer's hidden marker names (core/stamp.ts stampMarker, #3673), so a
-   * reader of one GitHub account's posts tells its teams apart. Left out, the marker names no team.
+   * reader of one account's posts tells its teams apart. Left out, the marker names no team.
    */
   readonly team?: string;
 }
