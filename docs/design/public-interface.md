@@ -145,6 +145,8 @@ plugin's guide describes every field. What the design above left open is settled
 - **`config`.** Each key of the schema is a row, as `teamrig config get --json` prints it. The schema marks a key
   that names where a secret is kept (`x-teamrig-served: location`): its value is never served, only a fixed note,
   and a key of that kind with no mark is read as marked. A value comes less every key the schema does not name.
+  A row's path is what a reader asks by, so renaming a config key takes a field away from it: a spec pins the paths
+  teamrig-ui reads, and one of them is renamed only once the released pane reads both names.
 - **`plan` (1.1).** A reader must not rank tasks itself: plan order needs every register of the tree, the goals and
   the metered spend, and a second copy of that rule would drift. So `plan` serves the answers of teamrig's own task
   tree, the tree `teamrig list` prints from: the team's active tasks in plan order, each with the keys of that
