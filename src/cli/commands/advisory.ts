@@ -1,4 +1,4 @@
-import { ADVISORY_ACCEPT_COMMAND, ADVISORY_COLLABORATORS_COMMAND } from '../../composition/advisory-command.ts';
+import { ADVISORY_ACCEPT_COMMAND, ADVISORY_COLLABORATORS_COMMAND } from '../../composition/connector-commands.ts';
 import { advisoriesOf } from '../../composition/advisories.ts';
 import { planCollaborators, type CollaboratorChange } from '../../issues/advisory-plan.ts';
 import { KIT_NAME } from '../../core/home.ts';

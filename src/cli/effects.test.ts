@@ -164,6 +164,7 @@ const EXPECTED = {
   'issue links': 'write',
   'github advisory collaborators': 'write',
   'github advisory accept': 'write',
+  'github discussion create': 'write',
   follow: 'write',
   unfollow: 'write',
   budget: 'read',
