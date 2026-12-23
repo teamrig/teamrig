@@ -188,6 +188,7 @@ export {
   type InstallReach,
   type KitLauncherLines,
   type LeftOutAllowRule,
+  type MarketplaceAutoUpdate,
   type MarketplaceRef,
   type MarketplaceSource,
   type MessageCall,
