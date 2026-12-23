@@ -1611,7 +1611,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
   setup hosts [--yes]   sets teamrig up in every AI CLI it ships an adapter for and finds on PATH: one that
       installs plugins gets teamrig's plugin through its own program (one older than the kit is updated, one
       as new is left as it is) and, where it can, is set to update teamrig's marketplace by itself, unless you chose
-      otherwise there or turned kit auto-update off; one that loads none gets setup hooks and setup skills;
+      otherwise there, turned kit auto-update off or pinned a version with kit use, or that marketplace is not
+      from teamrig's own repository; one that loads none gets setup hooks and setup skills;
       a CLI not on PATH is skipped; without --yes it shows what it would run and write; a CLI whose setup fails is named and the run exits 1
   setup scan [--project <dir>] [--days <n>] [--max-mb <n>]   what the Claude Code setup costs every turn
       in the project (default: the team's, else the working folder) and what to slim: each file and the
