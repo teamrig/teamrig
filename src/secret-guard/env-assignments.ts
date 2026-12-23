@@ -58,6 +58,12 @@ const PROSE_NUMBER = /^[(#]*\d+(?:\.\d+)*[).]*$/;
 const SPACE = ' ';
 /** The punctuation that ends a sentence or a clause after a word, which is not part of the value before it. */
 const SENTENCE_END = /[.:!?]/;
+/** How a regex literal in code ends after its last word: an optional `$`, the closing `/`, its flags, a method's name. */
+const REGEX_CLOSE = /\$?(?<!\\)\/[dgimsuvy]*(?:\.[a-z][A-Za-z]*)?$/;
+/** What code puts right after a regex literal: the end of a call, a member, a list or a statement, or a method's `(`. */
+const AFTER_REGEX = /[),;(\]}\r\n]/;
+/** What comes right before a regex literal's opening `/` in code; a path's inner `/` and a comment's follow neither. */
+const BEFORE_REGEX = /[\s(=,:[!&|?;{]/;
 /**
  * A whole value that only refers to one filled in later: a CI workflow expression (`${{ secrets.CI_TOKEN }}`), a
  * Kubernetes `$(OTHER_VAR)` or a shell's `$(command)`. Anything glued on after it is still a value.
@@ -151,17 +157,33 @@ function isCodeName(value: string, next: string | undefined): boolean {
  * one but for a sentence, a flow map's bare one up to where the map goes on but for code, a key's in prose the same
  * less the punctuation that ends a sentence, a block map's as `blockValue` reads it. A block map's reading of a key in
  * prose would take the rest of the sentence as one value (T7305: a verdict line read as a password); a secret written
- * after such a key is still the word after it, so it is still found.
+ * after such a key is still the word after it, so it is still found. A key inside a regex literal is read as in prose,
+ * up to where the literal closes (T7776).
  */
 function mappedValue(text: string, at: number, end: number, quoted: string | undefined, bare: string | undefined): string | undefined {
   if (quoted !== undefined) return quoted === '' || SPACED.test(quoted) ? undefined : quoted;
   if (bare === undefined) return undefined;
   const start = end - bare.length;
   if (opensFlowMap(text, at)) return wordValue(bare, text[end]);
-  if (!followsProse(text, at)) return blockValue(text, start, stringQuoteBefore(text, at));
-  let wordEnd = bare.length;
+  const close = regexCloseIn(text, at, start, bare);
+  if (close === undefined && !followsProse(text, at)) return blockValue(text, start, stringQuoteBefore(text, at));
+  let wordEnd = close ?? bare.length;
   while (wordEnd > 0 && SENTENCE_END.test(bare.charAt(wordEnd - 1))) wordEnd -= 1;
   return wordValue(bare.slice(0, wordEnd), text[start + wordEnd]);
+}
+
+/**
+ * Where in the `bare` value from `start` in `text` a regex literal closes, or none when it does not (T7776: a spec's
+ * pattern read as a password). The literal must open before the key at `at` on the same line and code must follow it,
+ * so a password that only ends like one stays whole. What comes before the close is still judged as a value.
+ */
+function regexCloseIn(text: string, at: number, start: number, bare: string): number | undefined {
+  const close = REGEX_CLOSE.exec(bare);
+  if (close === null || !AFTER_REGEX.test(text[start + bare.length] ?? '\n')) return undefined;
+  let open = at - 1;
+  while (open >= 0 && !LINE_END.test(text.charAt(open)) && (text.charAt(open) !== '/' || text.charAt(open - 1) === '\\')) open -= 1;
+  if (text.charAt(open) !== '/') return undefined;
+  return open === 0 || BEFORE_REGEX.test(text.charAt(open - 1)) ? close.index : undefined;
 }
 
 /** A bare `value` read as one word, followed in the text by `next`: none when empty, a block scalar's marker or code. */

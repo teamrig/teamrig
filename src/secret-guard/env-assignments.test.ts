@@ -375,6 +375,26 @@ describe('EnvAssignments', () => {
       for (const line of lines) assert.deepEqual(values(assignments, line), [value], line);
     });
 
+    it('passes a plain word that ends a regex literal in code after a key in prose (T7776)', () => {
+      const status = join('PA', 'SS');
+      const code = [
+        `assert.match(out, /last line is no ${status}: more$/u);`,
+        `assert.match(out, /last line is no ${status}: more/);`,
+        `if (/last line is no ${status}: more$/iu.test(out)) return;`,
+        `const LAST = /last line is no ${status}: more$/;`,
+        `assert.match(out, /no ${status}: more$/u);`,
+        `assert.match(out, /^${status}: more$/u);`,
+      ];
+      for (const line of code) assert.deepEqual(values(assignments, line), [], line);
+    });
+
+    it('still finds a value that ends a regex literal, or ends like one with no literal open (T7776)', () => {
+      const name = join('PASS', 'WORD');
+      assert.deepEqual(values(assignments, `assert.match(out, /the ${name}: ${KEY}$/u);`), [KEY]);
+      assert.deepEqual(values(assignments, `the ${name}: more$/u and more words`), ['more$/u']);
+      assert.deepEqual(values(assignments, `see /etc/app for the ${name}: more$/u`), ['more$/u']);
+    });
+
     it('still finds a value glued to a placeholder, as the assignment form does', () => {
       assert.deepEqual(values(assignments, join('API_', 'KEY: ${API_KEY}', KEY)), [join('${API_KEY}', KEY)]);
     });
