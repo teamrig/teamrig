@@ -3,6 +3,7 @@ import { KIT_NAME, resolveKitHome } from '../../core/home.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import { kitAutoUpdateChosen, kitAutoUpdateText, readKitAutoUpdate } from '../../kit/kit-auto-update.ts';
 import { KIT_MARKETPLACE } from '../../kit/kit-marketplace.ts';
+import { readKitCurrent } from '../../kit/kit-versions.ts';
 import { findProgram, type HostProgram } from '../../open/host-program.ts';
 import { isUnsupported, type HostPlugin, type HostPorts, type PluginInstall } from '../../ports/host/index.ts';
 import { applyUpdate, runSteps, type StepDeps } from '../../update/runner.ts';
@@ -196,9 +197,9 @@ async function pluginSetup(runtime: CliRuntime, name: string, ports: HostPorts, 
  * Sets the host to update teamrig's marketplace by itself, so its plugin follows each release with nobody typing an
  * update; undefined when the host updates no marketplace by itself or its plugin came from another one. A choice a
  * person made is never changed: the host's own, on or off, nor kit auto-update turned off, which says they want no
- * release installed unasked (a malformed record reads as off, as everywhere). A marketplace of the same name that comes
- * from another repository is left alone too. The settings are read anew here, as the host's own install steps may have
- * written them.
+ * release installed unasked (a malformed record reads as off, as everywhere), nor a version `teamrig kit use` pinned,
+ * which says no newer release moves them. A marketplace of the same name that comes from another repository is left
+ * alone too. The settings are read anew here, as the host's own install steps may have written them.
  */
 export async function pluginAutoUpdate(runtime: CliRuntime, name: string, ports: HostPorts, write: boolean): Promise<HostOutcome | undefined> {
   const { plugin, paths } = ports;
@@ -215,6 +216,10 @@ export async function pluginAutoUpdate(runtime: CliRuntime, name: string, ports:
   const kitChoice = await readKitAutoUpdate(runtime.files, kitHome);
   if (kitChoice.kind !== 'on' && (await kitAutoUpdateChosen(runtime.files, kitHome))) {
     return said(`UNCHANGED ${name}: ${what} is left as it is, as kit auto-update is ${kitAutoUpdateText(kitChoice)}`);
+  }
+  const current = await readKitCurrent(runtime.files, kitHome);
+  if (current?.pinned === true) {
+    return said(`UNCHANGED ${name}: ${what} is left as it is, as teamrig kit use pinned ${current.version} (teamrig kit use --latest clears the pin)`);
   }
   const target = settingsTargetFor(runtime, paths);
   const preview = `PREVIEW nothing written (add --yes to write) ${name}: ${what} is turned on in ${target.settingsPath}`;

@@ -5,6 +5,7 @@ import { describe, it } from 'node:test';
 import { loadShippedHosts, type HostSource, type ShippedHosts } from '../../composition/host-ports.ts';
 import { VERSION_FIELD } from '../../core/jsonl.ts';
 import { KIT_AUTO_UPDATE_FORMAT, kitAutoUpdatePath } from '../../kit/kit-auto-update.ts';
+import { KIT_CURRENT_FORMAT, KIT_PLUGIN_SOURCE, kitCurrentPath, kitCurrentRecordPath, type KitCurrent } from '../../kit/kit-versions.ts';
 import { isUnsupported, unsupported } from '../../ports/host/index.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import { hostDeps } from '../../testing/adapter-deps.ts';
@@ -320,6 +321,34 @@ describe("teamrig setup hosts: the host's own update of teamrig's marketplace", 
   it('turns it on where the person turned kit auto-update on', async () => {
     const kit = await installedMachine();
     await kit.files.write(kitAutoUpdatePath(KIT_HOME), JSON.stringify({ [VERSION_FIELD]: KIT_AUTO_UPDATE_FORMAT, on: true, channel: 'stable' }));
+    assert.equal(await lastLine(kit, ['--yes']), `WROTE Claude Code: ${UPDATING} is on in ${SETTINGS}`);
+  });
+
+  /** Writes both records of the version in use, as `teamrig kit use` leaves them. */
+  async function useVersion(kit: CliHarness, pinned: boolean): Promise<void> {
+    const current: KitCurrent = { version: '0.505.0', listHash: 'a'.repeat(64), source: KIT_PLUGIN_SOURCE, pinned };
+    await kit.files.write(kitCurrentRecordPath(KIT_HOME), JSON.stringify({ [VERSION_FIELD]: KIT_CURRENT_FORMAT, ...current }));
+    await kit.files.write(kitCurrentPath(KIT_HOME), `${current.version}\n`);
+  }
+
+  it('leaves it alone where teamrig kit use pinned a version, with kit auto-update on or never chosen', async () => {
+    const on = JSON.stringify({ [VERSION_FIELD]: KIT_AUTO_UPDATE_FORMAT, on: true, channel: 'stable' });
+    for (const record of [on, undefined]) {
+      const kit = await installedMachine();
+      if (record !== undefined) {
+        await kit.files.write(kitAutoUpdatePath(KIT_HOME), record);
+      }
+      await useVersion(kit, true);
+      for (const argv of [[], ['--yes']]) {
+        assert.equal(await lastLine(kit, argv), `UNCHANGED Claude Code: ${UPDATING} is left as it is, as teamrig kit use pinned 0.505.0 (teamrig kit use --latest clears the pin)`);
+      }
+      assert.equal(kit.files.get(SETTINGS), undefined);
+    }
+  });
+
+  it('turns it on where the version in use is not pinned', async () => {
+    const kit = await installedMachine();
+    await useVersion(kit, false);
     assert.equal(await lastLine(kit, ['--yes']), `WROTE Claude Code: ${UPDATING} is on in ${SETTINGS}`);
   });
 
