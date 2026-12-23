@@ -161,6 +161,25 @@ describe('readStoredRequest (T755)', () => {
   });
 });
 
+describe("readStoredRequest: the programs' files", () => {
+  const file = { path: 'C:/tools/v2/node.exe', sha256: 'c'.repeat(64) };
+
+  it('reads each file as stored, and adds none to a request without one', () => {
+    const stored = request(draftOf(parseDraft(dbWrite(), scanner)));
+    assert.deepEqual(readStoredRequest({ ...stored, programFile: file, dryRunProgramFile: file }), { ...stored, programFile: file, dryRunProgramFile: file });
+    assert.deepEqual(readStoredRequest(stored), stored);
+  });
+
+  it('refuses the whole request when a file it holds is malformed, never dropping the field', () => {
+    const stored = request(draftOf(parseDraft(dbWrite(), scanner)));
+    for (const key of ['programFile', 'dryRunProgramFile']) {
+      for (const bad of [null, 'C:/nodejs/node.exe', { ...file, sha256: 'abc' }, { sha256: file.sha256 }]) {
+        assert.equal(readStoredRequest({ ...stored, [key]: bad }), undefined, `${key} ${JSON.stringify(bad)}`);
+      }
+    }
+  });
+});
+
 describe('inlineCodeOption and programLookup (T755)', () => {
   it('finds interpreter inline-code options, case-insensitively, and nothing in a script call', () => {
     assert.equal(inlineCodeOption(['pwsh', '-NoProfile', '-Command', 'Remove-Item x']), '-Command');

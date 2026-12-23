@@ -3,6 +3,7 @@ import { isRecord, isStringArray, type JsonRecord } from '../core/guards.ts';
 import type { SecretScanner } from '../core/secrets.ts';
 import { MS_PER_HOUR } from '../core/time.ts';
 import { canonicalJson, sha256Hex } from './digest.ts';
+import { readStoredProgramFile, type ProgramFile } from './program-file.ts';
 
 /** What a privileged command changes (security spec T754 §3); every kind needs a request and an approval. */
 export const EXEC_KINDS = ['db-write', 'route', 'pod-exec', 'cluster-write', 'external-write'] as const;
@@ -66,6 +67,13 @@ export interface ExecRequest extends RequestDraft {
   readonly program: string;
   /** dryRunArgv[0] resolved likewise; null with no dry run. */
   readonly dryRunProgram: string | null;
+  /**
+   * The file `program` led to when the request was filed. Absent, never null, on a request from before files were
+   * bound: the log hashes the whole request again to check its review, so a field added on reading would break it.
+   */
+  readonly programFile?: ProgramFile;
+  /** The file `dryRunProgram` led to likewise; absent with no dry run. */
+  readonly dryRunProgramFile?: ProgramFile;
 }
 
 export type DraftParse = { readonly ok: true; readonly draft: RequestDraft } | { readonly ok: false; readonly problems: readonly string[] };
@@ -322,7 +330,22 @@ export function readStoredRequest(raw: unknown): ExecRequest | undefined {
   const createdAt = read.text('createdAt');
   const program = read.text('program');
   const dryRunProgram = read.optionalText('dryRunProgram');
-  return read.problems.length === 0 ? { ...draft, id, requester, createdAt, program, dryRunProgram } : undefined;
+  const programFile = readStoredProgramFile(raw['programFile']);
+  const dryRunProgramFile = readStoredProgramFile(raw['dryRunProgramFile']);
+  const malformed = (raw['programFile'] !== undefined && programFile === undefined) || (raw['dryRunProgramFile'] !== undefined && dryRunProgramFile === undefined);
+  if (malformed || read.problems.length > 0) {
+    return undefined;
+  }
+  return {
+    ...draft,
+    id,
+    requester,
+    createdAt,
+    program,
+    dryRunProgram,
+    ...(programFile === undefined ? {} : { programFile }),
+    ...(dryRunProgramFile === undefined ? {} : { dryRunProgramFile }),
+  };
 }
 
 /** The SHA-256 of the command the executor starts: the resolved program, then argv's arguments. */

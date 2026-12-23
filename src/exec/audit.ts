@@ -6,15 +6,33 @@ import { canonicalJson, sha256Hex } from './digest.ts';
 import { readStoredRequest, requestSha256, type ExecRequest } from './request.ts';
 import { PIN_ID, pinSha256, readStoredPin, type RuntimePin } from './runtime-pin.ts';
 
-/** The newest audit line format this code reads: v2 lines hold the runtime pin's events (#870). */
-export const AUDIT_VERSION = 2;
+/** The newest audit line format this code reads: v2 lines hold the runtime pin's events (#870), v3 lines a request bound to its programs' files. */
+export const AUDIT_VERSION = 3;
 
 /**
- * The format each line is written in: a request's events stay v1, which every release reads, and a runtime pin's are
- * v2, so a release from before the pin stops at the first one with "update teamrig" rather than misreading it.
+ * The format each line is written in: a runtime pin's events are v2, a request that binds its programs' files v3, and
+ * every other event stays v1, which every release reads. So a release from before one of them stops at its first line
+ * with "update teamrig", rather than dropping a field it does not know.
  */
 function lineVersionOf(event: AuditEvent): number {
+  if (event.type === 'request') {
+    return holdsProgramFile(event.request) ? 3 : 1;
+  }
   return event.type === 'pin-request' || event.type === 'pin-review' ? 2 : 1;
+}
+
+function isLineVersion(value: unknown): value is 1 | 2 | 3 {
+  return value === 1 || value === 2 || value === 3;
+}
+
+/** Whether a request binds a program's file at all: one filed before files were bound holds none. */
+function holdsProgramFile(request: ExecRequest): boolean {
+  return request.programFile !== undefined || request.dryRunProgramFile !== undefined;
+}
+
+/** Whether a request binds the file of each program it starts, and of no other. */
+function bindsEachProgram(request: ExecRequest): boolean {
+  return request.programFile !== undefined && (request.dryRunProgramFile !== undefined) === (request.dryRunProgram !== null);
 }
 
 /** The `prev` of a log's first line: no line came before it. */
@@ -269,7 +287,16 @@ function parsePinEvent(value: JsonRecord): AuditEvent | undefined {
   return undefined;
 }
 
-function parseEvent(value: unknown, version: number): AuditEvent | undefined {
+/** A request's event, in the one format its programs' files give it: v3 with each file bound, v1 with none. */
+function parseRequestEvent(value: JsonRecord, version: 1 | 3): AuditEvent | undefined {
+  const request = readStoredRequest(value['request']);
+  if (request === undefined) {
+    return undefined;
+  }
+  return (version === 3 ? bindsEachProgram(request) : !holdsProgramFile(request)) ? { type: 'request', request } : undefined;
+}
+
+function parseEvent(value: unknown, version: 1 | 2 | 3): AuditEvent | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
@@ -278,8 +305,10 @@ function parseEvent(value: unknown, version: number): AuditEvent | undefined {
   }
   const { type, id } = value;
   if (type === 'request') {
-    const request = readStoredRequest(value['request']);
-    return request === undefined ? undefined : { type, request };
+    return parseRequestEvent(value, version);
+  }
+  if (version === 3) {
+    return undefined;
   }
   if (type === 'review') {
     const review = parseReview(value['review']);
@@ -304,8 +333,8 @@ function parseEvent(value: unknown, version: number): AuditEvent | undefined {
 
 function parseLine(record: JsonRecord): AuditLine | undefined {
   const { v, seq, at, prev, hash } = record;
-  const event = v === 1 || v === 2 ? parseEvent(record['event'], v) : undefined;
-  if ((v === 1 || v === 2) && isNonNegativeInteger(seq) && seq > 0 && isInstant(at) && isSha256(prev) && isSha256(hash) && event !== undefined) {
+  const event = isLineVersion(v) ? parseEvent(record['event'], v) : undefined;
+  if (isLineVersion(v) && isNonNegativeInteger(seq) && seq > 0 && isInstant(at) && isSha256(prev) && isSha256(hash) && event !== undefined) {
     return { v, seq, at, event, prev, hash };
   }
   return undefined;
