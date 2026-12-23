@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { MANAGED_LABEL_SPECS, MAX_COMMENT, withStampFooter, type HostPull, type IssueDraft, type JsonRecord } from '../../../plugin-api/index.ts';
 import { secretScanner } from '../../../testing/adapter-deps.ts';
 import { FakeCredentials, TEST_OWNERS } from '../../../testing/fake-credentials.ts';
-import { commentNode, FakeGh, ghCommit, ghIssue, ghPull, ghPullStand, restComment, sentBody, sentOf, STAND_HEAD } from '../../../testing/fake-gh.ts';
+import { commentNode, FakeGh, ghCommit, ghIssue, ghPull, ghPullStand, labeledEvent, restComment, sentBody, sentOf, STAND_HEAD } from '../../../testing/fake-gh.ts';
 import {
   assigneeReadArgs,
   commentReadArgs,
@@ -178,6 +178,14 @@ describe('GitHubIssueHost.list', () => {
     ]);
     // T5451: the push reads this to name an unlisted issue as cut off, not closed.
     assert.equal(list.kind === 'listed' && list.cut, true);
+  });
+
+  it('says how many issues it read with no label and title history, as GitHub gave only part of it', async () => {
+    const timeline = Array.from({ length: 320 }, () => labeledEvent('teamrig', 'maintainer', '2030-01-03T00:00:00Z'));
+    const gh = new FakeGh().capsEvents(310).holds('acme/web', [ghIssue('acme/web', 7, { labels: ['teamrig'], timeline }), ghIssue('acme/web', 8)]);
+    const list = await hostWith(gh).list('acme/web', '2029-12-25');
+    assert.deepEqual(list.kind === 'listed' && list.notes, ['GitHub gave only part of the label and title history of 1 open issue(s), so they were read as ones with none']);
+    assert.equal(list.kind === 'listed' && list.cut, false);
   });
 
   it('lists the newest open issue of a repository past 500 open issues, as the list runs oldest first', async () => {
