@@ -965,6 +965,34 @@ export function isGhsaId(text: string): boolean {
   return GHSA_ID.test(text);
 }
 
+/** The command line that reads one advisory of `repo` by its GHSA id (T7083): a GET, never a write, to tell a token that lost its read of private advisories from a repository that has none. */
+export function advisoryReadArgs(repo: string, ghsaId: string): string[] {
+  return ['api', `repos/${repo}/security-advisories/${ghsaId}`];
+}
+
+/** True for advisoryReadArgs's line and nothing more: one advisory of one repository read by a GHSA id, no method, field or flag. */
+export function isAdvisoryRead(args: readonly string[]): boolean {
+  const match = args.length === 2 && args[0] === 'api' ? /^repos\/([^/]+\/[^/]+)\/security-advisories\/([^/?]+)$/u.exec(args[1] ?? '') : null;
+  return match !== null && REPO_NAME.test(match[1] ?? '') && isGhsaId(match[2] ?? '');
+}
+
+/** How many secret-scanning alerts one read takes: GitHub's most per page. */
+export const SECRET_ALERT_PAGE = 100;
+
+/** The command line that reads one page of `repo`'s open secret-scanning alerts (T7083): a GET, never a write. */
+export function secretAlertListArgs(repo: string): string[] {
+  return ['api', `repos/${repo}/secret-scanning/alerts?state=open&per_page=${String(SECRET_ALERT_PAGE)}`];
+}
+
+/** `repos/<owner>/<name>/secret-scanning/alerts?state=open&per_page=100`: the open alerts, one page. */
+const SECRET_ALERT_LIST_PATH = /^repos\/([^/]+\/[^/?]+)\/secret-scanning\/alerts\?state=open&per_page=100$/u;
+
+/** True for secretAlertListArgs's line and nothing more: one page of one repository's open secret-scanning alerts read, no method, field or flag. */
+export function isSecretAlertList(args: readonly string[]): boolean {
+  const match = args.length === 2 && args[0] === 'api' ? SECRET_ALERT_LIST_PATH.exec(args[1] ?? '') : null;
+  return match !== null && REPO_NAME.test(match[1] ?? '');
+}
+
 /** A GitHub team's slug: lower-case letters, digits, `-` and `_`. */
 const TEAM_SLUG = /^[a-z0-9][a-z0-9_-]{0,99}$/u;
 
@@ -1365,12 +1393,12 @@ export function isPullMerge(args: readonly string[]): boolean {
   return target !== undefined && FULL_SHA.test(head) && sameArgs(args, pullMergeArgs(target, head));
 }
 
-/** A command line the runner will not start: none of a shipped query's page, a watch probe, one issue's creation, comment, body, labels, close, reopen, move, link, type or field, one comment's read or edit, a failed job's log, a CI run's read or re-run, the open security advisories' read, one's collaborators set or a report's accept, a mention scan's read, or a pull request's changed files, stand read, approval or landing. */
+/** A command line the runner will not start: none of a shipped query's page, a watch probe, one issue's creation, comment, body, labels, close, reopen, move, link, type or field, one comment's read or edit, a failed job's log, a CI run's read or re-run, the open security advisories' read, one advisory's read or collaborators set, a report's accept, the open secret-scanning alerts' read, a mention scan's read, or a pull request's changed files, stand read, approval or landing. */
 export class GhRefusedError extends Error {
   override readonly name = 'GhRefusedError';
 
   constructor(args: readonly string[]) {
-    super(`teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, move, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read a repository's open security advisories, set who collaborates on one and accept a report as a draft, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh ${args.slice(0, 2).join(' ')} with these arguments`);
+    super(`teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, move, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read a repository's open security advisories, read one, set who collaborates on it and accept a report as a draft, to read its open secret-scanning alerts, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh ${args.slice(0, 2).join(' ')} with these arguments`);
   }
 }
 
@@ -1424,6 +1452,8 @@ export function isAllowedGh(args: readonly string[]): boolean {
     isRunRead(args) ||
     isRunRerun(args) ||
     isAdvisoryList(args) ||
+    isAdvisoryRead(args) ||
+    isSecretAlertList(args) ||
     isMentionRead(args) ||
     isReviewRead(args) ||
     isPullFilesRead(args) ||
