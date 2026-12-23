@@ -108,7 +108,7 @@ export function deferredOwnerProof(load: () => Promise<OwnerProofAdapters>): Own
     const real = once(async (): Promise<OwnerProofAdapter> => (await adapters())(id));
     return {
       id,
-      available: async () => (await real()).available(),
+      readiness: async () => (await real()).readiness(),
       enrol: async (keyId) => (await real()).enrol(keyId),
       sign: async (keyId, digestHex) => (await real()).sign(keyId, digestHex),
     };

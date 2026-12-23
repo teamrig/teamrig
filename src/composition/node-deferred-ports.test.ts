@@ -84,7 +84,7 @@ describe('the node adapters of the few-command ports, each built by its loader (
   it('loads owner proof adapters that prove nothing off Windows', async () => {
     const adapter = (await loadOwnerProof(factsOn('linux')))('windows-hello');
     assert.equal(adapter.id, 'windows-hello');
-    assert.equal(await adapter.available(), false);
+    assert.equal((await adapter.readiness()).kind, 'unavailable');
   });
 });
 
@@ -93,7 +93,7 @@ describe('nodeDeferredPorts (T7036)', () => {
     const ports = nodeDeferredPorts(factsOn('win32'));
     assert.deepEqual(await ports.overlayPackages(), PACKAGES_NOT_INSTALLED);
     assert.equal(await ports.markExecutable(join(userHome, 'no-such-file')), undefined);
-    assert.equal(await ports.ownerProof('none').available(), false);
+    assert.equal((await ports.ownerProof('none').readiness()).kind, 'unavailable');
     for (const port of [ports.steps, ports.hooks, ports.exec.spawner]) assert.equal(typeof port.run, 'function');
     assert.equal(typeof ports.terminalPrograms.stage, 'function');
     assert.equal((await ports.terminalHosts.found({ path: join(userHome, 'no-such-host'), sha256: 'a'.repeat(64), args: [] })).kind, 'refused');

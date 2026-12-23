@@ -36,7 +36,7 @@ describe('systemOwnerProof', () => {
       loadedModules: () => ['C:\\Program Files\\nodejs\\node.exe', 'D:\\WIN\\SYSTEM32\\ntdll.dll'],
     })('windows-hello');
     assert.equal(adapter.id, 'windows-hello');
-    assert.equal(await adapter.available(), true);
+    assert.equal((await adapter.readiness()).kind, 'ready');
     assert.deepEqual(runners.limits, [[WINDOWS_HELLO_TIMEOUT_MS, WINDOWS_HELLO_MAX_BYTES]]);
     assert.equal(runners.requests[0]?.program, 'D:\\WIN\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
     assert.equal(runners.requests[0]?.env?.['SystemRoot'], 'D:\\WIN');
@@ -46,7 +46,7 @@ describe('systemOwnerProof', () => {
     for (const modules of [[], ['\\\\srv\\share\\System32\\ntdll.dll'], ['C:\\Windows\\System32\\ntdll.dll', 'D:\\Windows\\System32\\ntdll.dll']]) {
       const runners = recordingRunners();
       const adapter = systemOwnerProof({ platform: 'win32', runner: runners.runner, loadedModules: () => modules })('windows-hello');
-      assert.equal(await adapter.available(), false, JSON.stringify(modules));
+      assert.equal((await adapter.readiness()).kind, 'unavailable', JSON.stringify(modules));
       assert.equal(runners.requests.length, 0);
     }
   });
@@ -64,7 +64,7 @@ describe('systemOwnerProof', () => {
         if (id === 'windows-hello' && platform === 'win32') continue;
         const adapter = adapters(id);
         assert.equal(adapter.id, id);
-        assert.equal(await adapter.available(), false, `${id} on ${platform}`);
+        assert.equal((await adapter.readiness()).kind, 'unavailable', `${id} on ${platform}`);
       }
     }
     assert.equal(reads, 0);

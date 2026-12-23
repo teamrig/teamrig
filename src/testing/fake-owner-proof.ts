@@ -23,7 +23,7 @@ export function fakeOwnerProof(world: OwnerProofWorld, id: OwnerProofAdapterId =
   const notReady = { kind: 'unavailable', why: 'the fake system is not ready' } as const;
   return {
     id,
-    available: () => Promise.resolve(world.ready),
+    readiness: () => Promise.resolve(world.ready ? { kind: 'ready' } : notReady),
     enrol: (keyId): Promise<EnrolOutcome> => {
       if (!world.ready) return Promise.resolve(notReady);
       world.prompts.push(`enrol ${keyId}`);

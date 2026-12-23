@@ -245,7 +245,7 @@ describe('the ports node-main builds only when first used (T7036)', () => {
     assert.equal(real.loads(), 0);
     assert.deepEqual(built, []);
 
-    assert.equal(await hello.available(), true);
+    assert.equal((await hello.readiness()).kind, 'ready');
     const enrolled = await hello.enrol('owner-key');
     assert.equal(enrolled.kind, 'enrolled');
     const signed = await hello.sign('owner-key', 'f'.repeat(64));
@@ -253,7 +253,7 @@ describe('the ports node-main builds only when first used (T7036)', () => {
     assert.equal(world.prompts.length, 2,'the enrol and the sign each reached the real adapter');
     assert.deepEqual(built, ['windows-hello'], 'one adapter built for its three calls');
 
-    await key.available();
+    await key.readiness();
     assert.deepEqual(built, ['windows-hello', 'security-key']);
     assert.equal(real.loads(), 1);
   });

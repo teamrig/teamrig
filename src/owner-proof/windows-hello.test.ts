@@ -79,7 +79,7 @@ describe('windowsHelloOwnerProof', () => {
   it('never runs a script off its pin', async () => {
     const runner = answering(printed('{"kind":"ready"}'));
     const adapter = windowsHelloOwnerProof({ run: runner.run, systemRoot: FAKE_SYSTEM_ROOT, script: `${WINDOWS_HELLO_SCRIPT}\n` });
-    assert.equal(await adapter.available(), false);
+    assert.equal((await adapter.readiness()).kind, 'unavailable');
     assert.equal((await adapter.enrol('teamrig-owner')).kind, 'unavailable');
     assert.equal((await adapter.sign('teamrig-owner', DIGEST)).kind, 'unavailable');
     assert.equal(runner.calls(), 0);
@@ -90,9 +90,33 @@ describe('windowsHelloOwnerProof', () => {
     const roots = [undefined, '', 'Windows', '.\\Windows', '\\Windows', '\\\\srv\\share', '//srv/share', '\\\\?\\C:\\Windows', '\\\\.\\C:\\Windows'];
     for (const systemRoot of roots) {
       const adapter = windowsHelloOwnerProof({ run: runner.run, systemRoot });
-      assert.equal(await adapter.available(), false, String(systemRoot));
+      assert.equal((await adapter.readiness()).kind, 'unavailable', String(systemRoot));
     }
     assert.equal(runner.calls(), 0);
+  });
+
+  it('says why it is not ready or made no key, with the fix for each reason the person can mend', async () => {
+    const mends: readonly (readonly [string, RegExp])[] = [
+      ['Windows Hello is not set up for this account', /PIN in Settings > Accounts > Sign-in options/],
+      ['Windows Hello did not make the key: CredentialAlreadyExists', /--key <name>/],
+      ['Windows Hello did not make the key: SecurityDeviceLocked', /restart Windows/],
+    ];
+    for (const [why, mend] of mends) {
+      assert.ok(WINDOWS_HELLO_SCRIPT.includes(why.replace(/: \w+$/, ': ')), `the script says: ${why}`);
+      const adapter = windowsHelloOwnerProof({ run: answering(printed(JSON.stringify({ kind: 'unavailable', why }))).run, systemRoot: FAKE_SYSTEM_ROOT });
+      for (const outcome of [await adapter.readiness(), await adapter.enrol('teamrig-owner')]) {
+        assert.ok(outcome.kind === 'unavailable');
+        assert.equal(outcome.why, why);
+        assert.match(outcome.fix ?? '', mend);
+      }
+    }
+  });
+
+  it('names no fix for a reason the person cannot mend, nor for an answer out of turn', async () => {
+    const failed = windowsHelloOwnerProof({ run: answering(printed('{"kind":"unavailable","why":"the Windows Hello script failed"}')).run, systemRoot: FAKE_SYSTEM_ROOT });
+    assert.deepEqual(await failed.readiness(), { kind: 'unavailable', why: 'the Windows Hello script failed' });
+    const odd = windowsHelloOwnerProof({ run: answering(printed('{"kind":"declined"}')).run, systemRoot: FAKE_SYSTEM_ROOT });
+    assert.deepEqual(await odd.readiness(), { kind: 'unavailable', why: 'the Windows Hello script answered declined to whether it is ready' });
   });
 
   it('never runs for a key name out of form, nor a sign of a digest out of form', async () => {
@@ -136,7 +160,7 @@ describe('windowsHelloOwnerProof', () => {
     for (const run of runners) {
       const adapter = windowsHelloOwnerProof({ run, systemRoot: FAKE_SYSTEM_ROOT });
       assert.equal((await adapter.sign('teamrig-owner', DIGEST)).kind, 'unavailable');
-      assert.equal(await adapter.available(), false);
+      assert.equal((await adapter.readiness()).kind, 'unavailable');
     }
   });
 

@@ -1120,7 +1120,7 @@ describe('teamrig install', () => {
 
       it('is n/a where the system cannot make a key or has no adapter, and noted where the config cannot take one', async () => {
         const unready = await inputLines(await teamMachine(), ['--yes'], { ownerProof: polkit(ownerProofWorld({ ready: false })) });
-        assert.equal(unready.lines.at(-1), '  n/a owner key: the polkit owner proof adapter cannot make a key on this system');
+        assert.equal(unready.lines.at(-1), '  n/a owner key: the polkit owner proof adapter cannot make a key on this system: the fake system is not ready');
         const other = await inputLines(await teamMachine(), ['--yes'], { platform: 'aix' });
         assert.equal(other.lines.at(-1), '  n/a owner key: no owner proof adapter is known on aix');
         const old = await inputLines(await teamMachine({ ...TEAM, configVersion: 1 }), ['--yes'], { ownerProof: polkit(ownerProofWorld()) });

@@ -152,8 +152,9 @@ export async function readyEnrolment(runtime: CliRuntime, adapterId: OwnerProofA
     return { kind: 'held', why: held };
   }
   const adapter = runtime.ownerProof(adapterId);
-  if (!(await adapter.available())) {
-    return { kind: 'unavailable', why: `the ${adapterId} owner proof adapter cannot make a key on this system` };
+  const readiness = await adapter.readiness();
+  if (readiness.kind === 'unavailable') {
+    return { kind: 'unavailable', why: `the ${adapterId} owner proof adapter cannot make a key on this system: ${readiness.why}` };
   }
   return { kind: 'ready', ready: { kit, config, load, adapterId, adapter } };
 }

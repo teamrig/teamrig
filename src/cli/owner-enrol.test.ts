@@ -84,8 +84,8 @@ describe('teamrig owner enrol (T6015)', () => {
     const before = kit.files.get(CONFIG_PATH);
     assertRefused(await kit.run([...ENROL, '--yes'], options), /^REFUSED the owner declined windows-hello's prompt, so no key was made and nothing was written$/);
     world.ready = false;
-    assertRefused(await kit.run([...ENROL, '--yes'], options), /^REFUSED the windows-hello owner proof adapter cannot make a key on this system$/);
-    assertRefused(await kit.run(['owner', 'enrol', '--adapter', 'touch-id', '--yes'], options), /^REFUSED the touch-id owner proof adapter cannot make a key on this system$/);
+    assertRefused(await kit.run([...ENROL, '--yes'], options), /^REFUSED the windows-hello owner proof adapter cannot make a key on this system: the fake system is not ready$/);
+    assertRefused(await kit.run(['owner', 'enrol', '--adapter', 'touch-id', '--yes'], options), /^REFUSED the touch-id owner proof adapter cannot make a key on this system: the owner proof adapter is none$/);
     assert.equal(kit.files.get(CONFIG_PATH), before);
   });
 
