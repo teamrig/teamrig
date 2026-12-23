@@ -63,8 +63,9 @@ export interface CheckReport {
   readonly duties: readonly DutyFlag[];
   /**
    * The warnings no session owns (src/cli/unowned.ts): doctor's context-size, context-lists, allow-wide and deny-missing findings,
-   * the skill flags with no owner on the team, the idle pass's FLEET-STALE, a repository's SECRET-HOOK and STAMP-HOOK, SECRET-GUARD-OFF
-   * and the five-hour window's FIVE-HOUR; they go to the lead, printed only when there are some.
+   * the skill flags with no owner on the team, the idle pass's FLEET-STALE, a repository's SECRET-HOOK and STAMP-HOOK, SECRET-GUARD-OFF,
+   * the owner-gated config no signed act accounts for (OWNER-GATE-UNPROVEN) and the five-hour window's FIVE-HOUR; they go to
+   * the lead, printed only when there are some.
    */
   readonly unowned: readonly UnownedWarning[];
   /** The warnings no session owns that an open task already covers (#814), printed apart, naming the task, and never told to the lead. */
