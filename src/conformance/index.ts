@@ -18,6 +18,7 @@ import { TERMINAL_CONTRACT } from './terminal/terminal.ts';
 import { TRACKER_CONTRACT } from './connector/tracker.ts';
 import { TRACKER_READS_CONTRACT } from './connector/reads.ts';
 import { IMPORT_LIST_CONTRACT } from './connector/import-list.ts';
+import { CODEHOST_PULLS_CONTRACT } from './connector/pulls.ts';
 
 export { bind, defineContract, osOf, runCases, type Binding, type BoundCase, type BoundContract, type CaseOutcome, type CaseResult, type Contract, type ContractCase, type Subject } from './contract.ts';
 export { choiceOf, type Choice, type ChoiceRequest, type Chosen, type ContractOutline } from './choice.ts';
@@ -64,4 +65,5 @@ export const CONTRACTS: readonly KitEntry[] = [
   entryOf(TRACKER_READS_CONTRACT),
   entryOf(SANDBOX_WRITER_CONTRACT),
   entryOf(IMPORT_LIST_CONTRACT),
+  entryOf(CODEHOST_PULLS_CONTRACT),
 ];
