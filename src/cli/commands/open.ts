@@ -37,6 +37,7 @@ import { urgentFirstPrompt, type WakeAsk } from '../../wake/asks.ts';
 import { WakePrompts } from '../../wake/prompts.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { admitBusyText, admitTab, dropTabHold } from '../headroom.ts';
+import { hookHealOf, missingHostHooks } from '../hook-drift-check.ts';
 import { cacheBinOf, childEnvOf, hostNameOf, launcherOf, launchHostOf, modeVariablesOf, recordHostNameOf, tabOpenerOf } from '../host.ts';
 import { findTeam, issueText, loadedConfig, openKit, reloadTeamConfig, requireConfig, rosterOf, sessionIdOf, teamZone, type Kit } from '../kit.ts';
 import { liveRunHostNameOf, liveRunOf, liveRunText, unknownRunText } from '../live-run.ts';
@@ -282,6 +283,7 @@ export async function openSession(caller: CliRuntime, kit: Kit, config: KitConfi
   const runtime = await ownHostRun(caller, kit, id);
   const name = roster.nameOf(id) ?? id;
   await refuseLiveRun(runtime, kit, roster, id, name);
+  await refuseHooklessHost(runtime, config, team, id, name);
   const store = new RefreshStore(runtime.files, kit.paths);
   const from = await rehiredOn(store, rehiredFrom((await new HiringLog(runtime.files, kit.paths.hires).read()).records, id), id);
   const sessionLog = new SessionLog(runtime.files, kit.paths.sessionLog);
@@ -363,6 +365,30 @@ async function reopenOf(runtime: CliRuntime, config: KitConfig, closed: CloseRec
     return { verdict: { kind: 'fresh', detail: `${folder}, the folder it ran in, is gone` }, folder: project };
   }
   return { verdict: await hostSessionVerdict(runtime, config.hiring, closed.hostSession, folder), folder };
+}
+
+/**
+ * Refuses to start session `id`, named `name`, on a host where teamrig's hooks would not run (T7713): one the team's
+ * `hosts` does not list, whose every hook line is refused (host-choice.ts), so its guards block each tool call; or one
+ * whose hooks file of the person's holds none of teamrig's hooks (a host installed after teamrig, a hand edit), so the
+ * session runs with no guard and writes no record. The run's host is the one ownHostRun chose, else the first the team lists.
+ */
+async function refuseHooklessHost(runtime: CliRuntime, config: KitConfig, team: string, id: string, name: string): Promise<void> {
+  const hostId = runtime.hostId ?? config.hosts[0] ?? DEFAULT_HOST;
+  const host = hostNameOf(runtime);
+  if (!config.hosts.includes(hostId)) {
+    throw new RefusedError(
+      `${name} (session ${id}) would start in ${host}, which the team's hosts (${config.hosts.join(', ')}) does not list, so ${KIT_NAME}'s hooks would be off in it and its guards would block every tool call: ` +
+        `add "${hostId}" to hosts in the team config, or open it in a listed host with --host`,
+    );
+  }
+  const missing = await missingHostHooks(runtime, hostId, team);
+  if (missing !== undefined) {
+    throw new RefusedError(
+      `${name} (session ${id}) would start in ${host} without ${KIT_NAME}'s hooks, so no guard would run: ${missing.file} ${missing.why}. ` +
+        `Heal it with ${hookHealOf(missing.listed)} (the owner's step: it writes the person's hooks file), then open it again`,
+    );
+  }
 }
 
 /**

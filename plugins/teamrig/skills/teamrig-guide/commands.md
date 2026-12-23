@@ -5940,6 +5940,13 @@ start hook timed out, so the record was never rewritten), a tab teamrig's launch
 the earliest one, so it is refused all the same; a later tab of that session is told to stop at its start, and
 [teamrig close](#teamrig-close) ends it.
 
+It refuses a session on a host where teamrig's hooks would not run, and starts nothing: a host the team's `hosts` does
+not list, whose every hook line is refused (add it to `hosts`, or open the session in a listed one with `--host`), and
+a host whose hooks live in a file of the person's where that file is missing,
+unreadable or holds none of teamrig's hooks, so no guard would run: the refusal names the file and the heal,
+`teamrig setup hooks --host <name> --yes`, the owner's step. A file that holds some of them, behind after an update,
+refuses nothing: `check` warns of it (HOOK-DRIFT). A run from a source checkout checks only the list.
+
 A session the lead closed while idle ([teamrig close](#teamrig-close)) goes on in its last Claude Code session (`claude --resume`) when that is small and
 recent enough by the `--resume` limits below, with a first prompt to read its inbox and list again; else it opens
 fresh and the OPENED line says why. It resumes in the folder its close logged, where Claude Code filed its transcript
