@@ -1,9 +1,9 @@
 /**
- * GH-DRIFT (T3205): a GitHub thread whose labels disagree with what is happening on it, so a contributor reading the
+ * GH-DRIFT (T3205): a thread whose labels disagree with what is happening on it, so a contributor reading the
  * issue is misled (issue #922: a pull request was open on it while it still showed `status:open`). Pure: the writing
  * sync finds the drift in the issues and pull requests it read and keeps it in its own state file under the sync's
- * lock (src/cli/commands/issue-drift.ts), and `check` shows each row to the lead with no GitHub call
- * (src/cli/github-drift-check.ts).
+ * lock (src/cli/commands/issue-drift.ts), and `check` shows each row to the lead with no call to the tracker
+ * (src/cli/thread-drift-check.ts).
  */
 
 import { isRecord } from '../core/guards.ts';
@@ -11,8 +11,9 @@ import { parseObject, toJsonlLine, VERSION_FIELD } from '../core/jsonl.ts';
 import type { HostIssue } from '../issues/issue.ts';
 import type { HostPull } from '../issues/pull.ts';
 import { STATUS_LABEL_PREFIX, STATUS_LABELS } from '../issues/status-push.ts';
+import { isOutsidePerson } from './contributors.ts';
 import { issueRef } from './map.ts';
-import { isInsideAuthor, isOurAuthor, type OurLogins } from './trust.ts';
+import { isInsideAuthor, type OurLogins } from './trust.ts';
 
 /** The kinds of drift found on an issue: `linked-pull`, an open one an open pull request closes that does not show `status:in review`. */
 export const ISSUE_DRIFT_KINDS = ['linked-pull'] as const;
@@ -53,7 +54,7 @@ export interface DriftRead {
   readonly pulls: ReadonlySet<string>;
 }
 
-/** The drift on one issue as read: none on a closed one. GitHub matches label names without case, so this does too. */
+/** The drift on one issue as read: none on a closed one. Label names are matched without case. */
 export function issueDrift(issue: HostIssue): IssueDrift[] {
   if (issue.state !== 'open' || issue.linkedPulls === 0) {
     return [];
@@ -65,16 +66,14 @@ export function issueDrift(issue: HostIssue): IssueDrift[] {
   return [{ repo: issue.repo, ref: issueRef(issue.repo, issue.number), kind: 'linked-pull', shown, assigned: issue.assignees.length > 0 }];
 }
 
-/** The account kind of a person; a pull request an app opens (`Bot`: a dependency update) is labelled by the app. */
-const PERSON = 'User';
-
 /**
  * The drift on one pull request as read: an open one by a person outside the repository and the team (`ours`) with
- * no label, so no maintainer took it in. A draft counts too: it waits on the same intake.
+ * no label, so no maintainer took it in. A draft counts too: it waits on the same intake. One an app opened (a
+ * dependency update) is left out, as the app labels it.
  */
 export function pullDrift(pull: HostPull, ours: OurLogins): PullDrift[] {
-  const inside = isInsideAuthor(pull.authorAssociation) || isOurAuthor(pull.authorAssociation, pull.author, ours);
-  if (pull.state !== 'open' || pull.authorKind !== PERSON || inside || pull.labelCount > 0) {
+  const outside = isOutsidePerson(pull, ours) && !isInsideAuthor(pull.authorAssociation);
+  if (pull.state !== 'open' || !outside || pull.labelCount > 0) {
     return [];
   }
   return [{ repo: pull.repo, ref: issueRef(pull.repo, pull.number), kind: 'pull-unlabelled' }];

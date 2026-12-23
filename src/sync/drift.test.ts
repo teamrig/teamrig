@@ -1,19 +1,39 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HostPull } from '../issues/pull.ts';
-import { ghPull, type PullSpec } from '../testing/fake-gh.ts';
 import { testHostIssue } from '../testing/host-issue.ts';
 import { driftKey, driftText, formatDrift, issueDrift, parseDrift, pullDrift, stepDrift, type DriftRead, type IssueDrift, type PullDrift } from './drift.ts';
-import { pullOf } from './pulls.ts';
 
 const row = (overrides: Partial<IssueDrift> = {}): IssueDrift => ({ repo: 'acme/web', ref: 'gh:acme/web#9', kind: 'linked-pull', shown: ['status:open'], assigned: false, ...overrides });
 const pullRow = (overrides: Partial<PullDrift> = {}): PullDrift => ({ repo: 'acme/web', ref: 'gh:acme/web#12', kind: 'pull-unlabelled', ...overrides });
 
-/** An open pull request by a person outside the repository, read through the shipped parser. */
-function outsidePull(spec: PullSpec = {}): HostPull {
-  const read = pullOf(ghPull('acme/web', 12, { authorAssociation: 'CONTRIBUTOR', author: 'stranger', ...spec }), 'acme/web');
-  assert.ok(read !== null);
-  return read;
+/** An open pull request no one labelled, by a person outside the repository. */
+function outsidePull(overrides: Partial<HostPull> = {}): HostPull {
+  return {
+    repo: 'acme/web',
+    number: 12,
+    title: 'Fix the login',
+    url: 'https://github.com/acme/web/pull/12',
+    state: 'open',
+    draft: false,
+    createdAt: '2030-01-01T00:00:00Z',
+    updatedAt: '2030-01-01T00:00:00Z',
+    mergedAt: undefined,
+    closedAt: undefined,
+    authorAssociation: 'CONTRIBUTOR',
+    author: 'stranger',
+    authorKind: 'User',
+    posts: [],
+    labelCount: 0,
+    head: 'fix-login',
+    fork: true,
+    mergeable: 'mergeable',
+    checks: 'passing',
+    review: 'none',
+    failedJobs: [],
+    closes: [],
+    ...overrides,
+  };
 }
 
 const OURS: ReadonlySet<string> = new Set(['teammate']);
@@ -39,13 +59,13 @@ describe('issueDrift (T3205)', () => {
 describe('pullDrift', () => {
   it('flags an open outside pull request no one labelled, a draft too', () => {
     assert.deepEqual(pullDrift(outsidePull(), OURS), [pullRow()]);
-    assert.deepEqual(pullDrift(outsidePull({ authorAssociation: 'NONE', isDraft: true }), OURS), [pullRow()]);
+    assert.deepEqual(pullDrift(outsidePull({ authorAssociation: 'NONE', draft: true }), OURS), [pullRow()]);
   });
 
   it('leaves out a labelled one, a closed or merged one, and one an app opened', () => {
-    assert.deepEqual(pullDrift(outsidePull({ labels: 1 }), OURS), []);
-    assert.deepEqual(pullDrift(outsidePull({ state: 'CLOSED' }), OURS), []);
-    assert.deepEqual(pullDrift(outsidePull({ state: 'MERGED' }), OURS), []);
+    assert.deepEqual(pullDrift(outsidePull({ labelCount: 1 }), OURS), []);
+    assert.deepEqual(pullDrift(outsidePull({ state: 'closed' }), OURS), []);
+    assert.deepEqual(pullDrift(outsidePull({ state: 'merged' }), OURS), []);
     assert.deepEqual(pullDrift(outsidePull({ authorKind: 'Bot', author: 'dependabot' }), OURS), []);
   });
 
