@@ -1961,6 +1961,12 @@ changed GitHub answers "not modified", which costs no rate limit. Only when some
 `teamrig issue sync --auto`. After a sync that failed it waits 15 minutes for the next, and a repository it cannot
 ask is synced every 15 minutes, so its failure still reaches the lead.
 
+Every `github.securityReadMinutes` (30 by default, 0 off) it also reads each repository's open private security
+advisories and secret-scanning alerts, which change no issue or pull request: each one no read told before goes, by
+id or number alone, as one woken line to `roles.securityReviewer` (else the lead), with one owner page per run. Until a
+repository has an advisory recorded, only reports still in triage are told. A read gone blind (the token lost its
+advisories read) or failed is told to the lead once. Its state is in `state/connectors/github/security-reads.json`.
+
 It holds `state/connectors/github/watch.json` with its process id and kit version and renews it each round, so one runs per
 team: a second prints `HELD` and stops. A hook of a newer kit takes an older watch's lease over and starts the new
 code, so an update reaches the watch at the next turn's end. It stops on its own (a `STOP` line says why) once no

@@ -44,6 +44,7 @@ Add a `github` block to the team config (`~/.teamrig/teams/<team>/config.json`):
 | `areaOwners` | Optional. A label to a session, such as `"area:cli": "cli"`: an issue with that label goes to the session of its area, whatever its repository. Matched without case; when an issue carries several, the first listed here wins. `teamrig issue label` makes a label listed here that a repository lacks, in one area colour and description. |
 | `closedDays` | How many days back closed issues are read, to finish their tasks. Default 14. |
 | `probeSeconds` | How often it asks GitHub whether a repository changed, in seconds: 0, or 30 to 3600. Default 60; 0 leaves the sync to `teamrig issue sync --yes`. |
+| `securityReadMinutes` | How often the watch reads each repository's private security reports and secret-scanning alerts ([below](#private-security-reports)), in minutes: 0 to 1440. Default 30; 0 turns the read off. A lead key. |
 | `acceptLabel` | Optional. The label that lets an issue by someone outside the repository become a task ([below](#whose-issues-become-tasks)). Default `teamrig`. |
 
 Who owns a new issue's task: the session of its first assignee listed in `owners`; else the session of its first
@@ -98,6 +99,7 @@ Give the token only what the commands you run need:
 | `teamrig issue intake` | **Pull requests: Read-only** (the paths a pull request changes) |
 | `teamrig github advisory collaborators` | **Repository security advisories: Read-only** for the preview, **Repository security advisories: Read and write** with `--yes` |
 | `teamrig github advisory accept` | **Repository security advisories: Read-only** for the preview, **Repository security advisories: Read and write** with `--yes` |
+| `teamrig issue watch` (its [private security reports](#private-security-reports) read) | **Repository security advisories: Read-only** and **Secret scanning alerts: Read-only** |
 
 ### Why one token per owner
 
@@ -454,6 +456,23 @@ open, is closed and reopened, or loses the label and gets it again never pages a
 most 3 such issues; anyone can open issues with the form, so the rest of a burst go to the lead in one line and one
 page that count them and name their refs (ten at most), and their sessions are not told. When no page goes, the lead
 is woken with why.
+
+### Private security reports
+
+A private vulnerability report or a secret-scanning alert changes no issue or pull request, so the watch's probes never
+see one. Every `securityReadMinutes` (30) the watch reads each listed repository's open security advisories (in triage
+or draft) and open secret-scanning alerts. Each one no earlier read told goes, by its GHSA id or alert number alone,
+never its text, as one woken line to the team's `roles.securityReviewer` (else the lead), and the owner gets one page
+for the whole run. A report is told once ever: one closed and reopened is not told again. Until a repository has a
+first advisory recorded, a read tells only the reports still in triage, unanswered; drafts, opened or accepted by a
+maintainer, are recorded without a line, so a team's backlog never arrives as a flood. Every open secret-scanning
+alert is told, the first read's too. When no page goes, the lead is woken with why.
+
+GitHub lists only the advisories a token may see, with no refusal, so a token that lost **Repository security
+advisories: Read-only** reads an empty list, never an error. When a read that held open advisories comes back empty,
+the watch reads one of them alone: if the token no longer sees it, the lead is told once that the advisories are
+hidden from teamrig. A read that fails, and secret-scanning alerts the token may not read, are told to the lead once
+too, and again only after they read in between. `"probeSeconds": 0` stops the watch, and with it this read.
 
 ## Answer times
 
