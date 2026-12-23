@@ -1444,9 +1444,17 @@ export interface QueueConfig {
   /**
    * In `pipeline` admission, a heavy queued step joins another heavy one already sharing the host only while at least
    * this % of the host's CPU time is idle (read over 2 seconds), as two test runs fanned out over every core slow each
-   * other until their time limits fire; a heavy step alone on the host never waits on CPU; 0 reads no CPU.
+   * other until their time limits fire; 0 reads no CPU, for busyIdleCpuPct too.
    */
   readonly heavyIdleCpuPct: number;
+  /**
+   * A small queued step, or a heavy one with no other heavy step beside it, waits while less than this % of the host's
+   * CPU time is idle (read over 2 seconds), whatever program keeps it busy, for cpuWaitMinutes at most; 0 turns this
+   * wait off.
+   */
+  readonly busyIdleCpuPct: number;
+  /** The longest a queued step waits on busyIdleCpuPct, counted from its first such wait; it then starts on the busy host. */
+  readonly cpuWaitMinutes: number;
   /**
    * The kinds of queued step (`teamrig queue --kind`) whose runner starts a worker per core, such as a test suite or a
    * push or merge running the local gate: in `pipeline` admission a heavy step of one of them waits while another

@@ -1719,7 +1719,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       under pipeline at most delivery.queue.maxSmallParallel at once, and is killed after
       delivery.queue.smallMaxRunMinutes (--max-minutes up to it). A step without --small shares the host as a heavy step under
       delivery.queue.admission pipeline (the default), at most delivery.queue.maxHeavyParallel at once,
-      joining another only while delivery.queue.heavyIdleCpuPct of the host's CPU is idle, and one of delivery.queue.allCoreKinds never another such step; under serial, with --exclusive (a step that must run alone; never with --small), or as a --kind merge, ship or deploy step (never with --small) or a push one (its pre-push gate; not with --small), it takes the whole host and waits for every
+      joining another only while delivery.queue.heavyIdleCpuPct of the host's CPU is idle, and one of delivery.queue.allCoreKinds never another such step; any other step waits, at most
+      delivery.queue.cpuWaitMinutes, while less than delivery.queue.busyIdleCpuPct of the CPU is idle; under serial, with --exclusive (a step that must run alone; never with --small), or as a --kind merge, ship or deploy step (never with --small) or a push one (its pre-push gate; not with --small), it takes the whole host and waits for every
       step sharing it to end, and a step waiting behind it is told which. --light (a merge that mostly waits on remote
       checks): starts at once holding nothing, as if stepped away; its command runs teamrig step-back before local work,
       which takes the whole host in its turn, and step-away after (never with --small, --exclusive or --pre-push). --pre-push (a git pre-push hook's checks): on a clean tree

@@ -681,7 +681,7 @@ async function refuseStaleInstall(runtime: CliRuntime, kind: StepKind, folder: s
  * shares the host with other small steps, holding its need or `smallReserveMb`, in a line of its own under `pipeline`
  * (never behind a heavy step) and at most `maxSmallParallel` at once; a heavy step shares it too under
  * `pipeline` admission, at most `maxHeavyParallel` at once and joining another only while `heavyIdleCpuPct` of the
- * host's CPU is idle (`hostLockOf`'s CPU gate), and takes the lock, waiting for every share to end, under
+ * host's CPU is idle (`hostLockOf`'s CPU gate, which holds any other step a bounded time on a host with next to none idle), and takes the lock, waiting for every share to end, under
  * `serial` or with `--exclusive`. A small step is killed after `smallMaxRunMinutes` instead, and its `--max-minutes`
  * goes no higher. Once the shell that started it ends (Claude Code's
  * reaper ends a Bash tool's shell alone), it kills a running step, records exit 129 and frees the lock; a waiting step

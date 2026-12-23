@@ -2,14 +2,17 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
-import { CPU_READ_GAP_MS, CpuGate, idlePctBetween, nodeHostCpu, type CpuTimes, type HostCpu } from './cpu.ts';
+import { CPU_READ_GAP_MS, CpuGate, idlePctBetween, nodeHostCpu, type CpuGateConfig, type CpuTimes, type HostCpu } from './cpu.ts';
+
+/** The gate's keys in these specs: the config defaults, with no all-core kind. */
+const GATE: CpuGateConfig = { heavyIdleCpuPct: 25, busyIdleCpuPct: 10, cpuWaitMinutes: 5, allCoreKinds: [] };
 
 describe('CpuGate', () => {
   it('finds room when the idle share between two reads reaches the need', async () => {
     const clock = new FakeClock();
     const cpu = new FakeHostCpu(25);
 
-    const look = await new CpuGate(cpu, clock.sleep, 25, []).look();
+    const look = await new CpuGate(cpu, clock.sleep, GATE).look();
 
     assert.deepEqual(look, { kind: 'room', idlePct: 25 });
     assert.deepEqual(clock.sleeps, [CPU_READ_GAP_MS]);
@@ -17,13 +20,13 @@ describe('CpuGate', () => {
   });
 
   it('holds a step back on a host busier than the need, naming the idle share and the need', async () => {
-    const look = await new CpuGate(new FakeHostCpu(24), new FakeClock().sleep, 25, []).look();
+    const look = await new CpuGate(new FakeHostCpu(24), new FakeClock().sleep, GATE).look();
 
-    assert.deepEqual(look, { kind: 'cpu', idlePct: 24, needPct: 25 });
+    assert.deepEqual(look, { kind: 'cpu', key: 'heavyIdleCpuPct', idlePct: 24, needPct: 25 });
   });
 
   it('reads each look afresh, so a host that calms down lets the step in', async () => {
-    const gate = new CpuGate(new FakeHostCpu(80).idles(5, 10), new FakeClock().sleep, 25, []);
+    const gate = new CpuGate(new FakeHostCpu(80).idles(5, 10), new FakeClock().sleep, GATE);
 
     assert.equal((await gate.look()).kind, 'cpu');
     assert.equal((await gate.look()).kind, 'cpu');
@@ -34,7 +37,7 @@ describe('CpuGate', () => {
     const clock = new FakeClock();
     const cpu = new FakeHostCpu(0);
 
-    assert.deepEqual(await new CpuGate(cpu, clock.sleep, 0, []).look(), { kind: 'room', idlePct: 100 });
+    assert.deepEqual(await new CpuGate(cpu, clock.sleep, { ...GATE, heavyIdleCpuPct: 0 }).look(), { kind: 'room', idlePct: 100 });
     assert.equal(cpu.reads, 0);
     assert.deepEqual(clock.sleeps, []);
   });
@@ -42,17 +45,34 @@ describe('CpuGate', () => {
   it('finds room when the CPU time did not move between the reads, as nothing shows the host busy', async () => {
     const still: HostCpu = { times: (): CpuTimes => ({ idleMs: 500, totalMs: 1000 }) };
 
-    assert.deepEqual(await new CpuGate(still, new FakeClock().sleep, 25, []).look(), { kind: 'room', idlePct: 100 });
+    assert.deepEqual(await new CpuGate(still, new FakeClock().sleep, GATE).look(), { kind: 'room', idlePct: 100 });
   });
 
+  it('needs only busyIdleCpuPct in a busy look, naming its key, for the config\'s wait at most (T7734)', async () => {
+    const gate = new CpuGate(new FakeHostCpu(10).idles(9), new FakeClock().sleep, GATE);
+
+    assert.deepEqual(await gate.busyLook(), { kind: 'cpu', key: 'busyIdleCpuPct', idlePct: 9, needPct: 10 });
+    assert.deepEqual(await gate.busyLook(), { kind: 'room', idlePct: 10 });
+    assert.equal(gate.busyWaitMs, 5 * 60_000);
+  });
+
+  for (const off of [{ heavyIdleCpuPct: 0 }, { busyIdleCpuPct: 0 }]) {
+    it(`reads no CPU in a busy look with ${JSON.stringify(off)} (T7734)`, async () => {
+      const cpu = new FakeHostCpu(0);
+
+      assert.equal((await new CpuGate(cpu, new FakeClock().sleep, { ...GATE, ...off }).busyLook()).kind, 'room');
+      assert.equal(cpu.reads, 0);
+    });
+  }
+
   it('says a step takes every core only for a listed kind, never for another or an unknown kind (T6513)', () => {
-    const gate = new CpuGate(new FakeHostCpu(80), new FakeClock().sleep, 25, ['test', 'merge']);
+    const gate = new CpuGate(new FakeHostCpu(80), new FakeClock().sleep, { ...GATE, allCoreKinds: ['test', 'merge'] });
 
     assert.equal(gate.takesEveryCore('test'), true);
     assert.equal(gate.takesEveryCore('merge'), true);
     assert.equal(gate.takesEveryCore('build'), false);
     assert.equal(gate.takesEveryCore(undefined), false);
-    assert.equal(new CpuGate(new FakeHostCpu(80), new FakeClock().sleep, 25, []).takesEveryCore('test'), false);
+    assert.equal(new CpuGate(new FakeHostCpu(80), new FakeClock().sleep, GATE).takesEveryCore('test'), false);
   });
 });
 
