@@ -3183,11 +3183,15 @@ REQUESTED R4: db-write on local app.orders for T12; next: teamrig exec dry-run R
 
 The reviewer gets an inbox line. A file with problems is refused with every problem at once.
 
+The request also stores the file each program leads to, links followed: its real path and SHA-256. A program that cannot
+be read is refused.
+
 ### teamrig exec dry-run
 
 Runs the request's read-only dry run with its read variables only, and logs its exit, output file and output
 SHA-256 for the reviewer. A request with no dry run (a preview instead) has none to run; a reviewed one is refused.
-Like `exec run`, it starts only under the approved runtime ([exec node-pin](#teamrig-exec-node-pin)).
+Like `exec run`, it starts only under the approved runtime ([exec node-pin](#teamrig-exec-node-pin)), and only while the
+program is still the file the request bound.
 
 Flags: none.
 
@@ -3208,7 +3212,7 @@ DRY RUN R4: exit 0; output /home/you/.teamrig/teams/shop/exec/out/R4-dry.log (SH
 
 Without an id, each request and its stage (waits for its dry run, waits for review, approved until when, ran, refused),
 then each runtime pin's (see [exec node-pin](#teamrig-exec-node-pin)). With `R<n>`, the whole request as the reviewer
-reads it: the command, its binding, variables, case, dry run and reviews. With `P<n>`, the runtime pin: its path,
+reads it: the command, each program's real path and SHA-256, its binding, variables, case, dry run and reviews. With `P<n>`, the runtime pin: its path,
 SHA-256 and version, and the check to make before approving it.
 
 Flags:
@@ -3302,9 +3306,11 @@ ESCALATED R4 by lead to the owner (owner): deletes derived rows: owner gate
 
 ### teamrig exec run
 
-Runs an approved request once, before its approval expires. It checks the binding (commit, lockfile) and the
-variables again first, so nothing runs that the reviewer did not see; the logged start uses up the approval, so a
-second run is refused. The output is redacted, written whole to a file (`exec/out/R<n>-run.log` in the team's
+Runs an approved request once, before its approval expires. It checks the binding (commit, lockfile, the program's real
+path and SHA-256) and the variables again first, and starts the program by the real path it checked; the logged start
+uses up the approval, so a second run is refused. A program updated since the request, or a request from before teamrig
+bound its program's file, is refused: file a new request. The hash covers the program's own file only, not installed
+packages git ignores (`node_modules`), shared libraries or what a wrapper script or shim starts. The output is redacted, written whole to a file (`exec/out/R<n>-run.log` in the team's
 folder) and logged with its SHA-256.
 
 Flags: none.
