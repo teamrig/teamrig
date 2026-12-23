@@ -1,8 +1,9 @@
 import type { CloseReason, IssueTarget } from '../plugin-api/index.ts';
-import type { CodeHostPullsWorld, Filing, ImportListWorld, Listing, Remark, TrackerReadsWorld, TrackerWorld, WorldIssue } from '../conformance/index.ts';
+import type { CodeHostLandingWorld, CodeHostPullsWorld, Filing, ImportListWorld, Listing, Remark, TrackerReadsWorld, TrackerWorld, WorldIssue } from '../conformance/index.ts';
 import type { GhRequest, GhResult, GhRunner } from '../adapters/connectors/github/gh.ts';
 import { LIST_PAGE_SIZE, LIST_QUERIES } from '../adapters/connectors/github/queries.ts';
 import { fieldsOf, NOT_FOUND, ok, valuesOf } from './gh-lines.ts';
+import { GitHubLandingWorld } from './github-landing-world.ts';
 import { GitHubPullsWorld } from './github-pulls-world.ts';
 
 /** One issue as the GitHub REST API holds it. */
@@ -70,7 +71,7 @@ function searchAsked(fields: readonly [string, string][]): SearchAsked | undefin
  * One repository on GitHub, faked behind `gh api` as the GitHub connector calls it: the REST lines that open an issue,
  * comment on it, read its comments, replace its body (their text a JSON body on stdin, or `-f` fields), close it, add and take off its labels and assignees, and read a label;
  * and the GraphQL pages of its open and closed issues the import lists. The lines that read its pull requests go to
- * a part of their own (github-pulls-world.ts). It holds
+ * a part of their own (github-pulls-world.ts), and those that land one to another (github-landing-world.ts). It holds
  * what those lines change, as GitHub does, so the tracker contract reads the result past the port. GitHub's own
  * answers are kept where the contract can see them: a write on an issue it does not hold, and a label taken off an
  * issue that does not carry it, answer Not Found; a login that may not be assigned is left out with no error. Any
@@ -83,6 +84,7 @@ export class GitHubWorld implements GhRunner {
   private readonly labels = new Set<string>();
   private readonly people = new Set<string>();
   private readonly pulls: GitHubPullsWorld;
+  private readonly landings: GitHubLandingWorld;
   private last = 0;
 
   readonly repo: string;
@@ -90,6 +92,7 @@ export class GitHubWorld implements GhRunner {
   constructor(repo: string) {
     this.repo = repo;
     this.pulls = new GitHubPullsWorld(repo, () => this.nextNumber());
+    this.landings = new GitHubLandingWorld(repo, () => this.nextNumber());
   }
 
   run(request: GhRequest): Promise<GhResult> {
@@ -168,6 +171,11 @@ export class GitHubWorld implements GhRunner {
   /** The code host pulls contract's view of this repository: pull requests and issues a person opened, numbered together. */
   pullsWorld(): CodeHostPullsWorld {
     return { repo: this.repo, openPull: (pull) => this.pulls.open(pull), fileIssue: (title) => this.file(title, '', []) };
+  }
+
+  /** The code host landing contract's view of this repository: pull requests a person opened to be approved and landed. */
+  landingWorld(): CodeHostLandingWorld {
+    return this.landings.world((title) => this.file(title, '', []));
   }
 
   /** The next number of the repository, which GitHub gives an issue or a pull request alike. */
@@ -258,7 +266,7 @@ export class GitHubWorld implements GhRunner {
   }
 
   private answer(args: readonly string[], input: string | undefined): GhResult {
-    const pull = this.pulls.answer(args);
+    const pull = this.pulls.answer(args) ?? this.landings.answer(args);
     if (pull !== undefined) {
       return pull;
     }
