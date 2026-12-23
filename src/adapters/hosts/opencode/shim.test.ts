@@ -617,45 +617,36 @@ describe('the generated OpenCode plugin', () => {
     });
   });
 
-  it('keeps at most 256 judged call records per session and evicts the oldest', async () => {
-    await withHarness(async (harness) => {
-      harness.mode({ kind: 'reply', reply: { verdict: { kind: 'allow' } } });
-      const ids = Array.from({ length: 257 }, (_, index) => `call-bound-${index}`);
-      for (let start = 0; start < ids.length; start += 32) {
-        await Promise.all(ids.slice(start, start + 32).map((id) => harness.run('execute.before', TOOL_BEFORE('shell', { command: 'echo SAME' }, id))));
-      }
-      const beforeNewest = harness.calls().length;
-      const newest: Record<string, unknown> = {
-        sessionID: 's1',
-        action: 'shell',
-        resources: ['echo SAME'],
-        effect: 'allow',
-        source: { type: 'tool', id: ids[256] },
-      };
-      await harness.run('permission.evaluate', newest);
-      assert.equal(harness.calls().length, beforeNewest, 'the newest judged call started the launcher again');
-      assert.equal(newest['effect'], 'allow');
-      harness.mode({ kind: 'reply', reply: { verdict: { kind: 'weird' } } });
-      let evicted = 0;
-      for (const id of ids.slice(0, 32)) {
-        const before = harness.calls().length;
-        const evaluated: Record<string, unknown> = {
-          sessionID: 's1',
-          action: 'shell',
-          resources: ['echo SAME'],
-          effect: 'allow',
-          source: { type: 'tool', id },
+  it('keeps judged call records up to its bound per session and evicts only the oldest', async () => {
+    const maxJudged = 4;
+    await withHarness(
+      async (harness) => {
+        const evaluate = async (id: string): Promise<{ readonly effect: unknown; readonly started: number }> => {
+          const before = harness.calls().length;
+          const event: Record<string, unknown> = {
+            sessionID: 's1',
+            action: 'shell',
+            resources: ['echo SAME'],
+            effect: 'allow',
+            source: { type: 'tool', id },
+          };
+          await harness.run('permission.evaluate', event);
+          return { effect: event['effect'], started: harness.calls().length - before };
         };
-        await harness.run('permission.evaluate', evaluated);
-        if (evaluated['effect'] === 'deny') {
-          evicted += 1;
-          assert.equal(harness.calls().length > before, true);
-        } else {
-          assert.equal(harness.calls().length, before);
+        harness.mode({ kind: 'reply', reply: { verdict: { kind: 'allow' } } });
+        // One more call than the bound, one after another, so the first is the oldest.
+        const kept = Array.from({ length: maxJudged }, (_, index) => `call-kept-${index}`);
+        for (const id of ['call-oldest', ...kept]) {
+          await harness.run('execute.before', TOOL_BEFORE('shell', { command: 'echo SAME' }, id));
         }
-      }
-      assert.equal(evicted, 1, 'the oldest judged call was not evicted at the 256 bound');
-    });
+        harness.mode({ kind: 'reply', reply: { verdict: { kind: 'weird' } } });
+        for (const id of kept) {
+          assert.deepEqual(await evaluate(id), { effect: 'allow', started: 0 }, `${id} was judged again`);
+        }
+        assert.deepEqual(await evaluate('call-oldest'), { effect: 'deny', started: 1 }, 'the oldest judged call was not evicted at the bound');
+      },
+      { maxJudged },
+    );
   });
 
   it('mutates the event input of execute.before when a guard rewrites the call', async () => {
