@@ -40,6 +40,8 @@ export { TRACKER_READS_CONTRACT, type Filing, type Remark, type TrackerReadsCase
 export { nothingReads, READS_LIES, referenceReads, yesReads, type ReadsLie, type ReadsOptions } from './connector/reads-reference.ts';
 export { IMPORT_LIST_CONTRACT, type ImportListCase, type ImportListPort, type ImportListSubject, type ImportListWorld, type Listing } from './connector/import-list.ts';
 export { LIST_LIES, nothingList, referenceList, yesList, type ListLie, type ListOptions } from './connector/import-list-reference.ts';
+export { CODEHOST_PULLS_CONTRACT, type ChangedFile, type CodeHostPullsCase, type CodeHostPullsPort, type CodeHostPullsSubject, type CodeHostPullsWorld, type FailedCheck, type FiledPull, type PullFiling } from './connector/pulls.ts';
+export { nothingPulls, PULLS_LIES, referencePulls, yesPulls, type PullsLie, type PullsOptions } from './connector/pulls-reference.ts';
 export { LAUNCHER_CONTRACT, nothingLauncher, yesLauncher, type LauncherCase, type LauncherOf, type LauncherSubject, type LauncherWorld, type WorldIdentity } from './host/launcher.ts';
 
 /**
