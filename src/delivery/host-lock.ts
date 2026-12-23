@@ -9,7 +9,7 @@ import { KIT_VERSION } from '../core/version.ts';
 import type { TimeZone } from '../core/zone.ts';
 import { AdmitFile } from './admit-file.ts';
 import { admissionOrder, classOf, placeInLine, type AdmissionRules, type AdmissionSource } from './admission.ts';
-import type { CpuGate, CpuLook, CpuShort } from './cpu.ts';
+import { startIdleOfLook, type CpuGate, type CpuLook, type CpuShort, type StartIdleCpu } from './cpu.ts';
 import { charge, DEFAULT_EXPECTED_MINUTES, EMPTY_TURNS, endedAtOf, endedText, isNewerTurns, parseTurns, settle, turnsFor, turnsText, type OpenCharge, type TurnsState } from './class-turns.ts';
 import { shortText, type CommitShort, type MemoryGate, type MemoryLook, type MemoryShort } from './memory-gate.ts';
 import { isLineRequest, sharesShipSlot, takesShipSlot, type LineRequest, type RequestSource } from './process-request.ts';
@@ -391,11 +391,12 @@ export type LockWait =
   | CutoffWait;
 
 /**
- * A lock taken, `sharing` set when it is a share of the host (a small step's, or a heavy one's); what the step still waits on; or its ticket
- * withdrawn from the line, so the step must not run.
+ * A lock taken, `sharing` set when it is a share of the host (a small step's, or a heavy one's), with the host's idle
+ * CPU in the look that let the step in; what the step still waits on; or its ticket withdrawn from the line, so the
+ * step must not run.
  */
 export type Taking =
-  | { readonly kind: 'taken'; readonly lock: HostLockInfo; readonly sharing?: Sharing }
+  | ({ readonly kind: 'taken'; readonly lock: HostLockInfo; readonly sharing?: Sharing } & StartIdleCpu)
   | { readonly kind: 'busy'; readonly holder: LockWait }
   | { readonly kind: 'withdrawn' };
 
@@ -1162,7 +1163,7 @@ export class HostLock {
     const reports = new WaitReports(onWait, this.ports.zone);
     try {
       const waited = await this.waitInLine(ticket, patience, pollMs, reports, ask, stop);
-      const result = waited.kind === 'taken' && waited.sharing === undefined ? await this.drain(waited.lock, ticket, patience, reports, ask, stop) : waited;
+      const result = waited.kind === 'taken' && waited.sharing === undefined ? await this.drain(waited, ticket, patience, reports, ask, stop) : waited;
       return result.kind === 'taken' ? await this.commit(result, ticket) : result;
     } finally {
       await this.ports.files.remove(join(this.queue, ticket.name));
@@ -1693,8 +1694,9 @@ export class HostLock {
    * withdrawn meanwhile. A lock that waited is renewed, so its step gets its whole time. Once `stop` aborts it releases
    * the lock and rejects with the stop's reason.
    */
-  private async drain(lock: HostLockInfo, ticket: OwnTicket, patience: Patience, reports: WaitReports, ask: StepAsk, stop: AbortSignal | undefined): Promise<Taking> {
+  private async drain(taken: Extract<Taking, { kind: 'taken' }>, ticket: OwnTicket, patience: Patience, reports: WaitReports, ask: StepAsk, stop: AbortSignal | undefined): Promise<Taking> {
     const { clock, sleep } = this.ports;
+    const { lock } = taken;
     const expiry = Date.parse(lock.expiresAt);
     let waited = false;
     for (;;) {
@@ -1704,7 +1706,7 @@ export class HostLock {
       }
       const shares = await this.liveShares();
       if (shares.length === 0) {
-        return { kind: 'taken', lock: waited ? await this.renew(lock) : lock };
+        return waited ? { kind: 'taken', lock: await this.renew(lock) } : taken;
       }
       const holder: LockWait = { kind: 'draining', shares };
       ticket.waitedOn = holder;
@@ -1888,6 +1890,7 @@ export class HostLock {
     }
     const heavy = hold.kind === 'heavy';
     const besideHeavy = heavy && others.some(isHeavyShare);
+    let startIdle: StartIdleCpu = {};
     if (heavy) {
       const running = others.filter(isHeavyShare);
       if (running.length >= hold.cap) {
@@ -1906,6 +1909,7 @@ export class HostLock {
         if (cpu.kind === 'cpu') {
           return { kind: 'busy', holder: { ...cpu, running } };
         }
+        startIdle = startIdleOfLook(cpu);
       }
     }
     const look = await this.lookAtMemory(need, others);
@@ -1917,6 +1921,7 @@ export class HostLock {
       if (cpu?.kind === 'cpu') {
         return { kind: 'busy', holder: { ...cpu, running: [] } };
       }
+      startIdle = startIdleOfLook(cpu);
     }
     const share: HostShare = {
       ...this.newLock(waiter.session, waiter.purpose, waiter.id, holding),
@@ -1925,7 +1930,7 @@ export class HostLock {
       ...(waiter.request === undefined ? {} : { request: waiter.request }),
     };
     await this.ports.files.write(join(this.shared, `${share.id}.json`), stored(share));
-    return { kind: 'taken', lock: share, sharing: look === undefined ? { others, heavy } : { freeMb: look.freeMb, others, heavy } };
+    return { kind: 'taken', lock: share, sharing: look === undefined ? { others, heavy } : { freeMb: look.freeMb, others, heavy }, ...startIdle };
   }
 
   /** The MB held for a step with `need` while it runs: its reserve, else the gate's `heavyReserveMb`, else 0 for a lock with no gate. */
@@ -2050,14 +2055,17 @@ export class HostLock {
     if (look !== undefined && look.kind !== 'room') {
       return { kind: 'busy', holder: { ...look, shares } };
     }
+    let startIdle: StartIdleCpu = {};
     // Steps still sharing the host may be what keeps its CPU busy, and this one waits for them to end before it runs.
     if (shares.length === 0) {
       const cpu = await this.lookAtBusyCpu(ticket);
       if (cpu?.kind === 'cpu') {
         return { kind: 'busy', holder: { ...cpu, running: [] } };
       }
+      startIdle = startIdleOfLook(cpu);
     }
-    return this.take(waiter.session, waiter.purpose, removeUnknown, waiter.id, holding);
+    const took = await this.take(waiter.session, waiter.purpose, removeUnknown, waiter.id, holding);
+    return took.kind === 'taken' ? { ...took, ...startIdle } : took;
   }
 
   /**

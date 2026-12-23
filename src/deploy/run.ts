@@ -6,6 +6,7 @@ import { underLock, type HostLock, type HostLockInfo } from '../delivery/host-lo
 import { appendDeploy } from '../delivery/ledger.ts';
 import type { DeliveryPlaces } from '../delivery/places.ts';
 import { lineRequest, processRequest, type LineRequest, type RequestFocus } from '../delivery/process-request.ts';
+import { startIdleOf } from '../delivery/cpu.ts';
 import { NOT_STARTED_EXIT, recordQueuedStep, recordRefusal, type StepRecordPorts } from '../delivery/recorded-step.ts';
 import { sayingWaits, WaitLog } from '../delivery/wait-log.ts';
 import { pipelineFrozenRefusal } from '../delivery/pipeline-freezes.ts';
@@ -451,7 +452,7 @@ export async function deployRepo(setup: PullDeploySetup, ports: PullDeployPorts,
     const { tag } = view;
     const startedAt = new Date(ports.clock.now()).toISOString();
     ports.say(`clear; pulling ${plural(pending.commits.length, 'commit')} (${pending.range}) into ${repo.main}`);
-    const run = await recordQueuedStep(ports, setup, { session: request.session, kind: 'deploy', what: `deploy ${repo.name} ${pending.range}`, ...waits.end() }, () => pullAndDeploy(setup, ports, request, repo, pending, tag, clearance.lock), runExitCode);
+    const run = await recordQueuedStep(ports, setup, { session: request.session, kind: 'deploy', what: `deploy ${repo.name} ${pending.range}`, ...waits.end(), ...startIdleOf(clearance) }, () => pullAndDeploy(setup, ports, request, repo, pending, tag, clearance.lock), runExitCode);
     return await settle(setup, ports, request, repo, pending, tag, startedAt, run);
   } finally {
     await ports.lock.release(clearance.lock);

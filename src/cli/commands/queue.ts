@@ -10,6 +10,7 @@ import { deliveryPlaces, detachedDirOf, detachedLogOf } from '../../delivery/pla
 import { queueJson } from './queue-json.ts';
 import { passOf, PRE_PUSH_MAX_WAIT_MS, recordPass, type CheckedTree, type CleanTree } from '../../delivery/push-pass.ts';
 import { isStepKind, kindOfCommand, processRequest, STEP_KINDS, takesShipSlot, takesWholeHost, taskOfLabel, type LineRequest, type ProcessRequest, type StepKind } from '../../delivery/process-request.ts';
+import { startIdleOf } from '../../delivery/cpu.ts';
 import { recordRefusal, recordRefusalAlways, runRecorded, type RefusalMark, type StepOwner } from '../../delivery/recorded-step.ts';
 import { treeFieldsOf, treeHeader, treeText, type RunTree } from '../../delivery/run-tree.ts';
 import { smallReserveOf } from '../../delivery/memory-gate.ts';
@@ -898,7 +899,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
       // in line to take its share back, does not count against its limit (T4218).
       const awayMs = (): Promise<number> => lock.awayMs(taking.lock.id);
       const asked = { command: commandLine(words, runtime.platform), cwd: runtime.cwd, env: { ...underLock(step.env, taking.lock), [ENV.stepStatus]: lock.statusPathOf(taking.lock.id) }, timeoutMs: maxRunMinutes * MINUTE_MS, awayMs };
-      const mark = { ...owner, id: taking.lock.id, what, ...waited, ...(taking.sharing === undefined || taking.sharing.heavy ? {} : { shared: true as const }), ranIn: treeFieldsOf(folder, tree) };
+      const mark = { ...owner, id: taking.lock.id, what, ...waited, ...startIdleOf(taking), ...(taking.sharing === undefined || taking.sharing.heavy ? {} : { shared: true as const }), ranIn: treeFieldsOf(folder, tree) };
       const end = await runStoppable(runtime, watching, (stop) =>
         runRecorded(runtime, { places, delivery, opened: (start) => reporting.opened({ ledger: places.ledger, start }) }, { ...mark, request: { ...asked, stop } }),
       );

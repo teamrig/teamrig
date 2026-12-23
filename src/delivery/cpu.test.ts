@@ -37,7 +37,7 @@ describe('CpuGate', () => {
     const clock = new FakeClock();
     const cpu = new FakeHostCpu(0);
 
-    assert.deepEqual(await new CpuGate(cpu, clock.sleep, { ...GATE, heavyIdleCpuPct: 0 }).look(), { kind: 'room', idlePct: 100 });
+    assert.deepEqual(await new CpuGate(cpu, clock.sleep, { ...GATE, heavyIdleCpuPct: 0 }).look(), { kind: 'room' });
     assert.equal(cpu.reads, 0);
     assert.deepEqual(clock.sleeps, []);
   });
@@ -45,7 +45,7 @@ describe('CpuGate', () => {
   it('finds room when the CPU time did not move between the reads, as nothing shows the host busy', async () => {
     const still: HostCpu = { times: (): CpuTimes => ({ idleMs: 500, totalMs: 1000 }) };
 
-    assert.deepEqual(await new CpuGate(still, new FakeClock().sleep, GATE).look(), { kind: 'room', idlePct: 100 });
+    assert.deepEqual(await new CpuGate(still, new FakeClock().sleep, GATE).look(), { kind: 'room' });
   });
 
   it('needs only busyIdleCpuPct in a busy look, naming its key, for the config\'s wait at most (T7734)', async () => {

@@ -42,8 +42,27 @@ export interface CpuShort {
   readonly needPct: number;
 }
 
-/** What one look found: room for the step, or a host too busy for it; `idlePct` the share of CPU time idle between the reads. */
-export type CpuLook = { readonly kind: 'room'; readonly idlePct: number } | CpuShort;
+/**
+ * What one look found: room for the step, or a host too busy for it; `idlePct` the share of CPU time idle between the
+ * reads, left out of a room look that measured none (the gate off, or a CPU time that did not move).
+ */
+export type CpuLook = { readonly kind: 'room'; readonly idlePct?: number } | CpuShort;
+
+/** The host's idle CPU as a step was let in on it. */
+export interface StartIdleCpu {
+  /** The share of the host's CPU time idle in the look that let the step in, a whole percent; left out when no look measured it. */
+  readonly startIdleCpuPct?: number;
+}
+
+/** The {@link StartIdleCpu} of a step the look `look` let in; empty when it took none, or its look measured nothing. */
+export function startIdleOfLook(look: CpuLook | undefined): StartIdleCpu {
+  return look?.idlePct === undefined ? {} : { startIdleCpuPct: look.idlePct };
+}
+
+/** `from`'s {@link StartIdleCpu} alone, to hand on from a lock taken to the step's mark and its record. */
+export function startIdleOf(from: StartIdleCpu): StartIdleCpu {
+  return from.startIdleCpuPct === undefined ? {} : { startIdleCpuPct: from.startIdleCpuPct };
+}
 
 /** The `delivery.queue` keys the CPU gate reads. */
 export interface CpuGateConfig {
@@ -113,13 +132,13 @@ export class CpuGate {
 
   private async lookFor(key: CpuKey, needPct: number): Promise<CpuLook> {
     if (needPct === 0) {
-      return { kind: 'room', idlePct: 100 };
+      return { kind: 'room' };
     }
     const before = this.cpu.times();
     await this.sleep(CPU_READ_GAP_MS);
     const idlePct = idlePctBetween(before, this.cpu.times());
     if (idlePct === undefined) {
-      return { kind: 'room', idlePct: 100 };
+      return { kind: 'room' };
     }
     return idlePct >= needPct ? { kind: 'room', idlePct } : { kind: 'cpu', key, idlePct, needPct };
   }

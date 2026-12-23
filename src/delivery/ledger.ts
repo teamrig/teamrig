@@ -45,6 +45,8 @@ export interface QueuedStepRecord {
   readonly waits?: WaitTotals;
   /** The host's free memory when the step began to wait, in MB. */
   readonly queueFreeMb?: number;
+  /** The share of the host's CPU time idle in the look that let the step in, in percent; left out when no look measured it (`StartIdleCpu`). */
+  readonly startIdleCpuPct?: number;
   /** Set when the step was a small one sharing the host (`queue --small`); a heavy step, holding the host lock or a heavy share, leaves it out. */
   readonly shared?: true;
   /** The folder the step ran in (#708); an older teamrig or a team's own deploy tool leaves it and the three below out. */
@@ -278,8 +280,9 @@ function parsedTreeFieldsOf(record: JsonRecord): Pick<QueuedStepRecord, 'cwd' | 
 /** The optional fields a record carries, each left out when it is missing or bad, since they only add to it. */
 function queuedStepExtrasOf(
   record: JsonRecord,
-): Pick<QueuedStepRecord, 'kind' | 'task' | 'priority' | 'run' | 'kit' | 'queuedAt' | 'waits' | 'shared' | 'cwd' | 'gitTop' | 'head' | 'dirty' | 'ownPeak' | 'cpuMs' | StepMemoryField> {
+): Pick<QueuedStepRecord, 'kind' | 'task' | 'priority' | 'run' | 'kit' | 'queuedAt' | 'waits' | 'shared' | 'cwd' | 'gitTop' | 'head' | 'dirty' | 'ownPeak' | 'cpuMs' | 'startIdleCpuPct' | StepMemoryField> {
   const [kit, queuedAt, waits, cpuMs] = [stringField(record, 'kit'), timeField(record, 'queuedAt'), waitsField(record), wholeField(record, 'cpuMs')];
+  const startIdleCpuPct = wholeField(record, 'startIdleCpuPct');
   const memory: Partial<Record<StepMemoryField, number>> = {};
   for (const field of STEP_MEMORY_FIELDS) {
     const mb = wholeField(record, field);
@@ -297,6 +300,7 @@ function queuedStepExtrasOf(
     ...memory,
     ...(record['ownPeak'] === true && memory.peakTreeMb !== undefined ? { ownPeak: true } : {}),
     ...(cpuMs === undefined ? {} : { cpuMs }),
+    ...(startIdleCpuPct === undefined || startIdleCpuPct > 100 ? {} : { startIdleCpuPct }),
   };
 }
 

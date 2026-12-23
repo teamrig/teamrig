@@ -9113,9 +9113,11 @@ being killed. The step's start and end go to the delivery ledger,
 it (`kit`), the kind of work it is (`kind`), the task it works for (`task`, when it names one) and that task's
 register priority as it queued (`priority`, 1 for `p1`; left out when the register lacks the task), when it began to
 wait (`queuedAt`), the host's free memory then (`queueFreeMb`), the ms its wait took by cause (`waits`: `lock`,
-`line`, `draining`, `memory`, `commit`, `freeze`, `check`, `session`, `heavyCap`, `cpu`, `shipSlot`, each one that took time) and, sampled every
+`line`, `draining`, `memory`, `commit`, `freeze`, `check`, `session`, `heavyCap`, `cpu`, `shipSlot`, each one that took time), the
+share of the host's CPU idle in the look that let it in, in percent (`startIdleCpuPct`; left out when no look measured it), and, sampled every
 `delivery.queue.memorySampleSeconds` (15; 0 samples nothing), the host's free memory as it started (`startFreeMb`),
-the most memory its own process tree held at once (`peakTreeMb`, with `ownPeak: true`) and the least free memory the host had (`lowFreeMb`),
+the most memory its own process tree held at once (`peakTreeMb`, with `ownPeak: true`), the least free memory the host had (`lowFreeMb`)
+and the CPU time its process tree used, in ms (`cpuMs`),
 `shared: true` for a small step, and the tree it ran on, read as it started: its folder (`cwd`) and, in a git
 repository, the top level (`gitTop`), HEAD's commit (`head`, left out before the first commit) and whether anything
 was uncommitted or untracked (`dirty`). A step killed at its limit or as its shell ended also records the host's free

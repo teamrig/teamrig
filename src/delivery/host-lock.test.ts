@@ -2536,6 +2536,48 @@ describe('HostLock on a host another program keeps busy (T7734)', () => {
   });
 });
 
+describe('HostLock: the idle CPU a step was let in on (T7734)', () => {
+  const WHOLE: StepAsk = { request: REQUEST, exclusive: true };
+
+  /** The idle CPU the taking of alpha's step `ask` names on `host`, or how the step ended when it took nothing. */
+  async function startIdleOn(host: { readonly lock: HostLock }, ask: StepAsk): Promise<number | string | undefined> {
+    const taking = await host.lock.acquire('alpha', 'heavy: x', 60 * 60_000, 30_000, () => undefined, ask);
+    return taking.kind === 'taken' ? taking.startIdleCpuPct : taking.kind;
+  }
+
+  const admitted: readonly (readonly [string, readonly HostShare[], StepAsk])[] = [
+    ['a small step', [], { need: SMALL, request: REQUEST }],
+    ['a heavy step beside a heavy one', [heavyOf()], { request: REQUEST }],
+    ['a step that takes the whole host', [], WHOLE],
+  ];
+  for (const [label, shares, ask] of admitted) {
+    it(`names the reading of the look that let ${label} in, not an earlier one`, async () => {
+      const host = world(Object.fromEntries(shares.map((share) => shareFile(share))), undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(40).idles(5));
+      assert.equal(await startIdleOn(host, ask), 40);
+    });
+  }
+
+  it('names none for a step let in unread once cpuWaitMinutes ran out, nor with no CPU gate', async () => {
+    const pastBound = world({}, undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(5));
+    const ungated = world({}, undefined, new FakeHostMemory(16_000), PIPELINE);
+    assert.deepEqual([await startIdleOn(pastBound, WHOLE), await startIdleOn(ungated, WHOLE)], [undefined, undefined]);
+  });
+
+  it('names none for a step that waited for shares to end after it took the whole host', async () => {
+    const host = world(
+      Object.fromEntries([shareFile(heavyOf())]),
+      (time, store) => async (ms) => {
+        await time.sleep(ms);
+        await store.remove(`${SHARED}/other.json`);
+      },
+      new FakeHostMemory(16_000),
+      PIPELINE,
+      new FakeHostCpu(40),
+    );
+    assert.equal(await startIdleOn(host, WHOLE), undefined);
+  });
+});
+
 describe('HostLock all-core steps never share the host (T6513)', () => {
   /** A heavy test suite sharing the host, its runner a worker per core. */
   const suite = heavyOf({ purpose: 'heavy: test', request: { ...REQUEST, needMb: 0, heavy: true, exclusive: false } });

@@ -1,6 +1,7 @@
 import { refusalOf, takeWhenClear, type ClearancePhase, type Readiness } from '../delivery/clearance.ts';
 import { underLock } from '../delivery/host-lock.ts';
 import { appendDeploy } from '../delivery/ledger.ts';
+import { startIdleOf } from '../delivery/cpu.ts';
 import { recordQueuedStep, recordRefusal } from '../delivery/recorded-step.ts';
 import { sayingWaits, WaitLog } from '../delivery/wait-log.ts';
 import type { Env } from '../core/home.ts';
@@ -123,7 +124,7 @@ export async function redeployTargets(setup: DeploySetup, ports: DeployPorts, re
     const head = ports.git.sha(repo.main, 'HEAD') ?? early;
     ports.say(`clear; deploying ${targets} of ${repo.name}: ${request.argv.join(' ')}`);
     const what = `deploy ${request.targets.join(',')} of ${repo.name}`;
-    const run = await recordQueuedStep(ports, setup, { session: request.session, kind: 'deploy', what, ...waits.end() }, () => runCommand(setup, ports, request, underLock(env, clearance.lock)), (ran) => hookExitCode(ran.end));
+    const run = await recordQueuedStep(ports, setup, { session: request.session, kind: 'deploy', what, ...waits.end(), ...startIdleOf(clearance) }, () => runCommand(setup, ports, request, underLock(env, clearance.lock)), (ran) => hookExitCode(ran.end));
     const why = shownLine(ports.scanner, request.why);
     const said = run.lastLine === undefined ? '' : `: ${run.lastLine}`;
     if (run.end.kind === 'notStarted') {
