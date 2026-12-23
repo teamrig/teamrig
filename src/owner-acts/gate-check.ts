@@ -39,6 +39,13 @@ interface Signed {
 /** The holder word a grant to every session of the team signs, and that `serviceRoles` holds as its holders. */
 const TEAM_HOLDER = 'team';
 
+/**
+ * The key enrolment itself writes, before any key is pinned that could sign it, so no act can account for it. Left to
+ * the proof's own state: each act is verified against the pins, whatever adapter signed it. Once an act sets it, it is
+ * compared as any other key.
+ */
+const ENROLMENT_KEY = 'owner.proof.adapter';
+
 /** Folds the acts as granted() and revoked() change the roles, so the signed state is what the commands wrote. */
 function signedOf(changes: readonly OwnerActChange[]): Signed {
   const settings = new Map<string, string | undefined>();
@@ -93,7 +100,7 @@ function settingFindings(rows: readonly SettingRow[], settings: ReadonlyMap<stri
       }
       continue;
     }
-    if (!row.isDefault) {
+    if (!row.isDefault && row.path !== ENROLMENT_KEY) {
       findings.push({ target: row.path, text: `${row.path} is ${shown(row.value)}, which no act the owner's key signed set` });
     }
   }

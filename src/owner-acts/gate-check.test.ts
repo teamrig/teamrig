@@ -25,6 +25,15 @@ const SCHEMA: JsonRecord = {
       },
     },
     secretGuard: { type: 'object', properties: { redact: { type: 'boolean', default: true } } },
+    owner: {
+      type: 'object',
+      properties: {
+        proof: {
+          type: 'object',
+          properties: { adapter: { type: 'string', enum: ['none', 'windows-hello', 'touch-id'], default: 'none' }, ttlSeconds: { type: 'integer', default: 300 } },
+        },
+      },
+    },
     messages: { type: 'object', properties: { maxLines: { type: 'integer', default: 10 } } },
   },
 };
@@ -64,6 +73,15 @@ describe('ownerGateFindings', () => {
 
   it('takes a signed text that no longer reads for its row as no claim', () => {
     assert.deepEqual(findings({ budget: { overAction: 'block' } }, [set('budget.overAction', 'stop')]), ['budget.overAction']);
+  });
+
+  it('leaves the adapter that enrolment wrote to the proof state, and still finds the other proof keys', () => {
+    assert.deepEqual(findings({ owner: { proof: { adapter: 'windows-hello' } } }, []), []);
+    assert.deepEqual(findings({ owner: { proof: { adapter: 'windows-hello', ttlSeconds: 900 } } }, []), ['owner.proof.ttlSeconds']);
+  });
+
+  it('finds an adapter that is not the one a signed act set', () => {
+    assert.deepEqual(findings({ owner: { proof: { adapter: 'touch-id' } } }, [set('owner.proof.adapter', 'windows-hello')]), ['owner.proof.adapter']);
   });
 
   it('checks no key when the schema could not be read, roles still', () => {
