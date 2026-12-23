@@ -196,8 +196,9 @@ async function pluginSetup(runtime: CliRuntime, name: string, ports: HostPorts, 
  * Sets the host to update teamrig's marketplace by itself, so its plugin follows each release with nobody typing an
  * update; undefined when the host updates no marketplace by itself or its plugin came from another one. A choice a
  * person made is never changed: the host's own, on or off, nor kit auto-update turned off, which says they want no
- * release installed unasked (a malformed record reads as off, as everywhere). The settings are read anew here, as the
- * host's own install steps may have written them.
+ * release installed unasked (a malformed record reads as off, as everywhere). A marketplace of the same name that comes
+ * from another repository is left alone too. The settings are read anew here, as the host's own install steps may have
+ * written them.
  */
 export async function pluginAutoUpdate(runtime: CliRuntime, name: string, ports: HostPorts, write: boolean): Promise<HostOutcome | undefined> {
   const { plugin, paths } = ports;
@@ -222,12 +223,15 @@ export async function pluginAutoUpdate(runtime: CliRuntime, name: string, ports:
   }
   try {
     const settings = await readUserSettings(runtime, target.settingsPath);
-    const plan = plugin.autoUpdatePlan(settings.json, await pluginFileText(runtime, ports, plugin.marketplacesFile), KIT_MARKETPLACE.name);
+    const plan = plugin.autoUpdatePlan(settings.json, await pluginFileText(runtime, ports, plugin.marketplacesFile), KIT_MARKETPLACE.name, KIT_MARKETPLACE.repository);
     if (plan === undefined) {
       return undefined;
     }
     if (plan.kind === 'chosen') {
       return said(`UNCHANGED ${name}: ${what} is already ${plan.on ? 'on' : 'off, as chosen before'}`);
+    }
+    if (plan.kind === 'other source') {
+      return said(`UNCHANGED ${name}: ${what} is left as it is, as that marketplace does not come from teamrig's own repository (${KIT_MARKETPLACE.repository})`);
     }
     if (!write) {
       return said(preview);

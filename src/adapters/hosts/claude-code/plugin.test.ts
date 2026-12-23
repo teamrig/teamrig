@@ -205,21 +205,23 @@ describe("Claude Code's plugin store", () => {
   });
 
   describe('autoUpdatePlan', () => {
-    const GITHUB = { source: 'github', repo: 'acme/kit' };
+    const REPOSITORY = 'acme/kit';
+    const GITHUB = { source: 'github', repo: REPOSITORY };
+    const FORK = { source: 'github', repo: 'someone/kit' };
     const listed = (entry: Record<string, unknown> = {}): string => JSON.stringify({ kit: { source: GITHUB, installLocation: '/clones/kit', ...entry } });
 
     it("turns it on in the settings under the list's source, its ref too, where neither names the marketplace's choice", () => {
       const source = { ...GITHUB, ref: 'preview' };
-      assert.deepEqual(hostPlugin.autoUpdatePlan?.({ model: 'opus' }, listed({ source }), 'kit'), {
+      assert.deepEqual(hostPlugin.autoUpdatePlan?.({ model: 'opus' }, listed({ source }), 'kit', REPOSITORY), {
         kind: 'write',
         settings: { model: 'opus', extraKnownMarketplaces: { kit: { source, autoUpdate: true } } },
       });
     });
 
     it("keeps the settings entry's own source and fields, and every other marketplace", () => {
-      const own = { source: { source: 'git', url: 'https://example.test/kit.git' }, note: 'mine' };
+      const own = { source: { source: 'git', url: 'https://github.com/acme/kit.git', ref: 'preview' }, note: 'mine' };
       const other = { source: { source: 'github', repo: 'o/o' }, autoUpdate: false };
-      assert.deepEqual(hostPlugin.autoUpdatePlan?.({ extraKnownMarketplaces: { kit: own, other } }, listed(), 'kit'), {
+      assert.deepEqual(hostPlugin.autoUpdatePlan?.({ extraKnownMarketplaces: { kit: own, other } }, listed(), 'kit', REPOSITORY), {
         kind: 'write',
         settings: { extraKnownMarketplaces: { kit: { ...own, autoUpdate: true }, other } },
       });
@@ -227,8 +229,8 @@ describe("Claude Code's plugin store", () => {
 
     it("takes the settings' choice over the list's, and the list's where the settings name none", () => {
       const settings = { extraKnownMarketplaces: { kit: { source: GITHUB, autoUpdate: false } } };
-      assert.deepEqual(hostPlugin.autoUpdatePlan?.(settings, listed({ autoUpdate: true }), 'kit'), { kind: 'chosen', on: false });
-      assert.deepEqual(hostPlugin.autoUpdatePlan?.({ extraKnownMarketplaces: { kit: { source: GITHUB } } }, listed({ autoUpdate: false }), 'kit'), { kind: 'chosen', on: false });
+      assert.deepEqual(hostPlugin.autoUpdatePlan?.(settings, listed({ autoUpdate: true }), 'kit', REPOSITORY), { kind: 'chosen', on: false });
+      assert.deepEqual(hostPlugin.autoUpdatePlan?.({ extraKnownMarketplaces: { kit: { source: GITHUB } } }, listed({ autoUpdate: false }), 'kit', REPOSITORY), { kind: 'chosen', on: false });
     });
 
     it('leaves alone a choice that is no boolean, and settings of another shape', () => {
@@ -240,16 +242,56 @@ describe("Claude Code's plugin store", () => {
         { extraKnownMarketplaces: null },
         { extraKnownMarketplaces: ['kit'] },
       ]) {
-        assert.equal(hostPlugin.autoUpdatePlan?.(settings, listed(), 'kit'), undefined, JSON.stringify(settings));
+        assert.equal(hostPlugin.autoUpdatePlan?.(settings, listed(), 'kit', REPOSITORY), undefined, JSON.stringify(settings));
       }
-      assert.equal(hostPlugin.autoUpdatePlan?.({}, listed({ autoUpdate: 'yes' }), 'kit'), undefined);
+      assert.equal(hostPlugin.autoUpdatePlan?.({}, listed({ autoUpdate: 'yes' }), 'kit', REPOSITORY), undefined);
     });
 
-    it('has no plan for a marketplace read from a url or a folder, one not listed, and a list that is not JSON', () => {
-      const url = { source: 'url', url: 'https://example.test/marketplace.json' };
-      const folder = { source: 'directory', path: '/work/kit' };
-      for (const text of [listed({ source: url }), listed({ source: folder }), '{}', 'not json']) {
-        assert.equal(hostPlugin.autoUpdatePlan?.({}, text, 'kit'), undefined, text);
+    it('turns it on for the repository by its name or its clone URL, in any case and at any ref', () => {
+      for (const source of [
+        { source: 'github', repo: 'Acme/Kit' },
+        { ...GITHUB, ref: 'release' },
+        { source: 'git', url: 'https://github.com/acme/kit' },
+        { source: 'git', url: 'https://GitHub.com/acme/kit.git', ref: 'preview' },
+        { source: 'git', url: 'git@github.com:acme/kit.git' },
+        { source: 'git', url: 'ssh://git@github.com/acme/kit.git' },
+      ]) {
+        const written = { kind: 'write', settings: { extraKnownMarketplaces: { kit: { source, autoUpdate: true } } } };
+        assert.deepEqual(hostPlugin.autoUpdatePlan?.({}, listed({ source }), 'kit', REPOSITORY), written, JSON.stringify(source));
+        assert.deepEqual(hostPlugin.autoUpdatePlan?.({ extraKnownMarketplaces: { kit: { source } } }, listed(), 'kit', REPOSITORY), written, JSON.stringify(source));
+      }
+    });
+
+    it("says another source, in the list or in the settings over the list's, and turns nothing on", () => {
+      for (const source of [
+        FORK,
+        { source: 'git', url: 'https://github.com/someone/kit.git' },
+        { source: 'git', url: 'https://example.test/acme/kit.git' },
+        { source: 'git', url: 'https://github.com.example.test/acme/kit.git' },
+        { source: 'git', url: 'https://example.test/github.com/acme/kit.git' },
+        { source: 'git', url: 'http://github.com/acme/kit.git' },
+        { source: 'git', url: 'acme/kit' },
+        { source: 'url', url: 'https://github.com/acme/kit' },
+        { source: 'directory', path: '/work/kit' },
+        'acme/kit',
+        null,
+      ]) {
+        const other = { kind: 'other source' };
+        assert.deepEqual(hostPlugin.autoUpdatePlan?.({}, listed({ source }), 'kit', REPOSITORY), other, JSON.stringify(source));
+        assert.deepEqual(hostPlugin.autoUpdatePlan?.({ extraKnownMarketplaces: { kit: { source: GITHUB } } }, listed({ source }), 'kit', REPOSITORY), other, JSON.stringify(source));
+        assert.deepEqual(hostPlugin.autoUpdatePlan?.({ extraKnownMarketplaces: { kit: { source } } }, listed(), 'kit', REPOSITORY), other, JSON.stringify(source));
+      }
+    });
+
+    it("keeps a person's own choice for another source", () => {
+      for (const on of [true, false]) {
+        assert.deepEqual(hostPlugin.autoUpdatePlan?.({}, listed({ source: FORK, autoUpdate: on }), 'kit', REPOSITORY), { kind: 'chosen', on });
+      }
+    });
+
+    it('has no plan for a marketplace not listed, and a list that is not JSON', () => {
+      for (const text of ['{}', 'not json']) {
+        assert.equal(hostPlugin.autoUpdatePlan?.({}, text, 'kit', REPOSITORY), undefined, text);
       }
     });
   });

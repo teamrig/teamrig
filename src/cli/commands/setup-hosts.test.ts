@@ -292,6 +292,18 @@ describe("teamrig setup hosts: the host's own update of teamrig's marketplace", 
     }
   });
 
+  it("leaves a teamrig marketplace of another repository alone, whether the host's list or the settings name it", async () => {
+    const fork = { source: 'github', repo: 'someone/teamrig' };
+    const forked = JSON.stringify({ extraKnownMarketplaces: { teamrig: { source: fork } } });
+    for (const kit of [await installedMachine('{}', listed({ source: fork })), await installedMachine(forked)]) {
+      const before = kit.files.get(SETTINGS);
+      for (const argv of [[], ['--yes']]) {
+        assert.equal(await lastLine(kit, argv), `UNCHANGED Claude Code: ${UPDATING} is left as it is, as that marketplace does not come from teamrig's own repository (teamrig/teamrig)`);
+      }
+      assert.equal(kit.files.get(SETTINGS), before);
+    }
+  });
+
   it('leaves it alone where the person turned kit auto-update off, or its record does not read', async () => {
     const path = kitAutoUpdatePath(KIT_HOME);
     for (const [record, reads] of [

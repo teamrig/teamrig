@@ -22,7 +22,7 @@ export interface WorldMarketplace {
 export interface PluginWorld {
   /** The plugin list holding these installs, in this order, and nothing else. */
   readonly list: (installs: readonly WorldInstall[]) => string;
-  /** The marketplace list holding these marketplaces and nothing else. */
+  /** The marketplace list holding these marketplaces and nothing else; a clone named `<name>` is of `acme/<name>`. */
   readonly marketplaces: (entries: readonly WorldMarketplace[]) => string;
   /** User settings naming each of these marketplaces' sources themselves, as a person who added them there has. */
   readonly settings: (entries: readonly WorldMarketplace[]) => JsonRecord;
@@ -44,6 +44,8 @@ const INSTALLS: readonly WorldInstall[] = [
 
 const DIRECTORY: WorldMarketplace = { name: 'kit', source: { kind: 'directory', path: '/work/kit' } };
 const CLONE: WorldMarketplace = { name: 'tools', source: { kind: 'clone', installLocation: '/home/me/marketplaces/tools' } };
+/** The repository every world clones `CLONE` from. */
+const CLONE_REPOSITORY = `acme/${CLONE.name}`;
 
 /** A plugin run from a folder of its own, outside the host's cache. */
 const OUTSIDE = '/work/teamrig';
@@ -227,7 +229,7 @@ const CASES: readonly PluginCase[] = [
   },
   {
     id: 'plugin.auto-update-plan',
-    title: "turns a cloned marketplace's own update on where nobody chose, and keeps a person's choice, on or off",
+    title: "turns the own update of a marketplace cloned from the repository on where nobody chose, and keeps a person's choice, on or off",
     features: ['plugin.install-update'],
     run: ({ port, world }) => {
       if (port.autoUpdatePlan === undefined) {
@@ -235,18 +237,22 @@ const CASES: readonly PluginCase[] = [
       }
       const listed = world.marketplaces([CLONE, DIRECTORY]);
       for (const settings of [{}, world.settings([CLONE])]) {
-        const plan = port.autoUpdatePlan(settings, listed, CLONE.name);
+        const plan = port.autoUpdatePlan(settings, listed, CLONE.name, CLONE_REPOSITORY);
         assert.ok(plan?.kind === 'write', `nobody chose, yet the plan is ${JSON.stringify(plan)}`);
-        assert.deepEqual(port.autoUpdatePlan(plan.settings, listed, CLONE.name), { kind: 'chosen', on: true }, 'the settings written do not turn it on');
+        assert.deepEqual(port.autoUpdatePlan(plan.settings, listed, CLONE.name, CLONE_REPOSITORY), { kind: 'chosen', on: true }, 'the settings written do not turn it on');
       }
       for (const on of [true, false]) {
         const chosen = { ...CLONE, autoUpdate: on };
-        assert.deepEqual(port.autoUpdatePlan(world.settings([chosen]), listed, CLONE.name), { kind: 'chosen', on }, 'a choice in the settings was not kept');
-        assert.deepEqual(port.autoUpdatePlan({}, world.marketplaces([chosen]), CLONE.name), { kind: 'chosen', on }, "a choice in the host's list was not kept");
+        for (const repository of [CLONE_REPOSITORY, 'other/tools']) {
+          assert.deepEqual(port.autoUpdatePlan(world.settings([chosen]), listed, CLONE.name, repository), { kind: 'chosen', on }, 'a choice in the settings was not kept');
+          assert.deepEqual(port.autoUpdatePlan({}, world.marketplaces([chosen]), CLONE.name, repository), { kind: 'chosen', on }, "a choice in the host's list was not kept");
+        }
       }
-      for (const name of [DIRECTORY.name, 'missing']) {
-        assert.equal(port.autoUpdatePlan({}, listed, name), undefined, `${name} is no clone the host updates`);
+      for (const settings of [{}, world.settings([CLONE])]) {
+        assert.deepEqual(port.autoUpdatePlan(settings, listed, CLONE.name, 'other/tools'), { kind: 'other source' }, 'a clone of another repository is turned on');
       }
+      assert.deepEqual(port.autoUpdatePlan({}, listed, DIRECTORY.name, CLONE_REPOSITORY), { kind: 'other source' }, 'a folder is turned on');
+      assert.equal(port.autoUpdatePlan({}, listed, 'missing', CLONE_REPOSITORY), undefined, 'a marketplace not listed has a plan');
     },
   },
 ];
