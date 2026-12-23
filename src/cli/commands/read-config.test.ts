@@ -25,6 +25,42 @@ const SHAPE = new SecretScanner().find(SECRET)?.description ?? '';
 /** The keys the schema marks as naming where a secret is kept. */
 const KEPT_PATHS: readonly string[] = ['secretGuard.paths', 'alerts.pageWebhookFile', 'alerts.pageWebhookKey', 'publicText.words', 'publicText.allow'];
 const FIELDS = ['path', 'group', 'type', 'items', 'enum', 'min', 'max', 'value', 'default', 'isDefault', 'meaning', 'editable', 'gatedBy', 'readOnly', 'problem', 'kept'];
+/**
+ * The settings teamrig-ui draws with, each with the type it takes (its hooks/config-document.ts). The pane refuses the
+ * whole document when one is missing, so renaming or dropping one here breaks every pane already installed (T7637).
+ */
+const PANE_SETTINGS: Readonly<Record<string, 'text' | 'number' | 'flag' | 'numbers'>> = {
+  'register.ownerSource': 'text',
+  'register.requireDecisionCard': 'flag',
+  'register.check.notPickedUpAfterHours': 'number',
+  'priorities.defaultClass': 'text',
+  'priorities.roadmapClass': 'text',
+  'priorities.maintenanceClass': 'text',
+  'priorities.parkAfterDays': 'number',
+  'priorities.score.rankValues': 'numbers',
+  'priorities.score.roadmapUnranked': 'number',
+  'priorities.score.maintenanceValue': 'number',
+  'priorities.score.maintenanceBug': 'number',
+  'priorities.score.maintenanceCritical': 'number',
+  'priorities.score.improvementsValue': 'number',
+  'priorities.score.overdueValue': 'number',
+  'priorities.score.dueSoonValue': 'number',
+  'priorities.score.dueSoonDays': 'number',
+  'priorities.score.unblocksShare': 'number',
+  'priorities.score.ownerOrderValues': 'numbers',
+  'priorities.score.defaultSizePct': 'number',
+  'priorities.score.minSizePct': 'number',
+  'priorities.expedite.critical': 'flag',
+  'priorities.expedite.ownerP1': 'flag',
+};
+
+/** The kind of a served value, in the words PANE_SETTINGS uses. */
+function kindOf(value: unknown): string {
+  if (Array.isArray(value)) {
+    return value.every((item) => typeof item === 'number') ? 'numbers' : 'list';
+  }
+  return typeof value === 'string' ? 'text' : typeof value === 'boolean' ? 'flag' : typeof value;
+}
 
 async function withSchema(kit: CliHarness): Promise<CliHarness> {
   await kit.files.write(SCHEMA_PATH, SCHEMA_TEXT);
@@ -114,6 +150,12 @@ describe('teamrig read config', () => {
     const pickedUp = settingOf(answer, 'register.check.notPickedUpAfterHours');
     assert.deepEqual([typeof pickedUp['value'], pickedUp['value'], pickedUp['isDefault']], ['number', pickedUp['default'], true]);
     assert.ok(settingsOf(answer).some((setting) => String(setting['path']).startsWith('priorities.')));
+  });
+
+  it('serves every setting teamrig-ui draws with, under the path and of the type the pane reads', async () => {
+    const values = new Map(settingsOf(served(await read(await teamWithSchema()))).map((setting) => [setting['path'], setting['value']]));
+    const kinds = Object.keys(PANE_SETTINGS).map((path) => [path, values.has(path) ? kindOf(values.get(path)) : 'not served']);
+    assert.deepEqual(Object.fromEntries(kinds), PANE_SETTINGS);
   });
 
   it('serves the config\'s zone, else the machine\'s, a change of either moving the revision', async () => {
