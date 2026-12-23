@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.599.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.598.0...teamrig-v0.599.0) (2026-12-23)
+
+
+### Features
+
+* **merge:** an adopted merge keeps its place in the host lock's line with --arrived-at (T7748) ([37e852c](https://github.com/teamrig/teamrig/commit/37e852cd2f34e039eb79f0ebdf71e8096b227f49))
+* **queue:** a dispatcher's claim on a parked step it took, stored apart from run records (T7748) ([c547b49](https://github.com/teamrig/teamrig/commit/c547b49d3ea94716f7111c6645a8a82132de08f9))
+* **queue:** a newer dispatcher adopts an older one's waiting steps, and any dispatcher a dead one's untaken steps (T7748) ([3f207b0](https://github.com/teamrig/teamrig/commit/3f207b084f78272d82a197fbc7183a280acf7019))
+* **queue:** a run whose step a newer dispatcher adopted lets its turn go and reports nothing (T7748) ([b134c4f](https://github.com/teamrig/teamrig/commit/b134c4fc6b4deb92bdf4d80168f5355a811197af))
+* **queue:** claiming a parked step writes the claim before it removes the parked file (T7748) ([26b37bb](https://github.com/teamrig/teamrig/commit/26b37bbb5e4b08781e7be4626a8fc3dd3a733e19))
+
 ## [0.598.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.597.1...teamrig-v0.598.0) (2026-12-23)
 
 
