@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { formatConfig } from '../config/load.ts';
 import type { RequestDraft } from '../exec/request.ts';
 import { APP, CliHarness, TEAM, TEAM_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
-import { execDraft } from '../testing/exec-request.ts';
+import { execDraft, PROGRAM_SHA, unboundExecRequest } from '../testing/exec-request.ts';
 import { FakeCheckout, probeOf } from '../testing/fake-checkout.ts';
 import { FakeExecSpawner } from '../testing/fake-exec-spawner.ts';
 import { FakeProgramProbe } from '../testing/fake-program-probe.ts';
@@ -38,6 +38,8 @@ interface ExecTeamOptions {
   readonly execArgv?: readonly string[];
   /** Whether the owner files and approves the running runtime as P1 before the first dry run or run (#870); default yes. */
   readonly pinned?: boolean;
+  /** The files its disk holds, the exec PATH's programs among them; default node alone. */
+  readonly onDisk?: readonly string[];
   /** The path the client was started by (`process.execPath`); default the runtime's real path. */
   readonly execPath?: string;
 }
@@ -52,14 +54,14 @@ class ExecTeam {
   private readonly options: RunOptions;
   private pinned: boolean;
 
-  constructor(config: JsonRecord = EXEC_TEAM, { env = {}, webhook = new FakeWebhook(), execArgv = [], pinned = true, execPath = NODE_RUNTIME.path }: ExecTeamOptions = {}) {
+  constructor(config: JsonRecord = EXEC_TEAM, { env = {}, webhook = new FakeWebhook(), execArgv = [], pinned = true, onDisk = ['C:/nodejs/node.exe'], execPath = NODE_RUNTIME.path }: ExecTeamOptions = {}) {
     this.kit = new CliHarness(config);
     this.webhook = webhook;
     this.pinned = !pinned;
     this.options = {
       self: { ...quietWorld().self, node: execPath, execArgv },
       platform: 'win32',
-      probe: probeOf('C:/nodejs/node.exe'),
+      probe: probeOf(...onDisk),
       exec: { spawner: this.spawner, checkout: new FakeCheckout(), programs: this.programs, runtime: this.runtime },
       webhook,
       env: { DB_READ_URI: 'db://read', DB_WRITE_URI: 'db://write', ...env },
@@ -174,6 +176,47 @@ describe('runCli: exec request, a privileged command asked for review (T755)', (
     assert.match(outputOf(await team.run('status', 'R1')), /run: \["node","tools\/fix-models.ts","--apply"\] \(starts C:\\nodejs\\node\.exe\)/);
     assertOk(await team.run('dry-run', 'R1'));
     assert.equal(team.spawner.asks[0]?.program, 'C:\\nodejs\\node.exe');
+  });
+});
+
+describe('runCli: exec request binds the files its programs lead to', () => {
+  const SEED = 'C:/nodejs/seed.exe';
+  /** A draft whose dry run starts another program than its run. */
+  const twoPrograms = execDraft({ dryRunArgv: [SEED, '--check'] });
+
+  /** A team whose exec PATH holds node and a seed program, a link into another folder. */
+  function seedTeam(): ExecTeam {
+    const team = new ExecTeam(EXEC_TEAM, { onDisk: ['C:/nodejs/node.exe', SEED] });
+    team.programs.hold(SEED, { path: 'C:/tools/seed-2/seed.exe', sha256: 'e'.repeat(64) });
+    return team;
+  }
+
+  it('shows the reviewer the real path and the whole hash of the file each program leads to', async () => {
+    const team = seedTeam();
+    assertOk(await team.request(twoPrograms));
+    const shown = (await team.run('status', 'R1')).stdout;
+    const files = shown.filter((line) => line.startsWith('    program file: '));
+    assert.deepEqual(files, [`    program file: C:/nodejs/node.exe, SHA-256 ${PROGRAM_SHA}`, `    program file: C:/tools/seed-2/seed.exe, SHA-256 ${'e'.repeat(64)}`]);
+  });
+
+  it('refuses a request whose program or dry-run program cannot be read, and logs nothing', async () => {
+    const noSeed = seedTeam();
+    noSeed.programs.drop(SEED);
+    assertRefused(await noSeed.request(twoPrograms), /dryRunArgv\[0\] starts C:\/nodejs\/seed\.exe, which cannot be read: a request binds its program by the SHA-256 of its file/);
+    const noNode = seedTeam();
+    noNode.programs.drop('C:/nodejs/node.exe');
+    assertRefused(await noNode.request(), /argv\[0\] starts C:\\nodejs\\node\.exe, which cannot be read/);
+    for (const team of [noSeed, noNode]) {
+      assert.equal(await team.kit.files.read(AUDIT), undefined);
+    }
+  });
+
+  it('says of a request from before files were bound that it does not start', async () => {
+    const team = new ExecTeam();
+    const log = new AuditLog(AUDIT, team.kit.files, new InlineMutex(), team.kit.clock);
+    assert.ok((await log.append(() => ({ type: 'request', request: unboundExecRequest() }))).ok);
+    const shown = (await team.run('status', 'R1')).stdout;
+    assert.equal(shown.filter((line) => line === '    program file: not bound, so it does not start: file a new request').length, 2);
   });
 });
 

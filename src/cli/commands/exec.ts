@@ -26,7 +26,8 @@ import {
 } from '../../exec/audit.ts';
 import { resolveProgram } from '../../exec/binding.ts';
 import { nodeLaunchRefusal } from '../../exec/node-launch.ts';
-import { parseDraft, type CodeBinding, type ExecRequest } from '../../exec/request.ts';
+import type { ProgramFile } from '../../exec/program-file.ts';
+import { parseDraft, type CodeBinding, type ExecRequest, type RequestDraft } from '../../exec/request.ts';
 import { decidePinReview, decideReview, pinSignatureValid, RANDOM_NONCES, UnsignedReviews, type ReviewAsk, type ReviewKit } from '../../exec/review.ts';
 import { baseEnvironment, environmentCredentials, Executor, type ExecResult } from '../../exec/runner.ts';
 import { HASH_PREFIX, PIN_ID, RuntimeImageMismatchError, runtimeRefusal, shasumsUrl, type RuntimeImage, type RuntimePin } from '../../exec/runtime-pin.ts';
@@ -255,9 +256,31 @@ async function programOf(field: string, argv: readonly string[], team: ExecTeam,
   return program;
 }
 
+/** The file `program` leads to, links followed, which the request binds; one that cannot be read refuses, as no start could be held to it. */
+async function programFileOf(field: string, program: string, runtime: CliRuntime): Promise<ProgramFile> {
+  const file = await runtime.exec.programs.read(program);
+  if (file === undefined) {
+    throw new RefusedError(`${field}[0] starts ${program}, which cannot be read: a request binds its program by the SHA-256 of its file`);
+  }
+  return file;
+}
+
+/** A request's two programs as resolved, each with its file; one file serves both when they are one path, so it is hashed once. */
+async function boundPrograms(draft: RequestDraft, team: ExecTeam, runtime: CliRuntime): Promise<Pick<ExecRequest, 'program' | 'programFile' | 'dryRunProgram' | 'dryRunProgramFile'>> {
+  const node = await runtimeFile(runtime);
+  const program = await programOf('argv', draft.argv, team, node);
+  const programFile = await programFileOf('argv', program, runtime);
+  if (draft.dryRunArgv === null) {
+    return { program, programFile, dryRunProgram: null };
+  }
+  const dryRunProgram = await programOf('dryRunArgv', draft.dryRunArgv, team, node);
+  const dryRunProgramFile = dryRunProgram === program ? programFile : await programFileOf('dryRunArgv', dryRunProgram, runtime);
+  return { program, programFile, dryRunProgram, dryRunProgramFile };
+}
+
 /**
  * `exec request --file <request.json>`: checks a privileged command's request file (spec §5), resolves its programs on
- * the exec PATH and logs it as the next R<n>; nothing runs yet.
+ * the exec PATH, binds the file each leads to by its SHA-256, and logs it as the next R<n>; nothing runs yet.
  */
 export async function request(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   noPositionals(args);
@@ -269,13 +292,11 @@ export async function request(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
     throw new RefusedError(`${path}: ${parsed.problems.join('; ')}`);
   }
   const { draft } = parsed;
-  const node = await runtimeFile(runtime);
-  const program = await programOf('argv', draft.argv, team, node);
-  const dryRunProgram = draft.dryRunArgv === null ? null : await programOf('dryRunArgv', draft.dryRunArgv, team, node);
+  const programs = await boundPrograms(draft, team, runtime);
   const createdAt = new Date(runtime.clock.now()).toISOString();
   const line = await appendOrRefuse(team.audit, (state) => ({
     type: 'request',
-    request: { ...draft, id: nextRequestId(state), requester, createdAt, program, dryRunProgram },
+    request: { ...draft, id: nextRequestId(state), requester, createdAt, ...programs },
   }));
   const { request: stored } = appendedEvent(line, 'request');
   const next = stored.dryRunArgv === null ? `a reviewer reads its preview (teamrig exec status ${stored.id})` : `teamrig exec dry-run ${stored.id}`;
@@ -548,20 +569,26 @@ function reviewLines(reviewed: Stamped<Review> | undefined): string[] {
   return [`  ${reviewed.decision} by ${reviewed.reviewer} at ${reviewed.at}${until}: ${reviewed.note}`];
 }
 
+/** The file a start is held to, its whole hash shown for the reviewer; a request from before files were bound starts nothing. */
+function programFileLine(file: ProgramFile | undefined): string {
+  return file === undefined ? '    program file: not bound, so it does not start: file a new request' : `    program file: ${file.path}, SHA-256 ${file.sha256}`;
+}
+
 /** Everything a reviewer reads before deciding: the whole request, then each step the log holds. */
 function detailLines(record: RequestRecord, now: number): string[] {
   const asked = record.request;
-  const dryRunLine =
+  const dryRunLines =
     asked.dryRunArgv === null
-      ? `  preview: ${asked.preview ?? 'none'}`
-      : `  dry run: ${JSON.stringify(asked.dryRunArgv)} (starts ${asked.dryRunProgram ?? 'unresolved'}) with ${namesText(asked.readEnvNames)}`;
+      ? [`  preview: ${asked.preview ?? 'none'}`]
+      : [`  dry run: ${JSON.stringify(asked.dryRunArgv)} (starts ${asked.dryRunProgram ?? 'unresolved'}) with ${namesText(asked.readEnvNames)}`, programFileLine(asked.dryRunProgramFile)];
   return [
     `${asked.id} ${asked.kind} for ${asked.task}, asked by ${asked.requester} at ${asked.createdAt}: ${stageOf(record, now)}`,
     `  target: ${asked.target}`,
     `  purpose: ${asked.purpose}`,
     `  expected: ${asked.expected}`,
     `  run: ${JSON.stringify(asked.argv)} (starts ${asked.program}) in ${asked.cwd} with ${namesText(asked.envNames)}, at most ${asked.maxRuntimeSec} s, ${asked.rerunSafe ? 'safe' : 'not safe'} to run twice`,
-    dryRunLine,
+    programFileLine(asked.programFile),
+    ...dryRunLines,
     `  code: ${bindingText(asked.binding)}`,
     `  rollback: ${asked.rollback}`,
     `  window: ${asked.window === null ? 'none' : `${asked.window.runAfter} to ${asked.window.expiresBy}`}; owner-gated: ${asked.ownerGated ? 'yes' : 'no'}`,
