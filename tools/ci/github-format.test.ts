@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { DEFAULT_GITHUB } from '../../src/config/defaults.ts';
+import { areaLabelSpec } from '../../src/issues/managed-labels.ts';
 import { DESIGN_LABEL_SPEC } from '../../src/issues/design-label.ts';
 import { parseLabelFile } from '../../src/issues/label-file.ts';
 import { profileFor, readProfiles } from '../ship/repos.ts';
@@ -98,6 +99,16 @@ describe('.github issue forms, labels and pull request template', () => {
     const used = [...Object.values(ISSUE_FORMS).map((form) => form.label), 'p1', 'p2', 'p3', 'needs-format', 'duplicate', DEFAULT_GITHUB.acceptLabel];
     for (const name of used) {
       assert.ok(names.has(name), `labels.json lacks ${name}`);
+    }
+  });
+
+  it('lists every area label the issues are routed by, in the one area colour (T6876)', () => {
+    const areas = labels.filter((label) => label.name.startsWith('area:'));
+    const routed = ['budget', 'ci', 'cli', 'docs', 'github', 'guards', 'hooks', 'pane', 'register'];
+    assert.deepEqual(areas.map((label) => label.name).sort(), routed.map((area) => `area:${area}`));
+    for (const { name, color, description } of areas) {
+      assert.equal(color, areaLabelSpec(name).color, name);
+      assert.match(description, /^Area: /, name);
     }
   });
 

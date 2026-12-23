@@ -10,6 +10,8 @@
     { "name": "p3", "color": "ededed", "description": "Priority 3: when there is room" },
     { "name": "area:cli", "color": "c5def5", "description": "Area: the teamrig commands" },
     { "name": "area:hooks", "color": "c5def5", "description": "Area: the hooks, guards and refusals" },
+    { "name": "area:guards", "color": "c5def5", "description": "Area: the guards that refuse an unsafe command" },
+    { "name": "area:pane", "color": "c5def5", "description": "Area: the teamrig pane and its views" },
     { "name": "area:register", "color": "c5def5", "description": "Area: tasks, the inbox and the register" },
     { "name": "area:budget", "color": "c5def5", "description": "Area: usage limits, pacing and the budget" },
     { "name": "area:github", "color": "c5def5", "description": "Area: GitHub sync, issues and pull requests" },
