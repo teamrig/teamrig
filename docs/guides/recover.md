@@ -162,6 +162,7 @@ sequenceDiagram
   Before that the band shows each hold: what holds the `/clear` and, for your own, how long it has left; for a live
   helper's, since when. When the restart gives up on a helper that still lives, the band stays to say so until the
   helper ends or you type something: `/clear` is yours to type then.
+  The idle pass keeps the tab open while that restart is pending.
   While Claude Code lists a live agent of the session (`$.agent.list()`:
   a helper or teammate not completed, failed or killed), or will not list them, the mod holds the ask instead
   (`hook clear-claim --hold --why <reason>`) and runs nothing: the restart ends nothing, waits for quiet and asks

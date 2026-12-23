@@ -1903,7 +1903,8 @@ starts, hidden, the [`idle-close`](commands.md#teamrig-idle-close) of each sessi
 own outcome; a close tells no one. A session in the owner's open booked meeting stays open however long it is
 quiet, as [`teamrig close`](commands.md#teamrig-close) refuses it. A session it reopened counts as quiet from that
 reopen at the earliest, even while its resumed tab has written nothing yet, so it is not closed again before it has
-been quiet `open.headroom.closeIdleMinutes` since. The pass marks each act it started pending in `state/idle-pass.json` and starts none on that session
+been quiet `open.headroom.closeIdleMinutes` since. A session whose automatic restart is pending stays open too, as the tab may hold that
+restart for its person longer than the quiet minutes (`refresh.holdAfterActivityMinutes`): `KEPT ... has an automatic restart pending`. The pass marks each act it started pending in `state/idle-pass.json` and starts none on that session
 while the mark holds: 5 minutes, or until the session's step no longer asks for that act. An act that did not start
 is logged as `FAILED to start` and held the same way. A failure of the pass never costs the tab its wake answer; a pass 15 minutes old or failed shows in `teamrig check` as
 FLEET-STALE, a warning for the lead; a pass that never ran shows nothing, as a new team waits for its first idle tab.
