@@ -166,6 +166,11 @@ function githubSource(name: string, ref: string | undefined): JsonRecord {
   return { source: 'github', repo: `acme/${name}`, ...(ref === undefined ? {} : { ref }) };
 }
 
+/** The choice `/plugin` or a person's own edit writes on a marketplace's entry; no field where nobody chose. */
+function autoUpdateField(autoUpdate: boolean | undefined): JsonRecord {
+  return autoUpdate === undefined ? {} : { autoUpdate };
+}
+
 /** `installed_plugins.json` (version 2): installs grouped under `<plugin>@<marketplace>`; `known_marketplaces.json` by name. */
 const pluginWorld: PluginWorld = {
   list: (installs) => {
@@ -186,17 +191,17 @@ const pluginWorld: PluginWorld = {
   marketplaces: (entries) =>
     JSON.stringify(
       Object.fromEntries(
-        entries.map(({ name, source, ref }) => [
+        entries.map(({ name, source, ref, autoUpdate }) => [
           name,
           source.kind === 'directory'
             ? { source: { source: 'directory', path: source.path }, installLocation: source.path, lastUpdated: AT }
-            : { source: githubSource(name, ref), installLocation: source.installLocation, lastUpdated: AT },
+            : { source: githubSource(name, ref), installLocation: source.installLocation, lastUpdated: AT, ...autoUpdateField(autoUpdate) },
         ]),
       ),
     ),
   settings: (entries) => ({
     theme: 'dark',
-    extraKnownMarketplaces: Object.fromEntries(entries.map(({ name, ref }) => [name, { source: githubSource(name, ref) }])),
+    extraKnownMarketplaces: Object.fromEntries(entries.map(({ name, ref, autoUpdate }) => [name, { source: githubSource(name, ref), ...autoUpdateField(autoUpdate) }])),
   }),
   cacheRoot: (marketplace, plugin, version) => `${PLUGINS_FOLDER}/cache/${marketplace}/${plugin}/${version}`,
   pluginsFolder: PLUGINS_FOLDER,

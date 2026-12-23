@@ -52,6 +52,12 @@ export interface ChannelPlan {
 export type ChannelAnswer = { readonly ok: true; readonly value: ChannelPlan } | { readonly ok: false; readonly problem: string };
 
 /**
+ * Whether the host updates a marketplace's plugins by itself: `chosen` where the person's settings or the host's list
+ * already say so, on or off, which teamrig never changes; else the whole user settings to `write`, which turn it on.
+ */
+export type MarketplaceAutoUpdate = { readonly kind: 'chosen'; readonly on: boolean } | { readonly kind: 'write'; readonly settings: JsonRecord };
+
+/**
  * The host's plugin store: the plugin list and the marketplace list it keeps in its plugins folder, the cache its
  * installs run from, and the commands that update a plugin. The core reads the files and runs the commands; this port
  * only names them and reads their content. Nothing here may import from Node: the in-tab mod reads the list with it.
@@ -98,4 +104,10 @@ export interface HostPlugin {
    * refuses a source its settings name otherwise. Refused for a marketplace not listed or not a git clone.
    */
   channelPlan(settings: JsonRecord, marketplacesText: string, plugin: string, marketplace: string, ref: string | undefined): ChannelAnswer;
+  /**
+   * How `marketplace`, a git clone, comes to be updated by the host itself, read from the person's user settings and the
+   * marketplace list. Undefined for one not listed or not a git clone, and for settings of a shape teamrig does not
+   * know, which are left alone. Optional: without it the host updates no marketplace by itself.
+   */
+  autoUpdatePlan?(settings: JsonRecord, marketplacesText: string, marketplace: string): MarketplaceAutoUpdate | undefined;
 }

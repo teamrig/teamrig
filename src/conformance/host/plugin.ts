@@ -11,6 +11,8 @@ export interface WorldMarketplace {
   readonly source: MarketplaceSource;
   /** The branch or tag a clone follows; none for its default branch, and always none for a directory. */
   readonly ref?: string;
+  /** Whether the host updates it by itself, as a person chose; none where nobody chose. */
+  readonly autoUpdate?: boolean;
 }
 
 /**
@@ -223,6 +225,30 @@ const CASES: readonly PluginCase[] = [
       }
     },
   },
+  {
+    id: 'plugin.auto-update-plan',
+    title: "turns a cloned marketplace's own update on where nobody chose, and keeps a person's choice, on or off",
+    features: ['plugin.install-update'],
+    run: ({ port, world }) => {
+      if (port.autoUpdatePlan === undefined) {
+        return;
+      }
+      const listed = world.marketplaces([CLONE, DIRECTORY]);
+      for (const settings of [{}, world.settings([CLONE])]) {
+        const plan = port.autoUpdatePlan(settings, listed, CLONE.name);
+        assert.ok(plan?.kind === 'write', `nobody chose, yet the plan is ${JSON.stringify(plan)}`);
+        assert.deepEqual(port.autoUpdatePlan(plan.settings, listed, CLONE.name), { kind: 'chosen', on: true }, 'the settings written do not turn it on');
+      }
+      for (const on of [true, false]) {
+        const chosen = { ...CLONE, autoUpdate: on };
+        assert.deepEqual(port.autoUpdatePlan(world.settings([chosen]), listed, CLONE.name), { kind: 'chosen', on }, 'a choice in the settings was not kept');
+        assert.deepEqual(port.autoUpdatePlan({}, world.marketplaces([chosen]), CLONE.name), { kind: 'chosen', on }, "a choice in the host's list was not kept");
+      }
+      for (const name of [DIRECTORY.name, 'missing']) {
+        assert.equal(port.autoUpdatePlan({}, listed, name), undefined, `${name} is no clone the host updates`);
+      }
+    },
+  },
 ];
 
 /** The liars' world: each list its own JSON, the cache under `/plugins/cache`. */
@@ -263,6 +289,7 @@ export function yesPlugin(): PluginSubject {
       uninstallSteps: () => [['uninstall']],
       marketplaceRef: () => ({ ref: undefined }),
       channelPlan: () => ({ ok: true, value: { settings: {}, before: undefined, after: undefined, steps: [['update']] } }),
+      autoUpdatePlan: () => ({ kind: 'write', settings: {} }),
     },
   };
 }

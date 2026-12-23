@@ -203,4 +203,54 @@ describe("Claude Code's plugin store", () => {
       }
     });
   });
+
+  describe('autoUpdatePlan', () => {
+    const GITHUB = { source: 'github', repo: 'acme/kit' };
+    const listed = (entry: Record<string, unknown> = {}): string => JSON.stringify({ kit: { source: GITHUB, installLocation: '/clones/kit', ...entry } });
+
+    it("turns it on in the settings under the list's source, its ref too, where neither names the marketplace's choice", () => {
+      const source = { ...GITHUB, ref: 'preview' };
+      assert.deepEqual(hostPlugin.autoUpdatePlan?.({ model: 'opus' }, listed({ source }), 'kit'), {
+        kind: 'write',
+        settings: { model: 'opus', extraKnownMarketplaces: { kit: { source, autoUpdate: true } } },
+      });
+    });
+
+    it("keeps the settings entry's own source and fields, and every other marketplace", () => {
+      const own = { source: { source: 'git', url: 'https://example.test/kit.git' }, note: 'mine' };
+      const other = { source: { source: 'github', repo: 'o/o' }, autoUpdate: false };
+      assert.deepEqual(hostPlugin.autoUpdatePlan?.({ extraKnownMarketplaces: { kit: own, other } }, listed(), 'kit'), {
+        kind: 'write',
+        settings: { extraKnownMarketplaces: { kit: { ...own, autoUpdate: true }, other } },
+      });
+    });
+
+    it("takes the settings' choice over the list's, and the list's where the settings name none", () => {
+      const settings = { extraKnownMarketplaces: { kit: { source: GITHUB, autoUpdate: false } } };
+      assert.deepEqual(hostPlugin.autoUpdatePlan?.(settings, listed({ autoUpdate: true }), 'kit'), { kind: 'chosen', on: false });
+      assert.deepEqual(hostPlugin.autoUpdatePlan?.({ extraKnownMarketplaces: { kit: { source: GITHUB } } }, listed({ autoUpdate: false }), 'kit'), { kind: 'chosen', on: false });
+    });
+
+    it('leaves alone a choice that is no boolean, and settings of another shape', () => {
+      for (const settings of [
+        { extraKnownMarketplaces: { kit: { source: GITHUB, autoUpdate: 'yes' } } },
+        { extraKnownMarketplaces: { kit: { source: GITHUB, autoUpdate: null } } },
+        { extraKnownMarketplaces: { kit: 'acme/kit' } },
+        { extraKnownMarketplaces: { kit: null } },
+        { extraKnownMarketplaces: null },
+        { extraKnownMarketplaces: ['kit'] },
+      ]) {
+        assert.equal(hostPlugin.autoUpdatePlan?.(settings, listed(), 'kit'), undefined, JSON.stringify(settings));
+      }
+      assert.equal(hostPlugin.autoUpdatePlan?.({}, listed({ autoUpdate: 'yes' }), 'kit'), undefined);
+    });
+
+    it('has no plan for a marketplace read from a url or a folder, one not listed, and a list that is not JSON', () => {
+      const url = { source: 'url', url: 'https://example.test/marketplace.json' };
+      const folder = { source: 'directory', path: '/work/kit' };
+      for (const text of [listed({ source: url }), listed({ source: folder }), '{}', 'not json']) {
+        assert.equal(hostPlugin.autoUpdatePlan?.({}, text, 'kit'), undefined, text);
+      }
+    });
+  });
 });

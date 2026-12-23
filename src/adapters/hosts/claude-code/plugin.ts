@@ -1,4 +1,4 @@
-import type { ChannelAnswer, HostPlugin, InstallReach, JsonRecord, MarketplaceRef, MarketplaceSource, PluginInstall } from '../../../plugin-api/index.ts';
+import type { ChannelAnswer, HostPlugin, InstallReach, JsonRecord, MarketplaceAutoUpdate, MarketplaceRef, MarketplaceSource, PluginInstall } from '../../../plugin-api/index.ts';
 
 /**
  * Claude Code's plugin store: `installed_plugins.json` (version 2) and `known_marketplaces.json` in its `plugins`
@@ -166,10 +166,15 @@ function cloneSourceOf(source: unknown): CloneSource | undefined {
   return { fields: source, argument, ref: ref === '' ? undefined : ref };
 }
 
-function knownCloneOf(marketplacesText: string, name: string): CloneSource | undefined {
+/** The marketplace list's whole entry for `name`; undefined when it is not listed or of another shape. */
+function knownEntryOf(marketplacesText: string, name: string): Fields | undefined {
   const known = parsed(marketplacesText);
   const entry = isFields(known) ? known[name] : undefined;
-  return isFields(entry) ? cloneSourceOf(entry['source']) : undefined;
+  return isFields(entry) ? entry : undefined;
+}
+
+function knownCloneOf(marketplacesText: string, name: string): CloneSource | undefined {
+  return cloneSourceOf(knownEntryOf(marketplacesText, name)?.['source']);
 }
 
 function marketplaceRef(marketplacesText: string, name: string): MarketplaceRef | undefined {
@@ -218,6 +223,27 @@ function channelPlan(settings: JsonRecord, marketplacesText: string, plugin: str
   return { ok: true, value: { settings: settingsFollowing(settings, marketplace, ref), before: clone.ref, after: ref, steps } };
 }
 
+/**
+ * Claude Code updates a marketplace's plugins as it starts when `autoUpdate` says so on the settings'
+ * `extraKnownMarketplaces` entry, then on the marketplace list's entry (where `/plugin` writes a person's toggle), and
+ * leaves a marketplace that is not Anthropic's own off by default. No command sets it, and Claude Code rewrites its
+ * list, so teamrig's default goes into the settings, whose entry needs the marketplace's `source`.
+ */
+function autoUpdatePlan(settings: JsonRecord, marketplacesText: string, marketplace: string): MarketplaceAutoUpdate | undefined {
+  const clone = knownCloneOf(marketplacesText, marketplace);
+  const { extraKnownMarketplaces: extra = {} } = settings;
+  const { [marketplace]: entry = {} } = isFields(extra) ? extra : {};
+  if (clone === undefined || !isFields(extra) || !isFields(entry)) {
+    return undefined;
+  }
+  const { autoUpdate: chosen = knownEntryOf(marketplacesText, marketplace)?.['autoUpdate'] } = entry;
+  if (chosen !== undefined) {
+    return typeof chosen === 'boolean' ? { kind: 'chosen', on: chosen } : undefined;
+  }
+  const next = { source: clone.fields, ...entry, autoUpdate: true };
+  return { kind: 'write', settings: { ...settings, extraKnownMarketplaces: { ...extra, [marketplace]: next } } };
+}
+
 export const hostPlugin: HostPlugin = {
   listFile: LIST_FILE,
   marketplacesFile: MARKETPLACES_FILE,
@@ -231,4 +257,5 @@ export const hostPlugin: HostPlugin = {
   uninstallSteps,
   marketplaceRef,
   channelPlan,
+  autoUpdatePlan,
 };
