@@ -160,7 +160,7 @@ export async function reportAutoSync(runtime: CliRuntime, kit: Kit, config: KitC
 }
 
 /** Pages the owner with `text` about `what`: the run's line, and why no page went (undefined once one did). */
-async function securityPage(runtime: CliRuntime, team: string, what: string, text: (clock: string) => string): Promise<{ readonly line: string; readonly why: string | undefined }> {
+export async function securityPage(runtime: CliRuntime, team: string, what: string, text: (clock: string) => string): Promise<{ readonly line: string; readonly why: string | undefined }> {
   try {
     const sent = await sendOwnerPage(runtime, team, (zone) => text(zone.clock(new Date(runtime.clock.now()))));
     // Beside the webhook page (#2806): ids alone, the issue's words stay in the webhook page and the lead's inbox.

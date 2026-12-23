@@ -41,6 +41,8 @@ export interface ConnectorState {
   readonly areas: string;
   /** Each outside pull request author's newest pull request time, for the active contributor clock (sync/contributors.ts). */
   readonly contributors: string;
+  /** The private security reports read: when it last ran, and each report it told (sync/security-reports.ts). */
+  readonly securityReads: string;
 }
 
 /**
@@ -67,5 +69,6 @@ export function connectorState(paths: TeamPaths, id: string): ConnectorState {
     reporters: join(dir, 'reporters.json'),
     areas: join(dir, 'area-labels.json'),
     contributors: join(dir, 'contributors.json'),
+    securityReads: join(dir, 'security-reads.json'),
   };
 }

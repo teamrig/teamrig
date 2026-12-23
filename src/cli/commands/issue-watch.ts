@@ -28,6 +28,7 @@ import { CONNECTOR_OFF } from '../connector-off.ts';
 import { hostSessionRunOf } from '../session-process.ts';
 import { githubOffBy } from './issue-sync-auto.ts';
 import { issueSync } from './issue-sync.ts';
+import { securityRead, securityReadPortsOf } from './issue-security-read.ts';
 import { githubState, openGithubState } from '../github-state.ts';
 
 /**
@@ -193,6 +194,10 @@ async function watchLoop(runtime: CliRuntime, startedAt: number): Promise<string
       if (!(await beat(runtime, kit, config))) {
         return 'another watch holds the lease';
       }
+    }
+    // Private reports change no issue or pull request, so no probe sees them: they read on a timer of their own (T7083).
+    for (const line of await securityRead(runtime, kit, config, securityReadPortsOf(runtime, config))) {
+      runtime.out.stdout(line);
     }
     await runtime.sleep(config.github.probeSeconds * 1000);
   }
