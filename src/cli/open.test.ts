@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, resolve, win32 } from 'node:path';
 import { projectLoosening } from '../adapters/hosts/codex-cli/project-config.ts';
 import { loadShippedHosts } from '../composition/host-ports.ts';
 import { formatConfig } from '../config/load.ts';
@@ -147,7 +147,8 @@ describe('teamrig open', () => {
 
   describe('a host where teamrig would not run its hooks (T7713)', () => {
     const CODEX_HOME = resolve('/', 'srv', 'codex');
-    const CODEX_HOOKS = join(CODEX_HOME, 'hooks.json');
+    /** As the win32 platform these runs open on writes it, on every OS the spec runs on. */
+    const CODEX_HOOKS = win32.join(CODEX_HOME, 'hooks.json');
     /** A drive-absolute kit home on every OS, as the launcher path a Codex hook line names must be. */
     const KIT_HOME = resolve('/', 'kit-home');
     const ENV = { CODEX_HOME, TEAMRIG_HOME: KIT_HOME, TEAMRIG_TEAM: 'app' };
