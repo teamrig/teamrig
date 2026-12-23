@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.600.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.599.0...teamrig-v0.600.0) (2026-12-23)
+
+
+### Features
+
+* **antigravity-cli:** add moveFiles port for team moves ([47ca0d8](https://github.com/teamrig/teamrig/commit/47ca0d82e3022a7387f5388fb4bdaaa57f035f88))
+
 ## [0.599.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.598.0...teamrig-v0.599.0) (2026-12-23)
 
 
