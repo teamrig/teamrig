@@ -22,7 +22,7 @@ const CREDENTIAL = 'teamrig-jira-acme';
 const NOT_A_PROJECT = '"acme" is not a Jira project: write it as <site>/<project key>, the site being the name before .atlassian.net';
 const NO_ISSUE = 'Jira has no issue ENG-12 on acme (acme/eng#12), or the sign-in may not see it';
 const NOT_A_LIST = "Jira's answer to the search of acme/eng did not read as a list of issues";
-const LIST_FIELDS = ['summary', 'description', 'status', 'resolution', 'labels', 'assignee', 'reporter', 'updated', 'created', 'resolutiondate', 'statuscategorychangedate', 'comment'];
+const LIST_FIELDS = ['summary', 'description', 'status', 'resolution', 'labels', 'assignee', 'reporter', 'updated', 'created', 'resolutiondate', 'statuscategorychangedate', 'comment', 'security'];
 
 interface Kit {
   readonly tracker: JiraTracker;
@@ -87,9 +87,9 @@ function failed(reason: string): { kind: 'failed'; reason: string } {
   return { kind: 'failed', reason };
 }
 
-/** An issue as Jira's search gives it: open, with a title and nothing else, then `fields`. */
+/** An issue as Jira's search gives it: open, with a title, no security level and nothing else, then `fields`. */
 function jiraIssue(key: string, fields: JsonRecord = {}): JsonRecord {
-  return { id: '10001', key, fields: { summary: 'A title', status: { statusCategory: { key: 'new' } }, ...fields } };
+  return { id: '10001', key, fields: { summary: 'A title', status: { statusCategory: { key: 'new' } }, security: null, ...fields } };
 }
 
 /** The line a list prints for project ENG when the guard's read of it was `given` what it names. */
@@ -514,14 +514,14 @@ describe('searching a Jira project (T4860)', () => {
       ],
       more: false,
     });
-    assert.deepEqual(sent(http), [['POST', '/search/jql', { jql: 'project = "ENG" AND text ~ "login fails"', fields: ['summary', 'status'], maxResults: SEARCH_PAGE }]]);
+    assert.deepEqual(sent(http), [['POST', '/search/jql', { jql: 'project = "ENG" AND text ~ "login fails"', fields: ['summary', 'status', 'security'], maxResults: SEARCH_PAGE }]]);
   });
 
   it('quotes the words as one JQL string, so a quote or a backslash adds no clause', async () => {
     const { tracker, http } = kit();
     http.answers('POST', SEARCH, 200, page([]));
     await tracker.search.searchIssues(REPO, { ...ALL, words: 'a" OR project = "SECRET \\' });
-    assert.deepEqual(sent(http), [['POST', '/search/jql', { jql: 'project = "ENG" AND text ~ "a\\" OR project = \\"SECRET \\\\"', fields: ['summary', 'status'], maxResults: SEARCH_PAGE }]]);
+    assert.deepEqual(sent(http), [['POST', '/search/jql', { jql: 'project = "ENG" AND text ~ "a\\" OR project = \\"SECRET \\\\"', fields: ['summary', 'status', 'security'], maxResults: SEARCH_PAGE }]]);
   });
 
   it('adds the status category of a state', async () => {
@@ -532,8 +532,8 @@ describe('searching a Jira project (T4860)', () => {
     assert.deepEqual(
       sent(http).map((request) => request[2]),
       [
-        { jql: 'project = "ENG" AND text ~ "login fails" AND statusCategory != Done', fields: ['summary', 'status'], maxResults: SEARCH_PAGE },
-        { jql: 'project = "ENG" AND text ~ "login fails" AND statusCategory = Done', fields: ['summary', 'status'], maxResults: SEARCH_PAGE },
+        { jql: 'project = "ENG" AND text ~ "login fails" AND statusCategory != Done', fields: ['summary', 'status', 'security'], maxResults: SEARCH_PAGE },
+        { jql: 'project = "ENG" AND text ~ "login fails" AND statusCategory = Done', fields: ['summary', 'status', 'security'], maxResults: SEARCH_PAGE },
       ],
     );
   });
@@ -650,6 +650,132 @@ describe("judging a listed Jira issue's trust (T5012)", () => {
     const ruled = listed.kind === 'listed' ? listed.issues[0]?.ruled : undefined;
     assert.equal(ruled?.trusted, false);
     assert.match(ruled !== undefined && !ruled.trusted ? (ruled.failed ?? '') : '', /^the edit history read failed: Jira answered 500/);
+  });
+});
+
+describe('a Jira issue limited by a security level (T7802)', () => {
+  const BULK = `${API}/issue/bulkfetch`;
+  const LEVEL = { id: '10000', name: 'Leads only' };
+  const REQUEST = { scope: { all: false, assigned: 'none', labels: [] }, people: [], held: [3, 4, 5] } as const;
+  const ALL = { words: 'login', state: 'all', kind: 'all' } as const;
+  const THREAD = `${ISSUE}?fields=summary,description,status,labels,assignee,security`;
+  const ID = `${ISSUE}?fields=security`;
+  const LIMITED = failed('ENG-12 is limited to some people by its Jira security level, or Jira did not say it has none, so teamrig does not read it');
+
+  /** An issue as a site that leaves the level out of every answer gives it. */
+  function unsaid(key: string, more: JsonRecord = {}): JsonRecord {
+    return { id: '10001', key, fields: { summary: 'A title', status: { statusCategory: { key: 'new' } }, ...more } };
+  }
+
+  /** The search that settles the levels of `keys`, as it is sent. */
+  function settling(...keys: string[]): unknown[] {
+    return ['POST', '/search/jql', { jql: `key in (${keys.map((key) => `"${key}"`).join(', ')}) AND level is EMPTY`, fields: ['security'], maxResults: PAGE_SIZE }];
+  }
+
+  it('is left out of a list, which says how many and names none, its history never read', async () => {
+    const { tracker, http } = kit();
+    http.answers('POST', SEARCH, 200, page([jiraIssue('ENG-1'), jiraIssue('ENG-2', { summary: 'The leak', security: LEVEL, reporter: { accountId: 'a1', accountType: 'atlassian' } })]));
+    const list = await tracker.list(REPO, '2026-11-10');
+    assert.deepEqual(list, { kind: 'listed', issues: [hostIssue(1)], notes: ['1 issue(s) limited by a Jira security level were left out'], cut: false });
+    assert.equal(signed(http).length, 1);
+  });
+
+  it('is no longer read once restricted after its import, and is counted, not named among the keys Jira did not give', async () => {
+    const { tracker, http } = kit();
+    http
+      .answers('GET', `${API}/myself`, 200, '{"accountId":"me"}')
+      .answers('POST', BULK, 200, JSON.stringify({ issues: [jiraIssue('ENG-3'), jiraIssue('ENG-4')] }))
+      .answers('POST', BULK, 200, JSON.stringify({ issues: [jiraIssue('ENG-3'), jiraIssue('ENG-4', { security: LEVEL })] }));
+    const gone = "Jira gave no issue for 1 held key(s), deleted, moved or out of the sign-in's sight: ENG-5";
+    assert.deepEqual(await tracker.list(REPO, '2026-11-10', REQUEST), { kind: 'listed', issues: [hostIssue(3), hostIssue(4)], notes: [gone], cut: false, people: ['me'] });
+    assert.deepEqual(await tracker.list(REPO, '2026-11-10', REQUEST), {
+      kind: 'listed',
+      issues: [hostIssue(3)],
+      notes: [gone, '1 issue(s) limited by a Jira security level were left out'],
+      cut: false,
+      people: ['me'],
+    });
+  });
+
+  it('is counted once when the search and the held keys both name it, and not read again by key', async () => {
+    const { tracker, http } = kit();
+    http
+      .answers('GET', `${API}/myself`, 200, '{"accountId":"me"}')
+      .answers('POST', SEARCH, 200, page([jiraIssue('ENG-3', { security: LEVEL })]))
+      .answers('POST', BULK, 200, JSON.stringify({ issues: [jiraIssue('ENG-4', { security: LEVEL }), jiraIssue('ENG-5')] }));
+    assert.deepEqual(await tracker.list(REPO, '2026-11-10', { ...REQUEST, scope: { ...REQUEST.scope, labels: ['teamrig'] } }), {
+      kind: 'listed',
+      issues: [hostIssue(5)],
+      notes: ['2 issue(s) limited by a Jira security level were left out'],
+      cut: false,
+      people: ['me'],
+    });
+    assert.deepEqual(sent(http).at(-1), ['POST', '/issue/bulkfetch', { issueIdsOrKeys: ['ENG-4', 'ENG-5'], fields: LIST_FIELDS }]);
+  });
+
+  it('is settled by one search of a page\x27s keys when the answer leaves the level out, and left out when that search does not give it back', async () => {
+    const { tracker, http } = kit();
+    http.answers('POST', SEARCH, 200, page([unsaid('ENG-1'), jiraIssue('ENG-2'), unsaid('ENG-3')])).answers('POST', SEARCH, 200, page([{ key: 'ENG-1' }, { key: 'OPS-3' }, 'text']));
+    assert.deepEqual(await tracker.list(REPO, '2026-11-10'), {
+      kind: 'listed',
+      issues: [hostIssue(1), hostIssue(2)],
+      notes: ['1 issue(s) limited by a Jira security level were left out'],
+      cut: false,
+    });
+    assert.deepEqual(sent(http).slice(1), [settling('ENG-1', 'ENG-3')]);
+  });
+
+  it('settles the held keys the same way, over each page of the settling search', async () => {
+    const { tracker, http } = kit();
+    http
+      .answers('GET', `${API}/myself`, 200, '{"accountId":"me"}')
+      .answers('POST', BULK, 200, JSON.stringify({ issues: [unsaid('ENG-3'), unsaid('ENG-4'), unsaid('ENG-5')] }))
+      .answers('POST', SEARCH, 200, page([{ key: 'ENG-3' }], 't1'))
+      .answers('POST', SEARCH, 200, page([{ key: 'ENG-5' }]));
+    const list = await tracker.list(REPO, '2026-11-10', REQUEST);
+    assert.deepEqual(list, { kind: 'listed', issues: [hostIssue(3), hostIssue(5)], notes: ['1 issue(s) limited by a Jira security level were left out'], cut: false, people: ['me'] });
+  });
+
+  it('gives nothing of a project whose settling search fails, so nothing is judged on a guess', async () => {
+    const listed = kit();
+    listed.http.answers('POST', SEARCH, 200, page([unsaid('ENG-1')])).answers('POST', SEARCH, 500);
+    assert.deepEqual(await listed.tracker.list(REPO, '2026-11-10'), failed('Jira answered 500'));
+    const held = kit();
+    held.http.answers('GET', `${API}/myself`, 200, '{"accountId":"me"}').answers('POST', BULK, 200, JSON.stringify({ issues: [unsaid('ENG-3')] })).answers('POST', SEARCH, 200, '{}');
+    assert.deepEqual(await held.tracker.list(REPO, '2026-11-10', REQUEST), failed(NOT_A_LIST));
+  });
+
+  it('is not found by a search, its level said or left out', async () => {
+    const { tracker, http } = kit();
+    http.answers('POST', SEARCH, 200, page([jiraIssue('ENG-1'), jiraIssue('ENG-2', { security: LEVEL }), unsaid('ENG-3'), unsaid('ENG-4')])).answers('POST', SEARCH, 200, page([{ key: 'ENG-4' }]));
+    assert.deepEqual(await tracker.search.searchIssues(REPO, ALL), {
+      kind: 'found',
+      issues: [1, 4].map((number) => ({ target: { repo: REPO, number }, title: 'A title', state: 'open', pull: false })),
+      more: false,
+    });
+    const broken = kit();
+    broken.http.answers('POST', SEARCH, 200, page([unsaid('ENG-1')])).answers('POST', SEARCH, 500);
+    assert.deepEqual(await broken.tracker.search.searchIssues(REPO, ALL), failed('Jira answered 500'));
+  });
+
+  it('is not read by its key, as a thread or for its id, and the failure says why', async () => {
+    const { tracker, http } = kit();
+    http.answers('GET', THREAD, 200, JSON.stringify(jiraIssue('ENG-12', { labels: [], security: LEVEL }))).answers('GET', ID, 200, JSON.stringify(jiraIssue('ENG-12', { security: LEVEL })));
+    assert.deepEqual(await tracker.thread(TARGET), LIMITED);
+    assert.deepEqual(await tracker.issueId(TARGET), LIMITED);
+    assert.equal(sent(http).length, 2);
+  });
+
+  it('is read by its key when the level is left out and the settling search gives it back, and not otherwise', async () => {
+    const { tracker, http } = kit();
+    http.answers('GET', THREAD, 200, JSON.stringify(unsaid('ENG-12', { labels: [] }))).answers('GET', ID, 200, '{"id":"10042","key":"ENG-12"}');
+    http.answers('POST', SEARCH, 200, page([{ key: 'ENG-12' }])).answers('POST', SEARCH, 200, page([{ key: 'ENG-12' }])).answers('POST', SEARCH, 200, page([])).answers('POST', SEARCH, 200, page([])).answers('POST', SEARCH, 500);
+    assert.equal((await tracker.thread(TARGET)).kind, 'read');
+    assert.deepEqual(await tracker.issueId(TARGET), { kind: 'found', id: 10042 });
+    assert.deepEqual(await tracker.thread(TARGET), LIMITED);
+    assert.deepEqual(await tracker.issueId(TARGET), LIMITED);
+    assert.deepEqual(await tracker.thread(TARGET), failed('Jira answered 500'));
+    assert.deepEqual(sent(http)[1], settling('ENG-12'));
   });
 });
 
@@ -1049,14 +1175,14 @@ describe('closing a Jira issue (T4754)', () => {
 });
 
 describe("Jira's own id of an issue (T4754)", () => {
-  const READ = `${ISSUE}?fields=summary`;
+  const READ = `${ISSUE}?fields=security`;
 
   it('reads the id as a number, and finds none for an issue Jira does not show', async () => {
     const { tracker, http } = kit();
-    http.answers('GET', READ, 200, '{"id":"10042","key":"ENG-12","fields":{"summary":"A title"}}').answers('GET', READ, 404);
+    http.answers('GET', READ, 200, '{"id":"10042","key":"ENG-12","fields":{"security":null}}').answers('GET', READ, 404);
     assert.deepEqual(await tracker.issueId(TARGET), { kind: 'found', id: 10042 });
     assert.deepEqual(await tracker.issueId(TARGET), { kind: 'missing' });
-    assert.deepEqual(sent(http), [['GET', '/issue/ENG-12?fields=summary'], ['GET', '/issue/ENG-12?fields=summary']]);
+    assert.deepEqual(sent(http), [['GET', '/issue/ENG-12?fields=security'], ['GET', '/issue/ENG-12?fields=security']]);
   });
 
   it('fails on an answer that names no id it can hold, and passes on why a read failed', async () => {
@@ -1081,7 +1207,7 @@ describe("Jira's own id of an issue (T4754)", () => {
 });
 
 describe('a Jira issue as it is now (T4754)', () => {
-  const READ = `${ISSUE}?fields=summary,description,status,labels,assignee`;
+  const READ = `${ISSUE}?fields=summary,description,status,labels,assignee,security`;
   const NOT_AN_ISSUE = failed("Jira's answer for ENG-12 did not read as an issue");
 
   it('reads an open issue with its labels, the account holding it and its description as text', async () => {
@@ -1092,7 +1218,7 @@ describe('a Jira issue as it is now (T4754)', () => {
       kind: 'read',
       thread: { state: 'open', labels: ['bug', 'status:in-review'], assignees: ['712020:0a1b2c3d'], pull: false, body: outsideText('What is wrong.'), title: outsideText('A title') },
     });
-    assert.deepEqual(sent(http), [['GET', '/issue/ENG-12?fields=summary,description,status,labels,assignee']]);
+    assert.deepEqual(sent(http), [['GET', '/issue/ENG-12?fields=summary,description,status,labels,assignee,security']]);
   });
 
   it('reads a closed issue by its status, and one nobody holds with no description, leaving out a summary that is no text', async () => {
