@@ -94,7 +94,7 @@ export const CONFIG_LIMITS = {
   areaPaths: { maxItems: 64, maxLength: 240 },
   closedDays: { min: 1, max: 365 },
   githubProbeSeconds: { min: 0, max: 3600 },
-  githubSecurityReadMinutes: { min: 0, max: 1440 },
+  securityReadMinutes: { min: 0, max: 1440 },
   similarThreshold: { min: 0, max: 1 },
   registerSimilarThreshold: { min: 0, max: 1 },
   githubFollowMax: { min: 0, max: 100 },

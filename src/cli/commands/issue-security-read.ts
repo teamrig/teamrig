@@ -1,11 +1,11 @@
 import { advisoriesOf } from '../../composition/advisories.ts';
 import { secretAlertsOf } from '../../composition/secret-alerts.ts';
+import { securityReadPlanOf } from '../../composition/security-read.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { SecretScanner } from '../../core/secrets.ts';
 import { postLine } from '../../inbox/inbox.ts';
 import type { Advisories } from '../../issues/advisories.ts';
 import type { SecretAlerts } from '../../issues/secret-alerts.ts';
-import { GITHUB_ACTOR } from '../../register/policy.ts';
 import {
   formatSecurityReadState,
   parseSecurityReadState,
@@ -17,7 +17,7 @@ import {
   sightProbe,
   type RepoRead,
 } from '../../sync/security-reports.ts';
-import { githubState } from '../github-state.ts';
+import { connectorState } from '../connector-state.ts';
 import { inboxDepsOf } from '../inbox-deps.ts';
 import type { Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
@@ -40,7 +40,7 @@ export function securityReadPortsOf(runtime: CliRuntime, config: KitConfig): Sec
 }
 
 /**
- * The watch's private security reports read (T7083), every `github.securityReadMinutes`: reads each listed
+ * The watch's private security reports read (T7083), each time its plan makes it due: reads each listed
  * repository's open private advisories and secret-scanning alerts, which change no issue or pull request, so the
  * watch's probes never see them. Each report no read told before goes, by id or number alone, as one urgent line to
  * `roles.securityReviewer` (else the lead) and one owner page for the whole run; the receiver tasks each real one. A
@@ -49,14 +49,15 @@ export function securityReadPortsOf(runtime: CliRuntime, config: KitConfig): Sec
  * none when no read is due.
  */
 export async function securityRead(runtime: CliRuntime, kit: Kit, config: KitConfig, ports: SecurityReadPorts): Promise<readonly string[]> {
-  const path = githubState(kit.paths).securityReads;
+  const { connector, repos, everyMinutes } = securityReadPlanOf(config);
+  const path = connectorState(kit.paths, connector).securityReads;
   const before = parseSecurityReadState((await runtime.files.read(path)) ?? '');
   const now = runtime.clock.now();
-  if (!securityReadDue(before, now, config.github.securityReadMinutes)) {
+  if (!securityReadDue(before, now, everyMinutes)) {
     return [];
   }
   const reads: RepoRead[] = [];
-  for (const repo of config.github.repos) {
+  for (const repo of repos) {
     const advisories = await ports.advisories.openAdvisories(repo);
     const probe = sightProbe(before?.repos.get(repo), advisories);
     const sight = probe === undefined ? undefined : await ports.advisories.advisorySight(repo, probe);
@@ -85,8 +86,8 @@ export async function securityRead(runtime: CliRuntime, kit: Kit, config: KitCon
   for (const { to, text, wake } of posts) {
     const problem =
       wake && config.wake.enabled
-        ? await postUrgentLine(runtime, kit, config, { to, from: GITHUB_ACTOR, text })
-        : await postLine(inboxes, secrets, { to, from: GITHUB_ACTOR, text, now: new Date(now) });
+        ? await postUrgentLine(runtime, kit, config, { to, from: connector, text })
+        : await postLine(inboxes, secrets, { to, from: connector, text, now: new Date(now) });
     lines.push(problem === undefined ? `SECURITY READ told ${to}` : `INBOX ${to}: not posted: ${problem}`);
   }
   return lines;

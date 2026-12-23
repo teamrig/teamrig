@@ -51,14 +51,14 @@ describe('securityRead', () => {
     assert.ok(first.some((line) => line.startsWith('PAGED the owner for 2 new private security report(s)')), first.join('\n'));
     const told = githubLines(kit, 'alpha');
     assert.deepEqual(told, [
-      '2 new private security report(s) on GitHub: GHSA-jmpq-rvwx-2345 of acme/web (triage), secret-scanning alert #4 of acme/web (https://github.com/acme/web/security/secret-scanning/4); read each on GitHub now and add a task for each real one',
+      '2 new private security report(s): GHSA-jmpq-rvwx-2345 of acme/web (triage), secret-scanning alert #4 of acme/web (https://github.com/acme/web/security/secret-scanning/4); read each in its repository now and add a task for each real one',
     ]);
     assert.ok(!told.some((line) => line.includes('Hook: read every path')));
     assert.equal(webhook.posts.length, 1);
     kit.clock.advance(30 * MINUTE);
     ports.alerts.holds('acme/web', [5]);
     await read(kit, ports, webhook);
-    assert.deepEqual(githubLines(kit, 'alpha').slice(1), ['1 new private security report(s) on GitHub: secret-scanning alert #5 of acme/web (https://github.com/acme/web/security/secret-scanning/5); read each on GitHub now and add a task for each real one']);
+    assert.deepEqual(githubLines(kit, 'alpha').slice(1), ['1 new private security report(s): secret-scanning alert #5 of acme/web (https://github.com/acme/web/security/secret-scanning/5); read each in its repository now and add a task for each real one']);
     assert.equal(webhook.posts.length, 2);
     assert.deepEqual(parseSecurityReadState(kit.files.get(STATE) ?? '')?.repos.get('acme/web')?.alerts, [4, 5]);
   });
@@ -67,7 +67,7 @@ describe('securityRead', () => {
     const kit = await pagedKit(TEAM);
     await read(kit, { advisories: new FakeAdvisories().holds('acme/web', REPORT), alerts: new FakeSecretAlerts() });
     assert.equal(githubLines(kit, 'lead').length, 1);
-    assert.match(githubLines(kit, 'lead')[0] ?? '', /^1 new private security report\(s\) on GitHub: GHSA-jmpq-rvwx-2345/);
+    assert.match(githubLines(kit, 'lead')[0] ?? '', /^1 new private security report\(s\): GHSA-jmpq-rvwx-2345/);
   });
 
   it('reads only every github.securityReadMinutes, and never at 0', async () => {

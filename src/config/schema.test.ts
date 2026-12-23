@@ -225,7 +225,7 @@ const LIMIT_PATHS: { readonly [Name in keyof typeof CONFIG_LIMITS]: string } = {
   issueTypeNames: 'github.fields.types.task',
   closedDays: 'github.closedDays',
   githubProbeSeconds: 'github.probeSeconds',
-  githubSecurityReadMinutes: 'github.securityReadMinutes',
+  securityReadMinutes: 'github.securityReadMinutes',
   similarThreshold: 'github.similarThreshold',
   registerSimilarThreshold: 'register.similarThreshold',
   githubFollowMax: 'github.followMax',

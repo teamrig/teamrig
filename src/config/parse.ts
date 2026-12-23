@@ -1018,7 +1018,7 @@ function parseGithub(read: ConfigReader, raw: JsonRecord, sessions: readonly str
     sessions: readGithubSessions(read, read.section(raw, 'sessions', 'github'), repos, sessions),
     closedDays: read.integer(raw, 'closedDays', 'github', DEFAULT_GITHUB.closedDays, CONFIG_LIMITS.closedDays),
     probeSeconds: readProbeSeconds(read, raw),
-    securityReadMinutes: read.integer(raw, 'securityReadMinutes', 'github', DEFAULT_GITHUB.securityReadMinutes, CONFIG_LIMITS.githubSecurityReadMinutes),
+    securityReadMinutes: read.integer(raw, 'securityReadMinutes', 'github', DEFAULT_GITHUB.securityReadMinutes, CONFIG_LIMITS.securityReadMinutes),
     statusPush: read.boolean(raw, 'statusPush', 'github', DEFAULT_GITHUB.statusPush),
     fields: parseIssueFields(read, read.section(raw, 'fields', 'github')),
     acceptLabel: read.string(raw, 'acceptLabel', 'github', DEFAULT_GITHUB.acceptLabel, shortLine(GITHUB_LABEL_MAX_LENGTH)),

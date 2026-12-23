@@ -66,7 +66,7 @@ export interface ReportsOutcome {
 }
 
 /**
- * The advisory id to read alone after `advisories`, or undefined. GitHub lists only the advisories a token may see,
+ * The advisory id to read alone after `advisories`, or undefined. A tracker lists only the advisories a token may see,
  * with no refusal, so a token that lost its read lists none: when the last read held open ones and this one lists
  * none, reading one of them tells a token gone blind (not there) from reports that were closed or published.
  */
@@ -161,12 +161,12 @@ function reportRefs(news: readonly NewReport[]): string {
 
 /** The security reviewer's line for a run's new reports: which, and what to do first; never a report's text. */
 export function reportsLine(news: readonly NewReport[]): string {
-  return `${String(news.length)} new private security report(s) on GitHub: ${reportRefs(news)}; read each on GitHub now and add a task for each real one`;
+  return `${String(news.length)} new private security report(s): ${reportRefs(news)}; read each in its repository now and add a task for each real one`;
 }
 
 /** The owner's page for a run's new reports: how many, which, who has them and when. */
 export function reportsPageText(news: readonly NewReport[], team: string, reviewer: string, clock: string): string {
-  return `${KIT_NAME}: ${String(news.length)} new private security report(s) on GitHub, told to ${team}/${reviewer} at ${clock}: ${reportRefs(news)}`;
+  return `${KIT_NAME}: ${String(news.length)} new private security report(s), told to ${team}/${reviewer} at ${clock}: ${reportRefs(news)}`;
 }
 
 /** The lead's line for a part newly quiet: which read, of which repository, and the adapter's why and fix. */

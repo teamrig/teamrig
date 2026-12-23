@@ -133,7 +133,7 @@ describe('the lines and the page', () => {
 
   it("name each report by id or number, never the report's own text", () => {
     const line = reportsLine(news);
-    assert.ok(line.startsWith('2 new private security report(s) on GitHub: '), line);
+    assert.ok(line.startsWith('2 new private security report(s): '), line);
     assert.ok(line.includes(`${TRIAGED.id} of ${REPO} (triage)`) && line.includes(ALERT_URL), line);
     assert.ok(!line.includes(TRIAGED.summary), line);
     const page = reportsPageText(news, 'team-a', 'sec', '04:00 IST');
