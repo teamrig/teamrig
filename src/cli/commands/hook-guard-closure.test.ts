@@ -59,6 +59,7 @@ const DEFERRED_PORT_MODULES = [
   'outside-text/held-chat.ts',
   'outside-text/held-port.ts',
   'sign-in-ports.ts',
+  'core/node-callback-listener.ts',
 ];
 
 /**

@@ -63,7 +63,7 @@ export interface SignInOnUseDeps extends Pick<SignInMachine, 'kitHome' | 'lock'>
 export function signInOnUse(deps: SignInOnUseDeps): SignInPorts {
   let loaded: Promise<SignInPorts> | undefined;
   const ports = (): Promise<SignInPorts> => {
-    loaded ??= Promise.all([import('./sign-in-ports.ts'), import('../core/loopback-callback.ts'), import('../core/sign-in.ts')]).then(
+    loaded ??= Promise.all([import('./sign-in-ports.ts'), import('../core/node-callback-listener.ts'), import('../core/sign-in.ts')]).then(
       ([{ signInPortsOf }, { nodeCallbackListener }, { OPENER_MAX_BYTES, OPENER_TIMEOUT_MS }]) =>
         signInPortsOf({
           kitHome: deps.kitHome,
