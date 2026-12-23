@@ -1052,7 +1052,7 @@
               "default": 10
             },
             "waitMinutes": {
-              "description": "A queued step is refused once its line for the host lock has not moved for this many minutes: no step ahead of it, holding the lock or sharing the host ended meanwhile.",
+              "description": "A queued step is refused once its line for the host lock has not moved for this many minutes: no step ahead of it, holding the lock or sharing the host ended meanwhile, and none runs on the host then. 0 refuses it at once.",
               "type": "integer",
               "minimum": 0,
               "maximum": 1440,
@@ -1288,7 +1288,7 @@
               "default": 30
             },
             "maxMinutes": {
-              "description": "A deploy step (teamrig merge, deploy) waits this many minutes at most for deploy freezes and the host lock, then is refused; a wait in a line for the lock that keeps moving goes on past them.",
+              "description": "A deploy step (teamrig merge, deploy) waits this many minutes at most for deploy freezes and the host lock, then is refused; a wait for the lock goes on past them while its line keeps moving or a step runs on the host.",
               "type": "integer",
               "minimum": 0,
               "maximum": 1440,

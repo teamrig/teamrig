@@ -5,6 +5,7 @@ import type { HostLockInfo, HostShare } from '../delivery/host-lock.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { CliHarness, CLI_PID, KIT, TEAM } from '../testing/cli-harness.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
+import { waiterAhead } from '../testing/held-lock.ts';
 import { EXIT } from './runtime.ts';
 
 const LOCK = join(KIT, 'host.lock');
@@ -72,25 +73,23 @@ describe('teamrig step-away and step-back', () => {
     assert.deepEqual([await kit.files.list(SHARED), await kit.files.list(AWAY)], [['m1.json'], []]);
   });
 
-  it('waits in line to take the share back, giving up when its wait runs out and stopping when withdrawn, the share kept aside', async () => {
+  it('waits in line to take the share back, giving up when its wait runs out with no step running and stopping when withdrawn, the share kept aside', async () => {
     const HOLDER = 7001;
     const held: HostLockInfo = { id: 'h1', pid: HOLDER, session: 'po', purpose: 'heavy: build', kit: KIT_VERSION, acquiredAt: '2030-01-08T09:50:00.000Z', expiresAt: '2030-01-08T12:20:00.000Z' };
     const busy = (): FakeSessionProcesses => running().add({ pid: HOLDER, parentPid: 1, name: 'node', commandLine: 'node cli.ts queue' });
-    const setUp = async (kit: CliHarness): Promise<void> => {
-      await kit.files.write(LOCK, JSON.stringify(held));
-      await kit.files.write(join(AWAY, 'm1.json'), JSON.stringify(MERGE));
-    };
 
     const timed = new CliHarness({ ...TEAM, delivery: { queue: { waitMinutes: 1 }, wait: { pollSeconds: 30 } } });
-    await setUp(timed);
-    const gaveUp = await timed.run(['step-back'], { sessionProcesses: busy(), env: UNDER });
+    await timed.files.write(...waiterAhead(LOCK, '2030-01-08T09:45:00.000Z'));
+    await timed.files.write(join(AWAY, 'm1.json'), JSON.stringify(MERGE));
+    const gaveUp = await timed.run(['step-back'], { sessionProcesses: running(), env: UNDER });
     assert.equal(gaveUp.code, 1);
     assert.match(gaveUp.stdout[0] ?? '', /waiting to take back its host share: po \(heavy: build\)/);
     assert.match(gaveUp.stdout.at(-1) ?? '', /^GAVE UP host lock still held by po \(heavy: build\)/);
     assert.deepEqual(await timed.files.list(AWAY), ['m1.json'], 'the share stays aside for a later step-back');
 
     const withdrawn = new CliHarness(TEAM);
-    await setUp(withdrawn);
+    await withdrawn.files.write(LOCK, JSON.stringify(held));
+    await withdrawn.files.write(join(AWAY, 'm1.json'), JSON.stringify(MERGE));
     const queue = `${LOCK}.queue`;
     const sleep = async (ms: number): Promise<void> => {
       await withdrawn.clock.sleep(ms);

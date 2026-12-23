@@ -17,7 +17,7 @@ import { FakeHooks } from '../testing/fake-hooks.ts';
 import { BUSY_HOLDERS, BUSY_HOLDERS_TEXT, defaultGateOn, FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { FakeMergeGit, MAIN_CHECKOUT, WORKTREE } from '../testing/fake-merge-git.ts';
 import { FakeSteps } from '../testing/fake-steps.ts';
-import { heldBy } from '../testing/held-lock.ts';
+import { heldBy, waiterAhead } from '../testing/held-lock.ts';
 import { lineRequests } from '../testing/line-tickets.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { commandLine } from '../test-run/shell.ts';
@@ -1083,9 +1083,9 @@ describe('merge waits for what may hold a deploy, and refuses what forbids one',
     assert.ok(world.lockFree());
   });
 
-  it('leaves a refusal record when another step holds the host lock past its wait (T2209)', async () => {
+  it('leaves a refusal record when another step stays ahead in line past its wait (T2209)', async () => {
     const world = new World({ repos: deploying, waitMinutes: 1 });
-    await world.files.write(PLACES.hostLock, heldBy());
+    await world.files.write(...waiterAhead(PLACES.hostLock));
     const end = await world.run();
     refused(end, /^host lock still held by po/);
     const endedAt = world.clock.now();
@@ -1100,8 +1100,8 @@ describe('merge waits for what may hold a deploy, and refuses what forbids one',
       endedAt: new Date(endedAt).toISOString(),
       outcome: 'timedOut',
       reason: end.kind === 'refused' ? end.reason : '',
-      waits: { lock: endedAt - Date.parse('2030-01-08T10:00:00Z') },
-      lastWait: { cause: 'lock', text: 'the host lock: po (heavy: build) since 2030-01-08 09:50 UTC' },
+      waits: { line: endedAt - Date.parse('2030-01-08T10:00:00Z') },
+      lastWait: { cause: 'line', text: 'the host lock: po (heavy: build), next in line, waiting since 2030-01-08 09:50 UTC; 1 ahead in line' },
       queueFreeMb: world.memory.free,
       endFreeMb: world.memory.free,
     }]);
@@ -1112,8 +1112,8 @@ describe('merge waits for what may hold a deploy, and refuses what forbids one',
     const world = new World({ repos: deploying, waitMinutes: 1, memoryGated: true });
     world.git.checkouts.set(WORKTREE, { top: WORKTREE, branch: 't9-feat', mainCheckout: MAIN_CHECKOUT, linked: true });
     world.tasks.set('T9', { ...T9, owner: 'alpha', priority: 1, workClass: 'Maintenance', status: 'in-progress', answer: null });
-    await world.files.write(PLACES.hostLock, heldBy());
-    refused(await world.run(), /^host lock still held by po/);
+    world.memory.free = 5000;
+    refused(await world.run(), /^host memory still short/);
     assert.ok(world.asked.length > 0);
     assert.deepEqual(world.asked, world.asked.map(() => ({ kind: 'merge', task: 'T9', priority: 1, class: 'Maintenance', classPct: 25, needMb: 2048, heavy: true, exclusive: true })));
   });

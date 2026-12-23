@@ -1681,7 +1681,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       names); once the shell that started it ends, it kills a running step (exit 129); a
       waiting one goes on as a detached run that keeps its place in line while the tab's AI CLI runs (not a git hook's
       step), its session told, else stops; REFUSED from delivery.schedule.queueCutoffUtc to midnight UTC (a step already in
-      line then is held in its place until midnight) and once its line has not moved for delivery.queue.waitMinutes;
+      line then is held in its place until midnight) and once its line has not moved for delivery.queue.waitMinutes with no step running;
       exit 0 when the command passed, 1 when it failed or was killed. The
       command after -- is read as test reads it: one quoted word runs as a shell line, several as one command
       with each word passed as is. Its processes get $TEAMRIG_HOST_LOCK: a queued step started under a live lock (a git hook's checks

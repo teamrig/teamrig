@@ -1369,7 +1369,7 @@ export interface QueueConfig {
    * one is cut short; a longer step runs without --small.
    */
   readonly smallMaxRunMinutes: number;
-  /** A queued step is refused once its line for the host lock has not moved for this many minutes: no step ahead of it, holding the lock or sharing the host ended meanwhile. */
+  /** A queued step is refused once its line for the host lock has not moved for this many minutes: no step ahead of it, holding the lock or sharing the host ended meanwhile, and none runs on the host then. 0 refuses it at once. */
   readonly waitMinutes: number;
   /**
    * While a queued step runs, its process tree's memory and the host's free memory are sampled this often, for its

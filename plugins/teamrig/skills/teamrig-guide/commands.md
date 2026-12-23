@@ -8923,7 +8923,7 @@ at a time instead of competing for its CPU and memory. The step starts without t
 teamrig starts for the team's code: `test` and the hooks of `merge`, `deploy` and `worktree add`, and
 [refresh.endCommand]. The sessions `launch` starts leave out only the named list, as their own tools may need a key of
 the user's. A build or a test runs the repository's code, which needs none of the session's tokens. It waits for the lock until its line has not moved
-for `delivery.queue.waitMinutes` (60 by default). Waiters take it in their turn: each joins a line of tickets in `<lock>.queue` and only the
+for `delivery.queue.waitMinutes` (60 by default) with no step running on the host. Waiters take it in their turn: each joins a line of tickets in `<lock>.queue` and only the
 first live one may take the lock, looking every 2 s; the rest look every `delivery.wait.pollSeconds` (30). With
 `delivery.queue.admission` `pipeline` the line is in admission order: a step of the task its lead put at the
 [front](#teamrig-pipeline-front) first, then a p0 step, then by class

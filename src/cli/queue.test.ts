@@ -26,7 +26,7 @@ import { FakeProcesses } from '../testing/fake-processes.ts';
 import { SHIP_TOOL_READS, SHIP_TOOL_REREAD_MS } from './ship-role-check.ts';
 import { FakeSteps } from '../testing/fake-steps.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
-import { heldBy, OTHER, otherRuns } from '../testing/held-lock.ts';
+import { heldBy, OTHER, otherRuns, waiterAhead } from '../testing/held-lock.ts';
 import { hostNaming, hostTelling, NO_SESSION_HOST } from '../testing/host.ts';
 import { lineRequests } from '../testing/line-tickets.ts';
 import { ROOMY_FREE_MB } from '../testing/quiet-delivery.ts';
@@ -96,9 +96,9 @@ function memoryRefused(step: Step, freeMb: number, waiting: string, short: strin
 
 const SPECS = ['queue', '--session', 'alpha', '--what', 'specs', '--small', '--', 'npm', 'test'];
 
-/** A small step sharing the host: po's spec run, taken at 09:50 by `OTHER`, 2048 MB held for it. */
-function sharedBy(): string {
-  return JSON.stringify({ token: 'other', pid: OTHER, session: 'po', purpose: 'heavy: specs', kit: KIT_VERSION, acquiredAt: '2030-01-08T09:50:00.000Z', expiresAt: '2030-01-08T12:20:00.000Z', reserveMb: 2048 });
+/** A small step sharing the host: po's spec run, taken at 09:50 by `OTHER`, 2048 MB held for it, lasting to `expiresAt`. */
+function sharedBy(expiresAt: string = '2030-01-08T12:20:00.000Z'): string {
+  return JSON.stringify({ token: 'other', pid: OTHER, session: 'po', purpose: 'heavy: specs', kit: KIT_VERSION, acquiredAt: '2030-01-08T09:50:00.000Z', expiresAt, reserveMb: 2048 });
 }
 
 /** A small step of alpha's own sharing the host: `purpose`, taken at 09:50 by `OTHER` under `token`, 2048 MB held for it. */
@@ -378,18 +378,29 @@ describe('teamrig queue', () => {
     assert.deepEqual([steps.ran, kit.files.get(LOCK), ledgerOf(kit)], [[], undefined, [refusal]]);
   });
 
-  it('refuses when the lock is still held after the wait, leaving it to its holder and recording its refusal', async () => {
+  it('refuses when its line has not moved for its whole wait and no step runs, leaving the line to the step ahead and recording its refusal', async () => {
     const { kit, steps } = harness({ ...TEAM, delivery: { queue: { waitMinutes: 1 }, wait: { pollSeconds: 30 } } });
-    await kit.files.write(LOCK, heldBy());
+    const [ahead, ticket] = waiterAhead(LOCK);
+    await kit.files.write(ahead, ticket);
     const result = await kit.run(BUILD, { steps, sessionProcesses: otherRuns() });
     assert.deepEqual(result, {
       code: 2,
-      stdout: ['2030-01-08 10:00:00 UTC waiting for the host lock: po (heavy: build) since 2030-01-08 09:50 UTC', 'REFUSED host lock still held by po (heavy: build) since 2030-01-08 09:50 UTC'],
+      stdout: ['2030-01-08 10:00:00 UTC waiting for the host lock: po (heavy: build), next in line, waiting since 2030-01-08 09:50 UTC; 1 ahead in line', 'REFUSED host lock still held by po (heavy: build), next in line, waiting since 2030-01-08 09:50 UTC'],
       stderr: [],
     });
-    assert.deepEqual(kit.clock.sleeps, Array.from({ length: MINUTE / FIRST_IN_LINE_POLL_MS }, () => FIRST_IN_LINE_POLL_MS), 'the first in line looks every 2 s');
-    assert.equal(kit.files.get(LOCK), heldBy());
-    assert.deepEqual(ledgerOf(kit), [buildRefused('2030-01-08T10:01:00.000Z', MINUTE, 'timedOut', 'host lock still held by po (heavy: build) since 2030-01-08 09:50 UTC')]);
+    assert.deepEqual(kit.clock.sleeps, [30_000, 30_000], 'a step behind another looks every pollSeconds');
+    assert.deepEqual([steps.ran, kit.files.get(LOCK), kit.files.get(ahead)], [[], undefined, ticket]);
+    const lastWait = { cause: 'line', text: 'waiting for the host lock: po (heavy: build), next in line, waiting since 2030-01-08 09:50 UTC; 1 ahead in line' } as const;
+    const end = { endedAt: '2030-01-08T10:01:00.000Z', outcome: 'timedOut', reason: 'host lock still held by po (heavy: build), next in line, waiting since 2030-01-08 09:50 UTC', waits: { line: MINUTE }, lastWait } as const;
+    assert.deepEqual(ledgerOf(kit), [refused(BUILD_STEP, ROOMY_FREE_MB, end)]);
+  });
+
+  it('waits on past delivery.queue.waitMinutes while the step holding the lock runs, then takes its turn (T7777)', async () => {
+    const { kit, steps } = harness({ ...TEAM, delivery: { queue: { waitMinutes: 1 }, wait: { pollSeconds: 30 } } });
+    await kit.files.write(LOCK, heldBy('2030-01-08T10:05:00.000Z'));
+    const result = await kit.run(BUILD, { steps, sessionProcesses: otherRuns() });
+    assert.deepEqual([result.code, steps.ran.length], [0, 1], result.stdout.join('\n'));
+    assert.equal(result.stdout[0], '2030-01-08 10:00:00 UTC waiting for the host lock: po (heavy: build) since 2030-01-08 09:50 UTC');
   });
 
   it('refuses, running nothing and recording its refusal, when its ticket is withdrawn while it waits, leaving the lock to its holder', async () => {
@@ -591,9 +602,10 @@ describe('teamrig queue', () => {
 
   it('waits for a live lock whose id is not the one in $TEAMRIG_HOST_LOCK', async () => {
     const { kit, steps } = harness({ ...TEAM, delivery: { queue: { waitMinutes: 1 }, wait: { pollSeconds: 30 } } });
-    await kit.files.write(LOCK, heldBy());
+    await kit.files.write(LOCK, heldBy('2030-01-08T10:02:00.000Z'));
     const result = await kit.run(BUILD, { steps, sessionProcesses: otherRuns(), env: { TEAMRIG_HOST_LOCK: 'someone-else' } });
-    assert.deepEqual([result.code, steps.ran, kit.files.get(LOCK)], [2, [], heldBy()]);
+    assert.ok(result.stdout.some((line) => line.includes('waiting for the host lock: po (heavy: build)')), result.stdout.join('\n'));
+    assert.deepEqual([result.code, steps.ran[0]?.env['TEAMRIG_HOST_LOCK']], [0, 'id-1'], 'it ran under a lock of its own');
   });
 
   it('takes the session this Claude Code tab is bound to when none is named', async () => {
@@ -724,14 +736,13 @@ describe('teamrig queue', () => {
     const { kit, steps } = harness({ ...TEAM, delivery: { queue: { waitMinutes: 1, admission: 'pipeline' }, wait: { pollSeconds: 30 } } });
     const added = await kit.run(['add', '--title', 'Ship the build', '--description', 'what and why', '--priority', 'p2', '--class', 'Maintenance', '--session', 'alpha']);
     assert.equal(added.code, EXIT.ok, added.stderr.join('\n'));
-    await kit.files.write(LOCK, heldBy());
     const requests: unknown[] = [];
     const sleep = async (ms: number): Promise<void> => {
       requests.push(...(await lineRequests(kit.files, LOCK)));
       await kit.clock.sleep(ms);
     };
-    const result = await kit.run(['queue', '--session', 'alpha', '--what', 'T1 build', '--', 'npm', 'run', 'build'], { steps, sessionProcesses: otherRuns(), sleep });
-    assert.equal(result.code, 2, 'po holds the lock past the wait');
+    const result = await kit.run(['queue', '--session', 'alpha', '--what', 'T1 build', '--', 'npm', 'run', 'build'], { steps, memory: new FakeHostMemory(5000), sleep });
+    assert.equal(result.code, 2, 'host memory stays short past the wait');
     const request = { kind: 'build', task: 'T1', priority: 2, class: 'Maintenance', classPct: 25, needMb: 2048, heavy: true, exclusive: false, maxRunMinutes: 45 };
     assert.deepEqual([requests.length > 0, requests.filter((seen) => !isDeepStrictEqual(seen, request))], [true, []]);
   });
@@ -744,7 +755,6 @@ describe('teamrig queue', () => {
     }
     const front = new LineFrontStore(kit.files, lineFrontPath(join(TEAM_HOME, 'state')));
     await front.put({ task: 'T2', at: '2030-01-08T09:00:00.000Z', by: 'lead' });
-    await kit.files.write(LOCK, heldBy());
     const LATER = '2030-01-08T10:05:00.000Z';
     /** The front each look at the line sees on the step's ticket, the lead fronting T1 after the first look when `frontT1` says so. */
     const fronts = async (label: string, frontT1: boolean): Promise<(string | undefined)[]> => {
@@ -759,8 +769,8 @@ describe('teamrig queue', () => {
         }
         await kit.clock.sleep(ms);
       };
-      const result = await kit.run(['queue', '--session', 'alpha', '--what', label, '--', 'npm', 'run', 'build'], { steps, sessionProcesses: otherRuns(), sleep });
-      assert.equal(result.code, 2, `po holds the lock past the wait (${label})`);
+      const result = await kit.run(['queue', '--session', 'alpha', '--what', label, '--', 'npm', 'run', 'build'], { steps, memory: new FakeHostMemory(5000), sleep });
+      assert.equal(result.code, 2, `host memory stays short past the wait (${label})`);
       return seen;
     };
     const fromStart = await fronts('T2 build', false);
@@ -877,13 +887,15 @@ describe('teamrig queue --small', () => {
     assert.equal(stdout[0], `2030-01-08 10:00:02 UTC sharing the host: 2048 MB held for it (${ROOMY_FREE_MB} MB free, 2 other small steps)`);
   });
 
-  it('waits while the small steps sharing the host hold the memory it needs, then refuses, recording its refusal', async () => {
+  it('waits while the small steps sharing the host hold the memory it needs, past delivery.queue.waitMinutes while one runs, then refuses a wait after the last one ended, recording its refusal (T7777)', async () => {
     const { kit, steps } = harness({ ...TEAM, delivery: { queue: { waitMinutes: 1 }, wait: { pollSeconds: 30 } } });
-    await kit.files.append(`${SHARED}/other.json`, sharedBy());
+    await kit.files.append(`${SHARED}/other.json`, sharedBy('2030-01-08T10:05:00.000Z'));
     const result = await kit.run(SPECS, { steps, memory: new FakeHostMemory(6000), sessionProcesses: otherRuns() });
     const held = '1 small step: po (heavy: specs) since 2030-01-08 09:50 UTC; host memory: 6000 MB free, 2048 MB held for it, 6144 MB needed (4096 kept free for the host + 2048 for this step)';
-    assert.deepEqual(result, { code: 2, stdout: [`2030-01-08 10:00:00 UTC waiting to share the host: ${held}`, `REFUSED host memory still short: ${held}`], stderr: [] });
-    assert.deepEqual([ledgerOf(kit), kit.files.get(`${SHARED}/id-1.json`)], [[memoryRefused(SPECS_STEP, 6000, 'waiting to share the host', held)], undefined]);
+    const short = 'host memory: 6000 MB free, 6144 MB needed (4096 kept free for the host + 2048 for this step)';
+    assert.deepEqual(result, { code: 2, stdout: [`2030-01-08 10:00:00 UTC waiting to share the host: ${held}`, `2030-01-08 10:05:00 UTC waiting to share the host: ${short}`, `REFUSED host memory still short: ${short}`], stderr: [] });
+    const refusal = { ...memoryRefused(SPECS_STEP, 6000, 'waiting to share the host', short), endedAt: '2030-01-08T10:06:00.000Z', waits: { memory: 6 * MINUTE } };
+    assert.deepEqual([steps.ran, ledgerOf(kit), kit.files.get(`${SHARED}/id-1.json`)], [[], [refusal], undefined]);
   });
 
   it('keeps a lone small step waiting while free memory is under the floor plus its own MB, then refuses (T2192)', async () => {
@@ -962,12 +974,12 @@ describe('teamrig queue --small', () => {
     assert.deepEqual(result.stdout, [`2030-01-08 10:00:00 UTC waiting for the host lock: ${short}`, `REFUSED host memory still short: ${short}`]);
   });
 
-  it('makes a step without it wait for the small steps sharing the host with delivery.queue.admission serial, then refuse, leaving no lock', async () => {
+  it('makes a step without it wait for the small steps sharing the host with delivery.queue.admission serial, past delivery.queue.waitMinutes while one runs, then runs it (T7777)', async () => {
     const { kit, steps } = harness({ ...TEAM, delivery: { queue: { waitMinutes: 1, admission: 'serial' }, wait: { pollSeconds: 30 } } });
-    await kit.files.append(`${SHARED}/other.json`, sharedBy());
+    await kit.files.append(`${SHARED}/other.json`, sharedBy('2030-01-08T10:05:00.000Z'));
     const result = await kit.run(BUILD, { steps, sessionProcesses: otherRuns() });
     const held = '1 small step: po (heavy: specs) since 2030-01-08 09:50 UTC';
-    assert.deepEqual(result, { code: 2, stdout: [`2030-01-08 10:00:02 UTC waiting for the host lock: ${held}`, `REFUSED host lock still held by ${held}`], stderr: [] });
+    assert.deepEqual(result, { code: 0, stdout: [`2030-01-08 10:00:02 UTC waiting for the host lock: ${held}`, '2030-01-08 10:05:00 UTC running: build api (killed after 45m)', 'DONE exit 0'], stderr: [] });
     assert.equal(kit.files.get(LOCK), undefined);
   });
 
@@ -999,9 +1011,9 @@ describe('teamrig queue --exclusive', () => {
     assert.deepEqual(ledgerOf(kit), [start, { ...start, endedAt: '2030-01-08T10:05:02.000Z', exitCode: 0 }]);
   });
 
-  it('asks for the whole host on its ticket and waits for the small steps sharing it to end, then refuses, leaving no lock (T2210)', async () => {
+  it('asks for the whole host on its ticket and waits for the small steps sharing it to end, past delivery.queue.waitMinutes while one runs, then runs, leaving no lock (T2210, T7777)', async () => {
     const { kit, steps } = harness({ ...TEAM, delivery: { queue: { waitMinutes: 1 }, wait: { pollSeconds: 30 } } });
-    await kit.files.append(`${SHARED}/other.json`, sharedBy());
+    await kit.files.append(`${SHARED}/other.json`, sharedBy('2030-01-08T10:05:00.000Z'));
     const requests: unknown[] = [];
     const sleep = async (ms: number): Promise<void> => {
       requests.push(...(await lineRequests(kit.files, LOCK)));
@@ -1009,8 +1021,8 @@ describe('teamrig queue --exclusive', () => {
     };
     const result = await kit.run(EXCLUSIVE, { steps, sessionProcesses: otherRuns(), sleep });
     const held = '1 small step: po (heavy: specs) since 2030-01-08 09:50 UTC';
-    assert.deepEqual(result, { code: 2, stdout: [`2030-01-08 10:00:02 UTC waiting for the host lock: ${held}`, `REFUSED host lock still held by ${held}`], stderr: [] });
-    assert.deepEqual([steps.ran, kit.files.get(LOCK), kit.files.get(`${SHARED}/other.json`)], [[], undefined, sharedBy()]);
+    assert.deepEqual(result, { code: 0, stdout: [`2030-01-08 10:00:02 UTC waiting for the host lock: ${held}`, '2030-01-08 10:05:00 UTC running: build api (killed after 45m)', 'DONE exit 0'], stderr: [] });
+    assert.deepEqual([steps.ran.length, kit.files.get(LOCK)], [1, undefined]);
     const request = { kind: 'build', class: 'Improvements', classPct: 15, needMb: 2048, heavy: true, exclusive: true, maxRunMinutes: 45 };
     assert.deepEqual([requests.length > 0, requests.filter((seen) => !isDeepStrictEqual(seen, request))], [true, []]);
   });
@@ -1454,7 +1466,6 @@ describe('teamrig queue --detached-run (T2227)', () => {
 
   it('names its run on its ticket, for a reader of the line to find its log where one dispatcher runs many steps (T3364)', async () => {
     const { kit, steps } = harness({ ...TEAM, delivery: { queue: { waitMinutes: 1, admission: 'pipeline' }, wait: { pollSeconds: 30 } } });
-    await kit.files.write(LOCK, heldBy());
     const runs: unknown[] = [];
     const sleep = async (ms: number): Promise<void> => {
       for (const request of await lineRequests(kit.files, LOCK)) {
@@ -1462,8 +1473,8 @@ describe('teamrig queue --detached-run (T2227)', () => {
       }
       await kit.clock.sleep(ms);
     };
-    const result = await kit.run(DETACHED_BUILD, { steps, sessionProcesses: otherRuns(), sleep });
-    assert.equal(result.code, 2, 'po holds the lock past the wait');
+    const result = await kit.run(DETACHED_BUILD, { steps, memory: new FakeHostMemory(5000), sleep });
+    assert.equal(result.code, 2, 'host memory stays short past the wait');
     assert.deepEqual([runs.length > 0, runs.filter((run) => run !== DETACHED_ID)], [true, []]);
   });
 
@@ -1578,9 +1589,9 @@ describe('teamrig queue --detached-run (T2227)', () => {
 
   it('tells its session, waking it, when its step is refused after its wait, with no start line', async () => {
     const { kit, steps } = harness({ ...TEAM, delivery: { queue: { waitMinutes: 1 }, wait: { pollSeconds: 30 } } });
-    await kit.files.write(LOCK, heldBy());
+    await kit.files.write(...waiterAhead(LOCK));
     const result = await kit.run(DETACHED_BUILD, { steps, sessionProcesses: otherRuns() });
-    const refusal = 'REFUSED host lock still held by po (heavy: build) since 2030-01-08 09:50 UTC';
+    const refusal = 'REFUSED host lock still held by po (heavy: build), next in line, waiting since 2030-01-08 09:50 UTC';
     assert.deepEqual([result.code, result.stdout.at(-1)], [2, refusal]);
     const ended = `queue ${DETACHED_ID} ended: build api: ${refusal}; log ${DETACHED_LOG}`;
     assert.deepEqual([await alphaLines(kit), await alphaWakes(kit), steps.ran], [[ended], [`alpha: ${ended}`], []]);

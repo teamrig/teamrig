@@ -37,7 +37,7 @@ export interface ClearanceRequest {
   readonly purpose: string;
   /** What its ticket in the host lock's line says it asks, for admission to order the line by (T2210). */
   readonly line: LineRequest;
-  /** The whole wait, for freezes and the lock together; the lock's goes on past it while its line moves. */
+  /** The whole wait, for freezes and the lock together; the lock's goes on past it while its line moves or a step runs. */
   readonly maxWaitMs: number;
   readonly pollMs: number;
   /** Hears each new reason to wait once, with its cause, so a long wait logs a line a change and sums its time by cause. */
@@ -56,7 +56,7 @@ export interface ClearancePorts {
 
 /**
  * Takes the host lock once nothing holds the step back. A refusal ends the wait at once; a reason to wait and a busy
- * lock are waited out, for at most `maxWaitMs` in all, the lock longer while its line moves (see `HostLock.acquire`).
+ * lock are waited out, for at most `maxWaitMs` in all, the lock longer while its line moves or a step runs (see `HostLock`).
  * Readiness is asked again under the lock, since a freeze may start while the step waited for the lock: then the lock
  * is released and the wait goes on. Each ask names its phase, so a check that costs or changes something can run
  * only under the lock.
@@ -95,7 +95,7 @@ export async function takeWhenClear(readiness: (phase: ClearancePhase) => Promis
       Math.max(0, deadline - clock.now()),
       request.pollMs,
       (holder, ahead, arrivedAfter) => request.onWait({ cause: causeOfLockWait(holder), text: `the host lock: ${waitText(holder, ahead, request.zone, arrivedAfter)}` }),
-      { request: request.line, exclusive: true, ...(request.arrivedAt === undefined ? {} : { arrivedAt: request.arrivedAt }) },
+      { request: request.line, exclusive: true, outlastRunning: true, ...(request.arrivedAt === undefined ? {} : { arrivedAt: request.arrivedAt }) },
     );
     if (taking.kind === 'busy') {
       return { kind: 'gaveUp', reason: busyText(taking.holder, request.zone) };

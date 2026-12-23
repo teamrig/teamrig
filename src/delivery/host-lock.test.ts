@@ -660,6 +660,70 @@ describe('HostLock.acquire in a moving line', () => {
   });
 });
 
+describe('HostLock.acquire outlasting a running step (T7777)', () => {
+  /** The 2 s looks of a step first in line for 12 s; its 5 s wait starts again at each look with half of it gone. */
+  const TWELVE_SECONDS = [2_000, 2_000, 2_000, 2_000, 2_000, 2_000];
+
+  it('starts its wait again each time half of it is gone while the lock holder runs, its ticket lasting as long, then takes the lock', async () => {
+    const seen: unknown[] = [];
+    const { clock, files, lock } = world({ [PATH]: heldBy({ expiresAt: '2030-01-08T10:00:12.000Z' }) }, (time, store) => async (ms) => {
+      seen.push((await mineOf(store, time))?.expiresAt);
+      await time.sleep(ms);
+    });
+    const taking = await lock.acquire('alpha', 'heavy: test', 5_000, 30_000, () => undefined, { outlastRunning: true });
+    assert.deepEqual([taking.kind, clock.sleeps, await lineOf(files)], ['taken', TWELVE_SECONDS, []]);
+    assert.deepEqual(changesOf(seen), ['2030-01-08T10:00:15.000Z', '2030-01-08T10:00:19.000Z', '2030-01-08T10:00:23.000Z']);
+  });
+
+  it('keeps its place behind a waiter while a step shares the host, giving up at the first wait that runs out with none running', async () => {
+    const initial = Object.fromEntries([ticket(waiterOf('2030-01-08T09:59:00.000Z')), shareFile(shareOf({ expiresAt: '2030-01-08T10:00:12.000Z' }))]);
+    const { clock, files, lock } = world(initial);
+    const taking = await lock.acquire('alpha', 'heavy: test', 5_000, 30_000, () => undefined, { outlastRunning: true });
+    assert.equal(taking.kind === 'busy' ? taking.holder.kind : taking.kind, 'queued');
+    assert.deepEqual([clock.sleeps, (await lineOf(files)).length], [[5_000, 5_000, 5_000], 1], 'the share ended at 10:00:12, so only the waiter is left');
+  });
+
+  it('gives up at its deadline when no step runs, as while host memory stays short', async () => {
+    const { clock, lock } = world({}, undefined, new FakeHostMemory(5000));
+    const taking = await lock.acquire('alpha', 'heavy: test', 5_000, 30_000, () => undefined, { outlastRunning: true });
+    assert.equal(taking.kind === 'busy' ? taking.holder.kind : taking.kind, 'memory');
+    assert.deepEqual(clock.sleeps, [2_000, 2_000, 1_000]);
+  });
+
+  it('holds the lock it took past its wait while the steps sharing the host run, then takes its turn', async () => {
+    const { clock, lock } = world(Object.fromEntries([shareFile(shareOf({ expiresAt: '2030-01-08T10:00:12.000Z' }))]));
+    const taking = await lock.acquire('alpha', 'heavy: build', 5_000, 30_000, () => undefined, { outlastRunning: true });
+    assert.deepEqual([taking.kind, clock.sleeps], ['taken', TWELVE_SECONDS]);
+  });
+
+  /** A loaded host: each sleep ends `lateMs` late, and another waiter's look then removes the stale tickets in the line. */
+  function lateLooks(lateMs: number): (time: FakeClock, store: MemoryFiles) => Sleep {
+    return (time, store) => async (ms) => {
+      await time.sleep(ms + lateMs);
+      await lockOver(store, time, OTHER).acquire('charlie', 'heavy: lint', 0, 30_000, () => undefined);
+    };
+  }
+
+  it('keeps its place while a step runs, though each look comes 40 s late and another waiter clears stale tickets', async () => {
+    const { clock, lock } = world({ [PATH]: heldBy({ expiresAt: '2030-01-08T10:02:00.000Z' }) }, lateLooks(40_000));
+    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, () => undefined, { outlastRunning: true });
+    assert.deepEqual([taking.kind, clock.sleeps], ['taken', [42_000, 42_000, 42_000]]);
+  });
+
+  it('says its wait ran out, never that it was withdrawn, when its ticket expired before a late last look', async () => {
+    const { files, lock } = world(Object.fromEntries([ticket(waiterOf('2030-01-08T09:59:00.000Z'))]), lateLooks(20_000));
+    const taking = await lock.acquire('alpha', 'heavy: test', 5_000, 30_000, () => undefined, { outlastRunning: true });
+    assert.equal(taking.kind === 'busy' ? taking.holder.kind : taking.kind, 'queued');
+    assert.equal((await lineOf(files)).length, 1, 'only the waiter ahead is left');
+  });
+
+  it('still tries only once when it may not wait', async () => {
+    const { clock, lock } = world({ [PATH]: heldBy() });
+    const taking = await lock.acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { outlastRunning: true });
+    assert.deepEqual([taking.kind, clock.sleeps], ['busy', []]);
+  });
+});
+
 describe('HostLock.withdraw', () => {
   it('stops a waiting step at its next look once its ticket is withdrawn, taking nothing', async () => {
     let done: Withdrawal[] = [];

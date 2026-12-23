@@ -657,7 +657,7 @@ async function refuseStaleInstall(runtime: CliRuntime, kind: StepKind, folder: s
  * `delivery.schedule.queueCutoffUtc` to midnight UTC; one already in line then (waiting, or a detached run parked
  * before it) is held in its place until midnight UTC and takes its turn after (T2896), and one that took its turn just
  * as the cutoff began is refused. Refused too once its line for the lock has not moved for
- * `delivery.queue.waitMinutes`, the cutoff's hold not counted. The step is killed with every process it started after `maxRunMinutes`
+ * `delivery.queue.waitMinutes` with no step running, the cutoff's hold not counted. The step is killed with every process it started after `maxRunMinutes`
  * (`--max-minutes`), the time its share is set aside (`teamrig step-away`) not counted, and its start and end go to the delivery ledger, with when it began to wait and, sampled
  * every `memorySampleSeconds`, the most its process tree held and the least free memory the host had. Its processes
  * get `$TEAMRIG_HOST_LOCK`, so a `queue` among them (a git hook's checks) runs at once under this lock. Every step
@@ -838,7 +838,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
             waits.tell({ cause: causeOfLockWait(holder), text });
             say(text);
           },
-          { need, request: line, exclusive, arrivedAt, maxRunMinutes, ...(gate.cutoffUtc === undefined ? {} : { cutoffUtc: gate.cutoffUtc }), ...(detachedId === undefined ? {} : { run: detachedId }) },
+          { need, request: line, exclusive, arrivedAt, maxRunMinutes, outlastRunning: true, ...(gate.cutoffUtc === undefined ? {} : { cutoffUtc: gate.cutoffUtc }), ...(detachedId === undefined ? {} : { run: detachedId }) },
           watching.stop,
         ),
       );

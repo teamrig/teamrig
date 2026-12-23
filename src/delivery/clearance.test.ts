@@ -1,12 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { KIT_VERSION } from '../core/version.ts';
 import { TimeZone } from '../core/zone.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { FakeHostMemory, noLoadingTabs } from '../testing/fake-host-memory.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { refusalOf, takeWhenClear, type ClearancePhase, type ClearanceRequest, type Readiness } from './clearance.ts';
 import { lineRequests } from '../testing/line-tickets.ts';
+import { heldBy, OTHER, waiterAhead } from '../testing/held-lock.ts';
 import { withdrawnLock } from '../testing/withdrawn-lock.ts';
 import type { AdmissionRules } from './admission.ts';
 import { fixedAdmission } from '../testing/fixed-admission.ts';
@@ -17,19 +17,10 @@ import type { WaitCause } from './wait-cause.ts';
 
 const LOCK_PATH = '/kit/host.lock';
 const ME = 4242;
-const OTHER = 9001;
 const POLL_MS = 30_000;
 
 /** Another step's lock, held until 12:20 by a process that runs. */
-const OTHERS_LOCK = JSON.stringify({
-  token: 'other',
-  pid: OTHER,
-  session: 'po',
-  purpose: 'heavy: build',
-  kit: KIT_VERSION,
-  acquiredAt: '2030-01-08T09:50:00.000Z',
-  expiresAt: '2030-01-08T12:20:00.000Z',
-});
+const OTHERS_LOCK = heldBy();
 
 /** What the step's ticket says it asks: merge work for a Roadmap task at priority 1. */
 const LINE: LineRequest = { kind: 'merge', task: 'T5', priority: 1, class: 'Roadmap', classPct: 60 };
@@ -134,12 +125,19 @@ describe('takeWhenClear', () => {
     assert.equal(files.get(LOCK_PATH), undefined);
   });
 
-  it('gives up when another step holds the lock past the wait, its wait told as one on the lock', async () => {
-    const { clock, lock, waits, causes, request } = world({ [LOCK_PATH]: OTHERS_LOCK }, 60_000);
+  it('waits on past the wait while the step holding the lock runs, its wait told as one on the lock, then takes it (T7777)', async () => {
+    const { clock, lock, waits, causes, request } = world({ [LOCK_PATH]: heldBy('2030-01-08T10:03:00.000Z') }, 60_000);
+    const clearance = await takeWhenClear(answers(GO), { lock, clock, sleep: clock.sleep }, request);
+    assert.deepEqual([clearance.kind, causes, new Date(clock.now()).toISOString()], ['taken', ['lock'], '2030-01-08T10:03:00.000Z']);
+    assert.match(waits[0] ?? '', /^the host lock: po/);
+  });
+
+  it('gives up when another step stays ahead in line past the wait and none runs, its wait told as one on the line', async () => {
+    const { clock, lock, waits, causes, request } = world(Object.fromEntries([waiterAhead(LOCK_PATH)]), 60_000);
     const clearance = await takeWhenClear(answers(GO), { lock, clock, sleep: clock.sleep }, request);
     assert.equal(clearance.kind, 'gaveUp');
     assert.match(clearance.kind === 'gaveUp' ? clearance.reason : '', /^host lock still held by po/);
-    assert.deepEqual(causes, ['lock']);
+    assert.deepEqual(causes, ['line']);
     assert.match(waits[0] ?? '', /^the host lock: po/);
   });
 
