@@ -12,9 +12,10 @@ import {
   type ProgramRunner,
   type SecretScanner,
 } from '../../../plugin-api/index.ts';
-import { ADVISORY_PAGE, advisoryAcceptCall, advisoryCollaboratorsCall, advisoryListArgs, ghRunnerOver, isGhsaId, OPEN_ADVISORY_STATES, type GhCall, type GhResult, type GhRunner, type OpenAdvisoryState } from './gh.ts';
-import { ghFailureKind, startFailureText, unreachableText } from './issues.ts';
-import { NoAccessError, RepoTokens, type RepoAccess } from './tokens.ts';
+import { ADVISORY_PAGE, advisoryAcceptCall, advisoryCollaboratorsCall, advisoryListArgs, ghRunnerOver, isGhsaId, OPEN_ADVISORY_STATES, type GhCall, type GhRunner, type OpenAdvisoryState } from './gh.ts';
+import { ghFailureKind, unreachableText } from './issues.ts';
+import { runWithToken, type TokenRun } from './token-run.ts';
+import { RepoTokens, type RepoAccess } from './tokens.ts';
 
 /** GitHub's advisories over the program runner, each repository reached with its owner's saved token, as the connector builds its host (index.ts). */
 export function githubAdvisoriesOf(run: ProgramRunner, credentials: CredentialStore, env: Env, scanner: SecretScanner): Advisories {
@@ -95,30 +96,11 @@ export class GitHubAdvisories implements Advisories {
     return { kind: 'read', advisories };
   }
 
-  /** One gh run with the token for `repo`: printed on a clean end, failed before or while gh ran, or exited non-zero. */
-  private async run(repo: string, call: GhCall, what: string): Promise<AdvisoryRun> {
-    const access = await this.tokens.accessFor(repo);
-    if (access instanceof NoAccessError) {
-      return { kind: 'failed', reason: access.message };
-    }
-    let result: GhResult;
-    try {
-      result = await this.gh.run({ ...call, env: access.env });
-    } catch (error) {
-      return { kind: 'failed', reason: startFailureText(error) };
-    }
-    if (result.end.kind === 'signal') {
-      return { kind: 'failed', reason: `gh was stopped (${result.end.signal}) on its way to ${what}: look on GitHub before a rerun` };
-    }
-    return result.end.code === 0 ? { kind: 'done', stdout: result.stdout } : { kind: 'exited', code: result.end.code, stderr: result.stderr, access };
+  /** One gh run with the token for `repo` (token-run.ts). */
+  private run(repo: string, call: GhCall, what: string): Promise<TokenRun> {
+    return runWithToken(this.gh, this.tokens, repo, call, what);
   }
 }
-
-/** One advisory run: done with what gh printed, failed before or while gh ran, or exited non-zero with its stderr and the access it ran with. */
-type AdvisoryRun =
-  | { readonly kind: 'done'; readonly stdout: string }
-  | { readonly kind: 'failed'; readonly reason: string }
-  | { readonly kind: 'exited'; readonly code: number; readonly stderr: string; readonly access: RepoAccess };
 
 /** Why an advisory read or write failed, with the fix when it is a known one: a refused token, a missing permission, an advisory not there. */
 export function advisoryFailureText(shown: string, verb: string, run: { readonly code: number; readonly stderr: string; readonly access: RepoAccess }): string {
