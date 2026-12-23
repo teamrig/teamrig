@@ -24,6 +24,13 @@ export interface OpenAdvisory {
 export type HostAdvisories = { readonly kind: 'read'; readonly advisories: readonly OpenAdvisory[] } | { readonly kind: 'failed'; readonly reason: string };
 
 /**
+ * Whether one advisory reads for the caller (T7083): visible in the state the host gives it, hidden when the host says
+ * it is not there for the caller, or the read failed. The host lists only the advisories a caller may see, with no
+ * refusal, so a known private advisory turning hidden is how a token that lost its read is told from a quiet one.
+ */
+export type AdvisorySight = { readonly kind: 'visible'; readonly state: string } | { readonly kind: 'hidden' } | { readonly kind: 'failed'; readonly reason: string };
+
+/**
  * A repository's private security advisories (T7373): the open ones read with who collaborates on each, one's
  * collaborators set, and a report in triage accepted as a draft (T7616). The set replaces both lists whole, so a caller
  * reads them first and sends every user and team the advisory keeps, its reporter among them; the accept changes the
@@ -33,6 +40,8 @@ export type HostAdvisories = { readonly kind: 'read'; readonly advisories: reado
 export interface Advisories {
   /** The open advisories of `repo`, with who collaborates on each. */
   openAdvisories(repo: string): Promise<HostAdvisories>;
+  /** Whether the advisory `id` of `repo` reads for the caller, and in which state. */
+  advisorySight(repo: string, id: string): Promise<AdvisorySight>;
   /** Sets who collaborates on the advisory `id` of `repo` to `collaborators`, both lists whole. */
   setCollaborators(repo: string, id: string, collaborators: AdvisoryCollaborators): Promise<HostEnd>;
   /** Accepts the report `id` of `repo`, still in triage, as a draft advisory: still private, now the maintainers' to fix and publish. */

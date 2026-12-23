@@ -1,6 +1,7 @@
 import {
   type AdvisoryCollaborators,
   type Advisories,
+  type AdvisorySight,
   type HostAdvisories,
   type OpenAdvisory,
   exitText,
@@ -12,7 +13,7 @@ import {
   type ProgramRunner,
   type SecretScanner,
 } from '../../../plugin-api/index.ts';
-import { ADVISORY_PAGE, advisoryAcceptCall, advisoryCollaboratorsCall, advisoryListArgs, ghRunnerOver, isGhsaId, OPEN_ADVISORY_STATES, type GhCall, type GhRunner, type OpenAdvisoryState } from './gh.ts';
+import { ADVISORY_PAGE, advisoryAcceptCall, advisoryCollaboratorsCall, advisoryListArgs, advisoryReadArgs, ghRunnerOver, isGhsaId, OPEN_ADVISORY_STATES, type GhCall, type GhRunner, type OpenAdvisoryState } from './gh.ts';
 import { ghFailureKind, unreachableText } from './issues.ts';
 import { runWithToken, type TokenRun } from './token-run.ts';
 import { RepoTokens, type RepoAccess } from './tokens.ts';
@@ -50,6 +51,23 @@ export class GitHubAdvisories implements Advisories {
       advisories.push(...page.advisories);
     }
     return { kind: 'read', advisories };
+  }
+
+  async advisorySight(repo: string, id: string): Promise<AdvisorySight> {
+    if (!isGhsaId(id)) {
+      return { kind: 'failed', reason: `${JSON.stringify(id)} is no GitHub advisory id: one reads GHSA-xxxx-xxxx-xxxx` };
+    }
+    const shown = `the advisory ${id} of ${repo}`;
+    const run = await this.run(repo, { args: advisoryReadArgs(repo, id) }, `read ${shown}`);
+    if (run.kind === 'failed') {
+      return run;
+    }
+    if (run.kind === 'exited') {
+      // GitHub answers Not Found for a private advisory the token may not see, as for one that is not there.
+      return ghFailureKind(run.code, run.stderr) === 'not-visible' ? { kind: 'hidden' } : { kind: 'failed', reason: this.scanner.redact(advisoryFailureText(shown, 'read', run)) };
+    }
+    const state = stateIn(run.stdout);
+    return state === undefined ? { kind: 'failed', reason: `gh printed no advisory state for ${shown}` } : { kind: 'visible', state };
   }
 
   async setCollaborators(repo: string, id: string, collaborators: AdvisoryCollaborators): Promise<HostEnd> {
@@ -175,4 +193,15 @@ function namesIn(value: unknown, key: 'login' | 'slug'): string[] | undefined {
     names.push(name);
   }
   return names;
+}
+
+/** The state of one advisory GitHub printed, or undefined when the answer is no advisory. */
+function stateIn(stdout: string): string | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return undefined;
+  }
+  return isRecord(parsed) && typeof parsed['state'] === 'string' ? parsed['state'] : undefined;
 }
