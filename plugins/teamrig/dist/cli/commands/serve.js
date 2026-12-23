@@ -16,8 +16,10 @@ import { ServeCredentials } from "../../serve/credentials.js";
 import { EVENTS_PATH, eventsRoute } from "../../serve/events-route.js";
 import { OPEN_CODE_KEY, OPEN_PATH } from "../../serve/gate.js";
 import { HOOK_COMMANDS } from "../../hooks/exec-guard.js";
+import { SET_GUARDS } from "../guard-runner.js";
 import { terminalInsideVariables } from "../../open/open-tab.js";
-import { hookEnvAllowlist } from "../../serve/hook-env.js";
+import { hookEnvAllows, hookEnvListOf } from "../../serve/hook-env.js";
+import { hookKeyFileText, parseHookKeyFile } from "../../serve/hook-key-file.js";
 import { hookRoute } from "../../serve/hook-route.js";
 import { hookCallVariablesOf } from "../host.js";
 import { pagesRoute } from "../../serve/pages-route.js";
@@ -30,8 +32,8 @@ const HIGHEST_PORT = 65_535;
  * `teamrig serve`: the local service the app reads (docs/design/serve.md). A kit home any account besides the user's
  * can read, or one whose access teamrig cannot judge, refuses the start before anything else (T7185, F2). A start that finds a recorded service which
  * proves it holds the recorded token (T7185, C4) says where it runs and ends; otherwise it mints a token, listens on
- * 127.0.0.1 alone, writes a hook key of its own user-only to `<kit home>/serve-hook.key` (T7567, M1), records itself
- * user-only in `<kit home>/serve.json` (C3) and serves until Ctrl-C, a kill signal, or
+ * 127.0.0.1 alone, writes a hook key of its own and its hook route's variable allowlist user-only to
+ * `<kit home>/serve-hook.key` (T7567, M1; T7731, C1), records itself user-only in `<kit home>/serve.json` (C3) and serves until Ctrl-C, a kill signal, or
  * `<kit home>/current` naming a newer teamrig than its own (as `events` ends). `--open` hands the browser a one-time
  * open code, never the token (C2). Neither the token nor a code is ever printed. At its end it removes the record only
  * while the record is still its own, so a start that took over after it keeps its own.
@@ -71,7 +73,7 @@ export async function serve(args, runtime) {
     const token = ports.mint();
     const hookKey = ports.mint();
     const credentials = new ServeCredentials(token, runtime.clock, ports.mint);
-    const allowedEnv = hookEnvAllowlist([...hookCallVariablesOf(runtime), ...(await terminalInsideVariables())], runtime.platform);
+    const envList = hookEnvListOf([...hookCallVariablesOf(runtime), ...(await terminalInsideVariables())], runtime.platform);
     const hooks = ports.hookPool(runtime.self.script);
     let port = 0;
     const handler = serveApp({
@@ -84,7 +86,7 @@ export async function serve(args, runtime) {
             [EVENTS_PATH, eventsRoute({ open: serveFollow(runtime), sleep: runtime.sleep, clock: runtime.clock, passMs: EVENTS_PASS_MS })],
         ]),
         fallback: pagesFallback(runtime),
-        hook: hookRoute({ key: hookKey, hookNames: HOOK_COMMANDS, isAllowedEnv: allowedEnv, run: hooks.run }),
+        hook: hookRoute({ key: hookKey, hookNames: HOOK_ROUTE_NAMES, isAllowedEnv: hookEnvAllows(envList), run: hooks.run }),
     });
     let listening;
     try {
@@ -100,7 +102,7 @@ export async function serve(args, runtime) {
     const onSignal = stopOnSignal(runtime.signals, runtime.platform);
     try {
         // The key goes down before the record, so a client that reads this start's record never finds a former start's key.
-        await hookKeyStore.writePrivate(hookKeyText(hookKey));
+        await hookKeyStore.writePrivate(hookKeyFileText({ key: hookKey, env: envList }));
         await store.writePrivate(serveRecordText({ port, pid: runtime.pid, token, version: KIT_VERSION }));
         runtime.out.stdout(`teamrig serve runs at ${addressOf(port)}; Ctrl-C ends it`);
         if (open) {
@@ -168,14 +170,15 @@ async function removeIfOwn(store, token) {
         await store.remove();
     }
 }
-/** The hook key file's text: the key on one line. */
-export function hookKeyText(key) {
-    return `${key}\n`;
-}
+/**
+ * Every word a hook line the hook route takes may name (T7567): each `teamrig hook` command, and each member `hook
+ * guards` runs, some of which (sandbox-writer) are no hook alone, so the shell guards' set line is served whole.
+ */
+export const HOOK_ROUTE_NAMES = new Set([...HOOK_COMMANDS, ...SET_GUARDS]);
 /** Removes the hook key file only while it still holds this start's key, as {@link removeIfOwn} does the record. */
 async function removeKeyIfOwn(store, key) {
     const text = await store.read();
-    if (text !== undefined && text.trim() === key) {
+    if (text !== undefined && parseHookKeyFile(text)?.key === key) {
         await store.remove();
     }
 }

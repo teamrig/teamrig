@@ -392,9 +392,11 @@ function waitKey(holder, ahead) {
 }
 /**
  * One waiter's reports: `onWait` hears only a new holder or a new place in line, and each new report is what its
- * ticket says it waits on next (`WaitingOn`), its `since` kept while the cause stays the same.
+ * ticket says it waits on next (`WaitingOn`), its `since` kept while the cause stays the same. Another step being
+ * admitted holds the admit file only for a moment, so once a wait was told, a look that finds it is passed over:
+ * telling it would make the next look at the same holder new again, a line on each poll (T7666).
  */
-class WaitReports {
+export class WaitReports {
     onWait;
     zone;
     told;
@@ -405,6 +407,9 @@ class WaitReports {
     }
     /** Takes in the report of one look at `now`: what the ticket waits on next when it is new (and `onWait` heard it), else undefined. */
     report(holder, ahead, arrivedAfter, now) {
+        if (holder.kind === 'admitting' && this.told !== undefined) {
+            return undefined;
+        }
         const key = `${waitKey(holder, ahead)} ${arrivedAfter}`;
         if (key === this.told) {
             return undefined;

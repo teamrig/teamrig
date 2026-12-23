@@ -583,14 +583,14 @@ function smallAgain(state, start) {
     return fresh ? { ...counted, baseline: null } : counted;
 }
 /**
- * SessionStart: the first fresh start after the handover was written points the session at it, once, and says
- * that Claude Code keeps no read from before it: an Edit or Write of a file the new session has not read with the
- * Read tool fails, and that was the most common failed call in one team's week (T1380).
+ * SessionStart: the first fresh start after the handover was written points the session at it, once, and, on a host
+ * that refuses an edit of a file the new context has not read (`readBeforeEdit`, the host's own words), says so: on
+ * such a host that was the most common failed call in one team's week (T1380). A host with no such rule gets no line.
  * Any start that leaves the context small (a compaction too) starts the task count over, and forgets the
  * size a refresh the session went on from was asked at, so its next ask comes at the threshold again. A fresh start
  * (the refresh's own, or a /clear by hand) has its first turn end measure its baseline (`smallAgain`).
  */
-export function decideStart(state, start, settings, handoverPath, now) {
+export function decideStart(state, start, settings, handoverPath, now, readBeforeEdit) {
     if (!settings.enabled || state === undefined || start === undefined) {
         return { kind: 'none' };
     }
@@ -602,8 +602,7 @@ export function decideStart(state, start, settings, handoverPath, now) {
         const after = state.task === null ? 'mid-task' : `after ${state.task}`;
         return {
             kind: 'inject',
-            note: `You were refreshed ${after}; read your handover first: ${handoverPath}. Then carry on with its next steps. ` +
-                'Read a file with the Read tool before you Edit or Write it: a read by cat or sed, or one before the refresh, does not count.',
+            note: [`You were refreshed ${after}; read your handover first: ${handoverPath}. Then carry on with its next steps.`, ...(readBeforeEdit === undefined ? [] : [readBeforeEdit])].join(' '),
             state: { phase: 'refreshed', task: state.task, at: now, baseline: null },
         };
     }

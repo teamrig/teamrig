@@ -1,5 +1,5 @@
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path';
-import { outcome, query, queryBytes, queryLine, runGit } from "../core/git-run.js";
+import { outcome, query, queryBytes, queryLine, QUERY_TIMEOUT_MS, runGit } from "../core/git-run.js";
 import { printable } from "../core/printable.js";
 import { patchIdOf } from "./work-commits.js";
 /** The remote a branch is pushed to, and the one a deploy pulls from. */
@@ -115,6 +115,16 @@ export function pathInCheckout(top, file) {
 }
 /** The most output one `cat-file --batch` read may print: room for a large tool's whole code. */
 const BATCH_MAX_BYTES = 256 * 1024 * 1024;
+/**
+ * Time a `cat-file --batch` read is allowed per file it asks for, past the query limit. A whole tree's sources (some
+ * 3,800 files, 31 MB) took 9 to 10 s at rest on a Windows host, about 2.6 ms a file, so the query limit alone ran out
+ * on a loaded host; 10 ms a file leaves the read near four times that.
+ */
+export const BATCH_MS_PER_FILE = 10;
+/** The limit of a `cat-file --batch` read of `files` files: the query limit, and {@link BATCH_MS_PER_FILE} a file. */
+export function batchReadLimitMs(files) {
+    return QUERY_TIMEOUT_MS + files * BATCH_MS_PER_FILE;
+}
 /** A found object's line in `git cat-file --batch` output: `<id> <type> <size>`. */
 const BATCH_FOUND = /^[0-9a-f]{40,64} ([a-z]+) (\d+)$/;
 /**
@@ -228,7 +238,7 @@ export const GIT_MERGE = {
         }
         // The commit is asked first in the same run, so a ref that names none tells nothing, and git starts once.
         const names = [`${ref}^{commit}`, ...paths.map((path) => `${ref}:${path}`)];
-        const output = queryBytes(dir, ['cat-file', '--batch'], names.map((name) => `${name}\n`).join(''), BATCH_MAX_BYTES);
+        const output = queryBytes(dir, ['cat-file', '--batch'], names.map((name) => `${name}\n`).join(''), BATCH_MAX_BYTES, batchReadLimitMs(paths.length));
         const answers = output === undefined ? undefined : catFileBatchOf(output, names.length);
         if (answers?.[0]?.type !== 'commit') {
             return undefined;

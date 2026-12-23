@@ -797,10 +797,21 @@ describe('decideReady', () => {
   });
 });
 
+/** The line a host that refuses an edit of an unread file gives (Claude Code's shape). */
+const READ_BEFORE_EDIT = 'Read a file with the Read tool before you Edit or Write it: a read by cat or sed, or one before the refresh, does not count.';
+
 describe('decideStart', () => {
+  it("gives a host with no read-before-edit rule only the handover pointer, never another host's tool (T7703)", () => {
+    assert.deepEqual(decideStart(READY, 'cleared', DEFAULT_REFRESH, HANDOVER, NOW, undefined), {
+      kind: 'inject',
+      note: `You were refreshed after T12; read your handover first: ${HANDOVER}. Then carry on with its next steps.`,
+      state: { phase: 'refreshed', task: 'T12', at: NOW, baseline: null },
+    });
+  });
+
   it('points a cleared or new session at its handover, once', () => {
     for (const source of ['cleared', 'new'] as const) {
-      assert.deepEqual(decideStart(READY, source, DEFAULT_REFRESH, HANDOVER, NOW), {
+      assert.deepEqual(decideStart(READY, source, DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT), {
         kind: 'inject',
         note:
           `You were refreshed after T12; read your handover first: ${HANDOVER}. Then carry on with its next steps. ` +
@@ -808,8 +819,8 @@ describe('decideStart', () => {
         state: { phase: 'refreshed', task: 'T12', at: NOW, baseline: null },
       });
     }
-    assert.deepEqual(decideStart({ phase: 'refreshed', task: 'T12', at: NOW, baseline: null }, 'cleared', DEFAULT_REFRESH, HANDOVER, NOW), { kind: 'none' });
-    const midTask = decideStart({ ...READY, task: null, tokens: 262_144 }, 'cleared', DEFAULT_REFRESH, HANDOVER, NOW);
+    assert.deepEqual(decideStart({ phase: 'refreshed', task: 'T12', at: NOW, baseline: null }, 'cleared', DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'none' });
+    const midTask = decideStart({ ...READY, task: null, tokens: 262_144 }, 'cleared', DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT);
     assert.deepEqual(midTask, {
       kind: 'inject',
       note:
@@ -823,19 +834,19 @@ describe('decideStart', () => {
     const asked: RefreshState = ASKED;
     const ready: RefreshState = { ...READY, tokens: 262_144, noticed: true };
     for (const source of ['cleared', 'new', 'compacted'] as const) {
-      assert.deepEqual(decideStart(asked, source, DEFAULT_REFRESH, HANDOVER, NOW), { kind: 'reset', state: { ...asked, tokens: null } }, source);
+      assert.deepEqual(decideStart(asked, source, DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'reset', state: { ...asked, tokens: null } }, source);
     }
-    assert.deepEqual(decideStart(ready, 'compacted', DEFAULT_REFRESH, HANDOVER, NOW), { kind: 'reset', state: { ...ready, tokens: null } });
-    assert.equal(decideStart(ready, 'cleared', DEFAULT_REFRESH, HANDOVER, NOW).kind, 'inject', 'a fresh start takes the handover');
+    assert.deepEqual(decideStart(ready, 'compacted', DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'reset', state: { ...ready, tokens: null } });
+    assert.equal(decideStart(ready, 'cleared', DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT).kind, 'inject', 'a fresh start takes the handover');
     for (const source of ['resumed', 'forked', undefined] as const) {
-      assert.deepEqual(decideStart(asked, source, DEFAULT_REFRESH, HANDOVER, NOW), { kind: 'none' }, source);
+      assert.deepEqual(decideStart(asked, source, DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'none' }, source);
     }
-    assert.deepEqual(decideStart({ ...ASKED, tokens: null }, 'compacted', DEFAULT_REFRESH, HANDOVER, NOW), { kind: 'none' }, 'already forgotten');
+    assert.deepEqual(decideStart({ ...ASKED, tokens: null }, 'compacted', DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'none' }, 'already forgotten');
   });
 
   it('leaves the handover waiting on a start that keeps the old context', () => {
     for (const source of ['compacted', 'resumed', 'forked', undefined] as const) {
-      assert.deepEqual(decideStart(READY, source, DEFAULT_REFRESH, HANDOVER, NOW), { kind: 'none' }, source);
+      assert.deepEqual(decideStart(READY, source, DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'none' }, source);
     }
   });
 
@@ -843,22 +854,22 @@ describe('decideStart', () => {
     const idle: RefreshState = { phase: 'idle', task: 'T12', at: BEFORE, tokens: 150_000, finished: 2 };
     for (const source of ['cleared', 'new'] as const) {
       // A fresh start also waits for its baseline .
-      assert.deepEqual(decideStart(idle, source, DEFAULT_REFRESH, HANDOVER, NOW), { kind: 'reset', state: { ...idle, finished: 0, baseline: null } }, source);
+      assert.deepEqual(decideStart(idle, source, DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'reset', state: { ...idle, finished: 0, baseline: null } }, source);
     }
-    assert.deepEqual(decideStart(idle, 'compacted', DEFAULT_REFRESH, HANDOVER, NOW), { kind: 'reset', state: { ...idle, finished: 0 } });
+    assert.deepEqual(decideStart(idle, 'compacted', DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'reset', state: { ...idle, finished: 0 } });
     const boundary: RefreshState = { ...BOUNDARY, finished: 3 };
-    assert.deepEqual(decideStart(boundary, 'compacted', DEFAULT_REFRESH, HANDOVER, NOW), { kind: 'reset', state: { ...boundary, finished: 0 } });
+    assert.deepEqual(decideStart(boundary, 'compacted', DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'reset', state: { ...boundary, finished: 0 } });
     for (const source of ['resumed', 'forked', undefined] as const) {
-      assert.deepEqual(decideStart(idle, source, DEFAULT_REFRESH, HANDOVER, NOW), { kind: 'none' }, source);
+      assert.deepEqual(decideStart(idle, source, DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'none' }, source);
     }
-    assert.deepEqual(decideStart({ ...idle, finished: 0 }, 'compacted', DEFAULT_REFRESH, HANDOVER, NOW), { kind: 'none' }, 'already 0: nothing to write');
-    assert.deepEqual(decideStart(idle, 'compacted', { enabled: false }, HANDOVER, NOW), { kind: 'none' });
+    assert.deepEqual(decideStart({ ...idle, finished: 0 }, 'compacted', DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'none' }, 'already 0: nothing to write');
+    assert.deepEqual(decideStart(idle, 'compacted', { enabled: false }, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'none' });
   });
 
   it('does nothing before the handover is ready, or with the feature off', () => {
-    assert.deepEqual(decideStart({ ...ASKED, tokens: null }, 'cleared', DEFAULT_REFRESH, HANDOVER, NOW), { kind: 'none' });
-    assert.deepEqual(decideStart(undefined, 'cleared', DEFAULT_REFRESH, HANDOVER, NOW), { kind: 'none' });
-    assert.deepEqual(decideStart(READY, 'cleared', { enabled: false }, HANDOVER, NOW), { kind: 'none' });
+    assert.deepEqual(decideStart({ ...ASKED, tokens: null }, 'cleared', DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'none' });
+    assert.deepEqual(decideStart(undefined, 'cleared', DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'none' });
+    assert.deepEqual(decideStart(READY, 'cleared', { enabled: false }, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'none' });
   });
 });
 
@@ -949,12 +960,12 @@ describe('the loop guard after a fresh start', () => {
 
   it('waits for a new baseline after a /clear by hand, and drops it at a compaction', () => {
     const idle: RefreshState = { phase: 'idle', task: 'T12', at: BEFORE, tokens: 150_000, finished: 0, baseline: 130_000 };
-    assert.deepEqual(decideStart(idle, 'cleared', DEFAULT_REFRESH, HANDOVER, NOW), { kind: 'reset', state: { ...idle, baseline: null } });
-    assert.deepEqual(decideStart(idle, 'compacted', DEFAULT_REFRESH, HANDOVER, NOW), {
+    assert.deepEqual(decideStart(idle, 'cleared', DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'reset', state: { ...idle, baseline: null } });
+    assert.deepEqual(decideStart(idle, 'compacted', DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT), {
       kind: 'reset',
       state: { phase: 'idle', task: 'T12', at: BEFORE, tokens: 150_000, finished: 0 },
     });
-    assert.deepEqual(decideStart({ ...FRESH, baseline: 130_000 }, 'compacted', DEFAULT_REFRESH, HANDOVER, NOW), { kind: 'reset', state: { phase: 'refreshed', task: 'T12', at: NOW } });
+    assert.deepEqual(decideStart({ ...FRESH, baseline: 130_000 }, 'compacted', DEFAULT_REFRESH, HANDOVER, NOW, READ_BEFORE_EDIT), { kind: 'reset', state: { phase: 'refreshed', task: 'T12', at: NOW } });
   });
 });
 
@@ -996,7 +1007,7 @@ describe('one threshold for every window (T4083)', () => {
     assert.deepEqual(askedState, { phase: 'asked', task: null, at: NOW, tokens: 130_000, handoverHash: null, midTurn: false });
     const ready = decideReady(askedState, '# In progress\n', HANDOVER, NOW, CAP);
     const readyState = ready.kind === 'ready' ? ready.state : askedState;
-    const start = decideStart(readyState, 'cleared', DEFAULTS, HANDOVER, NOW);
+    const start = decideStart(readyState, 'cleared', DEFAULTS, HANDOVER, NOW, READ_BEFORE_EDIT);
     assert.deepEqual(start.kind === 'inject' ? start.state : undefined, { phase: 'refreshed', task: null, at: NOW, baseline: null });
   });
 });

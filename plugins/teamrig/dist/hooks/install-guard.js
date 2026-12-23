@@ -6,8 +6,10 @@ import { MAX_POSSIBLE_READINGS, resolvePossibleVariables } from "../push-guard/p
 import { nativePathOf } from "./path-spelling.js";
 import { refusal } from "./permission.js";
 import { escaped, folderKeySource, folderKeysOf, keyOf, openedPathOf, pathsOf, realKeyOf, segmentPattern, shortExtensionOf, suffixPattern, unheldAliasOf, } from "./place-keys.js";
+import { readRouteOf } from "./read-route.js";
 import { recordWordsOfLine } from "./record-prose.js";
 import { ANY, isPattern, ONE, REST, segmentRegExp, wordPathOf } from "./shell-word-path.js";
+import { isLoneTeamrigView } from "./teamrig-view-line.js";
 /** True when the key is the folder's or under it. */
 function isWithin(key, folder) {
     return key === folder || key.startsWith(`${folder}/`);
@@ -45,6 +47,13 @@ async function placeOfKeys(keys, env) {
     }
     return undefined;
 }
+/**
+ * The guarded place an absolute path is in, or is the folder of, by the path as given and links not followed: a reader
+ * that must not follow a link out of a place hands it the real path.
+ */
+export function placeOfPath(absolute, env) {
+    return placeOfKeys([keyOf(absolute, env)], env);
+}
 /** True when a segment of the path is a place's folder name or entry, by name or short name. */
 function namesPlacePart(path, place, platform) {
     // A whole place's entries are any name, which says nothing of a path: its folder's name alone marks it.
@@ -52,9 +61,9 @@ function namesPlacePart(path, place, platform) {
     const pattern = new RegExp(`^(?:${names.join('|')})$`, 'i');
     return path.split(/[\\/]+/).some((segment) => pattern.test(segment.split(':')[0] ?? ''));
 }
-function reasonOf(reach, place) {
+function reasonOf(reach, place, routes) {
     return (`teamrig install guard: ${reach}. ${place.what} (${place.folder}) is what every session's guards run from, so no ` +
-        `session writes it: ${place.writer}. Read it with the Read tool; do not retry this or route around it: the lead ` +
+        `session writes it: ${place.writer}. Read it with ${readRouteOf(routes)}; do not retry this or route around it: the lead ` +
         'takes the change.');
 }
 /** The refusal of a file tool's call when a file it writes is in a guarded place, else none. */
@@ -67,7 +76,7 @@ async function editReply(call, cwd, env) {
         if (alias !== undefined) {
             const named = env.places.find((place) => namesPlacePart(path, place, env.platform));
             if (named !== undefined) {
-                return refusal(reasonOf(`this ${call.name} names ${path} through ${alias}, a spelling the guard cannot hold to one file`, named), [path]);
+                return refusal(reasonOf(`this ${call.name} names ${path} through ${alias}, a spelling the guard cannot hold to one file`, named, env.fileRoutes), [path]);
             }
             continue;
         }
@@ -75,7 +84,7 @@ async function editReply(call, cwd, env) {
         const real = await realKeyOf(absolute, env);
         const place = await placeOfKeys([keyOf(absolute, env), ...(real === undefined ? [] : [real])], env);
         if (place !== undefined) {
-            return refusal(reasonOf(`this ${call.name} writes ${path}`, place), [path]);
+            return refusal(reasonOf(`this ${call.name} writes ${path}`, place, env.fileRoutes), [path]);
         }
     }
     return undefined;
@@ -339,7 +348,7 @@ async function scriptReply(script, dialect, location, depth, walk) {
             ...targets.map((word) => ({ text: word.text, path: wordPathOf(word, dialect, wordEnv) })),
         ], location.dir, walk);
         if (reach !== undefined) {
-            return refusal(reasonOf(`this ${walk.tool} line names ${reach.how}, and a shell line's writes cannot be told from its reads`, reach.place), [reach.word]);
+            return refusal(reasonOf(`this ${walk.tool} line names ${reach.how}, and a shell line's writes cannot be told from its reads`, reach.place, walk.env.fileRoutes), [reach.word]);
         }
         const moved = location.apply(command.words.map((word, index) => locationWord(word, paths[index])), dialect);
         const launched = moved ? undefined : launch(command.words, dialect, stdin);
@@ -422,7 +431,7 @@ async function recordReply(call, words, cwd, env) {
     const reach = await commandReach(words.map((word) => ({ text: word.text, path: wordPathOf(word, call.dialect, wordEnv) })), at, walk);
     return reach === undefined
         ? undefined
-        : refusal(reasonOf(`this ${call.name} line names ${reach.how}, and a shell line's writes cannot be told from its reads`, reach.place), [reach.word]);
+        : refusal(reasonOf(`this ${call.name} line names ${reach.how}, and a shell line's writes cannot be told from its reads`, reach.place, env.fileRoutes), [reach.word]);
 }
 /**
  * Why a shell line reaches a guarded place, with the path or words reached, or undefined when it names none; a line
@@ -466,12 +475,16 @@ export async function installGuardReply(event, env) {
     if (call?.kind !== 'shell' || call.command === undefined) {
         return undefined;
     }
+    // `teamrig view` only reads, only in the guarded places, so a line that runs it alone is no write (T7703).
+    if (isLoneTeamrigView(call)) {
+        return undefined;
+    }
     // A path in a teamrig note is text the register stores (T6785, item 11 of security's 12-08 refusal triage).
     const record = recordWordsOfLine(readingsOf(call), { cwd, home: env.home, dialect: call.dialect });
     for (const place of env.places) {
         const reach = await shellReach(call, cwd, place, env, record);
         if (reach !== undefined) {
-            return refusal(reasonOf(reach.reason, place), reach.reached);
+            return refusal(reasonOf(reach.reason, place, env.fileRoutes), reach.reached);
         }
     }
     return record === undefined ? wordsReply(call, cwd, env) : recordReply(call, record, cwd, env);

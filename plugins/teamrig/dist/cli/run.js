@@ -170,6 +170,7 @@ const setupHostsCommand = () => import("./commands/setup-hosts.js");
 const installCommand = () => import("./commands/install.js");
 const auditCommand = () => import("./commands/audit.js");
 const readCommand = () => import("./commands/read.js");
+const viewCommand = () => import("./commands/view.js");
 const eventsCommand = () => import("./commands/events.js");
 const serveCommand = () => import("./commands/serve.js");
 const TASK_FIELDS = ['title', 'description', 'owner', 'ref', 'priority', 'due', 'goals', 'week', 'after', 'size', 'type', 'class', 'level'];
@@ -302,6 +303,7 @@ const COMMANDS = {
     'idle-open': { effect: 'internal', startsSession: true, flags: ['team', 'project'], load: async () => (await idleActCommands()).idleOpen },
     who: { effect: 'read', flags: [], load: async () => (await teamCommands()).who },
     read: { effect: 'read', flags: ['session', 'team', 'owner', 'since', 'conversation', 'unless', 'interface', 'task', 'range', 'max-bytes', 'after', 'finished-within'], switches: ['json'], load: async () => (await readCommand()).read },
+    view: { effect: 'read', flags: ['session', 'lines', 'grep'], load: async () => (await viewCommand()).view },
     // A follower a program starts and reads until one of the two ends: `/teamrig` would wait on it for good, so it is no `read`.
     events: { effect: 'internal', flags: ['documents', 'session', 'team', 'owner', 'since', 'conversation', 'task', 'range', 'finished-within'], switches: ['json', 'publish'], load: async () => (await eventsCommand()).events },
     // The local service the app reads, which runs until it is ended: like `events`, no `read` a slash command could wait on.
@@ -1154,6 +1156,13 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       prints its address alone, never its token. --port: the port to listen on, any free one when left
       out; a taken one is refused. --open: opens the app in your browser with a one-time code good for
       60 s, never the token. It ends on Ctrl-C, a kill signal, or once a newer teamrig is current
+  view <path> [--lines <first>-<last>] [--grep <pattern>] [--session <id|name>]   prints a file, or a
+      folder's entry names, in a place teamrig's guards keep a shell line from naming (the install, a
+      team's config and exec log, its terminal host copies, the pass records), as numbered lines with
+      secrets masked; at most 2000 lines or 256 KB a run, then a line naming the --lines to read on.
+      --lines: only those lines, counted from 1. --grep: only the lines matching that pattern, case
+      ignored. A path in none of those places is REFUSED (your AI CLI's own file tool reads it), and so
+      is a link in one that leads out of it. It writes nothing
   sessions [--pass] [--project <dir>]   each session: running (and the MB its AI CLI's processes
       hold), closed or never recorded; then the host's free memory and commit charge. --pass: what an
       idle pass would close and reopen (one reopen a pass, with room on the host) and why it keeps or
@@ -1656,7 +1665,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       when they pass; when they waited over a minute for the lock it declines the push (REFUSED), whose
       connection may have closed meanwhile: push again, it reuses the pass. --detach (a step longer than a
       Bash tool's wait): prints QUEUED <id> at once and parks the step for the team's one hidden dispatcher
-      (queue --dispatch; one of another teamrig hands it over to the parker's), which runs it as queue --detached-run <id> in its own process, so a waiting step
+      (queue --dispatch; one of an older release hands it over to a newer parker's), which runs it as queue --detached-run <id> in its own process, so a waiting step
       holds a file, not a node process (set only by --detach and that hand-over, which adds --arrived-at <ms>), which outlives its shell, so no shell watch stops it, its output and lines in
       <delivery dir>/detached/<id>.log; its session's inbox gets a line when it starts and a waking one
       when it ends or is refused, or, from the next start or idle pass, when it died with no end of its

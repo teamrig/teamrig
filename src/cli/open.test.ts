@@ -1329,6 +1329,31 @@ describe('teamrig launch', () => {
       });
     });
 
+    describe("with a sandbox the person's own host config must set up first (T7676)", () => {
+      const own = join(USER_HOME, '.host', 'own');
+      const SETUP = { ownFile: (userHome: string) => join(userHome, '.host', 'own'), missing: (text: string | undefined) => (text === 'picked\n' ? undefined : 'pick a sandbox') };
+
+      it('refuses the start and runs nothing while the file lacks it, naming the step and the file', async () => {
+        const processes = new FakeProcesses();
+        const result = await new CliHarness(RESTRICTED).run([...LAUNCH, '--no-prompt'], { probe: ON_PATH, processes, env: { PATH: '/usr/local/bin' }, host: hostRestricting(PASSES, spelled, undefined, SETUP) });
+        assert.equal(result.code, EXIT.refused);
+        assert.equal(result.stdout.at(-1), `REFUSED Claude Code would not start alpha under sandbox workspace-write, which open.restriction sets for it: pick a sandbox in ${own}, then open it again`);
+        assert.deepEqual(processes.ran, []);
+      });
+
+      it('starts when the file holds it, and reads none for a start with no restriction', async () => {
+        const holding = new CliHarness(RESTRICTED);
+        await holding.files.write(own, 'picked\n');
+        const free = new CliHarness(TEAM);
+        for (const [kit, args] of [[holding, ['--sandbox', 'workspace-write', '--approval', 'never']], [free, []]] as const) {
+          const processes = new FakeProcesses();
+          const result = await kit.run([...LAUNCH, '--no-prompt'], { probe: ON_PATH, processes, env: { PATH: '/usr/local/bin' }, host: hostRestricting(PASSES, spelled, undefined, SETUP) });
+          assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+          assert.deepEqual(processes.ran.map((run) => run.args), [args]);
+        }
+      });
+    });
+
     it('starts a restart under the restriction the config sets by then, never the one the first start read', async () => {
       const kit = new CliHarness(RESTRICTED);
       const tightened = () => kit.files.write(CONFIG_PATH, formatConfig({ ...RESTRICTED, open: { restriction: { sandbox: 'read-only', sessions: {} } } }));

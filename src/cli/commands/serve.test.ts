@@ -16,7 +16,8 @@ import { FAKE_FREE_PORT, FakeServe } from '../../testing/fake-serve.ts';
 import { fakeBodyReader } from '../../testing/serve-request.ts';
 import { seedKitHome } from '../../testing/kit-home.ts';
 import { EXIT } from '../runtime.ts';
-import { hookKeyText } from './serve.ts';
+import { hookEnvAllows, hookEnvListOf } from '../../serve/hook-env.ts';
+import { hookKeyFileText, parseHookKeyFile } from '../../serve/hook-key-file.ts';
 
 const RECORD_PATH = join(KIT, 'serve.json');
 const HOOK_KEY_PATH = join(KIT, 'serve-hook.key');
@@ -96,7 +97,7 @@ describe('teamrig serve', () => {
       assert.doesNotMatch(printed(result), /minted-/u, 'neither the token nor the hook key is ever printed');
     });
 
-    it('writes a hook key of its own apart from the token, user-only beside the record (T7567, M1)', async () => {
+    it('writes a hook key of its own apart from the token, with its route\'s variable allowlist, user-only beside the record (T7567, M1; T7731, C1)', async () => {
       const kit = new CliHarness();
       let key: string | undefined;
       const { serve, signals, sleep } = world([
@@ -106,13 +107,17 @@ describe('teamrig serve', () => {
       ]);
       const result = await kit.run(['serve'], { serve: serve.ports, signals, sleep });
       assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
-      assert.equal(key, hookKeyText('minted-2'));
-      assert.notEqual(key?.trim(), 'minted-1', 'never the token');
+      const file = parseHookKeyFile(key ?? '');
+      assert.ok(file !== undefined, 'the file holds the key and the list');
+      assert.equal(file.key, 'minted-2');
+      assert.notEqual(file.key, 'minted-1', 'never the token');
+      const allows = hookEnvAllows(file.env);
+      assert.deepEqual(['TEAMRIG_TEAM', 'PATH', 'GH_TOKEN', 'NODE_OPTIONS'].map(allows), [true, true, false, false]);
     });
 
     it('leaves a hook key another start wrote over its own', async () => {
       const kit = new CliHarness();
-      const other = hookKeyText('another-start-key');
+      const other = hookKeyFileText({ key: 'another-start-key', env: hookEnvListOf([], 'linux') });
       const { serve, signals, sleep } = world([
         (machine) => {
           machine.records.set(HOOK_KEY_PATH, other);
@@ -125,7 +130,8 @@ describe('teamrig serve', () => {
 
     it('runs a hook call signed with its hook key on its hook threads, the variables cut to the allowlist, and closes them at its end', async () => {
       const kit = new CliHarness();
-      const call = { argv: ['hook', 'guards', '--host', 'claude-code'], stdin: '{}', cwd: '/work/app', env: { PATH: '/usr/bin', NOT_A_HOOK_VARIABLE: 'kept out' }, callerPid: 4100, parentPid: 4000 };
+      // The shell guards' set line: sandbox-writer runs only as a member, never as a hook alone (T7567).
+      const call = { argv: ['hook', 'guards', 'push-guard', 'readonly-allow', 'sandbox-writer', '--host', 'claude-code'], stdin: '{}', cwd: '/work/app', env: { PATH: '/usr/bin', NOT_A_HOOK_VARIABLE: 'kept out' }, callerPid: 4100, parentPid: 4000 };
       const body = JSON.stringify(call);
       let status = 0;
       let signedAnswer = false;

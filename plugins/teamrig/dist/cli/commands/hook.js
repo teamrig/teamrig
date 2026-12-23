@@ -45,7 +45,7 @@ import { readContextTokens } from "../../refresh/usage.js";
 import { noPositionals } from "../args.js";
 import { agedLogOf } from "../aged-logs.js";
 import { handoverCaseLines } from "../case-draft.js";
-import { contextSourceIfTold, hostHomeIfKnown, hostNameIfKnown, hostNameOf, leadLaunchFrom, modelsIfKnown, pathsIfKnown, transcriptsIfKept, transcriptsOf } from "../host.js";
+import { contextSourceIfTold, fileRoutesOf, hostHomeIfKnown, hostNameIfKnown, hostNameOf, leadLaunchFrom, modelsIfKnown, pathsIfKnown, transcriptsIfKept, transcriptsOf } from "../host.js";
 import { openKit, renameDepsOf, rosterOf, rulesClockOf, teamZone } from "../kit.js";
 import { EXIT } from "../runtime.js";
 import { readStatus, seatOf } from "../status.js";
@@ -668,7 +668,7 @@ async function refreshStartOf(runtime, kit, config, roster, start) {
         await store.adoptOlderHandover(id);
         const now = new Date(runtime.clock.now()).toISOString();
         const state = await store.state(id);
-        const decision = decideStart(state, start.start, config.refresh, store.handoverPath(id), now);
+        const decision = decideStart(state, start.start, config.refresh, store.handoverPath(id), now, fileRoutesOf(runtime)?.readBeforeEdit);
         if (decision.kind !== 'inject') {
             if (decision.kind === 'reset') {
                 await store.setState(id, decision.state);

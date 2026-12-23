@@ -146,5 +146,11 @@ export function isAntigravityToolName(name) {
 export function toolCallShape(platform) {
     return {
         normalize: (name, input) => (isAntigravityToolName(name) ? READERS[name](name, input, platform) : { kind: 'other', name, input }),
+        fileRoutes: FILE_ROUTES,
     };
 }
+/** agy's own file read and content search, named as {@link READERS} keys them; no spec shows it refusing an unread edit. */
+const FILE_ROUTES = {
+    read: 'the view_file tool',
+    search: 'the grep_search tool',
+};

@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { OWNER_GATED_KEYS } from '../config/owner-gated.ts';
 import { isRecord, recordField, stringField, type JsonRecord } from '../core/guards.ts';
+import type { FileRoutes } from '../ports/host/index.ts';
 import { editEventOf, hookEventOf, replyText } from '../testing/host.ts';
 import { changedGatedKeys, serviceRoleGuardReply, type ServiceRoleGuardEnv } from './service-role-guard.ts';
 
@@ -43,11 +44,17 @@ interface GuardOptions {
   readonly platform?: NodeJS.Platform;
   /** Collects the path of each file the guard reads. */
   readonly reads?: string[];
+  /** The host's own file tools; a host that reads files through its shell has none. */
+  readonly fileRoutes?: FileRoutes | undefined;
 }
+
+/** A host with its own file read and search tools, as Claude Code's shape names them. */
+const HOST_ROUTES: FileRoutes = { read: 'the Read tool', search: 'the Grep tool' };
 
 function env(options: GuardOptions = {}): ServiceRoleGuardEnv {
   const text = 'text' in options ? options.text : TEXT;
   return {
+    fileRoutes: 'fileRoutes' in options ? options.fileRoutes : HOST_ROUTES,
     cwd: 'C:/w',
     home: 'C:/u',
     platform: options.platform ?? 'win32',
@@ -541,6 +548,14 @@ describe('exec log guard: the exec audit log a runtime pin and every approval li
     assert.equal(await decide(call('Bash', { command: 'cat audit.jsonl' })), undefined, 'outside an exec folder a bare name is another file');
     assert.equal(await decide(call('Bash', { command: 'cat my-exec/audit.jsonl.bak' })), undefined);
   });
+
+  it('passes a line that only runs teamrig view on the log or the config, and refuses one that also writes (T7703)', async () => {
+    assert.equal(await decide(call('Bash', { command: 'teamrig view C:/u/.teamrig/teams/shop/exec/audit.jsonl' })), undefined);
+    assert.equal(await decide(call('PowerShell', { command: 'teamrig view C:\\u\\.teamrig\\teams\\shop\\config.json' })), undefined);
+    for (const command of ['teamrig view C:/u/.teamrig/teams/shop/exec/audit.jsonl >> C:/u/.teamrig/teams/shop/exec/audit.jsonl', 'teamrig view C:/u/.teamrig/teams/shop/config.json && cp x C:/u/.teamrig/teams/shop/config.json']) {
+      assert.match(await reasonOf(call('Bash', { command })), /this Bash line names/, command);
+    }
+  });
 });
 
 describe('host copies guard: the folder of checked terminal hosts teamrig runs (#2282)', () => {
@@ -572,6 +587,36 @@ describe('host copies guard: the folder of checked terminal hosts teamrig runs (
     assert.equal(await decide(call('Write', { file_path: 'C:/u/.teamrig/teams/shop/handover/lead.md', content: '' })), undefined);
     assert.equal(await decide(call('Write', { file_path: 'C:/w/terminal-hosts/x.ts', content: '' })), undefined);
     assert.equal(await decide(call('Bash', { command: 'ls terminal-hosts' })), undefined);
+  });
+});
+
+describe("service-role guard: the read a refusal names, on each host (T7703)", () => {
+  const REFUSED: readonly JsonRecord[] = [
+    call('Write', { file_path: 'C:/u/.teamrig/teams/shop/exec/audit.jsonl', content: '' }),
+    call('Bash', { command: 'cat C:/u/.teamrig/teams/shop/exec/audit.jsonl' }),
+    call('Write', { file_path: 'C:/u/.teamrig/teams/shop/terminal-hosts/ab12/host.exe', content: '' }),
+    call('Bash', { command: 'cat C:/u/.teamrig/teams/shop/terminal-hosts/ab12/host.exe' }),
+    call('Bash', { command: `cat ${CONFIG}` }),
+  ];
+
+  async function reasonOf(payload: JsonRecord, guardEnv: ServiceRoleGuardEnv): Promise<string> {
+    const decided = decisionOf(await outputOf(payload, guardEnv));
+    assert.equal(decided?.decision, 'deny', JSON.stringify(payload));
+    return decided.reason;
+  }
+
+  it("names teamrig view and the host's own read tool where the host has one", async () => {
+    for (const payload of REFUSED) {
+      assert.match(await reasonOf(payload, env()), /`teamrig view <path>` or the Read tool/, JSON.stringify(payload));
+    }
+  });
+
+  it("names only teamrig view on a host with no file read tool of its own, never another host's tool", async () => {
+    for (const payload of REFUSED) {
+      const reason = await reasonOf(payload, env({ fileRoutes: undefined }));
+      assert.match(reason, /`teamrig view <path>`/, JSON.stringify(payload));
+      assert.doesNotMatch(reason, /Read tool/, JSON.stringify(payload));
+    }
   });
 });
 

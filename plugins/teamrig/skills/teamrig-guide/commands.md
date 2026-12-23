@@ -4320,6 +4320,9 @@ It is a command for a person or the app: `/teamrig serve` is refused, since it r
   service ran 0.511.0; start it again` once an update makes a newer teamrig current. At its end it removes
   `serve.json` while the file is still its own.
 - A program sends the token as `Authorization: Bearer <token>`. A browser never sees it: see `--open`.
+- While it runs, teamrig's own hooks ask it to run the guards and the other per-call hooks with the CLI already loaded,
+  signed with a second key it keeps beside the record, and run a hook in their own process whenever it does not answer
+  ([Hooks and permissions](hooks.md)).
 
 Flags:
 
@@ -4344,6 +4347,44 @@ Output:
 
 ```text
 teamrig serve runs at http://127.0.0.1:52144/; Ctrl-C ends it
+```
+
+### teamrig view
+
+Reads a file in a place teamrig's guards keep a shell line from naming at all, since a line's writes cannot be told
+from its reads: teamrig's install in the kit home, a team's config and exec log, its copies of its pinned terminal
+hosts, and the pass records in a repository's `.git/local-ci` folder. A refusal that keeps your shell from one of
+them names `teamrig view <path>` and your AI CLI's own file tool, either of which reads it.
+
+- It prints the file as numbered lines, `<number>`, a tab, then the line, with any secret masked as the secret guard
+  masks a tool's output; a folder prints its entry names.
+- One run prints at most 2000 lines or 256 KB, then `[cut at line <n>: read on with --lines <n>-<m>]`; it reads at
+  most the first 8 MiB of a file and says so after its lines.
+- A path in none of those places is refused with `REFUSED ... read it with your AI CLI's own file tool.` and exit 2,
+  and so is a link in one of them that leads out of it: the path is judged by where it really leads. A path where
+  nothing is gives `REFUSED nothing is at <path>`. A secret file (`secretGuard.paths`), named as given or where its
+  link leads, is refused with the secret guard's own reason before any of it is read, unless
+  `secretGuard.secretReads` is `allow`. A `--lines` not of the form `<first>-<last>` from 1, or a `--grep`
+  that is no regular expression, is a usage error, exit 64.
+- It writes nothing but the rotation task a masked secret files, named on stderr.
+
+Flags:
+
+- `--lines <first>-<last>`: keeps only those lines, counted from 1.
+- `--grep <pattern>`: keeps only the lines matching that regular expression, case ignored. With `--lines`, it keeps
+  the lines in the range that match.
+- `--session <id|name>`: the session a masked secret's rotation task is filed for.
+
+Example:
+
+```sh
+teamrig view ~/.teamrig/teams/app/config.json --grep secretGuard
+```
+
+Output:
+
+```text
+41	  "secretGuard": {
 ```
 
 ### teamrig sessions
@@ -8992,7 +9033,14 @@ without a messaging socket or token. No credential variable is parked, whatever 
 once nothing is parked or running, and its own lines go to `<delivery dir>/detached/dispatcher.log`. A busy host may
 never reach that end, so after an upgrade a step parked by the new teamrig starts a dispatcher of its own teamrig,
 which waits as the taker (`dispatcher.next.json`): the old one takes no more steps, gives the folder up at once and
-ends when its running steps end, and every step parked since runs on the new teamrig. While it runs,
+ends when its running steps end, and every step parked since runs on the new teamrig. The folder goes only to a newer
+release, named in the dispatcher's record: one release installed under two paths (a plugin cache and a versions
+folder) is one teamrig, and an older release in use beside a newer one parks its steps for the newer one's dispatcher,
+so two teamrigs in use at once never stack dispatchers. The old one leaves the folder free while its taker lives,
+and takes it back only if the taker ended first. A dispatcher also stops an older release's dispatcher of its folder
+that runs no step, holding the folder or waiting for it, at its start and at each poll: a teamrig from before this
+rule never hands the folder over to stay given. One a step's run record names is never stopped, as its steps run in
+it; it hands over once they end. A stop that fails is told once in the dispatcher's log. While it runs,
 it samples the host lock's line once a minute into `<delivery dir>/line-samples.jsonl`: what ran against the team's
 `maxHeavyParallel` and `maxSmallParallel` caps, how many steps waited and on what cause, and the step at the front.
 The ledger sums a step's wait only when it starts; the samples say why the line waited while capacity looked free. The

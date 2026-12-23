@@ -5,6 +5,7 @@ import {
   isUnsupported,
   type ChildEnvironment,
   type HookBridge,
+  type FileRoutes,
   type HostModels,
   type HostPaths,
   type HostPermissions,
@@ -140,6 +141,14 @@ export function pathsIfKnown(runtime: Pick<CliRuntime, 'host' | 'env' | 'platfor
 export function toolCallIfShaped(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'>): ToolCallShape | undefined {
   const { toolCall } = hostOf(runtime);
   return isUnsupported(toolCall) ? undefined : toolCall;
+}
+
+/**
+ * The run's host's own file read and search tools, which a guard's refusal names beside `teamrig view` (T7703), or
+ * undefined on a host that reads files through its shell or whose calls teamrig cannot read.
+ */
+export function fileRoutesOf(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'>): FileRoutes | undefined {
+  return toolCallIfShaped(runtime)?.fileRoutes;
 }
 
 /**

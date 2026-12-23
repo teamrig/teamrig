@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import { GUARD_LIMIT_MS, guardSubject, isHookArgv, judgeGuard, runGuard, type GuardHost, type GuardMain } from './guard-runner.ts';
+import type { HookAsk } from '../serve/hook-client.ts';
 import { EXIT, type ExitCode } from './runtime.ts';
 import type { NodeEntry } from './node-main.ts';
 
@@ -50,7 +51,20 @@ class FakeHost implements GuardHost {
     this.exitCode = code;
   };
 
-  readonly readStdin = (): Promise<string> => Promise.resolve('{"tool_name":"Bash"}');
+  stdinReads = 0;
+  readonly asks: { readonly argv: readonly string[]; readonly stdin: string }[] = [];
+  /** What the service answers; the default is no service running. */
+  served: () => Promise<HookAsk> = () => Promise.resolve({ kind: 'fallback', reason: 'no-record' });
+
+  readonly readStdin = (): Promise<string> => {
+    this.stdinReads += 1;
+    return Promise.resolve('{"tool_name":"Bash"}');
+  };
+
+  readonly askServe = (argv: readonly string[], stdin: string): Promise<HookAsk> => {
+    this.asks.push({ argv, stdin });
+    return this.served();
+  };
 
   crash(cause: unknown): void {
     this.fatal?.(cause);
@@ -136,6 +150,60 @@ describe('runGuard', () => {
     assert.deepEqual(host.exits, []);
     assert.equal(host.limitMs, GUARD_LIMIT_MS);
     assert.equal(host.released, true);
+  });
+
+  it("passes the service's answer on, judged as an in-process one, and never loads the CLI", async () => {
+    const host = new FakeHost();
+    host.served = () => Promise.resolve({ kind: 'answered', stdout: `${DENY}\n`, stderr: 'a note\n', exitCode: 0 });
+    await runGuard(ARGV, SCRIPT, () => Promise.reject(new Error('loaded the CLI')), host);
+    assert.deepEqual(host.asks, [{ argv: ARGV, stdin: '{"tool_name":"Bash"}' }]);
+    assert.deepEqual(host.written, [`${DENY}\n`]);
+    assert.deepEqual(host.errors, ['a note\n']);
+    assert.equal(host.exitCode, 0);
+    assert.deepEqual(host.exits, []);
+    assert.equal(host.released, true);
+  });
+
+  it("blocks a service's answer that is not the guard's JSON, as it would an in-process one", async () => {
+    for (const [stdout, exitCode] of [['garbled\n', 0], [`${DENY}\n`, EXIT.failed]] as const) {
+      const host = new FakeHost();
+      host.served = () => Promise.resolve({ kind: 'answered', stdout, stderr: '', exitCode });
+      await runGuard(ARGV, SCRIPT, () => Promise.reject(new Error('loaded the CLI')), host);
+      assert.equal(host.exitCode, 2, stdout);
+      assert.deepEqual(host.written, []);
+      assert.match(host.errors.join(''), /^teamrig blocked this call: its push-guard guard /);
+    }
+  });
+
+  it("keeps a service's empty answer and a guard's own block", async () => {
+    const empty = new FakeHost();
+    empty.served = () => Promise.resolve({ kind: 'answered', stdout: '', stderr: '', exitCode: 0 });
+    await runGuard(ARGV, SCRIPT, () => Promise.reject(new Error('loaded the CLI')), empty);
+    assert.deepEqual([empty.exitCode, empty.written, empty.errors], [0, [], []]);
+    const refused = new FakeHost();
+    refused.served = () => Promise.resolve({ kind: 'answered', stdout: 'REFUSED not yours\n', stderr: '', exitCode: EXIT.refused });
+    await runGuard(ARGV, SCRIPT, () => Promise.reject(new Error('loaded the CLI')), refused);
+    assert.deepEqual([refused.exitCode, refused.written, refused.errors], [2, [], ['REFUSED not yours\n']]);
+  });
+
+  it('runs in-process on a fallback or a throwing ask, reading stdin once', async () => {
+    const asks: readonly (() => Promise<HookAsk>)[] = [() => Promise.resolve({ kind: 'fallback', reason: 'unsigned' }), () => Promise.reject(new Error('client failed to load'))];
+    for (const served of asks) {
+      const host = new FakeHost();
+      host.served = served;
+      const run = answering(EXIT.ok, [DENY]);
+      await runGuard(ARGV, SCRIPT, async () => run.main, host);
+      assert.deepEqual(await Promise.all(run.calls.map(({ entry }) => entry.readStdin())), ['{"tool_name":"Bash"}']);
+      assert.equal(host.stdinReads, 1);
+      assert.deepEqual(host.written, [`${DENY}\n`]);
+      assert.equal(host.exitCode, 0);
+    }
+  });
+
+  it('asks nothing for an argv the entry refuses', async () => {
+    const host = new FakeHost();
+    await runGuard(['roles', 'grant'], SCRIPT, () => Promise.reject(new Error('loaded the CLI')), host);
+    assert.deepEqual([host.asks, host.stdinReads, host.exits], [[], 0, [2]]);
   });
 
   it('blocks when the CLI cannot load, without running anything', async () => {

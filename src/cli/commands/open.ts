@@ -19,7 +19,7 @@ import type { ResumeVerdict } from '../../hiring/rehire.ts';
 import { withModes } from '../../open/host-modes.ts';
 import { findProgram, type HostProgram } from '../../open/host-program.ts';
 import type { FocusOutcome } from '../../open/focus.ts';
-import { looseningFileOf, restrictionIssueOf, sessionStartOf, teamWriteFoldersOf, unpassedRestriction, withConfigEffort, withConfigPins } from '../../open/session-start.ts';
+import { looseningFileOf, missingSetupOf, restrictionIssueOf, sessionStartOf, teamWriteFoldersOf, unpassedRestriction, withConfigEffort, withConfigPins } from '../../open/session-start.ts';
 import { focusLostNote, openTab, type OpenOutcome } from '../../open/open-tab.ts';
 import { decodePrompt, defaultPrompt, encodePrompt, meetingOnNote, PROMPT_MAX, promptProblem, recoverPrompt, refreshPrompt, rehirePrompt, reopenPrompt, resumePrompt } from '../../open/prompt.ts';
 import { shellCommand } from '../../open/quote.ts';
@@ -758,6 +758,12 @@ async function runOf(ctx: LaunchContext, start: LaunchStart): Promise<RunRequest
   const loosening = await looseningFileOf(start.restriction, ctx.launcher.projectLoosening, where, read);
   if (loosening !== undefined) {
     throw new RefusedError(`${ctx.launcher.programName} would load ${loosening.file} over the restriction open.restriction sets for ${id}: ${loosening.problem}`);
+  }
+  const setup = await missingSetupOf(start.restriction, ctx.launcher.sandboxSetup, where.userHome, read);
+  if (setup !== undefined) {
+    throw new RefusedError(
+      `${ctx.launcher.programName} would not start ${id} under sandbox ${start.restriction.sandbox ?? 'unset'}, which open.restriction sets for it: ${setup.step} in ${setup.file}, then open it again`,
+    );
   }
   await refuseLiveRun(ctx.runtime, ctx.kit, ctx.roster, id, ctx.name);
   // The host spells its own flags: this start only says what the session is to be, less an effort or sandbox pins the

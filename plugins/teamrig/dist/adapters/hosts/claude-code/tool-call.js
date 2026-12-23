@@ -112,5 +112,12 @@ export function toolCallShape(platform) {
             const reader = Object.hasOwn(READERS, name) ? READERS[name] : undefined;
             return reader === undefined ? { kind: 'other', name, input } : reader(name, input, platform);
         },
+        fileRoutes: FILE_ROUTES,
     };
 }
+/** Claude Code's Read and Grep tools; its Edit and Write refuse a file the context has not read with Read. */
+const FILE_ROUTES = {
+    read: 'the Read tool',
+    search: 'the Grep tool',
+    readBeforeEdit: 'Read a file with the Read tool before you Edit or Write it: a read by cat or sed, or one before the refresh, does not count.',
+};

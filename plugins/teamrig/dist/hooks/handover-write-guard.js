@@ -1,6 +1,7 @@
 import { posix } from 'node:path';
 import { nativePathOf } from "./path-spelling.js";
 import { refusal } from "./permission.js";
+import { openReadRouteOf } from "./read-route.js";
 import { folderKeySource, folderKeysOf, keyOf, openedPathOf, pathsOf, realKeyOf, segmentPattern, suffixPattern, unheldAliasOf } from "./place-keys.js";
 /** The name ending of the file teamrig alone writes: what the owner typed, which a fresh start acts on. */
 const OWNER_TURNS_SUFFIX = '.owner.md';
@@ -60,11 +61,11 @@ function namesHandoverFolder(path, env) {
     const pattern = new RegExp(`^(?:${names.join('|')})$`, 'i');
     return names.length > 0 && path.split(/[\\/]+/).some((segment) => pattern.test(segment.split(':')[0] ?? ''));
 }
-function reasonOf(tool, path, what) {
+function reasonOf(tool, path, what, routes) {
     return (`teamrig handover guard: this ${tool} writes ${path}, ${what}. A session writes only its own handover (<id>/<id>.md) in ` +
         "its team's handover folder; teamrig alone writes each <id>.owner.md, what the owner typed, which a fresh start " +
-        "acts on as the owner's words. Read a handover with the Read tool; do not retry this or route around it: one that " +
-        'looks wrong goes to its session or the lead.');
+        `acts on as the owner's words. Read a handover with ${openReadRouteOf(routes)}; do not retry this or route around it: ` +
+        'one that looks wrong goes to its session or the lead.');
 }
 /** Why one written path is refused, or undefined when it may be written. */
 async function pathRefusal(path, cwd, session, env) {
@@ -91,7 +92,7 @@ async function editReply(call, cwd, env) {
         }
         const refused = await pathRefusal(path, cwd, session, env);
         if (refused !== undefined) {
-            return refusal(reasonOf(call.name, path, refused), [path]);
+            return refusal(reasonOf(call.name, path, refused, env.fileRoutes), [path]);
         }
     }
     return undefined;

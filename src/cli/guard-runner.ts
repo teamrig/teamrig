@@ -1,3 +1,4 @@
+import type { HookAsk } from '../serve/hook-client.ts';
 import type { NodeEntry } from './node-main.ts';
 
 /**
@@ -6,7 +7,9 @@ import type { NodeEntry } from './node-main.ts';
  * prints something other than its answer stops guarding with no sign. The runner turns each of those into exit 2,
  * which blocks the call and shows the model a line naming the guard, what went wrong and the fix.
  *
- * It imports nothing at run time (the import above is a type), so the code that can break under it is the CLI it loads.
+ * It imports nothing at run time (the imports above are types), so the code that can break under it is the CLI it loads.
+ * A running `teamrig serve` answers first when it can (T7567); its answer is judged as the CLI's, and any failure to
+ * get one runs the CLI here as before.
  * The time limit fires only while this thread is free: guard-main.ts runs the CLI on a worker thread (guard-thread.ts,
  * T2433), so a guard stuck in synchronous work is blocked at the limit too. Not caught: the process running out of
  * memory, a broken runner or entry script, and a missing Node.js.
@@ -56,6 +59,8 @@ export interface GuardHost {
   setExitCode(code: number): void;
   /** The hook's input, the process's whole stdin. */
   readStdin(): Promise<string>;
+  /** Asks the running `teamrig serve` to run the hook line (T7567); a fallback, or a throw, runs it in-process. */
+  askServe(argv: readonly string[], stdin: string): Promise<HookAsk>;
 }
 
 /** What a thrown value says, on one line. */
@@ -237,6 +242,19 @@ export function guardSubject(argv: readonly string[]): string {
 }
 
 /**
+ * The service's answer to the hook line, or undefined when the guard runs in-process: the service could not answer
+ * (a fallback), or reading stdin or asking threw. A throw is never a verdict, since the in-process run judges it anew.
+ */
+async function askedServe(argv: readonly string[], readStdin: () => Promise<string>, host: GuardHost): Promise<Extract<HookAsk, { kind: 'answered' }> | undefined> {
+  try {
+    const asked = await host.askServe(argv, await readStdin());
+    return asked.kind === 'answered' ? asked : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Runs the guard `hook <name>`, or the set `hook guards <name> ...`, that `argv` names, and blocks any other argv before
  * it loads anything: loads the CLI with `load` once, runs it with its stdout kept back, and
  * tells Claude Code the verdict. The first outcome decides; once the answer is out, the process may finish its work
@@ -269,6 +287,20 @@ export async function runGuard(argv: readonly string[], script: string, load: ()
   host.onFatal((cause) => end({ kind: 'crashed', cause }));
   const limit = host.startLimit(limitMs, () => end({ kind: 'timed-out', limitMs }));
 
+  // stdin is read once: the service's ask and an in-process run after its fallback share the one read.
+  let stdinRead: Promise<string> | undefined;
+  const readStdin = (): Promise<string> => (stdinRead ??= host.readStdin());
+  const served = await askedServe(argv, readStdin, host);
+  if (served !== undefined) {
+    if (served.stderr !== '') {
+      host.writeError(served.stderr);
+    }
+    // The service's answer is judged as an in-process one, so a wrong answer still blocks the call.
+    host.setExitCode(settle({ kind: 'answered', code: served.exitCode, stdout: served.stdout === '' ? [] : [served.stdout.replace(/\n$/u, '')] }).exitCode);
+    limit.release();
+    return;
+  }
+
   let main: GuardMain;
   try {
     main = await load();
@@ -277,7 +309,7 @@ export async function runGuard(argv: readonly string[], script: string, load: ()
     return;
   }
   const stdout: string[] = [];
-  const entry: NodeEntry = { out: { stdout: (line) => stdout.push(line), stderr: (line) => host.writeError(`${line}\n`) }, script, readStdin: () => host.readStdin() };
+  const entry: NodeEntry = { out: { stdout: (line) => stdout.push(line), stderr: (line) => host.writeError(`${line}\n`) }, script, readStdin };
   try {
     const code = await main(argv, entry);
     host.setExitCode(settle({ kind: 'answered', code, stdout }).exitCode);

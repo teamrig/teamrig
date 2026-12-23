@@ -1,5 +1,5 @@
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path';
-import { outcome, query, queryBytes, queryLine, runGit, type GitOutcome, type GitRead } from '../core/git-run.ts';
+import { outcome, query, queryBytes, queryLine, QUERY_TIMEOUT_MS, runGit, type GitOutcome, type GitRead } from '../core/git-run.ts';
 import { printable } from '../core/printable.ts';
 import { patchIdOf, type WorkCommit } from './work-commits.ts';
 
@@ -239,6 +239,18 @@ export function pathInCheckout(top: string, file: string): string | undefined {
 /** The most output one `cat-file --batch` read may print: room for a large tool's whole code. */
 const BATCH_MAX_BYTES = 256 * 1024 * 1024;
 
+/**
+ * Time a `cat-file --batch` read is allowed per file it asks for, past the query limit. A whole tree's sources (some
+ * 3,800 files, 31 MB) took 9 to 10 s at rest on a Windows host, about 2.6 ms a file, so the query limit alone ran out
+ * on a loaded host; 10 ms a file leaves the read near four times that.
+ */
+export const BATCH_MS_PER_FILE = 10;
+
+/** The limit of a `cat-file --batch` read of `files` files: the query limit, and {@link BATCH_MS_PER_FILE} a file. */
+export function batchReadLimitMs(files: number): number {
+  return QUERY_TIMEOUT_MS + files * BATCH_MS_PER_FILE;
+}
+
 /** A found object's line in `git cat-file --batch` output: `<id> <type> <size>`. */
 const BATCH_FOUND = /^[0-9a-f]{40,64} ([a-z]+) (\d+)$/;
 
@@ -364,7 +376,7 @@ export const GIT_MERGE: MergeGit = {
     }
     // The commit is asked first in the same run, so a ref that names none tells nothing, and git starts once.
     const names = [`${ref}^{commit}`, ...paths.map((path) => `${ref}:${path}`)];
-    const output = queryBytes(dir, ['cat-file', '--batch'], names.map((name) => `${name}\n`).join(''), BATCH_MAX_BYTES);
+    const output = queryBytes(dir, ['cat-file', '--batch'], names.map((name) => `${name}\n`).join(''), BATCH_MAX_BYTES, batchReadLimitMs(paths.length));
     const answers = output === undefined ? undefined : catFileBatchOf(output, names.length);
     if (answers?.[0]?.type !== 'commit') {
       return undefined;

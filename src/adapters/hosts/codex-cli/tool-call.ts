@@ -61,7 +61,10 @@ function askCall(name: string, input: JsonRecord): ToolCall {
   return { kind: 'ask', name, input, asks: 'question', question: first === undefined ? undefined : stringField(first, 'question') };
 }
 
-/** The tool-call port of Codex CLI on `platform`, which decides the shell a `Bash` line runs in. */
+/**
+ * The tool-call port of Codex CLI on `platform`, which decides the shell a `Bash` line runs in. It names no file
+ * routes: Codex's model reads and searches files through the shell alone, so no tool here reads as `read`.
+ */
 export function toolCallShape(platform: NodeJS.Platform): ToolCallShape {
   return {
     normalize: (name, input) => {

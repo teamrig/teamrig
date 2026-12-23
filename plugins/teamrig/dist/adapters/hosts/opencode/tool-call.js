@@ -138,5 +138,11 @@ export function openCodeToolNames() {
 export function toolCallShape(platform) {
     return {
         normalize: (name, input) => (isOpenCodeToolName(name) ? READERS[name](name, input, platform) : { kind: 'other', name, input }),
+        fileRoutes: FILE_ROUTES,
     };
 }
+/** OpenCode's own file read and content search, named as {@link READERS} keys them. */
+const FILE_ROUTES = {
+    read: 'the read tool',
+    search: 'the grep tool',
+};

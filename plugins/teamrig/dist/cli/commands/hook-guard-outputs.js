@@ -1,4 +1,5 @@
 import { passRecordGuardReply } from "../../hooks/pass-record-guard.js";
+import { fileRoutesOf } from "../host.js";
 import { dbWriteGuardReplyOf } from "./hook-db-write-guard.js";
 import { execGuardReplyOf } from "./hook-exec-guard.js";
 import { installGuardReplyOf } from "./hook-install-guard.js";
@@ -21,5 +22,5 @@ export async function bashGuardAnswersOf(runtime, guard, event) {
         serviceRoleGuardReplyOf(runtime, guard, event),
         installGuardReplyOf(runtime, event, () => Promise.resolve(guard)),
     ]);
-    return [...answers, secretGuardReplyOf(runtime, guard, event), passRecordGuardReply(event, runtime.userHome)];
+    return [...answers, secretGuardReplyOf(runtime, guard, event), passRecordGuardReply(event, runtime.userHome, fileRoutesOf(runtime))];
 }

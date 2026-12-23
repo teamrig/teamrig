@@ -135,3 +135,20 @@ describe("Claude Code's other tools", () => {
     }
   });
 });
+
+describe("Claude Code's file routes", () => {
+  it('name its Read and Grep tools, the tools it reads as read and search', () => {
+    const routes = toolCallShape('linux').fileRoutes;
+    assert.equal(routes?.read, 'the Read tool');
+    assert.equal(routes?.search, 'the Grep tool');
+    assert.equal(call('Read', { file_path: 'a' }).kind, 'read');
+    assert.equal(call('Grep', { pattern: 'x' }).kind, 'search');
+  });
+
+  it('carry its rule that an Edit or Write refuses a file the context has not read with Read', () => {
+    assert.equal(
+      toolCallShape('win32').fileRoutes?.readBeforeEdit,
+      'Read a file with the Read tool before you Edit or Write it: a read by cat or sed, or one before the refresh, does not count.',
+    );
+  });
+});

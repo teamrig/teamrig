@@ -2626,7 +2626,7 @@
           "type": "object",
           "properties": {
             "sandbox": {
-              "description": "Where a session's commands may write: read-only nowhere, workspace-write in the session's workspace too, none anywhere (no sandbox). Each AI CLI spells it its own way: Codex CLI passes --sandbox read-only, workspace-write or danger-full-access. On Windows, Codex CLI's workspace-write with no [windows] sandbox in its config.toml reaches the model as read-only.",
+              "description": "Where a session's commands may write: read-only nowhere, workspace-write in the session's workspace too, none anywhere (no sandbox). Each AI CLI spells it its own way: Codex CLI passes --sandbox read-only, workspace-write or danger-full-access. On Windows, Codex CLI runs workspace-write as read-only unless its config.toml picks a [windows] sandbox, so teamrig open refuses such a start and names the line to add (sandbox = \"unelevated\" or \"elevated\").",
               "type": "string",
               "enum": ["read-only", "workspace-write", "none"]
             },

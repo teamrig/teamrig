@@ -156,10 +156,32 @@ export interface PlainCall extends ToolCallBase {
 
 export type ToolCall = ShellCall | ReadCall | EditCall | SearchCall | WebCall | HelperCall | SkillCall | MessageCall | AskCall | PlainCall;
 
+/**
+ * The tools a host's model reads and searches files with outside the shell, as a notice names them (T7703). A guard
+ * that refuses a call reaching a place it keeps points the session at the route left open, so it must name a tool
+ * the session's host has: one host's tool name sent to a session of another names nothing it can call.
+ */
+export interface FileRoutes {
+  /** The tool that reads one file, as a notice names it: `the Read tool`. */
+  readonly read: string;
+  /** The tool that searches the contents of files, as a notice names it: `the Grep tool`. */
+  readonly search: string;
+  /**
+   * The line a session's fresh start is told when the host refuses an edit of a file the new context has not read
+   * with {@link read}, in the host's own tool names; undefined when the host has no such rule.
+   */
+  readonly readBeforeEdit?: string | undefined;
+}
+
 /** The port that reads a host's tool call into a {@link ToolCall}. */
 export interface ToolCallShape {
   /** The call of the tool the host names `name`, with the input it sent; a tool the host does not know is `other`. */
   normalize(name: string, input: JsonRecord): ToolCall;
+  /**
+   * The host's file read and search tools; left out where the model reads files through the shell alone, and the core
+   * then names a shell line that only reads. Optional: a new member, so an adapter built before it still loads.
+   */
+  readonly fileRoutes?: FileRoutes | undefined;
 }
 
 export function isToolKind(value: unknown): value is ToolKind {

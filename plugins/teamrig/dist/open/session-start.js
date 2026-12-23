@@ -75,6 +75,20 @@ export async function looseningFileOf(restriction, loosening, where, read) {
     const { sandbox, approval, network } = restriction;
     return firstLoosening({ sandbox, approval, network, pinsInConfig: false }, loosening, where, read);
 }
+/**
+ * What the person's own config of the host lacks for it to run `restriction`'s sandbox as asked, read with `read`
+ * (undefined for a file that is not there); undefined when the restriction sets no sandbox, the host needs no setting,
+ * or the file holds it. Run without it, the host would start the session under another sandbox than the team asked
+ * (T7676).
+ */
+export async function missingSetupOf(restriction, setup, userHome, read) {
+    const { sandbox } = restriction;
+    if (setup === undefined || sandbox === undefined)
+        return undefined;
+    const file = setup.ownFile(userHome);
+    const step = setup.missing(await read(file), sandbox);
+    return step === undefined ? undefined : { file, step };
+}
 /** The first of the host's project files that loosens a start under `pinned`; undefined when it pins nothing. */
 async function firstLoosening(pinned, loosening, where, read) {
     const { sandbox, approval, network } = pinned;

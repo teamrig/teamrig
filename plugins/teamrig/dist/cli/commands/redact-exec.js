@@ -1,28 +1,17 @@
-import { ENV } from "../../core/home.js";
 import { exitCodeOfEnd } from "../../core/shell-end.js";
-import { secretGuardOf, secretPatternsOf } from "../../hooks/secret-guard.js";
-import { redactedLine, redactorOf, rotationText, rotatorOf } from "../../hooks/secret-redact.js";
 import { decodePrompt } from "../../open/prompt.js";
-import { secretRulesOf } from "../../secret-guard/rules.js";
 import { commandLine, unrunnableReason } from "../../test-run/shell.js";
 import { noPositionals, UsageError } from "../args.js";
-import { secretFilesOf } from "../secret-files.js";
 import { namedCallerOf, shellWordsOf } from "../inputs.js";
+import { writeRedacted } from "../redacted-output.js";
 import {} from "../runtime.js";
 import { guardLoadOf } from "./hook-guard-load.js";
-import { fileRotations } from "./secret-rotation.js";
 const SHELL_PROGRAMS = {
     cmd: 'cmd.exe',
     sh: 'sh',
     bash: 'bash',
     powershell: 'powershell.exe',
 };
-function writeOutput(runtime, text) {
-    if (text === '') {
-        return;
-    }
-    runtime.out.stdout(text.replace(/\r?\n$/, ''));
-}
 /** The exit code for `end`; an idle end, which a run of redact-exec never has as it sets no idle limit, fails. */
 function exitCodeOf(end) {
     return end.kind === 'idle' ? 1 : exitCodeOfEnd(end);
@@ -58,30 +47,6 @@ function commandOf(args, platform, shell) {
     }
     return decoded;
 }
-function rotationEventOf(runtime) {
-    return {
-        name: 'tool-end',
-        hostName: undefined,
-        session: undefined,
-        cwd: runtime.cwd,
-        transcript: undefined,
-        title: undefined,
-        helper: undefined,
-        call: undefined,
-        prompt: undefined,
-        hostPrompt: false,
-        lastReply: undefined,
-        stopActive: false,
-        start: undefined,
-        reason: undefined,
-        trigger: undefined,
-        model: undefined,
-        effort: undefined,
-        permission: undefined,
-        message: undefined,
-        error: undefined,
-    };
-}
 /**
  * `teamrig redact-exec [--session <id|name>] [--shell <cmd|sh|bash|powershell>] (--encoded-command <text> | -- <command ...>)`:
  * loads the team's secret-guard config first, runs the command, redacts secrets from its merged stdout/stderr, files
@@ -94,25 +59,6 @@ export async function redactExec(args, runtime) {
     const session = namedCallerOf(args.flags, runtime.env);
     const guard = await guardLoadOf(runtime.cwd, runtime);
     const result = await runtime.shell.run({ command, cwd: runtime.cwd, env: runtime.env, ...(shell === undefined ? {} : { shell }) });
-    const config = secretGuardOf(guard?.load);
-    if (!config.redact) {
-        writeOutput(runtime, result.output);
-        return exitCodeOf(result.end);
-    }
-    const rules = secretRulesOf(config, runtime.userHome, runtime.platform, secretFilesOf(runtime), secretPatternsOf(guard?.load));
-    const redaction = redactorOf(rules).redact(result.output);
-    const printed = typeof redaction.response === 'string' ? redaction.response : result.output;
-    writeOutput(runtime, printed);
-    if (redaction.classes.length > 0) {
-        const rotationRuntime = session === undefined ? runtime : { ...runtime, env: { ...runtime.env, [ENV.session]: session } };
-        const rotations = await fileRotations(rotationRuntime, rotationEventOf(rotationRuntime), {
-            tool: 'redact-exec',
-            kinds: redaction.classes,
-            accounts: redaction.accounts,
-            // A shell's output names no file it came from, so no hit in it is ever taken for a test fixture (T5803 N2).
-            fixtures: new Set(),
-        });
-        runtime.out.stderr(redactedLine(redaction, rotationText(rotatorOf(guard?.load), rotations)));
-    }
+    await writeRedacted(runtime, guard, result.output, { tool: 'redact-exec', session });
     return exitCodeOf(result.end);
 }

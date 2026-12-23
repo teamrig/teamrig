@@ -14,7 +14,7 @@ import { MEETING_LAPSE_MS, MeetingStore, phaseOf } from "../../meeting/state.js"
 import { rehiredFrom } from "../../hiring/record.js";
 import { withModes } from "../../open/host-modes.js";
 import { findProgram } from "../../open/host-program.js";
-import { looseningFileOf, restrictionIssueOf, sessionStartOf, teamWriteFoldersOf, unpassedRestriction, withConfigEffort, withConfigPins } from "../../open/session-start.js";
+import { looseningFileOf, missingSetupOf, restrictionIssueOf, sessionStartOf, teamWriteFoldersOf, unpassedRestriction, withConfigEffort, withConfigPins } from "../../open/session-start.js";
 import { focusLostNote, openTab } from "../../open/open-tab.js";
 import { decodePrompt, defaultPrompt, encodePrompt, meetingOnNote, PROMPT_MAX, promptProblem, recoverPrompt, refreshPrompt, rehirePrompt, reopenPrompt, resumePrompt } from "../../open/prompt.js";
 import { shellCommand } from "../../open/quote.js";
@@ -592,6 +592,10 @@ async function runOf(ctx, start) {
     const loosening = await looseningFileOf(start.restriction, ctx.launcher.projectLoosening, where, read);
     if (loosening !== undefined) {
         throw new RefusedError(`${ctx.launcher.programName} would load ${loosening.file} over the restriction open.restriction sets for ${id}: ${loosening.problem}`);
+    }
+    const setup = await missingSetupOf(start.restriction, ctx.launcher.sandboxSetup, where.userHome, read);
+    if (setup !== undefined) {
+        throw new RefusedError(`${ctx.launcher.programName} would not start ${id} under sandbox ${start.restriction.sandbox ?? 'unset'}, which open.restriction sets for it: ${setup.step} in ${setup.file}, then open it again`);
     }
     await refuseLiveRun(ctx.runtime, ctx.kit, ctx.roster, id, ctx.name);
     // The host spells its own flags: this start only says what the session is to be, less an effort or sandbox pins the

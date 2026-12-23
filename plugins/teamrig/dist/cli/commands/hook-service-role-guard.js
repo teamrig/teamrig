@@ -1,4 +1,5 @@
 import { serviceRoleGuardReply } from "../../hooks/service-role-guard.js";
+import { fileRoutesOf } from "../host.js";
 import { guardHook } from "./hook-guard-command.js";
 /**
  * The service-role guard's reply (T2984): a refusal of a session's `roles grant` or `revoke`, and of its own write of
@@ -14,6 +15,7 @@ export function serviceRoleGuardReplyOf(runtime, guard, event) {
         configPath: guard.kit?.load.path,
         readConfig: (path) => runtime.files.read(path),
         canonical: (path) => runtime.worktrees.files.canonical(path),
+        fileRoutes: fileRoutesOf(runtime),
     });
 }
 /** PreToolUse on Bash, PowerShell and the file-writing tools: asks the owner before a session's `roles grant` or `revoke`, and refuses its own write of `serviceRoles`. */

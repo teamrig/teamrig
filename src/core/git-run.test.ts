@@ -140,6 +140,25 @@ describe('unansweredOf (T3368)', () => {
     }
   });
 
+  it('stops queryBytes at the limit it is given, and has it answer inside a longer one (T7724)', () => {
+    const repo = new TempRepo('git-run-bytes-limit').init();
+    const before = process.env['TEAMRIG_TIME_SCALE'];
+    // A git alias that runs a child for 1.5 s: past a 500 ms limit, well inside a 60 s one.
+    const slow = ['-c', 'alias.slow=!node -e "setTimeout(() => {}, 1500)"', 'slow'];
+    try {
+      process.env['TEAMRIG_TIME_SCALE'] = '1';
+      assert.equal(queryBytes(repo.dir, slow, '', 1024, 500), undefined, 'stopped at the limit given, both tries');
+      assert.notEqual(queryBytes(repo.dir, slow, '', 1024, 60_000), undefined, 'answered inside the longer limit');
+    } finally {
+      if (before === undefined) {
+        delete process.env['TEAMRIG_TIME_SCALE'];
+      } else {
+        process.env['TEAMRIG_TIME_SCALE'] = before;
+      }
+      repo.remove();
+    }
+  });
+
   it('marks a run git gave no answer to, and none it answered', () => {
     const repo = new TempRepo('git-run').init();
     try {

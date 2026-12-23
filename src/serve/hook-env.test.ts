@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { hookEnvAllowlist } from './hook-env.ts';
+import { hookEnvAllowlist, hookEnvAllows, hookEnvListOf, parseHookEnvList } from './hook-env.ts';
 
 const NAMED = ['CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'WT_SESSION'];
 
@@ -25,5 +25,26 @@ describe('hookEnvAllowlist', () => {
     assert.deepEqual(['Path', 'SYSTEMROOT', 'teamrig_team', 'ClaudeCode'].map(windows), [true, true, true, true]);
     assert.deepEqual(['Path', 'SYSTEMROOT', 'teamrig_team', 'ClaudeCode'].map(linux), [false, false, false, false]);
     assert.equal(windows('node_options'), false);
+  });
+});
+
+describe('the published allowlist (T7731, C1)', () => {
+  it('allows on the client what the service allows, after a JSON round trip', () => {
+    for (const platform of ['linux', 'win32'] as const) {
+      const published = parseHookEnvList(JSON.parse(JSON.stringify(hookEnvListOf(NAMED, platform))));
+      assert.ok(published !== undefined, platform);
+      const client = hookEnvAllows(published);
+      const service = hookEnvAllowlist(NAMED, platform);
+      for (const name of ['TEAMRIG_TEAM', 'Path', 'CLAUDECODE', 'teamrig_team', 'GH_TOKEN', 'NODE_OPTIONS', 'TEAMRIG_']) {
+        assert.equal(client(name), service(name), `${platform} ${name}`);
+      }
+    }
+  });
+
+  it('takes no list with a missing, empty or mistyped part', () => {
+    const list = hookEnvListOf(NAMED, 'linux');
+    for (const value of [undefined, null, [], 'PATH', { ...list, names: 'PATH' }, { ...list, names: [''] }, { ...list, prefix: '' }, { ...list, foldCase: 1 }, { names: list.names, prefix: list.prefix }]) {
+      assert.equal(parseHookEnvList(value), undefined, JSON.stringify(value));
+    }
   });
 });

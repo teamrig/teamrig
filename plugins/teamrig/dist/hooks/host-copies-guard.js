@@ -1,5 +1,6 @@
 import { posix, win32 } from 'node:path';
 import { nativePathOf, samePathKey } from "./path-spelling.js";
+import { readRouteOf } from "./read-route.js";
 import { kitHomeOf } from "./team-config-line.js";
 /**
  * Whether a session's call may write in a team's `terminal-hosts` folder (#2282), for the service-role guard: the
@@ -57,8 +58,8 @@ export function namesHostCopies(texts, cwd, env) {
     const atKitHome = env.configPath !== undefined && here === samePathKey(kitHomeOf(env.configPath, env.platform), env.cwd, env.platform);
     return atKitHome || IN_TEAMS.test(here) || texts.some((text) => TEAM_REACH.test(text));
 }
-export function hostCopiesRefusalOf(reach) {
+export function hostCopiesRefusalOf(reach, routes) {
     return (`teamrig host copies guard: ${reach}. The folder holds the checked copies of the terminal hosts the owner pinned, ` +
-        'which teamrig runs, so only teamrig itself writes there. Read a file of it with the Read tool, and do not retry ' +
+        `which teamrig runs, so only teamrig itself writes there. Read a file of it with ${readRouteOf(routes)}, and do not retry ` +
         'this or route around it: a copy that looks wrong goes to the lead.');
 }

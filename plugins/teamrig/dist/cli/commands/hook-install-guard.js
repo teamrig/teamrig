@@ -3,7 +3,7 @@ import { KIT_CLONES_FOLDER, KIT_INSTALL_ENTRIES, KIT_OVERLAY_FOLDER, resolveKitH
 import { installGuardReply } from "../../hooks/install-guard.js";
 import { STAGING_FOLDER } from "../../team-move/import-apply.js";
 import { IMPORT_RECORD_PATH } from "../../team-move/import-writes.js";
-import { hookFilePlacesOf, skillFolderPlacesOf } from "../host.js";
+import { fileRoutesOf, hookFilePlacesOf, skillFolderPlacesOf } from "../host.js";
 import { teamsFolderOf } from "../tree.js";
 import { rawPluginDirsOf } from "../../config/parse.js";
 import { teamGuardHook } from "./hook-guard-command.js";
@@ -47,14 +47,12 @@ async function pluginDirPlacesOf(runtime, guard) {
     }));
 }
 /**
- * The install guard's reply (T5278): a refusal of a session's own write of teamrig's install in the kit home (its
- * versions, `current`, bin and records, its release clones and the overlay's packages), of a shipped host's hook files, of a team's
- * import record or of anything in a plugin folder the team's config loads; none when it lets the call go. Its kit
- * places read no team config, so a broken or missing one is no way around them; the plugin folders come from the
- * config, so `guard` opens it (the standalone hook loads it on each call; `hook guards` hands over the load it
- * already has).
+ * The places the install guard keeps: teamrig's install in the kit home (its versions, `current`, bin and records, its
+ * release clones and the overlay's packages), a shipped host's hook files, each team's import record and every plugin
+ * folder the team's config loads. Its kit places read no team config, so a broken or missing one is no way around
+ * them; the plugin folders come from `guard`'s config.
  */
-export async function installGuardReplyOf(runtime, event, guard) {
+export async function installPlacesOf(runtime, guard) {
     const kitHome = resolveKitHome(runtime.env, runtime.userHome);
     const install = {
         folder: kitHome,
@@ -83,13 +81,22 @@ export async function installGuardReplyOf(runtime, event, guard) {
         what: "teamrig's release clones",
         writer: '`node install-teamrig.ts` in your own terminal, or `teamrig kit update --yes`, writes it',
     };
+    return [install, clones, staging, overlay, ...hookFilePlacesOf(runtime), ...skillFolderPlacesOf(runtime), ...(await importRecordPlacesOf(runtime)), ...(await pluginDirPlacesOf(runtime, guard))];
+}
+/**
+ * The install guard's reply (T5278): a refusal of a session's own write of a place `installPlacesOf` names; none when
+ * it lets the call go. `guard` opens the team's config (the standalone hook loads it on each call; `hook guards` hands
+ * over the load it already has).
+ */
+export async function installGuardReplyOf(runtime, event, guard) {
     return installGuardReply(event, {
         cwd: runtime.cwd,
         home: runtime.userHome,
         platform: runtime.platform,
         variables: runtime.env,
-        places: [install, clones, staging, overlay, ...hookFilePlacesOf(runtime), ...skillFolderPlacesOf(runtime), ...(await importRecordPlacesOf(runtime)), ...(await pluginDirPlacesOf(runtime, await guard()))],
+        places: await installPlacesOf(runtime, await guard()),
         canonical: (path) => runtime.worktrees.files.canonical(path),
+        fileRoutes: fileRoutesOf(runtime),
     });
 }
 /**

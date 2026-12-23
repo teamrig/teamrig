@@ -1,4 +1,4 @@
-import type { EditCall, HookEvent, HookReply, ShellCall } from '../ports/host/index.ts';
+import type { EditCall, FileRoutes, HookEvent, HookReply, ShellCall } from '../ports/host/index.ts';
 import { launch, programName, type Launch, type ScriptLaunch } from '../push-guard/launchers.ts';
 import { Location } from '../push-guard/location.ts';
 import { pipesOn, printedText, redirectsInput, stdinUse } from '../push-guard/stdin.ts';
@@ -20,8 +20,10 @@ import {
   unheldAliasOf,
   type PlaceKeyEnv,
 } from './place-keys.ts';
+import { readRouteOf } from './read-route.ts';
 import { recordWordsOfLine } from './record-prose.ts';
 import { ANY, isPattern, ONE, REST, segmentRegExp, wordPathOf } from './shell-word-path.ts';
+import { isLoneTeamrigView } from './teamrig-view-line.ts';
 
 /**
  * The install guard (T5278 C1, security verdict T5292): every session's guards run from teamrig's own install (the
@@ -29,9 +31,9 @@ import { ANY, isPattern, ONE, REST, segmentRegExp, wordPathOf } from './shell-wo
  * hooks.json and config.toml). A session that rewrites either turns every guard off for the whole team, so the guard
  * refuses a session's own write of a guarded place: a file tool whose path reaches one by any spelling (an 8.3 short
  * name, trailing dots, a Git Bash drive, a link), and a shell line naming one at all, since a shell line's writes cannot
- * be told from its reads (the Read tool stays open). The place's other entries (the kit's `teams/`) stay open. Like the
- * pass-record guard it reads only the call: a script the session writes and starts still reaches the files, as
- * sessions and the owner share one account (stopgap T791).
+ * be told from its reads (`teamrig view` and the host's file read tool stay open). The place's other entries (the
+ * kit's `teams/`) stay open. Like the pass-record guard it reads only the call: a script the session writes and starts
+ * still reaches the files, as sessions and the owner share one account (stopgap T791).
  */
 
 /** A folder whose named entries only teamrig writes. */
@@ -63,6 +65,8 @@ export interface InstallGuardEnv extends PlaceKeyEnv {
   /** The environment the call's shell starts with: a variable that holds a guarded folder spells it too. */
   readonly variables: Readonly<Record<string, string | undefined>>;
   readonly places: readonly GuardedPlace[];
+  /** The host's file read and search tools, which a refusal names; undefined on a host that reads files through its shell. */
+  readonly fileRoutes: FileRoutes | undefined;
 }
 
 /** True when the key is the folder's or under it. */
@@ -99,8 +103,11 @@ function folderKeyPattern(folderKey: string): RegExp {
   return new RegExp(`^${folderKeySource(folderKey)}/*$`, 'i');
 }
 
+/** What finding a path's guarded place needs: how paths compare, and the places. */
+export type PlacesEnv = PlaceKeyEnv & Pick<InstallGuardEnv, 'places'>;
+
 /** The guarded place a compare key is in, or is the folder of, or undefined. */
-async function placeOfKeys(keys: readonly string[], env: InstallGuardEnv): Promise<GuardedPlace | undefined> {
+async function placeOfKeys(keys: readonly string[], env: PlacesEnv): Promise<GuardedPlace | undefined> {
   for (const place of env.places) {
     const patterns = (await folderKeysOf(place.folder, env)).flatMap((folder) => [entryKeyPattern(folder, place), folderKeyPattern(folder)]);
     if (keys.some((key) => patterns.some((pattern) => pattern.test(key)))) {
@@ -108,6 +115,14 @@ async function placeOfKeys(keys: readonly string[], env: InstallGuardEnv): Promi
     }
   }
   return undefined;
+}
+
+/**
+ * The guarded place an absolute path is in, or is the folder of, by the path as given and links not followed: a reader
+ * that must not follow a link out of a place hands it the real path.
+ */
+export function placeOfPath(absolute: string, env: PlacesEnv): Promise<GuardedPlace | undefined> {
+  return placeOfKeys([keyOf(absolute, env)], env);
 }
 
 /** True when a segment of the path is a place's folder name or entry, by name or short name. */
@@ -118,10 +133,10 @@ function namesPlacePart(path: string, place: GuardedPlace, platform: NodeJS.Plat
   return path.split(/[\\/]+/).some((segment) => pattern.test(segment.split(':')[0] ?? ''));
 }
 
-function reasonOf(reach: string, place: GuardedPlace): string {
+function reasonOf(reach: string, place: GuardedPlace, routes: FileRoutes | undefined): string {
   return (
     `teamrig install guard: ${reach}. ${place.what} (${place.folder}) is what every session's guards run from, so no ` +
-    `session writes it: ${place.writer}. Read it with the Read tool; do not retry this or route around it: the lead ` +
+    `session writes it: ${place.writer}. Read it with ${readRouteOf(routes)}; do not retry this or route around it: the lead ` +
     'takes the change.'
   );
 }
@@ -136,7 +151,7 @@ async function editReply(call: EditCall, cwd: string, env: InstallGuardEnv): Pro
     if (alias !== undefined) {
       const named = env.places.find((place) => namesPlacePart(path, place, env.platform));
       if (named !== undefined) {
-        return refusal(reasonOf(`this ${call.name} names ${path} through ${alias}, a spelling the guard cannot hold to one file`, named), [path]);
+        return refusal(reasonOf(`this ${call.name} names ${path} through ${alias}, a spelling the guard cannot hold to one file`, named, env.fileRoutes), [path]);
       }
       continue;
     }
@@ -144,7 +159,7 @@ async function editReply(call: EditCall, cwd: string, env: InstallGuardEnv): Pro
     const real = await realKeyOf(absolute, env);
     const place = await placeOfKeys([keyOf(absolute, env), ...(real === undefined ? [] : [real])], env);
     if (place !== undefined) {
-      return refusal(reasonOf(`this ${call.name} writes ${path}`, place), [path]);
+      return refusal(reasonOf(`this ${call.name} writes ${path}`, place, env.fileRoutes), [path]);
     }
   }
   return undefined;
@@ -453,7 +468,7 @@ async function scriptReply(script: string, dialect: ShellDialect, location: Loca
       walk,
     );
     if (reach !== undefined) {
-      return refusal(reasonOf(`this ${walk.tool} line names ${reach.how}, and a shell line's writes cannot be told from its reads`, reach.place), [reach.word]);
+      return refusal(reasonOf(`this ${walk.tool} line names ${reach.how}, and a shell line's writes cannot be told from its reads`, reach.place, walk.env.fileRoutes), [reach.word]);
     }
     const moved = location.apply(
       command.words.map((word, index) => locationWord(word, paths[index])),
@@ -552,7 +567,7 @@ async function recordReply(call: ShellCall, words: readonly ShellWord[], cwd: st
   );
   return reach === undefined
     ? undefined
-    : refusal(reasonOf(`this ${call.name} line names ${reach.how}, and a shell line's writes cannot be told from its reads`, reach.place), [reach.word]);
+    : refusal(reasonOf(`this ${call.name} line names ${reach.how}, and a shell line's writes cannot be told from its reads`, reach.place, env.fileRoutes), [reach.word]);
 }
 
 /**
@@ -604,12 +619,16 @@ export async function installGuardReply(event: HookEvent, env: InstallGuardEnv):
   if (call?.kind !== 'shell' || call.command === undefined) {
     return undefined;
   }
+  // `teamrig view` only reads, only in the guarded places, so a line that runs it alone is no write (T7703).
+  if (isLoneTeamrigView(call)) {
+    return undefined;
+  }
   // A path in a teamrig note is text the register stores (T6785, item 11 of security's 12-08 refusal triage).
   const record = recordWordsOfLine(readingsOf(call), { cwd, home: env.home, dialect: call.dialect });
   for (const place of env.places) {
     const reach = await shellReach(call, cwd, place, env, record);
     if (reach !== undefined) {
-      return refusal(reasonOf(reach.reason, place), reach.reached);
+      return refusal(reasonOf(reach.reason, place, env.fileRoutes), reach.reached);
     }
   }
   return record === undefined ? wordsReply(call, cwd, env) : recordReply(call, record, cwd, env);

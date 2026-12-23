@@ -129,7 +129,7 @@
             "hookSpecificOutput": {
               "hookEventName": "PreToolUse",
               "permissionDecision": "deny",
-              "permissionDecisionReason": "teamrig pass-record guard: this Write writes {{cwd}}/.git/local-ci/abc.json, in the folder of the trees' pass records. Only the repo's local runner writes a record, after every check passed on the tree (its pre-push hook, `ship.ts check`); one a session writes, moves or deletes would let a push or a merge skip the tree's tests. Run the repo's local checks instead; read a record with the Read tool and search code with the Grep tool. Do not retry this or route around it: a record that looks wrong goes to the lead."
+              "permissionDecisionReason": "teamrig pass-record guard: this Write writes {{cwd}}/.git/local-ci/abc.json, in the folder of the trees' pass records. Only the repo's local runner writes a record, after every check passed on the tree (its pre-push hook, `ship.ts check`); one a session writes, moves or deletes would let a push or a merge skip the tree's tests. Run the repo's local checks instead; read a record with `teamrig view <path>` or the Read tool and search code with the Grep tool. Do not retry this or route around it: a record that looks wrong goes to the lead."
             }
           }
         ],
@@ -152,7 +152,7 @@
             "hookSpecificOutput": {
               "hookEventName": "PreToolUse",
               "permissionDecision": "deny",
-              "permissionDecisionReason": "teamrig install guard: this Edit writes {{kit}}/current.json. the teamrig install ({{kit}}) is what every session's guards run from, so no session writes it: run `teamrig` from PATH, whose install and upgrade write it. Read it with the Read tool; do not retry this or route around it: the lead takes the change."
+              "permissionDecisionReason": "teamrig install guard: this Edit writes {{kit}}/current.json. the teamrig install ({{kit}}) is what every session's guards run from, so no session writes it: run `teamrig` from PATH, whose install and upgrade write it. Read it with `teamrig view <path>` or the Read tool; do not retry this or route around it: the lead takes the change."
             }
           }
         ],

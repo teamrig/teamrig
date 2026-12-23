@@ -133,7 +133,10 @@ secret to those guards, and holding the port alone gives nothing.
   start's record never finds a former start's key. It is on the secret guard's paths beside the record. A hook call
   never sends it: the call carries a fresh nonce and HMAC-SHA256 of the key over a request label, the nonce and the
   sha256 of the body; the answer carries the same over an answer label, which the client checks before it prints a
-  byte (T7567, M1). At its end a start removes the key only while the file still holds its own.
+  byte (T7567, M1). The same file holds the hook route's variable allowlist (its names, the `TEAMRIG_` prefix and
+  whether names are read in any case), and the client sends only the variables it lets through, so a token or key in
+  the client's environment never crosses the socket; a file with no whole list, as an older start wrote, is a
+  fallback (T7731, C1). At its end a start removes the key only while the file still holds its own.
 - **The hook route.** `POST /api/hook` checks that MAC before it parses a byte of the body, runs only a
   `hook <name>.. --host <id>` line whose names are all `teamrig hook` commands, and passes the client's variables
   only when the hosts' session variables, the terminals' inside variables, the system ones or a `TEAMRIG_` name
@@ -143,6 +146,14 @@ secret to those guards, and holding the port alone gives nothing.
   and variables, never the service's, and no module keeps one run's state for another (M3). A timed-out (504), failed
   (502) or refused call is answered unsigned, so the client runs the hook in its own process: a server's answer never
   stands in for a guard that did not run.
+- **The hook client.** `main.js` and `guard-main.js` ask the service first, before they load the CLI, for a line of
+  the hooks every tool call or prompt runs, whose answer is all they do and which may run twice without harm (the
+  guards, the allows, the `after` set, `tool-end`, `tab-status` and the like). A hook that changes a session's state
+  once (`session-start`, `stop`, the subagent hooks), waits long (`refresh-wake`) or carries `--host-event` always
+  runs in its own process. The client reads the record, checks the service's proof of the token, signs the call and
+  checks the answer's MAC, all within 3.5 s; a missing record, a failed proof, a refusal, a timeout or an answer
+  without the MAC each make it run the hook in its own process, as before. Nothing starts the service for the hooks
+  yet: with no `teamrig serve` running, every hook runs in its own process (T7567, slice 3).
 - **Reuse after proof.** A second start trusts a recorded service only when its pid is alive and it answers
   `GET /proof?n=<nonce>` with the HMAC-SHA256 of a fresh nonce under the token. `/proof` takes no credential and its
   answer gives the asker nothing. Another local user may have taken a dead service's port: then the proof fails, and

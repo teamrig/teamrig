@@ -149,4 +149,10 @@ describe("Antigravity's tool calls", () => {
     assert.equal(linux.normalize('schedule', { Prompt: 'check' }).kind, 'schedule');
     assert.equal(linux.normalize('manage_task', { Action: 'list' }).kind, 'other');
   });
+
+  it('names its own file read and search tools as its file routes, with no read-before-edit rule', () => {
+    assert.deepEqual(linux.fileRoutes, { read: 'the view_file tool', search: 'the grep_search tool' });
+    assert.equal(linux.normalize('view_file', { AbsolutePath: '/a' }).kind, 'read');
+    assert.equal(linux.normalize('grep_search', { Query: 'x', SearchPath: '/a' }).kind, 'search');
+  });
 });

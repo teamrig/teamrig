@@ -31,6 +31,7 @@ import {
   sharesText,
   TICKET_GRACE_MS,
   waitText,
+  WaitReports,
   type HostLockInfo,
   type HostShare,
   type LockWait,
@@ -1576,6 +1577,27 @@ describe('HostLock admission (T2210)', () => {
       [holderText(admitting, TimeZone.UTC), busyText(admitting, TimeZone.UTC), waitText(admitting, 0, TimeZone.UTC)],
       ['another step being admitted', 'host lock still held by another step being admitted', 'another step being admitted'],
     );
+  });
+});
+
+describe('WaitReports', () => {
+  const held: LockWait = { kind: 'held', info: infoOf() };
+  const admitting: LockWait = { kind: 'admitting' };
+  const T0 = Date.parse('2030-01-08T10:00:00Z');
+
+  it('tells a holder once when looks alternate holder, another step being admitted, holder (T7666)', () => {
+    const told: LockWait[] = [];
+    const reports = new WaitReports((holder) => told.push(holder), TimeZone.UTC);
+    const answers = [held, admitting, held, admitting, held].map((holder, at) => reports.report(holder, 0, 0, T0 + at * 2_000));
+    assert.deepEqual(told, [held]);
+    assert.deepEqual(answers.map((answer) => answer === undefined), [false, true, true, true, true]);
+  });
+
+  it('tells another step being admitted when it is the first look, and the holder found after it', () => {
+    const told: LockWait[] = [];
+    const reports = new WaitReports((holder) => told.push(holder), TimeZone.UTC);
+    [admitting, admitting, held].forEach((holder, at) => reports.report(holder, 0, 0, T0 + at * 2_000));
+    assert.deepEqual(told, [admitting, held]);
   });
 });
 

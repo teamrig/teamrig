@@ -99,6 +99,13 @@ export function toolCallIfShaped(runtime) {
     return isUnsupported(toolCall) ? undefined : toolCall;
 }
 /**
+ * The run's host's own file read and search tools, which a guard's refusal names beside `teamrig view` (T7703), or
+ * undefined on a host that reads files through its shell or whose calls teamrig cannot read.
+ */
+export function fileRoutesOf(runtime) {
+    return toolCallIfShaped(runtime)?.fileRoutes;
+}
+/**
  * The skill whose folder holds a file, as the run's host tells it (its paths' `skillOf`), or undefined on a host that
  * tells none: a caller then counts no skill edit.
  */

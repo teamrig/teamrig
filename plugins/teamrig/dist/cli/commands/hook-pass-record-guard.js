@@ -2,6 +2,7 @@ import { ID_PATTERN } from "../../core/ids.js";
 import { deliveryWriteGuardReply, deliveryWritePlacesOf, writesAFile } from "../../hooks/delivery-write-guard.js";
 import { handoverWriteGuardReply } from "../../hooks/handover-write-guard.js";
 import { passRecordGuardReply } from "../../hooks/pass-record-guard.js";
+import { fileRoutesOf } from "../host.js";
 import { openKit } from "../kit.js";
 import { teamsFolderOf } from "../tree.js";
 import { teamGuardHook } from "./hook-guard-command.js";
@@ -45,6 +46,7 @@ export async function handoverWriteGuardReplyOf(runtime, guard, event) {
             const identity = await tabIdentityOf(runtime, kit, event.session ?? null);
             return identity.kind === 'bound' ? identity.session : undefined;
         },
+        fileRoutes: fileRoutesOf(runtime),
     });
 }
 /**
@@ -54,7 +56,7 @@ export async function handoverWriteGuardReplyOf(runtime, guard, event) {
  * config.
  */
 export async function passRecordGuardReplyOf(runtime, event, guard) {
-    const passRecord = passRecordGuardReply(event, runtime.userHome);
+    const passRecord = passRecordGuardReply(event, runtime.userHome, fileRoutesOf(runtime));
     if (passRecord !== undefined || !writesAFile(event)) {
         return passRecord;
     }

@@ -5,11 +5,11 @@
  * end the process right after one.
  */
 export function nodeGuardHost(deps) {
-    const { process } = deps;
+    const own = deps.process;
     return {
         onFatal: (listener) => {
-            process.on('uncaughtException', listener);
-            process.on('unhandledRejection', listener);
+            own.on('uncaughtException', listener);
+            own.on('unhandledRejection', listener);
         },
         startLimit: (ms, fire) => {
             const timer = deps.setTimeout(fire, ms);
@@ -17,10 +17,14 @@ export function nodeGuardHost(deps) {
         },
         write: (text) => deps.writeSync(1, text),
         writeError: (text) => deps.writeSync(2, text),
-        exit: (code) => process.exit(code),
+        exit: (code) => own.exit(code),
         setExitCode: (code) => {
-            process.exitCode = code;
+            own.exitCode = code;
         },
-        readStdin: () => deps.text(process.stdin),
+        readStdin: () => deps.text(own.stdin),
+        askServe: async (argv, stdin) => {
+            const client = await deps.loadClient();
+            return client.nodeAskServe(argv, stdin, { env: own.env, cwd: own.cwd(), callerPid: own.pid, parentPid: own.ppid, userHome: deps.homedir() });
+        },
     };
 }

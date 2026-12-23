@@ -71,4 +71,9 @@ describe('Codex CLI tool calls', () => {
     assert.deepEqual(call('mcp__docs__search', { q: 'x' }), { kind: 'other', name: 'mcp__docs__search', input: { q: 'x' } });
     assert.deepEqual(call('Read', { file_path: 'a' }), { kind: 'other', name: 'Read', input: { file_path: 'a' } });
   });
+
+  it('names no file routes, its model reading and searching files through the shell alone', () => {
+    assert.equal(toolCallShape('linux').fileRoutes, undefined);
+    assert.equal(toolCallShape('win32').fileRoutes, undefined);
+  });
 });

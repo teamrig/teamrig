@@ -1,9 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { isAbsolute, join, relative, sep } from 'node:path';
-import { looseningFileOf, restrictionIssueOf, sessionStartOf, teamWriteFoldersOf, unpassedRestriction, withConfigEffort, withConfigPins } from './session-start.ts';
+import { looseningFileOf, missingSetupOf, restrictionIssueOf, sessionStartOf, teamWriteFoldersOf, unpassedRestriction, withConfigEffort, withConfigPins } from './session-start.ts';
 import type { RestrictionConfig } from '../config/types.ts';
-import type { ConfigEffort, ConfigPins, PinnedStart, ProjectLoosening, SessionStart, StartRestrictions } from '../ports/host/index.ts';
+import type { ConfigEffort, ConfigPins, PinnedStart, ProjectLoosening, SandboxSetup, SessionStart, StartRestrictions } from '../ports/host/index.ts';
 
 describe('restrictionIssueOf', () => {
   const issue = (path: string) => ({ path, message: 'is wrong' });
@@ -169,6 +169,37 @@ describe('looseningFileOf', () => {
     const { asked, read } = reader({ '/work/app/.host/config': 'narrow' });
     assert.equal(await looseningFileOf({ network: false }, LOOSENING, WHERE, read), undefined);
     assert.deepEqual(asked, ['/work/app/.host/config', '/work/.host/hooks', '/work/.host/config', '/u/.host/own']);
+  });
+});
+
+describe('missingSetupOf', () => {
+  const SETUP: SandboxSetup = {
+    ownFile: (userHome) => `${userHome}/.host/config`,
+    missing: (text, sandbox) => (sandbox === 'workspace-write' && text !== 'picked' ? 'pick a sandbox' : undefined),
+  };
+  const reader = (files: Readonly<Record<string, string>>) => {
+    const asked: string[] = [];
+    return { asked, read: (file: string) => (asked.push(file), Promise.resolve(files[file])) };
+  };
+
+  it("names the person's file and the step when it lacks what the sandbox needs, a missing file too", async () => {
+    const { asked, read } = reader({});
+    assert.deepEqual(await missingSetupOf({ sandbox: 'workspace-write' }, SETUP, '/u', read), { file: '/u/.host/config', step: 'pick a sandbox' });
+    assert.deepEqual(asked, ['/u/.host/config']);
+    assert.deepEqual(await missingSetupOf({ sandbox: 'workspace-write' }, SETUP, '/u', reader({ '/u/.host/config': 'other' }).read), { file: '/u/.host/config', step: 'pick a sandbox' });
+  });
+
+  it('answers undefined when the file holds it or the sandbox needs nothing', async () => {
+    const { read } = reader({ '/u/.host/config': 'picked' });
+    assert.equal(await missingSetupOf({ sandbox: 'workspace-write' }, SETUP, '/u', read), undefined);
+    assert.equal(await missingSetupOf({ sandbox: 'read-only' }, SETUP, '/u', reader({}).read), undefined);
+  });
+
+  it('reads no file for a start with no sandbox, or a host that needs no setup', async () => {
+    const { asked, read } = reader({});
+    assert.equal(await missingSetupOf({ approval: 'never' }, SETUP, '/u', read), undefined);
+    assert.equal(await missingSetupOf({ sandbox: 'workspace-write' }, undefined, '/u', read), undefined);
+    assert.deepEqual(asked, []);
   });
 });
 

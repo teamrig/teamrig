@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { isRecord, recordField, stringField, type JsonRecord } from '../core/guards.ts';
 import { KIT_INSTALL_ENTRIES } from '../core/home.ts';
+import type { FileRoutes } from '../ports/host/index.ts';
 import { hookEventOf, replyText } from '../testing/host.ts';
 import { installGuardReply, type GuardedPlace, type InstallGuardEnv } from './install-guard.ts';
 
@@ -41,10 +42,16 @@ interface GuardOptions {
   readonly platform?: NodeJS.Platform;
   readonly places?: readonly GuardedPlace[];
   readonly variables?: Readonly<Record<string, string | undefined>>;
+  /** The host's own file tools; a host that reads files through its shell has none. */
+  readonly fileRoutes?: FileRoutes | undefined;
 }
+
+/** A host with its own file read and search tools, as Claude Code's shape names them. */
+const HOST_ROUTES: FileRoutes = { read: 'the Read tool', search: 'the Grep tool' };
 
 function env(options: GuardOptions = {}): InstallGuardEnv {
   return {
+    fileRoutes: 'fileRoutes' in options ? options.fileRoutes : HOST_ROUTES,
     cwd: 'C:/w',
     home: options.platform === 'linux' ? '/srv/u' : 'C:/u',
     platform: options.platform ?? 'win32',
@@ -155,16 +162,36 @@ describe('installGuardReply: file tools', () => {
     }
   });
 
-  it('names the place, what writes it and the Read tool in the reason', async () => {
+  it("names the place, what writes it, teamrig view and the host's own read tool in the reason (T7703)", async () => {
     const reply = await decide(call('Write', { file_path: 'C:/u/.codex/hooks.json', content: '{}' }));
     assert.ok(reply !== undefined);
     assert.ok(reply.reason.includes("Codex CLI's hook files (C:/u/.codex)"));
     assert.ok(reply.reason.includes('`teamrig setup hooks`'));
-    assert.ok(reply.reason.includes('Read tool'));
+    assert.ok(reply.reason.includes('Read it with `teamrig view <path>` or the Read tool;'));
+  });
+
+  it('names only teamrig view on a host with no file read tool of its own, never another host\'s tool (T7703)', async () => {
+    const reply = await decide(call('Write', { file_path: 'C:/u/.codex/hooks.json', content: '{}' }), env({ fileRoutes: undefined }));
+    assert.ok(reply !== undefined);
+    assert.ok(reply.reason.includes('Read it with `teamrig view <path>`;'));
+    assert.ok(!reply.reason.includes('Read tool'));
   });
 
   it('leaves a Read open', async () => {
     assert.equal(await decisionOf(call('Read', { file_path: 'C:/u/.teamrig/current' })), undefined);
+  });
+});
+
+describe('installGuardReply: a lone teamrig view line (T7703)', () => {
+  it('passes a line that only runs teamrig view on a guarded entry, in either shell', async () => {
+    assert.equal(await decisionOf(call('Bash', { command: 'teamrig view C:/u/.teamrig/current.json' })), undefined);
+    assert.equal(await decisionOf(call('PowerShell', { command: 'teamrig view C:\\u\\.codex\\hooks.json --lines 1-40' })), undefined);
+  });
+
+  it('refuses one that writes, adds a command, names its program by a path or holds a variable', async () => {
+    for (const command of ['teamrig view C:/u/.teamrig/current.json > C:/u/.teamrig/current', 'teamrig view C:/u/.teamrig/current | tee C:/u/.teamrig/current', 'teamrig view C:/u/.teamrig/current; rm -rf C:/u/.teamrig/bin', 'C:/w/teamrig view C:/u/.teamrig/current', 'teamrig view "$TEAMRIG_HOME/current"']) {
+      assert.equal(await decisionOf(call('Bash', { command })), 'deny', command);
+    }
   });
 });
 

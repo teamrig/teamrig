@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.598.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.597.1...teamrig-v0.598.0) (2026-12-23)
+
+
+### Features
+
+* **cli:** teamrig view reads a file in a guarded place, and guard refusals name it and the host's read tool (T7703) ([a1c04ba](https://github.com/teamrig/teamrig/commit/a1c04bac37de8a1edc169fabee14e28bb9562f36))
+* **cli:** teamrig view refuses a secret file by its name or where its link leads (T7703) ([95eff60](https://github.com/teamrig/teamrig/commit/95eff60395685c79fe16cfd1a4f59b798ec43168))
+* **cli:** the main entry asks the service first and loads the CLI only when it is not served (T7567) ([b031b32](https://github.com/teamrig/teamrig/commit/b031b324dd3322691d9d649cc3e975337bd8a74f))
+* **guards:** the guard entry asks the service first and loads the CLI only when it is not served (T7567) ([784fade](https://github.com/teamrig/teamrig/commit/784fadeaca1e3b0de08026777719eab106188455))
+* **hooks:** one wording of the read route a guard refusal names, per host (T7703) ([4e4e37e](https://github.com/teamrig/teamrig/commit/4e4e37e3944964e4ee98197daf94acccf1a98b64))
+* **hooks:** tell a shell line that only runs teamrig view (T7703) ([810cf08](https://github.com/teamrig/teamrig/commit/810cf082862a626d6372ee9440fd185bd8a26731))
+* **hosts:** each host's tool shape names its file read and search tools (T7703) ([690755c](https://github.com/teamrig/teamrig/commit/690755c11c94d5959e24a06603154cae00008ff0))
+* **open:** refuse a start whose sandbox the host's own config would run as another, naming the setting (T7676) ([615b77a](https://github.com/teamrig/teamrig/commit/615b77ae43344245c7a483cfbae24b7578d439cf))
+* **serve:** a hook client asks the running teamrig serve to run a hook, any failure a fallback (T7567) ([f88ab0c](https://github.com/teamrig/teamrig/commit/f88ab0c38ed55dca16f087ff48079a4a54c7e513))
+* **serve:** a node hook client asks a running teamrig serve and says when none answers (T7567) ([15972ea](https://github.com/teamrig/teamrig/commit/15972ea67dd9cbeaf61151db171679d65da74759))
+
+
+### Bug Fixes
+
+* **cli:** the thin entries read the hook's own process under a name the caller-read check tells apart (T7567) ([0f21aa9](https://github.com/teamrig/teamrig/commit/0f21aa946ea45355866a16b9a2d745ebaabc7c83))
+* **codex-cli:** on Windows, a workspace-write start needs a [windows] sandbox in config.toml (T7676) ([b1941da](https://github.com/teamrig/teamrig/commit/b1941da7e09f3a44a27b9a673c56e1e884a68d6e))
+* **merge:** a files read gets a limit that grows with the files it reads (T7724) ([938b182](https://github.com/teamrig/teamrig/commit/938b18234e1e489bf3e1a0fa636bff1b133b5847))
+* **permissions:** teamrig view stays off the read route until the security reviewer reads it as one (T7703) ([99f02d6](https://github.com/teamrig/teamrig/commit/99f02d6c3d106c375a8c8c2fbe1242b30906fe46))
+* **queue:** the dispatcher folder goes only to a newer release, and an older idle dispatcher is stopped (T7740) ([ac4a7e5](https://github.com/teamrig/teamrig/commit/ac4a7e58f7efaae8f39572a1ae6d3a63e12a1eef))
+* **serve:** the hook client sends only the variables the service's allowlist names (T7567) ([c4e91e5](https://github.com/teamrig/teamrig/commit/c4e91e56eaf73eb0b560e8e213614c2738059af5))
+* **serve:** the hook route takes the shell guards' set line, sandbox-writer included (T7567) ([bfa29b0](https://github.com/teamrig/teamrig/commit/bfa29b0048bd2ebf649d6039e1ad16a56f4e7ffc))
+
+## [0.597.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.597.0...teamrig-v0.597.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **queue:** a waiter passes over another step being admitted once its wait was told, so the log no longer flaps every poll (T7666) ([fa5c80e](https://github.com/teamrig/teamrig/commit/fa5c80e59d7e4178504f1aa2ad46d599ce40a0be))
+
 ## [0.597.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.596.0...teamrig-v0.597.0) (2026-12-22)
 
 

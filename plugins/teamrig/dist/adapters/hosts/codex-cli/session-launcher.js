@@ -9,6 +9,7 @@ import { isCodexSessionProcess } from "./session-process.js";
 import { newestRestriction } from "./turn-context.js";
 import { AGENT_MARK } from "./session-variables.js";
 import { CODEX_WAKE } from "./wake.js";
+import { codexWindowsSandbox } from "./windows-sandbox.js";
 /** The variable's value trimmed, or undefined when it is unset or blank: a blank one tells nothing. */
 function told(env, name) {
     const value = env[name]?.trim();
@@ -28,6 +29,7 @@ export function sessionLauncher(env, platform) {
         projectLoosening: projectLoosening(env, platform),
         configEffort: codexConfigEffort(env, platform),
         configPins: codexConfigPins(env, platform),
+        ...(platform === 'win32' ? { sandboxSetup: codexWindowsSandbox(env) } : {}),
         variables: declaration.sessionVariables,
         childEnv: CHILD_ENVIRONMENT,
         identity: () => ({

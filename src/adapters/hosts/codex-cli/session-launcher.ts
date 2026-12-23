@@ -10,6 +10,7 @@ import { isCodexSessionProcess } from './session-process.ts';
 import { newestRestriction } from './turn-context.ts';
 import { AGENT_MARK } from './session-variables.ts';
 import { CODEX_WAKE } from './wake.ts';
+import { codexWindowsSandbox } from './windows-sandbox.ts';
 
 /** The variable's value trimmed, or undefined when it is unset or blank: a blank one tells nothing. */
 function told(env: HostDeps['env'], name: string): string | undefined {
@@ -31,6 +32,7 @@ export function sessionLauncher(env: HostDeps['env'], platform: HostDeps['platfo
     projectLoosening: projectLoosening(env, platform),
     configEffort: codexConfigEffort(env, platform),
     configPins: codexConfigPins(env, platform),
+    ...(platform === 'win32' ? { sandboxSetup: codexWindowsSandbox(env) } : {}),
     variables: declaration.sessionVariables,
     childEnv: CHILD_ENVIRONMENT,
     identity: () => ({
