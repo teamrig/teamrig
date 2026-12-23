@@ -356,6 +356,25 @@ describe('EnvAssignments', () => {
       for (const line of lines) assert.deepEqual(values(assignments, line), [value], line);
     });
 
+    it('reads a key after a number that follows a word of prose as prose, one word (T7759)', () => {
+      const status = join('PA', 'SS');
+      const prose = [
+        `check 3 ${status}: T4182 at b839ef7fe on main, every spec green`,
+        `the check #3 ${status}: T4182 at b839ef7fe on main`,
+        `'round 2.1 ${status}: T4182 at b839ef7fe on main`,
+        `the round (2) ${status}: T4182 at b839ef7fe on main`,
+      ];
+      for (const line of prose) assert.deepEqual(values(assignments, line), [], line);
+      assert.deepEqual(values(assignments, `check 3 ${status}: ${KEY} and more words`), [KEY]);
+    });
+
+    it("keeps a block map's reading after a line number, which follows no word of prose (T7759)", () => {
+      const value = `${PASSWORD} with blanks`;
+      const name = join('PASS', 'WORD');
+      const lines = [`12 ${name}: ${value}`, `    12\t${name}: ${value}`, `    12  ${name}: ${value}`, `values.yaml: 12 ${name}: ${value}`, `line 12: ${name}: ${value}`];
+      for (const line of lines) assert.deepEqual(values(assignments, line), [value], line);
+    });
+
     it('still finds a value glued to a placeholder, as the assignment form does', () => {
       assert.deepEqual(values(assignments, join('API_', 'KEY: ${API_KEY}', KEY)), [join('${API_KEY}', KEY)]);
     });

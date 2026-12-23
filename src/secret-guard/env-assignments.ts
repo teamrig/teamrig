@@ -48,6 +48,12 @@ const PROSE_WORD = /^[+-]?[("'`[]*[A-Za-z][\w'.)-]*$/;
  * key after it keeps its block map's reading.
  */
 const CLAUSE_WORD = /^[+-]?[("'`[]*[A-Za-z][\w')-]*[:,]$/;
+/**
+ * A number in prose (`check 3`, `#3`, `round (2)`), read as prose only right after a word of prose. One that opens its
+ * line is an output's line number, and one ending in `:` is a tool's place in a file, so a key after either keeps its
+ * block map's reading (T7759).
+ */
+const PROSE_NUMBER = /^[(#]*\d+(?:\.\d+)*[).]*$/;
 /** The space between a word of prose and the key after it. */
 const SPACE = ' ';
 /** The punctuation that ends a sentence or a clause after a word, which is not part of the value before it. */
@@ -165,13 +171,19 @@ function wordValue(value: string, next: string | undefined): string | undefined 
 
 /** True when a word of prose and spaces come right before the key at `at` in `text` on its line, as `PROSE_WORD` says. */
 function followsProse(text: string, at: number): boolean {
-  let wordEnd = at;
-  while (wordEnd > 0 && text.charAt(wordEnd - 1) === SPACE) wordEnd -= 1;
-  if (wordEnd === at) return false;
-  let wordStart = wordEnd;
-  while (wordStart > 0 && !WORD_GAP.test(text.charAt(wordStart - 1))) wordStart -= 1;
-  const word = text.slice(wordStart, wordEnd);
+  const { word, start } = wordBefore(text, at);
+  if (PROSE_NUMBER.test(word)) return PROSE_WORD.test(wordBefore(text, start).word);
   return PROSE_WORD.test(word) || CLAUSE_WORD.test(word);
+}
+
+/** The word that ends before `at` in `text` with only spaces between, and where it starts; empty when no space is there. */
+function wordBefore(text: string, at: number): { readonly word: string; readonly start: number } {
+  let end = at;
+  while (end > 0 && text.charAt(end - 1) === SPACE) end -= 1;
+  if (end === at) return { word: '', start: at };
+  let start = end;
+  while (start > 0 && !WORD_GAP.test(text.charAt(start - 1))) start -= 1;
+  return { word: text.slice(start, end), start };
 }
 
 /** True when the key at `at` in `text` opens a flow map: a `{` or a `,` comes right before it on its line. */
