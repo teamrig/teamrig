@@ -307,7 +307,10 @@ describe('scanReport', () => {
       projectSkills: (project: string) => `${project}\\.agents\\skills`,
       projectAgents: (project: string) => project,
     };
-    const winScan: SetupScan = { ...scan, usage: { ...usage, folders: new Map([[winProject, 1], ['/u/src/one', 1], ['/u/src/two', 1]]) } };
+    const winScan: SetupScan = {
+      ...scan,
+      usage: { ...usage, skills: usedAt({ alpha: [winProject], beta: ['/u/src/one'] }), folders: new Map([[winProject, 1], ['/u/src/one', 1], ['/u/src/two', 1]]) },
+    };
     const winLines = unusedLines(winScan, { ...AT, project: winProject, paths: winPaths });
     assert.match(winLines[1] ?? '', /move it to their \.agents\/skills/);
     assert.match(winLines[2] ?? '', /move it to their C:\/work\/app/);

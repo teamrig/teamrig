@@ -124,7 +124,7 @@ export const TALK: readonly Line[] = [
 ];
 
 const LABEL =
-  `After a reboot, a tab named Restore Claude sessions opens at logon and lists the ${SESSIONS.length} Claude Code sessions ` +
+  `After a reboot, a tab named Restore AI CLI sessions opens at logon and lists the ${SESSIONS.length} Claude Code sessions ` +
   'the shutdown killed, each with its folder: the lead, api mid-turn, web with nothing going and data with a cron job ' +
   'live. Those marked continue resume with a message to re-check the state and carry on; web reopens idle, with no ' +
   'prompt. After a countdown you can cut short or cancel, each one reopens in its own tab, and the restore tab closes ' +
