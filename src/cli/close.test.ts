@@ -646,6 +646,16 @@ function idleClose(alpha: Alpha): Promise<CliResult> {
   return alpha.kit.run(['idle-close', 'alpha', '--team', 'app', '--project', APP], alpha.options);
 }
 
+/** Alpha quiet 75 min with its refresh ready and the restart of its host session `hostSession` asked `minutesAgo`. */
+async function armedAlpha(hostSession: string, minutesAgo: number): Promise<Alpha> {
+  const alpha = await runningAlpha();
+  const at = new Date(NOW - minutesAgo * MINUTE_MS).toISOString();
+  const store = new RefreshStore(alpha.kit.files, { refresh: join(TEAM_HOME, 'state', 'refresh'), handover: join(TEAM_HOME, 'handover') });
+  await store.setState('alpha', { phase: 'ready', task: 'T3', at, tokens: 40_000, noticed: true, transcript: null, claudePid: CLAUDE.pid });
+  await store.setRestart('alpha', { phase: 'pending', at, pid: CLAUDE.pid, hostSession, transcript: null, cwd: null, supervised: false, effort: null });
+  return alpha;
+}
+
 /** The pass log's act lines, without their time. */
 function actsOf(alpha: Alpha): JsonRecord[] {
   return (alpha.kit.files.get(PASS_LOG) ?? '')
@@ -891,6 +901,31 @@ describe('teamrig idle-close', () => {
     assert.equal(kept.code, 0, kept.stderr.join('\n'));
     assert.match(kept.stdout.join('\n'), /^KEPT app-alpha \(session alpha\) has been quiet 0 min; it closes after 15 \(open\.headroom\.closeIdleMinutes\)/);
     assert.deepEqual(ready.processes.ends, []);
+  });
+
+  it('keeps a quiet session open while its automatic restart may still act, so its /clear is not cut short (T7728)', async () => {
+    const held = await armedAlpha(CLAUDE_SESSION, 20);
+    const kept = await idleClose(held);
+    assert.equal(kept.code, 0, kept.stderr.join('\n'));
+    assert.deepEqual(kept.stdout, ['KEPT app-alpha (session alpha) has an automatic restart pending: it starts fresh on its handover in its own tab']);
+    assert.deepEqual(held.processes.ends, []);
+
+    for (const [why, stale] of [
+      ['its runner died', await armedAlpha(CLAUDE_SESSION, 70)],
+      ['another host session of the tab left it', await armedAlpha(OTHER_SESSION, 20)],
+    ] as const) {
+      const closed = await idleClose(stale);
+      assert.match(closed.stdout.join('\n'), /^CLOSED app-alpha \(session alpha\): quiet 75 min, /, why);
+      assert.deepEqual(stale.processes.ends, [{ pid: TAB.pid, how: 'ask' }], why);
+    }
+  });
+
+  it("ends a ready session with its restart pending on the lead's close, whose reopen starts it fresh the same way (T7728)", async () => {
+    const ready = await armedAlpha(CLAUDE_SESSION, 20);
+    const closed = await close(ready, ['alpha', '--yes', '--session', 'lead']);
+    assert.equal(closed.code, 0, [...closed.stdout, ...closed.stderr].join('\n'));
+    assert.match(closed.stdout.join('\n'), /; teamrig open app-alpha starts it fresh on its handover$/m);
+    assert.deepEqual(ready.processes.ends, [{ pid: TAB.pid, how: 'ask' }]);
   });
 
   it("restarts by the lead's close a ready session with urgent lines and work it can start, which its fresh start takes; the pass keeps it (T6550)", async () => {
