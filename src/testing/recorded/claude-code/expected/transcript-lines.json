@@ -51,6 +51,10 @@
             {
               "id": "toolu_recorded0001",
               "name": "Write",
+              "kind": "edit",
+              "edits": [
+                "{{cwd}}/notes.txt"
+              ],
               "path": "{{cwd}}/notes.txt"
             }
           ],
@@ -91,6 +95,8 @@
             {
               "id": "toolu_recorded0002",
               "name": "Read",
+              "kind": "read",
+              "edits": [],
               "path": "{{cwd}}/notes.txt"
             }
           ],
@@ -131,6 +137,10 @@
             {
               "id": "toolu_recorded0003",
               "name": "Edit",
+              "kind": "edit",
+              "edits": [
+                "{{cwd}}/notes.txt"
+              ],
               "path": "{{cwd}}/notes.txt"
             }
           ],
@@ -171,6 +181,8 @@
             {
               "id": "toolu_recorded0004",
               "name": "Grep",
+              "kind": "search",
+              "edits": [],
               "path": "{{cwd}}/notes.txt"
             }
           ],
@@ -211,6 +223,8 @@
             {
               "id": "toolu_recorded0005",
               "name": "Glob",
+              "kind": "search",
+              "edits": [],
               "path": "{{cwd}}"
             }
           ],
@@ -251,7 +265,10 @@
             {
               "id": "toolu_recorded0006",
               "name": "Bash",
-              "command": "echo recorded-bash"
+              "kind": "shell",
+              "dialect": "bash",
+              "command": "echo recorded-bash",
+              "edits": []
             }
           ],
           "model": "claude-haiku-5-5",
@@ -291,7 +308,10 @@
             {
               "id": "toolu_recorded0007",
               "name": "PowerShell",
-              "command": "Write-Output recorded-powershell"
+              "kind": "shell",
+              "dialect": "powershell",
+              "command": "Write-Output recorded-powershell",
+              "edits": []
             }
           ],
           "model": "claude-haiku-5-5",
@@ -331,7 +351,10 @@
             {
               "id": "toolu_recorded0008",
               "name": "Bash",
-              "command": "exit 3"
+              "kind": "shell",
+              "dialect": "bash",
+              "command": "exit 3",
+              "edits": []
             }
           ],
           "model": "claude-haiku-5-5",
@@ -371,6 +394,8 @@
             {
               "id": "toolu_recorded0009",
               "name": "Read",
+              "kind": "read",
+              "edits": [],
               "path": "{{cwd}}/missing.txt"
             }
           ],
@@ -411,6 +436,8 @@
             {
               "id": "toolu_recorded0010",
               "name": "Agent",
+              "kind": "helper",
+              "edits": [],
               "agent": "general-purpose"
             }
           ],
