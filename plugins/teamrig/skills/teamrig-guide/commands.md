@@ -935,8 +935,8 @@ names every late thread, with their count and the oldest three, and is raised on
 comes to the lead, AREA-UNMAPPED: an `area:` label on open
 issues that [github.areaOwners] maps to no session, by the labels the last writing `teamrig issue sync` kept, so each
 such issue goes to its repository's session or the lead; it is raised once a label and ends once the map names it or
-no open issue carries it, GH-DRIFT: an open GitHub issue that an open pull request closes does not show
-`status:in review`, or an open outside pull request carries no label, by what the last writing `teamrig issue sync`
+no open issue carries it, GH-DRIFT: an open issue that an open change closes does not show
+`status:in review`, or an open outside change carries no label, by what the last writing `teamrig issue sync`
 read; it is raised once while it stands, and from
 the restore's record (`<kit home>/bin/launchers.json`, written by [restore install](#teamrig-restore-install),
 `uninstall` and a newer version's first session start) RESTORE-DEAD: a logon entry or shortcut teamrig set up that
@@ -1830,10 +1830,9 @@ is an active contributor's (a recent outside pull request author or a login in [
 [replies.activeTargetHours] clock (`REMINDED <session> (wakes)`), at its target one GH-LATE line (a `TOLD` line),
 woken as its reminder would be, and a second window later (as long as the target, at most 24 h) `teamrig check` shows
 it to the lead; at the target already when the lead answers it or its session is not on the team. It also keeps
-each open issue an open pull request closes that does not show `status:in review`, and `teamrig check` shows the lead
-GH-DRIFT for it until it does, and the same for each open outside pull request with no label. A preview times and
-keeps nothing.
-Pull requests: each run also reads every open pull request of each repository, and those changed since the last
+each open issue an open change closes that does not show `status:in review`, and `teamrig check` shows the lead that
+drift until it does, and the same for each open outside change with no label. A preview times and keeps nothing.
+Pull requests: each run also reads every open one of each repository, and those changed since the last
 `--auto` read, and compares them with what that read kept. The news is a pull request opened, merged or closed
 unmerged, or one that starts to conflict with its base, to fail its checks, or gets approved or changes requested,
 and with [github.activity] on one whose checks pass after failing or running; each is told once, never again while

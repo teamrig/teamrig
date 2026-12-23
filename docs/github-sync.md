@@ -532,10 +532,11 @@ the issue another, `teamrig check` shows the lead a GH-DRIFT line, once while it
   an outside pull request no one labelled`. Label it as you take it in, or close it saying why. One an app opens, such
   as a dependency update, is left out.
 
-A sync that writes keeps these rows in `state/connectors/github/drift.json` in the team's folder, read from the same issue and
-pull request lists as the rest of the sync (a pull request's labels only as a count), so it costs no GitHub call of its
-own. The line goes once the issue shows `status:in review`, the pull request carries a label, or the thread closes. A
-repository whose issues or pull requests cannot be read keeps those rows until they can, and a preview keeps nothing.
+A sync that writes keeps these rows in `state/connectors/github/drift.json` in the team's folder, read from the same
+issue and pull request lists as the rest of the sync (a pull request's labels only as a count), so it costs no GitHub
+call of its own. The line goes once the issue shows `status:in review`, the pull request carries a label, or the thread
+closes. A repository whose issues or pull requests cannot be read keeps those rows until they can, and a preview keeps
+nothing.
 
 ## Moving your tasks to issues
 
