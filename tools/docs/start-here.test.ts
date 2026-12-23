@@ -41,7 +41,7 @@ describe('docs/guides/start-here.md', () => {
   it('installs any other AI CLI from the one install file of the release branch', () => {
     const other = section('### An AI CLI with no teamrig plugin');
     assert.ok(other.includes('(https://raw.githubusercontent.com/teamrig/teamrig/release/src/install/install-teamrig.ts)'));
-    assert.match(other, /node Downloads\/install-teamrig\.ts --host codex --yes/);
+    assert.match(other, /node Downloads\/install-teamrig\.ts --host codex-cli --yes/);
   });
 
   it('names only the major needs, Claude Code and Node.js, and says teamrig checks the rest', () => {

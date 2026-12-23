@@ -63,7 +63,7 @@ metered, and no line wakes a session: each session reads its own inbox.
 5. Make teamrig's skills visible: copy or link the folders under `plugins/teamrig/skills/` into `~/.agents/skills/`.
 6. Start each work block with `teamrig start --session <name>`, and read the inbox with `teamrig inbox read --session
    <name>`: no hook shows the lines.
-7. Optional, from an installed plugin: `teamrig setup hooks --host codex` previews putting teamrig's hooks into
+7. Optional, from an installed plugin: `teamrig setup hooks --host codex-cli` previews putting teamrig's hooks into
    `~/.codex/hooks.json` beside your own, and `--yes` writes them. Then open `/hooks` in Codex and trust them.
    Each one runs teamrig's kit launcher (`~/.teamrig/bin/teamrig.mjs`), which names no version, so a teamrig update
    leaves them and their trust as they are (T5278). They are not yet proved to guard anything on Codex, so step 7 counts for none of

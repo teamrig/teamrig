@@ -48,7 +48,7 @@ run it with the hosts to connect:
 
 ```sh
 cd ~
-node Downloads/install-teamrig.ts --host codex --yes
+node Downloads/install-teamrig.ts --host codex-cli --yes
 ```
 
 Run it from your home folder, not the downloads folder: on Windows it refuses a folder holding a git program. It
