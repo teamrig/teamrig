@@ -1053,15 +1053,17 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       script that is not sh is left to you, named), turns off the tab title of its own where one writes it, and on Windows sets up the logon check and shortcut as restore install
       does; last it asks what a person chooses or holds: kit auto-update, a key per owner of the team's
       repositories and the owner key, each saved by the system's own prompt, one chosen before left
-      as it is; without --yes it shows each step and writes nothing, then in your own terminal asks one yes
+      as it is; then each AI CLI that can is set to update teamrig's marketplace by itself, as setup hosts
+      sets it; without --yes it shows each step and writes nothing, then in your own terminal asks one yes
       and goes on; with --yes it asks nothing, leaves kit auto-update on stable by default and names the rest as PENDING; a
       failed step is named, a writing run stops there and names each later step SKIPPED, the run exits 1 and its last line is its PASS or FAILED verdict; only the
       person writes it, never an agent's tool call; --ask shows and asks the same yes but writes nothing
       and exits 10 on a typed yes (npx teamrig install runs it)
   setup hosts [--yes]   sets teamrig up in every AI CLI it ships an adapter for and finds on PATH: one that
       installs plugins gets teamrig's plugin through its own program (one older than the kit is updated, one
-      as new is left as it is), one that loads none gets setup hooks and setup skills; a CLI not on PATH is skipped; without
-      --yes it shows what it would run and write; a CLI whose setup fails is named and the run exits 1
+      as new is left as it is) and, where it can, is set to update teamrig's marketplace by itself, unless you chose
+      otherwise there or turned kit auto-update off; one that loads none gets setup hooks and setup skills;
+      a CLI not on PATH is skipped; without --yes it shows what it would run and write; a CLI whose setup fails is named and the run exits 1
   setup scan [--project <dir>] [--days <n>] [--max-mb <n>]   what the Claude Code setup costs every turn
       in the project (default: the team's, else the working folder) and what to slim: each file and the
       skill and agent type listings a session loads, with chars and tokens; files over 6,000 chars, skill

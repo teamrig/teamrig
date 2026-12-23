@@ -8389,7 +8389,7 @@ WROTE /home/me/<host home>/skills/teamrig: inserted 15, unchanged 0, changed 0, 
 
 ### teamrig install
 
-Sets teamrig up on this machine in one run, in eleven steps, each under its own `STEP` line: the prerequisites
+Sets teamrig up on this machine in one run, step by step, each under its own `STEP` line: the prerequisites
 (Node.js, git, each AI CLI's version), each problem a `FAILED` line naming its fix;
 the kit, as `teamrig kit install` does (the release `--tag` and `--commit` name copied into the kit home, its launcher
 written and `teamrig` put on your PATH), or `UNCHANGED` when the kit home already runs this version; then every AI CLI
@@ -8438,7 +8438,12 @@ the fix where one is known and how to skip it, and the install goes on. Outside 
 owner commands for later. An input chosen before is `UNCHANGED` and never asked again; kit auto-update skipped or
 left unanswered stays on `stable` by default, writing nothing, its line naming `teamrig kit auto-update off --yes`, and
 any other input skipped or left unanswered is a `PENDING` line naming the command that does it. With `--yes` nobody is
-asked: kit auto-update stays on `stable` by default and the keys are `PENDING`. `STEP self-check` then reads back what a writing run set up, so a
+asked: kit auto-update stays on `stable` by default and the keys are `PENDING`. `STEP plugin updates`
+then sets each AI CLI that can update a
+plugin's marketplace by itself to do so for teamrig's, as `teamrig setup hosts` does, so its plugin follows each
+release with nobody typing an update; an auto-update you set there yourself, on or off, is left as it is, and so is
+one where you turned kit auto-update off, just now or before. An AI CLI that updates no marketplace by itself says
+`n/a`: kit auto-update moves its kit. `STEP self-check` then reads back what a writing run set up, so a
 step that went wrong unseen fails the install rather than leaving an AI CLI that runs without teamrig: the kit home runs
 a current, intact version with its launcher, your PATH as a new terminal gets it holds the kit's `bin` folder, and each
 AI CLI on this machine has teamrig as `teamrig setup hosts` set it up (its plugin list holds teamrig's plugin, not one
@@ -8509,6 +8514,8 @@ STEP restore
 STEP inputs
   ASK kit auto-update: whether a session start installs each new verified release itself, on (the stable channel) by default
   NOTE no team here: a team's repository keys and owner key are asked by teamrig key add <owner> and teamrig owner enrol in its project
+STEP plugin updates
+  n/a <name>: it has no teamrig marketplace it could update by itself
 STEP self-check
   PREVIEW the self-check reads back what the install wrote: the kit home, your PATH and teamrig in each AI CLI
 STEP hand-off
@@ -8529,7 +8536,10 @@ already installed at the kit's version or a newer one it prints `UNCHANGED` and 
 runs nothing. A plugin older than the kit is updated through that program (`UPDATED` with both versions), as kit
 auto-update moves only the kit; one still old after it is `FAILED` when its marketplace publishes a newer one, and
 `UNCHANGED` with a `NOTE` when it publishes none, as a release channel behind the kit does. An install that serves a
-single project is left as it is. A CLI that loads no
+single project is left as it is. A CLI that can update a
+plugin's marketplace by itself is then set to do so for teamrig's, in your own settings file of that CLI (the old file
+kept first): `WROTE` names the file; `UNCHANGED` says it is on already, that you turned it off there, or that you
+turned kit auto-update off, each of which is left as it is. A CLI that loads no
 plugin gets `setup hooks` and `setup skills` for it, their lines indented under a `SETUP` line, so their refusals and
 notes hold here too, and the run must come from the installed plugin. A CLI not on PATH prints `SKIPPED` with why;
 one whose sessions teamrig is not told of names no program to look for, so it gets its hooks and skills in your own
