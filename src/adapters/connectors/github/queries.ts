@@ -1,11 +1,22 @@
 /**
- * The only GraphQL texts teamrig sends to GitHub: four reads of a repository's issues and two of its pull requests, a
- * page at a time. gh.ts refuses a `gh api graphql` run whose query is not one of these word for word, so a query never writes (no
+ * The only GraphQL texts teamrig sends to GitHub: reads of a repository's issues, their lists in one text per page
+ * size (LIST_QUERIES), and of its pull requests, a page at a time. gh.ts refuses a `gh api graphql` run whose query is not one of these word for word, so a query never writes (no
  * mutation) and never reads past the fields below.
  */
 
-/** Issues one page reads: GitHub's largest page. */
+/** Issues one page of the links and fields reads holds: GitHub's largest page. */
 export const ISSUE_PAGE_SIZE = 100;
+
+/**
+ * Issues one page of the open and closed lists holds, largest first. GitHub gives a response about 310 timeline events
+ * over all its issues (measured, not documented) and silently leaves out the rest, so a list reads fewer issues a page
+ * than the other reads, and a page that came back cut is read again at the next size down (issues.ts readWhole).
+ */
+export const LIST_PAGE_SIZES = [50, 10, 1] as const;
+export type ListPageSize = (typeof LIST_PAGE_SIZES)[number];
+
+/** The page size a list starts at, and goes back to after a cut page. */
+export const LIST_PAGE_SIZE: ListPageSize = LIST_PAGE_SIZES[0];
 
 /** Label and title-change events kept per issue, newest last: enough to find who last put a label on. */
 export const TIMELINE_EVENTS = 30;
@@ -23,22 +34,25 @@ export const COMMENTS_READ = 20;
  * One issue: what the task is made from, and who wrote it, labelled it and edited it, which decides trust; when it
  * was opened and when each newest comment was posted by whom, which runs the response clock and points the claim
  * pass at the issues to read; and how many open pull requests close it, which keeps a claim from running out. Never
- * a comment's text: only the claim pass reads it, one bounded page per issue (gh.ts commentsReadArgs).
+ * a comment's text: only the claim pass reads it, one bounded page per issue (gh.ts commentsReadArgs). The timeline's
+ * `totalCount` tells a page whose events GitHub cut (issues.ts timelinesCut).
  */
 const ISSUE_FIELDS = `number title body state stateReason url createdAt updatedAt closedAt lastEditedAt authorAssociation
         author { __typename login }
         labels(first: 100) { nodes { name } }
         assignees(first: 100) { nodes { login } }
         timelineItems(itemTypes: [LABELED_EVENT, RENAMED_TITLE_EVENT], last: ${TIMELINE_EVENTS}) {
+          totalCount
           nodes { __typename ... on LabeledEvent { createdAt actor { __typename login } label { name } } ... on RenamedTitleEvent { createdAt } }
         }
         comments(last: ${COMMENTS_READ}) { nodes { createdAt authorAssociation author { __typename login } } }
         closedByPullRequestsReferences(first: 1) { totalCount }`;
 
-/** Every open issue, oldest first. */
-export const OPEN_ISSUES_QUERY = `query($owner: String!, $name: String!, $after: String) {
+/** Every open issue, oldest first, `size` a page. */
+function openIssuesQuery(size: ListPageSize): string {
+  return `query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
-    issues(states: [OPEN], first: ${ISSUE_PAGE_SIZE}, after: $after, orderBy: {field: CREATED_AT, direction: ASC}) {
+    issues(states: [OPEN], first: ${size}, after: $after, orderBy: {field: CREATED_AT, direction: ASC}) {
       pageInfo { hasNextPage endCursor }
       nodes {
         ${ISSUE_FIELDS}
@@ -46,11 +60,13 @@ export const OPEN_ISSUES_QUERY = `query($owner: String!, $name: String!, $after:
     }
   }
 }`;
+}
 
-/** Closed issues changed on or after `$since`, newest change first; the reader keeps those closed since then. */
-export const CLOSED_ISSUES_QUERY = `query($owner: String!, $name: String!, $after: String, $since: DateTime) {
+/** Closed issues changed on or after `$since`, newest change first, `size` a page; the reader keeps those closed since then. */
+function closedIssuesQuery(size: ListPageSize): string {
+  return `query($owner: String!, $name: String!, $after: String, $since: DateTime) {
   repository(owner: $owner, name: $name) {
-    issues(states: [CLOSED], first: ${ISSUE_PAGE_SIZE}, after: $after, filterBy: {since: $since}, orderBy: {field: UPDATED_AT, direction: DESC}) {
+    issues(states: [CLOSED], first: ${size}, after: $after, filterBy: {since: $since}, orderBy: {field: UPDATED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
       nodes {
         ${ISSUE_FIELDS}
@@ -58,6 +74,24 @@ export const CLOSED_ISSUES_QUERY = `query($owner: String!, $name: String!, $afte
     }
   }
 }`;
+}
+
+/** One text of an issue list: which issues it reads, and how many a page. */
+export interface ListQuery {
+  readonly state: 'open' | 'closed';
+  readonly size: ListPageSize;
+  readonly text: string;
+}
+
+/** Every text of the two issue lists: one per page size, as the size is part of the text gh.ts matches. */
+export const LIST_QUERIES: readonly ListQuery[] = LIST_PAGE_SIZES.flatMap((size): ListQuery[] => [
+  { state: 'open', size, text: openIssuesQuery(size) },
+  { state: 'closed', size, text: closedIssuesQuery(size) },
+]);
+
+/** The two lists at the page size they start at. */
+export const OPEN_ISSUES_QUERY = openIssuesQuery(LIST_PAGE_SIZE);
+export const CLOSED_ISSUES_QUERY = closedIssuesQuery(LIST_PAGE_SIZE);
 
 /** Blockers read per issue: past this many, a link already there may be added again, which GitHub refuses. */
 export const BLOCKERS_PER_ISSUE = 50;
@@ -201,8 +235,7 @@ export function branchPullsArgs(owner: string, name: string, heads: readonly str
 /** Each shipped text with the variables it declares: gh.ts runs a query only with these, each at most once. */
 export const QUERY_VARIABLES: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   [BRANCH_PULLS_QUERY, new Set(['owner', 'name', ...HEAD_VARIABLES])],
-  [OPEN_ISSUES_QUERY, new Set(['owner', 'name', 'after'])],
-  [CLOSED_ISSUES_QUERY, new Set(['owner', 'name', 'after', 'since'])],
+  ...LIST_QUERIES.map(({ state, text }): [string, ReadonlySet<string>] => [text, new Set(['owner', 'name', 'after', ...(state === 'closed' ? ['since'] : [])])]),
   [ISSUE_LINKS_QUERY, new Set(['owner', 'name', 'after'])],
   [ISSUE_FIELDS_QUERY, new Set(['owner', 'name', 'after'])],
   [PULL_REQUESTS_QUERY, new Set(['owner', 'name', 'after'])],
@@ -216,9 +249,9 @@ export interface PageVariables {
   readonly after: string | undefined;
 }
 
-/** The arguments for one page of open issues. */
-export function openPageArgs(page: PageVariables): string[] {
-  return pageArgs(OPEN_ISSUES_QUERY, page, []);
+/** The arguments for one page of open issues, `size` of them. */
+export function openPageArgs(page: PageVariables, size: ListPageSize = LIST_PAGE_SIZE): string[] {
+  return pageArgs(openIssuesQuery(size), page, []);
 }
 
 /** The arguments for one page of every issue's links. */
@@ -231,9 +264,9 @@ export function fieldsPageArgs(page: PageVariables): string[] {
   return pageArgs(ISSUE_FIELDS_QUERY, page, []);
 }
 
-/** The arguments for one page of closed issues changed on or after `since`, an ISO time. */
-export function closedPageArgs(page: PageVariables, since: string): string[] {
-  return pageArgs(CLOSED_ISSUES_QUERY, page, field('since', since));
+/** The arguments for one page of closed issues changed on or after `since`, an ISO time, `size` of them. */
+export function closedPageArgs(page: PageVariables, since: string, size: ListPageSize = LIST_PAGE_SIZE): string[] {
+  return pageArgs(closedIssuesQuery(size), page, field('since', since));
 }
 
 /** The arguments for one page of pull requests in any state (`changed`) or of the open ones, the most recently changed first. */

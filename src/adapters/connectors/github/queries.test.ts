@@ -13,6 +13,7 @@ import {
   ISSUE_LINKS_QUERY,
   ISSUE_PAGE_SIZE,
   linksPageArgs,
+  LIST_QUERIES,
   OPEN_ISSUES_QUERY,
   openPageArgs,
   PULL_PAGE_SIZE,
@@ -40,11 +41,11 @@ describe('closedPageArgs', () => {
 });
 
 describe('the shipped queries', () => {
-  it('only read, a full page each, with who wrote and labelled each issue', () => {
-    for (const query of [OPEN_ISSUES_QUERY, CLOSED_ISSUES_QUERY]) {
+  it('only read, a page of their own size each, with who wrote and labelled each issue', () => {
+    for (const { size, text: query } of LIST_QUERIES) {
       assert.match(query, /^query\(/);
       assert.doesNotMatch(query, /mutation/i);
-      assert.ok(query.includes(`first: ${ISSUE_PAGE_SIZE}`));
+      assert.ok(query.includes(`first: ${size}, after:`));
       for (const field of ['body', 'authorAssociation', 'author { __typename login }', 'lastEditedAt', 'closedAt', 'LabeledEvent', 'RenamedTitleEvent']) {
         assert.ok(query.includes(field), field);
       }
@@ -52,7 +53,7 @@ describe('the shipped queries', () => {
   });
 
   it("ask for each comment's time and author, never its text", () => {
-    for (const query of [OPEN_ISSUES_QUERY, CLOSED_ISSUES_QUERY]) {
+    for (const { text: query } of LIST_QUERIES) {
       const from = query.slice(query.indexOf('comments(last:'));
       const comments = from.slice(0, from.indexOf('} }') + 3);
       assert.ok(comments.includes('createdAt authorAssociation author { __typename login }'), comments);
