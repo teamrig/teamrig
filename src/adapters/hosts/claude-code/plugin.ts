@@ -223,24 +223,38 @@ function channelPlan(settings: JsonRecord, marketplacesText: string, plugin: str
   return { ok: true, value: { settings: settingsFollowing(settings, marketplace, ref), before: clone.ref, after: ref, steps } };
 }
 
+/** A clone URL of a repository on github.com itself, over https or ssh; its `owner/name` is the first group. */
+const GITHUB_CLONE_URL = /^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)([^/]+\/[^/]+?)(?:\.git)?\/?$/iu;
+
+/** Whether a marketplace's `source` record is `repository` on GitHub, by its name or its clone URL, at any ref. */
+function isRepository(source: unknown, repository: string): boolean {
+  const clone = cloneSourceOf(source);
+  const named = clone?.fields['source'] === 'git' ? GITHUB_CLONE_URL.exec(clone.argument)?.[1] : clone?.argument;
+  return named?.toLowerCase() === repository.toLowerCase();
+}
+
 /**
  * Claude Code updates a marketplace's plugins as it starts when `autoUpdate` says so on the settings'
  * `extraKnownMarketplaces` entry, then on the marketplace list's entry (where `/plugin` writes a person's toggle), and
  * leaves a marketplace that is not Anthropic's own off by default. No command sets it, and Claude Code rewrites its
- * list, so teamrig's default goes into the settings, whose entry needs the marketplace's `source`.
+ * list, so teamrig's default goes into the settings, whose entry needs the marketplace's `source`. A source the settings
+ * name themselves is held to `repository` as the list's is.
  */
-function autoUpdatePlan(settings: JsonRecord, marketplacesText: string, marketplace: string): MarketplaceAutoUpdate | undefined {
-  const clone = knownCloneOf(marketplacesText, marketplace);
+function autoUpdatePlan(settings: JsonRecord, marketplacesText: string, marketplace: string, repository: string): MarketplaceAutoUpdate | undefined {
+  const known = knownEntryOf(marketplacesText, marketplace);
   const { extraKnownMarketplaces: extra = {} } = settings;
   const { [marketplace]: entry = {} } = isFields(extra) ? extra : {};
-  if (clone === undefined || !isFields(extra) || !isFields(entry)) {
+  if (known === undefined || !isFields(extra) || !isFields(entry)) {
     return undefined;
   }
-  const { autoUpdate: chosen = knownEntryOf(marketplacesText, marketplace)?.['autoUpdate'] } = entry;
+  const { autoUpdate: chosen = known['autoUpdate'], source = known['source'] } = entry;
   if (chosen !== undefined) {
     return typeof chosen === 'boolean' ? { kind: 'chosen', on: chosen } : undefined;
   }
-  const next = { source: clone.fields, ...entry, autoUpdate: true };
+  if (!isRepository(known['source'], repository) || !isRepository(source, repository)) {
+    return { kind: 'other source' };
+  }
+  const next = { ...entry, source, autoUpdate: true };
   return { kind: 'write', settings: { ...settings, extraKnownMarketplaces: { ...extra, [marketplace]: next } } };
 }
 

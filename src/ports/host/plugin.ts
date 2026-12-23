@@ -53,9 +53,14 @@ export type ChannelAnswer = { readonly ok: true; readonly value: ChannelPlan } |
 
 /**
  * Whether the host updates a marketplace's plugins by itself: `chosen` where the person's settings or the host's list
- * already say so, on or off, which teamrig never changes; else the whole user settings to `write`, which turn it on.
+ * already say so, on or off, which teamrig never changes; `other source` where nobody chose and the marketplace comes
+ * from anywhere but the repository asked for, which is never turned on; else the whole user settings to `write`, which
+ * turn it on.
  */
-export type MarketplaceAutoUpdate = { readonly kind: 'chosen'; readonly on: boolean } | { readonly kind: 'write'; readonly settings: JsonRecord };
+export type MarketplaceAutoUpdate =
+  | { readonly kind: 'chosen'; readonly on: boolean }
+  | { readonly kind: 'other source' }
+  | { readonly kind: 'write'; readonly settings: JsonRecord };
 
 /**
  * The host's plugin store: the plugin list and the marketplace list it keeps in its plugins folder, the cache its
@@ -105,9 +110,11 @@ export interface HostPlugin {
    */
   channelPlan(settings: JsonRecord, marketplacesText: string, plugin: string, marketplace: string, ref: string | undefined): ChannelAnswer;
   /**
-   * How `marketplace`, a git clone, comes to be updated by the host itself, read from the person's user settings and the
-   * marketplace list. Undefined for one not listed or not a git clone, and for settings of a shape teamrig does not
-   * know, which are left alone. Optional: without it the host updates no marketplace by itself.
+   * How `marketplace` comes to be updated by the host itself, read from the person's user settings and the marketplace
+   * list. It is turned on only for a git clone of `repository` (`owner/name`, as `installSteps` takes it), at any ref,
+   * in the list and in the settings where they name a source of their own: another one under the same name, a fork or a
+   * mirror, would be pulled unattended. Undefined for one not listed, and for settings of a shape teamrig does not know,
+   * which are left alone. Optional: without it the host updates no marketplace by itself.
    */
-  autoUpdatePlan?(settings: JsonRecord, marketplacesText: string, marketplace: string): MarketplaceAutoUpdate | undefined;
+  autoUpdatePlan?(settings: JsonRecord, marketplacesText: string, marketplace: string, repository: string): MarketplaceAutoUpdate | undefined;
 }
