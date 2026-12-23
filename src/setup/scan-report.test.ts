@@ -282,6 +282,37 @@ describe('scanReport', () => {
     ]);
   });
 
+  it("names the host's own project skill and agent folders when suggesting a move (#2494)", () => {
+    const usage: SetupScan['usage'] = {
+      ...SCAN.usage,
+      skills: usedAt({ alpha: ['/work/app'], beta: ['/u/src/one'] }),
+      agents: usedAt({ scout: ['/u/src/two'] }),
+      folders: new Map([['/work/app', 1], ['/u/src/one', 1], ['/u/src/two', 1]]),
+    };
+    const scan: SetupScan = { ...SCAN, context: { ...SCAN.context, skills: [ALPHA, BETA], agents: [SCOUT] }, usage };
+    const antigravityPaths = {
+      ...testPaths(),
+      projectSkills: (project: string) => `${project}/.agents/skills`,
+      projectAgents: (project: string) => `${project}/.agents/agents`,
+    };
+    assert.deepEqual(unusedLines(scan, { ...AT, paths: antigravityPaths }), [
+      'UNUSED 0 of 2 skill(s) and 0 of 1 agent type(s) not used in 30 day(s) (read 3 transcript(s), 1.5 MB); 2 user-level one(s) used only in other projects',
+      'U1 other-project-skill ~/.claude/skills/beta/SKILL.md: used only in other projects in 30 day(s): ~/src/one; move it to their .agents/skills (~78 tokens/turn)',
+      'U2 other-project-agent ~/.claude/agents/scout.md: used only in other projects in 30 day(s): ~/src/two; move it to their .agents/agents (~31 tokens/turn)',
+      'SAVINGS ~387 tokens/turn if every CONTEXT, DUPLICATE and UNUSED finding is applied',
+    ]);
+    const winProject = 'C:\\work\\app';
+    const winPaths = {
+      ...testPaths(),
+      projectSkills: (project: string) => `${project}\\.agents\\skills`,
+      projectAgents: (project: string) => project,
+    };
+    const winScan: SetupScan = { ...scan, usage: { ...usage, folders: new Map([[winProject, 1], ['/u/src/one', 1], ['/u/src/two', 1]]) } };
+    const winLines = unusedLines(winScan, { ...AT, project: winProject, paths: winPaths });
+    assert.match(winLines[1] ?? '', /move it to their \.agents\/skills/);
+    assert.match(winLines[2] ?? '', /move it to their C:\/work\/app/);
+  });
+
   it('tells how old the newest backup is, from under a minute to days', () => {
     const ages: readonly (readonly [number, string])[] = [
       [59 * 1000, 'under a minute'],

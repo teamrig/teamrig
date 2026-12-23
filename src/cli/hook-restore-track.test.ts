@@ -667,7 +667,7 @@ describe("hook restore-track: the owner's page", () => {
     // The clock moves while the tabs wait for the marker's lock: the claim is the first failure's.
     const start = kit.clock.now();
     await Promise.all(tabs.map(async (tab) => failTurn(kit, webhook, { stdin: payload('StopFailure', { session_id: tab, error: AUTH_FAILED }) })));
-    assert.deepEqual(webhook.posts, [{ url: HOOK_URL, content: 'Claude login expired: app/alpha ended its turn on Login expired at 10:00 UTC. Run /login in any tab; teamrig holds the day-start wakes and retries the stuck tabs once the login works.' }]);
+    assert.deepEqual(webhook.posts, [{ url: HOOK_URL, content: 'Claude Code login expired: app/alpha ended its turn on Login expired at 10:00 UTC. Run /login in any tab; teamrig holds the day-start wakes and retries the stuck tabs once the login works.' }]);
     assert.equal((await markerOf(kit))?.pagedAt, start);
     const lines = await loginLines(kit);
     assert.deepEqual([lines.filter((line) => line === PAGED_BY_FILE).length, lines.length], [1, 13]);
@@ -773,7 +773,7 @@ describe("hook restore-track: the owner's page", () => {
     await kit.files.write(HOOK_FILE, HOOK_URL);
     const webhook = new FakeWebhook();
     await failTurn(kit, webhook, { env: { CLAUDE_PROJECT_DIR: APP, TEAMRIG_TEAM: 'ui', TEAMRIG_SESSION: 'pixel' }, timeZone: 'Asia/Jerusalem' });
-    assert.deepEqual(webhook.posts.map((post) => post.content), ['Claude login expired: ui/pixel ended its turn on Login expired at 12:00 IST. Run /login in any tab; teamrig holds the day-start wakes and retries the stuck tabs once the login works.']);
+    assert.deepEqual(webhook.posts.map((post) => post.content), ['Claude Code login expired: ui/pixel ended its turn on Login expired at 12:00 IST. Run /login in any tab; teamrig holds the day-start wakes and retries the stuck tabs once the login works.']);
     assert.equal((await loginLines(kit)).at(-1), PAGED_BY_FILE);
   });
 
@@ -783,7 +783,7 @@ describe("hook restore-track: the owner's page", () => {
     assert.equal(read.code, EXIT.ok, read.stderr.join('\n'));
     const webhook = new FakeWebhook();
     await failTurn(kit, webhook, { env: { CLAUDE_PROJECT_DIR: APP } });
-    assert.match(webhook.posts[0]?.content ?? '', /^Claude login expired: app\/lead ended its turn on Login expired/);
+    assert.match(webhook.posts[0]?.content ?? '', /^Claude Code login expired: app\/lead ended its turn on Login expired/);
     assert.match((await loginLines(kit)).join('\n'), new RegExp(`app/lead \\(${CLAUDE_SESSION}\\)`), 'its login log line names it too');
     const entry = await entryOf(kit);
     assert.deepEqual([entry?.team, entry?.session], [undefined, undefined], 'its entry names no launch');
@@ -793,7 +793,7 @@ describe("hook restore-track: the owner's page", () => {
     const kit = await pagedHarness();
     const webhook = new FakeWebhook();
     await failTurn(kit, webhook, { env: { CLAUDE_PROJECT_DIR: APP, TEAMRIG_TEAM: 'app' } });
-    assert.match(webhook.posts[0]?.content ?? '', /^Claude login expired: a tab of team app ended its turn/);
+    assert.match(webhook.posts[0]?.content ?? '', /^Claude Code login expired: a tab of team app ended its turn/);
   });
 
   it('pages for a turn whose failure only the transcript records', async () => {

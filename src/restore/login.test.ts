@@ -88,8 +88,10 @@ describe('login marker', () => {
     assert.equal(releasePage(markerAfter(failed(TAB_A, EXPIRY)), EXPIRY), undefined, 'no claim, nothing to give back');
   });
 
-  it('pages the owner with the tab, the time on the team clock and what to do', () => {
-    assert.equal(loginPageText('app/alpha', '12:02 IST'), 'Claude login expired: app/alpha ended its turn on Login expired at 12:02 IST. Run /login in any tab; teamrig holds the day-start wakes and retries the stuck tabs once the login works.');
+  it('pages the owner with the host name, the tab, the time on the team clock and what to do (#2494)', () => {
+    assert.equal(loginPageText('app/alpha', '12:02 IST', 'Claude Code'), 'Claude Code login expired: app/alpha ended its turn on Login expired at 12:02 IST. Run /login in any tab; teamrig holds the day-start wakes and retries the stuck tabs once the login works.');
+    assert.equal(loginPageText('app/alpha', '12:02 IST', 'Antigravity CLI'), 'Antigravity CLI login expired: app/alpha ended its turn on Login expired at 12:02 IST. Run /login in any tab; teamrig holds the day-start wakes and retries the stuck tabs once the login works.');
+    assert.equal(loginPageText('app/alpha', '12:02 IST', 'Codex CLI'), 'Codex CLI login expired: app/alpha ended its turn on Login expired at 12:02 IST. Run /login in any tab; teamrig holds the day-start wakes and retries the stuck tabs once the login works.');
   });
 
   it('keeps one expiry for every failure until a good turn, its first and last failure times', () => {

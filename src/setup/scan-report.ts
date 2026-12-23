@@ -3,6 +3,7 @@ import { clipEnd } from '../core/clip.ts';
 import { KIT_NAME } from '../core/home.ts';
 import { homeRelative } from '../core/paths.ts';
 import type { SecretScanner } from '../core/secrets.ts';
+import type { HostPaths } from '../ports/host/index.ts';
 import { PLACE_KINDS } from '../rules/places.ts';
 import { loadsUnasked, rankCandidates } from '../rules/rank.ts';
 import { topicsLabel } from '../rules/topics.ts';
@@ -33,11 +34,14 @@ const EXCERPT_MAX_CHARS = 60;
 /** How many override lines the scan prints, the first to judge; `rules scan` lists them all. */
 const OVERRIDE_TOP = 10;
 
+/** The host paths the scan report needs: worktree normalization plus the project's skill and agent folders. */
+export type ScanReportPaths = WorktreePaths & Pick<HostPaths, 'projectSkills' | 'projectAgents'>;
+
 /** Where the scan ran, and what its lines need to show paths and quotes. */
 export interface ScanReportContext {
   readonly project: string;
   /** The host's paths: a project in one of the host's worktrees is judged as the project that worktree copies. */
-  readonly paths: WorktreePaths;
+  readonly paths: ScanReportPaths;
   /** The team the project belongs to; undefined before one is created. */
   readonly team: string | undefined;
   readonly days: number;
