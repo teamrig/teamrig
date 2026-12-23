@@ -8,6 +8,8 @@ import { SecretScanner } from '../../core/secrets.ts';
 import { HiringLog } from '../../hiring/log.ts';
 import { inboxLineOf } from '../../inbox/inbox.ts';
 import { lineHash } from '../../inbox/line-hash.ts';
+import { MARK_VERSION } from '../../inbox/marks.ts';
+import { inboxMarkLogOf } from '../../inbox/store.ts';
 import { formatTeamWeek, TEAM_WEEK_IN_STATE } from '../../budget/team-week-summary.ts';
 import { RETAIN_DAYS } from '../../register/compaction.ts';
 import { EVENT_VERSION } from '../../register/events.ts';
@@ -124,6 +126,12 @@ function tabOf(team: string, id: string): string {
 /** Where a session's last start is recorded, with the host's conversation it started in. */
 function startRecordOf(team: string, id: string): string {
   return join(teamHomeOf(team), 'state', 'sessions', `${id}.json`);
+}
+
+/** Ties a host's conversation to a session as the prompt hook's title binding does: a read mark, and no start record. */
+async function bindByMark(kit: CliHarness, team: string, area: string, hostSession: string): Promise<void> {
+  const at = new Date(kit.clock.now()).toISOString();
+  await inboxMarkLogOf(kit.files, join(teamHomeOf(team), 'state', 'inbox-marks.jsonl')).append({ v: MARK_VERSION, area, line: 0, at, hostSession, lastLineHash: null });
 }
 
 /** Every file with its bytes and its stamp, so a rewrite with the same bytes shows too. */
@@ -620,6 +628,29 @@ describe('teamrig read sessions', () => {
     const unknown = served(await kit.run([...READ_SESSIONS, '--conversation', 'no-such-conversation']));
     assert.deepEqual([unasked['self'], unknown['self']], [null, null]);
     assert.equal(new Set([unasked['revision'], unknown['revision'], served(await kit.run(asked))['revision']]).size, 3);
+  });
+
+  it('answers self with the session a mark ties the conversation to, with no start record of it (T7715)', async () => {
+    const kit = await treeHarness();
+    const asked = [...READ_SESSIONS, '--conversation', CONVERSATION];
+    const before = served(await kit.run(asked, AS_UI));
+    await bindByMark(kit, 'ui', 'pixel', CONVERSATION);
+    const bound = served(await kit.run(asked, AS_UI));
+    assert.deepEqual([before['self'], bound['self']], [null, { team: 'ui', session: 'pixel' }]);
+    assert.notEqual(bound['revision'], before['revision']);
+    // The tree's other teams answer the same tab, as its start record does.
+    assert.deepEqual(served(await kit.run(asked))['self'], { team: 'ui', session: 'pixel' });
+  });
+
+  it('answers self with the mark over an older start record, and with the record when the marked session left (T7715)', async () => {
+    const kit = await treeHarness();
+    const asked = [...READ_SESSIONS, '--conversation', CONVERSATION];
+    await kit.files.write(startRecordOf('app', 'alpha'), formatSessionRecord({ claudePid: 7, hostSession: CONVERSATION, at: '2030-01-08T09:00:00.000Z' }));
+    await bindByMark(kit, 'app', 'gone', CONVERSATION);
+    const left = served(await kit.run(asked));
+    await bindByMark(kit, 'app', 'bravo', CONVERSATION);
+    const marked = served(await kit.run(asked));
+    assert.deepEqual([left['self'], marked['self']], [{ team: 'app', session: 'alpha' }, { team: 'app', session: 'bravo' }]);
   });
 
   it('serves the inbox of the conversation\'s session when no session is named, and --session\'s when one is', async () => {
