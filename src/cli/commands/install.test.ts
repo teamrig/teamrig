@@ -398,7 +398,17 @@ describe('teamrig install', () => {
     const result = await run(kit, ['--host', 'claude-code', '--yes']);
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
     const unknown = await run(kit, ['--host', 'nope', '--yes']);
-    assert.notEqual(unknown.code, EXIT.ok);
+    assert.equal(unknown.code, EXIT.refused);
+    assert.deepEqual(unknown.stdout, ['REFUSED teamrig install: --host nope names no AI CLI teamrig ships an adapter for (it ships: claude-code)']);
+  });
+
+  it("takes an AI CLI's adapter id and its short name alike, as the published Codex line named it (T7714)", async () => {
+    const shippedHosts = await loadShippedHosts(hostDeps().run);
+    const byId = await run(await machine(), ['--host', 'codex-cli'], { shippedHosts, interactive: false });
+    const byShortName = await run(await machine(), ['--host', 'codex'], { shippedHosts, interactive: false });
+    assert.equal(byId.code, EXIT.ok, byId.stdout.join('\n'));
+    assert.ok(stepLines(byId.stdout, 'hosts').some((line) => line.includes('Codex CLI')), byId.stdout.join('\n'));
+    assert.deepEqual(byShortName, byId);
   });
 
   it("asks the person a yes in their own terminal after the preview, and writes on a typed y", async () => {

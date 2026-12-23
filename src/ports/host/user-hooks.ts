@@ -91,7 +91,7 @@ export interface KitLauncherLines {
  * the file is and how its content changes.
  */
 export interface HostUserHooks {
-  /** The name a person picks this host by, as `setup hooks --host` takes it. */
+  /** The host's short name, in its backups' names; `setup hooks --host` takes it beside the adapter id. */
   readonly host: string;
   /** The hooks file the host reads for the person whose home folder is `userHome`, in every project. */
   file(userHome: string): string;
