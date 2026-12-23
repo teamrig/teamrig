@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import type { HostSource } from '../../composition/host-ports.ts';
 import type { Sleep } from '../../core/lock.ts';
 import { KIT_VERSION } from '../../core/version.ts';
-import { AdoptedError } from '../../delivery/claims.ts';
+import { AdoptedError, CLAIM_FORMAT, claimPathOf, claimsDirOf, writeClaim } from '../../delivery/claims.ts';
 import { formatRunRecord, RUN_RECORD_FORMAT, runRecordPathOf } from '../../delivery/detached-runs.ts';
 import { park, PARKED_AFTER_FORMAT, PARKED_FORMAT, parkedDirOf, parkedPathOf, type ParkedStep } from '../../delivery/parked.ts';
 import { keepRunEnd, RUN_END_FORMAT } from '../../delivery/run-ends.ts';
@@ -206,7 +206,7 @@ describe('queue --dispatch (T4093)', () => {
     const merged: string[] = [];
     const { code } = await runDispatcher(kit, recording(queued), { merge: mergeRecording(merged) });
     assert.equal(code, EXIT.ok);
-    assert.deepEqual([queued, merged], [[], [`merge ${BUILD.id} keep-remote`]]);
+    assert.deepEqual([queued, merged], [[], [`merge ${BUILD.id} keep-remote claimed`]]);
     assert.equal(kit.files.get(BUILD.log), `merged in ${branch}\n`);
   });
 
@@ -628,6 +628,203 @@ describe('a dispatcher of another teamrig takes the folder over (T4642)', () => 
   }
 });
 
+describe('a dispatcher adopts steps another one claims (T7748)', () => {
+  const CLAIMS = claimsDirOf(DETACHED);
+  const OLDER = '/kit/versions/0.1.0/dist/cli/main.js';
+  const NEWER = '/kit/versions/9999.0.0/dist/cli/main.js';
+  const SAME_RELEASE = `/kit/plugins/cache/teamrig/${KIT_VERSION}/dist/cli/main.js`;
+  /** The test runtime's own script (`quiet-host.ts`). */
+  const MINE_SCRIPT = '/opt/teamrig/dist/cli/main.js';
+  /** When the older dispatcher took its steps and their runs joined the line: before the harness clock's start. */
+  const TAKEN_AT = '2030-01-08T09:30:00.000Z';
+
+  /** What one run of a step saw of the dispatcher's words: its id, `--claimed` and `--arrived-at`. */
+  interface Taken {
+    readonly id: string | undefined;
+    readonly claimed: boolean;
+    readonly arrivedAt: string | undefined;
+  }
+
+  /** A step run that records the dispatcher's words it was given, then runs `during`, when given, before it ends. */
+  function taking(seen: Taken[], during?: (id: string | undefined) => Promise<void>): StepRun {
+    return async (args: ParsedArgs): Promise<ExitCode> => {
+      const id = args.flags.get('detached-run');
+      seen.push({ id, claimed: args.switches.has('claimed'), arrivedAt: args.flags.get('arrived-at') });
+      await during?.(id);
+      return EXIT.ok;
+    };
+  }
+
+  /** The claim of the dispatcher `pid` of `script` and `version` on `step`, taken at `claimedAt`; its path. */
+  async function claimOf(files: MemoryFiles, pid: number, script: string, version: string, step: ParkedStep = BUILD, claimedAt: string = TAKEN_AT): Promise<string> {
+    return await writeClaim(files, CLAIMS, { v: CLAIM_FORMAT, pid, version, script, claimedAt, step });
+  }
+
+  /** The run record of `step` under the dispatcher `pid`: waiting for its turn, or running when `running`. */
+  async function recordOf(files: MemoryFiles, step: ParkedStep, pid: number, running: boolean): Promise<void> {
+    const record = { v: RUN_RECORD_FORMAT, command: 'queue', id: step.id, team: 'app', session: 'alpha', what: step.what, log: step.log, pid, startedAt: TAKEN_AT } as const;
+    await files.write(runRecordPathOf(DETACHED, step.id), formatRunRecord(running ? { ...record, runningAt: TAKEN_AT } : record));
+  }
+
+  /** Live processes, each `[pid, script]` with a teamrig dispatcher's command line. */
+  function dispatchersOf(...running: readonly (readonly [number, string])[]): FakeSessionProcesses {
+    const processes = new FakeSessionProcesses();
+    for (const [pid, script] of running) {
+      processes.add({ pid, parentPid: 1, name: 'node', commandLine: `node ${script} queue --dispatch` });
+    }
+    return processes;
+  }
+
+  it('runs a step it took under its claim, `--claimed` and no `--arrived-at`, and removes the claim after the run', async () => {
+    const kit = new CliHarness();
+    await park(kit.files, PARKED, BUILD);
+    const seen: Taken[] = [];
+    const held: boolean[] = [];
+    const { code } = await runDispatcher(
+      kit,
+      taking(seen, async () => {
+        held.push(kit.files.get(claimPathOf(CLAIMS, BUILD.id, CLI_PID)) !== undefined);
+      }),
+    );
+    assert.equal(code, EXIT.ok);
+    assert.deepEqual([seen, held], [[{ id: BUILD.id, claimed: true, arrivedAt: undefined }], [true]]);
+    assert.deepEqual(await kit.files.list(CLAIMS), [], 'the claim goes once the run ended');
+  });
+
+  it('refuses a parked step that names --claimed, which only the dispatcher sets', async () => {
+    const kit = new CliHarness();
+    const argv = ['queue', '--detached-run', BUILD.id, '--claimed', '--what', 'build', '--', 'npm', 'run', 'build'];
+    await park(kit.files, PARKED, { ...BUILD, argv });
+    const seen: Taken[] = [];
+    const { code } = await runDispatcher(kit, taking(seen));
+    assert.equal(code, EXIT.ok);
+    assert.deepEqual(seen, []);
+    assert.equal(kit.files.get(BUILD.log), `FAILED a parked step never names --claimed, which only the dispatcher sets: ${argv.join(' ')}\n`);
+    assert.deepEqual(await kit.files.list(CLAIMS), []);
+  });
+
+  it('runs a step whose claim it cannot write unclaimed, saying so, rather than not at all', async () => {
+    const kit = new CliHarness();
+    const files = new ClaimWriteFails(kit, CLAIMS);
+    await park(files, PARKED, BUILD);
+    const seen: Taken[] = [];
+    const { code, lines } = await runDispatcher(kit, taking(seen), { files });
+    assert.equal(code, EXIT.ok);
+    assert.deepEqual(seen, [{ id: BUILD.id, claimed: false, arrivedAt: undefined }]);
+    assert.deepEqual(lines.filter((line) => line.startsWith('could not ')), [`could not write the claim on step ${BUILD.id}, which runs unclaimed: disk full`]);
+  });
+
+  it("adopts an older live dispatcher's waiting step at its first arrival, leaves its running one, and stops it once nothing names it", async () => {
+    const kit = new CliHarness();
+    const sessionProcesses = dispatchersOf([5100, OLDER]);
+    await claimOf(kit.files, 5100, OLDER, '0.1.0', BUILD);
+    await claimOf(kit.files, 5100, OLDER, '0.1.0', TEST);
+    await recordOf(kit.files, BUILD, 5100, false);
+    await recordOf(kit.files, TEST, 5100, true);
+    const seen: Taken[] = [];
+    const run = taking(seen, async () => {
+      // The adopted run writes its own record, then the older dispatcher's running step ends.
+      await recordOf(kit.files, BUILD, CLI_PID, false);
+      assert.deepEqual(sessionProcesses.ends, [], 'never stopped while its running step lives');
+      await kit.files.remove(claimPathOf(CLAIMS, TEST.id, 5100));
+      await kit.files.remove(runRecordPathOf(DETACHED, TEST.id));
+      await kit.clock.sleep(DISPATCH_POLL_MS * 3);
+    });
+    const { code, lines } = await runDispatcher(kit, run, { sessionProcesses });
+    assert.equal(code, EXIT.ok);
+    assert.deepEqual(seen, [{ id: BUILD.id, claimed: true, arrivedAt: String(Date.parse(TAKEN_AT)) }], 'the waiting step, at its first place in the line; the running one is left');
+    assert.deepEqual(
+      lines.filter((line) => line.startsWith('adopted ') || line.startsWith('stopped ')),
+      [`adopted waiting step ${BUILD.id} from dispatcher pid 5100 of ${OLDER}`, 'stopped dispatcher pid 5100, whose waiting steps this one adopted'],
+    );
+    assert.deepEqual(sessionProcesses.ends, [{ pid: 5100, how: 'force' }]);
+    assert.deepEqual(await kit.files.list(CLAIMS), []);
+  });
+
+  it('runs no step whose older claim another adopter removed first, and drops its own claim', async () => {
+    const kit = new CliHarness();
+    const old = claimPathOf(CLAIMS, BUILD.id, 5100);
+    const files = new LostRemoval(kit, old);
+    const sessionProcesses = dispatchersOf([5100, OLDER]);
+    await claimOf(files, 5100, OLDER, '0.1.0', BUILD);
+    await recordOf(files, BUILD, 5100, false);
+    const seen: Taken[] = [];
+    const { code, lines } = await runDispatcher(kit, taking(seen), { files, sessionProcesses });
+    assert.equal(code, EXIT.ok);
+    assert.deepEqual([seen, lines.filter((line) => line.startsWith('adopted ')), sessionProcesses.ends], [[], [], []]);
+    assert.deepEqual(await files.list(CLAIMS), [], 'its own claim went with the lost take-over');
+  });
+
+  for (const [label, commandLine, script, version] of [
+    ['this release under another install path', `node ${SAME_RELEASE} queue --dispatch`, SAME_RELEASE, KIT_VERSION],
+    ['a newer release', `node ${NEWER} queue --dispatch`, NEWER, '9999.0.0'],
+    ["an older release the system shows with no command line, as another user's process", '', OLDER, '0.1.0'],
+  ] as const) {
+    it(`adopts no waiting step a live dispatcher of ${label} claims`, async () => {
+      const kit = new CliHarness();
+      const sessionProcesses = new FakeSessionProcesses().add({ pid: 5100, parentPid: 1, name: 'node', commandLine });
+      const claim = await claimOf(kit.files, 5100, script, version, BUILD);
+      await recordOf(kit.files, BUILD, 5100, false);
+      const seen: Taken[] = [];
+      const { code } = await runDispatcher(kit, taking(seen), { sessionProcesses });
+      assert.equal(code, EXIT.ok);
+      assert.deepEqual([seen, sessionProcesses.ends, kit.files.get(claim) !== undefined], [[], [], true]);
+    });
+  }
+
+  for (const [label, sessionProcesses] of [
+    ['has ended', new FakeSessionProcesses()],
+    ['has ended and its pid now runs another program', new FakeSessionProcesses().add({ pid: 5100, parentPid: 1, name: 'node', commandLine: 'node build.js' })],
+  ] as const) {
+    it(`adopts as new a step whose dispatcher ${label} before its run began: no record and no end name it`, async () => {
+      const kit = new CliHarness();
+      await claimOf(kit.files, 5100, OLDER, '0.1.0', BUILD);
+      const seen: Taken[] = [];
+      const { code, lines } = await runDispatcher(kit, taking(seen), { sessionProcesses });
+      assert.equal(code, EXIT.ok);
+      assert.deepEqual(seen, [{ id: BUILD.id, claimed: true, arrivedAt: undefined }]);
+      assert.deepEqual(lines.filter((line) => line.startsWith('adopted ')), [`adopted step ${BUILD.id} of dispatcher pid 5100, which ended before its run began`]);
+      assert.deepEqual([sessionProcesses.ends, await kit.files.list(CLAIMS)], [[], []]);
+    });
+  }
+
+  for (const [label, named] of [
+    ['a run record', async (files: MemoryFiles): Promise<void> => await recordOf(files, BUILD, 5100, false)],
+    ['a run end', async (files: MemoryFiles): Promise<void> => await keepRunEnd(files, DETACHED, { v: RUN_END_FORMAT, id: BUILD.id, session: 'alpha', last: 'DONE exit 0', endedAt: TAKEN_AT })],
+  ] as const) {
+    it(`only removes an ended dispatcher's claim on a step ${label} names, which the sweep tells`, async () => {
+      const kit = new CliHarness();
+      await claimOf(kit.files, 5100, OLDER, '0.1.0', BUILD);
+      await named(kit.files);
+      const seen: Taken[] = [];
+      const { code } = await runDispatcher(kit, taking(seen), { sessionProcesses: new FakeSessionProcesses() });
+      assert.equal(code, EXIT.ok);
+      assert.deepEqual([seen, await kit.files.list(CLAIMS)], [[], []]);
+    });
+  }
+
+  it("runs once a step two ended dispatchers claim, as an adopter killed between its two writes leaves, removing both claims", async () => {
+    const kit = new CliHarness();
+    await claimOf(kit.files, 5100, OLDER, '0.1.0', BUILD, TAKEN_AT);
+    await claimOf(kit.files, 5300, MINE_SCRIPT, KIT_VERSION, BUILD, '2030-01-08T09:31:00.000Z');
+    const seen: Taken[] = [];
+    const { code } = await runDispatcher(kit, taking(seen), { sessionProcesses: new FakeSessionProcesses() });
+    assert.equal(code, EXIT.ok);
+    assert.deepEqual([seen.map(({ id }) => id), await kit.files.list(CLAIMS)], [[BUILD.id], []]);
+  });
+
+  it("only removes an ended dispatcher's claim on a step a live one claims too, which keeps its own", async () => {
+    const kit = new CliHarness();
+    await claimOf(kit.files, 5100, OLDER, '0.1.0', BUILD, TAKEN_AT);
+    const live = await claimOf(kit.files, 5300, SAME_RELEASE, KIT_VERSION, BUILD, '2030-01-08T09:31:00.000Z');
+    const seen: Taken[] = [];
+    const { code } = await runDispatcher(kit, taking(seen), { sessionProcesses: dispatchersOf([5300, SAME_RELEASE]) });
+    assert.equal(code, EXIT.ok);
+    assert.deepEqual([seen, await kit.files.list(CLAIMS)], [[], [`${BUILD.id}.5300.claim.json`]]);
+    assert.notEqual(kit.files.get(live), undefined);
+  });
+});
+
 describe("a teamrig dispatcher's command line (T7740)", () => {
   for (const [label, commandLine, expected] of [
     ['a Windows line', '"C:\\Program Files\\node\\node.exe" C:\\kit\\versions\\0.597.0\\dist\\cli\\main.js queue --dispatch', true],
@@ -740,6 +937,38 @@ class RemovalCap extends MemoryFiles {
       }
     }
     return await super.remove(path);
+  }
+}
+
+/** Files where every write into the claims folder `claims` fails, as a full disk. */
+class ClaimWriteFails extends MemoryFiles {
+  private readonly claims: string;
+
+  constructor(kit: CliHarness, claims: string) {
+    super({}, kit.clock);
+    this.claims = claims;
+  }
+
+  override async write(path: string, text: string): Promise<void> {
+    if (path.startsWith(this.claims)) {
+      throw new Error('disk full');
+    }
+    await super.write(path, text);
+  }
+}
+
+/** Files where the removal of `lost` removes it but reports it gone already, as another adopter that removed it first. */
+class LostRemoval extends MemoryFiles {
+  private readonly lost: string;
+
+  constructor(kit: CliHarness, lost: string) {
+    super({}, kit.clock);
+    this.lost = lost;
+  }
+
+  override async remove(path: string): Promise<boolean> {
+    const removed = await super.remove(path);
+    return path === this.lost ? false : removed;
   }
 }
 
