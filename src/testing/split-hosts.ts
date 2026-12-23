@@ -37,6 +37,7 @@ export function trackerOnly(fake: FakeIssueHost): Tracker {
     ...(fake.fields === undefined ? {} : { fields: fake.fields }),
     ...(fake.reopen === undefined ? {} : { reopen: fake.reopen }),
     ...(fake.transfers === undefined ? {} : { transfers: fake.transfers }),
+    ...(fake.discussions === undefined ? {} : { discussions: fake.discussions }),
     ...(fake.removeSubIssue === undefined ? {} : { removeSubIssue: fake.removeSubIssue }),
     ...(fake.clocks === undefined ? {} : { clocks: fake.clocks }),
   };

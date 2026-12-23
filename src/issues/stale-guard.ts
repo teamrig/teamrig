@@ -2,6 +2,7 @@ import type {
   CloseReason,
   CommentEdits,
   CommentReads,
+  Discussions,
   HostAssignee,
   HostComments,
   HostEnd,
@@ -55,8 +56,8 @@ export interface GateStop {
  * that the session never read it. A tracker with no whole read stops every guarded write, as nothing can show the
  * thread fresh. Each write it lets through and the tracker takes moves the mark by what the write did (a comment one
  * more, the new body, the labels added), so the session's own writes never refuse its next one while anyone else's
- * change does. A write on no thread (opening an issue, making a label), the issue fields (the status push's, which no
- * issue command writes) and every read pass straight through.
+ * change does. A write on no thread (opening an issue or a discussion, making a label), the issue fields (the status
+ * push's, which no issue command writes) and every read pass straight through.
  */
 export class StaleGuardTracker implements Tracker {
   readonly name: string;
@@ -66,6 +67,7 @@ export class StaleGuardTracker implements Tracker {
   readonly threadReads?: ThreadReads;
   readonly reopen?: IssueReopen;
   readonly renames?: RepoRenames;
+  readonly discussions?: Discussions;
   readonly commentEdits?: CommentEdits;
   readonly commentReads?: CommentReads;
   readonly transfers?: IssueTransfers;
@@ -99,6 +101,9 @@ export class StaleGuardTracker implements Tracker {
     }
     if (inner.renames !== undefined) {
       this.renames = inner.renames;
+    }
+    if (inner.discussions !== undefined) {
+      this.discussions = inner.discussions;
     }
     const reopen = inner.reopen;
     if (reopen !== undefined) {
