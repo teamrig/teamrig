@@ -164,7 +164,9 @@ of these:
   waits for deploy freezes on these targets and records the push as their deploy, which teamrig does not watch.
 - `dependencyGate`: refuses a branch that changes `package-lock.json`, or a `package.json` field an install reads,
   since merging it changes, unreviewed, the `node_modules` every worktree links to. `dependencyCheck` is the check
-  that clears one, run under the lock after each rebase and before the push.
+  that clears one, run under the lock after each rebase and before the push. Keep it in a folder of its own: a
+  dependency change that also changes the check's own files is refused, and with `reviewGate` on, a change to those
+  files waits for the security reviewer.
 - `decisionRecordGate`: refuses a branch whose task (`t<n>-…`) has a design note in its task folder, such as
   `design.md`, until the branch adds a decision record to `<docsFolder>/decisions/` (`docsFolder` defaults to
   `docs`), since a design settled in a session's notes is lost to every reader of the code unless it lands in the

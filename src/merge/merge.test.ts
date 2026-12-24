@@ -483,6 +483,25 @@ describe('merge runs the dependency check, where one is set, on what the rebase 
     assert.equal(world.hooks.ran[0]?.env[BASELINE_LOCK_ENV], undefined);
   });
 
+  it('refuses a dependency change that comes with a change to the check itself, before the check runs', async () => {
+    const world = new World({ repos: checked });
+    world.git.paths = ['package-lock.json', 'check-change.ts'];
+    refused(await world.run(), /deps changed \(package-lock\.json\), and feat changes files of the dependency check too \(check-change\.ts\), so `node check-change\.ts` did not run: land the check's change first/);
+    assert.deepEqual(world.hooks.ran, []);
+    assert.deepEqual(world.steps.ran, []);
+    assert.ok(world.lockFree());
+  });
+
+  it('refuses a dependency change when the paths that would name the check files cannot be read, and runs no check', async () => {
+    const world = new World({ repos: checked });
+    const reads: (readonly string[] | undefined)[] = [['package-lock.json'], undefined];
+    world.git.changedPaths = () => reads.shift();
+    refused(await world.run(), /could not read what feat changes against base, so the dependency check cannot clear it/);
+    assert.deepEqual(reads, []);
+    assert.deepEqual(world.hooks.ran, []);
+    assert.deepEqual(world.steps.ran, []);
+  });
+
   it('runs no check for a branch that changes no package files', async () => {
     const world = new World({ repos: checked });
     assert.equal((await world.run()).kind, 'done');
@@ -1291,6 +1310,14 @@ describe('mergeBranch with the review gate', () => {
     const checks = reviewChecks(world);
     assert.equal(checks.length, 2);
     assert.match(checks[1] ?? '', /"exitCode":0/);
+  });
+
+  it('holds a change to the review check itself before the check runs, pushing nothing', async () => {
+    const world = gatedWorld({ reviewCheck: REVIEW_CHECK });
+    world.git.paths = ['src/app.ts', 'review.js'];
+    refused(await world.run(ALPHA), /it changes src\/app\.ts \(src\/\*\*\), review\.js \(a file of reviewCheck\)\. bravo answers it/);
+    assert.deepEqual(world.hooks.ran, []);
+    assert.deepEqual(world.steps.ran, []);
   });
 
   it('records a flagging check with its exit code and holds the change with its findings', async () => {
