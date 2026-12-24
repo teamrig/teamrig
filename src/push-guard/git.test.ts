@@ -197,6 +197,12 @@ describe('the commit log, through a runner that keeps a no answer apart (#1523)'
     assert.deepEqual(run.limits, [COMMIT_LOG_TIMEOUT_MS]);
   });
 
+  it('gives the query the limit its caller names instead', () => {
+    const run = runner({ status: 0, stdout: '', stderr: '' });
+    commitLogWith(run, 42_000).between('/repo', 'main', 'HEAD');
+    assert.deepEqual(run.limits, [42_000]);
+  });
+
   it('lists a range git answers slowly within its limit, so the size rule passes it', () => {
     const repo = new TempRepo('commit-log-slow').init();
     try {
