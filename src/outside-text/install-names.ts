@@ -11,8 +11,10 @@ import { pageLines } from './visible-code.ts';
 /** Where a package comes from; `plugin` is an AI CLI's own plugins, extensions and skills. */
 export type Registry = 'npm' | 'pypi' | 'crates' | 'go' | 'rubygems' | 'homebrew' | 'docker' | 'plugin';
 
-/** What an install command names: a package of a registry, or a repository as `owner/name`. */
-export type InstallName = { readonly kind: 'package'; readonly registry: Registry; readonly name: string } | { readonly kind: 'repository'; readonly name: string };
+/** What an install command names: a package of a registry, or a repository as `owner/name` with the host prefix written before it (`''` for none). */
+export type InstallName =
+  | { readonly kind: 'package'; readonly registry: Registry; readonly name: string }
+  | { readonly kind: 'repository'; readonly prefix: string; readonly name: string };
 
 /** One way a program installs or fetches: its subcommand words, and which of the words after them are names. */
 interface InstallForm {
@@ -94,6 +96,8 @@ const COMMAND_WORDS = 60;
 const COMMAND_END = /&&|\|\|?|;|\s&(?=\s|$)|\s#\s/u;
 /** Inline code: a run of backticks, its text, the same run. */
 const INLINE_CODE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/gu;
+/** How much of a line's end is looked at for the pipe that carries it on. */
+const PIPE_END_WIDTH = 20;
 const LOCAL_FILE = /^(?:file|link|workspace|portal):|\.(?:tgz|tar|gz|zip|whl|gem|txt|toml|json|lock|ya?ml)$/iu;
 
 /** A stretch of text to read for commands, and whether it is code, where every word counts. */
@@ -102,13 +106,25 @@ interface Stretch {
   readonly code: boolean;
 }
 
-/** The lines of `text`, a line that ends in a backslash joined to the next one of its kind, as a shell joins them. */
+/** A line without the mark that joins it to the next one, undefined when it ends there. */
+function openEnd({ text, code }: Stretch): string | undefined {
+  if (text.endsWith('\\')) {
+    return text.slice(0, -1);
+  }
+  return code && /\|\s*$/u.test(text.slice(-PIPE_END_WIDTH)) ? text : undefined;
+}
+
+/**
+ * The lines of `text`, a line that ends in a backslash joined to the next one of its kind, as a shell joins them; in
+ * code one that ends in a pipe too (in prose that is a table's row).
+ */
 export function joinedLines(text: string): readonly Stretch[] {
   const joined: Stretch[] = [];
   for (const line of pageLines(text)) {
     const last = joined.at(-1);
-    if (last !== undefined && last.code === line.code && last.text.endsWith('\\')) {
-      joined[joined.length - 1] = { text: `${last.text.slice(0, -1)} ${line.text}`, code: line.code };
+    const open = last === undefined || last.code !== line.code ? undefined : openEnd(last);
+    if (open !== undefined) {
+      joined[joined.length - 1] = { text: `${open} ${line.text}`, code: line.code };
     } else {
       joined.push(line);
     }
@@ -136,7 +152,7 @@ function bareWord(word: string): string {
 }
 
 /** A program as the table names it: `npm` for `C:\nodejs\npm.cmd`, `plugin` for `/plugin`. */
-function programOf(word: string): string {
+export function programOf(word: string): string {
   return bareWord(word).replace(/^.*[\\/]/u, '').replace(/\.(?:exe|cmd|ps1)$/iu, '').toLowerCase();
 }
 
@@ -184,7 +200,7 @@ function untilSentence(words: readonly string[]): readonly string[] {
 
 const NPM_NAME = /^(@[\w.~-]+\/[\w.~-]+|[\w.~-]+)(?:@.*)?$/u;
 /** `owner/name`, a host's prefix before it or a branch after it. */
-const REPOSITORY_NAME = /^(?:[a-z]+:)?([\w.-]+\/[\w.-]+?)(?:\.git)?(?:[#@].*)?$/iu;
+const REPOSITORY_NAME = /^(?:([a-z]+):)?([\w.-]+\/[\w.-]+?)(?:\.git)?(?:[#@].*)?$/iu;
 /** A Go module path: its first part is a host name. */
 const GO_NAME = /^([\w-]+(?:\.[\w-]+)+(?:\/[\w.~-]+)+)(?:@.*)?$/u;
 const PLAIN_NAME = /^([\w.-]+(?:\/[\w.-]+)*)/u;
@@ -208,8 +224,14 @@ function npmName(word: string, creates: boolean): InstallName | undefined {
 }
 
 function repositoryName(word: string): InstallName | undefined {
-  const name = REPOSITORY_NAME.exec(word)?.[1];
-  return name === undefined ? undefined : { kind: 'repository', name: name.toLowerCase() };
+  const [, prefix = '', name] = REPOSITORY_NAME.exec(word) ?? [];
+  return name === undefined ? undefined : { kind: 'repository', prefix: prefix.toLowerCase(), name: name.toLowerCase() };
+}
+
+/** A package's name as its registry compares it: PyPI reads `Foo_Bar`, `foo.bar` and `foo-bar` as one name. */
+export function registryName(registry: Registry, name: string): string {
+  const lower = name.toLowerCase();
+  return registry === 'pypi' ? lower.replace(/[-_.]+/gu, '-') : lower;
 }
 
 /** What a word names for `form`, or undefined for a local file, a link (read as one elsewhere) or a word that is no name. */
@@ -224,12 +246,8 @@ function nameOf(word: string, { registry, creates }: InstallForm): InstallName |
   if (registry === 'plugin' && bare.includes('/')) {
     return repositoryName(bare);
   }
-  const name = (registry === 'go' ? GO_NAME : PLAIN_NAME).exec(bare)?.[1]?.toLowerCase();
-  if (name === undefined) {
-    return undefined;
-  }
-  // PyPI reads `Foo_Bar`, `foo.bar` and `foo-bar` as one name.
-  return { kind: 'package', registry, name: registry === 'pypi' ? name.replace(/[-_.]+/gu, '-') : name };
+  const name = (registry === 'go' ? GO_NAME : PLAIN_NAME).exec(bare)?.[1];
+  return name === undefined ? undefined : { kind: 'package', registry, name: registryName(registry, name) };
 }
 
 /** The names of the command that `words` hold after a program's own word. */
