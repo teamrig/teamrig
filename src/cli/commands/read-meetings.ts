@@ -38,9 +38,11 @@ function servedOf(meetings: readonly ScheduledMeeting[], finishedSince: string |
 
 /**
  * `meetings`: the owner's scheduled and started meetings of the team, by time, as `meeting list --json` prints
- * them, and with `--finished-within` the ones ended or dropped in those days, as far back as the file keeps them. It reads the config (the zone, the secret shapes) and the meetings file. The clock is no part of its
- * revision: `missed` turns true when a slot ends with no file changing, so a reader holding an unchanged revision
- * reads it again from `status`, `at` and `minutes`. The window's start is part of it, so it moves once a UTC day.
+ * them, and with `--finished-within` the ones ended or dropped in those days, as far back as the file
+ * keeps them. It reads the config (the zone, the secret shapes) and the meetings file. The clock is no part
+ * of its revision: `missed` turns true when a slot ends with no file changing, so a reader holding an unchanged
+ * revision reads it again from `status`, `at` and `minutes`. The window's start is part of it, so it moves once a UTC
+ * day.
  */
 export function meetingsSource(scope: ReadScope): DocumentSource {
   const { runtime, kit, config } = scope;
