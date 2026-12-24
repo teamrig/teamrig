@@ -47,7 +47,7 @@ describe('teamrig read doctor (T6425)', () => {
     assert.deepEqual(cli?.['state'], {
       kind: 'missing',
       detail: 'no teamrig on PATH',
-      fix: 'start a new session of a host with the teamrig plugin enabled',
+      fix: "start a new session of a host with the teamrig plugin enabled; a session start adds only the default kit home's folder to your PATH, so for a terminal of your own follow teamrig doctor's cli-path finding",
     });
   });
 
