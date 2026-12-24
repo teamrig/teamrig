@@ -16,21 +16,23 @@ class FakeHost implements GuardHost {
   readonly errors: string[] = [];
   readonly exits: number[] = [];
   exitCode: number | undefined;
-  limitMs: number | undefined;
-  released = false;
+  /** Every limit started, in order: the line's own first, then each the team config shortened it to. */
+  readonly limits: { readonly ms: number; readonly fire: () => void; released: boolean }[] = [];
+  nowMs = 1_000;
   failWrites = false;
   private fatal: ((cause: unknown) => void) | undefined;
-  private fire: (() => void) | undefined;
 
   readonly onFatal = (listener: (cause: unknown) => void): void => {
     this.fatal = listener;
   };
 
   readonly startLimit = (ms: number, fire: () => void): { readonly release: () => void } => {
-    this.limitMs = ms;
-    this.fire = fire;
-    return { release: () => (this.released = true) };
+    const limit = { ms, fire, released: false };
+    this.limits.push(limit);
+    return { release: () => (limit.released = true) };
   };
+
+  readonly now = (): number => this.nowMs;
 
   readonly write = (text: string): void => {
     if (this.failWrites) {
@@ -70,8 +72,19 @@ class FakeHost implements GuardHost {
     this.fatal?.(cause);
   }
 
-  timeOut(): void {
-    this.fire?.();
+  /** The line's own limit, as started. */
+  get limitMs(): number | undefined {
+    return this.limits[0]?.ms;
+  }
+
+  /** Whether every limit started was released. */
+  get released(): boolean {
+    return this.limits.length > 0 && this.limits.every((limit) => limit.released);
+  }
+
+  /** Fires the limit started at `index`: 0 is the line's own. */
+  timeOut(index = 0): void {
+    this.limits[index]?.fire();
   }
 }
 
@@ -404,5 +417,73 @@ describe('runGuard', () => {
       assert.deepEqual(run.calls.map((call) => call.argv), [plain]);
       assert.deepEqual([host.written, host.errors, host.exitCode], [[`${DENY}\n`], [], 0]);
     }
+  });
+});
+
+/** The line hooks.json runs, with its own 90 s limit. */
+const LONG_LINE = ['hook', 'push-guard', '--host', 'claude-code', '--answer-within', '90'];
+
+/** A run that has read its config, telling `limits` in turn, and then hangs or gives `answer`. */
+function configured(limits: readonly number[], answer?: ExitCode): GuardMain {
+  return async (argv, entry) => {
+    limits.forEach((ms) => entry.guardLimit?.(ms));
+    return answer ?? HANGING(argv, entry);
+  };
+}
+
+describe("runGuard, on a team config's answer limit (T7817)", () => {
+  it('blocks at the shorter limit, counted from the start of the run, and names it', async () => {
+    const host = new FakeHost();
+    void runGuard(LONG_LINE, SCRIPT, async () => {
+      host.nowMs += 4_000;
+      return configured([20_000]);
+    }, host);
+    await setImmediate();
+    assert.deepEqual(host.limits.map((limit) => limit.ms), [90_000, 16_000], 'the 4 s the config took to read count');
+    assert.deepEqual(host.exits, []);
+    host.timeOut(1);
+    assert.deepEqual(host.exits, [2]);
+    assert.match(host.errors.join(''), /its push-guard guard gave no answer within 20 s/);
+  });
+
+  it('blocks at once when that limit had passed before the config was read', async () => {
+    const host = new FakeHost();
+    void runGuard(LONG_LINE, SCRIPT, async () => {
+      host.nowMs += 30_000;
+      return configured([20_000]);
+    }, host);
+    await setImmediate();
+    assert.deepEqual(host.limits.map((limit) => limit.ms), [90_000, 0]);
+  });
+
+  it("never lengthens the line's own limit, and starts one timer for a set whose guards each read the config", async () => {
+    for (const [line, told, started] of [
+      [ARGV, [90_000, 12_000], [12_000]],
+      [LONG_LINE, [90_000], [90_000]],
+      [LONG_LINE, [20_000, 20_000, 30_000], [90_000, 20_000]],
+      [LONG_LINE, [20_000, 10_000], [90_000, 20_000, 10_000]],
+    ] as const) {
+      const host = new FakeHost();
+      void runGuard(line, SCRIPT, async () => configured(told), host);
+      await setImmediate();
+      assert.deepEqual(host.limits.map((limit) => limit.ms), started, told.join(' '));
+      host.timeOut();
+      assert.deepEqual(host.exits, [2], "the line's own limit still blocks");
+    }
+  });
+
+  it('releases every limit with the answer, and a shorter one that fires after it changes nothing', async () => {
+    const host = new FakeHost();
+    let late: ((ms: number) => void) | undefined;
+    await runGuard(LONG_LINE, SCRIPT, async () => async (argv, entry) => {
+      late = entry.guardLimit;
+      return configured([20_000], EXIT.ok)(argv, entry);
+    }, host);
+    assert.equal(host.exitCode, 0);
+    assert.ok(host.released);
+    host.timeOut(1);
+    late?.(5_000);
+    assert.equal(host.limits.length, 2, 'a limit told after the answer starts no timer');
+    assert.deepEqual([host.exits, host.errors], [[], []], "work after the answer keeps the line's own limit");
   });
 });

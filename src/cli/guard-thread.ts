@@ -6,7 +6,7 @@ import type { NodeEntry } from './node-main.ts';
 /**
  * The guard entry's side of the guard thread (T2433): `load` starts guard-worker.ts in a worker thread and resolves
  * once the CLI loaded there. The run it returns reads the hook's input from the entry, asks that thread for the one
- * `hook <name>` with it, and relays its lines and exit code. The thread gets the input as text, not a stdin stream: a
+ * `hook <name>` with it, and relays its lines, its answer limit and its exit code. The thread gets the input as text, not a stdin stream: a
  * worker whose stdin stream is never read stays alive, so every guard that answers without reading it (an unknown
  * hook's usage exit) held the process to the time limit. Any way the thread ends without an answer (a load failure, a
  * throw, an exit) rejects, which the runner turns into a block; a thread that never answers is the runner's time limit,
@@ -61,6 +61,9 @@ export function threadGuardLoad(workerScript: URL): () => Promise<GuardMain> {
             return;
           case 'stderr':
             run?.entry.out.stderr(value.line);
+            return;
+          case 'limit':
+            run?.entry.guardLimit?.(value.ms);
             return;
           case 'answered':
             run?.resolve(value.code);

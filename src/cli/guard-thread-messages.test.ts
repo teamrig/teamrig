@@ -10,6 +10,7 @@ describe('isGuardThreadMessage', () => {
       { kind: 'crashed', message: 'x' },
       { kind: 'stdout', line: '{}' },
       { kind: 'stderr', line: '' },
+      { kind: 'limit', ms: 20_000 },
       { kind: 'answered', code: 0 },
     ]) {
       assert.equal(isGuardThreadMessage(message), true, JSON.stringify(message));
@@ -21,6 +22,11 @@ describe('isGuardThreadMessage', () => {
       { kind: 'crashed' },
       { kind: 'stdout', line: 1 },
       { kind: 'answered', code: '0' },
+      { kind: 'limit' },
+      { kind: 'limit', ms: '5000' },
+      { kind: 'limit', ms: 0 },
+      { kind: 'limit', ms: Number.NaN },
+      { kind: 'limit', ms: Number.POSITIVE_INFINITY },
       { kind: 'done' },
       ['loaded'],
       null,

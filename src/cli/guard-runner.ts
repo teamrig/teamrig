@@ -52,6 +52,8 @@ export interface GuardHost {
   onFatal(listener: (cause: unknown) => void): void;
   /** Calls `fire` after `ms`, holding the process open until then; `release` stops the holding, not the call. */
   startLimit(ms: number, fire: () => void): { readonly release: () => void };
+  /** Milliseconds on a clock that only goes forward, to count a later limit from the run's start. */
+  now(): number;
   write(text: string): void;
   writeError(text: string): void;
   /** Ends the process now. */
@@ -283,7 +285,7 @@ async function askedServe(argv: readonly string[], readStdin: () => Promise<stri
  * it loads anything: loads the CLI with `load` once, runs it with its stdout kept back, and
  * tells Claude Code the verdict. The first outcome decides; once the answer is out, the process may finish its work
  * until the limit, then ends with the verdict's code, so Claude Code's timeout never drops a given answer. The limit is
- * the line's own (`guardLimitMs`).
+ * the line's own (`guardLimitMs`); the team config the guard reads may shorten the wait for the answer, never lengthen it.
  */
 export async function runGuard(argv: readonly string[], script: string, load: () => Promise<GuardMain>, host: GuardHost, limitMs = guardLimitMs(argv)): Promise<void> {
   if (!isHookArgv(argv)) {
@@ -311,7 +313,25 @@ export async function runGuard(argv: readonly string[], script: string, load: ()
   };
   const end = (outcome: GuardOutcome): void => host.exit(settle(outcome).exitCode);
   host.onFatal((cause) => end({ kind: 'crashed', cause }));
-  const limit = host.startLimit(limitMs, () => end({ kind: 'timed-out', limitMs }));
+  const startedAt = host.now();
+  const limits = [host.startLimit(limitMs, () => end({ kind: 'timed-out', limitMs }))];
+  const releaseLimits = (): void => limits.forEach((limit) => limit.release());
+  let shortestMs = limitMs;
+  // `guards.answerSeconds` of the team config (T7817), known only once the guard has read it. It is a timer beside the
+  // line's own, which stays as the ceiling, and it counts from the run's start: the time the config took to read is
+  // time the call waited. It bounds only the wait for an answer, so the work after one keeps the line's whole limit.
+  const shorten = (ms: number): void => {
+    if (verdict !== undefined || ms >= shortestMs) {
+      return;
+    }
+    shortestMs = ms;
+    const fire = (): void => {
+      if (verdict === undefined) {
+        end({ kind: 'timed-out', limitMs: ms });
+      }
+    };
+    limits.push(host.startLimit(Math.max(0, ms - (host.now() - startedAt)), fire));
+  };
 
   // stdin is read once: the service's ask and an in-process run after its fallback share the one read.
   let stdinRead: Promise<string> | undefined;
@@ -323,7 +343,7 @@ export async function runGuard(argv: readonly string[], script: string, load: ()
     }
     // The service's answer is judged as an in-process one, so a wrong answer still blocks the call.
     host.setExitCode(settle({ kind: 'answered', code: served.exitCode, stdout: served.stdout === '' ? [] : [served.stdout.replace(/\n$/u, '')] }).exitCode);
-    limit.release();
+    releaseLimits();
     return;
   }
 
@@ -335,11 +355,11 @@ export async function runGuard(argv: readonly string[], script: string, load: ()
     return;
   }
   const stdout: string[] = [];
-  const entry: NodeEntry = { out: { stdout: (line) => stdout.push(line), stderr: (line) => host.writeError(`${line}\n`) }, script, readStdin };
+  const entry: NodeEntry = { out: { stdout: (line) => stdout.push(line), stderr: (line) => host.writeError(`${line}\n`) }, script, readStdin, guardLimit: shorten };
   try {
     const code = await main(hookLine, entry);
     host.setExitCode(settle({ kind: 'answered', code, stdout }).exitCode);
-    limit.release();
+    releaseLimits();
   } catch (cause) {
     end({ kind: 'crashed', cause });
   }
