@@ -47,13 +47,14 @@ export function measureSessions(
     }
   }
   const byPid = new Map(rows.map((row) => [row.pid, row]));
-  const runningAt = (id: string, found: RunningPlace['found'], claudePid: number): RunningPlace => ({ id, state: 'running', found, claudePid, treeMb: treeMb(claudePid, rows), committedMb: treeCommittedMb(claudePid, rows) });
+  const runningAt = (id: string, found: RunningPlace['found'], pid: number): RunningPlace => ({ id, state: 'running', found, claudePid: pid, treeMb: treeMb(pid, rows), committedMb: treeCommittedMb(pid, rows) });
   return [...records].map(([id, record]): SessionPlace => {
     if (record !== undefined) {
-      const row = byPid.get(record.claudePid);
+      const pid = record.claudePid;
+      const row = byPid.get(pid);
       const sameProcess = row !== undefined && (row.startedMs === undefined || row.startedMs <= Date.parse(record.at));
-      if (sameProcess && owners.get(record.claudePid)?.id === id) {
-        return runningAt(id, 'record', record.claudePid);
+      if (sameProcess && owners.get(pid)?.id === id) {
+        return runningAt(id, 'record', pid);
       }
     }
     const tab = launched.get(id);
