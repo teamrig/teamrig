@@ -1,5 +1,8 @@
 import type { EndHow, EndOutcome, FeedOutcome, FeedRequest, LineageLookup, ListedProcess, ProcessInfo, SessionProcesses } from '../open/session-processes.ts';
 
+/** What a listing says of a process's CPU time and age. */
+export type ProcessUsage = Pick<ListedProcess, 'cpuMs' | 'ageMs'>;
+
 /**
  * A process table in memory: only the processes added run, ending one also ends every process it started
  * (as the start-checked sweep does), and each look at a process, end and fed program is recorded. Feeding a program gives
@@ -14,6 +17,7 @@ export class FakeSessionProcesses implements SessionProcesses {
   readonly fed: FeedRequest[] = [];
   private readonly running = new Map<number, ProcessInfo>();
   private readonly starts = new Map<number, number>();
+  private readonly usage = new Map<number, ProcessUsage>();
   private readonly endFailures = new Map<number, string>();
   private readonly lingering = new Set<number>();
   private readonly feedOutcomes = new Map<string, FeedOutcome>();
@@ -32,9 +36,10 @@ export class FakeSessionProcesses implements SessionProcesses {
     this.parentPid = parentPid;
   }
 
-  /** A running process; `startedMs` is when it started, as a Windows listing says, and absent as in a `ps` one. */
-  add(info: ProcessInfo, startedMs?: number): this {
+  /** A running process; `startedMs` is when it started, as a Windows listing says, and absent as in a `ps` one; `usage` its CPU time and age, none by default. */
+  add(info: ProcessInfo, startedMs?: number, usage: ProcessUsage = {}): this {
     this.running.set(info.pid, info);
+    this.usage.set(info.pid, usage);
     if (startedMs === undefined) {
       this.starts.delete(info.pid);
     } else {
@@ -157,7 +162,7 @@ export class FakeSessionProcesses implements SessionProcesses {
     }
     const listed = [...this.running.values()].map((info) => {
       const startedMs = this.starts.get(info.pid);
-      return startedMs === undefined ? { info } : { info, startedMs };
+      return { info, ...(startedMs === undefined ? {} : { startedMs }), ...this.usage.get(info.pid) };
     });
     this.onListed();
     return listed;
