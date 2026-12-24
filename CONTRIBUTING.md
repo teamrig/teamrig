@@ -189,6 +189,8 @@ Every change ships tests, so the next change cannot break it unnoticed:
   runs `node tools/record/pins-cli.ts` from the repository's root and commits the diff with the change. Each
   PreToolUse guard also has one refusal pinned, run from a recorded call through `hook.ts` (`GUARD_DENIES` in
   `src/testing/recorded-pins.ts`, pinned in `expected/guard-denies.json`): a new guard adds its case there.
+  Its `modes.json`, recorded apart with `node tools/record/modes-cli.ts`, holds one tool-call input per permission
+  mode: the adapter maps a mode word only once a recording shows the host sends it.
 - What every adapter of a port must do is a contract of the conformance kit (`src/conformance/`), not a spec of one
   adapter: `defineContract({ port, side, cases, liars })` in the port's own file, listed in `CONTRACTS` with one
   `entryOf(...)` line. A case is a value that fails by throwing and speaks only through its `{ port, world }`, and
