@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { CONFIG_VERSION } from '../config/types.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import { NO_OWNER_PROOF } from '../owner-proof/port.ts';
-import { CliHarness, TEAM, type RunOptions } from '../testing/cli-harness.ts';
+import { CliHarness, TEAM, TEAM_HOME, type RunOptions } from '../testing/cli-harness.ts';
 import { fakeOwnerProof, ownerProofWorld } from '../testing/fake-owner-proof.ts';
 import { configSchemaPathOf } from './commands/config.ts';
 import { EXIT, type SelfLocation } from './runtime.ts';
@@ -48,5 +48,28 @@ describe('check OWNER-GATE-UNPROVEN (T7521)', () => {
     const signed = await kit.run(['config', 'set', 'budget.targetPct', '95', '--yes'], options);
     assert.equal(signed.code, EXIT.ok, signed.stdout.join('\n'));
     assert.deepEqual(await gateRows(kit, options), []);
+  });
+
+  it('tells the lead of a signed revoke the log lost, until the owner signs the revoke as it stands', async () => {
+    const { kit, options } = await handSetTeam();
+    const log = join(TEAM_HOME, 'state', 'owner-acts.jsonl');
+    const act = async (...args: string[]): Promise<void> => {
+      const result = await kit.run([...args, '--yes'], options);
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      kit.clock.advance(60_000);
+    };
+    await act('config', 'set', 'budget.targetPct', '95');
+    await act('roles', 'grant', 'github', '--holder', 'lead', '--commands', 'issue close');
+    const beforeRevoke = kit.files.get(log) ?? '';
+    await act('roles', 'revoke', 'github');
+    assert.deepEqual(await gateRows(kit, options), []);
+
+    await kit.files.write(log, beforeRevoke);
+    const rows = await gateRows(kit, options);
+    assert.equal(rows.length, 1, rows.join('\n'));
+    assert.match(rows[0] ?? '', /no longer holds acts the owner's key signed, which decide serviceRoles\.github: "roles revoke github" signed at /);
+
+    await act('roles', 'revoke', 'github');
+    assert.deepEqual(await gateRows(kit, options), [], 'the revoke signed again accounts for the role that is gone');
   });
 });
