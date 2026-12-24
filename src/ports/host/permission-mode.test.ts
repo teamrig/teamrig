@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { effectiveOf, observedPermission, type MappedPermissionMode } from './permission-mode.ts';
+import { PERMISSION_MODES, effectiveOf, hostAsksNothing, observedPermission, type MappedPermissionMode } from './permission-mode.ts';
 
 const TABLE: Readonly<Record<string, MappedPermissionMode>> = { default: 'ask', bypassPermissions: 'bypass' };
 
@@ -14,6 +14,18 @@ describe("a host's permission-mode word", () => {
     for (const word of ['Default', 'DEFAULT', 'def', 'defaultMode', 'bypass', 'toString', 'constructor', '__proto__', '']) {
       assert.deepEqual(observedPermission(word, TABLE), { mode: 'unmapped', hostWord: word }, word);
     }
+  });
+});
+
+describe('hostAsksNothing', () => {
+  it('holds for the modes that let every call through or refuse without asking, and for no other', () => {
+    const silent = PERMISSION_MODES.filter((mode) => hostAsksNothing({ permission: { mode, hostWord: 'word' } }));
+    assert.deepEqual(silent, ['no-prompts', 'bypass']);
+  });
+
+  it('does not hold for a word no adapter maps, however much it reads like bypass, or for a call that names no mode', () => {
+    assert.equal(hostAsksNothing({ permission: observedPermission('bypassPermission', TABLE) }), false);
+    assert.equal(hostAsksNothing({ permission: undefined }), false);
   });
 });
 
