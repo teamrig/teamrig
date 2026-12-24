@@ -332,7 +332,7 @@ describe('reposOf', () => {
 const GITHUB_ADAPTER = 'adapters/connectors/github/index.ts';
 const GITHUB_HOST_CLASS = 'GitHubIssueHost';
 /** The calls that build a connector's ports from its id. */
-const PORT_BUILDERS: ReadonlySet<string> = new Set(['hostsOf', 'trackerOf', 'trackerPortsOf']);
+const PORT_BUILDERS: ReadonlySet<string> = new Set(['hostsOf', 'trackerOf', 'trackerPortsOf', 'connectorPortsOf']);
 
 /** One place a source names a host, with its 1-based line. */
 interface HostNaming {

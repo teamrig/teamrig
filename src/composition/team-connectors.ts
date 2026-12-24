@@ -3,9 +3,20 @@ import type { ConnectorDeclaration } from '../plugin-api/index.ts';
 import type { LevelNames } from '../register/level-names.ts';
 import { importModule, readDeclarations, type ModuleImporter } from './loader.ts';
 
+/** The part of the team config that says which connectors the team uses, and where. */
+export type ConnectorsConfig = Pick<KitConfig, 'github' | 'connectors'>;
+
 /** The connector ids a team works with: GitHub while it imports any repository, and each section under `connectors`. */
-export function teamConnectors(config: KitConfig): ReadonlySet<string> {
+export function teamConnectors(config: ConnectorsConfig): ReadonlySet<string> {
   return new Set([...(config.github.repos.length > 0 ? ['github'] : []), ...Object.keys(config.connectors)]);
+}
+
+/**
+ * The places the team config lists for the connector `id`, as its ports write a place: `github.repos` for GitHub, whose
+ * places have a key of their own, else `targets`, the ones the connector's ports read from its section.
+ */
+export function listedPlaces(config: ConnectorsConfig, id: string, targets: readonly string[] = []): readonly string[] {
+  return id === 'github' ? config.github.repos : targets;
 }
 
 /**
