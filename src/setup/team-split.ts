@@ -93,6 +93,7 @@ const CHILD_TAKES: Readonly<Record<Exclude<keyof KitConfig, keyof typeof REWORKE
   changes: 'copy',
   pushGuard: 'copy',
   packageGuard: 'copy',
+  licenses: 'copy',
   commitGuard: 'copy',
   prompts: 'copy',
   secretGuard: 'copy',

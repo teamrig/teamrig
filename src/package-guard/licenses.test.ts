@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { declaredLicenseOf, licenseProblem } from './licenses.ts';
+import { allowedLicensesOf, declaredLicenseOf, licenseProblem } from './licenses.ts';
 
 const ALLOWED = ['MIT', 'ISC', 'Apache-2.0'];
 
@@ -77,6 +77,24 @@ describe('licenseProblem', () => {
 
   it('names a refused expression on one line, whatever white space it came with', () => {
     assert.equal(licenseProblem('GPL-3.0-only\n AND\tMIT', ALLOWED), 'its license, GPL-3.0-only AND MIT, is not an allowed one');
+  });
+});
+
+describe('allowedLicensesOf', () => {
+  it('allows permissive licenses out of the box, and none that asks for source', () => {
+    assertAllowed(['MIT', 'BSD-3-Clause', 'Python-2.0', 'CC-BY-4.0', 'Unlicense'], allowedLicensesOf([]));
+    assertNotAllowed(['MPL-2.0', 'LGPL-3.0-only', 'GPL-2.0', 'AGPL-3.0-only', 'CC-BY-SA-4.0', 'CC-BY-NC-4.0'], allowedLicensesOf([]));
+  });
+
+  it('adds a name and takes one off in any letter case, the rest unchanged', () => {
+    const allowed = allowedLicensesOf(['MPL-2.0', '!mit']);
+    assertAllowed(['MPL-2.0', 'ISC'], allowed);
+    assertNotAllowed(['MIT'], allowed);
+  });
+
+  it('goes by the last entry that names a license', () => {
+    assertAllowed(['MIT'], allowedLicensesOf(['!MIT', 'mit']));
+    assertNotAllowed(['MPL-2.0'], allowedLicensesOf(['MPL-2.0', '!MPL-2.0']));
   });
 });
 

@@ -31,6 +31,8 @@ export const OWNER_GATED_KEYS: readonly (readonly string[])[] = [
   // The words a public post may not hold: a session that could drop one could post it (#3599 condition 6).
   ['publicText'],
   ['packageGuard'],
+  // Which licenses a package may come under: the team's legal choice, not a session's (T7894).
+  ['licenses'],
   ['dbWriteGuard'],
   ['commitGuard'],
   // The sandbox and approval a session's next start runs under: a session that could change them could loosen its own (T6012).

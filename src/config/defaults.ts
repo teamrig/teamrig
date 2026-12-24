@@ -24,6 +24,7 @@ import type {
   HiringConfig,
   LockConfig,
   LevelsConfig,
+  LicensesConfig,
   LeadBoundaryConfig,
   LoopsConfig,
   OpenConfig,
@@ -237,6 +238,9 @@ export const DEFAULT_PUSH_GUARD: PushGuardConfig = {
  * window in which a compromised release is usually found and pulled.
  */
 export const DEFAULT_PACKAGE_GUARD: PackageGuardConfig = { adHocRunners: 'deny', installs: 'deny', cooldownDays: 14 };
+
+/** No change to the built-in list, so a team gets the names a later release adds to it. */
+export const DEFAULT_LICENSES: LicensesConfig = { allow: [], packages: {} };
 
 /** Refused by default: the hooks are the repository's own checks, and a session that skips them ships what they would catch. */
 export const DEFAULT_COMMIT_GUARD: CommitGuardConfig = { skipHooks: 'deny' };

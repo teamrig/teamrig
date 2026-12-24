@@ -35,6 +35,7 @@ Team settings for the teamrig plugin. Only the roster (sessions, roles.lead) is 
 | `levels` | [object](#levels) |  | What teamrig prints for each level of work. Labels only: commands, fields and the register keep the words goal, feature, task and subtask, and a person's own levels.names in the user file wins over the team's. |
 | `exec` | [object](#exec) |  | Privileged commands a reviewer approved, run once by teamrig exec run. |
 | `packageGuard` | [object](#packageguard) |  | The package guard: what a Bash or PowerShell call that installs a package or runs one ad hoc does. |
+| `licenses` | [object](#licenses) |  | The licenses a package may come under. The built-in list is MIT, MIT-0, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD, Apache-2.0, Zlib, BlueOak-1.0.0, CC0-1.0, Unlicense, Python-2.0, CC-BY-4.0 and CC-BY-3.0. Only the owner changes it. |
 | `commitGuard` | [object](#commitguard) |  | The commit guard: what a Bash or PowerShell call that runs git without the repository's hooks does. |
 | `prompts` | [object](#prompts) |  | The permission prompts a team's sessions meet; teamrig's own hooks raise none. |
 | `publicText` | [object](#publictext) |  | Warns when a raw gh call (gh issue, gh pr, gh release, gh api...) sends text to a public repository that holds the team's private words: a session's id or name as a whole token, a task id, a home path, an e-mail address or a private IP, and the owner's words. The exec guard reads the call's text flags, the files they name and gh api fields; text from stdin or built when the line runs counts as unreadable, a repository it cannot place or whose visibility lookup fails counts as public. The warning names each hit's kind and place, never the text. Warn only: nothing is refused. |
@@ -310,6 +311,15 @@ The package guard: what a Bash or PowerShell call that installs a package or run
 | `adHocRunners` | one of `"deny"`, `"ask"`, `"allow"` | `"deny"` | A Bash or PowerShell call that fetches a package outside the project's lockfile and runs it at once (npx of a tool not in node\_modules/.bin, npm exec, npm create or init \<x>, pnpm dlx, yarn dlx, bunx): deny refuses it, ask refuses it too, its reason naming the route to take (no teamrig hook asks a person), allow lets it run. |
 | `installs` | one of `"deny"`, `"ask"`, `"allow"` | `"deny"` | A Bash or PowerShell call that installs a package version the guard cannot vet (npm install, pnpm add, yarn add, bun add and their updates): a range or a bare update rather than an exact version or tag, a git or URL source, or a version published fewer than cooldownDays ago or with a known advisory. deny refuses it, ask refuses it too, its reason naming the route to take (no teamrig hook asks a person), allow lets it run. |
 | `cooldownDays` | integer (0 to 365) | `14` | A version published fewer days ago than this is not vetted: a fresh release is unproven. 0 vets any age. |
+
+## `licenses`
+
+The licenses a package may come under. The built-in list is MIT, MIT-0, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD, Apache-2.0, Zlib, BlueOak-1.0.0, CC0-1.0, Unlicense, Python-2.0, CC-BY-4.0 and CC-BY-3.0. Only the owner changes it.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `allow` | array (at most 64 items) of string (at most 120 characters, matching `^!?[A-Za-z0-9][A-Za-z0-9.:-]*\+?(?: WITH [A-Za-z0-9][A-Za-z0-9.:-]*)?$`) | `[]` | SPDX license names added to the built-in list, matched without case; a leading ! takes one off it, and the last entry naming a license wins. A license with an exception is a name of its own, such as Apache-2.0 WITH LLVM-exception. UNLICENSED grants no right to use a package, so it cannot be listed. |
+| `packages` | map (at most 64 keys) from string (matching `^(?:@[A-Za-z0-9~-][A-Za-z0-9._~-]*\/)?[A-Za-z0-9~-][A-Za-z0-9._~-]*@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$`) to string (1 to 200 characters) | `{}` | Why a package with a missing or odd license is taken all the same, by its exact name@version, such as "left-pad@1.3.0": "the LICENSE file is MIT". It covers that version only: a new version is judged again. A license that reads well but is not allowed goes in allow instead. |
 
 ## `commitGuard`
 

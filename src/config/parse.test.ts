@@ -4,7 +4,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { DEFAULT_BUDGET, DEFAULT_BURST, DEFAULT_RUSH, DEFAULT_REPLIES,DEFAULT_CHECK_TIMEOUT_SECONDS, DEFAULT_FREEZES, DEFAULT_COMMITS, DEFAULT_PRIORITIES, DEFAULT_ISSUE_FIELDS, DEFAULT_QUEUE, DEFAULT_HIRING, DEFAULT_IDLE, DEFAULT_OPEN, DEFAULT_PERMISSIONS, DEFAULT_REFRESH, DEFAULT_REGISTER, DEFAULT_STATUS_LINE, DEFAULT_WAKE, DEFAULT_STABLE_PERIODS, DEFAULT_MEETING, DEFAULT_BRANCHES, DEFAULT_SYNC, DEFAULT_OWNER, DEFAULT_LOW_RISK_PATHS, DEFAULT_SENSITIVE_PATHS, DEFAULT_CHAT } from './defaults.ts';
 import { HIRE_CAP_DROPPED, IDLE_RETIRE_DROPPED, LARGE_WINDOW_DROPPED } from './migrate.ts';
 import { ADAPTER_ID } from '../plugin-api/index.ts';
-import { CONFIG_LIMITS, CONNECTOR_LIMITS, GITHUB_LABEL_MAX_LENGTH, TERMINAL_HOST_LIMITS } from './limits.ts';
+import { CONFIG_LIMITS, CONNECTOR_LIMITS, GITHUB_LABEL_MAX_LENGTH, LICENSE_LIMITS, TERMINAL_HOST_LIMITS } from './limits.ts';
 import { parseConfig, rawPluginDirsOf, UI_PATH_DROPPED } from './parse.ts';
 import { CONFIG_VERSION, type AccountBudget, type BudgetConfig } from './types.ts';
 import type { ConfigIssue } from './reader.ts';
@@ -2017,6 +2017,50 @@ describe('parseConfig', () => {
     assert.deepEqual(paths(bad.issues), ['packageGuard.installs', 'packageGuard.cooldownDays']);
     assert.match(bad.issues[0]?.message ?? '', /deny, ask, allow/);
     assert.deepEqual(bad.config.packageGuard, { adHocRunners: 'deny', installs: 'deny', cooldownDays: 14 });
+  });
+
+  it('reads the license changes and the packages taken with a reason, none by default (T7894)', () => {
+    assert.deepEqual(parseConfig(ROSTER).config.licenses, { allow: [], packages: {} });
+    const licenses = {
+      allow: ['MPL-2.0', '!CC-BY-3.0', 'LGPL-2.1+', 'Apache-2.0 WITH LLVM-exception', 'LicenseRef-Acme'],
+      packages: { 'left-pad@1.3.0': 'its LICENSE file is MIT', '@acme/JSONKit@2.0.0-rc.1': 'our own' },
+    };
+    const set = parseConfig({ ...ROSTER, licenses });
+    assert.deepEqual(set.issues, []);
+    assert.deepEqual(set.config.licenses, licenses);
+  });
+
+  it('leaves out a license entry that names no license, an inexact package and a reason of no text (T7894)', () => {
+    const bad = parseConfig({
+      ...ROSTER,
+      licenses: {
+        allow: ['MIT OR GPL-3.0-only', 'UNLICENSED', '!unlicensed', '!', 'MPL-2.0'],
+        packages: { 'left-pad': 'why', 'left-pad@^1.3.0': 'why', 'left-pad@latest': 'why', 'a@1.0.0': ' ', 'b@1.0.0': 'one\ntwo', 'c@1.0.0': 'x'.repeat(201), 'd@1.0.0': 'why' },
+      },
+    });
+    assert.deepEqual(paths(bad.issues), [
+      'licenses.allow[0]',
+      'licenses.allow[1]',
+      'licenses.allow[2]',
+      'licenses.allow[3]',
+      'licenses.packages.left-pad',
+      'licenses.packages.left-pad@^1.3.0',
+      'licenses.packages.left-pad@latest',
+      'licenses.packages.a@1.0.0',
+      'licenses.packages.b@1.0.0',
+      'licenses.packages.c@1.0.0',
+    ]);
+    assert.match(bad.issues[1]?.message ?? '', /Unlicense\)/);
+    assert.deepEqual(bad.config.licenses, { allow: ['MPL-2.0'], packages: { 'd@1.0.0': 'why' } });
+  });
+
+  it('takes no package at all past the most licenses.packages holds (T7894)', () => {
+    const many = Object.fromEntries(Array.from({ length: LICENSE_LIMITS.maxPackages + 1 }, (_, index) => [`p${index}@1.0.0`, 'why']));
+    const over = parseConfig({ ...ROSTER, licenses: { packages: many } });
+    assert.deepEqual(paths(over.issues), ['licenses.packages']);
+    assert.deepEqual(over.config.licenses.packages, {});
+    delete many['p0@1.0.0'];
+    assert.deepEqual(parseConfig({ ...ROSTER, licenses: { packages: many } }).config.licenses.packages, many);
   });
 
   it('reads what a git command that skips the hooks does, defaulting to deny and refusing another word', () => {

@@ -575,6 +575,30 @@
         }
       }
     },
+    "licenses": {
+      "description": "The licenses a package may come under. The built-in list is MIT, MIT-0, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD, Apache-2.0, Zlib, BlueOak-1.0.0, CC0-1.0, Unlicense, Python-2.0, CC-BY-4.0 and CC-BY-3.0. Only the owner changes it.",
+      "type": "object",
+      "properties": {
+        "allow": {
+          "description": "SPDX license names added to the built-in list, matched without case; a leading ! takes one off it, and the last entry naming a license wins. A license with an exception is a name of its own, such as Apache-2.0 WITH LLVM-exception. UNLICENSED grants no right to use a package, so it cannot be listed.",
+          "type": "array",
+          "maxItems": 64,
+          "items": { "type": "string", "maxLength": 120, "pattern": "^!?[A-Za-z0-9][A-Za-z0-9.:-]*\\+?(?: WITH [A-Za-z0-9][A-Za-z0-9.:-]*)?$" },
+          "default": []
+        },
+        "packages": {
+          "description": "Why a package with a missing or odd license is taken all the same, by its exact name@version, such as \"left-pad@1.3.0\": \"the LICENSE file is MIT\". It covers that version only: a new version is judged again. A license that reads well but is not allowed goes in allow instead.",
+          "type": "object",
+          "maxProperties": 64,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^(?:@[A-Za-z0-9~-][A-Za-z0-9._~-]*\\/)?[A-Za-z0-9~-][A-Za-z0-9._~-]*@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$"
+          },
+          "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "default": {}
+        }
+      }
+    },
     "commitGuard": {
       "description": "The commit guard: what a Bash or PowerShell call that runs git without the repository's hooks does.",
       "type": "object",

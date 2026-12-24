@@ -80,6 +80,40 @@ function nameKey(name: string): string {
 }
 
 /**
+ * Permissive licenses, which ask for attribution at most. MPL, LGPL, GPL and AGPL also ask for source, so a team that
+ * takes one says so itself (`licenses.allow`).
+ */
+const BUILT_IN_LICENSES: readonly string[] = [
+  'MIT',
+  'MIT-0',
+  'ISC',
+  'BSD-2-Clause',
+  'BSD-3-Clause',
+  '0BSD',
+  'Apache-2.0',
+  'Zlib',
+  'BlueOak-1.0.0',
+  'CC0-1.0',
+  'Unlicense',
+  'Python-2.0',
+  'CC-BY-4.0',
+  'CC-BY-3.0',
+];
+
+/** The license names a team allows: the built-in ones changed by its `licenses.allow`, where `!` takes one off and the last entry naming one wins. */
+export function allowedLicensesOf(changes: readonly string[]): readonly string[] {
+  const names = new Map(BUILT_IN_LICENSES.map((name): [string, string] => [nameKey(name), name]));
+  for (const change of changes) {
+    if (change.startsWith('!')) {
+      names.delete(nameKey(change.slice(1)));
+    } else {
+      names.set(nameKey(change), change);
+    }
+  }
+  return [...names.values()];
+}
+
+/**
  * Whether `allowed` covers the expression. An exception changes its license's terms, so the pair needs its own entry
  * (`Apache-2.0 WITH LLVM-exception`); "or later" (`+`) still offers the version it names. `UNLICENSED` grants nothing, so no entry allows it.
  */

@@ -351,6 +351,14 @@ export interface PackageGuardConfig {
   readonly cooldownDays: number;
 }
 
+/** The licenses a package may come under: the team's own changes to the built-in list (package-guard/licenses.ts). */
+export interface LicensesConfig {
+  /** License names added to the built-in list, in order; a leading `!` takes one off it. */
+  readonly allow: readonly string[];
+  /** Why one exact `name@version` with a missing or odd license is taken all the same. */
+  readonly packages: Readonly<Record<string, string>>;
+}
+
 /**
  * An install the guard cannot vet (`npm install`, `pnpm add`, `yarn add`, `bun add` and their updates): a range or a
  * bare update rather than an exact version or tag, a git or URL source, or a version published fewer than
@@ -2360,6 +2368,7 @@ export interface KitConfig {
   readonly changes: ChangesConfig;
   readonly pushGuard: PushGuardConfig;
   readonly packageGuard: PackageGuardConfig;
+  readonly licenses: LicensesConfig;
   readonly commitGuard: CommitGuardConfig;
   readonly prompts: PromptsConfig;
   /** Refuses a call that would print a secret file, the environment or a secret variable, or whose line holds a secret as text (hook-secret-guard). */

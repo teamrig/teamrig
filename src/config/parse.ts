@@ -43,6 +43,7 @@ import {
   DEFAULT_EXEC,
   DEFAULT_CHANGES,
   DEFAULT_LEVELS,
+  DEFAULT_LICENSES,
   DEFAULT_LOCK,
   DEFAULT_LEAD_BOUNDARY,
   DEFAULT_TURN_LOG,
@@ -104,6 +105,7 @@ import {
   DB_WRITE_NAME_LIMITS,
   GITHUB_LABEL_MAX_LENGTH,
   ISSUE_FIELD_NAME_MAX_LENGTH,
+  LICENSE_LIMITS,
   MEETING_COLOUR_PATTERN,
   MEETING_HELD_TEXT_MAX_LENGTH,
   NODE_MODULE_PATTERN,
@@ -200,6 +202,7 @@ import {
   VERIFY_GATES,
   WEEKDAYS,
   type PackageGuardConfig,
+  type LicensesConfig,
   type AccountBudget,
   type BudgetConfig,
   type BudgetLiftConfig,
@@ -785,6 +788,7 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
       ),
     },
     packageGuard: parsePackageGuard(read, read.section(raw, 'packageGuard', '')),
+    licenses: parseLicenses(read, read.section(raw, 'licenses', '')),
     commitGuard: { skipHooks: parseSkipHooks(read, read.section(raw, 'commitGuard', '')) },
     prompts: parsePrompts(read, read.section(raw, 'prompts', '')),
     secretGuard: parseSecretGuard(read, read.section(raw, 'secretGuard', '')),
@@ -1601,7 +1605,7 @@ const isBranchTypeText: Check<string> = (type) => (isBranchType(type) ? undefine
  */
 function parseBranches(read: ConfigReader, raw: JsonRecord): BranchesConfig {
   const path = 'delivery.branches';
-  const typePatterns = parseBranchMap(read, read.section(raw, 'typePatterns', path), `${path}.typePatterns`, isBranchTypeText, isBranchPattern);
+  const typePatterns = parseStringMap(read, read.section(raw, 'typePatterns', path), `${path}.typePatterns`, isBranchTypeText, isBranchPattern);
   const itemTypes: { [T in ItemType]: string } = { ...DEFAULT_BRANCHES.itemTypes };
   for (const [itemType, value] of Object.entries(read.section(raw, 'itemTypes', path))) {
     const itemPath = `${path}.itemTypes.${itemType}`;
@@ -1615,14 +1619,14 @@ function parseBranches(read: ConfigReader, raw: JsonRecord): BranchesConfig {
     pattern: read.string(raw, 'pattern', path, DEFAULT_BRANCHES.pattern, isBranchPattern),
     typePatterns,
     itemTypes,
-    classes: parseBranchMap(read, read.section(raw, 'classes', path), `${path}.classes`, isWorkClassName, isBranchTypeText),
+    classes: parseStringMap(read, read.section(raw, 'classes', path), `${path}.classes`, isWorkClassName, isBranchTypeText),
     slugMax: read.integer(raw, 'slugMax', path, DEFAULT_BRANCHES.slugMax, CONFIG_LIMITS.branchSlugMax),
     enforce: read.boolean(raw, 'enforce', path, DEFAULT_BRANCHES.enforce),
   };
 }
 
 /** A map of string values, each key and value checked; a bad entry is reported and left out. */
-function parseBranchMap(read: ConfigReader, raw: JsonRecord, path: string, keyCheck: Check<string>, valueCheck: Check<string>): Record<string, string> {
+function parseStringMap(read: ConfigReader, raw: JsonRecord, path: string, keyCheck: Check<string>, valueCheck: Check<string>): Record<string, string> {
   const entries: Record<string, string> = {};
   for (const [key, value] of Object.entries(raw)) {
     const itemPath = `${path}.${key}`;
@@ -2758,6 +2762,30 @@ function parsePackageGuard(read: ConfigReader, raw: JsonRecord): PackageGuardCon
     adHocRunners: isAdHocRunners(adHocRunners) ? adHocRunners : defaults.adHocRunners,
     installs: isPackageInstalls(installs) ? installs : defaults.installs,
     cooldownDays: read.integer(raw, 'cooldownDays', path, defaults.cooldownDays, CONFIG_LIMITS.packageCooldownDays),
+  };
+}
+
+/** A license name `licenses.allow` adds, or takes off with a `!`. UNLICENSED is no license, so listing it is a mistake, often for Unlicense. */
+const isLicenseName: Check<string> = (value) => {
+  if (/^!?unlicensed$/i.test(value)) {
+    return 'UNLICENSED grants no right to use a package, so it cannot be listed (the public domain license is Unlicense)';
+  }
+  return LICENSE_LIMITS.namePattern.test(value) ? undefined : 'expected one SPDX license name, such as MPL-2.0 or Apache-2.0 WITH LLVM-exception, with a leading ! to take it off the list';
+};
+
+const isExactPackage: Check<string> = (value) => (LICENSE_LIMITS.packagePattern.test(value) ? undefined : 'expected an exact name@version, such as left-pad@1.3.0');
+
+function parseLicenses(read: ConfigReader, raw: JsonRecord): LicensesConfig {
+  const { maxItems, maxLength } = CONFIG_LIMITS.licenseAllow;
+  const packages = read.section(raw, 'packages', 'licenses');
+  const count = Object.keys(packages).length;
+  const tooMany = count > LICENSE_LIMITS.maxPackages;
+  if (tooMany) {
+    read.report('licenses.packages', `names ${count} packages; at most ${LICENSE_LIMITS.maxPackages}`);
+  }
+  return {
+    allow: read.stringList(raw, 'allow', 'licenses', DEFAULT_LICENSES.allow, shortLine(maxLength, isLicenseName), maxItems),
+    packages: tooMany ? DEFAULT_LICENSES.packages : parseStringMap(read, packages, 'licenses.packages', isExactPackage, shortLine(LICENSE_LIMITS.reasonMaxLength)),
   };
 }
 
