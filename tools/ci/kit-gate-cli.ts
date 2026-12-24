@@ -3,9 +3,11 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { loadShippedHosts } from '../../src/composition/host-ports.ts';
 import { nodeProgramRunner } from '../../src/core/program-runner.ts';
 import { nodeInstallMark } from '../../src/kit/install-mark.ts';
 import { KIT_RELEASE_REPO } from '../../src/kit/kit-release.ts';
+import { hostBlockReplies } from '../build/block-replies.ts';
 import { EXIT_CLEAN, EXIT_FINDINGS, EXIT_USAGE } from '../lib/exit.ts';
 import { isRecord, stringField } from '../lib/guards.ts';
 import { runMain } from '../lib/run-main.ts';
@@ -46,6 +48,8 @@ async function main(): Promise<number> {
   const builtHosts = releaseHosts(plugin);
   if (typeof builtHosts === 'string') throw new Error(`the built release: ${builtHosts}`);
   const built: GateRelease = { version, commit: head, plugin, hosts: builtHosts };
+  const replies = hostBlockReplies(await loadShippedHosts(nodeProgramRunner(STEP_TIMEOUT_MS)));
+  const replyHosts = Object.keys(replies).filter((host) => replies[host]?.['PreToolUse'] !== undefined);
   const userPath = keepUserPath(process.platform, powerShell(spawnRun, process.cwd(), STEP_TIMEOUT_MS), process.env);
   // The native realpath spells out Windows' short 8.3 names.
   const root = mkdtempSync(join(realpathSync.native(tmpdir()), 'teamrig-kit-gate-'));
@@ -73,7 +77,7 @@ async function main(): Promise<number> {
       }
       from.push({ ...pin, plugin: clonePlugin, hosts });
     }
-    const input: GateInput = { root, nodePath: process.execPath, built, from, path: inheritedValue(process.env, 'PATH', '') };
+    const input: GateInput = { root, nodePath: process.execPath, built, from, replyHosts, path: inheritedValue(process.env, 'PATH', '') };
     runs = gateRuns(input);
     for (const each of runs) mkdirSync(each.home, { recursive: true });
     const report = runGate(runs, (request, cwd, home) => spawnRun(request, { env: gateEnv(input, home, process.env), cwd, timeout: STEP_TIMEOUT_MS }), {

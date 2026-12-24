@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import { teamConfigFile } from '../../src/core/home.ts';
 import type { RunRequest, RunResult } from './dist-smoke.ts';
 import {
+  brokenSteps,
   callSteps,
   freshRun,
   gateEnv,
@@ -31,11 +32,15 @@ const ROOT = '/scratch/kit-gate-1';
 const NODE = '/usr/bin/node';
 const BUILT: GateRelease = { version: '0.564.0', commit: 'b'.repeat(40), plugin: '/checkout/plugins/teamrig', hosts: ['claude-code', 'codex-cli', 'opencode'] };
 const OLD: GateRelease = { version: '0.561.0', commit: 'a'.repeat(40), plugin: `${ROOT}/release-0.561.0/plugins/teamrig`, hosts: ['claude-code', 'codex-cli'] };
-const INPUT: GateInput = { root: ROOT, nodePath: NODE, built: BUILT, from: [OLD], path: '/usr/bin' };
+const INPUT: GateInput = { root: ROOT, nodePath: NODE, built: BUILT, from: [OLD], replyHosts: ['codex-cli'], path: '/usr/bin' };
 const ALL_HOSTS = '["claude-code","codex-cli","opencode"]';
 const SHARED_HOSTS = '["claude-code","codex-cli"]';
 
 const ok = (stdout: string = ''): RunResult => ({ status: 0, stdout, stderr: '' });
+
+/** A guard's block on a changed install record: as the printed reply, and as exit 2. */
+const REPLIED: RunResult = { status: 0, stdout: '{"deny":"teamrig: install record changed"}\n', stderr: 'teamrig: install record changed\n' };
+const REFUSED: RunResult = { status: 2, stdout: '', stderr: 'teamrig: install record changed\n' };
 
 /** A watch that keeps what it is told and a clock that moves only when `tick` moves it. */
 function fakeWatch(): GateWatch & { readonly said: string[]; tick: (ms: number) => void } {
@@ -54,14 +59,15 @@ function fakeWatch(): GateWatch & { readonly said: string[]; tick: (ms: number) 
 /**
  * A kit home in memory: `kit install` of a release moves current to it unless a newer one is current, `kit use` moves
  * it to the version named (or the newest installed with --latest), `--version` says current, and `list` lists every
- * title added. `broken` names a step label that fails instead.
+ * title added. Once a step changes the install record, every hook call is blocked, by a reply for the hosts INPUT says
+ * read one. `broken` answers a request in the kit's place.
  */
 function fakeKit(broken?: (request: RunRequest) => RunResult | undefined): { readonly run: (request: RunRequest, cwd: string, home: string) => RunResult; readonly ran: string[] } {
   const ran: string[] = [];
-  const homes = new Map<string, { installed: string[]; titles: string[]; current: string }>();
+  const homes = new Map<string, { installed: string[]; titles: string[]; current: string; changed: boolean }>();
   const newer = (a: string, b: string): boolean => a.localeCompare(b, undefined, { numeric: true }) > 0;
   const run = (request: RunRequest, _cwd: string, home: string): RunResult => {
-    const kit = homes.get(home) ?? { installed: [], titles: [], current: '' };
+    const kit = homes.get(home) ?? { installed: [], titles: [], current: '', changed: false };
     homes.set(home, kit);
     const { installed, titles } = kit;
     const failed = broken?.(request);
@@ -69,7 +75,9 @@ function fakeKit(broken?: (request: RunRequest) => RunResult | undefined): { rea
     ran.push(`${request.file === NODE ? '' : `${request.file} `}${args.join(' ')}`);
     if (failed !== undefined) return failed;
     if (request.file !== NODE) return ok();
+    if (request.args.some((arg) => arg.includes('listHash'))) kit.changed = true;
     const [first, second, third] = args;
+    if (first === '--launcher-entry' && kit.changed) return INPUT.replyHosts.includes(args.at(-1) ?? '') ? REPLIED : REFUSED;
     if (first === 'kit' && second === 'install') {
       const version = (args[3] ?? '').slice(1);
       installed.push(version);
@@ -112,7 +120,9 @@ describe('kit gate', () => {
     const { launcher } = homeLayout(run.home);
     const calls = run.steps.slice(run.steps.findIndex((step) => step.label === "0.564.0's kit install") + 1);
     assert.deepEqual(calls[1]?.request.args.slice(2), [teamConfigFile(homeLayout(run.home).kit, 'gate'), ALL_HOSTS]);
-    const rest = calls.slice(2);
+    const changes = calls.filter((step) => step.label === 'the install record is changed');
+    assert.deepEqual(changes.map((step) => step.request.args.at(-1)), [homeLayout(run.home).kit]);
+    const rest = calls.slice(2).filter((step) => !changes.includes(step));
     for (const step of rest) assert.equal(step.request.args[0], launcher, step.label);
     assert.equal(calls[0]?.request.args[0], launcher);
     assert.ok(rest.length > 0);
@@ -127,6 +137,31 @@ describe('kit gate', () => {
     );
     assert.deepEqual(hooks[0]?.request.args.slice(1, 5), ['--launcher-entry', 'guard-main', '--launcher-event', 'PreToolUse']);
     assert.match(hooks[0]?.request.input ?? '', /"tool_name":"Bash"/u);
+  });
+
+  it("ends a fresh run on a changed install record, where each AI CLI's guard must block as that CLI reads it", () => {
+    const steps = freshRun(INPUT).steps.slice(-1 - BUILT.hosts.length);
+    assert.deepEqual(steps.map((step) => step.label), ['the install record is changed', ...BUILT.hosts.map((host) => `${host}'s guard on the changed install`)]);
+    const [, claude, codex] = steps;
+    assert.deepEqual([claude?.check(REFUSED), codex?.check(REPLIED)], [undefined, undefined]);
+    assert.match(claude?.check(REPLIED) ?? '', /^claude-code's guard on the changed install: no block by exit 2: exit 0/u);
+    assert.match(codex?.check(REFUSED) ?? '', /^codex-cli's guard on the changed install: no block by a printed reply: exit 2/u);
+    for (const stdout of ['', 'install record changed', '["install record changed"]', '{"deny":"something else"}']) {
+      assert.notEqual(codex?.check(ok(stdout)), undefined, stdout);
+    }
+    assert.notEqual(claude?.check({ status: 2, stdout: '', stderr: 'something else' }), undefined);
+  });
+
+  it('fails a release whose guard lets the call through on a changed install record', () => {
+    const [, first] = brokenSteps(INPUT, '/h', ['codex-cli']);
+    const words = first?.request.args.join(' ');
+    let changed = false;
+    const kit = fakeKit((request) => {
+      if (request.args.some((arg) => arg.includes('listHash'))) changed = true;
+      return changed && request.args.slice(1).join(' ') === words?.split(' ').slice(1).join(' ') ? ok() : undefined;
+    });
+    const report = runGate([freshRun(INPUT)], kit.run, fakeWatch());
+    assert.deepEqual(report.findings, ["fresh 0.564.0: codex-cli's guard on the changed install: no block by a printed reply: exit 0: "]);
   });
 
   it('sets an upgrade run\'s team to the hosts both releases ship, so the older release reads its config', () => {

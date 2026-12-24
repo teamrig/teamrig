@@ -13,6 +13,7 @@ const HOME_MODULE = new URL('../../src/core/home.ts', import.meta.url).href;
  * A stand-in for a release's built CLI at `version`, run as its plugin runs it or, once `kit install` copied it to
  * `<kit home>/bin/teamrig.mjs`, as the kit launcher, which hands each call to the current version's own code. The kit
  * home keeps the installed versions, the current one and every task title added; `fail` names a command that fails.
+ * On a changed `current.json` the launcher blocks every hook call: by a printed reply for Codex CLI, else by exit 2.
  * Like a real release, `add` exits 2 when the team config names a host outside the `hosts` it ships.
  */
 function standIn(version: string, fail: string, hosts: readonly string[]): string {
@@ -32,7 +33,12 @@ const say = (line, code = 0) => {
   console.log(line);
   process.exitCode = code;
 };
-if (self === launcher) {
+if (self === launcher && args[0] === '--launcher-entry' && existsSync(join(kit, 'current.json'))) {
+  const why = 'teamrig: install record changed';
+  console.error(why);
+  if (args.at(-1) === 'codex-cli') console.log(JSON.stringify({ why }));
+  else process.exitCode = 2;
+} else if (self === launcher) {
   process.exitCode = spawnSync(process.execPath, [state.installed[state.current], ...args], { stdio: 'inherit' }).status ?? 1;
 } else if (args[0] === ${JSON.stringify(fail)}) {
   say(args[0] + ' failed on ${version}', 1);
@@ -41,6 +47,7 @@ if (self === launcher) {
   copyFileSync(self, launcher);
   state.installed['${version}'] = self;
   state.current = newest([state.current, '${version}']);
+  writeFileSync(join(kit, 'current'), state.current);
   save();
   say('installed ${version}');
 } else if (args[0] === 'kit' && args[1] === 'use') {
@@ -139,6 +146,9 @@ describe('kit-gate-cli', () => {
     // opencode, which 0.1.0 does not ship, runs on the fresh home alone: the upgraded team names only the shared hosts.
     assert.equal(result.stdout.match(/^ {4}exit 0 opencode's guard hook on 0\.2\.0 \(\d+\.\d s\)$/gm)?.length, 1);
     assert.match(result.stdout, /^ {4}exit 0 codex-cli's guard hook on 0\.1\.0 \(\d+\.\d s\)$/m);
+    // The hosts that read a block from the reply come from the shipped adapters, not from the pins or the stand-in.
+    assert.match(result.stdout, /^ {4}exit 0 codex-cli's guard on the changed install \(\d+\.\d s\)$/m);
+    assert.match(result.stdout, /^ {4}exit 2 claude-code's guard on the changed install \(\d+\.\d s\)$/m);
     assert.match(result.stdout, new RegExp(`^kit-gate: 0\\.2\\.0 installs, upgrades from 0\\.1\\.0 and rolls back, through the kit launcher on ${process.platform}$`, 'm'));
     assert.deepEqual(readdirSync(temp), []);
   });
