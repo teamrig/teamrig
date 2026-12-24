@@ -20,7 +20,7 @@ import { CliHarness, CONFIG_PATH, EVENTS_PATH, TEAM, TEAM_HOME, type CliResult }
 import { hostCalled, SHIPPED_HOST, shippedHost } from '../../testing/host.ts';
 import { rotateRegister } from '../../testing/rotation.ts';
 import { normalisePath } from '../../testing/memory-files.ts';
-import { answersOf, problemsOf, rowsOf, served } from '../../testing/read-answers.ts';
+import { answersOf, problemsOf, publishedReadOf, rowsOf, served } from '../../testing/read-answers.ts';
 import { teamConfigOf, teamHomeOf, teamInboxOf, treeHarness } from '../../testing/team-tree.ts';
 import { WatchedFiles } from '../../testing/watched-files.ts';
 import { USAGE } from '../run.ts';
@@ -1169,18 +1169,14 @@ describe('teamrig read: what could not be read', () => {
 });
 
 describe('publishedSourcesOf', () => {
-  it("serves the team-wide documents at the revisions read answers, tasks with the finished ones of the days it publishes", async () => {
+  it('serves the team-wide documents at the revisions read answers, tasks and meetings with the finished ones of the days it publishes', async () => {
     const kit = new CliHarness();
     const published = await publishedSourcesOf({ finishedWithinDays: null, sinceHours: 24 }, kit.runtime());
 
-    assert.deepEqual([...published.documents.keys()], [...PUBLISHED_DOCUMENTS]);
-    const tasks = published.documents.get('tasks');
-    assert.ok(tasks !== undefined);
-    const read = served(await kit.run([...READ_TASKS, '--finished-within', String(PUBLISHED_FINISHED_WITHIN_DAYS)]));
-    assert.equal(revisionOf(await tasks.parts()), read['revision']);
-    const sessions = published.documents.get('sessions');
-    assert.ok(sessions !== undefined);
-    assert.equal(revisionOf(await sessions.parts()), served(await kit.run(READ_SESSIONS))['revision']);
+    assert.deepEqual([...published.documents.keys()], ['tasks', 'sessions', 'config', 'plan', 'steps', 'meetings', 'replies']);
+    for (const [document, source] of published.documents) {
+      assert.equal(revisionOf(await source.parts()), served(await kit.run(publishedReadOf(document)))['revision'], document);
+    }
   });
 
   it('serves finished tasks as far back as compaction keeps them in the working set', async () => {

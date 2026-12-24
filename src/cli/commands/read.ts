@@ -459,15 +459,16 @@ async function callerTeamOf(
 /**
  * The documents `events --publish` writes for the whole team (T5655), so each tab reads one built copy instead of
  * spawning a `read` of its own. Each is the team-wide view: no owner, no conversation. `inbox` is one session's and
- * `meetings`, `goals`, `history`, `stats`, `replies`, `decisions` and `usage` are read on demand, so none of them is
- * published.
+ * `goals`, `history`, `stats`, `decisions`, `usage` and `owner-batch` are read on demand, so none of them is
+ * published. `meetings` and `replies` (T7898) serve no `validUntil`: what the clock moves in them, a meeting's
+ * `missed` and a reply being late, a reader works out from the times they serve.
  */
-export const PUBLISHED_DOCUMENTS = ['tasks', 'sessions', 'config', 'plan', 'steps'] as const satisfies readonly DocumentName[];
+export const PUBLISHED_DOCUMENTS = ['tasks', 'sessions', 'config', 'plan', 'steps', 'meetings', 'replies'] as const satisfies readonly DocumentName[];
 
 /**
- * How many days back the published `tasks` serves done and dropped tasks, when `--finished-within` names no other:
- * compaction's RETAIN_DAYS, so a tab reading the published copy holds every finished task the working set still has,
- * as a tab asking `read tasks --finished-within` of the same days does (T5999).
+ * How many days back the published `tasks` and `meetings` serve done and dropped ones, when `--finished-within` names
+ * no other: compaction's RETAIN_DAYS, so a tab reading the published copy holds every finished task the working set
+ * still has, as a tab asking `read tasks --finished-within` of the same days does (T5999).
  */
 export const PUBLISHED_FINISHED_WITHIN_DAYS = RETAIN_DAYS;
 
