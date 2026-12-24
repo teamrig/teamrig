@@ -313,7 +313,9 @@ export function queueView(input: QueueViewInput): QueueView {
   function runningOf(share: AwayShare, lane: 'heavy' | 'small', aside: boolean): RunningView {
     const { step, started } = stepOf(share);
     const startedAt = started?.startedAt ?? share.acquiredAt;
-    const minutes = share.request?.maxRunMinutes;
+    // A step fitted to the idle cores runs longer than its share says, which was written before the look (T7734).
+    const asked = share.request?.maxRunMinutes;
+    const minutes = asked === undefined ? undefined : (started?.maxRunMinutes ?? asked);
     const limit = minutes === undefined ? Number.NaN : Date.parse(startedAt) + minutes * 60_000 + awayOf(share, aside);
     return {
       ...step,
