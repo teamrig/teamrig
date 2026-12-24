@@ -4,7 +4,7 @@ import { settingRows } from '../config/settings.ts';
 import type { ServiceRoleConfig } from '../config/types.ts';
 import type { JsonRecord } from '../core/guards.ts';
 import type { OwnerActChange } from './claims.ts';
-import { ownerGateFindings } from './gate-check.ts';
+import { bySignedTime, ownerGateFindings, rolledBackTargets, targetsOf, type DatedChange } from './gate-check.ts';
 
 const SCHEMA: JsonRecord = {
   type: 'object',
@@ -39,6 +39,8 @@ const SCHEMA: JsonRecord = {
 };
 
 const set = (path: string, text: string | undefined): OwnerActChange => ({ kind: 'settings', sets: [{ path, text }] });
+
+const dated = (minute: number, change: OwnerActChange): DatedChange => ({ issuedAt: `2026-12-24T05:${String(minute).padStart(2, '0')}:00.000Z`, change });
 
 function findings(raw: JsonRecord, changes: readonly OwnerActChange[], roles: Readonly<Record<string, ServiceRoleConfig>> = {}): readonly string[] {
   return ownerGateFindings({ changes, rows: settingRows(SCHEMA, raw, []), roles }).map((finding) => finding.target);
@@ -136,5 +138,56 @@ describe('ownerGateFindings', () => {
   it('says what is wrong in words', () => {
     const [finding] = ownerGateFindings({ changes: [set('budget.overAction', 'ask')], rows: settingRows(SCHEMA, { budget: { overAction: 'block' } }, []), roles: {} });
     assert.equal(finding?.text, `budget.overAction is "block", but the owner's key last signed "ask"`);
+  });
+});
+
+describe('bySignedTime', () => {
+  it('orders the changes by when each was signed, whatever order the log holds them in', () => {
+    const older = set('budget.overAction', 'block');
+    const newer = set('budget.overAction', 'ask');
+    assert.deepEqual(bySignedTime([dated(2, newer), dated(1, older)]), [older, newer]);
+  });
+});
+
+describe('targetsOf', () => {
+  it('names each key a settings act sets, and the whole role of a grant or a revoke', () => {
+    const settings: OwnerActChange = { kind: 'settings', sets: [{ path: 'budget.enabled', text: 'true' }, { path: 'budget.overAction', text: 'ask' }] };
+    assert.deepEqual(targetsOf(settings), ['budget.enabled', 'budget.overAction']);
+    assert.deepEqual(targetsOf({ kind: 'grant', role: 'ship', holder: 's-1', commands: [] }), ['serviceRoles.ship']);
+    assert.deepEqual(targetsOf({ kind: 'revoke', role: 'ship', holder: undefined }), ['serviceRoles.ship']);
+  });
+});
+
+describe('rolledBackTargets', () => {
+  const grant: OwnerActChange = { kind: 'grant', role: 'ship', holder: 's-1', commands: ['queue ship'] };
+  const revoke: OwnerActChange = { kind: 'revoke', role: 'ship', holder: 's-1' };
+
+  const targets = (verified: readonly DatedChange[], missing: readonly DatedChange[]): readonly string[] => [...rolledBackTargets(verified, missing)];
+
+  it('gives nothing when no act is missing', () => {
+    assert.deepEqual(targets([dated(1, grant), dated(2, revoke)], []), []);
+  });
+
+  it('gives the role whose revoke is missing', () => {
+    assert.deepEqual(targets([dated(1, grant)], [dated(2, revoke)]), ['serviceRoles.ship']);
+  });
+
+  it('gives the key whose newest set, or whose unset, is missing', () => {
+    assert.deepEqual(targets([dated(1, set('budget.overAction', 'block'))], [dated(2, set('budget.overAction', 'ask'))]), ['budget.overAction']);
+    assert.deepEqual(targets([], [dated(1, set('budget.overAction', undefined))]), ['budget.overAction']);
+  });
+
+  it('weighs the missing acts together, so two of one revoke do not hide each other', () => {
+    assert.deepEqual(targets([dated(1, grant)], [dated(2, revoke), dated(3, revoke)]), ['serviceRoles.ship']);
+  });
+
+  it('gives nothing once the owner signed past the missing act', () => {
+    assert.deepEqual(targets([dated(1, grant), dated(3, revoke)], [dated(2, revoke)]), []);
+    assert.deepEqual(targets([dated(3, set('budget.overAction', 'block'))], [dated(2, set('budget.overAction', 'ask'))]), []);
+  });
+
+  it('gives a role whose holders are the same and whose commands differ', () => {
+    const more: OwnerActChange = { kind: 'grant', role: 'ship', holder: 's-1', commands: ['queue merge'] };
+    assert.deepEqual(targets([dated(1, grant)], [dated(2, more)]), ['serviceRoles.ship']);
   });
 });

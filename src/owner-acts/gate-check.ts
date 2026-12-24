@@ -17,7 +17,7 @@ export interface GateFinding {
   readonly text: string;
 }
 
-/** What the check reads: the verified acts in log order, the team's setting rows, and its service roles. */
+/** What the check reads: the verified acts, oldest first by when each was signed, the team's setting rows, and its service roles. */
 export interface GateCheckInput {
   readonly changes: readonly OwnerActChange[];
   /** The schema's rows read against the team's file; undefined when the schema could not be read, so no key is checked. */
@@ -125,14 +125,58 @@ function roleFindings(roles: Readonly<Record<string, ServiceRoleConfig>>, signed
   return findings;
 }
 
+/** The target for a whole service role, which a revoke changes and a signed act missing from the log may have changed. */
+export function roleTarget(name: string): string {
+  return `serviceRoles.${name}`;
+}
+
 /** The finding's target for a holder of a role: a session id, or `team` for every session. */
 export function roleHolderTarget(name: string, holder: string): string {
-  return `serviceRoles.${name}.holders.${holder}`;
+  return `${roleTarget(name)}.holders.${holder}`;
 }
 
 /** The finding's target for a command a role runs. */
 export function roleCommandTarget(name: string, command: string): string {
-  return `serviceRoles.${name}.commands.${command}`;
+  return `${roleTarget(name)}.commands.${command}`;
+}
+
+/** A signed change and when the owner's key was asked for it: the challenge's own time, which the signature covers. */
+export interface DatedChange {
+  /** ISO 8601 UTC, as the challenge writes it, so text order is time order. */
+  readonly issuedAt: string;
+  readonly change: OwnerActChange;
+}
+
+/** The changes oldest first by when each was signed; acts signed at one instant keep the order given. */
+export function bySignedTime(dated: readonly DatedChange[]): readonly OwnerActChange[] {
+  return dated.toSorted((a, b) => (a.issuedAt === b.issuedAt ? 0 : a.issuedAt < b.issuedAt ? -1 : 1)).map((entry) => entry.change);
+}
+
+/** The parts of the config a change is about: each key it sets, or its whole service role. */
+export function targetsOf(change: OwnerActChange): readonly string[] {
+  return change.kind === 'settings' ? change.sets.map((set) => set.path) : [roleTarget(change.role)];
+}
+
+function sameSetting(path: string, a: Signed, b: Signed): boolean {
+  return a.settings.has(path) === b.settings.has(path) && a.settings.get(path) === b.settings.get(path);
+}
+
+/**
+ * The targets whose signed state differs once the acts the log no longer holds are put back in their place: what
+ * those missing acts still decide. An act the owner has since signed past decides nothing, so it gives no target. The
+ * missing acts are weighed together, as two that say the same would each hide the other's loss.
+ */
+export function rolledBackTargets(verified: readonly DatedChange[], missing: readonly DatedChange[]): ReadonlySet<string> {
+  const held = signedOf(bySignedTime(verified));
+  const whole = signedOf(bySignedTime([...verified, ...missing]));
+  const targets = new Set<string>();
+  for (const path of new Set([...held.settings.keys(), ...whole.settings.keys()])) {
+    if (!sameSetting(path, held, whole)) targets.add(path);
+  }
+  for (const name of new Set([...held.roles.keys(), ...whole.roles.keys()])) {
+    if (!isDeepStrictEqual(held.roles.get(name), whole.roles.get(name))) targets.add(roleTarget(name));
+  }
+  return targets;
 }
 
 /** Every owner-settable key and service role grant the signed acts do not account for, keys first, in schema order. */
