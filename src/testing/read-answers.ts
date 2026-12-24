@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { isRecord, isStringArray, type JsonRecord } from '../core/guards.ts';
 import { EXIT } from '../cli/runtime.ts';
+import { PUBLISHED_FINISHED_WITHIN_DAYS } from '../cli/commands/read.ts';
 import type { CliResult } from './cli-harness.ts';
 
 /** What the specs of `teamrig read` take a run's answers apart with, one file per document sharing them. */
@@ -34,6 +35,15 @@ export function rowsOf(answer: JsonRecord, key: string): JsonRecord[] {
     throw new Error(`the answer has no ${key} list`);
   }
   return rows.filter(isRecord);
+}
+
+/** The documents a publisher serves with the finished ones of the days it publishes. */
+const PUBLISHED_WITH_FINISHED: readonly string[] = ['tasks', 'meetings'];
+
+/** The `teamrig read` whose answer the published copy of `document` is, for a publisher given no `--finished-within`. */
+export function publishedReadOf(document: string): readonly string[] {
+  const days = PUBLISHED_WITH_FINISHED.includes(document) ? ['--finished-within', String(PUBLISHED_FINISHED_WITHIN_DAYS)] : [];
+  return ['read', document, '--json', ...days];
 }
 
 export function problemsOf(answer: JsonRecord): readonly string[] {

@@ -17,7 +17,7 @@ import { FakeFolderSignals } from '../../testing/fake-folder-signals.ts';
 import { FakeStarterWatch } from '../../testing/fake-starter-watch.ts';
 import { FaultyFiles, systemError } from '../../testing/faulty-files.ts';
 import { normalisePath } from '../../testing/memory-files.ts';
-import { rowsOf, served } from '../../testing/read-answers.ts';
+import { publishedReadOf, rowsOf, served } from '../../testing/read-answers.ts';
 import { teamInboxOf } from '../../testing/team-tree.ts';
 import { WatchedFiles } from '../../testing/watched-files.ts';
 import type { Sleep } from '../../core/lock.ts';
@@ -25,7 +25,7 @@ import { runCli } from '../run.ts';
 import { EXIT } from '../runtime.ts';
 import { EVENTS_FALLBACK_MS, EVENTS_PASS_MS, RELOAD_RETRY_PROBLEM } from './events.ts';
 import { BUILD_REST_FACTOR, PLAN_GAP_MS, PUBLISH_GAP_MS, PUBLISH_HEARTBEAT_MS, PUBLISHED_INDEX } from './events-publish.ts';
-import { PUBLISHED_DOCUMENTS, PUBLISHED_FINISHED_WITHIN_DAYS } from './read.ts';
+import { PUBLISHED_DOCUMENTS } from './read.ts';
 
 const EVENTS = ['events', '--json', '--session', 'alpha'] as const;
 const ALPHA_INBOX = teamInboxOf('app', 'alpha');
@@ -468,10 +468,9 @@ describe('teamrig events', () => {
       return parsed;
     }
 
-    /** What `read` answers of a published document now, `tasks` over the days the publisher serves. */
+    /** What `read` answers of a published document now, over the days the publisher serves. */
     async function readOf(kit: CliHarness, document: string): Promise<JsonRecord> {
-      const days = document === 'tasks' ? ['--finished-within', String(PUBLISHED_FINISHED_WITHIN_DAYS)] : [];
-      return served(await kit.run(['read', document, '--json', ...days]));
+      return served(await kit.run(publishedReadOf(document)));
     }
 
     function timedWaits(kit: CliHarness, starters: FakeStarterWatch, steps: readonly Step[]): { readonly sleep: Sleep; readonly asked: number[] } {
@@ -515,6 +514,36 @@ describe('teamrig events', () => {
         documents: revisions,
         inbox,
       });
+    });
+
+    it('publishes a meeting dropped and a reply owed at its next pass (T7898)', async () => {
+      const kit = new CliHarness();
+      const lead = async (...argv: readonly string[]): Promise<void> => {
+        const result = await kit.run([...argv, '--session', 'lead']);
+        assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+      };
+      await lead('meeting', 'schedule', '--meets', 'alpha', '--at', '2030-01-08 14:00', '--about', 'the release plan');
+      const starters = new FakeStarterWatch();
+      const statuses: unknown[][] = [];
+      const owed: number[] = [];
+      const record = async (): Promise<void> => {
+        statuses.push(rowsOf(await jsonAt(kit, join(PUBLISHED, 'meetings.json')), 'meetings').map((meeting) => meeting['status']));
+        owed.push(rowsOf(await jsonAt(kit, join(PUBLISHED, 'replies.json')), 'replies').length);
+      };
+      const { sleep } = waits(starters, [
+        async () => {
+          await record();
+          await lead('meeting', 'drop', 'M1', '--note', 'settled by mail');
+          const clock = { tracker: 'github', repo: 'acme/web', ref: 'gh:acme/web#4', kind: 'bug', owner: 'alpha', title: 'It stops', author: 'stranger', assignedTo: '', since: kit.clock.now() };
+          await kit.files.write(join(TEAM_HOME, 'state', 'replies.json'), JSON.stringify({ v: 2, clocks: [clock] }));
+          kit.clock.advance(PUBLISH_GAP_MS);
+        },
+        record,
+      ]);
+      const [, ...changed] = framesOf(await kit.run(PUBLISH, { starters, sleep }));
+      assert.deepEqual([statuses, owed], [[['scheduled'], ['dropped']], [0, 1]]);
+      // The drop posts to alpha's inbox, whose unread count sessions serves.
+      assert.deepEqual(changed.map((frame) => namedIn(frame)), [['sessions'], ['meetings'], ['replies']]);
     });
 
     it('removes its index and its lock once its starter ends', async () => {
@@ -631,7 +660,7 @@ describe('teamrig events', () => {
       assert.notEqual(entries[1]?.['at'], entries[0]?.['at']);
       const written = files.written().filter((path) => path.endsWith('.json') && !path.endsWith(PUBLISHED_INDEX));
       const rebuilt = written.slice(PUBLISHED_DOCUMENTS.length).map((path) => basename(path, '.json'));
-      assert.deepEqual(rebuilt, ['tasks', 'plan'], 'plan by its validUntil, and tasks, whose window moved with the UTC day');
+      assert.deepEqual(rebuilt, ['tasks', 'meetings', 'plan'], 'plan by its validUntil, and tasks and meetings, whose window moved with the UTC day');
     });
 
     it('builds nothing while nothing changes, and writes its index again at each heartbeat', async () => {
@@ -720,7 +749,7 @@ describe('teamrig events', () => {
         const kit = new CliHarness();
         const { acts } = await actsOf(kit, [moveAll(kit, PLAN_GAP_MS)]);
         const frames = changedOf(acts);
-        assert.deepEqual(frames.map(({ body }) => namedIn(body)), [['tasks'], ['sessions'], ['config'], ['steps'], ['plan']]);
+        assert.deepEqual(frames.map(({ body }) => namedIn(body)), [['tasks'], ['sessions'], ['config'], ['steps'], ['meetings'], ['replies'], ['plan']]);
         for (const frame of frames) {
           const [document] = namedIn(frame.body);
           const revision = revisionIn(frame.body, String(document));
@@ -848,8 +877,7 @@ describe('teamrig events', () => {
         assert.ok(afterSteps !== undefined);
         assert.deepEqual(rowsOf(afterSteps, 'steps'), [], 'migrated config-format step must clear from published steps.json');
         for (const document of PUBLISHED_DOCUMENTS) {
-          const days = document === 'tasks' ? ['--finished-within', String(PUBLISHED_FINISHED_WITHIN_DAYS)] : [];
-          const fresh = served(await kit.run(['read', document, '--json', ...days], { configFormat: NEXT_FORMAT }));
+          const fresh = served(await kit.run(publishedReadOf(document), { configFormat: NEXT_FORMAT }));
           assert.deepEqual(afterDocs.get(document), fresh, document);
         }
       });
