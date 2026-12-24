@@ -79,7 +79,9 @@ slow each other into their time limits, and a test, push or merge step never bes
 `delivery.queue.busyIdleCpuPct` (10) of the CPU is idle), while a merge, a deploy and a step queued with `--exclusive` take the lock and wait for every step sharing the host to
 end, so they run alone. With `admission: serial` a heavy step takes the lock that way too; a team whose own deploy
 tool takes the lock file without first waiting for the shares in `<lock>.shared` to end sets it, so no roll starts
-beside two builds.
+beside two builds. A step that starts on a busy host gets `TEAMRIG_CPU_WORKERS`, the number of processes to run at
+once, and a longer time limit. Have your test runner read it, for example
+`vitest run --maxWorkers=${TEAMRIG_CPU_WORKERS:-8}` in a POSIX shell.
 
 A repository's git hooks can wrap their checks in `teamrig queue`, so a plain `git commit` takes the host lock for
 its hook. A step started under the lock (a hook run by a merge's push, say) runs at once, as part of its

@@ -9118,7 +9118,14 @@ with `every core still taken by ...`); `[]` turns that off. A small step, or a h
 `delivery.queue.busyIdleCpuPct` (10) of the CPU is idle, whatever program keeps it busy (`host CPU 4% idle, 10% needed
 (delivery.queue.busyIdleCpuPct)`), for `delivery.queue.cpuWaitMinutes` (5) at most, one wait for the whole line from
 its first; then steps start anyway, with no new wait for 30 minutes; a step that takes the whole host looks only when no step shares it, and a git hook's step under its own
-step's lock never looks. `busyIdleCpuPct` 0 turns this wait off, `heavyIdleCpuPct` 0 both CPU checks. With `serial`, or with `--exclusive`, it
+step's lock never looks. `busyIdleCpuPct` 0 turns this wait off, `heavyIdleCpuPct` 0 both CPU checks.
+A step of any kind let in while less than `heavyIdleCpuPct` of the CPU was idle is fitted to the idle cores: its
+processes get `TEAMRIG_CPU_WORKERS`, how many to run at once (the host's cores times the idle share, 1 at least), for a
+test runner or build that starts a worker per core to read; teamrig limits nothing itself. As fewer workers take longer,
+its time limit is stretched by cores / workers, 3 times at most, as far as its lock's time left allows and never under
+the usual limit. It prints `few cores are idle: TEAMRIG_CPU_WORKERS=2 asks it to run that many processes at once`. On an
+idler host the variable is unset, also when the shell that queued the step had it. `heavyIdleCpuPct` 0 turns the fit off.
+With `serial`, or with `--exclusive`, it
 takes the lock instead and holds it while it waits for every step sharing the host to end, so a step that must run
 alone still does, and no new share is let in meanwhile; a merge and a deploy always take the whole host this way. It
 gives up, releasing the lock, when no share ended for `waitMinutes`, and its lock is renewed if it had to wait. A share
@@ -9129,7 +9136,8 @@ Then it runs the command in the shell at below-normal CPU priority (nice 10 on P
 inherits, so the owner's terminal and apps win the CPU and the step takes what they leave; a step started at a lower
 priority keeps it. A merge's or deploy's commands and checks run at that priority too. Its output streams as it
 comes, and it kills the command with every process it started
-after `delivery.queue.maxRunMinutes` (45), a `--small` step after `delivery.queue.smallMaxRunMinutes` (10). A
+after `delivery.queue.maxRunMinutes` (45), a `--small` step after `delivery.queue.smallMaxRunMinutes` (10),
+either one longer for a step fitted to few idle cores (above). A
 command that exits by itself also has what it left running ended, so a lasting service belongs outside the queue. The
 time its share is set aside (`teamrig step-away` until `teamrig step-back` takes it back, a merge waiting on its
 pull request's checks) does not count, as the step holds nothing on the host meanwhile. A
@@ -9141,7 +9149,9 @@ it (`kit`), the kind of work it is (`kind`), the task it works for (`task`, when
 register priority as it queued (`priority`, 1 for `p1`; left out when the register lacks the task), when it began to
 wait (`queuedAt`), the host's free memory then (`queueFreeMb`), the ms its wait took by cause (`waits`: `lock`,
 `line`, `draining`, `memory`, `commit`, `freeze`, `check`, `session`, `heavyCap`, `cpu`, `shipSlot`, each one that took time), the
-share of the host's CPU idle in the look that let it in, in percent (`startIdleCpuPct`; left out when no look measured it), and, sampled every
+share of the host's CPU idle in the look that let it in, in percent (`startIdleCpuPct`; left out when no look measured it),
+for a step fitted to few idle cores, the worker count it was given (`cpuWorkers`) and the minutes it, or its first
+command, could run (`maxRunMinutes`), and, sampled every
 `delivery.queue.memorySampleSeconds` (15; 0 samples nothing), the host's free memory as it started (`startFreeMb`),
 the most memory its own process tree held at once (`peakTreeMb`, with `ownPeak: true`), the least free memory the host had (`lowFreeMb`)
 and the CPU time its process tree used, in ms (`cpuMs`),
