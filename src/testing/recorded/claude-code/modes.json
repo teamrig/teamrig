@@ -1,0 +1,128 @@
+{
+  "host": "claude-code",
+  "version": "2.1.358",
+  "platform": "win32",
+  "model": "haiku",
+  "inputs": {
+    "manual": {
+      "session_id": "00000000-0000-4000-8000-000000000001",
+      "transcript_path": "{{home}}/.claude/projects/{{cwd-slug}}/00000000-0000-4000-8000-000000000001.jsonl",
+      "cwd": "{{cwd}}",
+      "prompt_id": "00000000-0000-4000-8000-000000000002",
+      "permission_mode": "default",
+      "effort": {
+        "level": "medium"
+      },
+      "model": "claude-haiku-5-5",
+      "context_window": {
+        "context_window_size": 1000000
+      },
+      "hook_event_name": "PreToolUse",
+      "tool_name": "Read",
+      "tool_input": {
+        "file_path": "{{cwd}}/notes.txt"
+      },
+      "tool_use_id": "toolu_recorded0001"
+    },
+    "acceptEdits": {
+      "session_id": "00000000-0000-4000-8000-000000000003",
+      "transcript_path": "{{home}}/.claude/projects/{{cwd-slug}}/00000000-0000-4000-8000-000000000003.jsonl",
+      "cwd": "{{cwd}}",
+      "prompt_id": "00000000-0000-4000-8000-000000000004",
+      "permission_mode": "acceptEdits",
+      "effort": {
+        "level": "medium"
+      },
+      "model": "claude-haiku-5-5",
+      "context_window": {
+        "context_window_size": 1000000
+      },
+      "hook_event_name": "PreToolUse",
+      "tool_name": "Read",
+      "tool_input": {
+        "file_path": "{{cwd}}/notes.txt"
+      },
+      "tool_use_id": "toolu_recorded0002"
+    },
+    "plan": {
+      "session_id": "00000000-0000-4000-8000-000000000005",
+      "transcript_path": "{{home}}/.claude/projects/{{cwd-slug}}/00000000-0000-4000-8000-000000000005.jsonl",
+      "cwd": "{{cwd}}",
+      "prompt_id": "00000000-0000-4000-8000-000000000006",
+      "permission_mode": "plan",
+      "effort": {
+        "level": "medium"
+      },
+      "model": "claude-sonnet-5-6",
+      "context_window": {
+        "context_window_size": 1000000
+      },
+      "hook_event_name": "PreToolUse",
+      "tool_name": "Read",
+      "tool_input": {
+        "file_path": "{{cwd}}/notes.txt"
+      },
+      "tool_use_id": "toolu_recorded0003"
+    },
+    "auto": {
+      "session_id": "00000000-0000-4000-8000-000000000007",
+      "transcript_path": "{{home}}/.claude/projects/{{cwd-slug}}/00000000-0000-4000-8000-000000000007.jsonl",
+      "cwd": "{{cwd}}",
+      "prompt_id": "00000000-0000-4000-8000-000000000008",
+      "permission_mode": "auto",
+      "effort": {
+        "level": "medium"
+      },
+      "model": "claude-haiku-5-5",
+      "context_window": {
+        "context_window_size": 1000000
+      },
+      "hook_event_name": "PreToolUse",
+      "tool_name": "Read",
+      "tool_input": {
+        "file_path": "{{cwd}}/notes.txt"
+      },
+      "tool_use_id": "toolu_recorded0004"
+    },
+    "dontAsk": {
+      "session_id": "00000000-0000-4000-8000-000000000009",
+      "transcript_path": "{{home}}/.claude/projects/{{cwd-slug}}/00000000-0000-4000-8000-000000000009.jsonl",
+      "cwd": "{{cwd}}",
+      "prompt_id": "00000000-0000-4000-8000-000000000010",
+      "permission_mode": "dontAsk",
+      "effort": {
+        "level": "medium"
+      },
+      "model": "claude-haiku-5-5",
+      "context_window": {
+        "context_window_size": 1000000
+      },
+      "hook_event_name": "PreToolUse",
+      "tool_name": "Read",
+      "tool_input": {
+        "file_path": "{{cwd}}/notes.txt"
+      },
+      "tool_use_id": "toolu_recorded0005"
+    },
+    "bypassPermissions": {
+      "session_id": "00000000-0000-4000-8000-000000000011",
+      "transcript_path": "{{home}}/.claude/projects/{{cwd-slug}}/00000000-0000-4000-8000-000000000011.jsonl",
+      "cwd": "{{cwd}}",
+      "prompt_id": "00000000-0000-4000-8000-000000000012",
+      "permission_mode": "bypassPermissions",
+      "effort": {
+        "level": "medium"
+      },
+      "model": "claude-haiku-5-5",
+      "context_window": {
+        "context_window_size": 1000000
+      },
+      "hook_event_name": "PreToolUse",
+      "tool_name": "Read",
+      "tool_input": {
+        "file_path": "{{cwd}}/notes.txt"
+      },
+      "tool_use_id": "toolu_recorded0006"
+    }
+  }
+}
