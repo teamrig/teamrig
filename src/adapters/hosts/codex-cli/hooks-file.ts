@@ -3,9 +3,10 @@
  *
  * Codex reads a hooks file with every unknown top-level field refused (`HooksFile` in
  * `codex-rs/config/src/hook_config.rs`, tag rust-v0.170.0), so teamrig's own file, with its `modules` key, does not
- * load there at all. A handler is one command line, `command` run by `$SHELL -lc` and `commandWindows` by `cmd /C`
- * (`codex-rs/hooks/src/engine/command_runner.rs`); there is no `args` list and no rewake
- * (`HookHandlerConfig` in `codex-rs/protocol/src/hooks.rs`).
+ * load there at all. A handler is one command line, `command` on Linux and macOS and `commandWindows` on Windows, run
+ * in the session's shell: on Windows that is PowerShell, and `cmd /C` only when Codex names no shell
+ * (`core/src/session/mod.rs` and `hooks/src/engine/command_runner.rs` in `codex-rs`, tag rust-v0.172.0). There is no
+ * `args` list and no rewake (`HookHandlerConfig` in `codex-rs/protocol/src/hooks.rs`).
  *
  * A hooks file that lost a guard on the way would look like a working one, so a source this module does not know in
  * full is refused whole with a reason: a key, an event or a handler field it has no rule for, or a word neither shell
@@ -25,9 +26,9 @@ import { isSharedHookEvent, type SharedHookEvent } from './events.ts';
 /** One command hook as Codex reads it. */
 export interface CodexHookHandler {
   readonly type: 'command';
-  /** The line `$SHELL -lc` runs. */
+  /** The line a POSIX shell runs. */
   readonly command: string;
-  /** The line `cmd /C` runs. */
+  /** The line PowerShell or `cmd /C` runs, so it is written to read the same in both. */
   readonly commandWindows: string;
   /** Seconds. Always written: Codex's own default is 600. */
   readonly timeout: number;
