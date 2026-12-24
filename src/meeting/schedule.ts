@@ -192,6 +192,14 @@ export function isOpenMeeting(meeting: ScheduledMeeting): boolean {
 }
 
 /**
+ * An open meeting, or one ended or dropped at or after `since` (epoch ms). It goes by `changedAt`, which is a finished
+ * meeting's end or drop: one dropped before it started has no end of its own to go by.
+ */
+export function isOpenOrChangedSince(meeting: ScheduledMeeting, since: number): boolean {
+  return isOpenMeeting(meeting) || meeting.changedAt >= since;
+}
+
+/**
  * The booked meeting `session` is in now, which holds its context refresh as the daily meeting holds the lead's
  * (src/refresh/decide.ts `meetingHolds`, T2111) and keeps its tab open through the idle pass (T2542): one started
  * (`meeting start M<n>`) that it is met in or joins, neither ended nor dropped, and under MEETING_LAPSE_MS since its
@@ -255,7 +263,7 @@ export function byTime(meetings: readonly ScheduledMeeting[]): ScheduledMeeting[
 /** The records a write keeps: every open meeting, the finished ones of the last FINISHED_KEEP_DAYS, and the highest id. */
 export function keptMeetings(read: MeetingsRead, now: number): ScheduledMeeting[] {
   const since = now - FINISHED_KEEP_DAYS * MS_PER_DAY;
-  return read.meetings.filter((meeting) => isOpenMeeting(meeting) || meeting.changedAt >= since || idNumber(meeting.id) === read.lastNumber);
+  return read.meetings.filter((meeting) => isOpenOrChangedSince(meeting, since) || idNumber(meeting.id) === read.lastNumber);
 }
 
 /** The team's scheduled meetings, `<state>/meetings.jsonl`. Callers hold the meetings lock around a read and its write. */

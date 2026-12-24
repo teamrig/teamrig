@@ -13,6 +13,7 @@ import { servedBriefOf } from './read-meetings.ts';
 const READ_MEETINGS = ['read', 'meetings', '--json'] as const;
 const MEETINGS_PATH = join(TEAM_HOME, 'state', 'meetings.jsonl');
 const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
 const APP_FOLDER = { team: 'app', home: TEAM_HOME };
 /** A text one of teamrig's own secret shapes matches, built from parts so this file holds none. */
 const SECRET = ['pass', 'word', '=', 'hunter2'].join('');
@@ -134,6 +135,45 @@ describe('teamrig read meetings', () => {
     const above = served(await kit.run([...READ_MEETINGS, '--team', 'web'], { env: { TEAMRIG_TEAM: 'ui' } }));
     assert.deepEqual([meetingsOf(own).map((meeting) => meeting['about']), meetingsOf(above).map((meeting) => meeting['about'])], [['of ui'], ['of web']]);
     assert.notEqual(above['revision'], own['revision']);
+  });
+});
+
+describe('teamrig read meetings --finished-within', () => {
+  async function change(kit: CliHarness, ...args: readonly string[]): Promise<void> {
+    const result = await kit.run(['meeting', ...args, '--session', 'lead']);
+    assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+  }
+
+  it('serves the open meetings and the ones ended or dropped in the window, naming where it starts', async () => {
+    const kit = new CliHarness();
+    await book(kit, 'alpha', '11:00', 'dropped long ago');
+    await book(kit, 'alpha', '12:00', 'dropped before it started');
+    await book(kit, 'bravo', '13:00', 'held and ended');
+    await book(kit, 'bravo', '14:00', 'still open');
+    await change(kit, 'drop', 'M1', '--note', 'settled by mail');
+    kit.clock.advance(3 * DAY_MS);
+    await change(kit, 'drop', 'M2', '--note', 'settled by mail');
+    await change(kit, 'start', 'M3');
+    await change(kit, 'end', 'M3');
+
+    const recent = served(await kit.run([...READ_MEETINGS, '--finished-within', '2']));
+    const open = served(await kit.run(READ_MEETINGS));
+
+    const startOfToday = Math.floor(kit.clock.now() / DAY_MS) * DAY_MS;
+    assert.deepEqual(meetingsOf(recent).map((meeting) => [meeting['id'], meeting['status']]), [['M2', 'dropped'], ['M3', 'done'], ['M4', 'scheduled']]);
+    assert.equal(recent['finishedSince'], new Date(startOfToday - 2 * DAY_MS).toISOString());
+    assert.deepEqual([meetingsOf(open).map((meeting) => meeting['id']), open['finishedSince']], [['M4'], null]);
+  });
+
+  it('gives the window its own revision, which moves when the UTC day turns though no file changed', async () => {
+    const kit = new CliHarness();
+    await book(kit, 'alpha', '14:00', 'the release plan');
+    const open = served(await kit.run(READ_MEETINGS))['revision'];
+    const today = served(await kit.run([...READ_MEETINGS, '--finished-within', '7']))['revision'];
+    assert.equal(served(await kit.run([...READ_MEETINGS, '--finished-within', '7']))['revision'], today);
+    kit.clock.advance(DAY_MS);
+    const tomorrow = served(await kit.run([...READ_MEETINGS, '--finished-within', '7']))['revision'];
+    assert.deepEqual([today === open, tomorrow === today, served(await kit.run(READ_MEETINGS))['revision'] === open], [false, false, true]);
   });
 });
 

@@ -962,7 +962,7 @@ describe('teamrig read: what is asked', () => {
     ['a --max-bytes that is no count', [...READ_TASKS, '--max-bytes', '1MB'], /--max-bytes takes a whole number of bytes, such as 1000000; got "1MB"/],
     ['a --max-bytes of 0', [...READ_TASKS, '--max-bytes', '0'], /--max-bytes takes a whole number of bytes/],
     ['an --after that is no task id', [...READ_TASKS, '--max-bytes', '1000', '--after', '../T1'], /--after takes a task id, such as T12; got "\.\.\/T1"/],
-    ['--finished-within on a run that asks no tasks', [...READ_SESSIONS, '--finished-within', '7'], /--finished-within narrows tasks, and this run does not ask for tasks/],
+    ['--finished-within on a run that asks neither tasks nor meetings', [...READ_SESSIONS, '--finished-within', '7'], /--finished-within narrows tasks and meetings, and this run asks for neither/],
     ['a --finished-within that is no count', [...READ_TASKS, '--finished-within', '7d'], /--finished-within takes whole days, such as 7; got "7d"/],
     ['a --finished-within of 0', [...READ_TASKS, '--finished-within', '0'], /--finished-within takes whole days, such as 7; got "0"/],
   ];

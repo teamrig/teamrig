@@ -72,7 +72,7 @@ export interface ReadRequest {
   readonly range: StatsRange;
   /** The one page of `tasks` asked (`--max-bytes`, `--after`); null serves every task in one answer. */
   readonly page: TasksPage | null;
-  /** How many days back `tasks` serves done and dropped tasks (`--finished-within`); null serves every one. */
+  /** How many days back `tasks` and `meetings` serve finished ones (`--finished-within`); null when the run names none. */
   readonly finishedWithinDays: number | null;
   /** The revision the reader already holds of a document, for each it named with `--unless`. */
   readonly unless: ReadonlyMap<DocumentName, string>;
@@ -182,15 +182,15 @@ export function documentFlagsOf(args: ParsedArgs, documents: readonly DocumentNa
 
 /**
  * `--finished-within <days>`: serve `tasks` with only the done and dropped tasks of the last that many days, so a
- * reader drawing what is in hand does not fold the team's whole past. Refused on a run that does not ask for `tasks`,
- * as `--max-bytes` is.
+ * reader drawing what is in hand does not fold the team's whole past, and `meetings` with the ones ended or dropped in
+ * those days beside the open ones. Refused on a run that asks for neither, as `--max-bytes` is without `tasks`.
  */
 function finishedWithinOf(typed: string | undefined, documents: readonly DocumentName[]): number | null {
   if (typed === undefined) {
     return null;
   }
-  if (!documents.includes('tasks')) {
-    throw new UsageError('--finished-within narrows tasks, and this run does not ask for tasks');
+  if (!documents.includes('tasks') && !documents.includes('meetings')) {
+    throw new UsageError('--finished-within narrows tasks and meetings, and this run asks for neither');
   }
   if (!/^[1-9]\d{0,4}$/.test(typed)) {
     throw new UsageError(`--finished-within takes whole days, such as 7; got "${typed}"`);
