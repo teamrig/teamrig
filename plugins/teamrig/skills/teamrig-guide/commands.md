@@ -3999,12 +3999,12 @@ trackers, as `teamrig replies` lists them. `decisions` is the owner's decisions 
 `teamrig budget --usage` shows each cut. `owner-batch` is the owner's batch that holds the team's waits on the owner, as
 `teamrig decisions` reads it. `budget` is the numbers `teamrig budget` shows. `inbox` is the asking
 session's own inbox. `sessions` is every session of your tree of teams. `meetings` is the team's meetings still
-scheduled or started. `config` is the team's config key by key, and the one document a run with no team is
+scheduled or started, and with `--finished-within` those lately ended or dropped. `config` is the team's config key by key, and the one document a run with no team is
 answered.
 
 Every document carries:
 
-- `interface`: the interface version that wrote it (`1.26`). Ignore fields you do not know: a minor version adds some.
+- `interface`: the interface version that wrote it (`1.27`). Ignore fields you do not know: a minor version adds some.
 - `document`: its name.
 - `revision`: 16 characters that stay the same while the files the document is read from, what you asked and the
   teamrig version stay the same. Compare it with the one you hold to know whether to draw again; it has no other
@@ -4394,7 +4394,7 @@ above it every field is served; for a team beside or below yours, `hire.scope`, 
 `reason` and `launch.text` are `null`. `conversation` is served for your own team's sessions only, and is `null` for
 every other team's.
 
-`meetings` adds `meetings` and `cuts`: the team's meetings still scheduled or started, by time, the rows `teamrig
+`meetings` adds `meetings`, `finishedSince` and `cuts`: the team's meetings still scheduled or started, by time, the rows `teamrig
 meeting list --json` prints. Each is `{ "id", "at", "atText", "minutes", "session", "with", "tasks", "about",
 "brief", "status", "missed" }`: `id` is `M<n>`, `at` the start as a UTC instant and `atText` the same moment in the
 team's zone (a change of the zone changes `revision`), `session` the session met, `with` the others joining and
@@ -4405,6 +4405,9 @@ team's zone (a change of the zone changes `revision`), `session` the session met
   someone's disk is served.
 - `missed` is `true` for a meeting still scheduled when its slot was over. It moves with the clock, which is no part
   of `revision`: with an unchanged revision, work it out yourself from `status`, `at` and `minutes`.
+- `finishedSince` (since interface 1.27) is `null` on a read without `--finished-within <days>`. With it, the meetings
+  that ended or were dropped in the last `days` whole UTC days are served too, as far back as the team's meetings file
+  keeps them, and `finishedSince` is the moment the days count from. The `revision` then moves once a UTC day.
 
 `config` adds `team`, `teams`, `timeZone`, `priorities`, `settings` and `cuts`: what a settings screen reads. `team`
 is the team read and `teams` is empty; `timeZone` is the team's zone (the config's `timeZone`, else the machine's; a
@@ -4464,7 +4467,8 @@ Flags:
 - `--after T<id>`: the page after that task, the `next` the page before gave. It needs `--max-bytes`; an id the
   working set no longer serves is refused, so read again from the first page.
 - `--finished-within <days>`: serves `tasks` with only the done and dropped tasks of the last `days` whole UTC days,
-  1 or more; every other task is served. Giving it without asking `tasks` is a usage error.
+  1 or more; every other task is served. `meetings` then also serves the ones ended or dropped in those days. Giving it
+  while asking neither is a usage error.
 - `--unless <document>=<revision>[,<document>=<revision>...]`: the revision you already hold of a document this run
   asks, one entry a document, in one flag. A document still at that revision is answered `{ "interface", "document",
   "revision", "unchanged": true }` and nothing more, from the stamps of its files alone: nothing is folded, so
@@ -4526,8 +4530,8 @@ Flags:
 - `--task <id>`: the one task your `history` reads ask; refused when `history` is not followed.
 - `--range <days>`: the days your `stats` reads count over, `7d` when left out; refused when `stats` is not
   followed.
-- `--finished-within <days>`: with `--publish`, the days of done and dropped tasks the published `tasks` serves, 8
-  when left out.
+- `--finished-within <days>`: with `--publish`, the days of done and dropped tasks the published `tasks` serves, and
+  of ended and dropped meetings the published `meetings` serves, 8 when left out.
 - `--publish`: also build the team-wide documents once and write them for every program to read (below).
 
 Give the follower the flags you give your reads: a revision counts what was asked, so only then are its revisions
@@ -4535,18 +4539,21 @@ the ones your reads hold.
 
 Publishing for every tab: since interface 1.13 one follower can build the team-wide documents once for every program
 that shows the team, instead of each program running its own `teamrig read`: `teamrig events --json --publish`. It
-follows `tasks`, `sessions`, `config`, `plan` and `steps` of your own team (and your `inbox` too with `--session`),
+follows `tasks`, `sessions`, `config`, `plan`, `steps` and, since interface 1.27, `meetings` and `replies` of your own
+team (and your `inbox` too with `--session`),
 and writes each one, team-wide, to the team's `state/documents/<document>.json`, the same answer `teamrig read
 <document> --json` gives (`tasks` with the done and dropped tasks of the last 8 days, or of the days
-`--finished-within <days>` names). Beside them it writes `index.json`:
+`--finished-within <days>` names, and `meetings` with the ended and dropped ones of the same days). Beside them it writes `index.json`:
 
 - `interface`, `at` (when it was written, a UTC instant) and `publisher` (`pid` and teamrig `version`).
 - `documents`: each published document with the `revision` its file holds and `at`, when that file was built (a UTC
   instant, since interface 1.16); the index is written after the files, so it never names a revision no file holds.
   Read a document's file again once its `revision` or its `at` moved: a document past its `validUntil` is built
   again with the same revision, since the clock is no part of one.
-- `inbox`: each session with its inbox's `revision`. Only the revision is published: read your inbox with `teamrig
-  read inbox --json` once yours moved.
+- `inbox`: each session with its inbox's `revision` and, since interface 1.27, `at`. While the session's tab is open,
+  `state/documents/inbox/<session>.json` holds what `teamrig read inbox --json` answers for it, and `at` is when that
+  file was built. `at` is `null` when no file holds the inbox (no open tab, or the file could not be written): read it
+  with `teamrig read inbox --json` once its revision moved. Neither the file nor reading it marks a line read.
 
 A document is built again only once its revision moved or the clock passed its `validUntil`, and only after a rest since
 its last build: 1 second (`plan`, the costliest, a minute), or three times what that build took when that is longer.
@@ -4558,7 +4565,7 @@ until a new one runs.
 One publisher serves a team: it holds `state/publisher.lock` while it runs, and a second one ends at once with exit
 0 and `ENDED another events --publish serves team <id>; read what it publishes`. A lock whose process is gone, or
 older than 75 seconds, is taken over; a publisher whose lock was taken over ends with `ENDED another events --publish
-took team <id> over`. On its end it removes its index and its lock; the documents stay. `--publish` refuses
+took team <id> over`. On its end it removes its index, the inbox files and its lock; the documents stay. `--publish` refuses
 `--documents`, `--team`, `--owner`, `--conversation`, `--task` and `--range`: it serves one team-wide view of your
 own team.
 
