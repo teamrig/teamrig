@@ -9,6 +9,7 @@ import { SessionRecordStore } from '../sessions/record.ts';
 import { APP, CLAUDE_SESSION, CliHarness, TEAM, TEAM_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { FakePathProbe, FakeProcesses } from '../testing/fake-processes.ts';
+import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { SUB_TEAMS, teamConfigOf, teamHomeOf, teamInboxOf, treeHarness } from '../testing/team-tree.ts';
 import { WakeAsks } from '../wake/asks.ts';
 import { formatIdlePassState, IDLE_ACT_HOLD_MS } from './idle-pass-log.ts';
@@ -181,6 +182,53 @@ describe('inbox add --wake to a session with no running tab that teamrig did not
     await new SessionRecordStore(kit.files, SESSIONS).write('bravo', { hostSession: CLAUDE_SESSION, claudePid: ALPHA_TAB.pid, at: '2030-01-08T08:40:00.000Z' });
     const { result } = await run(kit, WAKE_NOW, ROOM, new FakeProcesses(), { rows: [ALPHA_TAB] });
     assert.match(result.stdout.join('\n'), /^AWAY: alpha has no running tab/m);
+  });
+});
+
+// T7746: a tab its launcher runs whose start hook wrote no record of it (a restore opens every tab at once) is running,
+// as `open` reads it: a wake to it neither reopens a second tab beside it nor tells the sender it is away.
+describe('inbox add --wake to a session whose launcher runs its tab with no record of it (T7746)', () => {
+  /** Alpha's tab as its launcher runs it since 09:00, a Claude Code process its record never named. */
+  const LAUNCHED: ProcessRow = { pid: 6700, parent: 20, bytes: 1, startedMs: Date.parse('2030-01-08T09:00:01.000Z') };
+
+  function launchedAlpha(): FakeSessionProcesses {
+    return new FakeSessionProcesses()
+      .add({ pid: 10, parentPid: 1, name: 'WindowsTerminal.exe', commandLine: 'wt' }, Date.parse('2030-01-08T08:00:00.000Z'))
+      .add({ pid: 20, parentPid: 10, name: 'node.exe', commandLine: 'node C:\\kit\\bin\\session-launch.mjs launch alpha --team app' }, Date.parse('2030-01-08T09:00:00.000Z'))
+      .add({ pid: LAUNCHED.pid, parentPid: 20, name: 'claude.exe', commandLine: 'claude' }, LAUNCHED.startedMs);
+  }
+
+  async function wake(kit: CliHarness, sessionProcesses: FakeSessionProcesses): Promise<Run> {
+    const processes = new FakeProcesses();
+    const options: RunOptions = { processes, platform: 'win32', sessionProcesses, memory: new FakeHostMemory().lists([LAUNCHED], ROOM), probe: new FakePathProbe({ folders: [APP] }) };
+    return { result: await kit.run(WAKE_NOW, options), processes };
+  }
+
+  it('closed by teamrig, then reopened by a restore whose start hook wrote nothing: WAKES, no second reopen', async () => {
+    const kit = await teamWithClosedAlpha();
+    const { result, processes } = await wake(kit, launchedAlpha());
+    assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+    const out = result.stdout.join('\n');
+    assert.match(out, /^WAKES alpha if its tab is idle/m);
+    assert.doesNotMatch(out, /REOPENS|CLOSED/);
+    assert.deepEqual(reopensStarted(processes), []);
+  });
+
+  it('its record names an ended Claude Code, its launcher runs a new one: WAKES, never AWAY', async () => {
+    const kit = await teamWithClosedAlpha(false);
+    await recordAlpha(kit);
+    const { result } = await wake(kit, launchedAlpha());
+    const out = result.stdout.join('\n');
+    assert.match(out, /^WAKES alpha if its tab is idle/m);
+    assert.doesNotMatch(out, /AWAY/);
+  });
+
+  it('no launcher runs it: a closed one still REOPENS, an ended record still says AWAY', async () => {
+    const closed = await wake(await teamWithClosedAlpha(), new FakeSessionProcesses());
+    assert.match(closed.result.stdout.join('\n'), /^REOPENS alpha/m);
+    const away = await teamWithClosedAlpha(false);
+    await recordAlpha(away);
+    assert.match((await wake(away, new FakeSessionProcesses())).result.stdout.join('\n'), /^AWAY: alpha has no running tab/m);
   });
 });
 

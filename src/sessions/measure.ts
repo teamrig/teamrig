@@ -3,11 +3,14 @@ import type { SessionRecord } from './record.ts';
 
 /**
  * A session running in a Claude Code process whose tree holds `treeMb` resident and has committed `committedMb`
- * (undefined where the host does not say, as with `ps`).
+ * (undefined where the host does not say, as with `ps`). `found` says what tells it is the session's: its own start record, or
+ * only the tab its launcher runs (the record then names an ended process, or none), so the record says nothing of
+ * this run: not its conversation, its transcript or when it started.
  */
 export interface RunningPlace {
   readonly id: string;
   readonly state: 'running';
+  readonly found: 'record' | 'launcher';
   readonly claudePid: number;
   readonly treeMb: number;
   readonly committedMb: number | undefined;
@@ -44,19 +47,19 @@ export function measureSessions(
     }
   }
   const byPid = new Map(rows.map((row) => [row.pid, row]));
-  const runningAt = (id: string, claudePid: number): RunningPlace => ({ id, state: 'running', claudePid, treeMb: treeMb(claudePid, rows), committedMb: treeCommittedMb(claudePid, rows) });
+  const runningAt = (id: string, found: RunningPlace['found'], claudePid: number): RunningPlace => ({ id, state: 'running', found, claudePid, treeMb: treeMb(claudePid, rows), committedMb: treeCommittedMb(claudePid, rows) });
   return [...records].map(([id, record]): SessionPlace => {
     if (record !== undefined) {
       const row = byPid.get(record.claudePid);
       const sameProcess = row !== undefined && (row.startedMs === undefined || row.startedMs <= Date.parse(record.at));
       if (sameProcess && owners.get(record.claudePid)?.id === id) {
-        return runningAt(id, record.claudePid);
+        return runningAt(id, 'record', record.claudePid);
       }
     }
     const tab = launched.get(id);
     const tabRow = tab === undefined ? undefined : byPid.get(tab);
     if (tab !== undefined && tabRow !== undefined && !boundElsewhere(owners.get(tab), id, tabRow)) {
-      return runningAt(id, tab);
+      return runningAt(id, 'launcher', tab);
     }
     return record === undefined ? { id, state: 'unrecorded' } : { id, state: 'closed' };
   });

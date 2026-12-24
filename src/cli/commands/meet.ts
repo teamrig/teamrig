@@ -14,7 +14,7 @@ import { asRead, withCardTexts, type CardRead } from '../card-texts.ts';
 import { readRunFiles } from '../hand-step-file.ts';
 import { callerOf } from '../inputs.ts';
 import { findTeam, openKit, requireConfig, rosterOf, sessionIdOf, teamZone, type FoundTeam, type Kit } from '../kit.ts';
-import { runningRecordOf } from '../live-run.ts';
+import { runningSessionOf } from '../live-run.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { teamRanking } from '../team-ranking.ts';
 import { teamRegister } from '../team-register.ts';
@@ -111,7 +111,7 @@ export async function meet(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
   // `--terminal` names where the session's tab is, so it picks the terminal searched for a running tab as well as the
   // one a closed session opens in.
   const terminal = terminalFlag(args.flags.get('terminal')) ?? terminalOf(config, id);
-  if ((await runningRecordOf(runtime, kit.paths, roster.ids, id)) !== undefined) {
+  if ((await runningSessionOf(runtime, kit.paths, roster.ids, id)) !== undefined) {
     const title = sessionDisplay(kit.paths.team, name);
     runtime.out.stdout(focusLine(await focusTab(runtime, terminal, sessionTabTitles(kit.paths.team, name)), name, title));
     runtime.out.stdout(await wakeToMeet(runtime, facts));

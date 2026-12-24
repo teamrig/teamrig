@@ -3,10 +3,10 @@ import type { TeamPaths } from '../core/home.ts';
 import { ADMIT_TTL_MS, AdmitFile } from '../delivery/admit-file.ts';
 import { deliveryPlaces } from '../delivery/places.ts';
 import { headroomFor, tabFloorOf, type Headroom } from '../sessions/headroom.ts';
-import { measureSessions, runningPlaces } from '../sessions/measure.ts';
-import { SessionRecordStore } from '../sessions/record.ts';
+import { runningPlaces } from '../sessions/measure.ts';
 import { TabHolds, tabHoldsDir, type TabHold } from '../sessions/tab-holds.ts';
 import type { CliRuntime } from './runtime.ts';
+import { sessionPlacesOf } from './session-places.ts';
 
 type RoomConfig = Pick<KitConfig, 'delivery' | 'open'>;
 
@@ -16,9 +16,8 @@ type RoomConfig = Pick<KitConfig, 'delivery' | 'open'>;
  * team shares). One process listing and one commit read, about a second each on Windows.
  */
 export async function headroomOf(runtime: CliRuntime, paths: TeamPaths, config: RoomConfig, ids: readonly string[]): Promise<Headroom> {
-  const records = await new SessionRecordStore(runtime.files, paths).readEach(ids);
-  const [rows, commit, loading] = await Promise.all([runtime.memory.processes(), runtime.memory.commit(), tabHoldsOf(runtime, paths, config).live()]);
-  const running = rows === undefined ? [] : runningPlaces(measureSessions(records, rows));
+  const [found, commit, loading] = await Promise.all([sessionPlacesOf(runtime, paths, ids), runtime.memory.commit(), tabHoldsOf(runtime, paths, config).live()]);
+  const running = found === undefined ? [] : runningPlaces(found.places);
   const room = {
     freeMb: runtime.memory.freeMb(),
     commit,

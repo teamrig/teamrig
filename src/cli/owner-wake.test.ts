@@ -12,6 +12,7 @@ import { SessionRecordStore } from '../sessions/record.ts';
 import { APP, CLAUDE_SESSION, CliHarness, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { FakePathProbe, FakeProcesses } from '../testing/fake-processes.ts';
+import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { ok } from '../testing/hired-team.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
 import { teamHomeOf, teamInboxOf, treeHarness } from '../testing/team-tree.ts';
@@ -143,6 +144,20 @@ describe('teamrig owner wake (T2298)', () => {
       assert.deepEqual(ok(await kit.run(['owner', 'wake', 'alpha'], { ...options, host: SESSIONS_ONLY_HOST })).stdout, [WAKES_ALPHA]);
       assert.equal((await wakeLinesOf(kit, 'alpha')).length, 1);
     }
+  });
+
+  it('wakes a tab its launcher runs though its record names an ended Claude Code, opening no second tab beside it (T7746)', async () => {
+    const kit = new CliHarness();
+    await running(kit);
+    const busy = BUSY[0]?.[0] ?? '';
+    const { options, processes } = await hostOf(kit, [{ pid: 6900, parent: 20, bytes: 900 * MB }], `${reply(40_000)}${busy}\n`);
+    const sessionProcesses = new FakeSessionProcesses()
+      .add({ pid: 20, parentPid: 10, name: 'node.exe', commandLine: 'node C:\\kit\\main.js launch alpha --team app' })
+      .add({ pid: 6900, parentPid: 20, name: 'claude.exe', commandLine: 'claude' });
+    // The stale record's transcript reads busy, yet it is another run's: the line is posted all the same.
+    assert.deepEqual(ok(await kit.run(['owner', 'wake', 'alpha'], { ...options, sessionProcesses })).stdout, [WAKES_ALPHA]);
+    assert.deepEqual(processes.started, []);
+    assert.equal((await wakeLinesOf(kit, 'alpha')).length, 1);
   });
 
   it('opens a session that does not run in a new tab, resuming its last Claude Code session, and posts nothing', async () => {
