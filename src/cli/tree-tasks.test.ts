@@ -79,3 +79,27 @@ describe("what retired from a tree's other registers (T5806)", () => {
     assert.equal((await retiredThere(kit, 'ops')).whole, true, 'the tree it left still reads each of its own');
   });
 });
+
+describe('teamrig check: UNKNOWN-TASK (T5806)', () => {
+  it("flags a plan step on an id nobody held, and none on a task that retired from another team's register", async () => {
+    const kit = await finishedInApp(true);
+    const web = { env: { TEAMRIG_TEAM: 'web' } };
+    for (const argv of [
+      ['add', '--title', 'First step', '--description', 'what and why', '--priority', 'p2', '--session', 'lead'],
+      ['add', '--title', 'Second step', '--description', 'what and why', '--priority', 'p2', '--session', 'lead'],
+      ['update', 'T3', '--after', 'T2', '--session', 'lead'],
+    ]) {
+      const result = await kit.run(argv, web);
+      assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+    }
+    // A write refuses an id nobody holds, so the row is one written before it did.
+    const events = kit.files.get(teamEventsOf('web')) ?? '';
+    assert.match(events, /"after":\["T2"\]/);
+    await kit.files.write(teamEventsOf('web'), events.replace('"after":["T2"]', '"after":["T1","T50"]'));
+    const checked = await kit.run(['check', '--all', '--session', 'lead'], web);
+    assert.equal(checked.code, EXIT.ok);
+    const flags = checked.stdout.filter((line) => line.includes('UNKNOWN-TASK'));
+    assert.equal(flags.length, 1, checked.stdout.join('\n'));
+    assert.match(flags[0] ?? '', /planned after T50: name the right task \(update T3 --after <ids>\)/);
+  });
+});

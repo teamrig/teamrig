@@ -15,7 +15,7 @@ import { isUntriaged, type Leaders } from './park.ts';
 import { loopFix, NO_TASKS_ELSEWHERE, pathText, planBand, TaskTree, type RankedPlace, type TasksElsewhere, type TreeRanking } from './tree.ts';
 import { WATCH_USAGE } from './verify.ts';
 import { formatTask } from './views.ts';
-import { allReady, isPeerWait, isReady, unfinishedAfter, waitSpelling, waitsText, type WaitContext, type WaitReason } from './waits.ts';
+import { allReady, isPeerWait, isReady, isUnknown, unfinishedAfter, waitSpelling, waitsText, type WaitContext, type WaitReason } from './waits.ts';
 
 /** In report order: the most urgent first. */
 export const FLAG_KINDS = [
@@ -33,6 +33,7 @@ export const FLAG_KINDS = [
   'FEATURE-READY',
   'ROADMAP-WAITS-ON-LEAD',
   'NO-REASON',
+  'UNKNOWN-TASK',
   'PEER-WAIT',
   'NO-CARD',
   'OWNER-ORDERED',
@@ -124,6 +125,9 @@ export interface Flag {
  *   OVER-PACE (neither held nor counted in the pace) or STALE: its parts do;
  * - NO-REASON: waiting with no reason and not decided, as a line from an older teamrig reads: nothing says what it
  *   waits for;
+ * - UNKNOWN-TASK: waits on, or is planned after, a task nothing knows (isUnknown, waits.ts; T5806): no register of the
+ *   team tree holds it and no retired task had its id, or it is of a tree the team left. It never finishes, so its
+ *   owner names the right task or drops the wait or the step;
  * - NO-CARD: waiting on the owner's decision or approval with no card to decide from (card.ts), as one set before
  *   cards, or while `requireDecisionCard` was off, reads; never with that switch off;
  * - OWNER-ORDERED: a task the owner ordered (its source is `ownerSource`) waiting, or its proof waiting, on the
@@ -208,6 +212,7 @@ export function checkTasks(
     ...waitCycleFlags(task, active, tree),
     ...(isFeatureDoneReady(task, tree.context) ? [{ kind: 'FEATURE-READY' as const, task, detail: `every part (${task.after.join(', ')}) is finished: close it` }] : []),
     ...(task.status === 'waiting' && task.waits.length === 0 && task.decided === null ? [{ kind: 'NO-REASON' as const, task, detail: 'set what it waits for (--waits) or its next status' }] : []),
+    ...unknownTaskFlags(task, tree.context),
     ...noCardFlags(task, config),
     ...ownerOrderedFlags(task, config.ownerSource),
     ...ungatedFlags(task, config),
@@ -219,6 +224,17 @@ export function checkTasks(
     ...(plan === undefined ? [] : planFlags(task, plan, config.ownerSource, tree)),
   ]);
   return [...flags, ...loopFlags(tree)].sort(byFlagKind);
+}
+
+/** UNKNOWN-TASK: one flag a task, naming each unknown id under the link that holds it, with how that link goes. */
+function unknownTaskFlags(task: Task, context: WaitContext): Flag[] {
+  const waits = task.waits.flatMap((reason) => (reason.kind === 'task' && isUnknown(reason.id, context) ? [reason.id] : []));
+  const after = task.after.filter((id) => isUnknown(id, context));
+  const links = [
+    ...(waits.length === 0 ? [] : [`waits on ${waits.join(', ')}: set ${task.id} waiting on the right task (--waits task:<id>), or set its next status`]),
+    ...(after.length === 0 ? [] : [`planned after ${after.join(', ')}: name the right task (update ${task.id} --after <ids>), or clear it (--after none)`]),
+  ];
+  return links.length === 0 ? [] : [{ kind: 'UNKNOWN-TASK', task, detail: `no register here knows the task, so it never finishes; ${links.join('; ')}` }];
 }
 
 /** Orders flags by FLAG_KINDS, most urgent first; the sort is stable, so each kind keeps its own order. */

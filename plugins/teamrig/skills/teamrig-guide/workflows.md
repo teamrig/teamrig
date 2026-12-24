@@ -463,6 +463,8 @@ each flag (full table: [tasks.md](tasks.md#check-flags)):
   --session lead`.
 - `PEER-WAIT`: a task waits on a peer's approval or decision: one inbox line to its owner to wait on that work by
   its task (`set --status waiting --ask <session> --text "<the work>"`).
+- `UNKNOWN-TASK`: a task waits on, or is planned after, an id no task has, so it is held for ever: one inbox line to
+  its owner to name the right task or drop the wait; you may re-plan it yourself (`update --after`).
 - `VERIFY-OVERDUE`: ask the owner whether the proof came: `done` with it, `in-progress` if it failed, or a new date.
 - `VERIFY-BLOCKS`: work waits on a shipped change: one inbox line to its owner to prove it or reopen it.
 - `LOOP`: tasks need each other in a circle, so none can finish: one inbox line to the first one's owner to make
