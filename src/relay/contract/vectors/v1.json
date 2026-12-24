@@ -1,0 +1,166 @@
+{
+  "protocol": 1,
+  "generatedBy": "tools/vectors.ts (npm run vectors)",
+  "homes": [
+    {
+      "name": "a",
+      "seed": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+      "publicKey": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+      "homeId": "ZbYGc9btiEvwHCwiLYKtoHQPKawzVdapJcgfF_R6J7g"
+    },
+    {
+      "name": "b",
+      "seed": "gYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6A",
+      "publicKey": "AgvUJ0RrcjQk2A0srTUro982SdDvj6rgyn6yVEOUGyk",
+      "homeId": "HP3X6mdqwfC_pIcVdK7FPjtlOxAqJoTM7DEjwwCNi8U"
+    },
+    {
+      "name": "c",
+      "seed": "wcLDxMXGx8jJysvMzc7P0NHS09TV1tfY2drb3N3e3-A",
+      "publicKey": "dSnEVtk40rj-kPpsz5FtNGdwpkvLt7UyO2h6zeIM0Aw",
+      "homeId": "8fzINP5keC1Ov9CZczT20AMW3IfX0ouk-hGbETsYs-E"
+    }
+  ],
+  "login": {
+    "challenge": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+    "origin": "https://relay.example",
+    "publicKey": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+    "signedBytes": "AAAAFnRlYW1yaWcgcmVsYXkgdjEgbG9naW4AAAAgQEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8AAAAVaHR0cHM6Ly9yZWxheS5leGFtcGxlAAAAIHm1Vi6P5lT5QHixEuipi6eQH4U65pW-1-DjkQutBJZk",
+    "signature": "QpNk2kGpKeoFKhLEA0SLCOqNB93WAu35OV4T4LSeKtRP4E_SA5DSUbkp0h_Gb1X1x0gYoSPU84fvihRR6NANAg"
+  },
+  "loginRefusals": [
+    {
+      "name": "signed for another relay",
+      "challenge": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+      "origin": "https://relay.example",
+      "publicKey": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+      "signature": "ybJvWzHXpaD-DSbPCTeyLOmiisey9XCGz7yJDyzervch-CcuWKUzjrJa6F7W9ghwUhfVVmPYRdxSI671msiKAA"
+    },
+    {
+      "name": "signed for another challenge",
+      "challenge": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+      "origin": "https://relay.example",
+      "publicKey": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+      "signature": "3JDYCgesL1HzlmzmrM2HguXacsISwhfwg5mimg_bRYcA4HdXfy5Adv8D_4xWX2fu154Unde4NAYYH-54aCYGAw"
+    },
+    {
+      "name": "another home claims the signature",
+      "challenge": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+      "origin": "https://relay.example",
+      "publicKey": "AgvUJ0RrcjQk2A0srTUro982SdDvj6rgyn6yVEOUGyk",
+      "signature": "QpNk2kGpKeoFKhLEA0SLCOqNB93WAu35OV4T4LSeKtRP4E_SA5DSUbkp0h_Gb1X1x0gYoSPU84fvihRR6NANAg"
+    }
+  ],
+  "envelope": {
+    "v": 1,
+    "from": "ZbYGc9btiEvwHCwiLYKtoHQPKawzVdapJcgfF_R6J7g",
+    "to": "HP3X6mdqwfC_pIcVdK7FPjtlOxAqJoTM7DEjwwCNi8U",
+    "epoch": "4OHi4-Tl5uc",
+    "seq": "1",
+    "at": "1765000000000",
+    "sealKey": "ICEiIyQlJicoKSorLC0uLw",
+    "ephemeral": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8",
+    "sealed": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw",
+    "signedBytes": "AAAAGXRlYW1yaWcgcmVsYXkgdjEgZW52ZWxvcGUAAAACAAEAAAAgZbYGc9btiEvwHCwiLYKtoHQPKawzVdapJcgfF_R6J7gAAAAgHP3X6mdqwfC_pIcVdK7FPjtlOxAqJoTM7DEjwwCNi8UAAAAI4OHi4-Tl5ucAAAAIAAAAAAAAAAEAAAAIAAABmvIysgAAAAAQICEiIyQlJicoKSorLC0uLwAAACCgoaKjpKWmp6ipqqusra6vsLGys7S1tre4ubq7vL2-vwAAAEAAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_",
+    "signature": "rNHqmtdwCC4uCyhYKPGMMeHkAzRs4GofhZd67mcVXUUj5YcgJDddNaVzzTRTrJY8o3gMIQ4Hce_XbUG8muyeBg",
+    "bytes": "AAAAAgABAAAAIGW2BnPW7YhL8BwsIi2CraB0DymsM1XWqSXIHxf0eie4AAAAIBz91-pnasHwv6SHFXSuxT47ZTsQKiaEzOwxI8MAjYvFAAAACODh4uPk5ebnAAAACAAAAAAAAAABAAAACAAAAZryMrIAAAAAECAhIiMkJSYnKCkqKywtLi8AAAAgoKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8AAABAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-PwAAAECs0eqa13AILi4LKFgo8Ywx4eQDNGzgah-Fl3ruZxVdRSPlhyAkN101pXPNNFOsljyjeAwhDgdx79dtQbya7J4G"
+  },
+  "envelopeRefusals": [
+    {
+      "name": "cut short",
+      "bytes": "AAAAAgABAAAAIGW2BnPW7YhL8BwsIi2CraB0DymsM1XWqSXIHxf0eie4AAAAIBz91-pnasHwv6SHFXSuxT47ZTsQKiaEzOwxI8MAjYvFAAAACODh4uPk5ebnAAAACAAAAAAAAAABAAAACAAAAZryMrIAAAAAECAhIiMkJSYnKCkqKywtLi8AAAAgoKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8AAABAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-PwAAAECs0eqa13AILi4LKFgo8Ywx4eQDNGzgah-Fl3ruZxVdRSPlhyAkN101pXPNNFOsljyjeAwhDgdx79dtQbya7J4",
+      "refusal": "truncated"
+    },
+    {
+      "name": "a byte after the signature",
+      "bytes": "AAAAAgABAAAAIGW2BnPW7YhL8BwsIi2CraB0DymsM1XWqSXIHxf0eie4AAAAIBz91-pnasHwv6SHFXSuxT47ZTsQKiaEzOwxI8MAjYvFAAAACODh4uPk5ebnAAAACAAAAAAAAAABAAAACAAAAZryMrIAAAAAECAhIiMkJSYnKCkqKywtLi8AAAAgoKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8AAABAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-PwAAAECs0eqa13AILi4LKFgo8Ywx4eQDNGzgah-Fl3ruZxVdRSPlhyAkN101pXPNNFOsljyjeAwhDgdx79dtQbya7J4GAA",
+      "refusal": "trailing"
+    },
+    {
+      "name": "from of 31 bytes",
+      "bytes": "AAAAAgABAAAAH2W2BnPW7YhL8BwsIi2CraB0DymsM1XWqSXIHxf0eie4AAAAIBz91-pnasHwv6SHFXSuxT47ZTsQKiaEzOwxI8MAjYvFAAAACODh4uPk5ebnAAAACAAAAAAAAAABAAAACAAAAZryMrIAAAAAECAhIiMkJSYnKCkqKywtLi8AAAAgoKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8AAABAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-PwAAAECs0eqa13AILi4LKFgo8Ywx4eQDNGzgah-Fl3ruZxVdRSPlhyAkN101pXPNNFOsljyjeAwhDgdx79dtQbya7J4G",
+      "refusal": "length"
+    },
+    {
+      "name": "an empty sealed body",
+      "bytes": "AAAAAgABAAAAIGW2BnPW7YhL8BwsIi2CraB0DymsM1XWqSXIHxf0eie4AAAAIBz91-pnasHwv6SHFXSuxT47ZTsQKiaEzOwxI8MAjYvFAAAACODh4uPk5ebnAAAACAAAAAAAAAABAAAACAAAAZryMrIAAAAAECAhIiMkJSYnKCkqKywtLi8AAAAgoKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8AAAAAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-PwAAAECs0eqa13AILi4LKFgo8Ywx4eQDNGzgah-Fl3ruZxVdRSPlhyAkN101pXPNNFOsljyjeAwhDgdx79dtQbya7J4G",
+      "refusal": "length"
+    },
+    {
+      "name": "a sealed body over 65,536 bytes",
+      "bytes": "AAAAAgABAAAAIGW2BnPW7YhL8BwsIi2CraB0DymsM1XWqSXIHxf0eie4AAAAIBz91-pnasHwv6SHFXSuxT47ZTsQKiaEzOwxI8MAjYvFAAAACODh4uPk5ebnAAAACAAAAAAAAAABAAAACAAAAZryMrIAAAAAECAhIiMkJSYnKCkqKywtLi8AAAAgoKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8AAQABAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-PwAAAECs0eqa13AILi4LKFgo8Ywx4eQDNGzgah-Fl3ruZxVdRSPlhyAkN101pXPNNFOsljyjeAwhDgdx79dtQbya7J4G",
+      "refusal": "length"
+    },
+    {
+      "name": "a signature of 63 bytes",
+      "bytes": "AAAAAgABAAAAIGW2BnPW7YhL8BwsIi2CraB0DymsM1XWqSXIHxf0eie4AAAAIBz91-pnasHwv6SHFXSuxT47ZTsQKiaEzOwxI8MAjYvFAAAACODh4uPk5ebnAAAACAAAAAAAAAABAAAACAAAAZryMrIAAAAAECAhIiMkJSYnKCkqKywtLi8AAAAgoKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8AAABAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-PwAAAD-s0eqa13AILi4LKFgo8Ywx4eQDNGzgah-Fl3ruZxVdRSPlhyAkN101pXPNNFOsljyjeAwhDgdx79dtQbya7J4G",
+      "refusal": "length"
+    }
+  ],
+  "signatureRefusals": [
+    {
+      "name": "seq changed after signing",
+      "bytes": "AAAAAgABAAAAIGW2BnPW7YhL8BwsIi2CraB0DymsM1XWqSXIHxf0eie4AAAAIBz91-pnasHwv6SHFXSuxT47ZTsQKiaEzOwxI8MAjYvFAAAACODh4uPk5ebnAAAACAAAAAAAAAACAAAACAAAAZryMrIAAAAAECAhIiMkJSYnKCkqKywtLi8AAAAgoKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8AAABAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-PwAAAECs0eqa13AILi4LKFgo8Ywx4eQDNGzgah-Fl3ruZxVdRSPlhyAkN101pXPNNFOsljyjeAwhDgdx79dtQbya7J4G",
+      "senderPublicKey": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ"
+    },
+    {
+      "name": "checked against another home",
+      "bytes": "AAAAAgABAAAAIGW2BnPW7YhL8BwsIi2CraB0DymsM1XWqSXIHxf0eie4AAAAIBz91-pnasHwv6SHFXSuxT47ZTsQKiaEzOwxI8MAjYvFAAAACODh4uPk5ebnAAAACAAAAAAAAAABAAAACAAAAZryMrIAAAAAECAhIiMkJSYnKCkqKywtLi8AAAAgoKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8AAABAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-PwAAAECs0eqa13AILi4LKFgo8Ywx4eQDNGzgah-Fl3ruZxVdRSPlhyAkN101pXPNNFOsljyjeAwhDgdx79dtQbya7J4G",
+      "senderPublicKey": "AgvUJ0RrcjQk2A0srTUro982SdDvj6rgyn6yVEOUGyk"
+    }
+  ],
+  "receiver": {
+    "homeId": "HP3X6mdqwfC_pIcVdK7FPjtlOxAqJoTM7DEjwwCNi8U",
+    "version": 1,
+    "now": "1765000060000",
+    "highWater": {
+      "from": "ZbYGc9btiEvwHCwiLYKtoHQPKawzVdapJcgfF_R6J7g",
+      "epoch": "4OHi4-Tl5uc",
+      "seq": "3"
+    }
+  },
+  "receiverCases": [
+    {
+      "name": "the next seq, for b, in its window",
+      "bytes": "AAAAAgABAAAAIGW2BnPW7YhL8BwsIi2CraB0DymsM1XWqSXIHxf0eie4AAAAIBz91-pnasHwv6SHFXSuxT47ZTsQKiaEzOwxI8MAjYvFAAAACODh4uPk5ebnAAAACAAAAAAAAAAEAAAACAAAAZryMrIAAAAAECAhIiMkJSYnKCkqKywtLi8AAAAgoKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8AAABAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-PwAAAEAOUk-d53pfgPnhLhdUESU2isYXSTYsTBMCzRyF25hB2jFI_9I9hsz1b5KeBG8WesWkoFdQx4odxCPcU9w5u3oK",
+      "senderPublicKey": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+      "refusal": null
+    },
+    {
+      "name": "checked with a key whose home id is not from",
+      "bytes": "AAAAAgABAAAAIGW2BnPW7YhL8BwsIi2CraB0DymsM1XWqSXIHxf0eie4AAAAIBz91-pnasHwv6SHFXSuxT47ZTsQKiaEzOwxI8MAjYvFAAAACODh4uPk5ebnAAAACAAAAAAAAAAEAAAACAAAAZryMrIAAAAAECAhIiMkJSYnKCkqKywtLi8AAAAgoKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8AAABAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-PwAAAEAOUk-d53pfgPnhLhdUESU2isYXSTYsTBMCzRyF25hB2jFI_9I9hsz1b5KeBG8WesWkoFdQx4odxCPcU9w5u3oK",
+      "senderPublicKey": "dSnEVtk40rj-kPpsz5FtNGdwpkvLt7UyO2h6zeIM0Aw",
+      "refusal": "sender-key"
+    },
+    {
+      "name": "signed by a for c, re-delivered to b",
+      "bytes": "AAAAAgABAAAAIGW2BnPW7YhL8BwsIi2CraB0DymsM1XWqSXIHxf0eie4AAAAIPH8yDT-ZHgtTr_QmXM09tADFtyH19KLpPoRmxE7GLPhAAAACODh4uPk5ebnAAAACAAAAAAAAAAEAAAACAAAAZryMrIAAAAAECAhIiMkJSYnKCkqKywtLi8AAAAgoKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8AAABAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-PwAAAEDY0Ql-HfZSZfyqGUtSxZSLcX3PvgVVhjnj_79_DDdr41pObKtBQGU0FoYp1h-qNpl4DJ7nUO-ygJ5_YbGGYucH",
+      "senderPublicKey": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+      "refusal": "not-for-me"
+    },
+    {
+      "name": "a version b did not announce",
+      "bytes": "AAAAAgACAAAAIGW2BnPW7YhL8BwsIi2CraB0DymsM1XWqSXIHxf0eie4AAAAIBz91-pnasHwv6SHFXSuxT47ZTsQKiaEzOwxI8MAjYvFAAAACODh4uPk5ebnAAAACAAAAAAAAAAEAAAACAAAAZryMrIAAAAAECAhIiMkJSYnKCkqKywtLi8AAAAgoKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8AAABAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-PwAAAEDcupPFILr0pSK25N1XwxBD4-z7EC46105QLMc8dlGZ1VOVb9QM9I1llwDumlQxqqFsebiR5NBm5VfkOXNk7ScH",
+      "senderPublicKey": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+      "refusal": "version"
+    },
+    {
+      "name": "the seq b already took",
+      "bytes": "AAAAAgABAAAAIGW2BnPW7YhL8BwsIi2CraB0DymsM1XWqSXIHxf0eie4AAAAIBz91-pnasHwv6SHFXSuxT47ZTsQKiaEzOwxI8MAjYvFAAAACODh4uPk5ebnAAAACAAAAAAAAAADAAAACAAAAZryMrIAAAAAECAhIiMkJSYnKCkqKywtLi8AAAAgoKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8AAABAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-PwAAAEB4bvBTBa7fIfB0X57V44NCmeayWYicPt_1h1q9j0gL-KKjhwDKO-UXHNMs7-Us_xFN3xyxKSliOw2o_Ajc5vYA",
+      "senderPublicKey": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+      "refusal": "replayed"
+    },
+    {
+      "name": "at past the mail life plus skew",
+      "bytes": "AAAAAgABAAAAIGW2BnPW7YhL8BwsIi2CraB0DymsM1XWqSXIHxf0eie4AAAAIBz91-pnasHwv6SHFXSuxT47ZTsQKiaEzOwxI8MAjYvFAAAACODh4uPk5ebnAAAACAAAAAAAAAAEAAAACAAAAZrOHfCfAAAAECAhIiMkJSYnKCkqKywtLi8AAAAgoKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8AAABAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-PwAAAEBDJDca_QIAxW2urPK7fUyQrYxqAnkMpkx9OW4Scw7DG41VMI3R-8LEa8zJZRIh1eqpULQNyQVv6CtwUp2ijI4D",
+      "senderPublicKey": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+      "refusal": "stale"
+    },
+    {
+      "name": "at further ahead than the skew",
+      "bytes": "AAAAAgABAAAAIGW2BnPW7YhL8BwsIi2CraB0DymsM1XWqSXIHxf0eie4AAAAIBz91-pnasHwv6SHFXSuxT47ZTsQKiaEzOwxI8MAjYvFAAAACODh4uPk5ebnAAAACAAAAAAAAAAEAAAACAAAAZryPMQhAAAAECAhIiMkJSYnKCkqKywtLi8AAAAgoKGio6SlpqeoqaqrrK2ur7CxsrO0tba3uLm6u7y9vr8AAABAAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-PwAAAEBpiaiGH2CWrEm3OMgQTIcyek7qe9jJwmFLY6b5K_MswIXdLTWfjJV0YE36FKCT-GPNvhGFtrvkKg7DvD1N0BQO",
+      "senderPublicKey": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+      "refusal": "future"
+    }
+  ]
+}
