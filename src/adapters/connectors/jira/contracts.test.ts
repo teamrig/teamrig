@@ -1,4 +1,4 @@
-import { bind, IMPORT_LIST_CONTRACT, TRACKER_CONTRACT, TRACKER_READS_CONTRACT } from '../../../conformance/index.ts';
+import { bind, IMPORT_LIST_CONTRACT, REFS_CONTRACT, TRACKER_CONTRACT, TRACKER_READS_CONTRACT } from '../../../conformance/index.ts';
 import { connectorDeps, portsOf } from '../../../testing/adapter-deps.ts';
 import { describeContracts } from '../../../testing/contracts.ts';
 import { FakeCredentials } from '../../../testing/fake-credentials.ts';
@@ -45,6 +45,10 @@ describeContracts({
         const jira = new JiraWorld('acme', 'ENG');
         return { port: trackerOver(jira), world: jira.importWorld() };
       },
+    }),
+    bind({
+      contract: REFS_CONTRACT,
+      make: () => ({ port: portsOf(adapter, connectorDeps(), { site: 'acme', projects: ['ENG'] }), world: { refPrefix: declaration.refPrefix, repo: 'acme/eng', stranger: 'other/eng' } }),
     }),
   ],
 });

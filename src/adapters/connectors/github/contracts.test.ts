@@ -1,4 +1,4 @@
-import { bind, IMPORT_LIST_CONTRACT, TRACKER_CONTRACT, TRACKER_READS_CONTRACT } from '../../../conformance/index.ts';
+import { bind, IMPORT_LIST_CONTRACT, REFS_CONTRACT, TRACKER_CONTRACT, TRACKER_READS_CONTRACT } from '../../../conformance/index.ts';
 import { connectorDeps, portsOf } from '../../../testing/adapter-deps.ts';
 import { describeContracts } from '../../../testing/contracts.ts';
 import { FakeCredentials, TEST_OWNERS } from '../../../testing/fake-credentials.ts';
@@ -41,6 +41,10 @@ describeContracts({
         const github = new GitHubWorld('acme/web');
         return { port: trackerOver(github), world: github.importWorld() };
       },
+    }),
+    bind({
+      contract: REFS_CONTRACT,
+      make: () => ({ port: portsOf(adapter), world: { refPrefix: declaration.refPrefix, repo: 'acme/web', stranger: 'acme.evil/web' } }),
     }),
   ],
 });
