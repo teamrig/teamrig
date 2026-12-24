@@ -43,6 +43,8 @@ export interface OwnerProofUnavailable {
   readonly why: string;
   /** One act of the person's that mends it, as an instruction; absent where nothing they do would. */
   readonly fix?: string;
+  /** The key store holds a key of the name asked for, so only another name can be made. */
+  readonly keyTaken?: true;
 }
 
 /** Whether an adapter can make and use a key on this system now. */

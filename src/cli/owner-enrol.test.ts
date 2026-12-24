@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { CONFIG_MIGRATIONS, type ConfigFormat } from '../config/migrate.ts';
 import { CONFIG_VERSION } from '../config/types.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
-import { NO_OWNER_PROOF } from '../owner-proof/port.ts';
+import { NO_OWNER_PROOF, type OwnerProofAdapter } from '../owner-proof/port.ts';
 import { teamPaths } from '../core/home.ts';
 import { CliHarness, CONFIG_PATH, KIT, TEAM, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../testing/fake-owner-proof.ts';
 import { NO_SESSION_HOST } from '../testing/host.ts';
 import { ok } from '../testing/hired-team.ts';
-import { DEFAULT_OWNER_KEY, enrolPreviewLine } from './commands/owner-enrol.ts';
+import { DEFAULT_OWNER_KEY, enrolPreviewLine, nextKeyId } from './commands/owner-enrol.ts';
 import { EXIT } from './runtime.ts';
 
 const CURRENT_TEAM: JsonRecord = { ...TEAM, configVersion: CONFIG_VERSION };
@@ -114,6 +114,36 @@ describe('teamrig owner enrol (T6015)', () => {
       assert.equal(kit.files.get(CONFIG_PATH), before);
       ok(await kit.run(words, { ownerProof: () => adapter }));
     }
+  });
+
+  it('names another key in the line to run when that name is taken, a line that then works', async () => {
+    const { kit } = rig();
+    const adapter = fakeOwnerProof(ownerProofWorld());
+    const taken = new Set(['teamrig-owner', 'teamrig-owner-2']);
+    const holding: OwnerProofAdapter = {
+      ...adapter,
+      enrol: (keyId) => (taken.has(keyId) ? Promise.resolve({ kind: 'unavailable', why: 'it is there', fix: 'make one of another name', keyTaken: true }) : adapter.enrol(keyId)),
+    };
+    const options: RunOptions = { ownerProof: () => holding };
+    const lineIn = (result: CliResult): string[] => {
+      const line = /then run teamrig (owner enrol .* --yes) in your own terminal/.exec(result.stdout.join('\n'))?.[1];
+      assert.ok(line !== undefined, result.stdout.join('\n'));
+      return line.split(' ');
+    };
+    const second = lineIn(await kit.run([...ENROL, '--yes'], options));
+    assert.deepEqual(second, [...ENROL, '--key', 'teamrig-owner-2', '--yes']);
+    const third = lineIn(await kit.run(second, options));
+    assert.deepEqual(third, [...ENROL, '--key', 'teamrig-owner-3', '--yes']);
+    ok(await kit.run(third, options));
+  });
+
+  it('keeps the key the person named in the line to run again', async () => {
+    const { kit, options } = rig(ownerProofWorld({ gesture: 'decline' }));
+    assertRefused(await kit.run([...ENROL, '--key', 'laptop', '--yes'], options), /to enrol it later, run teamrig owner enrol --adapter windows-hello --key laptop --yes in your own terminal/);
+  });
+
+  it('counts a taken name up within the longest name a key takes', () => {
+    assert.deepEqual(['a', 'a-9', 'a-2026122500', 'b'.repeat(64)].map(nextKeyId), ['a-2', 'a-10', 'a-2026122500-2', `${'b'.repeat(62)}-2`]);
   });
 
   it('refuses when a key is pinned already, before any gesture', async () => {

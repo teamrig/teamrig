@@ -4,7 +4,7 @@ import type { JsonRecord } from '../../core/guards.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import { enrolmentOnRecord } from '../../owner-proof/enrolment.ts';
 import type { PinnedKey } from '../../owner-proof/pin.ts';
-import { isOwnerProofAdapterId, OWNER_PROOF_ADAPTERS, type KeyedAdapterId, type OwnerProofAdapter, type OwnerProofAdapterId } from '../../owner-proof/port.ts';
+import { isOwnerProofAdapterId, OWNER_PROOF_ADAPTERS, type KeyedAdapterId, type OwnerProofAdapter, type OwnerProofAdapterId, type OwnerProofUnavailable } from '../../owner-proof/port.ts';
 import { refuseUnlessPerson } from '../agent-run.ts';
 import { noPositionals, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { checkedNextConfig, configFileJson, configLockOf, openTeamKit, requireConfig, rewritableConfig, type Kit, type LoadedConfig } from '../kit.ts';
@@ -18,6 +18,9 @@ export const ENROL_BACKUP_NAME = 'owner.enrol';
 
 /** A key name an adapter passes to its system's key store: plain characters only, so no store reads it as anything else. */
 const KEY_NAME = /^[A-Za-z0-9._-]{1,64}$/;
+
+/** The most characters KEY_NAME takes. */
+const KEY_NAME_MAX = 64;
 
 /** The adapters that make a key: every one but `none`. */
 const KEYED_ADAPTERS = OWNER_PROOF_ADAPTERS.filter((id) => id !== 'none').join(', ');
@@ -79,14 +82,28 @@ function pinsInFile(file: JsonRecord): readonly unknown[] {
   return Array.isArray(pins) ? pins : [];
 }
 
-/** The line that makes the owner's key, as the person types it. */
-export function enrolCommand(adapterId: KeyedAdapterId): string {
-  return `${KIT_NAME} owner enrol --adapter ${adapterId} --yes`;
+/** The line that makes the owner's key, as the person types it; it names the key when it is not the default one. */
+export function enrolCommand(adapterId: KeyedAdapterId, keyId: string = DEFAULT_OWNER_KEY): string {
+  const named = keyId === DEFAULT_OWNER_KEY ? '' : ` --key ${keyId}`;
+  return `${KIT_NAME} owner enrol --adapter ${adapterId}${named} --yes`;
 }
 
-/** What the person does after no key was made: the fix where one is known, the line to run again, and the skip. */
-function afterNoKey(adapterId: KeyedAdapterId, fix: string | undefined): string {
-  const again = `${enrolCommand(adapterId)} in your own terminal`;
+/** A key name that ends in a count of up to 4 digits; a longer run of digits, such as a date, is part of the name. */
+const COUNTED_KEY = /^(.+)-(\d{1,4})$/;
+
+/** Another name for a key whose name is taken: `teamrig-owner` gives `teamrig-owner-2`, and that `teamrig-owner-3`. */
+export function nextKeyId(keyId: string): string {
+  const [, stem = keyId, count = '1'] = COUNTED_KEY.exec(keyId) ?? [];
+  const end = `-${Number(count) + 1}`;
+  return `${stem.slice(0, KEY_NAME_MAX - end.length)}${end}`;
+}
+
+/**
+ * What the person does after no key named `keyId` was made: the fix where one is known, the line to run again, which
+ * names another key when that name is taken, and the skip.
+ */
+function afterNoKey(adapterId: KeyedAdapterId, keyId: string, { fix, keyTaken }: OwnerProofUnavailable): string {
+  const again = `${enrolCommand(adapterId, keyTaken === true ? nextKeyId(keyId) : keyId)} in your own terminal`;
   const mend = fix === undefined ? `no fix is known; to try again later, run ${again}` : `fix: ${fix}, then run ${again}`;
   return `${mend}; or skip it: ${KIT_NAME} works without an owner key`;
 }
@@ -121,7 +138,7 @@ export async function ownerEnrol(args: ParsedArgs, runtime: CliRuntime): Promise
   noPositionals(args);
   const adapterId = adapterOf(requiredFlag(args.flags, 'adapter'));
   const keyId = keyIdOf(args.flags.get('key'));
-  const look = await readyEnrolment(runtime, adapterId);
+  const look = await readyEnrolment(runtime, adapterId, keyId);
   if (look.kind !== 'ready') {
     throw new RefusedError(look.why);
   }
@@ -159,7 +176,7 @@ export type EnrolmentLook =
  * The run's team, read for an enrol: refused on a config that cannot be rewritten; held or unavailable as
  * {@link EnrolmentLook} says. Nothing is asked or written.
  */
-export async function readyEnrolment(runtime: CliRuntime, adapterId: KeyedAdapterId): Promise<EnrolmentLook> {
+export async function readyEnrolment(runtime: CliRuntime, adapterId: KeyedAdapterId, keyId: string): Promise<EnrolmentLook> {
   const kit = await openTeamKit(runtime);
   const config: KitConfig = requireConfig(kit, runtime, 'read');
   const load = rewritableConfig(kit);
@@ -170,7 +187,7 @@ export async function readyEnrolment(runtime: CliRuntime, adapterId: KeyedAdapte
   const adapter = runtime.ownerProof(adapterId);
   const readiness = await adapter.readiness();
   if (readiness.kind === 'unavailable') {
-    return { kind: 'unavailable', why: `${adapterId} cannot make a key on this system: ${readiness.why}; ${afterNoKey(adapterId, readiness.fix)}` };
+    return { kind: 'unavailable', why: `${adapterId} cannot make a key on this system: ${readiness.why}; ${afterNoKey(adapterId, keyId, readiness)}` };
   }
   return { kind: 'ready', ready: { kit, config, load, adapterId, adapter } };
 }
@@ -191,10 +208,10 @@ export async function makeOwnerKey(ready: ReadyEnrolment, keyId: string): Promis
     case 'declined':
       return {
         kind: 'not-made',
-        why: `the owner declined ${adapterId}'s prompt, so no key was made and nothing was written; to enrol it later, run ${enrolCommand(adapterId)} in your own terminal; or skip it: ${KIT_NAME} works without an owner key`,
+        why: `the owner declined ${adapterId}'s prompt, so no key was made and nothing was written; to enrol it later, run ${enrolCommand(adapterId, keyId)} in your own terminal; or skip it: ${KIT_NAME} works without an owner key`,
       };
     case 'unavailable':
-      return { kind: 'not-made', why: `${adapterId} made no key: ${outcome.why}; nothing was written; ${afterNoKey(adapterId, outcome.fix)}` };
+      return { kind: 'not-made', why: `${adapterId} made no key: ${outcome.why}; nothing was written; ${afterNoKey(adapterId, keyId, outcome)}` };
   }
 }
 

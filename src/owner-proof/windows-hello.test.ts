@@ -98,7 +98,7 @@ describe('windowsHelloOwnerProof', () => {
   it('says why it is not ready or made no key, with the fix for each reason the person can mend', async () => {
     const mends: readonly (readonly [string, RegExp])[] = [
       ['Windows Hello is not set up for this account', /PIN in Settings > Accounts > Sign-in options/],
-      ['Windows Hello did not make the key: CredentialAlreadyExists', /--key <name>/],
+      ['Windows Hello did not make the key: CredentialAlreadyExists', /a key of that name already/],
       ['Windows Hello did not make the key: SecurityDeviceLocked', /restart Windows/],
     ];
     for (const [why, mend] of mends) {
@@ -108,6 +108,7 @@ describe('windowsHelloOwnerProof', () => {
         assert.ok(outcome.kind === 'unavailable');
         assert.equal(outcome.why, why);
         assert.match(outcome.fix ?? '', mend);
+        assert.equal(outcome.keyTaken, why.endsWith('CredentialAlreadyExists') ? true : undefined);
       }
     }
   });

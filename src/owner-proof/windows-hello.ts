@@ -144,16 +144,15 @@ function unavailable(why: string): { readonly kind: 'unavailable'; readonly why:
  * What the person does about each reason the script gives that they can mend, by the script's own words. A reason not
  * listed (a script that failed or answered out of form) has no fix to name.
  */
-const FIXES: ReadonlyMap<string, string> = new Map([
-  ['Windows Hello is not set up for this account', 'set a Windows Hello PIN in Settings > Accounts > Sign-in options'],
-  ['Windows Hello did not make the key: CredentialAlreadyExists', 'Windows holds a key of that name already, so name another with --key <name>'],
-  ['Windows Hello did not make the key: SecurityDeviceLocked', 'restart Windows, as its security chip is locked after wrong PINs'],
+const FIXES: ReadonlyMap<string, Pick<OwnerProofUnavailable, 'fix' | 'keyTaken'>> = new Map([
+  ['Windows Hello is not set up for this account', { fix: 'set a Windows Hello PIN in Settings > Accounts > Sign-in options' }],
+  ['Windows Hello did not make the key: CredentialAlreadyExists', { fix: 'Windows holds a key of that name already, so make one of another name', keyTaken: true }],
+  ['Windows Hello did not make the key: SecurityDeviceLocked', { fix: 'restart Windows, as its security chip is locked after wrong PINs' }],
 ]);
 
 /** An unavailable answer with the fix its reason has, if any. */
 function withFix(answer: { readonly kind: 'unavailable'; readonly why: string }): OwnerProofUnavailable {
-  const fix = FIXES.get(answer.why);
-  return fix === undefined ? answer : { ...answer, fix };
+  return { ...answer, ...FIXES.get(answer.why) };
 }
 
 /** The PEM a pin keeps for the DER SubjectPublicKeyInfo Windows Hello answered, or why it cannot be pinned. */

@@ -119,7 +119,7 @@ async function repoKeyInputs(runtime: CliRuntime, mode: InputsMode): Promise<Exi
 /** The team read for an enrol, or why its config cannot take one, which install notes rather than fails on. */
 async function enrolmentLookOf(runtime: CliRuntime, adapterId: KeyedAdapterId): Promise<EnrolmentLook | { readonly kind: 'refused'; readonly why: string }> {
   try {
-    return await readyEnrolment(runtime, adapterId);
+    return await readyEnrolment(runtime, adapterId, DEFAULT_OWNER_KEY);
   } catch (error) {
     if (error instanceof RefusedError) {
       return { kind: 'refused', why: error.message };
