@@ -64,6 +64,9 @@ function fakeRunner(input: InstallInput, override?: { readonly arg: string; read
   };
 }
 
+/** The clone's guards took the smokes' longer limit. */
+const STRETCHED = (): undefined => undefined;
+
 describe('installSteps', () => {
   it('clones the source into the home, then runs a bare teamrig from the PATH in the new project', () => {
     const steps = installSteps(inputOf('linux'));
@@ -211,7 +214,7 @@ describe('freshInstall', () => {
     const report = freshInstall(input, run, (root) => {
       read.push(root);
       return MANIFEST;
-    });
+    }, STRETCHED);
     assert.deepEqual(report.findings, []);
     assert.deepEqual(read, [plugin]);
     assert.equal(report.log.length, 16);
@@ -239,7 +242,7 @@ describe('freshInstall', () => {
   it('stops at the first failed step, naming its exit and output, since each step needs the one before', () => {
     const input = inputOf('linux');
     const { calls, run } = fakeRunner(input, { arg: 'create', result: { status: 1, stdout: '', stderr: 'no such project\n' } });
-    const report = freshInstall(input, run, () => assert.fail('no hook runs after a failed step'));
+    const report = freshInstall(input, run, () => assert.fail('no hook runs after a failed step'), STRETCHED);
     assert.deepEqual(report.findings, ['team create: exit 1: no such project']);
     assert.equal(report.log.at(-1), 'exit 1 team create');
     assert.equal(calls.length, 6);
@@ -247,25 +250,41 @@ describe('freshInstall', () => {
 
   it('carries the reading a step shows on its log line, and leaves the line plain when the step prints none', () => {
     const input = inputOf('linux');
-    const shown = freshInstall(input, fakeRunner(input, { arg: 'sessions', result: { status: 0, stdout: 'web idle\nhost: 5120 MB free; commit 40%\n', stderr: '' } }).run, () => MANIFEST);
+    const shown = freshInstall(input, fakeRunner(input, { arg: 'sessions', result: { status: 0, stdout: 'web idle\nhost: 5120 MB free; commit 40%\n', stderr: '' } }).run, () => MANIFEST, STRETCHED);
     assert.deepEqual(shown.findings, []);
     assert.equal(shown.log[12], 'exit 0 sessions, the host memory the queue reads: host: 5120 MB free');
-    const plain = freshInstall(input, fakeRunner(input, { arg: 'sessions', result: { status: 0, stdout: 'MB free, no host line\n', stderr: '' } }).run, () => MANIFEST);
+    const plain = freshInstall(input, fakeRunner(input, { arg: 'sessions', result: { status: 0, stdout: 'MB free, no host line\n', stderr: '' } }).run, () => MANIFEST, STRETCHED);
     assert.equal(plain.log[12], 'exit 0 sessions, the host memory the queue reads');
   });
 
   it('fails a step that exits 0 without the text it must print, and one that could not start', () => {
     const input = inputOf('linux');
-    const quiet = freshInstall(input, fakeRunner(input, { arg: 'inbox', result: { status: 0, stdout: 'READ web: nothing new\n', stderr: '' } }).run, () => MANIFEST);
+    const quiet = freshInstall(input, fakeRunner(input, { arg: 'inbox', result: { status: 0, stdout: 'READ web: nothing new\n', stderr: '' } }).run, () => MANIFEST, STRETCHED);
     assert.deepEqual(quiet.findings, ['inbox read: expected "T2 is yours (p1): Build the signup form" in its output, got "READ web: nothing new"']);
-    const missing = freshInstall(input, fakeRunner(input, { arg: 'clone', result: { status: null, stdout: '', stderr: '' } }).run, () => MANIFEST);
+    const missing = freshInstall(input, fakeRunner(input, { arg: 'clone', result: { status: null, stdout: '', stderr: '' } }).run, () => MANIFEST, STRETCHED);
     assert.deepEqual(missing.findings, ['git clone, no login: exit none']);
+  });
+
+  it('gives the clone\'s guards the longer limit after every step and before any hook, and lists why it could not', () => {
+    const input = inputOf('linux');
+    const { calls, run } = fakeRunner(input);
+    const stretched: string[] = [];
+    let callsBefore = 0;
+    const report = freshInstall(input, run, () => MANIFEST, (root) => {
+      stretched.push(root);
+      callsBefore = calls.length;
+      return 'no limit line';
+    });
+    assert.deepEqual(stretched, [layoutOf(input.home).plugin]);
+    assert.equal(callsBefore, installSteps(input).length);
+    assert.ok(calls.length > callsBefore, 'the hooks still run');
+    assert.deepEqual(report.findings, ['no limit line']);
   });
 
   it('lists every failed hook and a hook not in exec form, and runs the rest', () => {
     const input = inputOf('linux');
     const manifest = { hooks: { ...MANIFEST.hooks, Stop: [{ hooks: [{ type: 'command', command: 'node hook stop' }] }] } };
-    const report = freshInstall(input, fakeRunner(input, { arg: 'session-start', result: { status: 2, stdout: '', stderr: 'boom' } }).run, () => manifest);
+    const report = freshInstall(input, fakeRunner(input, { arg: 'session-start', result: { status: 2, stdout: '', stderr: 'boom' } }).run, () => manifest, STRETCHED);
     assert.equal(report.findings.length, 2);
     assert.match(report.findings[0] ?? '', /^Stop: a hook is not exec form/);
     assert.equal(report.findings[1], 'SessionStart hook (hook session-start): exit 2: boom');

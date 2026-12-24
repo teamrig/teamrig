@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { chmodSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CLIENT_MANIFEST, clientFileHash, clientManifestText } from '../../src/exec/client-integrity.ts';
 import { TempRepo } from '../lib/temp-repo.ts';
 import { PLUGIN_ROOT_VAR, POSIX_LAUNCHER } from './dist-smoke.ts';
+import { GUARD_RUNNER } from './guard-limit.ts';
 
 const CLI = fileURLToPath(new URL('./fresh-install-cli.ts', import.meta.url));
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -65,6 +67,9 @@ process.stdin.on('end', () => process.exit(0));
 
 const LINGER = 'setTimeout(() => undefined, 3000);\n';
 
+/** A stand-in for the built guard runner's limit line. */
+const GUARD_LIMIT = 'export const GUARD_LIMIT_MS = 12_000;\n';
+
 const MANIFEST = JSON.stringify({
   hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'node', args: [`${PLUGIN_ROOT_VAR}/hook.mjs`, 'hook', 'session-start'] }] }] },
 });
@@ -87,6 +92,8 @@ describe('fresh-install-cli', () => {
     repo.write('plugins/teamrig/hook.mjs', hook);
     repo.write('plugins/teamrig/linger.mjs', LINGER);
     repo.write('plugins/teamrig/dist/cli/main.js', main(fail));
+    repo.write(`plugins/teamrig/${GUARD_RUNNER}`, GUARD_LIMIT);
+    repo.write(`plugins/teamrig/${CLIENT_MANIFEST}`, clientManifestText(new Map([[GUARD_RUNNER, clientFileHash(GUARD_LIMIT)]])));
     for (const launcher of LAUNCHERS) {
       repo.write(launcher, readFileSync(join(REPO_ROOT, ...launcher.split('/')), 'utf8'));
     }
