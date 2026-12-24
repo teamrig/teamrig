@@ -254,15 +254,24 @@ function copyOf(from: string, prefix: string): { readonly root: string; readonly
   return { root, repo };
 }
 
+/**
+ * Settles both repos of a template: a commit, and a push into origin.git, otherwise start a detached `git maintenance
+ * run --auto` that goes on after the git call returns and adds and removes files under objects (its maintenance.lock)
+ * while the next copy walks them, which failed that copy with ENOENT (T7886). The copies keep these settings.
+ */
+const SETTLED: readonly (readonly [string, string])[] = [['maintenance.auto', 'false'], ['receive.autoGc', 'false']];
+
 /** The base repo every real-git test starts from: one commit at 0.1.0 and its dist, pushed to no origin yet. */
 const baseTemplate = once((): string => {
   const root = mkdtempSync(join(tmpdir(), 'catch-up-template-'));
   templates.push(root);
-  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', join(root, 'origin.git')]);
+  const origin = join(root, 'origin.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
+  for (const [key, value] of SETTLED) execFileSync('git', ['-C', origin, 'config', key, value]);
   mkdirSync(join(root, 'work'));
   const { git, commitFiles, build } = baseRepo(root);
   git('init', '-q', '-b', 'main');
-  for (const [key, value] of [['user.name', 't'], ['user.email', 't@example.com'], ['commit.gpgsign', 'false'], ['core.hooksPath', join(root, 'no-hooks')], ['core.autocrlf', 'false']] as const) git('config', key, value);
+  for (const [key, value] of [['user.name', 't'], ['user.email', 't@example.com'], ['commit.gpgsign', 'false'], ['core.hooksPath', join(root, 'no-hooks')], ['core.autocrlf', 'false'], ...SETTLED] as const) git('config', key, value);
   git('remote', 'add', 'origin', join(root, 'origin.git'));
   commitFiles({ 'src/a.ts': 'export const a = 1;\n', [KIT]: "export const KIT_VERSION = '0.1.0';\n", [PLUGIN]: '{\n  "name": "teamrig",\n  "version": "0.1.0"\n}\n', 'README.md': '# r\n', [RELEASE]: release('0.0.5') }, 'base');
   build();
@@ -348,6 +357,31 @@ function movedPast(t: { after: (fn: () => void) => void }, change?: MovedPastWor
   const repo = teamrigRepo(t);
   return catchUpOf(repo, moveMainPast(repo, change));
 }
+
+/** The command lines of the git processes one git call in `dir` started, read from git's trace2 events. */
+function gitStarted(root: string, dir: string, ...args: string[]): string[] {
+  const trace = join(mkdtempSync(join(root, 'trace2-')), 'events.json');
+  execFileSync('git', ['-C', dir, ...args], { env: { ...process.env, GIT_TRACE2_EVENT: trace } });
+  return readFileSync(trace, 'utf8').split('\n').filter((line) => line !== '').flatMap((line): string[] => {
+    const event: unknown = JSON.parse(line);
+    return isChildStart(event) ? [event.argv.join(' ')] : [];
+  });
+}
+
+/** A trace2 event that starts a child process, with its command line. */
+function isChildStart(event: unknown): event is { readonly event: 'child_start'; readonly argv: readonly string[] } {
+  if (typeof event !== 'object' || event === null || !('event' in event) || event.event !== 'child_start' || !('argv' in event)) return false;
+  const { argv } = event;
+  return Array.isArray(argv) && argv.every((arg) => typeof arg === 'string');
+}
+
+test('a commit or a push in a template copy starts no git maintenance that would still be at work while the next copy runs (T7886)', (t) => {
+  const repo = teamrigRepo(t, movedPastTemplate().root);
+  const root = join(repo.dir, '..');
+  const started = [...gitStarted(root, repo.dir, 'commit', '-q', '--allow-empty', '-m', 'one more'), ...gitStarted(root, repo.dir, 'push', '-q', 'origin', `HEAD:refs/heads/${HEAD}-again`)];
+  assert.ok(started.some((line) => line.includes('receive-pack')), started.join('\n'));
+  assert.deepEqual(started.filter((line) => line.includes('maintenance') || /\bgc\b/.test(line)), []);
+});
 
 /** The request and deps that catch up the head in `repo` onto the tip in `shas`. */
 function catchUpOf<S extends { readonly tip: string }>(repo: TeamrigRepo, shas: S) {
