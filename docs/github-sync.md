@@ -682,6 +682,8 @@ A pull request that entered the merge queue can still be dropped from it, by a f
 ahead of it. So `pr merge` follows it for `--wait` minutes (1 by default, 0 for not at all, 120 at most), reading
 only, and prints how it ended: `MERGED`, `DROPPED` with GitHub's reason, `MOVED` when its head changed, `CLOSED`, or
 `WAITING` when it is still on its way. A dropped, moved or closed one exits 1; the queue goes on when the wait ends.
+Run `pr merge` with `--wait` again to go on following one that is in the queue already: the approval gates hold, and
+nothing is written. Without `--wait` it is refused.
 
 The answerer (`github.watcher`, else the intake role's holder, else the lead) needs no leader's approval on its own
 task when the pull request is low-risk: at its live head (no carry over a rebase), both commands read every path the

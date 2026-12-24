@@ -2733,13 +2733,14 @@ APPROVED acme/web#12 at d00d5ee
 ### teamrig pr merge
 
 Lands one PR of the team's repositories with the gates of `teamrig pr approve`, also refused while it conflicts with
-its base, is in the merge queue already or any check on its head has not passed (pending, failing or none). Where
+its base, is in the merge queue already (unless `--wait` is given) or any check on its head has not passed (pending, failing or none). Where
 the repository has a merge queue it enters it (`ENQUEUED`), else it is merged by rebase (`MERGED`); both are pinned
 to the head read, so the code host refuses the landing if the head moved since. teamrig reads the checks itself, as a
 token that may bypass the branch's rules skips the code host's own. A queued one is then followed for `--wait`
 minutes, reading only: `MERGED` once it landed, `DROPPED` with the code host's reason when the queue removed it,
 `MOVED` when its head changed, `CLOSED` when it was closed unmerged, or `WAITING` when it is still on its way at the
-end (the queue goes on without the command). Exit 1 when the code host failed or it was dropped, moved or closed, 2
+end (the queue goes on without the command). One in the merge queue already is followed the same way when `--wait` is
+given, after a `QUEUED` line and with nothing written. Exit 1 when the code host failed or it was dropped, moved or closed, 2
 when refused, else 0.
 
 Flags:

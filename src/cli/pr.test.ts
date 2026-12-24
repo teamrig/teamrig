@@ -188,6 +188,55 @@ describe('teamrig pr approve and pr merge (T4817)', () => {
       assert.deepEqual(slept, []);
     });
 
+    describe('on one in the merge queue already', () => {
+      /** Runs pr merge on acme/web#12, queued with an old removal behind it; it stands as `after` says from the first poll on. */
+      async function rejoined(after: PullStandSpec, more: readonly string[], approval?: string | null): Promise<{ readonly result: Awaited<ReturnType<CliHarness['run']>>; readonly gh: FakeGh }> {
+        const old = { id: 'R_0', reason: 'failed_checks' };
+        const gh = standing({ mergeQueue: true, queued: true, removed: old });
+        const kit = await landingKit(approval);
+        const sleep = async (ms: number): Promise<void> => {
+          await kit.clock.sleep(ms);
+          gh.holdsPullStand('acme/web', 12, ghPullStand({ mergeQueue: true, removed: old, ...after }));
+        };
+        const result = await kit.run(['pr', 'merge', 'acme/web#12', '--head', HEAD, ...more], { ...AS_ALPHA, gh, sleep });
+        return { result, gh };
+      }
+
+      it('follows it to its landing and writes nothing', async () => {
+        const { result, gh } = await rejoined({ state: 'MERGED' }, ['--wait', '30']);
+        assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+        assert.deepEqual(result.stdout.slice(-2), [
+          'QUEUED acme/web#12 at aaaaaaa: it is in the merge queue already, so it is only followed',
+          'MERGED acme/web#12 at aaaaaaa',
+        ]);
+        assert.deepEqual(writes(gh), []);
+      });
+
+      it('exits 1 on a new drop, never on the old one', async () => {
+        const dropped = await rejoined({ removed: { id: 'R_1', reason: 'merge_conflict' } }, ['--wait', '30']);
+        assert.equal(dropped.result.code, EXIT.failed);
+        assert.match(dropped.result.stderr.join('\n'), /^DROPPED acme\/web#12 at aaaaaaa from the merge queue: merge_conflict;/u);
+        const still = await rejoined({ queued: true }, ['--wait', '2']);
+        assert.equal(still.result.code, EXIT.ok);
+        assert.match(still.result.stdout.at(-1) ?? '', /^WAITING acme\/web#12 at aaaaaaa: not landed after 2 min/u);
+      });
+
+      it('with --check says it would follow it', async () => {
+        const { result } = await rejoined({}, ['--wait', '30', '--check']);
+        assert.equal(result.code, EXIT.ok);
+        assert.match(result.stdout.at(-1) ?? '', /so pr merge would follow it in the merge queue; nothing was written$/u);
+      });
+
+      it('refuses it with --wait 0, or with no approval of its head', async () => {
+        const none = await rejoined({}, ['--wait', '0']);
+        assert.equal(none.result.code, EXIT.refused);
+        assert.match(none.result.stdout.join('\n'), /already in the merge queue: give --wait <minutes> to follow it there/u);
+        const unapproved = await rejoined({}, ['--wait', '30'], null);
+        assert.equal(unapproved.result.code, EXIT.refused);
+        assert.deepEqual(writes(unapproved.gh), []);
+      });
+    });
+
     for (const bad of ['121', '1.5', 'soon']) {
       it('takes no --wait ' + bad + ', and queues nothing', async () => {
         const { result, gh } = await followed({}, '--wait', bad);
@@ -202,7 +251,7 @@ describe('teamrig pr approve and pr merge (T4817)', () => {
     const gh = standing({ mergeQueue: true });
     const result = await (await landingKit()).run(['pr', 'merge', 'acme/web#12', '--head', HEAD, '--check'], { ...AS_ALPHA, gh });
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
-    assert.equal(result.stdout.at(-1), 'CHECK acme/web#12 at aaaaaaa: every gate passes, so pr merge would add to the merge queue it; nothing was written');
+    assert.equal(result.stdout.at(-1), 'CHECK acme/web#12 at aaaaaaa: every gate passes, so pr merge would add it to the merge queue; nothing was written');
     assert.deepEqual(writes(gh), []);
   });
 
