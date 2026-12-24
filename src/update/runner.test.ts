@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeHooks } from '../testing/fake-hooks.ts';
 import { shippedPlugin } from '../testing/shipped-plugin.ts';
-import { APPLY_TIMEOUT_MS, applyUpdate, GIT_TIMEOUT_MS, hookGit, runSteps } from './runner.ts';
+import { APPLY_TIMEOUT_MS, applyUpdate, GIT_TIMEOUT_MS, hookGit, runPlanned, runSteps } from './runner.ts';
 
 describe('hookGit', () => {
   it('answers git stdout on exit 0, without the variables that redirect git and with no login prompt', async () => {
@@ -67,5 +67,46 @@ describe('runSteps', () => {
       step: 'agent plugin install teamrig@teamrig',
       said: 'not found',
     });
+  });
+});
+
+describe('runPlanned', () => {
+  const program = { command: '/bin/agent', prefix: [] };
+
+  it('plans again after each step, so a later step follows what an earlier one changed', async () => {
+    let listed: string | undefined;
+    const hooks = new FakeHooks().answer(['/bin/agent', 'add', 'owner/kit'], {
+      during: async () => {
+        listed = 'its-own-name';
+      },
+    });
+    const plan = async (): Promise<readonly (readonly string[])[]> => [...(listed === undefined ? [['add', 'owner/kit']] : []), ['install', `ui@${listed ?? 'guessed'}`]];
+    assert.deepEqual(await runPlanned({ hooks, env: {}, program, name: 'agent', cwd: '/home' }, plan), { ok: true });
+    assert.deepEqual(hooks.commands, ['/bin/agent add owner/kit', '/bin/agent install ui@its-own-name']);
+  });
+
+  it('runs each step once, in order, when the plan never changes', async () => {
+    const hooks = new FakeHooks();
+    const plan = async (): Promise<readonly (readonly string[])[]> => [['add'], ['install'], ['add']];
+    assert.deepEqual(await runPlanned({ hooks, env: {}, program, name: 'agent', cwd: '/home' }, plan), { ok: true });
+    assert.deepEqual(hooks.commands, ['/bin/agent add', '/bin/agent install']);
+  });
+
+  it('stops at the first step that fails, planning no further', async () => {
+    let plans = 0;
+    const hooks = new FakeHooks().answer(['/bin/agent', 'install'], { lines: ['not found'], end: 1 });
+    const plan = async (): Promise<readonly (readonly string[])[]> => {
+      plans += 1;
+      return [['install'], ['uninstall']];
+    };
+    assert.deepEqual(await runPlanned({ hooks, env: {}, program, name: 'agent', cwd: '/home' }, plan), { ok: false, step: 'agent install', said: 'not found' });
+    assert.deepEqual(hooks.commands, ['/bin/agent install']);
+    assert.equal(plans, 1);
+  });
+
+  it('runs nothing for an empty plan', async () => {
+    const hooks = new FakeHooks();
+    assert.deepEqual(await runPlanned({ hooks, env: {}, program, name: 'agent', cwd: '/home' }, async () => []), { ok: true });
+    assert.deepEqual(hooks.ran, []);
   });
 });
