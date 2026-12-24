@@ -629,8 +629,9 @@ describe('teamrig events', () => {
       assert.equal(after?.['at'], new Date(kit.clock.now()).toISOString());
       assert.deepEqual(entries[1], { document: 'plan', revision: before?.['revision'], at: after?.['at'] }, 'the index marks the build');
       assert.notEqual(entries[1]?.['at'], entries[0]?.['at']);
-      const rebuilt = files.written().filter((path) => path.endsWith('.json') && !path.endsWith(PUBLISHED_INDEX));
-      assert.equal(rebuilt.length, PUBLISHED_DOCUMENTS.length + 1, `only plan is built again: ${rebuilt.join(', ')}`);
+      const written = files.written().filter((path) => path.endsWith('.json') && !path.endsWith(PUBLISHED_INDEX));
+      const rebuilt = written.slice(PUBLISHED_DOCUMENTS.length).map((path) => basename(path, '.json'));
+      assert.deepEqual(rebuilt, ['tasks', 'plan'], 'plan by its validUntil, and tasks, whose window moved with the UTC day');
     });
 
     it('builds nothing while nothing changes, and writes its index again at each heartbeat', async () => {
