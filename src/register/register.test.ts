@@ -416,7 +416,7 @@ describe('Register on a rotated log', () => {
   it('reads the working set, and the whole history on demand', async () => {
     const { register } = await rotated();
     const working = await register.snapshot();
-    assert.deepEqual([[...working.state.tasks.keys()], working.retired], [['T2'], { count: 1, lastWeek: null }]);
+    assert.deepEqual([[...working.state.tasks.keys()], working.retired], [['T2'], { count: 1, lastWeek: null, tombstones: new Map([['T1', { id: 'T1', status: 'done', week: null }]]) }]);
     const history = await register.history();
     assert.deepEqual([[...history.state.tasks.keys()], history.retired], [['T1', 'T2'], null]);
   });

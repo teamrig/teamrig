@@ -77,7 +77,7 @@ describe('lacksEventsOf', () => {
   });
 
   it('sends a task the working set lacks to the history once tasks were left to the archive', () => {
-    const working = { ...whole, retired: { count: 3, lastWeek: null } };
+    const working = { ...whole, retired: { count: 3, lastWeek: null, tombstones: null } };
     assert.equal(lacksEventsOf(working, 'T7'), true);
     assert.equal(lacksEventsOf(working, 'T1'), false, 'a held task with no event window has its events here');
   });

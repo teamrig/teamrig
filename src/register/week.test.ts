@@ -25,14 +25,14 @@ describe('currentWeekOf', () => {
 
   it('is the current week of the tasks read when nothing is retired, or nothing newer is', () => {
     assert.equal(currentWeekOf(withTasks(['2030-01-07', null], null), NOW, TimeZone.UTC), '2030-01-07');
-    assert.equal(currentWeekOf(withTasks(['2030-01-07'], { count: 2, lastWeek: '2029-12-31' }), NOW, TimeZone.UTC), '2030-01-07');
-    assert.equal(currentWeekOf(withTasks([null], { count: 2, lastWeek: null }), NOW, TimeZone.UTC), null);
+    assert.equal(currentWeekOf(withTasks(['2030-01-07'], { count: 2, lastWeek: '2029-12-31', tombstones: null }), NOW, TimeZone.UTC), '2030-01-07');
+    assert.equal(currentWeekOf(withTasks([null], { count: 2, lastWeek: null, tombstones: null }), NOW, TimeZone.UTC), null);
   });
 
   it('is the newest week of the retired tasks when no task read is in a newer one that has started', () => {
-    assert.equal(currentWeekOf(withTasks([null], { count: 1, lastWeek: '2029-12-31' }), NOW, TimeZone.UTC), '2029-12-31');
-    assert.equal(currentWeekOf(withTasks(['2029-12-24', '2099-01-05'], { count: 1, lastWeek: '2029-12-31' }), NOW, TimeZone.UTC), '2029-12-31');
-    assert.equal(currentWeekOf(withTasks([], { count: 1, lastWeek: '2099-01-05' }), NOW, TimeZone.UTC), null, 'a week that has not started');
+    assert.equal(currentWeekOf(withTasks([null], { count: 1, lastWeek: '2029-12-31', tombstones: null }), NOW, TimeZone.UTC), '2029-12-31');
+    assert.equal(currentWeekOf(withTasks(['2029-12-24', '2099-01-05'], { count: 1, lastWeek: '2029-12-31', tombstones: null }), NOW, TimeZone.UTC), '2029-12-31');
+    assert.equal(currentWeekOf(withTasks([], { count: 1, lastWeek: '2099-01-05', tombstones: null }), NOW, TimeZone.UTC), null, 'a week that has not started');
   });
 });
 

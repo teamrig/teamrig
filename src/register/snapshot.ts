@@ -3,6 +3,7 @@ import { EVENT_VERSION, parseEvent, type RegisterEvent } from './events.ts';
 import { foldEvents, type RegisterState, type Task } from './fold.ts';
 import { parseMarker } from './marker.ts';
 import { TASK_ID } from './model.ts';
+import type { Tombstone } from './tombstones.ts';
 
 /**
  * Reading the register from its log's text, with no file system: the half of the store a viewer
@@ -37,6 +38,11 @@ export interface RetiredTasks {
   readonly count: number;
   /** The newest week plan among them, or null: a plan for this week or an earlier one needs the history. */
   readonly lastWeek: string | null;
+  /**
+   * What the snapshot says of each of them by id, but those that moved to another team (tombstones.ts); null when a
+   * teamrig before tombstones wrote it, so an id it lacks may be a finished task's.
+   */
+  readonly tombstones: ReadonlyMap<string, Tombstone> | null;
 }
 
 /**

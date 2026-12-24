@@ -8,6 +8,7 @@ import { snapshotHeaderRecord, type SnapshotHeader } from './layout.ts';
 import { TASK_LINES_LAYOUT_VERSION } from './marker.ts';
 import type { EventLogRead, RegisterSnapshot } from './snapshot.ts';
 import { taskLineRecord } from './task-line.ts';
+import { tombstoneOf, type Tombstone } from './tombstones.ts';
 
 /**
  * How long a finished task stays in the working set: a week plan, its review and a day more. The pane
@@ -81,6 +82,16 @@ function windowStart(source: RegisterSnapshot, now: number): string {
   return held !== undefined && Date.parse(held) > Date.parse(start) ? held : start;
 }
 
+/**
+ * The tombstones of every task retired by now: those `source` holds and those of `retiring`. null when `source` left
+ * tasks to the archive unnamed: a partial list would call those unknown, so the list starts from the history
+ * (rotate.ts).
+ */
+function tombstonesAfter(source: RegisterSnapshot, retiring: readonly Task[]): readonly Tombstone[] | null {
+  const before = source.retired === null ? [] : source.retired.tombstones?.values();
+  return before === undefined ? null : [...before, ...retiring.map(tombstoneOf)].sort((a, b) => taskNumber(a.id) - taskNumber(b.id));
+}
+
 /** The fold `source.read.events` goes on from: its window's tasks, or nothing when it holds every event. */
 function foldStart(source: RegisterSnapshot): RegisterFold {
   return source.window === null ? new RegisterFold() : new RegisterFold({ tasks: source.window.tasks, orphans: 0, nextId: 'T1', moved: new Map() });
@@ -97,7 +108,8 @@ function foldStart(source: RegisterSnapshot): RegisterFold {
  * body above all, and the history keeps it for the readers that print it, while an event of the window that gives
  * one keeps it as written, so a task holds its text whole until that event leaves the window. The orphans among the
  * events left out are counted in the header. A task that moved to another team retires at once, whatever its age,
- * with its moved line: the other team's register holds it, and the history still says where it went.
+ * with its moved line: the other team's register holds it, and the history still says where it went. Each other task
+ * it retires leaves a tombstone in the header (tombstones.ts).
  * `source` must hold in `read.events` exactly the events its state folds from on top of its window (a
  * working-set or a history read), and hold no line from a newer teamrig's format or status: those are no events,
  * so the snapshot would drop them, and such a log is never compacted (rotate.ts).
@@ -136,6 +148,7 @@ export function compactRegister(source: RegisterSnapshot, options: CompactionOpt
     newestVersion: source.read.newestVersion,
     retired: (source.retired?.count ?? 0) + retiredIds.size,
     retiredLastWeek: newestWeek([source.retired?.lastWeek ?? null, ...retiring.map((task) => task.week)]),
+    tombstones: tombstonesAfter(source, retiring),
     at: options.now.toISOString(),
   };
   const taskLines = lined.map((task) => toJsonlLine(taskLineRecord(TASK_LINES_LAYOUT_VERSION, cutTask(task))));
