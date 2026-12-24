@@ -1,6 +1,22 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { branchTaskOf } from './branch-task.ts';
+import { branchTaskOf, folderTaskOf } from './branch-task.ts';
+
+describe('folderTaskOf', () => {
+  it('reads the task a worktree folder is named for, after a type or another word too, the first id counting', () => {
+    assert.equal(folderTaskOf('t4-parser'), 'T4');
+    assert.equal(folderTaskOf('fix-t12-parser'), 'T12');
+    assert.equal(folderTaskOf('proof-T12-old-code-t5'), 'T12');
+    assert.equal(folderTaskOf('app-t4'), 'T4');
+  });
+
+  it('finds none in a folder named for no task', () => {
+    assert.equal(folderTaskOf('main'), undefined);
+    assert.equal(folderTaskOf('fix-t4parser'), undefined);
+    assert.equal(folderTaskOf('fix-xt4-parser'), undefined);
+    assert.equal(folderTaskOf('fix-t05-parser'), undefined);
+  });
+});
 
 describe('branchTaskOf', () => {
   it('reads the task a branch is named for', () => {

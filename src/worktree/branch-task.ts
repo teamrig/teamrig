@@ -8,3 +8,12 @@ export function branchTaskOf(branch: string | undefined): string | undefined {
   const digits = branch === undefined ? undefined : /(?:^|\/)t([1-9]\d*)(?:[-/]|$)/i.exec(branch)?.[1];
   return digits === undefined ? undefined : `T${digits}`;
 }
+
+/**
+ * The task the folder of a worktree on a detached HEAD is for, as no branch tells it: `teamrig worktree add` names the
+ * folder after the branch with `-` for `/`, so the id may follow a type, as in `fix-t12-parser`; the first id counts.
+ */
+export function folderTaskOf(folder: string): string | undefined {
+  const digits = /(?:^|-)t([1-9]\d*)(?:-|$)/i.exec(folder)?.[1];
+  return digits === undefined ? undefined : `T${digits}`;
+}
