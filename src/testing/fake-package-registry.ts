@@ -4,6 +4,8 @@ import type { Advisory, PackageDoc, PackageRegistry } from '../package-guard/reg
 export interface FakePackage {
   readonly distTags?: Readonly<Record<string, string>>;
   readonly published: Readonly<Record<string, string>>;
+  /** The license a version declares, '' for none; a version left out here is MIT. */
+  readonly licenses?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -26,6 +28,10 @@ export class FakePackageRegistry implements PackageRegistry {
         {
           distTags: new Map(Object.entries(spec.distTags ?? {})),
           published: new Map(Object.entries(spec.published).map(([version, time]) => [version, Date.parse(time)])),
+          licenses: new Map(Object.keys(spec.published).flatMap((version) => {
+            const license = spec.licenses?.[version] ?? 'MIT';
+            return license === '' ? [] : [[version, license] as const];
+          })),
         },
       ]),
     );

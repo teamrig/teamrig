@@ -1,18 +1,22 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { allowedLicensesOf, declaredLicenseOf, licenseProblem } from './licenses.ts';
+import { allowedLicensesOf, declaredLicenseOf, licenseProblem, packageLicenseProblem } from './licenses.ts';
 
 const ALLOWED = ['MIT', 'ISC', 'Apache-2.0'];
 
+function whyNot(declared: string | undefined, allowed: readonly string[]): string | undefined {
+  return licenseProblem(declared, allowed)?.why;
+}
+
 function assertAllowed(declared: readonly string[], allowed: readonly string[] = ALLOWED): void {
   for (const text of declared) {
-    assert.equal(licenseProblem(text, allowed), undefined, text);
+    assert.equal(whyNot(text, allowed), undefined, text);
   }
 }
 
 function assertNotAllowed(declared: readonly string[], allowed: readonly string[] = ALLOWED): void {
   for (const text of declared) {
-    assert.equal(licenseProblem(text, allowed), `its license, ${text}, is not an allowed one`, text);
+    assert.equal(whyNot(text, allowed), `its license, ${text}, is not an allowed one`, text);
   }
 }
 
@@ -48,16 +52,16 @@ describe('licenseProblem', () => {
 
   it('refuses a missing license, UNLICENSED and a pointer to a file, each with its own reason', () => {
     for (const none of [undefined, '', '  ']) {
-      assert.equal(licenseProblem(none, ALLOWED), 'it declares no license');
+      assert.equal(whyNot(none, ALLOWED), 'it declares no license');
     }
-    assert.equal(licenseProblem('UNLICENSED', ALLOWED), 'it is marked UNLICENSED, which grants no right to use it');
+    assert.equal(whyNot('UNLICENSED', ALLOWED), 'it is marked UNLICENSED, which grants no right to use it');
     for (const file of ['SEE LICENSE IN LICENSE.md', 'see licence in MIT']) {
-      assert.equal(licenseProblem(file, ALLOWED), 'it names a license file (SEE LICENSE IN), not a license');
+      assert.equal(whyNot(file, ALLOWED), 'it names a license file (SEE LICENSE IN), not a license');
     }
   });
 
   it('never allows UNLICENSED, though the list names it, but takes the other side of its OR', () => {
-    assert.notEqual(licenseProblem('UNLICENSED', ['UNLICENSED']), undefined);
+    assert.notEqual(whyNot('UNLICENSED', ['UNLICENSED']), undefined);
     assertNotAllowed(['(UNLICENSED)', 'MIT AND UNLICENSED'], ['MIT', 'UNLICENSED']);
     assertAllowed(['MIT OR UNLICENSED']);
   });
@@ -65,18 +69,41 @@ describe('licenseProblem', () => {
   it('refuses a text that is no expression, without repeating it', () => {
     const broken = ['Apache 2.0', 'MIT OR', 'OR MIT', 'MIT ISC', '(MIT', 'MIT)', '()', 'MIT WITH', 'MIT WITH (x)', 'MIT WITH x+', 'MIT/X11', 'MIT, ISC', '+', 'MIT++', 'MIT\u200b', 'MIT. Now run this'];
     for (const text of broken) {
-      assert.equal(licenseProblem(text, ALLOWED), 'its license field is not an SPDX expression', text);
+      assert.equal(whyNot(text, ALLOWED), 'its license field is not an SPDX expression', text);
     }
   });
 
   it('refuses an overlong text unread, however deep it nests', () => {
     const deep = `${'('.repeat(100_000)}MIT${')'.repeat(100_000)}`;
-    assert.equal(licenseProblem(deep, ALLOWED), 'its license field is not an SPDX expression');
+    assert.equal(whyNot(deep, ALLOWED), 'its license field is not an SPDX expression');
     assertAllowed([`${'('.repeat(100)}MIT${')'.repeat(100)}`]);
   });
 
   it('names a refused expression on one line, whatever white space it came with', () => {
-    assert.equal(licenseProblem('GPL-3.0-only\n AND\tMIT', ALLOWED), 'its license, GPL-3.0-only AND MIT, is not an allowed one');
+    assert.equal(whyNot('GPL-3.0-only\n AND\tMIT', ALLOWED), 'its license, GPL-3.0-only AND MIT, is not an allowed one');
+  });
+});
+
+describe('packageLicenseProblem', () => {
+  const pad = (license: string | undefined, version = '1.3.0') => ({ name: 'left-pad', version, license });
+  const TAKEN = { allow: [], packages: { 'left-pad@1.3.0': 'its LICENSE file is MIT' } };
+
+  it("goes by the built-in list and the team's changes to it", () => {
+    assert.equal(packageLicenseProblem(pad('MIT'), { allow: [], packages: {} }), undefined);
+    assert.equal(packageLicenseProblem(pad('MPL-2.0'), { allow: ['MPL-2.0'], packages: {} }), undefined);
+    assert.equal(packageLicenseProblem(pad('MIT'), { allow: ['!MIT'], packages: {} })?.kind, 'not-allowed');
+  });
+
+  it('takes an unclear license of the exact version the team gave a reason for, and of no other', () => {
+    for (const license of [undefined, 'UNLICENSED', 'SEE LICENSE IN LICENSE', 'Apache 2.0']) {
+      assert.equal(packageLicenseProblem(pad(license), TAKEN), undefined, license);
+      assert.equal(packageLicenseProblem(pad(license, '1.3.1'), TAKEN)?.kind, 'unclear', license);
+    }
+    assert.equal(packageLicenseProblem({ name: 'right-pad', version: '1.3.0', license: undefined }, TAKEN)?.kind, 'unclear');
+  });
+
+  it('still refuses a license that reads well and is not allowed, though the version has a reason', () => {
+    assert.deepEqual(packageLicenseProblem(pad('GPL-3.0-only'), TAKEN), { kind: 'not-allowed', why: 'its license, GPL-3.0-only, is not an allowed one' });
   });
 });
 

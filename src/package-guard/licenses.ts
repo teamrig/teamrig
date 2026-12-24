@@ -1,3 +1,4 @@
+import type { LicensesConfig } from '../config/types.ts';
 import { isRecord, stringField, type JsonRecord } from '../core/guards.ts';
 
 /**
@@ -131,25 +132,52 @@ function isCovered(expression: LicenseExpression, allowed: ReadonlySet<string>):
 }
 
 /**
+ * Why a declared license does not let its package in. `unclear`: it grants nothing that can be read (missing,
+ * UNLICENSED, a file's name, no expression), so only a person who looked can take that version (`licenses.packages`).
+ * `not-allowed`: it reads well, but the list lacks it (`licenses.allow`).
+ */
+export interface LicenseProblem {
+  readonly kind: 'unclear' | 'not-allowed';
+  readonly why: string;
+}
+
+function unclear(why: string): LicenseProblem {
+  return { kind: 'unclear', why };
+}
+
+/**
  * Why a package declaring `declared` may not be used under the license names in `allowed`; undefined when it may. The
  * declared text is a stranger's, so it is quoted only once it has read as an expression, whose words are ids alone.
  */
-export function licenseProblem(declared: string | undefined, allowed: readonly string[]): string | undefined {
+export function licenseProblem(declared: string | undefined, allowed: readonly string[]): LicenseProblem | undefined {
   const text = declared?.trim() ?? '';
   if (text === '') {
-    return 'it declares no license';
+    return unclear('it declares no license');
   }
   if (nameKey(text) === 'unlicensed') {
-    return 'it is marked UNLICENSED, which grants no right to use it';
+    return unclear('it is marked UNLICENSED, which grants no right to use it');
   }
   if (/^see licen[cs]e in\b/iu.test(text)) {
-    return 'it names a license file (SEE LICENSE IN), not a license';
+    return unclear('it names a license file (SEE LICENSE IN), not a license');
   }
   const expression = expressionOf(text);
   if (expression === undefined) {
-    return 'its license field is not an SPDX expression';
+    return unclear('its license field is not an SPDX expression');
   }
-  return isCovered(expression, new Set(allowed.map(nameKey))) ? undefined : `its license, ${text.replace(/\s+/gu, ' ')}, is not an allowed one`;
+  return isCovered(expression, new Set(allowed.map(nameKey))) ? undefined : { kind: 'not-allowed', why: `its license, ${text.replace(/\s+/gu, ' ')}, is not an allowed one` };
+}
+
+/** One version of a package, with the license it declares. */
+export interface LicensedPackage {
+  readonly name: string;
+  readonly version: string;
+  readonly license: string | undefined;
+}
+
+/** Why the team's `licenses` settings do not let `item` in; undefined when they do. A reason in `licenses.packages` answers an unclear license alone. */
+export function packageLicenseProblem(item: LicensedPackage, licenses: LicensesConfig): LicenseProblem | undefined {
+  const problem = licenseProblem(item.license, allowedLicensesOf(licenses.allow));
+  return problem?.kind === 'unclear' && Object.hasOwn(licenses.packages, `${item.name}@${item.version}`) ? undefined : problem;
 }
 
 /** The names in a license field of any age: a text, an object with a `type`, or a list of either. */
