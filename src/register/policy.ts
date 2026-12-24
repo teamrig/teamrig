@@ -9,6 +9,7 @@ import { parseDeadline, parseUtcDay, parseUtcDeadline, showStored, storedText } 
 import type { TimeZone } from '../core/zone.ts';
 import { approvalRolesOf, waitAnswerersOf } from './approval.ts';
 import { blockerHold } from './blocker-hold.ts';
+import { hasStarted } from './can-move.ts';
 import type { SlicedGoal } from './focus.ts';
 import { NO_GOAL_TAGS } from './goals.ts';
 import { AFFECTS_FLAG, AFFECTS_USAGE, CARD_FLAGS, cardProblem, COMMIT_FLAG, cardTexts, GATE_FLAG, gateOf, gateUsage, keptCard, OPTION_SEPARATOR, proofWordOf, RUN_FLAG, sameCard, SECURITY_FLAG, typedHandStep, WHY_ASK_FLAG, whyAskUsage, type DecisionCard } from './card.ts';
@@ -2059,14 +2060,6 @@ function treeTasks(state: RegisterState, elsewhere: TasksElsewhere): ReadonlyMap
     return state.tasks;
   }
   return new Map([...[...elsewhere].map(([id, held]): [string, Task] => [id, held.task]), ...state.tasks]);
-}
-
-/**
- * In progress, verifying (its work shipped, whatever an older register's row says of its start) or waiting after it
- * started: a task that can wait on another.
- */
-function hasStarted(task: Task): boolean {
-  return task.status === 'in-progress' || task.status === 'verifying' || (task.status === 'waiting' && task.startedAt !== null);
 }
 
 /** Open, or waiting without ever starting (on an approval, or a row an older register migrated): a task a plan fits. */

@@ -130,8 +130,13 @@ describe('isWakeWorthy', () => {
   it('takes a started task past what it comes after: `after` gates only the start', () => {
     const startedAt = '2030-01-08T08:00:00.000Z';
     assert.equal(isWakeWorthy(p1({ status: 'in-progress', after: ['T6'], startedAt }), 'alpha', 1, context), true);
-    assert.equal(isWakeWorthy(p1({ status: 'open', after: ['T6'], startedAt }), 'alpha', 1, context), true);
-    assert.equal(isWakeWorthy(p1({ status: 'in-progress', after: ['T6'] }), 'alpha', 1, context), false);
+    assert.equal(isWakeWorthy(p1({ status: 'in-progress', after: ['T6'] }), 'alpha', 1, context), true, 'in progress is started, whatever an older row says of its start');
+  });
+
+  it('refuses a task set back to open that comes after one not finished, though it started once, and takes it once that one finished (T7862)', () => {
+    const startedAt = '2030-01-08T08:00:00.000Z';
+    assert.equal(isWakeWorthy(p1({ status: 'open', after: ['T6'], startedAt }), 'alpha', 1, context), false);
+    assert.equal(isWakeWorthy(p1({ status: 'open', after: ['T5'], startedAt }), 'alpha', 1, context), true);
   });
 
   it('takes a waiting or verifying task once every wait cleared, and refuses it while one holds', () => {

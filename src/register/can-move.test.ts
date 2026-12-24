@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { TimeZone } from '../core/zone.ts';
-import { canMove } from './can-move.ts';
+import { canMove, hasStarted } from './can-move.ts';
 import type { ApprovalVerdict } from './events.ts';
 import type { TaskStatus } from './model.ts';
 import { waitContext, type WaitReason } from './waits.ts';
@@ -17,6 +17,19 @@ const CONTEXT = waitContext(TASKS, NOW, TimeZone.UTC);
 
 const DECISION: WaitReason = { kind: 'decision', who: 'owner' };
 const APPROVAL: WaitReason = { kind: 'approval', who: 'lead' };
+
+describe('hasStarted (T7862)', () => {
+  const startedAt = '2030-01-09T12:00:00.000Z';
+  const statuses: readonly TaskStatus[] = ['open', 'in-progress', 'waiting', 'verifying', 'done', 'dropped'];
+
+  it('is true in progress, verifying, and waiting after a start, and false once set back to open, though its first start is kept', () => {
+    assert.deepEqual(statuses.filter((status) => hasStarted({ status, startedAt })), ['in-progress', 'waiting', 'verifying']);
+  });
+
+  it('is true in progress and verifying with no start on the row, as an older register left it, and false waiting', () => {
+    assert.deepEqual(statuses.filter((status) => hasStarted({ status, startedAt: null })), ['in-progress', 'verifying']);
+  });
+});
 
 describe('canMove', () => {
   const at = '2030-01-09T12:00:00.000Z';
