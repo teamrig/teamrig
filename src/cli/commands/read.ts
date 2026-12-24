@@ -460,8 +460,9 @@ async function callerTeamOf(
  * The documents `events --publish` writes for the whole team (T5655), so each tab reads one built copy instead of
  * spawning a `read` of its own. Each is the team-wide view: no owner, no conversation. `goals`, `history`, `stats`,
  * `decisions`, `usage` and `owner-batch` are read on demand, so none of them is published. `inbox` is one session's,
- * so it is no part of this list: each session with an open tab gets a file of its own (T7898). `meetings` and `replies` (T7898) serve no `validUntil`: what the clock moves in them, a meeting's
- * `missed` and a reply being late, a reader works out from the times they serve.
+ * so it is no part of this list: each session with an open tab gets a file of its own (T7898). `meetings` and `replies`
+ * (T7898) serve no `validUntil`: what the clock moves in them, a meeting's `missed` and a reply being late, a reader
+ * works out from the times they serve.
  */
 export const PUBLISHED_DOCUMENTS = ['tasks', 'sessions', 'config', 'plan', 'steps', 'meetings', 'replies'] as const satisfies readonly DocumentName[];
 
