@@ -175,6 +175,7 @@ const LIMIT_PATHS: { readonly [Name in keyof typeof CONFIG_LIMITS]: string } = {
   goalProgressDays: 'register.check.goalProgressDays',
   overSizeMultiple: 'register.check.overSizeMultiple',
   leftoverBranches: 'register.check.leftoverBranches',
+  runawayCpuMinutes: 'register.check.runawayCpuMinutes',
   stopgapFiles: 'register.check.stopgapFiles',
   persistentFailureHours: 'alerts.persistentFailureHours',
   slicesPerSession: 'priorities.slicesPerSession',
