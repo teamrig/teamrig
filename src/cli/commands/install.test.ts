@@ -9,6 +9,7 @@ import type { RequirementProblem } from '../../requirements/requirements.ts';
 import { hostDeps } from '../../testing/adapter-deps.ts';
 import { bareHost } from '../../testing/bare-host.ts';
 import { seedKitHome } from '../../testing/kit-home.ts';
+import { teamPaths } from '../../core/home.ts';
 import { CliHarness, TEAM, USER_HOME, type RunOptions } from '../../testing/cli-harness.ts';
 import { FakeHooks } from '../../testing/fake-hooks.ts';
 import { FakeHttp } from '../../testing/fake-http.ts';
@@ -37,7 +38,7 @@ import { NO_OWNER_PROOF, type OwnerProofAdapters } from '../../owner-proof/port.
 import { FakeCredentials } from '../../testing/fake-credentials.ts';
 import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../../testing/fake-owner-proof.ts';
 import { FakeTerminal } from '../../testing/fake-terminal.ts';
-import { ownerProofAdapterOf } from './install-inputs.ts';
+import { ownerKeyPurpose, ownerProofAdapterOf } from './install-inputs.ts';
 import { runInOrder, verdictLines, type InstallPart } from './install.ts';
 
 const ADD = '/bin/claude plugin marketplace add teamrig/teamrig';
@@ -1090,7 +1091,10 @@ describe('teamrig install', () => {
         const world = ownerProofWorld();
         const kit = await teamMachine();
         const preview = await inputLines(kit, [], { interactive: false, ownerProof: polkit(world) });
-        assert.equal(preview.lines.at(-1), '  ASK the owner key, made by polkit after the owner\'s gesture and pinned in the team config');
+        assert.deepEqual(preview.lines.slice(-2), [
+          '  ASK the owner key, made by polkit after the owner\'s gesture and pinned in the team config',
+          `  NOTE ${ownerKeyPurpose('polkit')}`,
+        ]);
         const written = await inputLines(kit, ['--yes'], { ownerProof: polkit(world) });
         assert.equal(written.lines.at(-1), '  PENDING owner key: teamrig owner enrol --adapter polkit --yes');
         assert.deepEqual(world.prompts, []);
@@ -1101,26 +1105,52 @@ describe('teamrig install', () => {
         const kit = await teamMachine();
         const { code, lines } = await inputLines(kit, [], { stdin: 'y\ny\n', ownerProof: polkit(world) });
         assert.equal(code, EXIT.ok, lines.join('\n'));
-        assert.ok(lines.includes('Enrol the owner key with polkit now? [y/N]'), lines.join('\n'));
+        const asked = lines.indexOf('Enrol the owner key with polkit now? [y/N]');
+        assert.equal(lines[asked - 1], `  NOTE ${ownerKeyPurpose('polkit')}`, lines.join('\n'));
         assert.match(lines.at(-1) ?? '', /^ {2}ENROLLED teamrig-owner \(ed25519\) with polkit/u);
         assert.deepEqual(world.prompts, ['enrol teamrig-owner']);
         const again = await inputLines(kit, ['--yes'], { ownerProof: polkit(world) });
         assert.equal(again.lines.at(-1), '  UNCHANGED owner key: the team has one on record');
       });
 
-      it('leaves it PENDING on no yes, and fails the step on a declined gesture', async () => {
+      it('leaves it PENDING on no yes and on a declined gesture, and the install goes on', async () => {
         const world = ownerProofWorld({ gesture: 'decline' });
         const kit = await teamMachine();
         const no = await inputLines(kit, [], { stdin: 'y\n\n', ownerProof: polkit(world) });
         assert.equal(no.lines.at(-1), '  PENDING owner key: teamrig owner enrol --adapter polkit --yes');
         const declined = await inputLines(kit, [], { stdin: 'y\ny\n', ownerProof: polkit(world) });
-        assert.equal(declined.code, EXIT.failed);
-        assert.match(declined.lines.at(-1) ?? '', /^ {2}FAILED the owner declined polkit's prompt/u);
+        assert.equal(declined.code, EXIT.ok, declined.lines.join('\n'));
+        assert.match(declined.lines.at(-1) ?? '', /^ {2}PENDING owner key: the owner declined polkit's prompt, .*run teamrig owner enrol --adapter polkit --yes in your own terminal; or skip it: /u);
       });
 
-      it('is n/a where the system cannot make a key or has no adapter, and noted where the config cannot take one', async () => {
+      it('leaves it PENDING with the reason and the fix when the gesture fails, and the install goes on', async () => {
+        const failing: OwnerProofAdapters = () => ({
+          ...fakeOwnerProof(ownerProofWorld(), 'polkit'),
+          enrol: () => Promise.resolve({ kind: 'unavailable', why: 'the key store is locked', fix: 'unlock it' }),
+        });
+        const { code, lines } = await inputLines(await teamMachine(), [], { stdin: 'y\ny\n', ownerProof: failing });
+        assert.equal(code, EXIT.ok, lines.join('\n'));
+        assert.match(lines.at(-1) ?? '', /^ {2}PENDING owner key: polkit made no key: the key store is locked; nothing was written; fix: unlock it, then run teamrig owner enrol --adapter polkit --yes/u);
+      });
+
+      it('fails the step when the key was made but the config changed so that it cannot be pinned', async () => {
+        const kit = await teamMachine();
+        const adapter = fakeOwnerProof(ownerProofWorld(), 'polkit');
+        const racing: OwnerProofAdapters = () => ({
+          ...adapter,
+          enrol: async (keyId) => {
+            await kit.files.write(teamPaths(KIT_HOME, 'app', undefined).ownerProofEnrolment, '{"v":1}\n');
+            return adapter.enrol(keyId);
+          },
+        });
+        const { code, lines } = await inputLines(kit, [], { stdin: 'y\ny\n', ownerProof: racing });
+        assert.equal(code, EXIT.failed);
+        assert.match(lines.at(-1) ?? '', /^ {2}FAILED an owner key was enrolled for this team before/u);
+      });
+
+      it('is PENDING with why where the system cannot make a key, n/a where it has no adapter, and noted where the config cannot take one', async () => {
         const unready = await inputLines(await teamMachine(), ['--yes'], { ownerProof: polkit(ownerProofWorld({ ready: false })) });
-        assert.equal(unready.lines.at(-1), '  n/a owner key: the polkit owner proof adapter cannot make a key on this system: the fake system is not ready');
+        assert.equal(unready.lines.at(-1), '  PENDING owner key: polkit cannot make a key on this system: the fake system is not ready; no fix is known; to try again later, run teamrig owner enrol --adapter polkit --yes in your own terminal; or skip it: teamrig works without an owner key');
         const other = await inputLines(await teamMachine(), ['--yes'], { platform: 'aix' });
         assert.equal(other.lines.at(-1), '  n/a owner key: no owner proof adapter is known on aix');
         const old = await inputLines(await teamMachine({ ...TEAM, configVersion: 1 }), ['--yes'], { ownerProof: polkit(ownerProofWorld()) });

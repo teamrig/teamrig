@@ -8,6 +8,14 @@ export const OWNER_PROOF_ADAPTERS = ['windows-hello', 'touch-id', 'polkit', 'sec
 
 export type OwnerProofAdapterId = (typeof OWNER_PROOF_ADAPTERS)[number];
 
+/** What each adapter asks of the owner, in the words they know it by. */
+export const OWNER_PROOF_GESTURES = {
+  'windows-hello': 'Windows Hello prompt',
+  'touch-id': 'Touch ID',
+  polkit: 'system password prompt',
+  'security-key': 'security key touch',
+} as const satisfies Record<Exclude<OwnerProofAdapterId, 'none'>, string>;
+
 export function isOwnerProofAdapterId(value: unknown): value is OwnerProofAdapterId {
   return OWNER_PROOF_ADAPTERS.some((id) => id === value);
 }

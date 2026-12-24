@@ -82,10 +82,10 @@ describe('teamrig owner enrol (T6015)', () => {
     const world = ownerProofWorld({ gesture: 'decline' });
     const { kit, options } = rig(world);
     const before = kit.files.get(CONFIG_PATH);
-    assertRefused(await kit.run([...ENROL, '--yes'], options), /^REFUSED the owner declined windows-hello's prompt, so no key was made and nothing was written$/);
+    assertRefused(await kit.run([...ENROL, '--yes'], options), /^REFUSED the owner declined windows-hello's prompt, so no key was made and nothing was written; to enrol it later, run teamrig owner enrol --adapter windows-hello --yes in your own terminal; or skip it: teamrig works without an owner key$/);
     world.ready = false;
-    assertRefused(await kit.run([...ENROL, '--yes'], options), /^REFUSED the windows-hello owner proof adapter cannot make a key on this system: the fake system is not ready$/);
-    assertRefused(await kit.run(['owner', 'enrol', '--adapter', 'touch-id', '--yes'], options), /^REFUSED the touch-id owner proof adapter cannot make a key on this system: the owner proof adapter is none$/);
+    assertRefused(await kit.run([...ENROL, '--yes'], options), /^REFUSED windows-hello cannot make a key on this system: the fake system is not ready; no fix is known; to try again later, run teamrig owner enrol --adapter windows-hello --yes in your own terminal; or skip it: teamrig works without an owner key$/);
+    assertRefused(await kit.run(['owner', 'enrol', '--adapter', 'touch-id', '--yes'], options), /^REFUSED touch-id cannot make a key on this system: the owner proof adapter is none; no fix is known; .*--adapter touch-id --yes/);
     assert.equal(kit.files.get(CONFIG_PATH), before);
   });
 
@@ -95,8 +95,25 @@ describe('teamrig owner enrol (T6015)', () => {
     const adapter = fakeOwnerProof(world);
     const vanishing = { ...adapter, enrol: () => Promise.resolve({ kind: 'unavailable', why: 'the key store is locked' } as const) };
     const before = kit.files.get(CONFIG_PATH);
-    assertRefused(await kit.run([...ENROL, '--yes'], { ownerProof: () => vanishing }), /^REFUSED windows-hello made no key: the key store is locked; nothing was written$/);
+    assertRefused(await kit.run([...ENROL, '--yes'], { ownerProof: () => vanishing }), /^REFUSED windows-hello made no key: the key store is locked; nothing was written; no fix is known; .*or skip it: /);
     assert.equal(kit.files.get(CONFIG_PATH), before);
+  });
+
+  it('names the fix an adapter knows, whether it was not ready or failed at the gesture, for every adapter that makes a key', async () => {
+    const unavailable = { kind: 'unavailable', why: 'it is not set up', fix: 'set it up' } as const;
+    for (const id of ['windows-hello', 'touch-id', 'polkit', 'security-key'] as const) {
+      const step = `fix: set it up, then run teamrig owner enrol --adapter ${id} --yes in your own terminal; or skip it: teamrig works without an owner key`;
+      const { kit } = rig();
+      const before = kit.files.get(CONFIG_PATH);
+      const adapter = fakeOwnerProof(ownerProofWorld(), id);
+      const words = ['owner', 'enrol', '--adapter', id, '--yes'];
+      const unready = await kit.run(words, { ownerProof: () => ({ ...adapter, readiness: () => Promise.resolve(unavailable) }) });
+      assert.deepEqual([unready.code, unready.stdout], [EXIT.refused, [`REFUSED ${id} cannot make a key on this system: it is not set up; ${step}`]]);
+      const failed = await kit.run(words, { ownerProof: () => ({ ...adapter, enrol: () => Promise.resolve(unavailable) }) });
+      assert.deepEqual([failed.code, failed.stdout], [EXIT.refused, [`REFUSED ${id} made no key: it is not set up; nothing was written; ${step}`]]);
+      assert.equal(kit.files.get(CONFIG_PATH), before);
+      ok(await kit.run(words, { ownerProof: () => adapter }));
+    }
   });
 
   it('refuses when a key is pinned already, before any gesture', async () => {
