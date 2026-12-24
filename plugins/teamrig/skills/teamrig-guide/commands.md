@@ -3991,6 +3991,10 @@ rest), and `cuts`. Since interface 1.6 each task also has:
 - `decided`: `{ "by", "at", "note" }`, the decision recorded on the task (`update --decided`) until its owner sets
   its next status, else `null`. Since interface 1.17 it also has `of`, the leader whose own decision wait it answered;
   without `of` it is the owner's decision.
+- `subtasks` (since interface 1.25): its [numbered steps](#teamrig-subtask-add), done and dropped ones too, each
+  `{ "n", "title", "status", "at", "by" }`: `n` is its number inside the task (`T5.2` is `n` 2), `status` is `open`,
+  `done` or `dropped`, and `at` and `by` say when and by whom that was last set. Empty when it has none; a minor version
+  may add a status. A title's cut is named `subtasks.<n>.title`.
 
 Since interface 1.8 `tasks` also has `retired`: how many finished tasks the register's compaction left to the
 archive, which are in no row. It counts every owner's, `--owner` or not, and is `0` when none is; above 0, a count of
@@ -4109,6 +4113,8 @@ with `--task T<id>`; `--owner` does not narrow it.
     records a decision on the task: the owner's on its card, or, with `decidedOf` (interface 1.17), the named leader's
     answer to the task's wait on its own decision).
   - `moved`: the task went to the team `to` names; its later events are in that team's register.
+  - `subtask` (since interface 1.25): one of its numbered steps changed. `action` is `add`, `done`, `drop` or
+    `reopen`, `n` the step's number inside the task, and `title` its text on an `add`, else `null`.
 - `cuts`: each text cut for matching a secret shape, as `{ "id", "field", "shape" }`: `id` is the event, as the
   task's id, `#` and the event's place in `events` counted from 0 (`T12#3`), and `field` the text within it, such
   as `note`, `task.title` or `changes.description`.
