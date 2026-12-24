@@ -44,6 +44,7 @@ describe('the plugin API surface', () => {
       'TOOL_KINDS',
       'UNIX_DESKTOPS',
       'UNKNOWN_WHY',
+      'USAGE_LIMIT_ERROR',
       'adapterEntry',
       'apiVersionNotice',
       'areaLabelSpec',
