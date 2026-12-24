@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { nodeTreeKill, type TreeKill } from '../../src/delivery/tree-kill.ts';
-import { silenceHostCpu, watchSilence, type SilenceHostCpu, type WatchedChild } from '../../src/test-run/silence.ts';
+import { silenceHostCpu, watchSilence, type RunTreeKill, type SilenceHostCpu, type WatchedChild } from '../../src/test-run/silence.ts';
 
 /** How the suite run ended: it exited with this status, or printed nothing for `silentMs` and was killed with its tree. */
 export type SuiteEnd = { readonly kind: 'exited'; readonly status: number | null } | { readonly kind: 'idle'; readonly silentMs: number };
@@ -24,7 +24,7 @@ export interface SuiteRequest {
  * Echoes the suite's output and kills it with every process it started once it prints nothing for `idleMs`, a busy
  * host stretching the limit (`watchSilence`); settles when the suite has closed and any kill is done.
  */
-export async function watchSuite(child: WatchedChild, idleMs: number, kill: TreeKill, echo: SuiteEcho, cpu: SilenceHostCpu): Promise<SuiteEnd> {
+export async function watchSuite(child: WatchedChild, idleMs: number, kill: RunTreeKill, echo: SuiteEcho, cpu: SilenceHostCpu): Promise<SuiteEnd> {
   const end = await watchSilence(child, idleMs, kill, (stream, chunk) => (stream === 'out' ? echo.out : echo.err).write(chunk), cpu);
   return end.kind === 'idle' ? end : { kind: 'exited', status: end.code };
 }
@@ -41,6 +41,8 @@ export function runSuite(
   // The queue's default heavy-step CPU share, as CI reads no team config.
   cpu: SilenceHostCpu = silenceHostCpu(),
 ): Promise<SuiteEnd> {
+  // Taken before the spawn, so it is at or before the suite's start, as the tree kill needs.
+  const startedMs = Date.now();
   const child = spawn(request.program, [...request.args], {
     cwd: request.cwd,
     env: request.env,
@@ -48,7 +50,7 @@ export function runSuite(
     windowsHide: true,
     detached: platform !== 'win32',
   });
-  return watchSuite(child, request.idleMs, kill, echo, cpu);
+  return watchSuite(child, request.idleMs, (held) => kill(held, startedMs), echo, cpu);
 }
 
 /** Per release line, the first minor whose test runner has the fix for nodejs/node#62704; lines not listed are older or newer as a whole. */

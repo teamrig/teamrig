@@ -83,6 +83,8 @@ export function nodeExecSpawner(platform: NodeJS.Platform, kill: TreeKill = node
   return {
     run: (ask) =>
       new Promise((resolve, reject) => {
+        // Taken before the spawn, so it is at or before the program's start, as the tree kill needs.
+        const startedMs = Date.now();
         const child = spawn(ask.program, [...ask.args], {
           shell: false,
           cwd: ask.cwd,
@@ -96,7 +98,7 @@ export function nodeExecSpawner(platform: NodeJS.Platform, kill: TreeKill = node
         child.stderr.on('data', (chunk: Buffer) => output.add(chunk));
         let killed: Promise<void> | undefined;
         const timer = setTimeout(() => {
-          killed = kill(child);
+          killed = kill(child, startedMs);
         }, ask.timeoutMs);
         child.once('error', (error) => {
           clearTimeout(timer);

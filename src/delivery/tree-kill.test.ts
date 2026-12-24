@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  LEFT_BEHIND_SWEEPS,
   LIST_TRIES,
   nodeLeftoverKill,
   nodeTreeKill,
@@ -20,20 +21,28 @@ import {
 import type { LineShellSpec, ScriptRun } from './line-shell.ts';
 import { FakeSweepHost } from '../testing/fake-sweep-host.ts';
 
-/** A process the caller holds, as Node's ChildProcess: it records each signal sent through its handle. */
+/**
+ * A process the caller holds, as Node's ChildProcess: it records each signal sent through its handle, and says whether
+ * it still ran to get it.
+ */
 class FakeHeld implements HeldProcess {
   readonly pid: number | undefined;
   readonly signals: NodeJS.Signals[] = [];
+  private readonly running: boolean;
 
-  constructor(pid: number | undefined) {
+  constructor(pid: number | undefined, running = true) {
     this.pid = pid;
+    this.running = running;
   }
 
   kill(signal: NodeJS.Signals): boolean {
     this.signals.push(signal);
-    return true;
+    return this.running;
   }
 }
+
+/** `count` process lists that fail, as on a host too loaded to answer in time. */
+const unlisted = (count: number): undefined[] => Array.from({ length: count }, () => undefined);
 
 const proc = (pid: number, parent: number, startedMs: number): StartedProcess => ({ pid, parent, startedMs });
 
@@ -363,32 +372,58 @@ describe('nodeTreeKill', () => {
     const host = new FakeSweepHost([STEP, []]);
     const opener = new CountingOpener(host);
     const held = new FakeHeld(10);
-    await nodeTreeKill('win32', opener.open)(held);
+    await nodeTreeKill('win32', opener.open)(held, 100);
     assert.deepEqual(host.kills, [[10, 11]]);
     assert.deepEqual(held.signals, []);
     assert.deepEqual([opener.opened, opener.closed], [1, 1]);
   });
 
-  it('ends the held process alone through its handle when the host cannot be listed, and closes the session (T2336)', async () => {
+  it('ends the held process alone through its handle while the host cannot be listed, and closes the session (T2336)', async () => {
     const host = new FakeSweepHost(Array.from({ length: LIST_TRIES }, () => undefined));
     const opener = new CountingOpener(host);
     const held = new FakeHeld(10);
-    await nodeTreeKill('win32', opener.open)(held);
+    await nodeTreeKill('win32', opener.open)(held, 100);
     assert.deepEqual(host.kills, []);
     assert.deepEqual(held.signals, ['SIGKILL']);
     assert.equal(opener.closed, 1);
   });
 
+  it('ends what the held process left running once a later list works, and no stranger under its id (T7848)', async () => {
+    // Held 10 ran from 100 to the fake clock's 1000. 30 came from an earlier holder of its id, 31 from a later one.
+    const strangers = [proc(1, 0, 0), proc(20, 1, 50), proc(30, 10, 50), proc(31, 10, 1_500)];
+    const host = new FakeSweepHost([...unlisted(LIST_TRIES), [...strangers, proc(11, 10, 200), proc(12, 11, 300)], strangers]);
+    const opener = new CountingOpener(host);
+    const held = new FakeHeld(10);
+    await nodeTreeKill('win32', opener.open)(held, 100);
+    assert.deepEqual(held.signals, ['SIGKILL']);
+    assert.deepEqual(host.kills, [[11, 12]]);
+    assert.deepEqual([opener.opened, opener.closed], [1, 1]);
+  });
+
+  it('gives up on what the held process left after its sweeps, so an unreadable host never holds the caller for good (T7848)', async () => {
+    const host = new FakeSweepHost([]);
+    await nodeTreeKill('win32', new CountingOpener(host).open)(new FakeHeld(10), 100);
+    assert.equal(host.listCalls, LIST_TRIES * (1 + LEFT_BEHIND_SWEEPS));
+    assert.deepEqual(host.kills, []);
+  });
+
+  it('sweeps nothing by the id of a held process that had already exited, which Windows may have handed on (T7848)', async () => {
+    const host = new FakeSweepHost([...unlisted(LIST_TRIES), STEP]);
+    const held = new FakeHeld(10, false);
+    await nodeTreeKill('win32', new CountingOpener(host).open)(held, 100);
+    assert.deepEqual(host.kills, []);
+  });
+
   it('closes the session when the sweep throws', async () => {
     const broken: SweepHost = { list: () => Promise.reject(new Error('no PowerShell')), kill: () => Promise.resolve(), now: () => 0 };
     const opener = new CountingOpener(broken);
-    await assert.rejects(nodeTreeKill('win32', opener.open)(new FakeHeld(10)), /no PowerShell/);
+    await assert.rejects(nodeTreeKill('win32', opener.open)(new FakeHeld(10), 100), /no PowerShell/);
     assert.equal(opener.closed, 1);
   });
 
   it('sends nothing to a held process the list no longer has', async () => {
     const held = new FakeHeld(10);
-    await nodeTreeKill('win32', new CountingOpener(new FakeSweepHost([[proc(1, 0, 0)]])).open)(held);
+    await nodeTreeKill('win32', new CountingOpener(new FakeSweepHost([[proc(1, 0, 0)]])).open)(held, 100);
     assert.deepEqual(held.signals, []);
   });
 
@@ -397,7 +432,7 @@ describe('nodeTreeKill', () => {
       const host = new FakeSweepHost([STEP, []]);
       const opener = new CountingOpener(host);
       const held = new FakeHeld(undefined);
-      await nodeTreeKill(platform, opener.open)(held);
+      await nodeTreeKill(platform, opener.open)(held, 100);
       assert.equal(opener.opened, 0, platform);
       assert.deepEqual(held.signals, [], platform);
     }
@@ -406,7 +441,7 @@ describe('nodeTreeKill', () => {
   it('settles at once on POSIX when the group has already ended', async () => {
     const opener = new CountingOpener(new FakeSweepHost([]));
     const held = new FakeHeld(2 ** 22 + 7);
-    await nodeTreeKill('linux', opener.open)(held);
+    await nodeTreeKill('linux', opener.open)(held, 100);
     assert.equal(opener.opened, 0);
     assert.deepEqual(held.signals, []);
   });

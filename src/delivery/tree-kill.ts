@@ -13,9 +13,10 @@ export interface HeldProcess {
 
 /**
  * Ends a held process and every process it started; settles once they are ended or the kill gave up, and never
- * rejects. A process that never started has nothing to end.
+ * rejects. A process that never started has nothing to end. `startedMs` is a time at or before the process started: it
+ * tells what the process started from what an earlier holder of its id did.
  */
-export type TreeKill = (held: HeldProcess) => Promise<void>;
+export type TreeKill = (held: HeldProcess, startedMs: number) => Promise<void>;
 
 /** A kill begun on a run: why (its time limit, or its `stop` aborting) and the kill, settled once the tree is ended. */
 export interface RunKill {
@@ -51,6 +52,12 @@ export const SWEEP_ROUNDS = 5;
 
 /** How often a sweep tries its first list: a list can time out on a loaded host, and without one nothing is ended. */
 export const LIST_TRIES = 2;
+
+/**
+ * How many sweeps look for what a held process left running once it was ended alone, each of `LIST_TRIES` lists: enough
+ * to outlast a burst of load, and an end, so a host that never lists cannot hold the caller for good (T7848).
+ */
+export const LEFT_BEHIND_SWEEPS = 2;
 
 /** Bounds a process list or a kill, so a hung one cannot hold a timed-out step forever. */
 const HOST_CALL_TIMEOUT_MS = 30_000;
@@ -244,21 +251,37 @@ export function windowsSweepOpenerOf(openShell: ShellOpener): SweepOpener {
 export const openWindowsSweep: SweepOpener = windowsSweepOpenerOf(lineShellOf);
 
 /**
+ * Ends what `root`, just ended alone through its handle on a host that could not be listed, left running (T7848): its
+ * processes still name its id as their parent, so the first list that works finds them. The handle kept the id from
+ * being handed on until the kill, so the time from `startedMs` to now names root's own processes and no stranger's.
+ */
+async function endLeftBehind(root: number, startedMs: number, host: SweepHost): Promise<void> {
+  const endedMs = host.now();
+  for (let sweep = 0; sweep < LEFT_BEHIND_SWEEPS; sweep += 1) {
+    if ((await sweepOrphans(root, startedMs, endedMs, host)) !== 'unlisted') {
+      return;
+    }
+  }
+}
+
+/**
  * On Windows the sweep ends the tree: killing only the shell would leave the command it started running. When the host
- * cannot be listed, the held process alone is ended through its handle: what it started runs on, but no id walk can
- * reach a stranger. On POSIX the step runs as its own process group, and the group is killed; an orphan stays in its
- * group.
+ * cannot be listed, the held process alone is ended through its handle, and what it left running is ended once a later
+ * list works (`endLeftBehind`). On POSIX the step runs as its own process group, and the group is killed; an orphan
+ * stays in its group.
  */
 export function nodeTreeKill(platform: NodeJS.Platform, open: SweepOpener = openWindowsSweep): TreeKill {
   if (platform === 'win32') {
-    return async (held) => {
+    return async (held, startedMs) => {
       if (held.pid === undefined) {
         return;
       }
       const session = open();
       try {
-        if ((await sweepTree(held.pid, session.host)) === 'unlisted') {
-          held.kill('SIGKILL');
+        // A kill that finds the process already exited says false: its id may have been handed on at any time since, so
+        // no time tells its own processes from a stranger's, and nothing is swept by that id.
+        if ((await sweepTree(held.pid, session.host)) === 'unlisted' && held.kill('SIGKILL')) {
+          await endLeftBehind(held.pid, startedMs, session.host);
         }
       } finally {
         session.close();

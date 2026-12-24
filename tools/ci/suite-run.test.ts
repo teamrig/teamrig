@@ -4,8 +4,8 @@ import { EventEmitter } from 'node:events';
 import { PassThrough, Writable } from 'node:stream';
 import type { Sleep } from '../../src/core/lock.ts';
 import { CpuGate } from '../../src/delivery/cpu.ts';
-import { nodeTreeKill, type TreeKill } from '../../src/delivery/tree-kill.ts';
-import { BUSY_STRETCH, type SilenceHostCpu, type WatchedChild } from '../../src/test-run/silence.ts';
+import { nodeTreeKill } from '../../src/delivery/tree-kill.ts';
+import { BUSY_STRETCH, type RunTreeKill, type SilenceHostCpu, type WatchedChild } from '../../src/test-run/silence.ts';
 import { FakeClock } from '../../src/testing/fake-clock.ts';
 import { FakeHostCpu } from '../../src/testing/fake-host-cpu.ts';
 import { hangFinding, hasRunnerHangBug, runSuite, watchSuite, type SuiteEcho, type SuiteEnd } from './suite-run.ts';
@@ -51,7 +51,7 @@ function echoes(): SuiteEcho & { readonly out: Collected; readonly err: Collecte
 }
 
 /** A tree kill that records each pid and settles only when the test releases it. */
-function heldKill(): { readonly kill: TreeKill; readonly pids: (number | undefined)[]; release(): void } {
+function heldKill(): { readonly kill: RunTreeKill; readonly pids: (number | undefined)[]; release(): void } {
   const pids: (number | undefined)[] = [];
   let release = (): void => {};
   const done = new Promise<void>((resolve) => {
@@ -229,7 +229,8 @@ describe('watchSuite', () => {
   it('hands a silent suite that has no pid to the kill, which ends nothing, and reports it idle', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const child = new FakeSuiteChild(undefined);
-    const end = watchSuite(child, 500, nodeTreeKill(process.platform), echoes(), calm());
+    const kill = nodeTreeKill(process.platform);
+    const end = watchSuite(child, 500, (held) => kill(held, 0), echoes(), calm());
     t.mock.timers.tick(500);
     await flush();
     child.emit('close', null);

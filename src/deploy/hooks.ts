@@ -93,6 +93,8 @@ export function nodeHookRunner(platform: NodeJS.Platform, kill: TreeKill = nodeT
             resolve(end);
           }
         };
+        // Taken before the spawn, so it is at or before the hook's start, as the tree kill needs.
+        const startedMs = Date.now();
         const child = spawn(program, args, {
           shell: false,
           cwd: request.cwd,
@@ -109,7 +111,7 @@ export function nodeHookRunner(platform: NodeJS.Platform, kill: TreeKill = nodeT
           if (killed !== undefined) {
             return;
           }
-          killed = { why, done: kill(child) };
+          killed = { why, done: kill(child, startedMs) };
         };
         const timer = setTimeout(() => killAs('timedOut'), request.timeoutMs);
         const onStop = (): void => killAs('stopped');

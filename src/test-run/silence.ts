@@ -2,7 +2,7 @@ import type { Readable } from 'node:stream';
 import { DEFAULT_QUEUE } from '../config/defaults.ts';
 import { realSleep } from '../core/lock.ts';
 import { CpuGate, nodeHostCpu, type CpuLook } from '../delivery/cpu.ts';
-import type { HeldProcess, TreeKill } from '../delivery/tree-kill.ts';
+import type { HeldProcess } from '../delivery/tree-kill.ts';
 
 /**
  * How a watched run ended: it closed with this code or signal, or printed nothing for `silentMs` and was killed with
@@ -38,6 +38,9 @@ export function silenceHostCpu(): SilenceHostCpu {
   return new CpuGate(nodeHostCpu(), realSleep, DEFAULT_QUEUE.heavyIdleCpuPct, DEFAULT_QUEUE.allCoreKinds);
 }
 
+/** Ends the watched run with every process it started: a tree kill given when the run started. */
+export type RunTreeKill = (held: HeldProcess) => Promise<void>;
+
 /** The running process, as the watch reads and kills it: Node's child process, or a fake in tests. */
 export interface WatchedChild extends HeldProcess {
   readonly stdout: Readable;
@@ -65,7 +68,7 @@ export type OnOutput = (stream: 'out' | 'err', chunk: string | Buffer) => void;
 export function watchSilence(
   child: WatchedChild,
   idleMs: number,
-  kill: TreeKill,
+  kill: RunTreeKill,
   onOutput: OnOutput,
   cpu: SilenceHostCpu,
   started: () => boolean = () => true,
