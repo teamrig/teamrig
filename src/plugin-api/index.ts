@@ -394,6 +394,7 @@ export {
   type PostMark,
   type PostMarks,
   type PullLanding,
+  type PullQueueRemoval,
   type PullStand,
   type Renamable,
   type Reopenable,

@@ -349,6 +349,8 @@ export interface PullStandSpec {
   readonly suites?: readonly (readonly string[])[];
   /** The full sha of the commit the checks are of; the head when left out. */
   readonly checksHead?: string;
+  /** The newest removal from the merge queue as GitHub sends it; none when left out. */
+  readonly removed?: { readonly id: string; readonly reason: string | null };
 }
 
 /** A check suite of the stand's head as GitHub sends it, its runs from PullStandSpec.suites' words. */
@@ -414,6 +416,7 @@ export function ghPullStand(spec: PullStandSpec = {}): JsonRecord {
       baseRefName: spec.base ?? 'main',
       mergeable: spec.mergeable ?? 'MERGEABLE',
       mergeQueueEntry: spec.queued === true ? { state: 'QUEUED' } : null,
+      timelineItems: { nodes: spec.removed === undefined ? [] : [{ ...spec.removed }] },
       commits: {
         nodes: [
           {

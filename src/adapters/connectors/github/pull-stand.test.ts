@@ -12,7 +12,7 @@ describe('pullStandIn (T4817)', () => {
   it('reads an open pull request on a branch with no merge queue', () => {
     assert.deepEqual(pullStandIn(answer(ghPullStand())), {
       kind: 'read',
-      pull: { id: 'PR_kwDOAbc', state: 'open', draft: false, head: STAND_HEAD, base: 'main', defaultBranch: 'main', mergeQueue: false, queued: false, conflicts: false, checks: 'passing', checksHead: STAND_HEAD },
+      pull: { id: 'PR_kwDOAbc', state: 'open', draft: false, head: STAND_HEAD, base: 'main', defaultBranch: 'main', mergeQueue: false, queued: false, conflicts: false, checks: 'passing', checksHead: STAND_HEAD, lastRemoval: null },
     });
   });
 
@@ -30,9 +30,27 @@ describe('pullStandIn (T4817)', () => {
       conflicts: true,
       checks: 'passing',
       checksHead: STAND_HEAD,
+      lastRemoval: null,
     });
     const closed = pullStandIn(answer(ghPullStand({ state: 'CLOSED' })));
     assert.equal(closed.kind === 'read' && closed.pull.state, 'closed');
+  });
+
+  it('reads the newest removal from the merge queue, its reason in lower case, or null when GitHub gives none (T5372)', () => {
+    const removal = (reason: string | null): unknown => {
+      const read = pullStandIn(answer(ghPullStand({ mergeQueue: true, removed: { id: 'RFMQE_1', reason } })));
+      return read.kind === 'read' ? read.pull.lastRemoval : read.kind;
+    };
+    assert.deepEqual(removal('failed_checks'), { id: 'RFMQE_1', reason: 'failed_checks' });
+    assert.deepEqual(removal('MERGE_CONFLICT'), { id: 'RFMQE_1', reason: 'merge_conflict' });
+    assert.deepEqual(removal(null), { id: 'RFMQE_1', reason: null });
+  });
+
+  it('gives unreadable for a removal off its shape, so a drop is never missed in silence (T5372)', () => {
+    for (const timelineItems of [undefined, null, {}, { nodes: 'none' }, { nodes: [null] }, { nodes: [{ reason: 'failed_checks' }] }, { nodes: [{ id: 'RFMQE_1' }] }, { nodes: [{ id: 'RFMQE_1', reason: 1 }] }]) {
+      const got = pullStandIn(answer({ ...ghPullStand(), pullRequest: { ...ghPullStandPull(), timelineItems } }));
+      assert.deepEqual(got, { kind: 'unreadable' }, JSON.stringify(timelineItems));
+    }
   });
 
   it('counts only CONFLICTING as conflicts: GitHub still working it out is left to its own gate', () => {

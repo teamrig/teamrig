@@ -8,7 +8,7 @@ import { pullCarry } from './pull-carry.ts';
 const TARGET = { repo: 'acme/web', number: 12 };
 const APPROVED = 'a'.repeat(40);
 const LIVE = 'c'.repeat(40);
-const PULL: PullStand = { id: 'PR_1', state: 'open', draft: false, head: LIVE, base: 'main', defaultBranch: 'main', mergeQueue: false, queued: false, conflicts: false, checks: 'passing', checksHead: LIVE };
+const PULL: PullStand = { id: 'PR_1', state: 'open', draft: false, head: LIVE, base: 'main', defaultBranch: 'main', mergeQueue: false, queued: false, conflicts: false, checks: 'passing', checksHead: LIVE, lastRemoval: null };
 
 /** A one-file commit whose patch adds `line` at hunk position `at`, as a rebase moves it. */
 function commit(sha: string, subject: string, line: string, at = 1, parents = 1): HostCommit {
