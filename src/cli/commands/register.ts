@@ -792,7 +792,7 @@ async function startGatesOf(register: Register, goalRecords: Pick<GoalTagsReader
     return OPEN_START;
   }
   const holds = startHolds(task, input.status, tasks);
-  const due = dueStartHolds(task, input.status, tasks, now, zone, config.register.maxVerifying);
+  const due = dueStartHolds(task, input.status, tasks, now, zone, config.register.maxVerifying, elsewhere);
   // The goal records count only for a task with a prep marker, so no other start reads them.
   const goals = task.prepares === null ? undefined : await goalRecords.sliced();
   const budgetExempt = budgetExemptTasks(tasks, elsewhere);
