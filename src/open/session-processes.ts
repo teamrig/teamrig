@@ -4,6 +4,7 @@ import { errorCode, errorMessage, isNonNegativeInteger, isRecord, stringField, t
 import type { Env } from '../core/home.ts';
 import { parseObject } from '../core/jsonl.ts';
 import { UTF8_OUTPUT } from '../core/powershell.ts';
+import { psTimeMs } from '../core/ps-time.ts';
 import { sweepTree, windowsSweepHost, type SweepHost } from '../delivery/tree-kill.ts';
 import { nodeProgramRunner, type ProgramResult, type ProgramRunner } from '../core/program-runner.ts';
 import { exitText, outcomeOfError } from './processes.ts';
@@ -161,10 +162,10 @@ export const LOOKUP_TIMEOUT_MS = 20_000;
 export const FEED_TIMEOUT_MS = 60_000;
 
 /**
- * `ps`'s arguments for every process: its id, its starter's and its command line, whole (`-ww`): without it `ps` cuts
- * each line to `$COLUMNS` even into a pipe, which a hook may inherit from its terminal.
+ * `ps`'s arguments for every process: its id, its starter's, its CPU time and its command line, whole (`-ww`): without
+ * it `ps` cuts each line to `$COLUMNS` even into a pipe, which a hook may inherit from its terminal.
  */
-const POSIX_LISTING: readonly string[] = ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'args='];
+const POSIX_LISTING: readonly string[] = ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'time=', '-o', 'args='];
 
 /** A real process id; anything else never reaches a command line. */
 function isPid(pid: number): boolean {
@@ -265,21 +266,23 @@ export function parsePosixProcess(pid: number, stdout: string): ProcessInfo | un
   return { pid, parentPid: Number(parent), name: programOf(commandLine), commandLine: commandLine.trim() };
 }
 
-/** Every process, from `ps -A -o pid= -o ppid= -o args=`'s lines. */
-export function parsePosixListing(stdout: string): readonly ProcessInfo[] {
-  return stdout.split(/\r?\n/).flatMap((line) => {
-    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+/** Every process, from `ps -A -o pid= -o ppid= -o time= -o args=`'s lines; a CPU time it cannot read is left out, never guessed. */
+export function parsePosixListing(stdout: string): readonly ListedProcess[] {
+  return stdout.split(/\r?\n/).flatMap((line): readonly ListedProcess[] => {
+    const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line);
     if (match === null) {
       return [];
     }
-    const [, pid = '', parent = '', commandLine = ''] = match;
-    return [{ pid: Number(pid), parentPid: Number(parent), name: programOf(commandLine), commandLine: commandLine.trim() }];
+    const [, pid = '', parent = '', time = '', commandLine = ''] = match;
+    const info: ProcessInfo = { pid: Number(pid), parentPid: Number(parent), name: programOf(commandLine), commandLine: commandLine.trim() };
+    const cpuMs = psTimeMs(time);
+    return [cpuMs === undefined ? { info } : { info, cpuMs }];
   });
 }
 
-/** The processes `pid` started, from `ps -A -o pid= -o ppid= -o args=`'s lines. */
+/** The processes `pid` started, from `ps -A -o pid= -o ppid= -o time= -o args=`'s lines. */
 export function parsePosixChildren(pid: number, stdout: string): readonly ProcessInfo[] {
-  return parsePosixListing(stdout).filter((info) => info.parentPid === pid);
+  return parsePosixListing(stdout).flatMap(({ info }) => (info.parentPid === pid ? [info] : []));
 }
 
 /** PowerShell's JSON array of every process with its start; undefined for other output, and an entry of another shape is left out. */
@@ -410,7 +413,7 @@ async function lookUpListing(run: ProgramRunner, platform: NodeJS.Platform): Pro
     // A process whose starter ends is adopted (its parent id changes), so no id in this listing is an ended starter's.
     const result = await run({ program, args: POSIX_LISTING });
     return result.end.kind === 'exited' && result.end.code === 0
-      ? { kind: 'listed', listed: parsePosixListing(result.stdout).map((info) => ({ info })) }
+      ? { kind: 'listed', listed: parsePosixListing(result.stdout) }
       : { kind: 'failed', why: listingFailureOf(program, result, LOOKUP_TIMEOUT_MS) };
   } catch (error) {
     return { kind: 'failed', why: `${program} could not start: ${errorMessage(error)}` };
