@@ -1,4 +1,4 @@
-import type { CredentialStore } from './credentials.ts';
+import type { CredentialStore, ReadFailure } from './credentials.ts';
 
 /**
  * Which saved key reaches a target (T4897 S4), provider-neutral: a connector names the credentials that could hold a
@@ -17,7 +17,7 @@ export interface KeyCandidate {
 export type KeyPick =
   | { readonly kind: 'found'; readonly secret: string; readonly scope: string; readonly credential: string }
   | { readonly kind: 'missing'; readonly tried: readonly KeyCandidate[] }
-  | { readonly kind: 'failed'; readonly scope: string; readonly credential: string; readonly reason: string };
+  | ({ readonly kind: 'failed'; readonly scope: string; readonly credential: string } & ReadFailure);
 
 /**
  * Reads the candidates in order and gives the first key saved. A read that fails stops the pick there: a wider key
@@ -29,7 +29,9 @@ export async function pickKey(store: Pick<CredentialStore, 'readFirst'>, candida
   if (read.kind === 'missing' || candidate === undefined) {
     return { kind: 'missing', tried: candidates };
   }
-  return read.kind === 'found'
-    ? { kind: 'found', secret: read.secret, scope: candidate.scope, credential: candidate.credential }
-    : { kind: 'failed', scope: candidate.scope, credential: candidate.credential, reason: read.reason };
+  if (read.kind === 'found') {
+    return { kind: 'found', secret: read.secret, scope: candidate.scope, credential: candidate.credential };
+  }
+  const { index: _place, ...failure } = read;
+  return { ...failure, scope: candidate.scope, credential: candidate.credential };
 }

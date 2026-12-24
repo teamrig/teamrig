@@ -57,6 +57,13 @@ describe('githubGitAnswer', () => {
     assert.match(answer.note ?? '', /could not read teamrig-gh-acme\.app/u);
   });
 
+  it('tells a push on a busy host to run again, not to unlock the store', async () => {
+    const answer = await githubGitAnswer(ASK, keys(new FakeCredentials().busyOn('teamrig-gh-acme.app', 'no answer in time')));
+    assert.equal(answer.stdout, 'quit=1\n');
+    assert.match(answer.note ?? '', /too busy to answer in time.*rerun when the host is quieter/u);
+    assert.doesNotMatch(answer.note ?? '', /unlock/u);
+  });
+
   it('takes the host in any case, never as a suffix or with a port', async () => {
     const store = new FakeCredentials().saves('teamrig-gh-acme', 'acme-key');
     assert.match((await githubGitAnswer({ ...ASK, host: 'GitHub.com' }, keys(store))).stdout, /^username=/u);

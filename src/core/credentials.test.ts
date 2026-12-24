@@ -26,6 +26,9 @@ function exited(code: number, stdout = '', stderr = ''): ProgramResult {
   return { end: { kind: 'exited', code }, stdout, stderr };
 }
 
+/** A run the runner stopped at its time limit, with nothing printed. */
+const STOPPED: ProgramResult = { end: { kind: 'signal', signal: 'SIGTERM' }, stdout: '', stderr: '' };
+
 /** A runner whose program cannot start, as `spawn` fails with `code`. */
 function notStarting(code: string): ProgramRunner {
   return async (request) => {
@@ -61,11 +64,29 @@ describe('systemCredentials on Windows', () => {
     assert.deepEqual(await store.read(NAME), { kind: 'missing' });
   });
 
-  it('gives a failure by its first error line, and a stop by its signal', async () => {
-    const failed = systemCredentials('win32', answering(exited(1, '', '\nAdd-Type : boom\nat line 2\n')).run);
-    assert.deepEqual(await failed.read(NAME), { kind: 'failed', reason: 'powershell.exe exited 1: Add-Type : boom' });
-    const stopped = systemCredentials('win32', answering({ end: { kind: 'signal', signal: 'SIGTERM' }, stdout: '', stderr: '' }).run);
-    assert.deepEqual(await stopped.read(NAME), { kind: 'failed', reason: 'powershell.exe was stopped (SIGTERM): no error text' });
+  it('gives a failure by its first error line, after one run', async () => {
+    const runner = answering(exited(1, '', '\nAdd-Type : boom\nat line 2\n'));
+    assert.deepEqual(await systemCredentials('win32', runner.run).read(NAME), { kind: 'failed', reason: 'powershell.exe exited 1: Add-Type : boom' });
+    assert.equal(runner.ran.length, 1);
+  });
+
+  it('reads once more when the read was stopped at its time limit, and gives what that try finds (T7857)', async () => {
+    const one = answeringInTurn(STOPPED, exited(0, base64(TOKEN)));
+    assert.deepEqual(await systemCredentials('win32', one.run).read(NAME), { kind: 'found', secret: TOKEN });
+    assert.deepEqual(one.ran[1], one.ran[0]);
+    const first = answeringInTurn(STOPPED, exited(0, `0 ${base64(TOKEN)}`));
+    assert.deepEqual(await systemCredentials('win32', first.run).readFirst([NAME]), { kind: 'found', index: 0, secret: TOKEN });
+    assert.deepEqual(first.ran[1], first.ran[0]);
+  });
+
+  it('says the host was busy when both tries were stopped, and tries no third time', async () => {
+    const reason = 'powershell.exe did not answer within 30 s, 2 tries in a row';
+    const one = answering(STOPPED);
+    assert.deepEqual(await systemCredentials('win32', one.run).read(NAME), { kind: 'failed', reason, busy: true });
+    assert.equal(one.ran.length, 2);
+    const first = answering(STOPPED);
+    assert.deepEqual(await systemCredentials('win32', first.run).readFirst([NAME]), { kind: 'failed', index: 0, reason, busy: true });
+    assert.equal(first.ran.length, 2);
   });
 
   it('gives the error a fresh profile writes as CLIXML by its text, not its #< CLIXML header (T6603)', async () => {
@@ -144,6 +165,17 @@ describe('systemCredentials readFirst on macOS and Linux', () => {
     assert.deepEqual(await systemCredentials('linux', runner.run).readFirst([NAME, 'teamrig-gh-globex']), { kind: 'found', index: 0, secret: TOKEN });
     assert.deepEqual(runner.ran, [{ program: 'secret-tool', args: ['lookup', 'service', NAME] }]);
     assert.deepEqual(await systemCredentials('darwin', answering(exited(44)).run).readFirst([NAME]), { kind: 'missing' });
+  });
+
+  it('never reads again after a stop, which may be an unlock prompt waiting for the person', async () => {
+    for (const [platform, program] of [['darwin', 'security'], ['linux', 'secret-tool']] as const) {
+      const runner = answering(STOPPED);
+      const failure = { kind: 'failed', reason: `${program} was stopped (SIGTERM): no error text` };
+      assert.deepEqual(await systemCredentials(platform, runner.run).read(NAME), failure);
+      assert.equal(runner.ran.length, 1, platform);
+      assert.deepEqual(await systemCredentials(platform, runner.run).readFirst([NAME]), { ...failure, index: 0 });
+      assert.equal(runner.ran.length, 2, platform);
+    }
   });
 });
 

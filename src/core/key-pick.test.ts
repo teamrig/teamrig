@@ -25,6 +25,13 @@ describe('pickKey', () => {
     assert.deepEqual(store.reads, ['key-acme.web']);
   });
 
+  it('says when the store could not answer on a busy host, and still takes no wider key', async () => {
+    const store = new FakeCredentials().busyOn('key-acme.web', 'no answer in time').saves('key-acme', 'owner-key');
+    assert.deepEqual(await pickKey(store, [REPO, OWNER]), {
+      kind: 'failed', scope: 'acme/web', credential: 'key-acme.web', reason: 'no answer in time', busy: true,
+    });
+  });
+
   it('says every credential it tried when none is saved', async () => {
     assert.deepEqual(await pickKey(new FakeCredentials(), [REPO, OWNER]), { kind: 'missing', tried: [REPO, OWNER] });
   });

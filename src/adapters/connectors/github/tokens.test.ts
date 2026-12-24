@@ -97,4 +97,15 @@ describe('RepoTokens', () => {
       'could not read teamrig-gh-acme from the test store: the keyring is locked; unlock the store and rerun, or save the key again with: save teamrig-gh-acme',
     );
   });
+
+  it('names the busy host, never a locked store or a key to save, when the store got no time to answer', async () => {
+    const tokens = new RepoTokens(new FakeCredentials().busyOn('teamrig-gh-acme.web', 'no answer in time'), ENV);
+    for (const access of [await tokens.accessFor('acme/web'), await tokens.accessForRepos('acme', ['acme/web', 'acme/api'])]) {
+      assert.ok(access instanceof TokenReadError);
+      assert.equal(
+        access.message,
+        'could not read teamrig-gh-acme.web from the test store: no answer in time; the host was likely too busy to answer in time, and the saved key is not at fault: rerun when the host is quieter',
+      );
+    }
+  });
 });

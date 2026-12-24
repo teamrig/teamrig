@@ -25,12 +25,18 @@ export interface RepoAccess {
  */
 export abstract class NoAccessError extends Error {}
 
-/** The store holds an owner's credential but could not read it, such as a locked keyring. */
+/**
+ * The store holds an owner's credential but could not read it, such as a locked keyring. With `busy` the host gave the
+ * store's tool no time to answer, so the message sends no one to unlock the store or save a key that is fine.
+ */
 export class TokenReadError extends NoAccessError {
   override readonly name = 'TokenReadError';
 
-  constructor(credential: string, label: string, reason: string, save: string) {
-    super(`could not read ${credential} from ${label}: ${reason}; unlock the store and rerun, or save the key again with: ${save}`);
+  constructor(credential: string, label: string, reason: string, save: string, busy = false) {
+    const fix = busy
+      ? 'the host was likely too busy to answer in time, and the saved key is not at fault: rerun when the host is quieter'
+      : `unlock the store and rerun, or save the key again with: ${save}`;
+    super(`could not read ${credential} from ${label}: ${reason}; ${fix}`);
   }
 }
 
@@ -105,7 +111,7 @@ export class RepoTokens {
       case 'found':
         return new OwnKeyError(repos, own.scope);
       case 'failed':
-        return new TokenReadError(own.credential, this.store.label, own.reason, this.store.saveCommand(own.credential));
+        return new TokenReadError(own.credential, this.store.label, own.reason, this.store.saveCommand(own.credential), own.busy);
       case 'missing':
         return this.accessForOwner(owner);
     }
@@ -127,7 +133,7 @@ export class RepoTokens {
         return new TokenMissingError(owner, credential, this.store.label, this.store.saveCommand(credential));
       }
       case 'failed':
-        return new TokenReadError(pick.credential, this.store.label, pick.reason, this.store.saveCommand(pick.credential));
+        return new TokenReadError(pick.credential, this.store.label, pick.reason, this.store.saveCommand(pick.credential), pick.busy);
     }
   }
 
