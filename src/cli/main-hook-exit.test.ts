@@ -26,7 +26,7 @@ const KILL_MS = 20_000;
 const NODE_MAIN = `export async function runWithNode(argv, entry) {
   setTimeout(() => entry.out.stdout('late'), Number(argv.at(-1)));
   entry.out.stdout(${JSON.stringify(DENY)});
-  return argv[0] === 'hook' ? 2 : 0;
+  return { hook: 2, run: 7 }[argv[0]] ?? 0;
 }
 `;
 
@@ -66,11 +66,18 @@ function runCopy(args: readonly string[]): Promise<Ended> {
   }).finally(() => rmSync(folder, { recursive: true, force: true }));
 }
 
-describe('main.ts: a hook process ends with its answer (T2971)', () => {
+describe('main.ts: a hook process ends with its answer (T2971), a run with its program', () => {
   it('ends a hook run once it answered, though dropped work still holds the event loop', async () => {
     const ended = await runCopy(['hook', 'prompt-refuse', String(HELD_MS)]);
     assert.equal(ended.stdout, `${DENY}\n`);
     assert.equal(ended.status, 2);
+    assert.ok(ended.ms < KILL_MS, `ended by the kill at ${ended.ms} ms`);
+  });
+
+  it("ends teamrig run with its program's code, though the pseudo-terminal's package still holds the event loop", async () => {
+    const ended = await runCopy(['run', '--', 'ai-cli', String(HELD_MS)]);
+    assert.equal(ended.stdout, `${DENY}\n`);
+    assert.equal(ended.status, 7);
     assert.ok(ended.ms < KILL_MS, `ended by the kill at ${ended.ms} ms`);
   });
 

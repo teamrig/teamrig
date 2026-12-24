@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Writable } from 'node:stream';
-import { exitHook, isHookRun } from './hook-exit.ts';
+import { endsOnceAnswered, exitOnceFlushed, isHookRun } from './hook-exit.ts';
 import { EXIT, type ProcessExit } from './runtime.ts';
 
 /** What a stand-in `process.exit` throws, so the spec sees the exit without ending its own process. */
@@ -37,7 +37,16 @@ describe('isHookRun', () => {
   });
 });
 
-describe('exitHook (T2971)', () => {
+describe('endsOnceAnswered', () => {
+  it('holds for a hook and for teamrig run, whatever program follows, and for no other command', () => {
+    assert.equal(endsOnceAnswered(['hook', 'stop']), true);
+    assert.equal(endsOnceAnswered(['run', '--session', 'dev', '--', 'ai-cli']), true);
+    assert.equal(endsOnceAnswered(['test', '--', 'run']), false);
+    assert.equal(endsOnceAnswered([]), false);
+  });
+});
+
+describe('exitOnceFlushed (T2971)', () => {
   it('exits with the hook code only after each stream sent out what was written before', async () => {
     const events: string[] = [];
     const stdout = slowStream(30, events);
@@ -48,7 +57,7 @@ describe('exitHook (T2971)', () => {
       events.push(`exit:${code}`);
       throw new Exited(code);
     };
-    await assert.rejects(exitHook(EXIT.refused, [stdout, stderr], exit), (error: unknown) => error instanceof Exited && error.code === EXIT.refused);
+    await assert.rejects(exitOnceFlushed(EXIT.refused, [stdout, stderr], exit), (error: unknown) => error instanceof Exited && error.code === EXIT.refused);
     assert.deepEqual(events, ['out:note\n', 'out:{"decision":"deny"}\n', 'exit:2']);
   });
 
@@ -60,7 +69,7 @@ describe('exitHook (T2971)', () => {
       codes.push(code);
       throw new Exited(code);
     };
-    await assert.rejects(exitHook(EXIT.ok, [broken], exit), Exited);
+    await assert.rejects(exitOnceFlushed(EXIT.ok, [broken], exit), Exited);
     assert.deepEqual(codes, [EXIT.ok]);
   });
 });

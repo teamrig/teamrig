@@ -35,7 +35,9 @@ a pseudo-terminal teamrig owns, behind an internal overlay port (`src/overlay`) 
 
 1. **Pass-through.** Every byte goes both ways unchanged, a resize of the real terminal is passed on, and teamrig exits
    with the AI CLI's exit code. The AI CLI sees an ordinary terminal and is started with the session's environment
-   unchanged.
+   unchanged. teamrig ends its own process once the AI CLI ended and the terminal is put back: on Windows the
+   pseudo-terminal's package keeps a worker and a pipe open after its program ends by itself, which would hold the
+   person's shell prompt back for good.
 2. **A screen model.** A headless terminal emulator is fed the same bytes, so teamrig always knows what the screen
    shows.
 3. **The overlay key.** One key (default Ctrl+], a config key) is the only one teamrig reads while the view is closed;
