@@ -889,10 +889,13 @@ read is SECRET-HOOK's alone), and SECRET-GUARD-OFF: a secret check turned off, w
 run under (the user's, the project folder's, each `delivery.repos` repository's and its worktrees') that sets
 `disableAllHooks`, which stops every teamrig hook, the secret guard's included, OWNER-GATE-UNPROVEN: while the owner
 proof is on (`owner.proof`), an owner-gated key off its default, or a service role's holder or command, that is not
-what the newest act the owner's key signed left, or a line of the team's owner-act log whose proof does not hold (its
-change then counts for nothing); a value set before the key was enrolled shows too, until the owner signs it as it
-stands (`config set`, `roles grant`) or sets it back (the `owner.proof.adapter` that `owner enrol` wrote does not
-show), HOOK-DRIFT: a host in the team's
+what the newest act the owner's key signed left (the newest by when it was signed, wherever its line stands), or a line
+of the team's owner-act log that counts for nothing: its proof does not hold, it copies an act counted already, or it
+was signed at the same instant as another. It also shows a signed act the log no longer holds, while that act still
+decides a key or a role, and an owner-proof nonce ledger that cannot be read. A value set before the key was enrolled
+shows too, until the owner signs it as it stands (`config set`, `roles grant`) or sets it back (the
+`owner.proof.adapter` that `owner enrol` wrote does not show); for a lost act the owner runs the same `config set`,
+`roles grant` or `roles revoke` again, HOOK-DRIFT: a host in the team's
 `hosts` whose hooks live in a file of the person's (Codex CLI's `hooks.json`, `config.toml` and its profiles) where
 `teamrig setup hooks --host <name>` would write anything today: a teamrig handler missing, changed or stale, the file
 gone, or a setting the guards need taken out, so that host's sessions may run unguarded; it is planned afresh at each
@@ -4862,6 +4865,10 @@ Takes a service role off one holder (`teamrig roles revoke <role> --holder <id|n
 team without `--holder`; the last holder's leaving drops the role. A session cannot be taken off a role `team`
 holds: revoke the role. The owner runs it, as for a grant (see `teamrig roles grant`).
 
+It refuses a revoke that changes nothing, except while the owner proof is on (`owner.proof`) and the team's owner-act
+log no longer holds a signed act that still decides the role: the key then signs the revoke as it stands, the config
+stays as it is, and `teamrig check` no longer shows its OWNER-GATE-UNPROVEN.
+
 A revoke also rewrites the team's auto mode lines (`teamrig automode install`) where they are installed in the
 settings of the person running it, routes only, keeping the old file: a revoke left only in the config would still
 read as granted to the host's automatic approval. Where the lines are not there, it names the install to run in the
@@ -7562,9 +7569,9 @@ cannot be told), shows the act on stderr and asks the key's gesture, and a decli
 writes nothing. The gesture runs outside the config lock; a value changed meanwhile refuses the write.
 
 Set to the value it already holds, an owner-gated key is signed as it stands when no act the owner's key signed
-accounts for that value (it was set before the key was enrolled, or by hand): the config stays as it is, the signed
-act is kept, and `teamrig check` no longer shows its OWNER-GATE-UNPROVEN. Else the key is unchanged and no gesture is
-asked.
+accounts for that value (it was set before the key was enrolled, or by hand, or the owner-act log no longer holds an
+act that still decides it): the config stays as it is, the signed act is kept, and `teamrig check` no longer shows its
+OWNER-GATE-UNPROVEN. Else the key is unchanged and no gesture is asked.
 
 Flags:
 
