@@ -11,8 +11,10 @@ import {
   type ProgramRunner,
 } from '../../../plugin-api/index.ts';
 import {
+  advisoryAcceptCall,
   advisoryCollaboratorsCall,
   advisoryListArgs,
+  isAdvisoryAccept,
   isAdvisoryCollaboratorsEdit,
   isAdvisoryList,
   isGhsaId,
@@ -1428,6 +1430,47 @@ describe('isAdvisoryCollaboratorsEdit', () => {
   });
 });
 
+describe('isAdvisoryAccept (T7616)', () => {
+  const GHSA = 'GHSA-2c3f-4g5h-6j7m';
+
+  it("takes one report's move to a draft on stdin, as advisoryAcceptCall makes it", () => {
+    const call = advisoryAcceptCall('acme/web', GHSA);
+    assert.deepEqual(call.args, ['api', `repos/acme/web/security-advisories/${GHSA}`, '-X', 'PATCH', '--input', '-']);
+    assert.deepEqual(JSON.parse(call.input ?? ''), { state: 'draft' });
+    assert.equal(isAdvisoryAccept(call), true);
+    assert.equal(isAllowedGhCall(call), true);
+    assert.equal(isAdvisoryCollaboratorsEdit(call), false);
+  });
+
+  it('refuses another state (published, closed, triage), another key beside it, another method, flag or path, or an id that is not one', () => {
+    const good = advisoryAcceptCall('acme/web', GHSA);
+    const body = good.input ?? '';
+    const withBody = (input: unknown): GhCall => ({ args: good.args, input: JSON.stringify(input) });
+    const refused: GhCall[] = [
+      withBody({ state: 'published' }),
+      withBody({ state: 'closed' }),
+      withBody({ state: 'triage' }),
+      withBody({ state: 'draft', summary: 'x' }),
+      withBody({ state: 'draft', collaborating_users: ['a-user'] }),
+      withBody({ state: ['draft'] }),
+      withBody({}),
+      { args: good.args, input: 'not json' },
+      { args: good.args },
+      { args: ['api', `repos/acme/web/security-advisories/${GHSA}`, '-X', 'POST', '--input', '-'], input: body },
+      { args: ['api', `repos/acme/web/security-advisories/${GHSA}`, '-X', 'PATCH', '--input', 'body.json'], input: body },
+      { args: [...good.args, '-f', 'state=published'], input: body },
+      { args: ['api', 'repos/acme/web/security-advisories/GHSA-1111-2222-3333', '-X', 'PATCH', '--input', '-'], input: body },
+      { args: ['api', `repos/acme/web/security-advisories/${GHSA}/cve`, '-X', 'PATCH', '--input', '-'], input: body },
+      { args: ['api', `repos/acme/../security-advisories/${GHSA}`, '-X', 'PATCH', '--input', '-'], input: body },
+      { args: ['api', `repos/acme/web/issues/${GHSA}`, '-X', 'PATCH', '--input', '-'], input: body },
+    ];
+    for (const call of refused) {
+      assert.equal(isAdvisoryAccept(call), false, `${call.args.join(' ')} ${call.input ?? ''}`);
+      assert.equal(isAllowedGhCall(call), false, `${call.args.join(' ')} ${call.input ?? ''}`);
+    }
+  });
+});
+
 describe('isMentionRead', () => {
   const SINCE = '2030-01-10T08:00:00Z';
 
@@ -1518,7 +1561,7 @@ describe('ghRunnerOver', () => {
     }
     await assert.rejects(
       ghRunnerOver(run).run({ args: ['issue', 'close', '7'], env: {} }),
-      /teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, move, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read a repository's open security advisories and set who collaborates on one, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh issue close with these arguments/,
+      /teamrig only runs gh for its shipped issue queries, its two watch probes, to open, read, search, comment on, edit the body or a comment of, label, assign, close, reopen, move, link, type or set a field of an issue, to read a failed job's log, to read and re-run one CI run, to read a repository's open security advisories, set who collaborates on one and accept a report as a draft, to read the posts that may mention a user, and to read, approve at its head or land one pull request, with the commits its heads carry and the files it changes: it refuses gh issue close with these arguments/,
     );
     assert.deepEqual(asked, []);
   });

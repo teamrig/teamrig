@@ -4,7 +4,7 @@ import { secretScanner } from '../../../testing/adapter-deps.ts';
 import { FakeCredentials, TEST_OWNERS } from '../../../testing/fake-credentials.ts';
 import { FakeGh, restAdvisory, sentOf, type FakeAdvisory } from '../../../testing/fake-gh.ts';
 import { advisoriesIn, GitHubAdvisories } from './advisories.ts';
-import { advisoryListArgs, isAdvisoryCollaboratorsEdit, isAdvisoryList, type GhRunner } from './gh.ts';
+import { advisoryListArgs, isAdvisoryAccept, isAdvisoryCollaboratorsEdit, isAdvisoryList, type GhRunner } from './gh.ts';
 import { RepoTokens } from './tokens.ts';
 
 const ENV = { HOME: '/u' };
@@ -66,6 +66,28 @@ describe('GitHubAdvisories (T7373)', () => {
     const readRefused = new FakeGh().answers(REPO, { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Resource not accessible by integration (HTTP 403)\n' });
     const read = await advisoriesWith(readRefused).openAdvisories(REPO);
     assert.ok(read.kind === 'failed' && read.reason.includes(`may not read the triage security advisories of ${REPO}`), JSON.stringify(read));
+  });
+
+  it("accepts a report in triage as a draft through the allowlisted edit, with the owner's token (T7616)", async () => {
+    const gh = new FakeGh().holdsAdvisories(REPO, [TRIAGED, DRAFT]);
+    const credentials = new FakeCredentials().saves('teamrig-gh-acme', 'acme-advisory-token');
+    assert.deepEqual(await advisoriesWith(gh, credentials).acceptReport(REPO, TRIAGED.id), { kind: 'done' });
+    assert.deepEqual(gh.ran.map(sentOf), [{ args: ['api', `repos/${REPO}/security-advisories/${TRIAGED.id}`, '-X', 'PATCH', '--input', '-'], input: JSON.stringify({ state: 'draft' }) }]);
+    assert.ok(isAdvisoryAccept(gh.ran[0] ?? { args: [] }));
+    assert.deepEqual(gh.ran.map((request) => request.env['GH_TOKEN']), ['acme-advisory-token']);
+    assert.deepEqual(gh.advisoriesOf(REPO).map((advisory) => advisory.state), ['draft', 'draft']);
+  });
+
+  it('refuses an accept of an id that is no GHSA id before gh runs, and says why GitHub refused one', async () => {
+    const gh = new FakeGh();
+    const bad = await advisoriesWith(gh).acceptReport(REPO, '../../issues/7');
+    assert.equal(bad.kind, 'failed');
+    assert.deepEqual(gh.ran, []);
+    const missing = await advisoriesWith(new FakeGh().holdsAdvisories(REPO, [])).acceptReport(REPO, TRIAGED.id);
+    assert.ok(missing.kind === 'failed' && missing.reason.startsWith(`the report ${TRIAGED.id} of ${REPO} is not there`), JSON.stringify(missing));
+    const refused = new FakeGh().failsWrite({ end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Resource not accessible by personal access token (HTTP 403)\n' });
+    const noRight = await advisoriesWith(refused).acceptReport(REPO, TRIAGED.id);
+    assert.ok(noRight.kind === 'failed' && noRight.reason.includes(`may not accept the report ${TRIAGED.id}`), JSON.stringify(noRight));
   });
 
   it('fails a read when a page is full, so a grant over every open advisory never misses one', async () => {
