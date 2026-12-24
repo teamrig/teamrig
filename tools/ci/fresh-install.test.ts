@@ -1,7 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { delimiter, join } from 'node:path';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
 import type { RunRequest, RunResult } from './dist-smoke.ts';
+import { spawnRun } from './spawn-run.ts';
 import { RecordingMark } from '../../src/testing/recording-mark.ts';
 import type { EndOutcome, ProcessInfo } from '../../src/open/session-processes.ts';
 import {
@@ -98,6 +101,7 @@ describe('installSteps', () => {
         'git init the project',
         'git commit the project',
         'team create',
+        "turn the queue's CPU wait off",
         'start',
         'add',
         'list',
@@ -109,6 +113,29 @@ describe('installSteps', () => {
     );
     // The first queued step runs as a small one, so a new host holds only the small reserve for it.
     assert.deepEqual(steps.at(-1)?.request.args, ['queue', '--session', 'web', '--what', 'first step', '--small', '--', 'git', '--version']);
+  });
+
+  it("turns the CPU wait off in the scratch team's own config, and keeps its other keys (#3839)", () => {
+    const home = mkdtempSync(join(tmpdir(), 'teamrig-install-spec-'));
+    try {
+      const steps = installSteps({ ...inputOf(process.platform), home, nodePath: process.execPath });
+      const step = steps.find((each) => each.label === "turn the queue's CPU wait off");
+      assert.ok(step !== undefined);
+      const path = join(home, '.teamrig', 'teams', 'demo', 'config.json');
+      mkdirSync(dirname(path), { recursive: true });
+      const written = (config: object): unknown => {
+        writeFileSync(path, JSON.stringify(config));
+        const result = spawnRun(step.request, { env: process.env, cwd: home, timeout: 60_000 });
+        assert.equal(result.status, 0, result.stderr);
+        return JSON.parse(readFileSync(path, 'utf8'));
+      };
+      assert.deepEqual(written({ name: 'demo' }), { name: 'demo', delivery: { queue: { busyIdleCpuPct: 0 } } });
+      assert.deepEqual(written({ delivery: { branch: 'main', queue: { waitMinutes: 9 } } }), {
+        delivery: { branch: 'main', queue: { waitMinutes: 9, busyIdleCpuPct: 0 } },
+      });
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   it('runs the .cmd launcher through cmd.exe on Windows, each argument as cmd takes it', () => {
