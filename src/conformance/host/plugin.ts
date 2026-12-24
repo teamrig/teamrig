@@ -13,7 +13,7 @@ export interface WorldMarketplace {
   readonly ref?: string;
   /** Whether the host updates it by itself, as a person chose; none where nobody chose. */
   readonly autoUpdate?: boolean;
-  /** The `owner/name` on GitHub a clone comes from; none for `acme/<name>`, and always none for a directory. */
+  /** The `owner/name` of the repository a clone comes from; none for `acme/<name>`, and always none for a directory. */
   readonly repository?: string;
 }
 

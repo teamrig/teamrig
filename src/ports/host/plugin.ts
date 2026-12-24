@@ -103,7 +103,7 @@ export interface HostPlugin {
    */
   uninstallSteps?(plugin: string, marketplace: string): readonly (readonly string[])[];
   /**
-   * The name the marketplace list holds for a clone of the first of `repositories` (each an `owner/name` on GitHub) it
+   * The name the marketplace list holds for a clone of the first of `repositories` (each an `owner/name`) it
    * has one of; undefined when it has none. A machine keeps the name a marketplace had when it was added, so neither
    * its catalog's name today nor one repository tells it. Optional: without it the core goes by the catalog's name.
    */
