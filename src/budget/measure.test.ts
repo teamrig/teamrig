@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { claudeSessionTranscripts } from '../adapters/hosts/claude-code/transcript-files.ts';
 import { antigravitySessionTranscripts } from '../adapters/hosts/antigravity-cli/transcript-files.ts';
+import { toolCallShape } from '../adapters/hosts/antigravity-cli/tool-call.ts';
 import { antigravityTranscriptReader } from '../adapters/hosts/antigravity-cli/transcript.ts';
 import { antigravityUsageMeter } from '../adapters/hosts/antigravity-cli/usage.ts';
 import { Roster } from '../config/roster.ts';
@@ -241,6 +242,7 @@ describe('measure', () => {
       {
         transcripts,
         reader: antigravityTranscriptReader,
+        toolCall: toolCallShape(process.platform),
         usage: antigravityUsageMeter,
         titleOf: async () => undefined,
         team,
