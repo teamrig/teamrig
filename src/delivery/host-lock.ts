@@ -1403,18 +1403,19 @@ export class HostLock {
     const { clock, sleep } = this.ports;
     let unknownSince: number | undefined;
     let requestReadAt = clock.now();
+    let last: Look | undefined;
     for (;;) {
       stop?.throwIfAborted();
       if (clock.now() - requestReadAt >= REQUEST_REFRESH_MS) {
         requestReadAt = clock.now();
         if (!(await this.readRequestAgain(ticket))) {
-          return { kind: 'withdrawn' };
+          return this.goneTicket(ticket, last);
         }
       }
       const cutoff = cutoffWaitOf(ask.cutoffUtc, clock.now());
       if (cutoff !== undefined) {
         if (!(await this.holdOn(ticket, patience, cutoff, reports))) {
-          return { kind: 'withdrawn' };
+          return this.goneTicket(ticket, last);
         }
         await sleep(Math.min(pollMs, cutoff.until - clock.now()));
         continue;
@@ -1435,17 +1436,18 @@ export class HostLock {
         continue;
       }
       if (looked === undefined) {
-        return { kind: 'withdrawn' };
+        return this.goneTicket(ticket, last);
       }
       const { ahead, look: result } = looked;
       if (result.kind === 'taken') {
         return result;
       }
+      last = result;
       const { holder } = result;
       unknownSince = holder.kind === 'unknown' ? (unknownSince ?? clock.now()) : undefined;
       const waitingOn = reports.report(holder, ahead.length, arrivedAfterOwn(ahead, ticket.waiter), clock.now());
       if (!(await this.waitOn(ticket, patience, standingBehind(ahead, holder), waitingOn))) {
-        return { kind: 'withdrawn' };
+        return this.goneTicket(ticket, last);
       }
       const left = patience.deadline - clock.now();
       if (left <= 0) {
@@ -1453,6 +1455,16 @@ export class HostLock {
       }
       await sleep(Math.min(ahead.length === 0 ? Math.min(pollMs, FIRST_IN_LINE_POLL_MS) : pollMs, left));
     }
+  }
+
+  /**
+   * What a step whose own ticket is gone learns, given `last`, its last look that took no turn: a ticket gone once
+   * its own wait ran out was removed as stale by another waiter's look, so the step's wait ran out on that look,
+   * never a withdraw (T7884: a step that woke late under load past its ticket's grace was told withdrawn); a ticket
+   * gone while live was withdrawn.
+   */
+  private goneTicket(ticket: OwnTicket, last: Look | undefined): Taking {
+    return last !== undefined && this.isStale(ticket.waiter) ? last : { kind: 'withdrawn' };
   }
 
   /**
@@ -1670,7 +1682,7 @@ export class HostLock {
       await sleep(Math.min(FIRST_IN_LINE_POLL_MS, left));
       if ((await this.ports.files.read(join(this.queue, ticket.name))) === undefined) {
         await this.release(lock);
-        return { kind: 'withdrawn' };
+        return this.goneTicket(ticket, { kind: 'busy', holder });
       }
     }
   }

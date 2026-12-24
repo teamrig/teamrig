@@ -672,6 +672,21 @@ describe('HostLock.withdraw', () => {
     assert.deepEqual([fileOf(files), await lineOf(files), clock.sleeps], [JSON.parse(heldBy()), [], [FIRST_IN_LINE_POLL_MS]]);
   });
 
+  it('says its wait ran out, never withdrawn, when it woke late and another waiter had removed its stale ticket (T7884)', async () => {
+    const deadline = Date.parse('2030-01-08T10:01:00Z');
+    const { files, lock } = world({ [PATH]: heldBy() }, (time, store) => async (ms) => {
+      await time.sleep(ms);
+      if (time.now() >= deadline) {
+        // Under load the step looks again two minutes late, past its ticket's grace; a later waiter's one look removes
+        // that stale ticket first, as on 12-24 16:10 IST.
+        time.advance(TICKET_GRACE_MS + 120_000);
+        await lockOver(store, time, OTHER).acquire('bravo', 'heavy: lint', 0, 1, () => undefined);
+      }
+    });
+    const taking = await lock.acquire('alpha', 'heavy: test', 60_000, 30_000, () => undefined);
+    assert.deepEqual([taking.kind, taking.kind === 'busy' ? taking.holder.kind : undefined, await lineOf(files)], ['busy', 'held', []]);
+  });
+
   it('stops a step holding the lock while small steps end once withdrawn, releasing the lock', async () => {
     const [path, text] = shareFile(shareOf());
     let done: Withdrawal[] = [];
