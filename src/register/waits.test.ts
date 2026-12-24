@@ -6,6 +6,7 @@ import {
   isFinished,
   isPeerWait,
   isReady,
+  isUnknown,
   isWaitKind,
   parseWaits,
   sameWait,
@@ -17,6 +18,7 @@ import {
   waitsText,
   waitText,
   weekdayText,
+  type RetiredLookup,
   type WaitAnswerers,
   type WaitReason,
 } from './waits.ts';
@@ -233,5 +235,25 @@ describe('a task of a tree the team left (T5469)', () => {
 
   it('reads an away id a register here holds by its status', () => {
     assert.equal(isFinished('T8', context), true);
+  });
+});
+
+describe('a task no register holds (T5806)', () => {
+  const lookup = (whole: boolean): RetiredLookup => ({ whole, statusOf: (id) => (id === 'T8' ? 'done' : id === 'T9' ? 'dropped' : undefined) });
+  const contextWith = (retired: RetiredLookup) =>
+    waitContext(TASKS, NOW, TimeZone.UTC, Object.assign(new Map<string, { readonly task: { readonly status: TaskStatus } }>(), { retired }));
+
+  it('is finished when it retired, and unknown, so never finished, when every retired task is named and none is it', () => {
+    const context = contextWith(lookup(true));
+    assert.deepEqual([context.statusOf('T8'), context.statusOf('T9')], ['done', 'dropped']);
+    assert.deepEqual(['T1', 'T3', 'T8', 'T50'].map((id) => isUnknown(id, context)), [false, false, false, true]);
+    assert.deepEqual(unfinishedAfter(['T8', 'T9', 'T50'], context), ['T50']);
+    assert.equal(isReady({ kind: 'task', id: 'T50' }, context), false);
+  });
+
+  it('reads as finished, as before tombstones, while some retired tasks are unnamed or nobody read them', () => {
+    for (const context of [contextWith(lookup(false)), CONTEXT]) {
+      assert.deepEqual([isUnknown('T50', context), isFinished('T50', context)], [false, true]);
+    }
   });
 });

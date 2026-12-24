@@ -7,6 +7,7 @@ import { BLOCKER_PRIORITY_ID } from './model.ts';
 import type { Band } from './score.ts';
 import {
   decidingKey,
+  HeldElsewhere,
   neededIds,
   needPath,
   needsElsewhere,
@@ -23,7 +24,7 @@ import {
   type TreeRanking,
   type TreeTask,
 } from './tree.ts';
-import { isReady } from './waits.ts';
+import { isReady, type RetiredLookup } from './waits.ts';
 import { TimeZone } from '../core/zone.ts';
 
 const NOW = new Date('2030-01-08T10:00:00.000Z');
@@ -673,6 +674,15 @@ describe('readAs', () => {
       ['web/T1 front', 'web/T5 front', 'ops/T3 run'],
       "the reader's own task wins an id another register holds too",
     );
+  });
+
+  it("carries the ids away and the whole tree's retired tasks, which hold for every team of it (T5806)", () => {
+    const away = new Set(['T40']);
+    const retired: RetiredLookup = { whole: true, statusOf: (id) => (id === 'T8' ? 'done' : undefined) };
+    const read = readAs('app', 'web', [testTask({ id: 'T1' })], new HeldElsewhere([], { away, retired }));
+    assert.deepEqual([...read.elsewhere.keys()], ['T1']);
+    assert.equal(read.elsewhere.away, away);
+    assert.equal(read.elsewhere.retired, retired);
   });
 });
 

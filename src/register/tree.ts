@@ -7,14 +7,14 @@ import { taskNumber, type Task } from './fold.ts';
 import { ACTIVE_STATUSES, BLOCKER_PRIORITY_ID } from './model.ts';
 import { wouldPark, type ParkFocus } from './park.ts';
 import { scoreOf, valueOf, type ScoreFocus, type SizeFacts, type TaskScore, type ValueFacts } from './score.ts';
-import { isFinished, isReady, waitContext, type PersonWait, type PersonWaitKind, type WaitContext } from './waits.ts';
+import { isFinished, isReady, waitContext, type PersonWait, type PersonWaitKind, type RetiredLookup, type WaitContext } from './waits.ts';
 import { currentWeek } from './week.ts';
 
 /**
  * The dependency tree of one register, from the links its tasks already have: a task needs the tasks it is planned
  * after (`after`) and the tasks it waits on (`--waits task:`), and is needed by every active task that names it so.
- * A need is finished once its task is done or dropped, or retired from every register (waits.ts); a need another
- * register of the team tree holds is read there ({@link TasksElsewhere}, one numbering across the tree). Read side
+ * A need is finished once its task is done or dropped, a retired one among them, and never while its id is unknown
+ * (waits.ts); a need another register of the team tree holds is read there ({@link TasksElsewhere}, one numbering across the tree). Read side
  * only, with no `node:` import: `show --tree`, `list`, `check`, `start`, the meeting agenda, the plan, the live-tasks
  * note and the status pane read it, and the register's write policy refuses a link that would close a loop with
  * {@link needPath}.
@@ -250,10 +250,44 @@ export interface TaskElsewhere {
 
 /**
  * The tasks of a team tree's other registers by id, as one register's read asks them for an id it lacks; `away`
- * holds the ids of a tree the team left that its tasks named (`team.detached`, T5469), which no register here holds.
+ * holds the ids of a tree the team left that its tasks named (`team.detached`, T5469), which no register here holds;
+ * `retired` the retired tasks of the whole tree, the reader's own among them (waits.ts).
  */
 export interface TasksElsewhere extends ReadonlyMap<string, TaskElsewhere> {
   readonly away?: ReadonlySet<string>;
+  readonly retired?: RetiredLookup;
+}
+
+/**
+ * What a read of the other registers alone gives: their tasks, and in `retiredThere` the tasks retired from them. No
+ * wait reads `retiredThere`: the reader's own retired tasks are not in it, so a wait on one would never finish. A
+ * reader joins its own first (`withOwnRetired`, retired.ts).
+ */
+export interface OtherRegisters extends TasksElsewhere {
+  readonly retiredThere?: RetiredLookup;
+}
+
+/** What a {@link HeldElsewhere} says beside its tasks; a field left out is absent there too. */
+export type ElsewhereFacts = Pick<OtherRegisters, 'away' | 'retired' | 'retiredThere'>;
+
+/** The tasks the other registers of a team tree hold, with what else was read of them. */
+export class HeldElsewhere extends Map<string, TaskElsewhere> implements OtherRegisters {
+  readonly away?: ReadonlySet<string>;
+  readonly retired?: RetiredLookup;
+  readonly retiredThere?: RetiredLookup;
+
+  constructor(tasks: Iterable<readonly [string, TaskElsewhere]>, { away, retired, retiredThere }: ElsewhereFacts) {
+    super(tasks);
+    if (away !== undefined) {
+      this.away = away;
+    }
+    if (retired !== undefined) {
+      this.retired = retired;
+    }
+    if (retiredThere !== undefined) {
+      this.retiredThere = retiredThere;
+    }
+  }
 }
 
 /** What a register outside a team tree reads elsewhere: nothing. */
@@ -269,7 +303,8 @@ export interface TreeRead {
  * The team tree as team `holder` reads it, from a read of team `reader`'s register (its `own` tasks and what it read
  * `elsewhere`): the holder's tasks, and every other register's, the reader's own among them, as the holder's
  * elsewhere; so another team's task is judged as that team's sessions judge it. The reader's own task wins an id
- * another register holds too, which only a register numbered before its tree can have.
+ * another register holds too, which only a register numbered before its tree can have. The ids away and the retired
+ * tasks are the reader's: the retired ones are the whole tree's, so they hold for every team of it.
  */
 export function readAs(holder: string, reader: string, own: Iterable<Task>, elsewhere: TasksElsewhere): TreeRead {
   const tasks = new Map<string, Task>();
@@ -284,7 +319,7 @@ export function readAs(holder: string, reader: string, own: Iterable<Task>, else
       others.set(id, away);
     }
   }
-  return { tasks, elsewhere: others };
+  return { tasks, elsewhere: new HeldElsewhere(others, elsewhere) };
 }
 
 /** Another session's active task that waits on a session: on its unfinished tasks, or on its decision or approval. */
@@ -390,7 +425,7 @@ export class TaskTree<T extends TreeTask = Task> {
 
   /**
    * The ids the task needs first ({@link needsOf}); a need may be missing from the read: another register of the team
-   * tree holds it, or it was retired, so finished.
+   * tree holds it, it was retired, so finished, or it is unknown (waits.ts).
    */
   needs(id: string): string[] {
     const task = this.tasks.get(id);

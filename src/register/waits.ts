@@ -117,14 +117,21 @@ function storedWait(record: JsonRecord): WaitReason | string {
   return typeof value === 'string' ? waitOf(kind, value) : `a ${kind} wait has no ${VALUE_FIELD[kind]}`;
 }
 
+/** How the tasks that retired from a team tree's registers finished (retired.ts): what tells one from an id nobody ever held. */
+export interface RetiredLookup {
+  /** True when it names every retired task, so an id neither a register nor the lookup holds is nobody's. */
+  readonly whole: boolean;
+  statusOf(id: string): 'done' | 'dropped' | undefined;
+}
+
 /** What a reader knows when it judges a reason ready: the time, the team's zone, and the status of each task it read. */
 export interface WaitContext {
   readonly now: number;
   /** The team's zone: a stored day is a day of it, and times show in it. */
   readonly zone: TimeZone;
   /**
-   * A task's status, from the read or, for an id it lacks, from another register of the team tree; undefined when no
-   * register holds it, which a write never names unless a compaction retired it: finished.
+   * A task's status, from the read or, for an id it lacks, from another register of the team tree, or as it retired;
+   * undefined when none of them has it: see {@link isUnknown}.
    */
   statusOf(id: string): TaskStatus | undefined;
   /**
@@ -132,14 +139,18 @@ export interface WaitContext {
    * they are not retired, so their status is unknown: never finished.
    */
   readonly away: ReadonlySet<string>;
+  /** True when every retired task is named ({@link RetiredLookup}), so an id with no status is no task's. */
+  readonly retiredKnown: boolean;
 }
 
 /**
  * The tasks the other registers of a team tree hold, by id (one numbering across the tree, T1139), as a read of one
- * register asks them for an id it lacks; a register outside a tree has none. `away` as on {@link WaitContext}.
+ * register asks them for an id it lacks; a register outside a tree has none. `away` as on {@link WaitContext};
+ * `retired` holds the retired tasks of the whole tree, the reader's own among them, and is absent when nobody read them.
  */
 export interface StatusesElsewhere extends ReadonlyMap<string, { readonly task: { readonly status: TaskStatus } }> {
   readonly away?: ReadonlySet<string>;
+  readonly retired?: RetiredLookup;
 }
 
 const NO_AWAY: ReadonlySet<string> = new Set();
@@ -149,16 +160,32 @@ const NO_AWAY: ReadonlySet<string> = new Set();
  * `elsewhere`. The read wins an id both hold, which only a register numbered before its tree was can have.
  */
 export function waitContext(tasks: ReadonlyMap<string, { readonly status: TaskStatus }>, now: Date, zone: TimeZone, elsewhere: StatusesElsewhere = new Map()): WaitContext {
-  return { now: now.getTime(), zone, statusOf: (id) => (tasks.get(id) ?? elsewhere.get(id)?.task)?.status, away: elsewhere.away ?? NO_AWAY };
+  const { away = NO_AWAY, retired } = elsewhere;
+  return {
+    now: now.getTime(),
+    zone,
+    statusOf: (id) => (tasks.get(id) ?? elsewhere.get(id)?.task)?.status ?? retired?.statusOf(id),
+    away,
+    retiredKnown: retired?.whole ?? false,
+  };
 }
 
 /**
- * True when the task is done or dropped, or retired from every register, which only a finished task is; an id of a
- * tree the team left reads unknown, so a wait on it stays until its owner drops the wait (T5469).
+ * True when nothing says what became of the task: an id of a tree the team left (T5469), or one no register holds and
+ * no retired task had (T5806). While some retired tasks are unnamed, an id with no status may be one of theirs, so it
+ * is not unknown.
+ */
+export function isUnknown(id: string, context: WaitContext): boolean {
+  return context.statusOf(id) === undefined && (context.away.has(id) || context.retiredKnown);
+}
+
+/**
+ * True when the task is done or dropped, or has no status and is not unknown ({@link isUnknown}), which only a retired
+ * task is. A wait on an unknown task stays until its owner drops the wait.
  */
 export function isFinished(id: string, context: WaitContext): boolean {
   const status = context.statusOf(id);
-  return status === undefined ? !context.away.has(id) : status === 'done' || status === 'dropped';
+  return status === undefined ? !isUnknown(id, context) : status === 'done' || status === 'dropped';
 }
 
 /** A task reason once its task finished, a time once it passed; a decision or an approval never: its owner says. */
