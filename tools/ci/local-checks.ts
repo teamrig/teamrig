@@ -146,10 +146,23 @@ export function shortChecks(base: string, specs: readonly string[]): readonly Lo
 }
 
 /**
- * The paths whose change makes a short proof run every check (security's condition C2, T4080): the gate itself (its
- * hooks, CI workflows, local and ship tools, the tools its checks run or import: lib, scrub, dco and build, and the
- * push guard) and what every spec depends on (the package, its lockfile and the TypeScript configs). A change there
- * can break a spec no changed file sits beside, or the gate that would find it, so the short set proves too little.
+ * The checks of a short or light proof of a change to the gate itself (security's C2, T4080, narrowed by G1 to G5 in
+ * T7839): the scope's own checks, the build, as the specs load the built dist, and the given gate specs (gate-specs.ts),
+ * plus the plugin's tests when the build's inputs changed, as CI never runs them. The light checks hold the build and
+ * the plugin's tests already. The whole suite and its coverage gate stay with required CI, which runs them on every OS
+ * for any gate change; a proof here keeps its own scope's record, never a full one.
+ */
+export function gateChecks(scope: 'light' | 'short', base: string, specs: readonly string[], buildChanged: boolean): readonly LocalCheck[] {
+  const own = scope === 'light' ? prePushChecks(base) : [...commitChecks(base), ...TYPECHECKS, ...BUILD, ...(buildChanged ? [PLUGIN_TESTS] : [])];
+  return specs.length === 0 ? own : [...own, { name: 'gate specs', argv: ['node', '--test', ...specs] }];
+}
+
+/**
+ * The paths whose change is a change to the gate itself (security's condition C2, T4080): its hooks, CI workflows,
+ * local and ship tools, the tools its checks run or import (lib, scrub, dco and build), the push guard, and what every
+ * spec depends on (the package, its lockfile and the TypeScript configs). A change there can break a spec no changed
+ * file sits beside, or the gate that would find it, so a short or light proof of it runs the gate's specs too
+ * (gateChecks, gate-specs.ts, T7839).
  */
 const GATE_PATHS: readonly RegExp[] = [
   /^\.githooks\//,
