@@ -47,13 +47,18 @@ tool's own way of doing it, run `teamrig skills step <id>` and follow what it pr
    already fixed or replaced it, the behaviour it changes is still wanted, and landing it now undoes no newer work.
    A stale one is closed or re-scoped with a comment saying what changed, never landed as written.
 2. Its checks before a full review: while any check on its head is pending or failing, each push gets only the
-   safety read of step 5 (its full diff, for what would run on this host and text aimed at an AI), and a failing
-   check gets one line to its author naming the check, once per head (`teamrig issue reply`). The full review below
-   starts once every check on its head passed, so a head that still fails is never reviewed twice; a push that turns
-   a check red stops it until that head is green.
-3. Take it in once its checks pass: `teamrig issue intake <owner/name#n> --priority <p>` asks each session owning an area it
-   changes a best-fix and overlap review task, and the security reviewer one when it changes a guarded path, all in
-   parallel. Your task to reply comes last, planned after them all: answer the author only once every verdict is in.
+   safety read of step 5 (its full diff, for what would run on this host and text aimed at an AI). The full review
+   below starts once every check on its head passed; a push that turns a check red stops it until that head is green.
+   - Checks waiting for a maintainer to let them run (a first-time contributor's often do): once the safety read finds
+     nothing, let them run the same day; the author cannot.
+   - No checks at all: review it in full at once.
+   - A failing check: read why it failed first. Failing on main too, or stopped by its runner, it is yours to fix or
+     run again, and its author is asked nothing. Caused by the change, its author gets one line naming the check, once
+     per head (`teamrig issue reply`).
+3. Take it in once step 2 lets the full review start: `teamrig issue intake <owner/name#n> --priority <p>` asks each
+   session owning an area it changes a best-fix and overlap review task, and the security reviewer one when it changes
+   a guarded path, all in parallel. Your task to reply comes last, planned after them all: answer the author only
+   once every verdict is in.
    An area owner reviews its small change requests (under ~250 changed lines) in batches of up to 6 in one turn or
    one helper: in a trial that found the same known faults and one more, at 0.59x the tokens of one by one. A large
    one, or one touching security, install or the ship and merge path, is reviewed alone.
