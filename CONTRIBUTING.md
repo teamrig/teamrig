@@ -29,7 +29,8 @@ team, [the configuration reference](docs/configuration.md) from each key's `desc
 `src/features/terminal`), so none can drift from the code or from what the CLI prints: the checks fail until they are
 redrawn. To change a key's text, edit its `description` and run `npm run docs:config`; to change what a tool supports,
 edit its adapter's declaration and run `npm run docs:parity`. The layer boundaries of `src` (what the core and an
-adapter may import, who may import an adapter or a fake of `src/testing`, where a tool is named) are counted by
+adapter may import, who may import an adapter or a fake of `src/testing`, where a tool is named, where a text someone
+outside wrote is opened beyond its gateway) are counted by
 `node tools/ci/boundaries-cli.ts`: a rule's count may fall, never rise, and `--list` prints each finding. Each count is
 held to the lower of `tools/ci/boundaries.json` and the count measured at the base commit (CI's pull request base,
 else where your branch left `origin/HEAD`), so a fall needs no record and two changes that each lower a count never
