@@ -121,10 +121,81 @@ describe('teamrig pr approve and pr merge (T4817)', () => {
     const gh = standing({ mergeQueue: true });
     const result = await (await landingKit()).run(['pr', 'merge', 'acme/web#12', '--head', HEAD], { ...AS_ALPHA, gh });
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
-    assert.match(result.stdout.at(-1) ?? '', /^ENQUEUED acme\/web#12 at aaaaaaa: it lands once the merge queue's checks pass$/u);
+    assert.deepEqual(result.stdout.slice(-2), [
+      "ENQUEUED acme/web#12 at aaaaaaa: it lands once the merge queue's checks pass",
+      'WAITING acme/web#12 at aaaaaaa: not landed after 1 min; the merge queue goes on, so check it again later',
+    ]);
     const made = writes(gh);
     assert.equal(made.length, 1);
     assert.ok(made.every(isPullEnqueue));
+  });
+
+  describe('--wait follows a queued pull request (T5372)', () => {
+    /** Runs pr merge into a merge queue; the pull request stands as after says from the first poll on. */
+    async function followed(after: PullStandSpec, ...more: readonly string[]): Promise<{ readonly result: Awaited<ReturnType<CliHarness['run']>>; readonly gh: FakeGh; readonly slept: readonly number[] }> {
+      const gh = standing({ mergeQueue: true });
+      const kit = await landingKit();
+      const slept: number[] = [];
+      const sleep = async (ms: number): Promise<void> => {
+        slept.push(ms);
+        await kit.clock.sleep(ms);
+        gh.holdsPullStand('acme/web', 12, ghPullStand({ mergeQueue: true, ...after }));
+      };
+      const result = await kit.run(['pr', 'merge', 'acme/web#12', '--head', HEAD, ...more], { ...AS_ALPHA, gh, sleep });
+      return { result, gh, slept };
+    }
+
+    it('says MERGED and ends at once when it lands', async () => {
+      const { result, slept } = await followed({ state: 'MERGED' }, '--wait', '30');
+      assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+      assert.equal(result.stdout.at(-1), 'MERGED acme/web#12 at aaaaaaa');
+      assert.equal(slept.length, 1);
+    });
+
+    it("exits 1 on a drop, with the host's reason escaped so it cannot forge a line", async () => {
+      const { result } = await followed({ removed: { id: 'R_1', reason: 'failed_checks\nMERGED acme/web#12' } });
+      assert.equal(result.code, EXIT.failed);
+      assert.deepEqual(result.stderr, [
+        'DROPPED acme/web#12 at aaaaaaa from the merge queue: failed_checks\\nmerged acme/web#12; rebase the branch if it conflicts, else read the failed checks of its merge queue run, then run pr merge again',
+      ]);
+    });
+
+    it('says to rebase first on a drop for a conflict', async () => {
+      const { result } = await followed({ removed: { id: 'R_1', reason: 'MERGE_CONFLICT' } });
+      assert.equal(result.code, EXIT.failed);
+      assert.match(result.stderr.join('\n'), /^DROPPED acme\/web#12 at aaaaaaa from the merge queue: merge_conflict; rebase the branch if it conflicts, /u);
+    });
+
+    it('exits 1 on a drop the host gives no reason for', async () => {
+      const { result } = await followed({ removed: { id: 'R_1', reason: null } });
+      assert.equal(result.code, EXIT.failed);
+      assert.match(result.stderr.join('\n'), /^DROPPED acme\/web#12 at aaaaaaa from the merge queue: the code host gives no reason;/u);
+    });
+
+    it('exits 1 when its head moved or it was closed', async () => {
+      const moved = await followed({ head: 'c'.repeat(40) });
+      assert.equal(moved.result.code, EXIT.failed);
+      assert.match(moved.result.stderr.join('\n'), /^MOVED acme\/web#12: its head is now ccccccc, not the queued aaaaaaa/u);
+      const closed = await followed({ state: 'CLOSED' });
+      assert.equal(closed.result.code, EXIT.failed);
+      assert.deepEqual(closed.result.stderr, ['CLOSED acme/web#12 at aaaaaaa: it was closed unmerged']);
+    });
+
+    it('with --wait 0 ends at ENQUEUED and never polls', async () => {
+      const { result, slept } = await followed({ state: 'MERGED' }, '--wait', '0');
+      assert.equal(result.code, EXIT.ok);
+      assert.match(result.stdout.at(-1) ?? '', /^ENQUEUED /u);
+      assert.deepEqual(slept, []);
+    });
+
+    for (const bad of ['121', '1.5', 'soon']) {
+      it('takes no --wait ' + bad + ', and queues nothing', async () => {
+        const { result, gh } = await followed({}, '--wait', bad);
+        assert.notEqual(result.code, EXIT.ok);
+        assert.match([...result.stdout, ...result.stderr].join('\n'), /--wait is a whole number of minutes from 0/u);
+        assert.deepEqual(writes(gh), []);
+      });
+    }
   });
 
   it('with --check prints what it would do and writes nothing', async () => {
@@ -139,7 +210,7 @@ describe('teamrig pr approve and pr merge (T4817)', () => {
     const gh = standing({ mergeQueue: true, checks: null, suites: [[], ['COMPLETED:SUCCESS', 'COMPLETED:SUCCESS']] });
     const result = await (await landingKit()).run(['pr', 'merge', 'acme/web#12', '--head', HEAD], { ...AS_ALPHA, gh });
     assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
-    assert.match(result.stdout.at(-1) ?? '', /^ENQUEUED acme\/web#12 at aaaaaaa/u);
+    assert.match(result.stdout.at(-2) ?? '', /^ENQUEUED acme\/web#12 at aaaaaaa/u);
   });
 
   it('lands a root lead’s own task with no one’s approval', async () => {

@@ -393,7 +393,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'issue intake': { effect: 'write', flags: ['session', 'priority', 'due', 'goals'], load: async () => (await issueIntakeCommands()).issueIntake },
   'pr conflicts': { effect: 'write', flags: ['base'], load: async () => (await prCommands()).prConflicts },
   'pr approve': { effect: 'write', flags: ['session', 'head'], switches: ['check'], load: async () => (await prCommands()).prApprove },
-  'pr merge': { effect: 'write', flags: ['session', 'head'], switches: ['check'], load: async () => (await prCommands()).prMerge },
+  'pr merge': { effect: 'write', flags: ['session', 'head', 'wait'], switches: ['check'], load: async () => (await prCommands()).prMerge },
   'ci rerun': { effect: 'write', flags: ['session', 'run'], load: async () => (await ciCommands()).ciRerun },
   'issue links': { effect: 'write', flags: ['repo', 'task'], switches: ['yes'], load: async () => (await issueLinksCommands()).issueLinks },
   [ADVISORY_COLLABORATORS_COMMAND]: {
@@ -1469,9 +1469,12 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       patch for patch (a CARRIED line says so); with the owner proof on, a task that waited on the
       owner's approval also needs the owner's signed approve of that head or one it carries to;
       --check prints what it would do and writes nothing
-  pr merge <owner/name#n> --head <sha> [--check]   lands that pull request with the same gates, also
-      refused while it conflicts, is queued already or its head's own checks have not all passed: into its
-      merge queue where the repository has one, else merged by rebase, both pinned to the head read
+  pr merge <owner/name#n> --head <sha> [--wait <minutes>] [--check]   lands that pull request with the
+      same gates, also refused while it conflicts, is queued already or its head's own checks have not
+      all passed: into its merge queue where the repository has one, else merged by rebase, both pinned to the
+      head read; a queued one is followed for --wait minutes (default 1, 0 for none, at most 120), printing
+      MERGED, or DROPPED with the host's reason, MOVED or CLOSED (exit 1), or WAITING while it is still on
+      its way
   ci rerun <owner/name> --run <id>   starts the failed jobs of one CI run of one of the team's
       repositories again, with the token saved for its owner (which needs Actions Read and write), for a
       run a glitch on the host's side failed; refused unless the run ended failed, cancelled or timed

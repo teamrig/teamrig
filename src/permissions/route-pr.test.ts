@@ -31,6 +31,7 @@ describe('matchesLanding', () => {
       `teamrig pr merge acme/web#7 --head ${HEAD} --session tr-x`,
       `teamrig pr merge --check --session tr-x acme/web#7 --head ${HEAD}`,
       `teamrig pr approve --head ${HEAD} acme/web#7 --check`,
+      `teamrig pr merge acme/web#7 --head ${HEAD} --wait 30`,
     ]) {
       assert.equal(await lands(line), true, line);
     }
@@ -51,6 +52,7 @@ describe('matchesLanding', () => {
       'teamrig pr approve acme/web#7 --head 0123456',
       `teamrig pr approve acme/web#7 --head ${HEAD.toUpperCase()}`,
       `teamrig pr approve acme/web#7 --head ${HEAD} --body x`,
+      `teamrig pr approve acme/web#7 --head ${HEAD} --wait 30`,
       `teamrig pr approve acme/web#7 acme/web#8 --head ${HEAD}`,
       `teamrig pr approve --head ${HEAD}`,
       `teamrig pr approve web --head ${HEAD}`,

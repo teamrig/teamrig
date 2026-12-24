@@ -16,6 +16,7 @@ const SAMPLES: readonly (readonly [string, string])[] = [
   ['<40-hex sha>', 'a'.repeat(40)],
   ['<request.json>', 'request.json'],
   ['<path>', '/w/feature'],
+  ['<minutes>', '30'],
   ['<id>', 'alpha'],
   ['<name>', 'api'],
 ];

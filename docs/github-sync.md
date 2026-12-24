@@ -678,6 +678,11 @@ request rebased onto a newer base after the approval keeps it when its commits a
 number, order and patch, and a `CARRIED` line says so; a head with any other change, a merge commit, or commits
 GitHub cannot show whole needs its own approval.
 
+A pull request that entered the merge queue can still be dropped from it, by a failed check or a conflict with one
+ahead of it. So `pr merge` follows it for `--wait` minutes (1 by default, 0 for not at all, 120 at most), reading
+only, and prints how it ended: `MERGED`, `DROPPED` with GitHub's reason, `MOVED` when its head changed, `CLOSED`, or
+`WAITING` when it is still on its way. A dropped, moved or closed one exits 1; the queue goes on when the wait ends.
+
 The answerer (`github.watcher`, else the intake role's holder, else the lead) needs no leader's approval on its own
 task when the pull request is low-risk: at its live head (no carry over a rebase), both commands read every path the
 head's commits change and clear it alone when each matches `pushGuard.lowRiskPaths` (docs text and pictures by
@@ -690,12 +695,13 @@ overlap: an outside pull request that touches one costs that session a rebase, n
 ```sh
 teamrig pr approve acme/web#12 --head d00d5eed1234567890abcdef1234567890abcdef --check   # every gate, nothing written
 teamrig pr approve acme/web#12 --head d00d5eed1234567890abcdef1234567890abcdef
-teamrig pr merge acme/web#12 --head d00d5eed1234567890abcdef1234567890abcdef
+teamrig pr merge acme/web#12 --head d00d5eed1234567890abcdef1234567890abcdef --wait 30
 ```
 
 ```text
 APPROVED acme/web#12 at d00d5ee
 ENQUEUED acme/web#12 at d00d5ee: it lands once the merge queue's checks pass
+MERGED acme/web#12 at d00d5ee
 ```
 
 GitHub's own required checks and reviews still gate the landing; these commands only take a person's hand out of it.
