@@ -4,6 +4,7 @@ import {
   isRecord,
   LABEL_FILE,
   MAX_COMMENT,
+  outsideText,
   parseLabelFile,
   plainLine,
   targetText,
@@ -1096,11 +1097,14 @@ export function loginIn(stdout: string): string | undefined {
   return typeof login === 'string' && isLogin(login) ? login : undefined;
 }
 
+/** An issue or pull request as GitHub prints it, its texts not yet held. */
+type PrintedThread = Omit<IssueThread, 'title' | 'body'> & { readonly title?: string; readonly body: string };
+
 /**
  * An issue or pull request as GitHub's REST API prints it (`state` open or closed, `labels` of names, `assignees` of
  * logins, a `pull_request` field on a pull request only, `body` null when empty, its `title`), else undefined.
  */
-export function threadIn(stdout: string): IssueThread | undefined {
+function printedThreadIn(stdout: string): PrintedThread | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
@@ -1120,12 +1124,22 @@ export function threadIn(stdout: string): IssueThread | undefined {
   return { state, labels: names, assignees: logins, pull: pull !== undefined && pull !== null, body: body ?? '', ...(typeof title === 'string' ? { title } : {}) };
 }
 
+/** What printedThreadIn reads, its title and body held as the outside texts they are. */
+export function threadIn(stdout: string): IssueThread | undefined {
+  const printed = printedThreadIn(stdout);
+  if (printed === undefined) {
+    return undefined;
+  }
+  const { title, body, ...rest } = printed;
+  return { ...rest, body: outsideText(body), ...(title === undefined ? {} : { title: outsideText(title) }) };
+}
+
 /**
- * An issue or pull request as GitHub's REST API prints it, with what threadIn reads and its `title` and `comments`
+ * An issue or pull request as GitHub's REST API prints it, with what printedThreadIn reads and its `title` and `comments`
  * (the count), for the stale-write check's mark; `pull` says whether the pull request's own reads must follow.
  */
 export function threadReadIn(stdout: string): { readonly read: Omit<ThreadRead, 'pull'>; readonly pull: boolean } | undefined {
-  const thread = threadIn(stdout);
+  const thread = printedThreadIn(stdout);
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);

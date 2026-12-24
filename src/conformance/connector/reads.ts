@@ -59,7 +59,7 @@ function query(words: string, state: IssueQuery['state'] = 'all', kind: IssueQue
 
 const THREAD_READS_THE_ISSUE: TrackerReadsCase = {
   id: 'tracker-reads.thread-reads-the-issue',
-  title: 'reads an issue as the tracker holds it: its title, body, state, labels and assignees, and that it is no pull request',
+  title: 'reads an issue as the tracker holds it: its title and body, each held as outside text, its state, labels and assignees, and that it is no pull request',
   features: ['tracker.issue-read'],
   run: async ({ port, world }) => {
     const target = await world.file({ title: 'Crash on start', body: 'It stops at once.', labels: [LABEL], assignees: [PERSON] });
@@ -67,9 +67,11 @@ const THREAD_READS_THE_ISSUE: TrackerReadsCase = {
     if (answer.kind !== 'read') {
       assert.fail(`thread answered ${answer.kind}${answer.kind === 'failed' ? `: ${answer.reason}` : ''}`);
     }
+    const { title, body, labels, assignees, ...rest } = answer.thread;
+    // `sameText` throws on a bare string, so an adapter that hands a text on unheld fails here too.
     assert.deepEqual(
-      { ...answer.thread, labels: [...answer.thread.labels], assignees: [...answer.thread.assignees] },
-      { title: 'Crash on start', body: 'It stops at once.', state: 'open', labels: [LABEL], assignees: [PERSON], pull: false },
+      { ...rest, titled: title !== undefined && sameText(title, 'Crash on start'), bodied: sameText(body, 'It stops at once.'), labels: [...labels], assignees: [...assignees] },
+      { titled: true, bodied: true, state: 'open', labels: [LABEL], assignees: [PERSON], pull: false },
     );
   },
 };

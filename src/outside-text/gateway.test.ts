@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { SecretScanner } from '../core/secrets.ts';
 import { textHash } from '../core/text-hash.ts';
 import { taskDescription } from '../sync/map.ts';
-import { hashOf, lengthOf, matchesText, mentionsIn, outsideReader, sameText, shownLine } from './gateway.ts';
+import { designSectionsMissingIn, hashOf, lengthOf, matchesText, mentionsIn, outsideReader, rewritten, sameText, shownLine, shownLines } from './gateway.ts';
 import { isOutsideText, outsideText } from './outside-text.ts';
 import { textScreen, type ScreenContext } from './screen.ts';
 
@@ -68,5 +68,25 @@ describe('shownLine', () => {
 
   it('shows what is not drawn as its escape', () => {
     assert.equal(shownLine(outsideText(`a${String.fromCodePoint(0x200b)}b`)), ['a', 'u200bb'].join('\\'));
+  });
+});
+
+describe('shownLines', () => {
+  it('keeps the text line by line, what is not drawn in one as its escape', () => {
+    assert.deepEqual(shownLines(outsideText(`Steps:\r\n1. reset${String.fromCodePoint(0x200b)}\n`)), ['Steps:', ['1. reset', 'u200b'].join('\\'), '']);
+  });
+});
+
+describe('designSectionsMissingIn', () => {
+  it('names the sections a held body lacks', () => {
+    assert.deepEqual(designSectionsMissingIn(outsideText('### Interfaces\n\nnone\n')), ['Tests and proof']);
+  });
+});
+
+describe('rewritten', () => {
+  it('gives the write the text with our paragraph after it, and passes its answer on', () => {
+    const upper = (body: string): string => body.toUpperCase();
+    assert.equal(rewritten(outsideText('Adds it.\n\n'), 'Closes #4', upper), 'ADDS IT.\n\nCLOSES #4');
+    assert.equal(rewritten(outsideText(''), 'Closes #4', upper), 'CLOSES #4');
   });
 });

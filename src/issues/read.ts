@@ -1,5 +1,5 @@
-import { plainLine, printable } from '../core/printable.ts';
-import { shownLine } from '../outside-text/gateway.ts';
+import { plainLine } from '../core/printable.ts';
+import { sameText, shownLine, shownLines } from '../outside-text/gateway.ts';
 import { targetText, type IssueQuery, type IssueTarget, type Tracker } from './host.ts';
 
 /** How one read of a tracker ended: printed, the host had nothing to give, or it failed; each after its lines were said. */
@@ -72,13 +72,14 @@ export async function showIssue(tracker: Tracker, target: IssueTarget, say: (lin
   }
   const { thread } = read;
   say(`SHOW ${shown}: ${thread.state} ${kindText(thread.pull)}`);
-  say(`TITLE ${plainLine(thread.title ?? '')}`);
+  say(`TITLE ${thread.title === undefined ? '' : shownLine(thread.title)}`);
   say(`LABELS ${listText(thread.labels)}`);
   say(`ASSIGNEES ${thread.assignees.length === 0 ? 'none' : thread.assignees.map(plainLine).join(', ')}`);
-  say(thread.body === '' ? 'BODY none' : 'BODY');
-  if (thread.body !== '') {
-    for (const line of thread.body.replace(/\r\n/gu, '\n').split('\n')) {
-      say(`  ${printable(line)}`);
+  const isBlank = sameText(thread.body, '');
+  say(isBlank ? 'BODY none' : 'BODY');
+  if (!isBlank) {
+    for (const line of shownLines(thread.body)) {
+      say(`  ${line}`);
     }
   }
   return 'read';

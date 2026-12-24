@@ -1,4 +1,5 @@
 import { textHash } from '../core/text-hash.ts';
+import { designSectionsMissing } from '../issues/design-sections.ts';
 import { mentionsOf } from '../sync/mentions.ts';
 import type { OurLogins } from '../sync/trust.ts';
 import { isOutsideText, openOutsideText, outsideText, type OutsideText } from './outside-text.ts';
@@ -37,6 +38,14 @@ export function shownLine(text: OutsideText): string {
   return line.replace(/\s+/gu, ' ').trim();
 }
 
+/**
+ * The text's own lines, what is not drawn in each as an escape. It is not screened: for a read that does not know the
+ * author yet; one that does takes the lines from the reader.
+ */
+export function shownLines(text: OutsideText): readonly string[] {
+  return drawnLines(openOutsideText(text));
+}
+
 /** Whether `text` is, character for character, `other`: another outside text, or a string of our own such as a label's name. */
 export function sameText(text: OutsideText, other: OutsideText | string): boolean {
   return openOutsideText(text) === (isOutsideText(other) ? openOutsideText(other) : other);
@@ -54,6 +63,19 @@ export function lengthOf(text: OutsideText): number {
 /** Whether `pattern` is found in the text; a pattern with the `g` flag starts from the front each time. */
 export function matchesText(text: OutsideText, pattern: RegExp): boolean {
   return openOutsideText(text).search(pattern) !== -1;
+}
+
+/** The required design sections the text lacks, by our own names for them. */
+export function designSectionsMissingIn(text: OutsideText): readonly string[] {
+  return designSectionsMissing(openOutsideText(text));
+}
+
+/**
+ * Hands `write` the text with `addition`, a paragraph of ours, after it: only to write a text back where it was read,
+ * never to show or keep it. What `write` answers is passed on. (stopgap T7902: the one check of every post takes this over.)
+ */
+export function rewritten<T>(text: OutsideText, addition: string, write: (body: string) => T): T {
+  return write(`${openOutsideText(text).trimEnd()}\n\n${addition}`.trimStart());
 }
 
 /** One of our users a text mentions: the login lowercased, and the words around its first mention, held in turn. */

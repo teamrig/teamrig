@@ -46,14 +46,14 @@ export function referenceReads(options: ReadsOptions = {}): TrackerReadsSubject 
     const held = target.repo === REPO ? issues.get(target.number) : undefined;
     if (held === undefined) {
       return Promise.resolve(
-        lies.has('missingAsRead') ? { kind: 'read', thread: { title: '', body: '', state: 'open', labels: [], assignees: [], pull: false } } : { kind: 'missing' },
+        lies.has('missingAsRead') ? { kind: 'read', thread: { title: outsideText(''), body: outsideText(''), state: 'open', labels: [], assignees: [], pull: false } } : { kind: 'missing' },
       );
     }
     return Promise.resolve({
       kind: 'read',
       thread: {
-        title: held.title,
-        body: held.body,
+        title: outsideText(held.title),
+        body: outsideText(held.body),
         state: lies.has('staleState') ? 'open' : held.state,
         labels: lies.has('dropsLabels') ? [] : [...held.labels],
         assignees: [...held.assignees],

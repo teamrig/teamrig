@@ -275,8 +275,8 @@ function issueThread(body: unknown): IssueThread | undefined {
     labels,
     assignees: assignee === '' ? [] : [assignee],
     pull: false,
-    body: adfText(fields['description']),
-    ...(summary === undefined ? {} : { title: summary }),
+    body: outsideText(adfText(fields['description'])),
+    ...(summary === undefined ? {} : { title: outsideText(summary) }),
   };
 }
 

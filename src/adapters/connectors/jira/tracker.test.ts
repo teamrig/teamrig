@@ -1034,9 +1034,9 @@ describe('a Jira issue as it is now (T4754)', () => {
     const { tracker, http } = kit();
     const fields = { description: doc('What is wrong.'), labels: ['bug', 'status:in-review'], assignee: { accountId: '712020:0a1b2c3d' } };
     http.answers('GET', READ, 200, JSON.stringify(jiraIssue('ENG-12', fields)));
-    assert.deepEqual(await tracker.thread(TARGET), {
+    assertSameHeld(await tracker.thread(TARGET), {
       kind: 'read',
-      thread: { state: 'open', labels: ['bug', 'status:in-review'], assignees: ['712020:0a1b2c3d'], pull: false, body: 'What is wrong.', title: 'A title' },
+      thread: { state: 'open', labels: ['bug', 'status:in-review'], assignees: ['712020:0a1b2c3d'], pull: false, body: outsideText('What is wrong.'), title: outsideText('A title') },
     });
     assert.deepEqual(sent(http), [['GET', '/issue/ENG-12?fields=summary,description,status,labels,assignee']]);
   });
@@ -1046,8 +1046,8 @@ describe('a Jira issue as it is now (T4754)', () => {
     http
       .answers('GET', READ, 200, JSON.stringify(jiraIssue('ENG-12', { status: CLOSED, labels: [], assignee: null, description: null })))
       .answers('GET', READ, 200, JSON.stringify(jiraIssue('ENG-12', { labels: ['bug'], assignee: { displayName: 'No id' }, summary: 7 })));
-    assert.deepEqual(await tracker.thread(TARGET), { kind: 'read', thread: { state: 'closed', labels: [], assignees: [], pull: false, body: '', title: 'A title' } });
-    assert.deepEqual(await tracker.thread(TARGET), { kind: 'read', thread: { state: 'open', labels: ['bug'], assignees: [], pull: false, body: '' } });
+    assertSameHeld(await tracker.thread(TARGET), { kind: 'read', thread: { state: 'closed', labels: [], assignees: [], pull: false, body: outsideText(''), title: outsideText('A title') } });
+    assertSameHeld(await tracker.thread(TARGET), { kind: 'read', thread: { state: 'open', labels: ['bug'], assignees: [], pull: false, body: outsideText('') } });
   });
 
   it('is missing for an issue Jira does not show', async () => {

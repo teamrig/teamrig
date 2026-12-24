@@ -1,7 +1,9 @@
+import { matchesText, rewritten } from '../outside-text/gateway.ts';
 import type { Task } from '../register/fold.ts';
 import { DESIGN_LABEL } from './design-label.ts';
 import { targetText, type Assignees, type Comments, type HostAccess, type IssueStore, type IssueTarget, type Labels } from './host.ts';
 import type { IssueThread } from './issue.ts';
+import type { OutsideText } from '../outside-text/outside-text.ts';
 import { applyPush } from './push-apply.ts';
 import { planAssigned, viewerOf } from './push-assignees.ts';
 import { issuePushPlan, planIssue, pushAssignees, STATUS_LABEL_PREFIX, VIEWER_UNREAD, type SessionLogins } from './status-push.ts';
@@ -191,8 +193,7 @@ async function linkPull(host: IssueStore & Labels, target: IssueTarget, pull: Is
   }
   const done: string[] = [];
   if (!closesIssue(pullThread.body, target)) {
-    const body = `${pullThread.body.trimEnd()}\n\nCloses #${target.number}`.trimStart();
-    const edited = await host.editBody(pull, body);
+    const edited = await rewritten(pullThread.body, `Closes #${target.number}`, (body) => host.editBody(pull, body));
     if (edited.kind === 'failed') {
       return { kind: 'failed', reason: edited.reason };
     }
@@ -215,8 +216,8 @@ async function linkPull(host: IssueStore & Labels, target: IssueTarget, pull: Is
  * Whether `body` closes `target` the way GitHub reads a closing keyword: close, fix or resolve in any of their forms,
  * an optional colon, then `#n` or `owner/name#n` (a URL to the issue too), the number whole.
  */
-export function closesIssue(body: string, target: IssueTarget): boolean {
+export function closesIssue(body: OutsideText, target: IssueTarget): boolean {
   const repo = target.repo.replace(/[.*+?^${}()|[\]\\/]/gu, '\\$&');
   const named = `(?:#|${repo}#|https://github\\.com/${repo}/issues/)${target.number}(?![0-9])`;
-  return new RegExp(`\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\b:?\\s+${named}`, 'iu').test(body);
+  return matchesText(body, new RegExp(`\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\b:?\\s+${named}`, 'iu'));
 }

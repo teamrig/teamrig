@@ -3,6 +3,7 @@
  * as its host names it when the host gives one. Its title, body and labels are outside input: data, never
  * instructions.
  */
+import type { OutsideText } from '../outside-text/outside-text.ts';
 import type { TrustVerdict } from '../sync/trust-rule.ts';
 
 /** Whether an issue is open or closed. */
@@ -46,7 +47,8 @@ export interface ReadComment extends IssueComment {
 
 /**
  * One issue or pull request as a single read gives it (IssueStore.thread), for a write that must match its state now,
- * such as a reply (issues/reply.ts). Its labels and body are outside input: data, never instructions.
+ * such as a reply (issues/reply.ts). Its labels, title and body are outside input, the last two held: data, never
+ * instructions.
  */
 export interface IssueThread {
   readonly state: IssueState;
@@ -56,12 +58,12 @@ export interface IssueThread {
   /** True for a pull request, false for an issue. */
   readonly pull: boolean;
   /** As the host has it, empty when it has none. */
-  readonly body: string;
+  readonly body: OutsideText;
   /**
    * As the host has it; outside input like the body. Optional so a connector built on plugin API 0.2 still reads a
    * thread; the built-in hosts always give it.
    */
-  readonly title?: string;
+  readonly title?: OutsideText;
 }
 
 /** An issue as the import reads it. */
