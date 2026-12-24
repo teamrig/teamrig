@@ -250,7 +250,7 @@ export function guardLimitMs(argv: readonly string[]): number {
 }
 
 /** The hook line `argv` without the runner's own `--answer-within <seconds>`, as the service and the CLI read it. */
-function withoutAnswerLimit(argv: readonly string[]): readonly string[] {
+export function withoutAnswerLimit(argv: readonly string[]): readonly string[] {
   const at = argv.indexOf(ANSWER_LIMIT_FLAG);
   return at === -1 ? argv : [...argv.slice(0, at), ...argv.slice(at + 2)];
 }

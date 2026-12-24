@@ -67,7 +67,7 @@ describe('antigravityHooksFile on the shipped hooks file', () => {
     assert.ok(entries.length > 10, String(entries.length));
     for (const [event, line] of entries) {
       const pattern = new RegExp(
-        `^node /srv/a/\\.teamrig/bin/teamrig\\.mjs --launcher-entry (?:guard-)?main --launcher-event ${event} hook (?:(?:guards|after)(?: [a-z-]+)+|[a-z-]+) --host antigravity-cli --host-event ${event}$`,
+        `^node /srv/a/\\.teamrig/bin/teamrig\\.mjs --launcher-entry (?:guard-)?main --launcher-event ${event} hook (?:(?:guards|after)(?: [a-z][a-z-]*)+|[a-z-]+)(?: --answer-within 90)? --host antigravity-cli --host-event ${event}$`,
         'u',
       );
       assert.match(line, pattern);

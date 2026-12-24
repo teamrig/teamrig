@@ -15,7 +15,7 @@ export type RefusalReporter = (runtime: CliRuntime, input: string, refusal: Call
 
 /**
  * The longest a refusal's report may add to a hook's run. The AI CLI takes a hook's answer when its process ends, and
- * a refusing hook past its timeout (15 s in Claude Code's hooks.json) is, on Claude Code, a non-blocking error, so the
+ * a refusing hook past its timeout (in Claude Code's hooks.json) is, on Claude Code, a non-blocking error, so the
  * refused call would run: past this the report is dropped and the hook returns, well inside that timeout on a slow host
  * too.
  */

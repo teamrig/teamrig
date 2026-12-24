@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { isRecord, isStringArray } from '../core/guards.ts';
-import { GUARD_HOOKS, GUARD_LIMIT_MS, GUARD_SET_HOOK, SET_GUARDS } from './guard-runner.ts';
+import { ANSWER_LIMIT_FLAG, GUARD_HOOKS, GUARD_SET_HOOK, guardLimitMs, SET_GUARDS } from './guard-runner.ts';
 
 const RUNNER = '${CLAUDE_PLUGIN_ROOT}/dist/cli/guard-main.js';
 const CLI = '${CLAUDE_PLUGIN_ROOT}/dist/cli/main.js';
@@ -31,6 +31,8 @@ interface ManifestHook {
   readonly matcher: string | undefined;
   readonly script: string;
   readonly name: string;
+  /** The words after the script, as the runner reads them. */
+  readonly line: readonly string[];
   /** The guards it runs: those a `hook guards` set names, else its one hook. */
   readonly guards: readonly string[];
   /** Claude Code's timeout for the hook, in seconds. */
@@ -60,11 +62,12 @@ async function manifestHooks(): Promise<ManifestHook[]> {
         if (!isRecord(hook) || !isStringArray(args)) {
           throw new Error(`hooks.json: a ${event} hook has no "args" list`);
         }
-        const [script = '', , name = '', ...after] = args;
+        const [script = '', ...line] = args;
+        const [, name = '', ...after] = line;
         const end = after.findIndex((word) => word.startsWith('--'));
         const guards = name === GUARD_SET_HOOK ? (end === -1 ? after : after.slice(0, end)) : [name];
         const timeout = hook['timeout'];
-        found.push({ event, matcher, script, name, guards, timeout: typeof timeout === 'number' ? timeout : undefined });
+        found.push({ event, matcher, script, name, line, guards, timeout: typeof timeout === 'number' ? timeout : undefined });
       }
     }
   }
@@ -95,16 +98,24 @@ describe("the plugin's hooks.json and the guard runner", () => {
   it("gives each wrapped guard a Claude Code timeout past the runner's limit, so the runner's answer comes first", async () => {
     const wrapped = (await manifestHooks()).filter(({ script }) => script === RUNNER);
     assert.ok(new Set(wrapped.flatMap(({ guards }) => guards)).size >= WRAPPED.size);
-    for (const { name, timeout } of wrapped) {
-      assert.ok(timeout !== undefined && timeout * 1000 >= GUARD_LIMIT_MS + START_MARGIN_MS, `${name}: timeout ${String(timeout)} s`);
+    for (const { name, line, timeout } of wrapped) {
+      assert.ok(timeout !== undefined && timeout * 1000 >= guardLimitMs(line) + START_MARGIN_MS, `${name}: timeout ${String(timeout)} s`);
     }
   });
 
-  it('gives every tab-status entry the 15 second timeout the other plain hooks have, as a loaded host measured it past 5 s', async () => {
+  it('gives each wrapped guard 90 s to answer, as guards on a loaded host gave none in 48 s (T7817)', async () => {
+    const wrapped = (await manifestHooks()).filter(({ script }) => script === RUNNER);
+    for (const { name, line } of wrapped) {
+      assert.ok(line.includes(ANSWER_LIMIT_FLAG), `${name} names its answer limit`);
+      assert.equal(guardLimitMs(line), 90_000, name);
+    }
+  });
+
+  it('gives every tab-status entry the 60 second timeout the other plain hooks have, but 15 as a tab closes (T7817)', async () => {
     const entries = (await manifestHooks()).filter(({ name }) => name === 'tab-status');
     assert.ok(entries.length > 0);
     for (const { event, timeout } of entries) {
-      assert.equal(timeout, 15, `${event}: timeout ${String(timeout)} s`);
+      assert.equal(timeout, event === 'SessionEnd' ? 15 : 60, `${event}: timeout ${String(timeout)} s`);
     }
   });
 

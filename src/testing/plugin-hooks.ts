@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { AFTER_SET_HOOK } from '../cli/commands/hook-after-set.ts';
-import { GUARD_SET_HOOK } from '../cli/guard-runner.ts';
+import { GUARD_SET_HOOK, withoutAnswerLimit } from '../cli/guard-runner.ts';
 import { isRecord, isStringArray, stringField, type JsonRecord } from '../core/guards.ts';
 
 /** One hook the plugin's `hooks/hooks.json` wires to a host event. */
@@ -8,7 +8,7 @@ export interface WiredHook {
   readonly event: string;
   /** Which of the event's inputs reach the hook; undefined when its group has none, so all do. */
   readonly matcher: string | undefined;
-  /** The words after the script in the hook's `args`: what teamrig's CLI is run with. */
+  /** The words after the script in the hook's `args`, less the guard runner's own answer limit: what teamrig's CLI is run with. */
   readonly argv: readonly string[];
 }
 
@@ -65,7 +65,7 @@ export function wiredHooks(manifest: unknown): readonly WiredHook[] {
         if (!isRecord(hook) || hook['type'] !== 'command' || hook['command'] !== 'node' || !isStringArray(args) || args.length < 2) {
           throw new Error(`hooks.json: a ${event} hook is not a node command with a script and its words`);
         }
-        return { event, matcher, argv: args.slice(1) };
+        return { event, matcher, argv: withoutAnswerLimit(args.slice(1)) };
       });
     }),
   );

@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { isRecord, isStringArray } from '../core/guards.ts';
-import { GUARD_LIMIT_MS } from './guard-runner.ts';
+import { GUARD_LIMIT_MS, guardLimitMs } from './guard-runner.ts';
 import { HOOK_OUTPUT_MARGIN_MS, HOOK_TIMEOUT_MS, hookLockDeadline } from './hook-timeouts.ts';
 import { COMMAND_FLAGS } from './run.ts';
 import { CLEAR_TIMEOUT_MS } from '../mod/clear-hand.ts';
@@ -50,22 +50,24 @@ async function manifestLimits(): Promise<Map<string, number>> {
   const manifest: unknown = JSON.parse(await readFile(new URL('../../plugins/teamrig/hooks/hooks.json', import.meta.url), 'utf8'));
   const limits = new Map<string, number>();
   for (const hook of manifestHooks(manifest)) {
-    const [script = '', word, name] = hook.args ?? [];
+    const [script = '', ...line] = hook.args ?? [];
+    const [word, name] = line;
     assert.equal(word, 'hook', `a hooks.json entry runs a hook: ${JSON.stringify(hook.args)}`);
     assert.ok(name !== undefined && hook.timeout !== undefined, `hook ${String(name)} names its timeout`);
-    const limit = script.endsWith('/guard-main.js') ? Math.min(GUARD_LIMIT_MS, hook.timeout * 1000) : hook.timeout * 1000;
+    const limit = script.endsWith('/guard-main.js') ? Math.min(guardLimitMs(line), hook.timeout * 1000) : hook.timeout * 1000;
     limits.set(name, Math.min(limit, limits.get(name) ?? limit));
   }
   return limits;
 }
 
 describe('HOOK_TIMEOUT_MS (#737)', () => {
-  it("holds the limit hooks.json gives each hook it runs, a guard's being the runner's", async () => {
+  it("never holds more than hooks.json gives a hook it runs, a guard's being the runner's (T7817)", async () => {
     const limits = await manifestLimits();
     // Named hooks, not a count: sets (`hook guards`, `hook after`) fold many hooks into one entry (T5821).
     assert.ok(limits.has('session-start') && limits.has('guards') && limits.has('after'), 'hooks.json was read');
     for (const [name, limit] of limits) {
-      assert.equal(HOOK_TIMEOUT_MS[name], limit, `hook ${name}`);
+      const held = HOOK_TIMEOUT_MS[name];
+      assert.ok(held !== undefined && held <= limit, `hook ${name}: ${String(held)} ms held, ${limit} ms given`);
     }
   });
 
