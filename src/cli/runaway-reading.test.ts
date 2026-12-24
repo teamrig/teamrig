@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { formatConfig } from '../config/load.ts';
-import { KIT, type CliHarness } from '../testing/cli-harness.ts';
+import { CLI_PID, KIT, type CliHarness } from '../testing/cli-harness.ts';
 import { SUB_TEAMS, teamConfigOf, treeHarness } from '../testing/team-tree.ts';
 import { readRunaways, runawayText, type RunawayReading } from './runaway-reading.ts';
 import { loadTree } from './tree.ts';
@@ -74,6 +74,12 @@ describe('readRunaways (T7645)', () => {
     const unlisted = await host();
     unlisted.sessionProcesses.hideListing();
     assert.deepEqual(await read(unlisted), { kind: 'failed', why: "the host's processes could not be listed" });
+  });
+
+  it('leaves out the line this process runs on', async () => {
+    const kit = await host();
+    kit.sessionProcesses.add({ pid: CLI_PID, parentPid: 20, name: 'node.exe', commandLine: 'node main.js check' }, kit.clock.now());
+    assert.deepEqual(await roots(kit), [STEP_PID]);
   });
 
   it('is not held up by a team folder with no config', async () => {
