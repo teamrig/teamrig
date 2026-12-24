@@ -29,6 +29,7 @@ import { RETAIN_DAYS } from '../../register/compaction.ts';
 import { layoutPaths } from '../../register/layout.ts';
 import { TASK_ID } from '../../register/model.ts';
 import type { StatsRange } from '../../register/stats.ts';
+import { TabNeedStore } from '../../tabs/need.ts';
 import { UsageError, type ParsedArgs } from '../args.ts';
 import { sessionRef } from '../inputs.ts';
 import { foundTeamOf, loadedConfig, lookForTeam, openKit, pastOrPresentIdOf, rosterOf } from '../kit.ts';
@@ -457,9 +458,9 @@ async function callerTeamOf(
 
 /**
  * The documents `events --publish` writes for the whole team (T5655), so each tab reads one built copy instead of
- * spawning a `read` of its own. Each is the team-wide view: no owner, no conversation. `inbox` is one session's and
- * `goals`, `history`, `stats`, `decisions`, `usage` and `owner-batch` are read on demand, so none of them is
- * published. `meetings` and `replies` (T7898) serve no `validUntil`: what the clock moves in them, a meeting's
+ * spawning a `read` of its own. Each is the team-wide view: no owner, no conversation. `goals`, `history`, `stats`,
+ * `decisions`, `usage` and `owner-batch` are read on demand, so none of them is published. `inbox` is one session's,
+ * so it is no part of this list: each session with an open tab gets a file of its own (T7898). `meetings` and `replies` (T7898) serve no `validUntil`: what the clock moves in them, a meeting's
  * `missed` and a reply being late, a reader works out from the times they serve.
  */
 export const PUBLISHED_DOCUMENTS = ['tasks', 'sessions', 'config', 'plan', 'steps', 'meetings', 'replies'] as const satisfies readonly DocumentName[];
@@ -471,21 +472,35 @@ export const PUBLISHED_DOCUMENTS = ['tasks', 'sessions', 'config', 'plan', 'step
  */
 export const PUBLISHED_FINISHED_WITHIN_DAYS = RETAIN_DAYS;
 
-/** What `events --publish` builds from: the published documents' sources, and each session's inbox for its stamps. */
+/** One session's inbox, and whether its tab is open: a publisher writes a file for an open tab only. */
+export interface SessionInbox extends DocumentSource {
+  /**
+   * Whether the session has a tab file whose process still runs, or names none: a killed tab leaves its file behind.
+   * A file that cannot be read counts as an open tab, so the tab is served rather than left out.
+   */
+  tabOpen(): Promise<boolean>;
+}
+
+/** What `events --publish` builds from: the published documents' sources, and each session's inbox. */
 export interface PublishedSources {
   readonly paths: TeamPaths;
   readonly documents: ReadonlyMap<DocumentName, DocumentSource>;
-  /** Each session's inbox source, by session id, of which only the revision is published: its lines stay a `read`. */
-  readonly inboxes: ReadonlyMap<string, DocumentSource>;
+  /** Each session's inbox, by session id: written for a session whose tab is open, only its revision for any other. */
+  readonly inboxes: ReadonlyMap<string, SessionInbox>;
+  /** The id of the session `--session` names, whose inbox the run's frames follow; null when it names none. */
+  readonly asker: string | null;
   readonly warnings: readonly string[];
   /** Whether any file or folder the scope read at start moved since it was loaded. */
   readonly scopeMoved: ScopeMoved;
 }
 
-/** What a publisher is asked of: `--finished-within` (null for {@link PUBLISHED_FINISHED_WITHIN_DAYS}) and `--since`. */
-export type PublishFlags = Pick<ReadRequest, 'finishedWithinDays' | 'sinceHours'>;
+/**
+ * What a publisher is asked of: `--finished-within` (null for {@link PUBLISHED_FINISHED_WITHIN_DAYS}), `--since`, and
+ * the `--session` whose inbox its frames follow.
+ */
+export type PublishFlags = Pick<ReadRequest, 'finishedWithinDays' | 'sinceHours'> & Partial<Pick<ReadRequest, 'session'>>;
 
-/** The sources `events --publish` builds from, always of the caller's own team and of no one session. */
+/** The sources `events --publish` builds from, always of the caller's own team; the documents are of no one session. */
 export async function publishedSourcesOf(flags: PublishFlags, runtime: CliRuntime): Promise<PublishedSources> {
   const inputs = new ScopeInputs(runtime.files);
   const scopeRuntime: CliRuntime = { ...runtime, files: inputs.tracker() };
@@ -508,9 +523,26 @@ export async function publishedSourcesOf(flags: PublishFlags, runtime: CliRuntim
   return {
     paths: scope.kit.paths,
     documents: new Map(PUBLISHED_DOCUMENTS.map((name) => [name, SOURCES[name](scope)])),
-    inboxes: new Map(scope.roster.ids.map((id) => [id, inboxSource({ ...scope, asker: id })])),
+    inboxes: new Map(scope.roster.ids.map((id) => [id, sessionInboxOf(scope, id)])),
+    asker: flags.session === undefined ? null : inboxSessionOf(scope.roster, flags.session),
     warnings: scope.warnings,
     scopeMoved: (files) => inputs.moved(files),
+  };
+}
+
+function sessionInboxOf(scope: ReadScope, session: string): SessionInbox {
+  const { runtime, kit } = scope;
+  const tabs = new TabNeedStore(runtime.files, kit.paths);
+  return {
+    ...inboxSource({ ...scope, asker: session }),
+    async tabOpen() {
+      try {
+        const need = await tabs.read(session);
+        return need !== undefined && (need.pid === null || runtime.sessionProcesses.alive(need.pid));
+      } catch {
+        return true;
+      }
+    },
   };
 }
 
