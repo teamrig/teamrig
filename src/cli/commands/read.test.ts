@@ -31,6 +31,7 @@ import {
   PUBLISHED_DOCUMENTS,
   PUBLISHED_FINISHED_WITHIN_DAYS,
   publishedSourcesOf,
+  type PublishedSources,
   requestOf,
   revisionOf,
   type AnswerCache,
@@ -1168,6 +1169,15 @@ describe('teamrig read: what could not be read', () => {
   });
 });
 
+/** Each session's inbox revision, as a publisher's look stamps them. */
+async function inboxRevisionsOf(published: PublishedSources): Promise<Map<string, string>> {
+  const found = new Map<string, string>();
+  for (const [session, source] of published.inboxes) {
+    found.set(session, revisionOf(await source.parts()));
+  }
+  return found;
+}
+
 describe('publishedSourcesOf', () => {
   it('serves the team-wide documents at the revisions read answers, tasks and meetings with the finished ones of the days it publishes', async () => {
     const kit = new CliHarness();
@@ -1231,20 +1241,47 @@ describe('publishedSourcesOf', () => {
   it("stamps every session's inbox at the revision that session's read answers, and moves only the one posted to", async () => {
     const kit = new CliHarness();
     const published = await publishedSourcesOf({ finishedWithinDays: null, sinceHours: 24 }, kit.runtime());
-    const revisions = async (): Promise<Map<string, string>> => {
-      const found = new Map<string, string>();
-      for (const [session, source] of published.inboxes) {
-        found.set(session, revisionOf(await source.parts()));
-      }
-      return found;
-    };
 
     assert.deepEqual([...published.inboxes.keys()], ['lead', 'alpha', 'bravo']);
-    const before = await revisions();
+    const before = await inboxRevisionsOf(published);
     assert.equal(before.get('alpha'), served(await kit.run(READ_INBOX))['revision']);
     await kit.files.append(ALPHA_INBOX, `${inboxLineOf(new Date(kit.clock.now()), GITHUB_ACTOR, 'ship it')}\n`);
-    const after = await revisions();
+    const after = await inboxRevisionsOf(published);
     assert.notEqual(after.get('alpha'), before.get('alpha'));
     assert.deepEqual([after.get('lead'), after.get('bravo')], [before.get('lead'), before.get('bravo')]);
+  });
+
+  it("moves only the inbox of the session that read its own, not one inbox more for the team's shared marks", async () => {
+    const kit = new CliHarness();
+    await post(kit, 'lead', 'alpha', 'First');
+    const published = await publishedSourcesOf({ finishedWithinDays: null, sinceHours: 24 }, kit.runtime());
+    const before = await inboxRevisionsOf(published);
+    await markRead(kit);
+    const after = await inboxRevisionsOf(published);
+
+    assert.notEqual(after.get('alpha'), before.get('alpha'));
+    assert.equal(after.get('alpha'), served(await kit.run(READ_INBOX))['revision']);
+    assert.deepEqual([after.get('lead'), after.get('bravo')], [before.get('lead'), before.get('bravo')]);
+  });
+
+  it("moves every inbox when a line of the shared marks cannot be read, as each one's problems say so", async () => {
+    const kit = new CliHarness();
+    const published = await publishedSourcesOf({ finishedWithinDays: null, sinceHours: 24 }, kit.runtime());
+    const before = await inboxRevisionsOf(published);
+    await kit.files.append(INBOX_MARKS, 'not json\n');
+    const after = await inboxRevisionsOf(published);
+
+    assert.deepEqual([...after].filter(([session, revision]) => revision === before.get(session)), []);
+    assert.equal(after.get('alpha'), served(await kit.run(READ_INBOX))['revision']);
+  });
+
+  it("reads the team's marks once for all its inboxes, and not again while they stand still", async () => {
+    const kit = new CliHarness();
+    await markRead(kit);
+    const files = new WatchedFiles(kit.files);
+    const published = await publishedSourcesOf({ finishedWithinDays: null, sinceHours: 24 }, kit.runtime({ files }));
+    await inboxRevisionsOf(published);
+    await inboxRevisionsOf(published);
+    assert.equal(files.opened().filter((path) => normalisePath(path) === normalisePath(INBOX_MARKS)).length, 1);
   });
 });

@@ -2,6 +2,7 @@ import { basename, dirname, isAbsolute, relative, sep } from 'node:path';
 import { MS_PER_DAY } from '../../core/time.ts';
 import type { Roster } from '../../config/roster.ts';
 import type { KitConfig } from '../../config/types.ts';
+import type { StampedMarks } from '../../inbox/stamped-marks.ts';
 import type { Files } from '../../core/files.ts';
 import type { TeamPaths } from '../../core/home.ts';
 import type { RevisionParts, SessionPlace, TasksPage } from '../../interface/index.ts';
@@ -47,6 +48,8 @@ export interface ReadScope {
    * every one and `meetings` none.
    */
   readonly finishedWithinDays: number | null;
+  /** The team's read marks, one reader for every inbox of the scope, so a look over them all reads the log once. */
+  readonly marks: StampedMarks;
   /** What the config's own read has to tell: every document is read through it, so each carries these. */
   readonly warnings: readonly string[];
 }
@@ -151,9 +154,10 @@ export class ScopeInputs {
 }
 
 /**
- * One document: what its revision is made of, and its answer. `parts` reads file stamps only and is asked first,
- * so a write landing while `build` reads leaves the answer newer than its revision, never older: the reader's next
- * comparison then sees a change and reads again.
+ * One document: what its revision is made of, and its answer. `parts` is asked first and reads file stamps, and beside
+ * them only what a file that many documents share holds of this one (`inbox`: its session's mark). A write landing
+ * while `build` reads so leaves the answer newer than its revision, never older: the reader's next comparison then
+ * sees a change and reads again.
  */
 export interface DocumentSource {
   parts(): Promise<RevisionParts>;
