@@ -46,6 +46,7 @@ class FakeNode {
   deps(): GuardHostDeps {
     return {
       homedir: () => '/users-folder/u',
+      blockReply: (argv, event, reason) => [...argv, event, reason].join(' '),
       loadClient: () => {
         this.loads += 1;
         return this.client();
@@ -82,6 +83,10 @@ describe('nodeGuardHost', () => {
       entry.listener(`cause ${String(index)}`);
     }
     assert.deepEqual(seen, ['cause 0', 'cause 1']);
+  });
+
+  it('answers a block with the reply it is built with', () => {
+    assert.equal(nodeGuardHost(new FakeNode('').deps()).blockReply(['hook', 'x'], 'PreToolUse', 'why'), 'hook x PreToolUse why');
   });
 
   it('starts the limit as a timer that fires the call, and releases it by unref, never by clearing it', () => {

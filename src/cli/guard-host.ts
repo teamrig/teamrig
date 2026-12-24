@@ -27,6 +27,8 @@ export interface GuardHostDeps {
   readonly writeSync: (fd: number, text: string) => unknown;
   readonly text: (stream: NodeJS.ReadableStream) => Promise<string>;
   readonly homedir: () => string;
+  /** The kit launcher's block replies for the shipped hosts, so the guard and the launcher answer a host alike. */
+  readonly blockReply: GuardHost['blockReply'];
   /**
    * Loads the hook client when the guard runs (T7567): a dynamic import, so a client module that cannot load fails
    * only the ask, which the runner then runs in-process, and never the entry's start.
@@ -54,6 +56,7 @@ export function nodeGuardHost(deps: GuardHostDeps): GuardHost {
     now: () => deps.clock.now(),
     write: (text) => deps.writeSync(1, text),
     writeError: (text) => deps.writeSync(2, text),
+    blockReply: deps.blockReply,
     exit: (code) => own.exit(code),
     setExitCode: (code) => {
       own.exitCode = code;

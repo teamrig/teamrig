@@ -45,6 +45,11 @@ class FakeHost implements GuardHost {
     this.errors.push(text);
   };
 
+  /** What a host given its blocks as a reply reads; the default host has none, so exit 2 is its block. */
+  reply: ((event: string, reason: string) => string) | undefined;
+
+  readonly blockReply = (_argv: readonly string[], event: string, reason: string): string | undefined => this.reply?.(event, reason);
+
   readonly exit = (code: number): void => {
     this.exits.push(code);
   };
@@ -283,6 +288,61 @@ describe('runGuard', () => {
     assert.deepEqual(host.exits, [2]);
     assert.equal(host.exitCode, undefined);
     assert.match(host.errors.join(''), /crashed \(EAGAIN/);
+  });
+
+  describe('for a host given its blocks as a printed reply', () => {
+    const replying = (): FakeHost => {
+      const host = new FakeHost();
+      host.reply = (event, reason) => JSON.stringify({ event, reason });
+      return host;
+    };
+    const readOne = (host: FakeHost): unknown => {
+      assert.equal(host.written.length, 1);
+      return JSON.parse(host.written.join(''));
+    };
+
+    it("writes the guard's own block as the reply, ends 0 and keeps the reason on stderr", async () => {
+      const host = replying();
+      await runGuard(ARGV, SCRIPT, async () => answering(EXIT.refused, ['not on main']).main, host);
+      assert.deepEqual(readOne(host), { event: 'PreToolUse', reason: 'not on main' });
+      assert.deepEqual([host.exitCode, host.exits, host.errors], [0, [], ['not on main\n']]);
+    });
+
+    it('gives a block with no words a reason, and takes the event its line names', async () => {
+      const host = replying();
+      await runGuard([...ARGV, '--host-event', 'BeforeTool'], SCRIPT, async () => answering(EXIT.refused, []).main, host);
+      assert.deepEqual(readOne(host), { event: 'BeforeTool', reason: 'teamrig blocked this call' });
+    });
+
+    it('writes the reply once for a load failure, a time-out, a crash and a wrong argv', async () => {
+      const failed = replying();
+      await runGuard(ARGV, SCRIPT, () => Promise.reject(new Error('no module')), failed);
+      const late = replying();
+      const run = runGuard(ARGV, SCRIPT, () => new Promise<GuardMain>(() => undefined), late);
+      await setImmediate();
+      late.timeOut();
+      late.crash(new Error('after the end'));
+      void run;
+      const wrong = replying();
+      await runGuard(['roles', 'grant'], SCRIPT, async () => answering(EXIT.ok).main, wrong);
+      for (const [host, said] of [[failed, /could not load/], [late, /gave no answer/], [wrong, /the guard entry runs only/]] as const) {
+        assert.match(JSON.stringify(readOne(host)), said);
+        assert.ok(host.exits.length > 0 && host.exits.every((code) => code === 0));
+      }
+    });
+
+    it('ends 2 when the reply cannot be written', async () => {
+      const host = replying();
+      host.failWrites = true;
+      await runGuard(ARGV, SCRIPT, async () => answering(EXIT.refused, ['no']).main, host);
+      assert.deepEqual([host.exitCode, host.exits, host.written], [2, [], []]);
+    });
+
+    it('writes no reply for a call that passes', async () => {
+      const host = replying();
+      await runGuard(ARGV, SCRIPT, async () => answering(EXIT.ok).main, host);
+      assert.deepEqual([host.exitCode, host.written], [0, []]);
+    });
   });
 
   it('blocks any argv but `hook <name>` before it loads the CLI, so the entry runs no other command (T3069)', async () => {

@@ -35,8 +35,8 @@ const LINGER_LIMITS_MS = [5_000, 15_000, 45_000];
  * (T2433).
  */
 const KILL_MS = 60_000;
-/** The modules the entry runs on, copied beside it as they are. */
-const COPIED = ['guard-main.ts', 'guard-host.ts', 'guard-thread.ts', 'guard-thread-messages.ts', 'guard-worker.ts'];
+/** The modules the entry runs on, copied into a `cli` folder as they are, the kit launcher in `kit` beside it. */
+const COPIED = ['../kit/launcher.ts', 'guard-main.ts', 'guard-host.ts', 'guard-thread.ts', 'guard-thread-messages.ts', 'guard-worker.ts'];
 
 interface Ended {
   readonly status: number | null;
@@ -95,12 +95,15 @@ async function throughCopy(nodeMain: string, limitMs = ANSWER_LIMIT_MS, how: Cop
     const shortened = runner.replace(/^export const GUARD_LIMIT_MS = 12_000;$/m, limit);
     assert.ok(shortened.includes(limit), 'guard-runner.ts declares GUARD_LIMIT_MS = 12_000');
     writeFileSync(join(folder, 'package.json'), '{ "type": "module" }\n');
+    const cli = join(folder, 'cli');
+    mkdirSync(cli);
+    mkdirSync(join(folder, 'kit'));
     for (const name of COPIED) {
-      copyFileSync(join(HERE, name), join(folder, name));
+      copyFileSync(join(HERE, name), join(cli, name));
     }
-    writeFileSync(join(folder, 'guard-runner.ts'), shortened);
-    writeFileSync(join(folder, 'node-main.ts'), nodeMain);
-    return await run(join(folder, 'guard-main.ts'), how.args, how.input, how.env);
+    writeFileSync(join(cli, 'guard-runner.ts'), shortened);
+    writeFileSync(join(cli, 'node-main.ts'), nodeMain);
+    return await run(join(cli, 'guard-main.ts'), how.args, how.input, how.env);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
@@ -229,6 +232,7 @@ async function inProcess(args: readonly string[], input: string, env: NodeJS.Pro
     writeError: (text) => {
       stderr += text;
     },
+    blockReply: () => undefined,
     exit: (code) => {
       status = code;
     },
