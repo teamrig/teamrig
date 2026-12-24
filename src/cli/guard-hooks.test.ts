@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { DEFAULT_GUARDS } from '../config/defaults.ts';
+import { CONFIG_LIMITS } from '../config/limits.ts';
 import { isRecord, isStringArray } from '../core/guards.ts';
 import { ANSWER_LIMIT_FLAG, GUARD_HOOKS, GUARD_SET_HOOK, guardLimitMs, SET_GUARDS } from './guard-runner.ts';
 
@@ -109,6 +111,14 @@ describe("the plugin's hooks.json and the guard runner", () => {
       assert.ok(line.includes(ANSWER_LIMIT_FLAG), `${name} names its answer limit`);
       assert.equal(guardLimitMs(line), 90_000, name);
     }
+  });
+
+  it('bounds guards.answerSeconds by the limit the hook lines carry, and leaves it whole when unset (T7817)', async () => {
+    const wrapped = (await manifestHooks()).filter(({ script }) => script === RUNNER);
+    for (const { name, line } of wrapped) {
+      assert.equal(CONFIG_LIMITS.guardAnswerSeconds.max * 1_000, guardLimitMs(line), name);
+    }
+    assert.equal(DEFAULT_GUARDS.answerSeconds, CONFIG_LIMITS.guardAnswerSeconds.max);
   });
 
   it('gives every tab-status entry the 60 second timeout the other plain hooks have, but 15 as a tab closes (T7817)', async () => {

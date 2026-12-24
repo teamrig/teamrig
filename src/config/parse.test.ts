@@ -40,6 +40,7 @@ describe('parseConfig', () => {
     assert.equal(config.messages.maxLines, 10);
     assert.equal(config.messages.coldAfterMinutes, 60);
     assert.deepEqual(config.loops, { chainNudgeAt: 3 });
+    assert.deepEqual(config.guards, { answerSeconds: 90 });
     assert.deepEqual(config.leadBoundary, { enabled: true, ownPaths: [], searchNudgeAt: 3 });
     assert.deepEqual(config.turnLog, { enabled: true, keepHours: 24 });
     assert.deepEqual(config.needsYou, { enabled: true, kinds: ['permission', 'question', 'elicitation', 'decision'], osToast: false });
@@ -490,6 +491,15 @@ describe('parseConfig', () => {
     const { config, issues } = parseConfig({ ...ROSTER, loops: { chainNudgeAt: 51 } });
     assert.deepEqual(paths(issues), ['loops.chainNudgeAt']);
     assert.equal(config.loops.chainNudgeAt, 3);
+  });
+
+  it('reads guards.answerSeconds, 5 to 90, and keeps the whole limit for any other value (T7817)', () => {
+    assert.equal(parseConfig({ ...ROSTER, guards: { answerSeconds: 5 } }).config.guards.answerSeconds, 5);
+    for (const answerSeconds of [4, 91, 12.5, '30']) {
+      const { config, issues } = parseConfig({ ...ROSTER, guards: { answerSeconds } });
+      assert.deepEqual(paths(issues), ['guards.answerSeconds'], String(answerSeconds));
+      assert.equal(config.guards.answerSeconds, 90, String(answerSeconds));
+    }
   });
 
   it('reads wake, on for p1 by default, and refuses a priority under 1 or waits past their bounds', () => {

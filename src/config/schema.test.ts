@@ -219,6 +219,7 @@ const LIMIT_PATHS: { readonly [Name in keyof typeof CONFIG_LIMITS]: string } = {
   stepBackupDays: 'steps.backupDays',
   stackCheckEveryDays: 'stackCheck.everyDays',
   idleStopSeconds: 'tests.idleStopSeconds',
+  guardAnswerSeconds: 'guards.answerSeconds',
   githubRepos: 'github.repos',
   detachedAway: 'team.detached.away',
   issueTypeNames: 'github.fields.types.task',
