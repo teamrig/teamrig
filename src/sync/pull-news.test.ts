@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HostPull } from '../issues/pull.ts';
 import { SecretScanner } from '../core/secrets.ts';
-import { eventsByRecipient, pullEvents, pullListeners, pullNewsText, pullRecipient, pullTasks, type PullEvent, type PullTaskRules, type PullWatch } from './pull-news.ts';
+import { eventsByRecipient, owingLogs, pullEvents, pullListeners, pullNewsText, pullRecipient, pullTasks, type PullEvent, type PullTaskRules, type PullWatch } from './pull-news.ts';
 
 const T0 = '2030-01-01T00:00:00Z';
 const T1 = '2030-01-02T00:00:00Z';
@@ -55,6 +55,16 @@ describe('pullEvents', () => {
     const step = pullEvents(undefined, [pull(1, { mergeable: 'conflicting', checks: 'failing' })], [merged]);
     assert.deepEqual(step, { events: [], after: { cursor: T1, open: [{ number: 1, mergeable: 'conflicting', checks: 'failing', review: 'none' }] } });
     assert.deepEqual(pullEvents(undefined, [], []).after, { cursor: undefined, open: [] });
+  });
+
+  it('asks for an owed log only while the checks still fail, and the new mark owes nothing by itself (T5091)', () => {
+    const red = pullEvents(watched(1, 2), [pull(1, { checks: 'failing' }), pull(2, { checks: 'failing' })], []).after;
+    const owing = owingLogs('acme/web', red, new Set(['gh:acme/web#1', 'gh:acme/api#2']));
+    assert.deepEqual(owing.open.map(({ logOwed }) => logOwed), [true, undefined]);
+    const next = pullEvents(owing, [pull(1, { checks: 'failing' }), pull(2, { checks: 'failing' })], []);
+    assert.deepEqual([kinds(next.events), next.after], [['1 ci-log'], red]);
+    assert.deepEqual(kinds(pullEvents(owing, [pull(1, { checks: 'pending' })], []).events), []);
+    assert.deepEqual(kinds(pullEvents(owing, [pull(1, { checks: 'passing' })], []).events), ['1 checks-passing']);
   });
 
   it('tells one opened since the cursor, with a conflict or failing checks it opened with', () => {
@@ -208,6 +218,12 @@ describe('pullNewsText', () => {
     assert.equal(news.text, `GitHub pull requests: gh:acme/web#2 "Change 2": checks failing ("test (ubuntu-latest)" at "Run tests", "j${'x'.repeat(38)}…"; log end in /state/github-ci/acme-web-2.md)`);
   });
 
+  it('says a line follows while a log is owed, then that it is out (T5091)', () => {
+    const ci = { file: '/ci/acme-web-2.md', jobs: [{ name: 'test', step: undefined }] };
+    assert.equal(pullNewsText([{ kind: 'checks-failing', pull: pull(2), ci: { ...ci, waiting: true } }], OURS).text, 'GitHub pull requests: gh:acme/web#2 "Change 2": checks failing ("test"; not every log could be read yet: a line follows once they are; those read are in /ci/acme-web-2.md)');
+    assert.equal(pullNewsText([{ kind: 'ci-log', pull: pull(2), ci: { ...ci, jobs: [{ name: 'test', step: 'Run' }] } }], OURS).text, 'GitHub pull requests: gh:acme/web#2 "Change 2": log of its failing checks is out ("test" at "Run"; log end in /ci/acme-web-2.md)');
+  });
+
   it('says who opened one and from where', () => {
     const outside = pull(3, { authorAssociation: 'NONE', author: 'stranger', fork: true, draft: true });
     assert.equal(pullNewsText([{ kind: 'opened', pull: outside }], OURS).text, 'GitHub pull requests: gh:acme/web#3 "Change 3": opened by stranger (outside, fork, draft)');
@@ -220,7 +236,7 @@ describe('pullNewsText', () => {
     }
     assert.equal(pullNewsText([{ kind: 'checks-passing', pull: pull(1, { head: 't12-fix' }) }], OURS).wake, false);
     assert.equal(pullNewsText([{ kind: 'opened', pull: pull(1, { authorAssociation: 'CONTRIBUTOR' }) }], OURS).wake, false);
-    for (const kind of ['conflict', 'checks-failing', 'changes-requested'] as const) {
+    for (const kind of ['conflict', 'checks-failing', 'ci-log', 'changes-requested'] as const) {
       assert.equal(pullNewsText([{ kind, pull: pull(1, { head: 't12-fix' }), followed: true }], OURS).wake, false, `${kind} told to a follower`);
       assert.equal(pullNewsText([{ kind, pull: pull(1, { head: 't12-fix' }) }], OURS).wake, true, kind);
       assert.equal(pullNewsText([{ kind, pull: pull(1, { head: 'main-hotfix' }) }], OURS).wake, false, `${kind} on a branch naming no task`);

@@ -35,7 +35,7 @@ const SCAN: MentionWatch = { cursor: '2030-01-08T09:00:00Z', seen: new Map([['co
 const WATCH: PullWatch = {
   cursor: '2030-01-08T09:00:00Z',
   open: [
-    { number: 4, mergeable: 'conflicting', checks: 'failing', review: 'changes-requested' },
+    { number: 4, mergeable: 'conflicting', checks: 'failing', review: 'changes-requested', logOwed: true },
     { number: 7, mergeable: 'unknown', checks: 'none', review: 'none' },
   ],
 };
@@ -59,7 +59,7 @@ describe('the sync state file', () => {
 
   it('writes the pinned fields of its format: a field added to the file raises SYNC_STATE_FORMAT', () => {
     const written: Readonly<Record<number, readonly string[]>> = {
-      6: [
+      7: [
         'failing[]',
         'finishedAt',
         'issues.*.*.labels[]',
@@ -72,6 +72,7 @@ describe('the sync state file', () => {
         'paged.*[]',
         'pulls.*.cursor',
         'pulls.*.open[].checks',
+        'pulls.*.open[].logOwed',
         'pulls.*.open[].mergeable',
         'pulls.*.open[].number',
         'pulls.*.open[].review',
@@ -106,6 +107,9 @@ describe('the sync state file', () => {
     assert.deepEqual([four?.paged, four?.mentions, four?.mentionWakes], [new Map([['acme/web', [5]]]), NO_MENTIONS, NO_WAKES]);
     const five = parseSyncState('{"v":5,"startedAt":1,"failing":[],"mentionWakes":{"bravo gh:acme/web#7":1},"issues":{"acme/web":7}}');
     assert.deepEqual([five?.mentionWakes, five?.issues], [new Map([['bravo gh:acme/web#7', 1]]), NO_MARKS]);
+    const { startedAt, finishedAt, failing, leftOut, paged, mentions, mentionWakes, issues } = full;
+    const six = { startedAt, finishedAt, failing, leftOut, paged, mentions, mentionWakes, issues, pulls: new Map([['acme/web', { ...WATCH, open: WATCH.open.slice(1) }]]) };
+    assert.deepEqual(parseSyncState(formatSyncState(six).replace(`"v":${SYNC_STATE_FORMAT}`, '"v":6')), six);
   });
 
   it('reads a damaged file or one of another format as no sync yet', () => {
@@ -113,7 +117,8 @@ describe('the sync state file', () => {
     for (const text of [
       '',
       'not json',
-      '{"v":7,"startedAt":1,"failing":[]}',
+      '{"v":8,"startedAt":1,"failing":[]}',
+      '{"v":7,"startedAt":1,"failing":[],"pulls":{"acme/web":{"open":[{"number":4,"mergeable":"mergeable","checks":"failing","review":"none","logOwed":false}]}}}',
       '{"v":6,"startedAt":1,"failing":[],"issues":[]}',
       '{"v":6,"startedAt":1,"failing":[],"issues":{"acme/web":[]}}',
       '{"v":6,"startedAt":1,"failing":[],"issues":{"acme/web":{"x":{"open":true,"labels":[]}}}}',
