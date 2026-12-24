@@ -2,14 +2,14 @@ import { KIT_NAME, resolveKitHome } from '../../core/home.ts';
 import { WRITE_SWITCH } from '../../core/settings-writers.ts';
 import { kitAutoUpdateChosen, kitAutoUpdateText, readKitAutoUpdate, type KitAutoUpdate } from '../../kit/kit-auto-update.ts';
 import { KIT_CHANNELS } from '../../kit/kit-release.ts';
-import { OWNER_PROOF_GESTURES } from '../../owner-proof/port.ts';
+import { OWNER_PROOF_GESTURES, ownerProofAdapterOf, type KeyedAdapterId } from '../../owner-proof/port.ts';
 import { lookForTeam } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { askWord, askYes } from '../terminal-yes.ts';
 import { indentedRun } from './install-indent.ts';
 import { scopesOf, saveKey, teamRepos } from './key.ts';
 import { chooseKitAutoUpdate } from './kit.ts';
-import { DEFAULT_OWNER_KEY, enrolCommand, makeOwnerKey, pinOwnerKey, readyEnrolment, type EnrolmentLook, type KeyedAdapterId } from './owner-enrol.ts';
+import { DEFAULT_OWNER_KEY, enrolCommand, makeOwnerKey, pinOwnerKey, readyEnrolment, type EnrolmentLook } from './owner-enrol.ts';
 
 /**
  * How the inputs step meets each input: `preview` names what it would ask and writes nothing; `ask` asks the person,
@@ -114,20 +114,6 @@ async function repoKeyInputs(runtime: CliRuntime, mode: InputsMode): Promise<Exi
     }
   }
   return code;
-}
-
-/** The system's own owner proof adapter: each makes the owner's key with that system's gesture. */
-export function ownerProofAdapterOf(platform: NodeJS.Platform): KeyedAdapterId | undefined {
-  switch (platform) {
-    case 'win32':
-      return 'windows-hello';
-    case 'darwin':
-      return 'touch-id';
-    case 'linux':
-      return 'polkit';
-    default:
-      return undefined;
-  }
 }
 
 /** The team read for an enrol, or why its config cannot take one, which install notes rather than fails on. */

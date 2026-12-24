@@ -85,12 +85,13 @@ describe('config set', () => {
   it('refuses an owner-gated key, a roster key, a group and an unknown key', async () => {
     const kit = await teamWithSchema();
     const cases: readonly (readonly [readonly string[], RegExp])[] = [
-      [['budget.targetPct', '90'], /budget\.targetPct is read-only: owner gate: budget; once the owner enrolled a key \(owner\.proof\), the owner sets it with config set and that key's proof$/],
-      [['dbWriteGuard.writes', 'allow'], /dbWriteGuard\.writes is read-only: owner gate: permissions; once the owner enrolled a key/],
-      [['dbWriteGuard.programs', '[]'], /dbWriteGuard\.programs is read-only: [^;]*$/],
+      [['budget.targetPct', '90'], /budget\.targetPct is read-only: owner gate: budget; only the owner changes it: in your own editor, set budget\.targetPct in .*config\.json, then run teamrig config validate; or enrol an owner key once \(teamrig owner enrol --adapter [a-z-]+ --yes\), then run teamrig config set budget\.targetPct 90 --yes, both in your own terminal$/],
+      [['dbWriteGuard.writes', 'allow'], /dbWriteGuard\.writes is read-only: owner gate: permissions; only the owner changes it: .*teamrig config set dbWriteGuard\.writes allow --yes/],
+      // A structure is never config set's to write, so no such line is named.
+      [['dbWriteGuard.programs', '[]'], /dbWriteGuard\.programs is read-only: owner gate: permissions; only the owner changes it: in your own editor, set dbWriteGuard\.programs in [^;]*, then run teamrig config validate$/],
       // A session that could set it could loosen its own next start (T6012).
-      [['open.restriction.sandbox', 'none'], /open\.restriction\.sandbox is read-only: owner gate: permissions; once the owner enrolled a key/],
-      [['sessions', 'lead,alpha'], /sessions is read-only: the roster: /],
+      [['open.restriction.sandbox', 'none'], /open\.restriction\.sandbox is read-only: owner gate: permissions; only the owner changes it: /],
+      [['sessions', 'lead,alpha'], /sessions is read-only: the roster: [^;]*$/],
       [['messages', '3'], /messages holds 2 keys; set one: messages\.maxLines, messages\.coldAfterMinutes$/],
       [['message', '3'], /the config has no key message; teamrig config get lists them$/],
     ];
@@ -99,6 +100,23 @@ describe('config set', () => {
       assert.equal(result.code, EXIT.refused, words.join(' '));
       assert.match(result.stdout[0] ?? '', refusal);
     }
+  });
+
+  it('names the step of the owner for --unset, for a value a shell would split, and where no adapter makes a key', async () => {
+    const kit = await teamWithSchema();
+    const refusal = async (words: readonly string[], platform?: NodeJS.Platform): Promise<string> => {
+      const result = await kit.run(['config', 'set', ...words, '--yes'], platform === undefined ? AS_LEAD : { ...AS_LEAD, platform });
+      assert.equal(result.code, EXIT.refused, words.join(' '));
+      return result.stdout[0] ?? '';
+    };
+    const unset = await refusal(['open.headroom.maxTabs', '--unset']);
+    assert.match(unset, /owner gate: resource changes; .*remove open\.headroom\.maxTabs from .*teamrig config set open\.headroom\.maxTabs --unset --yes/);
+    for (const value of ['a b', '$(x)', 'a;b', '["a"]']) {
+      const line = await refusal(['refresh.endCommand', value]);
+      assert.ok(!line.includes(`refresh.endCommand ${value}`), line);
+    }
+    const noAdapter = await refusal(['budget.targetPct', '90'], 'aix');
+    assert.match(noAdapter, /then run teamrig config validate$/);
   });
 
   it('lets the lead name the GitHub watcher, one of the sessions, and refuses a name not on the roster', async () => {
@@ -209,7 +227,7 @@ describe("config set of an owner-gated key with the owner's proof (T5900 S4)", (
     world.prompts.length = 0;
     const agent = await kit.run(['config', 'set', 'budget.targetPct', '90', '--yes'], { ...options, env: { CLAUDECODE: '1' } });
     assert.equal(agent.code, EXIT.refused);
-    assert.match(agent.stdout[0] ?? '', /budget\.targetPct is an owner gate, so teamrig config set of it is refused where an agent runs it \(CLAUDECODE is set: /);
+    assert.match(agent.stdout[0] ?? '', /budget\.targetPct is an owner gate, so teamrig config set of it is refused where an agent runs it \(CLAUDECODE is set: .*the owner types it in their own terminal: teamrig config set budget\.targetPct 90 --yes$/);
     const untold = await kit.run(['config', 'set', 'budget.targetPct', '90', '--yes'], { ...options, host: NO_SESSION_HOST });
     assert.equal(untold.code, EXIT.refused);
     assert.deepEqual(world.prompts, []);
@@ -235,7 +253,7 @@ describe("config set of an owner-gated key with the owner's proof (T5900 S4)", (
     const { kit, options } = await provedTeam(world);
     const structure = await kit.run(['config', 'set', 'priorities.allocation', '{}', '--yes'], options);
     assert.equal(structure.code, EXIT.refused);
-    assert.match(structure.stdout[0] ?? '', /^REFUSED priorities\.allocation is read-only: [^;]*$/);
+    assert.match(structure.stdout[0] ?? '', /^REFUSED priorities\.allocation is read-only: owner gate: budget; only the owner changes it: [^;]*, then run teamrig config validate$/);
     const same = await kit.run(['config', 'set', 'budget.targetPct', '95', '--yes'], options);
     assert.deepEqual([same.code, same.stdout], [EXIT.ok, ['UNCHANGED budget.targetPct 95']]);
     assert.deepEqual(world.prompts, []);

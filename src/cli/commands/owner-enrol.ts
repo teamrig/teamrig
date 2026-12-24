@@ -4,7 +4,7 @@ import type { JsonRecord } from '../../core/guards.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import { enrolmentOnRecord } from '../../owner-proof/enrolment.ts';
 import type { PinnedKey } from '../../owner-proof/pin.ts';
-import { isOwnerProofAdapterId, OWNER_PROOF_ADAPTERS, type OwnerProofAdapter, type OwnerProofAdapterId } from '../../owner-proof/port.ts';
+import { isOwnerProofAdapterId, OWNER_PROOF_ADAPTERS, type KeyedAdapterId, type OwnerProofAdapter, type OwnerProofAdapterId } from '../../owner-proof/port.ts';
 import { refuseUnlessPerson } from '../agent-run.ts';
 import { noPositionals, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { checkedNextConfig, configFileJson, configLockOf, openTeamKit, requireConfig, rewritableConfig, type Kit, type LoadedConfig } from '../kit.ts';
@@ -18,9 +18,6 @@ export const ENROL_BACKUP_NAME = 'owner.enrol';
 
 /** A key name an adapter passes to its system's key store: plain characters only, so no store reads it as anything else. */
 const KEY_NAME = /^[A-Za-z0-9._-]{1,64}$/;
-
-/** An adapter that makes a key. */
-export type KeyedAdapterId = Exclude<OwnerProofAdapterId, 'none'>;
 
 /** The adapters that make a key: every one but `none`. */
 const KEYED_ADAPTERS = OWNER_PROOF_ADAPTERS.filter((id) => id !== 'none').join(', ');

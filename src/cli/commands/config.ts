@@ -2,12 +2,13 @@ import { extname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { releaseName } from '../../config/migrate.ts';
 import { settingAt, settingValueOf, withSetting } from '../../config/setting-edit.ts';
-import { entryRows, isOwnerSettable, rowsUnder, settingRows, type SettingRow } from '../../config/settings.ts';
+import { entryRows, isOwnerOnly, isOwnerSettable, rowsUnder, settingRows, type SettingRow } from '../../config/settings.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { isRecord, type JsonRecord } from '../../core/guards.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import { ID_PATTERN } from '../../core/ids.ts';
 import { clientRootOf } from '../../exec/client-integrity.ts';
+import { ownerProofAdapterOf } from '../../owner-proof/port.ts';
 import type { ProofState } from '../../owner-proof/state.ts';
 import { refuseUnlessPerson } from '../agent-run.ts';
 import { noPositionals, UsageError, type ParsedArgs } from '../args.ts';
@@ -32,6 +33,7 @@ import {
 import { proveOwnerAct, proveRefusalText, teamProofState } from '../owner-proof-act.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { loadTree } from '../tree.ts';
+import { enrolCommand } from './owner-enrol.ts';
 
 /**
  * The config schema beside this CLI: the plugin's own copy for the installed CLI (`<plugin>/dist/cli/main.js`), the
@@ -150,7 +152,8 @@ export const SET_BACKUP_NAME = 'config.set';
  * read by the key's type; --unset removes it so it reads its default. Without --yes it shows the change. The loader
  * checks the whole new config before it is written, so a config with a problem elsewhere is refused until fixed, and a
  * set that fixes the only problem goes through; the old file is kept in the backups folder. An owner-gated key of one
- * value stays read-only until the owner enrolled a key; then the owner, not the lead, sets it with that key's proof.
+ * value stays read-only until the owner enrolled a key; then the owner, not the lead, sets it with that key's proof. A key
+ * only the owner changes is refused with the step they take (ownerStep).
  */
 export async function set(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const [key, text, extra] = args.positionals;
@@ -173,8 +176,8 @@ export async function set(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCo
   const row = keyRowOf(await settingRowsOf(runtime, load), key);
   const proof = isOwnerSettable(row) ? await teamProofState(runtime, kit.paths, config) : undefined;
   if (row.readOnly !== undefined && (proof === undefined || proof.kind === 'off')) {
-    const enrol = proof === undefined ? '' : `; once the owner enrolled a key (owner.proof), the owner sets it with config set and that key's proof`;
-    throw new RefusedError(`${key} is read-only: ${row.readOnly}${enrol}`);
+    const step = isOwnerOnly(row) ? `; ${ownerStep(runtime.platform, load.path, row, text)}` : '';
+    throw new RefusedError(`${key} is read-only: ${row.readOnly}${step}`);
   }
   const typed = text === undefined ? undefined : settingValueOf(row, text);
   if (typed !== undefined && !typed.ok) {
@@ -183,7 +186,7 @@ export async function set(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCo
   const value = typed?.value;
   if (proof !== undefined) {
     // The owner's proof stands in for the lead's say: the owner, not a session, sets an owner gate.
-    return ownerSet(runtime, { kit, config, path: load.path, row, key, value, act: configSetAct(key, text), proof, yes: args.switches.has('yes') });
+    return ownerSet(runtime, { kit, config, path: load.path, row, key, value, text, act: configSetAct(key, text), proof, yes: args.switches.has('yes') });
   }
   leadOnly(await rosterOf(runtime, kit, config), callerOf(args.flags, runtime.env), 'changes the team config');
   return configLockOf(runtime, kit, config).run(async (writer) => {
@@ -207,6 +210,28 @@ export async function set(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCo
   });
 }
 
+/** A value a shell passes on as typed, on every system; any other is left for the owner to type. */
+const PLAIN_VALUE = /^[A-Za-z0-9._/-]+$/;
+
+/** The `config set` line the owner types, with the value where it needs no quoting. */
+function ownerSetLine(key: string, text: string | undefined): string {
+  const value = text === undefined ? '--unset' : PLAIN_VALUE.test(text) ? text : '<value>';
+  return `${KIT_NAME} config set ${key} ${value} --yes`;
+}
+
+/**
+ * What the owner does to change a key only they change while no owner key is enrolled: by hand in the config file, and
+ * for a key `config set` can write, the enrol that lets them type it.
+ */
+function ownerStep(platform: NodeJS.Platform, path: string, row: SettingRow, text: string | undefined): string {
+  const edit = text === undefined ? `remove ${row.path} from ${path}` : `set ${row.path} in ${path}`;
+  const byHand = `only the owner changes it: in your own editor, ${edit}, then run ${KIT_NAME} config validate`;
+  const adapterId = ownerProofAdapterOf(platform);
+  return isOwnerSettable(row) && adapterId !== undefined
+    ? `${byHand}; or enrol an owner key once (${enrolCommand(adapterId)}), then run ${ownerSetLine(row.path, text)}, both in your own terminal`
+    : byHand;
+}
+
 /** The words of `config set` the owner's key signs: the key and its value as typed, or `--unset`. */
 export function configSetAct(key: string, text: string | undefined): readonly string[] {
   return ['config', 'set', key, text ?? '--unset'];
@@ -219,6 +244,8 @@ interface OwnerSet {
   readonly row: SettingRow;
   readonly key: string;
   readonly value: unknown;
+  /** The value as typed; undefined for --unset. */
+  readonly text: string | undefined;
   readonly act: readonly string[];
   readonly proof: ProofState;
   readonly yes: boolean;
@@ -236,7 +263,9 @@ async function ownerSet(runtime: CliRuntime, set: OwnerSet): Promise<ExitCode> {
     refuseUnlessPerson(
       runtime,
       `${KIT_NAME} config set ${key}`,
-      (mark) => `${key} is an owner gate, so ${KIT_NAME} config set of it is refused where an agent runs it (${mark} is set: an agent's tool call, a script it runs or a hook); the owner types it in their own terminal`,
+      (mark) =>
+        `${key} is an owner gate, so ${KIT_NAME} config set of it is refused where an agent runs it (${mark} is set: an agent's tool call, a script it runs or a hook); ` +
+        `the owner types it in their own terminal: ${ownerSetLine(key, set.text)}`,
     );
   }
   const shown = await configFileJson(runtime, set.path);

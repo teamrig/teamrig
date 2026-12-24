@@ -34,11 +34,11 @@ import type { KeyPorts } from '../../core/terminal.ts';
 import { GITHUB_KEY_CHECK_URL } from '../../issues/github-key-check.ts';
 import { tokenName } from '../../issues/token-names.ts';
 import { KIT_AUTO_UPDATE_FORMAT, kitAutoUpdateChosen, kitAutoUpdatePath, readKitAutoUpdate } from '../../kit/kit-auto-update.ts';
-import { NO_OWNER_PROOF, type OwnerProofAdapters } from '../../owner-proof/port.ts';
+import { NO_OWNER_PROOF, ownerProofAdapterOf, type OwnerProofAdapters } from '../../owner-proof/port.ts';
 import { FakeCredentials } from '../../testing/fake-credentials.ts';
 import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../../testing/fake-owner-proof.ts';
 import { FakeTerminal } from '../../testing/fake-terminal.ts';
-import { ownerKeyPurpose, ownerProofAdapterOf } from './install-inputs.ts';
+import { ownerKeyPurpose } from './install-inputs.ts';
 import { runInOrder, verdictLines, type InstallPart } from './install.ts';
 
 const ADD = '/bin/claude plugin marketplace add teamrig/teamrig';

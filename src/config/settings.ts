@@ -229,6 +229,14 @@ export function isOwnerSettable(row: SettingRow): boolean {
   return row.gatedBy !== undefined && row.readOnly === `owner gate: ${row.gatedBy}` && !isStructure(row.type, row.items);
 }
 
+/**
+ * Whether only the owner changes a row, and by no command of its own: an owner gate, or a key the lead may not set. The
+ * roster, the format version and the folders name their own route in `readOnly`.
+ */
+export function isOwnerOnly(row: SettingRow): boolean {
+  return row.readOnly === UNLISTED_NOTE || (row.gatedBy !== undefined && row.readOnly === `owner gate: ${row.gatedBy}`);
+}
+
 /** A node, or the `$defs` entry its `$ref` names, its own description kept over the definition's. */
 export function resolvedNode(node: unknown, definitions: JsonRecord): JsonRecord | undefined {
   if (!isRecord(node)) {
