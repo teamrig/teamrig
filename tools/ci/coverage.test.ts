@@ -202,6 +202,11 @@ describe('suiteWorkers', () => {
     assert.deepEqual([9, 4, 2, 1].map((cores) => suiteWorkers(cores, 'alone')), [9, 4, 2, 1]);
   });
 
+  it('runs no more files at once than the host queue fitted its step to, and no more than usual for a higher count (T7734)', () => {
+    assert.deepEqual([1, 3, 64].map((fitted) => suiteWorkers(20, 'shared', fitted)), [1, 3, 10]);
+    assert.deepEqual([1, 3, 64].map((fitted) => suiteWorkers(4, 'alone', fitted)), [1, 3, 4]);
+  });
+
   it('runs at most 10 files at once on a host with more cores, shared or alone (T4064)', () => {
     assert.deepEqual([22, 32, 64].map((cores) => suiteWorkers(cores, 'shared')), [10, 10, 10]);
     assert.deepEqual([12, 64].map((cores) => suiteWorkers(cores, 'alone')), [10, 10]);

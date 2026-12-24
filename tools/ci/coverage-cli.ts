@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { availableParallelism, homedir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
+import { cpuWorkersOf } from '../../src/core/cpu-workers.ts';
 import { EXIT_CLEAN, EXIT_FINDINGS, EXIT_USAGE } from '../lib/exit.ts';
 import { readTextIfPresent } from '../lib/files.ts';
 import { createGit } from '../lib/git.ts';
@@ -58,7 +59,7 @@ async function main(args: readonly string[]): Promise<number> {
     const lcovPath = join(out, 'lcov.info');
     const tapPath = join(out, 'tap.txt');
     const idleMs = policy.suiteIdleSeconds * 1000;
-    const end = await runSuite({ program: process.execPath, args: suiteArgs(policy, lcovPath, tapPath, suiteWorkers(availableParallelism(), options.host)), cwd: root, env: suiteEnv(process.env, temp), idleMs });
+    const end = await runSuite({ program: process.execPath, args: suiteArgs(policy, lcovPath, tapPath, suiteWorkers(availableParallelism(), options.host, cpuWorkersOf(process.env))), cwd: root, env: suiteEnv(process.env, temp), idleMs });
     if (end.kind === 'idle') {
       console.log(`coverage: ${hangFinding(end.silentMs, process.versions.node)}`);
       return EXIT_FINDINGS;
