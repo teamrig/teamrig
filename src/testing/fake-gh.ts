@@ -565,6 +565,7 @@ export class FakeGh implements GhRunner {
   private viewerAnswer: GhResult | undefined;
   private commentsAnswer: GhResult | undefined;
   private readonly jobLogs = new Map<number, string>();
+  private readonly runningJobs = new Set<number>();
   /** CI runs by id, as a run read prints them. */
   private readonly runs = new Map<number, JsonRecord>();
   /** REST posts by `<repo> <list>`, and reviews by `<repo>#<number>`. */
@@ -718,6 +719,12 @@ export class FakeGh implements GhRunner {
   /** From now on, a failed-log read of job `jobId` prints `stdout`; a job with none set is Not Found. */
   holdsJobLog(jobId: number, stdout: string): this {
     this.jobLogs.set(jobId, stdout);
+    return this;
+  }
+
+  /** From now on, a failed-log read of job `jobId` is refused as gh refuses it while the job's run still goes. */
+  runsJob(jobId: number): this {
+    this.runningJobs.add(jobId);
     return this;
   }
 
@@ -952,6 +959,9 @@ export class FakeGh implements GhRunner {
     }
     if (isJobLogRead(request.args)) {
       const repo = request.args[6] ?? '';
+      if (this.runningJobs.has(Number(request.args[3]))) {
+        return { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'run 900 is still in progress; logs will be available when it is complete\n' };
+      }
       const log = this.jobLogs.get(Number(request.args[3]));
       return this.canned.get(repo) ?? (log === undefined ? notVisible(repo) : { end: { kind: 'exited', code: 0 }, stdout: log, stderr: '' });
     }

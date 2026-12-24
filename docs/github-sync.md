@@ -382,6 +382,9 @@ while it lasts; the first run on a repository only notes what is there.
   data. The inbox line names each job, its step and that file, for example
   `checks failing ("test" at "Run tests"; log end in .../acme-web-20.md)`. An outsider's or a fork's red checks get no
   log read. Reading the logs needs **Actions: Read-only** on the token; without it the file says why.
+- GitHub gives a failed job's log only once its whole run has ended. Until then the file and the line say so, and each
+  later automatic run tries again while the checks still fail. Once every log is read, a second line,
+  `log of its failing checks is out`, names the jobs that failed by then, and wakes the session as the first did.
 - A run by hand prints the news as `PULL NEWS <session>` lines and keeps nothing, so the automatic run still tells it.
 - A repository whose pull requests cannot be read gets a `FAILED <repo> pull requests:` line; its issues still sync,
   and what was last read of its pull requests is kept, so nothing is missed once it reads again.

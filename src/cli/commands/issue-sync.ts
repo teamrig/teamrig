@@ -22,7 +22,7 @@ import {
   type SeenMention,
 } from '../../sync/mention-route.ts';
 import { securityIssues, type SecurityIssue } from '../../sync/security-alert.ts';
-import { eventsByRecipient, pullEvents, pullListeners, pullNewsText, pullRecipient, pullTasks, type PullEvent, type PullWatch } from '../../sync/pull-news.ts';
+import { eventsByRecipient, owingLogs, pullEvents, pullListeners, pullNewsText, pullRecipient, pullTasks, type PullEvent, type PullWatch } from '../../sync/pull-news.ts';
 import { ourLogins } from '../../sync/trust.ts';
 import { applySteps, closedSince, type StepOutcome } from '../../sync/sync.ts';
 import { GITHUB_REPOS_HOST, type HostRepoName, type PullRequests, type ReviewPosts } from '../../issues/host.ts';
@@ -327,8 +327,11 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
   const owners = new Map(finalTasks.map((task) => [task.id, task.owner]));
   const holders = refHolders(finalTasks);
   // Only --auto tells the news, so only it reads the failed jobs' logs for it and writes their excerpts.
-  const ci = auto ? await withCiExcerpts({ host: codeHost, files: runtime.files, dir: githubState(kit.paths).ci, now: new Date(runtime.clock.now()).toISOString(), ours }, pullNews) : { events: pullNews, lines: [] };
+  const ci = auto ? await withCiExcerpts({ host: codeHost, files: runtime.files, dir: githubState(kit.paths).ci, now: new Date(runtime.clock.now()).toISOString(), ours }, pullNews) : { events: pullNews.filter((event) => event.kind !== 'ci-log'), lines: [], owed: new Set<string>() };
   ci.lines.forEach(say);
+  for (const [repo, watch] of pulls) {
+    pulls.set(repo, owingLogs(repo, watch, ci.owed));
+  }
   // Checks turning green, and the copies for a linked task's owner and the followers, are activity (github.activity).
   const heard = config.github.activity ? ci.events : ci.events.filter((event) => event.kind !== 'checks-passing');
   const news = eventsByRecipient(heard, (pull) => {

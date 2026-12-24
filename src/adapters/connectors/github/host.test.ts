@@ -313,6 +313,13 @@ describe('GitHubIssueHost.jobLog', () => {
     );
   });
 
+  it('says the run still goes when gh holds the log back until it ends, whether the job or only its run is unfinished (T5091)', async () => {
+    for (const what of ['run 900', 'job 41']) {
+      const early: GhResult = { end: { kind: 'exited', code: 1 }, stdout: '', stderr: `${what} is still in progress; logs will be available when it is complete\n` };
+      assert.deepEqual(await hostWith(new FakeGh().answers('acme/web', early)).jobLog('acme/web', 41), { kind: 'running' }, what);
+    }
+  });
+
   it('gives the one line, naming the Actions permission, when the read fails', async () => {
     const forbidden: GhResult = { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'HTTP 403: Resource not accessible by personal access token\n' };
     const log = await hostWith(new FakeGh().answers('acme/web', forbidden), new FakeCredentials().saves('teamrig-gh-acme', 'k')).jobLog('acme/web', 41);

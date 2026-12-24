@@ -186,6 +186,33 @@ describe('teamrig issue sync --auto', () => {
     assert.equal((await new WakeAsks(kit.files, join(TEAM_HOME, 'state', 'wake-asks')).read('bravo')).length, 1);
   });
 
+  it('reads a log its run held back once the run has ended, telling and waking the owner again only then (T5091)', async () => {
+    const kit = await takenKit({ ...WIDE_TEAM, wake: { enabled: true }, github: { repos: ['acme/web'], owners: { octocat: 'bravo' } } });
+    const issues = [ghIssue('acme/web', 7, { title: 'Fix login', assignees: ['octocat'] })];
+    const red = ghPull('acme/web', 20, { head: 't1-login', checks: 'FAILURE', contexts: [{ __typename: 'CheckRun', name: 'test', conclusion: 'FAILURE', databaseId: 41 }], updatedAt: '2030-01-02T00:00:00Z' });
+    const run = async (gh: FakeGh): Promise<string[]> => {
+      kit.clock.advance(15 * MINUTE);
+      const before = githubLines(kit, 'bravo').length;
+      const result = await kit.run(['issue', 'sync', '--auto'], { gh: gh.holds('acme/web', issues) });
+      assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+      return githubLines(kit, 'bravo').slice(before);
+    };
+    const file = join(TEAM_HOME, 'state', 'connectors', 'github', 'ci', 'acme-web-20.md');
+    await run(new FakeGh().holdsPulls('acme/web', [ghPull('acme/web', 20, { head: 't1-login', checks: 'SUCCESS' })]));
+    assert.deepEqual(await run(new FakeGh().holdsPulls('acme/web', [red]).runsJob(41)), [
+      `GitHub pull requests: gh:acme/web#20 "Change 20": checks failing ("test"; not every log could be read yet: a line follows once they are; those read are in ${file})`,
+    ]);
+    assert.deepEqual(await run(new FakeGh().holdsPulls('acme/web', [red]).runsJob(41)), [], 'its run still goes');
+    const log = 'test\tRun tests\t2030-01-02T00:00:00.0000000Z not ok 3 - reads\n';
+    const ended = (): FakeGh => new FakeGh().holdsPulls('acme/web', [red]).holdsJobLog(41, log);
+    const byHand = await kit.run(['issue', 'sync'], { gh: ended().holds('acme/web', issues) });
+    assert.ok(!byHand.stdout.join('\n').includes('PULL NEWS'), byHand.stdout.join('\n'));
+    assert.deepEqual(await run(ended()), [`GitHub pull requests: gh:acme/web#20 "Change 20": log of its failing checks is out ("test" at "Run tests"; log end in ${file})`]);
+    assert.match(kit.files.get(file) ?? '', /not ok 3 - reads/);
+    assert.equal((await new WakeAsks(kit.files, join(TEAM_HOME, 'state', 'wake-asks')).read('bravo')).length, 2);
+    assert.deepEqual(await run(ended()), [], 'nothing is owed any more');
+  });
+
   it('wakes the session a security issue routes to and pages the owner once per issue, a label set later too', async () => {
     const hookFile = '/chat/page-url';
     const kit = await takenKit({ ...WIDE_TEAM, timeZone: 'UTC', wake: { enabled: true }, alerts: { pageWebhookFile: hookFile }, github: { repos: ['acme/web'], owners: { octocat: 'bravo' } } });
