@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { cliLauncherFolder } from '../restore/cli-launcher.ts';
 import { CliHarness, findingLines, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
 import { FakeUserPath, quietRestore } from '../testing/fake-restore.ts';
+import { WatchedFiles } from '../testing/watched-files.ts';
 
 // Each session's handover sits in a folder of its own (T6412).
 const HANDOVER = join(TEAM_HOME, 'handover', 'alpha', 'alpha.md');
@@ -31,5 +32,15 @@ describe('teamrig doctor: a handover past refresh.handoverWarnBytes (T2537)', ()
     assert.deepEqual(await doctorWith(10_000, '## State\n## Next steps\n'), ['DOCTOR clean, team app']);
     assert.deepEqual(await doctorWith(100, undefined), ['DOCTOR clean, team app']);
     assert.deepEqual(await doctorWith(0, 'x'.repeat(500)), ['DOCTOR clean, team app']);
+  });
+
+  it('sizes a handover an older teamrig left straight in the handover folder where it is, and moves nothing', async () => {
+    const older = join(TEAM_HOME, 'handover', 'alpha.md');
+    const kit = new CliHarness({ ...TEAM, refresh: { handoverWarnBytes: 100 } });
+    await kit.files.write(older, 'x'.repeat(200));
+    const files = new WatchedFiles(kit.files);
+    const { stdout } = await kit.run(['doctor'], { files });
+    assert.equal(stdout.filter((line) => line.includes(`(session alpha): ${older} is 200 bytes`)).length, 1);
+    assert.deepEqual(files.written(), []);
   });
 });

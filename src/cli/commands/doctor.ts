@@ -69,8 +69,8 @@ async function treeSharedIds(runtime: CliRuntime, kitTree: KitTree, team: string
 
 /** The handover each of `ids` has written and its size in bytes; a session with none is left out. */
 async function handoverSizes(store: RefreshStore, ids: readonly string[]): Promise<HandoverSize[]> {
-  const read = await Promise.all(ids.map(async (session) => ({ session, text: await store.handover(session) })));
-  return read.flatMap(({ session, text }) => (text === undefined ? [] : [{ session, path: store.handoverPath(session), bytes: Buffer.byteLength(text, 'utf8') }]));
+  const read = await Promise.all(ids.map(async (session) => ({ session, handover: await store.peekHandover(session) })));
+  return read.flatMap(({ session, handover }) => (handover === undefined ? [] : [{ session, path: handover.path, bytes: Buffer.byteLength(handover.text, 'utf8') }]));
 }
 
 /** The settings files a session started in `project` reads; none on a host whose folders teamrig does not know. */
