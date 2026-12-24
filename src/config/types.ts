@@ -84,6 +84,11 @@ export interface RegisterCheckConfig {
    * on its base (no commit off it, or each commit's subject on it) is BRANCH-LEFTOVER; 0 turns the flag off (T6932).
    */
   readonly leftoverBranches: number;
+  /**
+   * A process that used this many minutes of CPU time, over a quarter of a core since its start, and that no queued step
+   * runs, is RUNAWAY when an AI CLI or a shell with no terminal left holds it, or its starter is gone; 0 turns the flag off (T7645).
+   */
+  readonly runawayCpuMinutes: number;
   readonly weekLengthDays: number;
   /**
    * The files `check` scans for `stopgap T<id>` tags besides every skill: paths relative to the team's project
