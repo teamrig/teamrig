@@ -50,17 +50,11 @@ import { meetingsSource } from './read-meetings.ts';
 import { planSource } from './read-plan.ts';
 import { selfOf, sessionsSource } from './read-sessions.ts';
 import { once } from '../../core/once.ts';
-import { configProblemsOf, ScopeInputs, skippedOf, stampsOf, workingSetOf, type DocumentSource, type ReadScope, type ScopeMoved } from './read-source.ts';
+import { configProblemsOf, finishedSinceOf, ScopeInputs, skippedOf, stampsOf, workingSetOf, type DocumentSource, type ReadScope, type ScopeMoved } from './read-source.ts';
 
 /** How far back `inbox` serves the lines already read, when `--since` names no other reach. */
 const READ_LINES_HOURS = 24;
 const HOUR_MS = 3_600_000;
-const DAY_MS = 24 * HOUR_MS;
-
-/** The start of the UTC day `days` days before the one `now` falls in: where `--finished-within <days>` reaches back to. */
-function finishedSinceOf(now: number, days: number): string {
-  return new Date(Math.floor(now / DAY_MS) * DAY_MS - days * DAY_MS).toISOString();
-}
 
 /** What one run of `read` was asked for, checked as far as the command line and the environment alone allow. */
 export interface ReadRequest {
@@ -578,7 +572,6 @@ export function revisionOf(parts: RevisionParts): string {
 function tasksSource(scope: ReadScope): DocumentSource {
   const { runtime, kit, config, roster } = scope;
   const layout = layoutPaths(kit.paths.events);
-  const finishedSince = scope.finishedWithinDays === null ? null : finishedSinceOf(runtime.clock.now(), scope.finishedWithinDays);
   return {
     async parts() {
       return {
@@ -586,7 +579,7 @@ function tasksSource(scope: ReadScope): DocumentSource {
         args: [
           ['team', kit.paths.team],
           ['owner', scope.owner],
-          ['finishedSince', finishedSince],
+          ['finishedSince', finishedSinceOf(scope)],
         ],
         stamps: [
           ...(await stampsOf(runtime, [kit.load.path, kit.paths.renames, layout.snapshot, layout.tail])),
@@ -605,7 +598,7 @@ function tasksSource(scope: ReadScope): DocumentSource {
           connectors: DOCUMENT_CONNECTORS,
           names: { owner: config.register.ownerSource, connectors: DOCUMENT_CONNECTORS, nameOf: (session) => roster.nameOf(session) },
           page: scope.page,
-          finishedSince,
+          finishedSince: finishedSinceOf(scope),
         });
         return { body, problems: register.problems };
       } catch (error) {

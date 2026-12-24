@@ -1199,6 +1199,26 @@ describe('publishedSourcesOf', () => {
     assert.equal(revisionOf(await tasks.parts()), kept['revision']);
   });
 
+  it('moves the window of a publisher that runs on as the UTC day turns, as a new read does', async () => {
+    const kit = new CliHarness();
+    await add(kit, 'Old drop', 'alpha');
+    const dropped = await kit.run(['set', 'T1', '--status', 'dropped', '--note', 'no longer wanted', '--session', 'alpha']);
+    assert.equal(dropped.code, EXIT.ok, dropped.stderr.join('\n'));
+    const published = await publishedSourcesOf({ finishedWithinDays: 1, sinceHours: 24 }, kit.runtime());
+    const tasks = published.documents.get('tasks');
+    assert.ok(tasks !== undefined);
+    const before = revisionOf(await tasks.parts());
+
+    kit.clock.advance(2 * 24 * HOUR_MS);
+
+    const read = served(await kit.run([...READ_TASKS, '--finished-within', '1']));
+    const { body } = await tasks.build();
+    assert.ok(isRecord(body));
+    assert.notEqual(read['revision'], before);
+    assert.equal(revisionOf(await tasks.parts()), read['revision']);
+    assert.deepEqual([body['tasks'], body['finishedSince']], [[], read['finishedSince']]);
+  });
+
   it('names the days it publishes in the help', () => {
     assert.ok(USAGE.includes(`tasks with the last ${PUBLISHED_FINISHED_WITHIN_DAYS} days' finished ones`));
   });
