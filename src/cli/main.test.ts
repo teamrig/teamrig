@@ -79,15 +79,16 @@ async function inTempHomeAsync(use: (home: string) => Promise<void>): Promise<vo
 }
 
 /**
- * Lets the team's queued steps start whatever the host's memory: the default floor waits for 4 GB, which a 7 GB
+ * Lets the team's queued steps start whatever the host's memory and CPU: the default floor waits for 4 GB, which a 7 GB
  * runner (GitHub's macOS one) rarely has free, and a busy host's commit charge can sit past the default 92% of its
- * limit (#599); either way the step would wait out the whole hour.
+ * limit (#599); either way the step would wait out the whole hour. A host whose CPU is busy, as a full suite keeps it,
+ * would hold the step for `cpuWaitMinutes` (#3839).
  */
-function withoutMemoryWait(home: string, team: string): void {
+function withoutHostWait(home: string, team: string): void {
   const path = join(home, 'teams', team, 'config.json');
   const config: unknown = JSON.parse(readFileSync(path, 'utf8'));
   assert.ok(isRecord(config), 'team create writes a config object');
-  const queue = { memoryFloorMb: 0, smallReserveMb: 0, heavyReserveMb: 0 };
+  const queue = { memoryFloorMb: 0, smallReserveMb: 0, heavyReserveMb: 0, busyIdleCpuPct: 0 };
   writeFileSync(path, JSON.stringify({ ...config, delivery: { queue }, open: { headroom: { commitMaxPct: 100 } } }, null, 2));
 }
 
@@ -118,7 +119,7 @@ describe('main', () => {
   it('runs a queued step under the host lock, releases it and ledgers the step under a fresh id', async () => {
     await inTempHomeAsync(async (home) => {
       assert.equal(cliIn(home, ['team', 'create', 'app', '--sessions', 'api', '--project', home]).status, 0);
-      withoutMemoryWait(home, 'app');
+      withoutHostWait(home, 'app');
       const run = await queueIn(home, ['--session', 'api', '--what', 'probe', '--', process.execPath, '-e', 'process.exit(0)']);
       assert.equal(run.waited, undefined, 'the step waited instead of running');
       assert.equal(run.status, 0);
@@ -135,7 +136,7 @@ describe('main', () => {
   it('stops a queued step at its first waiting line, so a step that waits fails the suite at once instead of holding it (T2820)', async () => {
     await inTempHomeAsync(async (home) => {
       assert.equal(cliIn(home, ['team', 'create', 'app', '--sessions', 'api', '--project', home]).status, 0);
-      withoutMemoryWait(home, 'app');
+      withoutHostWait(home, 'app');
       // This test's own process holds the host lock, alive for the whole run, so a merge, which needs the whole host, waits.
       const now = Date.now();
       const held = { id: 'held-by-the-test', pid: process.pid, session: 'other', purpose: 'holds the host', acquiredAt: new Date(now).toISOString(), expiresAt: new Date(now + 3_600_000).toISOString() };
