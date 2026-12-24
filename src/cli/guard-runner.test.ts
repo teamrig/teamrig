@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
-import { GUARD_LIMIT_MS, guardSubject, isHookArgv, judgeGuard, runGuard, type GuardHost, type GuardMain } from './guard-runner.ts';
+import { GUARD_LIMIT_MS, guardLimitMs, guardSubject, isHookArgv, judgeGuard, runGuard, type GuardHost, type GuardMain } from './guard-runner.ts';
 import type { HookAsk } from '../serve/hook-client.ts';
 import { EXIT, type ExitCode } from './runtime.ts';
 import type { NodeEntry } from './node-main.ts';
@@ -364,5 +364,45 @@ describe('runGuard', () => {
     assert.deepEqual(host.written, [`${DENY}
 `]);
     assert.deepEqual(host.errors, []);
+  });
+
+  it('reads `--answer-within <seconds>` beside the other flags, in any order, once and as whole seconds (T7817)', () => {
+    assert.equal(isHookArgv(['hook', 'push-guard', '--answer-within', '90']), true);
+    assert.equal(isHookArgv(['hook', 'guards', 'push-guard', 'secret-guard', '--host', 'claude-code', '--answer-within', '90']), true, 'last, as hooks.json writes it');
+    assert.equal(isHookArgv(['hook', 'push-guard', '--answer-within', '90', '--host', 'codex-cli', '--host-event', 'PreToolUse']), true, 'first, as a setup file writes it');
+    assert.equal(isHookArgv(['hook', 'push-guard', '--answer-within', '90', '--answer-within', '5']), false, 'twice');
+    assert.equal(isHookArgv(['hook', 'session-start', '--answer-within', '90']), false, 'not a guard hook');
+    for (const seconds of [[], ['0'], ['-1'], ['1.5'], ['090'], ['1000'], ['9e1'], ['90s'], [''], ['--host']]) {
+      assert.equal(isHookArgv(['hook', 'push-guard', '--answer-within', ...seconds]), false, JSON.stringify(seconds));
+    }
+  });
+
+  it("gives a line its own limit, and a line without one, as an earlier setup's file holds, the 12 s it had (T7817)", () => {
+    assert.equal(guardLimitMs(['hook', 'push-guard', '--host', 'codex-cli']), GUARD_LIMIT_MS);
+    assert.equal(GUARD_LIMIT_MS, 12_000);
+    assert.equal(guardLimitMs(['hook', 'push-guard', '--host', 'claude-code', '--answer-within', '90']), 90_000);
+    assert.equal(guardLimitMs(['hook', 'push-guard', '--answer-within', '999999']), GUARD_LIMIT_MS, 'a refused value never lengthens it');
+  });
+
+  it("holds the run to the line's own limit, still blocks at its end, and names it (T7817)", async () => {
+    const host = new FakeHost();
+    void runGuard(['hook', 'push-guard', '--host', 'claude-code', '--answer-within', '90'], SCRIPT, async () => HANGING, host);
+    await setImmediate();
+    assert.equal(host.limitMs, 90_000);
+    host.timeOut();
+    assert.deepEqual(host.exits, [2]);
+    assert.match(host.errors.join(''), /its push-guard guard gave no answer within 90 s/);
+  });
+
+  it('keeps `--answer-within` from the service and the CLI, wherever the line holds it (T7817)', async () => {
+    const plain = ['hook', 'guards', 'push-guard', 'secret-guard', '--host', 'codex-cli'];
+    for (const argv of [[...plain, '--answer-within', '90'], [...plain.slice(0, 4), '--answer-within', '90', ...plain.slice(4)]]) {
+      const host = new FakeHost();
+      const run = answering(EXIT.ok, [DENY]);
+      await runGuard(argv, SCRIPT, async () => run.main, host);
+      assert.deepEqual(host.asks.map((ask) => ask.argv), [plain]);
+      assert.deepEqual(run.calls.map((call) => call.argv), [plain]);
+      assert.deepEqual([host.written, host.errors, host.exitCode], [[`${DENY}\n`], [], 0]);
+    }
   });
 });
