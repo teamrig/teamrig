@@ -43,27 +43,42 @@ export function linesOf(text: string): readonly string[] {
   return text.split(/\r\n|\n|\r/u);
 }
 
+/** One line of Markdown text, and whether it stands in a fenced code block (the fence's own lines do). */
+export interface PageLine {
+  readonly text: string;
+  readonly code: boolean;
+}
+
 /**
- * Markdown `text` with each line of a fenced code block replaced by a plain word: markup quoted in such a block is
- * drawn as it is written, so it hides nothing. Only a fence no reader could take for anything else is set aside: one at
- * the start of its line, outside every HTML block. A fence that is indented (a list item may end before it does) or
- * stands after `<pre>` and its like is kept, as is inline code: a false flag there costs a look, a missed one hides text.
+ * The lines of Markdown `text`, each told as code or not. Only a fence no reader could take for anything else counts:
+ * one at the start of its line, outside every HTML block. A fence that is indented (a list item may end before it does) or
+ * stands after `<pre>` and its like is no code here, nor is inline code: a false flag there costs a look, a missed one
+ * hides text.
  */
-export function withoutCodeBlocks(text: string): string {
+export function pageLines(text: string): readonly PageLine[] {
   let place: Place = 'markdown';
   let fence: string | undefined;
-  const kept = linesOf(text).map((line) => {
+  return linesOf(text).map((line) => {
     if (fence !== undefined) {
       fence = closes(line, fence) ? undefined : fence;
-      return CODE_LINE;
+      return { text: line, code: true };
     }
     const open = place === 'markdown' ? FENCE_OPEN.exec(line) : null;
     if (open !== null) {
       fence = open[1] ?? open[2];
-      return CODE_LINE;
+      return { text: line, code: true };
     }
     place = placeAfter(line, place);
-    return line;
+    return { text: line, code: false };
   });
-  return kept.join('\n');
+}
+
+/**
+ * Markdown `text` with each line of a fenced code block replaced by a plain word: markup quoted in such a block is
+ * drawn as it is written, so it hides nothing.
+ */
+export function withoutCodeBlocks(text: string): string {
+  return pageLines(text)
+    .map((line) => (line.code ? CODE_LINE : line.text))
+    .join('\n');
 }
