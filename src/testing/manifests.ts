@@ -1,4 +1,4 @@
-import { featuresOf, type FeatureSide } from '../features/registry.ts';
+import { featuresOf, type ConnectorKind, type FeatureSide } from '../features/registry.ts';
 import type { Support } from '../plugin-api/support.ts';
 
 export const SUPPORTED: Support = { kind: 'supported', proofs: [] };
@@ -19,18 +19,17 @@ export function terminalDeclarationData(over: Readonly<Record<string, unknown>> 
   return { apiVersion: '5.0.0', id: 'some-terminal', name: 'Some Terminal', place: { label: 'Some Terminal tab', defaultOn: [], beside: 'none' }, manifest: manifestOf('terminal'), ...over };
 }
 
-/** The chat rows of a connector manifest, each unsupported: what a tracker or code host says of them. */
-export function noChatRows(): Record<string, Support> {
-  return Object.fromEntries(featuresOf('connector').filter((row) => row.group === 'chat').map((row) => [row.id, UNSUPPORTED]));
+/** A connector manifest as loaded data: the rows of `kinds` supported, every other kind's unsupported. */
+export function connectorManifestOf(...kinds: readonly ConnectorKind[]): Record<string, unknown> {
+  return Object.fromEntries(featuresOf('connector').map((row) => [row.id, kinds.some((kind) => kind === row.group) ? SUPPORTED : UNSUPPORTED]));
 }
 
 /** A connector declaration as loaded data, a tracker and a code host, with the fields of `over` in place of its own. */
 export function connectorDeclarationData(over: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
-  return { apiVersion: '5.0.0', id: 'some-tool', name: 'Some Tool', kinds: ['tracker', 'codehost'], refPrefix: 'st:', configKeys: {}, manifest: manifestOf('connector', SUPPORTED, noChatRows()), ...over };
+  return { apiVersion: '5.0.0', id: 'some-tool', name: 'Some Tool', kinds: ['tracker', 'codehost'], refPrefix: 'st:', configKeys: {}, manifest: connectorManifestOf('tracker', 'codehost'), ...over };
 }
 
 /** A chat connector declaration as loaded data: the chat rows supported, the rest not; `over` in place of its fields. */
 export function chatDeclarationData(over: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
-  const chat = Object.fromEntries(featuresOf('connector').filter((row) => row.group === 'chat').map((row) => [row.id, SUPPORTED]));
-  return { apiVersion: '5.4.0', id: 'some-chat', name: 'Some Chat', kinds: ['chat'], refPrefix: 'sc:', configKeys: {}, chatHosts: ['api.chat.example'], manifest: manifestOf('connector', UNSUPPORTED, chat), ...over };
+  return { apiVersion: '5.4.0', id: 'some-chat', name: 'Some Chat', kinds: ['chat'], refPrefix: 'sc:', configKeys: {}, chatHosts: ['api.chat.example'], manifest: connectorManifestOf('chat'), ...over };
 }

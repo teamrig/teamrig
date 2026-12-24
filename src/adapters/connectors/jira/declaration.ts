@@ -2,6 +2,7 @@ import type { ConnectorDeclaration, Support } from '../../../plugin-api/index.ts
 import { CONFIG_KEYS } from './config.ts';
 
 const NOT_A_CHAT_APP: Support = { kind: 'unsupported', notice: 'Jira is no chat app: notices reach the user through a chat connector' };
+const NOT_A_SOCIAL_NETWORK: Support = { kind: 'unsupported', notice: 'Jira is no social network: public posts go out through a social connector' };
 
 /**
  * What the Jira Cloud connector says of itself. A row says what this adapter does today, not what Jira could do: a
@@ -97,5 +98,9 @@ export const declaration: ConnectorDeclaration = {
     'chat.split': NOT_A_CHAT_APP,
     'chat.start': NOT_A_CHAT_APP,
     'chat.poll': NOT_A_CHAT_APP,
+    'social.publish': NOT_A_SOCIAL_NETWORK,
+    'social.check': NOT_A_SOCIAL_NETWORK,
+    'social.media': NOT_A_SOCIAL_NETWORK,
+    'social.fits': NOT_A_SOCIAL_NETWORK,
   },
 };

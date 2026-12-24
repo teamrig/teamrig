@@ -8,10 +8,10 @@ export type Toggle = 'on' | 'off';
 export type FeatureSide = 'host' | 'connector' | 'terminal';
 
 /**
- * What a connector is to the team: where its issues live, where its code and pull requests do, or the chat app the
- * user reads its notices on (#2473).
+ * What a connector is to the team: where its issues live, where its code and pull requests do, the chat app the user
+ * reads its notices on (#2473), or a social network its public posts go out on (#3933).
  */
-export const CONNECTOR_KINDS = ['tracker', 'codehost', 'chat'] as const;
+export const CONNECTOR_KINDS = ['tracker', 'codehost', 'chat', 'social'] as const;
 export type ConnectorKind = (typeof CONNECTOR_KINDS)[number];
 
 export function isConnectorKind(value: unknown): value is ConnectorKind {

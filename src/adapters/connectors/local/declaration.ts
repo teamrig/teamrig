@@ -49,5 +49,9 @@ export const declaration: ConnectorDeclaration = {
     'chat.split': NONE,
     'chat.start': NONE,
     'chat.poll': NONE,
+    'social.publish': NONE,
+    'social.check': NONE,
+    'social.media': NONE,
+    'social.fits': NONE,
   },
 };
