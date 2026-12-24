@@ -2,6 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { PANE_MARKETPLACE } from '../../src/kit/kit-marketplace.ts';
+import { PANE_PLUGIN } from '../../src/update/sources.ts';
 
 /**
  * The README is the pitch the owner approved (T4871, landed by T6206): a tagline, the hero, a quick start that links
@@ -77,7 +79,9 @@ describe('README.md', () => {
   it('starts a reader in a few steps: the install lines, then one ask for a team, then teamrig doctor (T6347)', () => {
     const quick = section('## Quick start');
     assert.match(quick, /```sh\nclaude plugin marketplace add teamrig\/teamrig\nclaude plugin install teamrig@teamrig\n```/, 'the Claude Code lines a clean profile proved');
-    assert.match(quick, /On Windows, add teamrig-pane[^\n]*\n\n```sh\nclaude plugin marketplace add teamrig\/ui\nclaude plugin install teamrig-pane@teamrig-pane\n```/, 'teamrig-pane only on Windows');
+    const pane = /On Windows, add (\S+)[^\n]*\n\n```sh\n([\s\S]*?)\n```/.exec(quick);
+    assert.equal(pane?.[1], PANE_PLUGIN, 'the task pane only on Windows, by the name teamrig install docks (T7565)');
+    assert.equal(pane?.[2], `claude plugin marketplace add ${PANE_MARKETPLACE.repository}\nclaude plugin install ${PANE_PLUGIN}@${PANE_MARKETPLACE.name}`);
     assert.match(quick, /node Downloads\/install-teamrig\.ts --host codex-cli --yes/, 'the route for an AI CLI with no teamrig plugin');
     assert.ok(quick.includes('](docs/guides/start-here.md#an-ai-cli-with-no-teamrig-plugin)'), 'links what each install step writes');
     assert.match(quick, /```text\nSet up a team to <what you want done>\.\n```/);

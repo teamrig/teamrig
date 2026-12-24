@@ -24,11 +24,11 @@ claude plugin marketplace add teamrig/teamrig
 claude plugin install teamrig@teamrig
 ```
 
-On Windows, add teamrig-pane to keep your tasks beside the conversation:
+On Windows, add teamrig-ui to keep your tasks beside the conversation:
 
 ```sh
 claude plugin marketplace add teamrig/ui
-claude plugin install teamrig-pane@teamrig-pane
+claude plugin install teamrig-ui@teamrig-pane
 ```
 
 Open Claude Code in your project (in a tab already open, type `/reload-plugins` first) and ask:

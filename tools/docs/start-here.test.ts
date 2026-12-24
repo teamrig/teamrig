@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isRecord, stringField } from '../lib/guards.ts';
 import { MARKETPLACE, readCatalog } from '../lib/marketplace.ts';
+import { PANE_MARKETPLACE } from '../../src/kit/kit-marketplace.ts';
+import { PANE_PLUGIN } from '../../src/update/sources.ts';
 
 /**
  * docs/guides/start-here.md holds the install steps (T6206): the README's quick start links its Install section, so
@@ -24,7 +26,7 @@ function section(heading: string): string {
 }
 
 describe('docs/guides/start-here.md', () => {
-  it("installs every plugin this repo ships, by the marketplace catalog's names, and teamrig-pane", () => {
+  it("installs every plugin this repo ships, by the marketplace catalog's names, and the task pane teamrig install docks", () => {
     const install = /```sh\n([\s\S]*?)```/.exec(section('### Claude Code'))?.[1] ?? '';
     const lines = install.split('\n').filter((line) => line !== '');
     const text = read(MARKETPLACE);
@@ -34,8 +36,8 @@ describe('docs/guides/start-here.md', () => {
     const shipped = readCatalog(text).plugins;
     assert.ok(shipped.length > 0, `${MARKETPLACE} lists a plugin`);
     for (const plugin of shipped) assert.ok(lines.includes(`claude plugin install ${plugin.name}@${marketplace}`), plugin.name);
-    assert.ok(lines.includes('claude plugin marketplace add teamrig/ui'), 'adds the teamrig-pane marketplace');
-    assert.ok(lines.includes('claude plugin install teamrig-pane@teamrig-pane'), 'installs teamrig-pane');
+    assert.ok(lines.includes(`claude plugin marketplace add ${PANE_MARKETPLACE.repository}`), "adds the pane's marketplace");
+    assert.ok(lines.includes(`claude plugin install ${PANE_PLUGIN}@${PANE_MARKETPLACE.name}`), `installs ${PANE_PLUGIN}`);
   });
 
   it('installs any other AI CLI from the one install file of the release branch', () => {
@@ -55,8 +57,12 @@ describe('docs/guides/start-here.md', () => {
     assert.match(requirements, /`teamrig doctor`/, 'says how to check an install');
   });
 
-  it('links the task pane, teamrig-pane, and names its command', () => {
-    assert.match(section('### Claude Code'), /\[teamrig-pane\]\(https:\/\/github\.com\/teamrig\/ui\) and run `\/teamrig-pane`/);
+  it('links the task pane and names its command', () => {
+    assert.ok(section('### Claude Code').includes(`[${PANE_PLUGIN}](https://github.com/${PANE_MARKETPLACE.repository}) and run \`/${PANE_PLUGIN}\``));
+  });
+
+  it("names the pane's old plugin nowhere: the name stays only as its marketplace's (T7565)", () => {
+    assert.doesNotMatch(PAGE, /(?<!@)\bteamrig-pane\b/);
   });
 
   it('links no README anchor, since the README holds no install steps', () => {

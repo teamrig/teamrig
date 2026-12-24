@@ -128,5 +128,5 @@ uninstall` takes it back out. You can instead have your own status line write th
 
 ## The task pane (optional)
 
-The teamrig-pane plugin shows a session's tasks beside the conversation. It has its own requirements:
+The teamrig-ui plugin shows a session's tasks beside the conversation. It has its own requirements:
 [teamrig-ui guide](https://github.com/teamrig/ui/blob/main/plugins/teamrig-ui/skills/teamrig-ui-guide/SKILL.md).
