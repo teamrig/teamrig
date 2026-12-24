@@ -105,7 +105,7 @@ describe('teamrig pipeline', () => {
     const kit = new CliHarness(TEAM);
     await kit.files.write(LOCK, JSON.stringify(HELD));
     const memory = new FakeHostMemory(16000).lists([row(HOLDER, 1, 100)]);
-    const still: HostCpu = { times: () => ({ idleMs: 0, totalMs: 0 }) };
+    const still: HostCpu = { times: () => ({ idleMs: 0, totalMs: 0 }), cores: () => 8 };
     const result = await kit.run(['pipeline'], { memory, cpu: still, sessionProcesses: running(HOLDER) });
     assert.equal(result.stdout[0], "HOST 16000 MB free of 32768 MB, 4096 MB kept free (delivery.queue.memoryFloorMb); the running steps' trees use 100 MB");
   });

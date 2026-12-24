@@ -2,7 +2,7 @@ import type { QueueConfig } from '../config/types.ts';
 import type { Files } from '../core/files.ts';
 import type { Clock } from '../core/lock.ts';
 import { KIT_VERSION } from '../core/version.ts';
-import { startIdleOf, type StartIdleCpu } from './cpu.ts';
+import type { StartIdleCpu } from './cpu.ts';
 import { appendRecord, type QueuedStepRecord, type RefusalOutcome } from './ledger.ts';
 import { holdersText, type HostMemory, type MemoryPeaks, type WatchRoot } from './memory.ts';
 import type { DeliveryPlaces } from './places.ts';
@@ -148,7 +148,7 @@ async function recordWatched<T>(ports: StepRecordPorts, setup: StepRecordSetup, 
     ...requestFieldsOf(mark),
     kit: KIT_VERSION,
     ...waitFieldsOf(mark),
-    ...startIdleOf(mark),
+    ...(mark.startIdleCpuPct === undefined ? {} : { startIdleCpuPct: mark.startIdleCpuPct }),
     ...(mark.shared === true ? { shared: true } : {}),
     ...mark.ranIn,
     startedAt: new Date(ports.clock.now()).toISOString(),

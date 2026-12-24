@@ -10,7 +10,7 @@ import type { TimeZone } from '../core/zone.ts';
 import { AdmitFile } from './admit-file.ts';
 import { admissionOrder, classOf, placeInLine, type AdmissionRules, type AdmissionSource } from './admission.ts';
 import { CpuWaitFile } from './cpu-wait-file.ts';
-import { startIdleOfLook, type CpuGate, type CpuLook, type CpuShort, type StartIdleCpu } from './cpu.ts';
+import { type CpuGate, type CpuLook, type CpuShort, type StartIdleCpu } from './cpu.ts';
 import { charge, DEFAULT_EXPECTED_MINUTES, EMPTY_TURNS, endedAtOf, endedText, isNewerTurns, parseTurns, settle, turnsFor, turnsText, type OpenCharge, type TurnsState } from './class-turns.ts';
 import { shortText, type CommitShort, type MemoryGate, type MemoryLook, type MemoryShort } from './memory-gate.ts';
 import { isLineRequest, sharesShipSlot, takesShipSlot, type LineRequest, type RequestSource } from './process-request.ts';
@@ -1913,7 +1913,7 @@ export class HostLock {
         if (cpu.kind === 'cpu') {
           return { kind: 'busy', holder: { ...cpu, running } };
         }
-        startIdle = startIdleOfLook(cpu);
+        startIdle = cpuGate.startIdleOf(cpu);
       }
     }
     const look = await this.lookAtMemory(need, others);
@@ -1925,7 +1925,7 @@ export class HostLock {
       if (cpu?.kind === 'cpu') {
         return { kind: 'busy', holder: { ...cpu, running: [] } };
       }
-      startIdle = startIdleOfLook(cpu);
+      startIdle = this.ports.cpu?.startIdleOf(cpu) ?? {};
     }
     const share: HostShare = {
       ...this.newLock(waiter.session, waiter.purpose, waiter.id, holding),
@@ -1959,8 +1959,9 @@ export class HostLock {
 
   /**
    * The CPU gate's look for a step no other heavy one runs beside (T7734). The line waits at most the gate's
-   * `busyWaitMs` in all, from its first such wait, then its steps go in unread for a while ({@link CpuWaitFile}): a host
-   * the day's other work keeps busy would else never ship. Undefined once that ran out, and for a lock with no gate.
+   * `busyWaitMs` in all, from its first such wait, then its steps go in for a while whatever their look reads
+   * ({@link CpuWaitFile}): a host the day's other work keeps busy would else never ship. That look still counts, as the
+   * step is fitted to the cores it found idle. Undefined for a lock with no gate.
    */
   private async lookAtBusyCpu(ticket: OwnTicket): Promise<CpuLook | undefined> {
     const { cpu, clock } = this.ports;
@@ -1969,10 +1970,12 @@ export class HostLock {
     }
     const lineSince = await this.cpuWait.since(cpu.busyWaitMs);
     const since = lineSince ?? ticket.cpuWaitSince;
-    if (since !== undefined && clock.now() - since >= cpu.busyWaitMs) {
-      return undefined;
-    }
+    const waitedOut = since !== undefined && clock.now() - since >= cpu.busyWaitMs;
     const look = await cpu.busyLook();
+    if (waitedOut) {
+      // The pass outlasts an idle moment: ending it here would have the next step on a busy host wait all over again.
+      return look.kind === 'room' ? look : { kind: 'room', idlePct: look.idlePct };
+    }
     if (look.kind === 'cpu') {
       ticket.cpuWaitSince ??= clock.now();
       if (lineSince === undefined) {
@@ -2076,7 +2079,7 @@ export class HostLock {
       if (cpu?.kind === 'cpu') {
         return { kind: 'busy', holder: { ...cpu, running: [] } };
       }
-      startIdle = startIdleOfLook(cpu);
+      startIdle = this.ports.cpu?.startIdleOf(cpu) ?? {};
     }
     const took = await this.take(waiter.session, waiter.purpose, removeUnknown, waiter.id, holding);
     return took.kind === 'taken' ? { ...took, ...startIdle } : took;

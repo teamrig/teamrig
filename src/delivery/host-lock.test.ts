@@ -21,7 +21,7 @@ import type { AdmissionRules, AdmissionSource } from './admission.ts';
 import { fixedAdmission, SettableAdmission } from '../testing/fixed-admission.ts';
 import type { OpenCharge } from './class-turns.ts';
 import { CPU_PASS_MS } from './cpu-wait-file.ts';
-import { CpuGate, type CpuGateConfig } from './cpu.ts';
+import { CpuGate, startIdleOf, type CpuGateConfig } from './cpu.ts';
 import {
   busyText,
   FIRST_IN_LINE_POLL_MS,
@@ -2533,6 +2533,14 @@ describe('HostLock on a host another program keeps busy (T7734)', () => {
     assert.deepEqual([first, afterPass, files.get(`${PATH}.cpu-wait`)], [[5], [5], undefined]);
   });
 
+  it('keeps the pass through an idle moment, so the next step on the busy host does not wait again', async () => {
+    const cpu = new FakeHostCpu(0);
+    const { clock, lock } = world({}, undefined, new FakeHostMemory(64_000), { ...PIPELINE, maxSmallParallel: 8, perSessionRunning: 0 }, cpu);
+    const first = await waitsOf(lock, clock, 1);
+    cpu.idles(50);
+    assert.deepEqual([first, await waitsOf(lock, clock, 2)], [[CPU_GATE.cpuWaitMinutes], [0, 0]]);
+  });
+
   it('starts a waiting step as soon as enough of the CPU is idle', async () => {
     const { clock, lock } = world({}, undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(10).idles(5, 9));
     const taking = await lock.acquire('alpha', 'heavy: specs', 60 * 60_000, 30_000, () => undefined, { need: SMALL, request: REQUEST });
@@ -2588,10 +2596,23 @@ describe('HostLock: the idle CPU a step was let in on (T7734)', () => {
     });
   }
 
-  it('names none for a step let in unread once cpuWaitMinutes ran out, nor with no CPU gate', async () => {
-    const pastBound = world({}, undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(5));
+  it('names none with no CPU gate', async () => {
     const ungated = world({}, undefined, new FakeHostMemory(16_000), PIPELINE);
-    assert.deepEqual([await startIdleOn(pastBound, WHOLE), await startIdleOn(ungated, WHOLE)], [undefined, undefined]);
+    assert.equal(await startIdleOn(ungated, WHOLE), undefined);
+  });
+
+  for (const [label, ask] of [['a small step', { need: SMALL, request: REQUEST }], ['a step that takes the whole host', WHOLE]] as const) {
+    it(`fits ${label} let in once cpuWaitMinutes ran out to the cores its last look found idle`, async () => {
+      const { lock } = world({}, undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(5));
+      const taking = await lock.acquire('alpha', 'heavy: x', 60 * 60_000, 30_000, () => undefined, ask);
+      assert.deepEqual(taking.kind === 'taken' ? startIdleOf(taking) : taking.kind, { startIdleCpuPct: 5, fit: { workers: 1, stretch: 3 } });
+    });
+  }
+
+  it('fits no step on a host with heavyIdleCpuPct idle', async () => {
+    const { lock } = world({}, undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(25));
+    const taking = await lock.acquire('alpha', 'heavy: x', 60 * 60_000, 30_000, () => undefined, WHOLE);
+    assert.deepEqual(taking.kind === 'taken' ? startIdleOf(taking) : taking.kind, { startIdleCpuPct: 25 });
   });
 
   it('names none for a step that waited for shares to end after it took the whole host', async () => {
