@@ -1337,6 +1337,16 @@ describe('runCli: hook package-guard', () => {
     assert.deepEqual((await noCooldown.run(['hook', 'package-guard'], { stdin: bash('npm i lodash@4.17.22'), packageRegistry })).stdout, []);
   });
 
+  it("refuses an install under a license the team's config does not allow, the built-in list standing under a broken config", async () => {
+    const packageRegistry = new FakePackageRegistry({ lodash: { published: { '4.17.21': '2021-02-20T15:42:16Z' }, licenses: { '4.17.21': 'MPL-2.0' } } });
+    const line = { stdin: bash('npm i lodash@4.17.21'), packageRegistry };
+    for (const kit of [new CliHarness(), new CliHarness('{ not json')]) {
+      assert.match(reasonOf(await kit.run(['hook', 'package-guard'], line)) ?? '', /lodash@4\.17\.21: its license, MPL-2\.0, is not an allowed one\. .*\[licenses\.allow\]/);
+    }
+    const allows = new CliHarness({ ...TEAM, licenses: { allow: ['MPL-2.0'] } });
+    assert.deepEqual((await allows.run(['hook', 'package-guard'], line)).stdout, []);
+  });
+
   it("prints nothing outside a team's projects or for input that is not a hook payload", async () => {
     const outside = new CliHarness(null, null);
     assert.deepEqual(await outside.run(['hook', 'package-guard'], { stdin: bash('pnpm dlx x') }), { code: EXIT.ok, stdout: [], stderr: [] });

@@ -174,10 +174,33 @@ export interface LicensedPackage {
   readonly license: string | undefined;
 }
 
-/** Why the team's `licenses` settings do not let `item` in; undefined when they do. A reason in `licenses.packages` answers an unclear license alone. */
-export function packageLicenseProblem(item: LicensedPackage, licenses: LicensesConfig): LicenseProblem | undefined {
+/** The packages a project already uses, each with its license; made by {@link heldLicensesOf}. */
+export type HeldLicenses = ReadonlySet<string>;
+
+export const NONE_HELD: HeldLicenses = new Set();
+
+/**
+ * How a held package is found: by name and license, so an upgrade under the same license is held. An unclear license
+ * says nothing of a later version's terms, so it is held for its own version alone.
+ */
+function heldKey(item: LicensedPackage, kind: LicenseProblem['kind']): string {
+  return JSON.stringify([kind, item.name, nameKey(item.license ?? ''), ...(kind === 'unclear' ? [item.version] : [])]);
+}
+
+export function heldLicensesOf(items: readonly LicensedPackage[]): HeldLicenses {
+  return new Set(items.flatMap((item) => [heldKey(item, 'unclear'), heldKey(item, 'not-allowed')]));
+}
+
+/**
+ * Why the team's `licenses` settings do not let `item` in; undefined when they do, or when the project already holds
+ * it under this license. A reason in `licenses.packages` answers an unclear license alone.
+ */
+export function packageLicenseProblem(item: LicensedPackage, licenses: LicensesConfig, held: HeldLicenses): LicenseProblem | undefined {
   const problem = licenseProblem(item.license, allowedLicensesOf(licenses.allow));
-  return problem?.kind === 'unclear' && Object.hasOwn(licenses.packages, `${item.name}@${item.version}`) ? undefined : problem;
+  if (problem === undefined || held.has(heldKey(item, problem.kind))) {
+    return undefined;
+  }
+  return problem.kind === 'unclear' && Object.hasOwn(licenses.packages, `${item.name}@${item.version}`) ? undefined : problem;
 }
 
 /** The names in a license field of any age: a text, an object with a `type`, or a list of either. */

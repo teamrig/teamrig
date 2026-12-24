@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
-import { DEFAULT_PACKAGE_GUARD } from '../config/defaults.ts';
+import { DEFAULT_LICENSES, DEFAULT_PACKAGE_GUARD } from '../config/defaults.ts';
 import { isRecord, stringField, type JsonRecord } from '../core/guards.ts';
 import { testConfig } from '../testing/config.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
@@ -9,7 +9,8 @@ import { FakePackageRegistry } from '../testing/fake-package-registry.ts';
 import { FakeWorktreeFiles } from '../testing/fake-worktrees.ts';
 import { hookEventOf, replyText } from '../testing/host.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
-import { adHocReason, installReason, linkedModulesReason, lostFlagReason, packageGuardOf, packageGuardReply, type PackageGuardEnv } from './package-guard.ts';
+import { adHocReason, installReason, licensesOf, linkedModulesReason, lostFlagReason, packageGuardOf, packageGuardReply, type PackageGuardEnv } from './package-guard.ts';
+import type { Unvetted } from '../package-guard/vet.ts';
 import { ASK_REFUSED_NOTE } from './permission.ts';
 
 const APP = resolve('/', 'work', 'app');
@@ -22,12 +23,18 @@ const PACKAGES = {
 
 const YOUNG_TYPESCRIPT = 'typescript@5.9.3: published 2 days ago (2026-10-18), inside the 14-day cooldown';
 
+/** Packages another version would answer, as the vet names them. */
+function byVersion(...lines: readonly string[]): Unvetted[] {
+  return lines.map((line) => ({ line, answer: 'version' }));
+}
+
 /** The guard's env, with the platform the host reads the call on: Linux when a spec names none. */
 type SpecEnv = PackageGuardEnv & { readonly platform?: NodeJS.Platform };
 
 function env(overrides: Partial<SpecEnv> = {}): SpecEnv {
   return {
     ...DEFAULT_PACKAGE_GUARD,
+    licenses: DEFAULT_LICENSES,
     cwd: APP,
     home: resolve('/', 'u'),
     files: new MemoryFiles(),
@@ -109,23 +116,23 @@ describe('packageGuardReply', () => {
 
   it('refuses an install of a version inside the cooldown and lets exact versions old enough with no advisory through', async () => {
     const verdict = verdictOf(await packageGuardOutput(payload('npm i typescript'), env()));
-    assert.deepEqual(verdict, { decision: 'deny', reason: installReason([YOUNG_TYPESCRIPT], 14) });
+    assert.deepEqual(verdict, { decision: 'deny', reason: installReason(byVersion(YOUNG_TYPESCRIPT), 14) });
     assert.equal(await packageGuardOutput(payload('npm i -D typescript@5.9.2 lodash@4.17.21'), env()), '');
   });
 
   it('refuses a range without asking the registry, and a version with a known advisory', async () => {
     const registry = new FakePackageRegistry(PACKAGES, [{ name: 'lodash', title: 'Prototype pollution', severity: 'high', url: '' }]);
     const range = verdictOf(await packageGuardOutput(payload('pnpm add chalk@^5'), env({ registry })));
-    assert.deepEqual(range, { decision: 'deny', reason: installReason(['chalk@^5: a range, not an exact version'], 14) });
+    assert.deepEqual(range, { decision: 'deny', reason: installReason(byVersion('chalk@^5: a range, not an exact version'), 14) });
     assert.deepEqual(registry.docsAsked, []);
     const advised = verdictOf(await packageGuardOutput(payload('pnpm add lodash@4.17.21'), env({ registry })));
-    assert.equal(advised?.reason, installReason(['lodash@4.17.21: a high advisory, Prototype pollution'], 14));
+    assert.equal(advised?.reason, installReason(byVersion('lodash@4.17.21: a high advisory, Prototype pollution'), 14));
   });
 
   it('refuses an install the registry could not be asked about', async () => {
     const registry = new FakePackageRegistry(PACKAGES, [], new Error('network down'));
     const verdict = verdictOf(await packageGuardOutput(payload('npm i lodash@4.17.21'), env({ registry })));
-    assert.deepEqual(verdict, { decision: 'deny', reason: installReason(['lodash: the registry could not be asked (network down), so nothing vouches for it'], 14) });
+    assert.deepEqual(verdict, { decision: 'deny', reason: installReason(byVersion('lodash: the registry could not be asked (network down), so nothing vouches for it'), 14) });
   });
 
   it('asks about an unvetted install when the team set ask, and lets it through without asking the registry when it set allow', async () => {
@@ -135,10 +142,22 @@ describe('packageGuardReply', () => {
     assert.deepEqual(registry.docsAsked, []);
   });
 
+  it("refuses an install under a license the team does not allow, unless its settings or the project's lockfile take it", async () => {
+    const registry = new FakePackageRegistry({ lodash: { ...PACKAGES.lodash, licenses: { '4.17.21': 'MPL-2.0' } } });
+    const line = payload('npm i lodash@4.17.21');
+    const refused = verdictOf(await packageGuardOutput(line, env({ registry })));
+    assert.deepEqual(refused, { decision: 'deny', reason: installReason([{ line: 'lodash@4.17.21: its license, MPL-2.0, is not an allowed one', answer: 'not-allowed' }], 14) });
+    assert.equal(await packageGuardOutput(line, env({ registry, licenses: { allow: ['MPL-2.0'], packages: {} } })), '');
+    assert.equal(await packageGuardOutput(line, env({ registry, installs: 'allow' })), '');
+    const lock = (license: string) => new MemoryFiles({ [join(APP, 'package-lock.json')]: JSON.stringify({ packages: { 'node_modules/lodash': { version: '4.17.20', license } } }) });
+    assert.equal(await packageGuardOutput(line, env({ registry, files: lock('MPL-2.0') })), '');
+    assert.equal(verdictOf(await packageGuardOutput(line, env({ registry, files: lock('MIT') })))?.decision, 'deny');
+  });
+
   it('refuses a line when any part of it is refused, naming every reason, and asks when every part is asked about', async () => {
     const line = payload('npx eslint . && npm i typescript');
     const denied = verdictOf(await packageGuardOutput(line, env({ adHocRunners: 'ask' })));
-    assert.deepEqual(denied, { decision: 'deny', reason: `${adHocReason(['npx eslint'])} ${installReason([YOUNG_TYPESCRIPT], 14)}` });
+    assert.deepEqual(denied, { decision: 'deny', reason: `${adHocReason(['npx eslint'])} ${installReason(byVersion(YOUNG_TYPESCRIPT), 14)}` });
     assert.equal(verdictOf(await packageGuardOutput(line, env({ adHocRunners: 'ask', installs: 'ask' })))?.decision, 'deny');
   });
 
@@ -164,7 +183,7 @@ describe('packageGuardReply: a Bash line on Windows (T2319)', () => {
   it('refuses an ad-hoc run, an unvetted install, a lost flag and a linked install that bash runs behind what the line as written escapes', async () => {
     for (const [command, reason, overrides] of [
       ['npx some-pkg', adHocReason(['npx some-pkg']), {}],
-      ['npm i typescript', installReason([YOUNG_TYPESCRIPT], 14), {}],
+      ['npm i typescript', installReason(byVersion(YOUNG_TYPESCRIPT), 14), {}],
       ['npx --no tsc --version', lostFlagReason([{ bin: 'tsc', flag: '--version' }]), {}],
       ['npm ci', linkedModulesReason([{ call: 'npm ci', modules: join(APP, 'node_modules'), target: main }]), { tree: linkedTree() }],
     ] as const) {
@@ -181,7 +200,7 @@ describe('packageGuardReply: a Bash line on Windows (T2319)', () => {
     const verdict = verdictOf(await packageGuardOutput(payload(line), windows({ registry })));
     assert.deepEqual(verdict, {
       decision: 'deny',
-      reason: `${lostFlagReason([{ bin: 'tsc', flag: '--version' }])} ${adHocReason(['npx eslint'])} ${installReason([YOUNG_TYPESCRIPT], 14)}`,
+      reason: `${lostFlagReason([{ bin: 'tsc', flag: '--version' }])} ${adHocReason(['npx eslint'])} ${installReason(byVersion(YOUNG_TYPESCRIPT), 14)}`,
     });
     assert.deepEqual(registry.docsAsked, ['typescript']);
     for (const benign of [`grep 'a${bs(4)}b' f`, hiddenSeparator('npm ci'), hiddenSeparator('npx --no -- tsc --version')]) {
@@ -208,12 +227,36 @@ describe('linkedModulesReason', () => {
 describe('installReason', () => {
   it('names each package and the cooldown, and leaves the age out under a cooldown of 0 days', () => {
     assert.equal(
-      installReason(['a@1.0.0: too young'], 14),
+      installReason(byVersion('a@1.0.0: too young'), 14),
       'teamrig package guard: this install is not vetted: a@1.0.0: too young. Install an exact version published at least 14 days ago with no ' +
         'known advisory (`npm view <name> time` lists when each version was published). [packageGuard.installs]',
     );
-    assert.match(installReason(['a', 'b'], 0), /not vetted: a; b\. Install an exact version with no known advisory/);
-    assert.match(installReason(['a'], 1), /published at least 1 day ago/);
+    assert.match(installReason(byVersion('a', 'b'), 0), /not vetted: a; b\. Install an exact version with no known advisory/);
+    assert.match(installReason(byVersion('a'), 1), /published at least 1 day ago/);
+  });
+});
+
+describe('installReason: licenses', () => {
+  it('says what each kind of problem takes, once, and speaks of age and advisories only when a version is the problem', () => {
+    const notAllowed: Unvetted = { line: 'a@1.0.0: MPL', answer: 'not-allowed' };
+    const unclear: Unvetted = { line: 'b@1.0.0: none', answer: 'unclear' };
+    assert.equal(
+      installReason([notAllowed, notAllowed], 14),
+      'teamrig package guard: this install is not vetted: a@1.0.0: MPL; a@1.0.0: MPL. Use a package under a license the team allows, or have the owner allow this license ' +
+        'for the team. [licenses.allow]',
+    );
+    assert.match(installReason([unclear], 14), /: b@1\.0\.0: none\. Read the package's own license text; .* that exact version, with the reason\. \[licenses\.packages\]$/);
+    assert.match(installReason([...byVersion('c'), notAllowed, unclear], 14), /\[packageGuard\.installs\] .*\[licenses\.allow\] .*\[licenses\.packages\]$/);
+  });
+});
+
+describe('licensesOf', () => {
+  it("takes a loaded config's changes and makes none for a missing or broken one", () => {
+    const licenses = { allow: ['MPL-2.0'], packages: {} };
+    assert.deepEqual(licensesOf({ status: 'loaded', path: 'c.json', config: testConfig({ licenses }), issues: [], warnings: [] }), licenses);
+    for (const load of [undefined, { status: 'missing', path: 'c.json' } as const, { status: 'unreadable', path: 'c.json', issue: { path: '', message: 'bad' } } as const]) {
+      assert.deepEqual(licensesOf(load), DEFAULT_LICENSES);
+    }
   });
 });
 

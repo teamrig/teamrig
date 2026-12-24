@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { allowedLicensesOf, declaredLicenseOf, licenseProblem, packageLicenseProblem } from './licenses.ts';
+import { allowedLicensesOf, declaredLicenseOf, heldLicensesOf, licenseProblem, NONE_HELD, packageLicenseProblem } from './licenses.ts';
 
 const ALLOWED = ['MIT', 'ISC', 'Apache-2.0'];
 
@@ -89,21 +89,46 @@ describe('packageLicenseProblem', () => {
   const TAKEN = { allow: [], packages: { 'left-pad@1.3.0': 'its LICENSE file is MIT' } };
 
   it("goes by the built-in list and the team's changes to it", () => {
-    assert.equal(packageLicenseProblem(pad('MIT'), { allow: [], packages: {} }), undefined);
-    assert.equal(packageLicenseProblem(pad('MPL-2.0'), { allow: ['MPL-2.0'], packages: {} }), undefined);
-    assert.equal(packageLicenseProblem(pad('MIT'), { allow: ['!MIT'], packages: {} })?.kind, 'not-allowed');
+    assert.equal(packageLicenseProblem(pad('MIT'), { allow: [], packages: {} }, NONE_HELD), undefined);
+    assert.equal(packageLicenseProblem(pad('MPL-2.0'), { allow: ['MPL-2.0'], packages: {} }, NONE_HELD), undefined);
+    assert.equal(packageLicenseProblem(pad('MIT'), { allow: ['!MIT'], packages: {} }, NONE_HELD)?.kind, 'not-allowed');
   });
 
   it('takes an unclear license of the exact version the team gave a reason for, and of no other', () => {
     for (const license of [undefined, 'UNLICENSED', 'SEE LICENSE IN LICENSE', 'Apache 2.0']) {
-      assert.equal(packageLicenseProblem(pad(license), TAKEN), undefined, license);
-      assert.equal(packageLicenseProblem(pad(license, '1.3.1'), TAKEN)?.kind, 'unclear', license);
+      assert.equal(packageLicenseProblem(pad(license), TAKEN, NONE_HELD), undefined, license);
+      assert.equal(packageLicenseProblem(pad(license, '1.3.1'), TAKEN, NONE_HELD)?.kind, 'unclear', license);
     }
-    assert.equal(packageLicenseProblem({ name: 'right-pad', version: '1.3.0', license: undefined }, TAKEN)?.kind, 'unclear');
+    assert.equal(packageLicenseProblem({ name: 'right-pad', version: '1.3.0', license: undefined }, TAKEN, NONE_HELD)?.kind, 'unclear');
   });
 
   it('still refuses a license that reads well and is not allowed, though the version has a reason', () => {
-    assert.deepEqual(packageLicenseProblem(pad('GPL-3.0-only'), TAKEN), { kind: 'not-allowed', why: 'its license, GPL-3.0-only, is not an allowed one' });
+    assert.deepEqual(packageLicenseProblem(pad('GPL-3.0-only'), TAKEN, NONE_HELD), { kind: 'not-allowed', why: 'its license, GPL-3.0-only, is not an allowed one' });
+  });
+});
+
+describe('heldLicensesOf', () => {
+  const NO_CHANGES = { allow: [], packages: {} };
+  const problemOf = (license: string | undefined, version: string, held: string | undefined) =>
+    packageLicenseProblem({ name: 'left-pad', version, license }, NO_CHANGES, heldLicensesOf([{ name: 'left-pad', version: '1.3.0', license: held }]));
+
+  it('passes an upgrade under the license the project already took, and judges a relicensed one', () => {
+    assert.equal(problemOf('MPL-2.0', '2.0.0', 'mpl-2.0'), undefined);
+    assert.equal(problemOf('GPL-3.0-only', '2.0.0', 'MPL-2.0')?.kind, 'not-allowed');
+    assert.equal(problemOf('MPL-2.0', '2.0.0', 'MIT')?.kind, 'not-allowed');
+    assert.equal(problemOf('MPL-2.0', '2.0.0', undefined)?.kind, 'not-allowed');
+  });
+
+  it("passes an unclear license at the held version alone, as it says nothing of another version's terms", () => {
+    for (const license of [undefined, 'UNLICENSED', 'SEE LICENSE IN LICENSE']) {
+      assert.equal(problemOf(license, '1.3.0', license), undefined, license);
+      assert.equal(problemOf(license, '1.3.1', license)?.kind, 'unclear', license);
+    }
+  });
+
+  it('holds nothing for another package under the same license', () => {
+    const held = heldLicensesOf([{ name: 'right-pad', version: '1.3.0', license: 'MPL-2.0' }]);
+    assert.equal(packageLicenseProblem({ name: 'left-pad', version: '1.3.0', license: 'MPL-2.0' }, NO_CHANGES, held)?.kind, 'not-allowed');
   });
 });
 
