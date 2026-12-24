@@ -176,7 +176,7 @@ export async function set(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCo
   const row = keyRowOf(await settingRowsOf(runtime, load), key);
   const proof = isOwnerSettable(row) ? await teamProofState(runtime, kit.paths, config) : undefined;
   if (row.readOnly !== undefined && (proof === undefined || proof.kind === 'off')) {
-    const step = isOwnerOnly(row) ? `; ${ownerStep(runtime.platform, load.path, row, text)}` : '';
+    const step = isOwnerOnly(row) ? `; ${await ownerStep(runtime, load.path, row, text)}` : '';
     throw new RefusedError(`${key} is read-only: ${row.readOnly}${step}`);
   }
   const typed = text === undefined ? undefined : settingValueOf(row, text);
@@ -213,23 +213,33 @@ export async function set(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCo
 /** A value a shell passes on as typed, on every system; any other is left for the owner to type. */
 const PLAIN_VALUE = /^[A-Za-z0-9._/-]+$/;
 
-/** The `config set` line the owner types, with the value where it needs no quoting. */
+/**
+ * The `config set` line the owner types, with the value where it needs no quoting. It has no `--yes`: the value may be
+ * one an agent's refused run chose, so the owner first sees the change, whose preview says how to write it.
+ */
 function ownerSetLine(key: string, text: string | undefined): string {
   const value = text === undefined ? '--unset' : PLAIN_VALUE.test(text) ? text : '<value>';
-  return `${KIT_NAME} config set ${key} ${value} --yes`;
+  return `${KIT_NAME} config set ${key} ${value}`;
 }
 
 /**
  * What the owner does to change a key only they change while no owner key is enrolled: by hand in the config file, and
- * for a key `config set` can write, the enrol that lets them type it.
+ * for a key `config set` can write, the enrol that lets them type it. The enrol is named only where the system's
+ * adapter can make a key now, or once the person did the fix it names; elsewhere that line would always be refused.
  */
-function ownerStep(platform: NodeJS.Platform, path: string, row: SettingRow, text: string | undefined): string {
+async function ownerStep(runtime: CliRuntime, path: string, row: SettingRow, text: string | undefined): Promise<string> {
   const edit = text === undefined ? `remove ${row.path} from ${path}` : `set ${row.path} in ${path}`;
   const byHand = `only the owner changes it: in your own editor, ${edit}, then run ${KIT_NAME} config validate`;
-  const adapterId = ownerProofAdapterOf(platform);
-  return isOwnerSettable(row) && adapterId !== undefined
-    ? `${byHand}; or enrol an owner key once (${enrolCommand(adapterId)}), then run ${ownerSetLine(row.path, text)}, both in your own terminal`
-    : byHand;
+  const adapterId = isOwnerSettable(row) ? ownerProofAdapterOf(runtime.platform) : undefined;
+  if (adapterId === undefined) {
+    return byHand;
+  }
+  const readiness = await runtime.ownerProof(adapterId).readiness();
+  if (readiness.kind === 'unavailable' && readiness.fix === undefined) {
+    return byHand;
+  }
+  const first = readiness.kind === 'unavailable' ? `${readiness.fix}, then ` : '';
+  return `${byHand}; or ${first}enrol an owner key once (${enrolCommand(adapterId)}), then run ${ownerSetLine(row.path, text)}, both in your own terminal`;
 }
 
 /** The words of `config set` the owner's key signs: the key and its value as typed, or `--unset`. */

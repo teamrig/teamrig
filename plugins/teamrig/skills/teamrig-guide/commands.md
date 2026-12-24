@@ -6328,8 +6328,8 @@ prints what it would do and asks no gesture. The gesture runs outside the config
 the config is read again under the lock, so a key pinned meanwhile refuses this one. It is refused when a key is
 pinned already (replacing a pinned key is not supported yet), when a key was ever enrolled though the pins were
 emptied since (that would be an unsigned replacement), when the adapter cannot make a key on this system, when
-the owner declines the gesture (each of these two says why, the fix where one is known, the line to run again and how
-to skip it: teamrig works without an owner key), on a config of another layout, as `config set` refuses one, and, as `owner note` is,
+the owner declines the gesture (each of these two says why, the fix where one is known, the line to run again, with
+another `--key` when the key store holds that name already, and how to skip it: teamrig works without an owner key), on a config of another layout, as `config set` refuses one, and, as `owner note` is,
 from an agent's tool call and under `$CLAUDECODE`.
 
 Flags:
@@ -7638,8 +7638,8 @@ change and writes nothing. The whole new config is checked before it is written,
 
 An owner-gated key that holds one value (`budget.targetPct`, not a map or a list of records) stays read-only until the
 owner enrolled a key (`owner.proof`). Until then the refusal names the owner's step: the key to change in the team
-config file, in their own editor, then `teamrig config validate`; or `teamrig owner enrol` once, then the `config set`
-line to type. A gated map or list of records is always changed by hand. Once a key is enrolled the owner, not the lead, sets it: without `--yes` any run
+config file, in their own editor, then `teamrig config validate`; or, where this system's adapter can make a key,
+`teamrig owner enrol` once, then the `config set` line to type, which shows the change before `--yes` writes it. A gated map or list of records is always changed by hand. Once a key is enrolled the owner, not the lead, sets it: without `--yes` any run
 shows the change; `--yes` runs only in the owner's own terminal (refused under `$CLAUDECODE` and where an agent's run
 cannot be told), shows the act on stderr and asks the key's gesture, and a declined, turned-down or unverified proof
 writes nothing. The gesture runs outside the config lock; a value changed meanwhile refuses the write.
