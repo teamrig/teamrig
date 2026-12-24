@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHECK_TIME_SCALE } from '../../src/core/time-limit.ts';
@@ -68,6 +68,16 @@ const PASSED: TestSummary = { tests: 3, fail: 0, cancelled: 0, skipped: 0, todo:
 function run(report: readonly FileCoverage[], listing: readonly string[], outcome: Partial<Pick<CoverageRun, 'summary' | 'status'>> = {}): CoverageRun {
   return { report, listing, summary: PASSED, status: 0, ...outcome };
 }
+
+describe("this repository's coverage policy file (T4983)", () => {
+  it('holds each type-only file on its own line, so two branches adding one do not share a line', () => {
+    const text = readFileSync(join(import.meta.dirname, 'coverage.json'), 'utf8').replaceAll('\r\n', '\n');
+    const { typeOnly } = policyOf(JSON.parse(text));
+    const entries = [...typeOnly].map(([path, reason]) => `    ${JSON.stringify(path)}: ${JSON.stringify(reason)}`);
+
+    assert.ok(text.includes(`  "typeOnly": {\n${entries.join(',\n')}\n  }`), 'put each typeOnly entry of tools/ci/coverage.json on its own line, indented by four spaces');
+  });
+});
 
 describe('parsePolicy', () => {
   it('reads floors, test support, type-only files and exceptions', () => {
