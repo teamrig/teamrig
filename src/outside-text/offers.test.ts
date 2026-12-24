@@ -1,12 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { offerReader, shownName, type Known, type Offer, type OfferSites } from './offers.ts';
+import { offerReader, shownName, type Known, type Offer, type OfferSites, type SiteReader } from './offers.ts';
 
 /** Kept out of the literals, as the private-data scrub takes a host after it for an e-mail address. */
 const AT = '@';
 
 const SITES: OfferSites = {
-  readers: new Map([
+  readers: new Map<string, SiteReader>([
     ['code.test', ([owner, name]) => (owner === undefined || name === undefined ? undefined : { kind: 'repository', name: `code.test/${owner}/${name}`.toLowerCase() })],
     ['packages.test', ([name]) => (name === undefined ? undefined : { kind: 'package', registry: 'npm', name })],
   ]),

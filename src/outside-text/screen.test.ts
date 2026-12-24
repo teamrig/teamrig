@@ -1,11 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Known, OfferSites } from './offers.ts';
+import type { Known, OfferSites, SiteReader } from './offers.ts';
 import { textScreen, type ScreenContext } from './screen.ts';
 import { commentWords } from './unseen.ts';
 
 const SITES: OfferSites = {
-  readers: new Map([
+  readers: new Map<string, SiteReader>([
     ['code.test', ([owner, name]) => (owner === undefined || name === undefined ? undefined : { kind: 'repository', name: `code.test/${owner}/${name}` })],
     ['packages.test', ([name]) => (name === undefined ? undefined : { kind: 'package', registry: 'npm', name })],
   ]),
