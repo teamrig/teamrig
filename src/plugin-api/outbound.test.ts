@@ -16,6 +16,14 @@ describe('httpHeldTo', () => {
     assert.deepEqual(await held.send({ method: 'GET', url: 'https://API.app.example/me' }), { kind: 'answered', status: 200, headers: {}, body: 'ok' });
   });
 
+  it('takes the https port written out, and fails any other port of a listed host unsent', async () => {
+    const http = new FakeHttp().answers('GET', 'https://api.app.example:443/me', 200, 'ok');
+    const held = httpHeldTo('chat', http, ['api.app.example']);
+    assert.equal((await held.send({ method: 'GET', url: 'https://api.app.example:443/me' })).kind, 'answered');
+    assert.deepEqual(await held.send({ method: 'GET', url: 'https://api.app.example:8443/me' }), { kind: 'failed', reason: 'the chat connector may reach only api.app.example' });
+    assert.equal(http.requests.length, 1);
+  });
+
   it('fails a request to any other host unsent, naming the kind and its hosts', async () => {
     const http = new FakeHttp();
     const held = httpHeldTo('chat', http, ['api.app.example', 'files.app.example']);
