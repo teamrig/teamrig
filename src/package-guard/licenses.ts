@@ -141,6 +141,12 @@ export interface LicenseProblem {
   readonly why: string;
 }
 
+/** What answers each kind of problem, as a refusal says it. */
+export const LICENSE_ADVICE: Readonly<Record<LicenseProblem['kind'], string>> = {
+  'not-allowed': 'Use a package under a license the team allows, or have the owner allow this license for the team. [licenses.allow]',
+  unclear: "Read the package's own license text; if its terms are fine, have the owner accept that exact version, with the reason. [licenses.packages]",
+};
+
 function unclear(why: string): LicenseProblem {
   return { kind: 'unclear', why };
 }

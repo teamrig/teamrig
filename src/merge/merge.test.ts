@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
 import { LeadTree } from '../config/lead-tree.ts';
 import type { DeliveryConfig, DeliveryRepoConfig, ScheduleConfig } from '../config/types.ts';
-import { DEFAULT_CHECK_TIMEOUT_SECONDS, DEFAULT_PRIORITIES, DEFAULT_FREEZES, DEFAULT_COMMITS, DEFAULT_DELIVERY_WAIT, DEFAULT_QUEUE, DEFAULT_STABLE_PERIODS, DEFAULT_BRANCHES } from '../config/defaults.ts';
+import { DEFAULT_CHECK_TIMEOUT_SECONDS, DEFAULT_PRIORITIES, DEFAULT_FREEZES, DEFAULT_COMMITS, DEFAULT_DELIVERY_WAIT, DEFAULT_LICENSES, DEFAULT_QUEUE, DEFAULT_STABLE_PERIODS, DEFAULT_BRANCHES } from '../config/defaults.ts';
 import { HostLock } from '../delivery/host-lock.ts';
 import type { DeliveryPlaces } from '../delivery/places.ts';
 import type { ResetTime } from '../delivery/schedule.ts';
@@ -151,6 +151,7 @@ class World {
       gated: options.gated,
       tasksFolder: TASKS,
       focus: DEFAULT_PRIORITIES,
+      licenses: DEFAULT_LICENSES,
       ownerApproval: { team: 'alpha', owner: 'owner', state: options.ownerProof ?? { kind: 'off' } },
     };
     this.pushLands();
@@ -395,6 +396,32 @@ describe('merge checks the rebased lockfile against the install the checkout lin
     await linked(world, { 'node_modules/semver': { version: '7.5.0' } });
     assert.equal((await world.run()).kind, 'done');
     assert.ok(world.said.some((line) => line.endsWith('semver 7.6.0 locked, 7.5.0 installed')));
+  });
+});
+
+describe('merge checks the licenses the rebased lockfile brings in (T7894)', () => {
+  const locked = (license: string) => JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/left': { version: '1.0.0', license } } });
+
+  it('refuses a license the team does not allow before the push, with no dependency gate set', async () => {
+    const world = new World({ repos: { app: PLAIN } });
+    world.git.files.set('rebased:package-lock.json', locked('GPL-3.0-only'));
+    refused(await world.run(), /package-lock\.json brings in 1 package\(s\) whose license the team has not taken: left@1\.0\.0: its license, GPL-3\.0-only/);
+    assert.deepEqual(world.steps.ran, []);
+    assert.ok(world.lockFree());
+  });
+
+  it('pushes a package the base already holds under that license', async () => {
+    const world = new World({ repos: { app: PLAIN } });
+    world.git.files.set('base:package-lock.json', locked('GPL-3.0-only'));
+    world.git.files.set('rebased:package-lock.json', locked('GPL-3.0-only').replace('1.0.0', '1.0.1'));
+    assert.equal((await world.run()).kind, 'done');
+  });
+
+  it('pushes with a note when the lockfile lists no licenses', async () => {
+    const world = new World({ repos: { app: PLAIN } });
+    world.git.files.set('rebased:package-lock.json', '{"lockfileVersion":1}');
+    assert.equal((await world.run()).kind, 'done');
+    assert.ok(world.said.some((line) => line.startsWith('NOTE package-lock.json changed and lists no licenses')));
   });
 });
 

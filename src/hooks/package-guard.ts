@@ -7,6 +7,7 @@ import { uniqueBy } from '../core/unique-by.ts';
 import { adHocCallsOf } from '../package-guard/ad-hoc.ts';
 import { licensesHeldFor } from '../package-guard/held-licenses.ts';
 import { installCallsOf, type InstallTarget } from '../package-guard/installs.ts';
+import { LICENSE_ADVICE } from '../package-guard/licenses.ts';
 import { linkedModulesWritesOf, type LinkedModulesWrite, type LinkReader } from '../package-guard/linked-modules.ts';
 import { lostFlagsOf, type LostFlag } from '../package-guard/lost-flags.ts';
 import type { ProgramsContext } from '../package-guard/programs.ts';
@@ -67,8 +68,7 @@ export function installReason(unvetted: readonly Unvetted[], cooldownDays: numbe
   const age = cooldownDays === 0 ? '' : ` published at least ${cooldownDays} day${cooldownDays === 1 ? '' : 's'} ago`;
   const advice: Readonly<Record<Unvetted['answer'], string>> = {
     version: `Install an exact version${age} with no known advisory (\`npm view <name> time\` lists when each version was published). [packageGuard.installs]`,
-    'not-allowed': 'Use a package under a license the team allows, or have the owner allow this license for the team. [licenses.allow]',
-    unclear: "Read the package's own license text; if its terms are fine, have the owner accept that exact version, with the reason. [licenses.packages]",
+    ...LICENSE_ADVICE,
   };
   const answers = [...new Set(unvetted.map(({ answer }) => answer))].map((answer) => advice[answer]);
   return `teamrig package guard: this install is not vetted: ${unvetted.map(({ line }) => line).join('; ')}. ${answers.join(' ')}`;

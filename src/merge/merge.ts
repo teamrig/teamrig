@@ -1,5 +1,5 @@
 import { basename, dirname } from 'node:path';
-import type { DeliveryConfig, DeliveryRepoConfig, MergeConfig } from '../config/types.ts';
+import type { DeliveryConfig, DeliveryRepoConfig, LicensesConfig, MergeConfig } from '../config/types.ts';
 import { coveringFreezes, freezeText, readFreezes } from '../delivery/freezes.ts';
 import { refusalOf, takeWhenClear, type Readiness } from '../delivery/clearance.ts';
 import { underLock, type HostLock, type HostLockInfo } from '../delivery/host-lock.ts';
@@ -31,6 +31,7 @@ import { withSshKeepalive } from './ssh-keepalive.ts';
 import type { GateHolds } from './gate-holds.ts';
 import { gatedVerdict, type GatedSetup, type GatedTask, type GatedVerdict } from './gated-step.ts';
 import { ORIGIN, type Checkout, type MergeGit } from './git.ts';
+import { rangeLicenseCheck } from './license-check.ts';
 import { LOCKFILE } from './manifest.ts';
 import type { MergeLog, MergeRecord } from './merge-log.ts';
 import { ownerApprovalVerdict, rebasedCarry, type ApprovedTask, type OwnerApprovalPorts, type OwnerApprovalSetup } from './owner-approval.ts';
@@ -98,6 +99,8 @@ export interface MergeSetup {
   readonly focus: RequestFocus;
   /** The owner-approval check: the team and owner a recorded approval names, and whether owner-only acts ask for a proof. */
   readonly ownerApproval: OwnerApprovalSetup;
+  /** The team's changes to the licenses a package may have. */
+  readonly licenses: LicensesConfig;
 }
 
 /**
@@ -421,16 +424,29 @@ async function staleInstallRefusal(ports: MergePorts, top: string): Promise<Extr
   return check.refusal === undefined ? undefined : { kind: 'refused', reason: check.refusal };
 }
 
+/** Why the rebased `base..head` may not push for a license its package-lock.json brings in (see {@link rangeLicenseCheck}), whatever the dependency gate says. */
+function licenseRefusal(setup: MergeSetup, ports: MergePorts, plan: Plan, base: string, head: string): Extract<MergeOutcome, { kind: 'refused' }> | undefined {
+  const { refusal, note } = rangeLicenseCheck(ports.git, plan.top, base, head, setup.licenses);
+  if (note !== undefined) {
+    ports.say(note);
+  }
+  return refusal === undefined ? undefined : { kind: 'refused', reason: refusal };
+}
+
 /**
  * The checks on what the rebase made from `base` to `head`, under the lock `taking` holds: the install check (see
- * {@link staleInstallRefusal}), the dependency check (see
+ * {@link staleInstallRefusal}), the license check (see {@link licenseRefusal}), the dependency check (see
  * {@link dependencyCheckRefusal}), the owner-approval check (see {@link ownerApprovalRefusal}), the review gate (see
  * {@link reviewGateVerdict}) and, under `gated`, the self-merge
  * step (see {@link gatedStep}). A new rebase makes a new change, so an approved gate hold binds it no more. Cleared lets
  * the merge go; else the refusal.
  */
 async function checksOf(setup: MergeSetup, ports: MergePorts, plan: Plan, taking: Taking, base: string, head: string): Promise<Cleared | Extract<MergeOutcome, { kind: 'refused' }>> {
-  const refused = (await staleInstallRefusal(ports, plan.top)) ?? (await dependencyCheckRefusal(setup, ports, plan, taking, base)) ?? (await ownerApprovalRefusal(setup, ports, plan, base, head));
+  const refused =
+    (await staleInstallRefusal(ports, plan.top)) ??
+    licenseRefusal(setup, ports, plan, base, head) ??
+    (await dependencyCheckRefusal(setup, ports, plan, taking, base)) ??
+    (await ownerApprovalRefusal(setup, ports, plan, base, head));
   if (refused !== undefined) {
     return refused;
   }
