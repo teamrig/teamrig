@@ -2,6 +2,7 @@ import type { QueueConfig } from '../config/types.ts';
 import type { Files } from '../core/files.ts';
 import type { Clock } from '../core/lock.ts';
 import { KIT_VERSION } from '../core/version.ts';
+import type { FittedRun } from './cpu-fit.ts';
 import type { StartIdleCpu } from './cpu.ts';
 import { appendRecord, type QueuedStepRecord, type RefusalOutcome } from './ledger.ts';
 import { holdersText, type HostMemory, type MemoryPeaks, type WatchRoot } from './memory.ts';
@@ -76,6 +77,8 @@ export interface StepMark extends StepOwner, StartIdleCpu {
   readonly queueFreeMb?: number;
   /** Set for a small step sharing the host; recorded as `shared`. */
   readonly shared?: true;
+  /** Set for a step fitted to the host's idle cores (T7734); recorded as `cpuWorkers` and `maxRunMinutes`. */
+  readonly fitted?: FittedRun;
   /** The folder and tree the step runs on (#708); recorded as `cwd`, `gitTop`, `head` and `dirty`. */
   readonly ranIn?: RunTreeFields;
 }
@@ -149,6 +152,7 @@ async function recordWatched<T>(ports: StepRecordPorts, setup: StepRecordSetup, 
     kit: KIT_VERSION,
     ...waitFieldsOf(mark),
     ...(mark.startIdleCpuPct === undefined ? {} : { startIdleCpuPct: mark.startIdleCpuPct }),
+    ...mark.fitted,
     ...(mark.shared === true ? { shared: true } : {}),
     ...mark.ranIn,
     startedAt: new Date(ports.clock.now()).toISOString(),

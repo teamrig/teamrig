@@ -246,6 +246,27 @@ describe('teamrig queue', () => {
     assert.deepEqual(ledgerOf(kit)[1], { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 100, cwd: APP, startedAt: '2030-01-08T10:00:04.000Z', endedAt: '2030-01-08T10:45:04.000Z', exitCode: 124, endFreeMb: ROOMY_FREE_MB });
   });
 
+  it('tells a step let in on few idle cores its worker count, and gives it a longer limit, said, applied and recorded (T7734)', async () => {
+    const { kit, steps } = harness();
+    const result = await kit.run(BUILD, { steps: steps.ends({ kind: 'timedOut' }, 135 * MINUTE), cpu: new FakeHostCpu(20, 10) });
+    assert.deepEqual(result.stdout, [
+      heavyShared('2030-01-08 10:00:04 UTC'),
+      '2030-01-08 10:00:04 UTC few cores are idle: TEAMRIG_CPU_WORKERS=2 asks it to run that many processes at once',
+      '2030-01-08 10:00:04 UTC running: build api (killed after 2h15m)',
+      '2030-01-08 12:15:04 UTC timed out after 2h15m: killed its process tree',
+      'TIMED OUT killed, recorded as exit 124',
+    ]);
+    assert.deepEqual([steps.ran[0]?.env['TEAMRIG_CPU_WORKERS'], steps.ran[0]?.timeoutMs], ['2', 135 * MINUTE]);
+    const start = { type: 'heavy', id: 'id-1', session: 'alpha', what: 'build api', kind: 'build', kit: KIT_VERSION, queuedAt: '2030-01-08T10:00:00.000Z', queueFreeMb: ROOMY_FREE_MB, startIdleCpuPct: 20, cpuWorkers: 2, maxRunMinutes: 135, cwd: APP, startedAt: '2030-01-08T10:00:04.000Z', endedAt: null, exitCode: null };
+    assert.deepEqual(ledgerOf(kit)[0], start);
+  });
+
+  it("runs a step on an idle host as usual, without the worker count of a fitted step it was started from (T7734)", async () => {
+    const { kit, steps } = harness();
+    await kit.run(BUILD, { steps, env: { TEAMRIG_CPU_WORKERS: '1' } });
+    assert.deepEqual([steps.ran[0]?.env['TEAMRIG_CPU_WORKERS'], steps.ran[0]?.timeoutMs], [undefined, 45 * MINUTE]);
+  });
+
   it('prints FAILED for a step a signal stopped, recorded as exit 1', async () => {
     const { kit, steps } = harness();
     const result = await kit.run(BUILD, { steps: steps.ends({ kind: 'signal', signal: 'SIGTERM' }) });
@@ -589,6 +610,19 @@ describe('teamrig queue', () => {
       cpu,
     });
     assert.deepEqual([result.code, steps.ran.length, cpu.reads, kit.clock.sleeps], [0, 1, 0, []]);
+  });
+
+  it("stretches the limit of a git hook's step under a fitted parent, and hands on the parent's worker count (T7734)", async () => {
+    const { kit, steps } = harness();
+    await kit.files.write(LOCK, heldBy());
+    const result = await kit.run(['queue', '--what', 'pre-commit checks', '--', 'npm', 'test'], {
+      steps: steps.ends(0, MINUTE),
+      sessionProcesses: otherRuns(),
+      env: { TEAMRIG_HOST_LOCK: 'other', TEAMRIG_CPU_WORKERS: '2' },
+      cpu: new FakeHostCpu(0, 4),
+    });
+    assert.equal(result.stdout[0], '2030-01-08 10:00:00 UTC running: pre-commit checks under the host lock of po (heavy: build) since 2030-01-08 09:50 UTC (killed after 1h30m)');
+    assert.deepEqual([result.code, steps.ran[0]?.timeoutMs, steps.ran[0]?.env['TEAMRIG_CPU_WORKERS']], [0, 90 * MINUTE, '2']);
   });
 
   it('runs under a parent lock even from the queue cutoff on, since its parent started before it', async () => {

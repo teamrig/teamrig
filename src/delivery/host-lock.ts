@@ -10,7 +10,7 @@ import type { TimeZone } from '../core/zone.ts';
 import { AdmitFile } from './admit-file.ts';
 import { admissionOrder, classOf, placeInLine, type AdmissionRules, type AdmissionSource } from './admission.ts';
 import { CpuWaitFile } from './cpu-wait-file.ts';
-import { type CpuGate, type CpuLook, type CpuShort, type StartIdleCpu } from './cpu.ts';
+import { type CpuFit, type CpuGate, type CpuLook, type CpuShort, type StartIdleCpu } from './cpu.ts';
 import { charge, DEFAULT_EXPECTED_MINUTES, EMPTY_TURNS, endedAtOf, endedText, isNewerTurns, parseTurns, settle, turnsFor, turnsText, type OpenCharge, type TurnsState } from './class-turns.ts';
 import { shortText, type CommitShort, type MemoryGate, type MemoryLook, type MemoryShort } from './memory-gate.ts';
 import { isLineRequest, sharesShipSlot, takesShipSlot, type LineRequest, type RequestSource } from './process-request.ts';
@@ -683,10 +683,13 @@ function parseAway(text: string): AwayShare | undefined {
 
 /**
  * `env` for a process a step starts while it holds `lock`: a `teamrig queue` that process starts (a git hook's checks
- * under a commit or a push) runs at once under the same lock, since waiting for it would wait on its own parent.
+ * under a commit or a push) runs at once under the same lock, since waiting for it would wait on its own parent. It
+ * carries the worker count of the step's own `fit`, and none without one: an inherited count is another step's, taken
+ * on the host as it was then (a detached run started inside a fitted step).
  */
-export function underLock(env: Env, lock: HostLockInfo): Env {
-  return { ...env, [ENV.hostLock]: lock.id };
+export function underLock(env: Env, lock: HostLockInfo, fit: CpuFit | undefined): Env {
+  const own = Object.fromEntries(Object.entries(env).filter(([name]) => name !== ENV.cpuWorkers));
+  return { ...own, [ENV.hostLock]: lock.id, ...(fit === undefined ? {} : { [ENV.cpuWorkers]: String(fit.workers) }) };
 }
 
 /**

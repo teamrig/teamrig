@@ -9,6 +9,7 @@ import { EnvAssignments } from '../secret-guard/env-assignments.ts';
 import { DEFAULT_SECRET_ENV_NAMES, SecretNames } from '../secret-guard/names.ts';
 import { ToolOutputRedactor } from '../secret-guard/redactor.ts';
 import { KIT_VERSION } from '../core/version.ts';
+import { ENV } from '../core/home.ts';
 import { TimeZone } from '../core/zone.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { systemError } from '../testing/faulty-files.ts';
@@ -31,6 +32,7 @@ import {
   sharesCount,
   sharesText,
   TICKET_GRACE_MS,
+  underLock,
   waitText,
   WaitReports,
   type HostLockInfo,
@@ -2572,6 +2574,20 @@ describe('HostLock on a host another program keeps busy (T7734)', () => {
     const told: string[] = [];
     await lock.acquire('alpha', 'heavy: merge', 0, 30_000, (holder) => told.push(holder.kind), { request: REQUEST, exclusive: true });
     assert.deepEqual([told, cpu.reads, files.get(PATH)], [['draining'], 0, undefined]);
+  });
+});
+
+describe('underLock (T7734)', () => {
+  const lock = heavyOf();
+
+  it("carries the lock's token and the worker count of the step's fit", () => {
+    assert.deepEqual(underLock({ PATH: 'x' }, lock, { workers: 2, stretch: 3 }), { PATH: 'x', [ENV.hostLock]: lock.id, [ENV.cpuWorkers]: '2' });
+  });
+
+  it("drops an inherited worker count for a step with no fit, and replaces it by the step's own", () => {
+    const inherited = { PATH: 'x', [ENV.cpuWorkers]: '1' };
+    assert.deepEqual(underLock(inherited, lock, undefined), { PATH: 'x', [ENV.hostLock]: lock.id });
+    assert.equal(underLock(inherited, lock, { workers: 4, stretch: 2 })[ENV.cpuWorkers], '4');
   });
 });
 

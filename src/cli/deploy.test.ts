@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { PIPELINE_FREEZES_FILE } from '../delivery/pipeline-freezes.ts';
 import { CliHarness, HIDING_HOSTS, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
+import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
 import { FakeHooks } from '../testing/fake-hooks.ts';
 import { FakeMergeGit, MAIN_CHECKOUT } from '../testing/fake-merge-git.ts';
 import { FakeStarterWatch } from '../testing/fake-starter-watch.ts';
@@ -72,6 +73,18 @@ describe('teamrig deploy', () => {
       rolledAt: '2030-01-08T10:01:04.000Z',
     });
     assert.equal(kit.files.get(LOCK), undefined, 'the host lock is released');
+  });
+
+  it("fits its commands to the host's idle cores, each limit cut to the time the host lock has left (T7734)", async () => {
+    const afterPull = ['node', 'scripts/build-cli.js'];
+    const { kit, git, hooks } = world({ ...TEAM, delivery: { repos: { app: { mainCheckout: MAIN_CHECKOUT, deploy: { targets: ['api'], afterPull: [afterPull], command: COMMAND } } } } });
+    hooks.answer(afterPull, { takesMs: 60 * 60_000 });
+    const result = await kit.run(DEPLOY, { ...ELSEWHERE, mergeGit: git, hooks, cpu: new FakeHostCpu(20, 10) });
+    assert.equal(result.code, 0, result.stdout.join('\n'));
+    assert.deepEqual(
+      hooks.ran.map((request) => [request.argv[1], request.env['TEAMRIG_CPU_WORKERS'], request.timeoutMs / 60_000]),
+      [['scripts/build-cli.js', '2', 135], ['tools/deploy.js', '2', 80]],
+    );
   });
 
   it('starts the deploy command without the credential variables delivery.passEnv does not name', async () => {
