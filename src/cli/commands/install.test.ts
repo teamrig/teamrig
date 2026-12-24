@@ -192,6 +192,7 @@ function stepLines(stdout: readonly string[], step: string): readonly string[] {
   return stdout.slice(from, next === -1 ? undefined : next);
 }
 const PLUGIN_LIST = join(USER_HOME, '.claude', 'plugins', 'installed_plugins.json');
+const MARKETPLACES = join(USER_HOME, '.claude', 'plugins', 'known_marketplaces.json');
 const UI_URL = 'https://releases.example/pane/teamrig-ui.json';
 const UI_ARCHIVE = `${JSON.stringify({
   format: ARCHIVE_FORMAT,
@@ -532,6 +533,38 @@ describe('teamrig install', () => {
       const hooks = landing(kit);
       assert.equal((await run(kit, ['--yes'], { hooks })).code, EXIT.ok);
       assert.deepEqual(hooks.commands, [OLD_PANE_UNINSTALL]);
+    });
+
+    /** The marketplace list holding `name`, cloned from `repo`. */
+    async function listMarketplace(kit: CliHarness, name: string, repo: string): Promise<void> {
+      await kit.files.write(MARKETPLACES, JSON.stringify({ [name]: { source: { source: 'github', repo }, installLocation: `/m/${name}` } }));
+    }
+
+    it('moves a machine whose marketplace has another name, from the earlier repository, refreshing its clone first', async () => {
+      const kit = await machine();
+      await listing(kit, { 'teamrig-pane@teamrig-ui': [{ scope: 'user', installPath: '/p/old', version: '0.90.0' }] });
+      await listMarketplace(kit, 'teamrig-ui', 'teamrig/teamrig-pane');
+      const preview = await run(kit, [], { interactive: false });
+      assert.equal(
+        taskUiLines(preview.stdout)[1],
+        '  PREVIEW nothing run (add --yes to run) Claude Code: docks the task UI teamrig-ui from the teamrig-ui marketplace (teamrig/ui) and uninstalls teamrig-pane, its name before the rename',
+      );
+      const hooks = landing(kit);
+      assert.equal((await run(kit, ['--yes'], { hooks })).code, EXIT.ok);
+      assert.deepEqual(hooks.commands, [
+        '/bin/claude plugin marketplace update teamrig-ui',
+        '/bin/claude plugin install teamrig-ui@teamrig-ui',
+        '/bin/claude plugin uninstall teamrig-pane@teamrig-ui',
+      ]);
+    });
+
+    it('installs from the name a marketplace added fresh registers under', async () => {
+      const kit = await machine();
+      await listing(kit, {});
+      const hooks = landing(kit).answer(PANE_ADD.split(' '), { during: () => listMarketplace(kit, 'teamrig-ui', 'teamrig/ui') });
+      assert.equal((await run(kit, ['--yes'], { hooks })).code, EXIT.ok);
+      assert.equal(hooks.commands.at(-1), '/bin/claude plugin install teamrig-ui@teamrig-ui');
+      assert.ok(!hooks.commands.includes(PANE_INSTALL), hooks.commands.join('\n'));
     });
 
     it('fails the step, naming the step, when the docking run fails', async () => {
