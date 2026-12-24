@@ -1,11 +1,25 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { realpath } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setImmediate as nextTurn, setInterval as every } from 'node:timers/promises';
+import { livenessOf, parseWrittenProcess, WRITE_PROCESS_SCRIPT } from '../testing/process-liveness.ts';
 import { ProgramOutputCapError, nodeProgramRunner } from './program-runner.ts';
 
 /** Long enough for a Node start on a loaded host; the stop spec sets its own short limit. */
 const LIMIT_MS = 30_000;
+
+/** Settles once the program that writes itself down in `path` has done so and exited. */
+async function programExited(path: string): Promise<void> {
+  const runs = livenessOf(process.platform);
+  for await (const _ of every(20)) {
+    const written = parseWrittenProcess(await readFile(path, 'utf8').catch(() => ''));
+    if (written !== undefined && !(await runs(written))) {
+      return;
+    }
+  }
+}
 
 describe('nodeProgramRunner', () => {
   it('runs a program with no shell and gives its end, stdout and stderr', async () => {
@@ -84,20 +98,33 @@ describe('nodeProgramRunner', () => {
     assert.equal('cut' in stopped, false);
   });
 
-  it('ends at its time limit a run whose program exited but left a child holding its output open', async () => {
-    // The program prints its child's pid and exits; the child keeps the inherited stdout for a minute.
+  it('ends at its time limit a run whose program exited but left a child holding its output open', async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), 'teamrig-program-runner-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const wrote = join(dir, 'program');
+    // The program prints its child's pid, writes itself down and exits; the child keeps the inherited stdout for a minute.
     const leave = [
       '-e',
-      'const c = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "inherit", detached: true }); c.unref(); process.stdout.write(String(c.pid))',
+      `const c = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "inherit", detached: true }); c.unref(); process.stdout.write(String(c.pid)); ${WRITE_PROCESS_SCRIPT}`,
+      'program',
+      wrote,
     ];
-    const started = Date.now();
-    const result = await nodeProgramRunner(1000)({ program: process.execPath, args: leave });
-    const took = Date.now() - started;
+    // The limit passes only once the program has exited, however long a loaded host takes to start it (T7047).
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const run = nodeProgramRunner(LIMIT_MS)({ program: process.execPath, args: leave });
+    await programExited(wrote);
+    // One turn of the event loop, so the runner has read what the program printed.
+    await nextTurn();
+    const limitAt = Date.now();
+    t.mock.timers.tick(LIMIT_MS);
+    const result = await run;
+    const took = Date.now() - limitAt;
+    // Checked before the kill: an empty output would read as pid 0, this process itself.
+    assert.match(result.stdout, /^\d+$/u);
     process.kill(Number(result.stdout));
     assert.deepEqual(result.end, { kind: 'exited', code: 0 });
     assert.equal(result.cut, true);
-    assert.match(result.stdout, /^\d+$/u);
-    assert.ok(took < 20_000, `the run took ${took} ms past its 1000 ms limit`);
+    assert.ok(took < 20_000, `the run ended ${took} ms after its limit`);
   });
 
   it('stops a program that prints more than its cap, stdout and stderr together, and uses none of it', async () => {
