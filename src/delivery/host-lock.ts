@@ -1461,10 +1461,11 @@ export class HostLock {
    * What a step whose own ticket is gone learns, given `last`, its last look that took no turn: a ticket gone once
    * its own wait ran out was removed as stale by another waiter's look, so the step's wait ran out on that look,
    * never a withdraw (T7884: a step that woke late under load past its ticket's grace was told withdrawn); a ticket
-   * gone while live was withdrawn.
+   * gone while live was withdrawn. Only the ticket's own expiry counts, never whether its process runs: the step asking
+   * is that process, so a process check says nothing here and would turn a true withdraw into a run-out wait.
    */
   private goneTicket(ticket: OwnTicket, last: Look | undefined): Taking {
-    return last !== undefined && this.isStale(ticket.waiter) ? last : { kind: 'withdrawn' };
+    return last !== undefined && Date.parse(ticket.waiter.expiresAt) <= this.ports.clock.now() ? last : { kind: 'withdrawn' };
   }
 
   /**
