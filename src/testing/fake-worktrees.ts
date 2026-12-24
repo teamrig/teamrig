@@ -175,21 +175,30 @@ function kindOf(node: FakeNode | undefined): EntryKind {
   return node?.kind === 'link' ? 'link' : node?.kind === 'folder' ? 'folder' : 'other';
 }
 
+/** What a fake git answers of one worktree. */
+export interface FakeWorktreeAnswers {
+  readonly top?: string | undefined;
+  /** Every changed path; `changes` leaves out those at or under an excluded path. */
+  readonly changes?: readonly string[] | undefined;
+  readonly commitsNotOn?: number | undefined;
+  readonly headCommitsNotOn?: number | undefined;
+}
+
 /**
  * What a fake git answers; an answer left out or undefined reads as unknown, as a git that cannot tell, so a test
  * spreads `{ top: undefined }` over a world's answers to take one away. A removal, a branch delete, a fetch or a
  * worktree add left out succeeds.
  */
-export interface FakeGitAnswers {
-  readonly top?: string | undefined;
+export interface FakeGitAnswers extends FakeWorktreeAnswers {
+  /**
+   * Worktrees that answer for themselves, by top folder: each one's top is its folder, and what it leaves out reads as
+   * for every other worktree.
+   */
+  readonly at?: Readonly<Record<string, FakeWorktreeAnswers>>;
   readonly worktrees?: readonly WorktreeEntry[] | undefined;
-  /** Every changed path; `changes` leaves out those at or under an excluded path. */
-  readonly changes?: readonly string[] | undefined;
   /** Every tracked path; `tracked` returns those at or under an asked path. */
   readonly tracked?: readonly string[] | undefined;
   readonly defaultBase?: string | undefined;
-  readonly commitsNotOn?: number | undefined;
-  readonly headCommitsNotOn?: number | undefined;
   readonly subjectsNotOn?: number | undefined;
   /** The commit every branch points at. */
   readonly tip?: string | undefined;
@@ -236,25 +245,31 @@ export class FakeWorktreeGit implements WorktreeGit {
   readonly patchReads: (readonly string[])[] = [];
 
   private readonly answers: FakeGitAnswers;
-  /** Runs after a removal that succeeds, such as deleting the worktree from a fake tree. */
-  private readonly onRemove: () => void;
+  /** Runs after a removal that succeeds, given the worktree's top, such as deleting it from a fake tree. */
+  private readonly onRemove: (top: string) => void;
 
-  constructor(answers: FakeGitAnswers = {}, onRemove: () => void = () => undefined) {
+  constructor(answers: FakeGitAnswers = {}, onRemove: (top: string) => void = () => undefined) {
     this.answers = answers;
     this.onRemove = onRemove;
   }
 
-  topOf(): string | undefined {
-    return this.answers.top;
+  /** The answers for the worktree at `dir`: its own in `at` over the shared ones. */
+  private answersAt(dir: string): FakeWorktreeAnswers {
+    const own = Object.entries(this.answers.at ?? {}).find(([folder]) => resolve(folder) === resolve(dir));
+    return own === undefined ? this.answers : { ...this.answers, top: own[0], ...own[1] };
+  }
+
+  topOf(path: string): string | undefined {
+    return this.answersAt(path).top;
   }
 
   worktrees(): readonly WorktreeEntry[] | undefined {
     return this.answers.worktrees;
   }
 
-  changes(_top: string, excluded: readonly string[]): readonly string[] | undefined {
+  changes(top: string, excluded: readonly string[]): readonly string[] | undefined {
     this.excluded.push(excluded);
-    return this.answers.changes?.filter((path) => !excluded.some((name) => underOrAt(path, name)));
+    return this.answersAt(top).changes?.filter((path) => !excluded.some((name) => underOrAt(path, name)));
   }
 
   tracked(_top: string, paths: readonly string[]): readonly string[] | undefined {
@@ -265,14 +280,14 @@ export class FakeWorktreeGit implements WorktreeGit {
     return this.answers.defaultBase;
   }
 
-  commitsNotOn(_dir: string, _branch: string, base: string): number | undefined {
+  commitsNotOn(dir: string, _branch: string, base: string): number | undefined {
     this.bases.push(base);
-    return this.answers.commitsNotOn;
+    return this.answersAt(dir).commitsNotOn;
   }
 
-  headCommitsNotOn(_top: string, base: string): number | undefined {
+  headCommitsNotOn(top: string, base: string): number | undefined {
     this.headBases.push(base);
-    return this.answers.headCommitsNotOn;
+    return this.answersAt(top).headCommitsNotOn;
   }
 
   subjectsNotOn(): number | undefined {
@@ -292,7 +307,7 @@ export class FakeWorktreeGit implements WorktreeGit {
     this.steps.push(`worktree remove ${top} in ${mainDir}`);
     const outcome = this.answers.removal ?? { ok: true };
     if (outcome.ok) {
-      this.onRemove();
+      this.onRemove(top);
     }
     return outcome;
   }
