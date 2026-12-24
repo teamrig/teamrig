@@ -1008,6 +1008,56 @@ describe('teamrig events', () => {
         assert.equal(frames.slice(1).filter((frame) => namedIn(frame).includes('inbox')).length, 1);
       });
 
+      it("follows the asking session's inbox when --session gives its name", async () => {
+        const kit = new CliHarness();
+        await openTab(kit, 'alpha');
+        const { written, frames } = await inboxesWritten(kit, [() => post(kit, 'hello')], { argv: [...PUBLISH, '--session', 'app-alpha'] });
+        assert.deepEqual(written, ['alpha', 'alpha']);
+        const told = frames.slice(1).filter((frame) => namedIn(frame).includes('inbox'));
+        assert.deepEqual(told.map((frame) => revisionIn(frame, 'inbox')), [(await inboxOf(kit, 'alpha'))['revision']]);
+      });
+
+      it('gives up an inbox that cannot be marked while the settings cannot be read, marks the rest, and builds it once they can', async () => {
+        const kit = new CliHarness(TEAM);
+        await openTab(kit, 'alpha');
+        await openTab(kit, 'bravo');
+        const files = new FaultyFiles(kit.files);
+        const starters = new FakeStarterWatch();
+        const signals = new FakeFolderSignals();
+        let checked = 0;
+        const { sleep } = waits(starters, [
+          () => undefined,
+          // The clock stands still, so the look sees the line and the gap holds its build back.
+          async () => {
+            await post(kit, 'hello');
+            signals.change(dirname(ALPHA_INBOX));
+          },
+          async () => {
+            await kit.files.write(CONFIG_PATH, '{"configVersion":');
+            files.fail('write', ALPHA_FILE, systemError('EACCES'));
+            kit.clock.advance(PUBLISH_GAP_MS);
+          },
+          async () => {
+            assert.deepEqual(await publishedNames(kit), ['bravo.json']);
+            assert.equal((await rowOf(kit, 'alpha'))?.['at'], null);
+            for (const file of [join(INBOXES, 'bravo.json'), join(PUBLISHED, 'plan.json')]) {
+              assert.deepEqual((await jsonAt(kit, file))['problems'], [RELOAD_RETRY_PROBLEM], file);
+            }
+            checked += 1;
+            files.mend('write', ALPHA_FILE);
+            await kit.files.write(CONFIG_PATH, `${JSON.stringify(TEAM)}\n`);
+            signals.change(dirname(CONFIG_PATH));
+            kit.clock.advance(PUBLISH_GAP_MS);
+          },
+          async () => {
+            assert.deepEqual(await jsonAt(kit, ALPHA_FILE), await inboxOf(kit, 'alpha'));
+            checked += 1;
+          },
+        ]);
+        framesOf(await kit.run(PUBLISH, { starters, sleep, files, folderSignals: signals }));
+        assert.equal(checked, 2);
+      });
+
       it('removes the files an earlier publisher left at its first pass, and its own once it ends', async () => {
         const kit = new CliHarness();
         await openTab(kit, 'alpha');
