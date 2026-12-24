@@ -69,7 +69,7 @@ describe('the feature registry', () => {
   });
 
   it('starts a connector id with the kind of connector it needs', () => {
-    assert.deepEqual([...new Set(featuresOf('connector').map((row) => row.group))], ['tracker', 'codehost', 'chat']);
+    assert.deepEqual([...new Set(featuresOf('connector').map((row) => row.group))], ['tracker', 'codehost', 'chat', 'social']);
     for (const row of featuresOf('connector')) {
       assert.ok(row.id.startsWith(`${row.group}.`), row.id);
     }
@@ -98,9 +98,10 @@ describe('the feature registry', () => {
     assert.equal(isConnectorFeatureId('constructor'), false);
   });
 
-  it('knows the two kinds of connector', () => {
-    assert.equal(isConnectorKind('tracker'), true);
-    assert.equal(isConnectorKind('codehost'), true);
+  it('knows the four kinds of connector', () => {
+    for (const kind of ['tracker', 'codehost', 'chat', 'social']) {
+      assert.equal(isConnectorKind(kind), true, kind);
+    }
     assert.equal(isConnectorKind('host'), false);
     assert.equal(isConnectorKind(undefined), false);
   });

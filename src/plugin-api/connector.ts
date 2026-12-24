@@ -269,7 +269,7 @@ export function connectorDeclarationProblems(value: unknown): readonly string[] 
   const refPrefix = stringField(value, 'refPrefix');
   return [
     ...shared,
-    ...(kinds === undefined ? ['its kinds must list tracker, codehost or chat, each once'] : [...strayKindProblems(kinds, value['manifest']), ...chatProblems(kinds, value['chatHosts'])]),
+    ...(kinds === undefined ? ['its kinds must list tracker, codehost, chat or social, each once'] : [...strayKindProblems(kinds, value['manifest']), ...chatProblems(kinds, value['chatHosts'])]),
     ...(refPrefix !== undefined && REF_PREFIX.test(refPrefix) ? [] : ['its refPrefix must be a lower-case word ending in a colon']),
     ...(isConfigKeys(value['configKeys']) ? [] : ['its configKeys must name each config key in camelCase beside one line on what it holds']),
     ...(value['levelNames'] === undefined || isLevelNames(value['levelNames'])

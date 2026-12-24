@@ -216,6 +216,15 @@ The outside tools holding a team's issues (the `tracker` rows) or its code and p
 | `chat.start` | the app made ready, a second reader on the same credential told as a conflict | unsupported: GitHub is no chat app: notices reach the user through a chat connector | unsupported: Jira is no chat app: notices reach the user through a chat connector | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
 | `chat.poll` | the user's replies read in order, each a request to the team, never an approval | unsupported: GitHub is no chat app: notices reach the user through a chat connector | unsupported: Jira is no chat app: notices reach the user through a chat connector | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
 
+### social
+
+| Feature | What it does | GitHub | Jira | Local |
+| --- | --- | --- | --- | --- |
+| `social.publish` | a public post sent once, its text as approved, its address on the network given back | unsupported: GitHub is no social network: public posts go out through a social connector | unsupported: Jira is no social network: public posts go out through a social connector | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
+| `social.check` | the network's own answer on whether the saved key works, and whose account it posts as | unsupported: GitHub is no social network: public posts go out through a social connector | unsupported: Jira is no social network: public posts go out through a social connector | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
+| `social.media` | pictures posted with their alt text, handed over as bytes, never fetched from an address | unsupported: GitHub is no social network: public posts go out through a social connector | unsupported: Jira is no social network: public posts go out through a social connector | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
+| `social.fits` | what stops a post from fitting the network's limits, told before anyone is asked to approve it | unsupported: GitHub is no social network: public posts go out through a social connector | unsupported: Jira is no social network: public posts go out through a social connector | unsupported: the local connector keeps tasks in the register: it has no outside tracker or code host |
+
 ## Terminals
 
 The programs whose panes the sessions run in.

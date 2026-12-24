@@ -17,7 +17,7 @@ describe('the GitHub adapter', () => {
   });
 
   it('supports every tracker and code host feature but the hidden mark, which GitHub has none of', () => {
-    const others = featuresOf('connector').filter((row) => row.id !== 'tracker.hidden-mark' && row.group !== 'chat');
+    const others = featuresOf('connector').filter((row) => row.id !== 'tracker.hidden-mark' && declaration.kinds.some((kind) => kind === row.group));
     for (const row of others) {
       assert.equal(declaration.manifest[row.id].kind, 'supported', row.id);
     }
