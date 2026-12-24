@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto';
 import { ENV, type Env, type TeamPaths } from '../../core/home.ts';
 import { ID_PATTERN, ID_RULE } from '../../core/ids.ts';
-import { PlainLogFile } from '../../core/log-file.ts';
 import { SecretScanner } from '../../core/secrets.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import { lineHash } from '../../inbox/line-hash.ts';
-import { indexMarks } from '../../inbox/marks.ts';
-import { InboxDir, JsonlMarkLog } from '../../inbox/store.ts';
+import { StampedMarks } from '../../inbox/stamped-marks.ts';
+import { InboxDir } from '../../inbox/store.ts';
 import { unreadOf } from '../../inbox/unread.ts';
 import {
   answerOf,
@@ -548,6 +547,7 @@ async function scopeOf(request: ReadRequest, runtime: CliRuntime, scopeRuntime: 
     range: request.range,
     page: request.page,
     finishedWithinDays: request.finishedWithinDays,
+    marks: new StampedMarks(runtime.files, kit.paths.inboxMarks),
     warnings: configProblemsOf(kit.paths, load),
   };
 }
@@ -615,7 +615,9 @@ function tasksSource(scope: ReadScope): DocumentSource {
 /**
  * `inbox`: the asking session's own inbox, its unread lines and the read ones of the last `--since` hours. It reads
  * the config (the secret shapes, the session's name), the renames, the session's inbox file and the read marks, and
- * never `readInbox`, which marks the lines read. The clock is no part of its revision: a line leaves the window with
+ * never `readInbox`, which marks the lines read. The marks are one log of the whole team, so its stamp is no part of
+ * the revision: the session's own mark is, with the count of lines left out, which the problems name. Another session
+ * reading its inbox then moves nothing here. The clock is no part of its revision: a line leaves the window with
  * no file changing, so a reader holding an unchanged revision applies the window again over the `at` it holds.
  */
 function inboxSource(scope: ReadScope): DocumentSource {
@@ -629,23 +631,27 @@ function inboxSource(scope: ReadScope): DocumentSource {
   }
   const session = inboxSessionOf(roster, scope.asker);
   const inboxes = new InboxDir(runtime.files, kit.paths.inbox);
-  const marks = new JsonlMarkLog(new PlainLogFile(runtime.files, kit.paths.inboxMarks));
   return {
     async parts() {
+      const { byArea, unreadable, newer } = await scope.marks.look();
+      const mark = byArea.get(session);
       return {
         document: 'inbox',
         args: [
           ['team', kit.paths.team],
           ['session', session],
           ['since', String(scope.sinceHours)],
+          ['markLine', mark === undefined ? null : String(mark.line)],
+          ['markHash', mark?.lastLineHash ?? null],
+          ['marksLeftOut', `${unreadable} ${newer}`],
         ],
-        stamps: await stampsOf(runtime, [kit.load.path, kit.paths.renames, inboxes.pathOf(session), kit.paths.inboxMarks]),
+        stamps: await stampsOf(runtime, [kit.load.path, kit.paths.renames, inboxes.pathOf(session)]),
       };
     },
     async build() {
       const lines = (await inboxes.lines(session)) ?? [];
-      const log = await marks.read();
-      const mark = indexMarks(log.marks).byArea.get(session) ?? null;
+      const marks = await scope.marks.look();
+      const mark = marks.byArea.get(session) ?? null;
       const body = inboxBody({
         session: { id: session, name: roster.nameOf(session) ?? session },
         lines,
@@ -655,7 +661,7 @@ function inboxSource(scope: ReadScope): DocumentSource {
         connectors: DOCUMENT_CONNECTORS,
         shapes: new SecretScanner(config.register.secretPatterns),
       });
-      return { body, problems: skippedOf(kit.paths, kit.paths.inboxMarks, log) };
+      return { body, problems: skippedOf(kit.paths, kit.paths.inboxMarks, marks) };
     },
   };
 }
