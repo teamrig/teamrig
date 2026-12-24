@@ -1,4 +1,5 @@
 import { basename, dirname, isAbsolute, relative, sep } from 'node:path';
+import { MS_PER_DAY } from '../../core/time.ts';
 import type { Roster } from '../../config/roster.ts';
 import type { KitConfig } from '../../config/types.ts';
 import type { Files } from '../../core/files.ts';
@@ -154,6 +155,16 @@ export class ScopeInputs {
 export interface DocumentSource {
   parts(): Promise<RevisionParts>;
   build(): Promise<Built>;
+}
+
+/**
+ * Where `--finished-within <days>` reaches back to now: the start of the UTC day that many days before today's, as an
+ * ISO instant; null when the run named no days. A source asks at each `parts` and `build` and never keeps the answer:
+ * a publisher's sources live for days, and a kept one would hold its window at the day it started.
+ */
+export function finishedSinceOf(scope: Pick<ReadScope, 'runtime' | 'finishedWithinDays'>): string | null {
+  const days = scope.finishedWithinDays;
+  return days === null ? null : new Date((Math.floor(scope.runtime.clock.now() / MS_PER_DAY) - days) * MS_PER_DAY).toISOString();
 }
 
 /** Each path's stamp, in order; null for a file that is not there. */
