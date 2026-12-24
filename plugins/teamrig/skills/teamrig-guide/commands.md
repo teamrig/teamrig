@@ -4477,9 +4477,12 @@ and writes each one, team-wide, to the team's `state/documents/<document>.json`,
 - `inbox`: each session with its inbox's `revision`. Only the revision is published: read your inbox with `teamrig
   read inbox --json` once yours moved.
 
-A document is built again only once its revision moved or the clock passed its `validUntil`, at most once every 5
-seconds (`plan`, the costliest, once a minute). The index is written again at least every 30 seconds while nothing changes: an index older than 75 seconds
-means the publisher is gone, so read for yourself until a new one runs.
+A document is built again only once its revision moved or the clock passed its `validUntil`, and only after a rest since
+its last build: 1 second (`plan`, the costliest, a minute), or three times what that build took when that is longer.
+Each document is written, then named in the index, then told in a `changed` frame of its own, before the next one is
+built, `plan` last: once you read the frame, the file holds the revision it names. The index is written again at least
+every 30 seconds while nothing changes: an index older than 75 seconds means the publisher is gone, so read for yourself
+until a new one runs.
 
 One publisher serves a team: it holds `state/publisher.lock` while it runs, and a second one ends at once with exit
 0 and `ENDED another events --publish serves team <id>; read what it publishes`. A lock whose process is gone, or

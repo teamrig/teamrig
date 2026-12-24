@@ -51,7 +51,8 @@ class TeamChangedError extends Error {
  *
  * It looks only at the stamps `read` hashes a revision from: it folds no register, builds no document, and writes no
  * file, no mark and no lock. With `--publish` it also builds the team-wide documents and writes them for every tab
- * to read, under the publisher's lock (events-publish.ts, T5655); a second publisher of the team ends at once. It ends with exit 0 once the process that started it is gone or its stdout's reader is;
+ * to read, under the publisher's lock (events-publish.ts, T5655); a second publisher of the team ends at once. Its
+ * frame for a document it publishes follows that document's file and the index, one frame each (T7844). It ends with exit 0 once the process that started it is gone or its stdout's reader is;
  * the reader's end is seen only at a frame's write, so with nothing changing it is the starter's end that stops it.
  * It also ends with exit 0, an `ENDED` line on stderr, once `<kit home>/current` moves to a version newer than its own
  * (T5813): a follower left on an old version after an update ran on for days. A version current already named at its
@@ -101,12 +102,12 @@ export async function events(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
   }
   const watching = await runtime.starters.watch();
   const ended = (): boolean => watching.stop.aborted || runtime.out.closed?.aborted === true;
-  const published = async (look: Look): Promise<boolean> => {
+  const published = async (look: Look, announce: (written: DocumentRevision) => void): Promise<boolean> => {
     if (publisher === undefined) {
       return true;
     }
     publisher.looked({ documents: look.revisions, inbox: look.inbox });
-    return publisher.pass();
+    return publisher.pass(announce);
   };
   const overtaken = (): ExitCode => {
     runtime.out.stderr(`ENDED another events --publish took team ${followed.published?.paths.team ?? ''} over; read what it publishes`);
@@ -115,12 +116,19 @@ export async function events(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
   try {
     looks.beginPass();
     const first = await looks.look();
-    if (!(await published(first))) {
+    // The first pass is told by hello, which names each published document at the revision its file holds.
+    if (!(await published(first, () => undefined))) {
       return overtaken();
     }
-    let held = first.revisions;
+    const told = new Told(first.revisions.map(({ document, revision }) => ({ document, revision: publisher?.revisionOf(document) ?? revision })));
     let last = first;
-    runtime.out.stdout(JSON.stringify(helloFrame(held)));
+    runtime.out.stdout(JSON.stringify(helloFrame(told.revisions())));
+    const tell = (now: readonly DocumentRevision[]): void => {
+      const frame = changedFrame(told.take(now));
+      if (frame !== undefined) {
+        runtime.out.stdout(JSON.stringify(frame));
+      }
+    };
     while (!ended()) {
       await runtime.sleep(EVENTS_PASS_MS);
       if (ended()) {
@@ -134,14 +142,10 @@ export async function events(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
           runtime.out.stderr(`ENDED teamrig ${superseding} is installed, and this follower ran ${KIT_VERSION}; start it again`);
           return EXIT.ok;
         }
-        const frame = changedFrame(movedDocuments(held, last.revisions));
-        if (frame !== undefined) {
-          runtime.out.stdout(JSON.stringify(frame));
-        }
-        held = last.revisions;
+        tell(last.revisions.filter((entry) => !awaitsBuild(entry, followed.published, publisher)));
       }
       // A publisher passes every wait, a look or not: a build its gap held back is due with no new change.
-      if (!(await published(last))) {
+      if (!(await published(last, (written) => tell([written])))) {
         return overtaken();
       }
     }
@@ -161,6 +165,34 @@ export async function events(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
     watching.close();
     await publisher?.close();
   }
+}
+
+/** The revision of each followed document the reader was last told of. */
+class Told {
+  private readonly held: Map<DocumentName, string | null>;
+
+  constructor(revisions: readonly DocumentRevision[]) {
+    this.held = new Map(revisions.map(({ document, revision }) => [document, revision]));
+  }
+
+  revisions(): DocumentRevision[] {
+    return [...this.held].map(([document, revision]) => ({ document, revision }));
+  }
+
+  /** The documents of `now` at another revision than the one told, which from here on count as told. */
+  take(now: readonly DocumentRevision[]): readonly DocumentRevision[] {
+    const moved = movedDocuments(this.revisions(), now);
+    moved.forEach(({ document, revision }) => this.held.set(document, revision));
+    return moved;
+  }
+}
+
+/**
+ * Whether a look's revision is told only once the publisher wrote it: a published document's, unless its file holds
+ * that revision already. One whose files cannot be stamped (null) is never built, so the look tells of it.
+ */
+function awaitsBuild({ document, revision }: DocumentRevision, published: PublishedSources | undefined, publisher: Publisher | undefined): boolean {
+  return published?.documents.has(document) === true && revision !== null && publisher?.revisionOf(document) !== revision;
 }
 
 /** What a look reads from, and how it detects when the scope's loaded settings have moved. */

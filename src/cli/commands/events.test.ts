@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { CONFIG_MIGRATIONS, type ConfigFormat } from '../../config/migrate.ts';
 import { CONFIG_VERSION } from '../../config/types.ts';
 import type { Files } from '../../core/files.ts';
@@ -21,9 +21,10 @@ import { rowsOf, served } from '../../testing/read-answers.ts';
 import { teamInboxOf } from '../../testing/team-tree.ts';
 import { WatchedFiles } from '../../testing/watched-files.ts';
 import type { Sleep } from '../../core/lock.ts';
+import { runCli } from '../run.ts';
 import { EXIT } from '../runtime.ts';
 import { EVENTS_FALLBACK_MS, EVENTS_PASS_MS, RELOAD_RETRY_PROBLEM } from './events.ts';
-import { PLAN_GAP_MS, PUBLISH_GAP_MS, PUBLISH_HEARTBEAT_MS, PUBLISHED_INDEX } from './events-publish.ts';
+import { BUILD_REST_FACTOR, PLAN_GAP_MS, PUBLISH_GAP_MS, PUBLISH_HEARTBEAT_MS, PUBLISHED_INDEX } from './events-publish.ts';
 import { PUBLISHED_DOCUMENTS, PUBLISHED_FINISHED_WITHIN_DAYS } from './read.ts';
 
 const EVENTS = ['events', '--json', '--session', 'alpha'] as const;
@@ -48,6 +49,21 @@ function waits(starters: FakeStarterWatch, steps: readonly Step[]): { readonly s
     await step();
   };
   return { sleep, asked };
+}
+
+/** `Files` that tells `onWrite` of each whole-file write before it is made. */
+class ToldFiles extends WatchedFiles {
+  private readonly onWrite: (path: string, text: string) => Promise<void> | void;
+
+  constructor(inner: Files, onWrite: (path: string, text: string) => Promise<void> | void) {
+    super(inner);
+    this.onWrite = onWrite;
+  }
+
+  override async write(path: string, text: string): Promise<void> {
+    await this.onWrite(path, text);
+    await super.write(path, text);
+  }
 }
 
 async function post(kit: CliHarness, text: string): Promise<void> {
@@ -653,6 +669,133 @@ describe('teamrig events', () => {
       assert.equal(await kit.files.read(LOCK), taken);
     });
 
+    describe('each document as soon as it is ready (T7844)', () => {
+      /** One thing a publisher did, in order: a document or the index written, or a line printed. */
+      type Act = { readonly kind: 'document' | 'index' | 'frame'; readonly document: string; readonly body: JsonRecord; readonly at: number };
+
+      /** A publisher's run over `steps`, and all it wrote to the published folder and printed, in order. */
+      async function actsOf(
+        kit: CliHarness,
+        steps: readonly Step[],
+        { argv = PUBLISH, onDocument }: { readonly argv?: readonly string[]; readonly onDocument?: (document: string) => Promise<void> | void } = {},
+      ): Promise<{ readonly acts: Act[]; readonly stderr: string[] }> {
+        const starters = new FakeStarterWatch();
+        const acts: Act[] = [];
+        const stderr: string[] = [];
+        const act = (kind: Act['kind'], document: string, text: string): void => {
+          const body: unknown = JSON.parse(text);
+          assert.ok(isRecord(body), text);
+          acts.push({ kind, document, body, at: kit.clock.now() });
+        };
+        const files = new ToldFiles(kit.files, async (path, text) => {
+          if (normalisePath(dirname(path)) !== normalisePath(PUBLISHED)) {
+            return;
+          }
+          const name = basename(path, '.json');
+          act(path.endsWith(PUBLISHED_INDEX) ? 'index' : 'document', name, text);
+          if (!path.endsWith(PUBLISHED_INDEX)) {
+            await onDocument?.(name);
+          }
+        });
+        const { sleep } = waits(starters, steps);
+        const out = { stdout: (line: string) => act('frame', '', line), stderr: (line: string) => void stderr.push(line) };
+        assert.equal(await runCli(argv, kit.runtime({ starters, sleep, files }, out)), EXIT.ok, stderr.join('\n'));
+        return { acts, stderr };
+      }
+
+      function changedOf(acts: readonly Act[]): Act[] {
+        return acts.filter(({ kind, body }) => kind === 'frame' && body['event'] === 'changed');
+      }
+
+      /** Moves every published document, once `ms` passed since the last pass. */
+      function moveAll(kit: CliHarness, ms: number): Step {
+        return async () => {
+          await kit.files.append(CONFIG_PATH, '\n');
+          kit.clock.advance(ms);
+        };
+      }
+
+      it('sends one frame a document, once its file and the index hold the revision it names', async () => {
+        const kit = new CliHarness();
+        const { acts } = await actsOf(kit, [moveAll(kit, PLAN_GAP_MS)]);
+        const frames = changedOf(acts);
+        assert.deepEqual(frames.map(({ body }) => namedIn(body)), [['tasks'], ['sessions'], ['config'], ['steps'], ['plan']]);
+        for (const frame of frames) {
+          const [document] = namedIn(frame.body);
+          const revision = revisionIn(frame.body, String(document));
+          const before = acts.slice(0, acts.indexOf(frame));
+          assert.equal(before.findLast((act) => act.kind === 'document' && act.document === document)?.body['revision'], revision, String(document));
+          assert.equal(revisionIn(before.findLast(({ kind }) => kind === 'index')?.body, String(document)), revision, String(document));
+        }
+      });
+
+      it('names a quick document in the index before plan is built', async () => {
+        const kit = new CliHarness();
+        const { acts } = await actsOf(kit, [moveAll(kit, PLAN_GAP_MS)]);
+        const plan = acts.findLastIndex(({ kind, document }) => kind === 'document' && document === 'plan');
+        const index = acts.slice(0, plan).findLast(({ kind }) => kind === 'index');
+        const sessions = acts.findLast(({ kind, document }) => kind === 'document' && document === 'sessions');
+        assert.equal(revisionIn(index?.body, 'sessions'), sessions?.body['revision']);
+        assert.notEqual(revisionIn(index?.body, 'plan'), acts[plan]?.body['revision'], 'the index does not name the new plan yet');
+      });
+
+      it('sends one frame for a change its gap held back, after its build', async () => {
+        const kit = new CliHarness();
+        let whileHeld = -1;
+        const soFar: Act[] = [];
+        const { acts } = await actsOf(kit, [
+          moveAll(kit, PUBLISH_GAP_MS - 1),
+          () => {
+            whileHeld = soFar.length;
+            kit.clock.advance(1);
+          },
+          () => kit.clock.advance(PUBLISH_GAP_MS),
+        ], { onDocument: () => void soFar.push({ kind: 'document', document: '', body: {}, at: 0 }) });
+        assert.equal(whileHeld, PUBLISHED_DOCUMENTS.length, 'nothing is built again inside the gap');
+        const frames = changedOf(acts).filter(({ body }) => namedIn(body).includes('tasks'));
+        assert.equal(frames.length, 1);
+        const built = acts.findLastIndex(({ kind, document }) => kind === 'document' && document === 'tasks');
+        assert.ok(acts.findIndex((act) => act === frames[0]) > built, 'the frame follows the build');
+      });
+
+      it('writes no further index once its lock is lost between two documents of a pass', async () => {
+        const kit = new CliHarness();
+        withOther(kit);
+        let builds = 0;
+        const { acts, stderr } = await actsOf(kit, [moveAll(kit, PUBLISH_GAP_MS)], {
+          onDocument: async (document) => {
+            builds += document === 'sessions' ? 1 : 0;
+            if (document === 'sessions' && builds === 2) {
+              await kit.files.write(LOCK, lockText(OTHER_PID, kit.clock.now(), 'other'));
+            }
+          },
+        });
+        assert.match(stderr.join('\n'), /^ENDED another events --publish took team app over; read what it publishes$/u);
+        assert.deepEqual(changedOf(acts).map(({ body }) => namedIn(body)), [['tasks']], 'the document before the loss is told');
+        const last = acts.at(-1);
+        assert.deepEqual([last?.kind, last?.document], ['document', 'sessions'], 'no index and no build after the loss');
+      });
+
+      it('rests a document its build time over before it is built again', async () => {
+        const kit = new CliHarness();
+        const tookMs = 2_000;
+        const steps = Array.from({ length: 10 }, () => moveAll(kit, EVENTS_PASS_MS));
+        const { acts } = await actsOf(kit, steps, { onDocument: (document) => (document === 'tasks' ? kit.clock.advance(tookMs) : undefined) });
+        const builds = acts.filter(({ kind, document }) => kind === 'document' && document === 'tasks').map(({ at }) => at + tookMs);
+        assert.ok(builds.length >= 2, 'a document that keeps moving is built again');
+        builds.slice(1).forEach((end, at) => {
+          const rest = end - tookMs - (builds[at] ?? 0);
+          assert.ok(rest >= tookMs * BUILD_REST_FACTOR, `rested ${rest} ms`);
+        });
+      });
+
+      it("tells of the asking session's inbox at the look, as it is followed and not built", async () => {
+        const kit = new CliHarness();
+        const { acts } = await actsOf(kit, [() => post(kit, 'hello')], { argv: [...PUBLISH, '--session', 'alpha'] });
+        assert.deepEqual(changedOf(acts).map(({ body }) => namedIn(body)), [['inbox']]);
+      });
+    });
+
     for (const [flag, value] of [
       ['documents', 'tasks'],
       ['team', 'app'],
@@ -813,12 +956,11 @@ describe('teamrig events', () => {
         let publishedConfig: JsonRecord = {};
         const { sleep } = waits(starters, [
           // Pass 1: watch just opened, so pass 1 looks once (sets folders and clears signalled).
-          () => kit.clock.advance(EVENTS_PASS_MS),
-          // Pass 2: trigger a revision move on config, held back by PUBLISH_GAP_MS.
+          () => undefined,
+          // Pass 2: trigger a revision move on config, held back by PUBLISH_GAP_MS as the clock stands still.
           async () => {
             await kit.files.write(CONFIG_PATH, `${JSON.stringify({ ...TEAM, timeZone: 'Europe/London' })}\n`);
             signals.change(dirname(CONFIG_PATH));
-            kit.clock.advance(EVENTS_PASS_MS);
           },
           // Pass 3: update config AGAIN silently (no folder signal!) and advance past PUBLISH_GAP_MS so Publisher.pass builds without looks.due().
           async () => {
@@ -843,12 +985,10 @@ describe('teamrig events', () => {
         const { sleep } = waits(starters, [
           async () => {
             initialConfig = await jsonAt(kit, join(PUBLISHED, 'config.json'));
-            kit.clock.advance(EVENTS_PASS_MS);
           },
           async () => {
             await kit.files.write(CONFIG_PATH, `${JSON.stringify({ ...TEAM, timeZone: 'Europe/London' })}\n`);
             signals.change(dirname(CONFIG_PATH));
-            kit.clock.advance(EVENTS_PASS_MS);
           },
           async () => {
             // Silently corrupt config right before the gap expires (looks.due() is false).
@@ -944,13 +1084,11 @@ describe('teamrig events', () => {
         const { sleep } = waits(starters, [
           async () => {
             initialTasks = await jsonAt(kit, join(PUBLISHED, 'tasks.json'));
-            kit.clock.advance(EVENTS_PASS_MS);
           },
           async () => {
             // Move tasks only, held back by PUBLISH_GAP_MS.
             await kit.run(['add', '--session', 'lead', '--title', 'Move tasks', '--description', 'test race', '--owner', 'alpha', '--priority', 'p2']);
             signals.change(dirname(join(TEAM_HOME, 'state', 'events.jsonl')));
-            kit.clock.advance(EVENTS_PASS_MS);
           },
           async () => {
             // Now looks.due() is false and tasks' gap expires on this pass; arm the mid-parts() race.
