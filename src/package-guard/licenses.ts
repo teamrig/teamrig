@@ -1,0 +1,138 @@
+import { isRecord, stringField, type JsonRecord } from '../core/guards.ts';
+
+/**
+ * Judges the license a package declares against the names a team allows. The declared text is an SPDX expression: an
+ * `OR` needs one side allowed, an `AND` every side. What cannot be read as one is refused, never guessed at.
+ */
+
+/** A longer declared license is not read: real ones are far shorter, and the bound keeps the nesting shallow. */
+const MAX_LENGTH = 300;
+
+/** A license or exception id, with a DocumentRef's colon. */
+const ID = /^[a-z0-9][a-z0-9.:-]*$/iu;
+
+const OPERATORS: ReadonlySet<string> = new Set(['AND', 'OR', 'WITH']);
+
+type LicenseExpression =
+  | { readonly kind: 'license'; readonly id: string; readonly orLater: boolean; readonly exception: string | undefined }
+  | { readonly kind: 'and' | 'or'; readonly parts: readonly LicenseExpression[] };
+
+function isId(word: string | undefined): word is string {
+  return word !== undefined && ID.test(word) && !OPERATORS.has(word.toUpperCase());
+}
+
+/** The expression `text` spells, `AND` binding tighter than `OR` and either in any letter case; undefined when it is none. */
+function expressionOf(text: string): LicenseExpression | undefined {
+  if (text.length > MAX_LENGTH) {
+    return undefined;
+  }
+  const words = text.match(/[()]|[^\s()]+/gu) ?? [];
+  let at = 0;
+  const take = (word: string): boolean => {
+    const found = words[at]?.toUpperCase() === word;
+    at += found ? 1 : 0;
+    return found;
+  };
+  const license = (): LicenseExpression | undefined => {
+    const word = words[at];
+    const orLater = word?.endsWith('+') ?? false;
+    const id = orLater ? word?.slice(0, -1) : word;
+    if (!isId(id)) {
+      return undefined;
+    }
+    at += 1;
+    if (!take('WITH')) {
+      return { kind: 'license', id, orLater, exception: undefined };
+    }
+    const exception = words[at];
+    if (!isId(exception)) {
+      return undefined;
+    }
+    at += 1;
+    return { kind: 'license', id, orLater, exception };
+  };
+  const joined = (kind: 'and' | 'or', part: () => LicenseExpression | undefined): LicenseExpression | undefined => {
+    const parts: LicenseExpression[] = [];
+    do {
+      const next = part();
+      if (next === undefined) {
+        return undefined;
+      }
+      parts.push(next);
+    } while (take(kind.toUpperCase()));
+    return { kind, parts };
+  };
+  const group = (): LicenseExpression | undefined => {
+    if (!take('(')) {
+      return license();
+    }
+    const inner = either();
+    return take(')') ? inner : undefined;
+  };
+  const either = (): LicenseExpression | undefined => joined('or', () => joined('and', group));
+  const whole = either();
+  return at === words.length ? whole : undefined;
+}
+
+/** One spelling for a license name: SPDX ids are the same in any letter case. */
+function nameKey(name: string): string {
+  return name.trim().replace(/\s+/gu, ' ').toLowerCase();
+}
+
+/**
+ * Whether `allowed` covers the expression. An exception changes its license's terms, so the pair needs its own entry
+ * (`Apache-2.0 WITH LLVM-exception`); "or later" (`+`) still offers the version it names. `UNLICENSED` grants nothing, so no entry allows it.
+ */
+function isCovered(expression: LicenseExpression, allowed: ReadonlySet<string>): boolean {
+  if (expression.kind !== 'license') {
+    const covers = (part: LicenseExpression): boolean => isCovered(part, allowed);
+    return expression.kind === 'or' ? expression.parts.some(covers) : expression.parts.every(covers);
+  }
+  const { id, orLater, exception } = expression;
+  if (nameKey(id) === 'unlicensed') {
+    return false;
+  }
+  const suffix = exception === undefined ? '' : ` WITH ${exception}`;
+  return allowed.has(nameKey(`${id}${suffix}`)) || (orLater && allowed.has(nameKey(`${id}+${suffix}`)));
+}
+
+/**
+ * Why a package declaring `declared` may not be used under the license names in `allowed`; undefined when it may. The
+ * declared text is a stranger's, so it is quoted only once it has read as an expression, whose words are ids alone.
+ */
+export function licenseProblem(declared: string | undefined, allowed: readonly string[]): string | undefined {
+  const text = declared?.trim() ?? '';
+  if (text === '') {
+    return 'it declares no license';
+  }
+  if (nameKey(text) === 'unlicensed') {
+    return 'it is marked UNLICENSED, which grants no right to use it';
+  }
+  if (/^see licen[cs]e in\b/iu.test(text)) {
+    return 'it names a license file (SEE LICENSE IN), not a license';
+  }
+  const expression = expressionOf(text);
+  if (expression === undefined) {
+    return 'its license field is not an SPDX expression';
+  }
+  return isCovered(expression, new Set(allowed.map(nameKey))) ? undefined : `its license, ${text.replace(/\s+/gu, ' ')}, is not an allowed one`;
+}
+
+/** The names in a license field of any age: a text, an object with a `type`, or a list of either. */
+function namesOf(field: unknown): string[] {
+  const entries: readonly unknown[] = Array.isArray(field) ? field : [field];
+  return entries.flatMap((entry) => {
+    const name = isRecord(entry) ? stringField(entry, 'type') : entry;
+    return typeof name === 'string' && name.trim() !== '' ? [name] : [];
+  });
+}
+
+/**
+ * The license a package's manifest, registry entry or lockfile entry declares, as one expression; undefined when it
+ * declares none. npm's old `licenses` list offered a choice, so several names read as an `OR`.
+ */
+export function declaredLicenseOf(manifest: JsonRecord): string | undefined {
+  const current = namesOf(manifest['license']);
+  const names = current.length > 0 ? current : namesOf(manifest['licenses']);
+  return names.length > 1 ? names.map((name) => `(${name})`).join(' OR ') : names[0];
+}
