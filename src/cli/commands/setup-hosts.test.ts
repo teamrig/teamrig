@@ -105,12 +105,12 @@ describe('teamrig setup hosts: a host that installs plugins', () => {
     assert.deepEqual(result.stdout, ['INSTALLED Claude Code: teamrig from the teamrig marketplace (teamrig/teamrig); a new session runs it']);
   });
 
-  it('leaves out the add step when the marketplace is already listed', async () => {
+  it("updates the marketplace's clone instead of adding it when it is already listed", async () => {
     const kit = await machine('claude');
     await kit.files.write(join(PLUGINS, 'known_marketplaces.json'), JSON.stringify({ teamrig: { source: { source: 'github', repo: 'teamrig/teamrig' }, installLocation: '/clones/teamrig' } }));
     const hooks = new FakeHooks();
     await run(kit, ['--yes'], claudeOnly(), hooks);
-    assert.deepEqual(hooks.commands, [INSTALL]);
+    assert.deepEqual(hooks.commands, ['/bin/claude plugin marketplace update teamrig', INSTALL]);
   });
 
   it('runs nothing where teamrig is installed at the kit\'s version, and names the update step', async () => {

@@ -92,8 +92,9 @@ export interface HostPlugin {
   updateSteps(plugin: string, marketplace: string): readonly (readonly string[])[];
   /**
    * The arguments to the host's program, one run each in order, that install `plugin` from `marketplace` for every
-   * project, adding the marketplace from `repository` (an `owner/name` on GitHub) first when the marketplace list does
-   * not hold it yet. Optional: without it the core installs no plugin into this host.
+   * project. The marketplace comes first: added from `repository` (an `owner/name` on GitHub) when the marketplace list
+   * does not hold it yet, refreshed when the list holds a clone of it, which may be older than the plugin. Optional:
+   * without it the core installs no plugin into this host.
    */
   installSteps?(marketplacesText: string, plugin: string, marketplace: string, repository: string): readonly (readonly string[])[];
   /**
@@ -101,6 +102,12 @@ export interface HostPlugin {
    * for every project. Optional: without it the core uninstalls no plugin from this host, such as one under its old name.
    */
   uninstallSteps?(plugin: string, marketplace: string): readonly (readonly string[])[];
+  /**
+   * The name the marketplace list holds for a clone of the first of `repositories` (each an `owner/name` on GitHub) it
+   * has one of; undefined when it has none. A machine keeps the name a marketplace had when it was added, so neither
+   * its catalog's name today nor one repository tells it. Optional: without it the core goes by the catalog's name.
+   */
+  marketplaceFrom?(marketplacesText: string, repositories: readonly string[]): string | undefined;
   /** The ref the cloned marketplace `name` follows; undefined when it is not listed, not a git clone, or of another shape. */
   marketplaceRef(marketplacesText: string, name: string): MarketplaceRef | undefined;
   /**

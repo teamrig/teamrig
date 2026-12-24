@@ -8532,7 +8532,7 @@ Install teamrig 0.510.0 as shown? [y/N]
 
 Sets teamrig up in every AI CLI teamrig ships an adapter for and finds on this machine's PATH, one line per CLI. A CLI
 that installs plugins gets teamrig's plugin through its own program: the teamrig marketplace is added when its list
-lacks it, then the plugin is installed (`PREVIEW` names each `RUN` line; `INSTALLED` once done); where teamrig is
+lacks it, or refreshed when the list holds a clone of it, then the plugin is installed (`PREVIEW` names each `RUN` line; `INSTALLED` once done); where teamrig is
 already installed at the kit's version or a newer one it prints `UNCHANGED` and a `NOTE` naming the update step, and
 runs nothing. A plugin older than the kit is updated through that program (`UPDATED` with both versions), as kit
 auto-update moves only the kit; one still old after it is `FAILED` when its marketplace publishes a newer one, and

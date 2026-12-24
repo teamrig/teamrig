@@ -152,8 +152,56 @@ describe("Claude Code's plugin store", () => {
       }
     });
 
-    it('only installs the plugin when Claude Code already lists the marketplace', () => {
-      assert.deepEqual(hostPlugin.installSteps?.(listed, 'teamrig', 'teamrig', 'teamrig/teamrig'), [['plugin', 'install', 'teamrig@teamrig']]);
+    it('updates the clone Claude Code already lists before the install, which reads it as it is', () => {
+      assert.deepEqual(hostPlugin.installSteps?.(listed, 'teamrig', 'teamrig', 'teamrig/teamrig'), [
+        ['plugin', 'marketplace', 'update', 'teamrig'],
+        ['plugin', 'install', 'teamrig@teamrig'],
+      ]);
+    });
+
+    it('only installs the plugin from a marketplace in a local folder, which is read in place', () => {
+      const local = JSON.stringify({ teamrig: { source: { source: 'directory', path: '/work/teamrig' }, installLocation: '/work/teamrig' } });
+      assert.deepEqual(hostPlugin.installSteps?.(local, 'teamrig', 'teamrig', 'teamrig/teamrig'), [['plugin', 'install', 'teamrig@teamrig']]);
+    });
+  });
+
+  describe('marketplaceFrom', () => {
+    const listing = (entries: Readonly<Record<string, Readonly<Record<string, string>>>>): string =>
+      JSON.stringify(Object.fromEntries(Object.entries(entries).map(([name, source]) => [name, { source, installLocation: `/clones/${name}` }])));
+
+    it('finds the listed name of a repository under every address of it, in any letter case', () => {
+      for (const source of [
+        { source: 'github', repo: 'acme/panel' },
+        { source: 'github', repo: 'Acme/Panel', ref: 'preview' },
+        { source: 'git', url: 'https://github.com/acme/panel.git' },
+        { source: 'git', url: 'https://github.com/acme/panel/' },
+        { source: 'git', url: 'ssh://git@github.com/acme/panel.git' },
+        { source: 'git', url: 'git@github.com:acme/panel.git' },
+      ]) {
+        const text = listing({ other: { source: 'github', repo: 'acme/other' }, 'any-name': source });
+        assert.equal(hostPlugin.marketplaceFrom?.(text, ['acme/panel']), 'any-name', JSON.stringify(source));
+      }
+    });
+
+    it("goes by the order of the repositories, not the list's", () => {
+      const text = listing({ old: { source: 'github', repo: 'acme/old-panel' }, now: { source: 'github', repo: 'acme/panel' } });
+      assert.equal(hostPlugin.marketplaceFrom?.(text, ['acme/panel', 'acme/old-panel']), 'now');
+      assert.equal(hostPlugin.marketplaceFrom?.(text, ['acme/old-panel', 'acme/panel']), 'old');
+      assert.equal(hostPlugin.marketplaceFrom?.(text, ['acme/gone', 'acme/old-panel']), 'old');
+    });
+
+    it('finds none for another repository, the same name on another git host, a local folder, a catalog url or a list of another shape', () => {
+      for (const text of [
+        listing({ panel: { source: 'github', repo: 'acme/panel-two' } }),
+        listing({ panel: { source: 'git', url: 'https://git.example.test/acme/panel.git' } }),
+        listing({ panel: { source: 'directory', path: '/work/acme/panel' } }),
+        listing({ panel: { source: 'url', url: 'https://example.test/acme/panel' } }),
+        '{}',
+        '[]',
+        'not json',
+      ]) {
+        assert.equal(hostPlugin.marketplaceFrom?.(text, ['acme/panel']), undefined, text);
+      }
     });
   });
 

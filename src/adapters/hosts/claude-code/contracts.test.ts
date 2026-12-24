@@ -19,6 +19,7 @@ import {
   type TranscriptWorld,
   type UsageWorld,
   type WorldInstall,
+  type WorldMarketplace,
   type WorldIdentity,
 } from '../../../conformance/index.ts';
 import { isStringArray, recordField, stringField, type JsonRecord, type RateWindow } from '../../../plugin-api/index.ts';
@@ -162,8 +163,8 @@ function scopeOf(reach: WorldInstall['reach']): { scope: string; projectPath?: s
 }
 
 /** A marketplace on GitHub as Claude Code records it, its `ref` only when it follows a branch of its own. */
-function githubSource(name: string, ref: string | undefined): JsonRecord {
-  return { source: 'github', repo: `acme/${name}`, ...(ref === undefined ? {} : { ref }) };
+function githubSource({ name, ref, repository }: WorldMarketplace): JsonRecord {
+  return { source: 'github', repo: repository ?? `acme/${name}`, ...(ref === undefined ? {} : { ref }) };
 }
 
 /** The choice `/plugin` or a person's own edit writes on a marketplace's entry; no field where nobody chose. */
@@ -191,17 +192,17 @@ const pluginWorld: PluginWorld = {
   marketplaces: (entries) =>
     JSON.stringify(
       Object.fromEntries(
-        entries.map(({ name, source, ref, autoUpdate }) => [
-          name,
-          source.kind === 'directory'
-            ? { source: { source: 'directory', path: source.path }, installLocation: source.path, lastUpdated: AT }
-            : { source: githubSource(name, ref), installLocation: source.installLocation, lastUpdated: AT, ...autoUpdateField(autoUpdate) },
+        entries.map((entry) => [
+          entry.name,
+          entry.source.kind === 'directory'
+            ? { source: { source: 'directory', path: entry.source.path }, installLocation: entry.source.path, lastUpdated: AT }
+            : { source: githubSource(entry), installLocation: entry.source.installLocation, lastUpdated: AT, ...autoUpdateField(entry.autoUpdate) },
         ]),
       ),
     ),
   settings: (entries) => ({
     theme: 'dark',
-    extraKnownMarketplaces: Object.fromEntries(entries.map(({ name, ref, autoUpdate }) => [name, { source: githubSource(name, ref), ...autoUpdateField(autoUpdate) }])),
+    extraKnownMarketplaces: Object.fromEntries(entries.map((entry) => [entry.name, { source: githubSource(entry), ...autoUpdateField(entry.autoUpdate) }])),
   }),
   cacheRoot: (marketplace, plugin, version) => `${PLUGINS_FOLDER}/cache/${marketplace}/${plugin}/${version}`,
   pluginsFolder: PLUGINS_FOLDER,
