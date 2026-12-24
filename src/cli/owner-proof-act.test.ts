@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { KitConfig } from '../config/types.ts';
 import { teamPaths } from '../core/home.ts';
 import { hostIdFile } from '../core/host-id.ts';
-import { parseLedger } from '../owner-proof/nonce-store.ts';
+import { ledgerText, parseLedger } from '../owner-proof/nonce-store.ts';
 import type { PinnedKey } from '../owner-proof/pin.ts';
 import { NO_OWNER_PROOF, unprovedOwnerProof, type OwnerProofAdapter, type OwnerProofAdapters } from '../owner-proof/port.ts';
 import type { ProveRefusal } from '../owner-proof/prove.ts';
@@ -15,7 +15,7 @@ import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { challengeCode } from '../owner-proof/challenge.ts';
 import { readOwnerActs } from '../owner-acts/log.ts';
-import { ownerProofReader, proveOwnerAct, proveRefusalText, recordOwnerAct, shownActLines, teamProofState, type OwnerAct, type OwnerProofRuntime } from './owner-proof-act.ts';
+import { ownerProofLedger, ownerProofReader, proveOwnerAct, proveRefusalText, recordOwnerAct, shownActLines, teamProofState, type OwnerAct, type OwnerProofRuntime } from './owner-proof-act.ts';
 
 const KIT = '/kit';
 const PATHS = teamPaths(KIT, 'app', undefined);
@@ -149,10 +149,32 @@ describe('recordOwnerAct (T7521)', () => {
     assert.deepEqual(readOwnerActs(r.files.get(PATHS.ownerActs) ?? ''), [{ kind: 'act', line: { at: new Date(AT).toISOString(), act: ACT.act, ownerProof: outcome.record } }]);
   });
 
+  it("keeps the act beside its nonce in the ledger, so a line the log loses later shows", async () => {
+    const r = rig();
+    const config = configOf([await pinOf(r.adapter)]);
+    const outcome = await proveOwnerAct(r.runtime, PATHS, config, await teamProofState(r.runtime, PATHS, config), ACT);
+    if (outcome.kind !== 'proved') throw new Error(JSON.stringify(outcome));
+    const { challenge } = outcome.record;
+    assert.deepEqual(await ownerProofLedger(r.runtime, PATHS, config).keptActs(), [], 'a proved act is kept only once its line is written');
+    await recordOwnerAct(r.runtime, PATHS, config, { at: AT, act: ACT.act, outcome });
+    assert.deepEqual(await ownerProofLedger(r.runtime, PATHS, config).keptActs(), [{ nonce: challenge.nonce, issuedAt: challenge.issuedAt, act: ACT.act }]);
+  });
+
+  it('writes the line before the ledger keeps the act, so a run that stops between them reads as no lost line', async () => {
+    const r = rig();
+    const config = configOf([await pinOf(r.adapter)]);
+    const outcome = await proveOwnerAct(r.runtime, PATHS, config, await teamProofState(r.runtime, PATHS, config), ACT);
+    if (outcome.kind !== 'proved') throw new Error(JSON.stringify(outcome));
+    await r.files.write(PATHS.ownerProofNonces, ledgerText([]));
+    await assert.rejects(recordOwnerAct(r.runtime, PATHS, config, { at: AT, act: ACT.act, outcome }), /only an act that spent its nonce is kept/);
+    assert.equal(readOwnerActs(r.files.get(PATHS.ownerActs) ?? '').length, 1);
+  });
+
   it('writes nothing for an act run with the proof off', async () => {
     const r = rig();
     await recordOwnerAct(r.runtime, PATHS, testConfig(), { at: AT, act: ACT.act, outcome: { kind: 'off' } });
     assert.equal(r.files.get(PATHS.ownerActs), undefined);
+    assert.equal(r.files.get(PATHS.ownerProofNonces), undefined);
   });
 });
 

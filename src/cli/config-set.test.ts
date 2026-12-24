@@ -265,6 +265,27 @@ describe("config set of an owner-gated key with the owner's proof (T5900 S4)", (
     assert.equal(world.prompts.length, 1, 'a signed value asks no gesture');
   });
 
+  it('signs a key back at its default as it stands once the act that unset it is gone from the log (T7521)', async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world);
+    const log = join(TEAM_HOME, 'state', 'owner-acts.jsonl');
+    const unset = ['config', 'set', 'budget.targetPct', '--unset', '--yes'];
+    assert.equal((await kit.run(['config', 'set', 'budget.targetPct', '90', '--yes'], options)).code, EXIT.ok);
+    const beforeUnset = kit.files.get(log) ?? '';
+    kit.clock.advance(60_000);
+    assert.equal((await kit.run(unset, options)).code, EXIT.ok);
+    assert.match((await kit.run(unset, options)).stdout[0] ?? '', /^UNCHANGED budget\.targetPct /);
+    assert.equal(world.prompts.length, 2);
+
+    await kit.files.write(log, beforeUnset);
+    kit.clock.advance(60_000);
+    const signed = await kit.run(unset, options);
+    assert.equal(signed.code, EXIT.ok, signed.stdout.join('\n'));
+    assert.match(signed.stdout[0] ?? '', /^SIGNED budget\.targetPct .* as it stands, by the owner's key; the config is unchanged$/);
+    assert.match((await kit.run(unset, options)).stdout[0] ?? '', /^UNCHANGED budget\.targetPct /);
+    assert.equal(world.prompts.length, 3);
+  });
+
   it('refuses the write when the key changed while the gesture waited, keeping that change', async () => {
     const world = ownerProofWorld();
     let kit: CliHarness | undefined;

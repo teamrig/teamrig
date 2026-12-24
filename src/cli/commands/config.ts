@@ -29,7 +29,7 @@ import {
   type Kit,
   type LoadedConfig,
 } from '../kit.ts';
-import { ownerGateKey, teamOwnerGateWarnings } from '../owner-gate-check.ts';
+import { teamUnsignedTargets } from '../owner-gate-check.ts';
 import { proveOwnerAct, proveRefusalText, recordOwnerAct, teamProofState } from '../owner-proof-act.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { loadTree } from '../tree.ts';
@@ -288,8 +288,8 @@ function unchanged(runtime: CliRuntime, key: string, value: unknown, row: Settin
 
 /** Whether the owner gate check finds no act the owner's key signed that left `set.key` as it is (T7521). */
 async function unproven(runtime: CliRuntime, set: OwnerSet): Promise<boolean> {
-  const warnings = await teamOwnerGateWarnings(runtime, { paths: set.kit.paths, config: set.config }, async () => set.rows);
-  return warnings.some((warning) => warning.key === ownerGateKey(set.key));
+  const unsigned = await teamUnsignedTargets(runtime, { paths: set.kit.paths, config: set.config }, async () => set.rows);
+  return unsigned.has(set.key);
 }
 
 /**
