@@ -89,8 +89,8 @@ export interface ConnectorPorts {
    */
   readonly targets?: readonly string[];
   /**
-   * How a task's ref names one of the tracker's issues, both ways. Left out by a connector whose refs core reads
-   * itself (GitHub: issues/ref.ts).
+   * How a task's ref names one of the tracker's issues, both ways. Left out by a connector with no tracker, or one no
+   * task's ref names.
    */
   readonly refs?: RefCodec;
   /**
