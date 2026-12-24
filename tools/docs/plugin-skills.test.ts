@@ -223,6 +223,13 @@ describe('the review skill', () => {
     }
   });
 
+  it('sends a security hole to a private report before it says to comment on the change', () => {
+    const hole = flat.indexOf('it goes only to a private report (`teamrig skills step codehost.private-report`)');
+    const comment = flat.indexOf('**On the change**');
+    assert.ok(hole >= 0 && comment >= 0);
+    assert.ok(hole < comment, 'a reader who follows the steps in order would post the hole first');
+  });
+
   it('names only steps the registry has, and no code host, so it fits every one', () => {
     const ids = [...flat.matchAll(/`teamrig skills step ([a-z.-]+)`/gu)].map((match) => match[1] ?? '');
     assert.deepEqual(ids.filter((id) => !isStepId(id)), []);

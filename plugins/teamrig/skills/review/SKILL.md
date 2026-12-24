@@ -37,7 +37,9 @@ code host and tracker.
    - **Docs and reach**: the docs its kind of change touches are in the same change, and its reach fits where it
      lives: work any team would need goes into the shared tool, not one team's rules.
    - **Commits**: one logical change each, within the project's size rule.
-5. **Record each finding where its next reader looks.** Never only in your notes or the session's chat:
+5. **Record each finding where its next reader looks.** Never only in your notes or the session's chat. **A security
+   hole is the exception, so sort those out first**: it goes only to a private report (`teamrig skills step
+   codehost.private-report`), never in a public comment or issue; the public text names only the hardening. The rest:
    - **On the change**: a comment per finding, or one review with a comment beside each line (`teamrig skills step
      codehost.line-link`), through `teamrig issue reply <owner/name#n> --body-file <file>` where it is a comment. Each
      finding names what is wrong, why it matters and the fix, with its links: the line at the reviewed commit id,
@@ -49,9 +51,8 @@ code host and tracker.
    - **The task**: the task that follows a finding up carries the issue as its ref (`teamrig add --ref <it>`, or
      `teamrig update T<n> --ref <it>`), so the register and the thread point at each other.
 6. **Give the verdict.** Approve, ask for changes, or decline a wrong direction with the reason and the better way,
-   naming the full head commit id you reviewed. A finding of a security hole goes only to a private report
-   (`teamrig skills step codehost.private-report`), never in a public comment: the public text names only the
-   hardening.
+   naming the full head commit id you reviewed. The verdict is public too: it says of a security hole only what step 5
+   lets the public text say.
 
 ## Branches
 
