@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, realpathSync, writeSync } from 'node:fs';
+import nodeFs, { readFileSync, realpathSync, writeSync } from 'node:fs';
 import { lstat, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -462,6 +463,43 @@ export const nodeLauncherFiles: LauncherFiles = {
   },
 };
 
+const STDOUT = 1;
+
+/** Writes `bytes` from `offset` on to the file `fd` and gives how many it took, as Node's `writeSync` does. */
+export type WriteBytes = (fd: number, bytes: Uint8Array, offset: number) => number;
+
+/**
+ * Writes all of `text`, going on after a short write: half a reply is no answer a host can read, so a write that
+ * takes nothing throws.
+ */
+export function writeWhole(write: WriteBytes, fd: number, text: string): void {
+  const bytes = Buffer.from(text, 'utf8');
+  for (let offset = 0; offset < bytes.length; ) {
+    const written = write(fd, bytes, offset);
+    if (written <= 0) throw new Error('the output takes no more');
+    offset += written;
+  }
+}
+
+/**
+ * Puts a watch on `fs.writeSync` and gives whether it has written to standard output since. The guard entry answers
+ * through it, as its process may end right after, and `process.stdout.bytesWritten` counts none of that. The entry
+ * is its own module graph, so the watch sits on the one `node:fs` both load; `share` hands it to named imports.
+ */
+export function watchStdoutWrites(fs: Pick<typeof nodeFs, 'writeSync'>, share: () => void): () => boolean {
+  let wrote = false;
+  const watched = new Proxy(fs.writeSync, {
+    apply: (target, self, args: Parameters<typeof fs.writeSync>): number => {
+      const written = Reflect.apply(target, self, args);
+      if (args[0] === STDOUT && written > 0) wrote = true;
+      return written;
+    },
+  });
+  Object.assign(fs, { writeSync: watched });
+  share();
+  return () => wrote;
+}
+
 /** What a run of the launcher needs from the process it runs in. */
 export interface LauncherProcess {
   readonly argv: readonly string[];
@@ -546,6 +584,7 @@ function kitHomeOf(script: string): string {
  */
 export function processLauncher(script: string): LauncherProcess {
   const head = process.argv.slice(0, 2);
+  let wroteSync = (): boolean => false;
   return {
     argv: process.argv.slice(2),
     kitHome: kitHomeOf(script),
@@ -558,10 +597,11 @@ export function processLauncher(script: string): LauncherProcess {
     },
     writeError: (text) => process.stderr.write(text),
     writeReply: (text) => {
-      writeSync(1, text);
+      writeWhole(writeSync, STDOUT, text);
     },
-    hasReplied: () => process.stdout.bytesWritten > 0,
+    hasReplied: () => wroteSync() || process.stdout.bytesWritten > 0,
     onEnd: (fix) => {
+      wroteSync = watchStdoutWrites(nodeFs, syncBuiltinESMExports);
       const crash = (error: unknown): void => {
         process.stderr.write(`teamrig: ${error instanceof Error ? error.message : String(error)}\n`);
         process.exitCode = 1;

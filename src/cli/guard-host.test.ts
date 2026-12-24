@@ -43,6 +43,9 @@ class FakeNode {
       },
     });
 
+  /** The most bytes one write takes. */
+  takes = 1024;
+
   deps(): GuardHostDeps {
     return {
       homedir: () => '/users-folder/u',
@@ -62,8 +65,10 @@ class FakeNode {
         };
       },
       clock: { now: () => this.nowMs },
-      writeSync: (fd, written) => {
-        this.writes.push({ fd, text: written });
+      writeSync: (fd, bytes, offset) => {
+        const taken = bytes.subarray(offset, offset + this.takes);
+        this.writes.push({ fd, text: Buffer.from(taken).toString('utf8') });
+        return taken.length;
       },
       text,
     };
@@ -122,6 +127,27 @@ describe('nodeGuardHost', () => {
       { fd: 1, text: '{"ok":true}\n' },
       { fd: 2, text: 'teamrig blocked this call\n' },
     ]);
+  });
+
+  it('goes on after a short write until the whole answer is out, and throws when the output takes no more', () => {
+    const node = new FakeNode('');
+    node.takes = 5;
+    nodeGuardHost(node.deps()).write('{"ok":true}\n');
+    assert.deepEqual(node.writes.map((each) => each.text), ['{"ok"', ':true', '}\n']);
+    node.takes = 0;
+    assert.throws(() => nodeGuardHost(node.deps()).write('x'), /takes no more/u);
+  });
+
+  it('gives no block reply once any of an answer is out, but does after an error line or a write that took nothing', () => {
+    const node = new FakeNode('');
+    const host = nodeGuardHost(node.deps());
+    host.writeError('why\n');
+    node.takes = 0;
+    assert.throws(() => host.write('x'));
+    assert.equal(host.blockReply(['hook', 'x'], 'PreToolUse', 'why'), 'hook x PreToolUse why');
+    node.takes = 1024;
+    host.write('{');
+    assert.equal(host.blockReply(['hook', 'x'], 'PreToolUse', 'why'), undefined);
   });
 
   it('ends the process now on exit, and sets the code it ends with once its work drains', () => {

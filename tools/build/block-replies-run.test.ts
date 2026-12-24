@@ -21,10 +21,12 @@ const replies = hostBlockReplies(await loadShippedHosts(hostDeps().run));
 const answered = Object.entries(replies).flatMap(([host, events]) => Object.keys(events).map((event) => ({ host, event })));
 
 /** The entry script the kit home holds: it ends as the hook's name says. */
-const ENTRY = `const words = process.argv.slice(2);
+const ENTRY = `import { writeSync } from 'node:fs';
+const words = process.argv.slice(2);
 if (words.includes('crash')) process.exit(1);
 if (words.includes('refuse')) process.exit(2);
 if (words.includes('print-then-refuse')) { process.stdout.write('printed'); process.exitCode = 2; }
+if (words.includes('answer-then-throw')) { writeSync(1, '{"answer":true}\\n'); setTimeout(() => { throw new Error('late'); }, 10); }
 `;
 
 interface Ran {
@@ -113,6 +115,14 @@ describe('a block of the filled kit launcher', () => {
     for (const { host, event } of answered) {
       const printed = run(host, event, 'print-then-refuse');
       assert.deepEqual([printed.code, printed.out], [2, 'printed'], `${host} ${event}`);
+    }
+  });
+
+  it('adds no second reply to an answer written with writeSync when the hook then crashes', async () => {
+    await install();
+    for (const { host, event } of answered) {
+      const ran = run(host, event, 'answer-then-throw');
+      assert.deepEqual([ran.code, ran.out], [2, '{"answer":true}\n'], `${host} ${event}: ${ran.err}`);
     }
   });
 

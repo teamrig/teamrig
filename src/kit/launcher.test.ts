@@ -7,6 +7,7 @@ import { CLIENT_MANIFEST, clientFileHash } from '../exec/client-integrity.ts';
 import { MemoryLauncherFiles } from '../testing/memory-launcher-files.ts';
 import { kitCurrentPath, kitCurrentRecordPath, kitSourcePath, kitVersionFolder, kitVersionsFolder } from './kit-versions.ts';
 import {
+  watchStdoutWrites,
   BLOCK_REASON_MARK,
   BLOCK_REPLIES,
   type BlockReplies,
@@ -466,6 +467,31 @@ describe('the block replies', () => {
 
   it('are empty in a checkout, which no build has filled', () => {
     assert.equal(BLOCK_REPLIES.size, 0);
+  });
+});
+
+describe('watchStdoutWrites', () => {
+  it('says so once a write to standard output took bytes, and passes every write on', () => {
+    const seen: number[] = [];
+    let taken = 0;
+    const fs = {
+      writeSync: (fd: number): number => {
+        seen.push(fd);
+        return taken;
+      },
+    };
+    let shared = 0;
+    const wrote = watchStdoutWrites(fs, () => {
+      shared += 1;
+    });
+    assert.equal(shared, 1);
+    fs.writeSync(1);
+    taken = 3;
+    assert.equal(fs.writeSync(2), 3);
+    assert.equal(wrote(), false);
+    assert.equal(fs.writeSync(1), 3);
+    assert.equal(wrote(), true);
+    assert.deepEqual(seen, [1, 2, 1]);
   });
 });
 
