@@ -1214,7 +1214,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   withdraw (--what <text> | --all) [--session <id|name>]   takes this session's steps waiting for the
       host lock (queue, merge, deploy) out of its line, and those still waiting on the tasks they
       follow (queue --after) out of that wait, so a re-ordered or abandoned step leaves it:
-      --what picks those whose purpose holds the text. Each stops at its next look and runs nothing;
+      --what picks those whose purpose holds the text, or the one step in the detached run of that id.
+      Each stops at its next look and runs nothing;
       RUNNING when it took its turn first, LEFT when it left the line first, KEPT when an older
       teamrig queued it (its step runs anyway). With neither flag: lists them, REFUSED. No --session:
       $TEAMRIG_SESSION, else the session this AI CLI tab is bound to; REFUSED for another

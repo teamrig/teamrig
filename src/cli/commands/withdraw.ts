@@ -26,8 +26,17 @@ async function ownSessionOf(args: ParsedArgs, runtime: CliRuntime, kit: Kit, ros
   return session;
 }
 
-/** Which of the session's waiting steps to withdraw: `--all`, or those whose purpose holds `--what`; undefined for neither. */
-function chosenOf(args: ParsedArgs): { readonly picks: (waiter: Pick<LockWaiter, 'purpose'>) => boolean; readonly text: string | undefined } | undefined {
+/** The steps to withdraw: whether a step of this purpose, in this detached run if any, is one, and the `--what` text. */
+interface Chosen {
+  readonly picks: (purpose: string, run: string | undefined) => boolean;
+  readonly text: string | undefined;
+}
+
+/**
+ * Which of the session's waiting steps to withdraw: `--all`, or those whose purpose holds `--what` or whose detached
+ * run has it as its id; undefined for neither.
+ */
+function chosenOf(args: ParsedArgs): Chosen | undefined {
   const what = args.flags.get('what');
   const all = args.switches.has('all');
   if (what !== undefined && all) {
@@ -40,9 +49,14 @@ function chosenOf(args: ParsedArgs): { readonly picks: (waiter: Pick<LockWaiter,
     return undefined;
   }
   if (what.trim() === '') {
-    throw new UsageError("--what names text in the step's purpose, such as a queued step's label or a merge's repository");
+    throw new UsageError("--what names text in the step's purpose, such as a queued step's label or a merge's repository, or the id of its detached run");
   }
-  return { picks: (waiter) => waiter.purpose.includes(what), text: what };
+  return { picks: (purpose, run) => purpose.includes(what) || run === what, text: what };
+}
+
+/** What a step runs in: its detached run, whose process is the dispatcher every session's steps share, else its own process (T7088). */
+function runsIn(run: string | undefined, pid: number): string {
+  return run === undefined ? `(pid ${pid})` : `(detached run ${run})`;
 }
 
 function sinceText(waiter: Pick<LockWaiter, 'arrivedAt'>, zone: TimeZone): string {
@@ -55,7 +69,7 @@ function followText(waiter: FollowWaiter, zone: TimeZone): string {
 }
 
 function noneText(session: string, what: string | undefined): string {
-  return `NONE no step of ${session} waits for the host lock or on the tasks it follows${what === undefined ? '' : ` with "${what}" in its purpose`}`;
+  return `NONE no step of ${session} waits for the host lock or on the tasks it follows${what === undefined ? '' : ` with "${what}" in its purpose or as its detached run`}`;
 }
 
 /**
@@ -64,15 +78,16 @@ function noneText(session: string, what: string | undefined): string {
  */
 export function withdrawalText(withdrawal: Withdrawal, zone: TimeZone): string {
   const { waiter } = withdrawal;
+  const where = runsIn(waiter.request?.run, waiter.pid);
   switch (withdrawal.kind) {
     case 'withdrawn':
       return `WITHDRAWN ${waiter.purpose}, ${sinceText(waiter, zone)}: it stops at its next look`;
     case 'running':
-      return `RUNNING ${waiter.purpose}: it took its turn first and runs (pid ${waiter.pid})`;
+      return `RUNNING ${waiter.purpose}: it took its turn first and runs ${where}`;
     case 'left':
       return `LEFT ${waiter.purpose}: it left the line first, having run or given up`;
     case 'kept':
-      return `KEPT ${waiter.purpose}, ${sinceText(waiter, zone)}: an older teamrig queued it and runs it anyway (pid ${waiter.pid})`;
+      return `KEPT ${waiter.purpose}, ${sinceText(waiter, zone)}: an older teamrig queued it and runs it anyway ${where}`;
   }
 }
 
@@ -115,15 +130,15 @@ export async function withdraw(args: ParsedArgs, runtime: CliRuntime): Promise<E
       return EXIT.ok;
     }
     for (const waiter of waiting) {
-      runtime.out.stdout(`WAITING ${waiter.purpose}, ${sinceText(waiter, zone)} (pid ${waiter.pid})`);
+      runtime.out.stdout(`WAITING ${waiter.purpose}, ${sinceText(waiter, zone)} ${runsIn(waiter.request?.run, waiter.pid)}`);
     }
     for (const waiter of following) {
-      runtime.out.stdout(`WAITING ${waiter.purpose}, ${followText(waiter, zone)} (pid ${waiter.pid})`);
+      runtime.out.stdout(`WAITING ${waiter.purpose}, ${followText(waiter, zone)} ${runsIn(waiter.run, waiter.pid)}`);
     }
-    throw new RefusedError('name the steps to withdraw: --what <text in their purpose> or --all');
+    throw new RefusedError('name the steps to withdraw: --what <text in their purpose, or a detached run id> or --all');
   }
-  const done = await lock.withdraw(session, chosen.picks);
-  const unfollowed = await follows.withdraw(session, chosen.picks);
+  const done = await lock.withdraw(session, (waiter) => chosen.picks(waiter.purpose, waiter.request?.run));
+  const unfollowed = await follows.withdraw(session, (waiter) => chosen.picks(waiter.purpose, waiter.run));
   if (done.length === 0 && unfollowed.length === 0) {
     runtime.out.stdout(noneText(session, chosen.text));
     return EXIT.ok;
