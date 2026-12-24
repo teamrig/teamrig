@@ -428,7 +428,7 @@ export function parseBlockReplies(text: string): BlockReplies {
   return replies;
 }
 
-/** Filled by the build from each shipped host's hook bridge (tools/build/block-replies.ts); empty in a checkout. */
+/** Filled by the build from each shipped host's hook bridge (tools/build/block-replies-cli.ts); empty in a checkout. */
 const BLOCK_REPLIES_JSON = '{}';
 export const BLOCK_REPLIES: BlockReplies = parseBlockReplies(BLOCK_REPLIES_JSON);
 
