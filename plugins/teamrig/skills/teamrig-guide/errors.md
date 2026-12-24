@@ -304,7 +304,7 @@ A guard hook that cannot answer blocks the call instead of letting it through
 | Output | Fix |
 | --- | --- |
 | teamrig `blocked this call: its <hook> guard could not load (...)`, `crashed (...)`, `ended with exit <n>` or `printed something other than its JSON answer (...)` | The install is broken: update the teamrig plugin and restart the session; if that does not clear it, tell your lead. |
-| teamrig `blocked this call: its <hook> guard gave no answer within 12 s` | Retry the call; if every call times out, the host is overloaded or the guard hangs: tell your lead. |
+| teamrig `blocked this call: its <hook> guard gave no answer within <n> s` | Retry the call; if every call times out, the host is overloaded or the guard hangs: tell your lead. `<n>` is 90, less when `guards.answerSeconds` in the team config says so, and at most 12 on a hooks file an earlier teamrig setup wrote for another AI CLI: `teamrig setup hooks --host <name>` shows the rewrite that raises it, and `--yes` makes it. |
 
 ## Failures (exit 1)
 

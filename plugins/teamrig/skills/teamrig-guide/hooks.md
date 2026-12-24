@@ -1,7 +1,7 @@
 # Hooks and permissions
 
 The plugin's `hooks/hooks.json` registers thirty-one Claude Code hooks, one row each below however many events a hook runs on, and one mod ([the /teamrig command](#the-mod-the-teamrig-command), [the refresh's /clear](#the-mod-the-refreshs-clear), [the reload after an install](#the-mod-the-reload-after-an-install), [the wake on urgent work](#the-mod-the-wake-on-urgent-work), [the update notice](#the-mod-the-update-notice)). Each runs
-`node <plugin>/dist/cli/main.js hook <name>` with a 15 second timeout (`hook refresh-wake` 30, `hook tool-end` 5); the `PreToolUse` guards that can refuse a call run `node <plugin>/dist/cli/guard-main.js hook <name>`, those of one tool call together as `hook guards <name> ...` in one process, with the allows and the picker guard of a shell line (one run on a shell line, not four), which blocks the call when the guard [cannot answer](#a-guard-that-cannot-answer). The `PostToolUse` hooks of one tool call run together too, as `hook after <name> ...` in one `main.js` process (one run after a shell line, not three), each answering as it does alone; `hook tool-end` stays its own process on every call. While a [teamrig serve](commands.md#teamrig-serve) runs, both scripts first ask it to run a guard, an allow, an `after` set, `tool-end` or `tab-status` with its modules already loaded, and run the hook themselves, as before, when it is not running or does not answer, signed, within 3.5 seconds; a hook that changes a session's state once, or a line with `--host-event`, always runs in its own process. A hook waiting on a file lock another tab holds gives up 3 seconds before its time limit (a guard: before its runner's 12 seconds), even under a longer `lock.waitMs`, so it still answers. Outside a project tied to a team (no `$TEAMRIG_TEAM` and no `.teamrig.json`)
+`node <plugin>/dist/cli/main.js hook <name>` with a 60 second timeout (`hook refresh-wake` 30, the `SessionEnd` hooks 15, `hook tool-end` 5), so a hook still finishes on a slow or overloaded machine; the `PreToolUse` guards that can refuse a call run `node <plugin>/dist/cli/guard-main.js hook <name>`, those of one tool call together as `hook guards <name> ...` in one process, with the allows and the picker guard of a shell line (one run on a shell line, not four), which blocks the call when the guard [cannot answer](#a-guard-that-cannot-answer). The `PostToolUse` hooks of one tool call run together too, as `hook after <name> ...` in one `main.js` process (one run after a shell line, not three), each answering as it does alone; `hook tool-end` stays its own process on every call. While a [teamrig serve](commands.md#teamrig-serve) runs, both scripts first ask it to run a guard, an allow, an `after` set, `tool-end` or `tab-status` with its modules already loaded, and run the hook themselves, as before, when it is not running or does not answer, signed, within 3.5 seconds; a hook that changes a session's state once, or a line with `--host-event`, always runs in its own process. A hook waiting on a file lock another tab holds gives up 12 seconds into its run (a guard 9, `hook refresh-wake` 27, `hook tool-end` 2), even under a longer `lock.waitMs`, so it still answers. Outside a project tied to a team (no `$TEAMRIG_TEAM` and no `.teamrig.json`)
 they all stay silent, but `hook restore-track` and `hook tool-end` still record the session ([the restore tracker](#every-session-the-restore-tracker)) and `hook missing-cli` still answers a shell that [no longer finds the bare command](#after-a-shell-call-the-cli-by-its-path).
 Each hook line names the host it runs in with `--host <id>` after the hook's name (`hook stop --host claude-code`), so a team mixing hosts loads each session's own ports. A host whose hook JSON does not name its event (Antigravity's) also passes `--host-event <Event>`, as in `hook stop --host antigravity-cli --host-event Stop`. The `Flags: none.` lines below count neither: every command takes `--host`, and `--host-event` is the host's, not the hook's.
 When the team's `hosts` does not list the host a hook line names (a team made after `setup hooks`, or a second team on the machine), `hook session-start` says so once in the host's reply, naming the `hosts` line to add before a new session; the other hooks end cleanly and write nothing, and the guards still refuse, run alone or together as `hook guards`, so every tool call stays blocked until the team lists the host.
@@ -471,7 +471,7 @@ days ago (14 by default, 0 to 365) or with a known advisory is refused. What it 
 (`chalk@^5`), a git, URL or GitHub source, a package only known when the line runs, `--before`, and an update with no
 exact version. `npm ci`, an install with no names, and a local folder or tarball install what the lockfile or the
 project holds, so they run as usual. The guard asks the public registry (`registry.npmjs.org`) within 10 s, every
-request together, inside the hook's 15 s; a registry it cannot ask in time vouches for nothing, so the install is
+request together; a registry it cannot ask in time vouches for nothing, so the install is
 refused. The reason: "teamrig package guard: this install is not vetted: typescript@5.9.3: published 2 days ago
 (2026-10-18), inside the 14-day cooldown. Install an exact version published at least 14 days ago with no known
 advisory (`npm view <name> time` lists when each version was published). [packageGuard.installs]"
@@ -2384,7 +2384,7 @@ decisions, ends its turn on blue; an ordinary turn end stays green.
 `hook tab-status` sets it at every event but `Stop`, whose `hook stop` sets it with its own output, so each event
 has one writer. It works in any tab of the team, a tab that is no session of it too, and prints nothing outside a
 team, with either switch off, or on any error. It reads Claude Code's switch before any file, so with it off the
-hook costs only a Node start per event; its timeout is 15 seconds. A background command or a monitor still running
+hook costs only a Node start per event; its timeout is 60 seconds (15 at `SessionEnd`). A background command or a monitor still running
 leaves the tab green: only a helper keeps it yellow.
 
 ## Every turn: the turn log
@@ -2427,10 +2427,17 @@ thread and blocks the call (exit 2) when the guard:
 
 - cannot load, from a missing or broken file of the install;
 - throws, leaves an error unhandled, or its thread ends;
-- gives no answer within 12 seconds, under the hooks' 15 second timeout, so the runner answers before Claude Code
+- gives no answer within 90 seconds, under its hook line's 120 second timeout, so the runner answers before Claude Code
   lets the call through. This holds for a guard stuck in work that never waits, such as an endless loop: the guard
   runs on its own thread, so the runner's clock keeps running;
 - ends with an exit code but 0 or 2, or prints something other than its one JSON answer.
+
+The 90 seconds stand on the hook line itself (`--answer-within 90`), beside the timeout they must stay under. A line
+without that flag, as a hooks file an earlier teamrig setup wrote for another AI CLI has it, keeps 12 seconds under its
+15 second timeout until `teamrig setup hooks --host <name> --yes` writes the file again. `guards.answerSeconds` in
+the team config (5 to 90, 90 by default,
+the owner's key) blocks a call sooner: it counts from the guard's start and only ever shortens the line's limit. Until
+the guard has read the config, the line's own limit is the one that holds.
 
 The runner runs nothing but a hook: its words must be exactly `hook <name>`, or `hook guards <name> ...` naming each
 hook once, all of them hooks that can run in a set (the eight guards before `cold-send` above, `picker-guard`,
@@ -2447,9 +2454,9 @@ reason; else any allow; and every guard's notes are kept. A guard of the set tha
 (`its <name> guard crashed (...)`), whatever the others said; `picker-guard`, `readonly-allow` and `route-allow`
 print nothing on an error when they run alone, so in a set their throw is no answer and the others decide.
 `sandbox-writer` answers last, only once every other guard answered and none refused, so it never runs a line another
-guard would stop; its throw refuses the call. The 12
-seconds are the set's, and its block line names every hook in it (`its guards push-guard, ... and route-allow gave
-no answer within 12 s`). A hooks file written by an earlier teamrig, with a line per guard, still runs.
+guard would stop; its throw refuses the call. The time
+limit is the set's, and its block line names every hook in it (`its guards push-guard, ... and route-allow gave
+no answer within 90 s`). A hooks file written by an earlier teamrig, with a line per guard, still runs.
 
 The model then reads `teamrig blocked this call: its <hook> guard <what went wrong>, and a guard that cannot answer
 must not let a call through. Fix: ...` ([errors](errors.md#a-blocked-tool-call)). So a broken install blocks every

@@ -27,7 +27,7 @@ export interface Leak {
   readonly fixtures: ReadonlySet<string>;
 }
 
-/** How long the redactor waits for another tab's rotation filing: the hook has 15 s, and its redaction must not wait on this. */
+/** How long the redactor waits for another tab's rotation filing: the hook's time is limited, and its redaction must not wait on this. */
 const LOCK_WAIT_MS = 3_000;
 
 const every = (leak: Leak, problem: string): readonly Rotation[] => leak.kinds.map((kind) => ({ kind, problem }));
