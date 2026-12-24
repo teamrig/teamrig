@@ -33,7 +33,8 @@ export const NO_INSTALL_FIELDS: readonly string[] = [
   'description', 'keywords', 'author', 'contributors', 'maintainers', 'license', 'homepage', 'repository', 'bugs', 'funding',
 ];
 
-function parseManifest(text: string): JsonRecord | undefined {
+/** A package.json as a record; undefined when the text is not one. */
+export function parseManifest(text: string): JsonRecord | undefined {
   try {
     const parsed: unknown = JSON.parse(text);
     return isRecord(parsed) ? parsed : undefined;
@@ -42,7 +43,8 @@ function parseManifest(text: string): JsonRecord | undefined {
   }
 }
 
-function scriptsOf(manifest: JsonRecord): JsonRecord {
+/** The scripts of a package.json; none when it has no `scripts` record. */
+export function scriptsOf(manifest: JsonRecord): JsonRecord {
   const scripts = manifest['scripts'];
   return isRecord(scripts) ? scripts : {};
 }
