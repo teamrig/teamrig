@@ -25,8 +25,8 @@ const SET_ONLY: ReadonlyMap<string, string> = new Map([
 /** The PreToolUse hooks left on the plain CLI, each with why failing open is its safe side. */
 const UNWRAPPED: ReadonlyMap<string, string> = new Map([['tab-status', 'paints the tab title; it never answers for a call']]);
 
-/** Node.js starting and loading the runner before its time limit starts counting. */
-const START_MARGIN_MS = 2_000;
+/** Node.js starting and loading the runner before its time limit starts counting: long, as a loaded host needs many seconds for it. */
+const START_MARGIN_MS = 20_000;
 
 interface ManifestHook {
   readonly event: string;

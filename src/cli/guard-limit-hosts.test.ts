@@ -7,8 +7,10 @@ import { buildRouting } from '../adapters/hosts/opencode/routing.ts';
 import type { HookLauncher } from '../plugin-api/index.ts';
 import { GUARD_LIMIT_MS, guardLimitMs } from './guard-runner.ts';
 
-/** Node.js, and on some hosts the kit launcher, starting before the runner's own limit counts. */
-const START_MARGIN_MS = 2_000;
+/** Node.js, and on some hosts the kit launcher, starting before the runner's own limit counts: long, as a loaded host needs many seconds for it. */
+const START_MARGIN_MS = 20_000;
+/** The margin a line an earlier setup wrote must still have: its timeout leaves room for no more. */
+const EARLIER_START_MARGIN_MS = 2_000;
 /** The timeout, in seconds, that hooks files written before T7817 give a guard line, which names no limit. */
 const EARLIER_TIMEOUT_SECONDS = 15;
 
@@ -91,7 +93,7 @@ describe("a guard's answer limit on each host that gets its hook lines from hook
       assert.equal(lines.length, 1);
       for (const { words, timeoutMs } of lines) {
         assert.equal(guardLimitMs(words), GUARD_LIMIT_MS);
-        assert.ok(timeoutMs >= GUARD_LIMIT_MS + START_MARGIN_MS, `timeout ${timeoutMs} ms`);
+        assert.ok(timeoutMs >= GUARD_LIMIT_MS + EARLIER_START_MARGIN_MS, `timeout ${timeoutMs} ms`);
       }
     });
   }
