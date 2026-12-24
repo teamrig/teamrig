@@ -32,6 +32,11 @@ async function twoTasks(config: JsonRecord = TEAM): Promise<CliHarness> {
   return kit;
 }
 
+/** The line of task `id`'s move to team web, a minute after the harness clock's start. */
+function movedLine(id: string): string {
+  return toJsonlLine({ v: EVENT_VERSION, type: 'moved', id, at: '2030-01-08T10:01:00.000Z', by: 'lead', to: 'web' });
+}
+
 /** Every file's text but the act log, which keeps a no-op run too, to show a run wrote nothing. */
 function contents(kit: CliHarness): Record<string, string | undefined> {
   return Object.fromEntries(teamDataOf(kit.files));
@@ -119,6 +124,33 @@ describe('teamrig compact', () => {
     assert.deepEqual(ids((await kit.run(['list', '--status', 'all'], AS_ALPHA)).stdout), ['T1', 'T2']);
     assert.deepEqual(ids((await kit.run(['list', '--status', 'done'], AS_ALPHA)).stdout), ['T1']);
     assert.match((await kit.run(['show', 'T1'], AS_ALPHA)).stdout.join('\n'), /Old plan/);
+  });
+
+  it('counts tasks that moved to another team as retired on both sides of its history check (#3326)', async () => {
+    const kit = await twoTasks();
+    for (const title of ['Web plan', 'Web fix']) {
+      assert.equal((await kit.run(['add', '--title', title, '--description', 'what and why', '--priority', 'p2'], AS_ALPHA)).code, EXIT.ok);
+    }
+    await kit.files.append(EVENTS_PATH, movedLine('T3') + movedLine('T4'));
+    kit.clock.advance((RETAIN_DAYS + 1) * MS_PER_DAY);
+    const first = await kit.run(['compact'], AS_ALPHA);
+    assert.deepEqual([first.code, first.stdout[2], first.stderr], [EXIT.ok, 'TASKS 1 kept (1 unchanged, 0 changed), 3 retired now, 0 before', []]);
+    assert.equal((await kit.run(['add', '--title', 'Next plan', '--description', 'what and why', '--priority', 'p2'], AS_ALPHA)).code, EXIT.ok);
+    const dry = await kit.run(['compact', '--dry-run'], AS_ALPHA);
+    assert.deepEqual([dry.code, dry.stdout[2], dry.stderr], [EXIT.ok, 'TASKS 2 kept (2 unchanged, 0 changed), 0 retired now, 3 before', []]);
+  });
+
+  it('refuses a working set that still holds a task the history says moved to another team (#3326)', async () => {
+    const kit = await twoTasks();
+    assert.equal((await kit.run(['compact'], AS_ALPHA)).code, EXIT.ok);
+    const stale = kit.files.get(PATHS.snapshot) ?? '';
+    await kit.files.append(EVENTS_PATH, movedLine('T2'));
+    kit.clock.advance(MS_PER_DAY);
+    assert.equal((await kit.run(['compact'], AS_ALPHA)).code, EXIT.ok);
+    await kit.files.write(PATHS.snapshot, stale.replace('"covered":1', '"covered":2'));
+    const refused = await kit.run(['compact', '--dry-run'], AS_ALPHA);
+    assert.equal(refused.code, EXIT.failed);
+    assert.match(refused.stderr.join('\n'), /T2 moved to web in the history and is still in the working set/);
   });
 
   it('has a read that skips a damaged snapshot name the snapshot and why, not an unreadable line of the log (#2584)', async () => {
