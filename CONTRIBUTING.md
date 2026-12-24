@@ -288,7 +288,7 @@ dependency review, which reads GitHub's dependency graph ([Security checks](#sec
   Claude Code: without it on the `PATH`, light checks skip them with a printed note and record only the checks that
   ran; a maintainer's full checks (`npm run check`, which still refuse without it) run them. A light pass is recorded
   apart (`local-ci/light/<tree>.json`), never taken for a full or a short one; a full pass counts as a light one. A change
-  to the gate itself (the paths listed under the short checks) runs every check instead, as it does there. A push
+  to the gate itself (the paths listed under the short checks) adds the gate's specs, as it does there. A push
   to your fork counts as one to the repository it forks: a remote named `<you>/<repo>` takes the checks of the one
   listed repository with that name, since its pull request runs that repository's required CI. A push
   to `main`, and a repository with the `local` gate, run every check as above.
@@ -299,7 +299,11 @@ dependency review, which reads GitHub's dependency graph ([Security checks](#sec
   `npm test` runs: the plugin's mod specs run in `claude plugin test`, part of the full checks. A change to the gate
   itself (`.githooks/`, `.github/`, `tools/ci/`, `tools/ship/`, the tools its checks run or import: `tools/lib/`,
   `tools/scrub/`, `tools/dco/` and `tools/build/`, `src/push-guard/`, `package.json`, the lockfile or a
-  `tsconfig*.json`) runs every check instead. `tools/ship/ship.ts --merge` proves the tree the same way in place of the typecheck,
+  `tsconfig*.json`) adds the build and the gate's specs: every spec under those tools folders and `src/push-guard/`,
+  and every other spec that imports a changed gate file or names it by its path (`.github/workflows/ci.yml` from the
+  root, or from the spec's own folder), plus the plugin's tests when `tools/build/`, the package or a tsconfig changed,
+  as CI never runs them. The whole suite with its coverage gate stays with required CI, which runs it on every OS for
+  any gate change (T7839). `tools/ship/ship.ts --merge` proves the tree the same way in place of the typecheck,
   coverage gate and full run, then pushes and merges once the required CI checks pass, so the merge holds the ship
   slot only for those steps. A short pass is recorded apart (`local-ci/short/<tree>.json`), never taken for a full
   one; a full pass counts as a short one. A run without `--merge`, and every repository left at `"full"`, run every

@@ -66,7 +66,8 @@ own on top of it.
   run take the short checks (scrub, DCO, size rule, commit subjects, typecheck, the changed files' specs) and
   leave the whole suite to required CI; a spec only a changed file's neighbour misses fails there, not here. A change
   to the gate itself (hooks, workflows, `tools/ci`, `tools/ship`, `tools/lib`, `tools/scrub`, `tools/dco`,
-  `tools/build`, the push guard, the package or a tsconfig) runs every check.
+  `tools/build`, the push guard, the package or a tsconfig) adds the build, the specs of those folders and every
+  spec that imports or reads a changed gate file, and the plugin tests for a build input; the whole suite stays with CI.
 - A missing sign-off: `git commit --amend -s` for the last commit; the `commit-msg` hook from `npm run setup` catches
   it before the push.
 - A branch you pushed yourself gets no pull request from your own gh login: only the ship token may open one. Run
