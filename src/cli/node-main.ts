@@ -12,6 +12,7 @@ import { nodeFolderSignals } from '../core/folder-signals.ts';
 import { GIT_TREES } from '../delivery/git-tree.ts';
 import { nodeHostCpu } from '../delivery/cpu.ts';
 import { nodeHostMemory } from '../delivery/memory.ts';
+import { NODE_PRIORITIES, raiseToNormal } from '../delivery/priority.ts';
 import { nodeProcessSharing, sharedHostMemory } from '../delivery/shared-processes.ts';
 import { launchingShellsOf, nodeEvery, starterWatch } from '../delivery/starter-watch.ts';
 import { idleSleep, realSleep, systemClock } from '../core/lock.ts';
@@ -139,6 +140,9 @@ export async function nodeRuntimeOf(entry: NodeEntry, context: NodeProcessContex
   const { env, cwd, cmdShimLine } = context;
   // A program the run starts without its own environment or folder takes the run's, not the running process's.
   const runnerFor = (timeoutMs: number, maxBytes?: number): ProgramRunner => nodeProgramRunner(timeoutMs, maxBytes, { env, cwd });
+  // Windows' key read starts PowerShell and compiles, which a queued step's below-normal priority starves on a busy host.
+  const started = process.platform === 'win32' ? { started: (pid: number) => raiseToNormal(NODE_PRIORITIES, pid) } : {};
+  const runCredentialTool = nodeProgramRunner(CREDENTIAL_TIMEOUT_MS, undefined, { env, cwd, ...started });
   const sessionProcesses = nodeSessionProcesses({ parentPid: context.parentPid, run: runnerFor(LOOKUP_TIMEOUT_MS) });
   const hostPrograms = runnerFor(HOST_PROGRAM_TIMEOUT_MS);
   const host = await loadHostPorts(hostPrograms);
@@ -202,11 +206,11 @@ export async function nodeRuntimeOf(entry: NodeEntry, context: NodeProcessContex
     run: runnerFor(CONNECTOR_RUN_TIMEOUT_MS, CONNECTOR_RUN_MAX_BYTES),
     terminalPrograms: deferred.terminalPrograms,
     terminalHosts: deferred.terminalHosts,
-    credentials: systemCredentials(process.platform, runnerFor(CREDENTIAL_TIMEOUT_MS)),
+    credentials: systemCredentials(process.platform, runCredentialTool),
     keys: {
       keeper: systemCredentialKeeper(
         process.platform,
-        runnerFor(CREDENTIAL_TIMEOUT_MS),
+        runCredentialTool,
         processStoreWriters(process, NODE_PATH_PROBE),
       ),
       terminal: nodeTerminal(process.stdin, process.stdout),

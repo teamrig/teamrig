@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { constants } from 'node:os';
-import { lowerStep, NODE_PRIORITIES, STEP_PRIORITY, type Priorities } from './priority.ts';
+import { nodeProgramRunner } from '../core/program-runner.ts';
+import { lowerStep, NODE_PRIORITIES, raiseToNormal, STEP_PRIORITY, type Priorities } from './priority.ts';
 
 /** Priorities held in a map, each `set` recorded; `fail` makes a read or a set throw as the system does. */
 class FakePriorities implements Priorities {
@@ -30,6 +31,48 @@ class FakePriorities implements Priorities {
     this.held.set(pid, priority);
   }
 }
+
+describe('raiseToNormal', () => {
+  const { PRIORITY_ABOVE_NORMAL, PRIORITY_BELOW_NORMAL, PRIORITY_NORMAL } = constants.priority;
+
+  it('raises a program that inherited a lower priority, and leaves one at normal or above', () => {
+    const priorities = new FakePriorities(new Map([[41, PRIORITY_BELOW_NORMAL], [42, PRIORITY_NORMAL], [43, PRIORITY_ABOVE_NORMAL]]));
+    for (const pid of [41, 42, 43]) {
+      raiseToNormal(priorities, pid);
+    }
+    assert.deepEqual(priorities.sets, [[41, PRIORITY_NORMAL]]);
+  });
+
+  it('leaves a program at its priority, without failing it, when the system cannot read or set it', () => {
+    for (const failing of ['of', 'set'] as const) {
+      const priorities = new FakePriorities(new Map([[41, PRIORITY_BELOW_NORMAL]]));
+      priorities.failing = failing;
+      assert.doesNotThrow(() => raiseToNormal(priorities, 41));
+      assert.deepEqual(priorities.sets, []);
+    }
+  });
+
+  // POSIX lets no process without privilege raise a priority, and only Windows' key read asks for it.
+  if (process.platform === 'win32') {
+    it('runs a program at normal under a below-normal parent, as a queued step\'s key read is', async () => {
+      const own = NODE_PRIORITIES.of(process.pid);
+      const print = ['-e', 'process.stdin.once("data", () => { process.stdout.write(String(require("node:os").getPriority())); process.stdin.destroy(); })'];
+      const request = { program: process.execPath, args: print, input: 'go' };
+      NODE_PRIORITIES.set(process.pid, STEP_PRIORITY);
+      try {
+        const started = (pid: number): void => raiseToNormal(NODE_PRIORITIES, pid);
+        const [raised, inherited] = await Promise.all([
+          nodeProgramRunner(60_000, undefined, { started })(request),
+          nodeProgramRunner(60_000)(request),
+        ]);
+        assert.equal(raised.stdout, String(PRIORITY_NORMAL));
+        assert.equal(inherited.stdout, String(STEP_PRIORITY));
+      } finally {
+        NODE_PRIORITIES.set(process.pid, own);
+      }
+    });
+  }
+});
 
 describe('lowerStep', () => {
   it('is below normal priority, so the owner’s apps win the CPU', () => {
