@@ -16,9 +16,12 @@ export function outboundKeyPrefix(kind: OutboundKind, id: string): string {
   return `teamrig-${kind}-${id}`;
 }
 
-/** The lower-case host of `url`, or undefined when it does not parse. */
+/**
+ * The lower-case host of `url`, or undefined when it does not parse. A port other than the scheme's own is part of
+ * it, so a listed host on another port, which may be another server, is no listed host.
+ */
 function hostOf(url: string): string | undefined {
-  return URL.canParse(url) ? new URL(url).hostname.toLowerCase() : undefined;
+  return URL.canParse(url) ? new URL(url).host.toLowerCase() : undefined;
 }
 
 /** `http` held to `hosts` for a `kind` connector: a request to any other host is a failed result, sent nowhere. */
