@@ -1771,7 +1771,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       design note and that adds no decision record to docsFolder/decisions/, from
       delivery.schedule.queueCutoffUtc to midnight UTC and in the
       resetBlackoutHours before the weekly token reset; waits up to delivery.wait.maxMinutes for
-      deploy freezes on its deploysOnPush targets and for the host lock (longer while its line moves), rebases, runs the
+      deploy freezes on its deploysOnPush targets and for the host lock (longer while its line moves), rebases, REFUSES
+      a package-lock.json that brings in a license the team's licenses do not allow, runs the
       dependencyCheck on a dependency change (REFUSED unless it exits 0), while the owner proof is
       not off REFUSES a branch whose t<n> task waited on approval:<owner> unless the owner's signed
       approve still verifies and its commit's work is what lands, where reviewGate holds a

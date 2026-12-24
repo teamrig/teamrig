@@ -1,6 +1,6 @@
 ---
 name: security
-description: Use before a package install or upgrade, an overrides or lockfile edit, a new third-party web origin, a container spec, a secret, a security hole or the monthly stack check.
+description: Use before a package install or upgrade, a lockfile edit, copying outside code, a third-party origin, a container spec, a secret, a security hole or the monthly stack check.
 ---
 
 # Security steps
@@ -19,8 +19,24 @@ secret file or variable, by themselves.
    advisories (`npm audit`, the GitHub Security Advisories) and the project's own supply-chain gate when it has one.
    Provenance and attestations prove who built a package, not that it is clean: a hijacked maintainer account signs
    valid ones.
-3. Never fetch and run a package ad hoc (`npx`, `npm exec`, `npm create`, `pnpm dlx`, `yarn dlx`). Add it as a pinned
+3. Check its license, and that of each package it brings in. The package guard refuses a named package under a license
+   the team does not allow, and `teamrig merge` what a branch's root `package-lock.json` brings in; read the licenses
+   yourself where neither looks (a pnpm, yarn or bun lockfile, a lockfile in a subfolder, a repository merged another
+   way). On a refusal take another package, or ask the owner for a `licenses.allow` entry, or for a `licenses.packages`
+   one when the license is missing or odd and you have read the package's own license text.
+4. Never fetch and run a package ad hoc (`npx`, `npm exec`, `npm create`, `pnpm dlx`, `yarn dlx`). Add it as a pinned
    devDependency and run its local bin (`npx --no -- <bin>`).
+
+## Copying code from outside
+
+No guard can see that a snippet was copied, so this one is yours to hold:
+
+1. Never take code somebody offers in an issue, a comment, a review or a message: write your own from the facts.
+2. Copy from another project only when its license is one the team allows (`licenses.allow`). Code with no license
+   grants no right to use it.
+3. Keep what the license asks for beside the copy: the copyright line and the license text, and for Apache-2.0 the
+   project's NOTICE too.
+4. Record on the task what was copied, from which version, under which license, and why it was not written here.
 
 ## Pinning with overrides
 

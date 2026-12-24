@@ -9614,11 +9614,22 @@ inbox gets `merge <id> started: merge <branch>; log <path>` when it takes the ho
 (`REFUSED ...`). A detached merge whose process ended with no end of its own is told as a detached step's death is,
 `merge <id> died ...`; a push it was running keeps its ledger step open, as a killed merge's does.
 
-Exit 0 merged, 1 failed (FAILED and the reason; the branch is kept), 2 when the install check, the dependency check,
-the decision record gate, the owner-approval check, the review gate or a self-merge gate refused it, 75 when the merge
-command waits. The install check runs after the rebase: the rebased `package-lock.json` names a package missing from
-the install the checkout's `node_modules` holds or links to, as a queued step's check reads it, so the push's checks
-would fail on it (a package at another version only prints a warning).
+Exit 0 merged, 1 failed (FAILED and the reason; the branch is kept), 2 when the install check, the license check, the
+dependency check, the decision record gate, the owner-approval check, the review gate or a self-merge gate refused it, 75
+when the merge command waits. The install check runs after the rebase: the rebased `package-lock.json` names a package
+missing from the install the checkout's `node_modules` holds or links to, as a queued step's check reads it, so the push's
+checks would fail on it (a package at another version only prints a warning).
+
+The license check runs next, whatever `dependencyGate` and `packageGuard` say, and before a `merge` command too. When the
+branch changes the repository's root `package-lock.json`, each package in it, the ones other packages bring in and the
+optional ones included, needs a license the team allows (the config key `licenses`), as npm
+records it there, so no registry is asked. A package the default branch's lockfile already holds under the same license is
+not judged again. The reason: "package-lock.json brings in 1 package(s) whose license the team has not taken:
+some-lib@2.1.0: its license, MPL-2.0, is not an allowed one. Use a package under a license the team allows, or have the
+owner allow this license for the team. [licenses.allow]"; it lists ten packages and counts the rest
+([the package guard](hooks.md#before-a-shell-command-the-package-guard) tells which key answers which refusal). Its limits:
+a lockfile of version 1 records no licenses, so it prints a NOTE and passes; a pnpm, yarn or bun lockfile, or an npm one in
+a subfolder, is not read; and `teamrig deploy` does not run it.
 
 Owner approvals (the owner proof not off): after the dependency check, `teamrig merge` weighs the task the branch
 names (`t<n>-…`, as the review gate reads it). A task that ever waited on `approval:<owner>` (`register.ownerSource`)
@@ -11488,7 +11499,8 @@ Before a Bash or PowerShell command, refuses (or asks about, as `packageGuard.ad
 that would fetch and run a package outside the project's lockfile: `npx`, `npm exec`, `pnpx` or `bunx` of a tool
 not in `node_modules/.bin`, `npm create`, `npm init <initializer>`, `pnpm dlx`, `yarn dlx` and the like; refuses (or
 asks about, as `packageGuard.installs` says) an install that names a version the npm registry does not vouch for:
-published inside `packageGuard.cooldownDays`, with a known advisory, or not an exact version or dist-tag; refuses
+published inside `packageGuard.cooldownDays`, with a known advisory, or not an exact version or dist-tag, or one whose
+license the team's `licenses` do not allow; refuses
 `npx --no <bin> -<flag>`, which hands the flag to npm (`npx --no -- <bin> -<flag>` keeps it); and refuses an npm,
 pnpm, yarn or bun call that would rewrite a `node_modules` that is a link to another checkout's (`npm ci` in a
 worktree), in the folder it installs into or one above it. See

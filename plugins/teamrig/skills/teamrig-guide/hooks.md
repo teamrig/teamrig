@@ -13,7 +13,7 @@ When the team's `hosts` does not list the host a hook line names (a team made af
 | `SessionStart` (`/clear`), in the background | `hook refresh-wake` | Wakes a session that `/clear` started from its context refresh, so it carries on without a prompt |
 | `UserPromptSubmit` (each prompt) | `hook inbox-reminder` | Stops a prompt that holds a secret and cleans it out of Claude Code's prompt history ([Each prompt](#each-prompt)); cancels a waiting automatic restart; shows new inbox lines; shows a leader the [register changes in its tree](#each-prompt-the-leader-digest) since its last prompt; binds a tab started by hand by its title; records a Claude Code rename; tells the model when its budget holds it |
 | `PreToolUse` on `Bash` and `PowerShell` | `hook push-guard` | Refuses a push to a protected branch with the route to take, unless `pushGuard.pushToProtected` clears it; refuses a force-push or delete of one, and a git command run without the repository's hooks ([the commit guard](#before-a-shell-command-the-commit-guard)) |
-| `PreToolUse` on `Bash` and `PowerShell` | `hook package-guard` | Refuses a package runner that would fetch and run a package outside the project's lockfile, an install of a version the registry does not vouch for, an `npx --no <bin>` that hands the bin's flag to npm, and an install that would rewrite a `node_modules` linked to another checkout's ([the package guard](#before-a-shell-command-the-package-guard)) |
+| `PreToolUse` on `Bash` and `PowerShell` | `hook package-guard` | Refuses a package runner that would fetch and run a package outside the project's lockfile, an install of a version the registry does not vouch for or whose license the team does not allow, an `npx --no <bin>` that hands the bin's flag to npm, and an install that would rewrite a `node_modules` linked to another checkout's ([the package guard](#before-a-shell-command-the-package-guard)) |
 | `PreToolUse` on `Bash`, `PowerShell`, `Read`, `Grep`, `Write`, `Edit`, `MultiEdit` and `NotebookEdit` | `hook secret-guard` | Refuses a call that would print a secret file, a secret variable, the whole environment, a Kubernetes secret's data or a dump command's output into the conversation, or whose command line or written text holds a secret ([the secret guard](#before-a-shell-command-or-a-read-the-secret-guard)) |
 | `PreToolUse` on `Bash` and `PowerShell` | `hook db-write-guard` | Refuses a line that writes to a database by hand (a built-in SQL client, a database program or Node client module the team names, a data script the team names run with its apply flag), naming the counts or preview to show the owner first, unless `dbWriteGuard.writes` is `allow` ([the db-write guard](#before-a-shell-command-the-db-write-guard)) |
 | `PostToolUse` on `Bash`, `PowerShell`, `Read`, `Grep` and every MCP tool (`mcp__.*`) | `hook secret-redact` | Replaces each secret a call's result holds before Claude and the transcript see it, and tells the session which kinds it held and the task it filed to rotate each ([the secret redactor](#after-a-tool-call-the-secret-redactor)) |
@@ -476,6 +476,24 @@ refused. The reason: "teamrig package guard: this install is not vetted: typescr
 (2026-10-18), inside the 14-day cooldown. Install an exact version published at least 14 days ago with no known
 advisory (`npm view <name> time` lists when each version was published). [packageGuard.installs]"
 
+The version's license is judged too, by what the registry says it declares. The built-in list holds permissive licenses
+only (MIT, MIT-0, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD, Apache-2.0, Zlib, BlueOak-1.0.0, CC0-1.0, Unlicense, Python-2.0,
+CC-BY-4.0 and CC-BY-3.0), not MPL, LGPL, GPL or AGPL. A choice (`MIT OR GPL-3.0-only`) needs one side allowed, an `AND` every side, and a license with an
+exception is a name of its own. Two keys answer a refusal, and only the owner changes them:
+
+- `licenses.allow`, for a license that reads well but is not on the list: "teamrig package guard: this install is not
+  vetted: some-lib@2.1.0: its license, MPL-2.0, is not an allowed one. Use a package under a license the team allows, or
+  have the owner allow this license for the team. [licenses.allow]". `"MPL-2.0"` adds one, `"!CC-BY-3.0"` takes one off;
+- `licenses.packages`, for a version whose license says nothing that can be judged (none, `UNLICENSED`, `SEE LICENSE IN
+  <file>`, or no SPDX expression): "Read the package's own license text; if its terms are fine, have the owner accept
+  that exact version, with the reason. [licenses.packages]". An entry is `"left-pad@1.3.0": "the LICENSE file is MIT"`,
+  and the next version is judged again.
+
+A package the project's `package-lock.json` already holds is not judged again under the same license, so an upgrade
+passes; one that changed its license is. An unclear license is held for the lockfile's own version alone. The guard sees
+only the packages the line names: what they bring in is judged from the lockfile by
+[`teamrig merge`](commands.md#teamrig-merge).
+
 A worktree whose `node_modules` is a link to another checkout's (a junction on Windows, as `teamrig worktree add`
 makes it) shares that folder with every checkout linked to it. A package manager writes through the link, and `npm ci`
 empties the folder first, so one install there breaks every checkout at once (an `npm ci` under `teamrig queue` once
@@ -492,10 +510,11 @@ owns the folder."
 `packageGuard.adHocRunners` sets what an ad-hoc line gets, and `packageGuard.installs` what an unvetted install gets:
 `deny` (the default), `ask` (refused too, with the route to take), or `allow`. A team on a private registry sets `installs` to `ask` or `allow`, as
 the guard asks only the public one. A missing or broken config keeps `deny`, so a config mistake never turns the
-guard off. One refusal in a line refuses the whole line, naming every reason. Like the push guard, it reads only the
+guard off. Under `installs: allow` an install's license is not judged either; the license check in `teamrig merge` still
+runs. One refusal in a line refuses the whole line, naming every reason. Like the push guard, it reads only the
 line Claude runs, not a script or program that line starts.
 
-The guard does not read installs yet: `npm install <pkg>`, `pnpm add` and `yarn add` run unchecked. The plugin's
+The plugin's
 [security skill](../security/SKILL.md) has the steps for vetting the version an install resolves and for pinning one
 with overrides.
 
