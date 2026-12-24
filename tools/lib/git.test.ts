@@ -1,10 +1,11 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createGit, GitError, gitSyncIn, STDOUT_TAIL_LINES } from './git.ts';
+import { pathToFileURL } from 'node:url';
+import { createGit, GitError, gitSyncIn, gitWithLivePushIn, STDOUT_TAIL_LINES } from './git.ts';
 import { TempRepo } from './temp-repo.ts';
 
 describe('createGit', () => {
@@ -132,5 +133,85 @@ describe('a push its pre-push hook refuses', () => {
       assert.ok(error.message.endsWith(`\n${tail}`), error.message);
       return true;
     });
+  });
+});
+
+describe('gitWithLivePushIn', () => {
+  const repo = new TempRepo('git-live-push').init();
+  after(() => repo.remove());
+  const origin = join(repo.outside, 'origin.git');
+  repo.git('init', '-q', '--bare', origin);
+  repo.git('remote', 'add', 'origin', origin);
+  repo.write('a.txt', 'a\n');
+  repo.git('add', 'a.txt');
+  repo.git('commit', '-q', '-m', 'a');
+  const go = join(repo.outside, 'go');
+  // The hook prints a line, then ends well only once the spec, having read that line, writes the file 'go'.
+  const gate = repo.write(
+    '.git/hooks/gate.cjs',
+    `const { existsSync } = require('node:fs');
+console.log('gate started');
+const until = Date.now() + 20_000;
+setInterval(() => {
+  if (existsSync(${JSON.stringify(go)})) process.exit(process.env.GATE_REFUSES === '1' ? 1 : 0);
+  if (Date.now() > until) process.exit(3);
+}, 20);
+`,
+  );
+  const slashed = (path: string): string => path.replaceAll('\\', '/');
+  chmodSync(repo.write('.git/hooks/pre-push', `#!/bin/sh\nexec "${slashed(process.execPath)}" "${slashed(gate)}"\n`), 0o755);
+
+  /** Pushes to `branch` from a process of its own, whose stdout is what a log of the ship tool holds. */
+  const pushIn = async (branch: string, env: Readonly<Record<string, string>>): Promise<{ readonly liveLine: boolean; readonly stdout: string; readonly stderr: string; readonly code: number | null }> => {
+    rmSync(go, { force: true });
+    const script = `import { gitWithLivePushIn } from ${JSON.stringify(pathToFileURL(join(import.meta.dirname, 'git.ts')).href)};
+try {
+  const answer = gitWithLivePushIn(${JSON.stringify(repo.dir)})(['push', '-q', 'origin', 'HEAD:refs/heads/${branch}']);
+  console.log('answer ' + JSON.stringify(answer));
+} catch (error) {
+  console.log('tail ' + JSON.stringify(error.stdoutTail));
+  console.error(error.message);
+  process.exitCode = 1;
+}`;
+    const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', script], { env: { ...repo.env, ...env }, windowsHide: true });
+    let stdout = '';
+    let stderr = '';
+    let liveLine = false;
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      stdout += chunk;
+      if (liveLine || !stdout.includes('gate started')) return;
+      liveLine = !stdout.includes('answer') && !stdout.includes('tail');
+      writeFileSync(go, '');
+    });
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+      stderr += chunk;
+    });
+    const code = await new Promise<number | null>((resolve, reject) => {
+      child.on('error', reject);
+      child.on('close', resolve);
+    });
+    return { liveLine, stdout, stderr, code };
+  };
+
+  it("shows a pre-push hook's line while the push still runs, and returns no stdout (T7856)", async () => {
+    const push = await pushIn('t-live', {});
+    assert.equal(push.liveLine, true, push.stderr);
+    assert.equal(push.code, 0, push.stderr);
+    assert.match(push.stdout, /^answer ""$/m);
+    assert.match(repo.git('ls-remote', '--heads', 'origin', 'refs/heads/t-live'), /\trefs\/heads\/t-live\n$/);
+  });
+
+  it("names git's stderr when the hook refuses, the hook's own lines shown above it and not repeated (T7856)", async () => {
+    const push = await pushIn('t-live-refused', { GATE_REFUSES: '1' });
+    assert.equal(push.liveLine, true, push.stderr);
+    assert.equal(push.code, 1);
+    assert.match(push.stdout, /^tail ""$/m);
+    assert.match(push.stderr, /^git push -q origin HEAD:refs\/heads\/t-live-refused failed: error: failed to push some refs/);
+    assert.doesNotMatch(push.stderr, /gate started/);
+    assert.equal(repo.git('ls-remote', '--heads', 'origin', 'refs/heads/t-live-refused'), '');
+  });
+
+  it('returns the stdout of every other command', () => {
+    assert.equal(gitWithLivePushIn(repo.dir, repo.env)(['rev-parse', 'HEAD']), repo.git('rev-parse', 'HEAD'));
   });
 });

@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { nodeFiles } from '../../src/core/files.ts';
 import { ENV } from '../../src/core/home.ts';
-import { createGit, gitSyncIn } from '../lib/git.ts';
+import { createGit, gitWithLivePushIn } from '../lib/git.ts';
 import type { ScrubRule } from '../scrub/rules.ts';
 import { scrubRules } from '../scrub/run.ts';
 import { realSleep, systemClock } from '../../src/core/lock.ts';
@@ -1231,7 +1231,7 @@ export function realMergeDeps(dir: string): MergeDeps {
   const out = (line: string): void => console.log(line);
   const err = (line: string): void => console.error(line);
   // Untrimmed, so a -z path list keeps a name that starts or ends with a space whole.
-  const runGit = gitSyncIn(dir);
+  const runGit = gitWithLivePushIn(dir);
   const git = (...gitArgs: string[]): string => runGit(gitArgs).trim();
   const kitReader = { env: process.env, userHome: homedir(), files: nodeFiles(realSleep), clock: systemClock };
   const profiles = readProfiles();
