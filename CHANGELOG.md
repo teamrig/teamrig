@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.602.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.601.0...teamrig-v0.602.0) (2026-12-24)
+
+
+### Features
+
+* **cli:** tell why none of teamrig's hooks would run in one host, planned as setup hooks plans it (T7713) ([883842f](https://github.com/teamrig/teamrig/commit/883842f49bb619e1b828f9e4f57c9476129b8282))
+
+
+### Bug Fixes
+
+* **check:** the HOOK-DRIFT heal line names the AI CLI by its adapter id (T7714) ([befd095](https://github.com/teamrig/teamrig/commit/befd095c05986d3e6252576371bd73d583db4336))
+* **cli:** open refuses an AI CLI where none of teamrig's hooks would run, naming the heal (T7713) ([a3c3a9f](https://github.com/teamrig/teamrig/commit/a3c3a9ffb4589015fa8f9eca3c2e67bd68d1381a))
+* **install:** --host takes an AI CLI's adapter id and its short name alike (T7714) ([87cee40](https://github.com/teamrig/teamrig/commit/87cee401e2fb7080ed19b87b3fe7a0bca1d27e54))
+
 ## [0.601.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.600.0...teamrig-v0.601.0) (2026-12-23)
 
 
