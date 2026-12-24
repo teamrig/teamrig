@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { commentsIn, commentWords, drawnLines, hasUnseenCharacters, unseenIn } from './unseen.ts';
+import { commentsIn, commentWords, drawnLines, hasUnseenCharacters, plainText, unseenIn } from './unseen.ts';
 
 const NONE: ReadonlySet<string> = new Set();
 const CHARACTERS = 'characters that are not drawn';
@@ -45,6 +45,16 @@ describe('drawnLines', () => {
 
   it('leaves drawn text as it is', () => {
     assert.deepEqual(drawnLines('naïve \u2764\ufe0f\nשלום'), ['naïve \u2764\ufe0f', 'שלום']);
+  });
+});
+
+describe('plainText', () => {
+  it('ends every line one way and makes a space of what is not drawn', () => {
+    assert.equal(plainText('a\u200bb\r\nc\ufe01\ufe02d\re\tf'), 'a b\nc d\ne f');
+  });
+
+  it('leaves drawn text as it is', () => {
+    assert.equal(plainText('naïve \u2764\ufe0f  x\n\n\nשלום '), 'naïve \u2764\ufe0f  x\n\n\nשלום ');
   });
 });
 

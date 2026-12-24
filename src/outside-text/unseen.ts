@@ -29,6 +29,16 @@ export function drawnLines(text: string): readonly string[] {
   return linesOf(text).map((line) => printable(line).replace(UNDRAWN, escapeEach));
 }
 
+/**
+ * Outside `text` as a record keeps it: its lines ended one way, and every other character that is not drawn, or reorders
+ * what is, made a space.
+ */
+export function plainText(text: string): string {
+  return linesOf(text)
+    .map((line) => line.replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(UNDRAWN, ' '))
+    .join('\n');
+}
+
 /** A comment's words with its white space evened out, so a template's own comment is known however it was wrapped. */
 export function commentWords(comment: string): string {
   return comment.replace(/\s+/gu, ' ').trim();
