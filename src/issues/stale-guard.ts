@@ -32,7 +32,8 @@ import type {
 import type { IssueFields } from './fields.ts';
 import type { ScopeRequest } from '../sync/scope.ts';
 import { targetText } from './host.ts';
-import { markOf, staleCheck, textHash, type Seen, type ThreadMark } from './seen.ts';
+import { markOf, staleCheck, type Seen, type ThreadMark } from './seen.ts';
+import { textHash } from '../core/text-hash.ts';
 import { seenRef } from './seen-store.ts';
 
 /**

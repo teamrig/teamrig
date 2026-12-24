@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatSeen, markChanges, markOf, parseSeen, staleCheck, textHash, type Seen } from './seen.ts';
+import { textHash } from '../core/text-hash.ts';
+import { formatSeen, markChanges, markOf, parseSeen, staleCheck, type Seen } from './seen.ts';
 import type { ThreadRead } from './thread-read.ts';
 
 const PR: ThreadRead = {
