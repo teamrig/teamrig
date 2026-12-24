@@ -144,9 +144,16 @@ describe('sweepTree', () => {
     assert.deepEqual(host.kills, []);
   });
 
-  it('stops when the list after a kill fails, killing no old id again', async () => {
-    const host = new FakeSweepHost([STEP, undefined]);
+  it('lists again when the list after a kill fails, and ends the straggler the next one shows (T7848)', async () => {
+    const host = new FakeSweepHost([STEP, undefined, [proc(1, 0, 0), proc(12, 11, 900)], [proc(1, 0, 0)]]);
     assert.equal(await sweepTree(10, host), 'swept');
+    assert.deepEqual(host.kills, [[10, 11], [12]]);
+  });
+
+  it('stops when no list after a kill works, killing no old id again', async () => {
+    const host = new FakeSweepHost([STEP, ...unlisted(LIST_TRIES)]);
+    assert.equal(await sweepTree(10, host), 'swept');
+    assert.equal(host.listCalls, 1 + LIST_TRIES);
     assert.deepEqual(host.kills, [[10, 11]]);
   });
 

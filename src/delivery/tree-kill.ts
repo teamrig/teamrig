@@ -50,7 +50,7 @@ export type SweepOutcome = 'swept' | 'gone' | 'unlisted';
 /** The most list-and-kill rounds a sweep makes: each round ends one more generation, started before its parent ended. */
 export const SWEEP_ROUNDS = 5;
 
-/** How often a sweep tries its first list: a list can time out on a loaded host, and without one nothing is ended. */
+/** How often a sweep tries each list it needs: one can time out on a loaded host, and without it nothing more is ended. */
 export const LIST_TRIES = 2;
 
 /**
@@ -90,8 +90,8 @@ export function stragglersOf(rows: readonly StartedProcess[], members: ReadonlyM
   return [...found.values()];
 }
 
-/** The host's processes from the first list that works, of at most `LIST_TRIES`; undefined when none did. */
-async function firstList(host: SweepHost): Promise<readonly StartedProcess[] | undefined> {
+/** The host's processes from the first of at most `LIST_TRIES` lists that works; undefined when none did. */
+async function listHost(host: SweepHost): Promise<readonly StartedProcess[] | undefined> {
   for (let tries = 0; tries < LIST_TRIES; tries += 1) {
     const rows = await host.list();
     if (rows !== undefined) {
@@ -108,11 +108,11 @@ async function firstList(host: SweepHost): Promise<readonly StartedProcess[] | u
  * long-ended process ends every program that one started; a Windows Terminal started so lost every tab (T2336). It
  * also misses a process started during the walk. Ending only listed processes, every ended process is a member, so an
  * orphan always has a member parent and the next list finds it. With no first list it ends nothing (`unlisted`): the
- * caller that holds the root's process can end that alone. When a later list fails it stops: killing the last ids
+ * caller that holds the root's process can end that alone. When no later list works it stops: killing the last ids
  * again without a fresh list could end a stranger that took one of them.
  */
 export async function sweepTree(root: number, host: SweepHost, rounds: number = SWEEP_ROUNDS): Promise<SweepOutcome> {
-  const first = await firstList(host);
+  const first = await listHost(host);
   return first === undefined ? 'unlisted' : sweepFrom(treeOf(root, first), host, rounds);
 }
 
@@ -125,7 +125,7 @@ export async function sweepTree(root: number, host: SweepHost, rounds: number = 
  * keeps no link past an ended process, so a process whose own parent ended before the list is not found.
  */
 export async function sweepOrphans(root: number, startedMs: number, exitedMs: number, host: SweepHost, rounds: number = SWEEP_ROUNDS): Promise<SweepOutcome> {
-  const first = await firstList(host);
+  const first = await listHost(host);
   if (first === undefined) {
     return 'unlisted';
   }
@@ -149,7 +149,7 @@ async function sweepFrom(firstTargets: readonly StartedProcess[], host: SweepHos
     }
     await host.kill(targets);
     const killedAtMs = host.now();
-    const rows = await host.list();
+    const rows = await listHost(host);
     if (rows === undefined) {
       return 'swept';
     }
