@@ -1180,7 +1180,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       [--publish]   the public interface's
       events side, for a program that starts it and reads its stdout: one JSON line a frame, first
       hello with every followed document's revision, then a changed frame naming the documents whose
-      revision moved, at most one a second. A frame holds documents and revisions only: read --unless
+      revision moved, at most one a second (with --publish, one for each document as its file is
+      written). A frame holds documents and revisions only: read --unless
       serves what changed. --documents: the documents to follow (every one unless given, history
       only with --task); the other flags are read's, and so are its refusals, on stderr before the
       first frame. It ends with exit 0 once the
