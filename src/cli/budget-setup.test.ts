@@ -6,6 +6,7 @@ import { WarnStore } from '../budget/warn-store.ts';
 import { formatConfig } from '../config/load.ts';
 import { WakeAsks } from '../wake/asks.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
+import { readOwnerActs } from '../owner-acts/log.ts';
 import { NO_OWNER_PROOF, type OwnerProofAdapter } from '../owner-proof/port.ts';
 import { APP, CliHarness, CONFIG_PATH, TEAM, TEAM_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { CONFIG_LOCK_PATH, configChangedMeanwhile, hired } from '../testing/config-race.ts';
@@ -233,6 +234,12 @@ describe("budget setup with the owner proof on: the owner's key signs it, as con
       result.stderr.join('\n'),
     );
     assert.ok(!result.stdout.includes(OFF_NOTE));
+    const acts = readOwnerActs(kit.files.get(join(TEAM_HOME, 'state', 'owner-acts.jsonl')) ?? '');
+    assert.deepEqual(
+      acts.map((entry) => (entry.kind === 'act' ? entry.line.act.join(' ') : entry.why)),
+      ['budget setup --over ask-lead --escalate session-and-fleet --quiet 22:00-06:00 --quiet-action ask'],
+      'the signed act is kept for a later reader (T7521)',
+    );
     assert.deepEqual(budgetIn(kit), { enabled: true, overAction: 'ask-lead', escalate: 'session-and-fleet', quietHours: { startUtc: '22:00', endUtc: '06:00', action: 'ask' } });
   });
 

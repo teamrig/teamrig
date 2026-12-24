@@ -6,7 +6,8 @@ import { CONFIG_MIGRATIONS, type ConfigFormat } from '../config/migrate.ts';
 import { CONFIG_VERSION } from '../config/types.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { NO_OWNER_PROOF, type OwnerProofAdapter } from '../owner-proof/port.ts';
-import { CliHarness, CONFIG_PATH, TEAM, type RunOptions } from '../testing/cli-harness.ts';
+import { readOwnerActs } from '../owner-acts/log.ts';
+import { CliHarness, CONFIG_PATH, TEAM, TEAM_HOME, type RunOptions } from '../testing/cli-harness.ts';
 import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../testing/fake-owner-proof.ts';
 import { NO_SESSION_HOST } from '../testing/host.ts';
 import { configSchemaPathOf } from './commands/config.ts';
@@ -178,6 +179,8 @@ describe("config set of an owner-gated key with the owner's proof (T5900 S4)", (
     assert.equal(world.prompts.length, 1);
     assert.ok(result.stderr.includes("the owner's key is asked to sign: teamrig config set budget.targetPct 90"), result.stderr.join('\n'));
     assert.equal(budgetOf(await fileOf(kit)), 90);
+    const acts = readOwnerActs(kit.files.get(join(TEAM_HOME, 'state', 'owner-acts.jsonl')) ?? '');
+    assert.deepEqual(acts.map((entry) => (entry.kind === 'act' ? entry.line.act : entry.why)), [['config', 'set', 'budget.targetPct', '90']], 'the signed act is kept for a later reader (T7521)');
   });
 
   it('signs --unset as the act, and previews without --yes asking no gesture, even in an agent run', async () => {
@@ -230,15 +233,57 @@ describe("config set of an owner-gated key with the owner's proof (T5900 S4)", (
     assert.equal(await kit.files.read(CONFIG_PATH), before);
   });
 
-  it('keeps a gated structure read-only, and an unchanged value asks no gesture', async () => {
+  it('keeps a gated structure read-only', async () => {
     const world = ownerProofWorld();
     const { kit, options } = await provedTeam(world);
     const structure = await kit.run(['config', 'set', 'priorities.allocation', '{}', '--yes'], options);
     assert.equal(structure.code, EXIT.refused);
     assert.match(structure.stdout[0] ?? '', /^REFUSED priorities\.allocation is read-only: [^;]*$/);
-    const same = await kit.run(['config', 'set', 'budget.targetPct', '95', '--yes'], options);
-    assert.deepEqual([same.code, same.stdout], [EXIT.ok, ['UNCHANGED budget.targetPct 95']]);
     assert.deepEqual(world.prompts, []);
+  });
+
+  it("signs a value set before the key as it stands, writing nothing, then holds it unchanged with no gesture (T7521)", async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world);
+    const before = await kit.files.read(CONFIG_PATH);
+    const preview = await kit.run(['config', 'set', 'budget.targetPct', '95'], options);
+    assert.deepEqual(
+      [preview.code, preview.stdout],
+      [EXIT.ok, ["PREVIEW sign budget.targetPct 95 as it stands, which no act the owner's key signed set; nothing written (add --yes: the owner's key signs it)"]],
+    );
+    assert.deepEqual(world.prompts, []);
+
+    const signed = await kit.run(['config', 'set', 'budget.targetPct', '95', '--yes'], options);
+    assert.deepEqual([signed.code, signed.stdout], [EXIT.ok, ["SIGNED budget.targetPct 95 as it stands, by the owner's key; the config is unchanged"]]);
+    assert.equal(world.prompts.length, 1);
+    assert.equal(await kit.files.read(CONFIG_PATH), before, 'no write, no backup');
+    const acts = readOwnerActs(kit.files.get(join(TEAM_HOME, 'state', 'owner-acts.jsonl')) ?? '');
+    assert.deepEqual(acts.map((entry) => (entry.kind === 'act' ? entry.line.act : entry.why)), [['config', 'set', 'budget.targetPct', '95']]);
+
+    const again = await kit.run(['config', 'set', 'budget.targetPct', '95', '--yes'], options);
+    assert.deepEqual([again.code, again.stdout], [EXIT.ok, ['UNCHANGED budget.targetPct 95']]);
+    assert.equal(world.prompts.length, 1, 'a signed value asks no gesture');
+  });
+
+  it('signs a key back at its default as it stands once the act that unset it is gone from the log (T7521)', async () => {
+    const world = ownerProofWorld();
+    const { kit, options } = await provedTeam(world);
+    const log = join(TEAM_HOME, 'state', 'owner-acts.jsonl');
+    const unset = ['config', 'set', 'budget.targetPct', '--unset', '--yes'];
+    assert.equal((await kit.run(['config', 'set', 'budget.targetPct', '90', '--yes'], options)).code, EXIT.ok);
+    const beforeUnset = kit.files.get(log) ?? '';
+    kit.clock.advance(60_000);
+    assert.equal((await kit.run(unset, options)).code, EXIT.ok);
+    assert.match((await kit.run(unset, options)).stdout[0] ?? '', /^UNCHANGED budget\.targetPct /);
+    assert.equal(world.prompts.length, 2);
+
+    await kit.files.write(log, beforeUnset);
+    kit.clock.advance(60_000);
+    const signed = await kit.run(unset, options);
+    assert.equal(signed.code, EXIT.ok, signed.stdout.join('\n'));
+    assert.match(signed.stdout[0] ?? '', /^SIGNED budget\.targetPct .* as it stands, by the owner's key; the config is unchanged$/);
+    assert.match((await kit.run(unset, options)).stdout[0] ?? '', /^UNCHANGED budget\.targetPct /);
+    assert.equal(world.prompts.length, 3);
   });
 
   it('refuses the write when the key changed while the gesture waited, keeping that change', async () => {
