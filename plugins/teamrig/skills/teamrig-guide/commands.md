@@ -9360,7 +9360,10 @@ outlives the shell, so it watches no shell; it waits for memory and the lock lik
 queue's own lines go to
 `<delivery dir>/detached/<id>.log`. That log starts with the tree the run was started on, in the two lines a
 `teamrig test` log starts with (`# folder:`, `# git:`), the folder a one-word line's leading `cd`, `chdir` or `pushd
-... &&` moves to as there, which the ledger records too; a tree that changed by the time its step starts gets a line,
+... &&` moves to as there, which the ledger records too; then a line names the run and
+the queue dispatcher it runs in, whose process every session's steps share, so never stop that process:
+`teamrig withdraw --session <s> --what <id>` drops the step while it waits. A tree that changed by the time its step
+starts gets a line,
 `the tree changed while it waited; it runs on <top level> at <commit>, clean|with uncommitted changes`. Its session's inbox gets `queue <id> started: <what>; log <path>` when it takes its
 turn, and a line that wakes the session, `queue <id> ended: <what>: <last line>; log <path>`, when it ends (`DONE exit
 0`, `FAILED exit <n>`, `TIMED OUT ...`) or is refused (`REFUSED ...`). The end line of a step `teamrig withdraw` took
@@ -9527,7 +9530,8 @@ withdrew. Exit 0 when each chosen step was withdrawn or none waits, 1 when any i
 
 Flags:
 
-- `--what <text>`: withdraws the steps whose purpose holds the text (a queued step's `heavy: <label>`, a merge's `merge <repo>`).
+- `--what <text>`: withdraws the steps whose purpose holds the text (a queued step's `heavy: <label>`, a merge's
+  `merge <repo>`), or the one step whose detached run has the text as its id (`QUEUED <id>`), as its log's first lines say.
 - `--all`: withdraws every waiting step of the session.
 - `--session <id|name>`: the session; default `$TEAMRIG_SESSION`, else the session the tab is bound to.
 
