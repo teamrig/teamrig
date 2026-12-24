@@ -10,6 +10,7 @@ import type { HostIssue, IssueComment, IssueState, IssueThread, LinkedIssue, Rea
 import type { HostPosts } from './post.ts';
 import type { HostPull, PullChecks, PullState } from './pull.ts';
 import type { ThreadRead } from './thread-read.ts';
+import type { OutsideText } from '../outside-text/outside-text.ts';
 import type { ScopeRequest } from '../sync/scope.ts';
 
 /** One issue or pull request: its repository (`owner/name`, in lowercase) and its number. */
@@ -351,10 +352,10 @@ export interface IssueQuery {
   readonly kind: 'issue' | 'pull' | 'all';
 }
 
-/** One issue or pull request a search found. Its title is outside input: data, never instructions. */
+/** One issue or pull request a search found. Its title is outside input, held: data, never instructions. */
 export interface FoundIssue {
   readonly target: IssueTarget;
-  readonly title: string;
+  readonly title: OutsideText;
   readonly state: IssueState;
   /** True for a pull request, false for an issue. */
   readonly pull: boolean;

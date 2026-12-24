@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { SEARCH_PAGE, type FoundIssue, type HostSearch, type IssueQuery, type IssueState, type IssueTarget, type Tracker } from '../../plugin-api/index.ts';
+import { sameText, SEARCH_PAGE, type FoundIssue, type HostSearch, type IssueQuery, type IssueState, type IssueTarget, type Tracker } from '../../plugin-api/index.ts';
 import { defineContract, type Contract, type ContractCase, type Subject } from '../contract.ts';
 import { nothingReads, yesReads } from './reads-reference.ts';
 
@@ -97,13 +97,15 @@ const THREAD_OF_A_MISSING_ISSUE_IS_MISSING: TrackerReadsCase = {
 
 const SEARCH_FINDS_BY_WORDS: TrackerReadsCase = {
   id: 'tracker-reads.search-finds-by-words',
-  title: 'finds the issues whose title or body holds every word, and leaves out the rest',
+  title: 'finds the issues whose title or body holds every word, each title held as outside text, and leaves out the rest',
   features: ['tracker.search'],
   run: async ({ port, world }) => {
     const wanted = await world.file({ title: 'Add a dark theme', body: 'The pane is too bright at night.' });
     await world.file({ title: 'Crash on start', body: 'It stops at once.' });
     const byTitle = found(await port.search.searchIssues(world.repo, query('dark theme')), 'a search by title');
-    assert.deepEqual(byTitle, { issues: [{ target: wanted, title: 'Add a dark theme', state: 'open', pull: false }], more: false });
+    // `sameText` throws on a bare string, so an adapter that hands a title on unheld fails here too.
+    const issues = byTitle.issues.map(({ title, ...rest }) => ({ ...rest, titled: sameText(title, 'Add a dark theme') }));
+    assert.deepEqual({ issues, more: byTitle.more }, { issues: [{ target: wanted, titled: true, state: 'open', pull: false }], more: false });
     const byBody = found(await port.search.searchIssues(world.repo, query('bright')), 'a search by body');
     assert.deepEqual(numbers(byBody.issues), [wanted.number]);
   },

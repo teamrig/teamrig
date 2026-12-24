@@ -3,6 +3,7 @@ import {
   isRecord,
   isStringArray,
   NO_TRUST_RULE,
+  outsideText,
   recordField,
   resolveTrust,
   SEARCH_PAGE,
@@ -289,7 +290,7 @@ function foundIssue(repo: string, project: JiraProject, value: unknown): FoundIs
   if (number === undefined || status === undefined || title === undefined) {
     return undefined;
   }
-  return { target: { repo, number }, title, state: isDoneStatus(status) ? 'closed' : 'open', pull: false };
+  return { target: { repo, number }, title: outsideText(title), state: isDoneStatus(status) ? 'closed' : 'open', pull: false };
 }
 
 /** A Jira comment id: digits, the first not 0. */

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { SecretScanner } from '../core/secrets.ts';
 import { textHash } from '../core/text-hash.ts';
 import { taskDescription } from '../sync/map.ts';
-import { hashOf, lengthOf, matchesText, mentionsIn, outsideReader, sameText } from './gateway.ts';
+import { hashOf, lengthOf, matchesText, mentionsIn, outsideReader, sameText, shownLine } from './gateway.ts';
 import { isOutsideText, outsideText } from './outside-text.ts';
 import { textScreen, type ScreenContext } from './screen.ts';
 
@@ -58,5 +58,15 @@ describe('what the gateway answers about a text it does not show', () => {
     const mentions = mentionsIn(outsideText('hi @OctoCat, look\n> @hubber said'), OURS);
     assert.deepEqual(mentions.map(({ login }) => login), ['octocat']);
     assert.ok(mentions.every(({ excerpt }) => isOutsideText(excerpt) && matchesText(excerpt, /hi @OctoCat, look/u)));
+  });
+});
+
+describe('shownLine', () => {
+  it('puts the text on one line, so it adds no row to a list', () => {
+    assert.equal(shownLine(outsideText('  Login fails\r\n#9 open issue\tforged  twice\n')), 'Login fails #9 open issue forged twice');
+  });
+
+  it('shows what is not drawn as its escape', () => {
+    assert.equal(shownLine(outsideText(`a${String.fromCodePoint(0x200b)}b`)), ['a', 'u200bb'].join('\\'));
   });
 });

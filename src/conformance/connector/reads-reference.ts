@@ -1,4 +1,4 @@
-import { SEARCH_PAGE, type FoundIssue, type HostSearch, type HostThread, type IssueQuery, type IssueState, type IssueTarget } from '../../plugin-api/index.ts';
+import { outsideText, SEARCH_PAGE, type FoundIssue, type HostSearch, type HostThread, type IssueQuery, type IssueState, type IssueTarget } from '../../plugin-api/index.ts';
 import type { Filing, TrackerReadsSubject, TrackerReadsWorld } from './reads.ts';
 
 /** The ways a reference tracker's reads can be told to lie, each one a mistake a real adapter could make. */
@@ -72,7 +72,7 @@ export function referenceReads(options: ReadsOptions = {}): TrackerReadsSubject 
     const matches: FoundIssue[] = [...issues]
       .filter(([, issue]) => lies.has('ignoresWords') || holdsEvery(issue, query.words))
       .filter(([, issue]) => lies.has('ignoresState') || query.state === 'all' || issue.state === query.state)
-      .map(([number, issue]) => ({ target: { repo: REPO, number }, title: issue.title, state: issue.state, pull: false }));
+      .map(([number, issue]) => ({ target: { repo: REPO, number }, title: outsideText(issue.title), state: issue.state, pull: false }));
     return Promise.resolve({ kind: 'found', issues: matches.slice(0, SEARCH_PAGE), more: !lies.has('noMore') && matches.length > SEARCH_PAGE });
   };
 

@@ -1,4 +1,5 @@
 import { plainLine, printable } from '../core/printable.ts';
+import { shownLine } from '../outside-text/gateway.ts';
 import { targetText, type IssueQuery, type IssueTarget, type Tracker } from './host.ts';
 
 /** How one read of a tracker ended: printed, the host had nothing to give, or it failed; each after its lines were said. */
@@ -18,7 +19,7 @@ function scopeText(query: IssueQuery): string {
 /**
  * Searches `repo` through the tracker's search, one line said for each step: ACCESS, then FOUND with one line per
  * issue (`#12 open issue <title>`) in the tracker's own order, or FAILED. Titles are outside text: each prints on one
- * plain line. A tracker with no search (a connector before plugin API 0.3.0) fails before anything is read.
+ * line, what is not drawn in it as an escape. A tracker with no search (a connector before plugin API 0.3.0) fails before anything is read.
  */
 export async function searchIssues(tracker: Tracker, repo: string, query: IssueQuery, say: (line: string) => void): Promise<ReadEnd> {
   const search = tracker.search;
@@ -41,7 +42,7 @@ export async function searchIssues(tracker: Tracker, repo: string, query: IssueQ
   const more = found.more ? '; the tracker holds more: narrow the words' : '';
   say(`FOUND ${repo}: ${found.issues.length === 0 ? 'none' : String(found.issues.length)} of the ${scopeText(query)} matching ${words}${more}`);
   for (const issue of found.issues) {
-    say(`#${issue.target.number} ${issue.state} ${kindText(issue.pull)} ${plainLine(issue.title)}`);
+    say(`#${issue.target.number} ${issue.state} ${kindText(issue.pull)} ${shownLine(issue.title)}`);
   }
   return 'read';
 }

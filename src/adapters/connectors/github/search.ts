@@ -1,4 +1,4 @@
-import { isRecord, stringField, type FoundIssue } from '../../../plugin-api/index.ts';
+import { isRecord, outsideText, stringField, type FoundIssue } from '../../../plugin-api/index.ts';
 
 /** What one page of GitHub's issue search gave: the items that read, and whether the search holds more. */
 export interface SearchPage {
@@ -31,7 +31,7 @@ function foundIn(repo: string, item: unknown): FoundIssue | undefined {
     return undefined;
   }
   const pull = item['pull_request'];
-  return { target: { repo, number }, title, state, pull: pull !== undefined && pull !== null };
+  return { target: { repo, number }, title: outsideText(title), state, pull: pull !== undefined && pull !== null };
 }
 
 /**

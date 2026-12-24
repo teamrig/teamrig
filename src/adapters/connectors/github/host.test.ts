@@ -1,9 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { MANAGED_LABEL_SPECS, MAX_COMMENT, withStampFooter, type HostPull, type IssueDraft, type JsonRecord } from '../../../plugin-api/index.ts';
+import { MANAGED_LABEL_SPECS, MAX_COMMENT, outsideText, withStampFooter, type HostPull, type IssueDraft, type JsonRecord } from '../../../plugin-api/index.ts';
 import { secretScanner } from '../../../testing/adapter-deps.ts';
 import { FakeCredentials, TEST_OWNERS } from '../../../testing/fake-credentials.ts';
 import { commentNode, FakeGh, ghCommit, ghIssue, ghPull, ghPullStand, labeledEvent, restComment, sentBody, sentOf, STAND_HEAD } from '../../../testing/fake-gh.ts';
+import { assertSameHeld } from '../../../testing/held-texts.ts';
 import {
   assigneeReadArgs,
   commentReadArgs,
@@ -218,9 +219,9 @@ describe('GitHubIssueHost.search (T4860)', () => {
 
   it('searches one page of the repository through the allowlisted search, and reads what it found', async () => {
     const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { title: 'Login fails' }), ghIssue('acme/web', 8, { title: 'Docs' })]);
-    assert.deepEqual(await hostWith(gh).search.searchIssues('acme/web', QUERY), {
+    assertSameHeld(await hostWith(gh).search.searchIssues('acme/web', QUERY), {
       kind: 'found',
-      issues: [{ target: { repo: 'acme/web', number: 7 }, title: 'Login fails', state: 'open', pull: false }],
+      issues: [{ target: { repo: 'acme/web', number: 7 }, title: outsideText('Login fails'), state: 'open', pull: false }],
       more: false,
     });
     assert.deepEqual(gh.ran.map((request) => request.args), [issueSearchArgs('acme/web', QUERY)]);
@@ -230,9 +231,9 @@ describe('GitHubIssueHost.search (T4860)', () => {
   it('searches both kinds as two searches, issues then pull requests, since GitHub refuses a query of neither', async () => {
     const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { title: 'Login fails' })]);
     const all = { ...QUERY, kind: 'all' } as const;
-    assert.deepEqual(await hostWith(gh).search.searchIssues('acme/web', all), {
+    assertSameHeld(await hostWith(gh).search.searchIssues('acme/web', all), {
       kind: 'found',
-      issues: [{ target: { repo: 'acme/web', number: 7 }, title: 'Login fails', state: 'open', pull: false }],
+      issues: [{ target: { repo: 'acme/web', number: 7 }, title: outsideText('Login fails'), state: 'open', pull: false }],
       more: false,
     });
     assert.deepEqual(

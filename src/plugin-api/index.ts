@@ -318,6 +318,10 @@ export { stampCredit, withStampFooter, withoutStampFooter, type StampCredit } fr
 export { folderGlob, movedFolderSecrets } from '../secret-guard/folder-glob.ts';
 // Whether a comment's text is a claim line: a tracker matches it as it reads the comment, and drops the text.
 export { isClaim } from '../issues/claim.ts';
+// What a connector makes of each text someone outside wrote, as it reads it, and the one question its specs and the
+// conformance cases ask of a held text. Opening one stays teamrig's own.
+export { isOutsideText, outsideText, type OutsideText } from '../outside-text/outside-text.ts';
+export { sameText } from '../outside-text/gateway.ts';
 // A tracker as the public interface's documents name it, and the issue a task's ref names: a tracker's adapter builds
 // the first from the second.
 export type { Connector, ConnectorItem, ConnectorName } from '../interface/connector.ts';

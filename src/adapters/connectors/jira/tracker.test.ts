@@ -1,9 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { SEARCH_PAGE, stampCredit, type HostIssue, type HttpRequest, type JsonRecord, type SiteTrust } from '../../../plugin-api/index.ts';
+import { outsideText, SEARCH_PAGE, stampCredit, type HostIssue, type HttpRequest, type JsonRecord, type SiteTrust } from '../../../plugin-api/index.ts';
 import { connectorDeps } from '../../../testing/adapter-deps.ts';
 import { FakeCredentials } from '../../../testing/fake-credentials.ts';
 import { FakeHttp } from '../../../testing/fake-http.ts';
+import { assertSameHeld } from '../../../testing/held-texts.ts';
 import { textAdf } from './adf.ts';
 import { JiraClient } from './client.ts';
 import type { JiraProjectEntry } from './config.ts';
@@ -504,11 +505,11 @@ describe('searching a Jira project (T4860)', () => {
   it('asks one page of the project for issues whose text holds the words, and reads each one found', async () => {
     const { tracker, http } = kit();
     http.answers('POST', SEARCH, 200, page([jiraIssue('ENG-12', { summary: 'Login fails' }), jiraIssue('ENG-3', { status: CLOSED })]));
-    assert.deepEqual(await tracker.search.searchIssues(REPO, ALL), {
+    assertSameHeld(await tracker.search.searchIssues(REPO, ALL), {
       kind: 'found',
       issues: [
-        { target: { repo: REPO, number: 12 }, title: 'Login fails', state: 'open', pull: false },
-        { target: { repo: REPO, number: 3 }, title: 'A title', state: 'closed', pull: false },
+        { target: { repo: REPO, number: 12 }, title: outsideText('Login fails'), state: 'open', pull: false },
+        { target: { repo: REPO, number: 3 }, title: outsideText('A title'), state: 'closed', pull: false },
       ],
       more: false,
     });
@@ -545,10 +546,10 @@ describe('searching a Jira project (T4860)', () => {
   it('says there is more when a page follows or an item did not read, leaving that item out', async () => {
     const next = kit();
     next.http.answers('POST', SEARCH, 200, page([jiraIssue('ENG-1')], 't1'));
-    assert.deepEqual(await next.tracker.search.searchIssues(REPO, ALL), { kind: 'found', issues: [{ target: { repo: REPO, number: 1 }, title: 'A title', state: 'open', pull: false }], more: true });
+    assertSameHeld(await next.tracker.search.searchIssues(REPO, ALL), { kind: 'found', issues: [{ target: { repo: REPO, number: 1 }, title: outsideText('A title'), state: 'open', pull: false }], more: true });
     const odd = kit();
     odd.http.answers('POST', SEARCH, 200, page([jiraIssue('ENG-1'), jiraIssue('OTHER-2'), { key: 'ENG-3' }, 'not an issue']));
-    assert.deepEqual(await odd.tracker.search.searchIssues(REPO, ALL), { kind: 'found', issues: [{ target: { repo: REPO, number: 1 }, title: 'A title', state: 'open', pull: false }], more: true });
+    assertSameHeld(await odd.tracker.search.searchIssues(REPO, ALL), { kind: 'found', issues: [{ target: { repo: REPO, number: 1 }, title: outsideText('A title'), state: 'open', pull: false }], more: true });
   });
 
   it('fails on words with a control character, unsent, and on a failed or unreadable answer', async () => {

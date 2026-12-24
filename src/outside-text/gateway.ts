@@ -3,7 +3,7 @@ import { mentionsOf } from '../sync/mentions.ts';
 import type { OurLogins } from '../sync/trust.ts';
 import { isOutsideText, openOutsideText, outsideText, type OutsideText } from './outside-text.ts';
 import type { Flag, ScreenContext, textScreen } from './screen.ts';
-import { plainText } from './unseen.ts';
+import { drawnLines, plainText } from './unseen.ts';
 
 /**
  * The one place an outside text is opened. A caller that shows or keeps a text takes it from the reader, screened; one
@@ -26,6 +26,15 @@ export function outsideReader(screen: ReturnType<typeof textScreen>): OutsideRea
     const raw = openOutsideText(text);
     return { ...screen(raw, context), stored: plainText(raw) };
   };
+}
+
+/**
+ * The text on one line, for a row of a list: its line breaks, tabs and runs of spaces are one space each, so it adds no
+ * row of its own, and what is not drawn stands as an escape. It is not screened: a list names no author to weigh it by.
+ */
+export function shownLine(text: OutsideText): string {
+  const [line = ''] = drawnLines(openOutsideText(text).replace(/[\t\n\r]+/gu, ' '));
+  return line.replace(/\s+/gu, ' ').trim();
 }
 
 /** Whether `text` is, character for character, `other`: another outside text, or a string of our own such as a label's name. */

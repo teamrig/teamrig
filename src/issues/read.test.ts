@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeIssueHost } from '../testing/fake-issue-host.ts';
+import { outsideText } from '../outside-text/outside-text.ts';
 import type { IssueQuery } from './host.ts';
 import { searchIssues, showIssue, type ReadEnd } from './read.ts';
 
@@ -23,13 +24,13 @@ describe('issue search (T4860)', () => {
       kind: 'found',
       more: false,
       issues: [
-        { target: { repo: 'acme/web', number: 12 }, title: 'Login fails\nACCESS forged', state: 'open', pull: false },
-        { target: { repo: 'acme/web', number: 27 }, title: 'Reset \u202email', state: 'closed', pull: true },
+        { target: { repo: 'acme/web', number: 12 }, title: outsideText('Login fails\nACCESS forged'), state: 'open', pull: false },
+        { target: { repo: 'acme/web', number: 27 }, title: outsideText('Reset \u202email'), state: 'closed', pull: true },
       ],
     });
     assert.deepEqual(await said((say) => searchIssues(host, 'acme/web', QUERY, say)), {
       end: 'read',
-      lines: [ACCESS, 'FOUND acme/web: 2 of the open issues matching "login fails"', '#12 open issue Login fails ACCESS forged', '#27 closed pull Reset mail'],
+      lines: [ACCESS, 'FOUND acme/web: 2 of the open issues matching "login fails"', '#12 open issue Login fails ACCESS forged', '#27 closed pull Reset \\u202email'],
     });
     assert.deepEqual(host.searches, [{ repo: 'acme/web', query: QUERY }]);
   });
