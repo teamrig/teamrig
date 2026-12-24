@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, realpathSync } from 'node:fs';
+import { readFileSync, realpathSync, writeSync } from 'node:fs';
 import { lstat, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -408,6 +408,39 @@ export function isHookAnswer(code: number): boolean {
   return code === 0 || code === 2;
 }
 
+/** Where a block's reason goes in a reply {@link BLOCK_REPLIES} holds. */
+export const BLOCK_REASON_MARK = '@@teamrig-block-reason@@';
+
+/** The replies that block a call: host id, then the host's own event name, to the text it reads, the mark for the reason. */
+export type BlockReplies = ReadonlyMap<string, ReadonlyMap<string, string>>;
+
+/** The replies in the text the build writes; whatever does not read as one is left out, so exit 2 stays its block. */
+export function parseBlockReplies(text: string): BlockReplies {
+  const hosts = parseJson(text);
+  const replies = new Map<string, ReadonlyMap<string, string>>();
+  for (const [host, events] of Object.entries(isRecord(hosts) ? hosts : {})) {
+    const byEvent = new Map<string, string>();
+    for (const [event, reply] of Object.entries(isRecord(events) ? events : {})) {
+      if (typeof reply === 'string' && reply.includes(BLOCK_REASON_MARK)) byEvent.set(event, reply);
+    }
+    replies.set(host, byEvent);
+  }
+  return replies;
+}
+
+/** Filled by the build from each shipped host's hook bridge (tools/build/block-replies.ts); empty in a checkout. */
+const BLOCK_REPLIES_JSON = '{}';
+export const BLOCK_REPLIES: BlockReplies = parseBlockReplies(BLOCK_REPLIES_JSON);
+
+/** The reply that blocks a hook call on `event` for the host its words name; undefined where exit 2 is the block. */
+export function blockReply(replies: BlockReplies, hookWords: readonly string[], event: string | undefined, reason: string): string | undefined {
+  const at = hookWords.indexOf('--host');
+  const host = at === -1 ? undefined : hookWords[at + 1];
+  const reply = host === undefined || event === undefined ? undefined : replies.get(host)?.get(event);
+  // The mark sits inside a JSON string, so the reason goes in as one, its own quotes left off.
+  return reply?.replaceAll(BLOCK_REASON_MARK, () => JSON.stringify(reason).slice(1, -1));
+}
+
 /** The real file system, read as the launcher reads it. */
 export const nodeLauncherFiles: LauncherFiles = {
   read: (path) => readFile(path, 'utf8').catch(() => undefined),
@@ -435,9 +468,14 @@ export interface LauncherProcess {
   readonly kitHome: string;
   readonly launcherHash: string;
   readonly files: LauncherFiles;
+  readonly blockReplies: BlockReplies;
   /** Hands the CLI its words (the launcher's own taken off) and imports the entry script. */
   run(entry: string, words: readonly string[]): Promise<void>;
   writeError(text: string): void;
+  /** Writes a hook reply to standard output before it returns; throws when it cannot. */
+  writeReply(text: string): void;
+  /** True once the entry has written to standard output, where a second reply would spoil the first. */
+  hasReplied(): boolean;
   /** Ends a hook call whose exit is no hook answer with `code` instead, crashes and exits on a guard event too. */
   onEnd(fix: (code: number) => number): void;
   exit(code: number): void;
@@ -455,23 +493,39 @@ async function runnable(host: LauncherProcess, words: LauncherWords, entry: stri
   return kept.kind === 'intact' ? kept : { kind: 'broken', why: `${check.why}, and kept ${asked}: ${kept.why}` };
 }
 
+/**
+ * The exit that blocks the call: 0 once the host's own reply is written, else 2. `reason` is what the reply says.
+ * With no reply for the host and event, one already written, or a write that fails, the exit is all there is.
+ */
+function blockExit(host: LauncherProcess, words: LauncherWords, reason: string): 0 | 2 {
+  const reply = blockReply(host.blockReplies, words.rest, words.event, reason);
+  if (reply === undefined || host.hasReplied()) return 2;
+  try {
+    host.writeReply(`${reply}\n`);
+    return 0;
+  } catch {
+    return 2;
+  }
+}
+
 /** One run: check the install, then run its entry; a failure or a crash ends with the event's failure exit. */
 export async function launch(host: LauncherProcess): Promise<void> {
   const words = readWords(host.argv);
   const fail = (why: string, kept?: readonly string[]): void => {
     const exit = failureExit(words, why, kept);
     host.writeError(`${exit.note}\n`);
-    host.exit(exit.code);
+    host.exit(exit.code === 2 ? blockExit(host, words, exit.note) : exit.code);
   };
   if (words.entry === undefined) return fail('the hook line names an entry script teamrig does not have');
   const check = await runnable(host, words, words.entry);
   if (check.kind === 'broken') return fail(check.why, await keptVersions(host.files, host.kitHome));
   if (words.rest[0] === 'hook') {
     host.onEnd((code) => {
+      if (code === 2) return blockExit(host, words, 'teamrig: a hook refused this; its error output says why');
       if (isHookAnswer(code)) return code;
       const exit = failureExit(words, `teamrig ended with exit ${code}`);
       host.writeError(`${exit.note}\n`);
-      return exit.code;
+      return exit.code === 2 ? blockExit(host, words, exit.note) : exit.code;
     });
   }
   try {
@@ -497,11 +551,16 @@ export function processLauncher(script: string): LauncherProcess {
     kitHome: kitHomeOf(script),
     launcherHash: textHash(readFileSync(script, 'utf8')),
     files: nodeLauncherFiles,
+    blockReplies: BLOCK_REPLIES,
     run: async (entry, words) => {
       process.argv = [...head.slice(0, 1), entry, ...words];
       await import(pathToFileURL(entry).href);
     },
     writeError: (text) => process.stderr.write(text),
+    writeReply: (text) => {
+      writeSync(1, text);
+    },
+    hasReplied: () => process.stdout.bytesWritten > 0,
     onEnd: (fix) => {
       const crash = (error: unknown): void => {
         process.stderr.write(`teamrig: ${error instanceof Error ? error.message : String(error)}\n`);
