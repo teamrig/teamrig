@@ -1565,11 +1565,29 @@ describe('teamrig queue --detached-run (T2227)', () => {
     const starters = new FakeStarterWatch();
     steps.ends(0, MINUTE).whileRunning(async () => starters.end());
     const result = await kit.run(hiddenArgs, { steps, starters });
-    assert.deepEqual(result, { code: 0, stdout: [`# folder: ${APP}\n# git: none, it ran outside a git repository`, `2030-01-08 10:00:00 UTC detached run ${DETACHED_ID}: pid 4242`, '2030-01-08 10:00:04 UTC running: build api (killed after 1h30m)', 'DONE exit 0'], stderr: [] });
+    assert.deepEqual(result, { code: 0, stdout: [`# folder: ${APP}\n# git: none, it ran outside a git repository`, `2030-01-08 10:00:00 UTC detached run ${DETACHED_ID}: runs inside the queue dispatcher (pid 4242), which every session's steps share: do not stop that process; to drop this step while it waits: teamrig withdraw --session alpha --what ${DETACHED_ID}`, '2030-01-08 10:00:04 UTC running: build api (killed after 1h30m)', 'DONE exit 0'], stderr: [] });
     assert.deepEqual([steps.ran[0]?.stop?.aborted, starters.openWatches], [false, 0], 'the shell that ran --detach ended long ago: it stops nothing');
     assert.deepEqual(await alphaLines(kit), [`queue ${DETACHED_ID} started: build api; log ${DETACHED_LOG}`, `queue ${DETACHED_ID} ended: build api: DONE exit 0; log ${DETACHED_LOG}`]);
     assert.deepEqual(await alphaWakes(kit), [`alpha: queue ${DETACHED_ID} ended: build api: DONE exit 0; log ${DETACHED_LOG}`], 'only the end wakes it');
     assert.equal(ledgerOf(kit).length, 2, "its start and end are recorded as any step's");
+  });
+
+  it('is dropped while it waits by the withdraw its log names, which stops no other step (T7088)', async () => {
+    const { kit, steps } = harness();
+    await kit.files.write(LOCK, heldBy());
+    const listed: (readonly string[])[] = [];
+    const sleep = async (ms: number): Promise<void> => {
+      await kit.clock.sleep(ms);
+      if (listed.length === 0) {
+        listed.push((await kit.run(['withdraw', '--session', 'alpha'], { sessionProcesses: bothRun() })).stdout);
+        listed.push((await kit.run(['withdraw', '--session', 'alpha', '--what', DETACHED_ID], { sessionProcesses: bothRun() })).stdout);
+      }
+    };
+    const result = await kit.run(DETACHED_BUILD, { steps, sleep, sessionProcesses: bothRun() });
+    assert.ok(result.stdout.some((line) => line.endsWith(`teamrig withdraw --session alpha --what ${DETACHED_ID}`)), result.stdout.join('\n'));
+    assert.equal(listed[0]?.[0], `WAITING heavy: build api, waiting since 2030-01-08 10:00 UTC (detached run ${DETACHED_ID})`);
+    assert.deepEqual(listed[1], ['WITHDRAWN heavy: build api, waiting since 2030-01-08 10:00 UTC: it stops at its next look']);
+    assert.deepEqual([result.code, steps.ran, kit.files.get(LOCK)], [EXIT.refused, [], heldBy()]);
   });
 
   it('starts its log with the tree it was started on, says one that changed while it waited, and records the tree it ran on (#708)', async () => {

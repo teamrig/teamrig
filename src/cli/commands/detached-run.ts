@@ -106,14 +106,16 @@ export async function postUnwoken(runtime: CliRuntime, kit: Kit, config: KitConf
  * A detached run's session hears in its inbox when its step starts, and, with a wake, when it ends or is refused, since
  * no shell waits for its last line; a line that cannot be posted is said in the log, never failing the step. The run
  * keeps its record (detached-runs.ts) from now until its end line, so a sweep tells its session if it dies before
- * then, and with its step's start record once that is in the ledger, so the sweep closes it too (T2942); it logs its
- * pid, so a death can be traced to what ended it. As it ends it keeps its end record (run-ends.ts) before its run
- * record goes, so a step queued after it (`queue --after-run`, T7656) never finds neither; when that step runs next on
- * a pass, its end line wakes no one: the chain's last step does. When that next step is quiet, and so will wake no one,
- * the end line wakes the session after all. A quiet run's session hears only of an end that is no pass, in one line that
- * wakes no one; its records say it is quiet, for a sweep and for a step queued after it. Nor does the end line of a step
- * `teamrig withdraw` took out (T7861) wake anyone: its session did that and read it there, or `withdraw` woke it. A
- * loud one with a step queued after it still wakes, as `withdraw` does not name that step.
+ * then, and with its step's start record once that is in the ledger, so the sweep closes it too (T2942). It logs its
+ * pid, so a death can be traced to what ended it, as the shared dispatcher's, with the command that drops this step
+ * alone: a session that took the pid for its step's own stopped every session's steps (T7088). As it ends it keeps its
+ * end record (run-ends.ts) before its run record goes, so a step queued after it (`queue --after-run`, T7656) never
+ * finds neither; when that step runs next on a pass, its end line wakes no one: the chain's last step does. When that
+ * next step is quiet, and so will wake no one, the end line wakes the session after all. A quiet run's session hears
+ * only of an end that is no pass, in one line that wakes no one; its records say it is quiet, for a sweep and for a
+ * step queued after it. Nor does the end line of a step `teamrig withdraw` took out (T7861) wake anyone: its session
+ * did that and read it there, or `withdraw` woke it. A loud one with a step queued after it still wakes, as `withdraw`
+ * does not name that step.
  */
 export async function detachedReporting(runtime: CliRuntime, kit: Kit, config: KitConfig, say: Say, run: DetachedRun & RunHolding): Promise<Reporting> {
   const { command, id, session, what, log, dir, claimed, arrivedAt, quiet = false } = run;
@@ -144,7 +146,7 @@ export async function detachedReporting(runtime: CliRuntime, kit: Kit, config: K
   const startedAt = new Date(arrivedAt ?? runtime.clock.now()).toISOString();
   const loud: DetachedRunRecord = { v: RUN_RECORD_FORMAT, command, id, team: kit.paths.team, session, what, log, pid: runtime.pid, startedAt };
   const record: DetachedRunRecord = quiet ? { ...loud, v: RUN_RECORD_QUIET_FORMAT, quiet } : loud;
-  say(`detached run ${id}: pid ${runtime.pid}`);
+  say(`detached run ${id}: runs inside the queue dispatcher (pid ${runtime.pid}), which every session's steps share: do not stop that process; to drop this step while it waits: teamrig withdraw --session ${session} --what ${id}`);
   await keepRunRecord(runtime, say, recordPath, record);
   let running = record;
   /** Posts `text` to the session's inbox with no wake; a line not posted is said in the log as its `kind` line. */

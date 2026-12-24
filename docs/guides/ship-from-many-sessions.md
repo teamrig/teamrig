@@ -311,6 +311,9 @@ too, so unfreeze it first.
   WITHDRAWN heavy: build api, waiting since 2030-01-08 11:58 IST: it stops at its next look
   ```
 
+  A step queued with `--detach` is also named by its run id, `--what <id>`. Never stop the process its log names: it is
+  the dispatcher that runs every session's detached steps.
+
 - **A shell that ended:** each step watches the processes that started it, up to the tab's Claude Code. Once one
   ends, a waiting step runs nothing, and a running one is killed with every process it started, recorded as exit 129,
   and frees the lock. Its session then re-runs the same command in the background with no human's OK, as the STOPPED
