@@ -4765,6 +4765,39 @@ STALE dispatcher pid 6644 (no team), started 11-15 19:03: no team's detached fol
 DRY RUN ended nothing; run it again with --yes to end the 2 stale
 ```
 
+### teamrig cleanup runaway
+
+Lists each runaway on this machine: a process past [register.check.runawayCpuMinutes] of CPU time (default 30; 0 turns
+this off, so nothing is read), at over a quarter of a core since its start, that runs under an AI CLI, under a shell
+whose starter is gone, or with its own starter gone, such as a shell loop whose tab was closed. A queued step of any
+team on the machine and what it runs are never listed. Each line names the process to end, where it hangs and the CPU
+time of each busy process under it, and no command line, as that may hold a secret.
+
+Without `--yes` it ends nothing. With `--yes` it ends each runaway an AI CLI or a shell started, and what that one
+started, after a fresh look shows its id still holds the same process (else it is shown `GONE`). It leaves alone, and
+says so, one no AI CLI or shell is known to have started, and one with no starter that a queued step running now may
+have started. The line it runs on itself is never listed. A long job a session runs on purpose outside the queue is
+listed too, so read each line before `--yes`. Exit 0, or 1 when the runaways cannot be told (the processes cannot be
+listed, or a team's config or host lock cannot be read; it then ends nothing) or an end failed.
+
+Flags:
+
+- `--yes`: end the runaways an AI CLI or a shell started.
+
+Example:
+
+```sh
+teamrig cleanup runaway
+```
+
+Output:
+
+```text
+RUNAWAY pid 7312 bash.exe, under the AI CLI at pid 4188: pid 9020 sed.exe used 412 min of CPU
+1 runaway(s) over 30 min of CPU, 1 to end
+DRY RUN ended nothing; run it again with --yes to end the 1
+```
+
 ### teamrig rename
 
 Records a session's new name (`teamrig rename <id|name> <new-name>`). Its old names keep finding it in every

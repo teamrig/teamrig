@@ -4,10 +4,12 @@ import { claimsDirOf, listClaims } from '../../delivery/claims.ts';
 import { parseRunRecord, RUN_RECORD_SUFFIX } from '../../delivery/detached-runs.ts';
 import { detachedDirOf } from '../../delivery/places.ts';
 import { launchOf, type Launcher } from '../../open/launcher-census.ts';
+import type { Runaway } from '../../open/runaway-census.ts';
 import { lineageOf, type EndOutcome, type ListedProcess } from '../../open/session-processes.ts';
 import { noPositionals, UsageError, type ParsedArgs } from '../args.ts';
 import { callerOf } from '../inputs.ts';
 import { openTeamKit, requireConfig, rosterOf, sessionIdOf } from '../kit.ts';
+import { readRunaways, runawayText } from '../runaway-reading.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { loadTree, type KitTree } from '../tree.ts';
 import { cleanupCensus, dispatcherStand, inScope, ownerText, scopeOf, type CensusRow, type FolderFacts } from './cleanup-census.ts';
@@ -204,4 +206,124 @@ export async function cleanup(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
     outcomes.push([row, await stop(runtime, loaded, row, own)]);
   }
   return finish(runtime, outcomes);
+}
+
+/**
+ * Whether `now` is the very process `was` listed: the same program and command line, the same start where the listing
+ * gives one (Windows), and an age that has not gone down where it gives that (`ps`), as a later process with its id is younger.
+ */
+function isSameProcess(was: ListedProcess, now: ListedProcess | undefined): boolean {
+  return (
+    now !== undefined &&
+    now.info.name === was.info.name &&
+    now.info.commandLine === was.info.commandLine &&
+    now.startedMs === was.startedMs &&
+    (was.ageMs === undefined || (now.ageMs !== undefined && now.ageMs >= was.ageMs))
+  );
+}
+
+/** The processes below the runaway's root on the way to each hot one, topmost first: on POSIX an end signals one process, and any of them may be the loop. */
+function belowRoot({ root, hot }: Runaway, listed: readonly ListedProcess[]): readonly ListedProcess[] {
+  const byPid = new Map(listed.map((entry) => [entry.info.pid, entry]));
+  const pids = new Set<number>();
+  for (const { info } of hot) {
+    const line = lineageOf(info.pid, listed).map(({ pid }) => pid);
+    line.slice(0, line.indexOf(root.info.pid)).reverse().forEach((pid) => pids.add(pid));
+  }
+  return [...pids].flatMap((pid) => byPid.get(pid) ?? []);
+}
+
+/** Ends `target` once a fresh listing shows its id still holds it, and, with `sameStarter`, that it still has the starter it had. */
+async function endListed(runtime: CliRuntime, target: ListedProcess, sameStarter: boolean): Promise<EndOutcome> {
+  const { pid, parentPid } = target.info;
+  const listed = await runtime.sessionProcesses.list();
+  if (listed === undefined) {
+    return { kind: 'failed', error: `pid ${pid} could not be re-read, so it was left running` };
+  }
+  const now = listed.find((entry) => entry.info.pid === pid);
+  if (!isSameProcess(target, now) || (sameStarter && now?.info.parentPid !== parentPid)) {
+    return { kind: 'gone' };
+  }
+  const outcome = await runtime.sessionProcesses.end(pid, 'force');
+  return outcome.kind === 'failed' ? { kind: 'failed', error: `pid ${pid}: ${outcome.error}` } : outcome;
+}
+
+/**
+ * Ends one runaway, its root first, so no loop above a hot process starts the next one. On Windows the root's end takes
+ * the rest along; elsewhere each process below it is ended too, and its starter is not compared, as it changes once the
+ * one above it ends. A root that is gone ends nothing: what it left is read afresh by the next run.
+ */
+async function endRunaway(runtime: CliRuntime, runaway: Runaway, listed: readonly ListedProcess[]): Promise<EndOutcome> {
+  const ended = await endListed(runtime, runaway.root, true);
+  if (ended.kind !== 'ended') {
+    return ended;
+  }
+  for (const target of belowRoot(runaway, listed)) {
+    const outcome = runtime.sessionProcesses.alive(target.info.pid) ? await endListed(runtime, target, false) : ended;
+    if (outcome.kind === 'failed') {
+      return outcome;
+    }
+  }
+  return ended;
+}
+
+/** Why a runaway is only told, never ended; undefined for one `--yes` ends. */
+function leftBecause({ endable, reach }: Runaway): string | undefined {
+  if (endable) {
+    return undefined;
+  }
+  return reach === 'starter-gone' ? 'no AI CLI or shell is known to have started it' : 'a queued step that runs now may have started it';
+}
+
+function runawayEndLine({ root: { info } }: Runaway, outcome: EndOutcome): string {
+  switch (outcome.kind) {
+    case 'ended':
+      return `ENDED pid ${info.pid} ${info.name} and the processes it started`;
+    case 'gone':
+      return `GONE pid ${info.pid} ${info.name}: it had ended already`;
+    case 'failed':
+      return `FAILED pid ${info.pid} ${info.name}: ${outcome.error}`;
+  }
+}
+
+/**
+ * `cleanup runaway [--yes]`: lists the processes on this host that used over `register.check.runawayCpuMinutes` of CPU
+ * time and hang under an AI CLI, under a shell whose starter is gone or under no starter at all, no queued step among
+ * them. Without --yes it ends nothing; with --yes it ends each one an AI CLI or a shell started, and what that one
+ * started. The line this command itself runs on is never offered. Exit 0, or 1 when the runaways cannot be told or an
+ * end failed. A limit of 0 reads nothing.
+ */
+export async function cleanupRunaway(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
+  noPositionals(args);
+  const cpuMinutes = requireConfig(await openTeamKit(runtime), runtime, 'read').register.check.runawayCpuMinutes;
+  if (cpuMinutes === 0) {
+    runtime.out.stdout('register.check.runawayCpuMinutes is 0, so no process counts as a runaway: nothing was read or ended');
+    return EXIT.ok;
+  }
+  const reading = await readRunaways(runtime, await loadTree(runtime), cpuMinutes);
+  if (reading.kind === 'failed') {
+    runtime.out.stderr(`FAILED ${reading.why}, so nothing was ended`);
+    return EXIT.failed;
+  }
+  const own = new Set(lineageOf(runtime.pid, reading.listed).map(({ pid }) => pid));
+  const runaways = reading.runaways.filter(({ root }) => !own.has(root.info.pid));
+  for (const runaway of runaways) {
+    const left = leftBecause(runaway);
+    runtime.out.stdout(`RUNAWAY ${runawayText(runaway)}${left === undefined ? '' : `; left alone, as ${left}`}`);
+  }
+  const endable = runaways.filter((runaway) => runaway.endable);
+  runtime.out.stdout(`${runaways.length} runaway(s) over ${cpuMinutes} min of CPU, ${endable.length} to end`);
+  if (!args.switches.has('yes')) {
+    if (endable.length > 0) {
+      runtime.out.stdout(`DRY RUN ended nothing; run it again with --yes to end the ${endable.length}`);
+    }
+    return EXIT.ok;
+  }
+  let failed = false;
+  for (const runaway of endable) {
+    const outcome = await endRunaway(runtime, runaway, reading.listed);
+    failed ||= outcome.kind === 'failed';
+    runtime.out.stdout(runawayEndLine(runaway, outcome));
+  }
+  return failed ? EXIT.failed : EXIT.ok;
 }

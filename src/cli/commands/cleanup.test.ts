@@ -1,9 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import type { JsonRecord } from '../../core/guards.ts';
 import { claimsDirOf, writeClaim } from '../../delivery/claims.ts';
 import { formatRunRecord, runRecordPathOf } from '../../delivery/detached-runs.ts';
-import { CLI_PID, CliHarness } from '../../testing/cli-harness.ts';
+import { CLI_PID, CliHarness, KIT } from '../../testing/cli-harness.ts';
 import { FakeSessionProcesses } from '../../testing/fake-session-processes.ts';
 import { teamConfigOf, teamHomeOf, treeHarness } from '../../testing/team-tree.ts';
 import { DISPATCHER_NEXT, DISPATCHER_RECORD } from './queue-dispatch.ts';
@@ -195,5 +196,123 @@ describe('teamrig cleanup', () => {
       .add({ pid: CLI_PID, parentPid: 30, name: 'node.exe', commandLine: `node ${SCRIPT} cleanup` }, STARTED + 1_000);
     const result = await new CliHarness().run(['cleanup', '--yes'], { sessionProcesses: processes, env: LEAD });
     assert.deepEqual([result.code, result.stdout.at(-1), processes.ends], [0, '1 teamrig process(es), 0 stale, 0 of them yours to stop', []]);
+  });
+});
+
+const HOUR = 3_600_000;
+const BUSY = { cpuMs: 9 * HOUR };
+const LOOP = 'bash -c secret-word';
+
+/** A team's host with this command's own tab (12, 13), a tab's AI CLI (14) over a shell loop (20, 21, 22), and a busy process no one started (60). */
+async function runawayHost(config: JsonRecord = {}): Promise<CliHarness> {
+  const kit = await treeHarness(config);
+  const started = kit.clock.now() - 10 * HOUR;
+  kit.sessionProcesses
+    .add({ pid: 12, parentPid: 1, name: 'claude.exe', commandLine: 'claude' }, started)
+    .add({ pid: 13, parentPid: 12, name: 'bash.exe', commandLine: 'bash' }, started)
+    .add({ pid: CLI_PID, parentPid: 13, name: 'node.exe', commandLine: `node ${SCRIPT} cleanup runaway` }, started)
+    .add({ pid: 14, parentPid: 1, name: 'claude.exe', commandLine: 'claude' }, started)
+    .add({ pid: 20, parentPid: 14, name: 'bash.exe', commandLine: LOOP }, started)
+    .add({ pid: 21, parentPid: 20, name: 'node.exe', commandLine: 'node again.js' }, started)
+    .add({ pid: 22, parentPid: 21, name: 'sed.exe', commandLine: 'sed' }, started, BUSY)
+    .add({ pid: 60, parentPid: 59, name: 'miner.exe', commandLine: 'miner' }, started, BUSY);
+  return kit;
+}
+
+const LOOP_LINE = 'RUNAWAY pid 20 bash.exe, under the AI CLI at pid 14: pid 22 sed.exe used 540 min of CPU';
+const COUNT = '2 runaway(s) over 30 min of CPU, 1 to end';
+
+describe('teamrig cleanup runaway (T7645)', () => {
+  it('without --yes tells each runaway and which it leaves alone, shows no command line, and ends nothing', async () => {
+    const kit = await runawayHost();
+    const result = await kit.run(['cleanup', 'runaway']);
+    assert.equal(result.code, 0, result.stderr.join('\n'));
+    assert.deepEqual(result.stdout, [
+      LOOP_LINE,
+      'RUNAWAY pid 60 miner.exe, its starter is gone: pid 60 miner.exe used 540 min of CPU; left alone, as no AI CLI or shell is known to have started it',
+      COUNT,
+      'DRY RUN ended nothing; run it again with --yes to end the 1',
+    ]);
+    assert.deepEqual(kit.sessionProcesses.ends, []);
+  });
+
+  it('with --yes ends the root, which takes its processes along on Windows, and leaves the rest', async () => {
+    const kit = await runawayHost();
+    const result = await kit.run(['cleanup', 'runaway', '--yes']);
+    assert.equal(result.code, 0);
+    assert.equal(result.stdout.at(-1), 'ENDED pid 20 bash.exe and the processes it started');
+    assert.deepEqual(kit.sessionProcesses.ends, [{ pid: 20, how: 'force' }]);
+    assert.deepEqual([22, 14, 60, CLI_PID].map((pid) => kit.sessionProcesses.alive(pid)), [false, true, true, true]);
+  });
+
+  it('ends every process from the root to the hot one where an end takes one process only', async () => {
+    const kit = await runawayHost();
+    kit.sessionProcesses.endOneOnly();
+    const result = await kit.run(['cleanup', 'runaway', '--yes']);
+    assert.equal(result.code, 0);
+    assert.deepEqual(kit.sessionProcesses.ends.map(({ pid }) => pid), [20, 21, 22]);
+  });
+
+  it('leaves a root whose id another process took, by its command line, starter, start or lower age', async () => {
+    const root = { pid: 20, parentPid: 14, name: 'bash.exe', commandLine: LOOP };
+    const [age, younger] = [{ ageMs: 10 * HOUR }, { ageMs: HOUR }];
+    const cases = [
+      { was: {}, now: { info: { ...root, commandLine: 'bash other' }, late: 0, usage: {} } },
+      { was: {}, now: { info: { ...root, parentPid: 12 }, late: 0, usage: {} } },
+      { was: {}, now: { info: root, late: 1, usage: {} } },
+      { was: age, now: { info: root, late: 0, usage: younger } },
+    ];
+    for (const { was, now } of cases) {
+      const kit = await runawayHost();
+      const started = kit.clock.now() - 10 * HOUR;
+      kit.sessionProcesses.add(root, started, was).whenListed(() => kit.sessionProcesses.add(now.info, started + now.late, now.usage));
+      const result = await kit.run(['cleanup', 'runaway', '--yes']);
+      assert.deepEqual([result.code, result.stdout.at(-1), kit.sessionProcesses.ends], [0, 'GONE pid 20 bash.exe: it had ended already', []], JSON.stringify(now));
+    }
+  });
+
+  it('never offers the line it runs on itself', async () => {
+    const kit = await runawayHost();
+    const started = kit.clock.now() - 10 * HOUR;
+    kit.sessionProcesses.exit(22).exit(60).add({ pid: 13, parentPid: 12, name: 'bash.exe', commandLine: 'bash' }, started).add({ pid: 15, parentPid: 13, name: 'sed.exe', commandLine: 'sed' }, started, BUSY);
+    const result = await kit.run(['cleanup', 'runaway', '--yes']);
+    assert.deepEqual([result.stdout, kit.sessionProcesses.ends], [['0 runaway(s) over 30 min of CPU, 0 to end'], []]);
+  });
+
+  it('tells an orphaned shell that a running queued step may have started, and leaves it', async () => {
+    const kit = await runawayHost();
+    const now = kit.clock.now();
+    kit.sessionProcesses.exit(22).exit(60).add({ pid: 80, parentPid: 79, name: 'bash.exe', commandLine: 'bash' }, now - 10 * HOUR, BUSY).add({ pid: 70, parentPid: 14, name: 'node.exe', commandLine: 'node' }, now - 11 * HOUR);
+    const [acquiredAt, expiresAt] = [now - 11 * HOUR, now + HOUR].map((ms) => new Date(ms).toISOString());
+    await kit.files.write(join(KIT, 'host.lock'), JSON.stringify({ token: 'id-1', pid: 70, session: 'alpha', purpose: 'the suite', kit: '0.600.0', acquiredAt, expiresAt }));
+    const result = await kit.run(['cleanup', 'runaway', '--yes']);
+    assert.match(result.stdout[0] ?? '', /^RUNAWAY pid 80 bash\.exe, under a shell whose starter is gone: .*; left alone, as a queued step that runs now may have started it$/);
+    assert.deepEqual(kit.sessionProcesses.ends, []);
+  });
+
+  it('fails on a failed end, naming the process', async () => {
+    const kit = await runawayHost();
+    kit.sessionProcesses.endOneOnly().failEnd(21, 'access denied');
+    const result = await kit.run(['cleanup', 'runaway', '--yes']);
+    assert.deepEqual([result.code, result.stdout.at(-1)], [1, 'FAILED pid 20 bash.exe: pid 21: access denied']);
+  });
+
+  it('ends nothing and fails when the processes cannot be listed, at first or before an end', async () => {
+    const first = await runawayHost();
+    first.sessionProcesses.hideListing();
+    const unread = await first.run(['cleanup', 'runaway', '--yes']);
+    assert.deepEqual([unread.code, unread.stderr], [1, ["FAILED the host's processes could not be listed, so nothing was ended"]]);
+    const later = await runawayHost();
+    later.sessionProcesses.whenListed(() => later.sessionProcesses.hideListing());
+    const result = await later.run(['cleanup', 'runaway', '--yes']);
+    assert.deepEqual([result.code, result.stdout.at(-1)], [1, 'FAILED pid 20 bash.exe: pid 20 could not be re-read, so it was left running']);
+    assert.deepEqual([...first.sessionProcesses.ends, ...later.sessionProcesses.ends], []);
+  });
+
+  it('reads nothing while the team set the limit to 0', async () => {
+    const kit = await runawayHost({ register: { check: { runawayCpuMinutes: 0 } } });
+    kit.sessionProcesses.whenListed(() => assert.fail('listed the processes'));
+    const result = await kit.run(['cleanup', 'runaway', '--yes']);
+    assert.deepEqual([result.code, result.stdout], [0, ['register.check.runawayCpuMinutes is 0, so no process counts as a runaway: nothing was read or ended']]);
   });
 });

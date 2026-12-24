@@ -696,6 +696,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       teams below, a sub-lead's group, else your own; without --yes it ends nothing, --yes ends each
       stale one of yours, --pid ends that one of yours even when live; a dispatcher holding a step
       and its own tab are never ended
+  cleanup runaway [--yes]      lists the processes on this host past register.check.runawayCpuMinutes of CPU
+      time that run under an AI CLI, a shell whose starter is gone or no starter, no queued step
+      among them; without --yes it ends nothing, with --yes it ends each one an AI CLI or a shell
+      started, and what that one started, never the line it runs on itself
   rename <id|name> <new-name>  records a session's new name; its old names keep finding it
       (the session itself or the lead); then prints the follow-up steps under the new name
   hire <id> --scope "<its job>" --reason "<why>" [--name <name>] [--model <model>] [--effort <level>]
