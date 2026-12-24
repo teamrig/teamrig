@@ -12,7 +12,7 @@ import { refuseUnlessPerson } from '../agent-run.ts';
 import { noPositionals, onePositional, UsageError, type ParsedArgs } from '../args.ts';
 import { listOf } from '../inputs.ts';
 import { checkedNextConfig, checkedWholeConfig, configFileJson, configLockOf, openTeamKit, requireConfig, rosterOf, sessionIdOf, type Kit } from '../kit.ts';
-import { ownerGateKey, teamOwnerGateWarnings } from '../owner-gate-check.ts';
+import { teamUnsignedTargets } from '../owner-gate-check.ts';
 import { proveOwnerAct, proveRefusalText, recordOwnerAct, teamProofState } from '../owner-proof-act.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { rewriteInstalledLines } from './automode.ts';
@@ -188,8 +188,8 @@ async function unsignedStanding(runtime: CliRuntime, kit: Kit, config: KitConfig
     return false;
   }
   // Roles only: the settings' rows are not read, so none of their warnings shows here.
-  const warnings = await teamOwnerGateWarnings(runtime, { paths: kit.paths, config }, async () => undefined);
-  return warnings.some((warning) => targets.some((target) => warning.key === ownerGateKey(target)));
+  const unsigned = await teamUnsignedTargets(runtime, { paths: kit.paths, config }, async () => undefined);
+  return targets.some((target) => unsigned.has(target));
 }
 
 /** The file as it was read to judge the grant, and whether --yes was given. */

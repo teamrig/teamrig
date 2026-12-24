@@ -98,12 +98,21 @@ export interface RanOwnerAct {
 
 /**
  * Appends an act the owner's key signed to the team's owner-act log (T7521), once its change is written, so a later
- * reader can check the config still holds what the owner signed. An act run with the proof off has no proof to keep.
+ * reader can check the config still holds what the owner signed. The nonce ledger then keeps the act too, so a line
+ * the log no longer holds shows; the line goes first, so a run that stops between the two never reads as a lost line.
+ * An act run with the proof off has no proof to keep.
  */
-export async function recordOwnerAct(runtime: FileLockRuntime, paths: Pick<TeamPaths, 'ownerActs' | 'ownerActsLock'>, config: Pick<KitConfig, 'lock'>, ran: RanOwnerAct): Promise<void> {
+export async function recordOwnerAct(
+  runtime: FileLockRuntime,
+  paths: Pick<TeamPaths, 'ownerActs' | 'ownerActsLock' | 'ownerProofNonces' | 'ownerProofNoncesLock'>,
+  config: Pick<KitConfig, 'lock'>,
+  ran: RanOwnerAct,
+): Promise<void> {
   if (ran.outcome.kind !== 'proved') return;
+  const { record } = ran.outcome;
   const log = new OwnerActLog({ files: runtime.files, mutex: fileLockOf(runtime, paths.ownerActsLock, config.lock) }, paths.ownerActs);
-  await log.append({ at: new Date(ran.at).toISOString(), act: ran.act, ownerProof: ran.outcome.record });
+  await log.append({ at: new Date(ran.at).toISOString(), act: ran.act, ownerProof: record });
+  await ownerProofLedger(runtime, paths, config).keep(record.challenge.nonce, { issuedAt: record.challenge.issuedAt, act: ran.act });
 }
 
 /**

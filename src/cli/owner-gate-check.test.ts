@@ -13,9 +13,9 @@ import { fakeOwnerProof, ownerProofWorld } from '../testing/fake-owner-proof.ts'
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { configSetAct } from './commands/config.ts';
-import { rolesGrantAct } from './commands/roles.ts';
+import { rolesGrantAct, rolesRevokeAct } from './commands/roles.ts';
 import { ownerGateWarnings, type OwnerGateCheck } from './owner-gate-check.ts';
-import { ownerProofReader, proveOwnerAct, recordOwnerAct, teamProofState, type OwnerProofRuntime } from './owner-proof-act.ts';
+import { ownerProofLedger, ownerProofReader, proveOwnerAct, recordOwnerAct, teamProofState, type OwnerProofRuntime } from './owner-proof-act.ts';
 
 const PATHS = teamPaths('/kit', 'app', undefined);
 const NOW = '2030-01-08T10:00:00.000Z';
@@ -28,6 +28,7 @@ const SCHEMA: JsonRecord = {
 
 interface Rig {
   readonly runtime: OwnerProofRuntime;
+  readonly clock: FakeClock;
   readonly files: MemoryFiles;
   readonly config: KitConfig;
   /** Signs `act` with the owner's key and appends its line, as an owner-only command does once its change is written. */
@@ -58,7 +59,7 @@ async function rig(): Promise<Rig> {
     if (outcome.kind === 'refused') throw new Error(JSON.stringify(outcome));
     await recordOwnerAct(runtime, PATHS, config, { at, act, outcome });
   };
-  return { runtime, files, config, sign };
+  return { runtime, clock, files, config, sign };
 }
 
 interface CheckOptions {
@@ -72,10 +73,12 @@ function checkOf(r: Rig, options: CheckOptions = {}): OwnerGateCheck {
   return {
     team: PATHS.team,
     logPath: PATHS.ownerActs,
+    ledgerPath: PATHS.ownerProofNonces,
     state: options.state ?? (() => teamProofState(r.runtime, PATHS, r.config)),
     pins: options.pins ?? r.config.owner.proof.pins,
     reads: ownerProofReader(r.runtime, PATHS, r.config),
     entries: async () => readOwnerActs((await r.files.read(PATHS.ownerActs)) ?? ''),
+    kept: () => ownerProofLedger(r.runtime, PATHS, r.config).keptActs(),
     rows: async () => settingRows(SCHEMA, options.raw ?? {}, []),
     roles: options.roles ?? {},
   };
@@ -90,6 +93,24 @@ async function swapActWords(files: MemoryFiles, from: string, to: string): Promi
   const text = (await files.read(PATHS.ownerActs)) ?? '';
   await files.write(PATHS.ownerActs, text.replace(`"${from}"`, `"${to}"`));
 }
+
+/** Signs the acts a minute apart, as the owner runs one command after another. */
+async function signAll(r: Rig, acts: readonly (readonly string[])[]): Promise<void> {
+  for (const act of acts) {
+    await r.sign(act);
+    r.clock.advance(60_000);
+  }
+}
+
+/** Rewrites the log's lines, as a process of the owner's user can. */
+async function rewriteLog(r: Rig, change: (lines: readonly string[]) => readonly string[]): Promise<void> {
+  const lines = ((await r.files.read(PATHS.ownerActs)) ?? '').split('\n').filter((line) => line !== '');
+  await r.files.write(PATHS.ownerActs, change(lines).map((line) => `${line}\n`).join(''));
+}
+
+const copyFirstLast = (lines: readonly string[]): readonly string[] => [...lines, ...lines.slice(0, 1)];
+const moveFirstLast = (lines: readonly string[]): readonly string[] => [...lines.slice(1), ...lines.slice(0, 1)];
+const keepFirst = (lines: readonly string[]): readonly string[] => lines.slice(0, 1);
 
 describe('ownerGateWarnings', () => {
   it('reads nothing past the state while the proof is off', async () => {
@@ -187,5 +208,103 @@ describe('ownerGateWarnings', () => {
     await r.sign(rolesGrantAct('ship', { kind: 'session', id: 's-1' }, ['queue ship']));
     const roles = { ship: { holders: ['s-1', 's-2'], commands: ['queue ship'] } } satisfies Record<string, ServiceRoleConfig>;
     assert.deepEqual(await keysOf(checkOf(r, { roles })), ['owner-gate-unproven serviceRoles.ship.holders.s-2']);
+  });
+});
+
+describe('ownerGateWarnings, on a log whose lines were copied, moved or removed', () => {
+  const GRANT = rolesGrantAct('ship', { kind: 'session', id: 's-1' }, ['queue ship']);
+  const REVOKE = rolesRevokeAct('ship', 's-1');
+  const HELD = { ship: { holders: ['s-1'], commands: ['queue ship'] } } satisfies Record<string, ServiceRoleConfig>;
+  const HELD_KEYS = ['owner-gate-unproven serviceRoles.ship.holders.s-1', 'owner-gate-unproven serviceRoles.ship.commands.queue ship'];
+  const BLOCK = { budget: { overAction: 'block' } };
+
+  it('counts a copied line once, so a grant copied after its revoke gives nothing back', async () => {
+    const r = await rig();
+    await signAll(r, [GRANT, REVOKE]);
+    await rewriteLog(r, copyFirstLast);
+    const warnings = await ownerGateWarnings(checkOf(r, { roles: HELD }));
+    assert.deepEqual(warnings.map((warning) => warning.key), ['owner-gate-unproven lines', ...HELD_KEYS]);
+    assert.match(warnings[0]?.text ?? '', /the roles grant at 2030-01-08T10:00:00\.000Z \(a copy of an act counted already\)/);
+  });
+
+  it('takes the newest act by when it was signed, so a grant moved after its revoke gives nothing back', async () => {
+    const r = await rig();
+    await signAll(r, [GRANT, REVOKE]);
+    await rewriteLog(r, moveFirstLast);
+    assert.deepEqual(await keysOf(checkOf(r, { roles: HELD })), HELD_KEYS);
+  });
+
+  it('holds the newest signed value of a key against a copied and a moved older line', async () => {
+    for (const change of [copyFirstLast, moveFirstLast]) {
+      const r = await rig();
+      await signAll(r, [configSetAct('budget.overAction', 'block'), configSetAct('budget.overAction', 'ask')]);
+      await rewriteLog(r, change);
+      assert.equal((await keysOf(checkOf(r, { raw: BLOCK }))).at(-1), 'owner-gate-unproven budget.overAction', change.name);
+    }
+  });
+
+  it('names a signed revoke the log no longer holds, and the role it decides', async () => {
+    const r = await rig();
+    await signAll(r, [GRANT, REVOKE]);
+    await rewriteLog(r, keepFirst);
+    const [warning, ...rest] = await ownerGateWarnings(checkOf(r, { roles: HELD }));
+    assert.deepEqual(rest, []);
+    assert.equal(warning?.key, 'owner-gate-unproven acts');
+    assert.match(warning?.text ?? '', /no longer holds acts the owner's key signed, which decide serviceRoles\.ship: "roles revoke ship --holder s-1" signed at 2030-01-08T10:01:00\.000Z\. The owner runs each named change again/);
+    assert.deepEqual(warning?.names, [PATHS.ownerActs, 'serviceRoles.ship']);
+  });
+
+  it('names a signed value of a key the log no longer holds', async () => {
+    const r = await rig();
+    await signAll(r, [configSetAct('budget.overAction', 'block'), configSetAct('budget.overAction', 'ask')]);
+    await rewriteLog(r, keepFirst);
+    const [warning, ...rest] = await ownerGateWarnings(checkOf(r, { raw: BLOCK }));
+    assert.deepEqual(rest, []);
+    assert.deepEqual(warning?.names, [PATHS.ownerActs, 'budget.overAction']);
+  });
+
+  it('names both of two removed acts that say the same', async () => {
+    const r = await rig();
+    await signAll(r, [GRANT, REVOKE, REVOKE]);
+    await rewriteLog(r, keepFirst);
+    const [warning] = await ownerGateWarnings(checkOf(r, { roles: HELD }));
+    assert.equal((warning?.text ?? '').split('"roles revoke ship --holder s-1"').length, 3, warning?.text);
+  });
+
+  it('is quiet about a removed act once the owner signed past it', async () => {
+    const r = await rig();
+    await signAll(r, [GRANT, REVOKE]);
+    await rewriteLog(r, keepFirst);
+    await signAll(r, [REVOKE]);
+    assert.deepEqual(await keysOf(checkOf(r)), []);
+  });
+
+  it('is quiet about a removed line whose words change no config', async () => {
+    const r = await rig();
+    await signAll(r, [['owner', 'decide', 'app/T1', '--approve']]);
+    await rewriteLog(r, () => []);
+    assert.deepEqual(await keysOf(checkOf(r)), []);
+  });
+
+  it('counts neither of two acts signed at one instant, as nothing signed says which is newer', async () => {
+    const r = await rig();
+    await r.sign(GRANT);
+    await r.sign(REVOKE);
+    const warnings = await ownerGateWarnings(checkOf(r, { roles: HELD }));
+    assert.deepEqual(warnings.map((warning) => warning.key), ['owner-gate-unproven lines', ...HELD_KEYS]);
+    assert.equal((warnings[0]?.text ?? '').split('signed at the same instant as another act').length, 3, warnings[0]?.text);
+  });
+
+  it('tells a ledger that cannot be read as one warning, and passes on any other failure', async () => {
+    const r = await rig();
+    await signAll(r, [GRANT]);
+    await r.files.write(PATHS.ownerProofNonces, 'not json');
+    const [warning, ...rest] = await ownerGateWarnings(checkOf(r, { roles: HELD }));
+    assert.deepEqual(rest, []);
+    assert.equal(warning?.key, 'owner-gate-unproven ledger');
+    assert.match(warning?.text ?? '', /no owner act can be checked: the owner-proof nonce ledger .* cannot be read \(not JSON\)/);
+    assert.deepEqual(warning?.names, [PATHS.ownerProofNonces]);
+    const broken: OwnerGateCheck = { ...checkOf(await rig()), kept: () => Promise.reject(new Error('disk gone')) };
+    await assert.rejects(ownerGateWarnings(broken), /disk gone/);
   });
 });
