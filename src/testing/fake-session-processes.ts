@@ -22,6 +22,7 @@ export class FakeSessionProcesses implements SessionProcesses {
   private readonly lingering = new Set<number>();
   private readonly feedOutcomes = new Map<string, FeedOutcome>();
   private childrenHidden = false;
+  private endsOne = false;
   /** Why the system will not list a process's starters; undefined while it does. */
   private lineageFailure: string | undefined;
   private listingHidden = false;
@@ -57,6 +58,12 @@ export class FakeSessionProcesses implements SessionProcesses {
   /** An `ask` end of `pid` reports success but leaves it running, as a program that ignores SIGTERM. */
   linger(pid: number): this {
     this.lingering.add(pid);
+    return this;
+  }
+
+  /** From now on an end takes one process only, as a POSIX signal does: what it started runs on under pid 1. */
+  endOneOnly(): this {
+    this.endsOne = true;
     return this;
   }
 
@@ -180,7 +187,10 @@ export class FakeSessionProcesses implements SessionProcesses {
     if (how === 'ask' && this.lingering.has(pid)) {
       return { kind: 'ended' };
     }
-    for (const ended of this.tree(pid)) {
+    if (this.endsOne) {
+      this.childrenOf(pid).forEach((child) => this.running.set(child.pid, { ...child, parentPid: 1 }));
+    }
+    for (const ended of this.endsOne ? [pid] : this.tree(pid)) {
       this.running.delete(ended);
       this.onEnded(ended);
     }
