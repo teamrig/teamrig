@@ -83,9 +83,9 @@ export function agedLogSpec(paths: AgedLogTeamPaths, log: AgedLog): AgedLogSpec 
 
 /**
  * An aged log, locked on every write and archived by age (core/aged-log.ts, T336); inbox-shown also archives each
- * mark a newer one for its inbox and session supersedes, one per prompt that showed lines. Its lock keeps the
- * default timings, not the team's `lock`: the session-start hook writes bind-hints and a run logs its act when no
- * config loads, and every writer of one lock must agree on when a held lock is stale.
+ * mark a newer one for its inbox and session supersedes, one per prompt that showed lines, once the newer one is a day
+ * old. Its lock keeps the default timings, not the team's `lock`: the session-start hook writes bind-hints and a run
+ * logs its act when no config loads, and every writer of one lock must agree on when a held lock is stale.
  */
 export function agedLogOf(runtime: CliRuntime, paths: AgedLogTeamPaths, log: AgedLog): AgedLogFile {
   const { files, clock } = runtime;

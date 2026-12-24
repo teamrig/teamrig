@@ -7523,7 +7523,8 @@ day), never deleted: the hooks' `state/inbox-shown.jsonl`, `state/bind-hints.jso
 and `state/hand-trace.jsonl` after 7 days, the wake log `state/wakes.jsonl` and the idle pass's
 `state/idle-pass.jsonl` after 14, and the act log `state/acts.jsonl` after 30. Those logs' own writes do the same once
 their oldest record is a day past the window, so a run by hand is rarely needed. Only the oldest lines move, up to the
-first record inside the window.
+first record inside the window, and from `state/inbox-shown.jsonl` also each record that a newer one for the same
+inbox and conversation superseded over a day ago.
 
 Before a run replaces a file (the log, the snapshot, a segment a stopped run left, an aged log it trims), it copies
 it into the team's `backups/compact-<UTC time>/` (`-1`, `-2` when a run that second took the name), reads the copy
