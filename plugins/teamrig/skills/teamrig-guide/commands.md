@@ -2944,7 +2944,10 @@ Flags:
   so its turn's end wakes nothing for a line it saw. A `WAKES` line after `POSTED` says who it wakes, at
   most, within how many minutes, what that costs (a warm cache is about 27k W, a cold one about 210k W, and the
   share of the week at today's W per percent, as `teamrig budget` prices today's rows, once teamrig knows it) and
-  whose budget line pays. A receiver whose team has
+  whose budget line pays. A wake to more than one session, reopens counted, ends with a line such as
+  `HOST CPU 3% idle, 9000 MB free, 14 steps waiting: each woken session may queue more`: a warning that holds nothing
+  back, each part left out when it cannot be read, and the CPU with `delivery.queue.heavyIdleCpuPct` 0.
+  A receiver whose team has
   `wake.enabled` false gets the line and no wake, and the `WAKES` line says so. A receiver teamrig closed has no tab
   to wake, so it is never counted in `WAKES`: its reopen starts at once through the idle pass's own reopen, judged and
   limited as the pass does, and `REOPENS <id>` says so, or `CLOSED: <id> was not woken: <why>` when the host has no room,

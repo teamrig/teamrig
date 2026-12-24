@@ -4,7 +4,12 @@ import { join } from 'node:path';
 import { formatConfig } from '../config/load.ts';
 import { lineHash } from '../inbox/line-hash.ts';
 import { meterDearDay } from '../testing/budget-hold.ts';
-import { CliHarness, USER_HOME } from '../testing/cli-harness.ts';
+import type { JsonRecord } from '../core/guards.ts';
+import { CPU_READ_GAP_MS, type HostCpu } from '../delivery/cpu.ts';
+import { CliHarness, KIT, USER_HOME } from '../testing/cli-harness.ts';
+import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
+import { FakeHostMemory } from '../testing/fake-host-memory.ts';
+import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
 import { SUB_TEAMS, teamConfigOf, teamHomeOf, teamInboxOf, treeHarness } from '../testing/team-tree.ts';
 import { formatWakeAsk, WakeAsks } from '../wake/asks.ts';
@@ -79,6 +84,7 @@ describe('teamrig inbox add --wake now', () => {
     assert.deepEqual(result.stdout, [
       'POSTED to 2 sessions (web/front, ui/pixel); each is reminded at its next prompt',
       'WAKES at most 2 sessions, those whose tab is idle, within about 3 minutes (due ~10:03 UTC): about 420k W (2 cold), on the budget lines of web, ui',
+      'HOST CPU 100% idle, 16000 MB free, 0 steps waiting: each woken session may queue more',
     ]);
     assert.equal(askOf(kit, 'web', 'front'), formatWakeAsk({ from: 'app/lead', text: 'new icons', at: NOW }));
     assert.equal(askOf(kit, 'ui', 'pixel'), formatWakeAsk({ from: 'app/lead', text: 'new icons', at: NOW }));
@@ -156,6 +162,69 @@ async function askedFor(kit: CliHarness, team: string, id: string, text: string)
   const asks = await new WakeAsks(kit.files, join(teamHomeOf(team), 'state', 'wake-asks')).read(id);
   return asks.some(({ ask }) => ask?.text === text);
 }
+
+describe("teamrig inbox add --wake now to several sessions says the host's load (T7734)", () => {
+  const WAITER = 9003;
+  const TICKET = { token: 'w1', pid: WAITER, session: 'bravo', purpose: 'heavy: test', arrivedAt: '2030-01-08T09:55:00.000Z', expiresAt: '2030-01-08T10:55:10.000Z' };
+  const wakeOf = (to: string, ...when: readonly string[]): string[] => ['inbox', 'add', '--to', to, '--text', 'main is green', ...when, '--session', 'lead'];
+
+  /** The tree with one step waiting for the host; `root` adds to app's config. */
+  async function busyHarness(root: JsonRecord = {}): Promise<CliHarness> {
+    const kit = await treeHarness({ ...LED, ...root });
+    await kit.files.write(join(KIT, 'host.lock.queue', `${String(Date.parse(TICKET.arrivedAt)).padStart(15, '0')}-w1.json`), JSON.stringify(TICKET));
+    return kit;
+  }
+
+  function waiterRuns(): FakeSessionProcesses {
+    return new FakeSessionProcesses().add({ pid: WAITER, parentPid: 1, name: 'node', commandLine: 'node cli.ts queue' });
+  }
+
+  function hostLinesOf(stdout: readonly string[]): string[] {
+    return stdout.filter((line) => line.startsWith('HOST '));
+  }
+
+  it('ends with its idle CPU, free memory and the steps waiting', async () => {
+    const kit = await busyHarness();
+    const result = await kit.run(wakeOf('alpha,bravo', '--wake', 'now'), { cpu: new FakeHostCpu(3), memory: new FakeHostMemory(9000), sessionProcesses: waiterRuns() });
+    assert.equal(result.code, EXIT.ok);
+    assert.equal(result.stdout.at(-1), 'HOST CPU 3% idle, 9000 MB free, 1 step waiting: each woken session may queue more');
+  });
+
+  it('reads and says nothing for a wake to one session, a --wake-by wake or a line with no wake', async () => {
+    for (const argv of [wakeOf('alpha', '--wake', 'now'), wakeOf('alpha,bravo', '--wake-by', '2030-01-08 16:30'), wakeOf('alpha,bravo')]) {
+      const kit = await busyHarness();
+      const cpu = new FakeHostCpu(3);
+      const result = await kit.run(argv, { cpu, sessionProcesses: waiterRuns() });
+      assert.equal(result.code, EXIT.ok);
+      assert.deepEqual(hostLinesOf(result.stdout), [], argv.join(' '));
+      assert.equal(cpu.reads, 0, argv.join(' '));
+    }
+  });
+
+  it('leaves the CPU unread with delivery.queue.heavyIdleCpuPct 0, which turns the CPU checks off', async () => {
+    const kit = await busyHarness({ delivery: { queue: { heavyIdleCpuPct: 0 } } });
+    const cpu = new FakeHostCpu(3);
+    const result = await kit.run(wakeOf('alpha,bravo', '--wake', 'now'), { cpu, memory: new FakeHostMemory(9000), sessionProcesses: waiterRuns() });
+    assert.deepEqual(hostLinesOf(result.stdout), ['HOST 9000 MB free, 1 step waiting: each woken session may queue more']);
+    assert.equal(cpu.reads, 0);
+    assert.ok(!kit.clock.sleeps.includes(CPU_READ_GAP_MS), 'no wait for a read it does not take');
+  });
+
+  it('leaves out a part whose read fails: the line and its wakes are out already', async () => {
+    const kit = await busyHarness();
+    const cpu: HostCpu = {
+      times: () => {
+        throw new Error('no CPU times here');
+      },
+      cores: () => 8,
+    };
+    const result = await kit.run(wakeOf('alpha,bravo', '--wake', 'now'), { cpu, memory: new FakeHostMemory(9000), sessionProcesses: waiterRuns() });
+    assert.equal(result.code, EXIT.ok);
+    assert.deepEqual(hostLinesOf(result.stdout), ['HOST 9000 MB free, 1 step waiting: each woken session may queue more']);
+    assert.notEqual(askOf(kit, 'app', 'alpha'), undefined);
+    assert.notEqual(askOf(kit, 'app', 'bravo'), undefined);
+  });
+});
 
 describe('teamrig inbox add naming blocker work (T4414, T4329)', () => {
   /** The tree with alpha's own T1 at `priority`. */

@@ -104,6 +104,13 @@ export function idlePctBetween(before: CpuTimes, after: CpuTimes): number | unde
   return totalMs <= 0 ? undefined : Math.round(((after.idleMs - before.idleMs) * 100) / totalMs);
 }
 
+/** The share of the host's CPU time idle over one gap of `CPU_READ_GAP_MS` from now, as {@link idlePctBetween} gives it. */
+export async function idlePctOver(cpu: HostCpu, sleep: Sleep): Promise<number | undefined> {
+  const before = cpu.times();
+  await sleep(CPU_READ_GAP_MS);
+  return idlePctBetween(before, cpu.times());
+}
+
 /**
  * Whether the host has CPU room for one more step: the share of CPU time idle between two reads `CPU_READ_GAP_MS` apart
  * is at least what the look needs. {@link look} is a heavy step's beside another heavy one (T2700), needing
@@ -175,9 +182,7 @@ export class CpuGate {
     if (needPct === 0) {
       return { kind: 'room' };
     }
-    const before = this.cpu.times();
-    await this.sleep(CPU_READ_GAP_MS);
-    const idlePct = idlePctBetween(before, this.cpu.times());
+    const idlePct = await idlePctOver(this.cpu, this.sleep);
     if (idlePct === undefined) {
       return { kind: 'room' };
     }

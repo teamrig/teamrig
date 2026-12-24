@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
-import { CPU_READ_GAP_MS, CpuGate, idlePctBetween, nodeHostCpu, startIdleOf, type CpuFit, type CpuGateConfig, type CpuTimes, type HostCpu, type StartIdleCpu } from './cpu.ts';
+import { CPU_READ_GAP_MS, CpuGate, idlePctBetween, idlePctOver, nodeHostCpu, startIdleOf, type CpuFit, type CpuGateConfig, type CpuTimes, type HostCpu, type StartIdleCpu } from './cpu.ts';
 
 /** The gate's keys in these specs: the config defaults, with no all-core kind. */
 const GATE: CpuGateConfig = { heavyIdleCpuPct: 25, busyIdleCpuPct: 10, cpuWaitMinutes: 5, allCoreKinds: [] };
@@ -115,6 +115,17 @@ describe('startIdleOf (T7734)', () => {
     assert.deepEqual(startIdleOf({ ...whole, ...{ kind: 'taken' } }), whole);
     assert.deepEqual(startIdleOf({ startIdleCpuPct: 40 }), { startIdleCpuPct: 40 });
     assert.deepEqual(startIdleOf({}), {});
+  });
+});
+
+describe('idlePctOver (T7734)', () => {
+  it('is the idle share between two reads one read gap apart', async () => {
+    const clock = new FakeClock();
+    const cpu = new FakeHostCpu(3);
+
+    assert.equal(await idlePctOver(cpu, clock.sleep), 3);
+    assert.deepEqual(clock.sleeps, [CPU_READ_GAP_MS]);
+    assert.equal(cpu.reads, 2);
   });
 });
 

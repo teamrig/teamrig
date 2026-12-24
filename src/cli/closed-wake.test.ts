@@ -96,6 +96,15 @@ describe('inbox add --wake now to a session teamrig closed (#1581)', () => {
     assert.equal(await asksOf(kit), 1);
   });
 
+  it("counts a reopen, not a session that stays closed, among those that load the host (T7734)", async () => {
+    const both = WAKE_NOW.map((arg) => (arg === 'alpha' ? 'alpha,bravo' : arg));
+    const reopened = await run(await teamWithClosedAlpha(), both);
+    assert.match(reopened.result.stdout.join('\n'), /^REOPENS alpha: [^]*^WAKES bravo [^]*^HOST CPU 100% idle, /m);
+    const kept = await run(await teamWithClosedAlpha(), both, FULL);
+    assert.match(kept.result.stdout.join('\n'), /^CLOSED: alpha was not woken: [^]*^WAKES bravo /m);
+    assert.doesNotMatch(kept.result.stdout.join('\n'), /^HOST /m);
+  });
+
   it('open and idle (never closed, or reopened since): WAKES as before, nothing started', async () => {
     for (const reopened of [false, true]) {
       const kit = await teamWithClosedAlpha(reopened);
