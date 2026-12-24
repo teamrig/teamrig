@@ -8,9 +8,15 @@ import type { NonceState } from './verify.ts';
 /**
  * The version of the ledger file's shape; a file of another version is refused, never guessed at. Version 2 records
  * the event that spent each nonce; version 1 had only a used mark and was never written outside tests (the proof
- * adapter shipped as none), so it is refused like any other.
+ * adapter shipped as none), so it is refused like any other. Version 3 adds the act a spent nonce signed (T7521).
  */
-export const NONCE_LEDGER_VERSION = 2;
+export const NONCE_LEDGER_VERSION = 3;
+
+/**
+ * The version of a ledger that keeps no act, read and still written as such: an older teamrig reads it until the first
+ * act is kept, and from then on refuses the file instead of dropping that act on its next write.
+ */
+const NO_KEPT_ACT_VERSION = 2;
 
 /** A ledger file teamrig cannot read: every proof is refused while it stays so, since a lost "used" mark is a replay. */
 export class NonceLedgerError extends Error {
@@ -66,7 +72,7 @@ export function parseLedger(text: string | undefined, path: string): readonly No
   } catch {
     throw new NonceLedgerError(path, 'not JSON');
   }
-  if (!isRecord(parsed) || parsed['v'] !== NONCE_LEDGER_VERSION) throw new NonceLedgerError(path, 'unknown version');
+  if (!isRecord(parsed) || (parsed['v'] !== NONCE_LEDGER_VERSION && parsed['v'] !== NO_KEPT_ACT_VERSION)) throw new NonceLedgerError(path, 'unknown version');
   const nonces = parsed['nonces'];
   if (!Array.isArray(nonces)) throw new NonceLedgerError(path, 'no nonce list');
   return nonces.map((value: unknown, index) => {
@@ -85,7 +91,8 @@ export function ledgerText(entries: readonly NonceEntry[]): string {
     spentBy: each.spentBy,
     ...(each.kept === undefined ? {} : { kept: { issuedAt: each.kept.issuedAt, act: each.kept.act } }),
   }));
-  return `${JSON.stringify({ v: NONCE_LEDGER_VERSION, nonces })}\n`;
+  const v = entries.some((each) => each.kept !== undefined) ? NONCE_LEDGER_VERSION : NO_KEPT_ACT_VERSION;
+  return `${JSON.stringify({ v, nonces })}\n`;
 }
 
 /**

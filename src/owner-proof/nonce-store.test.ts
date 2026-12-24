@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { isRecord } from '../core/guards.ts';
 import { LockBusyError, type Mutex } from '../core/lock.ts';
 import { BusyMutex } from '../testing/busy-mutex.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
+import { fieldPaths } from '../testing/field-paths.ts';
 import { InlineMutex } from '../testing/inline-mutex.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { NONCE_LEDGER_VERSION, NonceLedger, NonceLedgerError, ledgerText, parseLedger } from './nonce-store.ts';
@@ -155,5 +157,19 @@ describe('ledgerText', () => {
       { nonce: 'c'.repeat(64), actDigest: ACT, expires: 44, spentBy: 'ev-2', kept: KEPT },
     ];
     assert.deepEqual(parseLedger(ledgerText(entries), PATH), entries);
+  });
+
+  it('writes version 3 once an act is kept, so an older teamrig refuses the file, and pins its fields', () => {
+    const written: unknown = JSON.parse(ledgerText([{ nonce: ACT, actDigest: OTHER_ACT, expires: 42, spentBy: 'ev-1', kept: KEPT }]));
+    assert.ok(isRecord(written));
+    assert.equal(written['v'], 3);
+    assert.deepEqual(fieldPaths(written), ['nonces[].actDigest', 'nonces[].expires', 'nonces[].kept.act[]', 'nonces[].kept.issuedAt', 'nonces[].nonce', 'nonces[].spentBy', 'v']);
+  });
+
+  it('writes and reads version 2 while no act is kept, as an older teamrig does', () => {
+    const entries = [{ nonce: ACT, actDigest: OTHER_ACT, expires: 42, spentBy: 'ev-1' }];
+    const older = `${JSON.stringify({ v: 2, nonces: entries })}\n`;
+    assert.equal(ledgerText(entries), older);
+    assert.deepEqual(parseLedger(older, PATH), entries);
   });
 });
