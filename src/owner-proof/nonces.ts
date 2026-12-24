@@ -1,6 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import type { NonceState } from './verify.ts';
 
+/** The owner-only act a spent nonce signed: when its challenge was issued and the words the owner's key signed. */
+export interface KeptAct {
+  /** The challenge's issuedAt, an ISO UTC instant. */
+  readonly issuedAt: string;
+  readonly act: readonly string[];
+}
+
 /**
  * One nonce the ledger issued: the act it is for (actDigest), when it expires (ms since the epoch), and the act id
  * that spent it (the one its proof record holds), null while unused. The id lets an act check a recorded proof later:
@@ -11,6 +18,8 @@ export interface NonceEntry {
   readonly actDigest: string;
   readonly expires: number;
   readonly spentBy: string | null;
+  /** The act, once its line is in the owner-act log (T7521), so a line missing from the log later shows; absent for any other. */
+  readonly kept?: KeptAct;
 }
 
 /** A fresh nonce: 32 random bytes as 64 lowercase hex digits. */
@@ -27,7 +36,7 @@ export function nonceState(entries: readonly NonceEntry[], nonce: string): Nonce
 }
 
 /** The ledger with a nonce issued for an act; refused (thrown) for a nonce it already holds, which a fresh one never is. */
-export function issueNonce(entries: readonly NonceEntry[], issued: Omit<NonceEntry, 'spentBy'>): readonly NonceEntry[] {
+export function issueNonce(entries: readonly NonceEntry[], issued: Omit<NonceEntry, 'spentBy' | 'kept'>): readonly NonceEntry[] {
   if (entries.some((each) => each.nonce === issued.nonce)) throw new Error('the nonce was issued before');
   return [...entries, { ...issued, spentBy: null }];
 }
@@ -46,6 +55,16 @@ export function useNonce(
   const entry = entries.find((each) => each.nonce === nonce);
   if (entry === undefined || entry.spentBy !== null) return { entries, used: false };
   return { entries: entries.map((each) => (each === entry ? { ...each, spentBy } : each)), used: true };
+}
+
+/**
+ * The ledger with the act a spent nonce signed kept beside it; refused (thrown) for a nonce it does not hold or that
+ * no act spent, since only an act that ran is kept.
+ */
+export function keepAct(entries: readonly NonceEntry[], nonce: string, kept: KeptAct): readonly NonceEntry[] {
+  const entry = entries.find((each) => each.nonce === nonce);
+  if (entry === undefined || entry.spentBy === null) throw new Error('only an act that spent its nonce is kept');
+  return entries.map((each) => (each === entry ? { ...each, kept } : each));
 }
 
 /**
