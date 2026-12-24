@@ -51,8 +51,22 @@ export function helperTranscript(number: number): string {
   return `transcripts/helper-${number}.jsonl`;
 }
 
-function pretty(value: unknown): string {
+/** `value` as the text of a fixture file. */
+export function pretty(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`;
+}
+
+/** The version number in what `claude --version` printed; the whole text, trimmed, when it holds none. */
+export function versionNumber(printed: string): string {
+  return /\d+(?:\.\d+)+/.exec(printed)?.[0] ?? printed.trim();
+}
+
+/** Throws, naming each finding, when a fixture file, by its path, still holds something the repository scrub refuses. */
+export function assertScrubbed(files: Readonly<Record<string, string>>): void {
+  const findings = Object.entries(files).flatMap(([path, text]) => scanText(path, text, GENERIC_RULES));
+  if (findings.length > 0) {
+    throw new Error(`the scrubbed recording still holds private data:\n${findings.map(formatFinding).join('\n')}`);
+  }
 }
 
 /**
@@ -90,7 +104,7 @@ export function assemble(raw: RawRecording, scrubber: Scrubber): Readonly<Record
   const files: Record<string, string> = {
     [RECORDING_FILE]: pretty({
       host: 'claude-code',
-      version: /\d+(?:\.\d+)+/.exec(raw.version)?.[0] ?? raw.version.trim(),
+      version: versionNumber(raw.version),
       platform: raw.platform,
       model: raw.model,
       recorded: Object.fromEntries([...byEvent].map(([event, inputs]) => [event, inputs.length])),
@@ -107,9 +121,6 @@ export function assemble(raw: RawRecording, scrubber: Scrubber): Readonly<Record
   for (const [event, inputs] of byEvent) {
     files[hookFile(event)] = pretty(inputs);
   }
-  const findings = Object.entries(files).flatMap(([path, text]) => scanText(path, text, GENERIC_RULES));
-  if (findings.length > 0) {
-    throw new Error(`the scrubbed recording still holds private data:\n${findings.map(formatFinding).join('\n')}`);
-  }
+  assertScrubbed(files);
   return files;
 }
