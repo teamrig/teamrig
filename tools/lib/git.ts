@@ -73,14 +73,36 @@ export function createGit(cwd: string, env?: Readonly<Record<string, string>>): 
  * names it.
  */
 export function gitSyncIn(cwd: string, env?: Readonly<Record<string, string>>): (args: readonly string[]) => string {
-  return (args) => {
-    const run = spawnSync('git', [...args], { cwd, encoding: 'utf8', maxBuffer: MAX_OUTPUT_BYTES, windowsHide: true, ...(env === undefined ? {} : { env }) });
-    if (run.error !== undefined) throw new GitError(args, run.stderr ?? '', run.error, run.stdout ?? '');
-    if (run.status !== 0) {
-      const ended = run.status === null ? `signal ${String(run.signal)}` : `exit code ${run.status}`;
-      throw new GitError(args, run.stderr, new Error(`git ${args.join(' ')} ended with ${ended}`), run.stdout);
-    }
-    if (run.stderr !== '') process.stderr.write(run.stderr);
-    return run.stdout;
-  };
+  return (args) => runSync(cwd, env, args, 'pipe');
+}
+
+/**
+ * `gitSyncIn` for the tools whose pushes run a long pre-push gate: a push writes its stdout, which is the hook's,
+ * straight to this process's as it is printed, and returns ''. Held until git exits, a slow gate read as a hang and a
+ * merge killed at its cap lost every line of it (T7856). A refused push's `GitError` so carries no stdout tail: the
+ * gate's reason stands in the output right above it. Every other command is captured, as its caller reads it.
+ */
+export function gitWithLivePushIn(cwd: string, env?: Readonly<Record<string, string>>): (args: readonly string[]) => string {
+  return (args) => runSync(cwd, env, args, args[0] === 'push' ? 'inherit' : 'pipe');
+}
+
+/** Runs git to its end with its stdout captured ('pipe') or shown as it comes ('inherit', which returns ''). */
+function runSync(cwd: string, env: Readonly<Record<string, string>> | undefined, args: readonly string[], stdout: 'pipe' | 'inherit'): string {
+  const run = spawnSync('git', [...args], {
+    cwd,
+    encoding: 'utf8',
+    maxBuffer: MAX_OUTPUT_BYTES,
+    windowsHide: true,
+    stdio: ['pipe', stdout, 'pipe'],
+    ...(env === undefined ? {} : { env }),
+  });
+  // Node types an inherited stdout as text, yet answers null for it.
+  const printed = run.stdout ?? '';
+  if (run.error !== undefined) throw new GitError(args, run.stderr ?? '', run.error, printed);
+  if (run.status !== 0) {
+    const ended = run.status === null ? `signal ${String(run.signal)}` : `exit code ${run.status}`;
+    throw new GitError(args, run.stderr, new Error(`git ${args.join(' ')} ended with ${ended}`), printed);
+  }
+  if (run.stderr !== '') process.stderr.write(run.stderr);
+  return printed;
 }
