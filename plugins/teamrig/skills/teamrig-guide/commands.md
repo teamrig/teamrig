@@ -923,7 +923,12 @@ that file's remedy (compact for the register and the aged logs, none yet for an 
 file, BRANCH-LEFTOVER: more branches of a repository in `delivery.repos`, local and on origin as last fetched, look
 landed on its base (no commit off it, or each commit's subject on it) than [register.check.leftoverBranches] (default
 25, 0 turns it off), so [teamrig branch prune](#teamrig-branch-prune) `--repo <name>` lists them and with `--yes`
-deletes those it proves landed; it reads no network and is raised once a repository, OVER-CAP: the team has more tabs open than [open.headroom.maxTabs], naming the sessions `teamrig close` closes
+deletes those it proves landed; it reads no network and is raised once a repository,
+RUNAWAY: a process on this machine has used more minutes of CPU time than [register.check.runawayCpuMinutes] (default
+30, 0 turns it off), over a quarter of a core since its start, and runs under an AI CLI, under a shell whose starter is
+gone or with its own starter gone, and no queued step runs it; [teamrig cleanup runaway](#teamrig-cleanup-runaway) lists
+it, and with `--yes` ends one an AI CLI or a shell started; it is raised once a process, and not at all while a team's
+config, a host lock or the machine's processes cannot be read, OVER-CAP: the team has more tabs open than [open.headroom.maxTabs], naming the sessions `teamrig close` closes
 first, lowest-ranked work first; it is raised once while the team stands over its cap, and a team with no cap never
 shows it, HOST-CHANGED: the files of an outside terminal host pinned in [terminalHosts] no longer match its pin, naming
 the pinned and the found version and hash and the changed files where they are known; teamrig does not run that host, so
