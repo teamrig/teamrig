@@ -38,6 +38,11 @@ export interface ServedMeeting {
 /** The `meetings` document's own fields. */
 export interface MeetingsBody {
   readonly meetings: readonly ServedMeeting[];
+  /**
+   * Since 1.25: on a read asked for recent finished meetings too (`--finished-within`), the moment a done or dropped
+   * meeting's end or drop must reach to be served. Null on a read that serves the scheduled and started ones alone.
+   */
+  readonly finishedSince: string | null;
   readonly cuts: readonly Cut[];
 }
 
@@ -51,6 +56,8 @@ export type MeetingInput = ServedMeeting;
 export interface MeetingsInput {
   /** The meetings to serve, in the order to serve them; a `brief` already named as a served path. */
   readonly rows: readonly MeetingInput[];
+  /** An ISO instant: where the finished meetings among `rows` reach back to; null when they hold none. */
+  readonly finishedSince: string | null;
   readonly shapes: SecretShapes;
 }
 
@@ -75,5 +82,5 @@ export function meetingsBody(input: MeetingsInput): MeetingsBody {
     startedAt: row.startedAt,
     endedAt: row.endedAt,
   }));
-  return { meetings, cuts: served.cuts };
+  return { meetings, finishedSince: input.finishedSince, cuts: served.cuts };
 }
