@@ -198,6 +198,12 @@ export interface HookBridge {
    * session's next prompt reply (T5583). Optional: left out, `reply`.
    */
   readonly toolEndText?: 'reply' | 'next-prompt' | undefined;
+  /**
+   * The host's own event names, each with teamrig's name for it, whose block teamrig always gives as this bridge's
+   * printed reply, exit 0, also where only the kit launcher is left to answer. The build writes those replies into the
+   * launcher. Optional: left out, or for an event not named, a block with no reply of its own is exit 2.
+   */
+  readonly blocksByReply?: Readonly<Record<string, HookEventName>> | undefined;
 }
 
 /** What process starts a hook (`HookBridge.hookParent`). */

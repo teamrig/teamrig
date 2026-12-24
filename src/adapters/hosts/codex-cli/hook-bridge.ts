@@ -253,5 +253,7 @@ export function hookBridge(shape: ToolCallShape): HookBridge {
     inputRewrite: true,
     // A handler line runs under `cmd /C` or `$SHELL -lc` (`codex-rs/hooks/src/engine/command_runner.rs`, 0.170.0).
     hookParent: 'shell',
+    // The events a hook can refuse before anything runs: Codex reads the refusal from the reply on every shell.
+    blocksByReply: { PreToolUse: 'tool-start', PermissionRequest: 'permission-prompt', UserPromptSubmit: 'prompt' },
   };
 }

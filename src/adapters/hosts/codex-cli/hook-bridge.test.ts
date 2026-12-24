@@ -28,6 +28,24 @@ const DENY = { kind: 'deny', reason: 'not on this branch' } as const;
 const BLOCK = { kind: 'block', reason: 'finish the task first' } as const;
 const ALLOW = { kind: 'allow' } as const;
 
+describe('the events Codex CLI is given a block on as a printed reply', () => {
+  const events = [
+    ['PreToolUse', 'tool-start'],
+    ['PermissionRequest', 'permission-prompt'],
+    ['UserPromptSubmit', 'prompt'],
+  ] as const;
+
+  it('are the ones that come before a call, an approval and a prompt', () => {
+    assert.deepEqual(bridge.blocksByReply, Object.fromEntries(events));
+  });
+
+  it('each take the block from the reply, with its reason', () => {
+    for (const [host, on] of events) {
+      assert.equal(codexReads(host, bridge.reply(on, { verdict: BLOCK })).refused, BLOCK.reason, host);
+    }
+  });
+});
+
 describe("Codex CLI's hook input", () => {
   it('is no event when it is not a JSON object', () => {
     for (const raw of ['', '{"session_id":', '[1, 2]', '"text"', 'null']) {

@@ -6,6 +6,13 @@ import { toolCallShape } from './tool-call.ts';
 
 const bridge = hookBridge(toolCallShape('linux'));
 
+describe('the events Antigravity is given a block on as a printed reply', () => {
+  it('are the tool call alone, whose reply denies it with the reason', () => {
+    assert.deepEqual(bridge.blocksByReply, { PreToolUse: 'tool-start' });
+    assert.deepEqual(JSON.parse(bridge.reply('tool-start', { verdict: { kind: 'block', reason: 'not on main' } })), { decision: 'deny', reason: 'not on main' });
+  });
+});
+
 describe("Antigravity's hook bridge, given the event by the hook's command line (--host-event)", () => {
   const { preToolUseShell, postToolUseShell } = DOCS_BUILT_HOOK_INPUTS;
 
