@@ -462,7 +462,7 @@ async function applyParts(runtime: CliRuntime, team: Team, lead: string, root: s
  * whose task is as the root picked it; a task this team's lead changed since keeps its week, named as skipped.
  */
 async function applyPart(runtime: CliRuntime, team: Team, lead: string, root: string, day: string, run: TrimRun, part: TrimPart): Promise<string[]> {
-  const [snapshot, elsewhere] = await Promise.all([team.register.snapshot(), team.register.elsewhere()]);
+  const { snapshot, elsewhere } = await team.register.snapshotInTree();
   const tasks = snapshot.state.tasks;
   const now = new Date(runtime.clock.now());
   const tree = new TaskTree(tasks, now, team.zone, currentWeekOf(snapshot, now, team.zone), elsewhere);

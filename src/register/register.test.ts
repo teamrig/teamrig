@@ -24,7 +24,7 @@ import { NO_GOAL_RECORDS, NOTHING_ELSEWHERE, Register, type ElsewhereReader, typ
 import { readEvents } from './snapshot.ts';
 import type { WaitReason } from './waits.ts';
 import { JsonlEventLog } from './store.ts';
-import { NO_TASKS_ELSEWHERE, type TasksElsewhere } from './tree.ts';
+import { HeldElsewhere, NO_TASKS_ELSEWHERE, type OtherRegisters, type TasksElsewhere } from './tree.ts';
 
 const LOG = 'register/events.jsonl';
 const START = '2030-01-07T09:00:00.000Z';
@@ -46,13 +46,13 @@ class FakeSkills implements SkillCatalog {
 /** The tasks a team tree's other registers hold, fixed: counts the writes that read them. */
 class FixedElsewhere implements ElsewhereReader {
   reads = 0;
-  private readonly tasks: TasksElsewhere;
+  private readonly tasks: OtherRegisters;
 
-  constructor(tasks: TasksElsewhere) {
+  constructor(tasks: OtherRegisters) {
     this.tasks = tasks;
   }
 
-  async read(): Promise<TasksElsewhere> {
+  async read(): Promise<OtherRegisters> {
     this.reads += 1;
     return this.tasks;
   }
@@ -660,6 +660,25 @@ describe("Register beside its tree's other registers (T1139)", () => {
     assert.deepEqual(waiting.task.waits, [{ kind: 'task', id: 'T7' }]);
     assert.equal(waiting.elsewhere, HELD);
     assert.equal(elsewhere.reads, 3);
+  });
+
+  it("joins its own retired tasks to the others' for a read, a write and a judged add (T5806)", async () => {
+    const others = new HeldElsewhere(HELD, { retiredThere: { whole: true, statusOf: (id) => (id === 'T2' ? 'dropped' : undefined) } });
+    const { register, files } = setup({}, new FloorNumbering(8), new FixedElsewhere(others));
+    written(await register.add('lead', { ...INPUT, title: 'Old work' }));
+    written(await register.setStatus('alpha', 'T8', { status: 'dropped', note: 'not needed' }));
+    await rotateRegister(files, LOG, { now: new Date('2031-01-07T09:00:00.000Z') });
+
+    const { snapshot, elsewhere } = await register.snapshotInTree();
+    assert.equal(snapshot.state.tasks.has('T8'), false, 'the rotation retired T8');
+    assert.deepEqual([elsewhere.retired?.whole, ...['T8', 'T2', 'T5'].map((id) => elsewhere.retired?.statusOf(id))], [true, 'dropped', 'dropped', undefined]);
+    assert.equal(elsewhere.get('T7')?.team, 'app');
+
+    assert.equal((await register.judgeAdd('lead', { ...INPUT, after: ['T8', 'T2', 'T7'] })).ok, true);
+    assert.equal(errorOf(await register.judgeAdd('lead', { ...INPUT, after: ['T5'] })), 'no task T5');
+    assert.equal(errorOf(await register.add('lead', { ...INPUT, after: ['T5'] })), 'no task T5');
+    const added = written(await register.add('lead', { ...INPUT, after: ['T8', 'T2'] }));
+    assert.deepEqual([added.task.after, added.elsewhere.retired?.statusOf('T8')], [['T8', 'T2'], 'dropped']);
   });
 
   it("refuses to change another register's task, naming its team, and writes nothing", async () => {

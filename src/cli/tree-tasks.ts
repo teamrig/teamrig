@@ -1,7 +1,8 @@
 import type { ElsewhereReader } from '../register/register.ts';
+import { joinRetired, RETIRED_UNREAD, retiredOf } from '../register/retired.ts';
 import type { RegisterSnapshot } from '../register/snapshot.ts';
 import { JsonlEventLog } from '../register/store.ts';
-import { NO_TASKS_ELSEWHERE, type TaskElsewhere, type TasksElsewhere } from '../register/tree.ts';
+import { HeldElsewhere, type OtherRegisters, type TaskElsewhere } from '../register/tree.ts';
 import type { CliRuntime } from './runtime.ts';
 import { loadTree, type KitTree } from './tree.ts';
 
@@ -9,16 +10,6 @@ import { loadTree, type KitTree } from './tree.ts';
 export interface TreeRegister {
   readonly team: string;
   readonly snapshot: RegisterSnapshot;
-}
-
-/** The tasks of the tree's other registers, with the ids of a tree the team left (`team.detached.away`, T5469). */
-class AwayTasks extends Map<string, TaskElsewhere> implements TasksElsewhere {
-  readonly away: ReadonlySet<string>;
-
-  constructor(tasks: Iterable<readonly [string, TaskElsewhere]>, away: Iterable<string>) {
-    super(tasks);
-    this.away = new Set(away);
-  }
 }
 
 /** Where a register of the tree is read from. */
@@ -47,7 +38,11 @@ export class TreeTasks {
     }
   }
 
-  async elsewhereFor(team: string): Promise<TasksElsewhere> {
+  /**
+   * The other registers as `team` reads them, with the ids of a tree the team left (`team.detached.away`, T5469) and
+   * what retired from them (T5806), which is not whole while a register of the tree may be missing from the read.
+   */
+  async elsewhereFor(team: string): Promise<OtherRegisters> {
     const others = this.registersOf(team)?.filter((other) => other.team !== team) ?? [];
     const reads = await this.read(others);
     const tasks = new Map<string, TaskElsewhere>();
@@ -59,10 +54,30 @@ export class TreeTasks {
       }
     }
     const away = this.kitTree.teams.get(team)?.config.team?.detached?.away ?? [];
-    if (away.length > 0) {
-      return new AwayTasks(tasks, away);
+    const retiredThere = joinRetired([...reads.map((read) => retiredOf(read.snapshot)), ...(this.readsWholeTree(team) ? [] : [RETIRED_UNREAD])]);
+    return new HeldElsewhere(tasks, away.length === 0 ? { retiredThere } : { away: new Set(away), retiredThere });
+  }
+
+  /**
+   * True when every register of the tree `team` hangs in is known: its parents go round no loop, its root names no
+   * parent without a config, every team walked has its config read, and no team folder holds a config that cannot be
+   * read, as that team may be one of this tree. A folder with no config is no team. Never true below a root that left
+   * another tree (T5469): a task that retired there before the detach is in no register here, and not among the ids
+   * away, which name only the tasks still held then.
+   */
+  private readsWholeTree(team: string): boolean {
+    const { tree, teams, leftOut } = this.kitTree;
+    const rootId = tree.rootOf(team);
+    if (rootId === undefined) {
+      return false;
     }
-    return tasks.size === 0 ? NO_TASKS_ELSEWHERE : tasks;
+    const root = teams.get(rootId)?.config.team;
+    return (
+      root?.parent === undefined &&
+      root?.detached === undefined &&
+      tree.walk(rootId).every((step) => teams.has(step.team)) &&
+      [...leftOut.values()].every((load) => load.status === 'missing')
+    );
   }
 
   /**
@@ -111,7 +126,7 @@ export class KitTreeTasks implements ElsewhereReader {
     this.team = team;
   }
 
-  async read(): Promise<TasksElsewhere> {
+  async read(): Promise<OtherRegisters> {
     return new TreeTasks(this.runtime, await loadTree(this.runtime)).elsewhereFor(this.team);
   }
 }

@@ -38,7 +38,7 @@ export function ownerBatchSource(scope: ReadScope): DocumentSource {
       const now = runtime.clock.now();
       const register = await workingSetOf(runtime, kit.paths, layoutPaths(kit.paths.events));
       const loaded = await scope.tree();
-      const elsewhere = await elsewhereOf(runtime, loaded, team);
+      const elsewhere = await elsewhereOf(runtime, loaded, team, register.retiredTasks);
       const ranking = await teamRanking(runtime, kit.paths, config, register.tasks.values());
       // Judged without the tree's other registers, a wait could be served as freeing a task whose need there is open: none is served then.
       const tasks = elsewhere.tasks === null ? new Map() : register.tasks;

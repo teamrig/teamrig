@@ -4,7 +4,9 @@ import { snapshotDirOf } from '../../budget/snapshot.ts';
 import { WEEK_SUMMARY_FILE } from '../../budget/week-summary.ts';
 import { planBody } from '../../interface/index.ts';
 import { layoutPaths, MissingSegmentError } from '../../register/layout.ts';
+import { withOwnRetired } from '../../register/retired.ts';
 import { NO_TASKS_ELSEWHERE, TaskTree, type TasksElsewhere } from '../../register/tree.ts';
+import type { RetiredLookup } from '../../register/waits.ts';
 import { teamZone } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { teamRanking } from '../team-ranking.ts';
@@ -51,7 +53,7 @@ export function planSource(scope: ReadScope): DocumentSource {
       const now = runtime.clock.now();
       const register = await workingSetOf(runtime, kit.paths, layout);
       const loaded = await scope.tree();
-      const elsewhere = await elsewhereOf(runtime, loaded, team);
+      const elsewhere = await elsewhereOf(runtime, loaded, team, register.retiredTasks);
       const ranking = await teamRanking(runtime, kit.paths, config, register.tasks.values());
       const readable = elsewhere.tasks !== null;
       const tree = new TaskTree(readable ? register.tasks : new Map(), new Date(now), teamZone(config, runtime), undefined, elsewhere.tasks ?? NO_TASKS_ELSEWHERE, ranking);
@@ -94,11 +96,12 @@ export async function planStampsOf(scope: ReadScope): Promise<(string | null)[]>
 /**
  * The tasks of the tree's other registers. One whose archive lost a segment cannot be read, and a plan judged
  * without it would call a task ready whose need there is unfinished: no task is served then, and the problem names
- * the segment as its own team's folder holds it, never the reader's words for it.
+ * the segment as its own team's folder holds it, never the reader's words for it. `own` is what retired from the
+ * team's own register, which its waits read with the rest (retired.ts).
  */
-export async function elsewhereOf(runtime: CliRuntime, loaded: KitTree, team: string): Promise<Elsewhere> {
+export async function elsewhereOf(runtime: CliRuntime, loaded: KitTree, team: string, own: RetiredLookup): Promise<Elsewhere> {
   try {
-    return { tasks: await new TreeTasks(runtime, loaded).elsewhereFor(team), problem: null };
+    return { tasks: withOwnRetired(own, await new TreeTasks(runtime, loaded).elsewhereFor(team)), problem: null };
   } catch (error) {
     if (error instanceof MissingSegmentError) {
       return { tasks: null, problem: `${segmentNameOf(loaded, error.path)}: missing, so a register of the team tree cannot be read and the plan cannot be judged` };

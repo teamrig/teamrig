@@ -12,9 +12,10 @@ import { NO_SKILL, type AddInput, type AskInput, type AuditChange, type AuditSub
 import type { OwnerAnswer } from './owner-answer.ts';
 import { ACTIVE_STATUSES, type ImportSource } from './model.ts';
 import type { TaskNumbering } from './numbering.ts';
+import { NONE_RETIRED, retiredOf, withOwnRetired } from './retired.ts';
 import { isWritable, type RegisterSnapshot } from './snapshot.ts';
 import type { EventLog } from './store.ts';
-import { needsElsewhere, NO_TASKS_ELSEWHERE, type TasksElsewhere } from './tree.ts';
+import { HeldElsewhere, needsElsewhere, NO_TASKS_ELSEWHERE, type OtherRegisters, type TasksElsewhere } from './tree.ts';
 import type { WaitReason } from './waits.ts';
 
 /** Tells whether a skill exists, so `done --skill <name>` cannot cite one that was never written. */
@@ -27,11 +28,17 @@ export interface SkillCatalog {
  * names one of them against it, and refuses to change one, as only its own team's sessions do.
  */
 export interface ElsewhereReader {
-  read(): Promise<TasksElsewhere>;
+  read(): Promise<OtherRegisters>;
 }
 
-/** The reader of a register no other register shares a tree with: nothing is held elsewhere. */
-export const NOTHING_ELSEWHERE: ElsewhereReader = { read: () => Promise.resolve(NO_TASKS_ELSEWHERE) };
+/** The reader of a register no other register shares a tree with: nothing is held elsewhere, and nothing retired there. */
+export const NOTHING_ELSEWHERE: ElsewhereReader = { read: () => Promise.resolve(new HeldElsewhere([], { retiredThere: NONE_RETIRED })) };
+
+/** A register's working set, and what its waits read of the team tree, its own retired tasks among it (retired.ts). */
+export interface SnapshotInTree {
+  readonly snapshot: RegisterSnapshot;
+  readonly elsewhere: TasksElsewhere;
+}
 
 /**
  * Reads the goal tags a task of the team may name under `register.goals` checked or required (T1730): those of the
@@ -133,9 +140,18 @@ export class Register {
     return this.deps.log.readHistory();
   }
 
-  /** The tasks the team tree's other registers hold, which a read judges a wait on one of them against (T1139). */
-  elsewhere(): Promise<TasksElsewhere> {
+  /**
+   * The tasks the team tree's other registers hold (T1139), to look one of them up. A read that judges waits asks for
+   * {@link snapshotInTree}, which this register's own retired tasks are part of.
+   */
+  elsewhere(): Promise<OtherRegisters> {
     return this.deps.elsewhere.read();
+  }
+
+  /** The working set and what its waits read of the team tree, both read at once. */
+  async snapshotInTree(): Promise<SnapshotInTree> {
+    const [snapshot, others] = await Promise.all([this.snapshot(), this.elsewhere()]);
+    return { snapshot, elsewhere: withOwnRetired(retiredOf(snapshot), others) };
   }
 
   /**
@@ -143,9 +159,16 @@ export class Register {
    * ({@link needsElsewhere}), so a read that runs often, such as the wake check, reads one log for a team whose tasks
    * all need tasks of its own.
    */
-  async snapshotWithElsewhere(): Promise<{ readonly snapshot: RegisterSnapshot; readonly elsewhere: TasksElsewhere }> {
+  snapshotWithElsewhere(): Promise<SnapshotInTree> {
+    return this.snapshotNaming([]);
+  }
+
+  /** As {@link snapshotWithElsewhere}, the other registers read too when the working set lacks one of `ids`. */
+  private async snapshotNaming(ids: readonly string[]): Promise<SnapshotInTree> {
     const snapshot = await this.snapshot();
-    return { snapshot, elsewhere: needsElsewhere(snapshot.state.tasks) ? await this.elsewhere() : NO_TASKS_ELSEWHERE };
+    const { tasks } = snapshot.state;
+    const needed = needsElsewhere(tasks) || ids.some((id) => !tasks.has(id));
+    return { snapshot, elsewhere: needed ? withOwnRetired(retiredOf(snapshot), await this.elsewhere()) : NO_TASKS_ELSEWHERE };
   }
 
   /**
@@ -156,7 +179,7 @@ export class Register {
   judgeAdd(caller: string, input: AddInput): Promise<Verdict<TaskFields>> {
     return this.asCaller(caller, async () => {
       const goalTags = await this.goalTagsFor(input.goals);
-      const { snapshot, elsewhere } = await this.snapshotWithElsewhere();
+      const { snapshot, elsewhere } = await this.snapshotNaming(input.after ?? []);
       return this.deps.policy.add(input, snapshot.state, elsewhere, goalTags);
     });
   }
@@ -605,9 +628,10 @@ export class Register {
    * team has not turned that off, and return the task after the events.
    */
   private async write(decide: (snapshot: RegisterSnapshot, elsewhere: TasksElsewhere) => Verdict<readonly RegisterEvent[]>): Promise<Verdict<WriteResult>> {
-    const elsewhere = await this.deps.elsewhere.read();
+    const others = await this.deps.elsewhere.read();
     return this.deps.mutex.run(async () => {
       const snapshot = await this.writableSnapshot();
+      const elsewhere = withOwnRetired(retiredOf(snapshot), others);
       const decision = decide(snapshot, elsewhere);
       if (!decision.ok) {
         return decision;
