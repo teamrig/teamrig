@@ -68,6 +68,18 @@ export function revoked(roles: ServiceRoles, name: string, holder: string | unde
   return { ok: true, value: holders.length === 0 ? rest : { ...roles, [name]: { ...current, holders } } };
 }
 
+/**
+ * Whether the roles already are what a revoke leaves, so the revoke would change nothing: no such role, or the session
+ * named not among its holders. A role every session holds is never so for one session, as a revoke cannot take it off.
+ */
+export function revokedSo(roles: ServiceRoles, name: string, holder: string | undefined): boolean {
+  const role = roles[name];
+  if (role === undefined) {
+    return true;
+  }
+  return holder !== undefined && role.holders !== 'team' && !role.holders.includes(holder);
+}
+
 /** One role in words: who holds it and what it runs, for the preview, the written line and `roles list`. */
 export function describeRole(name: string, role: ServiceRoleConfig | undefined): string {
   if (role === undefined) {

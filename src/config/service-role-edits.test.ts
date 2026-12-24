@@ -1,8 +1,20 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { describeRole, granted, heldSo, revoked, type ServiceRoles } from './service-role-edits.ts';
+import { describeRole, granted, heldSo, revoked, revokedSo, type ServiceRoles } from './service-role-edits.ts';
 
 const GITHUB: ServiceRoles = { github: { holders: ['bravo'], commands: ['issue close'] } };
+
+describe('revokedSo', () => {
+  it('holds only for a revoke that would change nothing', () => {
+    const team: ServiceRoles = { ship: { holders: 'team', commands: ['issue close'] } };
+    assert.equal(revokedSo(GITHUB, 'ship', undefined), true, 'no such role');
+    assert.equal(revokedSo(GITHUB, 'ship', 'bravo'), true, 'no such role to hold');
+    assert.equal(revokedSo(GITHUB, 'github', 'charlie'), true, 'a session that does not hold it');
+    assert.equal(revokedSo(GITHUB, 'github', 'bravo'), false, 'a holder');
+    assert.equal(revokedSo(GITHUB, 'github', undefined), false, 'the whole role still stands');
+    assert.equal(revokedSo(team, 'ship', 'bravo'), false, 'a role every session holds');
+  });
+});
 
 describe('heldSo', () => {
   it('holds a named session or team with every command listed, and nothing past that', () => {

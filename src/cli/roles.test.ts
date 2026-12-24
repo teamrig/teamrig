@@ -260,10 +260,39 @@ describe("roles grant and revoke with the owner proof on: the owner's key signs 
     assert.deepEqual(acts.map((entry) => (entry.kind === 'act' ? entry.line.act : entry.why)), [rolesGrantAct('github', { kind: 'session', id: 'alpha' }, ['issue close'])]);
 
     // bravo's hold is still no act of the owner's key, so its grant signs too; alpha's is held so already.
+    kit.clock.advance(60_000);
     assert.match(refusal(await kit.run(['roles', 'grant', 'github', '--holder', 'alpha', '--yes'], options)), /held so already/);
     const bravo = ok(await kit.run(['roles', 'grant', 'github', '--holder', 'bravo', '--yes'], options));
     assert.match(bravo.stdout[0] ?? '', /^SIGNED roles grant github: held by alpha, bravo; runs issue close as it stands/);
     assert.equal(world.prompts.length, 2);
+  });
+
+  it('signs a revoke already in effect as it stands once its signed act is gone from the log, and refuses it before (T7521)', async () => {
+    const log = join(TEAM_HOME, 'state', 'owner-acts.jsonl');
+    for (const holder of [['--holder', 'alpha'], []]) {
+      const world = ownerProofWorld();
+      const { kit, options } = await provedTeam(world);
+      ok(await kit.run(['roles', 'grant', 'github', '--holder', 'alpha', '--commands', 'issue close', '--yes'], options));
+      const granted = kit.files.get(log) ?? '';
+      kit.clock.advance(60_000);
+      ok(await kit.run(['roles', 'revoke', 'github', ...holder, '--yes'], options));
+      assert.match(refusal(await kit.run(['roles', 'revoke', 'github', ...holder, '--yes'], options)), /there is no role github/);
+      assert.equal(world.prompts.length, 2, 'a revoke whose act the log holds asks no gesture');
+
+      await kit.files.write(log, granted);
+      const before = kit.files.get(CONFIG_PATH);
+      kit.clock.advance(60_000);
+      const preview = ok(await kit.run(['roles', 'revoke', 'github', ...holder], options));
+      assert.deepEqual(preview.stdout, [
+        "PREVIEW sign roles revoke github: no role as it stands, whose signed act the owner-act log no longer holds; nothing written (add --yes: the owner's key signs it)",
+      ]);
+      const signed = ok(await kit.run(['roles', 'revoke', 'github', ...holder, '--yes'], options));
+      assert.deepEqual(signed.stdout, ["SIGNED roles revoke github: no role as it stands, by the owner's key; the config is unchanged"]);
+      assert.equal(kit.files.get(CONFIG_PATH), before, 'no write');
+      assert.equal(world.prompts.length, 3);
+      assert.match(refusal(await kit.run(['roles', 'revoke', 'github', ...holder, '--yes'], options)), /there is no role github/);
+      assert.equal(world.prompts.length, 3, 'signed again, it stands');
+    }
   });
 
   it("keeps no signed act when the roles changed while the owner's key was asked to sign them as they stand (T7521)", async () => {
