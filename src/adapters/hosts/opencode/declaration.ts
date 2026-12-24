@@ -33,7 +33,7 @@ export const declaration: HostDeclaration = {
   apiVersion: '5.0.0',
   id: 'opencode',
   name: 'OpenCode',
-  steps: ['host.hooks-file', 'host.skills-folder'],
+  steps: ['host.hooks-file', 'host.skills-folder', 'host.see-app'],
   sessionVariables: {
     // OPENCODE=1 is OpenCode's own (live 2.5.1). Its shell also gets AI_AGENT=opencode, but AI_AGENT is shared across
     // vendors: Claude Code exports it into its plugin's mod too, so as a mark it took the person's typed /teamrig for

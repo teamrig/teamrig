@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { STEPS } from '../../features/steps.ts';
 import { CliHarness, TEAM, type CliResult } from '../../testing/cli-harness.ts';
-import { NO_SESSION_HOST, SHIPPED_HOST, shippedHost } from '../../testing/host.ts';
+import { HOOKS_ONLY_HOST, NO_SESSION_HOST, SESSIONS_ONLY_HOST, SHIPPED_HOST, shippedHost } from '../../testing/host.ts';
 import { EXIT } from '../runtime.ts';
 import { stepLines } from './skill-step.ts';
 
@@ -29,6 +29,31 @@ describe('teamrig skills step', () => {
     assert.equal(codex[0], 'Codex CLI:');
     const claude = printed(await kit.run(['skills', 'step', 'host.hooks-file', '--host', 'claude-code'], options));
     assert.deepEqual(claude, ['No adapter in use here serves host.hooks-file; Codex CLI, Antigravity CLI, OpenCode would.', STEPS['host.hooks-file'].fallback]);
+  });
+
+  it("prints each shipped host's own way to see an app, its way to add a missing tool and the check by hand (T7562)", async () => {
+    const own = [
+      ['claude-code', 'Claude Code:', [/`claude --chrome`/, /`claude mcp add <name> -- <command>`/]],
+      ['codex-cli', 'Codex CLI:', [/`\/mcp`/, /`codex mcp add <name> -- <command>`/]],
+      ['antigravity-cli', 'Antigravity CLI:', [/`\/browser <task>`/, /`agy mcp add <name> <command>`/]],
+      ['opencode', 'OpenCode:', [/`browser` tools/, /`opencode mcp add <name> -- <command>`/]],
+    ] as const;
+    const kit = new CliHarness({ ...TEAM, hosts: own.map(([id]) => id) });
+    // A distinct port source each, so the run's host tells which shipped adapter --host picked.
+    const options = {
+      shippedHosts: {
+        'claude-code': shippedHost(SHIPPED_HOST),
+        'codex-cli': shippedHost(NO_SESSION_HOST),
+        'antigravity-cli': shippedHost(HOOKS_ONLY_HOST),
+        opencode: shippedHost(SESSIONS_ONLY_HOST),
+      },
+    };
+    for (const [id, heading, ways] of own) {
+      const lines = printed(await kit.run(['skills', 'step', 'host.see-app', '--host', id], options));
+      assert.equal(lines[0], heading);
+      assert.equal(lines.length, 2, id);
+      for (const way of [...ways, /ask the person once/, /`security` skill/, /check by hand: say so, and never report it as seen/]) assert.match(lines[1] ?? '', way, id);
+    }
   });
 
   it('prints the text of each connector the team config uses', async () => {

@@ -233,10 +233,10 @@ describe('reading the steps each adapter serves', () => {
     const [hosts, connectors] = await Promise.all([readHostSteps(), readConnectorSteps()]);
     const served = [...hosts, ...connectors].map((load) => [load.id, load.kind === 'loaded' ? [...load.value.texts.keys()] : load.notices]);
     assert.deepEqual(served, [
-      ['claude-code', ['host.rename', 'host.slim-setup', 'host.denial-sources']],
-      ['codex-cli', ['host.hooks-file', 'host.skills-folder']],
-      ['antigravity-cli', ['host.hooks-file', 'host.skills-folder']],
-      ['opencode', ['host.hooks-file', 'host.skills-folder']],
+      ['claude-code', ['host.rename', 'host.slim-setup', 'host.denial-sources', 'host.see-app']],
+      ['codex-cli', ['host.hooks-file', 'host.skills-folder', 'host.see-app']],
+      ['antigravity-cli', ['host.hooks-file', 'host.skills-folder', 'host.see-app']],
+      ['opencode', ['host.hooks-file', 'host.skills-folder', 'host.see-app']],
       ['github', ['tracker.link-child', 'codehost.private-report', 'codehost.fetch-outside-change', 'codehost.private-report-fix']],
       ['jira', []],
       ['local', []],

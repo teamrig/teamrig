@@ -65,6 +65,11 @@ export const STEPS = {
     doc: 'How a fix the reporter offers inside a private security report reaches the repository through its usual checks.',
     fallback: 'Once the report is confirmed, rate its severity. Low or medium: ask the reporter to open the fix as a normal change request on the repository on a day you name, worded as a hardening, so it runs every check and review, then merge and release it that same day. High or critical: keep the fix off the public repository until the release, in a private repository made for that report alone with its automation off (or a maintainer\'s own branch), reviewed and run through your local gate there, and land it with the release. Never land it from inside the private report.',
   },
+  'host.see-app': {
+    side: 'host',
+    doc: 'Which tools let a session on the host look at a running app itself (a page, a desktop window), and how to add one that is missing.',
+    fallback: "Look in the session's tool list for a browser or screen tool, and use it in a tab or window you opened. With none, ask the person once to connect one as an MCP server the host's own way, at an exact version checked first, or drive the page with a scripted browser from the project's own dev dependencies. Where neither can reach the app, say so and ask for a check by hand.",
+  },
 } as const satisfies Readonly<Record<string, Step>>;
 
 export type StepId = keyof typeof STEPS;

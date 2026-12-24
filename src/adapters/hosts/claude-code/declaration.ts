@@ -54,7 +54,7 @@ export const declaration: HostDeclaration = {
   // The line Claude Code ends a pull request with links here. A claude.ai artifact is a page a person publishes, so none is.
   ownLinks: ['https://claude.com/claude-code'],
   terms: ['Claude Code', 'CLAUDE.md', '.claude/', '/clear'],
-  steps: ['host.rename', 'host.slim-setup', 'host.denial-sources'],
+  steps: ['host.rename', 'host.slim-setup', 'host.denial-sources', 'host.see-app'],
   manifest: {
     'rules.session-start': provedOnWindows('rules.session-start', RESCAN),
     'rules.instruction-files': provedOnWindows('rules.instruction-files', SCAN),
