@@ -110,6 +110,15 @@ const TRAILING_BACKSLASHES = /\\+$/u;
 const CMD_UNSAFE = ['"', '%', '!', '\r', '\n', '\0'] as const;
 const POSIX_UNSAFE = ['\r', '\n', '\0'] as const;
 
+const WINDOWS_PATH = /^(?:[A-Za-z]:[\\/]|\\\\)/u;
+/**
+ * What Windows PowerShell reads as more than text inside double quotes: a backtick, a curly double quote, which ends
+ * the quoting like a plain one, and a `$` that starts a variable or an expression. A `$` before anything else is
+ * text, such as the one ending an admin share's name (measured on 5.1, T7850). No quoting carries these through both
+ * PowerShell and `cmd`, and the hook line does not know which of them runs it.
+ */
+const POWERSHELL_UNSAFE = /[`\u201C-\u201E]|\$[\p{L}\p{N}_$^?:({]/u;
+
 class UnknownSource extends Error {}
 
 interface SourceHandler {
@@ -366,6 +375,10 @@ export function codexHooksFile(source: unknown, options: CodexHooksFileOptions):
   // A relative path would be read from the folder the hook starts in, which is the project's, not the kit's.
   if (!ABSOLUTE_PATH.test(options.launcher.path)) {
     return { ok: false, reason: 'the kit launcher path is not an absolute path' };
+  }
+  // Only on Windows: a POSIX shell takes the same characters as text in single quotes.
+  if (WINDOWS_PATH.test(options.launcher.path) && POWERSHELL_UNSAFE.test(options.launcher.path)) {
+    return { ok: false, reason: 'the kit launcher path holds a backtick, a curly quote or a dollar sign before a name, which PowerShell does not read as text' };
   }
   try {
     return rewrite(readSource(source), options);
