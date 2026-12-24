@@ -391,11 +391,12 @@ export class Register {
    * The owner's answer to a card from the pane (T4078): a Decided naming the option chosen, or yes or no, written as in
    * ownerNote; `proof`, the owner's signed proof of it, kept only for this team's exact act (RegisterPolicy.ownerDecide).
    * The team it is judged against is this register's own, never one the caller names, so a proof signed on another
-   * team cannot be carried here by naming that team.
+   * team cannot be carried here by naming that team. `commit`, the commit the owner saw on the card, is compared to the
+   * card as the write finds it, so one asked again for another head in between is refused (T7742).
    */
-  ownerDecide(id: string, answer: OwnerAnswer, read?: string, proof?: OwnerProofRecord): Promise<Verdict<WriteResult>> {
+  ownerDecide(id: string, answer: OwnerAnswer, read?: string, proof?: OwnerProofRecord, commit?: string): Promise<Verdict<WriteResult>> {
     const signed: SignedAnswer | undefined = proof === undefined ? undefined : { team: this.deps.team, record: proof };
-    return this.write((snapshot, elsewhere) => onTask(snapshot, elsewhere, id, (task) => single(this.ownerEvent(task, this.deps.policy.ownerDecide(task, answer, read, signed)))));
+    return this.write((snapshot, elsewhere) => onTask(snapshot, elsewhere, id, (task) => single(this.ownerEvent(task, this.deps.policy.ownerDecide(task, answer, read, signed, commit)))));
   }
 
   /** The owner's Later from the pane (T4078): the card put off to `until` (stored form), written as in ownerNote. */

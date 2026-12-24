@@ -2563,6 +2563,36 @@ describe('RegisterPolicy.ownerDecide: --read binds the answer to the card read (
   });
 });
 
+describe('RegisterPolicy.ownerDecide: --commit binds an approval to the commit seen, with no owner proof (T7742)', () => {
+  const policy = new RegisterPolicy(testConfig());
+  const sha = 'a'.repeat(40);
+  const later = 'b'.repeat(40);
+  const approval: DecisionCard = { ...TEST_OWNER_CARD, options: [], commit: sha };
+  const onApproval = (card: DecisionCard | null): Task => testTask({ status: 'waiting', waits: OWNER_APPROVAL, card });
+  const approve = (task: Task, commit?: string) => policy.ownerDecide(task, { kind: 'approve' }, undefined, undefined, commit);
+
+  it('takes the commit the card names, in either case, and an answer that gives none', () => {
+    assert.equal(error(approve(onApproval(approval), sha)), 'allowed');
+    assert.equal(error(approve(onApproval(approval), sha.toUpperCase())), 'allowed');
+    assert.equal(error(approve(onApproval(approval))), 'allowed');
+  });
+
+  it('refuses the same card asked again for another commit, which its --read digest cannot tell apart', () => {
+    const again: DecisionCard = { ...approval, commit: later };
+    assert.equal(cardDigest(again), cardDigest(approval));
+    assert.equal(
+      error(policy.ownerDecide(onApproval(again), { kind: 'approve' }, cardDigest(approval), undefined, sha)),
+      `--commit ${sha} is not the commit T1's card asks to approve (now ${later}): read the card again and answer that`,
+    );
+  });
+
+  it('refuses a commit on a card that names none and on a task with no card', () => {
+    const none = 'T1 names no commit to approve, so --commit matches nothing: answer it without --commit';
+    assert.equal(error(approve(onApproval({ ...TEST_OWNER_CARD, options: [] }), sha)), none);
+    assert.equal(error(approve(onApproval(null), sha)), none);
+  });
+});
+
 describe("RegisterPolicy.ownerDecide: the owner's proof goes on the Decided only for this task and the card read (T4758 C1)", () => {
   const policy = new RegisterPolicy(testConfig());
   const task = testTask({ status: 'waiting', waits: OWNER_DECISION, card: TEST_OWNER_CARD });

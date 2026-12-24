@@ -1325,12 +1325,13 @@ export class RegisterPolicy {
    * needs its current verdict, as on its move to the owner (securityGap), since it may have changed while it sat on
    * the owner (#1517). With `signed`, the owner's signed proof of the answer (T4758 C1), kept on the Decided only when
    * it was signed on this team for this exact act (task and answer) and the card read, so a proof never lands on
-   * another answer, another team's task or a card edited after it was signed (T5912).
+   * another answer, another team's task or a card edited after it was signed (T5912). With `commit`, the commit the owner
+   * saw on the card, only while the card still names it, with the owner proof on or off (T7742).
    */
-  ownerDecide(task: Task, answer: OwnerAnswer, read?: string, signed?: SignedAnswer): Verdict<OwnerChange & DecideChange> {
+  ownerDecide(task: Task, answer: OwnerAnswer, read?: string, signed?: SignedAnswer, commit?: string): Verdict<OwnerChange & DecideChange> {
     const by = this.config.register.ownerSource;
     const ownerProof = signed?.record;
-    const held = this.ownerAnswerHeld(task, read) ?? (signed === undefined ? undefined : proofHeld(task, answer, read, signed));
+    const held = this.ownerAnswerHeld(task, read, commit) ?? (signed === undefined ? undefined : proofHeld(task, answer, read, signed));
     if (held !== undefined) {
       return refuse(held);
     }
@@ -1347,22 +1348,26 @@ export class RegisterPolicy {
 
   /**
    * Why the owner may not answer the card as it stands, checked before the answer itself so a card changed since it
-   * reached the owner is named as such: a `read` digest the card no longer has, or a security-related card without its
-   * current verdict (securityGap).
+   * reached the owner is named as such: a `read` digest the card no longer has, a `commit` it does not name
+   * (commitHeld), or a security-related card without its current verdict (securityGap).
    */
-  private ownerAnswerHeld(task: Task, read: string | undefined): string | undefined {
+  private ownerAnswerHeld(task: Task, read: string | undefined, commit: string | undefined): string | undefined {
     const by = this.config.register.ownerSource;
     if (!waitsOnOwner(task, by)) {
       return undefined;
     }
     if (task.card === null) {
-      return read === undefined ? undefined : `${task.id} has no card, so --read matches nothing: answer it without --read`;
+      return read === undefined ? commitHeld(task, commit) : `${task.id} has no card, so --read matches nothing: answer it without --read`;
     }
     if (read !== undefined) {
       const now = cardDigest(task.card);
       if (read.toLowerCase() !== now) {
         return `--read ${shortSha256(read.toLowerCase())} is not ${task.id}'s card as it stands (now ${shortSha256(now)}): its question, options or recommendation changed since it was read; read the card again and answer that`;
       }
+    }
+    const otherCommit = commitHeld(task, commit);
+    if (otherCommit !== undefined) {
+      return otherCommit;
     }
     const gap = this.securityGap(task, task.card);
     if (gap === undefined) {
@@ -2157,6 +2162,25 @@ function blankToNull(text: string | undefined): string | null {
 /** Titles compare case- and space-insensitively when looking for duplicates. */
 export function normaliseTitle(title: string): string {
   return title.toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Why an answer given for `commit` may not land on this task's card: the card names another commit, or none. The
+ * card's digest leaves the commit out, so without this an Approve sent for one head lands on the same card asked again
+ * for a later one (T7742). No `commit` given holds nothing.
+ */
+export function commitHeld(task: Task, commit: string | undefined): string | undefined {
+  if (commit === undefined) {
+    return undefined;
+  }
+  const now = task.card?.commit;
+  if (now === undefined) {
+    return `${task.id} names no commit to approve, so ${COMMIT_FLAG} matches nothing: answer it without ${COMMIT_FLAG}`;
+  }
+  if (commit.toLowerCase() !== now) {
+    return `${COMMIT_FLAG} ${commit.toLowerCase()} is not the commit ${task.id}'s card asks to approve (now ${now}): read the card again and answer that`;
+  }
+  return undefined;
 }
 
 /**
