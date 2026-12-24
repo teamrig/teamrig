@@ -162,10 +162,10 @@ export const LOOKUP_TIMEOUT_MS = 20_000;
 export const FEED_TIMEOUT_MS = 60_000;
 
 /**
- * `ps`'s arguments for every process: its id, its starter's, its CPU time and its command line, whole (`-ww`): without
- * it `ps` cuts each line to `$COLUMNS` even into a pipe, which a hook may inherit from its terminal.
+ * `ps`'s arguments for every process: its id, its starter's, its CPU time, its age and its command line, whole
+ * (`-ww`): without it `ps` cuts each line to `$COLUMNS` even into a pipe, which a hook may inherit from its terminal.
  */
-const POSIX_LISTING: readonly string[] = ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'time=', '-o', 'args='];
+const POSIX_LISTING: readonly string[] = ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'time=', '-o', 'etime=', '-o', 'args='];
 
 /** A real process id; anything else never reaches a command line. */
 function isPid(pid: number): boolean {
@@ -206,6 +206,11 @@ export interface ListedProcess {
   readonly startedMs?: number;
   /** The CPU time it has used since it started, kernel and user, in milliseconds; absent where the listing does not say. */
   readonly cpuMs?: number;
+  /**
+   * How long it has run, in milliseconds, where the listing gives no start (`ps`). It is cut to whole seconds, so a start
+   * reckoned from it moves by up to one between two listings: never compare it as `startedMs` is compared.
+   */
+  readonly ageMs?: number;
 }
 
 /** One process of PowerShell's JSON; undefined for another shape. */
@@ -266,21 +271,22 @@ export function parsePosixProcess(pid: number, stdout: string): ProcessInfo | un
   return { pid, parentPid: Number(parent), name: programOf(commandLine), commandLine: commandLine.trim() };
 }
 
-/** Every process, from `ps -A -o pid= -o ppid= -o time= -o args=`'s lines; a CPU time it cannot read is left out, never guessed. */
+/** Every process, from `ps -A -o pid= -o ppid= -o time= -o etime= -o args=`'s lines; a time it cannot read is left out, never guessed. */
 export function parsePosixListing(stdout: string): readonly ListedProcess[] {
   return stdout.split(/\r?\n/).flatMap((line): readonly ListedProcess[] => {
-    const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line);
+    const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(.*)$/.exec(line);
     if (match === null) {
       return [];
     }
-    const [, pid = '', parent = '', time = '', commandLine = ''] = match;
+    const [, pid = '', parent = '', time = '', etime = '', commandLine = ''] = match;
     const info: ProcessInfo = { pid: Number(pid), parentPid: Number(parent), name: programOf(commandLine), commandLine: commandLine.trim() };
     const cpuMs = psTimeMs(time);
-    return [cpuMs === undefined ? { info } : { info, cpuMs }];
+    const ageMs = psTimeMs(etime);
+    return [{ info, ...(cpuMs === undefined ? {} : { cpuMs }), ...(ageMs === undefined ? {} : { ageMs }) }];
   });
 }
 
-/** The processes `pid` started, from `ps -A -o pid= -o ppid= -o time= -o args=`'s lines. */
+/** The processes `pid` started, from `ps -A -o pid= -o ppid= -o time= -o etime= -o args=`'s lines. */
 export function parsePosixChildren(pid: number, stdout: string): readonly ProcessInfo[] {
   return parsePosixListing(stdout).flatMap(({ info }) => (info.parentPid === pid ? [info] : []));
 }

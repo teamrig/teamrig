@@ -15,6 +15,12 @@ describe('psTimeMs (T7645)', () => {
     assert.equal(psTimeMs('1:02:03.5'), 3_723_500);
   });
 
+  it("reads etime's [[dd-]hh:]mm:ss, the same on both", () => {
+    assert.equal(psTimeMs('00:07'), 7_000);
+    assert.equal(psTimeMs('03:04:05'), 11_045_000);
+    assert.equal(psTimeMs('12-01:00:00'), 1_040_400_000);
+  });
+
   it('reads nothing that is not a time', () => {
     for (const text of ['', '-', '12', 'TIME', '1:2:3:4', '-01:02', '01:02.']) {
       assert.equal(psTimeMs(text), undefined, text);

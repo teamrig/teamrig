@@ -1,6 +1,6 @@
 /**
- * `ps`'s `time` (CPU time) in ms: `[dd-]hh:mm:ss` on Linux, `[h:]m:ss.cc` on macOS, whose minutes may pass 59;
- * undefined when it is neither.
+ * `ps`'s `time` (CPU time) in ms: `[dd-]hh:mm:ss` on Linux, `[h:]m:ss.cc` on macOS, whose minutes may pass 59; and
+ * its `etime` (time since the start), `[[dd-]hh:]mm:ss` on both; undefined when it is neither.
  */
 export function psTimeMs(text: string): number | undefined {
   const match = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)(?:\.(\d+))?$/.exec(text);
