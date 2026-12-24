@@ -29,7 +29,8 @@ export {
   type SnapshotRead,
 } from '../register/layout.ts';
 export { LAYOUT_VERSION } from '../register/marker.ts';
-// The digest of what a card asks (#1517), so a pane binds `owner decide --read` to the card it showed.
+// The digest of what a card asks (#1517), so a pane binds `owner decide --read` to the card it showed. It leaves the
+// card's commit out: on a card that names one, the pane sends it beside the digest as `--commit` (T7742).
 export { cardDigest, isCardDigest, type DigestedCard } from '../register/card-digest.ts';
 export { readEvents, readRegister, snapshotOf, type EventLogRead, type RegisterSnapshot, type RetiredTasks } from '../register/snapshot.ts';
 export {

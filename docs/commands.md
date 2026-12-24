@@ -101,12 +101,13 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       other task on its session's list (moving that session's earlier pin), wakes the session to start
       it once the step in hand is done, and tells the lead; refused on a done, dropped or in-progress
       task, and where Claude Code sets $CLAUDECODE; --preview prints what it would do and writes nothing
-  owner decide <[team/]T<id>> --option <n>|--approve|--decline [--read <digest>]   the owner answers a
-      card from the pane: kept in the task's history as the owner's decision, naming the option chosen
-      or yes or no, which ends the task's wait on the owner and wakes its session to go on from it;
-      --read binds the answer to the card read (its cardDigest); refused on a task that waits on no
-      decision or approval of the owner, an option its card lacks, yes or no to a decision, an option
-      to an approval, a --read the card no longer matches, a security card without its current
+  owner decide <[team/]T<id>> --option <n>|--approve|--decline [--read <digest>] [--commit <sha>]   the
+      owner answers a card from the pane: kept in the task's history as the owner's decision, naming the
+      option chosen or yes or no, which ends the task's wait on the owner and wakes its session to go on
+      from it; --read binds the answer to the card read (its cardDigest), --commit an approval to the full
+      commit the owner saw on the card; refused on a task that waits on no decision or approval of the
+      owner, an option its card lacks, yes or no to a decision, an option to an approval, a --read the
+      card no longer matches, a --commit it does not name, a security card without its current
       verdict, and where Claude Code sets $CLAUDECODE; once the owner enrolled a key (owner.proof), the
       answer needs --read and the key's signature after the owner's gesture, kept on the decision, and a
       proof not made, declined or not verified refuses it, the card staying in the decision queue; before
