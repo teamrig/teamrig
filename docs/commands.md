@@ -907,6 +907,11 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       without --yes it reads them and shows what it would change, writing nothing; --advisory limits it
       to one; --add --yes needs --task, a task of yours your leader approved with a note naming the login;
       the token needs Repository security advisories (read to preview, write to change)
+  github advisory accept --advisory <id> [--repo <owner/name>] [--task <id>] [--yes]
+      accepts a private vulnerability report still in triage on a listed repository as a draft,
+      its text, severity and credits kept; without --yes it finds it and shows what it would do,
+      writing nothing; a draft is left as it is; --yes needs --task, a task of yours your leader
+      approved with a note naming the advisory id; the token needs Repository security advisories
   budget [<id|name>] [--loops|--burn|--misses] [--day <YYYY-MM-DD>] [--all]
       each session's use today, measured from the Claude Code transcripts, against the week's pace,
       the team's spend by class against priorities.allocation, and the use outside the team by folder;

@@ -162,6 +162,7 @@ const EXPECTED = {
   'pr merge': 'write',
   'issue links': 'write',
   'github advisory collaborators': 'write',
+  'github advisory accept': 'write',
   follow: 'write',
   unfollow: 'write',
   budget: 'read',

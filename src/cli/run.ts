@@ -3,7 +3,7 @@ import { ENV, KIT_NAME } from '../core/home.ts';
 import { TEAM_POINTER } from '../core/team.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { isPersonWriter, isSettingsWriter, personWriteRefusal, settingsWriteRefusal, WRITE_SWITCH } from '../core/settings-writers.ts';
-import { ADVISORY_COLLABORATORS_COMMAND } from '../composition/advisory-command.ts';
+import { ADVISORY_ACCEPT_COMMAND, ADVISORY_COLLABORATORS_COMMAND } from '../composition/advisory-command.ts';
 import { refuseUnlessPerson } from './agent-run.ts';
 import { ASK_SWITCH, mayAskYes } from './terminal-yes.ts';
 import { cutLineMessage, shimArgs } from './cmd-shim.ts';
@@ -395,6 +395,12 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
     flags: ['session', 'add', 'remove', 'advisory', 'repo', 'task'],
     switches: ['yes'],
     load: async () => (await advisoryCommands()).advisoryCollaborators,
+  },
+  [ADVISORY_ACCEPT_COMMAND]: {
+    effect: 'write',
+    flags: ['session', 'advisory', 'repo', 'task'],
+    switches: ['yes'],
+    load: async () => (await advisoryCommands()).advisoryAccept,
   },
   follow: { effect: 'write', flags: ['session'], switches: ['list'], load: async () => (await followCommands()).follow },
   unfollow: { effect: 'write', flags: ['session'], load: async () => (await followCommands()).unfollow },
@@ -1449,6 +1455,11 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       without --yes it reads them and shows what it would change, writing nothing; --advisory limits it
       to one; --add --yes needs --task, a task of yours your leader approved with a note naming the login;
       the token needs Repository security advisories (read to preview, write to change)
+  ${ADVISORY_ACCEPT_COMMAND} --advisory <id> [--repo <owner/name>] [--task <id>] [--yes]
+      accepts a private vulnerability report still in triage on a listed repository as a draft,
+      its text, severity and credits kept; without --yes it finds it and shows what it would do,
+      writing nothing; a draft is left as it is; --yes needs --task, a task of yours your leader
+      approved with a note naming the advisory id; the token needs Repository security advisories
   budget [<id|name>] [--loops|--burn|--misses] [--day <YYYY-MM-DD>] [--all]
       each session's use today, measured from the Claude Code transcripts, against the week's pace,
       the team's spend by class against priorities.allocation, and the use outside the team by folder;

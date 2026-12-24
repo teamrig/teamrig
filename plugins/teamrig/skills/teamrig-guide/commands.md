@@ -2693,7 +2693,7 @@ is only read. Exit 1 when a repository could not be read or a link not added, 2 
 
 Flags:
 
-- `--repo <owner/name>`: only that repository, one of `github.repos`.
+- `--repo <owner/name>`: only that repository, one of the team's listed repositories.
 - `--yes`: add the links shown.
 
 Example:
@@ -2744,6 +2744,37 @@ Output:
 REPO acme/web: 1 open advisory(ies) to change, 0 already as asked
 ADD octocat GHSA-abcd-efgh-ijkl (triage): Path traversal in the export route
 WROTE 1 advisory change(s)
+```
+
+### teamrig github advisory accept
+
+Accepts a private vulnerability report still in triage as a draft advisory, on whichever of the team's listed
+repositories holds it, so a team takes in a report through its CLI rather than the host's page. The draft stays private;
+its text, severity and credits are kept, and only the state changes. Without `--yes` it finds the report and shows what
+it would do, writing nothing. Accepting a report is the security reviewer's verdict, so `--yes` needs `--task`: a
+task of yours your leader approved with a note naming the advisory id as a whole word (a root team's lead acts alone).
+A report already a draft is left as it is, so a rerun changes nothing. Answering the reporter stays on the advisory's
+page. Exit 1 when no listed repository holds the report open, or a read or the accept failed, 2 when refused.
+
+Flags:
+
+- `--session <id|name>`: the caller.
+- `--advisory <id>`: the report to accept (its `GHSA-` id).
+- `--repo <owner/name>`: only that repository, one of the team's listed repositories.
+- `--task <id>`: the approved task the accept rests on; needed with `--yes`.
+- `--yes`: accept it.
+
+Example:
+
+```sh
+teamrig github advisory accept --advisory GHSA-abcd-efgh-ijkl --task T12 --yes
+```
+
+Output:
+
+```text
+ACCEPT acme/web GHSA-abcd-efgh-ijkl (triage to draft): Path traversal in the export route
+WROTE GHSA-abcd-efgh-ijkl accepted as a draft
 ```
 
 ### teamrig follow
