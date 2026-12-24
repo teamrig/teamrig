@@ -8,7 +8,13 @@ import type { CliRuntime } from '../runtime.ts';
 import { revisionOf, type PublishedSources } from './read.ts';
 
 /** The shortest time between two builds of one published document: every change inside it is one build. */
-export const PUBLISH_GAP_MS = 5_000;
+export const PUBLISH_GAP_MS = 1_000;
+
+/**
+ * How many times its last build's time a document rests before it is built again: one that changes all the time takes
+ * at most a quarter of one core, however slow the host builds it.
+ */
+export const BUILD_REST_FACTOR = 3;
 
 /** `plan` folds every task and ranks it, the costliest build, so it is built at most once a minute. */
 export const PLAN_GAP_MS = 60_000;
@@ -54,7 +60,10 @@ export interface PublishedDocument extends DocumentRevision {
 /** What one build of a document left: its revision, when it was built, when its body goes stale by the clock, and its last body for retry notices. */
 interface Build {
   readonly revision: string;
+  /** When the build ended, which its gap runs from. */
   readonly builtAt: number;
+  /** How long the build took, which the gap before the next one follows. */
+  readonly tookMs: number;
   /** The body's `validUntil` in ms; null for a body that serves none, which only a file move makes stale. */
   readonly validUntil: number | null;
   readonly body: object;
@@ -89,8 +98,8 @@ export interface PublishSync {
  * the publisher's lock while it runs and refreshes it with each index write; a second publisher finds the lock held
  * and ends. A document is built again only once its gap has passed since it was last built and either a look saw its
  * revision move or the clock passed the `validUntil` its last build served (T5976: a revision covers files, never the
- * clock, so a plan past it stayed stale until an unrelated file moved). The index is written after the documents it
- * names, so it never names a revision no file holds.
+ * clock, so a plan past it stayed stale until an unrelated file moved). The index is written after each document, so a
+ * quick one never waits for `plan`, which a pass builds last, and it never names a revision no file holds (T7844).
  */
 export class Publisher {
   private readonly runtime: PublisherRuntime;
@@ -126,21 +135,25 @@ export class Publisher {
     this.seen = { documents: look.documents.filter(({ document }) => this.sources.documents.has(document)), inbox: look.inbox };
   }
 
+  /** The revision `document`'s file holds now; undefined before its first build. */
+  revisionOf(document: DocumentName): string | undefined {
+    return this.published.get(document)?.revision;
+  }
+
   /**
-   * Builds each document whose revision moved or whose `validUntil` passed, once its gap passed, then writes the
-   * index when anything was built,
-   * an inbox moved, or the heartbeat is due. False once the lock is no longer this publisher's: another took it
-   * over as stale, and this one must end.
+   * Builds each document whose revision moved or whose `validUntil` passed, once its gap passed, `plan` last. Each is
+   * written, then named in the index, then told to `announce`, before the next is built. With nothing built, the index
+   * is written when an inbox moved or the heartbeat is due. False once the lock is no longer this publisher's: another
+   * took it over as stale, and this one must end, writing no further index.
    */
-  async pass(): Promise<boolean> {
-    const now = this.runtime.clock.now();
-    let built = false;
+  async pass(announce: (written: DocumentRevision) => void): Promise<boolean> {
+    let indexDue = !sameInbox(this.inbox, this.seen.inbox) || this.indexAt === undefined || this.runtime.clock.now() - this.indexAt >= PUBLISH_HEARTBEAT_MS;
     let synced = false;
-    for (const { document, revision } of this.seen.documents) {
+    for (const { document, revision } of planLast(this.seen.documents)) {
+      const now = this.runtime.clock.now();
       const held = this.published.get(document);
-      const gap = document === 'plan' ? PLAN_GAP_MS : PUBLISH_GAP_MS;
       // A document whose files could not be stamped keeps its last copy: building it would fail on the same files.
-      if (revision === null || (held !== undefined && (!isDue(held, revision, now) || now - held.builtAt < gap))) {
+      if (revision === null || (held !== undefined && (!isDue(held, revision, now) || now - held.builtAt < gapOf(document, held)))) {
         continue;
       }
       if (!synced) {
@@ -149,26 +162,22 @@ export class Publisher {
         if (retryProblem !== undefined) {
           // Settings cannot be read right now (mid-write): keep the last good bodies, note the retry in problems, and retry next pass.
           if (await this.markRetry(retryProblem, now)) {
-            built = true;
+            indexDue = true;
           }
           break;
         }
       }
-      if (await this.build(document, now)) {
-        built = true;
+      const built = await this.build(document);
+      if (built === undefined) {
+        continue;
       }
+      if (!(await this.writeIndex())) {
+        return false;
+      }
+      indexDue = false;
+      announce({ document, revision: built });
     }
-    const inboxMoved = !sameInbox(this.inbox, this.seen.inbox);
-    const heartbeat = this.indexAt === undefined || now - this.indexAt >= PUBLISH_HEARTBEAT_MS;
-    if (!built && !inboxMoved && !heartbeat) {
-      return true;
-    }
-    if (!(await this.hold.refresh())) {
-      return false;
-    }
-    this.inbox = this.seen.inbox;
-    await this.writeIndex(now);
-    return true;
+    return !indexDue || (await this.writeIndex());
   }
 
   /** Removes the index while it is still this publisher's, then the lock, so tabs fall back to their own reads. */
@@ -196,19 +205,23 @@ export class Publisher {
     return updated;
   }
 
-  /** Builds one document and writes its answer, the revision taken before the build, as `read` takes it. */
-  private async build(document: DocumentName, now: number): Promise<boolean> {
+  /**
+   * Builds one document and writes its answer, the revision taken before the build, as `read` takes it. Gives that
+   * revision, or undefined when nothing was written.
+   */
+  private async build(document: DocumentName): Promise<string | undefined> {
     const source = this.sources.documents.get(document);
     if (source === undefined) {
-      return false;
+      return undefined;
     }
+    const startedAt = this.runtime.clock.now();
     let revision: string;
     if (this.sync !== undefined) {
       const { value: parts, folders } = await this.sync.recordFolders(() => source.parts());
       revision = revisionOf(parts);
       // Never publish a revision hashed from a newer settings file over a body built from the previous scope.
       if (await this.sync.moved(new Set(folders))) {
-        return false;
+        return undefined;
       }
     } else {
       revision = revisionOf(await source.parts());
@@ -217,21 +230,42 @@ export class Publisher {
     const baseProblems = [...this.sources.warnings, ...answer.problems];
     const body = answerOf(document, revision, baseProblems, answer.body);
     await this.runtime.files.write(join(this.sources.paths.published, `${document}.json`), `${JSON.stringify(body)}\n`);
-    this.published.set(document, { revision, builtAt: now, validUntil: validUntilOf(answer.body), body: answer.body, baseProblems, retryProblem: undefined });
-    return true;
+    const builtAt = this.runtime.clock.now();
+    this.published.set(document, { revision, builtAt, tookMs: builtAt - startedAt, validUntil: validUntilOf(answer.body), body: answer.body, baseProblems, retryProblem: undefined });
+    return revision;
   }
 
-  private async writeIndex(now: number): Promise<void> {
+  /** Refreshes the lock, then writes the index; false, with nothing written, once the lock is another's. */
+  private async writeIndex(): Promise<boolean> {
+    if (!(await this.hold.refresh())) {
+      return false;
+    }
+    this.inbox = this.seen.inbox;
+    const now = this.runtime.clock.now();
     const index: PublishedIndex = {
       interface: INTERFACE_VERSION,
       at: new Date(now).toISOString(),
       publisher: { pid: this.runtime.pid, version: KIT_VERSION },
-      documents: [...this.published].map(([document, { revision, builtAt }]) => ({ document, revision, at: new Date(builtAt).toISOString() })),
+      documents: [...this.sources.documents.keys()].flatMap((document) => {
+        const held = this.published.get(document);
+        return held === undefined ? [] : [{ document, revision: held.revision, at: new Date(held.builtAt).toISOString() }];
+      }),
       inbox: this.inbox,
     };
     await this.runtime.files.write(join(this.sources.paths.published, PUBLISHED_INDEX), `${JSON.stringify(index)}\n`);
     this.indexAt = now;
+    return true;
   }
+}
+
+/** The documents in the order a pass builds them: `plan`, the costliest, after every other. */
+function planLast(documents: readonly DocumentRevision[]): DocumentRevision[] {
+  return [...documents.filter(({ document }) => document !== 'plan'), ...documents.filter(({ document }) => document === 'plan')];
+}
+
+/** The least time between `held`'s build and the next one of its document. */
+function gapOf(document: DocumentName, held: Build): number {
+  return Math.max(document === 'plan' ? PLAN_GAP_MS : PUBLISH_GAP_MS, held.tookMs * BUILD_REST_FACTOR);
 }
 
 /** Whether a built document is due again at `now`: its files moved, or the clock passed what its body served. */
