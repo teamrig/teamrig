@@ -1896,6 +1896,11 @@ the stop, the check tries an hour after it. The turn is sent on once per stop; a
 (the other window was the full one) waits for its own reset. The wake log marks the wake with `retry: limit`, and
 `restore/restore.log` gets `usage-limit: resumed <team>/<session> (<tab>), its turn ended on rate_limit`.
 
+On a host that runs no hook when a turn stops on the limit, the idle pass reads the stop and the plan's windows from the
+end of the session's transcript and then holds and resumes it the same way. A stop with no window known to reset after it
+is left to the person, since a plan that does not include the host stops on the same error. Another session must
+still be running for the pass to run.
+
 ### Urgent lines
 
 An urgent line is an inbox line its sender also posts as a wake ask, one file under `state/wake-asks/<session>/`:

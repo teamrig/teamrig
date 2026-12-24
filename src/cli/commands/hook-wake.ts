@@ -474,7 +474,7 @@ async function momentsOf(
  * has no snapshot, its host reads no windows, or its id cannot name a file. A tab stopped on the limit replies no more,
  * so this is the reading from its last good turn: it still names the window's reset.
  */
-async function tabRateLimitsOf(runtime: CliRuntime, scope: WakeTarget): Promise<RateLimits | null> {
+export async function tabRateLimitsOf(runtime: CliRuntime, scope: WakeTarget): Promise<RateLimits | null> {
   const { config, kit, tab } = scope;
   if (!isHostSessionId(tab)) {
     return null;

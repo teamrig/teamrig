@@ -103,7 +103,8 @@ export const declaration: HostDeclaration = {
     'budget.pools': NOT_BUILT,
     'budget.windows': NOT_BUILT,
     'budget.tuning': NOT_BUILT,
-    'errors.kinds': NOT_BUILT,
+    // Codex runs no hook when a turn fails: the kind is read from the rollout's turn end (T6923).
+    'errors.kinds': partial('only a usage limit has its rule: the turn is sent on after the reset, by a wake check of another running tab'),
     'os.windows-sessions': BUILT,
     'os.windows-hooks': provedOnWindows('os.windows-hooks'),
     'os.linux': BUILT,

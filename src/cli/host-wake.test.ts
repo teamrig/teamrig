@@ -5,11 +5,14 @@ import { DEFAULT_HOST } from '../composition/adapters.ts';
 import type { ProgramRequest, ProgramRunner } from '../core/program-runner.ts';
 import type { WakeDelivery } from '../ports/host/index.ts';
 import { SessionRecordStore, type SessionRecord } from '../sessions/record.ts';
-import { CliHarness, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
+import type { RestoreEntry } from '../restore/entry.ts';
+import { RestoreRegistry, restoreLogPath, restoreSessionsDir } from '../restore/registry.ts';
+import { APP, CliHarness, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
+import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { FakePathProbe } from '../testing/fake-processes.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { LOCK_HOLDER } from '../testing/held-file-lock.ts';
-import { failingRunner, recordingRunner, WAKING_HOST, WAKING_PROGRAM, wakingHosts } from '../testing/waking-host.ts';
+import { failingRunner, fullWindowLine, recordingRunner, stoppedTurnLine, STOPPING_PORTS, WAKING_HOST, WAKING_PROGRAM, wakingHosts } from '../testing/waking-host.ts';
 import { WakeAsks } from '../wake/asks.ts';
 import { wakeHostSessions, type HostWakeResult } from './host-wake.ts';
 import { openKit, rosterOf } from './kit.ts';
@@ -38,6 +41,8 @@ interface CodexAlpha {
   readonly onPath?: boolean;
   /** The runner each wake runs through, in place of one that records it in `runs`. */
   readonly runner?: ProgramRunner;
+  /** A transcript whose end cannot be read. */
+  readonly unreadable?: string;
 }
 
 /** A team whose alpha runs in `host` (`codex-cli` unless told) as process CODEX_PID, alive unless `dead`, with an urgent line a batch old. */
@@ -50,9 +55,12 @@ async function teamWithCodexAlpha(options: CodexAlpha = {}): Promise<Wakes> {
   }
   const record: SessionRecord = { claudePid: CODEX_PID, hostSession: THREAD, at: new Date(kit.clock.now()).toISOString(), host: options.host ?? WAKING_HOST };
   await new SessionRecordStore(kit.files, { sessions: SESSIONS }).write('alpha', record);
+  const { unreadable } = options;
+  const files = unreadable === undefined ? kit.files : new FaultyFiles(kit.files).fail('readTail', unreadable, systemError('EBUSY'));
   const runtime = (): CliRuntime =>
     kit.runtime({
-      shippedHosts: wakingHosts(options.delivery),
+      files,
+      shippedHosts: wakingHosts(options.delivery, STOPPING_PORTS),
       platform: 'linux',
       env: { PATH: '/bin' },
       probe: new FakePathProbe({ files: options.onPath === false ? [] : [WAKING_PROGRAM] }),
@@ -163,5 +171,76 @@ describe('wakeHostSessions (T5059)', () => {
     const { runs, wake } = await teamWithCodexAlpha({ config: { wake: { enabled: false } } });
     assert.deepEqual(await wake(), []);
     assert.deepEqual(runs, []);
+  });
+});
+
+const MINUTE = 60 * SECOND;
+const ROLLOUT = join(APP, 'rollout.jsonl');
+
+describe('wakeHostSessions on a turn the usage limit stopped (T6923)', () => {
+  const registryOf = (kit: CliHarness): RestoreRegistry => new RestoreRegistry(kit.files, restoreSessionsDir(KIT));
+
+  /** Alpha's entry as its last prompt left it at `at`: working, since no hook ran when the turn stopped. */
+  function workingAt(at: number): RestoreEntry {
+    return {
+      hostSession: THREAD, projectDir: APP, transcriptPath: ROLLOUT, entrypoint: undefined, sessionKind: undefined, pid: CODEX_PID, team: 'app', session: 'alpha',
+      state: 'working', createdAt: at, updatedAt: at, restoreAttempts: 0, restoredAt: undefined, endedAt: undefined, endReason: undefined, host: WAKING_HOST,
+    };
+  }
+
+  /** Alpha stopped a minute ago on `error`, with an urgent line due; `resetsIn` from now when the transcript tells a full window. */
+  async function stoppedAlpha(error: string, resetsIn?: number, options: CodexAlpha = {}): Promise<Wakes & { readonly failedAt: number }> {
+    const team = await teamWithCodexAlpha(options);
+    const failedAt = team.kit.clock.now() - MINUTE;
+    await registryOf(team.kit).write(workingAt(failedAt - MINUTE));
+    const windows = resetsIn === undefined ? '' : fullWindowLine(failedAt, team.kit.clock.now() + resetsIn);
+    await team.kit.files.write(ROLLOUT, `${windows}${stoppedTurnLine(failedAt, error)}`);
+    return { ...team, failedAt };
+  }
+
+  it('holds the session, its urgent line too, until a minute after the reset, then sends its turn on once', async () => {
+    const { kit, runs, wake, failedAt } = await stoppedAlpha('rate_limit', 60 * MINUTE);
+    assert.deepEqual(await wake(), [{ id: 'alpha', kind: 'quiet' }]);
+    assert.deepEqual((await registryOf(kit).read(THREAD))?.apiError, { code: 'rate_limit', failedAt, retries: 0, retriedAt: undefined });
+    kit.clock.advance(60 * MINUTE);
+    assert.deepEqual(await wake(), [{ id: 'alpha', kind: 'quiet' }], 'not at the reset itself');
+    assert.equal(runs.length, 0);
+    kit.clock.advance(MINUTE);
+    assert.deepEqual(await wake(), [{ id: 'alpha', kind: 'woken' }]);
+    assert.match(runs[0]?.args[2] ?? '', /^Your last turn stopped on the usage limit \(rate_limit\) at /);
+    assert.match((await kit.files.read(restoreLogPath(KIT))) ?? '', /usage-limit: resumed app\/alpha/);
+    assert.deepEqual(await wake(), [{ id: 'alpha', kind: 'woken' }], 'the urgent line is next');
+    assert.match(runs[1]?.args[2] ?? '', /^Urgent lines were posted/);
+  });
+
+  it('never records a stop again once the session was prompted after it', async () => {
+    const { kit, runs, wake } = await stoppedAlpha('rate_limit', 60 * MINUTE);
+    await registryOf(kit).write(workingAt(kit.clock.now()));
+    assert.deepEqual(await wake(), [{ id: 'alpha', kind: 'woken' }]);
+    assert.match(runs[0]?.args[2] ?? '', /^Urgent lines were posted/);
+    assert.equal((await registryOf(kit).read(THREAD))?.state, 'working');
+  });
+
+  it('holds nothing for another error, or for a limit with no reset known, which a plan without the host has for good', async () => {
+    for (const [error, resetsIn] of [['project_spend_limit_exceeded', 60 * MINUTE], ['rate_limit', undefined], ['rate_limit', -2 * MINUTE]] as const) {
+      const { kit, wake } = await stoppedAlpha(error, resetsIn);
+      assert.deepEqual(await wake(), [{ id: 'alpha', kind: 'woken' }], `${error} ${resetsIn}`);
+      assert.equal((await registryOf(kit).read(THREAD))?.state, 'working');
+    }
+  });
+
+  it('goes on with the check when the transcript cannot be read', async () => {
+    const { kit, wake } = await stoppedAlpha('rate_limit', 60 * MINUTE, { unreadable: ROLLOUT });
+    assert.deepEqual(await wake(), [{ id: 'alpha', kind: 'woken' }]);
+    assert.equal((await registryOf(kit).read(THREAD))?.state, 'working');
+  });
+
+  it('holds nothing while a later turn runs, or with no transcript', async () => {
+    const running = await stoppedAlpha('rate_limit', 60 * MINUTE);
+    await running.kit.files.append(ROLLOUT, `${JSON.stringify({ type: 'user', message: { role: 'user', content: 'go on' } })}\n`);
+    assert.deepEqual(await running.wake(), [{ id: 'alpha', kind: 'woken' }]);
+    const missing = await stoppedAlpha('rate_limit', 60 * MINUTE);
+    await missing.kit.files.remove(ROLLOUT);
+    assert.deepEqual(await missing.wake(), [{ id: 'alpha', kind: 'woken' }]);
   });
 });
