@@ -1,5 +1,5 @@
 import { hostLockOf as hostLockPathOf } from '../delivery/places.ts';
-import type { ListedProcess } from '../open/session-processes.ts';
+import { lineageOf, type ListedProcess } from '../open/session-processes.ts';
 import { runawayCensus, type Runaway, type RunningStep } from '../open/runaway-census.ts';
 import { hostLockOf } from './delivery-ports.ts';
 import { sessionProcessCheckOf } from './host.ts';
@@ -53,7 +53,8 @@ async function runningSteps(runtime: CliRuntime, { teams, leftOut }: KitTree): P
 
 /**
  * The runaways of this host over `cpuMinutes` of CPU time, as `check` flags and `cleanup runaway` ends them. The steps
- * are read before the processes, so one that ends in between still covers what the listing shows of it.
+ * are read before the processes, so one that ends in between still covers what the listing shows of it. The line this
+ * process itself runs on is left out, as ending it would end the reader.
  */
 export async function readRunaways(runtime: CliRuntime, tree: KitTree, cpuMinutes: number): Promise<RunawayReading> {
   const running = await runningSteps(runtime, tree);
@@ -71,7 +72,16 @@ export async function readRunaways(runtime: CliRuntime, tree: KitTree, cpuMinute
     isSessionProcess: sessionProcessCheckOf(runtime),
     steps: running.steps,
   });
-  return { kind: 'read', runaways, listed };
+  const own = new Set(lineageOf(runtime.pid, listed).map(({ pid }) => pid));
+  return { kind: 'read', runaways: runaways.filter(({ root }) => !own.has(root.info.pid)), listed };
+}
+
+/** Why a runaway is only told, never ended; undefined for one `cleanup runaway --yes` ends. */
+export function leftBecause({ endable, reach }: Runaway): string | undefined {
+  if (endable) {
+    return undefined;
+  }
+  return reach === 'starter-gone' ? 'no AI CLI or shell is known to have started it' : 'a queued step that runs now may have started it';
 }
 
 function reachText({ reach, aiCliPid }: Runaway): string {

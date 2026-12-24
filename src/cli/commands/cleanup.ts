@@ -9,7 +9,7 @@ import { lineageOf, type EndOutcome, type ListedProcess } from '../../open/sessi
 import { noPositionals, UsageError, type ParsedArgs } from '../args.ts';
 import { callerOf } from '../inputs.ts';
 import { openTeamKit, requireConfig, rosterOf, sessionIdOf } from '../kit.ts';
-import { readRunaways, runawayText } from '../runaway-reading.ts';
+import { leftBecause, readRunaways, runawayText } from '../runaway-reading.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { loadTree, type KitTree } from '../tree.ts';
 import { cleanupCensus, dispatcherStand, inScope, ownerText, scopeOf, type CensusRow, type FolderFacts } from './cleanup-census.ts';
@@ -267,14 +267,6 @@ async function endRunaway(runtime: CliRuntime, runaway: Runaway, listed: readonl
   return ended;
 }
 
-/** Why a runaway is only told, never ended; undefined for one `--yes` ends. */
-function leftBecause({ endable, reach }: Runaway): string | undefined {
-  if (endable) {
-    return undefined;
-  }
-  return reach === 'starter-gone' ? 'no AI CLI or shell is known to have started it' : 'a queued step that runs now may have started it';
-}
-
 function runawayEndLine({ root: { info } }: Runaway, outcome: EndOutcome): string {
   switch (outcome.kind) {
     case 'ended':
@@ -305,8 +297,7 @@ export async function cleanupRunaway(args: ParsedArgs, runtime: CliRuntime): Pro
     runtime.out.stderr(`FAILED ${reading.why}, so nothing was ended`);
     return EXIT.failed;
   }
-  const own = new Set(lineageOf(runtime.pid, reading.listed).map(({ pid }) => pid));
-  const runaways = reading.runaways.filter(({ root }) => !own.has(root.info.pid));
+  const { runaways, listed } = reading;
   for (const runaway of runaways) {
     const left = leftBecause(runaway);
     runtime.out.stdout(`RUNAWAY ${runawayText(runaway)}${left === undefined ? '' : `; left alone, as ${left}`}`);
@@ -321,7 +312,7 @@ export async function cleanupRunaway(args: ParsedArgs, runtime: CliRuntime): Pro
   }
   let failed = false;
   for (const runaway of endable) {
-    const outcome = await endRunaway(runtime, runaway, reading.listed);
+    const outcome = await endRunaway(runtime, runaway, listed);
     failed ||= outcome.kind === 'failed';
     runtime.out.stdout(runawayEndLine(runaway, outcome));
   }
