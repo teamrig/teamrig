@@ -61,7 +61,7 @@ the rules that apply on every turn, and the project skills in `.claude/skills/` 
 | [`dev-add-config-key`](.claude/skills/dev-add-config-key/SKILL.md) | a new key in the team config |
 | [`dev-update-docs`](.claude/skills/dev-update-docs/SKILL.md) | the docs a change must update, and the checks that hold them to the code |
 | [`dev-ship-change`](.claude/skills/dev-ship-change/SKILL.md) | from the last commit to the merge: checks, push, pull request |
-| [`dev-ship-release`](.claude/skills/dev-ship-release/SKILL.md) | merging the release pull request: the lead's approval of its head, then `ship.ts merge --release` |
+| [`dev-ship-release`](.claude/skills/dev-ship-release/SKILL.md) | how the release pull request merges: the release App on green checks, or `ship.ts merge --release` on the lead's approval when it did not |
 | [`dev-github-intake`](.claude/skills/dev-github-intake/SKILL.md) | a maintainer taking in issues and pull requests: the plugin's intake skill plus this repository's labels, guarded paths and landing |
 
 - **One branch per change**, cut from the newest `origin/main` (see [Branches and releases](#branches-and-releases)).
@@ -409,8 +409,9 @@ matrix.
   (`.github/workflows/release-slot.yml`, `tools/release/release-slot.ts`) runs ci again on a held head once its next
   slot opens, so the gate sees it pass there: the gate starts it when it holds a release, and a run that finds the
   release held waits for the next slot's start, or a quiet window's end (at most 5 h a run), and then starts itself again, so no late hourly run
-  delays a release; its hourly schedule is only a catch-up. Until then, or when the gate refuses, it merges like any
-  pull request, through `tools/ship`: the lead approves
+  delays a release; its hourly schedule is only a catch-up. This is the normal way a release merges, and it waits for no
+  approval of the lead: a release head whose checks all pass merges, so nobody runs failed checks again on one that must
+  not ship yet. The fallback, until that App is set up or when the gate refuses, is `tools/ship`: the lead approves
   a release task at the release pull request's head, and `node tools/ship/ship.ts merge <repo dir> --release T<id>
   --approved <sha>` merges it (skill `dev-ship-release`). That merge refuses a head holding anything but the version
   raises and the changelog's new notes, never opens the pull request, and asks for a new head's approval when main
