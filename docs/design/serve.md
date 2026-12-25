@@ -51,7 +51,7 @@ GET /api/read?team=<id>&documents=tasks,sessions&unless=tasks=<revision>&finishe
 ```
 
 - The query maps onto `read`'s flags (`documents`, `unless`, `session`, `task`, `range`, `finished-within`,
-  `max-bytes`, `after`, `since`). Its validation is `read`'s own code, so a bad query gets the same words in a `400`.
+  `max-bytes`, `after`, `since`, `turns-of`). Its validation is `read`'s own code, so a bad query gets the same words in a `400`.
 - **Built once per revision.** The service keeps each answer it built, keyed by team, document and arguments, with
   its revision. A read stamps the document's files (cheap) and builds only when the revision moved. `unless` answers
   `unchanged` as `read` does. At most 256 answers are kept, least recently used first out.
@@ -66,7 +66,7 @@ GET /api/read?team=<id>&documents=tasks,sessions&unless=tasks=<revision>&finishe
 first, then `changed` naming the documents whose revision moved. The page then calls `/api/read` with `unless`.
 
 - The query maps onto `events`' flags (`documents`, `team`, `session`, `owner`, `since`, `conversation`, `task`,
-  `range`, `finished-within`). Its validation is `events`' own code, so a bad query gets the same words in a `400`
+  `range`, `finished-within`, `turns-of`). Its validation is `events`' own code, so a bad query gets the same words in a `400`
   before any stream starts.
 - One watcher per query (its team and flags, in any order), shared by every page following that query. It is the same
   `Looks` code `events` runs: folder signals, a look at most once a second, and a fallback look every 30 seconds.

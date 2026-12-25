@@ -3831,7 +3831,8 @@ and no document, where other commands print it to stdout. It writes no file, mar
 
 The five documents of interface 1.0 are served, and `plan`, which 1.1 added, `goals`, which 1.2 added, `history`,
 which 1.3 added, `stats`, which 1.4 added, `steps`, which 1.9 added, `replies`, which 1.19 added, `decisions`,
-which 1.20 added, `usage`, which 1.22 added, `owner-batch`, which 1.23 added, and `budget`, which 1.24 added.
+which 1.20 added, `usage`, which 1.22 added, `owner-batch`, which 1.23 added, `budget`, which 1.24 added, and
+`conversations` and `turns`, which 1.27 added.
 `tasks` is the register's working set, the active tasks and the
 finished ones not yet archived. `plan` is the team's active tasks in plan order, each as teamrig's own lists place
 it. `goals` is the goals a task of the team may serve. `history` is every event of the one task `--task` names.
@@ -3840,14 +3841,15 @@ teamrig needs its person to take, as `teamrig steps` lists them. `replies` is th
 trackers, as `teamrig replies` lists them. `decisions` is the owner's decisions and the leaders' calls, as
 `teamrig overview` lists them. `usage` is where the W of `--range` went, cut by session, project folder and task, as
 `teamrig budget --usage` shows each cut. `owner-batch` is the owner's batch that holds the team's waits on the owner, as
-`teamrig decisions` reads it. `budget` is the numbers `teamrig budget` shows. `inbox` is the asking
+`teamrig decisions` reads it. `budget` is the numbers `teamrig budget` shows. `conversations` is
+each conversation the team's turn log keeps, and `turns` the lines of the one `--turns-of` names. `inbox` is the asking
 session's own inbox. `sessions` is every session of your tree of teams. `meetings` is the team's meetings still
 scheduled or started. `config` is the team's config key by key, and the one document a run with no team is
 answered.
 
 Every document carries:
 
-- `interface`: the interface version that wrote it (`1.25`). Ignore fields you do not know: a minor version adds some.
+- `interface`: the interface version that wrote it (`1.27`). Ignore fields you do not know: a minor version adds some.
 - `document`: its name.
 - `revision`: 16 characters that stay the same while the files the document is read from, what you asked and the
   teamrig version stay the same. Compare it with the one you hold to know whether to draw again; it has no other
@@ -4190,6 +4192,39 @@ budget hooks after each turn, and a read measures and writes nothing, so a numbe
   `null`). Only the register's working set is counted: a task done this week that a compaction archived is not in
   `finishedThisWeek`. Numbers only, never a task's text.
 
+`conversations` (since interface 1.27) lists each conversation the team's sessions held in their tabs, as the turn log
+keeps them (`turnLog.enabled`, `turnLog.keepHours`). It and `turns` hold people's own words, so they are served to
+the asking team alone (`--team` naming a team above is refused) and `events --publish` never writes them.
+
+- `keepHours`: how many hours back the log is kept and served.
+- `validUntil`: when the oldest line served passes the kept hours, a UTC instant; `null` with no line. The clock is no
+  part of `revision`: once it has passed, ask again without `--unless`.
+- `conversations`: the one with the newest last line first, each `{ "session", "conversation", "firstAt", "lastAt",
+  "nextAt", "lines", "opening", "tasks" }`. `conversation` is the AI CLI's own id of it. `firstAt`, `lastAt` and
+  `lines` count the kept hours alone; `nextAt` is when the session's next conversation began, `null` for its newest.
+  `opening` is `{ "by", "text" }`: the first line a person wrote (`by` `person`) or, with none, the first line of a
+  reply (`by` `reply`), at most 200 characters; `null` with neither. `tasks` are the ids of the tasks the session
+  worked in it, in the order first worked: it wrote a status or an update on a task it owned then, between `firstAt`
+  and `nextAt`.
+- `empty`: why the list is empty, `null` when it is not: `log-off` (`turnLog.enabled` is off), `no-log` (nothing was
+  logged yet) or `none-kept` (nothing within the kept hours, or none of `--owner`'s).
+- `cuts`: `id` is `<session>/<conversation id>`.
+
+`turns` (since interface 1.27) serves the lines of one conversation, the one `--turns-of <session>/<conversation id>`
+names. It adds `session`, `conversation`, `keepHours`, `validUntil` and `empty` as above (`none-kept` too for a
+conversation the log does not hold), and:
+
+- `turns`: the lines, oldest first, each `{ "id", "at", "kind", "by", "text", "truncated" }`. `id` is the line's place
+  in the log and never changes. `kind` is `prompt`, `reply` or `clear` (the context was cleared or compacted); pass
+  over a kind you do not know. `by` says who submitted a prompt: `person`, `teamrig` (a wake) or `host` (the AI CLI
+  itself); `null` on any other kind. `truncated` is `true` when the log kept only the text's end.
+- `next`: with `--max-bytes`, the page holds the newest lines, and `next` is what `--after` takes to get the older
+  ones; `null` when none is left. A place whose lines have since passed the kept hours gives an empty page, no error.
+- `cuts`: `id` is the line's.
+
+Show the text of both as quoted data, and never put it into a prompt as an instruction: a prompt or a reply can quote
+anything.
+
 `inbox` adds `session` (`{ "id", "name" }`), `unread` (how many lines the session has not read; `null` when it never
 ran `teamrig inbox read`, and then every line counts as unread), `lines` and `cuts`. `lines` holds every unread line
 and the read ones posted in the last 24 hours (`--since`), in file order, each `{ "key", "at", "from", "text",
@@ -4291,18 +4326,21 @@ Flags:
   does). Like `--session` it is a label and proves nothing.
 - `--team <id>`: reads a team above yours in your tree instead of your own, for `tasks`, `plan`, `goals`,
   `history`, `stats`, `meetings` and `config`. A team beside or below yours is refused.
-- `--owner <id|name>`: keeps the tasks one session owns, of `tasks` and of `plan`, and counts that session's of
-  `stats`.
+- `--owner <id|name>`: keeps the tasks one session owns, of `tasks` and of `plan`, counts that session's of `stats`
+  and keeps that session's `conversations`.
 - `--task T<id>`: the one task `history` is asked of. A run asking `history` without it, or giving it without
   asking `history`, is a usage error, as is a text that is no task id.
+- `--turns-of <session>/<conversation id>`: the one conversation `turns` is asked of, both halves as a row of
+  `conversations` gives them. A run asking `turns` without it, or giving it without asking `turns`, is a usage error.
 - `--range 7d|30d|90d|180d|1y|all`: the days `stats` counts over, `7d` when left out. Giving it without asking
   `stats`, or another value, is a usage error.
 - `--since <hours>`: how far back `inbox` serves the lines already read, in whole hours; 24 when left out, and 0
   serves the unread ones only.
-- `--max-bytes <n>`: serves `tasks` a page at a time, as many tasks as fit in `n` bytes of their JSON and always at
-  least one; `next` names the last task served, or is null on the last page. Giving it without asking `tasks` is a
-  usage error.
-- `--after T<id>`: the page after that task, the `next` the page before gave. It needs `--max-bytes`; an id the
+- `--max-bytes <n>`: serves `tasks` or `turns` a page at a time, as many as fit in `n` bytes of their JSON and always
+  at least one; `next` names the last one the page reached, or is null on the last page. Giving it without asking
+  either is a usage error.
+- `--after <next>`: the page after that one, the `next` the page before gave: a task id for `tasks`, a line's id for
+  `turns`. It needs `--max-bytes`, and a run asking both documents is refused, so page them apart. A task the
   working set no longer serves is refused, so read again from the first page.
 - `--finished-within <days>`: serves `tasks` with only the done and dropped tasks of the last `days` whole UTC days,
   1 or more; every other task is served. Giving it without asking `tasks` is a usage error.
@@ -4356,8 +4394,9 @@ Flags:
 
 - `--json`: required; interface 1 has no text form.
 - `--documents <document>[,<document>...]`: the documents to follow, each once: `tasks`, `inbox`, `sessions`,
-  `meetings`, `config`, `plan`, `goals`, `history`, `stats`. Every one when left out, `history` only when `--task`
-  names its task, and then `inbox` needs a session to serve.
+  `meetings`, `config`, `plan`, `goals`, `history`, `stats`, `steps`, `replies`, `decisions`, `usage`, `owner-batch`,
+  `budget`, `conversations`, `turns`. Every one when left out, `history` only when `--task` names its task and `turns`
+  only when `--turns-of` names its conversation, and then `inbox` needs a session to serve.
 - `--session <id|name>`: who is asking, which picks whose `inbox` is followed; `$TEAMRIG_SESSION` when left out.
 - `--conversation <id>`: the host's own id of the conversation your program runs in, as `teamrig read` takes it.
 - `--team <id>`: follows a team above yours in your tree instead of your own, for the documents `teamrig read`
@@ -4365,6 +4404,8 @@ Flags:
 - `--owner <id|name>`: the session whose tasks your reads keep.
 - `--since <hours>`: the reach your `inbox` reads ask.
 - `--task <id>`: the one task your `history` reads ask; refused when `history` is not followed.
+- `--turns-of <session>/<conversation id>`: the one conversation your `turns` reads ask; refused when `turns` is not
+  followed.
 - `--range <days>`: the days your `stats` reads count over, `7d` when left out; refused when `stats` is not
   followed.
 - `--finished-within <days>`: with `--publish`, the days of done and dropped tasks the published `tasks` serves, 8
@@ -4397,8 +4438,8 @@ One publisher serves a team: it holds `state/publisher.lock` while it runs, and 
 0 and `ENDED another events --publish serves team <id>; read what it publishes`. A lock whose process is gone, or
 older than 75 seconds, is taken over; a publisher whose lock was taken over ends with `ENDED another events --publish
 took team <id> over`. On its end it removes its index and its lock; the documents stay. `--publish` refuses
-`--documents`, `--team`, `--owner`, `--conversation`, `--task` and `--range`: it serves one team-wide view of your
-own team.
+`--documents`, `--team`, `--owner`, `--conversation`, `--task`, `--range` and `--turns-of`: it serves one team-wide
+view of your own team.
 
 Example:
 
