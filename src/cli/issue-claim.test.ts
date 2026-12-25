@@ -7,7 +7,7 @@ import { CLAIM_DAYS, CLAIM_READS, CLAIMS_PER_DAY, formatClaims, parseClaims } fr
 import { minuteOf, pushHourText } from '../issues/push-hour.ts';
 import { PUSH_WRITES_PER_HOUR } from '../issues/status-push.ts';
 import { CliHarness, TEAM, TEAM_HOME, teamStamped } from '../testing/cli-harness.ts';
-import { commentNode, FakeGh, ghIssue } from '../testing/fake-gh.ts';
+import { commentNode, FakeGh, ghIssue, labeledEvent, ownIssueAnswer, renamedEvent } from '../testing/fake-gh.ts';
 import { DEFAULT_GITHUB } from '../config/defaults.ts';
 import { CLAIM_REPLY, claimBudget, claimWrites, RELEASE_REPLY } from './commands/issue-claim.ts';
 import { EXIT } from './runtime.ts';
@@ -251,5 +251,49 @@ describe('claims in the automatic sync (T3021)', () => {
     const second = new FakeGh().holds(REPO, issues);
     await autoSync(kit, second);
     assert.deepEqual(writes(second, onArgs(isIssueAssign)), [`api repos/${REPO}/issues/7/assignees -X POST -f assignees[]=bob`]);
+  });
+});
+
+describe('a claim on an accepted issue reads it alone first (T7793)', () => {
+  const accept = labeledEvent('teamrig', 'maintainer', '2030-01-02T00:00:00Z');
+  const ASSIGNED = [`api repos/${REPO}/issues/8/assignees -X POST -f assignees[]=bob`];
+
+  /** Issue 8 of an outsider, accepted, with bob's claim posted at `claimed`, and these events after the accept. */
+  function outside(claimed: string, later: readonly JsonRecord[] = []): JsonRecord {
+    return ghIssue(REPO, 8, { title: 'Add search', authorAssociation: 'NONE', author: 'stranger', labels: ['teamrig'], timeline: [accept, ...later], comments: [commentNode(claimed, 'NONE', 'User', { login: 'bob', body: '/take' })] });
+  }
+
+  async function readyKit(): Promise<CliHarness> {
+    const kit = new CliHarness(team(true));
+    await autoSync(kit, new FakeGh().holds(REPO, []));
+    kit.clock.advance(HOUR);
+    return kit;
+  }
+
+  it('makes the claim when its own read shows it accepted, and none when that read shows a later title change', async () => {
+    const taken = await readyKit();
+    const open = new FakeGh().holds(REPO, [outside(at(taken))]);
+    await autoSync(taken, open);
+    assert.deepEqual(writes(open, onArgs(isIssueAssign)), ASSIGNED);
+
+    const kit = await readyKit();
+    const gh = new FakeGh().holds(REPO, [outside(at(kit))]).answersOwnIssue(REPO, 8, ownIssueAnswer(REPO, outside(at(kit), [renamedEvent('2030-01-03T00:00:00Z')])));
+    await autoSync(kit, gh);
+    assert.deepEqual(writes(gh, onArgs(isIssueAssign)), []);
+    assert.deepEqual(parseClaims(kit.files.get(CLAIMS) ?? '').claims, []);
+  });
+
+  it('makes no claim when that read fails, and reads the issue again on the next run', async () => {
+    const kit = await readyKit();
+    const issue = outside(at(kit));
+    const first = new FakeGh().holds(REPO, [issue]).answersOwnIssue(REPO, 8, { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: HTTP 502\n' });
+    const out = await autoSync(kit, first);
+    assert.deepEqual(writes(first, onArgs(isIssueAssign)), []);
+    assert.ok(out.some((line) => line.startsWith(`FAILED ${REPO}#8: reading it alone for a claim: `) && line.endsWith('; read again on the next run')), out.join('\n'));
+
+    kit.clock.advance(HOUR);
+    const second = new FakeGh().holds(REPO, [issue]);
+    await autoSync(kit, second);
+    assert.deepEqual(writes(second, onArgs(isIssueAssign)), ASSIGNED);
   });
 });

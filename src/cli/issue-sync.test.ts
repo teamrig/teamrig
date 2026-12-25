@@ -12,7 +12,8 @@ import { RETAIN_DAYS } from '../register/compaction.ts';
 import { rotateRegister } from '../testing/rotation.ts';
 import { CliHarness, CONFIG_PATH, EVENTS_PATH, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
 import { FakeCredentials } from '../testing/fake-credentials.ts';
-import { FakeGh, ghIssue, ghPull, ghRepoOf } from '../testing/fake-gh.ts';
+import { OWN_ISSUE_QUERY } from '../adapters/connectors/github/queries.ts';
+import { FakeGh, ghIssue, ghPull, ghRepoOf, labeledEvent, renamedEvent, type IssueSpec } from '../testing/fake-gh.ts';
 import { connectorState } from './connector-state.ts';
 import { EXIT } from './runtime.ts';
 
@@ -553,5 +554,56 @@ describe('the GitHub import scope (T5128)', () => {
       'REPO acme/web: 0 added, 1 changed, 0 unchanged',
       'UPDATE T1 gh:acme/web#8: title "Add the search"',
     ]);
+  });
+});
+
+describe('an accepted issue is read alone before its text is taken (T7793)', () => {
+  const ACCEPTED_AT = '2030-01-02T00:00:00Z';
+  const accept = labeledEvent('teamrig', 'maintainer', ACCEPTED_AT);
+  const OUTSIDE: IssueSpec = { title: 'Add search', authorAssociation: 'NONE', author: 'stranger', labels: ['teamrig'], timeline: [accept] };
+  /** The same issue with other words, its title changed after the accept. */
+  const RENAMED: IssueSpec = { ...OUTSIDE, title: 'Other words', updatedAt: '2030-01-04T00:00:00Z', timeline: [accept, renamedEvent('2030-01-03T00:00:00Z')] };
+  /** A busy issue by a maintainer, whose events use up all but one of an answer that holds 200. */
+  const busy = ghIssue('acme/web', 1, { title: 'Busy', timeline: Array.from({ length: 199 }, () => labeledEvent('bug', 'maintainer', '2030-01-01T00:00:00Z')) });
+
+  function holding(spec: IssueSpec): FakeGh {
+    return new FakeGh().capsEvents(200).holds('acme/web', [busy, ghIssue('acme/web', 2, spec)]).holds('acme/api', []);
+  }
+
+  function ownReads(gh: FakeGh): number {
+    return gh.ran.filter((request) => request.args.includes(`query=${OWN_ISSUE_QUERY}`)).length;
+  }
+
+  it('never adds one whose title changed after the accept, when the list left that change out, in the preview too', async () => {
+    const kit = new CliHarness(GITHUB_TEAM);
+    const leftOut = 'LEFT OUT acme/web: 1 open issue(s) by people outside the repository wait for someone to add the "teamrig" label: #2';
+    const preview = await expectRun(kit, ['issue', 'sync'], holding(RENAMED), EXIT.ok);
+    assert.ok(preview.includes('REPO acme/web: 1 to add, 0 to change, 0 unchanged') && preview.includes(leftOut), preview.join('\n'));
+    const written = await expectRun(kit, ['issue', 'sync', '--yes'], holding(RENAMED), EXIT.ok);
+    assert.ok(written.includes('REPO acme/web: 1 added, 0 changed, 0 unchanged') && written.includes(leftOut), written.join('\n'));
+    assert.deepEqual([...register(kit).tasks.values()].map((task) => task.ref), ['gh:acme/web#1']);
+  });
+
+  it('adds one still accepted, reads it alone no more once nothing changes, and keeps its title after a later change', async () => {
+    const kit = new CliHarness(GITHUB_TEAM);
+    const titles = (): (string | undefined)[] => [...register(kit).tasks.values()].filter((task) => task.ref === 'gh:acme/web#2').map((task) => task.title);
+    const first = holding(OUTSIDE);
+    await expectRun(kit, ['issue', 'sync', '--yes'], first, EXIT.ok);
+    assert.deepEqual([titles(), ownReads(first)], [['Add search'], 1]);
+    const steady = holding(OUTSIDE);
+    await expectRun(kit, ['issue', 'sync', '--yes'], steady, EXIT.ok);
+    assert.equal(ownReads(steady), 0);
+    await expectRun(kit, ['issue', 'sync', '--yes'], holding(RENAMED), EXIT.ok);
+    assert.deepEqual(titles(), ['Add search']);
+  });
+
+  it('adds none that could not be read alone, says so, and adds it on the next run', async () => {
+    const kit = new CliHarness(GITHUB_TEAM);
+    const failing = holding(OUTSIDE).answersOwnIssue('acme/web', 2, { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: HTTP 502\n' });
+    const lines = await expectRun(kit, ['issue', 'sync', '--yes'], failing, EXIT.ok);
+    assert.ok(lines.some((line) => line.startsWith('NOTE acme/web: 1 accepted issue(s) could not be read alone, so their text was not taken; the next run reads them again: ')), lines.join('\n'));
+    assert.deepEqual([...register(kit).tasks.values()].map((task) => task.ref), ['gh:acme/web#1']);
+    await expectRun(kit, ['issue', 'sync', '--yes'], holding(OUTSIDE), EXIT.ok);
+    assert.deepEqual([...register(kit).tasks.values()].map((task) => task.ref), ['gh:acme/web#1', 'gh:acme/web#2']);
   });
 });
