@@ -10418,8 +10418,11 @@ path, read from the credential store only, never a token in the environment or t
 only `https` to that host itself (no other host, no suffix or port), with the repository's path (git's
 `credential.<url>.useHttpPath true`) and no user name in the URL. Anything else, an owner with no saved key, or a
 request git itself never writes (a carriage return, an unknown key, a key given twice) answers `quit=1` with the
-reason on standard error, so git asks no later helper and no prompt. `store` and `erase` keep and change nothing:
-only teamrig saves the keys. Exit 0 for each of them; any other word is a usage error, exit 64.
+reason on standard error, so git asks no later helper and no prompt. So does a git that does not run it in a plain
+context: a setting given with `-c` or in the environment (but `core.fsmonitor=false`, `core.quotePath` and
+`advice.*`), more or fewer than one credential helper for the host, `GIT_SSL_NO_VERIFY` set, an `http.sslVerify`
+that is not true, or a config git cannot list. `store` and `erase` keep and change nothing: only teamrig saves the
+keys. Exit 0 for each of them; any other word is a usage error, exit 64.
 
 Flags: none.
 
