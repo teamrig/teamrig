@@ -3,34 +3,9 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { constants } from 'node:os';
+import { FakePriorities } from '../testing/fake-priorities.ts';
 import { nodeProgramRunner } from './program-runner.ts';
-import { atNormalPriority, lowerStep, NODE_PRIORITIES, raiseToNormal, STEP_PRIORITY, type Priorities } from './priority.ts';
-
-/** Priorities held in a map, each `set` recorded; `fail` makes a read or a set throw as the system does. */
-class FakePriorities implements Priorities {
-  readonly sets: Array<readonly [number, number]> = [];
-  failing: 'of' | 'set' | undefined;
-  private readonly held: Map<number, number>;
-
-  constructor(held: Map<number, number>) {
-    this.held = held;
-  }
-
-  of(pid: number): number {
-    if (this.failing === 'of') {
-      throw new Error('ESRCH: no such process');
-    }
-    return this.held.get(pid) ?? constants.priority.PRIORITY_NORMAL;
-  }
-
-  set(pid: number, priority: number): void {
-    if (this.failing === 'set') {
-      throw new Error('EACCES: permission denied');
-    }
-    this.sets.push([pid, priority]);
-    this.held.set(pid, priority);
-  }
-}
+import { atNormalPriority, lowerStep, NODE_PRIORITIES, raiseToNormal, STEP_PRIORITY } from './priority.ts';
 
 describe('raiseToNormal', () => {
   const { PRIORITY_ABOVE_NORMAL, PRIORITY_BELOW_NORMAL, PRIORITY_NORMAL } = constants.priority;
