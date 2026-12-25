@@ -9,6 +9,7 @@ import { noPositionals } from "../args.js";
 import { openKit, rosterOf } from "../kit.js";
 import { EXIT } from "../runtime.js";
 import { loadTree } from "../tree.js";
+import { limitGuardAnswer } from "./hook-guard-load.js";
 import { readHookInput, sessionTeam, teamSessionOf } from "./hook-input.js";
 import { writeReply } from "../hook-reply.js";
 /**
@@ -91,6 +92,7 @@ export async function pickerGuardReplyOf(runtime, event) {
     if (kit?.load.status !== 'loaded') {
         return undefined;
     }
+    limitGuardAnswer(runtime, kit.load);
     const config = kit.load.config;
     if (compound !== undefined) {
         const reason = await cdCompoundRefusal(runtime, kit, config, event, compound);

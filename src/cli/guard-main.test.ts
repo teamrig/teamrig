@@ -222,6 +222,7 @@ async function inProcess(args: readonly string[], input: string, env: NodeJS.Pro
   const host: GuardHost = {
     onFatal: () => undefined,
     startLimit: () => ({ release: () => undefined }),
+    now: () => 0,
     write: (text) => {
       stdout += text;
     },

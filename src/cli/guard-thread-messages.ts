@@ -4,12 +4,13 @@
  * exit 1, which lets the tool call through. That is why it narrows records itself instead of using core/guards.ts.
  */
 
-/** What the guard thread tells the entry, in this order: loaded or load-failed, then lines, then answered or crashed. */
+/** What the guard thread tells the entry, in this order: loaded or load-failed, then lines and limits, then answered or crashed. */
 export type GuardThreadMessage =
   | { readonly kind: 'loaded' }
   | { readonly kind: 'load-failed'; readonly message: string }
   | { readonly kind: 'stdout'; readonly line: string }
   | { readonly kind: 'stderr'; readonly line: string }
+  | { readonly kind: 'limit'; readonly ms: number }
   | { readonly kind: 'answered'; readonly code: number }
   | { readonly kind: 'crashed'; readonly message: string };
 
@@ -37,6 +38,8 @@ export function isGuardThreadMessage(value: unknown): value is GuardThreadMessag
     case 'stdout':
     case 'stderr':
       return typeof value['line'] === 'string';
+    case 'limit':
+      return typeof value['ms'] === 'number' && Number.isFinite(value['ms']) && value['ms'] > 0;
     case 'answered':
       return typeof value['code'] === 'number';
     default:

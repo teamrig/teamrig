@@ -62,6 +62,7 @@ Team settings for the teamrig plugin. Only the roster (sessions, roles.lead) is 
 | `tabStatus` | [object](#tabstatus) |  | A colored circle before each terminal tab's title for what its session is doing: green ready, yellow working (or a helper still running), orange waiting on the user, blue waiting on the user's decision (a turn whose last message has a `Decision needed:` line), red an API error, purple compacting. |
 | `needsYou` | [object](#needsyou) |  | The needs-you band: every tab of the team shows which other tab asks the user something (a permission prompt, a question, a `Decision needed:` line), read from the tab files under state/tabs/, with a Focus button that brings that tab to the front. During an open meeting only a p0 task's ask gets the Focus button. |
 | `pickerGuard` | [object](#pickerguard) |  | Refuses Claude Code's question picker (AskUserQuestion) in every session and helper of the team, the lead's own thread included, in the owner's daily meeting too, where the lead asks each card in plain text: the picker stops the session until the person answers, and the owner may be away for hours, so none of its other tasks moves meanwhile. The refusal tells the session to decide it when it is its own, else to record it on its task (a waiting status with its decision card, --default included), which reaches the owner through the lead, and go on with its next task; only with no task left, to end its turn with the question and a `Decision needed:` line. A helper ends its report with the decision instead. Plan mode's ExitPlanMode stays allowed. It also refuses a session's Bash line that leads with `cd D &&` and runs git or leaves the session's folder, which Claude Code would hold on a permission prompt, quoting the line's git -C / env -C form to rerun (since 0.375.0). |
+| `guards` | [object](#guards) |  | How long the guards that check each tool call may take. The owner's keys: the config guard refuses a session changing any of them. |
 | `cliOnPath` | [object](#clionpath) |  | Puts the teamrig command on the user's PATH, so it runs in any terminal: at each session start, a session of the team writes the teamrig launchers in the bin folder of the teamrig home and adds that folder to the user's PATH when it lacks it (on Windows the user's Path in the registry, elsewhere a marked block in the shell's startup file). Only the default teamrig home, .teamrig in the user's home folder, goes on the PATH: a session in a home TEAMRIG\_HOME names elsewhere writes its launchers and leaves the PATH alone. Terminals opened before that keep their PATH. `teamrig doctor` names a teamrig home whose bin folder is not on the PATH. |
 | `autoUpdate` | [object](#autoupdate) |  | The team's word on teamrig kit auto-update, which each person turns on for themselves on their machine: the team only suggests a release channel. It never turns auto-update on. |
 | `meeting` | [object](#meeting) |  | The owner's daily meeting with the lead, in the lead's tab. |
@@ -950,6 +951,14 @@ Refuses Claude Code's question picker (AskUserQuestion) in every session and hel
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
 | `enabled` | boolean | `true` | Refuses the question picker in every session and helper of the team, the lead's own thread included, in the owner's daily meeting too. On unless a team sets it false. |
+
+## `guards`
+
+How long the guards that check each tool call may take. The owner's keys: the config guard refuses a session changing any of them.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `answerSeconds` | integer (5 to 90) | `90` | The most seconds a guard may take to answer before teamrig blocks its call, counted from the start of the guard's hook. A guard that gives no answer never lets the call through, so a lower value makes a stuck guard fail sooner, and on a slow or overloaded machine refuses calls a longer wait would have answered. It only shortens the limit the guard's own hook line carries: 90 seconds, or 12 on a line an older teamrig setup wrote. Until the guard has read this config, only the hook line's own limit stops it; the time that took counts. |
 
 ## `cliOnPath`
 

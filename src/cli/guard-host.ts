@@ -18,10 +18,12 @@ export interface GuardHookClient {
   readonly nodeAskServe: typeof nodeAskServe;
 }
 
-/** What the guard entry's host is built from: Node.js's process, timer, file write and stream reader as they are. */
+/** What the guard entry's host is built from: Node.js's process, timer, clock, file write and stream reader as they are. */
 export interface GuardHostDeps {
   readonly process: GuardProcess;
   readonly setTimeout: (fire: () => void, ms: number) => { unref(): unknown };
+  /** Node.js's `performance`: a clock that never goes back, so a clock change moves no limit. */
+  readonly clock: { now(): number };
   readonly writeSync: (fd: number, text: string) => unknown;
   readonly text: (stream: NodeJS.ReadableStream) => Promise<string>;
   readonly homedir: () => string;
@@ -49,6 +51,7 @@ export function nodeGuardHost(deps: GuardHostDeps): GuardHost {
       const timer = deps.setTimeout(fire, ms);
       return { release: () => timer.unref() };
     },
+    now: () => deps.clock.now(),
     write: (text) => deps.writeSync(1, text),
     writeError: (text) => deps.writeSync(2, text),
     exit: (code) => own.exit(code),

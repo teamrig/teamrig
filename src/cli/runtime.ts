@@ -237,6 +237,8 @@ export interface CliRuntime {
   readonly carried?: PromptCarry | undefined;
   /** cmd.exe's whole command line, which the `teamrig.cmd` shim passes, for the arguments cmd cut at a line break (cmd-shim.ts). */
   readonly cmdShimLine?: string | undefined;
+  /** Told how long a guard may take to answer (limitGuardAnswer, hook-guard-load.ts); undefined outside the guard entry. */
+  readonly guardLimit?: ((ms: number) => void) | undefined;
   /** All of stdin, for hooks, which Claude Code feeds one JSON object. */
   readStdin(): Promise<string>;
   /**

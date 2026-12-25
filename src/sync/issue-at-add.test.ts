@@ -82,6 +82,12 @@ describe('addIssuePlan', () => {
     }
   });
 
+  it('takes wording naming a whole private block, and still refuses an address beside it', () => {
+    const body = 'The rule for 10.0.0.0/8 is missing.';
+    assert.equal(planned({ ...ISSUE, body }, ONE_REPO).kind, 'open');
+    assert.match(refused({ ...ISSUE, body: `${body} Seen on ${['10', '1', '2', '3'].join('.')}.` }, ONE_REPO), /holds private data \(IPv4 address/u);
+  });
+
   it('keeps a task local with its reason as its ref, and refuses a reason with an issue, a ref or no text', () => {
     assert.deepEqual(planned({ local: ' names an unfixed weakness ' }, AT_ADD), { kind: 'local', ref: 'local: names an unfixed weakness' });
     assert.equal(refused({ local: 'why', title: 'An issue' }, AT_ADD), '--local keeps the task off GitHub, so it takes no --issue, --issue-body or --issue-repo');

@@ -591,6 +591,7 @@ CLOSED acme/web#12
   private data (a path inside a home folder, an e-mail address, an IPv4 address or an internal host name, the shapes
   teamrig's own commits are scrubbed for), or one that names a task id (`T12`: link issues by `#number`) is refused,
   and nothing is posted; the same holds for the file `teamrig issue edit` reads.
+  A whole private range such as `10.0.0.0/8` passes.
 - **Nothing half done.** When the comment fails, nothing is closed. When the close fails after the comment was
   posted, the `FAILED` line says so: rerun `teamrig issue close` without `--comment`, so the comment is not posted
   twice.

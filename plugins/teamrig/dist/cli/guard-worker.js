@@ -2,7 +2,7 @@ import { parentPort } from 'node:worker_threads';
 import { isGuardThreadRun, messageOf } from "./guard-thread-messages.js";
 /**
  * The guard thread guard-main.ts starts for each guard hook (T2433): it loads the CLI, runs the one `hook <name>` the
- * entry sends, and posts the run's lines and exit code back. The guard runs here, off the entry's thread, so the
+ * entry sends, and posts the run's lines, the answer limit its config sets and its exit code back. The guard runs here, off the entry's thread, so the
  * runner's time limit fires even while a guard is stuck in synchronous work, such as a regex whose time grows faster
  * than its input; on the entry's own thread that work never yielded, and Claude Code's hook timeout let the call
  * through.
@@ -12,6 +12,7 @@ async function answer(main, run, post) {
         out: { stdout: (line) => post({ kind: 'stdout', line }), stderr: (line) => post({ kind: 'stderr', line }) },
         script: run.script,
         readStdin: () => Promise.resolve(run.input),
+        guardLimit: (ms) => post({ kind: 'limit', ms }),
     };
     try {
         post({ kind: 'answered', code: await main(run.argv, entry) });

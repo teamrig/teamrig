@@ -35,6 +35,52 @@ describe('privateShapeIn', () => {
     assert.equal(privateShapeIn(text), undefined);
   });
 
+  it('lets through a whole RFC 1918 block written as CIDR, as network documents name it', () => {
+    for (const text of [
+      '10.0.0.0/8',
+      '172.16.0.0/12',
+      '192.168.0.0/16',
+      ' * Validates a CIDR notation string (e.g., "10.0.0.0/8" or "2001:db8::/32")',
+      'The private ranges are 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16.',
+      'cidr=192.168.0.0/16;',
+    ]) {
+      assert.equal(idIn(text), undefined, text);
+    }
+  });
+
+  it('still finds every address and narrower block in a private range, with any mask and beside a whole block', () => {
+    const at = (...octets: number[]): string => octets.join('.');
+    const ranges = [
+      { block: '10.0.0.0/8', base: at(10, 0, 0, 0), host: at(10, 1, 2, 3), first: at(10, 0, 0, 1), mask: '/8', narrower: ['/9', '/16', '/24', '/32'] },
+      { block: '172.16.0.0/12', base: at(172, 16, 0, 0), host: at(172, 20, 1, 5), first: at(172, 16, 0, 1), mask: '/12', narrower: ['/13', '/16', '/24', '/32'] },
+      { block: '192.168.0.0/16', base: at(192, 168, 0, 0), host: at(192, 168, 1, 20), first: at(192, 168, 0, 1), mask: '/16', narrower: ['/17', '/24', '/32'] },
+    ];
+    for (const { block, base, host, first, mask, narrower } of ranges) {
+      for (const text of [
+        base,
+        host,
+        join(host, mask),
+        join(first, mask),
+        join(host, '/24'),
+        ...narrower.map((prefix) => join(base, prefix)),
+        `${block} and the db at ${host}`,
+        `${host} is in ${block}`,
+        `${block},${first}`,
+        `${block}\n${host}`,
+        `${block} ${join(base, '/24')}`,
+      ]) {
+        assert.equal(idIn(text), 'ipv4', text);
+      }
+    }
+  });
+
+  it('still finds a block address whose prefix goes on or stands apart', () => {
+    const ten = ['10', '0', '0', '0'].join('.');
+    for (const rest of [' /8', '/ 8', '/80', '/08', '/8.1', '/8/24', '/8x', '/8\u0663']) {
+      assert.equal(idIn(join(ten, rest)), 'ipv4', rest);
+    }
+  });
+
   it('reports the first shape in list order, and reads past an allowed match', () => {
     assert.equal(idIn(join('dana', '@', 'acme.io on /', 'home/dana')), 'home-path');
     assert.equal(idIn(join('/', 'home/user/x then /', 'home/dana/y')), 'home-path');

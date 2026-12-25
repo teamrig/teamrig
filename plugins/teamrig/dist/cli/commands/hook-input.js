@@ -9,6 +9,7 @@ import { inboxMarkLogOf } from "../../inbox/store.js";
 import { JsonlEventLog } from "../../register/store.js";
 import { hooksOf, identityOf, pathsIfKnown } from "../host.js";
 import { openKit, rosterOf, teamFolders } from "../kit.js";
+import { limitGuardAnswer } from "./hook-guard-load.js";
 /** A hook's stdin as JSON; undefined when it is not JSON, which every hook treats as nothing to do. */
 export function parseJson(text) {
     try {
@@ -88,6 +89,7 @@ export async function teamScopeOf(runtime, folder) {
         return undefined;
     }
     const kit = await openKit(runtime, found.team);
+    limitGuardAnswer(runtime, kit.load);
     return kit.load.status === 'loaded' ? { kit, config: kit.load.config } : undefined;
 }
 /** The team session in `team` of the host session a hook event names; undefined when the tab is no session of it. */

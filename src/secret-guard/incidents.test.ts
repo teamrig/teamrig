@@ -109,19 +109,33 @@ describe('the secret incident log', () => {
 
 describe('filedToday', () => {
   const utc = TimeZone.UTC;
+  const ALPHA = { session: 'alpha' };
+
+  it('tells tabs of no known session apart by their transcript, and from every session', () => {
+    const now = new Date('2030-01-08T12:00:00Z');
+    const [one, two] = ['/projects/app/one.jsonl', '/projects/app/two.jsonl'];
+    const tab: SecretIncident = { ...UNKNOWN, transcript: one, task: 'T7' };
+    const untold: SecretIncident = { ...UNKNOWN, task: 'T8' };
+    const member: SecretIncident = { ...FILED, transcript: two };
+    const all = [tab, untold, member];
+    assert.equal(filedToday(all, 'GitHub token', { transcript: one }, now, utc), 'T7');
+    assert.equal(filedToday(all, 'GitHub token', { transcript: undefined }, now, utc), 'T8');
+    assert.equal(filedToday(all, 'GitHub token', { transcript: two }, now, utc), undefined);
+    assert.equal(filedToday([tab, untold], 'GitHub token', ALPHA, now, utc), undefined);
+  });
 
   it("finds the newest task of the session's same kind that day", () => {
     const later: SecretIncident = { ...FILED, at: '2030-01-08T11:00:00.000Z', task: 'web/T40' };
-    assert.equal(filedToday([FILED, later], 'GitHub token', 'alpha', new Date('2030-01-08T23:59:00Z'), utc), 'web/T40');
+    assert.equal(filedToday([FILED, later], 'GitHub token', ALPHA, new Date('2030-01-08T23:59:00Z'), utc), 'web/T40');
   });
 
   it('finds none for another kind, another session, an incident with no task, or another day', () => {
     const noTask: SecretIncident = { at: '2030-01-09T09:00:00.000Z', session: 'alpha', tool: 'Bash', kind: 'GitHub token' };
     const now = new Date('2030-01-09T10:00:00Z');
-    assert.equal(filedToday([FILED, noTask], 'GitHub token', 'alpha', now, utc), undefined);
-    assert.equal(filedToday([FILED], 'Slack token', 'alpha', new Date(FILED.at), utc), undefined);
-    assert.equal(filedToday([FILED], 'GitHub token', 'bravo', new Date(FILED.at), utc), undefined);
-    assert.equal(filedToday([UNKNOWN], 'GitHub token', 'alpha', new Date(UNKNOWN.at), utc), undefined);
+    assert.equal(filedToday([FILED, noTask], 'GitHub token', ALPHA, now, utc), undefined);
+    assert.equal(filedToday([FILED], 'Slack token', ALPHA, new Date(FILED.at), utc), undefined);
+    assert.equal(filedToday([FILED], 'GitHub token', { session: 'bravo' }, new Date(FILED.at), utc), undefined);
+    assert.equal(filedToday([UNKNOWN], 'GitHub token', ALPHA, new Date(UNKNOWN.at), utc), undefined);
   });
 
   it('never takes a fixture line for the day\'s task, even one that names a task', () => {
@@ -130,14 +144,14 @@ describe('filedToday', () => {
     assert.equal(fixture, true);
     const filed: SecretIncident = { ...real, at: '2030-01-08T09:00:00.000Z', task: 'T7' };
     const now = new Date('2030-01-08T12:00:00Z');
-    assert.equal(filedToday([filed, FIXTURE], kind, 'alpha', now, utc), 'T7');
-    assert.equal(filedToday([{ ...FIXTURE, task: 'T8' }], kind, 'alpha', now, utc), undefined);
+    assert.equal(filedToday([filed, FIXTURE], kind, ALPHA, now, utc), 'T7');
+    assert.equal(filedToday([{ ...FIXTURE, task: 'T8' }], kind, ALPHA, now, utc), undefined);
   });
 
   it("counts the day on the team's clock, not UTC's", () => {
     const lateUtc: SecretIncident = { ...FILED, at: '2030-01-08T22:30:00.000Z' };
     const nextMorningUtc = new Date('2030-01-09T01:00:00Z');
-    assert.equal(filedToday([lateUtc], 'GitHub token', 'alpha', nextMorningUtc, zoneOf('Asia/Jerusalem')), 'T12');
-    assert.equal(filedToday([lateUtc], 'GitHub token', 'alpha', nextMorningUtc, utc), undefined);
+    assert.equal(filedToday([lateUtc], 'GitHub token', ALPHA, nextMorningUtc, zoneOf('Asia/Jerusalem')), 'T12');
+    assert.equal(filedToday([lateUtc], 'GitHub token', ALPHA, nextMorningUtc, utc), undefined);
   });
 });

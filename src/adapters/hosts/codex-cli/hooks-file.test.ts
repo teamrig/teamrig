@@ -106,7 +106,7 @@ describe("teamrig's own hooks file, rewritten for Codex", () => {
 
   it('keeps every PreToolUse hook of a shell call under the matcher it had, as one set handler (T5553, T5821)', () => {
     const shell = file.hooks.PreToolUse?.find((group) => group.matcher === 'Bash|PowerShell');
-    const hooksOf = (command: string): readonly string[] => command.split(' hook ')[1]?.split(' --host ')[0]?.split(' ') ?? [];
+    const hooksOf = (command: string): readonly string[] => command.split(' hook ')[1]?.split(' --')[0]?.split(' ') ?? [];
     assert.deepEqual(shell?.hooks.map((handler) => hooksOf(handler.command)), [
       ['guards', 'push-guard', 'package-guard', 'secret-guard', 'db-write-guard', 'exec-guard', 'pass-record-guard', 'install-guard', 'service-role-guard', 'picker-guard', 'readonly-allow', 'route-allow', 'sandbox-writer'],
     ]);
@@ -116,7 +116,7 @@ describe("teamrig's own hooks file, rewritten for Codex", () => {
   // installed kit past install-guard there (T5715).
   it('keeps the file-edit PreToolUse group with install-guard under the matcher it had (T5715)', () => {
     const edit = file.hooks.PreToolUse?.find((group) => group.matcher === 'Write|Edit|MultiEdit|NotebookEdit');
-    const hooksOf = (command: string): readonly string[] => command.split(' hook ')[1]?.split(' --host ')[0]?.split(' ') ?? [];
+    const hooksOf = (command: string): readonly string[] => command.split(' hook ')[1]?.split(' --')[0]?.split(' ') ?? [];
     assert.deepEqual(edit?.hooks.map((handler) => hooksOf(handler.command)), [
       ['guards', 'pass-record-guard', 'install-guard', 'service-role-guard', 'secret-guard'],
     ]);
@@ -125,7 +125,7 @@ describe("teamrig's own hooks file, rewritten for Codex", () => {
   it('runs each hook through the kit launcher, naming its entry and its event, with no plugin folder or variable left', () => {
     for (const [event, groups] of Object.entries(file.hooks)) {
       for (const handler of groups.flatMap((group) => group.hooks)) {
-        const line = new RegExp(`^node /srv/a/\\.teamrig/bin/teamrig\\.mjs --launcher-entry (?:guard-)?main --launcher-event ${event} hook (?:(?:guards|after)(?: [a-z-]+)+|[a-z-]+) --host codex-cli$`, 'u');
+        const line = new RegExp(`^node /srv/a/\\.teamrig/bin/teamrig\\.mjs --launcher-entry (?:guard-)?main --launcher-event ${event} hook (?:(?:guards|after)(?: [a-z][a-z-]*)+|[a-z-]+)(?: --answer-within 90)? --host codex-cli$`, 'u');
         assert.match(handler.command, line);
         assert.equal(handler.commandWindows, handler.command);
       }
@@ -154,7 +154,7 @@ describe("teamrig's own hooks file, rewritten for Codex", () => {
     assert.ok(sessionEnd.length > 0);
     assert.ok(sessionEnd.every((handler) => handler.timeout === 3));
     const timeouts = new Set(handlers.filter((handler) => !sessionEnd.includes(handler)).map((handler) => handler.timeout));
-    assert.deepEqual([...timeouts].sort((a, b) => a - b), [5, 15]);
+    assert.deepEqual([...timeouts].sort((a, b) => a - b), [5, 60, 120]);
     assert.equal(file.hooks.PostToolUse?.at(-1)?.hooks[0]?.timeout, 5);
   });
 

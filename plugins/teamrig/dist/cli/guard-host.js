@@ -15,6 +15,7 @@ export function nodeGuardHost(deps) {
             const timer = deps.setTimeout(fire, ms);
             return { release: () => timer.unref() };
         },
+        now: () => deps.clock.now(),
         write: (text) => deps.writeSync(1, text),
         writeError: (text) => deps.writeSync(2, text),
         exit: (code) => own.exit(code),

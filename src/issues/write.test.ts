@@ -43,6 +43,12 @@ describe('postRefusal', () => {
     assert.match(postRefusal('--body', 'Done in T12.', scanner) ?? '', /^--body names the task id T12/u);
   });
 
+  it('takes a text naming a whole private block, and still refuses an address beside it', () => {
+    const text = 'The rule for 10.0.0.0/8 is missing.';
+    assert.equal(postRefusal('--body', text, scanner), undefined);
+    assert.match(postRefusal('--body', `${text} Seen on ${['10', '1', '2', '3'].join('.')}.`, scanner) ?? '', /holds private data \(IPv4 address/u);
+  });
+
   it('refuses private data, naming its shape but never the text', () => {
     /** Built at runtime so no private-shaped literal sits in the source. */
     const home = ['/', 'home/dana/notes'].join('');

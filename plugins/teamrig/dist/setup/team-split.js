@@ -71,6 +71,7 @@ const CHILD_TAKES = {
     tabStatus: 'copy',
     needsYou: 'copy',
     pickerGuard: 'copy',
+    guards: 'copy',
     cliOnPath: 'copy',
     autoUpdate: 'copy',
     meeting: 'copy',

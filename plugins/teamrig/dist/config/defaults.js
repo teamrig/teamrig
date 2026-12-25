@@ -276,6 +276,8 @@ export const DEFAULT_MERGE_CHECKS = 'full';
 export const DEFAULT_DOCS_FOLDER = 'docs';
 export const DEFAULT_DECISIONS = { batchTimesUtc: [], batchAt: 5, dedicatedOwners: [], ownMeetingTeams: [] };
 export const DEFAULT_LOOPS = { chainNudgeAt: 3 };
+/** The limit every guard hook line carries, so an unset key shortens nothing (guard-hooks.test.ts holds the two equal). */
+export const DEFAULT_GUARDS = { answerSeconds: 90 };
 export const DEFAULT_LEAD_BOUNDARY = { enabled: true, ownPaths: [], searchNudgeAt: 3 };
 /** On, for a day: what a tab showed stays readable through a night of refreshes. */
 export const DEFAULT_TURN_LOG = { enabled: true, keepHours: 24 };

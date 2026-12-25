@@ -58,6 +58,11 @@ describe('generic scrub rules', () => {
     assert.deepEqual(ruleIds(text), []);
   });
 
+  it('accepts a whole private block as CIDR, and still flags an address beside it', () => {
+    assert.deepEqual(ruleIds('10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16'), []);
+    assert.deepEqual(ruleIds(`10.0.0.0/8 holds ${['10', '1', '2', '3'].join('.')}`), ['ipv4']);
+  });
+
   it('flags internal host names', () => {
     assert.deepEqual(ruleIds(join('db.', 'internal')), ['internal-host']);
   });

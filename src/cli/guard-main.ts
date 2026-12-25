@@ -1,6 +1,7 @@
 import { writeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { extname } from 'node:path';
+import { performance } from 'node:perf_hooks';
 import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 import { nodeGuardHost } from './guard-host.ts';
@@ -18,7 +19,7 @@ import { threadGuardLoad } from './guard-thread.ts';
 /** `.ts` in a checkout, `.js` in the build: the scripts beside this one carry the same. */
 const extension = extname(fileURLToPath(import.meta.url));
 
-const host = nodeGuardHost({ process, setTimeout, writeSync, text, homedir, loadClient: () => import('../serve/hook-client-node.ts') });
+const host = nodeGuardHost({ process, setTimeout, clock: performance, writeSync, text, homedir, loadClient: () => import('../serve/hook-client-node.ts') });
 /** The CLI's own entry beside this one, which `teamrig open` starts. */
 const script = fileURLToPath(new URL(`./main${extension}`, import.meta.url));
 

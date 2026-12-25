@@ -48,7 +48,8 @@ function rotationEventOf(runtime: CliRuntime): HookEvent {
 
 /**
  * Prints a command's output to stdout with the secrets the team's secret guard knows masked, as the secret-redact hook
- * masks a tool's result; a leak files its rotation tasks and names them on stderr. With redaction off in the team's
+ * masks a tool's result; a leak files its rotation tasks and names them on stderr. With no known session, as in a
+ * person's own terminal, it files none and the line asks for the rotation. With redaction off in the team's
  * config, the output is printed as it is. `guard` is the team's config as loaded before the output was made, so the
  * output cannot turn its own redaction off.
  */
@@ -71,6 +72,7 @@ export async function writeRedacted(runtime: CliRuntime, guard: GuardLoad | unde
     accounts: redaction.accounts,
     // Output a command prints is not a test file's text, so no hit in it is ever taken for a test fixture (T5803 N2).
     fixtures: new Set(),
+    fileUnknown: false,
   });
   runtime.out.stderr(redactedLine(redaction, rotationText(rotatorOf(guard?.load), rotations)));
 }

@@ -85,6 +85,8 @@ export interface NodeEntry {
    * its guard thread, which is given none: a thread with a stdin stream it never reads stays alive (T2433).
    */
   readonly readStdin: () => Promise<string>;
+  /** Told how long a guard may take to answer, once it has read the team's config; only the guard entry's runs set it (T7817). */
+  readonly guardLimit?: (ms: number) => void;
 }
 
 /**
@@ -261,6 +263,7 @@ export async function nodeRuntimeOf(entry: NodeEntry, context: NodeProcessContex
     webhook: deferred.webhook,
     ownerProof: deferred.ownerProof,
     cmdShimLine,
+    guardLimit: entry.guardLimit,
     readStdin: entry.readStdin,
     readLine: nodeLineReader(process.stdin),
     newId: randomUUID,

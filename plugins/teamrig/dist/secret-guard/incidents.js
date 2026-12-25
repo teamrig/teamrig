@@ -37,14 +37,15 @@ export function parseSecretIncident(record) {
         ...(record['fixture'] === true ? { fixture: true } : {}),
     };
 }
+const isSeenBy = (incident, by) => incident.session === by.session && (by.session !== undefined || incident.transcript === by.transcript);
 /**
- * The task a session's incident of this kind was given on the zone's day of `now`, the newest one; undefined when
- * none was, so a filing that failed is tried again at the next incident. A fixture line never counts, whatever it
+ * The task an incident of this kind in `by`'s results was given on the zone's day of `now`, the newest one; undefined
+ * when none was, so a filing that failed is tried again at the next incident. A fixture line never counts, whatever it
  * holds, so a real leak after one gets its own task (T5803 N7).
  */
-export function filedToday(incidents, kind, session, now, zone) {
+export function filedToday(incidents, kind, by, now, zone) {
     const day = zone.day(now);
-    return incidents.findLast((incident) => incident.fixture !== true && incident.kind === kind && incident.session === session && incident.task !== undefined && zone.day(new Date(incident.at)) === day)?.task;
+    return incidents.findLast((incident) => incident.fixture !== true && incident.kind === kind && isSeenBy(incident, by) && incident.task !== undefined && zone.day(new Date(incident.at)) === day)?.task;
 }
 /** The team's append-only log of secret incidents, oldest first. */
 export class SecretIncidentLog {

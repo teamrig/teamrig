@@ -51,6 +51,8 @@ describe('publicTextHits: one list for every public-text check (#3599)', () => {
     // Assembled at runtime, as in core/private-shapes.test.ts, so the file holds no literal the scrub flags.
     assert.deepEqual(kinds(['mail ops', '@', 'acme.dev or ', ['10', '1', '2', '3'].join('.')].join('')), ['email', 'ipv4']);
     assert.deepEqual(kinds('mail docs@example.com from 127.0.0.1'), []);
+    assert.deepEqual(kinds('allow 10.0.0.0/8 and 192.168.0.0/16'), []);
+    assert.deepEqual(kinds(`allow 10.0.0.0/8, the db is ${['10', '1', '2', '3'].join('.')}`), ['ipv4']);
   });
 
   it('lets through a hit `allow` names exactly, any case', () => {

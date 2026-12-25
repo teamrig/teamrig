@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.605.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.605.0...teamrig-v0.605.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **core:** a whole private block written as CIDR is no private address ([b734f3d](https://github.com/teamrig/teamrig/commit/b734f3de38bf3e78fe9498a620119e93fc4a5d3f))
+* **secret-guard:** a command's own output with no known session files no task ([c4e1a96](https://github.com/teamrig/teamrig/commit/c4e1a964ca4dcdac1a8499e01b1f06327d370ecb))
+* **secret-guard:** file a rotation task for a tab whose session is not known ([fc71c40](https://github.com/teamrig/teamrig/commit/fc71c406e22fbd0743e42ab62dc126acc1a2c7c3))
+
+## [0.605.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.604.1...teamrig-v0.605.0) (2026-12-25)
+
+
+### Features
+
+* **config:** guards.answerSeconds sets how long a guard may take to answer (T7817) ([fbfe8b9](https://github.com/teamrig/teamrig/commit/fbfe8b9c0131672ba11f6d6ac00ed2920e7fb535))
+* **guards:** a guard run is held to guards.answerSeconds once its config is read (T7817) ([c2bbcb4](https://github.com/teamrig/teamrig/commit/c2bbcb4f44446cd050eed74dc870ef2a29b7f24c))
+* **guards:** a guard's hook line can carry its own answer limit (T7817) ([597c097](https://github.com/teamrig/teamrig/commit/597c0972efb3aa05fa474ac8aad6567eb17d7e12))
+
+
+### Bug Fixes
+
+* **hooks:** give guards 90 s and plain hooks 60 s on a slow host (T7817) ([090b510](https://github.com/teamrig/teamrig/commit/090b510d7ded1b677638c76df6b11461274c8e83))
+* **wake:** a dropped wake's line survives a prompt hook that runs up to 60 s (T7817) ([dcd655e](https://github.com/teamrig/teamrig/commit/dcd655efae41a8cc9893a032e0ef8a584ac19784))
+
 ## [0.604.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.604.0...teamrig-v0.604.1) (2026-12-25)
 
 

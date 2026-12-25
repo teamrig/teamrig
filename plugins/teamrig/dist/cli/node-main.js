@@ -216,6 +216,7 @@ export async function nodeRuntimeOf(entry, context) {
         webhook: deferred.webhook,
         ownerProof: deferred.ownerProof,
         cmdShimLine,
+        guardLimit: entry.guardLimit,
         readStdin: entry.readStdin,
         readLine: nodeLineReader(process.stdin),
         newId: randomUUID,

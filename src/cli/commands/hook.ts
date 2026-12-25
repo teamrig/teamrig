@@ -73,6 +73,7 @@ import { helperGateReply, promptBudgetLine, stopBudgetLines } from './hook-budge
 import { ensureWatch } from './issue-watch.ts';
 import { turnEndIdlePass } from './hook-turn-end-pass.ts';
 import { leaderDigestText } from './hook-leader-digest.ts';
+import { limitGuardAnswer } from './hook-guard-load.ts';
 import { closedSendHold } from './hook-closed-send.ts';
 import { coldSendHold } from './hook-cold-send.ts';
 import { blockStartOf, liveTasksNoteOf } from './live-tasks.ts';
@@ -347,6 +348,7 @@ export async function coldSend(args: ParsedArgs, runtime: CliRuntime): Promise<E
   if (kit.load.status !== 'loaded') {
     return EXIT.ok;
   }
+  limitGuardAnswer(runtime, kit.load);
   const { config } = kit.load;
   const roster = await rosterOf(runtime, kit, config);
   const hold =

@@ -83,6 +83,8 @@ export const CONFIG_LIMITS = {
     stepBackupDays: { min: 1, max: 365 },
     stackCheckEveryDays: { min: 0, max: 366 },
     idleStopSeconds: { min: 0, max: 86_400 },
+    /** Past the 3.5 s the guard entry gives the service's ask, and at most the limit each guard's hook line carries (T7817). */
+    guardAnswerSeconds: { min: 5, max: 90 },
     githubRepos: { maxItems: 20, maxLength: 140 },
     /** Only the ids a detached team's waits named: a team rarely waits on more than a few of another team's tasks. */
     detachedAway: { maxItems: 1000 },

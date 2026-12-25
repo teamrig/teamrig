@@ -27,6 +27,11 @@ describe('wiredHooks', () => {
     ]);
   });
 
+  it("leaves out the guard runner's own answer limit, which the CLI a replay runs would refuse (T7817)", () => {
+    const manifest = { hooks: { PreToolUse: [{ matcher: 'Read', hooks: [command('hook', 'secret-guard', '--answer-within', '90', '--host', 'claude-code')] }] } };
+    assert.deepEqual(wiredHooks(manifest), [{ event: 'PreToolUse', matcher: 'Read', argv: ['hook', 'secret-guard', '--host', 'claude-code'] }]);
+  });
+
   it('refuses a manifest of another shape, naming the event', () => {
     assert.throws(() => wiredHooks([]), /hooks\.json has no "hooks" object/);
     assert.throws(() => wiredHooks({ hooks: [] }), /hooks\.json has no "hooks" object/);

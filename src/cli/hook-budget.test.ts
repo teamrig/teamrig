@@ -165,7 +165,7 @@ describe('the budget in the hooks', () => {
     const { kit, hook } = team;
     await meterLead(team);
     await hook('stop', ALPHA_TAB);
-    // Each prompt hook of every tab once read each snapshot in the folder: 18 tabs restored at once outlived the hook's 15 s.
+    // Each prompt hook of every tab once read each snapshot in the folder: 18 tabs restored at once outlived the hook's timeout, then 15 s.
     const snapshotsClosed = new FaultyFiles(kit.files).fail('read', join(KIT, 'usage', 'live', `${ALPHA_TAB}.json`), systemError('EACCES'));
     const prompt = await hook('inbox-reminder', ALPHA_TAB, { prompt: 'next', session_title: 'app-alpha' }, snapshotsClosed);
     assert.ok(prompt.stdout.some((line) => line.startsWith("teamrig budget: you are past today's budget")), prompt.stdout.join('\n'));

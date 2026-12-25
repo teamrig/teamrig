@@ -79,15 +79,21 @@ export function parseSecretIncident(record: JsonRecord): SecretIncident | undefi
 }
 
 /**
- * The task a session's incident of this kind was given on the zone's day of `now`, the newest one; undefined when
- * none was, so a filing that failed is tried again at the next incident. A fixture line never counts, whatever it
+ * Whose tool result held a secret: a team session, or a tab whose session is not known (a pane that is no member), told
+ * from others by its conversation's transcript; all such tabs whose host names none count as one.
+ */
+export type SeenBy = { readonly session: string } | { readonly session?: undefined; readonly transcript: string | undefined };
+
+const isSeenBy = (incident: SecretIncident, by: SeenBy): boolean => incident.session === by.session && (by.session !== undefined || incident.transcript === by.transcript);
+
+/**
+ * The task an incident of this kind in `by`'s results was given on the zone's day of `now`, the newest one; undefined
+ * when none was, so a filing that failed is tried again at the next incident. A fixture line never counts, whatever it
  * holds, so a real leak after one gets its own task (T5803 N7).
  */
-export function filedToday(incidents: readonly SecretIncident[], kind: string, session: string, now: Date, zone: TimeZone): string | undefined {
+export function filedToday(incidents: readonly SecretIncident[], kind: string, by: SeenBy, now: Date, zone: TimeZone): string | undefined {
   const day = zone.day(now);
-  return incidents.findLast(
-    (incident) => incident.fixture !== true && incident.kind === kind && incident.session === session && incident.task !== undefined && zone.day(new Date(incident.at)) === day,
-  )?.task;
+  return incidents.findLast((incident) => incident.fixture !== true && incident.kind === kind && isSeenBy(incident, by) && incident.task !== undefined && zone.day(new Date(incident.at)) === day)?.task;
 }
 
 /** The team's append-only log of secret incidents, oldest first. */

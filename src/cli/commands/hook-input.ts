@@ -15,6 +15,7 @@ import { hooksOf, identityOf, pathsIfKnown } from '../host.ts';
 import { openKit, rosterOf, teamFolders, type Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
 import type { KitTree } from '../tree.ts';
+import { limitGuardAnswer } from './hook-guard-load.ts';
 
 /** A hook's stdin as JSON; undefined when it is not JSON, which every hook treats as nothing to do. */
 export function parseJson(text: string): unknown {
@@ -131,6 +132,7 @@ export async function teamScopeOf(runtime: CliRuntime, folder: string | undefine
     return undefined;
   }
   const kit = await openKit(runtime, found.team);
+  limitGuardAnswer(runtime, kit.load);
   return kit.load.status === 'loaded' ? { kit, config: kit.load.config } : undefined;
 }
 

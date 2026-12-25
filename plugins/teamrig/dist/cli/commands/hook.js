@@ -61,6 +61,7 @@ import { helperGateReply, promptBudgetLine, stopBudgetLines } from "./hook-budge
 import { ensureWatch } from "./issue-watch.js";
 import { turnEndIdlePass } from "./hook-turn-end-pass.js";
 import { leaderDigestText } from "./hook-leader-digest.js";
+import { limitGuardAnswer } from "./hook-guard-load.js";
 import { closedSendHold } from "./hook-closed-send.js";
 import { coldSendHold } from "./hook-cold-send.js";
 import { blockStartOf, liveTasksNoteOf } from "./live-tasks.js";
@@ -323,6 +324,7 @@ export async function coldSend(args, runtime) {
     if (kit.load.status !== 'loaded') {
         return EXIT.ok;
     }
+    limitGuardAnswer(runtime, kit.load);
     const { config } = kit.load;
     const roster = await rosterOf(runtime, kit, config);
     const hold = (await meetingHold(runtime, kit, config, roster, message, hostSession)) ??

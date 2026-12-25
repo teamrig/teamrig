@@ -12,8 +12,9 @@
  * memory, a broken runner or entry script, and a missing Node.js.
  */
 /**
- * How long a guard may run before the runner blocks the call. Under hooks.json's 15 s for the guards, so the runner
- * answers before Claude Code's timeout, which would let the call through; the margin covers Node.js starting.
+ * How long a guard may run before the runner blocks the call, on a hook line that names no limit of its own
+ * (ANSWER_LIMIT_FLAG). Under the 15 s timeout such lines stand beside, so the runner answers before the host's timeout,
+ * which would let the call through; the margin covers Node.js starting.
  */
 export const GUARD_LIMIT_MS = 12_000;
 /** What a thrown value says, on one line. */
@@ -123,10 +124,19 @@ const HOST_ID_WORD = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
 const HOST_EVENT_FLAG = '--host-event';
 /** A host's hook event name as its hooks file writes it: letters only, such as `PreToolUse`. */
 const HOST_EVENT_WORD = /^[A-Za-z]+$/u;
+/**
+ * The flag that says how many seconds the runner may take on this line (T7817). The line carries it because the host's
+ * own timeout stands beside it in the same file: a line an earlier setup wrote has neither, and keeps GUARD_LIMIT_MS
+ * under its old timeout. Only the runner reads it; the service and the CLI never see it.
+ */
+export const ANSWER_LIMIT_FLAG = '--answer-within';
+/** Whole seconds from 1 to 999: never 0, a sign or a fraction. */
+const ANSWER_LIMIT_WORD = /^[1-9][0-9]{0,2}$/u;
 /** The flags a hook line may carry after the guard's name, each with the shape its value must have. */
 const HOOK_FLAGS = new Map([
     [HOST_FLAG, HOST_ID_WORD],
     [HOST_EVENT_FLAG, HOST_EVENT_WORD],
+    [ANSWER_LIMIT_FLAG, ANSWER_LIMIT_WORD],
 ]);
 /**
  * The guards a guard hook line names, in its order, and the words after them; undefined when it names none the entry
@@ -145,7 +155,7 @@ function guardsOf(argv) {
     const named = guards.length > 0 && new Set(guards).size === guards.length && guards.every((guard) => SET_GUARDS.has(guard));
     return named ? { guards, flags: after.slice(guards.length) } : undefined;
 }
-/** Whether `flags` are at most `--host <id>` and `--host-event <event>`, each once and in either order. */
+/** Whether `flags` are at most the HOOK_FLAGS, each once, with a value of its shape and in any order. */
 function hookFlagsOk(flags) {
     if (flags.length % 2 !== 0) {
         return false;
@@ -164,13 +174,24 @@ function hookFlagsOk(flags) {
 }
 /**
  * Whether `argv` is `hook <name>` for a guard hook, or `hook guards <name> ...` for a set of them, with at most
- * `--host <id>` and `--host-event <event>` after it, each once and in either order, and nothing else. The guard entry
- * loads the whole CLI, so any other words would run a CLI command no guard reads as one (`node
- * <plugin>/dist/cli/guard-main.js roles grant ...`, T3069).
+ * `--host <id>`, `--host-event <event>` and `--answer-within <seconds>` after it, each once and in any order, and
+ * nothing else. The guard entry loads the whole CLI, so any other words would run a CLI command no guard reads as one
+ * (`node <plugin>/dist/cli/guard-main.js roles grant ...`, T3069).
  */
 export function isHookArgv(argv) {
     const named = guardsOf(argv);
     return named !== undefined && hookFlagsOk(named.flags);
+}
+/** How long the runner may take on the hook line `argv`: what its `--answer-within` says, else GUARD_LIMIT_MS. */
+export function guardLimitMs(argv) {
+    const at = argv.indexOf(ANSWER_LIMIT_FLAG);
+    const seconds = at === -1 ? '' : (argv[at + 1] ?? '');
+    return ANSWER_LIMIT_WORD.test(seconds) ? Number(seconds) * 1_000 : GUARD_LIMIT_MS;
+}
+/** The hook line `argv` without the runner's own `--answer-within <seconds>`, as the service and the CLI read it. */
+export function withoutAnswerLimit(argv) {
+    const at = argv.indexOf(ANSWER_LIMIT_FLAG);
+    return at === -1 ? argv : [...argv.slice(0, at), ...argv.slice(at + 2)];
 }
 /** What a block line calls the guard hook `argv` runs: `push-guard guard` for one, `guards a, b and c` for a set. */
 export function guardSubject(argv) {
@@ -198,9 +219,10 @@ async function askedServe(argv, readStdin, host) {
  * Runs the guard `hook <name>`, or the set `hook guards <name> ...`, that `argv` names, and blocks any other argv before
  * it loads anything: loads the CLI with `load` once, runs it with its stdout kept back, and
  * tells Claude Code the verdict. The first outcome decides; once the answer is out, the process may finish its work
- * until the limit, then ends with the verdict's code, so Claude Code's timeout never drops a given answer.
+ * until the limit, then ends with the verdict's code, so Claude Code's timeout never drops a given answer. The limit is
+ * the line's own (`guardLimitMs`); the team config the guard reads may shorten the wait for the answer, never lengthen it.
  */
-export async function runGuard(argv, script, load, host, limitMs = GUARD_LIMIT_MS) {
+export async function runGuard(argv, script, load, host, limitMs = guardLimitMs(argv)) {
     if (!isHookArgv(argv)) {
         const refused = judgeGuard('entry', { kind: 'not-a-hook', argv });
         host.writeError(refused.stderr);
@@ -208,6 +230,7 @@ export async function runGuard(argv, script, load, host, limitMs = GUARD_LIMIT_M
         return;
     }
     const subject = guardSubject(argv);
+    const hookLine = withoutAnswerLimit(argv);
     let verdict;
     const settle = (outcome) => {
         if (verdict !== undefined) {
@@ -225,18 +248,36 @@ export async function runGuard(argv, script, load, host, limitMs = GUARD_LIMIT_M
     };
     const end = (outcome) => host.exit(settle(outcome).exitCode);
     host.onFatal((cause) => end({ kind: 'crashed', cause }));
-    const limit = host.startLimit(limitMs, () => end({ kind: 'timed-out', limitMs }));
+    const startedAt = host.now();
+    const limits = [host.startLimit(limitMs, () => end({ kind: 'timed-out', limitMs }))];
+    const releaseLimits = () => limits.forEach((limit) => limit.release());
+    let shortestMs = limitMs;
+    // `guards.answerSeconds` of the team config (T7817), known only once the guard has read it. It is a timer beside the
+    // line's own, which stays as the ceiling, and it counts from the run's start: the time the config took to read is
+    // time the call waited. It bounds only the wait for an answer, so the work after one keeps the line's whole limit.
+    const shorten = (ms) => {
+        if (verdict !== undefined || ms >= shortestMs) {
+            return;
+        }
+        shortestMs = ms;
+        const fire = () => {
+            if (verdict === undefined) {
+                end({ kind: 'timed-out', limitMs: ms });
+            }
+        };
+        limits.push(host.startLimit(Math.max(0, ms - (host.now() - startedAt)), fire));
+    };
     // stdin is read once: the service's ask and an in-process run after its fallback share the one read.
     let stdinRead;
     const readStdin = () => (stdinRead ??= host.readStdin());
-    const served = await askedServe(argv, readStdin, host);
+    const served = await askedServe(hookLine, readStdin, host);
     if (served !== undefined) {
         if (served.stderr !== '') {
             host.writeError(served.stderr);
         }
         // The service's answer is judged as an in-process one, so a wrong answer still blocks the call.
         host.setExitCode(settle({ kind: 'answered', code: served.exitCode, stdout: served.stdout === '' ? [] : [served.stdout.replace(/\n$/u, '')] }).exitCode);
-        limit.release();
+        releaseLimits();
         return;
     }
     let main;
@@ -248,11 +289,11 @@ export async function runGuard(argv, script, load, host, limitMs = GUARD_LIMIT_M
         return;
     }
     const stdout = [];
-    const entry = { out: { stdout: (line) => stdout.push(line), stderr: (line) => host.writeError(`${line}\n`) }, script, readStdin };
+    const entry = { out: { stdout: (line) => stdout.push(line), stderr: (line) => host.writeError(`${line}\n`) }, script, readStdin, guardLimit: shorten };
     try {
-        const code = await main(argv, entry);
+        const code = await main(hookLine, entry);
         host.setExitCode(settle({ kind: 'answered', code, stdout }).exitCode);
-        limit.release();
+        releaseLimits();
     }
     catch (cause) {
         end({ kind: 'crashed', cause });

@@ -31,6 +31,7 @@ class FakeNode {
     };
   }
 
+  nowMs = 0;
   loads = 0;
   readonly asks: { readonly argv: readonly string[]; readonly stdin: string; readonly context: HookProcessContext }[] = [];
   /** The client module as the dynamic import gives it, or the import's failure. */
@@ -59,6 +60,7 @@ class FakeNode {
           },
         };
       },
+      clock: { now: () => this.nowMs },
       writeSync: (fd, written) => {
         this.writes.push({ fd, text: written });
       },
@@ -95,6 +97,15 @@ describe('nodeGuardHost', () => {
     assert.equal(timer.unrefs, 1);
     timer.fire();
     assert.equal(fired, 1);
+  });
+
+  it('reads the clock at each call', () => {
+    const node = new FakeNode('');
+    const host = nodeGuardHost(node.deps());
+    node.nowMs = 1_250.5;
+    assert.equal(host.now(), 1_250.5);
+    node.nowMs = 3_000;
+    assert.equal(host.now(), 3_000);
   });
 
   it('writes the answer to stdout and the reason to stderr, synchronously', () => {

@@ -1,8 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { CliHarness, TEAM, type CliResult } from '../../testing/cli-harness.ts';
+import { join } from 'node:path';
+import { CliHarness, EVENTS_PATH, TEAM, TEAM_HOME, type CliResult } from '../../testing/cli-harness.ts';
 import { EXIT } from '../runtime.ts';
 import { VIEW_MAX_LINES } from './view.ts';
+
+const INCIDENTS = join(TEAM_HOME, 'state', 'secret-incidents.jsonl');
 
 const FAKE_TOKEN = ['ghp', '_1234567890abcdefghijklmnopqrstuvwxyz'].join('');
 const EXEC_LOG = '/kit/teams/app/exec/audit.jsonl';
@@ -67,6 +70,19 @@ describe('teamrig view', () => {
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
     assert.equal(result.stdout.join('\n').includes(FAKE_TOKEN), false);
     assert.match(result.stdout.join('\n'), /\[redacted /);
+  });
+
+  it('files a rotation task for a known session alone; with none it logs the leak and asks for the rotation', async () => {
+    const unknown = await harnessWith({ [EXEC_LOG]: `token=${FAKE_TOKEN}\n` });
+    const asked = await unknown.run(['view', EXEC_LOG]);
+    assert.match(asked.stderr.at(-1) ?? '', /ask lead to rotate it with a register task \(filing one failed: this tab's session is not known\)\./);
+    assert.equal(unknown.files.get(EVENTS_PATH), undefined);
+    assert.match(unknown.files.get(INCIDENTS) ?? '', /"tool":"view"/);
+    assert.equal((unknown.files.get(INCIDENTS) ?? '').includes(FAKE_TOKEN), false);
+
+    const known = await harnessWith({ [EXEC_LOG]: `token=${FAKE_TOKEN}\n` });
+    const filed = await known.run(['view', EXEC_LOG], { env: { TEAMRIG_SESSION: 'alpha' } });
+    assert.match(filed.stderr.at(-1) ?? '', /lead rotates it in T1\./);
   });
 
   it('refuses a path in no guarded place, and a link in one that leads out of it', async () => {

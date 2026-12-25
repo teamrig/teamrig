@@ -1039,7 +1039,7 @@ describe('runCli: hook secret-redact', () => {
     const kit = new CliHarness();
     const own = redactedOf(await kit.run(['hook', 'secret-redact'], { stdin: ran(`token ${token}`) }), token);
     assert.equal(own.stdout, 'token [redacted GitHub token]');
-    assert.match(own.line, /\(GitHub token\).*ask lead to rotate it/);
+    assert.match(own.line, /\(GitHub token\).*: lead rotates it in T1\./);
     assert.equal(redactedOf(await kit.run(['hook', 'secret-redact'], { stdin: ran(token, { agent_id: 'a1' }) }), token).stdout, '[redacted GitHub token]');
   });
 
@@ -1047,7 +1047,7 @@ describe('runCli: hook secret-redact', () => {
     const kit = new CliHarness({ ...TEAM, roles: { lead: 'lead', securityReviewer: 'bravo' }, register: { secretPatterns: ['hush-[0-9]+'] } });
     const password = ['s3', 'cret', 'Value9'].join('');
     const variable = redactedOf(await kit.run(['hook', 'secret-redact'], { stdin: ran(`DB_PASSWORD=${password}`) }), password);
-    assert.match(variable.line, /value of a secret variable.*ask bravo to rotate it/);
+    assert.match(variable.line, /value of a secret variable.*: bravo rotates it in T1\./);
     assert.match(redactedOf(await kit.run(['hook', 'secret-redact'], { stdin: ran('code hush-4821') }), 'hush-4821').stdout, /^code \[redacted [^\]]+\]$/);
   });
 

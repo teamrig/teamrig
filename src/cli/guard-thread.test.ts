@@ -62,6 +62,16 @@ describe('threadGuardLoad', () => {
     assert.deepEqual(kept.stderr, ['hook push-guard from main.js']);
   });
 
+  it('hands the entry the answer limit its thread read, and runs on for an entry that takes none (T7817)', async () => {
+    const script = threadScript('limited', "post({ kind: 'loaded' });\nport.once('message', () => { post({ kind: 'limit', ms: 20000 }); post({ kind: 'answered', code: 0 }); });");
+    const limits: number[] = [];
+    const main = await threadGuardLoad(script)();
+    assert.equal(await main(['hook', 'push-guard'], { ...keptEntry().entry, guardLimit: (ms) => limits.push(ms) }), 0);
+    assert.deepEqual(limits, [20_000]);
+    const plain = await threadGuardLoad(script)();
+    assert.equal(await plain(['hook', 'push-guard'], keptEntry().entry), 0);
+  });
+
   it('rejects the load when the CLI fails to load there, or the thread cannot start or ends first', async () => {
     await assert.rejects(threadGuardLoad(threadScript('load-failed', "post({ kind: 'load-failed', message: 'broken on load' });"))(), /^Error: broken on load$/);
     await assert.rejects(threadGuardLoad(threadScript('syntax', 'export const = ;'))(), SyntaxError);
@@ -129,7 +139,7 @@ async function served(load: () => Promise<GuardMain>, run: unknown): Promise<unk
           resolve(seen);
         } else if (value.kind === 'loaded') {
           port2.postMessage(run);
-        } else if (value.kind !== 'stdout' && value.kind !== 'stderr') {
+        } else if (value.kind !== 'stdout' && value.kind !== 'stderr' && value.kind !== 'limit') {
           resolve(seen);
         }
       });
@@ -156,6 +166,14 @@ describe('serveGuard', () => {
       { kind: 'stdout', line: 'read {"tool_name":"Bash"}' },
       { kind: 'answered', code: 3 },
     ]);
+  });
+
+  it('posts the answer limit the run tells it, before the answer (T7817)', async () => {
+    const main: GuardMain = async (_argv, entry) => {
+      entry.guardLimit?.(20_000);
+      return 0;
+    };
+    assert.deepEqual(await served(() => Promise.resolve(main), RUN), [{ kind: 'loaded' }, { kind: 'limit', ms: 20_000 }, { kind: 'answered', code: 0 }]);
   });
 
   it('says the load failed, a guard crashed on a throw, and a run it cannot read crashed', async () => {

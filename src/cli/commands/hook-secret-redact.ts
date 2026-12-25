@@ -46,7 +46,7 @@ export async function secretRedactReplyOf(runtime: CliRuntime, event: HookEvent)
     return undefined;
   }
   const fixtures = config.fixtureSkip ? await fixturesOf(event, result.response, redaction, rules, runtime.files) : new Set<string>();
-  const rotations = await fileRotations(runtime, event, { tool: result.tool, kinds: redaction.classes, accounts: redaction.accounts, fixtures });
+  const rotations = await fileRotations(runtime, event, { tool: result.tool, kinds: redaction.classes, accounts: redaction.accounts, fixtures, fileUnknown: true });
   const rotation = rotationText(rotatorOf(guard.load), rotations);
   return replaced === undefined
     ? { verdict: { kind: 'block', reason: withheldLine(redaction, rotation) } }

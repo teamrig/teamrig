@@ -50,6 +50,7 @@ import {
   DEFAULT_NEEDS_YOU,
   DEFAULT_CHAT,
   DEFAULT_MEETING_NOTICES,
+  DEFAULT_GUARDS,
   DEFAULT_LOOPS,
   DEFAULT_MERGE_REMOTE,
   DEFAULT_MERGE_CHECKS,
@@ -830,6 +831,9 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
     tabStatus: { enabled: read.boolean(tabStatus, 'enabled', 'tabStatus', false) },
     needsYou: parseNeedsYou(read, read.section(raw, 'needsYou', '')),
     pickerGuard: { enabled: read.boolean(pickerGuard, 'enabled', 'pickerGuard', true) },
+    guards: {
+      answerSeconds: read.integer(read.section(raw, 'guards', ''), 'answerSeconds', 'guards', DEFAULT_GUARDS.answerSeconds, CONFIG_LIMITS.guardAnswerSeconds),
+    },
     cliOnPath: { enabled: read.boolean(cliOnPath, 'enabled', 'cliOnPath', true) },
     autoUpdate: parseAutoUpdate(read, read.section(raw, 'autoUpdate', '')),
     meeting: parseMeeting(read, read.section(raw, 'meeting', '')),

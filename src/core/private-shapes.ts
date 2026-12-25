@@ -16,6 +16,13 @@ const PLACEHOLDER_USERS = new Set(['you', 'user', 'username', 'me', 'name', 'run
 const ALLOWED_EMAILS = new Set(['noreply@anthropic.com', 'git@github.com', 'noreply@github.com']);
 const ALLOWED_EMAIL_DOMAINS = ['example.com', 'example.org', 'example.net', 'users.noreply.github.com'];
 const ALLOWED_IPV4 = /^(?:127\.0\.0\.1|0\.0\.0\.0|192\.0\.2\.\d+|198\.51\.100\.\d+|203\.0\.113\.\d+)$/;
+/**
+ * The RFC 1918 blocks as CIDR. Network documents, firewall rules and code comments name them this way, and a whole
+ * block says nothing of the network in use; a narrower block or an address inside one does, so those still match.
+ */
+const WHOLE_PRIVATE_BLOCKS = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'];
+/** What makes the text after a block's prefix part of it: a longer prefix, a decimal, a further path part. */
+const PREFIX_GOES_ON = /^(?:[\p{L}\p{N}_/]|\.\p{N})/u;
 const OCTET = '(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)';
 
 function isAllowedEmail(match: RegExpExecArray): boolean {
@@ -25,6 +32,11 @@ function isAllowedEmail(match: RegExpExecArray): boolean {
     ALLOWED_EMAILS.has(address) ||
     ALLOWED_EMAIL_DOMAINS.some((allowed) => domain === allowed || domain.endsWith(`.${allowed}`))
   );
+}
+
+function isWholePrivateBlock({ input, index }: RegExpExecArray): boolean {
+  const block = WHOLE_PRIVATE_BLOCKS.find((cidr) => input.startsWith(cidr, index));
+  return block !== undefined && !PREFIX_GOES_ON.test(input.slice(index + block.length));
 }
 
 /** Every private shape, in the order a check reports them. */
@@ -47,7 +59,7 @@ export const PRIVATE_SHAPES: readonly PrivateShape[] = [
     id: 'ipv4',
     description: 'IPv4 address outside the loopback and documentation ranges',
     pattern: new RegExp(`(?<!\\w|\\d\\.)${OCTET}(?:\\.${OCTET}){3}(?!\\w|\\.\\d)`, 'g'),
-    isAllowed: (match) => ALLOWED_IPV4.test(match[0]),
+    isAllowed: (match) => ALLOWED_IPV4.test(match[0]) || isWholePrivateBlock(match),
   },
   {
     id: 'internal-host',

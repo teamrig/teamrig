@@ -60,6 +60,13 @@ describe('redactText (#2473 C3)', () => {
     }
   });
 
+  it('cuts a private address in a notice, a whole private block included', () => {
+    const text = `open 10.0.0.0/8 to ${LAN}`;
+    assert.equal(redactText(text, DEPS), 'open [host]/8 to [host]');
+    assert.equal(unsafeShape(text, DEPS), 'a private shape (IPv4 address outside the loopback and documentation ranges)');
+    assert.equal(unsafeShape('open 10.0.0.0/8', DEPS), 'a host name or address');
+  });
+
   it('cuts a home folder whose name holds a space whole, never leaving its tail', () => {
     const cases = [
       join('on C:', BACKSLASH, 'Users', BACKSLASH, 'First Last', BACKSLASH, 'secret.txt'),

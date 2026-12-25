@@ -35,6 +35,8 @@ export const OWNER_GATED_KEYS: readonly (readonly string[])[] = [
   ['licenses'],
   ['dbWriteGuard'],
   ['commitGuard'],
+  // How long a guard may take before its call is blocked: a session that could change it could make every call fail (T7817).
+  ['guards'],
   // The sandbox and approval a session's next start runs under: a session that could change them could loosen its own (T6012).
   ['open', 'restriction'],
   // Which outside programs teamrig runs as terminal hosts.

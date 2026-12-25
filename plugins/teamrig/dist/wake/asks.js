@@ -129,10 +129,11 @@ export class WakeAsks {
     }
 }
 /**
- * How long after a drop the dropped prompt's own hook may still mark its lines as shown: the prompt hook's time limit
- * (src/cli/hook-timeouts.ts, to which a spec holds this).
+ * How long after a drop the dropped prompt's own hook may still mark its lines as shown: the time
+ * plugins/teamrig/hooks/hooks.json gives the prompt hook, to which a spec holds this. No put-back ask is judged before
+ * it is over: each is held for {@link PUT_BACK_MIN_MS} at least.
  */
-export const PUT_BACK_GRACE_MS = 15_000;
+export const PUT_BACK_GRACE_MS = 60_000;
 /**
  * Sorts the stored asks at `now`. A plain ask whose line the session already saw (`seen`) is spent, and so is a quiet
  * one older than the tab's last turn (`lastTurnAt`, undefined where the host reads no turns). A timed ask is

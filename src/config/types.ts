@@ -840,6 +840,18 @@ export interface LeadBoundaryConfig {
   readonly searchNudgeAt: number;
 }
 
+/** How long the guards may hold a call back, whichever host's hook line runs them (T7817). */
+export interface GuardsConfig {
+  /**
+   * The most seconds a guard hook may take to answer before its call is blocked, counted from the hook's start. It only
+   * shortens the limit the hook line itself carries (`--answer-within`, guard-runner.ts), and the host's own timeout
+   * stands past that one, so no value lets a call through unanswered. A guard with no answer is a refused call, never a
+   * passed one: a lower value makes a stuck guard fail sooner, and on a slow host refuses calls a longer wait would have
+   * answered.
+   */
+  readonly answerSeconds: number;
+}
+
 /** Loop discipline inside a turn. */
 export interface LoopsConfig {
   /**
@@ -2417,6 +2429,7 @@ export interface KitConfig {
    * hours.
    */
   readonly pickerGuard: { readonly enabled: boolean };
+  readonly guards: GuardsConfig;
   /**
    * Puts `teamrig` on the user's PATH: a session start of the team writes the launchers in the kit home's bin folder
    * and, in the default kit home, adds that folder to the user's PATH (src/restore/cli-on-path.ts, T5095). On by

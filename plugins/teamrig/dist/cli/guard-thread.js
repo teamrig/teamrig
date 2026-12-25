@@ -42,6 +42,9 @@ export function threadGuardLoad(workerScript) {
                 case 'stderr':
                     run?.entry.out.stderr(value.line);
                     return;
+                case 'limit':
+                    run?.entry.guardLimit?.(value.ms);
+                    return;
                 case 'answered':
                     run?.resolve(value.code);
                     return;

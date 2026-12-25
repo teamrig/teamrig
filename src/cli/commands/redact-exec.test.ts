@@ -61,6 +61,20 @@ describe('teamrig redact-exec', () => {
     }
   });
 
+  it('files no task with no known session, logs the leak and asks for the rotation', async () => {
+    for (const named of [[], ['--session', 'stranger']]) {
+      const harness = new CliHarness(REVIEWED);
+      const res = await harness.run(['redact-exec', ...named, '--', 'env'], {
+        shell: { run: async () => ({ end: { kind: 'exited', code: 0 }, output: `token=${FAKE_TOKEN}\n` }) },
+      });
+      assert.equal(res.code, 0);
+      assert.match(res.stderr.at(-1) ?? '', /ask bravo to rotate it with a register task \(filing one failed: this tab's session is not known\)\./);
+      assert.equal(harness.files.get(EVENTS_PATH), undefined);
+      assert.match(harness.files.get(INCIDENTS) ?? '', /"tool":"redact-exec"/);
+      assert.equal((harness.files.get(INCIDENTS) ?? '').includes(FAKE_TOKEN), false);
+    }
+  });
+
   it('produces the exact same redacted output as hook secret-redact for the same input', async () => {
     const line = `token=${FAKE_TOKEN}`;
     const execHarness = new CliHarness(REVIEWED);

@@ -11,6 +11,7 @@ import { noPositionals, type ParsedArgs } from '../args.ts';
 import { openKit, rosterOf, type Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { loadTree } from '../tree.ts';
+import { limitGuardAnswer } from './hook-guard-load.ts';
 import { readHookInput, sessionTeam, teamSessionOf } from './hook-input.ts';
 import { writeReply } from '../hook-reply.ts';
 
@@ -100,6 +101,7 @@ export async function pickerGuardReplyOf(runtime: CliRuntime, event: HookEvent):
   if (kit?.load.status !== 'loaded') {
     return undefined;
   }
+  limitGuardAnswer(runtime, kit.load);
   const config = kit.load.config;
   if (compound !== undefined) {
     const reason = await cdCompoundRefusal(runtime, kit, config, event, compound);

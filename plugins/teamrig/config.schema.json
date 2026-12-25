@@ -2280,6 +2280,19 @@
         }
       }
     },
+    "guards": {
+      "description": "How long the guards that check each tool call may take. The owner's keys: the config guard refuses a session changing any of them.",
+      "type": "object",
+      "properties": {
+        "answerSeconds": {
+          "description": "The most seconds a guard may take to answer before teamrig blocks its call, counted from the start of the guard's hook. A guard that gives no answer never lets the call through, so a lower value makes a stuck guard fail sooner, and on a slow or overloaded machine refuses calls a longer wait would have answered. It only shortens the limit the guard's own hook line carries: 90 seconds, or 12 on a line an older teamrig setup wrote. Until the guard has read this config, only the hook line's own limit stops it; the time that took counts.",
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 90,
+          "default": 90
+        }
+      }
+    },
     "cliOnPath": {
       "description": "Puts the teamrig command on the user's PATH, so it runs in any terminal: at each session start, a session of the team writes the teamrig launchers in the bin folder of the teamrig home and adds that folder to the user's PATH when it lacks it (on Windows the user's Path in the registry, elsewhere a marked block in the shell's startup file). Only the default teamrig home, .teamrig in the user's home folder, goes on the PATH: a session in a home TEAMRIG_HOME names elsewhere writes its launchers and leaves the PATH alone. Terminals opened before that keep their PATH. `teamrig doctor` names a teamrig home whose bin folder is not on the PATH.",
       "type": "object",

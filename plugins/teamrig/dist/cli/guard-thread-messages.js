@@ -19,6 +19,8 @@ export function isGuardThreadMessage(value) {
         case 'stdout':
         case 'stderr':
             return typeof value['line'] === 'string';
+        case 'limit':
+            return typeof value['ms'] === 'number' && Number.isFinite(value['ms']) && value['ms'] > 0;
         case 'answered':
             return typeof value['code'] === 'number';
         default:
