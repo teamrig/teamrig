@@ -89,6 +89,32 @@ describe('teamrig install: the self-check (T7631)', () => {
     ]);
   });
 
+  describe('a plugin older than the kit (T7975)', () => {
+    const OLD = '0.505.0';
+
+    /** The machine with claude's plugin at OLD, from a marketplace folder that publishes `published`. */
+    async function behind(published: string): Promise<CliHarness> {
+      const kit = await machine();
+      await kit.files.write(PLUGIN_LIST, JSON.stringify({ version: 2, plugins: { 'teamrig@kit': [{ scope: 'user', installPath: '/p/teamrig', version: OLD }] } }));
+      await kit.files.write(join(USER_HOME, '.claude', 'plugins', 'known_marketplaces.json'), JSON.stringify({ kit: { source: { source: 'directory', path: '/market' }, installLocation: '/market' } }));
+      await kit.files.write(join('/market', '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'kit', plugins: [{ name: 'teamrig', source: './plugins/teamrig' }] }));
+      await kit.files.write(join('/market', 'plugins/teamrig/.claude-plugin/plugin.json'), JSON.stringify({ name: 'teamrig', version: published }));
+      return kit;
+    }
+
+    it('fails while its marketplace publishes a newer one', async () => {
+      const result = await check(await behind(KIT_VERSION), [CLAUDE]);
+      assert.equal(result.code, EXIT.failed);
+      assert.deepEqual(result.lines.slice(1), [
+        `  FAILED Claude Code: its teamrig plugin is ${OLD}, behind the kit's ${KIT_VERSION}, and its marketplace publishes ${KIT_VERSION}, so its sessions run old hooks: run npx teamrig install again`,
+      ]);
+    });
+
+    it('passes where its marketplace publishes nothing newer', async () => {
+      assert.deepEqual(await check(await behind(OLD), [CLAUDE]), { code: EXIT.ok, lines: ['STEP self-check', OK_LINE] });
+    });
+  });
+
   it('skips an AI CLI that is not on this machine', async () => {
     const kit = await machine();
     await kit.files.remove('/bin/claude');
