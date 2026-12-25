@@ -52,7 +52,7 @@ describe('the GitHub adapter', () => {
     assert.deepEqual(await ports.tracker.viewer('acme/web'), { kind: 'found', login: 'octo' });
     assert.deepEqual(
       asked.map((request) => [request.program, request.env]),
-      [['gh', { HOME: '/own', GH_TOKEN: ownerToken('acme'), GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' }]],
+      [['gh', { HOME: '/own', GH_TOKEN: ownerToken('acme'), GH_HOST: 'github.com', GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' }]],
     );
   });
 

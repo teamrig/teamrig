@@ -1583,8 +1583,27 @@ describe('ghRunnerOver', () => {
     const { run, asked } = recordingProgram();
     const args = openPageArgs({ owner: 'acme', name: 'a;b $(x) "q" | y', after: undefined });
     const result = await ghRunnerOver(run).run({ args, env: { GH_TOKEN: 'a-key' } });
-    assert.deepEqual(asked, [{ program: GH_PROGRAM, args, env: { GH_TOKEN: 'a-key', GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' } }]);
+    assert.deepEqual(asked, [{ program: GH_PROGRAM, args, env: { GH_TOKEN: 'a-key', GH_HOST: 'github.com', GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' } }]);
     assert.equal(result, RAN);
+  });
+
+  it('drops what would send a run to another host, account or settings folder, in any case, pins github.com and keeps the rest', async () => {
+    const { run, asked } = recordingProgram();
+    const env = {
+      PATH: '/bin',
+      HTTPS_PROXY: 'http://proxy.example.test',
+      GH_TOKEN: 'a-key',
+      GH_HOST: 'git.example.test',
+      gh_enterprise_token: 'e1',
+      GITHUB_ENTERPRISE_TOKEN: 'e2',
+      GitHub_Token: 'other',
+      GH_CONFIG_DIR: '/session/gh',
+    };
+    await ghRunnerOver(run).run({ args: READ, env });
+    assert.deepEqual(
+      asked.map((request) => request.env),
+      [{ PATH: '/bin', HTTPS_PROXY: 'http://proxy.example.test', GH_TOKEN: 'a-key', GH_HOST: 'github.com', GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' }],
+    );
   });
 
   it('refuses a command line that is not a page of a shipped query, and never reaches the program runner', async () => {

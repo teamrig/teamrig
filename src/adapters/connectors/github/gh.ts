@@ -1497,12 +1497,29 @@ export function isReviewRead(args: readonly string[]): boolean {
 }
 
 /**
+ * What gh reads from the environment in place of the host, account and settings teamrig chose: `GH_HOST` sends a run
+ * to another host, these tokens stand in for the saved key, and `GH_CONFIG_DIR` names a folder of settings, such as a
+ * socket gh sends its requests to. Every repository the connector reaches is on github.com through a saved key, so a
+ * session's environment never steers where a run goes or as whom.
+ */
+const STEERING_VARIABLES: ReadonlySet<string> = new Set(['GH_HOST', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'GITHUB_TOKEN', 'GH_CONFIG_DIR']);
+
+/**
+ * The environment a gh run gets: the request's, less the variables that steer gh elsewhere (matched in any case, as
+ * Windows reads them), with the host pinned to github.com and gh told never to prompt, as nobody is there to answer,
+ * or to look for an update. `GH_TOKEN`, which carries the saved key, is kept.
+ */
+function ghRunEnv(env: Env): Env {
+  const kept = Object.entries(env).filter(([name]) => !STEERING_VARIABLES.has(name.toUpperCase()));
+  return { ...Object.fromEntries(kept), GH_HOST: 'github.com', GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' };
+}
+
+/**
  * The gh runner over the program runner a connector is handed (plugin-api/connector.ts), which starts the
  * program with no shell, so an issue title or a repository name can never become a command, and holds each run to
  * the connector limits of time and output. This is the one way the GitHub code reaches `gh`: a command line off the
- * allow list is refused with GhRefusedError before `run` is asked, and gh is told never to prompt, as nobody is
- * there to answer, or to look for an update. It keeps what each repository's label file named when it read one, so
- * it makes only those labels beside its own.
+ * allow list is refused with GhRefusedError before `run` is asked, and gh runs in ghRunEnv's environment. It keeps
+ * what each repository's label file named when it read one, so it makes only those labels beside its own.
  */
 export function ghRunnerOver(run: ProgramRunner): GhRunner {
   const labelFiles = new LabelFileReads();
@@ -1512,7 +1529,7 @@ export function ghRunnerOver(run: ProgramRunner): GhRunner {
         throw new GhRefusedError(request.args);
       }
       const input = request.input === undefined ? {} : { input: request.input };
-      const result = await run({ program: GH_PROGRAM, args: request.args, ...input, env: { ...request.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' } });
+      const result = await run({ program: GH_PROGRAM, args: request.args, ...input, env: ghRunEnv(request.env) });
       labelFiles.note(request.args, result);
       return result;
     },
