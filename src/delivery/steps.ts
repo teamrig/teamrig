@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import type { Env } from '../core/home.ts';
 import { endOf, type ShellEnd } from '../core/shell-end.ts';
 import { constants } from 'node:os';
-import { lowerStep, NODE_PRIORITIES, STEP_PRIORITY, type Priorities } from './priority.ts';
+import { lowerStep, NODE_PRIORITIES, STEP_PRIORITY, type Priorities } from '../core/priority.ts';
 import { stepOutputOf } from './step-output.ts';
 import { nodeLeftoverKill, nodeTreeKill, type LeftoverKill, type RunKill, type TreeKill } from './tree-kill.ts';
 

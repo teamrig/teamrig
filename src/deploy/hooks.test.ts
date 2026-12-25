@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { constants } from 'node:os';
-import { STEP_PRIORITY } from '../delivery/priority.ts';
+import { STEP_PRIORITY } from '../core/priority.ts';
 import { nodeTreeKill } from '../delivery/tree-kill.ts';
 import { FakeHooks } from '../testing/fake-hooks.ts';
 import { credentialFreeHooks, hookEndText, hookExitCode, nodeHookRunner, succeeded, type HookEnd, type HookRequest } from './hooks.ts';
