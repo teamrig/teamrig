@@ -55,7 +55,7 @@ export class MastodonSocial implements SocialPort {
         return name !== undefined && /^[\w.-]+$/.test(name) ? { kind: 'ready', account: `@${name}@${this.host}` } : { kind: 'failed', reason: `${this.host} named no account for the key` };
       }
       case 'key-refused':
-        return { kind: 'key-refused', reason: `${answer.reason}; the key needs the scopes profile, write:statuses and write:media` };
+        return { kind: 'key-refused', reason: `${answer.reason}; the key needs the scopes profile, write:statuses and write:media, and a server older than Mastodon 4.3 has no profile scope, so no key of it can be checked` };
       case 'limited':
         return { kind: 'failed', reason: `${this.host} is limiting requests: ask again in ${String(answer.seconds)} s` };
       case 'refused':
