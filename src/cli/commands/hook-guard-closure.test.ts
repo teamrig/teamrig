@@ -56,6 +56,12 @@ const DEFERRED_PORT_MODULES = [
   'serve/node-ports.ts',
 ];
 
+/**
+ * What only the start of a burst needs. A guard reads the team's config through kit.ts, which asks the log for a rush
+ * in force: that takes budget/burst-record.ts alone, never the week, the pace and the work readers (T8036).
+ */
+const BURST_START_MODULES = ['budget/burst.ts', 'budget/parts.ts', 'budget/pace.ts', 'budget/week.ts', 'budget/work.ts'];
+
 function loadsOf(module: string): readonly string[] {
   return loadClosure(`${COMMANDS}${module}`, COMMANDS, (file) => readFileSync(file, 'utf8'));
 }
@@ -67,6 +73,12 @@ describe('what a guard hook loads at its start (T6807)', () => {
       const others = ['hook.ts', 'hook-guard-set.ts', ...GUARD_MODULES, ...SET_ONLY_MODULES].filter((other) => other !== module);
       assert.deepEqual(loads.filter((file) => others.includes(file)), []);
       assert.ok(loads.length <= GUARD_CEILING, `${module} loads ${loads.length} files`);
+    });
+  }
+
+  for (const module of [...GUARD_MODULES, ...SET_ONLY_MODULES, 'hook-guard-set.ts', '../node-main.ts']) {
+    it(`${module} loads the burst records without what a burst's start is judged by (T8036)`, () => {
+      assert.deepEqual(loadsOf(module).filter((file) => BURST_START_MODULES.some((start) => file.endsWith(`/${start}`))), []);
     });
   }
 

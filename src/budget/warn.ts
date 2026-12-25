@@ -2,7 +2,7 @@ import type { BudgetConfig, OverAction, QuietHours } from '../config/types.ts';
 import { KIT_NAME } from '../core/home.ts';
 import { formatUtcDay, isMinuteInSpan, MS_PER_DAY, MS_PER_MINUTE, utcMinuteOf } from '../core/time.ts';
 import type { TimeZone } from '../core/zone.ts';
-import type { Burst } from './burst.ts';
+import type { Burst } from './burst-record.ts';
 import { budgetMarkOf, burstPromptLines, burstStopLines, type BurstMarks, type SurplusHint } from './burst-lines.ts';
 import { cutClause, type Cut } from './cut.ts';
 import { formatEndTime, formatPct, noRoomText } from './format.ts';

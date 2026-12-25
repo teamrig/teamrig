@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { TimeZone } from '../core/zone.ts';
 import { testConfig } from '../testing/config.ts';
 import { JERUSALEM } from '../testing/zone.ts';
-import type { Rush } from './burst.ts';
+import type { Rush } from './burst-record.ts';
 import { rushLine, rushOverlay, rushSegment } from './rush.ts';
 
 const RUSH: Rush = {

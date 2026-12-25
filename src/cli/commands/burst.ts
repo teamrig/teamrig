@@ -6,20 +6,8 @@ import type { BurstPolicy, KitConfig } from '../../config/types.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import type { TimeZone } from '../../core/zone.ts';
 import { DailyProfile } from '../../budget/active-time.ts';
-import {
-  activeBurst,
-  BURST_KINDS,
-  burstFloorOf,
-  decideBurst,
-  isBurst,
-  isBurstKind,
-  sessionsTodayPct,
-  spareShareNote,
-  surplusOf,
-  type Burst,
-  type BurstKind,
-  type Surplus,
-} from '../../budget/burst.ts';
+import { burstFloorOf, decideBurst, sessionsTodayPct, spareShareNote, surplusOf, type Surplus } from '../../budget/burst.ts';
+import { activeBurst, BURST_KINDS, isBurst, isBurstKind, type Burst, type BurstKind } from '../../budget/burst-record.ts';
 import { BurstLog } from '../../budget/burst-log.ts';
 import { BURST_COMMAND, burstText } from '../../budget/burst-lines.ts';
 import { formatPct } from '../../budget/format.ts';

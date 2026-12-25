@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { BurstLog } from '../budget/burst-log.ts';
-import type { Burst } from '../budget/burst.ts';
+import type { Burst } from '../budget/burst-record.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { testTask } from '../testing/task.ts';
 import { WakeAsks } from './asks.ts';
