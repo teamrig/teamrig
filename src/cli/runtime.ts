@@ -28,7 +28,7 @@ import type { KeyPorts } from '../core/terminal.ts';
 import type { TerminalHostOps } from '../composition/terminal-host-repin.ts';
 import type { ProgramRunner } from '../core/program-runner.ts';
 import type { PullGit } from '../sync/pull-conflicts.ts';
-import type { TaskFilesGit } from '../overlap/task-files.ts';
+import type { TaskFilesGit } from '../overlap/task-files-git.ts';
 import type { MergeGit } from '../merge/git.ts';
 import type { RequirementsCheck } from '../requirements/requirements.ts';
 import type { HookRunner } from '../deploy/hooks.ts';

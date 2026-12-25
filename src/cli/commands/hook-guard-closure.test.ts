@@ -29,9 +29,10 @@ const GUARD_CEILING = 255;
 
 /**
  * The most files node-main.ts may load: 250 before its few-command ports went behind a first-call import, 202 after
- * (T7036, 12-17). A rise past this has made a port only a few commands call load on every guard run again.
+ * (T7036, 12-17), 186 since the task files' git reads stand apart from what gathers them (T8036, 12-25). A rise past
+ * this has made a port only a few commands call load on every guard run again.
  */
-const NODE_MAIN_CEILING = 210;
+const NODE_MAIN_CEILING = 190;
 
 /**
  * The modules of the ports node-main.ts loads at their first call (composition/node-deferred-ports.ts, and serve's
@@ -61,6 +62,12 @@ const DEFERRED_PORT_MODULES = [
  * in force: that takes budget/burst-record.ts alone, never the week, the pace and the work readers (T8036).
  */
 const BURST_START_MODULES = ['budget/burst.ts', 'budget/parts.ts', 'budget/pace.ts', 'budget/week.ts', 'budget/work.ts'];
+
+/**
+ * The git reads node-main.ts binds, and what gathers a task's files with them: the few commands that do load that
+ * themselves, with the delivery places it finds a team's repositories by (T8036).
+ */
+const TASK_FILES_MODULES = ['overlap/task-files-git.ts', 'overlap/task-files.ts', 'delivery/places.ts'];
 
 function loadsOf(module: string): readonly string[] {
   return loadClosure(`${COMMANDS}${module}`, COMMANDS, (file) => readFileSync(file, 'utf8'));
@@ -92,6 +99,11 @@ describe('what a guard hook loads at its start (T6807)', () => {
   it('node-main.ts loads the module of no few-command port at its start (T7036)', () => {
     const loads = loadsOf('../node-main.ts');
     assert.deepEqual(loads.filter((file) => DEFERRED_PORT_MODULES.some((module) => file.endsWith(`/${module}`))), []);
+  });
+
+  it('node-main.ts loads the git reads of task files without what gathers them for a task (T8036)', () => {
+    const loads = loadsOf('../node-main.ts');
+    assert.deepEqual(loads.filter((file) => TASK_FILES_MODULES.some((module) => file.endsWith(`/${module}`))), ['../../overlap/task-files-git.ts']);
   });
 
   it('the CLI start loads the git hooks port only at its first use (no guard reads it)', () => {

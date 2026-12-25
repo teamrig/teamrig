@@ -31,7 +31,7 @@ import { nodeHostTerminal } from '../overlay/node-terminal.ts';
 import { nodeFolderRunner } from '../overlay/folder-runner.ts';
 import { CONNECTOR_RUN_MAX_BYTES, CONNECTOR_RUN_TIMEOUT_MS } from '../plugin-api/index.ts';
 import { GIT_PULLS } from '../sync/pull-conflicts.ts';
-import { GIT_TASK_FILES } from '../overlap/task-files.ts';
+import { GIT_TASK_FILES } from '../overlap/task-files-git.ts';
 import { GIT_MERGE, gitVersionIn } from '../merge/git.ts';
 import { nodeProcesses } from '../open/processes.ts';
 import { LOOKUP_TIMEOUT_MS, nodeSessionProcesses } from '../open/session-processes.ts';
