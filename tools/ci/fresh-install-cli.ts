@@ -29,6 +29,7 @@ function scratchPorts(): ScratchProcessPorts {
     end: (pid) => processes.end(pid, 'force'),
     sleep: (ms) => sleep(ms),
     now: () => Date.now(),
+    found: (count) => console.log(`  waiting for ${count} hidden process(es) under the scratch home`),
   };
 }
 

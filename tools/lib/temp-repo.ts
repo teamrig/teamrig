@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -102,6 +102,24 @@ export class TempRepo {
    */
   run(cli: string, args: readonly string[] = [], env: Readonly<Record<string, string | undefined>> = {}, input?: string): CliRun {
     return this.spawn(this.dir, cli, args, env, input);
+  }
+
+  /** Runs a tool's CLI as `run` does, handing `heard` all its stdout so far at each new piece, so a test can act while it runs. */
+  runLive(cli: string, heard: (stdout: string) => void): Promise<CliRun> {
+    return new Promise((done, failed) => {
+      const child = spawn(process.execPath, [cli], { cwd: this.dir, env: this.env, stdio: ['ignore', 'pipe', 'pipe'] });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.setEncoding('utf8').on('data', (piece: string) => {
+        stdout += piece;
+        heard(stdout);
+      });
+      child.stderr.setEncoding('utf8').on('data', (piece: string) => {
+        stderr += piece;
+      });
+      child.on('error', failed);
+      child.on('close', (status) => done({ status, stdout, stderr }));
+    });
   }
 
   /** Runs a tool's CLI as `run` does, but in `outside`, where git finds no repo. */
