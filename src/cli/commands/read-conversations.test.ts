@@ -5,8 +5,12 @@ import type { JsonRecord } from '../../core/guards.ts';
 import { INTERFACE_VERSION } from '../../interface/index.ts';
 import { CliHarness, TEAM, TEAM_HOME } from '../../testing/cli-harness.ts';
 import { rowsOf, served } from '../../testing/read-answers.ts';
+import { treeHarness } from '../../testing/team-tree.ts';
 import type { TurnLogEntry } from '../../turn-log/entry.ts';
 import { TurnLog } from '../../turn-log/store.ts';
+import type { ParsedArgs } from '../args.ts';
+import { EXIT } from '../runtime.ts';
+import { requestOf, sourcesOf } from './read.ts';
 
 const HOUR = 3_600_000;
 const READ = ['read', 'conversations', '--json'] as const;
@@ -25,6 +29,17 @@ async function talked(): Promise<CliHarness> {
   await say(kit, 'bravo', 'b1', 2, 'Review it');
   return kit;
 }
+
+/** The arguments of a `read conversations`, for the sources a follower opens once and keeps. */
+const FOLLOWED: ParsedArgs = {
+  command: 'read',
+  positionals: ['conversations'],
+  flags: new Map(),
+  switches: new Set(['json']),
+  rest: [],
+  help: false,
+  common: new Map(),
+};
 
 function idsOf(answer: JsonRecord): unknown[] {
   return rowsOf(answer, 'conversations').map((row) => row['conversation']);
@@ -69,5 +84,25 @@ describe('teamrig read conversations (T7950)', () => {
     const off = new CliHarness({ ...TEAM, turnLog: { enabled: false } });
     await say(off, 'alpha', 'a1', 1, 'Left from before');
     assert.deepEqual([served(await off.run(READ))['empty'], idsOf(served(await off.run(READ)))], ['log-off', []]);
+  });
+
+  it('drops a line past the kept hours from a source a follower opened before', async () => {
+    const kit = new CliHarness();
+    await say(kit, 'alpha', 'a1', 23.5, 'Soon old');
+    await say(kit, 'bravo', 'b1', 1, 'Kept');
+    const source = (await sourcesOf(requestOf(FOLLOWED, {}), kit.runtime())).sources.get('conversations');
+    assert.ok(source !== undefined);
+    const [before, partsBefore] = [await source.build(), await source.parts()];
+    await kit.clock.sleep(2 * HOUR);
+    const [after, partsAfter] = [await source.build(), await source.parts()];
+    assert.deepEqual([before, after].map(({ body }) => JSON.stringify(body).includes('Soon old')), [true, false]);
+    assert.notDeepEqual(partsAfter, partsBefore);
+  });
+
+  it('refuses a team above: people\'s own words are served to their own team alone', async () => {
+    const kit = await treeHarness();
+    const result = await kit.run([...READ, '--team', 'web'], { env: { TEAMRIG_TEAM: 'ui' } });
+    assert.deepEqual([result.code, result.stdout], [EXIT.usage, []]);
+    assert.match(result.stderr.join('\n'), /conversations serves people's own words, to their own team alone \(ui\): ask for it without --team/);
   });
 });

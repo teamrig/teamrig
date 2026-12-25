@@ -1,11 +1,10 @@
 import { SecretScanner } from '../../core/secrets.ts';
-import { MS_PER_HOUR } from '../../core/time.ts';
-import { conversationsBody, type NoTurnsReason } from '../../interface/index.ts';
+import { conversationsBody } from '../../interface/index.ts';
 import { layoutPaths } from '../../register/layout.ts';
 import { workMarksOf } from '../../register/work-marks.ts';
 import type { TurnLogEntry } from '../../turn-log/entry.ts';
-import { TurnLog } from '../../turn-log/store.ts';
 import { eventsSinceOf, stampsOf, type DocumentSource, type ReadScope } from './read-source.ts';
+import { keptTurnLogOf } from './read-turn-log.ts';
 
 /**
  * `conversations`: each session's conversations in the hours the turn log is kept (`turnLog.keepHours`), with how each
@@ -16,22 +15,20 @@ import { eventsSinceOf, stampsOf, type DocumentSource, type ReadScope } from './
  */
 export function conversationsSource(scope: ReadScope): DocumentSource {
   const { runtime, kit, config, owner } = scope;
-  const { enabled, keepHours } = config.turnLog;
-  const since = runtime.clock.now() - keepHours * MS_PER_HOUR;
-  const log = new TurnLog(runtime.files, kit.paths.turnLog);
+  const kept = keptTurnLogOf(scope, 'conversations');
   const layout = layoutPaths(kit.paths.events);
-  const sessionsKept = async (): Promise<readonly string[]> => (enabled ? log.sessions() : []);
   const isServed = (session: string): boolean => owner === null || session === owner;
   return {
     async parts() {
+      const since = kept.since();
       const stamps: (string | null)[] = [
         ...(await stampsOf(runtime, [kit.load.path, layout.snapshot, layout.tail])),
         // A segment is written once and counts by name, as in `tasks`.
         (await runtime.files.list(layout.archive)).join(','),
       ];
-      const sessions = await sessionsKept();
+      const sessions = await kept.sessions();
       for (const session of sessions.filter(isServed)) {
-        const hours = await log.hourFiles(session, since);
+        const hours = await kept.hourFiles(session, since);
         stamps.push(`${session}:${hours.map(({ hour }) => hour).join(',')}`, ...(await stampsOf(runtime, hours.map(({ path }) => path))));
       }
       return {
@@ -46,32 +43,25 @@ export function conversationsSource(scope: ReadScope): DocumentSource {
       };
     },
     async build() {
-      const kept = await sessionsKept();
+      const since = kept.since();
+      const logged = await kept.sessions();
       const sessions = new Map<string, readonly TurnLogEntry[]>();
-      for (const session of kept.filter(isServed)) {
+      for (const session of logged.filter(isServed)) {
         const entries: TurnLogEntry[] = [];
-        for (const file of await log.hourFiles(session, since)) {
-          entries.push(...(await log.entries(file, since)).map(({ entry }) => entry));
+        for (const file of await kept.hourFiles(session, since)) {
+          entries.push(...(await kept.log.entries(file, since)).map(({ entry }) => entry));
         }
         sessions.set(session, entries);
       }
       const register = await eventsSinceOf(runtime, kit.paths, layout, since);
       const body = conversationsBody({
-        keepHours,
+        keepHours: config.turnLog.keepHours,
         sessions,
         marks: workMarksOf(register.events, since, register.atStart),
-        missing: missingOf(enabled, kept),
+        missing: kept.missing(logged),
         shapes: new SecretScanner(config.register.secretPatterns),
       });
       return { body, problems: register.problems };
     },
   };
-}
-
-/** Why the log holds nothing to read at all; null when it has a session's folder. */
-function missingOf(enabled: boolean, kept: readonly string[]): NoTurnsReason | null {
-  if (!enabled) {
-    return 'log-off';
-  }
-  return kept.length === 0 ? 'no-log' : null;
 }
