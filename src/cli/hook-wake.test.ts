@@ -1603,6 +1603,11 @@ describe('hook wake-dropped', () => {
         kit.clock.advance(10 * SECOND);
         await promptHook(kit, text);
       },
+      'drop, then the prompt hook of a slow host': async (kit, text) => {
+        await drop(kit);
+        kit.clock.advance(50 * SECOND);
+        await promptHook(kit, text);
+      },
       'prompt hook, drop, then inbox read': async (kit, text) => {
         await promptHook(kit, text);
         await drop(kit);

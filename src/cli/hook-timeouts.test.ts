@@ -14,7 +14,7 @@ import { REFRESH_TIMEOUT_MS } from '../mod/refresh-hand.ts';
 import { TIMEOUT_MS as SLASH_TIMEOUT_MS } from '../mod/slash-hand.ts';
 import { UPDATE_APPLY_TIMEOUT_MS, UPDATE_CHECK_TIMEOUT_MS } from '../mod/update-hand.ts';
 import { WAKE_TIMEOUT_MS } from '../mod/wake-hand.ts';
-import { PUT_BACK_GRACE_MS } from '../wake/asks.ts';
+import { PUT_BACK_GRACE_MS, PUT_BACK_MIN_MS } from '../wake/asks.ts';
 
 interface ManifestHook {
   readonly args?: readonly string[];
@@ -45,11 +45,16 @@ function manifestHooks(manifest: unknown): ManifestHook[] {
   return hooks;
 }
 
+/** Every entry of the plugin's own hooks.json. */
+async function shippedHooks(): Promise<ManifestHook[]> {
+  const manifest: unknown = JSON.parse(await readFile(new URL('../../plugins/teamrig/hooks/hooks.json', import.meta.url), 'utf8'));
+  return manifestHooks(manifest);
+}
+
 /** Each hook name hooks.json runs, with the shortest limit its runs get: the guard runner's for a guard-main.js run. */
 async function manifestLimits(): Promise<Map<string, number>> {
-  const manifest: unknown = JSON.parse(await readFile(new URL('../../plugins/teamrig/hooks/hooks.json', import.meta.url), 'utf8'));
   const limits = new Map<string, number>();
-  for (const hook of manifestHooks(manifest)) {
+  for (const hook of await shippedHooks()) {
     const [script = '', ...line] = hook.args ?? [];
     const [word, name] = line;
     assert.equal(word, 'hook', `a hooks.json entry runs a hook: ${JSON.stringify(hook.args)}`);
@@ -94,8 +99,10 @@ describe('HOOK_TIMEOUT_MS (#737)', () => {
     }
   });
 
-  it("gives the prompt hook the time a dropped wake's put-back asks allow it to mark their lines as shown", () => {
-    assert.equal(PUT_BACK_GRACE_MS, HOOK_TIMEOUT_MS['inbox-reminder']);
+  it("gives the prompt hook the time a dropped wake's put-back asks allow it to mark their lines as shown, over before one is judged", async () => {
+    const given = (await shippedHooks()).filter(({ args }) => args?.includes('inbox-reminder') === true).map(({ timeout }) => timeout);
+    assert.deepEqual(given, [PUT_BACK_GRACE_MS / 1000]);
+    assert.ok(PUT_BACK_GRACE_MS <= PUT_BACK_MIN_MS, 'the prompt hook may still run when the ask is judged');
   });
 
   it('has an entry for every hook command, and none for a command that is gone', () => {
