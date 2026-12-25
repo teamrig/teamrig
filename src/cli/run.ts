@@ -381,7 +381,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'issue label': { effect: 'write', flags: ['session', 'add', 'remove'], load: async () => (await issueCommands()).issueLabel },
   'issue similar': { effect: 'read', flags: [], load: async () => (await issueCommands()).issueSimilar },
   'issue search': { effect: 'read', flags: ['session', 'repo', 'state', 'kind'], load: async () => (await issueCommands()).issueSearch },
-  'issue show': { effect: 'read', flags: ['session'], load: async () => (await issueCommands()).issueShow },
+  'issue show': { effect: 'read', flags: ['session'], switches: ['comments'], load: async () => (await issueCommands()).issueShow },
   'issue open': { effect: 'write', flags: ['session', 'repo', 'title', 'body-file', 'label'], load: async () => (await issueCommands()).issueOpen },
   'issue assign': { effect: 'write', flags: ['session', 'add', 'remove'], load: async () => (await issueCommands()).issueAssign },
   'issue intake': { effect: 'write', flags: ['session', 'priority', 'due', 'goals'], load: async () => (await issueIntakeCommands()).issueIntake },
@@ -1407,9 +1407,10 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       the issues of one of the team's repositories whose text holds the words, best match first, at
       most 30 of each kind, through its tracker's own search: open issues unless --state, --kind say
       otherwise; fails when the tracker has no search
-  issue show <owner/name#n>   one issue or pull request of the team's repositories as its tracker
-      holds it now: state, kind, title, labels, assignees, author and body, and a flag for each
-      thing an outsider's text hides, offers or presses for
+  issue show <owner/name#n> [--comments]   one issue or pull request of the team's repositories as
+      its tracker holds it now: state, kind, title, labels, assignees, author and body, and a flag
+      for each thing an outsider's text hides, offers or presses for; --comments adds its comments,
+      oldest first, each read the same way
   issue open --repo <owner/name> --title <text> --body-file <path> [--label <label,...>]
       opens one issue on one of the team's repositories, adding no task: each label must already be
       the repository's, and the title and body pass the checks of every issue teamrig opens; one

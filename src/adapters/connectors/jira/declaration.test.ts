@@ -8,6 +8,7 @@ const TRACKER_ROWS: Readonly<Record<string, Support['kind']>> = {
   'tracker.issue-import': 'partial',
   'tracker.issue-read': 'partial',
   'tracker.thread-read': 'unsupported',
+  'tracker.comment-reads': 'partial',
   'tracker.accept-label': 'unsupported',
   'tracker.watch': 'partial',
   'tracker.issue-open': 'partial',

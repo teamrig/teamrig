@@ -14,6 +14,7 @@ export const declaration: ConnectorDeclaration = {
     'tracker.issue-import': NONE,
     'tracker.issue-read': NONE,
     'tracker.thread-read': NONE,
+    'tracker.comment-reads': NONE,
     'tracker.accept-label': NONE,
     'tracker.watch': NONE,
     'tracker.issue-open': NONE,

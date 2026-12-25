@@ -859,9 +859,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       the issues of one of the team's repositories whose text holds the words, best match first, at
       most 30 of each kind, through its tracker's own search: open issues unless --state, --kind say
       otherwise; fails when the tracker has no search
-  issue show <owner/name#n>   one issue or pull request of the team's repositories as its tracker
-      holds it now: state, kind, title, labels, assignees, author and body, and a flag for each
-      thing an outsider's text hides, offers or presses for
+  issue show <owner/name#n> [--comments]   one issue or pull request of the team's repositories as
+      its tracker holds it now: state, kind, title, labels, assignees, author and body, and a flag
+      for each thing an outsider's text hides, offers or presses for; --comments adds its comments,
+      oldest first, each read the same way
   issue open --repo <owner/name> --title <text> --body-file <path> [--label <label,...>]
       opens one issue on one of the team's repositories, adding no task: each label must already be
       the repository's, and the title and body pass the checks of every issue teamrig opens; one

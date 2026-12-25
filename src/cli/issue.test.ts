@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { JsonRecord } from '../core/guards.ts';
-import { isAreaLabelCreate, isCommentEdit, isIssueAssign, isIssueAssigneeRead, isIssueBodyEdit, isIssueClose, isIssueComment, isIssueCreate, isIssueRead, isIssueReopen, isIssueSearch, isIssueTransfer, isIssueUnassign, issueSearchArgs, isLabelAdd, isLabelFileRead, isLabelRead, isLabelRemove, isUserRead, labelCreateArgs } from '../adapters/connectors/github/gh.ts';
+import { isAreaLabelCreate, isCommentEdit, isCommentsRead, isIssueAssign, isIssueAssigneeRead, isIssueBodyEdit, isIssueClose, isIssueComment, isIssueCreate, isIssueRead, isIssueReopen, isIssueSearch, isIssueTransfer, isIssueUnassign, issueSearchArgs, isLabelAdd, isLabelFileRead, isLabelRead, isLabelRemove, isUserRead, labelCreateArgs } from '../adapters/connectors/github/gh.ts';
 import { areaLabelSpec } from '../issues/managed-labels.ts';
 import { APP, CliHarness, EVENTS_PATH, TEAM, teamStamped } from '../testing/cli-harness.ts';
 import { FakeCredentials } from '../testing/fake-credentials.ts';
@@ -813,6 +813,17 @@ describe('teamrig issue search and issue show (T4860)', () => {
     const result = await new CliHarness(GITHUB_TEAM).run(['issue', 'show', 'acme/web#7'], { ...AS_LEAD, gh });
     assert.ok(result.stdout.includes('AUTHOR outside the team: octocat'), result.stdout.join('\n'));
     assert.deepEqual(result.stdout.filter((line) => line.startsWith('FLAG ')), ['FLAG body repository: names a repository the team does not use: github.com/evil/tool']);
+  });
+
+  it('show --comments adds the comments of the thread by their allowlisted read, and show alone reads none', async () => {
+    const comments = [commentNode('2030-01-01T09:00:00Z', 'NONE', 'User', { login: 'ada', body: 'It fails here too' })];
+    const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { title: 'Login fails', comments })]);
+    const result = await new CliHarness(GITHUB_TEAM).run(['issue', 'show', 'acme/web#7', '--comments'], { ...AS_LEAD, gh });
+    assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+    assert.deepEqual(result.stdout.slice(-4), ['COMMENTS 1', 'COMMENT 1 2030-01-01T09:00:00Z outside the team: ada', '  It fails here too', 'COMMENT 1 ENDS']);
+    assert.equal(gh.ran.filter((request) => isCommentsRead(request.args)).length, 1);
+    await new CliHarness(GITHUB_TEAM).run(['issue', 'show', 'acme/web#7'], { ...AS_LEAD, gh });
+    assert.equal(gh.ran.filter((request) => isCommentsRead(request.args)).length, 1);
   });
 
   it('show exits 1 on an item GitHub does not hold', async () => {

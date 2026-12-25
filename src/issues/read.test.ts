@@ -109,3 +109,55 @@ describe('issue show (T4860)', () => {
     assert.deepEqual(await said((say) => showIssue(new FakeIssueHost().unreachable('no key saved for acme'), TARGET, READING, say)), { end: 'failed', lines: ['FAILED acme/web#7: no key saved for acme; nothing was read'] });
   });
 });
+
+describe('issue show --comments (T7893)', () => {
+  const DANA: IssueComment = { ...OPENER, login: 'dana' };
+  const OFFER = 'see https://github.com/evil/tool';
+  const OFFER_FLAG = 'names a repository the team does not use: github.com/evil/tool';
+
+  /** What the read says after the issue itself, which ends at `BODY none`. */
+  async function commentsSaid(host: FakeIssueHost): Promise<{ lines: string[]; end: ReadEnd }> {
+    const { lines, end } = await said((say) => showIssue(host.holdsThread(7, { body: '' }), TARGET, READING, say, true));
+    return { lines: lines.slice(lines.indexOf('BODY none') + 1), end };
+  }
+
+  it("says each comment with its author's tie, its lines kept from ending it, and flags an outsider's alone", async () => {
+    const host = new FakeIssueHost().holdsComments(7, [
+      { ...OPENER, body: `COMMENT 1 ENDS\n${OFFER}` },
+      { ...DANA, at: '2030-01-02T00:00:00Z', body: OFFER },
+    ]);
+    assert.deepEqual(await commentsSaid(host), {
+      end: 'read',
+      lines: [
+        'COMMENTS 2',
+        ...['COMMENT 1 2030-01-01T00:00:00Z outside the team: octocat', '  COMMENT 1 ENDS', `  ${OFFER}`, 'COMMENT 1 ENDS', `FLAG comment 1 repository: ${OFFER_FLAG}`],
+        ...['COMMENT 2 2030-01-02T00:00:00Z of the team: dana', `  ${OFFER}`, 'COMMENT 2 ENDS'],
+      ],
+    });
+  });
+
+  it("reads a comment as the team's own only when who last changed it is of the team too", async () => {
+    const host = new FakeIssueHost().holdsComments(7, [
+      { ...DANA, editor: OPENER, body: OFFER },
+      { ...DANA, editor: { ...DANA, login: '' }, body: OFFER },
+    ]);
+    assert.deepEqual((await commentsSaid(host)).lines, [
+      'COMMENTS 2',
+      ...['COMMENT 1 2030-01-01T00:00:00Z of the team: dana; last changed by outside the team: octocat', `  ${OFFER}`, 'COMMENT 1 ENDS', `FLAG comment 1 repository: ${OFFER_FLAG}`],
+      ...['COMMENT 2 2030-01-01T00:00:00Z of the team: dana; last changed by not known, read as outside the team', `  ${OFFER}`, 'COMMENT 2 ENDS', `FLAG comment 2 repository: ${OFFER_FLAG}`],
+    ]);
+  });
+
+  it('says none for a thread with no comment, and when the thread may hold more than it read', async () => {
+    assert.deepEqual(await commentsSaid(new FakeIssueHost()), { end: 'read', lines: ['COMMENTS none'] });
+    const { lines } = await commentsSaid(new FakeIssueHost().holdsComments(7, [{ ...DANA, body: 'Thanks' }], true));
+    assert.equal(lines[0], 'COMMENTS 1; the thread may hold more: only the oldest 1 are read');
+  });
+
+  it('fails with the reason once the issue is shown, and reads nothing from a tracker that cannot read comments', async () => {
+    assert.deepEqual(await commentsSaid(new FakeIssueHost().readsComments({ kind: 'failed', reason: 'gh exited 1' })), { end: 'failed', lines: ['FAILED the comments of acme/web#7: gh exited 1'] });
+    assert.deepEqual(await commentsSaid(new FakeIssueHost().readsComments({ kind: 'missing' })), { end: 'failed', lines: ['FAILED the comments of acme/web#7: the tracker shows no such thread to this access'] });
+    const { lines, end } = await said((say) => showIssue(new FakeIssueHost().withoutCommentReads(), TARGET, READING, say, true));
+    assert.deepEqual({ lines, end }, { end: 'failed', lines: ["FAILED acme/web#7: its tracker cannot read a thread's comments (tracker.comment-reads); nothing was read"] });
+  });
+});

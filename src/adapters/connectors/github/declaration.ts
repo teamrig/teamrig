@@ -42,6 +42,7 @@ export const declaration: ConnectorDeclaration = {
     'tracker.issue-import': provedOnWindows('tracker.issue-import'),
     'tracker.issue-read': SUPPORTED,
     'tracker.thread-read': SUPPORTED,
+    'tracker.comment-reads': SUPPORTED,
     'tracker.accept-label': SUPPORTED,
     'tracker.watch': provedOnWindows('tracker.watch'),
     'tracker.issue-open': SUPPORTED,

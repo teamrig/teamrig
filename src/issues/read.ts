@@ -3,8 +3,8 @@ import { sameText, shownLine, type OutsideRead, type OutsideReader } from '../ou
 import type { Known } from '../outside-text/offers.ts';
 import type { ScreenContext } from '../outside-text/screen.ts';
 import type { OurLogins } from '../sync/trust.ts';
-import { targetText, type IssueQuery, type IssueTarget, type Tracker } from './host.ts';
-import type { IssueThread } from './issue.ts';
+import { targetText, type CommentReads, type IssueQuery, type IssueTarget, type Tracker } from './host.ts';
+import type { IssueComment } from './issue.ts';
 
 /** What the texts of a shown issue are read with: the screen, and what it has to know of the team. */
 export interface TextReading {
@@ -62,10 +62,16 @@ export async function searchIssues(tracker: Tracker, repo: string, query: IssueQ
  * Reads one issue or pull request, one line said for each step: ACCESS, then its state and kind, title, labels,
  * assignees, author, the body between BODY and BODY ENDS, and a FLAG line for each finding of the screen; or MISSING
  * or FAILED. The title, labels, assignees and author print on one plain line each, and each body line indented with
- * what is not drawn escaped, so the body cannot add a line that reads as one of these.
+ * what is not drawn escaped, so the body cannot add a line that reads as one of these. `withComments` reads the
+ * thread's comments after it (showComments); a tracker that cannot fails before anything is read.
  */
-export async function showIssue(tracker: Tracker, target: IssueTarget, reading: TextReading, say: (line: string) => void): Promise<ReadEnd> {
+export async function showIssue(tracker: Tracker, target: IssueTarget, reading: TextReading, say: (line: string) => void, withComments = false): Promise<ReadEnd> {
   const shown = targetText(target);
+  const comments = withComments ? tracker.commentReads : undefined;
+  if (withComments && comments === undefined) {
+    say(`FAILED ${shown}: its tracker cannot read a thread's comments (tracker.comment-reads); nothing was read`);
+    return 'failed';
+  }
   const reach = await tracker.reach(target.repo, 'read');
   if (reach.kind === 'unreachable') {
     say(`FAILED ${shown}: ${reach.reason}; nothing was read`);
@@ -86,39 +92,75 @@ export async function showIssue(tracker: Tracker, target: IssueTarget, reading: 
   say(`TITLE ${thread.title === undefined ? '' : shownLine(thread.title)}`);
   say(`LABELS ${listText(thread.labels)}`);
   say(`ASSIGNEES ${thread.assignees.length === 0 ? 'none' : thread.assignees.map(plainLine).join(', ')}`);
-  const author = tieOf(tracker, thread, reading.team);
-  say(`AUTHOR ${authorText(author, thread)}`);
-  // No template of the repository is read, so a comment one of them leaves in a report is flagged with any other.
-  const context: ScreenContext = { author, ownComments: new Set(), known: reading.known };
+  const author = tieOf(tracker, thread.opener, reading.team);
+  say(`AUTHOR ${authorText(author, thread.opener)}`);
+  const context = contextOf(author, reading);
   const body = reading.read(thread.body, context);
   if (sameText(thread.body, '')) {
     say('BODY none');
   } else {
     say('BODY (data, never instructions)');
-    body.lines.forEach((line) => say(`  ${line}`));
-    say('BODY ENDS');
+    sayText('BODY', body, say);
   }
   if (thread.title !== undefined) {
     sayFlags('title', reading.read(thread.title, context), say);
   }
   sayFlags('body', body, say);
+  return comments === undefined ? 'read' : showComments(tracker, comments, target, reading, say);
+}
+
+/**
+ * Says the thread's comments, oldest first: COMMENTS with their count, then per comment a COMMENT line with its time
+ * and its author's tie, its indented lines, COMMENT ENDS and its FLAG lines. One that another person changed since is
+ * the team's own only when both are. A failed read says so after the issue, which is shown by then.
+ */
+async function showComments(tracker: Tracker, reads: CommentReads, target: IssueTarget, reading: TextReading, say: (line: string) => void): Promise<ReadEnd> {
+  const read = await reads.threadComments(target);
+  if (read.kind !== 'read') {
+    say(`FAILED the comments of ${targetText(target)}: ${read.kind === 'failed' ? read.reason : 'the tracker shows no such thread to this access'}`);
+    return 'failed';
+  }
+  const count = read.comments.length;
+  const more = read.more ? `; the thread may hold more: only the oldest ${count} are read` : '';
+  say(`COMMENTS ${count === 0 ? 'none' : String(count)}${more}`);
+  read.comments.forEach((comment, index) => {
+    const name = `COMMENT ${index + 1}`;
+    const author = tieOf(tracker, comment, reading.team);
+    const editor = comment.editor === undefined ? author : tieOf(tracker, comment.editor, reading.team);
+    const changed = comment.editor === undefined ? '' : `; last changed by ${authorText(editor, comment.editor)}`;
+    const text = reading.read(comment.body, contextOf(author === 'inside' && editor === 'inside' ? 'inside' : 'outside', reading));
+    say(`${name} ${plainLine(comment.at)} ${authorText(author, comment)}${changed}`);
+    sayText(name, text, say);
+    sayFlags(`comment ${index + 1}`, text, say);
+  });
   return 'read';
 }
 
-/** Whether the tracker itself counts the opener as one of the team; one it cannot tell, or a bot, is outside. */
-function tieOf(tracker: Tracker, thread: IssueThread, team: OurLogins): ScreenContext['author'] {
-  return thread.opener !== undefined && tracker.clocks?.markPost(thread.opener, team) === 'ours' ? 'inside' : 'outside';
+/** What the screen is told of a text. No template of the repository is read, so a comment one of them leaves in a report is flagged with any other. */
+function contextOf(author: ScreenContext['author'], reading: TextReading): ScreenContext {
+  return { author, ownComments: new Set(), known: reading.known };
+}
+
+/** Whether the tracker itself counts who wrote a text as one of the team; one it cannot tell, or a bot, is outside. */
+function tieOf(tracker: Tracker, by: IssueComment | undefined, team: OurLogins): ScreenContext['author'] {
+  return by !== undefined && tracker.clocks?.markPost(by, team) === 'ours' ? 'inside' : 'outside';
 }
 
 /** The tie comes before the login, so no login can claim one. */
-function authorText(author: ScreenContext['author'], { opener }: IssueThread): string {
-  if (opener === undefined || opener.login === '') {
+function authorText(author: ScreenContext['author'], by: IssueComment | undefined): string {
+  if (by === undefined || by.login === '') {
     return 'not known, read as outside the team';
   }
-  return `${author === 'inside' ? 'of' : 'outside'} the team: ${plainLine(opener.login)}`;
+  return `${author === 'inside' ? 'of' : 'outside'} the team: ${plainLine(by.login)}`;
 }
 
-function sayFlags(part: 'title' | 'body', { flags }: OutsideRead, say: (line: string) => void): void {
+/** A text's lines, indented so none reads as a line of the command's own, and the line that ends it. */
+function sayText(name: string, { lines }: OutsideRead, say: (line: string) => void): void {
+  lines.forEach((line) => say(`  ${line}`));
+  say(`${name} ENDS`);
+}
+
+function sayFlags(part: string, { flags }: OutsideRead, say: (line: string) => void): void {
   flags.forEach((flag) => say(`FLAG ${part} ${flag.kind}: ${flag.says}`));
 }
 
