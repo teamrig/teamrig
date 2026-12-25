@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { TempRepo } from '../../tools/lib/temp-repo.ts';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { constants, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { NODE_PRIORITIES, STEP_PRIORITY } from './priority.ts';
 import { gitEnvironment, outcome, queriesBy, query, queryBytes, queryLine, runGit, unansweredIn, unansweredOf, type GitRun, type GitRunner } from './git-run.ts';
 
 describe('git hardening (T6144)', () => {
@@ -101,6 +102,27 @@ describe('runGit and its readers', () => {
       repo.remove();
     }
   });
+});
+
+describe('git priority under a lowered step (T7966)', () => {
+  // POSIX lets no process without privilege raise a priority, so there git keeps its step's.
+  if (process.platform === 'win32') {
+    it('runs runGit and queryBytes at normal priority, and leaves the step below normal', () => {
+      const repo = new TempRepo('git-run-priority').init();
+      const own = NODE_PRIORITIES.of(process.pid);
+      const print = ['-c', 'alias.priority=!node -p "os.getPriority()"', 'priority'];
+      NODE_PRIORITIES.set(process.pid, STEP_PRIORITY);
+      try {
+        const normal = String(constants.priority.PRIORITY_NORMAL);
+        assert.equal(runGit(repo.dir, print, 60_000).stdout.trim(), normal);
+        assert.equal(queryBytes(repo.dir, print, '', 1024, 60_000)?.toString('utf8').trim(), normal);
+        assert.equal(NODE_PRIORITIES.of(process.pid), STEP_PRIORITY);
+      } finally {
+        NODE_PRIORITIES.set(process.pid, own);
+        repo.remove();
+      }
+    });
+  }
 });
 
 describe('unansweredOf (T3368)', () => {
