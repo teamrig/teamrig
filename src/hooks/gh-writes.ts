@@ -109,6 +109,14 @@ export function flagOf(text: string): { readonly name: string; readonly value: s
   return text.length > 2 ? { name: text.slice(0, 2), value: text.slice(2) } : { name: text, value: undefined };
 }
 
+/**
+ * What one flag word of a `gh api` call sets, past the switches a word of short flags may start with: `-i` and `-h`
+ * are api's only short flags with no value, so `-iXPATCH` sets `-X` (T7103).
+ */
+export function apiFlagOf(text: string): { readonly name: string; readonly value: string | undefined } {
+  return flagOf(text.replace(/^-[ih]+(?=[^ih])/u, '-'));
+}
+
 /** The words of a `gh api` call, as gh reads them. */
 interface ApiCall {
   readonly endpoint: ShellWord | undefined;
@@ -135,7 +143,7 @@ function apiCallOf(words: readonly ShellWord[]): ApiCall {
       endpoint ??= word;
       continue;
     }
-    const flag = flagOf(word.text);
+    const flag = apiFlagOf(word.text);
     if (!API_VALUE_FLAGS.has(flag.name)) {
       continue;
     }
@@ -267,16 +275,36 @@ export function repoInWord(text: string): string | undefined {
   return named === null ? undefined : repoFromParts(named[1], named[2]);
 }
 
+/** What a call's `-R`/`--repo` flags name: the repositories, the hosts their values name, and whether one is given. */
+export interface RepoFlags {
+  readonly kind: 'flags';
+  readonly repos: readonly string[];
+  readonly hosts: readonly string[];
+  readonly given: boolean;
+}
+
+/** Why a call's `-R` flags name no repository: `invalid` when gh refuses the value too, `unread` when gh may read a repository there that teamrig cannot. */
+export interface RepoFlagsFault {
+  readonly kind: 'invalid' | 'unread';
+  readonly why: string;
+}
+
 /**
- * The repositories a call's words name through `-R`/`--repo`, the hosts those values name, and whether one is given;
- * undefined when a value names none.
+ * A word of short flags with an `R` past its first letter (`-wR`). Which short flags take a value differs per command,
+ * so the `R` may be `-R` or part of a value (`-tREADME`).
  */
-export function repoFlagsOf(words: readonly ShellWord[]): { readonly repos: string[]; readonly hosts: string[]; readonly given: boolean } | undefined {
+const MAY_HOLD_REPO_FLAG = /^-[A-QS-Za-z][A-Za-z]*R/u;
+
+/** The repositories a call's words name through `-R`/`--repo`, or why they cannot be told. */
+export function repoFlagsOf(words: readonly ShellWord[]): RepoFlags | RepoFlagsFault {
   const repos: string[] = [];
   const hosts: string[] = [];
   let given = false;
   for (let index = 0; index < words.length; index += 1) {
     const word = words[index];
+    if (word !== undefined && MAY_HOLD_REPO_FLAG.test(word.text)) {
+      return { kind: 'unread', why: `\`${word.text}\` may hold \`-R\` among other short flags; write \`-R <owner>/<name>\`, and a flag's value, as words of their own` };
+    }
     const flag = word === undefined ? undefined : flagOf(word.text);
     if (flag === undefined || (flag.name !== '-R' && flag.name !== '--repo')) {
       continue;
@@ -285,7 +313,7 @@ export function repoFlagsOf(words: readonly ShellWord[]): { readonly repos: stri
     index += flag.value === undefined ? 1 : 0;
     const value = text === undefined ? undefined : repoValueOf(text);
     if (value === undefined) {
-      return undefined;
+      return { kind: 'invalid', why: 'its `-R` value names no repository' };
     }
     repos.push(value.repo);
     if (value.host !== undefined) {
@@ -293,7 +321,7 @@ export function repoFlagsOf(words: readonly ShellWord[]): { readonly repos: stri
     }
     given = true;
   }
-  return { repos, hosts, given };
+  return { kind: 'flags', repos, hosts, given };
 }
 
 /** A write of a group that acts on one repository, placed by its words. */
@@ -305,8 +333,8 @@ function repoWriteOf(group: string, what: string, words: readonly ShellWord[]): 
     return { kind: 'unplaced', what, why: 'it writes on an organization or user, outside any one repository' };
   }
   const flags = repoFlagsOf(words);
-  if (flags === undefined) {
-    return { kind: 'unplaced', what, why: 'its `-R` value names no repository' };
+  if (flags.kind !== 'flags') {
+    return { kind: 'unplaced', what, why: flags.why };
   }
   const named = words.flatMap((word) => {
     const repo = word.text.startsWith('-') ? undefined : repoInWord(word.text);

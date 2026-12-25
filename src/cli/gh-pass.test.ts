@@ -174,6 +174,38 @@ describe('ghPass: the key of the owner a gh call reaches (T4897)', () => {
     assert.deepEqual(await ghPass(['issue', 'view', '7', '-R', 'globex/api'], unknown.ports), { kind: 'ran', ok: true });
   });
 
+  it('leaves a command that starts git to git, before any key is read (T7103)', async () => {
+    for (const [line, route] of [
+      ['pr checkout 5 -R globex/api', /git fetch origin pull/u],
+      ['pr -R globex/api co 5', /git fetch origin pull/u],
+      ['co 5', /git fetch origin pull/u],
+      ['repo clone globex/api', /git clone https:/u],
+      ['repo sync globex/api', /merge-upstream/u],
+      ['repo fork globex/api --clone', /forks/u],
+      ['repo create globex/new --push', /orgs\/<owner>\/repos/u],
+      ['gist clone abc', /gist\.github\.com/u],
+      ['issue develop 7 -R globex/api', /git switch -c/u],
+      ['pr create -R globex/api --title x', /pulls -f title/u],
+      ['pr merge 5 -R globex/api -sd', /without `-d`/u],
+      ['pr close 5 -R globex/api --delete-branch=true', /without `-d`/u],
+    ] as const) {
+      const { programs, credentials, ports } = setup({ github: { kind: 'none' } });
+      assert.match(refusalOf(await ghPass(line.split(' '), ports)), route, line);
+      assert.equal(programs.ghRuns().length, 0, line);
+      assert.deepEqual(credentials.reads, [], line);
+    }
+    for (const line of ['pr merge 5 -R globex/api --squash --admin', 'pr close 5 -R globex/api', 'pr diff 5 -R globex/api']) {
+      assert.deepEqual(await ghPass(line.split(' '), setup().ports), { kind: 'ran', ok: true }, line);
+    }
+  });
+
+  it('refuses a word of short flags that may hold -R, before any key is read (T7103)', async () => {
+    const { programs, credentials, ports } = setup();
+    assert.match(refusalOf(await ghPass(['pr', 'view', '5', '-wR', 'globex/api'], ports)), /may hold `-R`/u);
+    assert.equal(programs.requests.length, 0);
+    assert.deepEqual(credentials.reads, []);
+  });
+
   it('refuses an owner with no saved key, never falling back to the gh login', async () => {
     const { programs, ports } = setup();
     assert.match(refusalOf(await ghPass(['repo', 'view', 'initech/app'], ports)), /no token for initech/u);

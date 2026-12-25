@@ -108,6 +108,24 @@ describe('ghCallOf: writes placed on a repository (T3002)', () => {
   });
 });
 
+describe('ghCallOf: words of several short flags (T7103)', () => {
+  it('reads the method and body of a gh api call past its switches', () => {
+    assert.deepEqual(callOf('api -iXPATCH repos/a/b/issues/7'), write('gh api PATCH repos/a/b/issues/7', ['a/b'], false));
+    assert.deepEqual(callOf('api -iX DELETE repos/a/b/issues/7'), write('gh api DELETE repos/a/b/issues/7', ['a/b'], false));
+    assert.deepEqual(callOf('api -if title=x repos/a/b/issues'), write('gh api POST repos/a/b/issues', ['a/b'], false));
+    assert.deepEqual(callOf('api -i repos/a/b/issues'), READ);
+  });
+
+  it('cannot place a write whose short flags may hold -R, and places one whose flags hold none', () => {
+    for (const flag of ['-wR', '-sdR', '-tREADME']) {
+      const why = `\`${flag}\` may hold \`-R\` among other short flags; write \`-R <owner>/<name>\`, and a flag's value, as words of their own`;
+      assert.deepEqual(callOf(`pr merge 3 ${flag} acme/web`), { kind: 'unplaced', what: 'gh pr merge', why }, flag);
+    }
+    assert.deepEqual(callOf('pr merge 3 -dr -Racme/web'), write('gh pr merge', ['acme/web'], false));
+    assert.deepEqual(ghCallOf([...words('issue comment 7 --body'), { text: '- Readme', dynamic: false }]), write('gh issue comment', [], true));
+  });
+});
+
 describe('ghCallOf: writes it cannot place (T3002)', () => {
   it('cannot place a write with a word only known when it runs, or a -R that names no repository', () => {
     assert.deepEqual(callOf('issue comment 7 --body $MSG'), { kind: 'unplaced', what: 'gh issue comment', why: 'a word only known when it runs may name another repository' });

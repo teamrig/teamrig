@@ -101,6 +101,17 @@ describe('ghReadRefusals: a read on a team owner (T4896)', () => {
     }
   });
 
+  it('names git, not teamrig gh, for a read that starts git (T7103)', () => {
+    assert.ok(refusal('gh pr checkout 3').endsWith('It starts git, so run git itself, which takes the key the team saved: `git fetch origin pull/<number>/head`, then `git switch --detach FETCH_HEAD`.'));
+    assert.ok(refusal('gh repo clone acme/web', FORK).endsWith('`git clone https://github.com/<owner>/<name>.git`.'));
+    assert.deepEqual(refusals('gh repo clone someone/fork', FORK), []);
+  });
+
+  it('refuses a read whose short flags may hold -R, as it cannot tell the repository (T7103)', () => {
+    assert.match(refusal('gh pr list -wR acme/web', FORK), /the guard cannot tell which it is/u);
+    assert.deepEqual(refusals('$NPM run list -xR', FORK), []);
+  });
+
   it('lets every read pass on a team whose GitHub repositories are none or unknown', () => {
     for (const github of [{ kind: 'none' }, { kind: 'unknown', why: 'the team config did not load' }] as const) {
       assert.deepEqual(refusals('gh issue view 7 -R acme/web', { ...TEAM, github }), [], github.kind);

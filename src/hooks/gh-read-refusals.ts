@@ -1,5 +1,6 @@
 import type { LineRuns } from '../package-guard/programs.ts';
 import type { ShellDialect, ShellWord } from '../push-guard/tokenizer.ts';
+import { ghGitRunOf } from './gh-git-runs.ts';
 import { ghReachOf, ownerOfRepo } from './gh-reach.ts';
 import { folderReposOf, placementInDoubt, teamrigIssueCall, type GhWriteEnv } from './gh-write-refusals.ts';
 import { ghCallOf, ghCommandSlotOf, mayBeGhCall } from './gh-writes.ts';
@@ -69,6 +70,9 @@ function teamOwnersOf(read: GhRead, teamOwners: ReadonlySet<string>, folder: () 
   if (read.opaque) {
     return [];
   }
+  if (reach.kind === 'unread') {
+    return undefined;
+  }
   const repos = folder();
   return repos === undefined ? undefined : [...new Set(repos.map(ownerOfRepo))].filter((owner) => teamOwners.has(owner));
 }
@@ -87,6 +91,10 @@ function readRefusalOf(read: GhRead, teamOwners: ReadonlySet<string>, folder: ()
   }
   if (hit.length === 0) {
     return undefined;
+  }
+  const gitRun = ghGitRunOf(read.args);
+  if (gitRun !== undefined) {
+    return `\`${what}\` reads ${hit.join(', ')}'s repositories with this machine's own gh login, which may be another project's key. It starts git, so run git itself, which takes the key the team saved: ${gitRun.instead}.`;
   }
   return `\`${what}\` reads ${hit.join(', ')}'s repositories with this machine's own gh login, which may be another project's key. Run it on the key the team saved for ${hit.join(', ')}: ${route}.`;
 }
