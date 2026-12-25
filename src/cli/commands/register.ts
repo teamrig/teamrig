@@ -91,6 +91,7 @@ import { hostSessionRunOf } from '../session-process.ts';
 import { resetExpiryWarnings } from '../reset-expiry-check.ts';
 import { idlePassWarnings } from '../idle-pass-check.ts';
 import { restoreLauncherWarnings } from '../launcher-record-check.ts';
+import { hiddenStartWarnings } from '../hidden-start-check.ts';
 import { runawayWarnings } from '../runaway-check.ts';
 import { secretGuardOffWarnings } from '../secret-guard-off-check.ts';
 import { hookDriftWarnings } from '../hook-drift-check.ts';
@@ -1443,7 +1444,8 @@ function withOverLimit(sections: readonly CheckSection[], fit: WeekFit): CheckSe
  * src/cli/five-hour-check.ts), a reset grant about to expire unused (RESET-EXPIRING, src/cli/reset-expiry-check.ts),
  * each GitHub thread past its answer target (GH-LATE, src/cli/github-late-check.ts), each part of this machine that
  * starts the restore and starts a file gone or something install did not set up (RESTORE-DEAD, RESTORE-STRAY,
- * src/cli/launcher-record-check.ts), each of its tabs held on a permission prompt (PROMPT-HELD,
+ * src/cli/launcher-record-check.ts), each hidden start whose caller was gone before it ended (START-LOST,
+ * src/cli/hidden-start-check.ts), each of its tabs held on a permission prompt (PROMPT-HELD,
  * src/cli/prompt-hold-page.ts), each file of its state or inbox near the task pane's read limit (LOG-SIZE,
  * src/cli/log-size-check.ts), each outside terminal host whose files no longer match its pin (HOST-CHANGED,
  * src/cli/host-changed-check.ts), a team past its tab cap (OVER-CAP, src/cli/tab-cap-check.ts), each process on this
@@ -1555,6 +1557,7 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   const late = await githubLateWarnings(runtime.files, own.paths, zone, now.getTime(), own.config.replies, teamOwnerFirst(own.config));
   const areas = await areaLabelWarnings(runtime.files, own.paths, own.config.github.areaOwners);
   const restore = await restoreLauncherWarnings(runtime.files, resolveKitHome(runtime.env, runtime.userHome));
+  const lostStarts = await hiddenStartWarnings(runtime.files, resolveKitHome(runtime.env, runtime.userHome), now.getTime());
   const holds = await promptHoldWarnings(runtime, own.paths, zone, new SecretScanner(own.config.register.secretPatterns), now.getTime());
   const logs = await logSizeWarnings(runtime.files, own.paths);
   const changedHosts = await hostChangedWarnings(own.config.terminalHosts, hostPinChanges(terminalHostsDir(own.paths.kitHome, own.team), async (path) => await runtime.fileBytes.read(path)));
@@ -1574,7 +1577,7 @@ export async function checkReport(args: ParsedArgs, runtime: CliRuntime): Promis
   const roles = oversightRoleWarnings(loaded.tree, own.team, own.config.hiring.policy);
   const chat = chatConfigWarnings(own.team, own.config.chat, own.config.connectors, await teamChatConnectors(own.config));
   const lead = own.config.roles.lead;
-  const cover = coverUnowned([...unowned, ...idle, ...hooks, ...leftover, ...stamps, ...off, ...ownerGate, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...runaway, ...stalled, ...roles, ...chat], own.snapshot.state.tasks.values(), runtime.userHome);
+  const cover = coverUnowned([...unowned, ...idle, ...hooks, ...leftover, ...stamps, ...off, ...ownerGate, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...lostStarts, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...runaway, ...stalled, ...roles, ...chat], own.snapshot.state.tasks.values(), runtime.userHome);
   return { sections, scope, skills, skillsDir: own.paths.skills, hires, duties, held, unowned: cover.unowned, covered: cover.covered, lead, decisions };
 }
 

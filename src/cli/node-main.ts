@@ -34,6 +34,7 @@ import { CONNECTOR_RUN_MAX_BYTES, CONNECTOR_RUN_TIMEOUT_MS } from '../plugin-api
 import { GIT_PULLS } from '../sync/pull-conflicts.ts';
 import { GIT_TASK_FILES } from '../overlap/task-files-git.ts';
 import { GIT_MERGE, gitVersionIn } from '../merge/git.ts';
+import { recordingHiddenStarts } from '../open/hidden-starts.ts';
 import { nodeProcesses } from '../open/processes.ts';
 import { LOOKUP_TIMEOUT_MS, nodeSessionProcesses } from '../open/session-processes.ts';
 import { nodeStepHandoff } from '../open/step-handoff.ts';
@@ -187,7 +188,13 @@ export async function nodeRuntimeOf(entry: NodeEntry, context: NodeProcessContex
     platform: process.platform,
     host,
     shippedHosts,
-    processes: nodeProcesses(),
+    processes: recordingHiddenStarts(nodeProcesses(), {
+      files: nodeFiles(realSleep),
+      kitHome: resolveKitHome(env, homedir()),
+      clock: systemClock,
+      script: entry.script,
+      newId: randomUUID,
+    }),
     stepHandoff: nodeStepHandoff(env),
     terminalModes: nodeTerminalModes(process.stdout),
     overlay: {
