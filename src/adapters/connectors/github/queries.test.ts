@@ -16,6 +16,8 @@ import {
   LIST_QUERIES,
   OPEN_ISSUES_QUERY,
   openPageArgs,
+  OWN_ISSUE_QUERY,
+  ownIssueArgs,
   PULL_PAGE_SIZE,
   OPEN_PULLS_QUERY,
   PULL_REQUESTS_QUERY,
@@ -113,6 +115,16 @@ describe('the shipped queries', () => {
     for (const [query, variables] of QUERY_VARIABLES) {
       const declared = [...query.matchAll(/\$(\w+):/g)].map((match) => match[1]);
       assert.deepEqual(declared, [...variables]);
+    }
+  });
+});
+
+describe('ownIssueArgs', () => {
+  it("sends the one-issue query, which only reads, with the issue's page as a raw field (T7793)", () => {
+    assert.deepEqual(ownIssueArgs('acme/web', 7), ['api', 'graphql', '-f', `query=${OWN_ISSUE_QUERY}`, '-f', 'url=https://github.com/acme/web/issues/7']);
+    assert.doesNotMatch(OWN_ISSUE_QUERY, /mutation/i);
+    for (const field of ['lastEditedAt', 'LabeledEvent', 'RenamedTitleEvent', 'repository { nameWithOwner }']) {
+      assert.ok(OWN_ISSUE_QUERY.includes(field), field);
     }
   });
 });

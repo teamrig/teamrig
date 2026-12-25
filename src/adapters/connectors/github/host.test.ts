@@ -919,6 +919,16 @@ describe('GitHubIssueHost', () => {
     assert.deepEqual(await hostWith(odd).renames.repoName('acme/web', 'acme/old'), { kind: 'failed', reason: 'gh printed no repository name for acme/old' });
   });
 
+  it('reads one issue alone with the saved token, and with no token saved fails, running no gh (T7793)', async () => {
+    const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { title: 'Fix login' })]);
+    const read = await hostWith(gh).issueReads.issueRead({ repo: 'acme/web', number: 7 });
+    assert.equal(read.kind === 'read' && read.issue.title, 'Fix login');
+    assert.ok(gh.ran.length === 1 && gh.ran.every((request) => isIssueQuery(request.args) && isAllowedGh(request.args)));
+    const unasked = new FakeGh();
+    assert.equal((await hostWith(unasked, new FakeCredentials()).issueReads.issueRead({ repo: 'acme/web', number: 7 })).kind, 'failed');
+    assert.deepEqual(unasked.ran, []);
+  });
+
   it('takes as a repository name only a string of that shape in the printed repository', () => {
     assert.equal(fullNameIn('{"full_name":"Acme/Web","id":1}'), 'Acme/Web');
     for (const stdout of ['', 'not json', 'null', '[]', '{}', '{"full_name":7}', '{"full_name":"acme"}', '{"full_name":"acme/.."}']) {

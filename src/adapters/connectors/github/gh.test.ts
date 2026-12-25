@@ -127,7 +127,7 @@ import {
   viewerReadArgs,
   type IssueNumber,
 } from './gh.ts';
-import { CLOSED_ISSUES_QUERY, closedPageArgs, LIST_PAGE_SIZES, OPEN_ISSUES_QUERY, openPageArgs, PULL_REQUESTS_QUERY, pullPageArgs } from './queries.ts';
+import { CLOSED_ISSUES_QUERY, closedPageArgs, LIST_PAGE_SIZES, OPEN_ISSUES_QUERY, openPageArgs, OWN_ISSUE_QUERY, ownIssueArgs, PULL_REQUESTS_QUERY, pullPageArgs } from './queries.ts';
 
 /** A first page of acme/web's open issues: a command line the runner starts. */
 const READ = openPageArgs({ owner: 'acme', name: 'web', after: undefined });
@@ -182,6 +182,16 @@ describe('isIssueQuery', () => {
     assert.equal(isIssueQuery([...OPEN, '-f', 'owner=acme', '-f', 'owner=evil']), false);
     assert.equal(isIssueQuery([...OPEN, '-f', `query=${OPEN_ISSUES_QUERY}`]), false);
     assert.equal(isIssueQuery(['api', 'graphql', '-f', `query=${PULL_REQUESTS_QUERY}`, '-f', 'since=2030-01-01T00:00:00Z']), false);
+  });
+
+  it("takes as the one-issue query's url an issue's page on GitHub and nothing else (T7793)", () => {
+    assert.equal(isIssueQuery(ownIssueArgs('acme/web', 7)), true);
+    assert.equal(isIssueQuery(ownIssueArgs('acme/web.js_2', 12)), true);
+    const page = 'https://github.com/acme/web/issues/7';
+    for (const url of ['', 'https://evil.example/acme/web/issues/7', 'http://github.com/acme/web/issues/7', 'https://github.com/acme/web/pull/7', 'https://github.com/acme/../issues/7', 'https://github.com/acme/web/issues/0', `${page}?a=b`, `${page}#c`, `${page}/`, `${page}\n`, ` ${page}`]) {
+      assert.equal(isIssueQuery(['api', 'graphql', '-f', `query=${OWN_ISSUE_QUERY}`, '-f', `url=${url}`]), false, JSON.stringify(url));
+    }
+    assert.equal(isIssueQuery([...OPEN, '-f', `url=${page}`]), false, 'only the one-issue query declares a url');
   });
 
   it('refuses every flag but -f, and a field with no key', () => {

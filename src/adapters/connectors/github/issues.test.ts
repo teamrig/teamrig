@@ -1,10 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { ProgramOutputCapError, type HostIssue, type JsonRecord } from '../../../plugin-api/index.ts';
-import { commentNode, FakeGh, ghIssue, labeledEvent, renamedEvent } from '../../../testing/fake-gh.ts';
+import { commentNode, FakeGh, ghIssue, ghPull, labeledEvent, ownIssueAnswer, renamedEvent } from '../../../testing/fake-gh.ts';
 import { GH_PROGRAM, isIssueQuery, type GhRequest, type GhResult, type GhRunner } from './gh.ts';
-import { createdNumber, issuePageArgs, latestIssues, listIssues, parseIssuePage, readCommentsIn, readPullFilesIn, PULL_PATH_MAX, startFailureText, type IssueListRequest } from './issues.ts';
-import { closedPageArgs, openPageArgs } from './queries.ts';
+import { createdNumber, issuePageArgs, latestIssues, listIssues, parseIssuePage, readCommentsIn, readOwnIssue, readPullFilesIn, PULL_PATH_MAX, startFailureText, type IssueListRequest } from './issues.ts';
+import { closedPageArgs, openPageArgs, ownIssueArgs } from './queries.ts';
 import type { RepoAccess } from './tokens.ts';
 
 const OPEN: IssueListRequest = { repo: 'acme/web', state: 'open', limit: 500 };
@@ -523,5 +523,44 @@ describe('startFailureText', () => {
   it('says gh was stopped for its output, not that it could not start', () => {
     assert.equal(startFailureText(new ProgramOutputCapError(GH_PROGRAM, 4096)), 'gh printed more than 4096 bytes, so teamrig stopped it and used none of it');
     assert.equal(startFailureText(new Error('spawn EPERM')), 'gh could not start: spawn EPERM');
+  });
+});
+
+describe('readOwnIssue (T7793)', () => {
+  const TARGET = { repo: 'acme/web', number: 7 };
+
+  it('reads one issue with its own label and title history, by one shipped query', async () => {
+    const timeline = [labeledEvent('teamrig', 'maintainer', '2030-01-03T00:00:00Z'), renamedEvent('2030-01-05T00:00:00Z')];
+    const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 6), ghIssue('acme/web', 7, { labels: ['teamrig'], timeline })]);
+    assert.deepEqual(await readOwnIssue(gh, TOKEN, TARGET), {
+      kind: 'read',
+      issue: readIssue(7, { labels: ['teamrig'], labelEvents: [{ label: 'teamrig', at: '2030-01-03T00:00:00Z', actor: 'maintainer', actorKind: 'User' }], renamedAt: '2030-01-05T00:00:00Z' }),
+    });
+    assert.deepEqual(gh.ran.map((request) => request.args), [ownIssueArgs('acme/web', 7)]);
+    assert.ok(gh.ran.every((request) => isIssueQuery(request.args)));
+  });
+
+  it('fails on a pull request, a number GitHub does not show and an answer that is not JSON', async () => {
+    const reason = 'gh printed no issue for acme/web#7';
+    const garbled: GhResult = { end: { kind: 'exited', code: 0 }, stdout: 'not json', stderr: '' };
+    for (const gh of [new FakeGh().holdsPulls('acme/web', [ghPull('acme/web', 7)]), new FakeGh().holds('acme/web', []), new FakeGh().answersOwnIssue('acme/web', 7, garbled)]) {
+      assert.deepEqual(await readOwnIssue(gh, TOKEN, TARGET), { kind: 'failed', reason });
+    }
+  });
+
+  it('fails when gh does', async () => {
+    const gh = new FakeGh().answersOwnIssue('acme/web', 7, { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: HTTP 502\n' });
+    assert.equal((await readOwnIssue(gh, TOKEN, TARGET)).kind, 'failed');
+  });
+
+  it('fails when GitHub cut the history of the issue read alone too', async () => {
+    const gh = new FakeGh().capsEvents(EVENTS_IN_ONE_ANSWER).holds('acme/web', [acceptedIssue(7, 320)]);
+    assert.deepEqual(await readOwnIssue(gh, TOKEN, TARGET), { kind: 'failed', reason: 'GitHub gave only part of the label and title history of acme/web#7' });
+  });
+
+  it('gives an issue that moved the repository GitHub answered', async () => {
+    const gh = new FakeGh().answersOwnIssue('acme/web', 7, ownIssueAnswer('acme/site', ghIssue('acme/site', 3)));
+    const read = await readOwnIssue(gh, TOKEN, TARGET);
+    assert.deepEqual(read.kind === 'read' && [read.issue.repo, read.issue.number], ['acme/site', 3]);
   });
 });

@@ -156,7 +156,7 @@ describe('the stale-write gate (T3211)', () => {
   });
 
   it('stops every guarded write on a tracker with no whole read, and carries the capabilities it lacks as absent', async () => {
-    const host = new FakeIssueHost().holdsRead(7, READ).withoutThreadReads().withoutReopen().withoutRenames().withoutTransfer();
+    const host = new FakeIssueHost().holdsRead(7, READ).withoutThreadReads().withoutReopen().withoutRenames().withoutTransfer().withoutIssueReads();
     const guard = guarded(host);
     const reason = 'the test host cannot read a thread whole (tracker.threadReads), so no write on acme/web#7 can be checked as you read it';
     assert.deepEqual(await guard.comment(TARGET, 'Thanks'), { kind: 'failed', reason });
@@ -165,6 +165,7 @@ describe('the stale-write gate (T3211)', () => {
     assert.equal(guard.reopen, undefined);
     assert.equal(guard.renames, undefined);
     assert.equal(guard.transfers, undefined);
+    assert.equal(guard.issueReads, undefined);
     assert.deepEqual(host.calls, []);
   });
 
@@ -185,6 +186,12 @@ describe('the stale-write gate (T3211)', () => {
   it('has no sub-issue take-off when the tracker has none (T3155)', () => {
     const guard = guarded(new FakeIssueHost().holdsRead(7, READ).withoutSubIssueRemove());
     assert.equal(guard.removeSubIssue, undefined);
+  });
+
+  it('passes the read of one issue alone straight through, as it writes nothing (T7793)', async () => {
+    const host = new FakeIssueHost().readsOwnIssue(TARGET, { kind: 'failed', reason: 'HTTP 502' });
+    assert.deepEqual(await guarded(host).issueReads?.issueRead(TARGET), { kind: 'failed', reason: 'HTTP 502' });
+    assert.deepEqual(host.ownReads, [TARGET]);
   });
 
   it('passes the rename read straight through, as it writes nothing (#1496)', async () => {
