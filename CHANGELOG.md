@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.605.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.605.0...teamrig-v0.605.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **core:** a whole private block written as CIDR is no private address ([b734f3d](https://github.com/teamrig/teamrig/commit/b734f3de38bf3e78fe9498a620119e93fc4a5d3f))
+* **secret-guard:** a command's own output with no known session files no task ([c4e1a96](https://github.com/teamrig/teamrig/commit/c4e1a964ca4dcdac1a8499e01b1f06327d370ecb))
+* **secret-guard:** file a rotation task for a tab whose session is not known ([fc71c40](https://github.com/teamrig/teamrig/commit/fc71c406e22fbd0743e42ab62dc126acc1a2c7c3))
+
 ## [0.605.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.604.1...teamrig-v0.605.0) (2026-12-25)
 
 
