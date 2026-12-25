@@ -20,8 +20,11 @@ export type InstallName =
 interface InstallForm {
   readonly sub: readonly string[];
   readonly registry: Registry;
-  /** `first`: the words after the first name are the fetched program's own arguments. */
-  readonly names: 'each' | 'first';
+  /**
+   * `first`: the words after the first name are the fetched program's own arguments. `options`: the words are a
+   * program to run and its arguments, so only an option names a package.
+   */
+  readonly names: 'each' | 'first' | 'options';
   /** Set for `npm create x`, which fetches the package `create-x`. */
   readonly creates?: true;
 }
@@ -49,7 +52,7 @@ const PROGRAMS: ReadonlyMap<string, readonly InstallForm[]> = new Map([
   ['pip', PIP_FORMS],
   ['pip3', PIP_FORMS],
   ['pipx', [...forms('pypi', 'each', 'install'), ...forms('pypi', 'first', 'run')]],
-  ['uv', [...forms('pypi', 'each', 'add', 'tool install', 'run'), ...forms('pypi', 'first', 'tool run')]],
+  ['uv', [...forms('pypi', 'each', 'add', 'tool install'), ...forms('pypi', 'first', 'tool run'), ...forms('pypi', 'options', 'run')]],
   ['uvx', forms('pypi', 'first', '')],
   ['cargo', forms('crates', 'each', 'add', 'install', 'binstall')],
   ['go', [...forms('go', 'each', 'get', 'install'), ...forms('go', 'first', 'run')]],
@@ -250,6 +253,18 @@ function nameOf(word: string, { registry, creates }: InstallForm): InstallName |
   return name === undefined ? undefined : { kind: 'package', registry, name: registryName(registry, name) };
 }
 
+/** The words of a command that are names, by its form; with its package named by an option, the first word is a program of that package. */
+function namedWords(words: readonly string[], names: InstallForm['names'], optionNamed: boolean): readonly string[] {
+  switch (names) {
+    case 'each':
+      return words;
+    case 'first':
+      return optionNamed ? [] : words.slice(0, 1);
+    case 'options':
+      return [];
+  }
+}
+
 /** The names of the command that `words` hold after a program's own word. */
 function namesAfter(words: readonly string[], programForms: readonly InstallForm[], code: boolean): readonly InstallName[] {
   const { plain, packages: optionPackages } = commandWords(words);
@@ -261,9 +276,7 @@ function namesAfter(words: readonly string[], programForms: readonly InstallForm
   const named = code ? rest : untilSentence(rest);
   // docker's `-p` names a port.
   const packages = form.registry === 'docker' ? [] : optionPackages;
-  // With its package named by an option, the first word is a program of that package.
-  const first = packages.length > 0 ? [] : named.slice(0, 1);
-  return [...packages, ...(form.names === 'first' ? first : named)].map((word) => nameOf(word, form)).filter((name) => name !== undefined);
+  return [...packages, ...namedWords(named, form.names, packages.length > 0)].map((word) => nameOf(word, form)).filter((name) => name !== undefined);
 }
 
 /** Every package and repository an install command in `text` names, in order, a repeated one again. */

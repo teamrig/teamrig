@@ -42,6 +42,11 @@ describe('installNamesIn', () => {
     assert.deepEqual(named(fenced('uvx --from=one tool')), ['pypi:one']);
   });
 
+  it('names of a program run in a project only what an option adds to it', () => {
+    assert.deepEqual(named(fenced('uv run pytest -q tests')), []);
+    assert.deepEqual(named(fenced('uv run --with one pytest -q')), ['pypi:one']);
+  });
+
   it('names the package a create command fetches', () => {
     assert.deepEqual(named(fenced('npm create one@latest app')), ['npm:create-one']);
     assert.deepEqual(named(fenced('npm init @scope/one')), ['npm:@scope/create-one']);
