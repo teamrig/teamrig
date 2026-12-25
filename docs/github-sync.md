@@ -917,6 +917,8 @@ again.
 - **Never on disk in the clear.** The token lives in the system's credential store, encrypted under your login. It
   is never in the team config, a command line, a log or teamrig's output: teamrig hands it to `gh` as `GH_TOKEN` for
   that one run.
+- **Your environment does not steer it.** The sync's `gh` runs always go to github.com on the saved token: a `GH_HOST`,
+  `GH_CONFIG_DIR`, `GITHUB_TOKEN` or enterprise token in the session's environment is dropped for them.
 - **Same trust as the `gh` login.** Any program running as you can read your credential store, just as it can use
   your `gh` login. Keep each token to the repositories the team syncs.
 - **Sessions write through teamrig, not raw `gh`.** On a repository in `github.repos`, a session's raw `gh` call only

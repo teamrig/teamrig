@@ -1740,7 +1740,8 @@ Its old name, gh sync, is refused with this one (exit 64). Setup, tokens and eve
 [GitHub sync](https://github.com/teamrig/teamrig/blob/main/docs/github-sync.md).
 
 Access, per owner (the `acme` of `acme/web`): the token saved in the system's credential store as
-`teamrig-gh-<owner>` (lowercase), handed to `gh` as `GH_TOKEN` for that run only, never the `gh auth login` account;
+`teamrig-gh-<owner>` (lowercase), handed to `gh` as `GH_TOKEN` for that run only, never the `gh auth login` account
+(a `GH_HOST`, `GH_CONFIG_DIR`, `GITHUB_TOKEN` or enterprise token in the environment is dropped for the run);
 the sync needs only Issues: Read-only and Pull requests: Read-only. A fine-grained token reaches one owner's repositories, so two owners need two
 tokens. An `ACCESS` line says, once per owner, which one reads it; the token itself is never printed. A missing or
 refused token gives that repository a `FAILED` line naming the fix, and the other repositories are read on. A saved
