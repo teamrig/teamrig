@@ -8309,8 +8309,11 @@ WROTE /home/me/<host home>/skills/teamrig: inserted 15, unchanged 0, changed 0, 
 
 ### teamrig install
 
-Sets teamrig up on this machine in one run, in eleven steps, each under its own `STEP` line: the prerequisites
-(Node.js, git, each AI CLI's version), each problem a `FAILED` line naming its fix;
+Sets teamrig up on this machine in one run, in steps, each under its own `STEP` line: the prerequisites
+(Node.js, git, each AI CLI's version), each problem a `FAILED` line naming its fix; then `STEP sign-in`: whether
+each AI CLI found here is signed in, read from its own status command, an `OK` line, or a `NOTE` naming how to
+sign in when it is not or teamrig cannot tell;
+an AI CLI with no such command says `n/a`. It only reads, so a preview runs it too, and it never fails the install;
 the kit, as `teamrig kit install` does (the release `--tag` and `--commit` name copied into the kit home, its launcher
 written and `teamrig` put on your PATH), or `UNCHANGED` when the kit home already runs this version; then every AI CLI
 teamrig ships an adapter for, as `teamrig setup hosts` does, or only the one `--host` names; then the task UI for
@@ -8402,6 +8405,8 @@ Output:
 ```text
 STEP prerequisites
   UNCHANGED every prerequisite is met
+STEP sign-in
+  NOTE <name> is not signed in: <its sign-in step>
 STEP kit
   UNCHANGED teamrig 0.510.0 is current in /home/me/.teamrig
 STEP hosts
