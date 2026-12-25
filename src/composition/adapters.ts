@@ -17,6 +17,7 @@ export const CONNECTOR_ADAPTERS: AdapterTable = {
   github: '../adapters/connectors/github',
   jira: '../adapters/connectors/jira',
   local: '../adapters/connectors/local',
+  mastodon: '../adapters/connectors/mastodon',
 };
 
 export const TERMINAL_ADAPTERS = {

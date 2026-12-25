@@ -90,6 +90,7 @@ describe('the adapter loader, on the adapters teamrig ships', () => {
         ['github', 'loaded', 'GitHub'],
         ['jira', 'loaded', 'Jira'],
         ['local', 'loaded', 'Local'],
+        ['mastodon', 'loaded', 'Mastodon'],
       ],
     );
   });
@@ -102,6 +103,7 @@ describe('the adapter loader, on the adapters teamrig ships', () => {
       ['codex-cli', ['Codex', 'AGENTS.md', '.codex/', 'CODEX_HOME']],
       ['github', ['GitHub', 'gh', 'pull request']],
       ['jira', ['Jira', 'JQL']],
+      ['mastodon', ['Mastodon']],
     ]);
   });
 
@@ -135,12 +137,13 @@ describe('reading the declarations', () => {
       '../adapters/connectors/github/declaration.ts': { declaration: connectorDeclarationData({ id: 'github' }) },
       '../adapters/connectors/jira/declaration.ts': { declaration: connectorDeclarationData({ id: 'jira' }) },
       '../adapters/connectors/local/declaration.ts': { declaration: connectorDeclarationData({ id: 'local' }) },
+      '../adapters/connectors/mastodon/declaration.ts': { declaration: connectorDeclarationData({ id: 'mastodon' }) },
       ...terminalDeclarations(),
     });
     const { hosts, connectors, terminals } = await readDeclarations(importer);
     assert.deepEqual(
       [...hosts, ...connectors, ...terminals].map((load) => [load.id, load.kind]),
-      ['claude-code', 'codex-cli', 'antigravity-cli', 'opencode', 'github', 'jira', 'local', ...TERMINAL_IDS].map((id) => [id, 'loaded']),
+      ['claude-code', 'codex-cli', 'antigravity-cli', 'opencode', 'github', 'jira', 'local', 'mastodon', ...TERMINAL_IDS].map((id) => [id, 'loaded']),
     );
     assert.deepEqual(asked, [
       '../adapters/hosts/claude-code/declaration.ts',
@@ -150,6 +153,7 @@ describe('reading the declarations', () => {
       '../adapters/connectors/github/declaration.ts',
       '../adapters/connectors/jira/declaration.ts',
       '../adapters/connectors/local/declaration.ts',
+      '../adapters/connectors/mastodon/declaration.ts',
       ...TERMINAL_IDS.map(terminalDeclarationFile),
     ]);
   });
@@ -170,6 +174,7 @@ describe('reading the declarations', () => {
       ['its refPrefix must be a lower-case word ending in a colon'],
       ['its declaration.ts did not load: Cannot find module ../adapters/connectors/jira/declaration.ts'],
       ['its declaration.ts did not load: Cannot find module ../adapters/connectors/local/declaration.ts'],
+      ['its declaration.ts did not load: Cannot find module ../adapters/connectors/mastodon/declaration.ts'],
     ]);
   });
 });
@@ -179,8 +184,8 @@ describe('an adapter the loader refuses', () => {
     const { importer, asked } = serving({});
     assert.deepEqual(await loadHost('codex', importer), { kind: 'refused', id: 'codex', notices: ['no host adapter is named codex: the host adapters are claude-code, codex-cli, antigravity-cli, opencode'] });
     assert.deepEqual(noticesOf(await loadHost('github', importer)), ['no host adapter is named github: the host adapters are claude-code, codex-cli, antigravity-cli, opencode']);
-    assert.deepEqual(noticesOf(await loadConnector('claude-code', importer)), ['no connector adapter is named claude-code: the connector adapters are github, jira, local']);
-    assert.deepEqual(noticesOf(await loadConnector('constructor', importer)), ['no connector adapter is named constructor: the connector adapters are github, jira, local']);
+    assert.deepEqual(noticesOf(await loadConnector('claude-code', importer)), ['no connector adapter is named claude-code: the connector adapters are github, jira, local, mastodon']);
+    assert.deepEqual(noticesOf(await loadConnector('constructor', importer)), ['no connector adapter is named constructor: the connector adapters are github, jira, local, mastodon']);
     assert.deepEqual(noticesOf(await loadTerminal('iterm', importer)), [`no terminal adapter is named iterm: the terminal adapters are ${TERMINAL_LIST}`]);
     assert.deepEqual(noticesOf(await loadTerminal('github', importer)), [`no terminal adapter is named github: the terminal adapters are ${TERMINAL_LIST}`]);
     assert.deepEqual(asked, []);
@@ -240,6 +245,7 @@ describe('reading the steps each adapter serves', () => {
       ['github', ['tracker.link-child', 'codehost.private-report', 'codehost.fetch-outside-change', 'codehost.private-report-fix']],
       ['jira', []],
       ['local', []],
+      ['mastodon', []],
     ]);
   });
 
