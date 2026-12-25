@@ -64,6 +64,11 @@ export interface IssueThread {
    * thread; the built-in hosts always give it.
    */
   readonly title?: OutsideText;
+  /**
+   * Who opened it, so a reader weighs its texts by their tie. Left out when the host does not tell, or when someone
+   * else may have written the text since: a text with no opener is read as an outsider's.
+   */
+  readonly opener?: IssueComment;
 }
 
 /** An issue as the import reads it. */

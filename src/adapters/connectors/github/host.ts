@@ -1100,9 +1100,20 @@ export function loginIn(stdout: string): string | undefined {
 /** An issue or pull request as GitHub prints it, its texts not yet held. */
 type PrintedThread = Omit<IssueThread, 'title' | 'body'> & { readonly title?: string; readonly body: string };
 
+/** Who opened a printed issue; undefined when any part is missing, so half an answer never reads as one of the team. */
+function openerIn(printed: Readonly<Record<string, unknown>>): IssueComment | undefined {
+  const { user, author_association: authorAssociation, created_at: at } = printed;
+  if (!isRecord(user) || typeof authorAssociation !== 'string' || typeof at !== 'string') {
+    return undefined;
+  }
+  const { login, type } = user;
+  return typeof login === 'string' && typeof type === 'string' ? { at, login, authorAssociation, authorKind: type } : undefined;
+}
+
 /**
  * An issue or pull request as GitHub's REST API prints it (`state` open or closed, `labels` of names, `assignees` of
- * logins, a `pull_request` field on a pull request only, `body` null when empty, its `title`), else undefined.
+ * logins, a `pull_request` field on a pull request only, `body` null when empty, its `title` and its opener), else
+ * undefined.
  */
 function printedThreadIn(stdout: string): PrintedThread | undefined {
   let parsed: unknown;
@@ -1121,7 +1132,16 @@ function printedThreadIn(stdout: string): PrintedThread | undefined {
     return undefined;
   }
   const pull = parsed['pull_request'];
-  return { state, labels: names, assignees: logins, pull: pull !== undefined && pull !== null, body: body ?? '', ...(typeof title === 'string' ? { title } : {}) };
+  const opener = openerIn(parsed);
+  return {
+    state,
+    labels: names,
+    assignees: logins,
+    pull: pull !== undefined && pull !== null,
+    body: body ?? '',
+    ...(typeof title === 'string' ? { title } : {}),
+    ...(opener === undefined ? {} : { opener }),
+  };
 }
 
 /** What printedThreadIn reads, its title and body held as the outside texts they are. */

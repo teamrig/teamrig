@@ -20,6 +20,7 @@ import { SeenStore, seenRef } from '../../issues/seen-store.ts';
 import { StaleGuardTracker } from '../../issues/stale-guard.ts';
 import { holderOf } from '../../issues/status-push.ts';
 import { issueAssigneesOf } from '../../composition/issue-assignees.ts';
+import { textReadingOf } from '../../composition/outside-reader.ts';
 import { editIssueBody, editPostedComment, labelIssue, labelRefusal, postRefusal, reopenIssue, transferIssue, writeIssue, type IssueWrite, type ReopenWrite } from '../../issues/write.ts';
 import { lengthOf, shownLine } from '../../outside-text/gateway.ts';
 import type { Task } from '../../register/fold.ts';
@@ -524,16 +525,19 @@ function choiceOf<T extends string>(flags: Flags, flag: string, choices: readonl
 
 /**
  * `issue show <owner/name#n>` (T4860): one issue or pull request of the team's repositories as its tracker holds it
- * now: state, kind, title, labels, assignees and body (issues/read.ts), all outside text printed so it cannot add
- * lines of its own. Exit 1 when the tracker shows no such item or the read failed, else 0.
+ * now: state, kind, title, labels, assignees, author and body (issues/read.ts), all outside text printed so it cannot
+ * add lines of its own, with a flag for each thing an outsider's title or body hides, offers or presses for. Exit 1
+ * when the tracker shows no such item or the read failed, else 0.
  */
 export async function issueShow(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const target = targetOf(args);
-  const hosts = await hostsAfter(await checkedRepo(args, runtime, target.repo), runtime, undefined, 'read');
+  const checked = await checkedRepo(args, runtime, target.repo);
+  const hosts = await hostsAfter(checked, runtime, undefined, 'read');
   if (hosts === undefined) {
     return EXIT.ok;
   }
-  return (await showIssue(hosts.tracker, target, (line) => runtime.out.stdout(line))) === 'read' ? EXIT.ok : EXIT.failed;
+  const reading = textReadingOf(checked.config, runtime.shippedHosts);
+  return (await showIssue(hosts.tracker, target, reading, (line) => runtime.out.stdout(line))) === 'read' ? EXIT.ok : EXIT.failed;
 }
 
 /**

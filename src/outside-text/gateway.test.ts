@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { SecretScanner } from '../core/secrets.ts';
 import { textHash } from '../core/text-hash.ts';
 import { taskDescription } from '../sync/map.ts';
-import { designSectionsMissingIn, hashOf, lengthOf, matchesText, mentionsIn, outsideReader, rewritten, sameText, shownLine, shownLines, storedText } from './gateway.ts';
+import { designSectionsMissingIn, hashOf, lengthOf, matchesText, mentionsIn, outsideReader, rewritten, sameText, shownLine, storedText } from './gateway.ts';
 import { isOutsideText, outsideText } from './outside-text.ts';
 import { textScreen, type ScreenContext } from './screen.ts';
 
@@ -76,12 +76,6 @@ describe('shownLine', () => {
 
   it('shows what is not drawn as its escape', () => {
     assert.equal(shownLine(outsideText(`a${String.fromCodePoint(0x200b)}b`)), ['a', 'u200bb'].join('\\'));
-  });
-});
-
-describe('shownLines', () => {
-  it('keeps the text line by line, what is not drawn in one as its escape', () => {
-    assert.deepEqual(shownLines(outsideText(`Steps:\r\n1. reset${String.fromCodePoint(0x200b)}\n`)), ['Steps:', ['1. reset', 'u200b'].join('\\'), '']);
   });
 });
 

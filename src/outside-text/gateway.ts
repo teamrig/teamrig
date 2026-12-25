@@ -39,14 +39,6 @@ export function shownLine(text: OutsideText): string {
 }
 
 /**
- * The text's own lines, what is not drawn in each as an escape. It is not screened: for a read that does not know the
- * author yet; one that does takes the lines from the reader.
- */
-export function shownLines(text: OutsideText): readonly string[] {
-  return drawnLines(openOutsideText(text));
-}
-
-/**
  * The text as a register or a state file keeps it: the same words the reader gives as `stored`, for a caller that keeps
  * a text it does not show.
  */

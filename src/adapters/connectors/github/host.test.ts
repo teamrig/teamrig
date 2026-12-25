@@ -724,7 +724,8 @@ describe('GitHubIssueHost', () => {
   it("reads an issue as it is now through the id's allowlisted read: missing on Not Found, failed when gh prints no issue", async () => {
     const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { labels: ['bug', 'status:open'], assignees: ['octo'], body: 'Steps' })]);
     const host = hostWith(gh);
-    assertSameHeld(await host.thread(TARGET), { kind: 'read', thread: { state: 'open', labels: ['bug', 'status:open'], assignees: ['octo'], pull: false, body: outsideText('Steps'), title: outsideText('Issue 7') } });
+    const opener = { at: '2030-01-01T00:00:00Z', login: 'maintainer', authorAssociation: 'OWNER', authorKind: 'User' };
+    assertSameHeld(await host.thread(TARGET), { kind: 'read', thread: { state: 'open', labels: ['bug', 'status:open'], assignees: ['octo'], pull: false, body: outsideText('Steps'), title: outsideText('Issue 7'), opener } });
     assert.deepEqual(await host.thread({ repo: 'acme/web', number: 8 }), { kind: 'missing' });
     assert.ok(gh.ran.every((request) => isIssueRead(request.args)));
     const blank = new FakeGh().answers('acme/web', { end: { kind: 'exited', code: 0 }, stdout: '{"id":7}', stderr: '' });
@@ -776,6 +777,11 @@ describe('GitHubIssueHost', () => {
     assertSameHeld(threadIn(JSON.stringify({ ...rest, pull_request: null, body: 'b' })), { state: 'closed', labels: ['p1'], assignees: ['octo'], pull: false, body: outsideText('b') });
     assertSameHeld(threadIn(JSON.stringify({ ...rest, title: 'Crash on start' })), { state: 'closed', labels: ['p1'], assignees: ['octo'], pull: true, body: outsideText(''), title: outsideText('Crash on start') });
     assertSameHeld(threadIn(JSON.stringify({ ...rest, title: 4 })), { state: 'closed', labels: ['p1'], assignees: ['octo'], pull: true, body: outsideText('') });
+    const opened = { ...rest, user: { login: 'octo', type: 'User' }, author_association: 'NONE', created_at: '2030-01-01T00:00:00Z' };
+    assert.deepEqual(threadIn(JSON.stringify(opened))?.opener, { at: '2030-01-01T00:00:00Z', login: 'octo', authorAssociation: 'NONE', authorKind: 'User' });
+    for (const half of [{ ...opened, user: null }, { ...opened, user: { login: 'octo' } }, { ...opened, author_association: null }, { ...opened, created_at: 3 }]) {
+      assert.equal(threadIn(JSON.stringify(half))?.opener, undefined, JSON.stringify(half));
+    }
     for (const odd of [{ ...rest, state: 'OPEN' }, { ...rest, labels: [{}] }, { ...rest, labels: 'p1' }, { ...rest, assignees: [{ login: 3 }] }, { ...rest, body: 4 }]) {
       assert.equal(threadIn(JSON.stringify(odd)), undefined, JSON.stringify(odd));
     }

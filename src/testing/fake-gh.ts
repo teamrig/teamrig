@@ -195,11 +195,13 @@ function repoNodeId(name: string): string {
 /**
  * A held issue (ghIssue's GraphQL shape) as GitHub's REST issue read prints it: its id 1000 + the number, its node id
  * (`I_kw` or, for a pull request, `PR_kw` then the number), its title, the state in lowercase, labels and assignees as
- * lists of records, a null body for an empty one, its comment count, and a `pull_request` field on a pull request
- * only; each as the writes the fake took since (`took`) left it.
+ * lists of records, a null body for an empty one, its comment count, who opened it and when (2030-01-01 when the test
+ * gave no time), and a `pull_request` field on a pull request only; each as the writes the fake took since (`took`)
+ * left it.
  */
 function heldIssueRest(issue: JsonRecord, number: number, took?: Took, pull = false): JsonRecord {
   const body = took?.body ?? stringField(issue, 'body') ?? '';
+  const author = recordField(issue, 'author');
   return {
     id: 1000 + number,
     node_id: `${pull ? 'PR' : 'I'}_kw${String(number)}`,
@@ -210,6 +212,9 @@ function heldIssueRest(issue: JsonRecord, number: number, took?: Took, pull = fa
     assignees: (took?.assignees ?? heldNames(issue, 'assignees', 'login')).map((login) => ({ login })),
     body: body === '' ? null : body,
     comments: nodesOf(issue['comments']).length + (took?.posted ?? 0),
+    created_at: stringField(issue, 'createdAt') ?? '2030-01-01T00:00:00Z',
+    author_association: stringField(issue, 'authorAssociation') ?? 'NONE',
+    user: author === undefined ? null : { login: author['login'] ?? null, type: author['__typename'] ?? null },
     ...(pull ? { pull_request: { url: `https://api.github.com/repos/pulls/${number}` } } : {}),
   };
 }

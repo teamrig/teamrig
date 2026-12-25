@@ -3,7 +3,7 @@ import { registryName, type Registry } from '../outside-text/install-names.ts';
 
 /** The sites whose links name a repository or a package, for the screen of outside text. */
 
-const GITHUB = 'github.com';
+export const GITHUB = 'github.com';
 const GIST = 'gist.github.com';
 
 /** First parts of a github.com path that are pages of the site, not an owner. */
