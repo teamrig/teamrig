@@ -69,7 +69,8 @@ const SCHEME = /^[a-z][a-z\d+.-]*:(?=[\\/])/iu;
 const MARKED_START = /(?:\]\(\s*|[<"'`=])$/u;
 /** How far before a link `MARKED_START` looks. */
 const MARK_WIDTH = 12;
-const SENTENCE_END = /[.,;:!?*]+$/u;
+/** Matched from the first mark of a run only, so a long run costs no more than its length. */
+const SENTENCE_END = /(?<![.,;:!?*])[.,;:!?*]+$/u;
 const LOCAL_FILE_LINK = /^file:[\\/]{3}/iu;
 
 /**

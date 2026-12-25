@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { assertGrowsLinearly } from '../testing/time-bound.ts';
 import { offerReader, shownName, type Known, type Offer, type OfferSites, type SiteReader } from './offers.ts';
 
 /** Kept out of the literals, as the private-data scrub takes a host after it for an e-mail address. */
@@ -41,6 +42,10 @@ function fenced(text: string): string {
 }
 
 describe('offerReader', () => {
+  it('reads a long run of marks inside a link without slowing down', () => {
+    assertGrowsLinearly('a link', (length) => `https://else.test/x${'!'.repeat(length)}a`, (text) => read(text, KNOWN), { base: 2_000 });
+  });
+
   it('names the repository, the package or the host a link leads to, however it is written', () => {
     const cases: ReadonlyArray<readonly [string, readonly string[]]> = [
       ['see https://code.test/Other/Tool.', ['repository code.test/other/tool']],

@@ -149,9 +149,12 @@ function stretchesOf(line: Stretch): readonly Stretch[] {
   return [...found, { text: line.text.slice(from), code: false }];
 }
 
+/** The marks that end a word, matched from the first of a run only, so a long run costs no more than its length. */
+const WORD_END = /(?<!["'`)\]*.,;:!?])["'`)\]*.,;:!?]+$/u;
+
 /** A word without the quotes and brackets around it and the punctuation after it. */
 function bareWord(word: string): string {
-  return word.replace(/^["'`([*]+/u, '').replace(/["'`)\]*.,;:!?]+$/u, '');
+  return word.replace(/^["'`([*]+/u, '').replace(WORD_END, '');
 }
 
 /** A program as the table names it: `npm` for `C:\nodejs\npm.cmd`, `plugin` for `/plugin`. */

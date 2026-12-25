@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { assertGrowsLinearly } from '../testing/time-bound.ts';
 import { installNamesIn, joinedLines } from './install-names.ts';
 
 /** Each name as `registry:name`, a repository as `repository:owner/name`. */
@@ -94,6 +95,12 @@ describe('installNamesIn', () => {
 
   it('reads a line that repeats a program without slowing down', { timeout: 10_000 }, () => {
     assert.deepEqual(named('npx '.repeat(16_000)).filter((name) => name !== 'npm:npx'), []);
+  });
+
+  it('reads a long run of marks inside a word without slowing down', () => {
+    const word = (length: number): string => `x${'!'.repeat(length)}a`;
+    assertGrowsLinearly('a word', word, installNamesIn, { base: 2_000 });
+    assertGrowsLinearly('a word after many programs', (length) => fenced(`${'npm i '.repeat(25)}${word(length)}`), installNamesIn, { base: 500 });
   });
 });
 
