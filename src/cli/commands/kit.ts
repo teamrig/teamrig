@@ -41,6 +41,7 @@ import { fileLockOf, type FileLockRuntime } from '../file-locks.ts';
 import { kitLauncherHooksOf } from '../host.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { readUserSettings } from '../user-settings.ts';
+import { hooksFollowed } from './kit-use-hooks.ts';
 import { denyRemovalPreview, denyRemovals, removeDenyLines } from './uninstall-deny-lines.ts';
 import { hookRemovalPreview, hookRemovals, removeHookBlocks } from './uninstall-git-hooks.ts';
 import { restoreSandboxLines, sandboxRestorePreview, sandboxRestores } from './uninstall-sandbox-lines.ts';
@@ -135,13 +136,16 @@ function useTargetOf(args: ParsedArgs): KitUseTarget {
  * `teamrig kit use <version>|--latest [--yes]`: moves `current` to a kept version whose files match its integrity list.
  * A named version is pinned, so a session start of a newer plugin leaves it in use; `--latest` moves to the newest kept
  * one and clears the pin. Then it writes the kit launcher of the version it moved to, as `kit install` does, so
- * `teamrig` on PATH runs that version. Without `--yes` it shows the move and writes nothing. Its write is a settings
+ * `teamrig` on PATH runs that version, and has that version rewrite each hooks file whose lines run the launcher
+ * (kit-use-hooks.ts, T7890). Without `--yes` it shows the move and writes nothing. Its write is a settings
  * writer's (src/core/settings-writers.ts): it names the code every host's guards run once their hooks point at the kit
  * home, so only the person runs it.
  */
-export async function kitUse(args: ParsedArgs, runtime: KitRuntime): Promise<ExitCode> {
+export async function kitUse(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const target = useTargetOf(args);
   const ports = { files: runtime.files, kitHome: kitHomeOf(runtime) };
+  const team = args.common.get('team');
+  const log = kitLogOf(runtime, ports.kitHome, 'kit use');
   if (!args.switches.has(WRITE_SWITCH)) {
     const plan = await planKitUse(ports, target);
     if (plan.kind === 'refused') {
@@ -153,13 +157,12 @@ export async function kitUse(args: ParsedArgs, runtime: KitRuntime): Promise<Exi
     const from = plan.previous === undefined ? 'no version' : plan.previous.version;
     const pin = plan.next.pinned ? ', pinned' : ', no pin';
     runtime.out.stdout(`PREVIEW nothing written (add --${WRITE_SWITCH} to write): current ${from} -> ${plan.next.version}${pin}`);
-    return EXIT.ok;
+    return hooksFollowed(runtime, { kitHome: ports.kitHome, version: plan.next.version, team, write: false }, log);
   }
   // The launcher on PATH is a copy of current's own: it moves in the same lock run as current, so `teamrig` never
   // keeps running the version `kit use` moved away from.
   const following = launcherFollowing(commandLockOf(runtime, ports.kitHome), runtime.files, ports.kitHome);
   const outcome = await useKitVersion({ ...ports, lock: following.lock }, target);
-  const log = kitLogOf(runtime, ports.kitHome, 'kit use');
   if (outcome.kind === 'refused') {
     await log(`refused: ${outcome.why}`);
     throw new RefusedError(`teamrig kit use: ${outcome.why}`);
@@ -170,7 +173,10 @@ export async function kitUse(args: ParsedArgs, runtime: KitRuntime): Promise<Exi
   runtime.out.stdout(`WROTE current ${outcome.version}${from}, ${pin}`);
   // The lock run that moved current synced the launcher; with no such run on record, the sync takes its own.
   const launcher = following.synced() ?? (await syncKitLauncher(runtime.files, ports.kitHome, commandLockOf(runtime, ports.kitHome)));
-  return launcherReported(runtime, launcher, log);
+  const launched = await launcherReported(runtime, launcher, log);
+  // After the launcher: `setup hooks` refuses to write a line the kit home cannot run yet.
+  const followed = await hooksFollowed(runtime, { kitHome: ports.kitHome, version: outcome.version, team, write: true }, log);
+  return launched === EXIT.ok ? followed : launched;
 }
 
 /** A count, then the names when there are any: `2: a, b`, or `0`. */

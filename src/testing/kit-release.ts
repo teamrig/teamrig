@@ -14,10 +14,12 @@ export function kitReleaseMain(version: string): string {
   return `export const v = '${version}';\n`;
 }
 
-/** How a fake release differs from the build of its version: another `main`, or no kit launcher, as before it shipped one. */
+/** How a fake release differs from the build of its version: another `main`, its own hooks file, or no kit launcher, as before it shipped one. */
 export interface KitReleaseBuild {
   readonly main?: string;
   readonly launcher?: boolean;
+  /** The text of its `hooks/hooks.json`, for a spec that merges it; default an empty object. */
+  readonly hooks?: string;
 }
 
 /**
@@ -29,7 +31,7 @@ export async function writeKitRelease(files: MemoryFiles, root: string, version:
   const client: Record<string, string> = {
     'bin/teamrig': '#!/bin/sh\n',
     'dist/cli/main.js': build.main ?? kitReleaseMain(version),
-    'hooks/hooks.json': '{}\n',
+    'hooks/hooks.json': build.hooks ?? '{}\n',
     'package.json': '{"type":"module"}\n',
   };
   if (build.launcher === false) {
