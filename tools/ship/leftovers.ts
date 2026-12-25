@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { type Gh, ghWithToken } from './github.ts';
 import { arrayOf, isRecord, numberAt, recordAt, stringAt } from './json.ts';
 import { type Credential, SHIP_TOKEN_TARGET, readCredential, windowsPowerShell } from './keychain.ts';
+import { MERGE_QUEUE_BRANCHES } from './merge-queue.ts';
 import { type RepoProfile, profileFor, readProfiles, slugOf } from './repos.ts';
 import { describeCredential } from './token-check.ts';
 
@@ -75,8 +76,10 @@ export function taskOf(branch: string): string | null {
 }
 
 /**
- * Every branch on origin but main that `wanted` takes, with its sha and its work commits counted against main; fetches
- * and prunes first. A branch not wanted costs no git run.
+ * Every branch on origin but main and the merge queue's own that `wanted` takes, with its sha and its work commits
+ * counted against main; fetches and prunes first. A branch not wanted costs no git run. Each is read by the sha listed,
+ * never by its name: every worktree shares origin's refs, so another session's fetch can prune a name between the
+ * listing and its read (T7959).
  */
 export function readStates(git: Git, main: string, regenerated: readonly string[], wanted: (branch: string) => boolean = () => true): BranchState[] {
   git('fetch', '--quiet', '--prune', 'origin');
@@ -84,9 +87,9 @@ export function readStates(git: Git, main: string, regenerated: readonly string[
     .split('\n')
     .map(line => line.trim().split(' '))
     .map(([branch = '', sha = '']) => ({ branch, sha }))
-    .filter(({ branch }) => branch !== '' && branch !== 'HEAD' && branch !== main && wanted(branch));
+    .filter(({ branch }) => branch !== '' && branch !== 'HEAD' && branch !== main && !branch.startsWith(MERGE_QUEUE_BRANCHES) && wanted(branch));
   return refs.map(({ branch, sha }) => {
-    const log = git('log', '--right-only', '--cherry-pick', '--format=%x00%H %P', '--name-only', `refs/remotes/origin/${main}...refs/remotes/origin/${branch}`);
+    const log = git('log', '--right-only', '--cherry-pick', '--format=%x00%H %P', '--name-only', `refs/remotes/origin/${main}...${sha}`);
     return { branch, sha, ahead: workCommits(parseLog(log), regenerated).length };
   });
 }

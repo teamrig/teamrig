@@ -35,6 +35,9 @@ export interface QueueRead {
   removed: Removal | null;
 }
 
+/** What the name of every branch the merge queue makes for a group starts with; GitHub deletes each when its group ends. */
+export const MERGE_QUEUE_BRANCHES = 'gh-readonly-queue/';
+
 const READ_QUERY = [
   'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){',
   'id headRefOid merged mergeCommit{oid} mergeQueueEntry{state position}',
@@ -83,7 +86,7 @@ export interface GroupFailure {
  * there is none (GitHub names a group's branch `gh-readonly-queue/<base>/pr-<number>-<sha>`).
  */
 export function mergeGroupFailure(gh: Gh, repo: string, base: string, number: number): GroupFailure | null {
-  const prefix = `gh-readonly-queue/${base}/pr-${number}-`;
+  const prefix = `${MERGE_QUEUE_BRANCHES}${base}/pr-${number}-`;
   const runs = listAt(gh(['api', `repos/${repo}/actions/runs?event=merge_group&per_page=50`]), 'workflow_runs', 'merge group runs')
     .filter(run => typeof run['head_branch'] === 'string' && run['head_branch'].startsWith(prefix))
     .sort((a, b) => numberAt(b, 'id', 'run') - numberAt(a, 'id', 'run'));
