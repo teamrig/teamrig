@@ -7,7 +7,9 @@ import { endsOnceAnswered, exitOnceFlushed } from './hook-exit.ts';
 import { ignoreClosedPipe, processOutput } from './closed-pipe.ts';
 import { nodeEntryParts } from './entry-host.ts';
 import { routeEntry } from './entry-route.ts';
+import { lookUpProgramsOnPathOnly } from './program-lookup.ts';
 
+lookUpProgramsOnPathOnly(process.env, process.platform);
 const stdoutClosed = ignoreClosedPipe(process.stdout);
 ignoreClosedPipe(process.stderr);
 

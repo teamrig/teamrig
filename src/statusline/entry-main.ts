@@ -2,6 +2,7 @@ import { homedir } from 'node:os';
 import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ignoreClosedPipe, processOutput } from '../cli/closed-pipe.ts';
+import { lookUpProgramsOnPathOnly } from '../cli/program-lookup.ts';
 import { HOST_PROGRAM_TIMEOUT_MS, loadRunningHost } from '../composition/host-ports.ts';
 import { nodeTranscriptSource } from '../budget/discover.ts';
 import { nodeFiles } from '../core/files.ts';
@@ -20,6 +21,7 @@ import { HEAD_FILE_CHECKOUT } from './head-file.ts';
  * the launcher reads a nonzero exit as a launcher that has no such entry and runs the full command again.
  */
 
+lookUpProgramsOnPathOnly(process.env, process.platform);
 const stdoutClosed = ignoreClosedPipe(process.stdout);
 ignoreClosedPipe(process.stderr);
 
