@@ -2039,7 +2039,7 @@
       "default": {}
     },
     "connectors": {
-      "description": "Each connector's own settings, by the connector's id: a connector is the adapter that reaches an outside tool holding issues or code, or a chat app the user reads notices on. The keys under an id are that connector's, so it reads and checks them itself, and a key it does not take is refused by the command that reaches the connector, naming the keys it takes. A chat connector's section also takes senders, which teamrig reads itself: a list of { id, role }, the app's own user id and owner, the only role taken yet. Only the owner changes it, since it says what outside tool a connector reaches and how.",
+      "description": "Each connector's own settings, by the connector's id: a connector is the adapter that reaches an outside tool holding issues or code, a chat app the user reads notices on, or a social network the team's public posts go out on. The keys under an id are that connector's, so it reads and checks them itself, and a key it does not take is refused by the command that reaches the connector, naming the keys it takes. A chat connector's section also takes senders, which teamrig reads itself: a list of { id, role }, the app's own user id and owner, the only role taken yet. Only the owner changes it, since it says what outside tool a connector reaches and how.",
       "type": "object",
       "maxProperties": 16,
       "propertyNames": { "type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$" },
