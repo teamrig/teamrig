@@ -448,18 +448,44 @@ function changesNothing(hunk: readonly string[]): boolean {
  * says, changes anything, with its patch id, and every merge commit. A commit that only rebuilds a generated folder or
  * raises the version is no work commit: a ship sets those again each run. Each patch id hashes the diff with 3 lines
  * of context, blob ids and hunk positions dropped; whitespace counts, unlike in git's, so a whitespace edit moves it.
+ * The git runs stay the same however many commits the range holds (T7992): one list, one read of every diff, so a
+ * merge reading main's commits since an old approval no longer pays a git start per commit.
  */
 export function workCommitsOf(git: GitText, rev: string, mainRef: string, writes: ShipWrites): WorkCommit[] {
-  const rows = git(['rev-list', '--reverse', '--parents', rev, `^${mainRef}`]).split('\n').filter((row) => row.trim() !== '');
+  const rows = git(['log', '--reverse', '--no-show-signature', '--format=%H %P%x00%s', rev, `^${mainRef}`]).split('\n').filter((row) => row.trim() !== '');
+  if (rows.length === 0) return [];
   const shipsIn = shipsInAt(git, git(['merge-base', rev, mainRef]).trim(), rev);
+  const diffs = diffsOf(git, rev, mainRef, writes);
   return rows.flatMap((row): WorkCommit[] => {
-    const [sha = '', ...parents] = row.trim().split(' ');
-    const subject = (): string => git(['log', '-1', '--format=%s', sha]).trim();
-    if (parents.length > 1) return [{ sha, subject: subject(), merge: true, patch: '' }];
-    const diff = git(['diff-tree', '-p', '-r', '--root', '--no-commit-id', '--unified=3', ...DIFF_OPTIONS, sha, '--', '.', ...excludedOf(writes.generated)]);
+    const [head = '', subject = ''] = row.split('\0');
+    const [sha = '', ...parents] = head.trim().split(' ');
+    if (parents.length > 1) return [{ sha, subject, merge: true, patch: '' }];
+    const diff = diffs.get(sha) ?? '';
     const changes = normalizedOf(diff, writes, shipsIn).some((line) => line.trim() !== '');
-    return changes ? [{ sha, subject: subject(), merge: false, patch: diffHash(diff, writes, shipsIn) }] : [];
+    return changes ? [{ sha, subject, merge: false, patch: diffHash(diff, writes, shipsIn) }] : [];
   });
+}
+
+/** The line `diffsOf` has git print before each commit's diff: a byte no diff line starts with, then the sha. */
+const COMMIT_MARK = '\u0001';
+
+/**
+ * The diff of each single-parent commit `rev` carries over `mainRef`, by sha, from one `git log --patch`: each one as
+ * `git diff-tree -p` prints it against its parent, the generated folders left out. A commit that changes nothing
+ * outside them has no entry. `--full-history` keeps a side branch's commits a merge brings in, which the default
+ * history simplification of a path-limited log would drop.
+ */
+function diffsOf(git: GitText, rev: string, mainRef: string, writes: ShipWrites): ReadonlyMap<string, string> {
+  const text = git(['log', '--no-merges', '--full-history', '--no-show-signature', '--root', '--patch', '--unified=3', ...DIFF_OPTIONS, '--format=%x01%H', rev, `^${mainRef}`, '--', '.', ...excludedOf(writes.generated)]);
+  const diffs = new Map<string, string>();
+  for (const block of text.split(`\n${COMMIT_MARK}`)) {
+    const body = block.startsWith(COMMIT_MARK) ? block.slice(COMMIT_MARK.length) : block;
+    const end = body.indexOf('\n');
+    const sha = (end === -1 ? body : body.slice(0, end)).trim();
+    const start = body.indexOf('\ndiff ');
+    if (sha !== '' && start !== -1) diffs.set(sha, `${body.slice(start + 1).replace(/\n+$/u, '')}\n`);
+  }
+  return diffs;
 }
 
 /** What `approvedRebase` reads of a head against main. */

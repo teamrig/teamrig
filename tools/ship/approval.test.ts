@@ -891,6 +891,28 @@ describe('changePatch: the fingerprint of what a branch changes over main', () =
         { subject: 'side: c', merge: false, empty: false },
       ]);
     });
+
+    it("runs git as often for main's 8 commits since an old approval as for 2, and each patch id as read alone (T7992)", () => {
+      const runsFor = (count: number): { readonly runs: number; readonly work: readonly WorkCommit[] } => {
+        repo.git('checkout', '-q', '-B', `main-${count}`, 'main');
+        for (let i = 0; i < count; i += 1) commitFiles(`main: ${count}-${i}`, { [`src/m${i}.ts`]: `m ${i}\n` });
+        let runs = 0;
+        const counted = (args: readonly string[]): string => {
+          runs += 1;
+          return git(args);
+        };
+        const read = workCommitsOf(counted, `main-${count}`, 't1-change', WRITES);
+        return { runs, work: read };
+      };
+      const few = runsFor(2);
+      const many = runsFor(8);
+      assert.equal(many.work.length, 8);
+      assert.equal(many.runs, few.runs, 'the git runs do not grow with the commits read');
+      for (const commit of [many.work[0], many.work[7]]) {
+        assert.ok(commit !== undefined);
+        assert.deepEqual(workCommitsOf(git, commit.sha, `${commit.sha}~1`, WRITES), [commit]);
+      }
+    });
   });
 });
 
