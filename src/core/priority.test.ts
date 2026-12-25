@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { constants } from 'node:os';
 import { nodeProgramRunner } from './program-runner.ts';
-import { lowerStep, NODE_PRIORITIES, raiseToNormal, STEP_PRIORITY, type Priorities } from './priority.ts';
+import { atNormalPriority, lowerStep, NODE_PRIORITIES, raiseToNormal, STEP_PRIORITY, type Priorities } from './priority.ts';
 
 /** Priorities held in a map, each `set` recorded; `fail` makes a read or a set throw as the system does. */
 class FakePriorities implements Priorities {
@@ -72,6 +72,41 @@ describe('raiseToNormal', () => {
       }
     });
   }
+});
+
+describe('atNormalPriority (T7966)', () => {
+  const { PRIORITY_BELOW_NORMAL, PRIORITY_HIGH, PRIORITY_LOW, PRIORITY_NORMAL } = constants.priority;
+
+  it('runs the work at normal under a lowered process, then puts its own priority back', () => {
+    for (const own of [PRIORITY_BELOW_NORMAL, PRIORITY_LOW]) {
+      const priorities = new FakePriorities(new Map([[41, own]]));
+      assert.equal(atNormalPriority(() => priorities.of(41), priorities, 41), PRIORITY_NORMAL);
+      assert.equal(priorities.of(41), own);
+    }
+  });
+
+  it('puts the priority back when the work throws', () => {
+    const priorities = new FakePriorities(new Map([[41, PRIORITY_BELOW_NORMAL]]));
+    assert.throws(() => atNormalPriority(() => { throw new Error('work failed'); }, priorities, 41), /work failed/);
+    assert.equal(priorities.of(41), PRIORITY_BELOW_NORMAL);
+  });
+
+  it('sets nothing on a process at normal or above', () => {
+    for (const own of [PRIORITY_NORMAL, PRIORITY_HIGH]) {
+      const priorities = new FakePriorities(new Map([[41, own]]));
+      assert.equal(atNormalPriority(() => 'done', priorities, 41), 'done');
+      assert.deepEqual(priorities.sets, []);
+    }
+  });
+
+  it('runs the work all the same when the system cannot read or set the priority, as POSIX without privilege', () => {
+    for (const failing of ['of', 'set'] as const) {
+      const priorities = new FakePriorities(new Map([[41, PRIORITY_BELOW_NORMAL]]));
+      priorities.failing = failing;
+      assert.equal(atNormalPriority(() => 'done', priorities, 41), 'done');
+      assert.deepEqual(priorities.sets, []);
+    }
+  });
 });
 
 describe('lowerStep', () => {
