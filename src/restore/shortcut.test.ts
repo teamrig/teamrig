@@ -133,9 +133,24 @@ describe('systemShortcutPlace', () => {
     assert.deepEqual(await windowsPlace(run).scan(), scan);
     assert.equal(scriptOf(ran[0]), WINDOWS_SCAN_SCRIPT);
     assert.match(WINDOWS_SCAN_SCRIPT, new RegExp(`\\$name = '${RESTORE_SHORTCUT_NAME}'`));
-    for (const folder of ["GetFolderPath('Programs')", "GetFolderPath('Desktop')", "'Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar'"]) {
+    for (const folder of ["GetFolderPath('Programs', 'DoNotVerify')", "GetFolderPath('Desktop', 'DoNotVerify')", "GetFolderPath('ApplicationData', 'DoNotVerify')", "'Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar'"]) {
       assert.ok(WINDOWS_SCAN_SCRIPT.includes(folder), folder);
     }
+  });
+
+  it('joins no path with Join-Path, which fails on an empty folder or a missing drive, and leaves out a folder Windows does not name (T7631)', () => {
+    assert.doesNotMatch(WINDOWS_SCAN_SCRIPT, /Join-Path/);
+    for (const line of ["if ($programs -eq '') { throw 'Windows names no Start menu folder for this account' }", "if ($desktop -ne '') {", "if ($roaming -ne '') {"]) {
+      assert.ok(WINDOWS_SCAN_SCRIPT.includes(line), line);
+    }
+  });
+
+  it('makes the folder of a shortcut before it saves the shortcut, as a new account may have no Start menu folder yet (T7631)', async () => {
+    const { run, ran } = recordingRunner();
+    await windowsPlace(run).write(START_MENU, WANTED);
+    const script = scriptOf(ran[0]);
+    const made = script.indexOf('[void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($s.path))');
+    assert.ok(made > 0 && made < script.indexOf('$link.Save()'), script);
   });
 
   it('writes a shortcut in place through WScript.Shell, its fields carried as base64, quotes and all', async () => {
