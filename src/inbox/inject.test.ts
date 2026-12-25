@@ -6,7 +6,7 @@ import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { JERUSALEM } from '../testing/zone.ts';
 import type { InboxDeps } from './inbox.ts';
-import { fitLines, injectFor, injectionOf, type InjectionInput } from './inject.ts';
+import { fitLines, injectFor, injectionFor, injectionOf, type InjectionInput } from './inject.ts';
 import { lineHash } from './line-hash.ts';
 import type { InboxMark } from './marks.ts';
 import { cutWhenShown, INJECT_CAPS, newestShownOf, unshownOf } from './shown.ts';
@@ -114,12 +114,29 @@ describe('injectionOf', () => {
   });
 });
 
-describe('injectFor', () => {
-  function deps(files: MemoryFiles | FaultyFiles): InboxDeps {
-    return { inboxes: new InboxDir(files, DIR), marks: new JsonlMarkLog(new PlainLogFile(files, MARKS)), shown: new JsonlMarkLog(new PlainLogFile(files, SHOWN)) };
-  }
-  const request = { area: 'alpha', hostSession: TAB, now: NOW, zone: TimeZone.UTC, command: 'teamrig' };
+function deps(files: MemoryFiles | FaultyFiles): InboxDeps {
+  return { inboxes: new InboxDir(files, DIR), marks: new JsonlMarkLog(new PlainLogFile(files, MARKS)), shown: new JsonlMarkLog(new PlainLogFile(files, SHOWN)) };
+}
+const request = { area: 'alpha', hostSession: TAB, now: NOW, zone: TimeZone.UTC, command: 'teamrig' };
 
+describe('injectionFor', () => {
+  it('records nothing: the same lines come back until its caller appends the mark it hands over', async () => {
+    const files = new MemoryFiles({ [`${DIR}/alpha.md`]: LINES.slice(0, 2).join('\n') });
+    const first = await injectionFor(deps(files), request);
+    assert.match(first?.text ?? '', /item 1\n.*item 2$/);
+    assert.equal(files.get(SHOWN), undefined);
+    assert.deepEqual(await injectionFor(deps(files), request), first);
+    assert.ok(first !== undefined);
+    await deps(files).shown.append(first.shown);
+    assert.equal(await injectionFor(deps(files), request), undefined);
+  });
+
+  it('gives nothing for an area with no inbox', async () => {
+    assert.equal(await injectionFor(deps(new MemoryFiles()), request), undefined);
+  });
+});
+
+describe('injectFor', () => {
   it('shows each line once per Claude Code session, and never marks it read', async () => {
     const files = new MemoryFiles({ [`${DIR}/alpha.md`]: LINES.slice(0, 2).join('\n') });
     assert.match((await injectFor(deps(files), request)) ?? '', /item 1\n.*item 2$/);

@@ -1,6 +1,6 @@
 import { KIT_NAME } from '../../core/home.ts';
 import { LockBusyError } from '../../core/lock.ts';
-import { injectFor } from '../../inbox/inject.ts';
+import { injectionFor } from '../../inbox/inject.ts';
 import { seenLinesOf, unseenLinesOf } from '../../inbox/inbox.ts';
 import type { HookEvent } from '../../ports/host/index.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
@@ -21,23 +21,26 @@ import { fileLockOf } from '../file-locks.ts';
  * after its turn for lines it already saw. A timed ask (`inbox add --wake-by`) counts only from its time. It runs
  * under the session's wake lock, so a wake check never quotes an ask this takes; with the lock busy (a check deciding)
  * the next tool end looks again. A put-back ask whose line a dropped prompt marked as shown is left to the wake check,
- * whose prompt quotes it: the lines here would leave it out. Undefined when no ask is due, at a helper's tool end,
- * outside a team session or with `wake.enabled` false, which posts no asks.
+ * whose prompt quotes it: the lines here would leave it out. `deliver` hands the lines to the host, and only then are
+ * they recorded as shown and their asks taken: a run the host cuts before that shows its lines again and never loses
+ * them (#4003). It is not called when no ask is due, at a helper's tool end, outside a
+ * team session or with `wake.enabled` false, which posts no asks.
  */
-export async function askedLinesOf(runtime: CliRuntime, event: HookEvent): Promise<string | undefined> {
+export async function deliverAskedLines(runtime: CliRuntime, event: HookEvent, deliver: (text: string) => void): Promise<void> {
   // A helper's tool call carries the helper's id; its context is not the session's.
   if (event.helper?.id !== undefined) {
-    return undefined;
+    return;
   }
   const scope = await wakeScopeOf(runtime, event, true);
   if (scope.kind === 'off') {
-    return undefined;
+    return;
   }
   const { kit, config, id, tab } = scope;
   const { files, clock } = runtime;
+  const inbox = inboxDepsOf(runtime, kit.paths);
   const asks = new WakeAsks(files, kit.paths.wakeAsks);
-  const unseen = (): Promise<ReadonlySet<string>> => unseenLinesOf(inboxDepsOf(runtime, kit.paths), id);
-  const seen = (notShownBy?: number): Promise<ReadonlySet<string>> => seenLinesOf(inboxDepsOf(runtime, kit.paths), id, notShownBy);
+  const unseen = (): Promise<ReadonlySet<string>> => unseenLinesOf(inbox, id);
+  const seen = (notShownBy?: number): Promise<ReadonlySet<string>> => seenLinesOf(inbox, id, notShownBy);
   const look = async (): Promise<AsksNow> => {
     const found = await asksNowOf(await asks.read(id), clock.now(), unseen, seen);
     if (found.asks.every((ask) => ask.putBack === undefined)) {
@@ -51,35 +54,40 @@ export async function askedLinesOf(runtime: CliRuntime, event: HookEvent): Promi
   // Read first without the lock: at nearly every tool end none is due, and the lock is a file write.
   const first = await look();
   if (first.asks.length === 0 && first.spent.length === 0) {
-    return undefined;
+    return;
   }
   const lock = fileLockOf(runtime, new WakeStore(files, kit.paths.wake).lockOf(id), { ...config.lock, waitMs: 0 });
   try {
-    return await lock.run(async (): Promise<string | undefined> => {
+    await lock.run(async (): Promise<void> => {
       const found = await look();
       if (found.asks.length === 0) {
         await asks.remove(id, found.spent);
-        return undefined;
+        return;
       }
-      const lines = await injectFor(inboxDepsOf(runtime, kit.paths), { area: id, hostSession: tab, now: new Date(clock.now()), zone: teamZone(config, runtime), command: KIT_NAME });
-      await asks.remove(id, found.taken);
-      return lines;
+      const injection = await injectionFor(inbox, { area: id, hostSession: tab, now: new Date(clock.now()), zone: teamZone(config, runtime), command: KIT_NAME });
+      if (injection === undefined) {
+        await asks.remove(id, found.taken);
+        return;
+      }
+      deliver(injection.text);
+      // The asks go even when the record fails, so the lines show once more at the next prompt, not at every tool end.
+      await inbox.shown.append(injection.shown).finally(() => asks.remove(id, found.taken));
     });
   } catch (error) {
-    if (error instanceof LockBusyError) {
-      return undefined;
+    if (!(error instanceof LockBusyError)) {
+      throw error;
     }
-    throw error;
   }
 }
 
 /**
  * Run by the plugin's mod while its tab is in a turn and the session's asks folder changed (#2768): the lines
- * askedLinesOf would show at the next tool end, recorded as shown and their asks spent the same way, as one JSON line
- * `{"text": ...}`, or nothing. The mod hands them to the model with the main loop's next tool result, or as a prompt
- * once the turn ends without one, so a line no longer waits on a tool-end hook process that a loaded host can time
- * out (the host drops its output, and the line waited for the turn's end). The lines are recorded as shown here,
- * before the mod holds them, so a mod reload while it holds them loses them: no later look quotes them again.
+ * deliverAskedLines would show at the next tool end, recorded as shown and their asks spent the same way, as one JSON
+ * line `{"text": ...}`, or nothing. The mod hands them to the model with the main loop's next tool result, or as a
+ * prompt once the turn ends without one, so a line no longer waits on a tool-end hook process that a loaded host can
+ * time out (the host drops its output, and the line waited for the turn's end). The lines are recorded as shown once
+ * printed, not once the model has them, so a mod reload while it holds them loses them: no later look quotes them
+ * again.
  */
 export async function wakeLines(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   noPositionals(args);
@@ -87,9 +95,8 @@ export async function wakeLines(args: ParsedArgs, runtime: CliRuntime): Promise<
   if (request === undefined) {
     return EXIT.ok;
   }
-  const text = await askedLinesOf(runtime, request.event);
-  if (text !== undefined) {
+  await deliverAskedLines(runtime, request.event, (text) => {
     runtime.out.stdout(JSON.stringify({ text }));
-  }
+  });
   return EXIT.ok;
 }

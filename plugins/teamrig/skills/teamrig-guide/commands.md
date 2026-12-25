@@ -12024,9 +12024,9 @@ title as `hook tab-status` does, and records the session in `<home>/restore/sess
 `hook restore-track` does, at most every 5 minutes, marking it working unless a helper made the call. In a team,
 once an [urgent line](hooks.md#urgent-lines) (an `inbox add --wake now` line, say) waits to wake the session, it
 also shows the busy session its new inbox lines, at its own tool call's end and never a helper's, recorded as
-shown, and takes the session's wake asks, so its turn's end wakes nothing for lines it already saw; while a wake
-check holds the session's wake lock, the next tool end looks again. All of it comes from one process, since a
-tool's end is the most frequent hook event.
+shown once printed (a run cut short before that loses none), and takes the session's wake asks, so its turn's end
+wakes nothing for lines it already saw; while a wake check holds the session's wake lock, the next tool end looks
+again. All of it comes from one process, since a tool's end is the most frequent hook event.
 
 Flags: none.
 
@@ -12274,9 +12274,10 @@ Output: nothing, exit 0.
 ### teamrig hook wake-lines
 
 Run by the plugin's mod while its tab is in a turn and the session's asks folder changed: takes the inbox lines a
-tool-end hook would show for the session's due wake asks, records them as shown and spends the asks, under the
-session's wake lock. The mod adds them to the main loop's next tool result, or submits them as a prompt once the turn
-ends without one, so a line posted mid-turn no longer waits on a tool-end hook process that a loaded host can time out.
+tool-end hook would show for the session's due wake asks, prints them, then records them as shown and spends the
+asks, under the session's wake lock. The mod adds them to the main loop's next tool result, or submits them as a
+prompt once the turn ends without one, so a line posted mid-turn no longer waits on a tool-end hook process that a
+loaded host can time out.
 Stdin: `{"session_id", "cwd"}`.
 
 Flags: none.
