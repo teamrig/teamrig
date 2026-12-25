@@ -70,6 +70,9 @@ Anyone can open an issue on a public repository, so teamrig takes only the issue
   an outsider's, since a workflow may copy an outsider's text into it.
 - **An edit undoes the accept.** When the title or body changes at or after the label went on, whoever edited it,
   the issue is not accepted any more. Once you have read the new text, remove the label and add it again.
+- **An accepted issue is read once more, alone.** Before the sync writes the title or body of an accepted issue onto a
+  task, or previews it, it reads that issue by itself, so its label and title history is whole. A sync that changes no
+  such text makes no extra read.
 
 An issue that counts neither way writes nothing. A task the sync already added for one keeps its text: its priority
 and open or closed state still follow GitHub, its title and description stay as they are. The priority is the issue's
@@ -179,7 +182,8 @@ acme/web` reads one repository only.
 GitHub gives one answer only so many label and title changes, and leaves out the rest without saying so. The sync reads
 a page that came back short again in smaller pages, so an accepted issue is not left out on a busy repository. When one
 issue alone has more changes than GitHub gives, a `NOTE` line counts it, and the sync reads it as one with no label
-history: an issue by someone outside the repository then stays left out.
+history: an issue by someone outside the repository then stays left out. A `NOTE` line also counts the accepted issues
+that could not be read alone: their text is not taken, their tasks stay as they are, and the next run reads them again.
 
 A repository renamed or moved to another owner keeps its issue numbers, and GitHub answers its old name with the new
 one. When the sync would add an issue whose number a task holds under a repository not in `github.repos`, it reads
@@ -782,7 +786,8 @@ PREVIEW nothing was written; a push would send 7 write(s) now, at most 40 a run,
 With the push on, the automatic sync also lets a contributor take an open issue themselves. A comment whose line
 starts with `/take`, "I'll take", "I'm working on" or "I can take" (not quoted, not in a code block) claims an issue
 that has no assignee, is neither a `design` nor a `security` issue, and is the repository's own or accepted (an
-outsider's issue waits for the accept label first, as it does to become a task). The sync then assigns the
+outsider's issue waits for the accept label first, as it does to become a task, and is read alone before its claim is
+made). The sync then assigns the
 commenter, swaps `status:open` for `status:claimed`, and replies once with the rule:
 
 - **Seven days to link a pull request.** A claim with no pull request linked to the issue after seven days ends: the
