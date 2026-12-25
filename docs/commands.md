@@ -1208,7 +1208,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       RUNNING when it took its turn first, LEFT when it left the line first, KEPT when an older
       teamrig queued it (its step runs anyway). With neither flag: lists them, REFUSED. No --session:
       $TEAMRIG_SESSION, else the session this AI CLI tab is bound to; REFUSED for another
-      session's steps from a bound tab. Exit 0 each withdrawn or none waits, 1 any RUNNING, LEFT, KEPT
+      session's steps from a bound tab. A shell outside any tab wakes the session with what it
+      withdrew; a session's own withdrawal wakes no one. Exit 0 each withdrawn or none waits, 1 any RUNNING, LEFT, KEPT
   step-away                    run inside a queued step while it only waits on a remote service (a
       merge waiting on its pull request's checks): sets its host share aside, so the ship slot, its
       heavy place and its MB go to the next step in line. AWAY exit 0; KEPT exit 1 for a step holding

@@ -4,7 +4,8 @@ import type { HostLock, HostLockInfo, Taking } from '../../delivery/host-lock.ts
 import { KIT_VERSION } from '../../core/version.ts';
 import { AdoptedError } from '../../delivery/claims.ts';
 import { parseArgs, UsageError, type ParsedArgs } from '../args.ts';
-import { claimedOf, refuseAdopted, startedOnTurn, type Reporting } from './detached-run.ts';
+import { RefusedError, WithdrawnError } from '../runtime.ts';
+import { claimedOf, refuseAdopted, reportError, startedOnTurn, type Reporting } from './detached-run.ts';
 import { QUEUE_FLAGS, QUEUE_SWITCHES } from './queue-args.ts';
 
 const HELD: HostLockInfo = { id: 't1', pid: 4242, session: 'alpha', purpose: 'merge app', kit: KIT_VERSION, acquiredAt: '2030-01-08T10:00:00.000Z', expiresAt: '2030-01-08T12:30:00.000Z' };
@@ -38,6 +39,7 @@ function counting(held = true): Reporting & { starts: number } {
     },
     opened: async () => undefined,
     ended: async () => undefined,
+    withdrawn: async () => undefined,
     notRun: async () => undefined,
   };
   return report;
@@ -87,6 +89,24 @@ describe('a run whose step a newer dispatcher adopted (T7748)', () => {
 function queueArgsOf(words: readonly string[]): ParsedArgs {
   return parseArgs(['queue', ...words, '--', 'npm', 'test'], { queue: QUEUE_FLAGS }, { queue: QUEUE_SWITCHES }, {}, new Set(['queue']));
 }
+
+describe('reportError (T7861)', () => {
+  it('tells a withdrawal apart from a refusal and a failure, each with its last line', async () => {
+    const told: string[] = [];
+    const report: Pick<Reporting, 'ended' | 'withdrawn'> = {
+      ended: async (last) => {
+        told.push(`ended ${last}`);
+      },
+      withdrawn: async (last) => {
+        told.push(`withdrawn ${last}`);
+      },
+    };
+    for (const error of [new WithdrawnError('left the line'), new RefusedError('frozen'), new Error('broke')]) {
+      await reportError(report, error);
+    }
+    assert.deepEqual(told, ['withdrawn REFUSED left the line', 'ended REFUSED frozen', 'ended FAILED broke']);
+  });
+});
 
 describe('claimedOf (T7748)', () => {
   it('reads --claimed on a detached run, and its absence as unclaimed', () => {

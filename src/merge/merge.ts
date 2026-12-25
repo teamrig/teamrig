@@ -155,6 +155,8 @@ export type MergeEnd =
   | { readonly kind: 'done'; readonly summary: string }
   | { readonly kind: 'failed'; readonly reason: string }
   | { readonly kind: 'refused'; readonly reason: string }
+  /** `teamrig withdraw` took it out of the host lock's line before its turn. */
+  | { readonly kind: 'withdrawn'; readonly reason: string }
   | { readonly kind: 'waiting'; readonly reason: string };
 
 /** The repository a checkout belongs to: its `delivery.repos` entry, else one named after its main checkout's folder with nothing configured. */
@@ -191,7 +193,7 @@ interface Plan {
 }
 
 /** The checks before the lock: a plan to merge, or why not. */
-type Planned = { readonly kind: 'ready'; readonly plan: Plan } | Exclude<MergeEnd, { kind: 'done' | 'waiting' }>;
+type Planned = { readonly kind: 'ready'; readonly plan: Plan } | Exclude<MergeEnd, { kind: 'done' | 'waiting' | 'withdrawn' }>;
 
 /**
  * How the merge went: merged by the push or the merge command (the commits it merged, as `rangeText` names them, when,
@@ -820,7 +822,8 @@ export async function mergeBranch(setup: MergeSetup, ports: MergePorts, request:
     ...run,
   });
   if (clearance.kind !== 'taken') {
-    return { kind: 'refused', reason: await recordRefusal(ports, setup.places.ledger, waits, refusalOf(clearance, { ...owner, what: `merge ${repo.name}: ${plan.branch}` })) };
+    const reason = await recordRefusal(ports, setup.places.ledger, waits, refusalOf(clearance, { ...owner, what: `merge ${repo.name}: ${plan.branch}` }));
+    return { kind: clearance.kind === 'withdrawn' ? 'withdrawn' : 'refused', reason };
   }
   let outcome: MergeOutcome;
   try {

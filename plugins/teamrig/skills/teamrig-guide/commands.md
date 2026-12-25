@@ -9310,7 +9310,8 @@ queue's own lines go to
 ... &&` moves to as there, which the ledger records too; a tree that changed by the time its step starts gets a line,
 `the tree changed while it waited; it runs on <top level> at <commit>, clean|with uncommitted changes`. Its session's inbox gets `queue <id> started: <what>; log <path>` when it takes its
 turn, and a line that wakes the session, `queue <id> ended: <what>: <last line>; log <path>`, when it ends (`DONE exit
-0`, `FAILED exit <n>`, `TIMED OUT ...`) or is refused (`REFUSED ...`). The run keeps a record,
+0`, `FAILED exit <n>`, `TIMED OUT ...`) or is refused (`REFUSED ...`). The end line of a step `teamrig withdraw` took
+out wakes no one, unless a step was queued after it (`--after-run`). The run keeps a record,
 `<delivery dir>/detached/<id>.run.json`, until its end line; a run whose process ended with no end of its own (killed
 while it waited or ran) is told by the next `teamrig start` of any session of the team or the next idle pass: a `DIED`
 line in its log and a waking line, `queue <id> died while it waited for its turn|while its step ran: <what>: ...; re-run
@@ -9468,7 +9469,8 @@ instead of running later. Each withdrawn step stops at its next look, runs nothi
 is refused (`REFUSED withdrawn from the host lock's line`). A step that took its turn first is `RUNNING`, one that left
 the line first `LEFT`; one an older teamrig queued is `KEPT`, as its step runs anyway. With neither `--what` nor
 `--all` it lists the session's waiting steps and is refused. From a tab bound to a session it withdraws only that
-session's steps. Exit 0 when each chosen step was withdrawn or none waits, 1 when any is `RUNNING`, `LEFT` or `KEPT`.
+session's steps; run with `--session` in a shell outside any AI CLI tab, it wakes the session with a line naming what it
+withdrew. Exit 0 when each chosen step was withdrawn or none waits, 1 when any is `RUNNING`, `LEFT` or `KEPT`.
 
 Flags:
 

@@ -30,7 +30,7 @@ import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { SHIP_TOOL_READS, SHIP_TOOL_REREAD_MS } from './ship-role-check.ts';
 import { FakeSteps } from '../testing/fake-steps.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
-import { heldBy, OTHER, otherRuns, waiterAhead } from '../testing/held-lock.ts';
+import { bothRun, heldBy, OTHER, otherRuns, waiterAhead } from '../testing/held-lock.ts';
 import { hostNaming, hostTelling, NO_SESSION_HOST } from '../testing/host.ts';
 import { lineRequests } from '../testing/line-tickets.ts';
 import { ROOMY_FREE_MB } from '../testing/quiet-delivery.ts';
@@ -1671,6 +1671,44 @@ describe('teamrig queue --detached-run (T2227)', () => {
     const ended = `queue ${DETACHED_ID} ended: build api: ${refusal}; log ${DETACHED_LOG}`;
     assert.deepEqual([await alphaLines(kit), await alphaWakes(kit), steps.ran], [[ended], [`alpha: ${ended}`], []]);
     assert.equal(kit.files.get(DETACHED_RECORD), undefined, 'a refused run ends its record too');
+  });
+
+  /** Runs alpha's detached build behind a waiting step, withdrawing it with `teamrig withdraw` at its first wait. */
+  async function withdrawnBuild(kit: CliHarness, steps: FakeSteps, argv: readonly string[] = DETACHED_BUILD): Promise<CliResult> {
+    await kit.files.write(...waiterAhead(LOCK));
+    let withdrew: CliResult | undefined;
+    const sleep = async (ms: number): Promise<void> => {
+      await kit.clock.sleep(ms);
+      withdrew ??= await kit.run(['withdraw', '--all'], { env: { TEAMRIG_SESSION: 'alpha' }, sessionProcesses: bothRun() });
+    };
+    const result = await kit.run(argv, { steps, sessionProcesses: bothRun(), sleep });
+    assert.match(withdrew?.stdout.join('\n') ?? '', /^WITHDRAWN heavy: build api/);
+    return result;
+  }
+
+  const WITHDRAWN_LAST = "REFUSED withdrawn from the host lock's line (teamrig withdraw): build api did not run";
+
+  it('tells its session, waking no one, when its session withdrew it from the line (T7861)', async () => {
+    const { kit, steps } = harness();
+    const result = await withdrawnBuild(kit, steps);
+    assert.deepEqual([result.code, result.stdout.at(-1), steps.ran], [EXIT.refused, WITHDRAWN_LAST, []]);
+    assert.deepEqual([await alphaLines(kit), await alphaWakes(kit)], [[`queue ${DETACHED_ID} ended: build api: ${WITHDRAWN_LAST}; log ${DETACHED_LOG}`], []]);
+    assert.equal((await readRunEnd(kit.files, DETACHED_DIR, DETACHED_ID))?.last, WITHDRAWN_LAST, 'a step queued after it drops too');
+    assert.equal(kit.files.get(DETACHED_RECORD), undefined, 'a withdrawn run ends its record too');
+  });
+
+  it('wakes its session when a withdrawn step has one queued after it, naming the step that will not run (T7861)', async () => {
+    const { kit, steps } = harness();
+    await park(kit.files, parkedDirOf(DETACHED_DIR), followerOf(DETACHED_ID));
+    await withdrawnBuild(kit, steps);
+    assert.deepEqual(await alphaWakes(kit), [`alpha: queue ${DETACHED_ID} ended: build api: ${WITHDRAWN_LAST}; ${FOLLOWER_ID}, queued after it, will not run; log ${DETACHED_LOG}`]);
+  });
+
+  it('wakes no one for a withdrawn quiet step, even with one queued after it, which its line names (T7861)', async () => {
+    const { kit, steps } = harness();
+    await park(kit.files, parkedDirOf(DETACHED_DIR), followerOf(DETACHED_ID));
+    await withdrawnBuild(kit, steps, [...DETACHED_BUILD.slice(0, -4), '--quiet', '--', 'npm', 'run', 'build']);
+    assert.deepEqual([await alphaLines(kit), await alphaWakes(kit)], [[`queue ${DETACHED_ID} ended: build api: ${WITHDRAWN_LAST}; ${FOLLOWER_ID}, queued after it, will not run; log ${DETACHED_LOG}`], []]);
   });
 
   for (const [label, words] of [

@@ -16,7 +16,7 @@ import { FakeMergeGit, MAIN_CHECKOUT, WORKTREE } from '../testing/fake-merge-git
 import { FakeProcesses } from '../testing/fake-processes.ts';
 import { FakeStarterWatch } from '../testing/fake-starter-watch.ts';
 import { FakeSteps } from '../testing/fake-steps.ts';
-import { heldBy, otherRuns, waiterAhead } from '../testing/held-lock.ts';
+import { bothRun, heldBy, otherRuns, waiterAhead } from '../testing/held-lock.ts';
 import { lineRequests } from '../testing/line-tickets.ts';
 import { ROOMY_FREE_MB } from '../testing/quiet-delivery.ts';
 import { WakeAsks } from '../wake/asks.ts';
@@ -462,6 +462,19 @@ describe('teamrig merge --detach (T5419)', () => {
   it('names its detached run on its ticket and its ledger records, and none for a merge run in a tab (T7764)', async () => {
     assert.deepEqual(await runsNamedBy(DETACHED_MERGE), { tickets: [DETACHED_ID], records: [DETACHED_ID] });
     assert.deepEqual(await runsNamedBy(MERGE_RUN), { tickets: [undefined], records: [undefined] });
+  });
+
+  it('merges nothing and wakes no one when its session withdrew it from the line, its end line posted (T7861)', async () => {
+    const { kit, git, steps } = world();
+    await kit.files.write(LOCK, heldBy());
+    const withdraw = async (ms: number): Promise<void> => {
+      await kit.clock.sleep(ms);
+      await kit.run(['withdraw', '--all'], { env: { TEAMRIG_SESSION: 'alpha' }, sessionProcesses: bothRun() });
+    };
+    const result = await kit.run(DETACHED_MERGE, { ...IN_WORKTREE, mergeGit: git, steps, sleep: withdraw, sessionProcesses: bothRun() });
+    const last = "REFUSED withdrawn from the host lock's line (teamrig withdraw)";
+    assert.deepEqual([result.code, result.stdout.at(-1), steps.ran], [EXIT.refused, last, []]);
+    assert.deepEqual([await alphaLines(kit), await alphaWakes(kit)], [[`merge ${DETACHED_ID} ended: merge feat: ${last}; log ${DETACHED_LOG}`], []]);
   });
 
   it('prints the usage for --detach in a folder with no branch checked out, parking nothing', async () => {

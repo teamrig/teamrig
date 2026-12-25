@@ -274,3 +274,6 @@ export type ProcessExit = number;
 export class RefusedError extends Error {
   override readonly name = 'RefusedError';
 }
+
+/** The refusal of a waiting step that `teamrig withdraw` took out of its wait: printed and exited as any refusal. */
+export class WithdrawnError extends RefusedError {}

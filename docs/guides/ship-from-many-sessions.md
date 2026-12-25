@@ -299,7 +299,7 @@ too, so unfreeze it first.
   deploy after `delivery.wait.maxMinutes`, unless its line keeps moving. Neither
   is refused while a step still runs on the host.
 - **A step taken out of line:** `teamrig withdraw` takes a session's steps still waiting for the lock out of the line,
-  so a re-ordered or abandoned step never runs:
+  so a re-ordered or abandoned step never runs, and the session that withdrew it is not woken for it:
 
   ```sh
   teamrig withdraw --session api --what "build api"

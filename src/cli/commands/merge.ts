@@ -3,7 +3,6 @@ import { LeadTree } from '../../config/lead-tree.ts';
 import { teamRequestsOf } from '../../delivery/line-requests.ts';
 import { burstRushOf } from '../../delivery/line-rush.ts';
 import { deliveryPlaces, detachedDirOf, detachedLogOf, teamPlace } from '../../delivery/places.ts';
-import { errorMessage } from '../../core/guards.ts';
 import { SecretScanner } from '../../core/secrets.ts';
 import { GateHolds } from '../../merge/gate-holds.ts';
 import { mergeBranch } from '../../merge/merge.ts';
@@ -17,11 +16,11 @@ import { callerOf } from '../inputs.ts';
 import { openTeamKit, requireConfig, rosterOf, sessionIdOf, teamZone } from '../kit.ts';
 import { ownerProofReader, teamProofState } from '../owner-proof-act.ts';
 import { refuseUnderParentLock } from '../parent-lock.ts';
-import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { EXIT, RefusedError, WithdrawnError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { hiddenVariablesOf } from '../secret-env.ts';
 import { credentialFreeHooks } from '../../deploy/hooks.ts';
 import { stoppableHooks, stoppableLock, stoppableSleep, stoppableSteps, stoppedWhileWaiting, unlessStopped, watchStarters } from '../stoppable.ts';
-import { arrivedAtOf, claimedOf, detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, startDetached, startedOnTurn, UNREPORTED, unwatched, type Reporting } from './detached-run.ts';
+import { arrivedAtOf, claimedOf, detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, reportError, startDetached, startedOnTurn, UNREPORTED, unwatched, type Reporting } from './detached-run.ts';
 import { MERGE_SWITCHES } from './merge-args.ts';
 
 /**
@@ -141,12 +140,14 @@ export async function merge(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
         return await lastLine(runtime, reporting, `FAILED ${end.reason}`, EXIT.failed);
       case 'refused':
         throw new RefusedError(end.reason);
+      case 'withdrawn':
+        throw new WithdrawnError(end.reason);
       case 'waiting':
         return await lastLine(runtime, reporting, `WAITING ${end.reason}`, EXIT.waiting);
     }
   } catch (error) {
     // A merge refused, or one that broke, ends with no last line of its own; a detached run's session hears why.
-    await reporting.ended(error instanceof RefusedError ? `REFUSED ${error.message}` : `FAILED ${errorMessage(error)}`);
+    await reportError(reporting, error);
     throw error;
   } finally {
     watching.close();

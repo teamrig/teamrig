@@ -47,7 +47,7 @@ import { sessionRef, shellWordsOf } from '../inputs.ts';
 import { openTeamKit, requireConfig, rosterOf, sessionIdOf, teamZone, type Kit } from '../kit.ts';
 import { parentLockOf } from '../parent-lock.ts';
 import { hiddenVariablesOf } from '../secret-env.ts';
-import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { EXIT, RefusedError, WithdrawnError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { rerunAdvice, stoppedWhileWaiting, unlessStopped, watchStarters } from '../stoppable.ts';
 import {
   SHIP_TOOL_READS,
@@ -64,7 +64,7 @@ import {
 } from '../ship-role-check.ts';
 import { postUrgentLine } from '../urgent-line.ts';
 import { linkedInstallCheck } from '../../worktree/linked-install.ts';
-import { arrivedAtOf, claimedOf, detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, refuseAdopted, startDetached, unwatched, UNREPORTED, type DetachedPlaces, type Reporting } from './detached-run.ts';
+import { arrivedAtOf, claimedOf, detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, refuseAdopted, reportError, startDetached, unwatched, UNREPORTED, type DetachedPlaces, type Reporting } from './detached-run.ts';
 import { envSession, markedSessionOf } from './hook-input.ts';
 
 const MINUTE_MS = 60_000;
@@ -300,7 +300,8 @@ async function alertFollowWait(runtime: CliRuntime, context: { readonly kit: Kit
 
 /** Refuses a step that waited and did not run, after its refusal record (`recordRefusal`), with the reason it records. */
 async function refuseWaited(runtime: CliRuntime, ledger: string, waits: WaitLog, mark: RefusalMark): Promise<never> {
-  throw new RefusedError(await recordRefusal(runtime, ledger, waits, mark));
+  const reason = await recordRefusal(runtime, ledger, waits, mark);
+  throw mark.outcome === 'withdrawn' ? new WithdrawnError(reason) : new RefusedError(reason);
 }
 
 /**
@@ -932,7 +933,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     }
   } catch (error) {
     // A step refused, or a queue that broke, ends with no last line of its own; a detached run's session hears why.
-    await reporting.ended(error instanceof RefusedError ? `REFUSED ${error.message}` : `FAILED ${errorMessage(error)}`);
+    await reportError(reporting, error);
     throw error;
   } finally {
     watching.close();
