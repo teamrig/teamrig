@@ -2,11 +2,11 @@ import { GUARD_LIMIT_MS } from './guard-runner.ts';
 
 /**
  * The shortest time limit any hook line gives each `hook <name>` command, in ms: hookLockDeadline ends its lock waits
- * by it. A hooks file an earlier setup wrote for another AI CLI goes on giving 15 s (a guard's runner GUARD_LIMIT_MS)
- * until setup rewrites it, so plugins/teamrig/hooks/hooks.json may give more than this and never less (T7817): a longer
- * line lets a hook run on a slow host, not wait longer for a busy lock. The hooks the plugin's mod runs have what its
- * hands give them (src/mod/*-hand.ts). The one place that knows them (#737): hook-timeouts.test.ts holds hooks.json and
- * the hands to it, and that every `hook` command has one.
+ * by it. A hooks file an earlier setup wrote for another AI CLI goes on giving 15 s (a guard's runner GUARD_LIMIT_MS,
+ * tool-end 5 s) until setup rewrites it, so plugins/teamrig/hooks/hooks.json may give more than this and never less
+ * (T7817): a longer line lets a hook run on a slow host, not wait longer for a busy lock. The hooks the plugin's mod
+ * runs have what its hands give them (src/mod/*-hand.ts). The one place that knows them (#737): hook-timeouts.test.ts
+ * holds hooks.json and the hands to it, and that every `hook` command has one.
  */
 export const HOOK_TIMEOUT_MS: Readonly<Record<string, number>> = {
   guards: GUARD_LIMIT_MS,

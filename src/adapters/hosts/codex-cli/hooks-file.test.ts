@@ -154,8 +154,8 @@ describe("teamrig's own hooks file, rewritten for Codex", () => {
     assert.ok(sessionEnd.length > 0);
     assert.ok(sessionEnd.every((handler) => handler.timeout === 3));
     const timeouts = new Set(handlers.filter((handler) => !sessionEnd.includes(handler)).map((handler) => handler.timeout));
-    assert.deepEqual([...timeouts].sort((a, b) => a - b), [5, 60, 120]);
-    assert.equal(file.hooks.PostToolUse?.at(-1)?.hooks[0]?.timeout, 5);
+    assert.deepEqual([...timeouts].sort((a, b) => a - b), [60, 120]);
+    assert.equal(file.hooks.PostToolUse?.at(-1)?.hooks[0]?.timeout, 60);
   });
 
   it("runs secret-redact after an MCP tool's call, its matcher kept as the pattern Codex's tool names meet (T6171)", () => {
