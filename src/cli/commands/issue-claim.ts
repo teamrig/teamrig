@@ -1,9 +1,11 @@
 import type { KitConfig } from '../../config/types.ts';
 import { CLAIM_DAYS, CLAIM_READS, claimCandidates, claimKey, formatClaims, parseClaims, planClaims, type Claim, type ClaimCandidate, type ClaimState } from '../../issues/claim.ts';
-import { targetText, type Assignees, type Comments, type HostAccess, type IssueTarget, type LabelFiles, type Labels } from '../../issues/host.ts';
+import { targetText, type Assignees, type Comments, type HostAccess, type IssueReadable, type IssueTarget, type LabelFiles, type Labels } from '../../issues/host.ts';
 import type { HostIssue, ReadComment } from '../../issues/issue.ts';
 import { STATUS_LABELS } from '../../issues/status-push.ts';
 import { labelIssue } from '../../issues/write.ts';
+import { confirmIssue } from '../../sync/confirm.ts';
+import { issueTrust } from '../../sync/trust.ts';
 import { fileLockOf } from '../file-locks.ts';
 import type { Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
@@ -28,7 +30,7 @@ export const RELEASE_REPLY = `This claim ran ${CLAIM_DAYS} days with no linked p
  * repository's label file, which the status swap needs when the repository lacks the label it adds.
  */
 export interface ClaimVia {
-  readonly host: HostAccess & Comments & Assignees & Labels;
+  readonly host: HostAccess & Comments & Assignees & Labels & IssueReadable;
   readonly labelFiles: LabelFiles;
 }
 
@@ -98,8 +100,8 @@ export async function recordClaims(runtime: CliRuntime, kit: Kit, config: KitCon
     const since = before.checked.get(repo) ?? run.started;
     const pass = { now, since, acceptLabel: config.github.acceptLabel };
     const own = before.claims.filter((claim) => claim.repo === repo);
-    const read = await readCandidates(run.host, claimCandidates(issues, own, pass), since, say);
-    const plan = planClaims(issues, own, pass, read.comments);
+    const read = await readCandidates(run.host, claimCandidates(issues, own, pass), pass, say);
+    const plan = planClaims(issues.map((issue) => read.confirmed.get(issue.number) ?? issue), own, pass, read.comments);
     const labelsOf = (claim: Claim): readonly string[] => issues.find((issue) => issue.number === claim.number)?.labels ?? [];
     claims.push(...plan.kept);
     let held = false;
@@ -122,22 +124,40 @@ export async function recordClaims(runtime: CliRuntime, kit: Kit, config: KitCon
   return { lines, writes: run.writes - left };
 }
 
-/** The comments a pass read, by claimKey, and the oldest new comment time of each candidate it left for the next pass. */
+/**
+ * The comments a pass read, by claimKey, the accepted issues it read alone, by number, and the oldest new comment time
+ * of each candidate it left for the next pass.
+ */
 interface CandidateRead {
   readonly comments: ReadonlyMap<string, readonly ReadComment[]>;
+  readonly confirmed: ReadonlyMap<number, HostIssue>;
   readonly later: readonly number[];
 }
 
 /**
- * Reads the new comments of the first CLAIM_READS candidates, oldest new comment first. A failed read, and each
+ * Reads the new comments of the first CLAIM_READS candidates, oldest new comment first; an accepted issue is read alone
+ * before them (sync/confirm.ts), and one that read shows as not accepted makes no claim. A failed read, and each
  * candidate past the bound, is left for the next pass, which starts from its oldest new comment.
  */
-async function readCandidates(host: Comments, candidates: readonly ClaimCandidate[], since: number, say: (line: string) => void): Promise<CandidateRead> {
+async function readCandidates(host: Comments & IssueReadable, candidates: readonly ClaimCandidate[], pass: { readonly since: number; readonly acceptLabel: string }, say: (line: string) => void): Promise<CandidateRead> {
   const comments = new Map<string, readonly ReadComment[]>();
+  const confirmed = new Map<number, HostIssue>();
   const later: number[] = [];
   for (const candidate of candidates.slice(0, CLAIM_READS)) {
     const target = { repo: candidate.issue.repo, number: candidate.issue.number };
-    const read = await host.newComments(target, since);
+    if (host.issueReads !== undefined && issueTrust(candidate.issue, pass.acceptLabel) === 'accepted') {
+      const own = await confirmIssue(host.issueReads, candidate.issue);
+      confirmed.set(target.number, own.issue);
+      if (own.kind === 'unconfirmed') {
+        say(`FAILED ${targetText(target)}: reading it alone for a claim: ${own.reason}; read again on the next run`);
+        later.push(candidate.from);
+        continue;
+      }
+      if (issueTrust(own.issue, pass.acceptLabel) === 'untrusted') {
+        continue;
+      }
+    }
+    const read = await host.newComments(target, pass.since);
     if (read.kind === 'failed') {
       say(`FAILED ${targetText(target)}: reading its new comments for a claim: ${read.reason}; read again on the next run`);
       later.push(candidate.from);
@@ -151,7 +171,7 @@ async function readCandidates(host: Comments, candidates: readonly ClaimCandidat
     say(`HELD ${first.issue.repo}: ${over.length} issue(s) with new comments wait for the next run, as a run reads at most ${CLAIM_READS} for claims`);
     later.push(...over.map((candidate) => candidate.from));
   }
-  return { comments, later };
+  return { comments, confirmed, later };
 }
 
 function targetOf(claim: Claim): IssueTarget {

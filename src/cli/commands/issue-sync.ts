@@ -6,6 +6,7 @@ import { followersOf, parseFollows } from '../../sync/follows.ts';
 import { issueMarkStep, type IssueAudience, type IssueChangeRoute, type IssueMark } from '../../sync/issue-marks.ts';
 import { GITHUB_TRACKER, importRules, issueOwner, issueRef } from '../../sync/map.ts';
 import { matchMoved } from '../../sync/moved.ts';
+import { planConfirmed } from '../../sync/confirm.ts';
 import { planSync, refHolders, type SyncStep } from '../../sync/plan.ts';
 import { historyOnce, syncHolders } from '../../sync/retired.ts';
 import { withCiExcerpts } from '../../sync/ci-excerpt.ts';
@@ -222,11 +223,17 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
     const active = [...imported.values()].filter((task) => ACTIVE_STATUSES.includes(task.status));
     // GitHub names the team's people by the logins of github.owners, so the request carries them itself.
     const request: ScopeRequest = { ...scopeRequestOf(config.sync.scope, rules.acceptLabel, heldAt(repo, active, parseRef)), people: [...ours] };
-    const scoped = scopePlace(
-      { kind: runKind, source: GITHUB_SOURCE, target: repo, sync: config.sync, request, taken: places.get(repo), active: active.length, plannedAdds: planned.adds, refOf: (issue) => issueRef(repo, issue.number), cut: read.cut === true },
-      read.issues,
-      (issues) => planSync(issues, planHolders.imported, rules, GITHUB_TRACKER, planHolders.linked, planHolders.archived),
+    const refOf = (issue: HostIssue): string => issueRef(repo, issue.number);
+    const place = { kind: runKind, source: GITHUB_SOURCE, target: repo, sync: config.sync, request, taken: places.get(repo), active: active.length, plannedAdds: planned.adds, refOf, cut: read.cut === true };
+    // An accepted issue is read alone before its text is written or previewed, so both show the same plan (T7793).
+    const confirmed = await planConfirmed({ reads: host.issueReads, acceptLabel: rules.acceptLabel, refOf }, read.issues, (listed) =>
+      scopePlace(place, listed, (issues) => planSync(issues, planHolders.imported, rules, GITHUB_TRACKER, planHolders.linked, planHolders.archived)),
     );
+    const scoped = confirmed.planned;
+    const [whyUnread] = confirmed.unconfirmed;
+    if (whyUnread !== undefined) {
+      say(`NOTE ${repo}: ${confirmed.unconfirmed.length} accepted issue(s) could not be read alone, so their text was not taken; the next run reads them again: ${whyUnread}`);
+    }
     if (scoped.place !== undefined) {
       places.set(repo, scoped.place);
     }
