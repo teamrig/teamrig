@@ -661,6 +661,7 @@ describe('teamrig events', () => {
       ['conversation', 'c1'],
       ['task', 'T1'],
       ['range', '30d'],
+      ['turns-of', 'alpha/c1'],
     ] as const) {
       it(`takes --${flag} as a usage error: a publisher serves its own team's team-wide view`, async () => {
         const kit = new CliHarness();
