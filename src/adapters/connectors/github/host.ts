@@ -47,6 +47,7 @@ import {
   type HostUse,
   type HostViewer,
   type HostWatch,
+  type IssueComment,
   type IssueDraft,
   type IssueFields,
   type IssueHost,
