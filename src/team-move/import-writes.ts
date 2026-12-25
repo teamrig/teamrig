@@ -7,6 +7,7 @@ import { TASK_ID } from '../register/model.ts';
 import { sha256Of } from '../setup/backup.ts';
 import { EVENTS_PATH, type ImportChecks } from './import-checks.ts';
 import type { PlannedHostImport } from './import-host-plan.ts';
+import { IMPORT_RECORD_PATH } from './import-places.ts';
 import type { ImportPlan, PlannedTeam } from './import-plan.ts';
 import { withoutBudgetKeys } from './parent-supply.ts';
 
@@ -21,9 +22,6 @@ import { withoutBudgetKeys } from './parent-supply.ts';
 /** The team config's and rules' files in a team's folder, as the import plan and checks name them. */
 const CONFIG_PATH = 'config.json';
 const RULES_PATH = 'rules.md';
-
-/** The import record's file in a team's folder; the install guard refuses a session's write to it. */
-export const IMPORT_RECORD_PATH = 'state/imported.json';
 
 /**
  * The import record's format, raised when a field changes meaning, so an undo never misreads a newer record. Format 2

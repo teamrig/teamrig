@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { sha256Of } from '../setup/backup.ts';
 import { MemoryFiles, memoryFileBytes, normalisePath } from '../testing/memory-files.ts';
-import { IMPORT_RECORD_FORMAT, IMPORT_RECORD_PATH } from './import-writes.ts';
+import { IMPORT_RECORD_PATH } from './import-places.ts';
+import { IMPORT_RECORD_FORMAT } from './import-writes.ts';
 import { applyUndo, planUndo, type HostFolderOf, type UndoPlan } from './import-undo.ts';
 
 const HOME = join('/', 'w', '.teamrig');
