@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { errorMessage } from '../../src/core/guards.ts';
 import { teamConfigFile } from '../../src/core/home.ts';
 import { isRecord, recordField, stringField } from '../lib/guards.ts';
 import type { RunRequest, RunResult } from './dist-smoke.ts';
@@ -421,4 +422,34 @@ export function keepUserPath(platform: NodeJS.Platform, run: PowerShell, env: Re
   const userPath = windowsUserPath(run, env);
   const saved = userPath.read();
   return { restore: () => (restoreUserPath(saved, userPath) ? ['the user Path the kit installs changed is written back'] : []) };
+}
+
+/** What a gate leaves behind, and how each part is put back. */
+export interface GateLeftovers {
+  readonly homes: readonly string[];
+  readonly removeHome: (home: string) => Promise<void>;
+  /** Removes the scratch root, which holds the homes and the clones. */
+  readonly removeRoot: () => void;
+  readonly userPath: KeptUserPath;
+}
+
+/**
+ * Puts back all a gate leaves, telling `say` each line as it goes, and returns what failed. A failed step never skips
+ * the ones after it: a home that stays must not leave the user's Path naming a scratch folder (T7965).
+ */
+export async function cleanUpGate(left: GateLeftovers, say: (line: string) => void): Promise<readonly string[]> {
+  const findings: string[] = [];
+  const attempt = async (what: string, step: () => void | Promise<void>): Promise<void> => {
+    try {
+      await step();
+    } catch (error) {
+      const finding = `cleanup: ${what}: ${errorMessage(error)}`;
+      findings.push(finding);
+      say(finding);
+    }
+  };
+  for (const home of left.homes) await attempt(`the scratch home ${home} could not be removed cleanly`, () => left.removeHome(home));
+  await attempt('the scratch root could not be removed', left.removeRoot);
+  await attempt('the user Path could not be written back', () => left.userPath.restore().forEach((line) => say(line)));
+  return findings;
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { after, before, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { EXIT_USAGE } from '../lib/exit.ts';
 import { TempRepo } from '../lib/temp-repo.ts';
@@ -113,8 +113,10 @@ describe('kit-gate-cli', () => {
     released = releases.git('rev-parse', 'HEAD').trim();
     checkout = new TempRepo('kit-gate-checkout').init();
     checkout.git('commit', '-q', '--allow-empty', '-m', 'checkout');
-    temp = join(checkout.outside, 'temp');
-    mkdirSync(temp);
+  });
+  // A folder per case: what one case leaves behind fails that case alone, not the ones after it (T7973).
+  beforeEach(() => {
+    temp = mkdtempSync(join(checkout.outside, 'temp-'));
   });
   after(() => {
     checkout.remove();

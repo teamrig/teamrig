@@ -5,6 +5,7 @@ import { teamConfigFile } from '../../src/core/home.ts';
 import type { RunRequest, RunResult } from './dist-smoke.ts';
 import {
   callSteps,
+  cleanUpGate,
   freshRun,
   gateEnv,
   gateRuns,
@@ -348,6 +349,39 @@ describe('kit gate', () => {
           timeout: 5000,
         },
       ]);
+    });
+  });
+
+  describe('cleanUpGate', () => {
+    /** Cleans up two homes, a root and a user Path; each step is logged, and one named in `failing` then throws. */
+    async function cleaned(...failing: readonly string[]): Promise<{ readonly steps: readonly string[]; readonly said: readonly string[]; readonly findings: readonly string[] }> {
+      const steps: string[] = [];
+      const said: string[] = [];
+      const step = (name: string): void => {
+        steps.push(name);
+        if (failing.includes(name)) throw new Error(`${name} refused`);
+      };
+      const restore = (): readonly string[] => {
+        step('path');
+        return ['Path written back'];
+      };
+      const left = { homes: ['one', 'two'], removeHome: async (home: string) => step(home), removeRoot: () => step('root'), userPath: { restore } };
+      const findings = await cleanUpGate(left, (line) => said.push(line));
+      return { steps, said, findings };
+    }
+
+    it('removes each home, then the root, then writes the user Path back, and finds nothing', async () => {
+      assert.deepEqual(await cleaned(), { steps: ['one', 'two', 'root', 'path'], said: ['Path written back'], findings: [] });
+    });
+
+    it('runs every later step when a home or the root stays, and returns each failure (T7965)', async () => {
+      const findings = ['cleanup: the scratch home one could not be removed cleanly: one refused', 'cleanup: the scratch root could not be removed: root refused'];
+      assert.deepEqual(await cleaned('one', 'root'), { steps: ['one', 'two', 'root', 'path'], said: [...findings, 'Path written back'], findings });
+    });
+
+    it('returns a user Path that could not be written back as a finding', async () => {
+      const findings = ['cleanup: the user Path could not be written back: path refused'];
+      assert.deepEqual(await cleaned('path'), { steps: ['one', 'two', 'root', 'path'], said: findings, findings });
     });
   });
 

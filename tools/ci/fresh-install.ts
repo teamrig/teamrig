@@ -1,4 +1,5 @@
 import { delimiter, join } from 'node:path';
+import { errorMessage } from '../../src/core/guards.ts';
 import { kitMarkedPaths, type InstallMark } from '../../src/kit/install-mark.ts';
 import type { EndOutcome, ProcessInfo } from '../../src/open/session-processes.ts';
 import { hookCommandsOf, type RunRequest, type RunResult } from './dist-smoke.ts';
@@ -78,14 +79,21 @@ export function kitHomeUnder(home: string): string {
 /**
  * Removes the scratch home once the run ends. The run's session start copies teamrig into the kit home and marks that
  * install read-only to the account (src/kit/install-mark.ts), which refuses a plain removal, so the mark is lifted
- * first; the removal runs even when the lift fails, and the lift's error is then thrown.
+ * first; the removal runs even when the lift fails, and the lift's error is then thrown. A mark still set refuses the
+ * removal too, so when both fail the error names the lift, the cause, before the removal.
  */
 export async function removeScratchHome(home: string, mark: InstallMark, remove: (path: string) => void): Promise<void> {
   try {
     await mark.lift(kitMarkedPaths(kitHomeUnder(home)));
-  } finally {
-    remove(home);
+  } catch (lifting) {
+    try {
+      remove(home);
+    } catch (removing) {
+      throw new Error(`${errorMessage(lifting)}; then the removal failed: ${errorMessage(removing)}`, { cause: lifting });
+    }
+    throw lifting;
   }
+  remove(home);
 }
 
 /** How long the run's hidden processes get to finish: a session start's hidden kit copy of about 1,500 files. */

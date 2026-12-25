@@ -368,7 +368,17 @@ describe('removeScratchHome', () => {
     const log: string[] = [];
     const mark = new RecordingMark(log);
     mark.failLift = true;
-    await assert.rejects(removeScratchHome(HOME, mark, (path) => log.push(`remove ${path}`)), /lift refused/);
+    await assert.rejects(removeScratchHome(HOME, mark, (path) => log.push(`remove ${path}`)), /^Error: lift refused$/);
     assert.deepEqual(log, [marked, `remove ${HOME}`]);
+  });
+
+  it('names the failed lift before the removal the mark then refused (T7965)', async () => {
+    const mark = new RecordingMark();
+    mark.failLift = true;
+    const refused = (): void => {
+      throw new Error('EPERM');
+    };
+    await assert.rejects(removeScratchHome(HOME, mark, refused), /^Error: lift refused; then the removal failed: EPERM$/);
+    await assert.rejects(removeScratchHome(HOME, new RecordingMark(), refused), /^Error: EPERM$/);
   });
 });

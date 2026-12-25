@@ -10,7 +10,7 @@ import { EXIT_CLEAN, EXIT_FINDINGS, EXIT_USAGE } from '../lib/exit.ts';
 import { isRecord, stringField } from '../lib/guards.ts';
 import { runMain } from '../lib/run-main.ts';
 import { inheritedValue, removeScratchHome } from './fresh-install.ts';
-import { gateEnv, gateRuns, keepUserPath, pinnedReleases, powerShell, runGate, schemaHosts, type GateInput, type GateRelease, type GateRun } from './kit-gate.ts';
+import { cleanUpGate, gateEnv, gateRuns, keepUserPath, pinnedReleases, powerShell, runGate, schemaHosts, type GateInput, type GateLeftovers, type GateRelease, type GateRun } from './kit-gate.ts';
 import { spawnRun } from './spawn-run.ts';
 
 /** A clone, an install or a call: a kit install copies a whole release, which a slow runner's disk takes a while for. */
@@ -51,6 +51,7 @@ async function main(): Promise<number> {
   const root = mkdtempSync(join(realpathSync.native(tmpdir()), 'teamrig-kit-gate-'));
   const mark = nodeInstallMark(process.platform, process.env['SystemRoot'], nodeProgramRunner);
   const findings: string[] = [];
+  const say = (line: string): void => console.log(`  ${line}`);
   const from: GateRelease[] = [];
   let runs: readonly GateRun[] = [];
   try {
@@ -77,16 +78,20 @@ async function main(): Promise<number> {
     runs = gateRuns(input);
     for (const each of runs) mkdirSync(each.home, { recursive: true });
     const report = runGate(runs, (request, cwd, home) => spawnRun(request, { env: gateEnv(input, home, process.env), cwd, timeout: STEP_TIMEOUT_MS }), {
-      say: (line) => console.log(`  ${line}`),
+      say,
       now: () => performance.now(),
     });
     findings.push(...report.findings);
   } finally {
     // A kit install marks its copy read-only to the account (src/kit/install-mark.ts), which a plain removal cannot take.
-    for (const each of runs) await removeScratchHome(each.home, mark, (path) => rmSync(path, { recursive: true, force: true, maxRetries: 5 }));
-    rmSync(root, { recursive: true, force: true, maxRetries: 5 });
-    // A loop, not a callback: on a runner with no user Path to restore, a callback would be a function never called.
-    for (const line of userPath.restore()) console.log(`  ${line}`);
+    const remove = (path: string): void => rmSync(path, { recursive: true, force: true, maxRetries: 5 });
+    const left: GateLeftovers = {
+      homes: runs.map((each) => each.home),
+      removeHome: (home) => removeScratchHome(home, mark, remove),
+      removeRoot: () => remove(root),
+      userPath,
+    };
+    findings.push(...(await cleanUpGate(left, say)));
   }
   if (findings.length === 0) {
     console.log(`kit-gate: ${built.version} installs, upgrades from ${from.map((each) => each.version).join(', ')} and rolls back, through the kit launcher on ${process.platform}`);
