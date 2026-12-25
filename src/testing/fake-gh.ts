@@ -345,6 +345,8 @@ export interface PullStandSpec {
   readonly checks?: 'SUCCESS' | 'FAILURE' | 'ERROR' | 'PENDING' | 'EXPECTED' | null;
   /** The head's check suites, each its runs as `status` or `status:conclusion` (`COMPLETED:SUCCESS`); none when left out. */
   readonly suites?: readonly (readonly string[])[];
+  /** The full sha of the commit the checks are of; the head when left out. */
+  readonly checksHead?: string;
 }
 
 /** A check suite of the stand's head as GitHub sends it, its runs from PullStandSpec.suites' words. */
@@ -414,6 +416,7 @@ export function ghPullStand(spec: PullStandSpec = {}): JsonRecord {
         nodes: [
           {
             commit: {
+              oid: spec.checksHead ?? spec.head ?? STAND_HEAD,
               statusCheckRollup: spec.checks === null ? null : { state: spec.checks ?? 'SUCCESS' },
               checkSuites: { totalCount: spec.suites?.length ?? 0, nodes: (spec.suites ?? []).map(standSuite) },
             },

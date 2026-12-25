@@ -12,7 +12,7 @@ describe('pullStandIn (T4817)', () => {
   it('reads an open pull request on a branch with no merge queue', () => {
     assert.deepEqual(pullStandIn(answer(ghPullStand())), {
       kind: 'read',
-      pull: { id: 'PR_kwDOAbc', state: 'open', draft: false, head: STAND_HEAD, base: 'main', defaultBranch: 'main', mergeQueue: false, queued: false, conflicts: false, checks: 'passing' },
+      pull: { id: 'PR_kwDOAbc', state: 'open', draft: false, head: STAND_HEAD, base: 'main', defaultBranch: 'main', mergeQueue: false, queued: false, conflicts: false, checks: 'passing', checksHead: STAND_HEAD },
     });
   });
 
@@ -29,6 +29,7 @@ describe('pullStandIn (T4817)', () => {
       queued: true,
       conflicts: true,
       checks: 'passing',
+      checksHead: STAND_HEAD,
     });
     const closed = pullStandIn(answer(ghPullStand({ state: 'CLOSED' })));
     assert.equal(closed.kind === 'read' && closed.pull.state, 'closed');
@@ -64,13 +65,18 @@ describe('pullStandIn (T4817)', () => {
   it('reads a null rollup with more suites or runs than the query read as pending, since an unread run could fail (T5164)', () => {
     const stand = ghPullStandPull();
     const read = (checkSuites: unknown): unknown => {
-      const got = pullStandIn(answer({ ...ghPullStand(), pullRequest: { ...stand, commits: { nodes: [{ commit: { statusCheckRollup: null, checkSuites } }] } } }));
+      const got = pullStandIn(answer({ ...ghPullStand(), pullRequest: { ...stand, commits: { nodes: [{ commit: { oid: STAND_HEAD, statusCheckRollup: null, checkSuites } }] } } }));
       return got.kind === 'read' ? got.pull.checks : got.kind;
     };
     const passed = { status: 'COMPLETED', conclusion: 'SUCCESS' };
     assert.equal(read({ totalCount: 21, nodes: [{ checkRuns: { totalCount: 1, nodes: [passed] } }] }), 'pending');
     assert.equal(read({ totalCount: 1, nodes: [{ checkRuns: { totalCount: 51, nodes: [passed] } }] }), 'pending');
     assert.equal(read({ totalCount: 1, nodes: [{ checkRuns: { totalCount: 1, nodes: [passed] } }] }), 'passing');
+  });
+
+  it('gives the commit the checks are of as GitHub names it, even when it is not the head (T4977)', () => {
+    const read = pullStandIn(answer(ghPullStand({ checksHead: 'd'.repeat(40) })));
+    assert.deepEqual(read.kind === 'read' ? [read.pull.head, read.pull.checksHead] : read.kind, [STAND_HEAD, 'd'.repeat(40)]);
   });
 
   it('gives missing when GitHub answers no pull request of that number', () => {
@@ -92,12 +98,13 @@ describe('pullStandIn (T4817)', () => {
       answer({ ...pull, pullRequest: { ...ghPullStandPull(), mergeQueueEntry: 'QUEUED' } }),
       answer({ ...pull, pullRequest: { ...ghPullStandPull(), commits: undefined } }),
       answer({ ...pull, pullRequest: { ...ghPullStandPull(), commits: { nodes: [] } } }),
-      answer({ ...pull, pullRequest: { ...ghPullStandPull(), commits: { nodes: [{ commit: { statusCheckRollup: { state: 'constructor' } } }] } } }),
-      answer({ ...pull, pullRequest: { ...ghPullStandPull(), commits: { nodes: [{ commit: { statusCheckRollup: 'SUCCESS' } }] } } }),
-      answer({ ...pull, pullRequest: { ...ghPullStandPull(), commits: { nodes: [{ commit: { statusCheckRollup: null } }] } } }),
-      answer({ ...pull, pullRequest: { ...ghPullStandPull(), commits: { nodes: [{ commit: { statusCheckRollup: null, checkSuites: { nodes: [] } } }] } } }),
-      answer({ ...pull, pullRequest: { ...ghPullStandPull(), commits: { nodes: [{ commit: { statusCheckRollup: null, checkSuites: { totalCount: 1, nodes: [{ checkRuns: null }] } } }] } } }),
-      answer({ ...pull, pullRequest: { ...ghPullStandPull(), commits: { nodes: [{ commit: { statusCheckRollup: null, checkSuites: { totalCount: 1, nodes: [{ checkRuns: { totalCount: 1, nodes: [{ status: 'COMPLETED', conclusion: null }] } }] } } }] } } }),
+      answer({ ...pull, pullRequest: { ...ghPullStandPull(), commits: { nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS' } } }] } } }),
+      answer({ ...pull, pullRequest: { ...ghPullStandPull(), commits: { nodes: [{ commit: { oid: STAND_HEAD, statusCheckRollup: { state: 'constructor' } } }] } } }),
+      answer({ ...pull, pullRequest: { ...ghPullStandPull(), commits: { nodes: [{ commit: { oid: STAND_HEAD, statusCheckRollup: 'SUCCESS' } }] } } }),
+      answer({ ...pull, pullRequest: { ...ghPullStandPull(), commits: { nodes: [{ commit: { oid: STAND_HEAD, statusCheckRollup: null } }] } } }),
+      answer({ ...pull, pullRequest: { ...ghPullStandPull(), commits: { nodes: [{ commit: { oid: STAND_HEAD, statusCheckRollup: null, checkSuites: { nodes: [] } } }] } } }),
+      answer({ ...pull, pullRequest: { ...ghPullStandPull(), commits: { nodes: [{ commit: { oid: STAND_HEAD, statusCheckRollup: null, checkSuites: { totalCount: 1, nodes: [{ checkRuns: null }] } } }] } } }),
+      answer({ ...pull, pullRequest: { ...ghPullStandPull(), commits: { nodes: [{ commit: { oid: STAND_HEAD, statusCheckRollup: null, checkSuites: { totalCount: 1, nodes: [{ checkRuns: { totalCount: 1, nodes: [{ status: 'COMPLETED', conclusion: null }] } }] } } }] } } }),
     ];
     for (const stdout of unreadable) {
       assert.deepEqual(pullStandIn(stdout), { kind: 'unreadable' }, stdout);

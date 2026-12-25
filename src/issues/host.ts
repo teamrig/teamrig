@@ -617,7 +617,8 @@ export interface LabelFiles {
  * is the host's own opaque id of the pull request, which a landing hands back; `head` is the full sha of its head.
  * `mergeQueue` says whether the repository's default branch lands through a queue, `queued` whether this pull
  * request is in it now, `conflicts` whether the host found it conflicting with its base, and `checks` its head's
- * checks taken together (`none` when the head has none).
+ * checks taken together (`none` when the head has none). `checksHead` is the full sha of the commit the host gave
+ * those checks for: a merge takes them only when that is `head` (T4977).
  */
 export interface PullStand {
   readonly id: string;
@@ -630,6 +631,7 @@ export interface PullStand {
   readonly queued: boolean;
   readonly conflicts: boolean;
   readonly checks: PullChecks;
+  readonly checksHead: string;
 }
 
 /** One read of where a pull request stands: read, missing (none the access can see), or the read failed. */

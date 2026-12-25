@@ -895,7 +895,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       owner's approval also needs the owner's signed approve of that head or one it carries to;
       --check prints what it would do and writes nothing
   pr merge <owner/name#n> --head <sha> [--check]   lands that pull request with the same gates, also
-      refused while it conflicts, is queued already or its head's checks have not all passed: into its
+      refused while it conflicts, is queued already or its head's own checks have not all passed: into its
       merge queue where the repository has one, else merged by rebase, both pinned to the head read
   ci rerun <owner/name> --run <id>   starts the failed jobs of one CI run of one of the team's
       repositories again, with the token saved for its owner (which needs Actions Read and write), for a
