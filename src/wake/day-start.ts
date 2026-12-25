@@ -1,5 +1,5 @@
 import { burstText } from '../budget/burst-lines.ts';
-import type { Burst } from '../budget/burst.ts';
+import type { Burst } from '../budget/burst-record.ts';
 import { KIT_NAME } from '../core/home.ts';
 import { MS_PER_DAY, MS_PER_MINUTE, utcMinuteOf } from '../core/time.ts';
 import type { TimeZone } from '../core/zone.ts';

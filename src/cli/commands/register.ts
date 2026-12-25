@@ -7,7 +7,7 @@ import { KIT_NAME, resolveKitHome } from '../../core/home.ts';
 import type { TimeZone } from '../../core/zone.ts';
 import { JsonlDailyLog } from '../../core/daily-log.ts';
 import { SecretScanner } from '../../core/secrets.ts';
-import { burstsOver } from '../../budget/burst.ts';
+import { burstsOver } from '../../budget/burst-record.ts';
 import { formatW } from '../../budget/format.ts';
 import { snapshotDirOf } from '../../budget/snapshot.ts';
 import { timingText, waitTiming, type WaitTiming } from '../../decisions/lines.ts';

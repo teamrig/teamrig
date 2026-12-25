@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { DEFAULT_BURST } from '../config/defaults.ts';
 import { TimeZone } from '../core/zone.ts';
 import { JERUSALEM } from '../testing/zone.ts';
-import type { Burst } from './burst.ts';
+import type { Burst } from './burst-record.ts';
 import { burstPromptLines, burstStopLines, burstText, surplusHintOf, type BurstFacts, type BurstMarks, type SurplusHint } from './burst-lines.ts';
 import { weekWindow } from './pace.ts';
 import type { BudgetSplit, TeamsOnAccount } from './parts.ts';

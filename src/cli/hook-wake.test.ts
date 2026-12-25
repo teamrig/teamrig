@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
-import type { Burst } from '../budget/burst.ts';
+import type { Burst } from '../budget/burst-record.ts';
 import { BurstLog } from '../budget/burst-log.ts';
 import { projectTranscriptPath } from '../adapters/hosts/claude-code/transcript-layout.ts';
 import { MeterLog } from '../budget/calibration.ts';

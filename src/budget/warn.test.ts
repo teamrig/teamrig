@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { OverAction } from '../config/types.ts';
 import { TimeZone } from '../core/zone.ts';
 import { JERUSALEM } from '../testing/zone.ts';
-import type { Burst } from './burst.ts';
+import type { Burst } from './burst-record.ts';
 import type { SurplusHint } from './burst-lines.ts';
 import type { Cut } from './cut.ts';
 import type { Lift } from './lift.ts';

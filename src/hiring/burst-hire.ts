@@ -1,4 +1,4 @@
-import type { Burst } from '../budget/burst.ts';
+import type { Burst } from '../budget/burst-record.ts';
 import { isDefaultModel, launchOf } from '../config/launch.ts';
 import { EFFORT_LEVELS, type KitConfig, type LaunchConfig } from '../config/types.ts';
 import { KIT_NAME } from '../core/home.ts';

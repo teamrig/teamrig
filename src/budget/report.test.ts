@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { TimeZone } from '../core/zone.ts';
 import { JERUSALEM } from '../testing/zone.ts';
-import type { Burst } from './burst.ts';
+import type { Burst } from './burst-record.ts';
 import { calibrationOf } from './calibration.ts';
 import { NO_TASK_ROW, type ClassRow } from './class-spend.ts';
 import type { ExtraPool } from './extra.ts';
