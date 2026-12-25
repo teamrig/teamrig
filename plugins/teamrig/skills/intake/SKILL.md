@@ -116,11 +116,15 @@ public.
 
 **High or critical: kept off the public repository until the release.**
 
-1. The fix is worked in private: in a private repository made for that one report, never shared between reports (a
-   reporter invited to it would read every other unpublished fix there), its automation turned off (a collaborator
-   with write rights can push workflow files), the reporter invited with write rights to push their branch and
-   removed after the advisory is out; or, where the team keeps no such repository, on a maintainer's own local
-   branch, the reporter credited in the advisory.
+1. Read which route the team takes: `teamrig config get security.privateRepos`, the owner's key, off by default.
+   - **On**: the fix is worked in a private repository made for that one report, never shared between reports (a
+     reporter invited to it would read every other unpublished fix there), its automation turned off (a collaborator
+     with write rights can push workflow files), the reporter invited with write rights to push their branch and
+     removed after the advisory is out.
+   - **Off**: warn the lead, in the report's task, that this team has no private place for the reporter's branch, so
+     the fix can only go out by the public same-day route: a maintainer writes it on their own local branch, nothing
+     of it is pushed before the release day, and the reporter is credited in the advisory. Never ask the reporter to
+     open it in public first.
 2. Your full local gate runs on it, and the security reviewer reviews one commit and approves it by its full id: the
    landing takes that commit, never the private branch's tip at the time.
 3. On the release day that commit is pushed to the public repository as a hardening change request and merged, the
