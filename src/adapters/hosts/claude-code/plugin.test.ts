@@ -202,5 +202,13 @@ describe("Claude Code's plugin store", () => {
         assert.equal(hostPlugin.marketplaceRef(text, 'kit'), undefined, text);
       }
     });
+
+    it('refuses a marketplace whose source would read as an option, naming it', () => {
+      for (const source of [{ source: 'github', repo: '--scope=project' }, { source: 'git', url: '-x' }]) {
+        const answer = hostPlugin.channelPlan({}, known(source), 'teamrig', 'kit', 'preview');
+        assert.ok(!answer.ok, JSON.stringify(source));
+        assert.match(answer.problem, /marketplace kit .*"(?:--scope=project|-x)".*option/);
+      }
+    });
   });
 });

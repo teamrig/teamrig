@@ -208,6 +208,9 @@ function channelPlan(settings: JsonRecord, marketplacesText: string, plugin: str
   if (clone === undefined) {
     return { ok: false, problem: `the marketplace ${marketplace} is not a git clone Claude Code knows of, so it follows no branch` };
   }
+  if (clone.argument.startsWith('-')) {
+    return { ok: false, problem: `the marketplace ${marketplace} has the source ${JSON.stringify(clone.argument)}, which the claude command would read as an option` };
+  }
   const moves = clone.ref !== ref;
   const steps = moves
     ? [
