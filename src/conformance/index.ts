@@ -18,6 +18,7 @@ import { TERMINAL_CONTRACT } from './terminal/terminal.ts';
 import { TRACKER_CONTRACT } from './connector/tracker.ts';
 import { TRACKER_READS_CONTRACT } from './connector/reads.ts';
 import { IMPORT_LIST_CONTRACT } from './connector/import-list.ts';
+import { SOCIAL_CONTRACT } from './connector/social.ts';
 
 export { bind, defineContract, osOf, runCases, type Binding, type BoundCase, type BoundContract, type CaseOutcome, type CaseResult, type Contract, type ContractCase, type Subject } from './contract.ts';
 export { choiceOf, type Choice, type ChoiceRequest, type Chosen, type ContractOutline } from './choice.ts';
@@ -40,6 +41,8 @@ export { TRACKER_READS_CONTRACT, type Filing, type Remark, type TrackerReadsCase
 export { nothingReads, READS_LIES, referenceReads, yesReads, type ReadsLie, type ReadsOptions } from './connector/reads-reference.ts';
 export { IMPORT_LIST_CONTRACT, type ImportListCase, type ImportListPort, type ImportListSubject, type ImportListWorld, type Listing } from './connector/import-list.ts';
 export { LIST_LIES, nothingList, referenceList, yesList, type ListLie, type ListOptions } from './connector/import-list-reference.ts';
+export { SOCIAL_CONTRACT, type NetworkMood, type ShownPost, type SocialCase, type SocialSubject, type SocialWorld } from './connector/social.ts';
+export { nothingSocial, referenceSocial, SOCIAL_LIES, yesSocial, type SocialLie, type SocialOptions } from './connector/social-reference.ts';
 export { LAUNCHER_CONTRACT, nothingLauncher, yesLauncher, type LauncherCase, type LauncherOf, type LauncherSubject, type LauncherWorld, type WorldIdentity } from './host/launcher.ts';
 
 /**
@@ -62,4 +65,5 @@ export const CONTRACTS: readonly KitEntry[] = [
   entryOf(TRACKER_READS_CONTRACT),
   entryOf(SANDBOX_WRITER_CONTRACT),
   entryOf(IMPORT_LIST_CONTRACT),
+  entryOf(SOCIAL_CONTRACT),
 ];
