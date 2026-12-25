@@ -24,6 +24,13 @@ const { priorities: focus, register } = testConfig();
 const OPEN_GATE: StartGate = { focus, ownerSource: register.ownerSource, spentClasses: new Set(), goals: undefined };
 /** After every change `testTask` makes, so a task carrying it is no news to its owner. */
 const SEEN = '2030-01-07T10:00:00.000Z';
+/** After the close `reopen` defaults to (NOW - 2 h): a task handed to it then is news to a closed session (T7878). */
+const HANDED = '2030-01-08T09:00:00.000Z';
+
+/** A task handed to `alpha` after its close, with any field overridden. */
+function handedTask(overrides: Partial<Task> = {}): Task {
+  return testTask({ assignedAt: HANDED, ...overrides });
+}
 
 function transcript(...entries: readonly JsonRecord[]): string {
   return `${entries.map((entry) => JSON.stringify(entry)).join('\n')}\n`;
@@ -236,7 +243,7 @@ describe('reopenVerdict', () => {
   });
 
   it('reopens for news it can start within maxPriority, most urgent first', () => {
-    const tasks = tasksOf(testTask({ id: 'T7' }), testTask({ id: 'T4', priority: 1 }), testTask({ id: 'T3', priority: 1 }));
+    const tasks = tasksOf(handedTask({ id: 'T7' }), handedTask({ id: 'T4', priority: 1 }), handedTask({ id: 'T3', priority: 1 }));
     const verdict = reopen({ tasks });
     assert.equal(verdict.kind, 'handed');
     assert.deepEqual(idsOf(verdict), ['T3', 'T4', 'T7']);
@@ -262,7 +269,7 @@ describe('reopenVerdict', () => {
   it("reopens a held session for the news another session's task waits on past maxPriority, and only for that (T4948)", () => {
     const rest = { held: true, quiet: false, yields: true };
     const waiter = testTask({ id: 'T12', owner: 'bravo', priority: 1, status: 'waiting', waits: [{ kind: 'task', id: 'T7' }] });
-    const tasks = tasksOf(testTask({ id: 'T7', priority: 1 }), testTask({ id: 'T4', priority: 1 }), waiter);
+    const tasks = tasksOf(handedTask({ id: 'T7', priority: 1 }), handedTask({ id: 'T4', priority: 1 }), waiter);
     const verdict = reopen({ tasks, rest, maxPriority: 0, exemption: restExemptionOf(rest, 2, tasks, NO_TASKS_ELSEWHERE) });
     assert.equal(verdict.kind, 'handed');
     assert.deepEqual(idsOf(verdict), ['T7']);
@@ -274,8 +281,34 @@ describe('reopenVerdict', () => {
     assert.deepEqual(reopen({ tasks: tasksOf(testTask()), maxPriority: 1 }), { kind: 'stay' });
   });
 
+  describe('news that came while it was open, which its owner never touched (T7878)', () => {
+    /** Before its close (NOW - 2 h), after SEEN: the idle pass woke it for the task, it answered, went quiet and was closed. */
+    const BEFORE_CLOSE = '2030-01-08T07:00:00.000Z';
+    /** After its close. */
+    const AFTER_CLOSE = '2030-01-08T09:00:00.000Z';
+    const approved = (at: string): Task =>
+      testTask({ id: 'T7', status: 'waiting', waits: [{ kind: 'approval', who: 'lead' }], answer: { by: 'lead', at, verdict: 'approved', note: 'go' }, ownerSeenAt: SEEN });
+
+    it('stays closed for an approval answered before its close, so a wake, close and reopen never loop on it', () => {
+      assert.deepEqual(reopen({ tasks: tasksOf(approved(BEFORE_CLOSE)) }), { kind: 'stay' });
+    });
+
+    it('stays closed for a time wait that ended, a task handed to it or a task it waits on finished before its close', () => {
+      assert.deepEqual(reopen({ tasks: tasksOf(timeWait('T4', '2030-01-08 07:00', { ownerSeenAt: SEEN })) }), { kind: 'stay' });
+      assert.deepEqual(reopen({ tasks: tasksOf(testTask({ id: 'T5', assignedAt: BEFORE_CLOSE, ownerSeenAt: SEEN })) }), { kind: 'stay' });
+      const finished = testTask({ id: 'T9', owner: 'bravo', status: 'done', statusAt: BEFORE_CLOSE, updatedBy: 'bravo' });
+      const waits = testTask({ id: 'T6', status: 'waiting', waits: [{ kind: 'task', id: 'T9' }], ownerSeenAt: SEEN });
+      assert.deepEqual(reopen({ tasks: tasksOf(waits, finished) }), { kind: 'stay' });
+    });
+
+    it('reopens for the same news once it comes after the close', () => {
+      assert.deepEqual(idsOf(reopen({ tasks: tasksOf(approved(AFTER_CLOSE)) })), ['T7']);
+      assert.deepEqual(idsOf(reopen({ tasks: tasksOf(timeWait('T4', '2030-01-08 09:30', { ownerSeenAt: SEEN })) })), ['T4']);
+    });
+  });
+
   it('stays closed for a parked task, as news and at a day start alike, and reopens once an event moves it (T2090)', () => {
-    const parked = testTask({ ...parkedFacts(NOW) });
+    const parked = handedTask({ ...parkedFacts(NOW) });
     const morning = { dayStart: Date.parse('2030-01-08T06:00:00.000Z'), closedAt: Date.parse('2030-01-08T05:00:00.000Z') };
     assert.deepEqual(reopen({ tasks: tasksOf(parked) }), { kind: 'stay' });
     assert.deepEqual(reopen({ tasks: tasksOf(parked), ...morning }), { kind: 'stay' });
@@ -288,14 +321,14 @@ describe('reopenVerdict', () => {
     const morning = { dayStart: Date.parse('2030-01-08T06:00:00.000Z'), closedAt: Date.parse('2030-01-08T05:00:00.000Z') };
 
     it('stays closed for news of a class past its share of the week, as news and at a day start alike', () => {
-      const tasks = tasksOf(testTask({ id: 'T4', priority: 1, workClass: 'Improvements' }));
+      const tasks = tasksOf(handedTask({ id: 'T4', priority: 1, workClass: 'Improvements' }));
       assert.deepEqual(reopen({ tasks, startGate: SPENT }), { kind: 'stay' });
       assert.deepEqual(reopen({ tasks, startGate: SPENT, ...morning }), { kind: 'stay' });
       assert.equal(reopen({ tasks }).kind, 'handed', 'the same news reopens it while the class has share left');
     });
 
     it("reopens for an owner's order of a spent class, which the rule lets start", () => {
-      const tasks = tasksOf(testTask({ id: 'T4', priority: 1, workClass: 'Improvements', source: register.ownerSource }));
+      const tasks = tasksOf(handedTask({ id: 'T4', priority: 1, workClass: 'Improvements', source: register.ownerSource }));
       assert.deepEqual(idsOf(reopen({ tasks, startGate: SPENT })), ['T4']);
     });
 
@@ -330,7 +363,7 @@ describe('reopenVerdict', () => {
     assert.deepEqual(reopen({ unseenLines: 9 }), { kind: 'stay' });
     assert.deepEqual(reopen({ unseenLines: 10 }), { kind: 'piled', lines: 10, threshold: 10 });
     assert.deepEqual(reopen({ unseenLines: 3, reopenUnreadLines: 3 }), { kind: 'piled', lines: 3, threshold: 3 });
-    assert.equal(reopen({ unseenLines: 10, tasks: tasksOf(testTask()) }).kind, 'handed', 'news comes first');
+    assert.equal(reopen({ unseenLines: 10, tasks: tasksOf(handedTask()) }).kind, 'handed', 'news comes first');
     const morning = { tasks: tasksOf(testTask({ ownerSeenAt: SEEN })), dayStart: Date.parse('2030-01-08T06:00:00.000Z'), closedAt: Date.parse('2030-01-08T05:00:00.000Z') };
     assert.equal(reopen({ unseenLines: 10, ...morning }).kind, 'piled');
   });
