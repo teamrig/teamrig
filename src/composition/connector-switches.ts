@@ -1,13 +1,14 @@
 import { declaration as github } from '../adapters/connectors/github/declaration.ts';
 import { declaration as jira } from '../adapters/connectors/jira/declaration.ts';
 import { declaration as local } from '../adapters/connectors/local/declaration.ts';
+import { declaration as mastodon } from '../adapters/connectors/mastodon/declaration.ts';
 import type { ConnectorDeclaration } from '../plugin-api/index.ts';
 
 /**
  * The declarations of the connectors teamrig ships, one per row of CONNECTOR_ADAPTERS: read without loading a
  * connector, so a command that only needs a connector's off switches reads them before any team config does.
  */
-export const SHIPPED_CONNECTOR_DECLARATIONS: readonly ConnectorDeclaration[] = [github, jira, local];
+export const SHIPPED_CONNECTOR_DECLARATIONS: readonly ConnectorDeclaration[] = [github, jira, local, mastodon];
 
 /** The older off switches the shipped connector of `id` declares (connector-off.ts reads them first), none for another id. */
 export function olderOffSwitchesOf(id: string): readonly string[] {
