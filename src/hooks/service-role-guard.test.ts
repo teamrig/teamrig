@@ -492,6 +492,13 @@ describe('config guard: every owner-gated key (T3083)', () => {
     assert.deepEqual(changedGatedKeys(JSON.stringify({ sessions: [] }), JSON.stringify({ sessions: [], publicText: { enabled: false, words: [], allow: [] } })), ['publicText']);
   });
 
+  it('names a write of security.privateRepos as gated, turned on or off (#3650)', () => {
+    const off = JSON.stringify({ sessions: [] });
+    const on = JSON.stringify({ sessions: [], security: { privateRepos: true } });
+    assert.deepEqual(changedGatedKeys(off, on), ['security']);
+    assert.deepEqual(changedGatedKeys(on, off), ['security']);
+  });
+
   it("names any write of a chat key or a chat connector's senders as gated (#2473 C1)", () => {
     const base = { sessions: [] };
     const before = JSON.stringify(base);
