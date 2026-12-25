@@ -11,9 +11,11 @@ import {
   callSteps,
   freshRun,
   gateEnv,
+  gatePlan,
   gateRuns,
   homeLayout,
   keepUserPath,
+  passLine,
   pinnedReleases,
   powerShell,
   restoreUserPath,
@@ -24,9 +26,11 @@ import {
   upgradeRun,
   windowsUserPath,
   type GateInput,
+  type GatePlan,
   type GateRelease,
   type GateStep,
   type GateWatch,
+  type PinnedRelease,
   type PowerShell,
   type UserPath,
 } from './kit-gate.ts';
@@ -35,7 +39,7 @@ const ROOT = '/scratch/kit-gate-1';
 const NODE = '/usr/bin/node';
 const BUILT: GateRelease = { version: '0.564.0', commit: 'b'.repeat(40), plugin: '/checkout/plugins/teamrig', hosts: ['claude-code', 'codex-cli', 'opencode'] };
 const OLD: GateRelease = { version: '0.561.0', commit: 'a'.repeat(40), plugin: `${ROOT}/release-0.561.0/plugins/teamrig`, hosts: ['claude-code', 'codex-cli'] };
-const INPUT: GateInput = { root: ROOT, nodePath: NODE, built: BUILT, from: [OLD], replyHosts: ['codex-cli'], path: '/usr/bin' };
+const INPUT: GateInput = { root: ROOT, nodePath: NODE, built: BUILT, fresh: true, from: [OLD], replyHosts: ['codex-cli'], path: '/usr/bin' };
 const ALL_HOSTS = '["claude-code","codex-cli","opencode"]';
 const SHARED_HOSTS = '["claude-code","codex-cli"]';
 
@@ -114,6 +118,53 @@ describe('kit gate', () => {
       runs.map((run) => run.home),
       [join(ROOT, 'fresh'), join(ROOT, 'from-0.561.0')],
     );
+  });
+
+  it('leaves the fresh run out when its input asks for the upgrades alone', () => {
+    assert.deepEqual(
+      gateRuns({ ...INPUT, fresh: false }).map((run) => run.name),
+      ['0.561.0 -> 0.564.0 -> back'],
+    );
+  });
+
+  describe('gatePlan', () => {
+    const pin = (version: string): PinnedRelease => ({ version, commit: 'a'.repeat(40) });
+    const PINS = [pin('0.1.0'), pin('0.2.0'), pin('0.3.0')];
+    const planned = (plan: GatePlan | string): GatePlan => {
+      assert.ok(typeof plan !== 'string', String(plan));
+      return plan;
+    };
+
+    it('holds every run when no shard is named', () => {
+      assert.deepEqual(gatePlan(PINS), { fresh: true, pins: PINS });
+    });
+
+    it('deals every run to exactly one shard, however many shards and pins there are (T8001)', () => {
+      for (let pins = 1; pins <= PINS.length; pins += 1) {
+        const listed = PINS.slice(0, pins);
+        for (let count = 1; count <= pins + 1; count += 1) {
+          const plans = Array.from({ length: count }, (_, at) => planned(gatePlan(listed, { index: at + 1, count })));
+          const label = `${String(pins)} pins in ${String(count)} shards`;
+          assert.equal(plans.filter((plan) => plan.fresh).length, 1, label);
+          assert.deepEqual(plans.flatMap((plan) => plan.pins.map((each) => each.version)).sort(), listed.map((each) => each.version), label);
+          for (const plan of plans) assert.ok(plan.fresh || plan.pins.length > 0, `${label}: a shard runs nothing`);
+        }
+      }
+    });
+
+    it('refuses a shard that would run nothing, which would pass having proved nothing', () => {
+      assert.equal(gatePlan([pin('0.1.0')], { index: 3, count: 3 }), 'shard 3/3 holds none of the 2 runs');
+    });
+  });
+
+  it('says it proved only what the plan ran', () => {
+    const pins = [
+      { version: '0.1.0', commit: 'a'.repeat(40) },
+      { version: '0.2.0', commit: 'b'.repeat(40) },
+    ];
+    assert.equal(passLine('0.3.0', { fresh: true, pins }, 'linux'), 'kit-gate: 0.3.0 installs, upgrades from 0.1.0, 0.2.0 and rolls back, through the kit launcher on linux');
+    assert.equal(passLine('0.3.0', { fresh: true, pins: [] }, 'win32'), 'kit-gate: 0.3.0 installs, through the kit launcher on win32');
+    assert.equal(passLine('0.3.0', { fresh: false, pins: pins.slice(0, 1) }, 'win32'), 'kit-gate: 0.3.0 upgrades from 0.1.0 and rolls back, through the kit launcher on win32');
   });
 
   it("installs the built release by its own CLI, then makes every call through the kit home's launcher", () => {

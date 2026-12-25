@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { teamConfigFile } from '../../src/core/home.ts';
 import { isRecord, recordField, stringField } from '../lib/guards.ts';
 import type { RunRequest, RunResult } from './dist-smoke.ts';
+import type { Shard } from './shard.ts';
 import type { SpawnOptions } from './spawn-run.ts';
 
 /**
@@ -9,7 +10,7 @@ import type { SpawnOptions } from './spawn-run.ts';
  * home and every call made through its kit launcher (`<kit home>/bin/teamrig.mjs`, what PATH and the hook lines of a
  * host with no plugin run). fresh-install.ts runs the plugin's own bin and never the launcher, so a launcher that
  * refuses every call (0.562.0) and a `kit use` that keeps the old launcher (T7072) both passed it. Three runs, each in
- * its own scratch home:
+ * its own scratch home, so CI may share the runs out over several runners (gatePlan, T8001):
  * - fresh: the built release installed by `kit install`, then the calls, then the install record changed, on which the
  *   guard hook entry of each shipped AI CLI must block the same harmless tool call;
  * - upgrade and rollback, per older release FROM (current stable and the oldest one supported): FROM installed by its
@@ -38,6 +39,8 @@ export interface GateInput {
   readonly nodePath: string;
   /** The release this checkout built. */
   readonly built: GateRelease;
+  /** Whether the fresh run is among the runs: a shard may hold upgrades alone (gatePlan). */
+  readonly fresh: boolean;
   /** The older releases upgraded from and rolled back to, each cloned at its tag. */
   readonly from: readonly GateRelease[];
   /** The AI CLIs that take a blocked tool call from the hook's printed reply on exit 0; the others take exit 2. */
@@ -309,9 +312,9 @@ export function upgradeRun(input: GateInput, from: GateRelease): GateRun {
   };
 }
 
-/** Every run of the gate: fresh, then one upgrade and rollback per older release that is older than the built one. */
+/** The runs of the input: fresh when it asks for it, then one upgrade and rollback per older release that is older than the built one. */
 export function gateRuns(input: GateInput): readonly GateRun[] {
-  return [freshRun(input), ...input.from.filter((from) => from.version !== input.built.version).map((from) => upgradeRun(input, from))];
+  return [...(input.fresh ? [freshRun(input)] : []), ...input.from.filter((from) => from.version !== input.built.version).map((from) => upgradeRun(input, from))];
 }
 
 export interface GateReport {
@@ -383,6 +386,33 @@ export function pinnedReleases(text: string): readonly PinnedRelease[] | string 
     pinned.push({ version, commit });
   }
   return pinned;
+}
+
+/** The runs one call of the gate makes: the fresh one or not, and an upgrade and rollback per release in `pins`. */
+export interface GatePlan {
+  readonly fresh: boolean;
+  readonly pins: readonly PinnedRelease[];
+}
+
+/**
+ * The whole gate, or one shard's part of it: the runs (fresh, then each pinned release) are dealt out in turn, so the
+ * shards 1 to n hold every run once whatever kit-gate.json pins. A string refuses a shard that would run nothing, as
+ * its leg would pass having proved nothing.
+ */
+export function gatePlan(pins: readonly PinnedRelease[], shard: Shard = { index: 1, count: 1 }): GatePlan | string {
+  const mine = (at: number): boolean => at % shard.count === shard.index - 1;
+  const runs = pins.length + 1;
+  if (shard.index > runs) return `shard ${String(shard.index)}/${String(shard.count)} holds none of the ${String(runs)} runs`;
+  return { fresh: mine(0), pins: pins.filter((_, at) => mine(at + 1)) };
+}
+
+/** The line a gate that found nothing ends with: what it proved of the built release `version`, no more than it ran. */
+export function passLine(version: string, plan: GatePlan, platform: NodeJS.Platform): string {
+  const proved = [
+    ...(plan.fresh ? ['installs'] : []),
+    ...(plan.pins.length > 0 ? [`upgrades from ${plan.pins.map((pin) => pin.version).join(', ')} and rolls back`] : []),
+  ];
+  return `kit-gate: ${version} ${proved.join(', ')}, through the kit launcher on ${platform}`;
 }
 
 /**
