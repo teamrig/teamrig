@@ -1,8 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { constants } from 'node:os';
 import { join } from 'node:path';
 import { TempRepo } from '../../tools/lib/temp-repo.ts';
+import { STEP_PRIORITY } from '../core/priority.ts';
+import { FakePriorities } from '../testing/fake-priorities.ts';
 import { STAGED } from './commit-scan.ts';
 import { PUBLIC_KEY_MAX_BYTES } from './public-key.ts';
 import { GUARD_TIMEOUTS, MAX_TAG_DEPTH, gitSecrets, type GitTimeouts } from './secrets-git.ts';
@@ -238,6 +241,17 @@ describe('gitSecrets', () => {
         }
         assert.equal(stuck.isCommit(repo.dir, head), false);
       }
+    } finally {
+      repo.remove();
+    }
+  });
+
+  it('takes a read at normal priority under a lowered step, then goes back below normal (T7966)', () => {
+    const repo = new TempRepo('secrets-priority').init();
+    try {
+      const priorities = new FakePriorities(new Map([[process.pid, STEP_PRIORITY]]));
+      assert.equal(slashed(gitSecrets(repo.env, SPEC_TIMEOUTS, priorities).root(repo.dir)), slashed(repo.dir));
+      assert.deepEqual(priorities.sets, [[process.pid, constants.priority.PRIORITY_NORMAL], [process.pid, STEP_PRIORITY]]);
     } finally {
       repo.remove();
     }
