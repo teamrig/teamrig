@@ -21,6 +21,25 @@ interface PushFlags {
   help: boolean;
 }
 
+/**
+ * What the options of a `git push` say it sends beside its refspecs, as the line gives them; every other push command
+ * has {@link NO_SENDS}. The guard's verdict reads none of it.
+ */
+export interface PushSends {
+  /** `--tags`: every tag goes too. */
+  readonly tags: boolean;
+  /** `--follow-tags` or `--no-follow-tags`; undefined when neither is given, as only then `push.followTags` decides. */
+  readonly followTags: boolean | undefined;
+  /** The value of `--recurse-submodules=<value>`; `no` for `--no-recurse-submodules`. */
+  readonly recurseSubmodules: ShellWord | undefined;
+  /** Every `-o` or `--push-option` value, in order. */
+  readonly pushOptions: readonly ShellWord[];
+  /** The value of `--repo`. */
+  readonly repo: ShellWord | undefined;
+  /** True when a word only known when the line runs may change which words are options, so any field here may be off. */
+  readonly unsettledOptions: boolean;
+}
+
 /** One push (`git push`, `git send-pack`, `git http-push`, `git subtree push`): where it runs, its flags, its remote and refspecs. */
 export interface PushCommand extends Readonly<PushFlags> {
   /** Undefined when the folder is only known when the line runs. */
@@ -36,6 +55,7 @@ export interface PushCommand extends Readonly<PushFlags> {
    * `send-pack`, `http-push` and `subtree push` send it to its own name.
    */
   readonly mapsNamed: boolean;
+  readonly sends: PushSends;
 }
 
 /** What the guard asks a repository; the hook asks git, tests pass a fake. */
@@ -141,6 +161,7 @@ const CURRENT_BRANCH_QUERY = String.raw`\s*git\s+(?:branch\s+--show-current|rev-
 const CURRENT_BRANCH = new RegExp(String.raw`\$\(${CURRENT_BRANCH_QUERY}\)|` + '`' + CURRENT_BRANCH_QUERY + '`', 'g');
 
 const NO_FLAGS: PushFlags = { force: false, leased: false, delete: false, dryRun: false, all: false, mirror: false, prune: false, help: false };
+const NO_SENDS: PushSends = { tags: false, followTags: undefined, recurseSubmodules: undefined, pushOptions: [], repo: undefined, unsettledOptions: false };
 const NO_WORD: ShellWord = { text: '', dynamic: false };
 
 /** True for a word bash may hand git as other text, or as more or fewer words: one only known when it runs, or a glob. */
@@ -189,9 +210,39 @@ function longOption(name: string): { readonly option: string; readonly negated: 
   return negated === undefined ? undefined : { option: negated, negated: true };
 }
 
+/** One option word as {@link longOption} names it, with the value the line gives it, if any. */
+interface OptionSetting {
+  readonly option: string;
+  readonly negated: boolean;
+  readonly value: ShellWord | undefined;
+}
+
+/** What `options` say the push sends: the last setting of each wins, and every push option since a `--no-push-option` counts. */
+function sendsOf(options: readonly OptionSetting[], unsettledOptions: boolean): PushSends {
+  let { tags, followTags, recurseSubmodules, repo } = NO_SENDS;
+  const pushOptions: ShellWord[] = [];
+  for (const { option, negated, value } of options) {
+    if (option === 'tags') {
+      tags = !negated;
+    } else if (option === 'follow-tags') {
+      followTags = !negated;
+    } else if (option === 'recurse-submodules') {
+      recurseSubmodules = negated ? { text: 'no', dynamic: false } : value;
+    } else if (option === 'repo') {
+      repo = negated ? undefined : value;
+    } else if (option === 'push-option' && negated) {
+      pushOptions.length = 0;
+    } else if (option === 'push-option' && value !== undefined) {
+      pushOptions.push(value);
+    }
+  }
+  return { tags, followTags, recurseSubmodules, pushOptions, repo, unsettledOptions };
+}
+
 function readPushArgs(invocation: GitInvocation): PushCommand {
   const { args } = invocation;
   const settings: FlagSetting[] = [];
+  const options: OptionSetting[] = [];
   const positionals: ShellWord[] = [];
   let endOfOptions = false;
   let doubtful = false;
@@ -211,8 +262,13 @@ function readPushArgs(invocation: GitInvocation): PushCommand {
     } else if (text.startsWith('--')) {
       const equals = text.indexOf('=');
       const named = longOption(equals === -1 ? text.slice(2) : text.slice(2, equals));
+      let value: ShellWord | undefined = equals === -1 ? undefined : { text: text.slice(equals + 1), dynamic: false };
       if (named !== undefined && !named.negated && PUSH_VALUED.has(named.option) && equals === -1) {
         index = valueAfter(index);
+        value = args[index];
+      }
+      if (named !== undefined) {
+        options.push({ ...named, value });
       }
       const flag = named === undefined ? undefined : LONG_FLAGS.get(named.option);
       if (named !== undefined && flag !== undefined) {
@@ -222,7 +278,9 @@ function readPushArgs(invocation: GitInvocation): PushCommand {
       for (let at = 1; at < text.length; at += 1) {
         if (text.charAt(at) === 'o') {
           // -o takes a value: the rest of this word, else the next word.
-          index = at + 1 === text.length ? valueAfter(index) : index;
+          const inNext = at + 1 === text.length;
+          index = inNext ? valueAfter(index) : index;
+          options.push({ option: 'push-option', negated: false, value: inNext ? args[index] : { text: text.slice(at + 1), dynamic: false } });
           break;
         }
         const flag = SHORT_FLAGS.get(text.charAt(at));
@@ -234,7 +292,7 @@ function readPushArgs(invocation: GitInvocation): PushCommand {
   }
   const flags = settledFlags(settings, doubtful);
   const [remote, ...refspecs] = positionals;
-  return { dir: invocation.dir, ...flags, remote, refspecs, configOverride: invocation.configOverride, matching: false, mapsNamed: true };
+  return { dir: invocation.dir, ...flags, remote, refspecs, configOverride: invocation.configOverride, matching: false, mapsNamed: true, sends: sendsOf(options, doubtful) };
 }
 
 /**
@@ -260,7 +318,7 @@ function readSendPack(invocation: GitInvocation): PushCommand {
   const flags = settledFlags(settings, invocation.args.some(unsettled));
   const [remote, ...refs] = positionals;
   const refspecs = stdin ? [...refs, { text: '<stdin>', dynamic: true }] : refs;
-  return { dir: invocation.dir, ...flags, remote, refspecs, configOverride: invocation.configOverride, matching: refspecs.length === 0, mapsNamed: false };
+  return { dir: invocation.dir, ...flags, remote, refspecs, configOverride: invocation.configOverride, matching: refspecs.length === 0, mapsNamed: false, sends: NO_SENDS };
 }
 
 /** `git subtree push --prefix=<dir> <remote> <branch>`, which pushes a split history to `<branch>`. */
@@ -279,7 +337,7 @@ function readSubtreePush(invocation: GitInvocation): PushCommand | undefined {
   if (command?.text !== 'push' || branch === undefined) {
     return undefined;
   }
-  return { dir: invocation.dir, ...NO_FLAGS, remote, refspecs: [branch], configOverride: invocation.configOverride, matching: false, mapsNamed: false };
+  return { dir: invocation.dir, ...NO_FLAGS, remote, refspecs: [branch], configOverride: invocation.configOverride, matching: false, mapsNamed: false, sends: NO_SENDS };
 }
 
 /** Reads a git command as a push; undefined for any other command. */

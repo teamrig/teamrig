@@ -41,6 +41,7 @@ const SUBTREE_VALUED = new Set(['-P', '--prefix', '-m', '--message', '-b', '--br
 const CURRENT_BRANCH_QUERY = String.raw `\s*git\s+(?:branch\s+--show-current|rev-parse\s+--abbrev-ref\s+HEAD|symbolic-ref\s+(?:-q\s+)?--short\s+(?:-q\s+)?HEAD)\s*`;
 const CURRENT_BRANCH = new RegExp(String.raw `\$\(${CURRENT_BRANCH_QUERY}\)|` + '`' + CURRENT_BRANCH_QUERY + '`', 'g');
 const NO_FLAGS = { force: false, leased: false, delete: false, dryRun: false, all: false, mirror: false, prune: false, help: false };
+const NO_SENDS = { tags: false, followTags: undefined, recurseSubmodules: undefined, pushOptions: [], repo: undefined, unsettledOptions: false };
 const NO_WORD = { text: '', dynamic: false };
 /** True for a word bash may hand git as other text, or as more or fewer words: one only known when it runs, or a glob. */
 function unsettled(word) {
@@ -79,9 +80,36 @@ function longOption(name) {
     const negated = name.startsWith('no-') ? match(name.slice(3)) : undefined;
     return negated === undefined ? undefined : { option: negated, negated: true };
 }
+/** What `options` say the push sends: the last setting of each wins, and every push option since a `--no-push-option` counts. */
+function sendsOf(options, unsettledOptions) {
+    let { tags, followTags, recurseSubmodules, repo } = NO_SENDS;
+    const pushOptions = [];
+    for (const { option, negated, value } of options) {
+        if (option === 'tags') {
+            tags = !negated;
+        }
+        else if (option === 'follow-tags') {
+            followTags = !negated;
+        }
+        else if (option === 'recurse-submodules') {
+            recurseSubmodules = negated ? { text: 'no', dynamic: false } : value;
+        }
+        else if (option === 'repo') {
+            repo = negated ? undefined : value;
+        }
+        else if (option === 'push-option' && negated) {
+            pushOptions.length = 0;
+        }
+        else if (option === 'push-option' && value !== undefined) {
+            pushOptions.push(value);
+        }
+    }
+    return { tags, followTags, recurseSubmodules, pushOptions, repo, unsettledOptions };
+}
 function readPushArgs(invocation) {
     const { args } = invocation;
     const settings = [];
+    const options = [];
     const positionals = [];
     let endOfOptions = false;
     let doubtful = false;
@@ -103,8 +131,13 @@ function readPushArgs(invocation) {
         else if (text.startsWith('--')) {
             const equals = text.indexOf('=');
             const named = longOption(equals === -1 ? text.slice(2) : text.slice(2, equals));
+            let value = equals === -1 ? undefined : { text: text.slice(equals + 1), dynamic: false };
             if (named !== undefined && !named.negated && PUSH_VALUED.has(named.option) && equals === -1) {
                 index = valueAfter(index);
+                value = args[index];
+            }
+            if (named !== undefined) {
+                options.push({ ...named, value });
             }
             const flag = named === undefined ? undefined : LONG_FLAGS.get(named.option);
             if (named !== undefined && flag !== undefined) {
@@ -115,7 +148,9 @@ function readPushArgs(invocation) {
             for (let at = 1; at < text.length; at += 1) {
                 if (text.charAt(at) === 'o') {
                     // -o takes a value: the rest of this word, else the next word.
-                    index = at + 1 === text.length ? valueAfter(index) : index;
+                    const inNext = at + 1 === text.length;
+                    index = inNext ? valueAfter(index) : index;
+                    options.push({ option: 'push-option', negated: false, value: inNext ? args[index] : { text: text.slice(at + 1), dynamic: false } });
                     break;
                 }
                 const flag = SHORT_FLAGS.get(text.charAt(at));
@@ -127,7 +162,7 @@ function readPushArgs(invocation) {
     }
     const flags = settledFlags(settings, doubtful);
     const [remote, ...refspecs] = positionals;
-    return { dir: invocation.dir, ...flags, remote, refspecs, configOverride: invocation.configOverride, matching: false, mapsNamed: true };
+    return { dir: invocation.dir, ...flags, remote, refspecs, configOverride: invocation.configOverride, matching: false, mapsNamed: true, sends: sendsOf(options, doubtful) };
 }
 /**
  * `git send-pack` and `git http-push`: `--all`, `--force`, `--force-with-lease[=…]`, `--mirror`, `--stdin`; with no refs
@@ -155,7 +190,7 @@ function readSendPack(invocation) {
     const flags = settledFlags(settings, invocation.args.some(unsettled));
     const [remote, ...refs] = positionals;
     const refspecs = stdin ? [...refs, { text: '<stdin>', dynamic: true }] : refs;
-    return { dir: invocation.dir, ...flags, remote, refspecs, configOverride: invocation.configOverride, matching: refspecs.length === 0, mapsNamed: false };
+    return { dir: invocation.dir, ...flags, remote, refspecs, configOverride: invocation.configOverride, matching: refspecs.length === 0, mapsNamed: false, sends: NO_SENDS };
 }
 /** `git subtree push --prefix=<dir> <remote> <branch>`, which pushes a split history to `<branch>`. */
 function readSubtreePush(invocation) {
@@ -174,7 +209,7 @@ function readSubtreePush(invocation) {
     if (command?.text !== 'push' || branch === undefined) {
         return undefined;
     }
-    return { dir: invocation.dir, ...NO_FLAGS, remote, refspecs: [branch], configOverride: invocation.configOverride, matching: false, mapsNamed: false };
+    return { dir: invocation.dir, ...NO_FLAGS, remote, refspecs: [branch], configOverride: invocation.configOverride, matching: false, mapsNamed: false, sends: NO_SENDS };
 }
 /** Reads a git command as a push; undefined for any other command. */
 export function parsePush(invocation) {

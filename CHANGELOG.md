@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.606.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.605.1...teamrig-v0.606.0) (2026-12-25)
+
+
+### Features
+
+* **push-guard:** keep what a push's options say it sends ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([1dfd682](https://github.com/teamrig/teamrig/commit/1dfd682312214238ab0bce12cc3714b9ab57396b))
+
+
+### Bug Fixes
+
+* **restore:** a failed PowerShell run gives its reason, not the CLIXML header (T7631) ([036e61e](https://github.com/teamrig/teamrig/commit/036e61ecfe6b32d5dadc4c36d48f6237fc5603e3))
+* **restore:** a missing Start menu, desktop or pins folder no longer stops the install (T7631) ([0316863](https://github.com/teamrig/teamrig/commit/03168634d687d9ee50b34f7c4b7306865a257ba6))
+
 ## [0.605.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.605.0...teamrig-v0.605.1) (2026-12-25)
 
 

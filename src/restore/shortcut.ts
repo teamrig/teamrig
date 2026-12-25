@@ -81,13 +81,21 @@ const TASKBAR_PINS = 'Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\T
 
 /**
  * Finds the restore shortcuts and prints them, with the Start-menu path, as JSON in UTF-8 base64, so no console code
- * page can change a character of a path.
+ * page can change a character of a path. Each folder is asked for unverified: Windows gives an empty path for one that
+ * does not exist, which stopped the whole install (T7631). Paths are joined by .NET, since Join-Path fails on a
+ * drive that is not there, such as a redirected desktop's while its share is away.
  */
 export const WINDOWS_SCAN_SCRIPT = `$ErrorActionPreference = 'Stop'
 $name = '${RESTORE_SHORTCUT_NAME}'
 $shell = New-Object -ComObject WScript.Shell
-$startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) $name
-$places = @($startMenu, (Join-Path ([Environment]::GetFolderPath('Desktop')) $name), (Join-Path (Join-Path ([Environment]::GetFolderPath('ApplicationData')) '${TASKBAR_PINS}') $name))
+$programs = [Environment]::GetFolderPath('Programs', 'DoNotVerify')
+if ($programs -eq '') { throw 'Windows names no Start menu folder for this account' }
+$startMenu = [IO.Path]::Combine($programs, $name)
+$places = @($startMenu)
+$desktop = [Environment]::GetFolderPath('Desktop', 'DoNotVerify')
+if ($desktop -ne '') { $places += [IO.Path]::Combine($desktop, $name) }
+$roaming = [Environment]::GetFolderPath('ApplicationData', 'DoNotVerify')
+if ($roaming -ne '') { $places += [IO.Path]::Combine($roaming, '${TASKBAR_PINS}', $name) }
 $found = @(foreach ($path in $places) {
   if (Test-Path -LiteralPath $path) {
     $link = $shell.CreateShortcut($path)
@@ -103,10 +111,11 @@ function carried(text: string): string {
   return `[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(text, 'utf8').toString('base64')}'))`;
 }
 
-/** Writes the shortcut at `path` through WScript.Shell, which opens the one there to change it, or makes a new one. */
+/** Writes the shortcut at `path` through WScript.Shell, which opens the one there to change it, or makes a new one, its folder too when that is missing. */
 export function windowsWriteShortcutScript(path: string, shortcut: Shortcut): string {
   return `$ErrorActionPreference = 'Stop'
 $s = ${carried(JSON.stringify({ path, ...shortcut }))} | ConvertFrom-Json
+[void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($s.path))
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut($s.path)
 $link.TargetPath = $s.target
 $link.Arguments = $s.arguments
