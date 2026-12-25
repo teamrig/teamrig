@@ -312,6 +312,12 @@ class FakeMachine implements ScratchProcessPorts {
   };
 
   readonly now = (): number => this.clock;
+
+  /** Each count the wait said it is for. */
+  readonly counts: number[] = [];
+  readonly found = (count: number): void => {
+    this.counts.push(count);
+  };
 }
 
 describe('processesUnder', () => {
@@ -349,15 +355,15 @@ describe('awaitScratchProcesses', () => {
   it('returns at once with no log line when nothing runs under the scratch home', async () => {
     const machine = new FakeMachine([[other]]);
     assert.deepEqual(await awaitScratchProcesses(home, 'linux', machine), { log: [], findings: [] });
-    assert.deepEqual(machine.sleeps, []);
+    assert.deepEqual([machine.sleeps, machine.counts], [[], []]);
   });
 
-  it('waits while the hidden copy runs, then logs how long and for how many', async () => {
+  it('waits while the hidden copy runs, saying so once as it finds it, then logs how long and for how many', async () => {
     const machine = new FakeMachine([[copy, other], [copy, other], [other]]);
     const waited = await awaitScratchProcesses(home, 'linux', machine, 120_000, 1_000);
     assert.deepEqual(waited, { log: ['waited 2 s for 1 hidden process(es) under the scratch home'], findings: [] });
     assert.deepEqual(machine.sleeps, [1_000, 1_000]);
-    assert.deepEqual(machine.ended, []);
+    assert.deepEqual([machine.counts, machine.ended], [[1], []]);
   });
 
   it('past the limit ends each process left and names it as a finding', async () => {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, readFileSync } from 'node:fs';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TempRepo } from '../lib/temp-repo.ts';
@@ -63,7 +63,16 @@ process.stdin.resume();
 process.stdin.on('end', () => process.exit(0));
 `;
 
-const LINGER = 'setTimeout(() => undefined, 3000);\n';
+/**
+ * The hidden child: it runs until the file `release` exists, so it is there however late a slow host lists it (T7956),
+ * and ends by itself long after the run's own limit if no one writes that file.
+ */
+function linger(release: string): string {
+  return `import { existsSync } from 'node:fs';
+setInterval(() => existsSync(${JSON.stringify(release)}) && process.exit(0), 50);
+setTimeout(() => process.exit(0), 600_000);
+`;
+}
 
 const MANIFEST = JSON.stringify({
   hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'node', args: [`${PLUGIN_ROOT_VAR}/hook.mjs`, 'hook', 'session-start'] }] }] },
@@ -71,8 +80,10 @@ const MANIFEST = JSON.stringify({
 
 describe('fresh-install-cli', () => {
   let repo: TempRepo;
+  let release: string;
   beforeEach(() => {
     repo = new TempRepo('fresh-install').init();
+    release = join(repo.outside, 'release');
   });
   afterEach(() => repo.remove());
 
@@ -85,7 +96,7 @@ describe('fresh-install-cli', () => {
     repo.write('plugins/teamrig/package.json', JSON.stringify({ type: 'module' }));
     repo.write('plugins/teamrig/hooks/hooks.json', MANIFEST);
     repo.write('plugins/teamrig/hook.mjs', hook);
-    repo.write('plugins/teamrig/linger.mjs', LINGER);
+    repo.write('plugins/teamrig/linger.mjs', linger(release));
     repo.write('plugins/teamrig/dist/cli/main.js', main(fail));
     for (const launcher of LAUNCHERS) {
       repo.write(launcher, readFileSync(join(REPO_ROOT, ...launcher.split('/')), 'utf8'));
@@ -111,9 +122,13 @@ describe('fresh-install-cli', () => {
     assert.match(result.stdout, new RegExp(`^fresh-install: a new team runs from a fresh clone on ${process.platform}\\n$`, 'm'));
   });
 
-  it('waits for the hidden process a hook leaves running under the scratch home before it removes the home', () => {
+  it('waits for the hidden process a hook leaves running under the scratch home before it removes the home', async () => {
     commitPlugin('none', LINGERING_HOOK);
-    const result = repo.run(CLI);
+    const result = await repo.runLive(CLI, (stdout) => {
+      if (/^ {2}waiting for 1 hidden process\(es\) under the scratch home$/m.test(stdout)) {
+        writeFileSync(release, '');
+      }
+    });
     assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
     assert.match(result.stdout, /^ {2}waited \d+ s for 1 hidden process\(es\) under the scratch home$/m);
   });

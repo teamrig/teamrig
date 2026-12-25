@@ -101,6 +101,8 @@ export interface ScratchProcessPorts {
   readonly end: (pid: number) => Promise<EndOutcome>;
   readonly sleep: (ms: number) => Promise<void>;
   readonly now: () => number;
+  /** Hears once, at the first listing that finds any, how many processes the wait is for. */
+  readonly found: (count: number) => void;
 }
 
 /** The wait's lines for the run's log, and what went wrong. */
@@ -154,6 +156,9 @@ export async function awaitScratchProcesses(
     }
     const left = processesUnder(listed, home, platform);
     const waited = ports.now() - started;
+    if (most === 0 && left.length > 0) {
+      ports.found(left.length);
+    }
     most = Math.max(most, left.length);
     if (left.length === 0) {
       return { log: most === 0 ? [] : [`waited ${Math.round(waited / 1000)} s for ${most} hidden process(es) under the scratch home`], findings: [] };
