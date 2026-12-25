@@ -17,17 +17,18 @@ export async function wireSavedKey(runtime: CliRuntime, mainDir: string): Promis
 }
 
 /**
- * What `merge` says of the wiring before its push. Anything but `wired` leaves the push to git's own login, so the line
- * says why; it never stops the merge, since a repository pushed over ssh or to another host has no key to take.
+ * What `merge` says of the wiring before its push. A skip or a refusal leaves git's config as it was, which may be
+ * teamrig's helper from an earlier wiring, so the line names no login, only why nothing changed. None of these ends
+ * stops the merge, since a repository pushed over ssh or to another host has no key to take.
  */
 export function savedKeyLine(end: HelperEnd): string {
   switch (end.kind) {
     case 'wired':
       return end.line;
     case 'skipped':
-      return `NOTE the push uses git's own login: ${end.why}`;
+      return `NOTE git's login settings left as they were: ${end.why}`;
     case 'refused':
-      return `NOTE the push uses git's own login, REFUSED: ${end.why}`;
+      return `NOTE git's login settings left as they were, REFUSED: ${end.why}`;
     case 'failed':
       return `WARN the push may not use the saved key: ${end.why}`;
   }

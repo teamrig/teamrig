@@ -9779,7 +9779,7 @@ rebases onto origin's default branch, runs the `dependencyCheck` on a dependency
 (see Owner approvals below), the review gate and, under
 `pushGuard.pushToProtected: gated`, the self-merge gates (see Gate holds below), and pushes there with the key saved for
 the origin's owner, wired as [teamrig git-credential](#teamrig-git-credential) before its first fetch (with no such key, a
-NOTE and git's own login), or runs the
+NOTE and git's login settings as they were), or runs the
 `merge` command, the push a queued step in the ledger that runs the pre-push
 hook (kind `merge`, with the task the branch name holds and its register priority). It merged when origin's default branch is at the rebased commit, whatever the push's exit code. When origin
 moved meanwhile, it rebases and pushes again, 3 times in all. After a merge it deletes the branch on origin and

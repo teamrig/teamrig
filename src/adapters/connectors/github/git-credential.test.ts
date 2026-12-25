@@ -14,6 +14,14 @@ function keys(store: FakeCredentials): RepoTokens {
   return new RepoTokens(store, {});
 }
 
+/** The URL with a made-up user and password in it, as an origin can hold them. */
+function withLogin(plain: string): string {
+  const url = new URL(plain);
+  url.username = 'some-user';
+  url.password = 'some-secret';
+  return url.href;
+}
+
 /** GitHub's answer to git's push request for `owner/name`: the ref list a key that can push gets. */
 const RECEIVE = (repo: string): string => `https://github.com/${repo}.git/info/refs?service=git-receive-pack`;
 const REF_LIST = { 'content-type': 'application/x-git-receive-pack-advertisement' };
@@ -135,6 +143,34 @@ describe('githubHelperScope', () => {
     assert.deepEqual(store.reads, []);
   });
 
+  it('names a skipped origin without the login, query or fragment its URL holds', async () => {
+    const shown: readonly [string, string][] = [
+      [withLogin('https://github.com/acme/app.git'), 'origin https://github.com/acme/app.git is no '],
+      [withLogin('https://git.example/acme/app.git'), 'origin https://git.example/acme/app.git is no '],
+      ['https://github.com/acme/app.git?key=some-secret#some-user', 'origin https://github.com/acme/app.git is no '],
+    ];
+    for (const [url, start] of shown) {
+      const scope = await githubHelperScope(url, keys(new FakeCredentials()), new FakeHttp());
+      assert.ok('skip' in scope, start);
+      assert.ok(scope.skip.startsWith(start), scope.skip);
+      assert.doesNotMatch(scope.skip, /some-user|some-secret/u);
+    }
+  });
+
+  it('does not quote an origin that is no URL with a host, or whose login a slash cuts', async () => {
+    const held = withLogin('https://github.com/acme/app.git');
+    for (const url of [
+      held.replace(HOST, `${HOST}:port`), // a port that is no number: it does not parse
+      held.replace('https://', ''), // the user reads as the scheme
+      held.replace('some-user:', 'some-user/'), // the user reads as the host, the password as the path
+    ]) {
+      const scope = await githubHelperScope(url, keys(new FakeCredentials()), new FakeHttp());
+      assert.ok('skip' in scope);
+      assert.match(scope.skip, /^origin \(not shown, as it may hold a login\) is no /u);
+      assert.doesNotMatch(scope.skip, /some-user|some-secret/u);
+    }
+  });
+
   it('skips an origin naming no owner/name repository', async () => {
     const store = new FakeCredentials().saves('teamrig-gh-acme', 'acme-key');
     for (const url of ['https://github.com/acme', 'https://github.com/acme/app/info/refs', 'https://github.com/']) {
@@ -211,7 +247,7 @@ describe('the helper is wired only for a key that can push', () => {
     for (const [what, http] of answers) {
       const scope = await githubHelperScope(ORIGIN, keys(store), http);
       assert.ok('skip' in scope, what);
-      assert.match(scope.skip, /could not tell whether the key saved as teamrig-gh-acme can push to acme\/app .*; the next worktree add asks again$/u, what);
+      assert.match(scope.skip, /could not tell whether the key saved as teamrig-gh-acme can push to acme\/app .*; the next worktree add or merge asks again$/u, what);
       assert.doesNotMatch(scope.skip, /acme-key/u, what);
     }
   });

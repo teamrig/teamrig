@@ -93,11 +93,21 @@ describe("teamrig merge pushes with the key saved for the origin's owner (T3139)
     assert.doesNotMatch([end.stdout, ...end.configs].join('\n'), /acme-key/u);
   });
 
-  it("says so and merges with git's own login when no key is saved for the owner", async () => {
+  it("says so and merges with git's login settings as they were when no key is saved for the owner", async () => {
     const end = await merged({ origin: 'https://github.com/other/app.git' });
     assert.equal(end.code, EXIT.ok, end.stdout);
-    assert.match(end.stdout, /NOTE the push uses git's own login: /u);
+    assert.match(end.stdout, /NOTE git's login settings left as they were: /u);
     assert.deepEqual(end.configs, []);
+  });
+
+  it('merges from an origin whose URL holds a login, never printing that login', async () => {
+    const origin = new URL(ORIGIN);
+    origin.username = 'some-user';
+    origin.password = 'some-secret';
+    const end = await merged({ origin: origin.href });
+    assert.equal(end.code, EXIT.ok, end.stdout);
+    assert.match(end.stdout, /NOTE git's login settings left as they were: origin https:\/\/github\.com\/acme\/app\.git is no /u);
+    assert.doesNotMatch(end.stdout, /some-user|some-secret/u);
   });
 
   it('says so and still merges when git refuses the config write', async () => {
@@ -114,7 +124,7 @@ describe('teamrig merge', () => {
     assert.deepEqual(result, {
       code: 0,
       stdout: [
-        `2030-01-08 10:00:04 UTC NOTE the push uses git's own login: ${MAIN_CHECKOUT} has no origin remote git could read`,
+        `2030-01-08 10:00:04 UTC NOTE git's login settings left as they were: ${MAIN_CHECKOUT} has no origin remote git could read`,
         '2030-01-08 10:00:04 UTC pushing feat (rebased) to main; the pre-push hook runs now',
         '2030-01-08 10:02:04 UTC deleted feat on origin',
         '2030-01-08 10:02:04 UTC deleted the local feat',

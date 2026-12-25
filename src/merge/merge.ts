@@ -149,7 +149,8 @@ export interface MergePorts {
   newId(): string;
   /**
    * Has git in the repository whose main checkout is `mainDir` log in with the key saved for its origin's owner, and says
-   * what it did. Never stops the merge: with no such key the push goes on with git's own login.
+   * what it did. With no such key git's login settings stay as they were and the merge goes on; only a throw, such as a
+   * file it cannot read, ends the merge, before anything is pushed.
    */
   useSavedKey(mainDir: string): Promise<void>;
   /** A progress line. */
