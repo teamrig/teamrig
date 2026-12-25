@@ -9239,6 +9239,10 @@ Flags:
   joins the line at the place its queue time gives it. A merge or ship step (`--kind merge` or `ship`) follows its
   `--task`'s own after-tasks (`teamrig update --after`) with no flag, unless `[delivery.queue.waitOnAfter]` is
   false; `--after none` follows none.
+- No flag: a step that has held the whole host for `[delivery.queue.holdAlertFactor]` (3) times the usual run time of
+  its kind, and at least 10 minutes, tells the lead once and runs on until its own limit; 0 never tells. The usual time
+  is the median of the kind's last passed runs, so a kind with fewer than 3 has none. A step that shares the host, or a
+  merge's time with its share set aside, does not count.
 - `--small`: share the host with other small steps while memory allows, instead of taking the lock (see above).
 - `--exclusive`: take the whole host, waiting for every step sharing it to end, where a heavy step would share it
   under `pipeline` admission: for a step that must run alone, such as one timed or one that takes the disk for

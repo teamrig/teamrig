@@ -17,6 +17,8 @@ import { stepFolderOf } from '../../delivery/step-folder.ts';
 import { stepNeedOf, type NeedAsk } from '../../delivery/step-need.ts';
 import { causeOfLockWait, WaitLog } from '../../delivery/wait-log.ts';
 import { waitForFollows } from '../../delivery/follow-waits.ts';
+import { holdThresholdMs, watchHold, type HoldWatch } from '../../delivery/hold-watch.ts';
+import { estimatesOf } from '../../delivery/step-estimates.ts';
 import { afterFlagOf, followLookOf, followsOf } from '../follow-look.ts';
 import { queueCutoffReason, minutesText } from '../../delivery/schedule.ts';
 import { endedText, startedByGit, type StarterWatching } from '../../delivery/starter-watch.ts';
@@ -276,6 +278,47 @@ async function alertFollowWait(runtime: CliRuntime, context: { readonly kit: Kit
   if (problem !== undefined) {
     say(`its alert was not posted to ${lead}'s inbox: ${problem}`);
   }
+}
+
+/** A step about to run, as its hold watch names it: `id` is its host lock ticket. */
+interface HeldStep {
+  readonly id: string;
+  readonly session: string;
+  readonly what: string;
+  readonly kind: StepKind;
+  readonly maxRunMinutes: number;
+}
+
+/**
+ * Watches a step that may hold the whole host and tells the lead once when it has held it for
+ * `delivery.queue.holdAlertFactor` times the usual run time of its kind (T7859): every other step waits meanwhile, and
+ * the run limit alone would tell of it only as it kills the step. Undefined when nothing is to be watched. An alert that
+ * cannot be posted is said in the step's log and changes nothing else.
+ */
+async function holdWatchOf(runtime: CliRuntime, context: { readonly kit: Kit; readonly config: KitConfig; readonly say: Say }, lock: HostLock, ledger: string, step: HeldStep): Promise<HoldWatch | undefined> {
+  const { kit, config, say } = context;
+  const factor = config.delivery.queue.holdAlertFactor;
+  const usualMs = factor === 0 ? undefined : estimatesOf(parseLedger((await runtime.files.read(ledger)) ?? '')).get(step.kind);
+  const thresholdMs = holdThresholdMs(usualMs, factor);
+  if (usualMs === undefined || thresholdMs === undefined) {
+    return undefined;
+  }
+  const lead = config.roles.lead;
+  const usual = usualMs < MINUTE_MS ? 'under 1m' : minutesText(Math.round(usualMs / MINUTE_MS));
+  const alert = async (heldMs: number): Promise<void> => {
+    const held = `it has held the whole host for ${minutesText(Math.round(heldMs / MINUTE_MS))}, where a ${step.kind} step usually takes ${usual}`;
+    say(`telling ${lead}: ${held}`);
+    const text = `${step.session}'s queued ${step.what}: ${held}; every other step waits for it, and it is killed after ${minutesText(step.maxRunMinutes)}`;
+    const problem = await postUrgentLine(runtime, kit, config, { to: lead, from: step.session, text }).catch(errorMessage);
+    if (problem !== undefined) {
+      say(`its alert was not posted to ${lead}'s inbox: ${problem}`);
+    }
+  };
+  const holdsHost = async (): Promise<boolean> => {
+    const state = await lock.state();
+    return state.kind === 'held' && state.info.id === step.id;
+  };
+  return watchHold({ now: () => runtime.clock.now(), awayMs: () => lock.awayMs(step.id), holdsHost, alert }, thresholdMs);
 }
 
 /** Refuses a step that waited and did not run, after its refusal record (`recordRefusal`), with the reason it records. */
@@ -883,9 +926,11 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
       const awayMs = (): Promise<number> => lock.awayMs(taking.lock.id);
       const asked = { command: commandLine(words, runtime.platform), cwd: runtime.cwd, env: { ...underLock(step.env, taking.lock), [ENV.stepStatus]: lock.statusPathOf(taking.lock.id) }, timeoutMs: maxRunMinutes * MINUTE_MS, awayMs };
       const mark = { ...owner, id: taking.lock.id, what, ...waited, ...(taking.sharing === undefined || taking.sharing.heavy ? {} : { shared: true as const }), ranIn: treeFieldsOf(folder, tree) };
+      // A step sharing the host keeps no other from it; a `--light` one shares nothing and may take it whole later.
+      const holding = taking.sharing === undefined ? await holdWatchOf(runtime, { kit, config, say }, lock, places.ledger, { id: taking.lock.id, session, what, kind: request.kind, maxRunMinutes }) : undefined;
       const end = await runStoppable(runtime, watching, (stop) =>
         runRecorded(runtime, { places, delivery, opened: (start) => reporting.opened({ ledger: places.ledger, start }) }, { ...mark, request: { ...asked, stop } }),
-      );
+      ).finally(() => holding?.stop());
       const code = await report(runtime, say, end, step);
       return prePush === undefined ? code : await afterPrePush(runtime, prePush, what, code, waitedMs);
     } finally {

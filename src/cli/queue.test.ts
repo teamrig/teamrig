@@ -1,4 +1,4 @@
-import { describe, it } from 'node:test';
+import { describe, it, type TestContext } from 'node:test';
 import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
@@ -16,7 +16,7 @@ import { park, PARKED_AFTER_FORMAT, PARKED_FORMAT, parkedDirOf, parseParked, PAR
 import { keepRunEnd, readRunEnd, RUN_END_FORMAT } from '../delivery/run-ends.ts';
 import { claimPathOf, claimsDirOf } from '../delivery/claims.ts';
 import { KIT_VERSION } from '../core/version.ts';
-import { APP, CliHarness, CONFIG_PATH, KIT, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
+import { APP, CLI_PID, CliHarness, CONFIG_PATH, KIT, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { BUSY_HOLDERS, BUSY_HOLDERS_TEXT, FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { cleanTree, FakeTrees, GIT_DIR } from '../testing/fake-trees.ts';
 import type { RunTree } from '../delivery/run-tree.ts';
@@ -1070,6 +1070,102 @@ describe('teamrig queue --exclusive', () => {
     assert.equal(result.code, EXIT.usage);
     assert.match(result.stderr.join('\n'), /a --kind merge step moves a main branch, so it takes the whole host and --small shares it/);
     assert.deepEqual([steps.ran, kit.files.get(LOCK), kit.files.get(LEDGER)], [[], undefined, undefined]);
+  });
+});
+
+describe('teamrig queue: a step holding the whole host far past its usual time (T7859)', () => {
+  const LEAD_INBOX = join(TEAM_HOME, 'state', 'inbox', 'lead.md');
+  const LAND = ['queue', '--session', 'alpha', '--what', 'land it', '--kind', 'merge', '--light', '--', 'node', 'ship.ts', 'merge'];
+
+  /** Three passed runs of `kind`, 5 minutes each, so the threshold is 15 minutes at the default factor; the queue's own process runs, as a lock whose holder does not is stale. */
+  async function usually(kit: CliHarness, kind: 'build' | 'merge' | 'test'): Promise<void> {
+    kit.sessionProcesses.add({ pid: CLI_PID, parentPid: 1, name: 'node', commandLine: 'node cli.ts queue' });
+    await kit.files.write(LEDGER, [100, 200, 300].map((mb) => `${ranBefore('po', 'earlier', mb, { kind })}\n`).join(''));
+  }
+
+  /** Moves the harness's clock and the mocked timers on by `minutes`, then lets the watch read and post. */
+  async function pass(t: TestContext, kit: CliHarness, minutes: number): Promise<void> {
+    kit.clock.advance(minutes * MINUTE);
+    t.mock.timers.tick(minutes * MINUTE);
+    for (let turn = 0; turn < 20; turn += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+
+  async function alertsOf(kit: CliHarness): Promise<string[]> {
+    return ((await kit.files.read(LEAD_INBOX)) ?? '').split('\n').filter((line) => line.includes('held the whole host'));
+  }
+
+  it('tells the lead once, and the step runs on to its own end', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { kit, steps } = harness(SERIAL);
+    await usually(kit, 'build');
+    let early: string[] = ['unread'];
+    steps.ends(0).whileRunning(async () => {
+      await pass(t, kit, 14);
+      early = await alertsOf(kit);
+      await pass(t, kit, 1);
+      await pass(t, kit, 20);
+    });
+    const result = await kit.run(BUILD, { steps });
+    assert.deepEqual([result.code, early], [EXIT.ok, []]);
+    assert.deepEqual(result.stdout, [
+      '2030-01-08 10:00:02 UTC running: build api (killed after 45m)',
+      '2030-01-08 10:15:02 UTC telling lead: it has held the whole host for 15m, where a build step usually takes 5m',
+      'DONE exit 0',
+    ]);
+    assert.deepEqual(await alertsOf(kit), ["- 2030-01-08 10:15 alpha: alpha's queued build api: it has held the whole host for 15m, where a build step usually takes 5m; every other step waits for it, and it is killed after 45m"]);
+  });
+
+  const quiet: readonly { readonly why: string; readonly config: Readonly<Record<string, unknown>>; readonly kind: 'build' | 'test' }[] = [
+    { why: 'shares the host', config: PIPELINE, kind: 'build' },
+    { why: 'is of a kind with no usual time yet', config: SERIAL, kind: 'test' },
+    { why: 'runs with holdAlertFactor 0', config: { ...TEAM, delivery: { queue: { admission: 'serial', holdAlertFactor: 0 } } }, kind: 'build' },
+  ];
+  for (const { why, config, kind } of quiet) {
+    it(`tells nobody of a step that ${why}`, async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const { kit, steps } = harness(config);
+      await usually(kit, kind);
+      steps.ends(0).whileRunning(() => pass(t, kit, 40));
+      assert.equal((await kit.run(BUILD, { steps })).code, EXIT.ok);
+      assert.deepEqual(await alertsOf(kit), []);
+    });
+  }
+
+  it('counts only the time a --light step holds the host once it took it whole', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { kit, steps } = harness(PIPELINE);
+    await usually(kit, 'merge');
+    const seen: number[] = [];
+    steps.ends(0).whileRunning(async () => {
+      await pass(t, kit, 15);
+      seen.push((await alertsOf(kit)).length);
+      const away: unknown = JSON.parse(kit.files.get(`${LOCK}.away/id-1.json`) ?? '{}');
+      assert.ok(isRecord(away), 'its share is set aside');
+      const { awayAt: _, whole: _whole, heavy: _heavy, reserveMb: _reserveMb, ...lock } = away;
+      await kit.files.write(LOCK, JSON.stringify({ ...lock, awayMs: 15 * MINUTE }));
+      await kit.files.remove(`${LOCK}.away/id-1.json`);
+      await pass(t, kit, 14);
+      seen.push((await alertsOf(kit)).length);
+      await pass(t, kit, 1);
+      seen.push((await alertsOf(kit)).length);
+    });
+    const result = await kit.run(LAND, { steps });
+    assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+    assert.deepEqual(seen, [0, 0, 1]);
+  });
+
+  it('says an alert it could not post, and ends as the step did', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { kit, steps } = harness(SERIAL);
+    await usually(kit, 'build');
+    steps.ends(3).whileRunning(() => pass(t, kit, 15));
+    const files = new FaultyFiles(kit.files);
+    files.fail('append', LEAD_INBOX, systemError('EACCES'));
+    const result = await kit.run(BUILD, { steps, files });
+    assert.deepEqual([result.code, result.stdout.at(-1)], [1, 'FAILED exit 3']);
+    assert.match(result.stdout.join('\n'), /its alert was not posted to lead's inbox: /);
   });
 });
 

@@ -1158,7 +1158,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       follows; before it joins the line it waits, holding no place, memory or ship slot, until each has
       landed (verifying, done, or merged since its status last changed), and tells the lead once after
       delivery.queue.afterAlertMinutes; a merge or ship step follows its --task's own after-tasks unless
-      delivery.queue.waitOnAfter is false, and --after none follows none. --small (a spec run, a lint):
+      delivery.queue.waitOnAfter is false, and --after none follows none. A step that has held the whole
+      host for delivery.queue.holdAlertFactor times the usual run time of its kind (at least 10 minutes)
+      tells the lead once and runs on. --small (a spec run, a lint):
       shares the host with other small steps, waiting in a line of its own, never behind a heavy step,
       under pipeline at most delivery.queue.maxSmallParallel at once, and is killed after
       delivery.queue.smallMaxRunMinutes (--max-minutes up to it). A step without --small shares the host as a heavy step under
