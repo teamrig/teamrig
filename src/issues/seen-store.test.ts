@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { outsideText } from '../outside-text/outside-text.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { markOf, type Seen } from './seen.ts';
 import type { ThreadRead } from './thread-read.ts';
@@ -8,7 +9,7 @@ import { SEEN_KEEP, SeenStore, seenRef } from './seen-store.ts';
 
 const DIR = join('state', 'seen');
 
-const ISSUE: ThreadRead = { state: 'open', title: 'Fix it', body: '', labels: [], assignees: [], comments: 0, pull: null };
+const ISSUE: ThreadRead = { state: 'open', title: outsideText('Fix it'), body: outsideText(''), labels: [], assignees: [], comments: 0, pull: null };
 
 function seen(number: number, at: number, read: ThreadRead = ISSUE): Seen {
   return { ref: seenRef({ repo: 'acme/web', number }), at, mark: markOf(read) };

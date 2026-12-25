@@ -733,9 +733,9 @@ describe('GitHubIssueHost', () => {
 
   it('reads a pull request whole through its three allowlisted reads, an issue through one (T3211)', async () => {
     const gh = new PathGh({ 'repos/acme/web/issues/7': REST_PULL, 'repos/acme/web/pulls/7': PULL_FIELDS, [REVIEWS_PATH]: [{ id: 1 }, { id: 2 }] });
-    assert.deepEqual(await hostWith(gh).threadReads.threadRead(TARGET), {
+    assertSameHeld(await hostWith(gh).threadReads.threadRead(TARGET), {
       kind: 'read',
-      read: { state: 'open', title: 'Fix it', body: 'Closes #4', labels: ['bug'], assignees: [], comments: 3, pull: { head: 'f'.repeat(40), base: 'main', commits: 2, reviews: 2, reviewComments: 5 } },
+      read: { state: 'open', title: outsideText('Fix it'), body: outsideText('Closes #4'), labels: ['bug'], assignees: [], comments: 3, pull: { head: 'f'.repeat(40), base: 'main', commits: 2, reviews: 2, reviewComments: 5 } },
     });
     assert.deepEqual(gh.paths, ['repos/acme/web/issues/7', 'repos/acme/web/pulls/7', REVIEWS_PATH]);
     assert.ok(gh.ran.every((args) => isIssueRead(args) || isPullRead(args) || isReviewRead(args)));
@@ -757,7 +757,7 @@ describe('GitHubIssueHost', () => {
   });
 
   it("takes a whole read's fields only in the REST shape", () => {
-    assert.deepEqual(threadReadIn(JSON.stringify(REST_PULL)), { read: { state: 'open', title: 'Fix it', body: 'Closes #4', labels: ['bug'], assignees: [], comments: 3 }, pull: true });
+    assertSameHeld(threadReadIn(JSON.stringify(REST_PULL)), { read: { state: 'open', title: outsideText('Fix it'), body: outsideText('Closes #4'), labels: ['bug'], assignees: [], comments: 3 }, pull: true });
     for (const odd of [{ ...REST_PULL, title: 3 }, { ...REST_PULL, comments: -1 }, { ...REST_PULL, comments: 1.5 }, { ...REST_PULL, state: 'OPEN' }]) {
       assert.equal(threadReadIn(JSON.stringify(odd)), undefined, JSON.stringify(odd));
     }

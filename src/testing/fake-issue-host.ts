@@ -21,6 +21,14 @@ function heldThread({ title, body, ...rest }: GivenThread): IssueThread {
   return { ...rest, body: outsideText(body), ...(title === undefined ? {} : { title: outsideText(title) }) };
 }
 
+/** A whole read as a test gives it, its title and body plain; the fake holds them as it is read. */
+export type GivenRead = Omit<ThreadRead, 'title' | 'body'> & { readonly title: string; readonly body: string };
+
+/** `given` as a connector hands it on: its title and body held. */
+export function heldRead(given: GivenRead): ThreadRead {
+  return { ...given, title: outsideText(given.title), body: outsideText(given.body) };
+}
+
 /** A pull request as the fake reads one whole that a test gave no head: one commit on main, nothing reviewed. */
 export const BLANK_PULL: PullMark = { head: 'a'.repeat(40), base: 'main', commits: 1, reviews: 0, reviewComments: 0 };
 
@@ -278,7 +286,7 @@ export class FakeIssueHost implements IssueHost {
   }
   private readonly threads = new Map<number, GivenThread>();
   private threadEnd: HostThread | undefined;
-  private readonly wholeReads = new Map<number, ThreadRead>();
+  private readonly wholeReads = new Map<number, GivenRead>();
   private wholeEnd: HostThreadRead | undefined;
 
   private readonly files = new Map<string, HostPullFiles>();
@@ -678,7 +686,7 @@ export class FakeIssueHost implements IssueHost {
    * From now on, a whole read of `number` in any repository gives `read`, its other fields those of an open issue
    * with no title, text or comment. Call it again to show a change someone else made.
    */
-  holdsRead(number: number, read: Partial<ThreadRead>): this {
+  holdsRead(number: number, read: Partial<GivenRead>): this {
     this.wholeReads.set(number, { state: 'open', title: '', body: '', labels: [], assignees: [], comments: 0, pull: null, ...read });
     return this;
   }
@@ -694,7 +702,7 @@ export class FakeIssueHost implements IssueHost {
    * show it; else the thread a test gave it, read whole with no title or comment (a pull request at BLANK_PULL).
    */
   threadReads?: ThreadReads = {
-    threadRead: (target: IssueTarget): Promise<HostThreadRead> => Promise.resolve(this.wholeEnd ?? { kind: 'read', read: this.wholeOf(target.number) }),
+    threadRead: (target: IssueTarget): Promise<HostThreadRead> => Promise.resolve(this.wholeEnd ?? { kind: 'read', read: heldRead(this.wholeOf(target.number)) }),
   };
 
   /** From now on, it has no whole read of a thread, as a tracker without tracker.threadReads has none. */
@@ -703,7 +711,7 @@ export class FakeIssueHost implements IssueHost {
     return this;
   }
 
-  private wholeOf(number: number): ThreadRead {
+  private wholeOf(number: number): GivenRead {
     const held = this.wholeReads.get(number);
     if (held !== undefined) {
       return held;
@@ -713,7 +721,7 @@ export class FakeIssueHost implements IssueHost {
   }
 
   /** Keeps a done write in the number's later whole reads; a failed one changes nothing. */
-  private took(end: HostEnd, number: number, change: (read: ThreadRead) => ThreadRead): HostEnd {
+  private took(end: HostEnd, number: number, change: (read: GivenRead) => GivenRead): HostEnd {
     if (end.kind === 'done') {
       this.wholeReads.set(number, change(this.wholeOf(number)));
     }

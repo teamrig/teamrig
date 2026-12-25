@@ -21,6 +21,7 @@ import { StaleGuardTracker } from '../../issues/stale-guard.ts';
 import { holderOf } from '../../issues/status-push.ts';
 import { issueAssigneesOf } from '../../composition/issue-assignees.ts';
 import { editIssueBody, editPostedComment, labelIssue, labelRefusal, postRefusal, reopenIssue, transferIssue, writeIssue, type IssueWrite, type ReopenWrite } from '../../issues/write.ts';
+import { lengthOf, shownLine } from '../../outside-text/gateway.ts';
 import type { Task } from '../../register/fold.ts';
 import { publicIssueText, replacedRefNote } from '../../sync/migrate.ts';
 import { secretRulesOf } from '../../secret-guard/rules.ts';
@@ -665,10 +666,10 @@ function readLines(target: IssueTarget, read: ThreadRead): string[] {
   const kind = read.pull === null ? 'issue' : 'pull request';
   const names = (list: readonly string[]): string => (list.length === 0 ? 'none' : list.map(plainLine).join(', '));
   return [
-    `READ ${targetText(target)}: ${kind}, ${read.state}, ${JSON.stringify(plainLine(read.title))}`,
+    `READ ${targetText(target)}: ${kind}, ${read.state}, ${JSON.stringify(shownLine(read.title))}`,
     `  labels: ${names(read.labels)}`,
     `  assignees: ${names(read.assignees)}`,
-    `  comments: ${read.comments}; body: ${read.body.length} characters`,
+    `  comments: ${read.comments}; body: ${lengthOf(read.body)} characters`,
     ...(read.pull === null
       ? []
       : [`  head ${read.pull.head.slice(0, 7)} on ${plainLine(read.pull.base)}: ${read.pull.commits} commits, ${read.pull.reviews} reviews, ${read.pull.reviewComments} review comments`]),

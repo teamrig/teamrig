@@ -1136,7 +1136,7 @@ export function threadIn(stdout: string): IssueThread | undefined {
 
 /**
  * An issue or pull request as GitHub's REST API prints it, with what printedThreadIn reads and its `title` and `comments`
- * (the count), for the stale-write check's mark; `pull` says whether the pull request's own reads must follow.
+ * (the count), its texts held, for the stale-write check's mark; `pull` says whether the pull request's own reads must follow.
  */
 export function threadReadIn(stdout: string): { readonly read: Omit<ThreadRead, 'pull'>; readonly pull: boolean } | undefined {
   const thread = printedThreadIn(stdout);
@@ -1154,7 +1154,7 @@ export function threadReadIn(stdout: string): { readonly read: Omit<ThreadRead, 
     return undefined;
   }
   const { state, labels, assignees, body, pull } = thread;
-  return { read: { state, title, body, labels, assignees, comments }, pull };
+  return { read: { state, title: outsideText(title), body: outsideText(body), labels, assignees, comments }, pull };
 }
 
 /**
