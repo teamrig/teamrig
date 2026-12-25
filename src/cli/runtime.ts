@@ -8,6 +8,7 @@ import type { HostMemory } from '../delivery/memory.ts';
 import type { TreeState } from '../delivery/push-pass.ts';
 import type { Every, StarterWatch } from '../delivery/starter-watch.ts';
 import type { StepRunner } from '../delivery/steps.ts';
+import type { TicketReads } from '../delivery/ticket-reads.ts';
 import type { SignalSource } from '../core/ending-signals.ts';
 import type { FileBytes } from '../core/file-bytes.ts';
 import type { Files } from '../core/files.ts';
@@ -250,6 +251,8 @@ export interface CliRuntime {
   readonly carried?: PromptCarry | undefined;
   /** cmd.exe's whole command line, which the `teamrig.cmd` shim passes, for the arguments cmd cut at a line break (cmd-shim.ts). */
   readonly cmdShimLine?: string | undefined;
+  /** The host lock ticket reads the steps of one dispatcher share (T7997); `dispatch` (queue-dispatch.ts) sets it for each step it runs. */
+  readonly ticketReads?: TicketReads | undefined;
   /** Told how long a guard may take to answer (limitGuardAnswer, hook-guard-load.ts); undefined outside the guard entry. */
   readonly guardLimit?: ((ms: number) => void) | undefined;
   /** All of stdin, for hooks, which Claude Code feeds one JSON object. */
