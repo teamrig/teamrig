@@ -6,7 +6,8 @@ import type { HttpClient, HttpRequest, HttpResult } from '../core/http.ts';
  */
 
 /** The connector kinds that get these narrower deps in place of ConnectorDeps. */
-export type OutboundKind = 'chat';
+export const OUTBOUND_KINDS = ['chat', 'social'] as const;
+export type OutboundKind = (typeof OUTBOUND_KINDS)[number];
 
 /**
  * The start of every key name of the `kind` connector `id`. The kind is part of it, so connectors of two kinds that

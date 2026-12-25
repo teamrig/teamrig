@@ -1,6 +1,7 @@
 import type { CredentialStore } from '../core/credentials.ts';
 import { isRecord, stringField, type JsonRecord } from '../core/guards.ts';
 import { CONNECTOR_OFF_PREFIX, ENV, type Env } from '../core/home.ts';
+import { isHostName } from '../core/host-label.ts';
 import type { HttpClient } from '../core/http.ts';
 import type { ProgramRunner } from '../core/program-runner.ts';
 import type { SecretScanner } from '../core/secrets.ts';
@@ -9,6 +10,8 @@ import type { CodeHost, IssueTarget, Tracker } from '../issues/host.ts';
 import { MAX_LEVEL_LABEL, NAMED_LEVELS, isLevelNames, type LevelNames } from '../register/level-names.ts';
 import { hostLimitedHttp, ownKeyCredentials, type ChatDeps, type ChatPort } from './chat.ts';
 import { adapterEntry, declarationProblems, type AdapterDeclaration } from './declaration.ts';
+import { OUTBOUND_KINDS, type OutboundKind } from './outbound.ts';
+import { oneKey, socialHttp, socialReachOf, unboundSocialPort, type SocialDeps, type SocialHosts, type SocialPort, type SocialReach } from './social.ts';
 import { isSupport } from './support.ts';
 
 /** What the adapter of an outside tool says of itself. */
@@ -33,6 +36,12 @@ export interface ConnectorDeclaration extends AdapterDeclaration<'connector'> {
    * and only with it. A request to any other host fails unsent (#2473 review C2).
    */
   readonly chatHosts?: readonly string[];
+  /**
+   * The hosts a social connector's https client may reach, as `chatHosts`, or the one key of `configKeys` that names
+   * its host (`{ configKey: 'instance' }`), for a network each team picks its own server of: with the `social` kind,
+   * and only with it (#3933).
+   */
+  readonly socialHosts?: SocialHosts;
   /**
    * The variables that turned the connector off on a machine before every connector had `TEAMRIG_CONNECTOR_<ID>`,
    * each `TEAMRIG_` and upper case: set to `off`, each still does, and a queued step takes it from the machine as it
@@ -82,6 +91,8 @@ export interface ConnectorPorts {
   readonly codeHost?: CodeHost;
   /** The chat app the user reads notices on (#2473): built only through defineChatConnector, with ChatDeps. */
   readonly chat?: ChatPort;
+  /** The network the team's public posts go out on (#3933): built only through defineSocialConnector, with SocialDeps. */
+  readonly social?: SocialPort;
   /**
    * The places the connector's config section names for its tracker, each written as the tracker's `repo` (Jira:
    * `<site>/<project key>` in lowercase), so an issue command reads them without knowing the connector's keys. Left
@@ -138,20 +149,37 @@ function strayKeyProblem(declaration: ConnectorDeclaration): string {
   return `is no key of the ${declaration.name} connector; it takes ${known.length === 0 ? 'none' : known.join(', ')}`;
 }
 
-/** The default export of a connector's entry. A chat connector is made by defineChatConnector instead. */
+/** Reports each key of `section` the declaration does not list. */
+function reportStrayKeys(declaration: ConnectorDeclaration, section: JsonRecord, report: ConfigReport): void {
+  for (const key of Object.keys(section)) {
+    if (!Object.hasOwn(declaration.configKeys, key)) {
+      report(key, strayKeyProblem(declaration));
+    }
+  }
+}
+
+/** `section` with no `key`: what a connector sees of its section when core reads that key itself. */
+function sectionWithout(section: JsonRecord, key: string): JsonRecord {
+  return Object.fromEntries(Object.entries(section).filter(([each]) => each !== key));
+}
+
+/** What makes a connector of each outbound kind, as defineConnector's refusal names it. */
+const OUTBOUND_MAKERS: Readonly<Record<OutboundKind, string>> = {
+  chat: 'defineChatConnector, which hands it ChatDeps alone',
+  social: 'defineSocialConnector, which hands it SocialDeps alone',
+};
+
+/** The default export of a connector's entry. A chat or social connector is made by a define function of its own. */
 export function defineConnector<Ports extends ConnectorPorts, Config>(spec: ConnectorSpec<Ports, Config>): ConnectorAdapter<Ports> {
   const { declaration } = spec;
-  if (declaration.kinds.includes('chat')) {
-    throw new Error(`${declaration.id}: a chat connector is made by defineChatConnector, which hands it ChatDeps alone`);
+  const outbound = OUTBOUND_KINDS.find((kind) => declaration.kinds.includes(kind));
+  if (outbound !== undefined) {
+    throw new Error(`${declaration.id}: a ${outbound} connector is made by ${OUTBOUND_MAKERS[outbound]}`);
   }
   return {
     declaration,
     configure: (section, report) => {
-      for (const key of Object.keys(section)) {
-        if (!Object.hasOwn(declaration.configKeys, key)) {
-          report(key, strayKeyProblem(declaration));
-        }
-      }
+      reportStrayKeys(declaration, section, report);
       const config = spec.parseConfig(section, report);
       return (deps) => spec.create(deps, config);
     },
@@ -191,31 +219,105 @@ export function defineChatConnector<Config>(spec: ChatConnectorSpec<Config>): Co
   return {
     declaration,
     configure: (section, report) => {
-      const own = Object.fromEntries(Object.entries(section).filter(([key]) => key !== CHAT_SENDERS_KEY));
-      for (const key of Object.keys(own)) {
-        if (!Object.hasOwn(declaration.configKeys, key)) {
-          report(key, strayKeyProblem(declaration));
-        }
-      }
+      const own = sectionWithout(section, CHAT_SENDERS_KEY);
+      reportStrayKeys(declaration, own, report);
       const config = spec.parseConfig(own, report);
       return (deps) => ({ chat: spec.create(chatDepsOf(deps, declaration), config) });
     },
   };
 }
 
-const CHAT_HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+/** What the author of a social connector writes: as ConnectorSpec, but its port is built from SocialDeps alone. */
+export interface SocialConnectorSpec<Config> {
+  readonly declaration: ConnectorDeclaration;
+  /** Reads the section with the host's key taken out: core reads that one, and hands the host over in SocialDeps. */
+  readonly parseConfig: (section: JsonRecord, report: ConfigReport) => Config;
+  readonly create: (deps: SocialDeps, config: Config) => SocialPort;
+}
 
-/** What is wrong with the chat fields of a declaration whose kinds are `kinds`. */
-function chatProblems(kinds: readonly ConnectorKind[], hosts: unknown): readonly string[] {
-  const chat = kinds.includes('chat');
-  if (!chat) {
-    return hosts === undefined ? [] : ['its chatHosts are only for a chat connector'];
+/**
+ * The narrower deps a social connector gets from the loader's: its https client held to the hosts of `reach`, a handle
+ * on the one key saved for them, the scanner and the environment. The program runner and the full credential store
+ * never reach it.
+ */
+export function socialDepsOf(deps: ConnectorDeps, reach: SocialReach): SocialDeps {
+  return {
+    http: socialHttp(deps.http, reach.hosts),
+    hosts: reach.hosts,
+    key: oneKey(deps.credentials, reach.keyName),
+    env: deps.env,
+    scanner: deps.scanner,
+  };
+}
+
+/**
+ * The default export of a social connector's entry: its port is built from socialDepsOf, never the full deps. A host
+ * the config names is read here, not by the connector, so the one host it reaches and the key it sends there are bound
+ * together by core. A section that names no host is no config problem: the port built is core's own, which answers why
+ * nothing can be posted, and the connector is never created.
+ */
+export function defineSocialConnector<Config>(spec: SocialConnectorSpec<Config>): ConnectorAdapter<{ readonly social: SocialPort }> {
+  const { declaration } = spec;
+  const hosts = declaration.socialHosts ?? [];
+  return {
+    declaration,
+    configure: (section, report) => {
+      reportStrayKeys(declaration, section, report);
+      const config = spec.parseConfig('configKey' in hosts ? sectionWithout(section, hosts.configKey) : section, report);
+      const read = socialReachOf(declaration.id, hosts, section);
+      switch (read.kind) {
+        case 'bound':
+          return (deps) => ({ social: spec.create(socialDepsOf(deps, read.reach), config) });
+        case 'unset':
+          return () => ({ social: unboundSocialPort(`connectors.${declaration.id}.${read.key} is not set: it names the host to post to`) });
+        case 'invalid':
+          report(read.key, read.problem);
+          return () => ({ social: unboundSocialPort(`connectors.${declaration.id}.${read.key} ${read.problem}`) });
+      }
+    },
+  };
+}
+
+/** Whether `value` lists at least one public host, each in lower case. */
+function isHostList(value: unknown): boolean {
+  return Array.isArray(value) && value.length > 0 && value.every((host) => typeof host === 'string' && isHostName(host));
+}
+
+/** Whether `value` names one of `configKeys`, the one that holds the host, and nothing else. */
+function isHostKey(value: unknown, configKeys: unknown): boolean {
+  if (!isRecord(value) || !isRecord(configKeys)) {
+    return false;
+  }
+  const key = stringField(value, 'configKey');
+  return Object.keys(value).length === 1 && key !== undefined && Object.hasOwn(configKeys, key);
+}
+
+/** The declaration's field that holds an outbound kind's hosts, whether its value names them, and what it must do. */
+interface OutboundHosts {
+  readonly field: 'chatHosts' | 'socialHosts';
+  readonly names: (hosts: unknown, configKeys: unknown) => boolean;
+  readonly must: string;
+}
+
+const OUTBOUND_HOSTS: Readonly<Record<OutboundKind, OutboundHosts>> = {
+  chat: { field: 'chatHosts', names: isHostList, must: 'name each host its app is reached at, in lower case' },
+  social: {
+    field: 'socialHosts',
+    names: (hosts, configKeys) => isHostList(hosts) || isHostKey(hosts, configKeys),
+    must: 'name each host its network is reached at, in lower case, or the one of its configKeys that holds the host',
+  },
+};
+
+/** What is wrong with the fields of the outbound `kind` in `declaration`, whose kinds are `kinds`. */
+function outboundProblems(kind: OutboundKind, kinds: readonly ConnectorKind[], declaration: JsonRecord): readonly string[] {
+  const { field, names, must } = OUTBOUND_HOSTS[kind];
+  const hosts = declaration[field];
+  if (!kinds.includes(kind)) {
+    return hosts === undefined ? [] : [`its ${field} are only for a ${kind} connector`];
   }
   return [
-    ...(kinds.length === 1 ? [] : ['a chat connector is of the chat kind alone']),
-    ...(Array.isArray(hosts) && hosts.length > 0 && hosts.every((host) => typeof host === 'string' && CHAT_HOST.test(host))
-      ? []
-      : ['its chatHosts must name each host its app is reached at, in lower case']),
+    ...(kinds.length === 1 ? [] : [`a ${kind} connector is of the ${kind} kind alone`]),
+    ...(names(hosts, declaration['configKeys']) ? [] : [`its ${field} must ${must}`]),
   ];
 }
 
@@ -269,7 +371,7 @@ export function connectorDeclarationProblems(value: unknown): readonly string[] 
   const refPrefix = stringField(value, 'refPrefix');
   return [
     ...shared,
-    ...(kinds === undefined ? ['its kinds must list tracker, codehost, chat or social, each once'] : [...strayKindProblems(kinds, value['manifest']), ...chatProblems(kinds, value['chatHosts'])]),
+    ...(kinds === undefined ? ['its kinds must list tracker, codehost, chat or social, each once'] : [...strayKindProblems(kinds, value['manifest']), ...OUTBOUND_KINDS.flatMap((kind) => outboundProblems(kind, kinds, value))]),
     ...(refPrefix !== undefined && REF_PREFIX.test(refPrefix) ? [] : ['its refPrefix must be a lower-case word ending in a colon']),
     ...(isConfigKeys(value['configKeys']) ? [] : ['its configKeys must name each config key in camelCase beside one line on what it holds']),
     ...(value['levelNames'] === undefined || isLevelNames(value['levelNames'])
