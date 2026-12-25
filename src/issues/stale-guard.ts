@@ -1,6 +1,7 @@
 import type {
   CloseReason,
   CommentEdits,
+  CommentReads,
   HostAssignee,
   HostComments,
   HostEnd,
@@ -65,6 +66,7 @@ export class StaleGuardTracker implements Tracker {
   readonly reopen?: IssueReopen;
   readonly renames?: RepoRenames;
   readonly commentEdits?: CommentEdits;
+  readonly commentReads?: CommentReads;
   readonly transfers?: IssueTransfers;
   readonly removeSubIssue?: (parent: IssueTarget, childId: number) => Promise<LinkEnd>;
   private readonly inner: Tracker;
@@ -90,6 +92,9 @@ export class StaleGuardTracker implements Tracker {
     }
     if (inner.threadReads !== undefined) {
       this.threadReads = inner.threadReads;
+    }
+    if (inner.commentReads !== undefined) {
+      this.commentReads = inner.commentReads;
     }
     if (inner.renames !== undefined) {
       this.renames = inner.renames;

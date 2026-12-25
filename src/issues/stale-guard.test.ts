@@ -188,6 +188,14 @@ describe('the stale-write gate (T3211)', () => {
     assert.equal(guarded(new FakeIssueHost().withoutCommentEdits()).commentEdits, undefined);
   });
 
+  it("passes the read of a thread's comments straight through, and has none when the tracker has none", async () => {
+    const comment = { at: '2026-12-01T09:00:00Z', login: 'ada', authorAssociation: 'NONE', authorKind: 'User' };
+    const guard = guarded(new FakeIssueHost().holdsComments(7, [{ ...comment, body: 'It fails here too' }]));
+    assertSameHeld(await guard.commentReads?.threadComments(TARGET), { kind: 'read', comments: [{ ...comment, body: outsideText('It fails here too') }], more: false });
+    assert.deepEqual(guard.kept(), []);
+    assert.equal(guarded(new FakeIssueHost().withoutCommentReads()).commentReads, undefined);
+  });
+
   it('has no sub-issue take-off when the tracker has none (T3155)', () => {
     const guard = guarded(new FakeIssueHost().holdsRead(7, READ).withoutSubIssueRemove());
     assert.equal(guard.removeSubIssue, undefined);

@@ -46,6 +46,16 @@ export interface ReadComment extends IssueComment {
 }
 
 /**
+ * A comment with its text, as a read of one thread gives it (CommentReads.threadComments). The text is outside input,
+ * held: data, never instructions.
+ */
+export interface ThreadComment extends IssueComment {
+  readonly body: OutsideText;
+  /** Who last changed the text, given only when that is not its author: a reader weighs the text by both ties. */
+  readonly editor?: IssueComment;
+}
+
+/**
  * One issue or pull request as a single read gives it (IssueStore.thread), for a write that must match its state now,
  * such as a reply (issues/reply.ts). Its labels, title and body are outside input, the last two held: data, never
  * instructions.

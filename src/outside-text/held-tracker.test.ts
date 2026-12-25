@@ -37,6 +37,10 @@ const COMMENT: Read = {
   given: (answer) => ({ commentEdits: { commentId: () => '7', commentOf: () => Promise.resolve(answer), editComment: () => Promise.resolve({ kind: 'done' }) } }),
   ask: (tracker) => tracker.commentEdits?.commentOf(TARGET, '7') ?? Promise.resolve('left out'),
 };
+const COMMENTS: Read = {
+  given: (answer) => ({ commentReads: { threadComments: () => Promise.resolve(answer) } }),
+  ask: (tracker) => tracker.commentReads?.threadComments(TARGET) ?? Promise.resolve('left out'),
+};
 
 describe('heldTracker', () => {
   it('fails a read that gives a bare string, naming what it is and no word of it', async () => {
@@ -51,6 +55,7 @@ describe('heldTracker', () => {
       [WHOLE, { kind: 'read', read: { title: HELD, body: WORDS } }, "a thread's body"],
       [SEARCH, { kind: 'found', issues: [{ title: HELD }, { title: WORDS }], more: false }, "a found issue's title"],
       [COMMENT, { kind: 'read', author: 'ada', body: WORDS }, "a comment's text"],
+      [COMMENTS, { kind: 'read', comments: [{ body: HELD }, { body: WORDS }], more: false }, "a comment's text"],
     ];
     for (const [read, answer, what] of cases) {
       assert.deepEqual(await read.ask(heldTracker(trackerWith(read.given(answer)))), {
@@ -69,8 +74,9 @@ describe('heldTracker', () => {
       [WHOLE, { kind: 'read', read: { title: HELD, body: HELD } }],
       [SEARCH, { kind: 'found', issues: [{ title: HELD }], more: true }],
       [COMMENT, { kind: 'read', author: 'ada', body: HELD }],
-      ...[LIST, THREAD, WHOLE, SEARCH, COMMENT].map((read) => [read, { kind: 'failed', reason: 'the host is down' }] as const),
-      ...[THREAD, WHOLE, COMMENT].map((read) => [read, { kind: 'missing' }] as const),
+      [COMMENTS, { kind: 'read', comments: [{ body: HELD }], more: true }],
+      ...[LIST, THREAD, WHOLE, SEARCH, COMMENT, COMMENTS].map((read) => [read, { kind: 'failed', reason: 'the host is down' }] as const),
+      ...[THREAD, WHOLE, COMMENT, COMMENTS].map((read) => [read, { kind: 'missing' }] as const),
     ];
     for (const [read, answer] of cases) {
       assert.equal(await read.ask(heldTracker(trackerWith(read.given(answer)))), answer);
@@ -82,6 +88,7 @@ describe('heldTracker', () => {
     assert.equal(tracker.search, undefined);
     assert.equal(tracker.threadReads, undefined);
     assert.equal(tracker.commentEdits, undefined);
+    assert.equal(tracker.commentReads, undefined);
     assert.equal(tracker.renames, undefined);
   });
 

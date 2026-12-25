@@ -1,6 +1,6 @@
-import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type CommentEdits, type HostPostedComment, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type IssueTransfers, type HostTransfer, type LabelNaming, type ThreadReads, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
+import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type CommentEdits, type CommentReads, type HostPostedComment, type HostThreadComments, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type IssueTransfers, type HostTransfer, type LabelNaming, type ThreadReads, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
 import type { FieldValue, HostField, HostFieldRead, IssueFields } from '../issues/fields.ts';
-import type { HostIssue, IssueComment, IssueThread, LinkedIssue } from '../issues/issue.ts';
+import type { HostIssue, IssueComment, IssueThread, LinkedIssue, ThreadComment } from '../issues/issue.ts';
 import { outsideText } from '../outside-text/outside-text.ts';
 import { isInsideAuthor, isOurAuthor } from '../sync/trust.ts';
 import type { HostPost, HostPosts } from '../issues/post.ts';
@@ -28,6 +28,9 @@ export type GivenRead = Omit<ThreadRead, 'title' | 'body'> & { readonly title: s
 export function heldRead(given: GivenRead): ThreadRead {
   return { ...given, title: outsideText(given.title), body: outsideText(given.body) };
 }
+
+/** A comment as a test gives it, its text plain; the fake holds it as it is read. */
+export type GivenComment = Omit<ThreadComment, 'body'> & { readonly body: string };
 
 /** A pull request as the fake reads one whole that a test gave no head: one commit on main, nothing reviewed. */
 export const BLANK_PULL: PullMark = { head: 'a'.repeat(40), base: 'main', commits: 1, reviews: 0, reviewComments: 0 };
@@ -288,6 +291,8 @@ export class FakeIssueHost implements IssueHost {
   private threadEnd: HostThread | undefined;
   private readonly wholeReads = new Map<number, GivenRead>();
   private wholeEnd: HostThreadRead | undefined;
+  private readonly threadTalk = new Map<number, { readonly comments: readonly GivenComment[]; readonly more: boolean }>();
+  private talkEnd: HostThreadComments | undefined;
 
   private readonly files = new Map<string, HostPullFiles>();
   /**
@@ -708,6 +713,33 @@ export class FakeIssueHost implements IssueHost {
   /** From now on, it has no whole read of a thread, as a tracker without tracker.threadReads has none. */
   withoutThreadReads(): this {
     delete this.threadReads;
+    return this;
+  }
+
+  /** From now on, a read of the comments of `number` in any repository gives `comments`, and whether it may hold more. */
+  holdsComments(number: number, comments: readonly GivenComment[], more = false): this {
+    this.threadTalk.set(number, { comments, more });
+    return this;
+  }
+
+  /** From now on, every read of a thread's comments ends as `end`. */
+  readsComments(end: HostThreadComments): this {
+    this.talkEnd = end;
+    return this;
+  }
+
+  /** The comments a test gave the thread (holdsComments), each text held; none for any other thread. */
+  commentReads?: CommentReads = {
+    threadComments: (target: IssueTarget): Promise<HostThreadComments> => {
+      const { comments, more } = this.threadTalk.get(target.number) ?? { comments: [], more: false };
+      const held = comments.map((comment): ThreadComment => ({ ...comment, body: outsideText(comment.body) }));
+      return Promise.resolve(this.talkEnd ?? { kind: 'read', comments: held, more });
+    },
+  };
+
+  /** From now on, it cannot read a thread's comments, as a tracker without tracker.comment-reads. */
+  withoutCommentReads(): this {
+    delete this.commentReads;
     return this;
   }
 

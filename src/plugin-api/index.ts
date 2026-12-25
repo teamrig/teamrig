@@ -377,6 +377,9 @@ export {
   type Clocked,
   type CommentEditable,
   type CommentEdits,
+  type CommentReadable,
+  type CommentReads,
+  type HostThreadComments,
   type HostPostedComment,
   type PostMark,
   type PostMarks,
@@ -400,7 +403,7 @@ export type { ResolvedTrust, SiteTrust, TrustAuthor, TrustDefaults, TrustEditors
 export { NO_TRUST_RULE, parseTrustRule, type TrustSyntax } from '../sync/trust-config.ts';
 // GitHub's author ties: who is inside a repository, and who of them the team named, for a tracker's post marks.
 export { isInsideAuthor, isOurAuthor, type OurLogins } from '../sync/trust.ts';
-export type { HostIssue, IssueComment, IssueState, IssueThread, LabelEvent, LinkedIssue, ReadComment } from '../issues/issue.ts';
+export type { HostIssue, IssueComment, IssueState, IssueThread, LabelEvent, LinkedIssue, ReadComment, ThreadComment } from '../issues/issue.ts';
 // An issue or pull request read whole, which the stale-write check marks before a write (T3211).
 export type { PullMark, ThreadRead } from '../issues/thread-read.ts';
 // A repository's label file, and the labels teamrig keeps: the only labels a tracker may make.

@@ -6,7 +6,7 @@
  */
 
 import type { IssueFields } from './fields.ts';
-import type { HostIssue, IssueComment, IssueState, IssueThread, LinkedIssue, ReadComment } from './issue.ts';
+import type { HostIssue, IssueComment, IssueState, IssueThread, LinkedIssue, ReadComment, ThreadComment } from './issue.ts';
 import type { HostPosts } from './post.ts';
 import type { HostPull, PullChecks, PullState } from './pull.ts';
 import type { ThreadRead } from './thread-read.ts';
@@ -471,6 +471,29 @@ export interface CommentEditable {
 }
 
 /**
+ * The comments of one thread, oldest first: one bounded page from its oldest, `more` true when the page came full, so
+ * the thread may hold others; missing when the access can see no such thread; or the read failed.
+ */
+export type HostThreadComments =
+  | { readonly kind: 'read'; readonly comments: readonly ThreadComment[]; readonly more: boolean }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'failed'; readonly reason: string };
+
+/** A tracker's read of a thread's comments with their text. */
+export interface CommentReads {
+  threadComments(target: IssueTarget): Promise<HostThreadComments>;
+}
+
+/** A tracker's comment read, when it has one. */
+export interface CommentReadable {
+  /**
+   * A capability (an optional member, so no plugin API version rises; feature `tracker.comment-reads`), so a tracker
+   * that cannot read a thread's comments leaves it out and `issue show --comments` says so.
+   */
+  readonly commentReads?: CommentReads;
+}
+
+/**
  * How one issue's move to another repository ended: moved, with the place it holds now (its number there is new);
  * refused before anything was written (a pull request, which no tracker moves, or a repository the access cannot see);
  * or failed with one plain line.
@@ -511,6 +534,7 @@ export interface Tracker
     ThreadReadable,
     Renamable,
     CommentEditable,
+    CommentReadable,
     Transferable {}
 
 /** A code host's pull requests, read. */

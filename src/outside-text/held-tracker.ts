@@ -1,4 +1,4 @@
-import type { CommentEdits, HostList, HostPostedComment, HostSearch, HostThread, HostThreadRead, IssueSearch, ThreadReads, Tracker } from '../issues/host.ts';
+import type { CommentEdits, CommentReads, HostList, HostPostedComment, HostSearch, HostThread, HostThreadComments, HostThreadRead, IssueSearch, ThreadReads, Tracker } from '../issues/host.ts';
 import { isOutsideText } from './outside-text.ts';
 
 /**
@@ -7,7 +7,7 @@ import { isOutsideText } from './outside-text.ts';
  */
 
 /** The reads of a tracker that give text someone outside wrote. A read added to the port that gives one belongs here. */
-type TextReads = { readonly [Name in 'list' | 'thread' | 'threadReads' | 'search' | 'commentEdits']: Tracker[Name] };
+type TextReads = { readonly [Name in 'list' | 'thread' | 'threadReads' | 'search' | 'commentEdits' | 'commentReads']: Tracker[Name] };
 
 /** What a text is to its reader, beside the value the connector gave for it. */
 type GivenText = readonly [what: string, value: unknown];
@@ -48,6 +48,10 @@ function heldComment(tracker: Tracker, got: HostPostedComment): HostPostedCommen
   return heldOrFailed(tracker, got, got.kind === 'read' ? [["a comment's text", got.body]] : []);
 }
 
+function heldComments(tracker: Tracker, got: HostThreadComments): HostThreadComments {
+  return heldOrFailed(tracker, got, got.kind === 'read' ? got.comments.map(({ body }) => ["a comment's text", body] as const) : []);
+}
+
 /** The text reads of `tracker`, each checked. A capability it leaves out stays left out, so a command still says so. */
 function checkedReads(tracker: Tracker): TextReads {
   return {
@@ -70,6 +74,10 @@ function checkedReads(tracker: Tracker): TextReads {
             commentOf: async (target, id) => heldComment(tracker, await commentEdits.commentOf(target, id)),
             editComment: (target, id, body) => commentEdits.editComment(target, id, body),
           };
+    },
+    get commentReads(): CommentReads | undefined {
+      const { commentReads } = tracker;
+      return commentReads === undefined ? undefined : { threadComments: async (target) => heldComments(tracker, await commentReads.threadComments(target)) };
     },
   };
 }
