@@ -314,12 +314,17 @@ async function missedStartText(runtime: CliRuntime, kit: Kit, team: string, rost
   if (missed === undefined) {
     return undefined;
   }
+  const start = missed.resumed === hostSession ? 'resumed' : 'new';
+  // The record first, before the hint and the start's heavy reads: a hook cut at its timeout after marking the hint
+  // left the record on the closed tab's process for good, and the idle pass reopened the session again (T7807). The
+  // start below records again and finds this run its own, so its notes are the ones given.
+  await recordSessionStart(runtime, kit, roster.ids, id, hostSession, event.transcript, start);
   // Recorded before the start runs: a start whose record cannot be written gives its rules once, not at every prompt.
   const log = new JsonlHintLog(agedLogOf(runtime, kit.paths, 'bind-hints'));
   if (!(await firstHint(log, hostSession, `missed-start ${new Date(missed.at).toISOString()}`, new Date(runtime.clock.now())))) {
     return undefined;
   }
-  const { context, parts } = await startContextOf(runtime, kit, team, { ...event, start: missed.resumed === hostSession ? 'resumed' : 'new' });
+  const { context, parts } = await startContextOf(runtime, kit, team, { ...event, start });
   const notes = [parts.duplicateNote, parts.modelNote, parts.recordNote, parts.modesNote, parts.envBindNote].filter((note): note is string => note !== undefined);
   return [`${KIT_NAME}: this tab's start hook did not run, so its start comes with this prompt.`, context, ...notes].join('\n');
 }
