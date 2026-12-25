@@ -7,6 +7,7 @@ import { commentNode, FakeGh, ghCommit, ghIssue, ghPull, ghPullStand, labeledEve
 import { assertSameHeld } from '../../../testing/held-texts.ts';
 import {
   assigneeReadArgs,
+  COMMENTS_PAGE,
   commentReadArgs,
   commitReadArgs,
   isAssigneeRead,
@@ -667,6 +668,30 @@ describe('GitHubIssueHost', () => {
     assert.ok(gone.kind === 'failed' && gone.reason.includes('acme/web#8'), JSON.stringify(gone));
     const odd = await hostWith(new FakeGh().answers('acme/web', { end: { kind: 'exited', code: 0 }, stdout: '{}', stderr: '' })).newComments(TARGET, 0);
     assert.deepEqual(odd, { kind: 'failed', reason: 'gh printed no comment list for the new comments of acme/web#7' });
+  });
+
+  it("reads a thread's comments from the first with their text held, by the claim pass's own line, and says when a page came full", async () => {
+    const comments = [
+      commentNode('2030-01-01T11:00:00Z', 'MEMBER', 'User', { login: 'maintainer', body: 'Thanks.' }),
+      commentNode('2030-01-01T09:00:00Z', 'NONE', 'User', { login: 'ada', body: 'It fails here too' }),
+    ];
+    const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { comments })]);
+    const host = hostWith(gh);
+    assertSameHeld(await host.commentReads.threadComments(TARGET), {
+      kind: 'read',
+      comments: [
+        { at: '2030-01-01T09:00:00Z', login: 'ada', authorAssociation: 'NONE', authorKind: 'User', body: outsideText('It fails here too') },
+        { at: '2030-01-01T11:00:00Z', login: 'maintainer', authorAssociation: 'MEMBER', authorKind: 'User', body: outsideText('Thanks.') },
+      ],
+      more: false,
+    });
+    assert.ok(gh.ran.every((request) => isCommentsRead(request.args)));
+    assert.deepEqual(await host.commentReads.threadComments({ repo: 'acme/web', number: 8 }), { kind: 'missing' });
+    const many = Array.from({ length: COMMENTS_PAGE }, () => commentNode('2030-01-01T09:00:00Z', 'NONE', 'User', { login: 'ada', body: 'again' }));
+    const full = await hostWith(new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { comments: many })])).commentReads.threadComments(TARGET);
+    assert.ok(full.kind === 'read' && full.more && full.comments.length === COMMENTS_PAGE);
+    const odd = await hostWith(new FakeGh().answers('acme/web', { end: { kind: 'exited', code: 0 }, stdout: '{}', stderr: '' })).commentReads.threadComments(TARGET);
+    assert.deepEqual(odd, { kind: 'failed', reason: 'gh printed no comment list for the comments of acme/web#7' });
   });
 
   it("reads a pull request's changed paths through the one files read, and fails on one GitHub does not show (T3187)", async () => {

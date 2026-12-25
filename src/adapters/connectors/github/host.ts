@@ -42,6 +42,7 @@ import {
   type HostRerun,
   type HostSearch,
   type HostThread,
+  type HostThreadComments,
   type HostThreadRead,
   type HostUse,
   type HostViewer,
@@ -52,6 +53,7 @@ import {
   type IssueQuery,
   type IssueReopen,
   type CommentEdits,
+  type CommentReads,
   type HostPostedComment,
   type IssueSearch,
   type IssueState,
@@ -122,9 +124,10 @@ import {
   type GhResult,
   type GhRunner,
   type WatchPath,
+  COMMENTS_PAGE,
 } from './gh.ts';
 import { type ProbeAnswer, probeAnswerOf } from './probe.ts';
-import { createdNumber, failureText, ghFailureKind, ISSUE_LIMIT, type IssueList, latestIssues, listIssues, readCommentsIn, readPullFilesIn, type ReadKind, runRead, startFailureText, unreachableText } from './issues.ts';
+import { createdNumber, failureText, ghFailureKind, ISSUE_LIMIT, type IssueList, latestIssues, listIssues, readCommentsIn, readPullFilesIn, type ReadKind, runRead, startFailureText, threadCommentsIn, unreachableText } from './issues.ts';
 import { readFields } from './fields.ts';
 import { readBranchPulls } from './branch-pulls.ts';
 import { searchIn } from './search.ts';
@@ -573,6 +576,25 @@ export class GitHubIssueHost implements IssueHost {
     }
     const comments = readCommentsIn(read.stdout);
     return comments === undefined ? { kind: 'failed', reason: `gh printed no comment list for ${shown}` } : { kind: 'read', comments };
+  }
+
+  /** The comments of a thread with their text (tracker.comment-reads), read as threadComments reads them. */
+  readonly commentReads: CommentReads = { threadComments: (target) => this.threadComments(target) };
+
+  /**
+   * Reads the thread's first page of comments, oldest first: the claim pass's own command line, from the first moment
+   * a comment can have, so no new line is allowed to gh. A full page says the thread may hold more.
+   */
+  private async threadComments(target: IssueTarget): Promise<HostThreadComments> {
+    const shown = `the comments of ${targetText(target)}`;
+    const read = await this.read(target.repo, commentsReadArgs(target, new Date(0).toISOString()), shown);
+    if (read.kind !== 'found') {
+      return read;
+    }
+    const got = threadCommentsIn(read.stdout);
+    return got === undefined
+      ? { kind: 'failed', reason: `gh printed no comment list for ${shown}` }
+      : { kind: 'read', comments: got.comments, more: got.listed >= COMMENTS_PAGE };
   }
 
   /** Its posts marked for the response clock (tracker.clocks): the team's by its logins or the tie to the repository. */

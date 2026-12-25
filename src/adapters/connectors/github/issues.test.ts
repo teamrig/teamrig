@@ -1,11 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { ProgramOutputCapError, type HostIssue, type JsonRecord } from '../../../plugin-api/index.ts';
+import { outsideText, ProgramOutputCapError, type HostIssue, type JsonRecord } from '../../../plugin-api/index.ts';
 import { commentNode, FakeGh, ghIssue, labeledEvent, renamedEvent } from '../../../testing/fake-gh.ts';
 import { assertSameHeld } from '../../../testing/held-texts.ts';
 import { heldIssue, type GivenIssue } from '../../../testing/host-issue.ts';
 import { GH_PROGRAM, isIssueQuery, type GhRequest, type GhResult, type GhRunner } from './gh.ts';
-import { createdNumber, issuePageArgs, latestIssues, listIssues, parseIssuePage, readCommentsIn, readPullFilesIn, PULL_PATH_MAX, startFailureText, type IssueListRequest } from './issues.ts';
+import { createdNumber, issuePageArgs, latestIssues, listIssues, parseIssuePage, readCommentsIn, readPullFilesIn, PULL_PATH_MAX, startFailureText, threadCommentsIn, type IssueListRequest } from './issues.ts';
 import { closedPageArgs, openPageArgs } from './queries.ts';
 import type { RepoAccess } from './tokens.ts';
 
@@ -498,6 +498,29 @@ describe('readCommentsIn', () => {
   it('reads no list from text that is not a JSON list', () => {
     for (const stdout of ['', 'not json', '{"message":"Not Found"}']) {
       assert.equal(readCommentsIn(stdout), undefined, stdout);
+    }
+  });
+});
+
+describe('threadCommentsIn', () => {
+  it("holds each comment's text and counts what GitHub listed, a comment without a time included", () => {
+    const stdout = JSON.stringify([
+      { created_at: '2030-01-01T09:00:00Z', author_association: 'NONE', user: { login: 'ada', type: 'User' }, body: 'It fails here too' },
+      { created_at: 'not a time', author_association: 'NONE', user: { login: 'eve', type: 'User' }, body: 'left out' },
+      { created_at: '2030-01-01T10:00:00Z', author_association: 'NONE', user: null },
+    ]);
+    assertSameHeld(threadCommentsIn(stdout), {
+      comments: [
+        { at: '2030-01-01T09:00:00Z', login: 'ada', authorAssociation: 'NONE', authorKind: 'User', body: outsideText('It fails here too') },
+        { at: '2030-01-01T10:00:00Z', login: '', authorAssociation: 'NONE', authorKind: '', body: outsideText('') },
+      ],
+      listed: 3,
+    });
+  });
+
+  it('reads no list from text that is not a JSON list', () => {
+    for (const stdout of ['', 'not json', '{"message":"Not Found"}']) {
+      assert.equal(threadCommentsIn(stdout), undefined, stdout);
     }
   });
 });
