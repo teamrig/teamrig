@@ -4,11 +4,12 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { constants } from 'node:os';
 import { join } from 'node:path';
 import { TempRepo } from '../../tools/lib/temp-repo.ts';
+import type { GitRead } from '../core/git-run.ts';
 import { STEP_PRIORITY } from '../core/priority.ts';
 import { FakePriorities } from '../testing/fake-priorities.ts';
 import { STAGED } from './commit-scan.ts';
 import { PUBLIC_KEY_MAX_BYTES } from './public-key.ts';
-import { GUARD_TIMEOUTS, MAX_TAG_DEPTH, gitSecrets, type GitTimeouts } from './secrets-git.ts';
+import { GUARD_TIMEOUTS, MAX_TAG_DEPTH, gitSecrets, spawnIn, type GitSpawn, type GitTimeouts, type SpawnedGit } from './secrets-git.ts';
 
 /** Runs git in the repo under `env`, as a hook's git would, and fails the test when it fails. */
 function gitIn(repo: TempRepo, env: NodeJS.ProcessEnv, ...args: readonly string[]): void {
@@ -22,6 +23,30 @@ function gitIn(repo: TempRepo, env: NodeJS.ProcessEnv, ...args: readonly string[
  */
 const SPEC_TIMEOUTS: GitTimeouts = { queryMs: 120_000, patchMs: 120_000 };
 
+/** What `read` answered; a read git failed fails the test with its reason. */
+function valueOf<T>(read: GitRead<T>): T {
+  if (!read.ok) {
+    throw new Error(`git failed the read: ${read.reason}`);
+  }
+  return read.value;
+}
+
+const printed = (stdout: string): SpawnedGit => ({ status: 0, signal: null, stdout, stderr: '' });
+const refused = (status: number, stderr: string): SpawnedGit => ({ status, signal: null, stdout: '', stderr });
+const STALLED: SpawnedGit = { error: Object.assign(new Error('spawnSync git ETIMEDOUT'), { code: 'ETIMEDOUT' }), status: null, signal: 'SIGTERM', stdout: '', stderr: '' };
+
+/** A git that ends as `ends` say, in order, and the words of each run it was asked for. */
+function scripted(...ends: readonly SpawnedGit[]): { readonly spawn: GitSpawn; readonly asked: string[] } {
+  const asked: string[] = [];
+  const spawn: GitSpawn = (_dir, args) => {
+    const end = ends[asked.length];
+    asked.push(args.join(' '));
+    assert.ok(end !== undefined, `one git run too many: ${asked.join(', ')}`);
+    return end;
+  };
+  return { spawn, asked };
+}
+
 const slashed = (path: string | undefined): string | undefined => path?.replaceAll('\\', '/');
 
 describe('gitSecrets', () => {
@@ -31,20 +56,20 @@ describe('gitSecrets', () => {
       const git = gitSecrets(repo.env, SPEC_TIMEOUTS);
       repo.write('top.txt', 'first\n');
       repo.git('add', 'top.txt');
-      assert.deepEqual(git.staged(repo.dir), { paths: ['top.txt'], lines: [{ file: 'top.txt', line: 1, text: 'first' }] });
+      assert.deepEqual(valueOf(git.staged(repo.dir)), { paths: ['top.txt'], lines: [{ file: 'top.txt', line: 1, text: 'first' }] });
       repo.git('commit', '-q', '-m', 'base');
       repo.git('config', 'diff.relative', 'true');
       repo.write('top.txt', 'first\nsecond\n');
       repo.write('src/app.txt', 'one\n');
       repo.git('add', '-A');
-      assert.deepEqual(git.staged(join(repo.dir, 'src')), {
+      assert.deepEqual(valueOf(git.staged(join(repo.dir, 'src'))), {
         paths: ['src/app.txt', 'top.txt'],
         lines: [
           { file: 'src/app.txt', line: 1, text: 'one' },
           { file: 'top.txt', line: 2, text: 'second' },
         ],
       });
-      assert.equal(slashed(git.root(join(repo.dir, 'src'))), slashed(repo.dir));
+      assert.equal(slashed(valueOf(git.root(join(repo.dir, 'src')))), slashed(repo.dir));
     } finally {
       repo.remove();
     }
@@ -85,8 +110,8 @@ describe('gitSecrets', () => {
       gitIn(repo, hookEnv, 'read-tree', 'HEAD');
       repo.write('kept.txt', 'kept\nadded\n');
       gitIn(repo, hookEnv, 'add', 'kept.txt');
-      assert.deepEqual(gitSecrets(hookEnv, SPEC_TIMEOUTS).staged(repo.dir), { paths: ['kept.txt'], lines: [{ file: 'kept.txt', line: 2, text: 'added' }] });
-      assert.deepEqual(gitSecrets(repo.env, SPEC_TIMEOUTS).staged(repo.dir), { paths: [], lines: [] });
+      assert.deepEqual(valueOf(gitSecrets(hookEnv, SPEC_TIMEOUTS).staged(repo.dir)), { paths: ['kept.txt'], lines: [{ file: 'kept.txt', line: 2, text: 'added' }] });
+      assert.deepEqual(valueOf(gitSecrets(repo.env, SPEC_TIMEOUTS).staged(repo.dir)), { paths: [], lines: [] });
     } finally {
       repo.remove();
     }
@@ -103,13 +128,13 @@ describe('gitSecrets', () => {
       repo.write('a.txt', 'one\ntwo\n');
       repo.git('commit', '-q', '-a', '-m', 'second\n\nbody line');
       const second = repo.git('rev-parse', 'HEAD').trim();
-      assert.deepEqual(git.commits(repo.dir, { kind: 'after', base: first, tip: second }), [
+      assert.deepEqual(valueOf(git.commits(repo.dir, { kind: 'after', base: first, tip: second })), [
         { sha: second, message: 'second\n\nbody line\n', paths: ['a.txt'], lines: [{ file: 'a.txt', line: 2, text: 'two' }] },
       ]);
       repo.git('config', 'log.showRoot', 'false');
-      const unpushed = git.commits(repo.dir, { kind: 'unpushed', tip: second, remote: 'origin' });
+      const unpushed = valueOf(git.commits(repo.dir, { kind: 'unpushed', tip: second, remote: 'origin' }));
       assert.deepEqual(
-        unpushed?.map(({ sha, lines }) => ({ sha, lines })),
+        unpushed.map(({ sha, lines }) => ({ sha, lines })),
         [
           { sha: second, lines: [{ file: 'a.txt', line: 2, text: 'two' }] },
           { sha: first, lines: [{ file: 'a.txt', line: 1, text: 'one' }] },
@@ -149,9 +174,9 @@ describe('gitSecrets', () => {
       repo.git('checkout', '-q', '-');
       repo.git('merge', '-q', '--no-ff', '--no-edit', 'clean');
       const clean = repo.git('rev-parse', 'HEAD').trim();
-      const merges = git.commits(repo.dir, { kind: 'after', base, tip: clean })?.filter(({ sha }) => sha === evil || sha === clean);
+      const merges = valueOf(git.commits(repo.dir, { kind: 'after', base, tip: clean })).filter(({ sha }) => sha === evil || sha === clean);
       assert.deepEqual(
-        merges?.map(({ sha, paths, lines }) => ({ sha, paths, lines })),
+        merges.map(({ sha, paths, lines }) => ({ sha, paths, lines })),
         [
           { sha: clean, paths: [], lines: [] },
           { sha: evil, paths: ['a.txt'], lines: [{ file: 'a.txt', line: 3, text: 'resolved extra' }] },
@@ -176,19 +201,19 @@ describe('gitSecrets', () => {
       const head = repo.git('rev-parse', 'HEAD').trim();
       const inner = tag('v1', head, 'release one\n\nbody line');
       const outer = tag('outer', 'v1', 'outer');
-      assert.deepEqual(git.tagMessages(repo.dir, outer), [
+      assert.deepEqual(valueOf(git.tagMessages(repo.dir, outer)), [
         { sha: outer, message: 'outer\n' },
         { sha: inner, message: 'release one\n\nbody line\n' },
       ]);
-      assert.deepEqual(git.tagMessages(repo.dir, head), []);
+      assert.deepEqual(valueOf(git.tagMessages(repo.dir, head)), []);
       let top = outer;
       for (let depth = 3; depth <= MAX_TAG_DEPTH; depth += 1) {
         top = tag(`t${depth}`, top, `t${depth}`);
       }
-      assert.equal(git.tagMessages(repo.dir, top)?.length, MAX_TAG_DEPTH);
-      assert.equal(git.tagMessages(repo.dir, tag('deepest', top, 'deepest')), undefined);
-      assert.equal(git.tagMessages(repo.dir, 'f'.repeat(40)), undefined);
-      assert.equal(git.tagMessages(repo.dir, '--all'), undefined);
+      assert.equal(valueOf(git.tagMessages(repo.dir, top)).length, MAX_TAG_DEPTH);
+      assert.deepEqual(git.tagMessages(repo.dir, tag('deepest', top, 'deepest')), { ok: false, reason: 'it is a tag of more than 8 tags' });
+      assert.equal(git.tagMessages(repo.dir, 'f'.repeat(40)).ok, false);
+      assert.deepEqual(git.tagMessages(repo.dir, '--all'), { ok: false, reason: '--all is no object id' });
     } finally {
       repo.remove();
     }
@@ -225,19 +250,20 @@ describe('gitSecrets', () => {
         const pipe = join(repo.outside, 'config-pipe');
         execFileSync('mkfifo', [pipe]);
         const stuck = gitSecrets({ ...repo.env, GIT_CONFIG_GLOBAL: pipe }, { queryMs: 200, patchMs: 200 });
-        const reads: readonly (() => unknown)[] = [
-          () => stuck.root(repo.dir),
-          () => stuck.staged(repo.dir),
-          () => stuck.commits(repo.dir, { kind: 'unpushed', tip: head, remote: 'origin' }),
-          () => stuck.tagMessages(repo.dir, head),
-          () => stuck.hooksDir(repo.dir),
-          () => stuck.blob(repo.dir, head, 'a.txt'),
+        const slow = (words: string): unknown => ({ ok: false, reason: `git ${words} did not answer within 0.2 s, 2 tries in a row, as on a busy host: run it again` });
+        const reads: readonly (readonly [() => unknown, unknown])[] = [
+          [() => stuck.root(repo.dir), slow('rev-parse')],
+          [() => stuck.staged(repo.dir), slow('diff')],
+          [() => stuck.commits(repo.dir, { kind: 'unpushed', tip: head, remote: 'origin' }), slow('log')],
+          [() => stuck.tagMessages(repo.dir, head), slow('cat-file')],
+          [() => stuck.hooksDir(repo.dir), undefined],
+          [() => stuck.blob(repo.dir, head, 'a.txt'), undefined],
         ];
-        for (const read of reads) {
+        for (const [read, answer] of reads) {
           const started = Date.now();
-          assert.equal(read(), undefined);
+          assert.deepEqual(read(), answer);
           const took = Date.now() - started;
-          assert.ok(took >= 150 && took < 5_000, `gave up after its own timeout, not the guard's: ${took} ms`);
+          assert.ok(took >= 300 && took < 5_000, `gave up after two tries of its own timeout, not the guard's: ${took} ms`);
         }
         assert.equal(stuck.isCommit(repo.dir, head), false);
       }
@@ -250,7 +276,7 @@ describe('gitSecrets', () => {
     const repo = new TempRepo('secrets-priority').init();
     try {
       const priorities = new FakePriorities(new Map([[process.pid, STEP_PRIORITY]]));
-      assert.equal(slashed(gitSecrets(repo.env, SPEC_TIMEOUTS, priorities).root(repo.dir)), slashed(repo.dir));
+      assert.equal(slashed(valueOf(gitSecrets(repo.env, SPEC_TIMEOUTS, spawnIn(repo.env, priorities)).root(repo.dir))), slashed(repo.dir));
       assert.deepEqual(priorities.sets, [[process.pid, constants.priority.PRIORITY_NORMAL], [process.pid, STEP_PRIORITY]]);
     } finally {
       repo.remove();
@@ -261,13 +287,39 @@ describe('gitSecrets', () => {
     const repo = new TempRepo('secrets-none');
     try {
       const git = gitSecrets(repo.env, SPEC_TIMEOUTS);
-      assert.equal(git.root(repo.outside), undefined);
-      assert.equal(git.staged(repo.outside), undefined);
+      const root = git.root(repo.outside);
+      assert.match(root.ok ? root.value : root.reason, /^git rev-parse: fatal: not a git repository/);
+      assert.equal(git.staged(repo.outside).ok, false);
       assert.equal(git.hooksDir(repo.outside), undefined);
-      assert.equal(git.commits(repo.outside, { kind: 'unpushed', tip: 'f'.repeat(40), remote: 'origin' }), undefined);
-      assert.equal(git.tagMessages(repo.outside, 'f'.repeat(40)), undefined);
+      assert.equal(git.commits(repo.outside, { kind: 'unpushed', tip: 'f'.repeat(40), remote: 'origin' }).ok, false);
+      assert.equal(git.tagMessages(repo.outside, 'f'.repeat(40)).ok, false);
     } finally {
       repo.remove();
     }
+  });
+
+  it('asks a read git stalled on once more and takes the second answer (T7611)', () => {
+    const git = scripted(STALLED, printed('/repo\n'), STALLED, printed('commit\n'));
+    const reads = gitSecrets({}, GUARD_TIMEOUTS, git.spawn);
+    assert.deepEqual(reads.root('.'), { ok: true, value: '/repo' });
+    assert.deepEqual(reads.tagMessages('.', 'ab12'), { ok: true, value: [] });
+    assert.deepEqual(git.asked, ['rev-parse --show-toplevel', 'rev-parse --show-toplevel', 'cat-file -t ab12', 'cat-file -t ab12']);
+  });
+
+  it('says a read stalled twice did not answer in time, never that there is no repository (T7611)', () => {
+    const git = scripted(STALLED, STALLED);
+    assert.deepEqual(gitSecrets({}, GUARD_TIMEOUTS, git.spawn).root('.'), {
+      ok: false,
+      reason: `git rev-parse did not answer within ${GUARD_TIMEOUTS.queryMs / 1000} s, 2 tries in a row, as on a busy host: run it again`,
+    });
+    assert.equal(git.asked.length, 2);
+  });
+
+  it('gives a git that failed by itself one try and its own words, or its exit code when it said nothing (T7611)', () => {
+    const git = scripted(refused(128, 'fatal: detected dubious ownership\n'), refused(1, ''));
+    const reads = gitSecrets({}, GUARD_TIMEOUTS, git.spawn);
+    assert.deepEqual(reads.root('.'), { ok: false, reason: 'git rev-parse: fatal: detected dubious ownership' });
+    assert.deepEqual(reads.staged('.'), { ok: false, reason: 'git diff exited 1' });
+    assert.equal(git.asked.length, 2);
   });
 });

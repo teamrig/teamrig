@@ -140,7 +140,7 @@ export function retryUnanswered(run: GitRunner): GitRunner {
 }
 
 /** `attempt` once more when git gave no answer of its own to the first, except when the working folder itself is missing. */
-function againIfUnanswered<T extends { readonly unanswered?: string; readonly missingDir?: boolean }>(attempt: () => T): T {
+export function againIfUnanswered<T extends { readonly unanswered?: string; readonly missingDir?: boolean }>(attempt: () => T): T {
   const first = attempt();
   return first.unanswered === undefined || first.missingDir === true ? first : attempt();
 }

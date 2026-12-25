@@ -90,9 +90,19 @@ describe('teamrig secrets staged', () => {
     const broken = await new CliHarness().run(['secrets', 'staged'], { secretsGit: unreadable });
 
     assert.equal(outside.code, 1);
-    assert.match(output(outside), /is not in a git repository/);
+    assert.match(output(outside), /git cannot name the repository of .*: git rev-parse: fatal: not a git repository/);
     assert.equal(broken.code, 1);
-    assert.match(output(broken), /git cannot read the staged change in /);
+    assert.match(output(broken), /git cannot read the staged change in .*: git diff: fatal: index file corrupt/);
+  });
+
+  it('names a git that did not answer as that, never as a missing repository (T7611)', async () => {
+    const stalled = new FakeSecretsGit(undefined);
+    stalled.rootFailure = 'git rev-parse did not answer within 10 s, 2 tries in a row, as on a busy host: run it again';
+    const result = await new CliHarness().run(['secrets', 'staged'], { secretsGit: stalled });
+
+    assert.equal(result.code, 1);
+    assert.match(output(result), /git cannot name the repository of .*: git rev-parse did not answer within 10 s/);
+    assert.doesNotMatch(output(result), /not (in )?a git repository/);
   });
 });
 
@@ -236,13 +246,13 @@ describe('teamrig secrets pushed', () => {
     const outside = await new CliHarness().run(['secrets', 'pushed', 'origin'], { secretsGit: new FakeSecretsGit(undefined), stdin: line });
 
     assert.equal(unlisted.code, 1);
-    assert.match(output(unlisted), new RegExp(`git cannot list the commits ${TIP} --not --remotes=origin in .*needs git 2\\.36\\.0 or later`));
+    assert.match(output(unlisted), new RegExp(`git cannot list the commits ${TIP} --not --remotes=origin in .*needs git 2\\.36\\.0 or later.*: git log: fatal: bad object`));
     assert.equal(untagged.code, 1);
-    assert.match(output(untagged), new RegExp(`git cannot read the object ${TIP} in .*, or it is a tag of more than 8 tags`));
+    assert.match(output(untagged), new RegExp(`git cannot read the object ${TIP} in .*: git cat-file: fatal: bad file`));
     assert.equal(garbled.code, 1);
     assert.match(output(garbled), /pre-push line 1 is not/);
     assert.equal(outside.code, 1);
-    assert.match(output(outside), /is not in a git repository/);
+    assert.match(output(outside), /git cannot name the repository of .*: git rev-parse: fatal: not a git repository/);
   });
 
   it('needs a remote that is not empty', async () => {

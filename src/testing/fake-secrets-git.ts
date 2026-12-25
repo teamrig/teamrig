@@ -1,9 +1,14 @@
+import type { GitRead } from '../core/git-run.ts';
 import type { CommitAdds, PatchAdds, TagMessage } from '../secret-guard/git-adds.ts';
 import { rangeArgs, type PushRange } from '../secret-guard/push-range.ts';
 import type { SecretsGit } from '../secret-guard/secrets-git.ts';
 
+/** Git's own words outside a repository, as the real reads give them. */
+const NO_REPOSITORY = 'git rev-parse: fatal: not a git repository (or any of the parent directories): .git';
+
 /**
- * A repository for `teamrig secrets`, in memory, with its top folder at `top` (undefined: no repository). Its index adds `index` (undefined: git
+ * A repository for `teamrig secrets`, in memory, with its top folder at `top` (undefined: git fails to name one, for the
+ * reason `rootFailure`, by default that there is no repository). Its index adds `index` (undefined: git
  * cannot read it); it holds the commits in `known`; the log of a range lists `logs` under its `git log` arguments joined
  * by spaces (none when not listed), unless `logFails`. Each range read is kept in `read`, as that key. The annotated
  * tags an id names are its entry in `tags` (none: a commit), unless `tagFails`. The hooks folder of a repository
@@ -12,6 +17,7 @@ import type { SecretsGit } from '../secret-guard/secrets-git.ts';
  */
 export class FakeSecretsGit implements SecretsGit {
   index: PatchAdds | undefined = { paths: [], lines: [] };
+  rootFailure = NO_REPOSITORY;
   readonly known = new Set<string>();
   readonly logs = new Map<string, readonly CommitAdds[]>();
   readonly tags = new Map<string, readonly TagMessage[]>();
@@ -26,26 +32,26 @@ export class FakeSecretsGit implements SecretsGit {
     this.top = top;
   }
 
-  root(): string | undefined {
-    return this.top;
+  root(): GitRead<string> {
+    return this.top === undefined ? { ok: false, reason: this.rootFailure } : { ok: true, value: this.top };
   }
 
-  staged(): PatchAdds | undefined {
-    return this.index;
+  staged(): GitRead<PatchAdds> {
+    return this.index === undefined ? { ok: false, reason: 'git diff: fatal: index file corrupt' } : { ok: true, value: this.index };
   }
 
   isCommit(_dir: string, sha: string): boolean {
     return this.known.has(sha);
   }
 
-  commits(_dir: string, range: PushRange): CommitAdds[] | undefined {
+  commits(_dir: string, range: PushRange): GitRead<CommitAdds[]> {
     const key = rangeArgs(range).join(' ');
     this.read.push(key);
-    return this.logFails ? undefined : [...(this.logs.get(key) ?? [])];
+    return this.logFails ? { ok: false, reason: 'git log: fatal: bad object' } : { ok: true, value: [...(this.logs.get(key) ?? [])] };
   }
 
-  tagMessages(_dir: string, sha: string): TagMessage[] | undefined {
-    return this.tagFails ? undefined : [...(this.tags.get(sha) ?? [])];
+  tagMessages(_dir: string, sha: string): GitRead<TagMessage[]> {
+    return this.tagFails ? { ok: false, reason: 'git cat-file: fatal: bad file' } : { ok: true, value: [...(this.tags.get(sha) ?? [])] };
   }
 
   hooksDir(dir: string): string | undefined {
