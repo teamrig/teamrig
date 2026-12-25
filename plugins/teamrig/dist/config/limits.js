@@ -67,6 +67,7 @@ export const CONFIG_LIMITS = {
     dbWriteNodeClients: { maxItems: 16 },
     dbWriteClientReceivers: { maxItems: 8, maxLength: 40 },
     packageCooldownDays: { min: 0, max: 365 },
+    licenseAllow: { maxItems: 64, maxLength: 120 },
     serviceRoleDailyCap: { min: 0, max: 200 },
     searchNudgeAt: { min: 0, max: 50 },
     turnLogKeepHours: { min: 1, max: 168 },
@@ -250,6 +251,13 @@ export const TERMINAL_HOST_LIMITS = {
     sha256Pattern: /^[0-9a-f]{64}$/,
     maxArgs: 32,
     argMaxLength: 1024,
+};
+/** Bounds on `licenses`: a license name with its `!` and exception, how many packages it takes, a `name@version` and its reason. */
+export const LICENSE_LIMITS = {
+    namePattern: /^!?[A-Za-z0-9][A-Za-z0-9.:-]*\+?(?: WITH [A-Za-z0-9][A-Za-z0-9.:-]*)?$/,
+    maxPackages: 64,
+    packagePattern: /^(?:@[A-Za-z0-9~-][A-Za-z0-9._~-]*\/)?[A-Za-z0-9~-][A-Za-z0-9._~-]*@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/,
+    reasonMaxLength: 200,
 };
 /** Bounds on `chat` (#2473): the caps, each kind's connectors, a team's alias, and each connector's senders. */
 export const CHAT_LIMITS = {

@@ -21,8 +21,8 @@ function installedPluginRoot(runtime: CliRuntime): string | undefined {
 }
 
 /** Why `setup hooks` would change what the files hold: one line per file it would write or cannot plan, none when in step. */
-function driftOf(plan: HooksSetupPlan): readonly { readonly file: string; readonly why: string }[] {
-  const found: { readonly file: string; readonly why: string }[] = [];
+function driftOf(plan: HooksSetupPlan): readonly HookDrift[] {
+  const found: HookDrift[] = [];
   if (!plan.answer.ok) {
     found.push({ file: plan.target, why: `cannot be merged into (${plan.answer.problem})` });
   } else if (plan.answer.value.file !== undefined) {
@@ -41,23 +41,74 @@ function driftOf(plan: HooksSetupPlan): readonly { readonly file: string; readon
   return found;
 }
 
-async function hostDrift(runtime: CliRuntime, listed: ListedUserHooks, pluginRoot: string, team: string): Promise<UnownedWarning[]> {
-  const heal = `${KIT_NAME} setup hooks --host ${listed.port.host} --yes`;
-  const warn = (file: string, why: string): UnownedWarning => ({
-    key: `hook-drift ${listed.id} ${file}`,
-    source: SOURCE,
-    text: `HOOK-DRIFT ${file} ${why}, so ${listed.id} sessions may run without ${KIT_NAME}'s guards. Heal it with ${heal} (the owner's step: it writes the person's hooks file).`,
-  });
-  let plan: HooksSetupPlan;
+/** One file `setup hooks` would write for a host, and why. */
+export interface HookDrift {
+  readonly file: string;
+  readonly why: string;
+}
+
+/** The command that heals a host's hooks files: the owner's step, as it writes the person's own files. */
+export function hookHealOf(listed: ListedUserHooks): string {
+  return `${KIT_NAME} setup hooks --host ${listed.id} --yes`;
+}
+
+/** What `setup hooks` would do for a host, or the hooks file it cannot read and why. */
+type HooksPlanAnswer = { readonly ok: true; readonly plan: HooksSetupPlan } | { readonly ok: false; readonly unread: HookDrift };
+
+async function hooksPlanOf(runtime: CliRuntime, listed: ListedUserHooks, pluginRoot: string, team: string): Promise<HooksPlanAnswer> {
   try {
-    plan = await planHooksSetup(runtime, listed.port, pluginRoot, team);
+    return { ok: true, plan: await planHooksSetup(runtime, listed.port, pluginRoot, team) };
   } catch (error) {
     if (error instanceof RefusedError) {
-      return [warn(listed.port.file(runtime.userHome), `cannot be read (${error.message})`)];
+      return { ok: false, unread: { file: listed.port.file(runtime.userHome), why: `cannot be read (${error.message})` } };
     }
     throw error;
   }
-  return driftOf(plan).map(({ file, why }) => warn(file, why));
+}
+
+async function hostDrift(runtime: CliRuntime, listed: ListedUserHooks, pluginRoot: string, team: string): Promise<UnownedWarning[]> {
+  const answer = await hooksPlanOf(runtime, listed, pluginRoot, team);
+  return (answer.ok ? driftOf(answer.plan) : [answer.unread]).map(({ file, why }) => ({
+    key: `hook-drift ${listed.id} ${file}`,
+    source: SOURCE,
+    text: `HOOK-DRIFT ${file} ${why}, so ${listed.id} sessions may run without ${KIT_NAME}'s guards. Heal it with ${hookHealOf(listed)} (the owner's step: it writes the person's hooks file).`,
+  }));
+}
+
+/** A host none of teamrig's hooks would run in: its hooks file, why it holds none, and the host's hooks port. */
+export interface MissingHostHooks extends HookDrift {
+  readonly listed: ListedUserHooks;
+}
+
+/** Why a host would run none of teamrig's hooks, undefined when its file holds any of them, in step or not. */
+function hooklessOf(plan: HooksSetupPlan): HookDrift | undefined {
+  if (!plan.answer.ok) {
+    return { file: plan.target, why: `cannot be merged into (${plan.answer.problem})` };
+  }
+  const { inserted, unchanged, changed, removed } = plan.answer.value.counts;
+  if (inserted === 0 || unchanged + changed + removed > 0) {
+    return undefined;
+  }
+  return { file: plan.target, why: plan.existed ? `holds none of ${KIT_NAME}'s hooks` : 'is missing' };
+}
+
+/**
+ * Why none of teamrig's hooks would run in the one host a session is about to start on (T7713), for `open`. A file
+ * that holds some of them, behind after an update or missing one, is no reason: refusing it would stop every session
+ * of the host at each update until the owner runs the heal, so HOOK-DRIFT tells it instead. Unlike HOOK-DRIFT it plans
+ * even when the host's folder is not there yet, as the session would run on the host all the same. Undefined too for a
+ * host whose hooks are not a file of the person's (Claude Code loads them from the plugin) and for a run from a source
+ * checkout, which has no installed plugin to plan from. Reads only.
+ */
+export async function missingHostHooks(runtime: CliRuntime, hostId: string, team: string): Promise<MissingHostHooks | undefined> {
+  const [listed] = listedUserHooksOf(runtime, [hostId]);
+  const pluginRoot = listed === undefined ? undefined : installedPluginRoot(runtime);
+  if (listed === undefined || pluginRoot === undefined) {
+    return undefined;
+  }
+  const answer = await hooksPlanOf(runtime, listed, pluginRoot, team);
+  const missing = answer.ok ? hooklessOf(answer.plan) : answer.unread;
+  return missing === undefined ? undefined : { listed, ...missing };
 }
 
 /**

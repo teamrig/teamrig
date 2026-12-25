@@ -61,7 +61,7 @@ const MANAGERS: ReadonlyMap<string, Manager> = new Map([
 ]);
 
 /** A call that rewrites node_modules, and the folder it starts from (undefined when only known when the line runs); undefined for any other run. */
-function modulesWriteOf(run: ProgramRun, home: string): { readonly call: string; readonly dir: string | undefined } | undefined {
+export function modulesWriteOf(run: ProgramRun, home: string): { readonly call: string; readonly dir: string | undefined } | undefined {
   const manager = MANAGERS.get(run.name);
   if (manager === undefined) {
     return undefined;

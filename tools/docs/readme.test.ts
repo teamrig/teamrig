@@ -78,7 +78,7 @@ describe('README.md', () => {
     const quick = section('## Quick start');
     assert.match(quick, /```sh\nclaude plugin marketplace add teamrig\/teamrig\nclaude plugin install teamrig@teamrig\n```/, 'the Claude Code lines a clean profile proved');
     assert.match(quick, /On Windows, add teamrig-pane[^\n]*\n\n```sh\nclaude plugin marketplace add teamrig\/ui\nclaude plugin install teamrig-pane@teamrig-pane\n```/, 'teamrig-pane only on Windows');
-    assert.match(quick, /node Downloads\/install-teamrig\.ts --host codex --yes/, 'the route for an AI CLI with no teamrig plugin');
+    assert.match(quick, /node Downloads\/install-teamrig\.ts --host codex-cli --yes/, 'the route for an AI CLI with no teamrig plugin');
     assert.ok(quick.includes('](docs/guides/start-here.md#an-ai-cli-with-no-teamrig-plugin)'), 'links what each install step writes');
     assert.match(quick, /```text\nSet up a team to <what you want done>\.\n```/);
     assert.match(quick, /`teamrig doctor`/);
@@ -87,7 +87,7 @@ describe('README.md', () => {
 
   it("names Antigravity's host word beside the install line, so its user does not copy it as codex (T6374)", () => {
     const quick = section('## Quick start');
-    const command = 'node Downloads/install-teamrig.ts --host codex --yes';
+    const command = 'node Downloads/install-teamrig.ts --host codex-cli --yes';
     const at = quick.indexOf(command);
     assert.ok(at >= 0, command);
     const before = quick.slice(0, quick.lastIndexOf('```sh', at)).trimEnd();

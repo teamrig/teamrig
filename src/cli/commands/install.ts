@@ -5,7 +5,7 @@ import { KIT_VERSION } from '../../core/version.ts';
 import { readKitCurrent, type KitSource } from '../../kit/kit-versions.ts';
 import { describeRequirement } from '../../requirements/requirements.ts';
 import { noPositionals, UsageError, type ParsedArgs } from '../args.ts';
-import { hostNameIfKnown } from '../host.ts';
+import { hostNameIfKnown, shippedHostNamed } from '../host.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { ASK_SWITCH, askYes, mayAskYes } from '../terminal-yes.ts';
 import { handOffStep } from './install-hand-off.ts';
@@ -82,23 +82,24 @@ export async function install(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
 /** Every step in order; `mode` says whether it writes (any but `preview`) and whether the inputs step may ask. */
 async function installSteps(args: ParsedArgs, runtime: CliRuntime, source: KitSource | undefined, mode: InputsMode): Promise<ExitCode> {
   const write = mode !== 'preview';
-  const hosts = (): readonly ShippedHost[] => chosenHosts(args, runtime);
+  // Read before the first step, so a mistyped --host is refused with nothing written, not after the kit is installed.
+  const hosts = chosenHosts(args, runtime);
   const onKit = (name: string, run: () => Promise<ExitCode>): InstallPart => ({ name, run, skipped: { what: `the ${name}`, why: 'it runs on the kit' } });
   const parts: readonly InstallPart[] = [
     { name: 'prerequisites', run: () => prerequisitesStep(runtime) },
     { name: 'kit', run: () => kitStep(runtime, source, write) },
-    { name: 'hosts', run: () => hostsStep(args, runtime, write), skipped: { what: 'every AI CLI', why: 'their hooks run the kit' } },
-    onKit('task UI', () => taskUiStep(runtime, hosts(), write)),
-    onKit('status line', () => statusLineStep(runtime, hosts(), write)),
-    onKit('auto mode', () => autoModeStep(runtime, hosts(), write)),
-    onKit('deny lines', () => denyLinesStep(runtime, hosts(), write)),
+    { name: 'hosts', run: () => hostsStep(runtime, hosts, write, args.common.get('team')), skipped: { what: 'every AI CLI', why: 'their hooks run the kit' } },
+    onKit('task UI', () => taskUiStep(runtime, hosts, write)),
+    onKit('status line', () => statusLineStep(runtime, hosts, write)),
+    onKit('auto mode', () => autoModeStep(runtime, hosts, write)),
+    onKit('deny lines', () => denyLinesStep(runtime, hosts, write)),
     onKit('git hooks', () => gitHooksStep(runtime, write)),
-    onKit('sandbox lines', () => sandboxLinesStep(runtime, hosts(), write)),
-    onKit('tab title', () => tabTitleStep(runtime, hosts(), write)),
+    onKit('sandbox lines', () => sandboxLinesStep(runtime, hosts, write)),
+    onKit('tab title', () => tabTitleStep(runtime, hosts, write)),
     onKit('restore', () => restoreStep(runtime, write)),
     onKit('inputs', () => inputsStep(runtime, mode)),
-    onKit('self-check', () => selfCheckStep(runtime, hosts(), write, args.common.get('team'))),
-    onKit('hand-off', () => handOffStep(runtime, hosts(), write)),
+    onKit('self-check', () => selfCheckStep(runtime, hosts, write, args.common.get('team'))),
+    onKit('hand-off', () => handOffStep(runtime, hosts, write)),
   ];
   const failed = await runInOrder((line) => runtime.out.stdout(line), parts, write);
   verdictLines(failed, write).forEach((line) => runtime.out.stdout(line));
@@ -209,11 +210,10 @@ async function kitStep(runtime: CliRuntime, source: KitSource | undefined, write
 }
 
 /** Each AI CLI teamrig ships an adapter for, or only the one the run's --host names. */
-async function hostsStep(args: ParsedArgs, runtime: CliRuntime, write: boolean): Promise<ExitCode> {
+async function hostsStep(runtime: CliRuntime, hosts: readonly ShippedHost[], write: boolean, team: string | undefined): Promise<ExitCode> {
   runtime.out.stdout('STEP hosts');
-  const team = args.common.get('team');
   let failed = false;
-  for (const shipped of chosenHosts(args, runtime)) {
+  for (const shipped of hosts) {
     const ports = shipped.ports({ env: runtime.env, platform: runtime.platform });
     const outcome = await hostSetup(runtime, shipped.name, ports, write, team);
     outcome.lines.forEach((line) => runtime.out.stdout(`  ${line}`));
@@ -227,9 +227,9 @@ function chosenHosts(args: ParsedArgs, runtime: CliRuntime): readonly ShippedHos
   if (name === undefined) {
     return Object.values(runtime.shippedHosts);
   }
-  const named = runtime.shippedHosts[name];
+  const named = shippedHostNamed(runtime, name);
   if (named === undefined) {
-    throw new RefusedError(`teamrig install: --host ${name} names no AI CLI teamrig ships an adapter for`);
+    throw new RefusedError(`teamrig install: --host ${name} names no AI CLI teamrig ships an adapter for (it ships: ${Object.keys(runtime.shippedHosts).join(', ')})`);
   }
   return [named];
 }

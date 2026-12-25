@@ -74,7 +74,7 @@ function teamFilesOf(runtime, { kit, config }) {
     ];
 }
 /** A team's week file as the document serves it: null when it is missing, damaged or in a format this teamrig cannot read. */
-function servedWeekOf(text) {
+export function servedWeekOf(text) {
     const week = text === undefined ? undefined : parseTeamWeek(text);
     if (week === undefined) {
         return null;

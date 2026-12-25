@@ -175,6 +175,11 @@ repositories are read on. A `LEFT OUT` line names, by number only, the open issu
 that no one accepted yet (at most 20, then how many more); their text is never printed. `teamrig issue sync --repo
 acme/web` reads one repository only.
 
+GitHub gives one answer only so many label and title changes, and leaves out the rest without saying so. The sync reads
+a page that came back short again in smaller pages, so an accepted issue is not left out on a busy repository. When one
+issue alone has more changes than GitHub gives, a `NOTE` line counts it, and the sync reads it as one with no label
+history: an issue by someone outside the repository then stays left out.
+
 A repository renamed or moved to another owner keeps its issue numbers, and GitHub answers its old name with the new
 one. When the sync would add an issue whose number a task holds under a repository not in `github.repos`, it reads
 that name once a run; when it is now the listed repository, the issue matches that task and adds none:
@@ -846,7 +851,7 @@ again.
 | `GitHub refused the token saved as teamrig-gh-acme (expired or revoked?)` | Expired, revoked or not yet approved by the organisation. | Regenerate it and save it again, or ask an organisation owner to approve it. |
 | `no token for acme is saved as teamrig-gh-acme` | No token is saved for that owner. teamrig never reads or writes through the `gh` login in its place. | Save a token for the owner (step 2). |
 | `gh, the GitHub CLI, is not installed` | `gh` is missing. | Install it from [cli.github.com](https://cli.github.com). |
-| `could not read teamrig-gh-acme from ...` | The token is saved, but the credential store could not be read (a locked keyring, for one). Nothing ran for that owner: teamrig never uses the `gh` login in a saved token's place. | Unlock the store and rerun, or save the token again. |
+| `could not read teamrig-gh-acme from ...` | The token is saved, but the credential store could not be read (a locked keyring, for one). Nothing ran for that owner: teamrig never uses the `gh` login in a saved token's place. | Unlock the store and rerun, or save the token again. When the line says the host was too busy (Windows, after two tries of 30 s), the token is fine: rerun when the host is quieter. |
 
 ## Safety
 

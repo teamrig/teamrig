@@ -94,10 +94,15 @@ export type AtOnceOutcome = { readonly kind: 'posted' } | { readonly kind: 'wait
 /**
  * Posts `line` with an at-once ask (T2207), for a person waiting live on its receiver, unless an ask with the same
  * sender and text still waits for the receiver's tab (busy in a turn, or its next wake check not yet run): a second
- * press would only put the same line in its inbox again. Refused, naming the receiver as `shown`, when it is not posted.
+ * press would only put the same line in its inbox again. One held back since the host dropped its wake waits for its
+ * time, not for the tab, so the press posts anew in its place. Refused, naming the receiver as `shown`, when it is not
+ * posted.
  */
 export async function postAtOnce(runtime: CliRuntime, kit: Kit, config: KitConfig, line: Omit<UrgentLine, 'atOnce'>, shown: string): Promise<AtOnceOutcome> {
-  const waiting = (await new WakeAsks(runtime.files, kit.paths.wakeAsks).read(line.to)).find(({ ask }) => ask?.from === line.from && ask.text === line.text)?.ask;
+  const asks = new WakeAsks(runtime.files, kit.paths.wakeAsks);
+  const now = runtime.clock.now();
+  const same = (await asks.read(line.to)).filter(({ ask }) => ask?.from === line.from && ask.text === line.text);
+  const waiting = same.find(({ ask }) => ask?.putBack === undefined || ask.putBack.heldUntil <= now)?.ask;
   if (waiting !== undefined) {
     return { kind: 'waiting', at: waiting.at };
   }
@@ -105,5 +110,7 @@ export async function postAtOnce(runtime: CliRuntime, kit: Kit, config: KitConfi
   if (problem !== undefined) {
     throw new RefusedError(`${shown} was not woken: ${problem}`);
   }
+  // Only once the new ask is posted: a press that fails leaves the held one to wake the session at its time.
+  await asks.remove(line.to, same);
   return { kind: 'posted' };
 }

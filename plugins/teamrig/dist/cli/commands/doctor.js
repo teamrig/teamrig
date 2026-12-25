@@ -13,6 +13,7 @@ import { inboxStatus } from "../../inbox/inbox.js";
 import { JsonlRenameLog } from "../../names/log.js";
 import { RefreshStore } from "../../refresh/store.js";
 import { cliLauncherFolder } from "../../restore/cli-launcher.js";
+import { isDefaultKitHome } from "../../restore/cli-on-path.js";
 import { readWideAllow } from "../allow-scope.js";
 import { noPositionals } from "../args.js";
 import { hostNameIfKnown, launchHostOf, modelsIfKnown, pathsIfKnown, permissionsIfKept, sessionTranscriptsIfKnown } from "../host.js";
@@ -107,8 +108,10 @@ function sessionLaunches(config, ids, host) {
 /** Whether the kit home's bin folder is on the user's PATH, read where the PATH is kept, never the doctor's own PATH. */
 async function cliPathOf(runtime, config) {
     const { userPath } = runtime.restore;
-    const folder = cliLauncherFolder(resolveKitHome(runtime.env, runtime.userHome));
-    return { folder, where: userPath.where, onPath: await userPath.holds(folder), enabled: config.cliOnPath.enabled };
+    const kitHome = resolveKitHome(runtime.env, runtime.userHome);
+    const folder = cliLauncherFolder(kitHome);
+    const defaultHome = isDefaultKitHome(kitHome, runtime.userHome, runtime.platform);
+    return { folder, defaultHome, where: userPath.where, onPath: await userPath.holds(folder), enabled: config.cliOnPath.enabled };
 }
 /**
  * `doctor`: what teamrig lacks on this machine (git, Claude Code, Node.js), then the team's health checks

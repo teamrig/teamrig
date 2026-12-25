@@ -1,6 +1,6 @@
 import { KIT_NAME } from "../../core/home.js";
-import { measureSessions, runningPlaces } from "../../sessions/measure.js";
-import { SessionRecordStore } from "../../sessions/record.js";
+import { runningPlaces } from "../../sessions/measure.js";
+import { sessionPlacesOf } from "../session-places.js";
 import { UsageError } from "../args.js";
 import { idlePassOf, passLineOf, passTotalOf } from "../idle-pass.js";
 import { findTeam, openKit, openTeamKit, requireConfig, rosterOf, teamZone } from "../kit.js";
@@ -77,13 +77,12 @@ export async function sessions(args, runtime) {
     }
     const kit = await openTeamKit(runtime);
     const roster = await rosterOf(runtime, kit, requireConfig(kit, runtime, 'read'));
-    const records = await new SessionRecordStore(runtime.files, kit.paths).readEach(roster.ids);
-    const [rows, commit] = await Promise.all([runtime.memory.processes(), runtime.memory.commit()]);
-    if (rows === undefined) {
+    const [found, commit] = await Promise.all([sessionPlacesOf(runtime, kit.paths, roster.ids), runtime.memory.commit()]);
+    if (found === undefined) {
         runtime.out.stdout(`${KIT_NAME} could not list the host's processes, so it cannot tell which sessions run.`);
     }
     else {
-        const places = measureSessions(records, rows);
+        const { places } = found;
         places.forEach((place) => runtime.out.stdout(placeLine(roster, place)));
         runtime.out.stdout(totalLine(places));
     }

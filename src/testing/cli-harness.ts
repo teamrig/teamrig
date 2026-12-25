@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { Sleep } from '../core/lock.ts';
 import type { UiPin } from '../ui/released.ts';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { runCli } from '../cli/run.ts';
 import type { CliRuntime, Output, ProcessExit, SelfLocation } from '../cli/runtime.ts';
 import { CONFIG_LIMITS, RULE_CONFLICT_LIMITS } from '../config/limits.ts';
@@ -18,6 +18,7 @@ import { KIT_VERSION } from '../core/version.ts';
 import { cliLauncherFolder } from '../restore/cli-launcher.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
 import type { PathProbe } from '../core/path-probe.ts';
+import { isAtOrBelow } from '../core/paths.ts';
 import type { FolderListing } from '../core/folder-walk.ts';
 import type { ProgramRunner } from '../core/program-runner.ts';
 import type { StoreFolders } from '../plugin-store/store.ts';
@@ -81,6 +82,8 @@ import { textFileBytes } from './text-file-bytes.ts';
 export const USER_HOME = join('/', 'u');
 /** The kit home, set through `$TEAMRIG_HOME`. */
 export const KIT = join('/', 'kit');
+/** The default kit home of `USER_HOME`, the one whose session starts write the user's PATH (`atDefaultHome`). */
+export const DEFAULT_KIT = join(USER_HOME, '.teamrig');
 export const TEAM_HOME = join(KIT, 'teams', 'app');
 export const CONFIG_PATH = join(TEAM_HOME, 'config.json');
 export const EVENTS_PATH = join(TEAM_HOME, 'state', 'events.jsonl');
@@ -345,6 +348,22 @@ export class CliHarness {
   readonly clock = new FakeClock('2030-01-08T10:00:00Z');
   /** The processes a run sees unless it brings its own: none runs until a spec adds one, such as a lock's holder. */
   readonly sessionProcesses = new FakeSessionProcesses();
+  /** The kit home `$TEAMRIG_HOME` names in a run: `KIT`, until `atDefaultHome`. */
+  private home = KIT;
+
+  /** Moves what the kit home holds to the default kit home, `DEFAULT_KIT`, which every later run uses. */
+  async atDefaultHome(): Promise<this> {
+    for (const path of this.files.paths().filter((held) => isAtOrBelow(held, KIT))) {
+      await this.files.write(join(DEFAULT_KIT, relative(KIT, path)), this.files.get(path) ?? '');
+      await this.files.remove(path);
+    }
+    this.home = DEFAULT_KIT;
+    return this;
+  }
+
+  get kitHome(): string {
+    return this.home;
+  }
 
   /** `null` leaves out the team config or the project's team pointer; `undefined` takes the default. */
   constructor(config: JsonRecord | string | null = TEAM, pointer: string | null = '{"team": "app"}') {
@@ -399,7 +418,7 @@ export class CliHarness {
 
   /** The runtime a run gets, for a spec of a class that takes one; by default what it prints goes nowhere. */
   runtime(options: RunOptions = {}, out: Output = { stdout: () => undefined, stderr: () => undefined }): CliRuntime {
-    const env: Env = { TEAMRIG_HOME: KIT, ...options.env };
+    const env: Env = { TEAMRIG_HOME: this.home, ...options.env };
     const userHome = options.userHome ?? USER_HOME;
     return {
       env,

@@ -1,4 +1,5 @@
 import { isRecord, recordField, stringField } from "../core/guards.js";
+import { declaredLicenseOf } from "./licenses.js";
 /** The public registry, which also holds the advisory database. */
 export const NPM_REGISTRY = 'https://registry.npmjs.org/';
 /** A package's path on the registry: a scope's slash is escaped (`@types%2Fnode`). */
@@ -22,7 +23,14 @@ function packageDocOf(raw, name) {
             published.set(version, at);
         }
     }
-    return { distTags, published };
+    const licenses = new Map();
+    for (const [version, manifest] of Object.entries(recordField(raw, 'versions') ?? {})) {
+        const license = isRecord(manifest) ? declaredLicenseOf(manifest) : undefined;
+        if (license !== undefined) {
+            licenses.set(version, license);
+        }
+    }
+    return { distTags, published, licenses };
 }
 function advisoriesOf(raw) {
     if (!isRecord(raw)) {
@@ -35,7 +43,7 @@ function advisoriesOf(raw) {
         url: stringField(entry, 'url') ?? '',
     })));
 }
-/** The registry at `base` over HTTP: a package's full document (its publish times are not in the short one) and one bulk advisory request. */
+/** The registry at `base` over HTTP: a package's full document (its publish times and licenses are not in the short one) and one bulk advisory request. */
 export function httpPackageRegistry(base = NPM_REGISTRY) {
     const root = base.endsWith('/') ? base : `${base}/`;
     return {

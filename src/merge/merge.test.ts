@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
 import { LeadTree } from '../config/lead-tree.ts';
 import type { DeliveryConfig, DeliveryRepoConfig, ScheduleConfig } from '../config/types.ts';
-import { DEFAULT_CHECK_TIMEOUT_SECONDS, DEFAULT_PRIORITIES, DEFAULT_FREEZES, DEFAULT_COMMITS, DEFAULT_DELIVERY_WAIT, DEFAULT_QUEUE, DEFAULT_STABLE_PERIODS, DEFAULT_BRANCHES } from '../config/defaults.ts';
+import { DEFAULT_CHECK_TIMEOUT_SECONDS, DEFAULT_PRIORITIES, DEFAULT_FREEZES, DEFAULT_COMMITS, DEFAULT_DELIVERY_WAIT, DEFAULT_LICENSES, DEFAULT_QUEUE, DEFAULT_STABLE_PERIODS, DEFAULT_BRANCHES } from '../config/defaults.ts';
 import { HostLock } from '../delivery/host-lock.ts';
 import type { DeliveryPlaces } from '../delivery/places.ts';
 import type { ResetTime } from '../delivery/schedule.ts';
@@ -17,7 +17,7 @@ import { FakeHooks } from '../testing/fake-hooks.ts';
 import { BUSY_HOLDERS, BUSY_HOLDERS_TEXT, defaultGateOn, FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { FakeMergeGit, MAIN_CHECKOUT, WORKTREE } from '../testing/fake-merge-git.ts';
 import { FakeSteps } from '../testing/fake-steps.ts';
-import { heldBy } from '../testing/held-lock.ts';
+import { heldBy, waiterAhead } from '../testing/held-lock.ts';
 import { lineRequests } from '../testing/line-tickets.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { commandLine } from '../test-run/shell.ts';
@@ -151,6 +151,7 @@ class World {
       gated: options.gated,
       tasksFolder: TASKS,
       focus: DEFAULT_PRIORITIES,
+      licenses: DEFAULT_LICENSES,
       ownerApproval: { team: 'alpha', owner: 'owner', state: options.ownerProof ?? { kind: 'off' } },
     };
     this.pushLands();
@@ -395,6 +396,32 @@ describe('merge checks the rebased lockfile against the install the checkout lin
     await linked(world, { 'node_modules/semver': { version: '7.5.0' } });
     assert.equal((await world.run()).kind, 'done');
     assert.ok(world.said.some((line) => line.endsWith('semver 7.6.0 locked, 7.5.0 installed')));
+  });
+});
+
+describe('merge checks the licenses the rebased lockfile brings in (T7894)', () => {
+  const locked = (license: string) => JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/left': { version: '1.0.0', license } } });
+
+  it('refuses a license the team does not allow before the push, with no dependency gate set', async () => {
+    const world = new World({ repos: { app: PLAIN } });
+    world.git.files.set('rebased:package-lock.json', locked('GPL-3.0-only'));
+    refused(await world.run(), /package-lock\.json brings in 1 package\(s\) whose license the team has not taken: left@1\.0\.0: its license, GPL-3\.0-only/);
+    assert.deepEqual(world.steps.ran, []);
+    assert.ok(world.lockFree());
+  });
+
+  it('pushes a package the base already holds under that license', async () => {
+    const world = new World({ repos: { app: PLAIN } });
+    world.git.files.set('base:package-lock.json', locked('GPL-3.0-only'));
+    world.git.files.set('rebased:package-lock.json', locked('GPL-3.0-only').replace('1.0.0', '1.0.1'));
+    assert.equal((await world.run()).kind, 'done');
+  });
+
+  it('pushes with a note when the lockfile lists no licenses', async () => {
+    const world = new World({ repos: { app: PLAIN } });
+    world.git.files.set('rebased:package-lock.json', '{"lockfileVersion":1}');
+    assert.equal((await world.run()).kind, 'done');
+    assert.ok(world.said.some((line) => line.startsWith('NOTE package-lock.json changed and lists no licenses')));
   });
 });
 
@@ -1056,9 +1083,9 @@ describe('merge waits for what may hold a deploy, and refuses what forbids one',
     assert.ok(world.lockFree());
   });
 
-  it('leaves a refusal record when another step holds the host lock past its wait (T2209)', async () => {
+  it('leaves a refusal record when another step stays ahead in line past its wait (T2209)', async () => {
     const world = new World({ repos: deploying, waitMinutes: 1 });
-    await world.files.write(PLACES.hostLock, heldBy());
+    await world.files.write(...waiterAhead(PLACES.hostLock));
     const end = await world.run();
     refused(end, /^host lock still held by po/);
     const endedAt = world.clock.now();
@@ -1073,8 +1100,8 @@ describe('merge waits for what may hold a deploy, and refuses what forbids one',
       endedAt: new Date(endedAt).toISOString(),
       outcome: 'timedOut',
       reason: end.kind === 'refused' ? end.reason : '',
-      waits: { lock: endedAt - Date.parse('2030-01-08T10:00:00Z') },
-      lastWait: { cause: 'lock', text: 'the host lock: po (heavy: build) since 2030-01-08 09:50 UTC' },
+      waits: { line: endedAt - Date.parse('2030-01-08T10:00:00Z') },
+      lastWait: { cause: 'line', text: 'the host lock: po (heavy: build), next in line, waiting since 2030-01-08 09:50 UTC; 1 ahead in line' },
       queueFreeMb: world.memory.free,
       endFreeMb: world.memory.free,
     }]);
@@ -1085,8 +1112,8 @@ describe('merge waits for what may hold a deploy, and refuses what forbids one',
     const world = new World({ repos: deploying, waitMinutes: 1, memoryGated: true });
     world.git.checkouts.set(WORKTREE, { top: WORKTREE, branch: 't9-feat', mainCheckout: MAIN_CHECKOUT, linked: true });
     world.tasks.set('T9', { ...T9, owner: 'alpha', priority: 1, workClass: 'Maintenance', status: 'in-progress', answer: null });
-    await world.files.write(PLACES.hostLock, heldBy());
-    refused(await world.run(), /^host lock still held by po/);
+    world.memory.free = 5000;
+    refused(await world.run(), /^host memory still short/);
     assert.ok(world.asked.length > 0);
     assert.deepEqual(world.asked, world.asked.map(() => ({ kind: 'merge', task: 'T9', priority: 1, class: 'Maintenance', classPct: 25, needMb: 2048, heavy: true, exclusive: true })));
   });

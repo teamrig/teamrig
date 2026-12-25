@@ -12,9 +12,9 @@ import { parkRulesOf } from "../register/park.js";
 import { waitSpelling } from "../register/waits.js";
 import { lastTurnAtOf, soonTimeWaitOf, tabActivityOf, TIME_WAIT_GUARD_MINUTES } from "../sessions/idle.js";
 import { leaderHoldOf, leadNeverCloses } from "../sessions/leader-hold.js";
-import { measureSessions, runningPlaces } from "../sessions/measure.js";
+import { runningPlaces } from "../sessions/measure.js";
 import { lastReopenOf, SessionLog } from "../sessions/log.js";
-import { SessionRecordStore } from "../sessions/record.js";
+import { sessionPlacesOf } from "./session-places.js";
 import { REPLY_TAIL_BYTES } from "../turn-log/reply.js";
 import { seenLinesOf, unseenLinesOf } from "../inbox/inbox.js";
 import { asksNowOf, urgentLinesText, WakeAsks } from "../wake/asks.js";
@@ -45,9 +45,8 @@ export const TAB_ACTIVITY_CLAUSES = {
 /** The facts for every session of the roster; refuses when the host's processes cannot be listed. */
 export async function idleFactsOf(runtime, kit, config, roster) {
     const now = runtime.clock.now();
-    const records = await new SessionRecordStore(runtime.files, kit.paths).readEach(roster.ids);
-    const rows = await runtime.memory.processes();
-    if (rows === undefined) {
+    const found = await sessionPlacesOf(runtime, kit.paths, roster.ids);
+    if (found === undefined) {
         throw new RefusedError(`${KIT_NAME} could not list the host's processes, so it cannot tell which sessions run`);
     }
     const { snapshot, elsewhere } = await teamRegister(runtime, kit.paths, config).snapshotWithElsewhere();
@@ -55,7 +54,7 @@ export async function idleFactsOf(runtime, kit, config, roster) {
     const asks = new Map();
     for (const id of roster.ids) {
         // A timed ask counts from its time, and only while its line is unseen.
-        asks.set(id, (await asksNowOf(await store.read(id), now, () => unseenLinesOf(inboxDepsOf(runtime, kit.paths), id), () => seenLinesOf(inboxDepsOf(runtime, kit.paths), id))).asks);
+        asks.set(id, (await asksNowOf(await store.read(id), now, () => unseenLinesOf(inboxDepsOf(runtime, kit.paths), id), (notShownBy) => seenLinesOf(inboxDepsOf(runtime, kit.paths), id, notShownBy))).asks);
     }
     const { meetings } = await new MeetingSchedule(runtime.files, kit.paths.meetings).read();
     const refresh = new RefreshStore(runtime.files, kit.paths);
@@ -74,7 +73,7 @@ export async function idleFactsOf(runtime, kit, config, roster) {
         return reopen === undefined ? [] : [[id, reopen]];
     }));
     const startGate = await readStartGate(runtime, kit.paths, config, snapshot.state.tasks, now);
-    return { records, places: measureSessions(records, rows), tasks: snapshot.state.tasks, elsewhere, asks, meetings, readyHandovers, queued, woken, reopens, startGate, now, zone: teamZone(config, runtime) };
+    return { records: found.records, places: found.places, tasks: snapshot.state.tasks, elsewhere, asks, meetings, readyHandovers, queued, woken, reopens, startGate, now, zone: teamZone(config, runtime) };
 }
 /**
  * The transcript of `record`'s host session, measured: the one its start recorded while a file is there, else
@@ -205,8 +204,13 @@ export async function idleVerdictOf(runtime, config, roster, facts, id, options)
     }
     const record = facts.records.get(id);
     const place = facts.places.find((each) => each.id === id);
-    if (record === undefined || place?.state !== 'running') {
+    if (place?.state !== 'running') {
         return keep(notRunning);
+    }
+    // Found by its launcher alone, the tab's record (if any) names another run's conversation, so nothing here tells
+    // how long this one has been quiet or where it would resume (T7746).
+    if (record === undefined || place.found === 'launcher') {
+        return keep('runs in a tab its start hook recorded nothing of, so its idle time is unknown');
     }
     const { now, zone, tasks } = facts;
     const restart = options.readyClosesAtOnce === true && facts.readyHandovers.has(id);

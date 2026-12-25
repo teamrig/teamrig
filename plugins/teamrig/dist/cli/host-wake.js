@@ -4,9 +4,7 @@ import { LockBusyError } from "../core/lock.js";
 import { findProgram } from "../open/host-program.js";
 import { isUnsupported } from "../ports/host/index.js";
 import { SessionRecordStore } from "../sessions/record.js";
-import { logWake } from "../wake/store.js";
-import { wakeAnswerOf } from "./commands/hook-wake.js";
-import { agedLogOf } from "./aged-logs.js";
+import { dropWake, wakeAnswerOf } from "./commands/hook-wake.js";
 /**
  * The running session `id` of a host that wakes its sessions through its own program, from its record; undefined for
  * one of the default host (its tab's mod wakes it), with no record, no longer running, or on a host with no such wake.
@@ -66,9 +64,9 @@ async function wakeOne(session, kit, config, roster) {
     if (delivery.kind === 'delivered') {
         return { id, kind: 'woken' };
     }
-    // The decision kept the wake as sent: a wake the host did not take waits for the next re-wake (wake.maxGapMinutes).
+    // The decision kept the tasks as sent, so they wait for the next re-wake (wake.maxGapMinutes); the asks are put back.
     const reason = delivery.kind === 'failed' ? delivery.reason : 'the host runs no session of that id';
-    await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'dropped', at: runtime.clock.now(), session: id, tab, reason });
+    await dropWake(runtime, { kit, id, tab }, reason);
     return delivery.kind === 'failed' ? { id, kind: 'failed', reason } : { id, kind: 'no-session' };
 }
 /**

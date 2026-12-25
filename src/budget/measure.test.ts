@@ -2,6 +2,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { claudeSessionTranscripts } from '../adapters/hosts/claude-code/transcript-files.ts';
+import { antigravitySessionTranscripts } from '../adapters/hosts/antigravity-cli/transcript-files.ts';
+import { antigravityTranscriptReader } from '../adapters/hosts/antigravity-cli/transcript.ts';
+import { antigravityUsageMeter } from '../adapters/hosts/antigravity-cli/usage.ts';
 import { Roster } from '../config/roster.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
@@ -210,5 +213,55 @@ describe('measure', () => {
     const caught = await measure(deps, { ...input, chunkBytes: 1_000_000 });
     assert.deepEqual(caught.behind, []);
     assert.equal(wOn(caught.bySession.get('alpha')), 125);
+  });
+
+  it('discovers and meters Antigravity CLI transcript_full.jsonl files under brain/<id>/.system_generated/logs/ (#2418)', async () => {
+    const brain = join('/', 'people', 'sam', '.gemini', 'antigravity-cli', 'brain');
+    const id = '0a96fa6d-1887-4a20-86ee-57861bd24131';
+    const file = join(brain, id, '.system_generated', 'logs', 'transcript_full.jsonl');
+    const transcripts = new MemoryTranscripts();
+    transcripts.set(
+      file,
+      `${JSON.stringify({
+        step_index: 1,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'DONE',
+        created_at: `${DAY}T09:00:00.000Z`,
+        model: 'gemini-4-neon-high',
+        input_tokens: 100,
+        cache_read_tokens: 200,
+        output_tokens: 10,
+      })}\n`,
+      Date.parse(NOW),
+    );
+    const team = new MemoryUsageStore();
+    const outside = new MemoryUsageStore();
+    const measured = await measure(
+      {
+        transcripts,
+        reader: antigravityTranscriptReader,
+        usage: antigravityUsageMeter,
+        titleOf: async () => undefined,
+        team,
+        outside,
+        clock: new FakeClock(NOW),
+      },
+      {
+        sessions: antigravitySessionTranscripts(transcripts, brain, process.platform),
+        team: 'app',
+        roster: ROSTER,
+        areaBySession: new Map([[id, 'alpha']]),
+        peers: [],
+        since: SINCE,
+        subagentWeight: 1,
+        modelWeights: [],
+        chunkBytes: 1_000_000,
+        maxRuns: 10,
+      },
+    );
+    // 100 * 1 + 200 * 0.1 + 10 * 5 = 170
+    assert.equal(wOn(measured.bySession.get('alpha')), 170);
+    assert.equal(measured.outsideSessions, 0);
   });
 });

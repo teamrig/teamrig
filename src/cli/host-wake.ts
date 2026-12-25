@@ -6,10 +6,8 @@ import { LockBusyError } from '../core/lock.ts';
 import { findProgram } from '../open/host-program.ts';
 import { isUnsupported, type SessionWake, type WakeDelivery } from '../ports/host/index.ts';
 import { SessionRecordStore, type SessionRecord } from '../sessions/record.ts';
-import { logWake } from '../wake/store.ts';
-import { wakeAnswerOf, type WakeAnswer } from './commands/hook-wake.ts';
+import { dropWake, wakeAnswerOf, type WakeAnswer } from './commands/hook-wake.ts';
 import type { WakeTarget } from './commands/hook-wake-scope.ts';
-import { agedLogOf } from './aged-logs.ts';
 import type { Kit } from './kit.ts';
 import type { CliRuntime } from './runtime.ts';
 
@@ -91,9 +89,9 @@ async function wakeOne(session: HostedSession, kit: Kit, config: KitConfig, rost
   if (delivery.kind === 'delivered') {
     return { id, kind: 'woken' };
   }
-  // The decision kept the wake as sent: a wake the host did not take waits for the next re-wake (wake.maxGapMinutes).
+  // The decision kept the tasks as sent, so they wait for the next re-wake (wake.maxGapMinutes); the asks are put back.
   const reason = delivery.kind === 'failed' ? delivery.reason : 'the host runs no session of that id';
-  await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'dropped', at: runtime.clock.now(), session: id, tab, reason });
+  await dropWake(runtime, { kit, id, tab }, reason);
   return delivery.kind === 'failed' ? { id, kind: 'failed', reason } : { id, kind: 'no-session' };
 }
 

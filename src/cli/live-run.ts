@@ -1,7 +1,8 @@
 import { treeOf } from '../delivery/processes.ts';
 import { KIT_NAME, type TeamPaths } from '../core/home.ts';
 import { KIND_TAIL_BYTES, transcriptKindOf } from '../restore/transcript-kind.ts';
-import { measureSessions, runningPlaces } from '../sessions/measure.ts';
+import { measureSessions, runningPlaces, type RunningPlace } from '../sessions/measure.ts';
+import { sessionPlacesOf, type SessionPlacesRuntime } from './session-places.ts';
 import { SessionRecordStore, type SessionRecord } from '../sessions/record.ts';
 import { processHostNameOf, recordHostNameOf, sessionCommandLinesOf, sessionProcessCheckOf, transcriptsIfKept } from './host.ts';
 import { RefusedError, type CliRuntime } from './runtime.ts';
@@ -16,17 +17,27 @@ import { lineageOf, type ProcessInfo } from '../open/session-processes.ts';
 type HandOffRuntime = Pick<CliRuntime, 'files' | 'sessionProcesses' | 'host' | 'shippedHosts' | 'env' | 'platform'>;
 
 /**
- * Session `id`'s start record while its Claude Code runs now, of a team whose sessions are `ids`; undefined when it runs
- * in none. Every session's record counts: a later one on the same process (a /clear that bound the tab to it) wins it.
- * Refused when the host's processes cannot be listed, since then nothing tells whether it runs.
+ * Session `id` running now: where (`place`), and its start record when that record tells this run; undefined while
+ * the run was found by its launcher alone, as the record then names another run's conversation (T7746).
  */
-export async function runningRecordOf(runtime: Pick<CliRuntime, 'files' | 'memory'>, paths: Pick<TeamPaths, 'sessions'>, ids: readonly string[], id: string): Promise<SessionRecord | undefined> {
-  const records = await new SessionRecordStore(runtime.files, paths).readEach(ids);
-  const rows = await runtime.memory.processes();
-  if (rows === undefined) {
+export interface RunningSession {
+  readonly place: RunningPlace;
+  readonly record: SessionRecord | undefined;
+}
+
+/**
+ * Session `id`, of team `paths.team` whose sessions are `ids`, while it runs now (`sessionPlacesOf`: by its record, or
+ * by its launcher's tab when its start hook wrote none); undefined when it runs in none. Every session's record
+ * counts: a later one on the same process (a /clear that bound the tab to it) wins it. Refused when the host's
+ * processes cannot be listed, since then nothing tells whether it runs.
+ */
+export async function runningSessionOf(runtime: SessionPlacesRuntime, paths: Pick<TeamPaths, 'sessions' | 'team'>, ids: readonly string[], id: string): Promise<RunningSession | undefined> {
+  const found = await sessionPlacesOf(runtime, paths, ids);
+  if (found === undefined) {
     throw new RefusedError(`${KIT_NAME} could not list the host's processes, so it cannot tell whether ${id} runs`);
   }
-  return runningPlaces(measureSessions(records, rows)).some((place) => place.id === id) ? records.get(id) : undefined;
+  const place = runningPlaces(found.places).find((running) => running.id === id);
+  return place === undefined ? undefined : { place, record: place.found === 'record' ? found.records.get(id) : undefined };
 }
 
 /** The AI CLI process a session runs in now, and the processes within its tree, such as a headless run it started. */

@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { join, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join, resolve, win32 } from 'node:path';
 import { projectLoosening } from '../adapters/hosts/codex-cli/project-config.ts';
 import { loadShippedHosts } from '../composition/host-ports.ts';
 import { formatConfig } from '../config/load.ts';
@@ -30,6 +31,7 @@ import { movedRefusal } from './moved-guard.ts';
 import { FakeStepHandoff } from '../testing/fake-step-handoff.ts';
 import { FakeTerminalModes } from '../testing/fake-terminal-modes.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
+import { seedKitHome } from '../testing/kit-home.ts';
 import { CLOSE_LOG_WAIT_MS, endedFlag } from './commands/open.ts';
 import { EXIT } from './runtime.ts';
 import { WakePrompts, type WakePrompt } from '../wake/prompts.ts';
@@ -105,7 +107,8 @@ describe('teamrig open', () => {
 
   it('passes the host the run named with --host on to the launch line, so the session starts in that host (T5006)', async () => {
     const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
-    const result = await openAlpha(processes, { platform: 'win32', shippedHosts: { 'antigravity-cli': shippedHost(SHIPPED_HOST) } }, ['--host', 'antigravity-cli']);
+    const kit = new CliHarness({ ...TEAM, hosts: ['claude-code', 'antigravity-cli'] });
+    const result = await kit.run(['open', 'alpha', '--host', 'antigravity-cli'], { probe: FOLDERS, processes, platform: 'win32', shippedHosts: { 'antigravity-cli': shippedHost(SHIPPED_HOST) } });
     assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
     const [home, prompt] = [launchArgv().slice(0, 10), launchArgv().slice(10)];
     assert.deepEqual(processes.started[0]?.args.slice(8), [...home, '--host', 'antigravity-cli', ...prompt]);
@@ -139,6 +142,57 @@ describe('teamrig open', () => {
     it('keeps the host a run names with --host over the one the record names', async () => {
       const line = await openAfterStartIn('antigravity-cli', ['claude-code', 'antigravity-cli'], ['--host', 'claude-code']);
       assert.deepEqual(line.slice(0, 12), [...HOME_ARGS, '--host', 'claude-code']);
+    });
+  });
+
+  describe('a host where teamrig would not run its hooks (T7713)', () => {
+    const CODEX_HOME = resolve('/', 'srv', 'codex');
+    /** As the win32 platform these runs open on writes it, on every OS the spec runs on. */
+    const CODEX_HOOKS = win32.join(CODEX_HOME, 'hooks.json');
+    /** A drive-absolute kit home on every OS, as the launcher path a Codex hook line names must be. */
+    const KIT_HOME = resolve('/', 'kit-home');
+    const ENV = { CODEX_HOME, TEAMRIG_HOME: KIT_HOME, TEAMRIG_TEAM: 'app' };
+
+    /** `open alpha` after alpha last started in Codex CLI, on a team listing `hosts`, with the plugin's hooks installed or not. */
+    async function openCodexSession(hosts: readonly string[], setUp: (kit: CliHarness, shippedHosts: NonNullable<RunOptions['shippedHosts']>) => Promise<void> = async () => {}) {
+      const kit = new CliHarness(TEAM, null);
+      const teamHome = join(KIT_HOME, 'teams', 'app');
+      await kit.files.write(join(teamHome, 'config.json'), formatConfig({ ...TEAM, hosts: [...hosts] }));
+      await kit.files.write('/opt/teamrig/hooks/hooks.json', readFileSync(new URL('../../plugins/teamrig/hooks/hooks.json', import.meta.url), 'utf8'));
+      await seedKitHome(kit.files, KIT_HOME, '0.510.0');
+      const record = { claudePid: 4242, hostSession: 'c0', at: '2030-01-08T09:00:00.000Z', host: 'codex-cli' };
+      await new SessionRecordStore(kit.files, { sessions: join(teamHome, 'state', 'sessions') }).write('alpha', record);
+      const shippedHosts = await loadShippedHosts(hostDeps().run);
+      await setUp(kit, shippedHosts);
+      const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
+      const result = await kit.run(['open', 'alpha'], { probe: FOLDERS, processes, platform: 'win32', shippedHosts, env: ENV });
+      return { result, processes };
+    }
+
+    it("refuses a session whose host the team's hosts does not list, as every hook line there is refused, and starts nothing", async () => {
+      const { result, processes } = await openCodexSession(['claude-code']);
+      assert.equal(result.code, EXIT.refused);
+      assert.match(result.stdout.join('\n'), /^REFUSED app-alpha \(session alpha\) would start in Codex CLI, which the team's hosts \(claude-code\) does not list, .*add "codex-cli" to hosts in the team config/u);
+      assert.deepEqual(processes.started, []);
+    });
+
+    it("refuses a session on a listed host whose hooks file lacks teamrig's hooks, naming the file and the owner's heal", async () => {
+      const { result, processes } = await openCodexSession(['claude-code', 'codex-cli']);
+      assert.equal(result.code, EXIT.refused);
+      const line = result.stdout.join('\n');
+      assert.match(line, /^REFUSED app-alpha \(session alpha\) would start in Codex CLI without teamrig's hooks, so no guard would run: /u);
+      assert.ok(line.includes(`${CODEX_HOOKS} is missing`), line);
+      assert.match(line, /Heal it with teamrig setup hooks --host codex-cli --yes/u);
+      assert.deepEqual(processes.started, []);
+    });
+
+    it('opens it once setup hooks wrote the hooks file', async () => {
+      const { result, processes } = await openCodexSession(['claude-code', 'codex-cli'], async (kit, shippedHosts) => {
+        const setup = await kit.run(['setup', 'hooks', '--host', 'codex', '--yes'], { platform: 'win32', shippedHosts, env: ENV });
+        assert.equal(setup.code, EXIT.ok, setup.stdout.join('\n'));
+      });
+      assert.equal(result.code, EXIT.ok, [...result.stdout, ...result.stderr].join('\n'));
+      assert.equal(processes.started.length, 1);
     });
   });
 

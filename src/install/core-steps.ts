@@ -22,11 +22,13 @@ export interface CoreStepDeps extends PathSearchDeps {
   /** This CLI's entry script, `<plugin>/dist/cli/main.js` in an install. */
   readonly script: string;
   /**
-   * The kit home's bin folder, `<kit home>/bin`: a session start writes the kit's own `teamrig` launcher there and puts
-   * the folder on the user's PATH, so `teamrig` runs from any terminal (T5095). The launcher finds the installed
-   * plugin's CLI on each run, so it is never another install.
+   * The kit home's bin folder, `<kit home>/bin`: a session start writes the kit's own `teamrig` launcher there and, in
+   * the default kit home, puts the folder on the user's PATH, so `teamrig` runs from any terminal. The launcher
+   * finds the installed plugin's CLI on each run, so it is never another install.
    */
   readonly kitBin: string;
+  /** Whether the kit home is the default one, the only one whose session starts put `kitBin` on the user's PATH. */
+  readonly defaultHome: boolean;
   readonly team: TeamLook;
 }
 
@@ -124,27 +126,34 @@ function sameFolder(a: string, b: string, platform: NodeJS.Platform): boolean {
 
 /**
  * The fix for a `teamrig` missing from PATH or another install's: a new session, whose start puts the installed
- * plugin's bin folder on its own PATH and the kit's launcher folder on the user's. No folder to add by hand: the
- * plugin's bin folder is named by version, so the next update replaces it.
+ * plugin's bin folder on its own PATH and, in the default kit home, the kit's launcher folder on the user's. It names
+ * no folder to add by hand: the plugin's bin folder is named by version, so the next update replaces it.
  */
 const NEW_SESSION_FIX = `start a new session of a host with the ${KIT_NAME} plugin enabled`;
 
-/**
- * Whether a session start puts the kit launcher's folder on the user's PATH: the team's `cliOnPath.enabled`, or the
- * key's default (on) where no config loaded, as a session start reads it then.
- */
-function launcherGoesOnPath(team: TeamLook): boolean {
+/** The team's `cliOnPath.enabled`, or the key's default (on) where no config loaded, as a session start reads it then. */
+function cliOnPathEnabled(team: TeamLook): boolean {
   return team.kind === 'found' && team.load.status === 'loaded' ? team.load.config.cliOnPath.enabled : true;
 }
 
 /**
- * The CLI step's fix: a new session, and with `cliOnPath.enabled` off, doctor's `cli-path` finding for a terminal of
- * the user's own, since no session start then puts the launcher on the user's PATH (T5095).
+ * Why no session start puts the kit launcher's folder on the user's PATH: a kit home other than the default one,
+ * whatever the switch, else `cliOnPath.enabled` off. Undefined where a start does.
  */
-function cliFix(team: TeamLook): string {
-  return launcherGoesOnPath(team)
-    ? NEW_SESSION_FIX
-    : `${NEW_SESSION_FIX}; cliOnPath.enabled is false, so for a terminal of your own follow ${KIT_NAME} doctor's cli-path finding`;
+function launcherOffPathWhy({ defaultHome, team }: CoreStepDeps): string | undefined {
+  if (!defaultHome) {
+    return "a session start adds only the default kit home's folder to your PATH";
+  }
+  return cliOnPathEnabled(team) ? undefined : 'cliOnPath.enabled is false';
+}
+
+/**
+ * The CLI step's fix: a new session, and where no session start puts the launcher on the user's PATH, doctor's
+ * `cli-path` finding for a terminal of the user's own.
+ */
+function cliFix(deps: CoreStepDeps): string {
+  const why = launcherOffPathWhy(deps);
+  return why === undefined ? NEW_SESSION_FIX : `${NEW_SESSION_FIX}; ${why}, so for a terminal of your own follow ${KIT_NAME} doctor's cli-path finding`;
 }
 
 /**
@@ -159,14 +168,14 @@ export const CLI_STEP: InstallStep<CoreStepDeps> = {
   async probe(deps) {
     const shim = await findProgram(KIT_NAME, deps, WINDOWS_COMMAND_EXTENSIONS);
     if (shim === undefined) {
-      return { kind: 'missing', detail: `no ${KIT_NAME} on PATH`, fix: cliFix(deps.team) };
+      return { kind: 'missing', detail: `no ${KIT_NAME} on PATH`, fix: cliFix(deps) };
     }
     const folder = pathsOf(deps.platform).dirname(shim);
     if (sameFolder(folder, deps.kitBin, deps.platform)) {
       return { kind: 'ok', detail: `${shim}, the kit launcher` };
     }
     if (!sameFolder(pluginFolderOf(shim, 1, deps.platform), pluginFolderOf(deps.script, 2, deps.platform), deps.platform)) {
-      return { kind: 'missing', detail: `the ${KIT_NAME} on PATH (${shim}) is another install than this one (${deps.script})`, fix: cliFix(deps.team) };
+      return { kind: 'missing', detail: `the ${KIT_NAME} on PATH (${shim}) is another install than this one (${deps.script})`, fix: cliFix(deps) };
     }
     return { kind: 'ok', detail: shim };
   },

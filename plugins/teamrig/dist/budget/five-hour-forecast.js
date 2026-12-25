@@ -17,6 +17,13 @@ export function fiveHourForecast(fold) {
     const endPct = fold.usedPct + (rise * (fold.resetsAt - fold.at)) / span;
     return { ptsPerHour: (rise * MS_PER_HOUR) / span, fullAt: endPct > 100 ? fold.at + ((100 - fold.usedPct) * span) / rise : undefined, endPct };
 }
+/**
+ * Whether the window warns: at `budget.fiveHourWarnPct`, or rising fast enough to fill before its reset. At 100%
+ * every session stalls until it resets. The budget switch is the caller's: with it off, nothing warns.
+ */
+export function fiveHourWarns(fold, forecast, budget) {
+    return fold.usedPct >= budget.fiveHourWarnPct || forecast?.fullAt !== undefined;
+}
 /** `teamrig budget`'s line on the window: its use and reset, then where its rise takes it once there is one to read. */
 export function fiveHourLine(fold, zone) {
     const used = `Five-hour window: ${formatPct(fold.usedPct)} used at ${zone.clock(new Date(fold.at))}. Resets ${zone.clock(new Date(fold.resetsAt))}.`;

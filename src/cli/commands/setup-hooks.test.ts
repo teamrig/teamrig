@@ -92,7 +92,15 @@ describe('teamrig setup hooks --host codex', () => {
     const kit = await kitWithPlugin();
     const result = await kit.run(['setup', 'hooks', '--host', 'other'], options());
     assert.equal(result.code, EXIT.refused);
-    assert.deepEqual(result.stdout, ['REFUSED no host named other keeps a hooks file of yours teamrig writes into (the hosts that keep one: codex)']);
+    assert.deepEqual(result.stdout, ['REFUSED no host named other keeps a hooks file of yours teamrig writes into (the hosts that keep one: codex-cli)']);
+  });
+
+  it("takes the adapter id every command takes and the host's short name alike (T7714)", async () => {
+    const byId = await (await kitWithPlugin()).run(['setup', 'hooks', '--host', 'codex-cli'], options());
+    const byShortName = await (await kitWithPlugin()).run(['setup', 'hooks', '--host', 'codex'], options());
+    assert.equal(byId.code, EXIT.ok, byId.stdout.join('\n'));
+    assert.match(byId.stdout[0] ?? '', /^PREVIEW nothing written .* \/srv\/codex\/hooks\.json: inserted [1-9]/u);
+    assert.deepEqual(byId, byShortName);
   });
 
   it('refuses a person hooks file it cannot merge into, writing nothing', async () => {

@@ -111,28 +111,51 @@ describe('local (the local gate CLI)', () => {
     assert.deepEqual([both.status, both.stderr], [2, 'local: --light and --short are two scopes: give one\n']);
   });
 
-  it('--short runs every check when a changed file is part of the gate itself (T4080 C2)', () => {
-    const { head: base } = commit();
-    repo.write('tools/ci/x.ts', 'export const x = 1;\n');
-    repo.write('src/y.ts', 'export const y = 1;\n');
+  /**
+   * Commits a base with a spec of the gate's folders and one outside them that imports a gate file, then the change
+   * on top; returns the base commit.
+   */
+  function gateChange(files: Readonly<Record<string, string>>): string {
+    commit();
+    repo.write('tools/ship/w.test.ts', '// w\n');
+    repo.write('src/z.test.ts', "import { x } from '../tools/ci/x.ts';\n");
+    repo.write('tools/release/r.test.ts', "const yml = read('.github/workflows/r.yml');\n");
+    repo.git('add', '-A');
+    repo.git('commit', '-q', '-m', 'base');
+    const base = repo.git('rev-parse', 'HEAD').trim();
+    for (const [path, text] of Object.entries(files)) repo.write(path, text);
     repo.git('add', '-A');
     repo.git('commit', '-q', '-m', 'x');
+    return base;
+  }
+
+  it("--short adds the build and the gate's specs, not the whole suite, when a changed file is part of the gate itself (T4080 C2, T7839)", () => {
+    const base = gateChange({ 'tools/ci/x.ts': 'export const x = 1;\n', 'src/y.ts': 'export const y = 1;\n', 'src/y.test.ts': '// y\n' });
 
     const run = repo.run(CLI, ['--short', '--base', base]);
     assert.equal(run.status, 1, run.stderr);
-    assert.ok(run.stdout.startsWith(`short checks: 1 changed file(s) of the gate itself since ${base}, so every check runs\n  tools/ci/x.ts\nFAIL: scrub: tree (exit 1, `), run.stdout);
+    // The changed spec, the gate folder's spec and the importer of the changed gate file; the plugin's tests only for a build input.
+    assert.ok(run.stdout.startsWith(`short checks: 1 changed file(s) of the gate itself since ${base}, so they add the build and 3 spec(s) of the gate; required CI runs the whole suite on the pull request\n  tools/ci/x.ts\nFAIL: scrub: tree (exit 1, `), run.stdout);
   });
 
-  it('--light runs every check when a changed file is part of the gate itself, as --short does (#1825)', () => {
-    const { head: base } = commit();
-    repo.write('tools/ci/x.ts', 'export const x = 1;\n');
-    repo.write('src/y.ts', 'export const y = 1;\n');
-    repo.git('add', '-A');
-    repo.git('commit', '-q', '-m', 'x');
+  it("--light adds the gate's specs to its own checks when a changed file is part of the gate itself, as --short does (#1825, T7839)", () => {
+    const base = gateChange({ 'tools/ci/x.ts': 'export const x = 1;\n', 'src/y.ts': 'export const y = 1;\n', 'src/y.test.ts': '// y\n' });
 
     const run = repo.run(CLI, ['--light', '--base', base]);
     assert.equal(run.status, 1, run.stderr);
-    assert.ok(run.stdout.startsWith(`pre-push checks: 1 changed file(s) of the gate itself since ${base}, so every check runs\n  tools/ci/x.ts\nFAIL: scrub: tree (exit 1, `), run.stdout);
+    assert.ok(run.stdout.startsWith(`pre-push checks: 1 changed file(s) of the gate itself since ${base}, so they add the build and 2 spec(s) of the gate; required CI runs the whole suite on the pull request\n  tools/ci/x.ts\nFAIL: scrub: tree (exit 1, `), run.stdout);
+  });
+
+  it("runs the specs that read a changed workflow by its path, and the plugin's tests for a package change (T7839)", () => {
+    const workflow = gateChange({ '.github/workflows/r.yml': 'on: push\n' });
+    const run = repo.run(CLI, ['--short', '--base', workflow]);
+    assert.ok(run.stdout.startsWith(`short checks: 1 changed file(s) of the gate itself since ${workflow}, so they add the build and 2 spec(s) of the gate;`), run.stdout);
+
+    repo.remove();
+    repo = new TempRepo('local-cli');
+    const pkg = gateChange({ 'package.json': '{}\n' });
+    const built = repo.run(CLI, ['--short', '--base', pkg]);
+    assert.ok(built.stdout.startsWith(`short checks: 1 changed file(s) of the gate itself since ${pkg}, so they add the build, the plugin's tests and 1 spec(s) of the gate;`), built.stdout);
   });
 
   it('refuses uncommitted changes', () => {

@@ -292,7 +292,8 @@ too, so unfreeze it first.
   ```
 
 - **A wait that ran out:** a queued step is refused once its line has not moved for `waitMinutes`, a merge or a
-  deploy after `delivery.wait.maxMinutes`, unless its line keeps moving.
+  deploy after `delivery.wait.maxMinutes`, unless its line keeps moving. Neither
+  is refused while a step still runs on the host.
 - **A step taken out of line:** `teamrig withdraw` takes a session's steps still waiting for the lock out of the line,
   so a re-ordered or abandoned step never runs:
 

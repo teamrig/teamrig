@@ -16,7 +16,7 @@ import {
   type ReadComment,
 } from '../../../plugin-api/index.ts';
 import type { GhResult, GhRunner } from './gh.ts';
-import { closedPageArgs, openPageArgs, type PageVariables } from './queries.ts';
+import { closedPageArgs, LIST_PAGE_SIZE, LIST_PAGE_SIZES, type ListPageSize, openPageArgs, type PageVariables } from './queries.ts';
 import type { RepoAccess } from './tokens.ts';
 
 /**
@@ -88,29 +88,55 @@ export type IssueList =
       readonly unreadable: number;
       /** The read stopped at its limit while GitHub had more, so it left issues out. */
       readonly full: boolean;
+      /** Issues whose own label and title history GitHub cut, so they were listed without any of it. */
+      readonly historyCut: number;
     }
   | { readonly kind: 'failed'; readonly reason: string };
 
-/** One page of a read: what it held, and the cursor of the page after it. */
+/** What one stretch of a read held, and the cursor of what follows it. */
+interface PageItems {
+  readonly kind: 'page';
+  readonly issues: readonly HostIssue[];
+  readonly unreadable: number;
+  /** Every item the page held, issue or not: what counts toward the limit. */
+  readonly items: number;
+  /** Where the next page starts; undefined on the last page. */
+  readonly next: string | undefined;
+}
+
+/** One page of a read as GitHub gave it. */
 export type IssuePage =
-  | {
-      readonly kind: 'page';
-      readonly issues: readonly HostIssue[];
-      readonly unreadable: number;
-      /** Every item the page held, issue or not: what counts toward the limit. */
-      readonly items: number;
-      /** Where the next page starts; undefined on the last page. */
-      readonly next: string | undefined;
-    }
+  | (PageItems & {
+      /** GitHub left label or title events of its issues out (timelinesCut). */
+      readonly cut: boolean;
+    })
   | { readonly kind: 'failed'; readonly reason: string };
 
-/** The arguments for one page of `request`, starting after the cursor `after`; null when the repository is not `owner/name`. */
-export function issuePageArgs(request: IssueListRequest, after: string | undefined): string[] | null {
+/** One page of a read with every history on it whole, or dropped and counted. */
+type WholePage = (PageItems & { readonly historyCut: number }) | { readonly kind: 'failed'; readonly reason: string };
+
+/**
+ * Timeline events of one response, over all its issues, from which its page counts as cut. GitHub was measured to leave
+ * events out after about 310; that limit is not documented, so this leaves room for it to drop.
+ */
+const EVENTS_AT_CAP = 250;
+
+/**
+ * Events from which a page also counts as cut when an issue on it has labels but no event at all. Below it such an issue
+ * is taken as it is, so a repository whose labels carry no events is not read one issue at a time.
+ */
+const EVENTS_BELOW_CAP = 100;
+
+/**
+ * The arguments for one page of `request`, `size` issues starting after the cursor `after`; null when the repository is
+ * not `owner/name`.
+ */
+export function issuePageArgs(request: IssueListRequest, after: string | undefined, size: ListPageSize = LIST_PAGE_SIZE): string[] | null {
   const page = repoPage(request.repo, after);
   if (page === null) {
     return null;
   }
-  return request.state === 'open' ? openPageArgs(page) : closedPageArgs(page, sinceTime(request.closedSince));
+  return request.state === 'open' ? openPageArgs(page, size) : closedPageArgs(page, sinceTime(request.closedSince), size);
 }
 
 /** The page of `repo` (`owner/name`) that starts after the cursor `after`; null when the repository is not `owner/name`. */
@@ -130,19 +156,17 @@ export function repoPage(repo: string, after: string | undefined): PageVariables
 export async function listIssues(gh: GhRunner, access: RepoAccess, request: IssueListRequest): Promise<IssueList> {
   const issues: HostIssue[] = [];
   let unreadable = 0;
+  let historyCut = 0;
   let items = 0;
   let next: string | undefined;
   do {
-    const args = issuePageArgs(request, next);
-    if (args === null) {
-      return { kind: 'failed', reason: `${plainLine(request.repo)} is not owner/name: check github.repos` };
-    }
-    const page = await readPage(gh, access, request, args);
+    const page = await readWhole(gh, access, request, next, LIST_PAGE_SIZE);
     if (page.kind === 'failed') {
       return page;
     }
     issues.push(...page.issues);
     unreadable += page.unreadable;
+    historyCut += page.historyCut;
     items += page.items;
     next = page.next;
     // A page with nothing on it ends the read even when GitHub says more follow, so a bad answer cannot loop.
@@ -150,7 +174,56 @@ export async function listIssues(gh: GhRunner, access: RepoAccess, request: Issu
       break;
     }
   } while (next !== undefined && items < request.limit);
-  return { kind: 'listed', issues, unreadable, full: next !== undefined };
+  return { kind: 'listed', issues, unreadable, full: next !== undefined, historyCut };
+}
+
+/**
+ * The page of `size` issues after the cursor `after`, with every issue's label and title history whole. A page GitHub cut
+ * is read again from the same cursor in smaller pages until they cover as many items as it held. An issue cut even when
+ * read alone keeps none of its history: GitHub leaves out the newest events, and trust is never judged on part of them.
+ */
+async function readWhole(gh: GhRunner, access: RepoAccess, request: IssueListRequest, after: string | undefined, size: ListPageSize): Promise<WholePage> {
+  const args = issuePageArgs(request, after, size);
+  if (args === null) {
+    return { kind: 'failed', reason: `${plainLine(request.repo)} is not owner/name: check github.repos` };
+  }
+  const page = await readPage(gh, access, request, args);
+  if (page.kind === 'failed') {
+    return page;
+  }
+  const { cut, ...held } = page;
+  if (!cut) {
+    return { ...held, historyCut: 0 };
+  }
+  const smaller = LIST_PAGE_SIZES.find((next) => next < size && next < held.items);
+  if (smaller === undefined) {
+    return { ...held, issues: held.issues.map(withoutHistory), historyCut: held.issues.length };
+  }
+  const issues: HostIssue[] = [];
+  let unreadable = 0;
+  let historyCut = 0;
+  let items = 0;
+  let next = after;
+  do {
+    const part = await readWhole(gh, access, request, next, smaller);
+    if (part.kind === 'failed') {
+      return part;
+    }
+    issues.push(...part.issues);
+    unreadable += part.unreadable;
+    historyCut += part.historyCut;
+    items += part.items;
+    next = part.next;
+    if (part.items === 0) {
+      break;
+    }
+  } while (next !== undefined && items < held.items);
+  return { kind: 'page', issues, unreadable, items, next, historyCut };
+}
+
+/** `issue` with no label event and no title change, as one nobody accepted. */
+function withoutHistory(issue: HostIssue): HostIssue {
+  return { ...issue, labelEvents: [], renamedAt: undefined };
 }
 
 /**
@@ -251,7 +324,17 @@ export function parseIssuePage(stdout: string, request: IssueListRequest): Issue
   }
   const read = page.nodes.map((item) => issueOf(item, request.repo));
   const issues = read.filter((issue) => issue !== null).filter((issue) => wanted(issue, request));
-  return { kind: 'page', issues, unreadable: read.filter((issue) => issue === null).length, items: page.nodes.length, next: page.next };
+  return { kind: 'page', issues, unreadable: read.filter((issue) => issue === null).length, items: page.nodes.length, next: page.next, cut: timelinesCut(page.nodes) };
+}
+
+/**
+ * Whether GitHub left timeline events of a page's issues out. It says so nowhere: the count it gives each issue is cut
+ * with its events, so only their sum over the page, or a labelled issue with no event on a busy page, shows it.
+ */
+function timelinesCut(nodes: readonly unknown[]): boolean {
+  const issues = nodes.filter(isRecord).map((issue) => ({ labelled: nodesOf(issue['labels']).length > 0, events: countOf(recordField(issue, 'timelineItems')) }));
+  const events = issues.reduce((sum, issue) => sum + issue.events, 0);
+  return events >= EVENTS_AT_CAP || (events >= EVENTS_BELOW_CAP && issues.some((issue) => issue.labelled && issue.events === 0));
 }
 
 /** One page of a connection: its items, read or not, and where the next page starts (undefined on the last). */

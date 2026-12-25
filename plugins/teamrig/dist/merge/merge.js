@@ -22,6 +22,7 @@ import { linkedInstallCheck } from "../worktree/linked-install.js";
 import { withSshKeepalive } from "./ssh-keepalive.js";
 import { gatedVerdict } from "./gated-step.js";
 import { ORIGIN } from "./git.js";
+import { rangeLicenseCheck } from "./license-check.js";
 import { LOCKFILE } from "./manifest.js";
 import { ownerApprovalVerdict, rebasedCarry } from "./owner-approval.js";
 import { readPendingMerge, removePendingMerge, writePendingMerge } from "./pending-merges.js";
@@ -240,16 +241,27 @@ async function staleInstallRefusal(ports, top) {
     }
     return check.refusal === undefined ? undefined : { kind: 'refused', reason: check.refusal };
 }
+/** Why the rebased `base..head` may not push for a license its package-lock.json brings in (see {@link rangeLicenseCheck}), whatever the dependency gate says. */
+function licenseRefusal(setup, ports, plan, base, head) {
+    const { refusal, note } = rangeLicenseCheck(ports.git, plan.top, base, head, setup.licenses);
+    if (note !== undefined) {
+        ports.say(note);
+    }
+    return refusal === undefined ? undefined : { kind: 'refused', reason: refusal };
+}
 /**
  * The checks on what the rebase made from `base` to `head`, under the lock `taking` holds: the install check (see
- * {@link staleInstallRefusal}), the dependency check (see
+ * {@link staleInstallRefusal}), the license check (see {@link licenseRefusal}), the dependency check (see
  * {@link dependencyCheckRefusal}), the owner-approval check (see {@link ownerApprovalRefusal}), the review gate (see
  * {@link reviewGateVerdict}) and, under `gated`, the self-merge
  * step (see {@link gatedStep}). A new rebase makes a new change, so an approved gate hold binds it no more. Cleared lets
  * the merge go; else the refusal.
  */
 async function checksOf(setup, ports, plan, taking, base, head) {
-    const refused = (await staleInstallRefusal(ports, plan.top)) ?? (await dependencyCheckRefusal(setup, ports, plan, taking, base)) ?? (await ownerApprovalRefusal(setup, ports, plan, base, head));
+    const refused = (await staleInstallRefusal(ports, plan.top)) ??
+        licenseRefusal(setup, ports, plan, base, head) ??
+        (await dependencyCheckRefusal(setup, ports, plan, taking, base)) ??
+        (await ownerApprovalRefusal(setup, ports, plan, base, head));
     if (refused !== undefined) {
         return refused;
     }

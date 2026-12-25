@@ -162,6 +162,8 @@ export const DEFAULT_PUSH_GUARD = {
  * window in which a compromised release is usually found and pulled.
  */
 export const DEFAULT_PACKAGE_GUARD = { adHocRunners: 'deny', installs: 'deny', cooldownDays: 14 };
+/** No change to the built-in list, so a team gets the names a later release adds to it. */
+export const DEFAULT_LICENSES = { allow: [], packages: {} };
 /** Refused by default: the hooks are the repository's own checks, and a session that skips them ships what they would catch. */
 export const DEFAULT_COMMIT_GUARD = { skipHooks: 'deny' };
 /** Refused by default: a prompt holds a session while nobody answers it (owner order T3356, 11-16). */

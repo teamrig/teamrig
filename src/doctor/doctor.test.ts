@@ -61,7 +61,7 @@ function input(overrides: Partial<DoctorInput> & { readonly names?: Record<strin
     projects: [],
     shellHistory: { history: undefined, profiles: [], gated: false },
     page: undefined,
-    cliPath: { folder: CLI_FOLDER, where: 'HKCU\\Environment Path', onPath: true, enabled: true },
+    cliPath: { folder: CLI_FOLDER, defaultHome: true, where: 'HKCU\\Environment Path', onPath: true, enabled: true },
     kitHome: { kind: 'private', path: KIT_HOME },
     handovers: { files: [], warnBytes: 10_000 },
     budget: { enabled: true },
@@ -557,16 +557,18 @@ describe('doctorFindings of teamrig on the PATH (T5095)', () => {
   const missing = `WARN cli-path ${CLI_FOLDER} is not on the user's PATH (${where}), so \`teamrig\` is not found in a terminal you open`;
 
   it('says a session start adds the folder when cliOnPath is on, and how to add it when it is off', () => {
-    assert.deepEqual(lines(input({ cliPath: { folder: CLI_FOLDER, where, onPath: false, enabled: true } })), [
+    assert.deepEqual(lines(input({ cliPath: { folder: CLI_FOLDER, defaultHome: true, where, onPath: false, enabled: true } })), [
       `${missing}: the next session start of the team adds it (cliOnPath.enabled); start one, then open a new terminal`,
     ]);
-    assert.deepEqual(lines(input({ cliPath: { folder: CLI_FOLDER, where, onPath: false, enabled: false } })), [
+    assert.deepEqual(lines(input({ cliPath: { folder: CLI_FOLDER, defaultHome: true, where, onPath: false, enabled: false } })), [
       `${missing}: cliOnPath.enabled is false, so no session start adds it: set it to true and start a session, or add the folder to the PATH yourself, then open a new terminal`,
     ]);
   });
 
   it('is quiet when the folder is on the PATH, whatever the switch', () => {
-    assert.deepEqual(lines(input({ cliPath: { folder: CLI_FOLDER, where, onPath: true, enabled: false } })), []);
+    for (const defaultHome of [true, false]) {
+      assert.deepEqual(lines(input({ cliPath: { folder: CLI_FOLDER, defaultHome, where, onPath: true, enabled: false } })), []);
+    }
   });
 });
 

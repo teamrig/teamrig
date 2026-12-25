@@ -14,6 +14,7 @@ import { REFRESH_TIMEOUT_MS } from '../mod/refresh-hand.ts';
 import { TIMEOUT_MS as SLASH_TIMEOUT_MS } from '../mod/slash-hand.ts';
 import { UPDATE_APPLY_TIMEOUT_MS, UPDATE_CHECK_TIMEOUT_MS } from '../mod/update-hand.ts';
 import { WAKE_TIMEOUT_MS } from '../mod/wake-hand.ts';
+import { PUT_BACK_GRACE_MS } from '../wake/asks.ts';
 
 interface ManifestHook {
   readonly args?: readonly string[];
@@ -89,6 +90,10 @@ describe('HOOK_TIMEOUT_MS (#737)', () => {
     for (const [name, limit] of Object.entries(hands)) {
       assert.equal(HOOK_TIMEOUT_MS[name], limit, `hook ${name}`);
     }
+  });
+
+  it("gives the prompt hook the time a dropped wake's put-back asks allow it to mark their lines as shown", () => {
+    assert.equal(PUT_BACK_GRACE_MS, HOOK_TIMEOUT_MS['inbox-reminder']);
   });
 
   it('has an entry for every hook command, and none for a command that is gone', () => {

@@ -139,6 +139,8 @@ or take it to the lead.
 | `REFUSED the review day <day> has passed` (or `is not a YYYY-MM-DD date`) | Give a future day, `YYYY-MM-DD`. |
 | `--scope: a keep of <id> changes only its review day` (exit 2; also `--name`, `--model`, `--effort`, `--approved-by`, `--burst`) | Drop the flag: a keep leaves the hire's job and launch as they are. |
 | `REFUSED not resumed: <why>; open it fresh[ on its handover]: teamrig open <id>` | Its last Claude Code session is gone, too big or too long idle: open it fresh with the command shown. |
+| `REFUSED <name> (session <id>) would start in <host>, which the team's hosts (...) does not list` | Add the host to `hosts` in the team config (the owner's key), or open the session in a listed host with `--host`. |
+| `REFUSED <name> (session <id>) would start in <host> without teamrig's hooks, so no guard would run: <file> <why>` | The owner runs the `teamrig setup hooks --host <name> --yes` it names, then open the session again. |
 | `--resume "<value>" is not a host session id` (exit 2) | `launch` was given something other than a session id; open the session again with `teamrig open <id>`. |
 | `REFUSED team X has N child teams (...), and a team has at most 8: hang some under another team` | Put the new team under another team with `--parent`. |
 | `REFUSED only web itself or the lead may record its new name` | Ask that session or the lead to run `rename`. |

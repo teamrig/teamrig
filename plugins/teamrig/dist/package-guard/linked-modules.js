@@ -26,7 +26,7 @@ const MANAGERS = new Map([
     ['bun', { writes: new Set(['install', 'i', 'add', 'a', 'remove', 'rm', 'update']), valued: BUN_VALUED, installValued: BUN_INSTALL_VALUED, folder: ['--cwd'] }],
 ]);
 /** A call that rewrites node_modules, and the folder it starts from (undefined when only known when the line runs); undefined for any other run. */
-function modulesWriteOf(run, home) {
+export function modulesWriteOf(run, home) {
     const manager = MANAGERS.get(run.name);
     if (manager === undefined) {
         return undefined;

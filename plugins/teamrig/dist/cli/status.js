@@ -7,6 +7,7 @@ import { CORE_STEPS } from "../install/core-steps.js";
 import { SETUP_STEPS } from "../install/setup-steps.js";
 import { checkInstall, PROBE_TIMEOUT_MS } from "../install/steps.js";
 import { cliLauncherFolder } from "../restore/cli-launcher.js";
+import { isDefaultKitHome } from "../restore/cli-on-path.js";
 import { VerdictStore } from "../rules/verdicts.js";
 import { SessionRecordStore } from "../sessions/record.js";
 import { installedEntry, uiFolder } from "../ui/install.js";
@@ -19,8 +20,10 @@ import { rosterOf } from "./kit.js";
  * PATH searches and an in-process version read, no program started and no network, so a session's start can run them.
  */
 export async function installResults(runtime, team) {
-    const kitBin = cliLauncherFolder(resolveKitHome(runtime.env, runtime.userHome));
-    const deps = { env: runtime.env, platform: runtime.platform, probe: runtime.probe, requirements: runtime.requirements, script: runtime.self.script, kitBin, team };
+    const { env, platform, probe, requirements, self, userHome } = runtime;
+    const kitHome = resolveKitHome(env, userHome);
+    const defaultHome = isDefaultKitHome(kitHome, userHome, platform);
+    const deps = { env, platform, probe, requirements, script: self.script, kitBin: cliLauncherFolder(kitHome), defaultHome, team };
     return checkInstall(CORE_STEPS, deps, { timeoutMs: PROBE_TIMEOUT_MS, sleep: runtime.idleSleep });
 }
 /**

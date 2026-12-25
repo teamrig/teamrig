@@ -183,6 +183,14 @@ exact version. A registry it cannot ask within 10 s vouches for nothing. `packag
 `ask` or `allow`) sets what such a line gets; a team on a private registry sets `allow`; `ask`
 refuses as `deny` does, adding the route, since no teamrig hook asks a person.
 
+A package also comes under a license, and some ask more of you than a credit line. The guard refuses an install whose
+license is not on your list, or that declares none it can read, and `teamrig merge` judges every package a branch adds
+to `package-lock.json` the same way, the ones other packages bring in included. The list starts with permissive licenses
+such as MIT, ISC, BSD and Apache-2.0; [`licenses.allow`](../configuration.md#licenses) adds a license or takes one off,
+and `licenses.packages` accepts one exact version whose license is missing or odd, with your reason. Only the owner
+changes them, so a session cannot widen its own list. What the lockfile already holds under the same license is not
+judged again. The merge check reads npm's root lockfile of version 2 or later; pnpm, yarn and bun lockfiles are not read.
+
 A worktree's `node_modules` is often a link to the main checkout's (`teamrig worktree add` makes one), so an install
 there rewrites the folder every checkout shares, and `npm ci` empties it first: one `npm ci` in a worktree once left a
 main checkout without its packages for 49 minutes. The guard refuses, whatever its config says, an npm, pnpm, yarn or

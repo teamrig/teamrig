@@ -471,7 +471,8 @@ function cutoffWaitOf(cutoffUtc, now) {
 /**
  * When a wait runs out: `maxWaitMs` after its line last moved, so a step far back in a line that keeps moving waits on
  * while the oldest work goes first. The line moved when a step this one stood behind at its last look (a waiter ahead,
- * the lock's holder, a small step sharing the host) is gone at this one.
+ * the lock's holder, a small step sharing the host) is gone at this one. For a step that outlasts the running ones, a
+ * step running on the host once half the wait is gone starts it again ({@link startAgain}).
  */
 class Patience {
     maxWaitMs;
@@ -492,6 +493,21 @@ class Patience {
             this.movedAt = now;
         }
         return moved;
+    }
+    /** Whether half the wait or more is gone at `now`. */
+    halfGone(now) {
+        return now - this.movedAt >= this.maxWaitMs / 2;
+    }
+    /**
+     * Starts the wait again from `now`, for a wait running out while a step still runs. False, changing nothing, for a wait
+     * of no length, whose step asked not to wait at all.
+     */
+    startAgain(now) {
+        if (this.maxWaitMs <= 0) {
+            return false;
+        }
+        this.movedAt = now;
+        return true;
     }
     /**
      * A hold on the whole line until `until` (the queue cutoff): the wait runs out no sooner than `maxWaitMs` after it, and
@@ -520,7 +536,10 @@ class Patience {
  * order moves with the clock, a waiter that finds itself first in its lane looks again and takes
  * its turn under the admit file, `<lock>.admit` ({@link AdmitFile}), so two waiters never both take a turn as first.
  * A wait runs out only once the line has not moved for its whole length (see `Patience`), so a step far back in a line
- * that keeps moving is not refused; its ticket's expiry moves on with its wait each time the line moves.
+ * that keeps moving is not refused; its ticket's expiry moves on with its wait each time the line moves. Nor does the
+ * wait of a step that asks so (`outlastRunning`) run out while a step runs: one running for longer than the wait would
+ * else have every step behind it refused at once, each to join again at the end (T7777). A running step's lock or share
+ * expires, so none holds the line for good.
  * A step that does not join the line (an older kit, a team's own deploy tool) may still take a free lock first.
  * A session may withdraw its waiting steps (`withdraw`): each one's ticket is removed, and a step whose ticket is gone
  * stops at its next look. A step that took its turn removes its own ticket to run, so of the two removals only one
@@ -630,7 +649,7 @@ export class HostLock {
         const reports = new WaitReports(onWait, this.ports.zone);
         try {
             const waited = await this.waitInLine(ticket, patience, pollMs, reports, ask, stop);
-            const result = waited.kind === 'taken' && waited.sharing === undefined ? await this.drain(waited.lock, ticket, patience, reports, stop) : waited;
+            const result = waited.kind === 'taken' && waited.sharing === undefined ? await this.drain(waited.lock, ticket, patience, reports, ask, stop) : waited;
             return result.kind === 'taken' ? await this.commit(result, ticket) : result;
         }
         finally {
@@ -776,6 +795,7 @@ export class HostLock {
             ...(whole ? { exclusive: true } : {}),
             ...(share.request === undefined ? {} : { request: share.request }),
             arrivedAt: Date.parse(share.acquiredAt),
+            outlastRunning: true,
             back: { id, pid: share.pid, awayMs: share.awayMs ?? 0, ...(share.awayAt === undefined ? {} : { awayAt: Date.parse(share.awayAt) }), ...(whole ? { asked } : {}) },
         };
         const taking = await this.acquire(share.session, share.purpose, maxWaitMs, pollMs, onWait, ask, stop);
@@ -896,13 +916,14 @@ export class HostLock {
             if (clock.now() - requestReadAt >= REQUEST_REFRESH_MS) {
                 requestReadAt = clock.now();
                 if (!(await this.readRequestAgain(ticket))) {
-                    return { kind: 'withdrawn' };
+                    return this.outOfLine(ticket);
                 }
             }
             const cutoff = cutoffWaitOf(ask.cutoffUtc, clock.now());
             if (cutoff !== undefined) {
+                ticket.waitedOn = cutoff;
                 if (!(await this.holdOn(ticket, patience, cutoff, reports))) {
-                    return { kind: 'withdrawn' };
+                    return this.outOfLine(ticket);
                 }
                 await sleep(Math.min(pollMs, cutoff.until - clock.now()));
                 continue;
@@ -924,17 +945,18 @@ export class HostLock {
                 continue;
             }
             if (looked === undefined) {
-                return { kind: 'withdrawn' };
+                return this.outOfLine(ticket);
             }
             const { ahead, look: result } = looked;
             if (result.kind === 'taken') {
                 return result;
             }
             const { holder } = result;
+            ticket.waitedOn = holder;
             unknownSince = holder.kind === 'unknown' ? (unknownSince ?? clock.now()) : undefined;
             const waitingOn = reports.report(holder, ahead.length, arrivedAfterOwn(ahead, ticket.waiter), clock.now());
-            if (!(await this.waitOn(ticket, patience, standingBehind(ahead, holder), waitingOn))) {
-                return { kind: 'withdrawn' };
+            if (!(await this.waitOn(ticket, patience, standingBehind(ahead, holder), waitingOn)) || !(await this.outlast(ticket, patience, ask))) {
+                return this.outOfLine(ticket);
             }
             const left = patience.deadline - clock.now();
             if (left <= 0) {
@@ -1116,11 +1138,11 @@ export class HostLock {
     /**
      * Holds a lock just taken until the small steps sharing the host end, looking every `FIRST_IN_LINE_POLL_MS`; no new
      * one is let in meanwhile, as the lock is held. Gives up, releasing the lock, when its wait runs out (no small step
-     * ended for its whole length) or the lock would expire, so it never goes stale while held, and when its ticket was
+     * ended for its whole length, unless the step outlasts the running ones) or the lock would expire, so it never goes stale while held, and when its ticket was
      * withdrawn meanwhile. A lock that waited is renewed, so its step gets its whole time. Once `stop` aborts it releases
      * the lock and rejects with the stop's reason.
      */
-    async drain(lock, ticket, patience, reports, stop) {
+    async drain(lock, ticket, patience, reports, ask, stop) {
         const { clock, sleep } = this.ports;
         const expiry = Date.parse(lock.expiresAt);
         let waited = false;
@@ -1134,10 +1156,11 @@ export class HostLock {
                 return { kind: 'taken', lock: waited ? await this.renew(lock) : lock };
             }
             const holder = { kind: 'draining', shares };
+            ticket.waitedOn = holder;
             const waitingOn = reports.report(holder, 0, 0, clock.now());
-            if (!(await this.waitOn(ticket, patience, standingBehind([], holder), waitingOn))) {
+            if (!(await this.waitOn(ticket, patience, standingBehind([], holder), waitingOn)) || !(await this.outlast(ticket, patience, ask))) {
                 await this.release(lock);
-                return { kind: 'withdrawn' };
+                return this.outOfLine(ticket);
             }
             const left = Math.min(patience.deadline, expiry) - clock.now();
             if (left <= 0) {
@@ -1148,7 +1171,7 @@ export class HostLock {
             await sleep(Math.min(FIRST_IN_LINE_POLL_MS, left));
             if ((await this.ports.files.read(join(this.queue, ticket.name))) === undefined) {
                 await this.release(lock);
-                return { kind: 'withdrawn' };
+                return this.outOfLine(ticket);
             }
         }
     }
@@ -1161,7 +1184,17 @@ export class HostLock {
             return taken;
         }
         await this.release(taken.lock);
-        return { kind: 'withdrawn' };
+        return this.outOfLine(ticket);
+    }
+    /**
+     * How a step whose ticket left the line without it ended: withdrawn, or, once the ticket's own expiry has passed, out
+     * of time. A look that comes later than `TICKET_GRACE_MS` after the wait's end, as on a loaded host, finds its ticket
+     * removed as stale by another waiter, which no one withdrew (T7777). A withdraw just before the expiry reads as out of
+     * time too: either way the step does not run.
+     */
+    outOfLine(ticket) {
+        const expired = Date.parse(ticket.waiter.expiresAt) <= this.ports.clock.now();
+        return expired ? { kind: 'busy', holder: ticket.waitedOn } : { kind: 'withdrawn' };
     }
     /**
      * Takes in a look that found this step behind the steps `behind`, with what it waits on when that is new: when the
@@ -1175,6 +1208,18 @@ export class HostLock {
         }
         const expiresAt = ticketExpiry(patience.deadline);
         return this.rewrite(ticket, waitingOn === undefined ? { ...ticket.waiter, expiresAt } : { ...ticket.waiter, expiresAt, waitingOn });
+    }
+    /**
+     * Starts the wait of a step that outlasts the running ones again, on its ticket too, once half of it is gone while a
+     * step runs. Not only at its end: a look late by more than `TICKET_GRACE_MS` would find the ticket already removed as
+     * stale, and every step behind a long run would lose its place (T7777). False when its ticket left the line.
+     */
+    async outlast(ticket, patience, ask) {
+        const { clock } = this.ports;
+        if (ask.outlastRunning !== true || !patience.halfGone(clock.now()) || (await this.running()).length === 0 || !patience.startAgain(clock.now())) {
+            return true;
+        }
+        return this.rewrite(ticket, { ...ticket.waiter, expiresAt: ticketExpiry(patience.deadline) });
     }
     /**
      * Takes in a look that found the queue cutoff holding the line: the step looks at nothing else, its wait runs out no
@@ -1451,7 +1496,7 @@ export class HostLock {
         };
         const name = `${String(now).padStart(ARRIVAL_DIGITS, '0')}-${waiter.id}.json`;
         await this.ports.files.write(join(this.queue, name), stored(waiter));
-        return { name, waiter };
+        return { name, waiter, waitedOn: { kind: 'admitting' } };
     }
     /** The live waiters whose tickets come before `ticket`, oldest first; undefined once `ticket` is gone, withdrawn ({@link liveTickets}). */
     async waitersAhead(ticket) {

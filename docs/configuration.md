@@ -35,6 +35,7 @@ Team settings for the teamrig plugin. Only the roster (sessions, roles.lead) is 
 | `levels` | [object](#levels) |  | What teamrig prints for each level of work. Labels only: commands, fields and the register keep the words goal, feature, task and subtask, and a person's own levels.names in the user file wins over the team's. |
 | `exec` | [object](#exec) |  | Privileged commands a reviewer approved, run once by teamrig exec run. |
 | `packageGuard` | [object](#packageguard) |  | The package guard: what a Bash or PowerShell call that installs a package or runs one ad hoc does. |
+| `licenses` | [object](#licenses) |  | The licenses a package may come under. The built-in list is MIT, MIT-0, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD, Apache-2.0, Zlib, BlueOak-1.0.0, CC0-1.0, Unlicense, Python-2.0, CC-BY-4.0 and CC-BY-3.0. Only the owner changes it. |
 | `commitGuard` | [object](#commitguard) |  | The commit guard: what a Bash or PowerShell call that runs git without the repository's hooks does. |
 | `prompts` | [object](#prompts) |  | The permission prompts a team's sessions meet; teamrig's own hooks raise none. |
 | `publicText` | [object](#publictext) |  | Warns when a raw gh call (gh issue, gh pr, gh release, gh api...) sends text to a public repository that holds the team's private words: a session's id or name as a whole token, a task id, a home path, an e-mail address or a private IP, and the owner's words. The exec guard reads the call's text flags, the files they name and gh api fields; text from stdin or built when the line runs counts as unreadable, a repository it cannot place or whose visibility lookup fails counts as public. The warning names each hit's kind and place, never the text. Warn only: nothing is refused. |
@@ -61,7 +62,7 @@ Team settings for the teamrig plugin. Only the roster (sessions, roles.lead) is 
 | `tabStatus` | [object](#tabstatus) |  | A colored circle before each terminal tab's title for what its session is doing: green ready, yellow working (or a helper still running), orange waiting on the user, blue waiting on the user's decision (a turn whose last message has a `Decision needed:` line), red an API error, purple compacting. |
 | `needsYou` | [object](#needsyou) |  | The needs-you band: every tab of the team shows which other tab asks the user something (a permission prompt, a question, a `Decision needed:` line), read from the tab files under state/tabs/, with a Focus button that brings that tab to the front. During an open meeting only a p0 task's ask gets the Focus button. |
 | `pickerGuard` | [object](#pickerguard) |  | Refuses Claude Code's question picker (AskUserQuestion) in every session and helper of the team, the lead's own thread included, in the owner's daily meeting too, where the lead asks each card in plain text: the picker stops the session until the person answers, and the owner may be away for hours, so none of its other tasks moves meanwhile. The refusal tells the session to decide it when it is its own, else to record it on its task (a waiting status with its decision card, --default included), which reaches the owner through the lead, and go on with its next task; only with no task left, to end its turn with the question and a `Decision needed:` line. A helper ends its report with the decision instead. Plan mode's ExitPlanMode stays allowed. It also refuses a session's Bash line that leads with `cd D &&` and runs git or leaves the session's folder, which Claude Code would hold on a permission prompt, quoting the line's git -C / env -C form to rerun (since 0.375.0). |
-| `cliOnPath` | [object](#clionpath) |  | Puts the teamrig command on the user's PATH, so it runs in any terminal: at each session start, a session of the team writes the teamrig launchers in the bin folder of the teamrig home and adds that folder to the user's PATH when it lacks it (on Windows the user's Path in the registry, elsewhere a marked block in the shell's startup file). Terminals opened before that keep their PATH. `teamrig doctor` names a teamrig home whose bin folder is not on the PATH. |
+| `cliOnPath` | [object](#clionpath) |  | Puts the teamrig command on the user's PATH, so it runs in any terminal: at each session start, a session of the team writes the teamrig launchers in the bin folder of the teamrig home and adds that folder to the user's PATH when it lacks it (on Windows the user's Path in the registry, elsewhere a marked block in the shell's startup file). Only the default teamrig home, .teamrig in the user's home folder, goes on the PATH: a session in a home TEAMRIG\_HOME names elsewhere writes its launchers and leaves the PATH alone. Terminals opened before that keep their PATH. `teamrig doctor` names a teamrig home whose bin folder is not on the PATH. |
 | `autoUpdate` | [object](#autoupdate) |  | The team's word on teamrig kit auto-update, which each person turns on for themselves on their machine: the team only suggests a release channel. It never turns auto-update on. |
 | `meeting` | [object](#meeting) |  | The owner's daily meeting with the lead, in the lead's tab. |
 | `turnLog` | [object](#turnlog) |  | Each session's prompts and replies, kept in state/turn-log/\<session>/\<UTC hour>.jsonl for the task pane, so a /clear or a compaction never takes away what the person was reading in the tab. Secret shapes are redacted. |
@@ -311,6 +312,15 @@ The package guard: what a Bash or PowerShell call that installs a package or run
 | `installs` | one of `"deny"`, `"ask"`, `"allow"` | `"deny"` | A Bash or PowerShell call that installs a package version the guard cannot vet (npm install, pnpm add, yarn add, bun add and their updates): a range or a bare update rather than an exact version or tag, a git or URL source, or a version published fewer than cooldownDays ago or with a known advisory. deny refuses it, ask refuses it too, its reason naming the route to take (no teamrig hook asks a person), allow lets it run. |
 | `cooldownDays` | integer (0 to 365) | `14` | A version published fewer days ago than this is not vetted: a fresh release is unproven. 0 vets any age. |
 
+## `licenses`
+
+The licenses a package may come under. The built-in list is MIT, MIT-0, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD, Apache-2.0, Zlib, BlueOak-1.0.0, CC0-1.0, Unlicense, Python-2.0, CC-BY-4.0 and CC-BY-3.0. Only the owner changes it.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `allow` | array (at most 64 items) of string (at most 120 characters, matching `^!?[A-Za-z0-9][A-Za-z0-9.:-]*\+?(?: WITH [A-Za-z0-9][A-Za-z0-9.:-]*)?$`) | `[]` | SPDX license names added to the built-in list, matched without case; a leading ! takes one off it, and the last entry naming a license wins. A license with an exception is a name of its own, such as Apache-2.0 WITH LLVM-exception. UNLICENSED grants no right to use a package, so it cannot be listed. |
+| `packages` | map (at most 64 keys) from string (matching `^(?:@[A-Za-z0-9~-][A-Za-z0-9._~-]*\/)?[A-Za-z0-9~-][A-Za-z0-9._~-]*@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$`) to string (1 to 200 characters) | `{}` | Why a package with a missing or odd license is taken all the same, by its exact name@version, such as "left-pad@1.3.0": "the LICENSE file is MIT". It covers that version only: a new version is judged again. A license that reads well but is not allowed goes in allow instead. |
+
 ## `commitGuard`
 
 The commit guard: what a Bash or PowerShell call that runs git without the repository's hooks does.
@@ -487,7 +497,7 @@ The host lock and the limits of one queued step.
 | `lockTtlMinutes` | integer (11 to 1440) | `150` | A taken host lock lasts this many minutes; past it, or once its process is gone, another step takes it over. |
 | `maxRunMinutes` | integer (1 to 1430) | `45` | A queued step still running after this many minutes is killed with every process it started; the time its share is set aside by teamrig step-away, until teamrig step-back takes it back, does not count. At most lockTtlMinutes less 10. |
 | `smallMaxRunMinutes` | integer (1 to 1430) | `10` | A small step (queue --small) still running after this many minutes is killed the same way, so a hung one does not hold back the steps waiting for the lock; a longer step runs without --small. At most maxRunMinutes. |
-| `waitMinutes` | integer (0 to 1440) | `60` | A queued step is refused once its line for the host lock has not moved for this many minutes: no step ahead of it, holding the lock or sharing the host ended meanwhile. |
+| `waitMinutes` | integer (0 to 1440) | `60` | A queued step is refused once its line for the host lock has not moved for this many minutes: no step ahead of it, holding the lock or sharing the host ended meanwhile, and none runs on the host then. 0 refuses it at once. |
 | `memorySampleSeconds` | integer (0 to 600) | `15` | While a queued step runs, its process tree's memory and the host's free memory are sampled this often, for its ledger record's peakTreeMb and lowFreeMb; 0 samples nothing. The running steps of the host share one list of its processes per interval (process-sample.txt in the kit home), so it is listed about once an interval however many steps run. |
 | `memoryFloorMb` | integer (0 to 1048576) | `4096` | A queued step, a merge or a deploy starts only while the host keeps this many MB free besides those held for it and for the small steps sharing the host; an eighth of the host's RAM when that is less. |
 | `smallReserveMb` | integer (0 to 1048576) | `2048` | The MB held for a small step whose need is neither learned from its past runs in the ledger nor declared with --memory-mb; a seventh of the host's RAM when that is less. |
@@ -552,7 +562,7 @@ How a delivery step waits.
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
 | `pollSeconds` | integer (1 to 600) | `30` | A waiting step looks again after this many seconds; the first in line for the host lock every 2 at most. |
-| `maxMinutes` | integer (0 to 1440) | `60` | A deploy step (teamrig merge, deploy) waits this many minutes at most for deploy freezes and the host lock, then is refused; a wait in a line for the lock that keeps moving goes on past them. |
+| `maxMinutes` | integer (0 to 1440) | `60` | A deploy step (teamrig merge, deploy) waits this many minutes at most for deploy freezes and the host lock, then is refused; a wait for the lock goes on past them while its line keeps moving or a step runs on the host. |
 
 ## `delivery.schedule`
 
@@ -943,7 +953,7 @@ Refuses Claude Code's question picker (AskUserQuestion) in every session and hel
 
 ## `cliOnPath`
 
-Puts the teamrig command on the user's PATH, so it runs in any terminal: at each session start, a session of the team writes the teamrig launchers in the bin folder of the teamrig home and adds that folder to the user's PATH when it lacks it (on Windows the user's Path in the registry, elsewhere a marked block in the shell's startup file). Terminals opened before that keep their PATH. `teamrig doctor` names a teamrig home whose bin folder is not on the PATH.
+Puts the teamrig command on the user's PATH, so it runs in any terminal: at each session start, a session of the team writes the teamrig launchers in the bin folder of the teamrig home and adds that folder to the user's PATH when it lacks it (on Windows the user's Path in the registry, elsewhere a marked block in the shell's startup file). Only the default teamrig home, .teamrig in the user's home folder, goes on the PATH: a session in a home TEAMRIG\_HOME names elsewhere writes its launchers and leaves the PATH alone. Terminals opened before that keep their PATH. `teamrig doctor` names a teamrig home whose bin folder is not on the PATH.
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |

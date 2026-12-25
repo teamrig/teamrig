@@ -6,7 +6,7 @@ import { dayProbePath, dayProbeReleaseLine } from "../../restore/day-probe.js";
 import { DayProbeStore } from "../../restore/day-probe-store.js";
 import { apiGaveUpLine, apiRetriesSpentOn } from "../../restore/api-error.js";
 import { cliLauncherFolder, cliLauncherPath } from "../../restore/cli-launcher.js";
-import { cliOnPathNote, cliOnPathSteps } from "../../restore/cli-on-path.js";
+import { cliOnPathNote, cliOnPathSteps, cliShimSteps, isDefaultKitHome } from "../../restore/cli-on-path.js";
 import { applyEvent } from "../../restore/entry.js";
 import { LAUNCHER_REFRESH_LOCK, launcherRecordPath, refreshLaunchers } from "../../restore/launcher-refresh.js";
 import { AUTH_FAILED, LOGIN_LOCK, loginLogLine, loginMarkerPath } from "../../restore/login.js";
@@ -245,7 +245,8 @@ function addRecorded(userPath, added) {
  * At a session start, brings what a restore install and the status line install left on the machine up to date with
  * this plugin version (src/restore/launcher-refresh.ts): the logon entry and the shortcuts are run by this hook's Node,
  * the stable program the host starts its hooks with. Returns the note saying this start put teamrig on the user's
- * PATH, only on the start that did: a later one finds the folder there and adds nothing.
+ * PATH, only on the start that did: a later one finds the folder there and adds nothing. A start in a kit home other
+ * than the default one writes that home's shims and leaves the PATH alone (`isDefaultKitHome`).
  */
 async function trackLaunchers(event, facts, kit, runtime, kitHome) {
     if (event.kind !== 'start') {
@@ -266,7 +267,8 @@ async function trackLaunchers(event, facts, kit, runtime, kitHome) {
                 if ((await files.read(launcher)) === undefined) {
                     throw new Error(`the kit launcher ${launcher} is not written yet, so ${cliLauncherFolder(kitHome)} stays off the PATH`);
                 }
-                return cliOnPathSteps({ files, kitHome, platform, userPath, markExecutable: restore.markExecutable });
+                const shims = { files, kitHome, platform, markExecutable: restore.markExecutable };
+                return isDefaultKitHome(kitHome, runtime.userHome, platform) ? cliOnPathSteps({ ...shims, userPath }) : cliShimSteps(shims);
             },
         ]
         : [];

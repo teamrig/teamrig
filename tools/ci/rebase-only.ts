@@ -122,10 +122,15 @@ export interface MacosCall {
 }
 
 /**
- * Whether this run leaves the macOS leg out: only a pull request push that is a pure rebase of a head whose own macOS
- * leg passed. Every other run keeps it, merge queue groups and pushes to main included.
+ * Whether this run leaves the macOS leg out:
+ * - a merge queue group (T7727): its pull request already passed the macOS leg, and the org's hosted macOS runners
+ *   left groups waiting past GitHub's 15-minute acquire limit, so a cancelled leg dropped green pull requests from the
+ *   queue. The push to main that lands the group runs macOS again on the same tree.
+ * - a pull request push that is a pure rebase of a head whose own macOS leg passed.
+ * Every other run keeps it, pushes to main included.
  */
 export async function macosCall(event: GithubEvent, git: Git, gh: RunGh): Promise<MacosCall> {
+  if (event.name === 'merge_group') return { skip: true, why: 'a merge queue group: its pull request passed macOS, and main runs it once it lands' };
   const push = pullPushOf(event);
   if (push === null) return { skip: false, why: 'not a pull request push' };
   if (!(await isPureRebase(git, push))) return { skip: false, why: `${push.after.slice(0, 7)} is not a pure rebase of ${push.before.slice(0, 7)}` };

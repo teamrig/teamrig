@@ -46,7 +46,7 @@ export {
   type ToolKind,
   type WebCall,
 } from './tool-call.ts';
-export { isUnsupported, unsupported, type Unsupported } from './unsupported.ts';
+export { isUnsupported, portIfSupported, unsupported, type Unsupported } from './unsupported.ts';
 export { OBSERVED_FROM, UNKNOWN_WHY, hostCannotTell, knownFrom, type Known, type ObservedFrom, type UnknownWhy } from './known.ts';
 export { PERMISSION_MODES, effectiveOf, observedPermission, type EffectiveConfig, type MappedPermissionMode, type ObservedPermission, type PermissionMode } from './permission-mode.ts';
 export type { HostAllowGrammar, HostBlockRule, HostBypassFiles, HostBypassPlace, HostDenyEdit, HostDenyRules, HostPermissions, HostRulesPlace, HostProgramPins, HostTrustedRoutes, LeftOutAllowRule, PermissionsAnswer, PermissionsDocument, PermissionsReading, TrustedRoutesPlan } from './permissions.ts';

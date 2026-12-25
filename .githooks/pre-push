@@ -5,8 +5,9 @@
 # The remote's name and URL go to local.ts too: a branch of a repo whose tools/ship/repos.json entry has the ci gate
 # gets the light checks (scrubs, commit checks, typecheck, build, plugin tests, docs), or the short checks (scrubs,
 # commit checks, typecheck, the changed files' specs) when it says "mergeChecks": "changed", as its required CI runs
-# the whole suite on the pull request; either set runs every check when the change touches the gate itself (the paths
-# in GATE_PATHS of tools/ci/local-checks.ts). Any other push gets every check CI runs.
+# the whole suite on the pull request; either set adds the build and the gate's specs when the change touches the gate
+# itself (GATE_PATHS of tools/ci/local-checks.ts, gate-specs.ts), and the plugin tests for a build input. Any other
+# push gets every check CI runs.
 # There is no skip: never push with --no-verify.
 updates=$(cat)
 printf '%s\n' "$updates" | node src/cli/main.ts secrets pushed "$1" || exit 1

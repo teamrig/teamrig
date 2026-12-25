@@ -19,9 +19,10 @@ import type { SessionTranscripts } from '../ports/host/index.ts';
 import { waitSpelling } from '../register/waits.ts';
 import { lastTurnAtOf, soonTimeWaitOf, tabActivityOf, TIME_WAIT_GUARD_MINUTES, type TabActivity } from '../sessions/idle.ts';
 import { leaderHoldOf, leadNeverCloses } from '../sessions/leader-hold.ts';
-import { measureSessions, runningPlaces, type SessionPlace } from '../sessions/measure.ts';
+import { runningPlaces, type SessionPlace } from '../sessions/measure.ts';
 import { lastReopenOf, SessionLog, type ReopenRecord } from '../sessions/log.ts';
-import { SessionRecordStore, type SessionRecord } from '../sessions/record.ts';
+import type { SessionRecord } from '../sessions/record.ts';
+import { sessionPlacesOf } from './session-places.ts';
 import { REPLY_TAIL_BYTES } from '../turn-log/reply.ts';
 import { seenLinesOf, unseenLinesOf } from '../inbox/inbox.ts';
 import { asksNowOf, urgentLinesText, WakeAsks, type WakeAsk } from '../wake/asks.ts';
@@ -136,9 +137,8 @@ export const TAB_ACTIVITY_CLAUSES: Readonly<Record<Exclude<TabActivity, 'idle'>,
 /** The facts for every session of the roster; refuses when the host's processes cannot be listed. */
 export async function idleFactsOf(runtime: CliRuntime, kit: Kit, config: KitConfig, roster: Roster): Promise<IdleFacts> {
   const now = runtime.clock.now();
-  const records = await new SessionRecordStore(runtime.files, kit.paths).readEach(roster.ids);
-  const rows = await runtime.memory.processes();
-  if (rows === undefined) {
+  const found = await sessionPlacesOf(runtime, kit.paths, roster.ids);
+  if (found === undefined) {
     throw new RefusedError(`${KIT_NAME} could not list the host's processes, so it cannot tell which sessions run`);
   }
   const { snapshot, elsewhere } = await teamRegister(runtime, kit.paths, config).snapshotWithElsewhere();
@@ -146,7 +146,7 @@ export async function idleFactsOf(runtime: CliRuntime, kit: Kit, config: KitConf
   const asks = new Map<string, readonly WakeAsk[]>();
   for (const id of roster.ids) {
     // A timed ask counts from its time, and only while its line is unseen.
-    asks.set(id, (await asksNowOf(await store.read(id), now, () => unseenLinesOf(inboxDepsOf(runtime, kit.paths), id), () => seenLinesOf(inboxDepsOf(runtime, kit.paths), id))).asks);
+    asks.set(id, (await asksNowOf(await store.read(id), now, () => unseenLinesOf(inboxDepsOf(runtime, kit.paths), id), (notShownBy) => seenLinesOf(inboxDepsOf(runtime, kit.paths), id, notShownBy))).asks);
   }
   const { meetings } = await new MeetingSchedule(runtime.files, kit.paths.meetings).read();
   const refresh = new RefreshStore(runtime.files, kit.paths);
@@ -165,7 +165,7 @@ export async function idleFactsOf(runtime: CliRuntime, kit: Kit, config: KitConf
     return reopen === undefined ? [] : [[id, reopen] as const];
   }));
   const startGate = await readStartGate(runtime, kit.paths, config, snapshot.state.tasks, now);
-  return { records, places: measureSessions(records, rows), tasks: snapshot.state.tasks, elsewhere, asks, meetings, readyHandovers, queued, woken, reopens, startGate, now, zone: teamZone(config, runtime) };
+  return { records: found.records, places: found.places, tasks: snapshot.state.tasks, elsewhere, asks, meetings, readyHandovers, queued, woken, reopens, startGate, now, zone: teamZone(config, runtime) };
 }
 
 /** A session's transcript measured, with its last change known. */
@@ -308,8 +308,13 @@ export async function idleVerdictOf(runtime: CliRuntime, config: KitConfig, rost
   }
   const record = facts.records.get(id);
   const place = facts.places.find((each) => each.id === id);
-  if (record === undefined || place?.state !== 'running') {
+  if (place?.state !== 'running') {
     return keep(notRunning);
+  }
+  // Found by its launcher alone, the tab's record (if any) names another run's conversation, so nothing here tells
+  // how long this one has been quiet or where it would resume (T7746).
+  if (record === undefined || place.found === 'launcher') {
+    return keep('runs in a tab its start hook recorded nothing of, so its idle time is unknown');
   }
   const { now, zone, tasks } = facts;
   const restart = options.readyClosesAtOnce === true && facts.readyHandovers.has(id);

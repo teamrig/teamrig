@@ -19,7 +19,7 @@ import { wakePrompt } from '../wake/decide.ts';
 import { loginRetryPrompt } from '../wake/login-retry.ts';
 import { rushPokePrompt } from '../wake/rush-poke.ts';
 import { openingPrompt } from './commands/meetings.ts';
-import type { Env } from '../core/home.ts';
+import { teamConfigFile, type Env } from '../core/home.ts';
 import { MS_PER_HOUR } from '../core/time.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import type { ChatWebhook } from '../core/webhook.ts';
@@ -35,7 +35,9 @@ import { RESTORE_CHECK_LAUNCHER_SCRIPT } from '../restore/launcher.ts';
 import { LAUNCHER_RECORD_FORMAT, launcherRecordPath } from '../restore/launcher-refresh.ts';
 import { AUTH_FAILED, loginMarkerPath, parseLoginMarker, type LoginMarker } from '../restore/login.ts';
 import { RestoreRegistry, restoreLogPath, restoreSessionsDir, sessionFileIn } from '../restore/registry.ts';
-import { APP, CLAUDE_SESSION, CLI_PID, CliHarness, CONFIG_PATH, KIT, TEAM, TEAM_HOME, USER_HOME, type CliResult } from '../testing/cli-harness.ts';
+import { shellBlock, systemUserPath } from '../restore/user-path.ts';
+import { formatConfig } from '../config/load.ts';
+import { APP, CLAUDE_SESSION, CLI_PID, CliHarness, CONFIG_PATH, DEFAULT_KIT, KIT, TEAM, TEAM_HOME, USER_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { FakeUserPath, quietRestore } from '../testing/fake-restore.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { FakeWebhook } from '../testing/fake-webhook.ts';
@@ -80,7 +82,7 @@ async function track(kit: CliHarness, stdin: string, env: Env = LAUNCHED): Promi
 }
 
 async function entryOf(kit: CliHarness): Promise<RestoreEntry | undefined> {
-  return new RestoreRegistry(kit.files, restoreSessionsDir(KIT)).read(CLAUDE_SESSION);
+  return new RestoreRegistry(kit.files, restoreSessionsDir(kit.kitHome)).read(CLAUDE_SESSION);
 }
 
 async function markerOf(kit: CliHarness): Promise<LoginMarker | undefined> {
@@ -667,7 +669,7 @@ describe("hook restore-track: the owner's page", () => {
     // The clock moves while the tabs wait for the marker's lock: the claim is the first failure's.
     const start = kit.clock.now();
     await Promise.all(tabs.map(async (tab) => failTurn(kit, webhook, { stdin: payload('StopFailure', { session_id: tab, error: AUTH_FAILED }) })));
-    assert.deepEqual(webhook.posts, [{ url: HOOK_URL, content: 'Claude login expired: app/alpha ended its turn on Login expired at 10:00 UTC. Run /login in any tab; teamrig holds the day-start wakes and retries the stuck tabs once the login works.' }]);
+    assert.deepEqual(webhook.posts, [{ url: HOOK_URL, content: 'Claude Code login expired: app/alpha ended its turn on Login expired at 10:00 UTC. Run /login in any tab; teamrig holds the day-start wakes and retries the stuck tabs once the login works.' }]);
     assert.equal((await markerOf(kit))?.pagedAt, start);
     const lines = await loginLines(kit);
     assert.deepEqual([lines.filter((line) => line === PAGED_BY_FILE).length, lines.length], [1, 13]);
@@ -773,7 +775,7 @@ describe("hook restore-track: the owner's page", () => {
     await kit.files.write(HOOK_FILE, HOOK_URL);
     const webhook = new FakeWebhook();
     await failTurn(kit, webhook, { env: { CLAUDE_PROJECT_DIR: APP, TEAMRIG_TEAM: 'ui', TEAMRIG_SESSION: 'pixel' }, timeZone: 'Asia/Jerusalem' });
-    assert.deepEqual(webhook.posts.map((post) => post.content), ['Claude login expired: ui/pixel ended its turn on Login expired at 12:00 IST. Run /login in any tab; teamrig holds the day-start wakes and retries the stuck tabs once the login works.']);
+    assert.deepEqual(webhook.posts.map((post) => post.content), ['Claude Code login expired: ui/pixel ended its turn on Login expired at 12:00 IST. Run /login in any tab; teamrig holds the day-start wakes and retries the stuck tabs once the login works.']);
     assert.equal((await loginLines(kit)).at(-1), PAGED_BY_FILE);
   });
 
@@ -783,7 +785,7 @@ describe("hook restore-track: the owner's page", () => {
     assert.equal(read.code, EXIT.ok, read.stderr.join('\n'));
     const webhook = new FakeWebhook();
     await failTurn(kit, webhook, { env: { CLAUDE_PROJECT_DIR: APP } });
-    assert.match(webhook.posts[0]?.content ?? '', /^Claude login expired: app\/lead ended its turn on Login expired/);
+    assert.match(webhook.posts[0]?.content ?? '', /^Claude Code login expired: app\/lead ended its turn on Login expired/);
     assert.match((await loginLines(kit)).join('\n'), new RegExp(`app/lead \\(${CLAUDE_SESSION}\\)`), 'its login log line names it too');
     const entry = await entryOf(kit);
     assert.deepEqual([entry?.team, entry?.session], [undefined, undefined], 'its entry names no launch');
@@ -793,7 +795,7 @@ describe("hook restore-track: the owner's page", () => {
     const kit = await pagedHarness();
     const webhook = new FakeWebhook();
     await failTurn(kit, webhook, { env: { CLAUDE_PROJECT_DIR: APP, TEAMRIG_TEAM: 'app' } });
-    assert.match(webhook.posts[0]?.content ?? '', /^Claude login expired: a tab of team app ended its turn/);
+    assert.match(webhook.posts[0]?.content ?? '', /^Claude Code login expired: a tab of team app ended its turn/);
   });
 
   it('pages for a turn whose failure only the transcript records', async () => {
@@ -806,18 +808,18 @@ describe("hook restore-track: the owner's page", () => {
 });
 
 describe('hook restore-track: the launcher refresh', () => {
-  const { check: CHECK } = restoreLaunchers(KIT);
-  const RECORD = launcherRecordPath(KIT);
+  const { check: CHECK } = restoreLaunchers(DEFAULT_KIT);
+  const RECORD = launcherRecordPath(DEFAULT_KIT);
   const OLDER_TEXT = '// an older launcher\n';
   const OLDER_RECORD = `${JSON.stringify({ v: LAUNCHER_RECORD_FORMAT, version: '0.0.1', at: '2030-01-01T10:00:00.000Z' })}\n`;
 
   /** A kit launcher the harness's running client ships, at the client root its script sits in, which no start copies. */
   const BUILT_LAUNCHER = join(clientRootOf(quietHost('').self.script), KIT_LAUNCHER_FILE);
 
-  /** A kit home with old launchers; `seeded`, an intact current version and its kit launcher on PATH, as an install leaves it. */
+  /** The default kit home with old launchers; `seeded`, an intact current version and its kit launcher on PATH, as an install leaves it. */
   async function oldLauncherKit(config: JsonRecord = TEAM, seeded = true): Promise<CliHarness> {
-    const kit = new CliHarness(config);
-    if (seeded) await seedKitHome(kit.files, KIT, KIT_VERSION);
+    const kit = await new CliHarness(config).atDefaultHome();
+    if (seeded) await seedKitHome(kit.files, DEFAULT_KIT, KIT_VERSION);
     await kit.files.write(CHECK.path, OLDER_TEXT);
     await kit.files.write(RECORD, OLDER_RECORD);
     return kit;
@@ -836,28 +838,56 @@ describe('hook restore-track: the launcher refresh', () => {
     const restore = quietRestore();
     const result = await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'startup' }), env, restore: { ...restore, userPath }, platform: 'win32', files });
     assert.deepEqual([result.code, result.stderr], [0, []]);
-    const shims = cliShims(KIT, 'win32');
+    const shims = cliShims(kit.kitHome, 'win32');
     const written = await Promise.all(shims.map(async (shim) => (await kit.files.read(shim.path)) !== undefined));
     return { path: userPath.folders, launcher: written.some(Boolean), stdout: result.stdout };
   }
 
+  it("writes its launchers and leaves the user's PATH alone at a start in a kit home that is not the default one", async () => {
+    const kit = new CliHarness();
+    await seedKitHome(kit.files, KIT, KIT_VERSION);
+    assert.deepEqual(await startOnEmptyPath(kit, LAUNCHED), { path: [], launcher: true, stdout: [] });
+  });
+
+  it("keeps the default kit home's block in the shell's start file at a start in another kit home", async () => {
+    const kit = new CliHarness();
+    await seedKitHome(kit.files, KIT, KIT_VERSION);
+    const profile = join(USER_HOME, '.profile');
+    const text = `alias ll='ls -l'\n\n${shellBlock(cliLauncherFolder(DEFAULT_KIT))}\n`;
+    await kit.files.write(profile, text);
+    const userPath = systemUserPath('linux', async () => assert.fail('off Windows no program runs'), kit.files, USER_HOME);
+    const result = await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'startup' }), env: LAUNCHED, restore: { ...quietRestore(), userPath } });
+    assert.deepEqual([result.code, result.stdout, result.stderr], [0, [], []]);
+    assert.equal(kit.files.get(profile), text);
+  });
+
+  it('adds one PATH entry for all teams of the default kit home: a start of a second team finds it there', async () => {
+    const kit = await oldLauncherKit();
+    await kit.files.write(teamConfigFile(DEFAULT_KIT, 'site'), formatConfig(TEAM));
+    const userPath = new FakeUserPath();
+    assert.deepEqual((await startOnEmptyPath(kit, LAUNCHED, userPath)).path, [cliLauncherFolder(DEFAULT_KIT)]);
+    await kit.files.write(RECORD, OLDER_RECORD);
+    const second = await startOnEmptyPath(kit, { ...LAUNCHED, TEAMRIG_TEAM: 'site' }, userPath);
+    assert.deepEqual([second.path, second.stdout], [[cliLauncherFolder(DEFAULT_KIT)], []]);
+  });
+
   it('puts teamrig on the PATH at a start of a team that leaves cliOnPath on, and of no team (T5095)', async () => {
     for (const env of [LAUNCHED, { CLAUDE_PROJECT_DIR: APP }]) {
       const { path, launcher } = await startOnEmptyPath(await oldLauncherKit(), env);
-      assert.deepEqual({ path, launcher }, { path: [cliLauncherFolder(KIT)], launcher: true });
+      assert.deepEqual({ path, launcher }, { path: [cliLauncherFolder(DEFAULT_KIT)], launcher: true });
     }
   });
 
   it('writes teamrig.mjs from the intact current copy under the install lock, never from the running client, then puts it on the PATH (T5842)', async () => {
     const kit = await oldLauncherKit();
-    kit.files.removeAll(cliLauncherPath(KIT));
+    kit.files.removeAll(cliLauncherPath(DEFAULT_KIT));
     await kit.files.write(BUILT_LAUNCHER, '// the running client’s launcher\n');
     const mark = new RecordingMark();
     const result = await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'startup' }), env: LAUNCHED, platform: 'win32', installMark: mark });
     assert.deepEqual([result.code, result.stderr], [0, []]);
-    assert.equal(await kit.files.read(cliLauncherPath(KIT)), SEEDED_LAUNCHER_TEXT);
-    const log = (await kit.files.read(restoreLogPath(KIT))) ?? '';
-    assert.ok(log.includes(` kit: wrote the kit launcher ${cliLauncherPath(KIT)} of teamrig ${KIT_VERSION}\n`), log);
+    assert.equal(await kit.files.read(cliLauncherPath(DEFAULT_KIT)), SEEDED_LAUNCHER_TEXT);
+    const log = (await kit.files.read(restoreLogPath(DEFAULT_KIT))) ?? '';
+    assert.ok(log.includes(` kit: wrote the kit launcher ${cliLauncherPath(DEFAULT_KIT)} of teamrig ${KIT_VERSION}\n`), log);
     assert.ok(mark.log.length >= 2 && mark.log.every((line) => line.startsWith('lift ') || line.startsWith('set ')), mark.log.join('\n'));
   });
 
@@ -865,17 +895,17 @@ describe('hook restore-track: the launcher refresh', () => {
     const kit = await oldLauncherKit(TEAM, false);
     const userPath = new FakeUserPath();
     assert.deepEqual(await startOnEmptyPath(kit, LAUNCHED, userPath), { path: [], launcher: false, stdout: [] });
-    const log = (await kit.files.read(restoreLogPath(KIT))) ?? '';
-    assert.ok(log.includes(`FAILED reading what is out of date: the kit launcher ${cliLauncherPath(KIT)} is not written yet`), log);
+    const log = (await kit.files.read(restoreLogPath(DEFAULT_KIT))) ?? '';
+    assert.ok(log.includes(`FAILED reading what is out of date: the kit launcher ${cliLauncherPath(DEFAULT_KIT)} is not written yet`), log);
     assert.ok(log.includes(' kit: the kit launcher is not written: no teamrig version is current'), log);
     assert.equal(await kit.files.read(RECORD), OLDER_RECORD, 'the next session start tries again');
-    await seedKitHome(kit.files, KIT, KIT_VERSION);
-    assert.deepEqual((await startOnEmptyPath(kit, LAUNCHED, userPath)).path, [cliLauncherFolder(KIT)]);
+    await seedKitHome(kit.files, DEFAULT_KIT, KIT_VERSION);
+    assert.deepEqual((await startOnEmptyPath(kit, LAUNCHED, userPath)).path, [cliLauncherFolder(DEFAULT_KIT)]);
   });
 
   it('keeps the folder off the PATH when the kit launcher cannot be read (T5842)', async () => {
     const kit = await oldLauncherKit();
-    const files = new FaultyFiles(kit.files).fail('read', cliLauncherPath(KIT), systemError('EACCES'));
+    const files = new FaultyFiles(kit.files).fail('read', cliLauncherPath(DEFAULT_KIT), systemError('EACCES'));
     assert.deepEqual((await startOnEmptyPath(kit, LAUNCHED, new FakeUserPath(), files)).path, []);
     assert.equal(await kit.files.read(RECORD), OLDER_RECORD);
   });
@@ -884,20 +914,20 @@ describe('hook restore-track: the launcher refresh', () => {
     const kit = await oldLauncherKit();
     const userPath = new FakeUserPath();
     const first = await startOnEmptyPath(kit, LAUNCHED, userPath);
-    const note = cliOnPathNote(cliLauncherFolder(KIT), userPath.where);
+    const note = cliOnPathNote(cliLauncherFolder(DEFAULT_KIT), userPath.where);
     assert.equal(first.stdout.length, 1, first.stdout.join('\n'));
     const reply: unknown = JSON.parse(first.stdout[0] ?? '');
     assert.ok(JSON.stringify(reply).includes(JSON.stringify(note).slice(1, -1)), first.stdout[0]);
     await kit.files.write(RECORD, OLDER_RECORD);
     const later = await startOnEmptyPath(kit, LAUNCHED, userPath);
-    assert.deepEqual([later.path, later.stdout], [[cliLauncherFolder(KIT)], []]);
+    assert.deepEqual([later.path, later.stdout], [[cliLauncherFolder(DEFAULT_KIT)], []]);
   });
 
   it('writes no launcher and no PATH entry at a start of a team that turns cliOnPath off, or whose config cannot be read (T5095)', async () => {
     const off = await oldLauncherKit({ ...TEAM, cliOnPath: { enabled: false } });
     assert.deepEqual(await startOnEmptyPath(off, LAUNCHED), { path: [], launcher: false, stdout: [] });
     assert.equal(await off.files.read(CHECK.path), RESTORE_CHECK_LAUNCHER_SCRIPT, 'the other launchers are still refreshed');
-    const broken = new CliHarness('{ not json');
+    const broken = await new CliHarness('{ not json').atDefaultHome();
     await broken.files.write(RECORD, OLDER_RECORD);
     assert.deepEqual(await startOnEmptyPath(broken, LAUNCHED), { path: [], launcher: false, stdout: [] });
   });
@@ -906,7 +936,7 @@ describe('hook restore-track: the launcher refresh', () => {
     const kit = await oldLauncherKit();
     await track(kit, payload('SessionStart', { source: 'startup' }));
     assert.equal(await kit.files.read(CHECK.path), RESTORE_CHECK_LAUNCHER_SCRIPT);
-    const log = (await kit.files.read(restoreLogPath(KIT))) ?? '';
+    const log = (await kit.files.read(restoreLogPath(DEFAULT_KIT))) ?? '';
     assert.ok(log.includes(` launchers: 0.0.1 -> ${KIT_VERSION}: WRITE ${CHECK.path}\n`), log);
     assert.ok((await kit.files.read(RECORD))?.includes(`"version": "${KIT_VERSION}"`));
     assert.equal((await entryOf(kit))?.state, 'ready', 'the entry is recorded beside the refresh');

@@ -211,6 +211,18 @@ describe('teamrig close', () => {
     }
   });
 
+  it("keeps a tab its launcher alone runs, its record naming an ended Claude Code, since that record's transcript is another run's (T7746)", async () => {
+    const alpha = await runningAlpha();
+    alpha.processes
+      .exit(CLAUDE.pid)
+      .add({ pid: 20, parentPid: 10, name: 'node.exe', commandLine: 'node C:\\kit\\main.js launch alpha --team app' })
+      .add({ pid: 6900, parentPid: 20, name: 'claude.exe', commandLine: 'claude' });
+    const options: RunOptions = { ...alpha.options, memory: new FakeHostMemory().lists([{ pid: 6900, parent: 20, bytes: 900 * MB }]) };
+    const result = await alpha.kit.run(['close', 'alpha', '--yes', '--session', 'lead'], options);
+    assertRefused(result, /alpha \(session alpha\) runs in a tab its start hook recorded nothing of, so its idle time is unknown/);
+    assert.deepEqual(alpha.processes.ends, []);
+  });
+
   it('shows the close of an idle session, then with --yes ends its tab and logs what it freed', async () => {
     const alpha = await runningAlpha();
     const preview = await close(alpha, ['alpha', '--session', 'lead']);

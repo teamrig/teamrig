@@ -148,9 +148,9 @@ export function decideLoginRetry(marker, tab, now, credentialsAt) {
 export function loginHoldsDayStart(marker, credentialsAt) {
     return marker !== undefined && loginExpired(marker) && !(credentialsAt !== undefined && credentialsAt > marker.lastFailAt);
 }
-/** The owner's page for an expiry: `tab` names the tab whose failure claimed it, `clock` the failure's time on the team's clock. */
-export function loginPageText(tab, clock) {
-    return `Claude login expired: ${tab} ended its turn on Login expired at ${clock}. Run /login in any tab; ${KIT_NAME} holds the day-start wakes and retries the stuck tabs once the login works.`;
+/** The owner's page for an expiry: `tab` names the tab whose failure claimed it, `clock` the failure's time on the team's clock, and `hostName` the AI CLI's name. */
+export function loginPageText(tab, clock, hostName) {
+    return `${hostName} login expired: ${tab} ended its turn on Login expired at ${clock}. Run /login in any tab; ${KIT_NAME} holds the day-start wakes and retries the stuck tabs once the login works.`;
 }
 /** The restore log's line for a change's note: `tab` names the tab whose turn end made it. */
 export function loginLogLine(note, tab, marker) {

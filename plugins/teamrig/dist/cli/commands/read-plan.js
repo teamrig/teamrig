@@ -33,26 +33,13 @@ export function planSource(scope) {
     const layout = layoutPaths(kit.paths.events);
     return {
         async parts() {
-            const loaded = await scope.tree();
-            const configs = [...[...loaded.teams.values()].map((other) => other.kit.load.path), ...[...loaded.leftOut.values()].map((load) => load.path)];
-            const teams = treeTeamsOf(loaded, team);
-            const kept = [...loaded.teams.values()].map((other) => other.kit.paths);
             return {
                 document: 'plan',
                 args: [
                     ['team', team],
                     ['owner', scope.owner],
                 ],
-                stamps: [
-                    // A team folder added or removed moves no file the tree read: the folder's own listing tells.
-                    (await runtime.files.list(teamsFolderOf(runtime))).join(','),
-                    ...(await stampsOf(runtime, configs)),
-                    ...(await registerStampsOf(runtime, teams)),
-                    ...(await stampsOf(runtime, teams.map((other) => other.kit.paths.goals))),
-                    ...(await stampsOf(runtime, kept.map((paths) => paths.renames))),
-                    ...(await foldersStampsOf(runtime, kept.flatMap((paths) => [paths.usage, outsideUsageDir(paths.usage)]))),
-                    ...(await weekStampsOf(runtime, snapshotDirOf(config.budget, kit.paths))),
-                ],
+                stamps: await planStampsOf(scope),
             };
         },
         async build() {
@@ -77,11 +64,32 @@ export function planSource(scope) {
     };
 }
 /**
+ * What a document judged in plan order is built from, by its files' stamps: the team folders, every tree team's
+ * config, register, goals and renames, and the metered spend a score's size is read from (planSource says which).
+ */
+export async function planStampsOf(scope) {
+    const { runtime, kit, config } = scope;
+    const loaded = await scope.tree();
+    const configs = [...[...loaded.teams.values()].map((other) => other.kit.load.path), ...[...loaded.leftOut.values()].map((load) => load.path)];
+    const teams = treeTeamsOf(loaded, kit.paths.team);
+    const kept = [...loaded.teams.values()].map((other) => other.kit.paths);
+    return [
+        // A team folder added or removed moves no file the tree read: the folder's own listing tells.
+        (await runtime.files.list(teamsFolderOf(runtime))).join(','),
+        ...(await stampsOf(runtime, configs)),
+        ...(await registerStampsOf(runtime, teams)),
+        ...(await stampsOf(runtime, teams.map((other) => other.kit.paths.goals))),
+        ...(await stampsOf(runtime, kept.map((paths) => paths.renames))),
+        ...(await foldersStampsOf(runtime, kept.flatMap((paths) => [paths.usage, outsideUsageDir(paths.usage)]))),
+        ...(await weekStampsOf(runtime, snapshotDirOf(config.budget, kit.paths))),
+    ];
+}
+/**
  * The tasks of the tree's other registers. One whose archive lost a segment cannot be read, and a plan judged
  * without it would call a task ready whose need there is unfinished: no task is served then, and the problem names
  * the segment as its own team's folder holds it, never the reader's words for it.
  */
-async function elsewhereOf(runtime, loaded, team) {
+export async function elsewhereOf(runtime, loaded, team) {
     try {
         return { tasks: await new TreeTasks(runtime, loaded).elsewhereFor(team), problem: null };
     }
@@ -97,7 +105,7 @@ function segmentNameOf(loaded, path) {
     return holder === undefined ? 'an archive segment of another team' : servedPathOf(holder.kit.paths, path);
 }
 /** What moves when a register of the tree does: its snapshot, its events after it, and its archive's segments by name. */
-async function registerStampsOf(runtime, teams) {
+export async function registerStampsOf(runtime, teams) {
     const stamps = [];
     for (const { kit } of teams) {
         const layout = layoutPaths(kit.paths.events);
@@ -106,7 +114,7 @@ async function registerStampsOf(runtime, teams) {
     return stamps;
 }
 /** Each folder's stamps, as {@link folderStampsOf} takes them, one folder after another. */
-async function foldersStampsOf(runtime, folders) {
+export async function foldersStampsOf(runtime, folders) {
     const stamps = [];
     for (const folder of folders) {
         stamps.push(...(await folderStampsOf(runtime, folder)));

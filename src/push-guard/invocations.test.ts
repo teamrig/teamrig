@@ -397,10 +397,14 @@ describe('findGitInvocations: scripts and shells', () => {
       ['volta run --node 20 git push', [`${CWD}|push|`]],
       ['fnm exec --using 20 git push', [`${CWD}|push|`]],
       ['nvm exec 20 git push', [`${CWD}|push|`]],
+      ['uv run --python 3.12 git push', [`${CWD}|push|`]],
+      ['uv run --directory sub git push origin main', [`${SUB}|push|origin main`]],
+      ['uv --directory sub run bash -c "git push"', [`${SUB}|push|`]],
       ['env -C sub npx git push', [`${SUB}|push|`]],
       ['GIT_CONFIG_COUNT=1 npx git push', [`${CWD}|push||cfg`]],
       ['npm test', []],
       ['npx tsc --noEmit', []],
+      ['uv run pytest -q', []],
     ]);
     const runTime = doubts('npx -c "$CMD"');
     assert.ok(runTime.length > 0, runTime.join());

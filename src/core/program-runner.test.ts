@@ -60,6 +60,14 @@ describe('nodeProgramRunner', () => {
     assert.deepEqual(result.end, { kind: 'exited', code: 4 });
   });
 
+  it('tells the pid of each program it started, and of none that could not start', async () => {
+    const pids: number[] = [];
+    const runner = nodeProgramRunner(LIMIT_MS, undefined, { started: (pid) => pids.push(pid) });
+    const { stdout } = await runner({ program: process.execPath, args: ['-e', 'process.stdout.write(String(process.pid))'] });
+    await assert.rejects(runner({ program: 'teamrig-no-such-program', args: [] }), { code: 'ENOENT' });
+    assert.deepEqual(pids, [Number(stdout)]);
+  });
+
   it('rejects when the program is not there', async () => {
     await assert.rejects(nodeProgramRunner(LIMIT_MS)({ program: 'teamrig-no-such-program', args: [] }), { code: 'ENOENT' });
   });

@@ -63,7 +63,7 @@ function plannedTask(task, tree) {
         next: move === undefined ? null : servedMove(move, tree),
     };
 }
-function servedDue(id, tree) {
+export function servedDue(id, tree) {
     const due = tree.effectiveDue(id);
     return due === undefined ? null : { due: due.due, at: new Date(due.at).toISOString(), from: due.from };
 }
@@ -74,7 +74,7 @@ function rankedOf(place) {
     }
     return place.ranked;
 }
-function servedNeed(id, tree) {
+export function servedNeed(id, tree) {
     const own = tree.task(id);
     if (own !== undefined) {
         return { id, team: null, owner: own.owner, status: own.status };

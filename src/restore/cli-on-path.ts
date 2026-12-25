@@ -1,5 +1,7 @@
 import { chmod } from 'node:fs/promises';
 import type { Files } from '../core/files.ts';
+import { resolveKitHome } from '../core/home.ts';
+import { samePath } from '../core/paths.ts';
 import { cliLauncherFolder, cliShims, shShimPath } from './cli-launcher.ts';
 import { launcherStep, type MachineStep } from './install-plan.ts';
 import type { UserPath } from './user-path.ts';
@@ -12,13 +14,26 @@ export function nodeMarkExecutable(platform: NodeJS.Platform): MarkExecutable {
   return platform === 'win32' ? async () => undefined : (path) => chmod(path, 0o755);
 }
 
-/** What puts `teamrig` on the user's PATH. */
-export interface CliOnPath {
+/** What writes the shims in a kit home's bin folder. */
+export interface CliShimWrites {
   readonly files: Files;
   readonly kitHome: string;
   readonly platform: NodeJS.Platform;
-  readonly userPath: UserPath;
   readonly markExecutable: MarkExecutable;
+}
+
+/** What puts `teamrig` on the user's PATH. */
+export interface CliOnPath extends CliShimWrites {
+  readonly userPath: UserPath;
+}
+
+/**
+ * Whether `kitHome` is the user's default one, `<user home>/.teamrig`, however it is spelled. The user has one PATH
+ * for all kit homes, and off Windows one block in it, so a session start in a home `$TEAMRIG_HOME` moved, such as a
+ * trial's, must not put its own folder there: every terminal would then run that home's teamrig.
+ */
+export function isDefaultKitHome(kitHome: string, userHome: string, platform: NodeJS.Platform): boolean {
+  return samePath(kitHome, resolveKitHome({}, userHome), platform);
 }
 
 /** `step`, which writes `path`, then marks `path` a program. */
@@ -41,15 +56,11 @@ export function cliOnPathNote(folder: string, where: string): string {
 }
 
 /**
- * The steps that make `teamrig` run from any terminal: write each shim missing or out of date in the kit home's bin
- * folder (cli-launcher.ts), the sh shim marked a program, then add that folder to the user's PATH when it lacks it,
- * last. None when all are in place. The shims run the kit launcher `teamrig.mjs` beside them, which only the kit
- * install writes, under its lock (src/kit/hook-launcher.ts syncKitLauncher): a caller takes these steps only once it
- * is there, so the PATH never names a folder with no launcher in it. Terminals open already keep their PATH: only
- * ones opened after the step find `teamrig`.
+ * The steps that write each shim missing or out of date in the kit home's bin folder (cli-launcher.ts), the sh shim
+ * marked a program; none when all are in place.
  */
-export async function cliOnPathSteps(cli: CliOnPath): Promise<MachineStep[]> {
-  const { files, kitHome, platform, userPath, markExecutable } = cli;
+export async function cliShimSteps(cli: CliShimWrites): Promise<MachineStep[]> {
+  const { files, kitHome, platform, markExecutable } = cli;
   const shim = shShimPath(kitHome);
   const perShim = await Promise.all(
     cliShims(kitHome, platform).map(async (launcher) => {
@@ -57,7 +68,19 @@ export async function cliOnPathSteps(cli: CliOnPath): Promise<MachineStep[]> {
       return launcher.path === shim ? written.map((step) => markedStep(step, shim, markExecutable)) : written;
     }),
   );
-  const steps = perShim.flat();
+  return perShim.flat();
+}
+
+/**
+ * The steps that make `teamrig` run from any terminal: the shims' (`cliShimSteps`), then the kit home's bin folder
+ * added to the user's PATH when it lacks it, last. None when all are in place. The shims run the kit launcher
+ * `teamrig.mjs` beside them, which only the kit install writes, under its lock (src/kit/hook-launcher.ts
+ * syncKitLauncher): a caller takes these steps only once it is there, so the PATH never names a folder with no
+ * launcher in it. Terminals open already keep their PATH: only ones opened after the step find `teamrig`.
+ */
+export async function cliOnPathSteps(cli: CliOnPath): Promise<MachineStep[]> {
+  const { kitHome, userPath } = cli;
+  const steps = await cliShimSteps(cli);
   const folder = cliLauncherFolder(kitHome);
   if (!(await userPath.holds(folder))) {
     steps.push({

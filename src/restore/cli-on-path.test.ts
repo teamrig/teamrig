@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { FakeExecutables, FakeUserPath } from '../testing/fake-restore.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { CMD_SHIM_SCRIPT, cliLauncherFolder, cliLauncherPath, cmdShimPath, SH_SHIM_SCRIPT, shShimPath } from './cli-launcher.ts';
-import { cliOnPathSteps, nodeMarkExecutable, type CliOnPath } from './cli-on-path.ts';
+import { cliOnPathSteps, cliShimSteps, isDefaultKitHome, nodeMarkExecutable, type CliOnPath } from './cli-on-path.ts';
 
 const KIT = join('/', 'srv', 'pat', '.teamrig');
 const BIN = cliLauncherFolder(KIT);
@@ -34,6 +34,35 @@ async function takeAll(steps: ReadonlyArray<{ readonly act: () => Promise<void> 
 }
 
 const PATH_LINE = `ADD ${BIN} to the user's PATH (${new FakeUserPath().where}), so terminals opened from now on run teamrig`;
+
+describe('isDefaultKitHome', () => {
+  it('holds for the .teamrig folder of the user home, however it is spelled', () => {
+    // This system's own rules: the default home is joined with its separator, which another platform's rules may not read.
+    for (const kitHome of ['/srv/pat/.teamrig', '/srv/pat/.teamrig/', '/srv/pat/work/../.teamrig']) {
+      assert.equal(isDefaultKitHome(kitHome, '/srv/pat', process.platform), true, kitHome);
+    }
+    assert.equal(isDefaultKitHome('e:/people/PAT/.teamrig', 'E:\\People\\pat', 'win32'), true);
+  });
+
+  it('fails for any other folder, one below the default home or in another user home too', () => {
+    for (const kitHome of ['/tmp/trial', '/srv/pat/.teamrig/trial', '/srv/pat/.teamrig-2', '/srv/pat', '/srv/kim/.teamrig']) {
+      assert.equal(isDefaultKitHome(kitHome, '/srv/pat', process.platform), false, kitHome);
+    }
+    assert.equal(isDefaultKitHome('/srv/pat/.Teamrig', '/srv/pat', 'linux'), false);
+    assert.equal(isDefaultKitHome('D:\\trial', 'E:\\People\\pat', 'win32'), false);
+  });
+});
+
+describe('cliShimSteps', () => {
+  it('writes the shims and takes no PATH step, though the PATH lacks the folder', async () => {
+    const { files, userPath, executables, cli } = worldOf('linux', { [cliLauncherPath(KIT)]: LAUNCHER });
+    const steps = await cliShimSteps(cli);
+    assert.deepEqual(steps.map((step) => step.line), [`WRITE ${shShimPath(KIT)}`]);
+    await takeAll(steps);
+    assert.deepEqual([files.get(shShimPath(KIT)), executables.marked, userPath.folders], [SH_SHIM_SCRIPT, [shShimPath(KIT)], []]);
+    assert.deepEqual(await cliShimSteps(cli), []);
+  });
+});
 
 describe('cliOnPathSteps (T5095)', () => {
   it('writes the sh shim, then adds the bin folder to the PATH last, off Windows', async () => {

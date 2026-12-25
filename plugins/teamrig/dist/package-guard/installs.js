@@ -196,7 +196,11 @@ const MANAGERS = new Map([
     ['yarn', yarnInstall],
     ['bun', bunInstall],
 ]);
+/** The install a program run makes that names a package; undefined for any other run. */
+export function installCallOf(run) {
+    return MANAGERS.get(run.name)?.(run.args);
+}
 /** The installs `command` runs that name a package; see {@link InstallCall}. */
 export function installCallsOf(command, context) {
-    return programsOf(command, context).flatMap((run) => MANAGERS.get(run.name)?.(run.args) ?? []);
+    return programsOf(command, context).flatMap((run) => installCallOf(run) ?? []);
 }

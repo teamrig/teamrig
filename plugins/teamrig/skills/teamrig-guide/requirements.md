@@ -74,7 +74,10 @@ there first keeps its place: on Windows the `Path` value of
 `HKCU\Environment`, elsewhere a marked block in `~/.profile`, and in `~/.bash_profile`, `~/.bashrc` and `~/.zshrc`
 where they exist (`~/.zshrc` always on macOS). A terminal opened before that keeps its old PATH: open a new one. The
 start that adds the folder says so once, to you and the model; the step is logged in `~/.teamrig/restore/restore.log`. A team that sets [cliOnPath.enabled] false writes neither, so an
-entry you removed stays removed; `teamrig doctor` names the folder when it is not on your PATH (`cli-path`). Each change to the plugin raises its version; to take the newest one, follow
+entry you removed stays removed; `teamrig doctor` names the folder when it is not on your PATH (`cli-path`). Only a start in the
+default teamrig home, `.teamrig` in your home folder, touches your PATH: with `$TEAMRIG_HOME` set to another folder, as
+for a trial, a start writes the launchers in that home's `bin` and leaves the PATH as it is; run them by their full
+path, or add the folder yourself. Each change to the plugin raises its version; to take the newest one, follow
 [Updating the plugin](https://github.com/teamrig/teamrig/blob/main/docs/how-it-works.md#updating-the-plugin).
 
 ## Terminals for `teamrig open`

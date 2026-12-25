@@ -128,7 +128,7 @@ export async function idleOpen(args, runtime) {
     const why = reopeningText(step.reopening, teamZone(config, runtime));
     const asks = new WakeAsks(runtime.files, kit.paths.wakeAsks);
     try {
-        const found = await asksNowOf(await asks.read(id), runtime.clock.now(), () => unseenLinesOf(inboxDepsOf(runtime, kit.paths), id), () => seenLinesOf(inboxDepsOf(runtime, kit.paths), id));
+        const found = await asksNowOf(await asks.read(id), runtime.clock.now(), () => unseenLinesOf(inboxDepsOf(runtime, kit.paths), id), (notShownBy) => seenLinesOf(inboxDepsOf(runtime, kit.paths), id, notShownBy));
         // The idle pass runs unattended: a reopened tab never pulls the owner away (T2510).
         const opened = await openSession(runtime, kit, config, roster, { team, id, project, terminal: terminalOf(config, id), asked: false, focus: 'keep', urgent: found.asks });
         const done = { ...act, ...measured, at: runtime.clock.now() };
@@ -139,7 +139,7 @@ export async function idleOpen(args, runtime) {
         return report(runtime, kit, { ...done, outcome: 'done', line: `REOPENED ${label} for ${why}: ${opened.line}${untaken}` });
     }
     catch (error) {
-        // A refusal here is the host's room, read fresh, or the session found running in a Claude Code: the next pass tries again.
+        // A refusal here is the host's room, read fresh, the session found running, or its AI CLI without teamrig's hooks: the next pass tries again.
         const kept = error instanceof RefusedError;
         return report(runtime, kit, { ...act, ...measured, at: runtime.clock.now(), outcome: kept ? 'kept' : 'failed', line: kept ? `KEPT ${label} closed: ${error.message}` : `FAILED to reopen ${label}: ${errorMessage(error)}` });
     }

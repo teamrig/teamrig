@@ -1,6 +1,6 @@
 import { MS_PER_DAY } from "../core/time.js";
 import { isImprovementsDay, waitsForWeeklyBatch } from "../meeting/decision-order.js";
-import { askableSince, asksOwner, isDedicated } from "../register/owner-waits.js";
+import { askableSince, asksOwner, isDedicated, ownerLater } from "../register/owner-waits.js";
 import { taskLabel } from "../register/views.js";
 /**
  * The owner's decisions, asked in batches: a session that needs one sets its task waiting on the owner's decision or
@@ -41,7 +41,11 @@ export function nextBatchTime(now, times) {
 export function decisionBatch(input) {
     const { now, askedAt, improvementsDay } = input;
     const today = isImprovementsDay(now, improvementsDay);
-    const rows = input.registers.flatMap((register) => rowsOf(register, now, today));
+    // A register's tasks may be a one-shot iterator (a map's values): each list below reads them, so they are read once here.
+    const registers = input.registers.map((register) => ({ ...register, tasks: [...register.tasks] }));
+    const rows = registers.flatMap((register) => rowsOf(register, now, today));
+    const dedicated = registers.flatMap(dedicatedOf);
+    const later = registers.flatMap(laterOf);
     const held = rows.filter((row) => row.weekly && !today);
     const batched = rows.filter((row) => !row.weekly || today);
     const asked = (row) => askedAt !== undefined && row.since <= askedAt;
@@ -52,6 +56,8 @@ export function decisionBatch(input) {
         pending: pending.map(waitOf),
         overdue: overdue.map(waitOf),
         weekly: held.map(waitOf),
+        dedicated,
+        later,
         improvementsDay,
         trigger: triggerOf(input, pending, overdue, nextAt),
         nextAt,
@@ -66,14 +72,29 @@ function waitOf(row) {
  */
 export function waitsOfTeams(batch, teams) {
     const held = (wait) => wait.team !== undefined && teams.includes(wait.team);
-    return { ...batch, pending: batch.pending.filter(held), overdue: batch.overdue.filter(held), weekly: batch.weekly.filter(held) };
+    return { ...batch, pending: batch.pending.filter(held), overdue: batch.overdue.filter(held), weekly: batch.weekly.filter(held), dedicated: batch.dedicated.filter(held), later: batch.later.filter(held) };
+}
+/** A register's waits the lead would ask the owner now (asksOwner), split by whether their session is dedicated (isDedicated). */
+function askedOf({ tasks, tree, ownerMarker, requireGate, dedicatedOwners }, dedicated) {
+    return [...tasks].filter((task) => asksOwner(task, ownerMarker, requireGate, tree.context) && isDedicated(task, dedicatedOwners) === dedicated);
+}
+/** A register's waits of its dedicated sessions, in its plan order: what its batch leaves to their own meetings. */
+function dedicatedOf(register) {
+    const { team, tree } = register;
+    return tree.inPlanOrder(askedOf(register, true)).map((task) => ({ task, team, tree }));
+}
+/** A register's waits the owner put off (ownerLater), but those of its dedicated sessions, in its plan order. */
+function laterOf({ team, tasks, tree, ownerMarker, requireGate, dedicatedOwners }) {
+    const putOff = [...tasks].filter((task) => ownerLater(task, ownerMarker, requireGate, tree.context) !== undefined && !isDedicated(task, dedicatedOwners));
+    return tree.inPlanOrder(putOff).map((task) => ({ task, team, tree }));
 }
 /**
  * A register's waits the lead asks the owner now (asksOwner) but those of its dedicated sessions, in its plan order,
  * each with its {@link BatchRow} facts.
  */
-function rowsOf({ team, tasks, tree, ownerMarker, requireGate, focus, dedicatedOwners }, now, today) {
-    const asked = [...tasks].filter((task) => asksOwner(task, ownerMarker, requireGate, tree.context) && !isDedicated(task, dedicatedOwners));
+function rowsOf(register, now, today) {
+    const { team, tree, focus } = register;
+    const asked = askedOf(register, false);
     return tree.inPlanOrder(asked).map((task) => {
         const weekly = waitsForWeeklyBatch(task, tree, focus);
         const since = askableSince(task, tree.context);

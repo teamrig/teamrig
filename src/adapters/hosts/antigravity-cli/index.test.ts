@@ -37,6 +37,7 @@ describe('the Antigravity CLI adapter', () => {
     assert.deepEqual(!isUnsupported(ports.secrets) && ports.secrets.secretFiles(), []);
     assert.equal(ports.statusLine, statusLine);
     assert.equal(isUnsupported(ports.transcripts), false);
+    assert.equal(isUnsupported(ports.transcriptFiles), false);
     assert.equal(isUnsupported(ports.usage), false);
     assert.equal(!isUnsupported(ports.pluginSkills) && ports.pluginSkills.host, 'antigravity-cli');
     assert.equal(isUnsupported(ports.moveFiles), false);

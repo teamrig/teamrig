@@ -1,7 +1,7 @@
 import type { CloseReason, IssueTarget } from '../plugin-api/index.ts';
 import type { Filing, ImportListWorld, Listing, TrackerReadsWorld, TrackerWorld, WorldIssue } from '../conformance/index.ts';
 import type { GhRequest, GhResult, GhRunner } from '../adapters/connectors/github/gh.ts';
-import { CLOSED_ISSUES_QUERY, ISSUE_PAGE_SIZE, OPEN_ISSUES_QUERY } from '../adapters/connectors/github/queries.ts';
+import { LIST_PAGE_SIZE, LIST_QUERIES } from '../adapters/connectors/github/queries.ts';
 
 /** One issue as the GitHub REST API holds it. */
 interface GitHubIssue {
@@ -190,12 +190,12 @@ export class GitHubWorld implements GhRunner {
 
   /**
    * The import list contract's view of this repository: issues a person files by hand, a closed one on its day
-   * (closed at noon UTC, its last change then too), read back a GraphQL page of ISSUE_PAGE_SIZE at a time.
+   * (closed at noon UTC, its last change then too), read back a GraphQL page of LIST_PAGE_SIZE at a time.
    */
   importWorld(): ImportListWorld {
     return {
       repo: this.repo,
-      pageSize: ISSUE_PAGE_SIZE,
+      pageSize: LIST_PAGE_SIZE,
       file: (listing: Listing) => {
         const target = this.file(listing.title, listing.body, listing.labels ?? []);
         const held = this.issues.get(target.number);
@@ -245,17 +245,18 @@ export class GitHubWorld implements GhRunner {
   private issuePage(fields: readonly [string, string][], args: readonly string[]): GhResult {
     const [query] = valuesOf(fields, 'query');
     const [owner = '', name = '', after, since] = ['owner', 'name', 'after', 'since'].map((key) => valuesOf(fields, key)[0]);
-    const open = query === OPEN_ISSUES_QUERY;
-    if (!open && query !== CLOSED_ISSUES_QUERY) {
+    const list = LIST_QUERIES.find(({ text }) => text === query);
+    if (list === undefined) {
       return this.unknown(args);
     }
     if (`${owner}/${name}` !== this.repo) {
       return { end: { kind: 'exited', code: 1 }, stdout: '', stderr: `GraphQL: Could not resolve to a Repository with the name '${owner}/${name}'. (repository)` };
     }
+    const open = list.state === 'open';
     const wanted = [...this.issues].filter(([, issue]) => (open ? issue.state === 'open' : issue.state === 'closed' && (since === undefined || (issue.closedAt ?? '') >= since)));
     const ordered = open ? wanted : wanted.sort(([, a], [, b]) => (b.closedAt ?? '').localeCompare(a.closedAt ?? ''));
     const start = after === undefined ? 0 : Number(after);
-    const end = start + ISSUE_PAGE_SIZE;
+    const end = start + list.size;
     const more = end < ordered.length;
     return ok({
       data: {
@@ -286,7 +287,7 @@ export class GitHubWorld implements GhRunner {
       author: { __typename: 'User', login: 'ana' },
       labels: { nodes: issue.labels.map((label) => ({ name: label })) },
       assignees: { nodes: issue.assignees.map((login) => ({ login })) },
-      timelineItems: { nodes: [] },
+      timelineItems: { totalCount: 0, nodes: [] },
       comments: { nodes: [] },
       closedByPullRequestsReferences: { totalCount: 0 },
     };

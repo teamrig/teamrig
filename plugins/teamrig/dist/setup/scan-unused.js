@@ -1,11 +1,15 @@
+import { posix } from 'node:path';
 import { tokensOf } from "./scan-finding.js";
 import { outermostFolders, projectUse } from "./scan-usage.js";
 export const BYTES_PER_MB = 1024 * 1024;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** An entry used only in other projects names up to this many of the folders it was used in. */
 const FOLDERS_SHOWN = 2;
-const SKILLS = { elsewhere: 'other-project-skill', folder: '.claude/skills' };
-const AGENTS = { elsewhere: 'other-project-agent', folder: '.claude/agents' };
+/** The relative path of a project-scoped host folder (e.g. `.claude/skills` or `.agents/skills`), POSIX-formatted. */
+function projectFolder(project, folder) {
+    const rel = posix.relative(project.replaceAll('\\', '/'), folder.replaceAll('\\', '/'));
+    return rel === '' ? folder.replaceAll('\\', '/') : rel;
+}
 /** The days the transcripts read cover: all --days of them, else the newest ones read before the bound. */
 function windowOf(scan, at) {
     return scan.usage.unread === 0 ? `${at.days} day(s)` : `the newest ${((at.now - scan.usage.since) / DAY_MS).toFixed(1)} day(s)`;
@@ -113,7 +117,9 @@ export function unusedSection(scan, at, show) {
     const skills = oldSkills.filter((skill) => !ranIn(rows.get(skill.name), at.days));
     const agents = notUsedAgents.filter(isOld);
     const here = projectUse(usage, at.project, at.paths);
-    const elsewhere = [...usedElsewhere(SKILLS, context.skills, usage.skills, here.skills), ...usedElsewhere(AGENTS, context.agents, usage.agents, here.agents)];
+    const skillsKind = { elsewhere: 'other-project-skill', folder: projectFolder(at.project, at.paths.projectSkills(at.project)) };
+    const agentsKind = { elsewhere: 'other-project-agent', folder: projectFolder(at.project, at.paths.projectAgents(at.project)) };
+    const elsewhere = [...usedElsewhere(skillsKind, context.skills, usage.skills, here.skills), ...usedElsewhere(agentsKind, context.agents, usage.agents, here.agents)];
     const moved = here.transcripts === 0 ? [] : elsewhere;
     const doctorOnly = doctorOnlyFindings(scan, at);
     const tally = {
@@ -133,6 +139,6 @@ export function unusedSection(scan, at, show) {
             ...unusedAgentFindings(agents, window, show),
             ...moved.map((one) => elsewhereFinding(one, window, show)),
         ],
-        skills: new Set([...skills, ...moved.filter((one) => one.kind === SKILLS).map((one) => one.entry)]),
+        skills: new Set([...skills, ...moved.filter((one) => one.kind === skillsKind).map((one) => one.entry)]),
     };
 }

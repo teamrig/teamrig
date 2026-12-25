@@ -351,6 +351,14 @@ export interface PackageGuardConfig {
   readonly cooldownDays: number;
 }
 
+/** The licenses a package may come under: the team's own changes to the built-in list (package-guard/licenses.ts). */
+export interface LicensesConfig {
+  /** License names added to the built-in list, in order; a leading `!` takes one off it. */
+  readonly allow: readonly string[];
+  /** Why one exact `name@version` with a missing or odd license is taken all the same. */
+  readonly packages: Readonly<Record<string, string>>;
+}
+
 /**
  * An install the guard cannot vet (`npm install`, `pnpm add`, `yarn add`, `bun add` and their updates): a range or a
  * bare update rather than an exact version or tag, a git or URL source, or a version published fewer than
@@ -1361,7 +1369,7 @@ export interface QueueConfig {
    * one is cut short; a longer step runs without --small.
    */
   readonly smallMaxRunMinutes: number;
-  /** A queued step is refused once its line for the host lock has not moved for this many minutes: no step ahead of it, holding the lock or sharing the host ended meanwhile. */
+  /** A queued step is refused once its line for the host lock has not moved for this many minutes: no step ahead of it, holding the lock or sharing the host ended meanwhile, and none runs on the host then. 0 refuses it at once. */
   readonly waitMinutes: number;
   /**
    * While a queued step runs, its process tree's memory and the host's free memory are sampled this often, for its
@@ -2360,6 +2368,7 @@ export interface KitConfig {
   readonly changes: ChangesConfig;
   readonly pushGuard: PushGuardConfig;
   readonly packageGuard: PackageGuardConfig;
+  readonly licenses: LicensesConfig;
   readonly commitGuard: CommitGuardConfig;
   readonly prompts: PromptsConfig;
   /** Refuses a call that would print a secret file, the environment or a secret variable, or whose line holds a secret as text (hook-secret-guard). */
@@ -2410,9 +2419,10 @@ export interface KitConfig {
   readonly pickerGuard: { readonly enabled: boolean };
   /**
    * Puts `teamrig` on the user's PATH: a session start of the team writes the launchers in the kit home's bin folder
-   * and adds that folder to the user's PATH (src/restore/cli-on-path.ts, T5095). On by default: the CLI a team's
-   * docs name must run in any terminal. Off: a session of the team writes neither, so an entry the user removed stays
-   * removed through each new version; a session of another team, or of none, still writes them.
+   * and, in the default kit home, adds that folder to the user's PATH (src/restore/cli-on-path.ts, T5095). On by
+   * default: the CLI a team's docs name must run in any terminal. Off: a session of the team writes neither, so an
+   * entry the user removed stays removed through each new version; a session of another team, or of none, still
+   * writes them.
    */
   readonly cliOnPath: { readonly enabled: boolean };
   readonly autoUpdate: AutoUpdateConfig;

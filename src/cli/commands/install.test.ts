@@ -139,7 +139,12 @@ const BY_HAND = [
   '    4. open a new terminal: one opened before this install keeps the PATH it had, without teamrig',
 ];
 const PREVIEW_HAND_OFF = ['STEP hand-off', "  PREVIEW the install's own checks run once it has written, each problem named with its fix", ...BY_HAND];
-const DEFAULT_HAND_OFF = ['STEP hand-off', '  MISSING no teamrig on PATH; fix: start a new session of a host with the teamrig plugin enabled', ...BY_HAND];
+/** The hand-off of a run in `KIT_HOME`, which is not the default kit home. */
+const DEFAULT_HAND_OFF = [
+  'STEP hand-off',
+  "  MISSING no teamrig on PATH; fix: start a new session of a host with the teamrig plugin enabled; a session start adds only the default kit home's folder to your PATH, so for a terminal of your own follow teamrig doctor's cli-path finding",
+  ...BY_HAND,
+];
 const SKIPPED_HAND_OFF = ['STEP hand-off', '  SKIPPED the hand-off: it runs on the kit, whose step failed'];
 const PREVIEW_SELF_CHECK = ['STEP self-check', '  PREVIEW the self-check reads back what the install wrote: the kit home, your PATH and teamrig in each AI CLI'];
 const OK_SELF_CHECK = ['STEP self-check', '  OK teamrig is set up: the kit home runs it, your PATH holds it and each AI CLI here loads it'];
@@ -398,7 +403,17 @@ describe('teamrig install', () => {
     const result = await run(kit, ['--host', 'claude-code', '--yes']);
     assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
     const unknown = await run(kit, ['--host', 'nope', '--yes']);
-    assert.notEqual(unknown.code, EXIT.ok);
+    assert.equal(unknown.code, EXIT.refused);
+    assert.deepEqual(unknown.stdout, ['REFUSED teamrig install: --host nope names no AI CLI teamrig ships an adapter for (it ships: claude-code)']);
+  });
+
+  it("takes an AI CLI's adapter id and its short name alike, as the published Codex line named it (T7714)", async () => {
+    const shippedHosts = await loadShippedHosts(hostDeps().run);
+    const byId = await run(await machine(), ['--host', 'codex-cli'], { shippedHosts, interactive: false });
+    const byShortName = await run(await machine(), ['--host', 'codex'], { shippedHosts, interactive: false });
+    assert.equal(byId.code, EXIT.ok, byId.stdout.join('\n'));
+    assert.ok(stepLines(byId.stdout, 'hosts').some((line) => line.includes('Codex CLI')), byId.stdout.join('\n'));
+    assert.deepEqual(byShortName, byId);
   });
 
   it("asks the person a yes in their own terminal after the preview, and writes on a typed y", async () => {

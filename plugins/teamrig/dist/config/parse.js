@@ -21,12 +21,12 @@ import { PREFIX_PATTERN } from "../readonly-shell/rules.js";
 import { CORE_RULE_KEYS, isCoreRuleKey } from "../rules/keys.js";
 import { isNeedKind, NEED_KINDS } from "../tabs/need-kind.js";
 import { isNoticeKind, NOTICE_KINDS } from "../chat/kind.js";
-import { DEFAULT_ALERTS, DEFAULT_BUDGET, DEFAULT_BURST, DEFAULT_RUSH, DEFAULT_REPLIES, DEFAULT_COMMITS, DEFAULT_CONTEXT_FILES, DEFAULT_MEMORY, DEFAULT_FREEZES, DEFAULT_DECISIONS, DEFAULT_DELIVERY_WAIT, DEFAULT_CHECK_TIMEOUT_SECONDS, DEFAULT_PASS_ENV, DEFAULT_GITHUB, DEFAULT_SYNC, DEFAULT_ISSUE_FIELDS, DEFAULT_QUEUE, DEFAULT_HIRING, DEFAULT_EXEC, DEFAULT_CHANGES, DEFAULT_LEVELS, DEFAULT_LOCK, DEFAULT_LEAD_BOUNDARY, DEFAULT_TURN_LOG, DEFAULT_NEEDS_YOU, DEFAULT_CHAT, DEFAULT_MEETING_NOTICES, DEFAULT_LOOPS, DEFAULT_MERGE_REMOTE, DEFAULT_MERGE_CHECKS, DEFAULT_MESSAGES, DEFAULT_HEADROOM, DEFAULT_IDLE, DEFAULT_OPEN, DEFAULT_OWNER_GATES, DEFAULT_PLUGIN_DIRS, DEFAULT_SECURITY_GATES, DEFAULT_HOSTS, DEFAULT_COMMIT_GUARD, DEFAULT_DB_WRITE_GUARD, DEFAULT_SECRET_GUARD, DEFAULT_PUBLIC_TEXT, DEFAULT_PACKAGE_GUARD, DEFAULT_PERMISSIONS, DEFAULT_POLICY, DEFAULT_PROMPTS, DEFAULT_PUSH_GUARD, DEFAULT_READONLY_SHELL, DEFAULT_REFRESH, DEFAULT_REGISTER, DEFAULT_SCALE_OUT, DEFAULT_SESSION_SHARE, DEFAULT_SKILLS, DEFAULT_STATUS_LINE, DEFAULT_PRIORITIES, DEFAULT_STACK_CHECK, DEFAULT_STEPS, DEFAULT_TESTS, DEFAULT_WAKE, DEFAULT_STABLE_PERIODS, DEFAULT_BRANCHES, DEFAULT_MEETING, QUEUE_TTL_MARGIN_MINUTES, DEFAULT_UI, DEFAULT_OWNER, } from "./defaults.js";
+import { DEFAULT_ALERTS, DEFAULT_BUDGET, DEFAULT_BURST, DEFAULT_RUSH, DEFAULT_REPLIES, DEFAULT_COMMITS, DEFAULT_CONTEXT_FILES, DEFAULT_MEMORY, DEFAULT_FREEZES, DEFAULT_DECISIONS, DEFAULT_DELIVERY_WAIT, DEFAULT_CHECK_TIMEOUT_SECONDS, DEFAULT_PASS_ENV, DEFAULT_GITHUB, DEFAULT_SYNC, DEFAULT_ISSUE_FIELDS, DEFAULT_QUEUE, DEFAULT_HIRING, DEFAULT_EXEC, DEFAULT_CHANGES, DEFAULT_LEVELS, DEFAULT_LICENSES, DEFAULT_LOCK, DEFAULT_LEAD_BOUNDARY, DEFAULT_TURN_LOG, DEFAULT_NEEDS_YOU, DEFAULT_CHAT, DEFAULT_MEETING_NOTICES, DEFAULT_LOOPS, DEFAULT_MERGE_REMOTE, DEFAULT_MERGE_CHECKS, DEFAULT_MESSAGES, DEFAULT_HEADROOM, DEFAULT_IDLE, DEFAULT_OPEN, DEFAULT_OWNER_GATES, DEFAULT_PLUGIN_DIRS, DEFAULT_SECURITY_GATES, DEFAULT_HOSTS, DEFAULT_COMMIT_GUARD, DEFAULT_DB_WRITE_GUARD, DEFAULT_SECRET_GUARD, DEFAULT_PUBLIC_TEXT, DEFAULT_PACKAGE_GUARD, DEFAULT_PERMISSIONS, DEFAULT_POLICY, DEFAULT_PROMPTS, DEFAULT_PUSH_GUARD, DEFAULT_READONLY_SHELL, DEFAULT_REFRESH, DEFAULT_REGISTER, DEFAULT_SCALE_OUT, DEFAULT_SESSION_SHARE, DEFAULT_SKILLS, DEFAULT_STATUS_LINE, DEFAULT_PRIORITIES, DEFAULT_STACK_CHECK, DEFAULT_STEPS, DEFAULT_TESTS, DEFAULT_WAKE, DEFAULT_STABLE_PERIODS, DEFAULT_BRANCHES, DEFAULT_MEETING, QUEUE_TTL_MARGIN_MINUTES, DEFAULT_UI, DEFAULT_OWNER, } from "./defaults.js";
 import { OWNER_PROOF_ADAPTERS, isOwnerProofAdapterId } from "../owner-proof/port.js";
 import { SIGNATURE_ALGORITHMS, isSignatureAlgorithm, pinKeyProblem } from "../owner-proof/pin.js";
 import { isApprovalWord, isEffort, isModel, isSandboxName, isTerminalName } from "./launch.js";
 import { overlayKeyOf } from "../overlay/key-name.js";
-import { APPLY_FLAG_PATTERN, BUDGET_ACCOUNT_MAX_LENGTH, CLIENT_RECEIVER_PATTERN, CONNECTOR_LIMITS, CHAT_LIMITS, CONFIG_LIMITS, DB_PROGRAM_NAME_PATTERN, DB_WRITE_ENTRYPOINT_LIMITS, DB_WRITE_NAME_LIMITS, GITHUB_LABEL_MAX_LENGTH, ISSUE_FIELD_NAME_MAX_LENGTH, MEETING_COLOUR_PATTERN, MEETING_HELD_TEXT_MAX_LENGTH, NODE_MODULE_PATTERN, REVIEW_PATH_LIMITS, RULE_CONFLICT_LIMITS, SERVICE_ROLE_LIMITS, TERMINAL_HOST_LIMITS, } from "./limits.js";
+import { APPLY_FLAG_PATTERN, BUDGET_ACCOUNT_MAX_LENGTH, CLIENT_RECEIVER_PATTERN, CONNECTOR_LIMITS, CHAT_LIMITS, CONFIG_LIMITS, DB_PROGRAM_NAME_PATTERN, DB_WRITE_ENTRYPOINT_LIMITS, DB_WRITE_NAME_LIMITS, GITHUB_LABEL_MAX_LENGTH, ISSUE_FIELD_NAME_MAX_LENGTH, LICENSE_LIMITS, MEETING_COLOUR_PATTERN, MEETING_HELD_TEXT_MAX_LENGTH, NODE_MODULE_PATTERN, REVIEW_PATH_LIMITS, RULE_CONFLICT_LIMITS, SERVICE_ROLE_LIMITS, TERMINAL_HOST_LIMITS, } from "./limits.js";
 import { HIRE_CAP_DROPPED, IDLE_RETIRE_DROPPED, LARGE_WINDOW_DROPPED } from "./migrate.js";
 import { ConfigReader, describe, isValidRegex, shortLine } from "./reader.js";
 import { splitAreaGlob } from "./areas.js";
@@ -435,6 +435,7 @@ export function parseConfig(raw, above) {
             sensitivePaths: read.stringList(pushGuard, 'sensitivePaths', 'pushGuard', DEFAULT_PUSH_GUARD.sensitivePaths, shortLine(CONFIG_LIMITS.sensitivePaths.maxLength), CONFIG_LIMITS.sensitivePaths.maxItems),
         },
         packageGuard: parsePackageGuard(read, read.section(raw, 'packageGuard', '')),
+        licenses: parseLicenses(read, read.section(raw, 'licenses', '')),
         commitGuard: { skipHooks: parseSkipHooks(read, read.section(raw, 'commitGuard', '')) },
         prompts: parsePrompts(read, read.section(raw, 'prompts', '')),
         secretGuard: parseSecretGuard(read, read.section(raw, 'secretGuard', '')),
@@ -1209,7 +1210,7 @@ const isBranchTypeText = (type) => (isBranchType(type) ? undefined : 'expected a
  */
 function parseBranches(read, raw) {
     const path = 'delivery.branches';
-    const typePatterns = parseBranchMap(read, read.section(raw, 'typePatterns', path), `${path}.typePatterns`, isBranchTypeText, isBranchPattern);
+    const typePatterns = parseStringMap(read, read.section(raw, 'typePatterns', path), `${path}.typePatterns`, isBranchTypeText, isBranchPattern);
     const itemTypes = { ...DEFAULT_BRANCHES.itemTypes };
     for (const [itemType, value] of Object.entries(read.section(raw, 'itemTypes', path))) {
         const itemPath = `${path}.itemTypes.${itemType}`;
@@ -1223,13 +1224,13 @@ function parseBranches(read, raw) {
         pattern: read.string(raw, 'pattern', path, DEFAULT_BRANCHES.pattern, isBranchPattern),
         typePatterns,
         itemTypes,
-        classes: parseBranchMap(read, read.section(raw, 'classes', path), `${path}.classes`, isWorkClassName, isBranchTypeText),
+        classes: parseStringMap(read, read.section(raw, 'classes', path), `${path}.classes`, isWorkClassName, isBranchTypeText),
         slugMax: read.integer(raw, 'slugMax', path, DEFAULT_BRANCHES.slugMax, CONFIG_LIMITS.branchSlugMax),
         enforce: read.boolean(raw, 'enforce', path, DEFAULT_BRANCHES.enforce),
     };
 }
 /** A map of string values, each key and value checked; a bad entry is reported and left out. */
-function parseBranchMap(read, raw, path, keyCheck, valueCheck) {
+function parseStringMap(read, raw, path, keyCheck, valueCheck) {
     const entries = {};
     for (const [key, value] of Object.entries(raw)) {
         const itemPath = `${path}.${key}`;
@@ -2245,6 +2246,27 @@ function parsePackageGuard(read, raw) {
         adHocRunners: isAdHocRunners(adHocRunners) ? adHocRunners : defaults.adHocRunners,
         installs: isPackageInstalls(installs) ? installs : defaults.installs,
         cooldownDays: read.integer(raw, 'cooldownDays', path, defaults.cooldownDays, CONFIG_LIMITS.packageCooldownDays),
+    };
+}
+/** A license name `licenses.allow` adds, or takes off with a `!`. UNLICENSED is no license, so listing it is a mistake, often for Unlicense. */
+const isLicenseName = (value) => {
+    if (/^!?unlicensed$/i.test(value)) {
+        return 'UNLICENSED grants no right to use a package, so it cannot be listed (the public domain license is Unlicense)';
+    }
+    return LICENSE_LIMITS.namePattern.test(value) ? undefined : 'expected one SPDX license name, such as MPL-2.0 or Apache-2.0 WITH LLVM-exception, with a leading ! to take it off the list';
+};
+const isExactPackage = (value) => (LICENSE_LIMITS.packagePattern.test(value) ? undefined : 'expected an exact name@version, such as left-pad@1.3.0');
+function parseLicenses(read, raw) {
+    const { maxItems, maxLength } = CONFIG_LIMITS.licenseAllow;
+    const packages = read.section(raw, 'packages', 'licenses');
+    const count = Object.keys(packages).length;
+    const tooMany = count > LICENSE_LIMITS.maxPackages;
+    if (tooMany) {
+        read.report('licenses.packages', `names ${count} packages; at most ${LICENSE_LIMITS.maxPackages}`);
+    }
+    return {
+        allow: read.stringList(raw, 'allow', 'licenses', DEFAULT_LICENSES.allow, shortLine(maxLength, isLicenseName), maxItems),
+        packages: tooMany ? DEFAULT_LICENSES.packages : parseStringMap(read, packages, 'licenses.packages', isExactPackage, shortLine(LICENSE_LIMITS.reasonMaxLength)),
     };
 }
 function parseSkipHooks(read, raw) {

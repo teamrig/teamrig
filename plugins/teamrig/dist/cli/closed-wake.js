@@ -5,8 +5,8 @@ import { fileLockOf } from "./file-locks.js";
 import { readIdlePassState } from "./idle-pass-check.js";
 import { formatIdlePassState, IDLE_ACT_HOLD_MS, IDLE_PASS_EVERY_MS } from "./idle-pass-log.js";
 import { closedOf, SessionLog } from "../sessions/log.js";
-import { measureSessions, runningPlaces } from "../sessions/measure.js";
 import { SessionRecordStore } from "../sessions/record.js";
+import { launchedTabRuns, runsIn, sessionPlacesOf } from "./session-places.js";
 /**
  * After a wake ask was posted for `id` on the team of `kit`: starts the reopen of a session teamrig closed, as one
  * pass would, or says why it stays closed. A reopen that cannot start is `closed` with why; it never throws.
@@ -75,8 +75,11 @@ async function startReopenOnce(runtime, kit, config, id, folder) {
     });
 }
 /**
- * Whether teamrig closed `id`, so no tab of it takes a wake ask: its session log's newest record is a close, and no
- * tab of it was started by hand since (its session record is newer), as the closed-send hold reads it.
+ * Whether teamrig closed `id`, so no tab of it takes a wake ask: its session log's newest record is a close, no tab
+ * of it was started by hand since (its session record is newer), as the closed-send hold reads it, and no tab of it
+ * runs by its launcher (`launchedTabRuns`): a restore reopens a closed session's tab, and its start hook may write no
+ * record, so a wake read it closed and started a second reopen beside it (T7746). Only a session its log and record
+ * call closed pays for that process listing.
  */
 export async function closedByTeamrig(runtime, kit, id) {
     try {
@@ -85,7 +88,8 @@ export async function closedByTeamrig(runtime, kit, id) {
             return false;
         }
         const started = await new SessionRecordStore(runtime.files, kit.paths).read(id);
-        return started === undefined || Date.parse(started.at) <= Date.parse(closed.at);
+        const recordSaysClosed = started === undefined || Date.parse(started.at) <= Date.parse(closed.at);
+        return recordSaysClosed && !(await launchedTabRuns(runtime, { session: id, team: kit.paths.team }));
     }
     catch {
         return false;
@@ -97,19 +101,18 @@ export async function closedByTeamrig(runtime, kit, id) {
  * no process of it runs now, though teamrig did not close it, so the idle pass never reopens it and its wake check is
  * not there to take a wake ask. Never away when it never started, or when the host's processes cannot be listed, as
  * nothing then tells it from a running one; never throws. `idsOf` is read only for a session that may be away, since
- * a later record of another session on the same process (a /clear that bound the tab to it) takes that process.
+ * a later record of another session on the same process (a /clear that bound the tab to it) takes that process. A
+ * tab its launcher runs counts as running though its record names an ended process (`sessionPlacesOf`, T7746).
  */
 export async function awayFromTeamrig(runtime, kit, idsOf, id) {
     try {
-        const store = new SessionRecordStore(runtime.files, kit.paths);
-        const record = await store.read(id);
+        const record = await new SessionRecordStore(runtime.files, kit.paths).read(id);
         if (record === undefined || record.host !== undefined) {
             return false;
         }
         const ids = await idsOf();
-        const records = await store.readEach(ids.includes(id) ? ids : [...ids, id]);
-        const rows = await runtime.memory.processes();
-        return rows !== undefined && !runningPlaces(measureSessions(records, rows)).some((place) => place.id === id);
+        const found = await sessionPlacesOf(runtime, kit.paths, ids.includes(id) ? ids : [...ids, id]);
+        return found !== undefined && !runsIn(found.places, id);
     }
     catch {
         return false;

@@ -34,7 +34,7 @@ import { loadTree, type TreeTeam } from '../tree.ts';
 import { handStep, hostExit, hostSessionArg, effortFlag, encodedPromptFlag, homeArgs, homeRuntimeOf, hostProgramOf, openSessionTab, runHostInTab, stepFlagsOf, tabScriptOf, terminalFlag } from './open.ts';
 
 /** The title of the tab `restore check` opens for the restore. */
-export const RESTORE_TAB_TITLE = 'Restore Claude sessions';
+export const RESTORE_TAB_TITLE = 'Restore AI CLI sessions';
 /** How long the restore's own tab stays once it reopened every session: the last one starts meanwhile. */
 export const TAB_SETTLE_MS = 2_000;
 /** How long the restore's own tab stays when it reopened nothing or something failed, so its lines can be read. */
@@ -342,7 +342,7 @@ export async function restoreCheck(args: ParsedArgs, runtime: CliRuntime): Promi
   const outcome = await openTab(tabOpenerOf(runtime), terminal ?? 'auto', { title: RESTORE_TAB_TITLE, folder: runtime.userHome, argv, window: undefined, focus: 'keep' });
   if (outcome.kind === 'opened') {
     await restoreLogOf(homeRuntime)(`check: opened the restore tab; ${openedWords(outcome)}`);
-    runtime.out.stdout(`OPENED the restore of ${count} Claude Code session${count === 1 ? '' : 's'} in a new ${outcome.label}`);
+    runtime.out.stdout(`OPENED the restore of ${count} AI CLI session${count === 1 ? '' : 's'} in a new ${outcome.label}`);
     return EXIT.ok;
   }
   const shell = runtime.platform === 'win32' ? ' in PowerShell' : '';

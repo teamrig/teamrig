@@ -8,9 +8,11 @@ import { type RepoProfile, slugOf } from '../ship/repos.ts';
  * - `light`: the pre-push checks of a repo whose main merges on GitHub's required checks (the `ci` gate): the
  *   scrubs, the commit checks, the typecheck, the compile, the plugin's tests and the docs' checks, about
  *   45 s. The whole suite, the dist checks, the fresh install and the kit gate are left to CI, which runs them on
- *   every OS. Every check runs instead when a changed file is part of the gate itself (local-checks.ts `gateChanges`, #1825).
+ *   every OS. When a changed file is part of the gate itself (local-checks.ts `gateChanges`, #1825), the gate's specs
+ *   run too (gate-specs.ts, T7839).
  * - `short`: the commit checks (scrub, DCO sign-off, size rule, subjects), the typecheck and the changed files' specs;
- *   every check when a changed file is part of the gate itself (local-checks.ts `gateChanges`, T4080). It is for a
+ *   when a changed file is part of the gate itself (local-checks.ts `gateChanges`, T4080), also the build, the gate's
+ *   specs and, for a change of the build's inputs, the plugin's tests (local-checks.ts `gateChecks`, T7839). It is for a
  *   branch of a repo whose main merges only on GitHub's required checks (repos.json `"mergeChecks": "changed"`), which
  *   run the whole suite on the pull request.
  * A light or short proof's record lives apart, in `light/` or `short/`, so no reader of a pass record (a full proof,

@@ -14,6 +14,7 @@ import {
   postLine,
   readInbox,
   readSinceOf,
+  seenLinesOf,
   senderOf,
   unseenLinesOf,
   type InboxDeps,
@@ -131,9 +132,26 @@ describe('inboxStatus', () => {
   });
 });
 
-describe('unseenLinesOf', () => {
-  const hashes = (lines: readonly (string | undefined)[]) => new Set(lines.map((line) => lineHash(line ?? '')));
+const hashes = (lines: readonly (string | undefined)[]) => new Set(lines.map((line) => lineHash(line ?? '')));
 
+describe('seenLinesOf', () => {
+  it('holds the lines read or shown, and with a time only those not yet shown by then, read since or not', async () => {
+    const { deps } = setup({ [`${DIR}/alpha.md`]: LINES.join('\n'), [SHOWN]: shownLine('alpha', LINES[0] ?? '', 1, SESSION) });
+    const at = (minutes: number): number => NOW.getTime() + minutes * 60_000;
+    await deps.shown.append({ v: 1, area: 'alpha', line: 2, at: new Date(at(1)).toISOString(), hostSession: SESSION, lastLineHash: lineHash(LINES[1] ?? '') });
+    assert.deepEqual(await seenLinesOf(deps, 'alpha'), hashes(LINES.slice(0, 2)));
+    assert.deepEqual(await seenLinesOf(deps, 'alpha', at(0) - 1), hashes(LINES.slice(0, 2)), 'none was shown before');
+    assert.deepEqual(await seenLinesOf(deps, 'alpha', at(0)), hashes([LINES[1]]), 'a line shown at the time itself was shown by then');
+    assert.deepEqual(await seenLinesOf(deps, 'alpha', at(1)), new Set());
+
+    await readInbox(deps, { area: 'alpha', hostSession: SESSION, now: new Date(at(2)) });
+    assert.deepEqual(await seenLinesOf(deps, 'alpha'), hashes(LINES));
+    assert.deepEqual(await seenLinesOf(deps, 'alpha', at(1)), hashes([LINES[2]]), 'reading shows no line a prompt had shown, so it stays out');
+    assert.deepEqual(await seenLinesOf(deps, 'charlie', at(1)), new Set(), 'no inbox');
+  });
+});
+
+describe('unseenLinesOf', () => {
   it('holds the hashes of the unread lines no prompt has shown, and none for an area without an inbox', async () => {
     const { deps } = setup({ [`${DIR}/alpha.md`]: LINES.join('\n') });
     assert.deepEqual(await unseenLinesOf(deps, 'alpha'), hashes(LINES));

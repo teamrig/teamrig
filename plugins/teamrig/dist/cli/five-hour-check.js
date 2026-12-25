@@ -1,4 +1,4 @@
-import { fiveHourForecast } from "../budget/five-hour-forecast.js";
+import { fiveHourForecast, fiveHourWarns } from "../budget/five-hour-forecast.js";
 import { readFolderFiveHour } from "../budget/five-hour-summary.js";
 import { formatPct } from "../budget/format.js";
 /** The warning's flag line: where the window stands, how fast it rises once a rate can be read, and what 100% costs. */
@@ -23,7 +23,7 @@ export async function fiveHourWarnings(files, dir, budget, zone, now) {
         return [];
     }
     const forecast = fiveHourForecast(fold);
-    if (fold.usedPct < budget.fiveHourWarnPct && forecast?.fullAt === undefined) {
+    if (!fiveHourWarns(fold, forecast, budget)) {
         return [];
     }
     return [{ key: `five-hour ${fold.resetsAt}`, source: 'the five-hour check [budget.fiveHourWarnPct]', text: fiveHourText(fold, forecast, zone) }];

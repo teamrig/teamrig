@@ -7,10 +7,10 @@ import { fileLockOf } from './file-locks.ts';
 import { readIdlePassState } from './idle-pass-check.ts';
 import { formatIdlePassState, IDLE_ACT_HOLD_MS, IDLE_PASS_EVERY_MS, type IdlePassState } from './idle-pass-log.ts';
 import { closedOf, SessionLog } from '../sessions/log.ts';
-import { measureSessions, runningPlaces } from '../sessions/measure.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
 import type { Kit } from './kit.ts';
 import type { CliRuntime } from './runtime.ts';
+import { launchedTabRuns, runsIn, sessionPlacesOf, type SessionPlacesRuntime } from './session-places.ts';
 
 /**
  * A wake for a session teamrig closed (#1581). A wake ask is taken by the session's own tab's wake check, and a closed
@@ -97,8 +97,11 @@ async function startReopenOnce(runtime: CliRuntime, kit: Pick<Kit, 'paths'>, con
 }
 
 /**
- * Whether teamrig closed `id`, so no tab of it takes a wake ask: its session log's newest record is a close, and no
- * tab of it was started by hand since (its session record is newer), as the closed-send hold reads it.
+ * Whether teamrig closed `id`, so no tab of it takes a wake ask: its session log's newest record is a close, no tab
+ * of it was started by hand since (its session record is newer), as the closed-send hold reads it, and no tab of it
+ * runs by its launcher (`launchedTabRuns`): a restore reopens a closed session's tab, and its start hook may write no
+ * record, so a wake read it closed and started a second reopen beside it (T7746). Only a session its log and record
+ * call closed pays for that process listing.
  */
 export async function closedByTeamrig(runtime: CliRuntime, kit: Pick<Kit, 'paths'>, id: string): Promise<boolean> {
   try {
@@ -107,7 +110,8 @@ export async function closedByTeamrig(runtime: CliRuntime, kit: Pick<Kit, 'paths
       return false;
     }
     const started = await new SessionRecordStore(runtime.files, kit.paths).read(id);
-    return started === undefined || Date.parse(started.at) <= Date.parse(closed.at);
+    const recordSaysClosed = started === undefined || Date.parse(started.at) <= Date.parse(closed.at);
+    return recordSaysClosed && !(await launchedTabRuns(runtime, { session: id, team: kit.paths.team }));
   } catch {
     return false;
   }
@@ -119,19 +123,18 @@ export async function closedByTeamrig(runtime: CliRuntime, kit: Pick<Kit, 'paths
  * no process of it runs now, though teamrig did not close it, so the idle pass never reopens it and its wake check is
  * not there to take a wake ask. Never away when it never started, or when the host's processes cannot be listed, as
  * nothing then tells it from a running one; never throws. `idsOf` is read only for a session that may be away, since
- * a later record of another session on the same process (a /clear that bound the tab to it) takes that process.
+ * a later record of another session on the same process (a /clear that bound the tab to it) takes that process. A
+ * tab its launcher runs counts as running though its record names an ended process (`sessionPlacesOf`, T7746).
  */
-export async function awayFromTeamrig(runtime: Pick<CliRuntime, 'files' | 'memory'>, kit: Pick<Kit, 'paths'>, idsOf: () => Promise<readonly string[]>, id: string): Promise<boolean> {
+export async function awayFromTeamrig(runtime: SessionPlacesRuntime, kit: Pick<Kit, 'paths'>, idsOf: () => Promise<readonly string[]>, id: string): Promise<boolean> {
   try {
-    const store = new SessionRecordStore(runtime.files, kit.paths);
-    const record = await store.read(id);
+    const record = await new SessionRecordStore(runtime.files, kit.paths).read(id);
     if (record === undefined || record.host !== undefined) {
       return false;
     }
     const ids = await idsOf();
-    const records = await store.readEach(ids.includes(id) ? ids : [...ids, id]);
-    const rows = await runtime.memory.processes();
-    return rows !== undefined && !runningPlaces(measureSessions(records, rows)).some((place) => place.id === id);
+    const found = await sessionPlacesOf(runtime, kit.paths, ids.includes(id) ? ids : [...ids, id]);
+    return found !== undefined && !runsIn(found.places, id);
   } catch {
     return false;
   }

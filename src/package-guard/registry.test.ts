@@ -15,6 +15,7 @@ const LODASH = {
   name: 'lodash',
   'dist-tags': { latest: '4.17.21', next: 7 },
   time: { created: '2012-04-23T16:37:12.603Z', '4.17.20': '2020-08-13T16:53:54.152Z', '4.17.21': '2021-02-20T15:42:16.891Z', '4.17.22': 'not a date' },
+  versions: { '4.17.19': 'not a manifest', '4.17.20': { version: '4.17.20' }, '4.17.21': { license: 'MIT' }, '0.1.0': { licenses: [{ type: 'MIT' }, { type: 'GPL-2.0' }] } },
 };
 
 const ADVISORIES = {
@@ -70,6 +71,12 @@ describe('httpPackageRegistry', () => {
     assert.deepEqual(doc?.distTags, new Map([['latest', '4.17.21']]));
     assert.equal(doc?.published.get('4.17.21'), Date.parse('2021-02-20T15:42:16.891Z'));
     assert.equal(doc?.published.has('4.17.22'), false);
+  });
+
+  it('reads the license each version declares, leaving out one that declares none', async () => {
+    const doc = await httpPackageRegistry(base).packageDoc('lodash', AbortSignal.timeout(5_000));
+    assert.deepEqual(doc?.licenses, new Map([['4.17.21', 'MIT'], ['0.1.0', '(MIT) OR (GPL-2.0)']]));
+    assert.deepEqual((await httpPackageRegistry(base).packageDoc('@types/node', AbortSignal.timeout(5_000)))?.licenses, new Map());
   });
 
   it("escapes a scope's slash in the package's path", async () => {

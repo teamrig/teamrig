@@ -2,6 +2,7 @@ import { treeOf } from "../delivery/processes.js";
 import { KIT_NAME } from "../core/home.js";
 import { KIND_TAIL_BYTES, transcriptKindOf } from "../restore/transcript-kind.js";
 import { measureSessions, runningPlaces } from "../sessions/measure.js";
+import { sessionPlacesOf } from "./session-places.js";
 import { SessionRecordStore } from "../sessions/record.js";
 import { processHostNameOf, recordHostNameOf, sessionCommandLinesOf, sessionProcessCheckOf, transcriptsIfKept } from "./host.js";
 import { RefusedError } from "./runtime.js";
@@ -9,17 +10,18 @@ import { hostSessionRunOf } from "./session-process.js";
 import { launchedRunsOf } from "../open/launched-runs.js";
 import { lineageOf } from "../open/session-processes.js";
 /**
- * Session `id`'s start record while its Claude Code runs now, of a team whose sessions are `ids`; undefined when it runs
- * in none. Every session's record counts: a later one on the same process (a /clear that bound the tab to it) wins it.
- * Refused when the host's processes cannot be listed, since then nothing tells whether it runs.
+ * Session `id`, of team `paths.team` whose sessions are `ids`, while it runs now (`sessionPlacesOf`: by its record, or
+ * by its launcher's tab when its start hook wrote none); undefined when it runs in none. Every session's record
+ * counts: a later one on the same process (a /clear that bound the tab to it) wins it. Refused when the host's
+ * processes cannot be listed, since then nothing tells whether it runs.
  */
-export async function runningRecordOf(runtime, paths, ids, id) {
-    const records = await new SessionRecordStore(runtime.files, paths).readEach(ids);
-    const rows = await runtime.memory.processes();
-    if (rows === undefined) {
+export async function runningSessionOf(runtime, paths, ids, id) {
+    const found = await sessionPlacesOf(runtime, paths, ids);
+    if (found === undefined) {
         throw new RefusedError(`${KIT_NAME} could not list the host's processes, so it cannot tell whether ${id} runs`);
     }
-    return runningPlaces(measureSessions(records, rows)).some((place) => place.id === id) ? records.get(id) : undefined;
+    const place = runningPlaces(found.places).find((running) => running.id === id);
+    return place === undefined ? undefined : { place, record: place.found === 'record' ? found.records.get(id) : undefined };
 }
 /** The name of the host `run` runs in: its record's, else its program's. */
 export function liveRunHostNameOf(runtime, run) {

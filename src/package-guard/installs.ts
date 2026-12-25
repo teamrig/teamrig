@@ -1,6 +1,6 @@
 import { staticWord } from '../push-guard/launchers.ts';
 import type { ShellWord } from '../push-guard/tokenizer.ts';
-import { programsOf, type ProgramsContext } from './programs.ts';
+import { programsOf, type ProgramRun, type ProgramsContext } from './programs.ts';
 import { BUN_VALUED, FILE_PATH, NPM_VALUED, PNPM_VALUED, subcommandOf, YARN_VALUED } from './runners.ts';
 
 /**
@@ -248,7 +248,12 @@ const MANAGERS: ReadonlyMap<string, (args: readonly ShellWord[]) => InstallCall 
   ['bun', bunInstall],
 ]);
 
+/** The install a program run makes that names a package; undefined for any other run. */
+export function installCallOf(run: ProgramRun): InstallCall | undefined {
+  return MANAGERS.get(run.name)?.(run.args);
+}
+
 /** The installs `command` runs that name a package; see {@link InstallCall}. */
 export function installCallsOf(command: string, context: ProgramsContext): InstallCall[] {
-  return programsOf(command, context).flatMap((run) => MANAGERS.get(run.name)?.(run.args) ?? []);
+  return programsOf(command, context).flatMap((run) => installCallOf(run) ?? []);
 }

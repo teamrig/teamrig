@@ -1,7 +1,9 @@
-import { DEFAULT_PACKAGE_GUARD } from "../config/defaults.js";
+import { DEFAULT_LICENSES, DEFAULT_PACKAGE_GUARD } from "../config/defaults.js";
 import { uniqueBy } from "../core/unique-by.js";
 import { adHocCallsOf } from "../package-guard/ad-hoc.js";
+import { licensesHeldFor } from "../package-guard/held-licenses.js";
 import { installCallsOf } from "../package-guard/installs.js";
+import { LICENSE_ADVICE } from "../package-guard/licenses.js";
 import { linkedModulesWritesOf } from "../package-guard/linked-modules.js";
 import { lostFlagsOf } from "../package-guard/lost-flags.js";
 import { unvettedOf } from "../package-guard/vet.js";
@@ -15,6 +17,10 @@ export const INSTALL_VET_TIMEOUT_MS = 10_000;
 export function packageGuardOf(load) {
     return load?.status === 'loaded' ? load.config.packageGuard : DEFAULT_PACKAGE_GUARD;
 }
+/** The team's changes to the licenses a package may have; a missing or unreadable config makes none, which leaves the built-in list. */
+export function licensesOf(load) {
+    return load?.status === 'loaded' ? load.config.licenses : DEFAULT_LICENSES;
+}
 /** Why the calls are refused or asked about, with the vetted route to the same tool. */
 export function adHocReason(calls) {
     const named = calls.map((call) => `\`${call}\``).join(', ');
@@ -27,11 +33,15 @@ export function lostFlagReason(lost) {
     const named = lost.map(({ bin, flag }) => `\`npx --no ${bin} ${flag}\` runs npm with ${flag}, not ${bin} (run \`npx --no -- ${bin} ${flag}\`)`);
     return `teamrig package guard: ${named.join('; ')}. npx takes the word after a bare --no as that option's value, so the flags after it go to npm; put -- after --no.`;
 }
-/** Why an install is refused or asked about: each package the registry did not vouch for, and what it takes to be vetted. */
+/** Why an install is refused or asked about: each package that is not vetted, and what each kind of problem among them takes. */
 export function installReason(unvetted, cooldownDays) {
     const age = cooldownDays === 0 ? '' : ` published at least ${cooldownDays} day${cooldownDays === 1 ? '' : 's'} ago`;
-    return (`teamrig package guard: this install is not vetted: ${unvetted.join('; ')}. Install an exact version${age} with no known advisory ` +
-        '(`npm view <name> time` lists when each version was published). [packageGuard.installs]');
+    const advice = {
+        version: `Install an exact version${age} with no known advisory (\`npm view <name> time\` lists when each version was published). [packageGuard.installs]`,
+        ...LICENSE_ADVICE,
+    };
+    const answers = [...new Set(unvetted.map(({ answer }) => answer))].map((answer) => advice[answer]);
+    return `teamrig package guard: this install is not vetted: ${unvetted.map(({ line }) => line).join('; ')}. ${answers.join(' ')}`;
 }
 /** Why a call is refused: each node_modules link it would write through, and the two safe ways to install. */
 export function linkedModulesReason(writes) {
@@ -69,7 +79,8 @@ async function installVerdict(readings, context, env) {
     if (targets.length === 0) {
         return undefined;
     }
-    const unvetted = await unvettedOf(targets, env, { cooldownDays: env.cooldownDays, timeoutMs: INSTALL_VET_TIMEOUT_MS });
+    const held = await licensesHeldFor(readings, context, env.files);
+    const unvetted = await unvettedOf(targets, env, { cooldownDays: env.cooldownDays, timeoutMs: INSTALL_VET_TIMEOUT_MS, licenses: env.licenses, held });
     return unvetted.length === 0 ? undefined : { decision: env.installs, reason: installReason(unvetted, env.cooldownDays) };
 }
 /** The npx calls in a line's readings that hand their bin's flag to npm, each once: refused whatever the config says, as the line cannot run what it names. */

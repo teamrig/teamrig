@@ -1,16 +1,18 @@
-import { DEFAULT_PACKAGE_GUARD } from '../config/defaults.ts';
+import { DEFAULT_LICENSES, DEFAULT_PACKAGE_GUARD } from '../config/defaults.ts';
 import type { ConfigLoad } from '../config/load.ts';
-import type { AdHocRunners, PackageGuardConfig, PackageInstalls } from '../config/types.ts';
+import type { AdHocRunners, LicensesConfig, PackageGuardConfig, PackageInstalls } from '../config/types.ts';
 import type { Files } from '../core/files.ts';
 import type { Clock } from '../core/lock.ts';
 import { uniqueBy } from '../core/unique-by.ts';
 import { adHocCallsOf } from '../package-guard/ad-hoc.ts';
+import { licensesHeldFor } from '../package-guard/held-licenses.ts';
 import { installCallsOf, type InstallTarget } from '../package-guard/installs.ts';
+import { LICENSE_ADVICE } from '../package-guard/licenses.ts';
 import { linkedModulesWritesOf, type LinkedModulesWrite, type LinkReader } from '../package-guard/linked-modules.ts';
 import { lostFlagsOf, type LostFlag } from '../package-guard/lost-flags.ts';
 import type { ProgramsContext } from '../package-guard/programs.ts';
 import type { PackageRegistry } from '../package-guard/registry.ts';
-import { unvettedOf } from '../package-guard/vet.ts';
+import { unvettedOf, type Unvetted } from '../package-guard/vet.ts';
 import type { HookEvent, HookReply } from '../ports/host/index.ts';
 import { heldBack } from './permission.ts';
 
@@ -24,11 +26,13 @@ export interface PackageGuardEnv extends PackageGuardConfig {
   /** The folder to judge from when the payload names none. */
   readonly cwd: string;
   readonly home: string;
-  /** Where the guard looks for each bin a runner would run (`node_modules/.bin`). */
+  /** The team's changes to the licenses a package may have. */
+  readonly licenses: LicensesConfig;
+  /** Where the guard looks for each bin a runner would run (`node_modules/.bin`), and reads the project's lockfile. */
   readonly files: Files;
   /** Where the guard tells a node_modules link (a symlink or a junction) from a real folder, and where it points. */
   readonly tree: LinkReader;
-  /** Where the guard reads each version an install names: its publish time and advisories. */
+  /** Where the guard reads each version an install names: its publish time, license and advisories. */
   readonly registry: PackageRegistry;
   readonly clock: Clock;
 }
@@ -36,6 +40,11 @@ export interface PackageGuardEnv extends PackageGuardConfig {
 /** What ad-hoc runs and unvetted installs get. A missing or unreadable config keeps the default, so a broken config never switches the guard off. */
 export function packageGuardOf(load: ConfigLoad | undefined): PackageGuardConfig {
   return load?.status === 'loaded' ? load.config.packageGuard : DEFAULT_PACKAGE_GUARD;
+}
+
+/** The team's changes to the licenses a package may have; a missing or unreadable config makes none, which leaves the built-in list. */
+export function licensesOf(load: ConfigLoad | undefined): LicensesConfig {
+  return load?.status === 'loaded' ? load.config.licenses : DEFAULT_LICENSES;
 }
 
 /** Why the calls are refused or asked about, with the vetted route to the same tool. */
@@ -54,13 +63,15 @@ export function lostFlagReason(lost: readonly LostFlag[]): string {
   return `teamrig package guard: ${named.join('; ')}. npx takes the word after a bare --no as that option's value, so the flags after it go to npm; put -- after --no.`;
 }
 
-/** Why an install is refused or asked about: each package the registry did not vouch for, and what it takes to be vetted. */
-export function installReason(unvetted: readonly string[], cooldownDays: number): string {
+/** Why an install is refused or asked about: each package that is not vetted, and what each kind of problem among them takes. */
+export function installReason(unvetted: readonly Unvetted[], cooldownDays: number): string {
   const age = cooldownDays === 0 ? '' : ` published at least ${cooldownDays} day${cooldownDays === 1 ? '' : 's'} ago`;
-  return (
-    `teamrig package guard: this install is not vetted: ${unvetted.join('; ')}. Install an exact version${age} with no known advisory ` +
-    '(`npm view <name> time` lists when each version was published). [packageGuard.installs]'
-  );
+  const advice: Readonly<Record<Unvetted['answer'], string>> = {
+    version: `Install an exact version${age} with no known advisory (\`npm view <name> time\` lists when each version was published). [packageGuard.installs]`,
+    ...LICENSE_ADVICE,
+  };
+  const answers = [...new Set(unvetted.map(({ answer }) => answer))].map((answer) => advice[answer]);
+  return `teamrig package guard: this install is not vetted: ${unvetted.map(({ line }) => line).join('; ')}. ${answers.join(' ')}`;
 }
 
 /** Why a call is refused: each node_modules link it would write through, and the two safe ways to install. */
@@ -113,7 +124,8 @@ async function installVerdict(readings: readonly string[], context: ProgramsCont
   if (targets.length === 0) {
     return undefined;
   }
-  const unvetted = await unvettedOf(targets, env, { cooldownDays: env.cooldownDays, timeoutMs: INSTALL_VET_TIMEOUT_MS });
+  const held = await licensesHeldFor(readings, context, env.files);
+  const unvetted = await unvettedOf(targets, env, { cooldownDays: env.cooldownDays, timeoutMs: INSTALL_VET_TIMEOUT_MS, licenses: env.licenses, held });
   return unvetted.length === 0 ? undefined : { decision: env.installs, reason: installReason(unvetted, env.cooldownDays) };
 }
 

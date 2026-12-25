@@ -2,6 +2,7 @@ import { KIT_NAME } from "../core/home.js";
 import { secretValueOf } from "../core/secret-key.js";
 import { isHttpsUrl } from "../core/http.js";
 import { loginPageText } from "../restore/login.js";
+import { hostNameIfKnown } from "./host.js";
 import { openKit, teamZone } from "./kit.js";
 /**
  * The first team from `team` up its `team.parent` links whose alerts name a page webhook; undefined when none does,
@@ -42,7 +43,8 @@ export async function loginPageOf(runtime, team, session, at) {
         return undefined;
     }
     const tab = session === undefined ? `a tab of team ${team}` : `${team}/${session}`;
-    return { source: found.source, text: loginPageText(tab, found.zone.clock(new Date(at))) };
+    const hostName = hostNameIfKnown(runtime) ?? 'AI CLI';
+    return { source: found.source, text: loginPageText(tab, found.zone.clock(new Date(at)), hostName) };
 }
 /** Resolves the page URL `team`'s alerts name, as `sendLoginPage` would, and posts nothing. */
 export async function pageCheckOf(runtime, team) {

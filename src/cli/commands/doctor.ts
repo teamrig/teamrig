@@ -15,6 +15,7 @@ import { inboxStatus } from '../../inbox/inbox.ts';
 import { JsonlRenameLog } from '../../names/log.ts';
 import { RefreshStore } from '../../refresh/store.ts';
 import { cliLauncherFolder } from '../../restore/cli-launcher.ts';
+import { isDefaultKitHome } from '../../restore/cli-on-path.ts';
 import { readWideAllow } from '../allow-scope.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
 import { hostNameIfKnown, launchHostOf, modelsIfKnown, pathsIfKnown, permissionsIfKept, sessionTranscriptsIfKnown } from '../host.ts';
@@ -118,8 +119,10 @@ function sessionLaunches(config: KitConfig, ids: readonly string[], host: Launch
 /** Whether the kit home's bin folder is on the user's PATH, read where the PATH is kept, never the doctor's own PATH. */
 async function cliPathOf(runtime: CliRuntime, config: KitConfig): Promise<CliPathState> {
   const { userPath } = runtime.restore;
-  const folder = cliLauncherFolder(resolveKitHome(runtime.env, runtime.userHome));
-  return { folder, where: userPath.where, onPath: await userPath.holds(folder), enabled: config.cliOnPath.enabled };
+  const kitHome = resolveKitHome(runtime.env, runtime.userHome);
+  const folder = cliLauncherFolder(kitHome);
+  const defaultHome = isDefaultKitHome(kitHome, runtime.userHome, runtime.platform);
+  return { folder, defaultHome, where: userPath.where, onPath: await userPath.holds(folder), enabled: config.cliOnPath.enabled };
 }
 
 

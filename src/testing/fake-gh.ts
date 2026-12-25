@@ -63,7 +63,7 @@ import { MENTION_PAGE_SIZE } from '../issues/scan-caps.ts';
 import { nodesOf } from '../adapters/connectors/github/issues.ts';
 import { FAKE_VIEWER } from './fake-issue-host.ts';
 import type { PullMark } from '../issues/thread-read.ts';
-import { BRANCH_PULLS_QUERY, HEAD_VARIABLES, CLOSED_ISSUES_QUERY, ISSUE_FIELDS_QUERY, ISSUE_LINKS_QUERY, ISSUE_PAGE_SIZE, OPEN_ISSUES_QUERY, OPEN_PULLS_QUERY, PULL_PAGE_SIZE, PULL_REQUESTS_QUERY, RAW_FIELD } from '../adapters/connectors/github/queries.ts';
+import { BRANCH_PULLS_QUERY, HEAD_VARIABLES, ISSUE_FIELDS_QUERY, ISSUE_LINKS_QUERY, ISSUE_PAGE_SIZE, LIST_QUERIES, OPEN_PULLS_QUERY, PULL_PAGE_SIZE, PULL_REQUESTS_QUERY, RAW_FIELD, TIMELINE_EVENTS } from '../adapters/connectors/github/queries.ts';
 
 /** A security advisory as FakeGh.holdsAdvisories keeps it: its id, state, summary and who collaborates on it. */
 export interface FakeAdvisory {
@@ -152,13 +152,29 @@ export function ghIssue(repo: string, number: number, spec: IssueSpec = {}): Jso
     author: spec.author === null ? null : { __typename: spec.authorKind ?? 'User', login: spec.author ?? 'maintainer' },
     labels: { nodes: (spec.labels ?? []).map((name) => ({ name })) },
     assignees: { nodes: (spec.assignees ?? []).map((login) => ({ login })) },
-    timelineItems: { nodes: spec.timeline ?? [] },
+    timelineItems: { totalCount: (spec.timeline ?? []).length, nodes: spec.timeline ?? [] },
     fullDatabaseId: String(spec.hostId ?? 1000 + number),
     parent: spec.parent === undefined ? null : issueNode(spec.parent),
     blockedBy: { nodes: (spec.blockedBy ?? []).map(issueNode) },
     comments: { nodes: spec.comments ?? [] },
     closedByPullRequestsReferences: { totalCount: spec.linkedPulls ?? 0 },
   };
+}
+
+/**
+ * A page of issues with at most `cap` timeline events over all of them, spent in page order: an issue past it keeps its
+ * oldest events, none when nothing is left, and its count says only what it kept. Unchanged with no cap.
+ */
+function eventsWithin(page: readonly JsonRecord[], cap: number | undefined): readonly JsonRecord[] {
+  if (cap === undefined) {
+    return page;
+  }
+  let left = cap;
+  return page.map((issue) => {
+    const kept = nodesOf(issue['timelineItems']).slice(0, left);
+    left -= kept.length;
+    return { ...issue, timelineItems: { totalCount: kept.length, nodes: kept.slice(-TIMELINE_EVENTS) } };
+  });
 }
 
 /** What the issue writes the fake took did to one thread, as its REST read shows them after (T3211). */
@@ -562,6 +578,8 @@ export class FakeGh implements GhRunner {
   private readonly files = new Map<string, readonly FakePullFile[]>();
   /** Set by `pages`; else each query's own page size. */
   private pageSize: number | undefined;
+  /** Set by `capsEvents`: the timeline events one answer to an issue list holds. */
+  private eventCap: number | undefined;
   /** How often each `<repo> <probe path>` changed: its entity tag is `W/"v<count>"`. */
   private readonly versions = new Map<string, number>();
   private readonly probeFailures = new Map<string, GhResult>();
@@ -680,6 +698,12 @@ export class FakeGh implements GhRunner {
   /** From now on, a page holds at most `size` issues or pull requests, so a test can read several pages of a few. */
   pages(size: number): this {
     this.pageSize = size;
+    return this;
+  }
+
+  /** From now on, one answer to an issue list holds at most `events` timeline events, the rest silently left out, as GitHub does. */
+  capsEvents(events: number): this {
+    this.eventCap = events;
     return this;
   }
 
@@ -993,10 +1017,11 @@ export class FakeGh implements GhRunner {
       return this.fieldsRead(repo);
     }
     const since = Date.parse(fieldOf(request.args, 'since') ?? '');
+    const list = LIST_QUERIES.find(({ text }) => text === query);
     const held =
-      query === OPEN_ISSUES_QUERY
+      list?.state === 'open'
         ? (issues ?? []).filter((issue) => issue['state'] === 'OPEN')
-        : query === CLOSED_ISSUES_QUERY
+        : list?.state === 'closed'
           ? (issues ?? []).filter((issue) => issue['state'] === 'CLOSED' && !(Date.parse(stringField(issue, 'updatedAt') ?? '') < since))
           : query === ISSUE_LINKS_QUERY
             ? (issues ?? [])
@@ -1009,7 +1034,9 @@ export class FakeGh implements GhRunner {
       return { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: the fake gh answers only the shipped queries\n' };
     }
     const offset = Number(fieldOf(request.args, 'after') ?? '0');
-    const nodes = held.slice(offset, offset + (this.pageSize ?? (pulled ? PULL_PAGE_SIZE : ISSUE_PAGE_SIZE)));
+    const own = pulled ? PULL_PAGE_SIZE : (list?.size ?? ISSUE_PAGE_SIZE);
+    const page = held.slice(offset, offset + Math.min(own, this.pageSize ?? own));
+    const nodes = list === undefined ? page : eventsWithin(page, this.eventCap);
     const pageInfo = { hasNextPage: offset + nodes.length < held.length, endCursor: nodes.length === 0 ? null : String(offset + nodes.length) };
     const connection = pulled ? 'pullRequests' : 'issues';
     return { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify({ data: { repository: { [connection]: { pageInfo, nodes } } } }), stderr: '' };

@@ -179,6 +179,8 @@ export interface PageProblem {
 export interface CliPathState {
   /** The kit home's bin folder, which holds the teamrig launchers. */
   readonly folder: string;
+  /** Whether the kit home is the default one, the only one whose session starts add the folder. */
+  readonly defaultHome: boolean;
   /** Where the user's PATH is kept (`UserPath.where`). */
   readonly where: string;
   readonly onPath: boolean;
@@ -661,13 +663,21 @@ function pageFindings({ page, command }: DoctorInput): Finding[] {
 
 /**
  * The kit home's bin folder missing from the user's PATH: the CLI then runs only where a hook or a session names its
- * full path, never as `teamrig` in a terminal the user opens. On, a session start adds it; off, only the user can.
+ * full path, never as `teamrig` in a terminal the user opens. On, a session start adds it; off, or in a kit home other
+ * than the default one, only the user can.
  */
 function cliPathFindings({ cliPath, command }: DoctorInput): Finding[] {
   if (cliPath.onPath) {
     return [];
   }
-  const missing = `${cliPath.folder} is not on the user's PATH (${cliPath.where}), so \`${command}\` is not found in a terminal you open`;
+  const off = `${cliPath.folder} is not on the user's PATH (${cliPath.where})`;
+  if (!cliPath.defaultHome) {
+    const detail =
+      `${off}, so \`${command}\` in a terminal you open does not run this kit home's launcher: a session start adds only the default ` +
+      `kit home's folder; run this one by its full path, or add the folder to the PATH yourself, then open a new terminal`;
+    return [{ kind: 'cli-path', detail }];
+  }
+  const missing = `${off}, so \`${command}\` is not found in a terminal you open`;
   const fix = cliPath.enabled
     ? `the next session start of the team adds it (cliOnPath.enabled); start one, then open a new terminal`
     : `cliOnPath.enabled is false, so no session start adds it: set it to true and start a session, or add the folder to the PATH yourself, then open a new terminal`;

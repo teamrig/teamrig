@@ -5,7 +5,7 @@ import { WAKE_TICK_MS } from "../../mod/wake-hand.js";
 import { onePositional, UsageError } from "../args.js";
 import { TAB_ACTIVITY_CLAUSES, tabActivityNow } from "../idle-check.js";
 import { findTeam, openKit, sessionIdOf, teamZone } from "../kit.js";
-import { runningRecordOf } from "../live-run.js";
+import { runningSessionOf } from "../live-run.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { tabFocusOf } from "../tab-focus.js";
 import { postAtOnce } from "../urgent-line.js";
@@ -42,15 +42,16 @@ export async function ownerWake(args, runtime) {
     const id = sessionIdOf(roster, address.session);
     const shown = `${roster.nameOf(id) ?? id} (session ${namesOf(team === found.team ? undefined : team).session(id)})`;
     const project = await sessionProjectOf(runtime, config, id, args.flags.get('project'), found.from);
-    const record = await runningRecordOf(runtime, kit.paths, roster.ids, id);
-    if (record === undefined) {
+    const running = await runningSessionOf(runtime, kit.paths, roster.ids, id);
+    if (running === undefined) {
         const terminal = terminalFlag(args.flags.get('terminal')) ?? terminalOf(config, id);
         return printOpenResult(runtime, await openSession(runtime, kit, config, roster, { team, id, project, terminal, asked: false, focus: await tabFocusOf(runtime) }));
     }
     if (!config.wake.enabled) {
         throw new RefusedError(`${shown} was not woken: wake.enabled is false on team ${team}, so no inbox line wakes its tab; type in its tab instead`);
     }
-    const activity = await tabActivityNow(runtime, record, project);
+    // A tab found by its launcher alone has no record of its own conversation, so what it does now is unknown (T7746).
+    const activity = running.record === undefined ? undefined : await tabActivityNow(runtime, running.record, project);
     if (activity !== undefined && activity !== 'idle') {
         throw new RefusedError(`${shown} ${TAB_ACTIVITY_CLAUSES[activity]}, so nothing was posted: it reads its list once that step ends; post it a Note on its task to add to that`);
     }

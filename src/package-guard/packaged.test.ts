@@ -98,13 +98,31 @@ describe('packagedStartOf (T3069)', () => {
     assert.equal(startOf('nvm exec teamrig status'), 'words: teamrig status');
   });
 
+  it('reads uv run: the command as written, and python for a script file, a module or stdin', () => {
+    assert.equal(startOf('uv run teamrig status'), 'words: teamrig status');
+    assert.equal(startOf('uv --quiet --color never run --python 3.12 --with acme -- git status'), 'words: git status');
+    for (const option of ['--python-preference only-system', '--python-fetch never', '--preview-features x', '--preview-feature x', '--trusted-host x.test']) {
+      assert.equal(startOf(`uv ${option} run git status`), 'words: git status', option);
+      assert.equal(startOf(`uv run ${option} git status`), 'words: git status', option);
+    }
+    assert.equal(startOf('uv run --max-recursion-depth 9 --config-settings a=b git status'), 'words: git status');
+    assert.equal(startOf('uv run python3 tool.py --now'), 'words: python3 tool.py --now');
+    assert.equal(startOf('uv run --extra dev tool.py run'), 'words: python tool.py run');
+    assert.equal(startOf('uv run -m tools.ship --now'), 'words: python -m tools.ship --now');
+    assert.equal(startOf('uv run --script tool'), 'words: python tool');
+    assert.equal(startOf('uv run - now'), 'words: python - now');
+    assert.equal(startOf('uv --directory app run tool.py'), 'words: env -C app python tool.py');
+    assert.equal(startOf('uv run --directory=app pytest'), 'words: env -C app pytest');
+    assert.equal(startOf('uv run "$P" status'), 'words: <dynamic> status');
+  });
+
   it('starts nothing for a script, an install, a bare bin name or a program that is no runner', () => {
-    for (const line of ['npm test', 'npm run build', 'npm install acme', 'pnpm build', 'yarn', 'yarn build', 'bun run build', 'npx', 'corepack enable', 'corepack acme', 'volta install node', 'fnm use 20', 'nvm use 20', 'nvm exec', 'git exec x']) {
+    for (const line of ['npm test', 'npm run build', 'npm install acme', 'pnpm build', 'yarn', 'yarn build', 'bun run build', 'npx', 'corepack enable', 'corepack acme', 'volta install node', 'fnm use 20', 'nvm use 20', 'nvm exec', 'git exec x', 'uv sync', 'uv pip install run', 'uv run', 'uv run --help']) {
       assert.equal(startOf(line), '-', line);
     }
   });
 
   it('names every program it reads', () => {
-    assert.deepEqual([...PACKAGE_STARTERS].sort(), ['bun', 'bunx', 'corepack', 'fnm', 'npm', 'npx', 'nvm', 'pnpm', 'pnpx', 'volta', 'yarn']);
+    assert.deepEqual([...PACKAGE_STARTERS].sort(), ['bun', 'bunx', 'corepack', 'fnm', 'npm', 'npx', 'nvm', 'pnpm', 'pnpx', 'uv', 'volta', 'yarn']);
   });
 });

@@ -164,7 +164,7 @@ describe('teamrig restore check', () => {
     const kit = await restoreKit();
     const processes = new FakeProcesses().onStart('wt.exe', { kind: 'started', end: 'exited' });
     const result = await kit.run(['restore', 'check'], machine(kit, processes));
-    assert.deepEqual(result, { code: EXIT.ok, stdout: ['OPENED the restore of 2 Claude Code sessions in a new Windows Terminal tab'], stderr: [] });
+    assert.deepEqual(result, { code: EXIT.ok, stdout: ['OPENED the restore of 2 AI CLI sessions in a new Windows Terminal tab'], stderr: [] });
     assert.deepEqual(processes.started[0]?.args, windowsTab(RESTORE_TAB_TITLE, USER_HOME, RUN));
     assert.deepEqual(processes.keptFocus, ['wt.exe'], 'the restore tab opened at login never takes the focus (T2510)');
     assert.equal(await logOf(kit), [

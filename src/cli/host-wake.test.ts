@@ -110,6 +110,22 @@ describe('wakeHostSessions (T5059)', () => {
     ]);
   });
 
+  it('puts the urgent line of a wake its host did not take back, and hands it over once the host takes one', async () => {
+    let up = false;
+    const taken: ProgramRequest[] = [];
+    const { kit, wake } = await teamWithCodexAlpha({
+      runner: (request) => (up ? recordingRunner(taken)(request) : failingRunner('spawn codex EACCES')(request)),
+    });
+    assert.deepEqual(await wake(), [{ id: 'alpha', kind: 'failed', reason: 'spawn codex EACCES' }]);
+    assert.equal((await new WakeAsks(kit.files, ASKS).read('alpha')).length, 1);
+    up = true;
+    assert.deepEqual(await wake(), [{ id: 'alpha', kind: 'quiet' }], 'held as long again as the line is old');
+    kit.clock.advance(120 * SECOND);
+    assert.deepEqual(await wake(), [{ id: 'alpha', kind: 'woken' }]);
+    assert.match(taken[0]?.args[2] ?? '', /lead: the api is ready/);
+    assert.deepEqual(await new WakeAsks(kit.files, ASKS).read('alpha'), []);
+  });
+
   it('fails a wake whose program is not on PATH, and one whose runner throws, logging each dropped with why', async () => {
     const missing = await teamWithCodexAlpha({ onPath: false });
     assert.deepEqual(await missing.wake(), [{ id: 'alpha', kind: 'failed', reason: 'codex is not on PATH' }]);

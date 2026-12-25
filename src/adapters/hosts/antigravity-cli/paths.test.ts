@@ -19,6 +19,7 @@ describe("Antigravity's paths", () => {
     assert.equal(p.skills(home), posix.join(home, '.gemini', 'config', 'skills'));
     assert.equal(p.projectSkills(proj), posix.join(proj, '.agents', 'skills'));
     assert.equal(p.projectAgents(proj), posix.join(proj, '.agents', 'agents'));
+    assert.equal(p.transcriptsFolder(home), posix.join(home, '.gemini', 'antigravity-cli', 'brain'));
   });
 
   it('resolves verified user and project paths on win32', () => {
@@ -32,6 +33,7 @@ describe("Antigravity's paths", () => {
     assert.equal(p.projectRules(proj), win32.join(proj, '.agents', 'rules'));
     assert.equal(p.projectSkills(proj), win32.join(proj, '.agents', 'skills'));
     assert.equal(p.projectAgents(proj), win32.join(proj, '.agents', 'agents'));
+    assert.equal(p.transcriptsFolder(home), win32.join(home, '.gemini', 'antigravity-cli', 'brain'));
   });
 
   it('answers undefined for an unverified place instead of throwing or guessing', () => {
@@ -48,7 +50,6 @@ describe("Antigravity's paths", () => {
     assert.equal(p.scratchpadOf(posix.join(tmp, 't.jsonl'), tmp), undefined);
     assert.equal(p.planFile(home, 'slug'), undefined);
     assert.equal(p.shellSnapshots(home), undefined);
-    assert.equal(p.transcriptsFolder(home), undefined);
     assert.equal(p.pluginsFolder(home), undefined);
   });
 

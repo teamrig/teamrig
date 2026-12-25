@@ -24,3 +24,18 @@ export function lowerStep(priorities, pid) {
         // The step runs on at the priority it started with.
     }
 }
+/**
+ * Raises a program just started to normal priority when it inherited a lower one from its step: for a short program the
+ * step cannot go on without, such as the read of a saved key, which below normal gets no CPU on a busy host and is
+ * stopped at its time limit (T7857). One the system will not raise runs on at the priority it started with.
+ */
+export function raiseToNormal(priorities, pid) {
+    try {
+        if (priorities.of(pid) > constants.priority.PRIORITY_NORMAL) {
+            priorities.set(pid, constants.priority.PRIORITY_NORMAL);
+        }
+    }
+    catch {
+        // The program runs on at the priority it started with.
+    }
+}

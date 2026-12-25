@@ -12,10 +12,11 @@ import { SessionRecordStore } from '../sessions/record.ts';
 import { APP, CLAUDE_SESSION, CliHarness, TEAM, TEAM_HOME, USER_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { FakePathProbe, FakeProcesses } from '../testing/fake-processes.ts';
+import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { ok } from '../testing/hired-team.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
 import { teamHomeOf, teamInboxOf, treeHarness } from '../testing/team-tree.ts';
-import { WakeAsks, type StoredWakeAsk } from '../wake/asks.ts';
+import { putBackAsk, WakeAsks, type StoredWakeAsk } from '../wake/asks.ts';
 import { ownerWakeLine } from './commands/owner-wake.ts';
 import { EXIT } from './runtime.ts';
 
@@ -103,6 +104,24 @@ describe('teamrig owner wake (T2298)', () => {
     assert.equal((await asksOf(kit, 'alpha')).length, 1);
   });
 
+  it('wakes again at once while an ask of a dropped wake is held back, in its place, and posts no second line once that one is due', async () => {
+    for (const due of [false, true]) {
+      const kit = new CliHarness();
+      await running(kit);
+      ok(await kit.run(['owner', 'wake', 'alpha'], (await hostOf(kit, RUNNING)).options));
+      const asks = new WakeAsks(kit.files, join(TEAM_HOME, 'state', 'wake-asks'));
+      const pressed = await asks.read('alpha');
+      await asks.remove('alpha', pressed);
+      await asks.post('alpha', putBackAsk(pressed[0]?.ask ?? assert.fail('no ask'), kit.clock.now()));
+      kit.clock.advance(due ? 60_000 : 59_000);
+      const again = ok(await kit.run(['owner', 'wake', 'alpha'], (await hostOf(kit, RUNNING)).options));
+      const left = await asksOf(kit, 'alpha');
+      assert.match(again.stdout.join('\n'), due ? /^ASKED app-alpha \(session alpha\) at 10:00 UTC: / : /^WAKES app-alpha /, `due: ${due}`);
+      assert.deepEqual(left.map(({ ask }) => ask?.putBack !== undefined), [due], `due: ${due}`);
+      assert.equal((await wakeLinesOf(kit, 'alpha')).length, due ? 1 : 2, `due: ${due}`);
+    }
+  });
+
   it('refuses a tab in a turn, at a tool call or with a decision put to the person, posting nothing', async () => {
     for (const [last, clause] of BUSY) {
       const kit = new CliHarness();
@@ -125,6 +144,20 @@ describe('teamrig owner wake (T2298)', () => {
       assert.deepEqual(ok(await kit.run(['owner', 'wake', 'alpha'], { ...options, host: SESSIONS_ONLY_HOST })).stdout, [WAKES_ALPHA]);
       assert.equal((await wakeLinesOf(kit, 'alpha')).length, 1);
     }
+  });
+
+  it('wakes a tab its launcher runs though its record names an ended Claude Code, opening no second tab beside it (T7746)', async () => {
+    const kit = new CliHarness();
+    await running(kit);
+    const busy = BUSY[0]?.[0] ?? '';
+    const { options, processes } = await hostOf(kit, [{ pid: 6900, parent: 20, bytes: 900 * MB }], `${reply(40_000)}${busy}\n`);
+    const sessionProcesses = new FakeSessionProcesses()
+      .add({ pid: 20, parentPid: 10, name: 'node.exe', commandLine: 'node C:\\kit\\main.js launch alpha --team app' })
+      .add({ pid: 6900, parentPid: 20, name: 'claude.exe', commandLine: 'claude' });
+    // The stale record's transcript reads busy, yet it is another run's: the line is posted all the same.
+    assert.deepEqual(ok(await kit.run(['owner', 'wake', 'alpha'], { ...options, sessionProcesses })).stdout, [WAKES_ALPHA]);
+    assert.deepEqual(processes.started, []);
+    assert.equal((await wakeLinesOf(kit, 'alpha')).length, 1);
   });
 
   it('opens a session that does not run in a new tab, resuming its last Claude Code session, and posts nothing', async () => {

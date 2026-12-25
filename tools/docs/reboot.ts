@@ -1,5 +1,5 @@
 /**
- * The README's reboot picture: after a reboot, the tab teamrig opens at logon (`Restore Claude sessions`) lists the
+ * The README's reboot picture: after a reboot, the tab teamrig opens at logon (`Restore AI CLI sessions`) lists the
  * Claude Code sessions the shutdown killed, counts down, and reopens each in its own tab, the ones that had work going
  * prompted to carry on; then it closes by itself and the lead's tab comes into view, its first prompt saying how its
  * team came back. The restore's lines are built by the CLI's own code (src/restore), so the picture says what the
@@ -124,7 +124,7 @@ export const TALK: readonly Line[] = [
 ];
 
 const LABEL =
-  `After a reboot, a tab named Restore Claude sessions opens at logon and lists the ${SESSIONS.length} Claude Code sessions ` +
+  `After a reboot, a tab named Restore AI CLI sessions opens at logon and lists the ${SESSIONS.length} Claude Code sessions ` +
   'the shutdown killed, each with its folder: the lead, api mid-turn, web with nothing going and data with a cron job ' +
   'live. Those marked continue resume with a message to re-check the state and carry on; web reopens idle, with no ' +
   'prompt. After a countdown you can cut short or cancel, each one reopens in its own tab, and the restore tab closes ' +

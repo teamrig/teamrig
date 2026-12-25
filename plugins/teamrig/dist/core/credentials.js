@@ -15,7 +15,7 @@ export async function readFirstOneByOne(read, names) {
             case 'found':
                 return { kind: 'found', index, secret: found.secret };
             case 'failed':
-                return { kind: 'failed', index, reason: found.reason };
+                return { ...found, index };
             case 'missing':
                 break;
         }
@@ -144,6 +144,7 @@ const WINDOWS = {
     missing: (result) => result.end.kind === 'exited' && result.end.code === WINDOWS_MISSING_EXIT,
     secretOf: (stdout) => Buffer.from(stdout.trim(), 'base64').toString('utf8'),
     errorOf: powerShellErrorText,
+    stopMeansBusy: true,
 };
 /** `security` exits 44 when the keychain has no such item. */
 const MACOS_MISSING_EXIT = 44;
@@ -161,6 +162,7 @@ const MACOS = {
     missing: (result) => result.end.kind === 'exited' && result.end.code === MACOS_MISSING_EXIT,
     secretOf: (stdout) => stdout.trimEnd(),
     errorOf: (stderr) => stderr,
+    stopMeansBusy: false,
 };
 /** libsecret's `secret-tool` exits 1 and prints nothing when no item matches; an error (no keyring running) prints why. */
 const LINUX = {
@@ -176,6 +178,7 @@ const LINUX = {
     missing: (result) => result.end.kind === 'exited' && result.end.code === 1 && result.stdout === '' && result.stderr.trim() === '',
     secretOf: (stdout) => stdout.trimEnd(),
     errorOf: (stderr) => stderr,
+    stopMeansBusy: false,
 };
 function toolFor(platform) {
     switch (platform) {
@@ -288,10 +291,22 @@ async function windowsReadFirst(run, names) {
     }
     return { kind: 'failed', index: bad, reason: `${JSON.stringify(names[bad])} is not a credential name: letters, digits, '.', '_' or '-'` };
 }
+/** Runs one read, and once more when it was stopped at its time limit on a store where that means a busy host (T7857). */
+async function runRead(tool, run, request) {
+    const result = await run(request);
+    return tool.stopMeansBusy && result.end.kind === 'signal' ? run(request) : result;
+}
+/** Why a read that ended with no answer failed: the busy host when both its tries were stopped, else how the tool ended. */
+function readFailure(tool, result) {
+    if (tool.stopMeansBusy && result.end.kind === 'signal') {
+        return { reason: `${tool.program} did not answer within ${CREDENTIAL_TIMEOUT_MS / 1000} s, 2 tries in a row`, busy: true };
+    }
+    return { reason: `${tool.program} ${endText(result.end)}: ${firstLine(tool.errorOf(result.stderr))}` };
+}
 async function windowsRun(run, names) {
     let result;
     try {
-        result = await run(powerShellRequest(windowsReadFirstScript(names)));
+        result = await runRead(WINDOWS, run, powerShellRequest(windowsReadFirstScript(names)));
     }
     catch (error) {
         return { kind: 'failed', index: 0, reason: `${WINDOWS.program} could not start: ${errorMessage(error)}` };
@@ -300,7 +315,7 @@ async function windowsRun(run, names) {
         return { kind: 'missing' };
     }
     if (result.end.kind !== 'exited' || result.end.code !== 0) {
-        return { kind: 'failed', index: 0, reason: `${WINDOWS.program} ${endText(result.end)}: ${firstLine(WINDOWS.errorOf(result.stderr))}` };
+        return { kind: 'failed', index: 0, ...readFailure(WINDOWS, result) };
     }
     const answer = /^(\d+) ([A-Za-z0-9+/=]*)$/u.exec(result.stdout.trim());
     const index = answer?.[1] === undefined ? -1 : Number(answer[1]);
@@ -321,7 +336,7 @@ async function readWith(tool, run, name, program) {
     const request = tool.request(name);
     let result;
     try {
-        result = await run(program === undefined ? request : { ...request, program });
+        result = await runRead(tool, run, program === undefined ? request : { ...request, program });
     }
     catch (error) {
         // With no tool to save one (Linux without libsecret's secret-tool), no credential can exist.
@@ -331,7 +346,7 @@ async function readWith(tool, run, name, program) {
         return { kind: 'missing' };
     }
     if (result.end.kind !== 'exited' || result.end.code !== 0) {
-        return { kind: 'failed', reason: `${tool.program} ${endText(result.end)}: ${firstLine(tool.errorOf(result.stderr))}` };
+        return { kind: 'failed', ...readFailure(tool, result) };
     }
     const secret = tool.secretOf(result.stdout);
     if (!TOKEN_TEXT.test(secret)) {

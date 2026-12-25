@@ -60,7 +60,7 @@ run it from your home folder (`--host antigravity-cli` for Antigravity):
 
 ```sh
 cd ~
-node Downloads/install-teamrig.ts --host codex --yes
+node Downloads/install-teamrig.ts --host codex-cli --yes
 ```
 
 It gives your AI CLI teamrig's hooks and skills, the guided team setup among them. Then open a new terminal and

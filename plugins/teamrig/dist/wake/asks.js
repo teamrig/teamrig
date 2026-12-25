@@ -5,6 +5,10 @@ import { parseObject, toJsonlLine, VERSION_FIELD } from "../core/jsonl.js";
 import { inboxLineOf } from "../inbox/inbox.js";
 import { lineHash } from "../inbox/line-hash.js";
 import { costText, idsText, wakePrompt, wakeToast } from "./decide.js";
+/** The hash of the inbox line an ask was posted beside. */
+export function askLineOf(ask) {
+    return ask.by?.line ?? lineHash(inboxLineOf(new Date(ask.at), ask.from, ask.text));
+}
 /**
  * The format of a plain ask's file, which an older teamrig reads as well; one in another format, or damaged, reads as
  * no ask and goes at the next check.
@@ -17,10 +21,21 @@ export const TIMED_ASK_FORMAT = 2;
  * drops it, which leaves its inbox line unwoken rather than waking a session that is no longer quiet.
  */
 export const QUIET_ASK_FORMAT = 3;
+/**
+ * The format of a put-back ask's file: a plain ask's fields, `quiet` for a quiet one, `dueAt` and `line` for a timed
+ * one, and `droppedAt` and `heldUntil`. An older teamrig reads it as damaged and drops it, as it dropped every ask of
+ * a dropped wake.
+ */
+export const PUT_BACK_ASK_FORMAT = 4;
 export function formatWakeAsk(ask) {
     const plain = { from: ask.from, text: ask.text, at: ask.at };
+    const timed = ask.by === undefined ? {} : { dueAt: ask.by.at, line: ask.by.line };
+    if (ask.putBack !== undefined) {
+        const { droppedAt, heldUntil } = ask.putBack;
+        return toJsonlLine({ [VERSION_FIELD]: PUT_BACK_ASK_FORMAT, ...plain, ...(ask.quiet === true ? { quiet: true } : {}), ...timed, droppedAt, heldUntil });
+    }
     if (ask.by !== undefined) {
-        return toJsonlLine({ [VERSION_FIELD]: TIMED_ASK_FORMAT, ...plain, dueAt: ask.by.at, line: ask.by.line });
+        return toJsonlLine({ [VERSION_FIELD]: TIMED_ASK_FORMAT, ...plain, ...timed });
     }
     return ask.quiet === true ? toJsonlLine({ [VERSION_FIELD]: QUIET_ASK_FORMAT, ...plain, quiet: true }) : toJsonlLine({ [VERSION_FIELD]: WAKE_ASK_FORMAT, ...plain });
 }
@@ -28,7 +43,7 @@ export function formatWakeAsk(ask) {
 export function parseWakeAsk(text) {
     const record = parseObject(text.trim());
     const format = record?.[VERSION_FIELD];
-    if (record === undefined || (format !== WAKE_ASK_FORMAT && format !== TIMED_ASK_FORMAT && format !== QUIET_ASK_FORMAT)) {
+    if (record === undefined || (format !== WAKE_ASK_FORMAT && format !== TIMED_ASK_FORMAT && format !== QUIET_ASK_FORMAT && format !== PUT_BACK_ASK_FORMAT)) {
         return undefined;
     }
     const from = stringField(record, 'from');
@@ -45,7 +60,16 @@ export function parseWakeAsk(text) {
     }
     const dueAt = numberField(record, 'dueAt');
     const line = stringField(record, 'line');
-    return dueAt === undefined || line === undefined ? undefined : { from, text: said, at, by: { at: dueAt, line } };
+    const by = dueAt === undefined || line === undefined ? undefined : { at: dueAt, line };
+    if (format === TIMED_ASK_FORMAT) {
+        return by === undefined ? undefined : { from, text: said, at, by };
+    }
+    const droppedAt = numberField(record, 'droppedAt');
+    const heldUntil = numberField(record, 'heldUntil');
+    if (droppedAt === undefined || heldUntil === undefined) {
+        return undefined;
+    }
+    return { from, text: said, at, ...(by === undefined ? {} : { by }), ...(record['quiet'] === true ? { quiet: true } : {}), putBack: { droppedAt, heldUntil } };
 }
 /** `<at>-<n>.json`: the post time, then a count that keeps two asks posted in one millisecond apart. */
 const ASK_FILE = /^(\d+)-(\d+)\.json$/;
@@ -105,11 +129,22 @@ export class WakeAsks {
     }
 }
 /**
+ * How long after a drop the dropped prompt's own hook may still mark its lines as shown: the prompt hook's time limit
+ * (src/cli/hook-timeouts.ts, to which a spec holds this).
+ */
+export const PUT_BACK_GRACE_MS = 15_000;
+/**
  * Sorts the stored asks at `now`. A plain ask whose line the session already saw (`seen`) is spent, and so is a quiet
  * one older than the tab's last turn (`lastTurnAt`, undefined where the host reads no turns). A timed ask is
  * absent until its time, then present only while its line is among the session's unseen lines: `unseen` hands their
  * hashes (lines neither read nor shown at a prompt), and is called only once a timed ask is due, since it reads the
  * inbox. `seen` is read once, at the first plain ask.
+ *
+ * A put-back ask of any kind is absent until its time. Its dropped prompt reached no session, yet that prompt's hook
+ * may have marked the line as shown, before the drop was reported or just after, and no later prompt nor `inbox read`
+ * shows it then. So a line shown by {@link PUT_BACK_GRACE_MS} after the drop does not spend the ask (`seen` takes that
+ * time and leaves such lines out), nor does a turn up to then spend a quiet one: rather one wake too many than a line
+ * its session never got.
  */
 export async function asksNowOf(stored, now, unseen, seen, lastTurnAt) {
     const asks = [];
@@ -117,22 +152,30 @@ export async function asksNowOf(stored, now, unseen, seen, lastTurnAt) {
     const spent = [];
     const waiting = [];
     let unseenLines;
-    let seenLines;
+    const seenLines = new Map();
+    const wasSeen = async (ask, notShownBy) => {
+        const lines = seenLines.get(notShownBy) ?? (await seen?.(notShownBy)) ?? new Set();
+        seenLines.set(notShownBy, lines);
+        return lines.has(askLineOf(ask));
+    };
     for (const each of stored) {
         const { ask } = each;
+        const settledAt = ask?.putBack === undefined ? undefined : ask.putBack.droppedAt + PUT_BACK_GRACE_MS;
         if (ask === undefined) {
             spent.push(each);
         }
-        else if (ask.quiet === true && lastTurnAt !== undefined && lastTurnAt > ask.at) {
+        else if (ask.quiet === true && lastTurnAt !== undefined && lastTurnAt > (settledAt ?? ask.at)) {
             // The session ran a turn after the line said it was quiet: it is working, so a wake for being quiet is stale.
             spent.push(each);
         }
-        else if (ask.by === undefined) {
+        else if (ask.putBack !== undefined && now < ask.putBack.heldUntil) {
+            waiting.push(ask.putBack.heldUntil);
+        }
+        else if (ask.by === undefined || settledAt !== undefined) {
             // A plain ask is also an inbox line (the same line `inbox add` posts); once the session has read or been shown
             // it, listing it again would replay lines it already acted on, so the ask is spent. An ask with no such
             // line (posted without one) stays, as nothing says it was seen.
-            seenLines ??= seen === undefined ? new Set() : await seen();
-            if (seenLines.has(lineHash(inboxLineOf(new Date(ask.at), ask.from, ask.text)))) {
+            if (await wasSeen(ask, settledAt)) {
                 spent.push(each);
             }
             else {
@@ -155,6 +198,17 @@ export async function asksNowOf(stored, now, unseen, seen, lastTurnAt) {
         }
     }
     return { asks, taken: [...taken, ...spent], spent, nextAt: waiting.length === 0 ? undefined : Math.min(...waiting) };
+}
+/** The least and the most an ask put back after a dropped wake waits before it wakes its session again. */
+export const PUT_BACK_MIN_MS = 60_000;
+export const PUT_BACK_MAX_MS = 30 * 60_000;
+/**
+ * An ask a wake took, whose prompt the host then dropped, as it is put back at `now`: due again after as long as the
+ * ask is old, within the bounds above. What made the host drop the prompt often lasts (a session the person stopped,
+ * a prompt hook that refuses), so each further drop doubles the wait instead of waking the tab at every look.
+ */
+export function putBackAsk(ask, now) {
+    return { ...ask, putBack: { droppedAt: now, heldUntil: now + Math.min(PUT_BACK_MAX_MS, Math.max(PUT_BACK_MIN_MS, now - ask.at)) } };
 }
 /** `an urgent line from <sender>`, or `<n> urgent lines from <senders>`, each sender once. */
 export function urgentLinesText(asks) {

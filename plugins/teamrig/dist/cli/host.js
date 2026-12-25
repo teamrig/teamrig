@@ -1,6 +1,6 @@
 import { posix, win32 } from 'node:path';
 import { KIT_NAME } from "../core/home.js";
-import { isUnsupported, } from "../ports/host/index.js";
+import { isUnsupported, portIfSupported, } from "../ports/host/index.js";
 import { DEFAULT_HOST } from "../composition/adapters.js";
 import { modesOf, startModesOf } from "../open/host-modes.js";
 import { isEffortLevel } from "../config/types.js";
@@ -342,27 +342,56 @@ export function sessionCommandLinesOf(runtime) {
     };
 }
 /**
- * The person's own hooks file of the host named `name` (as `setup hooks --host` takes it), from every host adapter
- * teamrig ships with and the run's own host: a person sets up the hooks of a host other than the one this run works
- * in, as from one host for another. A name no host answers to refuses, naming those that do.
+ * The port `pick` reads of every host adapter teamrig ships with, by its id, then of the run's own host when it is
+ * none of them: teamrig knows no adapter id for that one, so it goes by its port's own name.
+ */
+function offeredPorts(runtime, pick) {
+    const seen = { env: runtime.env, platform: runtime.platform };
+    const shipped = Object.entries(runtime.shippedHosts).flatMap(([id, { ports }]) => {
+        const port = portIfSupported(pick(ports(seen)));
+        return port === undefined ? [] : [{ id, port }];
+    });
+    const own = portIfSupported(pick(hostOf(runtime)));
+    return own === undefined || shipped.some(({ port }) => port.host === own.host) ? shipped : [...shipped, { id: own.host, port: own }];
+}
+/** The offered port `name` picks: by the adapter id every command takes, else by the host's short name (T7714). */
+function portNamed(offered, name) {
+    return (offered.find(({ id }) => id === name) ?? offered.find(({ port }) => port.host === name))?.port;
+}
+/** The end of a refused `--host`: the ids of the hosts that keep such files, or that none does. */
+function knownHosts(offered) {
+    return offered.length === 0 ? 'no host teamrig runs on keeps one' : `the hosts that keep one: ${offered.map(({ id }) => id).join(', ')}`;
+}
+/**
+ * The person's own hooks file of the host named `name` (as `setup hooks --host` takes it: the adapter id, or the
+ * host's short name), from every host adapter teamrig ships with and the run's own host: a person sets up the hooks of
+ * a host other than the one this run works in, as from one host for another. A name no host answers to refuses, naming
+ * the ids of those that do.
  */
 export function userHooksOf(runtime, name) {
-    const seen = { env: runtime.env, platform: runtime.platform };
-    const offered = sourcesOf(runtime).flatMap((source) => {
-        const { userHooks } = source(seen);
-        return isUnsupported(userHooks) ? [] : [userHooks];
-    });
-    const found = offered.find((port) => port.host === name);
+    const offered = offeredPorts(runtime, (ports) => ports.userHooks);
+    const found = portNamed(offered, name);
     if (found !== undefined) {
         return found;
     }
-    const names = [...new Set(offered.map((port) => port.host))];
-    const known = names.length === 0 ? 'no host teamrig runs on keeps one' : `the hosts that keep one: ${names.join(', ')}`;
-    throw new RefusedError(`no host named ${name} keeps a hooks file of yours teamrig writes into (${known})`);
+    throw new RefusedError(`no host named ${name} keeps a hooks file of yours teamrig writes into (${knownHosts(offered)})`);
 }
 /**
- * The id of the shipped host adapter whose hooks file `setup hooks --host <name>` writes, as its lines name it in
- * `--host <id>` and a team's `hosts` lists it; undefined for a name only the running, unshipped host keeps.
+ * The host adapter teamrig ships with that `install --host <name>` picks: by its id, else by the short name its hooks
+ * file or skills folder goes by, as `setup hooks` and `setup skills` take it (T7714). Undefined for any other name.
+ */
+export function shippedHostNamed(runtime, name) {
+    const seen = { env: runtime.env, platform: runtime.platform };
+    const shipped = Object.entries(runtime.shippedHosts);
+    const goesBy = (host) => {
+        const { userHooks, pluginSkills } = host.ports(seen);
+        return portIfSupported(userHooks)?.host === name || portIfSupported(pluginSkills)?.host === name;
+    };
+    return (shipped.find(([id]) => id === name) ?? shipped.find(([, host]) => goesBy(host)))?.[1];
+}
+/**
+ * The id of the shipped host adapter whose hooks file port goes by the short name `name` (`HostUserHooks.host`), as
+ * its lines name it in `--host <id>` and a team's `hosts` lists it; undefined for one only the running, unshipped host keeps.
  */
 export function userHooksHostId(runtime, name) {
     const seen = { env: runtime.env, platform: runtime.platform };
@@ -430,21 +459,15 @@ export function kitLauncherHooksOf(runtime) {
 /**
  * The person's own skills folder of the host named `name` (as `setup skills --host` takes it), from every host adapter
  * teamrig ships with and the run's own host, as `userHooksOf` finds a hooks file. A name no host answers to refuses,
- * naming those that keep one; a host whose plugin loads teamrig's skills keeps none.
+ * naming the ids of those that keep one; a host whose plugin loads teamrig's skills keeps none.
  */
 export function pluginSkillsOf(runtime, name) {
-    const seen = { env: runtime.env, platform: runtime.platform };
-    const offered = sourcesOf(runtime).flatMap((source) => {
-        const { pluginSkills } = source(seen);
-        return isUnsupported(pluginSkills) ? [] : [pluginSkills];
-    });
-    const found = offered.find((port) => port.host === name);
+    const offered = offeredPorts(runtime, (ports) => ports.pluginSkills);
+    const found = portNamed(offered, name);
     if (found !== undefined) {
         return found;
     }
-    const names = [...new Set(offered.map((port) => port.host))];
-    const known = names.length === 0 ? 'no host teamrig runs on keeps one' : `the hosts that keep one: ${names.join(', ')}`;
-    throw new RefusedError(`no host named ${name} keeps a skills folder of yours teamrig copies its skills into (${known})`);
+    throw new RefusedError(`no host named ${name} keeps a skills folder of yours teamrig copies its skills into (${knownHosts(offered)})`);
 }
 /**
  * The hooks files and config files teamrig writes into for the person of this run (`setup hooks`), from every host

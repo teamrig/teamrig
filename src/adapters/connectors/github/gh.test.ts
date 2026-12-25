@@ -125,7 +125,7 @@ import {
   viewerReadArgs,
   type IssueNumber,
 } from './gh.ts';
-import { CLOSED_ISSUES_QUERY, closedPageArgs, OPEN_ISSUES_QUERY, openPageArgs, PULL_REQUESTS_QUERY, pullPageArgs } from './queries.ts';
+import { CLOSED_ISSUES_QUERY, closedPageArgs, LIST_PAGE_SIZES, OPEN_ISSUES_QUERY, openPageArgs, PULL_REQUESTS_QUERY, pullPageArgs } from './queries.ts';
 
 /** A first page of acme/web's open issues: a command line the runner starts. */
 const READ = openPageArgs({ owner: 'acme', name: 'web', after: undefined });
@@ -152,7 +152,7 @@ describe('isIssueQuery', () => {
 
   it('takes a page of the shipped issue and pull request queries', () => {
     const page = { owner: 'acme', name: 'web', after: undefined };
-    for (const args of [openPageArgs(page), openPageArgs({ ...page, after: 'Y3Vyc29y' }), closedPageArgs(page, '2030-01-01T00:00:00Z'), pullPageArgs(page, 'changed'), pullPageArgs({ ...page, after: 'Y3Vyc29y' }, 'changed'), pullPageArgs(page, 'open')]) {
+    for (const args of [openPageArgs(page), openPageArgs({ ...page, after: 'Y3Vyc29y' }), closedPageArgs(page, '2030-01-01T00:00:00Z'), ...LIST_PAGE_SIZES.flatMap((size) => [openPageArgs(page, size), closedPageArgs(page, '2030-01-01T00:00:00Z', size)]), pullPageArgs(page, 'changed'), pullPageArgs({ ...page, after: 'Y3Vyc29y' }, 'changed'), pullPageArgs(page, 'open')]) {
       assert.equal(isIssueQuery(args), true, args.slice(4).join(' '));
     }
   });
@@ -170,7 +170,7 @@ describe('isIssueQuery', () => {
   });
 
   it('refuses any other query, even one a character off', () => {
-    for (const query of ['mutation { closeIssue(input: {issueId: "1"}) { clientMutationId } }', `${OPEN_ISSUES_QUERY} `, OPEN_ISSUES_QUERY.replace('first: 100', 'first: 1')]) {
+    for (const query of ['mutation { closeIssue(input: {issueId: "1"}) { clientMutationId } }', `${OPEN_ISSUES_QUERY} `, OPEN_ISSUES_QUERY.replace('first: 50,', 'first: 49,')]) {
       assert.equal(isIssueQuery(['api', 'graphql', '-f', `query=${query}`]), false, query.slice(0, 40));
     }
   });

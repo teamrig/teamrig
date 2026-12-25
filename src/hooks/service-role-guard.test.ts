@@ -115,6 +115,7 @@ describe('service-role guard: roles grant and revoke', () => {
       'pnpm exec sh -c "teamrig roles grant github --holder alpha"',
       'corepack pnpm exec teamrig roles revoke github',
       'volta run teamrig roles grant github --holder alpha',
+      'uv run bash -c "teamrig roles grant github --holder alpha"',
       // Any program's words that start a grant, as they may start the CLI under another name; echo's too (T3069).
       'node C:/tmp/x.js roles grant github --holder alpha',
       './x roles revoke github',

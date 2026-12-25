@@ -13,7 +13,7 @@ import { FakeClock } from '../testing/fake-clock.ts';
 import { FakeHooks } from '../testing/fake-hooks.ts';
 import { BUSY_HOLDERS, BUSY_HOLDERS_TEXT, defaultGateOn, FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { FakeMergeGit, MAIN_CHECKOUT } from '../testing/fake-merge-git.ts';
-import { heldBy } from '../testing/held-lock.ts';
+import { waiterAhead } from '../testing/held-lock.ts';
 import { lineRequests } from '../testing/line-tickets.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { redeployTargets, type RedeployRequest } from './deploy.ts';
@@ -220,9 +220,9 @@ describe('redeployTargets', () => {
     assert.deepEqual([late.hooks.ran.length, blackout.hooks.ran.length, late.records().length, blackout.records().length], [0, 0, 0, 0]);
   });
 
-  it('leaves a refusal record when another step holds the host lock past its wait (T2209)', async () => {
+  it('leaves a refusal record when another step stays ahead in line past its wait (T2209)', async () => {
     const world = new World();
-    await world.files.write(PLACES.hostLock, heldBy());
+    await world.files.write(...waiterAhead(PLACES.hostLock));
     const end = await world.run();
     assert.equal(end.kind, 'refused');
     const reason = end.kind === 'refused' ? end.reason : '';
@@ -239,8 +239,8 @@ describe('redeployTargets', () => {
       endedAt: new Date(endedAt).toISOString(),
       outcome: 'timedOut',
       reason,
-      waits: { lock: endedAt - Date.parse('2030-01-08T10:00:00Z') },
-      lastWait: { cause: 'lock', text: 'the host lock: po (heavy: build) since 2030-01-08 09:50 UTC' },
+      waits: { line: endedAt - Date.parse('2030-01-08T10:00:00Z') },
+      lastWait: { cause: 'line', text: 'the host lock: po (heavy: build), next in line, waiting since 2030-01-08 09:50 UTC; 1 ahead in line' },
       queueFreeMb: world.memory.free,
       endFreeMb: world.memory.free,
     }]);
@@ -249,7 +249,7 @@ describe('redeployTargets', () => {
 
   it("waits in the host lock's line with a ticket naming deploy work for no task, at the default class and its share, and its memory need (T2210)", async () => {
     const world = new World({ memoryGated: true });
-    await world.files.write(PLACES.hostLock, heldBy());
+    world.memory.free = 5000;
     assert.equal((await world.run()).kind, 'refused');
     assert.ok(world.asked.length > 0);
     assert.deepEqual(world.asked, world.asked.map(() => ({ kind: 'deploy', class: 'Improvements', classPct: 15, needMb: 2048, heavy: true, exclusive: true })));

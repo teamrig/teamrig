@@ -4,6 +4,7 @@ import { secretValueOf } from '../core/secret-key.ts';
 import { isHttpsUrl } from '../core/http.ts';
 import type { TimeZone } from '../core/zone.ts';
 import { loginPageText } from '../restore/login.ts';
+import { hostNameIfKnown } from './host.ts';
 import { openKit, teamZone } from './kit.ts';
 import type { CliRuntime } from './runtime.ts';
 
@@ -65,7 +66,8 @@ export async function loginPageOf(runtime: CliRuntime, team: string, session: st
     return undefined;
   }
   const tab = session === undefined ? `a tab of team ${team}` : `${team}/${session}`;
-  return { source: found.source, text: loginPageText(tab, found.zone.clock(new Date(at))) };
+  const hostName = hostNameIfKnown(runtime) ?? 'AI CLI';
+  return { source: found.source, text: loginPageText(tab, found.zone.clock(new Date(at)), hostName) };
 }
 
 /**

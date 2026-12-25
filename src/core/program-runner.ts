@@ -34,6 +34,8 @@ export type ProgramRunner = (request: ProgramRequest) => Promise<ProgramResult>;
 export interface ProgramDefaults {
   readonly env?: Env;
   readonly cwd?: string;
+  /** Called with the pid of each program as soon as it started, such as to set its priority; not for one that could not start. */
+  readonly started?: (pid: number) => void;
 }
 
 /** A run stopped for printing more than its cap; nothing it printed is used. */
@@ -63,6 +65,9 @@ export function nodeProgramRunner(timeoutMs: number, maxBytes: number = Number.P
       const env = runEnv === undefined ? {} : { env: runEnv };
       const cwd = runCwd === undefined ? {} : { cwd: runCwd };
       const child = spawn(request.program, [...request.args], { ...env, ...cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+      if (child.pid !== undefined) {
+        defaults.started?.(child.pid);
+      }
       const limit = setTimeout(() => {
         child.kill();
         child.stdout.destroy();

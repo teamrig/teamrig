@@ -102,11 +102,12 @@ describe('pushGuardOutput', () => {
   });
 
   it("reads a push a package runner or a version manager starts as the line's own (T3069)", async () => {
-    for (const line of ['npx -c "git push origin main"', 'npx bash -c "git push origin main"', 'pnpm exec sh -c "git push origin main"', 'volta run git push origin main']) {
+    for (const line of ['npx -c "git push origin main"', 'npx bash -c "git push origin main"', 'pnpm exec sh -c "git push origin main"', 'volta run git push origin main', 'uv run git push origin main']) {
       assert.equal(decisionOf(await pushGuardOutput(payload(line), env())), 'deny', line);
     }
     assert.equal(decisionOf(await pushGuardOutput(payload('npx -c "git push -f origin main"'), env())), 'deny');
     assert.equal(await pushGuardOutput(payload('npx -c "git push origin feature"'), env()), '');
+    assert.equal(await pushGuardOutput(payload('uv run git push origin feature'), env()), '');
   });
 
   it("asks about a push in a package runner's shell line whatever shell the line or an .npmrc picks for it", async () => {

@@ -13,7 +13,7 @@ import { FakeMergeGit, MAIN_CHECKOUT, WORKTREE } from '../testing/fake-merge-git
 import { FakeProcesses } from '../testing/fake-processes.ts';
 import { FakeStarterWatch } from '../testing/fake-starter-watch.ts';
 import { FakeSteps } from '../testing/fake-steps.ts';
-import { heldBy, otherRuns } from '../testing/held-lock.ts';
+import { heldBy, otherRuns, waiterAhead } from '../testing/held-lock.ts';
 import { ROOMY_FREE_MB } from '../testing/quiet-delivery.ts';
 import { WakeAsks } from '../wake/asks.ts';
 import { EXIT } from './runtime.ts';
@@ -458,7 +458,7 @@ describe('teamrig merge --detach (T5419)', () => {
 
   it('tells its session, waking it, when the merge is refused after its wait, with no start line', async () => {
     const { kit, git, steps } = world({ ...DEPLOYING, delivery: { ...DEPLOYING.delivery, queue: { waitMinutes: 1 }, wait: { pollSeconds: 30 } } });
-    await kit.files.write(LOCK, heldBy());
+    await kit.files.write(...waiterAhead(LOCK));
     const result = await kit.run(DETACHED_MERGE, { ...IN_WORKTREE, mergeGit: git, steps, sessionProcesses: otherRuns() });
     const last = result.stdout.at(-1) ?? '';
     assert.equal(result.code, EXIT.refused, result.stdout.join('\n'));

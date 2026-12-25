@@ -1,5 +1,82 @@
 # Changelog
 
+## [0.604.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.603.0...teamrig-v0.604.0) (2026-12-25)
+
+
+### Features
+
+* **config:** a team's own licenses.allow and licenses.packages (T7894) ([38cc097](https://github.com/teamrig/teamrig/commit/38cc097dda5f15efbda71ba279279509e57d85eb))
+* **guards:** read the command uv run starts ([#1059](https://github.com/teamrig/teamrig/issues/1059)) ([2909647](https://github.com/teamrig/teamrig/commit/29096473af96c24a7f9a0eb2171dc8b55c929a58))
+* **merge:** refuse a lockfile that brings in a license the team does not allow (T7894) ([633e77c](https://github.com/teamrig/teamrig/commit/633e77c1ce95b7d35e47214d42d48149e7c85b5e))
+* **package-guard:** judge a declared license against the names a team allows (T7894) ([c8c3ec5](https://github.com/teamrig/teamrig/commit/c8c3ec5b5f8e47a84cdc1ab31e7bac87080956b6))
+* **package-guard:** read each version's license and judge it by the team's settings (T7894) ([26bdd45](https://github.com/teamrig/teamrig/commit/26bdd4507f440d3804f68b9a74cb0d873a3c7388))
+* **package-guard:** refuse an install under a license the team does not allow (T7894) ([9ccc1bd](https://github.com/teamrig/teamrig/commit/9ccc1bd44cd4104d2fb798df01531f2b0d8aa005))
+
+
+### Bug Fixes
+
+* **ci:** merge queue groups leave the macOS leg to the pull request and main (T7727) ([6ec2126](https://github.com/teamrig/teamrig/commit/6ec2126edc35f53a2dbd1070ce823e41ecc691b0))
+* **queue:** a step keeps its place in line while another step runs past waitMinutes (T7777) ([f39e1b9](https://github.com/teamrig/teamrig/commit/f39e1b98a376994d4802dc14647ef3db3f51d4c3)), closes [#3878](https://github.com/teamrig/teamrig/issues/3878)
+* **sessions:** a session runs in its launched tab when its record binds none (T7746) ([1926f83](https://github.com/teamrig/teamrig/commit/1926f8364cf0fbd61bb2c858c25b764cdcbf3911))
+* **sessions:** one reader decides a session's live tab for wake, open, sessions, idle pass and headroom (T7746) ([a603cc7](https://github.com/teamrig/teamrig/commit/a603cc7663f155c63977bd3fedbe70baf3e32f0c))
+
+## [0.603.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.602.0...teamrig-v0.603.0) (2026-12-24)
+
+
+### Features
+
+* **budget:** peekTeamWeekOf reads the week teamWeekOf reads and changes no file ([#2208](https://github.com/teamrig/teamrig/issues/2208)) ([4f83832](https://github.com/teamrig/teamrig/commit/4f838323863152153094e80601141a1247adeb98))
+* **decisions:** the owner's batch lists the waits it leaves out for a dedicated meeting or a later time ([#2208](https://github.com/teamrig/teamrig/issues/2208)) ([ce7d4cb](https://github.com/teamrig/teamrig/commit/ce7d4cb071c2cc229393c7ca12f5a904c93e53a1))
+* **interface:** interface 1.23, which adds the owner-batch document ([#2208](https://github.com/teamrig/teamrig/issues/2208)) ([b5033a3](https://github.com/teamrig/teamrig/commit/b5033a31f9662db41b5b29f234cd51ad06e2e295))
+* **interface:** interface 1.24 adds the budget document, since main's 1.22 and 1.23 added usage and owner-batch ([#2208](https://github.com/teamrig/teamrig/issues/2208)) ([6fc7595](https://github.com/teamrig/teamrig/commit/6fc759516eac18620e833e03573636b6a928556a))
+* **interface:** the budget body serves the week, today, the classes, the five-hour window and the tree's teams ([#2208](https://github.com/teamrig/teamrig/issues/2208)) ([4fa1ecd](https://github.com/teamrig/teamrig/commit/4fa1ecd4bed8a8907175b6ec661da57b91cf3865))
+* **interface:** the budget week serves startPct and targetPct, where its pace line starts and ends ([#2208](https://github.com/teamrig/teamrig/issues/2208)) ([4e9ff14](https://github.com/teamrig/teamrig/commit/4e9ff14dfba730d174eda456c88d0471f2f1ac4c))
+* **interface:** the owner-batch body serves the owner's batch group by group, in the batch's own order ([#2208](https://github.com/teamrig/teamrig/issues/2208)) ([72eea56](https://github.com/teamrig/teamrig/commit/72eea5633fd1728d4ba2c3e3601395aec77bdd86))
+* **read:** teamrig read budget serves the team's budget as teamrig budget judges it, writing nothing ([#2208](https://github.com/teamrig/teamrig/issues/2208)) ([6991f36](https://github.com/teamrig/teamrig/commit/6991f36efff34292ef4d901aa693a27abb4121bb))
+* **read:** teamrig read owner-batch serves the owner's batch as teamrig decisions reads it ([#2208](https://github.com/teamrig/teamrig/issues/2208)) ([686be59](https://github.com/teamrig/teamrig/commit/686be5946471c0262b7023bf4210347541eda1e4))
+
+
+### Bug Fixes
+
+* **credentials:** Windows reads a saved key at normal priority, so a queued push gets its key on a busy host (T7857) ([5a4edd5](https://github.com/teamrig/teamrig/commit/5a4edd57da7abce8b9f80b6c8a659835cca23f28))
+* **credentials:** Windows tries a key read stopped at its limit once more, and says the host was busy (T7857) ([e85ea62](https://github.com/teamrig/teamrig/commit/e85ea62887984f12d0561fbeb1ccdfea9868309d))
+* **install:** the CLI step's fix holds in a moved kit home ([9af03e2](https://github.com/teamrig/teamrig/commit/9af03e2ec1a92810111e3385eae23f25ac058c15))
+* **interface:** a card whose run path names no file is served with no run ([#2208](https://github.com/teamrig/teamrig/issues/2208)) ([6a1255a](https://github.com/teamrig/teamrig/commit/6a1255ac7c5e625483c3bb2716753c2cc2331ed8))
+* **read:** the budget document is valid until the UTC day ends, as the budget counts today ([#2208](https://github.com/teamrig/teamrig/issues/2208)) ([bf0cde9](https://github.com/teamrig/teamrig/commit/bf0cde937dc2ee067d7042ad144470abac08020b))
+* **read:** the budget document reads the classes from priorities, the key main renamed focus to ([#2208](https://github.com/teamrig/teamrig/issues/2208)) ([0bda0bd](https://github.com/teamrig/teamrig/commit/0bda0bd69edcf09748dee862a0c3c82f7d312271))
+* **read:** the budget document reads the own team's register once and lists its problems once ([#2208](https://github.com/teamrig/teamrig/issues/2208)) ([84eb008](https://github.com/teamrig/teamrig/commit/84eb008f0bf44197620ee0604ffc7402a5cb71f8))
+* **read:** the budget document takes once from core, where main moved it ([#2208](https://github.com/teamrig/teamrig/issues/2208)) ([7b1f66a](https://github.com/teamrig/teamrig/commit/7b1f66ad557c51fe430ec92f6bbcbd35a5736d73))
+* **restore:** only the default kit home's session start puts its folder on the user's PATH ([38ae390](https://github.com/teamrig/teamrig/commit/38ae3907de730be89fedac62ae8812fd5186bd1b))
+* **wake:** a dropped wake puts back the asks it took ([0295d40](https://github.com/teamrig/teamrig/commit/0295d406fef5d4f99c74ceab9c45fac9e42d528f))
+* **wake:** a dropped wake's asks outlive teamrig's own prompt hook ([b6b2210](https://github.com/teamrig/teamrig/commit/b6b221008e5bcdbac19421054862aa393cb7bab2))
+
+## [0.602.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.601.0...teamrig-v0.602.0) (2026-12-24)
+
+
+### Features
+
+* **cli:** tell why none of teamrig's hooks would run in one host, planned as setup hooks plans it (T7713) ([883842f](https://github.com/teamrig/teamrig/commit/883842f49bb619e1b828f9e4f57c9476129b8282))
+
+
+### Bug Fixes
+
+* **check:** the HOOK-DRIFT heal line names the AI CLI by its adapter id (T7714) ([befd095](https://github.com/teamrig/teamrig/commit/befd095c05986d3e6252576371bd73d583db4336))
+* **cli:** open refuses an AI CLI where none of teamrig's hooks would run, naming the heal (T7713) ([a3c3a9f](https://github.com/teamrig/teamrig/commit/a3c3a9ffb4589015fa8f9eca3c2e67bd68d1381a))
+* **install:** --host takes an AI CLI's adapter id and its short name alike (T7714) ([87cee40](https://github.com/teamrig/teamrig/commit/87cee401e2fb7080ed19b87b3fe7a0bca1d27e54))
+
+## [0.601.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.600.0...teamrig-v0.601.0) (2026-12-23)
+
+
+### Features
+
+* **antigravity-cli:** implement transcriptFiles port and transcriptsFolder path ([3d8615b](https://github.com/teamrig/teamrig/commit/3d8615b502d59691848517810cf33bfb85f0d947))
+
+
+### Bug Fixes
+
+* **github:** read an issue page again when GitHub left out part of its label history ([#3876](https://github.com/teamrig/teamrig/issues/3876)) ([9d3d866](https://github.com/teamrig/teamrig/commit/9d3d8669349d89d9b60ac38dd1084400d42fd573))
+* **github:** say how many issues the sync read with no label history ([#3876](https://github.com/teamrig/teamrig/issues/3876)) ([5a16efe](https://github.com/teamrig/teamrig/commit/5a16efe66ddc34dd39cd31a2ad44ed4d4124b62a))
+
 ## [0.600.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.599.0...teamrig-v0.600.0) (2026-12-23)
 
 

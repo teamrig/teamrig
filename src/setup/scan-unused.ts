@@ -1,3 +1,4 @@
+import { posix } from 'node:path';
 import type { Listed, ListedAgent, ListedSkill } from './scan-context.ts';
 import { tokensOf, type Finding } from './scan-finding.ts';
 import type { ScanReportContext } from './scan-report.ts';
@@ -24,8 +25,11 @@ interface ListingKind {
   readonly folder: string;
 }
 
-const SKILLS: ListingKind = { elsewhere: 'other-project-skill', folder: '.claude/skills' };
-const AGENTS: ListingKind = { elsewhere: 'other-project-agent', folder: '.claude/agents' };
+/** The relative path of a project-scoped host folder (e.g. `.claude/skills` or `.agents/skills`), POSIX-formatted. */
+function projectFolder(project: string, folder: string): string {
+  const rel = posix.relative(project.replaceAll('\\', '/'), folder.replaceAll('\\', '/'));
+  return rel === '' ? folder.replaceAll('\\', '/') : rel;
+}
 
 /** A user-level entry the transcripts read show in use only in sessions started outside the project, and where. */
 interface UsedElsewhere {
@@ -166,7 +170,9 @@ export function unusedSection(scan: SetupScan, at: ScanReportContext, show: (pat
   const skills = oldSkills.filter((skill) => !ranIn(rows.get(skill.name), at.days));
   const agents = notUsedAgents.filter(isOld);
   const here = projectUse(usage, at.project, at.paths);
-  const elsewhere = [...usedElsewhere(SKILLS, context.skills, usage.skills, here.skills), ...usedElsewhere(AGENTS, context.agents, usage.agents, here.agents)];
+  const skillsKind: ListingKind = { elsewhere: 'other-project-skill', folder: projectFolder(at.project, at.paths.projectSkills(at.project)) };
+  const agentsKind: ListingKind = { elsewhere: 'other-project-agent', folder: projectFolder(at.project, at.paths.projectAgents(at.project)) };
+  const elsewhere = [...usedElsewhere(skillsKind, context.skills, usage.skills, here.skills), ...usedElsewhere(agentsKind, context.agents, usage.agents, here.agents)];
   const moved = here.transcripts === 0 ? [] : elsewhere;
   const doctorOnly = doctorOnlyFindings(scan, at);
   const tally: Tally = {
@@ -186,6 +192,6 @@ export function unusedSection(scan: SetupScan, at: ScanReportContext, show: (pat
       ...unusedAgentFindings(agents, window, show),
       ...moved.map((one) => elsewhereFinding(one, window, show)),
     ],
-    skills: new Set([...skills, ...moved.filter((one) => one.kind === SKILLS).map((one) => one.entry)]),
+    skills: new Set([...skills, ...moved.filter((one) => one.kind === skillsKind).map((one) => one.entry)]),
   };
 }

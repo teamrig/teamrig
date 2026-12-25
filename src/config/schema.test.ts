@@ -17,6 +17,7 @@ import {
   DB_WRITE_ENTRYPOINT_LIMITS,
   DB_WRITE_NAME_LIMITS,
   GITHUB_LABEL_MAX_LENGTH,
+  LICENSE_LIMITS,
   MEETING_COLOUR_PATTERN,
   MEETING_HELD_TEXT_MAX_LENGTH,
   NODE_MODULE_PATTERN,
@@ -28,6 +29,7 @@ import { parseConfig } from './parse.ts';
 import { KEEP_RULE_PATTERN } from '../permissions/allow-rules.ts';
 import { SERVICE_COMMANDS } from '../permissions/service-commands.ts';
 import { SHARED_METHOD_NAMES } from '../db-write-guard/verbs.ts';
+import { allowedLicensesOf } from '../package-guard/licenses.ts';
 import { PREFIX_PATTERN } from '../readonly-shell/rules.ts';
 import { CORE_RULE_KEYS } from '../rules/keys.ts';
 import { NOTICE_KINDS } from '../chat/kind.ts';
@@ -197,6 +199,7 @@ const LIMIT_PATHS: { readonly [Name in keyof typeof CONFIG_LIMITS]: string } = {
   dbWriteNodeClients: 'dbWriteGuard.nodeClients',
   dbWriteClientReceivers: 'dbWriteGuard.clientReceivers',
   packageCooldownDays: 'packageGuard.cooldownDays',
+  licenseAllow: 'licenses.allow',
   serviceRoleDailyCap: 'prompts.serviceRoleDailyCap',
   searchNudgeAt: 'leadBoundary.searchNudgeAt',
   turnLogKeepHours: 'turnLog.keepHours',
@@ -660,6 +663,25 @@ describe('config.schema.json', () => {
     assert.equal(section['additionalProperties'], undefined, 'any key of the connector stays open');
     assert.deepEqual(Object.keys(isRecord(section['properties']) ? section['properties'] : {}), ['senders'], "core's one key in a section (#2473)");
     assert.deepEqual(node['default'], {});
+  });
+
+  it('takes the licenses the parser takes: a name, a package count, an exact name@version and a reason (T7894)', async () => {
+    const schema = await loadSchema();
+    const names = nodeAt(schema, 'licenses.allow')['items'];
+    assert.ok(isRecord(names));
+    assert.equal(names['pattern'], LICENSE_LIMITS.namePattern.source);
+    const node = nodeAt(schema, 'licenses.packages');
+    assert.equal(node['maxProperties'], LICENSE_LIMITS.maxPackages);
+    const packages = node['propertyNames'];
+    assert.ok(isRecord(packages));
+    assert.equal(packages['pattern'], LICENSE_LIMITS.packagePattern.source);
+    assert.equal(anyProperty(node)?.['maxLength'], LICENSE_LIMITS.reasonMaxLength);
+  });
+
+  it('names every built-in license in the description (T7894)', async () => {
+    const description = String(nodeAt(await loadSchema(), 'licenses')['description']);
+    const listed = /The built-in list is ([^ ].*?)\. Only/.exec(description)?.[1]?.split(/, | and /) ?? [];
+    assert.deepEqual(listed, allowedLicensesOf([]));
   });
 
   it('takes the terminal hosts the parser takes: a host count, a name, a sha256 and the arguments', async () => {

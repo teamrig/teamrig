@@ -24,6 +24,9 @@ export function nodeProgramRunner(timeoutMs, maxBytes = Number.POSITIVE_INFINITY
         const env = runEnv === undefined ? {} : { env: runEnv };
         const cwd = runCwd === undefined ? {} : { cwd: runCwd };
         const child = spawn(request.program, [...request.args], { ...env, ...cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+        if (child.pid !== undefined) {
+            defaults.started?.(child.pid);
+        }
         const limit = setTimeout(() => {
             child.kill();
             child.stdout.destroy();

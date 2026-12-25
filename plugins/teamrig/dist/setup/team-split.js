@@ -53,6 +53,7 @@ const CHILD_TAKES = {
     changes: 'copy',
     pushGuard: 'copy',
     packageGuard: 'copy',
+    licenses: 'copy',
     commitGuard: 'copy',
     prompts: 'copy',
     secretGuard: 'copy',

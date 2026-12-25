@@ -1149,7 +1149,18 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       one's task, who, when, what it changed from and to, why, and the task's status now), usage (where
       the --range's W went, from the daily rollups, cut by session, project folder and task at once, as
       teamrig budget --usage shows each cut, with W per percent of one account's week up to 7d; --owner
-      keeps one session's rows), inbox (--session's own
+      keeps one session's rows), owner-batch (the owner's batch that holds the team's waits on the
+      owner, as teamrig decisions reads it: those not yet asked and those asked and past due, in the
+      order the lead asks them, then those held for the Improvements day, left to a dedicated
+      session's meeting or put off, each with its card, a run file by its name and pinned sha256
+      only; --owner keeps one session's; validUntil says when the batch next turns with no file
+      moved), budget
+      (the team's budget as teamrig budget judges it, as of the last stored measure: the week's use,
+      pace and forecast, today against its allowance, each work class's spend and hold, the five-hour
+      window and its warn, and every tree team's week and task counts; its parts are null with the
+      budget off; a read measures and writes nothing; the pace, the allowance, the forecast and the
+      elapsed percents are as of at, and validUntil says when any other number next moves by the
+      clock), inbox (--session's own
       lines, marking none read: the unread ones and the read ones of the last --since hours, 24
       unless given), sessions (every
       session of your tree of teams: its place, hire, state and unread count; a hire's and a
@@ -1670,7 +1681,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       names); once the shell that started it ends, it kills a running step (exit 129); a
       waiting one goes on as a detached run that keeps its place in line while the tab's AI CLI runs (not a git hook's
       step), its session told, else stops; REFUSED from delivery.schedule.queueCutoffUtc to midnight UTC (a step already in
-      line then is held in its place until midnight) and once its line has not moved for delivery.queue.waitMinutes;
+      line then is held in its place until midnight) and once its line has not moved for delivery.queue.waitMinutes with no step running;
       exit 0 when the command passed, 1 when it failed or was killed. The
       command after -- is read as test reads it: one quoted word runs as a shell line, several as one command
       with each word passed as is. Its processes get $TEAMRIG_HOST_LOCK: a queued step started under a live lock (a git hook's checks
@@ -1760,7 +1771,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       design note and that adds no decision record to docsFolder/decisions/, from
       delivery.schedule.queueCutoffUtc to midnight UTC and in the
       resetBlackoutHours before the weekly token reset; waits up to delivery.wait.maxMinutes for
-      deploy freezes on its deploysOnPush targets and for the host lock (longer while its line moves), rebases, runs the
+      deploy freezes on its deploysOnPush targets and for the host lock (longer while its line moves), rebases, REFUSES
+      a package-lock.json that brings in a license the team's licenses do not allow, runs the
       dependencyCheck on a dependency change (REFUSED unless it exits 0), while the owner proof is
       not off REFUSES a branch whose t<n> task waited on approval:<owner> unless the owner's signed
       approve still verifies and its commit's work is what lands, where reviewGate holds a

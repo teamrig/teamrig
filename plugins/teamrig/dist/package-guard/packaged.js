@@ -1,5 +1,6 @@
 import { isShell, programName, staticWord } from "../push-guard/launchers.js";
 import { BUN_VALUED, DLX_VALUED, EXEC_VALUED, NPM_VALUED, PNPM_VALUED, readOptions, subcommandOf, YARN_VALUED } from "./runners.js";
+import { uvRunWords } from "./uv-run.js";
 /**
  * Every dialect a runner's shell line may run in. npm runs `-c` in its `script-shell`, set by `--script-shell`, by
  * `npm_config_script_shell`, by an `.npmrc` the line does not show, or else `ComSpec` on Windows; pnpm's shell mode
@@ -156,6 +157,7 @@ const STARTS = new Map([
     ['volta', voltaStart],
     ['fnm', fnmStart],
     ['nvm', nvmStart],
+    ['uv', (args) => wordsOf(uvRunWords(args))],
 ]);
 /** The package runners and version managers, by program name (`programName`). */
 export const PACKAGE_STARTERS = new Set(STARTS.keys());

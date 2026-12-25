@@ -1,18 +1,17 @@
 import { ADMIT_TTL_MS, AdmitFile } from "../delivery/admit-file.js";
 import { deliveryPlaces } from "../delivery/places.js";
 import { headroomFor, tabFloorOf } from "../sessions/headroom.js";
-import { measureSessions, runningPlaces } from "../sessions/measure.js";
-import { SessionRecordStore } from "../sessions/record.js";
+import { runningPlaces } from "../sessions/measure.js";
 import { TabHolds, tabHoldsDir } from "../sessions/tab-holds.js";
+import { sessionPlacesOf } from "./session-places.js";
 /**
  * The host's room for one more session of a team whose sessions are `ids`: its free memory, its commit charge, what
  * each of them running holds and what every team's tabs still loading hold (kept beside the host lock, which every
  * team shares). One process listing and one commit read, about a second each on Windows.
  */
 export async function headroomOf(runtime, paths, config, ids) {
-    const records = await new SessionRecordStore(runtime.files, paths).readEach(ids);
-    const [rows, commit, loading] = await Promise.all([runtime.memory.processes(), runtime.memory.commit(), tabHoldsOf(runtime, paths, config).live()]);
-    const running = rows === undefined ? [] : runningPlaces(measureSessions(records, rows));
+    const [found, commit, loading] = await Promise.all([sessionPlacesOf(runtime, paths, ids), runtime.memory.commit(), tabHoldsOf(runtime, paths, config).live()]);
+    const running = found === undefined ? [] : runningPlaces(found.places);
     const room = {
         freeMb: runtime.memory.freeMb(),
         commit,

@@ -25,7 +25,7 @@ export function sessionFilesOf(paths, id) {
         join(paths.keepWorkingAsks, `${id}.json`),
         join(paths.keepWorkingPushes, `${id}.json`),
         // WakeStore and its lock, src/wake/store.ts, and WakePrompts, src/wake/prompts.ts
-        ...['json', 'lock', 'prompt.json'].map((suffix) => join(paths.wake, `${id}.${suffix}`)),
+        ...['json', 'lock', 'prompt.json', 'asks.json'].map((suffix) => join(paths.wake, `${id}.${suffix}`)),
         // WakeAsks, src/wake/asks.ts, and TurnLog, src/turn-log/store.ts: a folder each
         asksFolderOf(paths.wakeAsks, id),
         join(paths.turnLog, id),

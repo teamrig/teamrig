@@ -640,6 +640,8 @@ describe('execGuardReply', () => {
       ['volta run --node 20 teamrig exec status R1', 'volta'],
       ['fnm exec --using 20 teamrig exec status R1', 'fnm'],
       ['nvm exec 20 teamrig exec status R1', 'nvm'],
+      ['uv run --with acme teamrig exec status R1', 'uv'],
+      ['uv run bash -c "teamrig exec approve R1 --session alpha"', 'uv'],
     ] as const) {
       const found = await verdict(bash(line), quiet);
       assert.equal(found?.decision, 'deny', line);
@@ -647,7 +649,7 @@ describe('execGuardReply', () => {
     }
     assert.equal((await verdict(bash('npx -c "teamrig owner next T1"'), quiet))?.decision, 'deny');
     assert.equal((await verdict(powershell('npx.cmd -c "teamrig exec status R1"'), quiet))?.decision, 'deny');
-    for (const line of ['npx -c "tsc --noEmit"', 'npx bash -c "teamrig list"', 'volta run node -v', 'nvm exec 20 node -v', 'pnpm sh -c "npm test"']) {
+    for (const line of ['npx -c "tsc --noEmit"', 'npx bash -c "teamrig list"', 'volta run node -v', 'nvm exec 20 node -v', 'pnpm sh -c "npm test"', 'uv run pytest -q', 'uv run bash -c "teamrig list"']) {
       assert.equal(await verdict(bash(line), quiet), undefined, line);
     }
     assert.equal(quiet.checks(), 0);

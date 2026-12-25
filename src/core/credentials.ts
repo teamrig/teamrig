@@ -14,11 +14,18 @@ const TOKEN_TEXT = /^[\x21-\x7e]+$/;
 /** How long a store's tool may take to answer: a local read takes well under a second. */
 export const CREDENTIAL_TIMEOUT_MS = 30_000;
 
+/** Why a credential was not read, as a message says it. */
+export interface ReadFailure {
+  readonly reason: string;
+  /** Set when the store's tool got no time to answer on a busy host, so neither the store nor the saved secret is at fault. */
+  readonly busy?: boolean;
+}
+
 /** What reading one credential found. The secret is only ever handed on, never printed. */
 export type CredentialRead =
   | { readonly kind: 'found'; readonly secret: string }
   | { readonly kind: 'missing' }
-  | { readonly kind: 'failed'; readonly reason: string };
+  | ({ readonly kind: 'failed' } & ReadFailure);
 
 /**
  * What reading several credentials in order found: the first one saved, or the first the store could not read, by
@@ -26,7 +33,7 @@ export type CredentialRead =
  */
 export type FirstRead =
   | { readonly kind: 'found'; readonly index: number; readonly secret: string }
-  | { readonly kind: 'failed'; readonly index: number; readonly reason: string }
+  | ({ readonly kind: 'failed'; readonly index: number } & ReadFailure)
   | { readonly kind: 'missing' };
 
 /** The operating system's store of saved secrets, read by name. Only `teamrig key` writes to it, through CredentialKeeper. */
@@ -48,7 +55,7 @@ export async function readFirstOneByOne(read: (name: string) => Promise<Credenti
       case 'found':
         return { kind: 'found', index, secret: found.secret };
       case 'failed':
-        return { kind: 'failed', index, reason: found.reason };
+        return { ...found, index };
       case 'missing':
         break;
     }
@@ -119,6 +126,11 @@ interface StoreTool {
   secretOf(stdout: string): string;
   /** The reader's error text out of what it wrote on stderr. */
   errorOf(stderr: string): string;
+  /**
+   * Whether a read stopped at its time limit means a busy host, so it is worth one more try. Elsewhere the read may be
+   * waiting for the person to unlock the store, and another try would only ask them again.
+   */
+  readonly stopMeansBusy: boolean;
 }
 
 /** The exit code the Windows script ends with when the credential does not exist. */
@@ -236,6 +248,7 @@ const WINDOWS: StoreTool = {
   missing: (result) => result.end.kind === 'exited' && result.end.code === WINDOWS_MISSING_EXIT,
   secretOf: (stdout) => Buffer.from(stdout.trim(), 'base64').toString('utf8'),
   errorOf: powerShellErrorText,
+  stopMeansBusy: true,
 };
 
 /** `security` exits 44 when the keychain has no such item. */
@@ -255,6 +268,7 @@ const MACOS: StoreTool = {
   missing: (result) => result.end.kind === 'exited' && result.end.code === MACOS_MISSING_EXIT,
   secretOf: (stdout) => stdout.trimEnd(),
   errorOf: (stderr) => stderr,
+  stopMeansBusy: false,
 };
 
 /** libsecret's `secret-tool` exits 1 and prints nothing when no item matches; an error (no keyring running) prints why. */
@@ -271,6 +285,7 @@ const LINUX: StoreTool = {
   missing: (result) => result.end.kind === 'exited' && result.end.code === 1 && result.stdout === '' && result.stderr.trim() === '',
   secretOf: (stdout) => stdout.trimEnd(),
   errorOf: (stderr) => stderr,
+  stopMeansBusy: false,
 };
 
 function toolFor(platform: NodeJS.Platform): StoreTool {
@@ -389,10 +404,24 @@ async function windowsReadFirst(run: ProgramRunner, names: readonly string[]): P
   return { kind: 'failed', index: bad, reason: `${JSON.stringify(names[bad])} is not a credential name: letters, digits, '.', '_' or '-'` };
 }
 
+/** Runs one read, and once more when it was stopped at its time limit on a store where that means a busy host (T7857). */
+async function runRead(tool: StoreTool, run: ProgramRunner, request: ProgramRequest): Promise<ProgramResult> {
+  const result = await run(request);
+  return tool.stopMeansBusy && result.end.kind === 'signal' ? run(request) : result;
+}
+
+/** Why a read that ended with no answer failed: the busy host when both its tries were stopped, else how the tool ended. */
+function readFailure(tool: StoreTool, result: ProgramResult): ReadFailure {
+  if (tool.stopMeansBusy && result.end.kind === 'signal') {
+    return { reason: `${tool.program} did not answer within ${CREDENTIAL_TIMEOUT_MS / 1000} s, 2 tries in a row`, busy: true };
+  }
+  return { reason: `${tool.program} ${endText(result.end)}: ${firstLine(tool.errorOf(result.stderr))}` };
+}
+
 async function windowsRun(run: ProgramRunner, names: readonly string[]): Promise<FirstRead> {
   let result: ProgramResult;
   try {
-    result = await run(powerShellRequest(windowsReadFirstScript(names)));
+    result = await runRead(WINDOWS, run, powerShellRequest(windowsReadFirstScript(names)));
   } catch (error) {
     return { kind: 'failed', index: 0, reason: `${WINDOWS.program} could not start: ${errorMessage(error)}` };
   }
@@ -400,7 +429,7 @@ async function windowsRun(run: ProgramRunner, names: readonly string[]): Promise
     return { kind: 'missing' };
   }
   if (result.end.kind !== 'exited' || result.end.code !== 0) {
-    return { kind: 'failed', index: 0, reason: `${WINDOWS.program} ${endText(result.end)}: ${firstLine(WINDOWS.errorOf(result.stderr))}` };
+    return { kind: 'failed', index: 0, ...readFailure(WINDOWS, result) };
   }
   const answer = /^(\d+) ([A-Za-z0-9+/=]*)$/u.exec(result.stdout.trim());
   const index = answer?.[1] === undefined ? -1 : Number(answer[1]);
@@ -422,7 +451,7 @@ async function readWith(tool: StoreTool, run: ProgramRunner, name: string, progr
   const request = tool.request(name);
   let result: ProgramResult;
   try {
-    result = await run(program === undefined ? request : { ...request, program });
+    result = await runRead(tool, run, program === undefined ? request : { ...request, program });
   } catch (error) {
     // With no tool to save one (Linux without libsecret's secret-tool), no credential can exist.
     return errorCode(error) === 'ENOENT' ? { kind: 'missing' } : { kind: 'failed', reason: `${tool.program} could not start: ${errorMessage(error)}` };
@@ -431,7 +460,7 @@ async function readWith(tool: StoreTool, run: ProgramRunner, name: string, progr
     return { kind: 'missing' };
   }
   if (result.end.kind !== 'exited' || result.end.code !== 0) {
-    return { kind: 'failed', reason: `${tool.program} ${endText(result.end)}: ${firstLine(tool.errorOf(result.stderr))}` };
+    return { kind: 'failed', ...readFailure(tool, result) };
   }
   const secret = tool.secretOf(result.stdout);
   if (!TOKEN_TEXT.test(secret)) {

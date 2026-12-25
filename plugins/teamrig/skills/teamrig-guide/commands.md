@@ -3799,21 +3799,24 @@ Nothing else is written to stdout, so every line there parses; a refusal is one 
 and no document, where other commands print it to stdout. It writes no file, marks nothing read and takes no lock.
 
 The five documents of interface 1.0 are served, and `plan`, which 1.1 added, `goals`, which 1.2 added, `history`,
-which 1.3 added, `stats`, which 1.4 added, `steps`, which 1.9 added, `replies`, which 1.19 added, `decisions`, which 1.20 added, and `usage`, which 1.22 added. `tasks` is the register's working set, the active tasks and the
+which 1.3 added, `stats`, which 1.4 added, `steps`, which 1.9 added, `replies`, which 1.19 added, `decisions`,
+which 1.20 added, `usage`, which 1.22 added, `owner-batch`, which 1.23 added, and `budget`, which 1.24 added.
+`tasks` is the register's working set, the active tasks and the
 finished ones not yet archived. `plan` is the team's active tasks in plan order, each as teamrig's own lists place
 it. `goals` is the goals a task of the team may serve. `history` is every event of the one task `--task` names.
 `stats` is the register's numbers over `--range`, as `teamrig stats` counts them. `steps` is the one-time steps
 teamrig needs its person to take, as `teamrig steps` lists them. `replies` is the replies the team owes on its
 trackers, as `teamrig replies` lists them. `decisions` is the owner's decisions and the leaders' calls, as
 `teamrig overview` lists them. `usage` is where the W of `--range` went, cut by session, project folder and task, as
-`teamrig budget --usage` shows each cut. `inbox` is the asking
+`teamrig budget --usage` shows each cut. `owner-batch` is the owner's batch that holds the team's waits on the owner, as
+`teamrig decisions` reads it. `budget` is the numbers `teamrig budget` shows. `inbox` is the asking
 session's own inbox. `sessions` is every session of your tree of teams. `meetings` is the team's meetings still
 scheduled or started. `config` is the team's config key by key, and the one document a run with no team is
 answered.
 
 Every document carries:
 
-- `interface`: the interface version that wrote it (`1.13`). Ignore fields you do not know: a minor version adds some.
+- `interface`: the interface version that wrote it (`1.24`). Ignore fields you do not know: a minor version adds some.
 - `document`: its name.
 - `revision`: 16 characters that stay the same while the files the document is read from, what you asked and the
   teamrig version stay the same. Compare it with the one you hold to know whether to draw again; it has no other
@@ -4072,6 +4075,89 @@ the days (default `7d`). `validUntil` is the UTC day's end, when the range moves
 out for a secret's shape. Each cut holds at most 20 rows; `other` folds the rest of each, `{ "sessions", "projects",
 "tasks" }`, each `{ "rows", "w", "seconds" }` or `null` when that cut has no more. W is weighted, as `budget`
 counts it, a task's an estimate, as `budget --usage` gives it.
+
+`owner-batch` (since interface 1.23) holds the waits on the owner the lead asks in batches, the groups and order
+`teamrig decisions` shows, so a program sorts nothing itself. A root team's batch holds its own register's waits and
+every team's under it; a team under the root is served only its own and its teams' waits of the root lead's batch.
+`--owner` keeps one session's waits, in the same groups and order; the trigger and times stay the batch's.
+
+- `at`: when the batch was judged, a UTC instant.
+- `validUntil`: the first moment after `at` the batch may turn with no file moving: the next batch time, a wait's
+  due, a put-off card coming back, or the next UTC midnight (the Improvements day). The clock is no part of
+  `revision`: once `validUntil` has passed, ask again without `--unless`.
+- `askedBy`: the address of the root lead who asks this team's waits, for a team under the root; `null` when the
+  team's own lead does.
+- `improvementsDay`: the UTC weekday the waits held for the Improvements batch are asked (`sun` ... `sat`).
+- `trigger`: why the batch is due now, `null` while it waits for the next: `{ "kind": "deadline", "key", "at" }` (a
+  wait due before the next batch), `{ "kind": "count", "pending", "batchAt" }` (`decisions.batchAt` waits not yet
+  asked) or `{ "kind": "time", "at" }` (a batch time passed over waits). Pass over a kind you do not know.
+- `nextBatchAt`: the next time in `decisions.batchTimesUtc`, a UTC instant; `null` with none set.
+- The groups, each a list of waits: `pending` (not yet asked, in the order the lead asks them: register by register,
+  each in its plan order), `overdue` (asked in an earlier batch and now past due), `weekly` (held for the
+  Improvements day, as they free only Improvements work; empty on that day, when they are in `pending`), `dedicated`
+  (a session `decisions.dedicatedOwners` names, asked in its own meeting with the owner, never in a batch) and
+  `later` (put off by the owner, asked again once their time passed). A dedicated session's wait the owner put off is
+  in neither `dedicated` nor `later` until its time passes.
+- `cuts`: as `{ "id", "field", "shape" }`, `id` a wait's `key`.
+
+Each wait holds:
+
+- `key`: how the batch names it, `T5` for the reader's own register, `web/T5` for a team's under it; `id`, and `team`:
+  the team whose register holds it, `null` for the reader's own. A wait carries no title: a tool names it by joining
+  `id` with `tasks`.
+- `owner`, `status`, and `waits` as `tasks` serves them.
+- `due`: the date it works to, `{ "due", "at", "from" }` as `plan` serves one: its own due, or the earlier one of a
+  task that needs it (`from` that task's id); `null` with neither.
+- `card`: its decision card as `tasks` serves one, but `run`: the hand step file `{ "file", "sha256" }`, by its file
+  name alone, never a path, and the sha256 an audit on the task pins it at (`null` when none does: then the owner is
+  not to run it); `run` is `null` when the card names no file, `card` `null` on a wait with no card. Its texts are
+  served as plain text, as `tasks` serves a card's.
+- `frees`: the active tasks of its register that wait on it, directly or not, each `{ "id", "team", "owner",
+  "status" }` as `plan` names a need: what the answer frees.
+- `later`: `{ "until", "at" }` on a card the owner put off, `until` as stored and `at` the same moment as a UTC
+  instant (`null` for a stored text that reads as no time); `null` on every other.
+
+`owner-batch` reads what `plan` reads, every register of the tree, and each tree team's record of the batches its lead
+asked and its meetings, which say which waits were asked.
+
+`budget` (since interface 1.24) holds the numbers `teamrig budget` shows, each a percent of the account's week and
+each instant a UTC one. It is as of the last stored measure: `teamrig budget` reads the transcripts first, the
+budget hooks after each turn, and a read measures and writes nothing, so a number can trail the command's by a turn.
+
+- `at`, and `validUntil`: the first moment after `at` a number may move with no file moving: the end of the UTC
+  day (the budget's today), the week's reset, the five-hour window's, or a forecast reaching 100%. The clock
+  is no part of `revision`. `validUntil` leaves out the numbers that move with the clock itself, which are as of
+  `at`: `week`'s `elapsedPct`, `paceLinePct`, `gapPts`, `state` and `forecast`, `today`'s `allowancePct` and
+  `pacePct`, and each team's `elapsedPct` (and `finishedThisWeek` with no `week`). Between reads, redraw how far the
+  week is and its pace line from `start`, `startPct`, `paceEnd`, `targetPct` and the quiet hours (a team's from its
+  `week`), and ask again without `--unless` for the rest.
+- `enabled`: `budget.enabled`. With it off, `week`, `today` and `fiveHour` are `null` and `classes` is empty.
+- `week`: `usedPct`, `start`, `startPct` (the use at `start`, where the pace line starts: 0 at the weekly reset, or
+  what a reset inside the week left), `reset`, `paceEnd` (where the pace line reaches the target; the hours after it
+  are the reserve's) and `targetPct` (`budget.targetPct`, the use the line reaches at `paceEnd` and holds to the
+  reset; never `null` with the budget on). The line is not straight: it rises with the active time, the quiet hours
+  (`budget.quietHours`, which `config` serves) counting at their `paceWeight`, so it is flat through them at 0. Draw
+  it from those, not from samples. Then `elapsedPct` (how far `at` is from `start` to `reset`), `paceLinePct`,
+  `gapPts` (the use minus the line: positive is ahead), `state` (`ahead`, `behind` or `on pace`), `rateFrom`
+  (`learned` from the meter log, the configured `limit` or an `estimate`), `covered` (the meter's counts reach back
+  to the week's start), `statusAt` (when the status line was read; `null` when the use is metered) and `forecast`
+  (`{ "endPct", "fullAt" }`, where the last day's rise takes it by the reset, `fullAt` `null` when it ends below
+  100%). Each is `null` while unknown.
+- `today`: `plannedPct` (what the pace line plans for today), `allowancePct` (the team's allowance; below
+  `plannedPct` it is a short day), `usedPct` (everyone's use today), `pacePct` (the in-day pace) and `pastLimit`
+  (the week is at 100%, which sets the allowance).
+- `classes`: `priorities.classes` in their order, then a class a task still holds the config no longer lists, then the
+  spend on no task (`name` `null`), each `{ "name", "todayPct", "weekPct", "sharePct", "held" }`: `sharePct` its
+  share in `priorities.allocation`, `held` once its week spend reached that share, so the WIP rule holds its tasks.
+- `fiveHour`: `{ "usedPct", "resetsAt", "at", "ptsPerHour", "fullAt", "warn" }` from the newest status line reading
+  of the window; `ptsPerHour` and `fullAt` are `null` until its readings span 15 minutes, `fullAt` too when it
+  resets first; `warn` is what `check` tells the lead (at `budget.fiveHourWarnPct`, or filling before its reset).
+  `null` with no window read.
+- `teams`: every team of the tree, the root first, each `{ "team", "week", "elapsedPct", "active",
+  "finishedThisWeek" }`: `week` as `sessions` serves a team's, `elapsedPct` how far through that week `at` is, and
+  its register's tasks not done or dropped, and done since that week's start (the seven days to `at` when `week` is
+  `null`). Only the register's working set is counted: a task done this week that a compaction archived is not in
+  `finishedThisWeek`. Numbers only, never a task's text.
 
 `inbox` adds `session` (`{ "id", "name" }`), `unread` (how many lines the session has not read; `null` when it never
 ran `teamrig inbox read`, and then every line counts as unread), `lines` and `cuts`. `lines` holds every unread line
@@ -5940,6 +6026,13 @@ start hook timed out, so the record was never rewritten), a tab teamrig's launch
 the earliest one, so it is refused all the same; a later tab of that session is told to stop at its start, and
 [teamrig close](#teamrig-close) ends it.
 
+It refuses a session on a host where teamrig's hooks would not run, and starts nothing: a host the team's `hosts` does
+not list, whose every hook line is refused (add it to `hosts`, or open the session in a listed one with `--host`), and
+a host whose hooks live in a file of the person's where that file is missing,
+unreadable or holds none of teamrig's hooks, so no guard would run: the refusal names the file and the heal,
+`teamrig setup hooks --host <name> --yes`, the owner's step. A file that holds some of them, behind after an update,
+refuses nothing: `check` warns of it (HOOK-DRIFT). A run from a source checkout checks only the list.
+
 A session the lead closed while idle ([teamrig close](#teamrig-close)) goes on in its last Claude Code session (`claude --resume`) when that is small and
 recent enough by the `--resume` limits below, with a first prompt to read its inbox and list again; else it opens
 fresh and the OPENED line says why. It resumes in the folder its close logged, where Claude Code filed its transcript
@@ -6474,7 +6567,7 @@ Opened shop-web (continue: mid-turn)
 ### teamrig restore check
 
 What runs at logon, once `restore install` has set it up. It drops the recorded sessions no restore needs and, when
-the shutdown killed sessions, opens a tab titled `Restore Claude sessions` that runs `restore run --tab` for them;
+the shutdown killed sessions, opens a tab titled `Restore AI CLI sessions` that runs `restore run --tab` for them;
 that tab closes by itself once they are open. With no terminal to open, it prints the command to run and exits 3.
 It writes `check: started` to `<home>/restore/restore.log` before it reads anything, then
 `check: <n> to restore, <k> kept`, and once its tab opens, `check: opened the restore tab;` with how the terminal's
@@ -6494,7 +6587,7 @@ teamrig restore check
 Output:
 
 ```text
-OPENED the restore of 2 Claude Code sessions in a new Windows Terminal tab
+OPENED the restore of 2 AI CLI sessions in a new Windows Terminal tab
 ```
 
 ### teamrig restore install
@@ -6731,8 +6824,8 @@ pin (`teamrig kit use`) or a newer kept version holds it, and writes the kit lau
 session start does: the `teamrig` and `teamrig.cmd` launchers in that `bin` folder, and the folder added to your PATH
 (on Windows the user `Path` value, elsewhere a block in `~/.profile` and the shells' start files), every entry kept;
 only terminals opened after it find `teamrig`. A session start of the teamrig plugin does the same on
-its own; this is that install for a host with no teamrig plugin, and `teamrig install` (or the install script
-`install-teamrig.ts` that `npx teamrig install` runs) does it as its kit step, so you rarely type it. What it changed
+its own, the PATH part only in the default teamrig home, `.teamrig` in your home folder; this is that install for a
+host with no teamrig plugin, and `teamrig install` (or the install script `install-teamrig.ts` that `npx teamrig install` runs) does it as its kit step, so you rarely type it. What it changed
 or refused, and the launcher it wrote, go to the restore log as `kit install:` lines. Without `--yes` it shows the copy and the PATH steps and writes
 nothing. It moves the
 code every host's guards run, so only the person writes it: `--yes` is refused where an agent runs it. Like `kit use`,
@@ -7285,7 +7378,9 @@ WARN page-webhook team shop's alerts.pageWebhookFile gives no page URL (the webh
 value of `HKCU\Environment`, elsewhere the shell's startup files), not doctor's own PATH: `teamrig` then runs in no
 terminal you open ([Install and update](requirements.md#install-and-update)). With [cliOnPath.enabled] on, the next
 session start of the team adds it; off, no session start of the team does, so turn it on or add the folder yourself.
-Either way, a terminal opened before that keeps its old PATH.
+With `$TEAMRIG_HOME` set to another folder than the default, `.teamrig` in your home folder, no session start adds it,
+whatever the key says: run that home's launcher by its full path, or add the folder yourself. Either way, a terminal
+opened before that keeps its old PATH.
 
 ```text
 WARN cli-path C:\Users\you\.teamrig\bin is not on the user's PATH (HKCU\Environment Path), so `teamrig` is not found in a terminal you open: the next session start of the team adds it (cliOnPath.enabled); start one, then open a new terminal
@@ -8828,7 +8923,7 @@ at a time instead of competing for its CPU and memory. The step starts without t
 teamrig starts for the team's code: `test` and the hooks of `merge`, `deploy` and `worktree add`, and
 [refresh.endCommand]. The sessions `launch` starts leave out only the named list, as their own tools may need a key of
 the user's. A build or a test runs the repository's code, which needs none of the session's tokens. It waits for the lock until its line has not moved
-for `delivery.queue.waitMinutes` (60 by default). Waiters take it in their turn: each joins a line of tickets in `<lock>.queue` and only the
+for `delivery.queue.waitMinutes` (60 by default) with no step running on the host. Waiters take it in their turn: each joins a line of tickets in `<lock>.queue` and only the
 first live one may take the lock, looking every 2 s; the rest look every `delivery.wait.pollSeconds` (30). With
 `delivery.queue.admission` `pipeline` the line is in admission order: a step of the task its lead put at the
 [front](#teamrig-pipeline-front) first, then a p0 step, then by class
@@ -9519,11 +9614,22 @@ inbox gets `merge <id> started: merge <branch>; log <path>` when it takes the ho
 (`REFUSED ...`). A detached merge whose process ended with no end of its own is told as a detached step's death is,
 `merge <id> died ...`; a push it was running keeps its ledger step open, as a killed merge's does.
 
-Exit 0 merged, 1 failed (FAILED and the reason; the branch is kept), 2 when the install check, the dependency check,
-the decision record gate, the owner-approval check, the review gate or a self-merge gate refused it, 75 when the merge
-command waits. The install check runs after the rebase: the rebased `package-lock.json` names a package missing from
-the install the checkout's `node_modules` holds or links to, as a queued step's check reads it, so the push's checks
-would fail on it (a package at another version only prints a warning).
+Exit 0 merged, 1 failed (FAILED and the reason; the branch is kept), 2 when the install check, the license check, the
+dependency check, the decision record gate, the owner-approval check, the review gate or a self-merge gate refused it, 75
+when the merge command waits. The install check runs after the rebase: the rebased `package-lock.json` names a package
+missing from the install the checkout's `node_modules` holds or links to, as a queued step's check reads it, so the push's
+checks would fail on it (a package at another version only prints a warning).
+
+The license check runs next, whatever `dependencyGate` and `packageGuard` say, and before a `merge` command too. When the
+branch changes the repository's root `package-lock.json`, each package in it, the ones other packages bring in and the
+optional ones included, needs a license the team allows (the config key `licenses`), as npm
+records it there, so no registry is asked. A package the default branch's lockfile already holds under the same license is
+not judged again. The reason: "package-lock.json brings in 1 package(s) whose license the team has not taken:
+some-lib@2.1.0: its license, MPL-2.0, is not an allowed one. Use a package under a license the team allows, or have the
+owner allow this license for the team. [licenses.allow]"; it lists ten packages and counts the rest
+([the package guard](hooks.md#before-a-shell-command-the-package-guard) tells which key answers which refusal). Its limits:
+a lockfile of version 1 records no licenses, so it prints a NOTE and passes; a pnpm, yarn or bun lockfile, or an npm one in
+a subfolder, is not read; and `teamrig deploy` does not run it.
 
 Owner approvals (the owner proof not off): after the dependency check, `teamrig merge` weighs the task the branch
 names (`t<n>-…`, as the review gate reads it). A task that ever waited on `approval:<owner>` (`register.ownerSource`)
@@ -11393,7 +11499,8 @@ Before a Bash or PowerShell command, refuses (or asks about, as `packageGuard.ad
 that would fetch and run a package outside the project's lockfile: `npx`, `npm exec`, `pnpx` or `bunx` of a tool
 not in `node_modules/.bin`, `npm create`, `npm init <initializer>`, `pnpm dlx`, `yarn dlx` and the like; refuses (or
 asks about, as `packageGuard.installs` says) an install that names a version the npm registry does not vouch for:
-published inside `packageGuard.cooldownDays`, with a known advisory, or not an exact version or dist-tag; refuses
+published inside `packageGuard.cooldownDays`, with a known advisory, or not an exact version or dist-tag, or one whose
+license the team's `licenses` do not allow; refuses
 `npx --no <bin> -<flag>`, which hands the flag to npm (`npx --no -- <bin> -<flag>` keeps it); and refuses an npm,
 pnpm, yarn or bun call that would rewrite a `node_modules` that is a link to another checkout's (`npm ci` in a
 worktree), in the folder it installs into or one above it. See

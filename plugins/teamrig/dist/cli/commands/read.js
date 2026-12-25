@@ -19,9 +19,11 @@ import { foundTeamOf, loadedConfig, lookForTeam, openKit, pastOrPresentIdOf, ros
 import { EXIT, RefusedError } from "../runtime.js";
 import { loadTree } from "../tree.js";
 import { configSource, teamlessConfigSource } from "./read-config.js";
+import { budgetSource } from "./read-budget.js";
 import { goalsSource } from "./read-goals.js";
 import { historySource } from "./read-history.js";
 import { decisionsSource } from "./read-decisions.js";
+import { ownerBatchSource } from "./read-owner-batch.js";
 import { repliesSource } from "./read-replies.js";
 import { usageSource } from "./read-usage.js";
 import { statsSource } from "./read-stats.js";
@@ -60,6 +62,8 @@ const SOURCES = {
     replies: repliesSource(DOCUMENT_CONNECTORS),
     decisions: decisionsSource(DOCUMENT_CONNECTORS),
     usage: usageSource,
+    'owner-batch': ownerBatchSource,
+    budget: budgetSource,
 };
 /** The documents a run with no team is still answered: what a setup screen reads before there is a team to read. */
 const TEAMLESS = {

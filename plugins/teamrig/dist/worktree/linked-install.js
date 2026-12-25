@@ -6,9 +6,9 @@
 // the step with the refresh it needs; one installed at another version only warns, as an older branch on a newer
 // install still runs.
 import { join } from 'node:path';
-import { isRecord } from "../core/guards.js";
 import { samePath } from "../core/paths.js";
 import { LOCKFILE } from "../merge/manifest.js";
+import { lockedPackagesOf } from "../package-guard/npm-lock.js";
 /** How many package names a refusal or a warning lists before it counts the rest. */
 const LISTED = 5;
 /** The record npm leaves in a node_modules folder of what it installed there. */
@@ -20,28 +20,17 @@ function nameOf(path) {
 }
 /**
  * The installed packages a lockfile's text names, each path with its version; undefined when the text is no lockfile.
- * The root, a workspace folder and a linked package are not installed copies, and an optional package (one for
- * another OS or CPU) is left out of an install by design, so none is counted.
+ * A workspace's own node_modules is not the folder checked, and an optional package (one for another OS or CPU) is
+ * left out of an install by design, so neither is counted.
  */
 function packagesOf(text) {
-    let parsed;
-    try {
-        parsed = JSON.parse(text);
-    }
-    catch {
-        return undefined;
-    }
-    const packages = isRecord(parsed) ? parsed['packages'] : undefined;
-    if (!isRecord(packages)) {
+    const locked = lockedPackagesOf(text);
+    if (locked === undefined) {
         return undefined;
     }
     const found = new Map();
-    for (const [path, entry] of Object.entries(packages)) {
-        if (!path.startsWith('node_modules/') || !isRecord(entry) || entry['link'] === true || entry['optional'] === true) {
-            continue;
-        }
-        const version = entry['version'];
-        if (typeof version === 'string') {
+    for (const { path, version, entry } of locked) {
+        if (path.startsWith('node_modules/') && entry['optional'] !== true && version !== undefined) {
             found.set(path, version);
         }
     }

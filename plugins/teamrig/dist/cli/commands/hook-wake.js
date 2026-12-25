@@ -25,7 +25,7 @@ import { isHostSessionId } from "../../core/host-session.js";
 import { RestoreRegistry, restoreLogPath, restoreSessionsDir } from "../../restore/registry.js";
 import { unfinishedAfter, waitContext } from "../../register/waits.js";
 import { parkRulesOf } from "../../register/park.js";
-import { askVerdictOf, asksFolderOf, asksNowOf, handedPrompt, handedToast, WakeAsks } from "../../wake/asks.js";
+import { askVerdictOf, asksFolderOf, asksNowOf, formatWakeAsk, handedPrompt, handedToast, parseWakeAsk, putBackAsk, WakeAsks } from "../../wake/asks.js";
 import { dayStartPrompt, dayStartToast, decideDayStart, dueMoments, startableTasks, } from "../../wake/day-start.js";
 import { decideWake, effectivePriority, HELD_PRIORITY, isAwake, pileUpOf, wakeCost, wakeRestOf } from "../../wake/decide.js";
 import { isExemptFromRest, restExemptionOf } from "../../wake/exempt.js";
@@ -373,7 +373,7 @@ async function decide(runtime, scope, store, fresh, login) {
         const batchMs = config.wake.batchSeconds * SECOND_MS;
         const asks = new WakeAsks(files, kit.paths.wakeAsks);
         const lastTurnAt = await sessionTranscriptsIfKnown(runtime)?.lastWriteOf([tab]);
-        const found = await asksNowOf(await asks.read(id), now, () => unseenLinesOf(inboxDepsOf(runtime, kit.paths), id), () => seenLinesOf(inboxDepsOf(runtime, kit.paths), id), lastTurnAt);
+        const found = await asksNowOf(await asks.read(id), now, () => unseenLinesOf(inboxDepsOf(runtime, kit.paths), id), (notShownBy) => seenLinesOf(inboxDepsOf(runtime, kit.paths), id, notShownBy), lastTurnAt);
         const asked = askVerdictOf(found, now, batchMs);
         const decision = await restCappedDecision(runtime, scope, {
             tasks,
@@ -545,7 +545,7 @@ export async function wakeAnswerOf(runtime, scope, cwd) {
         const { tasks, asks } = verdict;
         await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'wake', at: now, session: id, tab, ids, cost, ...(asks.length === 0 ? {} : { asks: asks.length }) });
         const text = handedPrompt(id, tasks, asks, cost, teamZone(config, runtime));
-        return rememberWake(runtime, scope, through, { kind: 'wake', ids, text, toast: handedToast(tasks, asks, cost) });
+        return rememberWake(runtime, scope, through, { kind: 'wake', ids, text, toast: handedToast(tasks, asks, cost) }, asks);
     }
     const moments = verdict.moments.map((moment) => moment.kind);
     await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'wake', at: now, session: id, tab, ids, cost, moments });
@@ -561,9 +561,9 @@ export async function wakeAnswerOf(runtime, scope, cwd) {
  * end` through as before. `through` is the request time of the pending restart the wake is sent through (#2996), kept
  * with the text so its prompt leaves that restart armed. Such a turn runs on the old context after the handover was
  * written, so its text says the restart comes next; the line is added before the mark and the kept copy, which must
- * match the sent prompt exactly.
+ * match the sent prompt exactly. `asks` are the asks the wake took, kept with it for `dropWake`.
  */
-async function rememberWake(runtime, scope, through, handed) {
+async function rememberWake(runtime, scope, through, handed, asks = []) {
     const value = through === undefined ? handed : { ...handed, text: `${handed.text}\n${RESTART_NEXT_LINE}` };
     try {
         await new PromptMarks(runtime.files, promptMarksDir(scope.kit.paths.kitHome)).mark({ tab: scope.tab }, value.text, runtime.clock.now());
@@ -571,13 +571,28 @@ async function rememberWake(runtime, scope, through, handed) {
     catch (error) {
         runtime.out.stderr(`WARN the wake was not marked as teamrig's, so its turn reads as the owner's: ${errorMessage(error)}`);
     }
-    await new WakePrompts(runtime.files, scope.kit.paths.wake).remember(scope.id, { tab: scope.tab, text: value.text, ...(through === undefined ? {} : { throughRestart: through }) });
+    await new WakePrompts(runtime.files, scope.kit.paths.wake).remember(scope.id, { tab: scope.tab, text: value.text, ...(through === undefined ? {} : { throughRestart: through }) }, asks.map(formatWakeAsk));
     return value;
 }
 /**
- * Run by the mod when Claude Code dropped a wake it submitted (a prompt hook refused it): logs it with the reason and
- * forgets its text, so a prompt the person types later is never taken for it.
+ * A wake the tab's host dropped: logs it with the reason, forgets its text, so a prompt the person types later is never
+ * taken for it, and puts back the asks it took, which the wake check removed before the prompt was submitted, so a
+ * later check wakes the session for them. The host's report alone tells a drop: teamrig's own prompt hook runs for a
+ * prompt another hook refuses too, so it may have taken the text and marked the lines as shown, before this or after.
  */
+export async function dropWake(runtime, { kit, id, tab }, reason) {
+    const now = runtime.clock.now();
+    await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'dropped', at: now, session: id, tab, reason });
+    const taken = await new WakePrompts(runtime.files, kit.paths.wake).forget(id, tab);
+    const asks = new WakeAsks(runtime.files, kit.paths.wakeAsks);
+    for (const text of taken) {
+        const ask = parseWakeAsk(text);
+        if (ask !== undefined) {
+            await asks.post(id, putBackAsk(ask, now));
+        }
+    }
+}
+/** Run by the mod when Claude Code dropped a wake it submitted (a prompt hook refused it): see `dropWake`. */
 export async function wakeDropped(args, runtime) {
     noPositionals(args);
     const request = await readModRequest(runtime);
@@ -587,8 +602,7 @@ export async function wakeDropped(args, runtime) {
     }
     // The request's own reason, the mod's word for why the wake was dropped: never the event's, which is a session end's.
     const reason = (request === undefined ? undefined : stringField(request.fields, 'reason')) ?? 'no reason given';
-    await logWake(agedLogOf(runtime, scope.kit.paths, 'wakes'), { kind: 'dropped', at: runtime.clock.now(), session: scope.id, tab: scope.tab, reason });
-    await new WakePrompts(runtime.files, scope.kit.paths.wake).forget(scope.id, scope.tab);
+    await dropWake(runtime, scope, reason);
     // A mark left behind matches only this wake's exact text, which a typed prompt rarely repeats: say it, end cleanly.
     await new PromptMarks(runtime.files, promptMarksDir(scope.kit.paths.kitHome))
         .forget({ tab: scope.tab })

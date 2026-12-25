@@ -1,6 +1,7 @@
 import { type Assignment, isShell, programName, staticWord } from '../push-guard/launchers.ts';
 import type { ShellDialect, ShellWord } from '../push-guard/tokenizer.ts';
 import { BUN_VALUED, DLX_VALUED, EXEC_VALUED, NPM_VALUED, type Options, PNPM_VALUED, readOptions, subcommandOf, YARN_VALUED } from './runners.ts';
+import { uvRunWords } from './uv-run.ts';
 
 /**
  * What a package runner or a version manager starts besides itself (T3069): `bash -c "..."` in
@@ -200,6 +201,7 @@ const STARTS: ReadonlyMap<string, (args: readonly ShellWord[], shells: NamedShel
   ['volta', voltaStart],
   ['fnm', fnmStart],
   ['nvm', nvmStart],
+  ['uv', (args: readonly ShellWord[]) => wordsOf(uvRunWords(args))],
 ]);
 
 /** The package runners and version managers, by program name (`programName`). */

@@ -7,7 +7,8 @@ import { lowerStep, NODE_PRIORITIES } from '../../src/delivery/priority.ts';
 import { runMain } from '../lib/run-main.ts';
 import { readProfiles } from '../ship/repos.ts';
 import { type CheckScope, pushScope } from './check-scope.ts';
-import { DEFAULT_BASE, changedSpecs, gateChanges, localChecks, prePushChecks, shortChecks } from './local-checks.ts';
+import { buildChanges, gateSpecs, npmSpecs } from './gate-specs.ts';
+import { DEFAULT_BASE, changedSpecs, gateChanges, gateChecks, localChecks, prePushChecks, shortChecks } from './local-checks.ts';
 import { type LocalCheck, type Verdict, machineDeps, parsePushUpdates, proveHead, provePush } from './local-gate.ts';
 
 /**
@@ -51,22 +52,29 @@ async function main(): Promise<number> {
 
 /**
  * The checks a proof of the scope runs; a light one says what it leaves to CI, a short one names the changed specs it
- * runs. Both run every check when a changed file is part of the gate (gateChanges, T4080, #1825): neither set holds
- * the specs a change to the gate can break.
+ * runs. When a changed file is part of the gate (gateChanges, T4080, #1825), neither set holds the specs a change to
+ * the gate can break, so both add the build and the gate's specs (gate-specs.ts), and the plugin's tests when the
+ * build's inputs changed; the whole suite stays with required CI, which runs it on every OS (T7839).
  */
 async function checksOf(scope: CheckScope, base: string, root: string, git: Git): Promise<readonly LocalCheck[]> {
   if (scope === 'full') return localChecks(base);
-  const changed = (await git.text(['diff', '--name-only', '--no-renames', `${base}...HEAD`])).split('\n').map((line) => line.trim()).filter((line) => line !== '');
+  const lines = (text: string): string[] => text.split('\n').map((line) => line.trim()).filter((line) => line !== '');
+  const changed = lines(await git.text(['diff', '--name-only', '--no-renames', `${base}...HEAD`]));
+  const exists = (path: string): boolean => existsSync(join(root, path));
   const gate = gateChanges(changed);
   if (gate.length > 0) {
-    console.log(`${scope === 'light' ? 'pre-push' : 'short'} checks: ${gate.length} changed file(s) of the gate itself since ${base}, so every check runs\n  ${gate.join('\n  ')}`);
-    return localChecks(base);
+    const tracked = npmSpecs(lines(await git.text(['ls-files', '--', '*.test.ts'])));
+    const ownSpecs = scope === 'short' ? changedSpecs(changed, exists) : [];
+    const specs = [...new Set([...ownSpecs, ...gateSpecs(gate, tracked, (path) => readFileSync(join(root, path), 'utf8'))])].sort();
+    const build = buildChanges(gate).length > 0;
+    console.log(`${scope === 'light' ? 'pre-push' : 'short'} checks: ${gate.length} changed file(s) of the gate itself since ${base}, so they add the build${build ? ", the plugin's tests" : ''} and ${specs.length} spec(s) of the gate; required CI runs the whole suite on the pull request\n  ${gate.join('\n  ')}`);
+    return gateChecks(scope, base, specs, build);
   }
   if (scope === 'light') {
     console.log('pre-push checks: scrub, commit checks, typecheck, build, plugin tests and docs; required CI runs the whole suite, the dist checks and the fresh install on the pull request');
     return prePushChecks(base);
   }
-  const specs = changedSpecs(changed, (path) => existsSync(join(root, path)));
+  const specs = changedSpecs(changed, exists);
   console.log(`short checks: scrub, commit checks, typecheck and ${specs.length} changed spec(s) since ${base}; required CI runs the whole suite on the pull request${specs.length === 0 ? '' : `\n  ${specs.join('\n  ')}`}`);
   return shortChecks(base, specs);
 }

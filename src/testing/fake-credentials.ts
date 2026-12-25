@@ -47,6 +47,12 @@ export class FakeCredentials implements CredentialStore, CredentialKeeper {
     return this;
   }
 
+  /** From now on, reading `name` fails with `reason` as on a host too busy to answer in time. */
+  busyOn(name: string, reason: string): this {
+    this.held.set(name, { kind: 'failed', reason, busy: true });
+    return this;
+  }
+
   /** From now on, removing `name` fails with `reason`. */
   removeFailsOn(name: string, reason: string): this {
     this.removeFailures.set(name, reason);

@@ -993,10 +993,14 @@ type WriteRun = TransferWrite | { readonly kind: 'exited'; readonly code: number
  */
 const LINK_CYCLE = /would create a cycle/iu;
 
-/** What a reader of the sync should know about one list: it may be cut short, or gh printed items it could not read. */
+/**
+ * What a reader of the sync should know about one list: it may be cut short, hold issues with no history, or gh printed
+ * items it could not read.
+ */
 function listNotes(state: IssueState, list: Extract<IssueList, { kind: 'listed' }>): string[] {
   return [
     ...(list.full ? [`the ${state} list reached ${ISSUE_LIMIT} issues, so it may leave some out`] : []),
+    ...(list.historyCut > 0 ? [`GitHub gave only part of the label and title history of ${list.historyCut} ${state} issue(s), so they were read as ones with none`] : []),
     ...(list.unreadable > 0 ? [`${list.unreadable} ${state} item(s) gh printed did not read as issues and were left out`] : []),
   ];
 }

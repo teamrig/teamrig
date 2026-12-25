@@ -100,7 +100,15 @@ describe('teamrig setup skills --host codex', () => {
     const kit = await kitWithPlugin();
     const result = await kit.run(['setup', 'skills', '--host', 'other'], options());
     assert.equal(result.code, EXIT.refused);
-    assert.deepEqual(result.stdout, ['REFUSED no host named other keeps a skills folder of yours teamrig copies its skills into (the hosts that keep one: codex)']);
+    assert.deepEqual(result.stdout, ['REFUSED no host named other keeps a skills folder of yours teamrig copies its skills into (the hosts that keep one: codex-cli)']);
+  });
+
+  it("takes the adapter id every command takes and the host's short name alike (T7714)", async () => {
+    const byId = await (await kitWithPlugin()).run(['setup', 'skills', '--host', 'codex-cli'], options());
+    const byShortName = await (await kitWithPlugin()).run(['setup', 'skills', '--host', 'codex'], options());
+    assert.equal(byId.code, EXIT.ok, byId.stdout.join('\n'));
+    assert.deepEqual(byId.stdout, [`PREVIEW nothing written (add --yes to write) ${TARGET}: inserted 3, unchanged 0, changed 0, removed 0`]);
+    assert.deepEqual(byId, byShortName);
   });
 
   it("refuses when the plugin's skills folder holds no file", async () => {

@@ -22,6 +22,7 @@ function deps(overrides: Partial<CoreStepDeps> = {}): CoreStepDeps {
     requirements: requirements([]),
     script: 'C:\\plugin\\dist\\cli\\main.js',
     kitBin: 'C:\\home\\.teamrig\\bin',
+    defaultHome: true,
     team: FOUND_TEAM,
     ...overrides,
   };
@@ -127,6 +128,17 @@ describe('CLI_STEP', () => {
     assert.equal(none.kind === 'missing' ? none.fix : '', fix);
     const other = await CLI_STEP.probe(deps({ team: off, env: { PATH: 'C:\\old\\bin' }, probe: new FakePathProbe({ files: ['C:\\old\\bin\\teamrig.cmd'] }) }));
     assert.equal(other.kind === 'missing' ? other.fix : '', fix);
+  });
+
+  it('names doctor’s cli-path finding in a kit home that is not the default one, whatever the switch', async () => {
+    const config = testConfig();
+    const fix =
+      "start a new session of a host with the teamrig plugin enabled; a session start adds only the default kit home's folder to your PATH, so for a terminal of your own follow teamrig doctor's cli-path finding";
+    for (const enabled of [true, false]) {
+      const team: TeamLook = { kind: 'found', team: 'alpha', load: { status: 'loaded', path: 'C:\\teams\\alpha\\config.json', config: { ...config, cliOnPath: { enabled } }, issues: [], warnings: [] } };
+      const state = await CLI_STEP.probe(deps({ team, defaultHome: false, probe: new FakePathProbe() }));
+      assert.equal(state.kind === 'missing' ? state.fix : '', fix, `enabled ${enabled}`);
+    }
   });
 
   it('keeps the new session alone as the fix where no config loaded, as cliOnPath is on by default', async () => {

@@ -4,6 +4,23 @@
  * built-ins, and `interface/index.test.ts` fails if anything reachable from here imports one. The command
  * (src/cli/commands/read.ts) gathers through the ports and calls these.
  */
+export {
+  budgetBody,
+  type BudgetBody,
+  type BudgetClassInput,
+  type BudgetInput,
+  type BudgetPaceState,
+  type BudgetRateSource,
+  type BudgetTeamInput,
+  type BudgetWeekInput,
+  type FiveHourInput,
+  type ServedBudgetTeam,
+  type ServedBudgetToday,
+  type ServedBudgetWeek,
+  type ServedClass,
+  type ServedFiveHour,
+  type ServedWeekForecast,
+} from './budget.ts';
 export { servedCard, type ServedCard, type ServedSecurityVerdict } from './card.ts';
 export {
   configBody,
@@ -34,6 +51,16 @@ export {
 } from './history.ts';
 export { inboxBody, type InboxBody, type InboxInput, type ServedLine } from './inbox.ts';
 export { meetingsBody, type MeetingInput, type MeetingsBody, type MeetingsInput, type ServedMeeting, type ServedMeetingStatus } from './meetings.ts';
+export {
+  ownerBatchBody,
+  type OwnerBatchBody,
+  type OwnerBatchInput,
+  type ServedLater,
+  type ServedOwnerBatchCard,
+  type ServedOwnerWait,
+  type ServedRunFile,
+  type ServedTrigger,
+} from './owner-batch.ts';
 export {
   planBody,
   type FinishedTask,

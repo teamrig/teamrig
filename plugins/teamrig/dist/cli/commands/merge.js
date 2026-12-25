@@ -87,6 +87,7 @@ export async function merge(args, runtime) {
             gated: config.pushGuard.pushToProtected === 'gated' ? { tree, roles: config.roles, commits: config.commits } : undefined,
             tasksFolder: kit.paths.tasks,
             focus: config.priorities,
+            licenses: config.licenses,
             ownerApproval: { team: kit.paths.team, owner: config.register.ownerSource, state: await teamProofState(runtime, kit.paths, config) },
         }, {
             git: runtime.mergeGit,

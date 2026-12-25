@@ -5,7 +5,7 @@
  * does after a write.
  */
 export interface HostPluginSkills {
-  /** The name a person picks this host by, as `setup skills --host` takes it. */
+  /** The host's short name, in its backups' names; `setup skills --host` takes it beside the adapter id. */
   readonly host: string;
   /**
    * The folder teamrig's skills go in for the person whose home folder is `userHome`, each skill below it as the

@@ -9,6 +9,7 @@ import { CORE_STEPS, type CoreStepDeps, type TeamLook } from '../install/core-st
 import { SETUP_STEPS, type SetupStepDeps, type UiLook } from '../install/setup-steps.ts';
 import { checkInstall, PROBE_TIMEOUT_MS, type StepResult } from '../install/steps.ts';
 import { cliLauncherFolder } from '../restore/cli-launcher.ts';
+import { isDefaultKitHome } from '../restore/cli-on-path.ts';
 import { VerdictStore } from '../rules/verdicts.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
 import type { StatusReport, StatusSeat, StatusTeam } from '../status/report.ts';
@@ -25,8 +26,10 @@ import type { CliRuntime } from './runtime.ts';
  * PATH searches and an in-process version read, no program started and no network, so a session's start can run them.
  */
 export async function installResults(runtime: CliRuntime, team: TeamLook): Promise<StepResult[]> {
-  const kitBin = cliLauncherFolder(resolveKitHome(runtime.env, runtime.userHome));
-  const deps: CoreStepDeps = { env: runtime.env, platform: runtime.platform, probe: runtime.probe, requirements: runtime.requirements, script: runtime.self.script, kitBin, team };
+  const { env, platform, probe, requirements, self, userHome } = runtime;
+  const kitHome = resolveKitHome(env, userHome);
+  const defaultHome = isDefaultKitHome(kitHome, userHome, platform);
+  const deps: CoreStepDeps = { env, platform, probe, requirements, script: self.script, kitBin: cliLauncherFolder(kitHome), defaultHome, team };
   return checkInstall(CORE_STEPS, deps, { timeoutMs: PROBE_TIMEOUT_MS, sleep: runtime.idleSleep });
 }
 

@@ -191,6 +191,21 @@ describe('hook tool-end: a busy session sees its --wake now lines', () => {
     }
   });
 
+  it('takes an ask put back after a dropped wake with its line, or leaves it to the wake check where the dropped prompt marked that line as shown', async () => {
+    for (const shown of [false, true]) {
+      const kit = await alphaWithLine(false);
+      const at = kit.clock.now();
+      await new WakeAsks(kit.files, ASKS).post('alpha', { from: 'bravo', text: 'the api is ready', at, putBack: { droppedAt: at, heldUntil: at + MS_PER_MINUTE } });
+      if (shown) {
+        assert.match(titledPromptOf(await kit.run(['hook', 'inbox-reminder'], { stdin: PROMPT })).context ?? '', LINE);
+      }
+      kit.clock.advance(MS_PER_MINUTE);
+      const result = await kit.run(['hook', 'tool-end'], { stdin: BASH_END, env: TITLE_ON });
+      assert.match(linesOf(result)?.lines ?? '', shown ? /^$/ : LINE, `shown: ${shown}`);
+      assert.equal((await asksOf(kit)).length, shown ? 1 : 0, `shown: ${shown}`);
+    }
+  });
+
   it('still titles the tab when reading the asks fails', async () => {
     const kit = await alphaWithLine(true);
     const files = new FaultyFiles(kit.files).fail('list', join(ASKS, 'alpha'), systemError('EACCES'));

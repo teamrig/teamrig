@@ -12,6 +12,7 @@ import { nodeFolderSignals } from "../core/folder-signals.js";
 import { GIT_TREES } from "../delivery/git-tree.js";
 import { nodeHostCpu } from "../delivery/cpu.js";
 import { nodeHostMemory } from "../delivery/memory.js";
+import { NODE_PRIORITIES, raiseToNormal } from "../delivery/priority.js";
 import { nodeProcessSharing, sharedHostMemory } from "../delivery/shared-processes.js";
 import { launchingShellsOf, nodeEvery, starterWatch } from "../delivery/starter-watch.js";
 import { idleSleep, realSleep, systemClock } from "../core/lock.js";
@@ -102,6 +103,9 @@ export async function nodeRuntimeOf(entry, context) {
     const { env, cwd, cmdShimLine } = context;
     // A program the run starts without its own environment or folder takes the run's, not the running process's.
     const runnerFor = (timeoutMs, maxBytes) => nodeProgramRunner(timeoutMs, maxBytes, { env, cwd });
+    // Windows' key read starts PowerShell and compiles, which a queued step's below-normal priority starves on a busy host.
+    const started = process.platform === 'win32' ? { started: (pid) => raiseToNormal(NODE_PRIORITIES, pid) } : {};
+    const runCredentialTool = nodeProgramRunner(CREDENTIAL_TIMEOUT_MS, undefined, { env, cwd, ...started });
     const sessionProcesses = nodeSessionProcesses({ parentPid: context.parentPid, run: runnerFor(LOOKUP_TIMEOUT_MS) });
     const hostPrograms = runnerFor(HOST_PROGRAM_TIMEOUT_MS);
     const host = await loadHostPorts(hostPrograms);
@@ -161,9 +165,9 @@ export async function nodeRuntimeOf(entry, context) {
         run: runnerFor(CONNECTOR_RUN_TIMEOUT_MS, CONNECTOR_RUN_MAX_BYTES),
         terminalPrograms: deferred.terminalPrograms,
         terminalHosts: deferred.terminalHosts,
-        credentials: systemCredentials(process.platform, runnerFor(CREDENTIAL_TIMEOUT_MS)),
+        credentials: systemCredentials(process.platform, runCredentialTool),
         keys: {
-            keeper: systemCredentialKeeper(process.platform, runnerFor(CREDENTIAL_TIMEOUT_MS), processStoreWriters(process, NODE_PATH_PROBE)),
+            keeper: systemCredentialKeeper(process.platform, runCredentialTool, processStoreWriters(process, NODE_PATH_PROBE)),
             terminal: nodeTerminal(process.stdin, process.stdout),
         },
         http: deferred.http,

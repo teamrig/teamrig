@@ -189,11 +189,22 @@ export async function unseenLinesOf(deps: InboxDeps, area: string): Promise<Read
 /**
  * The hashes of the area's lines its session has already seen (read, or shown at a prompt), the lines `unseenLinesOf`
  * leaves out. A plain urgent ask whose line is among them has nothing left to say, so it never wakes the session.
+ * With `notShownBy` (epoch ms) also without the lines shown by then, read since or not: a prompt that was dropped
+ * marks lines as shown that reached no session (src/wake/asks.ts `asksNowOf`).
  */
-export async function seenLinesOf(deps: InboxDeps, area: string): Promise<ReadonlySet<string>> {
-  const lines = (await deps.inboxes.lines(area)) ?? [];
+export async function seenLinesOf(deps: InboxDeps, area: string, notShownBy?: number): Promise<ReadonlySet<string>> {
+  const hashes = ((await deps.inboxes.lines(area)) ?? []).map(lineHash);
   const unseen = await unseenLinesOf(deps, area);
-  return new Set(lines.map(lineHash).filter((hash) => !unseen.has(hash)));
+  const shown = notShownBy === undefined ? new Set<string>() : await shownByOf(deps, area, notShownBy);
+  return new Set(hashes.filter((hash) => !unseen.has(hash) && !shown.has(hash)));
+}
+
+/** The hashes of the area's lines a prompt had shown at `at`, epoch ms, whether read or not. */
+async function shownByOf(deps: InboxDeps, area: string, at: number): Promise<ReadonlySet<string>> {
+  const lines = (await deps.inboxes.lines(area)) ?? [];
+  const mark = lastShownOf((await deps.shown.read()).marks.filter((each) => Date.parse(each.at) <= at), area);
+  const later = new Set(unshownOf(area, lines, null, mark, lineHash).map(lineHash));
+  return new Set(lines.map(lineHash).filter((hash) => !later.has(hash)));
 }
 
 /**

@@ -1,4 +1,5 @@
 import { isRecord, recordField, stringField } from '../core/guards.ts';
+import { declaredLicenseOf } from './licenses.ts';
 
 /** A package as the install guard reads it from the registry. */
 export interface PackageDoc {
@@ -6,6 +7,8 @@ export interface PackageDoc {
   readonly distTags: ReadonlyMap<string, string>;
   /** Each version's publish time, in epoch milliseconds. */
   readonly published: ReadonlyMap<string, number>;
+  /** The license each version declares; a version that declares none is left out. */
+  readonly licenses: ReadonlyMap<string, string>;
 }
 
 /** A known advisory against a package, as the registry's bulk advisory service states it. */
@@ -18,7 +21,7 @@ export interface Advisory {
 
 /** The package registry, as the install guard asks it. */
 export interface PackageRegistry {
-  /** The package's dist-tags and publish times; undefined when the registry has no package of that name. */
+  /** The package's dist-tags, publish times and licenses; undefined when the registry has no package of that name. */
   packageDoc(name: string, signal: AbortSignal): Promise<PackageDoc | undefined>;
   /**
    * The advisories against the versions asked about, by package name. The service leaves out an advisory that
@@ -52,7 +55,14 @@ function packageDocOf(raw: unknown, name: string): PackageDoc {
       published.set(version, at);
     }
   }
-  return { distTags, published };
+  const licenses = new Map<string, string>();
+  for (const [version, manifest] of Object.entries(recordField(raw, 'versions') ?? {})) {
+    const license = isRecord(manifest) ? declaredLicenseOf(manifest) : undefined;
+    if (license !== undefined) {
+      licenses.set(version, license);
+    }
+  }
+  return { distTags, published, licenses };
 }
 
 function advisoriesOf(raw: unknown): Advisory[] {
@@ -69,7 +79,7 @@ function advisoriesOf(raw: unknown): Advisory[] {
   );
 }
 
-/** The registry at `base` over HTTP: a package's full document (its publish times are not in the short one) and one bulk advisory request. */
+/** The registry at `base` over HTTP: a package's full document (its publish times and licenses are not in the short one) and one bulk advisory request. */
 export function httpPackageRegistry(base: string = NPM_REGISTRY): PackageRegistry {
   const root = base.endsWith('/') ? base : `${base}/`;
   return {

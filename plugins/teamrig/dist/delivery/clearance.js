@@ -7,7 +7,7 @@ export function refusalOf(clearance, step) {
 }
 /**
  * Takes the host lock once nothing holds the step back. A refusal ends the wait at once; a reason to wait and a busy
- * lock are waited out, for at most `maxWaitMs` in all, the lock longer while its line moves (see `HostLock.acquire`).
+ * lock are waited out, for at most `maxWaitMs` in all, the lock longer while its line moves or a step runs (see `HostLock`).
  * Readiness is asked again under the lock, since a freeze may start while the step waited for the lock: then the lock
  * is released and the wait goes on. Each ask names its phase, so a check that costs or changes something can run
  * only under the lock.
@@ -40,7 +40,7 @@ export async function takeWhenClear(readiness, ports, request) {
             }
             continue;
         }
-        const taking = await lock.acquire(request.session, request.purpose, Math.max(0, deadline - clock.now()), request.pollMs, (holder, ahead, arrivedAfter) => request.onWait({ cause: causeOfLockWait(holder), text: `the host lock: ${waitText(holder, ahead, request.zone, arrivedAfter)}` }), { request: request.line, exclusive: true, ...(request.arrivedAt === undefined ? {} : { arrivedAt: request.arrivedAt }) });
+        const taking = await lock.acquire(request.session, request.purpose, Math.max(0, deadline - clock.now()), request.pollMs, (holder, ahead, arrivedAfter) => request.onWait({ cause: causeOfLockWait(holder), text: `the host lock: ${waitText(holder, ahead, request.zone, arrivedAfter)}` }), { request: request.line, exclusive: true, outlastRunning: true, ...(request.arrivedAt === undefined ? {} : { arrivedAt: request.arrivedAt }) });
         if (taking.kind === 'busy') {
             return { kind: 'gaveUp', reason: busyText(taking.holder, request.zone) };
         }

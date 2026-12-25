@@ -55,10 +55,27 @@ function pageText(nodes: readonly unknown[], pageInfo: JsonRecord = { hasNextPag
   return JSON.stringify({ data: { repository: { issues: { pageInfo, nodes } } } });
 }
 
+/** Label and title events GitHub was measured to give in one answer, over all its issues. */
+const EVENTS_IN_ONE_ANSWER = 310;
+
+/** `count` events of a label nothing reads. */
+function labelEvents(count: number): JsonRecord[] {
+  return Array.from({ length: count }, () => labeledEvent('bug', 'maintainer', '2030-01-02T00:00:00Z'));
+}
+
+/** An open issue with `events` label events, the newest the one that puts `teamrig` on it. */
+function acceptedIssue(number: number, events: number): JsonRecord {
+  return ghIssue('acme/web', number, { labels: ['bug', 'teamrig'], timeline: [...labelEvents(events - 1), labeledEvent('teamrig', 'maintainer', '2030-01-03T00:00:00Z')] });
+}
+
 /** A gh whose first page reads well and whose second fails, as a rate limit hit in the middle of a read would. */
 class SecondPageFails implements GhRunner {
   readonly ran: GhRequest[] = [];
-  private readonly first = new FakeGh().pages(1).holds('acme/web', openIssues(2));
+  private readonly first: GhRunner;
+
+  constructor(first: GhRunner = new FakeGh().pages(1).holds('acme/web', openIssues(2))) {
+    this.first = first;
+  }
 
   async run(request: GhRequest): Promise<GhResult> {
     this.ran.push(request);
@@ -147,6 +164,7 @@ describe('listIssues', () => {
       ],
       unreadable: 0,
       full: false,
+      historyCut: 0,
     });
     assert.deepEqual(gh.ran, [{ args: issuePageArgs(OPEN, undefined), env: { HOME: '/u', GH_TOKEN: 'read-token' } }]);
     assert.ok(gh.ran.every((request) => isIssueQuery(request.args)));
@@ -173,7 +191,7 @@ describe('listIssues', () => {
 
   it('ends on a page with nothing on it, even when GitHub says more follow', async () => {
     const gh = new FakeGh().answers('acme/web', { end: { kind: 'exited', code: 0 }, stdout: pageText([], { hasNextPage: true, endCursor: 'x' }), stderr: '' });
-    assert.deepEqual(await listIssues(gh, TOKEN, OPEN), { kind: 'listed', issues: [], unreadable: 0, full: true });
+    assert.deepEqual(await listIssues(gh, TOKEN, OPEN), { kind: 'listed', issues: [], unreadable: 0, full: true, historyCut: 0 });
     assert.equal(gh.ran.length, 1);
   });
 
@@ -183,6 +201,62 @@ describe('listIssues', () => {
       kind: 'failed',
       reason: 'gh api graphql for the issues of acme/web exited with code 1: HTTP 403: API rate limit exceeded',
     });
+    assert.equal(gh.ran.length, 2);
+  });
+
+  it('reads a page GitHub cut the events of again in smaller pages, then goes on a full page at a time', async () => {
+    const gh = new FakeGh().capsEvents(EVENTS_IN_ONE_ANSWER).holds('acme/web', Array.from({ length: 60 }, (_, index) => acceptedIssue(index + 1, 7)));
+    const list = await listIssues(gh, TOKEN, OPEN);
+    assert.deepEqual(list.kind === 'listed' && list.issues.map((issue) => issue.number), Array.from({ length: 60 }, (_, index) => index + 1));
+    assert.deepEqual(list.kind === 'listed' && list.issues.filter((issue) => issue.labelEvents.at(-1)?.label !== 'teamrig').map((issue) => issue.number), []);
+    assert.deepEqual(list.kind === 'listed' && [list.historyCut, list.full], [0, false]);
+    assert.deepEqual(gh.ran.map((request) => request.args), [
+      issuePageArgs(OPEN, undefined),
+      issuePageArgs(OPEN, undefined, 10),
+      ...['10', '20', '30', '40'].map((after) => issuePageArgs(OPEN, after, 10)),
+      issuePageArgs(OPEN, '50'),
+    ]);
+    assert.ok(gh.ran.every((request) => isIssueQuery(request.args)));
+  });
+
+  it('finds a title change GitHub cut from an issue that kept its older events', async () => {
+    const renamed = ghIssue('acme/web', 50, { labels: ['teamrig'], timeline: [...labelEvents(19), renamedEvent('2030-01-05T00:00:00Z')] });
+    const gh = new FakeGh().capsEvents(EVENTS_IN_ONE_ANSWER).holds('acme/web', [...Array.from({ length: 49 }, (_, index) => acceptedIssue(index + 1, 6)), renamed]);
+    const list = await listIssues(gh, TOKEN, OPEN);
+    assert.equal(list.kind === 'listed' && list.issues.at(-1)?.renamedAt, '2030-01-05T00:00:00Z');
+  });
+
+  it('finds a title change that alone was cut, when GitHub gives fewer events in one answer than was measured', async () => {
+    const renamed = ghIssue('acme/web', 50, { labels: ['teamrig'], timeline: [...labelEvents(19), renamedEvent('2030-01-05T00:00:00Z')] });
+    const gh = new FakeGh().capsEvents(264).holds('acme/web', [...Array.from({ length: 49 }, (_, index) => acceptedIssue(index + 1, 5)), renamed]);
+    const list = await listIssues(gh, TOKEN, OPEN);
+    assert.equal(list.kind === 'listed' && list.issues.at(-1)?.renamedAt, '2030-01-05T00:00:00Z');
+  });
+
+  it('reads a busy page again when a labelled issue on it has no event, below the usual count too', async () => {
+    const gh = new FakeGh().capsEvents(120).holds('acme/web', Array.from({ length: 50 }, (_, index) => acceptedIssue(index + 1, 3)));
+    const list = await listIssues(gh, TOKEN, OPEN);
+    assert.deepEqual(list.kind === 'listed' && list.issues.filter((issue) => issue.labelEvents.length !== 3), []);
+    assert.equal(gh.ran.length, 6);
+  });
+
+  it('lists an issue whose events alone pass what GitHub gives with none of them, and counts it', async () => {
+    const gh = new FakeGh().capsEvents(EVENTS_IN_ONE_ANSWER).holds('acme/web', [acceptedIssue(1, 320), acceptedIssue(2, 2)]);
+    const list = await listIssues(gh, TOKEN, OPEN);
+    assert.deepEqual(list.kind === 'listed' && list.issues.map((issue) => [issue.number, issue.labelEvents.length]), [[1, 0], [2, 2]]);
+    assert.equal(list.kind === 'listed' && list.historyCut, 1);
+  });
+
+  it('reads a page once when its labelled issues have no events and nothing else shows a cut', async () => {
+    const gh = new FakeGh().holds('acme/web', Array.from({ length: 20 }, (_, index) => ghIssue('acme/web', index + 1, { labels: ['bug'] })));
+    const list = await listIssues(gh, TOKEN, OPEN);
+    assert.deepEqual(list.kind === 'listed' && [list.issues.length, list.historyCut], [20, 0]);
+    assert.equal(gh.ran.length, 1);
+  });
+
+  it('fails the whole read when a cut page cannot be read again', async () => {
+    const gh = new SecondPageFails(new FakeGh().capsEvents(EVENTS_IN_ONE_ANSWER).holds('acme/web', Array.from({ length: 50 }, (_, index) => acceptedIssue(index + 1, 7))));
+    assert.equal((await listIssues(gh, TOKEN, OPEN)).kind, 'failed');
     assert.equal(gh.ran.length, 2);
   });
 
@@ -359,11 +433,12 @@ describe('parseIssuePage', () => {
       unreadable: 6,
       items: 8,
       next: 'Y3Vyc29yOjg=',
+      cut: false,
     });
   });
 
   it('gives no next cursor on the last page', () => {
-    assert.deepEqual(parseIssuePage(pageText([], { hasNextPage: false, endCursor: 'Y3Vyc29y' }), OPEN), { kind: 'page', issues: [], unreadable: 0, items: 0, next: undefined });
+    assert.deepEqual(parseIssuePage(pageText([], { hasNextPage: false, endCursor: 'Y3Vyc29y' }), OPEN), { kind: 'page', issues: [], unreadable: 0, items: 0, next: undefined, cut: false });
   });
 });
 

@@ -32,7 +32,7 @@ export function hostPaths(platform: HostDeps['platform']): HostPaths {
     scratchpadOf: () => undefined,
     planFile: () => undefined,
     shellSnapshots: () => undefined,
-    transcriptsFolder: () => undefined,
+    transcriptsFolder: (userHome) => path.join(userHome, '.gemini', 'antigravity-cli', 'brain'),
     pluginsFolder: () => undefined,
     loginFile: () => undefined,
   };

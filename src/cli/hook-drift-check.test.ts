@@ -3,11 +3,12 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { loadShippedHosts, type HostSource } from '../composition/host-ports.ts';
+import { isRecord } from '../core/guards.ts';
 import { isUnsupported } from '../ports/host/index.ts';
 import { hostDeps } from '../testing/adapter-deps.ts';
 import { CliHarness, type RunOptions } from '../testing/cli-harness.ts';
 import { seedKitHome } from '../testing/kit-home.ts';
-import { hookDriftWarnings } from './hook-drift-check.ts';
+import { hookDriftWarnings, hookHealOf, missingHostHooks } from './hook-drift-check.ts';
 import { EXIT } from './runtime.ts';
 
 const PLUGIN_HOOKS_TEXT = readFileSync(new URL('../../plugins/teamrig/hooks/hooks.json', import.meta.url), 'utf8');
@@ -52,7 +53,7 @@ describe('hookDriftWarnings (HOOK-DRIFT)', () => {
     await kit.files.write(CODEX_HOOKS, JSON.stringify({ hooks: {} }));
     const warnings = await hookDriftWarnings(kit.runtime(options()), LISTED, TEAM_NAME);
     assert.deepEqual(warnings.map((warning) => warning.key), [`hook-drift codex-cli ${CODEX_HOOKS}`]);
-    assert.match(warnings[0]?.text ?? '', /^HOOK-DRIFT \/srv\/codex\/hooks\.json differs from this install's hooks \([1-9]\d* missing, 0 changed, 0 stale\), .*teamrig setup hooks --host codex --yes/u);
+    assert.match(warnings[0]?.text ?? '', /^HOOK-DRIFT \/srv\/codex\/hooks\.json differs from this install's hooks \([1-9]\d* missing, 0 changed, 0 stale\), .*teamrig setup hooks --host codex-cli --yes/u);
     assert.equal(warnings[0]?.source, 'the hook drift check [hosts]');
   });
 
@@ -95,5 +96,63 @@ describe('hookDriftWarnings (HOOK-DRIFT)', () => {
     await kit.files.remove(CODEX_HOOKS);
     const source = options({ self: { node: '/usr/bin/node', script: '/work/teamrig/src/cli/main.ts', execArgv: [] } });
     assert.deepEqual(await hookDriftWarnings(kit.runtime(source), LISTED, TEAM_NAME), []);
+  });
+});
+
+describe('missingHostHooks (open, T7713)', () => {
+  it('finds nothing right after setup hooks wrote the files', async () => {
+    const kit = await healed();
+    assert.equal(await missingHostHooks(kit.runtime(options()), 'codex-cli', TEAM_NAME), undefined);
+  });
+
+  it("names the missing hooks file even when the host's folder is not on this machine yet, with its heal", async () => {
+    const kit = new CliHarness();
+    await kit.files.write(PLUGIN_HOOKS, PLUGIN_HOOKS_TEXT);
+    const missing = await missingHostHooks(kit.runtime(options()), 'codex-cli', TEAM_NAME);
+    assert.ok(missing);
+    assert.deepEqual([missing.file, missing.why], [CODEX_HOOKS, 'is missing']);
+    assert.equal(hookHealOf(missing.listed), 'teamrig setup hooks --host codex-cli --yes');
+  });
+
+  it('names the missing file of every shipped host whose hooks are a file of the person', async () => {
+    const kit = new CliHarness();
+    await kit.files.write(PLUGIN_HOOKS, PLUGIN_HOOKS_TEXT);
+    const shippedHosts = await loadShippedHosts(hostDeps().run);
+    const ids = Object.entries(shippedHosts).filter(([, entry]) => !isUnsupported(entry.ports(hostDeps()).userHooks)).map(([id]) => id);
+    assert.ok(ids.includes('codex-cli') && ids.includes('antigravity-cli'), ids.join(', '));
+    for (const id of ids) {
+      assert.equal((await missingHostHooks(kit.runtime(options({ shippedHosts })), id, TEAM_NAME))?.why, 'is missing', id);
+    }
+  });
+
+  it("names a hooks file that holds none of teamrig's hooks, and one that is not JSON", async () => {
+    const kit = await healed();
+    await kit.files.write(CODEX_HOOKS, JSON.stringify({ hooks: {} }));
+    assert.equal((await missingHostHooks(kit.runtime(options()), 'codex-cli', TEAM_NAME))?.why, "holds none of teamrig's hooks");
+    await kit.files.write(CODEX_HOOKS, '{ not json');
+    assert.match((await missingHostHooks(kit.runtime(options()), 'codex-cli', TEAM_NAME))?.why ?? '', /^cannot be read/u);
+  });
+
+  it('finds nothing while the file holds some of the hooks or the config lost a setting, which HOOK-DRIFT warns of', async () => {
+    const kit = await healed();
+    const newer: unknown = JSON.parse(PLUGIN_HOOKS_TEXT);
+    assert.ok(isRecord(newer) && isRecord(newer['hooks']));
+    const { SessionStart: _gone, ...older } = newer['hooks'];
+    await kit.files.write(PLUGIN_HOOKS, JSON.stringify({ ...newer, hooks: older }));
+    await kit.files.remove(CODEX_HOOKS);
+    const setup = await kit.run(['setup', 'hooks', '--host', 'codex', '--yes'], options());
+    assert.equal(setup.code, EXIT.ok, setup.stdout.join('\n'));
+    await kit.files.write(PLUGIN_HOOKS, PLUGIN_HOOKS_TEXT);
+    await kit.files.write(CODEX_CONFIG, 'model = "o4"\n');
+    assert.equal((await hookDriftWarnings(kit.runtime(options()), LISTED, TEAM_NAME)).length, 2);
+    assert.equal(await missingHostHooks(kit.runtime(options()), 'codex-cli', TEAM_NAME), undefined);
+  });
+
+  it('finds nothing for a host whose hooks are no file of the person, and for a run from a source checkout', async () => {
+    const kit = new CliHarness();
+    await kit.files.write(PLUGIN_HOOKS, PLUGIN_HOOKS_TEXT);
+    assert.equal(await missingHostHooks(kit.runtime(options()), 'claude-code', TEAM_NAME), undefined);
+    const source = options({ self: { node: '/usr/bin/node', script: '/work/teamrig/src/cli/main.ts', execArgv: [] } });
+    assert.equal(await missingHostHooks(kit.runtime(source), 'codex-cli', TEAM_NAME), undefined);
   });
 });

@@ -8,7 +8,9 @@ export async function pickKey(store, candidates) {
     if (read.kind === 'missing' || candidate === undefined) {
         return { kind: 'missing', tried: candidates };
     }
-    return read.kind === 'found'
-        ? { kind: 'found', secret: read.secret, scope: candidate.scope, credential: candidate.credential }
-        : { kind: 'failed', scope: candidate.scope, credential: candidate.credential, reason: read.reason };
+    if (read.kind === 'found') {
+        return { kind: 'found', secret: read.secret, scope: candidate.scope, credential: candidate.credential };
+    }
+    const { index: _place, ...failure } = read;
+    return { ...failure, scope: candidate.scope, credential: candidate.credential };
 }

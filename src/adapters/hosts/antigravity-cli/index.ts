@@ -10,6 +10,7 @@ import { antigravitySessionLauncher } from './session-launcher.ts';
 import { statusLine } from './status-line.ts';
 import { hostSteps } from './steps.ts';
 import { toolCallShape } from './tool-call.ts';
+import { antigravityTranscriptFiles } from './transcript-files.ts';
 import { antigravityTranscriptReader } from './transcript.ts';
 import { antigravityUsageMeter } from './usage.ts';
 import { antigravityUserHooks } from './user-hooks.ts';
@@ -28,7 +29,7 @@ export default defineHost({
       hooks: hookBridge(toolCall),
       toolCall,
       transcripts: antigravityTranscriptReader,
-      transcriptFiles: unsupported('Antigravity CLI transcript files port is not built yet'),
+      transcriptFiles: antigravityTranscriptFiles(paths, deps.platform),
       usage: antigravityUsageMeter,
       statusLine,
       paths,

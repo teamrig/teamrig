@@ -213,10 +213,11 @@ export class PeriodStore {
     /**
      * The period `periodAt` would move to, left unwritten, for a reader that logs no meter line. The next reader that
      * logs one finds the percent the use passed from the stored period's latest use (`crossingOf`, budget/calibration.ts),
-     * so a reader that moved it first and logged nothing lost that percent's line for good (T2028).
+     * so a reader that moved it first and logged nothing lost that percent's line for good. Given the `metered`
+     * W, it is the period `moveAt` would write.
      */
-    async peekAt(budget, use, now) {
-        const sight = sightOf(budget, use, now);
+    async peekAt(budget, use, now, metered) {
+        const sight = sightOf(budget, use, now, metered);
         return sight === undefined ? undefined : (await this.stepped(sight)).period;
     }
 }
