@@ -420,7 +420,7 @@ export class GitHubIssueHost implements IssueHost {
     if (posted === 'elsewhere') {
       return { kind: 'missing' };
     }
-    return posted === undefined ? { kind: 'failed', reason: `gh printed no author and text for the comment ${id}` } : { kind: 'read', author: posted.author, body: withoutStampFooter(posted.body) };
+    return posted === undefined ? { kind: 'failed', reason: `gh printed no author and text for the comment ${id}` } : { kind: 'read', author: posted.author, body: outsideText(withoutStampFooter(posted.body)) };
   }
 
   /**

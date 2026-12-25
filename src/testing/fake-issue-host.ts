@@ -166,7 +166,7 @@ export class FakeIssueHost implements IssueHost {
         return Promise.resolve({ kind: 'failed', reason: this.commentReadFailure });
       }
       const held = this.postedComments.get(postedKey(target, id));
-      return Promise.resolve(held === undefined ? { kind: 'missing' } : { kind: 'read', ...held });
+      return Promise.resolve(held === undefined ? { kind: 'missing' } : { kind: 'read', author: held.author, body: outsideText(held.body) });
     },
     editComment: (target: IssueTarget, id: string, body: string) => {
       this.calls.push({ kind: 'comment-edit', target, id, body });

@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { outsideText } from '../outside-text/outside-text.ts';
 import { FakeIssueHost, heldRead, type GivenRead } from '../testing/fake-issue-host.ts';
+import { assertSameHeld } from '../testing/held-texts.ts';
 import type { IssueTarget } from './host.ts';
 import { markOf, type Seen, type ThreadMark } from './seen.ts';
 import { seenRef } from './seen-store.ts';
@@ -176,7 +178,7 @@ describe('the stale-write gate (T3211)', () => {
     const host = new FakeIssueHost().holdsRead(7, READ).holdsComment(TARGET, '42', 'sync-bot', 'Old words');
     const guard = guarded(host);
     assert.equal(guard.commentEdits?.commentId('https://github.com/acme/web/issues/7#issuecomment-42'), '42');
-    assert.deepEqual(await guard.commentEdits?.commentOf(TARGET, '42'), { kind: 'read', author: 'sync-bot', body: 'Old words' });
+    assertSameHeld(await guard.commentEdits?.commentOf(TARGET, '42'), { kind: 'read', author: 'sync-bot', body: outsideText('Old words') });
     assert.deepEqual(await guard.commentEdits?.editComment(TARGET, '42', 'New words'), { kind: 'done' });
     assert.deepEqual(guard.kept().map((seen) => seen.mark), [givenMark(READ)]);
     assert.equal(host.commentText(TARGET, '42'), 'New words');

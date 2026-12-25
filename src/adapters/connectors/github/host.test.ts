@@ -544,7 +544,7 @@ describe('GitHubIssueHost.commentEdits (T5081)', () => {
   it('reads a comment of the thread through the allowlisted read, missing for another thread, a bad id or one GitHub does not show', async () => {
     const gh = new FakeGh().holdsPostedComment('acme/web', 41, { issue: 7, author: 'octo', body: 'Old' }).holdsPostedComment('acme/web', 42, { issue: 8, author: 'octo', body: 'Other' });
     const edits = hostWith(gh).commentEdits;
-    assert.deepEqual(await edits.commentOf(TARGET, '41'), { kind: 'read', author: 'octo', body: 'Old' });
+    assertSameHeld(await edits.commentOf(TARGET, '41'), { kind: 'read', author: 'octo', body: outsideText('Old') });
     assert.deepEqual(await edits.commentOf(TARGET, '42'), { kind: 'missing' });
     assert.deepEqual(await edits.commentOf(TARGET, '43'), { kind: 'missing' });
     assert.deepEqual(await edits.commentOf(TARGET, '4x'), { kind: 'missing' });
@@ -568,7 +568,7 @@ describe('GitHubIssueHost.commentEdits (T5081)', () => {
 
   it('reads a stamped comment as the text the team wrote, so the same text again is no change', async () => {
     const gh = new FakeGh().holdsPostedComment('acme/web', 41, { issue: 7, author: 'octo', body: withStampFooter('Done.\n\nMore.', '0.1.0') });
-    assert.deepEqual(await hostWith(gh).commentEdits.commentOf(TARGET, '41'), { kind: 'read', author: 'octo', body: 'Done.\n\nMore.' });
+    assertSameHeld(await hostWith(gh).commentEdits.commentOf(TARGET, '41'), { kind: 'read', author: 'octo', body: outsideText('Done.\n\nMore.') });
   });
 });
 

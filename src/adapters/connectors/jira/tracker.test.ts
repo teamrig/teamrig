@@ -772,7 +772,7 @@ describe('editing a posted comment of a Jira issue (T5081)', () => {
   it("reads a comment on the issue's own comment path for its author's account and text, missing when Jira does not show it", async () => {
     const { tracker, http } = kit();
     http.answers('GET', COMMENT, 200, JSON.stringify({ id: '10041', author: { accountId: 'acc-1' }, body: doc('Old text') })).answers('GET', `${ISSUE}/comment/10042`, 404);
-    assert.deepEqual(await tracker.commentEdits.commentOf(TARGET, '10041'), { kind: 'read', author: 'acc-1', body: 'Old text' });
+    assertSameHeld(await tracker.commentEdits.commentOf(TARGET, '10041'), { kind: 'read', author: 'acc-1', body: outsideText('Old text') });
     assert.deepEqual(await tracker.commentEdits.commentOf(TARGET, '10042'), { kind: 'missing' });
     assert.deepEqual(await tracker.commentEdits.commentOf(TARGET, '1/../2'), { kind: 'missing' });
     assert.deepEqual(sent(http), [['GET', '/issue/ENG-12/comment/10041'], ['GET', '/issue/ENG-12/comment/10042']]);
@@ -781,7 +781,7 @@ describe('editing a posted comment of a Jira issue (T5081)', () => {
   it('reads a stamped comment as the text the team wrote, its credit paragraph left out', async () => {
     const { tracker, http } = kit();
     http.answers('GET', COMMENT, 200, JSON.stringify({ id: '10041', author: { accountId: 'acc-1' }, body: textAdf('Done.\n\nMade with care', stampCredit('0.1.0')) }));
-    assert.deepEqual(await tracker.commentEdits.commentOf(TARGET, '10041'), { kind: 'read', author: 'acc-1', body: 'Done.\n\nMade with care' });
+    assertSameHeld(await tracker.commentEdits.commentOf(TARGET, '10041'), { kind: 'read', author: 'acc-1', body: outsideText('Done.\n\nMade with care') });
   });
 
   it('fails a comment read whose answer names no author, and one of no project', async () => {

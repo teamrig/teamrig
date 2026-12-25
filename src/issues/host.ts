@@ -444,7 +444,7 @@ export interface Renamable {
  * comment of another thread among them; or the read failed.
  */
 export type HostPostedComment =
-  | { readonly kind: 'read'; readonly author: string; readonly body: string }
+  | { readonly kind: 'read'; readonly author: string; readonly body: OutsideText }
   | { readonly kind: 'missing' }
   | { readonly kind: 'failed'; readonly reason: string };
 

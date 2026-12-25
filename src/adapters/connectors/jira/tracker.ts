@@ -451,7 +451,7 @@ export class JiraTracker implements Tracker {
         return answer.kind === 'missing' ? { kind: 'missing' } : answer;
       }
       const author = isRecord(answer.body) ? accountId(recordField(answer.body, 'author')) : '';
-      return author === '' || !isRecord(answer.body) ? failed(`Jira's answer for the comment ${id} of ${place.key} names no author`) : { kind: 'read', author, body: withoutCredit(adfText(answer.body['body']), stampCredit().name) };
+      return author === '' || !isRecord(answer.body) ? failed(`Jira's answer for the comment ${id} of ${place.key} names no author`) : { kind: 'read', author, body: outsideText(withoutCredit(adfText(answer.body['body']), stampCredit().name)) };
     },
     editComment: async (target: IssueTarget, id: string, body: string): Promise<HostEnd> => {
       const place = this.place(target);
