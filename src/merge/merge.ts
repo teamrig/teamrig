@@ -147,6 +147,11 @@ export interface MergePorts {
   /** The next weekly token reset after `nowMs`, read again at every check; undefined when unknown. */
   nextReset(nowMs: number): Promise<ResetTime | undefined>;
   newId(): string;
+  /**
+   * Has git in the repository whose main checkout is `mainDir` log in with the key saved for its origin's owner, and says
+   * what it did. Never stops the merge: with no such key the push goes on with git's own login.
+   */
+  useSavedKey(mainDir: string): Promise<void>;
   /** A progress line. */
   say(text: string): void;
 }
@@ -550,6 +555,8 @@ async function mergeByPush(setup: MergeSetup, ports: MergePorts, plan: Plan, tak
   const { git } = ports;
   const { top, branch, defaultBranch, repo } = plan;
   const onto = `${ORIGIN}/${defaultBranch}`;
+  // Here and not earlier: a merge refused before its turn changes nothing, the repository's git config included.
+  await ports.useSavedKey(plan.mainCheckout ?? top);
   for (let attempt = 1; ; attempt += 1) {
     const fetched = git.fetch(top, ORIGIN);
     if (!fetched.ok) {

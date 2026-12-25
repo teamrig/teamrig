@@ -17,6 +17,7 @@ import { openTeamKit, requireConfig, rosterOf, sessionIdOf, teamZone } from '../
 import { ownerProofReader, teamProofState } from '../owner-proof-act.ts';
 import { refuseUnderParentLock } from '../parent-lock.ts';
 import { EXIT, RefusedError, WithdrawnError, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { savedKeyLine, wireSavedKey } from '../saved-key-helper.ts';
 import { hiddenVariablesOf } from '../secret-env.ts';
 import { credentialFreeHooks } from '../../deploy/hooks.ts';
 import { stoppableHooks, stoppableLock, stoppableSleep, stoppableSteps, stoppedWhileWaiting, unlessStopped, watchStarters } from '../stoppable.ts';
@@ -118,6 +119,7 @@ export async function merge(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
           platform: runtime.platform,
           nextReset: nextResetFrom(runtime, budget, snapshotDirOf(budget, kit.paths)),
           newId: () => runtime.newId(),
+          useSavedKey: async (mainDir) => say(savedKeyLine(await wireSavedKey(runtime, mainDir))),
           say,
         },
         {

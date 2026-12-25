@@ -11,11 +11,14 @@ import { passRecordPath } from '../push-guard/pass-record.ts';
 import { parkedDirOf, parseParked, PARKED_SUFFIX, type ParkedStep } from '../delivery/parked.ts';
 import { APP, CliHarness, HIDING_HOSTS, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
 import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
+import { FakeCredentials } from '../testing/fake-credentials.ts';
 import { FakeHooks } from '../testing/fake-hooks.ts';
+import { FakeHttp } from '../testing/fake-http.ts';
 import { FakeMergeGit, MAIN_CHECKOUT, WORKTREE } from '../testing/fake-merge-git.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
 import { FakeStarterWatch } from '../testing/fake-starter-watch.ts';
 import { FakeSteps } from '../testing/fake-steps.ts';
+import { FakeWorktreeFiles, FakeWorktreeGit, type FakeGitAnswers } from '../testing/fake-worktrees.ts';
 import { bothRun, heldBy, otherRuns, waiterAhead } from '../testing/held-lock.ts';
 import { lineRequests } from '../testing/line-tickets.ts';
 import { ROOMY_FREE_MB } from '../testing/quiet-delivery.ts';
@@ -56,6 +59,54 @@ function ledgerOf(kit: CliHarness): unknown[] {
     .map((line): unknown => JSON.parse(line));
 }
 
+describe("teamrig merge pushes with the key saved for the origin's owner (T3139)", () => {
+  const ORIGIN = 'https://github.com/acme/app.git';
+  const HELPER = 'credential.https://github.com.helper';
+  const RECEIVE = 'https://github.com/acme/app.git/info/refs?service=git-receive-pack';
+
+  /** A merge in a repository `worktree add` never wired; `wiredAtPush` is whether git had the helper as the push began. */
+  async function merged(answers: FakeGitAnswers): Promise<{ readonly code: number; readonly stdout: string; readonly wiredAtPush: boolean; readonly configs: readonly string[] }> {
+    const { kit, git, steps } = world();
+    const worktreeGit = new FakeWorktreeGit({ origin: ORIGIN, worktrees: [{ path: MAIN_CHECKOUT, branch: 'main', locked: undefined, head: undefined }], ...answers });
+    const configs = (): readonly string[] => worktreeGit.steps.filter((step) => step.startsWith('config'));
+    let wiredAtPush = false;
+    steps.whileRunning(async (request) => {
+      wiredAtPush = configs().some((step) => step.startsWith(`config --local ${HELPER}`) && step.includes('git-credential'));
+      git.pushed('main', git.heads.get(request.cwd) ?? '');
+    });
+    const result = await kit.run(MERGE_RUN, {
+      ...IN_WORKTREE,
+      mergeGit: git,
+      steps,
+      worktrees: { git: worktreeGit, files: new FakeWorktreeFiles() },
+      credentials: new FakeCredentials().saves('teamrig-gh-acme', 'acme-key'),
+      http: new FakeHttp().answers('GET', RECEIVE, 200, '', { 'content-type': 'application/x-git-receive-pack-advertisement' }),
+    });
+    return { code: result.code, stdout: result.stdout.join('\n'), wiredAtPush, configs: configs() };
+  }
+
+  it("makes teamrig git's credential helper before the push, never printing the key", async () => {
+    const end = await merged({});
+    assert.equal(end.code, EXIT.ok, end.stdout);
+    assert.ok(end.wiredAtPush, end.configs.join('\n'));
+    assert.match(end.stdout, /now takes the key saved for acme for https:\/\/github\.com/u);
+    assert.doesNotMatch([end.stdout, ...end.configs].join('\n'), /acme-key/u);
+  });
+
+  it("says so and merges with git's own login when no key is saved for the owner", async () => {
+    const end = await merged({ origin: 'https://github.com/other/app.git' });
+    assert.equal(end.code, EXIT.ok, end.stdout);
+    assert.match(end.stdout, /NOTE the push uses git's own login: /u);
+    assert.deepEqual(end.configs, []);
+  });
+
+  it('says so and still merges when git refuses the config write', async () => {
+    const end = await merged({ configFailsOn: HELPER });
+    assert.equal(end.code, EXIT.ok, end.stdout);
+    assert.match(end.stdout, /WARN the push may not use the saved key: /u);
+  });
+});
+
 describe('teamrig merge', () => {
   it('merges the branch of the current folder, records the push and the deploy it starts, and prints DONE', async () => {
     const { kit, git, steps } = world();
@@ -63,6 +114,7 @@ describe('teamrig merge', () => {
     assert.deepEqual(result, {
       code: 0,
       stdout: [
+        `2030-01-08 10:00:04 UTC NOTE the push uses git's own login: ${MAIN_CHECKOUT} has no origin remote git could read`,
         '2030-01-08 10:00:04 UTC pushing feat (rebased) to main; the pre-push hook runs now',
         '2030-01-08 10:02:04 UTC deleted feat on origin',
         '2030-01-08 10:02:04 UTC deleted the local feat',

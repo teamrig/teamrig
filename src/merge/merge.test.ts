@@ -93,6 +93,8 @@ class World {
   readonly said: string[] = [];
   /** The request of each ticket in the host lock's line, read each time the lock sleeps between polls. */
   readonly asked: unknown[] = [];
+  /** Each main checkout whose git was told to use the saved key, with how many pushes ran before it. */
+  readonly keyed: { readonly mainDir: string; readonly pushes: number }[] = [];
   /** The host's memory, which each queued step's watch reads. */
   readonly memory = new FakeHostMemory();
   /** The register's tasks, as the review gate and the self-merge gates read them. */
@@ -193,6 +195,9 @@ class World {
         return this.reset;
       },
       newId: () => 'step-1',
+      useSavedKey: async (mainDir) => {
+        this.keyed.push({ mainDir, pushes: this.steps.ran.length });
+      },
       say: (text) => this.said.push(text),
     }, request);
   }
@@ -256,6 +261,7 @@ describe('merge refuses a branch it must not merge, before the lock', () => {
       arrange(world);
       refused(await world.run(request), expect);
       assert.deepEqual(world.steps.ran, []);
+      assert.deepEqual(world.keyed, [], "a refused merge leaves the repository's git config alone");
       assert.ok(world.lockFree());
     });
   }
@@ -520,6 +526,15 @@ describe('merge runs the dependency check, where one is set, on what the rebase 
     });
     assert.equal((await world.run()).kind, 'done');
     assert.deepEqual(baselines, ['base lock', 'their lock']);
+  });
+});
+
+describe('merge pushes with the key saved for the repository (T3139)', () => {
+  it('has the main checkout use it once, before the push', async () => {
+    const world = new World();
+    assert.equal((await world.run()).kind, 'done');
+    assert.deepEqual(world.keyed, [{ mainDir: MAIN_CHECKOUT, pushes: 0 }]);
+    assert.equal(world.steps.ran.length, 1);
   });
 });
 
