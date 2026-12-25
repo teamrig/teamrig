@@ -164,8 +164,10 @@ const ROLE_CHANGE_ASK = 'teamrig service-role guard: `teamrig roles grant` and `
 function editRefusalOf(reach, routes) {
     return (`teamrig config guard: ${reach}. Its owner-gated keys (${CONFIG_GUARD_KEYS.map((keyPath) => keyPath.join('.')).join(', ')}) ` +
         'are permissions or owner gates, the owner\'s to change: a service role\'s holders with `teamrig roles grant` or ' +
-        '`revoke`, which ask the owner, the rest in the owner\'s own editor. Change the config\'s other keys without touching ' +
-        `them, read it with ${readRouteOf(routes)}, and do not retry this or route around it: the lead puts the change to the owner.`);
+        '`revoke`, which ask the owner, the rest in the owner\'s own editor, then `teamrig config validate`, or, for a key of ' +
+        'one value once an owner key is enrolled, with `teamrig config set <key> <value> --yes` in the owner\'s own ' +
+        'terminal. Change the config\'s other keys without touching ' +
+        `them, read it with ${readRouteOf(routes)}, and do not retry this or route around it: the lead puts the change to the owner, with that step.`);
 }
 /** Why one file of a file tool's call is refused: it writes an owner-gated key of a team config or may; else undefined. */
 async function editedFileReach(call, file, cwd, env) {

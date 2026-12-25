@@ -1239,7 +1239,7 @@ kit home passes. Like the install guard, it reads a line of only teamrig record 
 config path in a `--note` or `--ref` passes. On Windows a file tool's device path (`\\?\`, `\\.\`),
 share path or data stream naming a `config.json` is refused too, as no spelling check holds it to one file. An edit
 of the config's other keys stays open, and so
-do a line that only runs `teamrig view <path>` and the host's own read tool, which the reason names. The reason names the keys the call changes: "teamrig config guard: this Edit changes roles, exec in the team config (...). Its owner-gated keys (...) are permissions or owner gates, the owner's to change: a service role's holders with `teamrig roles grant` or `revoke`, which ask the owner, the rest in the owner's own editor. ..."
+do a line that only runs `teamrig view <path>` and the host's own read tool, which the reason names. The reason names the keys the call changes: "teamrig config guard: this Edit changes roles, exec in the team config (...). Its owner-gated keys (...) are permissions or owner gates, the owner's to change: a service role's holders with `teamrig roles grant` or `revoke`, which ask the owner, the rest in the owner's own editor, then `teamrig config validate`, or, for a key of one value once an owner key is enrolled, with `teamrig config set <key> <value> --yes` in the owner's own terminal. ..."
 
 It holds each team's exec audit log (`teams/<team>/exec/audit.jsonl`) the same way: the log carries every privileged
 command's approval and the runtime pin's ([exec node-pin](commands.md#teamrig-exec-node-pin)), so a session's Write,

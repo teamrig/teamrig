@@ -20,7 +20,7 @@ export const NONCE_GRACE_MS = 86_400_000;
 export async function teamProofState(runtime, paths, config) {
     const { proof } = config.owner;
     const recorded = await enrolmentRecorded({ files: runtime.files, path: paths.ownerProofEnrolment, now: () => runtime.clock.now() }, proof.pins);
-    const adapterAvailable = proof.pins.length > 0 && (await runtime.ownerProof(proof.adapter).available());
+    const adapterAvailable = proof.pins.length > 0 && (await runtime.ownerProof(proof.adapter).readiness()).kind === 'ready';
     return proofState({ proof, adapterAvailable, enrolmentRecorded: recorded });
 }
 /** This machine's host id under the kit home, written at its first read: the one a proof signed here names. */

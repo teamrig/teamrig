@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.604.1](https://github.com/teamrig/teamrig/compare/teamrig-v0.604.0...teamrig-v0.604.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **config:** a refusal of an owner-only key names the owner's step ([#3776](https://github.com/teamrig/teamrig/issues/3776)) ([6b618a4](https://github.com/teamrig/teamrig/commit/6b618a4ac04aac0515c426399c1e7aa4ab938b50))
+* **config:** an owner-only refusal names the enrol only where a key can be made ([#3776](https://github.com/teamrig/teamrig/issues/3776)) ([4f49adb](https://github.com/teamrig/teamrig/commit/4f49adb0985bd29d57874d52922bf302e05361f0))
+* **install:** say what the owner key is for, and how to fix or skip a failed enrol ([#3776](https://github.com/teamrig/teamrig/issues/3776)) ([a5d815e](https://github.com/teamrig/teamrig/commit/a5d815e94268a8a54db0d95e7aef25dd8a551ce3))
+* **owner:** an owner proof adapter says why it is not ready, and the fix ([#3776](https://github.com/teamrig/teamrig/issues/3776)) ([4f84e49](https://github.com/teamrig/teamrig/commit/4f84e4981ef833082dd913760cc5178c6c12bcdb))
+* **owner:** the line to run after a taken key name names another key ([#3776](https://github.com/teamrig/teamrig/issues/3776)) ([e10ff80](https://github.com/teamrig/teamrig/commit/e10ff80c72e11c6a2d71641ae8810150e00f1c18))
+
 ## [0.604.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.603.0...teamrig-v0.604.0) (2026-12-25)
 
 

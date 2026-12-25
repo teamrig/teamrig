@@ -3,7 +3,7 @@ import { win32 } from 'node:path';
 import type { ProgramRequest, ProgramRunner } from '../core/program-runner.ts';
 import { isHex64 } from './challenge-shape.ts';
 import { pinKeyProblem } from './pin.ts';
-import type { EnrolOutcome, OwnerProofAdapter, SignOutcome } from './port.ts';
+import type { EnrolOutcome, OwnerProofAdapter, OwnerProofReadiness, OwnerProofUnavailable, SignOutcome } from './port.ts';
 import { driveFolderProblem } from './system-root.ts';
 
 /**
@@ -140,6 +140,21 @@ function unavailable(why: string): { readonly kind: 'unavailable'; readonly why:
   return { kind: 'unavailable', why };
 }
 
+/**
+ * What the person does about each reason the script gives that they can mend, by the script's own words. A reason not
+ * listed (a script that failed or answered out of form) has no fix to name.
+ */
+const FIXES: ReadonlyMap<string, Pick<OwnerProofUnavailable, 'fix' | 'keyTaken'>> = new Map([
+  ['Windows Hello is not set up for this account', { fix: 'set a Windows Hello PIN in Settings > Accounts > Sign-in options' }],
+  ['Windows Hello did not make the key: CredentialAlreadyExists', { fix: 'Windows holds a key of that name already, so make one of another name', keyTaken: true }],
+  ['Windows Hello did not make the key: SecurityDeviceLocked', { fix: 'restart Windows, as its security chip is locked after wrong PINs' }],
+]);
+
+/** An unavailable answer with the fix its reason has, if any. */
+function withFix(answer: { readonly kind: 'unavailable'; readonly why: string }): OwnerProofUnavailable {
+  return { ...answer, ...FIXES.get(answer.why) };
+}
+
 /** The PEM a pin keeps for the DER SubjectPublicKeyInfo Windows Hello answered, or why it cannot be pinned. */
 function pemOf(spkiBase64: string): string | { readonly why: string } {
   let pem: string;
@@ -195,11 +210,16 @@ export function windowsHelloOwnerProof(ports: WindowsHelloPorts): OwnerProofAdap
 
   return {
     id: 'windows-hello',
-    available: async () => (await ask('available')).kind === 'ready',
+    readiness: async (): Promise<OwnerProofReadiness> => {
+      const answer = await ask('available');
+      if (answer.kind === 'ready') return answer;
+      return answer.kind === 'unavailable' ? withFix(answer) : unavailable(`the Windows Hello script answered ${answer.kind} to whether it is ready`);
+    },
     enrol: async (keyId): Promise<EnrolOutcome> => {
       if (!KEY_NAME.test(keyId)) return unavailable('the key name is not in form');
       const answer = await ask('enrol', keyId);
-      if (answer.kind === 'declined' || answer.kind === 'unavailable') return answer;
+      if (answer.kind === 'declined') return answer;
+      if (answer.kind === 'unavailable') return withFix(answer);
       if (answer.kind !== 'enrolled') return unavailable(`the Windows Hello script answered ${answer.kind} to an enrolment`);
       const pem = pemOf(answer.publicKey);
       if (typeof pem !== 'string') return unavailable(pem.why);

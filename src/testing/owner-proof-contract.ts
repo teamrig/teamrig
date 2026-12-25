@@ -42,8 +42,8 @@ async function enrolled(adapter: OwnerProofAdapter): Promise<PinnedKey> {
 export function describeOwnerProofContract(name: string, subject: OwnerProofSubject): void {
   describe(`${name}: the owner proof adapter contract`, () => {
     it('is available on a ready system, and not on one that is not', async () => {
-      assert.equal(await subject(ownerProofWorld()).available(), true);
-      assert.equal(await subject(ownerProofWorld({ ready: false })).available(), false);
+      assert.equal((await subject(ownerProofWorld()).readiness()).kind, 'ready');
+      assert.equal((await subject(ownerProofWorld({ ready: false })).readiness()).kind, 'unavailable');
     });
 
     it('enrols a key whose signature of a challenge verifies for that challenge', async () => {

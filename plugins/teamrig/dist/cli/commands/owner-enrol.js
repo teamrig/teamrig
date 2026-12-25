@@ -12,6 +12,8 @@ export const DEFAULT_OWNER_KEY = `${KIT_NAME}-owner`;
 export const ENROL_BACKUP_NAME = 'owner.enrol';
 /** A key name an adapter passes to its system's key store: plain characters only, so no store reads it as anything else. */
 const KEY_NAME = /^[A-Za-z0-9._-]{1,64}$/;
+/** The most characters KEY_NAME takes. */
+const KEY_NAME_MAX = 64;
 /** The adapters that make a key: every one but `none`. */
 const KEYED_ADAPTERS = OWNER_PROOF_ADAPTERS.filter((id) => id !== 'none').join(', ');
 /** `--adapter <id>`: an adapter that makes a key. */
@@ -64,6 +66,28 @@ function pinsInFile(file) {
     const pins = settingAt(file, 'owner.proof.pins');
     return Array.isArray(pins) ? pins : [];
 }
+/** The line that makes the owner's key, as the person types it; it names the key when it is not the default one. */
+export function enrolCommand(adapterId, keyId = DEFAULT_OWNER_KEY) {
+    const named = keyId === DEFAULT_OWNER_KEY ? '' : ` --key ${keyId}`;
+    return `${KIT_NAME} owner enrol --adapter ${adapterId}${named} --yes`;
+}
+/** A key name that ends in a count of up to 4 digits; a longer run of digits, such as a date, is part of the name. */
+const COUNTED_KEY = /^(.+)-(\d{1,4})$/;
+/** Another name for a key whose name is taken: `teamrig-owner` gives `teamrig-owner-2`, and that `teamrig-owner-3`. */
+export function nextKeyId(keyId) {
+    const [, stem = keyId, count = '1'] = COUNTED_KEY.exec(keyId) ?? [];
+    const end = `-${Number(count) + 1}`;
+    return `${stem.slice(0, KEY_NAME_MAX - end.length)}${end}`;
+}
+/**
+ * What the person does after no key named `keyId` was made: the fix where one is known, the line to run again, which
+ * names another key when that name is taken, and the skip.
+ */
+function afterNoKey(adapterId, keyId, { fix, keyTaken }) {
+    const again = `${enrolCommand(adapterId, keyTaken === true ? nextKeyId(keyId) : keyId)} in your own terminal`;
+    const mend = fix === undefined ? `no fix is known; to try again later, run ${again}` : `fix: ${fix}, then run ${again}`;
+    return `${mend}; or skip it: ${KIT_NAME} works without an owner key`;
+}
 /** The line `owner enrol --yes` prints once the key is pinned. */
 export function enrolledLine(key, adapter, backup) {
     return `ENROLLED ${key.keyId} (${key.algorithm}) with ${adapter}: owner.proof.adapter and owner.proof.pins are set; the old config is at ${backup}`;
@@ -88,7 +112,7 @@ export async function ownerEnrol(args, runtime) {
     noPositionals(args);
     const adapterId = adapterOf(requiredFlag(args.flags, 'adapter'));
     const keyId = keyIdOf(args.flags.get('key'));
-    const look = await readyEnrolment(runtime, adapterId);
+    const look = await readyEnrolment(runtime, adapterId, keyId);
     if (look.kind !== 'ready') {
         throw new RefusedError(look.why);
     }
@@ -97,13 +121,17 @@ export async function ownerEnrol(args, runtime) {
         runtime.out.stdout(enrolPreviewLine(keyId, adapterId));
         return EXIT.ok;
     }
-    return enrolOwner(runtime, ready, keyId);
+    const made = await makeOwnerKey(ready, keyId);
+    if (made.kind === 'not-made') {
+        throw new RefusedError(made.why);
+    }
+    return pinOwnerKey(runtime, ready, made.key);
 }
 /**
  * The run's team, read for an enrol: refused on a config that cannot be rewritten; held or unavailable as
  * {@link EnrolmentLook} says. Nothing is asked or written.
  */
-export async function readyEnrolment(runtime, adapterId) {
+export async function readyEnrolment(runtime, adapterId, keyId) {
     const kit = await openTeamKit(runtime);
     const config = requireConfig(kit, runtime, 'read');
     const load = rewritableConfig(kit);
@@ -112,25 +140,34 @@ export async function readyEnrolment(runtime, adapterId) {
         return { kind: 'held', why: held };
     }
     const adapter = runtime.ownerProof(adapterId);
-    if (!(await adapter.available())) {
-        return { kind: 'unavailable', why: `the ${adapterId} owner proof adapter cannot make a key on this system` };
+    const readiness = await adapter.readiness();
+    if (readiness.kind === 'unavailable') {
+        return { kind: 'unavailable', why: `${adapterId} cannot make a key on this system: ${readiness.why}; ${afterNoKey(adapterId, keyId, readiness)}` };
     }
     return { kind: 'ready', ready: { kit, config, load, adapterId, adapter } };
 }
 /**
- * The owner's gesture makes the key, then it is pinned under the config lock: `owner enrol --yes`'s write, which
- * `teamrig install`'s inputs step reuses once the person said yes. The caller has made sure a person runs it.
+ * Asks the owner's gesture, which makes the key; nothing is written. `owner enrol --yes` and `teamrig install`'s
+ * inputs step share it, and each says a key not made in its own way. The caller has made sure a person runs it.
  */
-export async function enrolOwner(runtime, ready, keyId) {
-    const { kit, config, load, adapterId, adapter } = ready;
+export async function makeOwnerKey(ready, keyId) {
+    const { adapterId, adapter } = ready;
     const outcome = await adapter.enrol(keyId);
-    if (outcome.kind === 'declined') {
-        throw new RefusedError(`the owner declined ${adapterId}'s prompt, so no key was made and nothing was written`);
+    switch (outcome.kind) {
+        case 'enrolled':
+            return { kind: 'made', key: outcome.key };
+        case 'declined':
+            return {
+                kind: 'not-made',
+                why: `the owner declined ${adapterId}'s prompt, so no key was made and nothing was written; to enrol it later, run ${enrolCommand(adapterId, keyId)} in your own terminal; or skip it: ${KIT_NAME} works without an owner key`,
+            };
+        case 'unavailable':
+            return { kind: 'not-made', why: `${adapterId} made no key: ${outcome.why}; nothing was written; ${afterNoKey(adapterId, keyId, outcome)}` };
     }
-    if (outcome.kind === 'unavailable') {
-        throw new RefusedError(`${adapterId} made no key: ${outcome.why}; nothing was written`);
-    }
-    const { key } = outcome;
+}
+/** Pins a key the owner's gesture made, under the config lock. */
+export async function pinOwnerKey(runtime, ready, key) {
+    const { kit, config, load, adapterId } = ready;
     return configLockOf(runtime, kit, config).run(async (writer) => {
         // Read under the lock, so a change written meanwhile is kept, and a key pinned meanwhile refuses this one.
         const file = await configFileJson(runtime, load.path);

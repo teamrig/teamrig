@@ -2,14 +2,14 @@ import { KIT_NAME, resolveKitHome } from '../../core/home.ts';
 import { WRITE_SWITCH } from '../../core/settings-writers.ts';
 import { kitAutoUpdateChosen, kitAutoUpdateText, readKitAutoUpdate, type KitAutoUpdate } from '../../kit/kit-auto-update.ts';
 import { KIT_CHANNELS } from '../../kit/kit-release.ts';
-import type { OwnerProofAdapterId } from '../../owner-proof/port.ts';
+import { OWNER_PROOF_GESTURES, ownerProofAdapterOf, type KeyedAdapterId } from '../../owner-proof/port.ts';
 import { lookForTeam } from '../kit.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { askWord, askYes } from '../terminal-yes.ts';
 import { indentedRun } from './install-indent.ts';
 import { scopesOf, saveKey, teamRepos } from './key.ts';
 import { chooseKitAutoUpdate } from './kit.ts';
-import { DEFAULT_OWNER_KEY, enrolOwner, readyEnrolment, type EnrolmentLook } from './owner-enrol.ts';
+import { DEFAULT_OWNER_KEY, enrolCommand, makeOwnerKey, pinOwnerKey, readyEnrolment, type EnrolmentLook } from './owner-enrol.ts';
 
 /**
  * How the inputs step meets each input: `preview` names what it would ask and writes nothing; `ask` asks the person,
@@ -116,24 +116,10 @@ async function repoKeyInputs(runtime: CliRuntime, mode: InputsMode): Promise<Exi
   return code;
 }
 
-/** The system's own owner proof adapter: each makes the owner's key with that system's gesture. */
-export function ownerProofAdapterOf(platform: NodeJS.Platform): OwnerProofAdapterId | undefined {
-  switch (platform) {
-    case 'win32':
-      return 'windows-hello';
-    case 'darwin':
-      return 'touch-id';
-    case 'linux':
-      return 'polkit';
-    default:
-      return undefined;
-  }
-}
-
 /** The team read for an enrol, or why its config cannot take one, which install notes rather than fails on. */
-async function enrolmentLookOf(runtime: CliRuntime, adapterId: OwnerProofAdapterId): Promise<EnrolmentLook | { readonly kind: 'refused'; readonly why: string }> {
+async function enrolmentLookOf(runtime: CliRuntime, adapterId: KeyedAdapterId): Promise<EnrolmentLook | { readonly kind: 'refused'; readonly why: string }> {
   try {
-    return await readyEnrolment(runtime, adapterId);
+    return await readyEnrolment(runtime, adapterId, DEFAULT_OWNER_KEY);
   } catch (error) {
     if (error instanceof RefusedError) {
       return { kind: 'refused', why: error.message };
@@ -142,7 +128,16 @@ async function enrolmentLookOf(runtime: CliRuntime, adapterId: OwnerProofAdapter
   }
 }
 
-/** The owner key: asked only where the team has none on record and this system's adapter can make one. */
+/** What the owner key is for, said before the person is asked for it. */
+export function ownerKeyPurpose(adapterId: KeyedAdapterId): string {
+  return `the owner key signs a change only you may make, such as the budget or permissions, after your ${OWNER_PROOF_GESTURES[adapterId]}, so ${KIT_NAME} can tell your yes from a session's; it is optional`;
+}
+
+/**
+ * The owner key: asked only where the team has none on record and this system's adapter can make one, after a line on
+ * what it is for. It is optional, so a key the system cannot make, or a gesture declined or failed, is PENDING with
+ * why, the fix and the skip, and the install goes on; only a config that could not be written fails the step.
+ */
 async function ownerKeyInput(runtime: CliRuntime, mode: InputsMode): Promise<ExitCode> {
   const adapterId = ownerProofAdapterOf(runtime.platform);
   if (adapterId === undefined) {
@@ -158,28 +153,35 @@ async function ownerKeyInput(runtime: CliRuntime, mode: InputsMode): Promise<Exi
       runtime.out.stdout('  UNCHANGED owner key: the team has one on record');
       return EXIT.ok;
     case 'unavailable':
-      runtime.out.stdout(`  n/a owner key: ${look.why}`);
+      runtime.out.stdout(`  PENDING owner key: ${look.why}`);
       return EXIT.ok;
     case 'ready':
       break;
   }
   const { ready } = look;
-  const later = `${KIT_NAME} owner enrol --adapter ${adapterId} --${WRITE_SWITCH}`;
+  const later = enrolCommand(adapterId);
   switch (mode) {
     case 'preview':
       runtime.out.stdout(`  ASK the owner key, made by ${adapterId} after the owner's gesture and pinned in the team config`);
+      runtime.out.stdout(`  NOTE ${ownerKeyPurpose(adapterId)}`);
       return EXIT.ok;
     case 'defaults':
       runtime.out.stdout(`  PENDING owner key: ${later}`);
       return EXIT.ok;
-    case 'ask':
+    case 'ask': {
+      runtime.out.stdout(`  NOTE ${ownerKeyPurpose(adapterId)}`);
       if (!(await askYes(runtime, `Enrol the owner key with ${adapterId} now?`))) {
         runtime.out.stdout(`  PENDING owner key: ${later}`);
         return EXIT.ok;
       }
+      const made = await makeOwnerKey(ready, DEFAULT_OWNER_KEY);
+      if (made.kind === 'not-made') {
+        runtime.out.stdout(`  PENDING owner key: ${made.why}`);
+        return EXIT.ok;
+      }
       return indentedRun(runtime, async (indented) => {
         try {
-          return await enrolOwner(indented, ready, DEFAULT_OWNER_KEY);
+          return await pinOwnerKey(indented, ready, made.key);
         } catch (error) {
           if (error instanceof RefusedError) {
             indented.out.stdout(`FAILED ${error.message}`);
@@ -188,5 +190,6 @@ async function ownerKeyInput(runtime: CliRuntime, mode: InputsMode): Promise<Exi
           throw error;
         }
       });
+    }
   }
 }

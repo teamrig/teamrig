@@ -9,7 +9,7 @@ describeOwnerProofContract('the fake owner proof', (world) => fakeOwnerProof(wor
 describe('the none adapter', () => {
   it('is never available, and neither enrols nor signs', async () => {
     assert.equal(NO_OWNER_PROOF.id, 'none');
-    assert.equal(await NO_OWNER_PROOF.available(), false);
+    assert.equal((await NO_OWNER_PROOF.readiness()).kind, 'unavailable');
     assert.equal((await NO_OWNER_PROOF.enrol('teamrig-owner')).kind, 'unavailable');
     assert.equal((await NO_OWNER_PROOF.sign('teamrig-owner', 'a'.repeat(64))).kind, 'unavailable');
   });
@@ -20,7 +20,7 @@ describe('unprovedOwnerProof', () => {
     for (const id of OWNER_PROOF_ADAPTERS.filter((each) => each !== 'none')) {
       const adapter = unprovedOwnerProof(id);
       assert.equal(adapter.id, id);
-      assert.equal(await adapter.available(), false);
+      assert.equal((await adapter.readiness()).kind, 'unavailable');
       assert.equal((await adapter.enrol('teamrig-owner')).kind, 'unavailable');
       assert.equal((await adapter.sign('teamrig-owner', 'a'.repeat(64))).kind, 'unavailable');
     }

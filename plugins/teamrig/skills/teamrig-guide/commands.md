@@ -6328,7 +6328,8 @@ prints what it would do and asks no gesture. The gesture runs outside the config
 the config is read again under the lock, so a key pinned meanwhile refuses this one. It is refused when a key is
 pinned already (replacing a pinned key is not supported yet), when a key was ever enrolled though the pins were
 emptied since (that would be an unsigned replacement), when the adapter cannot make a key on this system, when
-the owner declines the gesture, on a config of another layout, as `config set` refuses one, and, as `owner note` is,
+the owner declines the gesture (each of these two says why, the fix where one is known, the line to run again, with
+another `--key` when the key store holds that name already, and how to skip it: teamrig works without an owner key), on a config of another layout, as `config set` refuses one, and, as `owner note` is,
 from an agent's tool call and under `$CLAUDECODE`.
 
 Flags:
@@ -7636,7 +7637,9 @@ change and writes nothing. The whole new config is checked before it is written,
 `backups/`.
 
 An owner-gated key that holds one value (`budget.targetPct`, not a map or a list of records) stays read-only until the
-owner enrolled a key (`owner.proof`). From then on the owner, not the lead, sets it: without `--yes` any run
+owner enrolled a key (`owner.proof`). Until then the refusal names the owner's step: the key to change in the team
+config file, in their own editor, then `teamrig config validate`; or, where this system's adapter can make a key,
+`teamrig owner enrol` once, then the `config set` line to type, which shows the change before `--yes` writes it. A gated map or list of records is always changed by hand. Once a key is enrolled the owner, not the lead, sets it: without `--yes` any run
 shows the change; `--yes` runs only in the owner's own terminal (refused under `$CLAUDECODE` and where an agent's run
 cannot be told), shows the act on stderr and asks the key's gesture, and a declined, turned-down or unverified proof
 writes nothing. The gesture runs outside the config lock; a value changed meanwhile refuses the write.
@@ -8241,7 +8244,9 @@ a changed settings file is kept in the backups folder first.
 the `stable` or `preview` channel), as `teamrig kit auto-update` sets it; in a team's project, a key for each
 owner of the team's repositories with none saved, by `teamrig key add`'s route (your system key store's own hidden
 prompt, so the key never passes teamrig); and the owner key, where the team has none on record and your system's
-owner proof adapter can make one, as `teamrig owner enrol --yes` does. Outside a team one `NOTE` names the key and
+owner proof adapter can make one, as `teamrig owner enrol --yes` does. A `NOTE` first says what that key is for. It is
+optional: a key your system cannot make, or a prompt you decline or that fails, is a `PENDING` line with the reason,
+the fix where one is known and how to skip it, and the install goes on. Outside a team one `NOTE` names the key and
 owner commands for later. An input chosen before is `UNCHANGED` and never asked again; one you skip or leave
 unanswered is a `PENDING` line naming the command that does it. With `--yes` nobody is asked: kit auto-update is
 turned on (`stable`) and the keys are `PENDING`. `STEP self-check` then reads back what a writing run set up, so a
