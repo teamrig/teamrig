@@ -13,6 +13,13 @@ npm run docs:check    # checks relative links, anchors and Mermaid diagram types
 node tools/ci/local.ts # the local gate: every CI check on the committed tree, once per tree (--light: the pre-push hook's checks)
 ```
 
+`npm run build` writes `plugins/teamrig/dist` in four steps under `tools/build/`: tsc compiles `src`, `bundle.ts`
+rebuilds in place each script a hook, worker thread or the status line runs by its path as one file (esbuild, lazy
+imports kept lazy inside it), so a hook run opens a handful of files, not hundreds, `vendor.ts` copies the runtime
+dependencies in, and `integrity.ts` writes the integrity list. tsc's tree stays beside the bundles. A module that
+reads its own `import.meta.url` must be one of those entries or a tree script the bundles import (`TREE_SCRIPTS` in
+`tools/build/bundle-plan.ts`), as inlined it would name the bundle; `tools/build/bundle-plan.test.ts` holds that.
+
 The pictures in the docs are drawn in code (`tools/docs/`), the commands screen by running the real CLI for a made-up
 team, [the configuration reference](docs/configuration.md) from each key's `description` in
 `plugins/teamrig/config.schema.json`, and [the parity page](docs/parity.md) from each adapter's `declaration.ts` under
