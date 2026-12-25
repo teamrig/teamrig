@@ -43,6 +43,7 @@ export default defineHost({
       userHooks: codexUserHooks(deps.env, deps.platform),
       pluginSkills: codexPluginSkills(deps.env, deps.platform),
       moveFiles: NOT_BUILT,
+      account: NOT_BUILT,
     };
   },
 });

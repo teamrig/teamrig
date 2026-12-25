@@ -1,4 +1,5 @@
 import { defineHost, unsupported } from '../../../plugin-api/index.ts';
+import { hostAccount } from './account.ts';
 import { declaration } from './declaration.ts';
 import { hookBridge } from './hook-bridge.ts';
 import { hostModels } from './models.ts';
@@ -47,6 +48,7 @@ export default defineHost({
       userHooks: PLUGIN_HOOKS,
       pluginSkills: PLUGIN_SKILLS,
       moveFiles: hostMoveFiles(paths),
+      account: hostAccount,
     };
   },
 });

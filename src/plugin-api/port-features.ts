@@ -49,6 +49,7 @@ export const HOST_PORT_FEATURES = {
   userHooks: ['plugin.hooks-file', 'plugin.hook-trust'],
   pluginSkills: ['skills.plugin'],
   moveFiles: ['move.host-files'],
+  account: ['plugin.sign-in'],
 } as const satisfies Readonly<Record<keyof HostPorts, ServedRows>>;
 
 export function isHostPortName(value: string): value is keyof HostPorts {

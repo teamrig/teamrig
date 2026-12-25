@@ -60,6 +60,7 @@ describe('an unsupported port', () => {
       userHooks: missing,
       pluginSkills: missing,
       moveFiles: missing,
+      account: missing,
     };
     assert.equal(isUnsupported(ports.hooks), true);
     assert.equal(isUnsupported(ports.toolCall), false);

@@ -238,6 +238,7 @@ export const declaration: HostDeclaration = {
     'plugin.hook-trust': UNPROVED,
     'plugin.install-update': NO_HOST_SUPPORT('in-tab plugin reload mod'),
     'plugin.cli-on-path': UNPROVED,
+    'plugin.sign-in': NO_HOST_SUPPORT('sign-in status command'),
     'budget.transcripts': {
       kind: 'partial',
       missing: 'helper/subagent thread split and per-project transcript filtering',
