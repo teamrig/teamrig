@@ -18,7 +18,9 @@ rebuilds in place each script a hook, worker thread or the status line runs by i
 imports kept lazy inside it), so a hook run opens a handful of files, not hundreds, `vendor.ts` copies the runtime
 dependencies in, and `integrity.ts` writes the integrity list. tsc's tree stays beside the bundles. A module that
 reads its own `import.meta.url` must be one of those entries or a tree script the bundles import (`TREE_SCRIPTS` in
-`tools/build/bundle-plan.ts`), as inlined it would name the bundle; `tools/build/bundle-plan.test.ts` holds that.
+`tools/build/bundle-plan.ts`), as inlined it would name the bundle; `tools/build/bundle-plan.test.ts` holds that. A
+lazily imported module that imports packages goes in `TREE_MODULES`, as esbuild hoists a lazy module's package imports
+to the bundle's top; the build refuses a bundle whose top loads a package its entry reaches only lazily.
 
 The pictures in the docs are drawn in code (`tools/docs/`), the commands screen by running the real CLI for a made-up
 team, [the configuration reference](docs/configuration.md) from each key's `description` in

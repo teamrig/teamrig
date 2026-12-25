@@ -56,6 +56,49 @@ describe('bundle', () => {
     assert.equal(lazy.stdout, 'launcher runs\nhelped function\nlazy runs\nlazy value\n');
   });
 
+  it('refuses a bundle whose top loads a package the entry reaches only lazily, and writes nothing', () => {
+    tree(repo);
+    repo.write(`${DIST_DIR}/core/lazy.js`, "import { packed } from 'fake-package';\nexport const lazy = packed;\n");
+
+    const result = repo.run(CLI);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /the bundle cannot ship/);
+    assert.match(result.stderr, /cli\/main\.js loads fake-package at its top, which cli\/main\.js reaches only through a lazy import/);
+    assert.doesNotMatch(readFileSync(join(repo.dir, DIST_DIR, 'cli/main.js'), 'utf8'), /fake-package/);
+  });
+
+  it('loads a tree module from the tree through its lazy import, its package only when the import runs', () => {
+    tree(repo);
+    repo.write(
+      `${DIST_DIR}/cli/main.js`,
+      [
+        "import { helper } from '../core/helper.js';",
+        'console.log(helper());',
+        "if (process.argv[2] === 'lazy') console.log((await import('../kit/kit-sigstore.js')).checked());",
+        '',
+      ].join('\n'),
+    );
+    repo.write(
+      `${DIST_DIR}/kit/kit-sigstore.js`,
+      "import { packed } from 'fake-package';\nimport { helper } from '../core/helper.js';\nexport function checked() { return `${packed} ${helper()}`; }\n",
+    );
+    repo.write(`${DIST_DIR}/node_modules/fake-package/package.json`, `${JSON.stringify({ name: 'fake-package', type: 'module', main: 'index.js' })}\n`);
+    repo.write(`${DIST_DIR}/node_modules/fake-package/index.js`, "console.log('package loads');\nexport const packed = 'packed';\n");
+
+    const result = repo.run(CLI);
+    assert.equal(result.status, 0, result.stderr);
+
+    const main = readFileSync(join(repo.dir, DIST_DIR, 'cli/main.js'), 'utf8');
+    assert.match(main, /import\("\.\.\/kit\/kit-sigstore\.js"\)/, 'the tree module is imported lazily from the tree');
+    assert.doesNotMatch(main, /fake-package/, 'the package is not at the top of the bundle');
+    const plain = repo.runOutside(join(repo.dir, DIST_DIR, 'cli/main.js'));
+    assert.equal(plain.status, 0, plain.stderr);
+    assert.equal(plain.stdout, 'helped\n', 'the package does not load unasked');
+    const lazy = repo.runOutside(join(repo.dir, DIST_DIR, 'cli/main.js'), ['lazy']);
+    assert.equal(lazy.status, 0, lazy.stderr);
+    assert.equal(lazy.stdout, 'helped\npackage loads\npacked helped\n');
+  });
+
   it('refuses a bundle with an entry inside another, and writes nothing', () => {
     tree(repo);
     repo.write(`${DIST_DIR}/cli/guard-main.js`, "import './main.js';\n");
