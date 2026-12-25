@@ -137,6 +137,20 @@ describe('queue --dispatch (T4093)', () => {
     assert.deepEqual([kit.files.get(RECORD), await kit.files.list(PARKED)], [undefined, []]);
   });
 
+  it('gives every step it runs the same ticket reads, so a waiting step costs no read of the whole line (T7997)', async () => {
+    const kit = new CliHarness();
+    await park(kit.files, PARKED, BUILD);
+    await park(kit.files, PARKED, TEST);
+    const given: CliRuntime['ticketReads'][] = [];
+    await runDispatcher(kit, async (_args, runtime) => {
+      given.push(runtime.ticketReads);
+      return EXIT.ok;
+    });
+    assert.equal(given.length, 2);
+    assert.ok(given[0] !== undefined);
+    assert.equal(given[1], given[0]);
+  });
+
   it("runs a step with no session variable of the dispatcher's starter: the shipped host's and those the running host names", async () => {
     const kit = new CliHarness();
     await park(kit.files, PARKED, { ...BUILD, env: { ...BUILD.env, AGENT_RUN: 'parker' } });
