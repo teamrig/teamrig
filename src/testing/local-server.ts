@@ -1,16 +1,20 @@
 import assert from 'node:assert/strict';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 
-/** The whole body of a request a local test server received, as text. */
-export function readBody(request: IncomingMessage): Promise<string> {
+/** The whole body of a request a local test server received, byte for byte. */
+export function readBytes(request: IncomingMessage): Promise<Buffer> {
   return new Promise((done) => {
-    let body = '';
-    request.setEncoding('utf8');
-    request.on('data', (chunk: string) => {
-      body += chunk;
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => {
+      chunks.push(chunk);
     });
-    request.on('end', () => done(body));
+    request.on('end', () => done(Buffer.concat(chunks)));
   });
+}
+
+/** The whole body of a request a local test server received, as text. */
+export async function readBody(request: IncomingMessage): Promise<string> {
+  return (await readBytes(request)).toString('utf8');
 }
 
 /**

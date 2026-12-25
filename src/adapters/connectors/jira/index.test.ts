@@ -48,8 +48,8 @@ function trackerOf(ports: ConnectorPorts): JiraTracker {
 /** The body of the one request with a body `http` was sent, read as JSON. */
 function onlyBody(http: FakeHttp): unknown {
   const [request, ...more] = http.requests.filter((sent) => sent.method !== 'GET');
-  if (request === undefined || more.length > 0 || !('body' in request) || request.body === undefined) {
-    assert.fail(`expected one request with a body, got ${http.requests.length}`);
+  if (request === undefined || more.length > 0 || !('body' in request) || typeof request.body !== 'string') {
+    assert.fail(`expected one request with a text body, got ${http.requests.length}`);
   }
   const value: unknown = JSON.parse(request.body);
   return value;
@@ -110,7 +110,7 @@ describe('the Jira adapter', () => {
     http.answers('GET', `${API}/issue/createmeta/ENG/issuetypes`, 200, '{"issueTypes":[{"id":"1","name":"Task"},{"id":"2","name":"Bug"}]}').answers('POST', `${API}/issue`, 201, '{"key":"ENG-3"}');
     assert.deepEqual(await trackerOf(ports).open(draftOf({ repo: REPO, title: 'A title', body: '', labels: [] })), { kind: 'opened', target: { repo: REPO, number: 3 } });
     const posted = http.requests.at(-1);
-    if (posted === undefined || !('body' in posted) || posted.body === undefined) {
+    if (posted === undefined || !('body' in posted) || typeof posted.body !== 'string') {
       assert.fail('the issue was not posted');
     }
     const body: unknown = JSON.parse(posted.body);
