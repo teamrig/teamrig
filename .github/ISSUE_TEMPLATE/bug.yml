@@ -9,7 +9,8 @@ body:
         Read the guide first: https://github.com/teamrig/teamrig/blob/main/docs/issues-and-pull-requests.md
         Each section becomes part of the task teamrig tracks for this issue. A security problem goes through a
         private advisory instead (see the links when you open an issue), never a public issue.
-        Before pasting output, remove tokens, keys, home-folder paths and names from it: an issue is public.
+        An issue is public: before pasting output, logs or a screenshot, take out tokens, keys, cookies and auth
+        headers, home-folder paths, e-mail addresses, host and user names, and crop or blur a screenshot.
   - type: textarea
     id: tldr
     attributes:
@@ -36,17 +37,24 @@ body:
     id: steps
     attributes:
       label: Steps
-      description: The commands or actions that show it, from a fresh start where you can.
+      description: The commands or actions that show it, from a plain AI CLI with only teamrig installed; or why there are none (seen once, under load).
       placeholder: |
         1. teamrig ...
         2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: How often
+      options: [Every time, Sometimes, Once]
     validations:
       required: true
   - type: input
     id: version
     attributes:
       label: Version
-      description: The output of `teamrig --version`.
+      description: The output of `teamrig --version`, and how it was installed.
     validations:
       required: true
   - type: dropdown
@@ -56,3 +64,27 @@ body:
       options: [Windows, macOS, Linux]
     validations:
       required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: The AI CLI and its version, the terminal, the tracker, and any config key or flag in play.
+    validations:
+      required: false
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: >-
+        Only the part that shows the bug: teamrig's log lines by run id or time window (queue, hook, dispatcher),
+        the failing lines with the context before them, memory or CPU readings over time for a resource bug, a
+        screenshot or short recording for the pane or terminal. Say what you cut. Scrubbed, as above.
+    validations:
+      required: false
+  - type: textarea
+    id: tried
+    attributes:
+      label: What was tried
+      description: Workarounds you tried and what each changed.
+    validations:
+      required: false

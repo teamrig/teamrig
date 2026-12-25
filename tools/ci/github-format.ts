@@ -18,13 +18,28 @@ export interface IssueForm {
 }
 
 const required = (name: string): FormSection => ({ name, required: true });
+const optional = (name: string): FormSection => ({ name, required: false });
 
 /** Every issue body opens with it: what the issue is about, in plain words, for a reader skimming the list. */
 const TLDR = required('TL;DR');
 
 /** The forms by file name (without `.yml`); each sets one type label and opens with the TL;DR. */
 export const ISSUE_FORMS: Readonly<Record<string, IssueForm>> = {
-  bug: { label: 'bug', sections: [TLDR, required('What happened'), required('What was expected'), required('Steps'), required('Version'), required('OS')] },
+  bug: {
+    label: 'bug',
+    sections: [
+      TLDR,
+      required('What happened'),
+      required('What was expected'),
+      required('Steps'),
+      required('How often'),
+      required('Version'),
+      required('OS'),
+      optional('Environment'),
+      optional('Evidence'),
+      optional('What was tried'),
+    ],
+  },
   task: { label: 'task', sections: [TLDR, required('What'), required('Why'), required('Done when'), required('Risks')] },
   feature: { label: 'feature', sections: [TLDR, required('Problem'), required('Proposal'), { name: 'Alternatives', required: false }, required('Risks')] },
   design: {
