@@ -3,7 +3,7 @@ import type { Roster } from '../../config/roster.ts';
 import type { KitConfig } from '../../config/types.ts';
 import type { Files } from '../../core/files.ts';
 import type { TeamPaths } from '../../core/home.ts';
-import type { RevisionParts, SessionPlace, TasksPage } from '../../interface/index.ts';
+import type { RevisionParts, SessionPlace, TasksPage, TurnsPage } from '../../interface/index.ts';
 import type { Task } from '../../register/fold.ts';
 import type { RegisterEvent } from '../../register/events.ts';
 import type { StatsRange } from '../../register/stats.ts';
@@ -12,6 +12,12 @@ import { lacksEventsOf, windowOpensAfter, type RegisterSnapshot } from '../../re
 import type { Kit, LoadedConfig } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
 import type { KitTree } from '../tree.ts';
+
+/** One conversation of one session, as `--turns-of <session>/<conversation id>` names it. */
+export interface ConversationRef {
+  readonly session: string;
+  readonly conversation: string;
+}
 
 /** What every document of one run of `teamrig read` is read from. */
 export interface ReadScope {
@@ -39,8 +45,10 @@ export interface ReadScope {
   readonly task: string | null;
   /** The calendar days `stats` counts over (`--range`); `7d` when the run names none, which only `stats` minds. */
   readonly range: StatsRange;
-  /** The one page of `tasks` asked (`--max-bytes`, `--after`); null serves every task, which only `tasks` minds. */
-  readonly page: TasksPage | null;
+  /** The one page of `tasks` or `turns` asked (`--max-bytes`, `--after`); null serves each whole, which only those two mind. */
+  readonly page: TasksPage | TurnsPage | null;
+  /** The conversation whose lines are served (`--turns-of`), its session by id; null when the run names none, which only `turns` minds. */
+  readonly turnsOf: ConversationRef | null;
   /** How many days back `tasks` serves done and dropped tasks (`--finished-within`); null serves every one. */
   readonly finishedWithinDays: number | null;
   /** What the config's own read has to tell: every document is read through it, so each carries these. */

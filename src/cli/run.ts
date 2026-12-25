@@ -336,10 +336,10 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'idle-close': { effect: 'internal', flags: ['team', 'project'], load: async () => (await idleActCommands()).idleClose },
   'idle-open': { effect: 'internal', startsSession: true, flags: ['team', 'project'], load: async () => (await idleActCommands()).idleOpen },
   who: { effect: 'read', flags: [], load: async () => (await teamCommands()).who },
-  read: { effect: 'read', flags: ['session', 'team', 'owner', 'since', 'conversation', 'unless', 'interface', 'task', 'range', 'max-bytes', 'after', 'finished-within'], switches: ['json'], load: async () => (await readCommand()).read },
+  read: { effect: 'read', flags: ['session', 'team', 'owner', 'since', 'conversation', 'unless', 'interface', 'task', 'range', 'max-bytes', 'after', 'finished-within', 'turns-of'], switches: ['json'], load: async () => (await readCommand()).read },
   view: { effect: 'read', flags: ['session', 'lines', 'grep'], load: async () => (await viewCommand()).view },
   // A follower a program starts and reads until one of the two ends: `/teamrig` would wait on it for good, so it is no `read`.
-  events: { effect: 'internal', flags: ['documents', 'session', 'team', 'owner', 'since', 'conversation', 'task', 'range', 'finished-within'], switches: ['json', 'publish'], load: async () => (await eventsCommand()).events },
+  events: { effect: 'internal', flags: ['documents', 'session', 'team', 'owner', 'since', 'conversation', 'task', 'range', 'finished-within', 'turns-of'], switches: ['json', 'publish'], load: async () => (await eventsCommand()).events },
   // The local service the app reads, which runs until it is ended: like `events`, no `read` a slash command could wait on.
   serve: { effect: 'internal', flags: ['port'], switches: ['open'], load: async () => (await serveCommand()).serve },
   sessions: { effect: 'read', flags: ['project'], switches: ['pass'], load: async () => (await sessionsCommands()).sessions },

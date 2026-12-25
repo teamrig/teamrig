@@ -366,12 +366,12 @@ export function followRequestOf(args: ParsedArgs, env: Env): ReadRequest {
   if (!args.switches.has('json')) {
     throw new UsageError('events answers only as JSON in interface 1: add --json');
   }
-  const documents = documentsOf(args.flags.get('documents'), args.flags.has('task'));
+  const documents = documentsOf(args.flags.get('documents'), args.flags);
   return { documents, ...scopeFlagsOf(args, env), ...documentFlagsOf(args, documents), unless: new Map(), speaks: undefined };
 }
 
 /** The flags `--publish` refuses: it publishes one team-wide view of its own team, never one reader's. */
-const PUBLISH_REFUSES = ['documents', 'team', 'owner', 'conversation', 'task', 'range'] as const;
+const PUBLISH_REFUSES = ['documents', 'team', 'owner', 'conversation', 'task', 'range', 'turns-of'] as const;
 
 /** A publisher's request: the published documents, the inbox too when `--session` names whose to follow. */
 function publishRequestOf(args: ParsedArgs, runtime: CliRuntime): ReadRequest {
@@ -385,11 +385,12 @@ function publishRequestOf(args: ParsedArgs, runtime: CliRuntime): ReadRequest {
 
 /**
  * `--documents`: the documents to follow, each once. With the flag left out, every document of the interface, but
- * `history` only when `--task` names its task: `history` is one task's, so with no task it would refuse the whole run.
+ * `history` only when `--task` names its task and `turns` only when `--turns-of` names its conversation: each is of
+ * that one thing, so with none named it would refuse the whole run.
  */
-function documentsOf(typed: string | undefined, taskNamed: boolean): readonly DocumentName[] {
+function documentsOf(typed: string | undefined, flags: ReadonlyMap<string, string>): readonly DocumentName[] {
   if (typed === undefined) {
-    return taskNamed ? DOCUMENTS : DOCUMENTS.filter((name) => name !== 'history');
+    return DOCUMENTS.filter((name) => (name !== 'history' || flags.has('task')) && (name !== 'turns' || flags.has('turns-of')));
   }
   const documents: DocumentName[] = [];
   for (const name of typed.split(',')) {

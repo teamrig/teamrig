@@ -7,7 +7,7 @@ import { queryArgsOf, queryRefusalOf } from './serve-query.ts';
 const DOCUMENTS_KEY = 'documents';
 
 /** The flags of `teamrig read` a query may give, each once and by the same name: every one but `--json`, which is implied. */
-export const READ_QUERY_FLAGS = ['team', 'session', 'owner', 'since', 'conversation', 'unless', 'interface', 'task', 'range', 'max-bytes', 'after', 'finished-within'] as const;
+export const READ_QUERY_FLAGS = ['team', 'session', 'owner', 'since', 'conversation', 'unless', 'interface', 'task', 'range', 'max-bytes', 'after', 'finished-within', 'turns-of'] as const;
 
 const ACCEPTED: ReadonlySet<string> = new Set([DOCUMENTS_KEY, ...READ_QUERY_FLAGS]);
 
