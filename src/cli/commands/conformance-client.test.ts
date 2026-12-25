@@ -2,7 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { isRecord, recordField, stringField, type JsonRecord } from '../../core/guards.ts';
+import { DOCUMENTS, INTERFACE_VERSION, type DocumentName } from '../../interface/index.ts';
 import { CliHarness } from '../../testing/cli-harness.ts';
+import { FakeStarterWatch } from '../../testing/fake-starter-watch.ts';
+import { answersOf, problemsOf, rowsOf, served } from '../../testing/read-answers.ts';
 import { EXIT, RefusedError } from '../runtime.ts';
 import { CLIENT_MARK, SHUT_PORTS, scriptOf } from './conformance-client.ts';
 
@@ -125,6 +128,79 @@ describe('teamrig conformance client', () => {
       assert.equal((await harness.run(['conformance', 'client', ...argv])).code, EXIT.usage);
     });
   }
+});
+
+/** The scripted team of both steps, or of the first `steps`, ready for a client to read. */
+async function scriptedTeam(steps = 2): Promise<CliHarness> {
+  const harness = await harnessWith(scriptText([ADD_FIRST, ADD_SECOND]));
+  await applySteps(harness, steps);
+  return harness;
+}
+
+async function applySteps(harness: CliHarness, steps: number): Promise<void> {
+  const result = await harness.run(['conformance', 'client', '--script', SCRIPT, '--home', HOME, '--steps', String(steps)]);
+  assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+}
+
+/** What a client types to read one document; history is asked of one task. */
+function readOf(document: DocumentName, ...more: readonly string[]): readonly string[] {
+  return ['read', document, '--json', '--session', 'dev', ...(document === 'history' ? ['--task', 'T1'] : []), ...more];
+}
+
+describe('the interface over a scripted team', () => {
+  for (const document of DOCUMENTS) {
+    it(`serves ${document} with its head, and answers unchanged to the revision it served`, async () => {
+      const harness = await scriptedTeam();
+      const answer = served(await harness.run(readOf(document), { env: ENV }));
+      assert.equal(answer['interface'], INTERFACE_VERSION);
+      assert.equal(answer['document'], document);
+      problemsOf(answer);
+      const revision = stringField(answer, 'revision');
+      assert.ok(revision !== undefined);
+      assert.match(revision, /^[0-9a-f]{16}$/);
+      const again = served(await harness.run(readOf(document, '--unless', `${document}=${revision}`), { env: ENV }));
+      assert.deepEqual(again, { interface: INTERFACE_VERSION, document, revision, unchanged: true });
+    });
+  }
+
+  it('leaves every file as it was when all documents are read, so the inbox stays unread', async () => {
+    const harness = await scriptedTeam();
+    const filesNow = (): readonly (readonly [string, string | undefined])[] => harness.files.paths().map((path) => [path, harness.files.get(path)]);
+    const before = filesNow();
+    const read = await harness.run(['read', ...DOCUMENTS, '--json', '--session', 'dev', '--task', 'T1'], { env: ENV });
+    assert.equal(read.code, EXIT.ok, read.stderr.join('\n'));
+    assert.deepEqual(answersOf(read).map((answer) => answer['document']), [...DOCUMENTS]);
+    assert.deepEqual(filesNow(), before);
+  });
+
+  it('sends hello with every document, then a changed frame for the next step, with no text of the team in either', async () => {
+    const harness = await scriptedTeam(1);
+    const starters = new FakeStarterWatch();
+    let waits = 0;
+    const sleep = async (): Promise<void> => {
+      waits += 1;
+      if (waits === 1) {
+        await applySteps(harness, 2);
+      } else {
+        starters.end();
+      }
+    };
+    const followed = await harness.run(['events', '--json', '--session', 'dev', '--task', 'T1'], { env: ENV, starters, sleep });
+    assert.equal(followed.code, EXIT.ok, followed.stderr.join('\n'));
+    const frames = answersOf(followed);
+    assert.deepEqual(frames.map((frame) => [frame['interface'], frame['event']]), [[INTERFACE_VERSION, 'hello'], [INTERFACE_VERSION, 'changed']]);
+    const [hello, changed] = frames;
+    assert.ok(hello !== undefined && changed !== undefined);
+    assert.deepEqual(rowsOf(hello, 'documents').map((row) => row['document']), [...DOCUMENTS]);
+    const moved = rowsOf(changed, 'documents');
+    for (const document of ['tasks', 'inbox'] as const) {
+      const now = served(await harness.run(readOf(document), { env: ENV }))['revision'];
+      assert.equal(moved.find((row) => row['document'] === document)?.['revision'], now, document);
+    }
+    for (const row of frames.flatMap((frame) => rowsOf(frame, 'documents'))) {
+      assert.deepEqual(Object.keys(row).sort(), ['document', 'revision']);
+    }
+  });
 });
 
 describe('a scripted step\'s outward ports', () => {
