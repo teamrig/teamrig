@@ -36,6 +36,7 @@ import { foundTeamOf, loadedConfig, lookForTeam, openKit, pastOrPresentIdOf, ros
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { loadTree } from '../tree.ts';
 import { configSource, teamlessConfigSource } from './read-config.ts';
+import { conversationsSource } from './read-conversations.ts';
 import { budgetSource } from './read-budget.ts';
 import { goalsSource } from './read-goals.ts';
 import { historySource } from './read-history.ts';
@@ -109,6 +110,7 @@ const SOURCES: Record<DocumentName, (scope: ReadScope) => DocumentSource> = {
   usage: usageSource,
   'owner-batch': ownerBatchSource,
   budget: budgetSource,
+  conversations: conversationsSource,
 };
 
 /** The documents a run with no team is still answered: what a setup screen reads before there is a team to read. */
@@ -466,7 +468,7 @@ async function callerTeamOf(
  * The documents `events --publish` writes for the whole team (T5655), so each tab reads one built copy instead of
  * spawning a `read` of its own. Each is the team-wide view: no owner, no conversation. `inbox` is one session's and
  * `meetings`, `goals`, `history`, `stats`, `replies`, `decisions` and `usage` are read on demand, so none of them is
- * published.
+ * published. `conversations` never may be: its openings are people's own words, which stay out of the shared folder.
  */
 export const PUBLISHED_DOCUMENTS = ['tasks', 'sessions', 'config', 'plan', 'steps'] as const satisfies readonly DocumentName[];
 
