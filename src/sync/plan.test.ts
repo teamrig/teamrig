@@ -6,6 +6,7 @@ import { cutTask } from '../register/description-cut.ts';
 import type { HostIssue, LabelEvent } from '../issues/issue.ts';
 import { GITHUB_TRACKER, importRules, type ImportRules, type ImportTracker } from './map.ts';
 import { GITHUB_SOURCE } from '../register/model.ts';
+import { heldIssue, type GivenIssue } from '../testing/host-issue.ts';
 import { closedNote, importedTasks, linkedRefs, planSync, refHolders } from './plan.ts';
 
 const RULES: ImportRules = importRules(testConfig({ github: { repos: ['acme/web'], owners: { octocat: 'bravo' } } }));
@@ -19,7 +20,7 @@ const JIRA: ImportTracker = {
 };
 
 /** Issue `number` of the Jira project. */
-function jiraIssue(number: number, overrides: Partial<HostIssue> = {}): HostIssue {
+function jiraIssue(number: number, overrides: Partial<GivenIssue> = {}): HostIssue {
   return issue(number, { repo: 'example.test/eng', url: `https://elsewhere.example/ENG-${number}`, ...overrides });
 }
 
@@ -28,8 +29,8 @@ function jiraImported(id: string, number: number, overrides: Parameters<typeof t
   return testTask({ id, title: `Issue ${number}`, owner: 'lead', source: 'jira', ref: `jira:ENG-${number}`, priority: 2, ...overrides });
 }
 
-function issue(number: number, overrides: Partial<HostIssue> = {}): HostIssue {
-  return {
+function issue(number: number, overrides: Partial<GivenIssue> = {}): HostIssue {
+  return heldIssue({
     repo: 'acme/web',
     number,
     title: `Issue ${number}`,
@@ -53,7 +54,7 @@ function issue(number: number, overrides: Partial<HostIssue> = {}): HostIssue {
     linkedPulls: 0,
     ruled: undefined,
     ...overrides,
-  };
+  });
 }
 
 /** The accept label put on at `at` by a maintainer, as the issue's timeline has it. */

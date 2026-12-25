@@ -5,6 +5,7 @@ import {
   exitText,
   isClaim,
   isRecord,
+  outsideText,
   plainLine,
   ProgramOutputCapError,
   recordField,
@@ -399,8 +400,8 @@ function issueOf(item: unknown, repo: string): HostIssue | null {
   return {
     repo,
     number,
-    title,
-    body: stringField(item, 'body') ?? '',
+    title: outsideText(title),
+    body: outsideText(stringField(item, 'body') ?? ''),
     state,
     stateReason: stringField(item, 'stateReason') ?? '',
     labels: namesOf(item['labels'], 'name'),
@@ -412,7 +413,7 @@ function issueOf(item: unknown, repo: string): HostIssue | null {
     authorAssociation: stringField(item, 'authorAssociation') ?? '',
     author: loginOf(recordField(item, 'author')),
     // The issue query reads no display name; nothing GitHub's import prints needs one.
-    authorName: '',
+    authorName: outsideText(''),
     authorKind: kindOf(recordField(item, 'author')),
     labelEvents: events.flatMap(labelEventOf),
     renamedAt: latestRename(events),

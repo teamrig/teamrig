@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { SecretScanner } from '../core/secrets.ts';
 import { textHash } from '../core/text-hash.ts';
 import { taskDescription } from '../sync/map.ts';
-import { designSectionsMissingIn, hashOf, lengthOf, matchesText, mentionsIn, outsideReader, rewritten, sameText, shownLine, shownLines } from './gateway.ts';
+import { designSectionsMissingIn, hashOf, lengthOf, matchesText, mentionsIn, outsideReader, rewritten, sameText, shownLine, shownLines, storedText } from './gateway.ts';
 import { isOutsideText, outsideText } from './outside-text.ts';
 import { textScreen, type ScreenContext } from './screen.ts';
 
@@ -33,6 +33,14 @@ describe('outsideReader', () => {
 
   it('refuses what no connector held', () => {
     assert.throws(() => Reflect.apply(read, undefined, ['a bare string', CONTEXT]), TypeError);
+  });
+});
+
+describe('storedText', () => {
+  it('keeps the words the reader gives to keep, and a clean text as it is', () => {
+    const text = outsideText('It fails\u200b here\r\nafter an update');
+    assert.equal(storedText(text), read(text, CONTEXT).stored);
+    assert.equal(storedText(outsideText('Fix login\nSteps: 1')), 'Fix login\nSteps: 1');
   });
 });
 

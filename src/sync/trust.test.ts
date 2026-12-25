@@ -1,12 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HostIssue, LabelEvent } from '../issues/issue.ts';
+import { heldIssue, type GivenIssue } from '../testing/host-issue.ts';
 import { isInsideAuthor, isOurAuthor, issueTrust, ourLogins } from './trust.ts';
 
 const ACCEPTED_AT = '2030-01-05T10:00:00Z';
 
-function issue(overrides: Partial<HostIssue> = {}): HostIssue {
-  return {
+function issue(overrides: Partial<GivenIssue> = {}): HostIssue {
+  return heldIssue({
     repo: 'acme/web',
     number: 7,
     title: 'Fix login',
@@ -30,7 +31,7 @@ function issue(overrides: Partial<HostIssue> = {}): HostIssue {
     linkedPulls: 0,
     ruled: undefined,
     ...overrides,
-  };
+  });
 }
 
 function labelled(label: string, actor: string, at = ACCEPTED_AT, actorKind = 'User'): LabelEvent {
@@ -38,7 +39,7 @@ function labelled(label: string, actor: string, at = ACCEPTED_AT, actorKind = 'U
 }
 
 /** An outsider's issue that carries the accept label, put on last by `event`. */
-function acceptedBy(event: LabelEvent, overrides: Partial<HostIssue> = {}): HostIssue {
+function acceptedBy(event: LabelEvent, overrides: Partial<GivenIssue> = {}): HostIssue {
   return issue({ labels: ['bug', 'teamrig'], labelEvents: [labelled('bug', 'maintainer', '2030-01-04T00:00:00Z'), event], ...overrides });
 }
 

@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { testHostIssue } from '../testing/host-issue.ts';
+import { testHostIssue, type GivenIssue } from '../testing/host-issue.ts';
 import type { HostIssue } from '../issues/issue.ts';
 import { formatReportersFile, insideReporters, parseReportersFile, reporterLines, REPORTERS_FILE_FORMAT } from './reporters.ts';
 
@@ -8,7 +8,7 @@ const LET_IN = { trusted: true, why: 'the reporter matches inside (accountType a
 const KEPT_OUT = { trusted: false, why: 'the reporter matches never (accounts)', failed: undefined } as const;
 
 /** Open issue `number` reported by `author` (named `authorName`), let in by the tracker's rule unless `over` says else. */
-function reported(number: number, author: string, authorName: string, over: Partial<HostIssue> = {}): HostIssue {
+function reported(number: number, author: string, authorName: string, over: Partial<GivenIssue> = {}): HostIssue {
   return testHostIssue(number, { author, authorName, ruled: LET_IN, ...over });
 }
 

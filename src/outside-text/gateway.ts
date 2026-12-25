@@ -46,6 +46,14 @@ export function shownLines(text: OutsideText): readonly string[] {
   return drawnLines(openOutsideText(text));
 }
 
+/**
+ * The text as a register or a state file keeps it: the same words the reader gives as `stored`, for a caller that keeps
+ * a text it does not show.
+ */
+export function storedText(text: OutsideText): string {
+  return plainText(openOutsideText(text));
+}
+
 /** Whether `text` is, character for character, `other`: another outside text, or a string of our own such as a label's name. */
 export function sameText(text: OutsideText, other: OutsideText | string): boolean {
   return openOutsideText(text) === (isOutsideText(other) ? openOutsideText(other) : other);

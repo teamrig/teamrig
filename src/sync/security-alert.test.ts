@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HostIssue } from '../issues/issue.ts';
-import { testHostIssue } from '../testing/host-issue.ts';
+import { testHostIssue, type GivenIssue } from '../testing/host-issue.ts';
 import {
   capAlerts,
   overCapLine,
@@ -16,7 +16,7 @@ import {
   type SecurityIssue,
 } from './security-alert.ts';
 
-function issue(number: number, overrides: Partial<HostIssue> = {}): HostIssue {
+function issue(number: number, overrides: Partial<GivenIssue> = {}): HostIssue {
   return testHostIssue(number, {
     title: `Hole ${number}: the token leaks through /debug`,
     labels: ['security'],

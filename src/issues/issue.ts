@@ -70,10 +70,10 @@ export interface IssueThread {
 export interface HostIssue {
   readonly repo: string;
   readonly number: number;
-  /** As the host has it; map.ts cleans it before it becomes a task title. */
-  readonly title: string;
-  /** As the host has it, empty when the issue has none; map.ts cleans it before it becomes the task's description. */
-  readonly body: string;
+  /** As the host has it, held; map.ts keeps it as a task title through the gateway. */
+  readonly title: OutsideText;
+  /** As the host has it, held, empty when the issue has none; map.ts keeps it as the task's description through the gateway. */
+  readonly body: OutsideText;
   readonly state: IssueState;
   /** Why a closed issue closed, as the host names it (`COMPLETED`, `NOT_PLANNED`, `DUPLICATE`); empty when it gives none. */
   readonly stateReason: string;
@@ -91,8 +91,8 @@ export interface HostIssue {
   readonly authorAssociation: string;
   /** The author's login, empty when the host no longer has that account. */
   readonly author: string;
-  /** The author's name as the host shows it to people, raw (printed only through plainLine); empty when it gives none. */
-  readonly authorName: string;
+  /** The author's name as the host shows it to people, held; empty when it gives none. */
+  readonly authorName: OutsideText;
   /** What kind of account the author is, as the host names it (`User`, `Bot`, `Organization`); empty when it gives none. */
   readonly authorKind: string;
   /** The labels put on it, oldest first, among the last timeline events the host reads. */

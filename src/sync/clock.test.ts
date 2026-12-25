@@ -307,7 +307,7 @@ describe('issueThread', () => {
       ref: 'gh:acme/web#4',
       kind: 'feature',
       owner: 'alpha',
-      title: issue.title,
+      title: 'Issue 4',
       posts: [
         { at: T0, ours: false, login: issue.author },
         { at: T0 + HOUR, ours: true, login: 'maintainer' },

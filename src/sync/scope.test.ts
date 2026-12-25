@@ -2,10 +2,11 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HostIssue } from '../issues/issue.ts';
 import type { SyncPlan, SyncStep } from './plan.ts';
+import { heldIssue, type GivenIssue } from '../testing/host-issue.ts';
 import { capPlan, DEFAULT_CAPS, DEFAULT_SCOPE, inScope, scopeIssues, type ScopeRequest } from './scope.ts';
 
-function issue(number: number, overrides: Partial<HostIssue> = {}): HostIssue {
-  return {
+function issue(number: number, overrides: Partial<GivenIssue> = {}): HostIssue {
+  return heldIssue({
     repo: 'ENG',
     number,
     title: `Issue ${number}`,
@@ -29,7 +30,7 @@ function issue(number: number, overrides: Partial<HostIssue> = {}): HostIssue {
     linkedPulls: 0,
     ruled: undefined,
     ...overrides,
-  };
+  });
 }
 
 const request = (overrides: Partial<ScopeRequest> = {}): ScopeRequest => ({ scope: DEFAULT_SCOPE, people: ['acc-1'], held: [], ...overrides });

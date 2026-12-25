@@ -1,4 +1,4 @@
-import type { HostIssue, HostList, IssueState, ScopeRequest } from '../../plugin-api/index.ts';
+import { outsideText, type HostIssue, type HostList, type IssueState, type ScopeRequest } from '../../plugin-api/index.ts';
 import type { ImportListSubject, ImportListWorld, Listing } from './import-list.ts';
 
 /** The ways a reference tracker's list can be told to lie, each one a mistake a real adapter could make. */
@@ -49,8 +49,8 @@ function hostIssue(issue: HeldIssue, lies: ReadonlySet<ListLie>): HostIssue {
   return {
     repo: REPO,
     number: issue.number,
-    title: issue.title,
-    body: issue.body,
+    title: outsideText(issue.title),
+    body: outsideText(issue.body),
     state: closed ? 'closed' : 'open',
     stateReason: closed ? 'COMPLETED' : '',
     labels: lies.has('dropsLabels') ? [] : [...issue.labels],
@@ -61,7 +61,7 @@ function hostIssue(issue: HeldIssue, lies: ReadonlySet<ListLie>): HostIssue {
     lastEditedAt: undefined,
     authorAssociation: '',
     author: '',
-    authorName: '',
+    authorName: outsideText(''),
     authorKind: '',
     labelEvents: [],
     renamedAt: undefined,

@@ -5,6 +5,7 @@ import { connectorDeps } from '../../../testing/adapter-deps.ts';
 import { FakeCredentials } from '../../../testing/fake-credentials.ts';
 import { FakeHttp } from '../../../testing/fake-http.ts';
 import { assertSameHeld } from '../../../testing/held-texts.ts';
+import { heldIssue, type GivenIssue } from '../../../testing/host-issue.ts';
 import { textAdf } from './adf.ts';
 import { JiraClient } from './client.ts';
 import type { JiraProjectEntry } from './config.ts';
@@ -100,8 +101,8 @@ function openLine(given: string): string {
 const ANONYMOUS = { trusted: false, why: 'the reporter is anonymous or hidden', failed: undefined } as const;
 
 /** The issue `jiraIssue` reads as, then `over`. */
-function hostIssue(number: number, over: Partial<HostIssue> = {}): HostIssue {
-  return {
+function hostIssue(number: number, over: Partial<GivenIssue> = {}): HostIssue {
+  return heldIssue({
     repo: REPO,
     number,
     title: 'A title',
@@ -125,7 +126,7 @@ function hostIssue(number: number, over: Partial<HostIssue> = {}): HostIssue {
     linkedPulls: 0,
     ruled: ANONYMOUS,
     ...over,
-  };
+  });
 }
 
 /** One page of a search: its issues, and the token of the next page when there is one. */
@@ -204,7 +205,7 @@ describe('listing a Jira project', () => {
       },
     });
     http.answers('POST', SEARCH, 200, page([issue]));
-    assert.deepEqual(await tracker.list(REPO, '2026-11-10'), {
+    assertSameHeld(await tracker.list(REPO, '2026-11-10'), {
       kind: 'listed',
       cut: false,
       issues: [
@@ -256,7 +257,7 @@ describe('listing a Jira project', () => {
         jiraIssue('ENG-7', { status: 'no status' }),
       ]),
     );
-    assert.deepEqual(await tracker.list(REPO, '2026-11-10'), {
+    assertSameHeld(await tracker.list(REPO, '2026-11-10'), {
       kind: 'listed',
       cut: false,
       issues: [
@@ -277,7 +278,7 @@ describe('listing a Jira project', () => {
     const { tracker, http } = kit();
     http.answers('POST', SEARCH, 200, page([jiraIssue('ENG-1')], 't1')).answers('POST', SEARCH, 200, page([jiraIssue('ENG-2')], ''));
     const list = await tracker.list(REPO, '2026-11-10');
-    assert.deepEqual(list, { kind: 'listed', issues: [hostIssue(1), hostIssue(2)], notes: [], cut: false });
+    assertSameHeld(list, { kind: 'listed', issues: [hostIssue(1), hostIssue(2)], notes: [], cut: false });
     assert.deepEqual(
       sent(http).map(([, , body]) => (typeof body === 'object' && body !== null && 'nextPageToken' in body ? body.nextPageToken : undefined)),
       [undefined, 't1'],
@@ -294,7 +295,7 @@ describe('listing a Jira project', () => {
   it('leaves out what does not read as an issue of the project, and says how many', async () => {
     const { tracker, http } = kit();
     http.answers('POST', SEARCH, 200, page(['text', { key: 'OPS-3', fields: {} }, { key: 'ENG-7' }, { fields: {} }, jiraIssue('ENG-8')]));
-    assert.deepEqual(await tracker.list(REPO, '2026-11-10'), {
+    assertSameHeld(await tracker.list(REPO, '2026-11-10'), {
       kind: 'listed',
       cut: false,
       issues: [hostIssue(8)],
@@ -335,7 +336,7 @@ describe('listing a Jira project in an import scope (T5013)', () => {
   it("asks one search for the signed-in account's, the people's and the labelled issues, and names the people", async () => {
     const { tracker, http } = kit({ people: ['p-config'] });
     http.answers('GET', MYSELF, 200, '{"accountId":"me"}').answers('POST', SEARCH, 200, page([jiraIssue('ENG-1')]));
-    assert.deepEqual(await tracker.list(REPO, '2026-11-10', { scope: TEAM, people: ['p-asked'], held: [1] }), {
+    assertSameHeld(await tracker.list(REPO, '2026-11-10', { scope: TEAM, people: ['p-asked'], held: [1] }), {
       kind: 'listed',
       issues: [hostIssue(1)],
       notes: [],
@@ -375,7 +376,7 @@ describe('listing a Jira project in an import scope (T5013)', () => {
       .answers('GET', MYSELF, 200, '{"accountId":"me"}')
       .answers('POST', SEARCH, 200, page([jiraIssue('ENG-1')]))
       .answers('POST', BULK, 200, JSON.stringify({ issues: [jiraIssue('ENG-3', { status: CLOSED, statuscategorychangedate: '2026-01-01T00:00:00.000+0000' }), 'text'], issueErrors: [] }));
-    assert.deepEqual(await tracker.list(REPO, '2026-11-10', { scope: TEAM, people: [], held: [1, 3, 4, 3] }), {
+    assertSameHeld(await tracker.list(REPO, '2026-11-10', { scope: TEAM, people: [], held: [1, 3, 4, 3] }), {
       kind: 'listed',
       issues: [hostIssue(1), hostIssue(3, { state: 'closed', closedAt: '2026-01-01T00:00:00.000Z' })],
       notes: [
@@ -413,7 +414,7 @@ describe('listing a Jira project in an import scope (T5013)', () => {
   it('searches nothing for a scope with no assignee and no label, reading only the held issues', async () => {
     const { tracker, http } = kit();
     http.answers('GET', MYSELF, 200, '{"accountId":"me"}').answers('POST', BULK, 200, JSON.stringify({ issues: [jiraIssue('ENG-2')] }));
-    assert.deepEqual(await tracker.list(REPO, '2026-11-10', { scope: { all: false, assigned: 'none', labels: [] }, people: [], held: [2] }), {
+    assertSameHeld(await tracker.list(REPO, '2026-11-10', { scope: { all: false, assigned: 'none', labels: [] }, people: [], held: [2] }), {
       kind: 'listed',
       issues: [hostIssue(2)],
       notes: [],
@@ -429,7 +430,7 @@ describe('listing a Jira project in an import scope (T5013)', () => {
   it('lists the whole project, with no read of the account, for a scope of all', async () => {
     const { tracker, http } = kit();
     http.answers('POST', SEARCH, 200, page([jiraIssue('ENG-1')]));
-    assert.deepEqual(await tracker.list(REPO, '2026-11-10', { scope: { ...TEAM, all: true }, people: [], held: [9] }), { kind: 'listed', issues: [hostIssue(1)], notes: [], cut: false });
+    assertSameHeld(await tracker.list(REPO, '2026-11-10', { scope: { ...TEAM, all: true }, people: [], held: [9] }), { kind: 'listed', issues: [hostIssue(1)], notes: [], cut: false });
     assert.deepEqual(sent(http), [['POST', '/search/jql', { jql: BASE, fields: LIST_FIELDS, maxResults: PAGE_SIZE }]]);
   });
 
@@ -467,7 +468,7 @@ describe('listing a Jira project in an import scope (T5013)', () => {
   it("searches a project by its JQL pick in place of the scope's people and labels, reads the held ones it left out, and names the pick (T5917)", async () => {
     const { tracker, http } = kit({ projects: [{ key: 'ENG', pick: { jql: OPS_JQL } }] });
     http.answers('POST', SEARCH, 200, page([jiraIssue('ENG-1')])).answers('POST', BULK, 200, JSON.stringify({ issues: [jiraIssue('ENG-5')] }));
-    assert.deepEqual(await tracker.list(REPO, '2026-11-10', { scope: TEAM, people: ['p-asked'], held: [1, 5] }), {
+    assertSameHeld(await tracker.list(REPO, '2026-11-10', { scope: TEAM, people: ['p-asked'], held: [1, 5] }), {
       kind: 'listed',
       issues: [hostIssue(1), hostIssue(5)],
       notes: [],
