@@ -69,6 +69,12 @@ const BURST_START_MODULES = ['budget/burst.ts', 'budget/parts.ts', 'budget/pace.
  */
 const TASK_FILES_MODULES = ['overlap/task-files-git.ts', 'overlap/task-files.ts', 'delivery/places.ts'];
 
+/**
+ * What writes a team import. The install guard refuses a session's write to the import's record and staging folder,
+ * whose names team-move/import-places.ts holds alone (T8036).
+ */
+const TEAM_IMPORT_MODULES = ['team-move/import-writes.ts', 'team-move/import-apply.ts', 'setup/team-detach.ts', 'setup/backup.ts'];
+
 function loadsOf(module: string): readonly string[] {
   return loadClosure(`${COMMANDS}${module}`, COMMANDS, (file) => readFileSync(file, 'utf8'));
 }
@@ -88,6 +94,12 @@ describe('what a guard hook loads at its start (T6807)', () => {
       assert.deepEqual(loadsOf(module).filter((file) => BURST_START_MODULES.some((start) => file.endsWith(`/${start}`))), []);
     });
   }
+
+  it('hook-install-guard.ts loads the names of the import places without the import that writes there (T8036)', () => {
+    const loads = loadsOf('hook-install-guard.ts');
+    assert.ok(loads.includes('../../team-move/import-places.ts'));
+    assert.deepEqual(loads.filter((file) => TEAM_IMPORT_MODULES.some((module) => file.endsWith(`/${module}`))), []);
+  });
 
   it('the CLI start a guard thread loads (node-main.ts) loads no conformance kit and no command but the merge and queue argument readers', () => {
     const loads = loadsOf('../node-main.ts');

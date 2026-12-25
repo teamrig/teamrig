@@ -12,12 +12,6 @@ import type { ImportWrite, TeamImportWrites } from './import-writes.ts';
  * import record an undo reads.
  */
 
-/**
- * The folder under the kit home where an import stages its teams before it moves them into place: outside the teams
- * folder, which reads each folder in it as a team. The install guard refuses a session's write in it.
- */
-export const STAGING_FOLDER = 'import-staging';
-
 /** A team the import moves into place: its name, and its folder on this machine. */
 export interface ImportTarget {
   readonly team: string;
