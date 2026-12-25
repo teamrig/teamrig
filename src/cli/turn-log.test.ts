@@ -132,6 +132,18 @@ describe('turn log hooks', () => {
     );
   });
 
+  it("marks a prompt Claude Code submitted itself as the host's, and leaves one that only quotes its notice the person's (T7950)", async () => {
+    const kit = new CliHarness(TEAM);
+    const notice = '<task-notification>\n<summary>Background command "build" completed</summary>\n</task-notification>';
+    for (const prompt of [notice, `what does this mean: ${notice}`]) {
+      await kit.run(['hook', 'inbox-reminder'], { stdin: payload('UserPromptSubmit', { prompt }), env: ALPHA });
+    }
+    assert.deepEqual(
+      entriesOf(kit).map(({ from }) => from),
+      ['host', undefined],
+    );
+  });
+
   it('marks the session the person last typed in, for every team on the host, never for a wake, and with turnLog off too', async () => {
     const kit = new CliHarness({ ...TEAM, turnLog: { enabled: false } });
     const store = new LastTypedStore(kit.files, KIT);
