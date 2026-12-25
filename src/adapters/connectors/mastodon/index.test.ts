@@ -101,9 +101,9 @@ describe('what a Mastodon post came to (#3933)', () => {
 });
 
 describe("the check of a Mastodon key (#3933)", () => {
-  it('names the scopes a refused key needs', async () => {
+  it('names the scopes a refused key needs, and the oldest server that has them', async () => {
     const answer = await socialOver(new FakeHttp().answers('GET', WHOSE_KEY, 403, '{"error":"outside the authorized scopes"}')).check();
-    assert.deepEqual(answer, { kind: 'key-refused', reason: `${HOST} answered 403: outside the authorized scopes; the key needs the scopes profile, write:statuses and write:media` });
+    assert.deepEqual(answer, { kind: 'key-refused', reason: `${HOST} answered 403: outside the authorized scopes; the key needs the scopes profile, write:statuses and write:media, and a server older than Mastodon 4.3 has no profile scope, so no key of it can be checked` });
   });
 
   it('tells a locked store and a text that is no token from a key the server refuses, asking the server nothing', async () => {
