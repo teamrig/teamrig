@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { SecretScanner } from '../core/secrets.ts';
-import { chatDepsOf, type ChatDeps, type ConnectorAdapter, type ConnectorDeclaration, type ConnectorDeps, type ConnectorPorts, type HostDeps, type JsonRecord, type ProgramRunner, type TerminalDeps } from '../plugin-api/index.ts';
+import {
+  chatDepsOf, socialDepsOf, socialReachOf, type ChatDeps, type ConnectorAdapter, type ConnectorDeclaration, type ConnectorDeps, type ConnectorPorts,
+  type HostDeps, type JsonRecord, type ProgramRunner, type SocialDeps, type TerminalDeps,
+} from '../plugin-api/index.ts';
 import { FakeCredentials } from './fake-credentials.ts';
 import { FakeHttp } from './fake-http.ts';
 import { FakeProcesses } from './fake-processes.ts';
@@ -33,6 +36,16 @@ export function connectorDeps(over: Partial<ConnectorDeps> = {}): ConnectorDeps 
 /** What a chat connector is handed (C2 of #2473's review), as the loader's deps narrow to; `over` replaces fields. */
 export function chatDeps(declaration: ConnectorDeclaration, over: Partial<ConnectorDeps> = {}): ChatDeps {
   return chatDepsOf(connectorDeps(over), declaration);
+}
+
+/**
+ * What a social connector is handed (#3933) with `section` as its config section; `over` replaces fields. The spec
+ * fails when the declaration asks the section for a host and it names none.
+ */
+export function socialDeps(declaration: ConnectorDeclaration, section: JsonRecord = {}, over: Partial<ConnectorDeps> = {}): SocialDeps {
+  const read = socialReachOf(declaration.id, declaration.socialHosts ?? [], section);
+  assert.ok(read.kind === 'bound', JSON.stringify(read));
+  return socialDepsOf(connectorDeps(over), read.reach);
 }
 
 /** The ports `adapter` builds from `deps` with `section` as its config section; the spec fails when the section has a problem. */

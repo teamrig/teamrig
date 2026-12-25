@@ -33,3 +33,8 @@ export function connectorDeclarationData(over: Readonly<Record<string, unknown>>
 export function chatDeclarationData(over: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
   return { apiVersion: '5.4.0', id: 'some-chat', name: 'Some Chat', kinds: ['chat'], refPrefix: 'sc:', configKeys: {}, chatHosts: ['api.chat.example'], manifest: connectorManifestOf('chat'), ...over };
 }
+
+/** A social connector declaration as loaded data: the social rows supported, the rest not; `over` in place of its fields. */
+export function socialDeclarationData(over: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
+  return { apiVersion: '4.0.0', id: 'some-network', name: 'Some Network', kinds: ['social'], refPrefix: 'sn:', configKeys: {}, socialHosts: ['api.network.example'], manifest: connectorManifestOf('social'), ...over };
+}

@@ -18,8 +18,10 @@ export {
   connectorDeclarationProblems,
   defineChatConnector,
   defineConnector,
+  defineSocialConnector,
   isConnectorAdapter,
   isConnectorDeclaration,
+  socialDepsOf,
   type ChatConnectorSpec,
   type ConfigReport,
   type ConnectorAdapter,
@@ -28,6 +30,7 @@ export {
   type ConnectorPorts,
   type ConnectorSpec,
   type RefCodec,
+  type SocialConnectorSpec,
 } from './connector.ts';
 export {
   chatCredentialPrefix,
@@ -44,6 +47,20 @@ export {
   type ChatSend,
   type ChatStart,
 } from './chat.ts';
+export {
+  socialKeyName,
+  socialReachOf,
+  type SocialCheck,
+  type SocialDeps,
+  type SocialHosts,
+  type SocialKey,
+  type SocialMedia,
+  type SocialPort,
+  type SocialPost,
+  type SocialPublish,
+  type SocialReach,
+  type SocialReachRead,
+} from './social.ts';
 export {
   PANE_STATES,
   TERMINAL_REQUESTS,
