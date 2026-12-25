@@ -198,17 +198,32 @@ describe('markFailureOf', () => {
 });
 
 describe('nodeInstallMark', () => {
-  it('holds the Windows runner to the mark time limit it names in a timeout, and asks POSIX for no runner', async () => {
+  /** Makes runners whose every run is stopped at its limit, and keeps each limit asked for. */
+  function stoppedRunners(): { readonly asked: number[]; readonly runnerOf: (timeoutMs: number) => () => Promise<ProgramResult> } {
     const asked: number[] = [];
-    const runnerOf = (timeoutMs: number) => {
-      asked.push(timeoutMs);
-      return async (): Promise<ProgramResult> => ({ end: { kind: 'signal', signal: 'SIGTERM' }, stdout: '', stderr: '' });
+    return {
+      asked,
+      runnerOf: (timeoutMs) => {
+        asked.push(timeoutMs);
+        return async () => ({ end: { kind: 'signal', signal: 'SIGTERM' }, stdout: '', stderr: '' });
+      },
     };
-    nodeInstallMark('linux', undefined, runnerOf);
+  }
+
+  it('holds the Windows runner to the mark time limit it names in a timeout, and asks POSIX for no runner', async () => {
+    const { asked, runnerOf } = stoppedRunners();
+    nodeInstallMark('linux', undefined, runnerOf, {});
     assert.deepEqual(asked, []);
-    const mark = nodeInstallMark('win32', 'C:\\Windows', runnerOf);
+    const mark = nodeInstallMark('win32', 'C:\\Windows', runnerOf, {});
     assert.deepEqual(asked, [INSTALL_MARK_TIMEOUT_MS]);
     await assert.rejects(mark.set(PATHS), new RegExp(`could not be set: PowerShell timed out after ${INSTALL_MARK_TIMEOUT_MS} ms$`));
+  });
+
+  it('stretches the limit, and the one a timeout names, by TEAMRIG_TIME_SCALE (T7965)', async () => {
+    const { asked, runnerOf } = stoppedRunners();
+    const mark = nodeInstallMark('win32', 'C:\\Windows', runnerOf, { TEAMRIG_TIME_SCALE: '4' });
+    assert.deepEqual(asked, [240_000]);
+    await assert.rejects(mark.lift(PATHS), /could not be lifted: PowerShell timed out after 240000 ms$/);
   });
 });
 

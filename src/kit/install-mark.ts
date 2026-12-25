@@ -1,8 +1,10 @@
 import { chmod, lstat, readdir } from 'node:fs/promises';
 import { join, win32 } from 'node:path';
+import type { Env } from '../core/home.ts';
 import type { Mutex } from '../core/lock.ts';
 import { powerShellRequest } from '../core/powershell.ts';
 import type { ProgramResult, ProgramRunner } from '../core/program-runner.ts';
+import { scaledLimitMs } from '../core/time-limit.ts';
 import { cliLauncherPath } from '../restore/cli-launcher.ts';
 import { kitAutoUpdatePath } from './kit-auto-update.ts';
 import { kitCurrentPath, kitCurrentRecordPath, kitVersionsFolder } from './kit-versions.ts';
@@ -197,13 +199,21 @@ export function windowsInstallMark(ports: WindowsMarkPorts): InstallMark {
 /**
  * How long one Windows PowerShell run that lifts or sets the mark may take: its start alone is about half a second, so
  * only a host starved of every core comes near it (a full test gate, T7340), and a failed lift refuses the
- * locked change, which the next run retries.
+ * locked change, which the next run retries. `nodeInstallMark` stretches it by the time scale such a gate sets.
  */
 export const INSTALL_MARK_TIMEOUT_MS = 60_000;
 
-/** The mark of this platform: Windows access lists, else POSIX modes; `runnerOf` makes the runner held to the mark's time limit. */
-export function nodeInstallMark(platform: NodeJS.Platform, systemRoot: string | undefined, runnerOf: (timeoutMs: number) => ProgramRunner): InstallMark {
-  return platform === 'win32'
-    ? windowsInstallMark({ run: runnerOf(INSTALL_MARK_TIMEOUT_MS), systemRoot: systemRoot ?? 'C:\\Windows', timeoutMs: INSTALL_MARK_TIMEOUT_MS })
-    : posixInstallMark();
+/**
+ * The mark of this platform: Windows access lists, else POSIX modes. `runnerOf` makes the runner held to the mark's
+ * time limit, stretched by the time scale `env` sets.
+ */
+export function nodeInstallMark(
+  platform: NodeJS.Platform,
+  systemRoot: string | undefined,
+  runnerOf: (timeoutMs: number) => ProgramRunner,
+  env: Env = process.env,
+): InstallMark {
+  if (platform !== 'win32') return posixInstallMark();
+  const timeoutMs = scaledLimitMs(INSTALL_MARK_TIMEOUT_MS, env);
+  return windowsInstallMark({ run: runnerOf(timeoutMs), systemRoot: systemRoot ?? 'C:\\Windows', timeoutMs });
 }

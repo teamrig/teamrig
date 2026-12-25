@@ -106,7 +106,7 @@ export async function loadMarkExecutable(facts: NodeProcessFacts): Promise<MarkE
 
 export async function loadInstallMark(facts: NodeProcessFacts): Promise<InstallMark> {
   const { nodeInstallMark } = await import('../kit/install-mark.ts');
-  return nodeInstallMark(facts.platform, facts.env['SystemRoot'], nodeProgramRunner);
+  return nodeInstallMark(facts.platform, facts.env['SystemRoot'], nodeProgramRunner, facts.env);
 }
 
 export async function loadHookRunner(facts: NodeProcessFacts): Promise<HookRunner> {
