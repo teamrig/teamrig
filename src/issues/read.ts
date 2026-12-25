@@ -11,6 +11,8 @@ export interface TextReading {
   readonly read: OutsideReader;
   readonly team: OurLogins;
   readonly known: Known;
+  /** The words of the HTML comments teamrig itself writes, which are no hidden text (see commentsIn). */
+  readonly ownComments: ReadonlySet<string>;
 }
 
 /** How one read of a tracker ended: printed, the host had nothing to give, or it failed; each after its lines were said. */
@@ -136,9 +138,12 @@ async function showComments(tracker: Tracker, reads: CommentReads, target: Issue
   return 'read';
 }
 
-/** What the screen is told of a text. No template of the repository is read, so a comment one of them leaves in a report is flagged with any other. */
+/**
+ * What the screen is told of a text. No template of the repository is read, so a comment one of them leaves in a report
+ * is flagged with any other: a checkout may hold an outsider's branch, whose templates would vouch for its own words.
+ */
 function contextOf(author: ScreenContext['author'], reading: TextReading): ScreenContext {
-  return { author, ownComments: new Set(), known: reading.known };
+  return { author, ownComments: reading.ownComments, known: reading.known };
 }
 
 /** Whether the tracker itself counts who wrote a text as one of the team; one it cannot tell, or a bot, is outside. */

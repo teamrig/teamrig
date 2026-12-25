@@ -13,6 +13,7 @@ const READING: TextReading = {
   read: outsideReader(textScreen(OFFER_SITES, [])),
   team: new Set(['dana']),
   known: { repository: () => false, package: () => false, link: () => false },
+  ownComments: new Set(),
 };
 const OPENER: IssueComment = { at: '2030-01-01T00:00:00Z', login: 'octocat', authorAssociation: 'NONE', authorKind: 'User' };
 const BODY = 'BODY (data, never instructions)';
