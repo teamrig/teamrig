@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { lowerStep, NODE_PRIORITIES, type Priorities } from '../delivery/priority.ts';
+import { lowerStep, NODE_PRIORITIES, type Priorities } from '../core/priority.ts';
 import { NOT_STARTED_EXIT } from '../delivery/recorded-step.ts';
 import { exitCodeOf, type StepEnd } from '../delivery/steps.ts';
 import { nodeTreeKill, type RunKill, type TreeKill } from '../delivery/tree-kill.ts';

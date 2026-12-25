@@ -12,7 +12,7 @@ import { nodeFolderSignals } from '../core/folder-signals.ts';
 import { GIT_TREES } from '../delivery/git-tree.ts';
 import { nodeHostCpu } from '../delivery/cpu.ts';
 import { nodeHostMemory } from '../delivery/memory.ts';
-import { NODE_PRIORITIES, raiseToNormal } from '../delivery/priority.ts';
+import { NODE_PRIORITIES, raiseToNormal } from '../core/priority.ts';
 import { nodeProcessSharing, sharedHostMemory } from '../delivery/shared-processes.ts';
 import { launchingShellsOf, nodeEvery, starterWatch } from '../delivery/starter-watch.ts';
 import { idleSleep, realSleep, systemClock } from '../core/lock.ts';

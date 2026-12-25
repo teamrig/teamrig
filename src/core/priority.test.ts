@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { constants } from 'node:os';
-import { nodeProgramRunner } from '../core/program-runner.ts';
+import { nodeProgramRunner } from './program-runner.ts';
 import { lowerStep, NODE_PRIORITIES, raiseToNormal, STEP_PRIORITY, type Priorities } from './priority.ts';
 
 /** Priorities held in a map, each `set` recorded; `fail` makes a read or a set throw as the system does. */

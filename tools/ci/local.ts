@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { EXIT_CLEAN, EXIT_FINDINGS, EXIT_USAGE } from '../lib/exit.ts';
 import { createGit, type Git } from '../lib/git.ts';
-import { lowerStep, NODE_PRIORITIES } from '../../src/delivery/priority.ts';
+import { lowerStep, NODE_PRIORITIES } from '../../src/core/priority.ts';
 import { runMain } from '../lib/run-main.ts';
 import { readProfiles } from '../ship/repos.ts';
 import { type CheckScope, pushScope } from './check-scope.ts';
