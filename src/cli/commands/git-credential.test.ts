@@ -15,16 +15,42 @@ function argsOf(positionals: readonly string[], common: ReadonlyMap<string, stri
   return { command: 'git-credential', positionals, flags: new Map(), switches: new Set(), rest: [], help: false, common };
 }
 
+/** git's settings as `git config -z --show-scope --list` prints them, from `[scope, key, value]` entries. */
+function settingsOf(...entries: readonly (readonly [scope: string, key: string, value: string])[]): string {
+  return entries.map(([scope, key, value]) => `${scope}\0${key}\n${value}\0`).join('');
+}
+
+/** A repository wired as teamrig wires it: the system's helper, then the reset and teamrig's own. */
+const WIRED = [
+  ['system', 'credential.helper', 'manager'],
+  ['local', 'credential.https://github.com.helper', ''],
+  ['local', 'credential.https://github.com.helper', "!'/usr/bin/node' '/opt/teamrig.mjs' git-credential"],
+] as const;
+
+/** The git that runs the helper: its settings and environment. */
+interface GitAround {
+  readonly settings?: string | undefined;
+  readonly env?: Readonly<Record<string, string>>;
+}
+
 async function helperRun(
   positionals: readonly string[],
   stdin: string,
   store: FakeCredentials = new FakeCredentials().saves('teamrig-gh-acme', 'acme-key'),
   common: ReadonlyMap<string, string> = new Map(),
+  git: GitAround = { settings: settingsOf(...WIRED) },
 ): Promise<HelperRun> {
   const stdout: string[] = [];
   const stderr: string[] = [];
   const out = { stdout: (line: string): void => void stdout.push(line), stderr: (line: string): void => void stderr.push(line) };
-  const exit = await gitCredential(argsOf(positionals, common), { readStdin: async () => stdin, out, credentials: store });
+  const exit = await gitCredential(argsOf(positionals, common), {
+    readStdin: async () => stdin,
+    out,
+    credentials: store,
+    gitSettings: () => git.settings,
+    cwd: '/app',
+    env: git.env ?? {},
+  });
   return { stdout, stderr, reads: store.reads, exit };
 }
 
@@ -51,6 +77,22 @@ describe('teamrig git-credential', () => {
       assert.deepEqual(run.stdout, ['quit=1'], stdin);
       assert.deepEqual(run.reads, [], stdin);
       assert.match(run.stderr.join('\n'), /no key given/u, stdin);
+    }
+  });
+
+  it('answers quit, reading no key, when git does not run it in a plain context', async () => {
+    const cases: readonly (readonly [string, GitAround, RegExp])[] = [
+      ['command-line config', { settings: settingsOf(...WIRED, ['command', 'http.proxy', 'http://proxy.example']) }, /http\.proxy set on its command line/u],
+      ['a second helper', { settings: settingsOf(...WIRED, ['local', 'credential.helper', 'cache']) }, /2 credential helpers/u],
+      ['TLS off in config', { settings: settingsOf(...WIRED, ['global', 'http.sslverify', 'false']) }, /TLS check/u],
+      ['TLS off in the environment', { settings: settingsOf(...WIRED), env: { GIT_SSL_NO_VERIFY: '' } }, /GIT_SSL_NO_VERIFY is set/u],
+      ['settings no one can read', { settings: undefined }, /could not be read/u],
+    ];
+    for (const [name, git, why] of cases) {
+      const run = await helperRun(['get'], GET, undefined, undefined, git);
+      assert.equal(run.exit, 0, name);
+      assert.deepEqual([run.stdout, run.reads], [['quit=1'], []], name);
+      assert.match(run.stderr.join('\n'), why, name);
     }
   });
 

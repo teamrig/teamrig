@@ -9,11 +9,11 @@ import { noWorktrees } from './fake-worktrees.ts';
 /** The git parts of a run's outside world: the repo, its commits, worktrees and the trees merge and pre-push read. */
 export type GitWorld = Pick<
   CliRuntime,
-  'git' | 'checkout' | 'pointerGit' | 'commitLog' | 'secretsGit' | 'gitHooks' | 'worktrees' | 'trees' | 'mergeGit' | 'pulls' | 'changeGit' | 'taskFiles'
+  'git' | 'checkout' | 'gitSettings' | 'pointerGit' | 'commitLog' | 'secretsGit' | 'gitHooks' | 'worktrees' | 'trees' | 'mergeGit' | 'pulls' | 'changeGit' | 'taskFiles'
 >;
 
 /**
- * Git when a run does not care about it: the repo on `branch` with no push target or config, a team pointer outside
+ * Git when a run does not care about it: the repo on `branch` with no push target or config, settings no one can read, a team pointer outside
  * git, no commits in any range, no repository the secret scan or the hooks step can read, no worktrees, merge finds only the fake
  * repository at /w/feat (testing/fake-merge-git.ts), a pre-push check no repository and a change read no history.
  */
@@ -22,6 +22,7 @@ export function quietGit(branch: string): GitWorld {
   return {
     git,
     checkout: git,
+    gitSettings: () => undefined,
     pointerGit: { state: () => ({ kind: 'no-git' }) },
     commitLog: { between: () => ({ kind: 'listed', commits: [] }) },
     secretsGit: {

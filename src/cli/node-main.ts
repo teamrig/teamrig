@@ -6,7 +6,7 @@ import { HOST_PROGRAM_TIMEOUT_MS, loadHostPorts, loadShippedHosts } from '../com
 import { resolveKitHome } from '../core/home.ts';
 import { nodeFileBytes } from '../core/file-bytes.ts';
 import { nodeFiles } from '../core/files.ts';
-import { runGit } from '../core/git-run.ts';
+import { effectiveGitSettings, runGit } from '../core/git-run.ts';
 import { nodeLineReader } from '../core/line-reader.ts';
 import { nodeFolderSignals } from '../core/folder-signals.ts';
 import { GIT_TREES } from '../delivery/git-tree.ts';
@@ -175,6 +175,7 @@ export async function nodeRuntimeOf(entry: NodeEntry, context: NodeProcessContex
     releasedUi: RELEASED_UI,
     git: GIT_CLI,
     checkout: HEAD_FILE_CHECKOUT,
+    gitSettings: effectiveGitSettings,
     pointerGit: GIT_POINTER,
     commitLog: GIT_COMMIT_LOG,
     secretsGit: gitSecrets(env),
