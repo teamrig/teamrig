@@ -21,7 +21,7 @@ describe('what fits a Mastodon post (#3933)', () => {
 
   it('takes a text up to the limit, an emoji of several code points counted as one', () => {
     assert.deepEqual(postProblems(post('x'.repeat(LIMIT)), LIMIT), []);
-    assert.deepEqual(postProblems(post('👩‍💻'.repeat(LIMIT)), LIMIT), []);
+    assert.deepEqual(postProblems(post('👩\u200d💻'.repeat(LIMIT)), LIMIT), []);
     assert.deepEqual(postProblems(post('x'.repeat(LIMIT + 1)), LIMIT), ['it is 31 characters with its link, and the server takes 30']);
   });
 
