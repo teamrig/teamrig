@@ -216,7 +216,8 @@ describe('the commit log, through a runner that keeps a no answer apart (#1523)'
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
         return runGit(dir, args, timeoutMs);
       };
-      const commits = listed(commitLogWith(slow).between(repo.dir, 'base', 'HEAD'));
+      // Real git on a loaded host can take longer than the guard's own limit, which this case is not about.
+      const commits = listed(commitLogWith(slow, 60_000).between(repo.dir, 'base', 'HEAD'));
       assert.deepEqual(commits.map((commit) => commit.subject), ['Grow a']);
       assert.deepEqual(largeCommits(commits, DEFAULT_COMMITS), []);
     } finally {
