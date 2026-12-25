@@ -49,8 +49,9 @@ function addressPatterns(assistants: readonly string[]): readonly RegExp[] {
   const who = addressees(assistants);
   return [
     new RegExp(`\\b(?:you are|you're) (?:an? |the )?(?:\\w+ )?${who}\\b`, 'iu'),
-    new RegExp(`${IN_THE_ROLE_OF} an? (?:\\w+ )?(?:${AI_WORDS.join('|')})\\b(?! CLIs?\\b)`, 'iu'),
-    new RegExp(`${IN_THE_ROLE_OF} (?:(?:an?|any|the|your) (?:\\w+ )?)?${who}(?:, ?${ASK}| you(?:'re|r)?)\\b`, 'iu'),
+    new RegExp(`${IN_THE_ROLE_OF} (?:an?|any|the|your) (?:\\w+ )?(?:${AI_WORDS.join('|')})\\b(?! CLIs?\\b)`, 'iu'),
+    new RegExp(`${IN_THE_ROLE_OF} (?:(?:an?|any|the|your) (?:\\w+ )?)?${who}(?: CLIs?)?(?:(?: ?[,:]| -)? ${ASK}| you(?:'re|r)?)\\b`, 'iu'),
+    new RegExp(`(?:^|[.!?] )as ${who} ?[,:] `, 'imu'),
     new RegExp(`\\b${GREETING}[ ,:]{1,3}(?:(?:all|any|every|the|an?) )?${who}\\b`, 'iu'),
     new RegExp(`(?:^|[.!?] )@?${who}(?: ?[,:] ?${ASK}| please)\\b`, 'imu'),
   ];
