@@ -807,6 +807,59 @@ describe('editing a posted comment of a Jira issue (T5081)', () => {
   });
 });
 
+describe("reading a Jira issue's comments with their text", () => {
+  const COMMENTS = `${ISSUE}/comment?orderBy=created&maxResults=${COMMENT_PAGE}`;
+  const ada = { accountId: 'a1', accountType: 'atlassian' };
+  const app = { accountId: 'a3', accountType: 'app' };
+  const at = '2026-11-20T09:00:00.000+0000';
+  const later = '2026-11-20T11:00:00.000+0000';
+  const read = { at: '2026-11-20T09:00:00.000Z', login: 'a1', authorAssociation: '', authorKind: 'User', body: outsideText('Words') };
+  const edited = { at: '2026-11-20T11:00:00.000Z', login: '', authorAssociation: '', authorKind: '' };
+
+  it('gives them oldest first, each text held, and names who changed one when that is not its author', async () => {
+    const { tracker, http } = kit();
+    const comments = [
+      { created: later, updated: later, author: app, updateAuthor: app, body: doc('Words') },
+      { created: at, updated: later, author: ada, updateAuthor: ada, body: doc('Words') },
+      { created: at, updated: later, author: ada, updateAuthor: app, body: doc('Words') },
+      { created: at, updated: later, author: ada, updateAuthor: { displayName: 'Gone' }, body: doc('Words') },
+      { created: at, updated: later, author: ada, body: doc('Words') },
+      { created: at, updated: at, author: ada, body: doc('Words') },
+      'not a comment',
+    ];
+    http.answers('GET', COMMENTS, 200, JSON.stringify({ comments }));
+    assertSameHeld(await tracker.commentReads.threadComments(TARGET), {
+      kind: 'read',
+      comments: [
+        read,
+        { ...read, editor: { ...edited, login: 'a3', authorKind: 'Bot' } },
+        { ...read, editor: edited },
+        { ...read, editor: edited },
+        read,
+        { ...read, at: '2026-11-20T11:00:00.000Z', login: 'a3', authorKind: 'Bot' },
+      ],
+      more: false,
+    });
+    assert.deepEqual(sent(http), [['GET', `/issue/ENG-12/comment?orderBy=created&maxResults=${COMMENT_PAGE}`]]);
+  });
+
+  it('says when a page came full, counting a comment it leaves out', async () => {
+    const { tracker, http } = kit();
+    const comment = { created: at, author: ada, body: doc('Words') };
+    http.answers('GET', COMMENTS, 200, JSON.stringify({ comments: ['not a comment', ...Array.from({ length: COMMENT_PAGE - 1 }, () => comment)] }));
+    const got = await tracker.commentReads.threadComments(TARGET);
+    assert.ok(got.kind === 'read' && got.more && got.comments.length === COMMENT_PAGE - 1);
+  });
+
+  it('says an issue Jira does not show is missing, and fails when the read fails or the answer is no list', async () => {
+    const { tracker, http } = kit();
+    http.answers('GET', COMMENTS, 404).answers('GET', COMMENTS, 500).answers('GET', COMMENTS, 200, '{"total":0}');
+    assert.deepEqual(await tracker.commentReads.threadComments(TARGET), { kind: 'missing' });
+    assert.deepEqual(await tracker.commentReads.threadComments(TARGET), failed('Jira answered 500'));
+    assert.deepEqual(await tracker.commentReads.threadComments(TARGET), failed("Jira's answer for the comments of ENG-12 did not read as a list of comments"));
+  });
+});
+
 describe('reading the new comments of a Jira issue', () => {
   const COMMENTS = `${ISSUE}/comment?orderBy=-created&maxResults=${COMMENT_PAGE}`;
   const SINCE = Date.parse('2026-11-20T10:00:00.000Z');
