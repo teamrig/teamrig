@@ -40,7 +40,7 @@ export function nodeServePorts(deps: NodeServeDeps): ServePorts {
         script,
         capMs: HOOK_CAP_MS,
         timer: nodeHookTimer,
-        startThread: () => nodeHookThread(hookWorkerUrl()),
+        startThread: () => nodeHookThread(hookWorkerUrl(script)),
       }),
   };
 }

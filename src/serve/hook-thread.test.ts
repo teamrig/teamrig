@@ -1,9 +1,9 @@
 import { describe, it, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { HookThreadRun } from './hook-thread-messages.ts';
 import { hookWorkerUrl, nodeHookThread } from './hook-thread.ts';
 
@@ -25,10 +25,15 @@ port.on('message', (run) => post({ kind: 'answered', stdout: run.argv.join(' ') 
 `;
 
 describe('hookWorkerUrl', () => {
-  it('names hook-worker beside this module, with its extension', () => {
-    const url = hookWorkerUrl();
-    assert.equal(url.protocol, 'file:');
-    assert.match(url.pathname, /\/serve\/hook-worker\.ts$/);
+  it('names hook-worker in the serve folder beside the entry script, with the entry\'s extension', () => {
+    const script = join(folder, 'kit', 'dist', 'cli', 'main.js');
+    assert.equal(fileURLToPath(hookWorkerUrl(script)), join(folder, 'kit', 'dist', 'serve', 'hook-worker.js'));
+  });
+
+  it('names the source worker for the source entry, which exists', () => {
+    const url = hookWorkerUrl(fileURLToPath(new URL('../cli/main.ts', import.meta.url)));
+    assert.equal(fileURLToPath(url), fileURLToPath(new URL('./hook-worker.ts', import.meta.url)));
+    assert.ok(existsSync(url));
   });
 });
 
