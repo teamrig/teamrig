@@ -9,7 +9,8 @@ import type { Cut } from './cut.ts';
 import type { Lift } from './lift.ts';
 import { DailyProfile } from './active-time.ts';
 import { readPace, weekWindow, type PaceBudget, type TeamDay } from './pace.ts';
-import { emptyWarnState, helperGate, isHeld, isPastDailyBudget, levelOf, promptWarning, quietSpanOf, sessionQuietSpan, stopWarning, weekStopOf, type BudgetFacts, type BudgetLeader, type WarnBudget, type WarnState } from './warn.ts';
+import { isHeld, isPastDailyBudget, quietSpanOf, sessionQuietSpan, weekStopOf, type BudgetFacts, type BudgetLeader } from './holds.ts';
+import { emptyWarnState, helperGate, levelOf, promptWarning, stopWarning, type WarnBudget, type WarnState } from './warn.ts';
 
 const RESET = Date.parse('2026-10-21T01:00:00Z');
 const WINDOW = weekWindow(RESET, 1);

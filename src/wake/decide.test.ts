@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { BudgetFacts } from '../budget/warn.ts';
+import type { BudgetFacts } from '../budget/holds.ts';
 import type { ApprovalAnswer, OwnerDecision, Task } from '../register/fold.ts';
 import { NO_TASKS_ELSEWHERE, type TasksElsewhere } from '../register/tree.ts';
 import type { WaitReason } from '../register/waits.ts';

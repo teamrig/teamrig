@@ -108,7 +108,7 @@ export interface WeekReading {
    */
   readonly usedWPerPct: number | undefined;
   /**
-   * The week's use the week's stop reads (T6258, src/budget/warn.ts `weekStopOf`), in percent. The status line shows
+   * The week's use the week's stop reads (T6258, src/budget/holds.ts `weekStopOf`), in percent. The status line shows
    * whole percents, so `usedPct` would fire a stop line between two (99.5) only at the next (100%, the limit): this is
    * the use now inside that percent (`useNowOf`), else, while that is unread, a whole-percent reading counted at the
    * top of its percent (`stopUseOf`), so the stop errs early, never late. Undefined with `usedPct`.

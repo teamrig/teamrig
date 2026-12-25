@@ -22,10 +22,10 @@ const SET_ONLY_MODULES = ['hook-picker-guard.ts', 'hook-readonly-allow.ts', 'hoo
 /**
  * The most files one guard's start may load. hook.ts, which every guard once ran through, loads near 700; each guard
  * alone loads 140 to 190 (12-09). A guard past this has pulled in a lifecycle hook's or a command's graph again.
- * hook-tool-end.ts, which reads the team config through kit.ts, loads 252 since a config write checks which keys are
- * owner gates (config/gates.ts and owner-gated.ts, two data modules, T7628, 12-22).
+ * hook-tool-end.ts, which reads the team config through kit.ts, loads 241: 256 until the wake check's holds stood
+ * apart from the budget's lines (T8036, 12-25).
  */
-const GUARD_CEILING = 255;
+const GUARD_CEILING = 245;
 
 /**
  * The most files node-main.ts may load: 250 before its few-command ports went behind a first-call import, 202 after
@@ -62,6 +62,12 @@ const DEFERRED_PORT_MODULES = [
  * in force: that takes budget/burst-record.ts alone, never the week, the pace and the work readers (T8036).
  */
 const BURST_START_MODULES = ['budget/burst.ts', 'budget/parts.ts', 'budget/pace.ts', 'budget/week.ts', 'budget/work.ts'];
+
+/**
+ * What writes the lines a session reads about its budget. The wake check at a tool call's end asks only whether the
+ * budget holds the session, which budget/holds.ts answers from the pace's rules alone (T8036).
+ */
+const BUDGET_LINE_MODULES = ['budget/warn.ts', 'budget/burst-lines.ts', 'budget/burst.ts', 'budget/parts.ts', 'budget/week.ts', 'budget/work.ts', 'budget/cut.ts', 'budget/lift.ts'];
 
 /**
  * The git reads node-main.ts binds, and what gathers a task's files with them: the few commands that do load that
@@ -127,6 +133,12 @@ describe('what a guard hook loads at its start (T6807)', () => {
     const banned = ['hook.ts', 'hook-wake.ts', 'inbox.ts', 'hook-guard-set.ts', ...GUARD_MODULES, 'hook-readonly-allow.ts', 'hook-route-allow.ts', 'hook-sandbox-writer.ts'];
     assert.deepEqual(loads.filter((file) => banned.includes(file)), []);
     assert.ok(loads.length <= GUARD_CEILING, `hook-tool-end.ts loads ${loads.length} files`);
+  });
+
+  it("hook-tool-end.ts loads the budget's holds without what writes its lines (T8036)", () => {
+    const loads = loadsOf('hook-tool-end.ts');
+    assert.ok(loads.includes('../../budget/holds.ts'));
+    assert.deepEqual(loads.filter((file) => BUDGET_LINE_MODULES.some((module) => file.endsWith(`/${module}`))), []);
   });
 
   it('hook-guard-set.ts loads no member until the set runs it, and no hook.ts', () => {

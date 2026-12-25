@@ -1,4 +1,4 @@
-import { quietSpanOf } from '../budget/warn.ts';
+import { quietSpanOf } from '../budget/holds.ts';
 import { isDefaultModel } from '../config/launch.ts';
 import type { Roster } from '../config/roster.ts';
 import { describeNameClash, describeTreeProblem, type NameClash, type TreeProblem } from '../config/tree.ts';
