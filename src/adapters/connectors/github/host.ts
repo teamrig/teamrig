@@ -18,6 +18,7 @@ import {
   type HostField,
   type HostFieldRead,
   type HostIssueId,
+  type HostIssueRead,
   type HostIssueLabels,
   type HostJobLog,
   type HostLabel,
@@ -49,6 +50,7 @@ import {
   type IssueFields,
   type IssueHost,
   type IssueQuery,
+  type IssueReads,
   type IssueReopen,
   type CommentEdits,
   type HostPostedComment,
@@ -123,7 +125,7 @@ import {
   type WatchPath,
 } from './gh.ts';
 import { type ProbeAnswer, probeAnswerOf } from './probe.ts';
-import { createdNumber, failureText, ghFailureKind, ISSUE_LIMIT, type IssueList, latestIssues, listIssues, readCommentsIn, readPullFilesIn, type ReadKind, runRead, startFailureText, unreachableText } from './issues.ts';
+import { createdNumber, failureText, ghFailureKind, ISSUE_LIMIT, type IssueList, latestIssues, listIssues, readCommentsIn, readOwnIssue, readPullFilesIn, type ReadKind, runRead, startFailureText, unreachableText } from './issues.ts';
 import { readFields } from './fields.ts';
 import { readBranchPulls } from './branch-pulls.ts';
 import { searchIn } from './search.ts';
@@ -472,6 +474,14 @@ export class GitHubIssueHost implements IssueHost {
 
   /** The name a repository goes by now: GitHub answers a read of a renamed or moved one under its new name (#1496). */
   readonly renames: RepoRenames = { repoName: (via, repo) => this.repoNameRead(via, repo) };
+
+  /** One issue read alone, which the sync asks before it takes an accepted issue's text (issues.ts readOwnIssue, T7793). */
+  readonly issueReads: IssueReads = { issueRead: (target) => this.ownIssueRead(target) };
+
+  private async ownIssueRead(target: IssueTarget): Promise<HostIssueRead> {
+    const access = await this.tokens.accessFor(target.repo);
+    return access instanceof NoAccessError ? { kind: 'failed', reason: access.message } : readOwnIssue(this.gh, access, target);
+  }
 
   /**
    * The move of one issue to another repository of its owner (transfer.ts, T7571): its reads, then the one allowlisted

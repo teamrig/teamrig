@@ -9,14 +9,17 @@ import {
   ProgramOutputCapError,
   recordField,
   stringField,
+  targetText,
   type HostIssue,
+  type HostIssueRead,
   type IssueComment,
+  type IssueTarget,
   type JsonRecord,
   type LabelEvent,
   type ReadComment,
 } from '../../../plugin-api/index.ts';
 import type { GhResult, GhRunner } from './gh.ts';
-import { closedPageArgs, LIST_PAGE_SIZE, LIST_PAGE_SIZES, type ListPageSize, openPageArgs, type PageVariables } from './queries.ts';
+import { closedPageArgs, LIST_PAGE_SIZE, LIST_PAGE_SIZES, type ListPageSize, openPageArgs, ownIssueArgs, type PageVariables } from './queries.ts';
 import type { RepoAccess } from './tokens.ts';
 
 /**
@@ -224,6 +227,41 @@ async function readWhole(gh: GhRunner, access: RepoAccess, request: IssueListReq
 /** `issue` with no label event and no title change, as one nobody accepted. */
 function withoutHistory(issue: HostIssue): HostIssue {
   return { ...issue, labelEvents: [], renamedAt: undefined };
+}
+
+/**
+ * Reads one issue alone, with its label and title history whole (T7793); one whose history GitHub cut even so fails, as
+ * does a pull request. The issue carries the repository GitHub answered, so the caller sees one that moved.
+ */
+export async function readOwnIssue(gh: GhRunner, access: RepoAccess, target: IssueTarget): Promise<HostIssueRead> {
+  const shown = plainLine(targetText(target));
+  if (repoPage(target.repo, undefined) === null) {
+    return { kind: 'failed', reason: `${plainLine(target.repo)} is not owner/name: check github.repos` };
+  }
+  const ran = await runRead(gh, access, target.repo, ownIssueArgs(target.repo, target.number), ISSUE_READ);
+  if (ran.kind === 'failed') {
+    return ran;
+  }
+  const node = resourceIn(ran.stdout);
+  const repository = node === undefined ? undefined : recordField(node, 'repository');
+  const name = repository === undefined ? undefined : stringField(repository, 'nameWithOwner');
+  const issue = name === undefined ? null : issueOf(node, name.toLowerCase());
+  if (issue === null) {
+    return { kind: 'failed', reason: `gh printed no issue for ${shown}` };
+  }
+  return timelinesCut([node]) ? { kind: 'failed', reason: `GitHub gave only part of the label and title history of ${shown}` } : { kind: 'read', issue };
+}
+
+/** The `data.resource` a read by URL printed, or undefined when it printed none. */
+function resourceIn(stdout: string): JsonRecord | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return undefined;
+  }
+  const data = isRecord(parsed) ? recordField(parsed, 'data') : undefined;
+  return data === undefined ? undefined : recordField(data, 'resource');
 }
 
 /**

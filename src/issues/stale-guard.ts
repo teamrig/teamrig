@@ -17,6 +17,7 @@ import type {
   HostViewer,
   HostWatch,
   IssueDraft,
+  IssueReads,
   IssueReopen,
   IssueSearch,
   IssueTarget,
@@ -63,6 +64,7 @@ export class StaleGuardTracker implements Tracker {
   readonly threadReads?: ThreadReads;
   readonly reopen?: IssueReopen;
   readonly renames?: RepoRenames;
+  readonly issueReads?: IssueReads;
   readonly commentEdits?: CommentEdits;
   readonly transfers?: IssueTransfers;
   readonly removeSubIssue?: (parent: IssueTarget, childId: number) => Promise<LinkEnd>;
@@ -92,6 +94,9 @@ export class StaleGuardTracker implements Tracker {
     }
     if (inner.renames !== undefined) {
       this.renames = inner.renames;
+    }
+    if (inner.issueReads !== undefined) {
+      this.issueReads = inner.issueReads;
     }
     const reopen = inner.reopen;
     if (reopen !== undefined) {

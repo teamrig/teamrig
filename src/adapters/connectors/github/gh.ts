@@ -49,7 +49,8 @@ export const GH_PROGRAM = 'gh';
  * T7616), never an advisory's text, severity or credits, nor any other state.
  *
  * isIssueQuery is true for `gh api graphql -f query=<a text of queries.ts> -f <variable>=<value> ...` and nothing more: the query
- * word for word, each variable one it declares and given once, every field raw (`-f`). Any other flag (`-F`,
+ * word for word, each variable one it declares and given once, every field raw (`-f`), a `url` only an issue's page. Any
+ * other flag (`-F`,
  * `--paginate`, `-X`, `--input`, `--hostname`) is refused, so the run cannot read a file or send another request.
  */
 export function isIssueQuery(args: readonly string[]): boolean {
@@ -63,8 +64,11 @@ export function isIssueQuery(args: readonly string[]): boolean {
   }
   const query = new Map(pairs).get('query');
   const variables = query === undefined ? undefined : QUERY_VARIABLES.get(query);
-  return variables !== undefined && keys.every((key) => key === 'query' || variables.has(key));
+  return variables !== undefined && pairs.every(([key, value]) => key === 'query' || (variables.has(key) && (key !== 'url' || ISSUE_PAGE.test(value))));
 }
+
+/** The page of one issue, `https://github.com/<owner>/<name>/issues/<n>`, the only value a query's `url` takes. */
+const ISSUE_PAGE = /^https:\/\/github\.com\/[A-Za-z0-9-]+\/(?!\.\.?\/)[A-Za-z0-9_.-]+\/issues\/[1-9][0-9]{0,9}$/;
 
 /**
  * A repository as GitHub names it, `owner/name`: an owner of letters, digits and `-`, a name of those and `.`

@@ -93,6 +93,20 @@ export const LIST_QUERIES: readonly ListQuery[] = LIST_PAGE_SIZES.flatMap((size)
 export const OPEN_ISSUES_QUERY = openIssuesQuery(LIST_PAGE_SIZE);
 export const CLOSED_ISSUES_QUERY = closedIssuesQuery(LIST_PAGE_SIZE);
 
+/**
+ * One issue by its page's URL, with the fields a list gives, so its label and title history shares the answer with no
+ * other issue's (T7793). A pull request's page answers no fields, and an issue GitHub moved names its new repository.
+ */
+export const OWN_ISSUE_QUERY = `query($url: URI!) {
+  resource(url: $url) {
+    __typename
+    ... on Issue {
+        ${ISSUE_FIELDS}
+        repository { nameWithOwner }
+    }
+  }
+}`;
+
 /** Blockers read per issue: past this many, a link already there may be added again, which GitHub refuses. */
 export const BLOCKERS_PER_ISSUE = 50;
 
@@ -236,6 +250,7 @@ export function branchPullsArgs(owner: string, name: string, heads: readonly str
 export const QUERY_VARIABLES: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   [BRANCH_PULLS_QUERY, new Set(['owner', 'name', ...HEAD_VARIABLES])],
   ...LIST_QUERIES.map(({ state, text }): [string, ReadonlySet<string>] => [text, new Set(['owner', 'name', 'after', ...(state === 'closed' ? ['since'] : [])])]),
+  [OWN_ISSUE_QUERY, new Set(['url'])],
   [ISSUE_LINKS_QUERY, new Set(['owner', 'name', 'after'])],
   [ISSUE_FIELDS_QUERY, new Set(['owner', 'name', 'after'])],
   [PULL_REQUESTS_QUERY, new Set(['owner', 'name', 'after'])],
@@ -252,6 +267,11 @@ export interface PageVariables {
 /** The arguments for one page of open issues, `size` of them. */
 export function openPageArgs(page: PageVariables, size: ListPageSize = LIST_PAGE_SIZE): string[] {
   return pageArgs(openIssuesQuery(size), page, []);
+}
+
+/** The arguments for the read of issue `number` of `repo` (`owner/name`) alone. */
+export function ownIssueArgs(repo: string, number: number): string[] {
+  return ['api', 'graphql', ...field('query', OWN_ISSUE_QUERY), ...field('url', `https://github.com/${repo}/issues/${number}`)];
 }
 
 /** The arguments for one page of every issue's links. */

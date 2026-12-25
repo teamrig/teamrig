@@ -434,6 +434,24 @@ export interface Renamable {
   readonly renames?: RepoRenames;
 }
 
+/** One issue read alone: the issue with its whole label and title history, or one plain line saying why it was not read. */
+export type HostIssueRead = { readonly kind: 'read'; readonly issue: HostIssue } | { readonly kind: 'failed'; readonly reason: string };
+
+/** A tracker's read of one issue alone, with every field its list gives. */
+export interface IssueReads {
+  /** Reads the issue `target`; its `repo` and `number` are those the tracker answered, so a moved issue shows. */
+  issueRead(target: IssueTarget): Promise<HostIssueRead>;
+}
+
+/** A tracker's read of one issue alone, when it has one. */
+export interface IssueReadable {
+  /**
+   * A capability (an optional member, so no plugin API version rises): the sync reads an accepted issue through it
+   * before it takes the issue's text (sync/confirm.ts). A tracker without it is taken by its list.
+   */
+  readonly issueReads?: IssueReads;
+}
+
 /**
  * One posted comment as a comment edit reads it first: who wrote it, by the login the tracker's viewer read names
  * (Assignees.viewer), and its text without the made-with footer the tracker stamped on it, so it reads as the text
@@ -507,6 +525,7 @@ export interface Tracker
     Clocked,
     ThreadReadable,
     Renamable,
+    IssueReadable,
     CommentEditable,
     Transferable {}
 
