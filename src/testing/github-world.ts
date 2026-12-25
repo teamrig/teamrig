@@ -1,5 +1,5 @@
 import type { CloseReason, IssueTarget } from '../plugin-api/index.ts';
-import type { Filing, ImportListWorld, Listing, TrackerReadsWorld, TrackerWorld, WorldIssue } from '../conformance/index.ts';
+import type { Filing, ImportListWorld, Listing, Remark, TrackerReadsWorld, TrackerWorld, WorldIssue } from '../conformance/index.ts';
 import type { GhRequest, GhResult, GhRunner } from '../adapters/connectors/github/gh.ts';
 import { LIST_PAGE_SIZE, LIST_QUERIES } from '../adapters/connectors/github/queries.ts';
 
@@ -12,9 +12,17 @@ interface GitHubIssue {
   stateReason: string | null;
   labels: string[];
   assignees: string[];
-  readonly comments: string[];
+  readonly comments: Remark[];
   /** When it closed, an ISO time; null while open. GitHub's closed list reads it, and its last change with it. */
   closedAt: string | null;
+}
+
+/** The login the fake is signed in as, which the comments the tracker posts are by. */
+const VIEWER = 'the-signed-in-login';
+
+/** When the comment at `at` of an issue was posted: a minute after the one before it. */
+function postedAt(at: number): string {
+  return new Date(Date.UTC(2026, 0, 1, 9, at)).toISOString();
 }
 
 /** The port's word for each `state_reason` GitHub keeps on a closed issue. */
@@ -121,7 +129,7 @@ function searchAsked(fields: readonly [string, string][]): SearchAsked | undefin
 
 /**
  * One repository on GitHub, faked behind `gh api` as the GitHub connector calls it: the REST lines that open an issue,
- * comment on it, replace its body (their text a JSON body on stdin, or `-f` fields), close it, add and take off its labels and assignees, and read a label;
+ * comment on it, read its comments, replace its body (their text a JSON body on stdin, or `-f` fields), close it, add and take off its labels and assignees, and read a label;
  * and the GraphQL pages of its open and closed issues the import lists. It holds
  * what those lines change, as GitHub does, so the tracker contract reads the result past the port. GitHub's own
  * answers are kept where the contract can see them: a write on an issue it does not hold, and a label taken off an
@@ -164,12 +172,12 @@ export class GitHubWorld implements GhRunner {
           return undefined;
         }
         const reason = held.stateReason === null ? undefined : REASON_OF.get(held.stateReason);
-        return { title: held.title, body: held.body, state: held.state, reason, labels: [...held.labels], assignees: [...held.assignees], comments: [...held.comments] };
+        return { title: held.title, body: held.body, state: held.state, reason, labels: [...held.labels], assignees: [...held.assignees], comments: held.comments.map(({ body }) => body) };
       },
     };
   }
 
-  /** The tracker reads contract's view of this repository: issues a person files by hand, in any state. */
+  /** The tracker reads contract's view of this repository: issues a person files by hand, in any state, and comments. */
   readsWorld(): TrackerReadsWorld {
     return {
       repo: this.repo,
@@ -184,6 +192,9 @@ export class GitHubWorld implements GhRunner {
           }
         }
         return target;
+      },
+      remark: (target, comment) => {
+        this.issues.get(target.number)?.comments.push(comment);
       },
     };
   }
@@ -349,12 +360,18 @@ export class GitHubWorld implements GhRunner {
       }
       return ok();
     }
+    if (what === 'comments' && item === undefined && method === 'GET') {
+      const [since = ''] = valuesOf(fields, 'since');
+      const [perPage = '30'] = valuesOf(fields, 'per_page');
+      const listed = issue.comments.map(({ by, body }, at) => ({ body, created_at: postedAt(at), author_association: 'NONE', user: { login: by, type: 'User' } }));
+      return ok(listed.filter((comment) => Date.parse(comment.created_at) >= Date.parse(since)).slice(0, Number(perPage)));
+    }
     if (what === 'comments' && method === 'POST') {
       const [body] = valuesOf(fields, 'body');
       if (body === undefined) {
         return undefined;
       }
-      issue.comments.push(body);
+      issue.comments.push({ by: VIEWER, body });
       return ok();
     }
     if (what === 'labels' && item === undefined && method === 'POST') {

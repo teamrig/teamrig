@@ -1,16 +1,18 @@
-import { outsideText, SEARCH_PAGE, type FoundIssue, type HostSearch, type HostThread, type IssueQuery, type IssueState, type IssueTarget } from '../../plugin-api/index.ts';
-import type { Filing, TrackerReadsSubject, TrackerReadsWorld } from './reads.ts';
+import { outsideText, SEARCH_PAGE, type FoundIssue, type HostSearch, type HostThread, type HostThreadComments, type IssueQuery, type IssueState, type IssueTarget, type ThreadComment } from '../../plugin-api/index.ts';
+import type { Filing, Remark, TrackerReadsSubject, TrackerReadsWorld } from './reads.ts';
 
 /** The ways a reference tracker's reads can be told to lie, each one a mistake a real adapter could make. */
-export const READS_LIES = ['staleState', 'dropsLabels', 'missingAsRead', 'ignoresWords', 'ignoresState', 'ignoresKind', 'noMore'] as const;
+export const READS_LIES = ['staleState', 'dropsLabels', 'missingAsRead', 'dropsCommentText', 'newestFirst', 'missingAsSilent', 'ignoresWords', 'ignoresState', 'ignoresKind', 'noMore'] as const;
 export type ReadsLie = (typeof READS_LIES)[number];
 
 /** How a reference tracker's reads depart from honest ones. */
 export interface ReadsOptions {
   /**
    * staleState: reads every issue as open. dropsLabels: reads no label. missingAsRead: reads an empty issue where it
-   * holds none. ignoresWords: finds every issue, whatever the words. ignoresState: finds issues of every state.
-   * ignoresKind: finds issues when asked for pull requests. noMore: never says the tracker holds more.
+   * holds none. dropsCommentText: reads each comment as empty. newestFirst: reads the comments newest first.
+   * missingAsSilent: reads no comment where it holds no issue. ignoresWords: finds every issue, whatever the words.
+   * ignoresState: finds issues of every state. ignoresKind: finds issues when asked for pull requests. noMore: never
+   * says the tracker holds more.
    */
   readonly lies?: readonly ReadsLie[];
 }
@@ -41,6 +43,7 @@ function holdsEvery(issue: HeldIssue, words: string): boolean {
 export function referenceReads(options: ReadsOptions = {}): TrackerReadsSubject {
   const lies = new Set(options.lies ?? []);
   const issues = new Map<number, HeldIssue>();
+  const remarks = new Map<number, readonly Remark[]>();
 
   const thread = (target: IssueTarget): Promise<HostThread> => {
     const held = target.repo === REPO ? issues.get(target.number) : undefined;
@@ -60,6 +63,22 @@ export function referenceReads(options: ReadsOptions = {}): TrackerReadsSubject 
         pull: false,
       },
     });
+  };
+
+  const threadComments = (target: IssueTarget): Promise<HostThreadComments> => {
+    if (target.repo !== REPO || !issues.has(target.number)) {
+      return Promise.resolve(lies.has('missingAsSilent') ? { kind: 'read', comments: [], more: false } : { kind: 'missing' });
+    }
+    const comments = (remarks.get(target.number) ?? []).map(
+      ({ by, body }, at): ThreadComment => ({
+        at: new Date(Date.UTC(2026, 0, 1, 9, at)).toISOString(),
+        login: by,
+        authorAssociation: '',
+        authorKind: '',
+        body: outsideText(lies.has('dropsCommentText') ? '' : body),
+      }),
+    );
+    return Promise.resolve({ kind: 'read', comments: lies.has('newestFirst') ? comments.reverse() : comments, more: false });
   };
 
   const searchIssues = (repo: string, query: IssueQuery): Promise<HostSearch> => {
@@ -84,8 +103,11 @@ export function referenceReads(options: ReadsOptions = {}): TrackerReadsSubject 
       issues.set(last, { title: filing.title, body: filing.body, state: filing.state ?? 'open', labels: filing.labels ?? [], assignees: filing.assignees ?? [] });
       return { repo: REPO, number: last };
     },
+    remark: (target: IssueTarget, comment: Remark) => {
+      remarks.set(target.number, [...(remarks.get(target.number) ?? []), comment]);
+    },
   };
-  return { port: { thread, search: { searchIssues } }, world };
+  return { port: { thread, commentReads: { threadComments }, search: { searchIssues } }, world };
 }
 
 /** A liar that makes every mistake of the reads at once. */
@@ -93,12 +115,13 @@ export function yesReads(): TrackerReadsSubject {
   return referenceReads({ lies: READS_LIES });
 }
 
-/** A liar that claims every read and can do none: it holds no issue and finds nothing. */
+/** A liar that claims every read and can do none: it holds no issue, reads no comment and finds nothing. */
 export function nothingReads(): TrackerReadsSubject {
   return {
     world: referenceReads().world,
     port: {
       thread: () => Promise.resolve({ kind: 'missing' }),
+      commentReads: { threadComments: () => Promise.resolve({ kind: 'read', comments: [], more: false }) },
       search: { searchIssues: () => Promise.resolve({ kind: 'found', issues: [], more: false }) },
     },
   };
