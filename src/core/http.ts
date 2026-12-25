@@ -23,8 +23,11 @@ interface HttpTarget {
   readonly headers?: Readonly<Record<string, string>>;
 }
 
-/** One request to an outside tool's API. A GET has no body field: fetch refuses one, so the type does first. */
-export type HttpRequest = (HttpTarget & { readonly method: 'GET' }) | (HttpTarget & { readonly method: 'POST' | 'PUT' | 'DELETE'; readonly body?: string });
+/**
+ * One request to an outside tool's API. A GET has no body field: fetch refuses one, so the type does first. A body is
+ * text, or bytes sent as they are (an uploaded picture), whose content type the caller's headers name.
+ */
+export type HttpRequest = (HttpTarget & { readonly method: 'GET' }) | (HttpTarget & { readonly method: 'POST' | 'PUT' | 'DELETE'; readonly body?: string | Uint8Array });
 
 /** The methods a connector calls an outside tool's API with. */
 export type HttpMethod = HttpRequest['method'];

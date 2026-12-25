@@ -193,7 +193,7 @@ function inScope(issue: JiraIssue, scope: ListScope): boolean {
 }
 
 function parsed(request: HttpRequest): unknown {
-  if (request.method === 'GET' || request.body === undefined) {
+  if (request.method === 'GET' || typeof request.body !== 'string') {
     return undefined;
   }
   try {
