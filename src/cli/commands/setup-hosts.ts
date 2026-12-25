@@ -1,10 +1,12 @@
 import { join } from 'node:path';
 import { KIT_NAME } from '../../core/home.ts';
+import { KIT_VERSION } from '../../core/version.ts';
 import { KIT_MARKETPLACE } from '../../kit/kit-marketplace.ts';
 import { findProgram, type HostProgram } from '../../open/host-program.ts';
-import { isUnsupported, type HostPlugin, type HostPorts } from '../../ports/host/index.ts';
-import { runSteps } from '../../update/runner.ts';
+import { isUnsupported, type HostPlugin, type HostPorts, type PluginInstall } from '../../ports/host/index.ts';
+import { applyUpdate, runSteps, type StepDeps } from '../../update/runner.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
+import { kitPluginInstall, newerPublished, olderThanKit } from '../plugin-behind.ts';
 import { pluginRootOf } from '../plugin-root.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { hooksSetupLines } from './setup-hooks.ts';
@@ -13,7 +15,8 @@ import { skillsSetupLines } from './setup-skills.ts';
 /**
  * `setup hosts [--yes]`: sets teamrig up in every AI CLI teamrig ships an adapter for and finds on this machine, so
  * one command serves a person whatever CLI they run. A host that loads plugins and names the steps that install one
- * (`HostPlugin.installSteps`) gets teamrig's plugin from its marketplace through its own program; a host that loads
+ * (`HostPlugin.installSteps`) gets teamrig's plugin from its marketplace through its own program, and one already there
+ * but older than the kit is updated the same way (T7975); a host that loads
  * none gets teamrig's hooks and skills in the person's own files, as `setup hooks` and `setup skills` put them. A host
  * whose program is not on PATH is skipped and said so; one whose sessions teamrig is not told of has no program to
  * look for, so it gets its own files all the same, and is skipped only when it keeps none. Without --yes it
@@ -117,11 +120,54 @@ export async function pluginFileText(runtime: CliRuntime, ports: HostPorts, file
   return path === undefined ? '' : ((await runtime.files.read(path)) ?? '');
 }
 
-/** Installs teamrig's plugin through the host's own program, unless its plugin list already holds teamrig. */
+/** teamrig's install in the host's plugin list, read now; undefined when it holds none. */
+async function installedPlugin(runtime: CliRuntime, ports: HostPorts, plugin: HostPlugin): Promise<PluginInstall | undefined> {
+  return kitPluginInstall(plugin.installs(await pluginFileText(runtime, ports, plugin.listFile)) ?? []);
+}
+
+/** What runs the host's program for its plugin steps. */
+function stepDeps(runtime: CliRuntime, program: FoundProgram): StepDeps {
+  return { hooks: runtime.hooks, env: runtime.env, program: program.found, name: program.name, cwd: runtime.userHome };
+}
+
+function failedStep(name: string, outcome: { readonly step: string; readonly said: string }): HostOutcome {
+  return { lines: [`FAILED ${name}: ${outcome.step}${outcome.said === '' ? '' : `: ${outcome.said.slice(0, 300)}`}`], failed: true };
+}
+
+/**
+ * Updates the `before` install, older than the kit, by the host's own steps, then reads it back: a host may exit 0
+ * and leave the old version. Still behind the kit fails only where the marketplace publishes a newer one, as a channel
+ * that runs behind the kit has nothing to give.
+ */
+async function pluginUpdate(runtime: CliRuntime, name: string, ports: HostPorts, plugin: HostPlugin, program: FoundProgram, before: PluginInstall): Promise<HostOutcome> {
+  const outcome = await applyUpdate({ ...stepDeps(runtime, program), plugin }, before.plugin, before.marketplace);
+  if (!outcome.ok) {
+    return failedStep(name, outcome);
+  }
+  const after = (await installedPlugin(runtime, ports, plugin)) ?? before;
+  const moved = after.version === before.version ? `UNCHANGED ${name}: ${KIT_NAME} ${after.version} is installed` : `UPDATED ${name}: ${KIT_NAME} ${before.version} to ${after.version}; a new session runs it`;
+  if (!olderThanKit(after)) {
+    return { lines: [moved], failed: false };
+  }
+  const newer = await newerPublished(runtime, ports, plugin, after);
+  if (newer !== undefined) {
+    return { lines: [`FAILED ${name}: ${KIT_NAME} is still ${after.version} after its update, and the ${after.marketplace} marketplace publishes ${newer}`], failed: true };
+  }
+  return { lines: [moved, `  NOTE the kit is ${KIT_VERSION}; no newer plugin was found in the ${after.marketplace} marketplace`], failed: false };
+}
+
+/** Installs teamrig's plugin through the host's own program, or updates the one its plugin list holds when it is older than the kit. */
 async function pluginSetup(runtime: CliRuntime, name: string, ports: HostPorts, plugin: HostPlugin, program: FoundProgram, write: boolean): Promise<HostOutcome> {
   const read = (file: string): Promise<string> => pluginFileText(runtime, ports, file);
-  const install = (plugin.installs(await read(plugin.listFile)) ?? []).find((each) => each.plugin === KIT_NAME);
+  const install = await installedPlugin(runtime, ports, plugin);
   const runLine = (step: readonly string[]): string => [program.name, ...step].join(' ');
+  if (install !== undefined && olderThanKit(install)) {
+    if (write) {
+      return pluginUpdate(runtime, name, ports, plugin, program, install);
+    }
+    const steps = plugin.updateSteps(install.plugin, install.marketplace).map((step) => `  RUN ${runLine(step)}`);
+    return { lines: [`PREVIEW nothing run (add --yes to run) ${name}: updates ${KIT_NAME} ${install.version}, older than the kit's ${KIT_VERSION}`, ...steps], failed: false };
+  }
   if (install !== undefined) {
     const update = plugin.updateSteps(install.plugin, install.marketplace).map((step) => `  NOTE to update it: ${runLine(step)}`);
     return { lines: [`UNCHANGED ${name}: ${KIT_NAME} ${install.version} is installed`, ...update], failed: false };
@@ -131,9 +177,9 @@ async function pluginSetup(runtime: CliRuntime, name: string, ports: HostPorts, 
   if (!write) {
     return { lines: [`PREVIEW nothing run (add --yes to run) ${name}: installs ${KIT_NAME} ${source}`, ...steps.map((step) => `  RUN ${runLine(step)}`)], failed: false };
   }
-  const outcome = await runSteps({ hooks: runtime.hooks, env: runtime.env, program: program.found, name: program.name, cwd: runtime.userHome }, steps);
+  const outcome = await runSteps(stepDeps(runtime, program), steps);
   if (!outcome.ok) {
-    return { lines: [`FAILED ${name}: ${outcome.step}${outcome.said === '' ? '' : `: ${outcome.said.slice(0, 300)}`}`], failed: true };
+    return failedStep(name, outcome);
   }
   return { lines: [`INSTALLED ${name}: ${KIT_NAME} ${source}; a new session runs it`], failed: false };
 }
