@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.604.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.603.0...teamrig-v0.604.0) (2026-12-25)
+
+
+### Features
+
+* **config:** a team's own licenses.allow and licenses.packages (T7894) ([38cc097](https://github.com/teamrig/teamrig/commit/38cc097dda5f15efbda71ba279279509e57d85eb))
+* **guards:** read the command uv run starts ([#1059](https://github.com/teamrig/teamrig/issues/1059)) ([2909647](https://github.com/teamrig/teamrig/commit/29096473af96c24a7f9a0eb2171dc8b55c929a58))
+* **merge:** refuse a lockfile that brings in a license the team does not allow (T7894) ([633e77c](https://github.com/teamrig/teamrig/commit/633e77c1ce95b7d35e47214d42d48149e7c85b5e))
+* **package-guard:** judge a declared license against the names a team allows (T7894) ([c8c3ec5](https://github.com/teamrig/teamrig/commit/c8c3ec5b5f8e47a84cdc1ab31e7bac87080956b6))
+* **package-guard:** read each version's license and judge it by the team's settings (T7894) ([26bdd45](https://github.com/teamrig/teamrig/commit/26bdd4507f440d3804f68b9a74cb0d873a3c7388))
+* **package-guard:** refuse an install under a license the team does not allow (T7894) ([9ccc1bd](https://github.com/teamrig/teamrig/commit/9ccc1bd44cd4104d2fb798df01531f2b0d8aa005))
+
+
+### Bug Fixes
+
+* **ci:** merge queue groups leave the macOS leg to the pull request and main (T7727) ([6ec2126](https://github.com/teamrig/teamrig/commit/6ec2126edc35f53a2dbd1070ce823e41ecc691b0))
+* **queue:** a step keeps its place in line while another step runs past waitMinutes (T7777) ([f39e1b9](https://github.com/teamrig/teamrig/commit/f39e1b98a376994d4802dc14647ef3db3f51d4c3)), closes [#3878](https://github.com/teamrig/teamrig/issues/3878)
+* **sessions:** a session runs in its launched tab when its record binds none (T7746) ([1926f83](https://github.com/teamrig/teamrig/commit/1926f8364cf0fbd61bb2c858c25b764cdcbf3911))
+* **sessions:** one reader decides a session's live tab for wake, open, sessions, idle pass and headroom (T7746) ([a603cc7](https://github.com/teamrig/teamrig/commit/a603cc7663f155c63977bd3fedbe70baf3e32f0c))
+
 ## [0.603.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.602.0...teamrig-v0.603.0) (2026-12-24)
 
 
