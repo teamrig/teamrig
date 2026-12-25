@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isRecord } from '../core/guards.ts';
 import type { Sleep } from '../core/lock.ts';
@@ -45,9 +45,11 @@ import {
   type TicketRequest,
   type WaitingOn,
   type Withdrawal,
+  SHARED_READ_MS,
 } from './host-lock.ts';
 import { MemoryGate, type MemoryGateConfig } from './memory-gate.ts';
 import type { LineRequest, ProcessRequest, RequestSource } from './process-request.ts';
+import { TicketReads } from './ticket-reads.ts';
 
 const PATH = '/kit/host.lock';
 const QUEUE = `${PATH}.queue`;
@@ -2794,6 +2796,98 @@ class WriteCountingFiles extends MemoryFiles {
     return [...this.counts].reduce((sum, [path, count]) => (path.endsWith(suffix) ? sum + count : sum), 0);
   }
 }
+
+/** Files in memory that count the reads of each path. */
+class ReadCountingFiles extends MemoryFiles {
+  private readonly counts = new Map<string, number>();
+
+  override async read(path: string): Promise<string | undefined> {
+    this.counts.set(normalisePath(path), this.readsOf(path) + 1);
+    return super.read(path);
+  }
+
+  readsOf(path: string): number {
+    return this.counts.get(normalisePath(path)) ?? 0;
+  }
+}
+
+describe('HostLock: steps of one process share their ticket reads (T7997)', () => {
+  /** Alpha's step: a p3 test, behind any earlier p1 ticket. */
+  const ALPHA = { ...REQUEST, priority: 3 };
+  const [bravo, bravoText] = bravoAt(1);
+
+  /** The host lock over `files` as one more step of this process sees it, its ids starting with `prefix`. */
+  function stepOver(files: Files, clock: FakeClock, prefix: string, ticketReads?: TicketReads, sleep: Sleep = clock.sleep): HostLock {
+    let ids = 0;
+    return new HostLock(PATH, TTL_MS, {
+      files,
+      clock,
+      sleep,
+      pid: ME,
+      zone: JERUSALEM,
+      alive: (running) => running === ME || running === OTHER,
+      newId: () => {
+        ids += 1;
+        return `${prefix}${ids}`;
+      },
+      admission: fixedAdmission(PIPELINE),
+      ...(ticketReads === undefined ? {} : { ticketReads }),
+    });
+  }
+
+  for (const [label, shares, expected] of [
+    ['once for all five while the read is young', true, 1],
+    ['five times with no shared reads', false, 5],
+  ] as const) {
+    it(`reads the ticket ahead of five waiting steps ${label}`, async () => {
+      const files = new ReadCountingFiles({ [bravo]: bravoText });
+      const clock = new FakeClock('2030-01-08T10:00:00Z');
+      const reads = shares ? new TicketReads(files, clock) : undefined;
+      for (const prefix of ['a', 'b', 'c', 'd', 'e']) {
+        const taking = await stepOver(files, clock, prefix, reads).acquire(prefix, 'heavy: test', 0, 30_000, () => undefined, { request: ALPHA });
+        assert.equal(taking.kind, 'busy');
+      }
+      assert.equal(files.readsOf(bravo), expected);
+    });
+  }
+
+  it('takes no turn on an old read: a step ahead raised since it holds this one back under the admit file', async () => {
+    const [path, low] = ticket(waiterOf('2030-01-08T10:00:00.000Z', { request: { ...REQUEST, priority: 5, needMb: 0, heavy: true, exclusive: false } }));
+    const raised = storedText(waiterOf('2030-01-08T10:00:00.000Z', { request: { ...REQUEST, priority: 0, needMb: 0, heavy: true, exclusive: false } }));
+    const files = new MemoryFiles({ [path]: low });
+    const clock = new FakeClock('2030-01-08T10:00:00Z');
+    const reads = new TicketReads(files, clock);
+    await reads.read(dirname(path), basename(path), SHARED_READ_MS);
+    await files.write(path, raised);
+    const taking = await stepOver(files, clock, 'a', reads).acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: ALPHA });
+    assert.equal(taking.kind === 'busy' && taking.holder.kind === 'queued' ? taking.holder.first.id : taking.kind, 'bravo');
+  });
+
+  it('keeps a ticket whose wait was written longer since the shared read, and removes one that ran out by a read of now', async () => {
+    for (const [now, stays] of [[bravoText, true], [storedText(waiterOf('2030-01-08T09:59:00.000Z', { expiresAt: '2030-01-08T09:59:30.000Z' })), false]] as const) {
+      const files = new MemoryFiles({ [bravo]: storedText(waiterOf('2030-01-08T09:59:00.000Z', { expiresAt: '2030-01-08T09:59:30.000Z' })) });
+      const clock = new FakeClock('2030-01-08T10:00:00Z');
+      const reads = new TicketReads(files, clock);
+      await reads.read(dirname(bravo), basename(bravo), SHARED_READ_MS);
+      await files.write(bravo, now);
+      await stepOver(files, clock, 'a', reads).acquire('alpha', 'heavy: test', 0, 30_000, () => undefined, { request: ALPHA });
+      assert.equal(files.get(bravo) !== undefined, stays);
+    }
+  });
+
+  it('stops a withdrawn step at its next look, though its ticket was read young', async () => {
+    const files = new MemoryFiles({ [bravo]: bravoText });
+    const clock = new FakeClock('2030-01-08T10:00:00Z');
+    const sleep: Sleep = async (ms) => {
+      for (const name of (await files.list(QUEUE)).filter((entry) => entry.endsWith('-a1.json'))) {
+        await files.remove(`${QUEUE}/${name}`);
+      }
+      await clock.sleep(ms);
+    };
+    const taking = await stepOver(files, clock, 'a', new TicketReads(files, clock), sleep).acquire('alpha', 'heavy: test', 5 * 60_000, 2_000, () => undefined, { request: ALPHA });
+    assert.deepEqual([taking.kind, clock.now()], ['withdrawn', Date.parse('2030-01-08T10:00:02Z')]);
+  });
+});
 
 describe('HostLock: a waiting step reads its request again (T4082)', () => {
   /** Alpha's step: a p3 test of T7, behind bravo's p1 ticket from 09:59. */
