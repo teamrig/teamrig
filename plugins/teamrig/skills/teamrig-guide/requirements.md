@@ -19,6 +19,12 @@ teamrig checks git, the AI CLI it runs in and Node.js itself, and says what is m
 - when `teamrig team create` sets up a team, as `WARN` lines before anything else;
 - in `teamrig doctor`, as `requirement` findings.
 
+A Node.js teamrig supports but older than its line's latest security release is a warning, never a refusal: teamrig
+runs on it, `teamrig install` prints it as `WARN` and goes on, and of the session starts only the lead's shows it, as
+one machine runs one Node.js. Each teamrig release carries the list of those security releases, so the check reads no
+network, and it says nothing of a Node.js line newer than that list. A Linux distribution may put a fix into an older
+version number: go by your distribution's notes there.
+
 The AI CLI's oldest version, how its running version is read and the command that updates it come from its adapter
 (the host steps' `version`); an AI CLI whose adapter declares none is not checked. Claude Code's is 2.1.139, read from
 `$AI_AGENT` (set since version 2.1.120). The check also reads the running Node.js and the PATH for git; the only

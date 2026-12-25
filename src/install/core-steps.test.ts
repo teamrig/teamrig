@@ -88,6 +88,7 @@ describe('shownByInstallSteps', () => {
     { kind: 'git-old', running: '2.20.0' },
     { kind: 'host-old', host: 'Claude Code', running: '1.0.0', minimum: '2.1.139', update: 'claude update' },
     { kind: 'node-old', running: '20.0.0' },
+    { kind: 'node-insecure', running: '24.6.0', fixed: '24.6.1', released: '2030-01-02' },
     { kind: 'check-failed', requirement: 'git', reason: 'timed out' },
     { kind: 'check-failed', requirement: 'Node.js', reason: 'timed out' },
     { kind: 'check-failed', requirement: 'the AI CLI', reason: 'timed out' },

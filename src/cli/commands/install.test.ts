@@ -314,6 +314,19 @@ describe('teamrig install', () => {
     assert.deepEqual(hooks.commands, EVERY_COMMAND);
   });
 
+  it('warns of a Node.js that misses security fixes and installs all the same, while a real gap beside it still fails (T7510)', async () => {
+    const insecure: RequirementProblem = { kind: 'node-insecure', running: '24.6.0', fixed: '24.6.1', released: '2030-01-02' };
+    const passed = await run(await machine(), ['--yes'], { problems: [insecure] });
+    assert.equal(passed.code, EXIT.ok, passed.stderr.join('\n'));
+    assert.deepEqual(passed.stdout.slice(0, 2), ['STEP prerequisites', '  UNCHANGED every prerequisite is met']);
+    assert.match(passed.stdout[2] ?? '', /^ {2}WARN Node\.js 24\.6\.0 misses the security fixes of 24\.6\.1 /u);
+    assert.equal(passed.stdout.at(-1), PASSED);
+    const failed = await run(await machine(), ['--yes'], { problems: [insecure, { kind: 'git-missing' }] });
+    assert.equal(failed.code, EXIT.failed);
+    assert.match(failed.stdout[1] ?? '', /^ {2}WARN Node\.js /u);
+    assert.match(failed.stdout[2] ?? '', /^ {2}FAILED git is not installed/u);
+  });
+
   it('fails the kit step where this version is not installed and the run names no release, stops there and says so last', async () => {
     const kit = await machine(false);
     const hooks = landing(kit);

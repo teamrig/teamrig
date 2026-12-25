@@ -3,7 +3,7 @@ import { KIT_NAME, resolveKitHome } from '../../core/home.ts';
 import { WRITE_SWITCH } from '../../core/settings-writers.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import { readKitCurrent, type KitSource } from '../../kit/kit-versions.ts';
-import { describeRequirement } from '../../requirements/requirements.ts';
+import { describeRequirement, isAdvice } from '../../requirements/requirements.ts';
 import { noPositionals, UsageError, type ParsedArgs } from '../args.ts';
 import { hostNameIfKnown, shippedHostNamed } from '../host.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
@@ -165,16 +165,16 @@ export function verdictLines(failed: readonly string[], write: boolean): readonl
   ];
 }
 
-/** What teamrig needs on the machine: each problem named with its fix; any one fails the step, which stops a writing run. */
+/** What teamrig needs on the machine: each problem named with its fix; any but an advice fails the step, which stops a writing run. */
 async function prerequisitesStep(runtime: CliRuntime): Promise<ExitCode> {
   runtime.out.stdout('STEP prerequisites');
   const problems = await runtime.requirements.problems();
-  if (problems.length === 0) {
+  const failed = problems.some((problem) => !isAdvice(problem));
+  if (!failed) {
     runtime.out.stdout('  UNCHANGED every prerequisite is met');
-    return EXIT.ok;
   }
-  problems.forEach((problem) => runtime.out.stdout(`  FAILED ${describeRequirement(problem, { command: KIT_NAME, host: hostNameIfKnown(runtime) })}`));
-  return EXIT.failed;
+  problems.forEach((problem) => runtime.out.stdout(`  ${isAdvice(problem) ? 'WARN' : 'FAILED'} ${describeRequirement(problem, { command: KIT_NAME, host: hostNameIfKnown(runtime) })}`));
+  return failed ? EXIT.failed : EXIT.ok;
 }
 
 /**

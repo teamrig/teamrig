@@ -45,6 +45,7 @@ import { gitSecrets } from '../secret-guard/secrets-git.ts';
 import type { GitHooks } from '../git-hooks/hooks-place.ts';
 import { GIT_POINTER } from '../setup/pointer-git.ts';
 import { HEAD_FILE_CHECKOUT } from '../statusline/head-file.ts';
+import { NODE_SECURITY } from '../requirements/node-security.ts';
 import { requirementsCheck } from '../requirements/requirements.ts';
 import { nodeShellRunner } from '../test-run/shell.ts';
 import { NODE_WORKTREE_FILES } from '../worktree/files.ts';
@@ -232,6 +233,7 @@ export async function nodeRuntimeOf(entry: NodeEntry, context: NodeProcessContex
       platform: process.platform,
       probe: NODE_PATH_PROBE,
       nodeVersion: process.versions.node,
+      nodeSecurity: NODE_SECURITY,
       gitVersion: gitVersionIn(GIT_MERGE, { cwd: () => cwd }),
       host: () => runningHostOf({ host, shippedHosts, env, platform: process.platform }),
     }),

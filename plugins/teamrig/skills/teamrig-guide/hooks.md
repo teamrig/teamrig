@@ -159,7 +159,7 @@ The injected context holds:
    not as variables; run git as one plain command from that folder, never with `cd` or `-C` into the shared
    checkout; start no PowerShell from Bash.
 11. **What teamrig lacks**: shown to the user only, once per Claude Code session, when git is not on the PATH or
-   Claude Code or Node.js is too old ([the requirements check](requirements.md#the-requirements-check)).
+   Claude Code or Node.js is too old, and to the lead only when Node.js misses security fixes ([the requirements check](requirements.md#the-requirements-check)).
 
 Claude Code shows a session a start context of at most 10,000 characters whole; a longer one it saves to a file and
 shows only its first 2 KB, so the team rules and the lines after them never reach the session. teamrig keeps the whole

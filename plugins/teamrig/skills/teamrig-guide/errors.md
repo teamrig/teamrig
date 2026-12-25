@@ -294,6 +294,7 @@ below), or with `open a new terminal` when teamrig cannot tell which one it is.
 | `git 2.30.2 is older than teamrig needs (2.36.0 or later): install a newer git from git-scm.com, then restart Claude Code.` | Install a newer git and make it the `git` on the PATH; below 2.36 the secret scan and checkout reads fail. |
 | `Claude Code 2.1.130 is older than teamrig needs (2.1.139 or later): run claude update, then restart Claude Code.` | Update the AI CLI the line names with the command it gives; the hooks do not run on an older one. Each AI CLI's adapter declares its own oldest version. |
 | `Node.js 20.11.1 is older than teamrig supports (22.18.0 or later): install the current LTS from nodejs.org, then restart Claude Code.` | Install a newer Node.js and make it the `node` on the PATH. |
+| `Node.js 24.10.0 misses the security fixes of 24.24.0 (2026-12-07): let running turns and queued steps end, install Node.js 24.24.0 or a later release of its line from nodejs.org, then restart Claude Code.` | A warning: teamrig runs all the same. Once nothing is running, install the version it names, or a later one of the same major, and restart your AI CLI. |
 | `The teamrig check for git failed (<reason>).` | The check itself failed; the rest still ran. Run `teamrig doctor` again, and report the reason to the lead if it stays. |
 
 ## A blocked tool call
