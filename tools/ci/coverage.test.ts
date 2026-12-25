@@ -8,9 +8,11 @@ import {
   CHILD_COVERAGE_PRELOAD,
   SLOWEST_REPORTER,
   coverageFindings,
+  coverageGaps,
   coverageOptions,
   coverageRun,
   coverageTotals,
+  DEFAULT_GAP_FILES,
   DEFAULT_SUITE_IDLE_SECONDS,
   NO_COVERAGE_REPORT,
   parseLcov,
@@ -210,12 +212,50 @@ describe('suiteWorkers', () => {
 
 describe('coverageOptions', () => {
   it('reads a shared host with no option, and --alone as the machine to itself (T5027)', () => {
-    assert.deepEqual(coverageOptions([]), { kind: 'options', host: 'shared' });
-    assert.deepEqual(coverageOptions(['--alone']), { kind: 'options', host: 'alone' });
+    assert.deepEqual(coverageOptions([]), { kind: 'options', host: 'shared', gaps: DEFAULT_GAP_FILES });
+    assert.deepEqual(coverageOptions(['--alone']), { kind: 'options', host: 'alone', gaps: DEFAULT_GAP_FILES });
   });
 
   it('names the first option it does not know', () => {
     assert.deepEqual(coverageOptions(['--alone', '--fix', '--more']), { kind: 'unknown', option: '--fix' });
+  });
+
+  it('reads --gaps <n> in any place, 0 included, as how many files a passing run lists (T7809)', () => {
+    assert.deepEqual(coverageOptions(['--gaps', '400', '--alone']), { kind: 'options', host: 'alone', gaps: 400 });
+    assert.deepEqual(coverageOptions(['--gaps', '0']), { kind: 'options', host: 'shared', gaps: 0 });
+  });
+
+  it('refuses --gaps with no whole number after it, naming what it got', () => {
+    assert.deepEqual(coverageOptions(['--gaps']), { kind: 'invalid', problem: '--gaps takes a whole number of files, not nothing' });
+    assert.deepEqual(coverageOptions(['--gaps', '-3']), { kind: 'invalid', problem: '--gaps takes a whole number of files, not "-3"' });
+    assert.deepEqual(coverageOptions(['--gaps', '--alone']), { kind: 'invalid', problem: '--gaps takes a whole number of files, not "--alone"' });
+  });
+});
+
+describe('coverageGaps', () => {
+  const listing = ['src/a.ts', 'src/b.ts', 'src/c.ts', 'src/full.ts', 'src/testing/fake.ts'];
+
+  it('ranks the measured source files by uncovered lines and branches, most first, ties by path (T7809)', () => {
+    const report = [file('src/a.ts', 95, 95), file('src/b.ts', 90, 100), file('src/c.ts', 99, 89, 97), file('src/full.ts', 100), file('src/testing/fake.ts', 10)];
+    assert.deepEqual(coverageGaps(run(report, listing), POLICY, 10), [
+      'src/c.ts: 1 lines, 11 branches, 3 functions uncovered (lines 99%, branches 89%, functions 97%)',
+      'src/a.ts: 5 lines, 5 branches, 0 functions uncovered (lines 95%, branches 95%, functions 100%)',
+      'src/b.ts: 10 lines, 0 branches, 0 functions uncovered (lines 90%, branches 100%, functions 100%)',
+    ]);
+  });
+
+  it('lists at most the limit, and none at 0', () => {
+    const report = [file('src/a.ts', 95), file('src/b.ts', 90)];
+    assert.deepEqual(coverageGaps(run(report, listing), POLICY, 1), ['src/b.ts: 10 lines, 0 branches, 0 functions uncovered (lines 90%, branches 100%, functions 100%)']);
+    assert.deepEqual(coverageGaps(run(report, listing), POLICY, 0), []);
+  });
+
+  it('lists a file missing only functions, which ranks after any line or branch gap', () => {
+    const report = [file('src/a.ts', 100, 100, 99), file('src/b.ts', 99)];
+    assert.deepEqual(
+      coverageGaps(run(report, listing), POLICY, 10).map((line) => line.split(':')[0]),
+      ['src/b.ts', 'src/a.ts'],
+    );
   });
 });
 
