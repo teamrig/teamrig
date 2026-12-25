@@ -7042,9 +7042,14 @@ Moves which kept version the kit home names current; hosts run it once their hoo
 version is pinned, so a session start of a newer plugin leaves it current; `--latest` moves to the newest kept version
 and clears the pin. Then it writes the kit launcher of the version it moved to (`<kit home>/bin/teamrig.mjs`), so
 `teamrig` on your PATH runs that version; it fails, saying why, when that version's copy holds no launcher it can
-write. With `--yes` it adds `kit use:` lines to the restore log (`<kit home>/restore/restore.log`): the move and its
-pin, the launcher it wrote or could not write, or why it refused, so the log tells your move from a session start's
-`kit:` lines. Without `--yes` it shows the move and writes nothing. Only you write it, in your terminal or by
+write. Last, for each host whose hook lines run that launcher and whose hooks file holds this kit home's lines, it has
+the version it moved to run its own `setup hooks`, so no line names a guard or flag that version does not know: your
+own handlers stay, the old file is kept in `backups`, and no hooks file is created. The host may ask you to trust the
+rewritten lines; a `NOTE` line says how. A hooks file it cannot rewrite does not stop the move: a `NOTE` says why and
+which `teamrig setup hooks` line mends it, and the exit code is 1. With `--yes` it adds `kit use:` lines to the
+restore log (`<kit home>/restore/restore.log`): the move and its pin, the launcher and each hooks file it wrote or
+could not write, or why it refused, so the log tells your move from a session start's `kit:` lines. Without `--yes`
+it shows the move and each hooks file's changes, and writes nothing. Only you write it, in your terminal or by
 typing `/teamrig`: it names the code behind every host's guards once their hooks point there, so an agent's tool call
 is refused. It waits up to 30 s while a session start copies a release, and is `REFUSED` past that: `another teamrig
 process holds the kit install lock (a session start copying a release); retry`.
@@ -7052,7 +7057,7 @@ process holds the kit install lock (a session start copying a release); retry`.
 Flags:
 
 - `--latest`: the newest kept version, in place of a named one.
-- `--yes`: write the move; without it, only show it.
+- `--yes`: write the move and the hooks files; without it, only show them.
 
 Example:
 
@@ -7065,6 +7070,7 @@ Output:
 ```text
 WROTE current 0.502.1 (was 0.503.0), pinned: a session start of a newer plugin leaves it in use until teamrig kit use --latest
 WROTE /srv/ada/.teamrig/bin/teamrig.mjs: the kit launcher of teamrig 0.502.1
+WROTE <the host's hooks file>: inserted 0, unchanged 21, changed 1, removed 0; the old file is at /srv/ada/.teamrig/backups/<host>-hooks.json
 ```
 
 It is `REFUSED` for a version that is not kept (it names the kept ones), one whose files no longer match its

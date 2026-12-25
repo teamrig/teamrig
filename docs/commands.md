@@ -171,8 +171,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       their hooks point at the kit home), refusing one whose files no longer match its integrity list; a named
       version is pinned, so a newer plugin's session start leaves it current, and --latest moves to the newest
       kept one and clears the pin; then it writes the kit launcher of the version it moved to, so teamrig on
-      PATH runs that version; without --yes it shows the move and writes nothing; only the person writes
-      it, never an agent's tool call; it waits up to 30 s for a session start's copy and is refused past that
+      PATH runs that version, and has that version's setup hooks rewrite each hooks file whose lines run the
+      launcher (exit 1 when one cannot be, the move made); without --yes it shows both and writes nothing; only
+      the person writes it, never an agent's tool call; it waits up to 30 s for a session start's copy and is
+      refused past that
   kit prune [--yes]            removes the kept versions past the rollback window (all but the current one,
       the newest newer one and the two before it) and what stopped installs left; without --yes it names
       them and removes nothing; one a running process holds stays for the next prune (exit 1)
