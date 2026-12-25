@@ -2937,7 +2937,8 @@ Flags:
   open decisions or approvals; the rest read it at their next prompt, and when none of them acts on it the line wakes
   no one. A blocker named to `all` so wakes one tab, not the whole team. A finished task wakes no one, so set a task's status before the line that says
   it is done.
-- `--wake-by <time>`: wakes each receiver at that time instead (`HH:MM` on the team's clock, or `YYYY-MM-DD HH:MM`),
+- `--wake-by <time>`: wakes each receiver at that time instead (`HH:MM`, its next occurrence on the team's clock, so
+  tomorrow's once today's is past, or `YYYY-MM-DD HH:MM`),
   and only if it has not seen the line by then: a receiver that read it, or was shown it at a prompt or a tool
   call's end, before the time is not woken. One idle at its prompt then is woken at its tab's next wake check, one busy in a
   turn is shown the line at its next tool call's end, and a closed one is reopened at the first idle pass after it,
@@ -2953,8 +2954,8 @@ you, or a line any receiving team's secret patterns refuse is `REFUSED` (exit 2)
 or `--wake-by`, so is a group sent by a session that leads no one, and a session of another team unless you lead
 your team and it sits on a team below yours, leads its own team, or is named in your team's `roles` (deliveryOwner,
 securityReviewer), since a wake spends that team's budget line: post the line without the flag instead. Both flags
-together, a `--wake-by` time that is not a time, and one already past are usage errors (exit 64): send a line due now
-with `--wake now`.
+together, a `--wake-by` time that is not a time, and a day and time already past are usage errors (exit 64): send a
+line due now with `--wake now`.
 
 Example, on a team `shop` whose one sub-lead is `web`:
 
@@ -5710,7 +5711,7 @@ notices fire again at the new time, and the session met and those joining, but t
 Flags:
 
 - `--in <n>m|<n>h`: from now, at most a day.
-- `--at <time>`: a time ahead, on the team's clock unless marked.
+- `--at <time>`: a time ahead, on the team's clock unless marked; a bare `HH:MM` is its next occurrence.
 - `--tomorrow`: the daily meeting only: the open cards wait for the next daily meeting.
 - `--note "<why>"`: with a meeting id only, one line kept after the part-held note.
 - `--owner-left`: postpones a meeting that is on although the owner prompted in its tab under
@@ -5760,8 +5761,8 @@ each, written under a lock; a finished one stays 8 days.
 Flags:
 
 - `--meets <id|name|team/id>`: the session met; at its time the meeting starts in that session's tab. A `team/id` of a team below the caller's, such as a sub-team's worker, books it in that team's schedule, where its tab and status line see it; only the caller's own lead may, with no `--tasks` (they are the caller's register's).
-- `--at <time>`: when it starts, ahead of now: a time on the team's clock (`14:00`, `"2030-01-10 09:00"`) or an
-  ISO time with its zone.
+- `--at <time>`: when it starts, ahead of now: a time on the team's clock (`14:00`, its next occurrence, or
+  `"2030-01-10 09:00"`) or an ISO time with its zone.
 - `--about "<one line>"`: what it settles, one line of plain text of at most 200 characters, with no control
   character or invisible format character such as a bidi mark or a zero-width space (its title leads the status line of every tab of the meeting); a lone zero-width joiner or non-joiner inside a word or an emoji sequence, as Persian, Hindi and joined emoji write them, passes; the brief holds the rest.
 - `--minutes <n>`: how long, 1 to 480; 30 by default. A scheduled meeting past its slot lists as missed.

@@ -129,6 +129,16 @@ describe('runCli: meeting schedule', () => {
     assert.equal(second.stdout.length, 1, 'the caller is the only session it meets, so no line goes');
   });
 
+  it('books and moves to the next occurrence of a bare time already past today (T7121)', async () => {
+    const kit = await team();
+    const made = await kit.run(['meeting', 'schedule', '--meets', 'alpha', '--at', '09:00', '--about', 'the pane', '--session', 'lead']);
+    assert.equal(made.code, EXIT.ok, made.stderr.join('\n'));
+    assert.equal(made.stdout[0], 'SCHEDULED M1 scheduled, Wed 01-09 09:00 UTC, 30 min, alpha | the pane');
+    const moved = await kit.run(['meeting', 'move', 'M1', '--at', '08:00', '--session', 'lead']);
+    assert.equal(moved.code, EXIT.ok, moved.stderr.join('\n'));
+    assert.match(moved.stdout[0] ?? '', /Wed 01-09 08:00 UTC/);
+  });
+
   it('refuses a session that is neither the lead nor the session met', async () => {
     const kit = await team();
     const result = await kit.run([...BOOK, '--session', 'bravo']);
@@ -352,6 +362,14 @@ describe('runCli: meeting postpone <id> (T2775)', () => {
     assert.equal((await stored(kit, 'M1'))?.notifiedAt, null);
     const lines = await inboxOf(kit, 'alpha');
     assert.ok(lines.some((line) => line.endsWith('Meeting M1 with the owner postponed: Tue 01-08 12:00 UTC (30 min) with alpha: the release plan')), lines.join('\n'));
+  });
+
+  it('postpones to the next occurrence of a bare time already past today (T7121)', async () => {
+    const kit = await team();
+    await booked(kit, '--session', 'lead');
+    const postponed = await kit.run(['meeting', 'postpone', 'M1', '--at', '09:00', '--session', 'lead']);
+    assert.equal(postponed.code, EXIT.ok, postponed.stderr.join('\n'));
+    assert.equal(postponed.stdout[0], 'POSTPONED M1 scheduled, Wed 01-09 09:00 UTC, 30 min, alpha | the release plan');
   });
 
   it('takes a started meeting back to scheduled with only its open tasks and a note of the part held, its spotlight lifted', async () => {

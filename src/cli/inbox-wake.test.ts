@@ -340,6 +340,15 @@ describe('teamrig inbox add --wake-by', () => {
     assert.equal(askOf(kit, 'web', 'front'), formatWakeAsk({ from: 'app/lead', text: 'new icons', at: NOW, by }));
   });
 
+  it('reads a bare time already past today as the next one, tomorrow (T7121)', async () => {
+    const kit = await treeHarness(LED);
+    const result = await kit.run(['inbox', 'add', '--to', 'bravo', '--text', 'hi', '--wake-by', '09:00', '--session', 'alpha']);
+    assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+    assert.match(result.stdout[1] ?? '', /^WAKES bravo at 01-09 09:00 UTC if it has not seen the line by then/);
+    const by = { at: Date.parse('2030-01-09T09:00:00Z'), line: lineHash('- 2030-01-08 10:00 alpha: hi') };
+    assert.equal(askOf(kit, 'app', 'bravo'), formatWakeAsk({ from: 'alpha', text: 'hi', at: NOW, by }));
+  });
+
   it('costs the wake at its time: a tab warm now is cold by then', async () => {
     const kit = await treeHarness(LED);
     await kit.run(['inbox', 'read', '--session', 'bravo'], { env: { CLAUDE_CODE_SESSION_ID: BRAVO_TAB } });
@@ -351,15 +360,15 @@ describe('teamrig inbox add --wake-by', () => {
     assert.match(later.stdout[1] ?? '', /at 16:30 UTC .*: at least about 210k W for the first call, cold; whole turns usually cost more,/);
   });
 
-  it('refuses it beside --wake now, a time already past and one it cannot read, before posting', async () => {
+  it('refuses it beside --wake now, a day and time already past and one it cannot read, before posting', async () => {
     const kit = await treeHarness(LED);
     const add = (...wake: string[]) => kit.run(['inbox', 'add', '--to', 'bravo', '--text', 'hi', ...wake, '--session', 'alpha']);
     const both = await add('--wake', 'now', '--wake-by', '16:30');
     assert.equal(both.code, EXIT.usage);
     assert.match(both.stderr.join('\n'), /--wake now and --wake-by are one or the other: --wake now wakes each receiver at once, --wake-by at a time/);
-    const past = await add('--wake-by', '09:00');
+    const past = await add('--wake-by', '2030-01-08 09:00');
     assert.equal(past.code, EXIT.usage);
-    assert.match(past.stderr.join('\n'), /--wake-by "09:00" is past \(01-08 09:00 UTC\); --wake now wakes each receiver at once/);
+    assert.match(past.stderr.join('\n'), /--wake-by "2030-01-08 09:00" is past \(01-08 09:00 UTC\); --wake now wakes each receiver at once/);
     const unread = await add('--wake-by', 'soon');
     assert.equal(unread.code, EXIT.usage);
     assert.match(unread.stderr.join('\n'), /--wake-by "soon" is not a time/);

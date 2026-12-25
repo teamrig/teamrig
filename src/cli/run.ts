@@ -1100,8 +1100,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       many receivers it wakes only the blocker's owner and the owners of work it waits on, the rest read
       it at their prompt; a --wake now line that says "No reply needed" and asks nothing else (no Ask:,
       verdict or order to the receiver) posts with no wake and a NOTE, unless it names a blocker
-      --wake-by <time>: wakes each receiver at that time instead, only if it has not seen the line by
-      then and its tab is idle; the same gate
+      --wake-by <time>: wakes each receiver at that time instead (HH:MM is the next one), only if it has
+      not seen the line by then and its tab is idle; the same gate
       --from host:<job>: a line from a host scheduled job, which runs as no session: no --session,
       sessions of the team by id or name only, no wake; ~/.teamrig/bin/inbox-add.mjs runs it
   replies [--all] [--session <id|name>]   the replies you owe on the team's trackers, apart from your task
