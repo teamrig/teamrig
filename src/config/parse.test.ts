@@ -53,7 +53,7 @@ describe('parseConfig', () => {
     assert.deepEqual(config.budget, DEFAULT_BUDGET);
     assert.deepEqual(config.delivery, {
       schedule: {},
-      queue: { lockTtlMinutes: 150, maxRunMinutes: 45, smallMaxRunMinutes: 10, waitMinutes: 60, memorySampleSeconds: 15, memoryFloorMb: 4096, smallReserveMb: 2048, heavyReserveMb: 2048, admission: 'pipeline', agingMinutes: 15, memoryPassMinutes: 15, perSessionRunning: 2, maxHeavyParallel: 2, maxSmallParallel: 4, heavyIdleCpuPct: 25, allCoreKinds: ['test', 'push', 'merge', 'ship'], waitOnAfter: true, afterAlertMinutes: 120 },
+      queue: { lockTtlMinutes: 150, maxRunMinutes: 45, smallMaxRunMinutes: 10, waitMinutes: 60, memorySampleSeconds: 15, memoryFloorMb: 4096, smallReserveMb: 2048, heavyReserveMb: 2048, admission: 'pipeline', agingMinutes: 15, memoryPassMinutes: 15, perSessionRunning: 2, maxHeavyParallel: 2, maxSmallParallel: 4, heavyIdleCpuPct: 25, allCoreKinds: ['test', 'push', 'merge', 'ship'], waitOnAfter: true, afterAlertMinutes: 120, holdAlertFactor: 3 },
       wait: { pollSeconds: 30, maxMinutes: 60 },
       checkTimeoutSeconds: 20,
       passEnv: [],
@@ -1321,7 +1321,7 @@ describe('parseConfig', () => {
   it('keeps the delivery folder, host lock and queued step limits', () => {
     const delivery = {
       dir: 'data/deploys',
-      queue: { lockPath: 'data/deploys/host.lock', lockTtlMinutes: 90, maxRunMinutes: 80, smallMaxRunMinutes: 80, waitMinutes: 0, memorySampleSeconds: 0, memoryFloorMb: 0, smallReserveMb: 512, heavyReserveMb: 1024, admission: 'serial', agingMinutes: 0, memoryPassMinutes: 0, perSessionRunning: 0, maxHeavyParallel: 3, maxSmallParallel: 6, heavyIdleCpuPct: 0, allCoreKinds: [], waitOnAfter: false, afterAlertMinutes: 45 },
+      queue: { lockPath: 'data/deploys/host.lock', lockTtlMinutes: 90, maxRunMinutes: 80, smallMaxRunMinutes: 80, waitMinutes: 0, memorySampleSeconds: 0, memoryFloorMb: 0, smallReserveMb: 512, heavyReserveMb: 1024, admission: 'serial', agingMinutes: 0, memoryPassMinutes: 0, perSessionRunning: 0, maxHeavyParallel: 3, maxSmallParallel: 6, heavyIdleCpuPct: 0, allCoreKinds: [], waitOnAfter: false, afterAlertMinutes: 45, holdAlertFactor: 5 },
       wait: { pollSeconds: 5, maxMinutes: 0 },
       checkTimeoutSeconds: 45,
       passEnv: ['NPM_TOKEN', 'gh_token'],
@@ -1418,6 +1418,16 @@ describe('parseConfig', () => {
     assert.deepEqual(paths(bad.issues), ['delivery.queue.waitOnAfter', 'delivery.queue.afterAlertMinutes']);
     assert.equal(bad.config.delivery.queue.waitOnAfter, true);
     assert.equal(bad.config.delivery.queue.afterAlertMinutes, 120);
+  });
+
+  it('reads how many times its usual time a step may hold the host before the lead is told, 0 never telling', () => {
+    const queueOf = (holdAlertFactor: unknown): ReturnType<typeof parseConfig> => parseConfig({ ...ROSTER, delivery: { queue: { holdAlertFactor } } });
+    const off = queueOf(0);
+    assert.deepEqual([off.issues, off.config.delivery.queue.holdAlertFactor], [[], 0]);
+    for (const bad of [-1, 101, 1.5, 'often']) {
+      const read = queueOf(bad);
+      assert.deepEqual([paths(read.issues), read.config.delivery.queue.holdAlertFactor], [['delivery.queue.holdAlertFactor'], 3]);
+    }
   });
 
   it('fits the default small step limit to a short step limit without an issue', () => {
@@ -1685,7 +1695,7 @@ describe('parseConfig', () => {
     assert.equal(issues.find((issue) => issue.path === 'delivery.queue.admission')?.message, 'expected one of pipeline, serial (got "fifo")');
     assert.deepEqual(config.delivery, {
       schedule: {},
-      queue: { lockTtlMinutes: 150, maxRunMinutes: 45, smallMaxRunMinutes: 10, waitMinutes: 60, memorySampleSeconds: 15, memoryFloorMb: 4096, smallReserveMb: 2048, heavyReserveMb: 2048, admission: 'pipeline', agingMinutes: 15, memoryPassMinutes: 15, perSessionRunning: 2, maxHeavyParallel: 2, maxSmallParallel: 4, heavyIdleCpuPct: 25, allCoreKinds: ['test', 'push', 'merge', 'ship'], waitOnAfter: true, afterAlertMinutes: 120 },
+      queue: { lockTtlMinutes: 150, maxRunMinutes: 45, smallMaxRunMinutes: 10, waitMinutes: 60, memorySampleSeconds: 15, memoryFloorMb: 4096, smallReserveMb: 2048, heavyReserveMb: 2048, admission: 'pipeline', agingMinutes: 15, memoryPassMinutes: 15, perSessionRunning: 2, maxHeavyParallel: 2, maxSmallParallel: 4, heavyIdleCpuPct: 25, allCoreKinds: ['test', 'push', 'merge', 'ship'], waitOnAfter: true, afterAlertMinutes: 120, holdAlertFactor: 3 },
       wait: { pollSeconds: 30, maxMinutes: 60 },
       checkTimeoutSeconds: 20,
       passEnv: [],

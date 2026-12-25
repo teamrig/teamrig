@@ -272,6 +272,7 @@ const LIMIT_PATHS: { readonly [Name in keyof typeof CONFIG_LIMITS]: string } = {
   queueMaxSmallParallel: 'delivery.queue.maxSmallParallel',
   queueHeavyIdleCpuPct: 'delivery.queue.heavyIdleCpuPct',
   queueAfterAlertMinutes: 'delivery.queue.afterAlertMinutes',
+  queueHoldAlertFactor: 'delivery.queue.holdAlertFactor',
   headroomSessionMb: 'open.headroom.sessionMb',
   headroomCommitMaxPct: 'open.headroom.commitMaxPct',
   headroomCloseIdleMinutes: 'open.headroom.closeIdleMinutes',

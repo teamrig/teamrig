@@ -1442,6 +1442,8 @@ export interface QueueConfig {
   readonly waitOnAfter: boolean;
   /** A step waiting on the tasks it follows alerts the lead once after this many minutes, and waits on: it is never refused for time. */
   readonly afterAlertMinutes: number;
+  /** A step holding the whole host for this many times the usual run time of its kind, and at least 10 minutes, alerts the lead once and runs on; 0 never alerts. */
+  readonly holdAlertFactor: number;
 }
 
 /** How a delivery step waits. */

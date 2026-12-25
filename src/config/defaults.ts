@@ -599,6 +599,7 @@ export const DEFAULT_QUEUE: QueueConfig = {
   allCoreKinds: ['test', 'push', 'merge', 'ship'],
   waitOnAfter: true,
   afterAlertMinutes: 120,
+  holdAlertFactor: 3,
 };
 
 /** A waiting delivery step looks again every 30 seconds; a deploy step waits up to an hour for freezes and the host lock. */

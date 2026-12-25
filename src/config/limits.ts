@@ -149,6 +149,7 @@ export const CONFIG_LIMITS = {
   queueMaxSmallParallel: { min: 1, max: 64 },
   queueHeavyIdleCpuPct: { min: 0, max: 100 },
   queueAfterAlertMinutes: { min: 1, max: 10_080 },
+  queueHoldAlertFactor: { min: 0, max: 100 },
   headroomSessionMb: { min: 100, max: 65_536 },
   headroomCommitMaxPct: { min: 50, max: 100 },
   // The owner's own trade-off: a short close frees memory sooner but reopens tabs that only wait on a build (#3768).

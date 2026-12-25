@@ -1127,6 +1127,13 @@
               "minimum": 1,
               "maximum": 10080,
               "default": 120
+            },
+            "holdAlertFactor": {
+              "description": "A step holding the whole host for this many times the usual run time of its kind, and at least 10 minutes, alerts the lead once and runs on until its own limit. The usual time is the median of the kind's last passed runs; a kind with fewer than 3 has none and never alerts. Time a merge spends with its share set aside does not count. 0 never alerts.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100,
+              "default": 3
             }
           }
         },

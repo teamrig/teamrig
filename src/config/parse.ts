@@ -1826,6 +1826,7 @@ function parseQueue(read: ConfigReader, raw: JsonRecord): QueueConfig {
     allCoreKinds: read.list(raw, 'allCoreKinds', path, DEFAULT_QUEUE.allCoreKinds, stepKind, STEP_KINDS.length),
     waitOnAfter: read.boolean(raw, 'waitOnAfter', path, DEFAULT_QUEUE.waitOnAfter),
     afterAlertMinutes: read.integer(raw, 'afterAlertMinutes', path, DEFAULT_QUEUE.afterAlertMinutes, CONFIG_LIMITS.queueAfterAlertMinutes),
+    holdAlertFactor: read.integer(raw, 'holdAlertFactor', path, DEFAULT_QUEUE.holdAlertFactor, CONFIG_LIMITS.queueHoldAlertFactor),
   };
 }
 
