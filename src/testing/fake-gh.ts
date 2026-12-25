@@ -64,7 +64,7 @@ import { MENTION_PAGE_SIZE } from '../issues/scan-caps.ts';
 import { nodesOf } from '../adapters/connectors/github/issues.ts';
 import { FAKE_VIEWER } from './fake-issue-host.ts';
 import type { PullMark } from '../issues/thread-read.ts';
-import { BRANCH_PULLS_QUERY, HEAD_VARIABLES, ISSUE_FIELDS_QUERY, ISSUE_LINKS_QUERY, ISSUE_PAGE_SIZE, LIST_QUERIES, OPEN_PULLS_QUERY, PULL_PAGE_SIZE, PULL_REQUESTS_QUERY, RAW_FIELD, TIMELINE_EVENTS } from '../adapters/connectors/github/queries.ts';
+import { BRANCH_PULLS_QUERY, HEAD_VARIABLES, ISSUE_FIELDS_QUERY, ISSUE_LINKS_QUERY, ISSUE_PAGE_SIZE, LIST_QUERIES, OPEN_PULLS_QUERY, OWN_ISSUE_QUERY, PULL_PAGE_SIZE, PULL_REQUESTS_QUERY, RAW_FIELD, TIMELINE_EVENTS } from '../adapters/connectors/github/queries.ts';
 
 /** A security advisory as FakeGh.holdsAdvisories keeps it: its id, state, summary and who collaborates on it. */
 export interface FakeAdvisory {
@@ -453,6 +453,11 @@ export function ghRepoOf(args: readonly string[]): string {
   return owner === undefined || name === undefined ? '' : `${owner}/${name}`;
 }
 
+/** What a read of one issue alone prints for `issue` (as ghIssue builds it), which GitHub keeps in `repo` now. */
+export function ownIssueAnswer(repo: string, issue: JsonRecord): GhResult {
+  return { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify({ data: { resource: { __typename: 'Issue', ...issue, repository: { nameWithOwner: repo } } } }), stderr: '' };
+}
+
 /** What GitHub answers for a repository the reader cannot see, as gh prints it. */
 function notVisible(repo: string): GhResult {
   const message = `Could not resolve to a Repository with the name '${repo}'.`;
@@ -577,6 +582,8 @@ export class FakeGh implements GhRunner {
   private readonly commits = new Map<string, JsonRecord>();
   private readonly postFailures = new Map<string, GhResult>();
   private readonly files = new Map<string, readonly FakePullFile[]>();
+  /** By `owner/name#n`: what a read of that issue alone ends as, whatever its repository holds. */
+  private readonly ownReads = new Map<string, GhResult>();
   /** Set by `pages`; else each query's own page size. */
   private pageSize: number | undefined;
   /** Set by `capsEvents`: the timeline events one answer to an issue list holds. */
@@ -676,6 +683,12 @@ export class FakeGh implements GhRunner {
   /** From now on, every run for `repo` ends as given, whatever it holds. */
   answers(repo: string, result: GhResult): this {
     this.canned.set(repo, result);
+    return this;
+  }
+
+  /** From now on, a read of the issue `number` of `repo` alone (OWN_ISSUE_QUERY) ends as given, while the lists still answer. */
+  answersOwnIssue(repo: string, number: number, result: GhResult): this {
+    this.ownReads.set(`${repo}#${number}`, result);
     return this;
   }
 
@@ -999,12 +1012,15 @@ export class FakeGh implements GhRunner {
     if (isSubIssueRemove(request.args)) {
       return this.writeFailure ?? this.unlink(request.args);
     }
+    const query = fieldOf(request.args, 'query');
+    if (query === OWN_ISSUE_QUERY) {
+      return this.ownIssueRead(fieldOf(request.args, 'url') ?? '');
+    }
     const repo = ghRepoOf(request.args);
     const canned = this.canned.get(repo);
     if (canned !== undefined) {
       return canned;
     }
-    const query = fieldOf(request.args, 'query');
     if (query === BRANCH_PULLS_QUERY) {
       return this.branchPullsRead(repo, request.args);
     }
@@ -1045,6 +1061,25 @@ export class FakeGh implements GhRunner {
     const pageInfo = { hasNextPage: offset + nodes.length < held.length, endCursor: nodes.length === 0 ? null : String(offset + nodes.length) };
     const connection = pulled ? 'pullRequests' : 'issues';
     return { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify({ data: { repository: { [connection]: { pageInfo, nodes } } } }), stderr: '' };
+  }
+
+  /**
+   * A read of one issue by its page's URL (T7793): the held issue with its repository, its timeline events within the
+   * cap of one answer; a held pull request answers its type alone, and a number the repository does not hold none.
+   */
+  private ownIssueRead(url: string): GhResult {
+    const [, repo = '', number = ''] = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\/(\d+)$/u.exec(url) ?? [];
+    const set = this.ownReads.get(`${repo}#${number}`) ?? this.canned.get(repo);
+    if (set !== undefined) {
+      return set;
+    }
+    const isAsked = (item: JsonRecord): boolean => item['number'] === Number(number);
+    const [issue] = eventsWithin((this.issues.get(repo) ?? []).filter(isAsked), this.eventCap);
+    if (issue !== undefined) {
+      return ownIssueAnswer(repo, issue);
+    }
+    const resource = (this.pulls.get(repo) ?? []).some(isAsked) ? { __typename: 'PullRequest' } : null;
+    return { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify({ data: { resource } }), stderr: '' };
   }
 
   /**

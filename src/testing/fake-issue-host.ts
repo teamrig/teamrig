@@ -1,4 +1,4 @@
-import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type CommentEdits, type HostPostedComment, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type IssueTransfers, type HostTransfer, type LabelNaming, type ThreadReads, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
+import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostIssueRead, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type CommentEdits, type HostPostedComment, type IssueDraft, type IssueHost, type IssueQuery, type IssueReads, type IssueReopen, type IssueSearch, type IssueTarget, type IssueTransfers, type HostTransfer, type LabelNaming, type ThreadReads, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
 import type { FieldValue, HostField, HostFieldRead, IssueFields } from '../issues/fields.ts';
 import type { HostIssue, IssueComment, IssueThread, LinkedIssue } from '../issues/issue.ts';
 import { isInsideAuthor, isOurAuthor } from '../sync/trust.ts';
@@ -806,6 +806,31 @@ export class FakeIssueHost implements IssueHost {
   /** From now on, it reads no repository's name now, as a tracker without the renames capability has none. */
   withoutRenames(): this {
     delete this.renames;
+    return this;
+  }
+
+  /** Each issue read alone, in order. */
+  readonly ownReads: IssueTarget[] = [];
+  private readonly ownEnds = new Map<string, HostIssueRead>();
+  /** A read of one issue alone: what a test set for it, else the listed issue, else failed as one the host does not show. */
+  issueReads?: IssueReads = {
+    issueRead: (target: IssueTarget): Promise<HostIssueRead> => {
+      this.ownReads.push(target);
+      const issue = this.listed.find((one) => one.repo === target.repo && one.number === target.number);
+      const held: HostIssueRead = issue === undefined ? { kind: 'failed', reason: `the test host shows no issue ${targetText(target)}` } : { kind: 'read', issue };
+      return Promise.resolve(this.ownEnds.get(targetText(target)) ?? held);
+    },
+  };
+
+  /** From now on, a read of the issue `target` alone ends as `end`, whatever its list gives. */
+  readsOwnIssue(target: IssueTarget, end: HostIssueRead): this {
+    this.ownEnds.set(targetText(target), end);
+    return this;
+  }
+
+  /** From now on, it reads no issue alone, as a tracker without the issueReads capability. */
+  withoutIssueReads(): this {
+    delete this.issueReads;
     return this;
   }
 
