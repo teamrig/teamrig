@@ -7,12 +7,29 @@ import { linesOf, withoutCodeBlocks } from './visible-code.ts';
  */
 const TAG_FLAGS = /\u{1f3f4}\u{e0067}\u{e0062}(?:\u{e0065}\u{e006e}\u{e0067}|\u{e0073}\u{e0063}\u{e0074}|\u{e0077}\u{e006c}\u{e0073})\u{e007f}/gu;
 
+/** A variation selector, the ones a script keeps for itself too. */
+const SELECTOR = '[\\ufe00-\\ufe0f\\u{e0100}-\\u{e01ef}\\u180b-\\u180d\\u180f]';
+/** Each kind of character Unicode lists variants for, with the selectors it takes. */
+const DRAWN_VARIANTS = [
+  // An emoji in colour or as text; a digit is one only in a keycap.
+  '(?<=(?![0-9#*])\\p{Emoji})[\\ufe0e\\ufe0f]',
+  '(?<=[0-9#*])\\ufe0f(?=\\u20e3)',
+  '(?<=\\p{Script=Han})[\\ufe00-\\ufe02\\u{e0100}-\\u{e01ef}]',
+  // The punctuation of Chinese and Japanese, set in a corner or in the middle.
+  '(?<=[\\u3001\\u3002\\uff01\\uff0c\\uff0e\\uff1a\\uff1b\\uff1f])[\\ufe00\\ufe01]',
+  // Mathematical operators.
+  '(?<=[\\u2200-\\u22ff\\u2a00-\\u2aff])\\ufe00',
+  '(?<=[\\p{Script=Myanmar}\\p{Script=Phags_Pa}\\p{Script=Manichaean}])\\ufe00',
+  '(?<=\\p{Script=Egyptian_Hieroglyphs})[\\ufe00-\\ufe06]',
+  '(?<=\\p{Script=Mong})[\\u180b-\\u180d\\u180f]',
+];
+
 /**
  * Characters that draw as nothing without being format characters, so `printable` leaves them (variation selectors,
- * Hangul fillers, the grapheme joiner): two or more in a row, or a variation selector after a Latin letter or a space,
- * which has no variants. One after an emoji or a Han character picks how it is drawn, and stays.
+ * Hangul fillers, the grapheme joiner): two or more in a row, or a variation selector after a character that has no
+ * variants. One that picks how the character before it is drawn stays.
  */
-const UNDRAWN = /(?:(?!\p{Cf})\p{Default_Ignorable_Code_Point}){2,}|(?<=[\p{Script=Latin}\p{Zs}])[\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu;
+const UNDRAWN = new RegExp(`(?:(?!\\p{Cf})\\p{Default_Ignorable_Code_Point}){2,}|(?!${DRAWN_VARIANTS.join('|')})${SELECTOR}`, 'gu');
 
 /** Whether `text` holds a character that is not drawn or reorders what is, besides line breaks, tabs and what its script or emoji needs. */
 export function hasUnseenCharacters(text: string): boolean {

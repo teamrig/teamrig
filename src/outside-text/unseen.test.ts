@@ -31,8 +31,16 @@ describe('hasUnseenCharacters', () => {
     }
   });
 
-  it('finds undrawn characters that are not format characters: a run, or a selector on a Latin letter or a space', () => {
-    for (const text of ['\u{1f600}\ufe01\ufe02\ufe03', 'a\u{e0101}b', ' \ufe00', '\u3164\u3164']) {
+  it('passes a selector on a character that has variants', () => {
+    const variants = ['\u2764\ufe0f', '\u00a9\ufe0e', '\u{1f44d}\u{1f3fd}\ufe0f', '#\ufe0f\u20e3', '\u845b\u{e0101}', '\u3002\ufe01', '\u2229\ufe00', '\u1000\ufe00', '\u1820\u180b'];
+    for (const text of variants) {
+      assert.equal(hasUnseenCharacters(text), false, JSON.stringify(text));
+    }
+  });
+
+  it('finds undrawn characters that are not format characters: a run, or a selector on a character without variants', () => {
+    const bare = ['a', ' ', '1', '.', '\u0436', '\u03b1', '\u05d0', '\u0627', '\u3042', '\uac00'].map((character) => `${character}\u{e0101}b`);
+    for (const text of ['\u{1f600}\ufe01\ufe02\ufe03', ' \ufe00', '1\ufe0f', '\u{1f600}\ufe01', 'a\u180b', '\u{e0101}', '\u3164\u3164', ...bare]) {
       assert.equal(hasUnseenCharacters(text), true, JSON.stringify(text));
     }
   });
