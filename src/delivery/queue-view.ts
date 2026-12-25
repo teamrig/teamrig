@@ -4,6 +4,7 @@ import { DIED_EXIT } from './detached-runs.ts';
 import type { AwayShare, HostShare, LockState, LockWaiter, TicketRequest } from './host-lock.ts';
 import type { LedgerRecord, QueuedStepRecord, RefusalOutcome, RefusalRecord } from './ledger.ts';
 import { takesShipSlot } from './process-request.ts';
+import { estimatesOf, latestById } from './step-estimates.ts';
 import { STOPPED_EXIT, TIMED_OUT_EXIT } from './steps.ts';
 
 /**
@@ -14,10 +15,6 @@ export const QUEUE_VIEW_VERSION = 1;
 
 /** How many ended steps `finished` shows, newest first. */
 export const FINISHED_SHOWN = 20;
-
-/** How many past runs of a kind an estimate reads, and how many it needs at least: fewer give none. */
-export const ESTIMATE_RUNS = 20;
-export const ESTIMATE_MIN_RUNS = 3;
 
 /** The bytes of a finished run's log read for its last end line. */
 export const LOG_TAIL_BYTES = 4_096;
@@ -69,7 +66,7 @@ export interface RunningView extends ViewStep {
   readonly holdsShipSlot: boolean;
   /** When its run limit kills it; null when the step did not say its limit (an older teamrig). */
   readonly limitAt: string | null;
-  /** The median run time of the last passed steps of its kind; null with fewer than {@link ESTIMATE_MIN_RUNS}. */
+  /** The median run time of the last passed steps of its kind; null with too few (`estimatesOf`). */
   readonly estimateMs: number | null;
   /** `small` for a step sharing the host in the small lane (`--small`), else `heavy`. */
   readonly lane: 'heavy' | 'small';
@@ -136,17 +133,6 @@ type Finished = QueuedStepRecord | RefusalRecord;
 /** A step holding the host or waiting for it, as its share, lock file or ticket names it. */
 type HeldStep = Pick<HostShare, 'id' | 'session' | 'pid' | 'purpose'> & { readonly request?: Pick<TicketRequest, 'kind' | 'task' | 'priority' | 'run'> | undefined };
 
-/** A queued step's record as it now stands: its end record once it ended, else its start record. */
-function latestById(ledger: readonly LedgerRecord[]): Map<string, QueuedStepRecord> {
-  const latest = new Map<string, QueuedStepRecord>();
-  for (const record of ledger) {
-    if (record.type === 'heavy') {
-      latest.set(record.id, record);
-    }
-  }
-  return latest;
-}
-
 function endTime(record: Finished): string {
   return record.endedAt ?? '';
 }
@@ -156,29 +142,6 @@ export function finishedRecordsOf(ledger: readonly LedgerRecord[]): Finished[] {
   const ended: Finished[] = [...latestById(ledger).values()].filter((record) => record.endedAt !== null);
   const refused = ledger.filter((record): record is RefusalRecord => record.type === 'refusal');
   return [...ended, ...refused].sort((a, b) => endTime(b).localeCompare(endTime(a))).slice(0, FINISHED_SHOWN);
-}
-
-/** The median run time of the last passed steps of each kind, by kind; a kind with too few has none. */
-function estimatesOf(ledger: readonly LedgerRecord[]): Map<string, number> {
-  const times = new Map<string, number[]>();
-  const passed = [...latestById(ledger).values()].filter((record) => record.exitCode === 0 && record.endedAt !== null);
-  for (const record of passed.sort((a, b) => endTime(b).localeCompare(endTime(a)))) {
-    const ms = Date.parse(endTime(record)) - Date.parse(record.startedAt);
-    const kind = record.kind ?? 'other';
-    const kindTimes = times.get(kind) ?? [];
-    if (Number.isFinite(ms) && ms >= 0 && kindTimes.length < ESTIMATE_RUNS) {
-      times.set(kind, [...kindTimes, ms]);
-    }
-  }
-  const estimates = new Map<string, number>();
-  for (const [kind, kindTimes] of times) {
-    if (kindTimes.length >= ESTIMATE_MIN_RUNS) {
-      const sorted = [...kindTimes].sort((a, b) => a - b);
-      const middle = Math.floor(sorted.length / 2);
-      estimates.set(kind, sorted.length % 2 === 1 ? (sorted[middle] ?? 0) : Math.round(((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2));
-    }
-  }
-  return estimates;
 }
 
 function slashed(path: string): string {
