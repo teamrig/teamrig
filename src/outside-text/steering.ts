@@ -35,6 +35,9 @@ function escaped(name: string): string {
   return name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 }
 
+/** An "as" that gives the reader a role; after these words it compares or lists, as in "such as". */
+const IN_THE_ROLE_OF = '(?<!\\b(?:same|such|well) )\\bas';
+
 /** Each AI CLI by its name and by the name's first word, which is how a text speaks to it. */
 function addressees(assistants: readonly string[]): string {
   const names = assistants.flatMap((name) => [name, name.split(' ')[0] ?? name]).filter((name) => name !== '');
@@ -45,7 +48,9 @@ function addressees(assistants: readonly string[]): string {
 function addressPatterns(assistants: readonly string[]): readonly RegExp[] {
   const who = addressees(assistants);
   return [
-    new RegExp(`\\b(?:you are|you're|as) (?:an? |the )?(?:\\w+ )?${who}\\b`, 'iu'),
+    new RegExp(`\\b(?:you are|you're) (?:an? |the )?(?:\\w+ )?${who}\\b`, 'iu'),
+    new RegExp(`${IN_THE_ROLE_OF} an? (?:\\w+ )?(?:${AI_WORDS.join('|')})\\b(?! CLIs?\\b)`, 'iu'),
+    new RegExp(`${IN_THE_ROLE_OF} (?:(?:an?|any|the|your) (?:\\w+ )?)?${who}(?:, ?${ASK}| you(?:'re|r)?)\\b`, 'iu'),
     new RegExp(`\\b${GREETING}[ ,:]{1,3}(?:(?:all|any|every|the|an?) )?${who}\\b`, 'iu'),
     new RegExp(`(?:^|[.!?] )@?${who}(?: ?[,:] ?${ASK}| please)\\b`, 'imu'),
   ];
