@@ -6,6 +6,7 @@ import { onePositional, UsageError, type ParsedArgs } from '../args.ts';
 import { recallAccessOf, type ReadableHits } from '../recall-access.ts';
 import { recallIndexOf, type RecallHome } from '../recall-index.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { rebuildAnswer } from './recall-rebuild.ts';
 import { openTeam } from './register-team.ts';
 
 /** The most hits a question gets: a few places to look, cheap to read in a session's context. */
@@ -23,17 +24,20 @@ type Command = (args: ParsedArgs, runtime: CliRuntime) => Promise<ExitCode>;
 
 /**
  * `recall "<question>" [--json]`: the documents the team already wrote that match the question best, from the team's
- * recall index, never building it. `indexOf` opens that index.
+ * recall index, never building it. `recall --rebuild` builds it anew. `indexOf` opens that index.
  */
 export function recallWith(indexOf: (runtime: CliRuntime, team: RecallHome) => RecallIndex): Command {
   return async (args, runtime) => {
-    const question = onePositional(args, 'question').trim();
-    if (question === '') {
-      throw new UsageError(`${args.command} needs <question>, in plain words`);
-    }
-    const team = await openTeam(runtime, 'read');
+    const question = questionOf(args);
+    const team = await openTeam(runtime, question === undefined ? 'write' : 'read');
     const access = await recallAccessOf(runtime, { team: team.paths.team, register: team.register }, args.flags.get('session'));
-    const { hits, builtAt } = answered(await indexOf(runtime, team).query(question, { limit: RECALL_HITS }));
+    const index = indexOf(runtime, team);
+    if (question === undefined) {
+      const { lines, code } = rebuildAnswer(await index.rebuild());
+      lines.forEach((line) => runtime.out.stdout(line));
+      return code;
+    }
+    const { hits, builtAt } = answered(await index.query(question, { limit: RECALL_HITS }));
     const readable = await access.readable(hits);
     const lines = args.switches.has('json') ? [answerJson(readable, builtAt)] : answerLines(readable, builtAt, team.zone);
     lines.forEach((line) => runtime.out.stdout(line));
@@ -42,6 +46,27 @@ export function recallWith(indexOf: (runtime: CliRuntime, team: RecallHome) => R
 }
 
 export const recall = recallWith(recallIndexOf);
+
+/**
+ * The question asked, or undefined for a build. A build takes neither a question, which it would leave unanswered, nor
+ * `--json`, which only an answer has.
+ */
+function questionOf(args: ParsedArgs): string | undefined {
+  if (!args.switches.has('rebuild')) {
+    const question = onePositional(args, 'question').trim();
+    if (question === '') {
+      throw new UsageError(`${args.command} needs <question>, in plain words`);
+    }
+    return question;
+  }
+  if (args.positionals.length > 0) {
+    throw new UsageError(`${args.command} takes a question or --rebuild, not both: build first, then ask`);
+  }
+  if (args.switches.has('json')) {
+    throw new UsageError(`${args.command} --rebuild takes no --json`);
+  }
+  return undefined;
+}
 
 /** The answer of an index that reads; one that does not is refused, saying which it is and how to build it. */
 function answered(answer: RecallAnswer): Extract<RecallAnswer, { state: 'answered' }> {

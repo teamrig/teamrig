@@ -140,4 +140,5 @@ wrote (the same session, kind and title) is not written again; the note names it
 The stale rule for a superseded record waits on the design of #731.
 Recall itself is step 2 of #2539. Its index (#3903) can be built and asked in the code, from the case records, memory
 notes, skills and task notes, into files of the team's state folder that are safe to delete, and `teamrig recall
-"<question>"` asks it; the hook that offers a past case is still to come.
+"<question>"` asks it and `teamrig recall --rebuild` builds it; keeping it up to date by itself and the hook that
+offers a past case are still to come.

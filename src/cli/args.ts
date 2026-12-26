@@ -91,6 +91,14 @@ export type CommandEffect = 'read' | 'write' | 'internal';
 export type CommandEffects = Readonly<Partial<Record<string, CommandEffect>>>;
 
 /**
+ * What one line does, given its command's `declared` effect: a line of a `read` command that carries one of the
+ * command's `writeSwitches` (`recall --rebuild`) is a `write`, so every rule on writes holds for it.
+ */
+export function effectOfLine(declared: CommandEffect | undefined, writeSwitches: readonly string[], switches: ReadonlySet<string>): CommandEffect | undefined {
+  return declared === 'read' && writeSwitches.some((name) => switches.has(name)) ? 'write' : declared;
+}
+
+/**
  * Flags that were renamed, old name to new name. The old name is refused on every command with the
  * new one to use; it is never read as an alias, so one spelling stays in scripts and docs.
  */

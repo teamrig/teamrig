@@ -519,6 +519,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       it is no lesson to keep; the file stays, and recall skips it
   recall "<question>" [--json]   up to 5 places the team already wrote about it, best first, from its case
       records, memory notes, skills and task notes: places to look, not answers; it reads the index as built
+  recall --rebuild   builds that index anew from its sources, naming each document it left out and why; a
+      build that fails leaves an index built before, if any, as it was
   goal add <tag> --title "<title>" --target <YYYY-MM-DD> [--start <YYYY-MM-DD>] [--parent <tag>]
       the lead adds one of the team's goals: a tag (A1, A2.1), a title and its planned window from
       --start (default today) to --target; --parent: the goal it is part of (a key result, refused past

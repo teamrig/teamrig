@@ -11,7 +11,7 @@ import { MERGE_FLAGS, MERGE_SWITCHES } from './commands/merge-args.ts';
 import { QUEUE_FLAGS, QUEUE_SWITCHES } from './commands/queue-args.ts';
 import { CommandHelp } from './help.ts';
 import { isHookCommand, runHook } from './hook-run.ts';
-import { HELP, parseArgs, UsageError, VERSION, type CommandEffect, type CommandEffects, type CommandFlags, type CommandRest, type CommandSwitches, type ParsedArgs } from './args.ts';
+import { effectOfLine, HELP, parseArgs, UsageError, VERSION, type CommandEffect, type CommandEffects, type CommandFlags, type CommandRest, type CommandSwitches, type ParsedArgs } from './args.ts';
 import { RENAMED } from './renamed.ts';
 import { EXIT, RefusedError, type CliRuntime, type ProcessExit } from './runtime.ts';
 import { guardInputGate } from './hook-input-gate.ts';
@@ -29,6 +29,8 @@ interface CommandSpec {
   readonly rest?: boolean;
   /** What running it does: `/teamrig` runs a `read` at once, a `write` only when the person typed it, never an `internal` one (src/cli/commands/slash.ts). */
   readonly effect: CommandEffect;
+  /** The switches that make a line of a `read` command a `write` (`recall --rebuild`); each is in `switches` too. */
+  readonly writeSwitches?: readonly string[];
   /**
    * The command binds the tab to the session it names and keeps its own bind-once rule (T3081): a tool call cannot move
    * a bound tab, the person can. The tab-session gate (T3082) leaves it to that rule rather than refusing the person.
@@ -243,7 +245,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'report done': { effect: 'read', flags: ['session', 'day'], switches: ['all'], load: async () => (await reportCommands()).reportDone },
   'case confirm': { effect: 'write', flags: ['session', 'why'], load: async () => (await caseCommands()).caseConfirm },
   'case drop': { effect: 'write', flags: ['session', 'why'], load: async () => (await caseCommands()).caseDrop },
-  recall: { effect: 'read', flags: ['session'], switches: ['json'], load: async () => (await recallCommands()).recall },
+  recall: { effect: 'read', writeSwitches: ['rebuild'], flags: ['session'], switches: ['json', 'rebuild'], load: async () => (await recallCommands()).recall },
   'goal add': { effect: 'write', flags: ['session', 'title', 'start', 'target', 'parent'], load: async () => (await goalCommands()).goalAdd },
   'goal set': { effect: 'write', flags: ['session', 'target', 'title', 'slice', 'note'], load: async () => (await goalCommands()).goalSet },
   'goal slice': { effect: 'write', flags: ['session', 'title', 'owner', 'ship', 'proof', 'tasks', 'size', 'proven', 'note'], load: async () => (await goalCommands()).goalSlice },
@@ -563,10 +565,12 @@ export const COMMAND_FLAGS: CommandFlags = Object.fromEntries(Object.entries(COM
 export const COMMAND_SWITCHES: CommandSwitches = Object.fromEntries(Object.entries(COMMANDS).map(([name, spec]) => [name, spec.switches ?? []]));
 /** Each command's effect, so `/teamrig` knows what runs at once, what only when the person typed it, and what never. */
 export const COMMAND_EFFECTS: CommandEffects = Object.fromEntries(Object.entries(COMMANDS).map(([name, spec]) => [name, spec.effect]));
+/** Each command's switches that make its line a write, for a command that is a read without them. */
+export const COMMAND_WRITE_SWITCHES: CommandSwitches = Object.fromEntries(Object.entries(COMMANDS).flatMap(([name, spec]) => (spec.writeSwitches === undefined ? [] : [[name, spec.writeSwitches]])));
 /** The commands that take a command line after `--`. */
 export const COMMAND_REST: CommandRest = new Set(Object.entries(COMMANDS).flatMap(([name, spec]) => (spec.rest === true ? [name] : [])));
 /** The table a line is read with, and each command's effect: what `/teamrig` plans a line from (src/slash/plan.ts). */
-export const COMMAND_TABLE: CommandTable = { flags: COMMAND_FLAGS, switches: COMMAND_SWITCHES, renamed: RENAMED, rest: COMMAND_REST, effects: COMMAND_EFFECTS };
+export const COMMAND_TABLE: CommandTable = { flags: COMMAND_FLAGS, switches: COMMAND_SWITCHES, renamed: RENAMED, rest: COMMAND_REST, effects: COMMAND_EFFECTS, writeSwitches: COMMAND_WRITE_SWITCHES };
 
 export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|name>, else $${ENV.session}; every command takes --session <id|name> and --team <team>, and --host <id> for the host it runs in, else the first in hosts)
   team create <team> --sessions <id,id> [--lead <id>] [--project <dir>] [--parent <team>] [--sandbox <kind>] [--approval <word>] [--network on|off] [--new] [--dry-run]
@@ -1072,6 +1076,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       it is no lesson to keep; the file stays, and recall skips it
   recall "<question>" [--json]   up to 5 places the team already wrote about it, best first, from its case
       records, memory notes, skills and task notes: places to look, not answers; it reads the index as built
+  recall --rebuild   builds that index anew from its sources, naming each document it left out and why; a
+      build that fails leaves an index built before, if any, as it was
   goal add <tag> --title "<title>" --target <YYYY-MM-DD> [--start <YYYY-MM-DD>] [--parent <tag>]
       the lead adds one of the team's goals: a tag (A1, A2.1), a title and its planned window from
       --start (default today) to --target; --parent: the goal it is part of (a key result, refused past
@@ -2041,6 +2047,7 @@ export async function runCli(given: readonly string[], runtime: CliRuntime): Pro
     if (spec === undefined) {
       throw new UsageError(`unknown command "${args.command}"`);
     }
+    const effect = effectOfLine(spec.effect, spec.writeSwitches ?? [], args.switches);
     const teamFlag = args.flags.get('team') ?? args.common.get('team');
     // Loaded only when the choice needs the team's list (host-choice.ts): a hook loads none of the config code for it.
     const teamHosts = async (): Promise<readonly string[] | undefined> => (await import('./team-hosts.ts')).teamHostsOf(runtime, teamFlag);
@@ -2056,7 +2063,7 @@ export async function runCli(given: readonly string[], runtime: CliRuntime): Pro
         const common = await import('./common-flags.ts');
         await common.checkCommonFlags(args, run);
       }
-      if (spec.effect === 'write' && spec.bindsTab !== true) {
+      if (effect === 'write' && spec.bindsTab !== true) {
         // A write runs only as the tab's own session, whatever --session says (T3082); a tab's binding has its own rule.
         await (await tabSessionCommands()).refuseAnotherTabSession(args, run);
       }
@@ -2084,7 +2091,7 @@ export async function runCli(given: readonly string[], runtime: CliRuntime): Pro
     // unless it may ask its person's yes and go on to write; a run that only asks (--ask) never writes.
     const asks = spec.terminalYes === true && mayAskYes(hosted) && !args.switches.has(ASK_SWITCH);
     const preview = isSettingsWriter(args.command) && !args.switches.has(WRITE_SWITCH) && !asks;
-    if (spec.effect !== 'write' || args.switches.has('dry-run') || preview) {
+    if (effect !== 'write' || args.switches.has('dry-run') || preview) {
       if (spec.startsSession === true) {
         // A session a frozen team's launch would start works that team here, beside its moved copy (T6844).
         await (await import('./moved-guard.ts')).refuseMovedTeam(args, hosted);

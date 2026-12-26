@@ -2,8 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { SecretShapes } from '../../core/secret-shapes.ts';
-import type { RecallDocument } from '../../recall/documents.ts';
-import type { RecallAnswer, RecallIndex } from '../../recall/recall-index.ts';
+import type { RecallDocument, SourceRead } from '../../recall/documents.ts';
+import type { RebuildReport, RecallAnswer, RecallIndex } from '../../recall/recall-index.ts';
 import { readable } from '../../slash/plan.ts';
 import { CliHarness, EVENTS_PATH, OVERSEEN_TEAM, TEAM, TEAM_HOME, type CliResult } from '../../testing/cli-harness.ts';
 import { MemoryRecallIndex } from '../../testing/memory-recall-index.ts';
@@ -179,6 +179,71 @@ describe('teamrig recall: an index that does not answer', () => {
     assert.deepEqual(result.stdout, ['REFUSED the recall index is not built yet; build it: teamrig recall --rebuild']);
     assert.equal(kit.files.get(EVENTS_PATH), before);
     assert.deepEqual(kit.files.paths().filter((path) => path.startsWith(FOLDER)), []);
+  });
+});
+
+describe('teamrig recall --rebuild', () => {
+  /** An index whose build ends as `report`; it holds nothing to ask. */
+  function building(report: RebuildReport): RecallIndex {
+    return { rebuild: () => Promise.resolve(report), query: () => Promise.resolve({ state: 'missing' }) };
+  }
+
+  it('says what each source gave, every document left out with why, and the old files that stayed', async () => {
+    const skipped = [{ path: '/m/a\nBUILT.md', why: 'it could not\nbe read (EACCES)' }, { path: '/m/b.md', why: 'it changed while it was read' }];
+    const sources = [{ source: 'case', read: 2, indexed: 2, skipped: [] }, { source: 'memory', read: 5, indexed: 3, skipped }] as const;
+    const { code, stdout } = await ask(new CliHarness(), building({ state: 'built', sources, left: 2 }), ['--rebuild']);
+    assert.equal(code, EXIT.ok);
+    assert.deepEqual(stdout, [
+      'BUILT the recall index',
+      'case: 2 read, 2 indexed, 0 skipped',
+      'memory: 5 read, 3 indexed, 2 skipped',
+      '  skipped /m/a\\nBUILT.md: it could not be read (EACCES)',
+      '  skipped /m/b.md: it changed while it was read',
+      '2 older index files could not be removed yet; the next build tries again',
+    ]);
+  });
+
+  it('fails when the counts do not add up, and the index built before still answers', async () => {
+    const kit = new CliHarness();
+    await kit.files.write('/m/relay.md', 'x');
+    let reads: readonly SourceRead[] = readsOf(recallDocument());
+    const index = new MemoryRecallIndex({ sources: () => Promise.resolve(reads), secrets: new SecretShapes(), clock: kit.clock });
+    assert.equal((await ask(kit, index, ['--rebuild'])).code, EXIT.ok);
+    reads = [{ source: 'memory', read: 3, documents: [recallDocument({ body: 'violet submarine' })], skipped: [] }];
+    const { code, stdout } = await ask(kit, index, ['--rebuild']);
+    assert.equal(code, EXIT.failed);
+    assert.deepEqual(stdout, [
+      'NOT BUILT: the counts do not add up: memory read 3, indexed 1, skipped 0; an index built before, if any, is still in use, as it was',
+      'memory: 3 read, 1 indexed, 0 skipped',
+    ]);
+    assert.match((await ask(kit, index)).stdout[0] ?? '', /^1 hit, /);
+  });
+
+  it('fails while another build runs, and says so', async () => {
+    assert.deepEqual(await ask(new CliHarness(), building({ state: 'busy' }), ['--rebuild']), {
+      code: EXIT.failed,
+      stdout: ['NOT BUILT: another build of the recall index is running; try again once it ends'],
+      stderr: [],
+    });
+  });
+
+  it('takes no question and no --json, and builds nothing then', async () => {
+    let builds = 0;
+    const index: RecallIndex = { ...building({ state: 'busy' }), rebuild: () => { builds += 1; return Promise.resolve({ state: 'busy' }); } };
+    const both = await ask(new CliHarness(), index, [QUESTION, '--rebuild']);
+    assert.deepEqual([both.code, both.stderr], [EXIT.usage, ['recall takes a question or --rebuild, not both: build first, then ask']]);
+    const json = await ask(new CliHarness(), index, ['--rebuild', '--json']);
+    assert.deepEqual([json.code, json.stderr], [EXIT.usage, ['recall --rebuild takes no --json']]);
+    assert.equal(builds, 0);
+  });
+
+  it('gives a session that reviews security no listing, and builds nothing for it', async () => {
+    let builds = 0;
+    const index: RecallIndex = { ...building({ state: 'busy' }), rebuild: () => { builds += 1; return Promise.resolve({ state: 'busy' }); } };
+    const { code, stdout } = await ask(new CliHarness(OVERSEEN_TEAM), index, ['--rebuild']);
+    assert.equal(code, EXIT.refused);
+    assert.match(stdout.join('\n'), /^alpha reviews security/);
+    assert.equal(builds, 0);
   });
 });
 

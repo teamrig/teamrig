@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { COMMAND_EFFECTS, COMMAND_FLAGS } from './run.ts';
+import { COMMAND_EFFECTS, COMMAND_FLAGS, COMMAND_SWITCHES, COMMAND_WRITE_SWITCHES } from './run.ts';
 
 /**
  * Every command's effect, written out: a command added to the CLI fails this test until someone
@@ -292,5 +292,14 @@ describe('the effect of every command', () => {
 
   it('is the one decided for it', () => {
     assert.deepEqual({ ...COMMAND_EFFECTS }, EXPECTED);
+  });
+
+  it('is a read for every command with write switches, each of them a switch it takes', () => {
+    const rows = Object.entries(COMMAND_WRITE_SWITCHES);
+    assert.notEqual(rows.length, 0);
+    for (const [name, writeSwitches = []] of rows) {
+      assert.equal(COMMAND_EFFECTS[name], 'read', name);
+      assert.deepEqual(writeSwitches.filter((one) => COMMAND_SWITCHES[name]?.includes(one) !== true), [], name);
+    }
   });
 });
