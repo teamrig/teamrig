@@ -4,7 +4,7 @@ import { extname } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
-import { nodeGuardHost } from './guard-host.ts';
+import { nodeGuardHost, watchSlowGuard } from './guard-host.ts';
 import { runGuard } from './guard-runner.ts';
 import { threadGuardLoad } from './guard-thread.ts';
 
@@ -23,4 +23,6 @@ const host = nodeGuardHost({ process, setTimeout, clock: performance, writeSync,
 /** The CLI's own entry beside this one, which `teamrig open` starts. */
 const script = fileURLToPath(new URL(`./main${extension}`, import.meta.url));
 
-void runGuard(process.argv.slice(2), script, threadGuardLoad(new URL(`./guard-worker${extension}`, import.meta.url)), host);
+const argv = process.argv.slice(2);
+void runGuard(argv, script, threadGuardLoad(new URL(`./guard-worker${extension}`, import.meta.url)), host);
+void watchSlowGuard(() => import('./slow-hook.ts'), argv, { process, clock: performance, setTimeout, homedir });

@@ -1,5 +1,6 @@
 import type { nodeAskServe } from '../serve/hook-client-node.ts';
 import type { GuardHost } from './guard-runner.ts';
+import type { SlowHookDeps, watchSlowHook } from './slow-hook.ts';
 
 /** The parts of Node.js's `process` the guard entry's host reaches. */
 export interface GuardProcess {
@@ -16,6 +17,24 @@ export interface GuardProcess {
 /** The service's hook client, loaded only when a guard asks it (hook-client-node.ts). */
 export interface GuardHookClient {
   readonly nodeAskServe: typeof nodeAskServe;
+}
+
+/** The slow-hook recorder, loaded beside the guard's run (slow-hook.ts). */
+export interface GuardSlowHook {
+  readonly watchSlowHook: typeof watchSlowHook;
+}
+
+/**
+ * Arms the slow-hook recorder for a guard run (T8047). A dynamic import whose failure is swallowed: a static one that
+ * could not load would end the entry with exit 1, which lets the call through, and an unhandled one would block it.
+ */
+export async function watchSlowGuard(load: () => Promise<GuardSlowHook>, argv: readonly string[], deps: SlowHookDeps): Promise<void> {
+  try {
+    const recorder = await load();
+    recorder.watchSlowHook(argv, deps);
+  } catch {
+    // The guard judges the call the same without its record.
+  }
 }
 
 /** What the guard entry's host is built from: Node.js's process, timer, clock, file write and stream reader as they are. */

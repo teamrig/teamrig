@@ -1,4 +1,5 @@
 import { homedir } from 'node:os';
+import { performance } from 'node:perf_hooks';
 import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 import { isServedHook } from '../serve/hook-client.ts';
@@ -7,11 +8,13 @@ import { exitHook, isHookRun } from './hook-exit.ts';
 import { ignoreClosedPipe, processOutput } from './closed-pipe.ts';
 import { nodeEntryParts } from './entry-host.ts';
 import { routeEntry } from './entry-route.ts';
+import { watchSlowHook } from './slow-hook.ts';
 
 const stdoutClosed = ignoreClosedPipe(process.stdout);
 ignoreClosedPipe(process.stderr);
 
 const argv = process.argv.slice(2);
+watchSlowHook(argv, { process, clock: performance, setTimeout, homedir });
 /**
  * The CLI's entry script: the `teamrig` launchers and every hook but the guards (`guard-main.ts`) run it. A hook the
  * running `teamrig serve` takes is asked of it first (T7567); the CLI itself loads only when it runs here. Its parts

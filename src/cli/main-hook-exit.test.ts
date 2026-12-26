@@ -46,7 +46,9 @@ function runCopy(args: readonly string[]): Promise<Ended> {
   writeFileSync(join(folder, 'cli', 'node-main.ts'), NODE_MAIN);
   const started = Date.now();
   return new Promise<Ended>((resolve, reject) => {
-    const child = spawn(process.execPath, [join(folder, 'cli', 'main.ts'), ...args], { stdio: ['pipe', 'pipe', 'ignore'] });
+    // No such folder: a copy that a busy host slows past the slow-hook mark (T8047) must not write to the real kit home.
+    const env = { ...process.env, TEAMRIG_HOME: join(folder, 'no-kit-home') };
+    const child = spawn(process.execPath, [join(folder, 'cli', 'main.ts'), ...args], { env, stdio: ['pipe', 'pipe', 'ignore'] });
     const kill = setTimeout(() => child.kill(), KILL_MS);
     let stdout = '';
     child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
