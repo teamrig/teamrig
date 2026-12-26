@@ -1156,8 +1156,9 @@ under the team's name, and its record keeps each sub-team's part. A sub-team who
 own: its day start applies the part the root's run recorded for it, once per run, telling its lead what moved and
 what it skipped. The keep rules run again in the sub-team's own register first, so a task kept there now (a
 blocker, p0, started, waited on, exempted, due or needed) stays, whatever the record says; so does one its lead
-replanned or re-prioritised since the card. With the root's `budget.weekTrim` `off`, a sub-team trims its part by itself. With no week plan in force there
-is nothing to trim, and the run says so.
+replanned or re-prioritised since the card. A move to any week but the next is skipped too, and so is a task the owner
+ordered when the root's run was `auto`. With the root's `budget.weekTrim` `off`, a sub-team trims its part by itself.
+With no week plan in force there is nothing to trim, and the run says so.
 
 Its lines go to stdout and to the `runs.log` in the team's `state/week-trim` folder, since a hidden run's output is
 seen by no one. With no lead it refuses.
