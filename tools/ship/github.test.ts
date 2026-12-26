@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type Mock, mock, test } from 'node:test';
-import { type CheckOutcome, type Gh, type GhSpawn, type Job, type JobsMemo, type Run, JOBS_REREAD_MS, evaluate, ghWithToken, heldRunsOf, newestRuns, parseCheckSuites, parseJobs, parseRun, parseRuns, parseStatuses, plannedOut, readChecks, rerunFailedJobs, runIdsOfCheckRuns, settleJobs, UNSTARTED_LAST_RERUN_ATTEMPT, verdictOf } from './github.ts';
+import { type CheckOutcome, type Gh, type GhSpawn, type Job, type JobsMemo, type Run, JOBS_REREAD_MS, evaluate, GH_LIMITS, ghWithToken, heldRunsOf, spawnBounded, newestRuns, parseCheckSuites, parseJobs, parseRun, parseRuns, parseStatuses, plannedOut, readChecks, rerunFailedJobs, runIdsOfCheckRuns, settleJobs, UNSTARTED_LAST_RERUN_ATTEMPT, verdictOf } from './github.ts';
 
 const TOKEN = ['github', '_pat_', 'secret_value'].join('');
 const REPO = 'Owner/repo';
@@ -28,6 +28,32 @@ test('a failed gh call throws its first error line and never the token', () => {
     return true;
   });
   assert.throws(() => ghWithToken(TOKEN, () => ({ status: null, stdout: '', stderr: '' }))(['pr', 'list']), /gh pr list: exit by a signal/);
+});
+
+test('a gh call stopped at a limit throws why, before its exit status', () => {
+  const gh = ghWithToken(TOKEN, () => ({ status: null, stdout: '', stderr: '', error: 'no answer in 120 s, stopped' }));
+  assert.throws(() => gh(['api', 'repos/x/y/pulls']), { message: 'gh api repos/x/y/pulls: no answer in 120 s, stopped' });
+});
+
+test('gh runs bounded: 2 minutes and a buffer far past any real answer', () => {
+  assert.deepEqual(GH_LIMITS, { timeoutMs: 120_000, maxBuffer: 64 * 1024 * 1024 });
+});
+
+test('a bounded child that never answers is killed at its time limit and named so', () => {
+  const started = Date.now();
+  const result = spawnBounded(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], process.env, { timeoutMs: 300, maxBuffer: 1024 });
+  assert.ok(Date.now() - started < 10_000, 'stopped well before the child would end');
+  assert.equal(result.error, 'no answer in 0.3 s, stopped');
+});
+
+test('a bounded child printing past its buffer is killed and named so', () => {
+  const result = spawnBounded(process.execPath, ['-e', 'process.stdout.write("x".repeat(10240))'], process.env, { timeoutMs: 10_000, maxBuffer: 1024 });
+  assert.equal(result.error, 'answer over 1024 bytes, stopped');
+});
+
+test('a bounded child within its limits answers as spawned', () => {
+  const result = spawnBounded(process.execPath, ['-e', 'process.stdout.write("ok")'], process.env, { timeoutMs: 10_000, maxBuffer: 1024 });
+  assert.deepEqual(result, { status: 0, stdout: 'ok', stderr: '' });
 });
 
 test('parses runs, jobs and statuses, and refuses a body of the wrong shape', () => {

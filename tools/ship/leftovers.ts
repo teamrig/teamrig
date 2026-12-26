@@ -128,10 +128,17 @@ export function parseHeadPull(item: Record<string, unknown>): HeadPull {
 /** The pull requests, open or closed, whose head is `branch` in the repo owner's account; throws when GitHub cannot say. */
 export type PullsOf = (branch: string) => HeadPull[];
 
-/** PullsOf through the GitHub API: one call per branch (Pull requests: read). */
+/**
+ * The fields parseHeadPull reads, in the shape GitHub gives them. A whole pull request is kilobytes (its body,
+ * its repos twice), so a branch with many, such as release-please's, answered 2.1 MB in full (T7531).
+ */
+export const HEAD_PULL_FIELDS = '[.[] | {number, state, merged_at, head: {sha: .head.sha, repo: (.head.repo | if . == null then null else {full_name} end)}}]';
+
+/** PullsOf through the GitHub API: one call per branch (Pull requests: read), only the fields the sweep reads. */
 export function pullsOfHead(gh: Gh, repo: string): PullsOf {
   const owner = repo.split('/')[0] ?? '';
-  return branch => arrayOf(gh(['api', `repos/${repo}/pulls?state=all&head=${encodeURIComponent(`${owner}:${branch}`)}&per_page=100`]), 'pull requests').map(parseHeadPull);
+  return branch =>
+    arrayOf(gh(['api', `repos/${repo}/pulls?state=all&head=${encodeURIComponent(`${owner}:${branch}`)}&per_page=100`, '--jq', HEAD_PULL_FIELDS]), 'pull requests').map(parseHeadPull);
 }
 
 export type ClosedHead = { readonly kind: 'delete'; readonly pull: number } | { readonly kind: 'moved'; readonly pull: number } | { readonly kind: 'none' };
