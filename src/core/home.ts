@@ -300,6 +300,14 @@ export interface TeamPaths {
   readonly handTraceLog: string;
   /** Taken by every write of `handTraceLog`, which archives its records older than a week (core/aged-log.ts). */
   readonly handTraceLock: string;
+  /** What each session that runs with no tab was sent, said and asked (src/headless/event-log.ts), `<id>.jsonl` each; records over 14 days old move to the archive. */
+  readonly headlessEvents: string;
+  /** Each ask of a session that runs with no tab and how it closed (src/headless/ask-log.ts); records over 14 days old move to the archive, an open ask never. */
+  readonly headlessAsks: string;
+  /** The sessions the headless runner owns, each with its conversation, which a restarted runner resumes (src/headless/session-list.ts). */
+  readonly headlessSessions: string;
+  /** Held by the team's one headless runner while it runs; only its holder writes the three above. */
+  readonly headlessLock: string;
   /** The settings `teamrig launch` passes each session's host (src/cli/skill-listing.ts): its attribution and skill listing, `<id>.settings.json` each. */
   readonly launchSettings: string;
   /** Each permission prompt the prompt refusal answered and how (hooks/prompt-refuse.ts); records over a week old move to the archive. */
@@ -469,6 +477,10 @@ export function teamPaths(kitHome: string, team: string, hostSkills: string | un
     wakeLogLock: join(state, 'wakes.lock'),
     handTraceLog: join(state, 'hand-trace.jsonl'),
     handTraceLock: join(state, 'hand-trace.lock'),
+    headlessEvents: join(state, 'headless', 'events'),
+    headlessAsks: join(state, 'headless', 'asks.jsonl'),
+    headlessSessions: join(state, 'headless', 'sessions.json'),
+    headlessLock: join(state, 'headless', 'runner.lock'),
     launchSettings: join(state, 'launch'),
     promptAnswers: join(state, 'prompt-answers.jsonl'),
     promptAnswersLock: join(state, 'prompt-answers.lock'),
