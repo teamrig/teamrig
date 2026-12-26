@@ -1,5 +1,6 @@
 import { once } from '../core/once.ts';
 import type { HttpClient } from '../core/http.ts';
+import type { PrivateFolder } from '../core/private-folder.ts';
 import type { ChatWebhook } from '../core/webhook.ts';
 import type { StepRunner } from '../delivery/steps.ts';
 import type { HookRunner } from '../deploy/hooks.ts';
@@ -33,6 +34,11 @@ export function deferredHookRunner(load: () => Promise<HookRunner>): HookRunner 
 export function deferredStepRunner(load: () => Promise<StepRunner>): StepRunner {
   const real = once(load);
   return { run: async (request, started) => (await real()).run(request, started) };
+}
+
+export function deferredPrivateFolder(load: () => Promise<PrivateFolder>): PrivateFolder {
+  const real = once(load);
+  return { ensure: async (path) => (await real()).ensure(path) };
 }
 
 export function deferredInstallMark(load: () => Promise<InstallMark>): InstallMark {

@@ -213,7 +213,7 @@ export async function kitPrune(args: ParsedArgs, runtime: KitRuntime): Promise<E
 /** A release's commit as git names it: 40 lowercase hex characters. */
 const COMMIT = /^[0-9a-f]{40}$/u;
 
-export type KitInstallRuntime = KitRuntime & Pick<CliRuntime, 'self' | 'files' | 'platform' | 'restore'>;
+export type KitInstallRuntime = KitRuntime & Pick<CliRuntime, 'self' | 'files' | 'platform' | 'restore' | 'privateFolder'>;
 
 /** What the PATH lines end with: a terminal open already keeps the PATH it started with. */
 export const NEW_TERMINAL_NOTE = 'NOTE open a new terminal: one open already keeps the PATH it started with';
@@ -266,7 +266,8 @@ export function releaseSourceOf(args: ParsedArgs, command: string): KitSource {
  * into the kit home's `versions/` as the release `--tag` at `--commit` names, makes it current unless a pin or a newer
  * version holds `current`, and writes the kit launcher hook lines run (`<kit home>/bin/teamrig.mjs`). It is the install
  * a session start does for a host whose plugin runs teamrig, for a host with none; the teamrig install script runs it
- * before `teamrig setup hooks`. Last it puts `teamrig` on the user's PATH as that session start does (cliPutOnPath).
+ * before `teamrig setup hooks`. Before the copy it makes the kit home the user's alone (src/core/private-folder.ts), as
+ * a session start does. Last it puts `teamrig` on the user's PATH as that session start does (cliPutOnPath).
  * Without `--yes` it shows the install and writes nothing. Its write is a settings writer's
  * (src/core/settings-writers.ts): it moves the code every host's guards run, so only the person runs it.
  */
@@ -291,6 +292,11 @@ export async function installKitRelease(runtime: KitInstallRuntime, source: KitS
         `then write ${cliLauncherPath(kitHome)}, the kit launcher, from the copy current names once it matches its integrity list`,
     );
     return cliPutOnPath(runtime, kitHome, false);
+  }
+  // Before the copy writes into it, so a new kit home is never left open by the umask and an open one is tightened (T7239).
+  const privacy = await runtime.privateFolder.ensure(kitHome);
+  if (privacy.line !== undefined) {
+    runtime.out.stdout(`${privacy.wrote ? 'WROTE' : 'NOTE'} ${privacy.line}`);
   }
   const outcome = await installRunningKit({
     files: runtime.files,

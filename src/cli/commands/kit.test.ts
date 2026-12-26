@@ -16,6 +16,7 @@ import { FaultyFiles, systemError } from '../../testing/faulty-files.ts';
 import { FakeExecutables, FakeUserPath, quietRestore } from '../../testing/fake-restore.ts';
 import { MemoryKitTree } from '../../testing/memory-kit-tree.ts';
 import { RecordingMark } from '../../testing/recording-mark.ts';
+import { RecordingPrivateFolder } from '../../testing/recording-private-folder.ts';
 import { kitMarkedPaths } from '../../kit/install-mark.ts';
 import { parseVerified, VERIFIED_NAME } from '../../kit/launcher.ts';
 import { installLauncherKit } from '../../testing/launcher-kit.ts';
@@ -335,6 +336,23 @@ describe('teamrig kit', () => {
       assert.equal(await hookLauncherProblem(kit.files, KIT), undefined);
       assert.deepEqual([kit.files.get(shShimPath(KIT)), kit.files.get(cmdShimPath(KIT))], [SH_SHIM_SCRIPT, CMD_SHIM_SCRIPT]);
       assert.deepEqual([userPath.folders, executables.marked], [[BIN], [shShimPath(KIT)]]);
+    });
+
+    it('makes the kit home user-only before the copy, and says what it wrote or could not change (T7239)', async () => {
+      const tightened = new RecordingPrivateFolder((path) => ({ kind: 'tightened', path, from: 0o755 }));
+      const result = await kit.run(['kit', 'install', ...release, '--yes'], { ...options, privateFolder: tightened });
+      assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+      assert.deepEqual(tightened.ensured, [KIT]);
+      assert.equal(result.stdout[0], `WROTE tightened the kit home ${KIT} from 755 to 700, so only your account reads it`);
+      const foreign = new RecordingPrivateFolder((path) => ({ kind: 'not-owned', path, uid: 0 }));
+      const again = await kit.run(['kit', 'install', ...release, '--yes'], { ...options, privateFolder: foreign });
+      assert.match(again.stdout[0] ?? '', /^NOTE the kit home .* belongs to uid 0, not to you/u);
+    });
+
+    it('makes nothing private without --yes (T7239)', async () => {
+      const folder = new RecordingPrivateFolder((path) => ({ kind: 'created', path }));
+      await kit.run(['kit', 'install', ...release], { ...options, privateFolder: folder });
+      assert.deepEqual(folder.ensured, []);
     });
 
     it('changes nothing on a second run', async () => {

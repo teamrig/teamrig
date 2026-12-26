@@ -49,6 +49,7 @@ import type { GhRunner } from '../adapters/connectors/github/gh.ts';
 import type { ShellRunner } from '../test-run/shell.ts';
 import type { KitTree } from '../kit/kit-tree.ts';
 import type { InstallMark } from '../kit/install-mark.ts';
+import type { PrivateFolder } from '../core/private-folder.ts';
 import type { LauncherFiles } from '../kit/launcher.ts';
 import type { FolderPrivacy } from '../core/folder-privacy.ts';
 import type { HostCpu } from '../delivery/cpu.ts';
@@ -298,6 +299,8 @@ export interface RunOptions {
   readonly kitTree?: KitTree;
   /** The read-only mark on the kit home's install; default the quiet host's, which marks nothing. */
   readonly installMark?: InstallMark;
+  /** What makes the kit home private; default the quiet host's, which sets nothing. */
+  readonly privateFolder?: PrivateFolder;
   /** The kit home's files as the kit launcher reads them; default the quiet host's empty kit home. */
   readonly launcherFiles?: LauncherFiles;
   /** Who can read a folder; default the quiet host's, where every folder is the user's alone. */
@@ -467,6 +470,7 @@ export class CliHarness {
       restore: options.restore ?? cliOnPathRestore(env, userHome),
       ...(options.kitTree === undefined ? {} : { kitTree: options.kitTree }),
       ...(options.installMark === undefined ? {} : { installMark: options.installMark }),
+      ...(options.privateFolder === undefined ? {} : { privateFolder: options.privateFolder }),
       ...(options.launcherFiles === undefined ? {} : { launcherFiles: options.launcherFiles }),
       ...(options.folderPrivacy === undefined ? {} : { folderPrivacy: options.folderPrivacy }),
       ...(options.steps === undefined ? {} : { steps: options.steps }),

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { nodeTranscriptSource } from '../budget/discover.ts';
-import { nodeDeferredPorts } from '../composition/node-deferred-ports.ts';
+import { nodeDeferredPorts, userIdOf } from '../composition/node-deferred-ports.ts';
 import { HOST_PROGRAM_TIMEOUT_MS, loadHostPorts, loadShippedHosts } from '../composition/host-ports.ts';
 import { resolveKitHome } from '../core/home.ts';
 import { nodeFileBytes } from '../core/file-bytes.ts';
@@ -159,6 +159,7 @@ export async function nodeRuntimeOf(entry: NodeEntry, context: NodeProcessContex
     pid: process.pid,
     execPath: process.execPath,
     version: process.version,
+    uid: userIdOf(process),
   });
   return {
     env,
@@ -245,6 +246,7 @@ export async function nodeRuntimeOf(entry: NodeEntry, context: NodeProcessContex
     },
     kitTree: nodeKitTree(),
     installMark: deferred.installMark,
+    privateFolder: deferred.privateFolder,
     launcherFiles: nodeLauncherFiles,
     folderPrivacy: folderPrivacyOnUse({
       platform: process.platform,

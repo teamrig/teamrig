@@ -38,6 +38,7 @@ import type { RestorePorts } from '../restore/ports.ts';
 import type { BundleVerifier, ReleaseAttestations } from '../kit/kit-attestation.ts';
 import type { KitTree } from '../kit/kit-tree.ts';
 import type { InstallMark } from '../kit/install-mark.ts';
+import type { PrivateFolder } from '../core/private-folder.ts';
 import type { LauncherFiles } from '../kit/launcher.ts';
 import type { FolderPrivacy } from '../core/folder-privacy.ts';
 import type { Processes } from '../open/processes.ts';
@@ -195,6 +196,11 @@ export interface CliRuntime {
   readonly kitTree: KitTree;
   /** The read-only mark on the kit home's install, lifted under the install lock while teamrig changes it (kit/install-mark.ts). */
   readonly installMark: InstallMark;
+  /**
+   * Makes the kit home the user's alone (T7239): a session start and `kit install` create it 0700 on macOS and Linux,
+   * or tighten one the user owns, so the umask never leaves it open to other accounts; nothing on Windows.
+   */
+  readonly privateFolder: PrivateFolder;
   /** The kit home's files as the kit launcher reads them, so a locked install change seeds its speed cache (kit/speed-cache-seed.ts). */
   readonly launcherFiles: LauncherFiles;
   /** Whether a folder is the user's alone, judged at its target (T7185, F2): serve records nothing in a kit home others can read. */

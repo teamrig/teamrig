@@ -1,6 +1,7 @@
 import type { CliRuntime } from '../cli/runtime.ts';
 import { DEFAULT_HOST } from '../composition/adapters.ts';
 import { NO_INSTALL_MARK } from '../kit/install-mark.ts';
+import { NO_POSIX_MODES } from '../core/private-folder.ts';
 import { MemoryLauncherFiles } from './memory-launcher-files.ts';
 import { SHIPPED_HOST, SHIPPED_REPO_GLOBS, shippedHost } from './host.ts';
 import { FakeFolderSignals } from './fake-folder-signals.ts';
@@ -42,6 +43,7 @@ export type HostWorld = Pick<
   | 'restore'
   | 'kitTree'
   | 'installMark'
+  | 'privateFolder'
   | 'launcherFiles'
   | 'folderPrivacy'
   | 'idleSleep'
@@ -93,6 +95,8 @@ export function quietHost(stdin: string): HostWorld {
       removeFolder: async () => undefined,
     },
     installMark: NO_INSTALL_MARK,
+    // No POSIX modes to set, so a run's kit home stays as its spec wrote it.
+    privateFolder: NO_POSIX_MODES,
     // An empty kit home: the speed cache's seed finds no launcher and writes nothing.
     launcherFiles: new MemoryLauncherFiles(),
     // Every folder is the user's alone, so a serve start records itself.
