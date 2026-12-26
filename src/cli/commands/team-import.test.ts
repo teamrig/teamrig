@@ -288,6 +288,15 @@ describe('teamrig team import', () => {
     assert.deepEqual(await kit.files.readBytes(join(teamHomeOf('shop'), 'notes', 'shot.png')), IMAGE_BYTES);
   });
 
+  it('imports a format-4 bundle of a team whose parent stayed behind, which names no team above (T5979)', async () => {
+    const kit = await withBundle({ parent: 'gone', format: 4 });
+    const result = await importOf(kit, ['--yes', '--manifest-sha', await manifestShaOf(kit)]);
+    assert.equal(result.code, EXIT.ok, printed(result));
+    assert.match(result.stdout[0] ?? '', /^BUNDLE .+: format 4, /);
+    assert.deepEqual(startingWith(result, 'ABOVE '), []);
+    assert.equal(startingWith(result, 'WROTE ').length, 1, printed(result));
+  });
+
   it('carries a ~ path key as written, with no token, and the new home reads it from its own folder', async () => {
     const kit = await withBundle({ project: '~/code/shop' });
     const dry = await importOf(kit);
