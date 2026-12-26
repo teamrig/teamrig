@@ -8252,8 +8252,8 @@ unanswered is a `PENDING` line naming the command that does it. With `--yes` nob
 turned on (`stable`) and the keys are `PENDING`. `STEP self-check` then reads back what a writing run set up, so a
 step that went wrong unseen fails the install rather than leaving an AI CLI that runs without teamrig: the kit home runs
 a current, intact version with its launcher, your PATH as a new terminal gets it holds the kit's `bin` folder, and each
-AI CLI on this machine has teamrig as `teamrig setup hosts` set it up (its plugin list holds teamrig's plugin, or its
-own hooks file holds teamrig's hooks). Each part that is not there is a `FAILED` line with its fix; all there is one
+AI CLI on this machine has teamrig as `teamrig setup hosts` set it up (its plugin list holds teamrig's plugin, not one
+older than the kit while its marketplace publishes a newer one, or its own hooks file holds teamrig's hooks). Each part that is not there is a `FAILED` line with its fix; all there is one
 `OK` line; a preview only says what it will read. Last, `STEP hand-off` names what the install could not do for you:
 after a writing run, each problem `teamrig doctor` finds as a `MISSING` line with its fix (or one `OK` line), then
 `BY HAND`, numbered in the order to take them: each AI CLI's own steps (sign in, trust a folder or its hooks), the
@@ -8336,7 +8336,11 @@ Install teamrig 0.510.0 as shown? [y/N]
 Sets teamrig up in every AI CLI teamrig ships an adapter for and finds on this machine's PATH, one line per CLI. A CLI
 that installs plugins gets teamrig's plugin through its own program: the teamrig marketplace is added when its list
 lacks it, then the plugin is installed (`PREVIEW` names each `RUN` line; `INSTALLED` once done); where teamrig is
-already installed it prints `UNCHANGED` and a `NOTE` naming the update step, and runs nothing. A CLI that loads no
+already installed at the kit's version or a newer one it prints `UNCHANGED` and a `NOTE` naming the update step, and
+runs nothing. A plugin older than the kit is updated through that program (`UPDATED` with both versions), as kit
+auto-update moves only the kit; one still old after it is `FAILED` when its marketplace publishes a newer one, and
+`UNCHANGED` with a `NOTE` when it publishes none, as a release channel behind the kit does. An install that serves a
+single project is left as it is. A CLI that loads no
 plugin gets `setup hooks` and `setup skills` for it, their lines indented under a `SETUP` line, so their refusals and
 notes hold here too, and the run must come from the installed plugin. A CLI not on PATH prints `SKIPPED` with why;
 one whose sessions teamrig is not told of names no program to look for, so it gets its hooks and skills in your own
