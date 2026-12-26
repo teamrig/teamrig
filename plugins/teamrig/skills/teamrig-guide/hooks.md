@@ -2473,6 +2473,15 @@ Code's own check; `hook tab-status` runs through the plain CLI and never answers
 The runner cannot catch the process running out of memory, a broken `guard-main.js` or runner file, and a missing
 Node.js.
 
+## A hook cut midway
+
+An AI CLI ends a hook at its time limit and drops what it printed. So on every AI CLI a prompt, stop, tool-end,
+tool-failed or session-start hook holds the text it has ready in a file of its own in the home (`hooks/carried/<host>/`)
+until it ends, and the session's next prompt gives, once, the text of a run that was cut. A hook with nothing to say
+writes no file. The text can come twice, when the cut falls between the reply and the hook's end. Not given: a guard's
+text (the call it was asked about is over), a helper's, and the reason a prompt was refused. `teamrig check` (HOOK-CUT)
+and `teamrig doctor` (`hook-cut`) name the hooks that were cut ([teamrig doctor](commands.md#teamrig-doctor)).
+
 ## Permissions
 
 teamrig changes Claude Code's permission settings only when you run `teamrig automode install` (the team's auto-mode

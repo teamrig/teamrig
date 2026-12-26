@@ -111,7 +111,9 @@ export async function hookTimeFindings(files: Pick<Files, 'read'>, kitHome: stri
     const named = cut.map(({ label, unfinished }) => `${label} ${unfinished}`).join(', ');
     findings.push({
       kind: 'hook-cut',
-      detail: `hook runs of the last 24 h that never finished, cut at their time limit or ended with their tab: ${named}; the AI CLI drops what a cut hook printed: ${REMEDY}`,
+      detail:
+        `hook runs of the last 24 h that never finished, cut at their time limit or ended with their tab: ${named}; the AI CLI drops what a cut hook printed, ` +
+        `so the session's next prompt gives the text a cut prompt, stop, tool-end, tool-failed or session-start hook had ready, and a cut guard's is not given: ${REMEDY}`,
     });
   }
   if (slow.length > 0) {

@@ -75,8 +75,8 @@ export const UNREAD_INBOX_DAYS = 7;
  *   own (T5095: the owner's `teamrig ui` was not found in PowerShell);
  * - `kit-home-open`: an account besides the user's can read the kit home, or teamrig cannot tell who can, so `serve`
  *   refuses to record its token there and the register, inboxes and handovers are readable to them (T7185, F2);
- * - `hook-cut`: hooks with a run of the last day that never finished, so what it printed is lost: cut at its time limit,
- *   or ended with its tab (T8047);
+ * - `hook-cut`: hooks with a run of the last day that never finished: cut at its time limit, or ended with its tab. The
+ *   AI CLI drops what it printed; the next prompt gives the text of those runHook holds, never a guard's (T8047);
  * - `hook-slow`: hooks often near their time limit in the last day, which a busier machine would cut;
  * - `handover-long`: a session's handover past `refresh.handoverWarnBytes`, which its every fresh start reads whole,
  *   most often as it holds how-tos or code maps that belong in skills and reference files (T2537).

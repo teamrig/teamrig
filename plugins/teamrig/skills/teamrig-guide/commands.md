@@ -912,8 +912,9 @@ lost; it is raised once a grant and again after each use, LOG-SIZE: a file of th
 has reached 3 MiB, near the 4 MiB the task pane reads of a file at once, past which the pane stops reading it, with
 that file's remedy (compact for the register and the aged logs, none yet for an inbox); it is raised once a
 file, HOOK-CUT: a teamrig hook on this machine, on any AI CLI, began in the last 24 hours and never finished, cut at
-its time limit or ended with its tab, so what it printed was lost, HOOK-SLOW: a hook ran past a third of its limit
-(and past 3 s) 10 times or more in 24 hours, so a busier machine would cut it; each names every such hook with its count
+its time limit or ended with its tab; the AI CLI drops what it printed, so the session's next prompt gives the text a cut
+prompt, stop, tool-end, tool-failed or session-start hook had ready, and a cut guard's is not given
+([a hook cut midway](hooks.md#a-hook-cut-midway)), HOOK-SLOW: a hook ran past a third of its limit (and past 3 s) 10 times or more in 24 hours, so a busier machine would cut it; each names every such hook with its count
 and is raised once while it stands, and `doctor` says both too, BRANCH-LEFTOVER: more branches of a repository in `delivery.repos`, local and on origin as last fetched, look
 landed on its base (no commit off it, or each commit's subject on it) than [register.check.leftoverBranches] (default
 25, 0 turns it off), so [teamrig branch prune](#teamrig-branch-prune) `--repo <name>` lists them and with `--yes`
