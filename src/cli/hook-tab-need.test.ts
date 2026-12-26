@@ -8,6 +8,7 @@ import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { EXIT } from './runtime.ts';
 
 const TABS = join(TEAM_HOME, 'state', 'tabs');
+const TAB_ASKS = join(TEAM_HOME, 'state', 'tab-asks.stamp');
 const TRANSCRIPT = join(USER_HOME, '.claude', 'projects', 'work-app', `${CLAUDE_SESSION}.jsonl`);
 const ALPHA = { TEAMRIG_SESSION: 'alpha' };
 const SINCE = '2030-01-08T10:00:00.000Z';
@@ -18,7 +19,7 @@ function payload(event: string, fields: JsonRecord = {}): string {
 }
 
 function tabOf(kit: CliHarness): Promise<TabNeed | undefined> {
-  return new TabNeedStore(kit.files, { tabs: TABS }).read('alpha');
+  return new TabNeedStore(kit.files, { tabs: TABS, tabAsks: TAB_ASKS }).read('alpha');
 }
 
 const WORKING: TabNeed = { session: 'alpha', state: 'working', kind: null, text: null, task: null, pid: CLAUDE_PID, since: SINCE };
