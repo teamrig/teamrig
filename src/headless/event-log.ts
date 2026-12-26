@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { AgedLogFile, STATE_LOG_AGE, type AgedLogDeps, type RecordStays } from '../core/aged-log.ts';
+import { InOrder } from '../core/in-order.ts';
 import { assertWritable, parseJsonl, toJsonlLine, type JsonlParse } from '../core/jsonl.ts';
 import { conversationAfter, HEADLESS_FORMAT, headlessEventOf, NO_CONVERSATION, redactedFact, type Conversation, type HeadlessEvent, type HeadlessFact } from './records.ts';
 
@@ -53,7 +54,7 @@ export class EventLog {
   private readonly log: AgedLogFile;
   /** Where the events on disk leave the session; undefined when the file must be read to know. */
   private known: Conversation | undefined;
-  private lastWrite: Promise<unknown> = Promise.resolve();
+  private readonly order = new InOrder();
 
   constructor(deps: EventLogDeps, paths: EventLogPaths, session: string) {
     this.deps = deps;
@@ -64,12 +65,12 @@ export class EventLog {
 
   /** Where the session stands once every write asked for so far is done. */
   conversation(): Promise<Conversation> {
-    return this.inOrder(() => this.standing());
+    return this.order.run(() => this.standing());
   }
 
   /** Stores `fact` as the session's next event, secrets hidden, then announces it; rejects when it is not stored. */
   record(fact: HeadlessFact): Promise<HeadlessEvent> {
-    return this.inOrder(async () => {
+    return this.order.run(async () => {
       const before = await this.standing();
       const event: HeadlessEvent = { ...redactedFact(fact, this.deps.redact), session: this.session, seq: before.last + 1, at: new Date(this.deps.clock.now()).toISOString() };
       // A failed append may still have reached the disk, so until this one succeeds only the file tells the next number.
@@ -93,12 +94,5 @@ export class EventLog {
       this.known = eventsOf(parse).reduce(conversationAfter, NO_CONVERSATION);
     }
     return this.known;
-  }
-
-  /** Runs `work` once all work asked for before it settled, whether that failed or not. */
-  private inOrder<T>(work: () => Promise<T>): Promise<T> {
-    const done = this.lastWrite.then(work);
-    this.lastWrite = done.catch(() => undefined);
-    return done;
   }
 }
