@@ -557,3 +557,28 @@ describe('findGitInvocations: hooks overrides', () => {
     assert.deepEqual(overrides('HUSKY=1 git status; git -c user.name=x status'), [undefined, undefined]);
   });
 });
+
+describe('findGitInvocations: the search path of cd in a script git runs', () => {
+  it('knows no folder after a relative cd in one that inherits a search path', () => {
+    for (const line of [
+      'CDPATH=/srv git rebase --exec "cd sub; git status" base',
+      'export CDPATH=/srv; git rebase -x "cd sub; git status" base',
+      'CDPATH=/srv git bisect run bash -c "cd sub; git status"',
+      'CDPATH=/srv git cd2',
+    ]) {
+      assert.equal(invocations(line).at(-1), '?|status|', line);
+    }
+  });
+
+  it('follows the cd in one that inherits none, or whose cd does not search', () => {
+    for (const line of [
+      'git rebase --exec "cd sub; git status" base',
+      'CDPATH=/srv git rebase --exec "cd ./sub; git status" base',
+      'export CDPATH=/srv; CDPATH= git rebase --exec "cd sub; git status" base',
+      'git bisect run bash -c "cd sub; git status"',
+      'git cd2',
+    ]) {
+      assert.equal(invocations(line).at(-1), `${resolve(CWD, 'sub')}|status|`, line);
+    }
+  });
+});

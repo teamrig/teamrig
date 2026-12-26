@@ -1,4 +1,4 @@
-import { BASH_SKIPPED } from './launchers.ts';
+import { assignmentWord, BASH_SKIPPED, type Assignment } from './launchers.ts';
 import { ASSIGNMENT_LIKE, unquotedBindingName } from './setters.ts';
 import type { ShellCommand, ShellWord } from './tokenizer.ts';
 
@@ -96,6 +96,11 @@ function namesSearchPath(word: ShellWord): boolean {
 /** What the assignments in front of a command do to the search path of that command alone. */
 export function searchPathFor(assignments: readonly ShellWord[]): 'clear' | 'set' | undefined {
   return together(assignments.map(assigned));
+}
+
+/** The search path a shell started with the variables `env` takes from one that has `search`. */
+export function searchPathWith(search: SearchPath, env: readonly Assignment[]): SearchPath {
+  return search === 'ignored' ? search : (searchPathFor(env.map(assignmentWord)) ?? search);
 }
 
 /**

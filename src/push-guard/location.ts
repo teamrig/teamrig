@@ -1,5 +1,6 @@
 import * as nodePath from 'node:path';
-import { searchPathAfter, searchPathFor, skipsSearchPath, unblocked, UNSURE_RUN, type CommandRun, type SearchPath } from './search-path.ts';
+import type { Assignment } from './launchers.ts';
+import { searchPathAfter, searchPathFor, searchPathWith, skipsSearchPath, unblocked, UNSURE_RUN, type CommandRun, type SearchPath } from './search-path.ts';
 import type { ShellDialect, ShellWord } from './tokenizer.ts';
 
 /** The folder state of one shell: the top-level shell, or one bash subshell. Undefined marks a folder only known when the line runs. */
@@ -180,6 +181,11 @@ export class Location {
     return this.top.dir;
   }
 
+  /** The search path a program started here inherits. */
+  get search(): SearchPath {
+    return this.top.search;
+  }
+
   private get top(): Frame {
     const top = this.frames[this.frames.length - 1];
     if (top === undefined) {
@@ -205,9 +211,12 @@ export class Location {
     this.top.inBlock ||= run.opensBody;
   }
 
-  /** A location for a nested shell started here, such as `bash -c`: it starts in this folder and moves on its own. */
-  child(): Location {
-    return new Location(this.dir, this.home, this.host, this.top.search);
+  /**
+   * A location for a program or nested shell started here, such as `bash -c`, with the variables `env` its launcher
+   * sets: it starts in this folder and moves on its own.
+   */
+  child(env: readonly Assignment[] = []): Location {
+    return new Location(this.dir, this.home, this.host, searchPathWith(this.search, env));
   }
 
   /** Takes on where a script run in this same shell (`eval`, `Invoke-Expression`) left its location. */

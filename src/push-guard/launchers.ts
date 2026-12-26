@@ -338,6 +338,11 @@ function assignmentOf(word: ShellWord): Assignment {
   return { name: word.text.slice(0, equals), value: { text: word.text.slice(equals + 1), dynamic: word.dynamic } };
 }
 
+/** An assignment as the `NAME=value` word a bash line writes it in. */
+export function assignmentWord({ name, value }: Assignment): ShellWord {
+  return { text: `${name}=${value.text}`, dynamic: value.dynamic };
+}
+
 /** su, runuser or script's words as {@link permutedOptions} reads them. */
 interface PermutedOptions {
   command?: { readonly value: ShellWord; readonly word: ShellWord } | null;

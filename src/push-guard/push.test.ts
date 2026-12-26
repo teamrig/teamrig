@@ -1354,6 +1354,26 @@ describe('evaluatePushes: a search path for cd', () => {
     ]);
   });
 
+  it('asks when the search path reaches the shell a launcher or git starts', () => {
+    expectRows([
+      ['CDPATH=/srv bash -c "cd sub; git push origin HEAD"', 'ask', 'doubt'],
+      ['env CDPATH=/srv bash -c "cd sub; git push origin HEAD"', 'ask', 'doubt'],
+      ['CDPATH=/srv eval "cd sub; git push origin HEAD"', 'ask', 'doubt'],
+      ['CDPATH=/srv npx -c "cd sub; git push origin HEAD"', 'ask', 'doubt'],
+      ['CDPATH=/srv git submodule foreach "cd /abs; cd sub; git push origin HEAD"', 'ask', 'doubt'],
+      ['CDPATH=/srv git filter-branch --tree-filter "cd /abs; cd sub; git push origin HEAD"', 'ask', 'doubt'],
+      ['CDPATH=/srv git -c "alias.x=!cd sub; git push origin HEAD" x', 'ask', 'doubt'],
+    ]);
+  });
+
+  it('follows the cd in a shell started with no search path, or with one its cd does not use', () => {
+    expectRows([
+      ['CDPATH=/srv; CDPATH= bash -c "cd sub; git push origin HEAD"', 'allow'],
+      ['CDPATH=/srv bash -c "cd ./sub; git push origin HEAD"', 'allow'],
+      ['CDPATH=/srv git status; cd sub; git push origin HEAD', 'allow'],
+    ]);
+  });
+
   it('judges the folder as before where the search path plays no part', () => {
     expectRows([
       ['cd sub; git push origin HEAD', 'allow'],

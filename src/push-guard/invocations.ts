@@ -1,11 +1,11 @@
 import { packagedStartOf, type PackagedStart } from '../package-guard/packaged.ts';
 import { evaluatedNames, isGnuParallel } from './gnu-parallel.ts';
 import { isAssignmentWord, LineCommands, rereadingCommands } from './held-reread.ts';
-import { isAssignment, launch, programName, staticWord, type Assignment, type Launch, type ProgramLaunch } from './launchers.ts';
+import { assignmentWord, isAssignment, launch, programName, staticWord, type Assignment, type Launch, type ProgramLaunch } from './launchers.ts';
 import { bashNativeWord, Location, resolveDir } from './location.ts';
 import { splitGitAlias } from './program-split.ts';
 import { recordProseWords } from './record-commands.ts';
-import { commandRun } from './search-path.ts';
+import { commandRun, type SearchPath } from './search-path.ts';
 import { redirectsInput, stdinUse } from './stdin.ts';
 import { parseHeldText, parseShell, splitCommands, type ShellCommand, type ShellDialect, type ShellParse, type ShellWord } from './tokenizer.ts';
 import { resolveLiteralVariables } from './variables.ts';
@@ -206,6 +206,8 @@ interface GitState {
   readonly aliasesUnknown: boolean;
   /** See {@link GitInvocation.hooksOverride}; undefined when nothing turns the hooks off. */
   readonly hooksOverride: string | undefined;
+  /** The search path of `cd` a shell git starts inherits, as for `rebase --exec` or a `!` alias. */
+  readonly search: SearchPath;
 }
 
 /**
@@ -609,7 +611,7 @@ class GitInvocationFinder {
   }
 
   find(command: string): GitInvocations {
-    this.visitScript(staticWord(command), this.context.dialect, this.startIn(this.context.cwd), 0);
+    this.visitScript(staticWord(command), this.context.dialect, this.startIn(this.context.cwd, 'clear'), 0);
     if (this.budget.left < 0) {
       this.doubt('it nests more commands than the guard reads in one line', false);
     }
@@ -625,9 +627,9 @@ class GitInvocationFinder {
     return this.budget.left >= 0;
   }
 
-  /** A shell's location in `dir`, which follows the search path a line sets. */
-  private startIn(dir: string | undefined): Location {
-    return new Location(dir, this.context.home, undefined, 'clear');
+  /** A shell's location in `dir` with `search`, which follows the search path a line sets. */
+  private startIn(dir: string | undefined, search: SearchPath): Location {
+    return new Location(dir, this.context.home, undefined, search);
   }
 
   private doubt(reason: string, gated: boolean): void {
@@ -797,7 +799,7 @@ class GitInvocationFinder {
         this.doubt(launched.reason, launched.gated);
         break;
       case 'script': {
-        const inner = location.child();
+        const inner = location.child(launched.env);
         launched.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
         if (launched.script.dynamic && launched.dialect !== dialect) {
           this.doubt(`it hands ${DIALECT_NAMES[launched.dialect]} a command line built from ${DIALECT_NAMES[dialect]} variables`, true);
@@ -820,12 +822,12 @@ class GitInvocationFinder {
         if (name !== 'git' && (subcommand === undefined || !GIT_BUILTINS.has(subcommand))) {
           break;
         }
-        const inner = location.child();
+        const inner = location.child(launched.env);
         launched.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
         const words = dialect === 'bash' ? launched.args.map((word) => bashNativeWord(word, location.home)) : launched.args;
         const args = subcommand === undefined ? words : [staticWord(subcommand), ...words];
         const tail = launched.stdinArgs ? [...args, { text: '<stdin>', dynamic: true }] : args;
-        this.visitGit(tail, this.gitState(inner.dir, launched.env), depth, 0);
+        this.visitGit(tail, this.gitState(inner, launched.env), depth, 0);
       }
     }
     return launched;
@@ -945,7 +947,7 @@ class GitInvocationFinder {
     const start = this.invocations.length;
     const ends: number[] = [];
     for (const packaged of starts) {
-      const inner = location.child();
+      const inner = location.child(runner.env);
       runner.chdirs.forEach((chdir) => inner.moveTo(chdir, dialect));
       this.visitPackagedReading(packaged, runner, dialect, inner, depth, stdin);
       ends.push(this.invocations.length);
@@ -969,8 +971,7 @@ class GitInvocationFinder {
         return;
       case 'words': {
         // The runner's variables reach the program it starts, so `GIT_DIR=x npx git push` still moves git.
-        const env = runner.env.map(({ name, value }) => ({ text: `${name}=${value.text}`, dynamic: value.dynamic }));
-        this.visitCommand(env.length === 0 ? start.words : [staticWord('env'), ...env, ...start.words], dialect, inner, depth + 1, stdin);
+        this.visitCommand(runner.env.length === 0 ? start.words : [staticWord('env'), ...runner.env.map(assignmentWord), ...start.words], dialect, inner, depth + 1, stdin);
       }
     }
   }
@@ -989,12 +990,12 @@ class GitInvocationFinder {
   }
 
   /**
-   * What a git run inherits from its shell and from the variables its launcher sets: `GIT_DIR` moves it,
+   * What a git run started in `location` inherits from its shell and from the variables its launcher sets: `GIT_DIR` moves it,
    * `GIT_CONFIG*` overrides config, a hooks variable may turn its hooks off. One set in the shell earlier in the
    * line is treated as unknown: the guard resolves an earlier literal only where a word reads it (`$NAME`), never
    * in the environment git inherits.
    */
-  private gitState(dir: string | undefined, env: readonly Assignment[]): GitState {
+  private gitState({ dir, search }: Location, env: readonly Assignment[]): GitState {
     let gitDir = this.shellMovesRepo ? UNKNOWN_WORD : undefined;
     let overridden = this.shellOverridesConfig;
     for (const { name, value } of env) {
@@ -1004,7 +1005,7 @@ class GitInvocationFinder {
       overridden ||= GIT_CONFIG_VARIABLES.test(name);
     }
     const hooksOverride = hooksVariableOf(env) ?? this.shellHooksOverride;
-    return { dir, gitDir, configOverride: overridden, aliases: new Map(), aliasesUnknown: overridden, hooksOverride };
+    return { dir, gitDir, configOverride: overridden, aliases: new Map(), aliasesUnknown: overridden, hooksOverride, search };
   }
 
   /** The folder git runs in: its `-C` folder, moved to its git dir when it has one. */
@@ -1067,44 +1068,47 @@ class GitInvocationFinder {
       this.doubt('the git command it runs is only known when it runs', true);
       return;
     }
-    const state: GitState = { dir, gitDir, configOverride, aliases, aliasesUnknown, hooksOverride };
+    const state: GitState = { dir, gitDir, configOverride, aliases, aliasesUnknown, hooksOverride, search: start.search };
     const args = words.slice(index + 1);
     if (GIT_BUILTINS.has(sub.text)) {
       const hooks = hooksOverride === undefined ? {} : { hooksOverride };
-      this.builtin({ dir: this.repoDir(state), subcommand: sub.text, args, configOverride, ...hooks }, depth);
+      this.builtin({ dir: this.repoDir(state), subcommand: sub.text, args, configOverride, ...hooks }, state.search, depth);
     } else {
       this.alias(sub.text, args, state, depth, aliasDepth);
     }
   }
 
-  private builtin(invocation: GitInvocation, depth: number): void {
+  private builtin(invocation: GitInvocation, search: SearchPath, depth: number): void {
     this.invocations.push(invocation);
-    this.inheriting(invocation.hooksOverride, false, () => this.runsCommands(invocation, depth));
+    this.inheriting(invocation.hooksOverride, false, () => this.runsCommands(invocation, search, depth));
   }
 
-  /** Reads the commands a git builtin runs itself, and records a `git config` alias; they inherit its hooks override. */
-  private runsCommands(invocation: GitInvocation, depth: number): void {
+  /**
+   * Reads the commands a git builtin runs itself, and records a `git config` alias; they inherit its hooks override
+   * and `search`, its shell's search path of `cd`.
+   */
+  private runsCommands(invocation: GitInvocation, search: SearchPath, depth: number): void {
     const { args, dir } = invocation;
     switch (invocation.subcommand) {
       case 'config':
         this.registerAlias(args);
         return;
       case 'submodule':
-        this.submoduleForeach(args, depth);
+        this.submoduleForeach(args, search, depth);
         return;
       case 'rebase':
-        this.rebaseExec(args, dir, depth);
+        this.rebaseExec(args, this.startIn(dir, search), depth);
         return;
       case 'bisect':
         if (args[0]?.text === 'run' && args.length > 1) {
-          this.visitCommand(args.slice(1), 'bash', this.startIn(dir), depth + 1);
+          this.visitCommand(args.slice(1), 'bash', this.startIn(dir, search), depth + 1);
         }
         return;
       case 'filter-branch':
         args.forEach((arg, index) => {
           const filter = args[index + 1];
           if (FILTER_OPTIONS.has(arg.text) && filter !== undefined) {
-            this.visitScript(filter, 'bash', this.startIn(undefined), depth + 1);
+            this.visitScript(filter, 'bash', this.startIn(undefined, search), depth + 1);
           }
         });
     }
@@ -1147,7 +1151,7 @@ class GitInvocationFinder {
     this.mention(value);
     if (value.startsWith('!')) {
       const script = [value.slice(1), ...args.map(shellQuote)].join(' ');
-      this.inheriting(state.hooksOverride, false, () => this.visitScript(staticWord(script), 'bash', this.startIn(repoDir), depth + 1));
+      this.inheriting(state.hooksOverride, false, () => this.visitScript(staticWord(script), 'bash', this.startIn(repoDir, state.search), depth + 1));
       return;
     }
     const expanded = splitGitAlias(value);
@@ -1167,7 +1171,7 @@ class GitInvocationFinder {
   }
 
   /** `git submodule [options] foreach [--recursive] <command>`: one word is a shell command, more are a program and its arguments. */
-  private submoduleForeach(args: readonly ShellWord[], depth: number): void {
+  private submoduleForeach(args: readonly ShellWord[], search: SearchPath, depth: number): void {
     let index = args.findIndex((arg) => !arg.text.startsWith('-'));
     if (index === -1 || args[index]?.text !== 'foreach') {
       return;
@@ -1177,7 +1181,7 @@ class GitInvocationFinder {
       index += 1;
     }
     const command = args.slice(index);
-    const location = this.startIn(undefined);
+    const location = this.startIn(undefined, search);
     const [only] = command;
     if (command.length === 1 && only !== undefined) {
       this.visitScript(only, 'bash', location, depth + 1);
@@ -1186,8 +1190,8 @@ class GitInvocationFinder {
     }
   }
 
-  /** `git rebase -x <cmd>` / `--exec <cmd>` runs each command in the shell after each commit. */
-  private rebaseExec(args: readonly ShellWord[], dir: string | undefined, depth: number): void {
+  /** `git rebase -x <cmd>` / `--exec <cmd>` runs each command in a shell of its own at `location` after each commit. */
+  private rebaseExec(args: readonly ShellWord[], location: Location, depth: number): void {
     for (let index = 0; index < args.length; index += 1) {
       const word = args[index] ?? staticWord('');
       const [name, attached] = splitOption(word.text);
@@ -1198,7 +1202,7 @@ class GitInvocationFinder {
         command = { text: word.text.slice(2), dynamic: word.dynamic };
       }
       if (command !== undefined) {
-        this.visitScript(command, 'bash', this.startIn(dir), depth + 1);
+        this.visitScript(command, 'bash', location.child(), depth + 1);
       }
     }
   }
