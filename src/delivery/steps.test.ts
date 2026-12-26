@@ -67,6 +67,15 @@ describe('stepLaunchOf', () => {
     assert.deepEqual(stepLaunchOf('linux', 'x', 4).args.slice(0, 2), ['-n', String(STEP_PRIORITY - 4)]);
     assert.deepEqual(stepLaunchOf('linux', 'x', STEP_PRIORITY + 5).args.slice(0, 2), ['-n', '0']);
   });
+
+  for (const cpu of ['normal', 'inherited'] as const) {
+    it(`starts a step whose CPU priority is ${cpu} in the same shell, lowered on no system (T7966)`, () => {
+      assert.deepEqual(stepLaunchOf('win32', 'npm test', 0, cpu), { file: 'npm test', args: [], shell: true, lowerAfter: false });
+      for (const platform of ['linux', 'darwin'] as const) {
+        assert.deepEqual(stepLaunchOf(platform, 'npm test', 0, cpu), { file: '/bin/sh', args: ['-c', 'npm test'], shell: false, lowerAfter: false });
+      }
+    });
+  }
 });
 
 describe('startLimit', () => {
@@ -360,6 +369,20 @@ describe('nodeStepRunner', () => {
       process.platform === 'win32' ? [STEP_PRIORITY] : [],
     );
   });
+
+  for (const [cpu, own, sets] of [
+    ['normal', STEP_PRIORITY, [constants.priority.PRIORITY_NORMAL]],
+    ['normal', constants.priority.PRIORITY_NORMAL, []],
+    ['inherited', STEP_PRIORITY, []],
+    ['inherited', constants.priority.PRIORITY_NORMAL, []],
+  ] as const) {
+    it(`sets the priorities [${sets.join(', ')}] on a step asked to run ${cpu}, started at ${own} (T7966)`, async () => {
+      const seen: number[] = [];
+      const recording = nodeStepRunner(process.platform, nodeTreeKill(process.platform), { of: () => own, set: (_pid, priority) => seen.push(priority) });
+      const end = await recording.run({ command: 'node -e "0"', cwd: dir, env: process.env, timeoutMs: 30_000, cpu });
+      assert.deepEqual([end, seen], [{ kind: 'exited', code: 0 }, sets]);
+    });
+  }
 
   it('runs the processes its step starts at below-normal priority on this host', async () => {
     const seen = join(dir, 'priority-seen');
