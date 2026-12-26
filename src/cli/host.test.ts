@@ -61,6 +61,7 @@ import {
   toolCallIfShaped,
   transcriptsIfKept,
   transcriptsOf,
+  turnFailureOf,
   usageIfMetered,
   usageOf,
 } from './host.ts';
@@ -102,6 +103,18 @@ describe('hooksOf', () => {
 
   it('refuses with the reason of a host that calls no hook', () => {
     assert.throws(() => hooksOf({ host: bare, env: {}, platform: 'linux' }), (error) => error instanceof RefusedError && error.message === 'no hook is called');
+  });
+});
+
+describe('turnFailureOf', () => {
+  it("gives the host's own class, and unnamed for a host that sorts no error or calls no hook", () => {
+    const world = quietWorld();
+    const run = { host: world.host, env: {}, platform: world.platform };
+    assert.equal(turnFailureOf(run, 'server_error'), 'transient');
+    const { turnFailureOf: _sorts, ...hooks } = hooksOf(run);
+    const sortsNone: HostSource = () => ({ ...bareHost(), hooks });
+    assert.equal(turnFailureOf({ ...run, host: sortsNone }, 'server_error'), 'unnamed');
+    assert.equal(turnFailureOf({ ...run, host: bare }, 'server_error'), 'unnamed');
   });
 });
 

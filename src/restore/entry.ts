@@ -4,7 +4,7 @@ import { ID_PATTERN } from '../core/ids.ts';
 import { parseObject } from '../core/jsonl.ts';
 import { MS_PER_MINUTE } from '../core/time.ts';
 import { hostModesField, type HostModes } from '../open/host-modes.ts';
-import type { ModesOnResume } from '../ports/host/index.ts';
+import { isTurnFailure, type ModesOnResume, type TurnFailure } from '../ports/host/index.ts';
 import { holdsLimitStop } from './limit-resume.ts';
 
 /**
@@ -82,6 +82,11 @@ export interface RestoreEntry {
 export interface ApiErrorState {
   /** The error Claude Code named (src/restore/turn-error.ts); undefined when neither the payload nor the transcript named one. */
   readonly code: string | undefined;
+  /**
+   * Why the latest failed turn failed, as the host's adapter sorts its code. Optional, as an entry written before it
+   * has none: read it through `failureOf` (src/restore/failure-class.ts).
+   */
+  readonly failure?: TurnFailure | undefined;
   /** When the latest failed turn ended. */
   readonly failedAt: number;
   /** The retries sent since the last good turn: a retry that fails again keeps the count, so the limit holds. */
@@ -100,14 +105,14 @@ export const TOOL_END_WRITE_MS = 5 * MS_PER_MINUTE;
 /**
  * A hook event, as the tracker reads it. A tool's end (`tool`) in the main thread says the session is in a turn; a
  * helper's says only that its hooks run. A turn that failed (`error`) carries the API error it ended on
- * (src/restore/turn-error.ts); undefined when neither the payload nor the transcript names one.
+ * (src/restore/turn-error.ts), undefined when neither the payload nor the transcript names one, and its class.
  */
 export type TrackEvent =
   | { readonly kind: 'start' }
   | { readonly kind: 'working'; readonly by?: PromptBy }
   | { readonly kind: 'tool'; readonly mainThread: boolean }
   | { readonly kind: 'ready' }
-  | { readonly kind: 'error'; readonly code: string | undefined }
+  | { readonly kind: 'error'; readonly code: string | undefined; readonly failure?: TurnFailure | undefined }
   | { readonly kind: 'end'; readonly reason: string | undefined };
 
 /** Who submitted a prompt: teamrig, by the mark it set (src/restore/prompt-marks.ts), or the owner. */
@@ -241,7 +246,14 @@ export function applyEvent(existing: RestoreEntry | undefined, event: TrackEvent
     case 'ready':
       return { kind: 'write', entry: { ...base, state: 'ready' } };
     case 'error': {
-      const apiError: ApiErrorState = { code: event.code, failedAt: facts.at, retries: kept?.retries ?? 0, retriedAt: kept?.retriedAt };
+      const { code, failure } = event;
+      const apiError: ApiErrorState = {
+        code,
+        ...(failure === undefined ? {} : { failure }),
+        failedAt: facts.at,
+        retries: kept?.retries ?? 0,
+        retriedAt: kept?.retriedAt,
+      };
       return { kind: 'write', entry: { ...base, state: 'error', apiError } };
     }
   }
@@ -275,7 +287,13 @@ export function entryRecord(entry: RestoreEntry): EntryFields {
     endReason: entry.endReason,
     host: entry.host,
     modes: entry.modes,
-    apiError: apiError === undefined ? undefined : { code: apiError.code, failedAt: isoOf(apiError.failedAt), retries: apiError.retries, retriedAt: isoOf(apiError.retriedAt) },
+    apiError: apiError === undefined ? undefined : {
+      code: apiError.code,
+      failure: apiError.failure,
+      failedAt: isoOf(apiError.failedAt),
+      retries: apiError.retries,
+      retriedAt: isoOf(apiError.retriedAt),
+    },
     ownerPromptAt: isoOf(entry.ownerPromptAt),
     lastPromptByKit: entry.lastPromptByKit,
   };
@@ -311,7 +329,8 @@ function activityOf(text: string | undefined): ActivityState | undefined {
 
 /**
  * The failed turn's state a file holds; undefined when there is none or it is damaged. A damaged one never skips the
- * entry, which the restore after a reboot needs: it only loses the retry count.
+ * entry, which the restore after a reboot needs: it only loses the retry count. A class this teamrig does not know, as
+ * a later one may write, loses the class alone.
  */
 function apiErrorOf(value: unknown): ApiErrorState | undefined {
   if (!isRecord(value)) {
@@ -324,7 +343,8 @@ function apiErrorOf(value: unknown): ApiErrorState | undefined {
   if ((value['code'] !== undefined && code === undefined) || failedAt === undefined || failedAt === null || retriedAt === null || !isNonNegativeInteger(retries)) {
     return undefined;
   }
-  return { code, failedAt, retries, retriedAt };
+  const failure = value['failure'];
+  return { code, ...(isTurnFailure(failure) ? { failure } : {}), failedAt, retries, retriedAt };
 }
 
 /** An entry file's text; undefined when it is damaged or of another shape, which the restore then skips. */

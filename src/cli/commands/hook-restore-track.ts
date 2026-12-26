@@ -10,7 +10,7 @@ import { cliLauncherFolder, cliLauncherPath } from '../../restore/cli-launcher.t
 import { cliOnPathNote, cliOnPathSteps, cliShimSteps, isDefaultKitHome } from '../../restore/cli-on-path.ts';
 import { applyEvent, type PromptBy, type TrackEvent, type TrackFacts } from '../../restore/entry.ts';
 import { LAUNCHER_REFRESH_LOCK, launcherRecordPath, refreshLaunchers } from '../../restore/launcher-refresh.ts';
-import { AUTH_FAILED, LOGIN_LOCK, loginLogLine, loginMarkerPath, type LoginEvent } from '../../restore/login.ts';
+import { LOGIN_LOCK, loginLogLine, loginMarkerPath, type LoginEvent } from '../../restore/login.ts';
 import { LoginStore } from '../../restore/login-store.ts';
 import { PromptMarks, promptMarksDir, type PromptMarkKey } from '../../restore/prompt-marks.ts';
 import { RestoreRegistry, restoreLogPath, restoreSessionsDir } from '../../restore/registry.ts';
@@ -21,7 +21,7 @@ import { noPositionals, type ParsedArgs } from '../args.ts';
 import { fileLockOf } from '../file-locks.ts';
 import { openKit } from '../kit.ts';
 import { DEFAULT_HOST } from '../../composition/adapters.ts';
-import { hostIdOf, hostModesOnResume, hostStartModesOf, identityOf, transcriptsIfKept } from '../host.ts';
+import { hostIdOf, hostModesOnResume, hostStartModesOf, identityOf, transcriptsIfKept, turnFailureOf } from '../host.ts';
 import { loginPageLogLine, loginPageOf, sendLoginPage, type LoginPage } from '../login-page.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { hookParentSession, hookSession } from '../session-process.ts';
@@ -50,7 +50,7 @@ export function trackEventOf(event: Pick<HookEvent, 'name' | 'start' | 'helper' 
     case 'stop':
       return { kind: 'ready' };
     case 'stop-failed':
-      // An event with no error is read from the transcript once, by `trackRestore` (`codedEvent`).
+      // Its class, and an error the event does not name, are added once, by `trackRestore` (`codedEvent`).
       return { kind: 'error', code: event.error };
     case 'session-end':
       return { kind: 'end', reason: event.reason };
@@ -100,8 +100,8 @@ async function namedFacts(facts: TrackFacts, lookup: TeamLookup): Promise<TrackF
 
 /**
  * Writes the event into its session's restore entry, or removes the entry at an end the person chose. A turn that
- * failed on a transient API error with every retry spent (src/restore/api-error.ts) is logged as left for the person,
- * named by the lookup's team and session when its environment names none.
+ * failed on an API error with no retry left, or one that gets none (src/restore/api-error.ts), is logged as left for the
+ * person, named by the lookup's team and session when its environment names none.
  */
 async function trackEntry(event: TrackEvent, facts: TrackFacts, lookup: TeamLookup, runtime: CliRuntime, kitHome: string): Promise<void> {
   const registry = new RestoreRegistry(runtime.files, restoreSessionsDir(kitHome));
@@ -125,16 +125,18 @@ async function trackEntry(event: TrackEvent, facts: TrackFacts, lookup: TeamLook
 }
 
 /**
- * The event with a failed turn's error read from the transcript when the hook event named none
- * (src/restore/turn-error.ts); a transcript that cannot be read names none, and never keeps the entry from its update.
+ * The event with a failed turn's error, read from the transcript when the hook event named none
+ * (src/restore/turn-error.ts), and the class the host sorts it into; a transcript that cannot be read names none, and
+ * never keeps the entry from its update.
  */
 async function codedEvent(event: TrackEvent, facts: TrackFacts, runtime: CliRuntime): Promise<TrackEvent> {
   const { transcriptPath } = facts;
-  if (event.kind !== 'error' || event.code !== undefined) {
+  if (event.kind !== 'error') {
     return event;
   }
   const tailOf = async (): Promise<string | undefined> => (transcriptPath === undefined ? undefined : runtime.files.readTail(transcriptPath, TURN_TAIL_BYTES));
-  return { kind: 'error', code: await turnErrorOf(transcriptsIfKept(runtime), event.code, tailOf).catch(() => undefined) };
+  const code = await turnErrorOf(transcriptsIfKept(runtime), event.code, tailOf).catch(() => undefined);
+  return { kind: 'error', code, failure: turnFailureOf(runtime, code) };
 }
 
 /**
@@ -167,7 +169,7 @@ function loginEventOf(event: TrackEvent, facts: TrackFacts): LoginEvent | undefi
     case 'ready':
       return { kind: 'answered', hostSession, at };
     case 'error':
-      return event.code === AUTH_FAILED ? { kind: 'auth-failed', hostSession, at } : undefined;
+      return event.failure === 'login' ? { kind: 'auth-failed', hostSession, at } : undefined;
     default:
       return undefined;
   }

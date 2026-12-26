@@ -67,10 +67,13 @@ teamrig restore run      # reopen the sessions the last shutdown killed
 - A tab held on a permission prompt: a tab that has waited 10 minutes on a prompt nobody answered pages the same
   chat once, naming the tab, since when, the tool and the program it runs (no argument, which may hold a secret), and `teamrig check` lists it as
   PROMPT-HELD for the lead until someone answers the prompt in that tab.
-- After a passing API error: a turn that ends on `server_error` or `overloaded` (once Claude Code's own retries within
-  the turn failed) is sent on by itself, 1 minute later, then 5 and 15 minutes after that, each with an
-  `api-error: retried` line in the same log. A good turn ends the retries; if the turn fails a fourth time,
-  `api-error: gave up on <tab>` says the tab waits for your prompt. Any other error is not retried.
+- After an API error that may pass: a turn that ends on `server_error` or `overloaded` (once Claude Code's own retries
+  within the turn failed) is sent on by itself, 1 minute later, then 5 and 15 minutes after that, each with an
+  `api-error: retried` line in the same log. A turn whose error has no name teamrig knows is sent on once, 5 minutes
+  later, and one whose answer passed its length limit (`max_output_tokens`) once, a minute later. A good turn ends the
+  retries; if the turn fails again after the last one, `api-error: gave up on <tab>` says the tab waits for your prompt.
+  An error that fails the same way each time, such as a bad request or a billing error, is not retried: its first
+  failure logs that line.
 - After the usage limit: a turn that stops on the plan's five-hour or weekly limit (`rate_limit`) is sent on by itself
   a minute after that limit resets, read from the tab's last status line (an hour after the stop when no reading
   names the reset), with a `usage-limit: resumed` line in the same log. Until then nothing else wakes that tab. A tab

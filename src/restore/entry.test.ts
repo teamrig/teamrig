@@ -248,6 +248,17 @@ describe('formatEntry and parseEntry', () => {
     assert.equal('apiError' in (parseEntry(formatEntry(ENTRY)) ?? failed), false);
   });
 
+  it("keeps a failed turn's class, the latest failure's alone, and drops only a class it does not know", () => {
+    const failed = written(applyEvent(ENTRY, { kind: 'error', code: 'server_error', failure: 'transient' }, facts()));
+    assert.equal(failed.apiError?.failure, 'transient');
+    assert.deepEqual(parseEntry(formatEntry(failed)), failed);
+    const again = written(applyEvent(failed, { kind: 'error', code: 'odd' }, facts()));
+    assert.equal(again.apiError !== undefined && 'failure' in again.apiError, false, 'the older class is not carried over');
+    const apiError = { code: 'server_error', failure: 'a later class', failedAt: '2030-01-08T09:00:00Z', retries: 2 };
+    const read = parseEntry(JSON.stringify({ ...JSON.parse(formatEntry(ENTRY)), apiError }));
+    assert.deepEqual(read?.apiError, { code: 'server_error', failedAt: T0, retries: 2, retriedAt: undefined });
+  });
+
   it("keeps an entry whose failed turn's state is damaged, losing only that state", () => {
     const record = JSON.parse(formatEntry(ENTRY));
     const damaged = [{ failedAt: 'soon', retries: 0 }, { failedAt: '2030-01-08T09:00:00Z', retries: -1 }, { failedAt: '2030-01-08T09:00:00Z', retries: 0, code: 7 }, { failedAt: '2030-01-08T09:00:00Z', retries: 0, retriedAt: 'later' }, 'x'];

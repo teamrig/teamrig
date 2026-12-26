@@ -88,6 +88,15 @@ describe('holdsLimitStop', () => {
     assert.equal(holdsLimitStop(stopped('server_error')), false);
     assert.equal(holdsLimitStop(stopped('rate_limit', { apiError: undefined })), false);
   });
+
+  it("goes by the class the stop's host gave, whatever its code, and resumes one with no code", () => {
+    const apiError = { code: undefined, failure: 'usage-limit', failedAt: FAILED_AT, retries: 0, retriedAt: undefined } as const;
+    const entry = stopped('rate_limit', { apiError });
+    assert.equal(holdsLimitStop(entry), true);
+    const resume = decideLimitResume(entry, undefined, FAILED_AT + LIMIT_UNKNOWN_WAIT_MS);
+    assert.equal(resume.kind === 'resume' ? resume.code : resume.kind, 'unnamed');
+    assert.equal(holdsLimitStop(stopped('rate_limit', { apiError: { ...apiError, code: 'rate_limit', failure: 'transient' } })), false);
+  });
 });
 
 describe('claimLimitResume', () => {

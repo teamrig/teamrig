@@ -369,7 +369,7 @@ const BUILT: Readonly<Record<string, { readonly text: string; readonly via: Subm
   rushPokePrompt: { text: rushPokePrompt('alpha', RUSH, TASK, 12 * 60_000, COLD), via: 'wake' },
   dayStartPrompt: { text: dayStartPrompt('alpha', 'app-alpha', [{ kind: 'day-start', at: Date.parse('2030-01-08T06:00:00Z') }], [TASK], COLD, TimeZone.UTC), via: 'wake' },
   loginRetryPrompt: { text: loginRetryPrompt('alpha', Date.parse('2030-01-08T09:00:00Z'), 'recovered', COLD, TimeZone.UTC), via: 'wake' },
-  apiRetryPrompt: { text: apiRetryPrompt('alpha', { code: 'server_error', failAt: Date.parse('2030-01-08T09:00:00Z'), n: 1 }, COLD, TimeZone.UTC), via: 'wake' },
+  apiRetryPrompt: { text: apiRetryPrompt('alpha', { code: 'server_error', failAt: Date.parse('2030-01-08T09:00:00Z'), n: 1, limit: 3 }, COLD, TimeZone.UTC), via: 'wake' },
   limitResumePrompt: { text: limitResumePrompt('alpha', { code: 'rate_limit', failAt: Date.parse('2030-01-08T09:00:00Z'), resetAt: Date.parse('2030-01-08T10:00:00Z') }, COLD, TimeZone.UTC), via: 'wake' },
 };
 
@@ -567,10 +567,16 @@ describe('hook restore-track: a transient API error', () => {
     kit.clock.advance(MS_PER_HOUR);
     await track(kit, payload('StopFailure', { error: 'server_error' }));
     assert.deepEqual(await apiErrorLines(kit), [`api-error: gave up on ${TAB}: its turn ended on server_error after 3 retries`]);
-    assert.deepEqual((await entryOf(kit))?.apiError, { code: 'server_error', failedAt: kit.clock.now(), retries: 3, retriedAt: kit.clock.now() - MS_PER_HOUR });
+    assert.deepEqual((await entryOf(kit))?.apiError, { code: 'server_error', failure: 'transient', failedAt: kit.clock.now(), retries: 3, retriedAt: kit.clock.now() - MS_PER_HOUR });
   });
 
-  it('logs nothing while a retry is left, for an error no retry cures, or at a good turn end', async () => {
+  it('logs the tab left for the person at the first failure on an error no retry cures', async () => {
+    const kit = new CliHarness();
+    await track(kit, payload('StopFailure', { error: 'invalid_request' }));
+    assert.deepEqual(await apiErrorLines(kit), [`api-error: gave up on ${TAB}: its turn ended on invalid_request, which no retry cures`]);
+  });
+
+  it('logs nothing while a retry is left, for a usage limit, or at a good turn end', async () => {
     const cases: ReadonlyArray<readonly [string, number, string]> = [
       ['overloaded', 2, 'StopFailure'],
       ['rate_limit', 3, 'StopFailure'],
@@ -595,7 +601,7 @@ describe('hook restore-track: a transient API error', () => {
     assert.deepEqual([result.code, result.stdout, result.stderr], [0, [], []]);
     const entry = await entryOf(kit);
     assert.equal(entry?.state, 'error');
-    assert.deepEqual(entry.apiError, { code: undefined, failedAt: kit.clock.now(), retries: 0, retriedAt: undefined });
+    assert.deepEqual(entry.apiError, { code: undefined, failure: 'unnamed', failedAt: kit.clock.now(), retries: 0, retriedAt: undefined });
     assert.equal(await kit.files.read(MARKER_FILE), undefined, 'an unnamed error is no expired login');
   });
 });

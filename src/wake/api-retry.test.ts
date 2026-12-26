@@ -5,7 +5,7 @@ import { JERUSALEM } from '../testing/zone.ts';
 import { apiRetryPrompt, apiRetryToast } from './api-retry.ts';
 
 const COLD = { w: 210_000, cold: true, weekPct: 0.021 };
-const RETRY = { code: 'server_error', failAt: Date.parse('2030-01-08T06:00:00.000Z'), n: 2 };
+const RETRY = { code: 'server_error', failAt: Date.parse('2030-01-08T06:00:00.000Z'), n: 2, limit: 3 };
 
 describe('API error retry prompt', () => {
   it('tells the tab the error, when its turn failed, which retry this is, how to go on, and the cost', () => {

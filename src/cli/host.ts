@@ -27,6 +27,7 @@ import {
   type StatusLine,
   type ToolCallShape,
   type TranscriptReader,
+  type TurnFailure,
   type Unsupported,
   type UsageMeter,
 } from '../ports/host/index.ts';
@@ -68,6 +69,11 @@ export function hooksOf(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'>):
 export function hooksIfRun(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'>): HookBridge | undefined {
   const { hooks } = hostOf(runtime);
   return isUnsupported(hooks) ? undefined : hooks;
+}
+
+/** The class of the error a failed turn ended on, as the run's host sorts it; `unnamed` on a host that sorts none. */
+export function turnFailureOf(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'>, error: string | undefined): TurnFailure {
+  return hooksIfRun(runtime)?.turnFailureOf?.(error) ?? 'unnamed';
 }
 
 /**

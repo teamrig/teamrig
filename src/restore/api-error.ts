@@ -1,5 +1,7 @@
 import { MS_PER_MINUTE } from '../core/time.ts';
+import type { TurnFailure } from '../ports/host/index.ts';
 import type { RestoreEntry } from './entry.ts';
+import { failureOf } from './failure-class.ts';
 import type { RestoreRegistry } from './registry.ts';
 
 /**
@@ -8,37 +10,48 @@ import type { RestoreRegistry } from './registry.ts';
  */
 
 /**
- * The errors a retry may cure. Claude Code's `server_error` covers any 5xx answer, "API is at capacity", no answer or
- * a timeout, a network or TLS failure and a token refresh race, which it calls usually transient; `overloaded` is the
- * API's own. A rate limit lasts until its reset, an expired login until a /login (src/restore/login.ts retries those
- * tabs), and the rest (a bad request, billing, a model not found, ...) fail the same way again.
+ * The wait before each retry of a class, counted from the later of the failure and the last retry; how many waits a
+ * class has is its limit. The host already retried a transient error within the turn, so its first retry waits a
+ * minute and the next ones longer. An unnamed failure may be lasting, and an answer over its length limit may run over
+ * again, so each is sent on once. A usage limit has its own resume at the reset (src/restore/limit-resume.ts), an
+ * expired login its own after a new login (src/restore/login.ts), and a lasting error fails the same way again.
  */
-export const TRANSIENT_API_ERRORS: ReadonlySet<string> = new Set(['server_error', 'overloaded']);
+export const API_RETRY_WAITS_MS: Readonly<Record<TurnFailure, readonly number[]>> = {
+  transient: [MS_PER_MINUTE, 5 * MS_PER_MINUTE, 15 * MS_PER_MINUTE],
+  unnamed: [5 * MS_PER_MINUTE],
+  'too-long': [MS_PER_MINUTE],
+  'usage-limit': [],
+  login: [],
+  lasting: [],
+};
 
-/**
- * The wait before each retry, counted from the later of the failure and the last retry. Claude Code already retried
- * the request within the turn, so the first waits a minute and the next ones longer; their count is the limit.
- */
-export const API_RETRY_BACKOFF_MS: readonly number[] = [MS_PER_MINUTE, 5 * MS_PER_MINUTE, 15 * MS_PER_MINUTE];
-
-/** The retries sent since the tab's last good turn before it is left for the person. */
-export const API_RETRY_LIMIT = API_RETRY_BACKOFF_MS.length;
+/** How a failed turn is named where its host gave no error. */
+export const UNNAMED_ERROR = 'unnamed';
 
 /**
  * What `decideApiRetry` says of a tab: nothing to retry (`none`), a retry due at `at`, or a retry now: the error and
- * when its turn failed, which retry this is (`n`, from 1), and the entry that records it.
+ * when its turn failed, which retry this is (`n`, from 1) of how many its class gets (`limit`), and the entry that
+ * records it.
  */
 export type ApiRetry =
   | { readonly kind: 'none' }
   | { readonly kind: 'later'; readonly at: number }
-  | { readonly kind: 'retry'; readonly code: string; readonly failedAt: number; readonly n: number; readonly entry: RestoreEntry };
+  | {
+    readonly kind: 'retry';
+    readonly code: string;
+    readonly failedAt: number;
+    readonly n: number;
+    readonly limit: number;
+    readonly entry: RestoreEntry;
+  };
 
 const NONE: ApiRetry = { kind: 'none' };
 
 /**
- * Whether a tab's last turn should be sent again: only while its entry still says that turn ended on a transient error
- * (a prompt typed since makes it working, a good turn clears the error, an end closes it), with fewer than
- * `API_RETRY_LIMIT` retries sent and the backoff passed.
+ * Whether a tab's last turn should be sent again: only while its entry still says that turn ended on an error (a
+ * prompt typed since makes it working, a good turn clears the error, an end closes it), with fewer retries sent than
+ * the error's class has waits and the next wait passed. One count serves every class, so an error that changes between
+ * failures wins no new retries.
  */
 export function decideApiRetry(entry: RestoreEntry | undefined, now: number): ApiRetry {
   const apiError = entry?.apiError;
@@ -46,9 +59,10 @@ export function decideApiRetry(entry: RestoreEntry | undefined, now: number): Ap
     return NONE;
   }
   const { code, failedAt, retries, retriedAt } = apiError;
+  const waits = API_RETRY_WAITS_MS[failureOf(apiError)];
   // Undefined past the limit.
-  const wait = API_RETRY_BACKOFF_MS[retries];
-  if (code === undefined || !TRANSIENT_API_ERRORS.has(code) || wait === undefined) {
+  const wait = waits[retries];
+  if (wait === undefined) {
     return NONE;
   }
   const at = Math.max(failedAt, retriedAt ?? failedAt) + wait;
@@ -56,7 +70,14 @@ export function decideApiRetry(entry: RestoreEntry | undefined, now: number): Ap
     return { kind: 'later', at };
   }
   const n = retries + 1;
-  return { kind: 'retry', code, failedAt, n, entry: { ...entry, apiError: { ...apiError, retries: n, retriedAt: now } } };
+  return {
+    kind: 'retry',
+    code: code ?? UNNAMED_ERROR,
+    failedAt,
+    n,
+    limit: waits.length,
+    entry: { ...entry, apiError: { ...apiError, retries: n, retriedAt: now } },
+  };
 }
 
 /**
@@ -73,22 +94,35 @@ export async function claimApiRetry(registry: RestoreRegistry, tab: string, now:
   return retry;
 }
 
-/** The transient error a tab's last turn ended on once every retry was spent; undefined while one is left, or for any other error. */
-export function apiRetriesSpentOn(entry: RestoreEntry): string | undefined {
+/** The error a tab was left on, and the retries sent since its last good turn. */
+export interface SpentApiError {
+  readonly code: string;
+  readonly retries: number;
+}
+
+/**
+ * The error a tab's last turn ended on with no retry left, at once for a class that gets none; undefined while one is
+ * left, and for a usage limit or a login, which their own resumes send on.
+ */
+export function apiRetriesSpentOn(entry: RestoreEntry): SpentApiError | undefined {
   const { state, apiError } = entry;
-  const code = apiError?.code;
-  if (state !== 'error' || apiError === undefined || code === undefined || !TRANSIENT_API_ERRORS.has(code)) {
+  if (state !== 'error' || apiError === undefined) {
     return undefined;
   }
-  return apiError.retries >= API_RETRY_LIMIT ? code : undefined;
+  const failure = failureOf(apiError);
+  if (failure === 'usage-limit' || failure === 'login' || apiError.retries < API_RETRY_WAITS_MS[failure].length) {
+    return undefined;
+  }
+  return { code: apiError.code ?? UNNAMED_ERROR, retries: apiError.retries };
 }
 
 /** The restore log's line for a retry: `tab` names the tab. */
-export function apiRetryLine(tab: string, code: string, n: number): string {
-  return `api-error: retried ${tab}, its turn ended on ${code}; retry ${n} of ${API_RETRY_LIMIT}`;
+export function apiRetryLine(tab: string, { code, n, limit }: { readonly code: string; readonly n: number; readonly limit: number }): string {
+  return `api-error: retried ${tab}, its turn ended on ${code}; retry ${n} of ${limit}`;
 }
 
-/** The restore log's line for a tab left for the person: its turn failed again after the last retry. */
-export function apiGaveUpLine(tab: string, code: string): string {
-  return `api-error: gave up on ${tab}: its turn ended on ${code} after ${API_RETRY_LIMIT} retries`;
+/** The restore log's line for a tab left for the person: its error gets no retry, or its turn failed again after the last. */
+export function apiGaveUpLine(tab: string, { code, retries }: SpentApiError): string {
+  const after = retries === 0 ? ', which no retry cures' : ` after ${retries} ${retries === 1 ? 'retry' : 'retries'}`;
+  return `api-error: gave up on ${tab}: its turn ended on ${code}${after}`;
 }
