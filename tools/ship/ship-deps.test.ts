@@ -26,16 +26,16 @@ describe('realShipDeps', () => {
   afterEach(() => repo.remove());
 
   it("takes the repo's profile by its origin: its merge checks", () => {
-    assert.equal(realShipDeps(repo.dir, null).mergeChecks, profileFor(readProfiles(), 'teamrig/teamrig').mergeChecks);
+    assert.equal(realShipDeps(repo.dir, null, false).mergeChecks, profileFor(readProfiles(), 'teamrig/teamrig').mergeChecks);
   });
 
   it('refuses a repo whose origin repos.json does not list', () => {
     repo.git('remote', 'set-url', 'origin', 'https://github.com/example/unlisted.git');
-    assert.throws(() => realShipDeps(repo.dir, null), /no check list for example\/unlisted/);
+    assert.throws(() => realShipDeps(repo.dir, null, false), /no check list for example\/unlisted/);
   });
 
   it('runs git, a command and node in the repo dir, and logs', () => {
-    const deps = realShipDeps(repo.dir, null);
+    const deps = realShipDeps(repo.dir, null, false);
     assert.equal(deps.git(['rev-parse', 'HEAD']).trim(), base);
     deps.run('git', ['rev-parse', '--git-dir']);
     deps.node(['-e', 'process.exitCode = 0']);
@@ -44,7 +44,7 @@ describe('realShipDeps', () => {
   });
 
   it('takes back nothing when no earlier run committed, and throws on a base git does not know', () => {
-    const deps = realShipDeps(repo.dir, null);
+    const deps = realShipDeps(repo.dir, null, false);
     const chunks = [{ files: ['b.txt'], subject: 'core: b', body: 'why b' }];
     deps.takeBack(chunks, base);
     assert.equal(repo.git('rev-parse', 'HEAD').trim(), base);
@@ -53,7 +53,7 @@ describe('realShipDeps', () => {
 
   it("reads the build's steps from the repo's package.json", () => {
     repo.write('package.json', JSON.stringify({ scripts: { build: 'node a.ts && node b.ts --x' } }));
-    assert.deepEqual(realShipDeps(repo.dir, null).buildSteps(), [['a.ts'], ['b.ts', '--x']]);
+    assert.deepEqual(realShipDeps(repo.dir, null, false).buildSteps(), [['a.ts'], ['b.ts', '--x']]);
   });
 
   it('syncs, sees main move and pushes the branch against origin, here a bare repo beside the temp repo', () => {
@@ -62,7 +62,7 @@ describe('realShipDeps', () => {
     repo.git('commit', '-q', '-m', 'version');
     // The profile is read from origin's URL once, when the deps are made: origin then moves to a bare repo, so the
     // fetches and the push stay on this machine. A global core.hooksPath must not run a real hook on the push.
-    const deps = realShipDeps(repo.dir, null);
+    const deps = realShipDeps(repo.dir, null, false);
     const origin = join(repo.outside, 'origin.git');
     repo.git('init', '-q', '--bare', origin);
     repo.git('config', 'core.hooksPath', join(repo.outside, 'no-hooks'));
@@ -86,7 +86,7 @@ describe('realShipDeps', () => {
     repo.write('src/core/version.ts', "export const KIT_VERSION = '0.1.0';\n");
     repo.git('add', '-A');
     repo.git('commit', '-q', '-m', 'version');
-    const deps = realShipDeps(repo.dir, null);
+    const deps = realShipDeps(repo.dir, null, false);
     const origin = join(repo.outside, 'origin.git');
     repo.git('init', '-q', '--bare', origin);
     repo.git('config', 'core.hooksPath', join(repo.outside, 'no-hooks'));
@@ -109,7 +109,7 @@ describe('realShipDeps', () => {
       { files: ['b.txt'], subject: 'core: b', body: 'why b' },
       { files: ['c.txt'], subject: 'core: c', body: 'why c' },
     ];
-    const args = { repo: repo.dir, plan: 'plan.json', base: 'origin/main', merge: false, noteFile: null, approved: null };
+    const args = { repo: repo.dir, plan: 'plan.json', base: 'origin/main', merge: false, noteFile: null, approved: null, keepLocal: false };
 
     await assert.rejects(shipCommits(args, plan, deps), /^Error: REFUSED the plan's chunk "core: c" commits nothing/);
     assert.equal(repo.git('rev-parse', 'HEAD').trim(), start);
@@ -127,7 +127,7 @@ describe('realShipDeps', () => {
     repo.git('add', '-A');
     repo.git('commit', '-q', '-m', 'version');
     // As in the spec above: the profile is read from origin's URL once, then origin moves to a bare repo here.
-    const deps = realShipDeps(repo.dir, null);
+    const deps = realShipDeps(repo.dir, null, false);
     const origin = join(repo.outside, 'origin.git');
     repo.git('init', '-q', '--bare', origin);
     repo.git('config', 'core.hooksPath', join(repo.outside, 'no-hooks'));
@@ -152,7 +152,7 @@ describe('realShipDeps', () => {
     repo.write('b.txt', 'b\n');
     repo.git('add', '-A');
     repo.git('commit', '-q', '-m', 'core: b');
-    const deps = realShipDeps(repo.dir, null);
+    const deps = realShipDeps(repo.dir, null, false);
     assert.deepEqual(deps.workOf('HEAD').map((commit) => [commit.subject, commit.merge]), [['core: b', false]]);
     assert.match(deps.patchOf('HEAD', null), /^[0-9a-f]+$/);
     assert.equal(deps.patchOf('HEAD', null), deps.patchOf(repo.git('rev-parse', 'HEAD').trim(), null));

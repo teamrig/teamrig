@@ -16,7 +16,7 @@ import type { Chunk, ShipArgs } from './ship-plan.ts';
 import type { SyncResult } from './sync.ts';
 import { KIT_VERSION } from '../../src/core/version.ts';
 
-const ARGS: ShipArgs = { repo: 'C:/repo', plan: 'plan.json', base: 'origin/main', merge: false, noteFile: null, approved: null };
+const ARGS: ShipArgs = { repo: 'C:/repo', plan: 'plan.json', base: 'origin/main', merge: false, noteFile: null, approved: null, keepLocal: false };
 const CHUNKS: readonly Chunk[] = [
   { files: ['src/a.ts'], subject: 'core: a', body: 'why a' },
   { files: ['src/b.ts', 'src/b.test.ts'], subject: 'release: 0.134.0', body: 'raises 0.134.0' },

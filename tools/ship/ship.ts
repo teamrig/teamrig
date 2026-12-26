@@ -8,7 +8,7 @@ import { realShipDeps } from './ship-deps.ts';
 /**
  * The ship tool's command line; what each command does lives in its module.
  * Ships a finished teamrig change from a tested working tree (ship-commits.ts):
- *   node ship.ts <teamrig dir> <plan.json> [base, default origin/main] [--merge [--approved <sha>] [--note-file <path>]]
+ *   node ship.ts <teamrig dir> <plan.json> [base, default origin/main] [--merge [--approved <sha>] [--note-file <path>] [--no-delete-local]]
  *   --approved names the head the lead approved, or the answerer's own head: alone on a change touching no
  *   sensitive path and no other session's open branch, else after that session's approval (approval.ts, T3448).
  * plan.json: { "chunks": [ { "files": ["src/a.ts", ...], "subject": "area: what", "body": "why" } ] }; an empty list
@@ -18,6 +18,8 @@ import { realShipDeps } from './ship-deps.ts';
  *   node ship.ts check <repo dir>
  * And merges a pushed change branch into main (merge.ts: PR, its head proven by the repo's gate, rebase):
  *   node ship.ts merge <repo dir> [--head <branch>, default the checked-out one] [--timeout-min 45] [--interval-s 60]
+ * A merge that landed removes the repo dir when it is the merged branch's linked worktree, with its local branch, or says
+ * in one KEPT line why it stays; --no-delete-local keeps both (merged-worktree.ts, T5571).
  * With --preflight it judges only what needs neither the host nor a write (the pushed head, the note, the approval)
  * and exits 0 or 1, merging nothing, so a queue can refuse a bad step before its host-lock wait (T6679).
  * And opens the pull request of an approved head already pushed, with no gate and no merge (open-pull.ts):

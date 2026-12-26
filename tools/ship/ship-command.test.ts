@@ -14,6 +14,7 @@ const PLAN = { chunks: [{ files: ['src/a.ts'], subject: 'core: a', body: 'why a'
 interface Wiring {
   readonly repo: string;
   readonly noteFile: string | null;
+  readonly keepLocal: boolean;
 }
 
 /** Deps under which every step of a ship succeeds, but for the local gate's verdict and merge's exit code. */
@@ -47,11 +48,11 @@ describe('shipCommand', () => {
   const err = (line: string): void => {
     errors.push(line);
   };
-  /** Records which repo dir and note file the deps were built for. */
+  /** Records which repo dir, note file and worktree switch the deps were built for. */
   const depsFor =
     (verdict: GateVerdict = PASS, mergeExit = 0): ShipDepsFor =>
-    (repo, noteFile) => {
-      wired.push({ repo, noteFile });
+    (repo, noteFile, keepLocal) => {
+      wired.push({ repo, noteFile, keepLocal });
       return shipDeps(verdict, mergeExit);
     };
   const writePlan = (plan: unknown): string => {
@@ -82,14 +83,14 @@ describe('shipCommand', () => {
 
   it('exits 0 once the local gate passes, with deps built for the repo dir it was given', async () => {
     assert.equal(await shipCommand(['C:/repo', writePlan(PLAN)], depsFor(), err), 0);
-    assert.deepEqual(wired, [{ repo: 'C:/repo', noteFile: null }]);
+    assert.deepEqual(wired, [{ repo: 'C:/repo', noteFile: null, keepLocal: false }]);
     assert.deepEqual(errors, []);
   });
 
-  it("with --merge, hands the note file to the deps and returns merge's exit code", async () => {
+  it("with --merge, hands the note file and --no-delete-local to the deps and returns merge's exit code", async () => {
     const plan = writePlan(PLAN);
-    assert.equal(await shipCommand(['C:/repo', plan, '--merge', '--note-file', 'note.md'], depsFor(PASS, 3), err), 3);
-    assert.deepEqual(wired, [{ repo: 'C:/repo', noteFile: 'note.md' }]);
+    assert.equal(await shipCommand(['C:/repo', plan, '--merge', '--note-file', 'note.md', '--no-delete-local'], depsFor(PASS, 3), err), 3);
+    assert.deepEqual(wired, [{ repo: 'C:/repo', noteFile: 'note.md', keepLocal: true }]);
     assert.deepEqual(errors, []);
   });
 
