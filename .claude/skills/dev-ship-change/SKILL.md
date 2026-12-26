@@ -43,7 +43,10 @@ own on top of it.
    `ship.ts pr` refuse any other, the same way. The repository is public: a security fix's branch name, commits, description, comments and test names
    describe the hardening, never how to get past the old code, nor the private report or review by its id
    ([SECURITY.md](../../../SECURITY.md)). It is rebase-merged once every check passes on its head, and the branch is
-   deleted.
+   deleted. The merge then removes the linked worktree it ran for and its local branch, through `teamrig worktree
+   remove --delete-branch`; a `KEPT` line says why one stays (changes in it, a later commit, a program inside it) and
+   gives the command to run by hand. Git-ignored files go with it, and a step still queued to run there finds it gone:
+   pass `--no-delete-local` when work is still owed in that worktree.
 
 A change that touches session start, hooks, restore, reopen, the queue or pane registration asks for its approval with
 the three proofs of the [intake skill](../dev-github-intake/SKILL.md#a-change-to-how-sessions-live).
