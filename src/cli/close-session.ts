@@ -22,8 +22,9 @@ export interface Closing {
  */
 export async function closeSession(runtime: CliRuntime, paths: Pick<TeamPaths, 'sessionLog' | 'tabs'>, closing: Closing): Promise<string | undefined> {
   const { id, by, closable } = closing;
+  const { claude: cli } = closable;
   const ender = enderOf(runtime);
-  const problem = await endAndWait(ender, await tabProcessOf(ender, closable.claude), closable.claude.pid);
+  const problem = await endAndWait(ender, await tabProcessOf(ender, cli), cli.pid);
   if (problem !== undefined) {
     return problem;
   }
@@ -39,12 +40,12 @@ export async function closeSession(runtime: CliRuntime, paths: Pick<TeamPaths, '
     ...(closable.resumeStalled ? { resumeStalled: true } : {}),
   });
   await dropRestoreEntry(runtime, id, closable.record.hostSession);
-  await dropTabFile(runtime, paths, id, closable.claude.pid);
+  await dropTabFile(runtime, paths, id, cli.pid);
   return undefined;
 }
 
 /**
- * Removes the closed session's tab file, as its session's end would: the end leaves Claude Code no time to run that
+ * Removes the closed session's tab file, as its session's end would: the end leaves the AI CLI no time to run that
  * hook, so the file went on naming the ended process as working or ready, and the pane drew a closed session as live
  * (T7746). A failure only warns, as the session is closed and logged by then.
  */
