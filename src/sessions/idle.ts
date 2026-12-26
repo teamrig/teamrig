@@ -216,7 +216,10 @@ export function reopenVerdict(input: ReopenInput): ReopenVerdict {
   if (waiting.length > 0) {
     return { kind: 'needed', waiting };
   }
-  const news = startableTasks(tasks, elsewhere, session, now, zone, parking, input.maxPriority, input.exemption, isAwake(input.rest)).filter((task) => isNews(task, session, tasks, elsewhere, zone));
+  // News that came while its tab was open was in front of it (the idle pass woke it for it before the close), so it
+  // counts only after the close: else a task it never touched (an approval answered, a set it could not make) closes
+  // and reopens it for the same news, pass after pass (T7878).
+  const news = startableTasks(tasks, elsewhere, session, now, zone, parking, input.maxPriority, input.exemption, isAwake(input.rest)).filter((task) => isNews(task, session, tasks, elsewhere, zone, input.closedAt));
   const handed = startableUnderGate(news, tasks, elsewhere, now, zone, input.startGate);
   if (handed.length > 0) {
     return { kind: 'handed', tasks: handed };
