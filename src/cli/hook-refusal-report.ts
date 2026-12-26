@@ -4,21 +4,15 @@ import { KIT_NAME } from '../core/home.ts';
 import { SecretScanner } from '../core/secrets.ts';
 import { callShownOf, refusalLine, type RefusalFacts } from '../hooks/refusal-line.ts';
 import type { CallRefusal } from '../hooks/call-refusal.ts';
-import { JsonlEventLog } from '../register/store.ts';
-import { sessionScopeOf, teamScopeOf, type SessionScope } from './commands/hook-input.ts';
+import { sessionScopeOf, teamScopeOf } from './commands/hook-input.ts';
 import { postToHolder, sessionNameOn } from './holder-team.ts';
 import { hooksOf } from './host.ts';
 import type { CliRuntime } from './runtime.ts';
+import { tasksInProgress } from './tasks-in-progress.ts';
 
 /** Whether the team sends its hook refusals to the security reviewer: only while asks are refused, when no person reads them. */
 export function refusalTriageOn(prompts: PromptsConfig): boolean {
   return prompts.hookAsks === 'refuse' && prompts.refusalTriage === 'on';
-}
-
-/** The ids of the tasks `session` has in progress. */
-async function tasksInProgress(runtime: CliRuntime, scope: SessionScope): Promise<readonly string[]> {
-  const { state } = await new JsonlEventLog(runtime.files, scope.kit.paths.events).read();
-  return [...state.tasks.values()].filter((task) => task.owner === scope.id && task.status === 'in-progress').map((task) => task.id);
 }
 
 /**
