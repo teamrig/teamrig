@@ -606,7 +606,8 @@ teamrig team export shop --subtree --out ./shop-dry --skip-file ./shop-skip.txt 
 1. Run the dry run on the real team, never a copy or a test team: a real team's notes, logs and AI CLI files hold
    what no test does (secret-like lines, files too big or unreadable, thousands of paths under no root).
 2. Judge every line it prints before move day: each `REFUSED` file is fixed at its source or left out, each count of
-   files teamrig does not know is checked, and each `UNRESOLVED` file is read for a path the new machine needs. Write
+   files teamrig does not know is checked, each `UNRESOLVED` file is read for a path the new machine needs, and each `ABOVE` line names a team that stays
+   here whose rules and week keys leave with the bundle. Write
    each path to leave out in the skip file, one per line, with a `#` line saying why, and rerun until it exits 0.
 3. Add a task for each fix the dry run asks of teamrig itself, so it can land before move day.
 4. On move day the owner runs the same command with `--yes` in their own terminal, keeping the same skip file, and

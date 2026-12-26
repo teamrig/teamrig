@@ -573,7 +573,8 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       [--skip <paths>] [--skip-file <file>] [--reviewed <file>@<sha256>,...] [--yes]
       the lead's dry run of a team move's bundle: walks each team's folder, never into a link, keeps
       the team's files, a binary one byte for byte, and the AI CLIs' own files a move needs
-      (each project's memory, the teams' own skills), rewrites machine paths to tokens, lists
+      (each project's memory, the teams' own skills), and the rules and week keys of each team above
+      that stays behind, rewrites machine paths to tokens, lists
       paths under no root (carried as written) and prints what the bundle would hold; exit 2 on
       a file holding a secret or one it cannot read (--skip leaves out any file or folder, --skip-file each path it
       lists, one per line, # comments ignored; --reviewed carries a file you read and found holding
@@ -585,7 +586,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       [--drop-keys <team>=<key>+<key>,...] [--yes --manifest-sha <sha256>]
       the lead's dry run of a team move's import: checks every entry of the bundle against its
       manifest, places each team (one whose parent stayed behind becomes a root, planned as team
-      detach plans it), each token and each AI CLI file's folder here, reads each config as this
+      detach plans it, from the rules and week keys the bundle holds of the teams above), each token and each AI CLI file's folder here, reads each config as this
       teamrig does and lists what does not cross; a team hung under a new parent lists the week keys
       it sets that the parent would supply, kept unless --drop-keys names them (budget.<key>); exit 2
       on any refusal, an AI CLI file already there too; --yes, the owner's alone, writes the teams of

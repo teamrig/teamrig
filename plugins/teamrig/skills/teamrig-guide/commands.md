@@ -3435,9 +3435,16 @@ one), read, tokened and scanned like the team's files. A `HOST` line counts each
 folders teamrig cannot name yet carries none, and a `HOST` line says its files stay on this machine; the
 parity page (`docs/parity.md` in teamrig's repo) shows which AI CLIs carry them, in its `move.host-files` row.
 
+A team above an exported one that is not exported itself stays on this machine, but what the exported team follows from
+it goes in: its `rules.md`, and a `context.json` with its kept rules (`ruleConflicts`) and the account's week keys as it
+reads them, nothing else of its config. They are tokened and scanned like the team's files, by that team's own secret
+patterns too. An `ABOVE` line names each such team and its files. `--skip` with the path of that team's `rules.md` or
+config file leaves that one out. A team above whose config does not load stays behind whole, and an `ABOVE` line says so.
+
 The write is the owner's step: `--yes` is refused where an agent runs it (an agent's tool call, a script it runs or a
 hook), so the owner types `/teamrig team export ... --yes` in a tab or runs it in their own terminal. It writes each
-file under `teams/<team>/` in the folder and each AI CLI file under `hosts/<ai cli>/`, then `bundle.json`, the
+file under `teams/<team>/` in the folder, each AI CLI file under `hosts/<ai cli>/` and the files of each team above that
+stays behind under `above/<team>/`, then `bundle.json`, the
 manifest, last, and prints the manifest's sha256, which the owner gives `team import --yes --manifest-sha` on the new
 machine. In the owner's own terminal, the dry run and the write need no `--session`: the owner may export any team
 of this machine, or only the teams of one tree with `--team`.
@@ -3494,7 +3501,9 @@ bundle's manifest first and refuses one in a newer format than this teamrig read
 folder against it: a link, an entry the manifest does not list, a missing file, one it cannot read (the refusal says
 why: the OS error's code and message, or its size past the limit) or one whose size or sha256 differs stops it. Each team keeps its bundle parent when that parent came along, else it becomes a root team, planned as
 `team detach` plans one (the roles a team above held go to its lead, its ids go on past the tree's highest, the rules
-above are appended); `--layout` chooses another place. Each token gets this machine's path: `--map` first, then the
+above are appended, the week keys it inherited are written into its config); for a team above that stayed behind, both
+come from what the bundle holds of it, listed in an `ABOVE` line and never written as a team here (a bundle of format 4
+or older holds none); `--layout` chooses another place. Each token gets this machine's path: `--map` first, then the
 kit home, your home and each team's new folder. Each team config is read as this teamrig reads it: a key it does not
 describe or a value it cannot read stops it (a comment key starting with `_`, which the loader ignores, passes), and
 the owner-gated keys a config sets are listed for your check. Audits, open owner cards and approvals not yet used were
