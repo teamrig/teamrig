@@ -141,14 +141,14 @@ function commitShape(base: string): readonly LocalCheck[] {
  * sign-off, size and subjects), and what CI cannot prove itself. Everything else CI runs on the pull request is left to
  * it, the typecheck and the changed files' specs too: run here as well, they held the shared host for up to 90 min a push
  * and failed on its load (T8077). CI cannot prove two things. A change to the gate can make CI run less and still pass,
- * so it runs the given witness specs (gate-specs.ts `CI_WITNESS_SPECS`), which need no build. The plugin's tests never
- * run in CI, so a change of the build's inputs runs them, after the build they load (security's G3, T7839).
+ * so it runs the given witness specs (gate-specs.ts `CI_WITNESS_SPECS`), which need no build, and fails when one of them
+ * is gone. The plugin's tests never run in CI, so a change of the build's inputs runs them, after the build they load (security's G3, T7839).
  * The pre-push hook runs `teamrig secrets pushed` before them.
  */
 export function shortChecks(base: string, witnesses: readonly string[], buildChanged: boolean): readonly LocalCheck[] {
   return [
     ...commitChecks(base),
-    ...(witnesses.length === 0 ? [] : [{ name: 'CI witness specs', argv: ['node', '--test', ...witnesses] }]),
+    ...(witnesses.length === 0 ? [] : [{ name: 'CI witness specs', argv: ['node', '--test', ...witnesses], needs: witnesses }]),
     ...(buildChanged ? [...BUILD, PLUGIN_TESTS] : []),
   ];
 }

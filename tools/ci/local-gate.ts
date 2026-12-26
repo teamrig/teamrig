@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { readTextIfPresent } from '../lib/files.ts';
@@ -33,6 +33,11 @@ export interface LocalCheck {
    * still proven) instead of failing; a full proof still fails. For a program a contributor need not have (T6787).
    */
   readonly skipWhenAbsent?: string;
+  /**
+   * The files it cannot do without, relative to the repo root: with one gone it fails, naming each, and its program
+   * never starts. For a program that passes over a missing file, as `node --test` does while it finds another (T8077).
+   */
+  readonly needs?: readonly string[];
 }
 
 export interface CheckRun {
@@ -204,9 +209,16 @@ export function isolatedEnv(env: NodeJS.ProcessEnv, home: string): NodeJS.Proces
 
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 
-/** Runs checks as child processes from the repo root, capturing their output. */
+/** The files the check needs that are not in the checkout. */
+function goneFiles(root: string, check: LocalCheck): string[] {
+  return (check.needs ?? []).filter((path) => statSync(join(root, path), { throwIfNoEntry: false })?.isFile() !== true);
+}
+
+/** Runs checks as child processes from the repo root, capturing their output; one that lacks a file it needs fails unrun. */
 export function spawnChecks(root: string, env: NodeJS.ProcessEnv): (check: LocalCheck) => CheckRun {
   return (check) => {
+    const gone = goneFiles(root, check);
+    if (gone.length > 0) return { status: 1, output: gone.map((path) => `${path} is not in the checkout, and this check needs it\n`).join(''), ms: 0 };
     const home = check.isolatedHome === true ? mkdtempSync(join(tmpdir(), 'teamrig-local-home-')) : undefined;
     try {
       if (home !== undefined) mkdirSync(join(home, '.claude'));
