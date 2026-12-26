@@ -50,7 +50,8 @@ export function prePushChecks(base: string): readonly LocalCheck[] {
 /**
  * `npm run typecheck`: the source, then the plugin's mod (its hooks and state contract) under the same strict flags,
  * each its own step so the check lists stay CI's (#664). Then the casts check (T7189): a cast, a non-null assertion
- * or `any` passes the typecheck by turning it off, and the check takes seconds, so a short proof finds one before CI.
+ * or `any` passes the typecheck by turning it off. A short proof leaves all three to CI, which runs the typecheck and
+ * the casts check's own spec over this repo (T8077).
  */
 const TYPECHECKS: readonly LocalCheck[] = [
   { name: 'typecheck', argv: ['node', TSC, '-p', 'tsconfig.json'] },
@@ -135,25 +136,31 @@ function commitShape(base: string): readonly LocalCheck[] {
 }
 
 /**
- * The short checks (check-scope.ts, T3414): the commit checks (scrub, invisible characters, DCO sign-off, size and
- * subjects), the typechecks and the casts check, and the given specs, for a branch whose main merges only on GitHub's required checks, which run the whole suite on
- * the pull request. The pre-push hook runs `teamrig secrets pushed` before them. With no spec to run, the specs' check
- * is left out.
+ * The short checks (check-scope.ts, T3414), for a branch whose main merges only on GitHub's required checks: what must
+ * hold before a commit is public or costs a rewritten branch (the commit checks: scrub, invisible characters, DCO
+ * sign-off, size and subjects), and what CI cannot prove itself. Everything else CI runs on the pull request is left to
+ * it, the typecheck and the changed files' specs too: run here as well, they held the shared host for up to 90 min a push
+ * and failed on its load (T8077). CI cannot prove two things. A change to the gate can make CI run less and still pass,
+ * so it runs the given witness specs (gate-specs.ts `CI_WITNESS_SPECS`), which need no build. The plugin's tests never
+ * run in CI, so a change of the build's inputs runs them, after the build they load (security's G3, T7839).
+ * The pre-push hook runs `teamrig secrets pushed` before them.
  */
-export function shortChecks(base: string, specs: readonly string[]): readonly LocalCheck[] {
-  const checks = [...commitChecks(base), ...TYPECHECKS];
-  return specs.length === 0 ? checks : [...checks, { name: 'changed specs', argv: ['node', '--test', ...specs] }];
+export function shortChecks(base: string, witnesses: readonly string[], buildChanged: boolean): readonly LocalCheck[] {
+  return [
+    ...commitChecks(base),
+    ...(witnesses.length === 0 ? [] : [{ name: 'CI witness specs', argv: ['node', '--test', ...witnesses] }]),
+    ...(buildChanged ? [...BUILD, PLUGIN_TESTS] : []),
+  ];
 }
 
 /**
- * The checks of a short or light proof of a change to the gate itself (security's C2, T4080, narrowed by G1 to G5 in
- * T7839): the scope's own checks, the build, as the specs load the built dist, and the given gate specs (gate-specs.ts),
- * plus the plugin's tests when the build's inputs changed, as CI never runs them. The light checks hold the build and
- * the plugin's tests already. The whole suite and its coverage gate stay with required CI, which runs them on every OS
- * for any gate change; a proof here keeps its own scope's record, never a full one.
+ * The checks of a light proof of a change to the gate itself (security's C2 and G4, T4080, T7839): the light checks,
+ * which hold the build the specs load and the plugin's tests, then the given gate specs (gate-specs.ts). The whole suite
+ * and its coverage gate stay with required CI, which runs them on every OS for any gate change; a proof here keeps its
+ * own scope's record, never a full one.
  */
-export function gateChecks(scope: 'light' | 'short', base: string, specs: readonly string[], buildChanged: boolean): readonly LocalCheck[] {
-  const own = scope === 'light' ? prePushChecks(base) : [...commitChecks(base), ...TYPECHECKS, ...BUILD, ...(buildChanged ? [PLUGIN_TESTS] : [])];
+export function gateChecks(base: string, specs: readonly string[]): readonly LocalCheck[] {
+  const own = prePushChecks(base);
   return specs.length === 0 ? own : [...own, { name: 'gate specs', argv: ['node', '--test', ...specs] }];
 }
 
@@ -161,8 +168,8 @@ export function gateChecks(scope: 'light' | 'short', base: string, specs: readon
  * The paths whose change is a change to the gate itself (security's condition C2, T4080): its hooks, CI workflows,
  * local and ship tools, the tools its checks run or import (lib, scrub, dco and build), the push guard, and what every
  * spec depends on (the package, its lockfile and the TypeScript configs). A change there can break a spec no changed
- * file sits beside, or the gate that would find it, so a short or light proof of it runs the gate's specs too
- * (gateChecks, gate-specs.ts, T7839).
+ * file sits beside, or the gate that would find it, so a light proof of it runs the gate's specs too (gateChecks, T7839)
+ * and a short one the specs that witness CI itself (shortChecks, T8077).
  */
 const GATE_PATHS: readonly RegExp[] = [
   /^\.githooks\//,
@@ -180,24 +187,9 @@ export function gateChanges(changed: readonly string[]): string[] {
   return changed.filter((path) => GATE_PATHS.some((pattern) => pattern.test(path)));
 }
 
-const SPEC = /\.test\.ts$/;
-/** A file's extension, the last dot of its name on; a name with no dot has none. */
-const EXTENSION = /\.[^./]+$/;
-
 /**
  * The folders whose specs `npm test` runs (package.json's `test` script). The plugin's own specs elsewhere are its
  * mod's engine specs: they import `claude-code`, which only Claude Code's mod harness (`claude plugin test`) resolves,
  * so plain `node --test` fails on them (T4694).
  */
 export const NPM_TEST_ROOTS: readonly string[] = ['src/', 'tools/'];
-
-/**
- * The specs of the changed files that `npm test` runs, sorted, each once: a changed spec, and the `<stem>.test.ts`
- * beside any other changed file `<stem>.<ext>` (so `repos.json` brings `repos.test.ts`), each only when it exists in
- * the tree and sits under one of {@link NPM_TEST_ROOTS}.
- */
-export function changedSpecs(changed: readonly string[], exists: (path: string) => boolean): string[] {
-  const specs = changed.map((path) => (SPEC.test(path) ? path : path.replace(EXTENSION, '.test.ts')));
-  const run = (path: string): boolean => SPEC.test(path) && NPM_TEST_ROOTS.some((root) => path.startsWith(root)) && exists(path);
-  return [...new Set(specs.filter(run))].sort();
-}
