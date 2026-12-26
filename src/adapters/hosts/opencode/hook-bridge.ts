@@ -267,6 +267,8 @@ export function hookBridge(shape: ToolCallShape): HookBridge {
     hookParent: 'session',
     // The shim reads the reply's toolOutput itself and puts it in the call's result.
     toolEndText: 'reply',
+    // The shim puts only a text toolOutput in the result, whatever the tool.
+    withheldAnswer: (_call, notice) => notice,
   };
 }
 

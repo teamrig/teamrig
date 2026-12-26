@@ -25,6 +25,9 @@ describe('an OpenCode hook input', () => {
     );
     assert.equal(event?.name, 'tool-end');
     assert.equal(event?.call?.replaceable, 'a secret');
+    assert.ok(event?.call !== undefined);
+    // The shim puts only a text toolOutput in the result, so the stand-in is the notice alone (T7943).
+    assert.equal(bridge.withheldAnswer?.(event.call, 'withheld'), 'withheld');
   });
 
   it('reads a prompt and a session context with the model', () => {

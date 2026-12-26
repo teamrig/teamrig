@@ -1,9 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { DOCS_BUILT_HOOK_INPUTS } from '../../adapters/hosts/antigravity-cli/testing/hook-inputs.ts';
+import { loadShippedHosts } from '../../composition/host-ports.ts';
+import { hostDeps } from '../../testing/adapter-deps.ts';
 import { APP, CLAUDE_SESSION, CliHarness, contextOf, TEAM, type CliResult } from '../../testing/cli-harness.ts';
 import type { ParsedArgs } from '../args.ts';
-import { EXIT } from '../runtime.ts';
-import { AFTER_MEMBERS, afterSetOf, type AfterMemberLoad } from './hook-after-set.ts';
+import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { AFTER_MEMBERS, afterSetOf, secretRedactOf, type AfterMemberLoad } from './hook-after-set.ts';
+import { WITHHELD_NOTICE } from './redact-failure.ts';
 
 /** A token the write-time shapes know, built at run time so no file holds one. */
 const TOKEN = ['gh', 'p_', 'a1'.repeat(18)].join('');
@@ -34,14 +38,24 @@ function sent(to: string, toolResponse: unknown): string {
 
 const NOT_REACHABLE = { success: false, message: 'No agent named that is reachable.' };
 
-/** `hook after <names>` over the given members, on `stdin`. */
-async function runSet(kit: CliHarness, members: ReadonlyMap<string, AfterMemberLoad>, names: readonly string[], stdin: string): Promise<CliResult> {
+/** What a run on another host than the harness's own sets: the host and the event its hook line names. */
+type OnHost = Partial<Pick<CliRuntime, 'host' | 'shippedHosts' | 'hostEvent'>>;
+
+type HookCommand = (args: ParsedArgs, runtime: CliRuntime) => Promise<ExitCode>;
+
+/** One hook command run on `stdin`, naming `positionals`. */
+async function runHook(kit: CliHarness, hook: HookCommand, positionals: readonly string[], stdin: string, on: OnHost = {}): Promise<CliResult> {
   const stdout: string[] = [];
   const stderr: string[] = [];
   const out = { stdout: (line: string) => stdout.push(line), stderr: (line: string) => stderr.push(line) };
-  const args: ParsedArgs = { command: 'hook after', positionals: names, flags: new Map(), switches: new Set(), rest: [], help: false, common: new Map() };
-  const code = await afterSetOf(members)(args, kit.runtime({ stdin, env: AS_ALPHA }, out));
+  const args: ParsedArgs = { command: 'hook after', positionals, flags: new Map(), switches: new Set(), rest: [], help: false, common: new Map() };
+  const code = await hook(args, { ...kit.runtime({ stdin, env: AS_ALPHA }, out), ...on });
   return { code, stdout, stderr };
+}
+
+/** `hook after <names>` over the given members, on `stdin`. */
+function runSet(kit: CliHarness, members: ReadonlyMap<string, AfterMemberLoad>, names: readonly string[], stdin: string, on: OnHost = {}): Promise<CliResult> {
+  return runHook(kit, afterSetOf(members), names, stdin, on);
 }
 
 /** A member that answers with `context` alone. */
@@ -127,5 +141,85 @@ describe('hook after (T5821)', () => {
       assert.equal(result.code, EXIT.usage, names.join(' '));
       assert.deepEqual(result.stdout, [], names.join(' '));
     }
+  });
+});
+
+/** The shipped host adapters, loaded once as hook-secret-redact.test.ts loads them. */
+const shipped = await loadShippedHosts(hostDeps().run);
+
+/** A run on the shipped host `id`, its hook line naming `hostEvent` where that host's lines do. */
+function onHost(id: string, hostEvent?: string): OnHost {
+  const host = shipped[id]?.ports;
+  assert.ok(host !== undefined, `${id} is not shipped`);
+  return { host, shippedHosts: shipped, ...(hostEvent === undefined ? {} : { hostEvent }) };
+}
+
+describe('hook after: a secret redactor that fails (T7943)', () => {
+  /** The redactor throwing on the result it read, its message quoting a piece of it. */
+  const throws: AfterMemberLoad = async () => () => {
+    throw new TypeError(`cannot read ${TOKEN}`);
+  };
+  /** The redactor's module not loading at all. */
+  const unloadable: AfterMemberLoad = async () => {
+    throw new SyntaxError(`no module ${TOKEN}`);
+  };
+  const setWith = (load: AfterMemberLoad): ReadonlyMap<string, AfterMemberLoad> =>
+    new Map([
+      ['secret-redact', load],
+      ['fine', says('still here')],
+    ]);
+  const NAMES = ['secret-redact', 'fine'];
+  const WITHHELD_BASH = { stdout: WITHHELD_NOTICE, stderr: '', interrupted: false, isImage: false };
+
+  function assertNoToken(result: CliResult): void {
+    assert.ok(![...result.stdout, ...result.stderr].join('\n').includes(TOKEN), 'the run printed the token');
+  }
+
+  it('withholds the result whole, names the error by its class alone, and lets the other members answer', async () => {
+    for (const [load, errorClass] of [[throws, 'TypeError'], [unloadable, 'SyntaxError']] as const) {
+      const result = await runSet(new CliHarness(TEAM), setWith(load), NAMES, ran(`token ${TOKEN}`));
+      assert.equal(result.code, EXIT.ok);
+      assertNoToken(result);
+      assert.deepEqual(JSON.parse(result.stdout[0] ?? ''), {
+        hookSpecificOutput: { hookEventName: 'PostToolUse', updatedToolOutput: WITHHELD_BASH, additionalContext: 'still here' },
+      });
+      assert.deepEqual(result.stderr, [`teamrig hook after: secret-redact gave no answer: ${errorClass}`]);
+    }
+  });
+
+  it('withholds it in hook secret-redact alone too', async () => {
+    const result = await runHook(new CliHarness(TEAM), secretRedactOf(throws), [], ran(`token ${TOKEN}`));
+    assertNoToken(result);
+    assert.deepEqual(JSON.parse(result.stdout[0] ?? ''), { hookSpecificOutput: { hookEventName: 'PostToolUse', updatedToolOutput: WITHHELD_BASH } });
+    assert.deepEqual(result.stderr, ['teamrig hook secret-redact gave no answer: TypeError']);
+  });
+
+  it('withholds it under a config that cannot be read, which turns no guard off', async () => {
+    const result = await runSet(new CliHarness('{ not json'), setWith(throws), NAMES, ran(TOKEN));
+    assertNoToken(result);
+    assert.ok((result.stdout[0] ?? '').includes(JSON.stringify(WITHHELD_BASH)), result.stdout[0]);
+  });
+
+  it("leaves the result alone with redaction off, and outside a team's projects", async () => {
+    for (const kit of [new CliHarness({ ...TEAM, secretGuard: { redact: false } }), new CliHarness(null, null)]) {
+      const result = await runSet(kit, setWith(throws), ['secret-redact'], ran(TOKEN));
+      assert.deepEqual([result.code, result.stdout], [EXIT.ok, []]);
+      assertNoToken(result);
+    }
+  });
+
+  it('blocks the result on Codex CLI, which drops a blocked result whole', async () => {
+    const payload = { session_id: CLAUDE_SESSION, cwd: APP, hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'run it' }, tool_use_id: 'call_1', tool_response: TOKEN };
+    const result = await runSet(new CliHarness(TEAM), setWith(throws), ['secret-redact'], JSON.stringify(payload), onHost('codex-cli'));
+    assertNoToken(result);
+    assert.deepEqual(JSON.parse(result.stdout[0] ?? ''), { decision: 'block', reason: WITHHELD_NOTICE });
+  });
+
+  it("replaces the text on Antigravity CLI, in agy's one reply field", async () => {
+    const { input } = DOCS_BUILT_HOOK_INPUTS.postToolUseShellResult;
+    const stdin = JSON.stringify({ ...input, cwd: APP, workspacePaths: [APP], result: `Command output:\n${TOKEN}` });
+    const result = await runSet(new CliHarness(TEAM), setWith(throws), ['secret-redact'], stdin, onHost('antigravity-cli', 'PostToolUse'));
+    assertNoToken(result);
+    assert.deepEqual(JSON.parse(result.stdout[0] ?? ''), { overwriteResult: WITHHELD_NOTICE });
   });
 });

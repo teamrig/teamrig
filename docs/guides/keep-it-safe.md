@@ -244,6 +244,7 @@ A value that is exactly one placeholder (`%s`, `$NAME`, `${NAME}`, `<token>`) or
 (`./dist/cli/x-token.js`); anything added to a placeholder (`%sabc`, `$X-abc`) is still a value.
 On Codex CLI, which takes no replaced result, a result holding a secret is withheld whole instead, the same line in
 its place.
+When the redactor itself fails on a result, that result is withheld whole too, with a notice in its place that says so.
 A likely test fixture is masked the same way but files no task: when every hit of a kind is a value of at most 40
 characters marked as a stand-in (`fake`, `dummy`, `test`, `mock`, `sample`, `example`, `fixture`), assigned to a
 secret-like name in a test file a Read or Grep showed (`*.test.*`, `*.spec.*`, a `test`, `spec` or `fixtures` folder,

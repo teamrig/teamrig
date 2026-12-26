@@ -72,7 +72,6 @@ const passRecordGuardCommand = () => import('./commands/hook-pass-record-guard.t
 const installGuardCommand = () => import('./commands/hook-install-guard.ts');
 const serviceRoleGuardCommand = () => import('./commands/hook-service-role-guard.ts');
 const loopNudgeCommand = () => import('./commands/hook-loop-nudge.ts');
-const secretRedactCommand = () => import('./commands/hook-secret-redact.ts');
 const refreshWakeCommand = () => import('./commands/hook-refresh-wake.ts');
 const droppedEditCommand = () => import('./commands/hook-dropped-edit.ts');
 const restoreTrackCommand = () => import('./commands/hook-restore-track.ts');
@@ -508,7 +507,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'hook missing-cli': { effect: 'internal', flags: [], load: async () => (await missingCliCommand()).missingCli },
   'hook route-reminder': { effect: 'internal', flags: [], load: async () => (await hookCommands()).routeReminder },
   'hook loop-nudge': { effect: 'internal', flags: [], load: async () => (await loopNudgeCommand()).loopNudge },
-  'hook secret-redact': { effect: 'internal', flags: [], load: async () => (await secretRedactCommand()).secretRedact },
+  'hook secret-redact': { effect: 'internal', flags: [], load: async () => (await afterSetCommand()).secretRedact },
   'hook helper-gate': { effect: 'internal', flags: [], load: async () => (await hookCommands()).helperGateHook },
   'hook inbox-reminder': { effect: 'internal', flags: [], load: async () => (await hookCommands()).inboxReminder },
   'hook session-start': { effect: 'internal', flags: [], load: async () => (await hookCommands()).sessionStart },

@@ -4,6 +4,7 @@ import { redactedLine, redactorOf, rotationText, rotatorOf } from '../hooks/secr
 import type { HookEvent } from '../ports/host/index.ts';
 import { secretRulesOf } from '../secret-guard/rules.ts';
 import type { GuardLoad } from './commands/hook-guard-load.ts';
+import { WITHHELD_NOTICE } from './commands/redact-failure.ts';
 import { fileRotations } from './commands/secret-rotation.ts';
 import type { CliRuntime } from './runtime.ts';
 import { secretFilesOf } from './secret-files.ts';
@@ -61,7 +62,7 @@ export async function writeRedacted(runtime: CliRuntime, guard: GuardLoad | unde
   }
   const rules = secretRulesOf(config, runtime.userHome, runtime.platform, secretFilesOf(runtime), secretPatternsOf(guard?.load));
   const redaction = redactorOf(rules).redact(output);
-  writeOutput(runtime, typeof redaction.response === 'string' ? redaction.response : output);
+  writeOutput(runtime, typeof redaction.response === 'string' ? redaction.response : WITHHELD_NOTICE);
   if (redaction.classes.length === 0) {
     return;
   }
