@@ -464,7 +464,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'overlay install': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await overlayInstallCommand()).overlayInstall },
   gh: { effect: 'write', flags: [], rest: true, load: async () => (await ghCommand()).gh },
   'conformance terminal': { effect: 'write', flags: ['program', 'sha256', 'args'], load: async () => (await conformanceCommand()).conformanceTerminal },
-  'conformance client': { effect: 'write', flags: ['script', 'home', 'steps'], load: async () => (await conformanceClientCommand()).conformanceClient },
+  'conformance client': { effect: 'write', flags: ['script', 'home', 'steps'], switches: ['published'], load: async () => (await conformanceClientCommand()).conformanceClient },
   'git-credential': { effect: 'internal', flags: [], load: async () => (await gitCredentialCommand()).gitCredential },
   'key list': { effect: 'read', flags: [], load: async () => (await keyCommands()).keyList },
   // add and remove run only in the person's own terminal (C7), never from /teamrig, which has none.
@@ -1872,15 +1872,17 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       file whose bytes hash to --sha256, each case on a new fake terminal of the program's own (kit
       mode), then checks it serves no kit request outside kit mode; prints PASS or FAIL per case, SKIP
       for a case this operating system lacks, LEAK per kit request served; exit 0 when all passed
-  conformance client --script <file.json> --home <absolute path> [--steps <n>]   builds a scripted
-      team for a UI client's tests: writes the script's team config into a private kit home at --home
+  conformance client --script <file.json> --home <absolute path> [--steps <n>] [--published]   builds a
+      scripted team for a UI client's tests: writes the script's team config into a private kit home at --home
       and runs its steps there (add, set, update and inbox add only, on the script's fixed clock, one
       minute apart, with no network, chat, program, shell or wake), so the client runs the real read
       --json and events --json with $TEAMRIG_HOME set to it; --steps stops after step n, and a later run
       with a larger n applies the rest; prints one JSON line (home, team, applied), each step's lines
       on stderr; REFUSED for a folder the kit did not make, another script's home, a smaller --steps,
       or a step running any other command or a flag that reaches past the home (--issue, --team,
-      --wake); exit 1 when a step fails
+      --wake); --published then runs one pass of the real events --publish there and compares each
+      published document, the index and every inbox revision with what read answers, adding the names
+      of the documents compared (published) to the line; exit 1 when a step fails or one differs
   git-credential get | store | erase
       (run by git as its credential helper for https to github.com: get
       answers with the key saved for the owner in git's repository path, else quit=1 with the reason on

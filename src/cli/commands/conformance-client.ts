@@ -10,8 +10,10 @@ import type { ChatWebhook } from '../../core/webhook.ts';
 import type { ShellRunner } from '../../test-run/shell.ts';
 import { UsageError, type ParsedArgs } from '../args.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { publishedProblems } from './conformance-published.ts';
+import { PUBLISHED_DOCUMENTS } from './read.ts';
 
-const USAGE = 'usage: teamrig conformance client --script <file.json> --home <absolute path> [--steps <n>]';
+const USAGE = 'usage: teamrig conformance client --script <file.json> --home <absolute path> [--steps <n>] [--published]';
 
 /** The file in a scripted kit home that says the kit made it, from which script, and how many steps it applied. */
 export const CLIENT_MARK = 'conformance-client.json';
@@ -130,7 +132,8 @@ export const SHUT_PORTS: Pick<CliRuntime, 'http' | 'webhook' | 'run' | 'shell'> 
  * shell or wake, so a script gives the same documents on every system. The client then runs the real `read --json`
  * and `events --json` with `TEAMRIG_HOME` set to the home. `--steps <n>` stops after step n; a later run with a larger
  * n applies the rest, which a running events follower sees as a changed frame. It prints one JSON line, `home`, `team`
- * and `applied`; each step's own lines go to stderr.
+ * and `applied`; each step's own lines go to stderr. With `--published` it then holds what the real
+ * `events --publish` writes there to what `read` answers (conformance-published.ts), and fails when they differ.
  */
 export async function conformanceClient(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   const scriptPath = args.flags.get('script');
@@ -178,7 +181,19 @@ export async function conformanceClient(args: ParsedArgs, runtime: CliRuntime): 
   } finally {
     await runtime.files.write(markPath, `${JSON.stringify({ script: sha, applied })}\n`);
   }
-  runtime.out.stdout(JSON.stringify({ home, team: script.teamId, applied, env: clientEnv(home, script.teamId) }));
+  const env = clientEnv(home, script.teamId);
+  const line = { home, team: script.teamId, applied, env };
+  if (!args.switches.has('published')) {
+    runtime.out.stdout(JSON.stringify(line));
+    return EXIT.ok;
+  }
+  const lastStepAt = script.at + Math.max(applied - 1, 0) * STEP_GAP_MS;
+  const problems = await publishedProblems(stepRuntime(runtime, env, lastStepAt), script.teamId, runCli);
+  if (problems.length > 0) {
+    problems.forEach((problem) => runtime.out.stderr(`FAILED published ${problem}`));
+    return EXIT.failed;
+  }
+  runtime.out.stdout(JSON.stringify({ ...line, published: PUBLISHED_DOCUMENTS }));
   return EXIT.ok;
 }
 
