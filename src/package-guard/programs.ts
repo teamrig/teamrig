@@ -129,6 +129,8 @@ export interface OpaqueRun {
   readonly program: ShellWord;
   readonly args: readonly ShellWord[];
   readonly dialect: ShellDialect;
+  /** Set when it also gets arguments from stdin, as under `xargs`. */
+  readonly stdinArgs?: true;
 }
 
 /** What a command line runs: the programs it starts, the commands of it that start none, and those whose program it cannot name. */

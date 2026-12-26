@@ -214,6 +214,21 @@ describe('runsOf', () => {
     assert.deepEqual(npx('for p in cowsay; do f() { npx $p; }; done; read -r p <<< x; f'), [`npx $p @ ${APP}`]);
   });
 
+  it('marks a command it cannot name that gets more words from stdin, and leaves the mark off any other', () => {
+    const marks = (command: string): (true | undefined)[] => runsOf(command, context('bash')).opaque.map((run) => run.stdinArgs);
+    for (const line of [
+      'echo a | xargs $T b',
+      'echo a | xargs teamrig $C',
+      'echo a | xargs teamrig queue --what "$X" -- npm test',
+      'echo a | xargs env A=1 $T b',
+    ]) {
+      assert.deepEqual(marks(line), [true], line);
+    }
+    for (const line of ['$T b', 'teamrig $C', 'teamrig queue --what "$X" -- npm test', 'echo a | xargs ls; $T b']) {
+      assert.deepEqual(marks(line), [undefined], line);
+    }
+  });
+
   it('keeps each shell whose commands come down a pipe it cannot read, also one a nested script inherits the pipe for', () => {
     const fed = (command: string, dialect: ShellDialect = 'bash'): readonly ShellDialect[] => runsOf(command, context(dialect)).fedShells;
     for (const line of [

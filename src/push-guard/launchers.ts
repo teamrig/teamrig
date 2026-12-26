@@ -81,6 +81,14 @@ export interface FileLaunch extends Surroundings {
   readonly command: readonly ShellWord[];
 }
 
+/** The words of a command whose program, or teamrig subcommand, is only known when it runs. */
+interface UnreadCommand {
+  readonly program: ShellWord;
+  readonly args: readonly ShellWord[];
+  /** Set when it also gets arguments from stdin, as under `xargs`. */
+  readonly stdinArgs?: true;
+}
+
 /** A command whose program or script cannot be read from the command line. */
 export interface OpaqueLaunch {
   readonly kind: 'opaque';
@@ -92,7 +100,7 @@ export interface OpaqueLaunch {
    * The command from its program word on, when a word that decides what it runs is only known when it runs: its
    * program (`$T exec approve R1`), or teamrig's subcommand (`teamrig "$G" approve R1`), which the exec guard refuses.
    */
-  readonly command?: { readonly program: ShellWord; readonly args: readonly ShellWord[] };
+  readonly command?: UnreadCommand;
   /** True when what it cannot read is the commands a shell takes from stdin, which a pipe into it may carry. */
   readonly stdinScript?: true;
   /** True when a subscript has no end among the words, so text the parser took for a comment may be part of the command. */
@@ -641,7 +649,7 @@ class LaunchReader {
   private dynamicHead(words: readonly ShellWord[], head: ShellWord): Step {
     if (this.dialect !== 'powershell' || this.called) {
       this.noteScript(head);
-      return { kind: 'opaque', reason: 'the program it runs is only known when it runs', gated: true, command: { program: head, args: words.slice(1) } };
+      return { kind: 'opaque', reason: 'the program it runs is only known when it runs', gated: true, command: this.unread(head, words.slice(1)) };
     }
     const right = assignedWords(words);
     if (right === undefined) {
@@ -661,6 +669,11 @@ class LaunchReader {
     if (scripts !== undefined && (head.dynamic ? !PROGRAM_FILE.test(head.text) : scripts.test(head.text))) {
       this.shellScripts.push(head);
     }
+  }
+
+  /** The words an opaque launch keeps, with whether a wrapper read so far adds more from stdin. */
+  private unread(program: ShellWord, args: readonly ShellWord[]): UnreadCommand {
+    return this.stdinArgs ? { program, args, stdinArgs: true } : { program, args };
   }
 
   private named(name: string, args: readonly ShellWord[], head: ShellWord): Step {
@@ -1176,26 +1189,26 @@ class LaunchReader {
   private teamrig(args: readonly ShellWord[], head: ShellWord): Step {
     const [subcommand] = args;
     if (subcommand?.dynamic === true) {
-      return { kind: 'opaque', reason: 'the teamrig subcommand it runs is only known when it runs', gated: true, command: { program: head, args } };
+      return { kind: 'opaque', reason: 'the teamrig subcommand it runs is only known when it runs', gated: true, command: this.unread(head, args) };
     }
     const end = args.findIndex((arg) => !arg.dynamic && arg.text === '--');
     const wraps = subcommand !== undefined && TEAMRIG_WRAPPERS.has(subcommand.text);
     if (wraps && (end === -1 ? args : args.slice(0, end)).some((arg) => arg.dynamic)) {
-      return { kind: 'opaque', reason: 'where the command teamrig runs starts is only known when it runs', gated: true, command: { program: head, args } };
+      return { kind: 'opaque', reason: 'where the command teamrig runs starts is only known when it runs', gated: true, command: this.unread(head, args) };
     }
     if (!wraps) {
       return { kind: 'program', program: head, args, env: this.env, chdirs: this.chdirs, stdinArgs: this.stdinArgs, runner: this.runner, runnerArgs: this.runnerArgs, captured: this.captured, otherConfig: this.otherConfig, loose: this.loose };
     }
     const shell = subcommand.text === 'redact-exec' ? redactExecShell(args) : SPAWN_SHELL;
     if (shell === undefined) {
-      return { kind: 'opaque', reason: 'the shell redact-exec runs is only known when it runs', gated: true, command: { program: head, args } };
+      return { kind: 'opaque', reason: 'the shell redact-exec runs is only known when it runs', gated: true, command: this.unread(head, args) };
     }
     if (subcommand.text === 'redact-exec') {
       const encoded = flagValue(args, '--encoded-command');
       if (encoded !== undefined) {
         const decoded = decodePrompt(encoded.text);
         if (decoded === undefined) {
-          return { kind: 'opaque', reason: 'the encoded command redact-exec runs cannot be decoded', gated: true, command: { program: head, args } };
+          return { kind: 'opaque', reason: 'the encoded command redact-exec runs cannot be decoded', gated: true, command: this.unread(head, args) };
         }
         this.runner = true;
         this.runnerArgs = args;
@@ -1211,7 +1224,7 @@ class LaunchReader {
       return NOTHING;
     }
     if (subcommand.text === 'redact-exec' && flagValue(args, '--shell') !== undefined && words.length > 1) {
-      return { kind: 'opaque', reason: 'redact-exec with --shell takes the command as one quoted word', gated: true, command: { program: head, args } };
+      return { kind: 'opaque', reason: 'redact-exec with --shell takes the command as one quoted word', gated: true, command: this.unread(head, args) };
     }
     if (TEAMRIG_RUNNERS.has(subcommand.text)) {
       this.runner = true;
