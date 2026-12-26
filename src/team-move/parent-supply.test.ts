@@ -16,7 +16,7 @@ function configOf(name: string, budget?: JsonRecord): JsonRecord {
 }
 
 function planOf(teams: readonly PlannedTeam[]): ImportPlan {
-  return { teams, files: [], tokens: [], refusals: [], highestId: 0 };
+  return { teams, files: [], above: [], tokens: [], refusals: [], highestId: 0 };
 }
 
 const HQ: AccountBudget = { ...DEFAULT_BUDGET, weeklyLimitW: 9_000_000 };

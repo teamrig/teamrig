@@ -42,7 +42,7 @@ const AT = '2030-01-08T10:00:00.000Z';
 const BY = { kind: 'session', id: 'lead' } as const;
 
 function planOf(teams: readonly PlannedTeam[], files: readonly PlannedImportFile[]): ImportPlan {
-  return { teams, files, tokens: [], refusals: [], highestId: 41 };
+  return { teams, files, above: [], tokens: [], refusals: [], highestId: 41 };
 }
 
 async function writesOf(plan: ImportPlan, drops: ReadonlyMap<string, readonly string[]> = new Map(), hostFiles: readonly PlannedHostImport[] = []): Promise<TeamImportWrites[]> {

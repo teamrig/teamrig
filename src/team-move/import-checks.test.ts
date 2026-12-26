@@ -33,7 +33,7 @@ const WEB: JsonRecord = { team: { id: 'web', parent: 'app' }, sessions: ['ann'],
 const DAY = '2030-01-08';
 
 function planOf(teams: readonly PlannedTeam[], files: readonly PlannedImportFile[]): ImportPlan {
-  return { teams, files, tokens: [], refusals: [], highestId: 41 };
+  return { teams, files, above: [], tokens: [], refusals: [], highestId: 41 };
 }
 
 function reasons(checks: ImportChecks): string[] {
