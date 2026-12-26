@@ -62,14 +62,15 @@ interface JudgeOptions extends RepoFake {
   readonly cwd?: string;
   readonly protectedBranches?: readonly string[];
   readonly pushToProtected?: PushToProtected;
+  readonly cdPath?: string;
 }
 
 function judge(
   command: string,
-  { dialect = 'bash', cwd = CWD, protectedBranches = ['main', 'master'], pushToProtected = 'ask', ...state }: JudgeOptions = {},
+  { dialect = 'bash', cwd = CWD, protectedBranches = ['main', 'master'], pushToProtected = 'ask', cdPath, ...state }: JudgeOptions = {},
 ) {
   const repo = fakeRepo(state);
-  const verdict = evaluatePushes(command, { cwd, home: HOME, dialect, protectedBranches, pushToProtected, repo });
+  const verdict = evaluatePushes(command, { cwd, home: HOME, dialect, protectedBranches, pushToProtected, repo, cdPath });
   const decision: PushDecision = verdict.decision;
   const protectedPush: ProtectedPush | undefined = verdict.protectedPush;
   return { decision, doubt: verdict.doubt, protectedPush, updates: verdict.updates, repo };
@@ -1372,6 +1373,22 @@ describe('evaluatePushes: a search path for cd', () => {
       ['CDPATH=/srv bash -c "cd ./sub; git push origin HEAD"', 'allow'],
       ['CDPATH=/srv git status; cd sub; git push origin HEAD', 'allow'],
     ]);
+  });
+
+  it('starts with the search path of the environment, in every shell the line starts', () => {
+    expectRows(
+      [
+        ['cd sub; git push origin HEAD', 'ask', 'doubt'],
+        ['bash -c "cd sub; git push origin HEAD"', 'ask', 'doubt'],
+        ['cd ./sub; git push origin HEAD', 'allow'],
+        ['unset CDPATH; cd sub; git push origin HEAD', 'allow'],
+        ['CDPATH= cd sub; git push origin HEAD', 'allow'],
+        ['git push origin HEAD', 'allow'],
+      ],
+      { cdPath: '/srv' },
+    );
+    expectRows([["bash -c 'cd sub; git push origin HEAD'", 'ask', 'doubt'], ['cd sub; git push origin HEAD', 'allow']], { cdPath: '/srv', dialect: 'powershell' });
+    expectRows([['cd sub; git push origin HEAD', 'allow']], { cdPath: '.:' });
   });
 
   it('judges the folder as before where the search path plays no part', () => {

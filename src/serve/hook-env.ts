@@ -12,10 +12,11 @@ export const TEAMRIG_VARIABLE_PREFIX = 'TEAMRIG_';
 /**
  * What the system tells a program of its user, folders and language, which a hook or what it starts (git, a host's
  * program, the shell) reads: the home and temporary folders, the program search path, on Windows the system folder
- * and command shell a program start needs. None is a secret.
+ * and command shell a program start needs; and `CDPATH`, by which the push guard reads a relative `cd`. None is a secret.
  */
 export const SYSTEM_VARIABLES: readonly string[] = [
   'PATH',
+  'CDPATH',
   'PATHEXT',
   'HOME',
   'USERPROFILE',

@@ -76,11 +76,15 @@ function assigned(word: ShellWord): 'clear' | 'set' | undefined {
   if (name !== 'CDPATH' || operator === '[' || word.dynamic) {
     return 'set';
   }
-  const entries = word.text.slice(word.text.indexOf('=') + 1).split(':');
-  if (entries.some((entry) => entry !== '' && entry !== '.')) {
+  if (searchPathOf(word.text.slice(word.text.indexOf('=') + 1)) === 'set') {
     return 'set';
   }
   return operator === '=' ? 'clear' : undefined;
+}
+
+/** The search path a `CDPATH` of this value gives, undefined being none: empty and `.` entries stand for the current folder. */
+export function searchPathOf(value: string | undefined): 'clear' | 'set' {
+  return (value ?? '').split(':').some((entry) => entry !== '' && entry !== '.') ? 'set' : 'clear';
 }
 
 /** What `words` do in turn: a setting one wins, as the order they are read in is not worth a looser answer. */

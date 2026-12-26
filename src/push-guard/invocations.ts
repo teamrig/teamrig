@@ -5,7 +5,7 @@ import { assignmentWord, isAssignment, launch, programName, staticWord, type Ass
 import { bashNativeWord, Location, resolveDir } from './location.ts';
 import { splitGitAlias } from './program-split.ts';
 import { recordProseWords } from './record-commands.ts';
-import { commandRun, type SearchPath } from './search-path.ts';
+import { commandRun, searchPathOf, type SearchPath } from './search-path.ts';
 import { redirectsInput, stdinUse } from './stdin.ts';
 import { parseHeldText, parseShell, splitCommands, type ShellCommand, type ShellDialect, type ShellParse, type ShellWord } from './tokenizer.ts';
 import { resolveLiteralVariables } from './variables.ts';
@@ -93,6 +93,8 @@ export interface FinderContext {
   readonly home: string;
   readonly dialect: ShellDialect;
   readonly git: GitConfigReader;
+  /** `CDPATH` in the environment the line starts with, which a relative `cd` follows from the first command on. */
+  readonly cdPath?: string | undefined;
 }
 
 /** Git's own commands; an alias never overrides one. */
@@ -611,7 +613,7 @@ class GitInvocationFinder {
   }
 
   find(command: string): GitInvocations {
-    this.visitScript(staticWord(command), this.context.dialect, this.startIn(this.context.cwd, 'clear'), 0);
+    this.visitScript(staticWord(command), this.context.dialect, this.startIn(this.context.cwd, searchPathOf(this.context.cdPath)), 0);
     if (this.budget.left < 0) {
       this.doubt('it nests more commands than the guard reads in one line', false);
     }

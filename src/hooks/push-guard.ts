@@ -23,6 +23,8 @@ export interface PushGuardEnv {
   /** The folder to judge from when the payload names none. */
   readonly cwd: string;
   readonly home: string;
+  /** `CDPATH` in the hook's environment, which the call's shell inherits too; undefined when it has none. */
+  readonly cdPath: string | undefined;
   readonly repo: RepoState;
   readonly protectedBranches: readonly string[];
   /** What a normal push to a protected branch gets: a question, or a note while it goes through. */
@@ -229,6 +231,7 @@ export async function pushGuardReply(event: HookEvent, env: PushGuardEnv): Promi
     protectedBranches: env.protectedBranches,
     pushToProtected: env.pushToProtected,
     repo: env.repo,
+    cdPath: env.cdPath,
   };
   const readings = call.readings.map((text) => {
     const found = findGitInvocations(text, finderContextOf(context));
