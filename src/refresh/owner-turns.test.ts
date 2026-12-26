@@ -1,6 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { TimeZone } from '../core/zone.ts';
+import { continuePrompt, type EndCause, type LostWork } from '../restore/plan.ts';
 import { shippedTranscripts } from '../testing/shipped-transcripts.ts';
+import { apiRetryPrompt } from '../wake/api-retry.ts';
+import { handedPrompt, urgentFirstPrompt, type WakeAsk } from '../wake/asks.ts';
+import { limitResumePrompt } from '../wake/limit-resume.ts';
+import { loginRetryPrompt } from '../wake/login-retry.ts';
 import { OWNER_TURNS_MAX_CHARS, ownerTurnsLine, ownerTurnsOf, ownerTurnsText } from './owner-turns.ts';
 
 const HANDOVER = '/team/handover/lead.md';
@@ -56,6 +62,26 @@ describe('ownerTurnsOf', () => {
       typed('the one real prompt'),
     );
     assert.deepEqual(ownerTurnsOf(reader, text, HANDOVER), [{ text: 'the one real prompt', afterHandover: false }]);
+  });
+
+  it('skips every prompt that sends a cut-off or reopened session on, as its builder words it (T8061)', () => {
+    const cost = { w: 210_000, cold: true, weekPct: 0.021 };
+    const failAt = Date.parse('2030-01-08T09:00:00Z');
+    const ask: WakeAsk = { from: 'lead', text: 'The build is red.', at: failAt };
+    const lost: LostWork = { background: 0, crons: 0, wake: false };
+    const causes: readonly EndCause[] = ['shutdown', 'killed', 'closed'];
+    const prompts = [
+      loginRetryPrompt('alpha', failAt, 'recovered', cost, TimeZone.UTC, undefined),
+      apiRetryPrompt('alpha', { code: 'server_error', failAt, n: 1, limit: 3 }, cost, TimeZone.UTC, undefined),
+      limitResumePrompt('alpha', { code: 'rate_limit', failAt, resetAt: failAt + 1 }, cost, TimeZone.UTC, undefined),
+      ...causes.map((cause) => continuePrompt({ cause, apiError: undefined }, lost, undefined)),
+      handedPrompt('alpha', [], [ask], cost, TimeZone.UTC),
+      urgentFirstPrompt([ask], 'carry on', TimeZone.UTC, 2000),
+      urgentFirstPrompt([ask], 'carry on', TimeZone.UTC, 10),
+    ];
+    for (const prompt of prompts) {
+      assert.deepEqual(ownerTurnsOf(reader, transcriptOf(typed(prompt), typed('the one real prompt')), HANDOVER), [{ text: 'the one real prompt', afterHandover: false }], prompt);
+    }
   });
 
   it('skips a scheduled job firing and a prompt repeated three times or more, and carries a repeated one once', () => {
