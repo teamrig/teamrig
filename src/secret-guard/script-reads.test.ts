@@ -42,6 +42,12 @@ describe('scriptReadFindings (T3038)', () => {
     }
   });
 
+  it('still reads a relative script after a folder command behind a prefix (T8082)', () => {
+    for (const prefixed of ['command cd .', 'HOME=/w cd', 'OLDPWD=/w cd -', 'builtin cd "$D"']) {
+      assert.deepEqual(reads(`${prefixed}; node x.js`, new FakeScripts({ 'C:/w/x.js': KEY_READER })), ['gh auth token in x.js'], prefixed);
+    }
+  });
+
   it('finds each store command, store API and teamrig token name a script holds as text', () => {
     const cases: readonly (readonly [string, string])[] = [
       ["spawnSync('git credential fill', { shell: true })", 'git credential fill'],

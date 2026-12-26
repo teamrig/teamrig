@@ -380,6 +380,13 @@ describe('dbWritesOf, each client, runner and option it reads', () => {
     assert.deepEqual(await writes('cd "$D" && psql -f fix.sql', ctx), []);
   });
 
+  it('still reads a relative script after a folder command behind a prefix (T8082)', async () => {
+    const ctx = context({ [join(APP, 'fix.sql')]: 'DROP TABLE rows;' });
+    for (const prefixed of ['command cd .', 'HOME=/w cd', 'OLDPWD=/w cd -', 'builtin cd "$D"']) {
+      assert.deepEqual(await writes(`${prefixed}; psql -f fix.sql`, ctx), ['psql runs DROP'], prefixed);
+    }
+  });
+
   it("reads no host file a remote line names, and no host input a remote pipe's receiver does not take", async () => {
     const ctx = context({ [join(APP, 'fix.js')]: 'db.rows.deleteMany({})' });
     const hostPath = join(APP, 'fix.js').replace(/\\/g, '/');

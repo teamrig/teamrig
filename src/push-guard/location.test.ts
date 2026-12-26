@@ -19,6 +19,8 @@ function walk(line: string, dialect: ShellDialect = 'bash', location = new Locat
 
 /** The folder after `line` runs in a location that starts in `start`. */
 const dirAfter = (line: string, dialect: ShellDialect = 'bash', start = CWD): string | undefined => walk(line, dialect, new Location(start, HOME)).dir;
+/** The folder after `line` runs in a location that follows the search path. */
+const askingDirAfter = (line: string): string | undefined => walk(line, 'bash', new Location(CWD, HOME, undefined, 'clear')).dir;
 const word = (text: string, dynamic = false): ShellWord => ({ text, dynamic });
 
 describe('resolveDir', () => {
@@ -98,17 +100,36 @@ describe('Location: bash', () => {
   });
 
   it("takes no known folder from a cd that reads the command's own HOME or OLDPWD", () => {
-    assert.equal(dirAfter('HOME=/srv cd'), undefined);
-    assert.equal(dirAfter('OLDPWD=/srv cd -'), undefined);
-    assert.equal(dirAfter('HOME=/srv cd sub'), resolve(CWD, 'sub'));
-    assert.equal(dirAfter('HOME=/srv cd /abs; cd -'), resolve(CWD));
+    assert.equal(askingDirAfter('HOME=/srv cd'), undefined);
+    assert.equal(askingDirAfter('OLDPWD=/srv cd -'), undefined);
+    assert.equal(askingDirAfter('HOME=/srv cd sub'), resolve(CWD, 'sub'));
+    assert.equal(askingDirAfter('HOME=/srv cd /abs; cd -'), resolve(CWD));
   });
 
   it('trusts no folder after command cd, which moves bash and not zsh', () => {
-    assert.equal(dirAfter('command cd /abs'), undefined);
-    assert.equal(dirAfter('builtin command -p -- cd sub'), undefined);
-    assert.equal(dirAfter('command cd sub; cd -'), undefined);
-    assert.equal(dirAfter('command cd sub; cd /abs'), resolve('/abs'));
+    assert.equal(askingDirAfter('command cd /abs'), undefined);
+    assert.equal(askingDirAfter('builtin command -p -- cd sub'), undefined);
+    assert.equal(askingDirAfter('command cd sub; cd -'), undefined);
+    assert.equal(askingDirAfter('command cd sub; cd /abs'), resolve('/abs'));
+  });
+
+  it('keeps the folder it had behind a prefix unless asked to follow the search path', () => {
+    for (const line of [
+      'command cd .',
+      'command cd /abs',
+      'HOME=/srv cd',
+      'OLDPWD=/srv cd -',
+      'FOO=1 cd "$X"',
+      'builtin cd "$X"',
+      'FOO=1 pushd "$X"',
+      'FOO=1 pushd +1',
+      'FOO=1 pushd -n "$X"; popd',
+    ]) {
+      assert.equal(dirAfter(line), resolve(CWD), line);
+    }
+    assert.equal(dirAfter('pushd a; command popd; popd'), resolve(CWD));
+    assert.equal(dirAfter('cd "$X"'), undefined, 'one with no prefix is read as before');
+    assert.equal(new Location(CWD, HOME).apply([word('command'), word('cd'), word('.')], 'bash'), false);
   });
 
   it('stays where it is when a prefix runs no folder command', () => {

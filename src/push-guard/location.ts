@@ -71,6 +71,12 @@ function assignedName(word: ShellWord | undefined): string | undefined {
   return BASH_ASSIGNMENT.exec(word?.text ?? '')?.[1];
 }
 
+/** Whether a shell that was in `before` and is now in `after` no longer knows its folder, or one its stack returns to. */
+function losesFolder(before: Frame, after: Frame): boolean {
+  const unknown = (stack: Frame['stack']): number => stack.filter((dir) => dir === undefined).length;
+  return (before.dir !== undefined && after.dir === undefined) || unknown(after.stack) > unknown(before.stack);
+}
+
 /** Whether a bash `pushd` or `popd` takes `-n`, which changes only the stack and leaves the folder where it is. */
 function onlyStack(args: readonly ShellWord[]): boolean {
   const end = args.findIndex((word) => word.text === '--');
@@ -152,6 +158,7 @@ function driveOf(path: string | undefined): string | undefined {
  * A location started with a `search` other than `ignored` also follows bash's search path (`CDPATH`): while one is
  * set, a relative `cd` may land in any folder it names, so the folder is unknown. Clearing it counts only where the
  * command surely runs, which {@link enter} is told.
+ * Such a location alone takes the folder as unknown behind a prefix that may change it (`command cd sub`).
  */
 export class Location {
   private frames: Frame[];
@@ -217,10 +224,27 @@ export class Location {
     this.change(target.dynamic ? undefined : resolveDir(this.dir, shellPath(target.text, dialect, this.home), this.home, this.host));
   }
 
-  /** Applies a command if it changes the folder; false for any other command. */
+  /**
+   * Applies a command if it changes the folder; false for any other command, and for one behind a prefix
+   * that only a location following the search path reads (see {@link Location}).
+   */
   apply(command: readonly ShellWord[], dialect: ShellDialect): boolean {
-    const { words, assignments, unsure }: BareCommand = dialect === 'bash' ? bareCommand(command) : { words: command, assignments: [], unsure: false };
+    const bare: BareCommand = dialect === 'bash' ? bareCommand(command) : { words: command, assignments: [], unsure: false };
     const search = dialect === 'bash' ? this.followSearchPath(command) : 'ignored';
+    if (this.top.search !== 'ignored' || bare.words.length === command.length) {
+      return this.move(bare, dialect, search);
+    }
+    const before: Frame = { ...this.top, stack: [...this.top.stack] };
+    const moved = this.move(bare, dialect, search);
+    if (!losesFolder(before, this.top)) {
+      return moved;
+    }
+    this.frames[this.frames.length - 1] = before;
+    return false;
+  }
+
+  /** Moves as a command does that changes the folder; false for any other command. */
+  private move({ words, assignments, unsure }: BareCommand, dialect: ShellDialect, search: SearchPath): boolean {
     const head = words[0];
     if (head === undefined || head.dynamic) {
       return false;
