@@ -1,8 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { cliLauncherFolder } from '../restore/cli-launcher.ts';
+import { CliHarness, findingLines, KIT, TEAM } from '../testing/cli-harness.ts';
+import { FakeFolderPrivacy } from '../testing/fake-folder-privacy.ts';
+import { FakeUserPath, quietRestore } from '../testing/fake-restore.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { HOOK_SLOW_RUNS, HOOK_TIMES_SPAN_MS, HOOK_UNFINISHED_AFTER_MS, hookTimeFindings, hookTimeWarnings } from './hook-slow-check.ts';
+import { EXIT } from './runtime.ts';
 import { SLOW_HOOK_VERSION, slowHookLogs } from './slow-hook.ts';
 
 const HOME = join('/', 'kit');
@@ -75,5 +80,35 @@ describe('hookTimeWarnings (T8047)', () => {
       ['hook-cut', `the hook time record ${LOGS.live}`, 'HOOK-CUT'],
       ['hook-slow', `the hook time record ${LOGS.live}`, 'HOOK-SLOW'],
     ]);
+  });
+});
+
+/** The harness's team with its machine set up, its hook record holding one stop run that never finished. */
+async function teamWithCutHook(): Promise<CliHarness> {
+  const kit = new CliHarness(TEAM);
+  await kit.holdSetUpMachine();
+  await kit.files.write(slowHookLogs(KIT).live, run('1', 'stop', kit.clock.now() - 60 * 60_000));
+  return kit;
+}
+
+const CUT_STOP = 'hook runs of the last 24 h that never finished, cut at their time limit or ended with their tab: stop 1;';
+
+describe('check and doctor name the hooks cut (T8047)', () => {
+  it('check gives the lead HOOK-CUT with the hook and the record it read', async () => {
+    const result = await (await teamWithCutHook()).run(['check', '--all'], { env: { TEAMRIG_SESSION: 'lead' } });
+    assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+    const flags = result.stdout.filter((line) => line.includes('HOOK-CUT') || line.includes('HOOK-SLOW'));
+    assert.equal(flags.length, 1, flags.join('\n'));
+    assert.ok(flags[0]?.startsWith(`from the hook time record ${slowHookLogs(KIT).live}: HOOK-CUT ${CUT_STOP}`), flags[0]);
+  });
+
+  it('doctor names it as its one finding, with the way out', async () => {
+    const restore = { ...quietRestore(), userPath: new FakeUserPath([cliLauncherFolder(KIT)]) };
+    const { stdout } = await (await teamWithCutHook()).run(['doctor'], { restore, folderPrivacy: new FakeFolderPrivacy() });
+    const [header, ...warned] = findingLines(stdout);
+    assert.equal(header, 'DOCTOR 1 finding(s), team app');
+    assert.equal(warned.length, 1, warned.join('\n'));
+    assert.ok(warned[0]?.startsWith(`WARN hook-cut ${CUT_STOP}`), warned[0]);
+    assert.match(warned[0] ?? '', /teamrig serve/);
   });
 });

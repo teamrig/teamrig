@@ -75,6 +75,9 @@ export const UNREAD_INBOX_DAYS = 7;
  *   own (T5095: the owner's `teamrig ui` was not found in PowerShell);
  * - `kit-home-open`: an account besides the user's can read the kit home, or teamrig cannot tell who can, so `serve`
  *   refuses to record its token there and the register, inboxes and handovers are readable to them (T7185, F2);
+ * - `hook-cut`: hooks with a run of the last day that never finished, so what it printed is lost: cut at its time limit,
+ *   or ended with its tab (T8047);
+ * - `hook-slow`: hooks often near their time limit in the last day, which a busier machine would cut;
  * - `handover-long`: a session's handover past `refresh.handoverWarnBytes`, which its every fresh start reads whole,
  *   most often as it holds how-tos or code maps that belong in skills and reference files (T2537).
  */
@@ -108,6 +111,8 @@ export type FindingKind =
   | 'page-webhook'
   | 'cli-path'
   | 'kit-home-open'
+  | 'hook-cut'
+  | 'hook-slow'
   | 'handover-long';
 
 /** A session's handover file and its size in bytes, as `doctor` weighs it against `refresh.handoverWarnBytes`. */
@@ -246,6 +251,8 @@ export interface DoctorInput {
   readonly settingsDeny: SecretDeny | undefined;
   /** How teamrig's auto mode install stands for the team and the host rules that stop teamrig, as flag lines (`autoModeInstallTexts`, T6902); none when both are fine or the host keeps no permission rule. */
   readonly autoModeInstall: readonly string[];
+  /** The hooks cut or often slow on this machine (`hookTimeFindings`, T8047); none when every hook ends in good time. */
+  readonly hookTimes: readonly Finding[];
   /** Each session on the team and the model and effort it starts on. */
   readonly launches: readonly SessionLaunch[];
   /** The project folders the config names, `team.project` first, then each `launch.<id>.project`. */
@@ -735,7 +742,7 @@ function quietHoursFindings({ budget, now, zone }: DoctorInput): Finding[] {
  * inboxes nobody reads, rules too long to show, a lead's start past the cap or with a rules file cut to a pointer, text every call re-reads over its budget (files, and the lists the newest
  * session holds), a broken tree of teams or a session name two teams use, a variable that overrides every model or effort
  * choice, a launch with a model but no effort, local allow rules that approve a whole tool or program or hold a credential,
- * quiet hours that ask before a helper launch nobody answers at night, secret deny lines no settings file holds, a configured project folder that is no folder here, a PowerShell history no profile keeps credentials out of, a page webhook that gives no URL, a teamrig bin folder off the user's PATH, a kit home others can read, and a handover past its warning size.
+ * quiet hours that ask before a helper launch nobody answers at night, secret deny lines no settings file holds, a configured project folder that is no folder here, a PowerShell history no profile keeps credentials out of, a page webhook that gives no URL, a teamrig bin folder off the user's PATH, a kit home others can read, hooks cut or often slow, and a handover past its warning size.
  * It reads only; every fix is the user's.
  */
 export function doctorFindings(input: DoctorInput): Finding[] {
@@ -760,6 +767,7 @@ export function doctorFindings(input: DoctorInput): Finding[] {
     ...pageFindings(input),
     ...cliPathFindings(input),
     ...kitHomeFindings(input),
+    ...input.hookTimes,
     ...handoverFindings(input),
   ];
 }

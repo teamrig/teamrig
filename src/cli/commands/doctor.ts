@@ -32,6 +32,7 @@ import { TreeTasks } from '../tree-tasks.ts';
 import { sharedTaskIds, type SharedTaskId } from '../../register/shared-ids.ts';
 import { inboxDepsOf } from '../inbox-deps.ts';
 import { autoModeInstallFindings } from '../automode-install-check.ts';
+import { hookTimeFindings } from '../hook-slow-check.ts';
 
 /**
  * What the context findings weigh (`ContextInput`): the instruction files, memory index and skill listing of `project`
@@ -183,6 +184,7 @@ export async function doctor(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
     settingsEnv: await readSettingsEnv(runtime.files, sessionSettingsOf(runtime, project)),
     settingsDeny: await readSecretDeny(runtime, project),
     autoModeInstall: await autoModeInstallFindings(runtime, paths, config, project),
+    hookTimes: await hookTimeFindings(runtime.files, resolveKitHome(runtime.env, runtime.userHome), runtime.clock.now()),
     wideAllow: await readWideAllow(runtime, { paths, config, project }),
     launches: sessionLaunches(config, roster.ids, launchHostOf(runtime)),
     projects: await configuredProjects(runtime.probe, config, roster.ids),

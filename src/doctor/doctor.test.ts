@@ -56,6 +56,7 @@ function input(overrides: Partial<DoctorInput> & { readonly names?: Record<strin
       howToAdd: (file, lines) => `add ${lines.join(', ')} to ${file}`,
     },
     autoModeInstall: [],
+    hookTimes: [],
     wideAllow: { local: { files: 0, counts: [] }, committed: { files: 0, counts: [] } },
     launches: [],
     projects: [],
