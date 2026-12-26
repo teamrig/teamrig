@@ -84,5 +84,11 @@ declare module 'claude-code/testing' {
   /** Groups tests under a name. */
   export const describe: (name: string, body: () => void) => void
   /** A test: `$` the engine with the plugin loaded, `on` the test's hooks beneath the plugin's. */
-  export const test: (name: string, body: ($: Engine, on: On) => unknown) => void
+  /**
+   * A spec's options. The engine also takes `test(name, body)`, bounded at 5 s of wall clock, which a loaded host
+   * overruns even on mock-clock specs (T8074); so the typecheck asks every spec to name its bound. The engine reads
+   * `timeoutMs` only: an option it does not know is dropped silently (`timeout` included).
+   */
+  export type TestOptions = { readonly timeoutMs: number }
+  export const test: (name: string, options: TestOptions, body: ($: Engine, on: On) => unknown) => void
 }

@@ -17,6 +17,12 @@ const PONG: ToolCallResult = { result: 'pong', text: 'pong' };
 /** The main conversation as a compaction reads it, and the summary the engine beneath compacts it to. */
 const MESSAGES: readonly SessionMessage[] = [{ role: 'user', text: 'ship T521', toolUses: [] }];
 const COMPACTED: SessionCompacted = { messages: [{ role: 'user', text: 'Summary: T521 shipped.', toolUses: [] }] };
+/**
+ * Each spec's wall-clock bound. The specs drive the mod on the engine's mock clock and take 0.1 to 0.7 s on an idle
+ * host, but a gate running beside another stretches them 5 to 30 times, past the engine's 5 s default (T8074: 7 of
+ * 30 failed so). The bound only catches a spec that hangs, which still fails, at 60 s.
+ */
+const BOUND = { timeoutMs: 60_000 } as const;
 /** The clear hand's tick (src/mod/clear-hand.ts TICK_MS). */
 const TICK = 1_000;
 /** Where the tab's CLI says the restart runner posts its asks. */
@@ -109,7 +115,7 @@ async function tab($: Engine, on: On, answers: CliAnswers, tool: ToolCallResult 
 }
 
 describe('the refresh within a turn', () => {
-  test("adds the CLI's ask after a tool result of the main conversation, as the tab's session", async ($, on) => {
+  test("adds the CLI's ask after a tool result of the main conversation, as the tab's session", BOUND, async ($, on) => {
     const runs = await tab($, on, { 'refresh-mid': { kind: 'ask', text: ASK, nextAt: 154_000 } });
     const result = await $.tool.call({ tool: 'mcp__demo__ping', tool_use_id: 'toolu_1' });
     expect(result.context).toEqual([ASK]);
@@ -117,7 +123,7 @@ describe('the refresh within a turn', () => {
     expect(runs).toEqual([{ command: 'refresh-mid', stdin: { session_id: TAB, cwd: '/work/app/src', tokens: 130_000, window: 200_000 } }]);
   });
 
-  test('asks nothing after a subagent tool, a denied call or a quiet answer', async ($, on) => {
+  test('asks nothing after a subagent tool, a denied call or a quiet answer', BOUND, async ($, on) => {
     const runs = await tab($, on, { 'refresh-mid': { kind: 'wait', nextAt: 140_000 } });
     expect((await $.tool.call({ tool: 'mcp__demo__ping', tool_use_id: 'toolu_1', agentId: 'agent-1' })).context).toBeUndefined();
     expect(runs).toEqual([]);
@@ -125,7 +131,7 @@ describe('the refresh within a turn', () => {
     expect(runs.length).toBe(1);
   });
 
-  test('passes a denied call on as it is, with no ask', async ($, on) => {
+  test('passes a denied call on as it is, with no ask', BOUND, async ($, on) => {
     const runs = await tab($, on, { 'refresh-mid': { kind: 'ask', text: ASK, nextAt: 154_000 } }, { deny: 'not here' });
     expect(await $.tool.call({ tool: 'mcp__demo__ping', tool_use_id: 'toolu_1' })).toEqual({ deny: 'not here' });
     expect(runs).toEqual([]);
@@ -133,14 +139,14 @@ describe('the refresh within a turn', () => {
 });
 
 describe('the compaction while a refresh is due', () => {
-  test("skips Claude Code's own compaction of the main conversation while the CLI says so, on the figures it compacts on", async ($, on) => {
+  test("skips Claude Code's own compaction of the main conversation while the CLI says so, on the figures it compacts on", BOUND, async ($, on) => {
     const runs = await tab($, on, { 'compact-check': { kind: 'skip', reason: SKIP } });
     expect(await $.session.compact({ trigger: 'auto', messages: MESSAGES })).toEqual({ skip: SKIP });
     expect(await $.session.compact({ trigger: 'precompute', messages: MESSAGES })).toEqual({ skip: SKIP });
     expect(runs[0]).toEqual({ command: 'compact-check', stdin: { session_id: TAB, cwd: '/work/app/src', tokens: 170_000, window: 200_000 } });
   });
 
-  test("lets the person's, a plugin's and a subagent's compaction go, and any the CLI cannot answer", async ($, on) => {
+  test("lets the person's, a plugin's and a subagent's compaction go, and any the CLI cannot answer", BOUND, async ($, on) => {
     const runs = await tab($, on, {});
     expect(await $.session.compact({ trigger: 'manual', messages: MESSAGES })).toEqual(COMPACTED);
     expect(await $.session.compact({ trigger: 'plugin', messages: MESSAGES })).toEqual(COMPACTED);
@@ -263,7 +269,7 @@ async function lineOf(band: Mounted<'terminal', 'AbovePrompt'>): Promise<string 
 }
 
 describe("the band before a refresh's /clear", () => {
-  test('counts down above the prompt, and Refresh now has the next ask claimed and /clear run', async ($, on) => {
+  test('counts down above the prompt, and Refresh now has the next ask claimed and /clear run', BOUND, async ($, on) => {
     const tab = await askedTab($, on);
     const band = await countingBand($, tab);
     expect(tab.claims).toEqual([COUNTING]);
@@ -279,7 +285,7 @@ describe("the band before a refresh's /clear", () => {
     expect(await band.find({ type: 'Button' })).toBeUndefined();
   });
 
-  test("counts the person's Hold down, which holds the next ask, its buttons leaving the digits to the person", async ($, on) => {
+  test("counts the person's Hold down, which holds the next ask, its buttons leaving the digits to the person", BOUND, async ($, on) => {
     const tab = await askedTab($, on);
     const band = await countingBand($, tab);
     await band.press({ key: 'hold-refresh' });
@@ -293,7 +299,7 @@ describe("the band before a refresh's /clear", () => {
     expect(tab.clears).toBe(0);
   });
 
-  test('says a draft holds the /clear from the first ask on, before any count, with Hold alone and no digit', async ($, on) => {
+  test('says a draft holds the /clear from the first ask on, before any count, with Hold alone and no digit', BOUND, async ($, on) => {
     const tab = await askedTab($, on);
     tab.draft = 'half a thought';
     const band = await countingBand($, tab);
@@ -302,7 +308,7 @@ describe("the band before a refresh's /clear", () => {
     expect(await buttonsOf(band)).toEqual([['hold-refresh', undefined]]);
   });
 
-  test('says since when a helper holds the /clear, with Hold alone and no digit', async ($, on) => {
+  test('says since when a helper holds the /clear, with Hold alone and no digit', BOUND, async ($, on) => {
     const tab = await askedTab($, on);
     tab.agents = [HELPER];
     const band = await countingBand($, tab);
@@ -311,7 +317,7 @@ describe("the band before a refresh's /clear", () => {
     expect(await buttonsOf(band)).toEqual([['hold-refresh', undefined]]);
   });
 
-  test('says after a reload that the refresh gave up on a helper, with no button, until the helper ends', async ($, on) => {
+  test('says after a reload that the refresh gave up on a helper, with no button, until the helper ends', BOUND, async ($, on) => {
     // What the module before the reload kept: the restart's last ask, held an hour ago, at its hour. The hand's clock
     // is the computer's own, which the test cannot move on, so the hold starts out this old.
     const at = Date.now() - 3_600_000;
@@ -332,7 +338,7 @@ describe("the band before a refresh's /clear", () => {
     expect(tab.clears).toBe(0);
   });
 
-  test("hides at the person's prompt, not at a background task's", async ($, on) => {
+  test("hides at the person's prompt, not at a background task's", BOUND, async ($, on) => {
     const tab = await askedTab($, on);
     const band = await countingBand($, tab);
     await $.prompt.submit({ text: 'the build finished', wait: false, origin: { kind: 'task-notification' } });
@@ -343,7 +349,7 @@ describe("the band before a refresh's /clear", () => {
     expect(await band.find({ type: 'Button' })).toBeUndefined();
   });
 
-  test('yields to a survey', async ($, on) => {
+  test('yields to a survey', BOUND, async ($, on) => {
     const tab = await askedTab($, on);
     await tab.clock.advance(TICK);
     const band = await $.ui.mount({ plugin: 'teamrig', surface: 'terminal', component: 'AbovePrompt', props: { ...ABOVE_PROMPT, hasSurvey: true } });
@@ -420,7 +426,7 @@ async function updateTab($: Engine, on: On, answers: Readonly<Record<string, unk
 }
 
 describe('the band telling of a newer plugin', () => {
-  test('shows nothing before the first check, then names the update with Update and Dismiss, no digits', async ($, on) => {
+  test('shows nothing before the first check, then names the update with Update and Dismiss, no digits', BOUND, async ($, on) => {
     const tab = await updateTab($, on);
     const band = await $.ui.mount({ plugin: 'teamrig', surface: 'terminal', component: 'AbovePrompt', props: ABOVE_PROMPT });
     await tab.clock.advance(FIRST_CHECK - 1);
@@ -432,14 +438,14 @@ describe('the band telling of a newer plugin', () => {
     expect(await buttonsOf(band)).toEqual([['update-plugin', undefined], ['dismiss-update', undefined]]);
   });
 
-  test('draws the update in green', async ($, on) => {
+  test('draws the update in green', BOUND, async ($, on) => {
     const tab = await updateTab($, on);
     await tab.clock.advance(FIRST_CHECK);
     const band = await $.ui.mount({ plugin: 'teamrig', surface: 'terminal', component: 'AbovePrompt', props: ABOVE_PROMPT });
     expect(await band.find({ type: 'Text' })).toMatchObject({ props: { color: 'success' } });
   });
 
-  test('Update installs the shown plugin, says so with no buttons for 30 s, then shows the next update', async ($, on) => {
+  test('Update installs the shown plugin, says so with no buttons for 30 s, then shows the next update', BOUND, async ($, on) => {
     const tab = await updateTab($, on);
     await tab.clock.advance(FIRST_CHECK);
     const band = await $.ui.mount({ plugin: 'teamrig', surface: 'terminal', component: 'AbovePrompt', props: ABOVE_PROMPT });
@@ -453,7 +459,7 @@ describe('the band telling of a newer plugin', () => {
     expect((await band.find({ type: 'Text' }))?.text).toBe('teamrig: teamrig-pane 0.41.0 is out (you run 0.40.0)');
   });
 
-  test('a failed Update shows why in red, with Update to try again', async ($, on) => {
+  test('a failed Update shows why in red, with Update to try again', BOUND, async ($, on) => {
     const tab = await updateTab($, on, { 'update-apply': { kind: 'failed', why: 'plugin update failed: offline' } });
     await tab.clock.advance(FIRST_CHECK);
     const band = await $.ui.mount({ plugin: 'teamrig', surface: 'terminal', component: 'AbovePrompt', props: ABOVE_PROMPT });
@@ -466,7 +472,7 @@ describe('the band telling of a newer plugin', () => {
     expect(await buttonsOf(band)).toEqual([['update-plugin', undefined], ['dismiss-update', undefined]]);
   });
 
-  test('Dismiss hides the shown version, and the next check runs 10 minutes on', async ($, on) => {
+  test('Dismiss hides the shown version, and the next check runs 10 minutes on', BOUND, async ($, on) => {
     const tab = await updateTab($, on);
     await tab.clock.advance(FIRST_CHECK);
     const band = await $.ui.mount({ plugin: 'teamrig', surface: 'terminal', component: 'AbovePrompt', props: ABOVE_PROMPT });
@@ -478,7 +484,7 @@ describe('the band telling of a newer plugin', () => {
     expect(tab.runs.filter((each) => each.command === 'update-check').length).toBe(2);
   });
 
-  test('the needs-you hand runs no CLI in the quiet minutes to its recheck (#2305)', async ($, on) => {
+  test('the needs-you hand runs no CLI in the quiet minutes to its recheck (#2305)', BOUND, async ($, on) => {
     const tab = await updateTab($, on);
     await tab.clock.advance(FIRST_CHECK);
     expect(tab.needsYouRuns > 0).toBe(true);
@@ -554,7 +560,7 @@ async function panelTab($: Engine, on: On): Promise<PanelTab> {
 }
 
 describe("the meeting's agenda pane", () => {
-  test('opens while a meeting is open and draws its cards in sections, each with its summary, the decided one with its decision (T2519)', async ($, on) => {
+  test('opens while a meeting is open and draws its cards in sections, each with its summary, the decided one with its decision (T2519)', BOUND, async ($, on) => {
     const tab = await panelTab($, on);
     await tab.clock.advance(PANEL_TICK);
     expect(tab.opened).toEqual(['meeting-agenda']);
@@ -578,7 +584,7 @@ describe("the meeting's agenda pane", () => {
     await pane.unmount();
   });
 
-  test('closes once the meeting ends, and then draws no panel', async ($, on) => {
+  test('closes once the meeting ends, and then draws no panel', BOUND, async ($, on) => {
     const tab = await panelTab($, on);
     await tab.clock.advance(PANEL_TICK);
     tab.answer = { kind: 'off', why: 'no meeting is open', watch: [MEETING_FILE] };
@@ -631,7 +637,7 @@ async function meetingTab($: Engine, on: On): Promise<{ readonly clock: MockCloc
 }
 
 describe("a booked meeting's notice in the tab", () => {
-  test('a missed meeting toasts with the stay time the CLI named (T2405)', async ($, on) => {
+  test('a missed meeting toasts with the stay time the CLI named (T2405)', BOUND, async ($, on) => {
     const tab = await meetingTab($, on);
     await tab.clock.advance(MEETING_TICK);
     await tab.clock.settle();
@@ -693,7 +699,7 @@ async function clashTab($: Engine, on: On): Promise<ClashTab> {
 }
 
 describe('the band naming a meeting due while another is on (T6141)', () => {
-  test('names both in the warning colour, with Remind in 5, 15 and 30 min and the switch, no digits', async ($, on) => {
+  test('names both in the warning colour, with Remind in 5, 15 and 30 min and the switch, no digits', BOUND, async ($, on) => {
     const tab = await clashTab($, on);
     await tab.clock.advance(MEETING_TICK);
     await tab.clock.settle();
@@ -710,7 +716,7 @@ describe('the band naming a meeting due while another is on (T6141)', () => {
     ]);
   });
 
-  test("a press runs its line as the person's own, toasts what it printed, and the band goes with the clash", async ($, on) => {
+  test("a press runs its line as the person's own, toasts what it printed, and the band goes with the clash", BOUND, async ($, on) => {
     const tab = await clashTab($, on);
     await tab.clock.advance(MEETING_TICK);
     await tab.clock.settle();
@@ -784,7 +790,7 @@ async function needsYouTab($: Engine, on: On, options: { readonly update?: boole
 }
 
 describe("the band naming another tab's ask (T2511)", () => {
-  test('toasts each new ask once, then names the newest with Focus and Dismiss, no digits, in the warning colour', async ($, on) => {
+  test('toasts each new ask once, then names the newest with Focus and Dismiss, no digits, in the warning colour', BOUND, async ($, on) => {
     const tab = await needsYouTab($, on);
     const band = await $.ui.mount({ plugin: 'teamrig', surface: 'terminal', component: 'AbovePrompt', props: ABOVE_PROMPT });
     expect(await band.drawn()).toMatchObject({ type: 'Text', children: [ENGINE_ROW] });
@@ -802,7 +808,7 @@ describe("the band naming another tab's ask (T2511)", () => {
     expect(tab.toasts.length).toBe(2);
   });
 
-  test("Focus runs hook needs-you-focus for the shown ask's session", async ($, on) => {
+  test("Focus runs hook needs-you-focus for the shown ask's session", BOUND, async ($, on) => {
     const tab = await needsYouTab($, on);
     await tab.clock.advance(NEEDS_YOU_TICK);
     await tab.clock.settle();
@@ -813,7 +819,7 @@ describe("the band naming another tab's ask (T2511)", () => {
     expect(tab.toasts.length).toBe(2);
   });
 
-  test('Dismiss shows the next ask, and the band goes once no ask is left', async ($, on) => {
+  test('Dismiss shows the next ask, and the band goes once no ask is left', BOUND, async ($, on) => {
     const tab = await needsYouTab($, on);
     await tab.clock.advance(NEEDS_YOU_TICK);
     await tab.clock.settle();
@@ -827,7 +833,7 @@ describe("the band naming another tab's ask (T2511)", () => {
     expect(await band.drawn()).toMatchObject({ type: 'Text', children: [ENGINE_ROW] });
   });
 
-  test('offers Dismiss alone when the CLI holds Focus back', async ($, on) => {
+  test('offers Dismiss alone when the CLI holds Focus back', BOUND, async ($, on) => {
     const tab = await needsYouTab($, on);
     tab.asks = [{ ...BRAVO_ASK, focus: false }];
     await tab.clock.advance(NEEDS_YOU_TICK);
@@ -836,7 +842,7 @@ describe("the band naming another tab's ask (T2511)", () => {
     expect(await buttonsOf(band)).toEqual([['dismiss-ask', undefined]]);
   });
 
-  test("sits over an update's band, which shows once the ask is dismissed", async ($, on) => {
+  test("sits over an update's band, which shows once the ask is dismissed", BOUND, async ($, on) => {
     const tab = await needsYouTab($, on, { update: true });
     tab.asks = [BRAVO_ASK];
     await tab.clock.advance(FIRST_CHECK);
@@ -848,7 +854,7 @@ describe("the band naming another tab's ask (T2511)", () => {
     expect((await band.find({ type: 'Text' }))?.text).toBe('teamrig: teamrig 0.333.0 is out (you run 0.332.0)');
   });
 
-  test("sits under a refresh's count-down", async ($, on) => {
+  test("sits under a refresh's count-down", BOUND, async ($, on) => {
     const tab = await askedTab($, on, [BRAVO_ASK]);
     await tab.clock.advance(NEEDS_YOU_TICK);
     await tab.clock.settle();
@@ -906,7 +912,7 @@ async function watchedTab($: Engine, on: On, faults: { readonly hang?: boolean; 
 }
 
 describe('the watch over the hands (#920)', () => {
-  test("gives the clear hand's CLI runs a timeout, as every other hand's", async ($, on) => {
+  test("gives the clear hand's CLI runs a timeout, as every other hand's", BOUND, async ($, on) => {
     const tab = await watchedTab($, on);
     await tab.clock.advance(TICK);
     const clearRuns = tab.runs.filter((run) => run.argv[0]?.startsWith('clear-'));
@@ -914,7 +920,7 @@ describe('the watch over the hands (#920)', () => {
     expect(clearRuns.map((run) => run.timeoutMs)).toEqual(clearRuns.map(() => 30_000));
   });
 
-  test("logs a clear hand's tick still unsettled a minute past its next tick through `hook hand-trace`, as the tab's session", async ($, on) => {
+  test("logs a clear hand's tick still unsettled a minute past its next tick through `hook hand-trace`, as the tab's session", BOUND, async ($, on) => {
     const tab = await watchedTab($, on, { hang: true });
     // The tick at 1 s hangs; the one at 2 s finds it unsettled, so the one at 62 s traces it.
     await tab.clock.advance(61_000);
@@ -927,7 +933,7 @@ describe('the watch over the hands (#920)', () => {
     expect(traces[0]?.timeoutMs).toBe(10_000);
   });
 
-  test('starts the hands after the refresh band could not be cleared', async ($, on) => {
+  test('starts the hands after the refresh band could not be cleared', BOUND, async ($, on) => {
     const tab = await watchedTab($, on, { bandWrite: 'state store busy' });
     await tab.clock.advance(10_000);
     expect(tab.runs.some((run) => run.argv[0] === 'needs-you')).toBe(true);
