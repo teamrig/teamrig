@@ -129,21 +129,47 @@ describe('teamrig budget --usage --by session', () => {
   });
 });
 
-describe('teamrig budget --usage --by project', () => {
+describe('teamrig budget --usage --by folder', () => {
   it("adds up the sessions of each project folder: a session's own launch project, else its team's", async () => {
     const kit = new CliHarness({ ...TEAM, team: { id: 'app', project: '/u/dev/app' }, launch: { bravo: { project: '/srv/web' } } });
     await rollupDay(kit, '2030-01-08', [useRow('alpha', 'work', 600, 2, 300), useRow('lead', 'coordination-turn', 100, 1, 60), useRow('bravo', 'work', 300, 1, 120)], []);
-    assert.deepEqual(await usageNextDay(kit, '--by', 'project'), [
+    assert.deepEqual(await usageNextDay(kit, '--by', 'folder'), [
       'USAGE 2030-01-02..2030-01-08, 1 of 7 days rolled up: 1k W, 8 min, 4 turns; no day of the 7 before rolled up',
       'USAGE ~/dev/app: 700 W (70%), 6 min, 3 turns, 2 sessions; top alpha 600 W, lead 100 W',
       'USAGE /srv/web: 300 W (30%), 2 min, 1 turn, 1 session; top bravo 300 W',
     ]);
   });
 
-  it('names no project for a session whose team sets none', async () => {
+  it('names no folder for a session whose team sets none', async () => {
     const kit = new CliHarness();
     await rollupDay(kit, '2030-01-08', [useRow('alpha', 'work', 500, 1, 60)], []);
-    assert.deepEqual((await usageNextDay(kit, '--by', 'project')).slice(1), ['USAGE no project: 500 W (100%), 1 min, 1 turn, 1 session; top alpha 500 W']);
+    assert.deepEqual((await usageNextDay(kit, '--by', 'folder')).slice(1), ['USAGE no folder: 500 W (100%), 1 min, 1 turn, 1 session; top alpha 500 W']);
+  });
+
+  it('puts the rows under folders with --json, with no projects key beside it', async () => {
+    const kit = new CliHarness();
+    await rollupDay(kit, '2030-01-08', [useRow('alpha', 'work', 500, 1, 60)], []);
+    kit.clock.advance(DAY_MS);
+    const result = await kit.run(['budget', '--usage', '--by', 'folder', '--json']);
+    ok(result);
+    const usage: unknown = JSON.parse(result.stdout.join('\n'));
+    assert.ok(isRecord(usage), 'a JSON object');
+    assert.equal(usage['by'], 'folder');
+    assert.equal('projects' in usage, false);
+    assert.deepEqual(usage['folders'], [{ group: 'no folder', w: 500, seconds: 60, turns: 1, previousW: null, sessions: 1, top: [{ team: 'app', session: 'alpha', w: 500 }] }]);
+  });
+
+  it('folds the folders past 20 into one other row that counts folders', async () => {
+    const ids = Array.from({ length: 22 }, (_, at) => `s${at + 1}`);
+    const kit = new CliHarness({ ...TEAM, sessions: ['lead', ...ids], launch: Object.fromEntries(ids.map((id) => [id, { project: `/srv/${id}` }])) });
+    await rollupDay(kit, '2030-01-08', ids.map((id) => useRow(id, 'work', 500, 1, 60)), []);
+    assert.equal((await usageNextDay(kit, '--by', 'folder')).at(-1), 'USAGE other: 2 more folders, 1k W (9%), 2 min');
+  });
+
+  it('refuses the old word project with a line naming the new one', async () => {
+    const result = await new CliHarness().run(['budget', '--usage', '--by', 'project']);
+    assert.equal(result.code, EXIT.usage);
+    assert.match(result.stderr.join('\n'), /--by project is now --by folder/);
   });
 });
 

@@ -18,15 +18,18 @@ import { rolledDays } from './stats-use.ts';
 import { readWPerPct } from './stored-week.ts';
 
 /**
- * `teamrig budget --usage --by session|project|task` (#3114): where the W of a range of days went, from the daily
+ * `teamrig budget --usage --by session|folder|task` (#3114): where the W of a range of days went, from the daily
  * rollups, against the same number of days before: per session, per project folder or per task. A range of up to a
  * week prices each row in percent of one account's week; a longer one gives each row's share of the range, as a
  * week's percent says little there. Read-only: it reads the rollup files and the week's rate, never a transcript.
  */
 
 /** The cuts `--by` takes. */
-export const USAGE_CUTS = ['session', 'project', 'task'] as const;
+export const USAGE_CUTS = ['session', 'folder', 'task'] as const;
 export type UsageCut = (typeof USAGE_CUTS)[number];
+
+/** What the `folder` cut was called before (#4023): refused with its new name, never taken as an alias. */
+const RENAMED_CUT = 'project';
 
 /** The longest range whose rows are priced in percent of the account's week. */
 const WEEK_PRICED_DAYS = 7;
@@ -56,7 +59,7 @@ export interface UsageJson extends Omit<UseTable, 'sessions'> {
   /** W per percent of the account's week, on a range of up to a week; null on a longer one or while no rate is known. */
   readonly wPerPct: number | null;
   readonly sessions?: readonly SessionUse[];
-  readonly projects?: readonly GroupUse[];
+  readonly folders?: readonly GroupUse[];
   readonly tasks?: readonly TaskSpan[];
 }
 
@@ -111,14 +114,17 @@ export function usageOnlyFlags(args: ParsedArgs): void {
   }
   for (const flag of ['json', 'tree'] as const) {
     if (args.switches.has(flag)) {
-      throw new UsageError(`--${flag} is a --usage switch: add --usage --by session, project or task`);
+      throw new UsageError(`--${flag} is a --usage switch: add --usage --by session, folder or task`);
     }
   }
 }
 
 function cutOf(value: string | undefined): UsageCut {
   if (value === undefined) {
-    throw new UsageError('--usage needs --by session, project or task');
+    throw new UsageError('--usage needs --by session, folder or task');
+  }
+  if (value === RENAMED_CUT) {
+    throw new UsageError(`--by ${RENAMED_CUT} is now --by folder`);
   }
   const cut = USAGE_CUTS.find((each) => each === value);
   if (cut === undefined) {
@@ -166,16 +172,19 @@ export interface UsageCuts extends Omit<UseTable, 'sessions'> {
   readonly rolledUp: number;
   readonly previousRolledUp: number;
   readonly sessions: readonly SessionUse[];
-  readonly projects: readonly GroupUse[];
+  readonly folders: readonly GroupUse[];
   readonly tasks: readonly TaskSpan[];
 }
 
+/** The group of the sessions that neither their own `launch` nor their team gives a folder. */
+export const NO_FOLDER = 'no folder';
+
 /** The folder a session works in: its own `launch` project, else its team's, as `teamrig open` starts it. */
-function projectOf(teams: readonly Pick<RolledTeam, 'team' | 'config'>[], userHome: string, { team, session }: SessionUse): string {
+function folderOf(teams: readonly Pick<RolledTeam, 'team' | 'config'>[], userHome: string, { team, session }: SessionUse): string {
   const config = teams.find((each) => each.team === team)?.config;
   const folder = config === undefined ? undefined : (ownLaunchOf(config, session).project ?? config.team?.project);
   if (folder === undefined) {
-    return 'no project';
+    return NO_FOLDER;
   }
   // homeRelative tells the home folder on every OS; a folder outside it stays as the config writes it.
   const shown = userHome === '' ? folder : homeRelative(folder, userHome);
@@ -184,7 +193,7 @@ function projectOf(teams: readonly Pick<RolledTeam, 'team' | 'config'>[], userHo
 
 /**
  * The usage of `days` against the same number of days before, from the daily rollups of `teams`, cut by session,
- * project and task; `filter` keeps one session's rows.
+ * folder and task; `filter` keeps one session's rows.
  */
 export async function usageCutsOf(runtime: CliRuntime, teams: readonly Pick<RolledTeam, 'team' | 'config' | 'paths'>[], days: readonly string[], filter?: UseFilter): Promise<UsageCuts> {
   const first = days[0] ?? '';
@@ -209,7 +218,7 @@ export async function usageCutsOf(runtime: CliRuntime, teams: readonly Pick<Roll
     previousRolledUp: count(previous),
     ...table,
     sessions,
-    projects: groupUse({ ...table, sessions }, (use) => projectOf(teams, runtime.userHome, use)),
+    folders: groupUse({ ...table, sessions }, (use) => folderOf(teams, runtime.userHome, use)),
     tasks: taskUse(now, previous, filter),
   };
 }
@@ -222,16 +231,16 @@ export function capped<T extends { readonly w: number; readonly seconds: number 
 }
 
 /** The table `budget --usage --json` prints: the span, the rate, and the rows of the one cut asked, at most `USAGE_ROWS_MAX` and `other`. */
-export function usageJsonOf({ sessions, projects, tasks, ...span }: UsageCuts, by: UsageCut, wPerPct: number | null): UsageJson {
+export function usageJsonOf({ sessions, folders, tasks, ...span }: UsageCuts, by: UsageCut, wPerPct: number | null): UsageJson {
   const head = { by, ...span, wPerPct };
   switch (by) {
     case 'session': {
       const { rows, other } = capped(sessions);
       return { ...head, other, sessions: rows };
     }
-    case 'project': {
-      const { rows, other } = capped(projects);
-      return { ...head, other, projects: rows };
+    case 'folder': {
+      const { rows, other } = capped(folders);
+      return { ...head, other, folders: rows };
     }
     case 'task': {
       const { rows, other } = capped(tasks);
@@ -301,7 +310,7 @@ function taskLine(use: TaskSpan, usage: UsageJson, tree: boolean): string {
   return [`USAGE ${name}: ${formatW(use.w)} W (${shareText(use.w, usage)}), ${minutes(use.seconds)}`, ...(trend === undefined ? [] : [trend]), `by ${partsText(use.top, tree)}`].join('; ');
 }
 
-/** The lines of `budget --usage`: the span's total and trend, then a line per session, project or task, most W first. */
+/** The lines of `budget --usage`: the span's total and trend, then a line per session, folder or task, most W first. */
 export function usageLines(usage: UsageJson, tree: boolean): string[] {
   const span = `USAGE ${usage.first}..${usage.last}, ${usage.rolledUp} of ${usage.days} days rolled up`;
   const priced = usage.wPerPct === null ? '' : ` (${shareText(usage.w, usage)})`;
@@ -309,9 +318,9 @@ export function usageLines(usage: UsageJson, tree: boolean): string[] {
   const against = trend === undefined ? `no day of the ${usage.days} before rolled up` : trend === 'new' ? `none the ${usage.days} days before` : `${trend} on the ${usage.days} days before`;
   const rows = [
     ...(usage.sessions ?? []).map((use) => sessionLine(use, usage, tree)),
-    ...(usage.projects ?? []).map((use) => groupLine(use, usage, tree)),
+    ...(usage.folders ?? []).map((use) => groupLine(use, usage, tree)),
     ...(usage.tasks ?? []).map((use) => taskLine(use, usage, tree)),
   ];
-  const other = usage.other === null ? [] : [`USAGE other: ${usage.other.rows} more ${usage.by === 'session' ? 'sessions' : usage.by === 'project' ? 'projects' : 'tasks'}, ${formatW(usage.other.w)} W (${shareText(usage.other.w, usage)}), ${minutes(usage.other.seconds)}`];
+  const other = usage.other === null ? [] : [`USAGE other: ${usage.other.rows} more ${usage.by === 'session' ? 'sessions' : usage.by === 'folder' ? 'folders' : 'tasks'}, ${formatW(usage.other.w)} W (${shareText(usage.other.w, usage)}), ${minutes(usage.other.seconds)}`];
   return [`${span}: ${formatW(usage.w)} W${priced}, ${minutes(usage.seconds)}, ${turnsText(usage.turns)}; ${against}`, ...rows, ...other];
 }

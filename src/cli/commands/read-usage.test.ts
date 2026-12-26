@@ -89,6 +89,12 @@ describe('teamrig read usage', () => {
     assert.notEqual(served(await kit.run(READ_USAGE))['revision'], first['revision']);
   });
 
+  it('still calls the sessions with no folder "no project", as the document did before the CLI said folder', async () => {
+    const kit = new CliHarness();
+    await holdDay(kit);
+    assert.deepEqual(names(rowsOf(served(await kit.run(READ_USAGE)), 'projects'), 'project'), [['no project', 1000]]);
+  });
+
   it('cuts a project folder shaped like a secret', async () => {
     const kit = new CliHarness({ ...TEAM, team: { id: 'app', project: `/srv/ghp_${'a'.repeat(36)}` } });
     await holdDay(kit);
