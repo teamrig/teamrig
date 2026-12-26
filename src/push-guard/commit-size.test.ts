@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { DEFAULT_COMMITS } from '../config/defaults.ts';
 import {
   describeLargeCommits,
-  hasLargeReason,
+  hasReasonTrailer,
   largeCommits,
   parseCommitLog,
   renamedPath,
@@ -55,14 +55,14 @@ describe('weighCommit', () => {
   });
 });
 
-describe('hasLargeReason', () => {
+describe('hasReasonTrailer', () => {
   it('needs the key at the start of a line, in any case, with a reason after it', () => {
-    assert.equal(hasLargeReason('Large-commit: generated client', 'Large-commit'), true);
-    assert.equal(hasLargeReason('Why.\r\n\r\nlarge-COMMIT: vendored', 'Large-commit'), true);
-    assert.equal(hasLargeReason('Large-commit:', 'Large-commit'), false);
-    assert.equal(hasLargeReason('Large-commit:   ', 'Large-commit'), false);
-    assert.equal(hasLargeReason('See Large-commit: x', 'Large-commit'), false);
-    assert.equal(hasLargeReason('', 'Large-commit'), false);
+    assert.equal(hasReasonTrailer('Large-commit: generated client', 'Large-commit'), true);
+    assert.equal(hasReasonTrailer('Why.\r\n\r\nlarge-COMMIT: vendored', 'Large-commit'), true);
+    assert.equal(hasReasonTrailer('Large-commit:', 'Large-commit'), false);
+    assert.equal(hasReasonTrailer('Large-commit:   ', 'Large-commit'), false);
+    assert.equal(hasReasonTrailer('See Large-commit: x', 'Large-commit'), false);
+    assert.equal(hasReasonTrailer('', 'Large-commit'), false);
   });
 });
 
