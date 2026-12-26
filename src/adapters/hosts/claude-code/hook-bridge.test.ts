@@ -405,7 +405,7 @@ describe('the recorded session read as hook events', () => {
           assert.equal(call.path, stringField(call.input, 'path'));
           break;
         case 'helper':
-          assert.equal(call.type, stringField(call.input, 'subagent_type'));
+          assert.equal(call.type, stringField(call.input, 'subagent_type') ?? 'general-purpose', 'a call that names no type runs the default agent');
           break;
         default:
           assert.fail(`the recorded call of ${call?.name ?? 'no tool'} reads as no kind this spec checks`);

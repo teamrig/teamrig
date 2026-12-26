@@ -67,7 +67,7 @@ import { TASK_ID } from '../../register/model.ts';
 import { accountWeekOn, kitHomeAccountsOf, otherTeamsOnAccount, peerMarksOf } from '../account-teams.ts';
 import { UsageError, onePositional, requiredFlag, type Flags, type ParsedArgs } from '../args.ts';
 import { budgetUsage, usageOnlyFlags } from '../budget-usage.ts';
-import { hostNameIfKnown, hostOf, sessionTranscriptsIfKnown, transcriptsOf, usageIfMetered, usageOf } from '../host.ts';
+import { hostNameIfKnown, hostOf, sessionTranscriptsIfKnown, toolCallOf, transcriptsOf, usageIfMetered, usageOf } from '../host.ts';
 import { isUnsupported } from '../../ports/host/index.ts';
 import { callerOf, type TypedTimes } from '../inputs.ts';
 import { rushLine, rushSegment } from '../../budget/rush.ts';
@@ -130,6 +130,7 @@ async function readBudget(runtime: CliRuntime, kit: Kit, config: KitConfig, rost
     {
       transcripts: runtime.transcripts,
       reader,
+      toolCall: toolCallOf(runtime),
       usage: usageOf(runtime),
       titleOf: (path) => transcriptTitleOf(reader, runtime.transcripts, path),
       team: recount ? new MemoryUsageStore() : new UsageStore(files, kit.paths.usage),

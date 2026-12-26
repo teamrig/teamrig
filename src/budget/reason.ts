@@ -45,7 +45,7 @@ export const NO_REASON_CONTEXT: ReasonContext = {
 /** What started a turn: a prompt, the team's own push (`turn-origin.ts`), a compaction's summary, or nothing before a transcript's first prompt. */
 export type TurnOpening = 'prompt' | 'pushed' | 'continuation' | 'none';
 
-export type ReasonTool = Pick<ToolUse, 'name' | 'command' | 'path' | 'skill'>;
+export type ReasonTool = Pick<ToolUse, 'kind' | 'dialect' | 'command' | 'path' | 'skill'>;
 
 /** One turn as the reasons read it: each call's tools in order, and the tasks the turn names. */
 export interface ReasonTurn {
@@ -64,7 +64,6 @@ const SECURITY_SKILL = /^(?:security-|teamrig:security$)/;
 // The plugin's own intake skill: a repository's wrapper of it (teamrig's dev-*) runs it, so naming one here would tie
 // shipped code to one repository.
 const OUTSIDE_PR_SKILLS: ReadonlySet<string> = new Set(['teamrig:intake']);
-const HANDOVER_TOOLS: ReadonlySet<string> = new Set(['Read', 'Edit', 'Write']);
 /** The `teamrig exec` verbs of the security reviewer's verdict. */
 const SECURITY_VERDICTS: ReadonlySet<string> = new Set(['approve', 'refuse', 'escalate']);
 const PR_REVIEW_VERBS: ReadonlySet<string> = new Set(['view', 'diff', 'review', 'checkout']);
@@ -176,11 +175,11 @@ function runReasonOf(run: ProgramRun, context: ReasonContext): Reason | undefine
 }
 
 function toolReasonsOf(tool: ReasonTool, context: ReasonContext): readonly Reason[] {
-  if (tool.name === 'Skill') {
+  if (tool.kind === 'skill') {
     const skill = tool.skill ?? '';
     return skill === 'teamrig:approvals' ? ['review:lead-approval'] : SECURITY_SKILL.test(skill) ? ['review:security'] : OUTSIDE_PR_SKILLS.has(skill) ? ['review:outside-pr'] : [];
   }
-  if (HANDOVER_TOOLS.has(tool.name)) {
+  if (tool.kind === 'read' || tool.kind === 'edit') {
     return tool.path !== undefined && HANDOVER_PATH.test(tool.path) ? ['refresh'] : [];
   }
   return shellRunsOf(tool).flatMap((run) => {

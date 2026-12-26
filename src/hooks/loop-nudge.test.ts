@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { compactLine, promptLine, replyLine, resultsLine, summaryLine, transcript, type FixtureTool } from '../testing/transcript-lines.ts';
 import type { UsageMeter } from '../ports/host/index.ts';
-import { shippedTranscripts } from '../testing/shipped-transcripts.ts';
+import { shippedToolCall, shippedToolUse, shippedTranscripts } from '../testing/shipped-transcripts.ts';
 import { shippedUsage } from '../testing/shipped-usage.ts';
 import { chainOf, nudgeLine, turnToolsOf, type Chain } from './loop-nudge.ts';
 
 const reader = shippedTranscripts();
+const toolCall = shippedToolCall();
 const METER = shippedUsage();
 /** A meter whose context and cached-token price differ from the shipped ones, so a case fails if the code prices by itself. */
 const STUB: UsageMeter = { ...METER, weights: { ...METER.weights, cacheRead: 2 }, contextReading: (each) => each.output };
@@ -27,7 +28,7 @@ function call(...tools: FixtureTool[]): string[] {
 }
 
 function chain(lines: readonly string[]): Chain {
-  return chainOf(reader, METER, transcript(lines), false, undefined);
+  return chainOf(reader, toolCall, METER, transcript(lines), false, undefined);
 }
 
 const read = (): FixtureTool => tool('Read');
@@ -58,7 +59,7 @@ describe('chainOf', () => {
   it("gives the lead's search count the same turn: a compaction's summary starts it again", () => {
     const after = tool('Grep');
     const lines = [promptLine(AT), ...call(tool('Grep')), ...call(tool('Grep')), compactLine(AT), summaryLine(AT), ...call(after)];
-    assert.deepEqual(turnToolsOf(reader, transcript(lines), false, undefined).map((each) => each.id), [after.id]);
+    assert.deepEqual(turnToolsOf(reader, toolCall, transcript(lines), false, undefined).map((each) => each.id), [after.id]);
   });
 
   it('ends the run at a call with several tools or one tool of another kind', () => {
@@ -88,28 +89,28 @@ describe('chainOf', () => {
 
   it('counts the tool the hook fires for when its reply is not written yet, once', () => {
     const lines = [promptLine(AT), ...call(read()), ...call(read())];
-    const current = { id: 'tNew', name: 'Grep', command: undefined };
-    assert.deepEqual(chainOf(reader, METER, transcript(lines), false, current), { length: 3, editThenTest: false, context: CONTEXT });
+    const current = shippedToolUse('Grep', {}, 'tNew');
+    assert.deepEqual(chainOf(reader, toolCall, METER, transcript(lines), false, current), { length: 3, editThenTest: false, context: CONTEXT });
     const written = read();
     const withReply = [...lines, ...call(written)];
-    assert.equal(chainOf(reader, METER, transcript(withReply), false, { id: written.id, name: 'Read', command: undefined }).length, 3);
+    assert.equal(chainOf(reader, toolCall, METER, transcript(withReply), false, shippedToolUse('Read', {}, written.id)).length, 3);
   });
 
   it('skips the first line of a cut tail, which may start mid-line', () => {
     const lines = [promptLine(AT), ...call(read()), ...call(read())];
     const text = transcript(lines);
-    assert.equal(chainOf(reader, METER, text.slice(10), true, undefined).length, 2);
-    assert.equal(chainOf(reader, METER, transcript([...call(read()), ...lines.slice(1)]), true, undefined).length, 2);
+    assert.equal(chainOf(reader, toolCall, METER, text.slice(10), true, undefined).length, 2);
+    assert.equal(chainOf(reader, toolCall, METER, transcript([...call(read()), ...lines.slice(1)]), true, undefined).length, 2);
   });
 
   it('is empty for a turn with no calls, with context 0', () => {
-    assert.deepEqual(chainOf(reader, METER, '', false, undefined), { length: 0, editThenTest: false, context: 0 });
+    assert.deepEqual(chainOf(reader, toolCall, METER, '', false, undefined), { length: 0, editThenTest: false, context: 0 });
   });
 
   it('reads the context of the last reply from the meter it is given, for the tool not written yet too', () => {
     const lines = [promptLine(AT), ...call(read())];
-    assert.equal(chainOf(reader, STUB, transcript(lines), false, undefined).context, 50);
-    assert.equal(chainOf(reader, STUB, transcript(lines), false, { id: 'tStub', name: 'Grep', command: undefined }).context, 50);
+    assert.equal(chainOf(reader, toolCall, STUB, transcript(lines), false, undefined).context, 50);
+    assert.equal(chainOf(reader, toolCall, STUB, transcript(lines), false, shippedToolUse('Grep', {}, 'tStub')).context, 50);
   });
 });
 

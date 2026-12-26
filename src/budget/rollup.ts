@@ -1,5 +1,5 @@
 import { formatUtcDay } from '../core/time.ts';
-import type { TranscriptReader, UsageMeter } from '../ports/host/index.ts';
+import type { ToolCallShape, TranscriptReader, UsageMeter } from '../ports/host/index.ts';
 import { stopFeedbackOf, transcriptLineOf, type CallLine, type ToolUse, type TranscriptLine } from './line.ts';
 import { NO_REASON_CONTEXT, reasonsOf, type ReasonContext, type TurnOpening } from './reason.ts';
 import type { Reason } from './reasons.ts';
@@ -26,8 +26,8 @@ export interface RollupSource {
 }
 
 /** One line of a transcript as the rollup reads it: the meter's lines, and the Stop hook's push that starts a turn here only. */
-export function rollupLineOf(reader: TranscriptReader, raw: string): TranscriptLine | undefined {
-  return transcriptLineOf(reader, raw) ?? stopFeedbackOf(reader, raw);
+export function rollupLineOf(reader: TranscriptReader, raw: string, toolCall: ToolCallShape): TranscriptLine | undefined {
+  return transcriptLineOf(reader, raw, toolCall) ?? stopFeedbackOf(reader, raw);
 }
 
 /** A reply while its turn is open. A reply's lines repeat its usage, so the first gives the W and later ones only what they add. */

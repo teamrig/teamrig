@@ -1,4 +1,3 @@
-import { callLineOf } from '../budget/line.ts';
 import type { Files } from '../core/files.ts';
 import { TRANSCRIPT_TAIL_BYTES } from '../names/title.ts';
 import type { TranscriptReader, UsageMeter } from '../ports/host/index.ts';
@@ -23,12 +22,12 @@ export const ESTIMATE_BYTES_PER_TOKEN = 3;
  * The context of one transcript line: what the host's meter says a main-thread reply read. Undefined
  * for any other line, a helper thread's reply, damaged usage, and a reply that read nothing, such as one the host
  * made up itself. The reader is asked for replies only, so most lines, prompts and tool results, are never parsed;
- * the reply's usage is read as the meter reads it (`callLineOf`), so both read a reply the same way.
+ * a reply whose usage the reader marks unreadable reads nothing, as the meter skips it.
  */
 function contextOf(source: ContextSource, line: string): number | undefined {
   const entry = source.reader.entry(line, ['reply']);
-  const call = entry?.kind === 'reply' ? callLineOf(entry) : undefined;
-  const total = call === undefined || !call.mainThread ? 0 : source.usage.contextReading(call.usage);
+  const usage = entry?.kind === 'reply' && entry.thread === 'main' ? entry.usage : undefined;
+  const total = usage === undefined || usage === 'unreadable' ? 0 : source.usage.contextReading(usage);
   return total > 0 ? total : undefined;
 }
 

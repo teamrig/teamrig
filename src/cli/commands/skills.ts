@@ -6,7 +6,7 @@ import { SCAN_MAX_BYTES, scanTranscripts } from '../../skills/scorecard-scan.ts'
 import { ScorecardStore } from '../../skills/scorecard-store.ts';
 import { signatureOf } from '../../skills/signature.ts';
 import { noPositionals, UsageError, type Flags, type ParsedArgs } from '../args.ts';
-import { sessionTranscriptsOf, skillOfIfTold, toolCallIfShaped, transcriptsOf } from '../host.ts';
+import { sessionTranscriptsOf, skillOfIfTold, toolCallOf, transcriptsOf } from '../host.ts';
 import { openTeamKit, requireConfig } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { loadTree, skillOwnersElsewhere } from '../tree.ts';
@@ -35,7 +35,7 @@ export async function scorecard(args: ParsedArgs, runtime: CliRuntime): Promise<
     {
       source: runtime.transcripts,
       reader: transcriptsOf(runtime),
-      toolCall: toolCallIfShaped(runtime),
+      toolCall: toolCallOf(runtime),
       store: new ScorecardStore(runtime.files, kit.paths.skillsScorecard),
       clock: runtime.clock,
     },

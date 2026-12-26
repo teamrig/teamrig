@@ -1,13 +1,13 @@
-import { toolUseFrom, type ToolUse } from '../../budget/line.ts';
+import { toolUseOf, type ToolUse } from '../../budget/line.ts';
 import type { Roster } from '../../config/roster.ts';
 import type { KitConfig } from '../../config/types.ts';
 import { leadNudgeLine, leadWorkOf, taskOwnersOf } from '../../hooks/lead-boundary.ts';
 import { chainOf, nudgeLine, turnTasksOf, turnToolsOf } from '../../hooks/loop-nudge.ts';
 import { TRANSCRIPT_TAIL_BYTES } from '../../names/title.ts';
-import type { HookEvent, HookReply } from '../../ports/host/index.ts';
+import type { HookEvent, HookReply, ToolCallShape } from '../../ports/host/index.ts';
 import { JsonlEventLog } from '../../register/store.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
-import { transcriptsOf, usageIfMetered } from '../host.ts';
+import { toolCallIfShaped, transcriptsOf, usageIfMetered } from '../host.ts';
 import { openKit, rosterOf, type Kit } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { meterTabMidTurn } from './hook-budget.ts';
@@ -18,7 +18,7 @@ import { writeReply } from '../hook-reply.ts';
 /** The tool the hook fires for, from the event's call; undefined for an event with no call or a call with no id. */
 function currentToolOf(event: HookEvent): ToolUse | undefined {
   const { call } = event;
-  return call?.id === undefined ? undefined : toolUseFrom(call.id, call.name, call.input);
+  return call?.id === undefined ? undefined : toolUseOf(call.id, call);
 }
 
 /**
@@ -49,12 +49,12 @@ async function promptTaskOwners(runtime: CliRuntime, kit: Kit, config: KitConfig
  * tasks the turn's prompt names, whom the line asks the lead to send the question to; an unreadable register leaves
  * it generic.
  */
-async function leadBoundaryLine(runtime: CliRuntime, kit: Kit, config: KitConfig, text: string, cut: boolean, current: ToolUse): Promise<string | undefined> {
+async function leadBoundaryLine(runtime: CliRuntime, kit: Kit, config: KitConfig, toolCall: ToolCallShape, text: string, cut: boolean, current: ToolUse): Promise<string | undefined> {
   const reader = transcriptsOf(runtime);
-  const turn = turnToolsOf(reader, text, cut, current);
+  const turn = turnToolsOf(reader, toolCall, text, cut, current);
   const paths = await turnLeadPathsOf(runtime, kit, config, await loadTree(runtime), turn);
   const research = leadWorkOf(current, paths) === 'research';
-  const owners = research ? await promptTaskOwners(runtime, kit, config, turnTasksOf(reader, text, cut)).catch((): readonly string[] => []) : [];
+  const owners = research ? await promptTaskOwners(runtime, kit, config, turnTasksOf(reader, toolCall, text, cut)).catch((): readonly string[] => []) : [];
   return leadNudgeLine(turn, current, paths, config.leadBoundary.searchNudgeAt, owners);
 }
 
@@ -82,15 +82,17 @@ async function loopNudgeLines(event: HookEvent, runtime: CliRuntime): Promise<re
   // A failed lookup counts as another session.
   const lead = config.leadBoundary.enabled && tab?.id === config.roles.lead;
   const text = at > 0 || lead ? await runtime.files.readTail(transcript, TRANSCRIPT_TAIL_BYTES) : undefined;
-  if (text === undefined) {
+  // A host whose calls teamrig cannot read gets neither nudge: both count the turn's calls by what each is for.
+  const toolCall = toolCallIfShaped(runtime);
+  if (text === undefined || toolCall === undefined) {
     return [];
   }
   const cut = Buffer.byteLength(text, 'utf8') >= TRANSCRIPT_TAIL_BYTES;
   const current = currentToolOf(event);
   // A host whose calls teamrig cannot price gets no chain nudge: the line is the price of the re-reads.
   const usage = at > 0 ? usageIfMetered(runtime) : undefined;
-  const chain = usage === undefined ? undefined : nudgeLine(usage, chainOf(transcriptsOf(runtime), usage, text, cut, current), at);
-  const boundary = lead && current !== undefined ? await leadBoundaryLine(runtime, kit, config, text, cut, current) : undefined;
+  const chain = usage === undefined ? undefined : nudgeLine(usage, chainOf(transcriptsOf(runtime), toolCall, usage, text, cut, current), at);
+  const boundary = lead && current !== undefined ? await leadBoundaryLine(runtime, kit, config, toolCall, text, cut, current) : undefined;
   return [chain, boundary].filter((line): line is string => line !== undefined);
 }
 

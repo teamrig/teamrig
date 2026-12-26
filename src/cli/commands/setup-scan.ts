@@ -18,7 +18,7 @@ import { scanSetup } from '../../setup/scan.ts';
 import { claudeSkillDoctor } from '../../setup/skill-doctor.ts';
 import { projectsSettingsScope, teamSettingsScope } from '../allow-scope.ts';
 import { noPositionals, UsageError, type ParsedArgs } from '../args.ts';
-import { hostIdOf, launcherIfTold, pathsOf, permissionsOf, pluginIfKept, sessionTranscriptsIfKnown, transcriptsOf } from '../host.ts';
+import { hostIdOf, launcherIfTold, pathsOf, permissionsOf, pluginIfKept, sessionTranscriptsIfKnown, toolCallOf, transcriptsOf } from '../host.ts';
 import { setupHostOf } from '../setup-host.ts';
 import { teamFolders, teamProjectOf } from '../kit.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
@@ -93,7 +93,7 @@ export async function scan(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
     program: launcherIfTold(runtime)?.program,
   });
   const permissions = permissionsOf(runtime);
-  const found = await scanSetup({ files: runtime.files, permissions, plugin: pluginIfKept(runtime), probe: runtime.probe, transcripts: runtime.transcripts, reader: transcriptsOf(runtime), paths: host, doctor }, {
+  const found = await scanSetup({ files: runtime.files, permissions, plugin: pluginIfKept(runtime), probe: runtime.probe, transcripts: runtime.transcripts, reader: transcriptsOf(runtime), toolCall: toolCallOf(runtime), paths: host, doctor }, {
     paths: host,
     claudeDir,
     userHome: runtime.userHome,

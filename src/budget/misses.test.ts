@@ -1,11 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { shippedToolUse } from '../testing/shipped-transcripts.ts';
 import type { ToolUse } from './line.ts';
 import { BLOCK_IDLE_MS, INITIAL_MISS_STATE, MissTracker, parseMissState, START_WITHIN_CALLS, toolMissesOf, type MissState } from './misses.ts';
 import type { Count, PatternField } from './patterns.ts';
 
 function bash(command: string): ToolUse {
-  return { id: 't', name: 'Bash', command };
+  return shippedToolUse('Bash', { command });
 }
 
 /** A tool call's counters as `start` (when it runs `teamrig start`) then its fields, space-separated. */
@@ -96,9 +97,9 @@ describe('toolMissesOf', () => {
   });
 
   it('reads PowerShell commands, and counts nothing for a tool that runs no shell', () => {
-    assert.equal(missesOf({ id: 't', name: 'PowerShell', command: 'npm test' }), 'heavySteps missHeavyOutside');
-    assert.equal(missesOf({ id: 't', name: 'Read', command: undefined, path: '/a/npm test' }), '');
-    assert.equal(missesOf({ id: 't', name: 'Grep', command: 'npm test' }), '');
+    assert.equal(missesOf(shippedToolUse('PowerShell', { command: 'npm test' })), 'heavySteps missHeavyOutside');
+    assert.equal(missesOf(shippedToolUse('Read', { file_path: '/a/npm test' })), '');
+    assert.equal(missesOf(shippedToolUse('Grep', { pattern: 'npm test' })), '');
   });
 });
 

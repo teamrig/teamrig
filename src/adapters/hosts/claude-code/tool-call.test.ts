@@ -88,6 +88,19 @@ describe("Claude Code's other tools", () => {
     assert.deepEqual(call('Task', input), { kind: 'helper', name: 'Task', input, type: 'Explore' });
   });
 
+  it("give a helper that names no type Claude Code's default agent (T7705)", () => {
+    const helper = call('Agent', { prompt: 'find' });
+    assert.equal(helper.kind === 'helper' && helper.type, 'general-purpose');
+  });
+
+  it('mark a call run in the background, and only one whose input sets it (T7705)', () => {
+    assert.equal(call('Bash', { command: 'npm test', run_in_background: true }).background, true);
+    assert.equal(call('Agent', { prompt: 'find', run_in_background: true }).background, true);
+    assert.equal(call('Bash', { command: 'npm test', run_in_background: false }).background, undefined);
+    assert.equal(call('Bash', { command: 'npm test' }).background, undefined);
+    assert.equal(call('Read', { file_path: '/repo/a.ts', run_in_background: 'yes' }).background, undefined);
+  });
+
   it('load a skill, ask the human, schedule and message', () => {
     assert.deepEqual(call('Skill', { skill: 'dev-ship-change' }), { kind: 'skill', name: 'Skill', input: { skill: 'dev-ship-change' }, skill: 'dev-ship-change' });
     assert.deepEqual(call('AskUserQuestion', { questions: [] }), { kind: 'ask', name: 'AskUserQuestion', input: { questions: [] }, asks: 'question', question: undefined });
@@ -96,6 +109,7 @@ describe("Claude Code's other tools", () => {
     assert.deepEqual(call('ScheduleWakeup', { delaySeconds: 60 }), { kind: 'schedule', name: 'ScheduleWakeup', input: { delaySeconds: 60 } });
     const message = { to: 'lead', message: 'done' };
     assert.deepEqual(call('SendMessage', message), { kind: 'message', name: 'SendMessage', input: message, to: 'lead', text: 'done' });
+    assert.deepEqual(call('ListAgents', {}), { kind: 'message', name: 'ListAgents', input: {}, to: undefined, text: undefined });
   });
 
   it('give an ask its first question as written, and none where the input lists no question', () => {

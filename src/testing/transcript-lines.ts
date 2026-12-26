@@ -12,7 +12,7 @@ export interface FixtureTool {
   readonly id: string;
   readonly name: string;
   readonly command?: string;
-  /** Written as the input's `file_path`. */
+  /** Written as the input's `path` for a search (`Grep`, `Glob`), as Claude Code has it, and as `file_path` for any other tool. */
   readonly path?: string;
   /** Written as the input's `url`, as a `WebFetch` call has it. */
   readonly url?: string;
@@ -61,20 +61,28 @@ function usageJson(usage: FixtureUsage): Record<string, unknown> {
   });
 }
 
+/** The tools whose input names the folder they work on as `path`, not `file_path`. */
+const SEARCH_TOOLS: ReadonlySet<string> = new Set(['Grep', 'Glob']);
+
+/** The input Claude Code gives a tool, the same in a transcript line and in a hook payload. */
+export function toolInputOf(tool: FixtureTool): Record<string, unknown> {
+  return definedEntries({
+    command: tool.command,
+    [SEARCH_TOOLS.has(tool.name) ? 'path' : 'file_path']: tool.path,
+    url: tool.url,
+    skill: tool.skill,
+    subagent_type: tool.agent,
+    run_in_background: tool.background,
+  });
+}
+
 /** An assistant reply line the way Claude Code writes one, its timestamp near the end as in real transcripts. */
 export function replyLine(reply: FixtureReply): string {
   const tools = (reply.tools ?? []).map((tool) => ({
     type: 'tool_use',
     id: tool.id,
     name: tool.name,
-    input: definedEntries({
-      command: tool.command,
-      file_path: tool.path,
-      url: tool.url,
-      skill: tool.skill,
-      subagent_type: tool.agent,
-      run_in_background: tool.background,
-    }),
+    input: toolInputOf(tool),
   }));
   return JSON.stringify(
     definedEntries({

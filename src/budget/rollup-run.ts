@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import type { Roster } from '../config/roster.ts';
 import type { Files } from '../core/files.ts';
-import type { HostSessionFiles, TranscriptReader, TranscriptSet, UsageMeter } from '../ports/host/index.ts';
+import type { HostSessionFiles, ToolCallShape, TranscriptReader, TranscriptSet, UsageMeter } from '../ports/host/index.ts';
 import { sessionsTitled } from '../hooks/bind.ts';
 import { attribute } from './attribute.ts';
 import { readLines, type TranscriptBytes } from './cursor.ts';
@@ -109,18 +109,20 @@ export interface TeamFoldInput {
 export interface TeamFoldDeps {
   readonly bytes: TranscriptBytes;
   readonly reader: TranscriptReader;
+  /** How the host shapes a tool call. */
+  readonly toolCall: ToolCallShape;
   readonly usage: UsageMeter;
 }
 
 /** Folds one transcript, a chunk at a time; a last line Claude Code is still writing is left for the next run. */
-async function readInto({ bytes, reader }: Pick<TeamFoldDeps, 'bytes' | 'reader'>, path: string, fold: RollupFold, source: RollupSource, chunkBytes: number): Promise<void> {
+async function readInto({ bytes, reader, toolCall }: Pick<TeamFoldDeps, 'bytes' | 'reader' | 'toolCall'>, path: string, fold: RollupFold, source: RollupSource, chunkBytes: number): Promise<void> {
   const transcript = fold.transcript(source);
   const size = (await bytes.size(path)) ?? 0;
   let offset = 0;
   while (offset < size) {
     const batch = await readLines(bytes, path, offset, size, chunkBytes);
     for (const raw of batch.lines) {
-      const line = rollupLineOf(reader, raw);
+      const line = rollupLineOf(reader, raw, toolCall);
       if (line !== undefined) {
         transcript.line(line);
       }

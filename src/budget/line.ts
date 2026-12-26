@@ -1,28 +1,33 @@
-import { stringField, type JsonRecord } from '../core/guards.ts';
 import { BLOCK_START_WORDS, isBlockStartLine } from '../core/work-block.ts';
-import type { CallUsage, EntryKind, HookNoteEntry, InputEntry, ReplyEntry, ToolCallShape, TranscriptReader } from '../ports/host/index.ts';
+import type { CallUsage, EntryKind, HookNoteEntry, InputEntry, ReplyEntry, ShellDialect, ToolCall, ToolCallShape, ToolKind as CallKind, TranscriptReader } from '../ports/host/index.ts';
 import { isPushedPrompt, isStopFeedback } from './turn-origin.ts';
 
-/** A tool the model called in a reply: its id, its name and, for a shell, the command line. */
+/**
+ * A tool the model called in a reply, as the host's tool-call shape reads it: what it is for and the fields the budget,
+ * the lead boundary and the scans read, never the tool's name or its input's keys, so each host's calls count alike.
+ */
 export interface ToolUse {
   readonly id: string;
+  /** The tool as the host names it: for a line's text, never for a decision. */
   readonly name: string;
+  /** What the call is for, whatever the host names the tool. */
+  readonly kind: CallKind;
+  /** The language of a shell call's command; set only on a shell call. */
+  readonly dialect?: ShellDialect;
+  /** A shell call's command line; undefined for any other call and for a shell call that names none. */
   readonly command: string | undefined;
-  /** The file or folder the tool works on (Read, Edit, Write, NotebookEdit, Grep, Glob), when it names one. */
+  /** The file or folder the call works on: a read's file, a search's folder, an edit's first file, when it names one. */
   readonly path?: string;
-  /** The skill a `Skill` call loads. */
+  /** The skill a skill call loads. */
   readonly skill?: string;
-  /** The agent type an `Agent` call runs: its `subagent_type`, else Claude Code's default, `general-purpose`. */
+  /** The agent type a helper runs: the one the call names, else the host's default. */
   readonly agent?: string;
-  /** The address a `WebFetch` call reads. */
+  /** The address a web call reads; unset for a web search. */
   readonly url?: string;
-  /** True for a call run in the background (`run_in_background`), whose end a task notification reports. */
+  /** True for a call run in the background, whose end a task notification reports. */
   readonly background?: boolean;
-  /**
-   * The files the call edits, as the host's tool-call shape reads its input (Claude Code's Edit or Write, a Codex
-   * patch of many files); left out when the line was read without the shape, and empty for a call that edits none.
-   */
-  readonly edits?: readonly string[];
+  /** The files the call edits (one for a single-file edit, many for a patch); empty for a call that edits none. */
+  readonly edits: readonly string[];
 }
 
 /** What came back for one tool call: its text, and whether Claude Code marked it an error. */
@@ -99,43 +104,38 @@ export interface StartNoteLine {
 
 export type TranscriptLine = CallLine | ResultsLine | PromptLine | CompactLine | StartNoteLine;
 
-/**
- * A tool call from its id, name and input, as a transcript line or a hook payload carries them; with the host's
- * tool-call shape it also lists the files the call edits.
- */
-export function toolUseFrom(id: string, name: string, input: JsonRecord | undefined, toolCall?: ToolCallShape): ToolUse {
-  const path = input === undefined ? undefined : toolPathOf(input);
-  const edits = toolCall === undefined ? undefined : editedFilesOf(toolCall, name, input ?? {});
-  const skill = name === SKILL_TOOL && input !== undefined ? stringField(input, 'skill') : undefined;
-  const url = name === WEB_FETCH_TOOL && input !== undefined ? stringField(input, 'url') : undefined;
-  const agent = name === AGENT_TOOL ? ((input === undefined ? undefined : stringField(input, 'subagent_type')) ?? DEFAULT_AGENT) : undefined;
-  return {
-    id,
-    name,
-    command: input === undefined ? undefined : stringField(input, 'command'),
-    ...(path === undefined ? {} : { path }),
-    ...(skill === undefined ? {} : { skill }),
-    ...(agent === undefined ? {} : { agent }),
-    ...(url === undefined ? {} : { url }),
-    ...(input?.['run_in_background'] === true ? { background: true } : {}),
-    ...(edits === undefined ? {} : { edits }),
-  };
+/** The fields of a call that a ToolUse carries, by its kind. */
+function fieldsOf(call: ToolCall): Omit<ToolUse, 'id' | 'name' | 'kind' | 'background'> {
+  const plain = { command: undefined, edits: [] };
+  switch (call.kind) {
+    case 'shell':
+      return { dialect: call.dialect, command: call.command, edits: [] };
+    case 'read':
+    case 'search':
+      return { ...plain, ...(call.path === undefined ? {} : { path: call.path }) };
+    case 'edit': {
+      const edits = call.files.flatMap((file) => (file.path === undefined ? [] : [file.path]));
+      return { command: undefined, edits, ...(edits[0] === undefined ? {} : { path: edits[0] }) };
+    }
+    case 'skill':
+      return { ...plain, ...(call.skill === undefined ? {} : { skill: call.skill }) };
+    case 'helper':
+      return { ...plain, ...(call.type === undefined ? {} : { agent: call.type }) };
+    case 'web':
+      return { ...plain, ...(call.url === undefined ? {} : { url: call.url }) };
+    case 'message':
+    case 'ask':
+    case 'schedule':
+    case 'task-input':
+    case 'other':
+      return plain;
+  }
 }
 
-/** The files a call edits, as the host reads it; a file the host could not name is left out. */
-function editedFilesOf(toolCall: ToolCallShape, name: string, input: JsonRecord): readonly string[] {
-  const call = toolCall.normalize(name, input);
-  return call.kind === 'edit' ? call.files.flatMap((file) => (file.path === undefined ? [] : [file.path])) : [];
+/** A tool call as the budget reads it, from the host's id of the call and the call as the host's tool-call shape reads it. */
+export function toolUseOf(id: string, call: ToolCall): ToolUse {
+  return { id, name: call.name, kind: call.kind, ...fieldsOf(call), ...(call.background === true ? { background: true } : {}) };
 }
-
-/** The tool that loads a skill: its input's `skill` names it. */
-export const SKILL_TOOL = 'Skill';
-/** The tool that starts a subagent: its input's `subagent_type` names the agent type. */
-export const AGENT_TOOL = 'Agent';
-/** The agent type an `Agent` call with no `subagent_type` runs. */
-const DEFAULT_AGENT = 'general-purpose';
-/** The tool that reads a web page: its input's `url` names it. */
-export const WEB_FETCH_TOOL = 'WebFetch';
 
 const COMMAND_NAME = /<command-name>\/?([^<\s]+)<\/command-name>/g;
 /** A register task id as a word: `T` and a number with no leading zero. */
@@ -151,15 +151,10 @@ export function tasksIn(text: string): string[] {
   return [...new Set(text.match(TASK_MENTION) ?? [])];
 }
 
-/** The file or folder a tool's input names: `file_path`, `notebook_path` or a search's `path`. */
-export function toolPathOf(input: JsonRecord): string | undefined {
-  return stringField(input, 'file_path') ?? stringField(input, 'notebook_path') ?? stringField(input, 'path');
-}
-
 const TOOL_USE_ID = /<tool-use-id>([^<\s]+)<\/tool-use-id>/;
 
-/** A reply entry as a call (each tool's edited files listed with the host's tool-call shape); undefined for a reply without readable usage. */
-export function callLineOf(entry: ReplyEntry, toolCall?: ToolCallShape): CallLine | undefined {
+/** A reply entry as a call, each tool read with the host's tool-call shape; undefined for a reply without readable usage. */
+export function callLineOf(entry: ReplyEntry, toolCall: ToolCallShape): CallLine | undefined {
   const { usage, model, effort } = entry;
   if (usage === undefined || usage === 'unreadable') {
     return undefined;
@@ -170,7 +165,7 @@ export function callLineOf(entry: ReplyEntry, toolCall?: ToolCallShape): CallLin
     at: entry.at,
     mainThread: entry.thread === 'main',
     usage,
-    tools: entry.calls.map((call) => toolUseFrom(call.id, call.name, call.input, toolCall)),
+    tools: entry.calls.map((call) => toolUseOf(call.id, toolCall.normalize(call.name, call.input ?? {}))),
     ...(model === undefined ? {} : { model }),
     ...(effort === undefined ? {} : { effort }),
   };
@@ -252,10 +247,10 @@ const COUNTED_KINDS_AND_NOTES = [...COUNTED_KINDS, 'hook-note'] as const satisfi
 /**
  * One transcript line as what the meter counts; undefined for the many lines it ignores (notes other than a
  * work-block start, a reply without readable usage, text the host adds itself, every other kind) and for a damaged
- * or torn line. The reader is asked for the few kinds counted, so most other lines are never parsed. Given the host's
- * tool-call shape, each call also lists the files it edits.
+ * or torn line. The reader is asked for the few kinds counted, so most other lines are never parsed; each call is read
+ * with the host's tool-call shape.
  */
-export function transcriptLineOf(reader: TranscriptReader, raw: string, toolCall?: ToolCallShape): TranscriptLine | undefined {
+export function transcriptLineOf(reader: TranscriptReader, raw: string, toolCall: ToolCallShape): TranscriptLine | undefined {
   const entry = reader.entry(raw, raw.includes(BLOCK_START_WORDS) ? COUNTED_KINDS_AND_NOTES : COUNTED_KINDS);
   switch (entry?.kind) {
     case 'reply':

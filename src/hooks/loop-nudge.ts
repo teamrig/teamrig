@@ -1,7 +1,7 @@
 import { formatW } from '../budget/format.ts';
 import { transcriptLineOf, type ToolUse } from '../budget/line.ts';
 import { kindOf, type ToolKind } from '../budget/patterns.ts';
-import type { CallUsage, TranscriptReader, UsageMeter } from '../ports/host/index.ts';
+import type { CallUsage, ToolCallShape, TranscriptReader, UsageMeter } from '../ports/host/index.ts';
 
 /**
  * The run of single-step calls that ends the current turn. A step is a call with exactly one tool
@@ -44,12 +44,12 @@ interface Turn {
   readonly tasks: readonly string[];
 }
 
-function turnOf(reader: TranscriptReader, text: string, cut: boolean): Turn {
+function turnOf(reader: TranscriptReader, toolCall: ToolCallShape, text: string, cut: boolean): Turn {
   const lines = text.split('\n');
   let calls: TurnCall[] = [];
   let tasks: readonly string[] = [];
   for (const raw of cut ? lines.slice(1) : lines) {
-    const line = transcriptLineOf(reader, raw);
+    const line = transcriptLineOf(reader, raw, toolCall);
     if (line?.kind === 'prompt') {
       calls = [];
       tasks = line.tasks ?? [];
@@ -66,8 +66,8 @@ function turnOf(reader: TranscriptReader, text: string, cut: boolean): Turn {
 }
 
 /** The turn's calls, with `current` as the last one when the transcript has not got it yet. */
-function callsWith(reader: TranscriptReader, text: string, cut: boolean, current: ToolUse | undefined): TurnCall[] {
-  const { calls } = turnOf(reader, text, cut);
+function callsWith(reader: TranscriptReader, toolCall: ToolCallShape, text: string, cut: boolean, current: ToolUse | undefined): TurnCall[] {
+  const { calls } = turnOf(reader, toolCall, text, cut);
   const written = current === undefined || calls.some((call) => call.tools.some((tool) => tool.id === current.id));
   if (!written) {
     calls.push({ key: undefined, tools: [current], usage: calls.at(-1)?.usage });
@@ -76,13 +76,13 @@ function callsWith(reader: TranscriptReader, text: string, cut: boolean, current
 }
 
 /** The main thread's tool calls since the last prompt, `current` included. */
-export function turnToolsOf(reader: TranscriptReader, text: string, cut: boolean, current: ToolUse | undefined): ToolUse[] {
-  return callsWith(reader, text, cut, current).flatMap((call) => call.tools);
+export function turnToolsOf(reader: TranscriptReader, toolCall: ToolCallShape, text: string, cut: boolean, current: ToolUse | undefined): ToolUse[] {
+  return callsWith(reader, toolCall, text, cut, current).flatMap((call) => call.tools);
 }
 
 /** The task ids the current turn's prompt names; none when the text starts inside the turn, past its prompt. */
-export function turnTasksOf(reader: TranscriptReader, text: string, cut: boolean): readonly string[] {
-  return turnOf(reader, text, cut).tasks;
+export function turnTasksOf(reader: TranscriptReader, toolCall: ToolCallShape, text: string, cut: boolean): readonly string[] {
+  return turnOf(reader, toolCall, text, cut).tasks;
 }
 
 /**
@@ -91,8 +91,8 @@ export function turnTasksOf(reader: TranscriptReader, text: string, cut: boolean
  * reply is not in the transcript yet, it counts as one more single-tool call. The host's meter says how much
  * context the last reply read.
  */
-export function chainOf(reader: TranscriptReader, usage: UsageMeter, text: string, cut: boolean, current: ToolUse | undefined): Chain {
-  const calls = callsWith(reader, text, cut, current);
+export function chainOf(reader: TranscriptReader, toolCall: ToolCallShape, usage: UsageMeter, text: string, cut: boolean, current: ToolUse | undefined): Chain {
+  const calls = callsWith(reader, toolCall, text, cut, current);
   const kinds: ToolKind[] = [];
   for (let index = calls.length - 1; index >= 0; index -= 1) {
     const call = calls[index];

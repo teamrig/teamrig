@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { toolUseFrom, type CallLine, type PromptLine, type ToolUse, type TranscriptLine } from './line.ts';
+import { shippedToolCall, shippedToolUse } from '../testing/shipped-transcripts.ts';
+import { type CallLine, type PromptLine, type ToolUse, type TranscriptLine } from './line.ts';
 import type { CallUsage, UsageMeter } from '../ports/host/index.ts';
 import { shippedTranscripts } from '../testing/shipped-transcripts.ts';
 import { FakeReasonContext } from '../testing/fake-reason-context.ts';
@@ -17,7 +18,7 @@ const LEAD: RollupSource = { session: 'lead', lead: true, side: false };
 const HELPER: RollupSource = { session: 'a', lead: false, side: true };
 
 const usage = (input: number, output = 0): CallUsage => ({ input, cacheWrite5m: 0, cacheWrite1h: 0, cacheWriteUnsplit: 0, cacheRead: 0, output });
-const shell = (command: string): ToolUse => toolUseFrom('t', 'Bash', { command });
+const shell = (command: string): ToolUse => shippedToolUse('Bash', { command });
 const READ_LIST = shell('teamrig list');
 const RUN_BUILD = shell('npm run build');
 
@@ -256,14 +257,14 @@ describe('rollupLineOf', () => {
     JSON.stringify({ type: 'user', isMeta, timestamp: '2026-11-02T12:00:00.000Z', message: { role: 'user', content: text } });
 
   it("reads the Stop hook's meta line as a pushed prompt", () => {
-    const line = rollupLineOf(reader, meta('Stop hook feedback: go on', true));
+    const line = rollupLineOf(reader, meta('Stop hook feedback: go on', true), shippedToolCall());
     assert.equal(line?.kind, 'prompt');
     assert.equal(line?.kind === 'prompt' ? line.pushed : undefined, true);
   });
 
   it('drops any other meta line, and reads a plain prompt as the meter does', () => {
-    assert.equal(rollupLineOf(reader, meta('Caveat: local commands', true)), undefined);
-    assert.equal(rollupLineOf(reader, meta('fix the table', false))?.kind, 'prompt');
-    assert.equal(rollupLineOf(reader, 'not json'), undefined);
+    assert.equal(rollupLineOf(reader, meta('Caveat: local commands', true), shippedToolCall()), undefined);
+    assert.equal(rollupLineOf(reader, meta('fix the table', false), shippedToolCall())?.kind, 'prompt');
+    assert.equal(rollupLineOf(reader, 'not json', shippedToolCall()), undefined);
   });
 });
