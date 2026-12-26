@@ -3,6 +3,7 @@
  * inside teamrig and an outside program reached through the protocol. It imports the plugin API, `node:assert` and
  * its own folder, nothing else, so it ships as it is to whoever builds a host or a connector.
  */
+import { DRIVER_CONTRACT } from './host/driver.ts';
 import { LAUNCHER_CONTRACT } from './host/launcher.ts';
 import { PERMISSION_MODE_CONTRACT } from './host/permission-mode.ts';
 import { PERMISSIONS_CONTRACT } from './host/permissions.ts';
@@ -41,6 +42,7 @@ export { nothingReads, READS_LIES, referenceReads, yesReads, type ReadsLie, type
 export { IMPORT_LIST_CONTRACT, type ImportListCase, type ImportListPort, type ImportListSubject, type ImportListWorld, type Listing } from './connector/import-list.ts';
 export { LIST_LIES, nothingList, referenceList, yesList, type ListLie, type ListOptions } from './connector/import-list-reference.ts';
 export { LAUNCHER_CONTRACT, nothingLauncher, yesLauncher, type LauncherCase, type LauncherOf, type LauncherSubject, type LauncherWorld, type WorldIdentity } from './host/launcher.ts';
+export { DRIVER_CONTRACT, nothingDriver, yesDriver, type DriverCase, type DriverSubject, type DriverWorld, type HostReceived, type ScriptedHost } from './host/driver.ts';
 
 /**
  * Every contract of the kit. A port's contract lives in its own file, under `host/`, `connector/` or `terminal/`,
@@ -62,4 +64,5 @@ export const CONTRACTS: readonly KitEntry[] = [
   entryOf(TRACKER_READS_CONTRACT),
   entryOf(SANDBOX_WRITER_CONTRACT),
   entryOf(IMPORT_LIST_CONTRACT),
+  entryOf(DRIVER_CONTRACT),
 ];

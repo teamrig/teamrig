@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import type { DriverEvent, DrivenSession } from '../../plugin-api/index.ts';
+import { nothingDriver, yesDriver, type DriverSubject } from './driver.ts';
 import { nothingLauncher, yesLauncher } from './launcher.ts';
 import { nothingModels, yesModels } from './models.ts';
 import { nothingPermissionMode, yesPermissionMode } from './permission-mode.ts';
@@ -8,9 +10,47 @@ import { nothingSteps, yesSteps } from './steps.ts';
 
 /**
  * A contract's cases stop at a liar's first wrong answer, so they never ask it the rest. These hold each liar of the
- * launcher, models and steps contracts to every answer its comment promises, so a liar that drifts into an honest
+ * driver, launcher, models and steps contracts to every answer its comment promises, so a liar that drifts into an honest
  * answer is seen here rather than in a contract that no longer catches anything.
  */
+describe('the driver liars (T7984)', () => {
+  /** What the liar's session tells of one message, and says of every call made on it. */
+  async function saidBy({ port, world }: DriverSubject): Promise<{ readonly told: readonly DriverEvent[]; readonly said: readonly string[] }> {
+    const told: DriverEvent[] = [];
+    const session: DrivenSession = await port.start(world.start, { program: world.program, tell: (event) => void told.push(event) });
+    const said = [await session.send('do it'), await session.interrupt(), await session.answer('no-ask', { kind: 'allow' })].map(({ kind }) => kind);
+    await session.stop();
+    return { told, said };
+  }
+
+  it('nothingDriver says all is delivered and tells nothing, not even its end', async () => {
+    assert.deepEqual(await saidBy(nothingDriver()), { told: [], said: ['delivered', 'delivered', 'delivered'] });
+  });
+
+  it('yesDriver says all is delivered and completes every turn at once with one fixed answer', async () => {
+    assert.deepEqual(await saidBy(yesDriver()), {
+      told: [
+        { kind: 'started', conversation: 'any' },
+        { kind: 'answer', text: 'yes' },
+        { kind: 'turn-end', result: 'completed', usage: undefined },
+      ],
+      said: ['delivered', 'delivered', 'delivered'],
+    });
+  });
+
+  it('share a host that hears nothing and starts no program', async () => {
+    const { world } = nothingDriver();
+    world.host.answers('done');
+    world.host.fails('broken');
+    world.host.asks('permission', 'may I', []);
+    world.host.takesBack?.();
+    world.host.dies({ kind: 'exited', code: 0 });
+    await world.host.settled();
+    assert.deepEqual(world.host.received(), []);
+    await assert.rejects(world.program([]), /starts no program/);
+  });
+});
+
 describe('the models liars', () => {
   it('nothingModels takes no name, tells no model apart and names no step or note', () => {
     const { port, world } = nothingModels();
