@@ -121,8 +121,8 @@ interface WrapperSpec {
   readonly split?: readonly string[];
   /** How many operands come before the program, such as `timeout`'s duration. */
   readonly leading?: number;
-  /** True when `NAME=value` words before the program set its environment. */
-  readonly assignments?: boolean;
+  /** The words before the program that set its environment rather than name it, such as `NAME=value`. */
+  readonly assignments?: RegExp;
   /** Options whose value names a variable removed from the program's environment, such as `env -u`. */
   readonly unset?: readonly string[];
   /** Options that start the program with an empty environment, such as `env -i`. */
@@ -167,7 +167,7 @@ const WRAPPERS: ReadonlyMap<string, WrapperSpec> = new Map<string, WrapperSpec>(
       valued: ['-u', '--unset', '-a', '--argv0'],
       chdir: ['-C', '--chdir'],
       split: ['-S', '--split-string'],
-      assignments: true,
+      assignments: /=/,
       unset: ['-u', '--unset'],
       emptyEnv: ['-i', '--ignore-environment', '-'],
     },
@@ -179,7 +179,8 @@ const WRAPPERS: ReadonlyMap<string, WrapperSpec> = new Map<string, WrapperSpec>(
       chdir: ['-D', '--chdir'],
       inspect: ['-l', '--list', '-e', '--edit', '-V', '--version', '-K', '--remove-timestamp', '-v', '--validate', '--help'],
       loosens: ['-b', '--background'],
-      assignments: true,
+      // sudo takes a word that starts with `/` as the program, whatever else it holds.
+      assignments: /^(?!\/)[^=]*=/,
     },
   ],
   ['doas', { valued: ['-u', '-C'] }],
@@ -327,13 +328,40 @@ export function isShell(text: string): boolean {
   return POSIX_SHELLS.has(name) || POWERSHELLS.has(name);
 }
 
+/** A bash assignment word: `NAME=value`, `NAME+=value`, `NAME[sub]=value` or `NAME[sub]+=value`. */
+const ASSIGNMENT = /^([A-Za-z_]\w*)(\[[^\]]*\]\+?|\+)?=/;
 
-/** True for a bash `NAME=value` word. */
-export function isAssignment(text: string): boolean {
-  return /^[A-Za-z_][A-Za-z0-9_]*=/.test(text);
+/** The variable a bash assignment word sets; undefined for any other word. */
+export function assignedName(text: string): string | undefined {
+  return ASSIGNMENT.exec(text)?.[1];
 }
 
-function assignmentOf(word: ShellWord): Assignment {
+/** True for a bash assignment word, whose value bash may read again. */
+export function isAssignment(text: string): boolean {
+  return ASSIGNMENT.test(text);
+}
+
+/**
+ * The assignment a word in front of a bash command makes; undefined for any other word. What `+=` or a subscript
+ * leaves in the variable hangs on what it held before, so that value is only known when the line runs.
+ */
+function shellAssignment(word: ShellWord): Assignment | undefined {
+  const [written, name, partial] = ASSIGNMENT.exec(word.text) ?? [];
+  if (written === undefined || name === undefined) {
+    return undefined;
+  }
+  return { name, value: { text: word.text.slice(written.length), dynamic: word.dynamic || partial !== undefined } };
+}
+
+/**
+ * The assignment a word makes among a launcher's arguments, where `takes` tells the words it reads as one; undefined
+ * for any other word. No shell reads these, so everything before the first `=` is the name (`env A+=x` sets `A+`).
+ * A word only known when it runs counts only when it is sure to hold a name and a `=`, as it may be the program.
+ */
+function argumentAssignment(word: ShellWord, takes: RegExp): Assignment | undefined {
+  if (!(word.dynamic ? isAssignment(word.text) : takes.test(word.text))) {
+    return undefined;
+  }
   const equals = word.text.indexOf('=');
   return { name: word.text.slice(0, equals), value: { text: word.text.slice(equals + 1), dynamic: word.dynamic } };
 }
@@ -499,8 +527,9 @@ class LaunchReader {
         return keyword;
       }
     }
-    if (this.dialect === 'bash' && isAssignment(head.text)) {
-      this.env.push(assignmentOf(head));
+    const assignment = this.dialect === 'bash' ? shellAssignment(head) : undefined;
+    if (assignment !== undefined) {
+      this.env.push(assignment);
       return { kind: 'next', words: words.slice(1) };
     }
     if (this.dialect === 'powershell' && !head.dynamic && (head.text === '&' || head.text === '.') && !this.called) {
@@ -787,12 +816,22 @@ class LaunchReader {
     // A word only known when it runs may be the option that makes it run, so it counts as one.
     let running = spec.runs === undefined;
     let index = 0;
+    const assigns = (word: ShellWord | undefined): boolean => {
+      const assignment = word === undefined || spec.assignments === undefined ? undefined : argumentAssignment(word, spec.assignments);
+      if (assignment !== undefined) {
+        this.env.push(assignment);
+      }
+      return assignment !== undefined;
+    };
     for (; index < args.length; index += 1) {
       const word = args[index] ?? staticWord('');
       const text = word.text;
       running ||= word.dynamic;
       if (text === '--') {
-        index += 1;
+        // `--` ends the options alone: env still takes the assignments after it.
+        do {
+          index += 1;
+        } while (assigns(args[index]));
         break;
       }
       if (has(spec.emptyEnv, text)) {
@@ -843,8 +882,7 @@ class LaunchReader {
         }
       } else if (spec.numericOption === true && /^-\d+$/.test(text)) {
         continue;
-      } else if (spec.assignments === true && isAssignment(text)) {
-        this.env.push(assignmentOf(word));
+      } else if (assigns(word)) {
         continue;
       } else if (leading > 0) {
         leading -= 1;

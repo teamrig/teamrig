@@ -1,8 +1,8 @@
 import { packagedStartOf, type PackagedStart } from '../package-guard/packaged.ts';
 import { bashNativeWord, resolveDir } from './folder-paths.ts';
 import { evaluatedNames, isGnuParallel } from './gnu-parallel.ts';
-import { isAssignmentWord, LineCommands, rereadingCommands } from './held-reread.ts';
-import { assignmentWord, isAssignment, launch, programName, staticWord, type Assignment, type Launch, type ProgramLaunch } from './launchers.ts';
+import { LineCommands, rereadingCommands } from './held-reread.ts';
+import { assignedName, assignmentWord, isAssignment, launch, programName, staticWord, type Assignment, type Launch, type ProgramLaunch } from './launchers.ts';
 import { Location } from './location.ts';
 import { splitGitAlias } from './program-split.ts';
 import { recordProseWords } from './record-commands.ts';
@@ -176,13 +176,17 @@ export function shellVariables(words: readonly ShellWord[], dialect: ShellDialec
   if (head === undefined) {
     return [];
   }
-  const assigned = capturedName(/^([A-Za-z_]\w*)=/);
   switch (dialect) {
-    case 'bash':
+    case 'bash': {
+      const assigned = (word: ShellWord): string[] => {
+        const name = assignedName(word.text);
+        return name === undefined ? [] : [name];
+      };
       if (BASH_SETTERS.has(head.text)) {
         return rest.flatMap(assigned);
       }
       return words.every((word) => isAssignment(word.text)) ? words.flatMap(assigned) : [];
+    }
     case 'powershell': {
       if (PS_ENV_SETTERS.test(head.text)) {
         return rest.flatMap(capturedName(/^env:\\?([A-Za-z_]\w*)$/i));
@@ -192,7 +196,7 @@ export function shellVariables(words: readonly ShellWord[], dialect: ShellDialec
       return target?.[1] !== undefined && assigns ? [target[1]] : [];
     }
     case 'cmd':
-      return head.text.toLowerCase() === 'set' ? rest.flatMap(assigned) : [];
+      return head.text.toLowerCase() === 'set' ? rest.flatMap(capturedName(/^([A-Za-z_]\w*)=/)) : [];
   }
 }
 
@@ -758,7 +762,7 @@ class GitInvocationFinder {
       if (word.held === undefined || from.includes(word) || prose?.has(word) === true) {
         continue;
       }
-      this.readHeld(word.held, rereads || isAssignmentWord(word.text), location, depth);
+      this.readHeld(word.held, rereads || isAssignment(word.text), location, depth);
     }
   }
 

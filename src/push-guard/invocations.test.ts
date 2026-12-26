@@ -491,6 +491,8 @@ describe('shellVariables', () => {
   it('reads bash setters and bare assignments, not a program prefix', () => {
     assert.deepEqual(variables('export A=1 B=2 C', 'bash'), ['A', 'B']);
     assert.deepEqual(variables('A=1 B=2', 'bash'), ['A', 'B']);
+    assert.deepEqual(variables('A+=1 b[0]=2', 'bash'), ['A', 'b']);
+    assert.deepEqual(variables('export A+=1', 'bash'), ['A']);
     assert.deepEqual(variables('A=1 echo', 'bash'), []);
     assert.deepEqual(variables('echo A=1', 'bash'), []);
     assert.deepEqual(shellVariables([], 'bash'), []);

@@ -1,6 +1,6 @@
 import * as nodePath from 'node:path';
 import { absoluteDir, bashDrivePath, driveOf, resolveDir } from './folder-paths.ts';
-import type { Assignment } from './launchers.ts';
+import { assignedName, isAssignment, type Assignment } from './launchers.ts';
 import { searchPathAfter, searchPathFor, searchPathWith, skipsSearchPath, unblocked, UNSURE_RUN, type CommandRun, type SearchPath } from './search-path.ts';
 import type { ShellDialect, ShellWord } from './tokenizer.ts';
 
@@ -37,9 +37,6 @@ const POP_DIR: Readonly<Record<ShellDialect, ReadonlySet<string>>> = {
 /** PowerShell location parameters whose value is the target folder; `-StackName` never reaches them (see Location.apply). */
 const PS_PATH_PARAMETERS: ReadonlySet<string> = new Set(['-path', '-literalpath', '-lp', '-pspath']);
 
-/** A bash `NAME=value` or `NAME+=value` word. */
-const BASH_ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)\+?=/;
-
 /** A simple command as the folder reader takes it, without what bash allows before a builtin's name. */
 interface BareCommand {
   readonly words: readonly ShellWord[];
@@ -52,7 +49,7 @@ interface BareCommand {
 /** `words` past the assignments, `builtin` and `command` that leave a bash folder command a folder command. */
 function bareCommand(words: readonly ShellWord[]): BareCommand {
   let at = 0;
-  while (assignedName(words[at]) !== undefined) {
+  while (isAssignment(words[at]?.text ?? '')) {
     at += 1;
   }
   const assignments = words.slice(0, at);
@@ -66,11 +63,6 @@ function bareCommand(words: readonly ShellWord[]): BareCommand {
     }
   }
   return { words: words.slice(at), assignments, unsure };
-}
-
-/** The variable a bash assignment word sets; undefined for any other word. */
-function assignedName(word: ShellWord | undefined): string | undefined {
-  return BASH_ASSIGNMENT.exec(word?.text ?? '')?.[1];
 }
 
 /** Whether a shell that was in `before` and is now in `after` no longer knows its folder, or one its stack returns to. */
@@ -327,7 +319,7 @@ export class Location {
 
   private changeDir(args: readonly ShellWord[], dialect: ShellDialect, assignments: readonly ShellWord[], search: SearchPath): void {
     const target = this.target(args, dialect);
-    const bound = new Set(assignments.map(assignedName));
+    const bound = new Set(assignments.map((word) => assignedName(word.text)));
     if ((target === null && bound.has('HOME')) || (target?.text === '-' && bound.has('OLDPWD'))) {
       // The command's own HOME or OLDPWD names the folder, not the ones the guard knows.
       this.change(undefined);
