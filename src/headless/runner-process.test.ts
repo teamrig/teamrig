@@ -247,6 +247,32 @@ describe('runHeadless', () => {
     assert.deepEqual([await life.listed(), await left(life)], [['dev'], NOTHING_LEFT]);
   });
 
+  it('keeps its sessions and their turns while the teamrig serve that gave the order ends and another starts', async () => {
+    const life = new Life();
+    const asks: RunnerAsk[] = [];
+    // Each ask is a teamrig process of its own: it reads the record anew and keeps nothing for the next.
+    const end = await life.run(async (pass) => {
+      if (pass === 1) {
+        await life.ask({ order: 'start', session: session('dev') });
+        await life.ask(message('one'));
+      }
+      // Between the two no process asks for longer than a runner with no session would stay.
+      if (pass === 90) {
+        asks.push(await life.ask({ order: 'sessions' }));
+        life.driver.latest.completes('done');
+      }
+      if (pass === 92) {
+        await life.ask(message('two'));
+      }
+      if (pass === 95) {
+        life.stop.abort();
+      }
+    });
+    assert.deepEqual([end, asks], [{ kind: 'stopped' }, [{ kind: 'answered', answer: { kind: 'sessions', sessions: ['dev'] } }]]);
+    assert.equal(life.driver.sessions.length, 1, 'the program was started once');
+    assert.deepEqual(life.driver.latest.sent, ['one', 'two']);
+  });
+
   it('ends for a newer teamrig once its running turn ended, then starts its successor on a free lock', async () => {
     const life = new Life();
     await seedKitHome(life.files, KIT_HOME, VERSION);
