@@ -121,6 +121,19 @@ describe('shellFindings', () => {
       assert.equal(picks.asked.length, 1);
     });
 
+    it('asks git in the -C folder of a search line, so a pathspec it picks no secret for passes (#3784)', () => {
+      const line = "git -C C:/v grep -n x origin/main -- 'src/merge/**'";
+      const picks = new FakeGitPicks(['C:/v/src/merge/a.ts']);
+      assert.deepEqual(picked(line, picks), []);
+      assert.deepEqual(
+        picks.asked.map(({ dir }) => dir),
+        ['C:\\v'],
+      );
+      assert.deepEqual(picked(line, new FakeGitPicks(['C:/v/src/merge/.env'])), ['the content of src/merge/**']);
+      assert.deepEqual(picked(line.replace('-C C:/v', '-C C:/v -c core.pager=less'), new FakeGitPicks([])), ['the content of src/merge/**']);
+      assert.deepEqual(picked("git --no-pager grep -n x -- 'src/**'", new FakeGitPicks(['C:/w/src/a.ts'])), []);
+    });
+
     it('judges the pathspec by its text where another step on the line could change what git reads', () => {
       const lines: readonly (readonly [string, ShellDialect])[] = [
         ["git add -f .env; git grep --cached -e '' -- .env", 'bash'],
