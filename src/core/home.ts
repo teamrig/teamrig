@@ -87,13 +87,17 @@ export const SERVE_RECORD = 'serve.json';
  */
 export const SERVE_HOOK_KEY = 'serve-hook.key';
 
+/** A team's record of its running headless runner, below its state folder: its port, pid and key (src/headless/channel-record.ts). */
+const HEADLESS_KEY_IN_STATE = ['headless', 'runner.key'] as const;
+
 /**
  * The kit home's files whose content is a secret. The serve record holds the token that reads every team under the
  * kit home, so a session reading it would pass its own "own team and above" limit (T7185, C1); its own `teamrig`
  * calls never need it, as the CLI reads the register directly. The hook key would let a tool call forge a guard's
- * answer to a hook client (T7567, M1), and only the hook client the AI CLI starts reads it.
+ * answer to a hook client (T7567, M1), and only the hook client the AI CLI starts reads it. Each team's headless
+ * runner's key would let a tool call give its sessions orders in a person's name (T7985).
  */
-export const KIT_SECRET_ENTRIES: readonly string[] = [SERVE_RECORD, SERVE_HOOK_KEY];
+export const KIT_SECRET_ENTRIES: readonly string[] = [SERVE_RECORD, SERVE_HOOK_KEY, `teams/*/state/${HEADLESS_KEY_IN_STATE.join('/')}`];
 
 /**
  * The kit home's folder of teamrig's release clones (T5714): the install script's (`install/teamrig`,
@@ -308,6 +312,8 @@ export interface TeamPaths {
   readonly headlessSessions: string;
   /** Held by the team's one headless runner while it runs; only its holder writes the three above. */
   readonly headlessLock: string;
+  /** Where the running headless runner takes orders and the key they are signed with, user-only (src/headless/channel-record.ts). */
+  readonly headlessKey: string;
   /** The settings `teamrig launch` passes each session's host (src/cli/skill-listing.ts): its attribution and skill listing, `<id>.settings.json` each. */
   readonly launchSettings: string;
   /** Each permission prompt the prompt refusal answered and how (hooks/prompt-refuse.ts); records over a week old move to the archive. */
@@ -481,6 +487,7 @@ export function teamPaths(kitHome: string, team: string, hostSkills: string | un
     headlessAsks: join(state, 'headless', 'asks.jsonl'),
     headlessSessions: join(state, 'headless', 'sessions.json'),
     headlessLock: join(state, 'headless', 'runner.lock'),
+    headlessKey: join(state, ...HEADLESS_KEY_IN_STATE),
     launchSettings: join(state, 'launch'),
     promptAnswers: join(state, 'prompt-answers.jsonl'),
     promptAnswersLock: join(state, 'prompt-answers.lock'),

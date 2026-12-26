@@ -123,6 +123,7 @@ export const TEAM_FILES: Readonly<Record<TeamFileKey, FileKind>> = {
   headlessAsks: machine(),
   headlessSessions: machine(),
   headlessLock: machine(),
+  headlessKey: machine(),
   launchSettings: machine(true),
   promptAnswers: team(),
   promptAnswersLock: machine(),
