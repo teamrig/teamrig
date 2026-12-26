@@ -29,6 +29,7 @@ import { MERGE_FLAGS, MERGE_SWITCHES } from './merge-args.ts';
 import { QUEUE_FLAGS, QUEUE_SWITCHES } from './queue-args.ts';
 import { afterRunOf, afterRunRefusal, refuseUnknownRun } from './queue-after-run.ts';
 import { DISPATCH_SWITCH, dispatch, type DetachedRunners } from './queue-dispatch.ts';
+import { teamLineLeaver } from './queue-line-leaver.ts';
 import { teamLineSampler } from './queue-line-sampler.ts';
 import { stepGuardRefusal } from './queue-step-guards.ts';
 import { ENV, type Env } from '../../core/home.ts';
@@ -492,7 +493,7 @@ async function dispatchParked(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
   }
   const kit = await openTeamKit(runtime);
   const config = requireConfig(kit, runtime, 'read');
-  return dispatch(runtime, detachedDirOf(config.delivery, kit.paths), DETACHED_RUNNERS, teamLineSampler(runtime, kit, config));
+  return dispatch(runtime, detachedDirOf(config.delivery, kit.paths), DETACHED_RUNNERS, teamLineSampler(runtime, kit, config), teamLineLeaver(runtime, kit, config));
 }
 
 /**

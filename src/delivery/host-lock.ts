@@ -407,6 +407,12 @@ export type Look = Exclude<Taking, { readonly kind: 'withdrawn' }>;
  */
 export type Withdrawal = { readonly kind: 'withdrawn' | 'running' | 'left' | 'kept'; readonly waiter: LockWaiter };
 
+/** A detached run as the process `pid` runs it: a run another dispatcher took on is in two processes for a while. */
+export interface RunInProcess {
+  readonly pid: number;
+  readonly run: string;
+}
+
 /**
  * Hears what a waiter waits on, with the number of waiters ahead of it and how many of those arrived after it: in
  * admission order a later step can rank ahead, so the count can rise while the waiter waits (#1441).
@@ -1390,9 +1396,23 @@ export class HostLock {
    * step is kept, its ticket left, as removing it would only cost the step its place.
    */
   async withdraw(session: string, chosen: (waiter: LockWaiter) => boolean): Promise<Withdrawal[]> {
+    return await this.withdrawWhere((waiter) => waiter.session === session && chosen(waiter));
+  }
+
+  /**
+   * Withdraws the waiting tickets of `runs` ({@link withdraw}), whatever their session: each only where both its process
+   * and its detached run match, as one dispatcher's runs share its pid and a run taken on by another process waits there
+   * under the same id. A ticket that names no run matches none.
+   */
+  async withdrawRuns(runs: readonly RunInProcess[]): Promise<Withdrawal[]> {
+    return await this.withdrawWhere(({ pid, request }) => runs.some((one) => one.pid === pid && one.run === request?.run));
+  }
+
+  /** Withdraws the waiting steps `chosen` picks, as {@link withdraw} says. */
+  private async withdrawWhere(chosen: (waiter: LockWaiter) => boolean): Promise<Withdrawal[]> {
     const done: Withdrawal[] = [];
     for (const { name, waiter } of await this.tickets()) {
-      if (waiter.session !== session || !chosen(waiter)) {
+      if (!chosen(waiter)) {
         continue;
       }
       if (waiter.stopsOnWithdraw !== true) {
