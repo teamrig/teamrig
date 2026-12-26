@@ -149,6 +149,7 @@ export {
   type HookEvent,
   type HookEventName,
   type HookParent,
+  type TurnFailure,
   type HookHelper,
   type HookNoteEntry,
   type HookRefusal,
