@@ -12,7 +12,7 @@ const CMD_UNSAFE = /[&|<>^%"\p{Cc}]/u;
 /** The characters a tmux session name keeps as they are; tmux itself rewrites `.` and `:`, which address a pane. */
 const TMUX_NAME_UNSAFE = /[^A-Za-z0-9_-]/g;
 
-/** The tmux session a headless pane runs in: `teamrig-` and its title, each other character made `_`. */
+/** The tmux session a hidden pane runs in: `teamrig-` and its title, each other character made `_`. */
 export function tmuxSessionOf(title: string): string {
   return `teamrig-${title.replace(TMUX_NAME_UNSAFE, '_')}`;
 }
@@ -73,15 +73,15 @@ async function openWithTmux(deps: TerminalDeps, request: PaneOpen): Promise<Open
     cwd: request.folder,
     mode: 'exit',
   });
-  return answerOf(outcome, session, 'tmux is not installed, which a headless session needs on this system');
+  return answerOf(outcome, session, 'tmux is not installed, which a hidden session needs on this system');
 }
 
 /**
- * The headless port: a pane runs its command with no window, for a person who opts in to sessions they do not
+ * The hidden port: a pane runs its command with no window, for a person who opts in to sessions they do not
  * watch. It opens panes and serves nothing else, as its declaration says: there is no window to focus, and a session
  * is woken, ended and restarted through teamrig's own hooks and launcher, the same as in a tab.
  */
-export function headlessPort(deps: TerminalDeps): TerminalPort {
+export function hiddenPort(deps: TerminalDeps): TerminalPort {
   return {
     capabilities: async () => ({ requests: ['open'], interfaces: [INTERFACE_VERSION], seesDraft: false }),
     open: async (request: PaneOpen): Promise<OpenAnswer> => (deps.platform === 'win32' ? openOnWindows(deps, request) : openWithTmux(deps, request)),

@@ -27,7 +27,7 @@ export const TERMINAL_ADAPTERS = {
   'gnome-terminal': '../adapters/terminals/gnome-terminal',
   konsole: '../adapters/terminals/konsole',
   'x-terminal-emulator': '../adapters/terminals/x-terminal-emulator',
-  headless: '../adapters/terminals/hidden',
+  hidden: '../adapters/terminals/hidden',
 } as const satisfies AdapterTable;
 
 /** A terminal teamrig ships an adapter for, by the id of its row. */

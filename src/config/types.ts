@@ -15,7 +15,7 @@ import type { OwnerProofAdapterId } from '../owner-proof/port.ts';
 import type { PinnedKey } from '../owner-proof/pin.ts';
 
 /** The config format this code reads and writes. Older files are migrated in memory on load. */
-export const CONFIG_VERSION = 11;
+export const CONFIG_VERSION = 12;
 
 export interface RolesConfig {
   /** Owns priorities, team rules and the owner's decision queue; may re-prioritize and reassign tasks; hands the work itself to others (`leadBoundary`). */
@@ -1938,7 +1938,7 @@ export interface RepliesConfig {
 
 /**
  * Where `teamrig open` opens a session's tab: `auto` picks tmux inside tmux, else the platform's
- * terminal; `headless` runs the session with no window, an opt-in `auto` never picks (T5093); `print` opens nothing
+ * terminal; `hidden` runs the session with no window, an opt-in `auto` never picks (T5093); `print` opens nothing
  * and prints the command to run. Between them, each terminal of the adapter table, in its order (T6335).
  */
 export const TERMINALS = ['auto', ...TERMINAL_IDS, 'print'] as const;
@@ -2210,7 +2210,7 @@ export interface LaunchConfig {
   readonly effort?: EffortLevel;
   /** The session's project folder, an absolute path or one from `~/`; unset, the team's (`TeamLink.project`). */
   readonly project?: string;
-  /** The terminal the session opens and reopens in, such as `headless` for one no one watches; unset, `open.terminal` (T5093). */
+  /** The terminal the session opens and reopens in, such as `hidden` for one no one watches; unset, `open.terminal` (T5093). */
   readonly terminal?: TerminalChoice;
 }
 

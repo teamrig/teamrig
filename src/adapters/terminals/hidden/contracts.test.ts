@@ -3,13 +3,13 @@ import type { RunOutcome, RunRequest, StartOutcome, StartRequest, TerminalProces
 import { describeContracts } from '../../../testing/contracts.ts';
 import { terminalDeps } from '../../../testing/adapter-deps.ts';
 import { declaration } from './declaration.ts';
-import { headlessPort } from './port.ts';
+import { hiddenPort } from './port.ts';
 
 /**
- * tmux, faked: `new-session -d -s <session> -c <folder> <command>` as the headless port calls it off Windows. The
+ * tmux, faked: `new-session -d -s <session> -c <folder> <command>` as the hidden port calls it off Windows. The
  * pane's title is what the session was named after, kept beside the session name the port answers with.
  */
-class FakeHeadlessTmux implements TerminalProcesses {
+class FakeHiddenTmux implements TerminalProcesses {
   private readonly shown: ShownPane[] = [];
 
   async start(request: StartRequest): Promise<StartOutcome> {
@@ -25,11 +25,11 @@ class FakeHeadlessTmux implements TerminalProcesses {
   }
 
   async run(request: RunRequest): Promise<RunOutcome> {
-    return { kind: 'failed', error: `the headless port runs nothing, yet ran ${request.command}` };
+    return { kind: 'failed', error: `the hidden port runs nothing, yet ran ${request.command}` };
   }
 
   async runHidden(request: RunRequest): Promise<RunOutcome> {
-    return { kind: 'failed', error: `the headless port runs nothing, yet ran ${request.command} with no window` };
+    return { kind: 'failed', error: `the hidden port runs nothing, yet ran ${request.command} with no window` };
   }
 
   world(): TerminalWorld {
@@ -55,8 +55,8 @@ describeContracts({
     bind({
       contract: TERMINAL_CONTRACT,
       make: () => {
-        const tmux = new FakeHeadlessTmux();
-        return { port: headlessPort(terminalDeps({ processes: tmux })), world: tmux.world() };
+        const tmux = new FakeHiddenTmux();
+        return { port: hiddenPort(terminalDeps({ processes: tmux })), world: tmux.world() };
       },
     }),
   ],

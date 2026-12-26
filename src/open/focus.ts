@@ -11,7 +11,7 @@ import type { Terminal } from './terminals.ts';
  * (`[<team>] <name>`, sessionDisplay), which is the pane id the built-in terminals answer `open` with, or with the
  * session's name (`app-bravo`) where the host wrote its own title over that one (sessionTabTitles). Each terminal's
  * port does the focus. A terminal whose port serves no focus is named with its own `pane.focus` notice, which says why
- * (and, for headless, how to watch the session instead); one whose row claims a focus it did not serve is only named
+ * (and, for the hidden terminal, how to watch the session instead); one whose row claims a focus it did not serve is only named
  * among those that cannot select a tab by its title.
  */
 

@@ -204,10 +204,10 @@ describe('runCli: the daily meeting', () => {
     assert.deepEqual(linux.hidden, []);
   });
 
-  // T5716: the spotlight read the team's open.terminal, so a headless lead's meeting ran the overlay for no window.
-  it('starts no spotlight while the lead runs headless, though the team opens in Windows Terminal', async () => {
+  // T5716: the spotlight read the team's open.terminal, so a hidden lead's meeting ran the overlay for no window.
+  it('starts no spotlight while the lead runs in the hidden terminal, though the team opens in Windows Terminal', async () => {
     const processes = new FakeProcesses();
-    const started = await (await teamBeforeTheMeeting({ ...SPOTLIT_TEAM, launch: { lead: { terminal: 'headless' } } })).run(['meeting', 'start', '--session', 'lead'], { platform: 'win32', processes });
+    const started = await (await teamBeforeTheMeeting({ ...SPOTLIT_TEAM, launch: { lead: { terminal: 'hidden' } } })).run(['meeting', 'start', '--session', 'lead'], { platform: 'win32', processes });
     assert.equal(started.code, EXIT.ok, started.stderr.join('\n'));
     assert.ok(!started.stdout.some((line) => line.startsWith('SPOTLIGHT')), started.stdout.join('\n'));
     assert.deepEqual(processes.hidden, []);

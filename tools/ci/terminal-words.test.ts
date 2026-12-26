@@ -35,8 +35,8 @@ describe('terminal-words', () => {
     assert.deepEqual(words, ['windows-terminal', 'windows terminal', 'wt_session', 'cascadia', 'tmux']);
   });
 
-  it('skips the headless declaration, whose words name a mode core uses for other things', () => {
-    assert.deepEqual(terminalWords(declarations([terminal('headless', 'headless', { label: 'no window', defaultOn: [], beside: 'none' })])), []);
+  it('skips the hidden declaration, whose words name a mode core uses for other things', () => {
+    assert.deepEqual(terminalWords(declarations([terminal('hidden', 'hidden terminal', { label: 'no window', defaultOn: [], beside: 'none' })])), []);
   });
 
   it("reads the shipped terminals' words", async () => {
@@ -44,7 +44,7 @@ describe('terminal-words', () => {
     for (const word of ['windows-terminal', 'windows terminal', 'wt_session', 'tmux', 'konsole', 'gnome-terminal', 'iterm2', 'x-terminal-emulator', 'macos-terminal']) {
       assert.ok(words.includes(word), `${word} in ${words.join(', ')}`);
     }
-    assert.ok(!words.includes('headless'));
+    assert.ok(!words.includes('hidden'));
   });
 
   it('stops on a terminal declaration the loader refused, which would read as a fall', () => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { declaration as headless } from '../adapters/terminals/hidden/declaration.ts';
+import { declaration as hidden } from '../adapters/terminals/hidden/declaration.ts';
 import { FOCUS_EXIT, FOCUS_TITLE_VAR } from '../adapters/terminals/windows-terminal/scripts.ts';
 import type { ModuleImporter } from '../composition/loader.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
@@ -11,8 +11,8 @@ import type { OpenTabDeps } from './open-tab.ts';
 const TITLE = '[app] alpha';
 const ENV = { PATH: '/bin' };
 
-const HEADLESS_FOCUS = headless.manifest['pane.focus'];
-const HEADLESS_FOCUS_NOTICE = HEADLESS_FOCUS.kind === 'unsupported' ? HEADLESS_FOCUS.notice : '';
+const HIDDEN_FOCUS = hidden.manifest['pane.focus'];
+const HIDDEN_FOCUS_NOTICE = HIDDEN_FOCUS.kind === 'unsupported' ? HIDDEN_FOCUS.notice : '';
 
 function depsOf(processes: FakeProcesses, over: Partial<Omit<OpenTabDeps, 'processes'>> = {}): OpenTabDeps {
   return { processes, env: ENV, platform: 'win32', cwd: '/work', ...over };
@@ -84,12 +84,12 @@ describe('focusTab', () => {
     assert.equal(processes.ran.length, 1);
   });
 
-  it("quotes how to watch a session in a terminal with no window, the headless one, running nothing (T5093)", async () => {
+  it("quotes how to watch a session in a terminal with no window, the hidden one, running nothing (T5093)", async () => {
     const processes = new FakeProcesses();
-    const outcome = await focusTab(depsOf(processes, { platform: 'linux' }), 'headless', [TITLE]);
+    const outcome = await focusTab(depsOf(processes, { platform: 'linux' }), 'hidden', [TITLE]);
     assert.equal(outcome.kind, 'none');
-    assert.deepEqual(outcome.kind === 'none' ? outcome.reasons : [], [`headless: ${HEADLESS_FOCUS_NOTICE}`]);
-    assert.match(HEADLESS_FOCUS_NOTICE, /tmux attach/);
+    assert.deepEqual(outcome.kind === 'none' ? outcome.reasons : [], [`hidden: ${HIDDEN_FOCUS_NOTICE}`]);
+    assert.match(HIDDEN_FOCUS_NOTICE, /tmux attach/);
     assert.equal(processes.ran.length + processes.ranHidden.length + processes.started.length, 0);
   });
 

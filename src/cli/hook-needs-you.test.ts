@@ -162,12 +162,12 @@ describe('runCli: hook needs-you-focus', () => {
     assert.deepEqual(processes.ranHidden.map((request) => request.env[FOCUS_TITLE_VAR]), ['[app] bravo', 'app-bravo']);
   });
 
-  it("focuses in the asking session's own launch terminal, and says how to watch one that runs headless (T5093)", async () => {
-    const kit = await team({}, { bravo: { terminal: 'headless' } });
+  it("focuses in the asking session's own launch terminal, and says how to watch one that runs in the hidden terminal (T5093)", async () => {
+    const kit = await team({}, { bravo: { terminal: 'hidden' } });
     await tabs(kit, ASKING);
     const processes = new FakeProcesses();
     const answer = answerOf(await focus(kit, 'bravo', processes));
     assert.deepEqual([processes.ran, processes.ranHidden], [[], []]);
-    assert.match(JSON.stringify(answer), /"kind":"none".*headless: a headless session has no window to bring forward: off Windows, watch it with tmux attach/);
+    assert.match(JSON.stringify(answer), /"kind":"none".*hidden: a hidden session has no window to bring forward: off Windows, watch it with tmux attach/);
   });
 });

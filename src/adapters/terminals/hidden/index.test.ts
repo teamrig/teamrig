@@ -5,11 +5,11 @@ import { terminalDeps } from '../../../testing/adapter-deps.ts';
 import { declaration } from './declaration.ts';
 import adapter from './index.ts';
 
-describe('the headless adapter', () => {
+describe('the hidden adapter', () => {
   it('declares a terminal built for the plugin API of this teamrig', () => {
     assert.deepEqual(terminalDeclarationProblems(declaration), []);
-    assert.equal(declaration.id, 'headless');
-    assert.equal(declaration.name, 'headless');
+    assert.equal(declaration.id, 'hidden');
+    assert.equal(declaration.name, 'hidden terminal');
     assert.equal(apiVersionNotice(declaration.apiVersion, API_VERSION), undefined);
   });
 

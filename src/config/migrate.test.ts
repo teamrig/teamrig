@@ -16,7 +16,7 @@ import {
   releaseName,
   RENAME_BLOCKED_TO_WAITING,
   RENAME_TIERS_TO_PRIORITIES,
-  RENAME_TO_DELIVERY, RENAME_TO_PLAIN_WORDS, RENAME_TO_PRIORITIES,
+  RENAME_TO_DELIVERY, RENAME_TO_PLAIN_WORDS, RENAME_TO_PRIORITIES, RENAME_HIDDEN_TERMINAL,
   type ConfigMigration,
 } from './migrate.ts';
 import { CONFIG_VERSION } from './types.ts';
@@ -380,6 +380,39 @@ describe('the shipped migrations', () => {
       assert.deepEqual(changes, 'focus' in config ? ['focus → priorities'] : [], JSON.stringify(config));
     }
     assert.equal(RENAME_TO_PRIORITIES.from, 10);
+  });
+
+  it('v11 to v12 names the terminal headless hidden, for the team and for each session, and keeps every other value (T7982)', () => {
+    const launch = { alpha: { terminal: 'headless', effort: 'high' }, bravo: { terminal: 'tmux' }, charlie: { model: 'opus' } };
+    const raw: JsonRecord = { configVersion: 11, open: { terminal: 'headless', teamWindow: true }, launch, custom: 'headless' };
+    assert.deepEqual(migrateConfig(raw, 12), {
+      kind: 'migrated',
+      fromVersion: 11,
+      version: 12,
+      config: {
+        configVersion: 12,
+        open: { terminal: 'hidden', teamWindow: true },
+        launch: { alpha: { terminal: 'hidden', effort: 'high' }, bravo: { terminal: 'tmux' }, charlie: { model: 'opus' } },
+        custom: 'headless',
+      },
+      changes: ['v11→v12: open.terminal: headless → hidden', 'v11→v12: launch.alpha.terminal: headless → hidden'],
+      firstRelease: RENAME_HIDDEN_TERMINAL.firstRelease,
+    });
+    assert.deepEqual(raw['open'], { terminal: 'headless', teamWindow: true }, 'the input is not mutated');
+    assert.equal(launch.alpha.terminal, 'headless', 'the input is not mutated');
+  });
+
+  it('v11 to v12 changes nothing but the version when no terminal is headless, a damaged entry left for the parse to flag', () => {
+    const configs: JsonRecord[] = [
+      {},
+      { open: 'headless', launch: 'headless' },
+      { open: { terminal: 'auto' }, launch: { alpha: { terminal: 'print' }, bravo: 'headless' } },
+      { launch: { headless: { effort: 'high' } }, terminal: 'headless' },
+    ];
+    for (const config of configs) {
+      assert.deepEqual(RENAME_HIDDEN_TERMINAL.apply(config), { config, changes: [] }, JSON.stringify(config));
+    }
+    assert.equal(RENAME_HIDDEN_TERMINAL.from, 11);
   });
 
   it('v7 to v8 renames the delivery keys into plain words, each in its place, and keeps every value', () => {

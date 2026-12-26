@@ -332,6 +332,46 @@ export const RENAME_TO_PRIORITIES: ConfigMigration = {
   apply: (config) => renameKeys(config, PRIORITIES_RENAMES, 10),
 };
 
+/** The terminal with no window, as version 11 named it and as version 12 does: a headless session has no terminal at all. */
+const TERMINAL_RENAME = { from: 'headless', to: 'hidden' } as const;
+
+/** `record` with its `terminal` renamed where it is the old name; every other key and value is kept in its place. */
+function renameTerminal(record: JsonRecord, path: string): MigrationStep {
+  if (record['terminal'] !== TERMINAL_RENAME.from) {
+    return { config: record, changes: [] };
+  }
+  return { config: { ...record, terminal: TERMINAL_RENAME.to }, changes: [`${path}.terminal: ${TERMINAL_RENAME.from} → ${TERMINAL_RENAME.to}`] };
+}
+
+/** v11 to v12: the terminal `headless` became `hidden` (T7982), in `open.terminal` and in each session's `launch` entry. */
+export const RENAME_HIDDEN_TERMINAL: ConfigMigration = {
+  from: 11,
+  firstRelease: NEXT_RELEASE,
+  apply: (config) => {
+    let next = config;
+    const changes: string[] = [];
+    const open = config['open'];
+    if (isRecord(open)) {
+      const step = renameTerminal(open, 'open');
+      changes.push(...step.changes);
+      next = { ...next, open: step.config };
+    }
+    const launch = config['launch'];
+    if (isRecord(launch)) {
+      const entries = Object.entries(launch).map(([id, entry]): [string, unknown] => {
+        if (!isRecord(entry)) {
+          return [id, entry];
+        }
+        const step = renameTerminal(entry, `launch.${id}`);
+        changes.push(...step.changes);
+        return [id, step.config];
+      });
+      next = { ...next, launch: Object.fromEntries(entries) };
+    }
+    return { config: changes.length === 0 ? config : next, changes };
+  },
+};
+
 /** The shipped chain, in order: each step reads `from` and produces `from + 1`. */
 export const CONFIG_MIGRATIONS: readonly ConfigMigration[] = [
   RENAME_TIERS_TO_PRIORITIES,
@@ -344,6 +384,7 @@ export const CONFIG_MIGRATIONS: readonly ConfigMigration[] = [
   DROP_ROLE_COMMENT,
   DROP_LARGE_WINDOW,
   RENAME_TO_PRIORITIES,
+  RENAME_HIDDEN_TERMINAL,
 ];
 
 /** The config format a release reads and writes: its version and the migration chain that reaches it. */

@@ -131,8 +131,8 @@ describe('ownLaunchOf', () => {
 
 describe('terminalOf', () => {
   it("is the session's own terminal, else the team's open.terminal, never one read off the prototype (T5093)", () => {
-    const config = testConfig({ open: { terminal: 'tmux' }, launch: { alpha: { terminal: 'headless' }, bravo: { effort: 'high' } } });
-    assert.equal(terminalOf(config, 'alpha'), 'headless');
+    const config = testConfig({ open: { terminal: 'tmux' }, launch: { alpha: { terminal: 'hidden' }, bravo: { effort: 'high' } } });
+    assert.equal(terminalOf(config, 'alpha'), 'hidden');
     assert.equal(terminalOf(config, 'bravo'), 'tmux');
     assert.equal(terminalOf(config, 'constructor'), 'tmux');
     assert.equal(terminalOf(testConfig(), 'alpha'), 'auto');
@@ -141,8 +141,8 @@ describe('terminalOf', () => {
 
 describe('isTerminalName', () => {
   it('takes every terminal teamrig opens and refuses any other name', () => {
-    assert.equal(isTerminalName('headless'), undefined);
-    assert.match(isTerminalName('xterm') ?? '', /^expected one of auto, tmux, .*, headless, print$/);
+    assert.equal(isTerminalName('hidden'), undefined);
+    assert.match(isTerminalName('xterm') ?? '', /^expected one of auto, tmux, .*, hidden, print$/);
   });
 });
 

@@ -26,7 +26,7 @@ describe('terminal-words-cli', () => {
   const sources = (): void => {
     repo.write(OPEN, "const inside = env['TMUX'];\nconst program = 'konsole';\n");
     repo.write(UI, "// only Windows Terminal names windows\nexport const help = 'a new Windows Terminal window';\n");
-    repo.write('src/core/neutral.ts', '/** tmux and iTerm2 both split. */\nexport const headless = true;\n');
+    repo.write('src/core/neutral.ts', '/** tmux and iTerm2 both split. */\nexport const hidden = true;\n');
     repo.write('src/adapters/terminals/tmux/port.ts', "export const program = 'tmux';\n");
     repo.write('src/composition/adapters.ts', "export const id = 'windows-terminal';\n");
     repo.write('src/open/pick.test.ts', "const program = 'tmux';\n");
@@ -36,7 +36,7 @@ describe('terminal-words-cli', () => {
   });
   afterEach(() => repo.remove());
 
-  it('passes counts at their baseline, reading only the code of the core files and never the headless word', () => {
+  it('passes counts at their baseline, reading only the code of the core files and never the hidden word', () => {
     sources();
     baseline([[OPEN, 2], [UI, 1]]);
     const result = check(['--list']);

@@ -93,7 +93,7 @@ export function launchModelKey(config: KitConfig, id: string): string {
 /**
  * The terminal a session opens in when no `--terminal` names one: its own `launch.<id>.terminal`, else the team's
  * `open.terminal`. Every path that opens or reopens a session reads it (open, a refresh restart, the idle pass's
- * reopen, a meeting's, a restore after a reboot), so a session that opted in to headless comes back headless.
+ * reopen, a meeting's, a restore after a reboot), so a session that opted in to the hidden terminal comes back in it.
  */
 export function terminalOf(config: KitConfig, id: string): TerminalChoice {
   return ownLaunchOf(config, id).terminal ?? config.open.terminal;
