@@ -1243,7 +1243,9 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       here into origin's default branch: REFUSED for a detached HEAD, the default branch, uncommitted
       changes, nothing new, a dependency change delivery.repos.<name>.dependencyGate holds and
       no dependencyCheck may clear or, where decisionRecordGate is on, a branch whose t<n> task has a
-      design note and that adds no decision record to docsFolder/decisions/, from
+      design note and that adds no decision record to docsFolder/decisions/, or, where docLinksGate is on,
+      a branch that changes code a docs page says it describes and leaves the page (a commit line
+      Docs-unchanged: <why> clears it), from
       delivery.schedule.queueCutoffUtc to midnight UTC and in the
       resetBlackoutHours before the weekly token reset; waits up to delivery.wait.maxMinutes for
       deploy freezes on its deploysOnPush targets and for the host lock (longer while its line moves), rebases, REFUSES

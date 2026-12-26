@@ -6,7 +6,7 @@ import { isRecord } from '../core/guards.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { PIPELINE_FREEZES_FILE } from '../delivery/pipeline-freezes.ts';
 import { parseRunRecord } from '../delivery/detached-runs.ts';
-import type { CommitStat } from '../push-guard/commit-size.ts';
+import type { CommitLog, CommitStat } from '../push-guard/commit-size.ts';
 import { passRecordPath } from '../push-guard/pass-record.ts';
 import { parkedDirOf, parseParked, PARKED_SUFFIX, type ParkedStep } from '../delivery/parked.ts';
 import { APP, CliHarness, HIDING_HOSTS, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
@@ -311,6 +311,40 @@ describe('teamrig merge with the decision record gate (T1869)', () => {
     git.paths = ['src/app.ts', RECORD];
     git.files.set(`mine:${RECORD}`, '# Feature\n');
     const merged = await kit.run(MERGE_RUN, { ...IN_WORKTREE, mergeGit: git, steps });
+    assert.equal(merged.code, EXIT.ok, merged.stdout.join('\n'));
+    assert.equal(steps.ran.length, 1);
+  });
+});
+
+describe('teamrig merge with the doc links gate (T4875)', () => {
+  const LINKED = { ...TEAM, delivery: { repos: { app: { mainCheckout: MAIN_CHECKOUT, deploysOnPush: [], docLinksGate: true } } } };
+  const PAGE = 'docs/app.md';
+  const PAGE_TEXT = '# The app\n\n<!-- describes: src/app.ts -->\n\nIt starts.\n';
+
+  /** A branch that changes src/app.ts, which the page describes, in one commit with this message body. */
+  function linkedWorld(body: string): World & { readonly commitLog: CommitLog } {
+    const made = world(LINKED);
+    made.git.files.set(`mine:${PAGE}`, PAGE_TEXT);
+    const commits: readonly CommitStat[] = [{ sha: 'mine', subject: 'Start sooner', body, files: [{ path: 'src/app.ts', added: 4, deleted: 1 }] }];
+    return { ...made, commitLog: { between: () => ({ kind: 'listed', commits }) } };
+  }
+
+  it('refuses a branch that changes code a page describes and leaves the page, then merges it once the branch changes the page', async () => {
+    const { kit, git, steps, commitLog } = linkedWorld('');
+    const held = await kit.run(MERGE_RUN, { ...IN_WORKTREE, mergeGit: git, steps, commitLog });
+    assert.equal(held.code, EXIT.refused, held.stderr.join('\n'));
+    assert.match(held.stdout.at(-1) ?? '', /^REFUSED feat changes code that these pages describe .*: docs\/app\.md:3 "The app" \(src\/app\.ts\)\. .*delivery\.repos\.app\.docLinksGate/);
+    assert.deepEqual(steps.ran, []);
+
+    git.paths = ['src/app.ts', PAGE];
+    const merged = await kit.run(MERGE_RUN, { ...IN_WORKTREE, mergeGit: git, steps, commitLog });
+    assert.equal(merged.code, EXIT.ok, merged.stdout.join('\n'));
+    assert.equal(steps.ran.length, 1);
+  });
+
+  it('merges a branch whose commit says why the page still holds', async () => {
+    const { kit, git, steps, commitLog } = linkedWorld('Docs-unchanged: the page names no timing');
+    const merged = await kit.run(MERGE_RUN, { ...IN_WORKTREE, mergeGit: git, steps, commitLog });
     assert.equal(merged.code, EXIT.ok, merged.stdout.join('\n'));
     assert.equal(steps.ran.length, 1);
   });

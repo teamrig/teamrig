@@ -9678,8 +9678,9 @@ The hooks and command its delivery.repos entry names start without the credentia
 Its old name, integrate, is refused with this one (exit 64).
 
 REFUSED (exit 2) before any change for a folder outside git, a detached HEAD, uncommitted changes, the default branch
-itself (or `main`, `master`), a branch with nothing that is not on origin already and, under `decisionRecordGate`, a
-branch whose task has a design note and no decision record (see Decision records below). Also from
+itself (or `main`, `master`), a branch with nothing that is not on origin already, under `decisionRecordGate` a
+branch whose task has a design note and no decision record (see Decision records below) and, under `docLinksGate`, a
+branch that changes code a docs page describes and leaves the page (see Doc links below). Also from
 `delivery.schedule.queueCutoffUtc` to midnight UTC, and in the `delivery.schedule.resetBlackoutHours` before
 the weekly token reset: the reset the status line last reported, else the one `budget.reset` sets (unset: no
 blackout). Also while a [pipeline freeze](#teamrig-pipeline-freeze) holds kind `merge`, or `deploy` for a repository
@@ -9712,6 +9713,8 @@ The repository is the entry of `delivery.repos` whose `mainCheckout` is this che
   relative folder is in the repository; an absolute one may be outside it, such as a separate docs repository.
 - `decisionRecordGate`: hold a branch whose task has a design note until the branch adds a decision record (see
   Decision records below). Off by default: each repository opts in.
+- `docLinksGate`: hold a branch that changes code a docs page says it describes until the branch changes the page too,
+  or a commit says why the page still holds (see Doc links below). Off by default: each repository opts in.
 - `worktreeFolder`: the folder `teamrig worktree add` makes each new worktree in, default `.claude/worktrees`; a
   relative folder is in the main checkout.
 - `worktreeSetup`: what `teamrig worktree add` runs in each new worktree, such as
@@ -9763,8 +9766,8 @@ inbox gets `merge <id> started: merge <branch>; log <path>` when it takes the ho
 `merge <id> died ...`; a push it was running keeps its ledger step open, as a killed merge's does.
 
 Exit 0 merged, 1 failed (FAILED and the reason; the branch is kept), 2 when the install check, the license check, the
-dependency check, the decision record gate, the owner-approval check, the review gate or a self-merge gate refused it, 75
-when the merge command waits. The install check runs after the rebase: the rebased `package-lock.json` names a package
+dependency check, the decision record gate, the doc links gate, the owner-approval check, the review gate or a
+self-merge gate refused it, 75 when the merge command waits. The install check runs after the rebase: the rebased `package-lock.json` names a package
 missing from the install the checkout's `node_modules` holds or links to, as a queued step's check reads it, so the push's
 checks would fail on it (a package at another version only prints a warning).
 
@@ -9839,6 +9842,36 @@ gate hold binds the base, the head and the tree, and an approval counts only for
 change merged under `gated` is one line in `merges.jsonl` in `delivery.dir`: route `self`, or `approved` with the
 gates it missed and who approved them. A merge the `merge` command left waiting writes its line on the run that finds
 it merged, dated that run, with the gates weighed before the command ran.
+
+Doc links (`docLinksGate`): a page goes stale when the code it describes changes and nobody opens the page. So a page
+says which code it describes, in a comment under a heading, which a reader of the page never sees:
+
+```markdown
+## The queue
+
+<!-- describes: src/queue/**, src/cli/queue.ts -->
+```
+
+The comment starts its line and holds file globs from the repository root, with commas between them; one with no slash
+matches at any depth. It may span lines. A comment in a fenced block, like the one above, or inside a sentence is no
+link. Any Markdown page of the repository may hold links, and a page with none is never held.
+
+Before the lock, `teamrig merge` reads what the branch changes since it left the default branch. A link whose code
+changed, on a page the branch did not change, is REFUSED with the page, the line, the heading and the changed files.
+Changed test files (`commits.testPatterns`) do not count. There are two ways out:
+
+- Change the page on the branch. A changed page answers for all its links, so read each section the change touches.
+- When every page named still holds, say why in a line of a commit message on the branch, `Docs-unchanged: <why>`. One
+  such line clears every page for the branch; one with no reason clears none.
+
+Link a section to the few files it describes: a wide glob such as `src/**` holds nearly every branch. The merge that
+finishes a waiting `merge` command skips the gate, which passed when that merge started.
+
+```text
+REFUSED t12-queue changes code that these pages describe and leaves the pages as they were: docs/queue.md:14 "The queue"
+(src/queue/line.ts). Update each page on the branch, or, when they all still hold, say why in a commit message line
+"Docs-unchanged: <why>"; delivery.repos.api.docLinksGate holds a branch until its pages are current
+```
 
 Decision records (`decisionRecordGate`): a design settled in a task's notes sits in its task folder, outside the
 repository, so a reader of the code never learns why it was built that way unless the design lands there too. Before
