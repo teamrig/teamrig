@@ -146,11 +146,9 @@ function commitShape(base: string): readonly LocalCheck[] {
  * The pre-push hook runs `teamrig secrets pushed` before them.
  */
 export function shortChecks(base: string, witnesses: readonly string[], buildChanged: boolean): readonly LocalCheck[] {
-  return [
-    ...commitChecks(base),
-    ...(witnesses.length === 0 ? [] : [{ name: 'CI witness specs', argv: ['node', '--test', ...witnesses], needs: witnesses }]),
-    ...(buildChanged ? [...BUILD, PLUGIN_TESTS] : []),
-  ];
+  const witness: readonly LocalCheck[] =
+    witnesses.length === 0 ? [] : [{ name: 'CI witness specs', argv: ['node', '--test', ...witnesses], needs: witnesses }];
+  return [...commitChecks(base), ...witness, ...(buildChanged ? [...BUILD, PLUGIN_TESTS] : [])];
 }
 
 /**
