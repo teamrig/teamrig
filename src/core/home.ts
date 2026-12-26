@@ -27,6 +27,11 @@ export const ENV = {
   /** The session `teamrig launch` runs Claude Code for: it starts Claude Code again after an automatic restart. */
   launched: 'TEAMRIG_LAUNCHED',
   /**
+   * The session a host program runs for with no tab, over the host's driver (src/ports/host/driver.ts): set for that
+   * program alone, its value the session's id, so a tab another session opens from it is still a tab.
+   */
+  headless: 'TEAMRIG_HEADLESS',
+  /**
    * How many times longer the kit's wall-clock limits on a child program run, 1 to 20 (time-limit.ts). The check sets
    * it for the specs it runs, so a loaded host slows them without failing them; unset, every limit is as written.
    */
@@ -40,6 +45,11 @@ export const ENV = {
 export const CONNECTOR_OFF_PREFIX = 'TEAMRIG_CONNECTOR_';
 
 export type Env = Readonly<Record<string, string | undefined>>;
+
+/** Whether the host program `env` is of runs session `id` with no tab. */
+export function runsHeadless(env: Env, id: string): boolean {
+  return env[ENV.headless] === id;
+}
 
 /**
  * The kit home is the machine root: each team keeps its config, rules and state in its own folder

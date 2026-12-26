@@ -54,6 +54,15 @@ describe('applyEvent', () => {
     assert.equal(entry.restoreAttempts, 0);
   });
 
+  it('keeps that a session runs with no tab, round-trips it, and drops it once the session runs in a tab (T7984)', () => {
+    const started = written(applyEvent(undefined, { kind: 'start' }, facts({ headless: true })));
+    assert.equal(started.headless, true);
+    assert.deepEqual(parseEntry(formatEntry(started)), started);
+    assert.equal('headless' in written(applyEvent(started, { kind: 'start' }, facts({ headless: false }))), false, 'resumed in a tab');
+    assert.equal('headless' in written(applyEvent(undefined, { kind: 'start' }, facts())), false, 'an event that does not say');
+    assert.deepEqual(parseEntry(formatEntry(started).replace(/"headless":\s*true/, '"headless":7')), written(applyEvent(undefined, { kind: 'start' }, facts())), 'a damaged mark reads as a tab');
+  });
+
   it('writes nothing for a first event that names no folder', () => {
     assert.deepEqual(applyEvent(undefined, { kind: 'ready' }, facts({ projectDir: undefined })), { kind: 'none' });
   });

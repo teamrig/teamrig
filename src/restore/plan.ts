@@ -106,6 +106,9 @@ export function placeByEntry(sessionPlaceOf: SessionLauncher['sessionPlaceOf']):
 
 export function judgeEntry(entry: RestoreEntry, facts: JudgeFacts): Judgement {
   const session = entry.hostSession;
+  if (entry.headless === true) {
+    return { verdict: 'discard', reason: 'runs with no tab, so what runs it resumes it' };
+  }
   const place = facts.placeOf(entry);
   if (place === 'elsewhere') {
     return { verdict: 'discard', reason: entry.entrypoint === undefined ? 'not a terminal session' : `not a terminal session (${entry.entrypoint})` };

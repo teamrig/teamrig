@@ -1,5 +1,5 @@
 import { errorMessage } from '../../core/guards.ts';
-import { KIT_NAME } from '../../core/home.ts';
+import { KIT_NAME, runsHeadless } from '../../core/home.ts';
 import { DEFAULT_HOST } from '../../composition/adapters.ts';
 import { modesText, type HostModes } from '../../open/host-modes.ts';
 import type { StartKind } from '../../ports/host/index.ts';
@@ -84,6 +84,7 @@ export async function recordSessionStart(
       ...(host === DEFAULT_HOST ? {} : { host }),
       // A resume of this host session sets them again (T6048); kept from its first start (T6500); none on a host that declares none.
       ...(modes === undefined ? {} : { modes }),
+      ...(runsHeadless(runtime.env, id) ? { headless: true } : {}),
     };
     await store.write(id, record);
     return unapplied === undefined ? RECORDED : { ...RECORDED, modes: unappliedModesText(id, hostNameOf(runtime), modes, unapplied) };

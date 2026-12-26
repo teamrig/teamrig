@@ -163,6 +163,13 @@ describe('judgeEntry', () => {
     assert.equal(judgeEntry(entry({ entrypoint: undefined }), facts()).verdict, 'restore');
   });
 
+  it('discards a session that ran with no tab, whatever place its host tells, and restores one marked as in a tab (T7984)', () => {
+    const reason = 'runs with no tab, so what runs it resumes it';
+    assert.deepEqual(judgeEntry(entry({ headless: true }), facts()), { verdict: 'discard', reason });
+    assert.deepEqual(judgeEntry(entry({ headless: true, entrypoint: 'sdk-ts' }), facts()), { verdict: 'discard', reason });
+    assert.equal(judgeEntry(entry({ headless: false }), facts()).verdict, 'restore');
+  });
+
   it("reads where a session ran by the host's own words, not Claude Code's", () => {
     const desk = facts({
       placeOf: placeByEntry(({ startedAs, sessionKind }) => (sessionKind === 'daemon' ? 'background' : startedAs === 'desk-term' ? 'tab' : startedAs === undefined ? undefined : 'elsewhere')),

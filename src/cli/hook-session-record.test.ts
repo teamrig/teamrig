@@ -58,6 +58,16 @@ describe('the SessionStart hook records where the session started', () => {
     assert.deepEqual(await store.read('alpha'), { claudePid: 6900, hostSession: CLEARED, at: '2030-01-08T10:01:00.000Z', modes: {} });
   });
 
+  it("records that the session runs with no tab, and not for a session that only inherited another one's mark (T7984)", async () => {
+    const kit = new CliHarness(TEAM);
+    const store = new SessionRecordStore(kit.files, { sessions: SESSIONS });
+    contextOf(await kit.run(['hook', 'session-start'], { env: { ...AS_ALPHA, TEAMRIG_HEADLESS: 'alpha' }, stdin: start('startup'), sessionProcesses: UNDER_CLAUDE() }));
+    assert.equal((await store.read('alpha'))?.headless, true);
+    kit.clock.advance(60_000);
+    contextOf(await kit.run(['hook', 'session-start'], { env: { ...AS_ALPHA, TEAMRIG_HEADLESS: 'lead' }, stdin: start('clear', CLEARED), sessionProcesses: UNDER_CLAUDE() }));
+    assert.deepEqual(await store.read('alpha'), { claudePid: 6900, hostSession: CLEARED, at: '2030-01-08T10:01:00.000Z', modes: {} });
+  });
+
   it('records the host modes the session runs in, a blank one as none, and none on a host that declares none (T6048)', async () => {
     const kit = new CliHarness(TEAM);
     const store = new SessionRecordStore(kit.files, { sessions: SESSIONS });

@@ -43,6 +43,11 @@ export interface SessionRecord {
    * then keeps its own environment. A damaged one reads as absent, never damaging the record.
    */
   readonly modes?: HostModes;
+  /**
+   * True for a session that runs with no tab, over the host's driver (`ENV.headless`, T7984): no close or reopen of a tab
+   * is for it. Absent for a session in a tab, and in a record written before the hook kept it.
+   */
+  readonly headless?: boolean;
 }
 
 /** A record file's content; undefined when it is damaged or from a format this code does not read. */
@@ -74,6 +79,7 @@ export function parseSessionRecord(text: string): SessionRecord | undefined {
     ...(transcript === undefined ? {} : { transcript }),
     ...(host === undefined ? {} : { host }),
     ...(modes === undefined ? {} : { modes }),
+    ...(record['headless'] === true ? { headless: true } : {}),
   };
 }
 

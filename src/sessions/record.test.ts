@@ -53,6 +53,15 @@ describe('parseSessionRecord', () => {
     }
   });
 
+  it('reads that a session runs with no tab, and any other value as a tab, keeping the record (T7984)', () => {
+    const headless: SessionRecord = { ...RECORD, headless: true };
+    assert.deepEqual(parseSessionRecord(formatSessionRecord(headless)), headless);
+    const line = (value: unknown): string => JSON.stringify({ v: 1, claudePid: 6900, claudeSession: 'claude-1', at: RECORD.at, headless: value });
+    for (const other of [false, 'yes', 1, null]) {
+      assert.deepEqual(parseSessionRecord(line(other)), RECORD, JSON.stringify(other));
+    }
+  });
+
   it('writes a record as the very line every installed teamrig reads (T4762)', () => {
     // The record's own keys are spread into the line, so a renamed property renames the key on disk: this line may
     // change only in the commit that raises the written format.

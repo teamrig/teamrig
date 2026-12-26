@@ -70,6 +70,11 @@ export interface RestoreEntry {
    */
   readonly modes?: HostModes | undefined;
   /**
+   * True while the session runs with no tab, over the host's driver (`ENV.headless`, T7984), as its last event told: what
+   * runs it resumes it, so a restore opens no tab for it. Left out for a session in a tab.
+   */
+  readonly headless?: boolean | undefined;
+  /**
    * When the owner last prompted in this tab: a prompt teamrig did not submit (src/restore/prompt-marks.ts). `meeting
    * end` reads it with `lastPromptByKit` (#921). Optional, as an entry written before it has none.
    */
@@ -128,6 +133,8 @@ export interface TrackFacts {
   readonly host?: string | undefined;
   /** The host's mode variables the session runs with; undefined for a host that declares none, or a resume that cannot tell them. */
   readonly modes?: HostModes | undefined;
+  /** Whether the session runs with no tab; left out, it does not. */
+  readonly headless?: boolean | undefined;
   /** Which modes a resumed or compacted session of the host runs in (the host port's `childEnv.modesOnResume`); left out, `environment`. */
   readonly modesOnResume?: ModesOnResume | undefined;
 }
@@ -159,6 +166,11 @@ function eventModes(existing: RestoreEntry | undefined, event: TrackEvent, facts
     return existing.modes;
   }
   return event.kind === 'start' ? facts.modes : undefined;
+}
+
+/** The entry's `headless` field, left out for a session in a tab. */
+function headlessOf(headless: boolean | undefined): Pick<RestoreEntry, 'headless'> {
+  return headless === true ? { headless } : {};
 }
 
 /** `entry` with its failed turn's state, left out when there is none. */
@@ -223,6 +235,8 @@ export function applyEvent(existing: RestoreEntry | undefined, event: TrackEvent
     endReason: undefined,
     ...hostOf(facts.host ?? existing?.host),
     ...entryModes(eventModes(existing, event, facts)),
+    // Each event's own environment tells it: a session resumed in a tab is in one from its start on.
+    ...headlessOf(facts.headless),
   }, prompts.ownerPromptAt, prompts.lastPromptByKit);
   const kept = existing?.apiError;
   switch (event.kind) {
@@ -275,6 +289,7 @@ export function entryRecord(entry: RestoreEntry): EntryFields {
     endReason: entry.endReason,
     host: entry.host,
     modes: entry.modes,
+    headless: entry.headless,
     apiError: apiError === undefined ? undefined : { code: apiError.code, failedAt: isoOf(apiError.failedAt), retries: apiError.retries, retriedAt: isoOf(apiError.retriedAt) },
     ownerPromptAt: isoOf(entry.ownerPromptAt),
     lastPromptByKit: entry.lastPromptByKit,
@@ -389,6 +404,7 @@ export function entryOfRecord(record: JsonRecord): RestoreEntry | undefined {
     ...hostOf(host),
     // A damaged one costs only the modes: the restore after a reboot still needs the entry.
     ...entryModes(hostModesField(record['modes'])),
+    ...headlessOf(record['headless'] === true),
   };
   // A damaged prompt stamp never skips the entry, which the restore needs: it reads as no stamp.
   const ownerPromptAt = instantField(record, 'ownerPromptAt') ?? undefined;

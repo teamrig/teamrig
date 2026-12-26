@@ -84,6 +84,15 @@ describe('sessionCredentialFree', () => {
   });
 });
 
+describe('a session opened from one that runs with no tab (T7984)', () => {
+  const opener = { PATH: '/bin', TEAMRIG_SESSION: 'api', TEAMRIG_HEADLESS: 'api' };
+
+  it("takes no mark of it, in a team's session, the same one's too, or in a session outside any team", () => {
+    assert.deepEqual(sessionEnv(opener, IDENTITY, 'linux', SHIPPED_BIN, { session: HOST_SESSION }), { PATH: '/bin', TEAMRIG_SESSION: 'api', TEAMRIG_TEAM: 'shop' });
+    assert.deepEqual(plainSessionEnv(opener, undefined, 'linux', SHIPPED_BIN, { session: HOST_SESSION }), { PATH: '/bin' });
+  });
+});
+
 describe('plainSessionEnv', () => {
   it("drops the opener's host and teamrig session variables and keeps the rest", () => {
     const env = plainSessionEnv({ PATH: '/bin', TEAMRIG_SESSION: 'lead', TEAMRIG_TEAM: 'shop', TEAMRIG_LAUNCHED: 'lead', TEAMRIG_HOME: '/kit', AGENT_RUN: '1', AGENT_EFFORT: 'high' }, undefined, 'linux', SHIPPED_BIN, { session: HOST_SESSION });

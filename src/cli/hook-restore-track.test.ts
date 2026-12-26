@@ -162,6 +162,20 @@ describe('hook restore-track', () => {
     assert.equal('host' in entry, false);
   });
 
+  it("records that the session runs with no tab, and not for one that only inherited another one's mark or is no team's (T7984)", async () => {
+    const stdin = payload('SessionStart', { source: 'startup' });
+    const tracked = async (env: Env): Promise<boolean | undefined> => {
+      const kit = new CliHarness(TEAM);
+      await kit.run(['hook', 'restore-track'], { stdin, env, sessionProcesses: new FakeSessionProcesses(7000) });
+      const entry = await entryOf(kit);
+      assert.ok(entry !== undefined);
+      return entry.headless;
+    };
+    assert.equal(await tracked({ ...LAUNCHED, TEAMRIG_HEADLESS: 'alpha' }), true);
+    assert.equal(await tracked({ ...LAUNCHED, TEAMRIG_HEADLESS: 'another' }), undefined);
+    assert.equal(await tracked({ TEAMRIG_HEADLESS: 'alpha' }), undefined);
+  });
+
   it('records the host program above the shell a host runs its hooks in, at the start, and keeps it through later events (T6195)', async () => {
     const kit = new CliHarness();
     const host = hostHooking('shell', 'codex');

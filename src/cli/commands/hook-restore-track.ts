@@ -1,4 +1,4 @@
-import { ENV, resolveKitHome } from '../../core/home.ts';
+import { ENV, resolveKitHome, runsHeadless } from '../../core/home.ts';
 import { ID_PATTERN } from '../../core/ids.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import { INBOX_ADD_LAUNCHER_SCRIPT, inboxAddLauncherPath } from '../../inbox/host-launcher.ts';
@@ -394,6 +394,7 @@ export async function trackRestore(hook: HookEvent, runtime: CliRuntime): Promis
   const host = hostIdOf(runtime);
   // A resume of a host session no entry holds runs in modes this environment cannot tell (T6500): none is recorded.
   const { modes } = hostStartModesOf(runtime, reported.kind === 'start' ? hook.start : undefined, undefined);
+  const session = envId(runtime, ENV.session);
   const facts: TrackFacts = {
     hostSession,
     at: runtime.clock.now(),
@@ -406,7 +407,8 @@ export async function trackRestore(hook: HookEvent, runtime: CliRuntime): Promis
     // the machine's processes: an event naming none keeps the entry's pid.
     pid: reported.kind === 'start' ? await hookSession(runtime) : hookParentSession(runtime),
     team: envId(runtime, ENV.team),
-    session: envId(runtime, ENV.session),
+    session,
+    headless: session !== undefined && runsHeadless(runtime.env, session),
     // So a restore reopens it in the host it ran in; the default host is left out, as in the session's record.
     ...(host === DEFAULT_HOST ? {} : { host }),
     // So a restore resumes it in the modes it ran in (T6048), whatever the restoring command's environment.

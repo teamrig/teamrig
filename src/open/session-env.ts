@@ -5,8 +5,8 @@ import { envKey, pathList } from '../core/path-search.ts';
 /** Whether a PATH folder is a plugin install's `bin` folder in the host's cache (the host's plugin port answers). */
 export type CacheBinTest = (folder: string) => boolean;
 
-/** Variables that make Claude Code a teamrig session: its id, its team, and that `launch` runs it. */
-const TEAMRIG_SESSION_VARIABLES: readonly string[] = [ENV.session, ENV.team, ENV.launched];
+/** Variables that make Claude Code a teamrig session: its id, its team, and what runs it, `launch` or a driver with no tab. */
+const TEAMRIG_SESSION_VARIABLES: readonly string[] = [ENV.session, ENV.team, ENV.launched, ENV.headless];
 
 /** `env` without the variables `names` lists, names compared without case, as Windows reads them. */
 function withoutVariables(env: Env, names: readonly string[]): Env {
@@ -44,11 +44,12 @@ export interface SessionIdentity {
  * it is, and the opener's own plugin `bin` folders and `host` variables left out (`launchEnvOf`): those a host sets
  * for a session's own tools (the host port's `childEnv.session`), which would make the new session look nested in the
  * opener's and let it reach what the host keeps for that one, and, from a tool run, those that keep its output plain
- * (`childEnv.toolOutput`), which would draw the new session without color (T7479).
+ * (`childEnv.toolOutput`), which would draw the new session without color (T7479). An opener with no tab leaves its mark
+ * out too (`ENV.headless`): only what starts a session with no tab sets it.
  */
 export function sessionEnv(env: Env, identity: SessionIdentity, platform: NodeJS.Platform, isCacheBin: CacheBinTest, host: HostVariables): Env {
   return {
-    ...launchEnvOf(withoutPluginBins(env, platform, isCacheBin), host),
+    ...withoutVariables(launchEnvOf(withoutPluginBins(env, platform, isCacheBin), host), [ENV.headless]),
     [ENV.session]: identity.id,
     [ENV.team]: identity.team,
     ...(identity.home === undefined ? {} : { [ENV.home]: identity.home }),
