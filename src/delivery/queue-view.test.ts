@@ -137,6 +137,21 @@ describe('queueView', () => {
     );
   });
 
+  it('gives a step whose ticket names no run its own purpose and no run, log or team where its process runs several (T7764)', () => {
+    const runs: DetachedRunRecord[] = [RUN_RECORD, { ...RUN_RECORD, id: 'run-2', team: 'web', what: 'merge b', log: 'C:\\kit\\detached\\run-2.log' }, { ...RUN_RECORD, id: 'run-3', what: 'merge c' }];
+    const first: LockWaiter = { id: 'w1', pid: 4242, session: 'alpha', purpose: 'merge app', arrivedAt: '2030-01-08T10:00:00.000Z', expiresAt: '2030-01-08T11:00:00.000Z', request: request() };
+    const second: LockWaiter = { ...first, id: 'w2', session: 'beta', purpose: 'heavy: T8 merge', request: request({ task: 'T8' }) };
+    const view = queueView(input({ shares: [share({ purpose: 'merge site' })], line: [first, second], runs }));
+    assert.deepEqual(
+      [...view.running, ...view.waiting].map((step) => [step.id, step.what, step.team, step.run, step.log]),
+      [
+        ['t1', 'merge site', null, null, null],
+        ['w1', 'merge app', null, null, null],
+        ['w2', 'T8 merge', null, null, null],
+      ],
+    );
+  });
+
   it("shows the ended steps and refusals newest first, each step's outcome and its log's last end line (T3364)", () => {
     const refusal: RefusalRecord = { type: 'refusal', id: 'r1', session: 'beta', what: 'T9 build', kind: 'build', task: 'T9', priority: 2, run: 'run-r', queuedAt: '2030-01-08T09:00:00.000Z', endedAt: '2030-01-08T09:58:00.000Z', outcome: 'timedOut', reason: 'host lock still held', lastWait: { cause: 'lock', text: 'the host lock' } };
     const ledger: LedgerRecord[] = [

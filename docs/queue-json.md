@@ -47,8 +47,8 @@ Each entry of the three lists has these fields:
 | `priority` | that task's priority (0 is p0), or null |
 | `kind` | `build`, `test`, `lint`, `push`, `merge`, `deploy`, `ship` or `other` |
 | `what` | its `--what` |
-| `run` | the detached run it runs in (`--detach`), or null for a step run in a tab |
-| `log` | that run's log, with forward slashes, or null |
+| `run` | the detached run it runs in (`--detach`), or null for a step run in a tab, and for a step from an older teamrig that did not record its run when its process runs several |
+| `log` | that run's log, with forward slashes, or null when `run` is null |
 | `merge` | for a merge, its last read of its pull request's checks ([below](#a-merges-checks)); else null |
 
 ## Running
