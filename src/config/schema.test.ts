@@ -207,6 +207,7 @@ const LIMIT_PATHS: { readonly [Name in keyof typeof CONFIG_LIMITS]: string } = {
   repliesTargetHours: 'replies.targetHours.security',
   repliesActiveDays: 'replies.activeDays',
   repliesContributors: 'replies.contributors',
+  linkedWorkExemptAuthors: 'linkedWork.exemptAuthors',
   meetingBeforeMinutes: 'meetingNotices.beforeMinutes',
   meetingMissedMinutes: 'meetingNotices.missedAfterMinutes',
   wakePriority: 'wake.priority',

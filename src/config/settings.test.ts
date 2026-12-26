@@ -325,6 +325,8 @@ describe('settingRows over the shipped schema', async () => {
       ['register.secretPatterns', 'permissions'],
       ['skills.forbidFrontmatter', 'permissions'],
       ['commits.gate', 'permissions'],
+      ['linkedWork.mode', 'permissions'],
+      ['linkedWork.exemptAuthors', 'permissions'],
       ['hiring.policy', 'budget'],
     ]);
     for (const [path, gate] of gates) {

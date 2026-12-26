@@ -141,6 +141,7 @@ export const CONFIG_LIMITS = {
   repliesTargetHours: { min: 1, max: 720 },
   repliesActiveDays: { min: 1, max: 365 },
   repliesContributors: { maxItems: 100, maxLength: 128 },
+  linkedWorkExemptAuthors: { maxItems: 20, maxLength: 128 },
   queueLockTtlMinutes: { min: 11, max: 1440 },
   queueMaxRunMinutes: { min: 1, max: 1430 },
   queueSmallMaxRunMinutes: { min: 1, max: 1430 },
@@ -238,6 +239,9 @@ export const NODE_MODULE_PATTERN = /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/;
 
 /** A word inside a receiver's name that marks a key-value client (`dbWriteGuard.clientReceivers`): `cache`. */
 export const CLIENT_RECEIVER_PATTERN = /^[A-Za-z_$][\w$]*$/;
+
+/** The longest `linkedWork.pattern`: an item id's form is short, and a bound keeps its matching cheap. */
+export const LINKED_WORK_PATTERN_MAX_LENGTH = 200;
 
 /** The longest `budget.account` name, on one line. */
 export const BUDGET_ACCOUNT_MAX_LENGTH = 100;

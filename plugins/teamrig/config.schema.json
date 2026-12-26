@@ -3050,6 +3050,41 @@
         }
       }
     },
+    "linkedWork": {
+      "description": "Linked work: every change that reaches a main branch names a work item of the team's tracker. The owner's block: every value but refuse weakens a gate, so teamrig config set never writes it.",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "description": "What the gate does to a change that names no work item: refuse it, let it through with a warning, or nothing. Unset: warn. A value no reader knows reads as refuse.",
+          "type": "string",
+          "enum": ["refuse", "warn", "off"]
+        },
+        "tracker": {
+          "description": "Where a change's work item lives: register (a task of the team's register), pattern (an id the pattern matches, never read live) or a tracker connector's id (an issue read live through it): github, or any id with a section under connectors, such as jira. The words register and pattern win over a connector of that id. Unset: register, or github when github.repos is set. Any other value reads as that default.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+          "default": "register"
+        },
+        "pattern": {
+          "description": "With tracker pattern, and required there: an item id's form as a regular expression, matched whole, such as [A-Z]+-\\d+ for a tracker teamrig has no connector to. Set with another tracker, it is a config issue.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "link": {
+          "description": "With tracker pattern only: the link an item id turns into in teamrig's text, holding {id} exactly once, such as https://tracker.example/browse/{id}.",
+          "type": "string",
+          "minLength": 1
+        },
+        "exemptAuthors": {
+          "description": "Pull request authors the gate passes, as their code host's logins; a GitHub bot's ends in [bot]. A set list replaces the default, so an empty list exempts no one.",
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "string", "pattern": "^\\S+$", "maxLength": 128 },
+          "default": ["dependabot[bot]", "renovate[bot]"]
+        }
+      }
+    },
     "paths": {
       "description": "Folders moved from their defaults; a relative path is resolved against the team's folder (<kit home>/teams/<team>). Unset, state and inbox stay under the team's folder and skills is the skills folder of Claude Code's folder ($CLAUDE_CONFIG_DIR, else ~/.claude).",
       "type": "object",
