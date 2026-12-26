@@ -1,11 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import type { HostLockInfo, HostShare } from '../delivery/host-lock.ts';
+import type { HostLockInfo, HostShare, TicketRequest } from '../delivery/host-lock.ts';
+import { lineFrontPath, LineFrontStore } from '../delivery/line-front-store.ts';
 import { KIT_VERSION } from '../core/version.ts';
-import { CliHarness, CLI_PID, KIT, TEAM } from '../testing/cli-harness.ts';
+import { CliHarness, CLI_PID, KIT, TEAM, TEAM_HOME } from '../testing/cli-harness.ts';
 import { FakeSessionProcesses } from '../testing/fake-session-processes.ts';
 import { waiterAhead } from '../testing/held-lock.ts';
+import { lineRequests } from '../testing/line-tickets.ts';
 import { EXIT } from './runtime.ts';
 
 const LOCK = join(KIT, 'host.lock');
@@ -100,6 +102,33 @@ describe('teamrig step-away and step-back', () => {
     const stopped = await withdrawn.run(['step-back'], { sessionProcesses: busy(), env: UNDER, sleep });
     assert.deepEqual([stopped.code, stopped.stdout.at(-1)], [1, "WITHDRAWN from the host lock's line (teamrig withdraw): its host share stays set aside"]);
     assert.deepEqual(await withdrawn.files.list(AWAY), ['m1.json']);
+  });
+
+  it('a step taking back its share reads a front put after it was set aside', async () => {
+    const HOLDER = 7001;
+    const held: HostLockInfo = { id: 'h1', pid: HOLDER, session: 'po', purpose: 'heavy: build', kit: KIT_VERSION, acquiredAt: '2030-01-08T09:50:00.000Z', expiresAt: '2030-01-08T12:20:00.000Z' };
+    const kit = new CliHarness({ ...TEAM, delivery: { queue: { waitMinutes: 1 }, wait: { pollSeconds: 30 } } });
+    const added = await kit.run(['add', '--title', 'Ship the merge', '--description', 'what and why', '--priority', 'p2', '--class', 'Maintenance', '--session', 'alpha']);
+    assert.equal(added.code, EXIT.ok, added.stderr.join('\n'));
+    const REQUEST: TicketRequest = { kind: 'merge', task: 'T1', priority: 2, class: 'Maintenance', classPct: 25, needMb: 4096, heavy: true, exclusive: false };
+    await kit.files.write(LOCK, JSON.stringify(held));
+    await kit.files.write(join(AWAY, 'm1.json'), JSON.stringify({ ...MERGE, request: REQUEST }));
+    const front = new LineFrontStore(kit.files, lineFrontPath(join(TEAM_HOME, 'state')));
+    const LATER = '2030-01-08T10:05:00.000Z';
+    const seen: (string | undefined)[] = [];
+    const sleep = async (ms: number): Promise<void> => {
+      for (const request of await lineRequests(kit.files, LOCK)) {
+        const frontAt = typeof request === 'object' && request !== null && 'frontAt' in request ? request.frontAt : undefined;
+        seen.push(typeof frontAt === 'string' ? frontAt : undefined);
+      }
+      if (seen.length === 1) {
+        await front.put({ task: 'T1', at: LATER, by: 'lead' });
+      }
+      await kit.clock.sleep(ms);
+    };
+    const back = await kit.run(['step-back'], { sessionProcesses: running().add({ pid: HOLDER, parentPid: 1, name: 'node', commandLine: 'node cli.ts queue' }), env: UNDER, sleep });
+    assert.equal(back.code, EXIT.failed, 'the lock stays held past the wait');
+    assert.deepEqual([seen.length > 1, seen[0], seen.at(-1)], [true, undefined, LATER], 'fronted at its next read of the register');
   });
 
   it('is refused outside a queued step', async () => {
