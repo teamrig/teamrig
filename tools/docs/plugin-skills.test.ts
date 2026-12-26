@@ -215,8 +215,23 @@ describe('the regression-check skill', () => {
       'Each AI CLI',
       'Other teams and users',
       'Config defaults',
+      'The machine it runs on',
     ]) {
       assert.ok(skill.includes(`   - **${row}**`), row);
+    }
+  });
+
+  it('asks for the running cost a change adds, as the approval does: what it starts, and what bounds it', () => {
+    const lineOf = (text: string, start: string): string => {
+      const from = text.indexOf(start);
+      assert.notEqual(from, -1, start);
+      return (text.slice(from).split(/\n\s*(?:- |\d\. )/u)[0] ?? '').replace(/\s+/gu, ' ');
+    };
+    const approvals = read(`${SKILLS}/approvals/SKILL.md`);
+    for (const line of [lineOf(skill, '- **The machine it runs on**'), lineOf(approvals, '- Its running cost is bounded')]) {
+      for (const asked of ['long-lived process', 'started per event', 'a poll', 'runs often', 'single instance', 'while idle']) {
+        assert.ok(line.includes(asked), `${asked}: ${line}`);
+      }
     }
   });
 

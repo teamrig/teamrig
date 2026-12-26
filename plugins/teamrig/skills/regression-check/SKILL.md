@@ -27,6 +27,9 @@ one-line reason why none is needed.
    - **Each AI CLI** the project supports: say per CLI whether it is needed, covered or not applicable.
    - **Other teams and users**: who runs it with other settings, data or habits than yours.
    - **Config defaults**: a user who never set the setting gets the default; a user who set it keeps their value.
+   - **The machine it runs on**: a long-lived process, a process started per event, a poll or work on a path that runs
+     often. For each one the change adds, say what keeps it to a single instance, what bounds it, and that it does
+     nothing while idle.
 3. **Say what could break for each.** Per row, the concrete failure: what the caller sees, which file is wrong,
    which step fails. "Nothing" is an answer only with the reason (the caller ignores that field, the path is
    unchanged).

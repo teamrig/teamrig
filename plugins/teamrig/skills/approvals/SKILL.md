@@ -50,6 +50,9 @@ when every line holds:
   section names signed there. A gap is declined, naming the missing test or proof.
 - A changed threshold, limit or trigger can still fire: ask "can this still fire?" and want a test of it firing in
   the real flow, through whatever resets its count (a compaction, a context refresh, a restart), not only the comparison.
+- Its running cost is bounded: ask whether it adds a long-lived process, a process started per event, a poll or work
+  on a path that runs often. Each one it adds runs as a single instance, has a limit, and does nothing while idle,
+  with a test or a measurement that shows it. One with neither is declined, asking for it.
 - One logical change per commit, each within the size rule or with a `Large-commit:` reason [commits].
 - No unaudited dependency change: a changed manifest or lockfile names the exact versions it resolves and the
   advisories checked.
