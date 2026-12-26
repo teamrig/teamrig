@@ -1,11 +1,6 @@
 import { runsOf, type ProgramRun, type ProgramsContext } from '../package-guard/programs.ts';
 import { recordProseWords } from '../push-guard/record-commands.ts';
-import { isStaticWord, parseShell, type ShellWord } from '../push-guard/tokenizer.ts';
-
-/** True when the word's text is its value: bash's quotes and expansions read, any other shell's only known part. */
-function isPlain(word: ShellWord, run: ProgramRun): boolean {
-  return run.dialect === 'bash' ? isStaticWord(word) : !word.dynamic;
-}
+import { isKnownWord, parseShell, type ShellWord } from '../push-guard/tokenizer.ts';
 
 /**
  * The prose words of a run of a teamrig record command, or undefined when the run is none: the program must be a bare
@@ -13,7 +8,7 @@ function isPlain(word: ShellWord, run: ProgramRun): boolean {
  * every word known before it runs, so `"$(git push)"` in a note stays a substitution the line runs.
  */
 export function recordProseOf(run: ProgramRun): ReadonlySet<ShellWord> | undefined {
-  if (run.program.text !== 'teamrig' || run.packageRunner !== undefined || run.stdinArgs || !run.args.every((word) => isPlain(word, run))) {
+  if (run.program.text !== 'teamrig' || run.packageRunner !== undefined || run.stdinArgs || !run.args.every((word) => isKnownWord(word, run.dialect))) {
     return undefined;
   }
   return recordProseWords(run.args);

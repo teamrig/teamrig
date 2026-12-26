@@ -1,7 +1,7 @@
 import { runGit } from '../core/git-run.ts';
 import { SHIP_TOKEN, TOKEN_PREFIX } from '../issues/token-names.ts';
 import type { LineRuns, ProgramRun } from '../package-guard/programs.ts';
-import { isStaticWord, type ShellWord } from '../push-guard/tokenizer.ts';
+import { isKnownWord, type ShellWord } from '../push-guard/tokenizer.ts';
 import type { SecretFinding } from './findings.ts';
 
 /** A way a shell line reads a saved credential, and how the refusal names it. */
@@ -122,7 +122,7 @@ function optionsEnd(args: readonly string[], at: number, options: Options, until
  * the allow-list could not read it), and every option on either side of the subcommand is on its allow-list above.
  */
 function repoSearch(run: ProgramRun): boolean {
-  const plain = run.dialect === 'bash' ? isStaticWord : (arg: ShellWord): boolean => !arg.dynamic;
+  const plain = (word: ShellWord): boolean => isKnownWord(word, run.dialect);
   if (run.program.text !== 'git' || run.stdinArgs || !run.args.every(plain)) return false;
   const args = run.args.map((arg) => arg.text);
   const at = optionsEnd(args, 0, GIT_OPTIONS, false);
@@ -201,7 +201,7 @@ const FIND_ACTIONS: ReadonlySet<string> = new Set(['-exec', '-execdir', '-ok', '
  */
 function listsOnly(run: ProgramRun): boolean {
   if (repoSearch(run)) return true;
-  const plain = run.dialect === 'bash' ? isStaticWord : (arg: ShellWord): boolean => !arg.dynamic;
+  const plain = (word: ShellWord): boolean => isKnownWord(word, run.dialect);
   const program = run.program.text.toLowerCase();
   if (!LISTERS.has(program) || !plain(run.program) || run.packageRunner !== undefined || run.stdinArgs || !run.args.every(plain)) return false;
   return program !== 'find' || !run.args.some((arg) => FIND_ACTIONS.has(arg.text));
@@ -244,7 +244,7 @@ const RECORD_COMMANDS: ReadonlySet<string> = new Set(['add', 'set', 'update', 'a
  * expanded by the shell (`"$(gh auth token)"` runs a program, which the walker reads as its own run).
  */
 function writesTextOnly(run: ProgramRun): boolean {
-  const plain = run.dialect === 'bash' ? isStaticWord : (arg: ShellWord): boolean => !arg.dynamic;
+  const plain = (word: ShellWord): boolean => isKnownWord(word, run.dialect);
   if (!plain(run.program) || run.packageRunner !== undefined || run.stdinArgs || !run.args.every(plain)) return false;
   const program = run.program.text.toLowerCase();
   if (program === 'cat') return run.args.length === 0;

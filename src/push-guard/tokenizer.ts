@@ -562,6 +562,11 @@ export function isStaticWord(word: ShellWord): boolean {
   return !word.dynamic && word.parts !== undefined && word.parts.every((part) => part.kind === 'text' && (part.quoted || !EXPANDS.test(part.text)));
 }
 
+/** True when the word's text is its value: bash's quotes and expansions read, any other shell's only known part. */
+export function isKnownWord(word: ShellWord, dialect: ShellDialect): boolean {
+  return dialect === 'bash' ? isStaticWord(word) : !word.dynamic;
+}
+
 /** Characters bash reads as a glob in unquoted text. */
 const GLOB = /[*?[]/;
 

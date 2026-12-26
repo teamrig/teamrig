@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { globs, isStaticWord, parseHeldText, parseShell, type ShellDialect, type ShellWord } from './tokenizer.ts';
+import { globs, isKnownWord, isStaticWord, parseHeldText, parseShell, type ShellDialect, type ShellWord } from './tokenizer.ts';
 
 const show = (word: ShellWord): string => (word.dynamic ? `~${word.text}` : word.text);
 
@@ -718,6 +718,20 @@ describe('isStaticWord', () => {
   it('refuses a word only known when it runs, or unquoted text bash expands', () => {
     assert.deepEqual(statics('echo $B "$B" $(x) {a,b} *.ts a?b [ab] ~/x'), [true, false, false, false, false, false, false, false, false]);
     assert.equal(isStaticWord({ text: 'a', dynamic: false }), false);
+  });
+});
+
+describe('isKnownWord', () => {
+  /** Each word of the line's own command, as `dialect` reads it. */
+  const known = (line: string, dialect: ShellDialect): boolean[] =>
+    (parseShell(line, dialect).commands.at(-1)?.words ?? []).map((word) => isKnownWord(word, dialect));
+
+  it('holds a bash word to its quotes and expansions', () => {
+    assert.deepEqual(known(`echo a "b*" c* {a,b} $B`, 'bash'), [true, true, true, false, false, false]);
+  });
+
+  it('takes any word of another shell that is known before the line runs, a glob as written', () => {
+    assert.deepEqual(known('echo a c* $B', 'powershell'), [true, true, true, false]);
   });
 });
 

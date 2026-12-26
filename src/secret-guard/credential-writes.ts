@@ -1,5 +1,5 @@
 import type { LineRuns, ProgramRun } from '../package-guard/programs.ts';
-import { isStaticWord, type ShellWord } from '../push-guard/tokenizer.ts';
+import { isKnownWord } from '../push-guard/tokenizer.ts';
 import { onlyListings } from './credential-reads.ts';
 import type { SecretFinding } from './findings.ts';
 
@@ -59,11 +59,6 @@ const SCRIPT_WRITE_COMMANDS: readonly StoreWrite[] = [
 /** The store programs whose every run with a word only known when it runs may write: the word may be `/delete:x`. */
 const STORE_PROGRAMS = /^(?:vaultcmd|security|secret-tool|keyring|git-credential-[\w-]+)$/i;
 
-/** True when the shell writes `word` as its value: nothing in it is only known when the line runs. */
-function plainWord(run: ProgramRun, word: ShellWord): boolean {
-  return run.dialect === 'bash' ? isStaticWord(word) : !word.dynamic;
-}
-
 /**
  * The store write a run may make by a word only known when it runs: any such word to a store program, or the word after
  * `git credential`, `git credential-<helper>` or `gh auth`, which may be a write's subcommand. A `cmdkey` run is a write
@@ -72,15 +67,15 @@ function plainWord(run: ProgramRun, word: ShellWord): boolean {
 function dynamicWrite(run: ProgramRun): string | undefined {
   const name = run.name.toLowerCase();
   if (STORE_PROGRAMS.test(name)) {
-    return run.args.some((arg) => !plainWord(run, arg)) ? `${name} <a word only known when it runs>` : undefined;
+    return run.args.some((arg) => !isKnownWord(arg, run.dialect)) ? `${name} <a word only known when it runs>` : undefined;
   }
   const lead = name === 'git' ? /^credential(?:-[\w-]+)?$/i : name === 'gh' ? /^auth$/i : undefined;
   if (lead === undefined) {
     return undefined;
   }
-  const at = run.args.findIndex((arg) => plainWord(run, arg) && lead.test(arg.text));
+  const at = run.args.findIndex((arg) => isKnownWord(arg, run.dialect) && lead.test(arg.text));
   const next = at < 0 ? undefined : run.args[at + 1];
-  return next !== undefined && !plainWord(run, next) ? `${name} ${run.args[at]?.text ?? ''} <a word only known when it runs>` : undefined;
+  return next !== undefined && !isKnownWord(next, run.dialect) ? `${name} ${run.args[at]?.text ?? ''} <a word only known when it runs>` : undefined;
 }
 
 /**
