@@ -387,6 +387,13 @@ describe('dbWritesOf, each client, runner and option it reads', () => {
     }
   });
 
+  it('still reads a relative script after a folder command in a block, a pipe or behind a set OLDPWD (T8138)', async () => {
+    const ctx = context({ [join(APP, 'fix.sql')]: 'DROP TABLE rows;' });
+    for (const moved of ['if a; then cd sub; fi', 'cd . | a', '{ cd .; } | a', 'cd .; OLDPWD=/srv; cd -']) {
+      assert.deepEqual(await writes(`${moved}; psql -f fix.sql`, ctx), ['psql runs DROP'], moved);
+    }
+  });
+
   it("reads no host file a remote line names, and no host input a remote pipe's receiver does not take", async () => {
     const ctx = context({ [join(APP, 'fix.js')]: 'db.rows.deleteMany({})' });
     const hostPath = join(APP, 'fix.js').replace(/\\/g, '/');
