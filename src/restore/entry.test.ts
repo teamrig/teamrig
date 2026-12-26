@@ -72,7 +72,7 @@ describe('applyEvent', () => {
     assert.equal(written(applyEvent(ENTRY, { kind: 'error', code: 'overloaded' }, facts())).state, 'error');
   });
 
-  it("records a failed turn's error and keeps its retry count until a good turn end or a start", () => {
+  it("records a failed turn's error and keeps its retry count until a good turn end", () => {
     const failed = written(applyEvent(ENTRY, { kind: 'error', code: 'server_error' }, facts()));
     assert.deepEqual(failed.apiError, { code: 'server_error', failedAt: T1, retries: 0, retriedAt: undefined });
     const retried: RestoreEntry = { ...failed, apiError: { code: 'server_error', failedAt: T1, retries: 1, retriedAt: T1 + 60_000 } };
@@ -83,7 +83,24 @@ describe('applyEvent', () => {
     assert.deepEqual(written(applyEvent(again, MAIN_TOOL, facts({ at: T1 + TOOL_END_WRITE_MS * 2 }))).apiError, again.apiError);
     assert.deepEqual(written(applyEvent(again, { kind: 'end', reason: 'other' }, facts())).apiError, again.apiError);
     assert.equal('apiError' in written(applyEvent(again, { kind: 'ready' }, facts())), false);
-    assert.equal('apiError' in written(applyEvent(again, { kind: 'start' }, facts())), false);
+  });
+
+  it('keeps a failed turn its retry still waits for through an end and the start that reopens the tab (T8061)', () => {
+    const failed = written(applyEvent(ENTRY, { kind: 'error', code: 'server_error', failure: 'transient' }, facts()));
+    const retried: RestoreEntry = { ...failed, apiError: { code: 'server_error', failure: 'transient', failedAt: T1, retries: 1, retriedAt: T1 } };
+    const closed = written(applyEvent(retried, { kind: 'end', reason: 'other' }, facts({ at: T1 + 60_000 })));
+    const reopened = written(applyEvent(closed, { kind: 'start' }, facts({ at: T1 + 120_000 })));
+    assert.equal(reopened.state, 'error');
+    assert.deepEqual(reopened.apiError, retried.apiError, 'the retries already sent still count');
+    assert.equal(reopened.endedAt, undefined);
+    assert.equal(reopened.restoredAt, undefined);
+  });
+
+  it('begins afresh at a start after a restore, whose continue prompt sends the failed turn on (T8061)', () => {
+    const failed = written(applyEvent(ENTRY, { kind: 'error', code: 'server_error', failure: 'transient' }, facts()));
+    const started = written(applyEvent({ ...failed, restoredAt: T1 + 60_000 }, { kind: 'start' }, facts({ at: T1 + 61_000 })));
+    assert.equal(started.state, 'ready');
+    assert.equal('apiError' in started, false);
   });
 
   it('keeps a usage-limit stop no resume was sent for through an end and the start that reopens the tab (T6924)', () => {

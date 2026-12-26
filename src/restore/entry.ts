@@ -5,6 +5,7 @@ import { parseObject } from '../core/jsonl.ts';
 import { MS_PER_MINUTE } from '../core/time.ts';
 import { hostModesField, type HostModes } from '../open/host-modes.ts';
 import { isTurnFailure, type ModesOnResume, type TurnFailure } from '../ports/host/index.ts';
+import { owesApiRetry } from './api-error.ts';
 import { holdsLimitStop } from './limit-resume.ts';
 
 /**
@@ -191,8 +192,8 @@ function promptedBy(existing: RestoreEntry | undefined, by: PromptBy | undefined
  * helper's runs on past its turn's end, and keeps the state), and either writes only once
  * `TOOL_END_WRITE_MS` passed since the entry's last write.
  *
- * A failed turn records its error and keeps the retry count; a good turn end or a start clears both. A prompt keeps
- * them, since a retry's own prompt starts the turn that may fail again.
+ * A failed turn records its error and keeps the retry count; a good turn end clears both, and so does a start with
+ * nothing left to send the turn on. A prompt keeps them, since a retry's own prompt starts the turn that may fail again.
  *
  * A prompt whose submitter is known stamps who prompted (#921): the owner's moves `ownerPromptAt`, and
  * `lastPromptByKit` says whether teamrig's started the turn. Every other event keeps both, a start too: a resumed
@@ -235,9 +236,10 @@ export function applyEvent(existing: RestoreEntry | undefined, event: TrackEvent
       return { kind: 'write', entry: withApiError({ ...base, endedAt: facts.at, endReason: event.reason ?? OTHER_END }, kept) };
     case 'start': {
       const started: RestoreEntry = { ...base, state: 'ready', restoreAttempts: 0, restoredAt: undefined };
-      // A tab reopened while its last turn waits on the usage limit keeps that stop, so the wake check still sends
-      // the turn on at the reset: no turn can pass before it (T6924).
-      return { kind: 'write', entry: existing !== undefined && holdsLimitStop(existing) ? withApiError({ ...started, state: 'error' }, kept) : started };
+      // A tab reopened while its failed turn waits for the usage limit's reset (T6924) or for its next retry keeps the
+      // error, so the wake check still sends the turn on.
+      const waits = existing !== undefined && (holdsLimitStop(existing) || owesApiRetry(existing, facts.at));
+      return { kind: 'write', entry: waits ? withApiError({ ...started, state: 'error' }, kept) : started };
     }
     case 'tool':
       return { kind: 'write', entry: withApiError(event.mainThread ? { ...base, state: 'working' } : base, kept) };

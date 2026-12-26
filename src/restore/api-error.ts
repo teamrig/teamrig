@@ -1,4 +1,4 @@
-import { MS_PER_MINUTE } from '../core/time.ts';
+import { MS_PER_HOUR, MS_PER_MINUTE } from '../core/time.ts';
 import type { TurnFailure } from '../ports/host/index.ts';
 import type { RestoreEntry } from './entry.ts';
 import { failureOf } from './failure-class.ts';
@@ -6,7 +6,8 @@ import type { RestoreRegistry } from './registry.ts';
 
 /**
  * The retry of a tab whose last turn ended on an API error a later try may not meet: the wake check sends the turn on
- * a few times, spaced out, and the tab's next good turn (or a fresh start) clears the count (src/restore/entry.ts).
+ * a few times, spaced out, and the tab's next good turn clears the count (src/restore/entry.ts). A tab reopened between
+ * two retries keeps what is left of them (`owesApiRetry`).
  */
 
 /**
@@ -24,6 +25,9 @@ export const API_RETRY_WAITS_MS: Readonly<Record<TurnFailure, readonly number[]>
   login: [],
   lasting: [],
 };
+
+/** How long after its failure a reopened tab's turn is still sent on: past it, the person who opens the tab has moved on. */
+export const API_RETRY_KEEP_MS = 6 * MS_PER_HOUR;
 
 /** How a failed turn is named where its host gave no error. */
 export const UNNAMED_ERROR = 'unnamed';
@@ -46,6 +50,19 @@ export type ApiRetry =
   };
 
 const NONE: ApiRetry = { kind: 'none' };
+
+/**
+ * Whether a start leaves a tab's failed turn to its retry: while the error's class has one left and the failure is
+ * younger than `API_RETRY_KEEP_MS`. Not for a tab `restore run` reopened after the failure: its continue prompt sends
+ * the turn on already, and a retry beside it would send it twice.
+ */
+export function owesApiRetry(entry: RestoreEntry, now: number): boolean {
+  const { state, apiError, restoredAt } = entry;
+  if (state !== 'error' || apiError === undefined || (restoredAt !== undefined && restoredAt >= apiError.failedAt)) {
+    return false;
+  }
+  return apiError.retries < API_RETRY_WAITS_MS[failureOf(apiError)].length && now - apiError.failedAt < API_RETRY_KEEP_MS;
+}
 
 /**
  * Whether a tab's last turn should be sent again: only while its entry still says that turn ended on an error (a

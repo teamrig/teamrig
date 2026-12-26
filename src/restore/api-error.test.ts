@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { MS_PER_MINUTE } from '../core/time.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
-import { apiGaveUpLine, apiRetriesSpentOn, apiRetryLine, claimApiRetry, decideApiRetry } from './api-error.ts';
+import { API_RETRY_KEEP_MS, apiGaveUpLine, apiRetriesSpentOn, apiRetryLine, claimApiRetry, decideApiRetry, owesApiRetry } from './api-error.ts';
 import type { ApiErrorState, RestoreEntry } from './entry.ts';
 import { RestoreRegistry } from './registry.ts';
 
@@ -101,6 +101,30 @@ describe('decideApiRetry', () => {
     assert.deepEqual(decideApiRetry(failed({}, { state: 'ready', apiError: undefined }), late), { kind: 'none' });
     assert.deepEqual(decideApiRetry(failed({}, { endedAt: FAIL_AT, endReason: 'other' }), late), { kind: 'none' });
     assert.deepEqual(decideApiRetry(undefined, late), { kind: 'none' });
+  });
+});
+
+describe('owesApiRetry', () => {
+  it('holds while the class has a retry left, a tab closed since included', () => {
+    assert.equal(owesApiRetry(failed({ retries: 2 }), FAIL_AT), true);
+    assert.equal(owesApiRetry(failed({ retries: 3 }), FAIL_AT), false);
+    assert.equal(owesApiRetry(failed({ failure: 'unnamed' }), FAIL_AT), true);
+    assert.equal(owesApiRetry(failed({ failure: 'unnamed', retries: 1 }), FAIL_AT), false);
+    assert.equal(owesApiRetry(failed({}, { endedAt: FAIL_AT, endReason: 'other' }), FAIL_AT), true);
+    for (const failure of ['usage-limit', 'login', 'lasting'] as const) {
+      assert.equal(owesApiRetry(failed({ failure }), FAIL_AT), false, failure);
+    }
+  });
+
+  it('ends six hours after the failure', () => {
+    assert.equal(owesApiRetry(failed(), FAIL_AT + API_RETRY_KEEP_MS - 1), true);
+    assert.equal(owesApiRetry(failed(), FAIL_AT + API_RETRY_KEEP_MS), false);
+  });
+
+  it('is not owed once a restore reopened the tab after the failure, nor while a turn runs', () => {
+    assert.equal(owesApiRetry(failed({}, { restoredAt: FAIL_AT }), FAIL_AT), false);
+    assert.equal(owesApiRetry(failed({}, { restoredAt: FAIL_AT - 1 }), FAIL_AT), true);
+    assert.equal(owesApiRetry(failed({}, { state: 'working' }), FAIL_AT), false);
   });
 });
 

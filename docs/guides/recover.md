@@ -73,7 +73,8 @@ teamrig restore run      # reopen the sessions the last shutdown killed
   later, and one whose answer passed its length limit (`max_output_tokens`) once, a minute later. A good turn ends the
   retries; if the turn fails again after the last one, `api-error: gave up on <tab>` says the tab waits for your prompt.
   An error that fails the same way each time, such as a bad request or a billing error, is not retried: its first
-  failure logs that line.
+  failure logs that line. A tab closed and reopened between two retries still gets the ones it has left, up to six
+  hours after the failure; one that `teamrig restore run` reopens gets its continue prompt instead.
 - After the usage limit: a turn that stops on the plan's five-hour or weekly limit (`rate_limit`) is sent on by itself
   a minute after that limit resets, read from the tab's last status line (an hour after the stop when no reading
   names the reset), with a `usage-limit: resumed` line in the same log. Until then nothing else wakes that tab. A tab
