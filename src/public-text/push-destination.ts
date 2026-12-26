@@ -246,7 +246,7 @@ async function placesOf(push: PushCommand, before: BeforePush, reads: PushReads)
 }
 
 /** The remote a push goes to, a name or an address: the line's, else its `--repo` value, else the one git picks for the branch. */
-function remoteOf(push: PushCommand, dir: string, before: BeforePush, repo: PushReads['repo']): { readonly kind: 'remote'; readonly name: string } | Extract<PushPlace, { kind: 'unplaced' }> {
+export function remoteOf(push: PushCommand, dir: string, before: BeforePush, repo: PushReads['repo']): { readonly kind: 'remote'; readonly name: string } | Extract<PushPlace, { kind: 'unplaced' }> {
   const cannot = (why: string): Extract<PushPlace, { kind: 'unplaced' }> => ({ kind: 'unplaced', why });
   if (push.remoteUnsettled) {
     return cannot('the remote is only known when the line runs');
