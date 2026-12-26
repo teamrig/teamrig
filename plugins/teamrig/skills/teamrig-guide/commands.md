@@ -2486,22 +2486,34 @@ COMMENT 1 ENDS
 ### teamrig issue open
 
 Opens one issue on one of the team's repositories through its tracker, so a skill files an issue without the host's
-own tool; it adds no task (`teamrig add --issue` opens a task's own issue). The title is one line of 1 to 256
+own tool; it adds no task (`teamrig add --issue` opens a new task's own issue, and a task id here one's that has
+none yet: see below). The title is one line of 1 to 256
 characters and the body, read from a file, is not empty; neither may hold a secret shape, private data or a task id,
 the checks of every issue teamrig opens. Each label must already be one of the repository's, read before the open,
 so a typo never makes a new label: make it on the host first. An issue labelled `design` is then assigned to each of
 [github.designAssignees] the repository may assign, as `teamrig issue migrate` does; an assign that fails says how
 to assign it by hand (`teamrig issue assign`), as no task holds the issue for the status push to assign it later, and
-stops nothing. REFUSED (exit 2) on any of these, a repository not in the team's, or a positional. Exit 1 when the
-open failed, else 0.
+stops nothing. REFUSED (exit 2) on any of these, a repository not in the team's, or a word that is no task id. Exit 1
+when the open failed, else 0.
+
+With a task id first (`teamrig issue open T12`), it opens that task's own issue and points the task's ref at it, the
+old ref kept in a note on the task. The title and body are the issue's public words, never the task's own, under the
+same checks; the labels come from the task's type and priority. REFUSED (exit 2), with nothing opened, for a task that
+already names its issue (`--replace` opens a new one in its place, when that one is no issue, is gone or sits
+outside the team's repositories), for a task kept local with `teamrig add --local` (the refusal shows the reason;
+`--lift-local` says it no longer holds, and `--replace` never does) and for a caller who may not change the
+task's ref. A ref the task list still refuses after the open closes the new issue as not planned. It prints `OPENED T12 <ref>`.
 
 Flags:
 
 - `--session <id|name>`: the caller, a session of the team.
-- `--repo <owner/name>`: the repository to open it on, one of the team's; required.
+- `--repo <owner/name>`: the repository to open it on, one of the team's; required without a task id. With one, it is
+  the repository `teamrig add --issue` opens on when not given.
 - `--title <text>`: the issue's title; required.
 - `--body-file <path>`: the file holding its body, read as `teamrig issue reply` reads it; required.
-- `--label <label,...>`: the labels it opens with, each already one of the repository's.
+- `--label <label,...>`: the labels it opens with, each already one of the repository's; refused with a task id.
+- `--replace`: with a task id, opens a new issue though the task names one already.
+- `--lift-local`: with a task id, opens a public issue for a task kept local, once its reason no longer holds.
 
 Example:
 

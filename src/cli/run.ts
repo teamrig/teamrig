@@ -173,6 +173,7 @@ const issueSyncCommands = () => import('./commands/issue-sync.ts');
 const followCommands = () => import('./commands/follow.ts');
 const issueWatchCommands = () => import('./commands/issue-watch.ts');
 const issueMigrateCommands = () => import('./commands/issue-migrate.ts');
+const issueOpenCommands = () => import('./commands/issue-open.ts');
 const issueCommands = () => import('./commands/issue.ts');
 const issueIntakeCommands = () => import('./commands/issue-intake.ts');
 const prCommands = () => import('./commands/pr.ts');
@@ -382,7 +383,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   'issue similar': { effect: 'read', flags: [], load: async () => (await issueCommands()).issueSimilar },
   'issue search': { effect: 'read', flags: ['session', 'repo', 'state', 'kind'], load: async () => (await issueCommands()).issueSearch },
   'issue show': { effect: 'read', flags: ['session'], switches: ['comments'], load: async () => (await issueCommands()).issueShow },
-  'issue open': { effect: 'write', flags: ['session', 'repo', 'title', 'body-file', 'label'], load: async () => (await issueCommands()).issueOpen },
+  'issue open': { effect: 'write', flags: ['session', 'repo', 'title', 'body-file', 'label'], switches: ['replace', 'lift-local'], load: async () => (await issueOpenCommands()).issueOpen },
   'issue assign': { effect: 'write', flags: ['session', 'add', 'remove'], load: async () => (await issueCommands()).issueAssign },
   'issue intake': { effect: 'write', flags: ['session', 'priority', 'due', 'goals'], load: async () => (await issueIntakeCommands()).issueIntake },
   'pr conflicts': { effect: 'write', flags: ['base'], load: async () => (await prCommands()).prConflicts },
@@ -1416,6 +1417,13 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       opens one issue on one of the team's repositories, adding no task: each label must already be
       the repository's, and the title and body pass the checks of every issue teamrig opens; one
       labelled design is assigned to the design assignees
+  issue open T<n> --title <text> --body-file <path> [--repo <owner/name>] [--replace] [--lift-local]
+      opens that task's own issue and points the task's ref at it, its labels from the task's type and
+      priority;
+      the repository is --repo, else the one teamrig add --issue opens on; refuses,
+      before anything opens, a task already naming its issue unless --replace, a task kept local
+      (add --local) unless --lift-local, and a caller who may not change the task's ref; a
+      ref the task list then refuses closes the new issue as not planned
   issue assign <owner/name#n> [--add <login,...>] [--remove <login,...>]   gives one issue or pull
       request of the team's repositories to its takers, with the same access: each login to add is
       read as one the host may assign to that item (access to the repository, or a part in the item,
