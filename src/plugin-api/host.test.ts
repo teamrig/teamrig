@@ -75,6 +75,7 @@ describe('defineHost', () => {
         userHooks: unsupported('no hooks file is kept'),
         pluginSkills: unsupported('no skills folder is kept'),
         moveFiles: unsupported('no file moves'),
+        driver: unsupported('no session runs without a tab'),
       }),
     });
     assert.equal(adapter.declaration, data);
@@ -95,6 +96,7 @@ describe('defineHost', () => {
       userHooks: { kind: 'unsupported', notice: 'no hooks file is kept' },
       pluginSkills: { kind: 'unsupported', notice: 'no skills folder is kept' },
       moveFiles: { kind: 'unsupported', notice: 'no file moves' },
+      driver: { kind: 'unsupported', notice: 'no session runs without a tab' },
     });
     assert.equal(isHostAdapter(adapter), true);
   });

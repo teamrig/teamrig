@@ -16,8 +16,8 @@ describe('the OpenCode adapter', () => {
   });
 
   it('answers every host feature of the registry, honestly', () => {
-    // 61 rows at the registry this slice was built against; hostDeclarationProblems refuses a missing or stray id.
-    assert.equal(Object.keys(declaration.manifest).length, 61);
+    // 62 rows at the registry this slice was built against; hostDeclarationProblems refuses a missing or stray id.
+    assert.equal(Object.keys(declaration.manifest).length, 62);
     for (const row of Object.values(declaration.manifest)) {
       assert.ok(row.kind === 'partial' || row.kind === 'unsupported' || row.kind === 'supported');
     }
@@ -36,11 +36,11 @@ describe('the OpenCode adapter', () => {
 
   it('names every port, builds the bridge, its calls, paths, secrets, permissions, writer, launcher, models, steps and transcript reader, and unsupports the rest', () => {
     const ports = adapter.create(hostDeps());
-    assert.deepEqual(Object.keys(ports), ['hooks', 'toolCall', 'transcripts', 'transcriptFiles', 'usage', 'statusLine', 'paths', 'secrets', 'permissions', 'plugin', 'launcher', 'models', 'steps', 'userHooks', 'pluginSkills', 'moveFiles']);
+    assert.deepEqual(Object.keys(ports), ['hooks', 'toolCall', 'transcripts', 'transcriptFiles', 'usage', 'statusLine', 'paths', 'secrets', 'permissions', 'plugin', 'launcher', 'models', 'steps', 'userHooks', 'pluginSkills', 'moveFiles', 'driver']);
     for (const name of ['hooks', 'toolCall', 'transcripts', 'paths', 'secrets', 'permissions', 'launcher', 'models', 'steps', 'userHooks'] as const) {
       assert.equal(isUnsupported(ports[name]), false, name);
     }
-    for (const name of ['transcriptFiles', 'usage', 'statusLine', 'plugin', 'pluginSkills', 'moveFiles'] as const) {
+    for (const name of ['transcriptFiles', 'usage', 'statusLine', 'plugin', 'pluginSkills', 'moveFiles', 'driver'] as const) {
       assert.equal(isUnsupported(ports[name]), true, name);
     }
     const secrets = ports.secrets;

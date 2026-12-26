@@ -220,6 +220,7 @@ export const declaration: HostDeclaration = {
     'sessions.in-tab': NO_HOST_SUPPORT('in-tab JS mod'),
     'sessions.carry': NO_HOST_SUPPORT('in-tab refresh carry'),
     'sessions.effort-writeback': NO_HOST_SUPPORT('effort level hook field'),
+    'sessions.headless': { kind: 'unsupported', notice: 'a session with no tab is not built for Antigravity CLI yet' },
     'tabs.title-status': NO_HOST_SUPPORT('terminal tab title sequences'),
     'tabs.waiting-state': NO_HOST_SUPPORT('terminal tab waiting circles'),
     'tabs.memory': NO_HOST_SUPPORT('terminal tab memory tracking'),

@@ -11,4 +11,5 @@ export const SESSIONS_FEATURES = {
   'sessions.in-tab': { doc: 'the in-tab command, bands, toasts and the refresh inside a turn', byDefault: 'on' },
   'sessions.carry': { doc: 'crons, scheduled wakes, the plan and the scratchpad carried over a refresh', byDefault: 'on' },
   'sessions.effort-writeback': { doc: 'a typed effort level written back to the session', byDefault: 'on' },
+  'sessions.headless': { doc: "running a session with no tab, over the CLI's own program", byDefault: 'off' },
 } as const satisfies HostGroup<'sessions'>;

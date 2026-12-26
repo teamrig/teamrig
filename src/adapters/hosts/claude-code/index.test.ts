@@ -34,11 +34,11 @@ describe('the Claude Code adapter', () => {
     assert.deepEqual(declaration.sessionVariables, { marks: ['CLAUDECODE'], identity: ['CLAUDE_CODE_SESSION_ID', 'CLAUDE_PROJECT_DIR'] });
   });
 
-  it('supports every host feature but the three it says it lacks', () => {
+  it('supports every host feature but the four it says it lacks', () => {
     const lacking = featuresOf('host')
       .filter((row) => declaration.manifest[row.id].kind !== 'supported')
       .map((row) => row.id);
-    assert.deepEqual(lacking, ['hooks.sandbox-writer', 'budget.tuning', 'errors.kinds']);
+    assert.deepEqual(lacking, ['hooks.sandbox-writer', 'sessions.headless', 'budget.tuning', 'errors.kinds']);
   });
 
   it('says tuning is not built, and which kinds of error have no rule of their own yet', () => {
@@ -54,7 +54,7 @@ describe('the Claude Code adapter', () => {
     assert.equal(adapter.declaration, declaration);
     assert.deepEqual(hostAdapterProblems(adapter), []);
     const ports = adapter.create(hostDeps());
-    assert.deepEqual(Object.keys(ports), ['hooks', 'toolCall', 'transcripts', 'transcriptFiles', 'usage', 'statusLine', 'paths', 'secrets', 'permissions', 'plugin', 'launcher', 'models', 'steps', 'userHooks', 'pluginSkills', 'moveFiles']);
+    assert.deepEqual(Object.keys(ports), ['hooks', 'toolCall', 'transcripts', 'transcriptFiles', 'usage', 'statusLine', 'paths', 'secrets', 'permissions', 'plugin', 'launcher', 'models', 'steps', 'userHooks', 'pluginSkills', 'moveFiles', 'driver']);
     assert.equal(isUnsupported(ports.hooks), false);
     assert.equal(isUnsupported(ports.moveFiles), false, 'it names the files a team move carries');
     assert.equal(isUnsupported(ports.toolCall), false);

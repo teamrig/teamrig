@@ -76,6 +76,7 @@ export const declaration: HostDeclaration = {
     'sessions.in-tab': LATER('A TUI plugin command (2.5.1 has no teamrig in-tab command yet; `!` runs a shell line, not a plugin command)', 'TUI'),
     'sessions.carry': LATER('An in-tab refresh to carry crons, wakes, the plan or the scratchpad over (a resume keeps only the conversation)', 'TUI'),
     'sessions.effort-writeback': LATER('A route that reads the model variant (the bridge sets effort and the hook transcript to undefined, and nothing calls the export reader yet)', 'usage'),
+    'sessions.headless': LATER('A session with no tab', 'headless'),
     'tabs.title-status': LATER('A TUI footer slot', 'the TUI'),
     'tabs.waiting-state': CANNOT('OpenCode has no tab waiting-state field; a footer slot is the nearest route'),
     'tabs.memory': LATER('A server memory reading', 'usage'),

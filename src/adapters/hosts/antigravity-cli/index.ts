@@ -42,6 +42,7 @@ export default defineHost({
       userHooks: antigravityUserHooks(deps.platform),
       pluginSkills: antigravityPluginSkills(deps.platform),
       moveFiles: hostMoveFiles(paths),
+      driver: unsupported('Antigravity CLI driver port is not built yet'),
     };
   },
 });

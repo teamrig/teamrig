@@ -47,6 +47,7 @@ export default defineHost({
       userHooks: PLUGIN_HOOKS,
       pluginSkills: PLUGIN_SKILLS,
       moveFiles: hostMoveFiles(paths),
+      driver: unsupported('Claude Code driver port is not built yet'),
     };
   },
 });

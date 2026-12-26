@@ -2,9 +2,9 @@ import type { HostDeclaration, Support } from '../../../plugin-api/index.ts';
 import { SESSION_VARIABLES } from './session-variables.ts';
 
 /**
- * What teamrig does on Claude Code today: every feature but the two below. A row with no proof yet shows built, not
- * proven live on the parity page, and a row proved on some operating systems shows unproved on the rest, until a
- * live run there is recorded.
+ * What teamrig does on Claude Code today: every feature but the few rows below that say what they lack. A row with no
+ * proof yet shows built, not proven live on the parity page, and a row proved on some operating systems shows unproved
+ * on the rest, until a live run there is recorded.
  */
 const SUPPORTED: Support = { kind: 'supported', proofs: [] };
 
@@ -86,6 +86,7 @@ export const declaration: HostDeclaration = {
     'sessions.in-tab': SUPPORTED,
     'sessions.carry': SUPPORTED,
     'sessions.effort-writeback': SUPPORTED,
+    'sessions.headless': { kind: 'unsupported', notice: 'a session with no tab is not built yet' },
     'tabs.title-status': provedOnWindows('tabs.title-status', SCAN),
     'tabs.waiting-state': SUPPORTED,
     'tabs.memory': SUPPORTED,

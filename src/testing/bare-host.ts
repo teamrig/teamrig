@@ -22,5 +22,6 @@ export function bareHost(): HostPorts {
     userHooks: unsupported('no hooks file of the person is kept'),
     pluginSkills: unsupported('no skills folder of the person is kept'),
     moveFiles: unsupported('no file of the host moves with a team'),
+    driver: unsupported('no session of the host runs without a tab'),
   };
 }
