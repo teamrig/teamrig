@@ -87,7 +87,6 @@ export interface ChangeSourceCapabilities {
 }
 
 export type ChangeRead =
-  /** : each part it could not read (a file and line, a heading with no version), printed under the entries. */
   /** `warnings`: each part it could not read (a file and line, a heading with no version), printed under the entries. */
   | { readonly kind: 'read'; readonly entries: readonly ChangeEntry[]; readonly warnings: readonly string[] }
   | { readonly kind: 'failed'; readonly error: string };
