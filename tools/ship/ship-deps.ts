@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { nodeFiles } from '../../src/core/files.ts';
-import { gitSyncIn } from '../lib/git.ts';
+import { gitWithLivePushIn } from '../lib/git.ts';
 import { realSleep, systemClock } from '../../src/core/lock.ts';
 import { approvalReads, clearMergeFrom, repoChanges, teamrigShipWritesOf } from './approval.ts';
 import { shippedHostGlobs } from './host-globs.ts';
@@ -28,7 +28,7 @@ export function realShipDeps(repo: string, noteFile: string | null): ShipDeps {
     console.log(`\n$ ${command} ${args.join(' ')}`);
     execFileSync(command, args, { cwd: repo, stdio: 'inherit' });
   };
-  const git = gitSyncIn(repo);
+  const git = gitWithLivePushIn(repo);
   const gitLine = (...args: string[]): string => git(args).trim();
   const log = (line: string): void => console.log(line);
   const profile = profileFor(readProfiles(), slugOf(gitLine('remote', 'get-url', 'origin')));
