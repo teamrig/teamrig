@@ -1,6 +1,7 @@
 import { assignmentWord, BASH_SKIPPED, type Assignment } from './launchers.ts';
 import { ASSIGNMENT_LIKE, unquotedBindingName } from './setters.ts';
 import type { ShellCommand, ShellWord } from './tokenizer.ts';
+import { DECLARING, KEEPING, programText, setsUnseenValue, watchedVariables } from './watched-variables.ts';
 
 /**
  * Whether a shell has a search path for `cd` (`CDPATH`, or zsh's `cdpath` array). With one set, `cd sub` may lead to
@@ -16,21 +17,25 @@ export interface CommandRun {
   readonly opensBody: boolean;
 }
 
+/** What a line may have done to the variables a shell's folder commands read, as the shells and programs it starts inherit it. */
+export interface FolderVariables {
+  readonly search: SearchPath;
+  /** True once `HOME` may name another folder than the user's own, so a bare `cd` and `~` lead to one not known. */
+  readonly homeMoved: boolean;
+}
+
+/** The variable a bare `cd` and `~` read. */
+export const HOME_FOLDER = watchedVariables('HOME');
+/** The variable `cd -` reads. */
+export const PREVIOUS_FOLDER = watchedVariables('OLDPWD');
+
 /** A command nothing is known of, so it clears no search path. */
 export const UNSURE_RUN: CommandRun = { sure: false, opensBody: false };
 
 /** The search path's two names; zsh ties its array to the variable. */
-const SEARCH_NAMES: ReadonlySet<string> = new Set(['CDPATH', 'cdpath']);
-/** `${CDPATH:=value}`, which sets it wherever it is expanded. */
-const EXPANSION_SETS = /\$\{(?:CDPATH|cdpath):?=/;
+const SEARCH_PATH = watchedVariables('CDPATH', 'cdpath');
 /** Keywords whose block's later commands may never run, beside those a program follows (`BASH_SKIPPED`). */
 const BLOCK_KEYWORDS: ReadonlySet<string> = new Set(['for', 'select', 'case', 'function']);
-/** Builtins that set the variables their arguments assign. */
-const DECLARING: ReadonlySet<string> = new Set(['export', 'declare', 'typeset', 'readonly', 'local']);
-/** Builtins that set a variable an argument names. */
-const NAMING: ReadonlySet<string> = new Set(['read', 'mapfile', 'readarray', 'getopts', 'let', 'wait', 'printf', 'set']);
-/** Builtins a POSIX shell keeps the assignments in front of: `CDPATH=/srv :` sets it for the lines after. */
-const KEEPING: ReadonlySet<string> = new Set([':', '.', 'source', 'eval', 'export', 'readonly', 'set', 'shift', 'trap', 'unset', 'times']);
 
 /** How the command at `index` of a bash parse runs; see {@link CommandRun}. */
 export function commandRun(commands: readonly ShellCommand[], index: number): CommandRun {
@@ -70,7 +75,7 @@ export function unblocked(command: readonly ShellWord[]): Unblocked {
  */
 function assigned(word: ShellWord): 'clear' | 'set' | undefined {
   const [, name = '', operator] = ASSIGNMENT_LIKE.exec(word.text) ?? [];
-  if (!SEARCH_NAMES.has(name)) {
+  if (!SEARCH_PATH.names.has(name)) {
     return undefined;
   }
   if (name !== 'CDPATH' || operator === '[' || word.dynamic) {
@@ -92,11 +97,6 @@ function together(effects: readonly ('clear' | 'set' | undefined)[]): 'clear' | 
   return effects.includes('set') ? 'set' : effects.find((effect) => effect !== undefined);
 }
 
-/** Whether an argument names the search path for a builtin to set: `CDPATH`, `CDPATH[0]`, `CDPATH=1` or `-vCDPATH`. */
-function namesSearchPath(word: ShellWord): boolean {
-  return SEARCH_NAMES.has(/^(?:-[A-Za-z]+?)?(CDPATH|cdpath)(?:$|[[=+])/.exec(word.text)?.[1] ?? '');
-}
-
 /** What the assignments in front of a command do to the search path of that command alone. */
 export function searchPathFor(assignments: readonly ShellWord[]): 'clear' | 'set' | undefined {
   return together(assignments.map(assigned));
@@ -112,32 +112,20 @@ export function searchPathWith(search: SearchPath, env: readonly Assignment[]): 
  * past any keyword, `builtin` or `command`; undefined when it leaves it as it was.
  */
 export function searchPathAfter(assignments: readonly ShellWord[], words: readonly ShellWord[]): 'clear' | 'set' | undefined {
-  if ([...assignments, ...words].some((word) => word.dynamic && EXPANSION_SETS.test(word.text))) {
+  if (setsUnseenValue(SEARCH_PATH, assignments, words)) {
     return 'set';
   }
-  const [program, ...args] = words;
-  if (program === undefined) {
+  if (words.length === 0) {
     // A quoted `'CDPATH='` is a program's name, which clears nothing.
     return together(assignments.map((word) => (assigned(word) === 'clear' && unquotedBindingName(word) === undefined ? undefined : assigned(word))));
   }
-  if (assigned(program) === 'set') {
-    // `CDPATH[0]=/srv` sets the variable itself.
-    return 'set';
-  }
-  const name = program.dynamic ? '' : program.text;
+  const name = programText(words);
+  const args = words.slice(1);
   if (KEEPING.has(name) && searchPathFor(assignments) === 'set') {
     return 'set';
   }
   if (DECLARING.has(name)) {
     return together(args.map(assigned));
-  }
-  if (name === 'for' || name === 'select') {
-    return args[0] !== undefined && namesSearchPath(args[0]) ? 'set' : undefined;
-  }
-  if (NAMING.has(name)) {
-    // `printf CDPATH` and `set CDPATH` only print or number the word; with `-v` and `-A` they set it.
-    const names = name === 'printf' ? args.some((word) => word.text.startsWith('-v')) : name === 'set' ? args.some((word) => word.text.startsWith('-A')) : true;
-    return names && args.some(namesSearchPath) ? 'set' : undefined;
   }
   // `unset -f` removes a function of that name.
   return name === 'unset' && !args.some((word) => word.dynamic || /^-\w*f/.test(word.text)) && args.some((word) => word.text === 'CDPATH') ? 'clear' : undefined;
