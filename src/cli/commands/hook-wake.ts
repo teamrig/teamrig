@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { activeBurst, activeRush, type Rush } from '../../budget/burst.ts';
+import { activeBurst, activeRush, type Rush } from '../../budget/burst-record.ts';
 import { parseLedger } from '../../delivery/ledger.ts';
 import { liveRunsOf } from '../../delivery/detached-runs.ts';
 import { deliveryPlaces, detachedDirOf } from '../../delivery/places.ts';

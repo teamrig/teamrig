@@ -4,7 +4,7 @@ import { NewerDataError } from '../core/jsonl.ts';
 import { fieldPaths } from '../testing/field-paths.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { BURST_FORMAT, BurstLog, burstRecordOf, parseBurstRecord } from './burst-log.ts';
-import type { Burst, BurstEnd } from './burst.ts';
+import type { Burst, BurstEnd } from './burst-record.ts';
 
 const NOW = Date.parse('2030-01-08T10:00:00Z');
 const PATH = '/kit/teams/app/state/usage/bursts.jsonl';

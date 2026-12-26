@@ -25,7 +25,7 @@ export interface HireFlag {
 export interface HireCheckInput {
   readonly hires: readonly HireRecord[];
   readonly config: Pick<KitConfig, 'sessions'>;
-  /** The `at` of each burst over now (src/budget/burst.ts `burstsOver`). */
+  /** The `at` of each burst over now (src/budget/burst-record.ts `burstsOver`). */
   readonly burstsOver: ReadonlySet<number>;
   readonly now: Date;
 }

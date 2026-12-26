@@ -1,4 +1,4 @@
-import type { BurstRecord } from '../budget/burst.ts';
+import type { BurstRecord } from '../budget/burst-record.ts';
 import { BurstLog } from '../budget/burst-log.ts';
 import { weekWindow, type WeekWindow } from '../budget/pace.ts';
 import { PeriodStore } from '../budget/period.ts';

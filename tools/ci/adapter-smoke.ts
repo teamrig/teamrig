@@ -4,8 +4,8 @@ import { isRecord, type JsonRecord } from '../lib/guards.ts';
 
 /**
  * The dist smoke's adapter step: loads every adapter of the built plugin's tables through the built loader, the way an
- * installed copy reaches one. The loader imports an adapter by a specifier it builds at run time, which no type check
- * or bundle step follows, so a dist that cannot load one shows only here or in a live run.
+ * installed copy reaches one. The loader looks an adapter up by a specifier it builds at run time, which no type check
+ * follows, so a dist that cannot load one shows only here or in a live run.
  */
 
 /** Loads one module by its file path. */

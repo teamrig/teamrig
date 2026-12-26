@@ -22,17 +22,15 @@ import {
   type TerminalAdapter,
   type TerminalDeclaration,
 } from '../plugin-api/index.ts';
+import { importAdapterModule } from './adapter-modules.ts';
 import { CONNECTOR_ADAPTERS, HOST_ADAPTERS, TERMINAL_ADAPTERS, type AdapterTable } from './adapters.ts';
 import { stepTextsProblems, type StepId } from '../features/steps.ts';
 
 /** Loads the module a specifier names. */
 export type ModuleImporter = (specifier: string) => Promise<unknown>;
 
-/**
- * The importer teamrig runs with. It lives in this file because a relative specifier resolves against the file
- * whose `import()` takes it, and the table's folders are relative to this folder.
- */
-export const importModule: ModuleImporter = (specifier) => import(specifier);
+/** The importer teamrig runs with: the adapters' own tables of written-out imports. */
+export const importModule: ModuleImporter = importAdapterModule;
 
 /** What came of loading one adapter by its id: the thing asked for, or every reason it was refused. Never a throw. */
 export type Load<T> = { readonly kind: 'loaded'; readonly id: string; readonly value: T } | { readonly kind: 'refused'; readonly id: string; readonly notices: readonly string[] };

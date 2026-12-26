@@ -7,8 +7,9 @@ import { EVENT_VERSION, parseEvent, TASK_LINE_VERSION, type RegisterEvent } from
 import { sha256Of } from '../setup/backup.ts';
 import { checkImport, EVENTS_PATH } from './import-checks.ts';
 import type { PlannedHostImport } from './import-host-plan.ts';
+import { IMPORT_RECORD_PATH } from './import-places.ts';
 import type { ImportPlan, PlannedImportFile, PlannedTeam } from './import-plan.ts';
-import { IMPORT_RECORD_FORMAT, IMPORT_RECORD_PATH, importWrites, taskIdsIn, type TeamImportWrites } from './import-writes.ts';
+import { IMPORT_RECORD_FORMAT, importWrites, taskIdsIn, type TeamImportWrites } from './import-writes.ts';
 
 async function schemaOf(): Promise<JsonRecord> {
   const raw: unknown = JSON.parse(await readFile(new URL('../../plugins/teamrig/config.schema.json', import.meta.url), 'utf8'));
