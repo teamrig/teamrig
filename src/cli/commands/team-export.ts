@@ -1,5 +1,5 @@
 import { join, resolve } from 'node:path';
-import type { KitConfig } from '../../config/types.ts';
+import { ACCOUNT_BUDGET_KEYS, type KitConfig } from '../../config/types.ts';
 import { osErrorText } from '../../core/guards.ts';
 import type { TeamPaths } from '../../core/home.ts';
 import { resolveKitHome } from '../../core/home.ts';
@@ -10,7 +10,18 @@ import { deliveryDirOf } from '../../delivery/places.ts';
 import { taskNumber } from '../../register/fold.ts';
 import { BUNDLE_FILE_MAX_BYTES } from '../../team-move/bundle-format.ts';
 import { bundleWrites, type BundleWrites } from '../../team-move/bundle-write.ts';
-import { isCarried, planExport, type ExportFile, type ExportHostFolder, type ExportPlan, type ExportTeam, type LoosePath, type ReviewedFile } from '../../team-move/export-plan.ts';
+import {
+  isCarried,
+  planExport,
+  type ExportAbove,
+  type ExportFile,
+  type ExportHostFolder,
+  type ExportPlan,
+  type ExportTeam,
+  type LoosePath,
+  type PlannedAbove,
+  type ReviewedFile,
+} from '../../team-move/export-plan.ts';
 import { isUnsupported, type MoveScope } from '../../ports/host/index.ts';
 import { teamInventory } from '../../team-move/inventory.ts';
 import { textOfBytes } from '../../team-move/file-text.ts';
@@ -31,7 +42,9 @@ import { loadTree, type KitTree, type TreeTeam } from '../tree.ts';
  * tokens and scans the rewritten bytes for secrets, then prints what the bundle would hold and what stops it. The AI CLIs
  * the teams run on add their own files a move carries (T6608: each project's memory, the teams' own skills) through the
  * same steps. A file the owner read and found holding no secret though a shape matches goes in when `--reviewed` pins it
- * to the sha256 of its bytes (T6652). With `--yes` (slice E3) it writes the bundle and prints the
+ * to the sha256 of its bytes (T6652). A team above an exported one that is not exported stays on this machine, and its
+ * rules, kept rules and account week keys go in beside the teams, so an import can make the exported team a root that
+ * still follows them (T5979). With `--yes` (slice E3) it writes the bundle and prints the
  * manifest's sha256; that write is the owner's step, refused where an agent runs it (src/core/settings-writers.ts).
  */
 
@@ -79,6 +92,46 @@ function chosenTeams(names: readonly string[], subtree: boolean, loaded: KitTree
     }
   }
   return chosen;
+}
+
+/** The teams above the chosen ones that stay behind, a chain's root first, each once. */
+function teamsAbove(chosen: readonly ChosenTeam[], loaded: KitTree): ChosenTeam[] {
+  const taken = new Set(chosen.map(({ name }) => name));
+  const names = [...new Set(chosen.flatMap(({ name }) => loaded.tree.ancestorsOf(name)))].filter((name) => !taken.has(name));
+  return names.flatMap((name) => {
+    const found = loaded.teams.get(name);
+    return found === undefined ? [] : [{ name, found }];
+  });
+}
+
+/**
+ * What the exported teams follow from a team above that stays behind: its rules file, when it has one, and from its
+ * config the kept rules and the account's week keys as it reads them, its own or those of the team above it.
+ */
+async function readAbove(runtime: CliRuntime, { name, found }: ChosenTeam, loaded: KitTree): Promise<ExportAbove> {
+  const { teamRules, config } = found.kit.paths;
+  const hasRules = (await runtime.probe.kind(teamRules)) !== 'none';
+  const { budget, ruleConflicts } = found.config;
+  return {
+    name,
+    parent: loaded.tree.parentOf(name),
+    rules: hasRules ? await fileOf(runtime, teamRules) : undefined,
+    config: await fileOf(runtime, config),
+    context: { ruleConflicts, budget: Object.fromEntries(ACCOUNT_BUDGET_KEYS.map((key) => [key, budget[key]])) },
+  };
+}
+
+/**
+ * A line for each team, exported or above one, whose parent has no config that loads: the tree does not hold that
+ * parent, so nothing of it, or of a team above it, can go in.
+ */
+function unreadAboveLines(teams: readonly ChosenTeam[], loaded: KitTree): string[] {
+  return teams.flatMap(({ name }) => {
+    const parent = loaded.tree.node(name)?.parent;
+    return parent === undefined || loaded.tree.parentOf(name) !== undefined
+      ? []
+      : [`ABOVE ${parent}: the team above ${name} has no config that loads, so its rules and week keys stay behind`];
+  });
 }
 
 /** The named roots a path may be tokenized to: the kit home, the user's home, each team's folder, each project folder. */
@@ -185,11 +238,17 @@ async function readTeam(runtime: CliRuntime, name: string, paths: TeamPaths, con
   return { team: { name, parent, folder: paths.home, inventory, files }, links: walked.links, highestId: taskNumber(snapshot.state.nextId) - 1 };
 }
 
-function planLines(plan: ExportPlan, out: string, reads: readonly TeamRead[], hosts: HostRead, highestId: number, writes: boolean): string[] {
-  const all = [...plan.files, ...plan.hostFiles];
+/** What of a team above goes in, by file, so the lead sees which team's words leave this machine. */
+function aboveLine(team: PlannedAbove): string {
+  const files = team.files.length === 0 ? 'nothing' : team.files.map((file) => file.path).join(', ');
+  return `ABOVE ${team.name}: ${files} in; the team itself stays on this machine`;
+}
+
+function planLines(plan: ExportPlan, out: string, reads: readonly TeamRead[], hosts: HostRead, unreadAbove: readonly string[], highestId: number, writes: boolean): string[] {
+  const all = [...plan.files, ...plan.hostFiles, ...plan.above.flatMap((team) => team.files)];
   const tokens = [...new Set(all.flatMap((file) => [...file.tokens.keys()]))].sort();
   const bytes = all.reduce((sum, file) => sum + file.size, 0);
-  // Only a team's file can be binary: an AI CLI's goes in as text or is refused (export-plan.ts).
+  // Only a team's file can be binary: an AI CLI's or a team above's goes in as text or is refused (export-plan.ts).
   const binary = plan.files.filter((file) => file.text === undefined).length;
   const tree = reads.map(({ team }) => (team.parent === undefined ? `${team.name} (root)` : `${team.name} under ${team.parent}`));
   return [
@@ -203,6 +262,8 @@ function planLines(plan: ExportPlan, out: string, reads: readonly TeamRead[], ho
     }),
     ...plan.hostFolders.map((folder) => `HOST ${folder.place}: ${folder.files} file(s) in; left out: skipped ${folder.skipped}`),
     ...hosts.notices,
+    ...plan.above.map(aboveLine),
+    ...unreadAbove,
     ...[...reads.flatMap(({ links }) => links), ...hosts.links].map((link) => `LINK ${link}: a link, never followed or copied`),
     `TOKENS ${tokens.length === 0 ? 'none' : tokens.join(', ')}`,
     `HIGHEST ID ${highestId === 0 ? 'none' : `T${highestId}`}`,
@@ -300,10 +361,17 @@ export async function teamExport(args: ParsedArgs, runtime: CliRuntime): Promise
   const reads: TeamRead[] = [];
   const patterns = new Set<string>();
   const envNames = new Set<string>();
-  for (const { name, found } of chosen) {
+  const staying = teamsAbove(chosen, loaded);
+  for (const { found } of [...chosen, ...staying]) {
     found.config.register.secretPatterns.forEach((pattern) => patterns.add(pattern));
     found.config.secretGuard.envNames.forEach((envName) => envNames.add(envName));
+  }
+  for (const { name, found } of chosen) {
     reads.push(await readTeam(runtime, name, found.kit.paths, found.config, loaded.tree.parentOf(name)));
+  }
+  const above: ExportAbove[] = [];
+  for (const team of staying) {
+    above.push(await readAbove(runtime, team, loaded));
   }
   const highestId = Math.max(0, ...reads.map((read) => read.highestId));
   const scope = moveScopeOf(
@@ -314,6 +382,7 @@ export async function teamExport(args: ParsedArgs, runtime: CliRuntime): Promise
   const plan = planExport({
     teams: reads.map((read) => read.team),
     hostFolders: hosts.folders,
+    above,
     roots: rootsOf(runtime, loaded, scope.projects),
     platform: runtime.platform,
     namings: hostFolderNamings(runtime),
@@ -324,7 +393,7 @@ export async function teamExport(args: ParsedArgs, runtime: CliRuntime): Promise
     highestId,
   });
   const writes = args.switches.has(WRITE_SWITCH);
-  planLines(plan, out, reads, hosts, highestId, writes).forEach((line) => runtime.out.stdout(line));
+  planLines(plan, out, reads, hosts, unreadAboveLines([...chosen, ...staying], loaded), highestId, writes).forEach((line) => runtime.out.stdout(line));
   if (plan.unusedSkips.length > 0) {
     throw new RefusedError(`--skip or --skip-file names no file of the teams exported: ${plan.unusedSkips.join(', ')}; check the path`);
   }

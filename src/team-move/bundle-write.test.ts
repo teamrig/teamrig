@@ -86,6 +86,48 @@ describe('bundleWrites', () => {
     assert.deepEqual(bundleWrites(plan).files, [{ path: 'hosts/claude-code/team-skill/-/team-x/SKILL.md', bytes: Uint8Array.from(Buffer.from('x\n', 'utf8')) }]);
   });
 
+  it('puts the context of a team above under above/, and the importer reads its entry back (T5979)', () => {
+    const plan = planExport({
+      teams: [{ name: 'a', parent: 'top', folder: FOLDER, inventory: INVENTORY, files: [] }],
+      above: [
+        {
+          name: 'top',
+          parent: undefined,
+          rules: { path: '/u/top/rules.md', text: 'rules\n' },
+          config: { path: '/u/top/config.json', text: '{}' },
+          context: { ruleConflicts: [] },
+        },
+      ],
+      roots: [],
+      platform: 'linux',
+      namings: new Map(),
+      includePrivate: false,
+      skip: [],
+      reviewed: [],
+      finders: [],
+      highestId: 0,
+      writer: '9.9.9',
+      rules: posix,
+    });
+    const writes = bundleWrites(plan);
+    assert.deepEqual(
+      writes.files.map((file) => file.path),
+      ['above/top/rules.md', 'above/top/context.json'],
+    );
+    const read = readManifest(Buffer.from(writes.manifest.bytes).toString('utf8'));
+    assert.equal(read.kind, 'read');
+    if (read.kind !== 'read') {
+      return;
+    }
+    const parsed = parseBundleManifest(read.format, read.manifest);
+    assert.ok(parsed.ok, parsed.ok ? '' : parsed.problem);
+    if (!parsed.ok) {
+      return;
+    }
+    const files = writes.files.map((file) => ({ path: file.path.replace('above/top/', ''), size: file.bytes.length, sha256: sha256Of(file.bytes) }));
+    assert.deepEqual(parsed.value.above, [{ name: 'top', parent: undefined, files }]);
+  });
+
   it('writes a manifest the importer reads back field for field, and hashes its exact bytes', () => {
     const plan = planOf([{ path: `${FOLDER}/notes/board.md`, text: 'the board\n' }]);
     const { manifest } = bundleWrites(plan);

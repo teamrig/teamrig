@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { formatConfig } from '../../config/load.ts';
 import type { FolderEntry, FolderListing } from '../../core/folder-walk.ts';
+import { isRecord, recordField } from '../../core/guards.ts';
 import { settingsWriteRefusal } from '../../core/settings-writers.ts';
 import type { HostSource } from '../../composition/host-ports.ts';
 import type { MoveScope } from '../../ports/host/index.ts';
@@ -13,9 +14,9 @@ import { TEAM_HOME, USER_HOME, type CliHarness, type CliResult, type RunOptions 
 import type { FileBytes } from '../../core/file-bytes.ts';
 import type { Files } from '../../core/files.ts';
 import { FaultyFiles } from '../../testing/faulty-files.ts';
-import { normalisePath } from '../../testing/memory-files.ts';
+import { MemoryPathProbe, normalisePath } from '../../testing/memory-files.ts';
 import { MemoryFolderListing } from '../../testing/memory-folder-listing.ts';
-import { SUB_TEAMS, teamConfigOf, teamHomeOf, treeHarness } from '../../testing/team-tree.ts';
+import { KEPT_PUSH_RULE, SUB_TEAMS, teamConfigOf, teamHomeOf, treeHarness } from '../../testing/team-tree.ts';
 import { EXIT } from '../runtime.ts';
 import { BUNDLE_FILE_MAX_BYTES } from '../../team-move/bundle-format.ts';
 
@@ -391,6 +392,57 @@ describe('teamrig team export', () => {
     assert.match(printed(result), /team app is not web or a team below it/);
     const sibling = await exportOf(await treeHarness(), ['ops'], 'lead', { env: { TEAMRIG_TEAM: 'web' } });
     assert.equal(sibling.code, EXIT.refused, printed(sibling));
+  });
+
+  describe('the teams above that stay behind (T5979)', () => {
+    /** The kept rules and the week's account a bundled team above carries. */
+    async function carriedOf(kit: CliHarness, team: string): Promise<{ readonly kept: unknown; readonly account: unknown }> {
+      const text = await kit.files.read(join(OUT, 'above', team, 'context.json'));
+      assert.ok(text !== undefined, `no context of ${team}`);
+      const context: unknown = JSON.parse(text);
+      assert.ok(isRecord(context), text);
+      return { kept: context['ruleConflicts'], account: recordField(context, 'budget')?.['account'] };
+    }
+
+    it('writes the rules, kept rules and week keys of each, and names each in the output', async () => {
+      const kit = await treeHarness({ budget: { account: 'main' }, ruleConflicts: [KEPT_PUSH_RULE] });
+      await kit.files.write(join(TEAM_HOME, 'rules.md'), 'Reply in English.\n');
+      const result = await exportOf(kit, ['ui', '--yes'], 'lead', { probe: new MemoryPathProbe(kit.files) });
+      assert.equal(result.code, EXIT.ok, printed(result));
+      assert.deepEqual(startingWith(result, 'ABOVE '), [
+        'ABOVE app: rules.md, context.json in; the team itself stays on this machine',
+        'ABOVE web: context.json in; the team itself stays on this machine',
+      ]);
+      assert.equal(await kit.files.read(join(OUT, 'above', 'app', 'rules.md')), 'Reply in English.\n');
+      assert.deepEqual(await carriedOf(kit, 'app'), { kept: [KEPT_PUSH_RULE], account: 'main' });
+      assert.deepEqual(await carriedOf(kit, 'web'), { kept: [], account: 'main' }, "web reads app's week");
+      assert.deepEqual(await kit.files.list(join(OUT, 'teams')), ['ui'], 'no team above is exported itself');
+    });
+
+    it('carries only those not exported, and none for a tree exported whole', async () => {
+      const kit = await treeHarness();
+      const two = await exportOf(kit, ['web,ui']);
+      assert.equal(two.code, EXIT.ok, printed(two));
+      assert.deepEqual(startingWith(two, 'ABOVE ').map((line) => line.split(':')[0]), ['ABOVE app']);
+      assert.deepEqual(startingWith(await exportOf(kit, ['app', '--subtree']), 'ABOVE '), []);
+    });
+
+    it("judges its rules by its own secret patterns, though the exported team's config has none", async () => {
+      const kit = await treeHarness({ register: { secretPatterns: ['zz-secret-[0-9]+'] } });
+      await kit.files.write(join(TEAM_HOME, 'rules.md'), 'the key is zz-secret-12345\n');
+      const result = await exportOf(kit, ['web'], 'lead', { probe: new MemoryPathProbe(kit.files) });
+      assert.equal(result.code, EXIT.refused, printed(result));
+      assert.equal(startingWith(result, 'REFUSED above/app/rules.md: ').length, 1, printed(result));
+      assert.doesNotMatch(printed(result), /zz-secret-12345/);
+    });
+
+    it('says so when the team above has no config that loads', async () => {
+      const kit = await treeHarness();
+      await kit.files.write(teamConfigOf('web'), '{ broken');
+      const result = await kit.run(['team', 'export', 'ui', '--out', OUT], { cwd: resolve('/', 'elsewhere') });
+      assert.equal(result.code, EXIT.ok, printed(result));
+      assert.deepEqual(startingWith(result, 'ABOVE '), ['ABOVE web: the team above ui has no config that loads, so its rules and week keys stay behind']);
+    });
   });
 
   it('writes the bundle with --yes run by the person, the manifest last, and prints its sha256 for the import', async () => {
