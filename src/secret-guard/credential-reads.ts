@@ -1,7 +1,9 @@
 import { runGit } from '../core/git-run.ts';
 import { SHIP_TOKEN, TOKEN_PREFIX } from '../issues/token-names.ts';
 import type { LineRuns, ProgramRun } from '../package-guard/programs.ts';
+import { changesVariable } from '../package-guard/variable-change.ts';
 import { isKnownWord, type ShellWord } from '../push-guard/tokenizer.ts';
+import { asksCredentialHelper } from './credential-helper-call.ts';
 import type { SecretFinding } from './findings.ts';
 
 /** A way a shell line reads a saved credential, and how the refusal names it. */
@@ -35,6 +37,9 @@ const STORE_COMMANDS: readonly CredentialRead[] = [
   { label: 'Get-Secret', pattern: /^get-secret(?:\s|$)/i },
 ];
 
+/** How a refusal names teamrig's own git credential helper asked for a key. */
+const HELPER_READ = 'teamrig git-credential get';
+
 /** A regular expression source that matches `text` as written. */
 function literally(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -47,10 +52,11 @@ function literally(text: string): string {
  * finds them in a `node -e` script or a PowerShell `Add-Type` block the program reading never opens. teamrig's own git
  * credential helper prints a saved key when asked `get` (T4897), so the word `git-credential` followed by `get` is a
  * read under any launcher (`teamrig`, `teamrig.cmd`, `node <path>/main.js`) and with any stdin; a line that only names
- * the helper, as `git config ... credential.helper` does, asks nothing (T5104).
+ * the helper, as `git config ... credential.helper` does, asks nothing (T5104). The two words may also stand as
+ * members of a quoted list, as code that starts a program passes them; credential-helper-call.ts reads the rest.
  */
 const STORE_TEXTS: readonly CredentialRead[] = [
-  { label: 'teamrig git-credential get', pattern: /(?<![\w-])git-credential["']?\s+["']?get(?![\w-])/i },
+  { label: HELPER_READ, pattern: /(?<![\w-])git-credential(?:["']?\s+["']?|\\?["']\s*,\s*\\?["'])get(?![\w-])/i },
   { label: 'CredRead', pattern: /\bCred(?:Read|Enumerate)[AW]?\b/i, api: true },
   { label: 'PasswordVault', pattern: /\bPasswordVault\b/i, api: true },
   { label: 'Get-StoredCredential', pattern: /\bGet-StoredCredential\b/i, api: true },
@@ -248,11 +254,57 @@ function writesTextOnly(run: ProgramRun): boolean {
   if (!plain(run.program) || run.packageRunner !== undefined || run.stdinArgs || !run.args.every(plain)) return false;
   const program = run.program.text.toLowerCase();
   if (program === 'cat') return run.args.length === 0;
-  if (program === 'teamrig') {
-    const [first, second] = run.args.map((arg) => arg.text);
-    return first !== undefined && (RECORD_COMMANDS.has(first) || (second !== undefined && RECORD_COMMANDS.has(`${first} ${second}`)));
-  }
-  return TEXT_WRITERS.has(program);
+  return program === 'teamrig' ? writesRecord(run) : TEXT_WRITERS.has(program);
+}
+
+/** True when the words of a teamrig `run` start with one of `RECORD_COMMANDS`, known before the line runs. */
+function writesRecord(run: ProgramRun): boolean {
+  const [first, second] = run.args.slice(0, 2).map((arg) => (isKnownWord(arg, run.dialect) ? arg.text : undefined));
+  return first !== undefined && (RECORD_COMMANDS.has(first) || (second !== undefined && RECORD_COMMANDS.has(`${first} ${second}`)));
+}
+
+/** Programs beside `LISTERS` that search text and start nothing of their words: `rg --pre` hands its program a path only. */
+const SEARCHERS: ReadonlySet<string> = new Set(['rg', 'select-string', 'sls', 'findstr']);
+
+/** The git subcommands that only search files or history. */
+const GIT_SEARCHES: ReadonlySet<string> = new Set(['grep', 'log']);
+
+/** The git options that may stand before such a search: `-C <dir>` only moves it, while `-c` could name a program. */
+const GIT_SEARCH_OPTIONS: Options = { plain: GIT_OPTIONS.plain, valued: new Set(['-C']) };
+
+/** Commands that give a program another name, so a later `grep` may start anything. */
+const RENAMERS: ReadonlySet<string> = new Set(['alias', 'set-alias', 'new-alias', 'sal', 'nal']);
+
+/** The variables that decide which file a bare program name starts; any other (`LC_ALL=C grep`) leaves it as it was. */
+const LOOKUP_VARIABLES: readonly string[] = ['PATH', 'PATHEXT'];
+
+/**
+ * True when `run` starts nothing from its words, known or not, so the credential helper's name among them is only text:
+ * a bare-named search or listing (not `find`, whose unknown word may be `-exec`), `git grep` or `git log`, or a teamrig
+ * command that only writes a record.
+ */
+function namesOnly(run: ProgramRun): boolean {
+  if (!isKnownWord(run.program, run.dialect) || run.packageRunner !== undefined) return false;
+  const program = run.program.text.toLowerCase();
+  if (program === 'teamrig') return writesRecord(run);
+  if (program !== 'git') return SEARCHERS.has(program) || (LISTERS.has(program) && program !== 'find');
+  const words = run.args.map((arg) => (isKnownWord(arg, run.dialect) ? arg.text : ''));
+  return GIT_SEARCHES.has(words[optionsEnd(words, 0, GIT_SEARCH_OPTIONS, false)] ?? '');
+}
+
+/**
+ * True when the line's parsed words ask teamrig's git credential helper for a key. A run that only names the helper
+ * (`namesOnly`) passes while nothing on the line can change what its program word starts: no program renamed, no
+ * change of where programs are looked up, and no command or shell the walker cannot read, a function's body among them.
+ */
+function helperCalled(runs: LineRuns): boolean {
+  const certain =
+    runs.opaque.length === 0 &&
+    runs.fedShells.length === 0 &&
+    runs.foreignShells.length === 0 &&
+    !LOOKUP_VARIABLES.some((name) => changesVariable(runs, name)) &&
+    !runs.programs.some((run) => RENAMERS.has(run.name));
+  return asksCredentialHelper(runs, (run) => certain && namesOnly(run));
 }
 
 /**
@@ -312,7 +364,7 @@ export function scriptCredentialFindings(text: string, script: string): SecretFi
 export function credentialReadFindings(command: string, runs: LineRuns, start: SearchStart): SecretFinding[] {
   const lines = runs.programs.map((run) => [run.name, ...run.args.map((arg) => arg.text)].join(' '));
   const byRun = STORE_COMMANDS.filter(({ pattern }) => lines.some((line) => pattern.test(line)));
-  const named = STORE_TEXTS.filter(({ pattern }) => pattern.test(command));
+  const named = STORE_TEXTS.filter(({ label, pattern }) => pattern.test(command) || (label === HELPER_READ && helperCalled(runs)));
   const onlyText = named.some(({ name, api }) => name === true || api === true) && onlyTextWrites(runs);
   // Asked only when a credential name is on the line, as the work-tree check starts git.
   const onlySearches = !onlyText && named.some(({ name }) => name === true) && onlyRepoSearches(runs, start);

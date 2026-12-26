@@ -1,0 +1,184 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { runsOf } from '../package-guard/programs.ts';
+import type { ShellDialect } from '../push-guard/tokenizer.ts';
+import { assertGrowsLinearly } from '../testing/time-bound.ts';
+import { credentialReadFindings, NO_SEARCH_START } from './credential-reads.ts';
+
+// Built from parts, so that no line of this file spells the ask itself: a guard that reads the script a line runs would
+// then refuse to run this spec.
+const NAME = 'git-credential';
+const ASK = 'get';
+const CALL = `teamrig ${NAME}`;
+const READ = `${CALL} ${ASK}`;
+
+type Row = readonly [line: string, dialect?: ShellDialect];
+
+function reads(line: string, dialect: ShellDialect = 'bash'): string[] {
+  const runs = runsOf(line, { cwd: 'C:/w', home: 'C:/u', dialect });
+  return credentialReadFindings(line, runs, NO_SEARCH_START).map((finding) => (finding.kind === 'credential' ? finding.via : finding.kind));
+}
+
+function assertAllRead(rows: readonly Row[]): void {
+  for (const [line, dialect] of rows) assert.deepEqual(reads(line, dialect), [READ], line);
+}
+
+function assertNoneRead(rows: readonly Row[]): void {
+  for (const [line, dialect] of rows) assert.deepEqual(reads(line, dialect), [], line);
+}
+
+describe("the parsed call of teamrig's git credential helper", () => {
+  it('finds the ask however the shell spells the word it becomes', () => {
+    assertAllRead([
+      [`${CALL} g""et`],
+      [`${CALL} \\${ASK}`],
+      [`${CALL} $'${ASK}'`],
+      [`${CALL} ^${ASK}`, 'cmd'],
+      [`G=${ASK}; ${CALL} $G`],
+      [`for a in store ${ASK}; do ${CALL} $a; done`],
+      [`teamrig ('${NAME}') ${ASK}`, 'powershell'],
+      [`Start-Process teamrig -ArgumentList '${NAME}','${ASK}'`, 'powershell'],
+    ]);
+  });
+
+  it('counts an operand only known when the line runs as the ask', () => {
+    assertAllRead([
+      [`${CALL} $X`],
+      [`${CALL} g*`],
+      [`${CALL} $(echo ${ASK})`],
+      [`${CALL} %X%`, 'cmd'],
+      [`${CALL} $x`, 'powershell'],
+      [`${CALL} @a`, 'powershell'],
+      [`${CALL} ('g'+'et')`, 'powershell'],
+      [`Start-Process teamrig -ArgumentList '${NAME}',$x`, 'powershell'],
+    ]);
+  });
+
+  it('finds the ask under any launcher, wrapper or program word', () => {
+    assertAllRead([
+      [`$T ${NAME} $X`],
+      [`node $M ${NAME} $V`],
+      [`& $t ${NAME} $x`, 'powershell'],
+      [`npx ${CALL} $X`],
+      [`env ${CALL} $X`],
+      [`git bisect run ${CALL} $X`],
+      [`parallel ${CALL} ::: ${ASK}`],
+      [`echo ${ASK} | xargs -I% ${CALL} %`],
+    ]);
+  });
+
+  it('finds the ask in a line another program or shell runs', () => {
+    assertAllRead([
+      [`bash -c "${CALL} $X"`],
+      [`bash -c '${CALL} $1' _ ${ASK}`],
+      [`cmd /c ${CALL} %X%`, 'cmd'],
+      // The queue's line is read as cmd's on Windows, where `$X` is plain text, though bash fills it in first.
+      [`teamrig queue -- "${CALL} $X"`],
+      [`eval ${CALL} $X`],
+      [`eval "$(echo ${CALL} $X)"`],
+      [`iex "${CALL} $x"`, 'powershell'],
+      [`Invoke-Expression ('${CALL} ' + $x)`, 'powershell'],
+      [`Start-Process teamrig -ArgumentList "${NAME} $x"`, 'powershell'],
+      [`node -e "spawnSync('teamrig',['${NAME}','${ASK}'])"`],
+    ]);
+  });
+
+  it('finds the ask in text the line feeds a shell or writes to a script', () => {
+    assertAllRead([
+      [`echo ${CALL} $X | sh`],
+      [`echo "${CALL} $X" | sh`],
+      [`printf '${CALL} %s' ${ASK} | sh`],
+      [`echo "${CALL} $X" | iex`, 'powershell'],
+      [`sh <<< "${CALL} $X"`],
+      [`echo ${CALL} $X | while read a; do $a; done`],
+      [`echo ${CALL} $X > f; . ./f`],
+      [`echo ${CALL} $X > f; bash f`],
+    ]);
+  });
+
+  it("finds a subcommand only known when the line runs that may be the helper's", () => {
+    assertAllRead([
+      [`teamrig $C ${ASK}`],
+      [`node C:/x/dist/main.js $C ${ASK}`],
+      [`teamrig {${NAME},${ASK}}`],
+      [`teamrig {g,s}it-credential ${ASK}`],
+      [`xargs -I% teamrig % ${ASK}`],
+    ]);
+  });
+
+  it('lets store, erase and every other subcommand pass', () => {
+    assertNoneRead([
+      [`${CALL} store $X`],
+      [`teamrig {${NAME},store}`],
+      [`for a in store erase; do ${CALL} $a; done`],
+      [`teamrig queue -- "${CALL} store"`],
+      [`echo "${CALL} store" | sh`],
+      ['teamrig {list,show} T1'],
+      ['xargs -I{} teamrig config get {}'],
+      ['kubectl -n $NS get pods'],
+      [`git config credential.helper '!${CALL}' $X`],
+    ]);
+  });
+
+  it("lets a search, a listing or a record name the helper beside a word only known when it runs", () => {
+    assertNoneRead([
+      [`grep -rn ${NAME} "$DIR" | head -5`],
+      [`rg ${NAME} $X`],
+      [`git grep ${NAME} -- $X`],
+      [`W=C:/w; git -C $W grep -n ${NAME} $W/src`],
+      [`git -C "$W" log --grep ${NAME} "$R"`],
+      [`for f in *.ts; do grep -n ${NAME} "$f"; done`],
+      [`Get-ChildItem src | ForEach-Object { Select-String ${NAME} $_ }`, 'powershell'],
+      [`findstr ${NAME} %F%`, 'cmd'],
+      [`cat src/{${NAME},issue}.ts`],
+      [`git commit -m "the ${NAME} $X"`],
+      [`teamrig update T1 --note ${NAME} --proof $X`],
+      [`teamrig inbox add --to $S --text "about ${NAME}" --task $T`],
+    ]);
+  });
+
+  it('reads a search as any program once its name may start another', () => {
+    assertAllRead([
+      [`grep() { teamrig "$@"; }; grep ${NAME} $X`],
+      [`function grep { teamrig @args }; grep ${NAME} $x`, 'powershell'],
+      [`Set-Alias grep teamrig; grep ${NAME} $x`, 'powershell'],
+      [`alias grep=teamrig; grep ${NAME} $X`],
+      [`C:/tools/grep ${NAME} $X`],
+      [`npx grep ${NAME} $X`],
+      [`git -c alias.x=y log ${NAME} $X`],
+      [`find . $X ${NAME} $Y`],
+    ]);
+  });
+
+  it('reads a search as any program once the line moves where programs are looked up, and only then', () => {
+    assertAllRead([
+      [`PATH=C:/x:$PATH; grep -rn ${NAME} $D`],
+      [`PATH=C:/x grep -rn ${NAME} $D`],
+      [`export PATH=C:/x; grep -rn ${NAME} $D`],
+      [`env -i grep -rn ${NAME} $D`],
+      [`$env:PATHEXT = '.JS'; Select-String ${NAME} $f`, 'powershell'],
+      [`$env:Path = 'C:/x'; Select-String ${NAME} $f`, 'powershell'],
+      [`set PATH=C:\\x& findstr ${NAME} %F%`, 'cmd'],
+    ]);
+    assertNoneRead([
+      [`LC_ALL=C grep -rn ${NAME} $D`],
+      [`D=src; grep -rn ${NAME} $D`],
+      [`$env:LANG = 'C'; Select-String ${NAME} $f`, 'powershell'],
+    ]);
+  });
+
+  // Only the reading is timed: splitting the line into runs costs more than it does. Each name is followed by a silent
+  // operand, so none ends the search early and a reading that looked on from every name would be quadratic.
+  it('reads a long line in time in proportion to it', () => {
+    const lineOf = (copies: number) => {
+      const line = `x ${`${NAME} store `.repeat(copies)}`;
+      return { line, runs: runsOf(line, { cwd: 'C:/w', home: 'C:/u', dialect: 'bash' }) };
+    };
+    assertGrowsLinearly(
+      "a long line of the helper's name",
+      lineOf,
+      ({ line, runs }) => assert.deepEqual(credentialReadFindings(line, runs, NO_SEARCH_START), []),
+      { base: 1_250 },
+    );
+  });
+});
