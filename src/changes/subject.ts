@@ -32,16 +32,20 @@ export interface ReadSubject {
   readonly hidden: boolean;
 }
 
+/** The task ids and the pull request or issue numbers a text names, each once, in the order it names them. */
+export function namedIn(text: string): Pick<ReadSubject, 'taskIds' | 'numbers'> {
+  return { taskIds: [...new Set(text.match(TASK_ID) ?? [])], numbers: [...new Set(text.match(NUMBER_REF) ?? [])] };
+}
+
 /** What a commit's subject and body say of the change: its area, kind and refs. */
 export function readSubject(subject: string, body: string = ''): ReadSubject {
   const line = oneLine(subject).trim();
-  const taskIds = [...new Set(line.match(TASK_ID) ?? [])];
-  const numbers = [...new Set(line.match(NUMBER_REF) ?? [])];
+  const { taskIds, numbers } = namedIn(line);
   const release = releaseVersionOf(line) !== undefined;
   const breaking = /^BREAKING[ -]CHANGE:/m.test(body);
   const match = PREFIXED.exec(line);
   if (match === null) {
-    return { area: 'general', kind: breaking ? 'behaviour' : 'other', text: tidy(line), taskIds, numbers, release, hidden: release };
+    return { area: 'general', kind: breaking ? 'behaviour' : 'other', text: withoutTaskSuffix(line), taskIds, numbers, release, hidden: release };
   }
   const [, prefix = '', scope, bang, rest = ''] = match;
   const type = prefix.toLowerCase();
@@ -50,7 +54,7 @@ export function readSubject(subject: string, body: string = ''): ReadSubject {
   return {
     area,
     kind: bang === '!' || breaking ? 'behaviour' : type === 'feat' ? 'feature' : type === 'fix' ? 'fix' : 'other',
-    text: tidy(rest),
+    text: withoutTaskSuffix(rest),
     taskIds,
     numbers,
     release,
@@ -62,7 +66,7 @@ export function readSubject(subject: string, body: string = ''): ReadSubject {
  * Drops a trailing `(T12)` or `(T12, T13)`: the ids go to the entry's refs. Its `(` is found by index, as a pattern
  * free to start anywhere rescans the spaces before each start, quadratic in a long subject.
  */
-function tidy(text: string): string {
+export function withoutTaskSuffix(text: string): string {
   const trimmed = text.trimEnd();
   const open = trimmed.lastIndexOf('(');
   return (open !== -1 && TASK_SUFFIX.test(trimmed.slice(open)) ? trimmed.slice(0, open) : trimmed).trim();
