@@ -15,6 +15,7 @@ import { recordPass } from '../delivery/push-pass.ts';
 import { park, PARKED_AFTER_FORMAT, PARKED_FORMAT, parkedDirOf, parseParked, PARKED_SUFFIX, type ParkedStep } from '../delivery/parked.ts';
 import { keepRunEnd, readRunEnd, RUN_END_FORMAT, runEndPathOf } from '../delivery/run-ends.ts';
 import { claimPathOf, claimsDirOf } from '../delivery/claims.ts';
+import { parseRunRecord } from '../delivery/detached-runs.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { APP, CliHarness, CONFIG_PATH, KIT, TEAM, TEAM_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { BUSY_HOLDERS, BUSY_HOLDERS_TEXT, FakeHostMemory } from '../testing/fake-host-memory.ts';
@@ -1818,8 +1819,10 @@ describe('teamrig queue hands a waiting step over when its shell ended under a l
     assert.deepEqual([await alphaLines(kit), await alphaWakes(kit)], [[HANDED], [`alpha: ${HANDED}`]]);
 
     const seen: string[] = [];
+    const recorded: unknown[] = [];
     const look = async (ms: number): Promise<void> => {
       seen.push(...(await kit.files.list(`${LOCK}.queue`)));
+      recorded.push(parseRunRecord(kit.files.get(join(TEAM_HOME, 'state', 'deploys', 'detached', `${HANDED_ID}.run.json`)) ?? '')?.startedAt);
       await kit.clock.sleep(ms);
       await kit.files.remove(LOCK);
     };
@@ -1827,6 +1830,7 @@ describe('teamrig queue hands a waiting step over when its shell ended under a l
     const ran = await kit.run(hiddenArgs, { steps: steps.ends(0, MINUTE), sleep: look, sessionProcesses: otherRuns() });
     assert.deepEqual([ran.code, steps.ran.length, new Set(seen).size], [0, 1, 1], 'one ticket, however many looks the wait took');
     assert.ok(seen[0]?.startsWith(`${ARRIVED.padStart(15, '0')}-`), `the detached run's ticket is named by the first arrival: ${seen[0] ?? 'none'}`);
+    assert.equal(recorded[0], '2030-01-08T10:00:00.000Z', 'its run record keeps that arrival for the next adopter (T7971)');
   });
 
   for (const [label, starters, ending, argv, trees] of [

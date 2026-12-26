@@ -746,7 +746,7 @@ export async function queue(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
   const reporting =
     detachedId === undefined
       ? UNREPORTED
-      : await detachedReporting(runtime, kit, config, say, { command: 'queue', id: detachedId, session, what, log: detachedLogOf(delivery, kit.paths, detachedId), dir: detachedDirOf(delivery, kit.paths), claimed, quiet });
+      : await detachedReporting(runtime, kit, config, say, { command: 'queue', id: detachedId, session, what, log: detachedLogOf(delivery, kit.paths, detachedId), dir: detachedDirOf(delivery, kit.paths), claimed, arrivedAt: firstArrival, quiet });
   // The dispatcher started it once the run it follows ended; it runs only if that run passed (T7656).
   const notRun = afterRun === undefined || detachedId === undefined ? undefined : await afterRunRefusal(runtime.files, detachedDirOf(delivery, kit.paths), afterRun);
   if (notRun !== undefined) {

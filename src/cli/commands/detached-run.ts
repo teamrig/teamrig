@@ -63,10 +63,14 @@ export interface DetachedRun {
   readonly quiet?: boolean;
 }
 
-/** Where a detached run keeps its records, and whether its dispatcher holds a claim on its step (`--claimed`, T7748). */
+/**
+ * Where a detached run keeps its records, whether its dispatcher holds a claim on its step (`--claimed`, T7748), and
+ * when its step joined the line if that was before this run took it on (`--arrived-at`), else undefined.
+ */
 export interface RunHolding {
   readonly dir: string;
   readonly claimed: boolean;
+  readonly arrivedAt: number | undefined;
 }
 
 /** Writes the detached run's record; a record that cannot be written is said in the log, never failing the step. */
@@ -99,7 +103,7 @@ export async function postUnwoken(runtime: CliRuntime, kit: Kit, config: KitConf
  * wakes no one; its records say it is quiet, for a sweep and for a step queued after it.
  */
 export async function detachedReporting(runtime: CliRuntime, kit: Kit, config: KitConfig, say: Say, run: DetachedRun & RunHolding): Promise<Reporting> {
-  const { command, id, session, what, log, dir, claimed, quiet = false } = run;
+  const { command, id, session, what, log, dir, claimed, arrivedAt, quiet = false } = run;
   const recordPath = runRecordPathOf(dir, id);
   /**
    * Removing its dispatcher's claim is how it keeps its step: of it and an adopter, which removes the same claim, only
@@ -122,7 +126,10 @@ export async function detachedReporting(runtime: CliRuntime, kit: Kit, config: K
     held ??= holding();
     return held;
   };
-  const loud: DetachedRunRecord = { v: RUN_RECORD_FORMAT, command, id, team: kit.paths.team, session, what, log, pid: runtime.pid, startedAt: new Date(runtime.clock.now()).toISOString() };
+  // The first arrival, never an adoption's own time: the next adopter reads the step's place in line from this record,
+  // so a step adopted again would else move back to when it was last adopted (T7971).
+  const startedAt = new Date(arrivedAt ?? runtime.clock.now()).toISOString();
+  const loud: DetachedRunRecord = { v: RUN_RECORD_FORMAT, command, id, team: kit.paths.team, session, what, log, pid: runtime.pid, startedAt };
   const record: DetachedRunRecord = quiet ? { ...loud, v: RUN_RECORD_QUIET_FORMAT, quiet } : loud;
   say(`detached run ${id}: pid ${runtime.pid}`);
   await keepRunRecord(runtime, say, recordPath, record);
