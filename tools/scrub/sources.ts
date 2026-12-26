@@ -56,7 +56,7 @@ export function isBinary(content: Buffer | string): boolean {
   return typeof content !== 'string' && content.subarray(0, 8000).includes(0);
 }
 
-function pathInput(name: string): ScanInput {
+export function pathInput(name: string): ScanInput {
   return { source: `${name} (path)`, content: name };
 }
 
