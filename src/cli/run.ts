@@ -1626,7 +1626,7 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       <kit home>/policy.json, naming the rule each end comes from; a band the rules leave empty is
       REFUSED on its line; nothing enforces the band yet
   changes --since <version|date> [--until <version|date>] [--file <path>] [--area <area>]   what changed
-      in the team's project, newest release first: its change notes, its tasks and its commits
+      in the team's project, newest release first: its change notes, changelog, tasks and commits
       (changes.sources); a version it never released is REFUSED with the ones it did
   secrets staged | secrets message <file> | secrets pushed <remote>   for git's pre-commit, commit-msg and
       pre-push hooks: a secret the staged change, the message or the pushed commits and tags add is REFUSED,

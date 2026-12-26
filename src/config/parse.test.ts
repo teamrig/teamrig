@@ -297,7 +297,7 @@ describe('parseConfig', () => {
     assert.deepEqual(parseConfig({ ...ROSTER, changes: { sources: ['git', 'notes', 'git'] } }).config.changes.sources, ['git', 'notes']);
     const { config, issues } = parseConfig({ ...ROSTER, changes: { sources: ['git', 'jira'] } });
     assert.deepEqual(paths(issues), ['changes.sources[1]']);
-    assert.match(issues[0]?.message ?? '', /one of notes, register, git/);
+    assert.match(issues[0]?.message ?? '', /one of notes, changesets, keep-a-changelog, register, release-please, git/);
     assert.deepEqual(config.changes.sources, ['git']);
     assert.deepEqual(paths(parseConfig({ ...ROSTER, changes: { sources: 'auto' } }).issues), ['changes.sources']);
   });

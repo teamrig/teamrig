@@ -284,7 +284,7 @@ Where teamrig changes reads what changed in the project.
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `sources` | array (at most 3 items, unique) of one of `"notes"`, `"register"`, `"git"` | `[]` | The change sources teamrig changes reads, in the order their entries win when two name one change: notes (the project's changes/\<slug>.md files not released yet), register (the team's tasks its commits name), git (the commit subjects). Empty: every source that applies to the project. |
+| `sources` | array (at most 6 items, unique) of one of `"notes"`, `"changesets"`, `"keep-a-changelog"`, `"register"`, `"release-please"`, `"git"` | `[]` | The change sources teamrig changes reads, in the order their entries win when two name one change: notes (the project's changes/\<slug>.md files not released yet), changesets (the pending .changeset/\<name>.md files), keep-a-changelog (a CHANGELOG.md in the Keep a Changelog form, where no release-please manifest is), register (the team's tasks its commits name), release-please (the CHANGELOG.md of each package its manifest names), git (the commit subjects). Empty: every source that applies to the project. |
 
 ## `levels`
 
