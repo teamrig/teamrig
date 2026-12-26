@@ -6,6 +6,8 @@ import { DEFAULT_SECRET_ENV_NAMES, SecretNames } from './names.ts';
 const join = (...parts: string[]): string => parts.join('');
 const PASSWORD = join('s3', 'cret', 'Value9');
 const KEY = join('Qx7mRt', '_Lp4wZn');
+/** A password with a mark inside, at which a bare value stops. */
+const MARKED = join('Xk9#mQ2', 'vR7pL4z');
 const assignments = new EnvAssignments(new SecretNames(DEFAULT_SECRET_ENV_NAMES));
 const values = (finder: EnvAssignments, text: string): string[] => finder.hitsIn(text).map(({ value }) => value);
 
@@ -393,6 +395,81 @@ describe('EnvAssignments', () => {
       assert.deepEqual(values(assignments, `assert.match(out, /the ${name}: ${KEY}$/u);`), [KEY]);
       assert.deepEqual(values(assignments, `the ${name}: more$/u and more words`), ['more$/u']);
       assert.deepEqual(values(assignments, `see /etc/app for the ${name}: more$/u`), ['more$/u']);
+    });
+
+    it('reads a key after an opening paren, a range, a date or a declaration keyword as prose, one word (T7799)', () => {
+      const label = join('PRIV', 'ATE');
+      const name = join('PASS', 'WORD');
+      const prose = [
+        `rows 1-8 (${label}: private file, public texts name it only).`,
+        `the verdict (${label}: never in a public place, T4182).`,
+        `# T7942 design, second version, 12-25. ${label}: keep out of every public place, see design.md`,
+        `the audit 2026-12-25 ${label}: keep T4182 out of design.md`,
+        `src/a.ts:39:const ${name}_KINDS: Readonly<Record<Kind, true>> = { close: true };`,
+        `39:let ${name}: ReadonlySet<string> = x;`,
+      ];
+      for (const line of prose) assert.deepEqual(values(assignments, line), [], line);
+    });
+
+    it("keeps a block map's reading where the paren or the date opens the line or follows an output's prefix (T7799)", () => {
+      const name = join('PASS', 'WORD');
+      const value = `${MARKED} and tail`;
+      const lines = [`(${name}: ${value}`, `2026-12-25 ${name}: ${value}`, `values.yaml: 12-25 ${name}: ${value}`];
+      for (const line of lines) assert.deepEqual(values(assignments, line), [value], line);
+    });
+
+    it('passes a constant a member passes on and a workflow expression cut at its line end (T7799)', () => {
+      const plain = [
+        join('  PASS', 'WORD: TO', 'KEN,'),
+        join('  GH_TO', 'KEN: ${{ github.token'),
+        join('  GH_TO', 'KEN: ${{ secrets.CI_TOKEN }'),
+        join('  GH_TO', 'KEN: ${{ steps.app_login.outputs.value'),
+      ];
+      for (const line of plain) assert.deepEqual(values(assignments, line), [], line);
+    });
+
+    it('still finds capitals that are no constant name and a cut expression that holds a literal (T7799)', () => {
+      const name = join('PASS', 'WORD');
+      const found = [
+        join('XKCDQ', 'WRTZPL,'),
+        join('JBSWYDPEHP', 'KPXPJBSWYD,'),
+        join('HUN', 'TER'),
+        join("${{ github.token || '", MARKED),
+        join('${{ ', MARKED),
+        join('${{ secrets.', HEX),
+        join('${{ secrets.Xk9', 'mQ2vR7pL4z'),
+      ];
+      for (const value of found) assert.deepEqual(values(assignments, `  ${name}: ${value}`), [value], value);
+    });
+
+    it('finds a password after a key in prose as a whole, whatever mark stands inside it (T7799)', () => {
+      const name = join('PASS', 'WORD');
+      const places = ['the login ', 'the login (', 'version, 12-25. ', 'check 3 ', '39:const '];
+      for (const place of places) {
+        for (const mark of ['', '#', ';', ',', '(', '{', '[']) {
+          const value = join('Xk9', mark, 'mQ2vR7pL4z');
+          const line = `${place}${name}: ${value} and more`;
+          assert.deepEqual(values(assignments, line), [value], line);
+        }
+      }
+      const common = join('Summer', '#2024');
+      assert.deepEqual(values(assignments, `the login ${name}: ${common} and more`), [common]);
+    });
+
+    it('passes a run of prose or code joined by marks after a key in prose (T7799)', () => {
+      const status = join('PA', 'SS');
+      const runs = [
+        'teamrig#4011',
+        'README.md#Section2',
+        'T4182(T7294)',
+        '[text](link)',
+        'Readonly<Record',
+        `([b839ef7](https://github.com/teamrig/teamrig/commit/${'b839ef7fe0'.repeat(4)}))`,
+      ];
+      for (const run of runs) {
+        const line = `the verdict ${status}: ${run} and more`;
+        assert.deepEqual(values(assignments, line), [], line);
+      }
     });
 
     it('still finds a value glued to a placeholder, as the assignment form does', () => {

@@ -51,13 +51,32 @@ const CLAUSE_WORD = /^[+-]?[("'`[]*[A-Za-z][\w')-]*[:,]$/;
 /**
  * A number in prose (`check 3`, `#3`, `round (2)`), read as prose only right after a word of prose. One that opens its
  * line is an output's line number, and one ending in `:` is a tool's place in a file, so a key after either keeps its
- * block map's reading (T7759).
+ * block map's reading (T7759). A range or a date (`rows 1-8`, `12-25`) is one number (T7799).
  */
-const PROSE_NUMBER = /^[(#]*\d+(?:\.\d+)*[).]*$/;
+const PROSE_NUMBER = /^[(#]*\d+(?:[./-]\d+)*[).]*$/;
+/** A keyword right before a declared name in code, grep's file and line number glued on or not (`39:const`): the name's colon opens its type (T7799). */
+const DECLARATION_WORD = /^(?:\S*:)?(?:const|let|var|readonly|static)$/;
 /** The space between a word of prose and the key after it. */
 const SPACE = ' ';
 /** The punctuation that ends a sentence or a clause after a word, which is not part of the value before it. */
 const SENTENCE_END = /[.:!?]/;
+/** What follows a quote that closes a run in prose, as compact JSON's `","` shows; one inside a word (`T7289's`) ends nothing. */
+const AFTER_CLOSING_QUOTE = /^[\s,;:.)\]}]?$/;
+/** The marks a sentence or code puts right after a run, no part of a value in it. */
+const RUN_CLOSE = /[.,:;!?"'`()[\]{}<>\\]/;
+/** What joins the pieces of a run in prose or code: `teamrig#4011`, `T4182(T7294)`, `[text](link)`, `Readonly<Record`. */
+const RUN_JOINT = /["'`#,;{}[\]()<>._/:@=|\\-]+/;
+/**
+ * A piece of prose: a word, a word with a vowel and digits after it (`Section2`), one letter or capitals and digits
+ * (`p0`, `T4182`), a number with at most a unit's letter (`24h`), or a `$`.
+ */
+const PROSE_PIECE = /^(?:\$?|[A-Z]?[a-z]+|[a-z]\d+|(?=.*[aeiouy])[A-Z]?[a-z]{2,}\d+|[A-Z]+\d*|\d+[a-z]?)$/;
+/** A commit's page, its full id public as the page is: a changelog links one after each line. */
+const COMMIT_PATH = /\/commit\/[0-9a-f]{40}(?![\w-])/g;
+/** A short commit id, as a sentence names one. */
+const SHORT_COMMIT = /^[0-9a-f]{7,12}$/;
+/** A capitalised word, `#` and digits: a common password's shape, which an issue's reference (`teamrig#4011`) rarely has. */
+const WORD_HASH_NUMBER = /^[A-Z][a-z]+#\d+$/;
 /** How a regex literal in code ends after its last word: an optional `$`, the closing `/`, its flags, a method's name. */
 const REGEX_CLOSE = /\$?(?<!\\)\/[dgimsuvy]*(?:\.[a-z][A-Za-z]*)?$/;
 /** What code puts right after a regex literal: the end of a call, a member, a list or a statement, or a method's `(`. */
@@ -75,6 +94,17 @@ const REFERENCE = /^\$(?:\{\{[^}]*\}\}|\([^()]*\))$/;
  * brackets or more words, closed by the `,` or `;` that ends a member. A block YAML value has no such close.
  */
 const CODE_MEMBER = /^(?:readonly[ \t]+)?([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)(\(.*\)|(?:\[\])*|[ \t].*)[,;]$/;
+/**
+ * A constant's one-word name (`TOKEN`), as a member of an object literal passes one on: capitals only, short, and with
+ * a vowel (`isConstantName`), so a random run of capitals is still a value.
+ */
+const CONSTANT_NAME = /^[A-Z]{2,14}$/;
+/**
+ * A CI workflow expression a console cut at its line's end (`${{ secrets.CI_TOKEN`), its close on the next line. Only
+ * one that names a member of a context and holds nothing else, each part of the name a word, capitals or a number, so an
+ * expression with a literal or a token-shaped part is a value.
+ */
+const CUT_REFERENCE = /^\$\{\{[ \t]*[a-z]+\.(?:[A-Z]?[a-z]*|[A-Z]+\d*|\d+)(?:[._](?:[A-Z]?[a-z]*|[A-Z]+\d*|\d+))*[ \t]*\}?$/;
 /** A quoted value with a space in it: a message, a sentence or an expression, never a key. */
 const SPACED = /\s/;
 /** A name or a member chain in code (`config.apiKey`, `fs.readFileSync`), as code puts one after a capitalised key. */
@@ -167,6 +197,8 @@ function mappedValue(text: string, at: number, end: number, quoted: string | und
   if (opensFlowMap(text, at)) return wordValue(bare, text[end]);
   const close = regexCloseIn(text, at, start, bare);
   if (close === undefined && !followsProse(text, at)) return blockValue(text, start, stringQuoteBefore(text, at));
+  const run = close === undefined ? proseRun(text, start) : '';
+  if (run.length > bare.length && !isProseRun(run)) return run;
   let wordEnd = close ?? bare.length;
   while (wordEnd > 0 && SENTENCE_END.test(bare.charAt(wordEnd - 1))) wordEnd -= 1;
   return wordValue(bare.slice(0, wordEnd), text[start + wordEnd]);
@@ -186,16 +218,49 @@ function regexCloseIn(text: string, at: number, start: number, bare: string): nu
   return open === 0 || BEFORE_REGEX.test(text.charAt(open - 1)) ? close.index : undefined;
 }
 
+/**
+ * The run from `start` in `text` up to where `endsRun` says, less the marks after it. A password may hold a mark a bare
+ * value stops at (`#`, `,`, `(`), so the piece before it alone may look plain while the whole is a secret (T7799).
+ */
+function proseRun(text: string, start: number): string {
+  let end = start;
+  while (end < text.length && !endsRun(text, end)) end += 1;
+  while (end > start && RUN_CLOSE.test(text.charAt(end - 1))) end -= 1;
+  return text.slice(start, end);
+}
+
+/** True when a run in prose ends at `at` in `text`: a blank, or a quote that closes there. */
+function endsRun(text: string, at: number): boolean {
+  const char = text.charAt(at);
+  return WORD_GAP.test(char) || (STRING_QUOTE.test(char) && AFTER_CLOSING_QUOTE.test(text.charAt(at + 1)));
+}
+
+/** True when each piece of `run` between its joints is prose or code's name, so the run as a whole is no password. */
+function isProseRun(run: string): boolean {
+  if (WORD_HASH_NUMBER.test(run)) return false;
+  return run.replace(COMMIT_PATH, '').split(RUN_JOINT).every((piece) => PROSE_PIECE.test(piece) || SHORT_COMMIT.test(piece) || isWordsName(piece));
+}
+
 /** A bare `value` read as one word, followed in the text by `next`: none when empty, a block scalar's marker or code. */
 function wordValue(value: string, next: string | undefined): string | undefined {
   return value === '' || BLOCK_SCALAR.test(value) || isCodeName(value, next) ? undefined : value;
 }
 
-/** True when a word of prose and spaces come right before the key at `at` in `text` on its line, as `PROSE_WORD` says. */
+/**
+ * True when a word of prose and spaces come right before the key at `at` in `text` on its line, as `PROSE_WORD` says,
+ * or a declaration's keyword does. Parens that open right before the key are the sentence's own (T7799).
+ */
 function followsProse(text: string, at: number): boolean {
-  const { word, start } = wordBefore(text, at);
-  if (PROSE_NUMBER.test(word)) return PROSE_WORD.test(wordBefore(text, start).word);
-  return PROSE_WORD.test(word) || CLAUSE_WORD.test(word);
+  let opening = at;
+  while (text.charAt(opening - 1) === '(') opening -= 1;
+  const { word, start } = wordBefore(text, opening);
+  if (PROSE_NUMBER.test(word)) return isBeforeNumber(wordBefore(text, start).word);
+  return PROSE_WORD.test(word) || CLAUSE_WORD.test(word) || DECLARATION_WORD.test(word);
+}
+
+/** True when `word`, right before a number, makes it prose: a word, or one a comma ends. One ending in `:` is an output's prefix. */
+function isBeforeNumber(word: string): boolean {
+  return PROSE_WORD.test(word) || (word.endsWith(',') && CLAUSE_WORD.test(word));
 }
 
 /** The word that ends before `at` in `text` with only spaces between, and where it starts; empty when no space is there. */
@@ -235,7 +300,12 @@ function isCodeMember(line: string): boolean {
   const member = CODE_MEMBER.exec(line);
   if (member === null) return false;
   const [, chain = '', rest = ''] = member;
-  return rest.startsWith('(') || isIdentifierName(chain) || chain.split('.').every(isWordsName);
+  return rest.startsWith('(') || isIdentifierName(chain) || (rest === '' && isConstantName(chain)) || chain.split('.').every(isWordsName);
+}
+
+/** True when `value` is a constant's one-word name (`TOKEN`), as `CONSTANT_NAME` says. */
+function isConstantName(value: string): boolean {
+  return CONSTANT_NAME.test(value) && VOWEL.test(value.toLowerCase());
 }
 
 /**
@@ -252,8 +322,13 @@ function blockValue(text: string, start: number, quote: string | undefined): str
   const line = close < 0 ? wholeLine : wholeLine.slice(0, close);
   const comment = line.search(COMMENT);
   const value = (comment < 0 ? line : line.slice(0, comment)).trim();
-  if (value === '' || BLOCK_SCALAR.test(value) || REFERENCE.test(value) || isCodeMember(value) || isSentence(value)) return undefined;
+  if (value === '' || BLOCK_SCALAR.test(value) || isReference(value) || isCodeMember(value) || isSentence(value)) return undefined;
   return value;
+}
+
+/** True when a block `value` only refers to one filled in later, whole (`REFERENCE`) or cut at its line's end (`CUT_REFERENCE`). */
+function isReference(value: string): boolean {
+  return REFERENCE.test(value) || CUT_REFERENCE.test(value);
 }
 
 /**
