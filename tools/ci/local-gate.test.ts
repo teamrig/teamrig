@@ -21,6 +21,7 @@ import {
 } from './local-gate.ts';
 import { parsePassRecord, passRecordPath } from '../../src/push-guard/pass-record.ts';
 import { recordPathOf, shortRecordPath } from './check-scope.ts';
+import { shortChecks } from './local-checks.ts';
 
 const TREE = 'a'.repeat(40);
 const HEAD = 'b'.repeat(40);
@@ -288,6 +289,23 @@ describe('spawnChecks', () => {
       assert.match(result.output, /^teamrig-no-such-program did not start: /);
       const ran = spawnChecks(root, process.env)({ name: 'n', argv: ['node', '-e', 'process.exit(2)'] });
       assert.equal(ran.missing, undefined);
+    });
+  });
+
+  it('fails the witness specs of a short proof by name once one is removed, though node --test passes on the rest (T8077)', () => {
+    withRoot((root) => {
+      const witnesses = ['sub/a.test.mjs', 'sub/b.test.mjs', 'sub/c.test.mjs'];
+      for (const path of witnesses) writeTextFile(join(root, path), '');
+      const run = spawnChecks(root, checkEnv(process.env));
+      const check = shortChecks('main', witnesses, false).at(-1);
+      assert.ok(check !== undefined);
+      assert.equal(run(check).status, 0, 'every witness is there');
+
+      rmSync(join(root, 'sub/a.test.mjs'));
+      rmSync(join(root, 'sub/c.test.mjs'));
+      const gone = run(check);
+      assert.equal(gone.status, 1);
+      assert.equal(gone.output, 'sub/a.test.mjs is not in the checkout, and this check needs it\nsub/c.test.mjs is not in the checkout, and this check needs it\n');
     });
   });
 

@@ -115,10 +115,11 @@ describe('shortChecks (T3414, T8077)', () => {
     for (const check of checks) assert.deepEqual(check, full.get(check.name), check.name);
   });
 
-  it('adds the given witness specs, with no build before them', () => {
-    const checks = shortChecks('upstream/main', ['tools/ci/a.test.ts', 'tools/ship/b.test.ts'], false);
+  it('adds the given witness specs, each one needed, with no build before them', () => {
+    const witnesses = ['tools/ci/a.test.ts', 'tools/ship/b.test.ts'];
+    const checks = shortChecks('upstream/main', witnesses, false);
     assert.deepEqual(names(checks), [...commit, 'CI witness specs']);
-    assert.deepEqual(checks.at(-1)?.argv, ['node', '--test', 'tools/ci/a.test.ts', 'tools/ship/b.test.ts']);
+    assert.deepEqual(checks.at(-1), { name: 'CI witness specs', argv: ['node', '--test', ...witnesses], needs: witnesses });
   });
 
   it("adds the build and the plugin's tests for a build input, as CI never runs those tests (G3)", () => {
