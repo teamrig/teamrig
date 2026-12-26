@@ -34,9 +34,9 @@ export const HOOK_ANSWER_LIMIT = 4 * 1024 * 1024;
 /**
  * Sends one request on `node:http` and resolves with the reply, or undefined on any failure: no connection, no whole
  * reply within the time, or a body past {@link HOOK_ANSWER_LIMIT}. No keep-alive agent, so no idle socket holds the
- * hook's process open after its answer.
+ * hook's process open after its answer. `answerMacHeader` is the header, in lower case, the answer's MAC is read from.
  */
-export function nodeHookSend(sent: HookClientRequest, limit = HOOK_ANSWER_LIMIT): Promise<HookClientReply | undefined> {
+export function nodeHookSend(sent: HookClientRequest, limit = HOOK_ANSWER_LIMIT, answerMacHeader = HOOK_ANSWER_MAC_HEADER): Promise<HookClientReply | undefined> {
   return new Promise((resolve) => {
     let settled = false;
     const finish = (reply: HookClientReply | undefined): void => {
@@ -63,7 +63,7 @@ export function nodeHookSend(sent: HookClientRequest, limit = HOOK_ANSWER_LIMIT)
         chunks.push(chunk);
       });
       response.on('end', () => {
-        const mac = response.headers[HOOK_ANSWER_MAC_HEADER];
+        const mac = response.headers[answerMacHeader];
         finish({ status: response.statusCode ?? 0, answerMac: typeof mac === 'string' ? mac : undefined, body: Buffer.concat(chunks) });
       });
       response.on('error', () => finish(undefined));
