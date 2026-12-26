@@ -2472,6 +2472,17 @@ describe('HostLock a step admitted away, which takes the whole host only for its
     assert.deepEqual([files.get(PATH), await files.list(AWAY)], [undefined, []]);
   });
 
+  it('gives up the whole host it took back when the shares outlast its wait, and stays away to ask again (T7087)', async () => {
+    const [path, text] = shareFile(shareOf());
+    const { files, lock } = world({ [path]: text }, undefined, undefined, PIPELINE);
+    const light = await lock.startAway('alpha', 'light: merge', { reserveMb: 900, request: MERGE });
+    const busy = await lock.takeBack(light.id, 0, 30_000, () => undefined);
+    assert.equal(busy.kind === 'busy' ? busy.holder.kind : busy.kind, 'draining');
+    assert.deepEqual([files.get(PATH), await files.list(AWAY)], [undefined, ['t1.json']], 'no lock is left, and its record is kept');
+    await files.remove(path);
+    assert.equal((await lock.takeBack(light.id, 0, 30_000, () => undefined)).kind, 'taken');
+  });
+
   it('removes its record on its release while away, and once its process is gone at the next look', async () => {
     const { files, lock } = world({}, undefined, undefined, PIPELINE);
     const light = await lock.startAway('alpha', 'light: merge', { reserveMb: 0 });

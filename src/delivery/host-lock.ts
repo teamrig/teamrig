@@ -1216,7 +1216,11 @@ export class HostLock {
     return found.sort(byAcquiredAt);
   }
 
-  /** Marks the end of the step holding `id` and removes its lock file or share; false when it holds neither. */
+  /**
+   * Marks the end of the step holding `id` and removes its lock file or share; false when it holds neither. A taking
+   * that ends before its step runs is given up through this, not {@link release}: a step taking back its share still
+   * has the record of the one it set aside, which a release would drop in place of the lock (T7087).
+   */
   private async dropHeld(id: string): Promise<boolean> {
     await this.markEnded(id);
     if (await this.removeAt(this.path, (text) => parseLock(text)?.id === id)) {
@@ -1706,7 +1710,7 @@ export class HostLock {
     let waited = false;
     for (;;) {
       if (stop?.aborted === true) {
-        await this.release(lock);
+        await this.dropHeld(lock.id);
         stop.throwIfAborted();
       }
       const shares = await this.liveShares();
@@ -1717,18 +1721,18 @@ export class HostLock {
       ticket.waitedOn = holder;
       const waitingOn = reports.report(holder, 0, 0, clock.now());
       if (!(await this.waitOn(ticket, patience, standingBehind([], holder), waitingOn)) || !(await this.outlast(ticket, patience, ask))) {
-        await this.release(lock);
+        await this.dropHeld(lock.id);
         return this.outOfLine(ticket);
       }
       const left = Math.min(patience.deadline, expiry) - clock.now();
       if (left <= 0) {
-        await this.release(lock);
+        await this.dropHeld(lock.id);
         return { kind: 'busy', holder };
       }
       waited = true;
       await sleep(Math.min(FIRST_IN_LINE_POLL_MS, left));
       if ((await this.ports.files.read(join(this.queue, ticket.name))) === undefined) {
-        await this.release(lock);
+        await this.dropHeld(lock.id);
         return this.outOfLine(ticket);
       }
     }
@@ -1742,7 +1746,7 @@ export class HostLock {
     if (await this.ports.files.remove(join(this.queue, ticket.name))) {
       return taken;
     }
-    await this.release(taken.lock);
+    await this.dropHeld(taken.lock.id);
     return this.outOfLine(ticket);
   }
 
