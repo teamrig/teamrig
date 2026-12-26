@@ -1,6 +1,8 @@
+import { join } from 'node:path';
 import { QUEUE_TTL_MARGIN_MINUTES } from '../../config/defaults.ts';
 import type { Roster } from '../../config/roster.ts';
 import type { QueueConfig } from '../../config/types.ts';
+import { boundedLog } from '../../delivery/bounded-log.ts';
 import { busyText, holderText, isHeavyShare, underLock, waitText, type HostLock, type HostLockInfo, type StepNeed, type Taking } from '../../delivery/host-lock.ts';
 import { parseLedger } from '../../delivery/ledger.ts';
 import { teamRequestsOf } from '../../delivery/line-requests.ts';
@@ -30,7 +32,7 @@ import { heldBackCredentials, withoutCredentials } from '../../core/child-env.ts
 import { MERGE_FLAGS, MERGE_SWITCHES } from './merge-args.ts';
 import { QUEUE_FLAGS, QUEUE_SWITCHES } from './queue-args.ts';
 import { afterRunOf, afterRunRefusal, refuseUnknownRun } from './queue-after-run.ts';
-import { DISPATCH_SWITCH, dispatch, type DetachedRunners } from './queue-dispatch.ts';
+import { DISPATCH_SWITCH, DISPATCHER_LOG, DISPATCHER_PREVIOUS_LOG, dispatch, type DetachedRunners } from './queue-dispatch.ts';
 import { teamLineLeaver } from './queue-line-leaver.ts';
 import { teamLineSampler } from './queue-line-sampler.ts';
 import { stepGuardRefusal } from './queue-step-guards.ts';
@@ -504,7 +506,8 @@ const DETACHED_RUNNERS: DetachedRunners = {
 
 /**
  * `queue --dispatch`: runs as the host's dispatcher of the team's detached folder; `queue --detach` and
- * `merge --detach` start it. It takes no other flag or command: what it runs comes from the parked steps.
+ * `merge --detach` start it. It takes no other flag or command: what it runs comes from the parked steps. Its lines go
+ * to its log by path, not to the output it was started with, so a full log can move aside under it (T8087).
  */
 async function dispatchParked(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   if (args.flags.size > 0 || args.switches.size > 1 || args.rest.length > 0 || args.positionals.length > 0) {
@@ -512,7 +515,13 @@ async function dispatchParked(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
   }
   const kit = await openTeamKit(runtime);
   const config = requireConfig(kit, runtime, 'read');
-  return dispatch(runtime, detachedDirOf(config.delivery, kit.paths), DETACHED_RUNNERS, teamLineSampler(runtime, kit, config), teamLineLeaver(runtime, kit, config));
+  const dir = detachedDirOf(config.delivery, kit.paths);
+  const log = boundedLog(runtime.files, runtime.clock, { log: join(dir, DISPATCHER_LOG), previous: join(dir, DISPATCHER_PREVIOUS_LOG) }, (line) => runtime.out.stderr(line));
+  try {
+    return await dispatch({ ...runtime, out: { stdout: log.write, stderr: log.write } }, dir, DETACHED_RUNNERS, teamLineSampler(runtime, kit, config), teamLineLeaver(runtime, kit, config));
+  } finally {
+    await log.flushed();
+  }
 }
 
 /**

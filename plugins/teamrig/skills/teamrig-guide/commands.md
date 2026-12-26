@@ -9277,7 +9277,8 @@ whoever started the dispatcher (a session's `--detach`, or a start or idle pass)
 the session variables of its host (Claude Code's, and any other host's teamrig ships) never reach a step: it keeps
 its own parker's session id, project folder and the mark that an agent runs it, which are parked with it, and goes
 without a messaging socket or token. No credential variable is parked, whatever a host names. The dispatcher ends
-once nothing is parked or running, and its own lines go to `<delivery dir>/detached/dispatcher.log`. A busy host may
+once nothing is parked or running, and its own lines go to `<delivery dir>/detached/dispatcher.log`; at 2 MiB
+that log moves to `dispatcher.previous.log`, in place of the one moved there before, and starts anew. A busy host may
 never reach that end, so after an upgrade a step parked by the new teamrig starts a dispatcher of its own teamrig,
 which waits as the taker (`dispatcher.next.json`): the old one takes no more steps, gives the folder up at once and
 ends when its running steps end, and every step parked since runs on the new teamrig. The folder goes only to a newer

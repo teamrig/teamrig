@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { CPU_READ_GAP_MS } from '../delivery/cpu.ts';
+import { BOUNDED_LOG_MAX_BYTES } from '../delivery/bounded-log.ts';
 import { FIRST_IN_LINE_POLL_MS } from '../delivery/host-lock.ts';
 import { parseQueuedStep, type QueuedStepRecord, type RefusalOutcome, type RefusalRecord } from '../delivery/ledger.ts';
 import { lineFrontPath, LineFrontStore } from '../delivery/line-front-store.ts';
@@ -1343,6 +1344,16 @@ describe('teamrig queue --detach (T2227)', () => {
     const [hidden] = processes.hidden;
     assert.deepEqual([processes.hidden.length, hidden?.command, hidden?.args, hidden?.log, hidden?.env['GH_TOKEN']], [1, '/usr/bin/node', DISPATCHER, join(DETACHED_DIR, 'dispatcher.log'), 'secret-token'], 'the dispatcher gets them in memory');
     assert.deepEqual([steps.ran, kit.files.get(LOCK), kit.files.get(LEDGER), await alphaLines(kit)], [[], undefined, undefined, []], 'the caller waits for nothing and runs nothing');
+  });
+
+  it("writes the dispatcher's own lines to its log by path, a full one moved aside first (T8087)", async () => {
+    const { kit, steps } = harness();
+    const [log, previous] = [join(DETACHED_DIR, 'dispatcher.log'), join(DETACHED_DIR, 'dispatcher.previous.log')];
+    const full = 'x'.repeat(BOUNDED_LOG_MAX_BYTES);
+    await kit.files.write(log, full);
+    assert.deepEqual(await kit.run(['queue', '--dispatch'], { steps }), { code: 0, stdout: [], stderr: [] });
+    assert.equal(kit.files.get(previous), full);
+    assert.match(kit.files.get(log) ?? '', /^dispatcher pid \d+ for .+\ndispatcher ends: nothing parked or running\n$/);
   });
 
   it("runs the parked step under --dispatch, sampling the host lock's line into the team's delivery folder (T4266)", async () => {

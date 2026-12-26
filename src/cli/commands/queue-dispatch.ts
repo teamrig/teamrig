@@ -26,6 +26,9 @@ export const DISPATCHER_NEXT = 'dispatcher.next.json';
 /** The dispatcher's own log in the detached folder; each step's lines go to that step's log. */
 export const DISPATCHER_LOG = 'dispatcher.log';
 
+/** Where the dispatcher's own log moves once full (T8087); no run's id makes this name, so no trim takes it for a run's log. */
+export const DISPATCHER_PREVIOUS_LOG = 'dispatcher.previous.log';
+
 /** How often the dispatcher looks for newly parked steps: a parked step joins the host lock's line within this. */
 export const DISPATCH_POLL_MS = 2_000;
 
