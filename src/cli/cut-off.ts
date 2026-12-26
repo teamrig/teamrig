@@ -1,9 +1,10 @@
 import { RUNNING_TAIL_BYTES } from '../refresh/running.ts';
 import { RefreshStore } from '../refresh/store.ts';
-import { formatCutOffNote, nextCutOffNote, parseCutOffNote, type CutOffNote, type CutOffPhase } from '../restore/cut-off-note.ts';
+import { formatCutOffNote, nextCutOffNote, type CutOffNote, type CutOffPhase } from '../restore/cut-off-note.ts';
 import type { RestoreEntry, TrackEvent, TrackFacts } from '../restore/entry.ts';
 import { turnStateOf, UNKNOWN_TURN, type TurnState } from '../restore/turn-state.ts';
 import type { SessionScope } from './commands/hook-input.ts';
+import { readCutOffNote } from './cut-off-read.ts';
 import { builtInToolsOf, transcriptsIfKept } from './host.ts';
 import type { CliRuntime } from './runtime.ts';
 import { tasksInProgress } from './tasks-in-progress.ts';
@@ -47,9 +48,7 @@ export async function trackCutOff(event: TrackEvent, facts: TrackFacts, before: 
   }
   const store = new RefreshStore(runtime.files, scope.kit.paths);
   const path = store.cutOffNotePath(scope.id);
-  const builtIn = builtInToolsOf(runtime);
-  const text = await runtime.files.read(path);
-  const existing = text === undefined ? undefined : parseCutOffNote(text, builtIn);
+  const existing = await readCutOffNote(runtime, scope.kit.paths, scope.id);
   if (event.kind === 'ready') {
     if (existing?.hostSession === facts.hostSession) {
       await runtime.files.remove(path);
@@ -66,5 +65,5 @@ export async function trackCutOff(event: TrackEvent, facts: TrackFacts, before: 
     phase,
     tasks,
   };
-  await runtime.files.write(path, formatCutOffNote(nextCutOffNote(existing, next, builtIn)));
+  await runtime.files.write(path, formatCutOffNote(nextCutOffNote(existing, next, builtInToolsOf(runtime))));
 }

@@ -1,5 +1,7 @@
 import { KIT_NAME } from '../core/home.ts';
 import type { TimeZone } from '../core/zone.ts';
+import type { CutOffNote } from '../restore/cut-off-note.ts';
+import { cutOffWords } from '../restore/cut-off-words.ts';
 import { costText, type WakeCost } from './decide.ts';
 
 /**
@@ -19,12 +21,14 @@ export interface ApiRetryFacts {
 }
 
 /**
- * The prompt that sends the tab on: the error and when its turn failed on the team's clock, which retry this is, and
- * what it costs. A turn a wake had started failed before its work block began, so the prompt names the start too.
+ * The prompt that sends the tab on: the error and when its turn failed on the team's clock, which retry this is, what
+ * the turn left by its cut-off note (`note`), and what it costs. A turn a wake had started failed before its work block
+ * began, so the prompt names the start too.
  */
-export function apiRetryPrompt(session: string, retry: ApiRetryFacts, cost: WakeCost, zone: TimeZone): string {
+export function apiRetryPrompt(session: string, retry: ApiRetryFacts, cost: WakeCost, zone: TimeZone, note: CutOffNote | undefined): string {
   return (
     `Your last turn ended on an API error (${retry.code}) at ${zone.clock(new Date(retry.failAt))}; retry ${retry.n} of ${retry.limit}. ` +
+    `${cutOffWords(note)} ` +
     `Go on with that turn's work (if a wake started it: \`${KIT_NAME} start --session ${session}\`). ` +
     `This retry costs ${costText(cost)}.`
   );

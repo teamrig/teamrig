@@ -50,6 +50,7 @@ import { loginRetryPrompt, loginRetryToast } from '../../wake/login-retry.ts';
 import { WakePrompts } from '../../wake/prompts.ts';
 import { logWake, WakeStore } from '../../wake/store.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
+import { cutOffNoteOf } from '../cut-off-read.ts';
 import { teamZone } from '../kit.ts';
 import { startDailyRollup } from '../rollup-start.ts';
 import { startWeekTrim } from '../week-trim-start.ts';
@@ -648,21 +649,21 @@ export async function wakeAnswerOf(runtime: CliRuntime, scope: WakeTarget, cwd: 
   if (verdict.kind === 'login') {
     await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'wake', at: now, session: id, tab, ids: [], cost, retry: 'login' });
     await runtime.files.append(login.log, `${new Date(now).toISOString()} ${loginRetryLine(`${kit.paths.team}/${id} (${tab})`, verdict.why)}\n`);
-    const text = loginRetryPrompt(id, verdict.failAt, verdict.why, cost, teamZone(config, runtime));
+    const text = loginRetryPrompt(id, verdict.failAt, verdict.why, cost, teamZone(config, runtime), await cutOffNoteOf(runtime, kit.paths, id, tab));
     return rememberWake(runtime, scope, through, { kind: 'wake', ids: [], text, toast: loginRetryToast(verdict.why, cost) });
   }
   if (verdict.kind === 'api') {
     const { retry } = verdict;
     await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'wake', at: now, session: id, tab, ids: [], cost, retry: 'api' });
     await runtime.files.append(login.log, `${new Date(now).toISOString()} ${apiRetryLine(`${kit.paths.team}/${id} (${tab})`, retry)}\n`);
-    const text = apiRetryPrompt(id, retry, cost, teamZone(config, runtime));
+    const text = apiRetryPrompt(id, retry, cost, teamZone(config, runtime), await cutOffNoteOf(runtime, kit.paths, id, tab));
     return rememberWake(runtime, scope, through, { kind: 'wake', ids: [], text, toast: apiRetryToast(retry, cost) });
   }
   if (verdict.kind === 'limit') {
     const { resume } = verdict;
     await logWake(agedLogOf(runtime, kit.paths, 'wakes'), { kind: 'wake', at: now, session: id, tab, ids: [], cost, retry: 'limit' });
     await runtime.files.append(login.log, `${new Date(now).toISOString()} ${limitResumeLine(`${kit.paths.team}/${id} (${tab})`, resume.code)}\n`);
-    const text = limitResumePrompt(id, resume, cost, teamZone(config, runtime));
+    const text = limitResumePrompt(id, resume, cost, teamZone(config, runtime), await cutOffNoteOf(runtime, kit.paths, id, tab));
     return rememberWake(runtime, scope, through, { kind: 'wake', ids: [], text, toast: limitResumeToast(resume, cost) });
   }
   if (verdict.kind === 'poke') {

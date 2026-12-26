@@ -370,9 +370,9 @@ const BUILT: Readonly<Record<string, { readonly text: string; readonly via: Subm
   openingPrompt: { text: handedPrompt('alpha', [], [{ ...ASK, from: 'lead', text: openingPrompt(MEETING) }], COLD, TimeZone.UTC), via: 'wake' },
   rushPokePrompt: { text: rushPokePrompt('alpha', RUSH, TASK, 12 * 60_000, COLD), via: 'wake' },
   dayStartPrompt: { text: dayStartPrompt('alpha', 'app-alpha', [{ kind: 'day-start', at: Date.parse('2030-01-08T06:00:00Z') }], [TASK], COLD, TimeZone.UTC), via: 'wake' },
-  loginRetryPrompt: { text: loginRetryPrompt('alpha', Date.parse('2030-01-08T09:00:00Z'), 'recovered', COLD, TimeZone.UTC), via: 'wake' },
-  apiRetryPrompt: { text: apiRetryPrompt('alpha', { code: 'server_error', failAt: Date.parse('2030-01-08T09:00:00Z'), n: 1, limit: 3 }, COLD, TimeZone.UTC), via: 'wake' },
-  limitResumePrompt: { text: limitResumePrompt('alpha', { code: 'rate_limit', failAt: Date.parse('2030-01-08T09:00:00Z'), resetAt: Date.parse('2030-01-08T10:00:00Z') }, COLD, TimeZone.UTC), via: 'wake' },
+  loginRetryPrompt: { text: loginRetryPrompt('alpha', Date.parse('2030-01-08T09:00:00Z'), 'recovered', COLD, TimeZone.UTC, undefined), via: 'wake' },
+  apiRetryPrompt: { text: apiRetryPrompt('alpha', { code: 'server_error', failAt: Date.parse('2030-01-08T09:00:00Z'), n: 1, limit: 3 }, COLD, TimeZone.UTC, undefined), via: 'wake' },
+  limitResumePrompt: { text: limitResumePrompt('alpha', { code: 'rate_limit', failAt: Date.parse('2030-01-08T09:00:00Z'), resetAt: Date.parse('2030-01-08T10:00:00Z') }, COLD, TimeZone.UTC, undefined), via: 'wake' },
 };
 
 /** Exported functions named `<name>Prompt` that build no prompt for a tab: codecs, readers, a log and text and state tests. */
