@@ -73,3 +73,29 @@ export function hasUnprintable(text: string): boolean {
   const unjoined = text.replace(JOINER_IN_TEXT, '');
   return printable(unjoined) !== unjoined;
 }
+
+/**
+ * Every character `printable` escapes, and those that draw as nothing though Unicode calls them neither control nor
+ * format: the variation selectors, which can carry hidden data, the combining grapheme joiner, the Hangul fillers and
+ * the blank Braille pattern. Apart from UNPRINTABLE, as `hasUnprintable` refuses by that one and an emoji's
+ * presentation selector is no reason to refuse a team rule.
+ */
+const UNSEEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029\u2800]/gu;
+
+/** `text` with every character a reader cannot see, or that draws the line in another order, written as an escape. */
+export function withUnseenShown(text: string): string {
+  return text.replace(UNSEEN, escapeOf);
+}
+
+/**
+ * How often `text` holds each character `withUnseenShown` escapes, by its escape. A text can hold a literal backslash
+ * escape that looks the same, so only this count tells a reader which ones are real.
+ */
+export function unseenCounts(text: string): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  for (const [mark] of text.matchAll(UNSEEN)) {
+    const shown = escapeOf(mark);
+    counts.set(shown, (counts.get(shown) ?? 0) + 1);
+  }
+  return counts;
+}
