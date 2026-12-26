@@ -4,6 +4,14 @@ import { isRecord } from '../core/guards.ts';
 export type OwnerAnswer = { readonly kind: 'option'; readonly option: number } | { readonly kind: 'approve' } | { readonly kind: 'decline' };
 
 /**
+ * True for the digest of the card the owner read as a Decided keeps it (T8018): 64 lowercase hex characters, the one
+ * form `owner decide` writes, so a later check compares it to cardDigest as it is.
+ */
+export function isCardRead(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+}
+
+/**
  * A stored answer read back (T5900): the Decided keeps it so an act the owner approved rebuilds what the proof signed
  * from the register, never from the note's words. A reason when it is out of form.
  */

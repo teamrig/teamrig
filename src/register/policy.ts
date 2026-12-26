@@ -343,6 +343,8 @@ export interface DecideChange extends DeferChange {
   readonly ownerProof?: OwnerProofRecord;
   /** The owner's own answer (T5900): `owner decide` writes it, a leader's `update --decided` never. */
   readonly answer?: OwnerAnswer;
+  /** The digest of the card the owner read for that answer (T8018), when it was given with `--read`. */
+  readonly cardRead?: string;
 }
 
 /** An owner's action from the pane (T1298): an update written as `by`, the team's register.ownerSource. */
@@ -1326,8 +1328,9 @@ export class RegisterPolicy {
    * note says which option of the card the owner chose, or that the owner approved or declined, judged as
    * {@link decidedChange} judges one, with or without the proof. An option answers a wait on the owner's decision whose card has that option; yes
    * or no answers a wait on the owner's approval. With `read`, the digest of the card the owner read (cardDigest), only
-   * while the card still has it, so an option number never lands on a card edited in between. A security-related card
-   * needs its current verdict, as on its move to the owner (securityGap), since it may have changed while it sat on
+   * while the card still has it, so an option number never lands on a card edited in between; the Decided keeps it, and a
+   * card that lists posts is answered only with it (T8018), so the answer always says which posts it was given on. A
+   * security-related card needs its current verdict, as on its move to the owner (securityGap), since it may have changed while it sat on
    * the owner (#1517). With `signed`, the owner's signed proof of the answer (T4758 C1), kept on the Decided only when
    * it was signed on this team for this exact act (task and answer) and the card read, so a proof never lands on
    * another answer, another team's task or a card edited after it was signed (T5912).
@@ -1347,13 +1350,13 @@ export class RegisterPolicy {
     if (!decided.ok) {
       return decided;
     }
-    return ok({ ...decided.value, by, answer, ...(ownerProof === undefined ? {} : { ownerProof }) });
+    return ok({ ...decided.value, by, answer, ...(read === undefined ? {} : { cardRead: read.toLowerCase() }), ...(ownerProof === undefined ? {} : { ownerProof }) });
   }
 
   /**
    * Why the owner may not answer the card as it stands, checked before the answer itself so a card changed since it
-   * reached the owner is named as such: a `read` digest the card no longer has, or a security-related card without its
-   * current verdict (securityGap).
+   * reached the owner is named as such: a `read` digest the card no longer has, none for a card that lists posts, or a
+   * security-related card without its current verdict (securityGap).
    */
   private ownerAnswerHeld(task: Task, read: string | undefined): string | undefined {
     const by = this.config.register.ownerSource;
@@ -1362,6 +1365,9 @@ export class RegisterPolicy {
     }
     if (task.card === null) {
       return read === undefined ? undefined : `${task.id} has no card, so --read matches nothing: answer it without --read`;
+    }
+    if (read === undefined && task.card.posts !== undefined) {
+      return `${task.id}'s card lists posts, so its answer needs --read <cardDigest>, the digest of the card that was read: without it the answer does not say which posts it is about`;
     }
     if (read !== undefined) {
       const now = cardDigest(task.card);

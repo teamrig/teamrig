@@ -812,6 +812,11 @@ describe("Register.ownerDecide: the owner's proof is judged against this registe
     assert.equal(written(await register.ownerDecide('T1', optionOne, read, proof)).task.decided?.ownerProof, proof);
   });
 
+  it('writes the digest of the card read beside the answer (T8018)', async () => {
+    const { register } = await asking();
+    assert.equal(written(await register.ownerDecide('T1', optionOne, read)).task.decided?.cardRead, read);
+  });
+
   it('refuses a proof signed on another team, its act naming that team, and writes nothing', async () => {
     const { files, register } = await asking();
     const before = files.get(LOG);

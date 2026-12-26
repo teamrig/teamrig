@@ -521,6 +521,18 @@ describe('parseEvent: the waits a Later gives a task (T1295)', () => {
     assert.ok(loose.kind === 'unreadable' && /answer is only kept on a Decided/.test(loose.reason), JSON.stringify(loose));
   });
 
+  it("reads the digest of the card an answer was given on (T8018), writes it as it is, and refuses one out of form or beside no answer", () => {
+    const cardRead = 'a1'.repeat(32);
+    const record = { ...BASE, type: 'update', changes: {}, note: 'approved', waits: [], decided: true, answer: { kind: 'approve' }, cardRead };
+    const event: RegisterEvent = { ...BASE, v: 2, type: 'update', changes: {}, note: 'approved', waits: [], decided: true, answer: { kind: 'approve' }, cardRead };
+    assert.deepEqual(parse(record, 2), { kind: 'event', event });
+    assert.deepEqual(eventRecord(event), event);
+    const bad = parse({ ...record, cardRead: cardRead.toUpperCase() }, 2);
+    assert.ok(bad.kind === 'unreadable' && /cardRead is "[0-9A-F]{64}", not a card's digest/.test(bad.reason), JSON.stringify(bad));
+    const loose = parse({ ...BASE, type: 'update', changes: {}, note: 'lead decided: go', waits: [], decided: true, cardRead }, 2);
+    assert.ok(loose.kind === 'unreadable' && /cardRead is only kept beside the owner's own answer/.test(loose.reason), JSON.stringify(loose));
+  });
+
   it("reads whose own decision a leader's Decided answered (T4325), writes it as it is, and refuses one out of form or on no Decided", () => {
     const event: RegisterEvent = { ...BASE, v: 2, type: 'update', changes: {}, note: 'lead decided: re-queue', waits: [], decided: true, decidedOf: 'lead' };
     assert.deepEqual(parse({ ...BASE, type: 'update', changes: {}, note: 'lead decided: re-queue', waits: [], decided: true, decidedOf: 'lead' }, 2), { kind: 'event', event });

@@ -38,6 +38,8 @@ export interface OwnerDecision {
   readonly ownerProof?: OwnerProofRecord;
   /** The owner's own answer (T5900), when `owner decide` wrote it; a leader's `update --decided` keeps none. */
   readonly answer?: OwnerAnswer;
+  /** The digest of the card the owner read for that answer (T8018), when it was given with `--read`. */
+  readonly cardRead?: string;
 }
 
 /** A Decided that dropped approval waits (T5900): the decision, and whose approvals it dropped. */
@@ -422,7 +424,7 @@ function imported(task: Task, { at, by }: ImportedEvent): Task {
  * wrote it (T2312). An update that gives a description, or clears it, ends the mark of a cut one (T4781): the task
  * holds its text whole again. An update's `card` (#3699) replaces a waiting or verifying task's card, its waits kept.
  */
-function withChanges(task: Task, { changes, note, at, by, verdict, waits, decided, decidedOf, ownerProof, answer: ownerAnswer, sizeBase, audit, securityVerdict, card }: UpdateEvent): Task {
+function withChanges(task: Task, { changes, note, at, by, verdict, waits, decided, decidedOf, ownerProof, answer: ownerAnswer, cardRead, sizeBase, audit, securityVerdict, card }: UpdateEvent): Task {
   const priorityAt = changes.priority === undefined || changes.priority === task.priority ? task.priorityAt : at;
   const shown = note !== null && by === task.owner ? note : task.note;
   const answer = verdict === undefined ? task.answer : { verdict, by, at, note };
@@ -437,6 +439,7 @@ function withChanges(task: Task, { changes, note, at, by, verdict, waits, decide
           ...(decidedOf === undefined ? {} : { of: decidedOf }),
           ...(ownerProof === undefined ? {} : { ownerProof }),
           ...(ownerAnswer === undefined ? {} : { answer: ownerAnswer }),
+          ...(cardRead === undefined ? {} : { cardRead }),
         }
       : task.decided;
   const cleared = decided === true && waitable ? approvalsDropped(task.waits, kept) : [];

@@ -404,7 +404,7 @@ export class Register {
   }
 
   /** An owner's action as its event: a Later or a Decided carries the waits it leaves, and a Decided its mark. */
-  private ownerEvent(task: Task, change: Verdict<OwnerChange & Partial<Pick<DecideChange, 'waits' | 'decided' | 'ownerProof' | 'answer'>>>): Verdict<UpdateEvent> {
+  private ownerEvent(task: Task, change: Verdict<OwnerChange & Partial<Pick<DecideChange, 'waits' | 'decided' | 'ownerProof' | 'answer' | 'cardRead'>>>): Verdict<UpdateEvent> {
     if (!change.ok) {
       return change;
     }

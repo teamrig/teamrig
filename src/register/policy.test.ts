@@ -1815,6 +1815,14 @@ describe('RegisterPolicy.setStatus: the decision card', () => {
       );
     });
 
+    it('takes an answer to a card that lists posts only with --read, a decline too, and any other card without it', () => {
+      const answered = (card: DecisionCard, answer: OwnerAnswer) => error(new RegisterPolicy(testConfig()).ownerDecide(waiting(card), answer));
+      const needed = "T1's card lists posts, so its answer needs --read <cardDigest>, the digest of the card that was read: without it the answer does not say which posts it is about";
+      assert.equal(answered(asking, { kind: 'approve' }), needed);
+      assert.equal(answered(asking, { kind: 'decline' }), needed);
+      assert.equal(answered(approvalCard, { kind: 'approve' }), 'allowed');
+    });
+
     it("refuses an answer to a card whose posts changed since it was read, and lets a leader's edit change them", () => {
       const before = cardDigest(asking);
       const edited: DecisionCard = { ...approvalCard, posts: testPosts({ sha256: 'b'.repeat(64) }) };
@@ -2609,6 +2617,15 @@ describe('RegisterPolicy.ownerDecide: --read binds the answer to the card read (
       `--read ${before.slice(0, 8)} is not T1's card as it stands (now ${cardDigest(TEST_OWNER_CARD).slice(0, 8)}): its question, options or recommendation changed since it was read; read the card again and answer that`,
     );
     assert.equal(error(decide(onOwner(null), before)), 'T1 has no card, so --read matches nothing: answer it without --read');
+  });
+
+  it('keeps the digest read on the Decided in lowercase, and none on an answer without --read (T8018)', () => {
+    const task = onOwner(TEST_OWNER_CARD);
+    const digest = cardDigest(TEST_OWNER_CARD);
+    const kept = decide(task, digest.toUpperCase());
+    assert.equal(kept.ok ? kept.value.cardRead : kept.error, digest);
+    const unread = policy.ownerDecide(task, { kind: 'option', option: 1 });
+    assert.ok(unread.ok && !('cardRead' in unread.value), JSON.stringify(unread));
   });
 
   it('checks --read before the option number, so an edited card is named as such and not as a missing option', () => {

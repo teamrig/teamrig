@@ -680,6 +680,16 @@ describe('foldEvents: the approvals a task asked for and the Decided that gave o
     assert.deepEqual(task.approvals.decided, { by: 'lead', at: at(11), note: 'owner decided: ship it', ownerProof: OWNER_PROOF_RECORD, answer: { kind: 'approve' }, cleared: ['owner'] });
   });
 
+  it('keeps the digest of the card the answer was given on through later status changes, which clear the card (T8018)', () => {
+    const cardRead = 'a1'.repeat(32);
+    const answered: UpdateEvent = { ...decided(11, []), answer: { kind: 'approve' }, cardRead };
+    const asked = [create(9), status(10, 'waiting', OWNER_APPROVAL)];
+    assert.equal(taskAfter([...asked, answered]).decided?.cardRead, cardRead);
+    const moved = taskAfter([...asked, answered, status(12, 'in-progress')]);
+    assert.deepEqual([moved.card, moved.approvals.decided?.cardRead], [null, cardRead]);
+    assert.ok(!('cardRead' in (taskAfter([...asked, decided(11, [])]).decided ?? {})), 'an answer without --read keeps none');
+  });
+
   it('keeps no Decided that dropped no approval, and keeps the earlier one past it', () => {
     const decision: readonly WaitReason[] = [{ kind: 'decision', who: 'owner' }];
     assert.equal(taskAfter([create(9), status(10, 'waiting', decision), decided(11, [])]).approvals.decided, null);

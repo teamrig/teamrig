@@ -1,6 +1,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseOwnerAnswer } from './owner-answer.ts';
+import { isCardRead, parseOwnerAnswer } from './owner-answer.ts';
+
+describe('isCardRead: the digest of the card read, as a Decided keeps it (T8018)', () => {
+  it('takes 64 lowercase hex characters and nothing else', () => {
+    assert.equal(isCardRead('a1'.repeat(32)), true);
+    for (const value of ['A1'.repeat(32), 'a1'.repeat(31), `${'a1'.repeat(32)}\n`, '', 7, null, undefined]) {
+      assert.equal(isCardRead(value), false, JSON.stringify(value));
+    }
+  });
+});
 
 describe('parseOwnerAnswer: the answer a Decided keeps (T5900)', () => {
   it('reads an option by its number, and yes or no', () => {

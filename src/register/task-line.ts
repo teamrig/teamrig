@@ -1,7 +1,7 @@
 import { isNonNegativeInteger, isRecord, type JsonRecord } from '../core/guards.ts';
 import { parseOwnerProofRecord } from '../owner-proof/record.ts';
 import { parseCard, type DecisionCard } from './card.ts';
-import { parseOwnerAnswer } from './owner-answer.ts';
+import { isCardRead, parseOwnerAnswer } from './owner-answer.ts';
 import { parseDescriptionCut } from './description-cut.ts';
 import { diskPriority, isApprovalVerdict, parseCompleteTaskFields, parseFollowups, parseSizeBase, type SizeBase, type TaskFieldName } from './events.ts';
 import { NO_APPROVALS, type ApprovalAnswer, type ApprovalTrail, type OwnerDecision, type Task } from './fold.ts';
@@ -190,7 +190,14 @@ function parseDecided(value: unknown): OwnerDecision | null | string {
   if (storedOf !== undefined && (typeof storedOf !== 'string' || storedOf === '')) {
     return `bad decision: of is ${JSON.stringify(storedOf)}, not a leader`;
   }
-  const answered = { ...(answer === undefined ? {} : { answer }), ...(storedOf === undefined ? {} : { of: storedOf }) };
+  const cardRead = isRecord(value) ? value['cardRead'] : undefined;
+  if (cardRead !== undefined && !isCardRead(cardRead)) {
+    return `bad decision: cardRead is ${JSON.stringify(cardRead)}, not a card's digest`;
+  }
+  if (cardRead !== undefined && answer === undefined) {
+    return "bad decision: cardRead is only kept beside the owner's own answer";
+  }
+  const answered = { ...(answer === undefined ? {} : { answer }), ...(cardRead === undefined ? {} : { cardRead }), ...(storedOf === undefined ? {} : { of: storedOf }) };
   const stored = isRecord(value) ? value['ownerProof'] : undefined;
   if (stored === undefined) {
     return { ...by, note, ...answered };
