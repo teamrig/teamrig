@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { OWNER_GATED_KEYS } from '../config/owner-gated.ts';
 import { parseConfig } from '../config/parse.ts';
 import { Roster } from '../config/roster.ts';
-import type { AccountBudget, KitConfig } from '../config/types.ts';
+import type { AccountBudget, KitConfig, RuleConflict } from '../config/types.ts';
 import { unknownConfigKeys } from '../config/unknown-keys.ts';
 import { isRecord, type JsonRecord } from '../core/guards.ts';
 import { parseObject } from '../core/jsonl.ts';
@@ -12,7 +12,7 @@ import { layoutPaths, MissingSegmentError, readWorkingSet, type LayoutFiles } fr
 import type { TaskElsewhere } from '../register/tree.ts';
 import type { KeptRule, TeamRules } from '../rules/pack.ts';
 import { planTeamDetach, type DetachingTeam, type DetachPlan, type DetachTree } from '../setup/team-detach.ts';
-import { bundleFilePath } from './bundle-format.ts';
+import { ABOVE_CONTEXT, ABOVE_RULES, bundleAbovePath, bundleFilePath } from './bundle-format.ts';
 import type { ImportPlan, ImportRefusal, PlannedTeam } from './import-plan.ts';
 import { checkParentSupplies, type ParentSupply } from './parent-supply.ts';
 
@@ -20,7 +20,8 @@ import { checkParentSupplies, type ParentSupply } from './parent-supply.ts';
  * The checks a team import runs on what its plan would write (T5476 design, section 2; T5950 slice I1): each team's
  * config read as this teamrig reads it, a key its schema does not describe refused, and the owner-gated keys it sets
  * listed first for the dry run; and each team the import makes a root team planned as `team detach` plans it
- * (T5469), from its register and the bundled teams above it. It reads only the plan's texts.
+ * (T5469), from its register and the teams above it, bundled or left behind with their context in the bundle
+ * (T5979). It reads only the plan's texts.
  */
 
 /** The team config's file in a team's folder. */
@@ -35,8 +36,13 @@ export interface ImportedConfig {
   readonly team: string;
   readonly config: KitConfig;
   readonly record: JsonRecord;
+  /** The week keys of the team above it in the bundle, which its config was read over; undefined when none came. */
+  readonly budgetAbove: AccountBudget | undefined;
   readonly gatedKeys: readonly string[];
 }
+
+/** What the bundle holds of a team above that stayed behind, as this teamrig reads it. */
+type AboveContext = Pick<KitConfig, 'budget' | 'ruleConflicts'>;
 
 export interface ImportChecks {
   readonly configs: readonly ImportedConfig[];
@@ -109,8 +115,42 @@ function recordsOf(plan: ImportPlan, refuse: Refuse): Map<string, JsonRecord> {
   return records;
 }
 
+/** Whether a config issue is about one of the two keys a context file holds. */
+function isOfContext(path: string): boolean {
+  return /^(budget|ruleConflicts)\b/.test(path);
+}
+
 /**
- * One team's config read with the account's week keys of the bundled team above it, as it runs there; every issue,
+ * The context of each team above that stayed behind, by team, read by the config's own reader and refused as a config
+ * is: no JSON object, a key the schema does not describe, a value this teamrig cannot read. It holds no sessions or
+ * roles, so what the reader says of those is no fault of the file. A team whose context was left out has none.
+ */
+function aboveContextsOf(plan: ImportPlan, schema: JsonRecord, refuse: Refuse): Map<string, AboveContext> {
+  const contexts = new Map<string, AboveContext>();
+  for (const { name, context } of plan.above) {
+    if (context === undefined) {
+      continue;
+    }
+    const at = bundleAbovePath(name, ABOVE_CONTEXT);
+    const record = parseObject(context);
+    if (record === undefined) {
+      refuse(at, 'is no JSON object');
+      continue;
+    }
+    for (const key of unknownConfigKeys(schema, record)) {
+      refuse(at, `sets ${key}, a key this teamrig's config schema does not describe`);
+    }
+    const parsed = parseConfig(record);
+    for (const issue of [...parsed.issues, ...parsed.warnings].filter(({ path }) => isOfContext(path))) {
+      refuse(at, `${issue.path}: ${issue.message}`);
+    }
+    contexts.set(name, parsed.config);
+  }
+  return contexts;
+}
+
+/**
+ * One team's config read with the account's week keys of the team above it in the bundle, as it runs there; every issue,
  * every warning (a value this teamrig cannot read) and every unknown key refused, and its tree link held to the
  * manifest's.
  */
@@ -133,8 +173,11 @@ function checkConfig(team: PlannedTeam, record: JsonRecord, above: AccountBudget
   return parsed.config;
 }
 
-/** The configs of the plan's teams, each team above read first, so its week keys reach the teams under it. */
-function checkConfigs(input: ImportCheckInput, refuse: Refuse): ImportedConfig[] {
+/**
+ * The configs of the plan's teams, each team above read first, so its week keys reach the teams under it; those of a
+ * team that stayed behind come from its context.
+ */
+function checkConfigs(input: ImportCheckInput, contexts: ReadonlyMap<string, AboveContext>, refuse: Refuse): ImportedConfig[] {
   const records = recordsOf(input.plan, refuse);
   const byName = new Map(input.plan.teams.map((team) => [team.name, team]));
   const checked = new Map<string, ImportedConfig>();
@@ -145,9 +188,10 @@ function checkConfigs(input: ImportCheckInput, refuse: Refuse): ImportedConfig[]
       return done;
     }
     const parent = team.bundleParent === undefined ? undefined : byName.get(team.bundleParent);
-    const above = parent === undefined ? undefined : visit(parent, depth + 1)?.config.budget;
-    const config = checkConfig(team, record, above, input.schema, refuse);
-    const imported: ImportedConfig = { team: team.name, config, record, gatedKeys: gatedKeysOf(record) };
+    const left = team.bundleParent === undefined ? undefined : contexts.get(team.bundleParent);
+    const budgetAbove = parent === undefined ? left?.budget : visit(parent, depth + 1)?.config.budget;
+    const config = checkConfig(team, record, budgetAbove, input.schema, refuse);
+    const imported: ImportedConfig = { team: team.name, config, record, budgetAbove, gatedKeys: gatedKeysOf(record) };
     checked.set(team.name, imported);
     return imported;
   };
@@ -180,29 +224,42 @@ async function tasksOf(plan: ImportPlan, configs: readonly ImportedConfig[], ref
   return tasks;
 }
 
-/** The bundled teams above `team`, root first. */
-function ancestorsOf(team: PlannedTeam, plan: ImportPlan): PlannedTeam[] {
-  const byName = new Map(plan.teams.map((planned) => [planned.name, planned]));
-  const above: PlannedTeam[] = [];
-  let at = team.bundleParent === undefined ? undefined : byName.get(team.bundleParent);
-  while (at !== undefined && !above.includes(at)) {
+/**
+ * The names of the teams above `team` in the bundle's tree, root first: imported ones and ones that stayed behind, in
+ * any order, as a team can stay behind between two that move. The chain ends at a team the bundle holds nothing of.
+ */
+function ancestorsOf(team: PlannedTeam, plan: ImportPlan): string[] {
+  const parents = new Map([
+    ...plan.above.map(({ name, parent }) => [name, parent] as const),
+    ...plan.teams.map(({ name, bundleParent }) => [name, bundleParent] as const),
+  ]);
+  const above: string[] = [];
+  let at = team.bundleParent;
+  while (at !== undefined && parents.has(at) && !above.includes(at)) {
     above.unshift(at);
-    at = at.bundleParent === undefined ? undefined : byName.get(at.bundleParent);
+    at = parents.get(at);
   }
   return above;
 }
 
-/** The rules.md of each bundled team above, root first, at the path the import writes it to. */
-function rulesAboveOf(above: readonly PlannedTeam[], plan: ImportPlan): TeamRules[] {
+/**
+ * The rules.md of each team above, root first: an imported team's at the path the import writes it to, one of a team
+ * that stayed behind at its place in the bundle.
+ */
+function rulesAboveOf(above: readonly string[], plan: ImportPlan): TeamRules[] {
   return above.flatMap((ancestor): TeamRules[] => {
-    const file = plan.files.find((planned) => planned.team === ancestor.name && planned.path === RULES_PATH);
-    return file?.text === undefined ? [] : [{ ancestor: ancestor.name, path: file.target, text: file.text }];
+    const file = plan.files.find((planned) => planned.team === ancestor && planned.path === RULES_PATH);
+    if (file?.text !== undefined) {
+      return [{ ancestor, path: file.target, text: file.text }];
+    }
+    const left = plan.above.find(({ name }) => name === ancestor)?.rules;
+    return left === undefined ? [] : [{ ancestor, path: bundleAbovePath(ancestor, ABOVE_RULES), text: left }];
   });
 }
 
-/** The kept rules of each bundled team above, tagged with the team that kept it. */
-function keptAboveOf(above: readonly PlannedTeam[], configs: ReadonlyMap<string, ImportedConfig>): KeptRule[] {
-  return above.flatMap((ancestor) => (configs.get(ancestor.name)?.config.ruleConflicts ?? []).map((rule): KeptRule => ({ ...rule, team: ancestor.name })));
+/** The kept rules of each team above, tagged with the team that kept it. */
+function keptAboveOf(above: readonly string[], keptOf: (team: string) => readonly RuleConflict[]): KeptRule[] {
+  return above.flatMap((ancestor) => keptOf(ancestor).map((rule): KeptRule => ({ ...rule, team: ancestor })));
 }
 
 /** Every other checked team's tasks, by id, with the team that holds each. */
@@ -221,11 +278,19 @@ function elsewhereOf(team: string, tasks: ReadonlyMap<string, ReadonlyMap<string
 
 /**
  * The detach of each team the import makes a root team (its parent stays behind, `--layout`), planned as `team
- * detach` plans it from the bundled teams above it: its roles moved to its lead, the rules above it appended.
+ * detach` plans it from the teams above it, bundled or left behind: its roles moved to its lead, the rules above it
+ * appended.
  */
-function checkDetaches(input: ImportCheckInput, configs: readonly ImportedConfig[], tasks: ReadonlyMap<string, ReadonlyMap<string, Task>>, refuse: Refuse): DetachPlan[] {
+function checkDetaches(
+  input: ImportCheckInput,
+  configs: readonly ImportedConfig[],
+  contexts: ReadonlyMap<string, AboveContext>,
+  tasks: ReadonlyMap<string, ReadonlyMap<string, Task>>,
+  refuse: Refuse,
+): DetachPlan[] {
   const { plan } = input;
   const byTeam = new Map(configs.map((config) => [config.team, config]));
+  const keptOf = (team: string): readonly RuleConflict[] => (byTeam.get(team)?.config ?? contexts.get(team))?.ruleConflicts ?? [];
   const madeRoot = plan.teams.filter((team) => team.madeRoot && byTeam.has(team.name));
   return madeRoot.flatMap((team): DetachPlan[] => {
     const imported = byTeam.get(team.name);
@@ -243,7 +308,7 @@ function checkDetaches(input: ImportCheckInput, configs: readonly ImportedConfig
     };
     const tree: DetachTree = {
       rulesAbove: rulesAboveOf(above, plan),
-      keptAbove: keptAboveOf(above, byTeam),
+      keptAbove: keptAboveOf(above, keptOf),
       tasks: own,
       elsewhere: elsewhereOf(team.name, tasks),
       highest: plan.highestId,
@@ -274,14 +339,16 @@ export async function checkImport(input: ImportCheckInput): Promise<ImportChecks
     refusals.push({ subject, reason });
   };
   binaryTextFilesOf(input.plan, refuse);
-  const configs = checkConfigs(input, refuse);
+  const contexts = aboveContextsOf(input.plan, input.schema, refuse);
+  const configs = checkConfigs(input, contexts, refuse);
   const tasks = await tasksOf(input.plan, configs, refuse);
-  const detaches = checkDetaches(input, configs, tasks, refuse);
+  const detaches = checkDetaches(input, configs, contexts, tasks, refuse);
   const supplies = checkParentSupplies(
     {
       plan: input.plan,
       records: new Map(configs.map((config) => [config.team, config.record])),
       detaches,
+      budgetsBefore: new Map(configs.map((config) => [config.team, config.budgetAbove])),
       budgetsHere: input.budgetsHere ?? new Map(),
       drops: input.drops ?? new Map(),
     },

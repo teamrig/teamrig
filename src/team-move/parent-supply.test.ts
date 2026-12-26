@@ -24,7 +24,7 @@ const HQ: AccountBudget = { ...DEFAULT_BUDGET, weeklyLimitW: 9_000_000 };
 function run(input: Partial<ParentSupplyInput> & Pick<ParentSupplyInput, 'plan' | 'records'>): { supplies: ParentSupply[]; refusals: string[] } {
   const refusals: string[] = [];
   const supplies = checkParentSupplies(
-    { detaches: [], budgetsHere: new Map([['hq', HQ]]), drops: new Map(), ...input },
+    { detaches: [], budgetsBefore: new Map(), budgetsHere: new Map([['hq', HQ]]), drops: new Map(), ...input },
     (subject, reason) => refusals.push(`${subject}: ${reason}`),
   );
   return { supplies, refusals };
@@ -94,6 +94,18 @@ describe('checkParentSupplies', () => {
     const drops = new Map([['shop', ['budget.pinRateToLimit']]]);
     const { refusals } = run({ plan: planOf([teamOf('shop', 'hq', undefined)]), records, drops });
     assert.deepEqual(refusals, ['team shop: under hq its config would not read at budget.homePartPct: needs budget.pinRateToLimit, since the status line counts every home of the account']);
+  });
+});
+
+describe('checkParentSupplies of a team that read keys from the team it leaves', () => {
+  it('refuses a config that read only over the week keys of its old parent (T5979)', () => {
+    const { refusals } = run({
+      plan: planOf([teamOf('shop', 'hq', 'old')]),
+      records: new Map([['shop', configOf('shop', { pinRateToLimit: true })]]),
+      budgetsBefore: new Map([['shop', HQ]]),
+      budgetsHere: new Map([['hq', DEFAULT_BUDGET]]),
+    });
+    assert.deepEqual(refusals, ['team shop: under hq its config would not read at budget.pinRateToLimit: needs budget.weeklyLimitW, the rate it pins the week to']);
   });
 });
 
