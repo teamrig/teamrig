@@ -63,6 +63,11 @@ export const HOOK_TIMEOUT_MS: Readonly<Record<string, number>> = {
 // A map, so a name such as `constructor` reads as no hook rather than the object's own fields.
 const LIMITS: ReadonlyMap<string, number> = new Map(Object.entries(HOOK_TIMEOUT_MS));
 
+/** The shortest time limit any hook line gives `hook <name>`, in ms; undefined for a name that is no hook. */
+export function hookLimitMs(name: string): number | undefined {
+  return LIMITS.get(name);
+}
+
 /** The time a hook keeps after its last lock wait to print its output and exit, Node's start included. */
 export const HOOK_OUTPUT_MARGIN_MS = 3_000;
 
@@ -73,6 +78,6 @@ export const HOOK_OUTPUT_MARGIN_MS = 3_000;
  */
 export function hookLockDeadline(command: string, startedAt: number): number | undefined {
   const name = command.startsWith('hook ') ? command.slice('hook '.length) : undefined;
-  const limit = name === undefined ? undefined : LIMITS.get(name);
+  const limit = name === undefined ? undefined : hookLimitMs(name);
   return limit === undefined ? undefined : startedAt + Math.max(0, limit - HOOK_OUTPUT_MARGIN_MS);
 }
