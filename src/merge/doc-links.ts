@@ -12,7 +12,7 @@ import type { MergeGit } from './git.ts';
 /** The commit trailer that says the pages were read and still hold; its reason is required. */
 export const DOCS_UNCHANGED_TRAILER = 'Docs-unchanged';
 /** What a page with a link holds, for git's own search; {@link docLinksOf} then reads which of them are links. */
-const LINK_WORD = 'describes:';
+export const LINK_WORD = 'describes:';
 /** A link: at the start of a line, so one quoted in a sentence is no link. It may span lines. */
 const LINK = /^ {0,3}<!--\s*describes:([\s\S]*?)-->/gm;
 const HEADING = /^ {0,3}#{1,6}[ \t]+(\S.*)$/;
@@ -53,8 +53,8 @@ export interface DocLinkPorts {
   readonly commitLog: CommitLog;
 }
 
-/** A link whose code the branch changes, on a page it does not. */
-interface StaleSection {
+/** A link whose code changed while its page did not. */
+export interface StaleSection {
   readonly page: string;
   readonly link: DocLink;
   readonly paths: readonly string[];
@@ -97,7 +97,8 @@ export function docLinksOf(text: string): readonly DocLink[] {
   });
 }
 
-function staleSections(pages: ReadonlyMap<string, string>, code: readonly string[]): readonly StaleSection[] {
+/** The links of `pages`, by path and text, that name any of the changed `code`. */
+export function staleSections(pages: ReadonlyMap<string, string>, code: readonly string[]): readonly StaleSection[] {
   return [...pages].flatMap(([page, text]) =>
     docLinksOf(text).flatMap((link) => {
       const matchers = link.globs.map(reviewPathMatcher);
@@ -107,7 +108,8 @@ function staleSections(pages: ReadonlyMap<string, string>, code: readonly string
   );
 }
 
-function describeSection({ page, link, paths }: StaleSection): string {
+/** `<page>:<line> "<heading>" (<changed paths>)`, safe to print. */
+export function describeSection({ page, link, paths }: StaleSection): string {
   const heading = link.heading !== undefined && link.heading.length > HEADING_MAX ? `${link.heading.slice(0, HEADING_MAX - 1)}…` : link.heading;
   const title = heading === undefined ? '' : ` "${printable(heading)}"`;
   const more = paths.length > PATHS_MAX ? ` and ${paths.length - PATHS_MAX} more` : '';

@@ -33,6 +33,13 @@ export interface FileCheckout {
   readonly mainTree: string | undefined;
 }
 
+/** The last commit that changed a page. */
+export interface PageChange {
+  readonly commit: string;
+  /** When it was committed. */
+  readonly at: Date;
+}
+
 /** What updating a local branch to its remote-tracking branch did. */
 export type LocalUpdate = { readonly kind: 'updated' } | { readonly kind: 'checkedOut' } | { readonly kind: 'failed'; readonly reason: string };
 
@@ -82,6 +89,12 @@ export interface MergeGit {
    * when `ref` names no commit.
    */
   pagesHolding(dir: string, ref: string, text: string): readonly string[] | undefined;
+  /**
+   * The last commit in the history of `ref` that changed each Markdown file (`.md`, in any case), by path, read in one
+   * git run; a file since deleted or renamed is there under its old path too. Undefined when git could not tell, such as
+   * when `ref` names no commit.
+   */
+  pageChanges(dir: string, ref: string): ReadonlyMap<string, PageChange> | undefined;
   /**
    * The blob id of each of `paths` at the commit `ref`, by path; a path `ref` has no file at is not in the map.
    * Undefined when git could not tell, such as when `ref` names no commit (or one git collected).
@@ -133,6 +146,33 @@ const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
  * file holding it as binary, which `--binary` encodes.
  */
 export const WORK_LOG_OPTIONS = ['--reverse', '-p', '--binary', '--full-index', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', '--no-show-signature', '--format=%x00%H %P%x00%s'];
+
+/** The Markdown files of a repository, `.md` in any case, from its top folder. */
+const MARKDOWN_PAGES = ':(top,icase)*.md';
+
+/**
+ * How `pageChanges` asks `git log`: each commit as `\x01<sha> <commit time>` and the paths it changed, NUL after each,
+ * a merge commit with only the paths it changed against all its parents. No user setting changes what is printed.
+ */
+const PAGE_LOG_OPTIONS = ['--cc', '--name-only', '-z', '--no-renames', '--no-color', '--no-ext-diff', '--no-show-signature', '--format=%x01%H %ct'];
+const PAGE_LOG_COMMIT = /^\x01([0-9a-f]{40,64}) (\d+)$/;
+
+/** The newest change of each path in a `git log` read with {@link PAGE_LOG_OPTIONS}, which prints newest first. */
+function pageChangesOfLog(log: string): ReadonlyMap<string, PageChange> {
+  const changes = new Map<string, PageChange>();
+  let change: PageChange | undefined;
+  for (const field of log.split('\0')) {
+    // git breaks the line between a commit and its first path.
+    const text = field.replace(/^\n+/, '');
+    const [, commit, seconds] = PAGE_LOG_COMMIT.exec(text) ?? [];
+    if (commit !== undefined) {
+      change = { commit, at: new Date(Number(seconds) * 1000) };
+    } else if (text !== '' && change !== undefined && !changes.has(text)) {
+      changes.set(text, change);
+    }
+  }
+  return changes;
+}
 
 /** The work commits of a `git log` read with {@link WORK_LOG_OPTIONS}. */
 export function workCommitsOfLog(log: string): readonly WorkCommit[] {
@@ -402,7 +442,7 @@ export const GIT_MERGE: MergeGit = {
     if (commit === undefined) {
       return undefined;
     }
-    const run = runGit(dir, ['grep', '--no-color', '--full-name', '-l', '-z', '-I', '-F', '-e', text, commit, '--', ':(top,icase)*.md']);
+    const run = runGit(dir, ['grep', '--no-color', '--full-name', '-l', '-z', '-I', '-F', '-e', text, commit, '--', MARKDOWN_PAGES]);
     // git grep exits 1 when no file holds the text; a run that gave no answer is no such "none".
     if (run.unanswered !== undefined || (run.status !== 0 && run.status !== 1)) {
       return undefined;
@@ -411,6 +451,12 @@ export const GIT_MERGE: MergeGit = {
       .split('\0')
       .filter((name) => name !== '')
       .map((name) => name.slice(commit.length + 1));
+  },
+  pageChanges(dir, ref) {
+    // The whole history of the pages, some 3 s for 8,000 commits, so the longer limit.
+    const options = ['-c', 'log.follow=false', '-c', 'diff.relative=false', 'log', ...PAGE_LOG_OPTIONS];
+    const run = runGit(dir, [...options, '--end-of-options', ref, '--', MARKDOWN_PAGES], LONG_TIMEOUT_MS);
+    return run.unanswered === undefined && run.status === 0 ? pageChangesOfLog(run.stdout) : undefined;
   },
   blobsAt(dir, ref, paths) {
     const wanted = new Set(paths);

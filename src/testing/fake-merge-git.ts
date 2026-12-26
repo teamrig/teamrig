@@ -1,6 +1,6 @@
 import { dirname } from 'node:path';
 import type { GitOutcome, GitRead } from '../core/git-run.ts';
-import { ORIGIN, pathInCheckout, type Checkout, type FileCheckout, type MergeGit, type LocalUpdate } from '../merge/git.ts';
+import { ORIGIN, pathInCheckout, type Checkout, type FileCheckout, type MergeGit, type LocalUpdate, type PageChange } from '../merge/git.ts';
 import type { WorkCommit } from '../merge/work-commits.ts';
 
 /** The linked worktree a fake merge runs in. */
@@ -64,6 +64,8 @@ export class FakeMergeGit implements MergeGit {
    * file there); any other path's blob is `blob-<commit>:<path>`, so each commit holds files of its own.
    */
   readonly blobs = new Map<string, string | undefined>();
+  /** What {@link pageChanges} answers, whatever the ref; undefined when git could not tell. */
+  pagesChanged: ReadonlyMap<string, PageChange> | undefined = new Map();
   /** How many paths each {@link filesAt} read asked for, in order: one entry per git run. */
   readonly fileReads: number[] = [];
   /** Commits whose blobs and files git cannot read, such as one it collected. */
@@ -265,6 +267,10 @@ export class FakeMergeGit implements MergeGit {
     return [...this.files]
       .filter(([name, held]) => name.startsWith(prefix) && name.toLowerCase().endsWith('.md') && held.includes(text))
       .map(([name]) => name.slice(prefix.length));
+  }
+
+  pageChanges(): ReadonlyMap<string, PageChange> | undefined {
+    return this.pagesChanged;
   }
 
   blobsAt(dir: string, ref: string, paths: readonly string[]): ReadonlyMap<string, string> | undefined {
