@@ -88,6 +88,12 @@ export const declaration: HostDeclaration = {
       notice: 'drafts on done, confirm and drop run in the CLI; the handover capture waits on a fresh start agy cannot make in a tab',
       proofs: [],
     },
+    'rules.recall': {
+      kind: 'partial',
+      missing: 'memory notes: Antigravity keeps no per-project memory folder teamrig can read (rules.memory)',
+      notice: 'recall answers from case records, skills and task notes, .agents/skills included; there are no memory notes to read',
+      proofs: [],
+    },
     'rules.start-size': UNPROVED,
     'inbox.prompt-line': provedWin('inboxprompt-line', '2026-11-27'),
     'context.compact-hold': NO_HOST_SUPPORT('PreCompact hook'),
