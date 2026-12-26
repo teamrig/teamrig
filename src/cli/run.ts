@@ -113,6 +113,7 @@ const resultCommand = () => import('./commands/result.ts');
 const uiCommands = () => import('./commands/ui.ts');
 const worktreeCommands = () => import('./commands/worktree.ts');
 const branchCommands = () => import('./commands/branch.ts');
+const docsCommands = () => import('./commands/docs.ts');
 const refreshCommands = () => import('./commands/refresh.ts');
 const setupCommands = () => import('./commands/setup.ts');
 const teamSplitCommand = () => import('./commands/team-split.ts');
@@ -453,6 +454,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   steps: { effect: 'read', flags: [], load: async () => (await stepsCommands()).list },
   'steps run': { effect: 'write', flags: [], switches: ['yes'], load: async () => (await stepsCommands()).run },
   'commits check': { effect: 'read', flags: ['base', 'tip'], load: async () => (await commitsCommands()).check },
+  'docs stale': { effect: 'read', flags: ['repo', 'base'], switches: ['unlinked'], load: async () => (await docsCommands()).stale },
   policy: { effect: 'read', flags: [], load: async () => (await policyCommands()).policy },
   changes: { effect: 'read', flags: ['since', 'until', 'file', 'area'], load: async () => (await changesCommands()).changes },
   'secrets staged': { effect: 'read', flags: [], load: async () => (await secretsCommands()).staged },
@@ -1626,6 +1628,12 @@ export const USAGE = `${KIT_NAME} <command> ...   (the caller: --session <id|nam
       is for the person alone, REFUSED where an agent runs it
   commits check --base <ref> [--tip <ref>]   commits in base..tip (default HEAD) over the size rule
       with no reason line; any is REFUSED, for a merge script or CI
+  docs stale [--repo <name>] [--base <ref>] [--unlinked]   the docs pages whose described code changed
+      after the page last did, the page left longest first, with the day (UTC) it last changed; a page
+      names its code in a comment under a heading, <!-- describes: src/queue/** -->; read at --base
+      (default the branch origin/HEAD names, as last fetched, else HEAD), changed test files
+      [commits.testPatterns] left out; a listed page may still be right: it exits 0. --unlinked: lists
+      the Markdown pages that name no code too
   policy   each session's model and effort band from the config's policy rules and your own
       <kit home>/policy.json, naming the rule each end comes from; a band the rules leave empty is
       REFUSED on its line; nothing enforces the band yet
