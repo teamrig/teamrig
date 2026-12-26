@@ -88,6 +88,35 @@ describe('Location: bash', () => {
     assert.equal(dirAfter('cd "$X"'), undefined);
   });
 
+  it('follows a folder command behind assignments and builtin', () => {
+    assert.equal(dirAfter('FOO=1 cd sub'), resolve(CWD, 'sub'));
+    assert.equal(dirAfter('FOO=1 BAR+="$X" cd sub'), resolve(CWD, 'sub'));
+    assert.equal(dirAfter('builtin cd sub'), resolve(CWD, 'sub'));
+    assert.equal(dirAfter('FOO=1 builtin -- cd sub'), resolve(CWD, 'sub'));
+    assert.equal(dirAfter('FOO=1 pushd a; FOO=1 popd'), resolve(CWD));
+  });
+
+  it("takes no known folder from a cd that reads the command's own HOME or OLDPWD", () => {
+    assert.equal(dirAfter('HOME=/srv cd'), undefined);
+    assert.equal(dirAfter('OLDPWD=/srv cd -'), undefined);
+    assert.equal(dirAfter('HOME=/srv cd sub'), resolve(CWD, 'sub'));
+    assert.equal(dirAfter('HOME=/srv cd /abs; cd -'), resolve(CWD));
+  });
+
+  it('trusts no folder after command cd, which moves bash and not zsh', () => {
+    assert.equal(dirAfter('command cd /abs'), undefined);
+    assert.equal(dirAfter('builtin command -p -- cd sub'), undefined);
+    assert.equal(dirAfter('command cd sub; cd -'), undefined);
+    assert.equal(dirAfter('command cd sub; cd /abs'), resolve('/abs'));
+  });
+
+  it('stays where it is when a prefix runs no folder command', () => {
+    assert.equal(dirAfter('command -v cd'), resolve(CWD));
+    assert.equal(dirAfter('command git status'), resolve(CWD));
+    assert.equal(dirAfter('env FOO=1 cd sub'), resolve(CWD));
+    assert.equal(dirAfter('FOO=1'), resolve(CWD));
+  });
+
   it('follows pushd and popd, and stops trusting a rotated stack', () => {
     assert.equal(dirAfter('pushd a && pushd b && popd'), resolve(CWD, 'a'));
     assert.equal(dirAfter('pushd a; pushd'), resolve(CWD));

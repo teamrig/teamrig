@@ -30,6 +30,43 @@ const POP_DIR: Readonly<Record<ShellDialect, ReadonlySet<string>>> = {
 /** PowerShell location parameters whose value is the target folder; `-StackName` never reaches them (see Location.apply). */
 const PS_PATH_PARAMETERS: ReadonlySet<string> = new Set(['-path', '-literalpath', '-lp', '-pspath']);
 
+/** A bash `NAME=value` or `NAME+=value` word. */
+const BASH_ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)\+?=/;
+
+/** A simple command as the folder reader takes it, without what bash allows before a builtin's name. */
+interface BareCommand {
+  readonly words: readonly ShellWord[];
+  /** The variables assigned before the command, which hold for that command only. */
+  readonly bound: ReadonlySet<string>;
+  /** True behind `command`: bash runs its builtin there, while zsh runs a program, which moves no shell. */
+  readonly unsure: boolean;
+}
+
+/** `words` past the assignments, `builtin` and `command` that leave a bash folder command a folder command. */
+function bareCommand(words: readonly ShellWord[]): BareCommand {
+  const bound = new Set<string>();
+  let at = 0;
+  for (let name = assignedName(words[at]); name !== undefined; name = assignedName(words[at])) {
+    bound.add(name);
+    at += 1;
+  }
+  let unsure = false;
+  for (let prefix = words[at]; prefix?.dynamic === false && (prefix.text === 'builtin' || prefix.text === 'command'); prefix = words[at]) {
+    unsure ||= prefix.text === 'command';
+    at += 1;
+    // `-p` only picks where `command` looks; `-v` and `-V` run nothing, so they stay and name no folder command.
+    while (words[at]?.text === '--' || (prefix.text === 'command' && words[at]?.text === '-p')) {
+      at += 1;
+    }
+  }
+  return { words: words.slice(at), bound, unsure };
+}
+
+/** The variable a bash assignment word sets; undefined for any other word. */
+function assignedName(word: ShellWord | undefined): string | undefined {
+  return BASH_ASSIGNMENT.exec(word?.text ?? '')?.[1];
+}
+
 /** Whether a bash `pushd` or `popd` takes `-n`, which changes only the stack and leaves the folder where it is. */
 function onlyStack(args: readonly ShellWord[]): boolean {
   const end = args.findIndex((word) => word.text === '--');
@@ -166,7 +203,8 @@ export class Location {
   }
 
   /** Applies a command if it changes the folder; false for any other command. */
-  apply(words: readonly ShellWord[], dialect: ShellDialect): boolean {
+  apply(command: readonly ShellWord[], dialect: ShellDialect): boolean {
+    const { words, bound, unsure }: BareCommand = dialect === 'bash' ? bareCommand(command) : { words: command, bound: new Set(), unsure: false };
     const head = words[0];
     if (head === undefined || head.dynamic) {
       return false;
@@ -187,8 +225,12 @@ export class Location {
       this.lose();
       return true;
     }
+    if (folderCommand && unsure) {
+      this.lose();
+      return true;
+    }
     if (CHANGE_DIR[dialect].has(name)) {
-      this.changeDir(args, dialect);
+      this.changeDir(args, dialect, bound);
     } else if (PUSH_DIR[dialect].has(name)) {
       this.pushDir(args, dialect);
     } else if (POP_DIR[dialect].has(name)) {
@@ -254,8 +296,13 @@ export class Location {
     return resolveDir(this.dir, shellPath(target.text, dialect, this.home), this.home, this.host);
   }
 
-  private changeDir(args: readonly ShellWord[], dialect: ShellDialect): void {
+  private changeDir(args: readonly ShellWord[], dialect: ShellDialect, bound: ReadonlySet<string>): void {
     const target = this.target(args, dialect);
+    if ((target === null && bound.has('HOME')) || (target?.text === '-' && bound.has('OLDPWD'))) {
+      // The command's own HOME or OLDPWD names the folder, not the ones the guard knows.
+      this.change(undefined);
+      return;
+    }
     if (target === null) {
       // A bare `cd` goes home in bash; PowerShell's and cmd's keep (or only print) the folder.
       if (dialect === 'bash') {
