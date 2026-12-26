@@ -183,10 +183,10 @@ function askOf(n: number, runner: { readonly askEveryMs?: number; readonly gives
 }
 
 /**
- * What `hook needs-you` answers a tab of a team with the band off, naming the folder of tab asks (#2305): the hand
- * then asks again only when that folder changes or at its recheck, so a spec's minutes run no CLI for it.
+ * What `hook needs-you` answers a tab of a team with the band off, naming the team config alone (#4017): the hand
+ * then asks again only when that file changes or at its recheck, so a spec's minutes run no CLI for it.
  */
-const NEEDS_YOU_OFF = { kind: 'off', why: 'needsYou.enabled is false', watch: ['/home/me/.teamrig/teams/app/state/tabs'], recheckAt: null };
+const NEEDS_YOU_OFF = { kind: 'off', why: 'needsYou.enabled is false', watch: ['/home/me/.teamrig/teams/app/config.json'], recheckAt: null };
 
 /**
  * An interactive tab the restart runner asked to /clear, its prompt box empty and no helper live: starts the
