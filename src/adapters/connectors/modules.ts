@@ -1,5 +1,5 @@
 /**
- * Each module the loader takes from a connector adapter, by its path in this folder, loaded at its call. Every import is
+ * Each module the loader takes from a connector, by its path in this folder, loaded at its call. Every import is
  * written out, as a bundler follows no path built at run time (T6807).
  */
 export const CONNECTOR_MODULES: Readonly<Record<string, () => Promise<unknown>>> = {
