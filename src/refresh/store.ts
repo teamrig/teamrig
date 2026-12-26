@@ -35,7 +35,8 @@ import {
  * (`<id>.cancel.json`) is written by its prompt hook for the restart's runner to log; a runner that the session's
  * helpers hold says in `<id>.hold.json` that it still runs. The jobs a /clear left live in the session's process
  * (`<id>.carried.json`) are written by its SessionStart hook. A late take of the refresh holds
- * `<id>.late-take-<ms>.json` while it runs (`late-take.ts`). Ids are session ids, checked by the roster, so they
+ * `<id>.late-take-<ms>.json` while it runs (`late-take.ts`). The note of a turn that failed (`<id>.cut-off.json`) sits
+ * beside the handover, written by the tracker's hook (src/cli/cut-off.ts). Ids are session ids, checked by the roster, so they
  * are safe in a path.
  */
 export class RefreshStore {
@@ -58,6 +59,11 @@ export class RefreshStore {
   /** Where the session writes its handover before a refresh. */
   handoverPath(id: string): string {
     return join(this.handoverFolder(id), `${id}.md`);
+  }
+
+  /** Where teamrig notes a turn of the session that failed (src/restore/cut-off-note.ts), beside its handover. */
+  cutOffNotePath(id: string): string {
+    return join(this.handoverFolder(id), `${id}.cut-off.json`);
   }
 
   /**

@@ -8,7 +8,7 @@ import { DayProbeStore } from '../../restore/day-probe-store.ts';
 import { apiGaveUpLine, apiRetriesSpentOn } from '../../restore/api-error.ts';
 import { cliLauncherFolder, cliLauncherPath } from '../../restore/cli-launcher.ts';
 import { cliOnPathNote, cliOnPathSteps, cliShimSteps, isDefaultKitHome } from '../../restore/cli-on-path.ts';
-import { applyEvent, type PromptBy, type TrackEvent, type TrackFacts } from '../../restore/entry.ts';
+import { applyEvent, type PromptBy, type RestoreEntry, type TrackEvent, type TrackFacts } from '../../restore/entry.ts';
 import { LAUNCHER_REFRESH_LOCK, launcherRecordPath, refreshLaunchers } from '../../restore/launcher-refresh.ts';
 import { LOGIN_LOCK, loginLogLine, loginMarkerPath, type LoginEvent } from '../../restore/login.ts';
 import { LoginStore } from '../../restore/login-store.ts';
@@ -18,6 +18,7 @@ import { TURN_TAIL_BYTES, turnErrorOf } from '../../restore/turn-error.ts';
 import type { UserPath } from '../../restore/user-path.ts';
 import { LAUNCHER_SCRIPT, launcherPath } from '../../statusline/launcher.ts';
 import { noPositionals, type ParsedArgs } from '../args.ts';
+import { trackCutOff, type ScopeLookup } from '../cut-off.ts';
 import { fileLockOf } from '../file-locks.ts';
 import { openKit } from '../kit.ts';
 import { DEFAULT_HOST } from '../../composition/adapters.ts';
@@ -25,7 +26,7 @@ import { hostIdOf, hostModesOnResume, hostStartModesOf, identityOf, transcriptsI
 import { loginPageLogLine, loginPageOf, sendLoginPage, type LoginPage } from '../login-page.ts';
 import { EXIT, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { hookParentSession, hookSession } from '../session-process.ts';
-import { hookScopeOf, readHookInput, type HookOrigin } from './hook-input.ts';
+import { hookScopeOf, readHookInput, type HookOrigin, type SessionScope } from './hook-input.ts';
 import { writeReply } from '../hook-reply.ts';
 import { startOldKitSweep } from './kit-sweep.ts';
 import { trackKitSelfInstall, type KitVersionTracked } from './kit-self-install.ts';
@@ -73,23 +74,31 @@ function envId(runtime: CliRuntime, name: string): string | undefined {
 
 type TeamSession = Pick<TrackFacts, 'team' | 'session'>;
 
-/** Finds a hand-opened tab's team and session; called at most once per event, and only where one is needed. */
+/** Finds a hand-opened tab's team and session; called only where one is needed. */
 type TeamLookup = () => Promise<TeamSession>;
+
+/**
+ * The team session the event comes from, undefined when finding it fails. It reads the team's files, so it runs once at
+ * most, and only when a log line, a login page or a cut-off note needs it.
+ */
+function scopeLookupOf(runtime: CliRuntime, origin: HookOrigin): ScopeLookup {
+  let found: Promise<SessionScope | undefined> | undefined;
+  return () => {
+    found ??= hookScopeOf(runtime, origin).catch(() => undefined);
+    return found;
+  };
+}
 
 /**
  * For a tab a person opened by hand, the team and session the tab title hook finds for it (its project's team, and
  * the session that read its inbox from this tab), so its log lines name it and its login failure pages its team
  * (#820); neither is set unless both are found. Only the page and the labels use them: the entry keeps the tab's own
- * `$TEAMRIG_TEAM`/`$TEAMRIG_SESSION`, as a restore reopens an entry naming both through `teamrig launch`. It reads
- * the team's files, so it runs once at most, and only when a log line or a login page needs the tab's team.
+ * `$TEAMRIG_TEAM`/`$TEAMRIG_SESSION`, as a restore reopens an entry naming both through `teamrig launch`.
  */
-function teamLookupOf(runtime: CliRuntime, origin: HookOrigin): TeamLookup {
-  let found: Promise<TeamSession> | undefined;
-  return () => {
-    found ??= hookScopeOf(runtime, origin)
-      .catch(() => undefined)
-      .then((scope) => (scope === undefined ? { team: undefined, session: undefined } : { team: scope.kit.paths.team, session: scope.id }));
-    return found;
+function teamLookupOf(scopeOf: ScopeLookup): TeamLookup {
+  return async () => {
+    const scope = await scopeOf();
+    return scope === undefined ? { team: undefined, session: undefined } : { team: scope.kit.paths.team, session: scope.id };
   };
 }
 
@@ -99,13 +108,20 @@ async function namedFacts(facts: TrackFacts, lookup: TeamLookup): Promise<TrackF
 }
 
 /**
- * Writes the event into its session's restore entry, or removes the entry at an end the person chose. A turn that
+ * Writes the event into its session's restore entry, which was `before`, or removes it at an end the person chose. A turn that
  * failed on an API error with no retry left, or one that gets none (src/restore/api-error.ts), is logged as left for the
  * person, named by the lookup's team and session when its environment names none.
  */
-async function trackEntry(event: TrackEvent, facts: TrackFacts, lookup: TeamLookup, runtime: CliRuntime, kitHome: string): Promise<void> {
-  const registry = new RestoreRegistry(runtime.files, restoreSessionsDir(kitHome));
-  const change = applyEvent(await registry.read(facts.hostSession), event, facts);
+async function trackEntry(
+  event: TrackEvent,
+  facts: TrackFacts,
+  registry: RestoreRegistry,
+  before: Promise<RestoreEntry | undefined>,
+  lookup: TeamLookup,
+  runtime: CliRuntime,
+  kitHome: string,
+): Promise<void> {
+  const change = applyEvent(await before, event, facts);
   switch (change.kind) {
     case 'write': {
       await registry.write(change.entry);
@@ -384,9 +400,10 @@ function joinedNotes(notes: readonly (string | undefined)[]): string | undefined
 }
 
 /**
- * Records what the hook event `hook` reports in its session's restore entry, at a turn's end in the login marker, at
+ * Records what the hook event `hook` reports in its session's restore entry, at a turn's end in the login marker and, for
+ * a turn that failed or the first good one after it, in the session's cut-off note (`trackCutOff`), at
  * a reply in the day-start probe, and at a session start refreshes the launchers and installs the running client into
- * the kit home; an event of no session, or one it skips, writes nothing. A marker, probe, refresh or install that
+ * the kit home; an event of no session, or one it skips, writes nothing. A marker, note, probe, refresh or install that
  * cannot be written (its lock busy) never keeps the entry from its update; an entry that cannot be written fails the
  * call once they are done. Returns the notes of a start that put teamrig on the user's PATH (`trackLaunchers`), found
  * the install pinned (`trackKitVersion`) or follows a release installed by itself (`trackAutoInstall`), else undefined.
@@ -420,7 +437,8 @@ export async function trackRestore(hook: HookEvent, runtime: CliRuntime): Promis
     ...(modes === undefined ? {} : { modes }),
     modesOnResume: hostModesOnResume(runtime),
   };
-  const lookup = teamLookupOf(runtime, hook);
+  const scopeOf = scopeLookupOf(runtime, hook);
+  const lookup = teamLookupOf(scopeOf);
   const kitHome = resolveKitHome(runtime.env, runtime.userHome);
   const event = await promptEvent(hook.prompt, await codedEvent(reported, facts, runtime), facts, runtime, kitHome);
   const login = trackLogin(event, facts, lookup, runtime, kitHome).catch(() => undefined);
@@ -430,10 +448,13 @@ export async function trackRestore(hook: HookEvent, runtime: CliRuntime): Promis
   const launchers = trackLaunchers(event, facts, kit, runtime, kitHome).catch(() => undefined);
   const sweep = trackOldKitSweep(event, kit, runtime, kitHome).catch(() => false);
   const autoInstall = trackAutoInstall(event, facts, lookup, kit, runtime, kitHome).catch(() => undefined);
+  const registry = new RestoreRegistry(runtime.files, restoreSessionsDir(kitHome));
+  const before = registry.read(hostSession);
+  const cutOff = trackCutOff(event, facts, before, scopeOf, runtime).catch(() => undefined);
   try {
-    await trackEntry(event, facts, lookup, runtime, kitHome);
+    await trackEntry(event, facts, registry, before, lookup, runtime, kitHome);
   } finally {
-    await Promise.all([login, dayProbe, promptMark, launchers, kit, sweep, autoInstall]);
+    await Promise.all([login, dayProbe, promptMark, launchers, kit, sweep, autoInstall, cutOff]);
   }
   return joinedNotes([await launchers, (await kit)?.note, await autoInstall]);
 }

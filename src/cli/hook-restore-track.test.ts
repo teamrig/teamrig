@@ -25,6 +25,7 @@ import { KIT_VERSION } from '../core/version.ts';
 import type { ChatWebhook } from '../core/webhook.ts';
 import { installKitVersion, kitCurrentPath, kitVersionFolder, useKitVersion } from '../kit/kit-versions.ts';
 import { dayProbePath, formatDayProbe, parseDayProbe, type DayProbe } from '../restore/day-probe.ts';
+import { formatCutOffNote, parseCutOffNote, type CutOffNote } from '../restore/cut-off-note.ts';
 import type { RestoreEntry } from '../restore/entry.ts';
 import { cliLauncherFolder, cliLauncherPath, cliShims, KIT_LAUNCHER_FILE } from '../restore/cli-launcher.ts';
 import { cliOnPathNote } from '../restore/cli-on-path.ts';
@@ -63,7 +64,7 @@ import { RecordingMark } from '../testing/recording-mark.ts';
 import { kitMarkedPaths } from '../kit/install-mark.ts';
 import { treeHarness } from '../testing/team-tree.ts';
 import { EXIT } from './runtime.ts';
-import { apiErrorLine, promptLine, transcript } from '../testing/transcript-lines.ts';
+import { apiErrorLine, promptLine, replyLine, transcript } from '../testing/transcript-lines.ts';
 
 const TRANSCRIPT = join(USER_HOME, '.claude', 'projects', 'work-app', `${CLAUDE_SESSION}.jsonl`);
 const ENTRY_FILE = join(restoreSessionsDir(KIT), `${CLAUDE_SESSION}.json`);
@@ -273,6 +274,7 @@ describe('hook restore-track', () => {
     assert.equal(await looks(payload('Stop', { stop_hook_active: false })), false, 'a turn end that logs nothing looks for nothing');
     assert.equal(await looks(payload('PostToolUse', { tool_name: 'Bash' })), false, 'a tool end looks for nothing');
     assert.equal(await looks(payload('StopFailure', { error: AUTH_FAILED })), true, 'an expired login looks for the team to page');
+    assert.equal(await looks(payload('StopFailure', { error: 'server_error' })), true, 'a failed turn looks for the session to note it for (T8061)');
   });
 
   it("leaves a session in a turn as it was at a compaction's start, which comes mid-turn", async () => {
@@ -603,6 +605,89 @@ describe('hook restore-track: a transient API error', () => {
     assert.equal(entry?.state, 'error');
     assert.deepEqual(entry.apiError, { code: undefined, failure: 'unnamed', failedAt: kit.clock.now(), retries: 0, retriedAt: undefined });
     assert.equal(await kit.files.read(MARKER_FILE), undefined, 'an unnamed error is no expired login');
+  });
+});
+
+const NOTE_FILE = join(TEAM_HOME, 'handover', 'alpha', 'alpha.cut-off.json');
+const OPEN_CALL = transcript([promptLine('2030-01-08T09:59:00Z'), replyLine({ at: '2030-01-08T09:59:10Z', usage: {}, tools: [{ id: 'call-1', name: 'Bash' }] })]);
+
+async function noteOf(kit: CliHarness): Promise<CutOffNote | undefined> {
+  const text = await kit.files.read(NOTE_FILE);
+  return text === undefined ? undefined : parseCutOffNote(text, new Set(['Bash']));
+}
+
+describe('hook restore-track: the cut-off note (T8061)', () => {
+  it('notes a failed turn beside the handover: its class, its open call, the refresh phase and the tasks in progress', async () => {
+    const kit = new CliHarness();
+    const added = await kit.run(['add', '--title', 'Ship the release', '--description', 'what and why', '--priority', 'p2', '--owner', 'alpha', '--session', 'lead']);
+    assert.equal(added.code, EXIT.ok, added.stderr.join('\n'));
+    const started = await kit.run(['set', 'T1', '--status', 'in-progress', '--session', 'alpha']);
+    assert.equal(started.code, EXIT.ok, started.stderr.join('\n'));
+    await kit.files.write(TRANSCRIPT, OPEN_CALL);
+    await track(kit, payload('StopFailure', { error: 'server_error' }));
+    assert.deepEqual(await noteOf(kit), {
+      hostSession: CLAUDE_SESSION,
+      at: kit.clock.now(),
+      failure: 'transient',
+      retries: 0,
+      turn: { state: 'call-open', tool: 'Bash' },
+      phase: 'none',
+      tasks: ['T1'],
+    });
+  });
+
+  it('keeps the open call of the first turn when its retry fails before any call, and counts the retry', async () => {
+    const kit = new CliHarness();
+    await kit.files.write(TRANSCRIPT, OPEN_CALL);
+    await retriedTab(kit, 'server_error', 1);
+    await kit.files.write(TRANSCRIPT, transcript([promptLine('2030-01-08T10:01:00Z')]));
+    await track(kit, payload('StopFailure', { error: 'overloaded' }));
+    const note = await noteOf(kit);
+    assert.deepEqual([note?.turn, note?.retries], [{ state: 'call-open', tool: 'Bash' }, 1]);
+  });
+
+  it('removes the note at the next good turn end, after a start that dropped the error too', async () => {
+    const kit = new CliHarness();
+    await track(kit, payload('StopFailure', { error: 'server_error' }));
+    const failed = await entryOf(kit);
+    assert.ok(failed !== undefined && (await noteOf(kit)) !== undefined, 'the failed turn is recorded and noted');
+    await new RestoreRegistry(kit.files, restoreSessionsDir(KIT)).write({ ...failed, restoredAt: kit.clock.now() });
+    await track(kit, payload('SessionStart', { source: 'resume' }));
+    assert.equal((await entryOf(kit))?.apiError, undefined, 'a start after a restore drops the error');
+    assert.notEqual(await noteOf(kit), undefined, 'a start keeps the note');
+    await track(kit, payload('Stop', { stop_hook_active: false }));
+    assert.equal(await kit.files.read(NOTE_FILE), undefined);
+  });
+
+  it("leaves another conversation's note alone at a good turn end", async () => {
+    const kit = new CliHarness();
+    await track(kit, payload('StopFailure', { error: 'server_error' }));
+    const note = await noteOf(kit);
+    assert.ok(note !== undefined);
+    const other = formatCutOffNote({ ...note, hostSession: tabId(1) });
+    await kit.files.write(NOTE_FILE, other);
+    await track(kit, payload('Stop', { stop_hook_active: false }));
+    assert.equal(await kit.files.read(NOTE_FILE), other);
+  });
+
+  it('writes no note for a tab of no team session', async () => {
+    const kit = new CliHarness();
+    await track(kit, payload('StopFailure', { error: 'server_error' }), { CLAUDE_PROJECT_DIR: APP, CLAUDE_CODE_ENTRYPOINT: 'cli' });
+    assert.equal((await entryOf(kit))?.state, 'error');
+    assert.deepEqual(kit.files.paths().filter((path) => path.endsWith('.cut-off.json')), []);
+  });
+
+  it('reads the turn as unknown when the transcript cannot be read, and fails neither the hook nor the entry when the note cannot be written', async () => {
+    const kit = new CliHarness();
+    const failing = async (files: Files): Promise<void> => {
+      const result = await kit.run(['hook', 'restore-track'], { stdin: payload('StopFailure', { error: 'server_error' }), env: LAUNCHED, files });
+      assert.deepEqual([result.code, result.stdout, result.stderr], [0, [], []]);
+      assert.equal((await entryOf(kit))?.state, 'error');
+    };
+    await failing(new FaultyFiles(kit.files).fail('write', NOTE_FILE, systemError('EACCES')));
+    assert.equal(await noteOf(kit), undefined);
+    await failing(new FaultyFiles(kit.files).fail('readTail', TRANSCRIPT, systemError('EACCES')));
+    assert.deepEqual((await noteOf(kit))?.turn, { state: 'call-open', tool: undefined });
   });
 });
 

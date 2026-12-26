@@ -2374,6 +2374,14 @@ wait for. When a turn fails again after the last retry its error's class gets (3
 the hook logs `api-error: gave up on <tab>: its turn ended on <error> after 3 retries`, and the tab waits for you; an
 error no retry cures logs its line at the first failure.
 
+In a team, the failed turn also leaves a note beside the session's handover,
+`<home>/teams/<team>/handover/<id>/<id>.cut-off.json`: the conversation, when, the error's class, the retries sent
+before it, how far a context refresh was (`none`, `asked` or `ready`), the session's tasks in progress, and what the
+turn had done by its transcript: `no-call` (no tool call seen), `call-done` (every call seen has its result) or
+`call-open` (a call has none, named only when it is one of the host's own tools, or the transcript cannot tell). A
+failed retry keeps the worse state of the two. The next good turn end of the same conversation removes the note. A
+note that cannot be written keeps nothing else from its update.
+
 At a session start the hook also keeps the launchers current after a plugin update. `<home>/bin/launchers.json`
 names the newest plugin version that refreshed them; a start reads it once and goes on only when it runs a newer
 version, so every later start costs that one read, and an older teamrig still running beside a newer one writes
