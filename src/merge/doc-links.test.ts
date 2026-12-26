@@ -4,7 +4,7 @@ import type { CommitLog, CommitRange } from '../push-guard/commit-size.ts';
 import { FakeMergeGit, WORKTREE } from '../testing/fake-merge-git.ts';
 import { docLinkHold, docLinksOf, type DocLinkChange } from './doc-links.ts';
 
-const CHANGE: DocLinkChange = { repo: 'app', top: WORKTREE, branch: 'feat', onto: 'origin/main', testPatterns: ['\\.test\\.ts$'] };
+const CHANGE: DocLinkChange = { heldBy: 'delivery.repos.app.docLinksGate', top: WORKTREE, branch: 'feat', head: 'HEAD', onto: 'origin/main', testPatterns: ['\\.test\\.ts$'] };
 const QUEUE_PAGE = '# Queue\n\n<!-- describes: src/queue/** -->\n\nSteps wait in line.\n';
 
 /** A branch whose HEAD (`mine`) holds `pages` and changes `changed` against the merge base. */

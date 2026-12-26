@@ -37,12 +37,14 @@ export interface DocLink {
 
 /** The branch the gate weighs. */
 export interface DocLinkChange {
-  /** The repository's name in `delivery.repos`, which the refusal names. */
-  readonly repo: string;
+  /** What asked for the check, which the refusal names: the config key, or the check that ran it. */
+  readonly heldBy: string;
   /** The branch's checkout. */
   readonly top: string;
   readonly branch: string;
-  /** What the branch merges into, as `<remote>/<branch>`. */
+  /** The branch's last commit: `HEAD`, or a pull request's own head where CI checks out its merge commit. */
+  readonly head: string;
+  /** What the branch merges into, as `<remote>/<branch>` or a commit. */
   readonly onto: string;
   /** The team's `commits.testPatterns`: a changed test changes no behaviour a page describes. */
   readonly testPatterns: readonly string[];
@@ -122,10 +124,10 @@ export function describeSection({ page, link, paths }: StaleSection): string {
  * page answers for all its sections. What git cannot tell holds the branch, saying so.
  */
 export function docLinkHold(change: DocLinkChange, ports: DocLinkPorts): string | undefined {
-  const { top, branch, onto } = change;
+  const { top, branch, head, onto } = change;
   const unread = (what: string): string => `could not read ${what}, so the doc links gate cannot clear it`;
-  const base = ports.git.mergeBase(top, onto, 'HEAD');
-  const changed = base === undefined ? undefined : ports.git.changedPaths(top, base, 'HEAD');
+  const base = ports.git.mergeBase(top, onto, head);
+  const changed = base === undefined ? undefined : ports.git.changedPaths(top, base, head);
   if (base === undefined || changed === undefined) {
     return unread(`what ${branch} changes against ${onto}`);
   }
@@ -135,11 +137,11 @@ export function docLinkHold(change: DocLinkChange, ports: DocLinkPorts): string 
     return undefined;
   }
   const touched = new Set(changed);
-  const untouched = ports.git.pagesHolding(top, 'HEAD', LINK_WORD)?.filter((page) => !touched.has(page));
+  const untouched = ports.git.pagesHolding(top, head, LINK_WORD)?.filter((page) => !touched.has(page));
   if (untouched?.length === 0) {
     return undefined;
   }
-  const pages = untouched === undefined ? undefined : ports.git.filesAt(top, 'HEAD', untouched);
+  const pages = untouched === undefined ? undefined : ports.git.filesAt(top, head, untouched);
   if (pages === undefined) {
     return unread(`the pages of ${branch} that say which code they describe`);
   }
@@ -147,7 +149,7 @@ export function docLinkHold(change: DocLinkChange, ports: DocLinkPorts): string 
   if (stale.length === 0) {
     return undefined;
   }
-  const range = ports.commitLog.between(top, base, 'HEAD');
+  const range = ports.commitLog.between(top, base, head);
   if (range.kind !== 'listed') {
     return `${unreadRange(range, `the commits of ${branch}`)}, so the doc links gate cannot look for a ${DOCS_UNCHANGED_TRAILER} line`;
   }
@@ -158,6 +160,6 @@ export function docLinkHold(change: DocLinkChange, ports: DocLinkPorts): string 
   return (
     `${branch} changes code that these pages describe and leaves the pages as they were: ${stale.slice(0, SECTIONS_MAX).map(describeSection).join('; ')}${more}. ` +
     `Update each page on the branch, or, when they all still hold, say why in a commit message line "${DOCS_UNCHANGED_TRAILER}: <why>"; ` +
-    `delivery.repos.${change.repo}.docLinksGate holds a branch until its pages are current`
+    `${change.heldBy} holds a branch until its pages are current`
   );
 }

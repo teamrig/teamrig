@@ -284,7 +284,7 @@ async function planOf(setup: MergeSetup, ports: MergePorts, request: MergeReques
   if (unrecorded !== undefined) {
     return { kind: 'refused', reason: unrecorded };
   }
-  const stale = pending === undefined && repo.config.docLinksGate ? docLinkHold({ repo: repo.name, top, branch, onto, testPatterns: setup.testPatterns }, ports) : undefined;
+  const stale = pending === undefined && repo.config.docLinksGate ? docLinkHold({ heldBy: `delivery.repos.${repo.name}.docLinksGate`, top, branch, head: 'HEAD', onto, testPatterns: setup.testPatterns }, ports) : undefined;
   if (stale !== undefined) {
     return { kind: 'refused', reason: stale };
   }
