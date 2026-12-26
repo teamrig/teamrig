@@ -73,6 +73,7 @@ describe('parseBundleManifest', () => {
         tokens: ['kitHome', 'project:web'],
         files: [{ team: 'web', path: 'notes/a.md', size: 3, sha256: SHA, binary: false }],
         hostFiles: [],
+        above: [],
       },
     });
   });
@@ -133,6 +134,40 @@ describe('parseBundleManifest', () => {
     const read = parseBundleManifest(2, manifest({ hostFiles }));
     assert.match(read.ok ? '' : read.problem, /memory\.md of hosts\/claude-code\/project-memory\/web clashes with Memory\.md/);
   });
+
+  it('reads the teams above that stay behind, with their parents and files', () => {
+    const rules = { path: 'rules.md', size: 7, sha256: SHA };
+    const context = { path: 'context.json', size: 9, sha256: SHA };
+    const above = [{ name: 'org', files: [context] }, { name: 'dept', parent: 'org', files: [rules, context] }];
+    const read = parseBundleManifest(5, manifest({ v: 5, above }));
+    assert.deepEqual(read.ok && read.value.above, [
+      { name: 'org', parent: undefined, files: [context] },
+      { name: 'dept', parent: 'org', files: [rules, context] },
+    ]);
+  });
+
+  const CONTEXT = { path: 'context.json', size: 1, sha256: SHA };
+  for (const [what, above, problem] of [
+    ['an "above" that is no list', {}, /"above" is no list of teams/],
+    ['a team above with a bad id', [{ name: '../x', files: [CONTEXT] }], /"above" holds an entry with no team id/],
+    ['a team above with a bad parent', [{ name: 'org', parent: '..', files: [CONTEXT] }], /team org, whose "parent" is no team id/],
+    ['a team above that is bundled', [{ name: 'core', files: [CONTEXT] }], /"above" names team core, which "teams" holds/],
+    ['a team above named twice', [{ name: 'org', files: [CONTEXT] }, { name: 'org', files: [CONTEXT] }], /"above" names team org twice/],
+    ['a team above with no files list', [{ name: 'org' }], /above\/org with no list of files/],
+    ['a team above with another file', [{ name: 'org', files: [CONTEXT, { ...CONTEXT, path: '../x' }] }], /neither rules\.md nor context\.json/],
+    ['a team above with a file named twice', [{ name: 'org', files: [CONTEXT, CONTEXT] }], /names file context\.json of above\/org twice/],
+    ['a team above with no sha256', [{ name: 'org', files: [{ path: 'context.json', size: 1 }] }], /context\.json of above\/org has no size or sha256/],
+
+  ] as const) {
+    it(`refuses ${what}, naming the manifest`, () => {
+      const read = parseBundleManifest(5, manifest({ above }));
+      assert.equal(read.ok, false);
+      if (!read.ok) {
+        assert.match(read.problem, /^bundle\.json: /);
+        assert.match(read.problem, problem);
+      }
+    });
+  }
 
   it('reads a manifest with no writer', () => {
     const read = parseBundleManifest(1, manifest({ teamrig: undefined }));

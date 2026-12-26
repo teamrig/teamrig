@@ -14,8 +14,10 @@ export const BUNDLE_MANIFEST = 'bundle.json';
  * as files the manifest does not name, not as a bundle to update teamrig for; a format-2 bundle has no `hostFiles`
  * and still imports. Format 4 (T6897) adds an AI CLI's folder-name path form (`{{tr:userHome|folder:<host>}}`),
  * which a format-3 importer would leave in the files as written without a word; a format-3 bundle holds none and still imports.
+ * Format 5 (T5979) adds the rules and week keys of the teams above that stay behind (`above`, under `above/`), which
+ * a format-4 importer would refuse as files the manifest does not name; a format-4 bundle has none and still imports.
  */
-export const BUNDLE_FORMAT = 4;
+export const BUNDLE_FORMAT = 5;
 
 /**
  * The biggest file a bundle carries, read whole by the export and again by the import, so both refuse past one size
@@ -33,6 +35,28 @@ export const BUNDLE_TEAMS = 'teams';
 /** Where a team's file sits in a bundle: under `teams/<team>/`, at its path under the team's folder (forward slashes). */
 export function bundleFilePath(team: string, path: string): string {
   return `${BUNDLE_TEAMS}/${team}/${path}`;
+}
+
+/**
+ * The folder of a bundle that holds what a moved team followed from the teams above it that stay behind (T5979), one
+ * folder per such team. An import reads it to detach the moved team and never writes it to the new home.
+ */
+export const BUNDLE_ABOVE = 'above';
+
+/** The file of a team above holding its rules, bundled only when the team has one; `--skip` leaves out either file. */
+export const ABOVE_RULES = 'rules.md';
+
+/** The file of a team above holding its kept rules and the account week keys as it reads them. */
+export const ABOVE_CONTEXT = 'context.json';
+
+/** Where a team above stands in a bundle; the export also names a refused file of it by this place. */
+export function bundleAboveFolder(team: string): string {
+  return `${BUNDLE_ABOVE}/${team}`;
+}
+
+/** Where a file of a team above sits in a bundle. */
+export function bundleAbovePath(team: string, path: string): string {
+  return `${bundleAboveFolder(team)}/${path}`;
 }
 
 /** The folder of a bundle that holds an AI CLI's own files a team's move carries (T6608), beside `teams/`. */
