@@ -141,7 +141,7 @@ A shell edit (`sed`) is not read. The `VERIFIED-NOTE` flag removes the most comm
 
 ## A lesson becomes a team rule
 
-<!-- describes: src/rules/pack.ts, src/cli/commands/rules.ts -->
+<!-- describes: src/rules/team-rules.ts, src/cli/commands/rules.ts -->
 
 A lesson every session needs every turn, not only in one procedure, becomes a team rule: a line of the team's own
 `rules.md` (`teams/<team>/rules.md` in the kit home). The lead keeps it: it fixes a team rule proven wrong, while a
@@ -233,7 +233,7 @@ NEXT sessions read the kept rules in the team rules from their next start or ref
 
 ## A lean setup
 
-<!-- describes: src/setup/scan*.ts, src/setup/backup*.ts, src/doctor/context-files.ts -->
+<!-- describes: src/setup/scan*.ts, src/setup/backup*.ts -->
 
 Every session loads your Claude setup at its start (the CLAUDE.md and rules files, memory's index, the skill listing)
 and carries it in every call, so each line it sheds saves tokens in every session. Team setup backs the setup up and

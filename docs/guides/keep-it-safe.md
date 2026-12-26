@@ -172,8 +172,10 @@ keeps `deny`. A rule in a team's instructions can be missed; the guard holds it 
 
 ## Unvetted packages
 
-<!-- describes: src/hooks/package-guard.ts, src/hooks/install-guard.ts, src/package-guard/**,
-  src/merge/license-check.ts -->
+<!-- describes: src/hooks/package-guard.ts, src/package-guard/ad-hoc.ts, src/package-guard/held-licenses.ts,
+  src/package-guard/installs.ts, src/package-guard/licenses.ts, src/package-guard/linked-modules.ts,
+  src/package-guard/lost-flags.ts, src/package-guard/registry.ts, src/package-guard/runners.ts,
+  src/package-guard/vet.ts, src/merge/license-check.ts -->
 
 A package runner can fetch a package and run it in one step, outside the project's lockfile, so nobody vetted the
 version that runs (a helper's `npx eslint` once did). Before each Bash or PowerShell command, the package guard reads

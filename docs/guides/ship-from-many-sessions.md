@@ -227,7 +227,7 @@ flowchart TD
 
 ## Deploying it
 
-<!-- describes: src/cli/commands/deploy.ts, src/delivery/clearance.ts, src/delivery/targets.ts -->
+<!-- describes: src/deploy/run.ts, src/deploy/deploy.ts, src/delivery/clearance.ts, src/delivery/targets.ts -->
 
 `teamrig deploy` brings what was pushed to a repository's default branch to the running system, one deploy on the host
 at a time: checked, pulled under the host lock, deployed and recorded. A repository gets a deploy block:

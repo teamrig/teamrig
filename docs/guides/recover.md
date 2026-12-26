@@ -224,7 +224,7 @@ parses each line with teamrig's own `parseEntry` (from `src/read/index.ts`, in
 
 ## A kit that will not start
 
-<!-- describes: src/kit/launcher.ts, src/kit/kit-versions.ts -->
+<!-- describes: src/kit/launcher.ts -->
 
 teamrig on your PATH runs the kit launcher (`bin/teamrig.mjs` in the kit home, `~/.teamrig`, or `$TEAMRIG_HOME` when
 set), which checks the current version's files before it runs them. The launcher of every release before 0.563.1
