@@ -1869,11 +1869,14 @@ work can still wake a stuck tab while the login is expired: that turn fails at o
 A tab whose last turn ended on an API error a later try may not meet comes next: `server_error` (Claude Code's name
 for a 5xx answer, no answer in time, or a network failure) or `overloaded`. Claude Code already retried the request
 within the turn, so the check waits 1 minute after the failure before it sends the turn on, then 5 and 15 minutes
-after the last retry (or a later failure), 3 retries in all. The tab's restore entry counts them, and its next good
-turn or fresh start clears the count. An expired login and every other error are not retried this way. The
+after the last retry (or a later failure), 3 retries in all. A turn whose error has no name teamrig knows is sent on
+once, after 5 minutes, and one whose answer passed its length limit (`max_output_tokens`) once, after 1 minute. The
+tab's restore entry counts the retries, and its next good turn clears the count. A tab closed and reopened between two
+retries keeps the ones it has left, up to 6 hours after the failure; one that `teamrig restore run` reopens gets its
+continue prompt instead. An expired login and every other error are not retried this way. The
 prompt names the error, when the turn failed and which retry it is; its budget does not hold it, and handed work
 wakes the tab at the check after it. The wake log marks the wake with `retry: api`, and `restore/restore.log` gets
-`api-error: retried <team>/<session> (<tab>), its turn ended on <error>; retry <n> of 3`.
+`api-error: retried <team>/<session> (<tab>), its turn ended on <error>; retry <n> of <limit>`.
 
 A tab whose last turn stopped on the plan's usage limit (`rate_limit`, the five-hour or the weekly window) comes next.
 No try passes before the limit resets, so the check holds the tab until a minute after the reset: nothing else wakes
@@ -2365,10 +2368,11 @@ that turn, never the session's own file. The [wake check](#the-mod-the-wake-on-u
 turn on once the login works, and the first reply after a day-start probe's claim (an answered turn end, or a tool
 the probe's own tab runs) releases that probe, logged as `day-probe: released`.
 
-A turn that ended on any API error keeps it in the session's file (`apiError`: the error, when, and the wake check's
-retries since the last good turn), which a good turn end or a fresh start clears. When a turn fails again on
-`server_error` or `overloaded` after the wake check's third retry, the hook logs `api-error: gave up on <tab>: its
-turn ended on <error> after 3 retries`, and the tab waits for you.
+A turn that ended on any API error keeps it in the session's file (`apiError`: the error, its class, when, and the wake
+check's retries since the last good turn), which a good turn end clears, and so does a start with no retry left to
+wait for. When a turn fails again after the last retry its error's class gets (3 for `server_error` or `overloaded`),
+the hook logs `api-error: gave up on <tab>: its turn ended on <error> after 3 retries`, and the tab waits for you; an
+error no retry cures logs its line at the first failure.
 
 At a session start the hook also keeps the launchers current after a plugin update. `<home>/bin/launchers.json`
 names the newest plugin version that refreshed them; a start reads it once and goes on only when it runs a newer

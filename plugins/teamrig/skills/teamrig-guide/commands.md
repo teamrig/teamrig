@@ -12336,7 +12336,8 @@ failure, these moments wake no one; with it working, the first tab due wakes alo
 `Login expired` is checked before all else: its turn is sent on once the login works again (stuck tabs 30 seconds
 apart) or, with one tab at a time, once the credentials changed after the last failure, each logged with `retry` and
 as a `login: retried` line in `<home>/restore/restore.log`. A tab whose last turn ended on `server_error` or
-`overloaded` comes next: its turn is sent on up to 3 times, 1, 5 and 15 minutes apart, each logged with `retry` and
+`overloaded` comes next: its turn is sent on up to 3 times, 1, 5 and 15 minutes apart (once for an error teamrig does
+not know or an answer over its length limit), each logged with `retry` and
 as an `api-error: retried` line in the same log. A tab whose last turn stopped on the plan's usage limit (`rate_limit`)
 is held until a minute after that limit resets, read from its last status line, then sent on once, logged with `retry`
 and as a `usage-limit: resumed` line. No session is woken while its automatic restart may still act (`refresh.autoRestart`)
