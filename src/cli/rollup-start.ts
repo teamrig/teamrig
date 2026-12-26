@@ -43,7 +43,7 @@ export async function startDailyRollup(
     return;
   }
   const { node, script } = runtime.self;
-  const started = await runtime.processes.startHidden({
+  const started = await runtime.processes.startHidden('usage-rollup', {
     command: node,
     args: [script, 'queue', '--what', 'usage rollup', '--small', '--session', session, '--', node, script, 'budget', 'rollup', '--apply'],
     cwd: runtime.cwd,

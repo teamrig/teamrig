@@ -86,7 +86,7 @@ export async function forkedOutsideTab(runtime: CliRuntime, paths: Pick<TeamPath
 
 /** Starts `restart` hidden for the request recorded at `at`, to wait until the session is idle; whether it started. */
 async function startRunner(runtime: CliRuntime, team: string, id: string, at: string, project: string): Promise<boolean> {
-  const started = await runtime.processes.startHidden({
+  const started = await runtime.processes.startHidden('session-restart', {
     command: runtime.self.node,
     args: [runtime.self.script, 'restart', id, '--team', team, '--at', at, '--project', project],
     cwd: project,

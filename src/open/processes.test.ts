@@ -11,6 +11,8 @@ import { exitText, nodeProcesses, outcomeOfError } from './processes.ts';
 const NODE = process.execPath;
 const DIR = mkdtempSync(join(tmpdir(), 'teamrig-processes-'));
 const MISSING = 'teamrig-no-such-program';
+/** Which hidden start the specs name; the start itself treats them all alike. */
+const START = 'kit-sweep';
 /** Launchers left running hold their working folder on Windows, so they start outside DIR. */
 const TEMP = tmpdir();
 
@@ -128,7 +130,7 @@ describe('nodeProcesses', () => {
     const part = `${marker}.part`;
     // Written beside the marker and renamed in, so the marker exists only once its whole content does.
     const script = `const fs = require("node:fs"); fs.writeFileSync(${JSON.stringify(part)}, process.env.TEAMRIG_TEAM ?? ""); fs.renameSync(${JSON.stringify(part)}, ${JSON.stringify(marker)})`;
-    const outcome = await processes.startHidden({ command: NODE, args: ['-e', script], cwd: TEMP, env: { ...process.env, TEAMRIG_TEAM: 'app' } });
+    const outcome = await processes.startHidden(START, { command: NODE, args: ['-e', script], cwd: TEMP, env: { ...process.env, TEAMRIG_TEAM: 'app' } });
     assert.deepEqual(outcome, { kind: 'started', end: 'spawned' });
     await waitForFile(marker);
     assert.equal(readFileSync(marker, 'utf8'), 'app');
@@ -138,11 +140,11 @@ describe('nodeProcesses', () => {
     const log = join(DIR, 'logs', 'hidden.log');
     // Written after the launcher has exited (startHidden resolves only then), so through the program's own handle.
     const first = 'setTimeout(() => { console.log("out line"); console.error("error line"); }, 300)';
-    assert.deepEqual(await processes.startHidden({ command: NODE, args: ['-e', first], cwd: TEMP, env: process.env, log }), { kind: 'started', end: 'spawned' });
+    assert.deepEqual(await processes.startHidden(START, { command: NODE, args: ['-e', first], cwd: TEMP, env: process.env, log }), { kind: 'started', end: 'spawned' });
     const end = deadlineIn();
     assert.match(await waitForText(log, (text) => /^out line\r?\nerror line\r?\n$/.test(text), 'both lines', end), /^out line\r?\nerror line\r?\n$/);
     const second = 'console.log("second run")';
-    assert.deepEqual(await processes.startHidden({ command: NODE, args: ['-e', second], cwd: TEMP, env: process.env, log }), { kind: 'started', end: 'spawned' });
+    assert.deepEqual(await processes.startHidden(START, { command: NODE, args: ['-e', second], cwd: TEMP, env: process.env, log }), { kind: 'started', end: 'spawned' });
     assert.match(await waitForText(log, (text) => /^out line\r?\nerror line\r?\nsecond run\r?\n$/.test(text), 'the second line', end), /^out line\r?\nerror line\r?\nsecond run\r?\n$/);
   });
 
@@ -154,13 +156,13 @@ describe('nodeProcesses', () => {
       process.platform === 'win32'
         ? { command: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-Command', "Start-Sleep -Milliseconds 500; 'shell ran in ' + (Get-Location).Path"] }
         : { command: 'sh', args: ['-c', 'sleep 0.5; echo "shell ran in $(pwd)"'] };
-    assert.deepEqual(await processes.startHidden({ ...request, cwd: DIR, env: process.env, log, needsConsole: true }), { kind: 'started', end: 'spawned' });
+    assert.deepEqual(await processes.startHidden(START, { ...request, cwd: DIR, env: process.env, log, needsConsole: true }), { kind: 'started', end: 'spawned' });
     assert.match(await waitForText(log, (text) => /shell ran in .*teamrig-processes-/.test(text), 'the shell to run'), /shell ran in .*teamrig-processes-/);
   });
 
   it('reports a program that needs a console and is not installed as missing, by name or by path', async () => {
     for (const command of [MISSING, join(DIR, `${MISSING}.exe`)]) {
-      assert.deepEqual(await processes.startHidden({ command, args: [], cwd: TEMP, env: process.env, needsConsole: true }), { kind: 'missing' }, command);
+      assert.deepEqual(await processes.startHidden(START, { command, args: [], cwd: TEMP, env: process.env, needsConsole: true }), { kind: 'missing' }, command);
     }
   });
 
@@ -179,7 +181,7 @@ describe('nodeProcesses', () => {
     const end = deadlineIn();
     for (const [index, word] of words.entries()) {
       const marker = join(DIR, `kept-${index}.txt`);
-      assert.deepEqual(await processes.startHidden(echoRequest(marker, word)), { kind: 'started', end: 'spawned' }, word.slice(0, 20));
+      assert.deepEqual(await processes.startHidden(START, echoRequest(marker, word)), { kind: 'started', end: 'spawned' }, word.slice(0, 20));
       assert.equal(await waitForText(marker, (text) => text === word, JSON.stringify(word.slice(0, 20)), end), word);
     }
   });
@@ -187,7 +189,7 @@ describe('nodeProcesses', () => {
   it('reports a program that needs a console and cannot start for another reason than a missing program as failed', async () => {
     const notProgram = join(DIR, 'not-a-console-program.txt');
     writeFileSync(notProgram, 'text');
-    const outcome = await processes.startHidden({ command: notProgram, args: [], cwd: TEMP, env: process.env, needsConsole: true });
+    const outcome = await processes.startHidden(START, { command: notProgram, args: [], cwd: TEMP, env: process.env, needsConsole: true });
     assert.match(outcome.kind === 'failed' ? outcome.error : outcome.kind, /^exited with code 1: spawn .*\bE[A-Z]+$/);
   });
 
@@ -197,7 +199,7 @@ describe('nodeProcesses', () => {
     // A file where the log's folder should be (Windows opens a folder given as the log itself).
     const notFolder = join(DIR, 'not-a-folder.txt');
     writeFileSync(notFolder, 'text');
-    const outcome = await processes.startHidden({ command: NODE, args: ['-e', script], cwd: TEMP, env: process.env, log: join(notFolder, 'run.log') });
+    const outcome = await processes.startHidden(START, { command: NODE, args: ['-e', script], cwd: TEMP, env: process.env, log: join(notFolder, 'run.log') });
     assert.equal(outcome.kind, 'failed');
     assert.match(outcome.kind === 'failed' ? outcome.error : '', /^exited with code 1: E[A-Z]+/);
     assert.equal(existsSync(marker), false);
@@ -212,7 +214,7 @@ describe('nodeProcesses', () => {
     const request = `{ command: process.execPath, args: ["-e", ${JSON.stringify(program)}], cwd: ${JSON.stringify(TEMP)}, env: process.env }`;
     // A hook that starts the program and keeps running, as the Stop hook does until Claude Code's timeout ends it.
     const starter = `import(${JSON.stringify(new URL('./processes.ts', import.meta.url).href)}).then(async ({ nodeProcesses }) => {
-      console.log((await nodeProcesses().startHidden(${request})).kind);
+      console.log((await nodeProcesses().startHidden(${JSON.stringify(START)}, ${request})).kind);
       setInterval(() => undefined, 1000);
     })`;
     const hook = spawn(NODE, ['-e', starter], { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
@@ -228,7 +230,7 @@ describe('nodeProcesses', () => {
   it('reports a hidden program that cannot start for another reason than a missing program as failed', async () => {
     const notProgram = join(DIR, 'not-a-program.txt');
     writeFileSync(notProgram, 'text');
-    const outcome = await processes.startHidden({ command: notProgram, args: [], cwd: TEMP, env: process.env });
+    const outcome = await processes.startHidden(START, { command: notProgram, args: [], cwd: TEMP, env: process.env });
     assert.equal(outcome.kind, 'failed');
     // Windows says `spawn EFTYPE`, POSIX `spawn <path> EACCES`.
     assert.match(outcome.kind === 'failed' ? outcome.error : '', /^exited with code 1: spawn .*\bE[A-Z]+$/);
@@ -238,7 +240,7 @@ describe('nodeProcesses', () => {
     assert.deepEqual(await processes.start({ command: MISSING, args: [], cwd: DIR, mode: 'exit' }), { kind: 'missing' });
     assert.deepEqual(await processes.start({ command: MISSING, args: [], cwd: DIR, mode: 'spawn' }), { kind: 'missing' });
     assert.deepEqual(await processes.run({ command: MISSING, args: [], cwd: DIR, env: process.env }), { kind: 'missing' });
-    assert.deepEqual(await processes.startHidden({ command: MISSING, args: [], cwd: TEMP, env: process.env }), { kind: 'missing' });
+    assert.deepEqual(await processes.startHidden(START, { command: MISSING, args: [], cwd: TEMP, env: process.env }), { kind: 'missing' });
   });
 
   it('reports a request it cannot even start as failed, without throwing', async () => {
@@ -247,7 +249,7 @@ describe('nodeProcesses', () => {
       await processes.start({ command: NODE, args, cwd: DIR, mode: 'exit' }),
       await processes.start({ command: NODE, args, cwd: TEMP, mode: 'spawn' }),
       await processes.run({ command: NODE, args, cwd: DIR, env: process.env }),
-      await processes.startHidden({ command: NODE, args, cwd: TEMP, env: process.env }),
+      await processes.startHidden(START, { command: NODE, args, cwd: TEMP, env: process.env }),
     ]) {
       assert.equal(outcome.kind, 'failed');
     }

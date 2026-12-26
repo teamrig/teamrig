@@ -291,7 +291,7 @@ export async function startSpotlight(
     return { kind: 'unsupported', why: `it needs a terminal whose windows it can find, and the session met opens in ${terminal}` };
   }
   await deps.files.write(target.holderFile, `${JSON.stringify({ meetingFile: target.meetingFile, startedAt: target.startedAt })}\n`);
-  return { kind: 'start', outcome: await deps.processes.startHidden(spotlightRequest({ ...target, windowClass, dim: config.dim, liftMs: config.breakthroughSeconds * MS_PER_SECOND }, deps.env, cwd)) };
+  return { kind: 'start', outcome: await deps.processes.startHidden('meeting-spotlight', spotlightRequest({ ...target, windowClass, dim: config.dim, liftMs: config.breakthroughSeconds * MS_PER_SECOND }, deps.env, cwd)) };
 }
 
 /**

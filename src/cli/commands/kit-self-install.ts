@@ -87,7 +87,7 @@ export async function trackKitSelfInstall(runtime: KitSelfInstallRuntime, kitHom
       const launcher = syncKitLauncher(runtime.files, kitHome, kitStartLock(runtime, kitHome, logged)).then(kitLauncherLogLine);
       return await reported(plan.outcome, launcher, logged);
     }
-    const started = await runtime.processes.startHidden({
+    const started = await runtime.processes.startHidden('kit-self-install', {
       command: runtime.self.node,
       args: [runtime.self.script, ...KIT_SELF_INSTALL_ARGS],
       // Node's own folder, never the kit home: Windows refuses removing a folder a process runs in (T5882).

@@ -26,7 +26,7 @@ export async function trackKitAutoInstall(
     return [note, hint].filter((line): line is string => line !== undefined).join('\n') || undefined;
   }
   if (!(await claimKitAutoInstall(runtime.files, kitHome, runtime.clock.now()))) return note;
-  await runtime.processes.startHidden({
+  await runtime.processes.startHidden('kit-auto-install', {
     command: runtime.self.node,
     args: [runtime.self.script, ...KIT_AUTO_INSTALL_ARGS],
     // Node's own folder, never the kit home: Windows refuses removing a folder a process runs in (T5882).

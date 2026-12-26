@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { errorCode, errorMessage } from '../core/guards.ts';
 import type { Env } from '../core/home.ts';
+import type { HiddenStart } from './hidden-starts.ts';
 
 /** A program started with no shell in between, so each argument reaches it exactly as written. */
 export interface ProgramRequest {
@@ -80,8 +81,9 @@ export interface Processes extends TerminalProcesses {
   /**
    * Starts a program with no window that runs on after this process ends, or is killed with every process it
    * started, with the given variables; its output goes to the request's log, or is dropped without one.
+   * `start` names it in the list of hidden starts (hidden-starts.ts), which says what keeps it single and ends it.
    */
-  startHidden(request: HiddenRequest): Promise<StartOutcome>;
+  startHidden(start: HiddenStart, request: HiddenRequest): Promise<StartOutcome>;
 }
 
 /** The interrupt signal this process gets; `process` itself in production. */
@@ -378,6 +380,6 @@ export function nodeProcesses(options: NodeProcessesOptions = {}): Processes {
     start: (request) => (request.mode === 'exit' ? startUntilExit(request, waitMs) : startDetached(request)),
     run: (request) => runAttached(request, interrupts),
     runHidden: runWithoutWindow,
-    startHidden: startHiddenProgram,
+    startHidden: (_start, request) => startHiddenProgram(request),
   };
 }
