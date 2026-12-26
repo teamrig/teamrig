@@ -320,6 +320,8 @@ export interface TeamPaths {
   readonly sessions: string;
   /** What each session's tab shows and what it asks the user, `<id>.json` each, for the needs-you band (src/tabs/need.ts). */
   readonly tabs: string;
+  /** Written whenever a tab's ask begins, changes or ends, and at no other change of a tab, for a reader that watches for asks (src/tabs/need.ts). */
+  readonly tabAsks: string;
   /** Each asking tab's ask the OS notification told of, so one tab of the team sends it (src/tabs/needs-you.ts). */
   readonly needsYouSent: string;
   /** Held while a tab marks the asks it sends the OS notification of. */
@@ -484,6 +486,7 @@ export function teamPaths(kitHome: string, team: string, hostSkills: string | un
     turnLog: join(state, 'turn-log'),
     sessions: join(state, 'sessions'),
     tabs: join(state, 'tabs'),
+    tabAsks: join(state, 'tab-asks.stamp'),
     needsYouSent: join(state, 'needs-you-sent.json'),
     needsYouLock: join(state, 'needs-you.lock'),
     promptHoldsPaged: join(state, 'prompt-holds-paged.json'),

@@ -34,10 +34,12 @@ export interface ShownAsk {
 /**
  * When the mod asks again (#2305): once a file or folder in `watch` changed, or at `recheckAt` (epoch ms; null: no
  * time set), else at the hand's own recheck. The watch names every file the answer read that can turn no ask into
- * one: the tabs' asks folder (an ask is written whole and renamed into it, so the folder changes with every ask),
+ * one: the asks stamp, written after every ask that begins, changes or ends (never the tabs folder, which changes at
+ * each turn's start and end in any tab and so started a CLI in every other tab, #4017),
  * the team config (`needsYou`, the roster), the renames and the inbox marks that bind a tab to its session. What no
  * file shows, an asking tab's process ending and the meeting's Focus gate, matters only while asks are shown, so
- * an answer with asks sets `recheckAt` to ASKS_RECHECK_MS on.
+ * an answer with asks sets `recheckAt` to ASKS_RECHECK_MS on. With `needsYou.enabled` off only the config can turn
+ * the band on, so that answer names the config alone.
  */
 export interface NeedsYouLook {
   readonly watch: readonly string[];
@@ -59,7 +61,7 @@ export type NeedsYouFocusAnswer =
 /** The files a found tab's answer read: see NeedsYouLook. */
 function watchOf(scope: Found): readonly string[] {
   const { paths } = scope.kit;
-  return [paths.tabs, paths.config, paths.renames, paths.inboxMarks];
+  return [paths.tabAsks, paths.config, paths.renames, paths.inboxMarks];
 }
 
 function answer(runtime: CliRuntime, value: NeedsYouAnswer | NeedsYouFocusAnswer): ExitCode {
@@ -156,7 +158,7 @@ export async function needsYou(args: ParsedArgs, runtime: CliRuntime): Promise<E
   }
   const scope = found;
   if (!scope.config.needsYou.enabled) {
-    return answer(runtime, { kind: 'off', why: 'needsYou.enabled is false', watch: watchOf(scope), recheckAt: null });
+    return answer(runtime, { kind: 'off', why: 'needsYou.enabled is false', watch: [scope.kit.paths.config], recheckAt: null });
   }
   // Declarations alone, not the adapters: a team whose connectors are a tracker and a code host loads no chat code.
   const chats = (await runtime.chats.ids(scope.config)).length > 0;

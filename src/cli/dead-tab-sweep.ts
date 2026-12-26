@@ -22,7 +22,7 @@ async function deadTabsOf(runtime: SessionPlacesRuntime, store: TabNeedStore, id
  * process in the file of a live session. The host's processes are listed only when some file names an ended one; when
  * they cannot be, nothing is removed. Never throws: returns why a file was not read or removed.
  */
-export async function sweepDeadTabs(runtime: SessionPlacesRuntime, paths: Pick<TeamPaths, 'sessions' | 'tabs' | 'team'>, ids: readonly string[]): Promise<string[]> {
+export async function sweepDeadTabs(runtime: SessionPlacesRuntime, paths: Pick<TeamPaths, 'sessions' | 'tabs' | 'tabAsks' | 'team'>, ids: readonly string[]): Promise<string[]> {
   const store = new TabNeedStore(runtime.files, paths);
   const problems: string[] = [];
   try {

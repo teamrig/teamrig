@@ -12555,8 +12555,9 @@ teamrig hook needs-you < session.json
 Output: one JSON line, exit 0: `{"kind":"asks","asks"}` (`asks`: newest first, each as
 `{"session","tab","kind","text","task","since","focus"}`, `tab` the asking tab's title and `focus` whether its band
 offers Focus), or `{"kind":"off","why"}`. Each also carries `watch`, the files and folders the answer read that can
-turn no ask into one (the tabs folder, the team config, the renames and the inbox marks; none outside a team
-session), and `recheckAt`, epoch ms: 10 s on while asks show, since a tab's process ending changes no file; else
+turn no ask into one (`<team>/state/tab-asks.stamp`, which the same hooks write only when an ask begins, changes or
+ends, the team config, the renames and the inbox marks; the config alone with `needsYou.enabled` off; none outside a
+team session), and `recheckAt`, epoch ms: 10 s on while asks show, since a tab's process ending changes no file; else
 null. A mod that finds neither looks every 10 s.
 
 ### teamrig hook needs-you-focus
