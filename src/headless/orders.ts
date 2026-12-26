@@ -25,6 +25,18 @@ export type OrderAnswer =
 /** The part of the runner that orders reach. */
 export type OrderedRunner = Pick<HeadlessRunner, 'start' | 'stop' | 'message' | 'answer' | 'interrupt' | 'sessions'>;
 
+/** The most an order's body may hold; the caller checks it before it sends, so a longer message is refused unsent. */
+export const ORDER_BODY_LIMIT = 1024 * 1024;
+
+/** The JSON the bytes of an order or an answer hold; undefined for anything else, text that is no UTF-8 included. */
+export function wireJson(bytes: Uint8Array): unknown {
+  try {
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch {
+    return undefined;
+  }
+}
+
 function replyOf(record: JsonRecord | undefined): AskReply | undefined {
   if (record === undefined) {
     return undefined;

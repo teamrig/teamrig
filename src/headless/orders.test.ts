@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { DriverDelivery } from '../ports/host/driver.ts';
 import type { AskReply, MessageOutcome } from './held-session.ts';
-import { orderAnswerOf, orderOf, runOrder, type HeadlessOrder, type OrderAnswer, type OrderedRunner } from './orders.ts';
+import { orderAnswerOf, orderOf, runOrder, wireJson, type HeadlessOrder, type OrderAnswer, type OrderedRunner } from './orders.ts';
 import type { MessageFact } from './records.ts';
 import type { StartOutcome } from './runner.ts';
 import type { OwnedSession } from './session-list.ts';
@@ -92,6 +92,14 @@ describe('orderOf', () => {
       assert.equal(orderOf(sent(value)), undefined);
     });
   }
+});
+
+describe('wireJson', () => {
+  it('reads JSON, and nothing from torn text or bytes that are no UTF-8', () => {
+    assert.deepEqual(wireJson(Buffer.from('{"order":"sessions"}', 'utf8')), { order: 'sessions' });
+    assert.equal(wireJson(Buffer.from('{"order":', 'utf8')), undefined);
+    assert.equal(wireJson(Uint8Array.of(0x22, 0xff, 0x22)), undefined);
+  });
 });
 
 describe('runOrder', () => {
