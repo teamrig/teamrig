@@ -115,6 +115,15 @@ describe('AgedLogFile', () => {
     assert.equal(mutex.runs, 1);
   });
 
+  it('appends on a line of its own after one a stopped writer left torn, so the new record stays readable', async () => {
+    const files = new MemoryFiles();
+    const torn = line('a', NOW) + '{"v":1,"key":"b","a';
+    await files.write(LIVE, torn);
+    const log = logOn(files, new FakeClock(NOW));
+    await log.append(line('c', NOW));
+    assert.equal(await log.read(), `${torn}\n${line('c', NOW)}`);
+  });
+
   it('once its oldest record is past the keep days and slack, moves every record older than the keep days to the archive', async () => {
     const files = new MemoryFiles();
     const log = logOn(files, new FakeClock(NOW));

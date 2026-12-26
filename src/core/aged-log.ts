@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import type { Files } from './files.ts';
 import { stringField, type JsonRecord } from './guards.ts';
-import { parseObject } from './jsonl.ts';
+import { appendJsonlLines, parseObject } from './jsonl.ts';
 import type { Clock, Mutex } from './lock.ts';
 import type { LogFile } from './log-file.ts';
 
@@ -171,10 +171,13 @@ export class AgedLogFile implements LogFile {
     return this.deps.files.read(this.paths.live);
   }
 
-  /** Appends under the log's lock, then archives when due. A failed archive leaves the append saved; the next write retries it. */
+  /**
+   * Appends under the log's lock, on a line of its own after one a stopped writer left torn, then archives when due. A
+   * failed archive leaves the append saved; the next write retries it.
+   */
   async append(text: string): Promise<void> {
     await this.deps.mutex.run(async () => {
-      await this.deps.files.append(this.paths.live, text);
+      await appendJsonlLines(this.deps.files, this.paths.live, text);
       // The append is the caller's; the archive is upkeep that the next write runs again.
       await this.archiveIfDue().catch(() => undefined);
     });
