@@ -331,7 +331,9 @@ read-only dry run for the reviewer to read. The security reviewer (the session `
 child team's may sit on a team above) or the owner then approves the run (`exec approve`), refuses it naming the safe
 alternative (`exec refuse`) or hands it to the owner (`exec escalate`); a request marked owner-gated waits for the
 owner alone. `teamrig exec run` runs it once, before the approval expires, and `teamrig exec status` shows each
-request's stage.
+request's stage. Once you enrol an owner key (`teamrig owner enrol`), your approval of a request or a runtime pin is
+signed by your key, and a dry run or run refuses an approval in your name that your key did not sign for that very
+request or pin.
 
 A hook keeps the review honest: it refuses an approval given in another session's name or the owner's (the owner
 reviews in their own terminal, or with `/teamrig exec approve` typed in a tab), and any `exec` call through a copy of

@@ -3204,6 +3204,14 @@ lasts 30 minutes, or with a window until it closes, at most 4 h. `exec approve P
 [exec guard](#teamrig-hook-exec-guard) refuses a tool call that names another, and the owner approves in their own
 terminal or by typing `/teamrig exec approve R<n> --session owner`.
 
+While the owner proof is on ([owner enrol](#teamrig-owner-enrol)), the owner's approval of a request or a runtime pin
+asks the owner's key to sign it, bound to that request or pin as the log holds it, and keeps the proof on the
+approval; a declined prompt approves nothing. `exec dry-run` and `exec run` check that proof again before they start:
+an approval in the owner's name with no proof, or with one made for another request, is refused ("carries no owner
+proof", "does not hold"), and so is every owner approval while the proof is turned down. The fix is the owner's
+`exec approve` again, or turning the proof back on. The owner's refusal and the security reviewer's decisions ask no
+key.
+
 Flags:
 
 - `--session <id|name>`: the caller, the reviewer.

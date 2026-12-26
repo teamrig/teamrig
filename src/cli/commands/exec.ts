@@ -26,6 +26,7 @@ import {
 } from '../../exec/audit.ts';
 import { resolveProgram } from '../../exec/binding.ts';
 import { nodeLaunchRefusal } from '../../exec/node-launch.ts';
+import { execApprovalAct, pinApprovalAct, requestApprovalAct } from '../../exec/owner-act.ts';
 import { parseDraft, type CodeBinding, type ExecRequest } from '../../exec/request.ts';
 import { decidePinReview, decideReview, pinSignatureValid, RANDOM_NONCES, UnsignedReviews, type ReviewAsk, type ReviewKit } from '../../exec/review.ts';
 import { baseEnvironment, environmentCredentials, Executor, type ExecResult } from '../../exec/runner.ts';
@@ -34,6 +35,8 @@ import { noPositionals, onePositional, requiredFlag, UsageError, type ParsedArgs
 import { postToHolder, sessionNameOn, type OpenTeam } from '../holder-team.ts';
 import { callerOf } from '../inputs.ts';
 import { openTeamKit, requireConfig, rosterOf, sessionIdOf, type Access, type Kit } from '../kit.ts';
+import { ownerApprovalProblem, type ExecOwnerCheck } from '../exec-owner-check.ts';
+import { ownerProofReader, proveOwnerAct, proveRefusalText, teamProofState } from '../owner-proof-act.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { loadTree } from '../tree.ts';
 import { fileLockOf } from '../file-locks.ts';
@@ -220,8 +223,14 @@ async function runtimeFile(runtime: CliRuntime): Promise<string> {
  */
 async function refuseUnpinnedRuntime(runtime: CliRuntime, team: ExecTeam): Promise<string> {
   const pinned = activePin(await stateOf(team));
-  if (pinned?.review !== undefined && !pinSignatureValid(pinned.review, new UnsignedReviews())) {
-    throw new RefusedError(`${pinned.pin.id}'s approval signature is not valid for what it binds`);
+  if (pinned?.review !== undefined) {
+    if (!pinSignatureValid(pinned.review, new UnsignedReviews())) {
+      throw new RefusedError(`${pinned.pin.id}'s approval signature is not valid for what it binds`);
+    }
+    const problem = await ownerApprovalProblem(ownerCheckOf(runtime, team), pinned.pin.id, pinApprovalAct(team.kit.paths.team, pinned.pin), pinned.review);
+    if (problem !== undefined) {
+      throw new RefusedError(problem);
+    }
   }
   const image = await currentRuntime(runtime);
   const refusal = runtimeRefusal(image, pinned?.pin, runtime.platform);
@@ -330,14 +339,25 @@ export async function nodePin(args: ParsedArgs, runtime: CliRuntime): Promise<Ex
   return EXIT.ok;
 }
 
+/** What the check of an approval in the owner's name reads on `team` (T7388): its owner, its proof state, this host and the nonce ledger. */
+function ownerCheckOf(runtime: CliRuntime, team: ExecTeam): ExecOwnerCheck {
+  return {
+    owner: team.config.register.ownerSource,
+    state: () => teamProofState(runtime, team.kit.paths, team.config),
+    reads: ownerProofReader(runtime, team.kit.paths, team.config),
+  };
+}
+
 /** The executor of a dry run or a run, whose bare `node` starts `node`, the runtime file the pin check hashed. */
 function executorOf(team: ExecTeam, runtime: CliRuntime, node: string): Executor {
+  const ownerCheck = ownerCheckOf(runtime, team);
   return new Executor({
     audit: team.audit,
     binding: { checkout: runtime.exec.checkout, search: team.search, node },
     spawner: runtime.exec.spawner,
     credentials: environmentCredentials(runtime.env, runtime.platform),
     verifier: new UnsignedReviews(),
+    ownerCheck: (request, review) => ownerApprovalProblem(ownerCheck, request.id, requestApprovalAct(team.kit.paths.team, request), review),
     scanner: team.scanner,
     files: runtime.files,
     outDir: team.kit.paths.execOut,
@@ -444,6 +464,45 @@ function reviewHead(review: Review, owner: string): string {
   }
 }
 
+/** Picks a review's line from the log's state, for the review asked. */
+type ReviewDecider = (state: AuditState, ask: ReviewAsk) => AuditDecision;
+
+/**
+ * The decision to append for `ask` (T7388). An owner's approval, while the team's owner proof is not off, first needs the
+ * owner's key to sign it (execApprovalAct) and carries that proof; the key is asked before the audit lock is taken, so
+ * its prompt never holds the log, and only once `decide` would take the approval, so the owner signs nothing the log
+ * then refuses. A proof refused (declined, turned down, no key) refuses the approval and appends nothing. Every other
+ * review is decided as before: a refusal or an escalation without a proof can only hold a run back, never start one.
+ */
+async function provedDecision(runtime: CliRuntime, team: ExecTeam, ask: ReviewAsk, decide: ReviewDecider): Promise<(state: AuditState) => AuditDecision> {
+  const unproved = (state: AuditState): AuditDecision => decide(state, ask);
+  if (ask.reviewer !== team.config.register.ownerSource || ask.decision !== 'approved') {
+    return unproved;
+  }
+  const proofState = await teamProofState(runtime, team.kit.paths, team.config);
+  if (proofState.kind === 'off') {
+    return unproved;
+  }
+  const logged = await stateOf(team);
+  const first = decide(logged, ask);
+  if ('refusal' in first) {
+    throw new RefusedError(first.refusal);
+  }
+  const act = execApprovalAct(logged, team.kit.paths.team, ask.id);
+  if (act === undefined) {
+    throw new Error(`${ask.id} was decided on a log that holds no ${ask.id}`);
+  }
+  const outcome = await proveOwnerAct(runtime, team.kit.paths, team.config, proofState, act);
+  switch (outcome.kind) {
+    case 'refused':
+      throw new RefusedError(`${ask.id} is not approved: ${proveRefusalText(outcome.refusal)}`);
+    case 'off':
+      return unproved;
+    case 'proved':
+      return (state) => decide(state, { ...ask, ownerProof: outcome.record });
+  }
+}
+
 /** A reviewer's decision (spec §7, §9), bound to the request and dry run the log holds when it is appended. */
 async function review(args: ParsedArgs, runtime: CliRuntime, decision: ReviewDecision): Promise<ExitCode> {
   const id = reviewIdOf(onePositional(args, 'id'));
@@ -458,7 +517,8 @@ async function review(args: ParsedArgs, runtime: CliRuntime, decision: ReviewDec
   }
   const owner = team.config.register.ownerSource;
   const kit: ReviewKit = { reviewers: { owner, security: team.config.roles.securityReviewer }, signer: new UnsignedReviews(), nonces: RANDOM_NONCES };
-  const line = await appendOrRefuse(team.audit, (state) => decideReview(state, ask, runtime.clock.now(), kit));
+  const decide = await provedDecision(runtime, team, ask, (state, proved) => decideReview(state, proved, runtime.clock.now(), kit));
+  const line = await appendOrRefuse(team.audit, decide);
   const settled = appendedEvent(line, 'review').review;
   const head = reviewHead(settled, owner);
   runtime.out.stdout(settled.decision === 'approved' ? `${head}; next: teamrig exec run ${id}` : head);
@@ -476,7 +536,8 @@ function pinReviewHead(review: PinReview, pin: RuntimePin): string {
 /** A reviewer's decision on a runtime pin (#870), bound to the pin the log holds when it is appended. */
 async function reviewPin(runtime: CliRuntime, team: ExecTeam, ask: ReviewAsk): Promise<ExitCode> {
   const reviewers = { owner: team.config.register.ownerSource, security: team.config.roles.securityReviewer };
-  const line = await appendOrRefuse(team.audit, (state) => decidePinReview(state, ask, { reviewers, signer: new UnsignedReviews() }));
+  const decide = await provedDecision(runtime, team, ask, (state, proved) => decidePinReview(state, proved, { reviewers, signer: new UnsignedReviews() }));
+  const line = await appendOrRefuse(team.audit, decide);
   const settled = appendedEvent(line, 'pin-review').review;
   const pinned = (await stateOf(team)).pins.get(settled.id);
   const head = pinned === undefined ? `${settled.decision.toUpperCase()} ${settled.id}` : pinReviewHead(settled, pinned.pin);
