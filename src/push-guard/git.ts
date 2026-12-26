@@ -84,14 +84,15 @@ export const COMMIT_LOG_MAX = 200;
 
 /**
  * Commits from git through `run`, with renames detected so a moved file weighs its edits, not its length. A run that
- * gave no answer reads as `unanswered` (#1523), so a slow host is never reported as git refusing the range.
+ * gave no answer reads as `unanswered` (#1523), so a slow host is never reported as git refusing the range. The limit is
+ * the guard's unless a caller that runs in no hook names its own.
  */
-export function commitLogWith(run: GitRunner): CommitLog {
+export function commitLogWith(run: GitRunner, timeoutMs: number = COMMIT_LOG_TIMEOUT_MS): CommitLog {
   return {
     between: (dir, base, tip) => {
       const range = `${base}..${tip}`;
       const args = ['-c', 'core.quotePath=false', 'log', '-M', '--numstat', `--format=${COMMIT_LOG_FORMAT}`, `--max-count=${COMMIT_LOG_MAX}`, '--end-of-options', range, '--'];
-      const done = run(dir, args, COMMIT_LOG_TIMEOUT_MS);
+      const done = run(dir, args, timeoutMs);
       if (done.unanswered !== undefined) {
         return { kind: 'unanswered', reason: done.unanswered };
       }
