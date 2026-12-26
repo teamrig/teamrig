@@ -254,6 +254,14 @@ describe('teamrig ui', () => {
       );
     });
 
+    it("hands on the mark of an agent's run when it shows here, so what it calls back tells that run, and an empty one is none", async () => {
+      const processes = new FakeProcesses();
+      await runUi(new CliHarness(), ['ui'], { processes, env: { ...CALLER_ENV, CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 's-1' } });
+      await runUi(new CliHarness(), ['ui'], { processes, env: { ...CALLER_ENV, CLAUDECODE: '' } });
+      const own = { TEAMRIG_HOME: KIT, PATH: '/bin', LANG: 'C.UTF-8', TEAMRIG_TEAM: 'app', TEAMRIG_CLI: SCRIPT, TEAMRIG_NODE: NODE };
+      assert.deepEqual(processes.ran.map((ran) => ran.env), [{ ...own, CLAUDECODE: '1' }, own]);
+    });
+
     it('is refused, starting nothing, when the fetched archive misses the pin or cannot be fetched', async () => {
       for (const [http, reason] of [
         [new FakeHttp().answers('GET', URL, 200, `${ARCHIVE} `), /^REFUSED the fetched UI 0\.77\.0 was refused: /],

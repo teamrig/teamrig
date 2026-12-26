@@ -5,7 +5,7 @@ import { hostDeps } from '../testing/adapter-deps.ts';
 import { bareHost } from '../testing/bare-host.ts';
 import { HOOKS_ONLY_HOST, hostNaming, NO_SESSION_HOST, SHIPPED_HOST, shippedHost } from '../testing/host.ts';
 import { quietWorld } from '../testing/quiet-world.ts';
-import { NO_MARK_NAMED, refuseUnlessPerson, runBy, untoldRefusal, type RunBy } from './agent-run.ts';
+import { marksSet, NO_MARK_NAMED, refuseUnlessPerson, runBy, untoldRefusal, type RunBy } from './agent-run.ts';
 import { RefusedError } from './runtime.ts';
 
 const bare: HostSource = () => bareHost();
@@ -78,6 +78,15 @@ describe('runBy', () => {
   it('leaves a run untold where the launcher of the running host names no mark', () => {
     assert.deepEqual(by(MARKLESS_HOST, {}), { kind: 'untold', notice: NO_MARK_NAMED });
     assert.deepEqual(by(MARKLESS_HOST, { CLAUDECODE: '' }), { kind: 'untold', notice: NO_MARK_NAMED });
+  });
+});
+
+describe('marksSet', () => {
+  it("gives each mark set with its value, of the shipped hosts and the running one, and neither an empty one nor another variable", () => {
+    const { shippedHosts } = quietWorld();
+    const env = { CLAUDECODE: '1', OTHER_AGENT: 'a-1', OTHER_TOOL: '', OTHER_SESSION: 's-1', PATH: '/bin' };
+    assert.deepEqual(marksSet({ host: OTHER_HOST, shippedHosts, env, platform: 'linux' }), { CLAUDECODE: '1', OTHER_AGENT: 'a-1' });
+    assert.deepEqual(marksSet({ host: SHIPPED_HOST, shippedHosts, env: { PATH: '/bin' }, platform: 'linux' }), {});
   });
 });
 

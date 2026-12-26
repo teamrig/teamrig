@@ -17,6 +17,20 @@ export type RunBy = { readonly kind: 'agent'; readonly mark: string } | { readon
 export const NO_MARK_NAMED = "its session launcher names no mark of an agent's run";
 
 /**
+ * The marks of an agent's run set in this run's environment, each with its value, of every host teamrig ships with and
+ * the running one: for a program that gets a chosen few variables yet calls teamrig back, whose calls must tell as this
+ * run does. None in the person's own run; one set empty is no mark.
+ */
+export function marksSet(runtime: Seen): Readonly<Record<string, string>> {
+  return Object.fromEntries(
+    sessionVariablesOf(runtime).marks.flatMap((name) => {
+      const value = runtime.env[name];
+      return value === undefined || value === '' ? [] : [[name, value]];
+    }),
+  );
+}
+
+/**
  * Who started this run. A host sets its marks for its agent's tools, what they run and its hook commands, but not
  * for what the person starts: their own terminal, and the plugin's mod, which runs the pane's buttons and a typed
  * `/teamrig` line with the host's own environment. The marks of every host teamrig ships with count, whatever host
@@ -26,10 +40,7 @@ export const NO_MARK_NAMED = "its session launcher names no mark of an agent's r
  * runs is refused.
  */
 export function runBy(runtime: Seen): RunBy {
-  const mark = sessionVariablesOf(runtime).marks.find((name) => {
-    const set = runtime.env[name];
-    return set !== undefined && set !== '';
-  });
+  const [mark] = Object.keys(marksSet(runtime));
   if (mark !== undefined) {
     return { kind: 'agent', mark };
   }
