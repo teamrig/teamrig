@@ -10,11 +10,11 @@ import { type RepoProfile, slugOf } from '../ship/repos.ts';
  *   45 s. The whole suite, the dist checks, the fresh install and the kit gate are left to CI, which runs them on
  *   every OS. When a changed file is part of the gate itself (local-checks.ts `gateChanges`, #1825), the gate's specs
  *   run too (gate-specs.ts, T7839).
- * - `short`: the commit checks (scrub, DCO sign-off, size rule, subjects), the typecheck and the changed files' specs;
- *   when a changed file is part of the gate itself (local-checks.ts `gateChanges`, T4080), also the build, the gate's
- *   specs and, for a change of the build's inputs, the plugin's tests (local-checks.ts `gateChecks`, T7839). It is for a
- *   branch of a repo whose main merges only on GitHub's required checks (repos.json `"mergeChecks": "changed"`), which
- *   run the whole suite on the pull request.
+ * - `short`: the commit checks (scrub, invisible characters, DCO sign-off, size rule, subjects); when a changed file is
+ *   part of the gate itself (local-checks.ts `gateChanges`, T4080), also the specs that witness CI itself (gate-specs.ts
+ *   `CI_WITNESS_SPECS`) and, for a change of the build's inputs, the build and the plugin's tests, which CI never runs.
+ *   It is for a branch of a repo whose main merges only on GitHub's required checks (repos.json
+ *   `"mergeChecks": "changed"`), which run the typecheck, the build and the whole suite on the pull request (T8077).
  * A light or short proof's record lives apart, in `light/` or `short/`, so no reader of a pass record (a full proof,
  * `teamrig merge`'s self-merge gates) ever takes it for one, and neither takes the other's.
  */

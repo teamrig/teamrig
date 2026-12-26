@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { isRecord } from '../lib/guards.ts';
-import { DEFAULT_BASE, NPM_TEST_ROOTS, changedSpecs, gateChanges, gateChecks, localChecks, prePushChecks, shortChecks } from './local-checks.ts';
+import { DEFAULT_BASE, NPM_TEST_ROOTS, gateChanges, gateChecks, localChecks, prePushChecks, shortChecks } from './local-checks.ts';
 
 const read = (path: string): string => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 
@@ -102,51 +102,47 @@ describe('prePushChecks (T4344)', () => {
   });
 });
 
-describe('shortChecks (T3414)', () => {
-  it('runs the scrub, the invisible characters, the DCO sign-off, the size rule, the commit subjects, the typechecks and the casts check of the full list, then the given specs, and no suite or build (T4080 C1)', () => {
-    const full = new Map(localChecks('upstream/main').map((check) => [check.name, check]));
-    const checks = shortChecks('upstream/main', ['src/a.test.ts', 'tools/b.test.ts']);
-    assert.deepEqual(
-      checks.map((check) => check.name),
-      ['scrub: tree', 'invisible characters', 'scrub: commits', 'DCO', 'size rule', 'commit subjects', 'typecheck', 'typecheck: mod', 'casts', 'changed specs'],
-    );
-    for (const check of checks.slice(0, 9)) assert.deepEqual(check, full.get(check.name), check.name);
-    assert.deepEqual(checks.at(-1)?.argv, ['node', '--test', 'src/a.test.ts', 'tools/b.test.ts']);
+const names = (checks: readonly { readonly name: string }[]): string[] => checks.map((check) => check.name);
+
+describe('shortChecks (T3414, T8077)', () => {
+  const full = new Map(localChecks('upstream/main').map((check) => [check.name, check]));
+  const commit = ['scrub: tree', 'invisible characters', 'scrub: commits', 'DCO', 'size rule', 'commit subjects'];
+  const build = ['build: clean', 'build: compile', 'build: vendor', 'build: integrity'];
+
+  it('runs only the commit checks of the full list on a change outside the gate (T4080 C1)', () => {
+    const checks = shortChecks('upstream/main', [], false);
+    assert.deepEqual(names(checks), commit);
+    for (const check of checks) assert.deepEqual(check, full.get(check.name), check.name);
   });
 
-  it('leaves the specs out when no changed file has one', () => {
-    assert.deepEqual(
-      shortChecks(DEFAULT_BASE, []).map((check) => check.name),
-      ['scrub: tree', 'invisible characters', 'scrub: commits', 'DCO', 'size rule', 'commit subjects', 'typecheck', 'typecheck: mod', 'casts'],
-    );
+  it('adds the given witness specs, with no build before them', () => {
+    const checks = shortChecks('upstream/main', ['tools/ci/a.test.ts', 'tools/ship/b.test.ts'], false);
+    assert.deepEqual(names(checks), [...commit, 'CI witness specs']);
+    assert.deepEqual(checks.at(-1)?.argv, ['node', '--test', 'tools/ci/a.test.ts', 'tools/ship/b.test.ts']);
+  });
+
+  it("adds the build and the plugin's tests for a build input, as CI never runs those tests (G3)", () => {
+    const checks = shortChecks('upstream/main', ['tools/ci/a.test.ts'], true);
+    assert.deepEqual(names(checks), [...commit, 'CI witness specs', ...build, 'plugin tests']);
+    for (const check of checks) if (check.name !== 'CI witness specs') assert.deepEqual(check, full.get(check.name), check.name);
+  });
+
+  it('leaves to CI every slow check CI runs: the typechecks, the casts, the suite, the dist checks and the docs', () => {
+    const local = new Set(names(shortChecks(DEFAULT_BASE, ['tools/ci/a.test.ts'], true)));
+    const left = names(localChecks(DEFAULT_BASE)).filter((name) => !local.has(name));
+    for (const name of ['typecheck', 'typecheck: mod', 'casts', 'coverage gate', 'dist smoke', 'fresh install', 'kit gate', 'doc links']) assert.ok(left.includes(name), name);
   });
 });
 
 describe('gateChecks (T7839)', () => {
-  const full = new Map(localChecks('upstream/main').map((check) => [check.name, check]));
-  const names = (checks: readonly { readonly name: string }[]): string[] => checks.map((check) => check.name);
-  const commitAndTypes = ['scrub: tree', 'invisible characters', 'scrub: commits', 'DCO', 'size rule', 'commit subjects', 'typecheck', 'typecheck: mod', 'casts'];
-  const build = ['build: clean', 'build: compile', 'build: vendor', 'build: integrity'];
-
-  it('runs the short checks, the build the specs load, then the gate specs, and never the coverage gate, the suite or the dist checks', () => {
-    const checks = gateChecks('short', 'upstream/main', ['tools/ci/a.test.ts', 'src/b.test.ts'], false);
-    assert.deepEqual(names(checks), [...commitAndTypes, ...build, 'gate specs']);
-    for (const check of checks.slice(0, -1)) assert.deepEqual(check, full.get(check.name), check.name);
+  it('runs the light checks, which hold the build and the plugin tests, then the gate specs (G4)', () => {
+    const checks = gateChecks('upstream/main', ['tools/ci/a.test.ts', 'src/b.test.ts']);
+    assert.deepEqual(names(checks), [...names(prePushChecks('upstream/main')), 'gate specs']);
     assert.deepEqual(checks.at(-1)?.argv, ['node', '--test', 'tools/ci/a.test.ts', 'src/b.test.ts']);
   });
 
-  it("adds the plugin's tests to the short checks when the build's inputs changed, as CI never runs them (G3)", () => {
-    assert.deepEqual(names(gateChecks('short', 'upstream/main', ['tools/ci/a.test.ts'], true)), [...commitAndTypes, ...build, 'plugin tests', 'gate specs']);
-  });
-
-  it('runs the light checks, which hold the build and the plugin tests, then the gate specs (G4)', () => {
-    const light = names(prePushChecks('upstream/main'));
-    assert.deepEqual(names(gateChecks('light', 'upstream/main', ['tools/ci/a.test.ts'], false)), [...light, 'gate specs']);
-    assert.deepEqual(names(gateChecks('light', 'upstream/main', ['tools/ci/a.test.ts'], true)), [...light, 'gate specs']);
-  });
-
   it('leaves the specs out when there are none', () => {
-    assert.deepEqual(names(gateChecks('short', DEFAULT_BASE, [], false)), [...commitAndTypes, ...build]);
+    assert.deepEqual(gateChecks(DEFAULT_BASE, []), prePushChecks(DEFAULT_BASE));
   });
 });
 
@@ -166,24 +162,7 @@ describe('gateChanges (T4080 C2)', () => {
   });
 });
 
-describe('changedSpecs (T3414)', () => {
-  const tree = new Set(['src/a.test.ts', 'tools/ship/repos.test.ts', 'src/c.test.ts']);
-  const exists = (path: string): boolean => tree.has(path);
-
-  it("takes a changed spec and the spec beside any other changed file, each once, sorted", () => {
-    assert.deepEqual(changedSpecs(['src/c.ts', 'src/a.ts', 'src/a.test.ts', 'tools/ship/repos.json'], exists), ['src/a.test.ts', 'src/c.test.ts', 'tools/ship/repos.test.ts']);
-  });
-
-  it('takes no spec for a file with none beside it, a deleted spec, or a name with no extension', () => {
-    assert.deepEqual(changedSpecs(['src/b.ts', 'src/gone.test.ts', '.githooks/pre-push', 'docs/a.md', 'dir.v2/name'], exists), []);
-  });
-
-  it("leaves out the plugin's mod specs, which npm test does not run and plain node cannot load (T4694)", () => {
-    const withMod = new Set([...tree, 'plugins/teamrig/hooks/register.test.ts', 'plugins/teamrig/hooks/lead.test.ts']);
-    const found = changedSpecs(['plugins/teamrig/hooks/register.test.ts', 'plugins/teamrig/hooks/lead.ts', 'src/a.ts'], (path) => withMod.has(path));
-    assert.deepEqual(found, ['src/a.test.ts']);
-  });
-
+describe('NPM_TEST_ROOTS', () => {
   it("names the same roots as npm test's spec globs", () => {
     const test = npmScripts().get('test');
     assert.ok(test !== undefined, 'package.json has no test script');

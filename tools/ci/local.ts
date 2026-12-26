@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { EXIT_CLEAN, EXIT_FINDINGS, EXIT_USAGE } from '../lib/exit.ts';
@@ -7,8 +7,8 @@ import { lowerStep, NODE_PRIORITIES } from '../../src/delivery/priority.ts';
 import { runMain } from '../lib/run-main.ts';
 import { readProfiles } from '../ship/repos.ts';
 import { type CheckScope, pushScope } from './check-scope.ts';
-import { buildChanges, gateSpecs, npmSpecs } from './gate-specs.ts';
-import { DEFAULT_BASE, changedSpecs, gateChanges, gateChecks, localChecks, prePushChecks, shortChecks } from './local-checks.ts';
+import { CI_WITNESS_SPECS, buildChanges, gateSpecs, npmSpecs } from './gate-specs.ts';
+import { DEFAULT_BASE, gateChanges, gateChecks, localChecks, prePushChecks, shortChecks } from './local-checks.ts';
 import { type LocalCheck, type Verdict, machineDeps, parsePushUpdates, proveHead, provePush } from './local-gate.ts';
 
 /**
@@ -51,32 +51,32 @@ async function main(): Promise<number> {
 }
 
 /**
- * The checks a proof of the scope runs; a light one says what it leaves to CI, a short one names the changed specs it
- * runs. When a changed file is part of the gate (gateChanges, T4080, #1825), neither set holds the specs a change to
- * the gate can break, so both add the build and the gate's specs (gate-specs.ts), and the plugin's tests when the
- * build's inputs changed; the whole suite stays with required CI, which runs it on every OS (T7839).
+ * The checks a proof of the scope runs, each partial one saying what it leaves to CI. A short one holds only the commit
+ * checks, plus, when a changed file is part of the gate (gateChanges, T4080), the specs that witness CI itself and, for a
+ * build input, the build and the plugin's tests, which CI never runs (T8077). A light one of such a change adds the
+ * gate's specs to its own checks (#1825, T7839). The whole suite stays with required CI, which runs it on every OS.
  */
 async function checksOf(scope: CheckScope, base: string, root: string, git: Git): Promise<readonly LocalCheck[]> {
   if (scope === 'full') return localChecks(base);
   const lines = (text: string): string[] => text.split('\n').map((line) => line.trim()).filter((line) => line !== '');
-  const changed = lines(await git.text(['diff', '--name-only', '--no-renames', `${base}...HEAD`]));
-  const exists = (path: string): boolean => existsSync(join(root, path));
-  const gate = gateChanges(changed);
-  if (gate.length > 0) {
-    const tracked = npmSpecs(lines(await git.text(['ls-files', '--', '*.test.ts'])));
-    const ownSpecs = scope === 'short' ? changedSpecs(changed, exists) : [];
-    const specs = [...new Set([...ownSpecs, ...gateSpecs(gate, tracked, (path) => readFileSync(join(root, path), 'utf8'))])].sort();
+  const gate = gateChanges(lines(await git.text(['diff', '--name-only', '--no-renames', `${base}...HEAD`])));
+  const since = `${gate.length} changed file(s) of the gate itself since ${base}`;
+  const files = gate.map((path) => `\n  ${path}`).join('');
+  if (scope === 'short') {
+    const witnesses = gate.length === 0 ? [] : CI_WITNESS_SPECS;
     const build = buildChanges(gate).length > 0;
-    console.log(`${scope === 'light' ? 'pre-push' : 'short'} checks: ${gate.length} changed file(s) of the gate itself since ${base}, so they add the build${build ? ", the plugin's tests" : ''} and ${specs.length} spec(s) of the gate; required CI runs the whole suite on the pull request\n  ${gate.join('\n  ')}`);
-    return gateChecks(scope, base, specs, build);
+    const added = gate.length === 0 ? '' : `; ${since} add ${witnesses.length} spec(s) that witness CI itself${build ? ", the build and the plugin's tests" : ''}`;
+    console.log(`short checks: scrub and commit checks${added}; required CI runs the typecheck, the build and the whole suite on the pull request${files}`);
+    return shortChecks(base, witnesses, build);
   }
-  if (scope === 'light') {
+  if (gate.length === 0) {
     console.log('pre-push checks: scrub, commit checks, typecheck, build, plugin tests and docs; required CI runs the whole suite, the dist checks and the fresh install on the pull request');
     return prePushChecks(base);
   }
-  const specs = changedSpecs(changed, exists);
-  console.log(`short checks: scrub, commit checks, typecheck and ${specs.length} changed spec(s) since ${base}; required CI runs the whole suite on the pull request${specs.length === 0 ? '' : `\n  ${specs.join('\n  ')}`}`);
-  return shortChecks(base, specs);
+  const tracked = npmSpecs(lines(await git.text(['ls-files', '--', '*.test.ts'])));
+  const specs = gateSpecs(gate, tracked, (path) => readFileSync(join(root, path), 'utf8'));
+  console.log(`pre-push checks: ${since}, so they add ${specs.length} spec(s) of the gate; required CI runs the whole suite on the pull request${files}`);
+  return gateChecks(base, specs);
 }
 
 function exitOf(verdict: Verdict): number {

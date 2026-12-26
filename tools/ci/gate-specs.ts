@@ -2,11 +2,36 @@ import { posix } from 'node:path';
 import { NPM_TEST_ROOTS, gateChanges } from './local-checks.ts';
 
 /**
- * The folders of the gate that hold specs (security's G1, T7839): a change anywhere in the gate runs all of them, not
- * only the changed folder's, as the gate's workflows, hooks, package and TypeScript configs hold no specs of their own
- * and these are the only witnesses outside CI of a change to CI itself (ci-workflow.test.ts reads ci.yml).
+ * The folders of the gate that hold specs (security's G1, T7839): under the light scope a change anywhere in the gate
+ * runs all of them, not only the changed folder's, as the gate's workflows, hooks, package and TypeScript configs hold no
+ * specs of their own. The short scope runs only {@link CI_WITNESS_SPECS} of them.
  */
 export const GATE_SPEC_FOLDERS: readonly string[] = ['tools/ci/', 'tools/ship/', 'tools/lib/', 'tools/scrub/', 'tools/dco/', 'tools/build/', 'src/push-guard/'];
+
+/**
+ * The specs a short proof of a change to the gate runs (T8077). On a pull request ci.yml and the scripts it calls are the
+ * change's own, so a change that makes CI run less can be green there: these are the second witness, outside CI, that it
+ * still runs every spec on every OS (the workflow, the suite's patterns and shards, the change kinds that skip steps, the
+ * summary that needs every job) and that the push still picks its scope and checks. With them green, a spec CI alone runs
+ * cannot go missing unseen. Each takes under half a minute and none loads the built dist, so no build runs before them. One that is
+ * gone fails the proof, as `node --test` finds no such file.
+ */
+export const CI_WITNESS_SPECS: readonly string[] = [
+  'tools/ci/change-kind-cli.test.ts',
+  'tools/ci/change-kind.test.ts',
+  'tools/ci/check-scope.test.ts',
+  'tools/ci/ci-workflow.test.ts',
+  'tools/ci/every-check-cli.test.ts',
+  'tools/ci/every-check.test.ts',
+  'tools/ci/gate-specs.test.ts',
+  'tools/ci/local-checks.test.ts',
+  'tools/ci/local-gate.test.ts',
+  'tools/ci/security-workflows.test.ts',
+  'tools/ci/suite-cli.test.ts',
+  'tools/ci/suite-run.test.ts',
+  'tools/ci/suite.test.ts',
+  'tools/ship/repos.test.ts',
+];
 
 /** The inputs of the plugin's build (security's G3): its tools, the package, its lockfile and the TypeScript configs. */
 const BUILD_INPUTS: readonly RegExp[] = [/^tools\/build\//, /^package(-lock)?\.json$/, /^tsconfig[^/]*\.json$/];
@@ -43,7 +68,7 @@ function namedPaths(spec: string, text: string): Set<string> {
 }
 
 /**
- * The specs a change of the gate runs under the short and light scopes, sorted, each once (security's G1 and G2, and
+ * The specs a change of the gate runs under the light scope, sorted, each once (security's G1 and G2, and
  * the lead's by-path rule, T7839): every spec under {@link GATE_SPEC_FOLDERS}, and every other spec that imports a
  * changed file of the gate or reads it by its path. None when no file of the gate changed. Required CI runs the whole
  * suite on every OS anyway, as it classifies any gate path as code; these are the local witnesses of the gate itself.

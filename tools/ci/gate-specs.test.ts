@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { GATE_SPEC_FOLDERS, buildChanges, gateSpecs, npmSpecs } from './gate-specs.ts';
+import { existsSync } from 'node:fs';
+import { CI_WITNESS_SPECS, GATE_SPEC_FOLDERS, buildChanges, gateSpecs, npmSpecs } from './gate-specs.ts';
 import { gateChanges } from './local-checks.ts';
 
 /** A tree of specs and their text, read as local.ts reads the checkout. */
@@ -67,6 +68,22 @@ describe('gateSpecs (T7839, security G1 and G2)', () => {
   it('names a folder for each gate path pattern that can hold a spec, each a folder of the gate', () => {
     for (const folder of GATE_SPEC_FOLDERS) assert.deepEqual(gateChanges([`${folder}x.ts`]), [`${folder}x.ts`], folder);
     assert.deepEqual(GATE_SPEC_FOLDERS.filter((folder) => gateChanges([`${folder}x.test.ts`]).length === 0), []);
+  });
+});
+
+describe('CI_WITNESS_SPECS (T8077)', () => {
+  it('names specs of the gate that exist, each once, sorted', () => {
+    assert.deepEqual(CI_WITNESS_SPECS, [...new Set(CI_WITNESS_SPECS)].sort());
+    assert.deepEqual(npmSpecs(CI_WITNESS_SPECS), CI_WITNESS_SPECS);
+    for (const spec of CI_WITNESS_SPECS) {
+      assert.ok(GATE_SPEC_FOLDERS.some((folder) => spec.startsWith(folder)), `${spec} is no spec of the gate`);
+      assert.ok(existsSync(new URL(`../../${spec}`, import.meta.url)), `${spec} is gone`);
+    }
+  });
+
+  it('keeps each spec that holds CI to every spec on every OS, or the push to its checks', () => {
+    const held = ['change-kind', 'change-kind-cli', 'check-scope', 'ci-workflow', 'every-check', 'every-check-cli', 'gate-specs', 'local-checks', 'local-gate', 'security-workflows', 'suite', 'suite-cli', 'suite-run'].map((name) => `tools/ci/${name}.test.ts`);
+    for (const spec of [...held, 'tools/ship/repos.test.ts']) assert.ok(CI_WITNESS_SPECS.includes(spec), `${spec} is left out`);
   });
 });
 
