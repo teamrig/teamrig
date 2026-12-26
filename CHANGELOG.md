@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.607.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.606.0...teamrig-v0.607.0) (2026-12-26)
+
+
+### Features
+
+* **chat:** a notice's kind says who sends it, checked at the raise and again at the send ([#2806](https://github.com/teamrig/teamrig/issues/2806)) ([590a662](https://github.com/teamrig/teamrig/commit/590a6629c8579bb1bbd6cf8fae28b00deae7d4f4))
+* **chat:** a shell line naming a team's chat folder is refused too ([#2806](https://github.com/teamrig/teamrig/issues/2806)) ([b5e70e0](https://github.com/teamrig/teamrig/commit/b5e70e062725c5116b44200e1df0fadc388f4ef2))
+* **chat:** send chat notices beside the local ones, and the chat docs page ([#2806](https://github.com/teamrig/teamrig/issues/2806)) ([89ee36e](https://github.com/teamrig/teamrig/commit/89ee36eb93761b22b5890be557bb83d23190c909))
+* **chat:** the state write guard holds the chat folder beside the delivery queue's files ([#2806](https://github.com/teamrig/teamrig/issues/2806)) ([331c0ff](https://github.com/teamrig/teamrig/commit/331c0ffea1a0ebc2f18dc4e6c9b0f54ed2e0a15a))
+* **inbox:** inbox add --wake now names the clock time the wake is due by ([7a1c9d8](https://github.com/teamrig/teamrig/commit/7a1c9d8b9518a265a7760d1f5836eefdf5cbecb6))
+* **opencode:** the launcher names no plugin manifest, so a start with pluginDirs is refused ([18c8ce8](https://github.com/teamrig/teamrig/commit/18c8ce80248539a7958556500cb89310fbcb8eb8))
+* **open:** launch loads the team's pluginDirs through the host's launcher ([13fd628](https://github.com/teamrig/teamrig/commit/13fd6282edb1bd7ad0880ff8c7240d6a3f7af416))
+* **public-text:** keep a push placed after a look at remotes or config ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([2987754](https://github.com/teamrig/teamrig/commit/29877540177b02ae2723009f0a096e614cc4e6a6))
+* **public-text:** place where a push goes ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([381a779](https://github.com/teamrig/teamrig/commit/381a7791c9a23456cb07778bc1189287079ae14b))
+* **public-text:** read the config that sends a push elsewhere ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([4b39bab](https://github.com/teamrig/teamrig/commit/4b39babe5c4d5b33d331db53799413d3aa7d61ad))
+* **public-text:** weigh loops, functions and git's own commits before a push ([#3599](https://github.com/teamrig/teamrig/issues/3599)) ([7f96aca](https://github.com/teamrig/teamrig/commit/7f96aca9a28820765dfc4a6ae85324ca1ce816b5))
+* **queue:** --quiet on queue --detach leaves one inbox line only when the step does not pass ([5d300f9](https://github.com/teamrig/teamrig/commit/5d300f980c055ce1d79290167b2a4c03ba20d31e))
+
+
+### Bug Fixes
+
+* **ci:** a branch push runs only the commit checks and the specs that witness CI (T8077) ([54bba52](https://github.com/teamrig/teamrig/commit/54bba5283864dead1b04fe29af81b4f09f3bb22a))
+* **ci:** a short proof fails by name when a witness spec is gone (T8077) ([0b7a421](https://github.com/teamrig/teamrig/commit/0b7a421ecc07615fbf5ffb4b5f49cab58e8544c3))
+* **ci:** the short checks' witness entry is typed where it is made (T8077) ([422eda0](https://github.com/teamrig/teamrig/commit/422eda0d62241aeffb4cd6218ae0f0e51511712a))
+* **core:** a git run with a time limit runs at normal priority under a queued step (T7966) ([71a1862](https://github.com/teamrig/teamrig/commit/71a1862295c1c2a505e3de8a81e5e1a5ea481093))
+* **guard:** the secret scan's and the tree check's git reads run at normal priority under a queued step (T7966) ([9e96ade](https://github.com/teamrig/teamrig/commit/9e96ade3418ddb642ab99f89ff35cc8a450381dd))
+* **inbox:** a superseded shown mark stays until the newer one is a day old ([ec695b6](https://github.com/teamrig/teamrig/commit/ec695b676f8fda8c8f91a9615ca7ae2a8ba51624))
+* **open:** refuse a plugin folder inside a project folder a session works in ([a2fe3fd](https://github.com/teamrig/teamrig/commit/a2fe3fded7ff6c7ca837e99fbc17d9cfb0939b4d))
+* **open:** the pluginDirs check compares real paths, and the docs say what it does not cover ([1eac4b9](https://github.com/teamrig/teamrig/commit/1eac4b9c6817273d7bdb395229d820af944d8c24))
+* **open:** the pluginDirs check skips a project folder that is not there, and says so ([115547c](https://github.com/teamrig/teamrig/commit/115547c2432719918ce3cc54efd656ba05e2084c))
+* **queue:** a loud step not run after a quiet run that died wakes its session ([05306d3](https://github.com/teamrig/teamrig/commit/05306d3045c0a25c518acbaef0f31710d828c4e7))
+
 ## [0.606.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.605.1...teamrig-v0.606.0) (2026-12-25)
 
 
