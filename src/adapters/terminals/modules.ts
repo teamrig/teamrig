@@ -17,6 +17,6 @@ export const TERMINAL_MODULES: Readonly<Record<string, () => Promise<unknown>>> 
   'konsole/index.ts': () => import('./konsole/index.ts'),
   'x-terminal-emulator/declaration.ts': () => import('./x-terminal-emulator/declaration.ts'),
   'x-terminal-emulator/index.ts': () => import('./x-terminal-emulator/index.ts'),
-  'headless/declaration.ts': () => import('./headless/declaration.ts'),
-  'headless/index.ts': () => import('./headless/index.ts'),
+  'hidden/declaration.ts': () => import('./hidden/declaration.ts'),
+  'hidden/index.ts': () => import('./hidden/index.ts'),
 };

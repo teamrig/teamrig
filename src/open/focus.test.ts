@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { declaration as headless } from '../adapters/terminals/headless/declaration.ts';
+import { declaration as headless } from '../adapters/terminals/hidden/declaration.ts';
 import { FOCUS_EXIT, FOCUS_TITLE_VAR } from '../adapters/terminals/windows-terminal/scripts.ts';
 import type { ModuleImporter } from '../composition/loader.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
