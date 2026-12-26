@@ -3,15 +3,13 @@ import { instantField, numberField, stringField } from '../core/guards.ts';
 import { KIT_NAME } from '../core/home.ts';
 import { parseJsonl } from '../core/jsonl.ts';
 import { median } from '../core/quantile.ts';
+import { HOOK_UNFINISHED_AFTER_MS } from '../hooks/hook-carry.ts';
 import { hookLimitMs } from './hook-timeouts.ts';
 import { SLOW_HOOK_MARK_MS, SLOW_HOOK_VERSION, slowHookLogs } from './slow-hook.ts';
 import type { UnownedWarning } from './unowned.ts';
 
 /** How far back the record is judged: a day, so a machine that was freed clears its flag by the next one. */
 export const HOOK_TIMES_SPAN_MS = 24 * 60 * 60_000;
-
-/** The age past which a run with no end is one that never finished: over the longest limit any hook has (400 s). */
-export const HOOK_UNFINISHED_AFTER_MS = 10 * 60_000;
 
 /** The slow runs of one hook in the span that flag it: a few come of a moment's load, not of its usual time. */
 export const HOOK_SLOW_RUNS = 10;

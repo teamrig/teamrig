@@ -1,12 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { HOOK_UNFINISHED_AFTER_MS } from '../hooks/hook-carry.ts';
 import { cliLauncherFolder } from '../restore/cli-launcher.ts';
 import { CliHarness, findingLines, KIT, TEAM } from '../testing/cli-harness.ts';
 import { FakeFolderPrivacy } from '../testing/fake-folder-privacy.ts';
 import { FakeUserPath, quietRestore } from '../testing/fake-restore.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
-import { HOOK_SLOW_RUNS, HOOK_TIMES_SPAN_MS, HOOK_UNFINISHED_AFTER_MS, hookTimeFindings, hookTimeWarnings } from './hook-slow-check.ts';
+import { HOOK_SLOW_RUNS, HOOK_TIMES_SPAN_MS, hookTimeFindings, hookTimeWarnings } from './hook-slow-check.ts';
 import { EXIT } from './runtime.ts';
 import { SLOW_HOOK_VERSION, slowHookLogs } from './slow-hook.ts';
 
