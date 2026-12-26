@@ -75,6 +75,15 @@ async function gitLine(git: Git, args: readonly string[]): Promise<string> {
   return (await git.text(args)).trim();
 }
 
+/** Prints a failed check with its output, and gives the refusal naming what it failed on and, where the gate ended it, why. */
+function failureOf(deps: GateDeps, check: LocalCheck, result: CheckRun, on: string): Verdict {
+  const how = result.stopped === undefined ? `exit ${result.status ?? 'none: it did not start or was killed'}` : `stopped: ${result.stopped}`;
+  deps.out(`FAIL: ${check.name} (${how}, ${seconds(result.ms)})`);
+  deps.out(result.output.trimEnd());
+  const why = result.stopped === undefined ? '' : `: ${result.stopped}, so it was stopped`;
+  return { passed: false, reason: `${check.name} failed on ${on}${why}` };
+}
+
 /** What a proof of each scope prints its lines as. */
 const LABEL: Readonly<Record<CheckScope, string>> = { full: 'local checks', light: 'pre-push checks', short: 'short checks' };
 
@@ -114,13 +123,7 @@ export async function proveHead(checks: readonly LocalCheck[], deps: GateDeps, s
       deps.out(`skip: ${check.name} (${check.argv[0]} is not installed): ${check.skipWhenAbsent}`);
       continue;
     }
-    if (result.status !== 0) {
-      const how = result.stopped === undefined ? `exit ${result.status ?? 'none: it did not start or was killed'}` : `stopped: ${result.stopped}`;
-      deps.out(`FAIL: ${check.name} (${how}, ${seconds(result.ms)})`);
-      deps.out(result.output.trimEnd());
-      const why = result.stopped === undefined ? '' : `: ${result.stopped}, so it was stopped`;
-      return { passed: false, reason: `${check.name} failed on tree ${short(tree)}${why}` };
-    }
+    if (result.status !== 0) return failureOf(deps, check, result, `tree ${short(tree)}`);
     deps.out(`pass: ${check.name} (${seconds(result.ms)})`);
     ran.push(check.name);
   }
@@ -165,16 +168,23 @@ export function parsePushUpdates(text: string): PushUpdate[] {
 
 /**
  * Refuses a push that updates or deletes a protected branch (protected-refs.ts), then proves each commit it sends:
- * a deletion sends none; a commit whose tree has a record proving it for the scope passes; the commit checked out runs
- * the checks; any other commit is refused, since the checks run on the checkout.
+ * a deletion sends none; every other commit first passes its own scan (`scanOf`), whatever record its tree has, since a
+ * record says nothing of the commits behind the tree (T8107); then a commit whose tree has a record proving it for the
+ * scope passes; the commit checked out runs the checks; any other is refused, since the checks run on the checkout.
  */
-export async function provePush(updates: readonly PushUpdate[], checks: readonly LocalCheck[], deps: GateDeps, scope: CheckScope = 'full'): Promise<Verdict> {
+export async function provePush(updates: readonly PushUpdate[], scanOf: (commit: string) => LocalCheck, checks: readonly LocalCheck[], deps: GateDeps, scope: CheckScope = 'full'): Promise<Verdict> {
   if (updates.length === 0) {
     deps.out('local checks: nothing to push');
     return PASSED;
   }
   const refusal = protectedPushRefusal(updates.map((update) => update.remoteRef));
   if (refusal !== undefined) return { passed: false, reason: refusal };
+  for (const commit of new Set(updates.map((update) => update.localSha).filter((sha) => !ZERO_SHA.test(sha)))) {
+    const scan = scanOf(commit);
+    const result = await deps.run(scan);
+    if (result.status !== 0) return failureOf(deps, scan, result, `commit ${short(commit)}`);
+    deps.out(`pass: ${scan.name} ${short(commit)} (${seconds(result.ms)})`);
+  }
   const head = await gitLine(deps.git, ['rev-parse', 'HEAD']);
   for (const update of updates) {
     if (ZERO_SHA.test(update.localSha)) {

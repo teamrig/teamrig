@@ -9,14 +9,17 @@ import { runMain } from '../lib/run-main.ts';
 import { readProfiles } from '../ship/repos.ts';
 import { type CheckScope, pushScope } from './check-scope.ts';
 import { CI_WITNESS_SPECS, buildChanges, gateSpecs, npmSpecs } from './gate-specs.ts';
-import { DEFAULT_BASE, gateChanges, gateChecks, localChecks, prePushChecks, shortChecks } from './local-checks.ts';
+import { besidePushedScrub, DEFAULT_BASE, gateChanges, gateChecks, localChecks, prePushChecks, pushedScrub, shortChecks } from './local-checks.ts';
 import { type LocalCheck, type Verdict, machineDeps, parsePushUpdates, proveHead, provePush } from './local-gate.ts';
 
 /**
  * The local gate (see local-gate.ts): proves the checked-out tree with every check CI runs, once per tree.
  * `--pre-push` is the pre-push hook: it reads the pushed commits from stdin and proves each one with the scope
  * check-scope.ts picks: for a branch of a repo with the `ci` gate, the light checks (T4344), or the short checks
- * when its repos.json entry says `"mergeChecks": "changed"`; every check for any other push.
+ * when its repos.json entry says `"mergeChecks": "changed"`; every check for any other push. Before them it scans each
+ * pushed commit (`pushedScrub`, T8107), so a light or short proof there leaves out the scans that one covers. Its record
+ * then lists fewer checks and still proves the tree to `--light` or `--short` by hand: it is written only after that scan
+ * read the same tree. A full proof runs them all, since `teamrig merge` reads its record too.
  * `--light` and `--short` prove the checkout with those checks; `ship.ts --merge` runs `--short` on such a repo (T3414).
  * Nothing skips it: a push with `--no-verify` is not allowed.
  */
@@ -49,9 +52,15 @@ async function main(): Promise<number> {
     const scope: CheckScope = values.short ? 'short' : values.light ? 'light' : 'full';
     return exitOf(await proveHead(await checksOf(scope, values.base, root, git), deps, scope));
   }
+  const [remote, remoteUrl] = positionals;
+  if (remote === undefined) {
+    console.error("local: --pre-push needs the remote's name, as git gives it to the hook");
+    return EXIT_USAGE;
+  }
   const updates = parsePushUpdates(readFileSync(0, 'utf8'));
-  const scope = pushScope(readProfiles(), positionals[1], updates.map((update) => update.remoteRef));
-  return exitOf(await provePush(updates, await checksOf(scope, values.base, root, git), deps, scope));
+  const scope = pushScope(readProfiles(), remoteUrl, updates.map((update) => update.remoteRef));
+  const checks = await checksOf(scope, values.base, root, git);
+  return exitOf(await provePush(updates, (commit) => pushedScrub(commit, remote), scope === 'full' ? checks : besidePushedScrub(checks), deps, scope));
 }
 
 /**
