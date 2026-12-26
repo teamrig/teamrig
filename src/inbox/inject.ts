@@ -74,7 +74,7 @@ export function injectionOf(input: InjectionInput, caps: InjectCaps = INJECT_CAP
   return { text: text.join('\n'), shown };
 }
 
-/** Whose new lines to show, to which Claude Code session, and when. */
+/** Whose new lines to show, to which session of the AI CLI, and when. */
 export type InjectRequest = Pick<InjectionInput, 'area' | 'hostSession' | 'now' | 'zone' | 'command'>;
 
 /**
