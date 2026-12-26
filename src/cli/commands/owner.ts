@@ -2,7 +2,7 @@ import { formatAddress } from '../../core/address.ts';
 import { KIT_NAME } from '../../core/home.ts';
 import { LATER_FORMS, MAX_LATER_HOURS, namedLaterTime } from '../../core/later-time.ts';
 import { storedDeadline, storedText, typedTimeHint } from '../../core/time.ts';
-import { isCardDigest } from '../../register/card-digest.ts';
+import { cardDigest, isCardDigest } from '../../register/card-digest.ts';
 import type { Task } from '../../register/fold.ts';
 import type { OwnerProofRecord } from '../../owner-proof/record.ts';
 import { ownerDecideAct } from '../../register/policy.ts';
@@ -12,6 +12,7 @@ import { refuseUnlessPerson } from '../agent-run.ts';
 import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../args.ts';
 import { taskRefOf, type TypedTimes } from '../inputs.ts';
 import { findTeam, openKit, type Access, type Kit } from '../kit.ts';
+import { ownerPostsShown } from '../owner-posts-file.ts';
 import { proveOwnerAct, proveRefusalText, teamProofState } from '../owner-proof-act.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { postUrgentLine } from '../urgent-line.ts';
@@ -247,6 +248,26 @@ async function decideProof(runtime: CliRuntime, target: OwnerTarget, answer: Own
 }
 
 /**
+ * Prints the whole text of every post the card asks the owner to approve, and the digest to answer with (T8018), before
+ * the proof asks a gesture and before the policy refuses an answer without `--read`; nothing for a card with no posts.
+ * Printed as it is, not redacted: the owner must see all of what goes out. A `read` of another card is refused here, so
+ * a card changed after this showing is never answered on texts nobody checked against its hashes.
+ */
+async function showPosts(runtime: CliRuntime, target: OwnerTarget, read: string | undefined): Promise<void> {
+  const { config, register } = target.team;
+  const card = (await register.snapshot()).state.tasks.get(target.id)?.card ?? undefined;
+  if (card?.posts === undefined) {
+    return;
+  }
+  for (const line of await ownerPostsShown(runtime, config, card, card.posts)) {
+    runtime.out.stdout(line);
+  }
+  if (read !== undefined && read !== cardDigest(card)) {
+    throw new RefusedError(`--read is not the digest of ${target.names.task(target.id)}'s card as it stands: read the posts above and answer with the digest under them`);
+  }
+}
+
+/**
  * `owner decide <[team/]T<id>> --option <n>|--approve|--decline [--read <digest>]`: the owner answers a card from the
  * pane's Decisions tab (T4078). It is kept in the task's history as the owner's Decided, naming the option chosen or yes or no, which drops
  * the task's waits on the owner, and wakes the task's session to go on from it. Refused on a task that waits on no
@@ -254,7 +275,8 @@ async function decideProof(runtime: CliRuntime, target: OwnerTarget, answer: Own
  * approval, on a `--read` digest the card no longer has, on a security-related card without its current verdict, and
  * under CLAUDECODE. Once the owner enrolled a key (`owner.proof`), the answer is signed by it after the owner's
  * gesture and kept on the Decided (T4758 C1); it then needs `--read`, and a proof not made, declined or not verified
- * refuses it, the card staying in the decision queue.
+ * refuses it, the card staying in the decision queue. A card that lists posts is printed first with every post's whole
+ * text (showPosts), and is answered, yes or no, only with `--read`.
  */
 export async function ownerDecide(args: ParsedArgs, runtime: CliRuntime): Promise<ExitCode> {
   refuseUnlessOwner(runtime, 'decide');
@@ -262,6 +284,7 @@ export async function ownerDecide(args: ParsedArgs, runtime: CliRuntime): Promis
   const read = readDigestOf(args);
   const target = await targetOf(runtime, onePositional(args, '[team/]T<id>'), 'write');
   const { team, names } = target;
+  await showPosts(runtime, target, read);
   const proof = await decideProof(runtime, target, answer, read);
   const written = await team.register.ownerDecide(target.id, answer, read, proof);
   const code = report(runtime, written, 'DECIDED', team, target.label);
