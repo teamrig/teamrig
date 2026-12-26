@@ -364,7 +364,7 @@ const BUILT: Readonly<Record<string, { readonly text: string; readonly via: Subm
   recoverPrompt: { text: recoverPrompt('app', 'alpha', SHIPPED_HOST_NAME), via: 'launch' },
   meetPrompt: { text: meetPrompt('app', 'alpha', 'the owner'), via: 'launch' },
   urgentFirstPrompt: { text: urgentFirstPrompt([ASK], defaultPrompt('app', 'alpha'), TimeZone.UTC, 2000), via: 'launch' },
-  continuePrompt: { text: continuePrompt({ cause: 'killed', apiError: undefined }, { background: 0, crons: 0, wake: false }, undefined), via: 'launch' },
+  continuePrompt: { text: continuePrompt({ cause: 'killed', apiError: undefined, cutOff: undefined }, { background: 0, crons: 0, wake: false }, undefined), via: 'launch' },
   wakePrompt: { text: wakePrompt('alpha', [TASK], COLD), via: 'wake' },
   handedPrompt: { text: handedPrompt('alpha', [TASK], [ASK], COLD, TimeZone.UTC), via: 'wake' },
   openingPrompt: { text: handedPrompt('alpha', [], [{ ...ASK, from: 'lead', text: openingPrompt(MEETING) }], COLD, TimeZone.UTC), via: 'wake' },

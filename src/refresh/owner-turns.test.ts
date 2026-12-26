@@ -74,7 +74,7 @@ describe('ownerTurnsOf', () => {
       loginRetryPrompt('alpha', failAt, 'recovered', cost, TimeZone.UTC, undefined),
       apiRetryPrompt('alpha', { code: 'server_error', failAt, n: 1, limit: 3 }, cost, TimeZone.UTC, undefined),
       limitResumePrompt('alpha', { code: 'rate_limit', failAt, resetAt: failAt + 1 }, cost, TimeZone.UTC, undefined),
-      ...causes.map((cause) => continuePrompt({ cause, apiError: undefined }, lost, undefined)),
+      ...causes.map((cause) => continuePrompt({ cause, apiError: undefined, cutOff: undefined }, lost, undefined)),
       handedPrompt('alpha', [], [ask], cost, TimeZone.UTC),
       urgentFirstPrompt([ask], 'carry on', TimeZone.UTC, 2000),
       urgentFirstPrompt([ask], 'carry on', TimeZone.UTC, 10),

@@ -5,6 +5,8 @@ import { PROMPT_MAX } from '../open/prompt.ts';
 import type { EntryKind, SessionLauncher, SessionPlace, TranscriptReader } from '../ports/host/index.ts';
 import { carryOf } from '../refresh/carry.ts';
 import { runningWorkOf } from '../refresh/running.ts';
+import type { CutOffNote } from './cut-off-note.ts';
+import { cutOffWords } from './cut-off-words.ts';
 import { INTENTIONAL_END_REASONS, type RestoreEntry } from './entry.ts';
 import { holdsLimitStop } from './limit-resume.ts';
 import type { ShutdownWindow } from './shutdowns.ts';
@@ -351,16 +353,18 @@ const CAUSE_WORDS: Readonly<Record<EndCause, string>> = {
 /** The error code Claude Code names for an expired or missing login (src/restore/turn-error.ts). */
 export const LOGIN_ERROR = 'authentication_failed';
 
-/** What the continue prompt says of the session's end: its cause, and the API error its last turn ended on, if any. */
+/** What the continue prompt says of the session's end: its cause, the API error its last turn ended on, if any, and what a cut-off turn left. */
 export interface EndFacts {
   readonly cause: EndCause;
   /** The API error code its last turn ended on; `unknown` when none was named; undefined when its last turn ended well. */
   readonly apiError: string | undefined;
+  /** The note its failed turn left; also there when a retry was sent and the session was killed in it. */
+  readonly cutOff: CutOffNote | undefined;
 }
 
-/** The end facts of an entry: its cause, and its API error while its last turn ended on one. */
-export function endFactsOf(entry: RestoreEntry, shutdown: ShutdownWindow | undefined): EndFacts {
-  return { cause: endCauseOf(entry, shutdown), apiError: entry.state === 'error' ? (entry.apiError?.code ?? 'unknown') : undefined };
+/** The end facts of an entry: its cause, its API error while its last turn ended on one, and `cutOff`, the note of its own conversation. */
+export function endFactsOf(entry: RestoreEntry, shutdown: ShutdownWindow | undefined, cutOff: CutOffNote | undefined): EndFacts {
+  return { cause: endCauseOf(entry, shutdown), apiError: entry.state === 'error' ? (entry.apiError?.code ?? 'unknown') : undefined, cutOff };
 }
 
 function apiErrorWords(code: string | undefined): string | undefined {
@@ -369,7 +373,12 @@ function apiErrorWords(code: string | undefined): string | undefined {
   }
   return code === LOGIN_ERROR
     ? 'Your last turn ended on a login error: if a command still answers "Please run /login", stop and say so in one line, as only the person can log in again.'
-    : `Your last turn ended on an API error (${code}): run it again once.`;
+    : `Your last turn ended on an API error (${code}).`;
+}
+
+/** What a cut-off turn left, said when the last turn ended on an error or a note tells of one; undefined otherwise. */
+function leftWords({ apiError, cutOff }: EndFacts): string | undefined {
+  return apiError === undefined && cutOff === undefined ? undefined : cutOffWords(cutOff);
 }
 
 const CONTINUE_RULES =
@@ -380,9 +389,9 @@ const CONTINUE_RULES =
   'loops and scheduled wake-ups from before it ended are gone. ' +
   'Then continue the task you were working on from where you left off, restarting any background work it still needs.';
 
-/** The prompt's fixed part for an end: its cause, its API error when there was one, then what to do. */
+/** The prompt's fixed part for an end: its cause, its API error when there was one, what a cut-off turn left, then what to do. */
 export function continueBase(end: EndFacts): string {
-  return [CAUSE_WORDS[end.cause], apiErrorWords(end.apiError), CONTINUE_RULES].filter((part) => part !== undefined).join(' ');
+  return [CAUSE_WORDS[end.cause], apiErrorWords(end.apiError), leftWords(end), CONTINUE_RULES].filter((part) => part !== undefined).join(' ');
 }
 
 const ELLIPSIS = '...';

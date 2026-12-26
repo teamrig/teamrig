@@ -10,6 +10,7 @@ import { resumeFolderOf } from '../adapters/hosts/claude-code/resume-folder.ts';
 import { shippedTranscripts } from '../testing/shipped-transcripts.ts';
 import { ARCHIVE_KEEP_MS, RestoreArchive, restoreArchiveDir } from './archive.ts';
 import type { RestoreChoice } from './countdown.ts';
+import type { CutOffNote } from './cut-off-note.ts';
 import type { RestoreEntry } from './entry.ts';
 import { continuePrompt, type EndFacts, type LostWork } from './plan.ts';
 import { RestoreRegistry, restoreSessionsDir } from './registry.ts';
@@ -34,7 +35,7 @@ const UNREAD_WHY = 'other-cli keeps no transcript teamrig reads';
 const WORKTREE = '/work/app/.claude/worktrees/fix';
 const NOTHING_LOST: LostWork = { background: 0, crons: 0, wake: false };
 /** The world's sessions recorded no end and were seen last before its clean shutdown: the restart ended them (T1745). */
-const SHUTDOWN_ENDED: EndFacts = { cause: 'shutdown', apiError: undefined };
+const SHUTDOWN_ENDED: EndFacts = { cause: 'shutdown', apiError: undefined, cutOff: undefined };
 
 const turn = (effort: string): string => JSON.stringify({ type: 'assistant', effort, message: { model: 'claude-opus-5-5' } });
 
@@ -105,6 +106,8 @@ interface World {
   readonly ending: { outcome: EndOutcome };
   /** Each team session that runs in another process than an entry's own, by id, with the process. */
   readonly teamRuns: Map<string, number>;
+  /** The cut-off note each team session's failed turn left, by id. */
+  readonly cutOffNotes: Map<string, CutOffNote>;
 }
 
 const OPENED: ReopenOutcome = { kind: 'opened', launch: 'windows-terminal exited 0' };
@@ -147,8 +150,10 @@ async function world(
   const ended: string[] = [];
   const ending: { outcome: EndOutcome } = { outcome: { kind: 'ended' } };
   const teamRuns = new Map<string, number>();
+  const cutOffNotes = new Map<string, CutOffNote>();
   const self: World = {
     teamRuns,
+    cutOffNotes,
     registry,
     archive,
     clock,
@@ -176,6 +181,10 @@ async function world(
       teamSessionRun: async (team, own) => {
         const pid = teamRuns.get(team.session);
         return pid === undefined || pid === own ? undefined : `${team.name} already runs in process ${pid}`;
+      },
+      cutOffNote: async (team, hostSession) => {
+        const note = cutOffNotes.get(team.session);
+        return note?.hostSession === hostSession ? note : undefined;
       },
       hostOf: (recorded) =>
         recorded.host === UNREAD_HOST
@@ -340,6 +349,18 @@ describe('runRestore', () => {
     assert.equal(await registry.read(SDK), undefined);
     assert.ok(printed.includes('Opened app-lead (continue: lead)'));
     assert.ok(printed.includes('  (/work/removed/wt is gone; opened in /work)'));
+  });
+
+  it('says what a cut-off turn left from the note of that conversation, and nothing from the note of another (T8061)', async () => {
+    const noteOf = (hostSession: string): CutOffNote => ({ hostSession, at: SHUTDOWN - 60_000, failure: 'transient', retries: 1, turn: { state: 'call-open', tool: 'Bash' }, phase: 'none', tasks: ['T7'] });
+    const { deps, reopened, cutOffNotes } = await world();
+    cutOffNotes.set('alpha', noteOf(ALPHA));
+    cutOffNotes.set('lead', noteOf(LONE));
+    await runRestore(deps, LOGON);
+    const promptOf = (hostSession: string): string | undefined => reopened.find((tab) => tab.hostSession === hostSession)?.prompt;
+    assert.equal(promptOf(ALPHA), continuePrompt({ ...SHUTDOWN_ENDED, cutOff: noteOf(ALPHA) }, NOTHING_LOST, undefined));
+    assert.match(promptOf(ALPHA) ?? '', /The outcome of a Bash call is unknown: .* In progress when it was cut off: T7\./);
+    assert.doesNotMatch(promptOf(LEAD) ?? '', /outcome of a/);
   });
 
   it('reopens a session on the effort its config sets, not the old level it last ran at, and logs where it came from (T2440)', async () => {

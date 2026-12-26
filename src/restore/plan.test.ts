@@ -375,43 +375,45 @@ describe('endFactsOf', () => {
   const WINDOW = { start: SHUTDOWN, end: SHUTDOWN + 60_000 };
 
   it('names the shutdown for an end inside its span, a kill for no end with no shutdown seen after it, and a closed tab for any other end (T1745)', () => {
-    assert.deepEqual(endFactsOf(entry({ endedAt: SHUTDOWN + 30_000, endReason: 'other' }), WINDOW), { cause: 'shutdown', apiError: undefined });
-    assert.deepEqual(endFactsOf(entry({ endedAt: undefined }), undefined), { cause: 'killed', apiError: undefined });
-    assert.deepEqual(endFactsOf(entry({ endedAt: undefined, updatedAt: WINDOW.end + 1 }), WINDOW), { cause: 'killed', apiError: undefined });
-    assert.deepEqual(endFactsOf(entry({ endedAt: SHUTDOWN - 3_600_000, endReason: 'other' }), WINDOW), { cause: 'closed', apiError: undefined });
-    assert.deepEqual(endFactsOf(entry({ endedAt: SHUTDOWN + 30_000, endReason: 'other' }), undefined), { cause: 'closed', apiError: undefined });
+    assert.deepEqual(endFactsOf(entry({ endedAt: SHUTDOWN + 30_000, endReason: 'other' }), WINDOW, undefined), { cause: 'shutdown', apiError: undefined, cutOff: undefined });
+    assert.deepEqual(endFactsOf(entry({ endedAt: undefined }), undefined, undefined), { cause: 'killed', apiError: undefined, cutOff: undefined });
+    assert.deepEqual(endFactsOf(entry({ endedAt: undefined, updatedAt: WINDOW.end + 1 }), WINDOW, undefined), { cause: 'killed', apiError: undefined, cutOff: undefined });
+    assert.deepEqual(endFactsOf(entry({ endedAt: SHUTDOWN - 3_600_000, endReason: 'other' }), WINDOW, undefined), { cause: 'closed', apiError: undefined, cutOff: undefined });
+    assert.deepEqual(endFactsOf(entry({ endedAt: SHUTDOWN + 30_000, endReason: 'other' }), undefined, undefined), { cause: 'closed', apiError: undefined, cutOff: undefined });
   });
 
   it('names the shutdown for a tab with no end recorded, seen last before a clean restart ended it (11-20 reboot, T1745)', () => {
-    assert.deepEqual(endFactsOf(entry({ endedAt: undefined, updatedAt: SHUTDOWN - 60_000 }), WINDOW), { cause: 'shutdown', apiError: undefined });
-    assert.deepEqual(endFactsOf(entry({ endedAt: undefined, updatedAt: WINDOW.end }), WINDOW), { cause: 'shutdown', apiError: undefined });
+    assert.deepEqual(endFactsOf(entry({ endedAt: undefined, updatedAt: SHUTDOWN - 60_000 }), WINDOW, undefined), { cause: 'shutdown', apiError: undefined, cutOff: undefined });
+    assert.deepEqual(endFactsOf(entry({ endedAt: undefined, updatedAt: WINDOW.end }), WINDOW, undefined), { cause: 'shutdown', apiError: undefined, cutOff: undefined });
   });
 
   it("carries the API error a last turn ended on, `unknown` when none was named, and none once a turn ended well", () => {
     const failed = { code: LOGIN_ERROR, failedAt: SHUTDOWN, retries: 0, retriedAt: undefined };
-    assert.equal(endFactsOf(entry({ state: 'error', apiError: failed }), WINDOW).apiError, LOGIN_ERROR);
-    assert.equal(endFactsOf(entry({ state: 'error' }), WINDOW).apiError, 'unknown');
-    assert.equal(endFactsOf(entry({ state: 'ready', apiError: failed }), WINDOW).apiError, undefined);
+    assert.equal(endFactsOf(entry({ state: 'error', apiError: failed }), WINDOW, undefined).apiError, LOGIN_ERROR);
+    assert.equal(endFactsOf(entry({ state: 'error' }), WINDOW, undefined).apiError, 'unknown');
+    assert.equal(endFactsOf(entry({ state: 'ready', apiError: failed }), WINDOW, undefined).apiError, undefined);
   });
 });
 
 describe('continuePrompt', () => {
-  const REBOOT: EndFacts = { cause: 'shutdown', apiError: undefined };
+  const REBOOT: EndFacts = { cause: 'shutdown', apiError: undefined, cutOff: undefined };
   const base = continueBase(REBOOT);
 
   it('says the computer restarted only after a shutdown, else that the Claude Code was killed or its tab closed (T1745)', () => {
     assert.match(continuePrompt(REBOOT, NOTHING, undefined), /^The computer restarted/);
-    const killed = continuePrompt({ cause: 'killed', apiError: undefined }, NOTHING, undefined);
+    const killed = continuePrompt({ cause: 'killed', apiError: undefined, cutOff: undefined }, NOTHING, undefined);
     assert.match(killed, /^This session's AI CLI ended without exiting \(a power loss, a crash or a forced close of its window\)/);
     assert.doesNotMatch(killed, /computer restarted/);
-    const closed = continuePrompt({ cause: 'closed', apiError: undefined }, NOTHING, undefined);
+    const closed = continuePrompt({ cause: 'closed', apiError: undefined, cutOff: undefined }, NOTHING, undefined);
     assert.match(closed, /^This session's tab was closed while it still had work/);
     assert.doesNotMatch(closed, /computer restarted/);
   });
 
   it('names a login error apart, as only the person can fix it, and any other API error by its code', () => {
-    assert.match(continuePrompt({ cause: 'closed', apiError: LOGIN_ERROR }, NOTHING, undefined), /tab was closed[^.]*\. Your last turn ended on a login error: .*"Please run \/login", stop and say so/);
-    assert.match(continuePrompt({ cause: 'killed', apiError: 'overloaded' }, NOTHING, undefined), /Your last turn ended on an API error \(overloaded\): run it again once\./);
+    assert.match(continuePrompt({ cause: 'closed', apiError: LOGIN_ERROR, cutOff: undefined }, NOTHING, undefined), /tab was closed[^.]*\. Your last turn ended on a login error: .*"Please run \/login", stop and say so/);
+    const failed = continuePrompt({ cause: 'killed', apiError: 'overloaded', cutOff: undefined }, NOTHING, undefined);
+    assert.match(failed, /Your last turn ended on an API error \(overloaded\)\. The outcome of a tool call is unknown/);
+    assert.doesNotMatch(failed, /run it again once/, 'a call that may have run is never sent again blindly');
   });
 
   it('adds the lost work, and for the lead the other sessions', () => {

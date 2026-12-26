@@ -17,6 +17,7 @@ import { plainSessionEnv } from '../../open/session-env.ts';
 import { withConfigEffort } from '../../open/session-start.ts';
 import type { EndOutcome } from '../../open/session-processes.ts';
 import { RestoreArchive, restoreArchiveDir } from '../../restore/archive.ts';
+import type { CutOffNote } from '../../restore/cut-off-note.ts';
 import type { RestoreEntry } from '../../restore/entry.ts';
 import { RestoreRegistry, restoreLogPath, restoreSessionsDir } from '../../restore/registry.ts';
 import { isUnsupported } from '../../ports/host/index.ts';
@@ -28,6 +29,7 @@ import { onePositional, requiredFlag, UsageError, type ParsedArgs } from '../arg
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
 import { admitBusyText, admitTab, dropTabHold } from '../headroom.ts';
 import { cacheBinOf, childEnvOf, hostPortsById, launcherOf, modeVariablesOf, NO_TRANSCRIPTS_FOLDER, tabOpenerOf } from '../host.ts';
+import { cutOffNoteOf } from '../cut-off-read.ts';
 import { liveRunOf } from '../live-run.ts';
 import { hostSessionRunOf } from '../session-process.ts';
 import { loadTree, type TreeTeam } from '../tree.ts';
@@ -277,6 +279,12 @@ async function teamSessionRunOf(runtime: CliRuntime, teams: ReadonlyMap<string, 
   return look.kind === 'unknown' ? `${team.name} may still run in process ${look.pid}: ${look.why}` : undefined;
 }
 
+/** The cut-off note of a team session's conversation; undefined when it has none, or its team is not loaded here. */
+async function teamCutOffNoteOf(runtime: CliRuntime, teams: ReadonlyMap<string, TreeTeam>, team: TeamSession, hostSession: string): Promise<CutOffNote | undefined> {
+  const loaded = teams.get(team.team);
+  return loaded === undefined ? undefined : cutOffNoteOf(runtime, loaded.kit.paths, team.session, hostSession);
+}
+
 /** The restore over this machine: the kit home's sessions folder, every team on it, its processes and terminals. */
 async function restoreDepsOf(runtime: CliRuntime, terminal: TerminalChoice | undefined): Promise<RestoreDeps> {
   const kitHome = resolveKitHome(runtime.env, runtime.userHome);
@@ -296,6 +304,7 @@ async function restoreDepsOf(runtime: CliRuntime, terminal: TerminalChoice | und
     roomWaitMs: roomWaitMsOf(teams),
     stillRunning: async (entry) => (await hostSessionRunOf(runtime, entry.pid)) !== 'other',
     teamSessionRun: (team, own) => teamSessionRunOf(runtime, teams, team, own),
+    cutOffNote: (team, hostSession) => teamCutOffNoteOf(runtime, teams, team, hostSession),
     hostOf: restoreHostsOf(runtime),
     modifiedAt: (path) => runtime.files.modifiedAt(path),
     end: (entry) => endSession(runtime, entry),
