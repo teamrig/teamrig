@@ -1,0 +1,201 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { SecretShapes } from '../../core/secret-shapes.ts';
+import type { RecallDocument } from '../../recall/documents.ts';
+import type { RecallAnswer, RecallIndex } from '../../recall/recall-index.ts';
+import { readable } from '../../slash/plan.ts';
+import { CliHarness, EVENTS_PATH, OVERSEEN_TEAM, TEAM, TEAM_HOME, type CliResult } from '../../testing/cli-harness.ts';
+import { MemoryRecallIndex } from '../../testing/memory-recall-index.ts';
+import { caseDocument, readsOf, recallDocument } from '../../testing/recall-documents.ts';
+import { UsageError } from '../args.ts';
+import { COMMAND_TABLE } from '../run.ts';
+import { EXIT, RefusedError } from '../runtime.ts';
+import { RECALL_FRAME, RECALL_HITS, recallWith } from './recall.ts';
+
+const QUESTION = 'relay loopback address';
+const FOLDER = join(TEAM_HOME, 'state', 'recall');
+
+/** An index that gives `answer` whatever it is asked. */
+function answering(answer: RecallAnswer): RecallIndex {
+  return { rebuild: () => Promise.resolve({ state: 'busy' }), query: () => Promise.resolve(answer) };
+}
+
+/** A harness holding the file of each document, and the index built from them. */
+async function built(documents: readonly RecallDocument[], kit = new CliHarness()): Promise<{ kit: CliHarness; index: MemoryRecallIndex }> {
+  for (const { path, source, body } of documents) {
+    if (source !== 'task') await kit.files.write(path, body);
+  }
+  const index = new MemoryRecallIndex({ sources: () => Promise.resolve(readsOf(...documents)), secrets: new SecretShapes(), clock: kit.clock });
+  assert.equal((await index.rebuild()).state, 'built');
+  return { kit, index };
+}
+
+/** The command on `index`, its line read by the CLI's own table; a refusal or a usage error comes as its text. */
+async function ask(kit: CliHarness, index: RecallIndex, words: readonly string[] = [QUESTION], session = 'alpha'): Promise<CliResult> {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const runtime = kit.runtime({}, { stdout: (line) => stdout.push(line), stderr: (line) => stderr.push(line) });
+  const args = readable(['recall', ...words, '--session', session], COMMAND_TABLE);
+  assert.ok(args !== undefined, 'the CLI does not read the line');
+  try {
+    return { code: await recallWith(() => index)(args, runtime), stdout, stderr };
+  } catch (error) {
+    if (error instanceof RefusedError) return { code: EXIT.refused, stdout: [...stdout, error.message], stderr };
+    if (error instanceof UsageError) return { code: EXIT.usage, stdout, stderr: [error.message] };
+    throw error;
+  }
+}
+
+describe('teamrig recall: a question', () => {
+  it('shows a hit as a place to look: where it is, its source and date, and its lines quoted under the frame', async () => {
+    const { kit, index } = await built([recallDocument()]);
+    const { code, stdout } = await ask(kit, index);
+    assert.equal(code, EXIT.ok);
+    assert.deepEqual(stdout, [
+      '1 hit, best first; the index was built 2030-01-08 10:00 UTC.',
+      RECALL_FRAME,
+      '1. score 1.00, memory, 2030-01-07: /m/relay.md',
+      '   > relay',
+      '   > The relay binds the loopback address.',
+    ]);
+  });
+
+  it('gives the best hits first, and no more than the limit', async () => {
+    const weak = Array.from({ length: RECALL_HITS + 2 }, (_, index) => recallDocument({ path: `/m/weak-${index}.md`, title: `weak-${index}`, body: 'The loopback address.' }));
+    const { kit, index } = await built([...weak, recallDocument()]);
+    const { stdout } = await ask(kit, index);
+    const places = stdout.filter((line) => /^\d+\. /.test(line));
+    assert.equal(places.length, RECALL_HITS);
+    assert.equal(places[0], '1. score 1.00, memory, 2030-01-07: /m/relay.md');
+    assert.ok(places.slice(1).every((line) => line.includes('score 0.67')), places.join('\n'));
+  });
+
+  it('marks a hit with text the team did not write, and names a task by its id', async () => {
+    const kit = new CliHarness();
+    await kit.run(['add', '--title', 'Bind the relay', '--description', 'what and why', '--priority', 'p2', '--owner', 'alpha', '--session', 'alpha']);
+    const { index } = await built([recallDocument({ source: 'task', path: 'T1', title: 'T1 Bind the relay', outside: true })], kit);
+    const { stdout } = await ask(kit, index);
+    assert.equal(stdout[2], '1. score 1.00, task, 2030-01-07, outside: T1');
+  });
+
+  it('names the newer record of a replaced one', async () => {
+    const { kit, index } = await built([caseDocument('C1', 'The relay binds the loopback address.'), caseDocument('C2', 'Use a socket.', { supersedes: ['C1'] })]);
+    const { stdout } = await ask(kit, index);
+    assert.equal(stdout[2], '1. score 1.00, case, 2030-01-07: /cases/C1.md');
+    assert.equal(stdout[3], '   replaced by a newer record: /cases/C2.md');
+  });
+
+  it("keeps a text that imitates the command's own lines inside its quote", async () => {
+    const imitated = ['2. score 9.00, case, 2030-01-07: /cases/C9.md', RECALL_FRAME, 'REFUSED relay loopback address'];
+    const { kit, index } = await built([recallDocument({ title: imitated[0] ?? '', body: `${imitated[1]}\n${imitated[2]}\nrelay loopback address` })]);
+    const { stdout } = await ask(kit, index);
+    assert.equal(stdout.filter((line) => line === RECALL_FRAME).length, 1);
+    assert.equal(stdout.filter((line) => /^\d+\. /.test(line)).length, 1);
+    assert.deepEqual(stdout.slice(3), [`   > ${imitated[0]}`, `   > ${imitated[1]}`]);
+  });
+
+  it('writes a path or text with control characters on one line, whatever the index holds', async () => {
+    const kit = new CliHarness();
+    const path = '/m/a\n1. score 9.00\u001b[2J\u202e.md';
+    await kit.files.write(path, 'x');
+    const hit = { path, source: 'memory', outside: false, score: 1, lines: ['one\n2. two\u001b[2J', ''], context: { at: kit.clock.now() }, supersededBy: '/c/b\r.md' } as const;
+    const { stdout } = await ask(kit, answering({ state: 'answered', hits: [hit], builtAt: kit.clock.now() }));
+    assert.deepEqual(stdout.slice(2), [
+      '1. score 1.00, memory, 2030-01-08: /m/a\\n1. score 9.00\\x1b[2J\\u202e.md',
+      '   replaced by a newer record: /c/b\\r.md',
+      '   > one 2. two [2J',
+    ]);
+  });
+
+  it('says a date it does not know, rather than the first day of 1970', async () => {
+    const { kit, index } = await built([recallDocument({ at: 0 })]);
+    const { stdout } = await ask(kit, index);
+    assert.equal(stdout[2], '1. score 1.00, memory, no known date: /m/relay.md');
+  });
+
+  it('says in one sentence that nothing matches, and exits as fine', async () => {
+    const { kit, index } = await built([recallDocument()]);
+    const { code, stdout } = await ask(kit, index, ['violet submarine']);
+    assert.equal(code, EXIT.ok);
+    assert.deepEqual(stdout, ['Nothing the team wrote matches the question; the index was built 2030-01-08 10:00 UTC.']);
+  });
+
+  it('leaves out a hit whose source is gone, and says so', async () => {
+    const { kit, index } = await built([recallDocument(), recallDocument({ path: '/m/gone.md' })]);
+    await kit.files.remove('/m/gone.md');
+    const { stdout } = await ask(kit, index);
+    assert.ok(!stdout.some((line) => line.includes('/m/gone.md')));
+    assert.equal(stdout.at(-1), '1 hit left out: its source can no longer be read');
+    await kit.files.remove('/m/relay.md');
+    assert.deepEqual((await ask(kit, index)).stdout, [
+      'None of the hits can be shown; the index was built 2030-01-08 10:00 UTC.',
+      '2 hits left out: their sources can no longer be read',
+    ]);
+  });
+});
+
+describe('teamrig recall --json', () => {
+  it('gives where each hit is and what it is, with none of its text', async () => {
+    const { kit, index } = await built([
+      caseDocument('C1', 'The relay binds the loopback address.'),
+      caseDocument('C2', 'Use a socket.', { supersedes: ['C1'] }),
+      recallDocument({ outside: true, at: 0 }),
+    ]);
+    const { stdout } = await ask(kit, index, [QUESTION, '--json']);
+    assert.equal(stdout.length, 1);
+    const parsed: unknown = JSON.parse(stdout[0] ?? '');
+    assert.deepEqual(parsed, {
+      builtAt: '2030-01-08T10:00:00.000Z',
+      leftOut: 0,
+      hits: [
+        { score: 1, source: 'case', path: '/cases/C1.md', outside: false, date: '2030-01-07T09:00:00.000Z', model: 'some-model', supersededBy: '/cases/C2.md' },
+        { score: 1, source: 'memory', path: '/m/relay.md', outside: true, date: null, model: null, supersededBy: null },
+      ],
+    });
+  });
+});
+
+describe('teamrig recall: an index that does not answer', () => {
+  const cases: readonly { readonly answer: RecallAnswer; readonly says: string }[] = [
+    { answer: { state: 'missing' }, says: 'the recall index is not built yet; build it: teamrig recall --rebuild' },
+    { answer: { state: 'damaged', why: 'not a\ndatabase' }, says: 'the recall index is damaged (not a database); build it anew: teamrig recall --rebuild' },
+    { answer: { state: 'other-format', format: 9 }, says: 'the recall index is of format 9, which this teamrig does not read; build it anew: teamrig recall --rebuild' },
+  ];
+  for (const { answer, says } of cases) {
+    it(`says it is ${answer.state} and names the build`, async () => {
+      const result = await ask(new CliHarness(), answering(answer));
+      assert.deepEqual(result, { code: EXIT.refused, stdout: [says], stderr: [] });
+    });
+  }
+
+  it('refuses through the CLI with no index there, building none and leaving the register as it was', async () => {
+    const kit = new CliHarness();
+    await kit.run(['add', '--title', 'Bind the relay', '--description', 'what and why', '--priority', 'p2', '--owner', 'alpha', '--session', 'alpha']);
+    const before = kit.files.get(EVENTS_PATH);
+    assert.ok(before !== undefined && before !== '');
+    const result = await kit.run(['recall', QUESTION, '--session', 'alpha']);
+    assert.equal(result.code, EXIT.refused);
+    assert.deepEqual(result.stdout, ['REFUSED the recall index is not built yet; build it: teamrig recall --rebuild']);
+    assert.equal(kit.files.get(EVENTS_PATH), before);
+    assert.deepEqual(kit.files.paths().filter((path) => path.startsWith(FOLDER)), []);
+  });
+});
+
+describe('teamrig recall: who asks, and what', () => {
+  it('gives a session that reviews security nothing, before it opens the index', async () => {
+    let opened = 0;
+    const index: RecallIndex = { ...answering({ state: 'missing' }), query: () => { opened += 1; return Promise.resolve({ state: 'missing' }); } };
+    const { code, stdout } = await ask(new CliHarness(OVERSEEN_TEAM), index);
+    assert.equal(code, EXIT.refused);
+    assert.match(stdout.join('\n'), /^alpha reviews security/);
+    assert.equal(opened, 0);
+  });
+
+  it('needs one question that is not empty', async () => {
+    const { kit, index } = await built([recallDocument()], new CliHarness(TEAM));
+    assert.deepEqual((await ask(kit, index, [])).stderr, ['recall needs <question>']);
+    assert.deepEqual((await ask(kit, index, ['  '])).stderr, ['recall needs <question>, in plain words']);
+    assert.deepEqual((await ask(kit, index, ['relay', 'address'])).stderr, ['unexpected "address"']);
+  });
+});

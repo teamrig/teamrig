@@ -27,6 +27,7 @@ const EXPECTED = {
   verify: 'read',
   stats: 'read',
   'report done': 'read',
+  recall: 'read',
   'goal add': 'write',
   'goal set': 'write',
   'goal slice': 'write',
