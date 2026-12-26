@@ -75,6 +75,10 @@ teamrig restore run      # reopen the sessions the last shutdown killed
   An error that fails the same way each time, such as a bad request or a billing error, is not retried: its first
   failure logs that line. A tab closed and reopened between two retries still gets the ones it has left, up to six
   hours after the failure; one that `teamrig restore run` reopens gets its continue prompt instead.
+- What a cut-off turn left: a turn that ends on an API error may have started a call whose result never came back.
+  teamrig never runs such a call again itself. In a team, each prompt that sends the tab on (after an API error, an
+  expired login or the usage limit, or from `teamrig restore run`) and the note at its next start say whether the
+  outcome of a call is unknown, which tasks were in progress, and to check before any push, merge, post or delete.
 - After the usage limit: a turn that stops on the plan's five-hour or weekly limit (`rate_limit`) is sent on by itself
   a minute after that limit resets, read from the tab's last status line (an hour after the stop when no reading
   names the reset), with a `usage-limit: resumed` line in the same log. Until then nothing else wakes that tab. A tab
