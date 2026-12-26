@@ -77,7 +77,8 @@ export function askKindOf(value: unknown): AskKind | undefined {
   return ASK_KINDS.find((kind) => kind === value);
 }
 
-function answerOf(value: unknown): AskAnswer | undefined {
+/** The answer to an ask `value` holds; undefined for damage. */
+export function answerOf(value: unknown): AskAnswer | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
@@ -112,7 +113,8 @@ export function askClosingOf(value: unknown): AskClosing | undefined {
   return outcome !== 'answered' || answer === undefined || by === undefined || where === undefined ? undefined : { outcome, answer, by, where };
 }
 
-function messageOf(record: JsonRecord): MessageFact | undefined {
+/** The message `record` holds; undefined for damage. */
+export function messageOf(record: JsonRecord): MessageFact | undefined {
   const from = stringField(record, 'from');
   const text = stringField(record, 'text');
   const wake = record['wake'];

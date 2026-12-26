@@ -135,6 +135,7 @@ export class HeadlessRunner {
   }
 }
 
-function notOwned(id: string): { readonly kind: 'refused'; readonly reason: string } {
+/** What an order for the session `id` gets from a runner that does not own it. */
+export function notOwned(id: string): { readonly kind: 'refused'; readonly reason: string } {
   return { kind: 'refused', reason: `no session ${id} runs with no tab` };
 }

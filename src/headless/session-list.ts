@@ -58,7 +58,8 @@ function startOf(value: unknown): OwnedSession['start'] | undefined {
   };
 }
 
-function ownedOf(value: unknown): OwnedSession | undefined {
+/** The session `value` holds; undefined when any part of it is damaged. */
+export function ownedOf(value: unknown): OwnedSession | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
