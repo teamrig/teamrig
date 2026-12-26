@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { Git } from '../lib/git.ts';
 import { readCommits } from '../lib/commits.ts';
+import { mapBounded } from '../lib/map-bounded.ts';
 
 export interface ScanInput {
   readonly source: string;
@@ -8,6 +9,12 @@ export interface ScanInput {
 }
 
 export type ReadFile = (path: string) => Promise<Buffer>;
+
+/**
+ * How many files the tree scan reads at once. One at a time, each read of thousands waited its own turn on a loaded
+ * host, and a push waited minutes for them (T8107); unbounded, they could run out of file handles.
+ */
+export const TREE_READS_AT_ONCE = 16;
 
 /** Staged additions and modifications, read from the index, plus each staged path name. */
 export async function stagedInputs(git: Git): Promise<ScanInput[]> {
@@ -23,15 +30,11 @@ export async function stagedInputs(git: Git): Promise<ScanInput[]> {
 export async function treeInputs(git: Git, readFile: ReadFile): Promise<ScanInput[]> {
   const root = (await git.text(['rev-parse', '--show-toplevel'])).trim();
   const names = splitNul(await git.text(['ls-files', '-z']));
-  const inputs: ScanInput[] = [];
-  for (const name of names) {
-    inputs.push(pathInput(name));
+  const read = await mapBounded(names, TREE_READS_AT_ONCE, async (name): Promise<ScanInput[]> => {
     const content = await readIfPresent(readFile, join(root, name));
-    if (content !== undefined) {
-      inputs.push({ source: name, content });
-    }
-  }
-  return inputs;
+    return content === undefined ? [pathInput(name)] : [pathInput(name), { source: name, content }];
+  });
+  return read.flat();
 }
 
 /** The message of every commit in `revision`. */

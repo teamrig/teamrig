@@ -1,8 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { FakeGit } from '../lib/fake-git.ts';
-import { isBinary, messageFileInput, stagedInputs, treeInputs, type ReadFile } from './sources.ts';
+import { isBinary, messageFileInput, stagedInputs, TREE_READS_AT_ONCE, treeInputs, type ReadFile } from './sources.ts';
 
 const missing = (path: string): Error => Object.assign(new Error(`no such file: ${path}`), { code: 'ENOENT' });
 
@@ -49,6 +50,29 @@ describe('treeInputs', () => {
     assert.deepEqual(
       inputs.map((input) => input.source),
       ['kept.txt (path)', 'kept.txt', 'gone.txt (path)'],
+    );
+  });
+
+  it('reads files side by side up to its bound, and lists them in the order of the tree (T8107)', async () => {
+    const names = Array.from({ length: TREE_READS_AT_ONCE * 2 }, (_, index) => `f${index}.txt`);
+    const git = new FakeGit({ 'rev-parse --show-toplevel': '/repo\n', 'ls-files -z': names.map((name) => `${name}\0`).join('') });
+    let [underWay, most, reads] = [0, 0, 0];
+    const readFile: ReadFile = async (path) => {
+      reads += 1;
+      underWay += 1;
+      most = Math.max(most, underWay);
+      // Every second read ends later than the one after it.
+      for (let turn = reads % 2; turn >= 0; turn -= 1) await nextTurn();
+      underWay -= 1;
+      return Buffer.from(path, 'utf8');
+    };
+
+    const inputs = await treeInputs(git, readFile);
+
+    assert.equal(most, TREE_READS_AT_ONCE);
+    assert.deepEqual(
+      inputs.map((input) => [input.source, input.content.toString()]),
+      names.flatMap((name) => [[`${name} (path)`, name], [name, join('/repo', name)]]),
     );
   });
 
