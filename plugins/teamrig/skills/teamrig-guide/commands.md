@@ -9183,10 +9183,11 @@ rule never hands the folder over to stay given. One a step's run record names is
 it; it hands over once they end. A stop that fails is told once in the dispatcher's log. Each step a dispatcher
 takes runs under its claim, a file in the detached folder, and at each poll a dispatcher adopts the steps an older
 release's live dispatcher claims while their runs still wait for their turn: it runs them under the same id and log
-at their first place in the line (`--arrived-at`), the old run lets its turn go and reports nothing, and the old
-dispatcher is stopped once no claim or run record names it, so an older dispatcher's waiting steps never wait on its
-retiring. When a dispatcher ended after it took a step and before the step's run began, as when it was killed, the
-next dispatcher adopts that step as new, so no step is lost. While it runs,
+at their first place in the line (`--arrived-at`), however often they are adopted; the old run's place in the host
+lock's line is removed at once (an adopted merge's old run keeps its place until its turn and then lets it go), it
+reports nothing, and the old dispatcher is stopped once no claim or run record names it, so an older dispatcher's
+waiting steps never wait on its retiring. When a dispatcher ended after it took a step and before the step's run
+began, as when it was killed, the next dispatcher adopts that step as new, so no step is lost. While it runs,
 it samples the host lock's line once a minute into `<delivery dir>/line-samples.jsonl`: what ran against the team's
 `maxHeavyParallel` and `maxSmallParallel` caps, how many steps waited and on what cause, and the step at the front.
 The ledger sums a step's wait only when it starts; the samples say why the line waited while capacity looked free. The
