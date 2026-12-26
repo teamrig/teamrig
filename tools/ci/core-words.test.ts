@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { codeText, fileCounts, hitLine, isCoreFile, wordHits } from './core-words.ts';
+import { TempRepo } from '../lib/temp-repo.ts';
+import { codeText, coreCode, fileCounts, hitLine, isCoreFile, wordHits } from './core-words.ts';
 
 const WORDS = ['claude', 'codex'] as const;
 const OWN = ['src/adapters/hosts/', 'src/testing/', 'src/composition/adapters.ts'] as const;
@@ -37,19 +38,34 @@ describe('core-words', () => {
 
   it('counts a word anywhere in an identifier, a string or a variable name, case-blind, one hit per match', () => {
     const files = [
-      { path: 'src/a.ts', text: "export const isClaudeSessionId = (env: NodeJS.ProcessEnv) => env['CLAUDE_CODE_SESSION_ID'];\n// codex\nconst run = 'codex exec';" },
-      { path: 'src/b.ts', text: '// only a comment naming Claude Code\nexport const x = 1;' },
-      { path: 'src/adapters/hosts/codex-cli/a.ts', text: "const codex = 'codex';" },
-      { path: 'src/a.test.ts', text: "const claude = 'claude';" },
+      { path: 'src/a.ts', text: "export const isClaudeSessionId = (env: NodeJS.ProcessEnv) => env['CLAUDE_CODE_SESSION_ID'];\n\nconst run = 'codex exec';" },
+      { path: 'src/b.ts', text: 'export const x = 1;' },
     ];
-    const hits = wordHits(files, WORDS, OWN);
+    const hits = wordHits(files, WORDS);
     assert.deepEqual(hits.map(hitLine), ['src/a.ts:1: claude', 'src/a.ts:1: claude', 'src/a.ts:3: codex']);
     assert.deepEqual([...fileCounts(hits)], [['src/a.ts', 3]]);
   });
 
+  it('reads the core files of a repo by path, their comments blanked, and none of a repo with no src', () => {
+    const repo = new TempRepo('core-words');
+    try {
+      assert.deepEqual(coreCode(repo.dir, OWN), []);
+      repo.write('src/b.ts', "// codex\nconst run = 'codex exec';\n");
+      repo.write('src/a.ts', 'export const x = 1;\n');
+      repo.write('src/adapters/hosts/codex-cli/a.ts', "const codex = 'codex';\n");
+      repo.write('src/a.test.ts', "const claude = 'claude';\n");
+      assert.deepEqual(coreCode(repo.dir, OWN), [
+        { path: 'src/a.ts', text: 'export const x = 1;\n' },
+        { path: 'src/b.ts', text: "        \nconst run = 'codex exec';\n" },
+      ]);
+    } finally {
+      repo.remove();
+    }
+  });
+
   it('matches a word holding a space or a hyphen as written, and escapes its regex characters', () => {
     const files = [{ path: 'src/a.ts', text: "const a = 'Windows Terminal tab';\nconst b = 'gnome-terminal';\nconst c = 'gnomeXterminal';" }];
-    assert.deepEqual(wordHits(files, ['windows terminal', 'gnome-terminal', 'a.b'], OWN).map(hitLine), ['src/a.ts:1: windows terminal', 'src/a.ts:2: gnome-terminal']);
+    assert.deepEqual(wordHits(files, ['windows terminal', 'gnome-terminal', 'a.b']).map(hitLine), ['src/a.ts:1: windows terminal', 'src/a.ts:2: gnome-terminal']);
   });
 
   it('lists the counts by path, only the files with a hit', () => {

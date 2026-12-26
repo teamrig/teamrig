@@ -1,17 +1,19 @@
 import { runMain } from '../lib/run-main.ts';
 import { readDeclarations } from '../../src/composition/loader.ts';
-import { runCoreWordCheck } from './core-words-check.ts';
+import { coreCode } from './core-words.ts';
 import { BASELINE_FILE, OWN_HOST_FOLDERS, hostWords } from './host-words.ts';
+import { runWordCheck } from './word-check.ts';
 
 process.exitCode = await runMain(
   'host-words',
   () =>
-    runCoreWordCheck(
+    runWordCheck(
       {
         name: 'host-words',
         baseline: 'tools/ci/host-words.json',
         baselineFile: BASELINE_FILE,
-        ownFolders: OWN_HOST_FOLDERS,
+        files: (root) => coreCode(root, OWN_HOST_FOLDERS),
+        filesNoun: 'core files',
         kind: 'host',
         riseHint: 'ask the host port, and let the adapter name the host',
         words: async () => hostWords(await readDeclarations()),
