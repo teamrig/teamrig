@@ -48,6 +48,12 @@ or take it to the lead.
 | `REFUSED --options choice 2 says "D1": ...; --options split into 4 choices at each \|: ...` | A `\|` inside a choice split it: write `\\|` for a literal `\|` in a choice, or reword it. |
 | `REFUSED --recommend says "T378 option 2": give at least 3 plain words besides task ids, so it reads without the task list` (any part) | Say it in words: what the option is and what it costs. |
 | `REFUSED --question, --options, --recommend and --default go only with --status waiting or verifying on a decision or an approval` | Drop the card flags, or wait on the decision. |
+| `REFUSED --posts lists the posts owner approves: it goes only with a wait on owner's approval` | Wait on the owner's approval (`--waits approval:owner`), or drop `--posts`. |
+| `REFUSED the --posts list: post 1: thread is not an issue's number` (or another part, `the --posts list is not JSON`, `post 1's text: no file is there`) | Correct the part it names in the list file, or the text file of the post it numbers, and set the card again. |
+| `REFUSED post 1 goes to a private place, so its card stands only on a task kept local: first teamrig update T1 --ref "local: <why>"` | Run the command it names, then set the card again: an advisory's post is asked for only on a task no tracker shows. |
+| `REFUSED post 1 of T1's card goes to a private place, so T1 keeps its "local:" ref while the card asks for it` | Leave the ref, or take the post off the card first. |
+| `REFUSED T1's card lists posts, so its answer needs --read <cardDigest>, the digest of the card that was read: ...` | The owner reads the texts `owner decide` prints and answers with the digest under them. |
+| `REFUSED post 1's text changed since the card was written: ...` | The text file was edited after the card was set: set the card again with `--posts`; a security-related card then needs a new verdict. |
 | `REFUSED T3 has not started, so it does not wait on T2: it stays open, planned after it (teamrig update T3 --after T2)` (or `stays waiting`, for one waiting since before it started) | Leave its status and plan it: `teamrig update T3 --after T2`. |
 | `REFUSED T3 is done, so it waits on nothing: reopen it (teamrig set T3 --status in-progress), then set it waiting on T2` (or `is dropped`) | Reopen it with `--status in-progress`, then set it waiting on T2. |
 | `REFUSED T2 is already finished; nothing to wait on` | Go on: there is nothing to wait for. |
