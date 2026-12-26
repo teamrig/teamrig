@@ -103,6 +103,20 @@ describe('applyEvent', () => {
     assert.equal('apiError' in started, false);
   });
 
+  it('marks an entry cut off from a failed turn to the next good turn end, through a fresh start after a restore too (T8061)', () => {
+    const failed = written(applyEvent(ENTRY, { kind: 'error', code: 'server_error', failure: 'transient' }, facts()));
+    assert.equal(failed.cutOff, true);
+    const later: readonly TrackEvent[] = [{ kind: 'working' }, MAIN_TOOL, { kind: 'tool', mainThread: false }, { kind: 'end', reason: 'other' }, { kind: 'start' }, { kind: 'error', code: 'overloaded' }];
+    for (const event of later) {
+      assert.equal(written(applyEvent(failed, event, facts({ at: T1 + TOOL_END_WRITE_MS }))).cutOff, true, event.kind);
+      assert.equal('cutOff' in written(applyEvent(ENTRY, event, facts())), event.kind === 'error', `${event.kind}: only a failed turn sets it`);
+    }
+    const started = written(applyEvent({ ...failed, restoredAt: T1 + 60_000 }, { kind: 'start' }, facts({ at: T1 + 61_000 })));
+    assert.equal('apiError' in started, false);
+    assert.equal(started.cutOff, true, 'the note outlives the error a fresh start drops');
+    assert.equal('cutOff' in written(applyEvent(started, { kind: 'ready' }, facts({ at: T1 + 90_000 }))), false);
+  });
+
   it('keeps a usage-limit stop no resume was sent for through an end and the start that reopens the tab (T6924)', () => {
     const stopped = written(applyEvent(ENTRY, { kind: 'error', code: 'rate_limit' }, facts()));
     const closed = written(applyEvent(stopped, { kind: 'end', reason: 'other' }, facts({ at: T1 + 60_000 })));
@@ -281,6 +295,16 @@ describe('formatEntry and parseEntry', () => {
     const damaged = [{ failedAt: 'soon', retries: 0 }, { failedAt: '2030-01-08T09:00:00Z', retries: -1 }, { failedAt: '2030-01-08T09:00:00Z', retries: 0, code: 7 }, { failedAt: '2030-01-08T09:00:00Z', retries: 0, retriedAt: 'later' }, 'x'];
     for (const apiError of damaged) {
       assert.deepEqual(parseEntry(JSON.stringify({ ...record, apiError })), ENTRY, JSON.stringify(apiError));
+    }
+  });
+
+  it('round-trips the cut-off mark, and reads any other value as none (T8061)', () => {
+    const marked: RestoreEntry = { ...ENTRY, cutOff: true };
+    assert.deepEqual(parseEntry(formatEntry(marked)), marked);
+    const record = JSON.parse(formatEntry(ENTRY));
+    assert.equal('cutOff' in record, false);
+    for (const cutOff of [false, 'true', 1, {}]) {
+      assert.deepEqual(parseEntry(JSON.stringify({ ...record, cutOff })), ENTRY, JSON.stringify(cutOff));
     }
   });
 

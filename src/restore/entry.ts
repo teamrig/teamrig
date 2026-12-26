@@ -60,6 +60,13 @@ export interface RestoreEntry {
    */
   readonly apiError?: ApiErrorState | undefined;
   /**
+   * A turn failed and none has ended well since, so a cut-off note (src/restore/cut-off-note.ts) may be there for the
+   * next good turn end to remove. Apart from `apiError`, as a start after a restore drops that one while the note
+   * stays. Optional, as an entry written before it has none; an older teamrig that rewrites the entry drops it, which
+   * only leaves the note behind.
+   */
+  readonly cutOff?: true | undefined;
+  /**
    * The shipped host the session ran in, as `--host` names it; left out for the default host, so an entry reads the
    * same to a teamrig that keeps no host (as `SessionRecord.host`). A restore reopens the session in that host (T5059).
    */
@@ -172,6 +179,11 @@ function withApiError(entry: RestoreEntry, apiError: ApiErrorState | undefined):
   return apiError === undefined ? entry : { ...entry, apiError };
 }
 
+/** The mark of a failed turn no good one followed, left out when there is none. */
+function cutOffMark(marked: boolean): Pick<RestoreEntry, 'cutOff'> {
+  return marked ? { cutOff: true } : {};
+}
+
 /** `entry` with who prompted in it last and when the owner did, each left out when it is not known. */
 function withPrompts(entry: RestoreEntry, ownerPromptAt: number | undefined, lastPromptByKit: boolean | undefined): RestoreEntry {
   return { ...entry, ...(ownerPromptAt === undefined ? {} : { ownerPromptAt }), ...(lastPromptByKit === undefined ? {} : { lastPromptByKit }) };
@@ -194,6 +206,7 @@ function promptedBy(existing: RestoreEntry | undefined, by: PromptBy | undefined
  *
  * A failed turn records its error and keeps the retry count; a good turn end clears both, and so does a start with
  * nothing left to send the turn on. A prompt keeps them, since a retry's own prompt starts the turn that may fail again.
+ * Its `cutOff` mark stays through every start too: only a good turn end clears it.
  *
  * A prompt whose submitter is known stamps who prompted (#921): the owner's moves `ownerPromptAt`, and
  * `lastPromptByKit` says whether teamrig's started the turn. Every other event keeps both, a start too: a resumed
@@ -229,6 +242,7 @@ export function applyEvent(existing: RestoreEntry | undefined, event: TrackEvent
     endReason: undefined,
     ...hostOf(facts.host ?? existing?.host),
     ...entryModes(eventModes(existing, event, facts)),
+    ...cutOffMark(existing?.cutOff === true && event.kind !== 'ready'),
   }, prompts.ownerPromptAt, prompts.lastPromptByKit);
   const kept = existing?.apiError;
   switch (event.kind) {
@@ -256,7 +270,7 @@ export function applyEvent(existing: RestoreEntry | undefined, event: TrackEvent
         retries: kept?.retries ?? 0,
         retriedAt: kept?.retriedAt,
       };
-      return { kind: 'write', entry: { ...base, state: 'error', apiError } };
+      return { kind: 'write', entry: { ...base, state: 'error', apiError, cutOff: true } };
     }
   }
 }
@@ -296,6 +310,7 @@ export function entryRecord(entry: RestoreEntry): EntryFields {
       retries: apiError.retries,
       retriedAt: isoOf(apiError.retriedAt),
     },
+    cutOff: entry.cutOff,
     ownerPromptAt: isoOf(entry.ownerPromptAt),
     lastPromptByKit: entry.lastPromptByKit,
   };
@@ -411,6 +426,7 @@ export function entryOfRecord(record: JsonRecord): RestoreEntry | undefined {
     ...hostOf(host),
     // A damaged one costs only the modes: the restore after a reboot still needs the entry.
     ...entryModes(hostModesField(record['modes'])),
+    ...cutOffMark(record['cutOff'] === true),
   };
   // A damaged prompt stamp never skips the entry, which the restore needs: it reads as no stamp.
   const ownerPromptAt = instantField(record, 'ownerPromptAt') ?? undefined;
