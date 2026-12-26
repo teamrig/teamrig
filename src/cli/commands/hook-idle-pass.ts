@@ -31,6 +31,7 @@ import {
 } from '../idle-pass-log.ts';
 import { MS_PER_MINUTE } from '../../core/time.ts';
 import { teamZone, type Kit } from '../kit.ts';
+import { onePassRuntime } from '../pass-processes.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { postUrgentLine } from '../urgent-line.ts';
 import { agedLogOf } from '../aged-logs.ts';
@@ -63,9 +64,11 @@ async function hooklessReopensNow(runtime: CliRuntime, kit: Kit, roster: Roster,
 /**
  * Runs the pass, each session in the folder `folderOf` names, as `teamrig sessions --pass` does. The pass reads
  * the host's processes and every session's record, transcript and budget; a failure there is the pass's, logged as
- * such, and must not cost the tab its wake answer.
+ * such, and must not cost the tab its wake answer. Its readers share the pass's lists of the host's processes
+ * (`onePassRuntime`): the acts it starts run apart and list them again.
  */
-async function runPass(runtime: CliRuntime, kit: Kit, config: KitConfig, roster: Roster, folderOf: SessionFolderOf, now: number): Promise<PassRun> {
+async function runPass(caller: CliRuntime, kit: Kit, config: KitConfig, roster: Roster, folderOf: SessionFolderOf, now: number): Promise<PassRun> {
+  const runtime = onePassRuntime(caller);
   try {
     const steps = await idlePassOf(runtime, kit, config, roster, folderOf);
     return { kind: 'ran', steps, hookless: await hooklessReopensNow(runtime, kit, roster, now) };
