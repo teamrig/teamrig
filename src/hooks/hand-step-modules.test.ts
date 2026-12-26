@@ -150,16 +150,18 @@ describe('readNodeStep: line ends and characters read as Node reads them (T7220 
 });
 
 describe('readNodeStep: HTML-like comment markers are refused (T7220 C3)', () => {
-  it('refuses <!-- anywhere and --> at a line start or mid-line, in code', () => {
-    const marker = 'an HTML-like comment marker (<!-- or -->), which CommonJS reads as a comment';
+  it('refuses <!-- anywhere, and --> and --!> at a line start or mid-line, in code', () => {
+    const marker = 'an HTML-like comment marker (<!--, --> or --!>), which CommonJS or HTML reads as a comment';
     assert.deepEqual(refusalsOf("const a = 1;\n--> /*\nrequire('./a.js');\n// */"), [unreadable(2, marker)]);
     assert.deepEqual(refusalsOf("const a = 1; <!-- /*\nrequire('./a.js');\n// */"), [unreadable(1, marker)]);
     assert.deepEqual(refusalsOf('let a = 2;\nwhile (a --> 0) {}'), [unreadable(2, marker)]);
     assert.deepEqual(refusalsOf('let a = 2;\nwhile (a ---> 0) {}'), [unreadable(2, marker)]);
+    assert.deepEqual(refusalsOf("const a = 1;\n--!> /*\nrequire('./a.js');\n// */"), [unreadable(2, marker)]);
+    assert.deepEqual(refusalsOf('let a = 2;\nwhile (a --!> 0) {}'), [unreadable(2, marker)]);
   });
 
   it('passes the markers inside a string or a comment', () => {
-    assert.deepEqual(readNodeStep("const s = '<!-- -->';\n// <!-- -->\nimport 'node:fs';"), { refused: [], notes: [] });
+    assert.deepEqual(readNodeStep("const s = '<!-- --> --!>';\n// <!-- --> --!>\nimport 'node:fs';"), { refused: [], notes: [] });
   });
 });
 

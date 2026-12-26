@@ -9,7 +9,8 @@
 // it reads no regular expression literal, since only a parser tells one from a division (a `/` that does not follow a
 // value is refused, and the step writes `new RegExp('...')`); it reads ASCII only, with LF or CRLF line ends, since Node
 // also ends a comment at a lone CR, U+2028 or U+2029; and it refuses the HTML-like comment markers `<!--` and `-->`,
-// which CommonJS reads as comments. A later edit that reads any of these instead brings back the desync it closes.
+// which CommonJS reads as comments, and `--!>`, which HTML does. A later edit that reads any of these instead brings back
+// the desync it closes.
 
 /** One token of a Node step's code, with the line it starts on. */
 type Token =
@@ -49,8 +50,11 @@ const NOT_VALUE_WORDS = new Set([
  */
 const PUNCTUATORS = ['...', '?.', '=>', '++', '--', '(', ')', '[', ']', '{', '}', '.', ',', ';', ':', '?'];
 
-/** The HTML-like comment markers: CommonJS reads `<!--` anywhere and `-->` at a line start as a line comment. */
-const HTML_COMMENT_MARK = /<!--|--+>/y;
+/**
+ * The HTML-like comment markers: CommonJS reads `<!--` anywhere and `-->` at a line start as a line comment. HTML also
+ * ends a comment at `--!>`, which is never valid JavaScript, so refusing it too costs no working step (T8134).
+ */
+const HTML_COMMENT_MARK = /<!--|--+!?>/y;
 
 /** The byte order mark a Windows editor may write first, which Node drops before it reads the file. */
 const BYTE_ORDER_MARK = String.fromCharCode(0xfeff);
@@ -301,12 +305,12 @@ class Lexer {
   /**
    * A punctuator; `{` and `}` kept in step with the template `${` they may close, `(` and `)` with the statement header
    * they may open and close. A `}` that closes a `${` goes back into the template's text, so it is a template token.
-   * Any other character is one token. An HTML-like comment marker is refused: CommonJS reads it as a comment.
+   * Any other character is one token. An HTML-like comment marker is refused: CommonJS or HTML reads it as a comment.
    */
   private readPunct(char: string): string | undefined {
     HTML_COMMENT_MARK.lastIndex = this.at;
     if (HTML_COMMENT_MARK.test(this.text)) {
-      return 'an HTML-like comment marker (<!-- or -->), which CommonJS reads as a comment';
+      return 'an HTML-like comment marker (<!--, --> or --!>), which CommonJS or HTML reads as a comment';
     }
     const text = PUNCTUATORS.find((punct) => this.text.startsWith(punct, this.at)) ?? char;
     this.at += text.length;
