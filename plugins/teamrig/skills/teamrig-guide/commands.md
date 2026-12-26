@@ -8500,6 +8500,40 @@ OK 3 commit(s) in origin/main..HEAD, none over 400 non-test lines or 15 files wi
 
 A commit over the rule without the reason line is `REFUSED` (exit 2).
 
+### teamrig docs stale
+
+Lists the docs pages whose described code changed after the page last did, the page left longest first. A page says
+which code it describes in a comment under a heading, `<!-- describes: src/queue/** -->` (see Doc links under
+`teamrig merge`). It only reads, works in any git repository, with or without a team, and needs no config key: run it
+to find the pages to read again, also where `docLinksGate` is off.
+
+Flags:
+
+- `--repo <name>`: a repository of the team (`delivery.repos`); default the folder it runs in.
+- `--base <ref>`: the commit to read; default origin's default branch as of the last fetch, else `HEAD`. It fetches
+  nothing, so fetch first for the newest state.
+- `--unlinked`: list the Markdown pages that name no code too; without it they are only counted.
+
+Example:
+
+```sh
+teamrig docs stale --unlinked
+```
+
+Output:
+
+```text
+STALE 2026-01-01 docs/queue.md:2 "Queue" (src/queue/run.ts)
+UNLINKED README.md
+origin/main: 1 of 1 linked page(s) describe code that changed after them; 1 more page(s) name no code
+```
+
+Each `STALE` line has the day (UTC) the page last changed, the link's line, its heading and the changed files. Changed
+test files (`commits.testPatterns`) do not count, and neither does code that changed and was changed back. A listed
+page may still be right, so the exit code is 0: read the section against the code, and correct it where it is wrong. A
+page stays listed until it changes, also when a commit cleared it for a merge with `Docs-unchanged: <why>`. A ref that
+names no commit, or a read git could not finish, is `REFUSED` (exit 2).
+
 ### teamrig policy
 
 Shows each session's model and effort band: the lowest, usual and highest model family and effort level it may run
@@ -9865,7 +9899,8 @@ Changed test files (`commits.testPatterns`) do not count. There are two ways out
   such line clears every page for the branch; one with no reason clears none.
 
 Link a section to the few files it describes: a wide glob such as `src/**` holds nearly every branch. The merge that
-finishes a waiting `merge` command skips the gate, which passed when that merge started.
+finishes a waiting `merge` command skips the gate, which passed when that merge started. `teamrig docs stale` lists the
+linked pages already behind their code, with the gate on or off.
 
 ```text
 REFUSED t12-queue changes code that these pages describe and leaves the pages as they were: docs/queue.md:14 "The queue"

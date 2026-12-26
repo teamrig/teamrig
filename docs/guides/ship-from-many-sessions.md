@@ -174,6 +174,7 @@ of these:
   `<!-- describes: src/queue/** -->`, until the branch changes the page too or a commit message says why the page still
   holds, in a line `Docs-unchanged: <why>`.
   [commands](../../plugins/teamrig/skills/teamrig-guide/commands.md#teamrig-merge) gives the rules of a link.
+  `teamrig docs stale` lists the pages already behind their code, with the gate on or off.
 - `updateMainCheckout`: after a merge from a worktree, fast-forwards the main checkout too, when it is on the
   default branch with no uncommitted changes.
 - `merge`: a command run in place of the push, for a repository that merges through pull requests. Exit 0: it merged,
