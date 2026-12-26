@@ -6,7 +6,10 @@ import type { ChildEnvironment } from '../../../plugin-api/index.ts';
  */
 const SESSION: readonly string[] = ['OPENCODE', 'OPENCODE_SESSION_ID', 'OPENCODE_TERMINAL', 'AGENT', 'AI_AGENT'];
 
-/** A parked step keeps the session id and mark, so a nested teamrig still knows the session it belongs to. */
+/**
+ * A parked step keeps the session id, so a nested teamrig still knows the session it belongs to. The mark, OPENCODE,
+ * is not listed: teamrig parks every shipped host's declared marks itself. AI_AGENT is no mark, as other tools set it.
+ */
 const PARKED: readonly string[] = ['OPENCODE_SESSION_ID', 'AI_AGENT'];
 
 /** OpenCode keeps its login in its own auth file, so it sets no login variable of its own. */

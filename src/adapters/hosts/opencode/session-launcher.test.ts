@@ -75,7 +75,7 @@ describe("OpenCode's session launcher", () => {
     assert.throws(() => launchArgs({ ...START, resume: '--auto' }), OpenCodeLaunchRefusedError);
   });
 
-  it('keeps every session variable from a child, parks the id and the mark, and holds no login variable', () => {
+  it('keeps every session variable from a child, parks the id and AI_AGENT, and holds no login variable', () => {
     assert.deepEqual(CHILD_ENVIRONMENT.session, ['OPENCODE', 'OPENCODE_SESSION_ID', 'OPENCODE_TERMINAL', 'AGENT', 'AI_AGENT']);
     assert.deepEqual(CHILD_ENVIRONMENT.parked, ['OPENCODE_SESSION_ID', 'AI_AGENT']);
     assert.deepEqual(CHILD_ENVIRONMENT.login, []);
