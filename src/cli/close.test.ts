@@ -211,6 +211,14 @@ describe('teamrig close', () => {
     }
   });
 
+  it('keeps an idle session that runs with no tab, ending nothing (T7984)', async () => {
+    const alpha = await runningAlpha();
+    await new SessionRecordStore(alpha.kit.files, { sessions: SESSIONS }).write('alpha', { claudePid: CLAUDE.pid, hostSession: CLAUDE_SESSION, at: '2030-01-08T08:00:00.000Z', headless: true });
+    const result = await alpha.kit.run(['close', 'alpha', '--yes', '--session', 'lead'], alpha.options);
+    assertRefused(result, /alpha \(session alpha\) runs with no tab, so there is no tab to close/);
+    assert.deepEqual(alpha.processes.ends, []);
+  });
+
   it("keeps a tab its launcher alone runs, its record naming an ended Claude Code, since that record's transcript is another run's (T7746)", async () => {
     const alpha = await runningAlpha();
     alpha.processes

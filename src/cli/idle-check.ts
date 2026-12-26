@@ -316,6 +316,9 @@ export async function idleVerdictOf(runtime: CliRuntime, config: KitConfig, rost
   if (record === undefined || place.found === 'launcher') {
     return keep('runs in a tab its start hook recorded nothing of, so its idle time is unknown');
   }
+  if (record.headless === true) {
+    return keep('runs with no tab, so there is no tab to close');
+  }
   const { now, zone, tasks } = facts;
   const restart = options.readyClosesAtOnce === true && facts.readyHandovers.has(id);
   const asks = facts.asks.get(id) ?? [];
