@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { formatSnapshot } from '../budget/snapshot.ts';
+import { isRecord } from '../core/guards.ts';
 import { KIT_VERSION } from '../core/version.ts';
 import { PIPELINE_FREEZES_FILE } from '../delivery/pipeline-freezes.ts';
 import { parseRunRecord } from '../delivery/detached-runs.ts';
@@ -15,6 +16,7 @@ import { FakeProcesses } from '../testing/fake-processes.ts';
 import { FakeStarterWatch } from '../testing/fake-starter-watch.ts';
 import { FakeSteps } from '../testing/fake-steps.ts';
 import { heldBy, otherRuns, waiterAhead } from '../testing/held-lock.ts';
+import { lineRequests } from '../testing/line-tickets.ts';
 import { ROOMY_FREE_MB } from '../testing/quiet-delivery.ts';
 import { WakeAsks } from '../wake/asks.ts';
 import { EXIT } from './runtime.ts';
@@ -427,6 +429,29 @@ describe('teamrig merge --detach (T5419)', () => {
     assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
     assert.deepEqual([...new Set(seen.map((name) => name.split('-')[0]))], [firstArrival.padStart(15, '0')], 'one ticket, named by the first arrival');
     assert.equal(recorded[0], '2030-01-08T09:55:00.000Z', 'its run record keeps that arrival for the next adopter (T7971)');
+  });
+
+  /** Runs `argv` behind another step's lock and returns the run its ticket named at each poll, and the run of each ledger record. */
+  async function runsNamedBy(argv: readonly string[]): Promise<{ readonly tickets: unknown[]; readonly records: unknown[] }> {
+    const { kit, git, steps } = world();
+    await kit.files.write(LOCK, heldBy());
+    const requests: unknown[] = [];
+    const look = async (ms: number): Promise<void> => {
+      requests.push(...(await lineRequests(kit.files, LOCK)));
+      await kit.clock.sleep(ms);
+      await kit.files.remove(LOCK);
+    };
+    const result = await kit.run([...argv], { ...IN_WORKTREE, mergeGit: git, steps, sleep: look, sessionProcesses: otherRuns() });
+    assert.equal(result.code, EXIT.ok, result.stdout.join('\n'));
+    const runOf = (value: unknown): unknown => (isRecord(value) ? value['run'] : undefined);
+    const records = ledgerOf(kit).filter((record) => isRecord(record) && record['type'] === 'heavy');
+    assert.ok(requests.length > 0 && records.length > 0, 'it waited in line and recorded its step');
+    return { tickets: [...new Set(requests.map(runOf))], records: [...new Set(records.map(runOf))] };
+  }
+
+  it('names its detached run on its ticket and its ledger records, and none for a merge run in a tab (T7764)', async () => {
+    assert.deepEqual(await runsNamedBy(DETACHED_MERGE), { tickets: [DETACHED_ID], records: [DETACHED_ID] });
+    assert.deepEqual(await runsNamedBy(MERGE_RUN), { tickets: [undefined], records: [undefined] });
   });
 
   it('prints the usage for --detach in a folder with no branch checked out, parking nothing', async () => {

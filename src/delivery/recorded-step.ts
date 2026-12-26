@@ -55,7 +55,7 @@ export interface StepRecordSetup {
  */
 export interface StepOwner extends ProcessRequest {
   readonly session: string;
-  /** The detached queue run the step runs in (`teamrig queue --detach`); recorded as `run`. */
+  /** The detached run the step runs in (`teamrig queue --detach`, `teamrig merge --detach`); recorded as `run`. */
   readonly run?: string;
 }
 

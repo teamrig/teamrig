@@ -121,7 +121,14 @@ export async function merge(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
           newId: () => runtime.newId(),
           say,
         },
-        { session, dir: runtime.cwd, keepRemote: args.switches.has('keep-remote'), keepLocal: args.switches.has('no-delete-local'), ...(arrivedAt === undefined ? {} : { arrivedAt }) },
+        {
+          session,
+          dir: runtime.cwd,
+          keepRemote: args.switches.has('keep-remote'),
+          keepLocal: args.switches.has('no-delete-local'),
+          ...(arrivedAt === undefined ? {} : { arrivedAt }),
+          ...(detachedId === undefined ? {} : { run: detachedId }),
+        },
       ),
     );
     if (end === undefined) {

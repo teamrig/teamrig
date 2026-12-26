@@ -206,6 +206,16 @@ describe('takeWhenClear', () => {
     );
   });
 
+  it('names the detached run of a step on its ticket, beside what it asks (T7764)', async () => {
+    const detached = world({ [LOCK_PATH]: OTHERS_LOCK }, 60_000);
+    await takeWhenClear(answers(GO), { lock: detached.lock, clock: detached.clock, sleep: detached.clock.sleep }, { ...detached.request, run: 'run-1' });
+    assert.ok(detached.asked.length > 0);
+    assert.deepEqual(
+      detached.asked,
+      detached.asked.map(() => ({ ...LINE, needMb: 0, heavy: true, exclusive: true, run: 'run-1' })),
+    );
+  });
+
   it("joins the host lock's line at the step's first arrival when the request carries one, and at now when not (T7748)", async () => {
     const firstArrival = Date.parse('2030-01-08T09:55:00.000Z');
     const adopted = world({ [LOCK_PATH]: OTHERS_LOCK }, 60_000);
