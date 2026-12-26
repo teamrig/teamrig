@@ -1361,9 +1361,11 @@ export class FakeGh implements GhRunner {
     }
     const held = (this.issues.get(`${owner}/${name}`) ?? []).find((issue) => String(issue['number']) === number);
     const key = `${owner}/${name}#${number}`;
-    return held === undefined
-      ? { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Not Found (HTTP 404)\n' }
-      : { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify(heldIssueRest(held, Number(number), this.taken.get(key), this.pullReads.has(key))), stderr: '' };
+    if (held === undefined) {
+      return { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Not Found (HTTP 404)\n' };
+    }
+    const rest = { ...heldIssueRest(held, Number(number), this.taken.get(key), this.pullReads.has(key)), repository_url: `https://api.github.com/repos/${owner}/${name}` };
+    return { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify(rest), stderr: '' };
   }
 
   /** A pull request's own read as GitHub's REST API answers it: the head, base and counts `holdsPullRead` set, else Not Found. */

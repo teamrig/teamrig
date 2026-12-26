@@ -79,6 +79,12 @@ export interface IssueThread {
    * else may have written the text since: a text with no opener is read as an outsider's.
    */
   readonly opener?: IssueComment;
+  /**
+   * The repository it lives in now (`owner/name`, lowercase), which differs from the one read after a rename or a
+   * move when the host follows its own redirect. Absent when the answer names none, or from a connector built on
+   * plugin API 0.2.
+   */
+  readonly repo?: string;
 }
 
 /** An issue as the import reads it. */

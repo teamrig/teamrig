@@ -1136,7 +1136,8 @@ function openerIn(printed: Readonly<Record<string, unknown>>): IssueComment | un
 /**
  * An issue or pull request as GitHub's REST API prints it (`state` open or closed, `labels` of names, `assignees` of
  * logins, a `pull_request` field on a pull request only, `body` null when empty, its `title` and its opener), else
- * undefined.
+ * undefined. Its `repository_url` names the repository it lives in now, past a rename; any other shape of it is left
+ * out.
  */
 function printedThreadIn(stdout: string): PrintedThread | undefined {
   let parsed: unknown;
@@ -1156,6 +1157,7 @@ function printedThreadIn(stdout: string): PrintedThread | undefined {
   }
   const pull = parsed['pull_request'];
   const opener = openerIn(parsed);
+  const repo = repoOfUrl(parsed['repository_url']);
   return {
     state,
     labels: names,
@@ -1164,6 +1166,7 @@ function printedThreadIn(stdout: string): PrintedThread | undefined {
     body: body ?? '',
     ...(typeof title === 'string' ? { title } : {}),
     ...(opener === undefined ? {} : { opener }),
+    ...(repo === undefined ? {} : { repo }),
   };
 }
 
@@ -1175,6 +1178,18 @@ export function threadIn(stdout: string): IssueThread | undefined {
   }
   const { title, body, ...rest } = printed;
   return { ...rest, body: outsideText(body), ...(title === undefined ? {} : { title: outsideText(title) }) };
+}
+
+/** What the REST API's address of a repository starts with; its `owner/name` is the rest. */
+const REPOSITORY_URL_PREFIX = 'https://api.github.com/repos/';
+
+/** `owner/name` in lowercase from a repository's API address, else undefined. */
+function repoOfUrl(url: unknown): string | undefined {
+  if (typeof url !== 'string' || !url.startsWith(REPOSITORY_URL_PREFIX)) {
+    return undefined;
+  }
+  const name = url.slice(REPOSITORY_URL_PREFIX.length);
+  return isRepoName(name) ? name.toLowerCase() : undefined;
 }
 
 /**

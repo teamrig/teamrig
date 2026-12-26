@@ -750,7 +750,7 @@ describe('GitHubIssueHost', () => {
     const gh = new FakeGh().holds('acme/web', [ghIssue('acme/web', 7, { labels: ['bug', 'status:open'], assignees: ['octo'], body: 'Steps' })]);
     const host = hostWith(gh);
     const opener = { at: '2030-01-01T00:00:00Z', login: 'maintainer', authorAssociation: 'OWNER', authorKind: 'User' };
-    assertSameHeld(await host.thread(TARGET), { kind: 'read', thread: { state: 'open', labels: ['bug', 'status:open'], assignees: ['octo'], pull: false, body: outsideText('Steps'), title: outsideText('Issue 7'), opener } });
+    assertSameHeld(await host.thread(TARGET), { kind: 'read', thread: { state: 'open', labels: ['bug', 'status:open'], assignees: ['octo'], pull: false, body: outsideText('Steps'), title: outsideText('Issue 7'), opener, repo: 'acme/web' } });
     assert.deepEqual(await host.thread({ repo: 'acme/web', number: 8 }), { kind: 'missing' });
     assert.ok(gh.ran.every((request) => isIssueRead(request.args)));
     const blank = new FakeGh().answers('acme/web', { end: { kind: 'exited', code: 0 }, stdout: '{"id":7}', stderr: '' });
@@ -812,6 +812,15 @@ describe('GitHubIssueHost', () => {
     }
     for (const stdout of ['', 'not json', 'null', '[]']) {
       assert.equal(threadIn(stdout), undefined, stdout);
+    }
+  });
+
+  it('names the repository an issue lives in now from its API address, past a rename, and leaves out any other shape (T3444)', () => {
+    const rest = { state: 'open', labels: [], assignees: [], body: null };
+    assert.equal(threadIn(JSON.stringify({ ...rest, repository_url: 'https://api.github.com/repos/New-Org/Web' }))?.repo, 'new-org/web');
+    for (const url of ['https://github.com/acme/web', 'https://api.github.com/repos/acme', 'https://api.github.com/repos/acme/..', 'https://api.github.com/repos/acme/web/issues', 'http://api.github.com/repos/acme/web', 7]) {
+      const thread = threadIn(JSON.stringify({ ...rest, repository_url: url }));
+      assert.ok(thread !== undefined && !('repo' in thread), String(url));
     }
   });
 
