@@ -144,6 +144,9 @@ const READERS: Readonly<Record<string, Reader>> = {
   ListAgents: (name, input) => ({ kind: 'message', name, input, to: undefined, text: undefined }),
 };
 
+/** Claude Code's built-in tools by its own names: those read above, and the two whose calls read as `other`. */
+export const BUILT_IN_TOOLS: ReadonlySet<string> = new Set([...Object.keys(READERS), 'Monitor', 'Workflow']);
+
 /**
  * The tool-call port of Claude Code on `platform`, which decides what a Bash command's readings are. Any of its tools
  * that takes `run_in_background` (Bash, PowerShell, Agent) runs in the background with it set.

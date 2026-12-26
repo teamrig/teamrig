@@ -76,6 +76,13 @@ export function turnFailureOf(runtime: Pick<CliRuntime, 'host' | 'env' | 'platfo
   return hooksIfRun(runtime)?.turnFailureOf?.(error) ?? 'unnamed';
 }
 
+const NO_TOOLS: ReadonlySet<string> = new Set();
+
+/** The run's host's own names of its built-in tools; empty on a host that names none. */
+export function builtInToolsOf(runtime: Pick<CliRuntime, 'host' | 'env' | 'platform'>): ReadonlySet<string> {
+  return hooksIfRun(runtime)?.builtInTools ?? NO_TOOLS;
+}
+
 /**
  * The run's transcript reader, or undefined on a host that keeps no transcript teamrig can read: for a caller that
  * goes on without what a transcript would tell, such as a hook that must never answer by a refusal.

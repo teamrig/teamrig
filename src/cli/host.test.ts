@@ -22,6 +22,7 @@ import { shippedSteps } from '../testing/shipped-steps.ts';
 import { join } from 'node:path';
 import {
   childEnvOf,
+  builtInToolsOf,
   contextSourceIfTold,
   hookCallVariablesOf,
   hooksOf,
@@ -115,6 +116,18 @@ describe('turnFailureOf', () => {
     const sortsNone: HostSource = () => ({ ...bareHost(), hooks });
     assert.equal(turnFailureOf({ ...run, host: sortsNone }, 'server_error'), 'unnamed');
     assert.equal(turnFailureOf({ ...run, host: bare }, 'server_error'), 'unnamed');
+  });
+});
+
+describe('builtInToolsOf', () => {
+  it("gives the host's own tool names, and none for a host that names none or calls no hook", () => {
+    const world = quietWorld();
+    const run = { host: world.host, env: {}, platform: world.platform };
+    assert.ok(builtInToolsOf(run).has('Bash'));
+    const { builtInTools: _names, ...hooks } = hooksOf(run);
+    const namesNone: HostSource = () => ({ ...bareHost(), hooks });
+    assert.equal(builtInToolsOf({ ...run, host: namesNone }).size, 0);
+    assert.equal(builtInToolsOf({ ...run, host: bare }).size, 0);
   });
 });
 

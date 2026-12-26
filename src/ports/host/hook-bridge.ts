@@ -204,6 +204,12 @@ export interface HookBridge {
    * decides whether and when the turn is sent again (T8061). Optional: left out, every failure is `unnamed`.
    */
   turnFailureOf?(error: string | undefined): TurnFailure;
+  /**
+   * The host's own names of its built-in tools. A cut-off note names the tool of a call a failed turn left open only
+   * when it is one of these, as any other name, an MCP server's included, is text others chose (T8061). Optional: left
+   * out, no tool is named.
+   */
+  readonly builtInTools?: ReadonlySet<string> | undefined;
 }
 
 /** What process starts a hook (`HookBridge.hookParent`). */
